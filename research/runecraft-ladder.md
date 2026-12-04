@@ -63,7 +63,7 @@ Helper rotation estimate (not measured):
 
 ## Strict solo: altar choice for the Runecraft 99 tail
 
-**Claim:** for one account that mines its own essence, essence from Distentor in the Yanille Wizards' Guild and the fire altar with a ring of dueling make the fastest strict loop. Its rate is 26.3-27.1 XP a tick. Body, cosmic and nature lose, because their craft legs cost more ticks than their extra XP pays for. Law has no route, and death has no temple.
+**Claim:** for one account that mines its own essence, the fastest strict loop takes essence from Distentor in the Yanille Wizards' Guild and crafts at the fire altar. It uses a ring of dueling while the 11 rings from the Shilo gem emeralds last, then walks from Al Kharid bank. Its rate is 20.5-20.9 XP a tick. With a ring for every trip it would be 26.3-27.1, but a mined emerald costs more ticks than its ring saves. Earth, body, cosmic and nature lose on their craft legs. Law has no route, and death has no temple.
 **Conditions:** hosted lockstep, seeds 7, 8, 9, Runecraft 99, 54 essence (2 trips) from each altar's bank. Essence comes from Aubury at Varrock or from Distentor at Yanille (`ESSENCE_SITE=distentor`, Magic 66 for the guild door) with a rune pickaxe (`mining_rate` 2, one essence each 3 ticks, `skill_mining/scripts/mining.rs2`).
 
 | Leg | Ticks (seeds 7, 8, 9) | Ticks per essence | XP per essence | Case |
@@ -71,17 +71,38 @@ Helper rotation estimate (not measured):
 | Essence from Distentor, 28 a trip | 272, 268, 264 for 56 | 4.71-4.86 | - | `extra:essence-28-distentor` |
 | Essence from Aubury, 28 a trip | 313, 306, 310 for 56 | 5.46-5.59 | - | `extra:essence-28-trip` |
 | Essence, 26 a trip | 298, 297, 294 for 52 | 5.65-5.73 | - | `extra:ironman-self-mined-fire` |
-| Fire craft (ring of dueling) | 93, 92, 91 for 52 | 1.75-1.79 | 175 | `extra:rune-supply-fire-return` |
+| Fire craft, 2 ring charges a trip | 93, 92, 91 for 52 | 1.75-1.79 | 175 | `extra:rune-supply-fire-return` |
+| Fire craft, 1 ring charge a trip | 87, 87, 87 for 26 | 3.35 | 175 | `extra:rune-supply-fire-last-charge` |
+| Fire craft on foot (Al Kharid bank) | 224, 224, 224 for 54 | 4.15 | 175 | `extra:rc-fire-walk` |
+| Earth craft (Varrock east bank) | 207, 207, 207 for 54 | 3.83 | 162.5 | `extra:rc-earth-varrock` |
 | Body craft (Edgeville bank) | 271, 273, 269 for 54 | 4.98-5.06 | 187.5 | `extra:rc-body-edgeville` |
 | Cosmic craft (Zanaris bank) | 334, 336, 334 for 54 | 6.19-6.22 | 200 | `extra:rc-cosmic-zanaris` |
 | Nature craft (Shilo bank, gates) | 575, 572, 571 for 54 | 10.57-10.65 | 225 | `extra:rc-nature-shilo` |
 
-- Fire: 175 / (4.71 + 1.75) = 27.1 XP a tick at best, and 175 / (4.86 + 1.79) = 26.3 at worst. With Distentor essence, body gives 19.3, cosmic 18.3 and nature 14.7.
+- With Distentor essence: fire with a ring gives 26.3-27.1 XP a tick, fire on foot 19.4-19.8, body 19.3, earth 19.0, cosmic 18.3 and nature 14.7.
+- One ring has 8 charges. At 2 charges a 26-essence trip it covers 104 essence and saves 104 x (4.15 - 1.75) = about 248 ticks against walking. A 26-essence trip on foot is about 108 ticks. At 1 charge a trip (87 ticks) a charge saves about 21 ticks, against about 31 at 2 charges a trip (46 ticks).
 - The mine's exit portal returns a player to the wizard that sent them (`essence_mine.rs2`). Distentor's legs to Yanille bank take 11 and 12 ticks. Aubury's legs to Varrock east bank take 24 and 24 (`extra:walk-*` cases, hosted run 47398382915).
-- Nature breaks even with fire only below 3.86 ticks per essence of craft leg. The Shilo bank is about 85 tiles and 3 gate crossings from the ruins.
 - Law: `bank-craft` stops with `no route to 2860,3380,0`. The walker has no Port Sarim boat leg to Entrana.
 - Death: the row puts its altar, entry and exit on one Lumbridge tile. This content has no death temple (`UNSUPPORTED_CARRIER_ALTARS` in `packages/workers/src/runecraft/altars.ts`).
 - Runecraft XP comes only from crafting. The genie lamp (`general/scripts/xplamp/xplamp.rs2`) needs random events, which are off. No quest script grants Runecraft XP.
 
-**Evidence:** hosted runs 47395325805 (essence, fire, cosmic), 47396251041 (nature), 47396546945 (body), 47398382915 (walk legs) and 47399519795 (both essence sites). The files are in `.practice/hosted-bench/<run>/`.
-**Gap:** the fire loop uses 2 ring charges a trip (`dueling-tele-1` and `dueling-tele-2`), so one ring covers 104 essence. Strict ring making is not measured. The plan prices it as an estimate (`dueling-rings` in `packages/planner/src/ironman-boards.json`).
+## Strict solo: the cost of a ring of dueling
+
+**Claim:** a strict ring of dueling costs about 143 ticks plus its emerald. Gold ore is most of that, because a gold rock respawns after 200 ticks. The roughly 11 emeralds from the Shilo gem rocks make rings that pay. A mined emerald costs about 300 ticks, more than the 248 a ring saves.
+**Conditions:** hosted lockstep, seeds 7, 8, 9, every skill 99, rune pickaxe, Al Kharid furnace and bank.
+
+| Leg | Ticks (seeds 7, 8, 9) | Ticks per ring | Case |
+|---|---|---:|---|
+| Gold ore, Rimmington (2 rocks, Falador bank) | 1,259, fail, 1,265 for 11 | 114.5-115 | `extra:ring-gold-ore-rimmington` |
+| Gold ore, Al Kharid (Al Kharid bank) | 1,513, 1,501, 1,516 for 11 | 136.5-137.8 | `extra:ring-gold-ore-alkharid` |
+| Gold bars | 278, 278, 278 for 53 | 5.25 | `extra:ring-smelt-gold` |
+| Emerald rings | 162, 162, 162 for 26 | 6.23 | `extra:ring-craft-emerald` |
+| Enchant Lvl-2 | 48, 48, 48 for 13 | 3.69 | `extra:same-enchant-emerald` |
+| Cosmic rune (1 essence below Runecraft 59) | - | 10.9-11.1 | essence and cosmic rows above |
+
+- Shops cannot supply the inputs. Emeralds stock 0 or 1 with 1,000 to 40,000-tick restocks, gold bars and emerald rings stock 0, and only the Mage Arena shop sells cosmic runes (`knowledge/shops.json`). Air runes come from a rune shop.
+- Emeralds: `uncut_emerald` is 5 of 128 on `gem_rock_table.dbrow`. Loop A mines about 282 gems, which is about 11 emeralds. The Ardougne gem stall gives 17 of 128 emeralds with a 600-tick respawn (`stealing.dbrow`).
+- Gold: `gold_rock_table` has `rock_respawnrate,200` (`mine.dbrow`). The ore gatherer stops after `NO_ORE_TICKS` (default 120) without ore, so the cases set 400. Rimmington seed 8 stopped at the start with `initial bank: Can't reach bank`.
+
+**Evidence:** hosted runs 47395325805 (essence, fire, cosmic), 47396251041 (nature), 47396546945 (body), 47398382915 (walk legs), 47399519795 (both essence sites), 47402426994 (fire on foot), 47402918380 (ring craft, enchant, 1 charge), 47403546403 (gold, smelt) and 47403704145 (earth). The files are in `.practice/hosted-bench/<run>/`.
+**Gap:** the 11-emerald count is a CODE-READ estimate from the unmeasured Loop A rate. The air rune shop stop (about 20 ticks) is not measured. No strict chain has run the ring legs back to back. The Rimmington start failure on seed 8 is not traced.

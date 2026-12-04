@@ -925,20 +925,22 @@
     },
     {
       "id": "dueling-rings",
-      "label": "Rings of Dueling for the Fire Altar Loop (about 54 rings: gold bar + emerald + Enchant Lvl-2)",
+      "label": "11 Rings of Dueling from the Shilo Gem Emeralds (Rimmington gold, smelt, craft, Enchant Lvl-2, cosmic runes)",
       "guideOrder": 55.5,
       "kind": "prep",
       "place": "al-kharid",
       "qp": 0,
       "requires": ["mine-craft-shilo", "warchest-rc"],
-      "minLevel": { "magic": 27, "crafting": 27 },
-      "ticks": { "floor": 1300, "realistic": 1800 },
-      "evidence": "ESTIMATE",
-      "source": "Runecraft 41 to 99 at fire is about 5,600 essence. 2 ring charges per 26-essence trip (dueling-tele-1 and dueling-tele-2 in extra:rune-supply-fire-return) is 104 essence per 8-charge ring, so about 54 rings. Per ring, not measured: mine and smelt 1 gold ore, craft the emerald ring at a furnace, cast Enchant Lvl-2 (1 cosmic + 3 water). Emeralds come from the Shilo gem stock and cosmic runes from the warchest. About 25 ticks per ring with bank trips. research/runecraft-ladder.md 'Strict solo'."
+      "minLevel": { "magic": 27, "crafting": 27, "smithing": 40, "mining": 40 },
+      "xp": { "runecraft": 2200 },
+      "ticks": { "floor": 1567, "realistic": 1575 },
+      "coins": { "cost": 200, "source": "33 air runes (base price 4, runes.obj) and a ring mould (base price 5, moulds.obj) at shop markup" },
+      "evidence": "MEASURED",
+      "source": "One ring per emerald from Loop A: about 282 gems at uncut_emerald 5/128 (gem_rock_table.dbrow) is 11 emeralds. A mined emerald costs about 300 ticks and a ring saves 104 x (4.15 - 1.77) = 248, so only these 11 rings pay. Legs (hosted, seeds 7, 8, 9): extra:ring-gold-ore-rimmington 1,259/1,265t for 11 ore (2 rocks, rock_respawnrate 200; seed 8 failed at the start, 'Can't reach bank', run 47403546403); extra:ring-smelt-gold 278t for 53 bars; extra:ring-craft-emerald 162t for 26 rings; extra:same-enchant-emerald 48t for 13 (run 47402918380); 11 cosmic runes at 1 per essence (extra:essence-28-distentor 4.71-4.86 t + extra:rc-cosmic-zanaris 6.19-6.22 t per essence, 2,200 Runecraft XP). The air rune shop stop (20t) is estimated."
     },
     {
       "id": "rc-fire-dueling",
-      "label": "Loop D: 28-Essence Distentor (Yanille) Mining + Fire Altar by Ring of Dueling -> Runecraft 99",
+      "label": "Loop D: 28-Essence Distentor (Yanille) Mining + Fire Altar (11 Rings of Dueling, Then on Foot) -> Runecraft 99",
       "guideOrder": 56,
       "kind": "skill",
       "place": "yanille",
@@ -948,7 +950,7 @@
       "train": {
         "skill": "runecraft",
         "toLevel": 99,
-        "xpPerTick": { "floor": 27.1, "realistic": 26.3, "evidence": "MEASURED", "source": "Two banked legs, measured apart (seeds 7, 8, 9): extra:essence-28-distentor (ESSENCE_SITE=distentor, Yanille bank, Magic 66 guild door) 272/268/264t for 56 essence (4.71-4.86 t/essence, hosted run 47399519795) and extra:rune-supply-fire-return 91/92/93t for 52 essence (1.75-1.79 t/essence, run 47395325805), 175 XP per essence. Best 175/6.46 = 27.1 XP/t, worst 175/6.65 = 26.3 XP/t. Aubury trips take 306-313t for 56 (23.7-24.3 XP/t). Body (19.3), cosmic (18.3) and nature (14.7 XP/t) lose; law has no route; research/runecraft-ladder.md 'Strict solo'." }
+        "xpPerTick": { "floor": 20.9, "realistic": 20.5, "evidence": "MEASURED", "source": "About 5,590 essence from Runecraft 41 to 99 (warchest 18,000 XP, ring cosmics 2,200). The 11 rings of dueling (dueling-rings) cover 1,144 essence at 2 charges a 26-essence trip: extra:rune-supply-fire-return 91/92/93t for 52 (1.75-1.79 t/essence). The other 4,446 walk from Al Kharid bank: extra:rc-fire-walk 224/224/224t for 54 (4.15 t/essence, run 47402426994). Essence: extra:essence-28-distentor 272/268/264t for 56 (4.71-4.86 t/essence, run 47399519795). 175 XP per essence: best 175/8.37 = 20.9 XP/t, worst 175/8.53 = 20.5 XP/t. Ring-free alternatives lose: earth from Varrock east bank 207t for 54 (19.0 XP/t), body 19.3 and fire on 1 charge a trip 87t for 26 (about 21 ticks saved a charge, against 31 at 2 charges a trip); research/runecraft-ladder.md 'Strict solo'." }
       },
       "evidence": "MEASURED",
       "source": "hosted runs 47399519795 and 47395325805 (preset Mining 99, Runecraft 99, Magic 99, rune pickaxe); ring cost in dueling-rings"
