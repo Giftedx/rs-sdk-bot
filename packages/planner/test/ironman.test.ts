@@ -489,10 +489,22 @@ test('a move teleports only after a step buys law runes; no strict row does, so 
     for (const mode of ['floor', 'realistic'] as const) {
         const opt = optimizedFrozen(mode);
         let place: string | undefined;
+        const done = new Set<string>();
         for (const s of opt.order) {
             const a = loadIronmanActivities().find(x => x.id === s.id)!;
-            if (s.travelTicks > 0 && place && a.place) expect(s.travelTicks).toBe(regionTravelTicks(place, a.place, mode));
+            // Every move walks, at the walking level of the shortcut quests done so far.
+            if (s.travelTicks > 0 && place && a.place) expect(s.travelTicks).toBe(regionTravelTicks(place, a.place, mode, done));
             if (a.place && (s.workTicks > 0 || (a.qp ?? 0) > 0)) place = a.place;
+            done.add(s.id);
         }
     }
 }, OPTIMIZER_TIMEOUT_MS);
+
+test('a walk counts on a quest shortcut only once its quest is done', () => {
+    // Al Kharid to Catherby: the all-quest route flies a gnome glider (The Grand Tree); with no quests it walks.
+    const none = regionTravelTicks('al-kharid', 'catherby', 'realistic', new Set());
+    const all = regionTravelTicks('al-kharid', 'catherby', 'realistic', new Set(['tree-gnome-village', 'grand-tree', 'shilo-village', 'qp-troll-chain']));
+    expect(none).toBeGreaterThan(all * 2);
+    // A later quest done out of order does not open the earlier levels' shortcuts.
+    expect(regionTravelTicks('al-kharid', 'catherby', 'realistic', new Set(['grand-tree']))).toBe(none);
+});
