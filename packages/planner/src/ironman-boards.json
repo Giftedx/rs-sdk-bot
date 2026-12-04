@@ -178,7 +178,7 @@
       "lump": true,
       "ticks": { "floor": 1003, "realistic": 1080 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json waterfall 1003/1018/1039t + solo rope/pebble walk; Prayer 43 for Protect from Melee in the dungeon (Master Guide Sweep 4 step 7; the live IrnBru run cleared it at Prayer 47, .practice/ironman-live-run/sweep4-live.ts runWaterfall)"
+      "source": "haggis-boards.json waterfall 1003/1018/1039t + solo rope/pebble walk; Prayer 43 for Protect from Melee in the dungeon (Master Guide Sweep 4 step 7; the live IrnBru run cleared it at Prayer 47, scripts/ironman-live-run/sweep4-live.ts runWaterfall)"
     },
     {
       "id": "fight-arena",
@@ -537,16 +537,16 @@
     },
     {
       "id": "rune-axe",
-      "label": "Loop B prep: Own Rune Axe (Heroes' Guild Runite, Mining Guild Coal, Al Kharid Smelt, Varrock Anvil)",
+      "label": "Loop B prep: Own Rune Axe in Falador (Heroes' Guild Runite, Mining Guild Coal, Falador Furnace, Doric's Anvil)",
       "guideOrder": 37.5,
       "kind": "prep",
       "place": "falador",
       "qp": 0,
-      "requires": ["heroes-quest"],
+      "requires": ["heroes-quest", "dorics-quest"],
       "minLevel": { "mining": 85, "smithing": 86, "attack": 99, "strength": 99, "defence": 98, "hitpoints": 82 },
-      "ticks": { "floor": 724, "realistic": 838 },
+      "ticks": { "floor": 736, "realistic": 793 },
       "evidence": "MEASURED",
-      "source": "No shop sells a rune axe; smithing.dbrow rune_axe asks Smithing 86 and one rune bar. Hosted at seeds 7-9 (realistic the mean, floor the best seed), each leg from its bank and back, at the gate levels: the static order's melee after heroes-quest, Mining 85 (runite's minimum) and Smithing 86. One runite ore in the Heroes' Guild basement with the rune pickaxe, Falador west bank (extra:mine-runite-heroes-1-route, run 47441988889: 361/326/450 ticks; the walker refuses the basement past its blue dragon at melee 70, extra:mine-runite-heroes-1-melee70 run 47438986403); 8 coal in the Mining Guild, Falador east bank (extra:mine-coal-8-85, run 47442391954: 283/319/304, of which about 194 walk ticks from the bench's Edgeville start); the rune bar at Al Kharid (extra:smelt-runite-1-86, run 47441988889: 36) and the axe at the Varrock west anvil (extra:smith-rune-axe-86: 25); three region legs at the planner's 18/32 ticks."
+      "source": "No shop sells a rune axe; smithing.dbrow rune_axe asks Smithing 86 and one rune bar. Hosted at seeds 7-9 (realistic the mean, floor the best seed), at the gate levels: the static order's melee after heroes-quest, Mining 85 (runite's minimum) and Smithing 86. Every leg stays in Falador and starts where the last one ends: one runite ore in the Heroes' Guild basement with the rune pickaxe, Falador west bank (extra:mine-runite-heroes-1-route, run 47441988889: 361/326/450 ticks; the walker refuses the basement past its blue dragon at melee 70, extra:mine-runite-heroes-1-melee70 run 47438986403); 8 coal in the Mining Guild from the west bank to the east bank (extra:mine-coal-8-falador, run 47446113823: 217/226/220); the rune bar at the Falador furnace (extra:smelt-runite-1-falador: 58) and the axe at Doric's anvil (dorics-quest, extra:smith-rune-axe-doric: 135), both from the east bank. The Al Kharid furnace and Varrock west anvil take 36 and 25 ticks but add the walks Falador to Al Kharid (170/178), Al Kharid to Varrock (144/151) and Varrock instead of Falador to the next row at Draynor (+35/+38)."
     },
     {
       "id": "dig-site",
