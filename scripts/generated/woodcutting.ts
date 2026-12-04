@@ -11,6 +11,12 @@
 // WC_GIVERS=<name>[,<name>...] has helper accounts bring the bones to the trees by trade (scripts/site-givers.ts; the
 // helpers hold the bones in the site bank), WC_GIVER_PACK caps their pack; WC_KNIFE=0 chops with no knife reset;
 // WC_QUICK=0 walks to each new tree before the next knife cycle.
+// WC_TREE=<kind> (tree, oak, willow, maple, yew, magic) chops only that kind (normal trees still give the knife log).
+// WC_FLETCH=longbow keeps the chopped logs and, with a full pack, cuts them into unstrung longbows (Make X, 2 ticks a
+// log, cut_logs.rs2:81-103) and drops the bows; WC_FLETCH=shafts keeps normal logs, cuts 15 arrow shafts a log, then
+// attaches held feathers and arrowheads (arrows.rs2, no delay: up to 5 attaches a tick). The run goes on to
+// FLETCH_TARGET (default 99). A roll is 3 ticks and a cut is 2, so the two never share a tick: a chop click clears
+// the fletch weak queue (OpLocHandler.ts clearPendingAction).
 // Code-read facts (vendor/rs-sdk/server/content/scripts):
 // - The server gives 25x XP: a normal log is 625 XP, oak 937.5, willow 1687.5 (skill_woodcutting/configs/trees.dbrow
 //   productexp, in tenths). A dragon bone is 1800 Prayer XP (skill_prayer/configs/bones.obj bone_exp 720).
@@ -71,6 +77,12 @@ const BANK_BONES = process.env.WC_BANK_BONES === '1';
 const GIVERS = (process.env.WC_GIVERS ?? '').split(',').map(n => n.trim()).filter(Boolean);
 // The largest pack a giver brings (default: the free slots); a smaller pack means more trades of the same cost.
 const GIVER_PACK = Number(process.env.WC_GIVER_PACK ?? 28);
+const ONLY_TREE = process.env.WC_TREE ?? '';
+const FLETCH = process.env.WC_FLETCH ?? '';
+const FLETCH_TARGET = Number(process.env.FLETCH_TARGET ?? 99);
+// Arrowheads by metal (arrows.dbrow), most XP first, and the feather and shaft objects.
+const ARROWHEADS = [44, 43, 42, 41, 40, 39];
+const FEATHER = 314, SHAFT = 52, HEADLESS = 53;
 const LUMBRIDGE = { x: 3222, z: 3218 };
 const KNIFE_AT = { x: 3224, z: 3202 };
 const BOB_AT = { x: 3230, z: 3203 };
@@ -142,7 +154,10 @@ try {
     const lvl = () => s.sdk.getSkill('Woodcutting')?.baseLevel ?? 0;
     const pxp = () => s.sdk.getSkillXp('Prayer') ?? 0;
     const plvl = () => s.sdk.getSkill('Prayer')?.baseLevel ?? 0;
-    const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
+    const fxp = () => s.sdk.getSkillXp('Fletching') ?? 0;
+    const flvl = () => s.sdk.getSkill('Fletching')?.baseLevel ?? 0;
+    if (FLETCH && FLETCH !== 'longbow' && FLETCH !== 'shafts') await finish([s], false, `unknown WC_FLETCH ${FLETCH}: longbow, shafts`);
+    const hp =() => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const coins = () => countItems(s, COINS);
     const invLen = () => st()?.inventory?.length ?? 0;
     const slotOf = (re: RegExp) => (s.sdk.getInventory() ?? []).find((i: any) => re.test(i.name))?.slot;
@@ -158,7 +173,7 @@ try {
     // site it cannot use.
     const combat0 = pos()?.combatLevel ?? 0;
     if (combat0 < site.minCombat) await finish([s], false, `site ${siteName} needs combat ${site.minCombat}, the account has ${combat0}`);
-    const xp0 = xp(), pxp0 = pxp();
+    const xp0 = xp(), pxp0 = pxp(), fxp0 = fxp();
     const t0 = s.tick();
     const now = () => s.tick() - t0;
     const left = () => CAP - 20 - now();
@@ -194,6 +209,7 @@ try {
     };
 
     let walkTicks = 0, thiefTicks = 0, shopTicks = 0, chopTicks = 0, dropTicks = 0, approachTicks = 0, bankTicks = 0, noTreeTicks = 0;
+    let fletchTicks = 0, fletchCalls = 0, logsCut = 0, bowsDropped = 0, headlessMade = 0, arrowsMade = 0;
     let tries = 0, stuns = 0, cycles = 0, buryCycles = 0, plainClicks = 0, approaches = 0, drops = 0, bans = 0, dialogs = 0, banks = 0, quick = 0, cycleDrops = 0, modalCloses = 0, trades = 0, tradeTicks = 0;
     let axe: Axe | null = axeHeld();
     // Bones left in the site bank: -1 until the bank is seen.
@@ -206,6 +222,10 @@ try {
         const gained = xp() - xp0;
         console.log(`RATE woodcutting ${gained} ${ticks}`);
         if (pxp() > pxp0) console.log(`RATE prayer ${pxp() - pxp0} ${ticks}`);
+        if (FLETCH) {
+            console.log(`RATE fletching ${fxp() - fxp0} ${ticks}`);
+            console.log(`FLETCH_RESULT mode=${FLETCH} fletching=${flvl()} target=${FLETCH_TARGET} fletchXp=${fxp() - fxp0} ticks=${ticks} fletchTicks=${fletchTicks} fletchCalls=${fletchCalls} logsCut=${logsCut} bowsDropped=${bowsDropped} headless=${headlessMade} arrows=${arrowsMade}`);
+        }
         const p = pos();
         const detail = `woodcutting=${lvl()} target=${TARGET} xp=${gained} prayer=${plvl()} prayerXp=${pxp() - pxp0} buried=${buried} ticks=${ticks} site=${siteName} at=${p?.worldX},${p?.worldZ},${p?.level} hp=${hp()} hpMin=${hpMin} died=${died} axe=${axe} `
             + `walkTicks=${walkTicks} thiefTicks=${thiefTicks} shopTicks=${shopTicks} chopTicks=${chopTicks} approachTicks=${approachTicks} dropTicks=${dropTicks} bankTicks=${bankTicks} noTreeTicks=${noTreeTicks} `
@@ -419,12 +439,13 @@ try {
         const p = pos();
         if (!p) return null;
         // Spare normal logs first, up to the count the cycles keep: one with givers or bank-bones, three in a plain run.
-        const fewLogs = countItems(s, NORMAL_LOGS) < (givers.length || BANK_BONES ? KEEP_LOGS : 3) && slotOf(/^knife$/i) !== undefined;
+        const fewLogs = countItems(s, NORMAL_LOGS) < (givers.length || BANK_BONES || FLETCH ? KEEP_LOGS : 3) && slotOf(/^knife$/i) !== undefined;
         let best: any = null, bestScore = 0;
         for (const l of (st()?.nearbyLocs ?? []) as any[]) {
             if (l.reachable === false) continue;
             const t = typeOf(l);
             if (!t || lvl() < t.level || !inSite(l)) continue;
+            if (ONLY_TREE && t.kind !== ONLY_TREE && !(fewLogs && t.kind === 'tree')) continue;
             if ((banned.get(key(l)) ?? 0) > now()) continue;
             const pc = chance(t);
             const walkT = edgeDist(l, p) / 2;
@@ -691,11 +712,84 @@ try {
         bones = boneCount();
     };
     const prayerLeft = () => PRAYER_TARGET > 0 && buryOn() && (boneCount() > 0 || canBank() || giverLeft());
+    const fletchLeft = () => !!FLETCH && flvl() < FLETCH_TARGET;
+    const heldId = (id: number) => ((s.sdk.getInventory() ?? []) as any[]).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const closeModals = async () => {
+        if (!s.sdk.getDialog()?.isOpen && !st()?.modalOpen) return;
+        await s.direct({ type: 'closeModal', reason: 'SDK' });
+        modalCloses++;
+        await waitTicks(s, 1);
+    };
+    // Up to 5 attaches a tick (USER_EVENT_CAP), 15 items each, until a tick changes nothing twice.
+    const attach = async (src: number, dst: number): Promise<number> => {
+        let made = 0, stall = 0;
+        while (stall < 2 && left() > 0 && !died) {
+            await closeModals();
+            const inv = (s.sdk.getInventory() ?? []) as any[];
+            const a = inv.find(i => i.id === src), b = inv.find(i => i.id === dst);
+            if (!a || !b) break;
+            const before = Math.min(heldId(src), heldId(dst));
+            for (let k = 0; k < Math.min(5, Math.ceil(before / 15)); k++) {
+                await s.direct({ type: 'useItemOnItem', sourceSlot: a.slot, targetSlot: b.slot, reason: 'SDK' });
+            }
+            await waitTicks(s, 1);
+            const after = Math.min(heldId(src), heldId(dst));
+            if (after < before) { made += before - after; stall = 0; } else stall++;
+        }
+        return made;
+    };
+    // A full pack: Make X on the kept logs (the server cuts one each 2 ticks), then drop the bows or tip the shafts.
+    const fletchPack = async () => {
+        const f0 = now();
+        fletchCalls++;
+        const isTarget = (i: any) => (FLETCH === 'longbow' ? DROP_LOGS.test(i.name) : NORMAL_LOGS.test(i.name));
+        const keep = FLETCH === 'shafts' ? KEEP_LOGS : 0;
+        const menu = FLETCH === 'longbow' ? 'skill_multi2' : 'skill_multi3';
+        const slot = FLETCH === 'longbow' ? 'b' : 'a';
+        const count = () => ((s.sdk.getInventory() ?? []) as any[]).filter(isTarget).length;
+        for (let r = 0; r < 12 && count() > keep && left() > 0 && !died; r++) {
+            await closeModals();
+            const knife = slotOf(/^knife$/i);
+            const log = ((s.sdk.getInventory() ?? []) as any[]).find(isTarget);
+            if (knife === undefined || !log) await end(false, 'fletch needs a knife and a log');
+            const want = count() - keep;
+            await s.direct({ type: 'useItemOnItem', sourceSlot: knife!, targetSlot: log.slot, reason: 'SDK' });
+            const opened = await waitUntil(s, () => died || Boolean(st()?.dialog?.isOpen || st()?.interface?.isOpen), { timeoutTicks: 4 });
+            if (!opened) continue;
+            await s.direct({ type: 'clickComponent', componentId: componentId(`${menu}:${want === 1 ? 'make1' : 'makex'}_${slot}`), reason: 'SDK' });
+            if (want > 1) {
+                const c = s.client as { isChatBackInputOpen?: () => boolean } | undefined;
+                if (typeof c?.isChatBackInputOpen === 'function') await waitUntil(s, () => died || Boolean(c.isChatBackInputOpen?.()), { timeoutTicks: 4 });
+                if (typeof s.sdk.sendCountDialog === 'function') await s.sdk.sendCountDialog(want);
+                else await s.direct({ type: 'submitCountDialog', value: want, reason: 'SDK' });
+            }
+            // A level-up dialog ends the chain: the next pass closes it and starts the chain again at once.
+            let prev = count(), idle = 0;
+            while (count() > keep && idle < 4 && left() > 0 && !died) {
+                await waitTicks(s, 1);
+                const n = count();
+                if (n < prev) { logsCut += prev - n; prev = n; idle = 0; } else idle++;
+                if (st()?.dialog?.isOpen) break;
+            }
+            if (process.env.FLETCH_TRACE === '1') console.log(`FLETCH_PASS r=${r} want=${want} left=${count() - keep} idle=${idle} at=${now() - f0}`);
+        }
+        if (FLETCH === 'longbow') {
+            // One burst of 5 bows frees the pack; each 3-tick cycle then drops one more bow at no cost.
+            const slots = ((s.sdk.getInventory() ?? []) as any[]).filter(i => /longbow$/i.test(i.name)).map(i => i.slot).slice(0, 5);
+            await closeModals();
+            bowsDropped += await dropSlotsBurst(a => s.direct(a), slots);
+            await waitTicks(s, 1);
+        } else {
+            headlessMade += await attach(FEATHER, SHAFT);
+            for (const tip of ARROWHEADS) if (heldId(tip) > 0 && heldId(HEADLESS) > 0) arrowsMade += await attach(tip, HEADLESS);
+        }
+        fletchTicks += now() - f0;
+    };
 
     let cur: any = null, moved = false, lastLvl = lvl(), spot = 0;
     const spots = [site.anchor, ...(site.more ?? [])];
     let lastXp = xp(), lastGain = now();
-    for (let i = 0; i < 20000 && (lvl() < TARGET || prayerLeft()) && !died && left() > 0; i++) {
+    for (let i = 0; i < 20000 && (lvl() < TARGET || prayerLeft() || fletchLeft()) && !died && left() > 0; i++) {
         checkLevels();
         const x = xp();
         if (x > lastXp) { lastXp = x; lastGain = now(); }
@@ -716,7 +810,8 @@ try {
         if (invLen() >= 27 && !(buryOn() && boneCount() > 0 && (knifeAndLog || invLen() < 28))) {
             // The bank when bones are wanted or held (past PRAYER_TARGET they go back in); else the logs go on the
             // ground, which takes fewer ticks than the walk to the bank.
-            if (canBank() && (buryOn() || boneCount() > 0) && spareLogs() > 0) await restock(); else await dropLogs();
+            if (FLETCH) await fletchPack();
+            else if (canBank() && (buryOn() || boneCount() > 0) && spareLogs() > 0) await restock(); else await dropLogs();
             if (invLen() >= 27) await end(false, 'pack full with no log to bank or drop');
             cur = null; continue;
         }
@@ -794,7 +889,10 @@ try {
         // One spare log goes on the ground at the start of each cycle (drop.rs2 has no delay; OpHeld drops only the
         // interaction, which the cycle sets again), staying within USER_EVENT_CAP=5 (drop 1 + knife 1 + make1 1 + oploc 2).
         const inv = (s.sdk.getInventory() ?? []) as any[];
-        const spare = (inv.find(i => DROP_LOGS.test(i.name)) ?? inv.filter(i => NORMAL_LOGS.test(i.name))[givers.length || BANK_BONES ? KEEP_LOGS : 4])?.slot as number | undefined;
+        // WC_FLETCH keeps the logs it cuts: longbow drops only spare normal logs, shafts only better logs.
+        const spare = (FLETCH === 'longbow' ? inv.find(i => /longbow$/i.test(i.name)) ?? inv.filter(i => NORMAL_LOGS.test(i.name))[KEEP_LOGS]
+            : FLETCH === 'shafts' ? inv.find(i => DROP_LOGS.test(i.name))
+            : inv.find(i => DROP_LOGS.test(i.name)) ?? inv.filter(i => NORMAL_LOGS.test(i.name))[givers.length || BANK_BONES ? KEEP_LOGS : 4])?.slot as number | undefined;
         const k0 = now();
         if (spare !== undefined && knife !== undefined && log !== undefined) { await s.direct({ type: 'dropItem', slot: spare, reason: 'SDK' }); cycleDrops++; }
         if (knife === undefined || log === undefined) {
@@ -848,6 +946,6 @@ try {
     }
     await closeDialog();
     checkLevels();
-    const ok = lvl() >= TARGET && (PRAYER_TARGET <= 0 || plvl() >= PRAYER_TARGET) && !died;
-    await end(ok, died ? 'died' : lvl() < TARGET ? `woodcutting ${lvl()} < ${TARGET}` : `prayer ${plvl()} < ${PRAYER_TARGET}`);
+    const ok = lvl() >= TARGET && (PRAYER_TARGET <= 0 || plvl() >= PRAYER_TARGET) && !fletchLeft() && !died;
+    await end(ok, died ? 'died' : lvl() < TARGET ? `woodcutting ${lvl()} < ${TARGET}` : fletchLeft() ? `fletching ${flvl()} < ${FLETCH_TARGET}` : `prayer ${plvl()} < ${PRAYER_TARGET}`);
 } catch (e) { await finish(sessions(), false, String(e)); }
