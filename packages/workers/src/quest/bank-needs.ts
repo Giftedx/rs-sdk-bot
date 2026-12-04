@@ -34,6 +34,7 @@ import {
     shopPlan,
     STURDY,
     STURDY_OPTIONAL,
+    teleportWalkFare,
     travelDistance,
     withExitRunes,
 } from './sweep-plan';
@@ -189,5 +190,6 @@ export function questSweepCoins(
         coins += fares(from, [...priced.buys.map((b) => b.tile), need.start, ...tiles], acct);
         if (need.quest === 'itgronigen' && acct && eastOfPass(from, acct)) coins += BOAT_FARES;
     }
+    if (skills) coins += teleportWalkFare(need.quest, skills.magic ?? 1, owned(563));
     return need.coins + coins;
 }

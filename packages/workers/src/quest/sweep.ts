@@ -38,6 +38,7 @@ import {
     fireQuestMelee,
     fireQuestPack,
     questWornKit,
+    teleportWalkFare,
     HECKEL_DUST,
     MANOR_FOOD,
     MANOR_POISON,
@@ -1058,7 +1059,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     sweepAcct,
                     quest === 'scorpion' ? shop.buys : [],
                 ) +
-                (quest === 'itgronigen' && eastOfPass(here(), sweepAcct) ? BOAT_FARES : 0);
+                (quest === 'itgronigen' && eastOfPass(here(), sweepAcct) ? BOAT_FARES : 0) +
+                teleportWalkFare(quest, baseLevel('Magic'), countItems(pack(), 563) + countItems(rows(), 563));
             const upcomingQuests = (process.env.QUEST_CHAIN_NEXT ?? '').split(',').map((x) => x.trim()).filter(Boolean);
             const hubShop = prestageSharedHubItems(
                 quest,

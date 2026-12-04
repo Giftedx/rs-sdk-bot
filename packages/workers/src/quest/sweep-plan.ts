@@ -847,6 +847,17 @@ export function scorpionCureJourney(from: Tile, b: Pick<Buy, 'id' | 'count' | 'n
     return null;
 }
 
+// A teleport that a quest script casts mid-quest, walked by an account that cannot cast it (quest-lib teleport): The
+// Grand Tree's Varrock Teleport (Magic 25, 1 law rune) from the Karamja shipyard at stage 100 (quest-grandtree.ts).
+// The walk takes the Karamja boat to Port Sarim, so the sweep withdraws a fare. A strict account has no law runes
+// (other bot farms empty the rune shops); with 0 coins the walk found no route (hosted run 47445321395, seeds 7, 8, 9:
+// WALK_KARAMJA_FARE ... coins=0, then WALK_NO_ROUTE from 2938,3106).
+export const QUEST_TELEPORT_WALKS: Record<string, { magic: number; law: number }> = { grandtree: { magic: 25, law: 1 } };
+export const teleportWalkFare = (quest: string, magic: number, laws: number): number => {
+    const t = QUEST_TELEPORT_WALKS[quest];
+    return t && (magic < t.magic || laws < t.law) ? BOAT_FARES : 0;
+};
+
 export const fares = (from: Tile, targets: readonly Tile[], acct?: Pick<Account, 'skills'>, scorpionBuys: readonly Buy[] = []) =>
     (targets.some((t) => eastOfArdougne(from, t, acct)) ? BOAT_FARES : 0) +
     (scorpionBuys.some((b) => scorpionCureJourney(from, b)) ? BOAT_FARES : 0);

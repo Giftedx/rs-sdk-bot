@@ -2375,6 +2375,14 @@ test('a melee fire quest packs no cast runes and wears the best melee weapon own
  expect(plan.need.get(1277)).toBe(1);
  expect(plan.need.has(1387)).toBe(false);
 });
+
+test('an account that cannot cast The Grand Tree\'s Varrock Teleport takes the Karamja boat fare for the walk', async () => {
+ const {teleportWalkFare,BOAT_FARES}=await import('../src/quest/sweep');
+ expect(teleportWalkFare('grandtree',44,0)).toBe(BOAT_FARES);
+ expect(teleportWalkFare('grandtree',24,5)).toBe(BOAT_FARES);
+ expect(teleportWalkFare('grandtree',44,1)).toBe(0);
+ expect(teleportWalkFare('tree',44,0)).toBe(0);
+});
 // Bigchopper.log:8873-8878: bound for the Magic Store owner (2595,3087,1), the far walk stopped at 2590,3094 outside the
 // shut guild doors; the client rejected 2590,3089 and the world router found no route.
 import {magicGuildApproach,enterMagicGuild,inMagicGuild,MAGIC_GUILD} from '../src/quest/sweep';
