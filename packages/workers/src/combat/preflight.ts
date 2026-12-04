@@ -126,6 +126,32 @@ export const COMBAT_SITES: Readonly<Record<CombatMode, CombatSiteMeta>> = {
         threatNpcIds: [181],
         defaultCapTicks: 6000,
     },
+    // The 7 chaos druids behind the Yanille room door (melee-gather.ts createYanilleTravel): Thieving 82 and a lockpick.
+    yanille_druid: {
+        mode: 'yanille_druid',
+        family: 'combat',
+        kind: 'gather',
+        activityId: 'combat:yanille_druid',
+        anchor: { x: 2613, z: 9485, level: 0 },
+        membersOnly: true,
+        minCombatStats: { Attack: 20, Hitpoints: 25 },
+        minFood: 6,
+        threatNpcIds: [181],
+        defaultCapTicks: 6000,
+    },
+    // The 11 chaos druids past the Edgeville dungeon Wilderness gate (survivability.ts edgevilleRoute).
+    edgeville_druid: {
+        mode: 'edgeville_druid',
+        family: 'combat',
+        kind: 'gather',
+        activityId: 'combat:edgeville_druid',
+        anchor: { x: 3110, z: 9936, level: 0 },
+        membersOnly: true,
+        minCombatStats: { Attack: 20, Hitpoints: 25 },
+        minFood: 6,
+        threatNpcIds: [181],
+        defaultCapTicks: 6000,
+    },
     taverley_black_knight: {
         mode: 'taverley_black_knight',
         family: 'combat',

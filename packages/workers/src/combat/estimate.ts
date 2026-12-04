@@ -22,6 +22,9 @@ const BASE_RATES: Readonly<Record<CombatMode, BaseRateSpec>> = {
     giant: { xpPerTick: 160, skill: 'Strength', unitsPerTick: 0.04, gpPerTick: 6, minBatchUnits: 15, outputsPerUnit: { 532: 1, 225: 11 / 128, 561: 12 / 128, 564: 4 / 128, 563: 6 / 128 } },
     trooper: { xpPerTick: 260, skill: 'Strength', unitsPerTick: 0.055, gpPerTick: 0, minBatchUnits: 20, outputsPerUnit: { 526: 1 } },
     taverley_druid: { xpPerTick: 115, skill: 'Attack', unitsPerTick: 0.05, gpPerTick: 14, minBatchUnits: 15, outputsPerUnit: { 526: 1, 207: (57 / 128) * (11 / 128), 211: (57 / 128) * (6 / 128), 563: 14 / 128, 561: 3 / 128, 231: 1 / 128 } },
+    // Kills a tick measured from the bank: Yanille 114-118 in 2,002 t, Edgeville 49-72 in 2,000 t (research/combat-measure.md).
+    yanille_druid: { xpPerTick: 115, skill: 'Attack', unitsPerTick: 0.058, gpPerTick: 14, minBatchUnits: 15, outputsPerUnit: { 526: 1, 207: (57 / 128) * (11 / 128), 211: (57 / 128) * (6 / 128), 563: 14 / 128, 561: 3 / 128, 231: 1 / 128 } },
+    edgeville_druid: { xpPerTick: 115, skill: 'Attack', unitsPerTick: 0.03, gpPerTick: 10, minBatchUnits: 15, riskPerHour: 0.15, outputsPerUnit: { 526: 1, 207: (57 / 128) * (11 / 128), 211: (57 / 128) * (6 / 128), 563: 14 / 128, 561: 3 / 128, 231: 1 / 128 } },
     taverley_black_knight: { xpPerTick: 130, skill: 'Attack', unitsPerTick: 0.04, gpPerTick: 16, minBatchUnits: 15, outputsPerUnit: { 526: 1, 560: 4 / 128, 562: 18 / 128, 563: 6 / 128, 2353: 6 / 128 } },
     taverley_scales: { xpPerTick: 15, skill: 'Hitpoints', unitsPerTick: 0.04, gpPerTick: 16, minBatchUnits: 20, outputsPerUnit: { 243: 1 } },
     taverley_blue_dragon: { xpPerTick: 150, skill: 'Attack', unitsPerTick: 0.02, gpPerTick: 22, minBatchUnits: 10, riskPerHour: 0.1, outputsPerUnit: { 536: 1, 1751: 1 } },
