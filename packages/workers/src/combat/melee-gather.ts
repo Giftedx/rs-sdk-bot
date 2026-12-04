@@ -352,7 +352,7 @@ export function conf0Drops(target: string): RegExp {
 
 // The NPC ids of a generic combat target.
 export function genericCombatNpcIds(target: string): ReadonlySet<number> {
-    const baseId=target==='giant'?GIANT.npc:(target==='druid'||target==='edgeville_druid'||target==='yanille_druid')?npcId('chaos druid'):target==='unicorn'?npcId('unicorn'):target==='wizard'?npcId('wizard'):undefined;
+    const baseId=target==='giant'?GIANT.npc:(target==='druid'||target==='edgeville_druid'||target==='yanille_druid')?npcId('chaos druid'):target==='unicorn'?npcId('unicorn'):target==='wizard'?npcId('wizard'):target==='ardougne_guard'?32:undefined;
     return target === 'taverley_black_knight'
         ? new Set([178, 179])
         : new Set(
@@ -2342,6 +2342,14 @@ export const CONFIGS: Record<
         spot: { x: 3110, z: 3162 },
         bankSpot: { x: 3092, z: 3243 },
         drops: /^water talisman$/i,
+    },
+    // The 7 East Ardougne market guards (ardougne_guard, id 32; 22 HP, respawnrate 100) by the Ardougne south bank.
+    // guard.rs2 drops a body talisman on 3 of 128 kills: a strict account's own body runes.
+    ardougne_guard: {
+        npc: /^guard$/i,
+        spot: { x: 2660, z: 3306 },
+        bankSpot: { x: 2655, z: 3283 },
+        drops: /^body talisman$/i,
     },
     giant: {
         npc: /^(?:hill )?giant$/i,
