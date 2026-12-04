@@ -218,17 +218,16 @@ above, `extra:essence-28-trip` (5.46-5.59 ticks an essence), `extra:essence-28-d
 (run 47429402611, 186 ticks a trip) and `extra:zaff-staff-earth` (run 47431418378, 43 ticks and 1,500 coins).
 **Gap:** the tool starts Runecraft at 5; a schedule that runs Runecraft first gets more runes an essence.
 
-**Claim:** the strict account's water talisman costs 3,098-3,123 ticks and its body talisman 4,668-4,679 ticks.
+**Claim:** the strict account's water talisman costs 3,098-3,123 ticks and its body talisman 991-1,166 ticks.
 **Conditions:** Attack, Strength, Defence and Hitpoints 60 with a rune scimitar, chainbody and legs (a kit preset). Water:
-the wizards at the Wizards' Tower, 3 of 128 kills (`wizard.rs2`), banked at Draynor. Body: the Edgeville dungeon giants,
-1 of 64 kills (`giant.rs2`, no rare-table roll, so underground too). Shops sell no talisman. **Evidence:**
+the wizards at the Wizards' Tower, 3 of 128 kills (`wizard.rs2`), banked at Draynor. Body: the 7 East Ardougne market guards
+(22 HP, `respawnrate` 100), 3 of 128 kills (`guard.rs2`), banked at the Ardougne south bank. Shops sell no talisman. **Evidence:**
 `fighter:wizard` (hosted run 47430501476): 31 kills in 2,251 ticks, 15 in 1,092 and 29 in 2,123 (72.6-73.2 ticks a kill);
-x 42.67 expected kills. `extra:giant-body-talisman` (same run): the talisman at kill 2 (1,421 ticks) and at kill 98
-(6,448 ticks), none in 126 kills by the 8,000-tick cap; 52.36-52.53 ticks a kill after a 1,317-tick start that walks in
-from the Yanille giants; 1,317 + 64 x 52.36-52.53. A dead NPC stays in `nearbyNpcs` at hp 0, so `genericCombatNpc`
-skips it. **Gap:** the Ardougne guards
-(`guard.rs2`, 3 and 1 of 128) and the Varrock palace guards would give the body talisman sooner, but the fighter has no
-guard target. The dark wizards (`dark_wizard.rs2`) drop both the water and the fire talisman.
+x 42.67 expected kills. `fighter:ardougne_guard` (hosted run 47449909718): the talisman at kill 52 (1,415 ticks), 12 (338) and 8
+(203), 22.75-26.83 ticks a kill before one 20-21 tick bank walk; 128 / 3 x 22.75-26.83 + 20-21. The Edgeville dungeon
+giants (`giant.rs2` 1 of 64; `extra:giant-body-talisman`, run 47430501476) take 4,668-4,679 ticks at 52.36-52.53 a kill. A dead NPC stays in `nearbyNpcs` at hp 0, so `genericCombatNpc`
+skips it. **Gap:** the guard bench is three
+seeds with 8-52 kills; the drop is a geometric wait. The dark wizards (`dark_wizard.rs2`) drop both the water and the fire talisman.
 
 **Claim:** no rune-free Magic method beats Curse before the law talisman. **Conditions:** Superheat, High Alchemy and
 Bones to Bananas need nature runes; teleports need law runes, which need the Troll Stronghold law talisman
@@ -246,7 +245,7 @@ cosmic talisman source is a fishing casket (`knowledge/item-sources.json`). **Ev
 whose Magic Guild trip also buys law runes for teleport moves (`buysLawRunes`); with no row buying law runes, every move
 walks. **Evidence:** `smith-iron-furnace` runs 12,000 ticks (59,250 to 71,250) and also ends Mining 99. Watch Tower runs
 first, so `magic-66-curse` has no XP to gain; `water-talisman` (3,123 ticks), `curse-kit` (246) and `body-talisman`
-(4,679) run before `magic-curse-99` (15,237 ticks, 163,416 to 178,653). `wc-3t-draynor` keeps the steel axe: the
+(1,166) run before `magic-curse-99` (15,237 ticks, 163,416 to 178,653). `wc-3t-draynor` keeps the steel axe: the
 adamant axe needs one Superheat, so a nature rune. Fed from the `body-talisman` giants' nature runes (6 on 1 of 64
 kills, so the giants run until both drops: 105 kills in expectation), it gave 1,933,059 realistic against 1,859,376 for
 the steel axe on master `a6ea5f0c61`. **Gap:** the talisman and Curse benches use kit presets, not a strict chain from a

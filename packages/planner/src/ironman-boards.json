@@ -698,15 +698,15 @@
     },
     {
       "id": "body-talisman",
-      "label": "Hill Giants until a Body Talisman Drops (Own Body Runes)",
+      "label": "East Ardougne Market Guards until a Body Talisman Drops (Own Body Runes)",
       "guideOrder": 47.1,
       "kind": "prep",
-      "place": "edgeville",
+      "place": "ardougne",
       "qp": 0,
       "minLevel": { "attack": 60, "strength": 60, "defence": 60, "hitpoints": 60 },
-      "ticks": { "floor": 4668, "realistic": 4679 },
+      "ticks": { "floor": 991, "realistic": 1166 },
       "evidence": "MEASURED",
-      "source": "extra:giant-body-talisman hosted run 47430501476 (aio-fighter giant MAX_KILLS=400 UNTIL_ITEM=body talisman: the Edgeville dungeon giants, Attack, Strength, Defence and Hitpoints 60, rune scimitar, chainbody and legs, started at the Yanille giants): seed 9 had the talisman at kill 2 and banked it at 1,421 ticks, seed 8 at kill 98 at 6,448 ticks, seed 7 none in 126 kills by the 8,000-tick cap (7,936 ticks). Less the seed 9 start (1,421 - 2 x 52 = 1,317 ticks with the walk in from Yanille), a kill takes 52.36 (seed 8) to 52.53 (seed 7) ticks with the bank trips. giant.rs2 drops the body talisman on 1 of 64 kills (no rare-table roll, so underground too): 1,317 + 64 x 52.36-52.53. The guards in Ardougne (guard.rs2 3 and 1 of 128) need a combat target the fighter does not have."
+      "source": "fighter:ardougne_guard hosted run 47449909718 (aio-fighter ardougne_guard MAX_KILLS=300 UNTIL_ITEM=body talisman: the 7 East Ardougne market guards, 22 HP, respawnrate 100, by the Ardougne south bank; Attack, Strength, Defence and Hitpoints 60, rune scimitar, chainbody and legs): the talisman at kill 52 (1,415 ticks), 12 (338) and 8 (203) at seeds 7, 8, 9, each with one 20-21 tick bank walk: 26.83, 26.42 and 22.75 ticks a kill. guard.rs2 drops the body talisman on 3 of 128 kills: 128 / 3 x 22.75 + 20 = 991 floor, 128 / 3 x 26.83 + 21 = 1,166 realistic. The Edgeville dungeon giants (giant.rs2 1 of 64) take 4,668-4,679 ticks (extra:giant-body-talisman, hosted run 47430501476: 52.36-52.53 ticks a kill after a 1,317-tick start)."
     },
     {
       "id": "curse-kit",
