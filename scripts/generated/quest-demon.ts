@@ -153,7 +153,7 @@ try {
     };
     // The dark wizards beside the circle (levels 7 and 20) attack an account below twice their level; in single-way
     // combat Delrith then answers "I'm already under attack!" (a strict account at combat 3 spent the whole loop so).
-    // The account fights back whoever targets it (an NPC's player target is index + 32768) under Protect from Magic
+    // The account fights back whoever targets it (an NPC's target is 32768 + the player's slot) under Protect from Magic
     // (prayer 12, Prayer 37), then turns to Delrith. While Delrith fights it, it prays Protect from Melee (prayer 14,
     // Prayer 43; skill_prayer/configs/prayers.dbrow): a caster whose strikes missed fell to its hitpoint floor under
     // Delrith's crush hits (hosted run 47439578264, seed 9). Turning one protection on turns the other off.
@@ -166,7 +166,9 @@ try {
         }
         for (const k of ['magic', 'melee'] as const) if (on(k)) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT[k], reason: 'SDK' });
     };
-    const foe = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => !/^delrith$/i.test(n.name ?? '') && n.targetIndex >= 32768 && n.distance <= 8
+    // This account's slot, not any player's: another player's fight with a wizard must not divert the quest.
+    const targetsMe = (n: any) => n.targetIndex === 32768 + ((q.s.client as any)?.selfSlot ?? -32769);
+    const foe = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => !/^delrith$/i.test(n.name ?? '') && targetsMe(n) && n.distance <= 8
         && n.reachable !== false && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)));
     let refused = q.msgCount(/already under attack/i);
     for (let t = 0; t < 400 && !questDone; t++) {
@@ -186,7 +188,7 @@ try {
                 if (caster || q.st()?.player?.combat?.targetIndex !== f.index) await attack(f);
             } else {
                 const n = q.npc(/^delrith$/i);
-                await protect(f ? 'magic' : n && n.targetIndex >= 32768 && n.distance <= 2 ? 'melee' : null);
+                await protect(f ? 'magic' : n && targetsMe(n) && n.distance <= 2 ? 'melee' : null);
                 if (n && (caster || t % 4 === 0)) await attack(n);
             }
         }
