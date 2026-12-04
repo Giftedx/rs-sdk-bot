@@ -92,10 +92,11 @@ try {
                 continue;
             }
             blocked = 0;
+            // walkPath opens the shut doors on the way (troll_stronghold_interior_door at 2861,10092, maps/m44_157.jm2).
             const tiles = expandPath(p, corners);
             const target = tiles[Math.min(tiles.length - 1, 3)]!;
-            if (clicked !== `${target.x},${target.z}`) { await walker.walk(target.x, target.z); clicked = `${target.x},${target.z}`; }
-            await q.waitTicks(1);
+            clicked = '';
+            await walkPath(walker, [{ x: target.x, z: target.z, tol: 0 }], { maxTicks: 5 }).catch(() => undefined);
         }
         return at(CRATE_TILE);
     };
