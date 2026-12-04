@@ -697,6 +697,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       jobFiles: { '.practice/sim/aio-bench/jobs/{bot}-loadout.json': { bank: { x: 3092, z: 3243, level: 0 }, pack: [{ id: 1351, count: 1 }], wear: [{ id: 1171, count: 1, slot: 5 }], cap: 300, maximumMoves: 64 } } },
     { key: 'market:shop-buy', script: 'scripts/aio-market.ts', preset: 'shop_catherby', scriptArgs: ['shop-buy'], pass: ok },
     { key: 'logistics:walk-to', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3092', '3243', '0'], pass: ok },
+    // Essence teleporter legs: each bank to its wizard and back (Aubury at Varrock, Distentor in the Yanille Wizards' Guild).
+    ...([
+      ['walk-varrock-bank-to-aubury', { x: 3254, z: 3420 }, { x: 3253, z: 3401 }],
+      ['walk-aubury-to-varrock-bank', { x: 3253, z: 3401 }, { x: 3254, z: 3420 }],
+      ['walk-yanille-bank-to-distentor', { x: 2613, z: 3092 }, { x: 2594, z: 3089 }],
+      ['walk-distentor-to-yanille-bank', { x: 2591, z: 3086 }, { x: 2613, z: 3092 }],
+    ] as const).map(([name, from, to]) => ({
+      key: `extra:${name}`, script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', String(to.x), String(to.z), '0'], pass: ok,
+      presetConfig: { position: { ...from, level: 0 }, varps: { 63: 6, 281: 1000 }, skills: { Magic: 99, Agility: 99, Hitpoints: 99 } },
+    })),
     { key: 'extra:agility-gnome-25-from-village', script: 'scripts/aio-skiller.ts', preset: 'agility_gnome_1', scriptArgs: ['agility', 'order', 'gnome', '25', 'AGI_POTION=0', 'AGI_MAX_TICKS=4000', 'AGI_PROGRESS_TICKS=150', 'AGI_ENTRY_TICKS=1200'], pass: ok, timeoutMs: 600_000,
       presetConfig: { ...agilityFixturePreset(PRESETS.agility_gnome_1!), position: { x: 2542, z: 3170, level: 0 }, varps: { 111: 9 }, skills: { Attack: 80, Hitpoints: 29, Prayer: 99, Magic: 59, Mining: 99, Woodcutting: 99, Firemaking: 99 } } },
     { key: 'extra:walk-coal-log', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2572', '3464', '0'], pass: ok, presetConfig: { position: { x: 2602, z: 3476, level: 0 }, skills: { Agility: 25, Hitpoints: 43, Prayer: 99, Magic: 74, Attack: 99 } } },
