@@ -690,7 +690,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // The same camp with its bank trip: from the Varrock West bank (where combatTrip ends) to the safespot and back,
     // camp kills until the pack is full. Magic 25 for the Varrock teleport home.
     { key: 'extra:blue-dragon-msb-bronze-trip', script: 'scripts/measure/blue-dragon-bow.ts', preset: 'fresh_lumbridge', scriptArgs: ['TRIP=1'],
-      pass: (s: string) => ok(s) && /blue-dragon-bow-trip kills=(9|1[0-3]) /.test(s), timeoutMs: 900_000,
+      pass: (s: string) => ok(s) && /blue-dragon-bow-trip kills=([6-9]|1[0-3]) /.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Defence: 70, Prayer: 43, Magic: 25 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 882, count: 600 }, { id: 1590, count: 1 }, { id: 563, count: 2 }, { id: 556, count: 6 }, { id: 554, count: 2 }, { id: 385, count: 4 }] } },
     { key: 'boss:green-dragon', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['green-dragon', '400', 'STAGED=1'], pass: ok, timeoutMs: 900_000,

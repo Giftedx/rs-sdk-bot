@@ -2529,6 +2529,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
     let witness = false;
     let injured = false;
     let swappedShield = false;
+    let leftover = false;
     let failure = '';
     let targetIndex: number | undefined;
     let death: { x: number; z: number } | undefined;
@@ -2710,7 +2711,10 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
             throw Error('camp guaranteed loot missing');
         }
         const fresh = s.sdk.getGroundItems().filter(i => i.x === death!.x && i.z === death!.z && i.id !== activeAmmoId);
-        if (fresh.some(i => (ground0.get(`${i.id}:${i.x}:${i.z}`) ?? 0) > 0)) throw Error('camp drop attribution ambiguous');
+        // A pile left by an earlier kill on this tile (a loot walk cut short by a hit, or a full pack) goes up with this
+        // kill's drop: the kill is then not credited (loot counts above 1), but the next kill here starts clean.
+        // Another player near the camp ends it before this (otherPlayers), so the pile is the camp's own.
+        leftover = fresh.some(i => (ground0.get(`${i.id}:${i.x}:${i.z}`) ?? 0) > 0);
         const ids = [...new Set(fresh.map(i => i.id))];
         // When armed with 2H MSB, 1t swap Anti-dragon shield (1540) on before leaving safespot to loot.
         if (isMsb && !eq().some(i => i.slot === 5 && i.id === p.shield) && held(p.shield) > 0) {
@@ -2773,6 +2777,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
         loot,
         drops,
         credited,
+        leftover,
         rangedXp: gain,
         ammoUsed: ammo0 - countPackItems(eq(), activeAmmoId) - held(activeAmmoId),
         ticks: s.tick() - start,

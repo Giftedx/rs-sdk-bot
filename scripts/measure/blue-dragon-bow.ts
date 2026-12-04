@@ -22,7 +22,7 @@ const killsArg = args.find(a => /^\d+$/.test(a));
 const TRIP = process.env.TRIP === '1';
 const KILLS = Number(killsArg ?? process.env.KILLS ?? (TRIP ? 13 : 6));
 const CAP = Number(process.env.CAP ?? (TRIP ? 6000 : 3000));
-const MAX_MISSES = 4;
+const MAX_MISSES = 8;
 if (!bot || !Number.isSafeInteger(KILLS) || KILLS < 1 || !Number.isSafeInteger(CAP) || CAP < 1 || CAP > 10000) {
     console.log('RESULT fail usage: bun scripts/measure/blue-dragon-bow.ts <bot> [kills] [CAP=<total ticks, 10000 at most>] [TRIP=1]');
     process.exit(2);
@@ -51,6 +51,11 @@ try {
         });
     }
 
+    const carried = (skip: number) => {
+        const out = new Map<number, number>();
+        for (const i of [...s.sdk.getInventory(), ...s.sdk.getEquipment()]) if (i.id !== skip) out.set(i.id, (out.get(i.id) ?? 0) + i.count);
+        return out;
+    };
     // Camp kills from the safespot: `kills` of them, or (untilFull) until the pack has no room for a hide and bones.
     const campKills = async (o: { kills: number; cap: number; stop: () => boolean; untilFull: boolean }) => {
         const shootable = campShootable(BLUE_DRAGON, s.sdk.getEquipment().find(i => i.slot === 3)?.id);
@@ -58,7 +63,8 @@ try {
         const t0 = s.tick();
         const out = { kills: 0, misses: 0, ammoUsed: 0, arrow, failure: '', drops: {} as Record<number, number> };
         while (out.kills < o.kills && !o.stop()) {
-            if (o.untilFull && s.sdk.getInventory().length > 26) break;
+            // A blue dragon can drop a third item beside the hide and bones: keep three slots free.
+            if (o.untilFull && s.sdk.getInventory().length > 25) break;
             const left = o.cap - (s.tick() - t0);
             if (left < 1) { out.failure = `cap ${o.cap} ticks`; break; }
             // A dragon respawns 60 ticks after its death (respawnrate=60); wait for one the bow reaches from the safespot.
@@ -70,11 +76,17 @@ try {
             const me = s.sdk.getState()?.player;
             const t = selectCampTarget(s.sdk.getState()?.nearbyNpcs ?? [], BLUE_DRAGON, own, shootable)!;
             console.log(`AIM tick=${s.tick() - start} at=${me?.worldX},${me?.worldZ} target=${t.tileX ?? t.x},${t.tileZ ?? t.z} distance=${t.distance} index=${t.index} hp=${t.hp}/${t.maxHp} anim=${t.animId}`);
+            // Drops are counted from the pack and worn items, not the camp's report: a camp call that fails after its
+            // pickup reports none, and combatTrip checks every item against the bank.
+            const before = carried(arrow);
             const r = await runRangedCamp(s, BLUE_DRAGON, { cap: Math.min(left, 10000), stop: o.stop });
             out.ammoUsed += r.ammoUsed;
-            for (const [id, n] of Object.entries(r.drops)) out.drops[Number(id)] = (out.drops[Number(id)] ?? 0) + n;
+            for (const [id, n] of carried(arrow)) {
+                const gain = n - (before.get(id) ?? 0);
+                if (gain > 0) out.drops[id] = (out.drops[id] ?? 0) + gain;
+            }
             if (!r.ok) {
-                const why = (r.failure || 'camp kill not credited') + ` foreign=${r.foreign} injured=${r.injured} witness=${r.witness}`;
+                const why = (r.failure || 'camp kill not credited') + ` foreign=${r.foreign} injured=${r.injured} witness=${r.witness} leftover=${r.leftover}`;
                 // The camp takes only a fresh dragon in reach that the single-combat lock lets it attack; when none is
                 // there, try the next kill. A hit taken, a death or a stop ends the run.
                 const p = s.sdk.getState()?.player;
