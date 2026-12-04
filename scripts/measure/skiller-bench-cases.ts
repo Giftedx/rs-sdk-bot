@@ -1059,6 +1059,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return r.ok === true && r.altar === 'water' && r.consumed === 54 && r.xp === 54 * 150 && r.xpBalanced === true && r.bankEssence === 0;
       },
     }),
+    // The staff of earth from Zaff (varrock.inv staffshop stock 2, staves.obj 1,500), bought from the Varrock west bank.
+    {
+      key: 'extra:zaff-staff-earth', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
+      scriptArgs: ['scripts/aio-market.ts ITEMS=^Staff.of.earth$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 NO_BUY_TICKS=40 -- shop-buy zaff 1500'],
+      pass: (s: string) => /^RESULT ok(?: |$)/m.test(s) && /boughtTotal=1 bankedTotal=1 /.test(s) && /ok=1 failed=0/.test(s),
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Hitpoints: 99 }, bank: [{ id: 995, count: 3000 }] },
+    },
     // Curse over the Ardougne fence with the staff of earth worn and only body and water runes banked.
     { ...skiller('magic', 'splash', 'fresh_lumbridge', ['66', '3000'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 61, Hitpoints: 99 }, bank: [{ id: 1385, count: 1 }, { id: 559, count: 70 }, { id: 555, count: 210 }] } }),
       key: 'extra:magic-curse-staff-earth', timeoutMs: 900_000 },
