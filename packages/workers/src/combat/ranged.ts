@@ -697,6 +697,9 @@ export type RangedTrainOptions = {
     foodId: number;
     killsPerTrip: number;
     maxTrips: number;
+    /** false (RANGED_LOOT=0): the chicken method leaves bones and raw chicken on the ground, so a trip needs no loot
+     *  slots and can hold up to 500 kills; feathers (one stack) are still picked. */
+    loot?: boolean;
     kit?: { bow: number; arrow: number };
     stop?: () => boolean;
 };
@@ -717,6 +720,7 @@ export function rangedTrainOptions(env: Record<string, string | undefined>, argv
         killsPerTrip: n(env.KILLS_PER_TRIP, 5),
         maxTrips: n(env.MAX_TRIPS, 10),
     };
+    const loot = env.RANGED_LOOT !== '0';
     const bad = Object.entries(o)
         .filter(([, v]) => !Number.isSafeInteger(v) || v < 0)
         .map(([k]) => k);
@@ -730,7 +734,7 @@ export function rangedTrainOptions(env: Record<string, string | undefined>, argv
         || o.food < 2
         || o.food > 8
         || o.killsPerTrip < 1
-        || o.killsPerTrip > 8
+        || o.killsPerTrip > (loot ? 8 : 500)
         || o.maxTrips < 1
         || o.maxTrips > 50
         || !LOWE_ARROWS.includes(o.buyArrowId)
@@ -738,10 +742,10 @@ export function rangedTrainOptions(env: Record<string, string | undefined>, argv
     ) {
         throw Error(
             'ranged-train prerequisite: bounded options '
-                + (bad.join(',') || 'target2..99,cap>=800,ammo15..500,food2..8,kills1..8,trips1..50,Lowe arrow,food329/333'),
+                + (bad.join(',') || 'target2..99,cap>=800,ammo15..500,food2..8,kills1..8 (1..500 with RANGED_LOOT=0),trips1..50,Lowe arrow,food329/333'),
         );
     }
-    return o;
+    return { ...o, loot };
 }
 
 export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
@@ -1110,7 +1114,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                 if (countPackItems(owned(), foodId) < o.food) await stageFood();
                 const food = Math.max(0, o.food - held(foodId));
                 if (stored(foodId) < food) throw Error('ranged-train prerequisite: stage unnoted food ' + foodId);
-                if (28 - inv().length < 2 * o.killsPerTrip + 5 + food) throw Error('ranged-train prerequisite: pack needs loot and unequipped-kit slots');
+                if (28 - inv().length < (o.loot === false ? 0 : 2 * o.killsPerTrip) + 5 + food) throw Error('ranged-train prerequisite: pack needs loot and unequipped-kit slots');
                 await withdraw(thrownDef.id, Math.min(o.ammo, stored(thrownDef.id)));
                 await withdraw(foodId, food);
                 await close();
@@ -1160,7 +1164,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                 if (countPackItems(owned(), foodId) < o.food) await stageFood();
                 const food = Math.max(0, o.food - held(foodId));
                 if (stored(foodId) < food) throw Error('ranged-train prerequisite: stage unnoted food ' + foodId);
-                if (28 - inv().length < 2 * o.killsPerTrip + 5 + food) throw Error('ranged-train prerequisite: pack needs loot and unequipped-kit slots');
+                if (28 - inv().length < (o.loot === false ? 0 : 2 * o.killsPerTrip) + 5 + food) throw Error('ranged-train prerequisite: pack needs loot and unequipped-kit slots');
                 if (!countPackItems(eq(), bow.id) && !held(bow.id)) await withdraw(bow.id, 1);
                 await withdraw(arrow.id, Math.min(o.ammo, stored(arrow.id)));
                 await withdraw(foodId, food);
@@ -1346,8 +1350,10 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                     lostTargets++;
                     continue;
                 }
-                bonesPicked += await pickup(BONES, x, z, false);
-                chickenPicked += await pickup(CHICKEN, x, z, false);
+                if (o.loot !== false) {
+                    bonesPicked += await pickup(BONES, x, z, false);
+                    chickenPicked += await pickup(CHICKEN, x, z, false);
+                }
                 kills++;
                 tripKills++;
                 lastProgress = s.tick();
