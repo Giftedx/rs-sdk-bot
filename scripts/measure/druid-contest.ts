@@ -13,8 +13,8 @@ const run = async (bot: string) => {
     const text = await new Response(child.stdout).text();
     await child.exited;
     for (const line of text.split('\n')) {
-        // The bench reads the first account's LEDGER line for the case's ticks.
-        if (bot === botA && /^LEDGER /.test(line)) console.log(line);
+        // The bench reads the first account's START line (prove.ts startMatches) and LEDGER line (the case's ticks).
+        if (bot === botA && /^(START -?\d+ -?\d+ \d+|LEDGER )/.test(line)) console.log(line);
         else if (/^(RESULT|LEDGER|DRUID|COMBAT_)/.test(line)) console.log(`[${bot}] ${line}`);
     }
     return /^RESULT .*$/m.exec(text)?.[0] ?? 'RESULT fail no result';
