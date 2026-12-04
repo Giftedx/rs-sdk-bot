@@ -99,12 +99,25 @@ try {
     const keliInside = () => { const k: any = q.npc(/^lady keli$/i); return !k || inJail(k.x, k.z); };
     const jailDoorOpen = () => q.findLoc((l: any) => Math.abs(l.x - 3128) <= 1 && Math.abs(l.z - 3246) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /^close$/i.test(o.text)));
     const hunted = () => (q.st()?.player?.combatLevel ?? 99) <= 52;
+    // A guard that does not follow the account out (two leads) is shut in with it and fought under Protect from Melee:
+    // blocked hits do no damage, and the sweep brings 15 Fire Strikes (QUEST_CASTS). A guard stayed inside through ten
+    // leads and Protect from Melee ran dry at hosted run 47444408352, seed 7.
     const shutJail = async (): Promise<void> => {
         if (!hunted()) return;
-        for (let i = 0; i < 10; i++) {
+        let leads = 0;
+        for (let i = 0; i < 12; i++) {
             const inside = inJail(x(), z());
             if (inside && !jailDoorOpen() && !guardInside()) return;
-            if (guardInside()) {
+            if (inside && !jailDoorOpen()) {
+                await protectMelee(true);
+                for (let t = 0; t < 150 && guardInside(); t++) {
+                    const g: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /^jail guard$/i.test(n.name ?? '') && inJail(n.x, n.z));
+                    if (g && t % 3 === 0) await q.attackNpc(g);
+                    await q.waitTicks(1);
+                }
+                continue;
+            }
+            if (guardInside() && leads++ < 2) {
                 if (inside) {
                     await q.walk('jail door step', [{ x: 3128, z: 3246, tol: 0 }]);
                     await jailDoor();
@@ -113,7 +126,7 @@ try {
                 await q.waitUntil(() => !guardInside(), 10);
                 continue;
             }
-            if (!keliInside()) { await q.waitUntil(keliInside, 10); if (!keliInside()) continue; }
+            if (!guardInside() && !keliInside()) { await q.waitUntil(keliInside, 10); if (!keliInside()) continue; }
             if (!inside) {
                 await jailDoor();
                 await q.walk('into jail', [{ x: 3128, z: 3245, tol: 0 }]);
@@ -123,6 +136,17 @@ try {
             if (d) { await q.opLoc(d, q.opIndex(d, /^close$/i)); await q.waitTicks(2); }
         }
         console.log(`WARN jail not shut: inside=${inJail(x(), z())} open=${!!jailDoorOpen()} guard=${guardInside()} keliInside=${keliInside()}`);
+    };
+    // Protect from Melee drains a point each 5 ticks; a hunted account fills its Prayer at the Lumbridge church altar
+    // (3243,3206) after the Lumbridge teleport before each jail visit (27 points ran dry at hosted run 47444408352, seed 7).
+    const fillPrayer = async (): Promise<void> => {
+        const pts = () => q.st()?.prayers?.prayerPoints ?? 0, max = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
+        if (!hunted() || max < 43 || pts() >= max) return;
+        await q.walk('to lumbridge altar', [{ x: 3243, z: 3208, tol: 2 }]);
+        const altar = q.findLoc((l: any) => /altar/i.test(l.name ?? '') && (l.optionsWithIndex ?? []).some((o: any) => /^pray/i.test(o.text)));
+        if (!altar) { console.log('WARN no altar in view at Lumbridge'); return; }
+        await q.opLoc(altar, q.opIndex(altar, /^pray/i));
+        await q.waitUntil(() => pts() >= max, 20);
     };
 
     // 1. Hassan: "Can I help you? You must need some help here in the desert." sets 10 (hassan.rs2:1-10).
@@ -136,6 +160,7 @@ try {
 
     // 3. Draynor: Keli shows the key and the soft clay takes its print (lady_keli.rs2:209-311).
     await lumbridge('lumbridge teleport 1');
+    await fillPrayer();
     await q.walk('to jail', [{ x: 3128, z: 3247, tol: 1 }]);
     await protectMelee(true);
     await jailDoor();
@@ -165,6 +190,7 @@ try {
 
     // 7. Draynor: Leela gives the key and, with the disguise in the pack, sets 30 (leela.rs2:10-37).
     await lumbridge('lumbridge teleport 3');
+    await fillPrayer();
     await q.walk('to leela', [{ x: LEELA.x + 1, z: LEELA.z - 1, tol: 2 }]);
     await talkWait('leela', /^leela$/i, [], () => q.has(ITEM.key) && q.sawText(/deal with the guard on the door/i) && !q.dialogOpen(), LEELA, 40);
     q.milestone(30);
