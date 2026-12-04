@@ -17,8 +17,9 @@ runes, and 2 staffs of fire; `magearena_runeshop` stocks 250 nature and 20 cosmi
 Magic 66 (`stat(magic) < 66`). **Evidence:** `vendor/rs-sdk/server/content/scripts/areas/area_yanille/configs/magic_guild/magic_guild.inv`,
 `magic_guild.npc` (sell 1000, delta 10). **Gap:** none for the price; whether other players empty the shelf is not known.
 
-**Claim:** the k-th nature rune bought from a full guild shelf costs 20 + 0.2k coins, at most 120. The 595 runes of
-this route (the optimized realistic schedule on master `81db2320a1`) cost 46,150 coins. **Conditions:** `shop.rs2` `calc_shop_value`: price = cost x max(100, sell - clamp((stock
+**Claim:** the k-th nature rune bought from a full guild shelf costs 20 + 0.2k coins, at most 120. The planner prices
+each row's runes on this curve at the row's place in the schedule (`coins.shelf`, shared by `smith-magic-varrock` and
+`magic-cleanup`), so a new order cannot leave a stale coin count. **Conditions:** `shop.rs2` `calc_shop_value`: price = cost x max(100, sell - clamp((stock
 - base) x delta, -5000, 1000)) / 1000; `runes.obj` naturerune cost 20. A rune comes back each 300 ticks. **Evidence:**
 the formula; a practice trip bought 585 runes for 44,950 coins (`research/combat-measure.md`, 'From Magic 66 the
 Magic Guild's shelf'). **Gap:** none.
@@ -72,8 +73,8 @@ after `interactLoc` at 2655,3283; with `waitTicks(s, 3)` each bank leg is 5 tick
 the click is not read.
 
 **Claim:** Superheat is the cheapest strict Smithing XP. One nature rune buys 1,325 Magic XP as well, which covers most
-of Magic 99. **Conditions:** in the optimized realistic schedule, 408 ores take Smithing from 616,250 XP to 99 and give
-540,600 Magic XP and 357,000 Mining XP. **Evidence:** the row arithmetic in `smith-magic-varrock`. **Gap:** the bench measures the anvil leg at Varrock west.
+of Magic 99. **Conditions:** in the optimized realistic schedule on master `055d524232`, 602 ores take Smithing from
+434,375 XP to 99 and give 797,650 Magic XP and 526,750 Mining XP. **Evidence:** the row arithmetic in `smith-magic-varrock`. **Gap:** the bench measures the anvil leg at Varrock west.
 The Yanille anvils (2613,3078 and 2613,3081, beside the guild) are nearer. The anvil worker knows no Yanille bank
 entry: the same 125-bar case started at the Yanille bank (2613,3092) stops at tick 3 with `entry ""` (hosted run
 47416774215).
@@ -93,12 +94,13 @@ Magic 90, staff of fire worn, 54 platebodies in the Varrock west bank. **Evidenc
 (hosted run 47416023462): 271 ticks at each seed for 87,750 XP and 18,144 coins. **Gap:** noted platebodies would save the
 bank stage; the item worker does not cast on notes.
 
-**Claim:** alchemy beats Camelot Teleport for the Magic left after Superheat. **Conditions:** 303,747 Magic XP
-after 408 Superheats from Magic 66 and Grand Tree. **Evidence:** 187 alchs take 939 ticks and give 27,428 coins (81
-platebodies at 336 and 106 air runes at 2) for 22,145 coins of nature and air runes; 219 teleports take 876 ticks and
-cost about 18,300 coins of law runes. The coin gap of about 23,600 coins is about 2,000 ticks of knight pickpocketing
-(11.95 coins a tick, `research/goldfarm.md`); the teleports save 63 ticks. For the 106 casts past the platebodies
-alone, teleports save 32 ticks and about 5,250 coins. **Gap:** teleports at this volume are not benched.
+**Claim:** alchemy of the loop's platebodies beats Camelot Teleport for the Magic left after Superheat; past the
+platebodies, Camelot Teleport is about 0.2 ticks a 1,000 XP faster. **Conditions:** per 1,000 Magic XP, an alch takes
+3.09 ticks (5.02 / 1.625) and nets 133 to 194 coins (336 back less a 20-120 coin nature rune, / 1.625); a Camelot
+Teleport takes 2.88 ticks (4 / 1.3875) and costs 29 to 173 coins (a 40-240 coin law rune, / 1.3875). An alch on an
+air rune from the shelf gives 2 coins back. **Evidence:** the alch bench above; `tools/measure/floor-teleport.ts` (4
+ticks a cast). At 11.95 coins a knight tick (`research/goldfarm.md`), the platebody alch is ahead by at least 13 ticks
+a 1,000 XP. **Gap:** teleports at this volume are not benched; the planner alchs every cast.
 
 **Claim:** Curse over the Ardougne fence takes Magic from 61 toward the guild door at 48.1-68.2 XP a tick.
 **Conditions:** Magic 61, no armour, start at the Ardougne north bank (2615,3332). **Evidence:** `extra:magic-curse-61-66`
@@ -109,13 +111,14 @@ for the level, whatever the bank holds. A practice run from Magic 21 to 66 gave 
 
 ## Planner effect
 
-**Claim:** against the old Master Guide rows, the strict rows raise the realistic 21-board sum from 1,619,090 to
-1,624,819 (+5,729) and the floor sum from 1,399,692 to 1,435,264 (+35,572). **Conditions:** `bun
+**Claim:** with the runes priced at each row's place, the realistic schedule puts Smithing 99 at tick 33,960 and Magic
+99 at 34,429; the 21-board sum is 1,686,222 realistic and 1,499,414 floor. **Conditions:** `bun
 packages/planner/src/ironman-cli.ts .practice/live/specialist-launch/hiscores.json --order`, snapshot taken
-2026-12-04T19:42:52Z, the old rows on master `81db2320a1`. **Evidence:** the realistic schedule puts Curse from Magic
-31 to 66 at tick 7,152 (1,927 ticks, 4,732 coins of runes and a staff of earth), Smithing 99 at tick 48,805 and Magic
-99 at 51,426, against 26,738 and 26,801 with the old rows. The smithing row needs 51,500 coins at its start, so the
-planner farms 2,255 ticks of knight coins before it. The Superheat ores give 356,726 Mining XP, so `mine-zoo-iron`
-keeps 370 ticks of work. A move of the three rows to every other slot finds no lower sum
-(`.practice/smith-magic/try-move.ts`). The coin counts in the rows are for this schedule's start levels. **Gap:** the
-Varrock Teleport to the anvil (4 ticks) comes from a practice figure.
+2026-12-04T19:42:52Z, master `055d524232` with `coins.shelf` and `coins.back`. **Evidence:** Curse from Magic 31 to
+66 runs at tick 7,166 (1,927 ticks, 4,732 coins of runes and a staff of earth). `smith-magic-varrock` starts at
+434,375 Smithing XP: 602 nature runes (46,990 coins) and 4,752 fixed coins; the planner farms 2,243 knight ticks
+before it. `magic-cleanup` needs 46,698 Magic XP: 29 runes (603rd to 631st, 3,480 coins) and 29 platebodies back
+(9,744 coins). The same master with fixed coins counted for an older order gave 1,674,560 and 1,511,412: its alch row
+paid back 27,428 coins for 29 casts. A move of the three rows to every other slot finds no lower sum
+(`.practice/smith-magic/try-move.ts`). **Gap:** the Varrock Teleport to the anvil (4 ticks) comes from a practice
+figure.
