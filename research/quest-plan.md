@@ -830,6 +830,41 @@ pick during that 6-tick stop and a wait in the lane at z 2797-2798 would follow 
 from the trapdoor, the stage 120 walk back from the zoo (Ardougne to the Grand Tree, about 250 tiles; no teleport keeps the
 backpack monkey, `teleport.rs2:109-112`), and the cutscene relogin test. Hitpoints at the row is still not modelled (the preset's 35 is an estimate).
 
+### Strict Ironman: no shop runes, no potions, no shop food (MEASURED practice)
+
+The strict planner row `monkey-madness` (`packages/planner/src/ironman-boards.json`) runs `quest-mm.ts` with a pack that
+holds no fire runes: other bot farms empty the rune shops. The script picks the method by the pack (`fireCast`); the
+sweep packs no blood runes and no prayer potion at Strength 83 (`FIRE_MELEE_STRENGTH`, `PRAYER_USED_MELEE`) and adds
+2,000 coins (`FIRE_MELEE_COINS`).
+
+- The jungle demon in melee (`kiteDemon`): its stab and crush defence are 0 (`quest_mm.npc` `[mm_demon]`), it melees only
+  at range < 3 (`mm_demon.rs2:332-340`), and a cast sets its next attack 4 ticks on (`npc_combat_magic.rs2:101`). After
+  each attack the bot runs in, hits once and runs back to a tile at range 3, so every attack is a wave, 0 under Protect
+  from Magic. Conditions: Attack 99, Strength 83, the bronze sword (stab, Lunge). Evidence: `extra:ironman-mm-demon`,
+  hosted run 47460704619: 598-883 ticks from the sigil to Daero, 6 of 6 seeds, 0 damage, 0 demon melee attacks.
+- Prayer flicks: a protect prayer that goes off and on in one tick starts its drain timer again at 5 ticks
+  (`prayer.rs2:30-33, 41-43`), so it costs no points. The demon fight kept Prayer 47 at 47. On the atoll the flick
+  every 3 ticks still loses points, because a prayer click in a talk closes the talk (the script skips those) and a
+  click while the player is delayed runs no script; two statue prayers cover the rest (`prayAtStatue`, the Gorilla
+  Statue at 2797,2794, `category=prayer_altar`): after the second jail, and after any jail with fewer than 25 points.
+- Food: 16 gnome battas and crunchies (heal 7-11) from the Gnome Waiter in the Grand Tree (`buyMeals`, 1,900 coins).
+  The session HP floor stays out of the atoll (`planLowHp`): it counts each attacker's max hit whatever the prayer
+  blocks and ate a meal every 3 ticks beside archers that hit 0 (hosted run 47454881143).
+- No law rune: Garkor sends the player to Zooknock, who teleports the player to the atoll (`mm_demon.rs2:480-526`);
+  Lumdo to Crash Island and Waydar to the Gnomeball pitch (`mm_waydar.rs2:43-60`). The cave has no exit on foot: its
+  trapdoors drop to a cave whose cracks lead back up, and crack 4734 leads to a walled room of the hangar.
+- Thieving: the jail lock is a Thieving roll (`mm_jail.rs2:4`, `stat_random` 95-295). At Thieving 1 the lock held the
+  bot past 240 tries in 4 of 12 runs; the row asks Thieving 57 (Fight Arena).
+- The whole quest at the lowest state the row's gates allow (Attack 99, Strength 83, Prayer 47, Hitpoints 37, Magic 61,
+  Agility 82, Thieving 57, no runes, potions, food or antipoison): `extra:ironman-mm-direct`, hosted runs 47460062804
+  and 47460704619, 9 of 12 pass, 3,985-4,413 ticks. The sweep from the Ardougne south bank (`extra:ironman-mm-melee`,
+  run 47460704619): 4 of 6, 4,112-4,820 ticks.
+
+Gap: a temple landing boxed by the trapdoor guards (`temple out`, 1 of 6 direct and 1 of 6 sweep runs) still fails:
+the open trapdoor is reached only from its east side (`forceapproach=east`), and the one-tile steps out (`temple
+steps`) do not always find a gap. One sweep run died to the demon in the first ticks of the battle (26 in one hit at
+Hitpoints 37), before the kite had seen an attack.
+
 ## 1i. Measured: Dragon Slayer (the `dragon` row)
 
 Script `scripts/generated/quest-dragon.ts`, preset `quest_dragon` (`packages/practice/src/presets-dragon.ts`, beside
