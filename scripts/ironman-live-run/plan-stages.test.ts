@@ -7,7 +7,7 @@ import { questDefinitions } from '../../packages/core/src/quest-status';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed } from '../measure/ironman-plan-route';
-import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
+import { IRONMAN_PLAN_STAGES, ROUTES } from '../measure/route-cases';
 import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, type AccountView } from './plan-row-live';
 import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
 import { STAGES, XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
@@ -71,6 +71,15 @@ describe('the optimized-order stage plan', () => {
         }).map(s => s.args![1]);
         expect(thieving).toEqual(['thieve-knights']);
         expect((PLAN_ROWS['thieve-knights'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_LEVEL=99');
+    });
+
+    test("the live Waterfall stage runs its sweep with the strict route segment's settings", () => {
+        const live = parseStep((PLAN_ROWS.waterfall as { steps: { text: string }[] }).steps[0]!.text);
+        const seg = ROUTES['ironman-board-order']!.segments.find(s => s.id === 'waterfall')!;
+        const route = parseStep(['scripts/aio-quester.ts', ...seg.args].join(' '));
+        expect(live.args).toEqual(route.args);
+        expect(live.env).toEqual(route.env);
+        expect(Object.keys(live.env)).toContain('QUEST_SWEEP_STRICT_SOURCES');
     });
 
     test('the gaps are named, and the practice route ends before the first one', () => {

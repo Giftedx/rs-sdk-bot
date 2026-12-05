@@ -42,6 +42,14 @@ export type RowSpec =
 
 const sweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key}`, quest });
 const quester = (mode: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts ${mode}`, quest });
+// The settings of the strict sweeps in route ironman-board-order (STRICT_SWEEP_ENV, scripts/measure/route-cases.ts):
+// the shelves the plan prices as empty (runes 554-566, bait 313, feathers 314, vials 229 and 227, eyes of newt 221,
+// bronze arrows 882), banks this side of the Al Kharid toll, and gather plans that buy only items with no strict source.
+const STRICT_SWEEP_ENV = [
+    `QUEST_SWEEP_EMPTY_SHOPS=${[...Array.from({ length: 13 }, (_, i) => 554 + i), 313, 314, 229, 227, 221, 882].join(',')}`,
+    'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1',
+];
+const strictSweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key} ${STRICT_SWEEP_ENV.join(' ')}`, quest });
 
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
@@ -63,7 +71,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' }],
         evidence: 'route ironman-ghost-fresh 01-ghost',
     },
-    waterfall: { steps: [sweep('waterfall', 'Waterfall Quest')], evidence: 'route ironman-board-order 03-waterfall' },
+    waterfall: { steps: [strictSweep('waterfall', 'Waterfall Quest')], evidence: 'route ironman-board-order 03-waterfall' },
     'fight-arena': { steps: [sweep('arena', 'Fight Arena')], evidence: 'extra:ironman-arena-melee' },
     'thieve-knights': {
         steps: [{ text: 'scripts/aio-skiller.ts thieving knights TARGET_LEVEL=99 TICKS=20000', trains: { skill: 'Thieving', level: 99 } }],
