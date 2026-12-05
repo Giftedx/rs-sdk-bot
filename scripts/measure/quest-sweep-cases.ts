@@ -328,14 +328,14 @@ export function buildQuestSweepCases(): BenchCase[] {
       companions: [{ suffix: 'p', preset: 'quest_hero_helper' }],
       presetConfig: { ...PRESETS.quest_hero!,
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Fishing: 99, Cooking: 99, Woodcutting: 99, Firemaking: 99, Prayer: 81, Magic: 87, Crafting: 82, Smithing: 90, Agility: 82, Thieving: 99, Mining: 64, Herblore: 48, Ranged: 46 } } },
-    // The same with no Fire Blast runes: no death runes, 10 fire and 30 air kept for the teleports (two Varrock teleports
-    // take the fire); the Ice Queen and the Entrana firebird are fought in melee (quest-hero.ts cast). The rune shops a
-    // strict account depends on before its own runes can be empty on the live server.
+    // The strict kit: no runes at all and no glory or prayer potions (no shop runes for the strict plan, since other bot
+    // farms empty those shelves; the glory charges only at the Heroes' Guild). The Ice Queen and the Entrana firebird are
+    // fought in melee and every teleport is walked (quest-hero.ts cast and tele).
     { key: 'extra:hero-strict-melee', script: 'scripts/aio-quester.ts', preset: 'quest_hero', scriptArgs: ['hero'], pass: ok, timeoutMs: 900_000,
       companions: [{ suffix: 'p', preset: 'quest_hero_helper' }],
       presetConfig: { ...PRESETS.quest_hero!,
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Fishing: 99, Cooking: 99, Woodcutting: 99, Firemaking: 99, Prayer: 81, Magic: 87, Crafting: 82, Smithing: 90, Agility: 82, Thieving: 99, Mining: 64, Herblore: 48, Ranged: 46 },
-        inventory: PRESETS.quest_hero!.inventory!.filter(i => i.id !== 560).map(i => i.id === 556 ? { ...i, count: 30 } : i.id === 554 ? { ...i, count: 10 } : i) } },
+        inventory: PRESETS.quest_hero!.inventory!.filter(i => ![554, 555, 556, 560, 563, 1712, 2434].includes(i.id)) } },
     { key: 'extra:direct-quest-cook', script: 'scripts/generated/quest-cook.ts', preset: 'quest_cook', scriptArgs: [], pass: s => ok(s) && s.includes('Cook flag=complete') },
     { key: 'extra:master-quest-cook', script: 'scripts/aio.ts', preset: 'quest_cook', scriptArgs: ['quester', 'sweep', 'cook'], pass: ok },
     { key: 'extra:quest-death-from-upstairs', script: 'scripts/aio-quester.ts', preset: 'quest_death', scriptArgs: ['death'], timeoutMs: 900_000,

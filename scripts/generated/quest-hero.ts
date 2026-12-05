@@ -106,14 +106,27 @@ const dropIds = async (q: Q, ids: number[]) => {
 const pickup = async (q: Q, label: string, id: number) => {
     await q.step(label, () => { const g = ground(q, id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: id, reason: 'SDK' }) : undefined; }, () => q.has(id), 15, 4);
 };
+// A strict Ironman before its own law runes (and with no shop runes: other bot farms empty those shelves) walks to
+// where the teleport lands; every one of these teleports takes a law rune (563). The walker routes long walks itself.
+const TELE_LANDING: Readonly<Record<string, Tile>> = {
+    'magic:falador_teleport': { x: 2965, z: 3378 }, 'magic:varrock_teleport': { x: 3212, z: 3424 },
+    'magic:ardougne_teleport': { x: 2662, z: 3305 }, 'magic:camelot_teleport': { x: 2757, z: 3477 },
+};
 const tele = async (q: Q, label: string, comp: string) => {
     if (q.dialogOpen()) await shut(q);
+    const land = TELE_LANDING[comp];
+    if (land && q.cnt(563) === 0) {
+        console.log(`NOTE ${label}: no law rune, walk to ${land.x},${land.z}`);
+        await q.walk(`${label} (walk)`, [{ ...land, tol: 4 }]);
+        return;
+    }
     const x0 = x(q), z0 = z(q);
     await q.step(label, () => q.s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }), () => Math.max(Math.abs(x(q) - x0), Math.abs(z(q) - z0)) > 20, 8, 4);
 };
 const gloryDraynor = async (q: Q, label: string) => {
     const g = () => q.inv().find((i: any) => GLORY.includes(i.id));
-    if (!g()) await q.fail(`${label}: no glory`);
+    // No glory (a strict account charges one only at the Heroes' Guild fountain, after this quest): walk to Draynor.
+    if (!g()) { console.log(`NOTE ${label}: no glory, walk to Draynor`); await q.walk(`${label} (walk)`, [{ x: 3105, z: 3251, tol: 4 }]); return; }
     const op = (g().optionsWithIndex ?? []).find((o: any) => /rub/i.test(o.text))?.opIndex ?? 4;
     const moved = () => q.near(3105, 3251, 8);
     await q.step(label, async () => {
@@ -150,7 +163,9 @@ async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: 
     const melee = !blastRunes(q);
     if (melee) console.log(`NOTE ${label}: no Fire Blast runes, melee`);
     let last = -100, busy = q.msgCount(/already under attack/i), add = -1, xp0 = combatXp(q), xpAt = q.T();
-    for (let t = 0; t < o.ticks && !done(); t++) {
+    // A melee kill takes longer than a Fire Blast: three baby blue dragons outlasted 120 ticks (hosted run 47464421133).
+    const ticks = melee ? o.ticks * 3 : o.ticks;
+    for (let t = 0; t < ticks && !done(); t++) {
         await q.guard(label);
         await keepPrayer(q);
         const c = q.msgCount(/already under attack/i);
@@ -284,7 +299,7 @@ async function eel(q: Q): Promise<void> {
     while (!q.has(ITEM.rawEel)) {
         await q.guard('eel');
         await keepPrayer(q);
-        if (q.T() - t0 > 600) await q.fail('no eel');
+        if (q.T() - t0 > 1200) await q.fail('no eel');
         const near = () => npcsOf(q, [NPC.baby]).filter(n => n.distance <= 3);
         if (near().length) {
             await cast(q, 'baby blue dragon', [NPC.baby], () => !near().length, { ticks: 120 });
