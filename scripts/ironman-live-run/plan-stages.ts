@@ -63,9 +63,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' }],
         evidence: 'route ironman-ghost-fresh 01-ghost',
     },
-    waterfall: {
-        gap: 'aio-quester waterfall needs a rope and 6 each of air, earth and water runes in the pack (WF_MIGHTY=1 also banks 16 lobsters at Ardougne south bank); no strict step supplies them after restless-ghost, and the planner row prices no coins or ticks for them',
-    },
+    waterfall: { steps: [sweep('waterfall', 'Waterfall Quest')], evidence: 'route ironman-board-order 03-waterfall' },
     'fight-arena': { steps: [sweep('arena', 'Fight Arena')], evidence: 'extra:ironman-arena-melee' },
     'thieve-knights': {
         steps: [{ text: 'scripts/aio-skiller.ts thieving knights TARGET_LEVEL=99 TICKS=20000', trains: { skill: 'Thieving', level: 99 } }],
@@ -73,7 +71,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'tree-gnome-village': { steps: [sweep('tree', 'Tree Gnome Village')], evidence: 'extra:ironman-tree-melee' },
     'imp-catcher': {
-        steps: [{ text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp', quest: 'Imp Catcher' }, sweep('imp', 'Imp Catcher')],
+        steps: [{ text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=2606,3126', quest: 'Imp Catcher' }, sweep('imp', 'Imp Catcher')],
         evidence: 'extra:ironman-imp-str83',
     },
     'vampire-slayer': { steps: [sweep('vampire', 'Vampire Slayer')], evidence: 'haggis-boards.json vampire' },

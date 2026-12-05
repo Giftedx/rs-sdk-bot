@@ -231,11 +231,14 @@ const IRONMAN_BOARD_ORDER: Route = {
     { ...strictSweep('waterfall', 1_500_000), id: 'waterfall', goal: 'Waterfall Quest complete: Attack 83 and Strength 83 for the melee fire quests' },
     { ...strictSweep('tree'), id: 'tree-gnome-village', goal: 'Tree Gnome Village complete in melee under Protect from Melee' },
     { ...strictSweep('arena'), id: 'fight-arena', goal: 'Fight Arena complete in melee under Protect from Melee: Thieving 57 for the knights' },
-    // The beads come from the camp of three imps south-west of Falador, each killed in one hit at Strength 83 (a
-    // non-lethal hit teleports an imp, npc/scripts/imp.rs2:10-12); the quest sweep then hands them to Wizard Mizgog.
+    // The beads come from the camp of seven imp spawns south of the Fight Arena (2595-2621,3116-3134), near where the
+    // row before ends. Each imp dies in one hit at Strength 83 (a non-lethal hit teleports an imp,
+    // npc/scripts/imp.rs2:10-12) and respawns 100 ticks later (respawnrate, [imp] in all.npc), so the kills an hour grow
+    // with the spawns in reach: the camp south-west of Falador has three. The quest sweep then hands the beads to Wizard
+    // Mizgog.
     {
       id: 'imp-catcher', script: 'scripts/chain.ts',
-      args: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=3012,3310', `scripts/aio-quester.ts sweep imp ${STRICT_SWEEP_ENV.join(' ')}`],
+      args: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=2606,3126', `scripts/aio-quester.ts sweep imp ${STRICT_SWEEP_ENV.join(' ')}`],
       pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
       timeoutMs: 1_500_000, goal: 'Imp Catcher complete; the four beads from imps killed solo',
     },
