@@ -218,16 +218,21 @@ above, `extra:essence-28-trip` (5.46-5.59 ticks an essence), `extra:essence-28-d
 (run 47429402611, 186 ticks a trip) and `extra:zaff-staff-earth` (run 47431418378, 43 ticks and 1,500 coins).
 **Gap:** the tool starts Runecraft at 5; a schedule that runs Runecraft first gets more runes an essence.
 
-**Claim:** the strict account's water talisman costs 3,098-3,123 ticks and its body talisman 991-1,166 ticks.
+**Claim:** the strict account's water talisman costs 943-1,033 ticks and its body talisman 991-1,166 ticks.
 **Conditions:** Attack, Strength, Defence and Hitpoints 60 with a rune scimitar, chainbody and legs (a kit preset). Water:
-the wizards at the Wizards' Tower, 3 of 128 kills (`wizard.rs2`), banked at Draynor. Body: the 7 East Ardougne market guards
+the 6 wizards at the Wizards' Tower (14 HP, `respawnrate` 60; 4 on the ground floor behind two doors), 3 of 128 kills
+(`wizard.rs2`), 20 lobsters a trip, banked at Draynor. The Yanille Wizards' Guild holds 8 wizards but needs Magic 66
+(`magic_guild.rs2`), after the talisman's use in `magic-66-curse`. Body: the 7 East Ardougne market guards
 (22 HP, `respawnrate` 100), 3 of 128 kills (`guard.rs2`), banked at the Ardougne south bank. Shops sell no talisman. **Evidence:**
-`fighter:wizard` (hosted run 47430501476): 31 kills in 2,251 ticks, 15 in 1,092 and 29 in 2,123 (72.6-73.2 ticks a kill);
-x 42.67 expected kills. `fighter:ardougne_guard` (hosted run 47449909718): the talisman at kill 52 (1,415 ticks), 12 (338) and 8
+`fighter:wizard` (hosted run 47455728979): 38 kills in 920 ticks, 165 in 3,648 and 85 in 1,935 (22.11-24.21 ticks a kill,
+bank trips included); x 42.67 expected kills. A wizard behind a closed door is `reachable: false` to the client
+routefinder; `doorBlockedCombatNpc` walks to it and the walker opens the door. Without that walk the loop kills the one
+wizard by the door and waits out its respawn: 72.6-73.2 ticks a kill (run 47430501476). `fighter:ardougne_guard` (hosted run 47449909718): the talisman at kill 52 (1,415 ticks), 12 (338) and 8
 (203), 22.75-26.83 ticks a kill before one 20-21 tick bank walk; 128 / 3 x 22.75-26.83 + 20-21. The Edgeville dungeon
 giants (`giant.rs2` 1 of 64; `extra:giant-body-talisman`, run 47430501476) take 4,668-4,679 ticks at 52.36-52.53 a kill. A dead NPC stays in `nearbyNpcs` at hp 0, so `genericCombatNpc`
 skips it. **Gap:** the guard bench is three
-seeds with 8-52 kills; the drop is a geometric wait. The dark wizards (`dark_wizard.rs2`) drop both the water and the fire talisman.
+seeds with 8-52 kills; the drop is a geometric wait. The bearded dark wizards (`dark_wizard.rs2`) drop the water talisman on 2 of 128 kills and the young ones on 1 of
+128: fewer than the wizards' 3 of 128.
 
 **Claim:** no rune-free Magic method beats Curse before the law talisman. **Conditions:** Superheat, High Alchemy and
 Bones to Bananas need nature runes; teleports need law runes, which need the Troll Stronghold law talisman
