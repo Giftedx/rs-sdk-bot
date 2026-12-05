@@ -135,8 +135,11 @@ try {
         const self = (q.s.client as any)?.selfSlot;
         return typeof self === 'number' && self >= 0 ? n.targetIndex === 32768 + self : n.targetIndex >= 32768;
     };
-    const foe = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => targetsMe(n) && n.distance <= 8 && n.reachable !== false
-        && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)));
+    // A talking NPC also targets the player, so the quest's own NPCs (every N id but the plain ogre) are never foes: a
+    // fight with Grew mid-dialogue ate all 8 cakes at Defence 1 (hosted run 47459815738, seeds 7 and 8).
+    const questNpc = new Set<number>(Object.values(N).filter(id => id !== N.ogre));
+    const foe = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => !questNpc.has(n.id) && n.inCombat !== false && targetsMe(n)
+        && n.distance <= 8 && n.reachable !== false && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)));
     const clearFoes = async (label: string) => {
         for (let t = 0; t < 120 && foe(); t++) {
             await q.guard(`${label} (foe)`);
