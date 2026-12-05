@@ -1,8 +1,8 @@
 // Steel nails for Dragon Slayer (planner row dragon-slayer setup). No shop sells them to a strict account and no spawn
 // holds them: hosted run 47510446815 stopped "quest-sweep dragon missing 1539:12 (unsold; others in shops)". Lady
 // Lumbridge's ship takes 4 nails a plank and 3 planks (lady_lumbridge.rs2:67), and an anvil makes 2 nails from a steel
-// bar (smithing.dbrow [nails] product_amount 2, Smithing 34). The account mines iron ore and coal west of Falador
-// (2904,3354 and 2910,3366), smelts steel bars at the Falador furnace (coal used on a furnace makes a steel bar,
+// bar (smithing.dbrow [nails] product_amount 2, Smithing 34). The account mines iron ore and coal in the dwarven mine
+// under Falador, smelts steel bars at the Falador furnace (coal used on a furnace makes a steel bar,
 // smelting.rs2:103, Smithing 30) and smiths the nails on Doric's anvil (2950,3451; Doric's Quest is complete). The nails
 // stay in the pack for the quest sweep. Run after knights-sword: Smithing 82.
 // Usage: bun scripts/route/steel-nails.ts <account> [nails=12]
@@ -17,6 +17,12 @@ import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, PICKAXES, mine, sme
 export const COAL = 453, STEEL_BAR = 2353, STEEL_NAILS = 1539;
 export const DORIC_ANVIL = { id: 2782, x: 2950, z: 3451 };
 export const DORIC_ANVIL_STAND = { x: 2951, z: 3451, level: 0 };
+// The dwarven mine under Falador: five iron rocks (3036-3045, 9769-9777) beside eleven coal rocks outside the Mining
+// Guild (Mining 60; the account has 56). The gather takes the six rocks nearest the place it starts, so it starts at an
+// iron rock there. The two coal rocks west of Falador gave 4 coal and the gather then walked off to a rock with no route
+// (hosted run 47512202808). Coal rocks grow back, so a short gather tries again from the same place.
+export const DWARVEN_MINE_IRON = { x: 3044, z: 9769, level: 0 };
+const MINE_ROUNDS = 4;
 const NAILS = smithRecipe(STEEL_NAILS);
 // Steel bars for a nail count: the anvil makes NAILS.amount (2) a bar.
 export const steelBarsFor = (nails: number, held = 0) => Math.max(0, Math.ceil((nails - held) / NAILS.amount));
@@ -80,7 +86,21 @@ export async function steelNails(s: Session, nails = 12) {
 
     const need = bars - held(s, STEEL_BAR);
     if (need > 0) {
-        await mine(s, [{ id: IRON_ORE, count: need, how: 'mine' }, { id: COAL, count: need * 2, how: 'mine' }]);
+        await walk(s, DWARVEN_MINE_IRON, 'dwarven mine');
+        for (const [id, want] of [[IRON_ORE, need], [COAL, need * 2]] as const) {
+            const goal = held(s, id) + want;
+            let last = '';
+            for (let round = 0; round < MINE_ROUNDS && held(s, id) < goal; round++) {
+                try {
+                    await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }]);
+                } catch (err) {
+                    last = String(err);
+                    console.log(`STEEL_NAILS_MINE ${JSON.stringify({ id, round, held: held(s, id), goal, err: last })}`);
+                    await walk(s, DWARVEN_MINE_IRON, 'dwarven mine');
+                }
+            }
+            if (held(s, id) < goal) throw Error(`mined ${held(s, id)} of ${goal} item ${id}: ${last}`);
+        }
         await walk(s, FALADOR_FURNACE_STAND, 'Falador furnace');
         await smelt(s, 'steel', COAL, need, STEEL_BAR);
     }
