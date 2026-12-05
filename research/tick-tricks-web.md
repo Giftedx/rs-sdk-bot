@@ -429,7 +429,7 @@ uses one of the two and the next action uses the other.
 
 | Method | Verdict | Evidence | Cycle | Use in the strict Ironman plan |
 |---|---|---|---|---|
-| Combat spell between utility spells (OSRS stun-alch, splash-alch) | **code: works** | A combat cast sets `%action_delay = map_clock + 5` and no `p_delay` (`c/skill_combat/scripts/player/player_magic.rs2:188`); a cast that comes early waits for the timer (`:94-97`). Superheat and alchemy set only `p_delay` (`c/skill_magic/scripts/spells/superheat.rs2:67`, `alchemy.rs2:37,69`). Base spell XP is given on a splash (`player_magic.rs2:170`) | Combat cast + one 3-tick spell (superheat, low alch, enchant): 5 ticks, both give XP. Combat cast + high alch: 6 ticks | `magic-curse-99` splashes Curse alone; a superheat between casts adds Smithing XP to the same ticks. Gap: a superheat needs 1 nature and 4 fire runes, and no strict source is priced |
+| Combat spell between utility spells (OSRS stun-alch, splash-alch) | **measured: works; strict plan: reject** | A combat cast sets `%action_delay = map_clock + 5` and no `p_delay` (`c/skill_combat/scripts/player/player_magic.rs2:188`); a cast that comes early waits for the timer (`:94-97`). Superheat sets only `p_delay(1)` (`c/skill_magic/scripts/spells/superheat.rs2:67`), alchemy only `p_delay` (`alchemy.rs2:37,69`). Base spell XP is given on a splash (`player_magic.rs2:170`). Bench: section 18.1.1 | Splashed Curse + Superheat: 5 ticks, both XP drops. Combat cast + high alch: 6 ticks (code) | None: the nature runes cost more than the ticks saved (section 18.1.1) |
 | Teleport and alch in one cycle (OSRS tele-alch) | **no** | Both use `p_delay` (section 9.1), so they run one after the other | 5 + 4 ticks | none |
 | Eating while gathering or fighting | code: costs ticks | Normal food adds its skill delay to `%action_delay` (`c/player/scripts/consumption/consume.rs2:129-131`): 3 ticks, unless the timer is already 3 or more ticks in the past. Karambwan, gnome food and potions add nothing to the timer, but karambwan runs `p_delay(2)` and many potions `p_delay(1)` (`c/player/configs/consumption/consume_messages.dbrow:778-779`). The first bite of a pie or pizza has eat delay 0 (`consume.rs2:70-91`) | Eat on the tick before the attack or roll is due, or eat a no-delay food | Every fight row. Eat food, then attack, in the same tick: the food packet runs first |
 | Weapon switch | code: keeps the timer | Equip does not touch `%action_delay` (`c/player/scripts/equip.rs2:10-66`); the timer comes from the weapon that hit (`player_melee.rs2:56-60`) | A faster weapon does not shorten a running cooldown | none |
@@ -437,6 +437,45 @@ uses one of the two and the next action uses the other.
 | Ranged rapid style | code | 1 tick off the weapon's attack rate (`player_ranged.rs2:22-23`); shortbows default to 4 (`combat.param:76-78`) | magic shortbow 3 | `ranged-dragons` |
 | Prayer toggle in one tick | code: zero drain | Prayer drains on a 5-tick timer; turning off the last prayer clears it (`c/skill_prayer/scripts/prayer.rs2:30-44, 163-174`). Off and on in one tick restarts the timer, so the drain count never grows. Each toggle runs `p_clearpendingaction` (`prayers/protectfrommelee.rs2:8`), so the attack must be clicked again (3 inputs a tick) | Protect from Melee with no drain | Quest fights that need Protect from Melee (Demon Slayer, Prince Ali's jail) |
 | Prayer and special energy pause | code | The drain and regen timers are normal timers, which need access (`e/engine/entity/Player.ts:938, 1069`): they stop while a bank or dialog is open or the player is delayed | — | — |
+
+#### 18.1.1 Splash-superheat, measured and priced
+
+**Claim:** a splashed Curse and a Superheat on iron ore give both XP drops in one 5-tick cycle, and the Superheat adds
+no tick to the Curse cycle. **Conditions:** Magic 85, Smithing 85, in the Ardougne cow field (2663,3347), iron full helm,
+platebody, kiteshield and platelegs, staff of earth and blue d'hide vambraces worn (magic attack -65, so every Curse
+splashes), 23 casts on one cow from a pack of 23 body, 46 water, 23 nature and 92 fire runes and 23 iron ores.
+`aio-skiller magic npc curse 81 23 600 COMBO_ALCH=superheat:iron` casts the Superheat after each Curse lands.
+**Evidence:** hosted run 47486900228, seeds 7, 8, 9: `extra:magic-curse-superheat-cows` 127, 146 and 148 ticks for 23
+Curses and 23 Superheats (47,150 Magic XP, 7,187.5 Smithing XP; 371.3, 322.9 and 318.6 Magic XP a tick; 56.6, 49.2 and
+48.6 Smithing XP a tick); the matched control `extra:magic-curse-alone-cows` 127, 141 and 143 ticks for 23 Curses (16,675
+Magic XP; 131.3, 118.3 and 116.6 a tick). At seed 7 every cast is 5 ticks after the one before (ticks 15, 20 ... 125).
+Seeds 8 and 9 lose the same 19-21 ticks in both cases at one cow change. The Superheat case reaches Magic 86 on cycle 14
+(27,174 XP): seeds 8 and 9 lose 5 ticks before cycle 15, seed 7 none. **Gap:** none for the cycle.
+
+**Claim:** a level-up dialog costs up to one 5-tick cycle. **Conditions:** the dialog blocks the next Curse until the
+worker closes it, and `runNpcMagic` closes it only when the next loop starts. **Evidence:** the same case at Magic 66 and
+Smithing 15 (local lockstep, seed 7): 233 ticks for the 23 cycles, with about 18 Smithing and 5 Magic level-ups; the
+engine actions file shows `modal=2` 2 ticks after each Superheat and the blocked Curse (`access=false`) until two
+`ResumePauseButton` messages. **Gap:** a worker that closes the dialog on the tick it opens is not measured.
+
+**Claim:** splash-superheat in place of `magic-curse-99` and part of `smith-iron-furnace` saves at most 6,348 ticks, 31.3
+ticks a nature rune, and the cheapest strict nature rune costs 206 ticks, so no strict row uses it. **Conditions:** the
+realistic planner rows on master `7fa47bd9bb`: `magic-curse-99` trains 415,669 Magic XP in 10,982 ticks after its setup
+(19.15 ticks a Curse with its own body and water runes, 573 Curses); `smith-iron-furnace` gives 36.96 Smithing XP a
+tick. With 2,050 Magic XP a cycle the same XP is 203 cycles: 203 nature runes, 812 fire runes and 203 iron ores. Each
+cycle adds an ore mined (6.382 ticks), an anvil bar (1.736) and a bank trip for each 24 ores (20 ticks, an estimate).
+Saved: 5,283 ticks of Curse and 5,143 of furnace (190,313 Smithing XP). Lost: 644 ticks of Mining (the furnace mines 2
+ores a bar; 275.5 Mining XP a tick at the zoo) and 3,434 of Runecraft (370 fewer Curses craft 66,578 less side
+Runecraft XP; `rc-fire-yanille` 19.4 a tick). The fire runes count as free, the best case: `rc-fire-yanille` crafts them
+for its own XP. **Evidence:** the row figures above. Nature sources: the Magic Guild shelf holds 0 nature
+runes (`.practice/live/shop-shelves/magic_guild.json`, item 561), and research/smith-magic-strict.md 'Own runes' keeps
+every strict row off shop runes; blue dragons drop 0.586 nature runes a kill (`knowledge/drops.json`), and
+`ranged-dragons` kills one each 217.4 ticks bank to bank (6,088 ticks for 28 kills), so 371 ticks a rune and 75,321
+ticks for 203; a nature talisman costs about 41,700 ticks (research/smith-magic-strict.md), 206 ticks a rune before any
+crafting. The Kalphite Queen drops 8.2 a kill and would need under 256 ticks a kill with travel and banking (not measured). **Gap:**
+the nature runes that rows in the plan already drop (about 25 from `ranged-dragons`, 14 from `fire-talisman`'s dark
+wizards, 10 from `body-talisman`'s giants) would save at most 1,534 ticks; the fence worker `runSplash` has no Superheat
+step and banks every item that is not a Curse rune, and no row loots these drops.
 
 ### 18.2 Movement, banking and timing
 
