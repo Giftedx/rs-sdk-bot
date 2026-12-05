@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/danger';
-import { ARROWS, BOWS, BUCKET, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, gatherPlan, type Gather } from '../../../core/src/gather';
+import { ARROWS, BOWS, BUCKET, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, type Gather } from '../../../core/src/gather';
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
 import { readShopSeenFor, SHOP_SEEN_MIN_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, stockChance } from '../../../core/src/shop-seen';
@@ -457,6 +457,14 @@ export function rollQuestPack(quest: string, base: ReadonlyMap<number, number>, 
         out.set(r.id, Math.max(out.get(r.id)!, tries * r.each));
     }
     return out;
+}
+// The gather rows that take pack slots. Milk goes into a carried bucket. A use row turns its ingredient into the
+// product in the same slot (a bucket filled at a sink, a pie baked on a range): when the ingredient is a planned gather
+// or buy, its row holds the slot and the product adds none (hosted run 47502486730: Prince Ali Rescue's two buckets of
+// water counted four slots with their buckets, and the sweep stopped "input capacity short: free 24, required 25").
+export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[]): Gather[] {
+    const planned = new Set([...gathers, ...buys].map((g) => g.id));
+    return gathers.filter((g) => g.how !== 'milk' && !(g.how === 'use' && (USE_SOURCES[g.id]?.uses ?? []).some((u) => planned.has(u))));
 }
 export const BUILD_PACK: Record<string, Item[]> = {
     upass: [

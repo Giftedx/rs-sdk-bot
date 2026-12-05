@@ -37,6 +37,7 @@ import {
     fireMeleeWeapon,
     fireQuestMelee,
     fireQuestPack,
+    gatherSlotRows,
     rollQuestPack,
     questWornKit,
     teleportWalkFare,
@@ -1179,7 +1180,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const inputs = [
                 ...p.withdraw,
                 ...shop.buys,
-                ...gather.gathers.filter((g) => g.how !== 'milk'),
+                ...gatherSlotRows(gather.gathers, shop.buys),
                 ...(manorFood ? [{ id: MANOR_FOOD.id, count: 1 }] : []),
                 ...(manorPoison ? [{ id: MANOR_POISON.id, count: 1 }] : []),
                 ...(heckelDust ? [{ id: 1975, count: 1 }] : []),

@@ -2930,3 +2930,20 @@ test('a rolled quest step packs the tries for its level: the Tourist Trap dart f
     expect(rollQuestPack('desertrescue', base, level(99)).get(314)).toBe(40);
     expect(rollQuestPack('tree', base, level(13)).get(314)).toBe(40);
 });
+
+test('a use row adds no slot when its ingredient is planned: a bucket filled at a sink holds one slot', async () => {
+    const { gatherSlotRows } = await import('../src/quest/sweep');
+    // Prince Ali Rescue (hosted run 47502486730): two buckets from spawns, each filled at a sink.
+    const gathers = [
+        { id: 434, count: 1, how: 'mine' as const },
+        { id: 1925, count: 1, how: 'spawn' as const },
+        { id: 1929, count: 1, how: 'use' as const },
+        { id: 1925, count: 1, how: 'spawn' as const },
+        { id: 1929, count: 1, how: 'use' as const },
+        { id: 1927, count: 1, how: 'milk' as const },
+    ];
+    expect(gatherSlotRows(gathers, []).map((g) => g.id)).toEqual([434, 1925, 1925]);
+    // A bucket from a shop holds the slot too; a bucket already held is in the pack, so the filled bucket counts.
+    expect(gatherSlotRows([{ id: 1929, count: 1, how: 'use' as const }], [{ id: 1925, count: 1 }])).toEqual([]);
+    expect(gatherSlotRows([{ id: 1929, count: 1, how: 'use' as const }], []).map((g) => g.id)).toEqual([1929]);
+});
