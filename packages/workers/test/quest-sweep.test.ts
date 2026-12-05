@@ -2374,7 +2374,7 @@ test('the shop money of a pass comes on top of the coins the quest itself asks f
 import {PRAYER_QUESTS,SEERS_ALTAR,prayerShort,BARE as BARE_QUESTS} from '../src/quest/sweep';
 test('an account short of prayer points prays at the Seers altar before the Camelot quests, and Holy Grail goes bare',()=>{
  // Practice: with no points Merlin's Crystal ended `step protect from melee on` in Keep Le Faye.
- expect(Object.keys(PRAYER_QUESTS).sort()).toEqual(['dragon','eadgar','grail','hauntedmine','horror','ikov','magearena','merlin','troll','trolllove']);
+ expect(Object.keys(PRAYER_QUESTS).sort()).toEqual(['ball','dragon','eadgar','grail','hauntedmine','horror','ikov','magearena','merlin','troll','trolllove']);
  expect(prayerShort(0,77,PRAYER_QUESTS.merlin!)).toBe(true);
  expect(prayerShort(PRAYER_QUESTS.merlin!-1,77,PRAYER_QUESTS.merlin!)).toBe(true);
  expect(prayerShort(PRAYER_QUESTS.merlin!,77,PRAYER_QUESTS.merlin!)).toBe(false);
@@ -2387,6 +2387,11 @@ test('an account short of prayer points prays at the Seers altar before the Came
  expect([SEERS_ALTAR.stand.x as number,SEERS_ALTAR.stand.z as number]).toEqual([SEERS_ALTAR.x+1,SEERS_ALTAR.z]);
  // The Entrana ship of Holy Grail takes nothing worn.
  expect(BARE_QUESTS.has('grail')).toBe(true);
+ // The Tourist Trap's camp mercenaries jail a player with a weapon and armour worn; Witch's House needs points for its
+ // Protect from Melee step.
+ expect(BARE_QUESTS.has('desertrescue')).toBe(true);
+ expect(prayerShort(0,43,PRAYER_QUESTS.ball!)).toBe(true);
+ expect(prayerShort(41,43,PRAYER_QUESTS.ball!)).toBe(false);
 });
 
 

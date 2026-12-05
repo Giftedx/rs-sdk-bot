@@ -450,8 +450,10 @@ export const buildPack = (quest: string, level: (skill: string) => number): Item
 
 // herogloves-owned: the Ice Queen falls to Fire Blast, and worn melee armour lowers Magic attack (a rune full helm,
 // platebody, platelegs and kiteshield total -65, knowledge/gear.json). magearena: Kolodion and the arena portal refuse
-// any worn or carried armour or weapons (area_mage_arena/scripts/mage_arena.rs2:100-138).
-export const BARE = new Set(['zanaris', 'grail', 'viking', 'ikov', 'herogloves-owned', 'magearena']);
+// any worn or carried armour or weapons (area_mage_arena/scripts/mage_arena.rs2:100-138). desertrescue: the mining camp's
+// mercenaries jail a player who wields a weapon other than a pickaxe and wears armour (quest_desertrescue.rs2
+// mercenary_search_equip; a bronze sword and a Khazard helmet were caught, hosted run 47489620475).
+export const BARE = new Set(['zanaris', 'grail', 'viking', 'ikov', 'herogloves-owned', 'magearena', 'desertrescue']);
 
 export function ikovExcessMeals(
     pack: readonly Item[],
@@ -803,6 +805,9 @@ export const PRAYER_QUESTS: Record<string, number> = {
     eadgar: 40,
     troll: 43,
     trolllove: 43,
+    // Witch's House: quest-ball.ts fails at its Protect from Melee step with no points ("You need to recharge your prayer
+    // at an altar", hosted run 47489620475 seed 7, 0 points); seeds 8 and 9 used 1 of 42.
+    ball: 10,
 };
 export const prayerShort = (points: number, level: number, wanted: number) => points < Math.min(level, wanted);
 // The prayer points that the sweep restores at the Seers' Village altar before a quest: PRAYER_QUESTS, or for a fight
