@@ -13,7 +13,7 @@ import {
 
 const FROZEN_HISCORES = join(import.meta.dir, 'fixtures', 'hiscores-frozen.json');
 // One optimizer run per mode shared by every test that reads the optimized schedule. The optimizer searches 2 seeds x 2
-// block sizes and the slid ungated seed, each with chain moves: about 40 s a mode on a host at 80 % CPU.
+// block sizes and the slid ungated seed, each with chain moves, then 48 kicks; a busy host needs the headroom.
 const OPTIMIZER_TIMEOUT_MS = 120_000;
 const optimizedByMode = new Map<'floor' | 'realistic', IronmanScheduleResult>();
 function optimizedFrozen(mode: 'floor' | 'realistic'): IronmanScheduleResult {
