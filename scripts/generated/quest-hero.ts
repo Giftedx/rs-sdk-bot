@@ -147,6 +147,15 @@ async function leaveTaverley(q: Q, label: string): Promise<void> {
 const onKaramja = (q: Q) => !under(q) && q.lvl() === 0 && x(q) >= 2740 && x(q) <= 2970 && z(q) >= 2870 && z(q) <= 3240;
 async function leaveKaramja(q: Q, label: string): Promise<void> {
     const onDeck = () => q.lvl() === 1 && q.near(2683, 3268, 8);
+    // Out of Scarface's mansion first: its quest doors are blocked for the walker (blockQuestDoors), so the Black Arm
+    // member leaves the treasure room with Grip's keys and the mansion by Garv's door, the reverse of its way in (hosted
+    // run 47465677655 stopped at 2768,3199).
+    if (x(q) >= 2764 && x(q) <= 2772 && z(q) >= 3196 && z(q) <= 3200) {
+        await doorFrom(q, LOC.treasure, { x: 2764, z: 3197 }, () => x(q) <= 2763, `${label} treasure door out`, ITEM.gripKeys);
+    }
+    if (z(q) >= 3188 && z(q) <= 3200 && x(q) >= 2759 && x(q) <= 2781) {
+        await doorFrom(q, LOC.garv, { x: 2774, z: 3188 }, () => z(q) <= 3187, `${label} garv door out`);
+    }
     await q.walk(`${label} customs`, [{ x: 2774, z: 3228, tol: 3 }]);
     await q.talk(`${label} customs`, /^customs officer$/i, [/journey on this ship/i, /search away/i, /^ok\.?$/i], onDeck, { x: 2774, z: 3228 }, 60, true);
     await disembark(q, `${label} ardougne gangplank`);
