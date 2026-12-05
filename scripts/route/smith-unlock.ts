@@ -27,7 +27,7 @@ export const ironOresFor = (barsNeeded: number, freeSlots: number) => Math.max(0
 const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
 const freeSlots = (s: Session) => 28 - s.sdk.getInventory().length;
 
-async function walk(s: Session, to: { x: number; z: number; level: number }, what: string) {
+export async function walk(s: Session, to: { x: number; z: number; level: number }, what: string) {
     const r = await goTo(s, await getWorld(), to, accountOf(s), { legTimeoutTicks: 120 });
     if (!r.ok) throw Error(`${what} walk: ${r.detail ?? r.reason}`);
 }
@@ -36,7 +36,7 @@ async function walk(s: Session, to: { x: number; z: number; level: number }, wha
 // worker, smithing.ts sendUseItemOnLoc). The smelt menu opens as a chat dialog whose buttons sendClickComponent does not
 // press: 21 menu rounds made 0 bronze bars (hosted run 47486855965). A level-up banner is closed before the next try.
 // An iron try can fail (the ore is used, no bar): the caller mines more ore.
-async function smelt(s: Session, bar: string, ore: number, wantBars: number, barId: number): Promise<number> {
+export async function smelt(s: Session, bar: string, ore: number, wantBars: number, barId: number): Promise<number> {
     const startBars = held(s, barId);
     let idle = 0;
     for (let tries = 0; tries < 3 * wantBars + 10 && held(s, barId) - startBars < wantBars && held(s, ore) > 0; tries++) {
@@ -59,7 +59,7 @@ async function smelt(s: Session, bar: string, ore: number, wantBars: number, bar
     return held(s, barId) - startBars;
 }
 
-async function mine(s: Session, gathers: Gather[]) {
+export async function mine(s: Session, gathers: Gather[]) {
     const err = await gatherItems(s, await getWorld(), gathers);
     if (err) throw Error(`mining: ${err}`);
 }

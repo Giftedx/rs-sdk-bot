@@ -217,7 +217,7 @@ export const THIEVE_KNIGHTS_SEGMENT: RouteSegment = {
 
 // The strict solo route in the order of `bun packages/planner/src/ironman-cli.ts --mode=realistic --order` (the
 // 21-board plan), one segment for each plan row, as far as solo workers exist. Each segment id is the planner row id,
-// except monkey-madness-wool, the setup of the monkey-madness row.
+// except monkey-madness-wool and dragon-slayer-nails, the setups of the monkey-madness and dragon-slayer rows.
 // Its sweeps buy nothing from the empty shelves above.
 const IRONMAN_BOARD_ORDER: Route = {
   name: 'ironman-board-order',
@@ -256,6 +256,12 @@ const IRONMAN_BOARD_ORDER: Route = {
     // The pie is baked from Wydin's flour and redberries, the palace kitchen's pie dish, sink and range; the two iron bars
     // are in the bank from smith-15-unlock.
     { ...strictSweep('squire'), id: 'knights-sword', goal: "The Knight's Sword complete with a pie baked and iron bars smelted solo: Smithing 83" },
+    // Dragon Slayer's 12 steel nails (no strict source): 6 steel bars from iron ore and coal west of Falador, smithed on
+    // Doric's anvil on the way to Taverley, once Smithing is above 34.
+    {
+      id: 'dragon-slayer-nails', script: 'scripts/route/steel-nails.ts', args: ['12'],
+      pass: s => /^RESULT ok steel-nails/m.test(s), timeoutMs: 1_200_000, goal: '12 steel nails for the Dragon Slayer ship',
+    },
     // The cheese and the leather gloves come from ground spawns (Draynor 3084,3261; Edgeville 3097,3486 or the Lumbridge
     // swamp 3234,3151): the strict sweep counts Wydin's and Thessalia's shelves as empty.
     { ...strictSweep('ball'), id: 'witchs-house', goal: "Witch's House complete with the cheese and leather gloves picked up solo: Hitpoints" },
