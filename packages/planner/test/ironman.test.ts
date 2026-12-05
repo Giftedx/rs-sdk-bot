@@ -343,10 +343,10 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(byId.get('mine-zoo-iron')?.train?.xpPerTick).toMatchObject({ floor: 276, realistic: 275.5, evidence: 'MEASURED' });
     // Steel axe, from Lumbridge to Woodcutting 99 at Draynor: 998,458 XP over 5,427 (best) and 5,764 (slowest) ticks.
     expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 184, realistic: 173, evidence: 'MEASURED' });
-    // Fly fishing (374.5 floor, 310 banked) plus one chicken feather a catch: 562-566 catches for 822,421 XP, feathers at
-    // 460 t / 310 (best seed) and 1,556 t / 915 (seeds 7-9).
-    expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 271.43, realistic: 227.47, evidence: 'MEASURED' });
-    expect(Math.round(100 / (1 / 374.5 + (460 / 310) * 562 / 822_421)) / 100).toBe(271.43);
+    // Banked fly fishing (310; cook-catherby cooks the catch, so the 374.5 drop rate cannot apply) plus one chicken
+    // feather a catch: 562-566 catches for 822,421 XP, feathers at 460 t / 310 (best seed) and 1,556 t / 915 (seeds 7-9).
+    expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 235.86, realistic: 227.47, evidence: 'MEASURED' });
+    expect(Math.round(100 / (1 / 310 + (460 / 310) * 562 / 822_421)) / 100).toBe(235.86);
     expect(Math.round(100 / (1 / 310 + (1556 / 915) * 566 / 822_421)) / 100).toBe(227.47);
     expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 722, realistic: 550, evidence: 'MEASURED' });
     // Banked zoo iron (6.365-6.382 t/ore), the Al Kharid furnace (5.307-5.435 t/smelt, half the smelts refine) and
