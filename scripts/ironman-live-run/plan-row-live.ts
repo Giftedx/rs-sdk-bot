@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, resolve } from 'node:path';
 import { parseStep } from '../../packages/core/src/chain-step';
 import type { Session } from '../../packages/core/src/inprocess';
-import { serverFromEnv } from '../../packages/core/src/bot/rules';
+import { serverFromEnv } from '../../packages/core/src/bot';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { liveStopFile, resolveBotEnvPath, simStopFile, statusDirForServer } from '../../packages/core/src/practice-paths';
 import { questFlags } from '../../packages/core/src/quest-status';
