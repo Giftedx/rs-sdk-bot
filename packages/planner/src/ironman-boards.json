@@ -309,10 +309,10 @@
       "train": {
         "skill": "firemaking",
         "toLevel": 30,
-        "xpPerTick": { "floor": 160, "realistic": 110, "evidence": "ESTIMATE", "source": "Master Guide Sweep 1-6 Normal/Oak logs -> 30 FM (7,345 XP)" }
+        "xpPerTick": { "floor": 90, "realistic": 56, "evidence": "ESTIMATE", "source": "Firemaking 1 -> 30 is 7,345 XP: 8 normal logs at 1,000 XP each (firemaking.obj logs productexp 400, 25x). No row banks normal logs (wc-3t-draynor banks willows, and willows need Firemaking 30), so the row chops its own 8 logs with the starter bronze axe and burns them: about 64 chop ticks, 32 burn ticks (4 a log) and 35 walk ticks, 131 ticks, 56 XP a tick. Floor: 82 ticks at 8 chop ticks less a log." }
       },
       "evidence": "ESTIMATE",
-      "source": "Master Guide L590"
+      "source": "Master Guide L590; the logs come from the row's own chopping (no other row supplies normal or oak logs)"
     },
     {
       "id": "sea-slug",
