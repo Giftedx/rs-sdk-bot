@@ -1,13 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { questDefinitions } from '../../packages/core/src/quest-status';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
-import { KNIGHT_COINS_PER_TICK, coinFarmStep, parseStatusView, stepDecision, type AccountView } from './plan-row-live';
+import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, type AccountView } from './plan-row-live';
 import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
 import { STAGES, XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
@@ -147,6 +148,27 @@ describe('the row runner rules', () => {
         const ghost = { text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' };
         expect(stepDecision(ghost, view({ completeQuests: new Set(['the restless ghost']) })).run).toBe(false);
         expect(stepDecision(ghost, view()).run).toBe(true);
+    });
+
+    test('the abort flag writes the stop files a running step reads, and removes only those it wrote', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'plan-abort-'));
+        try {
+            const flagFile = join(dir, 'graceful-abort.flag'), mine = join(dir, 'sim', 'stop-a'), owner = join(dir, 'stop-a');
+            const quiet = abortWatch(flagFile, [mine], 'r', 0);
+            quiet.poll();
+            expect(existsSync(mine)).toBe(false);
+            expect(quiet.end()).toBe(false);
+            writeFileSync(owner, 'owner pause\n');
+            writeFileSync(flagFile, 'anomaly\n');
+            const w = abortWatch(flagFile, [mine, owner], 'plan-row-live: graceful abort', 0);
+            w.poll();
+            expect(readFileSync(mine, 'utf8')).toBe('plan-row-live: graceful abort\n');
+            expect(w.end()).toBe(true);
+            expect(existsSync(mine)).toBe(false);
+            expect(readFileSync(owner, 'utf8')).toBe('owner pause\n');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 
     test('a coin cost farms only the shortfall, and only with Thieving at 99', () => {

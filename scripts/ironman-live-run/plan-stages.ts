@@ -94,15 +94,12 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'holy-grail': { steps: [sweep('grail', 'Holy Grail')], evidence: 'extra:sweep-grail-resume-s4' },
     'dragon-slayer': { steps: [sweep('dragon', 'Dragon Slayer')], evidence: 'extra:sweep-dragon-resume-s22' },
     'wc-3t-draynor': {
-        steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=99 WC_SITE=draynor CAP=12000', trains: { skill: 'Woodcutting', level: 99 } }],
-        evidence: 'extra:woodcut-steel-strict',
+        // WC_BANK_LOGS banks the willows a later Firemaking row burns: 444 willows at 2,250 XP take Firemaking 30 to 99.
+        steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=99 WC_SITE=draynor WC_BANK_LOGS=450 CAP=12000', trains: { skill: 'Woodcutting', level: 99 } }],
+        evidence: 'extra:woodcut-steel-strict, with WC_BANK_LOGS=450 so the logs are banked at Draynor, not dropped',
     },
     'fm-willows': {
-        steps: [{
-            text: 'scripts/aio-skiller.ts firemaking order TARGET_LEVEL=99 LOG=willow BURN_ONLY=1 TOOL_BUDGET=0 CAP=6000',
-            trains: { skill: 'Firemaking', level: 99 },
-        }],
-        evidence: 'extra:firemaking-willows-banked without its MAX_LOGS limit: it burns the willows wc-3t-draynor banked',
+        gap: 'the firemaking worker refuses willows below Firemaking 30 (firemakingPreflight, packages/workers/src/bank-artisan/firemaking.ts), and fm-30-unlock comes later in the order; no row trains Firemaking before this one',
     },
     'druidic-ritual': { steps: [sweep('druid', 'Druidic Ritual')], evidence: 'extra:sweep-druid-resume-s2' },
     'herb-34-unlock': { gap: 'Herblore 34 has only a code read (tbwt_tamayu.rs2); no strict Herblore worker run names its potions' },

@@ -9,12 +9,16 @@
 // A step whose quest is complete, or whose trained skill is already at the step's level, is skipped: no stage trains a
 // skill past its planner target or past 99. A row that spends coins first farms only the shortfall, at the planner's
 // knight rate, and only once Thieving is at 99 (thieve-knights). A gap row stops the run before any login.
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+// The live watcher's graceful-abort flag stops a running step too: the module writes the account's stop file, which
+// every openBot login reads each 25 ticks and then settles and logs out (packages/core/src/bot/open.ts), and removes
+// that stop file once the child exits. A stop file that was there before the step is the owner's and stays.
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { parseStep } from '../../packages/core/src/chain-step';
 import type { Session } from '../../packages/core/src/inprocess';
 import { serverFromEnv } from '../../packages/core/src/bot/rules';
-import { resolveBotEnvPath, statusDirForServer } from '../../packages/core/src/practice-paths';
+import { isLocalServer } from '../../packages/core/src/localserver';
+import { liveStopFile, resolveBotEnvPath, simStopFile, statusDirForServer } from '../../packages/core/src/practice-paths';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { runDirectChild } from '../../packages/core/src/run-child';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -82,10 +86,47 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
 }
 
 /** The account's status file: the practice or the live folder, by the SERVER line of its bot.env (as openBot picks). */
+const serverOf = (account: string): string | undefined => {
+    try { return serverFromEnv(readFileSync(resolveBotEnvPath(account), 'utf8')); } catch { return undefined; }
+};
+
 export function statusFileFor(account: string): string {
-    let server = '';
-    try { server = serverFromEnv(readFileSync(resolveBotEnvPath(account), 'utf8')); } catch { /* no bot.env: the practice server */ }
-    return resolve(statusDirForServer(server), `${account}.json`);
+    return resolve(statusDirForServer(serverOf(account) ?? ''), `${account}.json`);
+}
+
+/** The stop files openBot reads for `account`: the practice or the live one, and both when no bot.env names a server. */
+export function stopFilesFor(account: string): string[] {
+    const server = serverOf(account);
+    if (server === undefined) return [simStopFile(account), liveStopFile(account)];
+    return [isLocalServer(server) ? simStopFile(account) : liveStopFile(account)];
+}
+
+/**
+ * Watches `flag` while a child step runs. When the flag appears, writes each stop file that is not there yet, so the
+ * child's openBot login settles and logs out. `poll()` runs one check; `end()` stops the watch, removes only the stop
+ * files the watch wrote, and says whether it wrote any.
+ */
+export function abortWatch(flag: string, stopFiles: readonly string[], reason: string, everyMs = 2000) {
+    const wrote: string[] = [];
+    const poll = () => {
+        if (wrote.length || !existsSync(flag)) return;
+        for (const f of stopFiles) {
+            if (existsSync(f)) continue;
+            mkdirSync(dirname(f), { recursive: true });
+            writeFileSync(f, `${reason}\n`);
+            wrote.push(f);
+        }
+        if (!wrote.length) wrote.push('');
+    };
+    const timer = everyMs > 0 ? setInterval(poll, everyMs) : undefined;
+    return {
+        poll,
+        end(): boolean {
+            if (timer) clearInterval(timer);
+            for (const f of wrote) if (f) rmSync(f, { force: true });
+            return wrote.length > 0;
+        },
+    };
 }
 
 const flag = (args: readonly string[], name: string) => {
@@ -120,10 +161,20 @@ export async function run(ctx: RunnerContext): Promise<void> {
         if (!existsSync(statusPath)) return null;
         try { return parseStatusView(JSON.parse(readFileSync(statusPath, 'utf8')), ctx.account); } catch { return null; }
     };
-    const runStep = async (text: string) => {
+    const abortIfFlagged = () => {
         if (existsSync(ABORT_FLAG)) throw new Error(`LIVE_ANOMALY_ABORT: ${readFileSync(ABORT_FLAG, 'utf8').trim() || 'graceful abort flag present'}`);
+    };
+    const runStep = async (text: string) => {
+        abortIfFlagged();
         const st = parseStep(text);
-        const result = await runDirectChild([st.script, ctx.account, ...st.args], { ...process.env, ...st.env });
+        const watch = abortWatch(ABORT_FLAG, stopFilesFor(ctx.account), `plan-row-live: graceful abort during ${stage.id}`);
+        let result: string;
+        try {
+            result = await runDirectChild([st.script, ctx.account, ...st.args], { ...process.env, ...st.env });
+        } finally {
+            if (watch.end()) console.log(`PLAN_ROW_ABORT ${JSON.stringify({ stage: stage.id, step: text })}`);
+        }
+        abortIfFlagged();
         console.log(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
         if (!/^RESULT ok(?: |$)/.test(result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
     };
