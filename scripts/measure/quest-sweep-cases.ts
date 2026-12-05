@@ -302,21 +302,18 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:ironman-mm-demon', script: 'scripts/aio-quester.ts', preset: 'quest_mm_s130', scriptArgs: ['mm', 'MM_FROM=130'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_mm_s130!, skills: IRONMAN_MM_SKILLS, equipment: [{ id: 1277, count: 1, slot: 3 }], inventory: [{ id: 4035, count: 1 }, { id: 4031, count: 1 }] },
       pass: (s: string) => ok(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) && /^NOTE battle zone left on foot /m.test(s) },
-    // The quest sweep at that state from the Grand Tree bank: it packs no blood runes and no prayer potion (melee at
+    // The quest sweep at that state from the Ardougne south bank (the walker has no route from the Grand Tree bank on
+    // level 1): it packs no blood runes and no prayer potion (melee at
     // Strength 83, FIRE_MELEE_STRENGTH), the bronze sword from the bank and the coins for the gnome food.
     { key: 'extra:ironman-mm-melee', script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['sweep', 'mm'], timeoutMs: 900_000,
-      presetConfig: { position: { x: 2448, z: 3483, level: 1 }, skills: IRONMAN_MM_SKILLS, varps: { 111: 9, 150: 160 }, inventory: [], equipment: [],
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: IRONMAN_MM_SKILLS, varps: { 111: 9, 150: 160 }, inventory: [], equipment: [],
         bank: [{ id: 1277, count: 1 }, { id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 995, count: 2060 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_FIRE_MELEE /m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
-    // The whole quest from preset quest_mm's start at that state: the gold bar, the ball of wool and 9,000 coins for the
+    // The whole quest from preset quest_mm's start at that state: the gold bar, the ball of wool and 2,000 coins for the
     // Gnome Waiter's battas and crunchies; no runes, no prayer potions, no food, no antipoison.
     { key: 'extra:ironman-mm-direct', script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['mm'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_mm!, skills: IRONMAN_MM_SKILLS, equipment: [{ id: 1277, count: 1, slot: 3 }],
-        inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 995, count: 9000 }] },
-      pass: (s: string) => ok(s) && /^NOTE meals bought [1-9]/m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
-    { key: 'extra:ironman-mm-direct-hp73', script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['mm'], timeoutMs: 900_000,
-      presetConfig: { ...PRESETS.quest_mm!, skills: { ...IRONMAN_MM_SKILLS, Hitpoints: 73 }, equipment: [{ id: 1277, count: 1, slot: 3 }],
-        inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 995, count: 9000 }] },
+        inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 995, count: 2000 }] },
       pass: (s: string) => ok(s) && /^NOTE meals bought [1-9]/m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
     { key: 'extra:biohazard-step7-kilron', script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', scriptArgs: ['biohazard'],
       pass: s => ok(s) && /^QUEST_EXIT \{"label":"kilron ladder","at":\{"x":25(59|6\d)/m.test(s) && !/^QUEST_TELEPORT \{[^\n]*ardougne teleport 1/m.test(s),

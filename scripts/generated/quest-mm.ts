@@ -1336,16 +1336,25 @@ try {
             if (q.cnt(563) < 2) {
                 console.log(`NOTE temple boxed at ${p.worldX},${p.worldZ}: stepping out`);
                 const tried = new Map<string, number>();
-                for (let t = 0; t < 300 && level() === 0 && !floorOut(); t++) {
+                for (let t = 0; t < 500 && level() === 0 && !floorOut(); t++) {
                     await q.guard('temple steps');
                     const a = q.pos()!;
+                    // On the ladder's tile beside it (2806,2785): up the ladder and the roof way (hosted run
+                    // 47460062804 seed 9 stepped there and waited).
+                    if (a.worldX === 2806 && a.worldZ === 2785) {
+                        await q.opLoc(q.findLoc(l => l.x === 2805 && l.z === 2785 && /ladder/i.test(l.name)) ?? { id: 4772, x: 2805, z: 2785 }, 1);
+                        await q.waitUntil(() => level() === 1, 4);
+                        continue;
+                    }
                     const guards = templeGuards();
                     const inGuard = (x: number, zz: number) => guards.some((g: any) => x >= g.x && x < g.x + (g.size ?? 2) && zz >= g.z && zz < g.z + (g.size ?? 2));
                     const steps = [[-1, 0], [-1, -1], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 1], [1, 0]]
                         .map(([dx, dz]) => ({ x: a.worldX + dx!, z: a.worldZ + dz! }))
                         .filter(s => !(s.x === 2805 && s.z === 2785) && !(s.x === 2807 && s.z === 2785) && pfAtoll.isTileWalkable(0, s.x, s.z)
                             && (tried.get(`${s.x},${s.z}`) ?? -99) < t - 6)
-                        .sort((u, v) => Number(inGuard(u.x, u.z)) - Number(inGuard(v.x, v.z)) || u.x - v.x);
+                        // Toward the floor (x 2802) or the ladder's tile, whichever is nearer.
+                        .sort((u, v) => Number(inGuard(u.x, u.z)) - Number(inGuard(v.x, v.z))
+                            || Math.min(u.x - 2802, Math.max(Math.abs(u.x - 2806), Math.abs(u.z - 2785))) - Math.min(v.x - 2802, Math.max(Math.abs(v.x - 2806), Math.abs(v.z - 2785))));
                     const s = steps[0];
                     if (s) {
                         await q.s.direct({ type: 'walkTo', x: s.x, z: s.z, running: false, reason: 'SDK' });
@@ -1885,7 +1894,13 @@ try {
     const battleOnFoot = async (): Promise<void> => {
         await talk1('garkor leave', /^garkor$/i, [], () => q.sawText(/speak to zooknock/i) && !q.dialogOpen(), 40, undefined, 4, true, 4);
         await talk1('zooknock leave', /^zooknock$/i, [], () => z() < 6400 && level() === 0, 30, undefined, 4, true, 6, { postWait: 8 });
-        if (q.has(ITEM.greegree) && !greegree()) await wearGreegree('exit greegree');
+        // A hit blocks the greegree for 10 ticks (mm_greegree.rs2:6-9), and the wildlife at Zooknock's drop kept a run
+        // in combat past wearGreegree's 12 tries (hosted run 47460062804 seed 11): up to 80 ticks here.
+        for (let i = 0; i < 80 && q.has(ITEM.greegree) && !greegree(); i++) {
+            await q.guard('exit greegree');
+            if (i % 3 === 0) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.greegree)!, optionIndex: 2, reason: 'SDK' });
+            await q.waitTicks(1);
+        }
         await toLanding('exit');
         if (greegree()) await unwearGreegree();
         await talk1('lumdo exit', /^lumdo$/i, [], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 20, { x: 2803, z: 2709 }, 4, true, 6, { postWait: 8 });
