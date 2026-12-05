@@ -35,7 +35,7 @@ const ELVARG_GATE = { x: 2847, z: 9636 };                 // elvarg_gate_right 2
 const ITEM = {
     melzarKey: 1542, red: 1543, orange: 1544, yellow: 1545, blue: 1546, magenta: 1547, green: 1548,
     part1: 1535, part2: 1536, part3: 1537, map: 1538, shield: 1540, plank: 960, nails: 1539, hammer: 2347,
-    bomb: 1907, bowl: 1791, pot: 301, silk: 950, coins: 995, food: 379,
+    bomb: 1907, bowl: 1791, pot: 301, silk: 950, coins: 995, food: 379, law: 563,
 };
 const NPC = { rat: 748, ghost: 749, skeleton: 750, zombie: 751, demon: 752, melzar: 753, elvarg: 742 };
 const PFM = 14;                                            // protect_from_melee (sdk PRAYER_INDICES)
@@ -185,6 +185,13 @@ try {
             await q.step('magic door', () => { const d = door(); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, () => !q.has(ITEM.silk) && (q.pos()?.worldX ?? 0) >= MAGIC_DOOR.x, 10, 4);
         }
         await searchChest('oracle chest', ORACLE_CHEST, ITEM.part3);
+        // The walker counts the magic door shut, so it finds no route out of the chest room (hosted run 47515269055:
+        // "no route to 2965,3378,0" from 3056,9841 for the walk a strict account takes with no law rune). Once through,
+        // the door opens from either side (magic_door.rs2 else branch), so the step goes back out west.
+        if (!q.has(ITEM.law) && (q.pos()?.worldX ?? 0) >= MAGIC_DOOR.x && (q.pos()?.worldZ ?? 0) > 9000) {
+            const door = () => q.findLoc(l => l.id === 2586 || (/door/i.test(l.name) && l.x === MAGIC_DOOR.x && l.z === MAGIC_DOOR.z));
+            await q.step('magic door out', () => { const d = door(); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 0) < MAGIC_DOOR.x, 10, 4);
+        }
         await ms(4);
     }
 
