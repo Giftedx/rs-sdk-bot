@@ -178,7 +178,11 @@ const IRONMAN_BOARD_ORDER: Route = {
   rules: IRONMAN_STRICT.rules,
   segments: [
     IRONMAN_STRICT.segments[0]!,
-    { ...sweep('sheep', 600_000), id: 'sheep-shearer', goal: 'Sheep Shearer complete; the wool shorn and spun solo' },
+    // The quest sweep buys the balls (no gather source); the proof shears and spins them after banking the starter kit.
+    {
+      ...IRONMAN_SWEEP1_PREFIX.segments[2]!, id: 'sheep-shearer', args: ['{save}', '--bank-first'],
+      goal: 'Sheep Shearer complete, four balls retained, starter kit banked at Draynor',
+    },
     { ...FRESH_GHOST_SEGMENT, id: 'restless-ghost' },
     // Prayer 47 from The Restless Ghost for Protect from Melee in the falls dungeon; the pillars' air, earth and water
     // runes come from the starter pack and the gather plan's rune spawns.

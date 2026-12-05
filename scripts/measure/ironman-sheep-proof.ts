@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
-import { openBot, serverFromEnv, settle } from '../../packages/core/src/bot';
+import { accountOf, getWorld, openBot, serverFromEnv, settle } from '../../packages/core/src/bot';
+import { goTo } from '../../packages/core/src/walk';
 import { depositPack } from '../../packages/core/src/deposit';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { readPracticeSave, waitPracticeSave, type PracticeSave } from '../../packages/core/src/player-save';
@@ -155,7 +156,12 @@ export async function withQuestScriptId<T>(id: string, fn: () => Promise<T>): Pr
     }
 }
 
-async function prove(name: string, path: string, bankStarterKit: boolean, kitBanked = false, dukeTalisman = false) {
+// --bank-first: Sheep Shearer is the account's first quest (the 21-board order), so the pack still holds the 18-slot
+// starter kit and has no room for 24 balls. The proof walks to Draynor bank (rev 289 has no Lumbridge castle bank),
+// banks the kit as --bank-starter-kit does, then gathers.
+const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 };
+
+async function prove(name: string, path: string, bankStarterKit: boolean, kitBanked = false, dukeTalisman = false, bankFirst = false) {
     const root = resolve(import.meta.dir, '../..');
     assert.match(name, /^aiob[a-z0-9]+$/i, 'bench fixture account required');
     assert.equal(basename(path).toLowerCase(), `${name.toLowerCase()}.sav`, 'same-account fixture required');
@@ -173,7 +179,11 @@ async function prove(name: string, path: string, bankStarterKit: boolean, kitBan
     const beforeStamp = statSync(path).mtimeMs;
     const gather = await openBot(name);
     const production = await (async () => {
-        if (bankStarterKit) {
+        if (bankFirst) {
+            const walked = await goTo(gather, await getWorld(), DRAYNOR_BANK, accountOf(gather), { legTimeoutTicks: 100 });
+            assert.ok(walked.ok, `Draynor bank walk: ${JSON.stringify(walked)}`);
+        }
+        if (bankStarterKit || bankFirst) {
             const bank = await gather.bot.openBank();
             assert.ok(bank.success, `starter kit bank: ${bank.message}`);
             await depositPack(gather, item => /^(?:bread|shrimps|shears|bronze axe)$/i.test(item.name));
@@ -208,21 +218,22 @@ async function prove(name: string, path: string, bankStarterKit: boolean, kitBan
     const after = await newSave(path, spunStamp, state => state.vars[SHEEP] === 22, 'quest');
     const receipt = sheepQuestWitness(before, spun, after, {
         gathered: production.gathered, spun: production.spun, shears: production.shears,
-    }, bankStarterKit, heldWool, dukeTalisman);
+    }, bankStarterKit || bankFirst, heldWool, dukeTalisman);
     console.log(`RESULT ok ironman-sheep ${JSON.stringify(receipt)}`);
 }
 
 if (import.meta.main) {
     const [name, path, ...flags] = process.argv.slice(2);
-    const allowed = new Set(['--bank-starter-kit', '--kit-banked', '--duke-talisman']);
+    const allowed = new Set(['--bank-starter-kit', '--kit-banked', '--bank-first', '--duke-talisman']);
     const bankStarterKit = flags.includes('--bank-starter-kit');
     const kitBanked = flags.includes('--kit-banked');
+    const bankFirst = flags.includes('--bank-first');
     const dukeTalisman = flags.includes('--duke-talisman');
     try {
-        if (!name || !path || flags.some(f => !allowed.has(f)) || new Set(flags).size !== flags.length || (bankStarterKit && kitBanked)) {
-            throw Error('usage: ironman-sheep-proof <bench-account> <save> [--bank-starter-kit|--kit-banked] [--duke-talisman]');
+        if (!name || !path || flags.some(f => !allowed.has(f)) || new Set(flags).size !== flags.length || [bankStarterKit, kitBanked, bankFirst].filter(Boolean).length > 1) {
+            throw Error('usage: ironman-sheep-proof <bench-account> <save> [--bank-starter-kit|--kit-banked|--bank-first] [--duke-talisman]');
         }
-        await prove(name, path, bankStarterKit, kitBanked, dukeTalisman);
+        await prove(name, path, bankStarterKit, kitBanked, dukeTalisman, bankFirst);
     } catch (err) {
         console.error(`RESULT fail ironman-sheep ${String(err)}`);
         process.exitCode = 1;
