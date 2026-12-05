@@ -302,8 +302,8 @@ try {
     };
     // A start nearer the knife spawn than the site's bank takes the knife first: the Draynor bank trip and a walk back to
     // the castle cost about 260 tiles (hosted run 47490625856, fletch-10-unlock after the Lumbridge cook job).
-    const p0 = pos();
-    if (site.bank && p0 && cheb(KNIFE_AT, p0) < cheb(site.bank, p0)) await takeKnife();
+    const knifeFrom = pos();
+    if (site.bank && knifeFrom && cheb(KNIFE_AT, knifeFrom) < cheb(site.bank, knifeFrom)) await takeKnife();
 
     // ---- Step 0: at a site with a bank, withdraw a missing knife and best owned axe in one fast bank trip.
     if (site.bank &&(slotOf(/^knife$/i) === undefined || tier(axeHeld()) < tier('rune'))) {
