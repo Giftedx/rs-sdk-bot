@@ -199,7 +199,7 @@ export const SMITH_UNLOCK_SEGMENT: RouteSegment = {
   },
 };
 
-// Row thieve-knights: it joins ironman-board-order after tourist-trap, the plan's next row.
+// Row thieve-knights: the ironman-board-order segment after tourist-trap.
 // When the baker's food runs out, a knight and an East Ardougne guard dog can send the HP floor into its escape and
 // its stop (hp-floor.ts), a safe logout (hosted run 47478796769, seed 8, 21k XP short of 99). A live controller
 // starts the worker again, so the segment does too (retry-safe-stop.ts).
@@ -262,6 +262,7 @@ const IRONMAN_BOARD_ORDER: Route = {
     // The 40 feathers come from chickens, and the five bronze bars from the bank (smith-15-unlock). The desert robes and
     // the waterskins have no strict source: Shantay sells them at the quest's start.
     { ...strictSweep('desertrescue', 1_500_000), id: 'tourist-trap', goal: 'The Tourist Trap complete with feathers from chickens and bronze bars smelted solo: Agility and Smithing' },
+    THIEVE_KNIGHTS_SEGMENT,
   ],
 };
 
