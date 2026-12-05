@@ -2367,7 +2367,8 @@ test('any meals in the pack meet the preset food rows; teleport runes need their
 test('rune swaps only for the fire-spell quests', async () => {
  const {FIRE_QUESTS}=await import('../src/quest/sweep');
  const {readdirSync,readFileSync}=await import('node:fs');
- const users=readdirSync(new URL('../../../scripts/generated',import.meta.url)).filter(f=>/^quest-.*\.ts$/.test(f)&&readFileSync(new URL(`../../../scripts/generated/${f}`,import.meta.url),'utf8').includes('q.fireBlow(')).map(f=>f.replace(/^quest-|\.ts$/g,'')).sort();
+ // A fire quest's script picks melee or a cast by the pack's runes: quest-lib fireBlow, or fireCast itself (quest-mm.ts).
+ const users=readdirSync(new URL('../../../scripts/generated',import.meta.url)).filter(f=>/^quest-.*\.ts$/.test(f)&&/q\.fireBlow\(|\bfireCast\(/.test(readFileSync(new URL(`../../../scripts/generated/${f}`,import.meta.url),'utf8'))).map(f=>f.replace(/^quest-|\.ts$/g,'')).sort();
  expect([...FIRE_QUESTS].sort()).toEqual(users);
  expect(FIRE_QUESTS.has('magearena')).toBe(false);
 });

@@ -398,15 +398,26 @@ export function fightMealsShort(meals: number, pack: readonly Item[], withdraw: 
     }
     return Math.max(0, meals - held);
 }
-export const FIRE_QUESTS = new Set(['tree', 'grandtree', 'arena']);
-// A fire quest's fights in melee at these base levels (fireMelee).
+export const FIRE_QUESTS = new Set(['tree', 'grandtree', 'arena', 'mm']);
+// The Strength at which a fire quest's fight is melee whatever the Magic level: Monkey Madness's jungle demon in melee
+// at Attack 99, Strength 83 took 263-555 ticks (quest-mm.ts kiteDemon, practice seeds 7 and 8), Fire Wave at Magic 99
+// 264-514 (research/quest-plan.md section 1h).
+export const FIRE_MELEE_STRENGTH: Readonly<Record<string, number>> = { mm: 83 };
+// A fire quest's fights in melee at these base levels (fireMelee, FIRE_MELEE_STRENGTH).
 export const fireQuestMelee = (quest: string, level: (skill: string) => number): boolean =>
-    FIRE_QUESTS.has(quest) && fireMelee(level('Strength'), level('Magic'));
-// A fire quest's pack: no cast runes for a melee fight, else the cast runes moved to the strongest spell the Magic level
-// casts (fireRunesFor). Other quests' packs are unchanged.
+    FIRE_QUESTS.has(quest) && (fireMelee(level('Strength'), level('Magic')) || level('Strength') >= (FIRE_MELEE_STRENGTH[quest] ?? Infinity));
+// The coins a melee fire quest's pack adds: Monkey Madness buys the Gnome Waiter's battas and crunchies for the atoll
+// when the pack holds fewer than 20 meals (quest-mm.ts buyMeals: 15 battas at about 300, 12 crunchies at about 212).
+export const FIRE_MELEE_COINS: Readonly<Record<string, number>> = { mm: 8000 };
+// A fire quest's pack: no cast runes (and FIRE_MELEE_COINS) for a melee fight, else the cast runes moved to the strongest
+// spell the Magic level casts (fireRunesFor). Other quests' packs are unchanged.
 export function fireQuestPack(quest: string, base: ReadonlyMap<number, number>, level: (skill: string) => number): Map<number, number> {
     if (!FIRE_QUESTS.has(quest)) return new Map(base);
-    return fireQuestMelee(quest, level) ? withoutFireRunes(base) : fireRunesFor(base, level('Magic'));
+    if (!fireQuestMelee(quest, level)) return fireRunesFor(base, level('Magic'));
+    const out = withoutFireRunes(base);
+    const coins = FIRE_MELEE_COINS[quest];
+    if (coins) out.set(COINS, Math.max(coins, out.get(COINS) ?? 0));
+    return out;
 }
 export const BUILD_PACK: Record<string, Item[]> = {
     upass: [

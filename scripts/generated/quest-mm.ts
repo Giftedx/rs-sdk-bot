@@ -622,6 +622,11 @@ try {
 
     // ---- Ape Atoll (stages 80-120). A human is attacked by most of the island; the overhead prayer follows the
     // nearest threat (ranged: archers; melee: guards, zombies, scorpions, spiders), and a prayer potion goes in at 6 points.
+    // The session HP floor stays out of the atoll: it counts each attacker's max hit (4 monkey guards 56, an archer 18)
+    // whatever the overhead prayer blocks, so at Hitpoints 37 it ate a meal every 3 ticks beside archers it took 0 from and
+    // then walked off the route with the pack empty (hosted run 47454881143, seeds 7 and 8). The script's own eater (22)
+    // and topUp keep the Hitpoints here, as they did before the floor.
+    q.planLowHp(true);
     const PFMISS = 13;
     const prayOn = (i: number): boolean => !!q.st()?.prayers?.activePrayers?.[i];
     const setPrayer = async (i: number, on: boolean): Promise<void> => {
@@ -642,8 +647,17 @@ try {
     // NPC (huntmode aa_aggressive_melee in quest_mm.npc) is within 2 tiles, Protect from Missiles when an archer is in
     // its hunt range (ravine 15, posted and monkey archers 6), else off after 3 quiet ticks (the drain is 1 point per
     // 5 ticks for each). A monkey (greegree) needs none (mm_archer.rs2:24, aa_monkey_guard.rs2:27).
+    // The overhead prayer goes off and on in one tick every 4 ticks while it is on: the drain timer starts again at 5
+    // ticks (prayer.rs2:30-33, 41-43) and never fires, so the prayer costs no points and the atoll needs no prayer
+    // potion (at Prayer 47 with no flick a practice run reached 1 point by stage 110, hosted run 47454881143 seed 9).
     let want: number | 'auto' | null = null;
-    let quiet = 0;
+    let quiet = 0, lastFlick = -99, flicksAtoll = 0;
+    const flick = (i: number): void => {
+        if (q.T() - lastFlick < 4 || !prayOn(i)) return;
+        lastFlick = q.T(); flicksAtoll++;
+        void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
+        void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
+    };
     const offWant = addTick(() => {
         if (want === null || pts() <= 0) return;
         let w: number | null = typeof want === 'number' ? want : null;
@@ -659,7 +673,11 @@ try {
                 else if (npcs.some(n => MELEE.test(n.name) && d(n) <= 4)) w = PFM;
             }
         }
-        if (w !== null) { quiet = 0; if (!prayOn(w)) void q.s.direct({ type: 'togglePrayer', prayerIndex: w, reason: 'SDK' }); return; }
+        if (w !== null) {
+            quiet = 0;
+            if (!prayOn(w)) { lastFlick = q.T(); void q.s.direct({ type: 'togglePrayer', prayerIndex: w, reason: 'SDK' }); } else flick(w);
+            return;
+        }
         if (++quiet >= 3) for (const i of [PFM, PFMISS]) if (prayOn(i)) { void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' }); break; }
     });
     const inCell = (): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2770 && p.worldX <= 2776 && p.worldZ >= 2793 && p.worldZ <= 2795; };
@@ -1612,7 +1630,8 @@ try {
 
     // The atoll helpers stop here: the battle keeps its own prayer and potions.
     want = null; offWant(); offPot();
-    console.log(`NOTE atoll done antipoisons=${antipoisons} potions=${potionsAtoll} pestCasts=${pestCasts} rejails=${rejails}`);
+    q.planLowHp(false);
+    console.log(`NOTE atoll done antipoisons=${antipoisons} potions=${potionsAtoll} pestCasts=${pestCasts} rejails=${rejails} flicks=${flicksAtoll} prayer=${pts()} meals=${meals()}`);
     // 140. Wear the sigil (OPHELD2, mm_demon.rs2:1-5; timer 10, then the battle zone 1_42_143, a corner by player count,
     // :35-92). The jungle demon spawns 5-10 tiles away (:160). Its waves (max 31) are 0 under Protect from Magic
     // (:349-354); it melees only within 2 tiles (:332-336), so the bot keeps 4+ tiles away. Fire Wave (Magic 75, max 20)
