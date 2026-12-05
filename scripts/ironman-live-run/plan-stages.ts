@@ -63,7 +63,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' }],
         evidence: 'route ironman-ghost-fresh 01-ghost',
     },
-    waterfall: { steps: [quester('waterfall', 'Waterfall Quest')], evidence: 'quester:quest:waterfall' },
+    waterfall: {
+        gap: 'aio-quester waterfall needs a rope and 6 each of air, earth and water runes in the pack (WF_MIGHTY=1 also banks 16 lobsters at Ardougne south bank); no strict step supplies them after restless-ghost, and the planner row prices no coins or ticks for them',
+    },
     'fight-arena': { steps: [sweep('arena', 'Fight Arena')], evidence: 'extra:ironman-arena-melee' },
     'thieve-knights': {
         steps: [{ text: 'scripts/aio-skiller.ts thieving knights TARGET_LEVEL=99 TICKS=20000', trains: { skill: 'Thieving', level: 99 } }],
