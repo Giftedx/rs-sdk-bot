@@ -107,7 +107,8 @@ describe('planner row receipts', () => {
 
     test('a level row checks this server\'s XP curve; an item row checks the items held', () => {
         const fletch = planStages().find(s => s.id.endsWith('fletch-10-unlock'))!;
-        const base = { qp: 12, skills: { Attack: XP_99 } };
+        // The rows before it in the plan: their quest points and their skills at 99.
+        const base = { qp: fletch.outputs.qpAtLeast ?? 0, skills: Object.fromEntries((fletch.outputs.skillsAt99 ?? []).map(k => [k, XP_99])) };
         expect(evaluateStage(fletch, state({ ...base, skills: { ...base.skills, Fletching: xpForLevel(10) } })).pass).toBe(true);
         expect(evaluateStage(fletch, state({ ...base, skills: { ...base.skills, Fletching: xpForLevel(10) - 1 } })).pass).toBe(false);
         const water = planStages().find(s => s.id.endsWith('water-talisman'))!;

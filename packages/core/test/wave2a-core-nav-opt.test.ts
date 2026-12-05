@@ -48,7 +48,7 @@ test('OPT-002: loadTransports and loadNavigationGraph avoid eager pathLength/gra
     expect(loadNavigationGraph()).toEqual(navGraph);
 });
 
-test('OPT-002: pickBestAltarAsync respects offThread worlds and stops cleanly on budget', async () => {
+test('OPT-002: pickBestAltarAsync respects offThread worlds; a budget result gives way to the next altar', async () => {
     const lum = PRAYER_ALTARS.find(a => a.name === 'Lumbridge Church Altar')!;
     const calls: string[] = [];
     const syncWorld = createWorld({
@@ -66,8 +66,10 @@ test('OPT-002: pickBestAltarAsync respects offThread worlds and stops cleanly on
         },
     };
     const pickedBudget = pickBestAltar(budgetWorld, { x: 3200, z: 3200, level: 0 }, { skills: {}, varps: {}, items: [] });
+    // Each altar's search has a share of the budget: one that spends it gives way to the next altar, one route each.
     expect(pickedBudget).toBeNull();
-    expect(calls).toEqual(['route']);
+    expect(calls.length).toBeGreaterThan(1);
+    expect(calls.length).toBeLessThanOrEqual(PRAYER_ALTARS.length);
 
     const localPicked = await pickBestAltarAsync(syncWorld, lum.stand, { skills: {}, varps: {}, items: [] }, { altars: [lum] });
     expect(localPicked?.altar.name).toBe(lum.name);
