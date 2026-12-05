@@ -68,6 +68,13 @@ const WATERFALL_PRE_RAFT_REQS: readonly { id: number; label: string; count: numb
     { id: ITEM.water, label: 'water(555)x6', count: 6 },
 ];
 
+// Items that Glarial's tombstone refuses (quest_waterfall.rs2 waterfall_can_enter_glarials_tomb: gloves, staves,
+// helmets, bodies, legs, shields, capes, every weapon category, arrows, runes, headless arrows, arrow shafts, bow strings
+// and knives, in the pack or worn), by name, since the item data has no category. A strict account keeps its bronze axe
+// in the pack for later woodcutting (hosted run 47477392843: "But nothing happens." at the tombstone on all 3 seeds).
+const TOMB_BANNED = /\b(gloves|gauntlets|vambraces|staff|wand|helm|coif|hat|platebody|chainbody|body|platelegs|plateskirt|chaps|shield|kiteshield|cape|sword|scimitar|longsword|dagger|mace|warhammer|battleaxe|axe|pickaxe|crossbow|javelin|spear|halberd|claws|scythe|bow|shortbow|longbow|darts?|knife|knives|arrows?|bolts|rune|shaft|string)\b/i;
+export const tombBanned = (name: string | undefined) => !!name && TOMB_BANNED.test(name);
+
 export function waterfallPreRaftMissing(inv: readonly { id: number; count?: number }[]): string[] {
     const counts = new Map<number, number>();
     for (const item of inv) {
@@ -748,7 +755,10 @@ try {
             await walk('maze out', [[2557, 3444, 2]]);
         }
         // All three stacks in one tick (the server takes 5 inputs per tick); bot.dropItem cost about 15 idle ticks here.
-        const tombHoldIds = [...new Set([...RUNES, ...(opts.tombHoldIds ?? [])])];
+        for (const w of [...s.sdk.getEquipment()].filter(e => tombBanned(e.name))) {
+            if (!(await s.bot.unequipItem(w)).success) await fail(`cannot take off ${w.name} for the tomb`);
+        }
+        const tombHoldIds = [...new Set([...RUNES, ...(opts.tombHoldIds ?? []), ...inv().filter(x => tombBanned(x.name)).map(x => x.id)])];
         const tombTargetCount = new Map(tombHoldIds.map(id => [id, RUNES.includes(id) ? 6 : Math.max(1, cnt(id))]));
         const runeDrop = MIGHTY ? await dropWaterfallRunes(s, () => died || T() > CAP) : { x: pos()?.worldX, z: pos()?.worldZ };
         if (!MIGHTY) for (let i = 0; i < 4 && tombHoldIds.some(has); i++) {
