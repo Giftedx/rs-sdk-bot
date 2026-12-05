@@ -199,7 +199,7 @@ export const SMITH_UNLOCK_SEGMENT: RouteSegment = {
   },
 };
 
-// Row thieve-knights: the ironman-board-order segment after tourist-trap.
+// Row thieve-knights: the ironman-board-order segment after cooks-assistant.
 // When the baker's food runs out, a knight and an East Ardougne guard dog can send the HP floor into its escape and
 // its stop (hp-floor.ts), a safe logout (hosted run 47478796769, seed 8, 21k XP short of 99). A live controller
 // starts the worker again, so the segment does too (retry-safe-stop.ts).
@@ -244,6 +244,14 @@ const IRONMAN_BOARD_ORDER: Route = {
     // pot are in the bank here (Doric's sweep banked the starter kit), so the job takes its Draynor bank path: the route
     // checkpoint mode looks in the pack only and failed "needs ... both containers in the pack" (run 47485496343).
     { ...COOK_SEGMENT, id: 'cooks-assistant', args: ['cook-job', 'CAP=3000'] },
+    THIEVE_KNIGHTS_SEGMENT,
+    SMITH_UNLOCK_SEGMENT,
+    // The pie is baked from Wydin's flour and redberries, the palace kitchen's pie dish, sink and range; the two iron bars
+    // are in the bank from smith-15-unlock.
+    { ...strictSweep('squire'), id: 'knights-sword', goal: "The Knight's Sword complete with a pie baked and iron bars smelted solo: Smithing 83" },
+    // The cheese and the leather gloves come from ground spawns (Draynor 3084,3261; Edgeville 3097,3486 or the Lumbridge
+    // swamp 3234,3151): the strict sweep counts Wydin's and Thessalia's shelves as empty.
+    { ...strictSweep('ball'), id: 'witchs-house', goal: "Witch's House complete with the cheese and leather gloves picked up solo: Hitpoints" },
     // Normal logs cut into arrow shafts at Draynor: the knife from its ground spawn south of Lumbridge castle
     // (scripts/generated/woodcutting.ts), the axe from the bank. Fletching 10 for The Tourist Trap.
     {
@@ -252,17 +260,9 @@ const IRONMAN_BOARD_ORDER: Route = {
       pass: s => /^RESULT ok/m.test(s) && /FLETCH_RESULT mode=shafts fletching=(1\d|[2-9]\d) /.test(s), timeoutMs: 900_000,
       goal: 'Fletching 10 from normal-log arrow shafts',
     },
-    SMITH_UNLOCK_SEGMENT,
-    // The pie is baked from Wydin's flour and redberries, the palace kitchen's pie dish, sink and range; the two iron bars
-    // are in the bank from smith-15-unlock.
-    { ...strictSweep('squire'), id: 'knights-sword', goal: "The Knight's Sword complete with a pie baked and iron bars smelted solo: Smithing 83" },
-    // The cheese and the leather gloves come from ground spawns (Draynor 3084,3261; Edgeville 3097,3486 or the Lumbridge
-    // swamp 3234,3151): the strict sweep counts Wydin's and Thessalia's shelves as empty.
-    { ...strictSweep('ball'), id: 'witchs-house', goal: "Witch's House complete with the cheese and leather gloves picked up solo: Hitpoints for the knights" },
     // The 40 feathers come from chickens, and the five bronze bars from the bank (smith-15-unlock). The desert robes and
     // the waterskins have no strict source: Shantay sells them at the quest's start.
     { ...strictSweep('desertrescue', 1_500_000), id: 'tourist-trap', goal: 'The Tourist Trap complete with feathers from chickens and bronze bars smelted solo: Agility and Smithing' },
-    THIEVE_KNIGHTS_SEGMENT,
   ],
 };
 
