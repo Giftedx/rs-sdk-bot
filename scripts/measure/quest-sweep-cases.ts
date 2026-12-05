@@ -8,6 +8,12 @@ import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './ben
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
 export const RANGED_PACK = 600;
+// The lowest state at which the strict planner row monkey-madness can start (its requires and minLevel): Waterfall,
+// Tree Gnome Village and The Grand Tree (Attack 99, Strength 83), Restless Ghost (Prayer 47), Imp Catcher and The Grand
+// Tree (Magic 61), Tourist Trap and The Grand Tree (Agility 82), The Grand Tree's gate Hitpoints 37, the row's gate
+// Thieving 57 (Fight Arena's 54,375 XP): the jail lock is a Thieving roll (mm_jail.rs2:4, stat_random 95-295), and at
+// Thieving 1 the lock held the bot past its 240 tries in 4 of 12 hosted runs (47459396058).
+const IRONMAN_MM_SKILLS = { Attack: 99, Strength: 83, Prayer: 47, Magic: 61, Agility: 82, Hitpoints: 37, Thieving: 57 };
 
 export const questKeepsBuild = (kit: string, before: Readonly<Record<string, number>>) => (s: string) => {
   const line = s.match(/^RESULT ok\b.*$/m)?.[0];
@@ -289,6 +295,26 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...c.bank, { id: 995, count: 60 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_FIRE_MELEE /m.test(s) && c.fight.test(s),
     }) as BenchCase),
+    // The Monkey Madness jungle demon in melee (quest-mm.ts kiteDemon) at the strict state below the row's gates: The
+    // Grand Tree's Attack 99, Agility 82 and Magic 61, Waterfall's Strength 83, Prayer 47, Hitpoints 37; the starter
+    // bronze sword, the sigil and the Karamjan greegree, no runes, no prayer potions, no food. With no law rune the bot
+    // leaves by Zooknock, Lumdo and Waydar and ends at Daero's reward.
+    { key: 'extra:ironman-mm-demon', script: 'scripts/aio-quester.ts', preset: 'quest_mm_s130', scriptArgs: ['mm', 'MM_FROM=130'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_mm_s130!, skills: IRONMAN_MM_SKILLS, equipment: [{ id: 1277, count: 1, slot: 3 }], inventory: [{ id: 4035, count: 1 }, { id: 4031, count: 1 }] },
+      pass: (s: string) => ok(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) && /^NOTE battle zone left on foot /m.test(s) },
+    // The quest sweep at that state from the Ardougne south bank (the walker has no route from the Grand Tree bank on
+    // level 1): it packs no blood runes and no prayer potion (melee at
+    // Strength 83, FIRE_MELEE_STRENGTH), the bronze sword from the bank and the coins for the gnome food.
+    { key: 'extra:ironman-mm-melee', script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['sweep', 'mm'], timeoutMs: 900_000,
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: IRONMAN_MM_SKILLS, varps: { 111: 9, 150: 160 }, inventory: [], equipment: [],
+        bank: [{ id: 1277, count: 1 }, { id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 995, count: 2060 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_FIRE_MELEE /m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
+    // The whole quest from preset quest_mm's start at that state: the gold bar, the ball of wool and 2,000 coins for the
+    // Gnome Waiter's battas and crunchies; no runes, no prayer potions, no food, no antipoison.
+    { key: 'extra:ironman-mm-direct', script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['mm'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_mm!, skills: IRONMAN_MM_SKILLS, equipment: [{ id: 1277, count: 1, slot: 3 }],
+        inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 995, count: 2000 }] },
+      pass: (s: string) => ok(s) && /^NOTE meals bought [1-9]/m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
     { key: 'extra:biohazard-step7-kilron', script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', scriptArgs: ['biohazard'],
       pass: s => ok(s) && /^QUEST_EXIT \{"label":"kilron ladder","at":\{"x":25(59|6\d)/m.test(s) && !/^QUEST_TELEPORT \{[^\n]*ardougne teleport 1/m.test(s),
       timeoutMs: 600_000,
