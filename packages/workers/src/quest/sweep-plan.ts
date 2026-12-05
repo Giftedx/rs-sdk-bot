@@ -1209,12 +1209,18 @@ export function withOwnedPickaxe(base: ReadonlyMap<number, number>, owned: reado
 // The quest preset's tradeable melee weapon, when the account does not own it, gives way to the best melee weapon that
 // the account owns and can wield (fireMeleeWeapon). A strict account buys no rune scimitar for Holy Grail: hosted run
 // 47509088364 stopped "missing 1333:1" with Excalibur in the pack. A quest weapon (not tradeable, such as Silverlight)
-// stays, and so does the preset's weapon when the account owns no melee weapon.
+// stays, and so does the preset's weapon when the account owns no melee weapon. A preset tool stays too: Lost City's
+// bronze axe chops Shamus's tree (quest-zanaris.ts). A quest in QUEST_WEAPON_CHOICES takes only a listed weapon: Holy
+// Grail's Entrana step drops and picks up Excalibur and the rune scimitar only (quest-grail.ts), and the monk refuses
+// passage to an account that carries a weapon.
+const WEAPON_TOOL = /\b(?:axe|pickaxe|harpoon)\b/i;
+export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [35] };
 export function withOwnedWeapon(
     base: ReadonlyMap<number, number>,
     owned: readonly Item[],
     level: (skill: string) => number,
     tradeable: (id: number) => boolean | undefined,
+    quest = '',
 ): Map<number, number> {
     const out = new Map(base);
     gearById ??= new Map(loadGear().map((g) => [g.id, g]));
@@ -1222,9 +1228,10 @@ export function withOwnedWeapon(
         const g = gearById!.get(id);
         return !!g && g.slot === 'righthand' && !g.staffOnly && !MELEE_SKIP.test(g.name) && g.bonuses.rangeAttack <= 0 && PICKAXE_LEVEL[id] === undefined;
     };
-    const wanted = [...out.keys()].find((id) => melee(id) && tradeable(id));
+    const wanted = [...out.keys()].find((id) => melee(id) && !WEAPON_TOOL.test(gearById!.get(id)!.name) && tradeable(id));
     if (wanted === undefined || countItems(owned, wanted) > 0) return out;
-    const best = fireMeleeWeapon(owned, level);
+    const choices = QUEST_WEAPON_CHOICES[quest];
+    const best = choices ? choices.find((id) => countItems(owned, id) > 0) : fireMeleeWeapon(owned, level);
     if (best === undefined) return out;
     out.delete(wanted);
     out.set(best, Math.max(1, out.get(best) ?? 0));

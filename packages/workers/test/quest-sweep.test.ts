@@ -2950,6 +2950,14 @@ test('a preset melee weapon the account does not own gives way to its best owned
     expect([...withOwnedWeapon(base, [{ id: 1963, count: 1 }], level, tradeable)]).toEqual([...base]);
     const silver = new Map([[2402, 1]]);
     expect([...withOwnedWeapon(silver, [{ id: 35, count: 1 }], level, tradeable)]).toEqual([[2402, 1]]);
+    // Lost City's bronze axe (1351) chops Shamus's tree: an owned sword does not take its place.
+    const axe = new Map([[1351, 1]]);
+    expect([...withOwnedWeapon(axe, [{ id: 1277, count: 1 }], level, tradeable, 'zanaris')]).toEqual([[1351, 1]]);
+    // Holy Grail's Entrana step handles Excalibur and the rune scimitar only: an adamant scimitar (1331) does not
+    // replace the rune scimitar, and Excalibur does.
+    const grail = new Map([[1333, 1]]);
+    expect([...withOwnedWeapon(grail, [{ id: 1331, count: 1 }], level, tradeable, 'grail')]).toEqual([[1333, 1]]);
+    expect([...withOwnedWeapon(grail, [{ id: 1331, count: 1 }, { id: 35, count: 1 }], level, tradeable, 'grail')]).toEqual([[35, 1]]);
 });
 
 test('a use row adds no slot when its ingredient is planned: a bucket filled at a sink holds one slot', async () => {

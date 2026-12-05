@@ -988,7 +988,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             for (const i of questTravelItems(quest, here(), preset.position)) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
             const ownedAll = [...pack(), ...rows(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
             base = withOwnedPickaxe(base, ownedAll, baseLevel('Mining'));
-            base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId);
+            base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
             wornKit = wornKitPlan(quest, base, pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
             need = wornKit.need;
             const p = plan(need, pack(), rows());
