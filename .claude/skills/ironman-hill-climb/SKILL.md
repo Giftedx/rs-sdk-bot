@@ -1,0 +1,67 @@
+---
+name: ironman-hill-climb
+description: One hill-climb pass on the strict Ironman end-to-end plan, to beat the last finished Ironman run on all 21 boards.
+disable-model-invocation: true
+---
+
+# Ironman hill climb
+
+<context>
+The goal is the best rank on all 21 hiscore boards (19 skills, Overall, Quest Points) for a strict solo Ironman, and a finish ahead of the last finished Ironman run on every board. A board ranks by level, then by the logged-in playtime of the last level-up, so only logged-in ticks count.
+
+The **score** of a plan is its rank sum first and its board-tick sum second, from `packages/planner/src/ironman-cli.ts` on one hiscore **snapshot**. Compare a before and an after score only on the same snapshot file: rivals move, so two snapshots give two different scores for one plan.
+
+**Strict** means items come only from shops, spawns, kills and the account's own skills. The co-op partner of Shield of Arrav and Heroes' Quest is the only second account.
+
+[reference.md](reference.md) holds the tool table, the failure triage order and the lessons that apply to every pass. Read it before step 3.
+</context>
+
+<instructions>
+A **pass** is the 8 steps below, in order. Run passes until a full pass finds no gain in the score. Run `bun tools/now.ts` at the start of the pass and before each hosted or live run.
+
+1. **Score.** Take the snapshot, then score it in both modes:
+   ```
+   bun packages/planner/src/scout-cli.ts --out=.practice/live/specialist-launch/hiscores.json --max-age-ms=3000000
+   bun packages/planner/src/ironman-cli.ts .practice/live/specialist-launch/hiscores.json --mode=realistic --order --levers
+   bun packages/planner/src/ironman-cli.ts .practice/live/specialist-launch/hiscores.json --mode=floor --order --levers
+   ```
+   Save a copy of the snapshot and each `--json` output in `.practice/ironman-hill-climb/`. Done when you have recorded the rank sum, the board-tick sum, Overall, and each board's rank and finish against the #1, #10 and #21 ticks.
+2. **Audit the rows** in `packages/planner/src/ironman-boards.json`. Start from the `--order` Evidence column and its unmeasured list, and from `bun scripts/ironman-live-run/plan-stages.ts` (its `GAP` lines and `first_gap`). Done when every row has a verdict on each of these:
+   - Evidence: STRICT (a strict proof), MEASURED (a kit bench, which is a lower bound), CODE-READ or ESTIMATE.
+   - Items: no item is counted by two rows. Each row that drops or banks an item names the row that uses it, and the rate fits that use. For example, `cook-catherby` cooks the catch of `fish-3t-shilo`, so the fishing rate is the banked rate.
+   - Gates: the row's `minLevel`, `minQp` and `requires` cover the worker's gates (`packages/planner/test/ironman-quest-gates.test.ts`). Each `GAP` line still matches the current order.
+   - Supplies: each rune, teleport and shop item has a strict source (`bun tools/item-sources.ts`, without its market and owned sources). Shop stock comes from the live `SHOP_SEEN` records in `.practice/live/shop-seen/<shop>.jsonl`.
+3. **Waste.** Read the latest route run with `bun tools/route-ledger.ts --run <id> --route ironman-board-order`, and live runs with `bun tools/tick-waste.ts --latest`. Done when the 3 largest waste counters (LEDGER kinds and `idleBy` reasons) are named with their tick counts.
+4. **Methods.** Take the top `--levers` rows, the rows behind the 3 waste counters, and the quest rows. Search the web for tick tricks and faster methods in every skill, combat, movement, banking and quest step that they touch. Check each in the server code with `bun tools/game-data.ts script <pattern>`, which prints the tick and state lines of each trigger. Price moves and bank orders with `bun tools/plan-cost.ts --orders <start> <end> <stops...>`. Done when every candidate has a code verdict with file:line, recorded in `research/tick-tricks-web.md`.
+5. **Measure.** Bench each candidate that passed the code check. Look for an existing worker and bench case first (`bun tools/script-index.ts <words>`, `tools/measure/ironman-own-*.ts`, `tools/measure/floor-*.ts`). Then run 3 seeds on GitHub:
+   ```
+   bun tools/hosted-bench.ts '<case pattern>' --seeds 7,8,9 --args '--profile'
+   ```
+   Price the candidate's supplies from strict sources, and count every board that it delays. Done when each candidate has raw ticks for 3 seeds and either a changed row or a measured reject in the row's `source` and in the research topic. Then score again on the step 1 snapshot, with and without `--no-seed`. Use `--write-seed` only when the new best order beats the stored one.
+6. **Prove.** Extend the strict route chain (`scripts/measure/route-cases.ts`, route `ironman-board-order`) over the next batch of rows, from a new account:
+   ```
+   bun tools/hosted-route.ts ironman-board-order --seeds 7,8,9 --ref <branch>
+   bun tools/hosted-route.ts ironman-board-order --seeds <failed seed> --ref <branch> --args "--from <segment> --trace"
+   bun tools/route-ledger.ts --run <id> --seed <n> --segment <segment> --trace
+   ```
+   On a failed seed, find the first failed step with the triage order in reference.md, fix its cause, and rerun from that segment. Done when the batch passes on seeds 7, 8 and 9, and each row has a `strict` proof `{segment: 'ironman-board-order <nn>-<id>', run, ticks: [s7, s8, s9], travel?}` (`StrictProof`, `packages/planner/src/ironman-model.ts`).
+7. **Live.** Check the 3 live behaviours. Done when each has a code path or a named owner:
+   - The runner logs every shop open (`SHOP_SEEN`, `packages/core/src/shop-seen.ts`).
+   - It looks in a shop only when (chance of stock × ticks saved) > (detour + open ticks) (`shouldLookInShop`).
+   - It waits logged out for restocks and respawns (`packages/core/src/wait-offline.ts`).
+8. **Ship** each change by AGENTS.md: one worktree, one PR, `bun tools/route-impact.ts` and then `--run` on the pushed branch, full CI (document checks for a document-only change), merge, `bun packages/fleet/src/live-update.ts`. Done when the main checkout holds the change.
+
+Steps 5 and 6 can take hours of hosted runs. Give each independent candidate or batch its own session, and continue the pass while they run.
+</instructions>
+
+<constraints>
+- A speed-up pays when it lowers the rank sum, or the tick sum at the same rank sum. Count every board that it delays.
+- Plan every shop item as if the shop is empty. Treat live stock as a bonus.
+- Stop each skill at 99, unless the extra XP buys an item the plan needs, such as coins.
+- Give a 3-seed result as its range, not as one seed.
+- Treat agent and web findings as leads: check the file:line before you act on one.
+</constraints>
+
+<output>
+Report: the score before and after the pass on one snapshot, each change with its proof level (code, unit, practice, live), each measured reject with its reason, and the next pass's first target.
+</output>

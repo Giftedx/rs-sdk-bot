@@ -77,12 +77,14 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
 /**
  * The knight-farm step for a row's coin cost, or null when the account holds enough. It runs for the shortfall at the
  * planner's rate, rounded up, and only with Thieving at 99, so the farm trains no Thieving and stops at the need.
+ * With no status view the balance is unknown, so no farm runs and the row's own steps check their coins: an account
+ * with no status file yet (a route chain segment logs in under a new bench name) is not an account with no coins.
  */
 export function coinFarmStep(cost: number, view: AccountView | null): { text: string; short: number } | { error: string } | null {
-    if (cost <= 0) return null;
-    const short = cost - (view?.coins ?? 0);
+    if (cost <= 0 || !view) return null;
+    const short = cost - view.coins;
     if (short <= 0) return null;
-    if ((view?.skills.Thieving ?? 0) < XP_99) return { error: `row needs ${short} more coins and Thieving is below 99` };
+    if ((view.skills.Thieving ?? 0) < XP_99) return { error: `row needs ${short} more coins and Thieving is below 99` };
     return { text: `scripts/aio-skiller.ts thieving knights TICKS=${Math.ceil(short / KNIGHT_COINS_PER_TICK)}`, short };
 }
 
