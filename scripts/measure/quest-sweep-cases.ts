@@ -307,6 +307,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // Crafting 22): the kit of quest_itwatchtower, a mithril scimitar from a shop, no armour at Defence 1, no
     // anti-dragon shield before Dragon Slayer, and 8 stolen cakes in place of lobsters at Fishing 1.
     { key: 'extra:watchtower-strict-levels', script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['itwatchtower'], pass: ok, timeoutMs: 900_000,
+      known: 'at Defence 1 with cakes the island ogres take all the food at every seed (hosted runs 47459490547 to 47460491579); the planner row waits for Dragon Slayer, extra:watchtower-strict-after-dragon passes',
       presetConfig: { ...PRESETS.quest_itwatchtower!,
         skills: { Attack: 99, Strength: 83, Hitpoints: 73, Defence: 1, Magic: 44, Mining: 64, Herblore: 28, Thieving: 99, Agility: 68, Prayer: 47, Smithing: 87, Crafting: 22 },
         equipment: [{ id: 1329, count: 1, slot: 3 }],
