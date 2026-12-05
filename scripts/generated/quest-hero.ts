@@ -65,6 +65,12 @@ const exact = (n: string) => new RegExp(`^${n}$`, 'i');
 
 type Q = Awaited<ReturnType<typeof openQuest>>;
 let b: Q | undefined;
+// The pair waits on each other. A strict account with no law runes walks its teleports, so a partner can stand at a
+// meet for more than the 900 ticks of the stall guard (STALL_TICKS, packages/core/src/bot/rules.ts): hosted run
+// 47465032875 stopped there at seed 9, and a partner that finished first idled 2,449 ticks at Achietties while the main
+// account walked (run 47466296409). The run's own cap (HERO_CAP) bounds it, so the guard defaults to that cap. The pair
+// waits below are timeouts, so their size costs no ticks.
+process.env.STALL_TICKS ??= String(CAP);
 const p: Q = await openQuest({ name: HELPER, cap: CAP, burst: true, others: () => b ? [b.s] : [] });
 b = await openQuest({ name: MAIN, cap: CAP, burst: true, others: () => [p.s] });
 const B: Q = b;
@@ -106,14 +112,64 @@ const dropIds = async (q: Q, ids: number[]) => {
 const pickup = async (q: Q, label: string, id: number) => {
     await q.step(label, () => { const g = ground(q, id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: id, reason: 'SDK' }) : undefined; }, () => q.has(id), 15, 4);
 };
+// A strict Ironman before its own law runes (and with no shop runes: other bot farms empty those shelves) walks to
+// where the teleport lands; every one of these teleports takes a law rune (563). The walker routes long walks itself.
+const TELE_LANDING: Readonly<Record<string, Tile>> = {
+    'magic:falador_teleport': { x: 2965, z: 3378 }, 'magic:varrock_teleport': { x: 3212, z: 3424 },
+    'magic:ardougne_teleport': { x: 2662, z: 3305 }, 'magic:camelot_teleport': { x: 2757, z: 3477 },
+};
 const tele = async (q: Q, label: string, comp: string) => {
     if (q.dialogOpen()) await shut(q);
+    const land = TELE_LANDING[comp];
+    if (land && q.cnt(563) === 0) {
+        console.log(`NOTE ${label}: no law rune, walk to ${land.x},${land.z}`);
+        if (under(q)) await leaveTaverley(q, label);
+        if (onKaramja(q)) await leaveKaramja(q, label);
+        await q.walk(`${label} (walk)`, [{ ...land, tol: 4 }]);
+        return;
+    }
     const x0 = x(q), z0 = z(q);
     await q.step(label, () => q.s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }), () => Math.max(Math.abs(x(q) - x0), Math.abs(z(q) - z0)) > 20, 8, 4);
 };
+// Out of Taverley dungeon on foot (a teleport did this before): back through the deep gate with the dusty key when west
+// of it, then the ladder up (ladder_from_cellar 1755 at 2884,9797, quest-druid.ts). The walker cannot climb out itself:
+// hosted run 47464700630 stopped at 2862,9761 on "quest corridor exhausted" at every seed.
+const LADDER_UP = { id: 1755, x: 2884, z: 9797 };
+async function leaveTaverley(q: Q, label: string): Promise<void> {
+    if (x(q) < LOC.gate.x && Math.abs(z(q) - LOC.gate.z) < 40) {
+        await q.walk(`${label} deep gate`, [{ x: LOC.gate.x - 1, z: LOC.gate.z, tol: 1 }]);
+        await q.step(`${label} deep gate`, () => q.useOnLoc(ITEM.dusty, LOC.gate), () => x(q) >= LOC.gate.x, 15, 4);
+    }
+    await q.walk(`${label} ladder up`, [{ x: LADDER_UP.x, z: LADDER_UP.z + 1, tol: 1 }]);
+    await q.climb(`${label} ladder up`, () => liveLoc(q, LADDER_UP), /climb-up/i, () => !under(q));
+}
+// Off Karamja by ship (a teleport did this before): the Brimhaven customs officer sails to Ardougne for 30 coins
+// (boatardy.ts leg 2; the deck at 2683,3268). The walker does not cross the sea: hosted run 47465386715 stopped at the
+// mansion (2772,3197) on "quest corridor exhausted" at every seed.
+const onKaramja = (q: Q) => !under(q) && q.lvl() === 0 && x(q) >= 2740 && x(q) <= 2970 && z(q) >= 2870 && z(q) <= 3240;
+async function leaveKaramja(q: Q, label: string): Promise<void> {
+    const onDeck = () => q.lvl() === 1 && q.near(2683, 3268, 8);
+    // Out of Scarface's mansion first: its quest doors are blocked for the walker (blockQuestDoors), so the Black Arm
+    // member leaves the treasure room with Grip's keys and the mansion by Garv's door, the reverse of its way in (hosted
+    // run 47465677655 stopped at 2768,3199).
+    if (x(q) >= 2764 && x(q) <= 2772 && z(q) >= 3196 && z(q) <= 3200) {
+        await doorFrom(q, LOC.treasure, { x: 2764, z: 3197 }, () => x(q) <= 2763, `${label} treasure door out`, ITEM.gripKeys);
+    }
+    if (z(q) >= 3188 && z(q) <= 3200 && x(q) >= 2759 && x(q) <= 2781) {
+        await doorFrom(q, LOC.garv, { x: 2774, z: 3188 }, () => z(q) <= 3187, `${label} garv door out`);
+    }
+    await q.walk(`${label} customs`, [{ x: 2774, z: 3228, tol: 3 }]);
+    await q.talk(`${label} customs`, /^customs officer$/i, [/journey on this ship/i, /search away/i, /^ok\.?$/i], onDeck, { x: 2774, z: 3228 }, 60, true);
+    await disembark(q, `${label} ardougne gangplank`);
+}
 const gloryDraynor = async (q: Q, label: string) => {
     const g = () => q.inv().find((i: any) => GLORY.includes(i.id));
-    if (!g()) await q.fail(`${label}: no glory`);
+    // No glory (a strict account charges one only at the Heroes' Guild fountain, after this quest): walk to Draynor.
+    if (!g()) {
+        console.log(`NOTE ${label}: no glory, walk to Draynor`);
+        await q.walk(`${label} (walk)`, [{ x: 3105, z: 3251, tol: 4 }]);
+        return;
+    }
     const op = (g().optionsWithIndex ?? []).find((o: any) => /rub/i.test(o.text))?.opIndex ?? 4;
     const moved = () => q.near(3105, 3251, 8);
     await q.step(label, async () => {
@@ -137,19 +193,29 @@ const doorFrom = async (q: Q, door: Door, stand: Tile, through: () => boolean, l
     if (!through()) await q.fail(`${label}: not through`);
 };
 // One Fire Blast every `every` ticks on the nearest npc of `ids` until done(). `adds`: an npc that holds the bot in
-// combat ("I'm already under attack!", single-way) dies first. `away`: no Magic XP for 40 ticks with the target in view
+// combat ("I'm already under attack!", single-way) dies first. `away`: no combat XP for 40 ticks with the target in view
 // means a stale npc entry (the toolkit's casts were dropped silently there), so walk out of view and back.
+// With no Fire Blast runes in the pack (5 fire 554, 4 air 556, 1 death 560; a strict Ironman before its own rune supply,
+// whose rune shops can be empty), the account fights in melee: the Attack option, clicked again while it is not on the
+// target and at most every `every` ticks.
+const COMBAT_SKILLS = ['Magic', 'Attack', 'Strength', 'Defence', 'Hitpoints'] as const;
+const combatXp = (q: Q) => COMBAT_SKILLS.reduce((n, k) => n + q.xp(k), 0);
+const blastRunes = (q: Q) => q.cnt(554) >= 5 && q.cnt(556) >= 4 && q.cnt(560) >= 1;
 async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: { ticks: number; anchor?: Tile; adds?: number[]; every?: number; away?: Tile }): Promise<void> {
     const every = o.every ?? 5;
-    let last = -100, busy = q.msgCount(/already under attack/i), add = -1, xp0 = q.xp('Magic'), xpAt = q.T();
-    for (let t = 0; t < o.ticks && !done(); t++) {
+    const melee = !blastRunes(q);
+    if (melee) console.log(`NOTE ${label}: no Fire Blast runes, melee`);
+    let last = -100, busy = q.msgCount(/already under attack/i), add = -1, xp0 = combatXp(q), xpAt = q.T();
+    // A melee kill takes longer than a Fire Blast: three baby blue dragons outlasted 120 ticks (hosted run 47464421133).
+    const ticks = melee ? o.ticks * 3 : o.ticks;
+    for (let t = 0; t < ticks && !done(); t++) {
         await q.guard(label);
         await keepPrayer(q);
         const c = q.msgCount(/already under attack/i);
         if (o.adds && c !== busy) { busy = c; add = npcsOf(q, o.adds).filter(n => n.distance <= 8)[0]?.index ?? -1; }
         let n = add >= 0 ? npcsOf(q, o.adds ?? []).find(k => k.index === add) : undefined;
         if (!n) { add = -1; n = npcsOf(q, ids)[0]; }
-        if (q.xp('Magic') !== xp0) { xp0 = q.xp('Magic'); xpAt = q.T(); }
+        if (combatXp(q) !== xp0) { xp0 = combatXp(q); xpAt = q.T(); }
         if (!n) {
             if (o.anchor && !q.near(o.anchor.x, o.anchor.z, 5) && t % 10 === 0) await q.walk(`${label} anchor`, [{ ...o.anchor, tol: 3 }]);
             xpAt = q.T();
@@ -163,7 +229,10 @@ async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: 
             xpAt = q.T(); last = -100;
             continue;
         }
-        if (q.T() - last >= every) { last = q.T(); await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: BLAST, reason: 'SDK' }); }
+        if (melee) {
+            const c = (q.pos() as any)?.combat;
+            if (!(c?.inCombat && c.targetIndex === n.index) && q.T() - last >= every) { last = q.T(); await q.attackNpc(n); }
+        } else if (q.T() - last >= every) { last = q.T(); await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: BLAST, reason: 'SDK' }); }
         await q.waitTicks(1);
     }
     if (!done()) await q.fail(`${label}: not done`);
@@ -273,7 +342,7 @@ async function eel(q: Q): Promise<void> {
     while (!q.has(ITEM.rawEel)) {
         await q.guard('eel');
         await keepPrayer(q);
-        if (q.T() - t0 > 600) await q.fail('no eel');
+        if (q.T() - t0 > 1200) await q.fail('no eel');
         const near = () => npcsOf(q, [NPC.baby]).filter(n => n.distance <= 3);
         if (near().length) {
             await cast(q, 'baby blue dragon', [NPC.baby], () => !near().length, { ticks: 120 });
@@ -365,7 +434,7 @@ async function phoenix(q: Q, done: () => boolean): Promise<void> {
     await doorFrom(q, LOC.kitchen, { x: 2788, z: 3190 }, () => z(q) <= 3189, 'kitchen door out');
     await q.walk('meet', [{ ...AT.meet, tol: 1 }]);
     set('p-at-meet');
-    if (!(await q.waitUntil(() => q.has(ITEM.miscKey), 900))) await q.fail('no misc key from the partner');
+    if (!(await q.waitUntil(() => q.has(ITEM.miscKey), 2400))) await q.fail('no misc key from the partner');
     await q.walk('kitchen', [{ x: 2788, z: 3188, tol: 1 }]);
     await doorFrom(q, LOC.kitchen, { x: 2788, z: 3189 }, inKitchen, 'kitchen door 2');
     await doorFrom(q, LOC.panel, { x: 2787, z: 3190 }, () => x(q) <= 2786 && z(q) >= 3188 && z(q) <= 3199, 'panel');
@@ -373,7 +442,7 @@ async function phoenix(q: Q, done: () => boolean): Promise<void> {
     await q.dash('arrow slit', 2780, 3198, 0, 10);
     set('p-ready');
     q.milestone('side room');
-    await waitFlag(q, 'b-cabinet', 600);
+    await waitFlag(q, 'b-cabinet', 1500);
     // The only line of fire is the arrow slit on the west edge of 2780,3198: cast only while Grip stands in that row. A cast
     // at Grip elsewhere walks the bot off the slit tile and every later cast is dropped silently.
     let last = -100;
@@ -445,10 +514,10 @@ async function blackarm(q: Q, done: () => boolean): Promise<void> {
     await q.talk('grip', /^grip$/i, [/anything i can do now/i, /what do my duties involve/i], () => q.has(ITEM.miscKey) && !q.dialogOpen(), AT.grip, 60);
     q.milestone('misc key');
     await doorFrom(q, LOC.garv, { x: 2774, z: 3188 }, () => z(q) <= 3187, 'garv door out');
-    await waitFlag(q, 'p-at-meet', 1200);
+    await waitFlag(q, 'p-at-meet', 2400);
     await hand(q, p, MAIN, HELPER, /^miscellaneous key$/i, ITEM.miscKey, 'misc key trade');
     await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door 2');
-    await waitFlag(q, 'p-ready', 600);
+    await waitFlag(q, 'p-ready', 1500);
     const stand = { x: 2775, z: 3197 };
     for (let k = 0; k < 8 && !flags.has('grip-dead'); k++) {
         await q.guard('cabinet');
@@ -478,7 +547,7 @@ async function blackarm(q: Q, done: () => boolean): Promise<void> {
     q.milestone('candlesticks');
     await tele(q, 'varrock teleport 2', 'magic:varrock_teleport');
     await q.walk('varrock meet', [{ ...AT.varrockMeet, tol: 2 }]);
-    await waitFlag(q, 'p-varrock', 900);
+    await waitFlag(q, 'p-varrock', 2400);
     await hand(q, p, MAIN, HELPER, /^pete's candlestick$/i, ITEM.candle, 'candlestick trade');
     await toKatrine('katrine armband');
     await q.talk('katrine armband', /^katrine$/i, [/i have a candlestick now/i], () => q.has(ITEM.armband) && !q.dialogOpen(), { x: 3190, z: 3384 }, 60);

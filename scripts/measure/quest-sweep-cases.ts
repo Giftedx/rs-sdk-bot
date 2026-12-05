@@ -346,6 +346,22 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Hitpoints: 99, Defence: 99, Magic: 87, Mining: 64, Herblore: 28, Thieving: 99, Agility: 82, Prayer: 81, Smithing: 87, Crafting: 22 },
         equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => i.id !== 379), ...Array.from({ length: 8 }, () => ({ id: 1891, count: 1 }))] } },
+    // Ironman row heroes-quest at the planner's levels for its step (ironman-cli --json: Attack, Strength, Defence,
+    // Hitpoints, Fishing, Cooking, Woodcutting, Firemaking 99, Prayer 81, Magic 87, Crafting 82, Smithing 90, Agility 82,
+    // Thieving 99, Mining 64, Herblore 48, Ranged 46). The kit stays the kit bench's; Magic XP / 862.5 counts the Fire
+    // Blasts (34.5 XP x 25), the runes a strict account must bring. The Phoenix partner is the co-op account.
+    { key: 'extra:hero-strict-levels', script: 'scripts/aio-quester.ts', preset: 'quest_hero', scriptArgs: ['hero'], pass: ok, timeoutMs: 900_000,
+      companions: [{ suffix: 'p', preset: 'quest_hero_helper' }],
+      presetConfig: { ...PRESETS.quest_hero!,
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Fishing: 99, Cooking: 99, Woodcutting: 99, Firemaking: 99, Prayer: 81, Magic: 87, Crafting: 82, Smithing: 90, Agility: 82, Thieving: 99, Mining: 64, Herblore: 48, Ranged: 46 } } },
+    // The strict kit: no runes at all and no glory or prayer potions (no shop runes for the strict plan, since other bot
+    // farms empty those shelves; the glory charges only at the Heroes' Guild). The Ice Queen and the Entrana firebird are
+    // fought in melee and every teleport is walked (quest-hero.ts cast and tele).
+    { key: 'extra:hero-strict-melee', script: 'scripts/aio-quester.ts', preset: 'quest_hero', scriptArgs: ['hero'], pass: ok, timeoutMs: 900_000,
+      companions: [{ suffix: 'p', preset: 'quest_hero_helper' }],
+      presetConfig: { ...PRESETS.quest_hero!,
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Fishing: 99, Cooking: 99, Woodcutting: 99, Firemaking: 99, Prayer: 81, Magic: 87, Crafting: 82, Smithing: 90, Agility: 82, Thieving: 99, Mining: 64, Herblore: 48, Ranged: 46 },
+        inventory: PRESETS.quest_hero!.inventory!.filter(i => ![554, 555, 556, 560, 563, 1712, 2434].includes(i.id)) } },
     { key: 'extra:direct-quest-cook', script: 'scripts/generated/quest-cook.ts', preset: 'quest_cook', scriptArgs: [], pass: s => ok(s) && s.includes('Cook flag=complete') },
     { key: 'extra:master-quest-cook', script: 'scripts/aio.ts', preset: 'quest_cook', scriptArgs: ['quester', 'sweep', 'cook'], pass: ok },
     { key: 'extra:quest-death-from-upstairs', script: 'scripts/aio-quester.ts', preset: 'quest_death', scriptArgs: ['death'], timeoutMs: 900_000,
