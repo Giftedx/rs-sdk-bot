@@ -95,6 +95,7 @@ import {
     prestageBankHubItems,
     prestageSharedHubItems,
     questGatherPlan,
+    withOwnedPickaxe,
     questSkillTraining,
     questTravelItems,
     reservedEdible,
@@ -978,6 +979,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
             // The bank can be outside the gate when the account started inside it.
             for (const i of questTravelItems(quest, here(), preset.position)) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
+            base = withOwnedPickaxe(base, [...pack(), ...rows(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))], baseLevel('Mining'));
             wornKit = wornKitPlan(quest, base, pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
             need = wornKit.need;
             const p = plan(need, pack(), rows());
@@ -1012,7 +1014,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             console.log(
                 `QUEST_SWEEP_KIT ${JSON.stringify({ kit, mkit, bows: seen(BOWS), arrows: seen(ARROWS), bank: rows().length, pack: pack().length, worn: worn().length, ranged: skill('Ranged'), magic: skill('Magic'), attack: skill('Attack'), strength: skill('Strength') })}`,
             );
-            const gatherWith = (magic: number, missing: readonly Item[] = p.missing) => questGatherPlan(quest, missing, here(), gatherSeller(sellerAt), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'));
+            const gatherWith = (magic: number, missing: readonly Item[] = p.missing) => questGatherPlan(quest, missing, here(), gatherSeller(sellerAt), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'), skill);
             let gather = gatherWith(mkit ? skill('Magic') : 1);
             // Kills take melee when the strike's runes would cost more coins than the account owns: Fire Strike for Demon
             // Slayer's 25 chicken bones asked 4,220 coins of runes of a strict account holding 621.
@@ -1103,9 +1105,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (countItems(rows(), COINS) < take + plannedCoins && countItems(rows(), COINS) >= floorTake + plannedCoins) take = countItems(rows(), COINS) - plannedCoins;
                 if (countItems(rows(), COINS) < take + plannedCoins) {
                     console.log(`QUEST_SWEEP_SHOP_SHORT ${JSON.stringify({ buys: shop.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc, tile: b.tile })), coins: shop.coins, gatherCoins: gather.coins, hubExtra: hubShop.extraCoins })}`);
+                    // The bank coins are read before the close: a closed bank reads as no rows.
+                    const bankCoins = countItems(rows(), COINS);
                     await s.bot.closeBank();
                     return fail(
-                        `missing ${COINS}:${take} to buy ${[...shop.buys.map((b) => b.id), ...(heckelDust ? [1975] : [])].join(',')} (pack ${countItems(pack(), COINS)}, bank ${countItems(rows(), COINS)}, planned ${plannedCoins}, shop ${shop.coins})` +
+                        `missing ${COINS}:${take} to buy ${[...shop.buys.map((b) => b.id), ...(heckelDust ? [1975] : [])].join(',')} (pack ${countItems(pack(), COINS)}, bank ${bankCoins}, planned ${plannedCoins}, shop ${shop.coins})` +
                             (shop.buys.some((b) => wornKit.wear.some((i) => i.required && i.id === b.id)) ? ' (required worn kit unavailable)' : ''),
                     );
                 }

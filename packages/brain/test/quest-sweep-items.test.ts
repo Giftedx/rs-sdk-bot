@@ -38,6 +38,9 @@ function makeAcct(overrides: Partial<AccountState> = {}): AccountState {
     };
 }
 
+// Below Cooking 10 an account cannot bake the redberry pie of The Knight's Sword (pies.rs2), so the pie is a bank need.
+const lowCook = (overrides: Partial<AccountState> = {}) => { const a = makeAcct(overrides); return { ...a, skills: { ...a.skills, Cooking: level(5) } }; };
+
 const worldOf = (acct: AccountState): WorldSnapshot => ({ schemaVersion: 1, at: NOW, side: 'local', server: 'rs-sdk-demo.fly.dev', accounts: { [acct.name]: acct } });
 const questDemand = (slug: string): GoalDemand => ({
     id: `goal:quest_board:${slug}`,
@@ -106,25 +109,25 @@ test('the coin need holds the NPC fees of a lacking gather item, the Heckel dust
 });
 
 test('a quest preflight raises missing_supply for each bank-only item the account lacks', () => {
-    const acct = makeAcct();
+    const acct = lowCook();
     expect(missing(acct, 'magearena')).toEqual(['2434:4']);
     expect(missing(acct, 'priestperil')).toEqual(['1436:23']);
     expect(missing(acct, 'squire')).toEqual(['2325:1', '2351:2']);
-    const stocked = makeAcct({ bank: { items: { 995: 200_000, 2434: 4, 1436: 23, 2325: 1, 2351: 2 }, observedAt: NOW - 10_000, trusted: true } });
+    const stocked = lowCook({ bank: { items: { 995: 200_000, 2434: 4, 1436: 23, 2325: 1, 2351: 2 }, observedAt: NOW - 10_000, trusted: true } });
     expect(missing(stocked, 'magearena')).toEqual([]);
     expect(missing(stocked, 'priestperil')).toEqual([]);
     expect(missing(stocked, 'squire')).toEqual([]);
     // A started Knight's Sword (stage unknown to the brain) still needs the pie.
-    expect(missing(makeAcct({ quests: { "The Knight's Sword": 'started' } }), 'squire')).toEqual(['2325:1', '2351:2']);
+    expect(missing(lowCook({ quests: { "The Knight's Sword": 'started' } }), 'squire')).toEqual(['2325:1', '2351:2']);
     // A complete quest needs nothing.
     expect(missing(makeAcct({ quests: { "The Knight's Sword": 'complete' } }), 'squire')).toEqual([]);
 });
 
 test('a quest preflight asks for the coins that the sweep takes for its shop buys, with no operating float', () => {
-    const poor = makeAcct({ bank: { items: { 995: 10, 2325: 1, 2351: 2 }, observedAt: NOW - 10_000, trusted: true } });
+    const poor = lowCook({ bank: { items: { 995: 10, 2325: 1, 2351: 2 }, observedAt: NOW - 10_000, trusted: true } });
     const coins = activityPreflightFromConfig(poor, quest('squire'), worldOf(poor), 1).blockers.find((b) => b.kind === 'missing_coins');
-    expect(coins?.kind === 'missing_coins' && coins.required).toBe(questSweepCoins(questSweepNeeds('squire', () => 20), () => 0));
-    const withPick = makeAcct({ bank: { items: { 995: 10, 2325: 1, 2351: 2, 1275: 1 }, observedAt: NOW - 10_000, trusted: true } });
+    expect(coins?.kind === 'missing_coins' && coins.required).toBe(questSweepCoins(questSweepNeeds('squire', (s) => (s === 'Cooking' ? 5 : 20)), () => 0));
+    const withPick = lowCook({ bank: { items: { 995: 10, 2325: 1, 2351: 2, 1275: 1 }, observedAt: NOW - 10_000, trusted: true } });
     expect(activityPreflightFromConfig(withPick, quest('squire'), worldOf(withPick), 1).ok).toBe(true);
 });
 
@@ -148,9 +151,15 @@ test('the planner chains a purchase of a missing quest item before the quest', (
 });
 
 test('the planner refuses a quest by name when no source has the missing item', () => {
-    // No shop, no GE quote and no catalog activity makes a redberry pie.
-    const acct = makeAcct({ quests: { "The Knight's Sword": 'started' }, bank: { items: { 995: 200_000, 2351: 2 }, observedAt: NOW - 10_000, trusted: true } });
+    // No shop, no GE quote and no catalog activity makes a redberry pie, and Cooking 5 cannot bake one.
+    const acct = lowCook({ quests: { "The Knight's Sword": 'started' }, bank: { items: { 995: 200_000, 2351: 2 }, observedAt: NOW - 10_000, trusted: true } });
     const plan = planAccount(acct, { world: worldOf(acct), activities: [quest('squire')], demands: [questDemand('squire')], marketQuotes: {} });
     expect(plan.steps).toEqual([]);
     expect(plan.idleReason).toContain('unresolvable_supply:2325');
+});
+
+test('from Cooking 10 the sweep bakes the redberry pie, so the pie is no bank need', () => {
+    expect(questSweepNeeds('squire', () => 10).bank.some((i) => i.id === 2325)).toBe(false);
+    expect(questSweepNeeds('squire', (s) => (s === 'Cooking' ? 9 : 10)).bank).toContainEqual(expect.objectContaining({ id: 2325, count: 1 }));
+    expect(missing(makeAcct(), 'squire')).toEqual(['2351:2']);
 });

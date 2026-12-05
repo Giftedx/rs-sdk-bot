@@ -43,6 +43,7 @@ export function gatherPlan(
     picks: (loc: number, at: Tile) => Tile[] = locsByDistance,
     magic = 1,
     strength = attack,
+    skill: (name: string) => number = () => 99,
 ) {
     const gathers: Gather[] = [], still: Item[] = [], tools: Item[] = [];
     let coins = 0;
@@ -85,7 +86,8 @@ export function gatherPlan(
         }
         // A loc that hands the item out for a use beats a shop farther off, as a spawn does: the sink by the Ardougne bank
         // fills a bucket where the nearest bucket-of-water seller is Jossik at the Lighthouse.
-        else if (USE_SOURCES[m.id] && depth < MAX_DEPTH && useTiles.some(t => d(t) < sold)) {
+        else if (USE_SOURCES[m.id] && depth < MAX_DEPTH && useTiles.some(t => d(t) < sold)
+            && (!USE_SOURCES[m.id]!.skill || skill(USE_SOURCES[m.id]!.skill!.name) >= USE_SOURCES[m.id]!.skill!.level)) {
             for (const id of USE_SOURCES[m.id]!.uses) place({ id, count: m.count + (USE_SOURCES[m.id]!.spare ?? 0) }, depth + 1);
             gathers.push({ ...m, how: 'use' });
         }

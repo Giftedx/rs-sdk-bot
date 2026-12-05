@@ -69,7 +69,7 @@ export type QuestSweepNeeds = {
 };
 
 const EMPTY = (quest: string): QuestSweepNeeds => ({ quest, start: { x: 0, z: 0, level: 0 }, bank: [], shop: [], fees: [], coins: 0 });
-const SKILLS = ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Prayer', 'Magic', 'Ranged'] as const;
+const SKILLS = ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Prayer', 'Magic', 'Ranged', 'Cooking'] as const;
 const MAX_MEMO = 128;
 const memo = new Map<string, QuestSweepNeeds>();
 function setMemo(key: string, value: QuestSweepNeeds): void {
@@ -145,7 +145,7 @@ export function questSweepNeeds(quest: string, level: (skill: string) => number,
             continue;
         }
         // The sweep passes Ranged and Magic only with a bow or a staff kit in the bank: without one it kills by melee.
-        const gather = questGatherPlan(quest, one, at, sellerAt, undefined, lv('Attack'), 1, undefined, 1, lv('Strength'));
+        const gather = questGatherPlan(quest, one, at, sellerAt, undefined, lv('Attack'), 1, undefined, 1, lv('Strength'), lv);
         const tiles = gather.gathers.flatMap((g) => (g.how === 'npc' && NPC_SOURCES[g.id] ? [NPC_SOURCES[g.id]!.tile] : []));
         if (gather.coins > 0 || tiles.length > 0) fees.push({ for: id, forCount: count, coins: gather.coins, tiles });
         for (const m of [...gather.still, ...gather.tools]) {

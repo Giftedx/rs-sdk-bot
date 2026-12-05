@@ -1127,6 +1127,24 @@ export const emptyShopIds = (env: Record<string, string | undefined> = process.e
     new Set((env.QUEST_SWEEP_EMPTY_SHOPS ?? '').split(',').map((v) => v.trim()).filter((v) => /^\d+$/.test(v)).map(Number));
 export const catalogItem = (id: number) => loadItemsById().get(id);
 
+// The Mining level each pickaxe needs (skill_mining configs): bronze, iron, steel, mithril, adamant, rune.
+export const PICKAXE_LEVEL: Record<number, number> = { 1265: 1, 1267: 1, 1269: 6, 1273: 21, 1271: 31, 1275: 41 };
+// A preset pickaxe is only a tool: any pickaxe mines a quest's ore (The Knight's Sword's blurite needs Mining 10, not a
+// rune pickaxe). The account's best owned pickaxe that its Mining level uses takes the preset's place, so the sweep
+// buys no rune pickaxe for 96,000 coins (hosted run 47487572529: "missing 995:96160 to buy 1933,1275" with a bronze
+// pickaxe in the bank). With no usable pickaxe owned, the preset's stays.
+export function withOwnedPickaxe(base: ReadonlyMap<number, number>, owned: readonly Item[], mining: number): Map<number, number> {
+    const out = new Map(base);
+    const wanted = [...out.keys()].find((id) => PICKAXE_LEVEL[id] !== undefined);
+    if (wanted === undefined || countItems(owned, wanted) > 0) return out;
+    const usable = owned.map((i) => i.id).filter((id) => (PICKAXE_LEVEL[id] ?? Infinity) <= mining);
+    const best = usable.sort((a, b) => PICKAXE_LEVEL[b]! - PICKAXE_LEVEL[a]!)[0];
+    if (best === undefined) return out;
+    out.delete(wanted);
+    out.set(best, 1);
+    return out;
+}
+
 type GatherArgs = Parameters<typeof gatherPlan>;
 // Required worn kit comes from the bank or a shop, except in a strict sweep, which counts every shop as empty: Witch's
 // House's leather gloves then come from a ground spawn (Edgeville 3097,3486 or the Lumbridge swamp 3234,3151).
@@ -1135,7 +1153,7 @@ export function questGatherPlan(
     missing: readonly Item[],
     at: Tile,
     seller: (id: number) => number,
-    ...rest: [GatherArgs[4]?, GatherArgs[5]?, GatherArgs[6]?, GatherArgs[7]?, GatherArgs[8]?, GatherArgs[9]?]
+    ...rest: [GatherArgs[4]?, GatherArgs[5]?, GatherArgs[6]?, GatherArgs[7]?, GatherArgs[8]?, GatherArgs[9]?, GatherArgs[10]?]
 ) {
     const kitSpawns = strictSources();
     return gatherPlan(

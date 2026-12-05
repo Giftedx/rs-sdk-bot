@@ -2868,3 +2868,15 @@ test('Monkey Madness in melee at Prayer 47 needs no prayer potion', async () => 
  expect(prayerCovers('mm',47,true)).toBe(true);
  expect(prayerCovers('mm',47)).toBe(false);
 });
+
+test("an owned pickaxe takes the preset rune pickaxe's place when the Mining level uses it",async()=>{
+ const {withOwnedPickaxe}=await import('../src/quest/sweep');
+ const base=new Map([[2325,1],[2351,2],[1275,1]]);
+ // A bronze pickaxe in the bank: The Knight's Sword mines its blurite with it, no rune pickaxe bought.
+ expect([...withOwnedPickaxe(base,[{id:1265,count:1}],15)]).toEqual([[2325,1],[2351,2],[1265,1]]);
+ // The best usable one wins; a rune pickaxe at Mining 20 is not usable, the steel one is.
+ expect(withOwnedPickaxe(base,[{id:1265,count:1},{id:1269,count:1},{id:1271,count:1}],20).has(1269)).toBe(true);
+ // The preset's own pickaxe owned, or no pickaxe owned: the preset stays.
+ expect([...withOwnedPickaxe(base,[{id:1275,count:1}],50)]).toEqual([...base]);
+ expect([...withOwnedPickaxe(base,[],50)]).toEqual([...base]);
+});

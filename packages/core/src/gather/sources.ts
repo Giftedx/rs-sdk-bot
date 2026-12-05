@@ -103,9 +103,10 @@ const POTTERS_WHEELS: Tile[] = [{ x: 3087, z: 3409, level: 0 }, { x: 3087, z: 34
 // `choice`: the product button to press when the use opens a skill menu, in place of the first option.
 // `spare`: uses gathered beyond the count, for a use that can fail. A redberry pie burns at the range: success is
 // 98-452 of 256 from Cooking 1 to 99 (cooking_generic.dbrow cooking_generic_redberry_pie), 79% at Cooking 30.
-export const USE_SOURCES: Record<number, { name: string; tiles: Tile[]; uses: number[]; option: RegExp; choice?: string; spare?: number }> = {
+// `skill`: the level the use needs; a redberry pie needs Cooking 10 (pies.rs2), and below it the plan looks elsewhere.
+export const USE_SOURCES: Record<number, { name: string; tiles: Tile[]; uses: number[]; option: RegExp; choice?: string; spare?: number; skill?: { name: string; level: number } }> = {
     1929: { name: 'water source', option: /.*/, uses: [1925], tiles: WATER_SOURCES },
-    2325: { name: 'range', option: /.*/, uses: [2321], tiles: RANGES, spare: 1 },
+    2325: { name: 'range', option: /.*/, uses: [2321], tiles: RANGES, spare: 1, skill: { name: 'Cooking', level: 10 } },
     1791: { name: "potter's wheel", option: /.*/, uses: [1761], tiles: POTTERS_WHEELS, choice: 'bowl' },
     30: { name: 'beehive', option: /take-from/i, uses: [28, 1925], tiles: [{ x: 2755, z: 3440, level: 0 }, { x: 2755, z: 3443, level: 0 }, { x: 2755, z: 3447, level: 0 }, { x: 2758, z: 3440, level: 0 }, { x: 2758, z: 3447, level: 0 }, { x: 2759, z: 3444, level: 0 }, { x: 2762, z: 3440, level: 0 }, { x: 2762, z: 3443, level: 0 }] },
 };
