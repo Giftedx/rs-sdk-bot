@@ -39,6 +39,7 @@ import {
     fireQuestPack,
     gatherSlotRows,
     visitedShopSeller,
+    withOwnedWeapon,
     rollQuestPack,
     questWornKit,
     teleportWalkFare,
@@ -984,7 +985,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
             // The bank can be outside the gate when the account started inside it.
             for (const i of questTravelItems(quest, here(), preset.position)) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
-            base = withOwnedPickaxe(base, [...pack(), ...rows(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))], baseLevel('Mining'));
+            const ownedAll = [...pack(), ...rows(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
+            base = withOwnedPickaxe(base, ownedAll, baseLevel('Mining'));
+            base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId);
             wornKit = wornKitPlan(quest, base, pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
             need = wornKit.need;
             const p = plan(need, pack(), rows());

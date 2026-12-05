@@ -1200,6 +1200,31 @@ export function withOwnedPickaxe(base: ReadonlyMap<number, number>, owned: reado
     return out;
 }
 
+// The quest preset's tradeable melee weapon, when the account does not own it, gives way to the best melee weapon that
+// the account owns and can wield (fireMeleeWeapon). A strict account buys no rune scimitar for Holy Grail: hosted run
+// 47509088364 stopped "missing 1333:1" with Excalibur in the pack. A quest weapon (not tradeable, such as Silverlight)
+// stays, and so does the preset's weapon when the account owns no melee weapon.
+export function withOwnedWeapon(
+    base: ReadonlyMap<number, number>,
+    owned: readonly Item[],
+    level: (skill: string) => number,
+    tradeable: (id: number) => boolean | undefined,
+): Map<number, number> {
+    const out = new Map(base);
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const melee = (id: number) => {
+        const g = gearById!.get(id);
+        return !!g && g.slot === 'righthand' && !g.staffOnly && !MELEE_SKIP.test(g.name) && g.bonuses.rangeAttack <= 0 && PICKAXE_LEVEL[id] === undefined;
+    };
+    const wanted = [...out.keys()].find((id) => melee(id) && tradeable(id));
+    if (wanted === undefined || countItems(owned, wanted) > 0) return out;
+    const best = fireMeleeWeapon(owned, level);
+    if (best === undefined) return out;
+    out.delete(wanted);
+    out.set(best, Math.max(1, out.get(best) ?? 0));
+    return out;
+}
+
 type GatherArgs = Parameters<typeof gatherPlan>;
 // Required worn kit comes from the bank or a shop, except in a strict sweep, which counts every shop as empty: Witch's
 // House's leather gloves then come from a ground spawn (Edgeville 3097,3486 or the Lumbridge swamp 3234,3151).

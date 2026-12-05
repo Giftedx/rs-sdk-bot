@@ -2931,6 +2931,23 @@ test('a rolled quest step packs the tries for its level: the Tourist Trap dart f
     expect(rollQuestPack('tree', base, level(13)).get(314)).toBe(40);
 });
 
+test('a preset melee weapon the account does not own gives way to its best owned one: Holy Grail with Excalibur', async () => {
+    const { withOwnedWeapon } = await import('../src/quest/sweep');
+    const level = () => 99;
+    const tradeable = (id: number) => id !== 35 && id !== 2402;
+    // Hosted run 47509088364: "missing 1333:1" (rune scimitar) with Excalibur (35) in the pack, a bronze sword (1277) banked.
+    const base = new Map([[1333, 1], [1963, 1]]);
+    const out = withOwnedWeapon(base, [{ id: 35, count: 1 }, { id: 1277, count: 1 }], level, tradeable);
+    expect(out.has(1333)).toBe(false);
+    expect(out.get(35)).toBe(1);
+    expect(out.get(1963)).toBe(1);
+    // Owned: no change. No melee weapon owned: the preset's stays. A quest weapon (Silverlight, not tradeable) stays.
+    expect([...withOwnedWeapon(base, [{ id: 1333, count: 1 }, { id: 35, count: 1 }], level, tradeable)]).toEqual([...base]);
+    expect([...withOwnedWeapon(base, [{ id: 1963, count: 1 }], level, tradeable)]).toEqual([...base]);
+    const silver = new Map([[2402, 1]]);
+    expect([...withOwnedWeapon(silver, [{ id: 35, count: 1 }], level, tradeable)]).toEqual([[2402, 1]]);
+});
+
 test('a use row adds no slot when its ingredient is planned: a bucket filled at a sink holds one slot', async () => {
     const { gatherSlotRows } = await import('../src/quest/sweep');
     // Prince Ali Rescue (hosted run 47502486730): two buckets from spawns, each filled at a sink.

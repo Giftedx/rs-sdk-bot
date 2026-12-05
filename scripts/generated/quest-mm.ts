@@ -361,7 +361,14 @@ try {
         const want = MEAL_TARGET - meals();
         if (want <= 0 || q.cnt(995) < 212) return;
         await walk('to the gnome waiter', [{ x: WAITER.x, z: WAITER.z, tol: 2 }]);
-        const o = await q.s.bot.openShop(/^gnome waiter$/i);
+        // The shop can time out once (hosted run 47509088364 seed 8: "Timed out waiting for shop to open", 0 meals, and
+        // no food for the atoll): two more tries.
+        let o = await q.s.bot.openShop(/^gnome waiter$/i);
+        for (let k = 1; k < 3 && !o.success; k++) {
+            console.log(`WARN gnome waiter shop try ${k}: ${o.message}`);
+            await q.waitTicks(2);
+            o = await q.s.bot.openShop(/^gnome waiter$/i);
+        }
         if (!o.success) { console.log(`WARN gnome waiter shop: ${o.message}`); return; }
         const coins0 = q.cnt(995), meals0 = meals();
         let free = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS, money = coins0, left = want, sent = 0;
@@ -617,7 +624,13 @@ try {
             await q.waitTicks(1);
         }
     };
-    const crashClear = () => clearPests('crash island', 3, { count: false, re: /scorpion/i, retreat: CRASH_ISLAND, equipStaff: true });
+    // Ape Atoll's surface (the landing 2801,2707, the temple 2807,2785) and Crash Island (2893,2725) are separate islands:
+    // the Crash Island retreat runs only on Crash Island. Hosted run 47509088364 seed 8 landed on the atoll 11 tiles from
+    // the landing tile, the Waydar talk retried, and its retreat walk to Crash Island failed "quest corridor exhausted".
+    const onAtoll = (): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2690 && p.worldX <= 2830 && p.worldZ >= 2680 && p.worldZ <= 2810; };
+    const crashClear = async (): Promise<void> => {
+        if (q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 30)) await clearPests('crash island', 3, { count: false, re: /scorpion/i, retreat: CRASH_ISLAND, equipStaff: true });
+    };
 
     // 70. Waydar ("Where are we?"), Lumdo (refuses), Waydar orders him: the chapter 2 cutscene, then Ape Atoll.
     if (FROM < 70) {
@@ -629,7 +642,7 @@ try {
         const inCut = (): boolean => { const p = q.pos(); return !!p && p.worldX >= 2560 && p.worldX < 2624 && p.worldZ >= 4544 && p.worldZ < 4608; };
         // Waydar orders Lumdo only when Lumdo is within 10 tiles of the player (mm_waydar.rs2:83, .npc_find(coord, ...)),
         // else the talk ends with no cutscene, so the bot stands on Waydar's Lumdo-facing side within 9 tiles.
-        const cut2 = (): boolean => inCut() || q.near(ATOLL.x, ATOLL.z, 6);
+        const cut2 = (): boolean => inCut() || onAtoll();
         for (let i = 0; i < 6 && !cut2(); i++) {
             await crashClear();
             for (let wait = 0; wait < 10 && !cut2(); wait++) {
@@ -649,8 +662,8 @@ try {
             }
             await talkChoose('waydar lumdo', /^waydar$/i, pick(/cannot convince lumdo/i), cut2, 60, undefined, i === 5, crashClear, { plan: i === 0 ? undefined : null, postWait: 10 });
         }
-        await cutscene(inCut, [14], () => q.near(ATOLL.x, ATOLL.z, 6));
-        if (!q.near(ATOLL.x, ATOLL.z, 6)) await q.fail('chapter 2 cutscene');
+        await cutscene(inCut, [14], onAtoll);
+        if (!onAtoll()) await q.fail('chapter 2 cutscene');
         await setPfm(false);
         await ms(70);
     }
