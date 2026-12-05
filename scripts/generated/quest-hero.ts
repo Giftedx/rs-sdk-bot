@@ -122,6 +122,7 @@ const tele = async (q: Q, label: string, comp: string) => {
     if (land && q.cnt(563) === 0) {
         console.log(`NOTE ${label}: no law rune, walk to ${land.x},${land.z}`);
         if (under(q)) await leaveTaverley(q, label);
+        if (onKaramja(q)) await leaveKaramja(q, label);
         await q.walk(`${label} (walk)`, [{ ...land, tol: 4 }]);
         return;
     }
@@ -139,6 +140,16 @@ async function leaveTaverley(q: Q, label: string): Promise<void> {
     }
     await q.walk(`${label} ladder up`, [{ x: LADDER_UP.x, z: LADDER_UP.z + 1, tol: 1 }]);
     await q.climb(`${label} ladder up`, () => liveLoc(q, LADDER_UP), /climb-up/i, () => !under(q));
+}
+// Off Karamja by ship (a teleport did this before): the Brimhaven customs officer sails to Ardougne for 30 coins
+// (boatardy.ts leg 2; the deck at 2683,3268). The walker does not cross the sea: hosted run 47465386715 stopped at the
+// mansion (2772,3197) on "quest corridor exhausted" at every seed.
+const onKaramja = (q: Q) => !under(q) && q.lvl() === 0 && x(q) >= 2740 && x(q) <= 2970 && z(q) >= 2870 && z(q) <= 3240;
+async function leaveKaramja(q: Q, label: string): Promise<void> {
+    const onDeck = () => q.lvl() === 1 && q.near(2683, 3268, 8);
+    await q.walk(`${label} customs`, [{ x: 2774, z: 3228, tol: 3 }]);
+    await q.talk(`${label} customs`, /^customs officer$/i, [/journey on this ship/i, /search away/i, /^ok\.?$/i], onDeck, { x: 2774, z: 3228 }, 60, true);
+    await disembark(q, `${label} ardougne gangplank`);
 }
 const gloryDraynor = async (q: Q, label: string) => {
     const g = () => q.inv().find((i: any) => GLORY.includes(i.id));
