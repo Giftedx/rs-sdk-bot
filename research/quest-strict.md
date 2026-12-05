@@ -115,29 +115,40 @@ The strict qp-free-early chain above shows the same gap without the shops: 7,427
 
 ### The 21-board order from a new account
 
-Route `ironman-board-order` (`scripts/measure/route-cases.ts`) runs the plan's first 14 rows in the order of
-`bun packages/planner/src/ironman-cli.ts --mode=realistic --order`, each segment from the logout save of the one before.
-**Evidence:** hosted run 47501291522, seeds 7/8/9 (totals 20,495, 18,720 and 20,100 ticks); the ticks are in each row's
-`strict` proof in `packages/planner/src/ironman-boards.json`.
+Route `ironman-board-order` (`scripts/measure/route-cases.ts`) runs 19 plan rows and 3 setups from a new account, each
+segment from the logout save of the one before. The rows through tourist-trap, grand-tree and monkey-madness follow
+`bun packages/planner/src/ironman-cli.ts --mode=realistic --order`; fm-30-unlock (plan row 13) has no segment.
+merlins-crystal, holy-grail and dragon-slayer run after monkey-madness. With their strict ticks the plan puts them at
+rows 31, 58 and 32 (rank sum 420, `packages/planner/src/ironman-seeds.json`).
+**Evidence:** hosted run 47522800480, seeds 7/8/9 (totals 38,011, 36,735 and 38,421 ticks); the ticks are in each row's
+`strict` proof in `packages/planner/src/ironman-boards.json`. A row with setups counts their ticks in its proof.
 
 | Row | Strict ticks (seeds 7 / 8 / 9) | Earlier price |
 |---|---|---|
 | restless-ghost | 523 / 523 / 532 | 554-570 (kit bench) |
 | dorics-quest | 570 / 593 / 553 | 464-544 (route `ironman-strict`) |
-| waterfall | 2,126 / 2,103 / 2,120 | 1,003-1,080 (kit bench) |
+| waterfall | 2,114 / 2,100 / 2,103 | 1,003-1,080 (kit bench) |
 | tree-gnome-village | 1,254 / 1,307 / 1,222 | 628-705 (kit bench) |
 | fight-arena | 796 / 864 / 960 | 628-754 (kit bench) |
-| imp-catcher | 3,826 / 1,858 / 3,829 | 1,272-3,741 (kit bench) |
-| vampire-slayer | 999 / 984 / 1,006 | 310-338 (kit bench) |
+| imp-catcher | 3,826 / 1,857 / 3,829 | 1,272-3,741 (kit bench) |
+| vampire-slayer | 996 / 988 / 981 | 310-338 (kit bench) |
 | cooks-assistant | 471 / 470 / 471 | 394-401 (route `ironman-strict`) |
-| thieve-knights | 2,542 / 2,443 / 2,448 | 722 XP a tick (Lv99 cold bench) |
-| smith-15-unlock | 1,322 / 1,594 / 1,028 | 200-450 setup (estimate) |
+| monkey-madness-wool (setup) | 218 / 220 / 221 | - |
+| thieve-knights | 2,422 / 2,508 / 2,398 | 722 XP a tick (Lv99 cold bench) |
+| smith-15-unlock | 1,047 / 1,034 / 1,031 | 200-450 setup (estimate) |
 | knights-sword | 2,454 / 2,444 / 2,443 | 887-922 (kit bench) |
-| witchs-house | 1,055 / 1,002 / 1,003 | 432-480 (kit bench) |
-| fletch-10-unlock | 695 / 707 / 738 | 527-762 (the same row before thieve-knights) |
-| tourist-trap | 1,859 / 1,825 / 1,744 | 1,151-1,624 (Master Guide) |
+| dragon-slayer-nails (setup) | 797 / 847 / 958 | - |
+| witchs-house | 1,002 / 1,054 / 1,005 | 432-480 (kit bench) |
+| fletch-10-unlock | 587 / 760 / 703 | 527-762 (the same row before thieve-knights) |
+| tourist-trap | 1,847 / 1,779 / 1,802 | 1,151-1,624 (Master Guide) |
+| grand-tree | 2,726 / 2,717 / 2,773 | 2,291-2,459 (kit bench) |
+| monkey-madness | 4,494 / 4,235 / 4,539 | 3,985-4,413 (kit bench) |
+| merlins-crystal | 2,070 / 2,161 / 1,985 | 703-897 (kit bench) |
+| holy-grail | 3,358 / 3,437 / 3,425 | 1,272-1,479 (kit bench) |
+| dragon-slayer-food (setup) | 280 / 780 / 443 | - |
+| dragon-slayer | 4,156 / 4,054 / 4,041 | 1,355-1,577 (kit bench) |
 
-thieve-knights trains Thieving 57 (54,375 XP) to 99 in 2,211-2,300 worker ticks: 410-427 XP a tick with a strict
+thieve-knights trains Thieving 57 (54,375 XP) to 99 in 2,105-2,215 worker ticks: 426-448 XP a tick with a strict
 account's baker's food, stalls and bank trips.
 
 What a strict account meets on this route, and what the route does about it:
@@ -162,9 +173,25 @@ What a strict account meets on this route, and what the route does about it:
 - The Tourist Trap rolls skills that take items or Hitpoints on a fail. The dart takes 10 feathers a try and passes 85 of
   256 at Fletching 13, so the sweep packs 100 feathers (`rollQuestPack`). Each mine cart passes 101 of 256 at Agility 1,
   so the script gives each cart 12 tries.
+- Monkey Madness needs a gold bar and a ball of wool for the amulet, and no shop or spawn counts for the wool.
+  `scripts/route/strict-wool.ts` spins one at Lumbridge; quest-mm.ts takes the bar and the wool from the Grand Tree
+  bank and banks the rest of the pack before it buys the gnome meals.
+- Holy Grail's preset wields a rune scimitar that a strict account does not own. The sweep wields the best owned melee
+  weapon (`withOwnedWeapon`, Excalibur here).
+- Dragon Slayer's ship takes 12 steel nails (lady_lumbridge.rs2:67) and no strict source sells them.
+  `scripts/route/steel-nails.ts` mines iron and coal in the dwarven mine, smelts 6 steel bars at Falador and smiths the
+  nails on Doric's anvil.
+- The only lobster pot spawn (2608,3397) is inside the Fishing Guild (Fishing 68). The gather plan skips tiles in a
+  guild the account cannot enter (`SKILL_GATED_AREAS`, Fishing Guild and Mining Guild); the sweep buys the pot.
+- With no law rune the Falador and Lumbridge teleports are walks, and the walker has no route out of the Oracle's chest
+  room or Melzar's chest room. quest-dragon.ts steps back through the magic door, and leaves the maze by its cellar
+  ladder, exit door and Melzar's key on the maze door.
+- Elvarg's breath gets past the anti-dragon shield (10 at most, elvarg.rs2). `scripts/route/stall-cakes.ts` steals 6
+  cakes at the Ardougne stalls; the sweep keeps pack meals for a quest fight (`keepsFightMeal`).
 
-**Gap:** 50 of the plan's steps have no strict route chain; the next rows are grand-tree, monkey-madness,
-merlins-crystal, holy-grail and dragon-slayer. Rows priced from kit benches (qp-early-xp, qp-mid-skilling,
+**Gap:** 45 of the plan's steps have no strict route chain; the next rows in plan order are fm-30-unlock,
+wc-3t-draynor, fm-willows, druidic-ritual and herb-34-unlock. The dragon-slayer gather mines its clay at Rellekka
+(2680,3707) first, where 7 tries got none, then at Ardougne: about 380 idle ticks. Rows priced from kit benches (qp-early-xp, qp-mid-skilling,
 qp-frem-ikov-misc, regicide and others) are lower bounds. smith-15-unlock's train rate is an estimate: its strict
 ticks are measured, and its setup holds the rest. Regicide's script casts three teleports
 (`scripts/generated/quest-regicide.ts`), which need law runes the strict account does not have at that step.

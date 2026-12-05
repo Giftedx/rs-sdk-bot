@@ -216,7 +216,9 @@ export const THIEVE_KNIGHTS_SEGMENT: RouteSegment = {
 };
 
 // The strict solo route in the order of `bun packages/planner/src/ironman-cli.ts --mode=realistic --order` (the
-// 21-board plan), one segment for each plan row, as far as solo workers exist. Each segment id is the planner row id,
+// 21-board plan), one segment for each plan row, as far as solo workers exist. fm-30-unlock (plan row 13) has no
+// segment yet; merlins-crystal, holy-grail and dragon-slayer (plan rows 31, 58 and 32) run after monkey-madness, where
+// their strict proofs ran (research/quest-strict.md). Each segment id is the planner row id,
 // except monkey-madness-wool, dragon-slayer-nails and dragon-slayer-food, the setups of the monkey-madness and
 // dragon-slayer rows.
 // Its sweeps buy nothing from the empty shelves above.
