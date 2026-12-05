@@ -7,7 +7,7 @@
 //   50 the reinitialisation puzzle (raw OPHELD5, mm-puzzle.ts)     60 Daero, Waydar's glider to Crash Island
 //   70 Lumdo, Waydar orders him: chapter 2 cutscene, Ape Atoll (2801,2707)
 // MM_STOP=<n> ends the run (as a pass) at that milestone.
-import { openQuest, fireSpell as resolveFireSpell, type PlanToken } from './quest-lib';
+import { openQuest, fireCast, fireSpell as resolveFireSpell, type PlanToken } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
 import { solve, solved, applyClick } from './mm-puzzle';
@@ -113,6 +113,9 @@ try {
     const z = (): number => q.pos()?.worldZ ?? 0;
     const shutDialog = () => q.converse([], () => !q.dialogOpen(), 10);
     const client: any = (q.s as any).client;
+    // The melee weapon worn at the start (a strict account's, quest sweep fireMeleeWeapon): the greegree takes the weapon
+    // slot on the atoll, so the weapon goes back on before the demon.
+    const weapon0: number | undefined = q.s.sdk.getEquipment().find((i: any) => i?.slot === 3 && i.id !== 1387)?.id;
 
     // A page that opens during a walk (a level-up, a stray NPC line) is clicked through, so the walk goes on.
     let walking = false;
@@ -1561,6 +1564,7 @@ try {
         await talk1('garkor sigil', /^garkor$/i, [], () => q.has(ITEM.sigil), 60, { x: 2805, z: 2762 });
         // Re-equip staff of fire (OpHeld2 clears Garkor's objbox; amulet 1727 waits until battle arrival so mm_sigil stays worn).
         await wear('staff', 1387);
+        if (weapon0 !== undefined && q.has(weapon0)) await wear('weapon', weapon0);
         await ms(120);
     }
 
@@ -1585,7 +1589,93 @@ try {
         await q.step('prayer potion', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(pot)!, optionIndex: 1, reason: 'SDK' }), () => points() > p0, 3, 2);
     };
     const inBattle = (): boolean => { const p = q.pos(); return !!p && p.level === 1 && p.worldX >= 2688 && p.worldX < 2752 && p.worldZ >= 9152 && p.worldZ < 9216; };
-    let fightTicks = 0, casts = 0;
+    let fightTicks = 0, casts = 0, blows = 0;
+    // A pack with no fire runes (fireCast: a strict account, whose rune shops other bot farms empty) fights the demon in
+    // melee. Its stab and crush defence are 0 (quest_mm.npc [mm_demon]: slash and magic +50 only), and it melees only at
+    // range < 3 (mm_demon.rs2:332-340). A cast sets its next attack 4 ticks on (npc_spell_cast(..., 4),
+    // npc_combat_magic.rs2:101), a melee attack 6 (npc_combat_melee.rs2:39). So after each attack the bot runs in, hits
+    // once and runs back to a tile at range 3 before the next one: every attack is a wave, 0 under Protect from Magic.
+    // After each attack the prayer goes off and on in the same tick: the drain timer starts again at 5 ticks
+    // (prayer.rs2:30-33, 41-43) and never fires, so the prayer costs no points.
+    const meleeFight = !fireCast(q.s.sdk.getSkill('Magic')?.level ?? 1, id => q.has(id));
+    const kiteDemon = async (demon: () => any) => {
+        const ATTACK = 64, CAST = 69;   // seq demon_attack, demon_casting (all.seq ids)
+        const zone = (x: number, zz: number) => ({ x: Math.min(2749, Math.max(2690, x)), z: Math.min(9213, Math.max(9154, zz)) });
+        const foot = (n: any) => { const s = n.size ?? 3; return { x0: n.tileX ?? n.x - (s >> 1), z0: n.tileZ ?? n.z - (s >> 1), s }; };
+        const edge = (n: any, px: number, pz: number): number => {
+            const { x0, z0, s } = foot(n);
+            const ax = px < x0 ? x0 - px : px > x0 + s - 1 ? px - (x0 + s - 1) : 0;
+            const az = pz < z0 ? z0 - pz : pz > z0 + s - 1 ? pz - (z0 + s - 1) : 0;
+            return Math.max(ax, az);
+        };
+        // The tile at range 3 straight out from the demon's side nearest the bot: the run between it and the tile beside
+        // the demon is 2 straight steps, one tick (practice: a diagonal stand tile took 3 steps, and the bot was at range
+        // 2 when the demon attacked).
+        const standFor = (n: any, px: number, pz: number) => {
+            const { x0, z0, s } = foot(n);
+            const cx = Math.min(x0 + s - 1, Math.max(x0, px)), cz = Math.min(z0 + s - 1, Math.max(z0, pz));
+            const ox = px - cx, oz = pz - cz;
+            if (Math.abs(ox) >= Math.abs(oz)) return zone(ox > 0 ? x0 + s + 2 : x0 - 3, cz);
+            return zone(cx, oz > 0 ? z0 + s + 2 : z0 - 3);
+        };
+        // A stab or crush style (the demon's slash defence is +50), the aggressive one when there is one.
+        const tab = q.st()?.combatStyle;
+        const style = (tab?.styles ?? []).filter((y: any) => /stab|crush/i.test(y.damageType))
+            .sort((a: any, b: any) => Number(/aggressive/i.test(b.type)) - Number(/aggressive/i.test(a.type)))[0];
+        if (style && tab?.currentStyle !== style.index) await q.s.sdk.sendSetCombatStyle(style.index);
+        console.log(`NOTE demon melee weapon=${tab?.weaponName} style=${style?.name ?? '-'} ${style?.damageType ?? ''}`);
+        let lastAtk = -99, cad = 4, prevAnim = -1, lastToggle = -99, seenDead = 0;
+        let blows = 0, waves = 0, demonMelee = 0, inRange = 0, flicks = 0, hpMin = q.hp();
+        const toggle = () => { void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }); };
+        // The session HP floor counts the demon's melee max (32) against Hitpoints 37 and would walk the bot out of its
+        // pattern at the first hit; the zone has no exit on foot and the pattern keeps the bot out of melee range.
+        q.planLowHp(true);
+        for (let t = 0; t < 3000; t++) {
+            await q.guard('demon');
+            const dl: any = q.s.sdk.getDialog();
+            if (dl?.isOpen && !dl.isWaiting) void q.s.sdk.sendClickDialog(0);
+            hpMin = Math.min(hpMin, q.hp());
+            const n = demon();
+            if (!n) { if (++seenDead >= 2) break; await q.waitTicks(1); continue; }
+            seenDead = 0;
+            const p = q.pos()!;
+            const d = edge(n, p.worldX, p.worldZ);
+            const a = n.animId ?? -1;
+            const fresh = (a === ATTACK || a === CAST) && a !== prevAnim;
+            prevAnim = a;
+            const now = q.T();
+            if (process.env.MM_KITE_LOG) console.log(`KITE t=${now} d=${d} anim=${a} k=${now - lastAtk} pm=${pmOn()} hp=${q.hp()} run=${q.st()?.player?.runEnergy} at=${p.worldX},${p.worldZ} demon=${foot(n).x0},${foot(n).z0}`);
+            const predicted = lastAtk > 0 && now - lastAtk >= cad;
+            if (fresh || predicted) {
+                lastAtk = fresh ? now : lastAtk + cad;
+                cad = fresh && a === ATTACK ? 6 : 4;
+                if (fresh && a === ATTACK) demonMelee++;
+                else if (fresh) waves++;
+                if (d < 3) inRange++;
+                // The prayer off and on in one tick: the drain timer starts again.
+                if (pmOn() && now - lastToggle >= 2) { toggle(); toggle(); flicks++; lastToggle = now; }
+                const s = standFor(n, p.worldX, p.worldZ);
+                if (d === 3 && s.x === p.worldX && s.z === p.worldZ) {
+                    await q.attack(n);
+                    blows++;
+                } else {
+                    await q.s.direct({ type: 'walkTo', x: s.x, z: s.z, running: true, reason: 'SDK' });
+                }
+            } else if (lastAtk > 0 && now - lastAtk === cad - 2 && d < 3) {
+                // Back to range 3: the run lands in the tick before the demon's next attack (an input sent after a
+                // tick runs in the next one).
+                const s = standFor(n, p.worldX, p.worldZ);
+                await q.s.direct({ type: 'walkTo', x: s.x, z: s.z, running: true, reason: 'SDK' });
+            } else if (lastAtk < 0 && d < 3) {
+                const s = standFor(n, p.worldX, p.worldZ);
+                await q.s.direct({ type: 'walkTo', x: s.x, z: s.z, running: true, reason: 'SDK' });
+            }
+            if (!pmOn() && points() > 0 && now - lastToggle >= 2) { toggle(); lastToggle = now; }
+            await q.waitTicks(1);
+        }
+        q.planLowHp(false);
+        return { blows, waves, demonMelee, inRange, flicks, hpMin };
+    };
     if (FROM < 140) {
         // Equip mm_sigil (4035, wearpos=front) and keep it worn until arrival: equip.rs2:111-112 clears
         // teleport_mm_sigil if unequipped before mm_demon.rs2:17 fires.
@@ -1606,7 +1696,14 @@ try {
         const runes0 = lastMsg(/do not have enough/i);
         const t0 = q.T();
         let seenDead = 0, lastCast = -99, lastStep = -99;
-        for (let t = 0; t < 1500; t++) {
+        if (meleeFight) {
+            const k = await kiteDemon(demon);
+            blows = k.blows;
+            fightTicks = q.T() - t0;
+            if (demon()) await q.fail('demon: not dead');
+            console.log(`NOTE demon down after ${fightTicks} ticks casts=0 melee=${blows} waves=${k.waves} demonMelee=${k.demonMelee} inRange=${k.inRange} flicks=${k.flicks} prayer=${points()} potions=${potions} hp=${q.hp()} hpMin=${k.hpMin}`);
+        }
+        for (let t = 0; t < 1500 && !meleeFight; t++) {
             await q.guard('demon');
             const d: any = q.s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
@@ -1635,20 +1732,44 @@ try {
             if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
             await q.waitTicks(1);
         }
-        fightTicks = q.T() - t0;
-        if (demon()) await q.fail('demon: not dead');
-        console.log(`NOTE demon down after ${fightTicks} ticks casts=${casts} prayer=${points()} potions=${potions} hp=${q.hp()}`);
-        await q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
+        if (!meleeFight) {
+            fightTicks = q.T() - t0;
+            if (demon()) await q.fail('demon: not dead');
+            console.log(`NOTE demon down after ${fightTicks} ticks casts=${casts} prayer=${points()} potions=${potions} hp=${q.hp()}`);
+        }
+        if (pmOn()) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
         await ms(140);
     }
 
     // 150. Varrock Teleport out of the battle zone (the squad deletes itself when the player leaves, :212-220; %mm_main
     // is already 6), the Varrock young tree, the village tree to the stronghold, Narnode (mm_narnode.rs2:14-31).
+    // With no law rune (a strict account: other bot farms empty the rune shops) the quest's own way out: Garkor ("How do
+    // I leave this place?") sends the player to Zooknock, who teleports the player to the atoll within 7 tiles of
+    // 2712,2784 (mm_demon.rs2:480-526). The cave holds no other exit: its trapdoors drop to a level-0 cave whose cracks
+    // lead back up, and its crack 4734 to a walled room of the hangar with only the crack back (m42_143.jm2,
+    // m37_154.jm2). From the atoll: as a monkey to the bridge and the landing (toLanding), Lumdo to Crash Island
+    // (mm_lumdo.rs2:5-16), and Waydar "I need to return to your kingdom." to 2393,3466 by the Gnomeball pitch
+    // (mm_waydar.rs2:43-60, 120-127).
+    const battleOnFoot = async (): Promise<void> => {
+        await talk1('garkor leave', /^garkor$/i, [], () => q.sawText(/speak to zooknock/i) && !q.dialogOpen(), 40, undefined, 4, true, 4);
+        await talk1('zooknock leave', /^zooknock$/i, [], () => z() < 6400 && level() === 0, 30, undefined, 4, true, 6, { postWait: 8 });
+        if (q.has(ITEM.greegree) && !greegree()) await wearGreegree('exit greegree');
+        await toLanding('exit');
+        if (greegree()) await unwearGreegree();
+        await talk1('lumdo exit', /^lumdo$/i, [], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 20, { x: 2803, z: 2709 }, 4, true, 6, { postWait: 8 });
+        await crashClear();
+        await talk1('waydar exit', /^waydar$/i, [/return to your kingdom/i], () => q.near(2393, 3466, 10), 30, { x: 2896, z: 2726 }, 4, true, 6, { postWait: 8 });
+        console.log(`NOTE battle zone left on foot at ${q.T()}`);
+    };
     if (FROM < 150) {
         await q.converse([], () => !q.dialogOpen(), 10);
-        await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
-        await spirit('varrock tree', { x: 3177, z: 3506 }, [/^yes please/i], { x: 2542, z: 3169 });
-        await spirit('village tree', { x: 2543, z: 3168 }, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
+        if (q.cnt(563) >= 1 && q.canCast('magic:varrock_teleport')) {
+            await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
+            await spirit('varrock tree', { x: 3177, z: 3506 }, [/^yes please/i], { x: 2542, z: 3169 });
+            await spirit('village tree', { x: 2543, z: 3168 }, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
+        } else {
+            await battleOnFoot();
+        }
         await enterTree();
         await ms(150);
     }
