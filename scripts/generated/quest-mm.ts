@@ -1738,7 +1738,7 @@ try {
     // once and runs back to a tile at range 3 before the next one: every attack is a wave, 0 under Protect from Magic.
     // After each attack the prayer goes off and on in the same tick: the drain timer starts again at 5 ticks
     // (prayer.rs2:30-33, 41-43) and never fires, so the prayer costs no points.
-    const meleeFight = !fireCast(q.s.sdk.getSkill('Magic')?.level ?? 1, id => q.has(id));
+    const meleeFight = !fireCast(q.s.sdk.getSkill('Magic')?.level ?? 1, id => q.has(id), q.s.sdk.getEquipment().map((i: any) => i.id));
     const kiteDemon = async (demon: () => any) => {
         const ATTACK = 64, CAST = 69;   // seq demon_attack, demon_casting (all.seq ids)
         const zone = (x: number, zz: number) => ({ x: Math.min(2749, Math.max(2690, x)), z: Math.min(9213, Math.max(9154, zz)) });
@@ -1894,6 +1894,9 @@ try {
     const battleOnFoot = async (): Promise<void> => {
         await talk1('garkor leave', /^garkor$/i, [], () => q.sawText(/speak to zooknock/i) && !q.dialogOpen(), 40, undefined, 4, true, 4);
         await talk1('zooknock leave', /^zooknock$/i, [], () => z() < 6400 && level() === 0, 30, undefined, 4, true, 6, { postWait: 8 });
+        // Back on the atoll the session HP floor stays out, as on the way in (the atoll section above): it walked a run
+        // off the route at Zooknock's drop with the meals gone (hosted run 47460704619 seed 11).
+        q.planLowHp(true);
         // A hit blocks the greegree for 10 ticks (mm_greegree.rs2:6-9), and the wildlife at Zooknock's drop kept a run
         // in combat past wearGreegree's 12 tries (hosted run 47460062804 seed 11): up to 80 ticks here.
         for (let i = 0; i < 80 && q.has(ITEM.greegree) && !greegree(); i++) {
@@ -1903,6 +1906,7 @@ try {
         }
         await toLanding('exit');
         if (greegree()) await unwearGreegree();
+        q.planLowHp(false);
         await talk1('lumdo exit', /^lumdo$/i, [], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 20, { x: 2803, z: 2709 }, 4, true, 6, { postWait: 8 });
         await crashClear();
         await talk1('waydar exit', /^waydar$/i, [/return to your kingdom/i], () => q.near(2393, 3466, 10), 30, { x: 2896, z: 2726 }, 4, true, 6, { postWait: 8 });
