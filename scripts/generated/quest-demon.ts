@@ -174,7 +174,7 @@ try {
     };
     const foe = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => !/^delrith$/i.test(n.name ?? '') && targetsMe(n) && n.distance <= 8
         && n.reachable !== false && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)));
-    let refused = q.msgCount(/already under attack/i);
+    let refused = q.msgCount(/already under attack/i), loggedRefusal = false;
     for (let t = 0; t < 400 && !questDone; t++) {
         await q.guard('delrith');
         const d: any = q.s.sdk.getDialog();
@@ -183,6 +183,10 @@ try {
             void q.s.sdk.sendClickDialog(opt ? opt.index : 0);
         } else if (!d?.isOpen) {
             const f = foe();
+            if (!f && q.msgCount(/already under attack/i) > refused && !loggedRefusal) {
+                loggedRefusal = true;
+                console.log(`DEMON_REFUSED ${JSON.stringify({ me: (q.st()?.player as any)?.index, npcs: (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.distance <= 8).map((n: any) => [n.name, n.index, n.targetIndex, n.distance, n.reachable]) })}`);
+            }
             // A caster shoots Delrith first: once Delrith fights it, single-way combat keeps the wizards off. It turns on a
             // wizard only after the server refuses Delrith ("I'm already under attack!"). A cast does not repeat on its
             // own: the caster asks every tick and attack() keeps the five-tick cast rate.
