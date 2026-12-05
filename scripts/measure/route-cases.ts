@@ -6,7 +6,7 @@ import type { BenchCase } from './bench-case-types';
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { checkAereckStart, checkFreshGhost, checkOpeningGhost } from './ironman-ghost-proof';
 import { checkDukeStart } from './ironman-duke-proof';
-import { IRONMAN_PLAN_STAGES } from './ironman-plan-route';
+import { planRouteSegments } from './ironman-plan-route';
 
 export type RouteSegment = {
   id: string;
@@ -211,6 +211,15 @@ const IRONMAN_QP_FREE_EARLY: Route = {
     },
     sweep('cog'),
   ],
+};
+
+// The live stage plan of the planner's optimized order (scripts/ironman-live-run/plan-stages.ts) on practice: each
+// segment runs a row's live stage module and passes on its receipt; the route ends before the first gap row.
+export const IRONMAN_PLAN_STAGES: Route = {
+  name: 'ironman-plan-stages',
+  start: 'new-account',
+  rules: IRONMAN_STRICT.rules,
+  segments: planRouteSegments(),
 };
 
 export const ROUTES: Readonly<Record<string, Route>> = {

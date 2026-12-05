@@ -3,8 +3,18 @@
 // module through run-module.ts on the practice bench engine and passes only on the row's stage receipt, so the chain
 // proves the live stages themselves, not a copy of their workers. The route ends before the first gap row: no worker
 // plays that row yet, and a later segment would start from a state the plan never reaches.
-import type { Route, RouteSegment } from './route-cases';
+// route-cases.ts makes the route from these segments; this file imports nothing from it (package-dag.test.ts forbids
+// the cycle), so a segment here has the fields of its RouteSegment type that the route uses.
 import { PLAN_ROW_SCRIPT, planGaps, planRowInfo, planStages } from '../ironman-live-run/plan-stages';
+
+export interface PlanRouteSegment {
+    id: string;
+    script: string;
+    args: string[];
+    pass: (stdout: string) => boolean;
+    timeoutMs: number;
+    goal: string;
+}
 
 /** The STAGE_RECEIPT line run-module.ts printed for `stage` passed. Each child login logs out on its own line. */
 export function planReceiptPassed(stdout: string, stage: string): boolean {
@@ -22,9 +32,9 @@ export function planReceiptPassed(stdout: string, stage: string): boolean {
 // Rows that train a skill to 99 run longest; the rest are quests of a few hundred to a few thousand ticks.
 const timeoutFor = (row: string) => (planRowInfo(row)?.train?.level === 99 ? 2_400_000 : 1_200_000);
 
-export function planRouteSegments(): RouteSegment[] {
+export function planRouteSegments(): PlanRouteSegment[] {
     const firstGap = planGaps()[0]?.stage;
-    const segments: RouteSegment[] = [];
+    const segments: PlanRouteSegment[] = [];
     for (const stage of planStages()) {
         if (stage.id === firstGap) break;
         const row = stage.args![1]!;
@@ -39,10 +49,3 @@ export function planRouteSegments(): RouteSegment[] {
     }
     return segments;
 }
-
-export const IRONMAN_PLAN_STAGES: Route = {
-    name: 'ironman-plan-stages',
-    start: 'new-account',
-    rules: 'solo: no trades, no helper accounts, no Grand Exchange',
-    segments: planRouteSegments(),
-};
