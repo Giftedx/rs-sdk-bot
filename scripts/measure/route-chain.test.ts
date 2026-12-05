@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { cacheKey, parseLedgers } from './route-chain';
 import { ROUTES, routeCases, segmentKey } from './route-cases';
 import { firstDifference, normalizeNames } from './trace-diff';
+import { safeStop } from '../route/retry-safe-stop';
 
 describe('route chain', () => {
   test('sums the LEDGER lines of every session of a worker log', () => {
@@ -48,5 +49,14 @@ describe('trace diff', () => {
       skills: Array.from({ length: 21 }, (_, index) => ({ index, rawExperience: 0, xp: 0, level: index === 17 ? thieving : 1 })) });
     expect(() => seg.checkSaves!(save(57), save(99), '')).not.toThrow();
     expect(() => seg.checkSaves!(save(57), save(84), '')).toThrow(/Thieving 84, not 99/);
+    expect(seg.script).toBe('scripts/route/retry-safe-stop.ts');
+  });
+
+  test('retry-safe-stop runs a worker again only after a stop it lived through', () => {
+    // hosted run 47478796769, seed 8: the HP floor's stop with no food left
+    expect(safeStop('RESULT fail stopped ticks=2677 picks=542 fails=104 hpMin=17 died=false banked=700')).toBe(true);
+    expect(safeStop('RESULT fail stopped ticks=2677 died=true banked=700')).toBe(false);
+    expect(safeStop('RESULT fail no food (frail: 10 Hitpoints) died=false x')).toBe(false);
+    expect(safeStop('RESULT ok ticks=2204')).toBe(false);
   });
 });

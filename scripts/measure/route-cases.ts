@@ -201,15 +201,6 @@ const IRONMAN_BOARD_ORDER: Route = {
     // runes come from the starter pack and the gather plan's rune spawns.
     { ...strictSweep('waterfall', 1_500_000), id: 'waterfall', goal: 'Waterfall Quest complete: Attack 83 and Strength 83 for the melee fire quests' },
     { ...strictSweep('arena'), id: 'fight-arena', goal: 'Fight Arena complete in melee under Protect from Melee: Thieving 57 for the knights' },
-    {
-      id: 'thieve-knights', script: 'scripts/aio-skiller.ts', args: ['thieving', 'knights', 'TARGET_LEVEL=99', 'TICKS=12000'],
-      pass: s => /^RESULT ok/m.test(s), timeoutMs: 2_400_000, goal: 'Thieving 99 on the West Ardougne knights; the coins pay for later shops',
-      // The knight worker also returns ok when its tick cap ends the run (thieving.ts finalize reason 'ticks').
-      checkSaves: (_before, after) => {
-        const level = after.skills[THIEVING_SKILL]?.level ?? 0;
-        if (level < 99) throw Error(`thieve-knights ended at Thieving ${level}, not 99`);
-      },
-    },
     { ...strictSweep('tree'), id: 'tree-gnome-village', goal: 'Tree Gnome Village complete in melee under Protect from Melee' },
     // The beads come from the camp of three imps south-west of Falador, each killed in one hit at Strength 83 (a
     // non-lethal hit teleports an imp, npc/scripts/imp.rs2:10-12); the quest sweep then hands them to Wizard Mizgog.
@@ -227,6 +218,24 @@ const IRONMAN_BOARD_ORDER: Route = {
       args: ['woodcutting', 'fresh45', 'TARGET=1', 'WC_SITE=draynor', 'WC_TREE=tree', 'WC_FLETCH=shafts', 'FLETCH_TARGET=10', 'CAP=4000'],
       pass: s => /^RESULT ok/m.test(s) && /FLETCH_RESULT mode=shafts fletching=(1\d|[2-9]\d) /.test(s), timeoutMs: 900_000,
       goal: 'Fletching 10 from normal-log arrow shafts',
+    },
+    { ...strictSweep('doric'), id: 'dorics-quest', goal: "Doric's Quest complete with the clay, copper and iron gathered solo" },
+    { ...strictSweep('squire'), id: 'knights-sword', goal: "The Knight's Sword complete: the redberry pie, blurite and iron bars made solo" },
+    { ...strictSweep('ball'), id: 'witchs-house', goal: "Witch's House complete; a ball of wool from Sheep Shearer kept for it" },
+    { ...strictSweep('desertrescue'), id: 'tourist-trap', goal: 'The Tourist Trap complete at Fletching 10' },
+    // When the baker's food runs out, a knight and an East Ardougne guard dog can send the HP floor into its escape and
+    // its stop (hp-floor.ts), a safe logout (hosted run 47478796769, seed 8, 21k XP short of 99). A live controller
+    // starts the worker again, so the segment does too (retry-safe-stop.ts).
+    {
+      id: 'thieve-knights', script: 'scripts/route/retry-safe-stop.ts',
+      args: ['scripts/aio-skiller.ts thieving knights -- TARGET_LEVEL=99 TICKS=12000'],
+      pass: s => /^RESULT ok retry-safe-stop/m.test(s), timeoutMs: 3_600_000,
+      goal: 'Thieving 99 on the West Ardougne knights; the coins pay for later shops',
+      // The knight worker also returns ok when its tick cap ends the run (thieving.ts finalize reason 'ticks').
+      checkSaves: (_before, after) => {
+        const level = after.skills[THIEVING_SKILL]?.level ?? 0;
+        if (level < 99) throw Error(`thieve-knights ended at Thieving ${level}, not 99`);
+      },
     },
   ],
 };
