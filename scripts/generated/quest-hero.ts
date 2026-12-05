@@ -160,32 +160,11 @@ async function leaveKaramja(q: Q, label: string): Promise<void> {
     await q.talk(`${label} customs`, /^customs officer$/i, [/journey on this ship/i, /search away/i, /^ok\.?$/i], onDeck, { x: 2774, z: 3228 }, 60, true);
     await disembark(q, `${label} ardougne gangplank`);
 }
-// Out of the Ice Queen's lair on foot (the glory did this before): the ladder maze of iceQueen() in reverse, each climb
-// keeping its tile (z +- 6400), then west over the rockslide. Hosted run 47465965562 stopped in the lair at 2864,9917 on
-// "quest corridor exhausted" at every seed. A ladder is found by its tile and its Climb option, up or down.
-async function leaveIceLair(q: Q, label: string): Promise<void> {
-    const climbAt = async (lx: number, lz: number, stand: Tile, step: string) => {
-        const was = under(q);
-        await q.walk(`${label} ${step}`, [{ ...stand, tol: 0 }]);
-        const find = () => q.findLoc((l: any) => l.x === lx && l.z === lz && (l.optionsWithIndex ?? []).some((o: any) => /climb/i.test(o.text)));
-        await q.climb(`${label} ${step}`, () => find() ?? { id: 0, x: lx, z: lz }, /climb/i, () => under(q) !== was);
-    };
-    if (z(q) >= 9915 && z(q) <= 9966 && x(q) >= 2855 && x(q) <= 2880) await climbAt(2859, 9919, { x: 2860, z: 9919 }, 'lair ladder up');
-    if (!under(q) && x(q) >= 2850 && x(q) <= 2870 && z(q) >= 3510 && z(q) <= 3525) await climbAt(2857, 3517, { x: 2858, z: 3517 }, 'nook ladder down');
-    if (under(q) && x(q) >= 2826 && x(q) <= 2860 && z(q) >= 9905 && z(q) <= 9920) await climbAt(2827, 9910, { x: 2828, z: 9910 }, 'ladder 2827,9910 up');
-    if (!under(q) && x(q) >= 2822 && x(q) <= 2832 && z(q) >= 3502 && z(q) <= 3514) await climbAt(2824, 3507, { x: 2825, z: 3507 }, 'ladder 2824,3507 down');
-    if (under(q) && x(q) >= 2822 && x(q) <= 2852 && z(q) >= 9900 && z(q) <= 9916) await climbAt(2848, 9913, { x: 2849, z: 9913 }, 'ladder 2848,9913 up');
-    if (!under(q) && x(q) >= 2839) {
-        await q.walk(`${label} rockslide east`, [{ x: 2839, z: 3517, tol: 0 }]);
-        await q.step(`${label} rockslide west`, () => q.opLoc(liveLoc(q, LOC.rockslide), 2), () => x(q) <= 2837, 12, 4);
-    }
-}
 const gloryDraynor = async (q: Q, label: string) => {
     const g = () => q.inv().find((i: any) => GLORY.includes(i.id));
     // No glory (a strict account charges one only at the Heroes' Guild fountain, after this quest): walk to Draynor.
     if (!g()) {
         console.log(`NOTE ${label}: no glory, walk to Draynor`);
-        if (under(q) || (x(q) >= 2839 && x(q) <= 2870 && z(q) >= 3505 && z(q) <= 3525)) await leaveIceLair(q, label);
         await q.walk(`${label} (walk)`, [{ x: 3105, z: 3251, tol: 4 }]);
         return;
     }

@@ -888,14 +888,17 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         const restartStart = !corridorArrived && lvl() === loginLevel;
         const single = pts.length === 1 ? pts[0]! : null;
         const pNow = pos();
-        if (!restartStart && single && pNow && pNow.level === 0 && pNow.worldZ < 6400 && single.z < 6400 && !inWilderness(pNow.worldX, pNow.worldZ) && !inWilderness(single.x, single.z)) {
+        // An underground start (z >= 6400) to a surface target also asks the router: it knows the ladders out of a
+        // dungeon, which the straight corridor walk cannot climb (the Ice Queen's lair to Draynor routes over 5 ladders).
+        const underground = !!pNow && pNow.worldZ >= 6400;
+        if (!restartStart && single && pNow && pNow.level === 0 && single.z < 6400 && !inWilderness(pNow.worldX, pNow.worldZ) && !inWilderness(single.x, single.z)) {
             const straight = Math.max(Math.abs(pNow.worldX - single.x), Math.abs(pNow.worldZ - single.z));
             if (straight >= 55) {
                 try {
                     const world = await getWorld();
-                    const plan = await sweepPlan(world, { x: pNow.worldX, z: pNow.worldZ, level: 0 }, { x: single.x, z: single.z, level: 0 }, accountOf(s), 1500);
+                    const plan = await sweepPlan(world, { x: pNow.worldX, z: pNow.worldZ, level: 0 }, { x: single.x, z: single.z, level: 0 }, accountOf(s), underground ? 15000 : 1500);
                     const hasFastEdge = plan?.legs.some(l => l.kind === 'travel');
-                    if (plan && hasFastEdge && plan.cost + 25 < straight) {
+                    if (plan && (underground || (hasFastEdge && plan.cost + 25 < straight))) {
                         const t1 = T(), ac = new AbortController();
                         routing = true;
                         const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
