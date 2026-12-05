@@ -817,6 +817,7 @@
       "place": "draynor",
       "qp": 0,
       "requires": ["wc-3t-draynor"],
+      "minLevel": { "firemaking": 30 },
       "train": {
         "skill": "firemaking",
         "toLevel": 99,
