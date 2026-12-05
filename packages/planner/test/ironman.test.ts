@@ -5,7 +5,7 @@ import { xpForLevel } from '../src/curve';
 import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
 import { parseCliMode } from '../src/ironman-cli';
 import {
-    auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
+    auditBoardRules, gateChain, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
     projectedBoardRank, rankOptimizationLevers, regionTravel, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible,
     validateIronmanActivities,
     type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
@@ -13,7 +13,7 @@ import {
 
 const FROZEN_HISCORES = join(import.meta.dir, 'fixtures', 'hiscores-frozen.json');
 // One optimizer run per mode shared by every test that reads the optimized schedule. The optimizer searches 2 seeds x 2
-// block sizes and the slid ungated seed, about 18 s a mode on an idle host; a busy host needs the headroom.
+// block sizes and the slid ungated seed, each with chain moves: about 40 s a mode on a host at 80 % CPU.
 const OPTIMIZER_TIMEOUT_MS = 120_000;
 const optimizedByMode = new Map<'floor' | 'realistic', IronmanScheduleResult>();
 function optimizedFrozen(mode: 'floor' | 'realistic'): IronmanScheduleResult {
@@ -50,8 +50,8 @@ test('ironman-boards.json sums to exact 145 QP and reaches 19x99 in both static 
             expect(opt.skillsXp[sk]).toBeGreaterThanOrEqual(XP99);
         }
 
-        // The objective is the 21-board tick sum (owner decision). Ranks are reported, not optimized: the sum-best order
-        // can hold fewer top-21 boards than the guide (frozen realistic: 2 against 3, rank sum 431 against 430).
+        // The objective is the rank sum over the 21 boards, then the board tick sum (compareSchedule, owner decision).
+        // The optimized order also beats the guide on the tick sums.
         expect(opt.boardTickSum).toBeLessThan(guide.boardTickSum);
         expect(opt.skillTickSum).toBeLessThan(guide.skillTickSum);
     }
@@ -529,4 +529,22 @@ test('a walk counts on a quest shortcut only once its quest is done', () => {
     expect(none).toBeGreaterThan(all * 2);
     // A later quest done out of order does not open the earlier levels' shortcuts.
     expect(regionTravelTicks('al-kharid', 'catherby', 'realistic', new Set(['grand-tree']))).toBe(none);
+});
+
+test('gateChain: the rows a level gate rests on stop where the skill reaches the gate level', () => {
+    // tgv needs Prayer 43 (from ghost) and Magic 35 (from imp, which needs Attack 83 from water, which needs Prayer 43).
+    // `extra` gives Prayer after Prayer is 43, so tgv does not rest on it; `filler` gives no XP.
+    const row = (id: string, minLevel?: IronmanActivity['minLevel'], requires?: string[]) =>
+        ({ id, guideOrder: 0, kind: 'quest', minLevel, requires }) as IronmanActivity;
+    const rows = [row('filler'), row('ghost'), row('water', { prayer: 43 }), row('imp', { attack: 83 }), row('extra'),
+        row('tgv', { prayer: 43, magic: 35 }), row('after', undefined, ['tgv'])];
+    const byId = new Map(rows.map(r => [r.id, r]));
+    const order = rows.map(r => r.id);
+    const gained = new Map<string, Partial<Record<(typeof SKILLS)[number], number>>>([
+        ['ghost', { prayer: xpForLevel(43) }], ['water', { attack: xpForLevel(83) }],
+        ['imp', { magic: xpForLevel(35) }], ['extra', { prayer: 100 }], ['tgv', { attack: 10 }],
+    ]);
+    expect([...gateChain('tgv', order, byId, gained, 'up')].sort()).toEqual(['ghost', 'imp', 'water']);
+    expect([...gateChain('ghost', order, byId, gained, 'down')].sort()).toEqual(['after', 'imp', 'tgv', 'water']);
+    expect([...gateChain('extra', order, byId, gained, 'down')]).toEqual([]);
 });
