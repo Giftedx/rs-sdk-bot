@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core/src/bot';
 import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
-import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
+import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, chopSplit, gatherItems, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { productionStopRequested } from '../../../core/src/production-life';
 import { readQuestJournalStage } from '../../../core/src/quest-journal';
@@ -1065,6 +1065,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const casts = gather.gathers.filter((g) => g.kit === 'magic').reduce((n, g) => n + castsFor(g.id, g.count, mkit.maxhit), 0) + questCasts;
                 if (mkit.staff !== undefined) gather.tools.push({ id: mkit.staff, count: 1 });
                 for (const [id, n] of Object.entries(mkit.runes)) gather.tools.push({ id: Number(id), count: n * casts });
+            }
+            const chop = chopSplit(gather.gathers, here(), owned, skill);
+            if (chop) {
+                gather.gathers = chop.gathers;
+                gather.tools.push(chop.tool);
+                console.log(`QUEST_SWEEP_CHOP_PLAN ${JSON.stringify({ axe: chop.tool.id, chop: chop.chopped })}`);
             }
             const training = questSkillTraining(quest, skill);
             if (training) gather.tools.push(...training.tools);

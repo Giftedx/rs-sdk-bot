@@ -4,10 +4,12 @@
 export {
     ARROWS,
     ARROWS_PER_KILL,
+    AXES,
     BOWS,
     BRONZE_PICKAXE,
     BUCKET,
     BURN_SOURCES,
+    CHOP_SOURCES,
     COMBINE_CHOICE,
     COMBINE_SOURCES,
     COW,
@@ -41,5 +43,5 @@ export {
     type KillStyle,
     type MagicKit,
 } from './gather/combat';
-export { gatherPlan } from './gather/plan';
+export { chopSplit, gatherPlan } from './gather/plan';
 export { gatherItems, useMenuChoice } from './gather/execute';

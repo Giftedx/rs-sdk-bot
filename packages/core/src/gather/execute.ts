@@ -10,9 +10,11 @@ import { resolveInterfaceOption, resolveSkillDialogProduct } from '../../../../v
 import { castsPerKill, killAttempts, magicKit, sharedDrops, type MagicKit } from './combat';
 import {
     ARROWS,
+    AXES,
     BOWS,
     BUCKET,
     BURN_SOURCES,
+    CHOP_SOURCES,
     CLUSTER,
     COMBINE_CHOICE,
     COMBINE_SOURCES,
@@ -35,6 +37,7 @@ import {
     openTiles,
     type Gather,
     type Tile,
+    type UseRefill,
 } from './sources';
 
 type StepOutcome = 'wait' | 'continue' | 'break' | { error: string };
@@ -49,7 +52,7 @@ type GatherCtx = {
 };
 
 function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): Tile[] {
-    if (g.how === 'combine' || g.how === 'burn') return [here];
+    if (g.how === 'combine' || g.how === 'burn' || g.how === 'chop') return [here];
     return openTiles(
         g.how === 'milk' ? nearest(cows(), here)
             : g.how === 'loc' ? [LOC_SOURCES[g.id]!.tile]
@@ -85,6 +88,23 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pr
     await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 30 });
     console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id) })}`);
     return 'wait';
+}
+
+// One log a tree: the nearest standing tree in sight is chopped until the log comes or the tree falls.
+async function stepChop(ctx: GatherCtx, g: Gather, before: number): Promise<StepOutcome> {
+    const { s, st, held } = ctx;
+    const src = CHOP_SOURCES[g.id]!, inv = st()?.inventory ?? [];
+    if (!AXES.some(id => inv.some((i: any) => i.id === id) || s.sdk.getEquipment().some((i: any) => i.id === id))) {
+        return { error: `${src.name} needs an axe in the pack` };
+    }
+    const chop = (l: any) => src.locs.includes(l.id) && (l.optionsWithIndex ?? []).some((o: any) => /^chop/i.test(o.text));
+    const tree = (st()?.nearbyLocs ?? []).filter(chop).sort((a: any, b: any) => a.distance - b.distance)[0];
+    if (!tree) return 'break';
+    const standing = () => (st()?.nearbyLocs ?? []).some((l: any) => l.x === tree.x && l.z === tree.z && chop(l));
+    await s.bot.interactLoc(tree, /^chop/i);
+    await waitUntil(s, () => held(g.id) > before || !standing(), { timeoutTicks: 60 });
+    console.log(`QUEST_SWEEP_CHOP ${JSON.stringify({ item: g.id, tree: { x: tree.x, z: tree.z }, held: held(g.id), target: ctx.targets.get(g.id) })}`);
+    return held(g.id) > before ? 'continue' : 'wait';
 }
 
 async function stepBurn(ctx: GatherCtx, g: Gather, before: number): Promise<StepOutcome> {
@@ -147,11 +167,36 @@ export function useMenuChoice(
     return null;
 }
 
+// A failed use that handed its container back (a burnt pie): empty it, then combine each remade product in turn
+// from the spare raw inputs. An error names the step that did not hand its item over.
+async function remakeUses(ctx: GatherCtx, refill: UseRefill): Promise<string | null> {
+    const { s, st, held } = ctx;
+    const slotOf = (id: number) => (st()?.inventory ?? []).find((i: any) => i.id === id);
+    const burnt = slotOf(refill.burnt);
+    if (!burnt) return `no ${refill.burnt} to empty`;
+    const back = held(refill.back);
+    await s.sdk.sendUseItem(burnt.slot, 1);
+    if (!await waitUntil(s, () => held(refill.back) > back, { timeoutTicks: 5 })) return `emptying ${refill.burnt} gave no ${refill.back}`;
+    for (const product of refill.remake) {
+        const [a, b] = COMBINE_SOURCES[product]!, ia = slotOf(a), ib = slotOf(b), had = held(product);
+        if (!ia || !ib) return `remaking ${product} needs ${a} and ${b} in the pack`;
+        await s.direct({ type: 'useItemOnItem', sourceSlot: ia.slot, targetSlot: ib.slot, reason: 'SDK' });
+        if (!await waitUntil(s, () => held(product) > had, { timeoutTicks: 5 })) return `combining ${a} and ${b} gave no ${product}`;
+    }
+    return null;
+}
+
 async function stepUse(ctx: GatherCtx, g: Gather, at: Tile, before: number): Promise<StepOutcome> {
     const { s, st, held } = ctx;
     const src = USE_SOURCES[g.id]!, loc = () => (st()?.nearbyLocs ?? []).find((l: any) => l.x === at.x && l.z === at.z && src.option.test((l.optionsWithIndex ?? []).map((o: any) => o.text).join('|')));
     const l0 = loc();
     if (!l0) return 'break';
+    if (src.refill && src.uses.some(id => held(id) === 0) && held(src.refill.burnt) > 0) {
+        const why = await remakeUses(ctx, src.refill);
+        console.log(`QUEST_SWEEP_REMAKE ${JSON.stringify({ item: g.id, burnt: src.refill.burnt, ok: !why, why })}`);
+        if (why) return { error: `${src.name}: ${why}` };
+    }
+    const burnt0 = src.refill ? held(src.refill.burnt) : 0;
     for (const id of src.uses) {
         const item = (st()?.inventory ?? []).find((i: any) => i.id === id);
         if (!item) return { error: `${src.name} needs ${id} in the pack` };
@@ -184,9 +229,11 @@ async function stepUse(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pro
             else if (t >= 3) break;
         }
     }
-    await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 10 });
-    console.log(`QUEST_SWEEP_USE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id) })}`);
-    return 'wait';
+    // A burn ends the use at once: the next round remakes the use from the returned container.
+    const burned = () => !!src.refill && held(src.refill.burnt) > burnt0;
+    await waitUntil(s, () => held(g.id) > before || burned(), { timeoutTicks: 10 });
+    console.log(`QUEST_SWEEP_USE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id), ...(burned() ? { burnt: true } : {}) })}`);
+    return burned() ? 'continue' : 'wait';
 }
 
 async function stepCombine(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
@@ -436,6 +483,7 @@ export async function gatherItems(
                 const outcome: StepOutcome =
                     g.how === 'mine' ? await stepMine(ctx, g, at, before)
                         : g.how === 'burn' ? await stepBurn(ctx, g, before)
+                        : g.how === 'chop' ? await stepChop(ctx, g, before)
                         : g.how === 'use' ? await stepUse(ctx, g, at, before)
                         : g.how === 'combine' ? await stepCombine(ctx, g)
                         : g.how === 'pick' ? await stepPick(ctx, g)

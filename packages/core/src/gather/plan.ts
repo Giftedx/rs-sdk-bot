@@ -2,9 +2,11 @@
 import { locsByDistance, spawnsByDistance } from '../spawn-index';
 import { canKill, killStyle } from './combat';
 import {
+    AXES,
     BRONZE_PICKAXE,
     BUCKET,
     BURN_SOURCES,
+    CHOP_SOURCES,
     COMBINE_SOURCES,
     KILL_SOURCES,
     LOC_SOURCES,
@@ -89,7 +91,21 @@ export function gatherPlan(
         // fills a bucket where the nearest bucket-of-water seller is Jossik at the Lighthouse.
         else if (USE_SOURCES[m.id] && depth < MAX_DEPTH && useTiles.some(t => d(t) < sold)
             && (!USE_SOURCES[m.id]!.skill || skill(USE_SOURCES[m.id]!.skill!.name) >= USE_SOURCES[m.id]!.skill!.level)) {
-            for (const id of USE_SOURCES[m.id]!.uses) place({ id, count: m.count + (USE_SOURCES[m.id]!.spare ?? 0) }, depth + 1);
+            const src = USE_SOURCES[m.id]!, g0 = gathers.length, s0 = still.length;
+            for (const id of src.uses) place({ id, count: m.count + (src.spare ?? 0) }, depth + 1);
+            // A spare whose failure hands its container back doubles only the raw inputs: the container and the
+            // products remade from it are planned for the count alone.
+            if (src.refill && src.spare) {
+                const less = new Set([src.refill.back, ...src.refill.remake]);
+                for (const [list, from] of [[gathers, g0], [still, s0]] as const) {
+                    for (let i = list.length - 1; i >= from; i--) {
+                        const it = list[i]!;
+                        if (!less.has(it.id)) continue;
+                        it.count -= src.spare;
+                        if (it.count <= 0) list.splice(i, 1);
+                    }
+                }
+            }
             gathers.push({ ...m, how: 'use' });
         }
         // An NPC that hands the item over beats a farther shop: Ned's rope in Draynor, not the Ardougne rope shops.
@@ -118,4 +134,32 @@ export function gatherPlan(
     };
     for (const m of missing) place(m, 0);
     return { gathers, still, tools, coins };
+}
+
+// Spawns farther than this from the nearest one are another place: the executor walks the nearest cluster first.
+const CHOP_CLUSTER = 10;
+
+// A spawn gather that asks more items than the nearest cluster of spawns holds waits for respawns there: six logs from
+// the three log spawns at 2458-2464,3187-3191 waited 76 ticks (hosted run 47501291522, tree-gnome-village, seeds 7-9).
+// With an owned axe the cluster's spawns are taken and the rest is chopped from the trees beside them, about 16 ticks
+// a log. Null when no gather changes; `tool` is the best owned axe.
+export function chopSplit(
+    gathers: readonly Gather[],
+    at: Tile,
+    owned: readonly Item[],
+    skill: (name: string) => number,
+    spawns: (id: number, at: Tile) => Tile[] = spawnsByDistance,
+): { gathers: Gather[]; tool: Item; chopped: Item[] } | null {
+    const axe = AXES.find(id => owned.some(i => i.id === id && i.count > 0));
+    if (axe === undefined) return null;
+    const out: Gather[] = [], chopped: Item[] = [];
+    for (const g of gathers) {
+        const src = CHOP_SOURCES[g.id], spots = g.how === 'spawn' && src && skill('Woodcutting') >= src.level ? openTiles(spawns(g.id, at), skill) : [];
+        const first = spots[0];
+        const near = first ? spots.filter(t => t.level === first.level && Math.max(Math.abs(t.x - first.x), Math.abs(t.z - first.z)) <= CHOP_CLUSTER).length : 0;
+        if (!first || near >= g.count) { out.push(g); continue; }
+        out.push({ ...g, count: near }, { id: g.id, count: g.count - near, how: 'chop' });
+        chopped.push({ id: g.id, count: g.count - near });
+    }
+    return chopped.length ? { gathers: out, tool: { id: axe, count: 1 }, chopped } : null;
 }
