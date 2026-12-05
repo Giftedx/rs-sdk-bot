@@ -496,6 +496,8 @@ export function splashSite(name = 'ardougne'): SplashSite {
 }
 
 export const WEAK_TICKS = 25;
+// spotanim.pack 85=failedspell_impact: the graphic a splashed spell puts on its target.
+export const FAILED_SPELL_SPOTANIM = 85;
 export const MISS_TICKS = 10;
 export const CAST_GAP = 5;
 export const CAST_WAIT = 4;
@@ -908,10 +910,20 @@ export async function runSplash(
             if (xp() > before || runesHeld() < runes) {
                 casts++;
                 quiet = s.tick();
-                rest.set(`${cow.index}:${spell.component}`, s.tick() + WEAK_TICKS);
+                // A splash shows failedspell_impact on the cow (player_magic.rs2 pvm_spell_fail) and leaves it open to
+                // the spell, so only a cast with no splash seen rests the cow. A rest after every splash made the worker
+                // pick a far cow that another cow blocks (extra:magic-curse-splash-iron-staff-vambs: 11 missed sends in 53).
+                let splashed = false;
+                const look = () => {
+                    splashed ||= (st()?.nearbyNpcs ?? []).some(n => n.index === cow.index && n.spotanimId === FAILED_SPELL_SPOTANIM);
+                };
+                look();
                 // %action_delay = map_clock + 5 (player_magic.rs2:188); count ticks already elapsed during cast confirmation.
-                const rem = CAST_GAP - (s.tick() - castTick);
-                if (rem > 0) await waitTicks(s, rem);
+                for (let rem = CAST_GAP - (s.tick() - castTick); rem > 0 && !ended; rem--) {
+                    await waitTicks(s, 1);
+                    look();
+                }
+                if (!splashed) rest.set(`${cow.index}:${spell.component}`, s.tick() + WEAK_TICKS);
             } else if (refusals() > said) {
                 refused++;
                 rest.set(`${cow.index}:${spell.component}`, s.tick() + WEAK_TICKS);
