@@ -8,7 +8,6 @@ import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bo
 import { depositPack } from '../../packages/core/src/deposit';
 import { gatherItems, type Gather } from '../../packages/core/src/gather';
 import type { Session } from '../../packages/core/src/inprocess';
-import { componentId } from '../../packages/core/src/logout';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -20,12 +19,6 @@ export const COPPER_ORE = 436, TIN_ORE = 438, IRON_ORE = 440, BRONZE_BAR = 2349,
 export const PICKAXES = [1275, 1271, 1273, 1269, 1267, 1265];
 export const BRONZE_BAR_XP = 155;
 export const IRON_BARS = 2;
-// smelting.if: Make 1 / Make 10 / Make X for each bar.
-const MENU = {
-    bronze: { make1: 'smelting:com_15', makex: 'smelting:com_12' },
-    iron: { make1: 'smelting:com_19', makex: 'smelting:com_16' },
-} as const;
-
 // Bronze bars from the Smithing XP held to the level: 12 from none to Smithing 15 (1,860 XP).
 export const bronzeBarsFor = (xp: number, level = 15) => Math.max(0, Math.ceil((xpForLevel(level) - xp) / BRONZE_BAR_XP));
 // Iron ores for the bars still needed: two a bar (half the smelts fail) and two more, within the free pack slots.
@@ -39,44 +32,29 @@ async function walk(s: Session, to: { x: number; z: number; level: number }, wha
     if (!r.ok) throw Error(`${what} walk: ${r.detail ?? r.reason}`);
 }
 
-// One smelt menu round at a time: a level-up message ends a Make-X batch, so the loop opens the menu again.
-async function smelt(s: Session, bar: keyof typeof MENU, ore: number, wantBars: number, barId: number): Promise<number> {
+// One bar a try: the ore is used on the furnace, which smelts with no menu (the proven path of the bank-artisan smelt
+// worker, smithing.ts sendUseItemOnLoc). The smelt menu opens as a chat dialog whose buttons sendClickComponent does not
+// press: 21 menu rounds made 0 bronze bars (hosted run 47486855965). A level-up banner is closed before the next try.
+// An iron try can fail (the ore is used, no bar): the caller mines more ore.
+async function smelt(s: Session, bar: string, ore: number, wantBars: number, barId: number): Promise<number> {
     const startBars = held(s, barId);
-    let dialogs = 0;
-    for (let round = 0; round < 40 && held(s, barId) - startBars < wantBars && held(s, ore) > 0; round++) {
+    let idle = 0;
+    for (let tries = 0; tries < 3 * wantBars + 10 && held(s, barId) - startBars < wantBars && held(s, ore) > 0; tries++) {
         const dlg = s.sdk.getDialog();
-        // A level-up banner has no "continue" option: a smelt run that only waited on it made 0 bars in 40 rounds
-        // (hosted run 47486151008, LEDGER dialog=61). The banner is closed, and the rounds count only smelt tries.
-        if (dlg?.isOpen) {
-            if (++dialogs > 20) throw Error(`smelt: a dialog stayed open: ${JSON.stringify(dlg.text ?? dlg.options)}`);
-            const next = dlg.options.find(o => /continue/i.test(o.text));
-            if (next) await s.sdk.sendClickDialog(next.index);
-            else if (typeof s.sdk.sendCloseModal === 'function') await s.sdk.sendCloseModal();
-            else await s.sdk.sendClickDialog(0);
+        if (dlg?.isOpen && !dlg.isWaiting) {
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
             await waitTicks(s, 1);
-            round--;
-            continue;
         }
-        console.log(`SMITH_SMELT_ROUND ${JSON.stringify({ bar, round, ore: held(s, ore), bars: held(s, barId) - startBars, want: wantBars })}`);
         const furnace = s.sdk.findNearbyLoc(/^furnace$/i, { withOption: /smelt/i });
-        if (!furnace) throw Error('no furnace in sight');
-        const r = await s.sdk.sendInteractLoc(furnace.x, furnace.z, furnace.id, 2);
-        if (!r.success) throw Error(`furnace smelt refused: ${r.message}`);
-        if (!await waitUntil(s, () => Boolean(s.sdk.getState()?.interface?.isOpen || s.sdk.getDialog()?.isOpen), { timeoutTicks: 8 })) continue;
-        const left = Math.min(wantBars - (held(s, barId) - startBars), held(s, ore));
-        if (left > 1) {
-            await s.sdk.sendClickComponent(componentId(MENU[bar].makex));
-            await waitTicks(s, 2);
-            await s.sdk.sendCountDialog(left);
-        } else await s.sdk.sendClickComponent(componentId(MENU[bar].make1));
-        // Each smelt takes 5 ticks; the round ends when the ore stops going down.
-        let last = held(s, ore), idle = 0;
-        while (idle < 8 && held(s, ore) > 0 && held(s, barId) - startBars < wantBars && !s.sdk.getDialog()?.isOpen) {
-            await waitTicks(s, 1);
-            const now = held(s, ore);
-            idle = now < last ? 0 : idle + 1;
-            last = now;
-        }
+        const item = s.sdk.getInventory().find(i => i.id === ore);
+        if (!furnace || !item) throw Error(`smelt ${bar}: ${furnace ? 'no ore' : 'no furnace in sight'}`);
+        const before = held(s, ore);
+        const r = await s.sdk.sendUseItemOnLoc(item.slot, furnace.x, furnace.z, furnace.id);
+        if (!r.success) throw Error(`smelt ${bar} refused: ${r.message}`);
+        const used = await waitUntil(s, () => held(s, ore) < before, { timeoutTicks: 10 });
+        idle = used ? 0 : idle + 1;
+        console.log(`SMITH_SMELT ${JSON.stringify({ bar, tries, used, ore: held(s, ore), bars: held(s, barId) - startBars, want: wantBars })}`);
+        if (idle >= 3) throw Error(`smelt ${bar}: 3 tries used no ore`);
     }
     return held(s, barId) - startBars;
 }
