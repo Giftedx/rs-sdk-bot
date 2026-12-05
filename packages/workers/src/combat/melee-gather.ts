@@ -402,7 +402,40 @@ export function genericCombatNpc<T extends { id: number; distance: number; reach
         )[0];
 }
 
-export const cowCredit = (gone: boolean, selectedXp: number, newDrops: readonly number[]) =>
+// A free target behind a closed door. The client routefinder marks it `reachable: false`, so genericCombatNpc skips it
+// and the loop waits out a respawn in its own room (the Wizards' Tower wizards: 72 ticks a kill outside, 37 inside).
+// The walker opens the door on its way to the target's tile. Only targets within 15 tiles of the site spot count.
+export function doorBlockedCombatNpc<
+    T extends { id: number; index: number; x: number; z: number; tileX?: number; tileZ?: number; distance: number; reachable?: boolean; inCombat?: boolean; targetIndex?: number; hp?: number | null },
+>(
+    target: string,
+    npcs: readonly T[],
+    spot: { x: number; z: number },
+    retryUntil: ReadonlyMap<number, number>,
+    tick: number,
+    selfSlot?: number,
+    st?: unknown,
+): T | undefined {
+    const ids = genericCombatNpcIds(target);
+    return npcs
+        .filter(
+            n =>
+                ids.has(n.id)
+                && n.reachable === false
+                && n.hp !== 0
+                && n.inCombat === false
+                && n.targetIndex === -1
+                && !isNpcTargetingOtherPlayer(st, n, selfSlot)
+                && Number.isFinite(n.distance)
+                && n.distance >= 0
+                && n.distance <= 15
+                && Math.max(Math.abs((n.tileX ?? n.x) - spot.x), Math.abs((n.tileZ ?? n.z) - spot.z)) <= 15
+                && (retryUntil.get(n.index) ?? 0) <= tick,
+        )
+        .sort((a, b) => a.distance - b.distance)[0];
+}
+
+export const cowCredit =(gone: boolean, selectedXp: number, newDrops: readonly number[]) =>
     gone && selectedXp > 0 && newDrops.length === 3 && newDrops.every(n => n >= 1);
 
 export function cowGroundCounts(items: readonly { id: number; x: number; z: number; count: number }[]) {
@@ -2342,6 +2375,9 @@ export const CONFIGS: Record<
         spot: { x: 3110, z: 3162 },
         bankSpot: { x: 3092, z: 3243 },
         drops: /^water talisman$/i,
+        // A Draynor bank trip costs about 100 ticks; the 6 tower wizards eat 13 lobsters in 107 kills at Attack,
+        // Strength, Defence and Hitpoints 60. 20 food holds about 160 kills, beyond the 43-kill mean wait.
+        food: 20,
     },
     // The 7 East Ardougne market guards (ardougne_guard, id 32; 22 HP, respawnrate 100) by the Ardougne south bank.
     // guard.rs2 drops a body talisman on 3 of 128 kills: a strict account's own body runes.
@@ -2887,6 +2923,7 @@ export async function runGenericCombatSession(
         };
         let stuckWalks = 0;
         const failedLootUntil = new Map<string, number>();
+        const approachUntil = new Map<number, number>();
         try {
             while (!over() && !lifeDied() && (!cleanupScope || !stopCheck())) {
             if (untilDeposited || untilInPack() || untilBanked()) break;
@@ -2968,6 +3005,12 @@ export async function runGenericCombatSession(
             const selfSlot = resolveSelfSlot(s.sdk.getState(), s.client);
             const monster = genericCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], selfSlot, s.sdk.getState());
             if (!monster) {
+                const behind = doorBlockedCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], conf.spot, approachUntil, s.tick(), selfSlot, s.sdk.getState());
+                if (behind) {
+                    approachUntil.set(behind.index, s.tick() + 30);
+                    await walk(behind.tileX ?? behind.x, behind.tileZ ?? behind.z, 1);
+                    continue;
+                }
                 await waitTicks(s, 1);
                 continue;
             }
@@ -3376,6 +3419,7 @@ export async function runMeleeGatherCli(
 
         let stuckWalks = 0;
         const failedLootUntil = new Map<string, number>();
+        const approachUntil = new Map<number, number>();
         try {
             while (!over() && !lifeDied() && (!cleanupScope || !cowStop.stop())) {
             if (untilDeposited || untilInPack() || untilBanked()) break;
@@ -3458,6 +3502,12 @@ export async function runMeleeGatherCli(
             const selfSlot = resolveSelfSlot(s.sdk.getState(), s.client);
             const monster = genericCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], selfSlot, s.sdk.getState());
             if (!monster) {
+                const behind = doorBlockedCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], conf.spot, approachUntil, s.tick(), selfSlot, s.sdk.getState());
+                if (behind) {
+                    approachUntil.set(behind.index, s.tick() + 30);
+                    await walk(behind.tileX ?? behind.x, behind.tileZ ?? behind.z, 1);
+                    continue;
+                }
                 await waitTicks(s, 1);
                 continue;
             }

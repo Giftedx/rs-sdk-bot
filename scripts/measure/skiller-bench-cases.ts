@@ -752,7 +752,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 3087, z: 3452, level: 0 } } },
     { key: 'fighter:wizard', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['wizard', '10000', 'wizard', 'MAX_KILLS=200', 'UNTIL_ITEM=water talisman'], output: /kills=(\d+)/,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
-      presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 3110, z: 3170, level: 0 } } },
+      presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 3110, z: 3170, level: 0 }, bank: [{ id: 379, count: 40 }] } },
     // The strict body talisman from the East Ardougne market guards (guard.rs2 3 of 128) with extra:giant-body-talisman's
     // kit (Attack, Strength, Defence and Hitpoints 60, rune scimitar, iron chainbody and platelegs, 5 sharks).
     { key: 'fighter:ardougne_guard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ardougne_guard', '8000', 'ardougne_guard', 'MAX_KILLS=300', 'UNTIL_ITEM=body talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,
