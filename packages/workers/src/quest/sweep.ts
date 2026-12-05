@@ -1012,7 +1012,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             console.log(
                 `QUEST_SWEEP_KIT ${JSON.stringify({ kit, mkit, bows: seen(BOWS), arrows: seen(ARROWS), bank: rows().length, pack: pack().length, worn: worn().length, ranged: skill('Ranged'), magic: skill('Magic'), attack: skill('Attack'), strength: skill('Strength') })}`,
             );
-            const gatherWith = (magic: number) => questGatherPlan(quest, p.missing, here(), gatherSeller(sellerAt), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'));
+            const gatherWith = (magic: number, missing: readonly Item[] = p.missing) => questGatherPlan(quest, missing, here(), gatherSeller(sellerAt), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'));
             let gather = gatherWith(mkit ? skill('Magic') : 1);
             // Kills take melee when the strike's runes would cost more coins than the account owns: Fire Strike for Demon
             // Slayer's 25 chicken bones asked 4,220 coins of runes of a strict account holding 621.
@@ -1238,7 +1238,20 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (!food.ok) return fail(food.detail!);
             }
             if (gather.gathers.length) {
-                const why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100));
+                let why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100));
+                // One replan of the items still short, with melee kills: a pie that burns on its try and on its spare
+                // (about 1 in 23 at Cooking 30, pies.rs2 successchance) used up its ingredients, and they are gathered
+                // again. A shop buy in the replan is paid from the pack's coins only.
+                if (why) {
+                    const short = plan(need, pack(), []).missing;
+                    const again = short.length ? gatherWith(1, short) : undefined;
+                    const reshop = again ? shops(groundShopNeeds(quest, again.still)) : undefined;
+                    console.log(`QUEST_SWEEP_GATHER_REPLAN ${JSON.stringify({ why, short, gathers: again?.gathers ?? [], buys: reshop?.buys.map((b) => ({ id: b.id, count: b.count })) ?? [], unsold: reshop?.unsold ?? [] })}`);
+                    if (again && reshop && !reshop.unsold.length && reshop.coins <= countItems(pack(), COINS) && (again.gathers.length || reshop.buys.length)) {
+                        const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys) : null;
+                        why = unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100)) : null);
+                    }
+                }
                 if (why) return fail(why);
             }
             if (training) {
