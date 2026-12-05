@@ -177,7 +177,8 @@ const THIEVING_SKILL = 17;
 // fishing bait 313, feathers 314, vials 229, vials of water 227, eyes of newt 221 and bronze arrows 882.
 const EMPTY_SHOPS = `QUEST_SWEEP_EMPTY_SHOPS=${[...Array.from({ length: 13 }, (_, i) => 554 + i), 313, 314, 229, 227, 221, 882].join(',')}`;
 // A strict account has few coins early (85 after The Restless Ghost): its sweeps bank on this side of the Al Kharid toll.
-const STRICT_SWEEP_ENV = [EMPTY_SHOPS, 'QUEST_SWEEP_NO_TOLL_BANK=1'];
+// Its gather plans count every shop as empty (QUEST_SWEEP_STRICT_SOURCES): only an item with no strict source is bought.
+const STRICT_SWEEP_ENV = [EMPTY_SHOPS, 'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1'];
 const strictSweep = (quest: string, timeoutMs?: number): RouteSegment => {
   const seg = sweep(quest, timeoutMs);
   return { ...seg, args: [...seg.args, ...STRICT_SWEEP_ENV] };

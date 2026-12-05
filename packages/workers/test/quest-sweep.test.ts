@@ -1625,6 +1625,21 @@ test('QUEST_SWEEP_EMPTY_SHOPS lists the item ids that no shop sells; QUEST_SWEEP
  expect(emptyShopIds({}).size).toBe(0);
 });
 
+test('a strict sweep counts every shop as empty: a far spawn wins, and an item with no other source goes to the shops',async()=>{
+ const {gatherSeller,strictSources}=await import('../src/quest/sweep');
+ const seller=(id:number)=>id===1951||id===1933?30:Infinity;
+ expect(strictSources({QUEST_SWEEP_STRICT_SOURCES:'1'})).toBe(true);
+ expect(strictSources({})).toBe(false);
+ expect(gatherSeller(seller,{})).toBe(seller);
+ const at={x:3014,z:3210,level:0};
+ const spawns=(id:number)=>id===1951?[{x:3267,z:3371,level:0}]:[];
+ // Wydin's redberries are 30 tiles off and the spawn south-east of Varrock 253: the strict plan walks to the spawn.
+ expect(gatherPlan([{id:1951,count:1}],at,spawns,seller,()=>[]).still).toEqual([{id:1951,count:1}]);
+ const strict=gatherPlan([{id:1951,count:1},{id:1933,count:1}],at,spawns,gatherSeller(seller,{QUEST_SWEEP_STRICT_SOURCES:'1'}),()=>[]);
+ expect(strict.gathers).toEqual([{id:1951,count:1,how:'spawn'}]);
+ expect(strict.still).toEqual([{id:1933,count:1}]);
+});
+
 test('a walk refused for harm names the waypoint that a Protect from Melee retry walks to',async()=>{
  const {dangerRefusedLeg,PROTECT_MELEE}=await import('../src/quest/sweep');
  // hosted run 47476860291, all 3 seeds

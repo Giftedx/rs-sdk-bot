@@ -1116,6 +1116,13 @@ export function dangerRefusedLeg(detail: string | undefined): Tile | null {
 }
 // Protect from Melee: prayer index 14, level 43 (prayers.dbrow prayer_protect_from_melee).
 export const PROTECT_MELEE = { index: 14, level: 43 } as const;
+// QUEST_SWEEP_STRICT_SOURCES=1: the gather plan counts every shop as empty, so a spawn, kill, recipe, mine or NPC source
+// wins however far it is. Only an item with no such source goes to the shop plan. IrnBru's live logs found the rune,
+// vial, eye of newt, thread, feather and bait shelves empty in all 283 out-of-stock snapshots
+// (.practice/ironman-audit-2026-12/shop-stock.ts), and Aubury showed 0 runes though he adds one every 10 ticks.
+export const strictSources = (env: Record<string, string | undefined> = process.env) => env.QUEST_SWEEP_STRICT_SOURCES === '1';
+export const gatherSeller = (seller: (id: number) => number, env: Record<string, string | undefined> = process.env) =>
+    strictSources(env) ? () => Infinity : seller;
 export const emptyShopIds = (env: Record<string, string | undefined> = process.env): Set<number> =>
     new Set((env.QUEST_SWEEP_EMPTY_SHOPS ?? '').split(',').map((v) => v.trim()).filter((v) => /^\d+$/.test(v)).map(Number));
 export const catalogItem = (id: number) => loadItemsById().get(id);

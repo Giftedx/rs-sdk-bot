@@ -76,6 +76,7 @@ import {
     ikovExcessMeals,
     itemIdOf,
     emptyShopIds,
+    gatherSeller,
     noTollBank,
     behindKharidToll,
     jailerBowKit,
@@ -1011,7 +1012,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             console.log(
                 `QUEST_SWEEP_KIT ${JSON.stringify({ kit, mkit, bows: seen(BOWS), arrows: seen(ARROWS), bank: rows().length, pack: pack().length, worn: worn().length, ranged: skill('Ranged'), magic: skill('Magic'), attack: skill('Attack'), strength: skill('Strength') })}`,
             );
-            const gatherWith = (magic: number) => questGatherPlan(quest, p.missing, here(), sellerAt, undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'));
+            const gatherWith = (magic: number) => questGatherPlan(quest, p.missing, here(), gatherSeller(sellerAt), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'));
             let gather = gatherWith(mkit ? skill('Magic') : 1);
             // Kills take melee when the strike's runes would cost more coins than the account owns: Fire Strike for Demon
             // Slayer's 25 chicken bones asked 4,220 coins of runes of a strict account holding 621.
