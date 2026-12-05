@@ -220,9 +220,9 @@
       "requires": ["qp-free-early"],
       "xp": { "crafting": 96400, "thieving": 37500, "woodcutting": 50000, "cooking": 38125 },
       "lump": true,
-      "ticks": { "floor": 2650, "realistic": 3300 },
+      "ticks": { "floor": 2511, "realistic": 2703 },
       "evidence": "MEASURED",
-      "source": "research/quest-points-board.md (GobDip 119t, Hazeel 267t, Monk 328t, Murder 251t, Obs 451t + solo runs)",
+      "source": "quest benches from presets with every skill 99 (a lower bound for strict), hosted run 47447197255 on master, seeds 7/8/9: GobDip 89-90t, Hazeel 225-235t, Monk 202-206t, Sheep Herder 684-784t, Gertrude's Cat 215-257t, Pirate's Treasure 285-294t, Murder 168-181t, Observatory 392-398t, Black Knights' Fortress 251-258t; sum 2,511 best / 2,703 worst. The walks between the 9 quests and strict item gathering are not measured.",
       "coins": { "cost": 100, "gain": 10085, "source": "server quest scripts inv_add(inv, coins, N): quest_hazeelcult 2,000 + 5, quest_sheepherder 3,100 (Dr Orbon's 100-coin fee first), quest_hunt 30 + 450, quest_murder 2,000, quest_blackknight 2,500" }
     },
     {
