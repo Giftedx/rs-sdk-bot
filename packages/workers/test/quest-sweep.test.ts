@@ -1575,6 +1575,8 @@ test('westward over White Wolf Mountain a weak account takes the boats; a strong
  const fresh={skills:{attack:1,strength:1,defence:1,hitpoints:10}},strong={skills:{attack:90,strength:90,defence:90,hitpoints:82}};
  const draynor={x:3100,z:3258,level:0},falador={x:2945,z:3370,level:0},almera={x:2522,z:3494,level:0},ardougne={x:2655,z:3283,level:0};
  expect(westOfMountain(draynor,almera,fresh)).toBe(true);
+ // Protect from Melee does not open the pass: the walker's danger check refuses it at Prayer 47 too.
+ expect(westOfMountain(draynor,almera,{skills:{...fresh.skills,prayer:47}})).toBe(true);
  expect(westOfMountain(falador,ardougne,fresh)).toBe(true);
  expect(westOfMountain({x:2925,z:3487,level:0},almera,fresh)).toBe(true);  // Taverley
  expect(westOfMountain(draynor,almera,strong)).toBe(false);

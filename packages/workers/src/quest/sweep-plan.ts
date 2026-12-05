@@ -1,7 +1,7 @@
 // Pure planning helpers, tables, item catalogs, routing geometry, and bank/shop/skill-training calculators for quest sweep.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { deadlyTo, loadHunters } from '../../../core/src/danger';
+import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/danger';
 import { ARROWS, BOWS, BUCKET, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, gatherPlan, type Gather } from '../../../core/src/gather';
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
@@ -856,9 +856,14 @@ export const eastOfArdougne = (from: Tile, to: Tile, acct?: Pick<Account, 'skill
 // The other way: from Asgarnia or Misthalin to the coast west of White Wolf Mountain while its big wolves are deadly to
 // the account. A strict account at combat 3 walking from Draynor to Baxtorian Falls was refused at Falador: "route
 // danger to 2809,3441,0: Big Wolf 2840,3497 needs 0 heal of food (expected damage 116.8)" (hosted run 47475182638).
+// The walker's route danger check credits no prayer, so this test does not either: at Prayer 47 mountainClosed calls the
+// pass open while the walker refuses it at Falador (hosted run 47475928081).
+export const mountainUnwalkable = (acct: Pick<Account, 'skills'>, hunters = loadHunters()) =>
+    hunters.filter((h) => h.spawns.some((s) => s.x === BIG_WOLF.x && s.z === BIG_WOLF.z && s.level === BIG_WOLF.level))
+        .some((h) => deadly(h, combatLevel(acct.skills), acct.skills.hitpoints ?? 10));
 export const westOfMountain = (from: Tile, to: Tile, acct: Pick<Account, 'skills'>) =>
     from.level === 0 && from.z < 4000 && (from.z >= 3270 ? from.x >= 2880 : from.x >= 2950 && from.z >= 3180) &&
-    to.level === 0 && to.z >= 3270 && to.z < 4000 && to.x < 2860 && mountainClosed(acct);
+    to.level === 0 && to.z >= 3270 && to.z < 4000 && to.x < 2860 && mountainUnwalkable(acct);
 export const BOAT_FARES = 60;
 
 export type Buy = {
