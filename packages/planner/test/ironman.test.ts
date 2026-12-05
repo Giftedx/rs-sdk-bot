@@ -348,8 +348,8 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 235.86, realistic: 227.47, evidence: 'MEASURED' });
     expect(Math.round(100 / (1 / 310 + (460 / 310) * 562 / 822_421)) / 100).toBe(235.86);
     expect(Math.round(100 / (1 / 310 + (1556 / 915) * 566 / 822_421)) / 100).toBe(227.47);
-    // Thieving 60 to 99 on the strict route (932,265 XP): the knight worker with a strict account's food, stalls and bank
-    // trips, 2,082-2,163 worker ticks at seeds 7-9, against 722 XP/t on the Lv99 cold bench (PR #1757).
+    // Thieving 57 to 99 on the strict route (944,160 XP): the knight worker with a strict account's food, stalls and bank
+    // trips, 2,211-2,300 worker ticks at seeds 7-9, against 722 XP/t on the Lv99 cold bench (PR #1757).
     expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ evidence: 'MEASURED' });
     expect(byId.get('thieve-knights')!.train!.xpPerTick.realistic).toBeLessThan(500);
     // Banked zoo iron (6.365-6.382 t/ore), the Al Kharid furnace (5.307-5.435 t/smelt, half the smelts refine) and

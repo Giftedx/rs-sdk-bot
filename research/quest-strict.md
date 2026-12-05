@@ -82,8 +82,8 @@ step's ticks vary by seed (2,915-3,207 for the whole quest across the passing ru
 464-544 ticks. **Conditions:** route `ironman-strict`, segments 03-rimmington and 04-doric; the ores are 6 clay, 4
 copper and 4 iron mined with the carried bronze pickaxe. **Evidence:** hosted runs 47430541620 and 47440232308 (the
 second with the same segments as a separate route) both give ores 311/247/231 and walk and hand-in 233/232/233 ticks
-at seeds 7, 8, 9. **Gap:** the route starts after Witch's Potion; the 21-board order puts Doric's Quest after the Ardougne
-thieving rows, so the walk to Rimmington differs.
+at seeds 7, 8, 9. In the 21-board order Doric's Quest is the second row: 553-593 ticks from a new account (see the
+21-board order below).
 
 ## The finished live run against the plan
 
@@ -115,22 +115,30 @@ The strict qp-free-early chain above shows the same gap without the shops: 7,427
 
 ### The 21-board order from a new account
 
-Route `ironman-board-order` (`scripts/measure/route-cases.ts`) runs the plan's first nine rows in the order of
+Route `ironman-board-order` (`scripts/measure/route-cases.ts`) runs the plan's first 14 rows in the order of
 `bun packages/planner/src/ironman-cli.ts --mode=realistic --order`, each segment from the logout save of the one before.
-**Evidence:** hosted run 47479759822, seeds 7/8/9; the ticks are in each row's `strict` proof in
-`packages/planner/src/ironman-boards.json`.
+**Evidence:** hosted run 47501291522, seeds 7/8/9 (totals 20,495, 18,720 and 20,100 ticks); the ticks are in each row's
+`strict` proof in `packages/planner/src/ironman-boards.json`.
 
-| Row | Strict ticks | Kit bench or estimate |
+| Row | Strict ticks (seeds 7 / 8 / 9) | Earlier price |
 |---|---|---|
-| sheep-shearer | 584 / 585 / 584 | 465-478 |
-| restless-ghost | 570 / 570 / 570 | 554-570 |
-| waterfall | 2,052 / 2,054 / 2,015 | 1,003-1,080 |
-| fight-arena | 821 / 912 / 916 | 628-754 |
-| tree-gnome-village | 1,076 / 1,163 / 1,161 | 628-705 |
-| imp-catcher | 1,437 / 1,208 / 4,405 | 1,272-3,741 |
-| vampire-slayer | 919 / 923 / 911 | 310-338 |
-| fletch-10-unlock | 527 / 696 / 762 | 13 (Fletching XP only) |
-| dorics-quest | 414 / 426 / 420 | 464-544 |
+| restless-ghost | 523 / 523 / 532 | 554-570 (kit bench) |
+| dorics-quest | 570 / 593 / 553 | 464-544 (route `ironman-strict`) |
+| waterfall | 2,126 / 2,103 / 2,120 | 1,003-1,080 (kit bench) |
+| tree-gnome-village | 1,254 / 1,307 / 1,222 | 628-705 (kit bench) |
+| fight-arena | 796 / 864 / 960 | 628-754 (kit bench) |
+| imp-catcher | 3,826 / 1,858 / 3,829 | 1,272-3,741 (kit bench) |
+| vampire-slayer | 999 / 984 / 1,006 | 310-338 (kit bench) |
+| cooks-assistant | 471 / 470 / 471 | 394-401 (route `ironman-strict`) |
+| thieve-knights | 2,542 / 2,443 / 2,448 | 722 XP a tick (Lv99 cold bench) |
+| smith-15-unlock | 1,322 / 1,594 / 1,028 | 200-450 setup (estimate) |
+| knights-sword | 2,454 / 2,444 / 2,443 | 887-922 (kit bench) |
+| witchs-house | 1,055 / 1,002 / 1,003 | 432-480 (kit bench) |
+| fletch-10-unlock | 695 / 707 / 738 | 527-762 (the same row before thieve-knights) |
+| tourist-trap | 1,859 / 1,825 / 1,744 | 1,151-1,624 (Master Guide) |
+
+thieve-knights trains Thieving 57 (54,375 XP) to 99 in 2,211-2,300 worker ticks: 410-427 XP a tick with a strict
+account's baker's food, stalls and bank trips.
 
 What a strict account meets on this route, and what the route does about it:
 
@@ -140,12 +148,23 @@ What a strict account meets on this route, and what the route does about it:
   floor line). The sweep walks that leg with Protect from Melee on.
 - Glarial's tombstone refuses every weapon, tool, armour piece, rune, ball of wool, log and leather in the pack or worn.
   The route keeps the bronze axe and four balls of wool, so the Waterfall script drops and picks up all of them.
-- The Imp Catcher beads are random drops: 29, 26 and 91 kills on the three seeds.
-- Thieving at the knights can run out of baker's food. A knight and a guard dog then send the HP floor into its stop
-  (seed 8, 21k XP short of 99). `scripts/route/retry-safe-stop.ts` starts the worker again.
+- The Imp Catcher beads are random drops, so imp-catcher spans 1,858 to 3,829 ticks across the seeds.
+- Thieving at the knights can run out of baker's food. A knight and a guard dog then send the HP floor into its stop.
+  `scripts/route/retry-safe-stop.ts` starts the worker again.
+- The Knight's Sword needs two iron bars and a redberry pie that no shop sells. smith-15-unlock smelts the bars (an
+  iron smelt fails half the time, so its ticks vary most), and the sweep bakes the pie from Wydin's flour, redberries
+  and the palace kitchen.
+- The prayer altar search gives each altar a share of its budget: a far altar that ranked first spent the whole
+  budget, and tree-gnome-village failed "no reachable safe prayer altar" (`packages/core/src/altar-catalog.ts`).
+- The Tourist Trap's Rowdy Guards (huntmode=cowardly, huntrange=1) attack a player within 1 tile. Three wander by the
+  path from the camp gate to the slave and six stand in the mine, and each swing closes the player's dialog
+  (npc_combat_melee.rs2:36). A camp or mine step ends when one attacks; the script kills it unarmed and tries again.
+- The Tourist Trap rolls skills that take items or Hitpoints on a fail. The dart takes 10 feathers a try and passes 85 of
+  256 at Fletching 13, so the sweep packs 100 feathers (`rollQuestPack`). Each mine cart passes 101 of 256 at Agility 1,
+  so the script gives each cart 12 tries.
 
-**Gap:** 54 of the plan's foreground rows have no strict route chain. The next row, knights-sword, needs a redberry
-pie and two iron bars that no shop sells, and the sweep has no cooking, mining or smelting source for them. Rows
-priced from kit benches (qp-early-xp, qp-mid-skilling, qp-frem-ikov-misc, regicide and others) are lower bounds.
-Regicide's script casts three teleports (`scripts/generated/quest-regicide.ts`), which need law runes the strict
-account does not have at that step.
+**Gap:** 50 of the plan's steps have no strict route chain; the next rows are grand-tree, monkey-madness,
+merlins-crystal, holy-grail and dragon-slayer. Rows priced from kit benches (qp-early-xp, qp-mid-skilling,
+qp-frem-ikov-misc, regicide and others) are lower bounds. smith-15-unlock's train rate is an estimate: its strict
+ticks are measured, and its setup holds the rest. Regicide's script casts three teleports
+(`scripts/generated/quest-regicide.ts`), which need law runes the strict account does not have at that step.
