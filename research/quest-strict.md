@@ -113,7 +113,39 @@ for players in `playerLoop`). **Evidence:** the `LEDGER ticks=` lines of `.pract
 The strict qp-free-early chain above shows the same gap without the shops: 7,427-7,586 strict ticks against
 2,903-2,988 for the kit benches.
 
-**Gap:** 59 of the plan's 65 foreground rows have no strict route chain, and route `ironman-board-order` has 3 segments
-in an older order (Cook's Assistant, The Restless Ghost, Imp Catcher). The plan's quest rows priced from kit benches
-(qp-early-xp, qp-mid-skilling, qp-frem-ikov-misc, regicide and others) are lower bounds. Regicide's script casts three
-teleports (`scripts/generated/quest-regicide.ts`), which need law runes the strict account does not have at that step.
+### The 21-board order from a new account
+
+Route `ironman-board-order` (`scripts/measure/route-cases.ts`) runs the plan's first nine rows in the order of
+`bun packages/planner/src/ironman-cli.ts --mode=realistic --order`, each segment from the logout save of the one before.
+**Evidence:** hosted run 47479759822, seeds 7/8/9; the ticks are in each row's `strict` proof in
+`packages/planner/src/ironman-boards.json`.
+
+| Row | Strict ticks | Kit bench or estimate |
+|---|---|---|
+| sheep-shearer | 584 / 585 / 584 | 465-478 |
+| restless-ghost | 570 / 570 / 570 | 554-570 |
+| waterfall | 2,052 / 2,054 / 2,015 | 1,003-1,080 |
+| fight-arena | 821 / 912 / 916 | 628-754 |
+| tree-gnome-village | 1,076 / 1,163 / 1,161 | 628-705 |
+| imp-catcher | 1,437 / 1,208 / 4,405 | 1,272-3,741 |
+| vampire-slayer | 919 / 923 / 911 | 310-338 |
+| fletch-10-unlock | 527 / 696 / 762 | 13 (Fletching XP only) |
+| dorics-quest | 414 / 426 / 420 | 464-544 |
+
+What a strict account meets on this route, and what the route does about it:
+
+- White Wolf Mountain refuses a 10-Hitpoints account. The sweep takes the Port Sarim-Karamja-Brimhaven-Ardougne
+  boats (60 coins), so Waterfall keeps one rope and the bank stop stays outside the Al Kharid toll.
+- The East Ardougne guard dogs refuse the walk north of the dock even with food (maximum Hitpoints at or under the
+  floor line). The sweep walks that leg with Protect from Melee on.
+- Glarial's tombstone refuses every weapon, tool, armour piece, rune, ball of wool, log and leather in the pack or worn.
+  The route keeps the bronze axe and four balls of wool, so the Waterfall script drops and picks up all of them.
+- The Imp Catcher beads are random drops: 29, 26 and 91 kills on the three seeds.
+- Thieving at the knights can run out of baker's food. A knight and a guard dog then send the HP floor into its stop
+  (seed 8, 21k XP short of 99). `scripts/route/retry-safe-stop.ts` starts the worker again.
+
+**Gap:** 54 of the plan's foreground rows have no strict route chain. The next row, knights-sword, needs a redberry
+pie and two iron bars that no shop sells, and the sweep has no cooking, mining or smelting source for them. Rows
+priced from kit benches (qp-early-xp, qp-mid-skilling, qp-frem-ikov-misc, regicide and others) are lower bounds.
+Regicide's script casts three teleports (`scripts/generated/quest-regicide.ts`), which need law runes the strict
+account does not have at that step.

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, waterfallPreRaftMissing } from './waterfall';
+import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, waterfallPreRaftMissing, tombBanned } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 function runeDropFixture(mode: 'moving' | 'missing-credit' | 'occupied' | 'neighbour' | 'unstable' = 'moving') {
     let tick = 0;
@@ -149,4 +149,13 @@ test('waterfallPreRaftMissing blocks empty or partial rune/rope inventories befo
     expect(waterfallPreRaftMissing([])).toEqual(['rope(954)x1', 'air(556)x6', 'earth(557)x6', 'water(555)x6']);
     expect(waterfallPreRaftMissing([{ id: 954, count: 1 }, { id: 556, count: 6 }, { id: 557, count: 5 }, { id: 555, count: 6 }])).toEqual(['earth(557)x6']);
     expect(waterfallPreRaftMissing([{ id: 954, count: 1 }, { id: 556, count: 6 }, { id: 557, count: 6 }, { id: 555, count: 6 }])).toEqual([]);
+});
+
+test("Glarial's tombstone refuses weapons, tools, armour, arrows and runes; quest items and food pass", () => {
+    for (const name of ['Bronze axe', 'Bronze pickaxe', 'Bronze dagger', 'Bronze sword', 'Wooden shield', 'Shortbow', 'Bronze arrows', 'Air rune', 'Body rune', 'Knife', 'Arrow shaft', 'Bow string', 'Leather gloves', 'Staff of air', 'Ball of wool', 'Needle', 'Thread', 'Leather', 'Logs', 'Willow logs', 'Clue scroll']) {
+        expect(tombBanned(name)).toBe(true);
+    }
+    for (const name of ["Glarial's pebble", "Glarial's amulet", 'Rope', 'Lobster', 'Shears', 'Bowl', 'Coins', 'Ghostspeak amulet', 'Book on baxtorian', undefined]) {
+        expect(tombBanned(name)).toBe(false);
+    }
 });

@@ -24,6 +24,8 @@ import {
     COINS,
     countItems,
     eastOfArdougne,
+    westOfMountain,
+    dangerRefusedLeg,
     eastOfPass,
     ELENA_HOUSE,
     extractSpellRunes,
@@ -46,6 +48,7 @@ import {
     OBSERVATORY_FROM_ARDOUGNE,
     prayerShort,
     prayerWanted,
+    PROTECT_MELEE,
     fireQuestMelee,
     questScriptId,
     RAW_ANCHOVIES,
@@ -962,11 +965,27 @@ async function walkFarLegs(
 ): Promise<Walked> {
     const stopped = () => signal?.aborted === true;
     if (stopped()) return STOPPED;
-    const router = async (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> =>
-        stopped() ? STOPPED : routerOverride ? routerOverride(t) : goTo(s, world, t, accountOf(s), { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal, ...(precomputedPlan ? { precomputedPlan } : {}) });
+    const go = (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> =>
+        goTo(s, world, t, accountOf(s), { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal, ...(precomputedPlan ? { precomputedPlan } : {}) });
+    const router = async (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> => {
+        if (stopped()) return STOPPED;
+        if (routerOverride) return routerOverride(t);
+        let r = await go(t, precomputedPlan);
+        for (let i = 0; i < 3 && !r.ok && !stopped(); i++) {
+            if (!(await prayPastRefusal(s, world, r, signal))) break;
+            r = await go(t);
+        }
+        return r;
+    };
     const acct = accountOf(s);
     const curPos = atTile(s);
     const straight = cheb(curPos, to);
+    // Before any planned walk: the plan crosses White Wolf Mountain, and goTo refuses it only at the foot of the pass.
+    if (!routerOverride && westOfMountain(curPos, to, acct)) {
+        const r = await crossWest(s, world, signal);
+        if (!r.ok) return r;
+        return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride);
+    }
     if (curPos.level !== 0 && to.level === 0 && !crossesWilderness(curPos, to)) {
         const plan = await sweepPlan(world, curPos, to, acct);
         if (plan) return router(to, { from: curPos, to, plan });
@@ -1009,6 +1028,32 @@ async function walkFarLegs(
     return !under && to.level === 0 && atTile(s).level === 0 && cheb(atTile(s), to) > 30 ? ground(to) : router(to);
 }
 
+// A walk leg that the harm check refused: if the account can pray Protect from Melee, walk to the refused waypoint
+// with it on (danger/exposure.ts stateWalkProfile credits an active Protect from Melee against melee hunters), then
+// turn it off. The prayer drains a point every few ticks (prayer.rs2 prayer_drain timer, 5 ticks), so it stays on only
+// for that leg. A 10-Hitpoints account is refused near the East Ardougne guard dogs with no amount of food (walkVerdict:
+// maximum Hitpoints at or under the floor line; hosted run 47476860291). True when the account reached the waypoint.
+async function prayPastRefusal(s: Session, world: World, refused: Walked, signal?: AbortSignal): Promise<boolean> {
+    const leg = refused.ok ? null : dangerRefusedLeg(refused.detail);
+    const acct = accountOf(s);
+    const prayers = s.sdk.getState()?.prayers;
+    if (!leg || (acct.baseSkills?.prayer ?? acct.skills.prayer ?? 1) < PROTECT_MELEE.level || (prayers?.prayerPoints ?? 0) < 1) return false;
+    const on = () => s.sdk.getState()?.prayers?.activePrayers?.[PROTECT_MELEE.index] === true;
+    const protect = async (want: boolean): Promise<boolean> => {
+        if (on() === want) return true;
+        await s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE.index, reason: 'quest sweep walk protection' });
+        return waitUntil(s, () => on() === want, { timeoutTicks: 4 });
+    };
+    if (!(await protect(true))) return false;
+    try {
+        const r = await goTo(s, world, leg, accountOf(s), { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal });
+        console.log(`QUEST_SWEEP_PRAYED_LEG ${JSON.stringify({ to: leg, ok: r.ok, points: s.sdk.getState()?.prayers?.prayerPoints ?? 0, ...(r.ok ? {} : { detail: r.detail }) })}`);
+        return r.ok;
+    } finally {
+        await protect(false);
+    }
+}
+
 async function crossEast(s: Session, world: World, to: Tile, signal?: AbortSignal): Promise<Walked> {
     if (countItems(s.sdk.getState()?.inventory ?? [], COINS) < BOAT_FARES) {
         return { ok: false, reason: 'precondition', detail: `missing 995:${BOAT_FARES} for safe boat route` };
@@ -1042,6 +1087,43 @@ async function crossEast(s: Session, world: World, to: Tile, signal?: AbortSigna
         if (!r.ok) return r;
     }
     return cheb(to, SARIM_LANDING) <= 60 || TAVERLEY_SIDE(to) ? { ok: true } : corridor(SARIM_NORTH);
+}
+
+// The mirror of crossEast (westOfMountain): Port Sarim to Musa Point, across Karamja on foot, Brimhaven to Ardougne. The
+// Clock Tower entry takes the same boats (reachStart).
+async function crossWest(s: Session, world: World, signal?: AbortSignal): Promise<Walked> {
+    if (countItems(s.sdk.getState()?.inventory ?? [], COINS) < BOAT_FARES) {
+        return { ok: false, reason: 'precondition', detail: `missing 995:${BOAT_FARES} for safe boat route` };
+    }
+    const walk = async (to: Tile): Promise<Walked> =>
+        signal?.aborted ? STOPPED : goTo(s, world, to, accountOf(s), { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal });
+    const corridor = async (points: readonly Pt[]): Promise<Walked> => {
+        if (signal?.aborted) return STOPPED;
+        const r = await walkCorridor(await sessionWalker(s), points, (d, pts) => walkPath(d, pts, { signal }));
+        return r.ok ? { ok: true } : { ok: false, reason: 'corridor', detail: `corridor walk failed to ${points[points.length - 1]!.join(',')} at ${JSON.stringify(r.at)}` };
+    };
+    const sail = async (id: string): Promise<Walked> => {
+        const t = loadTravel().find((t) => t.id === id);
+        if (!t?.from) return { ok: false, reason: 'precondition', detail: `safe boat route unavailable: ${id}` };
+        const q = s.sdk.getState()?.player;
+        if (!q || q.level !== t.from.level || Math.max(Math.abs(q.worldX - t.from.x), Math.abs(q.worldZ - t.from.z)) > 8) {
+            const w = await walk(t.from);
+            if (!w.ok) return w;
+        }
+        const r = await walkRoute(s, [{ kind: 'travel', travel: t, at: t.from, to: t.to }], { maxRetriesPerLeg: 1, legTimeoutTicks: 150 });
+        if (!r.ok) return { ok: false, reason: r.reason, detail: `safe boat route failed: ${r.detail}` };
+        console.log(`QUEST_SWEEP_BOAT ${JSON.stringify({ id, coins: t.coins })}`);
+        return { ok: true };
+    };
+    for (const leg of [
+        () => sail('npc:captain_tobias:karamja-musa-point@3028,3216'),
+        () => corridor([...KARAMJA].reverse().concat([[2772, 3231, 2]])),
+        () => sail('npc:customs_officer:ardougne@2772,3231'),
+    ]) {
+        const r = await leg();
+        if (!r.ok) return r;
+    }
+    return { ok: true };
 }
 
 export async function reachStart(

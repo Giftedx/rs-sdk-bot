@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { cacheKey, parseLedgers } from './route-chain';
-import { ROUTES, routeCases, segmentKey } from './route-cases';
+import { ROUTES, routeCases, segmentKey, THIEVE_KNIGHTS_SEGMENT } from './route-cases';
 import { firstDifference, normalizeNames } from './trace-diff';
+import { safeStop } from '../route/retry-safe-stop';
 
 describe('route chain', () => {
   test('sums the LEDGER lines of every session of a worker log', () => {
@@ -40,5 +41,22 @@ describe('trace diff', () => {
     expect(firstDifference(['t=1 a', 't=2 b'], ['t=1 a', 't=2 b'])).toBeNull();
     expect(firstDifference(['t=1 a', 't=10 b'], ['t=1 a', 't=11 b'])).toEqual({ index: 1, tickA: 10, tickB: 11 });
     expect(firstDifference(['n=0 t=0 x'], ['n=0 t=0 x', 'n=1 t=1 y'])).toEqual({ index: 1, tickA: NaN, tickB: 1 });
+  });
+
+  test('the knight segment of ironman-board-order passes only a save at Thieving 99', () => {
+    const seg = THIEVE_KNIGHTS_SEGMENT;
+    const save = (thieving: number) => ({ version: 1, position: { x: 0, z: 0, level: 0 }, vars: {}, inventories: {},
+      skills: Array.from({ length: 21 }, (_, index) => ({ index, rawExperience: 0, xp: 0, level: index === 17 ? thieving : 1 })) });
+    expect(() => seg.checkSaves!(save(57), save(99), '')).not.toThrow();
+    expect(() => seg.checkSaves!(save(57), save(84), '')).toThrow(/Thieving 84, not 99/);
+    expect(seg.script).toBe('scripts/route/retry-safe-stop.ts');
+  });
+
+  test('retry-safe-stop runs a worker again only after a stop it lived through', () => {
+    // hosted run 47478796769, seed 8: the HP floor's stop with no food left
+    expect(safeStop('RESULT fail stopped ticks=2677 picks=542 fails=104 hpMin=17 died=false banked=700')).toBe(true);
+    expect(safeStop('RESULT fail stopped ticks=2677 died=true banked=700')).toBe(false);
+    expect(safeStop('RESULT fail no food (frail: 10 Hitpoints) died=false x')).toBe(false);
+    expect(safeStop('RESULT ok ticks=2204')).toBe(false);
   });
 });

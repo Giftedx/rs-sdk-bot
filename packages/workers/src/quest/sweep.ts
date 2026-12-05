@@ -75,6 +75,9 @@ import {
     heckelDustNeed,
     ikovExcessMeals,
     itemIdOf,
+    emptyShopIds,
+    noTollBank,
+    behindKharidToll,
     jailerBowKit,
     keepsItem,
     lightPlan,
@@ -533,7 +536,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     if (quest === 'hero' || quest === 'heroes') {
         throw Error('Heroes requires the explicit owned pair CLI quest-hero-owned.ts or runHeroesPair(original sessions, validated order); no single-actor partner login');
     }
-    const scriptPath = scriptRelPath('scripts', 'generated', `quest-${quest}.ts`);
+    // Waterfall's script has no quest- prefix (packages/workers/src/quest/modes.ts QUEST_SCRIPT_ALIAS).
+    const scriptPath = scriptRelPath('scripts', 'generated', quest === 'waterfall' ? 'waterfall.ts' : `quest-${quest}.ts`);
     if (!existsSync(scriptPath)) throw Error(`quest sweep: no script ${scriptPath}`);
     const script = pathToFileURL(scriptPath).href;
     const preset = presetFor(quest);
@@ -832,7 +836,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 let result: { ok: boolean; reason?: string; detail?: string; ticks?: number } = { ok: false, reason: 'precondition', detail: 'no bank tried', ticks: 0 };
                 const tried = new Set<string>();
                 for (let attempt = 0; attempt < 4; attempt++) {
-                    const bank = nearestBanks(here(), accountOf(s), bankTravel).find((b) => !tried.has(`${b.x},${b.z},${b.level}`));
+                    const bank = nearestBanks(here(), accountOf(s), bankTravel).find((b) => !tried.has(`${b.x},${b.z},${b.level}`) && !(noTollBank() && behindKharidToll(b) && !behindKharidToll(here())));
                     if (!bank) break;
                     tried.add(`${bank.x},${bank.z},${bank.level}`);
                     console.log(`QUEST_SWEEP_BANK ${JSON.stringify({ from: here(), to: bank })}`);
@@ -990,8 +994,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             if (held.length) console.log(`QUEST_SWEEP_HELD ${JSON.stringify({ held, missing: heldMissing(), banked: heldMissing().filter((id) => countItems(rows(), id) > 0) })}`);
             if (seekGhostSkull && retainedGhostBankSkull(ghostState(), pack(), s.sdk.getEquipment(), rows())) p.withdraw.push({ id: 553, count: 1 });
+            const empty = emptyShopIds();
             const ranked = (d: string, at: Tile) =>
-                sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s)).map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile }));
+                empty.has(itemIdOf(d) ?? -1) ? [] : sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s)).map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile }));
             const shops = (items: readonly Item[]) => shopPlan(items, here(), catalogItem, (d, at) => ranked(d, at)[0] ?? null, ranked);
             const sellerAt = (id: number) => {
                 const it = catalogItem(id);

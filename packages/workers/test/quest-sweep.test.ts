@@ -106,6 +106,22 @@ test('Nature Spirit does without the wolfbane dagger 2952; another quest still n
  expect([...needs(presetFor('scorpion'),false,'scorpion')]).toEqual([...needs(presetFor('scorpion'),false,'')]);
 });
 
+test('Waterfall requires its pillar runes and no coins; the lobsters stay optional food',()=>{
+ const base=needs(presetFor('waterfall'),false,'waterfall');
+ expect(base.get(556)).toBe(6);
+ expect(base.get(557)).toBe(6);
+ expect(base.get(555)).toBe(6);
+ expect(base.get(954)).toBe(1);
+ expect(base.has(995)).toBe(false);
+ expect(base.has(379)).toBe(false);
+ expect(needs(presetFor('waterfall'),true,'waterfall').get(379)).toBeGreaterThan(0);
+});
+
+test('Fight Arena takes the 5 coins of the Khali brew, not the preset\'s 20',()=>{
+ expect(presetFor('arena').coins).toBe(5);
+ expect(needs(presetFor('arena'),false,'arena').get(995)).toBe(5);
+});
+
 test('Family Crest stages its 2 antipoisons 2446; another quest leaves 2446 out',()=>{
  const preset=presetFor('crest');
  expect((preset.inventory??[]).filter(i=>i.id===2446).length).toBe(2);
@@ -1557,6 +1573,45 @@ test('a Taverley-side target is east of Ardougne for an account the Big Wolf wou
  expect(eastOfArdougne(catherby,varrock)).toBe(false);
  expect(fares(ardougne,[kaqemeex],monty)).toBe(BOAT_FARES);
  expect(fares(ardougne,[kaqemeex],strong)).toBe(0);
+});
+
+test('westward over White Wolf Mountain a weak account takes the boats; a strong one, Karamja and Falador-to-Falador do not',async()=>{
+ const {westOfMountain,fares,BOAT_FARES}=await import('../src/quest/sweep');
+ const fresh={skills:{attack:1,strength:1,defence:1,hitpoints:10}},strong={skills:{attack:90,strength:90,defence:90,hitpoints:82}};
+ const draynor={x:3100,z:3258,level:0},falador={x:2945,z:3370,level:0},almera={x:2522,z:3494,level:0},ardougne={x:2655,z:3283,level:0};
+ expect(westOfMountain(draynor,almera,fresh)).toBe(true);
+ // Protect from Melee does not open the pass: the walker's danger check refuses it at Prayer 47 too.
+ expect(westOfMountain(draynor,almera,{skills:{...fresh.skills,prayer:47}})).toBe(true);
+ expect(westOfMountain(falador,ardougne,fresh)).toBe(true);
+ expect(westOfMountain({x:2925,z:3487,level:0},almera,fresh)).toBe(true);  // Taverley
+ expect(westOfMountain(draynor,almera,strong)).toBe(false);
+ expect(westOfMountain(draynor,{x:2655,z:3150,level:0},fresh)).toBe(false); // south of the boats' landing
+ expect(westOfMountain({x:2954,z:3147,level:0},almera,fresh)).toBe(false);   // Musa Point, Karamja
+ expect(westOfMountain(draynor,{x:2946,z:3368,level:0},fresh)).toBe(false);  // Falador bank
+ expect(westOfMountain({x:3100,z:9700,level:0},almera,fresh)).toBe(false);  // underground
+ expect(fares(draynor,[almera],fresh)).toBe(BOAT_FARES);
+ expect(fares(draynor,[almera],strong)).toBe(0);
+});
+
+test('QUEST_SWEEP_EMPTY_SHOPS lists the item ids that no shop sells; QUEST_SWEEP_NO_TOLL_BANK keeps banks this side of the toll',async()=>{
+ const {emptyShopIds,noTollBank,behindKharidToll}=await import('../src/quest/sweep');
+ expect(noTollBank({QUEST_SWEEP_NO_TOLL_BANK:'1'})).toBe(true);
+ expect(noTollBank({})).toBe(false);
+ expect(behindKharidToll({x:3269,z:3166,level:0})).toBe(true);  // Al Kharid bank
+ expect(behindKharidToll({x:3248,z:3193,level:0})).toBe(false); // the Ghost's end, east of Lumbridge
+ expect(behindKharidToll({x:3253,z:3420,level:0})).toBe(false); // Varrock east bank
+ expect([...emptyShopIds({QUEST_SWEEP_EMPTY_SHOPS:'556, 557,x,,314'})]).toEqual([556,557,314]);
+ expect(emptyShopIds({}).size).toBe(0);
+});
+
+test('a walk refused for harm names the waypoint that a Protect from Melee retry walks to',async()=>{
+ const {dangerRefusedLeg,PROTECT_MELEE}=await import('../src/quest/sweep');
+ // hosted run 47476860291, all 3 seeds
+ const detail='far walk to 2618,3332,0: walk danger from 2683,3271,0: route danger to 2618,3332,0: Guard dog 2646,3325 needs 0 heal of food (expected damage 0.3)';
+ expect(dangerRefusedLeg(detail)).toEqual({x:2618,z:3332,level:0});
+ expect(dangerRefusedLeg('no route to 2618,3332,0')).toBeNull();
+ expect(dangerRefusedLeg(undefined)).toBeNull();
+ expect(PROTECT_MELEE).toEqual({index:14,level:43});
 });
 
 test('the edible part of a preset\'s needs is reserved for the eaters',async()=>{

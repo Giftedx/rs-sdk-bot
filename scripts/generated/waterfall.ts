@@ -68,6 +68,14 @@ const WATERFALL_PRE_RAFT_REQS: readonly { id: number; label: string; count: numb
     { id: ITEM.water, label: 'water(555)x6', count: 6 },
 ];
 
+// Items that Glarial's tombstone refuses (quest_waterfall.rs2 waterfall_can_enter_glarials_tomb: gloves, staves,
+// helmets, bodies, legs, shields, capes, every weapon category, arrows, runes, headless arrows, arrow shafts, bow strings,
+// knives, balls of wool, needles, thread, leathers, logs, unstrung bows, clues, caskets and cannon parts, in the pack or
+// worn), by name, since the item data has no category. A strict account keeps its bronze axe and the 4 balls of wool
+// from Sheep Shearer in the pack (hosted runs 47477392843 and 47478051881: "But nothing happens." at the tombstone).
+const TOMB_BANNED = /\b(gloves|gauntlets|vambraces|staff|wand|helm|coif|hat|platebody|chainbody|body|platelegs|plateskirt|chaps|shield|kiteshield|cape|sword|scimitar|longsword|dagger|mace|warhammer|battleaxe|axe|pickaxe|crossbow|javelin|spear|halberd|claws|scythe|bow|shortbow|longbow|darts?|knife|knives|arrows?|bolts|rune|shaft|string|wool|needle|thread|leather|logs|clue|casket|cannon)\b/i;
+export const tombBanned = (name: string | undefined) => !!name && TOMB_BANNED.test(name);
+
 export function waterfallPreRaftMissing(inv: readonly { id: number; count?: number }[]): string[] {
     const counts = new Map<number, number>();
     for (const item of inv) {
@@ -242,8 +250,13 @@ if (RESUME_HUDON && !MIGHTY) throw new Error('WF_RESUME_HUDON requires WF_MIGHTY
 const CAP = opts.cap ?? 4000;
 const FOOD = opts.food ?? waterfallFood(process.env.WF_FOOD ?? 'lobster', process.env.WF_EAT_AT ? Number(process.env.WF_EAT_AT) : undefined, Number(process.env.WF_FOOD_COUNT ?? 16));
 let s: Session;
+// quest-sweep stages the kit in its own login and offers that session (packages/workers/src/quest/sweep-travel.ts handOver).
+const handoff = globalThis as { QUEST_SESSION?: Session; QUEST_SESSION_TAKEN?: () => void };
 if (opts.session) {
     s = opts.session;
+} else if (handoff.QUEST_SESSION) {
+    s = handoff.QUEST_SESSION;
+    handoff.QUEST_SESSION_TAKEN?.();
 } else {
     if (!process.argv[2] || /^(haggis|main)$/i.test(process.argv[2])) throw new Error('explicit non-reserved Waterfall account required');
     s = await openBot(process.argv[2]!);
@@ -743,7 +756,10 @@ try {
             await walk('maze out', [[2557, 3444, 2]]);
         }
         // All three stacks in one tick (the server takes 5 inputs per tick); bot.dropItem cost about 15 idle ticks here.
-        const tombHoldIds = [...new Set([...RUNES, ...(opts.tombHoldIds ?? [])])];
+        for (const w of [...s.sdk.getEquipment()].filter(e => tombBanned(e.name))) {
+            if (!(await s.bot.unequipItem(w)).success) await fail(`cannot take off ${w.name} for the tomb`);
+        }
+        const tombHoldIds = [...new Set([...RUNES, ...(opts.tombHoldIds ?? []), ...inv().filter(x => tombBanned(x.name)).map(x => x.id)])];
         const tombTargetCount = new Map(tombHoldIds.map(id => [id, RUNES.includes(id) ? 6 : Math.max(1, cnt(id))]));
         const runeDrop = MIGHTY ? await dropWaterfallRunes(s, () => died || T() > CAP) : { x: pos()?.worldX, z: pos()?.worldZ };
         if (!MIGHTY) for (let i = 0; i < 4 && tombHoldIds.some(has); i++) {
@@ -951,3 +967,6 @@ try {
 
 }
 if (import.meta.main) await runWaterfall();
+// From quest-sweep: Protect from Melee in the dungeons (the strict account has no lobsters), and the barrel out of the
+// falls so the next quest starts on the river bank (2527,3413), not in Baxtorian's chamber.
+else if ((globalThis as { QUEST_SESSION?: Session }).QUEST_SESSION) await runWaterfall({ exitFalls: true, protectMelee: true });

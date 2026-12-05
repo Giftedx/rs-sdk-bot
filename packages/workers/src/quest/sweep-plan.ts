@@ -1,7 +1,7 @@
 // Pure planning helpers, tables, item catalogs, routing geometry, and bank/shop/skill-training calculators for quest sweep.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { deadlyTo, loadHunters } from '../../../core/src/danger';
+import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/danger';
 import { ARROWS, BOWS, BUCKET, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, gatherPlan, type Gather } from '../../../core/src/gather';
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
@@ -42,6 +42,15 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         position: { x: p.position.x, z: p.position.z, level: p.position.level ?? 0 },
         ...(inventory ? { inventory } : {}),
         ...(quest === 'totem' ? { coins: 90, inventory: [...(p.inventory ?? []), { id: 1891, count: 8 }, { id: 1893, count: 1 }, { id: 1895, count: 2 }] } : {}),
+        // The Waterfall script spends no coins (scripts/generated/waterfall.ts WATERFALL_PRE_RAFT_REQS: a rope and six
+        // air, earth and water runes), and a strict account has 85 coins at this step of the 21-board order. One rope:
+        // the rock and the tree keep it (quest_waterfall.rs2:214-259 has no inv_del), and Ned sells each for 15 coins.
+        ...(quest === 'waterfall'
+            ? { coins: 0, inventory: (inventory ?? []).filter((i, n, all) => i.id !== 954 || all.findIndex((j) => j.id === 954) === n) }
+            : {}),
+        // Fight Arena spends coins only on the Khali brew, 5 coins (khazard_barman.rs2:31-36); the preset's 20 left a
+        // strict account with 10 coins sent to a coin spawn (hosted run 47478349800).
+        ...(quest === 'arena' ? { coins: 5 } : {}),
     };
 }
 
@@ -50,8 +59,10 @@ export const COINS = 995;
 // herogloves-owned: the fire and air runes are the Fire Blasts at the Ice Queen, and the law rune with 5 air is the Camelot
 // Teleport out of the lair. death: Tenzing requires 10 bread and 10 trout. crest: Caleb requires the cooked fish and Chronozon
 // plus teleports require the blast and teleport runes. magearena/tbwt/hero: combat and teleport runes required by the scripts.
+// waterfall: one air, earth and water rune on each of the six pillars (waterfall_pillars.rs2).
 export const QUEST_ITEMS_AMONG_FOOD: Record<string, number[]> = {
     merlin: [2309],
+    waterfall: [555, 556, 557],
     'herogloves-owned': [554, 556, 563],
     death: [2309, 333],
     crest: [373, 365, 361, 329, 554, 555, 556, 557, 563],
@@ -848,6 +859,17 @@ export const eastOfArdougne = (from: Tile, to: Tile, acct?: Pick<Account, 'skill
     from.z >= 3270 &&
     (from.x < 2800 || (from.x < 2860 && !!acct && mountainClosed(acct))) &&
     (to.x >= 2950 || (!!acct && TAVERLEY_SIDE(to) && mountainClosed(acct)));
+// The other way: from Asgarnia or Misthalin to the coast west of White Wolf Mountain while its big wolves are deadly to
+// the account. A strict account at combat 3 walking from Draynor to Baxtorian Falls was refused at Falador: "route
+// danger to 2809,3441,0: Big Wolf 2840,3497 needs 0 heal of food (expected damage 116.8)" (hosted run 47475182638).
+// The walker's route danger check credits no prayer, so this test does not either: at Prayer 47 mountainClosed calls the
+// pass open while the walker refuses it at Falador (hosted run 47475928081).
+export const mountainUnwalkable = (acct: Pick<Account, 'skills'>, hunters = loadHunters()) =>
+    hunters.filter((h) => h.spawns.some((s) => s.x === BIG_WOLF.x && s.z === BIG_WOLF.z && s.level === BIG_WOLF.level))
+        .some((h) => deadly(h, combatLevel(acct.skills), acct.skills.hitpoints ?? 10));
+export const westOfMountain = (from: Tile, to: Tile, acct: Pick<Account, 'skills'>) =>
+    from.level === 0 && from.z < 4000 && (from.z >= 3270 ? from.x >= 2880 : from.x >= 2950 && from.z >= 3180) &&
+    to.level === 0 && to.z >= 3270 && to.z < 4000 && to.x < 2860 && mountainUnwalkable(acct);
 export const BOAT_FARES = 60;
 
 export type Buy = {
@@ -883,7 +905,7 @@ export const teleportWalkFare = (quest: string, magic: number, laws: number): nu
 };
 
 export const fares = (from: Tile, targets: readonly Tile[], acct?: Pick<Account, 'skills'>, scorpionBuys: readonly Buy[] = []) =>
-    (targets.some((t) => eastOfArdougne(from, t, acct)) ? BOAT_FARES : 0) +
+    (targets.some((t) => eastOfArdougne(from, t, acct) || (!!acct && westOfMountain(from, t, acct))) ? BOAT_FARES : 0) +
     (scorpionBuys.some((b) => scorpionCureJourney(from, b)) ? BOAT_FARES : 0);
 
 export const SARIM_LANDING: Tile = { x: 3029, z: 3217, level: 0 };
@@ -1076,6 +1098,26 @@ function loadItemsByDebug(): Map<string, number> {
 }
 
 export const itemIdOf = (debugname: string) => loadItemsByDebug().get(debugname);
+
+// QUEST_SWEEP_EMPTY_SHOPS=<id,...>: no shop sells these items. Other bot farms buy out the live world's rune, arrow,
+// feather, vial and eye of newt shelves (the Ironman planner prices them as empty), so the strict route sets the list;
+// the gather plan then takes a spawn, kill or recipe, and an item with no other source fails the sweep as missing.
+// Al Kharid inside its toll gate (3268,3227; 10 coins a crossing from the Lumbridge side).
+export const behindKharidToll = (t: Tile) => t.level === 0 && t.x >= 3268 && t.x < 3400 && t.z >= 3115 && t.z < 3300;
+// QUEST_SWEEP_NO_TOLL_BANK=1: the sweep's bank stop is never behind the toll gate for an account outside it. A strict
+// account after The Restless Ghost holds 85 coins, and the 10-coin toll to the nearest bank left it short of the
+// Waterfall boats (hosted run 47476371368).
+export const noTollBank = (env: Record<string, string | undefined> = process.env) => env.QUEST_SWEEP_NO_TOLL_BANK === '1';
+// The waypoint of a walk that the harm check refused (walk/harm.ts routeDangerText "route danger to x,z,level"), or
+// null for any other failure.
+export function dangerRefusedLeg(detail: string | undefined): Tile | null {
+    const m = /route danger to (\d+),(\d+),(\d+)/.exec(detail ?? '');
+    return m ? { x: Number(m[1]), z: Number(m[2]), level: Number(m[3]) } : null;
+}
+// Protect from Melee: prayer index 14, level 43 (prayers.dbrow prayer_protect_from_melee).
+export const PROTECT_MELEE = { index: 14, level: 43 } as const;
+export const emptyShopIds = (env: Record<string, string | undefined> = process.env): Set<number> =>
+    new Set((env.QUEST_SWEEP_EMPTY_SHOPS ?? '').split(',').map((v) => v.trim()).filter((v) => /^\d+$/.test(v)).map(Number));
 export const catalogItem = (id: number) => loadItemsById().get(id);
 
 type GatherArgs = Parameters<typeof gatherPlan>;

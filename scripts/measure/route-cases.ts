@@ -164,30 +164,82 @@ const IRONMAN_GUIDE: Route = {
   ],
 };
 
-// The strict solo route in the order of `bun packages/planner/src/ironman-cli.ts --order` (the 21-board plan), as far
-// as solo workers exist. Imp Catcher's beads come from imps killed with the starter bronze sword; the quest sweep then
-// hands them to Wizard Mizgog.
-const IRONMAN_BOARD_ORDER: Route = {
-  name: 'ironman-board-order',
-  start: IRONMAN_STRICT.start,
-  rules: IRONMAN_STRICT.rules,
-  segments: [
-    IRONMAN_STRICT.segments[0]!,
-    FRESH_GHOST_SEGMENT,
-    {
-      id: 'imp', script: 'scripts/chain.ts', args: ['scripts/route/strict-imp-beads.ts', 'scripts/aio-quester.ts sweep imp'],
-      pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
-      timeoutMs: 1_500_000, goal: "Imp Catcher complete; the four beads from imps killed solo with the starter bronze sword",
-    },
-  ],
-};
-
 // A quest sweep (aio-quester sweep) stages a quest's kit from the account's own bank and gathers the rest from spawns,
 // kills, NPCs and shops, so from a strict save it is strict.
 const sweep = (quest: string, timeoutMs = 900_000): RouteSegment => ({
   id: quest, script: 'scripts/aio-quester.ts', args: ['sweep', quest], pass: s => /^RESULT ok/m.test(s), timeoutMs,
   goal: `${quest} complete from the account's own pack and bank`,
 });
+
+// The save's skill index of Thieving (the client stat order: Crafting is 12, Hitpoints 3).
+const THIEVING_SKILL = 17;
+// The live shelves the Ironman plan prices as empty (Master Guide "Assume these live shelves are empty"): runes 554-566,
+// fishing bait 313, feathers 314, vials 229, vials of water 227, eyes of newt 221 and bronze arrows 882.
+const EMPTY_SHOPS = `QUEST_SWEEP_EMPTY_SHOPS=${[...Array.from({ length: 13 }, (_, i) => 554 + i), 313, 314, 229, 227, 221, 882].join(',')}`;
+// A strict account has few coins early (85 after The Restless Ghost): its sweeps bank on this side of the Al Kharid toll.
+const STRICT_SWEEP_ENV = [EMPTY_SHOPS, 'QUEST_SWEEP_NO_TOLL_BANK=1'];
+const strictSweep = (quest: string, timeoutMs?: number): RouteSegment => {
+  const seg = sweep(quest, timeoutMs);
+  return { ...seg, args: [...seg.args, ...STRICT_SWEEP_ENV] };
+};
+
+// Row thieve-knights: it joins ironman-board-order after tourist-trap, the plan's next three quest rows (The
+// Knight's Sword needs a redberry pie and two iron bars that no shop sells).
+// When the baker's food runs out, a knight and an East Ardougne guard dog can send the HP floor into its escape and
+// its stop (hp-floor.ts), a safe logout (hosted run 47478796769, seed 8, 21k XP short of 99). A live controller
+// starts the worker again, so the segment does too (retry-safe-stop.ts).
+export const THIEVE_KNIGHTS_SEGMENT: RouteSegment = {
+  id: 'thieve-knights', script: 'scripts/route/retry-safe-stop.ts',
+  args: ['scripts/aio-skiller.ts thieving knights -- TARGET_LEVEL=99 TICKS=12000'],
+  pass: s => /^RESULT ok retry-safe-stop/m.test(s), timeoutMs: 3_600_000,
+  goal: 'Thieving 99 on the West Ardougne knights; the coins pay for later shops',
+  // The knight worker also returns ok when its tick cap ends the run (thieving.ts finalize reason 'ticks').
+  checkSaves: (_before, after) => {
+    const level = after.skills[THIEVING_SKILL]?.level ?? 0;
+    if (level < 99) throw Error(`thieve-knights ended at Thieving ${level}, not 99`);
+  },
+};
+
+// The strict solo route in the order of `bun packages/planner/src/ironman-cli.ts --mode=realistic --order` (the
+// 21-board plan), one segment for each plan row, as far as solo workers exist. Each segment id is the planner row id.
+// Its sweeps buy nothing from the empty shelves above.
+const IRONMAN_BOARD_ORDER: Route = {
+  name: 'ironman-board-order',
+  start: IRONMAN_STRICT.start,
+  rules: IRONMAN_STRICT.rules,
+  segments: [
+    IRONMAN_STRICT.segments[0]!,
+    // The quest sweep buys the balls (no gather source); the proof shears and spins them after banking the starter kit.
+    {
+      ...IRONMAN_SWEEP1_PREFIX.segments[2]!, id: 'sheep-shearer', args: ['{save}', '--bank-first'],
+      goal: 'Sheep Shearer complete, four balls retained, starter kit banked at Draynor',
+    },
+    { ...FRESH_GHOST_SEGMENT, id: 'restless-ghost' },
+    // Prayer 47 from The Restless Ghost for Protect from Melee in the falls dungeon; the pillars' air, earth and water
+    // runes come from the starter pack and the gather plan's rune spawns.
+    { ...strictSweep('waterfall', 1_500_000), id: 'waterfall', goal: 'Waterfall Quest complete: Attack 83 and Strength 83 for the melee fire quests' },
+    { ...strictSweep('arena'), id: 'fight-arena', goal: 'Fight Arena complete in melee under Protect from Melee: Thieving 57 for the knights' },
+    { ...strictSweep('tree'), id: 'tree-gnome-village', goal: 'Tree Gnome Village complete in melee under Protect from Melee' },
+    // The beads come from the camp of three imps south-west of Falador, each killed in one hit at Strength 83 (a
+    // non-lethal hit teleports an imp, npc/scripts/imp.rs2:10-12); the quest sweep then hands them to Wizard Mizgog.
+    {
+      id: 'imp-catcher', script: 'scripts/chain.ts',
+      args: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=3012,3310', `scripts/aio-quester.ts sweep imp ${STRICT_SWEEP_ENV.join(' ')}`],
+      pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
+      timeoutMs: 1_500_000, goal: 'Imp Catcher complete; the four beads from imps killed solo',
+    },
+    { ...strictSweep('vampire'), id: 'vampire-slayer', goal: 'Vampire Slayer complete: the garlic, hammer and beer gathered or bought solo' },
+    // Normal logs cut into arrow shafts at Draynor: the knife from its ground spawn south of Lumbridge castle
+    // (scripts/generated/woodcutting.ts), the axe from the bank. Fletching 10 for The Tourist Trap.
+    {
+      id: 'fletch-10-unlock', script: 'scripts/aio-skiller.ts',
+      args: ['woodcutting', 'fresh45', 'TARGET=1', 'WC_SITE=draynor', 'WC_TREE=tree', 'WC_FLETCH=shafts', 'FLETCH_TARGET=10', 'CAP=4000'],
+      pass: s => /^RESULT ok/m.test(s) && /FLETCH_RESULT mode=shafts fletching=(1\d|[2-9]\d) /.test(s), timeoutMs: 900_000,
+      goal: 'Fletching 10 from normal-log arrow shafts',
+    },
+    { ...strictSweep('doric'), id: 'dorics-quest', goal: "Doric's Quest complete with the clay, copper and iron gathered solo" },
+  ],
+};
 
 // The planner row qp-free-early (the six early free quests) after the strict opening of the 21-board order: The
 // Restless Ghost, then Witch's Potion. Shield of Arrav takes its Phoenix half from a co-op partner (a bench companion);

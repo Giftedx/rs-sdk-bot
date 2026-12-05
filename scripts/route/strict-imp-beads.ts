@@ -26,6 +26,9 @@ const MODE = process.env.STRICT_IMP_MODE === 'camp' ? 'camp' : 'loop';
 const CAMP_RADIUS = 15;
 // The camp lies within this many tiles of the start: the imps west of Ardougne are 623 tiles away, past White Wolf Mountain.
 const CAMP_REACH = 320;
+// STRICT_IMP_CAMP=x,z: the camp is the mainland spawn nearest this tile, whatever the start (a route that reaches Imp
+// Catcher from Ardougne is about 357 tiles from the Falador camp).
+const CAMP_AT = /^(\d+),(\d+)$/.exec(process.env.STRICT_IMP_CAMP ?? '');
 // East of x 3268 is Al Kharid (the gate costs 10 coins; a strict account starts with none).
 const AL_KHARID_X = 3268;
 const SEE = 20;
@@ -55,7 +58,9 @@ if (import.meta.main) {
         const mainland = outsideWilderness(killSpawns(BEADS[0]!)).filter(t => t.x < AL_KHARID_X && t.level === at.level);
         // The camp: the spawn with the most other spawns within CAMP_RADIUS, nearest first on a tie.
         const near = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) <= CAMP_RADIUS;
-        const camp = mainland.filter(t => dist(t) <= CAMP_REACH).sort((a, b) => mainland.filter(t => near(t, b)).length - mainland.filter(t => near(t, a)).length || dist(a) - dist(b))[0]!;
+        const campAt = CAMP_AT ? { x: Number(CAMP_AT[1]), z: Number(CAMP_AT[2]) } : undefined;
+        const fromCampAt = (t: { x: number; z: number }) => Math.max(Math.abs(t.x - campAt!.x), Math.abs(t.z - campAt!.z));
+        const camp = campAt ? [...mainland].sort((a, b) => fromCampAt(a) - fromCampAt(b))[0]! : mainland.filter(t => dist(t) <= CAMP_REACH).sort((a, b) => mainland.filter(t => near(t, b)).length - mainland.filter(t => near(t, a)).length || dist(a) - dist(b))[0]!;
         const campSpawns = mainland.filter(t => near(t, camp));
         const loop = MODE === 'camp' ? [camp] : [...mainland].sort((a, b) => dist(a) - dist(b)).slice(0, LOOP_SIZE);
         console.log(`STRICT_IMP_LOOP ${JSON.stringify({ mode: MODE, stops: loop.map(t => [t.x, t.z]), campSpawns: campSpawns.map(t => [t.x, t.z]) })}`);

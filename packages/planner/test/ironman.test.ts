@@ -399,16 +399,19 @@ test('strict Magic and Smithing rows buy no runes: other bot farms empty the run
 test('strict proofs: only steps a strict route chain ran from a new account count as strict', () => {
     const activities = loadIronmanActivities();
     const strict = activities.filter(a => a.strict).map(a => a.id).sort();
-    expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'qp-free-early', 'restless-ghost', 'sheep-shearer', 'witchs-potion']);
+    expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'fight-arena', 'fletch-10-unlock', 'imp-catcher', 'qp-free-early', 'restless-ghost', 'sheep-shearer', 'tree-gnome-village', 'vampire-slayer', 'waterfall', 'witchs-potion']);
     for (const a of activities.filter(x => x.strict)) {
-        // The realistic row is never faster than the slowest strict seed.
-        expect(a.ticks!.realistic).toBeGreaterThanOrEqual(Math.max(...a.strict!.ticks));
+        // The realistic row is never faster than the slowest strict seed. A train row from level 1: its setup ticks and
+        // the XP of its target level at its realistic rate.
+        const realistic = a.ticks?.realistic
+            ?? a.setupTicks!.realistic + xpForLevel(a.train!.toLevel) / a.train!.xpPerTick.realistic;
+        expect(realistic).toBeGreaterThanOrEqual(Math.max(...a.strict!.ticks));
     }
     const audit = auditBoardRules(optimizedFrozen('realistic'));
     for (const id of strict) expect(audit.notStrict).not.toContain(id);
     // A bench from a kit preset is MEASURED but not strict.
-    expect(activities.find(a => a.id === 'fight-arena')).toMatchObject({ evidence: 'MEASURED' });
-    expect(audit.notStrict).toContain('fight-arena');
+    expect(activities.find(a => a.id === 'grand-tree')).toMatchObject({ evidence: 'MEASURED' });
+    expect(audit.notStrict).toContain('grand-tree');
 
     const base = { label: 'X', guideOrder: 1, kind: 'quest' as const, qp: MAX_QP, ticks: { floor: 1, realistic: 1 }, source: 'test' };
     expect(() => validateIronmanActivities([{ ...base, id: 'x', evidence: 'ESTIMATE', strict: { segment: 'r 01-x', run: '1', ticks: [1, 1, 1] } }]))
