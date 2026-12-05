@@ -47,7 +47,10 @@ if (import.meta.main) {
     // The teleport account holds the runes the Magic Guild shop sells (law and the four elementals), so the planner may
     // cast the standard teleports.
     const runes = ['lawrune', 'airrune', 'firerune', 'waterrune', 'earthrune'];
-    const caster = { ...walker, items: runes, counts: Object.fromEntries(runes.map(r => [r, 1000])) };
+    // A quest's `complete` value is one short of its spell: Ardougne teleport needs elenaquest 30 and Watchtower teleport
+    // itwatchtower 14, the values after the reward scroll is read (teleport.rs2, quest_elena.constant,
+    // quest_itwatchtower.constant).
+    const caster = { ...walker, varps: { ...varps, elenaquest: 30, itwatchtower: 14 }, items: runes, counts: Object.fromEntries(runes.map(r => [r, 1000])) };
     const world = await getWorld();
     const places = Object.keys(PLACE_HUBS);
     // The planner cost adds walked tiles to fixed ticks: a travel leg's own cost and TRANSPORT_COST for each
