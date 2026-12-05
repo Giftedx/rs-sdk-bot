@@ -1640,6 +1640,21 @@ test('a strict sweep counts every shop as empty: a far spawn wins, and an item w
  expect(strict.still).toEqual([{id:1933,count:1}]);
 });
 
+test("a strict sweep picks Witch's House's leather gloves from a ground spawn; a normal sweep leaves required worn kit to the bank or a shop",async()=>{
+ const at={x:2975,z:3369,level:0},missing=[{id:1985,count:1},{id:1059,count:1}];
+ const prev=process.env.QUEST_SWEEP_STRICT_SOURCES;
+ try{
+  delete process.env.QUEST_SWEEP_STRICT_SOURCES;
+  expect(questGatherPlan('ball',missing,at,()=>Infinity).still).toEqual([{id:1059,count:1}]);
+  process.env.QUEST_SWEEP_STRICT_SOURCES='1';
+  const strict=questGatherPlan('ball',missing,at,()=>Infinity);
+  expect(strict.gathers.map(g=>[g.id,g.how])).toEqual([[1985,'spawn'],[1059,'spawn']]);
+  expect(strict.still).toEqual([]);
+ }finally{
+  if(prev===undefined)delete process.env.QUEST_SWEEP_STRICT_SOURCES;else process.env.QUEST_SWEEP_STRICT_SOURCES=prev;
+ }
+});
+
 test('a walk refused for harm names the waypoint that a Protect from Melee retry walks to',async()=>{
  const {dangerRefusedLeg,PROTECT_MELEE}=await import('../src/quest/sweep');
  // hosted run 47476860291, all 3 seeds

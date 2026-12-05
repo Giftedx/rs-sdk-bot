@@ -1128,6 +1128,8 @@ export const emptyShopIds = (env: Record<string, string | undefined> = process.e
 export const catalogItem = (id: number) => loadItemsById().get(id);
 
 type GatherArgs = Parameters<typeof gatherPlan>;
+// Required worn kit comes from the bank or a shop, except in a strict sweep, which counts every shop as empty: Witch's
+// House's leather gloves then come from a ground spawn (Edgeville 3097,3486 or the Lumbridge swamp 3234,3151).
 export function questGatherPlan(
     quest: string,
     missing: readonly Item[],
@@ -1135,10 +1137,11 @@ export function questGatherPlan(
     seller: (id: number) => number,
     ...rest: [GatherArgs[4]?, GatherArgs[5]?, GatherArgs[6]?, GatherArgs[7]?, GatherArgs[8]?, GatherArgs[9]?]
 ) {
+    const kitSpawns = strictSources();
     return gatherPlan(
         missing,
         at,
-        (id, tile) => ((quest === 'hunt' && id === 1005) || WORN_KIT[quest]?.some((i) => i.required && i.id === id) ? [] : spawnsByDistance(id, tile)),
+        (id, tile) => ((quest === 'hunt' && id === 1005) || (!kitSpawns && WORN_KIT[quest]?.some((i) => i.required && i.id === id)) ? [] : spawnsByDistance(id, tile)),
         seller,
         ...rest,
     );

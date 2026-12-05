@@ -199,7 +199,7 @@ export const SMITH_UNLOCK_SEGMENT: RouteSegment = {
   },
 };
 
-// Row thieve-knights: it joins ironman-board-order after witchs-house and tourist-trap, the plan's next rows.
+// Row thieve-knights: it joins ironman-board-order after tourist-trap, the plan's next row.
 // When the baker's food runs out, a knight and an East Ardougne guard dog can send the HP floor into its escape and
 // its stop (hp-floor.ts), a safe logout (hosted run 47478796769, seed 8, 21k XP short of 99). A live controller
 // starts the worker again, so the segment does too (retry-safe-stop.ts).
@@ -240,8 +240,10 @@ const IRONMAN_BOARD_ORDER: Route = {
       timeoutMs: 1_500_000, goal: 'Imp Catcher complete; the four beads from imps killed solo',
     },
     { ...strictSweep('vampire'), id: 'vampire-slayer', goal: 'Vampire Slayer complete: the garlic, hammer and beer gathered or bought solo' },
-    // Cooking 30 for the redberry pie of The Knight's Sword (a pie needs Cooking 10 to fill, pies.rs2).
-    { ...COOK_SEGMENT, id: 'cooks-assistant' },
+    // Cooking 30 for the redberry pie of The Knight's Sword (a pie needs Cooking 10 to fill, pies.rs2). The bucket and
+    // pot are in the bank here (Doric's sweep banked the starter kit), so the job takes its Draynor bank path: the route
+    // checkpoint mode looks in the pack only and failed "needs ... both containers in the pack" (run 47485496343).
+    { ...COOK_SEGMENT, id: 'cooks-assistant', args: ['cook-job', 'CAP=3000'] },
     // Normal logs cut into arrow shafts at Draynor: the knife from its ground spawn south of Lumbridge castle
     // (scripts/generated/woodcutting.ts), the axe from the bank. Fletching 10 for The Tourist Trap.
     {
@@ -254,6 +256,9 @@ const IRONMAN_BOARD_ORDER: Route = {
     // The pie is baked from Wydin's flour and redberries, the palace kitchen's pie dish, sink and range; the two iron bars
     // are in the bank from smith-15-unlock.
     { ...strictSweep('squire'), id: 'knights-sword', goal: "The Knight's Sword complete with a pie baked and iron bars smelted solo: Smithing 83" },
+    // The cheese and the leather gloves come from ground spawns (Draynor 3084,3261; Edgeville 3097,3486 or the Lumbridge
+    // swamp 3234,3151): the strict sweep counts Wydin's and Thessalia's shelves as empty.
+    { ...strictSweep('ball'), id: 'witchs-house', goal: "Witch's House complete with the cheese and leather gloves picked up solo: Hitpoints for the knights" },
   ],
 };
 
