@@ -127,13 +127,26 @@ hosted, seeds 7, 8 and 9 (XP a tick; casts refused):
 | `extra:magic-curse-splash-iron` | 47436658002 | iron set | 86.8 / 95.5 / 87.0 | 0 / 0 / 0 |
 | `extra:magic-curse-splash-iron-staff` | 47437113184 | iron set, staff of earth | 61.2 / 83.3 / 68.9 | 24 / 20 / 26 |
 | `extra:magic-curse-splash-bronze-staff` | 47437367449 | bronze set, staff of earth | 61.2 / 83.3 / 68.9 | 24 / 20 / 26 |
-| `extra:magic-curse-splash-iron-staff-vambs` | 47437790617 | iron set, staff, blue d'hide vambraces | 87.5 / 106.1 / 85.5 | 0 / 0 / 0 |
+| `extra:magic-curse-splash-iron-staff-vambs` | 47488986635 | iron set, staff, blue d'hide vambraces | 105.7 / 108.4 / 108.4 | 0 / 0 / 0 |
 
 With no staff a Curse needs 3 earth runes. `magic-curse-99` splashes with the iron set, the staff and the vambraces:
-41.96 / 37.85 Magic XP a tick from Runecraft 5 with its own runes crafted (`tools/measure/ironman-own-runes.ts`
+42.31 / 41.35 Magic XP a tick from Runecraft 5 with its own runes crafted (`tools/measure/ironman-own-runes.ts`
 'splash 66-99'), against 33.29 / 27.28 for Curse with the staff alone; it waits for `smith-iron-furnace` (the 13 bars)
-and `ranged-dragons` (Ranged 50, one blue dragonhide). With it the planner's 21-board sum is 1,924,458 realistic and
-1,702,160 floor (`bun packages/planner/src/ironman-cli.ts .practice/live/specialist-launch/hiscores.json`). **Gap:** `magic-66-curse` runs
+and `ranged-dragons` (Ranged 50, one blue dragonhide). With it the planner's 21-board sum is 2,027,898 realistic and
+1,814,137 floor, and the Overall total 237,604 and 221,237 ticks
+(`bun packages/planner/src/ironman-cli.ts .practice/live/specialist-launch/hiscores.json`).
+
+**Claim:** `runSplash` casts a Curse every 5 ticks only when it does not rest a cow that a splash left open.
+**Conditions:** `extra:magic-curse-splash-iron-staff-vambs`; the worker rests a cow for 25 ticks after a cast unless it
+sees `failedspell_impact` (spotanim 85, `player_magic.rs2` `pvm_spell_fail`) on that cow in the 5-tick cast gap.
+**Evidence:** with a rest after every cast (master at hosted run 47488986194) 348/287/356 ticks at seeds 7, 8, 9 and
+11 sends in 53 with no XP at seed 7: the 4 near cows all rest, so the worker picks a far cow that another cow blocks
+(the engine's line of sight counts NPCs, `isApproached` with `BLOCK_NPC_AND_PLAYERS`), and the player walks off the
+fence tile and back. With the splash check (run 47489661090) 288/281/281 ticks, 0-1 such sends. The staff-only case
+`extra:magic-curse-staff-earth`, where some casts hit, gives 58.9 / 66.6 / 53.0 XP a tick and 34 / 33 / 37 refused
+(master, run 47489120452: 53.4 / 71.7 / 58.0 and 39 / 33 / 38). With no rest at all it refused 58-65 (run
+47489120295). **Gap:** the worker's `castReaches` passes no NPC flag, so it still picks a cow that another cow blocks:
+10-22 sends with no XP a run in the staff-only case. **Gap:** `magic-66-curse` runs
 early, before the iron set and Ranged 50, so it keeps the staff rate; the trip to Ellis for the tan and the craft is
 two measured walking legs each way and 5 ticks not measured.
 
