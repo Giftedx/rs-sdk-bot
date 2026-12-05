@@ -25,3 +25,11 @@ test('Mining Guild coal rocks are skipped below Mining 60', () => {
     expect(openTiles(coal, levels(1, 60))).toContainEqual(inside);
     expect(gateOpen(levels(1, 56))({ x: 3046, z: 9757, level: 0 })).toBe(true);
 });
+
+test("the Cooks' Guild pie dish is skipped below Cooking 32", () => {
+    const cooking = (level: number) => (name: string) => name === 'Cooking' ? level : 99;
+    const guildDish = { x: 3142, z: 3447, level: 1 }, palaceDish = { x: 3222, z: 3494, level: 0 }, door = { x: 3143, z: 3443, level: 0 };
+    expect(openTiles([guildDish, palaceDish], cooking(30))).toEqual([palaceDish]);
+    expect(openTiles([guildDish, palaceDish], cooking(32))).toEqual([guildDish, palaceDish]);
+    expect(gateOpen(cooking(1))(door)).toBe(true);
+});

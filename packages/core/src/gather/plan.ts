@@ -89,7 +89,21 @@ export function gatherPlan(
         // fills a bucket where the nearest bucket-of-water seller is Jossik at the Lighthouse.
         else if (USE_SOURCES[m.id] && depth < MAX_DEPTH && useTiles.some(t => d(t) < sold)
             && (!USE_SOURCES[m.id]!.skill || skill(USE_SOURCES[m.id]!.skill!.name) >= USE_SOURCES[m.id]!.skill!.level)) {
-            for (const id of USE_SOURCES[m.id]!.uses) place({ id, count: m.count + (USE_SOURCES[m.id]!.spare ?? 0) }, depth + 1);
+            const src = USE_SOURCES[m.id]!, g0 = gathers.length, s0 = still.length;
+            for (const id of src.uses) place({ id, count: m.count + (src.spare ?? 0) }, depth + 1);
+            // A spare whose failure hands its container back doubles only the raw inputs: the container and the
+            // products remade from it are planned for the count alone.
+            if (src.refill && src.spare) {
+                const less = new Set([src.refill.back, ...src.refill.remake]);
+                for (const [list, from] of [[gathers, g0], [still, s0]] as const) {
+                    for (let i = list.length - 1; i >= from; i--) {
+                        const it = list[i]!;
+                        if (!less.has(it.id)) continue;
+                        it.count -= src.spare;
+                        if (it.count <= 0) list.splice(i, 1);
+                    }
+                }
+            }
             gathers.push({ ...m, how: 'use' });
         }
         // An NPC that hands the item over beats a farther shop: Ned's rope in Draynor, not the Ardougne rope shops.

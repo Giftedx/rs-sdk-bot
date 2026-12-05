@@ -102,12 +102,18 @@ const RANGES: Tile[] = [
 // wheels (m45_51) need Crafting 40 and a brown apron at the door, so they are left out.
 const POTTERS_WHEELS: Tile[] = [{ x: 3087, z: 3409, level: 0 }, { x: 3087, z: 3410, level: 0 }, { x: 2586, z: 3327, level: 0 }, { x: 2588, z: 3327, level: 0 }, { x: 2595, z: 3321, level: 0 }, { x: 2595, z: 3324, level: 0 }, { x: 3358, z: 3332, level: 0 }];
 // `choice`: the product button to press when the use opens a skill menu, in place of the first option.
-// `spare`: uses gathered beyond the count, for a use that can fail. A redberry pie burns at the range: success is
-// 98-452 of 256 from Cooking 1 to 99 (cooking_generic.dbrow cooking_generic_redberry_pie), 79% at Cooking 30.
+// `spare`: uses gathered beyond the count, for a use that can fail. A redberry pie burns at the range: the roll passes
+// below (98 * (99 - L) / 98) + (452 * (L - 1) / 98) + 1 of 256 at Cooking L (cooking_generic.dbrow
+// cooking_generic_redberry_pie, engine STAT_RANDOM): 203 of 256 (79%) at Cooking 30, and never burns from Cooking 45.
+// `refill`: a failed use that hands its container back. A burnt pie empties to a pie dish (pies.rs2 opheld1 burnt_pie),
+// so the spare is only the raw inputs (pastry dough and redberries), and a burn is remade from the returned dish:
+// empty `burnt`, then combine each of `remake` in turn. A second pie dish waited 98 ticks for the one palace spawn
+// at 3222,3494 (hosted run 47501291522, knights-sword, seeds 7-9).
 // `skill`: the level the use needs; a redberry pie needs Cooking 10 (pies.rs2), and below it the plan looks elsewhere.
-export const USE_SOURCES: Record<number, { name: string; tiles: Tile[]; uses: number[]; option: RegExp; choice?: string; spare?: number; skill?: { name: string; level: number } }> = {
+export type UseRefill = { burnt: number; back: number; remake: number[] };
+export const USE_SOURCES: Record<number, { name: string; tiles: Tile[]; uses: number[]; option: RegExp; choice?: string; spare?: number; refill?: UseRefill; skill?: { name: string; level: number } }> = {
     1929: { name: 'water source', option: /.*/, uses: [1925], tiles: WATER_SOURCES },
-    2325: { name: 'range', option: /.*/, uses: [2321], tiles: RANGES, spare: 1, skill: { name: 'Cooking', level: 10 } },
+    2325: { name: 'range', option: /.*/, uses: [2321], tiles: RANGES, spare: 1, refill: { burnt: 2329, back: 2313, remake: [2315, 2321] }, skill: { name: 'Cooking', level: 10 } },
     1791: { name: "potter's wheel", option: /.*/, uses: [1761], tiles: POTTERS_WHEELS, choice: 'bowl' },
     30: { name: 'beehive', option: /take-from/i, uses: [28, 1925], tiles: [{ x: 2755, z: 3440, level: 0 }, { x: 2755, z: 3443, level: 0 }, { x: 2755, z: 3447, level: 0 }, { x: 2758, z: 3440, level: 0 }, { x: 2758, z: 3447, level: 0 }, { x: 2759, z: 3444, level: 0 }, { x: 2762, z: 3440, level: 0 }, { x: 2762, z: 3443, level: 0 }] },
 };
@@ -224,10 +230,14 @@ export const outsideWilderness = (tiles: readonly Tile[]): Tile[] => tiles.filte
 // lobster pot, harpoon and big net spawns (2605-2608, 3395-3397) lie behind it. The Mining Guild door (loc 2112 at
 // 3046,9756, areas/area_falador/scripts/mining_guild.rs2) and its ladder ask Mining 60; 37 coal rocks lie south of the
 // door. A gather below the level skips these tiles: hosted run 47513251647 walked to the guild lobster pot at Fishing 1
-// and stopped at "Door at (2611, 3394) cant_reach".
+// and stopped at "Door at (2611, 3394) cant_reach". The Cooks' Guild door (loc 2712 chefdoor at 3143,3444,
+// skill_cooking/scripts/cooking_guild.rs2) asks Cooking 32 and a worn chef's hat; its walls (map m49_53) enclose
+// 3138-3146, 3444-3453 on every floor, with a pie dish spawn at 3142,3447,1. Below Cooking 32 the walk to that dish
+// searched 15 s and found no route (hosted run 47501291522, knights-sword).
 export const SKILL_GATED_AREAS = [
     { name: 'Fishing Guild', skill: 'Fishing', level: 68, x0: 2584, x1: 2624, z0: 3395, z1: 3446 },
     { name: 'Mining Guild', skill: 'Mining', level: 60, x0: 3010, x1: 3060, z0: 9720, z1: 9755 },
+    { name: "Cooks' Guild", skill: 'Cooking', level: 32, x0: 3138, x1: 3146, z0: 3444, z1: 3453 },
 ] as const;
 export const gateOpen = (skill: (name: string) => number) => (t: Tile) =>
     !SKILL_GATED_AREAS.some(a => t.x >= a.x0 && t.x <= a.x1 && t.z >= a.z0 && t.z <= a.z1 && skill(a.skill) < a.level);

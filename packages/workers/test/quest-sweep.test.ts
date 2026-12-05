@@ -1268,7 +1268,7 @@ test('Dragon Slayer from Varrock West: the planks come from a spawn outside the 
  expect(outsideWilderness([{x:3239,z:3608,level:0},{x:3185,z:3437,level:0},{x:3046,z:10265,level:0}])).toEqual([{x:3185,z:3437,level:0}]);
 });
 
-test("The Knight's Sword: a redberry pie is baked from dough, a pie dish and redberries, with one spare for a burn",async()=>{
+test("The Knight's Sword: a redberry pie is baked from dough, a pie dish and redberries, with spare dough and redberries for a burn",async()=>{
  const {USE_SOURCES,COMBINE_SOURCES,COMBINE_CHOICE}=await import('../../core/src/gather');
  const palace={x:3222,z:3480,level:0};
  // Wydin in Port Sarim sells the flour and the redberries; the pie dish lies in the palace kitchen.
@@ -1276,8 +1276,8 @@ test("The Knight's Sword: a redberry pie is baked from dough, a pie dish and red
  const spawns=(id:number)=>id===2313?[{x:3222,z:3494,level:0},{x:2820,z:3455,level:0}]:id===1925?[{x:3220,z:3490,level:0},{x:3221,z:3491,level:0}]:[];
  const plan=gatherPlan([{id:2325,count:1}],palace,spawns,seller,()=>[],99,1,()=>[]);
  expect(plan.gathers).toEqual([
-  {id:1925,count:2,how:'spawn'},{id:1929,count:2,how:'use'},{id:1953,count:2,how:'combine'},{id:2313,count:2,how:'spawn'},
-  {id:2315,count:2,how:'combine'},{id:2321,count:2,how:'combine'},{id:2325,count:1,how:'use'},
+  {id:1925,count:2,how:'spawn'},{id:1929,count:2,how:'use'},{id:1953,count:2,how:'combine'},{id:2313,count:1,how:'spawn'},
+  {id:2315,count:1,how:'combine'},{id:2321,count:1,how:'combine'},{id:2325,count:1,how:'use'},
  ]);
  expect(plan.still).toEqual([{id:1933,count:2},{id:1951,count:2}]);
  expect(USE_SOURCES[2325]).toMatchObject({uses:[2321],spare:1});

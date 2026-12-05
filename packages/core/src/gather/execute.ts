@@ -35,6 +35,7 @@ import {
     openTiles,
     type Gather,
     type Tile,
+    type UseRefill,
 } from './sources';
 
 type StepOutcome = 'wait' | 'continue' | 'break' | { error: string };
@@ -147,11 +148,36 @@ export function useMenuChoice(
     return null;
 }
 
+// A failed use that handed its container back (a burnt pie): empty it, then combine each remade product in turn
+// from the spare raw inputs. An error names the step that did not hand its item over.
+async function remakeUses(ctx: GatherCtx, refill: UseRefill): Promise<string | null> {
+    const { s, st, held } = ctx;
+    const slotOf = (id: number) => (st()?.inventory ?? []).find((i: any) => i.id === id);
+    const burnt = slotOf(refill.burnt);
+    if (!burnt) return `no ${refill.burnt} to empty`;
+    const back = held(refill.back);
+    await s.sdk.sendUseItem(burnt.slot, 1);
+    if (!await waitUntil(s, () => held(refill.back) > back, { timeoutTicks: 5 })) return `emptying ${refill.burnt} gave no ${refill.back}`;
+    for (const product of refill.remake) {
+        const [a, b] = COMBINE_SOURCES[product]!, ia = slotOf(a), ib = slotOf(b), had = held(product);
+        if (!ia || !ib) return `remaking ${product} needs ${a} and ${b} in the pack`;
+        await s.direct({ type: 'useItemOnItem', sourceSlot: ia.slot, targetSlot: ib.slot, reason: 'SDK' });
+        if (!await waitUntil(s, () => held(product) > had, { timeoutTicks: 5 })) return `combining ${a} and ${b} gave no ${product}`;
+    }
+    return null;
+}
+
 async function stepUse(ctx: GatherCtx, g: Gather, at: Tile, before: number): Promise<StepOutcome> {
     const { s, st, held } = ctx;
     const src = USE_SOURCES[g.id]!, loc = () => (st()?.nearbyLocs ?? []).find((l: any) => l.x === at.x && l.z === at.z && src.option.test((l.optionsWithIndex ?? []).map((o: any) => o.text).join('|')));
     const l0 = loc();
     if (!l0) return 'break';
+    if (src.refill && src.uses.some(id => held(id) === 0) && held(src.refill.burnt) > 0) {
+        const why = await remakeUses(ctx, src.refill);
+        console.log(`QUEST_SWEEP_REMAKE ${JSON.stringify({ item: g.id, burnt: src.refill.burnt, ok: !why, why })}`);
+        if (why) return { error: `${src.name}: ${why}` };
+    }
+    const burnt0 = src.refill ? held(src.refill.burnt) : 0;
     for (const id of src.uses) {
         const item = (st()?.inventory ?? []).find((i: any) => i.id === id);
         if (!item) return { error: `${src.name} needs ${id} in the pack` };
@@ -184,9 +210,11 @@ async function stepUse(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pro
             else if (t >= 3) break;
         }
     }
-    await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 10 });
-    console.log(`QUEST_SWEEP_USE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id) })}`);
-    return 'wait';
+    // A burn ends the use at once: the next round remakes the use from the returned container.
+    const burned = () => !!src.refill && held(src.refill.burnt) > burnt0;
+    await waitUntil(s, () => held(g.id) > before || burned(), { timeoutTicks: 10 });
+    console.log(`QUEST_SWEEP_USE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id), ...(burned() ? { burnt: true } : {}) })}`);
+    return burned() ? 'continue' : 'wait';
 }
 
 async function stepCombine(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
