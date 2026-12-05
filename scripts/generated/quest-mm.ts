@@ -668,6 +668,26 @@ try {
         void q.s.direct({ type: 'togglePrayer', prayerIndex: on, reason: 'SDK' });
         void q.s.direct({ type: 'togglePrayer', prayerIndex: on, reason: 'SDK' });
     });
+    // The temple's Gorilla Statue (2797,2794; quest_mm.loc mm_gorillastatue1, category prayer_altar, op Pray-at)
+    // restores the prayer points. It stands 10 tiles from the floor tiles the temple escape walks to (2801-2802,
+    // 2782-2788), on the way west to the child's garden. A run with no prayer potion that passed reached the battle with
+    // 2 points (hosted run 47456541597 seed 7, Prayer 47 with the flicks), so a pack with none prays here after the
+    // second jail (the statue is 26 tiles east of the cell) and after the temple (practice seed 7: 11 -> 47).
+    const STATUE = { x: 2797, z: 2794 };
+    const prayAtStatue = async (): Promise<void> => {
+        const base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
+        if (ITEM.prayerPot.some(id => q.has(id)) || pts() >= base - 4 || level() !== 0 || inCell()) return;
+        const p0 = pts();
+        await walkAtoll('to the gorilla statue', [{ x: STATUE.x, z: STATUE.z - 1, tol: 1 }]);
+        for (let i = 0; i < 3 && pts() < base && !inCell(); i++) {
+            await q.guard('gorilla statue');
+            const l = q.findLoc(k => k.x === STATUE.x && k.z === STATUE.z && /gorilla statue/i.test(k.name));
+            if (!l) { await walkAtoll('gorilla statue approach', [{ x: STATUE.x, z: STATUE.z - 1, tol: 1 }]); continue; }
+            await q.opLoc(l, q.opIndex(l, /pray/i));
+            await q.waitUntil(() => pts() >= base || inCell(), 10);
+        }
+        console.log(`NOTE gorilla statue prayer ${p0} -> ${pts()}`);
+    };
     const offWant = addTick(() => {
         if (want === null || pts() <= 0) return;
         let w: number | null = typeof want === 'number' ? want : null;
@@ -678,8 +698,12 @@ try {
                 const npcs: any[] = q.st()?.nearbyNpcs ?? [];
                 // A melee NPC within 2 tiles first (a jungle scorpion hit 15 at the warehouse door while the prayer
                 // was on the archers), then an archer in its hunt range (a posted archer hit 18), then melee within 4.
-                if (npcs.some(n => MELEE.test(n.name) && d(n) <= 2)) w = PFM;
-                else if (npcs.some(n => /archer/i.test(n.name) && d(n) <= (n.x <= 2731 && n.z <= 2765 ? 15 : 10))) w = PFMISS;
+                // A spider or a snake beside the bot does not take the prayer off an archer in range: with no food an
+                // archer hit 10-17 four times in 16 ticks while Protect from Melee was on for a spider (practice seed 7,
+                // death at stage 110).
+                const archer = npcs.some(n => /archer/i.test(n.name) && d(n) <= (n.x <= 2731 && n.z <= 2765 ? 15 : 10));
+                if (npcs.some(n => MELEE.test(n.name) && d(n) <= 2 && !(archer && /spider|snake/i.test(n.name)))) w = PFM;
+                else if (archer) w = PFMISS;
                 else if (npcs.some(n => MELEE.test(n.name) && d(n) <= 4)) w = PFM;
             }
         }
@@ -1221,6 +1245,7 @@ try {
         }
         await knockout('jail2');
         want = 'auto';
+        await prayAtStatue();
         await walkAtoll('to temple ladder', [{ x: 2794, z: 2772, tol: 0 }]);
         // The temple and the fire room: the religious guards (level 167) and the zombie guards hit 10-12 through a late
         // toggle, so Protect from Melee stays on and the bot eats up to 30 first.
@@ -1297,6 +1322,34 @@ try {
             if (level() !== 0 || floorOut()) break;
             const p = q.pos()!;
             if (Math.max(Math.abs(p.worldX - 2807), Math.abs(p.worldZ - 2785)) > 1 && k > 0) break;
+            // With no teleport: one tile at a time toward the floor (x 2801-2802). The guards shift every tick and a
+            // one-tile walk passes where a long one stops (practice seed 8: single steps moved the bot through tiles a
+            // guard had stood on, while 560 ticks of walks to 2801,2784 never moved it).
+            if (q.cnt(563) < 2) {
+                console.log(`NOTE temple boxed at ${p.worldX},${p.worldZ}: stepping out`);
+                const tried = new Map<string, number>();
+                for (let t = 0; t < 300 && level() === 0 && !floorOut(); t++) {
+                    await q.guard('temple steps');
+                    const a = q.pos()!;
+                    const guards = templeGuards();
+                    const inGuard = (x: number, zz: number) => guards.some((g: any) => x >= g.x && x < g.x + (g.size ?? 2) && zz >= g.z && zz < g.z + (g.size ?? 2));
+                    const steps = [[-1, 0], [-1, -1], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 1], [1, 0]]
+                        .map(([dx, dz]) => ({ x: a.worldX + dx!, z: a.worldZ + dz! }))
+                        .filter(s => !(s.x === 2805 && s.z === 2785) && !(s.x === 2807 && s.z === 2785) && pfAtoll.isTileWalkable(0, s.x, s.z)
+                            && (tried.get(`${s.x},${s.z}`) ?? -99) < t - 6)
+                        .sort((u, v) => Number(inGuard(u.x, u.z)) - Number(inGuard(v.x, v.z)) || u.x - v.x);
+                    const s = steps[0];
+                    if (s) {
+                        await q.s.direct({ type: 'walkTo', x: s.x, z: s.z, running: false, reason: 'SDK' });
+                        await q.waitTicks(1);
+                        const b = q.pos()!;
+                        if (b.worldX === a.worldX && b.worldZ === a.worldZ) tried.set(`${s.x},${s.z}`, t);
+                        if (b.worldX <= 2802) await q.s.direct({ type: 'walkTo', x: 2801, z: b.worldZ, running: true, reason: 'SDK' });
+                    } else await q.waitTicks(1);
+                }
+                console.log(`NOTE temple steps end at ${q.pos()?.worldX},${q.pos()?.worldZ} out=${floorOut()}`);
+                if (floorOut() || level() !== 0) break;
+            }
             console.log(`NOTE temple boxed at ${p.worldX},${p.worldZ}: trapdoor and rope again`);
             for (let i = 0; i < 4 && z() < 6400; i++) {
                 await q.guard('temple retry');
@@ -1320,6 +1373,7 @@ try {
         if (!floorOut() && !(level() === 0 && z() < 2780)) await q.fail('temple out');
         want = 'auto';
         await wear('amulet', ITEM.amulet);
+        await prayAtStatue();
         q.milestone(107);
     }
     if (FROM < 110) {
