@@ -922,10 +922,11 @@ export async function prayBefore(s: Session, world: World, quest: string): Promi
     const points = (): number => (s.sdk.getState() as any)?.prayers?.prayerPoints ?? 0;
     const before = points();
     if (!prayerShort(before, level, wanted)) return null;
-    const res = await rechargePrayerNearest(s as any, world, {
-        legTimeoutTicks: 150,
-        routeOpts: { deadline: performance.now() + SWEEP_PLAN_BUDGET_MS },
-    });
+    // A search that finds no altar goes once more with twice the budget: from 2458,3191 the search sits at its budget,
+    // found Ardougne Monastery in hosted run 47492403410 and none in 47493553715 at all three seeds.
+    const recharge = (budgetMs: number) => rechargePrayerNearest(s as any, world, { legTimeoutTicks: 150, routeOpts: { deadline: performance.now() + budgetMs } });
+    let res = await recharge(SWEEP_PLAN_BUDGET_MS);
+    if (!res.ok && /no reachable safe prayer altar/.test(res.detail ?? '')) res = await recharge(2 * SWEEP_PLAN_BUDGET_MS);
     if (!res.ok) return `nearest prayer altar recharge failed: ${res.detail ?? `${res.after}/${res.base}`}`;
     console.log(`QUEST_SWEEP_PRAY ${JSON.stringify({ quest, altar: res.altar?.name ?? 'altar', before, after: res.after, level, wanted })}`);
     return prayerShort(points(), level, wanted) ? `prayer points ${points()} of ${level} after ${res.altar?.name ?? 'altar'}` : null;

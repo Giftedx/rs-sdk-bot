@@ -291,6 +291,9 @@ export async function pickBestAltarAsync(
     let best: PickedAltar | null = null;
     let bestCost = opts.maxCost ?? Infinity;
 
+    // Each search's status and time, printed when no altar is found: a search that ends on timeout, unavailable or
+    // budget ends the loop, so the first altar's status names the cause.
+    const tries: { altar: string; status: string; ms: number }[] = [];
     for (let i = 0; i < ranked.length; i++) {
         const remainingMs = deadline - performance.now();
         if (remainingMs <= 0) break;
@@ -298,7 +301,9 @@ export async function pickBestAltarAsync(
         const { altar, lb } = ranked[i]!;
         if (best && lb >= bestCost) continue;
 
+        const t0 = performance.now();
         const out = await planTripOffThreadOutcome(from, altar.stand, acct, undefined, remainingMs);
+        tries.push({ altar: altar.name, status: out.status, ms: Math.round(performance.now() - t0) });
         if (out.status === 'ok' && out.plan.cost < bestCost) {
             bestCost = out.plan.cost;
             best = { altar, plan: out.plan };
@@ -321,5 +326,6 @@ export async function pickBestAltarAsync(
         }
     }
 
+    if (!best) console.log(`ALTAR_PICK_NONE ${JSON.stringify({ from, tries })}`);
     return best;
 }
