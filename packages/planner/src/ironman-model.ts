@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { levelForXp, xpForLevel } from './curve';
 import { defaultHiscoresPath } from './haggis/boards';
@@ -379,6 +379,36 @@ export function loadIronmanActivities(path = IRONMAN_BOARDS_FILE): IronmanActivi
     const list = raw.activities ?? [];
     validateIronmanActivities(list, path);
     return list;
+}
+
+export const IRONMAN_SEEDS_FILE = join(import.meta.dir, 'ironman-seeds.json');
+
+/** The best order each mode's optimizer found (`ironman-cli.ts --write-seed`), as an extra seed for the next search.
+ *  Empty when the file or the mode is missing. */
+export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[][] {
+    if (!existsSync(path)) return [];
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as { orders?: Partial<Record<Mode, string[]>> };
+    const order = raw.orders?.[mode];
+    return order ? [order] : [];
+}
+
+/** Store `order` as the mode's seed in the seeds file; the other mode's seed stays. */
+export function writeIronmanSeed(mode: Mode, order: readonly string[], path = IRONMAN_SEEDS_FILE): void {
+    const raw = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as { orders?: Partial<Record<Mode, string[]>> } : {};
+    const out = {
+        about: 'The best order each mode of the Ironman optimizer found (bun packages/planner/src/ironman-cli.ts --write-seed). optimizeIronmanSchedule searches it as an extra seed, so a data change cannot leave the plan worse than this order. Unknown ids are dropped and new rows go last in guide order before the search.',
+        orders: { ...raw.orders, [mode]: [...order] },
+    };
+    writeFileSync(path, JSON.stringify(out, null, 2) + '\n');
+}
+
+/** A stored order fitted to the current rows: unknown ids dropped, missing rows added in guide order, then slid to
+ *  feasible. Null when the slide stalls. */
+export function fitIronmanSeed(order: readonly string[], activities: readonly IronmanActivity[], byId: ReadonlyMap<string, IronmanActivity>, mode: Mode): string[] | null {
+    const known = order.filter(id => byId.has(id));
+    const have = new Set(known);
+    const missing = guideStaticOrder(activities).filter(id => !have.has(id));
+    return slideToFeasible([...known, ...missing], byId, mode);
 }
 
 /** Parse all top-21 rows for every clocked hiscore board from a snapshot JSON file. */
@@ -1133,6 +1163,7 @@ export function optimizeIronmanSchedule(
     activities: readonly IronmanActivity[],
     snapshot: FullHiscoreSnapshot,
     mode: Mode,
+    seeds: readonly (readonly string[])[] = [],
 ): IronmanScheduleResult {
     validateIronmanActivities(activities);
     const byId = new Map(activities.map(a => [a.id, a]));
@@ -1154,6 +1185,13 @@ export function optimizeIronmanSchedule(
         }
     } catch {
         candidates = [{ order: guideStaticOrder(activities), sizes: BLOCK_SIZES }];
+    }
+    // Stored best orders (loadIronmanSeeds) are extra candidates. Local search ends where its seeds lead, and a small row
+    // change can move the fresh seeds to a worse optimum; a stored order keeps the result at least as good as that
+    // order on the current rows.
+    for (const s of seeds) {
+        const fitted = fitIronmanSeed(s, activities, byId, mode);
+        if (fitted) candidates.push({ order: fitted, sizes: [BLOCK_SIZES[0]] });
     }
 
     let bestOrder: string[] | null = null;
