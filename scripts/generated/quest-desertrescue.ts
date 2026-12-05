@@ -232,9 +232,11 @@ try {
         // 10. A bar on the anvil (14; a failed roll wastes the bar), 10 feathers on the tip (15; a failed roll wastes them).
         // The bar goes first and the roll lands about 8-12 ticks after "Yes" (quest_desertrescue.rs2:608-633), so each try
         // waits for the tip or the waste message: a click sent while the forge runs burns another bar.
+        // The waste message counts only after this try's bar is gone (inv_del comes first): the last try's message lands on
+        // the tick the next try starts, which ended tries 2-5 with no click (hosted run 47490625856 seed 9).
         for (let i = 0; i < 5 && !q.has(ITEM.tip) && q.has(ITEM.bar); i++) {
-            const t0 = q.s.tick();
-            const rolled = () => q.has(ITEM.tip) || msgSince(/waste the bronze bar/i, t0);
+            const t0 = q.s.tick(), bars0 = q.cnt(ITEM.bar);
+            const rolled = () => q.has(ITEM.tip) || (q.cnt(ITEM.bar) < bars0 && msgSince(/waste the bronze bar/i, t0));
             await q.guard('anvil');
             await q.useOnLoc(ITEM.bar, loc(ANVIL));
             await q.waitUntil(() => q.dialogOpen() || rolled(), 15);
