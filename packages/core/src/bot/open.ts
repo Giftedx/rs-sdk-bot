@@ -37,6 +37,7 @@ import {
 } from './rules';
 import { finish } from './settle';
 import { currentHostedScope } from './host-scope';
+import { appendShopSeen, shopSeenWatcher } from '../shop-seen';
 
 const NO_GUARD_SCRIPT_RE = /quest|microbot/i;
 const LIVE_GC_INTERVAL_MS = 10 * 60 * 1000;
@@ -327,8 +328,15 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         log(line);
         if (!localServer) appendDeathAlert(repoRoot, deathAlert(name, line, Date.now()));
     };
+    // Every shop open prints its whole shelf and joins the shop's open record (shop-seen.ts), stocked or not.
+    const shopSeen = shopSeenWatcher(name);
     s.onTick(() => {
         const st = s.sdk.getState();
+        const seen = shopSeen(st?.shop, st?.tick ?? 0);
+        if (seen) {
+            log(`SHOP_SEEN ${JSON.stringify(seen)}`);
+            try { appendShopSeen(server, seen, repoRoot); } catch { /* the record is advice; a full disk must not stop the bot */ }
+        }
         lastLife = life(st?.player) ?? lastLife;
         const step = deathStep(born, lastLife, opts.continueAfterDeath === true, deathSeen), died = step.died;
         born = step.born; deathSeen = step.seen;

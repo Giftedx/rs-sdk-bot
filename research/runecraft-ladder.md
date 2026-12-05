@@ -109,3 +109,23 @@ Helper rotation estimate (not measured):
 
 **Evidence:** hosted runs 47395325805 (essence, fire, cosmic), 47396251041 (nature), 47396546945 (body), 47398382915 (walk legs), 47399519795 (both essence sites), 47402426994 (fire on foot), 47402918380 (ring craft, enchant, 1 charge), 47403546403 (gold, smelt) and 47403704145 (earth). The files are in `.practice/hosted-bench/<run>/`.
 **Gap:** the air rune shop stop (about 20 ticks) is not measured. The Rimmington start failure on seed 8 is not traced.
+
+## Strict solo: teleports on the fire loop
+
+**Claim:** a Watchtower Teleport does not speed up the fire loop. The two banked legs share one bank, so no leg walks between Yanille and the fire altar. A one-trip loop that carries the essence there and teleports back costs at least 387 ticks for 28 essence, against 248-252 for the banked legs. The walk out alone (210 ticks) is more than the whole craft leg (116).
+**Conditions:** hosted lockstep, seeds 7, 8, 9, run 47486777492, Magic 99, Agility 99, varp `itwatchtower` at 14.
+
+| Leg | Ticks (seeds 7, 8, 9) | Case |
+|---|---|---|
+| Walk, Yanille bank to the fire ruins | 210, 210, 210 | `extra:walk-yanille-bank-to-fire-altar` |
+| Watchtower Teleport from inside the fire altar, then walk to Yanille bank | 57, 57, 57 (cast 4, walk 53) | `extra:watchtower-tele-to-yanille-bank` |
+| Walk, fire ruins to Yanille bank | fail: `no route (search over 45000 ms)` | `extra:walk-fire-altar-to-yanille-bank` |
+| Walk, Yanille bank to Distentor and back | 11 and 12 | `extra:walk-yanille-bank-to-distentor`, `extra:walk-distentor-to-yanille-bank` |
+
+- One-trip loop for 28 essence: a Distentor trip (132-136 ticks, 12 of them from Distentor to the bank) + the walk out (210) + the teleport back (57) is at least 387 ticks. With a free return it is still 330.
+- The Watchtower Teleport lands on the Watchtower top (`magic_spells.dbrow` `tele_coord` 2_45_73_53_41 = 2933,4713,2). The ladder down (`watchladderdown`) goes to 2549,3112,1.
+- The world planner prices the ladder at 1,603 (`shortcutTravel` in `packages/core/src/travel.ts`: straight-line distance + 3), and prices every other passage that jumps across the map the same way: the altar ruins and exit portals, spirit trees, the Shilo cart, the Wilderness levers and the trapdoors. So no planned route casts Watchtower Teleport.
+- Chaos druids drop the runes: 2 law runes on 7 of 128 kills, 9 earth runes on 2 of 128 and 36 air runes on 3 of 128 (`chaos_druid.rs2`). The 1,281 kills of `herb-druids` give about 140 law and 180 earth runes. Aubury (`varrock.inv`, 2,000 earth runes) and Betty (`port_sarim.inv`, 1,000) also sell earth runes.
+
+**Evidence:** `.practice/hosted-bench/47486777492/`.
+**Gap:** the fire-ruins-to-Yanille walk has no route in the walker. The cause is not traced.

@@ -21,6 +21,7 @@ import {
 } from './preflight';
 import type { BuySwordConfig, EarthShopConfig, ShopBuyConfig, ShopProfile, ShopPurchaseTarget, ShopRule, ShopStock } from './types';
 import { ferryWalk, walkTargetPersist } from './walk';
+import { waitOfflineText } from '../../../core/src/wait-offline';
 
 export {
     inZanarisRealm,
@@ -135,6 +136,10 @@ export function stockWaitStatus(now: number, since: number | undefined, limit: n
     const remaining = limit > 0 ? Math.max(0, limit - (now - started)) : Infinity;
     return { since: started, done: remaining === 0, waitTicks: Math.min(Math.max(1, poll), remaining) };
 }
+
+/** The RESULT part that asks for a logged-out wait: only a run that stopped on an empty shelf short of its target. */
+export const offlineWaitAsk = (ticks: number, stop: string, targetMet: boolean): string =>
+    ticks > 0 && stop === 'stock-wait' && !targetMet ? ` ${waitOfflineText(ticks)}` : '';
 
 export const BLIND_SETTLE_TICKS = 2;
 
@@ -425,7 +430,9 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
     const MAX_SPEND = cfg.maxSpend ?? Infinity;
     const MAX_ITEMS = cfg.maxItems ?? Infinity;
     const FLOAT = cfg.float ?? 20000;
-    const NO_BUY_TICKS = cfg.noBuyTicks ?? 0;
+    // OFFLINE_WAIT_TICKS: an empty shelf ends the run after one tick, and the RESULT asks the runner to wait logged out.
+    const OFFLINE_WAIT = cfg.offlineWaitTicks ?? 0;
+    const NO_BUY_TICKS = OFFLINE_WAIT > 0 ? 1 : (cfg.noBuyTicks ?? 0);
     const BLIND_BUY = cfg.blindBuy === true;
     const STOP_AT_TARGET = cfg.stopAtTarget === true;
     const FILL_ORDER = cfg.fillOrder === true;
@@ -1118,7 +1125,7 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
     const ticks = used();
     const coinsLeft = coins();
     const orderShort = FILL_ORDER && !ok && !strandedOnDeck ? `${shopOrderShortText(boughtTotal, MAX_ITEMS, stopReason, cfg.itemId)} ` : '';
-    const summary = `${strandedOnDeck ? `stranded on deck level=${pos()?.level} ` : ''}${orderShort}ticks=${ticks} boughtTotal=${boughtTotal} bankedTotal=${bankedTotal} bankTrips=${bankTrips} shopTrips=${shopTrips} coinsLeft=${coinsLeft} spentTotal=${spentTotal} coinReserve=${COIN_RESERVE} maxSpend=${MAX_SPEND} maxItems=${MAX_ITEMS} stop=${stopReason} targetMet=${targetMet ? 1 : 0} noBuyTicks=${noBuyTicks} noBuyLimit=${NO_BUY_TICKS} fareTotal=${fareTotal}${BLIND_BUY ? ` blindRequests=${blindRequests}` : ''}`;
+    const summary = `${strandedOnDeck ? `stranded on deck level=${pos()?.level} ` : ''}${orderShort}ticks=${ticks} boughtTotal=${boughtTotal} bankedTotal=${bankedTotal} bankTrips=${bankTrips} shopTrips=${shopTrips} coinsLeft=${coinsLeft} spentTotal=${spentTotal} coinReserve=${COIN_RESERVE} maxSpend=${MAX_SPEND} maxItems=${MAX_ITEMS} stop=${stopReason} targetMet=${targetMet ? 1 : 0} noBuyTicks=${noBuyTicks} noBuyLimit=${NO_BUY_TICKS} fareTotal=${fareTotal}${BLIND_BUY ? ` blindRequests=${blindRequests}` : ''}${offlineWaitAsk(OFFLINE_WAIT, stopReason, targetMet)}`;
     return {
         ok,
         strandedOnDeck,

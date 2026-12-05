@@ -12,6 +12,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { writeAtomicFile } from './atomic-file';
+import { wildernessLevel } from './danger';
 import type { Account, Tile } from './world-types';
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
@@ -321,6 +322,30 @@ export const ROLLED_QUEST_PASSAGES: Record<string, { percent: number; plus: numb
     troll_mountain_shortcut_climbingrocks2: { percent: 5, plus: 1 },
 };
 export const SKIP_SHORTCUT_PORTALS: ReadonlySet<string> = new Set(['wiztowerportal', 'darkwizportal', 'thormacportal']);
+// A shortcut row that moves the player more than this many tiles is a map jump (p_teleport or p_telejump): rune altar
+// exit portals, trapdoors, cave openings, watchladderdown. The longest walked shortcut is barbarian_log_balance
+// (9 tiles); the shortest jump is magearena_waterportal1 (32 tiles). A jump costs TELEPORT_COST, as a teleports.json
+// loc does, not the tiles between its ends. By its tiles watchladderdown (2933,4711,2 -> 2549,3112,1) costs 1,603
+// ticks, and the walk from the Watchtower top to Yanille bank 1,703, against 53 ticks measured on the bench case
+// extra:watchtower-tele-to-yanille-bank; at that price no route casts Watchtower Teleport.
+export const MAP_JUMP_TILES = 20;
+// Jumps that keep the walked price, because the plain loc op does not move the player on its own:
+// - ent, stronghold_ent, loc_1317: spirit trees with a destination menu. teleports.json spirit_tree rows own them,
+//   with the dialog choices (spirit_tree.rs2).
+// - brimhavencart, shilocart: op2 calls the cart driver, whose dialog asks for the fare (hajedy.rs2, vigroy.rs2).
+// - entranaladdertop, zanarisladderout: a p_choice2 whose first option refuses (cave_monk.rs2:7, ladder_fairy.rs2:11).
+//   The walker answers a loc dialog it has no choice for with the first option.
+// - dungeon_tree_closed: needs %karam_dungeon_varbit, set only by paying the doorman (karam_dungeon.rs2:66-69).
+// - trappedchaosaltar: hits the player for floor(hitpoints * 15 / 100) + 1 (agility_dungeon.rs2:127-140).
+export const SLOW_MAP_JUMPS: ReadonlySet<string> = new Set(['ent', 'stronghold_ent', 'loc_1317', 'brimhavencart', 'shilocart', 'entranaladdertop', 'zanarisladderout', 'dungeon_tree_closed', 'trappedchaosaltar']);
+// The cost of a shortcut row from `from`. A jump with an end in the Wilderness keeps the walked price, as teleportTravel
+// drops each teleports.json lever that starts or lands there: wildinlever (Ardougne to Wilderness level 51) priced at
+// TELEPORT_COST would send weak accounts into the deep Wilderness.
+export function shortcutCost(locName: string, from: Tile, to: Tile): number {
+    const tiles = Math.max(Math.abs(from.x - to.x), Math.abs(from.z - to.z));
+    const jump = tiles > MAP_JUMP_TILES && !SLOW_MAP_JUMPS.has(locName) && wildernessLevel(from.x, from.z) === 0 && wildernessLevel(to.x, to.z) === 0;
+    return jump ? TELEPORT_COST : tiles + 3;
+}
 export function shortcutTravel(edges: ShortcutRecord[]): Travel[] {
     const out: Travel[] = [];
     const seen = new Set<string>();
@@ -365,7 +390,7 @@ export function shortcutTravel(edges: ShortcutRecord[]): Travel[] {
                 from, to: e.to, ...(slips ? { slips } : {}), ...(lands ? { lands } : {}), ...(slipDamage ? { slipDamage } : {}), coins: e.requires?.coins ?? 0,
                 needs,
                 runes: [], run: { how: 'loc', loc: e.locName, op, option: null, id: e.id, at: e.from, ...(e.bridged ? { unlisted: true as const } : {}) },
-                cost: Math.max(Math.abs(from.x - e.to.x), Math.abs(from.z - e.to.z)) + 3,
+                cost: shortcutCost(e.locName, from, e.to),
             });
         }
     }

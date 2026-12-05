@@ -471,44 +471,44 @@
       "lumbridge": {
         "varrock": 37,
         "falador": 2,
-        "ardougne": 210,
+        "ardougne": 4,
         "al-kharid": 94,
-        "shilo": 305,
+        "shilo": 74,
         "draynor": 167,
         "catherby": 68,
         "edgeville": 217,
-        "karamja": 329,
+        "karamja": 88,
         "morytania": 409,
         "fremennik": 252,
-        "yanille": 310
+        "yanille": 97
       },
       "varrock": {
         "lumbridge": 1,
         "falador": 2,
-        "ardougne": 210,
+        "ardougne": 4,
         "al-kharid": 95,
-        "shilo": 263,
+        "shilo": 74,
         "draynor": 168,
         "catherby": 68,
         "edgeville": 169,
-        "karamja": 277,
+        "karamja": 88,
         "morytania": 461,
         "fremennik": 252,
-        "yanille": 373
+        "yanille": 97
       },
       "falador": {
         "lumbridge": 1,
         "varrock": 37,
-        "ardougne": 210,
+        "ardougne": 4,
         "al-kharid": 95,
-        "shilo": 263,
+        "shilo": 74,
         "draynor": 168,
         "catherby": 68,
         "edgeville": 208,
-        "karamja": 378,
+        "karamja": 88,
         "morytania": 772,
         "fremennik": 252,
-        "yanille": 478
+        "yanille": 97
       },
       "ardougne": {
         "lumbridge": 1,
@@ -522,27 +522,27 @@
         "karamja": 92,
         "morytania": 1197,
         "fremennik": 252,
-        "yanille": 228
+        "yanille": 97
       },
       "al-kharid": {
         "lumbridge": 1,
         "varrock": 37,
         "falador": 2,
-        "ardougne": 210,
-        "shilo": 273,
+        "ardougne": 4,
+        "shilo": 74,
         "draynor": 168,
         "catherby": 68,
         "edgeville": 185,
-        "karamja": 297,
+        "karamja": 88,
         "morytania": 420,
         "fremennik": 252,
-        "yanille": 278
+        "yanille": 97
       },
       "shilo": {
         "lumbridge": 1,
         "varrock": 37,
         "falador": 2,
-        "ardougne": 78,
+        "ardougne": 4,
         "al-kharid": 95,
         "draynor": 168,
         "catherby": 68,
@@ -550,55 +550,55 @@
         "karamja": 66,
         "morytania": 930,
         "fremennik": 252,
-        "yanille": 262
+        "yanille": 97
       },
       "draynor": {
         "lumbridge": 1,
         "varrock": 37,
         "falador": 2,
-        "ardougne": 210,
+        "ardougne": 4,
         "al-kharid": 95,
-        "shilo": 321,
+        "shilo": 74,
         "catherby": 68,
         "edgeville": 260,
-        "karamja": 307,
+        "karamja": 88,
         "morytania": 592,
         "fremennik": 252,
-        "yanille": 311
+        "yanille": 97
       },
       "catherby": {
         "lumbridge": 1,
         "varrock": 37,
         "falador": 2,
-        "ardougne": 207,
+        "ardougne": 4,
         "al-kharid": 148,
-        "shilo": 255,
+        "shilo": 74,
         "draynor": 168,
         "edgeville": 194,
-        "karamja": 269,
+        "karamja": 88,
         "morytania": 990,
         "fremennik": 252,
-        "yanille": 360
+        "yanille": 97
       },
       "edgeville": {
         "lumbridge": 1,
         "varrock": 37,
         "falador": 2,
-        "ardougne": 210,
+        "ardougne": 4,
         "al-kharid": 95,
-        "shilo": 281,
+        "shilo": 74,
         "draynor": 168,
         "catherby": 68,
-        "karamja": 295,
+        "karamja": 88,
         "morytania": 589,
         "fremennik": 252,
-        "yanille": 286
+        "yanille": 97
       },
       "karamja": {
         "lumbridge": 1,
         "varrock": 37,
         "falador": 2,
-        "ardougne": 95,
+        "ardougne": 4,
         "al-kharid": 95,
         "shilo": 69,
         "draynor": 168,
@@ -606,47 +606,47 @@
         "edgeville": 194,
         "morytania": 1059,
         "fremennik": 252,
-        "yanille": 279
+        "yanille": 97
       },
       "morytania": {
         "lumbridge": 1,
         "varrock": 37,
         "falador": 2,
-        "ardougne": 210,
+        "ardougne": 4,
         "al-kharid": 95,
-        "shilo": 263,
+        "shilo": 74,
         "draynor": 168,
         "catherby": 68,
         "edgeville": 194,
-        "karamja": 277,
+        "karamja": 88,
         "fremennik": 252,
-        "yanille": 311
+        "yanille": 97
       },
       "fremennik": {
         "lumbridge": 1,
         "varrock": 37,
         "falador": 2,
-        "ardougne": 210,
+        "ardougne": 4,
         "al-kharid": 95,
-        "shilo": 263,
+        "shilo": 74,
         "draynor": 168,
         "catherby": 68,
         "edgeville": 194,
-        "karamja": 277,
+        "karamja": 88,
         "morytania": 1200,
-        "yanille": 311
+        "yanille": 97
       },
       "yanille": {
         "lumbridge": 1,
         "varrock": 37,
         "falador": 2,
-        "ardougne": 165,
+        "ardougne": 4,
         "al-kharid": 95,
-        "shilo": 219,
+        "shilo": 74,
         "draynor": 142,
         "catherby": 68,
         "edgeville": 194,
-        "karamja": 233,
+        "karamja": 88,
         "morytania": 1266,
         "fremennik": 252
       }
@@ -657,14 +657,14 @@
         "falador": 5,
         "ardougne": 5,
         "al-kharid": 15,
-        "shilo": 114,
+        "shilo": 60,
         "draynor": 0,
         "catherby": 5,
         "edgeville": 59,
-        "karamja": 53,
+        "karamja": 45,
         "morytania": 0,
         "fremennik": 5,
-        "yanille": 59
+        "yanille": 13
       },
       "varrock": {
         "lumbridge": 5,
@@ -678,7 +678,7 @@
         "karamja": 45,
         "morytania": 0,
         "fremennik": 5,
-        "yanille": 30
+        "yanille": 13
       },
       "falador": {
         "lumbridge": 5,
@@ -689,10 +689,10 @@
         "draynor": 5,
         "catherby": 5,
         "edgeville": 0,
-        "karamja": 40,
+        "karamja": 45,
         "morytania": 0,
         "fremennik": 5,
-        "yanille": 30
+        "yanille": 13
       },
       "ardougne": {
         "lumbridge": 5,
@@ -706,27 +706,27 @@
         "karamja": 40,
         "morytania": 0,
         "fremennik": 5,
-        "yanille": 0
+        "yanille": 13
       },
       "al-kharid": {
         "lumbridge": 5,
         "varrock": 5,
         "falador": 5,
         "ardougne": 5,
-        "shilo": 99,
+        "shilo": 60,
         "draynor": 5,
         "catherby": 5,
         "edgeville": 44,
-        "karamja": 38,
+        "karamja": 45,
         "morytania": 0,
         "fremennik": 5,
-        "yanille": 44
+        "yanille": 13
       },
       "shilo": {
         "lumbridge": 5,
         "varrock": 5,
         "falador": 5,
-        "ardougne": 55,
+        "ardougne": 5,
         "al-kharid": 20,
         "draynor": 5,
         "catherby": 5,
@@ -734,7 +734,7 @@
         "karamja": 15,
         "morytania": 0,
         "fremennik": 5,
-        "yanille": 55
+        "yanille": 13
       },
       "draynor": {
         "lumbridge": 5,
@@ -742,27 +742,27 @@
         "falador": 5,
         "ardougne": 5,
         "al-kharid": 20,
-        "shilo": 55,
+        "shilo": 60,
         "catherby": 5,
         "edgeville": 0,
-        "karamja": 40,
+        "karamja": 45,
         "morytania": 0,
         "fremennik": 5,
-        "yanille": 64
+        "yanille": 13
       },
       "catherby": {
         "lumbridge": 5,
         "varrock": 5,
         "falador": 5,
-        "ardougne": 0,
+        "ardougne": 5,
         "al-kharid": 30,
-        "shilo": 55,
+        "shilo": 60,
         "draynor": 5,
         "edgeville": 5,
-        "karamja": 40,
+        "karamja": 45,
         "morytania": 0,
         "fremennik": 5,
-        "yanille": 44
+        "yanille": 13
       },
       "edgeville": {
         "lumbridge": 5,
@@ -770,19 +770,19 @@
         "falador": 5,
         "ardougne": 5,
         "al-kharid": 20,
-        "shilo": 85,
+        "shilo": 60,
         "draynor": 5,
         "catherby": 5,
-        "karamja": 70,
+        "karamja": 45,
         "morytania": 0,
         "fremennik": 5,
-        "yanille": 30
+        "yanille": 13
       },
       "karamja": {
         "lumbridge": 5,
         "varrock": 5,
         "falador": 5,
-        "ardougne": 40,
+        "ardougne": 5,
         "al-kharid": 20,
         "shilo": 15,
         "draynor": 5,
@@ -790,7 +790,7 @@
         "edgeville": 5,
         "morytania": 0,
         "fremennik": 5,
-        "yanille": 40
+        "yanille": 13
       },
       "morytania": {
         "lumbridge": 5,
@@ -804,7 +804,7 @@
         "edgeville": 5,
         "karamja": 45,
         "fremennik": 5,
-        "yanille": 64
+        "yanille": 13
       },
       "fremennik": {
         "lumbridge": 5,
@@ -818,19 +818,19 @@
         "edgeville": 5,
         "karamja": 45,
         "morytania": 0,
-        "yanille": 64
+        "yanille": 13
       },
       "yanille": {
         "lumbridge": 5,
         "varrock": 5,
         "falador": 5,
-        "ardougne": 11,
+        "ardougne": 5,
         "al-kharid": 20,
-        "shilo": 66,
+        "shilo": 60,
         "draynor": 11,
         "catherby": 5,
         "edgeville": 5,
-        "karamja": 51,
+        "karamja": 45,
         "morytania": 0,
         "fremennik": 5
       }
@@ -839,44 +839,44 @@
       "lumbridge": {
         "varrock": 1,
         "falador": 1,
-        "ardougne": 1,
+        "ardougne": 2,
         "al-kharid": 0,
-        "shilo": 0,
+        "shilo": 2,
         "draynor": 0,
         "catherby": 1,
         "edgeville": 0,
-        "karamja": 0,
+        "karamja": 2,
         "morytania": 0,
         "fremennik": 1,
-        "yanille": 0
+        "yanille": 2
       },
       "varrock": {
         "lumbridge": 1,
         "falador": 1,
-        "ardougne": 1,
+        "ardougne": 2,
         "al-kharid": 1,
-        "shilo": 1,
+        "shilo": 2,
         "draynor": 1,
         "catherby": 1,
         "edgeville": 0,
-        "karamja": 1,
+        "karamja": 2,
         "morytania": 0,
         "fremennik": 1,
-        "yanille": 0
+        "yanille": 2
       },
       "falador": {
         "lumbridge": 1,
         "varrock": 1,
-        "ardougne": 1,
+        "ardougne": 2,
         "al-kharid": 1,
-        "shilo": 1,
+        "shilo": 2,
         "draynor": 1,
         "catherby": 1,
         "edgeville": 0,
-        "karamja": 0,
+        "karamja": 2,
         "morytania": 0,
         "fremennik": 1,
-        "yanille": 0
+        "yanille": 2
       },
       "ardougne": {
         "lumbridge": 1,
@@ -890,27 +890,27 @@
         "karamja": 0,
         "morytania": 0,
         "fremennik": 1,
-        "yanille": 0
+        "yanille": 2
       },
       "al-kharid": {
         "lumbridge": 1,
         "varrock": 1,
         "falador": 1,
-        "ardougne": 1,
-        "shilo": 0,
+        "ardougne": 2,
+        "shilo": 2,
         "draynor": 1,
         "catherby": 1,
         "edgeville": 0,
-        "karamja": 0,
+        "karamja": 2,
         "morytania": 0,
         "fremennik": 1,
-        "yanille": 0
+        "yanille": 2
       },
       "shilo": {
         "lumbridge": 1,
         "varrock": 1,
         "falador": 1,
-        "ardougne": 0,
+        "ardougne": 2,
         "al-kharid": 1,
         "draynor": 1,
         "catherby": 1,
@@ -918,55 +918,55 @@
         "karamja": 0,
         "morytania": 0,
         "fremennik": 1,
-        "yanille": 0
+        "yanille": 2
       },
       "draynor": {
         "lumbridge": 1,
         "varrock": 1,
         "falador": 1,
-        "ardougne": 1,
+        "ardougne": 2,
         "al-kharid": 1,
-        "shilo": 0,
+        "shilo": 2,
         "catherby": 1,
         "edgeville": 0,
-        "karamja": 0,
+        "karamja": 2,
         "morytania": 0,
         "fremennik": 1,
-        "yanille": 1
+        "yanille": 2
       },
       "catherby": {
         "lumbridge": 1,
         "varrock": 1,
         "falador": 1,
-        "ardougne": 0,
+        "ardougne": 2,
         "al-kharid": 0,
-        "shilo": 0,
+        "shilo": 2,
         "draynor": 1,
         "edgeville": 1,
-        "karamja": 0,
+        "karamja": 2,
         "morytania": 0,
         "fremennik": 1,
-        "yanille": 0
+        "yanille": 2
       },
       "edgeville": {
         "lumbridge": 1,
         "varrock": 1,
         "falador": 1,
-        "ardougne": 1,
+        "ardougne": 2,
         "al-kharid": 1,
-        "shilo": 0,
+        "shilo": 2,
         "draynor": 1,
         "catherby": 1,
-        "karamja": 0,
+        "karamja": 2,
         "morytania": 0,
         "fremennik": 1,
-        "yanille": 0
+        "yanille": 2
       },
       "karamja": {
         "lumbridge": 1,
         "varrock": 1,
         "falador": 1,
-        "ardougne": 0,
+        "ardougne": 2,
         "al-kharid": 1,
         "shilo": 0,
         "draynor": 1,
@@ -974,47 +974,47 @@
         "edgeville": 1,
         "morytania": 0,
         "fremennik": 1,
-        "yanille": 0
+        "yanille": 2
       },
       "morytania": {
         "lumbridge": 1,
         "varrock": 1,
         "falador": 1,
-        "ardougne": 1,
+        "ardougne": 2,
         "al-kharid": 1,
-        "shilo": 1,
+        "shilo": 2,
         "draynor": 1,
         "catherby": 1,
         "edgeville": 1,
-        "karamja": 1,
+        "karamja": 2,
         "fremennik": 1,
-        "yanille": 1
+        "yanille": 2
       },
       "fremennik": {
         "lumbridge": 1,
         "varrock": 1,
         "falador": 1,
-        "ardougne": 1,
+        "ardougne": 2,
         "al-kharid": 1,
-        "shilo": 1,
+        "shilo": 2,
         "draynor": 1,
         "catherby": 1,
         "edgeville": 1,
-        "karamja": 1,
+        "karamja": 2,
         "morytania": 0,
-        "yanille": 1
+        "yanille": 2
       },
       "yanille": {
         "lumbridge": 1,
         "varrock": 1,
         "falador": 1,
-        "ardougne": 0,
+        "ardougne": 2,
         "al-kharid": 1,
-        "shilo": 0,
+        "shilo": 2,
         "draynor": 0,
         "catherby": 1,
         "edgeville": 1,
-        "karamja": 0,
+        "karamja": 2,
         "morytania": 0,
         "fremennik": 1
       }
@@ -1053,7 +1053,7 @@
           "yanille": 737
         },
         "falador": {
-          "lumbridge": 334,
+          "lumbridge": 335,
           "varrock": 241,
           "ardougne": 427,
           "al-kharid": 398,
@@ -1237,7 +1237,7 @@
           "yanille": 80
         },
         "falador": {
-          "lumbridge": 11,
+          "lumbridge": 10,
           "varrock": 0,
           "ardougne": 80,
           "al-kharid": 25,
@@ -1426,7 +1426,7 @@
           "yanille": 373
         },
         "falador": {
-          "lumbridge": 334,
+          "lumbridge": 335,
           "varrock": 241,
           "ardougne": 412,
           "al-kharid": 398,
@@ -1610,7 +1610,7 @@
           "yanille": 30
         },
         "falador": {
-          "lumbridge": 11,
+          "lumbridge": 10,
           "varrock": 0,
           "ardougne": 30,
           "al-kharid": 25,

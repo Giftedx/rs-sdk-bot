@@ -1,0 +1,36 @@
+import { expect, test } from 'bun:test';
+import { offlineWaitAsk } from '../../workers/src/market/shop-buy';
+import { OFFLINE_WAIT_MAX_RERUNS, OFFLINE_WAIT_MAX_TICKS, parseWaitOffline, shouldWaitOffline, waitOfflineText } from '../src/wait-offline';
+import { sleepOffline } from '../../../scripts/ironman-live-run/plan-row-live';
+
+test('a RESULT line asks for a logged-out wait in ticks, capped', () => {
+    expect(waitOfflineText(120)).toBe('wait_offline=120');
+    expect(parseWaitOffline('RESULT ok ticks=4 boughtTotal=0 stop=stock-wait wait_offline=120')).toBe(120);
+    expect(parseWaitOffline('RESULT ok ticks=4 wait_offline=99999 x=1')).toBe(OFFLINE_WAIT_MAX_TICKS);
+    expect(parseWaitOffline('RESULT ok ticks=4 wait_offline=0')).toBeNull();
+    expect(parseWaitOffline('RESULT ok ticks=4 nowait_offline=5')).toBeNull();
+    expect(parseWaitOffline('RESULT ok ticks=4')).toBeNull();
+});
+
+test('the runner reruns a waiting step a bounded number of times', () => {
+    const r = 'RESULT ok stop=stock-wait wait_offline=50';
+    expect(shouldWaitOffline(r, 0)).toBe(50);
+    expect(shouldWaitOffline(r, OFFLINE_WAIT_MAX_RERUNS - 1)).toBe(50);
+    expect(shouldWaitOffline(r, OFFLINE_WAIT_MAX_RERUNS)).toBeNull();
+});
+
+test('shop-buy asks for the wait only on an empty shelf short of its target, and only when set', () => {
+    expect(offlineWaitAsk(100, 'stock-wait', false)).toBe(' wait_offline=100');
+    expect(offlineWaitAsk(100, 'stock-wait', true)).toBe('');
+    expect(offlineWaitAsk(100, 'stock-target', false)).toBe('');
+    expect(offlineWaitAsk(0, 'stock-wait', false)).toBe('');
+});
+
+test('the logged-out sleep ends at its time or at an abort', async () => {
+    let t0 = Date.now();
+    await sleepOffline(60, () => false, 10);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(55);
+    t0 = Date.now();
+    await sleepOffline(5_000, () => true, 10);
+    expect(Date.now() - t0).toBeLessThan(500);
+});

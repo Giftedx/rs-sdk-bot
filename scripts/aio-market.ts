@@ -285,6 +285,7 @@ export async function runAioMarket(account: string, args: readonly string[], env
                         coinReserve: optInt(merged.COIN_RESERVE),
                         float: optInt(merged.FLOAT),
                         noBuyTicks: optInt(merged.NO_BUY_TICKS),
+                        offlineWaitTicks: optInt(merged.OFFLINE_WAIT_TICKS),
                         blindBuy: merged.BLIND_BUY === '1',
                         stopAtTarget: merged.STOP_AT_TARGET === '1',
                         fillOrder: merged.FILL_ORDER === '1',

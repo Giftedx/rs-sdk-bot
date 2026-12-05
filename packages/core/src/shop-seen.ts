@@ -1,0 +1,80 @@
+// Every shop open, with the whole shelf, from every login (packages/core/src/bot/open.ts). Shop stock is shared by all
+// players on the world, so the record of past opens gives the chance that a shop has an item when an account gets
+// there. A plan uses that chance to decide whether a shop visit pays (shouldLookInShop); with no record it plans the
+// item as if the shelf is empty.
+// The open.ts tick hook prints `SHOP_SEEN {...}` and appends the same record to <sim|live>/shop-seen/<shop>.jsonl.
+// A file over SHOP_SEEN_MAX_BYTES keeps its newest SHOP_SEEN_KEEP_LINES lines.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { isLocalServer } from './localserver';
+import { liveRoot, repoRoot, simRoot } from './practice-paths';
+
+export type ShopSeenItem = { readonly id: number; readonly name: string; readonly count: number };
+export type ShopSeen = { readonly at: number; readonly tick: number; readonly bot: string; readonly shop: string; readonly items: readonly ShopSeenItem[] };
+type ShopView = { isOpen?: boolean; title?: string; shopItems?: readonly { id: number; name: string; count: number }[] } | null | undefined;
+
+export const SHOP_SEEN_MAX_BYTES = 2_000_000;
+export const SHOP_SEEN_KEEP_LINES = 2_000;
+
+/** The file key of a shop title: "Aubury's Rune Shop." gives "auburys-rune-shop". */
+export const shopSlug = (title: string): string =>
+    title.toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64) || 'shop';
+
+export const shopSeenDir = (server: string, base = repoRoot): string =>
+    join(isLocalServer(server) ? simRoot(base) : liveRoot(base), 'shop-seen');
+
+/**
+ * Reads the shop part of each tick's state. Returns a record on the first tick a shop shows its shelf, and again only
+ * after it closes or another shop opens. The open interface can arrive a tick before its items, so a shelf with no
+ * items waits for the next tick.
+ */
+export function shopSeenWatcher(bot: string, now: () => number = Date.now) {
+    let open: string | null = null;
+    return (shop: ShopView, tick: number): ShopSeen | null => {
+        const title = shop?.isOpen ? (shop.title ?? '') : null;
+        if (title === null) { open = null; return null; }
+        if (open === title) return null;
+        const items = (shop?.shopItems ?? []).filter(Boolean);
+        if (!items.length) return null;
+        open = title;
+        return { at: now(), tick, bot, shop: shopSlug(title), items: items.map(i => ({ id: i.id, name: i.name, count: i.count })) };
+    };
+}
+
+export function appendShopSeen(server: string, rec: ShopSeen, base = repoRoot): void {
+    const dir = shopSeenDir(server, base);
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${rec.shop}.jsonl`);
+    appendFileSync(file, `${JSON.stringify(rec)}\n`);
+    if (statSync(file).size > SHOP_SEEN_MAX_BYTES) {
+        const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean);
+        writeFileSync(file, `${lines.slice(-SHOP_SEEN_KEEP_LINES).join('\n')}\n`);
+    }
+}
+
+export function readShopSeen(server: string, shop: string, base = repoRoot): ShopSeen[] {
+    const file = join(shopSeenDir(server, base), `${shopSlug(shop)}.jsonl`);
+    if (!existsSync(file)) return [];
+    const out: ShopSeen[] = [];
+    for (const line of readFileSync(file, 'utf8').split('\n')) {
+        if (!line) continue;
+        try { out.push(JSON.parse(line) as ShopSeen); } catch { /* a torn last line */ }
+    }
+    return out;
+}
+
+/**
+ * The chance that the shop has `itemId` in stock, from the opens since `since` (ms): the share of opens that listed
+ * it with a count above 0. With no open on record the chance is 0, so the plan treats the shelf as empty.
+ */
+export function stockChance(seen: readonly ShopSeen[], itemId: number, since = -Infinity): { chance: number; opens: number } {
+    const recent = seen.filter(r => r.at >= since);
+    if (!recent.length) return { chance: 0, opens: 0 };
+    const stocked = recent.filter(r => r.items.some(i => i.id === itemId && i.count > 0)).length;
+    return { chance: stocked / recent.length, opens: recent.length };
+}
+
+/** A shop visit pays when the expected ticks it saves are more than the detour and the open cost. */
+export function shouldLookInShop(o: { chance: number; ticksSaved: number; detourTicks: number; openTicks: number }): boolean {
+    return o.chance * o.ticksSaved > o.detourTicks + o.openTicks;
+}

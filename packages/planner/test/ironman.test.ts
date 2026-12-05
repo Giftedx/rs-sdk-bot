@@ -343,10 +343,10 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(byId.get('mine-zoo-iron')?.train?.xpPerTick).toMatchObject({ floor: 276, realistic: 275.5, evidence: 'MEASURED' });
     // Steel axe, from Lumbridge to Woodcutting 99 at Draynor: 998,458 XP over 5,427 (best) and 5,764 (slowest) ticks.
     expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 184, realistic: 173, evidence: 'MEASURED' });
-    // Fly fishing (374.5 floor, 310 banked) plus one chicken feather a catch: 562-566 catches for 822,421 XP, feathers at
-    // 460 t / 310 (best seed) and 1,556 t / 915 (seeds 7-9).
-    expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 271.43, realistic: 227.47, evidence: 'MEASURED' });
-    expect(Math.round(100 / (1 / 374.5 + (460 / 310) * 562 / 822_421)) / 100).toBe(271.43);
+    // Banked fly fishing (310; cook-catherby cooks the catch, so the 374.5 drop rate cannot apply) plus one chicken
+    // feather a catch: 562-566 catches for 822,421 XP, feathers at 460 t / 310 (best seed) and 1,556 t / 915 (seeds 7-9).
+    expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 235.86, realistic: 227.47, evidence: 'MEASURED' });
+    expect(Math.round(100 / (1 / 310 + (460 / 310) * 562 / 822_421)) / 100).toBe(235.86);
     expect(Math.round(100 / (1 / 310 + (1556 / 915) * 566 / 822_421)) / 100).toBe(227.47);
     expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 722, realistic: 550, evidence: 'MEASURED' });
     // Banked zoo iron (6.365-6.382 t/ore), the Al Kharid furnace (5.307-5.435 t/smelt, half the smelts refine) and
@@ -366,7 +366,7 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     // Curse with the staff of earth on own body and water runes (tools/measure/ironman-own-runes.ts).
     expect(byId.get('magic-66-curse')?.train?.xpPerTick).toMatchObject({ floor: 25.08, realistic: 21.11, evidence: 'MEASURED' });
     // magic-curse-99 splashes every Curse in an iron set with blue d'hide vambraces (extra:magic-curse-splash-iron-staff-vambs).
-    expect(byId.get('magic-curse-99')?.train?.xpPerTick).toMatchObject({ floor: 41.96, realistic: 37.85, evidence: 'MEASURED' });
+    expect(byId.get('magic-curse-99')?.train?.xpPerTick).toMatchObject({ floor: 42.31, realistic: 41.35, evidence: 'MEASURED' });
     expect(byId.get('magic-curse-99')?.requires).toEqual(expect.arrayContaining(['smith-iron-furnace', 'ranged-dragons']));
 });
 
@@ -505,25 +505,37 @@ test('travel between places comes from the world planner matrix, for every place
     expect(regionTravelTicks('nowhere', 'varrock', 'realistic')).toBe(32);
 });
 
-test('a move teleports only after a step buys law runes; no strict row does, so every move walks', () => {
-    // Falador to Varrock: 241 walked tiles; with Magic Guild runes the Varrock Teleport and a 37-tile walk.
+test('a move teleports only with law runes from kills: the chaos druid row drops them, no shop sells them', () => {
+    // Falador to Varrock: 241 walked tiles; with runes held the Varrock Teleport and a 37-tile walk.
     const walk = regionTravel('falador', 'varrock', 'realistic');
     const tele = regionTravel('falador', 'varrock', 'realistic', true);
     expect(walk).toEqual({ ticks: 128, laws: 0 });
     expect(tele.laws).toBe(1);
     expect(tele.ticks).toBeLessThan(walk.ticks / 3);
-    // Other bot farms empty the rune shops: no strict row buys law runes (the account has no law talisman route).
-    const guild = loadIronmanActivities().filter(a => a.buysLawRunes).map(a => a.id);
-    expect(guild).toEqual([]);
+    // The Magic Guild law shelf reads empty live: only herb-druids (chaos_druid.rs2, 2 laws on 7 of 128 kills) gives laws.
+    const sources = loadIronmanActivities().filter(a => a.lawRunes).map(a => [a.id, a.lawRunes!.count]);
+    expect(sources).toEqual([['herb-druids', 140]]);
     for (const mode of ['floor', 'realistic'] as const) {
         const opt = optimizedFrozen(mode);
         let place: string | undefined;
+        let laws = 0;
         const done = new Set<string>();
         for (const s of opt.order) {
             const a = loadIronmanActivities().find(x => x.id === s.id)!;
-            // Every move walks, at the walking level of the shortcut quests done so far.
-            if (s.travelTicks > 0 && place && a.place) expect(s.travelTicks).toBe(regionTravelTicks(place, a.place, mode, done));
+            if (s.travelTicks > 0 && place && a.place) {
+                const walkTicks = regionTravelTicks(place, a.place, mode, done);
+                // Before the druid laws every move walks, at the walking level of the shortcut quests done so far;
+                // after them a move teleports only when that is faster, and spends its laws.
+                if (laws === 0) expect(s.travelTicks).toBe(walkTicks);
+                else if (s.travelTicks < walkTicks) {
+                    const cast = regionTravel(place, a.place, mode, true);
+                    expect(s.travelTicks).toBe(cast.ticks);
+                    laws -= cast.laws;
+                } else expect(s.travelTicks).toBe(walkTicks);
+                expect(laws).toBeGreaterThanOrEqual(0);
+            }
             if (a.place && (s.workTicks > 0 || (a.qp ?? 0) > 0)) place = a.place;
+            laws += a.lawRunes?.count ?? 0;
             done.add(s.id);
         }
     }

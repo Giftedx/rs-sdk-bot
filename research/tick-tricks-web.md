@@ -109,7 +109,10 @@ This is the OSRS "2-tick harpoon" and "2-tick teaks" method (Tick_manipulation p
 | Adamant: knife gives 3 ticks on a fail, 4 on a success (`p_delay(0)` after a success, `:157`), against 4/5 normal | | code |
 | Runite rock: level 85, 125 XP, success roll `stat_random(1, 18)`, respawn 2,400 ticks scaled by player count | `c/skill_mining/configs/mine.dbrow:157-160`; `c/general/scripts/player_count.rs2:1-4` (`respawn x (4000 - players) / 4000`) | code |
 | The Lava Maze hiscore hook | `mining.rs2:172` `runite_mined(loc_coord)` | code |
-| OSRS 1.5-tick and 4-tick granite methods | need the OSRS movement-tick interaction. The roll here only fires on `= clock` | UNVERIFIED (probably no) |
+| Iron rocks (`ironrock1`, `ironrock2`) have no delay after a success, so the knife gives 3 ticks on every roll; other rocks give 4 after a success | `mining.rs2:202-212` (success returns with no `p_delay`), `:157` (`p_delay(0)` on the other rocks); `rocks.loc:105,120` | code |
+| Essence always succeeds (no `stat_random`, no deplete) and rolls every rate + 1 ticks; the knife gives 3 for every pickaxe below rune | `mining.rs2:217-227`; `mine.dbrow:1-9` | code |
+| Switching to a second rock on the due tick, or the tick after a success, rolls on the new rock at once. It picks the target; it does not shorten the cycle | `mining.rs2:76-83` | code |
+| OSRS 1.5-tick and 4-tick granite methods | The roll fires only on `= map_clock` (`mining.rs2:83, 120`), and a loc op runs only on a tick with 0 steps (`e/engine/entity/Player.ts:1408`). No granite or sandstone rocks exist | **no** |
 
 ### 1.5 Woodcutting
 
@@ -406,3 +409,103 @@ Also: instant actions before a cast in the same tick (section 9.3), battlestaves
 Negative findings that save wasted effort: no 1-tick karambwan (cooking is fixed at 3 ticks per item), no bone altar
 or Ectofuntus, no pouches or Abyss, no firemaking faster than 4 ticks per log, Arena tickets cannot be traded, and no
 NPC gives bonus combat XP.
+
+---
+
+## 18. Whole-game code check: timers outside the gathering skills
+
+A web search over every skill, combat, movement, banking and questing (OSRS wiki skill-training pages,
+https://oldschool.runescape.wiki/w/Game_tick, https://oldschool.runescape.wiki/w/Combo_eating,
+https://oldschool.runescape.wiki/w/Pay-to-play_Magic_training, https://www.runescapeguides.com/?p=13902) gave the
+candidates below. Each is checked in this server's code. Most OSRS 3-tick items do not exist here: guam tar came in
+November 2006 and teak logs in August 2005 (https://oldschool.runescape.wiki/w/Guam_tar,
+https://oldschool.runescape.wiki/w/Teak_logs). The knife on a log is the 2004 3-tick tool (section 1.1).
+
+### 18.1 One timer, many uses
+
+`%action_delay` is the attack timer for melee, ranged, magic and special attacks, and the skill clock for gathering,
+fletching, firemaking, smelting and pickpocketing. `p_delay` is a separate input block. A trick works when one action
+uses one of the two and the next action uses the other.
+
+| Method | Verdict | Evidence | Cycle | Use in the strict Ironman plan |
+|---|---|---|---|---|
+| Combat spell between utility spells (OSRS stun-alch, splash-alch) | **measured: works; strict plan: reject** | A combat cast sets `%action_delay = map_clock + 5` and no `p_delay` (`c/skill_combat/scripts/player/player_magic.rs2:188`); a cast that comes early waits for the timer (`:94-97`). Superheat sets only `p_delay(1)` (`c/skill_magic/scripts/spells/superheat.rs2:67`), alchemy only `p_delay` (`alchemy.rs2:37,69`). Base spell XP is given on a splash (`player_magic.rs2:170`). Bench: section 18.1.1 | Splashed Curse + Superheat: 5 ticks, both XP drops. Combat cast + high alch: 6 ticks (code) | None: the nature runes cost more than the ticks saved (section 18.1.1) |
+| Teleport and alch in one cycle (OSRS tele-alch) | **no** | Both use `p_delay` (section 9.1), so they run one after the other | 5 + 4 ticks | none |
+| Eating while gathering or fighting | code: costs ticks | Normal food adds its skill delay to `%action_delay` (`c/player/scripts/consumption/consume.rs2:129-131`): 3 ticks, unless the timer is already 3 or more ticks in the past. Karambwan, gnome food and potions add nothing to the timer, but karambwan runs `p_delay(2)` and many potions `p_delay(1)` (`c/player/configs/consumption/consume_messages.dbrow:778-779`). The first bite of a pie or pizza has eat delay 0 (`consume.rs2:70-91`) | Eat on the tick before the attack or roll is due, or eat a no-delay food | Every fight row. Eat food, then attack, in the same tick: the food packet runs first |
+| Weapon switch | code: keeps the timer | Equip does not touch `%action_delay` (`c/player/scripts/equip.rs2:10-66`); the timer comes from the weapon that hit (`player_melee.rs2:56-60`) | A faster weapon does not shorten a running cooldown | none |
+| Special attacks | code: members only | `specwep.rs2:2` checks `map_members`. Energy 1,000, +100 every 50 ticks (`combat.constant:1-3`). Dragon dagger, longsword, mace, spear, halberd and battleaxe, magic shortbow and longbow, rune thrownaxe, rune claws, Excalibur (`player_special_attack.rs2:20-30`, `specwep.rs2:52-105`). No granite maul | Dragon battleaxe and Excalibur are instant buttons that do not touch the timer | none priced |
+| Ranged rapid style | code | 1 tick off the weapon's attack rate (`player_ranged.rs2:22-23`); shortbows default to 4 (`combat.param:76-78`) | magic shortbow 3 | `ranged-dragons` |
+| Prayer toggle in one tick | code: zero drain | Prayer drains on a 5-tick timer; turning off the last prayer clears it (`c/skill_prayer/scripts/prayer.rs2:30-44, 163-174`). Off and on in one tick restarts the timer, so the drain count never grows. Each toggle runs `p_clearpendingaction` (`prayers/protectfrommelee.rs2:8`), so the attack must be clicked again (3 inputs a tick) | Protect from Melee with no drain | Quest fights that need Protect from Melee (Demon Slayer, Prince Ali's jail) |
+| Prayer and special energy pause | code | The drain and regen timers are normal timers, which need access (`e/engine/entity/Player.ts:938, 1069`): they stop while a bank or dialog is open or the player is delayed | — | — |
+
+#### 18.1.1 Splash-superheat, measured and priced
+
+**Claim:** a splashed Curse and a Superheat on iron ore give both XP drops in one 5-tick cycle, and the Superheat adds
+no tick to the Curse cycle. **Conditions:** Magic 85, Smithing 85, in the Ardougne cow field (2663,3347), iron full helm,
+platebody, kiteshield and platelegs, staff of earth and blue d'hide vambraces worn (magic attack -65, so every Curse
+splashes), 23 casts on one cow from a pack of 23 body, 46 water, 23 nature and 92 fire runes and 23 iron ores.
+`aio-skiller magic npc curse 81 23 600 COMBO_ALCH=superheat:iron` casts the Superheat after each Curse lands.
+**Evidence:** hosted run 47486900228, seeds 7, 8, 9: `extra:magic-curse-superheat-cows` 127, 146 and 148 ticks for 23
+Curses and 23 Superheats (47,150 Magic XP, 7,187.5 Smithing XP; 371.3, 322.9 and 318.6 Magic XP a tick; 56.6, 49.2 and
+48.6 Smithing XP a tick); the matched control `extra:magic-curse-alone-cows` 127, 141 and 143 ticks for 23 Curses (16,675
+Magic XP; 131.3, 118.3 and 116.6 a tick). At seed 7 every cast is 5 ticks after the one before (ticks 15, 20 ... 125).
+Seeds 8 and 9 lose the same 19-21 ticks in both cases at one cow change. The Superheat case reaches Magic 86 on cycle 14
+(27,174 XP): seeds 8 and 9 lose 5 ticks before cycle 15, seed 7 none. **Gap:** none for the cycle.
+
+**Claim:** a level-up dialog costs up to one 5-tick cycle. **Conditions:** the dialog blocks the next Curse until the
+worker closes it, and `runNpcMagic` closes it only when the next loop starts. **Evidence:** the same case at Magic 66 and
+Smithing 15 (local lockstep, seed 7): 233 ticks for the 23 cycles, with about 18 Smithing and 5 Magic level-ups; the
+engine actions file shows `modal=2` 2 ticks after each Superheat and the blocked Curse (`access=false`) until two
+`ResumePauseButton` messages. **Gap:** a worker that closes the dialog on the tick it opens is not measured.
+
+**Claim:** splash-superheat in place of `magic-curse-99` and part of `smith-iron-furnace` saves at most 6,348 ticks, 31.3
+ticks a nature rune, and the cheapest strict nature rune costs 206 ticks, so no strict row uses it. **Conditions:** the
+realistic planner rows on master `7fa47bd9bb`: `magic-curse-99` trains 415,669 Magic XP in 10,982 ticks after its setup
+(19.15 ticks a Curse with its own body and water runes, 573 Curses); `smith-iron-furnace` gives 36.96 Smithing XP a
+tick. With 2,050 Magic XP a cycle the same XP is 203 cycles: 203 nature runes, 812 fire runes and 203 iron ores. Each
+cycle adds an ore mined (6.382 ticks), an anvil bar (1.736) and a bank trip for each 24 ores (20 ticks, an estimate).
+Saved: 5,283 ticks of Curse and 5,143 of furnace (190,313 Smithing XP). Lost: 644 ticks of Mining (the furnace mines 2
+ores a bar; 275.5 Mining XP a tick at the zoo) and 3,434 of Runecraft (370 fewer Curses craft 66,578 less side
+Runecraft XP; `rc-fire-yanille` 19.4 a tick). The fire runes count as free, the best case: `rc-fire-yanille` crafts them
+for its own XP. **Evidence:** the row figures above. Nature sources: the Magic Guild shelf holds 0 nature
+runes (`.practice/live/shop-shelves/magic_guild.json`, item 561), and research/smith-magic-strict.md 'Own runes' keeps
+every strict row off shop runes; blue dragons drop 0.586 nature runes a kill (`knowledge/drops.json`), and
+`ranged-dragons` kills one each 217.4 ticks bank to bank (6,088 ticks for 28 kills), so 371 ticks a rune and 75,321
+ticks for 203; a nature talisman costs about 41,700 ticks (research/smith-magic-strict.md), 206 ticks a rune before any
+crafting. The Kalphite Queen drops 8.2 a kill and would need under 256 ticks a kill with travel and banking (not measured). **Gap:**
+the nature runes that rows in the plan already drop (about 25 from `ranged-dragons`, 14 from `fire-talisman`'s dark
+wizards, 10 from `body-talisman`'s giants) would save at most 1,534 ticks; the fence worker `runSplash` has no Superheat
+step and banks every item that is not a Curse rune, and no row loots these drops.
+
+### 18.2 Movement, banking and timing
+
+| Method | Verdict | Evidence | Gain | Use in the strict Ironman plan |
+|---|---|---|---|---|
+| Banker instead of booth | code: works | The banker's Bank option is `apnpc3` with range 2 and opens the bank at once (`c/interface_bank/scripts/banker.rs2:14-19`). A booth is a loc op, which waits for a tick with 0 steps (`bank_booth.rs2:1-6`, `Player.ts:1408`) | 1 tick or more a bank trip, and 2 fewer tiles | Every banked row. The bank still accepts the first deposit only on the next tick |
+| Loc op on the arrival tick | **no** | A loc op runs only on a tick with 0 steps (`Player.ts:1387, 1408`); NPC ops and ap triggers fire while moving (`:1286, 1300`) | — | Count 1 tick after each walk to a rock, tree, door or booth |
+| Item use while walking | code: works | Item ops keep the walk queue (`Player.ts:1085-1089`; `OpHeldHandler.ts:54-58`) | 0 extra ticks | Fletch, string or mix on the way |
+| Run energy | code | Drain each tick with 2 or more steps: 67 + 67 x weight (kg, 0-64) / 64, out of 10,000. Restore each tick with fewer than 2 steps: floor(Agility / 6) + 8. No change while delayed (`Player.ts:813-839`) | At Agility 99, +24 a tick | Weight matters on long walks |
+| Logout and relog | code | Logout needs access and is blocked for 16 ticks after combat (`c/login_logout/logout.rs2:13, 27-28`). Login restarts the regen and boost timers at 100 ticks (`login.rs2:35-38`) | — | Wait logged out for respawns and restocks (section 14) |
+| Bullroarer (Legends' Quest) | code: works | It sets `%action_delay = map_clock` when the timer is 8 or more ticks old (`c/quests/quest_legends/scripts/bullroarer.rs2:2-7`). A rock, tree or spot click in the same tick rolls at once | 2-3 ticks after each pause of 8 or more ticks | Rows after `legends-quest` |
+| Agility obstacle queued during the last one | **no** | Force walk is `p_delay(0)` a tile (`c/skill_agility/scripts/agility.rs2:36-41`); clicks while delayed are dropped | Click on the tick the obstacle ends | — |
+| Pickpocket fail and stalls | code | A failed pickpocket blocks for about 11 ticks: two `p_delay(0)` and a stun of 8, or 10 for a Hero (`c/skill_thieving/scripts/thieving.rs2:34-50`, `pickpocket.dbrow:145`). Stalls take 2 ticks standing still, 3 after a step (`thieving.rs2:61, 70`) | — | `thieve-knights` (relog clears the stun, section 14) |
+| Runecraft | code | Runes and XP come on the click tick, then `p_delay(3)` (`c/skill_runecraft/scripts/runecraft.rs2:80-99`): no teleport in the same tick | next input 5 ticks later | `rc-fire-yanille` |
+
+### 18.3 More 2-tick setters and spots
+
+- Leather (needle), glassblowing and pottery set `%action_delay = map_clock + 2` when it is in the past, the same as the
+  knife (`leather.rs2:140`, `glass.rs2:88`, `pottery.rs2:84`).
+- Slimy eel and lava eel spots have the `= map_clock` roll branch (`fishing_spots/slimeyfish.rs2:26-44`,
+  `lavafish.rs2:65-67`), so delayed-click 3-tick works there. The lava eel NPC option fires without a 0-step tick
+  (`lavafish.rs2:6-28`).
+- Darts on Accurate give the same 1-tick flinch as a rapid shortbow (attack rate 3, `darts.obj:24`;
+  `auto_retaliate.rs2:13-22`).
+
+### 18.4 Web methods that do not apply
+
+- 2-tick cooking: cooking is `p_delay(1)` for every item (`c/skill_cooking/scripts/cooking.rs2:172`), 3 ticks.
+- An alt that holds a wandering NPC, and helper trades: a strict account uses no second account.
+- Hunter, Barbarian fishing, teaks, guam tar, POH altars and the granite maul: not in this content.
+
+**Gap:** every row above is a code read. None is measured on practice or live, except where an earlier section says
+measured. The cycle counts assume each input arrives on the first tick the server accepts it.

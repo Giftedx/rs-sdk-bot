@@ -21,6 +21,7 @@ import { isLocalServer } from '../../packages/core/src/localserver';
 import { liveStopFile, resolveBotEnvPath, simStopFile, statusDirForServer } from '../../packages/core/src/practice-paths';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { runDirectChild } from '../../packages/core/src/run-child';
+import { WORLD_TICK_MS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from '../ironman-live-test/runner';
 import { planRowInfo, planStageForRow, type RowStep } from './plan-stages';
@@ -101,6 +102,12 @@ export function stopFilesFor(account: string): string[] {
     return [isLocalServer(server) ? simStopFile(account) : liveStopFile(account)];
 }
 
+/** Waits `ms` with no login; an abort ends the wait early (checked each second). */
+export async function sleepOffline(ms: number, aborted: () => boolean, stepMs = 1000): Promise<void> {
+    const end = Date.now() + ms;
+    while (Date.now() < end && !aborted()) await Bun.sleep(Math.min(stepMs, end - Date.now()));
+}
+
 /**
  * Watches `flag` while a child step runs. When the flag appears, writes each stop file that is not there yet, so the
  * child's openBot login settles and logs out. `poll()` runs one check; `end()` stops the watch, removes only the stop
@@ -164,15 +171,24 @@ export async function run(ctx: RunnerContext): Promise<void> {
     const abortIfFlagged = () => {
         if (existsSync(ABORT_FLAG)) throw new Error(`LIVE_ANOMALY_ABORT: ${readFileSync(ABORT_FLAG, 'utf8').trim() || 'graceful abort flag present'}`);
     };
-    const runStep = async (text: string) => {
+    const runOnce = async (text: string): Promise<string> => {
         abortIfFlagged();
         const st = parseStep(text);
         const watch = abortWatch(ABORT_FLAG, stopFilesFor(ctx.account), `plan-row-live: graceful abort during ${stage.id}`);
-        let result: string;
         try {
-            result = await runDirectChild([st.script, ctx.account, ...st.args], { ...process.env, ...st.env });
+            return await runDirectChild([st.script, ctx.account, ...st.args], { ...process.env, ...st.env });
         } finally {
             if (watch.end()) console.log(`PLAN_ROW_ABORT ${JSON.stringify({ stage: stage.id, step: text })}`);
+        }
+    };
+    const runStep = async (text: string) => {
+        let result = await runOnce(text);
+        // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).
+        for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; wait = shouldWaitOffline(result, ++reruns)) {
+            abortIfFlagged();
+            console.log(`PLAN_ROW_WAIT_OFFLINE ${JSON.stringify({ stage: stage.id, step: text, ticks: wait, rerun: reruns + 1 })}`);
+            await sleepOffline(wait * WORLD_TICK_MS, () => existsSync(ABORT_FLAG));
+            result = await runOnce(text);
         }
         abortIfFlagged();
         console.log(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
