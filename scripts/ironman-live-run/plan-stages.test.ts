@@ -183,6 +183,8 @@ describe('the row runner rules', () => {
 
     test('a coin cost farms only the shortfall, and only with Thieving at 99', () => {
         expect(coinFarmStep(0, view())).toBeNull();
+        // No status file yet: the balance is unknown, so the row's steps check their own coins.
+        expect(coinFarmStep(5, null)).toBeNull();
         expect(coinFarmStep(500, view({ coins: 600 }))).toBeNull();
         expect(coinFarmStep(500, view({ coins: 100 }))).toEqual({ error: 'row needs 400 more coins and Thieving is below 99' });
         const farm = coinFarmStep(6850, view({ coins: 850, skills: { Thieving: XP_99 } }));
