@@ -12,7 +12,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { writeAtomicFile } from './atomic-file';
-import { wildernessLevel } from './danger/catalog';
+import { wildernessLevel } from './danger';
 import type { Account, Tile } from './world-types';
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
