@@ -67,8 +67,10 @@ type Q = Awaited<ReturnType<typeof openQuest>>;
 let b: Q | undefined;
 // The pair waits on each other. A strict account with no law runes walks its teleports, so a partner can stand at a
 // meet for more than the 900 ticks of the stall guard (STALL_TICKS, packages/core/src/bot/rules.ts): hosted run
-// 47465032875 stopped there at seed 9. The pair waits below are timeouts, so their size costs no ticks.
-process.env.STALL_TICKS ??= '2400';
+// 47465032875 stopped there at seed 9, and a partner that finished first idled 2,449 ticks at Achietties while the main
+// account walked (run 47466296409). The run's own cap (HERO_CAP) bounds it, so the guard defaults to that cap. The pair
+// waits below are timeouts, so their size costs no ticks.
+process.env.STALL_TICKS ??= String(CAP);
 const p: Q = await openQuest({ name: HELPER, cap: CAP, burst: true, others: () => b ? [b.s] : [] });
 b = await openQuest({ name: MAIN, cap: CAP, burst: true, others: () => [p.s] });
 const B: Q = b;
