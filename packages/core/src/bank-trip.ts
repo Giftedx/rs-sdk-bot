@@ -124,6 +124,49 @@ export function decomposeBankPresets(amount: number, maxPackets = BANK_BATCH_MAX
  return packets;
 }
 
+// The SDK openBank() finds only locs named "bank booth" or "bank chest" and NPCs named "banker".
+// The Shantay Pass bank (knowledge/banks.json) is the loc "Shantay chest" with op1 Open. Its trigger shows a mesbox,
+// then opens the bank (shantay_chest.rs2), and the loc sets forceapproach=north (shantay_pass.loc).
+export const SHANTAY_CHEST_NAME = /^shantay chest$/i;
+
+type ChestLoc = { name: string; x: number; z: number; id: number; distance: number; optionsWithIndex: readonly { text: string; opIndex: number }[] };
+export interface ChestBankSession {
+ tick(): number;
+ onTick(cb: () => void): () => void;
+ ended?: Promise<{ reason: string }>;
+ sdk: {
+  getState(): any;
+  getNearbyLocs(): readonly ChestLoc[];
+  sendInteractLoc(x: number, z: number, id: number, opIndex: number): Promise<{ success: boolean; message?: string }>;
+  sendClickDialog(index: number): Promise<unknown>;
+ };
+ bot: { openBank(): Promise<{ success: boolean; message?: string }> };
+}
+
+const bankShown = (st: any): boolean => !!(st?.bank?.isOpen || st?.interface?.isOpen);
+
+/** Opens the nearest bank with the SDK, and opens the Shantay chest when the SDK finds no bank. */
+export async function openBankOrChest(s: ChestBankSession, timeoutTicks = 20): Promise<{ success: boolean; message?: string }> {
+ const first = await s.bot.openBank();
+ if (first.success || bankShown(s.sdk.getState())) return { success: true, ...(first.message ? { message: first.message } : {}) };
+ const chest = [...s.sdk.getNearbyLocs()].filter((l) => SHANTAY_CHEST_NAME.test(l.name)).sort((a, b) => a.distance - b.distance)[0];
+ if (!chest) return first;
+ const op = chest.optionsWithIndex.find((o) => /^open$/i.test(o.text));
+ if (!op) return { success: false, message: `Shantay chest has no Open option (${first.message ?? 'openBank failed'})` };
+ const sent = await s.sdk.sendInteractLoc(chest.x, chest.z, chest.id, op.opIndex);
+ if (!sent.success) return { success: false, message: `Shantay chest: ${sent.message ?? 'interact not sent'}` };
+ const deadline = s.tick() + timeoutTicks;
+ while (s.tick() < deadline) {
+  const left = Math.max(1, deadline - s.tick());
+  if (!(await waitUntil(s, (st) => bankShown(st) || !!st?.dialog?.isOpen, { timeoutTicks: left }))) break;
+  const st = s.sdk.getState();
+  if (bankShown(st)) return { success: true, message: 'Shantay chest opened' };
+  await s.sdk.sendClickDialog(st?.dialog?.options?.[0]?.index ?? 0);
+  await waitUntil(s, (now) => bankShown(now) || !now?.dialog?.isOpen, { timeoutTicks: 3 });
+ }
+ return bankShown(s.sdk.getState()) ? { success: true, message: 'Shantay chest opened' } : { success: false, message: 'Shantay chest: bank interface not seen' };
+}
+
 export interface FastBankSession {
  tick(): number;
  sdk: { getState(): any };

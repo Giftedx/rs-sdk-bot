@@ -3,7 +3,7 @@ import { isStopFilePresent } from '../stop';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core/src/bot';
-import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositBatchFast, hasFastBankDirect, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { productionStopRequested } from '../../../core/src/production-life';
@@ -858,8 +858,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             let walked = await findBank();
             if (!walked.ok && countItems(pack(), COINS) < 200 && (await raiseFare(s, world))) walked = await findBank();
             if (!walked.ok) return fail(`bank walk failed at ${JSON.stringify(here())}: ${walked.reason} ${walked.detail}`);
-            const opened = await s.bot.openBank();
-            if (!opened.success) return fail('bank did not open');
+            const opened = await openBankOrChest(s);
+            if (!opened.success) return fail(`bank did not open at ${JSON.stringify(here())}: ${opened.message ?? 'no message'}`);
             await waitUntil(s, () => (st()?.bank?.items?.length ?? 0) > 0, { timeoutTicks: 10 });
             const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
             if (bare) {
@@ -967,7 +967,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                             removedIds.push(item.id);
                         }
                     }
-                    if (!(await s.bot.openBank()).success || !(await waitUntil(s, () => !!st()?.bank?.isOpen, { timeoutTicks: 10 }))) {
+                    if (!(await openBankOrChest(s)).success || !(await waitUntil(s, () => !!st()?.bank?.isOpen, { timeoutTicks: 10 }))) {
                         return fail('bank did not reopen for the worn items');
                     }
                     const second = await bankRows(bareWornDeposits(quest, removedIds, need));
