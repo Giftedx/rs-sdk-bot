@@ -117,12 +117,25 @@ const tele = async (q: Q, label: string, comp: string) => {
     const land = TELE_LANDING[comp];
     if (land && q.cnt(563) === 0) {
         console.log(`NOTE ${label}: no law rune, walk to ${land.x},${land.z}`);
+        if (under(q)) await leaveTaverley(q, label);
         await q.walk(`${label} (walk)`, [{ ...land, tol: 4 }]);
         return;
     }
     const x0 = x(q), z0 = z(q);
     await q.step(label, () => q.s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }), () => Math.max(Math.abs(x(q) - x0), Math.abs(z(q) - z0)) > 20, 8, 4);
 };
+// Out of Taverley dungeon on foot (a teleport did this before): back through the deep gate with the dusty key when west
+// of it, then the ladder up (ladder_from_cellar 1755 at 2884,9797, quest-druid.ts). The walker cannot climb out itself:
+// hosted run 47464700630 stopped at 2862,9761 on "quest corridor exhausted" at every seed.
+const LADDER_UP = { id: 1755, x: 2884, z: 9797 };
+async function leaveTaverley(q: Q, label: string): Promise<void> {
+    if (x(q) < LOC.gate.x && Math.abs(z(q) - LOC.gate.z) < 40) {
+        await q.walk(`${label} deep gate`, [{ x: LOC.gate.x - 1, z: LOC.gate.z, tol: 1 }]);
+        await q.step(`${label} deep gate`, () => q.useOnLoc(ITEM.dusty, LOC.gate), () => x(q) >= LOC.gate.x, 15, 4);
+    }
+    await q.walk(`${label} ladder up`, [{ x: LADDER_UP.x, z: LADDER_UP.z + 1, tol: 1 }]);
+    await q.climb(`${label} ladder up`, () => liveLoc(q, LADDER_UP), /climb-up/i, () => !under(q));
+}
 const gloryDraynor = async (q: Q, label: string) => {
     const g = () => q.inv().find((i: any) => GLORY.includes(i.id));
     // No glory (a strict account charges one only at the Heroes' Guild fountain, after this quest): walk to Draynor.
