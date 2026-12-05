@@ -1640,6 +1640,38 @@ test('a strict sweep counts every shop as empty: a far spawn wins, and an item w
  expect(strict.still).toEqual([{id:1933,count:1}]);
 });
 
+test('a strict sweep takes a shop its open record shows stocked when the gather is past the reach (shouldLookInShop)',async()=>{
+ const {gatherSeller}=await import('../src/quest/sweep');
+ const seller=(id:number)=>id===1951?30:Infinity;
+ const at={x:3014,z:3210,level:0};
+ const spawns=(id:number)=>id===1951?[{x:3267,z:3371,level:0}]:[];
+ const env={QUEST_SWEEP_STRICT_SOURCES:'1'};
+ // Stocked 9 opens in 10: (30 + 3) / 0.9 = 37 ticks of reach, and the spawn is 253 tiles off, so the shop wins.
+ expect(gatherPlan([{id:1951,count:1}],at,spawns,gatherSeller(seller,env,()=>0.9),()=>[]).still).toEqual([{id:1951,count:1}]);
+ // Stocked 1 open in 10: a reach of 330 ticks, past the spawn, so the spawn wins.
+ expect(gatherPlan([{id:1951,count:1}],at,spawns,gatherSeller(seller,env,()=>0.1),()=>[]).gathers).toEqual([{id:1951,count:1,how:'spawn'}]);
+});
+
+test('the stock chance needs three opens in the window; one lucky open is no chance',async()=>{
+ const {shopStockChance}=await import('../src/quest/sweep');
+ const {appendShopSeen}=await import('../../core/src/shop-seen');
+ const {mkdtempSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const base=mkdtempSync(join(tmpdir(),'stock-chance-'));
+ try{
+  const now=10*3_600_000;
+  const open=(at:number,count:number)=>appendShopSeen('live',{at,tick:1,bot:'b',shop:'wydins-food-store',items:[{id:1951,name:'Redberries',count}]},base);
+  open(now-60_000,3);
+  expect(shopStockChance('b',"Wydin's Food Store.",1951,now,base)).toBe(0);
+  open(now-50_000,0);open(now-40_000,2);
+  expect(shopStockChance('b',"Wydin's Food Store.",1951,now,base)).toBeCloseTo(2/3);
+  // Opens older than six hours do not count.
+  expect(shopStockChance('b',"Wydin's Food Store.",1951,now+7*3_600_000,base)).toBe(0);
+  expect(shopStockChance('b',undefined,1951,now,base)).toBe(0);
+ }finally{rmSync(base,{recursive:true,force:true});}
+});
+
 test("a strict sweep picks Witch's House's leather gloves from a ground spawn; a normal sweep leaves required worn kit to the bank or a shop",async()=>{
  const at={x:2975,z:3369,level:0},missing=[{id:1985,count:1},{id:1059,count:1}];
  const prev=process.env.QUEST_SWEEP_STRICT_SOURCES;

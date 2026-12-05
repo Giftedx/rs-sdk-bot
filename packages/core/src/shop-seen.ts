@@ -7,7 +7,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isLocalServer } from './localserver';
-import { liveRoot, repoRoot, simRoot } from './practice-paths';
+import { liveRoot, repoRoot, simBotsDir, simRoot } from './practice-paths';
 
 export type ShopSeenItem = { readonly id: number; readonly name: string; readonly count: number };
 export type ShopSeen = { readonly at: number; readonly tick: number; readonly bot: string; readonly shop: string; readonly items: readonly ShopSeenItem[] };
@@ -77,4 +77,28 @@ export function stockChance(seen: readonly ShopSeen[], itemId: number, since = -
 /** A shop visit pays when the expected ticks it saves are more than the detour and the open cost. */
 export function shouldLookInShop(o: { chance: number; ticksSaved: number; detourTicks: number; openTicks: number }): boolean {
     return o.chance * o.ticksSaved > o.detourTicks + o.openTicks;
+}
+
+/**
+ * The opens on record for an account's world: a practice account (a .practice/sim/bots/<name>/bot.env, the rule of
+ * bot/open.ts) reads the practice records, any other account the live ones.
+ */
+export function readShopSeenFor(account: string, shop: string, base = repoRoot): ShopSeen[] {
+    const practice = existsSync(join(simBotsDir(base), account, 'bot.env'));
+    return readShopSeen(practice ? 'localhost:8888' : 'live', shop, base);
+}
+
+/** Fewer opens than this in the window give no chance: one lucky open is not a stocked shelf. */
+export const SHOP_SEEN_MIN_OPENS = 3;
+export const SHOP_SEEN_WINDOW_MS = 6 * 3_600_000;
+export const SHOP_OPEN_TICKS = 3;
+
+/**
+ * The fewest ticks a gather must cost before a visit to this shop pays (shouldLookInShop at the detour and open cost):
+ * a plan that compares source and shop distances takes the shop only past this reach. With no chance it is Infinity,
+ * so the shop counts as empty.
+ */
+export function shopReach(o: { chance: number; detourTicks: number; openTicks?: number }): number {
+    if (!(o.chance > 0) || !Number.isFinite(o.detourTicks)) return Infinity;
+    return (o.detourTicks + (o.openTicks ?? SHOP_OPEN_TICKS)) / o.chance;
 }

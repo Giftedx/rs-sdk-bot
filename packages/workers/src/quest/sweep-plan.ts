@@ -5,6 +5,7 @@ import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/da
 import { ARROWS, BOWS, BUCKET, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, gatherPlan, type Gather } from '../../../core/src/gather';
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
+import { readShopSeenFor, SHOP_SEEN_MIN_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, stockChance } from '../../../core/src/shop-seen';
 import { crossesSea, locsByDistance, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
 import { questFoodDefinitions } from '../../../core/src/sustain';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
@@ -1126,8 +1127,17 @@ export const PROTECT_MELEE = { index: 14, level: 43 } as const;
 // vial, eye of newt, thread, feather and bait shelves empty in all 283 out-of-stock snapshots
 // (.practice/ironman-audit-2026-12/shop-stock.ts), and Aubury showed 0 runes though he adds one every 10 ticks.
 export const strictSources = (env: Record<string, string | undefined> = process.env) => env.QUEST_SWEEP_STRICT_SOURCES === '1';
-export const gatherSeller = (seller: (id: number) => number, env: Record<string, string | undefined> = process.env) =>
-    strictSources(env) ? () => Infinity : seller;
+// A shop whose open record shows the item often enough still wins: its distance becomes the reach past which the visit
+// pays (shopReach, from shouldLookInShop), and with no record that is Infinity. `chance` gives the stock chance at the
+// nearest seller (shopStockChance).
+export const gatherSeller = (seller: (id: number) => number, env: Record<string, string | undefined> = process.env, chance: (id: number) => number = () => 0) =>
+    strictSources(env) ? (id: number) => shopReach({ chance: chance(id), detourTicks: seller(id) }) : seller;
+// The share of an account's recent opens of `title` that listed the item in stock; 0 under SHOP_SEEN_MIN_OPENS opens.
+export function shopStockChance(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): number {
+    if (!title) return 0;
+    const { chance, opens } = stockChance(readShopSeenFor(account, title, base), id, now - SHOP_SEEN_WINDOW_MS);
+    return opens >= SHOP_SEEN_MIN_OPENS ? chance : 0;
+}
 export const emptyShopIds = (env: Record<string, string | undefined> = process.env): Set<number> =>
     new Set((env.QUEST_SWEEP_EMPTY_SHOPS ?? '').split(',').map((v) => v.trim()).filter((v) => /^\d+$/.test(v)).map(Number));
 export const catalogItem = (id: number) => loadItemsById().get(id);

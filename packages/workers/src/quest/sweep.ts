@@ -77,6 +77,7 @@ import {
     itemIdOf,
     emptyShopIds,
     gatherSeller,
+    shopStockChance,
     noTollBank,
     behindKharidToll,
     jailerBowKit,
@@ -999,12 +1000,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (seekGhostSkull && retainedGhostBankSkull(ghostState(), pack(), s.sdk.getEquipment(), rows())) p.withdraw.push({ id: 553, count: 1 });
             const empty = emptyShopIds();
             const ranked = (d: string, at: Tile) =>
-                empty.has(itemIdOf(d) ?? -1) ? [] : sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s)).map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile }));
+                empty.has(itemIdOf(d) ?? -1) ? [] : sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s)).map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile, title: n.title }));
             const shops = (items: readonly Item[]) => shopPlan(items, here(), catalogItem, (d, at) => ranked(d, at)[0] ?? null, ranked);
             const sellerAt = (id: number) => {
                 const it = catalogItem(id);
                 const n = it && id !== COINS ? ranked(it.debugname, here())[0] : null;
                 return n ? travelDistance(here(), n.tile) : Infinity;
+            };
+            const stockAt = (id: number) => {
+                const it = catalogItem(id);
+                return it && id !== COINS ? shopStockChance(account, ranked(it.debugname, here())[0]?.title, id) : 0;
             };
             const worn = (): Item[] => s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }));
             const owned = [...pack(), ...rows(), ...worn()];
@@ -1014,7 +1019,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             console.log(
                 `QUEST_SWEEP_KIT ${JSON.stringify({ kit, mkit, bows: seen(BOWS), arrows: seen(ARROWS), bank: rows().length, pack: pack().length, worn: worn().length, ranged: skill('Ranged'), magic: skill('Magic'), attack: skill('Attack'), strength: skill('Strength') })}`,
             );
-            const gatherWith = (magic: number, missing: readonly Item[] = p.missing) => questGatherPlan(quest, missing, here(), gatherSeller(sellerAt), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'), skill);
+            const gatherWith = (magic: number, missing: readonly Item[] = p.missing) => questGatherPlan(quest, missing, here(), gatherSeller(sellerAt, process.env, stockAt), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'), skill);
             let gather = gatherWith(mkit ? skill('Magic') : 1);
             // Kills take melee when the strike's runes would cost more coins than the account owns: Fire Strike for Demon
             // Slayer's 25 chicken bones asked 4,220 coins of runes of a strict account holding 621.

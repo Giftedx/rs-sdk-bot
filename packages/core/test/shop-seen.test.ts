@@ -1,8 +1,10 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { appendShopSeen, readShopSeen, shopSeenDir, shopSeenWatcher, shopSlug, shouldLookInShop, stockChance, type ShopSeen } from '../src/shop-seen';
+import {
+    appendShopSeen, readShopSeen, readShopSeenFor, shopReach, shopSeenDir, shopSeenWatcher, shopSlug, shouldLookInShop, stockChance, type ShopSeen,
+} from '../src/shop-seen';
 
 const shelf = (title: string, items: { id: number; name: string; count: number }[]) => ({ isOpen: true, title, shopItems: items });
 const air = (count: number) => ({ id: 556, name: 'Air rune', count });
@@ -56,4 +58,29 @@ test('a shop visit pays only when chance times ticks saved beats the detour and 
     expect(shouldLookInShop({ chance: 0, ticksSaved: 5000, detourTicks: 0, openTicks: 3 })).toBe(false);
     expect(shouldLookInShop({ chance: 0.5, ticksSaved: 100, detourTicks: 40, openTicks: 3 })).toBe(true);
     expect(shouldLookInShop({ chance: 0.5, ticksSaved: 100, detourTicks: 48, openTicks: 3 })).toBe(false);
+});
+
+test('the shop reach is where shouldLookInShop turns: a gather past it loses to the shop', () => {
+    for (const [chance, detourTicks] of [[0.5, 40], [0.9, 30], [0.1, 250]] as const) {
+        const reach = shopReach({ chance, detourTicks });
+        expect(shouldLookInShop({ chance, ticksSaved: reach + 1, detourTicks, openTicks: 3 })).toBe(true);
+        expect(shouldLookInShop({ chance, ticksSaved: reach - 1, detourTicks, openTicks: 3 })).toBe(false);
+    }
+    expect(shopReach({ chance: 0, detourTicks: 10 })).toBe(Infinity);
+    expect(shopReach({ chance: 1, detourTicks: Infinity })).toBe(Infinity);
+});
+
+test("an account's opens come from its own world: practice for a practice bot, live otherwise", () => {
+    const base = mkdtempSync(join(tmpdir(), 'shop-seen-for-'));
+    try {
+        mkdirSync(join(base, '.practice', 'sim', 'bots', 'pbot'), { recursive: true });
+        writeFileSync(join(base, '.practice', 'sim', 'bots', 'pbot', 'bot.env'), 'SERVER=localhost:8888\n');
+        const rec = (bot: string, count: number): ShopSeen => ({ at: 1, tick: 1, bot, shop: 'auburys-rune-shop', items: [air(count)] });
+        appendShopSeen('localhost:8888', rec('pbot', 0), base);
+        appendShopSeen('live', rec('lbot', 5), base);
+        expect(readShopSeenFor('pbot', "Aubury's Rune Shop.", base).map(r => r.bot)).toEqual(['pbot']);
+        expect(readShopSeenFor('lbot', "Aubury's Rune Shop.", base).map(r => r.bot)).toEqual(['lbot']);
+    } finally {
+        rmSync(base, { recursive: true, force: true });
+    }
 });
