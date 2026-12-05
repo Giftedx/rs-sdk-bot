@@ -2947,3 +2947,23 @@ test('a use row adds no slot when its ingredient is planned: a bucket filled at 
     expect(gatherSlotRows([{ id: 1929, count: 1, how: 'use' as const }], [{ id: 1925, count: 1 }])).toEqual([]);
     expect(gatherSlotRows([{ id: 1929, count: 1, how: 'use' as const }], []).map((g) => g.id)).toEqual([1929]);
 });
+
+test('a shop the sweep visits anyway sells its other items with no detour: Prince Ali buys water where it buys the bar', async () => {
+    const { visitedShopSeller } = await import('../src/quest/sweep');
+    const { gatherPlan } = await import('../../core/src/gather');
+    // Route-impact run 47503457967: the bronze bar (2349) comes from Shantay, which also sells buckets of water (1929).
+    const shops = (id: number) => (({ 2349: ['Shantay Pass Shop'], 1929: ['Shantay Pass Shop', 'Jossik'] }) as Record<number, string[]>)[id] ?? [];
+    const seller = (id: number) => (id === 1929 ? 400 : id === 2349 ? 400 : Infinity);
+    const at = { x: 3030, z: 3300, level: 0 };
+    const missing = [{ id: 2349, count: 1 }, { id: 1929, count: 2 }];
+    const first = gatherPlan(missing, at, undefined, seller);
+    expect(first.gathers.some((g) => g.id === 1929)).toBe(true);
+    const shared = visitedShopSeller(first.still, shops, seller);
+    expect(shared(1929)).toBe(0);
+    expect(shared(1925)).toBe(Infinity);
+    const second = gatherPlan(missing, at, undefined, shared);
+    expect(second.gathers.some((g) => g.id === 1929 || g.id === 1925)).toBe(false);
+    expect(second.still.filter((i) => i.id === 1929).reduce((n, i) => n + i.count, 0)).toBe(2);
+    // No unsourced item: the seller is unchanged.
+    expect(visitedShopSeller([], shops, seller)(1929)).toBe(400);
+});

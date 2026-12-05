@@ -38,6 +38,7 @@ import {
     fireQuestMelee,
     fireQuestPack,
     gatherSlotRows,
+    visitedShopSeller,
     rollQuestPack,
     questWornKit,
     teleportWalkFare,
@@ -1022,7 +1023,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             console.log(
                 `QUEST_SWEEP_KIT ${JSON.stringify({ kit, mkit, bows: seen(BOWS), arrows: seen(ARROWS), bank: rows().length, pack: pack().length, worn: worn().length, ranged: skill('Ranged'), magic: skill('Magic'), attack: skill('Attack'), strength: skill('Strength') })}`,
             );
-            const gatherWith = (magic: number, missing: readonly Item[] = p.missing) => questGatherPlan(quest, missing, here(), gatherSeller(sellerAt, process.env, stockAt), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'), skill);
+            const titles = (id: number) => {
+                const it = catalogItem(id);
+                return it && id !== COINS ? ranked(it.debugname, here()).flatMap((n) => (n.title ? [n.title] : [])) : [];
+            };
+            const gatherWith = (magic: number, missing: readonly Item[] = p.missing) => {
+                const plan = (sell: (id: number) => number) =>
+                    questGatherPlan(quest, missing, here(), gatherSeller(sell, process.env, stockAt), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'), skill);
+                return plan(visitedShopSeller(plan(sellerAt).still, titles, sellerAt));
+            };
             let gather = gatherWith(mkit ? skill('Magic') : 1);
             // Kills take melee when the strike's runes would cost more coins than the account owns: Fire Strike for Demon
             // Slayer's 25 chicken bones asked 4,220 coins of runes of a strict account holding 621.

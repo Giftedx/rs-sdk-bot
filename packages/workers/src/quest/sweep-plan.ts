@@ -466,6 +466,14 @@ export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[]
     const planned = new Set([...gathers, ...buys].map((g) => g.id));
     return gathers.filter((g) => g.how !== 'milk' && !(g.how === 'use' && (USE_SOURCES[g.id]?.uses ?? []).some((u) => planned.has(u))));
 }
+// The shop plan visits the first seller of each item no source covers. Such a shop sells its other items with no detour,
+// so they cost nothing to reach. Prince Ali Rescue buys its bronze bar from Shantay, and its two buckets of water come
+// from Shantay at 6 coins each. A bucket spawn and the Falador fountain cost 156 to 236 ticks more (route-impact run
+// 47503457967, ironman-qp-free-early 07-prince). `shops` gives an item's seller titles, nearest first.
+export function visitedShopSeller(still: readonly Item[], shops: (id: number) => readonly string[], seller: (id: number) => number): (id: number) => number {
+    const visited = new Set(still.map((i) => shops(i.id)[0]).filter((t): t is string => !!t));
+    return (id) => (shops(id).some((t) => visited.has(t)) ? 0 : seller(id));
+}
 export const BUILD_PACK: Record<string, Item[]> = {
     upass: [
         { id: 861, count: 1 },
