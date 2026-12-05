@@ -117,6 +117,11 @@ test('Waterfall requires its pillar runes and no coins; the lobsters stay option
  expect(needs(presetFor('waterfall'),true,'waterfall').get(379)).toBeGreaterThan(0);
 });
 
+test('Fight Arena takes the 5 coins of the Khali brew, not the preset\'s 20',()=>{
+ expect(presetFor('arena').coins).toBe(5);
+ expect(needs(presetFor('arena'),false,'arena').get(995)).toBe(5);
+});
+
 test('Family Crest stages its 2 antipoisons 2446; another quest leaves 2446 out',()=>{
  const preset=presetFor('crest');
  expect((preset.inventory??[]).filter(i=>i.id===2446).length).toBe(2);

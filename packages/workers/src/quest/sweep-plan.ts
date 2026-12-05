@@ -48,6 +48,9 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         ...(quest === 'waterfall'
             ? { coins: 0, inventory: (inventory ?? []).filter((i, n, all) => i.id !== 954 || all.findIndex((j) => j.id === 954) === n) }
             : {}),
+        // Fight Arena spends coins only on the Khali brew, 5 coins (khazard_barman.rs2:31-36); the preset's 20 left a
+        // strict account with 10 coins sent to a coin spawn (hosted run 47478349800).
+        ...(quest === 'arena' ? { coins: 5 } : {}),
     };
 }
 
