@@ -128,7 +128,7 @@ try {
         const runes = q.inv().filter((i: any) => i.id >= 554 && i.id <= 566).map((i: any) => ({ id: i.id, count: i.count }));
         return magicKit(runes, level('Magic'), 1);
     };
-    const CASTS = 8, FIRE_STRIKE = [{ id: 554, per: 3, name: /^fire rune$/i }, { id: 556, per: 2, name: /^air rune$/i }, { id: 558, per: 1, name: /^mind rune$/i }];
+    const CASTS = 14, FIRE_STRIKE = [{ id: 554, per: 3, name: /^fire rune$/i }, { id: 556, per: 2, name: /^air rune$/i }, { id: 558, per: 1, name: /^mind rune$/i }];
     if (meleeMax < 8 && level('Magic') >= 13 && !strike() && q.cnt(ITEM.coin) > 0) {
         await q.walk('to aubury', [{ x: 3211, z: 3420, tol: 3 }, { x: 3253, z: 3401, tol: 2 }]);
         const shop = await q.s.bot.openShop(/^aubury$/i);
@@ -167,9 +167,9 @@ try {
         for (const k of ['magic', 'melee'] as const) if (on(k)) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT[k], reason: 'SDK' });
     };
     // This account's slot, not any player's: another player's fight with a wizard must not divert the quest.
-    // The SDK state's player index (packages/core/src/bot/settle.ts reads it the same way); with none, any player.
+    // The client's own slot (selfSlot 1 against a wizard target of 32769 at hosted run 47454201626); with none, any player.
     const targetsMe = (n: any) => {
-        const self = (q.st()?.player as any)?.index;
+        const self = (q.s.client as any)?.selfSlot;
         return typeof self === 'number' && self >= 0 ? n.targetIndex === 32768 + self : n.targetIndex >= 32768;
     };
     const foe = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => !/^delrith$/i.test(n.name ?? '') && targetsMe(n) && n.distance <= 8
