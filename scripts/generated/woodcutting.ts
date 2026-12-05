@@ -287,8 +287,26 @@ try {
         await check('on the walk from a far start');
     }
 
+    const takeKnife = async () => {
+        if (slotOf(/^knife$/i) !== undefined) return;
+        if (!(await walk(KNIFE_AT.x, KNIFE_AT.z, 1))) lastFail = `walk to knife: ${lastFail}`;
+        for (let i = 0; i < 15 && slotOf(/^knife$/i) === undefined && !died; i++) {
+            const g = s.sdk.findGroundItem(/^knife$/i);
+            if (!g || g.distance > 6) { await waitTicks(s, 2); continue; }
+            const r = await s.bot.pickupItem(g);
+            if (!r.success) { lastFail = `pickup knife: ${r.message}`; await waitTicks(s, 1); }
+        }
+        if (slotOf(/^knife$/i) !== undefined) mark('knife');
+        else console.log('WARN no knife: chopping without the 3-tick trick');
+        await check('at the knife');
+    };
+    // A start nearer the knife spawn than the site's bank takes the knife first: the Draynor bank trip and a walk back to
+    // the castle cost about 260 tiles (hosted run 47490625856, fletch-10-unlock after the Lumbridge cook job).
+    const p0 = pos();
+    if (site.bank && p0 && cheb(KNIFE_AT, p0) < cheb(site.bank, p0)) await takeKnife();
+
     // ---- Step 0: at a site with a bank, withdraw a missing knife and best owned axe in one fast bank trip.
-    if (site.bank && (slotOf(/^knife$/i) === undefined || tier(axeHeld()) < tier('rune'))) {
+    if (site.bank &&(slotOf(/^knife$/i) === undefined || tier(axeHeld()) < tier('rune'))) {
         const p = pos();
         if (!p || cheb(site.bank, p) > 14) await walk(site.bank.x, site.bank.z, 3);
         const opened = await openBankBoothDirect(s, {
@@ -334,7 +352,9 @@ try {
     const SHOP: { name: Axe; re: RegExp; cost: number }[] = [{ name: 'iron', re: /^iron axe$/i, cost: 56 }, { name: 'steel', re: /^steel axe$/i, cost: 200 }];
     const goal = () => (coins() + 9 * Math.max(0, hp() - 3) >= 200 ? 200 : 56);
     const buys = (c: number) => [...SHOP].reverse().find(a => c >= a.cost) ?? null;
-    const better = (c: number) => tier(SHOP.find(a => a.cost === c)!.name) > tier(axeHeld());
+    // A better axe pays only while Woodcutting XP is still needed, or when the account holds no axe: a Fletching run at
+    // TARGET=1 stole for 378 ticks and walked to Bob for a steel axe it never needed (hosted run 47490625856).
+    const better = (c: number) => (lvl() < TARGET || !axeHeld()) && tier(SHOP.find(a => a.cost === c)!.name) > tier(axeHeld());
     const th0 = now();
     for (let i = 0; i < 400 && better(goal()) && coins() < goal() && hp() >= 4 && !died && now() - th0 < 500 && left() > 0; i++) {
         if (st()?.modalOpen) {
@@ -387,24 +407,13 @@ try {
     await check('pickpocketing');
 
     // ---- Step 2: the knife (ground spawn south of the castle), unless the account holds one.
-    if (slotOf(/^knife$/i) === undefined) {
-        if (!(await walk(KNIFE_AT.x, KNIFE_AT.z, 1))) lastFail = `walk to knife: ${lastFail}`;
-        for (let i = 0; i < 15 && slotOf(/^knife$/i) === undefined && !died; i++) {
-            const g = s.sdk.findGroundItem(/^knife$/i);
-            if (!g || g.distance > 6) { await waitTicks(s, 2); continue; }
-            const r = await s.bot.pickupItem(g);
-            if (!r.success) { lastFail = `pickup knife: ${r.message}`; await waitTicks(s, 1); }
-        }
-        if (slotOf(/^knife$/i) !== undefined) mark('knife');
-        else console.log('WARN no knife: chopping without the 3-tick trick');
-        await check('at the knife');
-    }
+    await takeKnife();
 
     // ---- Step 3: the best axe the coins buy at Bob's, when it is better than the axe held.
     // woodcut.rs2:220-240 uses an inventory axe identically to a worn axe, so skip optional equipping and walk-close the shop.
     const q0 = now();
     const want = buys(coins());
-    if (want && tier(want.name) > tier(axeHeld())) {
+    if (want && better(want.cost)) {
         await walk(BOB_AT.x, BOB_AT.z, 2);
         const o = await s.bot.openShop(/^bob$/i);
         if (!o.success) lastFail = `openShop bob: ${o.message}`;
