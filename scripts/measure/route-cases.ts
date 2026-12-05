@@ -170,6 +170,8 @@ const sweep = (quest: string, timeoutMs = 900_000): RouteSegment => ({
   goal: `${quest} complete from the account's own pack and bank`,
 });
 
+// The save's skill index of Thieving (the client stat order: Crafting is 12, Hitpoints 3).
+const THIEVING_SKILL = 17;
 // The live shelves the Ironman plan prices as empty (Master Guide "Assume these live shelves are empty"): runes 554-566,
 // fishing bait 313, feathers 314, vials 229, vials of water 227, eyes of newt 221 and bronze arrows 882.
 const EMPTY_SHOPS = `QUEST_SWEEP_EMPTY_SHOPS=${[...Array.from({ length: 13 }, (_, i) => 554 + i), 313, 314, 229, 227, 221, 882].join(',')}`;
@@ -202,6 +204,11 @@ const IRONMAN_BOARD_ORDER: Route = {
     {
       id: 'thieve-knights', script: 'scripts/aio-skiller.ts', args: ['thieving', 'knights', 'TARGET_LEVEL=99', 'TICKS=12000'],
       pass: s => /^RESULT ok/m.test(s), timeoutMs: 2_400_000, goal: 'Thieving 99 on the West Ardougne knights; the coins pay for later shops',
+      // The knight worker also returns ok when its tick cap ends the run (thieving.ts finalize reason 'ticks').
+      checkSaves: (_before, after) => {
+        const level = after.skills[THIEVING_SKILL]?.level ?? 0;
+        if (level < 99) throw Error(`thieve-knights ended at Thieving ${level}, not 99`);
+      },
     },
     { ...strictSweep('tree'), id: 'tree-gnome-village', goal: 'Tree Gnome Village complete in melee under Protect from Melee' },
     // The beads come from the camp of three imps south-west of Falador, each killed in one hit at Strength 83 (a
