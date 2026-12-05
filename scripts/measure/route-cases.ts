@@ -263,6 +263,14 @@ const IRONMAN_BOARD_ORDER: Route = {
     // The 40 feathers come from chickens, and the five bronze bars from the bank (smith-15-unlock). The desert robes and
     // the waterskins have no strict source: Shantay sells them at the quest's start.
     { ...strictSweep('desertrescue', 1_500_000), id: 'tourist-trap', goal: 'The Tourist Trap complete with feathers from chickens and bronze bars smelted solo: Agility and Smithing' },
+    { ...strictSweep('grandtree', 1_500_000), id: 'grand-tree', goal: 'The Grand Tree complete in melee: the gnome glider network for Monkey Madness' },
+    {
+      id: 'monkey-madness', script: 'scripts/aio-quester.ts', args: ['mm', ...STRICT_SWEEP_ENV], pass: s => /^RESULT ok/m.test(s),
+      timeoutMs: 2_400_000, goal: 'Monkey Madness complete: Attack and Defence',
+    },
+    { ...strictSweep('merlin', 1_500_000), id: 'merlins-crystal', goal: "Merlin's Crystal complete solo: Excalibur for Holy Grail" },
+    { ...strictSweep('grail', 1_500_000), id: 'holy-grail', goal: 'Holy Grail complete solo: Prayer and Defence' },
+    { ...strictSweep('dragon', 2_400_000), id: 'dragon-slayer', goal: 'Dragon Slayer complete solo: rune platebody and Strength and Defence' },
   ],
 };
 
