@@ -1075,9 +1075,9 @@ export function optimizeIronmanSchedule(
     } catch {
         candidates = [{ order: guideStaticOrder(activities), sizes: BLOCK_SIZES }];
     }
-    // Stored best orders (loadIronmanSeeds). The search settles where its seeds lead: after a quest row got faster
-    // (c9cd337c36), the fresh search ended at rank sum 425 while the previous best order still gave 419 with fewer
-    // board ticks. A stored seed keeps the plan from falling below the last best order.
+    // Stored best orders (loadIronmanSeeds) are extra candidates. Local search ends where its seeds lead, and a small row
+    // change can move the fresh seeds to a worse optimum; a stored order keeps the result at least as good as that
+    // order on the current rows.
     for (const s of seeds) {
         const fitted = fitIronmanSeed(s, activities, byId, mode);
         if (fitted) candidates.push({ order: fitted, sizes: [BLOCK_SIZES[0]] });
