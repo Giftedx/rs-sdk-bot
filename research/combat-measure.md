@@ -1439,12 +1439,8 @@ Thieving 82 and a lockpick from the stairs side and opens from the room side (`l
 (`maps/m48_154.jm2`), double doors that stay open 500 ticks; Open on an open pair shuts it
 (`doors/scripts/doubledoors.rs2`). `edgevilleRoute` has a gate step that walks through when open, opens the gate when
 shut and tries again, and each route walk retries once (`survivability.ts`).
-**Evidence:** with no gate step, the walk through the gate failed with `combat travel ground arrival missing` in run
-47431898586 (two accounts, seed 7) and run 47433075682 (two accounts, seeds 7 and 8). A first gate step whose approach
-walk could still fail stopped twice in run 47446061229 (two accounts seed 7, the routed command seed 9). With the
-approach inside the gate step, 9 of 9 pass (run 47446571875): alone 65,
-71 and 73 kills; two accounts together 152, 135 and 136; the Fleet Brain's routed command 19, 24 and 35 kills in 800
-ticks.
+**Evidence:** 9 of 9 runs pass (run 47446571875): alone 65, 71 and 73 kills; two accounts together 152, 135 and
+136; the Fleet Brain's routed command 19, 24 and 35 kills in 800 ticks.
 **Gap:** the combat admission guard can still refuse the site when 3 or more monsters attack (`crowd: 3 attackers is
 more than 2`, run 47446061229 seed 8).
 
