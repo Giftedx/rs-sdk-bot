@@ -1,0 +1,305 @@
+// Runs one strict Ironman stage module against a live or bench session, honors graceful-abort.flag, and prints
+// STAGE_STATE and STAGE_RECEIPT when the stage ends.
+
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { OpenBotOptions } from '../../packages/core/src/bot';
+import type { Session } from '../../packages/core/src/inprocess';
+import type { OpenQuestOpts, QuestCtx, RunnerContext } from '../ironman-live-test/runner';
+import { buildReceipt, sourceRevision, stageForScript, type StageState } from './stage-receipt';
+
+const SKILL_NAMES = [
+    'Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching',
+    'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft',
+] as const;
+
+const ROOT = resolve(import.meta.dir, '..', '..');
+
+function flagValue(args: readonly string[], flag: string): string | undefined {
+    const idx = args.indexOf(flag);
+    if (idx < 0) return undefined;
+    const val = args[idx + 1];
+    if (!val || val.startsWith('--')) throw new Error(`Missing value for ${flag}`);
+    return val;
+}
+
+const args = process.argv.slice(2);
+const scriptArg = flagValue(args, '--script');
+// The practice bench runs `bun <script> <bot> ...args`, so a first argument that is not a flag names the account.
+const positionalAccount = args[0] && !args[0].startsWith('--') ? args[0] : undefined;
+const account = flagValue(args, '--account') ?? positionalAccount ?? 'IrnBru';
+const alt = flagValue(args, '--alt');
+const isLoop = args.includes('--is-loop');
+
+if (!scriptArg) throw new Error('Missing --script <path>');
+const scriptPath = resolve(ROOT, scriptArg);
+if (!existsSync(scriptPath)) throw new Error(`Script not found: ${scriptPath}`);
+
+// Ensure loop modules never touch local practice .sav files or presetUtil.
+if (!process.argv.includes('--resume-save')) process.argv.push('--resume-save');
+// A live run never steps in lockstep. The practice bench (positional account) does, so it keeps both variables.
+if (!positionalAccount) {
+    delete process.env.SIM_LOCKSTEP;
+    delete process.env.SIM_DET;
+}
+
+const [
+    { openBot: rawOpenBot },
+    { openQuest: rawOpenQuest },
+    { safeSettleSessions, installSafeProcessHooks, toggleSessionHpFloor },
+    helpers,
+    scriptMod,
+] = await Promise.all([
+    import('../../packages/core/src/bot'),
+    import('../../scripts/generated/quest-lib'),
+    import('./live-safety'),
+    import('../ironman-live-test/audit-helpers'),
+    import(pathToFileURL(scriptPath).href),
+]);
+
+const runFn: ((ctx: RunnerContext) => Promise<unknown> | unknown) | null =
+    typeof scriptMod.run === 'function'
+        ? scriptMod.run
+        : typeof scriptMod.default === 'function'
+            ? scriptMod.default
+            : null;
+if (!runFn) throw new Error(`Script ${scriptPath} must export run(ctx) or default(ctx)`);
+
+const trackedSessions: Session[] = [];
+const trackedDisposers: Array<() => Promise<void>> = [];
+installSafeProcessHooks(() => trackedSessions);
+const ABORT_FLAG_PATH = resolve(ROOT, '.practice', 'ironman-live-run', 'graceful-abort.flag');
+// Same path as live-safety.ts PLANNED_LOW_HP_FLAG: live-runner.ts skips HP_EMERGENCY while this file exists.
+const PLANNED_LOW_HP_PATH = resolve(ROOT, '.practice', 'ironman-live-run', 'planned-low-hp.flag');
+const setPlannedLowHp = (on: boolean): void => {
+    try {
+        if (on) writeFileSync(PLANNED_LOW_HP_PATH, `${account}\n`);
+        else rmSync(PLANNED_LOW_HP_PATH, { force: true });
+    } catch { /* the watcher then treats low HP as an emergency, which is the safe side */ }
+};
+process.on('exit', () => setPlannedLowHp(false));
+let anomalyAbortPromise: Promise<void> | null = null;
+let settlePromise: Promise<boolean> | null = null;
+let mainHandlingExit = false;
+const activeAbort = (): Promise<void> | null => anomalyAbortPromise;
+
+const readAbortReason = (): string | null => {
+    if (!existsSync(ABORT_FLAG_PATH)) return null;
+    try {
+        return readFileSync(ABORT_FLAG_PATH, 'utf8').trim() || 'graceful abort flag present';
+    } catch {
+        return 'graceful abort flag present';
+    }
+};
+
+const settleAll = (okFlag: boolean, detail: string): Promise<boolean> => {
+    if (settlePromise) return settlePromise;
+    settlePromise = trackedSessions.length > 0
+        ? safeSettleSessions(trackedSessions, okFlag, detail)
+        : Promise.resolve(true);
+    return settlePromise;
+};
+
+const startAnomalyAbort = (reason: string, exitIfUnattended: boolean): Promise<void> => {
+    if (!anomalyAbortPromise) {
+        const msg = `LIVE_ANOMALY_ABORT: ${reason}`;
+        anomalyAbortPromise = (async () => {
+            try {
+                await settleAll(false, msg);
+            } finally {
+                for (const origDispose of trackedDisposers) {
+                    await origDispose().catch(() => {});
+                }
+            }
+        })();
+    }
+    if (exitIfUnattended) {
+        void anomalyAbortPromise
+            .catch(() => {})
+            .finally(() => {
+                if (!mainHandlingExit) process.exit(1);
+            });
+    }
+    return anomalyAbortPromise;
+};
+
+const triggerAnomalyAbort = async (reason: string): Promise<never> => {
+    await startAnomalyAbort(reason, false);
+    throw new Error(`LIVE_ANOMALY_ABORT: ${reason}`);
+};
+const tradePartners = [account, ...(alt ? [alt] : [])];
+
+const trackedOpenBot = async (name: string = account, opts?: OpenBotOptions): Promise<Session> => {
+    let s!: Session;
+    const openOpts: OpenBotOptions = {
+        ...opts,
+        allowTradePartners: opts?.allowTradePartners ?? tradePartners,
+    };
+    for (let attempt = 1; ; attempt++) {
+        try {
+            s = await rawOpenBot(name, openOpts);
+            break;
+        } catch (err) {
+            const msg = String(err instanceof Error ? err.message : err);
+            if (
+                attempt >= 5
+                || readAbortReason()
+                || !/fleet swarm claim authority unavailable|ETIMEDOUT|GitCredentialManager/i.test(msg)
+            ) {
+                throw err;
+            }
+            console.warn(`[run-module] transient claim error on ${name} (attempt ${attempt}/5), retrying in ${attempt * 4}s: ${msg.slice(0, 140)}`);
+            await Bun.sleep(attempt * 4000);
+        }
+    }
+    if (!trackedSessions.includes(s)) {
+        trackedSessions.push(s);
+        let ticksSinceFlagCheck = 0;
+        s.onTick(() => {
+            ticksSinceFlagCheck++;
+            if (ticksSinceFlagCheck < 2 || activeAbort()) return;
+            ticksSinceFlagCheck = 0;
+            const reason = readAbortReason();
+            if (reason) {
+                void startAnomalyAbort(reason, true);
+            }
+        });
+    }
+    return s;
+};
+
+let mainQuest: QuestCtx | undefined;
+const trackedOpenQuest = async (opts: OpenQuestOpts = {}): Promise<QuestCtx> => {
+    const session = opts.session ?? await trackedOpenBot(opts.name ?? account);
+    const baseCap = opts.cap ?? 10_000;
+    const liveCap = isLoop ? Math.max(baseCap, 300_000) : Math.max(baseCap, baseCap * 2);
+    const q = await rawOpenQuest({
+        ...opts,
+        session,
+        keepAlive: opts.keepAlive ?? true,
+        lumbridgeOk: opts.lumbridgeOk ?? true,
+        cap: liveCap,
+    });
+    const origDispose = q.dispose.bind(q);
+    trackedDisposers.push(origDispose);
+    const origPlanLowHp = q.planLowHp.bind(q);
+    q.planLowHp = (on: boolean) => {
+        origPlanLowHp(on);
+        setPlannedLowHp(on);
+    };
+    q.dispose = async () => {
+        setPlannedLowHp(false);
+        const pending = activeAbort();
+        if (pending) await pending.catch(() => {});
+        return await origDispose();
+    };
+    const origGuard = q.guard.bind(q);
+    q.guard = async (label: string) => {
+        const reason = readAbortReason();
+        if (reason) await triggerAnomalyAbort(reason);
+        await origGuard(label);
+        const afterReason = readAbortReason();
+        if (afterReason) await triggerAnomalyAbort(afterReason);
+    };
+    if ((opts.name ?? account) === account) mainQuest = q;
+    return q;
+};
+
+/**
+ * The account's state at the end of the stage and its receipt (stage-receipt.ts). A stage whose outputs are not met
+ * fails here, so a zero exit code always means the receipt passed.
+ */
+function stageReceipt(): void {
+    const stage = stageForScript(ROOT, scriptArg!, process.env);
+    if (!stage) {
+        console.log(`STAGE_RECEIPT_SKIPPED ${JSON.stringify({ script: scriptArg, reason: 'not a stage in stage-receipt.ts STAGES' })}`);
+        return;
+    }
+    const q = mainQuest;
+    const session = q?.s ?? trackedSessions.find(t => t.name === account) ?? trackedSessions[0];
+    let state: StageState | undefined;
+    if (session) {
+        const skills: Record<string, number> = {};
+        for (const name of SKILL_NAMES) skills[name] = session.sdk.getSkillXp(name) ?? 0;
+        // sumQp reads only the session's quest journal, so a stage that opened no quest (all its quests done) still
+        // reports its quest points.
+        const quests = helpers.sumQp(q ?? ({ s: session } as QuestCtx));
+        state = { qp: quests.qp, completedQuests: quests.completed.length, skills, source: 'STAGE_STATE' };
+        console.log(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, qp: state.qp, completedQuests: state.completedQuests, skills })}`);
+    }
+    const receipt = buildReceipt({
+        stage, account, alt: alt ?? null, source: sourceRevision(ROOT), release: process.env.WORKER_RELEASE, exitCode: 0, state,
+    });
+    console.log(`STAGE_RECEIPT ${JSON.stringify(receipt)}`);
+    if (!receipt.evaluation.pass) throw new Error(`stage ${stage.id} outputs not met: ${receipt.evaluation.missing.join('; ')}`);
+}
+
+const forbiddenPresetUtil = new Proxy({} as RunnerContext['presetUtil'], {
+    get(_, prop) {
+        throw new Error(`presetUtil.${String(prop)} is disabled in live run-module`);
+    },
+});
+
+const ctx: RunnerContext = {
+    account,
+    alt,
+    portBase: 0,
+    enginePort: 0,
+    gatewayPort: 0,
+    instance: 'live',
+    discrepanciesFile: process.env.DISCREPANCIES_FILE || resolve(ROOT, '.practice', 'ironman-live-run', 'discrepancies-live.jsonl'),
+    root: ROOT,
+    stack: undefined as unknown as RunnerContext['stack'],
+    startStack: async () => { throw new Error('startStack is disabled on live'); },
+    stopStack: async () => {},
+    openBot: trackedOpenBot,
+    openQuest: trackedOpenQuest,
+    settle: (sessions = trackedSessions, ok = true, detail = 'live runner settle') => safeSettleSessions(sessions, ok, detail),
+    setHpFloor: (enabled: boolean, session?: Session) => {
+        const targets = session ? [session] : trackedSessions;
+        toggleSessionHpFloor(enabled, targets, s => ({
+            log: line => console.log(line),
+            stop: reason => {
+                mainHandlingExit = true;
+                void settleAll(false, reason).finally(() => process.exit(1));
+                return true;
+            },
+            reserved: () => (s as { questReserved?: Record<number, number> }).questReserved ?? {},
+        }));
+    },
+    helpers,
+    presetUtil: forbiddenPresetUtil,
+};
+
+let ok = false;
+try {
+    await Promise.resolve(runFn(ctx));
+    const abortAfterRun = activeAbort();
+    if (abortAfterRun) {
+        mainHandlingExit = true;
+        await abortAfterRun;
+        throw new Error(`LIVE_ANOMALY_ABORT: ${readAbortReason() ?? 'aborted during run'}`);
+    }
+    stageReceipt();
+    if (trackedSessions.length > 0) {
+        const settledOk = await settleAll(true, `live ${scriptArg} complete`);
+        if (!settledOk) throw new Error(`Session settlement failed for ${scriptArg}`);
+    }
+    ok = true;
+} catch (err) {
+    mainHandlingExit = true;
+    const pendingAbort = activeAbort();
+    if (pendingAbort) {
+        await pendingAbort.catch((e: unknown) => {
+            console.error('[run-module] Error during anomaly abort settle:', e);
+        });
+    } else if (trackedSessions.length > 0) {
+        await settleAll(false, String(err)).catch((e: unknown) => {
+            console.error('[run-module] Error during failure settle:', e);
+        });
+    }
+    console.error('[run-module] Stage failed:', err);
+    process.exit(1);
+}
+if (!ok) process.exit(1);

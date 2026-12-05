@@ -372,8 +372,10 @@ export async function walkWithFerryFallback(
             return land.ok ? { ...land, ticks } : { ...staged, ticks };
         }
     }
+    // A direct search over its ferry-leg budget ("no route (search over N ms) to") takes the ferries as a search
+    // that found no route does: the budget is short because the ferries are the known way.
     const direct = await walk(to, need && first?.from && second?.from ? FERRY_LEG_PLAN_MS : undefined);
-    if (direct.ok || direct.reason !== 'precondition' || !direct.detail.startsWith('no route to ') || !need || !first?.from || !second?.from) {
+    if (!noRoute(direct) || !need || !first?.from || !second?.from) {
         return ticks ? { ...direct, ticks: ticks + direct.ticks } : direct;
     }
     ticks += direct.ticks;

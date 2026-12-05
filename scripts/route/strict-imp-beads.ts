@@ -21,7 +21,7 @@ const FOOD = [315, 2309];
 const LOOP_SIZE = 4;
 // STRICT_IMP_MODE=loop (default) walks the 4 spawns nearest the account (hosted run 47184380896: 9,522-21,658 ticks at
 // Strength 1). camp waits at the densest mainland spawns within CAMP_REACH: three within 6 tiles south-west of Falador
-// (3009-3015,3307-3314), the spot of the live Master Guide run (.practice/ironman-live-run sweep3-live.ts IMP_SPOTS).
+// (3009-3015,3307-3314), the spot of the live Master Guide run (scripts/ironman-live-run sweep3-live.ts IMP_SPOTS).
 const MODE = process.env.STRICT_IMP_MODE === 'camp' ? 'camp' : 'loop';
 const CAMP_RADIUS = 15;
 // The camp lies within this many tiles of the start: the imps west of Ardougne are 623 tiles away, past White Wolf Mountain.

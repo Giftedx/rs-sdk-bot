@@ -84,6 +84,12 @@ export const FIGHTER_PROFILES: readonly FighterProfileSpec[] = [
         description: 'Kill the wizards at the Wizards\' Tower until a water talisman drops, then bank it at Draynor',
     },
     {
+        target: 'ardougne_guard',
+        script: 'scripts/aio-fighter.ts',
+        defaultEnv: { TARGET: 'ardougne_guard', CAP: '10000', MAX_KILLS: '300', UNTIL_ITEM: 'body talisman' },
+        description: 'Kill the East Ardougne market guards until a body talisman drops, then bank it at the Ardougne south bank',
+    },
+    {
         target: 'giant',
         script: 'scripts/aio-fighter.ts',
         defaultEnv: { TARGET: 'giant', CAP: '6000' },

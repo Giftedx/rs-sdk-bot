@@ -865,12 +865,11 @@ export function simulateIronmanSchedule(
 
 function compareSchedule(a: IronmanScheduleResult, b: IronmanScheduleResult): number {
     if (a.unfinishedBoards !== b.unfinishedBoards) return a.unfinishedBoards - b.unfinishedBoards;
-    // A top-21 placement outranks board ticks: the sum-first search kept trading Attack and Defence out of the top 21
-    // for a few ticks elsewhere (the adamant-axe table lost both at #21 for 34 ticks). Among schedules with as many
-    // top-21 boards, the board-tick sum decides.
-    if (a.top21Count !== b.top21Count) return b.top21Count - a.top21Count;
-    if (a.boardTickSum !== b.boardTickSum) return a.boardTickSum - b.boardTickSum;
+    // The goal is the best rank on every one of the 21 boards at once (owner decision). The hiscores show 21 rows a
+    // board, so the rank sum adds each board's rank, and UNRANKED_PENALTY for a board the account is not on. Board ticks
+    // break ties: among schedules with the same ranks, the earliest finishes are closest to the next rank up.
     if (a.rankSum !== b.rankSum) return a.rankSum - b.rankSum;
+    if (a.boardTickSum !== b.boardTickSum) return a.boardTickSum - b.boardTickSum;
     const sumA = (a.overallFinish ?? Number.POSITIVE_INFINITY) + (a.qpFinish ?? Number.POSITIVE_INFINITY);
     const sumB = (b.overallFinish ?? Number.POSITIVE_INFINITY) + (b.qpFinish ?? Number.POSITIVE_INFINITY);
     if (sumA !== sumB) return sumA - sumB;

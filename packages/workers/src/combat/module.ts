@@ -435,9 +435,12 @@ export async function runCombatModuleSession(
             case 'druid':
             case 'unicorn':
             case 'wizard':
+            case 'ardougne_guard':
             case 'giant':
             case 'trooper':
             case 'taverley_druid':
+            case 'yanille_druid':
+            case 'edgeville_druid':
             case 'taverley_black_knight':
             case 'taverley_scales':
             case 'taverley_blue_dragon':
@@ -846,9 +849,12 @@ export async function runCombatModeCli(
         case 'druid':
         case 'unicorn':
         case 'wizard':
+        case 'ardougne_guard':
         case 'giant':
         case 'trooper':
         case 'taverley_druid':
+        case 'yanille_druid':
+        case 'edgeville_druid':
         case 'taverley_black_knight':
         case 'taverley_scales':
         case 'taverley_blue_dragon':

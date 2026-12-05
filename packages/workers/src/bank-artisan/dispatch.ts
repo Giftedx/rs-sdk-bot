@@ -252,7 +252,7 @@ export async function runArtisan(
                 return { ok: r.ok, summary: `made=${r.made}`, ticks: r.ticks, produced: r.made, failure: r.ok ? undefined : r.failure };
             }
             case 'smithing': {
-                const { bronzeStartsStaged, runBronze, runCannonballs, runSmeltBatch, runSmithBatch, smeltBonusFromEnv, smeltRouteFromEnv, validateSmeltOrder } = await import('./smithing');
+                const { bronzeStartsStaged, runBronze, runCannonballs, runSmeltBatch, runSmithBatch, smeltBonusFromEnv, smeltRouteFromEnv, smithSiteFromEnv, validateSmeltOrder } = await import('./smithing');
                 const cap = Number(cfg.args[0] ?? setting('CAP', '1500'));
                 if (cfg.method === 'cannonballs') {
                     const r = await runCannonballs(s, {
@@ -273,6 +273,7 @@ export async function runArtisan(
                         reserve: Number(setting('BAR_RESERVE', '0')),
                         cap,
                         stop: halted,
+                        site: smithSiteFromEnv(cfg.env),
                     });
                     return { ok: r.ok, summary: `made=${r.made} banked=${r.banked}`, ticks: r.ticks, produced: r.banked ?? r.made, failure: r.ok ? undefined : r.failure };
                 }

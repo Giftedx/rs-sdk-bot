@@ -522,6 +522,23 @@ export function walkVerdict(p: WalkProfile, e: WalkExposure): WalkVerdict {
     return { verdict: 'refuse', need, needHeal: total - p.foodHeal, eatFirst };
 }
 
+// A live hunter that walkPath passes with no dodge square (walk/session.ts hunters): a walk straight across all the ground
+// the NPC attacks from the tile it stands on (2r + 1 tiles, r of walkThreats), at walk speed, keeps a clear verdict for
+// this account. A walking player does not retaliate (auto_retaliate.rs2 needs busy2 = false, and busy2 is true while
+// the player has waypoints), so a hit costs Hitpoints and no ticks. The Hitpoints of each call count: a hurt account
+// dodges again. A giant spider (max hit 1) is harmless to a 10 HP account; a dark wizard (max hit 4) is not
+// (research/walking.md "Harmless live hunters").
+// A hunter on a multi-combat tile, or with no damage facts, keeps its square.
+let threatById: Map<number, WalkThreat> | undefined;
+export function harmlessHunter(p: WalkProfile, id: number, level: number, x: number, z: number, list: readonly WalkThreat[] = walkThreats()): boolean {
+    if (isMulti(level, x, z)) return false;
+    const row = list === threats ? (threatById ??= new Map(list.map(t => [t.id, t] as const))).get(id) : list.find(t => t.id === id);
+    if (!row) return false;
+    const t: WalkThreat = { ...row, x, z, level }, walk: WalkProfile = { ...p, runTiles: 0 };
+    const line = Array.from({ length: 2 * t.r + 1 }, (_, i) => ({ x: x - t.r + i, z }));
+    return walkVerdict(walk, walkExposure(walk, level, line, { list: [t] })).verdict === 'clear';
+}
+
 // The fields of a WALK_DANGER log line: the worst zone, the expected damage, the Hitpoints needed and the food short.
 export function dangerSummary(e: WalkExposure, v: WalkVerdict): { zone: string; damage: number; need: number; needHeal: number; eatFirst: number; floorLine: number; tiles: number; zones: { name: string; x: number; z: number; tiles: number; damage: number }[] } {
     const top = e.zones[0];

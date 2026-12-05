@@ -3,13 +3,17 @@
 // A nature talisman is a 1-in-1,024 surface drop (research/smith-magic-strict.md), so no row uses nature runes.
 // Measured basis, all hosted lockstep, seeds 7, 8, 9 (the floor takes the best seed of each leg, realistic the worst):
 // - ore: extra:zoo-iron-ore-long, run 47427058325: 249 zoo iron ores banked at Ardougne south in 1,588/1,589/1,585 ticks.
-// - smelt: extra:smelt-iron-40, run 47427058325: 82/78/66 ores into 40 bars in 553/507/397 ticks at Al Kharid. An iron
-//   smelt refines half the time with no ring of forging (smelting.rs2), so a bar takes 2 ores in expectation.
+// - smelt: extra:smelt-iron-40, run 47447375187: 75/69/74 ores into 40 bars in 398/375/396 ticks at Al Kharid, each
+//   load twice the bars left (smeltLoadUnits). An iron smelt refines half the time with no ring of forging
+//   (smelting.rs2), so a bar takes 2 ores in expectation.
 // - anvil: extra:smith-iron-platebody-banked, run 47416023462: 125 bars in 217 ticks at each seed.
 // - walks: extra:walk-ardougne-draynor + extra:walk-draynor-alkharid and extra:walk-alkharid-varrock-west.
 // - Curse: extra:magic-curse-staff-earth, run 47429402611: staff of earth worn, Magic 61 to 64-65, 25,025 XP in 469
 //   ticks (37 casts), 22,375 in 312 (35) and 24,825 in 428 (37). The worker casts Curse (1 body, 2 water) and Weaken
 //   (1 body, 3 water) on cows a Curse closed: 725 and 525 XP a cast (player_magic.rs2, 25x).
+// - splash Curse (magic-curse-99): extra:magic-curse-splash-iron-staff-vambs, run 47437790617: iron set, staff of earth
+//   and blue d'hide vambraces worn (magic attack -65, so no cast hits and no cow closes), Magic 61 to 66, 30,450 XP in
+//   348/287/356 ticks (42 casts, 0 refused). Curse only: 1 body and 2 water runes each 725 XP.
 // - essence: extra:essence-28-trip (Aubury) 313/306/310 ticks for 56 and extra:essence-28-distentor (Magic 66) 272/268/264
 //   for 56, runs 47395325805 and 47399519795.
 // - craft: extra:rc-water-draynor 280/282/284 ticks for 54 (run 47429402611) and extra:rc-body-edgeville 271/273/269 for 54
@@ -24,7 +28,7 @@ const r5 = (n: number) => Math.round(n * 100000) / 100000;
 
 // Smithing: zoo ore banked, furnace, anvil. Per bar: 2 ores mined and smelted, 1 bar smithed.
 const ORE = { floor: 1585 / 249, realistic: 1589 / 249 };
-const SMELT = { floor: 397 / 66, realistic: 553 / 82 }; // ticks a smelt attempt, ore to the bank and back included
+const SMELT = { floor: 398 / 75, realistic: 375 / 69 }; // ticks a smelt attempt, ore to the bank and back included
 const ANVIL = 217 / 125;
 const BAR_XP = 312.5 + 625; // smelting.struct iron 12.5 x 25 at the furnace, smithing.rs2 25 a bar x 25 at the anvil
 const MINING_ORE_XP = 875; // 35 x 25
@@ -38,15 +42,19 @@ const CAST = {
     floor: { xpPerTick: 22375 / 312, body: 37 / 25025, water: 83 / 25025 },
     realistic: { xpPerTick: 25025 / 469, body: 35 / 22375, water: 85 / 22375 },
 };
-const ESSENCE = { aubury: { floor: 306 / 56, realistic: 313 / 56 }, distentor: { floor: 264 / 56, realistic: 272 / 56 } };
+const SPLASH: typeof CAST = {
+    floor: { xpPerTick: 30450 / 287, body: 1 / 725, water: 2 / 725 },
+    realistic: { xpPerTick: 30450 / 356, body: 1 / 725, water: 2 / 725 },
+};
+const ESSENCE = { aubury:{ floor: 306 / 56, realistic: 313 / 56 }, distentor: { floor: 264 / 56, realistic: 272 / 56 } };
 const CRAFT = {
     water: { floor: 280 / 54, realistic: 284 / 54, xp: 150, multiplier: 19 },
     body: { floor: 269 / 54, realistic: 273 / 54, xp: 187.5, multiplier: 46 },
 };
 
 /** Magic XP from `fromXp` to `toXp`, crafting runes as the casts need them, with Runecraft rising from `rcXp`. */
-function curseRow(fromXp: number, toXp: number, rcXp0: number, mode: 'floor' | 'realistic', site: 'aubury' | 'distentor') {
-    const c = CAST[mode];
+function curseRow(fromXp: number, toXp: number, rcXp0: number, mode: 'floor' | 'realistic', site: 'aubury' | 'distentor', cast: typeof CAST = CAST) {
+    const c = cast[mode];
     let rcXp = Math.max(rcXp0, xpForLevel(5)), ticks = 0, essence = 0;
     const held = { water: 0, body: 0 };
     const need = { water: 0, body: 0 };
@@ -82,4 +90,6 @@ for (const mode of ['floor', 'realistic'] as const) {
     console.log(`curse 31-66 ${mode}: ${JSON.stringify(low)}`);
     console.log(`curse 66-99 ${mode} from Runecraft 5: ${JSON.stringify(high)}`);
     console.log(`curse 66-99 ${mode} after magic-66-curse: ${JSON.stringify(after)}`);
+    const splash = curseRow(xpForLevel(66), xpForLevel(99), 0, mode, 'distentor', SPLASH);
+    console.log(`splash 66-99 ${mode} from Runecraft 5 (magic-curse-99): ${JSON.stringify(splash)}`);
 }

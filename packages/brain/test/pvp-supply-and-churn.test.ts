@@ -372,6 +372,14 @@ describe('Sub-5-minute login churn and preflight root-cause fixes', () => {
         const wineRoute = resolveActivityWorkerRoute(catalog.require('combat:chaos-wine'));
         expect(wineRoute.routeKey).toBe('chaos_wine');
         expect(wineRoute.args).toEqual(['druid', 'chaos_wine', 'TARGET=chaos_wine']);
+        // The Yanille and Edgeville chaos druids are no aio-fighter profiles either: the same druid fallback, with
+        // BANK_PACK=1 (the Yanille lockpick stays in the pack as combat kit).
+        for (const [activity, mode] of [['combat:yanille-druids', 'yanille_druid'], ['combat:edgeville-druids', 'edgeville_druid']] as const) {
+            const route = resolveActivityWorkerRoute(catalog.require(activity));
+            expect(route.routeKey).toBe(mode);
+            expect(route.args).toEqual(['druid', mode, `TARGET=${mode}`]);
+            expect(route.env).toMatchObject({ BANK_PACK: '1', TARGET: mode });
+        }
 
         // brew:weapon_poison requires Druidic Ritual.
         expect(catalog.require('bank-artisan:brew-weapon_poison').config.requiredQuests).toEqual(['druid']);

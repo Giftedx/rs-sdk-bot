@@ -1501,6 +1501,16 @@ test('native multi-row loot, item-free XP success and exact failure damage are d
     expect(pocketEffect(p, b, a, 'none', 1)).toBe('invalid');
 });
 
+test('a half-XP pickpocket at 25x matches the whole XP the client shows', () => {
+    // pickpocket_rogue experience 365: 36.5 XP, 912.5 at 25x; the client shows a gain of 912 or 913.
+    const p = pocketProfs.find(p => p.name === 'rogue')!;
+    expect(p.xp).toBe(36.5);
+    const b = { items: {}, xp: 1000, hp: 99 };
+    expect(pocketEffect(p, b, { items: { 995: 30 }, xp: 1912, hp: 99 }, 'success', 25)).toBe('success');
+    expect(pocketEffect(p, b, { items: { 1523: 1 }, xp: 1913, hp: 99 }, 'success', 25)).toBe('success');
+    expect(pocketEffect(p, b, { items: { 995: 30 }, xp: 1911, hp: 99 }, 'success', 25)).toBe('invalid');
+});
+
 test('unsafe and unbounded pickpocket options fail before session actions', () => {
     expect(() => validatePocketOptions({ ...pocketOpts, members: false })).toThrow();
     expect(() => validatePocketOptions({ ...pocketOpts, attempts: 0 })).toThrow();
