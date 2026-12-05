@@ -53,8 +53,8 @@ const MIN_ACTIVITY_VALUE = 0.15;
 const UNRANKED_PENALTY = 22;
 const BLOCK_SIZES = [3, 5] as const;
 const MAX_SEARCH_PASSES = 20;
-// The kick search (kickSearch). On the PR 1865 data, 5 random seeds x 2 modes all reached the best rank sum found
-// (realistic 419, floor 408) by kick 32 with these values; a marked radius of 2 missed floor on 1 of the 5 seeds.
+// The kick search (kickSearch): kicks, blocks moved a kick, how far a kicked block moves, how far a re-searched block
+// moves, the radius re-searched around each moved position, and the fixed random seed.
 const KICKS = 48;
 const KICK_MOVES = 2;
 const KICK_SPAN = 10;
@@ -1099,9 +1099,8 @@ function focusedRelocationSearch(
 /**
  * Iterated local search from a local optimum: KICKS times, move KICK_MOVES random blocks of 1-3 rows up to KICK_SPAN
  * positions, re-search near the moved rows, and keep the result only when it compares better. Single block moves
- * cannot leave a local optimum whose better neighbour needs many rows reordered at once: on the qp-early-xp change in
- * PR 1865 (2,650 to 2,511 realistic ticks), the seed searches reached rank sum 425 while an order with 18 of the first
- * 25 rows reordered reaches 419. The random sequence has a fixed seed, so a run is repeatable.
+ * cannot leave a local optimum whose better neighbour needs many rows reordered at once; a kick and its re-search can.
+ * The random sequence has a fixed seed, so a run is repeatable.
  */
 function kickSearch(
     start: { order: string[]; result: IronmanScheduleResult },
