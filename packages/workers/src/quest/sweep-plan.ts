@@ -434,6 +434,30 @@ export function fireQuestPack(quest: string, base: ReadonlyMap<number, number>, 
     if (coins) out.set(COINS, Math.max(coins, out.get(COINS) ?? 0));
     return out;
 }
+// stat_random(stat, low, high) passes when random(256) is below low*(99-L)/98 + high*(L-1)/98 + 1 (engine
+// PlayerOps.ts STAT_RANDOM), L the current level up to 99.
+export function statRandomChance(level: number, low: number, high: number): number {
+    const l = Math.min(Math.max(Math.floor(level), 1), 99);
+    return Math.min(1, (Math.floor((low * (99 - l)) / 98) + Math.floor((high * (l - 1)) / 98) + 1) / 256);
+}
+// A quest step that rolls a skill and takes its items on a failed roll: the preset (all 99) carries a few tries, a
+// lower level needs more. The Tourist Trap's dart takes 10 feathers a try and passes by stat_random(fletching, 61, 254)
+// (quest_desertrescue.rs2:650-673): at Fletching 13 about 1 try in 3 passes, so the preset's 40 feathers fail about 1
+// run in 5 (hosted run 47499610264, seed 8). The pack holds the tries that leave a 1 in 50 risk.
+export const ROLL_PACK: Readonly<Record<string, readonly { id: number; each: number; skill: string; low: number; high: number }[]>> = {
+    desertrescue: [{ id: 314, each: 10, skill: 'Fletching', low: 61, high: 254 }],
+};
+export const ROLL_PACK_RISK = 1 / 50;
+export function rollQuestPack(quest: string, base: ReadonlyMap<number, number>, level: (skill: string) => number): Map<number, number> {
+    const out = new Map(base);
+    for (const r of ROLL_PACK[quest] ?? []) {
+        if (!out.has(r.id)) continue;
+        const p = statRandomChance(level(r.skill), r.low, r.high);
+        const tries = p >= 1 ? 1 : Math.ceil(Math.log(ROLL_PACK_RISK) / Math.log(1 - p));
+        out.set(r.id, Math.max(out.get(r.id)!, tries * r.each));
+    }
+    return out;
+}
 export const BUILD_PACK: Record<string, Item[]> = {
     upass: [
         { id: 861, count: 1 },

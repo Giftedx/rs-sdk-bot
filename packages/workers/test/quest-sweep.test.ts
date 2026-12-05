@@ -2917,3 +2917,16 @@ test("an owned pickaxe takes the preset rune pickaxe's place when the Mining lev
  expect([...withOwnedPickaxe(base,[{id:1275,count:1}],50)]).toEqual([...base]);
  expect([...withOwnedPickaxe(base,[],50)]).toEqual([...base]);
 });
+
+test('a rolled quest step packs the tries for its level: the Tourist Trap dart feathers', async () => {
+    const { rollQuestPack, statRandomChance } = await import('../src/quest/sweep');
+    // Fletching 13: floor(61*86/98) + floor(254*12/98) + 1 = 85 of 256; Fletching 99: 255 of 256.
+    expect(statRandomChance(13, 61, 254)).toBe(85 / 256);
+    expect(statRandomChance(99, 61, 254)).toBe(255 / 256);
+    const base = new Map([[314, 40], [2349, 3]]);
+    const level = (fletching: number) => (skill: string) => (skill === 'Fletching' ? fletching : 1);
+    // Ten tries leave (171/256)^10, under 1 in 50; the all-99 preset's 40 feathers stay.
+    expect([...rollQuestPack('desertrescue', base, level(13))]).toEqual([[314, 100], [2349, 3]]);
+    expect(rollQuestPack('desertrescue', base, level(99)).get(314)).toBe(40);
+    expect(rollQuestPack('tree', base, level(13)).get(314)).toBe(40);
+});

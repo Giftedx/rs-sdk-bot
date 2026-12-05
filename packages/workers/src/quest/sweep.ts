@@ -37,6 +37,7 @@ import {
     fireMeleeWeapon,
     fireQuestMelee,
     fireQuestPack,
+    rollQuestPack,
     questWornKit,
     teleportWalkFare,
     HECKEL_DUST,
@@ -616,6 +617,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
         }
         base = fireQuestPack(quest, base, baseLevel);
+        base = rollQuestPack(quest, base, baseLevel);
         // A melee fire quest wears the best melee weapon owned (fireMeleeWeapon), chosen again once the bank is open.
         const melee = fireQuestMelee(quest, baseLevel);
         const fireKit = (bank: readonly { id: number; count: number }[]) =>
