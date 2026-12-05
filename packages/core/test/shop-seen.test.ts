@@ -1,0 +1,59 @@
+import { expect, test } from 'bun:test';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { appendShopSeen, readShopSeen, shopSeenDir, shopSeenWatcher, shopSlug, shouldLookInShop, stockChance, type ShopSeen } from '../src/shop-seen';
+
+const shelf = (title: string, items: { id: number; name: string; count: number }[]) => ({ isOpen: true, title, shopItems: items });
+const air = (count: number) => ({ id: 556, name: 'Air rune', count });
+
+test('a shop title gives a file key', () => {
+    expect(shopSlug("Aubury's Rune Shop.")).toBe('auburys-rune-shop');
+    expect(shopSlug('  ')).toBe('shop');
+});
+
+test('the watcher records a shop once per open, with the whole shelf, stocked or not', () => {
+    const w = shopSeenWatcher('Abc', () => 5);
+    expect(w(null, 1)).toBeNull();
+    // The interface can open a tick before its items.
+    expect(w(shelf("Aubury's Rune Shop.", []), 2)).toBeNull();
+    const first = w(shelf("Aubury's Rune Shop.", [air(0), { id: 558, name: 'Mind rune', count: 3 }]), 3);
+    expect(first).toEqual({ at: 5, tick: 3, bot: 'Abc', shop: 'auburys-rune-shop', items: [air(0), { id: 558, name: 'Mind rune', count: 3 }] });
+    expect(w(shelf("Aubury's Rune Shop.", [air(1)]), 4)).toBeNull();
+    expect(w({ isOpen: false, title: '', shopItems: [] }, 5)).toBeNull();
+    expect(w(shelf("Aubury's Rune Shop.", [air(2)]), 6)?.items).toEqual([air(2)]);
+    expect(w(shelf("Betty's Magic Emporium.", [air(0)]), 7)?.shop).toBe('bettys-magic-emporium');
+});
+
+test('opens append to a per-shop record on the server side the bot plays', () => {
+    const base = mkdtempSync(join(tmpdir(), 'shop-seen-'));
+    try {
+        const rec: ShopSeen = { at: 1, tick: 2, bot: 'Abc', shop: 'auburys-rune-shop', items: [air(0)] };
+        appendShopSeen('localhost:43594', rec, base);
+        appendShopSeen('localhost:43594', { ...rec, at: 3, items: [air(4)] }, base);
+        expect(shopSeenDir('localhost:43594', base)).toContain(join('sim', 'shop-seen'));
+        expect(shopSeenDir('203.0.113.7:43594', base)).toContain(join('live', 'shop-seen'));
+        const back = readShopSeen('localhost:43594', "Aubury's Rune Shop.", base);
+        expect(back.map(r => r.at)).toEqual([1, 3]);
+        expect(readFileSync(join(shopSeenDir('localhost:43594', base), 'auburys-rune-shop.jsonl'), 'utf8').split('\n').filter(Boolean)).toHaveLength(2);
+        expect(readShopSeen('203.0.113.7:43594', 'auburys-rune-shop', base)).toEqual([]);
+    } finally {
+        rmSync(base, { recursive: true, force: true });
+    }
+});
+
+test('the stock chance is the share of opens with the item above 0; no record is an empty shelf', () => {
+    const rec = (at: number, count: number): ShopSeen => ({ at, tick: at, bot: 'A', shop: 's', items: [air(count)] });
+    expect(stockChance([], 556)).toEqual({ chance: 0, opens: 0 });
+    const seen = [rec(1, 0), rec(2, 0), rec(3, 5), rec(4, 0)];
+    expect(stockChance(seen, 556)).toEqual({ chance: 0.25, opens: 4 });
+    expect(stockChance(seen, 556, 3)).toEqual({ chance: 0.5, opens: 2 });
+    expect(stockChance(seen, 558)).toEqual({ chance: 0, opens: 4 });
+});
+
+test('a shop visit pays only when chance times ticks saved beats the detour and the open', () => {
+    // An empty-every-time shelf is worth a look only on the path.
+    expect(shouldLookInShop({ chance: 0, ticksSaved: 5000, detourTicks: 0, openTicks: 3 })).toBe(false);
+    expect(shouldLookInShop({ chance: 0.5, ticksSaved: 100, detourTicks: 40, openTicks: 3 })).toBe(true);
+    expect(shouldLookInShop({ chance: 0.5, ticksSaved: 100, detourTicks: 48, openTicks: 3 })).toBe(false);
+});
