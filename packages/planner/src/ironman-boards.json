@@ -27,8 +27,8 @@
       "lump": true,
       "ticks": { "floor": 470, "realistic": 471 },
       "evidence": "MEASURED",
-      "source": "ironman-board-order 08-cooks-assistant hosted lockstep run 47501291522 (471/470/471t, seeds 7/8/9) from a new account in plan order: the bucket and pot from the bank (Doric's sweep banked them), Cooking 30 at the Lumbridge range. Earlier price: ironman-strict 01-cook hosted lockstep run 47055962928 (396/401/394t) & ironman-three-quest-opening (381/383/379t)",
-      "strict": { "segment": "ironman-board-order 08-cooks-assistant", "run": "47501291522", "ticks": [471, 470, 471] }
+      "source": "ironman-board-order 08-cooks-assistant hosted lockstep run 47522800480 (471/470/471t, seeds 7/8/9) from a new account in plan order: the bucket and pot from the bank (Doric's sweep banked them), Cooking 30 at the Lumbridge range. Earlier price: ironman-strict 01-cook hosted lockstep run 47055962928 (396/401/394t) & ironman-three-quest-opening (381/383/379t)",
+      "strict": { "segment": "ironman-board-order 08-cooks-assistant", "run": "47522800480", "ticks": [471, 470, 471] }
     },
     {
       "id": "sheep-shearer",
@@ -54,10 +54,10 @@
       "qp": 1,
       "xp": { "prayer": 28125 },
       "lump": true,
-      "ticks": { "floor": 570, "realistic": 570 },
+      "ticks": { "floor": 523, "realistic": 532 },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 02-restless-ghost", "run": "47479759822", "ticks": [570, 570, 570] },
-      "source": "ironman-board-order 02-restless-ghost hosted lockstep run 47479759822 (570/570/570t, seeds 7/8/9) from a new account in plan order"
+      "strict": { "segment": "ironman-board-order 01-restless-ghost", "run": "47522800480", "ticks": [523, 523, 532] },
+      "source": "ironman-board-order 01-restless-ghost hosted lockstep run 47522800480 (523/523/532t, seeds 7/8/9) from a new account in plan order"
     },
     {
       "id": "rune-mysteries",
@@ -108,10 +108,10 @@
       "qp": 1,
       "xp": { "mining": 32500 },
       "lump": true,
-      "ticks": { "floor": 414, "realistic": 426 },
+      "ticks": { "floor": 553, "realistic": 593 },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 09-dorics-quest", "run": "47479759822", "ticks": [414, 426, 420] },
-      "source": "ironman-board-order 09-dorics-quest hosted lockstep run 47479759822 (414/426/420t, seeds 7/8/9) from a new account in plan order: the clay, copper and iron gathered by the sweep. Earlier price: strict route chain ironman-strict, hosted run 47430541620: 03-rimmington mines 6 clay, 4 copper and 4 iron in 311/247/231t, then 04-doric walks north to Doric and hands them in in 233/232/233t; the row is the sum per seed, 544/479/464t (floor the best seed, realistic the worst)",
+      "strict": { "segment": "ironman-board-order 02-dorics-quest", "run": "47522800480", "ticks": [570, 593, 553] },
+      "source": "ironman-board-order 02-dorics-quest hosted lockstep run 47522800480 (570/593/553t, seeds 7/8/9) from a new account in plan order: the clay, copper and iron gathered by the sweep. Earlier price: strict route chain ironman-strict, hosted run 47430541620: 03-rimmington mines 6 clay, 4 copper and 4 iron in 311/247/231t, then 04-doric walks north to Doric and hands them in in 233/232/233t; the row is the sum per seed, 544/479/464t (floor the best seed, realistic the worst)",
       "coins": { "gain": 180, "source": "server quest scripts inv_add(inv, coins, N): quest_doric 180" }
     },
     {
@@ -150,10 +150,10 @@
       "minLevel": { "attack": 83, "strength": 83 },
       "xp": { "magic": 21875, "attack": 20000, "hitpoints": 6590 },
       "lump": true,
-      "ticks": { "floor": 1208, "realistic": 4405 },
+      "ticks": { "floor": 1857, "realistic": 3829 },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 06-imp-catcher", "run": "47479759822", "ticks": [1437, 1208, 4405] },
-      "source": "ironman-board-order 06-imp-catcher hosted lockstep run 47479759822 (1437/1208/4405t, seeds 7/8/9) from a new account in plan order: the four beads from the imp camp at 3012,3310 (29, 26 and 91 kills: the drops are random), then the boats east. Earlier price: extra:ironman-imp-str83 hosted run 47191358790 (seeds 7/8/9: beads 3,533/1,058/1,303t in 66/27/28 kills + hand-in 208/214/209t) at Attack 83 and Strength 83, Waterfall's reward. A non-lethal hit teleports an imp one time in ten (npc/scripts/imp.rs2:10-12), so at Strength 1 the same quest took 21,658/13,588/9,522t (strict chain ironman-board-order 02-imp, run 47184380896). Measured reject: the 7-spawn camp south of the Fight Arena (STRICT_IMP_CAMP=2606,3126, strict run 47510138257) took 8,870/1,647/2,487t for the beads alone (174/63/94 kills, imps behind the Khazard doors), and the hand-in walk east failed on all 3 seeds at the Big Wolf danger check. Attack and Hitpoints XP are the lowest seed's."
+      "strict": { "segment": "ironman-board-order 06-imp-catcher", "run": "47522800480", "ticks": [3826, 1857, 3829] },
+      "source": "ironman-board-order 06-imp-catcher hosted lockstep run 47522800480 (3826/1857/3829t, seeds 7/8/9) from a new account in plan order: the four beads from the imp camp at 3012,3310 (29, 26 and 91 kills: the drops are random), then the boats east. Earlier price: extra:ironman-imp-str83 hosted run 47191358790 (seeds 7/8/9: beads 3,533/1,058/1,303t in 66/27/28 kills + hand-in 208/214/209t) at Attack 83 and Strength 83, Waterfall's reward. A non-lethal hit teleports an imp one time in ten (npc/scripts/imp.rs2:10-12), so at Strength 1 the same quest took 21,658/13,588/9,522t (strict chain ironman-board-order 02-imp, run 47184380896). Measured reject: the 7-spawn camp south of the Fight Arena (STRICT_IMP_CAMP=2606,3126, strict run 47510138257) took 8,870/1,647/2,487t for the beads alone (174/63/94 kills, imps behind the Khazard doors), and the hand-in walk east failed on all 3 seeds at the Big Wolf danger check. Attack and Hitpoints XP are the lowest seed's."
     },
     {
       "id": "plague-city",
@@ -178,10 +178,10 @@
       "minLevel": { "prayer": 43 },
       "xp": { "attack": 343750, "strength": 343750 },
       "lump": true,
-      "ticks": { "floor": 2015, "realistic": 2054 },
+      "ticks": { "floor": 2100, "realistic": 2114 },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 03-waterfall", "run": "47479759822", "ticks": [2052, 2054, 2015] },
-      "source": "ironman-board-order 03-waterfall hosted lockstep run 47479759822 (2052/2054/2015t, seeds 7/8/9) from a new account in plan order: one rope from Ned, earth runes from the 3195,3515 spawn, the Port Sarim-Karamja-Brimhaven-Ardougne boats (White Wolf Mountain refuses a 10 HP account), Protect from Melee past the East Ardougne guard dogs, every tomb-banned item dropped at Glarial's tombstone. Earlier price: The kit bench (haggis-boards.json waterfall) takes 1003/1018/1039t. Prayer 43 for Protect from Melee in the dungeon (Master Guide Sweep 4 step 7; the live IrnBru run cleared it at Prayer 47, scripts/ironman-live-run/sweep4-live.ts runWaterfall)"
+      "strict": { "segment": "ironman-board-order 03-waterfall", "run": "47522800480", "ticks": [2114, 2100, 2103] },
+      "source": "ironman-board-order 03-waterfall hosted lockstep run 47522800480 (2114/2100/2103t, seeds 7/8/9) from a new account in plan order: one rope from Ned, earth runes from the 3195,3515 spawn, the Port Sarim-Karamja-Brimhaven-Ardougne boats (White Wolf Mountain refuses a 10 HP account), Protect from Melee past the East Ardougne guard dogs, every tomb-banned item dropped at Glarial's tombstone. Earlier price: The kit bench (haggis-boards.json waterfall) takes 1003/1018/1039t. Prayer 43 for Protect from Melee in the dungeon (Master Guide Sweep 4 step 7; the live IrnBru run cleared it at Prayer 47, scripts/ironman-live-run/sweep4-live.ts runWaterfall)"
     },
     {
       "id": "fight-arena",
@@ -193,10 +193,10 @@
       "xp": { "attack": 304375, "thieving": 54375 },
       "lump": true,
       "minLevel": { "prayer": 43, "attack": 83, "strength": 83 },
-      "ticks": { "floor": 821, "realistic": 916 },
+      "ticks": { "floor": 796, "realistic": 960 },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 04-fight-arena", "run": "47479759822", "ticks": [821, 912, 916] },
-      "source": "ironman-board-order 04-fight-arena hosted lockstep run 47479759822 (821/912/916t, seeds 7/8/9) from a new account in plan order: the 5-coin Khali brew from the 10 coins left after the boats. Earlier price: extra:ironman-arena-melee hosted runs 47447924508 and 47454391820 (aio-quester sweep arena from the Ardougne south bank at the gates' lowest state: Attack 83, Strength 83, Prayer 47, Hitpoints 10, Magic 1, the starter bronze sword worn, 60 coins, no runes, no prayer potions, no food): quest 628/754/667 ticks at seeds 7, 8, 9 in both. The ogre, scorpion and Bouncer in melee under Protect from Melee: 256-372 fight ticks, 0 prayer potions, prayer 47 to 36-40, no damage taken. At Attack 95 and Hitpoints 30 the same sweep took 628/621/550 (runs 47445321395, 47446776800)",
+      "strict": { "segment": "ironman-board-order 05-fight-arena", "run": "47522800480", "ticks": [796, 864, 960] },
+      "source": "ironman-board-order 05-fight-arena hosted lockstep run 47522800480 (796/864/960t, seeds 7/8/9) from a new account in plan order: the 5-coin Khali brew from the 10 coins left after the boats. Earlier price: extra:ironman-arena-melee hosted runs 47447924508 and 47454391820 (aio-quester sweep arena from the Ardougne south bank at the gates' lowest state: Attack 83, Strength 83, Prayer 47, Hitpoints 10, Magic 1, the starter bronze sword worn, 60 coins, no runes, no prayer potions, no food): quest 628/754/667 ticks at seeds 7, 8, 9 in both. The ogre, scorpion and Bouncer in melee under Protect from Melee: 256-372 fight ticks, 0 prayer potions, prayer 47 to 36-40, no damage taken. At Attack 95 and Hitpoints 30 the same sweep took 628/621/550 (runs 47445321395, 47446776800)",
       "coins": { "cost": 5, "gain": 1000, "source": "server quest scripts inv_add(inv, coins, N): quest_arena 1,000 (quest_arena.rs2:269). Cost: the Khali brew, 5 coins (khazard_barman.rs2:31-37); the fights are melee, so no runes" }
     },
     {
@@ -209,10 +209,10 @@
       "xp": { "attack": 286250 },
       "lump": true,
       "minLevel": { "prayer": 43, "attack": 83, "strength": 83 },
-      "ticks": { "floor": 1076, "realistic": 1163 },
+      "ticks": { "floor": 1222, "realistic": 1307 },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 05-tree-gnome-village", "run": "47479759822", "ticks": [1076, 1163, 1161] },
-      "source": "ironman-board-order 05-tree-gnome-village hosted lockstep run 47479759822 (1076/1163/1161t, seeds 7/8/9) from a new account in plan order. Earlier price: extra:ironman-tree-melee hosted runs 47447924508 and 47454391820 (aio-quester sweep tree from the Ardougne south bank at the gates' lowest state: Attack 83, Strength 83, Prayer 47, Hitpoints 10, Magic 1, the starter bronze sword worn, own logs, 60 coins, no runes, no prayer potions, no food): quest 628/705/653 and 628/704/651 ticks at seeds 7, 8, 9. The Khazard warlord in melee under Protect from Melee: 51-64 attack clicks, 0 prayer potions, prayer 47 to 42-43, no damage taken. At Attack 88 and Hitpoints 30 it took 628/705/647 (runs 47445321395, 47446776800)"
+      "strict": { "segment": "ironman-board-order 04-tree-gnome-village", "run": "47522800480", "ticks": [1254, 1307, 1222] },
+      "source": "ironman-board-order 04-tree-gnome-village hosted lockstep run 47522800480 (1254/1307/1222t, seeds 7/8/9) from a new account in plan order. Earlier price: extra:ironman-tree-melee hosted runs 47447924508 and 47454391820 (aio-quester sweep tree from the Ardougne south bank at the gates' lowest state: Attack 83, Strength 83, Prayer 47, Hitpoints 10, Magic 1, the starter bronze sword worn, own logs, 60 coins, no runes, no prayer potions, no food): quest 628/705/653 and 628/704/651 ticks at seeds 7, 8, 9. The Khazard warlord in melee under Protect from Melee: 51-64 attack clicks, 0 prayer potions, prayer 47 to 42-43, no damage taken. At Attack 88 and Hitpoints 30 it took 628/705/647 (runs 47445321395, 47446776800)"
     },
     {
       "id": "qp-early-xp",
@@ -243,10 +243,10 @@
         "toLevel": 15,
         "xpPerTick": { "floor": 25, "realistic": 14, "evidence": "ESTIMATE", "source": "12 bronze bars at 155 XP each (smelting.struct smelting_bronze_bar productexp 62, 25x): a copper and a tin ore mined at Mining 15+ and one 5-tick smelt a bar, 6-11 ticks a bar" }
       },
-      "setupTicks": { "floor": 953, "realistic": 1462, "evidence": "MEASURED", "source": "The rest of the strict segment ironman-board-order 10-smith-15-unlock (1322/1594/1028t, hosted run 47501291522) beyond the train ticks at the row's rate: copper and tin mined at Rimmington, 12 bronze bars smelted at Falador (an ore used on the furnace), then iron ore until two iron bars hold (half the iron smelts fail), banked in Falador" },
+      "setupTicks": { "floor": 914, "realistic": 957, "evidence": "MEASURED", "source": "The rest of the strict segment ironman-board-order 11-smith-15-unlock (1047/1034/1031t, hosted run 47522800480) beyond the train ticks at the row's rate: copper and tin mined at Rimmington, 12 bronze bars smelted at Falador (an ore used on the furnace), then iron ore until two iron bars hold (half the iron smelts fail), banked in Falador" },
       "evidence": "MEASURED",
-      "source": "ironman-board-order 10-smith-15-unlock hosted lockstep run 47501291522 (1322/1594/1028t, seeds 7/8/9) from a new account in plan order: copper and tin mined at Rimmington, 12 bronze bars smelted at Falador (an ore used on the furnace), then iron ore until two iron bars hold (half the iron smelts fail), banked in Falador",
-      "strict": { "segment": "ironman-board-order 10-smith-15-unlock", "run": "47501291522", "ticks": [1322, 1594, 1028] }
+      "source": "ironman-board-order 11-smith-15-unlock hosted lockstep run 47522800480 (1047/1034/1031t, seeds 7/8/9) from a new account in plan order: copper and tin mined at Rimmington, 12 bronze bars smelted at Falador (an ore used on the furnace), then iron ore until two iron bars hold (half the iron smelts fail), banked in Falador",
+      "strict": { "segment": "ironman-board-order 11-smith-15-unlock", "run": "47522800480", "ticks": [1047, 1034, 1031] }
     },
     {
       "id": "knights-sword",
@@ -261,8 +261,8 @@
       "lump": true,
       "ticks": { "floor": 2443, "realistic": 2454 },
       "evidence": "MEASURED",
-      "source": "ironman-board-order 11-knights-sword hosted lockstep run 47501291522 (2454/2444/2443t, seeds 7/8/9) from a new account in plan order: the redberry pie baked solo (flour from Wydin, the bucket, sink, pie dish, redberries and the palace range), the two iron bars from smith-15-unlock. Earlier price: research/quest-points-board.md quest-squire.ts 887-922t",
-      "strict": { "segment": "ironman-board-order 11-knights-sword", "run": "47501291522", "ticks": [2454, 2444, 2443] }
+      "source": "ironman-board-order 12-knights-sword hosted lockstep run 47522800480 (2454/2444/2443t, seeds 7/8/9) from a new account in plan order: the redberry pie baked solo (flour from Wydin, the bucket, sink, pie dish, redberries and the palace range), the two iron bars from smith-15-unlock. Earlier price: research/quest-points-board.md quest-squire.ts 887-922t",
+      "strict": { "segment": "ironman-board-order 12-knights-sword", "run": "47522800480", "ticks": [2454, 2444, 2443] }
     },
     {
       "id": "vampire-slayer",
@@ -274,10 +274,10 @@
       "minLevel": { "prayer": 43, "magic": 35 },
       "xp": { "attack": 120625 },
       "lump": true,
-      "ticks": { "floor": 911, "realistic": 923 },
+      "ticks": { "floor": 981, "realistic": 996 },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 07-vampire-slayer", "run": "47479759822", "ticks": [919, 923, 911] },
-      "source": "ironman-board-order 07-vampire-slayer hosted lockstep run 47479759822 (919/923/911t, seeds 7/8/9) from a new account in plan order. Earlier price: haggis-boards.json vampire 310-338t"
+      "strict": { "segment": "ironman-board-order 07-vampire-slayer", "run": "47522800480", "ticks": [996, 988, 981] },
+      "source": "ironman-board-order 07-vampire-slayer hosted lockstep run 47522800480 (996/988/981t, seeds 7/8/9) from a new account in plan order. Earlier price: haggis-boards.json vampire 310-338t"
     },
     {
       "id": "fletch-10-unlock",
@@ -291,10 +291,10 @@
         "toLevel": 10,
         "xpPerTick": { "floor": 120, "realistic": 75, "evidence": "MEASURED", "source": "Master Guide Sweep 1-3 & haggis-boards.json fletch-10 + shafts" }
       },
-      "setupTicks": { "floor": 686, "realistic": 725, "evidence": "MEASURED", "source": "The rest of the strict segment ironman-board-order 13-fletch-10-unlock (695/707/738t, hosted run 47501291522) beyond the train ticks at the row's rate: the axe from the Draynor bank, the knife from its spawn south of Lumbridge castle, normal logs cut at Draynor and fletched into arrow shafts until Fletching 10" },
+      "setupTicks": { "floor": 578, "realistic": 747, "evidence": "MEASURED", "source": "The rest of the strict segment ironman-board-order 15-fletch-10-unlock (587/760/703t, hosted run 47522800480) beyond the train ticks at the row's rate: the axe from the Draynor bank, the knife from its spawn south of Lumbridge castle, normal logs cut at Draynor and fletched into arrow shafts until Fletching 10" },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 13-fletch-10-unlock", "run": "47501291522", "ticks": [695, 707, 738] },
-      "source": "ironman-board-order 13-fletch-10-unlock hosted lockstep run 47501291522 (695/707/738t, seeds 7/8/9) from a new account in plan order: the axe from the Draynor bank, the knife from its spawn south of Lumbridge castle, normal logs cut at Draynor and fletched into arrow shafts until Fletching 10"
+      "strict": { "segment": "ironman-board-order 15-fletch-10-unlock", "run": "47522800480", "ticks": [587, 760, 703] },
+      "source": "ironman-board-order 15-fletch-10-unlock hosted lockstep run 47522800480 (587/760/703t, seeds 7/8/9) from a new account in plan order: the axe from the Draynor bank, the knife from its spawn south of Lumbridge castle, normal logs cut at Draynor and fletched into arrow shafts until Fletching 10"
     },
     {
       "id": "tourist-trap",
@@ -307,10 +307,10 @@
       "minLevel": { "fletching": 10, "smithing": 20, "prayer": 43, "magic": 35 },
       "xp": { "agility": 116250, "smithing": 116250 },
       "lump": true,
-      "ticks": { "floor": 1744, "realistic": 1859 },
+      "ticks": { "floor": 1779, "realistic": 1847 },
       "evidence": "MEASURED",
-      "source": "ironman-board-order 14-tourist-trap hosted lockstep run 47501291522 (1859/1825/1744t, seeds 7/8/9) from a new account in plan order: 40 feathers from chickens, 5 bronze bars from smith-15-unlock, the desert robes and waterskins from Shantay, bare past the mercenaries. Earlier price: Master Guide L566 & haggis-boards.json quests-long Tourist Trap 1604-1624t / 1151t post",
-      "strict": { "segment": "ironman-board-order 14-tourist-trap", "run": "47501291522", "ticks": [1859, 1825, 1744] }
+      "source": "ironman-board-order 16-tourist-trap hosted lockstep run 47522800480 (1847/1779/1802t, seeds 7/8/9) from a new account in plan order: 40 feathers from chickens, 5 bronze bars from smith-15-unlock, the desert robes and waterskins from Shantay, bare past the mercenaries. Earlier price: Master Guide L566 & haggis-boards.json quests-long Tourist Trap 1604-1624t / 1151t post",
+      "strict": { "segment": "ironman-board-order 16-tourist-trap", "run": "47522800480", "ticks": [1847, 1779, 1802] }
     },
     {
       "id": "witchs-house",
@@ -322,10 +322,10 @@
       "minLevel": { "prayer": 43, "magic": 35 },
       "xp": { "hitpoints": 158125 },
       "lump": true,
-      "ticks": { "floor": 1002, "realistic": 1055 },
+      "ticks": { "floor": 1002, "realistic": 1054 },
       "evidence": "MEASURED",
-      "source": "ironman-board-order 12-witchs-house hosted lockstep run 47501291522 (1055/1002/1003t, seeds 7/8/9) from a new account in plan order: the cheese and leather gloves from ground spawns (Draynor, the Lumbridge swamp). Earlier price: haggis-boards.json witch 432t + solo cheese/gloves",
-      "strict": { "segment": "ironman-board-order 12-witchs-house", "run": "47501291522", "ticks": [1055, 1002, 1003] }
+      "source": "ironman-board-order 14-witchs-house hosted lockstep run 47522800480 (1002/1054/1005t, seeds 7/8/9) from a new account in plan order: the cheese and leather gloves from ground spawns (Draynor, the Lumbridge swamp). Earlier price: haggis-boards.json witch 432t + solo cheese/gloves",
+      "strict": { "segment": "ironman-board-order 14-witchs-house", "run": "47522800480", "ticks": [1002, 1054, 1005] }
     },
     {
       "id": "fm-30-unlock",
@@ -395,9 +395,10 @@
       "minLevel": { "agility": 25, "prayer": 43, "attack": 83, "strength": 83, "hitpoints": 37 },
       "xp": { "agility": 197500, "attack": 460000, "magic": 53750 },
       "lump": true,
-      "ticks": { "floor": 2291, "realistic": 2459 },
+      "ticks": { "floor": 2717, "realistic": 2773 },
       "evidence": "MEASURED",
-      "source": "extra:ironman-grandtree-melee hosted run 47454391820 (aio-quester sweep grandtree from the Ardougne south bank at the gates' lowest state: Attack 92, Strength 83, Prayer 47, Hitpoints 37, Agility 68, Magic 1, the starter bronze sword banked, 60 coins, no runes, no prayer potions, no food): quest 2,370/2,291/2,459 ticks at seeds 7, 8, 9. The black demon in melee under Protect from Melee: 314-423 ticks, prayer 47 to 41-42, Hitpoints 37 to 28-35. With no law rune the stage 100 Varrock Teleport is walked from the Karamja shipyard on a 60-coin boat fare: 584-591 ticks from stage 90 to 100. Hitpoints 37: at 30 with no food the walker refused that route (The Shaikahan, expected damage 20.4; run 47447924508)"
+      "source": "ironman-board-order 17-grand-tree hosted lockstep run 47522800480 (2726/2717/2773t, seeds 7/8/9) from a new account in plan order: the sweep gathers and fights in melee under Protect from Melee, with no law rune for the Varrock Teleport (walked). Earlier price: extra:ironman-grandtree-melee hosted run 47454391820 (aio-quester sweep grandtree from the Ardougne south bank at the gates' lowest state: Attack 92, Strength 83, Prayer 47, Hitpoints 37, Agility 68, Magic 1, the starter bronze sword banked, 60 coins, no runes, no prayer potions, no food): quest 2,370/2,291/2,459 ticks at seeds 7, 8, 9. The black demon in melee under Protect from Melee: 314-423 ticks, prayer 47 to 41-42, Hitpoints 37 to 28-35. With no law rune the stage 100 Varrock Teleport is walked from the Karamja shipyard on a 60-coin boat fare: 584-591 ticks from stage 90 to 100. Hitpoints 37: at 30 with no food the walker refused that route (The Shaikahan, expected damage 20.4; run 47447924508)",
+      "strict": { "segment": "ironman-board-order 17-grand-tree", "run": "47522800480", "ticks": [2726, 2717, 2773] }
     },
     {
       "id": "watchtower",
@@ -438,9 +439,10 @@
       "qp": 6,
       "minLevel": { "prayer": 43 },
       "lump": true,
-      "ticks": { "floor": 703, "realistic": 897 },
+      "ticks": { "floor": 1985, "realistic": 2161 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json merlin 703t / research/quest-points-board.md 868-897t"
+      "source": "ironman-board-order 19-merlins-crystal hosted lockstep run 47522800480 (2070/2161/1985t, seeds 7/8/9) from a new account in plan order. Earlier price: haggis-boards.json merlin 703t / research/quest-points-board.md 868-897t",
+      "strict": { "segment": "ironman-board-order 19-merlins-crystal", "run": "47522800480", "ticks": [2070, 2161, 1985] }
     },
     {
       "id": "holy-grail",
@@ -453,9 +455,10 @@
       "minLevel": { "attack": 20, "prayer": 43 },
       "xp": { "prayer": 275000, "defence": 382500 },
       "lump": true,
-      "ticks": { "floor": 1272, "realistic": 1479 },
+      "ticks": { "floor": 3358, "realistic": 3437 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json grail 1272t / research/quest-points-board.md 1451-1479t"
+      "source": "ironman-board-order 20-holy-grail hosted lockstep run 47522800480 (3358/3437/3425t, seeds 7/8/9) from a new account in plan order: the preset's rune scimitar replaced by the best owned melee weapon (withOwnedWeapon). Earlier price: haggis-boards.json grail 1272t / research/quest-points-board.md 1451-1479t",
+      "strict": { "segment": "ironman-board-order 20-holy-grail", "run": "47522800480", "ticks": [3358, 3437, 3425] }
     },
     {
       "id": "wc-36-unlock",
@@ -544,9 +547,10 @@
       "minLevel": { "prayer": 43 },
       "xp": { "strength": 466250, "defence": 466250 },
       "lump": true,
-      "ticks": { "floor": 1355, "realistic": 1577 },
+      "ticks": { "floor": 5233, "realistic": 5681 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json dragon 1355t / research/quest-points-board.md 1488-1577t"
+      "source": "ironman-board-order 13-dragon-slayer-nails (797/847/958t), 21-dragon-slayer-food (280/780/443t) and 22-dragon-slayer (4156/4054/4041t) hosted lockstep run 47522800480, seeds 7/8/9, from a new account in plan order: 12 steel nails smithed from dwarven mine ore on Doric's anvil (scripts/route/steel-nails.ts), 6 cakes stolen at the Ardougne baker's stalls (scripts/route/stall-cakes.ts), the lobster pot bought from Harry (the guild spawn needs Fishing 68), and with no law rune the magic door and the maze's cellar ladder walked out. Earlier price: haggis-boards.json dragon 1355t / research/quest-points-board.md 1488-1577t",
+      "strict": { "segment": "ironman-board-order 22-dragon-slayer", "run": "47522800480", "ticks": [5233, 5681, 5442] }
     },
     {
       "id": "heroes-quest",
@@ -693,9 +697,10 @@
       "minLevel": { "prayer": 43, "attack": 83, "strength": 83, "thieving": 57, "agility": 30 },
       "xp": { "strength": 875000, "hitpoints": 875000, "attack": 500000, "defence": 500000 },
       "lump": true,
-      "ticks": { "floor": 3985, "realistic": 4413 },
+      "ticks": { "floor": 4455, "realistic": 4760 },
       "evidence": "MEASURED",
-      "source": "extra:ironman-mm-direct hosted runs 47460062804 and 47460704619 (quest-mm.ts from preset quest_mm's start beside Narnode, at the lowest state the row's gates allow: Attack 99, Strength 83, Prayer 47, Hitpoints 37, Magic 61, Agility 82, Thieving 57, the starter bronze sword, 2,000 coins, no runes, no prayer potions, no food, no antipoison): quest 4,059/3,985/4,159/4,413/4,178 and 3,985/4,113/4,155/4,178 ticks at the passing seeds (9 of 12 runs; open gap: a temple landing boxed by the trapdoor guards). The jungle demon in melee, kited out of its melee range with Protect from Magic flicked: 259-383 fight ticks, 0 damage; the atoll's protect prayers flicked, two gorilla statue prayers, 16 gnome battas and crunchies; the battle left by Zooknock, Lumdo and Waydar (no law rune). Sweep from the Ardougne south bank (extra:ironman-mm-melee, run 47460704619): 4,112-4,820 ticks, 4 of 6. minLevel Thieving 57 (Fight Arena) for the jail lock (mm_jail.rs2:4)",
+      "source": "ironman-board-order 09-monkey-madness-wool (218/220/221t) and 18-monkey-madness (4494/4235/4539t) hosted lockstep run 47522800480, seeds 7/8/9, from a new account in plan order: one ball of wool from Fred's sheep and the Lumbridge wheel (scripts/route/strict-wool.ts), the gold bar from the Waterfall reward; quest-mm.ts takes them from the Grand Tree bank and buys the gnome meals. Earlier price: extra:ironman-mm-direct hosted runs 47460062804 and 47460704619 (quest-mm.ts from preset quest_mm's start beside Narnode, at the lowest state the row's gates allow: Attack 99, Strength 83, Prayer 47, Hitpoints 37, Magic 61, Agility 82, Thieving 57, the starter bronze sword, 2,000 coins, no runes, no prayer potions, no food, no antipoison): quest 4,059/3,985/4,159/4,413/4,178 and 3,985/4,113/4,155/4,178 ticks at the passing seeds (9 of 12 runs; open gap: a temple landing boxed by the trapdoor guards). The jungle demon in melee, kited out of its melee range with Protect from Magic flicked: 259-383 fight ticks, 0 damage; the atoll's protect prayers flicked, two gorilla statue prayers, 16 gnome battas and crunchies; the battle left by Zooknock, Lumdo and Waydar (no law rune). Sweep from the Ardougne south bank (extra:ironman-mm-melee, run 47460704619): 4,112-4,820 ticks, 4 of 6. minLevel Thieving 57 (Fight Arena) for the jail lock (mm_jail.rs2:4)",
+      "strict": { "segment": "ironman-board-order 18-monkey-madness", "run": "47522800480", "ticks": [4712, 4455, 4760] },
       "coins": { "cost": 1900, "gain": 10000, "source": "server quest scripts inv_add(inv, coins, N): quest_mm 10,000. Cost: 16 gnome battas and crunchies from the Gnome Waiter (Gianne's Restaurant, the Grand Tree) for the atoll, 1,900 coins in hosted runs; no runes" }
     },
     {
@@ -866,14 +871,14 @@
       "train": {
         "skill": "thieving",
         "toLevel": 99,
-        "xpPerTick": { "floor": 427, "realistic": 410, "evidence": "MEASURED", "source": "ironman-board-order 09-thieve-knights hosted run 47501291522: Thieving 54375/54375/54375 XP to 99 (944160 XP at seed 7) in 2300/2211/2215 worker ticks (seeds 7/8/9), with the baker's food and stalls of a strict account" }
+        "xpPerTick": { "floor": 448, "realistic": 426, "evidence": "MEASURED", "source": "ironman-board-order 10-thieve-knights hosted run 47522800480: Thieving 54375 XP to 99 (944160 XP gained) in 2128/2215/2105 worker ticks (seeds 7/8/9), with the baker's food and stalls of a strict account" }
       },
       "deadTicks": { "floor": 900, "realistic": 1200, "evidence": "CODE-READ", "source": "thieving.rs2 8-tick stun windows usable for 2t Prayer; Fletching has no guest here: a log cut waits for the stun (cut_logs.rs2 weakqueue) and arrows need normal-log shafts at 2.9 ticks an arrow (extra:fletch-shafts-draynor)" },
       "evidence": "MEASURED",
-      "source": "ironman-board-order 09-thieve-knights hosted lockstep run 47501291522 (2542/2443/2448t, seeds 7/8/9) from a new account in plan order. Earlier price: PR #1757 cold bench 722 XP/t at Thieving 99, 550 realistic",
+      "source": "ironman-board-order 10-thieve-knights hosted lockstep run 47522800480 (2422/2508/2398t, seeds 7/8/9) from a new account in plan order. Earlier price: PR #1757 cold bench 722 XP/t at Thieving 99, 550 realistic",
       "coins": { "perTick": 11.95, "farm": true, "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here" },
-      "setupTicks": { "floor": 43, "realistic": 53, "evidence": "MEASURED", "source": "The segment ticks beyond the worker's (242/232/233t), less the planner's 189-tick walk from Lumbridge (strict.travel)" },
-      "strict": { "segment": "ironman-board-order 09-thieve-knights", "run": "47501291522", "ticks": [2542, 2443, 2448], "travel": 189 }
+      "setupTicks": { "floor": 104, "realistic": 105, "evidence": "MEASURED", "source": "The segment ticks beyond the worker's (294/293/293t), less the planner's 189-tick walk from Lumbridge (strict.travel)" },
+      "strict": { "segment": "ironman-board-order 10-thieve-knights", "run": "47522800480", "ticks": [2422, 2508, 2398], "travel": 189 }
     },
     {
       "id": "fletch-banked-willows",

@@ -358,9 +358,15 @@ export const prayerPotionDemand = (quest: string, prayer: number): number => {
 // The hitpoints that a quest script's own fight costs a live account (the presets are all 99 in rune armour and carry
 // 0 to 2 meals): Biohazard's sick mourner took 54 from a 31-hitpoint account in melee, the Paterdomus Temple guardian
 // killed an 18-hitpoint account. The sweep stages the meals that cover the cost beyond half the base hitpoints, and
-// fails at the bank when the bank and the pack hold fewer.
-export const QUEST_FIGHT_DAMAGE: Record<string, number> = { biohazard: 80, priestperil: 60 };
+// fails at the bank when the bank and the pack hold fewer. Dragon Slayer: Elvarg's breath gets past the anti-dragon shield
+// (10 at most, elvarg.rs2 elvarg_max_hit) and the maze's Melzar casts; a strict Hitpoints-99 account with no food took
+// 55 at seed 9 and died at seeds 7 and 8 after 101 (hosted run 47518800157).
+export const QUEST_FIGHT_DAMAGE: Record<string, number> = { biohazard: 80, priestperil: 60, dragon: 130 };
 export const MEAL_HEAL = 12;
+// A meal in the pack stays there for a quest with a fight: mealPlan counts pack meals before it withdraws more, so a
+// deposit after the plan left Elvarg's fight with no food (hosted run 47520888549, seed 7: 7 cakes and 5 bread deposited,
+// none withdrawn, "WARN retreat: hp 22 of 99, no food").
+export const keepsFightMeal = (fight: number, id: number): boolean => fight > 0 && MEAL_SET.has(id);
 export const LOBSTER = 379;
 export const fightMeals = (quest: string, maxHp: number): number => {
     const damage = QUEST_FIGHT_DAMAGE[quest];
@@ -1197,6 +1203,38 @@ export function withOwnedPickaxe(base: ReadonlyMap<number, number>, owned: reado
     if (best === undefined) return out;
     out.delete(wanted);
     out.set(best, 1);
+    return out;
+}
+
+// The quest preset's tradeable melee weapon, when the account does not own it, gives way to the best melee weapon that
+// the account owns and can wield (fireMeleeWeapon). A strict account buys no rune scimitar for Holy Grail: hosted run
+// 47509088364 stopped "missing 1333:1" with Excalibur in the pack. A quest weapon (not tradeable, such as Silverlight)
+// stays, and so does the preset's weapon when the account owns no melee weapon. A preset tool stays too: Lost City's
+// bronze axe chops Shamus's tree (quest-zanaris.ts). A quest in QUEST_WEAPON_CHOICES takes only a listed weapon: Holy
+// Grail's Entrana step drops and picks up Excalibur and the rune scimitar only (quest-grail.ts), and the monk refuses
+// passage to an account that carries a weapon.
+const WEAPON_TOOL = /\b(?:axe|pickaxe|harpoon)\b/i;
+export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [35] };
+export function withOwnedWeapon(
+    base: ReadonlyMap<number, number>,
+    owned: readonly Item[],
+    level: (skill: string) => number,
+    tradeable: (id: number) => boolean | undefined,
+    quest = '',
+): Map<number, number> {
+    const out = new Map(base);
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const melee = (id: number) => {
+        const g = gearById!.get(id);
+        return !!g && g.slot === 'righthand' && !g.staffOnly && !MELEE_SKIP.test(g.name) && g.bonuses.rangeAttack <= 0 && PICKAXE_LEVEL[id] === undefined;
+    };
+    const wanted = [...out.keys()].find((id) => melee(id) && !WEAPON_TOOL.test(gearById!.get(id)!.name) && tradeable(id));
+    if (wanted === undefined || countItems(owned, wanted) > 0) return out;
+    const choices = QUEST_WEAPON_CHOICES[quest];
+    const best = choices ? choices.find((id) => countItems(owned, id) > 0) : fireMeleeWeapon(owned, level);
+    if (best === undefined) return out;
+    out.delete(wanted);
+    out.set(best, Math.max(1, out.get(best) ?? 0));
     return out;
 }
 

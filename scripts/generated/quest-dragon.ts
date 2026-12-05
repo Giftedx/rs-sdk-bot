@@ -35,12 +35,14 @@ const ELVARG_GATE = { x: 2847, z: 9636 };                 // elvarg_gate_right 2
 const ITEM = {
     melzarKey: 1542, red: 1543, orange: 1544, yellow: 1545, blue: 1546, magenta: 1547, green: 1548,
     part1: 1535, part2: 1536, part3: 1537, map: 1538, shield: 1540, plank: 960, nails: 1539, hammer: 2347,
-    bomb: 1907, bowl: 1791, pot: 301, silk: 950, coins: 995, food: 379,
+    bomb: 1907, bowl: 1791, pot: 301, silk: 950, coins: 995, food: 379, cakes: [1891, 1893, 1895], bread: 2309, law: 563,
 };
 const NPC = { rat: 748, ghost: 749, skeleton: 750, zombie: 751, demon: 752, melzar: 753, elvarg: 742 };
 const PFM = 14;                                            // protect_from_melee (sdk PRAYER_INDICES)
 
-const q = await openQuest({ cap: 6000, eatAt: 60, food: [ITEM.food], lumbridgeOk: true });
+// Lobsters, or a strict account's stolen cakes and bread (scripts/route/stall-cakes.ts); never the wizard's mind bomb,
+// which the magic door takes.
+const q = await openQuest({ cap: 6000, eatAt: 60, food: [ITEM.food, ...ITEM.cakes, ITEM.bread], lumbridgeOk: true });
 try {
     const FROM = q.stageFrom('DS_FROM');
     console.log(`DS_FROM ${FROM}`);
@@ -185,6 +187,13 @@ try {
             await q.step('magic door', () => { const d = door(); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, () => !q.has(ITEM.silk) && (q.pos()?.worldX ?? 0) >= MAGIC_DOOR.x, 10, 4);
         }
         await searchChest('oracle chest', ORACLE_CHEST, ITEM.part3);
+        // The walker counts the magic door shut, so it finds no route out of the chest room (hosted run 47515269055:
+        // "no route to 2965,3378,0" from 3056,9841 for the walk a strict account takes with no law rune). Once through,
+        // the door opens from either side (magic_door.rs2 else branch), so the step goes back out west.
+        if (!q.has(ITEM.law) && (q.pos()?.worldX ?? 0) >= MAGIC_DOOR.x && (q.pos()?.worldZ ?? 0) > 9000) {
+            const door = () => q.findLoc(l => l.id === 2586 || (/door/i.test(l.name) && l.x === MAGIC_DOOR.x && l.z === MAGIC_DOOR.z));
+            await q.step('magic door out', () => { const d = door(); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 0) < MAGIC_DOOR.x, 10, 4);
+        }
         await ms(4);
     }
 
@@ -240,6 +249,19 @@ try {
         await keyDoor('green door', ITEM.green, 2936, 9655, { x: 2936, z: 9655 }, () => (q.pos()?.worldZ ?? 0) >= 9656);
         await searchChest('maze chest', { x: 2935, z: 9657 }, ITEM.part1);
         await setPfm(false);
+        // With no law rune the Lumbridge teleport is a walk, and the walker finds no route out of the chest room (hosted
+        // run 47517004111: "no route to 3221,3218,0" from 2935,9656): every key door shut behind the player and took its
+        // key. The way out: the cellar ladder (loc 1755 at 2939,9657) up to a closed room, its exit door (funexit 2602 at
+        // 2938,3252, a west wall; melzars_maze.rs2 [oploc1,funexit]) into the ground floor, and Melzar's key, which the
+        // maze door keeps (melzars_maze.rs2:13-17), on the maze door from inside.
+        if (!q.has(ITEM.law) && (q.pos()?.worldZ ?? 0) > 9000) {
+            await q.dash('to cellar ladder', 2939, 9656, 0, 15);
+            await q.climb('cellar ladder up', ladder(/climb-up/i, { x: 2939, z: 9657 }), /climb-up/i, () => (q.pos()?.worldZ ?? 99999) < 9000);
+            await q.dash('to maze exit', 2938, 3252, 0, 15);
+            const exit = () => q.findLoc(l => l.id === 2602 && l.x === 2938 && l.z === 3252);
+            await q.step('maze exit', () => { const d = exit(); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 99999) <= 2937, 8, 4);
+            await keyDoor('maze door out', ITEM.melzarKey, MAZE_DOOR.x, MAZE_DOOR.z, { x: MAZE_DOOR.x - 1, z: MAZE_DOOR.z }, () => (q.pos()?.worldX ?? 0) >= MAZE_DOOR.x);
+        }
         await ms(9);
     }
 

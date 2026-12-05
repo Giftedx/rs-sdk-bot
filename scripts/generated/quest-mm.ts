@@ -361,7 +361,14 @@ try {
         const want = MEAL_TARGET - meals();
         if (want <= 0 || q.cnt(995) < 212) return;
         await walk('to the gnome waiter', [{ x: WAITER.x, z: WAITER.z, tol: 2 }]);
-        const o = await q.s.bot.openShop(/^gnome waiter$/i);
+        // The shop can time out once (hosted run 47509088364 seed 8: "Timed out waiting for shop to open", 0 meals, and
+        // no food for the atoll): two more tries.
+        let o = await q.s.bot.openShop(/^gnome waiter$/i);
+        for (let k = 1; k < 3 && !o.success; k++) {
+            console.log(`WARN gnome waiter shop try ${k}: ${o.message}`);
+            await q.waitTicks(2);
+            o = await q.s.bot.openShop(/^gnome waiter$/i);
+        }
         if (!o.success) { console.log(`WARN gnome waiter shop: ${o.message}`); return; }
         const coins0 = q.cnt(995), meals0 = meals();
         let free = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS, money = coins0, left = want, sent = 0;
@@ -384,6 +391,38 @@ try {
         await q.waitTicks(1);
         await q.s.direct({ type: 'closeShop', reason: 'SDK' });
         console.log(`NOTE meals bought ${meals() - meals0} for ${coins0 - q.cnt(995)} coins (meals=${meals()})`);
+    };
+    // A strict account brings no preset kit: the gold bar is in its bank (the Waterfall Quest reward), the ball of wool
+    // too when a sweep banked it (scripts/route/strict-wool.ts), and the coins for the waiter's meals. Hosted run
+    // 47506364566 reached Zooknock without the bar at seeds 7, 8 and 9 ("zooknock: no enchanted bar"). The Grand Tree
+    // bank is on floor 1 with the waiter. The pack items this script does not use go into the bank first: run 47507799411
+    // carried 23 items from earlier quests, the waiter sold no meals into 2 free slots, and the bot died at 0 HP in the
+    // dungeon after Zooknock at seeds 7, 8 and 9.
+    const KIT_BANK = { x: 2448, z: 3482 }, MEAL_COINS = 2000;
+    const KEEP = new Set<number>([...Object.values(ITEM).flat(), 995, ...Array.from({ length: 13 }, (_, i) => 554 + i), ...ANTIPOISON, ...MEALS]);
+    const stageKit = async (): Promise<void> => {
+        const kit = [{ id: ITEM.goldBar, re: /^gold bar$/i }, { id: ITEM.wool, re: /^ball of wool$/i }].filter(k => !q.has(k.id));
+        const coins = Math.max(0, MEAL_COINS - q.cnt(995));
+        const unused = () => ((q.inv() ?? []) as any[]).filter(i => !KEEP.has(i.id));
+        if (!kit.length && !coins && !unused().length) return;
+        await walk('to grand tree bank', [{ x: KIT_BANK.x, z: KIT_BANK.z, tol: 3 }]);
+        const o = await q.s.bot.openBank();
+        if (!o.success) { console.log(`WARN grand tree bank: ${o.message}`); return; }
+        await q.waitTicks(1);
+        for (let k = 0; k < 30 && unused().length; k++) {
+            const it = unused()[0];
+            const d = await q.s.bot.depositItem(it, -1);
+            if (!d.success) { console.log(`WARN deposit ${it?.name}: ${d.message}`); break; }
+            await q.waitUntil(() => !q.has(it.id), 4);
+        }
+        for (const k of kit) {
+            const w = await q.s.bot.withdrawItem(k.re, 1);
+            if (!w.success) console.log(`WARN withdraw ${k.re.source}: ${w.message}`);
+        }
+        if (coins) await q.s.bot.withdrawItem(/^coins$/i, coins);
+        await q.waitTicks(1);
+        await q.s.bot.closeBank();
+        console.log(`NOTE kit from bank: goldBar=${q.cnt(ITEM.goldBar)} wool=${q.cnt(ITEM.wool)} coins=${q.cnt(995)} pack=${q.inv()?.length ?? 0}`);
     };
 
     // 10. Narnode: "Yes" to "Start Monkey Madness?" (mm_narnode.rs2:70-137): inv_add(seal) runs before L132 objbox + ch1.
@@ -436,6 +475,7 @@ try {
     // blindfold to the hangar; Daero introduces Waydar (%mm_daero 5, started_reinit).
     if (FROM < 40) {
         await treeTo(1);
+        await stageKit();
         await buyMeals();
         // A topic counts as opened when its submenu is seen (mm_daero.rs2:135-145 set the bit on entry).
         const seen = new Set<string>();
@@ -584,7 +624,13 @@ try {
             await q.waitTicks(1);
         }
     };
-    const crashClear = () => clearPests('crash island', 3, { count: false, re: /scorpion/i, retreat: CRASH_ISLAND, equipStaff: true });
+    // Ape Atoll's surface (the landing 2801,2707, the temple 2807,2785) and Crash Island (2893,2725) are separate islands:
+    // the Crash Island retreat runs only on Crash Island. Hosted run 47509088364 seed 8 landed on the atoll 11 tiles from
+    // the landing tile, the Waydar talk retried, and its retreat walk to Crash Island failed "quest corridor exhausted".
+    const onAtoll = (): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2690 && p.worldX <= 2830 && p.worldZ >= 2680 && p.worldZ <= 2810; };
+    const crashClear = async (): Promise<void> => {
+        if (q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 30)) await clearPests('crash island', 3, { count: false, re: /scorpion/i, retreat: CRASH_ISLAND, equipStaff: true });
+    };
 
     // 70. Waydar ("Where are we?"), Lumdo (refuses), Waydar orders him: the chapter 2 cutscene, then Ape Atoll.
     if (FROM < 70) {
@@ -596,7 +642,7 @@ try {
         const inCut = (): boolean => { const p = q.pos(); return !!p && p.worldX >= 2560 && p.worldX < 2624 && p.worldZ >= 4544 && p.worldZ < 4608; };
         // Waydar orders Lumdo only when Lumdo is within 10 tiles of the player (mm_waydar.rs2:83, .npc_find(coord, ...)),
         // else the talk ends with no cutscene, so the bot stands on Waydar's Lumdo-facing side within 9 tiles.
-        const cut2 = (): boolean => inCut() || q.near(ATOLL.x, ATOLL.z, 6);
+        const cut2 = (): boolean => inCut() || onAtoll();
         for (let i = 0; i < 6 && !cut2(); i++) {
             await crashClear();
             for (let wait = 0; wait < 10 && !cut2(); wait++) {
@@ -616,8 +662,8 @@ try {
             }
             await talkChoose('waydar lumdo', /^waydar$/i, pick(/cannot convince lumdo/i), cut2, 60, undefined, i === 5, crashClear, { plan: i === 0 ? undefined : null, postWait: 10 });
         }
-        await cutscene(inCut, [14], () => q.near(ATOLL.x, ATOLL.z, 6));
-        if (!q.near(ATOLL.x, ATOLL.z, 6)) await q.fail('chapter 2 cutscene');
+        await cutscene(inCut, [14], onAtoll);
+        if (!onAtoll()) await q.fail('chapter 2 cutscene');
         await setPfm(false);
         await ms(70);
     }

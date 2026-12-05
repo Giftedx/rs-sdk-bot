@@ -17,7 +17,7 @@ import {
     cows,
     killSpawns,
     nearest,
-    outsideWilderness,
+    openTiles,
     type Gather,
     type Item,
     type Tile,
@@ -45,19 +45,20 @@ export function gatherPlan(
     strength = attack,
     skill: (name: string) => number = () => 99,
 ) {
+    const open = (tiles: readonly Tile[]) => openTiles(tiles, skill);
     const gathers: Gather[] = [], still: Item[] = [], tools: Item[] = [];
     let coins = 0;
     const d = (t: Tile) => Math.max(Math.abs(t.x - at.x), Math.abs(t.z - at.z));
     // With no seller, the nearest animal that drops the item every kill bounds the spawns worth waiting on.
     const killReach = (id: number, sold: number) => sold === Infinity && KILL_SOURCES[id]?.chance === 1 && canKill(id, attack, ranged, magic, strength)
-        ? Math.min(...outsideWilderness(kills(id)).filter(t => t.level === at.level).map(d)) : sold;
+        ? Math.min(...open(kills(id)).filter(t => t.level === at.level).map(d)) : sold;
     const place = (m: Item, depth: number): void => {
-        const sold = seller(m.id), spots = outsideWilderness(spawns(m.id, at)), spot = spots[0], reach = killReach(m.id, sold);
-        const pick = PICK_SOURCES[m.id] ? outsideWilderness(picks(PICK_SOURCES[m.id]!.loc, at))[0] : undefined;
-        const useTiles = USE_SOURCES[m.id] ? nearest(outsideWilderness(USE_SOURCES[m.id]!.tiles), at) : [];
+        const sold = seller(m.id), spots = open(spawns(m.id, at)), spot = spots[0], reach = killReach(m.id, sold);
+        const pick = PICK_SOURCES[m.id] ? open(picks(PICK_SOURCES[m.id]!.loc, at))[0] : undefined;
+        const useTiles = USE_SOURCES[m.id] ? nearest(open(USE_SOURCES[m.id]!.tiles), at) : [];
         // Milk comes from the nearest cow when it is nearer than the spawn and the seller: the milk spawn and seller are both
         // far north while cows graze beside Lumbridge and Ardougne.
-        const cow = m.id === MILK ? nearest(outsideWilderness(cows()), at)[0] : undefined;
+        const cow = m.id === MILK ? nearest(open(cows()), at)[0] : undefined;
         if (m.id === MILK && (sold === Infinity || (cow && d(cow) < Math.min(sold, spot ? d(spot) : Infinity)))) {
             gathers.push({ ...m, how: 'milk' });
             tools.push({ id: BUCKET, count: m.count });
@@ -80,7 +81,7 @@ export function gatherPlan(
         // from Ardougne and behind Priest in Peril, while cows graze beside the Ardougne banks.
         // A stack drop (40 feathers take about 8 chicken kills) is killed for only when no shop sells it.
         else if (canKill(m.id, attack, ranged, magic, strength) && (KILL_SOURCES[m.id]?.each === undefined || sold === Infinity)
-            && outsideWilderness(kills(m.id)).some(t => t.level === at.level && d(t) < sold)) {
+            && open(kills(m.id)).some(t => t.level === at.level && d(t) < sold)) {
             const style = killStyle(m.id, attack, ranged, magic, strength)!;
             gathers.push({ ...m, how: 'kill', ...(style === 'melee' ? {} : { kit: style }) });
         }
@@ -102,7 +103,7 @@ export function gatherPlan(
         } else if (COMBINE_SOURCES[m.id] && depth < MAX_DEPTH) {
             for (const id of COMBINE_SOURCES[m.id]!) place({ id, count: m.count }, depth + 1);
             gathers.push({ ...m, how: 'combine' });
-        } else if (MINE_SOURCES[m.id] && nearest(outsideWilderness(MINE_SOURCES[m.id]!.tiles), at).some(t => d(t) < sold)) {
+        } else if (MINE_SOURCES[m.id] && nearest(open(MINE_SOURCES[m.id]!.tiles), at).some(t => d(t) < sold)) {
             gathers.push({ ...m, how: 'mine' });
             if (!tools.some(t => t.id === BRONZE_PICKAXE)) tools.push({ id: BRONZE_PICKAXE, count: 1 });
         } else if (BURN_SOURCES[m.id] && depth < MAX_DEPTH) {

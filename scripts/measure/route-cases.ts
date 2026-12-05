@@ -216,7 +216,11 @@ export const THIEVE_KNIGHTS_SEGMENT: RouteSegment = {
 };
 
 // The strict solo route in the order of `bun packages/planner/src/ironman-cli.ts --mode=realistic --order` (the
-// 21-board plan), one segment for each plan row, as far as solo workers exist. Each segment id is the planner row id.
+// 21-board plan), one segment for each plan row, as far as solo workers exist. fm-30-unlock (plan row 13) has no
+// segment yet; merlins-crystal, holy-grail and dragon-slayer (plan rows 31, 58 and 32) run after monkey-madness, where
+// their strict proofs ran (research/quest-strict.md). Each segment id is the planner row id,
+// except monkey-madness-wool, dragon-slayer-nails and dragon-slayer-food, the setups of the monkey-madness and
+// dragon-slayer rows.
 // Its sweeps buy nothing from the empty shelves above.
 const IRONMAN_BOARD_ORDER: Route = {
   name: 'ironman-board-order',
@@ -244,11 +248,23 @@ const IRONMAN_BOARD_ORDER: Route = {
     // pot are in the bank here (Doric's sweep banked the starter kit), so the job takes its Draynor bank path: the route
     // checkpoint mode looks in the pack only and failed "needs ... both containers in the pack" (run 47485496343).
     { ...COOK_SEGMENT, id: 'cooks-assistant', args: ['cook-job', 'CAP=3000'] },
+    // Monkey Madness's ball of wool (the amulet's string) from Fred's sheep and the Lumbridge Castle wheel, while the
+    // account is in Lumbridge: no shop or spawn sells one. Its gold bar is the Waterfall reward in the bank.
+    {
+      id: 'monkey-madness-wool', script: 'scripts/route/strict-wool.ts', args: ['1'],
+      pass: s => /^RESULT ok strict-wool/m.test(s), timeoutMs: 900_000, goal: 'One ball of wool for the Monkey Madness amulet',
+    },
     THIEVE_KNIGHTS_SEGMENT,
     SMITH_UNLOCK_SEGMENT,
     // The pie is baked from Wydin's flour and redberries, the palace kitchen's pie dish, sink and range; the two iron bars
     // are in the bank from smith-15-unlock.
     { ...strictSweep('squire'), id: 'knights-sword', goal: "The Knight's Sword complete with a pie baked and iron bars smelted solo: Smithing 83" },
+    // Dragon Slayer's 12 steel nails (no strict source): 6 steel bars from iron ore and coal in the dwarven mine under
+    // Falador, smithed on Doric's anvil, once Smithing is above 34.
+    {
+      id: 'dragon-slayer-nails', script: 'scripts/route/steel-nails.ts', args: ['12'],
+      pass: s => /^RESULT ok steel-nails/m.test(s), timeoutMs: 1_200_000, goal: '12 steel nails for the Dragon Slayer ship',
+    },
     // The cheese and the leather gloves come from ground spawns (Draynor 3084,3261; Edgeville 3097,3486 or the Lumbridge
     // swamp 3234,3151): the strict sweep counts Wydin's and Thessalia's shelves as empty.
     { ...strictSweep('ball'), id: 'witchs-house', goal: "Witch's House complete with the cheese and leather gloves picked up solo: Hitpoints" },
@@ -263,6 +279,20 @@ const IRONMAN_BOARD_ORDER: Route = {
     // The 40 feathers come from chickens, and the five bronze bars from the bank (smith-15-unlock). The desert robes and
     // the waterskins have no strict source: Shantay sells them at the quest's start.
     { ...strictSweep('desertrescue', 1_500_000), id: 'tourist-trap', goal: 'The Tourist Trap complete with feathers from chickens and bronze bars smelted solo: Agility and Smithing' },
+    { ...strictSweep('grandtree', 1_500_000), id: 'grand-tree', goal: 'The Grand Tree complete in melee: the gnome glider network for Monkey Madness' },
+    {
+      id: 'monkey-madness', script: 'scripts/aio-quester.ts', args: ['mm', ...STRICT_SWEEP_ENV], pass: s => /^RESULT ok/m.test(s),
+      timeoutMs: 2_400_000, goal: 'Monkey Madness complete: Attack and Defence',
+    },
+    { ...strictSweep('merlin', 1_500_000), id: 'merlins-crystal', goal: "Merlin's Crystal complete solo: Excalibur for Holy Grail" },
+    { ...strictSweep('grail', 1_500_000), id: 'holy-grail', goal: 'Holy Grail complete solo: Prayer and Defence' },
+    // Elvarg's breath gets past the anti-dragon shield and no shop counts: 6 cakes from the Ardougne baker's stalls and
+    // the bread in the pack are the fight's meals (QUEST_FIGHT_DAMAGE dragon).
+    {
+      id: 'dragon-slayer-food', script: 'scripts/route/stall-cakes.ts', args: ['6'],
+      pass: s => /^RESULT ok stall-cakes/m.test(s), timeoutMs: 1_200_000, goal: 'Six cakes for the Elvarg fight',
+    },
+    { ...strictSweep('dragon', 2_400_000), id: 'dragon-slayer', goal: 'Dragon Slayer complete solo: rune platebody and Strength and Defence' },
   ],
 };
 

@@ -95,16 +95,29 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'dorics-quest': { steps: [sweep('doric', "Doric's Quest")], evidence: 'route ironman-strict 04-doric' },
     // Not skipped at Smithing 15: the step also smelts the two iron bars that knights-sword takes from the bank.
     'smith-15-unlock': { steps: [{ text: 'scripts/route/smith-unlock.ts' }], evidence: 'route ironman-board-order smith-15-unlock' },
-    'knights-sword': { steps: [strictSweep('squire', "The Knight's Sword")], evidence: 'route ironman-board-order 11-knights-sword' },
-    'witchs-house': { steps: [strictSweep('ball', "Witch's House")], evidence: 'route ironman-board-order 12-witchs-house' },
-    'tourist-trap': { steps: [strictSweep('desertrescue', 'The Tourist Trap')], evidence: 'route ironman-board-order 14-tourist-trap' },
-    'grand-tree': {
-        gap: 'aio-quester sweep grandtree has only a kit bench (extra:ironman-grandtree-melee); from the strict route save it failed "bank did not open" at seeds 8 and 9 (route ironman-plan-stages, run 47512317810)',
+    'knights-sword': { steps: [strictSweep('squire', "The Knight's Sword")], evidence: 'route ironman-board-order 12-knights-sword' },
+    'witchs-house': { steps: [strictSweep('ball', "Witch's House")], evidence: 'route ironman-board-order 14-witchs-house' },
+    'tourist-trap': { steps: [strictSweep('desertrescue', 'The Tourist Trap')], evidence: 'route ironman-board-order 16-tourist-trap' },
+    'grand-tree': { steps: [strictSweep('grandtree', 'The Grand Tree')], evidence: 'route ironman-board-order 17-grand-tree' },
+    // The amulet's ball of wool has no strict source: the wool step spins one at Lumbridge.
+    'monkey-madness': {
+        steps: [
+            { text: 'scripts/route/strict-wool.ts 1', quest: 'Monkey Madness' },
+            { text: `scripts/aio-quester.ts mm ${STRICT_SWEEP_ENV.join(' ')}`, quest: 'Monkey Madness' },
+        ],
+        evidence: 'route ironman-board-order 09-monkey-madness-wool and 18-monkey-madness',
     },
-    'monkey-madness': { steps: [quester('mm', 'Monkey Madness')], evidence: 'extra:ironman-mm-direct' },
-    'merlins-crystal': { steps: [sweep('merlin', "Merlin's Crystal")], evidence: 'extra:sweep-merlin-resume-s4' },
-    'holy-grail': { steps: [sweep('grail', 'Holy Grail')], evidence: 'extra:sweep-grail-resume-s4' },
-    'dragon-slayer': { steps: [sweep('dragon', 'Dragon Slayer')], evidence: 'extra:sweep-dragon-resume-s22' },
+    'merlins-crystal': { steps: [strictSweep('merlin', "Merlin's Crystal")], evidence: 'route ironman-board-order 19-merlins-crystal' },
+    'holy-grail': { steps: [strictSweep('grail', 'Holy Grail')], evidence: 'route ironman-board-order 20-holy-grail' },
+    // The ship's 12 steel nails and the Elvarg fight's meals have no strict source: the account smiths and steals them.
+    'dragon-slayer': {
+        steps: [
+            { text: 'scripts/route/steel-nails.ts 12', quest: 'Dragon Slayer' },
+            { text: 'scripts/route/stall-cakes.ts 6', quest: 'Dragon Slayer' },
+            strictSweep('dragon', 'Dragon Slayer'),
+        ],
+        evidence: 'route ironman-board-order 13-dragon-slayer-nails, 21-dragon-slayer-food and 22-dragon-slayer',
+    },
     'wc-3t-draynor': {
         // WC_BANK_LOGS banks the willows a later Firemaking row burns: 444 willows at 2,250 XP take Firemaking 30 to 99.
         steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=99 WC_SITE=draynor WC_BANK_LOGS=450 CAP=12000', trains: { skill: 'Woodcutting', level: 99 } }],

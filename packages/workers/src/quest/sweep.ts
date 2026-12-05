@@ -39,6 +39,7 @@ import {
     fireQuestPack,
     gatherSlotRows,
     visitedShopSeller,
+    withOwnedWeapon,
     rollQuestPack,
     questWornKit,
     teleportWalkFare,
@@ -105,6 +106,7 @@ import {
     reservedEdible,
     returnToAmik,
     withFightMeals,
+    keepsFightMeal,
     withExitRunes,
     QUEST_EXIT_RUNES,
     scorpionAntipoisonNeeds,
@@ -984,7 +986,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
             // The bank can be outside the gate when the account started inside it.
             for (const i of questTravelItems(quest, here(), preset.position)) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
-            base = withOwnedPickaxe(base, [...pack(), ...rows(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))], baseLevel('Mining'));
+            const ownedAll = [...pack(), ...rows(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
+            base = withOwnedPickaxe(base, ownedAll, baseLevel('Mining'));
+            base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
             wornKit = wornKitPlan(quest, base, pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
             need = wornKit.need;
             const p = plan(need, pack(), rows());
@@ -1149,7 +1153,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele })}`);
             const tradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
             const hubIds = new Set<number>();
-            const keep = (id: number) => need.has(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable);
+            const keep = (id: number) => need.has(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable) || keepsFightMeal(fight, id);
             const journal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const leftover = (id: number) => journal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && tradeable(id) === false;
             const stays = staysCount(pack(), (id) => keep(id) && !leftover(id));

@@ -2695,12 +2695,16 @@ test('Ikov runs bare with excess food trimmed, and newly mapped quests enforce W
  expect(QUEST_FINDS.druidspirit).toEqual([2952]);
 });
 
-import {fightMeals,withFightMeals,fightMealsShort,prayerPotionDemand,QUEST_CASTS as CASTS,crossesWilderness} from '../src/quest/sweep';
+import {fightMeals,keepsFightMeal,withFightMeals,fightMealsShort,prayerPotionDemand,QUEST_CASTS as CASTS,crossesWilderness} from '../src/quest/sweep';
 test('a quest fight stages meals for the live account hitpoints, not the all-99 preset', () => {
  // Stirmypot: 31 hitpoints; the preset carried 2 lobsters and the sweep withdrew none.
  expect(fightMeals('biohazard',31)).toBe(6);
  expect(fightMeals('priestperil',18)).toBe(5);
  expect(fightMeals('imp',10)).toBe(0);
+ expect(fightMeals('dragon',99)).toBe(7);
+ expect(keepsFightMeal(7,1891)).toBe(true);
+ expect(keepsFightMeal(0,1891)).toBe(false);
+ expect(keepsFightMeal(7,1907)).toBe(false);
  const food=withFightMeals(new Map([[379,2],[563,4],[555,4]]),'biohazard',31);
  expect(food.get(379)).toBe(6);
  expect(food.get(563)).toBe(4);
@@ -2929,6 +2933,31 @@ test('a rolled quest step packs the tries for its level: the Tourist Trap dart f
     expect([...rollQuestPack('desertrescue', base, level(13))]).toEqual([[314, 100], [2349, 3]]);
     expect(rollQuestPack('desertrescue', base, level(99)).get(314)).toBe(40);
     expect(rollQuestPack('tree', base, level(13)).get(314)).toBe(40);
+});
+
+test('a preset melee weapon the account does not own gives way to its best owned one: Holy Grail with Excalibur', async () => {
+    const { withOwnedWeapon } = await import('../src/quest/sweep');
+    const level = () => 99;
+    const tradeable = (id: number) => id !== 35 && id !== 2402;
+    // Hosted run 47509088364: "missing 1333:1" (rune scimitar) with Excalibur (35) in the pack, a bronze sword (1277) banked.
+    const base = new Map([[1333, 1], [1963, 1]]);
+    const out = withOwnedWeapon(base, [{ id: 35, count: 1 }, { id: 1277, count: 1 }], level, tradeable);
+    expect(out.has(1333)).toBe(false);
+    expect(out.get(35)).toBe(1);
+    expect(out.get(1963)).toBe(1);
+    // Owned: no change. No melee weapon owned: the preset's stays. A quest weapon (Silverlight, not tradeable) stays.
+    expect([...withOwnedWeapon(base, [{ id: 1333, count: 1 }, { id: 35, count: 1 }], level, tradeable)]).toEqual([...base]);
+    expect([...withOwnedWeapon(base, [{ id: 1963, count: 1 }], level, tradeable)]).toEqual([...base]);
+    const silver = new Map([[2402, 1]]);
+    expect([...withOwnedWeapon(silver, [{ id: 35, count: 1 }], level, tradeable)]).toEqual([[2402, 1]]);
+    // Lost City's bronze axe (1351) chops Shamus's tree: an owned sword does not take its place.
+    const axe = new Map([[1351, 1]]);
+    expect([...withOwnedWeapon(axe, [{ id: 1277, count: 1 }], level, tradeable, 'zanaris')]).toEqual([[1351, 1]]);
+    // Holy Grail's Entrana step handles Excalibur and the rune scimitar only: an adamant scimitar (1331) does not
+    // replace the rune scimitar, and Excalibur does.
+    const grail = new Map([[1333, 1]]);
+    expect([...withOwnedWeapon(grail, [{ id: 1331, count: 1 }], level, tradeable, 'grail')]).toEqual([[1333, 1]]);
+    expect([...withOwnedWeapon(grail, [{ id: 1331, count: 1 }, { id: 35, count: 1 }], level, tradeable, 'grail')]).toEqual([[35, 1]]);
 });
 
 test('a use row adds no slot when its ingredient is planned: a bucket filled at a sink holds one slot', async () => {
