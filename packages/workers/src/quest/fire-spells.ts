@@ -10,6 +10,32 @@ export const FIRE_SPELLS = [
 export const fireSpell = (magic: number, has: (id: number) => boolean): string =>
     FIRE_SPELLS.find(s => magic >= s.level && has(s.rune))?.comp ?? 'magic:fire_bolt';
 
+const AIR_RUNE = 556, FIRE_RUNE = 554;
+// Staves that give fire runes (packages/workers/src/combat/gear.ts ELEMENTAL_STAFF_RUNES): staff of fire, fire
+// battlestaff, mystic fire staff, lava battlestaff and mystic lava staff.
+export const FIRE_STAVES: readonly number[] = [1387, 1393, 1401, 3053, 3054];
+// The fire spell that the pack casts now, or undefined: the strongest one the Magic level allows whose cast rune and
+// air runes the pack holds, with fire runes in the pack or a fire staff worn. The fight scripts hit in melee when there
+// is none, so a melee account that kept stray cast runes but wears a sword still hits in melee.
+export const fireCast = (magic: number, has: (id: number) => boolean, worn: readonly number[]): string | undefined =>
+    has(AIR_RUNE) && (has(FIRE_RUNE) || worn.some(id => FIRE_STAVES.includes(id)))
+        ? FIRE_SPELLS.find(s => magic >= s.level && has(s.rune))?.comp
+        : undefined;
+
+// A fire quest's fights in melee: an account that cannot cast Fire Bolt, or whose Strength is at least its Magic level.
+// The pack then holds no cast runes, and the account wears its best melee weapon. Other bot farms empty the rune shops
+// (.practice/live/shop-shelves/), so a strict account has no chaos, death or blood runes. At the strict Ironman state
+// (Waterfall's Attack and Strength 83, Imp Catcher's Magic 44) the three fights are melee.
+export const fireMelee = (strength: number, magic: number): boolean =>
+    magic < FIRE_SPELLS[FIRE_SPELLS.length - 1]!.level || strength >= magic;
+
+// A pack without the cast runes of every fire spell, for a melee fight.
+export function withoutFireRunes(pack: ReadonlyMap<number, number>): Map<number, number> {
+    const out = new Map(pack);
+    for (const s of FIRE_SPELLS) out.delete(s.rune);
+    return out;
+}
+
 // The rune of the strongest fire spell a Magic level allows.
 export const fireRune = (magic: number): number => FIRE_SPELLS.find(s => magic >= s.level)?.rune ?? 562;
 

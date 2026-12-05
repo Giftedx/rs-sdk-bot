@@ -4,12 +4,12 @@
 // 0003, 0005, quest_tree.rs2:10-24, so the trackers are skipped), 6 the orb from the chest, 7 Bolren, 8 the warlord's
 // death (khazard_warlord.rs2), then Bolren queues the completion (king_bolren.rs2:83-100).
 // Combat: every enemy is melee (quest_tree/configs/gnome_battlefield.npc), so Protect from Melee (prayer index 14)
-// sets their damage to 0 (npc_combat_melee.rs2:44-45). Fire Bolt (Magic 35, max 12; Fire Blast at 59 with death runes, quest-lib fireSpell) kills the
-// warlord (170 HP, no magic level). The prayer is on only near enemies: 43 points last 215 ticks (prayer.rs2:164-174).
+// sets their damage to 0 (npc_combat_melee.rs2:44-45). Fire Bolt (Magic 35, max 12; Fire Blast at 59 with death runes,
+// quest-lib fireBlow) kills the warlord (170 HP, no magic level); a pack with no cast runes (a melee account, fireMelee)
+// hits him in melee. The prayer is on only near enemies: 43 points last 215 ticks (prayer.rs2:164-174).
 // Non-melee hazard: Montai's catapult hits 0-3 near 2524,3238 (commander_montai.rs2:74-90).
 // TREE_FROM=<stage> starts later (debug presets with varp 111 set).
-import { openQuest, fireSpell } from './quest-lib';
-import { componentId } from '../../packages/core/src/logout';
+import { openQuest } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 
 const BOLREN = { x: 2542, z: 3169 };
@@ -188,23 +188,23 @@ try {
         if (!wl()) await q.waitUntil(() => !!wl(), 20);
         if (!wl()) await q.fail('no warlord');
         const lastMsg = (re: RegExp): number => Math.max(-1, ...(q.st()?.gameMessages ?? []).filter((m: any) => m.type === 0 && re.test(m.text)).map((m: any) => m.observationId ?? m.tick));
-        const blocked0 = lastMsg(/already under attack/i);
-        // A cast every 5 ticks (spell attack delay). A level-up page blocks the cast: it is clicked first, and the cast goes
-        // the tick after it closes, not at the next fixed 5-tick slot (one test run lost about 300 ticks to that).
-        let casts = 0;
-        let lastCast = -99;
-        for (let t = 0; t < 600 && !q.has(ITEM.orbs); t++) {
+        const runes0 = lastMsg(/do not have enough/i);
+        // A cast every 5 ticks (spell attack delay), or melee with no cast runes (quest-lib fireBlow). A level-up page
+        // blocks the blow: it is clicked first, and the blow goes the tick after it closes, not at the next fixed 5-tick
+        // slot (one test run lost about 300 ticks to that). Melee needs more ticks than a cast, so the loop allows 1,200.
+        let casts = 0, blows = 0;
+        for (let t = 0; t < 1200 && !q.has(ITEM.orbs); t++) {
             await q.guard('warlord');
             if (q.dialogOpen()) { const d: any = q.s.sdk.getDialog(); if (!d.isWaiting) void q.s.sdk.sendClickDialog(0); }
             await keepPrayer();
             if (!pfmOn() && points() > 0) await setPfm(true);
             const n = wl();
-            if (n && !q.dialogOpen() && q.T() - lastCast >= 5) { casts++; lastCast = q.T(); await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(fireSpell(q.s.sdk.getSkill('Magic')?.level ?? 1, id => q.has(id))), reason: 'SDK' }); }
-            if (lastMsg(/do not have enough/i) > blocked0) await q.fail('out of runes');
+            if (n && !q.dialogOpen()) { const b = await q.fireBlow(n); if (b === 'cast') casts++; else if (b === 'melee') blows++; }
+            if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
             await q.waitTicks(1);
         }
         if (!q.has(ITEM.orbs)) await q.fail('warlord: no orbs');
-        console.log(`NOTE warlord down at ${q.T()} casts=${casts} prayer=${points()} potions=${potions}`);
+        console.log(`NOTE warlord down at ${q.T()} casts=${casts} melee=${blows} prayer=${points()} potions=${potions}`);
         q.milestone(8);
         for (const [hx, hz] of [...BATTLEFIELD].reverse()) await q.dash(`back ${hx},${hz}`, hx, hz, 2, 30);
         await q.dash('back to battlefield edge', 2504, 3226, 3, 20);

@@ -46,6 +46,7 @@ import {
     OBSERVATORY_FROM_ARDOUGNE,
     prayerShort,
     prayerWanted,
+    fireQuestMelee,
     questScriptId,
     RAW_ANCHOVIES,
     RAW_SHRIMPS,
@@ -886,7 +887,7 @@ export async function walkCorridor(deps: PathDeps, points: readonly Pt[], walk: 
 
 export async function prayBefore(s: Session, world: World, quest: string): Promise<string | null> {
     const level = s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
-    const wanted = prayerWanted(quest, level);
+    const wanted = prayerWanted(quest, level, fireQuestMelee(quest, (k) => s.sdk.getSkill(k)?.baseLevel ?? 1));
     if (wanted === undefined) return null;
     const points = (): number => (s.sdk.getState() as any)?.prayers?.prayerPoints ?? 0;
     const before = points();

@@ -266,6 +266,29 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_arena!, position: { x: 2464, z: 9895, level: 0 }, equipment: [{ id: 1387, count: 1, slot: 3 }],
         skills: { ...PRESETS.quest_arena!.skills, Attack: 94, Magic: 73, Hitpoints: 36, Prayer: 99, Agility: 25 },
         inventory: [{ id: 560, count: 60 }, { id: 556, count: 300 }, { id: 562, count: 160 }, { id: 995, count: 20 }, ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))] } },
+    // Strict Ironman fire quests in melee: other bot farms empty the rune shops, so the strict account has no chaos,
+    // death or blood runes. Each case starts at the lowest state the planner rows' gates allow (minLevel Attack and
+    // Strength 83 and Prayer 43, `requires`), so a schedule order cannot reach the row weaker: Waterfall's Attack and
+    // Strength 83, Restless Ghost's Prayer 47, Hitpoints 10 and Magic 1 (no Imp Catcher). The Grand Tree requires Tree
+    // Gnome Village (Attack 92 with Waterfall's XP) and Tourist Trap (Agility 68); its row asks Hitpoints 37, because with
+    // no law rune it walks from the Karamja shipyard, and at Hitpoints 30 with no food the walker refused the Shaikahan
+    // route ("needs 7 heal of food", hosted run 47447924508, seeds 7, 8, 9). The starter bronze sword and 60 coins
+    // (Sheep Shearer's) in the Ardougne south bank (2655,3283): no runes, no prayer potions (no Herblore yet), no food.
+    ...([
+      { quest: 'tree', varps: {}, skills: { Attack: 83, Strength: 83, Prayer: 47 }, worn: true,
+        bank: [...Array.from({ length: 6 }, () => ({ id: 1511, count: 1 }))], fight: /^NOTE warlord down at \d+ casts=0 melee=[1-9]/m },
+      { quest: 'arena', varps: {}, skills: { Attack: 83, Strength: 83, Prayer: 47 }, worn: true,
+        bank: [], fight: /^NOTE bouncer \d+ ticks casts=0 melee=[1-9]/m },
+      // The sword is banked here, so the sweep withdraws and wears it.
+      { quest: 'grandtree', varps: { 111: 9 }, skills: { Attack: 92, Strength: 83, Prayer: 47, Agility: 68, Hitpoints: 37 }, worn: false,
+        bank: [{ id: 1277, count: 1 }], fight: /^NOTE demon down at \d+ casts=0 melee=[1-9]/m },
+    ] as const).map(c => ({
+      key: `extra:ironman-${c.quest}-melee`, script: 'scripts/aio-quester.ts', preset: `quest_${c.quest}`, scriptArgs: ['sweep', c.quest], timeoutMs: 900_000,
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: c.skills, varps: c.varps, inventory: [],
+        equipment: c.worn ? [{ id: 1277, count: 1, slot: 3 }] : [],
+        bank: [...c.bank, { id: 995, count: 60 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_FIRE_MELEE /m.test(s) && c.fight.test(s),
+    }) as BenchCase),
     { key: 'extra:biohazard-step7-kilron', script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', scriptArgs: ['biohazard'],
       pass: s => ok(s) && /^QUEST_EXIT \{"label":"kilron ladder","at":\{"x":25(59|6\d)/m.test(s) && !/^QUEST_TELEPORT \{[^\n]*ardougne teleport 1/m.test(s),
       timeoutMs: 600_000,

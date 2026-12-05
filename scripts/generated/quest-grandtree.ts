@@ -5,10 +5,10 @@
 // translation, 40 Glough, 50 Narnode, 60 Charlie, 70 Glough's journal, 80 jail and release, 90 the lumber order,
 // 100 Charlie, 110 the invasion plans, 120 the twigs, 130 the pillars, 140 the black demon, 150 Narnode underground,
 // then a Daconia rock from one of 15 roots and Narnode queues the completion (160).
-// Combat: the black demon (157 HP, melee only, quest_grandtree.npc:190-216) under Protect from Melee, Fire Bolt.
+// Combat: the black demon (157 HP, melee only, quest_grandtree.npc:190-216) under Protect from Melee, Fire Bolt; a pack
+// with no cast runes (a melee account, fireMelee) hits it in melee (quest-lib fireBlow).
 // GT_FROM=<varp stage> starts later (debug presets quest_grandtree_s<stage>).
-import { openQuest, fireSpell, type PlanToken } from './quest-lib';
-import { componentId } from '../../packages/core/src/logout';
+import { openQuest, type PlanToken } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 
 const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
@@ -464,20 +464,22 @@ try {
         if (!demon()) await q.fail('no demon');
         q.milestone('demon');
         const runes0 = lastMsg(/do not have enough/i);
-        let casts = 0, lastCast = -99, gone = 0;
-        for (let t = 0; t < 900 && gone < 3; t++) {
+        // A cast every 5 ticks, or melee with no cast runes (quest-lib fireBlow); melee at Attack 99, Strength 83 needs
+        // more ticks than a cast (defence 152, magic defence -10), so the loop allows 1,500.
+        let casts = 0, blows = 0, gone = 0;
+        for (let t = 0; t < 1500 && gone < 3; t++) {
             await q.guard('demon');
             if (q.dialogOpen()) { const d: any = q.s.sdk.getDialog(); if (!d.isWaiting) void q.s.sdk.sendClickDialog(0); }
             await keepPrayer();
             if (!pfmOn() && points() > 0 && t % 2 === 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
             const n = demon();
             gone = n ? 0 : gone + 1;
-            if (n && !q.dialogOpen() && q.T() - lastCast >= 5) { casts++; lastCast = q.T(); await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(fireSpell(q.s.sdk.getSkill('Magic')?.level ?? 1, id => q.has(id))), reason: 'SDK' }); }
+            if (n && !q.dialogOpen()) { const b = await q.fireBlow(n); if (b === 'cast') casts++; else if (b === 'melee') blows++; }
             if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
             await q.waitTicks(1);
         }
         if (demon()) await q.fail('demon alive');
-        console.log(`NOTE demon down at ${q.T()} casts=${casts} prayer=${points()} potions=${potions}`);
+        console.log(`NOTE demon down at ${q.T()} casts=${casts} melee=${blows} prayer=${points()} potions=${potions}`);
         await shutDialog();
         await ms(140);
     }
