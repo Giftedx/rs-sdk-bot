@@ -72,19 +72,19 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'route ironman-ghost-fresh 01-ghost',
     },
     waterfall: { steps: [strictSweep('waterfall', 'Waterfall Quest')], evidence: 'route ironman-board-order 03-waterfall' },
-    'fight-arena': { steps: [sweep('arena', 'Fight Arena')], evidence: 'extra:ironman-arena-melee' },
+    'fight-arena': { steps: [strictSweep('arena', 'Fight Arena')], evidence: 'route ironman-board-order 04-fight-arena' },
     'thieve-knights': {
         steps: [{ text: 'scripts/aio-skiller.ts thieving knights TARGET_LEVEL=99 TICKS=20000', trains: { skill: 'Thieving', level: 99 } }],
         evidence: 'skiller:thieving:knights with TARGET_LEVEL=99: the worker stops at Thieving 99',
     },
-    'tree-gnome-village': { steps: [sweep('tree', 'Tree Gnome Village')], evidence: 'extra:ironman-tree-melee' },
+    'tree-gnome-village': { steps: [strictSweep('tree', 'Tree Gnome Village')], evidence: 'route ironman-board-order 05-tree-gnome-village' },
     'imp-catcher': {
         // The camp of the strict proof. Without STRICT_IMP_CAMP the worker picks the densest camp near Fight Arena, which
         // walls and doors split and whose walk east the Big Wolf danger check refuses (route run 47510138257).
         steps: [{ text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=3012,3310', quest: 'Imp Catcher' }, sweep('imp', 'Imp Catcher')],
         evidence: 'extra:ironman-imp-str83',
     },
-    'vampire-slayer': { steps: [sweep('vampire', 'Vampire Slayer')], evidence: 'haggis-boards.json vampire' },
+    'vampire-slayer': { steps: [strictSweep('vampire', 'Vampire Slayer')], evidence: 'route ironman-board-order 07-vampire-slayer' },
     'fletch-10-unlock': {
         steps: [{
             text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=draynor WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=10 CAP=4000',
@@ -95,10 +95,12 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'dorics-quest': { steps: [sweep('doric', "Doric's Quest")], evidence: 'route ironman-strict 04-doric' },
     // Not skipped at Smithing 15: the step also smelts the two iron bars that knights-sword takes from the bank.
     'smith-15-unlock': { steps: [{ text: 'scripts/route/smith-unlock.ts' }], evidence: 'route ironman-board-order smith-15-unlock' },
-    'knights-sword': { steps: [sweep('squire', "The Knight's Sword")], evidence: 'extra:sweep-squire-bank' },
-    'witchs-house': { steps: [sweep('ball', "Witch's House")], evidence: 'extra:sweep-ball-resume-s1' },
-    'tourist-trap': { steps: [sweep('desertrescue', 'The Tourist Trap')], evidence: 'haggis-boards.json quests-long Tourist Trap' },
-    'grand-tree': { steps: [sweep('grandtree', 'The Grand Tree')], evidence: 'extra:ironman-grandtree-melee' },
+    'knights-sword': { steps: [strictSweep('squire', "The Knight's Sword")], evidence: 'route ironman-board-order 11-knights-sword' },
+    'witchs-house': { steps: [strictSweep('ball', "Witch's House")], evidence: 'route ironman-board-order 12-witchs-house' },
+    'tourist-trap': { steps: [strictSweep('desertrescue', 'The Tourist Trap')], evidence: 'route ironman-board-order 14-tourist-trap' },
+    'grand-tree': {
+        gap: 'aio-quester sweep grandtree has only a kit bench (extra:ironman-grandtree-melee); from the strict route save it failed "bank did not open" at seeds 8 and 9 (route ironman-plan-stages, run 47512317810)',
+    },
     'monkey-madness': { steps: [quester('mm', 'Monkey Madness')], evidence: 'extra:ironman-mm-direct' },
     'merlins-crystal': { steps: [sweep('merlin', "Merlin's Crystal")], evidence: 'extra:sweep-merlin-resume-s4' },
     'holy-grail': { steps: [sweep('grail', 'Holy Grail')], evidence: 'extra:sweep-grail-resume-s4' },

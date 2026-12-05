@@ -73,13 +73,18 @@ describe('the optimized-order stage plan', () => {
         expect((PLAN_ROWS['thieve-knights'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_LEVEL=99');
     });
 
-    test("the live Waterfall stage runs its sweep with the strict route segment's settings", () => {
-        const live = parseStep((PLAN_ROWS.waterfall as { steps: { text: string }[] }).steps[0]!.text);
-        const seg = ROUTES['ironman-board-order']!.segments.find(s => s.id === 'waterfall')!;
-        const route = parseStep(['scripts/aio-quester.ts', ...seg.args].join(' '));
-        expect(live.args).toEqual(route.args);
-        expect(live.env).toEqual(route.env);
-        expect(Object.keys(live.env)).toContain('QUEST_SWEEP_STRICT_SOURCES');
+    test("a live sweep row proved on route ironman-board-order runs with that segment's settings", () => {
+        const proved = Object.entries(PLAN_ROWS).filter(([, spec]) => 'steps' in spec && /^route ironman-board-order \d{2}-/.test(spec.evidence));
+        const sweeps = proved.filter(([, spec]) => 'steps' in spec && spec.steps.length === 1 && / sweep /.test(spec.steps[0]!.text));
+        expect(sweeps.map(([row]) => row).sort()).toEqual(['fight-arena', 'knights-sword', 'tourist-trap', 'tree-gnome-village', 'vampire-slayer', 'waterfall', 'witchs-house']);
+        for (const [row, spec] of sweeps) {
+            const live = parseStep((spec as { steps: { text: string }[] }).steps[0]!.text);
+            const seg = ROUTES['ironman-board-order']!.segments.find(s => s.id === row)!;
+            const route = parseStep(['scripts/aio-quester.ts', ...seg.args].join(' '));
+            expect([row, live.args]).toEqual([row, route.args]);
+            expect([row, live.env]).toEqual([row, route.env]);
+            expect(Object.keys(live.env)).toContain('QUEST_SWEEP_STRICT_SOURCES');
+        }
     });
 
     test('the gaps are named, and the practice route ends before the first one', () => {
