@@ -1570,6 +1570,28 @@ test('a Taverley-side target is east of Ardougne for an account the Big Wolf wou
  expect(fares(ardougne,[kaqemeex],strong)).toBe(0);
 });
 
+test('westward over White Wolf Mountain a weak account takes the boats; a strong one, Karamja and Falador-to-Falador do not',async()=>{
+ const {westOfMountain,fares,BOAT_FARES}=await import('../src/quest/sweep');
+ const fresh={skills:{attack:1,strength:1,defence:1,hitpoints:10}},strong={skills:{attack:90,strength:90,defence:90,hitpoints:82}};
+ const draynor={x:3100,z:3258,level:0},falador={x:2945,z:3370,level:0},almera={x:2522,z:3494,level:0},ardougne={x:2655,z:3283,level:0};
+ expect(westOfMountain(draynor,almera,fresh)).toBe(true);
+ expect(westOfMountain(falador,ardougne,fresh)).toBe(true);
+ expect(westOfMountain({x:2925,z:3487,level:0},almera,fresh)).toBe(true);  // Taverley
+ expect(westOfMountain(draynor,almera,strong)).toBe(false);
+ expect(westOfMountain(draynor,{x:2655,z:3150,level:0},fresh)).toBe(false); // south of the boats' landing
+ expect(westOfMountain({x:2954,z:3147,level:0},almera,fresh)).toBe(false);   // Musa Point, Karamja
+ expect(westOfMountain(draynor,{x:2946,z:3368,level:0},fresh)).toBe(false);  // Falador bank
+ expect(westOfMountain({x:3100,z:9700,level:0},almera,fresh)).toBe(false);  // underground
+ expect(fares(draynor,[almera],fresh)).toBe(BOAT_FARES);
+ expect(fares(draynor,[almera],strong)).toBe(0);
+});
+
+test('QUEST_SWEEP_EMPTY_SHOPS lists the item ids that no shop sells',async()=>{
+ const {emptyShopIds}=await import('../src/quest/sweep');
+ expect([...emptyShopIds({QUEST_SWEEP_EMPTY_SHOPS:'556, 557,x,,314'})]).toEqual([556,557,314]);
+ expect(emptyShopIds({}).size).toBe(0);
+});
+
 test('the edible part of a preset\'s needs is reserved for the eaters',async()=>{
  const {reservedEdible}=await import('../src/quest/sweep');
  // Pirate's Treasure: 10 bananas (edible) and a white apron; Family Crest: 5 cooked trout.

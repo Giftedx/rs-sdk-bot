@@ -75,6 +75,7 @@ import {
     heckelDustNeed,
     ikovExcessMeals,
     itemIdOf,
+    emptyShopIds,
     jailerBowKit,
     keepsItem,
     lightPlan,
@@ -991,8 +992,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             if (held.length) console.log(`QUEST_SWEEP_HELD ${JSON.stringify({ held, missing: heldMissing(), banked: heldMissing().filter((id) => countItems(rows(), id) > 0) })}`);
             if (seekGhostSkull && retainedGhostBankSkull(ghostState(), pack(), s.sdk.getEquipment(), rows())) p.withdraw.push({ id: 553, count: 1 });
+            const empty = emptyShopIds();
             const ranked = (d: string, at: Tile) =>
-                sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s)).map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile }));
+                empty.has(itemIdOf(d) ?? -1) ? [] : sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s)).map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile }));
             const shops = (items: readonly Item[]) => shopPlan(items, here(), catalogItem, (d, at) => ranked(d, at)[0] ?? null, ranked);
             const sellerAt = (id: number) => {
                 const it = catalogItem(id);

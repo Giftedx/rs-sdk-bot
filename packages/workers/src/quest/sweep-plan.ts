@@ -853,6 +853,12 @@ export const eastOfArdougne = (from: Tile, to: Tile, acct?: Pick<Account, 'skill
     from.z >= 3270 &&
     (from.x < 2800 || (from.x < 2860 && !!acct && mountainClosed(acct))) &&
     (to.x >= 2950 || (!!acct && TAVERLEY_SIDE(to) && mountainClosed(acct)));
+// The other way: from Asgarnia or Misthalin to the coast west of White Wolf Mountain while its big wolves are deadly to
+// the account. A strict account at combat 3 walking from Draynor to Baxtorian Falls was refused at Falador: "route
+// danger to 2809,3441,0: Big Wolf 2840,3497 needs 0 heal of food (expected damage 116.8)" (hosted run 47475182638).
+export const westOfMountain = (from: Tile, to: Tile, acct: Pick<Account, 'skills'>) =>
+    from.level === 0 && from.z < 4000 && (from.z >= 3270 ? from.x >= 2880 : from.x >= 2950 && from.z >= 3180) &&
+    to.level === 0 && to.z >= 3270 && to.z < 4000 && to.x < 2860 && mountainClosed(acct);
 export const BOAT_FARES = 60;
 
 export type Buy = {
@@ -888,7 +894,7 @@ export const teleportWalkFare = (quest: string, magic: number, laws: number): nu
 };
 
 export const fares = (from: Tile, targets: readonly Tile[], acct?: Pick<Account, 'skills'>, scorpionBuys: readonly Buy[] = []) =>
-    (targets.some((t) => eastOfArdougne(from, t, acct)) ? BOAT_FARES : 0) +
+    (targets.some((t) => eastOfArdougne(from, t, acct) || (!!acct && westOfMountain(from, t, acct))) ? BOAT_FARES : 0) +
     (scorpionBuys.some((b) => scorpionCureJourney(from, b)) ? BOAT_FARES : 0);
 
 export const SARIM_LANDING: Tile = { x: 3029, z: 3217, level: 0 };
@@ -1081,6 +1087,12 @@ function loadItemsByDebug(): Map<string, number> {
 }
 
 export const itemIdOf = (debugname: string) => loadItemsByDebug().get(debugname);
+
+// QUEST_SWEEP_EMPTY_SHOPS=<id,...>: no shop sells these items. Other bot farms buy out the live world's rune, arrow,
+// feather, vial and eye of newt shelves (the Ironman planner prices them as empty), so the strict route sets the list;
+// the gather plan then takes a spawn, kill or recipe, and an item with no other source fails the sweep as missing.
+export const emptyShopIds = (env: Record<string, string | undefined> = process.env): Set<number> =>
+    new Set((env.QUEST_SWEEP_EMPTY_SHOPS ?? '').split(',').map((v) => v.trim()).filter((v) => /^\d+$/.test(v)).map(Number));
 export const catalogItem = (id: number) => loadItemsById().get(id);
 
 type GatherArgs = Parameters<typeof gatherPlan>;

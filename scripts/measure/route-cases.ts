@@ -170,8 +170,17 @@ const sweep = (quest: string, timeoutMs = 900_000): RouteSegment => ({
   goal: `${quest} complete from the account's own pack and bank`,
 });
 
+// The live shelves the Ironman plan prices as empty (Master Guide "Assume these live shelves are empty"): runes 554-566,
+// fishing bait 313, feathers 314, vials 229, vials of water 227, eyes of newt 221 and bronze arrows 882.
+const EMPTY_SHOPS = `QUEST_SWEEP_EMPTY_SHOPS=${[...Array.from({ length: 13 }, (_, i) => 554 + i), 313, 314, 229, 227, 221, 882].join(',')}`;
+const strictSweep = (quest: string, timeoutMs?: number): RouteSegment => {
+  const seg = sweep(quest, timeoutMs);
+  return { ...seg, args: [...seg.args, EMPTY_SHOPS] };
+};
+
 // The strict solo route in the order of `bun packages/planner/src/ironman-cli.ts --mode=realistic --order` (the
 // 21-board plan), one segment for each plan row, as far as solo workers exist. Each segment id is the planner row id.
+// Its sweeps buy nothing from the empty shelves above.
 const IRONMAN_BOARD_ORDER: Route = {
   name: 'ironman-board-order',
   start: IRONMAN_STRICT.start,
@@ -186,22 +195,22 @@ const IRONMAN_BOARD_ORDER: Route = {
     { ...FRESH_GHOST_SEGMENT, id: 'restless-ghost' },
     // Prayer 47 from The Restless Ghost for Protect from Melee in the falls dungeon; the pillars' air, earth and water
     // runes come from the starter pack and the gather plan's rune spawns.
-    { ...sweep('waterfall', 1_500_000), id: 'waterfall', goal: 'Waterfall Quest complete: Attack 83 and Strength 83 for the melee fire quests' },
-    { ...sweep('arena'), id: 'fight-arena', goal: 'Fight Arena complete in melee under Protect from Melee: Thieving 57 for the knights' },
+    { ...strictSweep('waterfall', 1_500_000), id: 'waterfall', goal: 'Waterfall Quest complete: Attack 83 and Strength 83 for the melee fire quests' },
+    { ...strictSweep('arena'), id: 'fight-arena', goal: 'Fight Arena complete in melee under Protect from Melee: Thieving 57 for the knights' },
     {
       id: 'thieve-knights', script: 'scripts/aio-skiller.ts', args: ['thieving', 'knights', 'TARGET_LEVEL=99', 'TICKS=12000'],
       pass: s => /^RESULT ok/m.test(s), timeoutMs: 2_400_000, goal: 'Thieving 99 on the West Ardougne knights; the coins pay for later shops',
     },
-    { ...sweep('tree'), id: 'tree-gnome-village', goal: 'Tree Gnome Village complete in melee under Protect from Melee' },
+    { ...strictSweep('tree'), id: 'tree-gnome-village', goal: 'Tree Gnome Village complete in melee under Protect from Melee' },
     // The beads come from the camp of three imps south-west of Falador, each killed in one hit at Strength 83 (a
     // non-lethal hit teleports an imp, npc/scripts/imp.rs2:10-12); the quest sweep then hands them to Wizard Mizgog.
     {
       id: 'imp-catcher', script: 'scripts/chain.ts',
-      args: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=3012,3310', 'scripts/aio-quester.ts sweep imp'],
+      args: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=3012,3310', `scripts/aio-quester.ts sweep imp ${EMPTY_SHOPS}`],
       pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
       timeoutMs: 1_500_000, goal: 'Imp Catcher complete; the four beads from imps killed solo',
     },
-    { ...sweep('vampire'), id: 'vampire-slayer', goal: 'Vampire Slayer complete: the garlic, hammer and beer gathered or bought solo' },
+    { ...strictSweep('vampire'), id: 'vampire-slayer', goal: 'Vampire Slayer complete: the garlic, hammer and beer gathered or bought solo' },
     // Normal logs cut into arrow shafts at Draynor: the knife from its ground spawn south of Lumbridge castle
     // (scripts/generated/woodcutting.ts), the axe from the bank. Fletching 10 for The Tourist Trap.
     {
