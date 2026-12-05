@@ -368,3 +368,26 @@ test('pickBestAltar({ stock }) and rechargePrayerNearest handle bank plans, walk
         clearInterval(timer);
     }
 });
+
+test('an altar whose search spends its share gives way to the next altar', () => {
+    loadTravel('');
+    const lumbridge = PRAYER_ALTARS.find(a => a.name === 'Lumbridge Church Altar')!;
+    const monastery = PRAYER_ALTARS.find(a => a.name === 'Ardougne Monastery West Altar')!;
+    const deadlines: number[] = [];
+    const world = {
+        route: (_from: Tile, to: Tile, _acct: unknown, opts?: { deadline?: number }) => {
+            deadlines.push((opts?.deadline ?? 0) - performance.now());
+            return to.x === lumbridge.stand.x && to.z === lumbridge.stand.z
+                ? { ok: false as const, reason: 'budget' as const }
+                : { ok: true as const, cost: 193, legs: [] };
+        },
+    };
+    // Lumbridge ranks first from beside it; its search ends on "budget", and the Monastery is still tried.
+    const from: Tile = { x: lumbridge.stand.x + 2, z: lumbridge.stand.z, level: 0 };
+    const picked = pickBestAltar(world as any, from, { skills: { prayer: 47 }, varps: {}, items: [] }, {
+        altars: [lumbridge, monastery], routeOpts: { deadline: performance.now() + 15_000 },
+    });
+    expect(picked?.altar.name).toBe('Ardougne Monastery West Altar');
+    // The first search had a third of the 15 s, not all of it.
+    expect(deadlines[0]!).toBeLessThan(5_100);
+});
