@@ -174,9 +174,10 @@ Walks with a teleport or a jump of more than 2 tiles are left out of the step su
   route does. A cold search (`.practice/walk-ferry-race/time-direct.ts`, empty leg store) finds the Camelot,
   Lumbridge and ring of dueling teleport routes in 1.5 to 3.3 s and the planner's own two-boat route in 14 to 18 s.
   No land route from Varrock West, Falador, Port Sarim or Taverley to Ardougne North comes inside 30 s, also for an
-  account with all levels 80. Hosted run 47448740425, seeds 7, 8 and 9: the probe ends at 6,875 to 7,126 ms, and the
-  walks arrive by boat in 400, 400 and 410 ticks (`extra:walk-varrock-ardougne`) and 226, 225 and 231 ticks
-  (`extra:walk-ardougne-draynor`).
+  account with all levels 80. Hosted run 47449931248, seeds 7, 8 and 9: the probe ends at 6,912 to 7,214 ms, and the
+  walks arrive by boat in 400, 400 and 410 ticks (`extra:walk-varrock-ardougne`, 24.0 to 24.4 s a case) and 226, 225
+  and 231 ticks (`extra:walk-ardougne-draynor`, 15.8 to 19.0 s). With a 15,000 ms search (run 47453017363) the same
+  cases take 30.0 to 30.9 s and 18.8 to 27.1 s, and 400, 400, 410 and 227, 225, 233 ticks.
 
 **Gap.** The steps over the shortest path in `extra:walk-alkharid-varrock-west` and `extra:goutweed-trip` are not
 matched to walker lines.
