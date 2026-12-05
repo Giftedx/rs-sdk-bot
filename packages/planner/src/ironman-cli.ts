@@ -1,11 +1,14 @@
 // Compare the static Ironman Master Guide order against the 21-board mathematically optimized schedule.
 // Usage: bun packages/planner/src/ironman-cli.ts [snapshotPath] [--mode=realistic|floor] [--order] [--levers] [--json]
+//        [--no-seed] [--write-seed]
+// The optimizer also searches the mode's stored best order (ironman-seeds.json); --no-seed leaves it out, and
+// --write-seed stores this run's best order for the mode.
 import { resolve } from 'node:path';
 import { defaultHiscoresPath, type Mode } from './haggis';
 import type { BoardId } from './haggis/model';
 import {
-    auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
-    rankOptimizationLevers, simulateIronmanSchedule, type IronmanScheduleResult, type ProjectedRank,
+    auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanSeeds, optimizeIronmanSchedule,
+    rankOptimizationLevers, writeIronmanSeed, simulateIronmanSchedule, type IronmanScheduleResult, type ProjectedRank,
 } from './ironman-model';
 
 const BOARD_SHORT: Partial<Record<BoardId, string>> = {
@@ -55,7 +58,8 @@ if (import.meta.main) {
     const activities = loadIronmanActivities();
     const snapshot = loadFullHiscoreBoards(snapPath);
     const guide = simulateIronmanSchedule(guideStaticOrder(activities), activities, snapshot, mode);
-    const optimized = optimizeIronmanSchedule(activities, snapshot, mode);
+    const optimized = optimizeIronmanSchedule(activities, snapshot, mode, args.includes('--no-seed') ? [] : loadIronmanSeeds(mode));
+    if (args.includes('--write-seed')) writeIronmanSeed(mode, optimized.order.map(s => s.id));
     const levers = rankOptimizationLevers(optimized, 15);
 
     if (args.includes('--json')) {
