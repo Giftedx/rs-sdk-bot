@@ -111,7 +111,7 @@ test('Waterfall requires its pillar runes and no coins; the lobsters stay option
  expect(base.get(556)).toBe(6);
  expect(base.get(557)).toBe(6);
  expect(base.get(555)).toBe(6);
- expect(base.get(954)).toBe(2);
+ expect(base.get(954)).toBe(1);
  expect(base.has(995)).toBe(false);
  expect(base.has(379)).toBe(false);
  expect(needs(presetFor('waterfall'),true,'waterfall').get(379)).toBeGreaterThan(0);
@@ -1588,8 +1588,13 @@ test('westward over White Wolf Mountain a weak account takes the boats; a strong
  expect(fares(draynor,[almera],strong)).toBe(0);
 });
 
-test('QUEST_SWEEP_EMPTY_SHOPS lists the item ids that no shop sells',async()=>{
- const {emptyShopIds}=await import('../src/quest/sweep');
+test('QUEST_SWEEP_EMPTY_SHOPS lists the item ids that no shop sells; QUEST_SWEEP_NO_TOLL_BANK keeps banks this side of the toll',async()=>{
+ const {emptyShopIds,noTollBank,behindKharidToll}=await import('../src/quest/sweep');
+ expect(noTollBank({QUEST_SWEEP_NO_TOLL_BANK:'1'})).toBe(true);
+ expect(noTollBank({})).toBe(false);
+ expect(behindKharidToll({x:3269,z:3166,level:0})).toBe(true);  // Al Kharid bank
+ expect(behindKharidToll({x:3248,z:3193,level:0})).toBe(false); // the Ghost's end, east of Lumbridge
+ expect(behindKharidToll({x:3253,z:3420,level:0})).toBe(false); // Varrock east bank
  expect([...emptyShopIds({QUEST_SWEEP_EMPTY_SHOPS:'556, 557,x,,314'})]).toEqual([556,557,314]);
  expect(emptyShopIds({}).size).toBe(0);
 });

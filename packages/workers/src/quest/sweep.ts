@@ -76,6 +76,8 @@ import {
     ikovExcessMeals,
     itemIdOf,
     emptyShopIds,
+    noTollBank,
+    behindKharidToll,
     jailerBowKit,
     keepsItem,
     lightPlan,
@@ -834,7 +836,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 let result: { ok: boolean; reason?: string; detail?: string; ticks?: number } = { ok: false, reason: 'precondition', detail: 'no bank tried', ticks: 0 };
                 const tried = new Set<string>();
                 for (let attempt = 0; attempt < 4; attempt++) {
-                    const bank = nearestBanks(here(), accountOf(s), bankTravel).find((b) => !tried.has(`${b.x},${b.z},${b.level}`));
+                    const bank = nearestBanks(here(), accountOf(s), bankTravel).find((b) => !tried.has(`${b.x},${b.z},${b.level}`) && !(noTollBank() && behindKharidToll(b) && !behindKharidToll(here())));
                     if (!bank) break;
                     tried.add(`${bank.x},${bank.z},${bank.level}`);
                     console.log(`QUEST_SWEEP_BANK ${JSON.stringify({ from: here(), to: bank })}`);

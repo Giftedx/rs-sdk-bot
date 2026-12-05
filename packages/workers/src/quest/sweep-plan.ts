@@ -43,8 +43,11 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         ...(inventory ? { inventory } : {}),
         ...(quest === 'totem' ? { coins: 90, inventory: [...(p.inventory ?? []), { id: 1891, count: 8 }, { id: 1893, count: 1 }, { id: 1895, count: 2 }] } : {}),
         // The Waterfall script spends no coins (scripts/generated/waterfall.ts WATERFALL_PRE_RAFT_REQS: a rope and six
-        // air, earth and water runes), and a strict account has 85 coins at this step of the 21-board order.
-        ...(quest === 'waterfall' ? { coins: 0 } : {}),
+        // air, earth and water runes), and a strict account has 85 coins at this step of the 21-board order. One rope:
+        // the rock and the tree keep it (quest_waterfall.rs2:214-259 has no inv_del), and Ned sells each for 15 coins.
+        ...(quest === 'waterfall'
+            ? { coins: 0, inventory: (inventory ?? []).filter((i, n, all) => i.id !== 954 || all.findIndex((j) => j.id === 954) === n) }
+            : {}),
     };
 }
 
@@ -1096,6 +1099,12 @@ export const itemIdOf = (debugname: string) => loadItemsByDebug().get(debugname)
 // QUEST_SWEEP_EMPTY_SHOPS=<id,...>: no shop sells these items. Other bot farms buy out the live world's rune, arrow,
 // feather, vial and eye of newt shelves (the Ironman planner prices them as empty), so the strict route sets the list;
 // the gather plan then takes a spawn, kill or recipe, and an item with no other source fails the sweep as missing.
+// Al Kharid inside its toll gate (3268,3227; 10 coins a crossing from the Lumbridge side).
+export const behindKharidToll = (t: Tile) => t.level === 0 && t.x >= 3268 && t.x < 3400 && t.z >= 3115 && t.z < 3300;
+// QUEST_SWEEP_NO_TOLL_BANK=1: the sweep's bank stop is never behind the toll gate for an account outside it. A strict
+// account after The Restless Ghost holds 85 coins, and the 10-coin toll to the nearest bank left it short of the
+// Waterfall boats (hosted run 47476371368).
+export const noTollBank = (env: Record<string, string | undefined> = process.env) => env.QUEST_SWEEP_NO_TOLL_BANK === '1';
 export const emptyShopIds = (env: Record<string, string | undefined> = process.env): Set<number> =>
     new Set((env.QUEST_SWEEP_EMPTY_SHOPS ?? '').split(',').map((v) => v.trim()).filter((v) => /^\d+$/.test(v)).map(Number));
 export const catalogItem = (id: number) => loadItemsById().get(id);

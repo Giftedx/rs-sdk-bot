@@ -173,9 +173,11 @@ const sweep = (quest: string, timeoutMs = 900_000): RouteSegment => ({
 // The live shelves the Ironman plan prices as empty (Master Guide "Assume these live shelves are empty"): runes 554-566,
 // fishing bait 313, feathers 314, vials 229, vials of water 227, eyes of newt 221 and bronze arrows 882.
 const EMPTY_SHOPS = `QUEST_SWEEP_EMPTY_SHOPS=${[...Array.from({ length: 13 }, (_, i) => 554 + i), 313, 314, 229, 227, 221, 882].join(',')}`;
+// A strict account has few coins early (85 after The Restless Ghost): its sweeps bank on this side of the Al Kharid toll.
+const STRICT_SWEEP_ENV = [EMPTY_SHOPS, 'QUEST_SWEEP_NO_TOLL_BANK=1'];
 const strictSweep = (quest: string, timeoutMs?: number): RouteSegment => {
   const seg = sweep(quest, timeoutMs);
-  return { ...seg, args: [...seg.args, EMPTY_SHOPS] };
+  return { ...seg, args: [...seg.args, ...STRICT_SWEEP_ENV] };
 };
 
 // The strict solo route in the order of `bun packages/planner/src/ironman-cli.ts --mode=realistic --order` (the
@@ -206,7 +208,7 @@ const IRONMAN_BOARD_ORDER: Route = {
     // non-lethal hit teleports an imp, npc/scripts/imp.rs2:10-12); the quest sweep then hands them to Wizard Mizgog.
     {
       id: 'imp-catcher', script: 'scripts/chain.ts',
-      args: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=3012,3310', `scripts/aio-quester.ts sweep imp ${EMPTY_SHOPS}`],
+      args: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=3012,3310', `scripts/aio-quester.ts sweep imp ${STRICT_SWEEP_ENV.join(' ')}`],
       pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
       timeoutMs: 1_500_000, goal: 'Imp Catcher complete; the four beads from imps killed solo',
     },
