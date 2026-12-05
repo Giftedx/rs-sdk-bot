@@ -216,7 +216,8 @@ export const THIEVE_KNIGHTS_SEGMENT: RouteSegment = {
 };
 
 // The strict solo route in the order of `bun packages/planner/src/ironman-cli.ts --mode=realistic --order` (the
-// 21-board plan), one segment for each plan row, as far as solo workers exist. Each segment id is the planner row id.
+// 21-board plan), one segment for each plan row, as far as solo workers exist. Each segment id is the planner row id,
+// except monkey-madness-wool, the setup of the monkey-madness row.
 // Its sweeps buy nothing from the empty shelves above.
 const IRONMAN_BOARD_ORDER: Route = {
   name: 'ironman-board-order',
@@ -244,6 +245,12 @@ const IRONMAN_BOARD_ORDER: Route = {
     // pot are in the bank here (Doric's sweep banked the starter kit), so the job takes its Draynor bank path: the route
     // checkpoint mode looks in the pack only and failed "needs ... both containers in the pack" (run 47485496343).
     { ...COOK_SEGMENT, id: 'cooks-assistant', args: ['cook-job', 'CAP=3000'] },
+    // Monkey Madness's ball of wool (the amulet's string) from Fred's sheep and the Lumbridge Castle wheel, while the
+    // account is in Lumbridge: no shop or spawn sells one. Its gold bar is the Waterfall reward in the bank.
+    {
+      id: 'monkey-madness-wool', script: 'scripts/route/strict-wool.ts', args: ['1'],
+      pass: s => /^RESULT ok strict-wool/m.test(s), timeoutMs: 900_000, goal: 'One ball of wool for the Monkey Madness amulet',
+    },
     THIEVE_KNIGHTS_SEGMENT,
     SMITH_UNLOCK_SEGMENT,
     // The pie is baked from Wydin's flour and redberries, the palace kitchen's pie dish, sink and range; the two iron bars

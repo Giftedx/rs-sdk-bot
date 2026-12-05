@@ -385,6 +385,28 @@ try {
         await q.s.direct({ type: 'closeShop', reason: 'SDK' });
         console.log(`NOTE meals bought ${meals() - meals0} for ${coins0 - q.cnt(995)} coins (meals=${meals()})`);
     };
+    // A strict account brings no preset kit: the gold bar is in its bank (the Waterfall Quest reward), the ball of wool
+    // too when a sweep banked it (scripts/route/strict-wool.ts), and the coins for the waiter's meals. Hosted run
+    // 47506364566 reached Zooknock without the bar at seeds 7, 8 and 9 ("zooknock: no enchanted bar"). The Grand Tree
+    // bank is on floor 1 with the waiter.
+    const KIT_BANK = { x: 2448, z: 3482 }, MEAL_COINS = 2000;
+    const stageKit = async (): Promise<void> => {
+        const kit = [{ id: ITEM.goldBar, re: /^gold bar$/i }, { id: ITEM.wool, re: /^ball of wool$/i }].filter(k => !q.has(k.id));
+        const coins = Math.max(0, MEAL_COINS - q.cnt(995));
+        if (!kit.length && !coins) return;
+        await walk('to grand tree bank', [{ x: KIT_BANK.x, z: KIT_BANK.z, tol: 3 }]);
+        const o = await q.s.bot.openBank();
+        if (!o.success) { console.log(`WARN grand tree bank: ${o.message}`); return; }
+        await q.waitTicks(1);
+        for (const k of kit) {
+            const w = await q.s.bot.withdrawItem(k.re, 1);
+            if (!w.success) console.log(`WARN withdraw ${k.re.source}: ${w.message}`);
+        }
+        if (coins) await q.s.bot.withdrawItem(/^coins$/i, coins);
+        await q.waitTicks(1);
+        await q.s.bot.closeBank();
+        console.log(`NOTE kit from bank: goldBar=${q.cnt(ITEM.goldBar)} wool=${q.cnt(ITEM.wool)} coins=${q.cnt(995)}`);
+    };
 
     // 10. Narnode: "Yes" to "Start Monkey Madness?" (mm_narnode.rs2:70-137): inv_add(seal) runs before L132 objbox + ch1.
     if (FROM < 10) {
@@ -436,6 +458,7 @@ try {
     // blindfold to the hangar; Daero introduces Waydar (%mm_daero 5, started_reinit).
     if (FROM < 40) {
         await treeTo(1);
+        await stageKit();
         await buyMeals();
         // A topic counts as opened when its submenu is seen (mm_daero.rs2:135-145 set the bit on entry).
         const seen = new Set<string>();
