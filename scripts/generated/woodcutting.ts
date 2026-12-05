@@ -795,6 +795,15 @@ try {
     // A full pack: Make X on the kept logs (the server cuts one each 2 ticks), then drop the bows or tip the shafts.
     // PRODUCTION_FAST_MENU=0 keeps the menu waits.
     let fastMenu = process.env.PRODUCTION_FAST_MENU !== '0';
+    // Shafts stop at FLETCH_TARGET as soon as the logs held reach it, not at a full pack: Fletching 10 is about 6 logs, and
+    // a full-pack wait chopped 25 logs to Woodcutting 39 at TARGET=1 (hosted run 47492403410, 1,190-1,268 ticks). The
+    // XP a log is measured at each fletch; before the first, 125 (a low guess: 2,437 XP came from 13 logs) fletches a
+    // few logs more than needed.
+    const SHAFT_XP_GUESS = 125;
+    let shaftXpPerLog = 0;
+    const normalHeld = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => NORMAL_LOGS.test(i.name)).length;
+    const shaftLogsEnough = () => FLETCH === 'shafts' && fletchLeft() && lvl() >= TARGET && !prayerLeft() && !bankLogsLeft()
+        && (normalHeld() - KEEP_LOGS) * (shaftXpPerLog || SHAFT_XP_GUESS) >= xpForLevel(FLETCH_TARGET) - fxp();
     const fletchPack = async () => {
         const f0 = now();
         fletchCalls++;
@@ -803,6 +812,7 @@ try {
         const menu = FLETCH === 'longbow' ? 'skill_multi2' : 'skill_multi3';
         const slot = FLETCH === 'longbow' ? 'b' : 'a';
         const count = () => ((s.sdk.getInventory() ?? []) as any[]).filter(isTarget).length;
+        const fx0 = fxp(), n0 = count();
         for (let r = 0; r < 12 && count() > keep && left() > 0 && !died; r++) {
             const want = count() - keep;
             const button = componentId(`${menu}:${want === 1 ? 'make1' : 'makex'}_${slot}`);
@@ -862,6 +872,7 @@ try {
             headlessMade += await attach(FEATHER, SHAFT);
             for (const tip of ARROWHEADS) if (heldId(tip) > 0 && heldId(HEADLESS) > 0) arrowsMade += await attach(tip, HEADLESS);
         }
+        if (FLETCH === 'shafts' && n0 > count() && fxp() > fx0) shaftXpPerLog = (fxp() - fx0) / (n0 - count());
         fletchTicks += now() - f0;
     };
 
@@ -890,7 +901,7 @@ try {
         const knifeAndLog = slotOf(/^knife$/i) !== undefined && slotOf(NORMAL_LOGS) !== undefined;
         // WC_BANK_LOGS banks the last part pack as soon as it makes up the target.
         const lastLogs = bankLogsLeft() && betterHeld() > 0 && logsBanked + betterHeld() >= BANK_LOGS;
-        if ((invLen() >= 27 || lastLogs) && !(buryOn() && boneCount() > 0 && (knifeAndLog || invLen() < 28))) {
+        if ((invLen() >= 27 || lastLogs || shaftLogsEnough()) && !(buryOn() && boneCount() > 0 && (knifeAndLog || invLen() < 28))) {
             // The bank when bones are wanted or held (past PRAYER_TARGET they go back in); else the logs go on the
             // ground, which takes fewer ticks than the walk to the bank.
             if (FLETCH) await fletchPack();
