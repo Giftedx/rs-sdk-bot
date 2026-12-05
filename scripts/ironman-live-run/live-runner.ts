@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { FREE_FLOOR_GB } from '../../packages/core/src/memory';
 import { assertLiveWorkerReleaseAsync, launchRevision } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, type LiveWatchSnapshot } from './live-watch';
+import { parseStagePlan, planGaps, stageTable } from './plan-stages';
 import {
     EXIT_TRANSIENT, STAGES, buildReceipt, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
     type StageDef, type StageReceipt,
@@ -201,10 +202,10 @@ async function waitForChildOutput(proc: ReturnType<typeof Bun.spawn>, logPath: s
     return { code, text: chunks.join('') };
 }
 
-function selectStages(args: readonly string[], state: RunnerState): StageDef[] {
+function selectStages(args: readonly string[], state: RunnerState, stages: readonly StageDef[] = STAGES): StageDef[] {
     const single = flagValue(args, '--stage');
     if (single) {
-        const found = STAGES.find(s => s.id === single);
+        const found = stages.find(s => s.id === single);
         if (!found) throw new Error(`Unknown stage: ${single}`);
         return [found];
     }
@@ -214,31 +215,35 @@ function selectStages(args: readonly string[], state: RunnerState): StageDef[] {
 
     let startIdx = 0;
     if (resume) {
-        const idx = resumeIndex(STAGES, state, state.account, state.alt);
+        const idx = resumeIndex(stages, state, state.account, state.alt);
         if (idx < 0) {
             console.log('[live-runner] Every stage has a passing receipt for this account.');
             return [];
         }
         startIdx = idx;
     } else if (fromArg) {
-        startIdx = STAGES.findIndex(s => s.id === fromArg);
+        startIdx = stages.findIndex(s => s.id === fromArg);
         if (startIdx < 0) throw new Error(`Unknown --from stage: ${fromArg}`);
     }
 
-    let endIdx = STAGES.length - 1;
+    let endIdx = stages.length - 1;
     if (toArg) {
-        endIdx = STAGES.findIndex(s => s.id === toArg);
+        endIdx = stages.findIndex(s => s.id === toArg);
         if (endIdx < 0) throw new Error(`Unknown --to stage: ${toArg}`);
     }
     if (endIdx < startIdx) throw new Error(`Invalid stage range ${startIdx}..${endIdx}`);
-    return STAGES.slice(startIdx, endIdx + 1);
+    return stages.slice(startIdx, endIdx + 1);
 }
 
 async function main(): Promise<void> {
     const args = process.argv.slice(2);
+    // --plan guide: the Master Guide stages (STAGES); --plan optimized: one stage for each row of the planner's
+    // optimized order (plan-stages.ts). Both keep their receipts in the account's one state file, under their own ids.
+    const stagePlan = parseStagePlan(args);
+    const stages = stageTable(stagePlan);
     if (args.includes('--help') || args.includes('-h')) {
-        console.log('Usage: bun scripts/ironman-live-run/live-runner.ts [--account IrnBru] [--alt Mightyrod] [--stage <id> | --from <id> --to <id> | --resume] [--accept-legacy-state]');
-        console.log('Stages:', STAGES.map(s => s.id).join(', '));
+        console.log('Usage: bun scripts/ironman-live-run/live-runner.ts [--account IrnBru] [--alt Mightyrod] [--plan guide|optimized] [--stage <id> | --from <id> --to <id> | --resume] [--accept-legacy-state]');
+        console.log('Stages:', stages.map(s => s.id).join(', '));
         return;
     }
 
@@ -248,12 +253,16 @@ async function main(): Promise<void> {
     const state = loadState(account, alt, args.includes('--accept-legacy-state'));
     state.account = account;
     state.alt = alt;
-    const plan = selectStages(args, state);
+    const plan = selectStages(args, state, stages);
     if (plan.length === 0) return;
 
-    console.log(`[live-runner] Account=${account} Alt=${alt} Stages=${plan.map(s => s.id).join(' -> ')}`);
+    console.log(`[live-runner] Account=${account} Alt=${alt} Plan=${stagePlan} Stages=${plan.map(s => s.id).join(' -> ')}`);
+    const gaps = new Map(stagePlan === 'optimized' ? planGaps().map(g => [g.stage, g.reason]) : []);
 
     for (const stage of plan) {
+        // A planner row with no strict worker ends the run before any login for it.
+        const gap = gaps.get(stage.id);
+        if (gap) throw new Error(`Stopped before ${stage.id}: no worker plays this planner row yet (${gap})`);
         const stopFile = checkStopFiles(account, stage.needsAlt ? alt : undefined);
         if (stopFile) {
             throw new Error(`Aborted before ${stage.id}: stop file present at ${stopFile}`);
@@ -316,7 +325,7 @@ async function main(): Promise<void> {
         delete env.WORKER_ENTRY;
 
         const cmd = stage.kind === 'standalone'
-            ? ['bun', resolve(ROOT, stage.script), account, ...(stage.needsAlt ? [alt] : [])]
+            ? ['bun', resolve(ROOT, stage.script), account, ...(stage.needsAlt ? [alt] : []), ...(stage.args ?? [])]
             : [
                 'bun',
                 join(import.meta.dir, 'run-module.ts'),
@@ -324,6 +333,7 @@ async function main(): Promise<void> {
                 '--account', account,
                 ...(stage.needsAlt ? ['--alt', alt] : []),
                 ...(stage.isLoop ? ['--is-loop'] : []),
+                ...(stage.args ?? []),
             ];
 
         rmSync(ABORT_FLAG_PATH, { force: true });

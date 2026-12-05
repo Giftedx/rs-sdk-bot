@@ -1,9 +1,11 @@
 // Stage receipts for the strict Ironman run (#1704). A receipt binds one stage to the account, the partner account,
 // the full source revision and the stage's saved game output. A stage passes only when its outputs are met: quest
-// points for a sweep, Runecraft and the other loop skills at 99 for a loop. The exit code alone never passes a stage.
+// points for a sweep, Runecraft and the other loop skills at 99 for a loop, and for a planner row (plan-stages.ts) its
+// quests, levels and items as well. The exit code alone never passes a stage.
 // This module makes no game calls, so the resume and pass rules are testable without a login.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
 
 export const XP_99 = 998_458;
 
@@ -12,12 +14,20 @@ export interface StageOutputs {
     qpAtLeast?: number;
     /** Skills at 99 (998,458 XP) when the stage ends. */
     skillsAt99?: readonly string[];
+    /** Quests (journal names) complete when the stage ends. */
+    questsComplete?: readonly string[];
+    /** Skills at or above these levels (this server's XP curve) when the stage ends. */
+    levelsAtLeast?: Readonly<Record<string, number>>;
+    /** Items (names, any case) in the pack, worn or in the last observed bank when the stage ends. */
+    itemsHeld?: readonly string[];
 }
 
 export interface StageDef {
     id: string;
     kind: 'standalone' | 'module';
     script: string;
+    /** Arguments after the script (standalone) or after run-module.ts's own flags (module). */
+    args?: readonly string[];
     needsAlt?: boolean;
     isLoop?: boolean;
     extraEnv?: Record<string, string>;
@@ -58,12 +68,23 @@ export const STAGES: readonly StageDef[] = [
     { id: 'loop-d', kind: 'module', script: `${RUN}/loop-d-live.ts`, isLoop: true, outputs: { skillsAt99: ['Runecraft'] } },
 ];
 
-/** The stage a module script runs; loop-c-live.ts is two stages, split by LOOP_C_PART. */
-export function stageForScript(root: string, script: string, env: Readonly<Record<string, string | undefined>>): StageDef | undefined {
+/** True when `args` holds `want` as one run of consecutive tokens. */
+const holdsRun = (args: readonly string[], want: readonly string[]) =>
+    want.length === 0 || args.some((_, i) => want.every((w, k) => args[i + k] === w));
+
+/**
+ * The stage a module script runs. loop-c-live.ts is two stages, split by LOOP_C_PART; plan-row-live.ts is one stage for
+ * each planner row (plan-stages.ts), split by its `--row <id>` arguments. With several stages for one script, the
+ * stage is the one whose extraEnv entries are all in `env` and whose args are in `argv`.
+ */
+export function stageForScript(
+    root: string, script: string, env: Readonly<Record<string, string | undefined>>, argv: readonly string[] = [],
+    tables: readonly (readonly StageDef[])[] = [STAGES],
+): StageDef | undefined {
     const rel = relative(root, resolve(root, script)).replace(/\\/g, '/');
-    const matches = STAGES.filter(s => s.script === rel);
-    if (matches.length <= 1) return matches[0];
-    return matches.find(s => s.extraEnv?.LOOP_C_PART === env.LOOP_C_PART);
+    const matches = tables.flat().filter(s => s.script === rel);
+    if (matches.length <= 1 && !matches[0]?.args?.length) return matches[0];
+    return matches.find(s => Object.entries(s.extraEnv ?? {}).every(([k, v]) => env[k] === v) && holdsRun(argv, s.args ?? []));
 }
 
 export interface StageState {
@@ -71,6 +92,10 @@ export interface StageState {
     completedQuests: number;
     skills: Record<string, number>;
     source: 'STAGE_STATE' | 'CHECKPOINT';
+    /** Journal names of the complete quests (STAGE_STATE of run-module.ts). */
+    quests?: string[];
+    /** Item name to count over the pack, the worn items and the last observed bank (STAGE_STATE of run-module.ts). */
+    items?: Record<string, number>;
 }
 
 /**
@@ -84,8 +109,13 @@ export function parseStageState(logText: string): StageState | undefined {
         const st = /^STAGE_STATE\s+(\{.*\})$/.exec(line);
         if (st) {
             try {
-                const j = JSON.parse(st[1]!) as { qp?: number; completedQuests?: number; skills?: Record<string, number> };
-                found = { qp: j.qp ?? 0, completedQuests: j.completedQuests ?? 0, skills: j.skills ?? {}, source: 'STAGE_STATE' };
+                const j = JSON.parse(st[1]!) as {
+                    qp?: number; completedQuests?: number; skills?: Record<string, number>; quests?: string[]; items?: Record<string, number>;
+                };
+                found = {
+                    qp: j.qp ?? 0, completedQuests: j.completedQuests ?? 0, skills: j.skills ?? {}, source: 'STAGE_STATE',
+                    ...(Array.isArray(j.quests) ? { quests: j.quests } : {}), ...(j.items ? { items: j.items } : {}),
+                };
             } catch { /* a truncated line is not evidence */ }
             continue;
         }
@@ -111,11 +141,24 @@ export interface StageEvaluation {
 export function evaluateStage(stage: StageDef, state: StageState | undefined): StageEvaluation {
     if (!state) return { pass: false, missing: ['no STAGE_STATE or CHECKPOINT line'] };
     const missing: string[] = [];
-    const { qpAtLeast, skillsAt99 } = stage.outputs;
+    const { qpAtLeast, skillsAt99, questsComplete, levelsAtLeast, itemsHeld } = stage.outputs;
     if (qpAtLeast !== undefined && state.qp < qpAtLeast) missing.push(`qp ${state.qp} < ${qpAtLeast}`);
     for (const skill of skillsAt99 ?? []) {
         const xp = state.skills[skill] ?? 0;
         if (xp < XP_99) missing.push(`${skill} ${xp} < ${XP_99}`);
+    }
+    for (const [skill, level] of Object.entries(levelsAtLeast ?? {})) {
+        const xp = state.skills[skill] ?? 0;
+        if (xp < xpForLevel(level)) missing.push(`${skill} ${xp} < ${xpForLevel(level)} (level ${level})`);
+    }
+    if (questsComplete?.length) {
+        // Only STAGE_STATE names the quests; a state without them cannot show the quests done.
+        const done = new Set((state.quests ?? []).map(q => q.toLowerCase()));
+        for (const quest of questsComplete) if (!done.has(quest.toLowerCase())) missing.push(`quest ${quest} not complete`);
+    }
+    if (itemsHeld?.length) {
+        const held = new Set(Object.entries(state.items ?? {}).filter(([, n]) => n > 0).map(([name]) => name.toLowerCase()));
+        for (const item of itemsHeld) if (!held.has(item.toLowerCase())) missing.push(`item ${item} not held`);
     }
     return { pass: missing.length === 0, missing };
 }

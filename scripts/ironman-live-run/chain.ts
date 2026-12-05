@@ -4,36 +4,41 @@
 // A stage that failed before play started (live-runner exit EXIT_TRANSIENT: a claim or network error) is retried with
 // --resume, at most MAX_TRIES times per stage. Any other failure ends the chain: trace it and prove the repair on
 // practice before the next live start.
-// The next stage is the first one without a passing receipt for the account (stage-receipt.ts). Extra arguments, such
-// as --accept-legacy-state, go to live-runner.ts.
+// The next stage is the first one without a passing receipt for the account (stage-receipt.ts) in the stage table that
+// --plan names (plan-stages.ts: guide, the default, or optimized). --account and --alt name the pair (default IrnBru and
+// Mightyrod). Other arguments, such as --accept-legacy-state and --plan, go to live-runner.ts.
 import { appendFileSync, existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { EXIT_TRANSIENT, STAGES, loadKeyedState, resumeIndex } from './stage-receipt';
+import { parseStagePlan, stageTable } from './plan-stages';
+import { EXIT_TRANSIENT, loadKeyedState, resumeIndex } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 const DIR = join(ROOT, '.practice', 'ironman-live-run');
-const ACCOUNT = 'IrnBru';
-const ALT = 'Mightyrod';
+const ARGV = process.argv.slice(2);
+const pairFlag = (name: string) => { const i = ARGV.indexOf(name); return i >= 0 ? ARGV[i + 1] : undefined; };
+const ACCOUNT = pairFlag('--account') ?? 'IrnBru';
+const ALT = pairFlag('--alt') ?? 'Mightyrod';
 const STOP = join(ROOT, '.practice', `stop-${ACCOUNT}`);
 const HELD = join(DIR, `stop-${ACCOUNT}.held`);
 const LOG = join(DIR, 'logs', 'chain.log');
 const MAX_TRIES = 6;
 const OTHER_STOPS = ['stop-all', 'stop-swarm', 'stop-ironman-chain'];
-const EXTRA_ARGS = process.argv.slice(2);
+const EXTRA_ARGS = ARGV.filter((a, i) => !['--account', '--alt'].includes(a) && !['--account', '--alt'].includes(ARGV[i - 1] ?? ''));
 const ACCEPT_LEGACY = EXTRA_ARGS.includes('--accept-legacy-state');
+const STAGE_LIST = stageTable(parseStagePlan(EXTRA_ARGS));
 
 mkdirSync(join(DIR, 'logs'), { recursive: true });
 const log = (m: string) => { const l = `[chain ${new Date().toISOString()}] ${m}`; console.log(l); appendFileSync(LOG, l + '\n'); };
 const nextStage = (): string | null => {
     const { state } = loadKeyedState(DIR, ACCOUNT, ALT, ACCEPT_LEGACY);
-    const idx = resumeIndex(STAGES, state, ACCOUNT, ALT);
-    return idx < 0 ? null : STAGES[idx]!.id;
+    const idx = resumeIndex(STAGE_LIST, state, ACCOUNT, ALT);
+    return idx < 0 ? null : STAGE_LIST[idx]!.id;
 };
 
 if (existsSync(STOP)) { renameSync(STOP, HELD); log(`lifted ${STOP} -> ${HELD}`); }
 const restore = () => {
-    if (existsSync(HELD) && !existsSync(STOP)) { renameSync(HELD, STOP); log('restored stop-IrnBru'); }
-    else if (!existsSync(STOP)) { writeFileSync(STOP, 'owner hold: IrnBru is an ironman and stands alone at Varrock East bank; keep it out of fleet work (not part of the muster release)'); log('wrote stop-IrnBru'); }
+    if (existsSync(HELD) && !existsSync(STOP)) { renameSync(HELD, STOP); log(`restored stop-${ACCOUNT}`); }
+    else if (!existsSync(STOP)) { writeFileSync(STOP, `owner hold: ${ACCOUNT} is an ironman and plays alone; keep it out of fleet work (not part of the muster release)`); log(`wrote stop-${ACCOUNT}`); }
 };
 process.on('exit', restore);
 process.on('SIGINT', () => process.exit(130));

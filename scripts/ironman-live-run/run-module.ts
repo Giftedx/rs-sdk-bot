@@ -7,6 +7,8 @@ import { pathToFileURL } from 'node:url';
 import type { OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import type { OpenQuestOpts, QuestCtx, RunnerContext } from '../ironman-live-test/runner';
+import { statusFileFor } from './plan-row-live';
+import { allStageTables } from './plan-stages';
 import { buildReceipt, sourceRevision, stageForScript, type StageState } from './stage-receipt';
 
 const SKILL_NAMES = [
@@ -210,10 +212,37 @@ const trackedOpenQuest = async (opts: OpenQuestOpts = {}): Promise<QuestCtx> => 
  * The account's state at the end of the stage and its receipt (stage-receipt.ts). A stage whose outputs are not met
  * fails here, so a zero exit code always means the receipt passed.
  */
+/**
+ * Item name to count over the pack, the worn items and the bank. The bank is this session's own observation, or else
+ * the last one the account's status file keeps across logins (packages/core/src/status.ts), so a short final login
+ * that never opens the bank still reports the banked items.
+ */
+function heldItems(session: Session): Record<string, number> {
+    const items: Record<string, number> = {};
+    const add = (rows: unknown) => {
+        for (const i of Array.isArray(rows) ? rows : []) {
+            const r = i as { name?: unknown; count?: unknown } | null;
+            if (r && typeof r.name === 'string' && typeof r.count === 'number' && r.count > 0) items[r.name] = (items[r.name] ?? 0) + r.count;
+        }
+    };
+    const st = session.sdk.getState() as { inventory?: unknown; equipment?: unknown } | null;
+    add(st?.inventory);
+    add(st?.equipment);
+    const own = (session as { bankObservation?: () => { items: unknown } | null }).bankObservation?.();
+    if (own) add(own.items);
+    else {
+        try {
+            const row = JSON.parse(readFileSync(statusFileFor(session.name), 'utf8')) as { name?: string; bank?: unknown };
+            if (row.name?.toLowerCase() === session.name.toLowerCase()) add(row.bank);
+        } catch { /* no bank observation: the bank adds nothing */ }
+    }
+    return items;
+}
+
 function stageReceipt(): void {
-    const stage = stageForScript(ROOT, scriptArg!, process.env);
+    const stage = stageForScript(ROOT, scriptArg!, process.env, args, allStageTables());
     if (!stage) {
-        console.log(`STAGE_RECEIPT_SKIPPED ${JSON.stringify({ script: scriptArg, reason: 'not a stage in stage-receipt.ts STAGES' })}`);
+        console.log(`STAGE_RECEIPT_SKIPPED ${JSON.stringify({ script: scriptArg, reason: 'not a stage in stage-receipt.ts STAGES or plan-stages.ts' })}`);
         return;
     }
     const q = mainQuest;
@@ -225,8 +254,9 @@ function stageReceipt(): void {
         // sumQp reads only the session's quest journal, so a stage that opened no quest (all its quests done) still
         // reports its quest points.
         const quests = helpers.sumQp(q ?? ({ s: session } as QuestCtx));
-        state = { qp: quests.qp, completedQuests: quests.completed.length, skills, source: 'STAGE_STATE' };
-        console.log(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, qp: state.qp, completedQuests: state.completedQuests, skills })}`);
+        const items = heldItems(session);
+        state = { qp: quests.qp, completedQuests: quests.completed.length, skills, source: 'STAGE_STATE', quests: quests.completed, items };
+        console.log(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, qp: state.qp, completedQuests: state.completedQuests, skills, quests: quests.completed, items })}`);
     }
     const receipt = buildReceipt({
         stage, account, alt: alt ?? null, source: sourceRevision(ROOT), release: process.env.WORKER_RELEASE, exitCode: 0, state,
