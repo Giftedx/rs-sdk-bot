@@ -43,6 +43,9 @@ const WINCH = { id: 2667, x: 3279, z: 3017 };
 const UP_BARREL = { id: 2680, x: 3278, z: 3017 };
 const CART = { id: 2682, x: 3287, z: 3023 };
 const ANA = { x: 3302, z: 9466 };
+// Each mine cart rolls stat_random(agility, 100, 250) and costs 2 Hitpoints on a fail (quest_desertrescue.rs2:820-824):
+// 101 of 256 at Agility 1, so 5 tries failed 1 cart in 12 (hosted run 47500416878, seed 7). 12 tries leave 1 in 400.
+const CART_TRIES = 12;
 
 const FROM = process.env.TT_FROM ?? 'start';
 const STAGES = ['start', 'shabim', 'ana'];
@@ -331,7 +334,7 @@ try {
         // 14. An empty barrel by the lower cart; the cart to Ana's side (18, quest_desertrescue.rs2:741-778,808-835).
         await q.walk('to barrels', [{ x: 3302, z: 9418, tol: 1 }]);
         await locTalk('empty barrel', () => { const b = q.findLoc((l: any) => l.id === 2681 && Math.abs(l.x - 3303) <= 3 && Math.abs(l.z - 9417) <= 3) ?? LOW_BARREL; return q.opLoc(b, q.opIndex(b, /search|take/i) === 1 ? 2 : q.opIndex(b, /search|take/i)); }, [/yeah, cool/i], () => q.has(ITEM.barrel));
-        await locTalk('low cart', () => { const c = loc(LOW_CART); return q.opLoc(c, q.opIndex(c, /search/i) === 1 ? 2 : q.opIndex(c, /search/i)); }, [/yes, of course/i], () => z() >= 9428 && x() >= 3310, 5, 40, true);
+        await locTalk('low cart', () => { const c = loc(LOW_CART); return q.opLoc(c, q.opIndex(c, /search/i) === 1 ? 2 : q.opIndex(c, /search/i)); }, [/yes, of course/i], () => z() >= 9428 && x() >= 3310, CART_TRIES, 40, true);
         q.milestone(18);
         // 15. The barrel on Ana: [opnpcu,ana] opens chatnpc before inv_add(thanainabarrel) (ana.rs2:75-87).
         await q.walk('to ana', [{ x: ANA.x, z: ANA.z - 1, tol: 3 }]);
@@ -349,7 +352,7 @@ try {
         // 16. Ana in the cart (20); the cart back; the barrel by the lower cart (21).
         await q.walk('to ana cart', [{ x: 3319, z: 9431, tol: 1 }]);
         await q.step('ana in cart', () => q.useOnLoc(ITEM.ana, loc(ANA_CART)), () => !q.has(ITEM.ana), 12, 3);
-        await locTalk('cart back', () => { const c = loc(ANA_CART); return q.opLoc(c, q.opIndex(c, /search/i) === 1 ? 2 : q.opIndex(c, /search/i)); }, [/yes, of course/i], () => z() <= 9420, 5, 40, true);
+        await locTalk('cart back', () => { const c = loc(ANA_CART); return q.opLoc(c, q.opIndex(c, /search/i) === 1 ? 2 : q.opIndex(c, /search/i)); }, [/yes, of course/i], () => z() <= 9420, CART_TRIES, 40, true);
         await locTalk('ana barrel 2', () => { const b = q.findLoc((l: any) => l.id === 2681 && Math.abs(l.x - 3303) <= 3 && Math.abs(l.z - 9417) <= 3) ?? LOW_BARREL; return q.opLoc(b, q.opIndex(b, /search|take/i) === 1 ? 2 : q.opIndex(b, /search|take/i)); }, [], () => q.has(ITEM.ana));
         q.milestone(21);
         // 17. The barrel on the lift; the guard helps (22, camp_guard.rs2:177-206).
