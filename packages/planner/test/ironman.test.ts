@@ -5,7 +5,7 @@ import { xpForLevel } from '../src/curve';
 import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
 import { parseCliMode } from '../src/ironman-cli';
 import {
-    auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
+    auditBoardRules, gateChain, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
     projectedBoardRank, rankOptimizationLevers, regionTravel, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible,
     validateIronmanActivities,
     type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
@@ -13,7 +13,7 @@ import {
 
 const FROZEN_HISCORES = join(import.meta.dir, 'fixtures', 'hiscores-frozen.json');
 // One optimizer run per mode shared by every test that reads the optimized schedule. The optimizer searches 2 seeds x 2
-// block sizes and the slid ungated seed, then 48 kicks; a busy host needs the headroom.
+// block sizes and the slid ungated seed, each with chain moves, then 48 kicks; a busy host needs the headroom.
 const OPTIMIZER_TIMEOUT_MS = 120_000;
 const optimizedByMode = new Map<'floor' | 'realistic', IronmanScheduleResult>();
 function optimizedFrozen(mode: 'floor' | 'realistic'): IronmanScheduleResult {
@@ -50,8 +50,8 @@ test('ironman-boards.json sums to exact 145 QP and reaches 19x99 in both static 
             expect(opt.skillsXp[sk]).toBeGreaterThanOrEqual(XP99);
         }
 
-        // The objective is the 21-board tick sum (owner decision). Ranks are reported, not optimized: the sum-best order
-        // can hold fewer top-21 boards than the guide (frozen realistic: 2 against 3, rank sum 431 against 430).
+        // The objective is the rank sum over the 21 boards, then the board tick sum (compareSchedule, owner decision).
+        // The optimized order also beats the guide on the tick sums.
         expect(opt.boardTickSum).toBeLessThan(guide.boardTickSum);
         expect(opt.skillTickSum).toBeLessThan(guide.skillTickSum);
     }
@@ -353,11 +353,12 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(Math.round(937.5 / (2 * (1585 / 249 + 398 / 75) + 217 / 125) * 100) / 100).toBe(37.38);
     // Walks Ardougne -> Draynor -> Al Kharid -> Varrock west.
     expect(byId.get('smith-iron-furnace')?.setupTicks).toMatchObject({ floor: 232 + 132 + 150, realistic: 234 + 204 + 152, evidence: 'MEASURED' });
-    // Yanille chaos druid herbs (38.1-39.5 t a herb) + mixing (1.22 eye, 1.26 snape, 1.59 scale potions) + snape grass
-    // (22.6 t) and blue dragon scales (30.7-31.5 t) on their shares: 1,005.3 XP a herb over 44.3-45.7 ticks. Bought once:
-    // the lockpick (699-972 t), 187 vials (447-486 t) and 115 eyes of newt (1,345-1,414 t).
-    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 22.7, realistic: 22.0, evidence: 'MEASURED' });
-    expect(byId.get('herb-druids')?.setupTicks).toMatchObject({ floor: 699 + 447 + 1345, realistic: 972 + 486 + 1414, evidence: 'MEASURED' });
+    // Yanille chaos druid herbs (38.1-39.5 t a herb) with no shop supply (the live vial and eye of newt shelves are empty):
+    // the druids' own vials (10 of 128 kills, 0.176 a herb) go to the scale and snape potions, every other herb is
+    // identified only: 649.6 XP a herb over 43.8-45.2 ticks. Setup is the lockpick alone (699-972 t).
+    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 14.8, realistic: 14.4, evidence: 'MEASURED' });
+    expect(byId.get('herb-druids')?.setupTicks).toMatchObject({ floor: 699, realistic: 972, evidence: 'MEASURED' });
+    expect(byId.get('herb-druids')?.coins).toBeUndefined();
     // Curse with the staff of earth on own body and water runes (tools/measure/ironman-own-runes.ts).
     expect(byId.get('magic-66-curse')?.train?.xpPerTick).toMatchObject({ floor: 25.08, realistic: 21.11, evidence: 'MEASURED' });
     // magic-curse-99 splashes every Curse in an iron set with blue d'hide vambraces (extra:magic-curse-splash-iron-staff-vambs).
@@ -394,7 +395,7 @@ test('strict Magic and Smithing rows buy no runes: other bot farms empty the run
 test('strict proofs: only steps a strict route chain ran from a new account count as strict', () => {
     const activities = loadIronmanActivities();
     const strict = activities.filter(a => a.strict).map(a => a.id).sort();
-    expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'restless-ghost', 'sheep-shearer', 'witchs-potion']);
+    expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'qp-free-early', 'restless-ghost', 'sheep-shearer', 'witchs-potion']);
     for (const a of activities.filter(x => x.strict)) {
         // The realistic row is never faster than the slowest strict seed.
         expect(a.ticks!.realistic).toBeGreaterThanOrEqual(Math.max(...a.strict!.ticks));
@@ -409,6 +410,10 @@ test('strict proofs: only steps a strict route chain ran from a new account coun
     expect(() => validateIronmanActivities([{ ...base, id: 'x', evidence: 'ESTIMATE', strict: { segment: 'r 01-x', run: '1', ticks: [1, 1, 1] } }]))
         .toThrow(/strict proof but evidence ESTIMATE/);
     expect(() => validateIronmanActivities([{ ...base, id: 'x', evidence: 'MEASURED', strict: { segment: 'r 01-x', run: '1', ticks: [1, 1] as unknown as [number, number, number] } }]))
+        .toThrow(/invalid strict proof/);
+    // A lump row's proof may name a span of segments.
+    expect(() => validateIronmanActivities([{ ...base, id: 'x', evidence: 'MEASURED', strict: { segment: 'r 03-a..08-b', run: '1', ticks: [1, 1, 1] } }])).not.toThrow();
+    expect(() => validateIronmanActivities([{ ...base, id: 'x', evidence: 'MEASURED', strict: { segment: 'r 03-a..b', run: '1', ticks: [1, 1, 1] } }]))
         .toThrow(/invalid strict proof/);
 }, OPTIMIZER_TIMEOUT_MS);
 
@@ -524,4 +529,22 @@ test('a walk counts on a quest shortcut only once its quest is done', () => {
     expect(none).toBeGreaterThan(all * 2);
     // A later quest done out of order does not open the earlier levels' shortcuts.
     expect(regionTravelTicks('al-kharid', 'catherby', 'realistic', new Set(['grand-tree']))).toBe(none);
+});
+
+test('gateChain: the rows a level gate rests on stop where the skill reaches the gate level', () => {
+    // tgv needs Prayer 43 (from ghost) and Magic 35 (from imp, which needs Attack 83 from water, which needs Prayer 43).
+    // `extra` gives Prayer after Prayer is 43, so tgv does not rest on it; `filler` gives no XP.
+    const row = (id: string, minLevel?: IronmanActivity['minLevel'], requires?: string[]) =>
+        ({ id, guideOrder: 0, kind: 'quest', minLevel, requires }) as IronmanActivity;
+    const rows = [row('filler'), row('ghost'), row('water', { prayer: 43 }), row('imp', { attack: 83 }), row('extra'),
+        row('tgv', { prayer: 43, magic: 35 }), row('after', undefined, ['tgv'])];
+    const byId = new Map(rows.map(r => [r.id, r]));
+    const order = rows.map(r => r.id);
+    const gained = new Map<string, Partial<Record<(typeof SKILLS)[number], number>>>([
+        ['ghost', { prayer: xpForLevel(43) }], ['water', { attack: xpForLevel(83) }],
+        ['imp', { magic: xpForLevel(35) }], ['extra', { prayer: 100 }], ['tgv', { attack: 10 }],
+    ]);
+    expect([...gateChain('tgv', order, byId, gained, 'up')].sort()).toEqual(['ghost', 'imp', 'water']);
+    expect([...gateChain('ghost', order, byId, gained, 'down')].sort()).toEqual(['after', 'imp', 'tgv', 'water']);
+    expect([...gateChain('extra', order, byId, gained, 'down')]).toEqual([]);
 });

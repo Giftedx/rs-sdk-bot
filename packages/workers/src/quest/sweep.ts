@@ -1006,7 +1006,19 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             console.log(
                 `QUEST_SWEEP_KIT ${JSON.stringify({ kit, mkit, bows: seen(BOWS), arrows: seen(ARROWS), bank: rows().length, pack: pack().length, worn: worn().length, ranged: skill('Ranged'), magic: skill('Magic'), attack: skill('Attack'), strength: skill('Strength') })}`,
             );
-            const gather = questGatherPlan(quest, p.missing, here(), sellerAt, undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, mkit ? skill('Magic') : 1, skill('Strength'));
+            const gatherWith = (magic: number) => questGatherPlan(quest, p.missing, here(), sellerAt, undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'));
+            let gather = gatherWith(mkit ? skill('Magic') : 1);
+            // Kills take melee when the strike's runes would cost more coins than the account owns: Fire Strike for Demon
+            // Slayer's 25 chicken bones asked 4,220 coins of runes of a strict account holding 621.
+            if (mkit && gather.gathers.some((g) => g.kit === 'magic')) {
+                const casts = gather.gathers.filter((g) => g.kit === 'magic').reduce((n, g) => n + castsFor(g.id, g.count, mkit.maxhit), 0);
+                const cost = Object.entries(mkit.runes).reduce((n, [id, per]) => n + Math.max(0, per * casts - countItems(owned, Number(id))) * (catalogItem(Number(id))?.cost ?? 0), 0);
+                const melee = gatherWith(1);
+                if (cost > countItems(owned, COINS) && melee.gathers.every((g) => g.how !== 'kill' || g.kit === undefined)) {
+                    console.log(`QUEST_SWEEP_KILL_MELEE ${JSON.stringify({ casts, runeCost: cost, coins: countItems(owned, COINS) })}`);
+                    gather = melee;
+                }
+            }
             const questArrows = kit && skill('Ranged') > skill('Attack') ? QUEST_ARROWS[quest] ?? 0 : 0;
             if (kit && (gather.gathers.some((g) => g.kit === 'ranged') || questArrows)) {
                 gather.tools.push(
@@ -1050,6 +1062,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 return fail('missing ' + shop.unsold.map((i) => `${i.id}:${i.count}`).join(',') + (shop.buys.length ? ' (unsold; others in shops)' : ''));
             }
             const sweepAcct = accountOf(s);
+            const shopMargin = shop.coins - shop.floor;
             shop.coins +=
                 gather.coins +
                 (heckelDust ? HECKEL_DUST.coins : 0) +
@@ -1076,11 +1089,17 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             shop.coins += hubShop.extraCoins;
             if (shop.coins) {
                 const plannedCoins = p.withdraw.find((w) => w.id === COINS)?.count ?? 0;
-                const take = shopCoinTake(shop.coins, countItems(pack(), COINS), plannedCoins, need.get(COINS) ?? 0);
+                let take = shopCoinTake(shop.coins, countItems(pack(), COINS), plannedCoins, need.get(COINS) ?? 0);
+                // Short of the margin but not of the items' values, the sweep takes every coin it owns: a strict account
+                // with 748 coins held 98 short of the margin for Prince Ali's 45 fire runes (hosted run 47440606696, seed 9),
+                // and a full shop sells at the value or a little above it.
+                const floorTake = shopCoinTake(shop.coins - shopMargin, countItems(pack(), COINS), plannedCoins, need.get(COINS) ?? 0);
+                if (countItems(rows(), COINS) < take + plannedCoins && countItems(rows(), COINS) >= floorTake + plannedCoins) take = countItems(rows(), COINS) - plannedCoins;
                 if (countItems(rows(), COINS) < take + plannedCoins) {
+                    console.log(`QUEST_SWEEP_SHOP_SHORT ${JSON.stringify({ buys: shop.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc, tile: b.tile })), coins: shop.coins, gatherCoins: gather.coins, hubExtra: hubShop.extraCoins })}`);
                     await s.bot.closeBank();
                     return fail(
-                        `missing ${COINS}:${take} to buy ${[...shop.buys.map((b) => b.id), ...(heckelDust ? [1975] : [])].join(',')}` +
+                        `missing ${COINS}:${take} to buy ${[...shop.buys.map((b) => b.id), ...(heckelDust ? [1975] : [])].join(',')} (pack ${countItems(pack(), COINS)}, bank ${countItems(rows(), COINS)}, planned ${plannedCoins}, shop ${shop.coins})` +
                             (shop.buys.some((b) => wornKit.wear.some((i) => i.required && i.id === b.id)) ? ' (required worn kit unavailable)' : ''),
                     );
                 }

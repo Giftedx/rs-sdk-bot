@@ -1353,7 +1353,8 @@ and supplies 369,661 XP (planner `--json`, `xpGained`). XP numbers below are the
 
 **Claim:** a `randomherb` herb is worth 146.4 Herblore XP identified, 459 XP with the two eye-of-newt potions (Attack,
 Super attack), and 1,005 XP with snape grass and blue dragon scales as well (Prayer and Fishing potions, Weapon poison
-and Antifire). Every secondary in that set pays at the rates below; unicorn horns and limpwurt roots do not.
+and Antifire), given a vial of water for each potion. Every secondary in that set pays at the rates below; unicorn
+horns and limpwurt roots do not. The strict row has no shop vials or eyes, so it reaches 649.6 XP a herb (below).
 **Conditions:** the herb mix of `randomherb` (`drop tables/scripts/shared_droptables.rs2:2-34`: guam 32, marrentill 24,
 tarromin 18, harralander 14, ranarr 11, irit 8, avantoe 6, kwuarm 5, cadantine 4, lantadyme 3, dwarf weed 3 of 128).
 The row starts at about Herblore 91, above every potion level (`brew_potion.struct`: Ranging 72 is the highest used).
@@ -1383,17 +1384,21 @@ guam or irit, 54 vials of water, 54 eyes of newt), `extra:brew-prayer-snape` (54
 47446736103); scales 27 in 43 (run 47446061229).
 **Gap:** none for the row's potions.
 
-### Vials and eyes of newt bought once
+### No shop supply: vials of water come from the druids
 
-**Claim:** the row's 187 vials of water cost 447-486 ticks and its 115 eyes of newt 1,345-1,414 ticks, bought once
-and banked; the bank is shared, so the Yanille loop takes them from the Yanille booth.
-**Conditions:** hosted lockstep, seeds 7, 8, 9, `aio-market.ts shop-buy`: `extra:vials-aemad-140` (profile `ardy`,
-Aemad's East Ardougne store, `adventurershop` 500 stock, from the Ardougne south bank) and `extra:eyes-jatix-115`
-(profile `taverley`, Jatix's shop, `herbloreshop` 800 stock, from the Falador west bank).
-**Evidence:** 140 vials in 340, 364 and 335 ticks for 660-662 coins, 7 bank trips; 115 eyes in 1,369, 1,345 and
-1,414 ticks for 670-687 coins, 6 bank trips (hosted run 47446061229). Eyes cost more because Jatix's shop is about 80
-tiles from the bank and an eye takes a pack slot.
-**Gap:** Betty's Port Sarim shop (`magicshop`, 300 eyes) is not measured.
+**Claim:** the strict row buys no vials of water and no eyes of newt, because the bot-only live world empties those
+shelves. The chaos druids drop 0.176 vials of water a herb, which covers the lantadyme, kwuarm and avantoe potions and
+77% of the ranarr ones; every other herb is identified only. That makes a herb worth 649.6 Herblore XP, and the row
+14.8 / 14.4 XP a tick.
+**Conditions:** the live shop shelf records the fleet writes on each shop visit (`.practice/live/shop-shelves/`,
+`packages/core/src/shop-shelf.ts`); a chaos druid drops a vial of water in 10 of 128 kills (`chaos_druid.rs2`) and
+0.445 herbs a kill; the fighter loots the vials (`melee-gather.ts` druid `drops`).
+**Evidence:** live shelves: Aemad's `adventurershop` 0 vials of water (2026-11-29T08:12Z), Jatix's `herbloreshop` 0
+eyes of newt (2026-12-02T20:55Z). With full shelves on a clean bench server, `extra:vials-aemad-140` buys 140 vials in
+335-364 ticks and `extra:eyes-jatix-115` 115 eyes in 1,345-1,414 ticks (hosted run 47446061229); those cases measure a
+full shelf, which the live world does not keep.
+**Gap:** Betty's Port Sarim `magicshop` read 300 eyes once (2026-12-02T05:43Z); one reading does not show a shelf the
+plan can count on.
 
 ### Secondaries priced in ticks a unit
 

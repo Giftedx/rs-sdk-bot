@@ -79,9 +79,10 @@
       "place": "varrock",
       "qp": 17,
       "lump": true,
-      "ticks": { "floor": 2903, "realistic": 2988 },
-      "evidence": "ESTIMATE",
-      "source": "research/quest-points-board.md quest benches from presets with every skill 99 (a lower bound for strict): Romeo & Juliet 307-314t, Arrav 234-237t (a gang pair), Ernest 410-414t, Demon Slayer 877-899t, Prince Ali 607-638t, Clock Tower 468-486t; sum 2,903 best / 2,988 worst. Strict item gathering is not measured.",
+      "ticks": { "floor": 7427, "realistic": 7586 },
+      "evidence": "MEASURED",
+      "source": "ironman-qp-free-early hosted lockstep run 47456100719 from a new account after The Restless Ghost and Witch's Potion (research/quest-strict.md): Romeo & Juliet 472/470/469t, Shield of Arrav 230/230/228t (the Phoenix half from a co-op partner), Demon Slayer 2197/2120/2050t (25 bones from chickens, Fire Strike on Delrith), Ernest 677/677/676t, Prince Ali 2915/3138/3040t (wool shorn and spun, the jail shut on its guards), Clock Tower 948/951/964t; seeds 7, 8, 9 sum 7439/7586/7427t",
+      "strict": { "segment": "ironman-qp-free-early 03-rj..08-cog", "run": "47456100719", "ticks": [7439, 7586, 7427] },
       "coins": { "gain": 2100, "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600, quest_haunted 300, quest_prince 700, quest_cog 500" }
     },
     {
@@ -692,9 +693,9 @@
       "place": "draynor",
       "qp": 0,
       "minLevel": { "attack": 60, "strength": 60, "defence": 60, "hitpoints": 60 },
-      "ticks": { "floor": 3098, "realistic": 3123 },
+      "ticks": { "floor": 943, "realistic": 1033 },
       "evidence": "MEASURED",
-      "source": "fighter:wizard hosted run 47430501476 (aio-fighter wizard UNTIL_ITEM=water talisman, Attack, Strength, Defence and Hitpoints 60, rune scimitar, chainbody and legs, the talisman banked at Draynor): 31 kills in 2,251 ticks, 15 in 1,092 and 29 in 2,123 at seeds 7, 8, 9 (72.6-73.2 ticks a kill, the bank trip included). wizard.rs2 drops the water talisman on 3 of 128 kills: 42.67 kills expected, 3,098-3,123 ticks. Shops sell no talisman (knowledge/shops.json). The dark wizards of fire-talisman also drop it (dark_wizard.rs2, 2 of 128 bearded, 1 of 128 young), not counted."
+      "source": "fighter:wizard hosted run 47455728979 (aio-fighter wizard UNTIL_ITEM=water talisman, Attack, Strength, Defence and Hitpoints 60, rune scimitar, chainbody and legs, 20 lobsters a trip, the talisman banked at Draynor; the loop walks through the tower doors to the wizards inside): 38 kills in 920 ticks, 165 in 3,648 and 85 in 1,935 at seeds 7, 8, 9 (22.11-24.21 ticks a kill, the bank trips included). wizard.rs2 drops the water talisman on 3 of 128 kills: 42.67 kills expected, 943-1,033 ticks. Shops sell no talisman (knowledge/shops.json). The dark wizards of fire-talisman also drop it (dark_wizard.rs2, 2 of 128 bearded, 1 of 128 young), not counted."
     },
     {
       "id": "body-talisman",
@@ -943,22 +944,21 @@
     },
     {
       "id": "herb-druids",
-      "label": "Loop B: Yanille Dungeon Chaos Druids (Herbs, Lockpick Door) + Eye of Newt, Snape Grass, Blue Dragon Scales (Attack, Prayer, Super Attack, Fishing, Weapon Poison, Antifire) -> Herblore 99",
+      "label": "Loop B: Yanille Dungeon Chaos Druids (Herbs and Vials of Water, Lockpick Door) + Snape Grass, Blue Dragon Scales (Prayer, Fishing, Weapon Poison, Antifire) -> Herblore 99",
       "guideOrder": 51,
       "kind": "skill",
       "place": "yanille",
       "qp": 0,
       "requires": ["druidic-ritual", "ranged-dragons", "thieve-knights"],
       "minLevel": { "thieving": 82 },
-      "setupTicks": { "floor": 2491, "realistic": 2872, "evidence": "MEASURED", "source": "One-time buys, all banked (the bank is shared), hosted lockstep seeds 7/8/9: the lockpick for the Yanille room door (locked_door.dbrow loc_2559: Thieving 82, tool lockpick, not used up) from the Wilderness rogues, extra:lockpick-trip (run 47441160412) 699-972 t from the Edgeville bank and back; 187 vials of water from Aemad's East Ardougne store (adventurershop, 500 stock), extra:vials-aemad-140 (run 47446061229) 140 in 335-364 t = 2.39-2.60 t a vial = 447-486 t; 115 eyes of newt from Jatix in Taverley (herbloreshop, 800 stock), extra:eyes-jatix-115 (same run) 1,345-1,414 t. 699 + 447 + 1,345 = 2,491; 972 + 486 + 1,414 = 2,872." },
+      "setupTicks": { "floor": 699, "realistic": 972, "evidence": "MEASURED", "source": "The lockpick for the Yanille room door (locked_door.dbrow loc_2559: Thieving 82, tool lockpick, not used up) from the Wilderness rogues: extra:lockpick-trip (scripts/measure/lockpick-trip.ts, hosted run 47441160412, seeds 7/8/9) 972 / 865 / 699 t from the Edgeville bank and back. No shop supply: the live shelves read 0 vials of water at Aemad (adventurershop) and 0 eyes of newt at Jatix (herbloreshop) (.practice/live/shop-shelves), so the row buys nothing." },
       "train": {
         "skill": "herblore",
         "toLevel": 99,
-        "xpPerTick": { "floor": 22.7, "realistic": 22.0, "evidence": "MEASURED", "source": "Hosted lockstep seeds 7/8/9. Herbs: extra:druid-herbs-yanille (run 47433729220) 118/115/114 kills in 2,002 t from the Yanille bank, the room door picked each trip = 17.0-17.6 t a kill, 0.445 herbs a kill (chaos_druid.rs2) = 38.1-39.5 t a herb. With a second account at the site the two make 192-201 kills in 2,000 t (extra:druid-contest-yanille, run 47434170262), against 140-143 at Taverley (extra:druid-contest-taverley, same run); Taverley alone is 76-79 kills (extra:druid-herbs-taverley, run 47431898586). Mixing from unidentified herbs, bank trips included: eye of newt potions 54 in 66 t = 1.22 t (extra:brew-attack-grimy, extra:brew-super-attack-grimy, run 47421882423), snape grass potions 54 in 68 t = 1.26 t (extra:brew-prayer-snape, run 47446736103), weapon poison with the scales ground 27 in 43 t = 1.59 t (extra:brew-weapon-poison-scales, run 47446061229); identify-only herbs are charged 1.22 t. Secondaries: snape grass 27 in 609 t = 22.6 t a unit (extra:snape-spawns-27, run 47423361914) on ranarr (Prayer 875) and avantoe (Fishing 1,125); blue dragon scales 20 in 613-629 t = 30.7-31.5 t a unit (extra:taverley-scales-20, same run) on kwuarm (Weapon poison 1,375) and lantadyme (Antifire 1,575); eyes of newt and vials are bought once (setupTicks). Marrentill, tarromin, harralander, cadantine and dwarf weed are identified only: unicorn horns (90+ t) and limpwurt (about 116 t) do not pay, red spiders' eggs and wine of zamorak are not measured. 1,005.3 XP a herb (brew_potion.struct, herbs.obj, randomherb shares) / 44.3-45.7 t a herb = 22.7 / 22.0 Herblore XP/t; 368 herbs for 369,661 XP. Goutweed from the Eadgar storeroom crate was slower: 4 in 569 t (extra:goutweed-trip, run 47421882423) under the patrol guards' knock-outs. research/combat-measure.md 'Strict Herblore 99'." }
+        "xpPerTick": { "floor": 14.8, "realistic": 14.4, "evidence": "MEASURED", "source": "Hosted lockstep seeds 7/8/9. Herbs: extra:druid-herbs-yanille (run 47433729220) 118/115/114 kills in 2,002 t from the Yanille bank, the room door picked each trip = 17.0-17.6 t a kill, 0.445 herbs a kill (chaos_druid.rs2) = 38.1-39.5 t a herb. With a second account at the site the two make 192-201 kills in 2,000 t (extra:druid-contest-yanille, run 47434170262), against 140-143 at Taverley. Vials of water come only from the same kills: 10 of 128 kills (chaos_druid.rs2) = 0.176 vials a herb; the bot-only live world empties the vial and eye of newt shelves (live shelf records: Aemad 0 vials, Jatix 0 eyes), so no potion uses eye of newt and no vial is bought. The vials go to the potions with the most XP a vial: lantadyme and kwuarm with blue dragon scales (Antifire 1,575, Weapon poison 1,375), avantoe and ranarr with snape grass (Fishing 1,125, Prayer 875; the vials cover 77% of the ranarr); every other herb is identified only. Mixing, bank trips included: snape grass potions 54 in 68 t = 1.26 t (extra:brew-prayer-snape, run 47446736103), weapon poison with the scales ground 27 in 43 t = 1.59 t (extra:brew-weapon-poison-scales, run 47446061229), identify-only herbs charged 1.22 t (extra:brew-attack-grimy, run 47421882423). Secondaries: snape grass 27 in 609 t = 22.6 t a unit (extra:snape-spawns-27, run 47423361914); blue dragon scales 20 in 613-629 t = 30.7-31.5 t a unit (extra:taverley-scales-20, same run). 649.6 XP a herb (brew_potion.struct, herbs.obj, randomherb shares) / 43.8-45.2 t a herb = 14.8 / 14.4 Herblore XP/t; 570 herbs for 369,661 XP. research/combat-measure.md 'Strict Herblore 99'." }
       },
-      "coins": { "cost": 1600, "source": "Measured buys: 140 vials of water for 660-662 coins (extra:vials-aemad-140), 115 eyes of newt for 670-687 (extra:eyes-jatix-115); 187 vials at that rate plus the eyes, rounded up for the rising shop price" },
       "evidence": "MEASURED",
-      "source": "hosted runs 47433729220, 47434170262, 47441160412, 47446061229, 47446736103, 47421882423 and 47423361914, and the server drop and XP tables"
+      "source": "hosted runs 47433729220, 47434170262, 47441160412, 47446061229, 47446736103, 47421882423 and 47423361914, the server drop and XP tables, and the live shop shelf records"
     },
     {
       "id": "pray-finish",
