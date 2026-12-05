@@ -106,6 +106,7 @@ import {
     reservedEdible,
     returnToAmik,
     withFightMeals,
+    keepsFightMeal,
     withExitRunes,
     QUEST_EXIT_RUNES,
     scorpionAntipoisonNeeds,
@@ -1152,7 +1153,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele })}`);
             const tradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
             const hubIds = new Set<number>();
-            const keep = (id: number) => need.has(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable);
+            const keep = (id: number) => need.has(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable) || keepsFightMeal(fight, id);
             const journal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const leftover = (id: number) => journal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && tradeable(id) === false;
             const stays = staysCount(pack(), (id) => keep(id) && !leftover(id));

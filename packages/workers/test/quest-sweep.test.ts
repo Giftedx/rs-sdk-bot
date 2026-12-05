@@ -2695,13 +2695,16 @@ test('Ikov runs bare with excess food trimmed, and newly mapped quests enforce W
  expect(QUEST_FINDS.druidspirit).toEqual([2952]);
 });
 
-import {fightMeals,withFightMeals,fightMealsShort,prayerPotionDemand,QUEST_CASTS as CASTS,crossesWilderness} from '../src/quest/sweep';
+import {fightMeals,keepsFightMeal,withFightMeals,fightMealsShort,prayerPotionDemand,QUEST_CASTS as CASTS,crossesWilderness} from '../src/quest/sweep';
 test('a quest fight stages meals for the live account hitpoints, not the all-99 preset', () => {
  // Stirmypot: 31 hitpoints; the preset carried 2 lobsters and the sweep withdrew none.
  expect(fightMeals('biohazard',31)).toBe(6);
  expect(fightMeals('priestperil',18)).toBe(5);
  expect(fightMeals('imp',10)).toBe(0);
  expect(fightMeals('dragon',99)).toBe(7);
+ expect(keepsFightMeal(7,1891)).toBe(true);
+ expect(keepsFightMeal(0,1891)).toBe(false);
+ expect(keepsFightMeal(7,1907)).toBe(false);
  const food=withFightMeals(new Map([[379,2],[563,4],[555,4]]),'biohazard',31);
  expect(food.get(379)).toBe(6);
  expect(food.get(563)).toBe(4);

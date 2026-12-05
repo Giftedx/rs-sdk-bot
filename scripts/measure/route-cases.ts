@@ -284,11 +284,11 @@ const IRONMAN_BOARD_ORDER: Route = {
     },
     { ...strictSweep('merlin', 1_500_000), id: 'merlins-crystal', goal: "Merlin's Crystal complete solo: Excalibur for Holy Grail" },
     { ...strictSweep('grail', 1_500_000), id: 'holy-grail', goal: 'Holy Grail complete solo: Prayer and Defence' },
-    // Elvarg's breath gets past the anti-dragon shield and no shop counts: 8 cakes from the Ardougne baker's stalls are
-    // the fight's meals (QUEST_FIGHT_DAMAGE dragon).
+    // Elvarg's breath gets past the anti-dragon shield and no shop counts: 6 cakes from the Ardougne baker's stalls and
+    // the bread in the pack are the fight's meals (QUEST_FIGHT_DAMAGE dragon).
     {
-      id: 'dragon-slayer-food', script: 'scripts/route/stall-cakes.ts', args: ['8'],
-      pass: s => /^RESULT ok stall-cakes/m.test(s), timeoutMs: 900_000, goal: 'Eight cakes for the Elvarg fight',
+      id: 'dragon-slayer-food', script: 'scripts/route/stall-cakes.ts', args: ['6'],
+      pass: s => /^RESULT ok stall-cakes/m.test(s), timeoutMs: 1_200_000, goal: 'Six cakes for the Elvarg fight',
     },
     { ...strictSweep('dragon', 2_400_000), id: 'dragon-slayer', goal: 'Dragon Slayer complete solo: rune platebody and Strength and Defence' },
   ],
