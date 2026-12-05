@@ -125,6 +125,34 @@ try {
     const mineOut = async () => {
         await q.step('mine exit', () => q.opLoc(loc(MINE_OUT), 1), () => z() < 4000, 25, 4);
     };
+    // Rowdy Guards (desertrescue.npc:364-400, huntmode=cowardly, huntrange=1) attack a player within 1 tile; three
+    // wander 3 tiles from 3280,3026, 3287,3030 and 3296,3026 (m51_47.jm2), next to the path from the gate to the slave.
+    // Each swing closes the player's dialog (npc_combat_melee.rs2:36), so no talk ends while one fights. Its first
+    // swing sets %npc_attacking_uid (npc_combat.rs2:379), and the Attack op then starts the fight with no "Are you sure"
+    // box (camp_guard.rs2:82-86), whose yes would call the guards. The bot kills it unarmed; the prayer guard protects
+    // when no dialog is open.
+    const rowdy = (): any => (q.st()?.nearbyNpcs ?? []).find((n: any) => /^rowdy guard$/i.test(n.name) && n.distance <= 2 && n.hp !== 0 && n.targetIndex >= 32768);
+    const fightRowdy = async (label: string) => {
+        const foe = rowdy();
+        if (!foe) return;
+        console.log(`NOTE ${label}: Rowdy Guard ${foe.index} attacks at ${q.T()}`);
+        // The first click waits 4 ticks for the guard's first swing (a hunt targets the player before it).
+        for (let t = 0, last = 0; t < 160; t++) {
+            await q.guard(`${label} rowdy guard`);
+            if (q.dialogOpen()) {
+                const d: any = q.s.sdk.getDialog();
+                const no = (d?.options ?? []).find((o: any) => /no thanks, i've had second/i.test(o.text));
+                if (no) { console.log(`WARN ${label}: Rowdy Guard asked "are you sure"; declined`); await q.s.sdk.sendClickDialog(no.index); last = t; continue; }
+                await closeDlg();
+            }
+            const n = (q.st()?.nearbyNpcs ?? []).find((m: any) => m.index === foe.index);
+            if (!n || n.hp === 0) break;
+            const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
+            if (!engaged && t - last >= 4) { last = t; await q.attack(n); }
+            await q.waitTicks(1);
+        }
+        await q.waitTicks(1);
+    };
     const shabim = (label: string, pats: RegExp[], ok: () => boolean) => q.talk(label, /^al shabim$/i, pats, ok, SHABIM, 80);
 
     if (from('start')) {
@@ -168,9 +196,15 @@ try {
         q.milestone(5);
         // 4. A male slave on the surface: the lock (Thieving) sets 7; the trade swaps the worn desert clothes for his
         // (8, mining_slave.rs2:145-200).
-        await q.walk('to slave', [{ x: SLAVE.x - 1, z: SLAVE.z, tol: 1 }]);
-        await q.talk('slave', /^male slave$/i, [/i've just arrived/i, /oh yes, that sounds interesting/i, /what's that then/i, /i can try to undo them/i, /funny you should say that/i, /let's give it a go/i, /give it another go/i, /yes, i'll trade/i],
-            () => worn(ITEM.sShirt) && worn(ITEM.sRobe) && worn(ITEM.sBoots), SLAVE, 120);
+        // A Rowdy Guard that starts a fight ends the talk: the talk starts again after the fight.
+        const traded = () => worn(ITEM.sShirt) && worn(ITEM.sRobe) && worn(ITEM.sBoots);
+        for (let k = 0; k < 5 && !traded(); k++) {
+            if (rowdy()) await fightRowdy('slave');
+            await q.walk('to slave', [{ x: SLAVE.x - 1, z: SLAVE.z, tol: 1 }]);
+            await q.talk('slave', /^male slave$/i, [/i've just arrived/i, /oh yes, that sounds interesting/i, /what's that then/i, /i can try to undo them/i, /funny you should say that/i, /let's give it a go/i, /give it another go/i, /yes, i'll trade/i],
+                () => traded() || !!rowdy(), SLAVE, 120);
+        }
+        if (!traded()) await q.fail('slave trade');
         q.milestone(8);
         // 5. The mine doors (9); the mine guard by the caves names the pineapple (10, camp_guard.rs2:3-17,105-121; the
         // player must stand in 0_51_147_10_5..20_15).
