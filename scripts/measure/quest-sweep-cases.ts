@@ -311,6 +311,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 83, Hitpoints: 73, Defence: 1, Magic: 44, Mining: 64, Herblore: 28, Thieving: 99, Agility: 68, Prayer: 47, Smithing: 87, Crafting: 22 },
         equipment: [{ id: 1329, count: 1, slot: 3 }],
         inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => i.id !== 379), ...Array.from({ length: 8 }, () => ({ id: 1891, count: 1 }))] } },
+    // The same kit after Dragon Slayer (the planner's state then: Attack, Strength, Defence and Hitpoints 99, Prayer 81,
+    // Magic 87, Agility 82), with the anti-dragon shield Dragon Slayer gives. At Defence 1 the ogres took all the food
+    // at every seed (hosted runs 47459815738, 47460121264, 47460491579).
+    { key: 'extra:watchtower-strict-after-dragon', script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['itwatchtower'], pass: ok, timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_itwatchtower!,
+        skills: { Attack: 99, Strength: 99, Hitpoints: 99, Defence: 99, Magic: 87, Mining: 64, Herblore: 28, Thieving: 99, Agility: 82, Prayer: 81, Smithing: 87, Crafting: 22 },
+        equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => i.id !== 379), ...Array.from({ length: 8 }, () => ({ id: 1891, count: 1 }))] } },
     { key: 'extra:direct-quest-cook', script: 'scripts/generated/quest-cook.ts', preset: 'quest_cook', scriptArgs: [], pass: s => ok(s) && s.includes('Cook flag=complete') },
     { key: 'extra:master-quest-cook', script: 'scripts/aio.ts', preset: 'quest_cook', scriptArgs: ['quester', 'sweep', 'cook'], pass: ok },
     { key: 'extra:quest-death-from-upstairs', script: 'scripts/aio-quester.ts', preset: 'quest_death', scriptArgs: ['death'], timeoutMs: 900_000,
