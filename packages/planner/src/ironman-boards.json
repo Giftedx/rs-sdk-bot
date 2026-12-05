@@ -378,13 +378,13 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 4,
-      "requires": ["druidic-ritual", "dorics-quest", "plague-city", "fight-arena", "tourist-trap"],
+      "requires": ["druidic-ritual", "dorics-quest", "plague-city", "fight-arena", "tourist-trap", "dragon-slayer"],
       "minLevel": { "magic": 14, "mining": 40, "herblore": 14, "thieving": 15, "agility": 25 },
       "xp": { "magic": 382500 },
       "lump": true,
-      "ticks": { "floor": 1977, "realistic": 2400 },
+      "ticks": { "floor": 2903, "realistic": 3168 },
       "evidence": "ESTIMATE",
-      "source": "research/quest-points-board.md Watchtower XL estimate + solo relic/skavid caves; the kit bench quester:quest:itwatchtower took 2009/2115/1977t (hosted runs 44865391541, 44865699954; haggis-boards.json), so the floor is its best seed",
+      "source": "Gated on Dragon Slayer: at the planner's earlier step (Defence 1, no armour, cakes at Fishing 1) the ogres around Gu'Tanoth, which attack any account up to combat 106, took all the food or killed the account at every seed in 4 script variants (extra:watchtower-strict-levels, hosted runs 47459490547, 47459815738, 47460121264, 47460491579). After Dragon Slayer (Defence 99, anti-dragon shield, mithril scimitar, cakes) the quest takes 1,935/1,978/1,999t from the kit (extra:watchtower-strict-after-dragon, run 47460749769). Kit, sources from the live strict run (.practice/ironman-live-run/sweep7-live.ts): the dusty key for the Taverley blue dragon's bones 342/363/347t (quester:mode:dusty-key, run 47461021279); a guam leaf from the Taverley chaos druids about 356t (a guam in 35/128 x 32/128 of kills, randomherb in shared_droptables.rs2; 81-85 kills in about 2,000t, extra:druid-herbs-taverley, run 47461021279); the gold bar is Goblin Diplomacy's reward. ESTIMATE, not measured: the blue dragon kill and the giant bats for the bat bones (150-250t) and the shop legs, Aemad's 2 ropes, candle and tinderbox in East Ardougne, a vial of water and a death rune (120-200t; the live run found the vial and death rune shops empty, research/quest-strict.md shop coin floor)",
       "coins": { "gain": 5000, "source": "server quest scripts inv_add(inv, coins, N): quest_itwatchtower 5,000" }
     },
     {
