@@ -7,7 +7,7 @@ import { questDefinitions } from '../../packages/core/src/quest-status';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed } from '../measure/ironman-plan-route';
-import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
+import { IRONMAN_PLAN_STAGES, ROUTES } from '../measure/route-cases';
 import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, type AccountView } from './plan-row-live';
 import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
 import { STAGES, XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
@@ -71,6 +71,20 @@ describe('the optimized-order stage plan', () => {
         }).map(s => s.args![1]);
         expect(thieving).toEqual(['thieve-knights']);
         expect((PLAN_ROWS['thieve-knights'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_LEVEL=99');
+    });
+
+    test("a live sweep row proved on route ironman-board-order runs with that segment's settings", () => {
+        const proved = Object.entries(PLAN_ROWS).filter(([, spec]) => 'steps' in spec && /^route ironman-board-order \d{2}-/.test(spec.evidence));
+        const sweeps = proved.filter(([, spec]) => 'steps' in spec && spec.steps.length === 1 && / sweep /.test(spec.steps[0]!.text));
+        expect(sweeps.map(([row]) => row).sort()).toEqual(['fight-arena', 'knights-sword', 'tourist-trap', 'tree-gnome-village', 'vampire-slayer', 'waterfall', 'witchs-house']);
+        for (const [row, spec] of sweeps) {
+            const live = parseStep((spec as { steps: { text: string }[] }).steps[0]!.text);
+            const seg = ROUTES['ironman-board-order']!.segments.find(s => s.id === row)!;
+            const route = parseStep(['scripts/aio-quester.ts', ...seg.args].join(' '));
+            expect([row, live.args]).toEqual([row, route.args]);
+            expect([row, live.env]).toEqual([row, route.env]);
+            expect(Object.keys(live.env)).toContain('QUEST_SWEEP_STRICT_SOURCES');
+        }
     });
 
     test('the gaps are named, and the practice route ends before the first one', () => {
@@ -174,6 +188,8 @@ describe('the row runner rules', () => {
 
     test('a coin cost farms only the shortfall, and only with Thieving at 99', () => {
         expect(coinFarmStep(0, view())).toBeNull();
+        // No status file yet: the balance is unknown, so the row's steps check their own coins.
+        expect(coinFarmStep(5, null)).toBeNull();
         expect(coinFarmStep(500, view({ coins: 600 }))).toBeNull();
         expect(coinFarmStep(500, view({ coins: 100 }))).toEqual({ error: 'row needs 400 more coins and Thieving is below 99' });
         const farm = coinFarmStep(6850, view({ coins: 850, skills: { Thieving: XP_99 } }));

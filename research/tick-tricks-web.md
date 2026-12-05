@@ -268,6 +268,7 @@ throughput per 3-tick cycle, so it pays only when the main account must train bo
 | Prayer flicking, safespots, aggression timer | `research/tricks-plan.md` | code |
 | Attack-delay reset | fixed weapon delay (`player_melee.rs2:57-59`) | no |
 | Rock crabs | NPC config exists only for Horror from the Deep (`quests/quest_viking/configs/horror_rockcrab.npc`) | UNVERIFIED spawns |
+| Imp beads at the densest camp in reach: an imp respawns 100 ticks after its death, and a kill drops a bead 20 times in 128, so the four colours take about 53 kills. Spawns within 20 tiles: 8 south of the Fight Arena (2595-2622,3116-3134), 8 south-west of East Ardougne (2625-2639,3202-3233, past the guard dogs that refuse a low-Hitpoints walk), 3 south-west of Falador (3009-3015,3307-3314) | `[imp]` NPC config `respawnrate=100`; `drop tables/scripts/imp.rs2:10-20`; spawns from `killSpawns(1470)`. Falador camp, whole row in strict run 47501291522: 3826/1858/3829 ticks (seeds 7/8/9). Fight Arena camp, strict run 47510138257: beads alone 8870/1647/2487 ticks (174/63/94 kills): imps teleport behind the Khazard doors (2585,3141), (2613,3150) and (2616,3147), which the walker fails. The hand-in then failed on all 3 seeds: the walk east from 2613,3091 meets the Big Wolf danger check | measured reject: slower at seed 7 and no walk east |
 
 ## 13. Thieving
 
