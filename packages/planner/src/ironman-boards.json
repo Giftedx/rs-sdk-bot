@@ -267,9 +267,12 @@
       "kind": "prep",
       "place": "lumbridge",
       "qp": 0,
-      "xp": { "fletching": 1125 },
-      "lump": true,
-      "ticks": { "floor": 527, "realistic": 762 },
+      "train": {
+        "skill": "fletching",
+        "toLevel": 10,
+        "xpPerTick": { "floor": 120, "realistic": 75, "evidence": "MEASURED", "source": "Master Guide Sweep 1-3 & haggis-boards.json fletch-10 + shafts" }
+      },
+      "setupTicks": { "floor": 518, "realistic": 749, "evidence": "MEASURED", "source": "The rest of the strict segment ironman-board-order 08-fletch-10-unlock (527/696/762t, hosted run 47479759822) beyond Fletching 1 to 10 at the train rate (980 XP: 9 ticks floor, 13 realistic): the knife from its spawn south of Lumbridge castle, the axe from the bank, 6-9 normal logs cut at Draynor" },
       "evidence": "MEASURED",
       "strict": { "segment": "ironman-board-order 08-fletch-10-unlock", "run": "47479759822", "ticks": [527, 696, 762] },
       "source": "ironman-board-order 08-fletch-10-unlock hosted lockstep run 47479759822 (527/696/762t, seeds 7/8/9) from a new account in plan order: the knife from its spawn south of Lumbridge castle, 6-9 normal logs cut at Draynor with the banked axe and fletched into arrow shafts (Fletching 10-14, 1,125-1,687 XP). Earlier price: Master Guide L586"
