@@ -353,9 +353,9 @@ try {
     };
 
     // A pack with fewer than MEAL_TARGET meals buys battas, then crunchies, from the Gnome Waiter on the way to Daero
-    // (Gianne's Restaurant: 3 of each, at 2.5 times the obj cost, 300 a batta and 212 crunchies, gnome.npc
-    // shop_buy_multiplier 250). The atoll took 14 sharks at Hitpoints 37 with no antipoison and no prayer potion
-    // (practice, extra:ironman-mm-direct-fed seed 7). MEAL_SPARE_SLOTS stay free for the quest's items.
+    // (Gianne's Restaurant, gnome.inv: 3 of each; the free slots took 16 for 1,900 coins in hosted run 47454881143). The
+    // atoll took 14 sharks at Hitpoints 37 with no antipoison and no prayer potion (practice with 20 sharks, seed 7).
+    // MEAL_SPARE_SLOTS stay free for the quest's items.
     const MEAL_TARGET = 20, MEAL_SPARE_SLOTS = 6;
     const buyMeals = async (): Promise<void> => {
         const want = MEAL_TARGET - meals();
@@ -672,21 +672,27 @@ try {
     // restores the prayer points. It stands 10 tiles from the floor tiles the temple escape walks to (2801-2802,
     // 2782-2788), on the way west to the child's garden. A run with no prayer potion that passed reached the battle with
     // 2 points (hosted run 47456541597 seed 7, Prayer 47 with the flicks), so a pack with none prays here after the
-    // second jail (the statue is 26 tiles east of the cell) and after the temple (practice seed 7: 11 -> 47).
+    // second jail and after any jail it leaves below `below` points (the statue is 26 tiles east of the cell; practice
+    // seed 7: 21 -> 47). Not from the temple floor: there the monkey guards held the walk 1,400 ticks and the bot died
+    // with no food (hosted run 47459396058 seed 11). A walk that is not there in 60 ticks goes on without it.
     const STATUE = { x: 2797, z: 2794 };
-    const prayAtStatue = async (): Promise<void> => {
+    let praying = false;
+    const prayAtStatue = async (below?: number): Promise<void> => {
         const base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
-        if (ITEM.prayerPot.some(id => q.has(id)) || pts() >= base - 4 || level() !== 0 || inCell()) return;
-        const p0 = pts();
-        await walkAtoll('to the gorilla statue', [{ x: STATUE.x, z: STATUE.z - 1, tol: 1 }]);
-        for (let i = 0; i < 3 && pts() < base && !inCell(); i++) {
-            await q.guard('gorilla statue');
-            const l = q.findLoc(k => k.x === STATUE.x && k.z === STATUE.z && /gorilla statue/i.test(k.name));
-            if (!l) { await walkAtoll('gorilla statue approach', [{ x: STATUE.x, z: STATUE.z - 1, tol: 1 }]); continue; }
-            await q.opLoc(l, q.opIndex(l, /pray/i));
-            await q.waitUntil(() => pts() >= base || inCell(), 10);
-        }
-        console.log(`NOTE gorilla statue prayer ${p0} -> ${pts()}`);
+        if (praying || ITEM.prayerPot.some(id => q.has(id)) || pts() >= (below ?? base - 4) || level() !== 0 || inCell() || greegree()) return;
+        praying = true;
+        try {
+            const p0 = pts(), until = q.T() + 60;
+            await walkStop('to the gorilla statue', [{ x: STATUE.x, z: STATUE.z - 1, tol: 1 }], () => inCell() || q.T() > until);
+            for (let i = 0; i < 3 && pts() < base && !inCell() && q.near(STATUE.x, STATUE.z, 3); i++) {
+                await q.guard('gorilla statue');
+                const l = q.findLoc(k => k.x === STATUE.x && k.z === STATUE.z && /gorilla statue/i.test(k.name));
+                if (!l) break;
+                await q.opLoc(l, q.opIndex(l, /pray/i));
+                await q.waitUntil(() => pts() >= base || inCell(), 10);
+            }
+            console.log(`NOTE gorilla statue prayer ${p0} -> ${pts()}`);
+        } finally { praying = false; }
     };
     const offWant = addTick(() => {
         if (want === null || pts() <= 0) return;
@@ -812,6 +818,8 @@ try {
         const dExit: any = q.s.sdk.getDialog();
         if (dExit?.isOpen && !dExit.isWaiting) void q.s.sdk.sendClickDialog(0);
         console.log(`NOTE ${label} out at ${q.T()} wait=${q.T() - t0} lockFails=${q.msgCount(/fail to pick the lock/i) - fails0}`);
+        // Re-jails drained a run to 0 points before the dungeon (hosted run 47459396058 seed 11, Hitpoints 73).
+        await prayAtStatue(25);
     };
 
     // A village walk as a human: a patrol guard or a summoned guard can knock the bot back into the cell on the way, so
@@ -1373,7 +1381,6 @@ try {
         if (!floorOut() && !(level() === 0 && z() < 2780)) await q.fail('temple out');
         want = 'auto';
         await wear('amulet', ITEM.amulet);
-        await prayAtStatue();
         q.milestone(107);
     }
     if (FROM < 110) {

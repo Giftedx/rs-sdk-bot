@@ -2755,3 +2755,9 @@ test('OPT-022 buyFromShops hops immediately to next reachable seller on empty sh
   clearInterval(timer);
  }
 });
+
+test('Monkey Madness in melee at Prayer 47 needs no prayer potion', async () => {
+ const {prayerCovers}=await import('../src/quest/sweep');
+ expect(prayerCovers('mm',47,true)).toBe(true);
+ expect(prayerCovers('mm',47)).toBe(false);
+});

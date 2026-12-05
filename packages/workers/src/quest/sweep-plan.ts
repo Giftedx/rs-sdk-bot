@@ -328,7 +328,9 @@ export const QUEST_FINDS: Record<string, readonly number[]> = { mm: [3183], drui
 // The prayer points that the fire quests' fights use in melee (fireMelee) under Protect from Melee, the most of seeds
 // 7, 8, 9 at Prayer 47 (hosted runs 47445321395 and 47445870270, extra:ironman-*-melee): Tree Gnome Village 47 to 42,
 // Fight Arena 47 to 35, The Grand Tree 47 to 42. No run drank a prayer potion.
-export const PRAYER_USED_MELEE: Record<string, number> = { tree: 5, grandtree: 5, arena: 12 };
+// Monkey Madness: the most used between the gorilla statue stops (start to the second jail, quest-mm.ts prayAtStatue),
+// with the atoll's protect prayers flicked: 47 to 21 (practice seed 7).
+export const PRAYER_USED_MELEE: Record<string, number> = { tree: 5, grandtree: 5, arena: 12, mm: 26 };
 export const prayerCovers = (quest: string, prayer: number, melee = false) => {
     const used = (melee ? PRAYER_USED_MELEE[quest] : undefined) ?? PRAYER_USED[quest];
     return used !== undefined && prayer >= used + PRAYER_MARGIN;
@@ -407,8 +409,9 @@ export const FIRE_MELEE_STRENGTH: Readonly<Record<string, number>> = { mm: 83 };
 export const fireQuestMelee = (quest: string, level: (skill: string) => number): boolean =>
     FIRE_QUESTS.has(quest) && (fireMelee(level('Strength'), level('Magic')) || level('Strength') >= (FIRE_MELEE_STRENGTH[quest] ?? Infinity));
 // The coins a melee fire quest's pack adds: Monkey Madness buys the Gnome Waiter's battas and crunchies for the atoll
-// when the pack holds fewer than 20 meals (quest-mm.ts buyMeals: 15 battas at about 300, 12 crunchies at about 212).
-export const FIRE_MELEE_COINS: Readonly<Record<string, number>> = { mm: 8000 };
+// when the pack holds fewer than 20 meals (quest-mm.ts buyMeals; the free slots took 16 for 1,900 coins in hosted runs
+// 47454881143 and 47456541597).
+export const FIRE_MELEE_COINS: Readonly<Record<string, number>> = { mm: 2000 };
 // A fire quest's pack: no cast runes (and FIRE_MELEE_COINS) for a melee fight, else the cast runes moved to the strongest
 // spell the Magic level casts (fireRunesFor). Other quests' packs are unchanged.
 export function fireQuestPack(quest: string, base: ReadonlyMap<number, number>, level: (skill: string) => number): Map<number, number> {
