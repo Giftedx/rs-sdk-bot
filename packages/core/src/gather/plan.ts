@@ -77,7 +77,9 @@ export function gatherPlan(
         }
         // A kill wins over a shop when its animal is nearer, as a spawn does: Rufus in Canifis sells every meat, 850 tiles
         // from Ardougne and behind Priest in Peril, while cows graze beside the Ardougne banks.
-        else if (canKill(m.id, attack, ranged, magic, strength) && outsideWilderness(kills(m.id)).some(t => t.level === at.level && d(t) < sold)) {
+        // A stack drop (40 feathers take about 8 chicken kills) is killed for only when no shop sells it.
+        else if (canKill(m.id, attack, ranged, magic, strength) && (KILL_SOURCES[m.id]?.each === undefined || sold === Infinity)
+            && outsideWilderness(kills(m.id)).some(t => t.level === at.level && d(t) < sold)) {
             const style = killStyle(m.id, attack, ranged, magic, strength)!;
             gathers.push({ ...m, how: 'kill', ...(style === 'melee' ? {} : { kit: style }) });
         }

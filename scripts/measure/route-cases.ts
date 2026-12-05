@@ -259,6 +259,9 @@ const IRONMAN_BOARD_ORDER: Route = {
     // The cheese and the leather gloves come from ground spawns (Draynor 3084,3261; Edgeville 3097,3486 or the Lumbridge
     // swamp 3234,3151): the strict sweep counts Wydin's and Thessalia's shelves as empty.
     { ...strictSweep('ball'), id: 'witchs-house', goal: "Witch's House complete with the cheese and leather gloves picked up solo: Hitpoints for the knights" },
+    // The 40 feathers come from chickens, and the five bronze bars from the bank (smith-15-unlock). The desert robes and
+    // the waterskins have no strict source: Shantay sells them at the quest's start.
+    { ...strictSweep('desertrescue', 1_500_000), id: 'tourist-trap', goal: 'The Tourist Trap complete with feathers from chickens and bronze bars smelted solo: Agility and Smithing' },
   ],
 };
 

@@ -152,12 +152,16 @@ export const denseSpawns = (tiles: readonly Tile[], min = SERIES_CLUSTER): Tile[
 // account on practice. `chance` is the drop's share of kills; the attempt budget follows it.
 // `arrows`: the arrows a kill of this animal takes when ARROWS_PER_KILL is too few (a giant bat has 32 hitpoints and
 // flees when hurt, so many shots miss or fall short).
-export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat: number; hp: number; chance: number; arrows?: number }> = {
+// `each`: the mean count of one drop, for a drop that lands as a stack (default 1).
+export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat: number; hp: number; chance: number; each?: number; arrows?: number }> = {
     2132: { npcs: [81], name: 'cow', combat: 2, hp: 8, chance: 1 },
     2138: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1 },
     // Bones: every chicken drops its death_drop (npc_combat.param default bones; chicken.rs2 obj_add death_drop). Demon
     // Slayer's 25 for Traiborn; the one bone spawn east of Varrock would take 25 respawns.
     526: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1 },
+    // Feathers: 15 on 32 of 128 rolls and 5 on 32 (chicken.rs2), a drop on half the kills, 10 a drop. A strict account
+    // counts the feather shelves as empty (IrnBru's live logs found Gerrant's empty), and The Tourist Trap needs 40.
+    314: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1 / 2, each: 10 },
     2134: { npcs: [86, 87, 950], name: 'giant rat', combat: 6, hp: 5, chance: 1 },
     2136: { npcs: [105, 106], name: 'bear', combat: 21, hp: 27, chance: 1 },
     288: { npcs: [100, 101, 298, 299], name: 'goblin', combat: 5, hp: 5, chance: 5 / 128 },
