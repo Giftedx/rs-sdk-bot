@@ -71,7 +71,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'tree-gnome-village': { steps: [sweep('tree', 'Tree Gnome Village')], evidence: 'extra:ironman-tree-melee' },
     'imp-catcher': {
-        steps: [{ text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=2606,3126', quest: 'Imp Catcher' }, sweep('imp', 'Imp Catcher')],
+        // The camp of the strict proof. Without STRICT_IMP_CAMP the worker picks the densest camp near Fight Arena, which
+        // walls and doors split and whose walk east the Big Wolf danger check refuses (route run 47510138257).
+        steps: [{ text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=3012,3310', quest: 'Imp Catcher' }, sweep('imp', 'Imp Catcher')],
         evidence: 'extra:ironman-imp-str83',
     },
     'vampire-slayer': { steps: [sweep('vampire', 'Vampire Slayer')], evidence: 'haggis-boards.json vampire' },
