@@ -137,11 +137,19 @@ const doorFrom = async (q: Q, door: Door, stand: Tile, through: () => boolean, l
     if (!through()) await q.fail(`${label}: not through`);
 };
 // One Fire Blast every `every` ticks on the nearest npc of `ids` until done(). `adds`: an npc that holds the bot in
-// combat ("I'm already under attack!", single-way) dies first. `away`: no Magic XP for 40 ticks with the target in view
+// combat ("I'm already under attack!", single-way) dies first. `away`: no combat XP for 40 ticks with the target in view
 // means a stale npc entry (the toolkit's casts were dropped silently there), so walk out of view and back.
+// With no Fire Blast runes in the pack (5 fire 554, 4 air 556, 1 death 560; a strict Ironman before its own rune supply,
+// whose rune shops can be empty), the account fights in melee: the Attack option, clicked again while it is not on the
+// target and at most every `every` ticks.
+const COMBAT_SKILLS = ['Magic', 'Attack', 'Strength', 'Defence', 'Hitpoints'] as const;
+const combatXp = (q: Q) => COMBAT_SKILLS.reduce((n, k) => n + q.xp(k), 0);
+const blastRunes = (q: Q) => q.cnt(554) >= 5 && q.cnt(556) >= 4 && q.cnt(560) >= 1;
 async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: { ticks: number; anchor?: Tile; adds?: number[]; every?: number; away?: Tile }): Promise<void> {
     const every = o.every ?? 5;
-    let last = -100, busy = q.msgCount(/already under attack/i), add = -1, xp0 = q.xp('Magic'), xpAt = q.T();
+    const melee = !blastRunes(q);
+    if (melee) console.log(`NOTE ${label}: no Fire Blast runes, melee`);
+    let last = -100, busy = q.msgCount(/already under attack/i), add = -1, xp0 = combatXp(q), xpAt = q.T();
     for (let t = 0; t < o.ticks && !done(); t++) {
         await q.guard(label);
         await keepPrayer(q);
@@ -149,7 +157,7 @@ async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: 
         if (o.adds && c !== busy) { busy = c; add = npcsOf(q, o.adds).filter(n => n.distance <= 8)[0]?.index ?? -1; }
         let n = add >= 0 ? npcsOf(q, o.adds ?? []).find(k => k.index === add) : undefined;
         if (!n) { add = -1; n = npcsOf(q, ids)[0]; }
-        if (q.xp('Magic') !== xp0) { xp0 = q.xp('Magic'); xpAt = q.T(); }
+        if (combatXp(q) !== xp0) { xp0 = combatXp(q); xpAt = q.T(); }
         if (!n) {
             if (o.anchor && !q.near(o.anchor.x, o.anchor.z, 5) && t % 10 === 0) await q.walk(`${label} anchor`, [{ ...o.anchor, tol: 3 }]);
             xpAt = q.T();
@@ -163,7 +171,10 @@ async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: 
             xpAt = q.T(); last = -100;
             continue;
         }
-        if (q.T() - last >= every) { last = q.T(); await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: BLAST, reason: 'SDK' }); }
+        if (melee) {
+            const c = (q.pos() as any)?.combat;
+            if (!(c?.inCombat && c.targetIndex === n.index) && q.T() - last >= every) { last = q.T(); await q.attackNpc(n); }
+        } else if (q.T() - last >= every) { last = q.T(); await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: BLAST, reason: 'SDK' }); }
         await q.waitTicks(1);
     }
     if (!done()) await q.fail(`${label}: not done`);
