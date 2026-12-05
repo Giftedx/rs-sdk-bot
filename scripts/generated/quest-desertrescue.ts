@@ -85,17 +85,20 @@ try {
     // A loc op that opens a dialog: sends the op, bursts its verified plan on try 0, then finishes until ok().
     const locTalk = async (label: string, send: () => unknown, pats: RegExp[], ok: () => boolean, tries = 4, ticks = 40, stopOpen = false, plan?: readonly PlanToken[]) => {
         const done = () => ok() && (stopOpen || !q.dialogOpen());
-        for (let i = 0; i < tries && !ok(); i++) {
+        for (let i = 0, cut = 0; i < tries && !ok(); i++) {
             await q.guard(label);
+            if (rowdy()) await fightRowdy(label);
             if (i > 0) q.stats.retries++;
             await send();
-            await q.waitUntil(() => q.dialogOpen() || done(), 15);
+            await q.waitUntil(() => q.dialogOpen() || done() || !!rowdy(), 15);
             if (done()) return;
             const planned = i === 0 ? (plan ?? q.planFor(label)) : undefined;
             if (q.dialogOpen() || !done()) {
                 let shut = 0;
-                await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return done() || shut >= 3; }, ticks, !stopOpen, planned);
+                await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return done() || shut >= 3 || !!rowdy(); }, ticks, !stopOpen, planned);
             }
+            // A try that a Rowdy Guard ended does not count (4 such at most).
+            if (!ok() && rowdy() && cut++ < 4) i--;
         }
         if (!ok()) await q.fail(`step ${label}`);
     };
@@ -153,6 +156,15 @@ try {
         }
         await q.waitTicks(1);
     };
+    // A talk in the camp or the mine: a Rowdy Guard's fight ends the talk, and the talk starts again after the fight.
+    const campTalk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, ticks: number, before?: () => Promise<unknown>) => {
+        for (let k = 0; k < 5 && !ok(); k++) {
+            if (rowdy()) await fightRowdy(label);
+            await before?.();
+            await q.talk(label, re, pats, () => ok() || !!rowdy(), home, ticks);
+        }
+        if (!ok()) await q.fail(`talk ${label}`);
+    };
     const shabim = (label: string, pats: RegExp[], ok: () => boolean) => q.talk(label, /^al shabim$/i, pats, ok, SHABIM, 80);
 
     if (from('start')) {
@@ -196,22 +208,15 @@ try {
         q.milestone(5);
         // 4. A male slave on the surface: the lock (Thieving) sets 7; the trade swaps the worn desert clothes for his
         // (8, mining_slave.rs2:145-200).
-        // A Rowdy Guard that starts a fight ends the talk: the talk starts again after the fight.
-        const traded = () => worn(ITEM.sShirt) && worn(ITEM.sRobe) && worn(ITEM.sBoots);
-        for (let k = 0; k < 5 && !traded(); k++) {
-            if (rowdy()) await fightRowdy('slave');
-            await q.walk('to slave', [{ x: SLAVE.x - 1, z: SLAVE.z, tol: 1 }]);
-            await q.talk('slave', /^male slave$/i, [/i've just arrived/i, /oh yes, that sounds interesting/i, /what's that then/i, /i can try to undo them/i, /funny you should say that/i, /let's give it a go/i, /give it another go/i, /yes, i'll trade/i],
-                () => traded() || !!rowdy(), SLAVE, 120);
-        }
-        if (!traded()) await q.fail('slave trade');
+        await campTalk('slave', /^male slave$/i, [/i've just arrived/i, /oh yes, that sounds interesting/i, /what's that then/i, /i can try to undo them/i, /funny you should say that/i, /let's give it a go/i, /give it another go/i, /yes, i'll trade/i],
+            () => worn(ITEM.sShirt) && worn(ITEM.sRobe) && worn(ITEM.sBoots), SLAVE, 120, () => q.walk('to slave', [{ x: SLAVE.x - 1, z: SLAVE.z, tol: 1 }]));
         q.milestone(8);
         // 5. The mine doors (9); the mine guard by the caves names the pineapple (10, camp_guard.rs2:3-17,105-121; the
         // player must stand in 0_51_147_10_5..20_15).
         await mineIn();
         q.milestone(9);
-        await q.walk('to cave guard', [{ x: 3280, z: 9415, tol: 1 }]);
-        await q.talk('cave guard', /^mercenary$/i, [/mine in a different area/i, /you're quite right sir/i, /we understand each other perfectly/i], () => q.sawText(/winks at you knowingly/i), { x: 3280, z: 9415 }, 60);
+        await campTalk('cave guard', /^mercenary$/i, [/mine in a different area/i, /you're quite right sir/i, /we understand each other perfectly/i], () => q.sawText(/winks at you knowingly/i), { x: 3280, z: 9415 }, 60,
+            () => q.walk('to cave guard', [{ x: 3280, z: 9415, tol: 1 }]));
         q.milestone(10);
         await mineOut();
         await gateOut();
@@ -239,7 +244,7 @@ try {
         await q.walk('to bookcase', [{ x: 3285, z: 3032, tol: 0 }]);
         await locTalk('bookcase', () => { const b = loc(BOOKCASE); return q.opLoc(b, q.opIndex(b, /search/i) === 1 ? 2 : q.opIndex(b, /search/i)); }, [], () => q.sawText(/subject of sailing/i), 4, 20, true);
         for (let i = 0; i < 4 && !q.has(ITEM.plans); i++) {
-            await q.talk('siad', /^captain siad$/i, [/wanted to have a chat/i, /you seem to have a lot of books/i, /interested in sailing/i, /cut of your jib/i], () => q.sawText(/looks quite distracted/i), { x: 3291, z: 3032 }, 80);
+            await campTalk('siad', /^captain siad$/i, [/wanted to have a chat/i, /you seem to have a lot of books/i, /interested in sailing/i, /cut of your jib/i], () => q.sawText(/looks quite distracted/i), { x: 3291, z: 3032 }, 80);
             await locTalk('chest', () => { const c = loc(CHEST); return q.opLoc(c, q.opIndex(c, /open/i)); }, [], () => q.has(ITEM.plans) || q.sawText(/spots you before you manage/i), 2);
         }
         if (!q.has(ITEM.plans)) await q.fail('no plans');
@@ -315,8 +320,8 @@ try {
         // 12. Back in: the mine guard takes the pineapple (17, camp_guard.rs2:149-156).
         await gateIn();
         await mineIn();
-        await q.walk('to cave guard', [{ x: 3280, z: 9415, tol: 1 }]);
-        await q.talk('pineapple', /^mercenary$/i, [], () => !q.has(ITEM.pineapple) && q.sawText(/a deal's a deal/i), { x: 3280, z: 9415 }, 60);
+        await campTalk('pineapple', /^mercenary$/i, [], () => !q.has(ITEM.pineapple) && q.sawText(/a deal's a deal/i), { x: 3280, z: 9415 }, 60,
+            () => q.walk('to cave guard', [{ x: 3280, z: 9415, tol: 1 }]));
         q.milestone(17);
         // 13. The cave east (quest_desertrescue.rs2:471-489).
         await q.walk('to cave', [{ x: CAVE_W.x - 1, z: CAVE_W.z, tol: 0 }]);
@@ -363,7 +368,7 @@ try {
         await q.walk('to cart', [{ x: CART.x - 1, z: CART.z, tol: 1 }]);
         await locTalk('ana on cart', () => q.useOnLoc(ITEM.ana, loc(CART)), [], () => !q.has(ITEM.ana), 4, 20, true);
         q.milestone(25);
-        await q.talk('driver', /^mine cart driver$/i, [/^nice cart/i, /one wagon wheel/i, /one good turn/i, /fired\.\.\. no, shot/i, /in for a penny/i, /it's like this/i, /prison riot/i, /you can't leave me here/i],
+        await campTalk('driver', /^mine cart driver$/i, [/^nice cart/i, /one wagon wheel/i, /one good turn/i, /fired\.\.\. no, shot/i, /in for a penny/i, /it's like this/i, /prison riot/i, /you can't leave me here/i],
             () => q.sawText(/jump in the cart then/i), { x: 3287, z: 3022 }, 80);
         await locTalk('ride out', () => { const c = loc(CART); return q.opLoc(c, q.opIndex(c, /search/i) === 1 ? 2 : q.opIndex(c, /search/i)); }, [/yes, i'll get on/i], () => q.has(ITEM.ana) && x() < 3270, 4, 40, true);
         q.milestone(26);
