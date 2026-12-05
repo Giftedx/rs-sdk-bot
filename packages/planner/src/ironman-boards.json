@@ -79,10 +79,10 @@
       "place": "varrock",
       "qp": 17,
       "lump": true,
-      "ticks": { "floor": 7607, "realistic": 7854 },
+      "ticks": { "floor": 7427, "realistic": 7585 },
       "evidence": "MEASURED",
-      "source": "ironman-qp-free-early hosted lockstep run 47447162929 from a new account after The Restless Ghost and Witch's Potion (research/quest-strict.md): Romeo & Juliet 472/470/469t, Shield of Arrav 230/230/228t (the Phoenix half from a co-op partner), Demon Slayer 2187/2106/2473t (25 bones from chickens, Fire Strike on Delrith), Ernest 682/748/736t, Prince Ali 3069/3207/2990t (wool shorn and spun, the jail shut on its guards), Clock Tower 967/945/958t; seeds 7, 8, 9 sum 7607/7706/7854t",
-      "strict": { "segment": "ironman-qp-free-early 03-rj..08-cog", "run": "47447162929", "ticks": [7607, 7706, 7854] },
+      "source": "ironman-qp-free-early hosted lockstep run 47454987805 from a new account after The Restless Ghost and Witch's Potion (research/quest-strict.md): Romeo & Juliet 472/470/469t, Shield of Arrav 226/229/228t (the Phoenix half from a co-op partner), Demon Slayer 2197/2120/2050t (25 bones from chickens, Fire Strike on Delrith), Ernest 677/677/676t, Prince Ali 2915/3138/3040t (wool shorn and spun, the jail shut on its guards), Clock Tower 948/951/964t; seeds 7, 8, 9 sum 7435/7585/7427t",
+      "strict": { "segment": "ironman-qp-free-early 03-rj..08-cog", "run": "47454987805", "ticks": [7435, 7585, 7427] },
       "coins": { "gain": 2100, "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600, quest_haunted 300, quest_prince 700, quest_cog 500" }
     },
     {
