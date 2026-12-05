@@ -101,7 +101,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:woodcut-steel-strict, with WC_BANK_LOGS=450 so the logs are banked at Draynor, not dropped',
     },
     'fm-willows': {
-        gap: 'the firemaking worker refuses willows below Firemaking 30 (firemakingPreflight, packages/workers/src/bank-artisan/firemaking.ts), and fm-30-unlock comes later in the order; no row trains Firemaking before this one',
+        gap: 'the firemaking worker refuses willows below Firemaking 30 (firemakingPreflight, packages/workers/src/bank-artisan/firemaking.ts), and fm-30-unlock, the only row that trains Firemaking to 30 before this one, has no strict worker',
     },
     'druidic-ritual': { steps: [sweep('druid', 'Druidic Ritual')], evidence: 'extra:sweep-druid-resume-s2' },
     'herb-34-unlock': { gap: 'Herblore 34 has only a code read (tbwt_tamayu.rs2); no strict Herblore worker run names its potions' },
