@@ -163,30 +163,42 @@ const IRONMAN_GUIDE: Route = {
   ],
 };
 
-// The strict solo route in the order of `bun packages/planner/src/ironman-cli.ts --order` (the 21-board plan), as far
-// as solo workers exist. Imp Catcher's beads come from imps killed with the starter bronze sword; the quest sweep then
-// hands them to Wizard Mizgog.
-const IRONMAN_BOARD_ORDER: Route = {
-  name: 'ironman-board-order',
-  start: IRONMAN_STRICT.start,
-  rules: IRONMAN_STRICT.rules,
-  segments: [
-    IRONMAN_STRICT.segments[0]!,
-    FRESH_GHOST_SEGMENT,
-    {
-      id: 'imp', script: 'scripts/chain.ts', args: ['scripts/route/strict-imp-beads.ts', 'scripts/aio-quester.ts sweep imp'],
-      pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
-      timeoutMs: 1_500_000, goal: "Imp Catcher complete; the four beads from imps killed solo with the starter bronze sword",
-    },
-  ],
-};
-
 // A quest sweep (aio-quester sweep) stages a quest's kit from the account's own bank and gathers the rest from spawns,
 // kills, NPCs and shops, so from a strict save it is strict.
 const sweep = (quest: string, timeoutMs = 900_000): RouteSegment => ({
   id: quest, script: 'scripts/aio-quester.ts', args: ['sweep', quest], pass: s => /^RESULT ok/m.test(s), timeoutMs,
   goal: `${quest} complete from the account's own pack and bank`,
 });
+
+// The strict solo route in the order of `bun packages/planner/src/ironman-cli.ts --mode=realistic --order` (the
+// 21-board plan), one segment for each plan row, as far as solo workers exist. Each segment id is the planner row id.
+const IRONMAN_BOARD_ORDER: Route = {
+  name: 'ironman-board-order',
+  start: IRONMAN_STRICT.start,
+  rules: IRONMAN_STRICT.rules,
+  segments: [
+    IRONMAN_STRICT.segments[0]!,
+    { ...sweep('sheep', 600_000), id: 'sheep-shearer', goal: 'Sheep Shearer complete; the wool shorn and spun solo' },
+    { ...FRESH_GHOST_SEGMENT, id: 'restless-ghost' },
+    // Prayer 47 from The Restless Ghost for Protect from Melee in the falls dungeon; the pillars' air, earth and water
+    // runes come from the starter pack and the gather plan's rune spawns.
+    { ...sweep('waterfall', 1_500_000), id: 'waterfall', goal: 'Waterfall Quest complete: Attack 83 and Strength 83 for the melee fire quests' },
+    { ...sweep('arena'), id: 'fight-arena', goal: 'Fight Arena complete in melee under Protect from Melee: Thieving 57 for the knights' },
+    {
+      id: 'thieve-knights', script: 'scripts/aio-skiller.ts', args: ['thieving', 'knights', 'TARGET_LEVEL=99', 'TICKS=12000'],
+      pass: s => /^RESULT ok/m.test(s), timeoutMs: 2_400_000, goal: 'Thieving 99 on the West Ardougne knights; the coins pay for later shops',
+    },
+    { ...sweep('tree'), id: 'tree-gnome-village', goal: 'Tree Gnome Village complete in melee under Protect from Melee' },
+    // The beads come from the camp of three imps south-west of Falador, each killed in one hit at Strength 83 (a
+    // non-lethal hit teleports an imp, npc/scripts/imp.rs2:10-12); the quest sweep then hands them to Wizard Mizgog.
+    {
+      id: 'imp-catcher', script: 'scripts/chain.ts',
+      args: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=3012,3310', 'scripts/aio-quester.ts sweep imp'],
+      pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
+      timeoutMs: 1_500_000, goal: 'Imp Catcher complete; the four beads from imps killed solo',
+    },
+  ],
+};
 
 // The planner row qp-free-early (the six early free quests) after the strict opening of the 21-board order: The
 // Restless Ghost, then Witch's Potion. Shield of Arrav takes its Phoenix half from a co-op partner (a bench companion);
