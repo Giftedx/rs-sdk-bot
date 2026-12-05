@@ -908,7 +908,9 @@ export async function runSplash(
             if (xp() > before || runesHeld() < runes) {
                 casts++;
                 quiet = s.tick();
-                rest.set(`${cow.index}:${spell.component}`, s.tick() + WEAK_TICKS);
+                // No rest here: a splash leaves the cow open to the spell, and only the refusal message below shows a
+                // cow that a hit closed. A rest after every cast made the worker pick a far cow that another cow
+                // blocks (extra:magic-curse-splash-iron-staff-vambs: 11 missed sends in 53).
                 // %action_delay = map_clock + 5 (player_magic.rs2:188); count ticks already elapsed during cast confirmation.
                 const rem = CAST_GAP - (s.tick() - castTick);
                 if (rem > 0) await waitTicks(s, rem);
