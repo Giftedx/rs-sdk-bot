@@ -212,7 +212,7 @@
       "ticks": { "floor": 1222, "realistic": 1307 },
       "evidence": "MEASURED",
       "strict": { "segment": "ironman-board-order 04-tree-gnome-village", "run": "47522800480", "ticks": [1254, 1307, 1222] },
-      "source": "ironman-board-order 04-tree-gnome-village hosted lockstep run 47522800480 (1254/1307/1222t, seeds 7/8/9) from a new account in plan order. Earlier price: extra:ironman-tree-melee hosted runs 47447924508 and 47454391820 (aio-quester sweep tree from the Ardougne south bank at the gates' lowest state: Attack 83, Strength 83, Prayer 47, Hitpoints 10, Magic 1, the starter bronze sword worn, own logs, 60 coins, no runes, no prayer potions, no food): quest 628/705/653 and 628/704/651 ticks at seeds 7, 8, 9. The Khazard warlord in melee under Protect from Melee: 51-64 attack clicks, 0 prayer potions, prayer 47 to 42-43, no damage taken. At Attack 88 and Hitpoints 30 it took 628/705/647 (runs 47445321395, 47446776800)"
+      "source": "ironman-board-order 04-tree-gnome-village hosted lockstep run 47522800480 (1254/1307/1222t, seeds 7/8/9) from a new account in plan order. Earlier price: extra:ironman-tree-melee hosted runs 47447924508 and 47454391820 (aio-quester sweep tree from the Ardougne south bank at the gates' lowest state: Attack 83, Strength 83, Prayer 47, Hitpoints 10, Magic 1, the starter bronze sword worn, own logs, 60 coins, no runes, no prayer potions, no food): quest 628/705/653 and 628/704/651 ticks at seeds 7, 8, 9. The Khazard warlord in melee under Protect from Melee: 51-64 attack clicks, 0 prayer potions, prayer 47 to 42-43, no damage taken. At Attack 88 and Hitpoints 30 it took 628/705/647 (runs 47445321395, 47446776800). Measured reject: 3 of the 6 logs chopped with the banked bronze axe beside the 3 log spawns, in place of the 76-tick respawn wait, took 1353/1334/1345t (run 47535012406): the chops at Woodcutting 1 cost as much as the wait"
     },
     {
       "id": "qp-early-xp",
@@ -259,10 +259,10 @@
       "requires": ["dorics-quest"],
       "xp": { "smithing": 318125 },
       "lump": true,
-      "ticks": { "floor": 2443, "realistic": 2454 },
+      "ticks": { "floor": 2321, "realistic": 2327 },
       "evidence": "MEASURED",
-      "source": "ironman-board-order 12-knights-sword hosted lockstep run 47522800480 (2454/2444/2443t, seeds 7/8/9) from a new account in plan order: the redberry pie baked solo (flour from Wydin, the bucket, sink, pie dish, redberries and the palace range), the two iron bars from smith-15-unlock. Earlier price: research/quest-points-board.md quest-squire.ts 887-922t",
-      "strict": { "segment": "ironman-board-order 12-knights-sword", "run": "47522800480", "ticks": [2454, 2444, 2443] }
+      "source": "ironman-board-order 12-knights-sword hosted lockstep run 47537068967 (2327/2326/2321t, seeds 7/8/9) from a new account in plan order: the redberry pie baked solo (flour from Wydin, the bucket, sink, one pie dish from the palace spawn, redberries and the palace range), with spare pastry dough and redberries for a burn (a burnt pie empties to a pie dish, pies.rs2), the two iron bars from smith-15-unlock. Two pie dishes waited 98 ticks for the palace dish spawn: 2454/2444/2443t on master run 47535288430. Earlier price: research/quest-points-board.md quest-squire.ts 887-922t",
+      "strict": { "segment": "ironman-board-order 12-knights-sword", "run": "47537068967", "ticks": [2327, 2326, 2321] }
     },
     {
       "id": "vampire-slayer",
