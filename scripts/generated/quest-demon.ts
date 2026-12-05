@@ -141,7 +141,7 @@ try {
         console.log(`DEMON_RUNES ${JSON.stringify(Object.fromEntries(FIRE_STRIKE.map(r => [r.id, q.cnt(r.id)])))} coins=${q.cnt(ITEM.coin)}`);
     }
     const caster = !!strike();
-    console.log(`DEMON_FIGHT ${JSON.stringify({ magic: level('Magic'), attack: level('Attack'), meleeMax, coins: q.cnt(ITEM.coin), caster, prayer: q.st()?.prayers?.prayerPoints })}`);
+    console.log(`DEMON_FIGHT ${JSON.stringify({ selfSlot: (q.s.client as any)?.selfSlot, magic: level('Magic'), attack: level('Attack'), meleeMax, coins: q.cnt(ITEM.coin), caster, prayer: q.st()?.prayers?.prayerPoints })}`);
     await q.walk('to delrith', caster ? [{ x: 3211, z: 3420, tol: 3 }, { x: 3244, z: 3392, tol: 3 }, { x: 3239, z: 3369, tol: 0 }] : [{ x: 3211, z: 3420, tol: 3 }, { x: DELRITH.x, z: DELRITH.z + 4, tol: 2 }]);
     let castAt = -Infinity;
     const attack = (n: any) => {
@@ -174,7 +174,7 @@ try {
     };
     const foe = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => !/^delrith$/i.test(n.name ?? '') && targetsMe(n) && n.distance <= 8
         && n.reachable !== false && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)));
-    let refused = q.msgCount(/already under attack/i), loggedRefusal = false;
+    let refused = q.msgCount(/already under attack/i);
     for (let t = 0; t < 400 && !questDone; t++) {
         await q.guard('delrith');
         const d: any = q.s.sdk.getDialog();
@@ -183,9 +183,15 @@ try {
             void q.s.sdk.sendClickDialog(opt ? opt.index : 0);
         } else if (!d?.isOpen) {
             const f = foe();
-            if (!f && q.msgCount(/already under attack/i) > refused && !loggedRefusal) {
-                loggedRefusal = true;
-                console.log(`DEMON_REFUSED ${JSON.stringify({ me: (q.st()?.player as any)?.index, npcs: (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.distance <= 8).map((n: any) => [n.name, n.index, n.targetIndex, n.distance, n.reachable]) })}`);
+            // Refused with no attacker in view: a wizard hit the account and turned away while the cast's walk to a line
+            // of sight led it into the circle (3227,3372 at hosted run 47453737392, seed 7). It steps back east and waits
+            // out the combat before the next cast.
+            if (!f && caster && q.msgCount(/already under attack/i) > refused) {
+                console.log(`DEMON_STEP_BACK ${JSON.stringify({ at: [q.pos()?.worldX, z()], t: q.T() })}`);
+                await q.walk('delrith step back', [{ x: 3239, z: 3369, tol: 1 }]);
+                await q.waitUntil(() => !q.st()?.player?.combat?.inCombat, 12);
+                refused = q.msgCount(/already under attack/i);
+                continue;
             }
             // A caster shoots Delrith first: once Delrith fights it, single-way combat keeps the wizards off. It turns on a
             // wizard only after the server refuses Delrith ("I'm already under attack!"). A cast does not repeat on its
