@@ -753,6 +753,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'fighter:wizard', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['wizard', '10000', 'wizard', 'MAX_KILLS=200', 'UNTIL_ITEM=water talisman'], output: /kills=(\d+)/,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 3110, z: 3170, level: 0 } } },
+    // The strict body talisman from the East Ardougne market guards (guard.rs2 3 of 128) with extra:giant-body-talisman's
+    // kit (Attack, Strength, Defence and Hitpoints 60, rune scimitar, iron chainbody and platelegs, 5 sharks).
+    { key: 'fighter:ardougne_guard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ardougne_guard', '8000', 'ardougne_guard', 'MAX_KILLS=300', 'UNTIL_ITEM=body talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,
+      pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
+      presetConfig: { position: { x: 2660, z: 3306, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
     ...([['grind', 'grind:unicorn_horn', [{ id: 233, count: 1 }], [{ id: 237, count: 3 }]], ['unf', 'brew:unf_marrentill_potion', [], [{ id: 251, count: 3 }, { id: 227, count: 3 }]],
       ['brew', 'brew:3doseantipoison', [], [{ id: 93, count: 3 }, { id: 235, count: 3 }]]] as const).map(([step, recipe, inventory, bank]): BenchCase =>
       ({ key: `extra:antipoison-${step}`, script: 'scripts/aio-skiller.ts', preset: 'bank_gems', scriptArgs: ['crafting', 'inventory', recipe, 'MAX_MAKE=3', 'CAP=600', 'MEMBERS=1'],

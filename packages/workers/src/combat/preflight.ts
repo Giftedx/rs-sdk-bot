@@ -89,6 +89,18 @@ export const COMBAT_SITES: Readonly<Record<CombatMode, CombatSiteMeta>> = {
         threatNpcIds: [13],
         defaultCapTicks: 10000,
     },
+    ardougne_guard: {
+        mode: 'ardougne_guard',
+        family: 'combat',
+        kind: 'gather',
+        activityId: 'combat:ardougne_guard',
+        anchor: { x: 2660, z: 3306, level: 0 },
+        membersOnly: false,
+        minCombatStats: { Hitpoints: 20 },
+        minFood: 5,
+        threatNpcIds: [32],
+        defaultCapTicks: 10000,
+    },
     giant: {
         mode: 'giant',
         family: 'combat',
