@@ -971,9 +971,113 @@ export function slideToFeasible(seed: readonly string[], byId: ReadonlyMap<strin
     return out;
 }
 
+/** The XP each placed step gives, by skill. */
+function xpGainedById(result: IronmanScheduleResult): Map<string, Partial<Record<Skill, number>>> {
+    return new Map(result.order.map(s => [s.id, s.xpGained]));
+}
+
+/**
+ * The rows a row's gates rest on in `order`, transitively (`dir` 'up'): its `requires` rows, and for each `minLevel`
+ * gate the earlier rows that give XP to that skill up to the row where the skill reaches the gate level. With 'down',
+ * the rows that rest on it: later rows that require it, or whose `minLevel` gate the skill would miss without its XP.
+ * XP comes from the last simulation (`gained`), so the sets are estimates; the simulation decides feasibility.
+ */
+export function gateChain(
+    id: string,
+    order: readonly string[],
+    byId: ReadonlyMap<string, IronmanActivity>,
+    gained: ReadonlyMap<string, Partial<Record<Skill, number>>>,
+    dir: 'up' | 'down',
+): Set<string> {
+    const pos = new Map(order.map((x, k) => [x, k]));
+    // before[k]: XP held before order[k] runs.
+    const before: Record<Skill, number>[] = [];
+    let xp = createStartingXp();
+    for (const x of order) {
+        before.push(xp);
+        xp = { ...xp };
+        for (const [sk, v] of Object.entries(gained.get(x) ?? {}) as [Skill, number][]) xp[sk] += v;
+    }
+    const out = new Set<string>();
+    const stack = [id];
+    const add = (x: string) => { if (!out.has(x) && x !== id) { out.add(x); stack.push(x); } };
+    while (stack.length > 0) {
+        const m = stack.pop()!;
+        const p = pos.get(m)!;
+        if (dir === 'up') {
+            for (const r of byId.get(m)?.requires ?? []) if (pos.has(r)) add(r);
+            for (const [sk, lvl] of Object.entries(byId.get(m)?.minLevel ?? {}) as [Skill, number][]) {
+                const need = XP_LEVELS[lvl]!;
+                for (let k = 0; k < p && before[k]![sk] < need; k++) if ((gained.get(order[k]!)?.[sk] ?? 0) > 0) add(order[k]!);
+            }
+        } else {
+            const feeds = gained.get(m) ?? {};
+            for (let k = p + 1; k < order.length; k++) {
+                const y = byId.get(order[k]!);
+                if (!y) continue;
+                const rests = (y.requires ?? []).includes(m)
+                    || (Object.entries(y.minLevel ?? {}) as [Skill, number][]).some(([sk, lvl]) =>
+                        (feeds[sk] ?? 0) > 0 && before[k]![sk] - feeds[sk]! < XP_LEVELS[lvl]!);
+                if (rests) add(order[k]!);
+            }
+        }
+    }
+    return out;
+}
+
+/**
+ * Chain moves: move one row to an earlier place and pull along the rows between that its gates rest on (gateChain),
+ * in their order, or move it to a later place and push along the rows between that rest on it. A block move cannot do
+ * this when the chain rows are not adjacent: grand-tree needs tourist-trap (fletch-10-unlock first) and
+ * tree-gnome-village (Prayer 43 from restless-ghost, Magic 35 from imp-catcher, which needs Attack 83 from waterfall),
+ * with other quests between them. Takes the best chain move of each row and returns the new best, or null when no move
+ * improves.
+ */
+function chainMovePass(
+    start: readonly string[],
+    startBest: IronmanScheduleResult,
+    byId: ReadonlyMap<string, IronmanActivity>,
+    snapshot: FullHiscoreSnapshot,
+    mode: Mode,
+): { order: string[]; result: IronmanScheduleResult } | null {
+    let order = [...start];
+    let best = startBest;
+    let gained = xpGainedById(best);
+    let improved = false;
+    for (const id of start) {
+        const i = order.indexOf(id);
+        const anc = gateChain(id, order, byId, gained, 'up');
+        const desc = gateChain(id, order, byId, gained, 'down');
+        let bestCand: string[] | null = null;
+        // A move with no chain row between is a plain one-row move, which the block search tries. A chain row at the
+        // target place gives the same order as the next place (or no move), so that place is skipped.
+        for (let j = 0; j < i; j++) {
+            if (anc.has(order[j]!)) continue;
+            const between = order.slice(j, i);
+            const pulled = between.filter(x => anc.has(x));
+            if (pulled.length === 0) continue;
+            const cand = [...order.slice(0, j), ...pulled, id, ...between.filter(x => !anc.has(x)), ...order.slice(i + 1)];
+            const sim = trySimulate(cand, byId, snapshot, mode);
+            if (sim.ok && compareSchedule(sim.result, best) < 0) { best = sim.result; bestCand = cand; }
+        }
+        for (let j = i + 1; j < order.length; j++) {
+            if (desc.has(order[j]!)) continue;
+            const between = order.slice(i + 1, j + 1);
+            const pushed = between.filter(x => desc.has(x));
+            if (pushed.length === 0) continue;
+            const cand = [...order.slice(0, i), ...between.filter(x => !desc.has(x)), id, ...pushed, ...order.slice(j + 1)];
+            const sim = trySimulate(cand, byId, snapshot, mode);
+            if (sim.ok && compareSchedule(sim.result, best) < 0) { best = sim.result; bestCand = cand; }
+        }
+        if (bestCand) { order = bestCand; improved = true; gained = xpGainedById(best); }
+    }
+    return improved ? { order, result: best } : null;
+}
+
 /**
  * Local search from one seed order: move each block of 1..maxBlock adjacent activities to its best feasible
- * position while the board-tick objective improves. Blocks keep a quest and its follow-on step together.
+ * position, and each row with its gate chain (chainMovePass), while the objective (compareSchedule) improves. Blocks
+ * keep a quest and its follow-on step together.
  */
 function blockRelocationSearch(
     seed: readonly string[],
@@ -1008,6 +1112,12 @@ function blockRelocationSearch(
                     improved = true;
                 }
             }
+        }
+        const chained = chainMovePass(order, best, byId, snapshot, mode);
+        if (chained) {
+            order = chained.order;
+            best = chained.result;
+            improved = true;
         }
         if (!improved) break;
     }
