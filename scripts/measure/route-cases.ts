@@ -6,6 +6,7 @@ import type { BenchCase } from './bench-case-types';
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { checkAereckStart, checkFreshGhost, checkOpeningGhost } from './ironman-ghost-proof';
 import { checkDukeStart } from './ironman-duke-proof';
+import { IRONMAN_PLAN_STAGES } from './ironman-plan-route';
 
 export type RouteSegment = {
   id: string;
@@ -221,6 +222,7 @@ export const ROUTES: Readonly<Record<string, Route>> = {
   [IRONMAN_THREE_QUEST_OPENING.name]: IRONMAN_THREE_QUEST_OPENING,
   [IRONMAN_DUKE_START.name]: IRONMAN_DUKE_START,
   [IRONMAN_GUIDE.name]: IRONMAN_GUIDE,
+  [IRONMAN_PLAN_STAGES.name]: IRONMAN_PLAN_STAGES,
 };
 
 export const segmentKey = (route: Route, i: number) => `extra:route:${route.name}:${String(i).padStart(2, '0')}-${route.segments[i]!.id}`;

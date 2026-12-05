@@ -1,0 +1,158 @@
+import { describe, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { parseStep } from '../../packages/core/src/chain-step';
+import { questDefinitions } from '../../packages/core/src/quest-status';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/src/ironman-model';
+import { IRONMAN_PLAN_STAGES, planReceiptPassed } from '../measure/ironman-plan-route';
+import { KNIGHT_COINS_PER_TICK, coinFarmStep, parseStatusView, stepDecision, type AccountView } from './plan-row-live';
+import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
+import { STAGES, XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
+
+const ROOT = resolve(import.meta.dir, '..', '..');
+const rows = () => planStages().map(s => s.args![1]!);
+const view = (o: Partial<AccountView> = {}): AccountView => ({ skills: {}, completeQuests: new Set(), coins: 0, ...o });
+
+describe('the optimized-order stage plan', () => {
+    test('one stage for each planner row, in the planner order, after the start stage', () => {
+        const order = loadIronmanSeeds('realistic')[0]!;
+        expect(order.length).toBe(69);
+        expect(rows()).toEqual([START_ROW, ...order]);
+        expect(planStages()[0]!.id).toBe('plan-00-start');
+        expect(planStages()[1]!.id).toBe('plan-01-sheep-shearer');
+        expect(new Set(planStages().map(s => s.id)).size).toBe(planStages().length);
+        // Every planner activity has a row entry, and no entry names a row the planner does not have.
+        const ids = new Set(loadIronmanActivities().map(a => a.id));
+        expect(Object.keys(PLAN_ROWS).filter(k => k !== START_ROW && !ids.has(k))).toEqual([]);
+        for (const id of ids) expect(PLAN_ROWS[id]).toBeDefined();
+    });
+
+    test('every stage runs the row module and declares an output; quest points rise to 145', () => {
+        let qp = -1;
+        for (const s of planStages()) {
+            expect(s.kind).toBe('module');
+            expect(s.script).toBe(PLAN_ROW_SCRIPT);
+            expect(s.outputs.qpAtLeast).toBeGreaterThanOrEqual(qp);
+            qp = s.outputs.qpAtLeast!;
+        }
+        expect(qp).toBe(145);
+        // A skill the plan has taken to 99 stays in every later stage's outputs.
+        let at99: string[] = [];
+        for (const s of planStages()) {
+            const now = [...(s.outputs.skillsAt99 ?? [])];
+            for (const skill of at99) expect(now).toContain(skill);
+            at99 = now;
+        }
+        expect(at99.length).toBeGreaterThanOrEqual(17);
+    });
+
+    test('every step names a script on disk, a real quest, and never trains past the row target or 99', () => {
+        const questNames = new Set(questDefinitions().map(q => q.name));
+        for (const s of planStages()) {
+            const info = planRowInfo(s.id)!;
+            if ('gap' in info.spec) { expect(info.spec.gap.length).toBeGreaterThan(20); continue; }
+            for (const step of info.spec.steps) {
+                const st = parseStep(step.text);
+                expect(existsSync(resolve(ROOT, st.script))).toBe(true);
+                if (step.quest) expect(questNames.has(step.quest)).toBe(true);
+                if (step.trains) {
+                    expect(step.trains.level).toBeLessThanOrEqual(99);
+                    if (info.train) expect(step.trains.level).toBeLessThanOrEqual(info.train.level);
+                }
+            }
+        }
+        // Thieving trains only in thieve-knights, and that worker stops at 99.
+        const thieving = planStages().filter(s => {
+            const spec = planRowInfo(s.id)!.spec;
+            return 'steps' in spec && spec.steps.some(st => /thieving/.test(st.text));
+        }).map(s => s.args![1]);
+        expect(thieving).toEqual(['thieve-knights']);
+        expect((PLAN_ROWS['thieve-knights'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_LEVEL=99');
+    });
+
+    test('the gaps are named, and the practice route ends before the first one', () => {
+        const gaps = planGaps();
+        expect(gaps.length).toBeGreaterThan(0);
+        const first = planStages().findIndex(s => s.id === gaps[0]!.stage);
+        expect(IRONMAN_PLAN_STAGES.segments.map(s => s.id)).toEqual(rows().slice(0, first));
+        expect(IRONMAN_PLAN_STAGES.segments[1]!.args).toEqual(['--script', PLAN_ROW_SCRIPT, '--row', 'sheep-shearer']);
+    });
+
+    test('--plan picks the stage table; run-module finds a plan stage by its --row arguments', () => {
+        expect(parseStagePlan([])).toBe('guide');
+        expect(parseStagePlan(['--plan', 'optimized'])).toBe('optimized');
+        expect(() => parseStagePlan(['--plan', 'other'])).toThrow(/guide or optimized/);
+        expect(stageTable('guide')).toBe(STAGES);
+        const tables = [STAGES, planStages()];
+        const argv = ['--script', PLAN_ROW_SCRIPT, '--account', 'A', '--row', 'restless-ghost'];
+        expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, argv, tables)?.id).toBe('plan-02-restless-ghost');
+        expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, ['--row', 'nope'], tables)).toBeUndefined();
+        expect(stageForScript(ROOT, 'scripts/ironman-live-run/loop-c-live.ts', { LOOP_C_PART: '2' }, [], tables)?.id).toBe('loop-c2');
+        expect(stageForScript(ROOT, 'scripts/ironman-live-run/loop-d-live.ts', {}, [], tables)?.id).toBe('loop-d');
+    });
+});
+
+describe('planner row receipts', () => {
+    const state = (o: Partial<StageState>): StageState => ({ qp: 0, completedQuests: 0, skills: {}, source: 'STAGE_STATE', ...o });
+
+    test('a quest row passes only with its quests complete in the state', () => {
+        const ghost = planStages()[2]!;
+        expect(evaluateStage(ghost, state({ qp: 2 })).missing).toEqual(['quest The Restless Ghost not complete']);
+        expect(evaluateStage(ghost, state({ qp: 2, quests: ['Sheep Shearer', 'The Restless Ghost'] })).pass).toBe(true);
+        expect(evaluateStage(ghost, state({ qp: 1, quests: ['The Restless Ghost'] })).missing).toEqual(['qp 1 < 2']);
+    });
+
+    test('a level row checks this server\'s XP curve; an item row checks the items held', () => {
+        const fletch = planStages().find(s => s.id.endsWith('fletch-10-unlock'))!;
+        const base = { qp: 11, skills: { Thieving: XP_99, Attack: XP_99 } };
+        expect(evaluateStage(fletch, state({ ...base, skills: { ...base.skills, Fletching: xpForLevel(10) } })).pass).toBe(true);
+        expect(evaluateStage(fletch, state({ ...base, skills: { ...base.skills, Fletching: xpForLevel(10) - 1 } })).pass).toBe(false);
+        const water = planStages().find(s => s.id.endsWith('water-talisman'))!;
+        expect(water.outputs.itemsHeld).toEqual(['Water talisman']);
+        const skills = Object.fromEntries((water.outputs.skillsAt99 ?? []).map(k => [k, XP_99]));
+        expect(evaluateStage(water, state({ qp: 145, skills, items: { 'water talisman': 1 } })).pass).toBe(true);
+        expect(evaluateStage(water, state({ qp: 145, skills, items: {} })).missing).toEqual(['item Water talisman not held']);
+    });
+
+    test('the route passes a segment only on its stage receipt', () => {
+        const ok = 'STAGE_RECEIPT {"stage":"plan-01-sheep-shearer","pass":true,"evaluation":{"pass":true,"missing":[]}}';
+        expect(planReceiptPassed(`  | LOGOUT logged-out\nLOGOUT logged-out\n${ok}\n`, 'plan-01-sheep-shearer')).toBe(true);
+        expect(planReceiptPassed(ok, 'plan-02-restless-ghost')).toBe(false);
+        expect(planReceiptPassed(ok.replace('"pass":true,"evaluation"', '"pass":false,"evaluation"'), 'plan-01-sheep-shearer')).toBe(false);
+        expect(planReceiptPassed('RESULT ok', 'plan-01-sheep-shearer')).toBe(false);
+    });
+});
+
+describe('the row runner rules', () => {
+    test('the status row gives skills, complete quests and coins for its own account only', () => {
+        const raw = {
+            name: 'Abc', skills: [{ name: 'Thieving', xp: 5 }], quests: [{ name: 'Sheep Shearer', state: 'complete' }, { name: 'Imp Catcher', state: 'started' }],
+            inventory: [{ name: 'Coins', count: 40 }], bank: [{ name: 'Coins', count: 2 }, { name: 'Shears', count: 1 }],
+        };
+        const v = parseStatusView(raw, 'abc')!;
+        expect(v.skills).toEqual({ Thieving: 5 });
+        expect([...v.completeQuests]).toEqual(['sheep shearer']);
+        expect(v.coins).toBe(42);
+        expect(parseStatusView(raw, 'Other')).toBeNull();
+    });
+
+    test('a step is skipped when its quest is complete or its skill is at its level', () => {
+        const knights = { text: 'scripts/aio-skiller.ts thieving knights TARGET_LEVEL=99', trains: { skill: 'Thieving', level: 99 } };
+        expect(stepDecision(knights, null).run).toBe(true);
+        expect(stepDecision(knights, view({ skills: { Thieving: XP_99 - 1 } })).run).toBe(true);
+        expect(stepDecision(knights, view({ skills: { Thieving: XP_99 } })).run).toBe(false);
+        expect(stepDecision(knights, view({ skills: { Thieving: 14_760_000 } })).run).toBe(false);
+        const ghost = { text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' };
+        expect(stepDecision(ghost, view({ completeQuests: new Set(['the restless ghost']) })).run).toBe(false);
+        expect(stepDecision(ghost, view()).run).toBe(true);
+    });
+
+    test('a coin cost farms only the shortfall, and only with Thieving at 99', () => {
+        expect(coinFarmStep(0, view())).toBeNull();
+        expect(coinFarmStep(500, view({ coins: 600 }))).toBeNull();
+        expect(coinFarmStep(500, view({ coins: 100 }))).toEqual({ error: 'row needs 400 more coins and Thieving is below 99' });
+        const farm = coinFarmStep(6850, view({ coins: 850, skills: { Thieving: XP_99 } }));
+        expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TICKS=${Math.ceil(6000 / KNIGHT_COINS_PER_TICK)}` });
+    });
+});

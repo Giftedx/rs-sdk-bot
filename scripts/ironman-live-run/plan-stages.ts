@@ -1,0 +1,343 @@
+// The stage plan of the next strict Ironman run (#1704): one stage for each row of the planner's optimized order
+// (`bun packages/planner/src/ironman-cli.ts --mode=realistic --order`, the stored best order in
+// packages/planner/src/ironman-seeds.json), after a start stage that skips the tutorial. live-runner.ts --plan optimized
+// runs these stages; run-module.ts runs plan-row-live.ts for each one, and the stage receipt (stage-receipt.ts) checks
+// the row's outputs against the planner's schedule.
+//
+// Each row names the workers that play it, as chain steps (packages/core/src/chain-step.ts): the strict route
+// segments and the bench cases its planner evidence cites. A row with no worker that runs it strictly is a gap: the
+// runner stops before it and prints the reason. A step that trains a skill names the level it trains to, and the row
+// runner skips the step when the account is already there, so no stage trains a skill past the planner's target or
+// past 99.
+import type { Skill } from '../../packages/planner/src/haggis/model';
+import { loadIronmanActivities, loadIronmanSeeds, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-model';
+import { STAGES, type StageDef } from './stage-receipt';
+
+/** The stage tables live-runner.ts --plan selects: the Master Guide stages (STAGES) or the planner's optimized order. */
+export const STAGE_PLANS = ['guide', 'optimized'] as const;
+export type StagePlan = (typeof STAGE_PLANS)[number];
+export const stageTable = (plan: StagePlan): readonly StageDef[] => (plan === 'guide' ? STAGES : planStages());
+/** Every stage table, for run-module.ts to find the stage of the script it runs. */
+export const allStageTables = (): readonly (readonly StageDef[])[] => [STAGES, planStages()];
+export function parseStagePlan(args: readonly string[]): StagePlan {
+    const i = args.indexOf('--plan');
+    if (i < 0) return 'guide';
+    const v = args[i + 1];
+    if (v !== 'guide' && v !== 'optimized') throw new Error(`--plan needs guide or optimized, not ${v ?? 'nothing'}`);
+    return v;
+}
+
+export interface RowStep {
+    /** Chain step text: `scripts/<file>.ts [arg ...] [KEY=value ...]`; the account goes in as the first argument. */
+    text: string;
+    /** Quest journal name: the step is skipped when the quest is complete. */
+    quest?: string;
+    /** The step trains this skill (game name) to this level: it is skipped when the account is there. */
+    trains?: { skill: string; level: number };
+}
+
+export type RowSpec =
+    | { steps: RowStep[]; evidence: string; needsAlt?: boolean; items?: string[] }
+    | { gap: string };
+
+const sweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key}`, quest });
+const quester = (mode: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts ${mode}`, quest });
+
+/** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
+export const START_ROW = 'start';
+
+/** The workers for each planner row id. */
+export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
+    [START_ROW]: { steps: [{ text: 'scripts/route/strict-start.ts' }], evidence: 'route ironman-strict 00-start' },
+    'sheep-shearer': {
+        // The tutorial kit fills the pack: runWool needs a free slot for each of the 20 balls and the shears, so the kit
+        // goes to the Draynor bank first (the Cook segment's COOK_ROUTE_BANK_FIRST does the same in the guide order).
+        steps: [
+            { text: 'scripts/aio-logistics.ts bank-all 3092 3243 0', quest: 'Sheep Shearer' },
+            { text: 'scripts/route/strict-wool.ts 20', quest: 'Sheep Shearer' },
+            sweep('sheep', 'Sheep Shearer'),
+        ],
+        evidence: 'logistics bank-all at Draynor, scripts/route/strict-wool.ts (ground shears, shorn and spun solo), then extra:ironman-sheep-sweep-bank-stage',
+    },
+    'restless-ghost': {
+        steps: [{ text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' }],
+        evidence: 'route ironman-ghost-fresh 01-ghost',
+    },
+    waterfall: { steps: [quester('waterfall', 'Waterfall Quest')], evidence: 'quester:quest:waterfall' },
+    'fight-arena': { steps: [sweep('arena', 'Fight Arena')], evidence: 'extra:ironman-arena-melee' },
+    'thieve-knights': {
+        steps: [{ text: 'scripts/aio-skiller.ts thieving knights TARGET_LEVEL=99 TICKS=20000', trains: { skill: 'Thieving', level: 99 } }],
+        evidence: 'skiller:thieving:knights with TARGET_LEVEL=99: the worker stops at Thieving 99',
+    },
+    'tree-gnome-village': { steps: [sweep('tree', 'Tree Gnome Village')], evidence: 'extra:ironman-tree-melee' },
+    'imp-catcher': {
+        steps: [{ text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp', quest: 'Imp Catcher' }, sweep('imp', 'Imp Catcher')],
+        evidence: 'extra:ironman-imp-str83',
+    },
+    'vampire-slayer': { steps: [sweep('vampire', 'Vampire Slayer')], evidence: 'haggis-boards.json vampire' },
+    'fletch-10-unlock': {
+        steps: [{
+            text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=draynor WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=10 CAP=4000',
+            trains: { skill: 'Fletching', level: 10 },
+        }],
+        evidence: 'extra:fletch-shafts-draynor with FLETCH_TARGET=10',
+    },
+    'dorics-quest': { steps: [sweep('doric', "Doric's Quest")], evidence: 'route ironman-strict 04-doric' },
+    'knights-sword': { steps: [sweep('squire', "The Knight's Sword")], evidence: 'extra:sweep-squire-bank' },
+    'witchs-house': { steps: [sweep('ball', "Witch's House")], evidence: 'extra:sweep-ball-resume-s1' },
+    'tourist-trap': { steps: [sweep('desertrescue', 'The Tourist Trap')], evidence: 'haggis-boards.json quests-long Tourist Trap' },
+    'grand-tree': { steps: [sweep('grandtree', 'The Grand Tree')], evidence: 'extra:ironman-grandtree-melee' },
+    'monkey-madness': { steps: [quester('mm', 'Monkey Madness')], evidence: 'extra:ironman-mm-direct' },
+    'merlins-crystal': { steps: [sweep('merlin', "Merlin's Crystal")], evidence: 'extra:sweep-merlin-resume-s4' },
+    'holy-grail': { steps: [sweep('grail', 'Holy Grail')], evidence: 'extra:sweep-grail-resume-s4' },
+    'dragon-slayer': { steps: [sweep('dragon', 'Dragon Slayer')], evidence: 'extra:sweep-dragon-resume-s22' },
+    'wc-3t-draynor': {
+        steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=99 WC_SITE=draynor CAP=12000', trains: { skill: 'Woodcutting', level: 99 } }],
+        evidence: 'extra:woodcut-steel-strict',
+    },
+    'fm-willows': {
+        steps: [{
+            text: 'scripts/aio-skiller.ts firemaking order TARGET_LEVEL=99 LOG=willow BURN_ONLY=1 TOOL_BUDGET=0 CAP=6000',
+            trains: { skill: 'Firemaking', level: 99 },
+        }],
+        evidence: 'extra:firemaking-willows-banked without its MAX_LOGS limit: it burns the willows wc-3t-draynor banked',
+    },
+    'druidic-ritual': { steps: [sweep('druid', 'Druidic Ritual')], evidence: 'extra:sweep-druid-resume-s2' },
+    'herb-34-unlock': { gap: 'Herblore 34 has only a code read (tbwt_tamayu.rs2); no strict Herblore worker run names its potions' },
+    'ranged-30-unlock': {
+        steps: [{
+            text: 'scripts/aio-fighter.ts ranged 30 3000 RANGED_COMPARE_METHOD=chickens RANGED_LOOT=0 MIN_ARROWS=30 BUY_ARROWS=0 AMMO=100 FOOD=2 FOOD_ID=333 KILLS_PER_TRIP=100 MAX_TRIPS=5',
+            trains: { skill: 'Ranged', level: 30 },
+        }],
+        evidence: 'extra:ranged-30-strict',
+    },
+    'qp-free-early': {
+        steps: [
+            sweep('rj', 'Romeo & Juliet'),
+            { text: 'scripts/aio-quester.ts arrav', quest: 'Shield of Arrav' },
+            sweep('demon', 'Demon Slayer'),
+            sweep('haunted', 'Ernest the Chicken'),
+            { text: 'scripts/route/strict-wool.ts 3', quest: 'Prince Ali Rescue' },
+            sweep('prince', 'Prince Ali Rescue'),
+            sweep('cog', 'Clock Tower'),
+        ],
+        needsAlt: true,
+        evidence: 'route ironman-qp-free-early 03-rj..08-cog; Shield of Arrav takes its Phoenix half from the partner account',
+    },
+    'wc-36-unlock': {
+        steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=36 WC_SITE=draynor CAP=4000', trains: { skill: 'Woodcutting', level: 36 } }],
+        evidence: 'planner: 0 ticks, since wc-3t-draynor is done first; the step runs only when Woodcutting is below 36',
+    },
+    'fm-30-unlock': {
+        steps: [{ text: 'scripts/aio-skiller.ts firemaking order TARGET_LEVEL=30 LOG=willow BURN_ONLY=1 TOOL_BUDGET=0 CAP=2000', trains: { skill: 'Firemaking', level: 30 } }],
+        evidence: 'planner: 0 ticks, since fm-willows is done first; the step runs only when Firemaking is below 30',
+    },
+    'qp-early-xp': {
+        steps: [
+            sweep('gobdip', 'Goblin Diplomacy'), sweep('hazeelcult', 'Hazeel Cult'), sweep('drunkmonk', "Monk's Friend"),
+            sweep('sheepherder', 'Sheep Herder'), sweep('fluffs', "Gertrude's Cat"), sweep('hunt', "Pirate's Treasure"),
+            sweep('murder', 'Murder Mystery'), sweep('itgronigen', 'Observatory Quest'), sweep('blackknight', "Black Knight's Fortress"),
+        ],
+        evidence: 'quest benches of hosted run 47447197255 (the 9 quests of the row)',
+    },
+    'sea-slug': { steps: [sweep('seaslug', 'Sea Slug Quest')], evidence: 'haggis-boards.json rival-seaslug' },
+    'qp-mid-skilling': {
+        steps: [
+            sweep('elemental', 'Elemental Workshop'), sweep('chompybird', 'Big Chompy Bird Hunting'), sweep('totem', 'Tribal Totem'),
+            sweep('scorpion', 'Scorpion Catcher'), sweep('zanaris', 'Lost City'), sweep('junglepotion', 'Jungle Potion'),
+            sweep('tbwt', 'Tai Bwo Wannai Trio'),
+        ],
+        evidence: 'research/quest-points-board.md (the 7 quests of the row)',
+    },
+    'shilo-village': { steps: [sweep('zombiequeen', 'Shilo Village')], evidence: 'haggis-boards.json quests-long Shilo Village' },
+    'fish-3t-shilo': { gap: 'the Fishing 99 bench is Lumbridge fly fishing that drops the fish (PR #1766); no worker run banks Shilo fly fish strictly for cook-catherby' },
+    'cook-catherby': { gap: 'no strict worker run cooks the account\'s own banked fish at Catherby (PR #1769 cooked bench-supplied trout)' },
+    'dig-site': { steps: [sweep('dig', 'Digsite Quest')], evidence: 'research/quest-points-board.md Digsite' },
+    'heroes-quest': {
+        steps: [quester('hero', "Hero's Quest")], needsAlt: true,
+        evidence: 'extra:hero-strict-melee with the co-op Phoenix partner',
+    },
+    'pickaxe-upgrade': { gap: 'the Nurmof steel pickaxe purchase has walk legs measured (extra:walk-falador-bank-to-nurmof) but no shop-buy step run' },
+    'smith-iron-furnace': { gap: 'three banked legs measured apart (zoo iron ore, Al Kharid furnace, Varrock anvil); no worker runs the loop to Smithing 99' },
+    'qp-frem-ikov-misc': {
+        steps: [
+            sweep('horror', 'Horror from the Deep'), sweep('ikov', 'Temple of Ikov'), sweep('viking', 'The Fremennik Trials'),
+            sweep('misc', 'Throne of Miscellania'),
+        ],
+        evidence: 'research/quest-points-board.md (the 4 quests of the row)',
+    },
+    'flax-bowstrings': { gap: 'flax picking (skiller:foraging:flax) and spinning (extra:spin-seers-56) are measured apart; no step chain keeps 348 bow strings' },
+    'rune-axe': { gap: 'scripts/measure/rune-axe-make.ts is a bench measurement, not a live worker' },
+    'fletch-banked-willows': { gap: 'no worker run cuts the willows wc-3t-draynor banks into longbows' },
+    'fletch-willow': { gap: 'extra:fletch-longbow-draynor-banked-rune measured 85 Fletching levels of 99; no run takes it to 99 with the account\'s own bow strings' },
+    'arrows-own': { gap: 'tools/measure/ironman-own-arrows.ts models the arrows from measured legs; no worker makes 1,578 iron arrows' },
+    'ranged-dragons': { gap: 'scripts/measure/blue-dragon-bow.ts runs one trip (TRIP=1); no worker repeats trips to Ranged 99' },
+    'witchs-potion': {
+        steps: [{ text: 'scripts/aio-quester.ts cook-job hetty CAP=6000', quest: "Witch's Potion" }],
+        evidence: 'route ironman-strict 02-hetty',
+    },
+    'family-crest': { steps: [sweep('crest', 'Family Crest')], evidence: 'haggis-boards.json crest' },
+    'plague-city': { steps: [sweep('elena', 'Plague City')], evidence: 'research/quest-points-board.md Plague City' },
+    biohazard: { steps: [sweep('biohazard', 'Biohazard')], evidence: 'research/quest-points-board.md Biohazard' },
+    'underground-pass': { steps: [sweep('upass', 'Underground Pass')], evidence: 'haggis-boards.json quests-long Underground Pass' },
+    'legends-quest': { gap: 'the Legends Quest bench uses helper kits at every skill 99 (quester:quest:legends); no strict run' },
+    'pray-finish': {
+        steps: [{ text: 'scripts/aio-skiller.ts prayer bury TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 } }],
+        evidence: 'skiller:prayer:bury with TARGET_LEVEL=99 (the dragon bones the Ranged row banks)',
+    },
+    regicide: { steps: [sweep('regicide', 'Regicide')], evidence: 'haggis-boards.json quests-long Regicide' },
+    'qp-troll-chain': {
+        steps: [
+            sweep('death', 'Death Plateau'), sweep('troll', 'Troll Stronghold'), sweep('eadgar', "Eadgar's Ruse"),
+            sweep('trolllove', 'Troll Romance'),
+        ],
+        evidence: 'research/quest-points-board.md (the 4 quests of the row)',
+    },
+    'dwarf-cannon': { steps: [quester('dwarfcannon', 'Dwarf Cannon')], evidence: 'haggis-boards.json cannon' },
+    watchtower: { gap: 'Watch Tower is an estimate: no strict run at the planner\'s levels' },
+    'rune-mysteries': { steps: [quester('runemysteries', 'Rune Mysteries Quest')], evidence: 'quest-runemysteries.ts 432-449t' },
+    'qp-morytania-chain': {
+        steps: [
+            sweep('priestperil', 'Priest in Peril'), sweep('druidspirit', 'Nature Spirit'), sweep('mortton', 'Shades of Mortton'),
+            sweep('routequest', 'In Search of the Myreque'), sweep('hauntedmine', 'Haunted Mine'),
+        ],
+        evidence: 'research/quest-points-board.md (the 5 quests of the row)',
+    },
+    'cooks-assistant': {
+        steps: [{ text: 'scripts/aio-quester.ts cook-job CAP=3000', quest: "Cook's Assistant" }],
+        evidence: 'route ironman-strict 01-cook',
+    },
+    'fishing-contest': { steps: [sweep('fishingcompo', 'Fishing Contest')], evidence: 'quest-fishingcompo.ts 415t' },
+    'craft-flax': { gap: 'flax picking and spinning are measured apart; no worker loop spins flax to Crafting 99' },
+    'water-talisman': {
+        steps: [{ text: 'scripts/aio-fighter.ts wizard "UNTIL_ITEM=water talisman"' }], items: ['Water talisman'],
+        evidence: 'fighter:wizard hosted run 47455728979 (UNTIL_ITEM=water talisman)',
+    },
+    'curse-kit': {
+        steps: [{ text: 'scripts/aio-market.ts ITEMS=^Staff.of.earth$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 NO_BUY_TICKS=40 -- shop-buy zaff 1500' }],
+        items: ['Staff of earth'], evidence: 'extra:zaff-staff-earth',
+    },
+    'body-talisman': {
+        steps: [{ text: 'scripts/aio-fighter.ts ardougne_guard MAX_KILLS=300 "UNTIL_ITEM=body talisman"' }], items: ['Body talisman'],
+        evidence: 'fighter:ardougne_guard hosted run 47449909718',
+    },
+    'magic-66-curse': { gap: 'the Curse casts use runes the account crafts as it goes (tools/measure/ironman-own-runes.ts); no worker run does both' },
+    'magic-curse-99': { gap: 'an estimate: the casts and the rune crafts are measured apart; no worker run takes Magic to 99' },
+    'herb-druids': { gap: 'herbs, vials and secondaries are measured apart (seven hosted runs); no worker loop makes potions to Herblore 99' },
+    'rune-pickaxe': {
+        steps: [{ text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28' }], items: ['Rune pickaxe'],
+        evidence: 'extra:rune-pickaxe-nurmof',
+    },
+    'mine-zoo-iron': {
+        steps: [], evidence: 'planner: 0 ticks, since smith-iron-furnace gives Mining 99; the stage only checks Mining 99',
+    },
+    'fire-talisman': { gap: 'only practice seeds with a dragon mace at the dark wizards; no hosted strict run' },
+    'rc-fire-yanille': { gap: 'Distentor essence and the fire altar are measured apart (two hosted runs); no worker loop to Runecraft 99' },
+};
+
+/** Planner Skill id (lower case) to the game's skill name. */
+const gameSkill = (skill: Skill | string): string => skill.charAt(0).toUpperCase() + skill.slice(1);
+
+/** The planner's optimized realistic order: the stored best order, which the optimizer also searches. */
+export function planOrder(): string[] {
+    const order = loadIronmanSeeds('realistic')[0];
+    if (!order) throw new Error('packages/planner/src/ironman-seeds.json has no realistic order');
+    return order;
+}
+
+let cachedSchedule: IronmanScheduleResult | undefined;
+/** The planner's schedule of planOrder(); outputs do not depend on the hiscore snapshot, so none is read. */
+export function planSchedule(): IronmanScheduleResult {
+    cachedSchedule ??= simulateIronmanSchedule(planOrder(), loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic');
+    return cachedSchedule;
+}
+
+const RUN = 'scripts/ironman-live-run';
+export const PLAN_ROW_SCRIPT = `${RUN}/plan-row-live.ts`;
+export const stageIdFor = (index: number, row: string) => `plan-${String(index).padStart(2, '0')}-${row}`;
+
+export interface PlanRowInfo {
+    index: number;
+    row: string;
+    spec: RowSpec;
+    /** The planner train target of the row (game skill name), if it has one. */
+    train?: { skill: string; level: number };
+    /** Coins the planner spends at the start of the row. */
+    coinCost: number;
+}
+
+let cachedStages: StageDef[] | undefined;
+let cachedInfo: Map<string, PlanRowInfo> | undefined;
+
+/**
+ * One stage for each planner row, after the start stage. The outputs are what the planner's schedule holds after the
+ * row: its cumulative quest points, every skill it has taken to 99, the row's own quests, its train level and the
+ * items it makes. Every stage runs plan-row-live.ts through run-module.ts with `--row <id>`.
+ */
+export function planStages(): readonly StageDef[] {
+    if (cachedStages) return cachedStages;
+    const schedule = planSchedule();
+    const byId = new Map(loadIronmanActivities().map(a => [a.id, a]));
+    const stages: StageDef[] = [];
+    const info = new Map<string, PlanRowInfo>();
+    const add = (index: number, row: string, outputs: StageDef['outputs'], train?: PlanRowInfo['train'], coinCost = 0) => {
+        const spec = PLAN_ROWS[row];
+        if (!spec) throw new Error(`plan row ${row} has no entry in PLAN_ROWS`);
+        const id = stageIdFor(index, row);
+        stages.push({
+            id, kind: 'module', script: PLAN_ROW_SCRIPT, args: ['--row', row], outputs,
+            ...('steps' in spec && spec.needsAlt ? { needsAlt: true } : {}),
+        });
+        info.set(id, { index, row, spec, ...(train ? { train } : {}), coinCost });
+    };
+    add(0, START_ROW, { qpAtLeast: 0 });
+    let qp = 0;
+    const at99 = new Set<string>();
+    schedule.order.forEach((step, i) => {
+        qp += step.qpGained;
+        for (const s of step.skillsCompletedHere) at99.add(gameSkill(s));
+        const act = byId.get(step.id);
+        const spec = PLAN_ROWS[step.id];
+        const train = act?.train ? { skill: gameSkill(act.train.skill), level: act.train.toLevel } : undefined;
+        const quests = spec && 'steps' in spec ? [...new Set(spec.steps.flatMap(s => (s.quest ? [s.quest] : [])))] : [];
+        const items = spec && 'steps' in spec ? spec.items ?? [] : [];
+        add(i + 1, step.id, {
+            qpAtLeast: qp,
+            ...(at99.size ? { skillsAt99: [...at99] } : {}),
+            ...(quests.length ? { questsComplete: quests } : {}),
+            ...(train && train.level < 99 ? { levelsAtLeast: { [train.skill]: train.level } } : {}),
+            ...(items.length ? { itemsHeld: items } : {}),
+        }, train, act?.coins?.cost ?? 0);
+    });
+    cachedStages = stages;
+    cachedInfo = info;
+    return stages;
+}
+
+/** The row behind a plan stage id. */
+export function planRowInfo(stageId: string): PlanRowInfo | undefined {
+    planStages();
+    return cachedInfo!.get(stageId);
+}
+
+/** The plan stage that runs a planner row. */
+export function planStageForRow(row: string): StageDef | undefined {
+    return planStages().find(s => s.args?.[1] === row);
+}
+
+/** Rows the runner cannot play yet, in plan order: the first one is where a run stops. */
+export function planGaps(): Array<{ stage: string; reason: string }> {
+    return planStages().flatMap(s => {
+        const spec = planRowInfo(s.id)!.spec;
+        return 'gap' in spec ? [{ stage: s.id, reason: spec.gap }] : [];
+    });
+}
+
+if (import.meta.main) {
+    const gaps = new Map(planGaps().map(g => [g.stage, g.reason]));
+    for (const s of planStages()) {
+        const gap = gaps.get(s.id);
+        console.log(`${s.id}\t${gap ? `GAP ${gap}` : JSON.stringify(s.outputs)}`);
+    }
+    console.log(`PLAN stages=${planStages().length} gaps=${gaps.size} first_gap=${planGaps()[0]?.stage ?? 'none'}`);
+}
