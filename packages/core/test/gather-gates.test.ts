@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gatherPlan } from '../src/gather/plan';
-import { MINE_SOURCES, gateOpen, openTiles } from '../src/gather/sources';
+import { MINE_SOURCES, gatherPlan, gateOpen, openTiles } from '../src/gather';
 
 const LOBSTER_POT = 301, COAL = 453;
 const guildPot = [{ x: 2608, z: 3397, level: 0 }];
