@@ -5,7 +5,7 @@ import { xpForLevel } from '../src/curve';
 import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
 import { parseCliMode } from '../src/ironman-cli';
 import {
-    auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, optimizeIronmanSchedule,
+    auditBoardRules, fitIronmanSeed, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanSeeds, optimizeIronmanSchedule,
     projectedBoardRank, rankOptimizationLevers, regionTravel, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible,
     validateIronmanActivities,
     type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
@@ -526,3 +526,29 @@ test('a walk counts on a quest shortcut only once its quest is done', () => {
     // A later quest done out of order does not open the earlier levels' shortcuts.
     expect(regionTravelTicks('al-kharid', 'catherby', 'realistic', new Set(['grand-tree']))).toBe(none);
 });
+
+test('a stored seed fits the current rows, and the seeded optimizer is never worse than the seed', () => {
+    const activities = loadIronmanActivities();
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const byId = new Map(activities.map(a => [a.id, a]));
+    for (const mode of ['floor', 'realistic'] as const) {
+        const seeds = loadIronmanSeeds(mode);
+        expect(seeds.length).toBe(1);
+        const fitted = fitIronmanSeed(seeds[0]!, activities, byId, mode);
+        expect(fitted).not.toBeNull();
+        expect(new Set(fitted).size).toBe(activities.length);
+    }
+    // A row the seed does not know goes last; an id the rows do not know is dropped.
+    const seed = loadIronmanSeeds('realistic')[0]!;
+    const fittedSeed = fitIronmanSeed(['no-such-row', ...seed.slice(1)], activities, byId, 'realistic')!;
+    expect(fittedSeed).not.toContain('no-such-row');
+    expect(new Set(fittedSeed).size).toBe(activities.length);
+
+    const alone = simulateIronmanSchedule(fitIronmanSeed(seed, activities, byId, 'realistic')!, activities, snapshot, 'realistic');
+    const searched = optimizeIronmanSchedule(activities, snapshot, 'realistic', [seed]);
+    expect(searched.unfinishedBoards).toBeLessThanOrEqual(alone.unfinishedBoards);
+    if (searched.unfinishedBoards === alone.unfinishedBoards) {
+        expect(searched.rankSum).toBeLessThanOrEqual(alone.rankSum);
+        if (searched.rankSum === alone.rankSum) expect(searched.boardTickSum).toBeLessThanOrEqual(alone.boardTickSum);
+    }
+}, OPTIMIZER_TIMEOUT_MS);
