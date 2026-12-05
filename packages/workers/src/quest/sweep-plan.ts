@@ -10,8 +10,10 @@ import { questFoodDefinitions } from '../../../core/src/sustain';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
 import { knownBankRecords } from '../../../core/src/trip';
 import { rsPathLength, type Account, type Leg, type PathLength, type Tile, type Transport, type World } from '../../../core/src/world';
+import type { Gear } from '../../../knowledge/src/gear';
+import { canWear, loadGear } from '../../../knowledge/src/gear-query';
 import { loadItems } from '../../../knowledge/src/runtime-catalog';
-import { fireRunesFor } from './fire-spells';
+import { fireMelee, fireRunesFor, withoutFireRunes } from './fire-spells';
 import { presetConfig } from './presets';
 import { REPO_ROOT, type Pt, type SaveConfig } from './types';
 
@@ -121,14 +123,44 @@ export const WORN_KIT: Record<string, readonly { id: number; required: boolean }
     chompybird: [{ id: 2866, required: false }],
 };
 
+export type WornKit = readonly { id: number; required: boolean }[];
+
+// The worn kit of a quest. A fire quest fought in melee (fireMelee) wears the account's best melee weapon in place of the
+// staff of fire; with no melee weapon owned it wears nothing more.
+// The best melee weapon that the account owns (pack, bank, worn) and can wield, for a melee fire quest: the most
+// (strength bonus + 64) x (best melee attack bonus + 64) per attack tick (the max hit and the hit chance grow with
+// each, knowledge/gear.json). Undefined when it owns none.
+let gearById: Map<number, Gear> | undefined;
+const MELEE_SKIP = /bow|dart|knife|javelin|thrown|\b(?:staff|battlestaff)\b/i;
+export function fireMeleeWeapon(owned: readonly Item[], level: (skill: string) => number): number | undefined {
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const levels = { attack: level('Attack'), strength: level('Strength'), defence: level('Defence'), ranged: level('Ranged'), magic: level('Magic') };
+    let best: { id: number; score: number } | undefined;
+    for (const { id, count } of owned) {
+        const g = gearById.get(id);
+        if (!g || count <= 0 || g.slot !== 'righthand' || g.staffOnly || MELEE_SKIP.test(g.name) || g.bonuses.rangeAttack > 0) continue;
+        if (!canWear(g, levels, null)) continue;
+        const attack = Math.max(g.bonuses.stabAttack, g.bonuses.slashAttack, g.bonuses.crushAttack);
+        const score = ((g.bonuses.strength + 64) * (attack + 64)) / (g.attackRate ?? 4);
+        if (!best || score > best.score) best = { id, score };
+    }
+    return best?.id;
+}
+
+export function questWornKit(quest: string, melee: boolean, weapon?: number): WornKit {
+    if (!melee || !FIRE_QUESTS.has(quest)) return WORN_KIT[quest] ?? [];
+    return weapon ? [{ id: weapon, required: true }] : [];
+}
+
 export function wornKitPlan(
     quest: string,
     base: ReadOnlyMap<number, number>,
     pack: readonly Item[],
     bank: readonly Item[],
     equipment: readonly Item[],
+    kit: WornKit = WORN_KIT[quest] ?? [],
 ) {
-    const wear = (WORN_KIT[quest] ?? []).filter(
+    const wear = kit.filter(
         (i) => i.required || countItems(bank, i.id) > 0 || countItems(pack, i.id) > 0 || countItems(equipment, i.id) > 0,
     );
     const need = new Map(base);
@@ -293,8 +325,14 @@ export function scorpionAntipoisonNeeds(
 }
 
 export const QUEST_FINDS: Record<string, readonly number[]> = { mm: [3183], druidspirit: [2952] };
-export const prayerCovers = (quest: string, prayer: number) =>
-    PRAYER_USED[quest] !== undefined && prayer >= PRAYER_USED[quest]! + PRAYER_MARGIN;
+// The prayer points that the fire quests' fights use in melee (fireMelee) under Protect from Melee, the most of seeds
+// 7, 8, 9 at Prayer 47 (hosted runs 47445321395 and 47445870270, extra:ironman-*-melee): Tree Gnome Village 47 to 42,
+// Fight Arena 47 to 35, The Grand Tree 47 to 42. No run drank a prayer potion.
+export const PRAYER_USED_MELEE: Record<string, number> = { tree: 5, grandtree: 5, arena: 12 };
+export const prayerCovers = (quest: string, prayer: number, melee = false) => {
+    const used = (melee ? PRAYER_USED_MELEE[quest] : undefined) ?? PRAYER_USED[quest];
+    return used !== undefined && prayer >= used + PRAYER_MARGIN;
+};
 // The prayer potions a quest's sweep stages for an account at this base Prayer level: the preset's count, or 0 when the
 // level covers the fights (prayerCovers). No shop sells them, so a planner gives the quest to an account that holds
 // this many in its bank, or supplies them first; the sweep otherwise fails at the bank with "missing 2434:<n>".
@@ -361,6 +399,15 @@ export function fightMealsShort(meals: number, pack: readonly Item[], withdraw: 
     return Math.max(0, meals - held);
 }
 export const FIRE_QUESTS = new Set(['tree', 'grandtree', 'arena']);
+// A fire quest's fights in melee at these base levels (fireMelee).
+export const fireQuestMelee = (quest: string, level: (skill: string) => number): boolean =>
+    FIRE_QUESTS.has(quest) && fireMelee(level('Strength'), level('Magic'));
+// A fire quest's pack: no cast runes for a melee fight, else the cast runes moved to the strongest spell the Magic level
+// casts (fireRunesFor). Other quests' packs are unchanged.
+export function fireQuestPack(quest: string, base: ReadonlyMap<number, number>, level: (skill: string) => number): Map<number, number> {
+    if (!FIRE_QUESTS.has(quest)) return new Map(base);
+    return fireQuestMelee(quest, level) ? withoutFireRunes(base) : fireRunesFor(base, level('Magic'));
+}
 export const BUILD_PACK: Record<string, Item[]> = {
     upass: [
         { id: 861, count: 1 },
@@ -736,9 +783,13 @@ export const prayerShort = (points: number, level: number, wanted: number) => po
 // The prayer points that the sweep restores at the Seers' Village altar before a quest: PRAYER_QUESTS, or for a fight
 // quest whose Prayer level covers its fights (prayerCovers on the base level) the points that the fights use with the
 // margin. The sweep then stages no prayer potion, and the brain preflight (packages/workers/src/quest/bank-needs.ts),
-// which sees only the base level, asks for none.
-export const prayerWanted = (quest: string, level: number): number | undefined =>
-    PRAYER_QUESTS[quest] ?? (prayerCovers(quest, level) ? PRAYER_USED[quest]! + PRAYER_MARGIN : undefined);
+// which sees only the base level, asks for none. A melee fire quest (fireQuestMelee) uses PRAYER_USED_MELEE, the same
+// budget that removed its potions.
+export const prayerWanted = (quest: string, level: number, melee = false): number | undefined => {
+    if (PRAYER_QUESTS[quest] !== undefined) return PRAYER_QUESTS[quest];
+    if (!prayerCovers(quest, level, melee)) return undefined;
+    return ((melee ? PRAYER_USED_MELEE[quest] : undefined) ?? PRAYER_USED[quest])! + PRAYER_MARGIN;
+};
 
 let grid: Promise<PathLength> | undefined;
 export const sameArea = async (a: Tile, b: Tile, load = () => rsPathLength()) => {
@@ -805,6 +856,17 @@ export function scorpionCureJourney(from: Tile, b: Pick<Buy, 'id' | 'count' | 'n
     if (from.x === 2655 && from.z === 3283) return 'ardougne';
     return null;
 }
+
+// A teleport that a quest script casts mid-quest, walked by an account that cannot cast it (quest-lib teleport): The
+// Grand Tree's Varrock Teleport (Magic 25, 1 law rune) from the Karamja shipyard at stage 100 (quest-grandtree.ts).
+// The walk takes the Karamja boat to Port Sarim, so the sweep withdraws a fare. A strict account has no law runes
+// (other bot farms empty the rune shops); with 0 coins the walk found no route (hosted run 47445321395, seeds 7, 8, 9:
+// WALK_KARAMJA_FARE ... coins=0, then WALK_NO_ROUTE from 2938,3106).
+export const QUEST_TELEPORT_WALKS: Record<string, { magic: number; law: number }> = { grandtree: { magic: 25, law: 1 } };
+export const teleportWalkFare = (quest: string, magic: number, laws: number): number => {
+    const t = QUEST_TELEPORT_WALKS[quest];
+    return t && (magic < t.magic || laws < t.law) ? BOAT_FARES : 0;
+};
 
 export const fares = (from: Tile, targets: readonly Tile[], acct?: Pick<Account, 'skills'>, scorpionBuys: readonly Buy[] = []) =>
     (targets.some((t) => eastOfArdougne(from, t, acct)) ? BOAT_FARES : 0) +

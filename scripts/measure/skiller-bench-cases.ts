@@ -215,6 +215,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       { key: `extra:smith-rune-axe${tag}`, script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '600', 'PRODUCT_ID=1359', 'MAX_MAKE=1', 'BAR_RESERVE=0'], pass: (s: string) => ok(s) && /"made":1,"banked":1/.test(s),
         presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: smithing }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2363, count: 1 }] } },
     ]),
+    // The rune axe in one trip from the Falador west bank: 8 coal and 1 runite in the Heroes' Guild basement, the bar
+    // at the Falador furnace, the axe at Doric's anvil, back to the bank. The rune-axe row's gate levels.
+    { key: 'extra:rune-axe-make', script: 'scripts/measure/rune-axe-make.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 900_000,
+      output: /"ticks":(\d+)/, pass: (s: string) => ok(s) && /rune-axe \{"ticks":\d+,"axe":1,/.test(s),
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Mining: 85, Smithing: 86, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82 },
+        inventory: [{ id: 1275, count: 1 }, { id: 2347, count: 1 }], varps: { 31: 100, 188: 15 } } },
     // The same axe without leaving Falador: the coal leg starts at the Falador west bank where the runite leg ends and
     // banks at the Falador east bank (coal-guild); the bar is smelted at the Falador furnace (furnace1 2781 at 2975,3368)
     // and the axe smithed at Doric's anvil (doric_anvil 2782 at 2950,3452, forceapproach=north; varp 31 doricquest = 100,
@@ -702,6 +708,21 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         ] satisfies BenchCase[];
       }),
     // The one lockpick of the Yanille druids' door: from the Edgeville bank to the Wilderness rogues and back.
+    // Strict Herblore supplies bought once and banked (the bank is shared): vials of water from Aemad's East Ardougne
+    // store (adventurershop, 500 stock) and eyes of newt from Jatix in Taverley (herbloreshop, 800); the row needs 368
+    // vials and 115 eyes. Then one scale potion, the pestle grind included: kwuarm and blue dragon scales to weapon poison.
+    { key: 'extra:vials-aemad-140', script: 'scripts/aio-market.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['shop-buy', 'ardy', '3000', 'ITEMS=vial of water', 'STOCK_TARGET=140', 'STOP_AT_TARGET=1', 'BANK_PACK=1', 'BANK_AT=0', 'NO_BUY_TICKS=25', 'FLOAT=5000', 'COIN_RESERVE=0', 'MAX_SPEND=5000'],
+      presetConfig: { position: { x: 2654, z: 3283, level: 0 }, skills: { Agility: 99 }, bank: [{ id: 995, count: 5000 }] },
+      pass: s => ok(s) && /boughtTotal=140 bankedTotal=140 /.test(s), output: /ticks=(\d+) boughtTotal/, timeoutMs: 600_000 },
+    { key: 'extra:eyes-jatix-115', script: 'scripts/aio-market.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['shop-buy', 'taverley', '2000', 'ITEMS=eye of newt', 'STOCK_TARGET=115', 'STOP_AT_TARGET=1', 'BANK_PACK=1', 'BANK_AT=0', 'NO_BUY_TICKS=25', 'FLOAT=2000', 'COIN_RESERVE=0', 'MAX_SPEND=2000'],
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Agility: 99 }, bank: [{ id: 995, count: 2000 }] },
+      pass: s => ok(s) && /boughtTotal=115 bankedTotal=115 /.test(s), output: /ticks=(\d+) boughtTotal/, timeoutMs: 600_000 },
+    skiller('herblore', 'potions', 'brew_potions_bank', ['1000', 'auto', 'TARGET_LEVEL=99'], { key: 'extra:brew-prayer-snape', output: /brewed=(\d+)/,
+      presetConfig: { ...PRESETS.brew_potions_bank!, skills: { Herblore: 91 }, inventory: [], bank: [{ id: 207, count: 54 }, { id: 227, count: 54 }, { id: 231, count: 54 }] } }),
+    skiller('herblore', 'potions', 'brew_potions_bank', ['1000', 'auto', 'TARGET_LEVEL=99'], { key: 'extra:brew-weapon-poison-scales', output: /brewed=(\d+)/,
+      presetConfig: { ...PRESETS.brew_potions_bank!, skills: { Herblore: 91 }, inventory: [], bank: [{ id: 213, count: 27 }, { id: 227, count: 27 }, { id: 243, count: 27 }, { id: 233, count: 1 }] } }),
     { key: 'extra:lockpick-trip', script: 'scripts/measure/lockpick-trip.ts', preset: 'fresh_lumbridge', scriptArgs: [], pass: s => ok(s) && /lockpick=1 /.test(s),
       output: /ticks=(\d+)/, timeoutMs: 600_000,
       presetConfig: { position: { x: 3094, z: 3491, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99, Thieving: 99 },
@@ -732,6 +753,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'fighter:wizard', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['wizard', '10000', 'wizard', 'MAX_KILLS=200', 'UNTIL_ITEM=water talisman'], output: /kills=(\d+)/,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 3110, z: 3170, level: 0 } } },
+    // The strict body talisman from the East Ardougne market guards (guard.rs2 3 of 128) with extra:giant-body-talisman's
+    // kit (Attack, Strength, Defence and Hitpoints 60, rune scimitar, iron chainbody and platelegs, 5 sharks).
+    { key: 'fighter:ardougne_guard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ardougne_guard', '8000', 'ardougne_guard', 'MAX_KILLS=300', 'UNTIL_ITEM=body talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,
+      pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
+      presetConfig: { position: { x: 2660, z: 3306, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
     ...([['grind', 'grind:unicorn_horn', [{ id: 233, count: 1 }], [{ id: 237, count: 3 }]], ['unf', 'brew:unf_marrentill_potion', [], [{ id: 251, count: 3 }, { id: 227, count: 3 }]],
       ['brew', 'brew:3doseantipoison', [], [{ id: 93, count: 3 }, { id: 235, count: 3 }]]] as const).map(([step, recipe, inventory, bank]): BenchCase =>
       ({ key: `extra:antipoison-${step}`, script: 'scripts/aio-skiller.ts', preset: 'bank_gems', scriptArgs: ['crafting', 'inventory', recipe, 'MAX_MAKE=3', 'CAP=600', 'MEMBERS=1'],

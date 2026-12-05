@@ -224,13 +224,19 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
     for (const r of [guide, optimizedFrozen('realistic')]) {
         const wc = r.order.find(s => s.id === 'wc-3t-draynor')!, fm = r.order.find(s => s.id === 'fm-willows')!;
         const bankedStep = r.order.find(s => s.id === 'fletch-banked-willows')!;
-        const logs = Math.floor(wc.xpGained.woodcutting! / 1687.5 - fm.xpGained.firemaking! / 2250);
+        // fm-willows keeps the logs for the Firemaking XP it still needs when wc-3t-draynor runs. Rows between the two
+        // that give Firemaking XP make fm-willows itself gain less than that, so its own gain is not the count.
+        const wcAt = r.order.indexOf(wc);
+        const fmBefore = r.order.slice(0, wcAt).reduce((sum, s) => sum + (s.xpGained.firemaking ?? 0), 0);
+        const kept = r.order.indexOf(fm) < wcAt ? 0 : Math.max(0, XP99 - fmBefore) / 2250;
+        const made = wc.xpGained.woodcutting! / 1687.5;
+        const logs = Math.max(0, Math.floor(made - kept));
         // Each spare log is cut and strung (cut 1,037.5 + string 1,037.5).
         expect(bankedStep.xpGained.fletching).toBe(logs * 2075);
         expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.57));
-        // wc-3t-draynor banks the logs fm-willows burns and the spare ones.
+        // wc-3t-draynor banks the logs fm-willows keeps and the spare ones.
         const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 173);
-        expect(wc.workTicks).toBe(chopTicks + Math.ceil((logs + fm.xpGained.firemaking! / 2250) * 0.887));
+        expect(wc.workTicks).toBe(chopTicks + Math.ceil((logs + Math.min(made, kept)) * 0.887));
         expect(bankedStep.end).toBeLessThanOrEqual(r.order.find(s => s.id === 'fletch-willow')!.start);
     }
 
@@ -339,18 +345,19 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 184, realistic: 173, evidence: 'MEASURED' });
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 374.5, realistic: 310, evidence: 'MEASURED' });
     expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 722, realistic: 550, evidence: 'MEASURED' });
-    // Banked zoo iron (6.365-6.382 t/ore), the Al Kharid furnace (6.015-6.744 t/smelt, half the smelts refine) and
+    // Banked zoo iron (6.365-6.382 t/ore), the Al Kharid furnace (5.307-5.435 t/smelt, half the smelts refine) and
     // iron platebodies at the anvil (1.736 t/bar): 937.5 Smithing and 1,750 Mining XP a bar.
     const smith = byId.get('smith-iron-furnace')?.train;
-    expect(smith?.xpPerTick).toMatchObject({ floor: 35.38, realistic: 33.5, evidence: 'MEASURED' });
+    expect(smith?.xpPerTick).toMatchObject({ floor: 37.38, realistic: 36.96, evidence: 'MEASURED' });
     expect(smith?.side).toEqual({ mining: 1.86667 });
-    expect(Math.round(937.5 / (2 * (1585 / 249 + 397 / 66) + 217 / 125) * 100) / 100).toBe(35.38);
+    expect(Math.round(937.5 / (2 * (1585 / 249 + 398 / 75) + 217 / 125) * 100) / 100).toBe(37.38);
     // Walks Ardougne -> Draynor -> Al Kharid -> Varrock west.
     expect(byId.get('smith-iron-furnace')?.setupTicks).toMatchObject({ floor: 232 + 132 + 150, realistic: 234 + 204 + 152, evidence: 'MEASURED' });
-    // Yanille chaos druid herbs (38.1-39.5 t a herb) + 1 t a vial + 1.22 t a potion + snape grass (22.6 t) and blue dragon
-    // scales (30.7-31.5 t) on their shares: 1,005.3 XP a herb over 45.3-46.7 ticks. ESTIMATE: the vial filling and the
-    // lockpick trip are code-read.
-    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 22.2, realistic: 21.5, evidence: 'ESTIMATE' });
+    // Yanille chaos druid herbs (38.1-39.5 t a herb) + mixing (1.22 eye, 1.26 snape, 1.59 scale potions) + snape grass
+    // (22.6 t) and blue dragon scales (30.7-31.5 t) on their shares: 1,005.3 XP a herb over 44.3-45.7 ticks. Bought once:
+    // the lockpick (699-972 t), 187 vials (447-486 t) and 115 eyes of newt (1,345-1,414 t).
+    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 22.7, realistic: 22.0, evidence: 'MEASURED' });
+    expect(byId.get('herb-druids')?.setupTicks).toMatchObject({ floor: 699 + 447 + 1345, realistic: 972 + 486 + 1414, evidence: 'MEASURED' });
     // Curse with the staff of earth on own body and water runes (tools/measure/ironman-own-runes.ts).
     expect(byId.get('magic-66-curse')?.train?.xpPerTick).toMatchObject({ floor: 25.08, realistic: 21.11, evidence: 'MEASURED' });
     // magic-curse-99 splashes every Curse in an iron set with blue d'hide vambraces (extra:magic-curse-splash-iron-staff-vambs).
@@ -374,6 +381,14 @@ test('strict Magic and Smithing rows buy no runes: other bot farms empty the run
     expect(byId.get('magic-66-curse')?.setupTicks).toBeUndefined();
     expect(byId.get('magic-curse-99')?.requires).toContain('magic-66-curse');
     expect(activities.some(a => a.coins?.shelf?.id === 'magic-guild-nature')).toBe(false);
+    // The fire quests fight in melee (packages/workers/src/quest/fire-spells.ts fireMelee): no Magic gate, no rune coins.
+    for (const id of ['tree-gnome-village', 'fight-arena', 'grand-tree']) {
+        const a = byId.get(id)!;
+        expect(a.minLevel?.magic).toBeUndefined();
+        expect(a.minLevel).toMatchObject({ attack: 83, strength: 83, prayer: 43 });
+        expect(a.source).toContain('melee');
+    }
+    expect(byId.get('fight-arena')!.coins!.cost).toBe(5);
 });
 
 test('strict proofs: only steps a strict route chain ran from a new account count as strict', () => {
@@ -411,13 +426,13 @@ test('rows are never faster than a kit bench of the same work, which only skips 
 test('coins: a step waits for its cost, quest rewards and knight income pay for it, and the balance never goes negative', () => {
     const activities = loadIronmanActivities();
     const byId = new Map(activities.map(a => [a.id, a]));
-    // Fight Arena's Fire Bolts cost more than the strict start and the early free quests hold.
-    expect(byId.get('fight-arena')!.coins!.cost!).toBeGreaterThan(byId.get('qp-free-early')!.coins!.gain!);
+    // The rune pickaxe costs more than the strict start and the early free quests hold.
+    expect(byId.get('rune-pickaxe')!.coins!.cost!).toBeGreaterThan(byId.get('qp-free-early')!.coins!.gain!);
     for (const mode of ['floor', 'realistic'] as const) {
         const opt = optimizedFrozen(mode);
         expect(opt.order.every(s => s.coinsAfter >= 0)).toBe(true);
-        const arena = opt.order.findIndex(s => s.id === 'fight-arena');
-        expect(opt.order[arena - 1]!.coinsAfter + 0).toBeGreaterThanOrEqual(byId.get('fight-arena')!.coins!.cost!);
+        const pick = opt.order.findIndex(s => s.id === 'rune-pickaxe');
+        expect(opt.order[pick - 1]!.coinsAfter + 0).toBeGreaterThanOrEqual(byId.get('rune-pickaxe')!.coins!.cost!);
     }
     const base = { label: 'X', guideOrder: 1, kind: 'quest' as const, ticks: { floor: 1, realistic: 1 }, evidence: 'ESTIMATE' as const, source: 'test' };
     expect(() => validateIronmanActivities([{ ...base, id: 'x', qp: MAX_QP, coins: { cost: -1, source: 's' } }])).toThrow(/invalid coins/);

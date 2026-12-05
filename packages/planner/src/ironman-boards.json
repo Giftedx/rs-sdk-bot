@@ -190,11 +190,11 @@
       "qp": 2,
       "xp": { "attack": 304375, "thieving": 54375 },
       "lump": true,
-      "minLevel": { "prayer": 43, "magic": 35 },
-      "ticks": { "floor": 488, "realistic": 523 },
+      "minLevel": { "prayer": 43, "attack": 83, "strength": 83 },
+      "ticks": { "floor": 628, "realistic": 754 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json rival-fight-arena 488/492/523t",
-      "coins": { "cost": 2600, "gain": 1000, "source": "server quest scripts inv_add(inv, coins, N): quest_arena 1,000 (quest_arena.rs2:269). Cost: about 60 Fire Bolts for the ogre, scorpion and Bouncer (60 + 40 + 116 hitpoints, quest_arena.npc; max hit 12) at 1 chaos + 4 fire + 3 air = 43 coins a cast (runes.obj costs 15/4/4; magicshop and runeshop stock them): an estimate, not measured" }
+      "source": "extra:ironman-arena-melee hosted runs 47447924508 and 47454391820 (aio-quester sweep arena from the Ardougne south bank at the gates' lowest state: Attack 83, Strength 83, Prayer 47, Hitpoints 10, Magic 1, the starter bronze sword worn, 60 coins, no runes, no prayer potions, no food): quest 628/754/667 ticks at seeds 7, 8, 9 in both. The ogre, scorpion and Bouncer in melee under Protect from Melee: 256-372 fight ticks, 0 prayer potions, prayer 47 to 36-40, no damage taken. At Attack 95 and Hitpoints 30 the same sweep took 628/621/550 (runs 47445321395, 47446776800)",
+      "coins": { "cost": 5, "gain": 1000, "source": "server quest scripts inv_add(inv, coins, N): quest_arena 1,000 (quest_arena.rs2:269). Cost: the Khali brew, 5 coins (khazard_barman.rs2:31-37); the fights are melee, so no runes" }
     },
     {
       "id": "tree-gnome-village",
@@ -205,10 +205,10 @@
       "qp": 2,
       "xp": { "attack": 286250 },
       "lump": true,
-      "minLevel": { "prayer": 43, "magic": 35 },
-      "ticks": { "floor": 639, "realistic": 734 },
+      "minLevel": { "prayer": 43, "attack": 83, "strength": 83 },
+      "ticks": { "floor": 628, "realistic": 705 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json tree 639/653/734t"
+      "source": "extra:ironman-tree-melee hosted runs 47447924508 and 47454391820 (aio-quester sweep tree from the Ardougne south bank at the gates' lowest state: Attack 83, Strength 83, Prayer 47, Hitpoints 10, Magic 1, the starter bronze sword worn, own logs, 60 coins, no runes, no prayer potions, no food): quest 628/705/653 and 628/704/651 ticks at seeds 7, 8, 9. The Khazard warlord in melee under Protect from Melee: 51-64 attack clicks, 0 prayer potions, prayer 47 to 42-43, no damage taken. At Attack 88 and Hitpoints 30 it took 628/705/647 (runs 47445321395, 47446776800)"
     },
     {
       "id": "qp-early-xp",
@@ -221,9 +221,9 @@
       "requires": ["qp-free-early"],
       "xp": { "crafting": 96400, "thieving": 37500, "woodcutting": 50000, "cooking": 38125 },
       "lump": true,
-      "ticks": { "floor": 2650, "realistic": 3300 },
+      "ticks": { "floor": 2511, "realistic": 2703 },
       "evidence": "MEASURED",
-      "source": "research/quest-points-board.md (GobDip 119t, Hazeel 267t, Monk 328t, Murder 251t, Obs 451t + solo runs)",
+      "source": "quest benches from presets with every skill 99 (a lower bound for strict), hosted run 47447197255 on master, seeds 7/8/9: GobDip 89-90t, Hazeel 225-235t, Monk 202-206t, Sheep Herder 684-784t, Gertrude's Cat 215-257t, Pirate's Treasure 285-294t, Murder 168-181t, Observatory 392-398t, Black Knights' Fortress 251-258t; sum 2,511 best / 2,703 worst. The walks between the 9 quests and strict item gathering are not measured.",
       "coins": { "cost": 100, "gain": 10085, "source": "server quest scripts inv_add(inv, coins, N): quest_hazeelcult 2,000 + 5, quest_sheepherder 3,100 (Dr Orbon's 100-coin fee first), quest_hunt 30 + 450, quest_murder 2,000, quest_blackknight 2,500" }
     },
     {
@@ -364,12 +364,12 @@
       "place": "ardougne",
       "qp": 5,
       "requires": ["tree-gnome-village", "tourist-trap"],
-      "minLevel": { "agility": 25, "prayer": 43, "magic": 35 },
+      "minLevel": { "agility": 25, "prayer": 43, "attack": 83, "strength": 83, "hitpoints": 37 },
       "xp": { "agility": 197500, "attack": 460000, "magic": 53750 },
       "lump": true,
-      "ticks": { "floor": 1552, "realistic": 1650 },
+      "ticks": { "floor": 2291, "realistic": 2459 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json grandtree 1552-1583t"
+      "source": "extra:ironman-grandtree-melee hosted run 47454391820 (aio-quester sweep grandtree from the Ardougne south bank at the gates' lowest state: Attack 92, Strength 83, Prayer 47, Hitpoints 37, Agility 68, Magic 1, the starter bronze sword banked, 60 coins, no runes, no prayer potions, no food): quest 2,370/2,291/2,459 ticks at seeds 7, 8, 9. The black demon in melee under Protect from Melee: 314-423 ticks, prayer 47 to 41-42, Hitpoints 37 to 28-35. With no law rune the stage 100 Varrock Teleport is walked from the Karamja shipyard on a 60-coin boat fare: 584-591 ticks from stage 90 to 100. Hitpoints 37: at 30 with no food the walker refused that route (The Shaikahan, expected damage 20.4; run 47447924508)"
     },
     {
       "id": "watchtower",
@@ -538,16 +538,16 @@
     },
     {
       "id": "rune-axe",
-      "label": "Loop B prep: Own Rune Axe in Falador (Heroes' Guild Runite, Mining Guild Coal, Falador Furnace, Doric's Anvil)",
+      "label": "Loop B prep: Own Rune Axe in Falador (Heroes' Guild Runite and Coal, Falador Furnace, Doric's Anvil)",
       "guideOrder": 37.5,
       "kind": "prep",
       "place": "falador",
       "qp": 0,
       "requires": ["heroes-quest", "dorics-quest"],
       "minLevel": { "mining": 85, "smithing": 86, "attack": 99, "strength": 99, "defence": 98, "hitpoints": 82 },
-      "ticks": { "floor": 736, "realistic": 793 },
+      "ticks": { "floor": 528, "realistic": 552 },
       "evidence": "MEASURED",
-      "source": "No shop sells a rune axe; smithing.dbrow rune_axe asks Smithing 86 and one rune bar. Hosted at seeds 7-9 (realistic the mean, floor the best seed), at the gate levels: the static order's melee after heroes-quest, Mining 85 (runite's minimum) and Smithing 86. Every leg stays in Falador and starts where the last one ends: one runite ore in the Heroes' Guild basement with the rune pickaxe, Falador west bank (extra:mine-runite-heroes-1-route, run 47441988889: 361/326/450 ticks; the walker refuses the basement past its blue dragon at melee 70, extra:mine-runite-heroes-1-melee70 run 47438986403); 8 coal in the Mining Guild from the west bank to the east bank (extra:mine-coal-8-falador, run 47446113823: 217/226/220); the rune bar at the Falador furnace (extra:smelt-runite-1-falador: 58) and the axe at Doric's anvil (dorics-quest, extra:smith-rune-axe-doric: 135), both from the east bank. The Al Kharid furnace and Varrock west anvil take 36 and 25 ticks but add the walks Falador to Al Kharid (170/178), Al Kharid to Varrock (144/151) and Varrock instead of Falador to the next row at Draynor (+35/+38)."
+      "source": "No shop sells a rune axe; smithing.dbrow rune_axe asks Smithing 86 and one rune bar. extra:rune-axe-make (scripts/measure/rune-axe-make.ts), hosted run 47446704489, seeds 7-9 (realistic the mean, floor the best seed): 534/593/528 ticks in one trip from the Falador west bank and back, at the gate levels (the static order's melee after heroes-quest, Mining 85, runite's minimum, and Smithing 86). The Heroes' Guild basement holds both ores: 8 coal at the rocks round 2936,9894 (88-118 ticks) and one runite ore at 2937,9882 with the rune pickaxe (15-114 ticks; the rock at 2941,9884 answers \"I can't reach that!\" from the west side). The ore smelts at the Falador furnace with one use (smelting.rs2 use_furnace: an ore goes to smelt_ore_single; 5 ticks) and the bar becomes the axe at Doric's anvil (smithing.rs2 after Doric's Quest; 5 ticks). Walks: bank to the basement 133-148, basement to the furnace 128-153, furnace to the anvil 42, anvil to the bank 48. The walker refuses the basement past its blue dragon at melee 70 (extra:mine-runite-heroes-1-melee70, run 47438986403). Leg by leg (extra:mine-runite-heroes-1-route, extra:mine-coal-8-falador from the Mining Guild, extra:smelt-runite-1-falador, extra:smith-rune-axe-doric, runs 47441988889 and 47446113823) it takes 736/793; with the bar at Al Kharid and the axe at Varrock, 724/838 plus the walks between the towns."
     },
     {
       "id": "dig-site",
@@ -699,15 +699,15 @@
     },
     {
       "id": "body-talisman",
-      "label": "Hill Giants until a Body Talisman Drops (Own Body Runes)",
+      "label": "East Ardougne Market Guards until a Body Talisman Drops (Own Body Runes)",
       "guideOrder": 47.1,
       "kind": "prep",
-      "place": "edgeville",
+      "place": "ardougne",
       "qp": 0,
       "minLevel": { "attack": 60, "strength": 60, "defence": 60, "hitpoints": 60 },
-      "ticks": { "floor": 4668, "realistic": 4679 },
+      "ticks": { "floor": 991, "realistic": 1166 },
       "evidence": "MEASURED",
-      "source": "extra:giant-body-talisman hosted run 47430501476 (aio-fighter giant MAX_KILLS=400 UNTIL_ITEM=body talisman: the Edgeville dungeon giants, Attack, Strength, Defence and Hitpoints 60, rune scimitar, chainbody and legs, started at the Yanille giants): seed 9 had the talisman at kill 2 and banked it at 1,421 ticks, seed 8 at kill 98 at 6,448 ticks, seed 7 none in 126 kills by the 8,000-tick cap (7,936 ticks). Less the seed 9 start (1,421 - 2 x 52 = 1,317 ticks with the walk in from Yanille), a kill takes 52.36 (seed 8) to 52.53 (seed 7) ticks with the bank trips. giant.rs2 drops the body talisman on 1 of 64 kills (no rare-table roll, so underground too): 1,317 + 64 x 52.36-52.53. The guards in Ardougne (guard.rs2 3 and 1 of 128) need a combat target the fighter does not have."
+      "source": "fighter:ardougne_guard hosted run 47449909718 (aio-fighter ardougne_guard MAX_KILLS=300 UNTIL_ITEM=body talisman: the 7 East Ardougne market guards, 22 HP, respawnrate 100, by the Ardougne south bank; Attack, Strength, Defence and Hitpoints 60, rune scimitar, chainbody and legs): the talisman at kill 52 (1,415 ticks), 12 (338) and 8 (203) at seeds 7, 8, 9, each with one 20-21 tick bank walk: 26.83, 26.42 and 22.75 ticks a kill. guard.rs2 drops the body talisman on 3 of 128 kills: 128 / 3 x 22.75 + 20 = 991 floor, 128 / 3 x 26.83 + 21 = 1,166 realistic. The Edgeville dungeon giants (giant.rs2 1 of 64) take 4,668-4,679 ticks (extra:giant-body-talisman, hosted run 47430501476: 52.36-52.53 ticks a kill after a 1,317-tick start)."
     },
     {
       "id": "curse-kit",
@@ -752,13 +752,13 @@
       "train": {
         "skill": "smithing",
         "toLevel": 99,
-        "xpPerTick": { "floor": 35.38, "realistic": 33.5, "evidence": "MEASURED", "source": "bun tools/measure/ironman-own-runes.ts, three banked legs measured apart (hosted, seeds 7, 8, 9). The ore: extra:zoo-iron-ore-long (scripts/measure/zoo-superheat-bank.ts mode ore, run 47427058325): adamant pickaxe, Mining 49, knife reset, 10 trips of zoo iron walked to the Ardougne south bank with no cast, 249 ores in 1,588/1,589/1,585 ticks (6.365-6.382 ticks an ore). The furnace: extra:smelt-iron-40 (run 47427058325): banked ore at the Al Kharid furnace, 40 bars from 82, 78 and 66 ores in 553, 507 and 397 ticks (6.015-6.744 ticks a smelt). The anvil: extra:smith-iron-platebody-banked (run 47416023462): 125 bars into 25 iron platebodies at the Varrock west anvil in 217 ticks at each seed (1.736 ticks a bar). An iron smelt refines half the time with no ring of forging (smelting.rs2), so a bar is 2 ores mined and smelted: 2 x (6.365 + 6.015) + 1.736 = 26.50 ticks floor, 2 x (6.382 + 6.744) + 1.736 = 27.99 realistic, for 937.5 Smithing XP (smelting.struct iron 12.5 and smithing.rs2 25 a bar, 25x) and 1,750 Mining XP." },
+        "xpPerTick": { "floor": 37.38, "realistic": 36.96, "evidence": "MEASURED", "source": "bun tools/measure/ironman-own-runes.ts, three banked legs measured apart (hosted, seeds 7, 8, 9). The ore: extra:zoo-iron-ore-long (scripts/measure/zoo-superheat-bank.ts mode ore, run 47427058325): adamant pickaxe, Mining 49, knife reset, 10 trips of zoo iron walked to the Ardougne south bank with no cast, 249 ores in 1,588/1,589/1,585 ticks (6.365-6.382 ticks an ore). The furnace: extra:smelt-iron-40 (run 47447375187): banked ore at the Al Kharid furnace, each load twice the bars left (smeltLoadUnits), 40 bars from 75, 69 and 74 ores in 398, 375 and 396 ticks (5.307-5.435 ticks a smelt). The anvil: extra:smith-iron-platebody-banked (run 47416023462): 125 bars into 25 iron platebodies at the Varrock west anvil in 217 ticks at each seed (1.736 ticks a bar). An iron smelt refines half the time with no ring of forging (smelting.rs2), so a bar is 2 ores mined and smelted: 2 x (6.365 + 5.307) + 1.736 = 25.08 ticks floor, 2 x (6.382 + 5.435) + 1.736 = 25.37 realistic, for 937.5 Smithing XP (smelting.struct iron 12.5 and smithing.rs2 25 a bar, 25x) and 1,750 Mining XP." },
         "side": { "mining": 1.86667 }
       },
       "setupTicks": { "floor": 514, "realistic": 590, "evidence": "MEASURED", "source": "The two walks between the legs, hosted runs 47430501476 and 47429402611 (aio-logistics walk-to, Agility 75, 100 coins for the toll gate): the Ardougne south bank to Draynor bank 232/234/233 ticks (extra:walk-ardougne-draynor) and on to Al Kharid bank 139/132/204 (extra:walk-draynor-alkharid), Al Kharid bank to the Varrock west bank 150/151/152 (extra:walk-alkharid-varrock-west). One walk-to from Ardougne to Al Kharid finds no route inside its 15-second search. Banks are shared, so the ore waits in the bank between the legs." },
       "coins": { "cost": 3210, "source": "An adamant pickaxe from Nurmof (pickaxes.obj 3,200; pickaxe-upgrade buys only the steel rung) and the Al Kharid toll gate (10 coins). No rune, staff or bar is bought: no Superheat, so no nature runes, which other bot farms empty from the Magic Guild shelf." },
       "evidence": "MEASURED",
-      "source": "Strict Smithing methods priced end to end in research/smith-magic-strict.md: this furnace loop 33.5-35.4 Smithing XP a tick with 1.867 Mining XP for each Smithing XP; the same loop with Superheat 93.7-94.2 needs a nature rune an ore, and a strict nature talisman (1 in 1,024 kills of a surface monster, shared_droptables.rs2 randomjewel) costs about 41,700 ticks; gold with Goldsmith gauntlets 12.9-13.7 XP a tick (PR #1731, 2 rocks at a 200-tick respawn); a ring of forging needs Enchant Lvl-2's cosmic rune (no strict cosmic talisman: knowledge/item-sources.json gives only a fishing casket); steel needs 2 coal a bar on top of the iron."
+      "source": "Strict Smithing methods priced end to end in research/smith-magic-strict.md: this furnace loop 36.96-37.38 Smithing XP a tick with 1.867 Mining XP for each Smithing XP; the same loop with Superheat 93.7-94.2 needs a nature rune an ore, and a strict nature talisman (1 in 1,024 kills of a surface monster, shared_droptables.rs2 randomjewel) costs about 41,700 ticks; gold with Goldsmith gauntlets 12.9-13.7 XP a tick (PR #1731, 2 rocks at a 200-tick respawn); a ring of forging needs Enchant Lvl-2's cosmic rune (no strict cosmic talisman: knowledge/item-sources.json gives only a fishing casket); steel needs 2 coal a bar on top of the iron."
     },
     {
       "id": "rune-pickaxe",
@@ -951,15 +951,15 @@
       "qp": 0,
       "requires": ["druidic-ritual", "ranged-dragons", "thieve-knights"],
       "minLevel": { "thieving": 82 },
-      "setupTicks": { "floor": 699, "realistic": 972, "evidence": "MEASURED", "source": "One lockpick for the Yanille room door (locked_door.dbrow loc_2559: Thieving 82, tool lockpick, not used up), from the Wilderness rogues at 3076,3909-3916 (npc 187; a lockpick is 5 of 128 loot rolls, pickpocket.dbrow pickpocket_rogue). extra:lockpick-trip (scripts/measure/lockpick-trip.ts, hosted run 47441160412, seeds 7/8/9, maxed melee, Thieving 99, from the Edgeville bank and back): 972 / 865 / 699 t = walk out 318-336, pickpocketing 47-322 (8-45 successes, 0-3 rogues killed after a failed pick), walk back 328-391." },
+      "setupTicks": { "floor": 2491, "realistic": 2872, "evidence": "MEASURED", "source": "One-time buys, all banked (the bank is shared), hosted lockstep seeds 7/8/9: the lockpick for the Yanille room door (locked_door.dbrow loc_2559: Thieving 82, tool lockpick, not used up) from the Wilderness rogues, extra:lockpick-trip (run 47441160412) 699-972 t from the Edgeville bank and back; 187 vials of water from Aemad's East Ardougne store (adventurershop, 500 stock), extra:vials-aemad-140 (run 47446061229) 140 in 335-364 t = 2.39-2.60 t a vial = 447-486 t; 115 eyes of newt from Jatix in Taverley (herbloreshop, 800 stock), extra:eyes-jatix-115 (same run) 1,345-1,414 t. 699 + 447 + 1,345 = 2,491; 972 + 486 + 1,414 = 2,872." },
       "train": {
         "skill": "herblore",
         "toLevel": 99,
-        "xpPerTick": { "floor": 22.2, "realistic": 21.5, "evidence": "ESTIMATE", "source": "ESTIMATE until the vial supply is measured: every other part is hosted lockstep seeds 7/8/9. Herbs: extra:druid-herbs-yanille (run 47433729220) 118/115/114 kills in 2,002 t from the Yanille bank, the room door picked each trip = 17.0-17.6 t a kill, 0.445 herbs a kill (chaos_druid.rs2) = 38.1-39.5 t a herb, plus 1 t a vial filled (water_sources.rs2 p_delay(0), CODE-READ). With a second account at the site the two make 192-201 kills in 2,000 t (extra:druid-contest-yanille, run 47434170262), against 140-143 at Taverley (extra:druid-contest-taverley, same run); Taverley alone is 76-79 kills (extra:druid-herbs-taverley, run 47431898586). Mixing: extra:brew-attack-grimy and extra:brew-super-attack-grimy (run 47421882423) 54 potions in 66 t = 1.22 t a potion, identify and bank trips included. Secondaries: eye of newt from the Taverley shop; snape grass 27 in 609 t = 22.6 t a unit (extra:snape-spawns-27, run 47423361914) on ranarr (Prayer 875) and avantoe (Fishing 1,125); blue dragon scales 20 in 613-629 t = 30.7-31.5 t a unit (extra:taverley-scales-20, same run) on kwuarm (Weapon poison 1,375) and lantadyme (Antifire 1,575). Marrentill, tarromin, harralander, cadantine and dwarf weed are identified only: unicorn horns (90+ t) and limpwurt (about 116 t) do not pay, red spiders' eggs and wine of zamorak are not measured. 1,005.3 XP a herb (brew_potion.struct, herbs.obj, randomherb shares) / 45.3-46.7 t a herb = 22.2 / 21.5 Herblore XP/t; 368 herbs for 369,661 XP. Goutweed from the Eadgar storeroom crate was slower: 4 in 569 t (extra:goutweed-trip, run 47421882423) under the patrol guards' knock-outs. research/combat-measure.md 'Strict Herblore 99'." }
+        "xpPerTick": { "floor": 22.7, "realistic": 22.0, "evidence": "MEASURED", "source": "Hosted lockstep seeds 7/8/9. Herbs: extra:druid-herbs-yanille (run 47433729220) 118/115/114 kills in 2,002 t from the Yanille bank, the room door picked each trip = 17.0-17.6 t a kill, 0.445 herbs a kill (chaos_druid.rs2) = 38.1-39.5 t a herb. With a second account at the site the two make 192-201 kills in 2,000 t (extra:druid-contest-yanille, run 47434170262), against 140-143 at Taverley (extra:druid-contest-taverley, same run); Taverley alone is 76-79 kills (extra:druid-herbs-taverley, run 47431898586). Mixing from unidentified herbs, bank trips included: eye of newt potions 54 in 66 t = 1.22 t (extra:brew-attack-grimy, extra:brew-super-attack-grimy, run 47421882423), snape grass potions 54 in 68 t = 1.26 t (extra:brew-prayer-snape, run 47446736103), weapon poison with the scales ground 27 in 43 t = 1.59 t (extra:brew-weapon-poison-scales, run 47446061229); identify-only herbs are charged 1.22 t. Secondaries: snape grass 27 in 609 t = 22.6 t a unit (extra:snape-spawns-27, run 47423361914) on ranarr (Prayer 875) and avantoe (Fishing 1,125); blue dragon scales 20 in 613-629 t = 30.7-31.5 t a unit (extra:taverley-scales-20, same run) on kwuarm (Weapon poison 1,375) and lantadyme (Antifire 1,575); eyes of newt and vials are bought once (setupTicks). Marrentill, tarromin, harralander, cadantine and dwarf weed are identified only: unicorn horns (90+ t) and limpwurt (about 116 t) do not pay, red spiders' eggs and wine of zamorak are not measured. 1,005.3 XP a herb (brew_potion.struct, herbs.obj, randomherb shares) / 44.3-45.7 t a herb = 22.7 / 22.0 Herblore XP/t; 368 herbs for 369,661 XP. Goutweed from the Eadgar storeroom crate was slower: 4 in 569 t (extra:goutweed-trip, run 47421882423) under the patrol guards' knock-outs. research/combat-measure.md 'Strict Herblore 99'." }
       },
-      "coins": { "cost": 1200, "source": "368 vials (vials.obj cost 2, Taverley herbloreshop 800 empty) and 115 eyes of newt (potions_additives.obj cost 3, herbloreshop 800), shop prices rising with depletion: an estimate" },
-      "evidence": "ESTIMATE",
-      "source": "hosted runs 47433729220, 47441160412, 47421882423 and 47423361914, the server drop and XP tables; vial filling (1 t a vial) and the coin bill are code-read"
+      "coins": { "cost": 1600, "source": "Measured buys: 140 vials of water for 660-662 coins (extra:vials-aemad-140), 115 eyes of newt for 670-687 (extra:eyes-jatix-115); 187 vials at that rate plus the eyes, rounded up for the rising shop price" },
+      "evidence": "MEASURED",
+      "source": "hosted runs 47433729220, 47434170262, 47441160412, 47446061229, 47446736103, 47421882423 and 47423361914, and the server drop and XP tables"
     },
     {
       "id": "pray-finish",

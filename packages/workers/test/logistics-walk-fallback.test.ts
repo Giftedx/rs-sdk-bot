@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Outcome } from '../../core/src/act';
-import { fallbackTiles, parseWalkOptions, walkFirstReachable, walkWithFerryFallback } from '../src/logistics/walk';
+import { FERRY_PROBE_MS, fallbackTiles, parseWalkOptions, walkFirstReachable, walkWithFerryFallback } from '../src/logistics/walk';
 import { walkWithFerryFallback as marketWalk } from '../src/market/walk';
 
 const ARDOUGNE = { x: 2619, z: 3332, level: 0 }, VARROCK = { x: 3185, z: 3436, level: 0 };
@@ -82,10 +82,11 @@ test('a direct search over its ferry-leg budget takes the ferries', async () => 
     const ARDOUGNE_BANK = { x: 2655, z: 3283, level: 0 }, DRAYNOR = { x: 3092, z: 3243, level: 0 };
     for (const [name, fallback] of [['logistics', walkWithFerryFallback], ['market', marketWalk]] as const) {
         for (const [from, to] of [[VARROCK, ARDOUGNE], [ARDOUGNE_BANK, DRAYNOR]] as const) {
-            const calls: string[] = [], sailed: string[] = [];
+            const calls: string[] = [], sailed: string[] = [], budgets: (number | undefined)[] = [];
             let first = true;
             const walk = async (t: { x: number; z: number; level: number }, budgetMs?: number): Promise<Outcome> => {
                 calls.push(`${t.x},${t.z}`);
+                budgets.push(budgetMs);
                 if (!first) return { ok: true, ticks: 3 };
                 first = false;
                 return { ok: false, reason: 'precondition', detail: `no route (search over ${budgetMs} ms) to ${t.x},${t.z},${t.level}`, ticks: 0 };
@@ -93,6 +94,8 @@ test('a direct search over its ferry-leg budget takes the ferries', async () => 
             const sail = async (boat: { id: string }): Promise<Outcome> => { sailed.push(boat.id); return { ok: true, ticks: 10 }; };
             const r = await fallback(from, to, walk, sail as never, () => 100);
             expect({ name, ok: r.ok, sailed: sailed.length, last: calls.at(-1) }).toEqual({ name, ok: true, sailed: 2, last: `${to.x},${to.z}` });
+            // The direct search is a short probe for a teleport route, not the full ferry-leg budget.
+            expect({ name, probe: budgets[0] }).toEqual({ name, probe: FERRY_PROBE_MS });
         }
     }
 });
