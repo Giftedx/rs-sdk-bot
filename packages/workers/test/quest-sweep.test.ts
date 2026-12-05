@@ -1599,6 +1599,16 @@ test('QUEST_SWEEP_EMPTY_SHOPS lists the item ids that no shop sells; QUEST_SWEEP
  expect(emptyShopIds({}).size).toBe(0);
 });
 
+test('a walk refused for harm names the waypoint that a Protect from Melee retry walks to',async()=>{
+ const {dangerRefusedLeg,PROTECT_MELEE}=await import('../src/quest/sweep');
+ // hosted run 47476860291, all 3 seeds
+ const detail='far walk to 2618,3332,0: walk danger from 2683,3271,0: route danger to 2618,3332,0: Guard dog 2646,3325 needs 0 heal of food (expected damage 0.3)';
+ expect(dangerRefusedLeg(detail)).toEqual({x:2618,z:3332,level:0});
+ expect(dangerRefusedLeg('no route to 2618,3332,0')).toBeNull();
+ expect(dangerRefusedLeg(undefined)).toBeNull();
+ expect(PROTECT_MELEE).toEqual({index:14,level:43});
+});
+
 test('the edible part of a preset\'s needs is reserved for the eaters',async()=>{
  const {reservedEdible}=await import('../src/quest/sweep');
  // Pirate's Treasure: 10 bananas (edible) and a white apron; Family Crest: 5 cooked trout.

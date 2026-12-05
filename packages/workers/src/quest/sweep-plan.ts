@@ -1105,6 +1105,14 @@ export const behindKharidToll = (t: Tile) => t.level === 0 && t.x >= 3268 && t.x
 // account after The Restless Ghost holds 85 coins, and the 10-coin toll to the nearest bank left it short of the
 // Waterfall boats (hosted run 47476371368).
 export const noTollBank = (env: Record<string, string | undefined> = process.env) => env.QUEST_SWEEP_NO_TOLL_BANK === '1';
+// The waypoint of a walk that the harm check refused (walk/harm.ts routeDangerText "route danger to x,z,level"), or
+// null for any other failure.
+export function dangerRefusedLeg(detail: string | undefined): Tile | null {
+    const m = /route danger to (\d+),(\d+),(\d+)/.exec(detail ?? '');
+    return m ? { x: Number(m[1]), z: Number(m[2]), level: Number(m[3]) } : null;
+}
+// Protect from Melee: prayer index 14, level 43 (prayers.dbrow prayer_protect_from_melee).
+export const PROTECT_MELEE = { index: 14, level: 43 } as const;
 export const emptyShopIds = (env: Record<string, string | undefined> = process.env): Set<number> =>
     new Set((env.QUEST_SWEEP_EMPTY_SHOPS ?? '').split(',').map((v) => v.trim()).filter((v) => /^\d+$/.test(v)).map(Number));
 export const catalogItem = (id: number) => loadItemsById().get(id);
