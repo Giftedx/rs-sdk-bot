@@ -20,11 +20,16 @@ let travelData: (TravelMatrix & {
     teleport: TravelMatrix & { laws: Record<string, Record<string, number>> };
     levels?: (TravelMatrix & { after: string[] })[];
 }) | undefined;
-// Coins for each law rune a teleport casts: the Magic Guild's law rune (runes.obj cost 40, rising along its shelf) and
-// its elemental runes (cost 4 each, 1-5 a cast).
-export const LAW_TELEPORT_COINS = 60;
+// Law runes come only from kills (`lawRunes`): the Magic Guild law shelf reads empty in every live snapshot. Chaos druids
+// also drop the earth and air runes (chaos_druid.rs2); the water or fire rune of a Falador, Varrock or Ardougne cast
+// (at most 1 a law, magic_spells.dbrow) is bought at Aubury (varrock.inv, runes.obj cost 4), whose 140th unit sold costs
+// floor((1000 + min(10 x 140, 5000)) x 4 / 1000) = 9 coins (shop.rs2 calc_shop_value).
+export const TELEPORT_SHOP_COINS_PER_LAW = 10;
+// The teleport matrix casts with every quest done and skills 99 (tools/ironman-travel.ts); its highest-level standard
+// teleport is Trollheim, Magic 61 (magic_spells.dbrow).
+export const TELEPORT_MAGIC_LEVEL = 61;
 /**
- * Ticks and law runes from one place to another, walking or (teleport) with Magic Guild runes held. With `done`, a walk
+ * Ticks and law runes from one place to another, walking or (teleport) with law and elemental runes held. With `done`, a walk
  * uses the highest `levels` matrix whose shortcut quests are all done; without it, the all-quest matrix.
  */
 export function regionTravel(from: string, to: string, mode: Mode, teleport = false, done?: ReadonlySet<string>): { ticks: number; laws: number } {
@@ -88,8 +93,8 @@ export interface IronmanActivity {
     /** A strict solo route chain from a new account (scripts/measure/route-chain.ts) that ran this step at three seeds
      *  with no trade, helper or preset kit. MEASURED alone can be a bench from a kit preset. */
     strict?: StrictProof;
-    /** This step's Magic Guild trip also buys law runes: later moves may teleport (ironman-travel.json `teleport`). */
-    buysLawRunes?: boolean;
+    /** Law runes this step's kills drop. Later moves may teleport (ironman-travel.json `teleport`) while they last. */
+    lawRunes?: { count: number; evidence: Evidence; source: string };
     /** Coins: `cost` is spent at the start and the step waits until the account holds it; `gain` arrives at the end;
      *  `perTick` arrives for each foreground work tick. A strict account starts with none (strict-start.ts pack).
      *  `farm`: once the step is done, a later shortfall is farmed there at `perTick` before the costly step (the live
@@ -716,7 +721,7 @@ function trySimulate(
     const skillFinish: Record<Skill, number | null> = { ...NO_SKILL_FINISH };
 
     let qp = 0;
-    let teleportReady = false;
+    let laws = 0;
     let coins = 0;
     const coinState = newCoinState();
     const farm: { rate: number; place?: string } = { rate: 0 };
@@ -775,11 +780,13 @@ function trySimulate(
         let travelTicks = 0;
         if (needsMove) {
             const walk = regionTravel(currentPlace!, a.place!, mode, false, done);
-            const tele = teleportReady ? regionTravel(currentPlace!, a.place!, mode, true) : walk;
-            const teleCoins = tele.laws * LAW_TELEPORT_COINS;
-            if (tele.ticks < walk.ticks && coins >= teleCoins) {
+            const canCast = laws > 0 && qp >= MAX_QP && levelForXp(xp.magic) >= TELEPORT_MAGIC_LEVEL;
+            const tele = canCast ? regionTravel(currentPlace!, a.place!, mode, true) : walk;
+            const teleCoins = tele.laws * TELEPORT_SHOP_COINS_PER_LAW;
+            if (tele.ticks < walk.ticks && tele.laws <= laws && coins >= teleCoins) {
                 travelTicks = tele.ticks;
                 coins -= teleCoins;
+                laws -= tele.laws;
             } else {
                 travelTicks = walk.ticks;
             }
@@ -839,7 +846,7 @@ function trySimulate(
 
         coins += stepCoin.gain + (a.coins?.perTick ?? 0) * workTicks;
         if (a.coins?.farm && (a.coins.perTick ?? 0) > 0) { farm.rate = a.coins.perTick!; farm.place = a.place; }
-        if (a.buysLawRunes) teleportReady = true;
+        laws += a.lawRunes?.count ?? 0;
         done.add(id);
         const placed: Omit<PlacedIronmanStep, 'downstreamBoards'> = {
             id: a.id,

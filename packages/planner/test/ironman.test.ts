@@ -505,25 +505,37 @@ test('travel between places comes from the world planner matrix, for every place
     expect(regionTravelTicks('nowhere', 'varrock', 'realistic')).toBe(32);
 });
 
-test('a move teleports only after a step buys law runes; no strict row does, so every move walks', () => {
-    // Falador to Varrock: 241 walked tiles; with Magic Guild runes the Varrock Teleport and a 37-tile walk.
+test('a move teleports only with law runes from kills: the chaos druid row drops them, no shop sells them', () => {
+    // Falador to Varrock: 241 walked tiles; with runes held the Varrock Teleport and a 37-tile walk.
     const walk = regionTravel('falador', 'varrock', 'realistic');
     const tele = regionTravel('falador', 'varrock', 'realistic', true);
     expect(walk).toEqual({ ticks: 128, laws: 0 });
     expect(tele.laws).toBe(1);
     expect(tele.ticks).toBeLessThan(walk.ticks / 3);
-    // Other bot farms empty the rune shops: no strict row buys law runes (the account has no law talisman route).
-    const guild = loadIronmanActivities().filter(a => a.buysLawRunes).map(a => a.id);
-    expect(guild).toEqual([]);
+    // The Magic Guild law shelf reads empty live: only herb-druids (chaos_druid.rs2, 2 laws on 7 of 128 kills) gives laws.
+    const sources = loadIronmanActivities().filter(a => a.lawRunes).map(a => [a.id, a.lawRunes!.count]);
+    expect(sources).toEqual([['herb-druids', 140]]);
     for (const mode of ['floor', 'realistic'] as const) {
         const opt = optimizedFrozen(mode);
         let place: string | undefined;
+        let laws = 0;
         const done = new Set<string>();
         for (const s of opt.order) {
             const a = loadIronmanActivities().find(x => x.id === s.id)!;
-            // Every move walks, at the walking level of the shortcut quests done so far.
-            if (s.travelTicks > 0 && place && a.place) expect(s.travelTicks).toBe(regionTravelTicks(place, a.place, mode, done));
+            if (s.travelTicks > 0 && place && a.place) {
+                const walkTicks = regionTravelTicks(place, a.place, mode, done);
+                // Before the druid laws every move walks, at the walking level of the shortcut quests done so far;
+                // after them a move teleports only when that is faster, and spends its laws.
+                if (laws === 0) expect(s.travelTicks).toBe(walkTicks);
+                else if (s.travelTicks < walkTicks) {
+                    const cast = regionTravel(place, a.place, mode, true);
+                    expect(s.travelTicks).toBe(cast.ticks);
+                    laws -= cast.laws;
+                } else expect(s.travelTicks).toBe(walkTicks);
+                expect(laws).toBeGreaterThanOrEqual(0);
+            }
             if (a.place && (s.workTicks > 0 || (a.qp ?? 0) > 0)) place = a.place;
+            laws += a.lawRunes?.count ?? 0;
             done.add(s.id);
         }
     }

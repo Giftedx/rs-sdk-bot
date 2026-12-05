@@ -264,7 +264,7 @@ took 584-591 ticks from stage 90 to 100 (run 47454391820). **Gap:** food bought 
 **Claim:** with no shop rune in any row, the realistic schedule puts Smithing 99 at tick 72,439 and Magic 99 at 153,405;
 the rank sum is 407 realistic and 397 floor, and the 21-board sum 1,895,184 realistic and 1,773,601 floor.
 **Conditions:** `bun packages/planner/src/ironman-cli.ts <snapshot> --order` (`--mode=floor` for the floor) on the
-snapshot taken 2026-12-04T23:16:06Z. No row buys law runes, so every move walks (`buysLawRunes`). On an earlier snapshot
+snapshot taken 2026-12-04T23:16:06Z. Law runes come only from the chaos druid kills of `herb-druids` (`lawRunes`), so every move before it walks. On an earlier snapshot
 (2026-12-04T20:37:26Z) the 21-board sum with the shop runes of master `bcabb8ca80` was 1,629,774 realistic and
 1,467,380 floor. **Evidence:** `smith-iron-furnace` runs 10,932 ticks (61,507 to 72,439) and also ends Mining 99. Watch
 Tower runs first, so `magic-66-curse` has no XP to gain; `curse-kit` (246 ticks), `water-talisman` (3,123) and
