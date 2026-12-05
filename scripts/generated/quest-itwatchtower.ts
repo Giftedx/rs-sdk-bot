@@ -127,9 +127,30 @@ try {
         }
         if (!done()) await q.fail(`loc ${label}`);
     };
+    // An NPC melee hit closes the player's dialog (npc_combat_melee.rs2 if_close), and at a strict account's combat
+    // (Defence 1 at its planner step: about 83) the ogres around Gu'Tanoth attack (hosted run 47459490547: "talk og key"
+    // and "talk grew 1" failed under ogre hits). Before a talk or a hand-in the account kills whatever targets it: an
+    // NPC's target is 32768 + the client's selfSlot (quest-demon.ts).
+    const targetsMe = (n: any) => {
+        const self = (q.s.client as any)?.selfSlot;
+        return typeof self === 'number' && self >= 0 ? n.targetIndex === 32768 + self : n.targetIndex >= 32768;
+    };
+    const foe = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => targetsMe(n) && n.distance <= 8 && n.reachable !== false
+        && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)));
+    const clearFoes = async (label: string) => {
+        for (let t = 0; t < 120 && foe(); t++) {
+            await q.guard(`${label} (foe)`);
+            const f = foe();
+            if (!f) break;
+            const c = (q.pos() as any)?.combat;
+            if (!(c?.inCombat && c.targetIndex === f.index)) await q.attackNpc(f);
+            await q.waitTicks(1);
+        }
+    };
     // Talk to the nearest npc of an id, answering with pats, until ok().
     const talk = async (label: string, id: number, pats: RegExp[], ok: () => boolean, maxTicks = 80) => {
         for (let i = 0; i < 4 && !ok(); i++) {
+            await clearFoes(label);
             await q.guard(label);
             if (i > 0) q.stats.retries++;
             const n = npcOf(id);
@@ -143,6 +164,7 @@ try {
     // Use an item on the nearest npc of an id, answering its dialogue, until ok().
     const give = async (label: string, item: number, id: number, ok: () => boolean, pats: RegExp[] = [], tries = 4) => {
         for (let i = 0; i < tries && !ok(); i++) {
+            await clearFoes(label);
             await q.guard(label);
             if (i > 0) q.stats.retries++;
             if (!q.dialogOpen()) {
