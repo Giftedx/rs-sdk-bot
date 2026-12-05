@@ -220,15 +220,7 @@ async function stepNpc(ctx: GatherCtx, g: Gather, before: number): Promise<StepO
     const npc = (st()?.nearbyNpcs ?? []).filter((n: any) => n.id === r.npc).sort((a: any, b: any) => a.distance - b.distance)[0];
     if (!npc) return { error: `${r.name} not in sight at ${r.tile.x},${r.tile.z}` };
     // An NPC indoors behind a shut door (Ned's house in Draynor) has no route: the shut door nearest it opens first.
-    if (npc.reachable === false) {
-        const near = (l: any) => Math.max(Math.abs(l.x - npc.x), Math.abs(l.z - npc.z));
-        const door = (st()?.nearbyLocs ?? []).filter((l: any) => /door/i.test(l.name ?? '') && l.reachable !== false && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)))
-            .sort((a: any, b: any) => near(a) - near(b))[0];
-        if (door && near(door) <= 6) {
-            await s.bot.interactLoc(door, /^open$/i);
-            await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some((n: any) => n.id === r.npc && n.reachable !== false), { timeoutTicks: 15 });
-        }
-    }
+    if (npc.reachable === false) await openDoorTo(ctx, npc, () => (st()?.nearbyNpcs ?? []).some((n: any) => n.id === r.npc && n.reachable !== false));
     const talked: any = await s.bot.talkTo(npc);
     if (!talked?.success) return { error: `${r.name} did not talk: ${talked?.message ?? ''}` };
     // One dialogue page per tick: the next choice when its option shows, else continue, until the item arrives. The page
@@ -368,11 +360,28 @@ async function stepLoc(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
     return 'wait';
 }
 
+// The shut door nearest a target with no route opens first, when it is within 6 tiles of the target. The wait ends when
+// the target has a route or the door offers "Open" no more: an item on a table never has a route of its own (the
+// ground item's reachable flag asks for its tile), and the take reaches it from the next tile.
+async function openDoorTo(ctx: GatherCtx, target: { x: number; z: number }, open: () => boolean): Promise<void> {
+    const { s, st } = ctx;
+    const near = (l: any) => Math.max(Math.abs(l.x - target.x), Math.abs(l.z - target.z));
+    const door = (st()?.nearbyLocs ?? []).filter((l: any) => /door/i.test(l.name ?? '') && l.reachable !== false && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)))
+        .sort((a: any, b: any) => near(a) - near(b))[0];
+    if (!door || near(door) > 6) return;
+    const shut = () => (st()?.nearbyLocs ?? []).some((l: any) => l.x === door.x && l.z === door.z && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)));
+    await s.bot.interactLoc(door, /^open$/i);
+    await waitUntil(s, () => open() || !shut(), { timeoutTicks: 15 });
+}
+
 async function stepSpawn(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
     const { s, st } = ctx;
     // A taken item respawns at its tile; wait for it there.
     if (!await waitUntil(s, () => (st()?.groundItems ?? []).some((i: any) => i.id === g.id && i.distance <= 10), { timeoutTicks: 100 })) return 'break';
     const item = (st()?.groundItems ?? []).filter((i: any) => i.id === g.id).sort((a: any, b: any) => a.distance - b.distance)[0];
+    // An item on a table indoors behind a shut door (the cheese at 3084,3261 in Draynor, door 3088,3258) has no route:
+    // the pickup went out unrouted and the cheese stayed (hosted run 47488492631). The door opens first.
+    if (item.reachable === false) await openDoorTo(ctx, item, () => false);
     await s.bot.pickupItem(item);
     return 'wait';
 }
