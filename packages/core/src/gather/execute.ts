@@ -154,7 +154,16 @@ async function stepUse(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pro
     for (const id of src.uses) {
         const item = (st()?.inventory ?? []).find((i: any) => i.id === id);
         if (!item) return { error: `${src.name} needs ${id} in the pack` };
-        const r: any = await s.bot.useItemOnLoc(item, l0);
+        let r: any = await s.bot.useItemOnLoc(item, l0);
+        // A loc behind a shut door: the door opens and the use goes once more; still out of reach, the next tile takes
+        // over at once. Four "Cannot reach Range" rounds at 3237,3409 idled 127 ticks before the palace range
+        // (hosted run 47492403410, knights-sword).
+        if (!r?.success && /cannot reach/i.test(r?.message ?? '')) {
+            console.log(`QUEST_SWEEP_USE ${JSON.stringify({ item: g.id, use: id, at, message: r?.message })}`);
+            await openDoorTo(ctx, l0, () => false);
+            r = await s.bot.useItemOnLoc(item, loc() ?? l0);
+            if (!r?.success && /cannot reach/i.test(r?.message ?? '')) return 'break';
+        }
         if (!r?.success) {
             console.log(`QUEST_SWEEP_USE ${JSON.stringify({ item: g.id, use: id, at, message: r?.message })}`);
             await waitTicks(s, 2);
