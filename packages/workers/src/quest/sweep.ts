@@ -533,7 +533,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     if (quest === 'hero' || quest === 'heroes') {
         throw Error('Heroes requires the explicit owned pair CLI quest-hero-owned.ts or runHeroesPair(original sessions, validated order); no single-actor partner login');
     }
-    const scriptPath = scriptRelPath('scripts', 'generated', `quest-${quest}.ts`);
+    // Waterfall's script has no quest- prefix (packages/workers/src/quest/modes.ts QUEST_SCRIPT_ALIAS).
+    const scriptPath = scriptRelPath('scripts', 'generated', quest === 'waterfall' ? 'waterfall.ts' : `quest-${quest}.ts`);
     if (!existsSync(scriptPath)) throw Error(`quest sweep: no script ${scriptPath}`);
     const script = pathToFileURL(scriptPath).href;
     const preset = presetFor(quest);

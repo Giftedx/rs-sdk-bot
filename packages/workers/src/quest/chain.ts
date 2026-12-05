@@ -25,6 +25,7 @@ export const QUEST_NAMES: Record<string, string> = {
     priestperil: "Priest in Peril", regicide: "Regicide", routequest: "In Search of the Myreque",
     tbwt: "Tai Bwo Wannai Trio", totem: "Tribal Totem", troll: "Troll Stronghold", trolllove: "Troll Romance",
     upass: "Underground Pass", viking: "The Fremennik Trials", zanaris: "Lost City", zombiequeen: "Shilo Village",
+    waterfall: "Waterfall Quest",
 };
 
 export const QUEST_SKILLS: Record<string, Record<string, number>> = {

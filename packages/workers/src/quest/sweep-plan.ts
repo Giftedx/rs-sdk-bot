@@ -42,6 +42,9 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         position: { x: p.position.x, z: p.position.z, level: p.position.level ?? 0 },
         ...(inventory ? { inventory } : {}),
         ...(quest === 'totem' ? { coins: 90, inventory: [...(p.inventory ?? []), { id: 1891, count: 8 }, { id: 1893, count: 1 }, { id: 1895, count: 2 }] } : {}),
+        // The Waterfall script spends no coins (scripts/generated/waterfall.ts WATERFALL_PRE_RAFT_REQS: a rope and six
+        // air, earth and water runes), and a strict account has 85 coins at this step of the 21-board order.
+        ...(quest === 'waterfall' ? { coins: 0 } : {}),
     };
 }
 
@@ -50,8 +53,10 @@ export const COINS = 995;
 // herogloves-owned: the fire and air runes are the Fire Blasts at the Ice Queen, and the law rune with 5 air is the Camelot
 // Teleport out of the lair. death: Tenzing requires 10 bread and 10 trout. crest: Caleb requires the cooked fish and Chronozon
 // plus teleports require the blast and teleport runes. magearena/tbwt/hero: combat and teleport runes required by the scripts.
+// waterfall: one air, earth and water rune on each of the six pillars (waterfall_pillars.rs2).
 export const QUEST_ITEMS_AMONG_FOOD: Record<string, number[]> = {
     merlin: [2309],
+    waterfall: [555, 556, 557],
     'herogloves-owned': [554, 556, 563],
     death: [2309, 333],
     crest: [373, 365, 361, 329, 554, 555, 556, 557, 563],

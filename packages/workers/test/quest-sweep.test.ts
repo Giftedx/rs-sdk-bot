@@ -106,6 +106,17 @@ test('Nature Spirit does without the wolfbane dagger 2952; another quest still n
  expect([...needs(presetFor('scorpion'),false,'scorpion')]).toEqual([...needs(presetFor('scorpion'),false,'')]);
 });
 
+test('Waterfall requires its pillar runes and no coins; the lobsters stay optional food',()=>{
+ const base=needs(presetFor('waterfall'),false,'waterfall');
+ expect(base.get(556)).toBe(6);
+ expect(base.get(557)).toBe(6);
+ expect(base.get(555)).toBe(6);
+ expect(base.get(954)).toBe(2);
+ expect(base.has(995)).toBe(false);
+ expect(base.has(379)).toBe(false);
+ expect(needs(presetFor('waterfall'),true,'waterfall').get(379)).toBeGreaterThan(0);
+});
+
 test('Family Crest stages its 2 antipoisons 2446; another quest leaves 2446 out',()=>{
  const preset=presetFor('crest');
  expect((preset.inventory??[]).filter(i=>i.id===2446).length).toBe(2);

@@ -242,8 +242,13 @@ if (RESUME_HUDON && !MIGHTY) throw new Error('WF_RESUME_HUDON requires WF_MIGHTY
 const CAP = opts.cap ?? 4000;
 const FOOD = opts.food ?? waterfallFood(process.env.WF_FOOD ?? 'lobster', process.env.WF_EAT_AT ? Number(process.env.WF_EAT_AT) : undefined, Number(process.env.WF_FOOD_COUNT ?? 16));
 let s: Session;
+// quest-sweep stages the kit in its own login and offers that session (packages/workers/src/quest/sweep-travel.ts handOver).
+const handoff = globalThis as { QUEST_SESSION?: Session; QUEST_SESSION_TAKEN?: () => void };
 if (opts.session) {
     s = opts.session;
+} else if (handoff.QUEST_SESSION) {
+    s = handoff.QUEST_SESSION;
+    handoff.QUEST_SESSION_TAKEN?.();
 } else {
     if (!process.argv[2] || /^(haggis|main)$/i.test(process.argv[2])) throw new Error('explicit non-reserved Waterfall account required');
     s = await openBot(process.argv[2]!);
@@ -951,3 +956,6 @@ try {
 
 }
 if (import.meta.main) await runWaterfall();
+// From quest-sweep: Protect from Melee in the dungeons (the strict account has no lobsters), and the barrel out of the
+// falls so the next quest starts on the river bank (2527,3413), not in Baxtorian's chamber.
+else if ((globalThis as { QUEST_SESSION?: Session }).QUEST_SESSION) await runWaterfall({ exitFalls: true, protectMelee: true });
