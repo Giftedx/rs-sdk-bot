@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { cacheKey, parseLedgers } from './route-chain';
-import { ROUTES, routeCases, segmentKey } from './route-cases';
+import { ROUTES, routeCases, segmentKey, THIEVE_KNIGHTS_SEGMENT } from './route-cases';
 import { firstDifference, normalizeNames } from './trace-diff';
 import { safeStop } from '../route/retry-safe-stop';
 
@@ -44,7 +44,7 @@ describe('trace diff', () => {
   });
 
   test('the knight segment of ironman-board-order passes only a save at Thieving 99', () => {
-    const seg = ROUTES['ironman-board-order']!.segments.find(x => x.id === 'thieve-knights')!;
+    const seg = THIEVE_KNIGHTS_SEGMENT;
     const save = (thieving: number) => ({ version: 1, position: { x: 0, z: 0, level: 0 }, vars: {}, inventories: {},
       skills: Array.from({ length: 21 }, (_, index) => ({ index, rawExperience: 0, xp: 0, level: index === 17 ? thieving : 1 })) });
     expect(() => seg.checkSaves!(save(57), save(99), '')).not.toThrow();

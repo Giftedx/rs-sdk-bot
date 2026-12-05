@@ -182,6 +182,23 @@ const strictSweep = (quest: string, timeoutMs?: number): RouteSegment => {
   return { ...seg, args: [...seg.args, ...STRICT_SWEEP_ENV] };
 };
 
+// Row thieve-knights: it joins ironman-board-order after tourist-trap, the plan's next three quest rows (The
+// Knight's Sword needs a redberry pie and two iron bars that no shop sells).
+// When the baker's food runs out, a knight and an East Ardougne guard dog can send the HP floor into its escape and
+// its stop (hp-floor.ts), a safe logout (hosted run 47478796769, seed 8, 21k XP short of 99). A live controller
+// starts the worker again, so the segment does too (retry-safe-stop.ts).
+export const THIEVE_KNIGHTS_SEGMENT: RouteSegment = {
+  id: 'thieve-knights', script: 'scripts/route/retry-safe-stop.ts',
+  args: ['scripts/aio-skiller.ts thieving knights -- TARGET_LEVEL=99 TICKS=12000'],
+  pass: s => /^RESULT ok retry-safe-stop/m.test(s), timeoutMs: 3_600_000,
+  goal: 'Thieving 99 on the West Ardougne knights; the coins pay for later shops',
+  // The knight worker also returns ok when its tick cap ends the run (thieving.ts finalize reason 'ticks').
+  checkSaves: (_before, after) => {
+    const level = after.skills[THIEVING_SKILL]?.level ?? 0;
+    if (level < 99) throw Error(`thieve-knights ended at Thieving ${level}, not 99`);
+  },
+};
+
 // The strict solo route in the order of `bun packages/planner/src/ironman-cli.ts --mode=realistic --order` (the
 // 21-board plan), one segment for each plan row, as far as solo workers exist. Each segment id is the planner row id.
 // Its sweeps buy nothing from the empty shelves above.
@@ -220,23 +237,6 @@ const IRONMAN_BOARD_ORDER: Route = {
       goal: 'Fletching 10 from normal-log arrow shafts',
     },
     { ...strictSweep('doric'), id: 'dorics-quest', goal: "Doric's Quest complete with the clay, copper and iron gathered solo" },
-    { ...strictSweep('squire'), id: 'knights-sword', goal: "The Knight's Sword complete: the redberry pie, blurite and iron bars made solo" },
-    { ...strictSweep('ball'), id: 'witchs-house', goal: "Witch's House complete; a ball of wool from Sheep Shearer kept for it" },
-    { ...strictSweep('desertrescue'), id: 'tourist-trap', goal: 'The Tourist Trap complete at Fletching 10' },
-    // When the baker's food runs out, a knight and an East Ardougne guard dog can send the HP floor into its escape and
-    // its stop (hp-floor.ts), a safe logout (hosted run 47478796769, seed 8, 21k XP short of 99). A live controller
-    // starts the worker again, so the segment does too (retry-safe-stop.ts).
-    {
-      id: 'thieve-knights', script: 'scripts/route/retry-safe-stop.ts',
-      args: ['scripts/aio-skiller.ts thieving knights -- TARGET_LEVEL=99 TICKS=12000'],
-      pass: s => /^RESULT ok retry-safe-stop/m.test(s), timeoutMs: 3_600_000,
-      goal: 'Thieving 99 on the West Ardougne knights; the coins pay for later shops',
-      // The knight worker also returns ok when its tick cap ends the run (thieving.ts finalize reason 'ticks').
-      checkSaves: (_before, after) => {
-        const level = after.skills[THIEVING_SKILL]?.level ?? 0;
-        if (level < 99) throw Error(`thieve-knights ended at Thieving ${level}, not 99`);
-      },
-    },
   ],
 };
 
