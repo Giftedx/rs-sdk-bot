@@ -128,8 +128,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'planner: 0 ticks, since wc-3t-draynor is done first; the step runs only when Woodcutting is below 36',
     },
     'fm-30-unlock': {
-        steps: [{ text: 'scripts/aio-skiller.ts firemaking order TARGET_LEVEL=30 LOG=willow BURN_ONLY=1 TOOL_BUDGET=0 CAP=2000', trains: { skill: 'Firemaking', level: 30 } }],
-        evidence: 'planner: 0 ticks, since fm-willows is done first; the step runs only when Firemaking is below 30',
+        gap: 'Firemaking 1 to 30 burns normal or oak logs (firemakingPreflight refuses willows below 30, packages/workers/src/bank-artisan/firemaking.ts), and no row banks them: wc-3t-draynor banks only its willows',
     },
     'qp-early-xp': {
         steps: [
