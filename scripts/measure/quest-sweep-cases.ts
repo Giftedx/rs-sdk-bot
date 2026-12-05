@@ -302,6 +302,15 @@ export function buildQuestSweepCases(): BenchCase[] {
       ({ key: `extra:sweep-doric-draynor-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_doric', scriptArgs: ['sweep', 'doric'], pass: ok,
         presetConfig: { ...PRESETS.quest_doric!, position: { x: 3092, z: 3243, level: 0 }, inventory: [...pack], skills: { Magic: 59 },
           bank: [{ id: 434, count: 6 }, { id: 436, count: 4 }, { id: 440, count: 2 }, ...runes] } } as BenchCase)),
+    // Ironman row watchtower at the planner's levels for its step (ironman-cli --json: Attack 99, Strength 83,
+    // Hitpoints 73, Defence 1, Magic 44, Mining 64, Herblore 28, Thieving 99, Agility 68, Prayer 47, Smithing 87,
+    // Crafting 22): the kit of quest_itwatchtower, a mithril scimitar from a shop, no armour at Defence 1, no
+    // anti-dragon shield before Dragon Slayer, and 8 stolen cakes in place of lobsters at Fishing 1.
+    { key: 'extra:watchtower-strict-levels', script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['itwatchtower'], pass: ok, timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_itwatchtower!,
+        skills: { Attack: 99, Strength: 83, Hitpoints: 73, Defence: 1, Magic: 44, Mining: 64, Herblore: 28, Thieving: 99, Agility: 68, Prayer: 47, Smithing: 87, Crafting: 22 },
+        equipment: [{ id: 1329, count: 1, slot: 3 }],
+        inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => i.id !== 379), ...Array.from({ length: 8 }, () => ({ id: 1891, count: 1 }))] } },
     { key: 'extra:direct-quest-cook', script: 'scripts/generated/quest-cook.ts', preset: 'quest_cook', scriptArgs: [], pass: s => ok(s) && s.includes('Cook flag=complete') },
     { key: 'extra:master-quest-cook', script: 'scripts/aio.ts', preset: 'quest_cook', scriptArgs: ['quester', 'sweep', 'cook'], pass: ok },
     { key: 'extra:quest-death-from-upstairs', script: 'scripts/aio-quester.ts', preset: 'quest_death', scriptArgs: ['death'], timeoutMs: 900_000,
