@@ -10,7 +10,8 @@ import type { Tile } from './world';
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 const content = join(repoRoot, 'vendor', 'rs-sdk', 'server', 'content');
 export const DEFAULT_SHOP_CACHE = join(repoRoot, '.practice', 'cache', 'shop-sellers.json');
-export type ShopSeller = { shop: string; npc: string; npcId: number; spawns: Tile[]; stock: number };
+// `title` is the shop window's title (npc param shop_title), the key of the shop's open record (shop-seen.ts).
+export type ShopSeller = { shop: string; npc: string; npcId: number; spawns: Tile[]; stock: number; title?: string };
 
 // Entrana's sellers (Frincos's herblore shop, 2808,3342), Mage Arena cellar sellers (Lundail, 2534,4714), and Lighthouse
 // sellers (Jossik, 2509,3639,1) sit off ordinary surface routing and AcquireItem's offMap check excludes them.
@@ -21,7 +22,7 @@ export const isEntrana = (t: Tile) => t.level === 0 && t.x >= ENTRANA.minX && t.
 export const isMageArenaCellar = (t: Tile) => t.level === 0 && t.x >= MAGE_ARENA_CELLAR.minX && t.x <= MAGE_ARENA_CELLAR.maxX && t.z >= MAGE_ARENA_CELLAR.minZ && t.z <= MAGE_ARENA_CELLAR.maxZ;
 export const isLighthouse = (t: Tile) => t.x >= LIGHTHOUSE.minX && t.x <= LIGHTHOUSE.maxX && t.z >= LIGHTHOUSE.minZ && t.z <= LIGHTHOUSE.maxZ;
 export const offMap = (t: Tile) => isEntrana(t) || isMageArenaCellar(t) || isLighthouse(t);
-type ShopCache = { v: 3; stamps: [string, string][]; entries: [string, ShopSeller[]][] };
+type ShopCache = { v: 4; stamps: [string, string][]; entries: [string, ShopSeller[]][] };
 const fileStamp = (file: string): string => {
     try { const st = statSync(file); return `${st.size}:${st.mtimeMs}`; } catch { return 'missing'; }
 };
@@ -33,7 +34,7 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
     if (cacheFile) {
         try {
             const parsed = JSON.parse(readFileSync(cacheFile, 'utf8')) as ShopCache;
-            if (parsed?.v === 3 && Array.isArray(parsed.stamps) && Array.isArray(parsed.entries)
+            if (parsed?.v === 4 && Array.isArray(parsed.stamps) && Array.isArray(parsed.entries)
                 && parsed.stamps.length >= 2 && parsed.stamps[0]![0] === 'shops' && parsed.stamps[0]![1] === shopsStamp
                 && parsed.stamps[1]![0] === 'npcs' && parsed.stamps[1]![1] === npcsStamp) {
                 let fresh = true;
@@ -51,7 +52,7 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
     }
     const shops = JSON.parse(readFileSync(shopsFile, 'utf8')) as { inv: string; stock: { item: string; count: number }[] }[];
     const npcs = JSON.parse(readFileSync(npcsFile, 'utf8')) as { id: number; name: string; src: string; spawns?: Tile[] }[];
-    const files = new Map<string, string[] | null>(), owners = new Map<string, { npc: string; npcId: number; spawns: Tile[] }[]>();
+    const files = new Map<string, string[] | null>(), owners = new Map<string, { npc: string; npcId: number; spawns: Tile[]; title?: string }[]>();
     const stamps: [string, string][] = [['shops', shopsStamp], ['npcs', npcsStamp]];
     for (const n of npcs) {
         if (!n.spawns?.length || !n.src) continue;
@@ -72,17 +73,18 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
             files.set(rel, lines);
         }
         if (!lines) continue;
+        let shop: string | undefined, title: string | undefined;
         for (let i = lineIdx; i < lines.length; i++) {
             const line = lines[i]!;
             if (line.startsWith('[')) break;
+            if (line.startsWith('param=shop_title,')) title = line.slice(17).trim();
             if (!line.startsWith('param=owned_shop,')) continue;
-            const m = line.slice(17).match(/^[a-z0-9_]+/);
-            if (m) {
-                const shop = m[0];
-                let list = owners.get(shop);
-                if (!list) { list = []; owners.set(shop, list); }
-                list.push({ npc: n.name, npcId: n.id, spawns: n.spawns });
-            }
+            shop = line.slice(17).match(/^[a-z0-9_]+/)?.[0] ?? shop;
+        }
+        if (shop) {
+            let list = owners.get(shop);
+            if (!list) { list = []; owners.set(shop, list); }
+            list.push({ npc: n.name, npcId: n.id, spawns: n.spawns, ...(title ? { title } : {}) });
         }
     }
     const built = new Map<string, ShopSeller[]>();
@@ -91,11 +93,11 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
         for (const st of s.stock) {
             let list = built.get(st.item);
             if (!list) { list = []; built.set(st.item, list); }
-            list.push({ shop: s.inv, npc: o.npc, npcId: o.npcId, spawns: o.spawns, stock: st.count });
+            list.push({ shop: s.inv, npc: o.npc, npcId: o.npcId, spawns: o.spawns, stock: st.count, ...(o.title ? { title: o.title } : {}) });
         }
     }
     if (cacheFile) {
-        try { writeAtomicFile(cacheFile, JSON.stringify({ v: 3, stamps, entries: [...built.entries()] }), { ensureDir: true }); }
+        try { writeAtomicFile(cacheFile, JSON.stringify({ v: 4, stamps, entries: [...built.entries()] }), { ensureDir: true }); }
         catch { /* optional cache */ }
     }
     if (isDefault) index = built;

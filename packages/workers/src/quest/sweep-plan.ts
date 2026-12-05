@@ -2,9 +2,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/danger';
-import { ARROWS, BOWS, BUCKET, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, gatherPlan, type Gather } from '../../../core/src/gather';
+import { ARROWS, BOWS, BUCKET, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, type Gather } from '../../../core/src/gather';
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
+import { readShopSeenFor, SHOP_SEEN_MIN_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, stockChance } from '../../../core/src/shop-seen';
 import { crossesSea, locsByDistance, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
 import { questFoodDefinitions } from '../../../core/src/sustain';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
@@ -433,6 +434,46 @@ export function fireQuestPack(quest: string, base: ReadonlyMap<number, number>, 
     if (coins) out.set(COINS, Math.max(coins, out.get(COINS) ?? 0));
     return out;
 }
+// stat_random(stat, low, high) passes when random(256) is below low*(99-L)/98 + high*(L-1)/98 + 1 (engine
+// PlayerOps.ts STAT_RANDOM), L the current level up to 99.
+export function statRandomChance(level: number, low: number, high: number): number {
+    const l = Math.min(Math.max(Math.floor(level), 1), 99);
+    return Math.min(1, (Math.floor((low * (99 - l)) / 98) + Math.floor((high * (l - 1)) / 98) + 1) / 256);
+}
+// A quest step that rolls a skill and takes its items on a failed roll: the preset (all 99) carries a few tries, a
+// lower level needs more. The Tourist Trap's dart takes 10 feathers a try and passes by stat_random(fletching, 61, 254)
+// (quest_desertrescue.rs2:650-673): at Fletching 13 about 1 try in 3 passes, so the preset's 40 feathers fail about 1
+// run in 5 (hosted run 47499610264, seed 8). The pack holds the tries that leave a 1 in 50 risk.
+export const ROLL_PACK: Readonly<Record<string, readonly { id: number; each: number; skill: string; low: number; high: number }[]>> = {
+    desertrescue: [{ id: 314, each: 10, skill: 'Fletching', low: 61, high: 254 }],
+};
+export const ROLL_PACK_RISK = 1 / 50;
+export function rollQuestPack(quest: string, base: ReadonlyMap<number, number>, level: (skill: string) => number): Map<number, number> {
+    const out = new Map(base);
+    for (const r of ROLL_PACK[quest] ?? []) {
+        if (!out.has(r.id)) continue;
+        const p = statRandomChance(level(r.skill), r.low, r.high);
+        const tries = p >= 1 ? 1 : Math.ceil(Math.log(ROLL_PACK_RISK) / Math.log(1 - p));
+        out.set(r.id, Math.max(out.get(r.id)!, tries * r.each));
+    }
+    return out;
+}
+// The gather rows that take pack slots. Milk goes into a carried bucket. A use row turns its ingredient into the
+// product in the same slot (a bucket filled at a sink, a pie baked on a range): when the ingredient is a planned gather
+// or buy, its row holds the slot and the product adds none (hosted run 47502486730: Prince Ali Rescue's two buckets of
+// water counted four slots with their buckets, and the sweep stopped "input capacity short: free 24, required 25").
+export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[]): Gather[] {
+    const planned = new Set([...gathers, ...buys].map((g) => g.id));
+    return gathers.filter((g) => g.how !== 'milk' && !(g.how === 'use' && (USE_SOURCES[g.id]?.uses ?? []).some((u) => planned.has(u))));
+}
+// The shop plan visits the first seller of each item no source covers. Such a shop sells its other items with no detour,
+// so they cost nothing to reach. Prince Ali Rescue buys its bronze bar from Shantay, and its two buckets of water come
+// from Shantay at 6 coins each. A bucket spawn and the Falador fountain cost 156 to 236 ticks more (route-impact run
+// 47503457967, ironman-qp-free-early 07-prince). `shops` gives an item's seller titles, nearest first.
+export function visitedShopSeller(still: readonly Item[], shops: (id: number) => readonly string[], seller: (id: number) => number): (id: number) => number {
+    const visited = new Set(still.map((i) => shops(i.id)[0]).filter((t): t is string => !!t));
+    return (id) => (shops(id).some((t) => visited.has(t)) ? 0 : seller(id));
+}
 export const BUILD_PACK: Record<string, Item[]> = {
     upass: [
         { id: 861, count: 1 },
@@ -450,8 +491,10 @@ export const buildPack = (quest: string, level: (skill: string) => number): Item
 
 // herogloves-owned: the Ice Queen falls to Fire Blast, and worn melee armour lowers Magic attack (a rune full helm,
 // platebody, platelegs and kiteshield total -65, knowledge/gear.json). magearena: Kolodion and the arena portal refuse
-// any worn or carried armour or weapons (area_mage_arena/scripts/mage_arena.rs2:100-138).
-export const BARE = new Set(['zanaris', 'grail', 'viking', 'ikov', 'herogloves-owned', 'magearena']);
+// any worn or carried armour or weapons (area_mage_arena/scripts/mage_arena.rs2:100-138). desertrescue: the mining camp's
+// mercenaries jail a player who wields a weapon other than a pickaxe and wears armour (quest_desertrescue.rs2
+// mercenary_search_equip; a bronze sword and a Khazard helmet were caught, hosted run 47489620475).
+export const BARE = new Set(['zanaris', 'grail', 'viking', 'ikov', 'herogloves-owned', 'magearena', 'desertrescue']);
 
 export function ikovExcessMeals(
     pack: readonly Item[],
@@ -803,6 +846,9 @@ export const PRAYER_QUESTS: Record<string, number> = {
     eadgar: 40,
     troll: 43,
     trolllove: 43,
+    // Witch's House: quest-ball.ts fails at its Protect from Melee step with no points ("You need to recharge your prayer
+    // at an altar", hosted run 47489620475 seed 7, 0 points); seeds 8 and 9 used 1 of 42.
+    ball: 10,
 };
 export const prayerShort = (points: number, level: number, wanted: number) => points < Math.min(level, wanted);
 // The prayer points that the sweep restores at the Seers' Village altar before a quest: PRAYER_QUESTS, or for a fight
@@ -1116,22 +1162,59 @@ export function dangerRefusedLeg(detail: string | undefined): Tile | null {
 }
 // Protect from Melee: prayer index 14, level 43 (prayers.dbrow prayer_protect_from_melee).
 export const PROTECT_MELEE = { index: 14, level: 43 } as const;
+// QUEST_SWEEP_STRICT_SOURCES=1: the gather plan counts every shop as empty, so a spawn, kill, recipe, mine or NPC source
+// wins however far it is. Only an item with no such source goes to the shop plan. IrnBru's live logs found the rune,
+// vial, eye of newt, thread, feather and bait shelves empty in all 283 out-of-stock snapshots
+// (.practice/ironman-audit-2026-12/shop-stock.ts), and Aubury showed 0 runes though he adds one every 10 ticks.
+export const strictSources = (env: Record<string, string | undefined> = process.env) => env.QUEST_SWEEP_STRICT_SOURCES === '1';
+// A shop whose open record shows the item often enough still wins: its distance becomes the reach past which the visit
+// pays (shopReach, from shouldLookInShop), and with no record that is Infinity. `chance` gives the stock chance at the
+// nearest seller (shopStockChance).
+export const gatherSeller = (seller: (id: number) => number, env: Record<string, string | undefined> = process.env, chance: (id: number) => number = () => 0) =>
+    strictSources(env) ? (id: number) => shopReach({ chance: chance(id), detourTicks: seller(id) }) : seller;
+// The share of an account's recent opens of `title` that listed the item in stock; 0 under SHOP_SEEN_MIN_OPENS opens.
+export function shopStockChance(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): number {
+    if (!title) return 0;
+    const { chance, opens } = stockChance(readShopSeenFor(account, title, base), id, now - SHOP_SEEN_WINDOW_MS);
+    return opens >= SHOP_SEEN_MIN_OPENS ? chance : 0;
+}
 export const emptyShopIds = (env: Record<string, string | undefined> = process.env): Set<number> =>
     new Set((env.QUEST_SWEEP_EMPTY_SHOPS ?? '').split(',').map((v) => v.trim()).filter((v) => /^\d+$/.test(v)).map(Number));
 export const catalogItem = (id: number) => loadItemsById().get(id);
 
+// The Mining level each pickaxe needs (skill_mining configs): bronze, iron, steel, mithril, adamant, rune.
+export const PICKAXE_LEVEL: Record<number, number> = { 1265: 1, 1267: 1, 1269: 6, 1273: 21, 1271: 31, 1275: 41 };
+// A preset pickaxe is only a tool: any pickaxe mines a quest's ore (The Knight's Sword's blurite needs Mining 10, not a
+// rune pickaxe). The account's best owned pickaxe that its Mining level uses takes the preset's place, so the sweep
+// buys no rune pickaxe for 96,000 coins (hosted run 47487572529: "missing 995:96160 to buy 1933,1275" with a bronze
+// pickaxe in the bank). With no usable pickaxe owned, the preset's stays.
+export function withOwnedPickaxe(base: ReadonlyMap<number, number>, owned: readonly Item[], mining: number): Map<number, number> {
+    const out = new Map(base);
+    const wanted = [...out.keys()].find((id) => PICKAXE_LEVEL[id] !== undefined);
+    if (wanted === undefined || countItems(owned, wanted) > 0) return out;
+    const usable = owned.map((i) => i.id).filter((id) => (PICKAXE_LEVEL[id] ?? Infinity) <= mining);
+    const best = usable.sort((a, b) => PICKAXE_LEVEL[b]! - PICKAXE_LEVEL[a]!)[0];
+    if (best === undefined) return out;
+    out.delete(wanted);
+    out.set(best, 1);
+    return out;
+}
+
 type GatherArgs = Parameters<typeof gatherPlan>;
+// Required worn kit comes from the bank or a shop, except in a strict sweep, which counts every shop as empty: Witch's
+// House's leather gloves then come from a ground spawn (Edgeville 3097,3486 or the Lumbridge swamp 3234,3151).
 export function questGatherPlan(
     quest: string,
     missing: readonly Item[],
     at: Tile,
     seller: (id: number) => number,
-    ...rest: [GatherArgs[4]?, GatherArgs[5]?, GatherArgs[6]?, GatherArgs[7]?, GatherArgs[8]?, GatherArgs[9]?]
+    ...rest: [GatherArgs[4]?, GatherArgs[5]?, GatherArgs[6]?, GatherArgs[7]?, GatherArgs[8]?, GatherArgs[9]?, GatherArgs[10]?]
 ) {
+    const kitSpawns = strictSources();
     return gatherPlan(
         missing,
         at,
-        (id, tile) => ((quest === 'hunt' && id === 1005) || WORN_KIT[quest]?.some((i) => i.required && i.id === id) ? [] : spawnsByDistance(id, tile)),
+        (id, tile) => ((quest === 'hunt' && id === 1005) || (!kitSpawns && WORN_KIT[quest]?.some((i) => i.required && i.id === id)) ? [] : spawnsByDistance(id, tile)),
         seller,
         ...rest,
     );

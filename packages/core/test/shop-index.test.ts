@@ -29,13 +29,15 @@ test('shopSellers caches built sellers and invalidates when source files change'
         const shopsFile = join(dir, 'shops.json');
         const npcsFile = join(dir, 'npcs.json');
         const cacheFile = join(dir, 'cache', 'shop-sellers.json');
-        writeFileSync(npcFile, '[keeper]\nparam=owned_shop,general_store\n');
+        writeFileSync(npcFile, '[keeper]\nparam=shop_title,Keeper General Store\nparam=owned_shop,general_store\n');
         writeFileSync(shopsFile, JSON.stringify([{ inv: 'general_store', stock: [{ item: 'hammer', count: 5 }] }]));
         writeFileSync(npcsFile, JSON.stringify([{ id: 1, name: 'Keeper', src: 'keeper.npc:1', spawns: [{ x: 3200, z: 3200, level: 0 }] }]));
 
         const first = shopSellers(cacheFile, shopsFile, npcsFile, contentDir);
         expect(first.get('hammer')?.[0]?.shop).toBe('general_store');
-        expect(JSON.parse(readFileSync(cacheFile, 'utf8')).v).toBe(3);
+        // The window title keys the shop's open record (shop-seen.ts), whichever line of the block holds it.
+        expect(first.get('hammer')?.[0]?.title).toBe('Keeper General Store');
+        expect(JSON.parse(readFileSync(cacheFile, 'utf8')).v).toBe(4);
 
         const hit = shopSellers(cacheFile, shopsFile, npcsFile, contentDir);
         expect(hit.get('hammer')?.[0]?.npc).toBe('Keeper');

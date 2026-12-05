@@ -177,14 +177,29 @@ const THIEVING_SKILL = 17;
 // fishing bait 313, feathers 314, vials 229, vials of water 227, eyes of newt 221 and bronze arrows 882.
 const EMPTY_SHOPS = `QUEST_SWEEP_EMPTY_SHOPS=${[...Array.from({ length: 13 }, (_, i) => 554 + i), 313, 314, 229, 227, 221, 882].join(',')}`;
 // A strict account has few coins early (85 after The Restless Ghost): its sweeps bank on this side of the Al Kharid toll.
-const STRICT_SWEEP_ENV = [EMPTY_SHOPS, 'QUEST_SWEEP_NO_TOLL_BANK=1'];
+// Its gather plans count every shop as empty (QUEST_SWEEP_STRICT_SOURCES): only an item with no strict source is bought.
+const STRICT_SWEEP_ENV = [EMPTY_SHOPS, 'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1'];
 const strictSweep = (quest: string, timeoutMs?: number): RouteSegment => {
   const seg = sweep(quest, timeoutMs);
   return { ...seg, args: [...seg.args, ...STRICT_SWEEP_ENV] };
 };
 
-// Row thieve-knights: it joins ironman-board-order after tourist-trap, the plan's next three quest rows (The
-// Knight's Sword needs a redberry pie and two iron bars that no shop sells).
+// The save's skill index of Smithing, and the save inventory of the bank (93 is the pack, 94 the worn items).
+const SMITHING_SKILL = 13;
+const BANK_INV = 95;
+// Row smith-15-unlock: Smithing 15 from bronze bars, then the two iron bars of The Knight's Sword, banked in Falador.
+export const SMITH_UNLOCK_SEGMENT: RouteSegment = {
+  id: 'smith-15-unlock', script: 'scripts/route/smith-unlock.ts', args: [],
+  pass: s => /^RESULT ok smith-unlock /m.test(s), timeoutMs: 1_200_000,
+  goal: 'Smithing 15 from Rimmington copper and tin smelted at Falador; two iron bars banked for Thurgo',
+  checkSaves: (_before, after) => {
+    const level = after.skills[SMITHING_SKILL]?.level ?? 0;
+    const bars = (after.inventories[BANK_INV] ?? []).filter(i => i.id === 2351).reduce((n, i) => n + i.count, 0);
+    if (level < 15 || bars < 2) throw Error(`smith-15-unlock ended at Smithing ${level} with ${bars} iron bars banked`);
+  },
+};
+
+// Row thieve-knights: the ironman-board-order segment after cooks-assistant.
 // When the baker's food runs out, a knight and an East Ardougne guard dog can send the HP floor into its escape and
 // its stop (hp-floor.ts), a safe logout (hosted run 47478796769, seed 8, 21k XP short of 99). A live controller
 // starts the worker again, so the segment does too (retry-safe-stop.ts).
@@ -209,17 +224,13 @@ const IRONMAN_BOARD_ORDER: Route = {
   rules: IRONMAN_STRICT.rules,
   segments: [
     IRONMAN_STRICT.segments[0]!,
-    // The quest sweep buys the balls (no gather source); the proof shears and spins them after banking the starter kit.
-    {
-      ...IRONMAN_SWEEP1_PREFIX.segments[2]!, id: 'sheep-shearer', args: ['{save}', '--bank-first'],
-      goal: 'Sheep Shearer complete, four balls retained, starter kit banked at Draynor',
-    },
     { ...FRESH_GHOST_SEGMENT, id: 'restless-ghost' },
+    { ...strictSweep('doric'), id: 'dorics-quest', goal: "Doric's Quest complete with the clay, copper and iron gathered solo" },
     // Prayer 47 from The Restless Ghost for Protect from Melee in the falls dungeon; the pillars' air, earth and water
     // runes come from the starter pack and the gather plan's rune spawns.
     { ...strictSweep('waterfall', 1_500_000), id: 'waterfall', goal: 'Waterfall Quest complete: Attack 83 and Strength 83 for the melee fire quests' },
-    { ...strictSweep('arena'), id: 'fight-arena', goal: 'Fight Arena complete in melee under Protect from Melee: Thieving 57 for the knights' },
     { ...strictSweep('tree'), id: 'tree-gnome-village', goal: 'Tree Gnome Village complete in melee under Protect from Melee' },
+    { ...strictSweep('arena'), id: 'fight-arena', goal: 'Fight Arena complete in melee under Protect from Melee: Thieving 57 for the knights' },
     // The beads come from the camp of three imps south-west of Falador, each killed in one hit at Strength 83 (a
     // non-lethal hit teleports an imp, npc/scripts/imp.rs2:10-12); the quest sweep then hands them to Wizard Mizgog.
     {
@@ -229,6 +240,18 @@ const IRONMAN_BOARD_ORDER: Route = {
       timeoutMs: 1_500_000, goal: 'Imp Catcher complete; the four beads from imps killed solo',
     },
     { ...strictSweep('vampire'), id: 'vampire-slayer', goal: 'Vampire Slayer complete: the garlic, hammer and beer gathered or bought solo' },
+    // Cooking 30 for the redberry pie of The Knight's Sword (a pie needs Cooking 10 to fill, pies.rs2). The bucket and
+    // pot are in the bank here (Doric's sweep banked the starter kit), so the job takes its Draynor bank path: the route
+    // checkpoint mode looks in the pack only and failed "needs ... both containers in the pack" (run 47485496343).
+    { ...COOK_SEGMENT, id: 'cooks-assistant', args: ['cook-job', 'CAP=3000'] },
+    THIEVE_KNIGHTS_SEGMENT,
+    SMITH_UNLOCK_SEGMENT,
+    // The pie is baked from Wydin's flour and redberries, the palace kitchen's pie dish, sink and range; the two iron bars
+    // are in the bank from smith-15-unlock.
+    { ...strictSweep('squire'), id: 'knights-sword', goal: "The Knight's Sword complete with a pie baked and iron bars smelted solo: Smithing 83" },
+    // The cheese and the leather gloves come from ground spawns (Draynor 3084,3261; Edgeville 3097,3486 or the Lumbridge
+    // swamp 3234,3151): the strict sweep counts Wydin's and Thessalia's shelves as empty.
+    { ...strictSweep('ball'), id: 'witchs-house', goal: "Witch's House complete with the cheese and leather gloves picked up solo: Hitpoints" },
     // Normal logs cut into arrow shafts at Draynor: the knife from its ground spawn south of Lumbridge castle
     // (scripts/generated/woodcutting.ts), the axe from the bank. Fletching 10 for The Tourist Trap.
     {
@@ -237,7 +260,9 @@ const IRONMAN_BOARD_ORDER: Route = {
       pass: s => /^RESULT ok/m.test(s) && /FLETCH_RESULT mode=shafts fletching=(1\d|[2-9]\d) /.test(s), timeoutMs: 900_000,
       goal: 'Fletching 10 from normal-log arrow shafts',
     },
-    { ...strictSweep('doric'), id: 'dorics-quest', goal: "Doric's Quest complete with the clay, copper and iron gathered solo" },
+    // The 40 feathers come from chickens, and the five bronze bars from the bank (smith-15-unlock). The desert robes and
+    // the waterskins have no strict source: Shantay sells them at the quest's start.
+    { ...strictSweep('desertrescue', 1_500_000), id: 'tourist-trap', goal: 'The Tourist Trap complete with feathers from chickens and bronze bars smelted solo: Agility and Smithing' },
   ],
 };
 

@@ -143,6 +143,13 @@ export interface PickedAltar {
     plan: TripPlan;
 }
 
+// Each altar's search gets a third of the time left, at least ALTAR_MIN_MS, and a search that spends its share
+// ("budget") gives way to the next altar. The ranking counts teleports from anywhere, so a far altar can rank first:
+// from 2458,3191 Lumbridge Church took the whole 15 s and 30 s budgets and Ardougne Monastery (0.5 s, cost 193) was
+// never tried (hosted run 47494621737, tree-gnome-village).
+export const ALTAR_MIN_MS = 2_000;
+export const altarShareMs = (remainingMs: number) => Math.min(remainingMs, Math.max(ALTAR_MIN_MS, remainingMs / 3));
+
 function rankAltarCandidates(
     from: Tile,
     acct: Account,
@@ -240,12 +247,11 @@ export function pickBestAltar(
         if (best && lb >= bestCost) continue;
 
         const maxCost = Number.isFinite(bestCost) ? bestCost : undefined;
-        const r = world.route(from, altar.stand, acct, { ...routeOpts, ...(maxCost !== undefined ? { maxCost } : {}) });
+        const share = performance.now() + altarShareMs(deadline - performance.now());
+        const r = world.route(from, altar.stand, acct, { ...routeOpts, deadline: share, ...(maxCost !== undefined ? { maxCost } : {}) });
         if (r.ok && r.cost < bestCost) {
             bestCost = r.cost;
             best = { altar, plan: { cost: r.cost, legs: r.legs } };
-        } else if (!r.ok && r.reason === 'budget') {
-            break;
         }
     }
 
@@ -291,6 +297,8 @@ export async function pickBestAltarAsync(
     let best: PickedAltar | null = null;
     let bestCost = opts.maxCost ?? Infinity;
 
+    // Each search's status and time, printed when no altar is found.
+    const tries: { altar: string; status: string; ms: number }[] = [];
     for (let i = 0; i < ranked.length; i++) {
         const remainingMs = deadline - performance.now();
         if (remainingMs <= 0) break;
@@ -298,11 +306,13 @@ export async function pickBestAltarAsync(
         const { altar, lb } = ranked[i]!;
         if (best && lb >= bestCost) continue;
 
-        const out = await planTripOffThreadOutcome(from, altar.stand, acct, undefined, remainingMs);
+        const t0 = performance.now();
+        const out = await planTripOffThreadOutcome(from, altar.stand, acct, undefined, altarShareMs(remainingMs));
+        tries.push({ altar: altar.name, status: out.status, ms: Math.round(performance.now() - t0) });
         if (out.status === 'ok' && out.plan.cost < bestCost) {
             bestCost = out.plan.cost;
             best = { altar, plan: out.plan };
-        } else if (out.status === 'timeout' || out.status === 'unavailable' || out.status === 'budget') {
+        } else if (out.status === 'timeout' || out.status === 'unavailable') {
             break;
         }
     }
@@ -321,5 +331,6 @@ export async function pickBestAltarAsync(
         }
     }
 
+    if (!best) console.log(`ALTAR_PICK_NONE ${JSON.stringify({ from, tries })}`);
     return best;
 }

@@ -19,10 +19,10 @@ const view = (o: Partial<AccountView> = {}): AccountView => ({ skills: {}, compl
 describe('the optimized-order stage plan', () => {
     test('one stage for each planner row, in the planner order, after the start stage', () => {
         const order = loadIronmanSeeds('realistic')[0]!;
-        expect(order.length).toBe(69);
+        expect(order.length).toBe(70);
         expect(rows()).toEqual([START_ROW, ...order]);
         expect(planStages()[0]!.id).toBe('plan-00-start');
-        expect(planStages()[1]!.id).toBe('plan-01-sheep-shearer');
+        expect(planStages()[1]!.id).toBe('plan-01-restless-ghost');
         expect(new Set(planStages().map(s => s.id)).size).toBe(planStages().length);
         // Every planner activity has a row entry, and no entry names a row the planner does not have.
         const ids = new Set(loadIronmanActivities().map(a => a.id));
@@ -78,7 +78,7 @@ describe('the optimized-order stage plan', () => {
         expect(gaps.length).toBeGreaterThan(0);
         const first = planStages().findIndex(s => s.id === gaps[0]!.stage);
         expect(IRONMAN_PLAN_STAGES.segments.map(s => s.id)).toEqual(rows().slice(0, first));
-        expect(IRONMAN_PLAN_STAGES.segments[1]!.args).toEqual(['--script', PLAN_ROW_SCRIPT, '--row', 'sheep-shearer']);
+        expect(IRONMAN_PLAN_STAGES.segments[1]!.args).toEqual(['--script', PLAN_ROW_SCRIPT, '--row', 'restless-ghost']);
     });
 
     test('--plan picks the stage table; run-module finds a plan stage by its --row arguments', () => {
@@ -88,7 +88,7 @@ describe('the optimized-order stage plan', () => {
         expect(stageTable('guide')).toBe(STAGES);
         const tables = [STAGES, planStages()];
         const argv = ['--script', PLAN_ROW_SCRIPT, '--account', 'A', '--row', 'restless-ghost'];
-        expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, argv, tables)?.id).toBe('plan-02-restless-ghost');
+        expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, argv, tables)?.id).toBe('plan-01-restless-ghost');
         expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, ['--row', 'nope'], tables)).toBeUndefined();
         expect(stageForScript(ROOT, 'scripts/ironman-live-run/loop-c-live.ts', { LOOP_C_PART: '2' }, [], tables)?.id).toBe('loop-c2');
         expect(stageForScript(ROOT, 'scripts/ironman-live-run/loop-d-live.ts', {}, [], tables)?.id).toBe('loop-d');
@@ -99,15 +99,16 @@ describe('planner row receipts', () => {
     const state = (o: Partial<StageState>): StageState => ({ qp: 0, completedQuests: 0, skills: {}, source: 'STAGE_STATE', ...o });
 
     test('a quest row passes only with its quests complete in the state', () => {
-        const ghost = planStages()[2]!;
-        expect(evaluateStage(ghost, state({ qp: 2 })).missing).toEqual(['quest The Restless Ghost not complete']);
-        expect(evaluateStage(ghost, state({ qp: 2, quests: ['Sheep Shearer', 'The Restless Ghost'] })).pass).toBe(true);
-        expect(evaluateStage(ghost, state({ qp: 1, quests: ['The Restless Ghost'] })).missing).toEqual(['qp 1 < 2']);
+        const ghost = planStages()[1]!;
+        expect(evaluateStage(ghost, state({ qp: 1 })).missing).toEqual(['quest The Restless Ghost not complete']);
+        expect(evaluateStage(ghost, state({ qp: 1, quests: ['The Restless Ghost'] })).pass).toBe(true);
+        expect(evaluateStage(ghost, state({ qp: 0, quests: ['The Restless Ghost'] })).missing).toEqual(['qp 0 < 1']);
     });
 
     test('a level row checks this server\'s XP curve; an item row checks the items held', () => {
         const fletch = planStages().find(s => s.id.endsWith('fletch-10-unlock'))!;
-        const base = { qp: 11, skills: { Thieving: XP_99, Attack: XP_99 } };
+        // The rows before it in the plan: their quest points and their skills at 99.
+        const base = { qp: fletch.outputs.qpAtLeast ?? 0, skills: Object.fromEntries((fletch.outputs.skillsAt99 ?? []).map(k => [k, XP_99])) };
         expect(evaluateStage(fletch, state({ ...base, skills: { ...base.skills, Fletching: xpForLevel(10) } })).pass).toBe(true);
         expect(evaluateStage(fletch, state({ ...base, skills: { ...base.skills, Fletching: xpForLevel(10) - 1 } })).pass).toBe(false);
         const water = planStages().find(s => s.id.endsWith('water-talisman'))!;

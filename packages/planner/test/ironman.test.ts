@@ -348,7 +348,10 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 235.86, realistic: 227.47, evidence: 'MEASURED' });
     expect(Math.round(100 / (1 / 310 + (460 / 310) * 562 / 822_421)) / 100).toBe(235.86);
     expect(Math.round(100 / (1 / 310 + (1556 / 915) * 566 / 822_421)) / 100).toBe(227.47);
-    expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 722, realistic: 550, evidence: 'MEASURED' });
+    // Thieving 57 to 99 on the strict route (944,160 XP): the knight worker with a strict account's food, stalls and bank
+    // trips, 2,211-2,300 worker ticks at seeds 7-9, against 722 XP/t on the Lv99 cold bench (PR #1757).
+    expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ evidence: 'MEASURED' });
+    expect(byId.get('thieve-knights')!.train!.xpPerTick.realistic).toBeLessThan(500);
     // Banked zoo iron (6.365-6.382 t/ore), the Al Kharid furnace (5.307-5.435 t/smelt, half the smelts refine) and
     // iron platebodies at the anvil (1.736 t/bar): 937.5 Smithing and 1,750 Mining XP a bar.
     const smith = byId.get('smith-iron-furnace')?.train;
@@ -399,14 +402,18 @@ test('strict Magic and Smithing rows buy no runes: other bot farms empty the run
 test('strict proofs: only steps a strict route chain ran from a new account count as strict', () => {
     const activities = loadIronmanActivities();
     const strict = activities.filter(a => a.strict).map(a => a.id).sort();
-    expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'fight-arena', 'fletch-10-unlock', 'imp-catcher', 'qp-free-early', 'restless-ghost', 'sheep-shearer', 'tree-gnome-village', 'vampire-slayer', 'waterfall', 'witchs-potion']);
+    expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'fight-arena', 'fletch-10-unlock', 'imp-catcher', 'knights-sword', 'qp-free-early',
+        'restless-ghost', 'sheep-shearer', 'smith-15-unlock', 'thieve-knights', 'tourist-trap', 'tree-gnome-village', 'vampire-slayer', 'waterfall',
+        'witchs-house', 'witchs-potion']);
     for (const a of activities.filter(x => x.strict)) {
-        // The realistic row is never faster than the slowest strict seed. A train row from level 1: its setup ticks and
-        // the XP of its target level at its realistic rate.
+        // The realistic row and the segment's walk in (charged as travel) are never faster than the slowest strict seed.
+        // A train row from level 1: its setup ticks and the XP of its target level at its realistic rate.
         const realistic = a.ticks?.realistic
             ?? a.setupTicks!.realistic + xpForLevel(a.train!.toLevel) / a.train!.xpPerTick.realistic;
-        expect(realistic).toBeGreaterThanOrEqual(Math.max(...a.strict!.ticks));
+        expect(realistic + (a.strict!.travel ?? 0)).toBeGreaterThanOrEqual(Math.max(...a.strict!.ticks));
     }
+    expect(() => validateIronmanActivities([{ ...activities.find(a => a.id === 'thieve-knights')!, strict: { segment: 'r 01-x', run: '1', ticks: [9, 9, 9], travel: 9 } }]))
+        .toThrow(/invalid strict proof/);
     const audit = auditBoardRules(optimizedFrozen('realistic'));
     for (const id of strict) expect(audit.notStrict).not.toContain(id);
     // A bench from a kit preset is MEASURED but not strict.
@@ -440,7 +447,10 @@ test('coins: a step waits for its cost, quest rewards and knight income pay for 
         const opt = optimizedFrozen(mode);
         expect(opt.order.every(s => s.coinsAfter >= 0)).toBe(true);
         const pick = opt.order.findIndex(s => s.id === 'rune-pickaxe');
-        expect(opt.order[pick - 1]!.coinsAfter + 0).toBeGreaterThanOrEqual(byId.get('rune-pickaxe')!.coins!.cost!);
+        // The coins held before it pay, or a farm at the knights (a done farm row) pays the shortfall first.
+        const held = opt.order[pick - 1]!.coinsAfter >= byId.get('rune-pickaxe')!.coins!.cost!;
+        const farmed = opt.order[pick]!.coinFarmTicks > 0 && opt.order.slice(0, pick).some(s => byId.get(s.id)!.coins?.farm);
+        expect(held || farmed).toBe(true);
     }
     const base = { label: 'X', guideOrder: 1, kind: 'quest' as const, ticks: { floor: 1, realistic: 1 }, evidence: 'ESTIMATE' as const, source: 'test' };
     expect(() => validateIronmanActivities([{ ...base, id: 'x', qp: MAX_QP, coins: { cost: -1, source: 's' } }])).toThrow(/invalid coins/);
@@ -517,11 +527,13 @@ test('a move teleports only with law runes from kills: the chaos druid row drops
     expect(sources).toEqual([['herb-druids', 140]]);
     for (const mode of ['floor', 'realistic'] as const) {
         const opt = optimizedFrozen(mode);
-        let place: string | undefined;
+        let place: string | undefined, farmPlace: string | undefined;
         let laws = 0;
         const done = new Set<string>();
         for (const s of opt.order) {
             const a = loadIronmanActivities().find(x => x.id === s.id)!;
+            // A coin farm before the step (at the farm row's place) is where its move starts.
+            if (s.coinFarmTicks > 0 && farmPlace) place = farmPlace;
             if (s.travelTicks > 0 && place && a.place) {
                 const walkTicks = regionTravelTicks(place, a.place, mode, done);
                 // Before the druid laws every move walks, at the walking level of the shortcut quests done so far;
@@ -535,6 +547,7 @@ test('a move teleports only with law runes from kills: the chaos druid row drops
                 expect(laws).toBeGreaterThanOrEqual(0);
             }
             if (a.place && (s.workTicks > 0 || (a.qp ?? 0) > 0)) place = a.place;
+            if (a.coins?.farm && (a.coins.perTick ?? 0) > 0) farmPlace = a.place;
             laws += a.lawRunes?.count ?? 0;
             done.add(s.id);
         }

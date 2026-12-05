@@ -8,6 +8,7 @@ export {
     BRONZE_PICKAXE,
     BUCKET,
     BURN_SOURCES,
+    COMBINE_CHOICE,
     COMBINE_SOURCES,
     COW,
     KILL_SOURCES,

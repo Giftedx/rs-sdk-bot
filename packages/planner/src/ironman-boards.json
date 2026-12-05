@@ -25,10 +25,10 @@
       "qp": 1,
       "xp": { "cooking": 7500 },
       "lump": true,
-      "ticks": { "floor": 380, "realistic": 401 },
+      "ticks": { "floor": 470, "realistic": 471 },
       "evidence": "MEASURED",
-      "source": "ironman-strict 01-cook hosted lockstep run 47055962928 (396/401/394t) & ironman-three-quest-opening (381/383/379t)",
-      "strict": { "segment": "ironman-strict 01-cook", "run": "47055962928", "ticks": [396, 401, 394] }
+      "source": "ironman-board-order 08-cooks-assistant hosted lockstep run 47501291522 (471/470/471t, seeds 7/8/9) from a new account in plan order: the bucket and pot from the bank (Doric's sweep banked them), Cooking 30 at the Lumbridge range. Earlier price: ironman-strict 01-cook hosted lockstep run 47055962928 (396/401/394t) & ironman-three-quest-opening (381/383/379t)",
+      "strict": { "segment": "ironman-board-order 08-cooks-assistant", "run": "47501291522", "ticks": [471, 470, 471] }
     },
     {
       "id": "sheep-shearer",
@@ -231,19 +231,38 @@
       "coins": { "cost": 100, "gain": 10085, "source": "server quest scripts inv_add(inv, coins, N): quest_hazeelcult 2,000 + 5, quest_sheepherder 3,100 (Dr Orbon's 100-coin fee first), quest_hunt 30 + 450, quest_murder 2,000, quest_blackknight 2,500" }
     },
     {
+      "id": "smith-15-unlock",
+      "label": "Smithing 15 + Two Iron Bars (The Knight's Sword Gate)",
+      "guideOrder": 17.9,
+      "kind": "prep",
+      "place": "falador",
+      "qp": 0,
+      "minLevel": { "mining": 15 },
+      "train": {
+        "skill": "smithing",
+        "toLevel": 15,
+        "xpPerTick": { "floor": 25, "realistic": 14, "evidence": "ESTIMATE", "source": "12 bronze bars at 155 XP each (smelting.struct smelting_bronze_bar productexp 62, 25x): a copper and a tin ore mined at Mining 15+ and one 5-tick smelt a bar, 6-11 ticks a bar" }
+      },
+      "setupTicks": { "floor": 953, "realistic": 1462, "evidence": "MEASURED", "source": "The rest of the strict segment ironman-board-order 10-smith-15-unlock (1322/1594/1028t, hosted run 47501291522) beyond the train ticks at the row's rate: copper and tin mined at Rimmington, 12 bronze bars smelted at Falador (an ore used on the furnace), then iron ore until two iron bars hold (half the iron smelts fail), banked in Falador" },
+      "evidence": "MEASURED",
+      "source": "ironman-board-order 10-smith-15-unlock hosted lockstep run 47501291522 (1322/1594/1028t, seeds 7/8/9) from a new account in plan order: copper and tin mined at Rimmington, 12 bronze bars smelted at Falador (an ore used on the furnace), then iron ore until two iron bars hold (half the iron smelts fail), banked in Falador",
+      "strict": { "segment": "ironman-board-order 10-smith-15-unlock", "run": "47501291522", "ticks": [1322, 1594, 1028] }
+    },
+    {
       "id": "knights-sword",
       "label": "The Knight's Sword",
       "guideOrder": 18,
       "kind": "quest",
       "place": "falador",
       "qp": 1,
-      "minLevel": { "mining": 10 },
+      "minLevel": { "mining": 10, "cooking": 10, "smithing": 15 },
       "requires": ["dorics-quest"],
       "xp": { "smithing": 318125 },
       "lump": true,
-      "ticks": { "floor": 887, "realistic": 922 },
+      "ticks": { "floor": 2443, "realistic": 2454 },
       "evidence": "MEASURED",
-      "source": "research/quest-points-board.md quest-squire.ts 887-922t"
+      "source": "ironman-board-order 11-knights-sword hosted lockstep run 47501291522 (2454/2444/2443t, seeds 7/8/9) from a new account in plan order: the redberry pie baked solo (flour from Wydin, the bucket, sink, pie dish, redberries and the palace range), the two iron bars from smith-15-unlock. Earlier price: research/quest-points-board.md quest-squire.ts 887-922t",
+      "strict": { "segment": "ironman-board-order 11-knights-sword", "run": "47501291522", "ticks": [2454, 2444, 2443] }
     },
     {
       "id": "vampire-slayer",
@@ -272,10 +291,10 @@
         "toLevel": 10,
         "xpPerTick": { "floor": 120, "realistic": 75, "evidence": "MEASURED", "source": "Master Guide Sweep 1-3 & haggis-boards.json fletch-10 + shafts" }
       },
-      "setupTicks": { "floor": 518, "realistic": 749, "evidence": "MEASURED", "source": "The rest of the strict segment ironman-board-order 08-fletch-10-unlock (527/696/762t, hosted run 47479759822) beyond Fletching 1 to 10 at the train rate (980 XP: 9 ticks floor, 13 realistic): the knife from its spawn south of Lumbridge castle, the axe from the bank, 6-9 normal logs cut at Draynor" },
+      "setupTicks": { "floor": 686, "realistic": 725, "evidence": "MEASURED", "source": "The rest of the strict segment ironman-board-order 13-fletch-10-unlock (695/707/738t, hosted run 47501291522) beyond the train ticks at the row's rate: the axe from the Draynor bank, the knife from its spawn south of Lumbridge castle, normal logs cut at Draynor and fletched into arrow shafts until Fletching 10" },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 08-fletch-10-unlock", "run": "47479759822", "ticks": [527, 696, 762] },
-      "source": "ironman-board-order 08-fletch-10-unlock hosted lockstep run 47479759822 (527/696/762t, seeds 7/8/9) from a new account in plan order: the knife from its spawn south of Lumbridge castle, 6-9 normal logs cut at Draynor with the banked axe and fletched into arrow shafts (Fletching 10-14, 1,125-1,687 XP). Earlier price: Master Guide L586"
+      "strict": { "segment": "ironman-board-order 13-fletch-10-unlock", "run": "47501291522", "ticks": [695, 707, 738] },
+      "source": "ironman-board-order 13-fletch-10-unlock hosted lockstep run 47501291522 (695/707/738t, seeds 7/8/9) from a new account in plan order: the axe from the Draynor bank, the knife from its spawn south of Lumbridge castle, normal logs cut at Draynor and fletched into arrow shafts until Fletching 10"
     },
     {
       "id": "tourist-trap",
@@ -288,9 +307,10 @@
       "minLevel": { "fletching": 10, "smithing": 20, "prayer": 43, "magic": 35 },
       "xp": { "agility": 116250, "smithing": 116250 },
       "lump": true,
-      "ticks": { "floor": 1151, "realistic": 1624 },
+      "ticks": { "floor": 1744, "realistic": 1859 },
       "evidence": "MEASURED",
-      "source": "Master Guide L566 & haggis-boards.json quests-long Tourist Trap 1604-1624t / 1151t post"
+      "source": "ironman-board-order 14-tourist-trap hosted lockstep run 47501291522 (1859/1825/1744t, seeds 7/8/9) from a new account in plan order: 40 feathers from chickens, 5 bronze bars from smith-15-unlock, the desert robes and waterskins from Shantay, bare past the mercenaries. Earlier price: Master Guide L566 & haggis-boards.json quests-long Tourist Trap 1604-1624t / 1151t post",
+      "strict": { "segment": "ironman-board-order 14-tourist-trap", "run": "47501291522", "ticks": [1859, 1825, 1744] }
     },
     {
       "id": "witchs-house",
@@ -302,9 +322,10 @@
       "minLevel": { "prayer": 43, "magic": 35 },
       "xp": { "hitpoints": 158125 },
       "lump": true,
-      "ticks": { "floor": 432, "realistic": 480 },
+      "ticks": { "floor": 1002, "realistic": 1055 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json witch 432t + solo cheese/gloves"
+      "source": "ironman-board-order 12-witchs-house hosted lockstep run 47501291522 (1055/1002/1003t, seeds 7/8/9) from a new account in plan order: the cheese and leather gloves from ground spawns (Draynor, the Lumbridge swamp). Earlier price: haggis-boards.json witch 432t + solo cheese/gloves",
+      "strict": { "segment": "ironman-board-order 12-witchs-house", "run": "47501291522", "ticks": [1055, 1002, 1003] }
     },
     {
       "id": "fm-30-unlock",
@@ -845,12 +866,14 @@
       "train": {
         "skill": "thieving",
         "toLevel": 99,
-        "xpPerTick": { "floor": 722, "realistic": 550, "evidence": "MEASURED", "source": "PR #1757 cold bench: skiller:thieving:knights 722 XP/t Lv99 floor (knights-stable 777.5 XP/t); 550 XP/t Lv55->99 realistic over fail curve" }
+        "xpPerTick": { "floor": 427, "realistic": 410, "evidence": "MEASURED", "source": "ironman-board-order 09-thieve-knights hosted run 47501291522: Thieving 54375/54375/54375 XP to 99 (944160 XP at seed 7) in 2300/2211/2215 worker ticks (seeds 7/8/9), with the baker's food and stalls of a strict account" }
       },
       "deadTicks": { "floor": 900, "realistic": 1200, "evidence": "CODE-READ", "source": "thieving.rs2 8-tick stun windows usable for 2t Prayer; Fletching has no guest here: a log cut waits for the stun (cut_logs.rs2 weakqueue) and arrows need normal-log shafts at 2.9 ticks an arrow (extra:fletch-shafts-draynor)" },
       "evidence": "MEASURED",
-      "source": "PR #1757 cold bench",
-      "coins": { "perTick": 11.95, "farm": true, "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here" }
+      "source": "ironman-board-order 09-thieve-knights hosted lockstep run 47501291522 (2542/2443/2448t, seeds 7/8/9) from a new account in plan order. Earlier price: PR #1757 cold bench 722 XP/t at Thieving 99, 550 realistic",
+      "coins": { "perTick": 11.95, "farm": true, "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here" },
+      "setupTicks": { "floor": 43, "realistic": 53, "evidence": "MEASURED", "source": "The segment ticks beyond the worker's (242/232/233t), less the planner's 189-tick walk from Lumbridge (strict.travel)" },
+      "strict": { "segment": "ironman-board-order 09-thieve-knights", "run": "47501291522", "ticks": [2542, 2443, 2448], "travel": 189 }
     },
     {
       "id": "fletch-banked-willows",

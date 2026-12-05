@@ -153,6 +153,8 @@ export interface StrictProof {
     run: string;
     /** The segment's logged-in ticks at seeds 7, 8 and 9. */
     ticks: [number, number, number];
+    /** Ticks of the segment's walk in from the row before, which the plan charges as travel, not as the row's ticks. */
+    travel?: number;
 }
 
 export interface HiscoreEntry {
@@ -358,7 +360,8 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
             if (a.evidence !== 'MEASURED') throw new Error(`Activity ${a.id} has a strict proof but evidence ${a.evidence}`);
             // One segment ("ironman-strict 02-hetty") or a span of segments for a lump row ("route 03-rj..08-cog").
             if (!/^[a-z0-9-]+ \d{2}-[a-z0-9-]+(\.\.\d{2}-[a-z0-9-]+)?$/.test(a.strict.segment) || !/^\d+$/.test(a.strict.run)
-                || a.strict.ticks.length !== 3 || a.strict.ticks.some(t => !Number.isInteger(t) || t <= 0)) {
+                || a.strict.ticks.length !== 3 || a.strict.ticks.some(t => !Number.isInteger(t) || t <= 0)
+                || (a.strict.travel !== undefined && (!Number.isInteger(a.strict.travel) || a.strict.travel < 0 || a.strict.travel >= Math.min(...a.strict.ticks)))) {
                 throw new Error(`Activity ${a.id} has an invalid strict proof ${JSON.stringify(a.strict)}`);
             }
         }

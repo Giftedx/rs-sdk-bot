@@ -110,8 +110,8 @@ export const sharedDrops = (gathers: readonly Gather[], g: Gather, held: (id: nu
         .map(o => o.id),
 ];
 
-// Kills allowed for `count` drops: half again the expected number, plus three misses.
-export const killAttempts = (id: number, count: number) => Math.ceil(count / (KILL_SOURCES[id]?.chance ?? 1) * 1.5) + 3;
+// Kills allowed for `count` items: half again the expected number, plus three misses. A stack drop gives `each` items.
+export const killAttempts = (id: number, count: number) => Math.ceil(count / ((KILL_SOURCES[id]?.chance ?? 1) * (KILL_SOURCES[id]?.each ?? 1)) * 1.5) + 3;
 
 // The style that beats the animal. An easy animal that drops every kill (a chicken, a rat) dies to bare hands and costs
 // no arrows or runes, but only for an account with no kit: a wielded bow fires an arrow and a wielded staff with

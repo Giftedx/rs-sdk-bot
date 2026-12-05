@@ -37,6 +37,9 @@ import {
     fireMeleeWeapon,
     fireQuestMelee,
     fireQuestPack,
+    gatherSlotRows,
+    visitedShopSeller,
+    rollQuestPack,
     questWornKit,
     teleportWalkFare,
     HECKEL_DUST,
@@ -76,6 +79,8 @@ import {
     ikovExcessMeals,
     itemIdOf,
     emptyShopIds,
+    gatherSeller,
+    shopStockChance,
     noTollBank,
     behindKharidToll,
     jailerBowKit,
@@ -94,6 +99,7 @@ import {
     prestageBankHubItems,
     prestageSharedHubItems,
     questGatherPlan,
+    withOwnedPickaxe,
     questSkillTraining,
     questTravelItems,
     reservedEdible,
@@ -613,6 +619,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
         }
         base = fireQuestPack(quest, base, baseLevel);
+        base = rollQuestPack(quest, base, baseLevel);
         // A melee fire quest wears the best melee weapon owned (fireMeleeWeapon), chosen again once the bank is open.
         const melee = fireQuestMelee(quest, baseLevel);
         const fireKit = (bank: readonly { id: number; count: number }[]) =>
@@ -977,6 +984,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
             // The bank can be outside the gate when the account started inside it.
             for (const i of questTravelItems(quest, here(), preset.position)) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
+            base = withOwnedPickaxe(base, [...pack(), ...rows(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))], baseLevel('Mining'));
             wornKit = wornKitPlan(quest, base, pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
             need = wornKit.need;
             const p = plan(need, pack(), rows());
@@ -996,12 +1004,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (seekGhostSkull && retainedGhostBankSkull(ghostState(), pack(), s.sdk.getEquipment(), rows())) p.withdraw.push({ id: 553, count: 1 });
             const empty = emptyShopIds();
             const ranked = (d: string, at: Tile) =>
-                empty.has(itemIdOf(d) ?? -1) ? [] : sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s)).map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile }));
+                empty.has(itemIdOf(d) ?? -1) ? [] : sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s)).map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile, title: n.title }));
             const shops = (items: readonly Item[]) => shopPlan(items, here(), catalogItem, (d, at) => ranked(d, at)[0] ?? null, ranked);
             const sellerAt = (id: number) => {
                 const it = catalogItem(id);
                 const n = it && id !== COINS ? ranked(it.debugname, here())[0] : null;
                 return n ? travelDistance(here(), n.tile) : Infinity;
+            };
+            const stockAt = (id: number) => {
+                const it = catalogItem(id);
+                return it && id !== COINS ? shopStockChance(account, ranked(it.debugname, here())[0]?.title, id) : 0;
             };
             const worn = (): Item[] => s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }));
             const owned = [...pack(), ...rows(), ...worn()];
@@ -1011,7 +1023,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             console.log(
                 `QUEST_SWEEP_KIT ${JSON.stringify({ kit, mkit, bows: seen(BOWS), arrows: seen(ARROWS), bank: rows().length, pack: pack().length, worn: worn().length, ranged: skill('Ranged'), magic: skill('Magic'), attack: skill('Attack'), strength: skill('Strength') })}`,
             );
-            const gatherWith = (magic: number) => questGatherPlan(quest, p.missing, here(), sellerAt, undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'));
+            const titles = (id: number) => {
+                const it = catalogItem(id);
+                return it && id !== COINS ? ranked(it.debugname, here()).flatMap((n) => (n.title ? [n.title] : [])) : [];
+            };
+            const gatherWith = (magic: number, missing: readonly Item[] = p.missing) => {
+                const plan = (sell: (id: number) => number) =>
+                    questGatherPlan(quest, missing, here(), gatherSeller(sell, process.env, stockAt), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'), skill);
+                return plan(visitedShopSeller(plan(sellerAt).still, titles, sellerAt));
+            };
             let gather = gatherWith(mkit ? skill('Magic') : 1);
             // Kills take melee when the strike's runes would cost more coins than the account owns: Fire Strike for Demon
             // Slayer's 25 chicken bones asked 4,220 coins of runes of a strict account holding 621.
@@ -1102,9 +1122,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (countItems(rows(), COINS) < take + plannedCoins && countItems(rows(), COINS) >= floorTake + plannedCoins) take = countItems(rows(), COINS) - plannedCoins;
                 if (countItems(rows(), COINS) < take + plannedCoins) {
                     console.log(`QUEST_SWEEP_SHOP_SHORT ${JSON.stringify({ buys: shop.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc, tile: b.tile })), coins: shop.coins, gatherCoins: gather.coins, hubExtra: hubShop.extraCoins })}`);
+                    // The bank coins are read before the close: a closed bank reads as no rows.
+                    const bankCoins = countItems(rows(), COINS);
                     await s.bot.closeBank();
                     return fail(
-                        `missing ${COINS}:${take} to buy ${[...shop.buys.map((b) => b.id), ...(heckelDust ? [1975] : [])].join(',')} (pack ${countItems(pack(), COINS)}, bank ${countItems(rows(), COINS)}, planned ${plannedCoins}, shop ${shop.coins})` +
+                        `missing ${COINS}:${take} to buy ${[...shop.buys.map((b) => b.id), ...(heckelDust ? [1975] : [])].join(',')} (pack ${countItems(pack(), COINS)}, bank ${bankCoins}, planned ${plannedCoins}, shop ${shop.coins})` +
                             (shop.buys.some((b) => wornKit.wear.some((i) => i.required && i.id === b.id)) ? ' (required worn kit unavailable)' : ''),
                     );
                 }
@@ -1167,7 +1189,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const inputs = [
                 ...p.withdraw,
                 ...shop.buys,
-                ...gather.gathers.filter((g) => g.how !== 'milk'),
+                ...gatherSlotRows(gather.gathers, shop.buys),
                 ...(manorFood ? [{ id: MANOR_FOOD.id, count: 1 }] : []),
                 ...(manorPoison ? [{ id: MANOR_POISON.id, count: 1 }] : []),
                 ...(heckelDust ? [{ id: 1975, count: 1 }] : []),
@@ -1237,7 +1259,20 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (!food.ok) return fail(food.detail!);
             }
             if (gather.gathers.length) {
-                const why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100));
+                let why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100));
+                // One replan of the items still short, with melee kills: a pie that burns on its try and on its spare
+                // (about 1 in 23 at Cooking 30, pies.rs2 successchance) used up its ingredients, and they are gathered
+                // again. A shop buy in the replan is paid from the pack's coins only.
+                if (why) {
+                    const short = plan(need, pack(), []).missing;
+                    const again = short.length ? gatherWith(1, short) : undefined;
+                    const reshop = again ? shops(groundShopNeeds(quest, again.still)) : undefined;
+                    console.log(`QUEST_SWEEP_GATHER_REPLAN ${JSON.stringify({ why, short, gathers: again?.gathers ?? [], buys: reshop?.buys.map((b) => ({ id: b.id, count: b.count })) ?? [], unsold: reshop?.unsold ?? [] })}`);
+                    if (again && reshop && !reshop.unsold.length && reshop.coins <= countItems(pack(), COINS) && (again.gathers.length || reshop.buys.length)) {
+                        const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys) : null;
+                        why = unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100)) : null);
+                    }
+                }
                 if (why) return fail(why);
             }
             if (training) {

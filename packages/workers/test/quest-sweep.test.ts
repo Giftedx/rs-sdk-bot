@@ -1268,6 +1268,26 @@ test('Dragon Slayer from Varrock West: the planks come from a spawn outside the 
  expect(outsideWilderness([{x:3239,z:3608,level:0},{x:3185,z:3437,level:0},{x:3046,z:10265,level:0}])).toEqual([{x:3185,z:3437,level:0}]);
 });
 
+test("The Knight's Sword: a redberry pie is baked from dough, a pie dish and redberries, with one spare for a burn",async()=>{
+ const {USE_SOURCES,COMBINE_SOURCES,COMBINE_CHOICE}=await import('../../core/src/gather');
+ const palace={x:3222,z:3480,level:0};
+ // Wydin in Port Sarim sells the flour and the redberries; the pie dish lies in the palace kitchen.
+ const seller=(id:number)=>id===1933||id===1951?280:Infinity;
+ const spawns=(id:number)=>id===2313?[{x:3222,z:3494,level:0},{x:2820,z:3455,level:0}]:id===1925?[{x:3220,z:3490,level:0},{x:3221,z:3491,level:0}]:[];
+ const plan=gatherPlan([{id:2325,count:1}],palace,spawns,seller,()=>[],99,1,()=>[]);
+ expect(plan.gathers).toEqual([
+  {id:1925,count:2,how:'spawn'},{id:1929,count:2,how:'use'},{id:1953,count:2,how:'combine'},{id:2313,count:2,how:'spawn'},
+  {id:2315,count:2,how:'combine'},{id:2321,count:2,how:'combine'},{id:2325,count:1,how:'use'},
+ ]);
+ expect(plan.still).toEqual([{id:1933,count:2},{id:1951,count:2}]);
+ expect(USE_SOURCES[2325]).toMatchObject({uses:[2321],spare:1});
+ expect(USE_SOURCES[2325]!.tiles).toContainEqual({x:3221,z:3497,level:0});
+ expect(USE_SOURCES[1929]!.tiles).toContainEqual({x:3224,z:3494,level:0});
+ expect([COMBINE_SOURCES[1953],COMBINE_SOURCES[2315],COMBINE_SOURCES[2321]]).toEqual([[1933,1929],[1953,2313],[2315,1951]]);
+ expect(COMBINE_CHOICE[1953]!.test('Pastry dough.')).toBe(true);
+ expect(COMBINE_CHOICE[1953]!.test('Bread dough.')).toBe(false);
+});
+
 test("Dragon Slayer: the unfired bowl is soft clay on a potter's wheel, made after the clay and its water",async()=>{
  const {USE_SOURCES,COMBINE_SOURCES,BRONZE_PICKAXE,useMenuChoice}=await import('../../core/src/gather');
  expect(USE_SOURCES[1791]).toMatchObject({uses:[1761],choice:'bowl'});
@@ -1275,8 +1295,9 @@ test("Dragon Slayer: the unfired bowl is soft clay on a potter's wheel, made aft
  const barbarian={x:3082,z:3420,level:0};
  const seller=(id:number)=>id===1929?250:Infinity;
  const plan=gatherPlan([{id:1791,count:1}],barbarian,()=>[],seller,()=>[],6,1,()=>[]);
- expect(plan.gathers).toEqual([{id:434,count:1,how:'mine'},{id:1761,count:1,how:'combine'},{id:1791,count:1,how:'use'}]);
- expect(plan.still).toEqual([{id:1929,count:1}]);expect(plan.tools).toEqual([{id:BRONZE_PICKAXE,count:1}]);
+ // The water comes from the Varrock square fountain (156 tiles), nearer than the water seller (250).
+ expect(plan.gathers).toEqual([{id:434,count:1,how:'mine'},{id:1929,count:1,how:'use'},{id:1761,count:1,how:'combine'},{id:1791,count:1,how:'use'}]);
+ expect(plan.still).toEqual([{id:1925,count:1}]);expect(plan.tools).toEqual([{id:BRONZE_PICKAXE,count:1}]);
  expect(COMBINE_SOURCES[1761]).toEqual([434,1929]);
  // The wheel menu: Make X / Make 10 / Make 5 / <product> for pot, pie dish and bowl. The bowl's own button is taken.
  const products=['Pot','Pie Dish','Bowl'];
@@ -1604,6 +1625,68 @@ test('QUEST_SWEEP_EMPTY_SHOPS lists the item ids that no shop sells; QUEST_SWEEP
  expect(emptyShopIds({}).size).toBe(0);
 });
 
+test('a strict sweep counts every shop as empty: a far spawn wins, and an item with no other source goes to the shops',async()=>{
+ const {gatherSeller,strictSources}=await import('../src/quest/sweep');
+ const seller=(id:number)=>id===1951||id===1933?30:Infinity;
+ expect(strictSources({QUEST_SWEEP_STRICT_SOURCES:'1'})).toBe(true);
+ expect(strictSources({})).toBe(false);
+ expect(gatherSeller(seller,{})).toBe(seller);
+ const at={x:3014,z:3210,level:0};
+ const spawns=(id:number)=>id===1951?[{x:3267,z:3371,level:0}]:[];
+ // Wydin's redberries are 30 tiles off and the spawn south-east of Varrock 253: the strict plan walks to the spawn.
+ expect(gatherPlan([{id:1951,count:1}],at,spawns,seller,()=>[]).still).toEqual([{id:1951,count:1}]);
+ const strict=gatherPlan([{id:1951,count:1},{id:1933,count:1}],at,spawns,gatherSeller(seller,{QUEST_SWEEP_STRICT_SOURCES:'1'}),()=>[]);
+ expect(strict.gathers).toEqual([{id:1951,count:1,how:'spawn'}]);
+ expect(strict.still).toEqual([{id:1933,count:1}]);
+});
+
+test('a strict sweep takes a shop its open record shows stocked when the gather is past the reach (shouldLookInShop)',async()=>{
+ const {gatherSeller}=await import('../src/quest/sweep');
+ const seller=(id:number)=>id===1951?30:Infinity;
+ const at={x:3014,z:3210,level:0};
+ const spawns=(id:number)=>id===1951?[{x:3267,z:3371,level:0}]:[];
+ const env={QUEST_SWEEP_STRICT_SOURCES:'1'};
+ // Stocked 9 opens in 10: (30 + 3) / 0.9 = 37 ticks of reach, and the spawn is 253 tiles off, so the shop wins.
+ expect(gatherPlan([{id:1951,count:1}],at,spawns,gatherSeller(seller,env,()=>0.9),()=>[]).still).toEqual([{id:1951,count:1}]);
+ // Stocked 1 open in 10: a reach of 330 ticks, past the spawn, so the spawn wins.
+ expect(gatherPlan([{id:1951,count:1}],at,spawns,gatherSeller(seller,env,()=>0.1),()=>[]).gathers).toEqual([{id:1951,count:1,how:'spawn'}]);
+});
+
+test('the stock chance needs three opens in the window; one lucky open is no chance',async()=>{
+ const {shopStockChance}=await import('../src/quest/sweep');
+ const {appendShopSeen}=await import('../../core/src/shop-seen');
+ const {mkdtempSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const base=mkdtempSync(join(tmpdir(),'stock-chance-'));
+ try{
+  const now=10*3_600_000;
+  const open=(at:number,count:number)=>appendShopSeen('live',{at,tick:1,bot:'b',shop:'wydins-food-store',items:[{id:1951,name:'Redberries',count}]},base);
+  open(now-60_000,3);
+  expect(shopStockChance('b',"Wydin's Food Store.",1951,now,base)).toBe(0);
+  open(now-50_000,0);open(now-40_000,2);
+  expect(shopStockChance('b',"Wydin's Food Store.",1951,now,base)).toBeCloseTo(2/3);
+  // Opens older than six hours do not count.
+  expect(shopStockChance('b',"Wydin's Food Store.",1951,now+7*3_600_000,base)).toBe(0);
+  expect(shopStockChance('b',undefined,1951,now,base)).toBe(0);
+ }finally{rmSync(base,{recursive:true,force:true});}
+});
+
+test("a strict sweep picks Witch's House's leather gloves from a ground spawn; a normal sweep leaves required worn kit to the bank or a shop",async()=>{
+ const at={x:2975,z:3369,level:0},missing=[{id:1985,count:1},{id:1059,count:1}];
+ const prev=process.env.QUEST_SWEEP_STRICT_SOURCES;
+ try{
+  delete process.env.QUEST_SWEEP_STRICT_SOURCES;
+  expect(questGatherPlan('ball',missing,at,()=>Infinity).still).toEqual([{id:1059,count:1}]);
+  process.env.QUEST_SWEEP_STRICT_SOURCES='1';
+  const strict=questGatherPlan('ball',missing,at,()=>Infinity);
+  expect(strict.gathers.map(g=>[g.id,g.how])).toEqual([[1985,'spawn'],[1059,'spawn']]);
+  expect(strict.still).toEqual([]);
+ }finally{
+  if(prev===undefined)delete process.env.QUEST_SWEEP_STRICT_SOURCES;else process.env.QUEST_SWEEP_STRICT_SOURCES=prev;
+ }
+});
+
 test('a walk refused for harm names the waypoint that a Protect from Melee retry walks to',async()=>{
  const {dangerRefusedLeg,PROTECT_MELEE}=await import('../src/quest/sweep');
  // hosted run 47476860291, all 3 seeds
@@ -1727,11 +1810,12 @@ test('Prince Ali: soft clay is clay on water, clay is mined with a pickaxe, ashe
  const plan=gatherPlan([{id:1761,count:1},{id:592,count:1}],draynor,spawns,seller,()=>[],6,1,()=>[]);
  expect(plan.gathers).toEqual([
   {id:434,count:1,how:'mine'},            // clay from the Varrock south-west mine, 128 tiles off
-  {id:1761,count:1,how:'combine'},        // clay on the bucket of water (the bucket is bought)
+  {id:1929,count:1,how:'use'},            // the water from a Lumbridge castle fountain, 129 tiles off
+  {id:1761,count:1,how:'combine'},        // clay on the bucket of water
   {id:LOGS,count:1,how:'spawn'},          // the ashes' logs
   {id:592,count:1,how:'burn'},
  ]);
- expect(plan.still).toEqual([{id:1929,count:1}]);
+ expect(plan.still).toEqual([{id:1925,count:1}]); // the empty bucket is bought
  expect(plan.tools).toEqual([{id:BRONZE_PICKAXE,count:1},{id:TINDERBOX,count:1}]);
  expect(COMBINE_SOURCES[1761]).toEqual([434,1929]);
  expect(MINE_SOURCES[434]!.locs).toEqual([2108,2109]);expect(MINE_SOURCES[434]!.tiles.length).toBe(27);
@@ -2322,7 +2406,7 @@ test('the shop money of a pass comes on top of the coins the quest itself asks f
 import {PRAYER_QUESTS,SEERS_ALTAR,prayerShort,BARE as BARE_QUESTS} from '../src/quest/sweep';
 test('an account short of prayer points prays at the Seers altar before the Camelot quests, and Holy Grail goes bare',()=>{
  // Practice: with no points Merlin's Crystal ended `step protect from melee on` in Keep Le Faye.
- expect(Object.keys(PRAYER_QUESTS).sort()).toEqual(['dragon','eadgar','grail','hauntedmine','horror','ikov','magearena','merlin','troll','trolllove']);
+ expect(Object.keys(PRAYER_QUESTS).sort()).toEqual(['ball','dragon','eadgar','grail','hauntedmine','horror','ikov','magearena','merlin','troll','trolllove']);
  expect(prayerShort(0,77,PRAYER_QUESTS.merlin!)).toBe(true);
  expect(prayerShort(PRAYER_QUESTS.merlin!-1,77,PRAYER_QUESTS.merlin!)).toBe(true);
  expect(prayerShort(PRAYER_QUESTS.merlin!,77,PRAYER_QUESTS.merlin!)).toBe(false);
@@ -2335,6 +2419,11 @@ test('an account short of prayer points prays at the Seers altar before the Came
  expect([SEERS_ALTAR.stand.x as number,SEERS_ALTAR.stand.z as number]).toEqual([SEERS_ALTAR.x+1,SEERS_ALTAR.z]);
  // The Entrana ship of Holy Grail takes nothing worn.
  expect(BARE_QUESTS.has('grail')).toBe(true);
+ // The Tourist Trap's camp mercenaries jail a player with a weapon and armour worn; Witch's House needs points for its
+ // Protect from Melee step.
+ expect(BARE_QUESTS.has('desertrescue')).toBe(true);
+ expect(prayerShort(0,43,PRAYER_QUESTS.ball!)).toBe(true);
+ expect(prayerShort(41,43,PRAYER_QUESTS.ball!)).toBe(false);
 });
 
 
@@ -2815,4 +2904,66 @@ test('Monkey Madness in melee at Prayer 47 needs no prayer potion', async () => 
  const {prayerCovers}=await import('../src/quest/sweep');
  expect(prayerCovers('mm',47,true)).toBe(true);
  expect(prayerCovers('mm',47)).toBe(false);
+});
+
+test("an owned pickaxe takes the preset rune pickaxe's place when the Mining level uses it",async()=>{
+ const {withOwnedPickaxe}=await import('../src/quest/sweep');
+ const base=new Map([[2325,1],[2351,2],[1275,1]]);
+ // A bronze pickaxe in the bank: The Knight's Sword mines its blurite with it, no rune pickaxe bought.
+ expect([...withOwnedPickaxe(base,[{id:1265,count:1}],15)]).toEqual([[2325,1],[2351,2],[1265,1]]);
+ // The best usable one wins; a rune pickaxe at Mining 20 is not usable, the steel one is.
+ expect(withOwnedPickaxe(base,[{id:1265,count:1},{id:1269,count:1},{id:1271,count:1}],20).has(1269)).toBe(true);
+ // The preset's own pickaxe owned, or no pickaxe owned: the preset stays.
+ expect([...withOwnedPickaxe(base,[{id:1275,count:1}],50)]).toEqual([...base]);
+ expect([...withOwnedPickaxe(base,[],50)]).toEqual([...base]);
+});
+
+test('a rolled quest step packs the tries for its level: the Tourist Trap dart feathers', async () => {
+    const { rollQuestPack, statRandomChance } = await import('../src/quest/sweep');
+    // Fletching 13: floor(61*86/98) + floor(254*12/98) + 1 = 85 of 256; Fletching 99: 255 of 256.
+    expect(statRandomChance(13, 61, 254)).toBe(85 / 256);
+    expect(statRandomChance(99, 61, 254)).toBe(255 / 256);
+    const base = new Map([[314, 40], [2349, 3]]);
+    const level = (fletching: number) => (skill: string) => (skill === 'Fletching' ? fletching : 1);
+    // Ten tries leave (171/256)^10, under 1 in 50; the all-99 preset's 40 feathers stay.
+    expect([...rollQuestPack('desertrescue', base, level(13))]).toEqual([[314, 100], [2349, 3]]);
+    expect(rollQuestPack('desertrescue', base, level(99)).get(314)).toBe(40);
+    expect(rollQuestPack('tree', base, level(13)).get(314)).toBe(40);
+});
+
+test('a use row adds no slot when its ingredient is planned: a bucket filled at a sink holds one slot', async () => {
+    const { gatherSlotRows } = await import('../src/quest/sweep');
+    // Prince Ali Rescue (hosted run 47502486730): two buckets from spawns, each filled at a sink.
+    const gathers = [
+        { id: 434, count: 1, how: 'mine' as const },
+        { id: 1925, count: 1, how: 'spawn' as const },
+        { id: 1929, count: 1, how: 'use' as const },
+        { id: 1925, count: 1, how: 'spawn' as const },
+        { id: 1929, count: 1, how: 'use' as const },
+        { id: 1927, count: 1, how: 'milk' as const },
+    ];
+    expect(gatherSlotRows(gathers, []).map((g) => g.id)).toEqual([434, 1925, 1925]);
+    // A bucket from a shop holds the slot too; a bucket already held is in the pack, so the filled bucket counts.
+    expect(gatherSlotRows([{ id: 1929, count: 1, how: 'use' as const }], [{ id: 1925, count: 1 }])).toEqual([]);
+    expect(gatherSlotRows([{ id: 1929, count: 1, how: 'use' as const }], []).map((g) => g.id)).toEqual([1929]);
+});
+
+test('a shop the sweep visits anyway sells its other items with no detour: Prince Ali buys water where it buys the bar', async () => {
+    const { visitedShopSeller } = await import('../src/quest/sweep');
+    const { gatherPlan } = await import('../../core/src/gather');
+    // Route-impact run 47503457967: the bronze bar (2349) comes from Shantay, which also sells buckets of water (1929).
+    const shops = (id: number) => (({ 2349: ['Shantay Pass Shop'], 1929: ['Shantay Pass Shop', 'Jossik'] }) as Record<number, string[]>)[id] ?? [];
+    const seller = (id: number) => (id === 1929 ? 400 : id === 2349 ? 400 : Infinity);
+    const at = { x: 3030, z: 3300, level: 0 };
+    const missing = [{ id: 2349, count: 1 }, { id: 1929, count: 2 }];
+    const first = gatherPlan(missing, at, undefined, seller);
+    expect(first.gathers.some((g) => g.id === 1929)).toBe(true);
+    const shared = visitedShopSeller(first.still, shops, seller);
+    expect(shared(1929)).toBe(0);
+    expect(shared(1925)).toBe(Infinity);
+    const second = gatherPlan(missing, at, undefined, shared);
+    expect(second.gathers.some((g) => g.id === 1929 || g.id === 1925)).toBe(false);
+    expect(second.still.filter((i) => i.id === 1929).reduce((n, i) => n + i.count, 0)).toBe(2);
+    // No unsourced item: the seller is unchanged.
+    expect(visitedShopSeller([], shops, seller)(1929)).toBe(400);
 });
