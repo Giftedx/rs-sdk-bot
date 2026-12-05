@@ -332,6 +332,8 @@ export type ShopBuyConfig = {
     readonly coinReserve?: number;
     readonly float?: number;
     readonly noBuyTicks?: number;
+    /** With an empty shelf, end the run at once and ask the runner for this logged-out wait (core/src/wait-offline.ts). */
+    readonly offlineWaitTicks?: number;
     readonly blindBuy?: boolean;
     readonly stopAtTarget?: boolean;
     // A planned order: the run passes only when it buys maxItems or meets stockTarget.
