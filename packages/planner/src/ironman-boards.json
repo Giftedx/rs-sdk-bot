@@ -222,7 +222,7 @@
       "xp": { "crafting": 96400, "thieving": 37500, "woodcutting": 50000, "cooking": 38125 },
       "lump": true,
       "ticks": { "floor": 2511, "realistic": 2703 },
-      "evidence": "MEASURED",
+      "evidence": "ESTIMATE",
       "source": "quest benches from presets with every skill 99 (a lower bound for strict), hosted run 47447197255 on master, seeds 7/8/9: GobDip 89-90t, Hazeel 225-235t, Monk 202-206t, Sheep Herder 684-784t, Gertrude's Cat 215-257t, Pirate's Treasure 285-294t, Murder 168-181t, Observatory 392-398t, Black Knights' Fortress 251-258t; sum 2,511 best / 2,703 worst. The walks between the 9 quests and strict item gathering are not measured.",
       "coins": { "cost": 100, "gain": 10085, "source": "server quest scripts inv_add(inv, coins, N): quest_hazeelcult 2,000 + 5, quest_sheepherder 3,100 (Dr Orbon's 100-coin fee first), quest_hunt 30 + 450, quest_murder 2,000, quest_blackknight 2,500" }
     },
@@ -473,7 +473,7 @@
         "xpPerTick": { "floor": 65, "realistic": 45, "evidence": "CODE-READ", "source": "levelup_unlocks_herblore.rs2:13 & tbwt_tamayu.rs2:58-95 Agility potion (4) req" }
       },
       "evidence": "CODE-READ",
-      "source": "tbwt_tamayu.rs2:58-95"
+      "source": "tbwt_tamayu.rs2:58-95. The rate has no supply route: the potions need herbs, vials and secondaries, the live world's vial and eye of newt shelves are empty (Aemad and Jatix stock 0 in the live run, loop-b.log), and the herb-druids supply comes much later in the order."
     },
     {
       "id": "qp-mid-skilling",
@@ -487,8 +487,8 @@
       "xp": { "crafting": 125000, "smithing": 125000, "fletching": 6550, "cooking": 36750, "ranged": 18375, "thieving": 44375, "strength": 165625, "herblore": 19375 },
       "lump": true,
       "ticks": { "floor": 3400, "realistic": 4200 },
-      "evidence": "MEASURED",
-      "source": "research/quest-points-board.md (Elem 194t, Chompy 407t, Totem 345t, Scorpion 893t, LostCity 669t, Jungle 650t + TBWT)"
+      "evidence": "ESTIMATE",
+      "source": "research/quest-points-board.md (Elem 194t, Chompy 407t, Totem 345t, Scorpion 893t, LostCity 669t, Jungle 650t, from kit presets; their sum is 3,158t). Tai Bwo Wannai Trio, the walks between the quests and the strict item gathering are not measured. Scorpion Catcher's sweep also does Alfred Grimhand's Barcrawl (packages/workers/src/quest/sweep-plan.ts SCORPION_BARCRAWL: 268 coins, 3 law, 11 air, 1 water and 1 fire rune), which Horror from the Deep needs (qp-frem-ikov-misc); those coins and shop runes are not in this row."
     },
     {
       "id": "shilo-village",
@@ -631,12 +631,12 @@
       "place": "fremennik",
       "qp": 7,
       "requires": ["heroes-quest"],
-      "minLevel": { "woodcutting": 40, "crafting": 40, "fletching": 25, "agility": 35, "thieving": 42, "ranged": 40 },
+      "minLevel": { "woodcutting": 45, "crafting": 40, "fletching": 25, "agility": 35, "thieving": 42, "ranged": 40, "prayer": 40, "herblore": 35 },
       "xp": { "attack": 70310, "defence": 70310, "strength": 186860, "hitpoints": 70310, "woodcutting": 70310, "fletching": 270310, "fishing": 70310, "crafting": 70310, "agility": 70310, "thieving": 70310, "magic": 116550, "ranged": 379050 },
       "lump": true,
       "ticks": { "floor": 2900, "realistic": 3450 },
-      "evidence": "MEASURED",
-      "source": "research/quest-points-board.md (Horror 595t, Ikov 934t + Fremennik Trials & Miscellania)"
+      "evidence": "ESTIMATE",
+      "source": "research/quest-points-board.md (Horror 595t, Ikov 934t, from kit presets); The Fremennik Trials, Throne of Miscellania and the walks between them are not measured. Horror from the Deep needs Alfred Grimhand's Barcrawl, which qp-mid-skilling's Scorpion Catcher sweep does."
     },
     {
       "id": "regicide",
@@ -646,12 +646,12 @@
       "place": "ardougne",
       "qp": 3,
       "requires": ["underground-pass"],
-      "minLevel": { "agility": 56, "crafting": 10 },
+      "minLevel": { "agility": 56, "crafting": 10, "magic": 51 },
       "xp": { "agility": 343750 },
       "lump": true,
       "ticks": { "floor": 3183, "realistic": 3525 },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json quests-long Regicide 3183-3205t / PR #1708",
+      "source": "haggis-boards.json quests-long Regicide 3183-3205t / PR #1708, from a kit. The quest script casts a Falador and two Ardougne teleports (scripts/generated/quest-regicide.ts:435, :488, :518; Magic 51), so it needs 3 law runes, which the strict account has no source for at this step; a strict run walks those legs instead (not measured).",
       "coins": { "gain": 15000, "source": "server quest scripts inv_add(inv, coins, N): quest_regicide 15,000" }
     },
     {
@@ -662,7 +662,7 @@
       "place": "karamja",
       "qp": 3,
       "requires": ["tree-gnome-village", "grand-tree"],
-      "minLevel": { "prayer": 43, "attack": 83, "strength": 83, "thieving": 57 },
+      "minLevel": { "prayer": 43, "attack": 83, "strength": 83, "thieving": 57, "agility": 30 },
       "xp": { "strength": 875000, "hitpoints": 875000, "attack": 500000, "defence": 500000 },
       "lump": true,
       "ticks": { "floor": 3985, "realistic": 4413 },
@@ -989,10 +989,10 @@
       "train": {
         "skill": "fishing",
         "toLevel": 99,
-        "xpPerTick": { "floor": 374.5, "realistic": 310, "evidence": "MEASURED", "source": "PR #1766 cold bench: extra:fishing-lumbridge-fly-74-99 2,196t (374.5 XP/t drop floor, skiller:fishing:specialist 372.1 XP/t); 310 XP/t banked Shilo realistic" }
+        "xpPerTick": { "floor": 271.43, "realistic": 227.47, "evidence": "MEASURED", "source": "The fishing and its feathers, both proportional to the Fishing XP still to gain. Fishing: PR #1766 cold bench extra:fishing-lumbridge-fly-74-99 (374.5 XP/t drop floor, skiller:fishing:specialist 372.1 XP/t); 310 XP/t banked Shilo realistic. Feathers: each catch uses one, 562-566 catches for 822,421 XP (research/gathering-tricks.md, the same bench); other bot farms empty the feather shops (Shantay had none in the live run, sweep1.log), so they come from the Lumbridge chickens: extra:feathers-strict-300 run 47422963182, 915 feathers in 1,556 ticks over seeds 7-9, best 310 in 460 (tools/measure/ironman-own-arrows.ts). floor 1 / (1/374.5 + 1.484 x 562/822,421) = 271.43, realistic 1 / (1/310 + 1.701 x 566/822,421) = 227.47. The walk to the Lumbridge coop and the chickens' melee XP are not counted." }
       },
       "evidence": "MEASURED",
-      "source": "PR #1766 cold bench"
+      "source": "PR #1766 cold bench (fishing) and extra:feathers-strict-300 (feathers)"
     },
     {
       "id": "cook-catherby",
