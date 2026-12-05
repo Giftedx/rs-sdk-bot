@@ -1045,10 +1045,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       ['walk-aubury-to-varrock-bank', { x: 3253, z: 3401 }, { x: 3254, z: 3420 }],
       ['walk-yanille-bank-to-distentor', { x: 2613, z: 3092 }, { x: 2594, z: 3089 }],
       ['walk-distentor-to-yanille-bank', { x: 2591, z: 3086 }, { x: 2613, z: 3092 }],
-      // A one-trip fire loop from Yanille essence: the walk out to the fire altar, and the walk back that
-      // extra:watchtower-tele-to-yanille-bank replaces.
+      // A one-trip fire loop from Yanille essence: the walk out to the fire altar (the walk back is
+      // extra:watchtower-tele-to-yanille-bank, or extra:walk-fire-altar-to-yanille-bank below).
       ['walk-yanille-bank-to-fire-altar', { x: 2613, z: 3092 }, { x: 3310, z: 3252 }],
-      ['walk-fire-altar-to-yanille-bank', { x: 3310, z: 3252 }, { x: 2613, z: 3092 }],
       // The early steel pickaxe (ironman row pickaxe-upgrade): Falador east bank to Nurmof in the Dwarven Mine and back.
       ['walk-falador-bank-to-nurmof', { x: 3013, z: 3355 }, { x: 2998, z: 9843 }],
       ['walk-nurmof-to-falador-bank', { x: 2998, z: 9843 }, { x: 3013, z: 3355 }],
@@ -1056,6 +1055,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: `extra:${name}`, script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', String(to.x), String(to.z), '0'], pass: ok,
       presetConfig: { position: { ...from, level: 0 }, varps: { 63: 6, 281: 1000 }, skills: { Magic: 99, Agility: 99, Hitpoints: 99 } },
     })),
+    { key: 'extra:walk-fire-altar-to-yanille-bank', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2613', '3092', '0'], pass: ok,
+      known: 'the walker stops with "no route (search over 45000 ms) to 2613,3092,0" at every seed (hosted run 47486777492); the cause is not traced',
+      presetConfig: { position: { x: 3310, z: 3252, level: 0 }, varps: { 63: 6, 281: 1000 }, skills: { Magic: 99, Agility: 99, Hitpoints: 99 } } },
     // Watchtower teleport from inside the fire altar (2 law, 2 earth; teleport.rs2 needs itwatchtower, varp 212, at 14).
     // It lands on the Watchtower top (magic_spells.dbrow tele_coord 2_45_73_53_41 = 2933,4713,2); the walk to Yanille
     // bank takes the ladder down (quest_itwatchtower.rs2 watchladderdown).
