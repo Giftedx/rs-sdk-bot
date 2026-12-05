@@ -201,6 +201,15 @@ const IRONMAN_BOARD_ORDER: Route = {
       pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
       timeoutMs: 1_500_000, goal: 'Imp Catcher complete; the four beads from imps killed solo',
     },
+    { ...sweep('vampire'), id: 'vampire-slayer', goal: 'Vampire Slayer complete: the garlic, hammer and beer gathered or bought solo' },
+    // Normal logs cut into arrow shafts at Draynor: the knife from its ground spawn south of Lumbridge castle
+    // (scripts/generated/woodcutting.ts), the axe from the bank. Fletching 10 for The Tourist Trap.
+    {
+      id: 'fletch-10-unlock', script: 'scripts/aio-skiller.ts',
+      args: ['woodcutting', 'fresh45', 'TARGET=1', 'WC_SITE=draynor', 'WC_TREE=tree', 'WC_FLETCH=shafts', 'FLETCH_TARGET=10', 'CAP=4000'],
+      pass: s => /^RESULT ok/m.test(s) && /FLETCH_RESULT mode=shafts fletching=(1\d|[2-9]\d) /.test(s), timeoutMs: 900_000,
+      goal: 'Fletching 10 from normal-log arrow shafts',
+    },
   ],
 };
 
