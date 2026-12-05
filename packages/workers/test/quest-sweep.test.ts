@@ -1094,12 +1094,15 @@ test('the Manor trip enters by the front door, picks up exactly one fish food up
 test('the Manor trip takes the poison from the west room on the way to the stairs, or alone',async()=>{
  const both=manorWorld();
  expect(await fetchManorFishFood(both.io,presetFor('haunted').position,{food:true,poison:true})).toEqual({ok:true});
- expect(both.s.travels.slice(1)).toEqual(['3097,3366,0','3108,3362,0']);
+ // Through the three plain doors (loc_1530), never the closet door 3107,3367 that needs the closet key.
+ expect(both.s.travels.slice(1)).toEqual([]);
+ expect(both.s.walks.slice(1,9)).toEqual(['3106,3367,0','3101,3370,0','3100,3366,0','3097,3366,0','3099,3366,0','3101,3371,0','3106,3369,0','3108,3362,0']);
+ expect(both.s.ops.slice(1,7)).toEqual(['1530@3106,3368','1530@3101,3371','1530@3099,3366','1530@3099,3366','1530@3101,3371','1530@3106,3368']);
  expect([both.s.poisonHeld,both.s.held,both.s.picks]).toEqual([1,1,2]);
  expect(both.s.pos).toEqual({x:3123,z:3361,level:0});
  const alone=manorWorld();
  expect(await fetchManorFishFood(alone.io,presetFor('haunted').position,{food:false,poison:true})).toEqual({ok:true});
- expect(alone.s.ops).toEqual(['134@3108,3353']);
+ expect(alone.s.ops.filter(o=>!o.startsWith('1530@'))).toEqual(['134@3108,3353']);
  expect([alone.s.poisonHeld,alone.s.held]).toEqual([1,0]);
  const gone=manorWorld();gone.s.poisonGround=false;
  expect(await fetchManorFishFood(gone.io,presetFor('haunted').position,{food:false,poison:true})).toEqual({ok:false,detail:'manor fish food ground poison unobserved at 3097,3366,0'});
@@ -1149,6 +1152,8 @@ test('missing items a shop sells are bought with coins taken for them; unsold it
     expect(p.buys.map((b: any) => [b.id, b.count])).toEqual([[1944, 1], [1927, 2]]);
     expect(p.unsold).toEqual([{ id: 753, count: 1 }]);
     expect(p.coins).toBe(3 * 4 + 3 * 6 * 2 + 100);
+    // The floor is the values alone: below it a full shop cannot sell the order.
+    expect(p.floor).toBe(4 + 6 * 2);
     expect(shopPlan([], { x: 0, z: 0, level: 0 }, item, seller).coins).toBe(0);
 });
 
@@ -1182,6 +1187,24 @@ test('general stores come nearest first, one tile per keeper, and only general s
 test('garlic comes from the Draynor cupboard when the only seller is far away',()=>{
  const at={x:3092,z:3243,level:0};
  expect(gatherPlan([{id:1550,count:1}],at,()=>[],()=>600).gathers).toEqual([{id:1550,count:1,how:'loc'}]);
+});
+
+test('25 bones come from chickens, not 25 respawns of one bone spawn; a spawn count the nearby spawns cover stays a spawn',()=>{
+ const at={x:3185,z:3436,level:0};
+ const one=(id:number)=>id===526?[{x:3190,z:3436,level:0},{x:2500,z:3000,level:0}]:[];
+ // Attack 3, Strength 1, no kit: a chicken (combat 1) dies to bare hands.
+ expect(gatherPlan([{id:526,count:25}],at,one,()=>Infinity,undefined,3,1,undefined,1,1).gathers).toEqual([{id:526,count:25,how:'kill'}]);
+ expect(gatherPlan([{id:526,count:1}],at,one,()=>Infinity,undefined,3,1,undefined,1,1).gathers).toEqual([{id:526,count:1,how:'spawn'}]);
+});
+
+test("Ned's rope in Draynor beats the Ardougne rope shops; a nearer shop still wins",()=>{
+ const draynor={x:3092,z:3243,level:0};
+ const g=gatherPlan([{id:954,count:1}],draynor,()=>[],()=>480);
+ expect(g.gathers).toEqual([{id:954,count:1,how:'npc'}]);
+ expect(g.coins).toBe(15);
+ // The rope spawns on Karamja and past Catherby (2904,3152; 2786,3286) are farther than Ned.
+ expect(gatherPlan([{id:954,count:1}],draynor,undefined,()=>480).gathers).toEqual([{id:954,count:1,how:'npc'}]);
+ expect(gatherPlan([{id:954,count:1}],{x:2615,z:3290,level:0},()=>[],()=>3).still).toEqual([{id:954,count:1}]);
 });
 
 function apiSweepFixture(mode='normal'){

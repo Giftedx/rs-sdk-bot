@@ -629,6 +629,8 @@ export type ManorIO = {
     travel: (to: Tile) => Promise<{ ok: boolean; detail?: string }>;
     walk: (to: readonly Tile[]) => Promise<{ ok: boolean; detail?: string }>;
     op: (loc: ManorLoc, re: RegExp) => Promise<unknown>;
+    // A door on the tile that still offers Open; without it every door on the way is opened.
+    shut?: (loc: ManorLoc) => boolean;
     pickup: (at: { x: number; z: number }, item: ManorItem) => Promise<unknown>;
     wait: (ok: () => boolean, ticks: number) => Promise<boolean>;
 };
@@ -676,12 +678,36 @@ export async function fetchManorFishFood(
     }, 20))) return fail('front door', 'front door entry');
     log('front door', true);
     if (want.poison) {
-        const r = await io.travel(MANOR_POISON);
-        if (!r.ok || !at(MANOR_POISON.x, MANOR_POISON.z, 0, 1)) return fail('poison tile', 'poison tile 3097,3366,0');
+        // The west room through three plain doors (loc_1530 at 3106,3368, 3101,3371 and 3099,3366, knowledge/doors.json),
+        // the way of the live strict run (.practice/ironman-live-run sweep2-live.ts). The router's way past the hall's
+        // west wall is the closet door 3107,3367, which opens only with the closet key (quest_haunted.rs2:31): a strict
+        // account without the kit's poison stood at it with no route.
+        const DOOR = 1530;
+        const legs: { to: Tile; door: { x: number; z: number } }[] = [
+            { to: { x: 3106, z: 3367, level: 0 }, door: { x: 3106, z: 3368 } },
+            { to: { x: 3101, z: 3370, level: 0 }, door: { x: 3101, z: 3371 } },
+            { to: { x: 3100, z: 3366, level: 0 }, door: { x: 3099, z: 3366 } },
+        ];
+        const pass = async (leg: (typeof legs)[number]) => {
+            if (!(await io.walk([leg.to])).ok || !at(leg.to.x, leg.to.z, 0)) return false;
+            const door = { id: DOOR, ...leg.door };
+            if (!io.shut || io.shut(door)) {
+                await io.op(door, /^open$/i);
+                if (io.shut) await io.wait(() => !io.shut!(door), 4);
+            }
+            return true;
+        };
+        for (const leg of legs) if (!(await pass(leg))) return fail('poison tile', `west room door ${leg.door.x},${leg.door.z}`);
+        if (!(await io.walk([{ x: MANOR_POISON.x, z: MANOR_POISON.z, level: 0 }])).ok || !at(MANOR_POISON.x, MANOR_POISON.z, 0, 1)) return fail('poison tile', 'poison tile 3097,3366,0');
         const taken = await take(MANOR_POISON, 'poison');
         if (!taken.ok) return taken;
-        const back = await io.travel({ x: 3108, z: 3362, level: 0 });
-        if (!back.ok || !at(3108, 3362, 0, 1)) return fail('hall', 'stairs tile 3108,3362,0');
+        const out = [
+            { to: { x: 3099, z: 3366, level: 0 }, door: { x: 3099, z: 3366 } },
+            { to: { x: 3101, z: 3371, level: 0 }, door: { x: 3101, z: 3371 } },
+            { to: { x: 3106, z: 3369, level: 0 }, door: { x: 3106, z: 3368 } },
+        ];
+        for (const leg of out) if (!(await pass(leg))) return fail('hall', `west room door ${leg.door.x},${leg.door.z} on the way out`);
+        if (!(await io.walk([{ x: 3108, z: 3362, level: 0 }])).ok || !at(3108, 3362, 0, 1)) return fail('hall', 'stairs tile 3108,3362,0');
     }
     if (want.food) {
         if (!(await io.walk([{ x: 3108, z: 3362, level: 0 }])).ok || !at(3108, 3362, 0)) return fail('hall', 'stairs tile 3108,3362,0');
@@ -731,6 +757,7 @@ export function manorIO(s: Session, world: World): ManorIO {
         },
         pickup: async (g, item) => s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: item.id, reason: 'SDK' }),
         wait: (ok, ticks) => waitUntil(s, ok, { timeoutTicks: ticks }),
+        shut: (loc) => (st()?.nearbyLocs ?? []).some((n: any) => n.x === loc.x && n.z === loc.z && (n.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text))),
     };
 }
 

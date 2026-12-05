@@ -176,6 +176,8 @@ try {
     const mainDone = done(q), helperDone = done(h);
     let mainTicks = -1;
     const sees = (a: Q, name: string) => (a.st()?.nearbyPlayers ?? []).some((p: any) => p.name.toLowerCase() === name.toLowerCase());
+    // A route account logs in where its last segment ended (Romeo & Juliet ends in Varrock Square, 36 tiles north).
+    if (q.cheb(AT.meet.x, AT.meet.z) > 8) await q.walk('main to meet', [{ x: AT.meet.x, z: AT.meet.z + 1, tol: 2 }]);
     if (!(await h.waitUntil(() => sees(h, MAIN), 30))) await q.fail('helper does not see the main');
     // 1. The trade: 2 crossbows and the Phoenix half.
     const serve = q.s.bot.serveTrades({ from: exact(HELPER), maxTrades: 1, timeout: 60_000 });

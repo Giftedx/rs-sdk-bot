@@ -395,7 +395,7 @@ test('strict Magic and Smithing rows buy no runes: other bot farms empty the run
 test('strict proofs: only steps a strict route chain ran from a new account count as strict', () => {
     const activities = loadIronmanActivities();
     const strict = activities.filter(a => a.strict).map(a => a.id).sort();
-    expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'restless-ghost', 'sheep-shearer', 'witchs-potion']);
+    expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'qp-free-early', 'restless-ghost', 'sheep-shearer', 'witchs-potion']);
     for (const a of activities.filter(x => x.strict)) {
         // The realistic row is never faster than the slowest strict seed.
         expect(a.ticks!.realistic).toBeGreaterThanOrEqual(Math.max(...a.strict!.ticks));
@@ -410,6 +410,10 @@ test('strict proofs: only steps a strict route chain ran from a new account coun
     expect(() => validateIronmanActivities([{ ...base, id: 'x', evidence: 'ESTIMATE', strict: { segment: 'r 01-x', run: '1', ticks: [1, 1, 1] } }]))
         .toThrow(/strict proof but evidence ESTIMATE/);
     expect(() => validateIronmanActivities([{ ...base, id: 'x', evidence: 'MEASURED', strict: { segment: 'r 01-x', run: '1', ticks: [1, 1] as unknown as [number, number, number] } }]))
+        .toThrow(/invalid strict proof/);
+    // A lump row's proof may name a span of segments.
+    expect(() => validateIronmanActivities([{ ...base, id: 'x', evidence: 'MEASURED', strict: { segment: 'r 03-a..08-b', run: '1', ticks: [1, 1, 1] } }])).not.toThrow();
+    expect(() => validateIronmanActivities([{ ...base, id: 'x', evidence: 'MEASURED', strict: { segment: 'r 03-a..b', run: '1', ticks: [1, 1, 1] } }]))
         .toThrow(/invalid strict proof/);
 }, OPTIMIZER_TIMEOUT_MS);
 

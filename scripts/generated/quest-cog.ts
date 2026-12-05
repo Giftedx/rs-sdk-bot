@@ -70,6 +70,8 @@ try {
     await q.climb('tower ladder down', ladderAt(LADDER_TOWER.x, LADDER_TOWER.z, /climb-down/i), /climb-down/i, () => z() > 9000);
     await q.walk('to black cog', [{ x: 2578, z: 9642, tol: 2 }, { x: 2594, z: 9645, tol: 2 }, { x: 2609, z: 9638, tol: 2 }, { x: COG_AT.black.x - 1, z: COG_AT.black.z, tol: 1 }]);
     const c: any = (q.s as any).client;
+    // The pour is seen as one bucket of water fewer: a strict pack may already hold an empty bucket.
+    const water0 = q.cnt(ITEM.water);
     await q.step('water on cog', () => {
         const slot = q.slot(ITEM.water);
         if (slot === undefined || !c?.writeOpcode) return q.waitTicks(1);
@@ -77,7 +79,7 @@ try {
         c.out.p2(COG_AT.black.x); c.out.p2(COG_AT.black.z); c.out.p2(ITEM.black);
         c.out.p2(ITEM.water); c.out.p2(slot); c.out.p2(INV_COM);
         return undefined;
-    }, () => q.has(ITEM.bucket) || q.sawText(/pour water over the cog/i), 8, 4);
+    }, () => q.cnt(ITEM.water) < water0 || q.sawText(/pour water over the cog/i), 8, 4);
     if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 6);
     await pickup('black cog', ITEM.black);
     await q.walk('black back', [{ x: 2601, z: 9638, tol: 2 }, { x: 2594, z: 9645, tol: 2 }, { x: 2578, z: 9642, tol: 2 }, { x: 2571, z: 9643, tol: 1 }]);
