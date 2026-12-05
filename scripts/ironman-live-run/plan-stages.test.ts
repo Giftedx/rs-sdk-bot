@@ -76,7 +76,8 @@ describe('the optimized-order stage plan', () => {
     test("a live sweep row proved on route ironman-board-order runs with that segment's settings", () => {
         const proved = Object.entries(PLAN_ROWS).filter(([, spec]) => 'steps' in spec && /^route ironman-board-order \d{2}-/.test(spec.evidence));
         const sweeps = proved.filter(([, spec]) => 'steps' in spec && spec.steps.length === 1 && / sweep /.test(spec.steps[0]!.text));
-        expect(sweeps.map(([row]) => row).sort()).toEqual(['fight-arena', 'knights-sword', 'tourist-trap', 'tree-gnome-village', 'vampire-slayer', 'waterfall', 'witchs-house']);
+        expect(sweeps.map(([row]) => row).sort()).toEqual(['fight-arena', 'grand-tree', 'holy-grail', 'knights-sword', 'merlins-crystal', 'tourist-trap', 'tree-gnome-village',
+            'vampire-slayer', 'waterfall', 'witchs-house']);
         for (const [row, spec] of sweeps) {
             const live = parseStep((spec as { steps: { text: string }[] }).steps[0]!.text);
             const seg = ROUTES['ironman-board-order']!.segments.find(s => s.id === row)!;
