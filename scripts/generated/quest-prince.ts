@@ -43,8 +43,9 @@ try {
     };
     // Jail guards (vislevel 26) are huntmode=aggressive_melee (area_draynor configs); a guard's hit closes the talk.
     // The bot kills any guard in combat within 3 tiles first; low-Attack bow accounts wield their bow and QUEST_ARROWS.
+    // A guard has 32 hitpoints (draynor.npc jailguard): about ten Fire Strikes, so the fight runs until it dies.
     const clearGuards = async (): Promise<void> => {
-        for (let t = 0; t < 40; t++) {
+        for (let t = 0; t < 150; t++) {
             const g: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /^jail guard$/i.test(n.name) && n.inCombat && n.distance <= 3);
             if (!g) return;
             if (t % 3 === 0) await q.attackNpc(g);
@@ -78,6 +79,78 @@ try {
     };
     // The jail's front door (loc_1536 at 3128,3246, north wall): opened by tile before a talk inside.
     const jailDoor = () => q.openDoor('jail door', 3128, 3246);
+    // Inside the jail an account below combat 53 (twice the guards' 26) prays Protect from Melee (prayer 14, Prayer 43,
+    // skill_prayer/configs/prayers.dbrow): a strict account at combat 13 had the Keli talk cut by guard hits down to its
+    // hitpoint floor (hosted run 47439578264, seed 8).
+    const PROTECT_MELEE = 14;
+    const protectMelee = async (on: boolean): Promise<void> => {
+        const p = q.st()?.prayers;
+        if (on && ((q.st()?.player?.combatLevel ?? 99) > 52 || (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < 43 || (p?.prayerPoints ?? 0) <= 0)) return;
+        if (!!p?.activePrayers?.[PROTECT_MELEE] !== on) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE, reason: 'SDK' });
+    };
+    // Every NPC melee hit closes the player's dialog before Protect from Melee blocks its damage (npc_combat_melee.rs2:36
+    // if_close), so a hunted account talks only with no guard beside it. The guards spawn outside the jail (3121,3249 and
+    // 3127,3248, knowledge/npcs.json) and Keli and Joe inside, so the account waits for Keli inside, leads a guard that
+    // wandered in out, steps in and shuts the door (the live strict run's way, .practice/ironman-live-run/sweep2-live.ts).
+    // The door loc_1536 is on the north edge of 3128,3246, so the jail runs to z 3246. Fighting the guards at combat 13
+    // with 20 Fire Strikes and Protect from Melee ended at the hitpoint floor (hosted run 47442041466, seed 9).
+    const inJail = (px: number, pz: number) => px >= 3122 && px <= 3130 && pz >= 3240 && pz <= 3246;
+    const guardInside = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => /^jail guard$/i.test(n.name ?? '') && inJail(n.x, n.z));
+    // Keli and Joe wander too, out of an open door (Joe stood outside a shut jail at hosted run 47445328295, seed 8): the
+    // door shuts only with every NPC the visit needs inside, and opens again for one left outside.
+    const allInside = (need: readonly RegExp[]) => need.every(re => { const n: any = q.npc(re); return !n || inJail(n.x, n.z); });
+    const jailDoorOpen = () => q.findLoc((l: any) => Math.abs(l.x - 3128) <= 1 && Math.abs(l.z - 3246) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /^close$/i.test(o.text)));
+    const hunted = () => (q.st()?.player?.combatLevel ?? 99) <= 52;
+    // A guard that does not follow the account out (two leads) is shut in with it and fought under Protect from Melee:
+    // blocked hits do no damage, and the sweep brings 15 Fire Strikes (QUEST_CASTS). A guard stayed inside through ten
+    // leads and Protect from Melee ran dry at hosted run 47444408352, seed 7.
+    const shutJail = async (need: readonly RegExp[]): Promise<void> => {
+        if (!hunted()) return;
+        let leads = 0;
+        for (let i = 0; i < 12; i++) {
+            const inside = inJail(x(), z());
+            if (inside && !jailDoorOpen() && !guardInside() && allInside(need)) return;
+            if (inside && !jailDoorOpen() && !allInside(need)) { await jailDoor(); await q.waitUntil(() => allInside(need), 15); continue; }
+            if (inside && !jailDoorOpen()) {
+                await protectMelee(true);
+                for (let t = 0; t < 150 && guardInside(); t++) {
+                    const g: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /^jail guard$/i.test(n.name ?? '') && inJail(n.x, n.z));
+                    if (g && t % 3 === 0) await q.attackNpc(g);
+                    await q.waitTicks(1);
+                }
+                continue;
+            }
+            if (guardInside() && leads++ < 2) {
+                if (inside) {
+                    await q.walk('jail door step', [{ x: 3128, z: 3246, tol: 0 }]);
+                    await jailDoor();
+                    await q.walk('lure guard out', [{ x: 3128, z: 3252, tol: 1 }]);
+                }
+                await q.waitUntil(() => !guardInside(), 10);
+                continue;
+            }
+            if (!guardInside() && !allInside(need)) { await q.waitUntil(() => allInside(need), 10); if (!allInside(need)) continue; }
+            if (!inside) {
+                await jailDoor();
+                await q.walk('into jail', [{ x: 3128, z: 3245, tol: 0 }]);
+                continue;
+            }
+            const d = jailDoorOpen();
+            if (d) { await q.opLoc(d, q.opIndex(d, /^close$/i)); await q.waitTicks(2); }
+        }
+        console.log(`WARN jail not shut: inside=${inJail(x(), z())} open=${!!jailDoorOpen()} guard=${guardInside()} needInside=${allInside(need)}`);
+    };
+    // Protect from Melee drains a point each 5 ticks; a hunted account fills its Prayer at the Lumbridge church altar
+    // (3243,3206) after the Lumbridge teleport before each jail visit (27 points ran dry at hosted run 47444408352, seed 7).
+    const fillPrayer = async (): Promise<void> => {
+        const pts = () => q.st()?.prayers?.prayerPoints ?? 0, max = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
+        if (!hunted() || max < 43 || pts() >= max) return;
+        await q.walk('to lumbridge altar', [{ x: 3243, z: 3208, tol: 2 }]);
+        const altar = q.findLoc((l: any) => /altar/i.test(l.name ?? '') && (l.optionsWithIndex ?? []).some((o: any) => /^pray/i.test(o.text)));
+        if (!altar) { console.log('WARN no altar in view at Lumbridge'); return; }
+        await q.opLoc(altar, q.opIndex(altar, /^pray/i));
+        await q.waitUntil(() => pts() >= max, 20);
+    };
 
     // 1. Hassan: "Can I help you? You must need some help here in the desert." sets 10 (hassan.rs2:1-10).
     await q.talk('hassan 1', /^hassan$/i, [/can i help you/i], () => q.sawText(/see the spymaster, osman/i), HASSAN);
@@ -90,9 +163,14 @@ try {
 
     // 3. Draynor: Keli shows the key and the soft clay takes its print (lady_keli.rs2:209-311).
     await lumbridge('lumbridge teleport 1');
+    await fillPrayer();
     await q.walk('to jail', [{ x: 3128, z: 3247, tol: 1 }]);
+    await protectMelee(true);
     await jailDoor();
+    await shutJail([/^lady keli$/i]);
     await talkWait('keli', /^lady keli$/i, [/you are famous in runescape/i, /latest plan/i, /will not try to get him out/i, /could i see the key/i, /touch the key/i], () => q.has(ITEM.print), KELI, 80);
+    if (hunted()) await jailDoor();
+    await protectMelee(false);
     q.milestone('print');
     // 4. Ned makes the wig from 3 balls of wool (ned.rs2:104-121); the yellow dye on it (quest_prince.rs2:1-12).
     await q.walk('to ned', [{ x: NED.x + 1, z: NED.z - 1, tol: 1 }]);
@@ -115,16 +193,22 @@ try {
 
     // 7. Draynor: Leela gives the key and, with the disguise in the pack, sets 30 (leela.rs2:10-37).
     await lumbridge('lumbridge teleport 3');
+    await fillPrayer();
     await q.walk('to leela', [{ x: LEELA.x + 1, z: LEELA.z - 1, tol: 2 }]);
     await talkWait('leela', /^leela$/i, [], () => q.has(ITEM.key) && q.sawText(/deal with the guard on the door/i) && !q.dialogOpen(), LEELA, 40);
     q.milestone(30);
     // 8. Joe takes 3 beers via [opnpcu,joe] (40, joe_guard.rs2:9-43, skipping post-varp pages); the rope on Keli (50,
     // quest_prince.rs2:14-32); the key on the cell door from the north (:34-44); the prince takes the disguise and key.
     await q.walk('to jail 2', [{ x: 3128, z: 3247, tol: 1 }]);
+    await protectMelee(true);
     await jailDoor();
+    await shutJail([/^lady keli$/i, /^joe$/i]);
     const beers0 = q.cnt(ITEM.beer);
     await talkWait('joe', /^joe$/i, [/i have some beer here/i], () => q.cnt(ITEM.beer) <= beers0 - 3, JOE, 60, ITEM.beer);
     q.milestone(40);
+    // Joe may have taken the beers outside the door; the rope goes on Keli in a shut jail (hosted run 47446200521, seed
+    // 8: six ropes refused at the open door under guard hits).
+    await shutJail([/^lady keli$/i]);
     for (let i = 0; i < 6 && q.has(ITEM.rope); i++) {
         await clearGuards();
         const k = q.npc(/^lady keli$/i);
@@ -143,6 +227,7 @@ try {
     // The cell is x <= 3125, z <= 3243; the bot ends on 3123,3243 (3126,3243 is the corridor east of it).
     await q.step('cell door', () => q.useOnLoc(ITEM.key, ALIDOOR), () => x() <= 3125 && z() <= 3243, 12, 4);
     await q.talk('prince', /^prince ali$/i, [], () => !q.has(ITEM.skirt) && !q.dialogOpen(), { x: 3123, z: 3242 }, 60);
+    await protectMelee(false);
     q.milestone(100);
 
     // Teleport directly from inside the cell when Lumbridge Teleport is castable (spells/teleport.rs2:54-120); accounts

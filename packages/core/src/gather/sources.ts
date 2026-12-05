@@ -32,7 +32,10 @@ export const PICK_SOURCES: Record<number, { loc: number; option: RegExp }> = {
 // `choices` are the dialogue options taken in order; a page with no matching option is continued.
 const AGGIE = { npc: 922, name: 'Aggie', tile: { x: 3086, z: 3259, level: 0 } };
 const WYSON = { npc: 36, name: 'Wyson the gardener', tile: { x: 3027, z: 3379, level: 0 } };
+// Ned in Draynor sells a rope for 15 coins (area_draynor/scripts/ned.rs2:53-71); the nearest rope shop is in Ardougne.
+const NED = { npc: 918, name: 'Ned', tile: { x: 3100, z: 3258, level: 0 } };
 export const NPC_SOURCES: Record<number, NpcSource> = {
+    954: { ...NED, needs: [], coins: 15, yields: 1, choices: [/yes, i would like some rope/i, /okay, please sell me some rope/i] },
     1793: { ...WYSON, needs: [], coins: 20, yields: 2, choices: [/looking for woad leaves/i, /how about 20 coins/i] },
     1763: { ...AGGIE, needs: [{ id: 1951, count: 3 }], coins: 5, yields: 1, choices: [/make dyes for me/i, /make red dye/i, /^okay, make me some red dye/i] },
     1765: { ...AGGIE, needs: [{ id: 1957, count: 2 }], coins: 5, yields: 1, choices: [/make dyes for me/i, /make yellow dye/i, /^okay, make me some yellow dye/i] },
@@ -128,6 +131,9 @@ export const denseSpawns = (tiles: readonly Tile[], min = SERIES_CLUSTER): Tile[
 export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat: number; hp: number; chance: number; arrows?: number }> = {
     2132: { npcs: [81], name: 'cow', combat: 2, hp: 8, chance: 1 },
     2138: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1 },
+    // Bones: every chicken drops its death_drop (npc_combat.param default bones; chicken.rs2 obj_add death_drop). Demon
+    // Slayer's 25 for Traiborn; the one bone spawn east of Varrock would take 25 respawns.
+    526: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1 },
     2134: { npcs: [86, 87, 950], name: 'giant rat', combat: 6, hp: 5, chance: 1 },
     2136: { npcs: [105, 106], name: 'bear', combat: 21, hp: 27, chance: 1 },
     288: { npcs: [100, 101, 298, 299], name: 'goblin', combat: 5, hp: 5, chance: 5 / 128 },

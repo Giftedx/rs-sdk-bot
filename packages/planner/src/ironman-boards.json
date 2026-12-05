@@ -79,9 +79,10 @@
       "place": "varrock",
       "qp": 17,
       "lump": true,
-      "ticks": { "floor": 2903, "realistic": 2988 },
-      "evidence": "ESTIMATE",
-      "source": "research/quest-points-board.md quest benches from presets with every skill 99 (a lower bound for strict): Romeo & Juliet 307-314t, Arrav 234-237t (a gang pair), Ernest 410-414t, Demon Slayer 877-899t, Prince Ali 607-638t, Clock Tower 468-486t; sum 2,903 best / 2,988 worst. Strict item gathering is not measured.",
+      "ticks": { "floor": 7427, "realistic": 7586 },
+      "evidence": "MEASURED",
+      "source": "ironman-qp-free-early hosted lockstep run 47456100719 from a new account after The Restless Ghost and Witch's Potion (research/quest-strict.md): Romeo & Juliet 472/470/469t, Shield of Arrav 230/230/228t (the Phoenix half from a co-op partner), Demon Slayer 2197/2120/2050t (25 bones from chickens, Fire Strike on Delrith), Ernest 677/677/676t, Prince Ali 2915/3138/3040t (wool shorn and spun, the jail shut on its guards), Clock Tower 948/951/964t; seeds 7, 8, 9 sum 7439/7586/7427t",
+      "strict": { "segment": "ironman-qp-free-early 03-rj..08-cog", "run": "47456100719", "ticks": [7439, 7586, 7427] },
       "coins": { "gain": 2100, "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600, quest_haunted 300, quest_prince 700, quest_cog 500" }
     },
     {
@@ -692,9 +693,9 @@
       "place": "draynor",
       "qp": 0,
       "minLevel": { "attack": 60, "strength": 60, "defence": 60, "hitpoints": 60 },
-      "ticks": { "floor": 3098, "realistic": 3123 },
+      "ticks": { "floor": 943, "realistic": 1033 },
       "evidence": "MEASURED",
-      "source": "fighter:wizard hosted run 47430501476 (aio-fighter wizard UNTIL_ITEM=water talisman, Attack, Strength, Defence and Hitpoints 60, rune scimitar, chainbody and legs, the talisman banked at Draynor): 31 kills in 2,251 ticks, 15 in 1,092 and 29 in 2,123 at seeds 7, 8, 9 (72.6-73.2 ticks a kill, the bank trip included). wizard.rs2 drops the water talisman on 3 of 128 kills: 42.67 kills expected, 3,098-3,123 ticks. Shops sell no talisman (knowledge/shops.json). The dark wizards of fire-talisman also drop it (dark_wizard.rs2, 2 of 128 bearded, 1 of 128 young), not counted."
+      "source": "fighter:wizard hosted run 47455728979 (aio-fighter wizard UNTIL_ITEM=water talisman, Attack, Strength, Defence and Hitpoints 60, rune scimitar, chainbody and legs, 20 lobsters a trip, the talisman banked at Draynor; the loop walks through the tower doors to the wizards inside): 38 kills in 920 ticks, 165 in 3,648 and 85 in 1,935 at seeds 7, 8, 9 (22.11-24.21 ticks a kill, the bank trips included). wizard.rs2 drops the water talisman on 3 of 128 kills: 42.67 kills expected, 943-1,033 ticks. Shops sell no talisman (knowledge/shops.json). The dark wizards of fire-talisman also drop it (dark_wizard.rs2, 2 of 128 bearded, 1 of 128 young), not counted."
     },
     {
       "id": "body-talisman",
