@@ -20,16 +20,16 @@ the sweep (`scripts/route/strict-wool.ts`).
 ## qp-free-early: the six early free quests
 
 **Claim:** the strict six quests (Romeo & Juliet, Shield of Arrav, Demon Slayer, Ernest the Chicken, Prince Ali Rescue,
-Clock Tower) after The Restless Ghost and Witch's Potion take 7,607-7,854 ticks, not the 2,903-2,988 of the 99-skill
+Clock Tower) after The Restless Ghost and Witch's Potion take 7,427-7,586 ticks, not the 2,903-2,988 of the 99-skill
 kit benches. **Conditions:** route `ironman-qp-free-early`, lockstep, from a new account; Shield of Arrav's Phoenix half
 comes from a co-op partner (a bench companion on preset `quest_arrav_helper`), and the route counts the main account
-only. **Evidence:** hosted run 47447162929, seeds 7, 8, 9: R&J 472/470/469, Arrav 230/230/228, Demon Slayer
-2,187/2,106/2,473, Ernest 682/748/736, Prince Ali 3,069/3,207/2,990, Clock Tower 967/945/958; sums 7,607/7,706/7,854.
+only. **Evidence:** hosted run 47456100719, seeds 7, 8, 9: R&J 472/470/469, Arrav 230/230/228, Demon Slayer
+2,197/2,120/2,050, Ernest 677/677/676, Prince Ali 2,915/3,138/3,040, Clock Tower 948/951/964; sums 7,439/7,586/7,427.
 Demon Slayer's 25 bones are 850 ticks of chicken kills; Prince Ali adds a shop and spawn round (Port Sarim, Al Kharid,
 Draynor), 288 ticks of shearing and spinning and a Prayer refill at Lumbridge; Clock Tower's sweep buys its bucket of
 water at Shantay and takes the boats by Karamja to Ardougne (`QUEST_SWEEP_BOAT`). With the row measured, the planner's
-realistic 21-board sum rises by 89,115 ticks (1,925,909 to 2,015,024, `bun packages/planner/src/ironman-cli.ts
---order`), since the row delays almost every board.
+realistic 21-board sum rises by about 64,000 ticks (`bun packages/planner/src/ironman-cli.ts --order`), since the row
+delays almost every board.
 **Gap:** each quest runs as its own sweep with its own bank trip; one combined tour of Varrock, Draynor and Al Kharid
 is not measured.
 
@@ -40,12 +40,15 @@ the R&J sweep's `WALK_FARE_FLOAT took 995x21`. **Gap:** none.
 **Claim:** Demon Slayer at combat 3 needs a ranged answer to the dark wizards. Eleven dark wizards (levels 7 and 20,
 huntrange 3 and 5) stand within about 5 tiles of Delrith; at combat 3 they attack, and single-way combat then refuses
 Delrith ("I'm already under attack!"). Bare-handed chickens leave Strength 1 (melee max hit 1). The script buys Fire
-Strike runes at Aubury (8 casts, 172 coins), casts at Delrith from east of the circle with Silverlight worn (magic
-kills Delrith only then, `quest_demon/scripts/delrith.rs2:1`), and prays Protect from Melee while Delrith fights it.
+Strike runes at Aubury (14 casts), casts at Delrith from east of the circle with Silverlight worn (magic kills Delrith
+only then, `quest_demon/scripts/delrith.rs2:1`), steps back east to wait out combat when refused with no attacker in
+view, and prays Protect from Melee while Delrith fights it. A foe is an NPC whose target is 32768 + the client's
+`selfSlot`, so another player's fight does not divert the loop.
 **Conditions:** Prayer 47 from The Restless Ghost; Delrith has 7 hitpoints (`quest_demon/configs/demon.npc`).
 **Evidence:** local seed 7: the casts weakened Delrith and the quest completed (`DEMON_RUNES`, `DEMON_FIGHT`, `RESULT
 ok qp=3`); without them the fight loop spent its 400 ticks with the account fighting one wizard at Strength 1. Without Protect from Melee, Delrith hits a
-caster whose strikes miss to its hitpoint floor (hosted run 47439578264, seed 9). **Gap:** the chickens train Attack
+caster whose strikes miss to its hitpoint floor (hosted run 47439578264, seed 9); with 8 casts the runes ran out and
+the 1-damage melee fallback walked into the circle (hosted run 47454201626, seed 7). **Gap:** the chickens train Attack
 only; a sword wielded for them would train Strength and shorten both the kills and the fight.
 
 **Claim:** 25 bones come faster from chickens than from bone spawns. **Conditions:** every chicken drops bones
@@ -58,7 +61,7 @@ route. **Gap:** the kills are bare-handed (the sweep's melee); the starter bronz
 **Claim:** Draynor Manor's poison is reached through three plain doors (3106,3368, 3101,3371, 3099,3366). The route
 planner's way is the closet door 3107,3367, which opens only with the closet key (`quest_haunted.rs2:31`), so a strict
 sweep stood at it with no route. **Evidence:** the failed run's `cant_reach: Interacting with loc 131`; Ernest the
-Chicken 682 ticks at seed 7 with the door sequence. **Gap:** the route tables still list the key door as passable.
+Chicken 676-677 ticks with the door sequence (hosted run 47456100719). **Gap:** the route tables still list the key door as passable.
 
 **Claim:** Prince Ali's rope comes from Ned in Draynor (15 coins, `ned.rs2:53-71`); the nearest rope and wool shops are
 in Ardougne, and the nearest rope spawns are on Karamja (2904,3152) and past Catherby (2786,3286). The wig's 3 balls of
@@ -68,10 +71,10 @@ before Protect from Melee blocks it (`npc_combat_melee.rs2:36` `if_close`). The 
 account fills its Prayer at Lumbridge, waits for Keli (and Joe) inside, leads out a guard that wandered in, and shuts
 the door (the live strict run's way, `.practice/ironman-live-run/sweep2-live.ts`); a guard that stays inside is shut
 in and fought under Protect from Melee. **Evidence:** hosted runs 47439578264 to 47446200521 failed at the jail on one
-or more seeds (guard hits cut the Keli and Joe talks, Protect from Melee ran dry, Joe left before the door shut); run
-47447162929 passes all three seeds. Local seed 7 walked to the Karamja rope spawn (`QUEST_SWEEP_GATHER_WALK`
+or more seeds (guard hits cut the Keli and Joe talks, Protect from Melee ran dry, Joe left before the door shut); runs
+47447162929 and 47456100719 pass all three seeds. Local seed 7 walked to the Karamja rope spawn (`QUEST_SWEEP_GATHER_WALK`
 2904,3152) before Ned became the rope source; `strict-wool` took 288 ticks. **Gap:** Keli and Joe wander, so the jail
-step's ticks vary by seed (2,990-3,207 for the whole quest).
+step's ticks vary by seed (2,915-3,207 for the whole quest across the passing runs).
 
 ## dorics-quest
 
