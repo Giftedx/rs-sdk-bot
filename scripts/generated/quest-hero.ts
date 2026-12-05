@@ -65,6 +65,10 @@ const exact = (n: string) => new RegExp(`^${n}$`, 'i');
 
 type Q = Awaited<ReturnType<typeof openQuest>>;
 let b: Q | undefined;
+// The pair waits on each other. A strict account with no law runes walks its teleports, so a partner can stand at a
+// meet for more than the 900 ticks of the stall guard (STALL_TICKS, packages/core/src/bot/rules.ts): hosted run
+// 47465032875 stopped there at seed 9. The pair waits below are timeouts, so their size costs no ticks.
+process.env.STALL_TICKS ??= '2400';
 const p: Q = await openQuest({ name: HELPER, cap: CAP, burst: true, others: () => b ? [b.s] : [] });
 b = await openQuest({ name: MAIN, cap: CAP, burst: true, others: () => [p.s] });
 const B: Q = b;
@@ -404,7 +408,7 @@ async function phoenix(q: Q, done: () => boolean): Promise<void> {
     await doorFrom(q, LOC.kitchen, { x: 2788, z: 3190 }, () => z(q) <= 3189, 'kitchen door out');
     await q.walk('meet', [{ ...AT.meet, tol: 1 }]);
     set('p-at-meet');
-    if (!(await q.waitUntil(() => q.has(ITEM.miscKey), 900))) await q.fail('no misc key from the partner');
+    if (!(await q.waitUntil(() => q.has(ITEM.miscKey), 2400))) await q.fail('no misc key from the partner');
     await q.walk('kitchen', [{ x: 2788, z: 3188, tol: 1 }]);
     await doorFrom(q, LOC.kitchen, { x: 2788, z: 3189 }, inKitchen, 'kitchen door 2');
     await doorFrom(q, LOC.panel, { x: 2787, z: 3190 }, () => x(q) <= 2786 && z(q) >= 3188 && z(q) <= 3199, 'panel');
@@ -412,7 +416,7 @@ async function phoenix(q: Q, done: () => boolean): Promise<void> {
     await q.dash('arrow slit', 2780, 3198, 0, 10);
     set('p-ready');
     q.milestone('side room');
-    await waitFlag(q, 'b-cabinet', 600);
+    await waitFlag(q, 'b-cabinet', 1500);
     // The only line of fire is the arrow slit on the west edge of 2780,3198: cast only while Grip stands in that row. A cast
     // at Grip elsewhere walks the bot off the slit tile and every later cast is dropped silently.
     let last = -100;
@@ -484,10 +488,10 @@ async function blackarm(q: Q, done: () => boolean): Promise<void> {
     await q.talk('grip', /^grip$/i, [/anything i can do now/i, /what do my duties involve/i], () => q.has(ITEM.miscKey) && !q.dialogOpen(), AT.grip, 60);
     q.milestone('misc key');
     await doorFrom(q, LOC.garv, { x: 2774, z: 3188 }, () => z(q) <= 3187, 'garv door out');
-    await waitFlag(q, 'p-at-meet', 1200);
+    await waitFlag(q, 'p-at-meet', 2400);
     await hand(q, p, MAIN, HELPER, /^miscellaneous key$/i, ITEM.miscKey, 'misc key trade');
     await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door 2');
-    await waitFlag(q, 'p-ready', 600);
+    await waitFlag(q, 'p-ready', 1500);
     const stand = { x: 2775, z: 3197 };
     for (let k = 0; k < 8 && !flags.has('grip-dead'); k++) {
         await q.guard('cabinet');
@@ -517,7 +521,7 @@ async function blackarm(q: Q, done: () => boolean): Promise<void> {
     q.milestone('candlesticks');
     await tele(q, 'varrock teleport 2', 'magic:varrock_teleport');
     await q.walk('varrock meet', [{ ...AT.varrockMeet, tol: 2 }]);
-    await waitFlag(q, 'p-varrock', 900);
+    await waitFlag(q, 'p-varrock', 2400);
     await hand(q, p, MAIN, HELPER, /^pete's candlestick$/i, ITEM.candle, 'candlestick trade');
     await toKatrine('katrine armband');
     await q.talk('katrine armband', /^katrine$/i, [/i have a candlestick now/i], () => q.has(ITEM.armband) && !q.dialogOpen(), { x: 3190, z: 3384 }, 60);
