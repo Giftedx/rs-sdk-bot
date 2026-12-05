@@ -1154,7 +1154,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     // five ticks. Returns the blow sent, or undefined on a tick with none.
     let lastFireAt = -Infinity;
     const fireBlow = async (n: any): Promise<'cast' | 'melee' | undefined> => {
-        const comp = fireCast(s.sdk.getSkill('Magic')?.level ?? 1, has);
+        const comp = fireCast(s.sdk.getSkill('Magic')?.level ?? 1, has, s.sdk.getEquipment().map((i: any) => i.id));
         if (comp) {
             if (T() - lastFireAt < 5) return undefined;
             lastFireAt = T();

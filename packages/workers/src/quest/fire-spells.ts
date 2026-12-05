@@ -10,11 +10,17 @@ export const FIRE_SPELLS = [
 export const fireSpell = (magic: number, has: (id: number) => boolean): string =>
     FIRE_SPELLS.find(s => magic >= s.level && has(s.rune))?.comp ?? 'magic:fire_bolt';
 
-const AIR_RUNE = 556;
+const AIR_RUNE = 556, FIRE_RUNE = 554;
+// Staves that give fire runes (packages/workers/src/combat/gear.ts ELEMENTAL_STAFF_RUNES): staff of fire, fire
+// battlestaff, mystic fire staff, lava battlestaff and mystic lava staff.
+export const FIRE_STAVES: readonly number[] = [1387, 1393, 1401, 3053, 3054];
 // The fire spell that the pack casts now, or undefined: the strongest one the Magic level allows whose cast rune and
-// air runes the pack holds. The fight scripts hit in melee when there is none.
-export const fireCast = (magic: number, has: (id: number) => boolean): string | undefined =>
-    has(AIR_RUNE) ? FIRE_SPELLS.find(s => magic >= s.level && has(s.rune))?.comp : undefined;
+// air runes the pack holds, with fire runes in the pack or a fire staff worn. The fight scripts hit in melee when there
+// is none, so a melee account that kept stray cast runes but wears a sword still hits in melee.
+export const fireCast = (magic: number, has: (id: number) => boolean, worn: readonly number[]): string | undefined =>
+    has(AIR_RUNE) && (has(FIRE_RUNE) || worn.some(id => FIRE_STAVES.includes(id)))
+        ? FIRE_SPELLS.find(s => magic >= s.level && has(s.rune))?.comp
+        : undefined;
 
 // A fire quest's fights in melee: an account that cannot cast Fire Bolt, or whose Strength is at least its Magic level.
 // The pack then holds no cast runes, and the account wears its best melee weapon. Other bot farms empty the rune shops

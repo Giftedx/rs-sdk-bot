@@ -253,9 +253,8 @@ snapshot taken 2026-12-04T23:16:06Z. No row buys law runes, so every move walks 
 (2026-12-04T20:37:26Z) the 21-board sum with the shop runes of master `bcabb8ca80` was 1,629,774 realistic and
 1,467,380 floor. **Evidence:** `smith-iron-furnace` runs 12,000 ticks (60,232 to 72,232) and also ends Mining 99. Watch
 Tower runs first, so `magic-66-curse` has no XP to gain; `curse-kit` (246 ticks), `water-talisman` (3,123) and
-`body-talisman` (4,679) run before `magic-curse-99` (15,237 ticks, 163,247 to 178,484). The quest fights in melee
-('Quest fights', above) moved the rank sum from 427 to 414 realistic and from 419 to 404 floor on that snapshot; the
-21-board sum went from 1,923,181 to 1,894,507 realistic and from 1,700,139 to 1,707,939 floor. `wc-3t-draynor` keeps the steel axe: the
+`body-talisman` (4,679) run before `magic-curse-99` (15,237 ticks, 163,247 to 178,484). Tree Gnome Village, Fight Arena and The Grand Tree
+are melee rows ('Quest fights', above). `wc-3t-draynor` keeps the steel axe: the
 adamant axe needs one Superheat, so a nature rune. Fed from the `body-talisman` giants' nature runes (6 on 1 of 64
 kills, so the giants run until both drops: 105 kills in expectation), it gave 1,933,059 realistic against 1,859,376 for
 the steel axe on master `a6ea5f0c61`. **Gap:** the talisman and Curse benches use kit presets, not a strict chain from a

@@ -16,11 +16,15 @@ test('cast runes above the level move to the allowed spell; runes of a lower spe
 });
 test('a cast needs the cast rune and air runes; with none the fight is melee',()=>{
  const has=(ids:number[])=>(id:number)=>ids.includes(id);
- expect(fireCast(99,has([565,556]))).toBe('magic:fire_wave');
- expect(fireCast(44,has([562,556]))).toBe('magic:fire_bolt');
- expect(fireCast(44,has([565,556]))).toBeUndefined();
- expect(fireCast(99,has([565]))).toBeUndefined();
- expect(fireCast(44,has([]))).toBeUndefined();
+ const staff=[1387];
+ expect(fireCast(99,has([565,556]),staff)).toBe('magic:fire_wave');
+ expect(fireCast(44,has([562,556]),staff)).toBe('magic:fire_bolt');
+ expect(fireCast(44,has([565,556]),staff)).toBeUndefined();
+ expect(fireCast(99,has([565]),staff)).toBeUndefined();
+ expect(fireCast(44,has([]),staff)).toBeUndefined();
+ // Stray chaos and air runes with a sword worn and no fire runes: melee, not a cast that fails.
+ expect(fireCast(44,has([562,556]),[1277])).toBeUndefined();
+ expect(fireCast(44,has([562,556,554]),[1277])).toBe('magic:fire_bolt');
 });
 test('melee for an account that cannot cast Fire Bolt or whose Strength is at least its Magic',()=>{
  // The strict Ironman state: Waterfall's Strength 83, Imp Catcher's Magic 44.

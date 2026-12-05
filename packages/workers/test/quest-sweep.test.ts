@@ -2383,6 +2383,11 @@ test('a melee fire quest at Prayer 47 needs no prayer potion; a cast one keeps t
  expect(prayerCovers('tree',47)).toBe(false);
  expect(prayerCovers('arena',26,true)).toBe(false);
  expect(prayerCovers('biohazard',99,true)).toBe(false);
+ // The altar recharge asks the same melee budget, so a drained Prayer 47 account is recharged before the fights.
+ const {prayerWanted,prayerShort,PRAYER_USED_MELEE,PRAYER_MARGIN}=await import('../src/quest/sweep');
+ expect(prayerWanted('tree',47,true)).toBe(PRAYER_USED_MELEE.tree!+PRAYER_MARGIN);
+ expect(prayerShort(3,47,prayerWanted('tree',47,true)!)).toBe(true);
+ expect(prayerWanted('tree',47)).toBeUndefined();
  const strict=(k:string)=>({Attack:88,Strength:83,Magic:44,Prayer:47,Hitpoints:30} as Record<string,number>)[k]??1;
  const ids=[...questSweepNeeds('tree',strict).bank,...questSweepNeeds('tree',strict).shop].map(i=>i.id);
  for (const id of [2434,562,560,565,1387]) expect(ids).not.toContain(id);
