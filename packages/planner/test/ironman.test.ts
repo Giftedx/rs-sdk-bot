@@ -399,7 +399,7 @@ test('strict Magic and Smithing rows buy no runes: other bot farms empty the run
 test('strict proofs: only steps a strict route chain ran from a new account count as strict', () => {
     const activities = loadIronmanActivities();
     const strict = activities.filter(a => a.strict).map(a => a.id).sort();
-    expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'qp-free-early', 'restless-ghost', 'sheep-shearer', 'witchs-potion']);
+    expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'qp-free-early', 'restless-ghost', 'sheep-shearer', 'waterfall', 'witchs-potion']);
     for (const a of activities.filter(x => x.strict)) {
         // The realistic row is never faster than the slowest strict seed.
         expect(a.ticks!.realistic).toBeGreaterThanOrEqual(Math.max(...a.strict!.ticks));
