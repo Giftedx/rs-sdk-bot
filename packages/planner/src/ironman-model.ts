@@ -53,6 +53,14 @@ const MIN_ACTIVITY_VALUE = 0.15;
 const UNRANKED_PENALTY = 22;
 const BLOCK_SIZES = [3, 5] as const;
 const MAX_SEARCH_PASSES = 20;
+// The kick search (kickSearch): kicks, blocks moved a kick, how far a kicked block moves, how far a re-searched block
+// moves, the radius re-searched around each moved position, and the fixed random seed.
+const KICKS = 48;
+const KICK_MOVES = 2;
+const KICK_SPAN = 10;
+const KICK_WINDOW = 12;
+const KICK_MARK = 5;
+const KICK_RANDOM_SEED = 12345;
 
 export type ActivityKind = 'quest' | 'prep' | 'skill';
 
@@ -123,8 +131,14 @@ interface SpareState {
     units: Map<string, number>;
 }
 
+const spareUsersCache = new WeakMap<ReadonlyMap<string, IronmanActivity>, readonly IronmanActivity[]>();
 function spareState(byId: ReadonlyMap<string, IronmanActivity>, done: ReadonlySet<string>): SpareState {
-    return { users: [...byId.values()].filter(a => a.spare), byId, done, units: new Map() };
+    let users = spareUsersCache.get(byId);
+    if (!users) {
+        users = [...byId.values()].filter(a => a.spare);
+        spareUsersCache.set(byId, users);
+    }
+    return { users, byId, done, units: new Map() };
 }
 
 export interface StrictProof {
@@ -283,11 +297,26 @@ function fastLevelForXp(xp: number): number {
     return levelForXp(xp);
 }
 
+// Fresh characters spawn with Hitpoints 10 (XP_LEVELS[10]), matching server player initialization.
+const STARTING_XP: Readonly<Record<Skill, number>> = { ...(Object.fromEntries(SKILLS.map(s => [s, 0])) as Record<Skill, number>), hitpoints: XP_LEVELS[10]! };
+const NO_SKILL_FINISH: Readonly<Record<Skill, number | null>> = Object.fromEntries(SKILLS.map(s => [s, null])) as Record<Skill, number | null>;
+
 function createStartingXp(): Record<Skill, number> {
-    const xp = Object.fromEntries(SKILLS.map(s => [s, 0])) as Record<Skill, number>;
-    // Fresh characters spawn with Hitpoints 10 (XP_LEVELS[10]), matching server player initialization.
-    xp.hitpoints = XP_LEVELS[10]!;
-    return xp;
+    return { ...STARTING_XP };
+}
+
+// The search simulates each order about 100,000 times; the entries of an activity's skill maps are read once. Activity
+// objects are not changed after they are loaded.
+const NO_ENTRIES: readonly [Skill, number][] = [];
+const entriesCache = new WeakMap<object, readonly [Skill, number][]>();
+function skillEntries(o: Partial<Record<Skill, number>> | undefined): readonly [Skill, number][] {
+    if (!o) return NO_ENTRIES;
+    let e = entriesCache.get(o);
+    if (!e) {
+        e = Object.entries(o) as [Skill, number][];
+        entriesCache.set(o, e);
+    }
+    return e;
 }
 
 function validateRangeBounds(id: string, field: string, r: Range, minValue: number, allowZero = true): void {
@@ -549,7 +578,7 @@ function canExecuteStep(
     if ((a.minQp ?? 0) > qp) {
         return { ok: false, reason: `${a.id} requires ${a.minQp} QP (have ${qp})` };
     }
-    for (const [sk, needLvl] of Object.entries(a.minLevel ?? {}) as [Skill, number][]) {
+    for (const [sk, needLvl] of skillEntries(a.minLevel)) {
         const haveLvl = fastLevelForXp(xp[sk]);
         if (haveLvl < needLvl) {
             return { ok: false, reason: `${a.id} requires ${sk} ${needLvl} (have ${haveLvl})` };
@@ -576,7 +605,7 @@ function stepDemandAndGain(
         if (need > 0) {
             setup = a.setupTicks?.[mode] ?? 0;
             gained[a.train.skill] = need;
-            for (const [sideSkill, mult] of Object.entries(a.train.side ?? {}) as [Skill, number][]) {
+            for (const [sideSkill, mult] of skillEntries(a.train.side)) {
                 gained[sideSkill] = (gained[sideSkill] ?? 0) + Math.round(need * mult);
             }
             for (const u of spare?.users ?? []) {
@@ -595,13 +624,13 @@ function stepDemandAndGain(
     if (a.spare) {
         const units = spare?.units.get(a.id) ?? 0;
         rawWork = Math.ceil(units * a.spare.useTicks[mode]);
-        for (const [sk, per] of Object.entries(a.spare.xp) as [Skill, number][]) {
+        for (const [sk, per] of skillEntries(a.spare.xp)) {
             if (units > 0) gained[sk] = (gained[sk] ?? 0) + units * per;
         }
     }
 
     if (a.xp && (a.train === undefined || rawWork > 0)) {
-        for (const [sk, amt] of Object.entries(a.xp) as [Skill, number][]) {
+        for (const [sk, amt] of skillEntries(a.xp)) {
             gained[sk] = (gained[sk] ?? 0) + amt;
         }
     }
@@ -684,7 +713,7 @@ function trySimulate(
     const done = new Set<string>();
     const spare = spareState(byId, done);
     const xp = createStartingXp();
-    const skillFinish: Record<Skill, number | null> = Object.fromEntries(SKILLS.map(s => [s, null])) as Record<Skill, number | null>;
+    const skillFinish: Record<Skill, number | null> = { ...NO_SKILL_FINISH };
 
     let qp = 0;
     let teleportReady = false;
@@ -770,7 +799,9 @@ function trySimulate(
         const xpBefore = annotate ? { ...xp } : xp;
         const feeds: BoardId[] = [];
         const completedHere: Skill[] = [];
-        for (const [sk, delta] of Object.entries(gained) as [Skill, number][]) {
+        for (const key in gained) {
+            const sk = key as Skill;
+            const delta = gained[sk]!;
             if (delta <= 0) continue;
             const before = xp[sk];
             if (before < XP99) feeds.push(sk);
@@ -827,7 +858,8 @@ function trySimulate(
             completedQpHere,
             feeds,
             unlocks,
-            evidence: stepEvidence(a),
+            // The search compares only the board outcome; the annotated run fills the per-step detail.
+            evidence: annotate ? stepEvidence(a) : 'MEASURED',
             strict: a.strict !== undefined,
             coinsAfter: Math.floor(coins),
             coinFarmTicks,
@@ -856,7 +888,7 @@ function trySimulate(
 
     const metrics = computeBoardMetrics(skillFinish, overallFinish, qpFinish, snapshot);
     const finiteFinishes = metrics.boards.map(b => b.finish).filter((f): f is number => f !== null);
-    const order: PlacedIronmanStep[] = rawOrder.map(step => ({
+    const order: PlacedIronmanStep[] = !annotate ? [] : rawOrder.map(step => ({
         ...step,
         downstreamBoards: finiteFinishes.filter(f => f > step.start).length,
     }));
@@ -1156,8 +1188,101 @@ function blockRelocationSearch(
 }
 
 /**
- * Minimize total ticks across all 21 clocked hiscore boards: a Smith-rule topological seed improved by DAG-valid
- * block relocation local search.
+ * Block relocation that looks only where the order changed: each block that starts within KICK_MARK positions of a
+ * marked position moves to its best place within KICK_WINDOW positions, and an accepted move marks the positions
+ * around it. A kicked order differs from a local optimum at a few places, so this costs a fraction of a full pass.
+ */
+function focusedRelocationSearch(
+    start: { order: string[]; result: IronmanScheduleResult },
+    marked: readonly number[],
+    byId: ReadonlyMap<string, IronmanActivity>,
+    snapshot: FullHiscoreSnapshot,
+    mode: Mode,
+    maxBlock: number,
+): { order: string[]; result: IronmanScheduleResult } {
+    let order = start.order;
+    let best = start.result;
+    const n = order.length;
+    const window = KICK_WINDOW;
+    const radius = KICK_MARK;
+    const dirty = new Array<boolean>(n).fill(false);
+    const mark = (lo: number, hi: number) => {
+        for (let p = Math.max(0, lo); p <= Math.min(n - 1, hi); p++) dirty[p] = true;
+    };
+    for (const p of marked) mark(p - radius, p + radius);
+    for (let guard = 0; guard < n * MAX_SEARCH_PASSES; guard++) {
+        const i = dirty.indexOf(true);
+        if (i < 0) break;
+        dirty[i] = false;
+        for (let len = 1; len <= maxBlock && i + len <= n; len++) {
+            const block = order.slice(i, i + len);
+            const rest = [...order.slice(0, i), ...order.slice(i + len)];
+            let bestPos = -1;
+            for (let j = Math.max(0, i - window); j <= Math.min(rest.length, i + window); j++) {
+                if (j === i) continue;
+                const cand = [...rest.slice(0, j), ...block, ...rest.slice(j)];
+                const sim = trySimulate(cand, byId, snapshot, mode);
+                if (sim.ok && compareSchedule(sim.result, best) < 0) {
+                    best = sim.result;
+                    bestPos = j;
+                }
+            }
+            if (bestPos !== -1) {
+                order = [...rest.slice(0, bestPos), ...block, ...rest.slice(bestPos)];
+                mark(Math.min(i, bestPos) - radius, Math.max(i, bestPos) + len + radius);
+                break;
+            }
+        }
+    }
+    return { order, result: best };
+}
+
+/**
+ * Iterated local search from a local optimum: KICKS times, move KICK_MOVES random blocks of 1-3 rows up to KICK_SPAN
+ * positions, re-search near the moved rows, and keep the result only when it compares better. Single block moves
+ * cannot leave a local optimum whose better neighbour needs many rows reordered at once; a kick and its re-search can.
+ * The random sequence has a fixed seed, so a run is repeatable.
+ */
+function kickSearch(
+    start: { order: string[]; result: IronmanScheduleResult },
+    byId: ReadonlyMap<string, IronmanActivity>,
+    snapshot: FullHiscoreSnapshot,
+    mode: Mode,
+): { order: string[]; result: IronmanScheduleResult } {
+    let best = start;
+    if (start.order.length < 4) return best;
+    let rng = KICK_RANDOM_SEED;
+    const rand = (k: number) => {
+        rng = (Math.imul(rng, 1103515245) + 12345) >>> 0;
+        return (rng >>> 8) % k;
+    };
+    for (let k = 0; k < KICKS; k++) {
+        let kicked: { order: string[]; result: IronmanScheduleResult } | null = null;
+        let sites: number[] = [];
+        for (let tries = 0; tries < 50 && !kicked; tries++) {
+            const o = [...best.order];
+            sites = [];
+            for (let m = 0; m < KICK_MOVES; m++) {
+                const len = 1 + rand(3);
+                const i = rand(o.length - len + 1);
+                const block = o.splice(i, len);
+                const j = Math.max(0, Math.min(o.length, i + rand(2 * KICK_SPAN + 1) - KICK_SPAN));
+                o.splice(j, 0, ...block);
+                sites.push(i, j);
+            }
+            const sim = trySimulate(o, byId, snapshot, mode);
+            if (sim.ok) kicked = { order: o, result: sim.result };
+        }
+        if (!kicked) continue;
+        const searched = focusedRelocationSearch(kicked, sites, byId, snapshot, mode, BLOCK_SIZES[0]);
+        if (compareSchedule(searched.result, best.result) < 0) best = searched;
+    }
+    return best;
+}
+
+/**
+ * Minimize the 21-board rank sum, then board ticks: seed orders improved by DAG-valid block relocation local search,
+ * then the kick search from the best of them.
  */
 export function optimizeIronmanSchedule(
     activities: readonly IronmanActivity[],
@@ -1208,6 +1333,7 @@ export function optimizeIronmanSchedule(
         }
     }
     if (!bestOrder) throw new Error('No feasible Ironman schedule among the seed orders');
+    bestOrder = kickSearch({ order: bestOrder, result: bestResult! }, byId, snapshot, mode).order;
 
     const annotated = trySimulate(bestOrder, byId, snapshot, mode, true);
     if (!annotated.ok) throw new Error(annotated.reason);
