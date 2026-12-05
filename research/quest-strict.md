@@ -84,3 +84,36 @@ copper and 4 iron mined with the carried bronze pickaxe. **Evidence:** hosted ru
 second with the same segments as a separate route) both give ores 311/247/231 and walk and hand-in 233/232/233 ticks
 at seeds 7, 8, 9. **Gap:** the route starts after Witch's Potion; the 21-board order puts Doric's Quest after the Ardougne
 thieving rows, so the walk to Rimmington differs.
+
+## The finished live run against the plan
+
+**Claim:** in IrnBru's finished end-to-end run, the quest sweeps cost 3.2 times the plan's quest rows; the skilling loops
+cost 1.09 times their rows. Most of the extra quest ticks came from empty shops, failed attempts and idle time, not from
+slow methods. **Conditions:** IrnBru, the Master Guide stage order (`scripts/ironman-live-run/`, sweep1-sweep15 then
+loop-a, loop-c1, loop-b, loop-c2, loop-d) with shop runes, arrows and feathers where the shops had stock; the plan is the
+Guide Static order of `bun packages/planner/src/ironman-cli.ts --mode=realistic`, rows mapped to the stage that completed
+them. Hiscore time counts logged-in ticks only (`vendor/rs-sdk/server/engine/src/engine/World.ts` `advancePlaytime`
+for players in `playerLoop`). **Evidence:** the `LEDGER ticks=` lines of `.practice/ironman-live-run/logs/<stage>.log`
+(equal to `telemetry.jsonl`):
+
+| Part | Plan ticks | Live ticks | Live / plan |
+|---|---:|---:|---:|
+| Quest sweeps 1-15 | 98,250 | 315,964 | 3.2 |
+| Skilling loops | 125,330 | 136,456 | 1.09 |
+| Hiscore Overall | 235,868 | 495,153 | 2.1 |
+
+- loop-d made Runecraft XP at 19.3 a tick against the row's 19.4; loop-c1 and loop-b ran at the row rates.
+- The logs hold 452 out-of-stock lines (runes, arrows, vials, eyes of newt, feathers, thread, a priest gown).
+- At least 22,362 ticks were knight pickpocketing for coins or runes after Thieving 99 (`sweep8.log:36` is one
+  11,180-tick attempt for 5.72M Thieving XP).
+- The ledger counts 152,046 idle logged-in ticks (31%). 42,733 logged-in ticks have no ledger line; their cause is not
+  known.
+- Thieving finished at 14.76M XP and Attack at 8.28M, where 99 is 998,458.
+
+The strict qp-free-early chain above shows the same gap without the shops: 7,427-7,586 strict ticks against
+2,903-2,988 for the kit benches.
+
+**Gap:** 59 of the plan's 65 foreground rows have no strict route chain, and route `ironman-board-order` has 3 segments
+in an older order (Cook's Assistant, The Restless Ghost, Imp Catcher). The plan's quest rows priced from kit benches
+(qp-early-xp, qp-mid-skilling, qp-frem-ikov-misc, regicide and others) are lower bounds. Regicide's script casts three
+teleports (`scripts/generated/quest-regicide.ts`), which need law runes the strict account does not have at that step.
