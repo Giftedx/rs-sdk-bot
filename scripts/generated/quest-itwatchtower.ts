@@ -127,22 +127,61 @@ try {
         }
         if (!done()) await q.fail(`loc ${label}`);
     };
+    // An NPC melee hit closes the player's dialog (npc_combat_melee.rs2 if_close), and at a strict account's combat
+    // (Defence 1 at its planner step: about 83) the ogres around Gu'Tanoth attack (hosted run 47459490547: "talk og key"
+    // and "talk grew 1" failed under ogre hits). Before a talk or a hand-in the account kills whatever targets it: an
+    // NPC's target is 32768 + the client's selfSlot (quest-demon.ts).
+    const targetsMe = (n: any) => {
+        const self = (q.s.client as any)?.selfSlot;
+        return typeof self === 'number' && self >= 0 ? n.targetIndex === 32768 + self : n.targetIndex >= 32768;
+    };
+    // A talking NPC also targets the player, so the quest's own NPCs (every N id but the plain ogre) are never foes: a
+    // fight with Grew mid-dialogue ate all 8 cakes at Defence 1 (hosted run 47459815738, seeds 7 and 8).
+    const questNpc = new Set<number>(Object.values(N).filter(id => id !== N.ogre));
+    const foe = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => !questNpc.has(n.id) && n.inCombat !== false && targetsMe(n)
+        && n.distance <= 8 && n.reachable !== false && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)));
+    // Protect from Melee (prayer 14, Prayer 43; skill_prayer/configs/prayers.dbrow) while a foe is on the account: at
+    // Defence 1 the island ogres took 8 cakes in one talk (hosted run 47460121264, seed 7, HP_FLOOR by=Ogre#115).
+    const PROTECT_MELEE = 14;
+    const protectMelee = async (on: boolean) => {
+        const p = q.st()?.prayers, active = !!p?.activePrayers?.[PROTECT_MELEE];
+        const can = (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && (p?.prayerPoints ?? 0) > 0;
+        if (on && can && !active) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE, reason: 'SDK' });
+        if (!on && active) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE, reason: 'SDK' });
+    };
+    const clearFoes = async (label: string) => {
+        for (let t = 0; t < 120 && foe(); t++) {
+            await q.guard(`${label} (foe)`);
+            const f = foe();
+            if (!f) break;
+            await protectMelee(true);
+            const c = (q.pos() as any)?.combat;
+            if (!(c?.inCombat && c.targetIndex === f.index)) await q.attackNpc(f);
+            await q.waitTicks(1);
+        }
+        await protectMelee(false);
+    };
     // Talk to the nearest npc of an id, answering with pats, until ok().
     const talk = async (label: string, id: number, pats: RegExp[], ok: () => boolean, maxTicks = 80) => {
         for (let i = 0; i < 4 && !ok(); i++) {
+            await clearFoes(label);
             await q.guard(label);
             if (i > 0) q.stats.retries++;
+            // An ogre that walks up during the chat is blocked by the prayer, which stays on until the talk ends.
+            if (foe()) await protectMelee(true);
             const n = npcOf(id);
             if (!n) await q.fail(`${label}: no npc ${id}`);
             if (!q.dialogOpen()) { await q.talkTo(n); await q.waitUntil(() => q.dialogOpen() || ok(), 25); }
             let shut = 0;
             await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return (ok() && !q.dialogOpen()) || shut >= 3; }, maxTicks);
         }
+        await protectMelee(false);
         if (!ok()) await q.fail(`talk ${label}`);
     };
     // Use an item on the nearest npc of an id, answering its dialogue, until ok().
     const give = async (label: string, item: number, id: number, ok: () => boolean, pats: RegExp[] = [], tries = 4) => {
         for (let i = 0; i < tries && !ok(); i++) {
+            await clearFoes(label);
             await q.guard(label);
             if (i > 0) q.stats.retries++;
             if (!q.dialogOpen()) {
