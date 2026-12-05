@@ -15,6 +15,7 @@ import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientPr
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { castable } from '../teleport-runes';
+import { fireCast } from '../fire-spells';
 import { needs, reservedEdible, sweepPlan, walkFar } from '../../packages/workers/src/quest/sweep';
 import { inWilderness } from '../../packages/core/src/danger';
 import { magicKit, type MagicKit } from '../../packages/core/src/gather';
@@ -341,7 +342,7 @@ export const retreatFailure = (label: string, died: boolean, hpAtStart: number, 
 // then has hitpoints left for a teleport cast or a walk.
 export const fightRefusal = (hp: number, maxHp: number, food: boolean): string | undefined =>
     !food && hp < Math.ceil(maxHp / 2) ? `hp ${hp} of ${maxHp}, no food` : undefined;
-export { fireSpell } from '../fire-spells';
+export { fireCast, fireSpell } from '../fire-spells';
 export let bursts = 0;
 // A planned conversation token: 'R' continue, 'F' fence to the next tick, or a choice component id.
 export type PlanToken = 'R' | 'F' | number;
@@ -1147,6 +1148,25 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         if (hasBow) await wieldBow();
         await s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
     };
+    // One blow at a foe of a fire quest (Tree Gnome Village, The Grand Tree, Fight Arena), called each tick: the
+    // strongest fire spell the pack casts (fireCast), one cast every five ticks; with no such runes (a melee account,
+    // fireMelee: the sweep packs none), the Attack option, clicked again when the player is not on this foe and every
+    // five ticks. Returns the blow sent, or undefined on a tick with none.
+    let lastFireAt = -Infinity;
+    const fireBlow = async (n: any): Promise<'cast' | 'melee' | undefined> => {
+        const comp = fireCast(s.sdk.getSkill('Magic')?.level ?? 1, has, s.sdk.getEquipment().map((i: any) => i.id));
+        if (comp) {
+            if (T() - lastFireAt < 5) return undefined;
+            lastFireAt = T();
+            await s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(comp), reason: 'SDK' });
+            return 'cast';
+        }
+        const c = pos()?.combat;
+        if (c?.inCombat && c.targetIndex === n.index && T() - lastFireAt < 5) return undefined;
+        lastFireAt = T();
+        await attack(n);
+        return 'melee';
+    };
     // Before a melee fight of an account whose build has a level cap (a Defence 1 account): the style of the wielded
     // weapon, or of the bare hands, that gives its XP to Strength and Hitpoints only (giantStyle). The engine keeps one
     // style index for every weapon tab, so a fight needs this call after each change of the weapon. A tab with no such
@@ -1192,7 +1212,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         stageFrom, stageName,
         s, st, pos, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, attack, useOnLoc, useOnNpc, useOnItem,
-        step, converse, planFor, walk, travel, talk, climb, teleport, canCast, openDoor, shutAt, dash, wieldBow, attackNpc, fightReady,
+        step, converse, planFor, walk, travel, talk, climb, teleport, canCast, openDoor, shutAt, dash, wieldBow, attackNpc, fireBlow, fightReady,
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},
     };

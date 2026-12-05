@@ -241,16 +241,35 @@ need chaos runes, whose talisman is the same rare-table drop as nature; enchanti
 cosmic talisman source is a fishing casket (`knowledge/item-sources.json`). **Evidence:** `magic_spells.dbrow`
 `runesrequired`. **Gap:** Camelot Teleport on own law runes (347 XP a tick for the casts) is not priced.
 
+## Quest fights
+
+**Claim:** a strict account fights Tree Gnome Village, Fight Arena and The Grand Tree in melee with the starter bronze
+sword and no prayer potion, where the kit benches cast Fire Bolt, Blast or Wave on shop runes. **Conditions:** the
+quest sweep fights in melee when Strength is at least Magic or Magic is below 35 (`fireMelee`,
+`packages/workers/src/quest/fire-spells.ts`); Protect from Melee (Prayer 43) makes every foe's damage 0
+(`npc_combat_melee.rs2`). Each bench starts at the lowest state the rows' gates allow: Attack and Strength 83
+(Waterfall), Prayer 47 (Restless Ghost), no runes, no potions, no food. **Evidence:** hosted run 47454391820, seeds 7, 8, 9: `extra:ironman-tree-melee` 628/704/651 quest ticks, prayer 47 to 42-43;
+`extra:ironman-arena-melee` 628/754/667, prayer 47 to 36-40; `extra:ironman-grandtree-melee` (Attack 92, Hitpoints 37)
+2,291-2,459, prayer 47 to 41-42. No run drank a potion or ate. **Gap:** a better shop weapon (a mithril scimitar at
+Zeke's) is not priced.
+
+**Claim:** with no law rune, The Grand Tree walks its stage 100 Varrock Teleport from the Karamja shipyard, which costs
+a 60-coin boat fare and Hitpoints 37. **Conditions:** `teleportWalkFare` (`sweep-plan.ts`); the walker's danger rule
+prices the Shaikahan on the Karamja route at 20.4 expected damage. **Evidence:** at 0 coins the walk found no route (run
+47445321395); at Hitpoints 30 with no food it was refused, "needs 7 heal of food" (run 47447924508); at Hitpoints 37 it
+took 584-591 ticks from stage 90 to 100 (run 47454391820). **Gap:** food bought or picked for the walk is not priced.
+
 ## Planner effect
 
-**Claim:** with no shop rune, the realistic schedule puts Smithing 99 at tick 71,250 and Magic 99 at 178,653; the
-21-board sum is 1,932,396 realistic and 1,705,556 floor, against 1,629,774 and 1,467,380 with the shop runes.
-**Conditions:** `bun packages/planner/src/ironman-cli.ts .practice/live/specialist-launch/hiscores.json --order`
-(`--mode=floor` for the floor), snapshot taken 2026-12-04T20:37:26Z, the shop-rune figures from master `bcabb8ca80`,
-whose Magic Guild trip also buys law runes for teleport moves (`buysLawRunes`); with no row buying law runes, every move
-walks. **Evidence:** `smith-iron-furnace` runs 12,000 ticks (59,250 to 71,250) and also ends Mining 99. Watch Tower runs
-first, so `magic-66-curse` has no XP to gain; `water-talisman` (3,123 ticks), `curse-kit` (246) and `body-talisman`
-(1,166) run before `magic-curse-99` (15,237 ticks, 163,416 to 178,653). `wc-3t-draynor` keeps the steel axe: the
+**Claim:** with no shop rune in any row, the realistic schedule puts Smithing 99 at tick 72,439 and Magic 99 at 153,405;
+the rank sum is 407 realistic and 397 floor, and the 21-board sum 1,895,184 realistic and 1,773,601 floor.
+**Conditions:** `bun packages/planner/src/ironman-cli.ts <snapshot> --order` (`--mode=floor` for the floor) on the
+snapshot taken 2026-12-04T23:16:06Z. No row buys law runes, so every move walks (`buysLawRunes`). On an earlier snapshot
+(2026-12-04T20:37:26Z) the 21-board sum with the shop runes of master `bcabb8ca80` was 1,629,774 realistic and
+1,467,380 floor. **Evidence:** `smith-iron-furnace` runs 10,932 ticks (61,507 to 72,439) and also ends Mining 99. Watch
+Tower runs first, so `magic-66-curse` has no XP to gain; `curse-kit` (246 ticks), `water-talisman` (3,123) and
+`body-talisman` (1,166) run before `magic-curse-99` (11,863 ticks, 141,542 to 153,405). Tree Gnome Village, Fight Arena and The Grand Tree
+are melee rows ('Quest fights', above). `wc-3t-draynor` keeps the steel axe: the
 adamant axe needs one Superheat, so a nature rune. Fed from the `body-talisman` giants' nature runes (6 on 1 of 64
 kills, so the giants run until both drops: 105 kills in expectation), it gave 1,933,059 realistic against 1,859,376 for
 the steel axe on master `a6ea5f0c61`. **Gap:** the talisman and Curse benches use kit presets, not a strict chain from a
