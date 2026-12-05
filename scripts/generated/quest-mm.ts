@@ -388,16 +388,26 @@ try {
     // A strict account brings no preset kit: the gold bar is in its bank (the Waterfall Quest reward), the ball of wool
     // too when a sweep banked it (scripts/route/strict-wool.ts), and the coins for the waiter's meals. Hosted run
     // 47506364566 reached Zooknock without the bar at seeds 7, 8 and 9 ("zooknock: no enchanted bar"). The Grand Tree
-    // bank is on floor 1 with the waiter.
+    // bank is on floor 1 with the waiter. The pack items this script does not use go into the bank first: run 47507799411
+    // carried 23 items from earlier quests, the waiter sold no meals into 2 free slots, and the bot died at 0 HP in the
+    // dungeon after Zooknock at seeds 7, 8 and 9.
     const KIT_BANK = { x: 2448, z: 3482 }, MEAL_COINS = 2000;
+    const KEEP = new Set<number>([...Object.values(ITEM).flat(), 995, ...Array.from({ length: 13 }, (_, i) => 554 + i), ...ANTIPOISON, ...MEALS]);
     const stageKit = async (): Promise<void> => {
         const kit = [{ id: ITEM.goldBar, re: /^gold bar$/i }, { id: ITEM.wool, re: /^ball of wool$/i }].filter(k => !q.has(k.id));
         const coins = Math.max(0, MEAL_COINS - q.cnt(995));
-        if (!kit.length && !coins) return;
+        const unused = () => ((q.inv() ?? []) as any[]).filter(i => !KEEP.has(i.id));
+        if (!kit.length && !coins && !unused().length) return;
         await walk('to grand tree bank', [{ x: KIT_BANK.x, z: KIT_BANK.z, tol: 3 }]);
         const o = await q.s.bot.openBank();
         if (!o.success) { console.log(`WARN grand tree bank: ${o.message}`); return; }
         await q.waitTicks(1);
+        for (let k = 0; k < 30 && unused().length; k++) {
+            const it = unused()[0];
+            const d = await q.s.bot.depositItem(it, -1);
+            if (!d.success) { console.log(`WARN deposit ${it?.name}: ${d.message}`); break; }
+            await q.waitUntil(() => !q.has(it.id), 4);
+        }
         for (const k of kit) {
             const w = await q.s.bot.withdrawItem(k.re, 1);
             if (!w.success) console.log(`WARN withdraw ${k.re.source}: ${w.message}`);
@@ -405,7 +415,7 @@ try {
         if (coins) await q.s.bot.withdrawItem(/^coins$/i, coins);
         await q.waitTicks(1);
         await q.s.bot.closeBank();
-        console.log(`NOTE kit from bank: goldBar=${q.cnt(ITEM.goldBar)} wool=${q.cnt(ITEM.wool)} coins=${q.cnt(995)}`);
+        console.log(`NOTE kit from bank: goldBar=${q.cnt(ITEM.goldBar)} wool=${q.cnt(ITEM.wool)} coins=${q.cnt(995)} pack=${q.inv()?.length ?? 0}`);
     };
 
     // 10. Narnode: "Yes" to "Start Monkey Madness?" (mm_narnode.rs2:70-137): inv_add(seal) runs before L132 objbox + ch1.
