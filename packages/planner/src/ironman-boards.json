@@ -693,9 +693,9 @@
       "place": "draynor",
       "qp": 0,
       "minLevel": { "attack": 60, "strength": 60, "defence": 60, "hitpoints": 60 },
-      "ticks": { "floor": 3098, "realistic": 3123 },
+      "ticks": { "floor": 943, "realistic": 1033 },
       "evidence": "MEASURED",
-      "source": "fighter:wizard hosted run 47430501476 (aio-fighter wizard UNTIL_ITEM=water talisman, Attack, Strength, Defence and Hitpoints 60, rune scimitar, chainbody and legs, the talisman banked at Draynor): 31 kills in 2,251 ticks, 15 in 1,092 and 29 in 2,123 at seeds 7, 8, 9 (72.6-73.2 ticks a kill, the bank trip included). wizard.rs2 drops the water talisman on 3 of 128 kills: 42.67 kills expected, 3,098-3,123 ticks. Shops sell no talisman (knowledge/shops.json). The dark wizards of fire-talisman also drop it (dark_wizard.rs2, 2 of 128 bearded, 1 of 128 young), not counted."
+      "source": "fighter:wizard hosted run 47455728979 (aio-fighter wizard UNTIL_ITEM=water talisman, Attack, Strength, Defence and Hitpoints 60, rune scimitar, chainbody and legs, 20 lobsters a trip, the talisman banked at Draynor; the loop walks through the tower doors to the wizards inside): 38 kills in 920 ticks, 165 in 3,648 and 85 in 1,935 at seeds 7, 8, 9 (22.11-24.21 ticks a kill, the bank trips included). wizard.rs2 drops the water talisman on 3 of 128 kills: 42.67 kills expected, 943-1,033 ticks. Shops sell no talisman (knowledge/shops.json). The dark wizards of fire-talisman also drop it (dark_wizard.rs2, 2 of 128 bearded, 1 of 128 young), not counted."
     },
     {
       "id": "body-talisman",

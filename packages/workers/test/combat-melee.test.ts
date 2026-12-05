@@ -56,6 +56,7 @@ import {
     createTaverleyTravel,
     ensureSurfaceGroundEntry,
     genericCombatNpc,
+    doorBlockedCombatNpc,
     giantCredit,
     giantKillLimit,
     giantStyle,
@@ -744,7 +745,7 @@ test('the run food is PLAIN_FOOD by heal, it leaves the fight with no food at th
  const order=combatFoodByHeal();expect(order[0]).toBe(385);expect(order).toContain(329);expect(order).toContain(315);
  expect(order).not.toContain(1891);expect(order).not.toContain(2309);
  expect(combatFoodHeld([{id:329,count:1},{id:1891,count:1},{id:385,count:2}])).toBe(3);
- expect(combatFoodWanted(CONFIGS.wizard!)).toBe(5);expect(combatFoodWanted(CONFIGS.chaos_wine!)).toBe(0);
+ expect(combatFoodWanted(CONFIGS.unicorn!)).toBe(5);expect(combatFoodWanted(CONFIGS.wizard!)).toBe(20);expect(combatFoodWanted(CONFIGS.chaos_wine!)).toBe(0);
  // defaultEatAt(81) is 40: at or below it with no food the run leaves the fight; with food the eat guard eats.
  expect(combatOutOfFood(40,81,0)).toBe(true);expect(combatOutOfFood(41,81,0)).toBe(false);expect(combatOutOfFood(10,81,1)).toBe(false);expect(combatOutOfFood(0,81,0)).toBe(false);
  expect(combatPrayerShort('taverley_black_knight',9,CONFIGS.taverley_black_knight!.prayer,'leave')).toContain('below 10');
@@ -817,8 +818,8 @@ test('a bank trip that frees the pack goes on with the job',async()=>{
  try{
   const r=await runGenericCombatSession(g.s,{target:'wizard',cap:120,env:{},walk:g.walk,stop:()=>false});
   expect(r.bankTrips).toBe(1);expect(r.detail).not.toContain('no combat progress');expect(r.detail).not.toContain('no food');
-  expect(g.inventory.map(i=>i.name)).toEqual(Array(5).fill('Shark'));
-  expect(g.bank).toEqual([{id:385,name:'Shark',count:15},{id:1444,name:'Water talisman',count:27}]);
+  expect(g.inventory.map(i=>i.name)).toEqual(Array(20).fill('Shark'));
+  expect(g.bank).toEqual([{id:385,name:'Shark',count:0},{id:1444,name:'Water talisman',count:27}]);
  }finally{g.stop();}
 });
 
@@ -829,8 +830,8 @@ test('a fight job withdraws any PLAIN_FOOD from the bank before its first fight,
  try{
   const r=await runGenericCombatSession(g.s,{target:'wizard',cap:120,env:{},walk:g.walk,stop:()=>false});
   expect(r.bankTrips).toBe(1);expect(r.detail).not.toContain('no food');
-  // The combat admission of a 1 Defence account at the wizards asks 10 pieces, more than the 5 of COMBAT_FOOD.
-  expect(g.inventory.map(i=>i.name)).toEqual(Array(10).fill('Salmon'));expect(g.bank[1]).toEqual({id:329,name:'Salmon',count:54});
+  // The wizard row asks for 20 pieces, more than the 10 that the combat admission of a 1 Defence account asks.
+  expect(g.inventory.map(i=>i.name)).toEqual(Array(20).fill('Salmon'));expect(g.bank[1]).toEqual({id:329,name:'Salmon',count:44});
  }finally{g.stop();}
  // The giant row asks for 8 food, the Black Knight site 10.
  expect(combatFoodWanted(CONFIGS.giant!)).toBe(8);expect(combatFoodWanted(CONFIGS.taverley_black_knight!)).toBe(10);
@@ -842,7 +843,7 @@ test('a fight job with no food in the bank or the pack ends with RESULT fail no 
  try{
   const r=await runGenericCombatSession(g.s,{target:'wizard',cap:120,env:{},walk:g.walk,stop:()=>false});
   expect(r.ok).toBe(false);expect(r.kills).toBe(0);expect(r.bankTrips).toBe(1);
-  expect(r.detail.startsWith(combatNoFood('wizard',5))).toBe(true);
+  expect(r.detail.startsWith(combatNoFood('wizard',20))).toBe(true);
   // packages/practice/src/supervise.ts ends the job on this text, so no restart walks back with no food.
   expect(/RESULT fail no food/.test(`RESULT fail ${r.detail}`)).toBe(true);
  }finally{g.stop();}
@@ -1903,4 +1904,16 @@ test('generic combat skips a dead NPC at hp 0, which stays in the list until it 
     const dead = { ...live, distance: 1, hp: 0 };
     expect(genericCombatNpc('giant', [dead])).toBeUndefined();
     expect(genericCombatNpc('giant', [dead, live])).toBe(live);
+});
+
+test('a free wizard behind a closed door is the walk target when no wizard is reachable', () => {
+    const spot = { x: 3110, z: 3162 };
+    const base = { id: 13, index: 5, x: 3107, z: 3158, distance: 6, reachable: false, inCombat: false, targetIndex: -1, hp: 14 };
+    const far = { ...base, index: 6, x: 3111, z: 3157, distance: 9 };
+    expect(doorBlockedCombatNpc('wizard', [far, base], spot, new Map(), 100)).toBe(base);
+    // A target in its retry window, a reachable one (genericCombatNpc takes it), a dead, busy, distant or off-site one: none.
+    expect(doorBlockedCombatNpc('wizard', [base], spot, new Map([[5, 101]]), 100)).toBeUndefined();
+    expect(doorBlockedCombatNpc('wizard', [base], spot, new Map([[5, 100]]), 100)).toBe(base);
+    for (const bad of [{ ...base, reachable: true }, { ...base, reachable: undefined }, { ...base, hp: 0 }, { ...base, inCombat: true }, { ...base, targetIndex: 32770 }, { ...base, distance: 16 }, { ...base, x: 3130 }, { ...base, id: 32 }])
+        expect(doorBlockedCombatNpc('wizard', [bad], spot, new Map(), 100)).toBeUndefined();
 });
