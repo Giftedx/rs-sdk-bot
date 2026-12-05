@@ -1268,6 +1268,26 @@ test('Dragon Slayer from Varrock West: the planks come from a spawn outside the 
  expect(outsideWilderness([{x:3239,z:3608,level:0},{x:3185,z:3437,level:0},{x:3046,z:10265,level:0}])).toEqual([{x:3185,z:3437,level:0}]);
 });
 
+test("The Knight's Sword: a redberry pie is baked from dough, a pie dish and redberries, with one spare for a burn",async()=>{
+ const {USE_SOURCES,COMBINE_SOURCES,COMBINE_CHOICE}=await import('../../core/src/gather');
+ const palace={x:3222,z:3480,level:0};
+ // Wydin in Port Sarim sells the flour and the redberries; the pie dish lies in the palace kitchen.
+ const seller=(id:number)=>id===1933||id===1951?280:Infinity;
+ const spawns=(id:number)=>id===2313?[{x:3222,z:3494,level:0},{x:2820,z:3455,level:0}]:id===1925?[{x:3220,z:3490,level:0},{x:3221,z:3491,level:0}]:[];
+ const plan=gatherPlan([{id:2325,count:1}],palace,spawns,seller,()=>[],99,1,()=>[]);
+ expect(plan.gathers).toEqual([
+  {id:1925,count:2,how:'spawn'},{id:1929,count:2,how:'use'},{id:1953,count:2,how:'combine'},{id:2313,count:2,how:'spawn'},
+  {id:2315,count:2,how:'combine'},{id:2321,count:2,how:'combine'},{id:2325,count:1,how:'use'},
+ ]);
+ expect(plan.still).toEqual([{id:1933,count:2},{id:1951,count:2}]);
+ expect(USE_SOURCES[2325]).toMatchObject({uses:[2321],spare:1});
+ expect(USE_SOURCES[2325]!.tiles).toContainEqual({x:3221,z:3497,level:0});
+ expect(USE_SOURCES[1929]!.tiles).toContainEqual({x:3224,z:3494,level:0});
+ expect([COMBINE_SOURCES[1953],COMBINE_SOURCES[2315],COMBINE_SOURCES[2321]]).toEqual([[1933,1929],[1953,2313],[2315,1951]]);
+ expect(COMBINE_CHOICE[1953]!.test('Pastry dough.')).toBe(true);
+ expect(COMBINE_CHOICE[1953]!.test('Bread dough.')).toBe(false);
+});
+
 test("Dragon Slayer: the unfired bowl is soft clay on a potter's wheel, made after the clay and its water",async()=>{
  const {USE_SOURCES,COMBINE_SOURCES,BRONZE_PICKAXE,useMenuChoice}=await import('../../core/src/gather');
  expect(USE_SOURCES[1791]).toMatchObject({uses:[1761],choice:'bowl'});
@@ -1275,8 +1295,9 @@ test("Dragon Slayer: the unfired bowl is soft clay on a potter's wheel, made aft
  const barbarian={x:3082,z:3420,level:0};
  const seller=(id:number)=>id===1929?250:Infinity;
  const plan=gatherPlan([{id:1791,count:1}],barbarian,()=>[],seller,()=>[],6,1,()=>[]);
- expect(plan.gathers).toEqual([{id:434,count:1,how:'mine'},{id:1761,count:1,how:'combine'},{id:1791,count:1,how:'use'}]);
- expect(plan.still).toEqual([{id:1929,count:1}]);expect(plan.tools).toEqual([{id:BRONZE_PICKAXE,count:1}]);
+ // The water comes from the Varrock square fountain (156 tiles), nearer than the water seller (250).
+ expect(plan.gathers).toEqual([{id:434,count:1,how:'mine'},{id:1929,count:1,how:'use'},{id:1761,count:1,how:'combine'},{id:1791,count:1,how:'use'}]);
+ expect(plan.still).toEqual([{id:1925,count:1}]);expect(plan.tools).toEqual([{id:BRONZE_PICKAXE,count:1}]);
  expect(COMBINE_SOURCES[1761]).toEqual([434,1929]);
  // The wheel menu: Make X / Make 10 / Make 5 / <product> for pot, pie dish and bowl. The bowl's own button is taken.
  const products=['Pot','Pie Dish','Bowl'];
@@ -1727,11 +1748,12 @@ test('Prince Ali: soft clay is clay on water, clay is mined with a pickaxe, ashe
  const plan=gatherPlan([{id:1761,count:1},{id:592,count:1}],draynor,spawns,seller,()=>[],6,1,()=>[]);
  expect(plan.gathers).toEqual([
   {id:434,count:1,how:'mine'},            // clay from the Varrock south-west mine, 128 tiles off
-  {id:1761,count:1,how:'combine'},        // clay on the bucket of water (the bucket is bought)
+  {id:1929,count:1,how:'use'},            // the water from a Lumbridge castle fountain, 129 tiles off
+  {id:1761,count:1,how:'combine'},        // clay on the bucket of water
   {id:LOGS,count:1,how:'spawn'},          // the ashes' logs
   {id:592,count:1,how:'burn'},
  ]);
- expect(plan.still).toEqual([{id:1929,count:1}]);
+ expect(plan.still).toEqual([{id:1925,count:1}]); // the empty bucket is bought
  expect(plan.tools).toEqual([{id:BRONZE_PICKAXE,count:1},{id:TINDERBOX,count:1}]);
  expect(COMBINE_SOURCES[1761]).toEqual([434,1929]);
  expect(MINE_SOURCES[434]!.locs).toEqual([2108,2109]);expect(MINE_SOURCES[434]!.tiles.length).toBe(27);

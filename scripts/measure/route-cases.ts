@@ -183,8 +183,22 @@ const strictSweep = (quest: string, timeoutMs?: number): RouteSegment => {
   return { ...seg, args: [...seg.args, ...STRICT_SWEEP_ENV] };
 };
 
-// Row thieve-knights: it joins ironman-board-order after tourist-trap, the plan's next three quest rows (The
-// Knight's Sword needs a redberry pie and two iron bars that no shop sells).
+// The save's skill index of Smithing, and the save inventory of the bank (93 is the pack, 94 the worn items).
+const SMITHING_SKILL = 13;
+const BANK_INV = 95;
+// Row smith-15-unlock: Smithing 15 from bronze bars, then the two iron bars of The Knight's Sword, banked in Falador.
+export const SMITH_UNLOCK_SEGMENT: RouteSegment = {
+  id: 'smith-15-unlock', script: 'scripts/route/smith-unlock.ts', args: [],
+  pass: s => /^RESULT ok smith-unlock /m.test(s), timeoutMs: 1_200_000,
+  goal: 'Smithing 15 from Rimmington copper and tin smelted at Falador; two iron bars banked for Thurgo',
+  checkSaves: (_before, after) => {
+    const level = after.skills[SMITHING_SKILL]?.level ?? 0;
+    const bars = (after.inventories[BANK_INV] ?? []).filter(i => i.id === 2351).reduce((n, i) => n + i.count, 0);
+    if (level < 15 || bars < 2) throw Error(`smith-15-unlock ended at Smithing ${level} with ${bars} iron bars banked`);
+  },
+};
+
+// Row thieve-knights: it joins ironman-board-order after witchs-house and tourist-trap, the plan's next rows.
 // When the baker's food runs out, a knight and an East Ardougne guard dog can send the HP floor into its escape and
 // its stop (hp-floor.ts), a safe logout (hosted run 47478796769, seed 8, 21k XP short of 99). A live controller
 // starts the worker again, so the segment does too (retry-safe-stop.ts).
@@ -209,17 +223,13 @@ const IRONMAN_BOARD_ORDER: Route = {
   rules: IRONMAN_STRICT.rules,
   segments: [
     IRONMAN_STRICT.segments[0]!,
-    // The quest sweep buys the balls (no gather source); the proof shears and spins them after banking the starter kit.
-    {
-      ...IRONMAN_SWEEP1_PREFIX.segments[2]!, id: 'sheep-shearer', args: ['{save}', '--bank-first'],
-      goal: 'Sheep Shearer complete, four balls retained, starter kit banked at Draynor',
-    },
     { ...FRESH_GHOST_SEGMENT, id: 'restless-ghost' },
+    { ...strictSweep('doric'), id: 'dorics-quest', goal: "Doric's Quest complete with the clay, copper and iron gathered solo" },
     // Prayer 47 from The Restless Ghost for Protect from Melee in the falls dungeon; the pillars' air, earth and water
     // runes come from the starter pack and the gather plan's rune spawns.
     { ...strictSweep('waterfall', 1_500_000), id: 'waterfall', goal: 'Waterfall Quest complete: Attack 83 and Strength 83 for the melee fire quests' },
-    { ...strictSweep('arena'), id: 'fight-arena', goal: 'Fight Arena complete in melee under Protect from Melee: Thieving 57 for the knights' },
     { ...strictSweep('tree'), id: 'tree-gnome-village', goal: 'Tree Gnome Village complete in melee under Protect from Melee' },
+    { ...strictSweep('arena'), id: 'fight-arena', goal: 'Fight Arena complete in melee under Protect from Melee: Thieving 57 for the knights' },
     // The beads come from the camp of three imps south-west of Falador, each killed in one hit at Strength 83 (a
     // non-lethal hit teleports an imp, npc/scripts/imp.rs2:10-12); the quest sweep then hands them to Wizard Mizgog.
     {
@@ -229,6 +239,8 @@ const IRONMAN_BOARD_ORDER: Route = {
       timeoutMs: 1_500_000, goal: 'Imp Catcher complete; the four beads from imps killed solo',
     },
     { ...strictSweep('vampire'), id: 'vampire-slayer', goal: 'Vampire Slayer complete: the garlic, hammer and beer gathered or bought solo' },
+    // Cooking 30 for the redberry pie of The Knight's Sword (a pie needs Cooking 10 to fill, pies.rs2).
+    { ...COOK_SEGMENT, id: 'cooks-assistant' },
     // Normal logs cut into arrow shafts at Draynor: the knife from its ground spawn south of Lumbridge castle
     // (scripts/generated/woodcutting.ts), the axe from the bank. Fletching 10 for The Tourist Trap.
     {
@@ -237,7 +249,10 @@ const IRONMAN_BOARD_ORDER: Route = {
       pass: s => /^RESULT ok/m.test(s) && /FLETCH_RESULT mode=shafts fletching=(1\d|[2-9]\d) /.test(s), timeoutMs: 900_000,
       goal: 'Fletching 10 from normal-log arrow shafts',
     },
-    { ...strictSweep('doric'), id: 'dorics-quest', goal: "Doric's Quest complete with the clay, copper and iron gathered solo" },
+    SMITH_UNLOCK_SEGMENT,
+    // The pie is baked from Wydin's flour and redberries, the palace kitchen's pie dish, sink and range; the two iron bars
+    // are in the bank from smith-15-unlock.
+    { ...strictSweep('squire'), id: 'knights-sword', goal: "The Knight's Sword complete with a pie baked and iron bars smelted solo: Smithing 83" },
   ],
 };
 

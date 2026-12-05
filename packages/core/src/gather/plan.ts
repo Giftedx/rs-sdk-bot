@@ -23,6 +23,10 @@ import {
     type Tile,
 } from './sources';
 
+// Recipes nest at most this deep: a redberry pie is a range use on an uncooked pie, from a pie shell, from pastry dough,
+// from a bucket of water, from an empty bucket.
+const MAX_DEPTH = 6;
+
 // A spawn wins over a shop when it is nearer: eggs lie by Lumbridge, while the only egg seller is in Rellekka.
 // `seller` gives the straight-line distance to the nearest seller (Infinity when no shop sells the item).
 // A recipe's ingredients are planned like any missing item (a spawn, a plant, a shop, a kill, another recipe) and its
@@ -64,7 +68,7 @@ export function gatherPlan(
         // enough spawns drops the item every kill (25 bones from chickens, not 25 respawns of the bone spawn east of Varrock).
         // An NPC that hands the item over beats a farther spawn too: Ned's rope in Draynor, not the rope on Karamja.
         else if (spot && d(spot) < sold && (spots.filter(t => d(t) < reach).length >= m.count || reach === Infinity) && !useTiles.some(t => d(t) < d(spot))
-            && !(NPC_SOURCES[m.id] && depth < 4 && d(NPC_SOURCES[m.id]!.tile) < d(spot))) {
+            && !(NPC_SOURCES[m.id] && depth < MAX_DEPTH && d(NPC_SOURCES[m.id]!.tile) < d(spot))) {
             gathers.push({ ...m, how: 'spawn' });
         } else if (LOC_SOURCES[m.id] && d(LOC_SOURCES[m.id]!.tile) < sold) {
             gathers.push({ ...m, how: 'loc' });
@@ -79,25 +83,25 @@ export function gatherPlan(
         }
         // A loc that hands the item out for a use beats a shop farther off, as a spawn does: the sink by the Ardougne bank
         // fills a bucket where the nearest bucket-of-water seller is Jossik at the Lighthouse.
-        else if (USE_SOURCES[m.id] && depth < 4 && useTiles.some(t => d(t) < sold)) {
-            for (const id of USE_SOURCES[m.id]!.uses) place({ id, count: m.count }, depth + 1);
+        else if (USE_SOURCES[m.id] && depth < MAX_DEPTH && useTiles.some(t => d(t) < sold)) {
+            for (const id of USE_SOURCES[m.id]!.uses) place({ id, count: m.count + (USE_SOURCES[m.id]!.spare ?? 0) }, depth + 1);
             gathers.push({ ...m, how: 'use' });
         }
         // An NPC that hands the item over beats a farther shop: Ned's rope in Draynor, not the Ardougne rope shops.
-        else if (NPC_SOURCES[m.id] && depth < 4 && d(NPC_SOURCES[m.id]!.tile) < sold) {
+        else if (NPC_SOURCES[m.id] && depth < MAX_DEPTH && d(NPC_SOURCES[m.id]!.tile) < sold) {
             const r = NPC_SOURCES[m.id]!, units = Math.ceil(m.count / r.yields);
             for (const n of r.needs) place({ id: n.id, count: n.count * units }, depth + 1);
             coins += r.coins * units;
             gathers.push({ id: m.id, count: units * r.yields, how: 'npc' });
         } else if (sold < Infinity) {
             still.push(m);
-        } else if (COMBINE_SOURCES[m.id] && depth < 4) {
+        } else if (COMBINE_SOURCES[m.id] && depth < MAX_DEPTH) {
             for (const id of COMBINE_SOURCES[m.id]!) place({ id, count: m.count }, depth + 1);
             gathers.push({ ...m, how: 'combine' });
         } else if (MINE_SOURCES[m.id] && nearest(outsideWilderness(MINE_SOURCES[m.id]!.tiles), at).some(t => d(t) < sold)) {
             gathers.push({ ...m, how: 'mine' });
             if (!tools.some(t => t.id === BRONZE_PICKAXE)) tools.push({ id: BRONZE_PICKAXE, count: 1 });
-        } else if (BURN_SOURCES[m.id] && depth < 4) {
+        } else if (BURN_SOURCES[m.id] && depth < MAX_DEPTH) {
             const b = BURN_SOURCES[m.id]!;
             place({ id: b.logs, count: m.count }, depth + 1);
             if (b.uses) place({ id: b.uses, count: m.count }, depth + 1);

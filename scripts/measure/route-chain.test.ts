@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { cacheKey, parseLedgers } from './route-chain';
-import { ROUTES, routeCases, segmentKey, THIEVE_KNIGHTS_SEGMENT } from './route-cases';
+import { ROUTES, routeCases, segmentKey, SMITH_UNLOCK_SEGMENT, THIEVE_KNIGHTS_SEGMENT } from './route-cases';
 import { firstDifference, normalizeNames } from './trace-diff';
 import { safeStop } from '../route/retry-safe-stop';
 
@@ -50,6 +50,17 @@ describe('trace diff', () => {
     expect(() => seg.checkSaves!(save(57), save(99), '')).not.toThrow();
     expect(() => seg.checkSaves!(save(57), save(84), '')).toThrow(/Thieving 84, not 99/);
     expect(seg.script).toBe('scripts/route/retry-safe-stop.ts');
+  });
+
+  test('the smith segment passes only a save at Smithing 15 with two iron bars banked', () => {
+    const seg = SMITH_UNLOCK_SEGMENT;
+    const save = (smithing: number, bars: number) => ({ version: 1, position: { x: 0, z: 0, level: 0 }, vars: {},
+      inventories: { 95: bars ? [{ slot: 0, id: 2351, count: bars }] : [] },
+      skills: Array.from({ length: 21 }, (_, index) => ({ index, rawExperience: 0, xp: 0, level: index === 13 ? smithing : 1 })) });
+    expect(() => seg.checkSaves!(save(1, 0), save(15, 2), '')).not.toThrow();
+    expect(() => seg.checkSaves!(save(1, 0), save(14, 2), '')).toThrow(/Smithing 14 with 2 iron bars/);
+    expect(() => seg.checkSaves!(save(1, 0), save(15, 1), '')).toThrow(/Smithing 15 with 1 iron bars/);
+    expect(seg.script).toBe('scripts/route/smith-unlock.ts');
   });
 
   test('retry-safe-stop runs a worker again only after a stop it lived through', () => {

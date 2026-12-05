@@ -14,6 +14,7 @@ import {
     BUCKET,
     BURN_SOURCES,
     CLUSTER,
+    COMBINE_CHOICE,
     COMBINE_SOURCES,
     COW,
     FIRE_TICKS,
@@ -185,11 +186,15 @@ async function stepCombine(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
     const before = held(g.id);
     await s.direct({ type: 'useItemOnItem', sourceSlot: ia.slot, targetSlot: ib.slot, reason: 'SDK' });
     // A recipe that opens a message box first (the doogle leaves on the sardine, quest_fluffs.rs2 opheldu) hands the
-    // item over only once the box is continued; the dyes hand theirs over at once.
+    // item over only once the box is continued; the dyes hand theirs over at once. A recipe with a menu (the four doughs)
+    // takes its own option.
+    const choice = COMBINE_CHOICE[g.id];
     for (let t = 0; t < 12 && held(g.id) <= before; t++) {
         await waitTicks(s, 1);
         const dlg: any = s.sdk.getDialog();
-        if (dlg?.isOpen && !dlg.isWaiting) await s.sdk.sendClickDialog(0);
+        const option = choice ? (dlg?.options ?? []).find((o: any) => choice.test(o.text)) : undefined;
+        if (dlg?.isOpen && option) await s.sdk.sendClickDialog(option.index);
+        else if (dlg?.isOpen && !dlg.isWaiting) await s.sdk.sendClickDialog(0);
     }
     return 'wait';
 }

@@ -85,6 +85,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:fletch-shafts-draynor with FLETCH_TARGET=10',
     },
     'dorics-quest': { steps: [sweep('doric', "Doric's Quest")], evidence: 'route ironman-strict 04-doric' },
+    // Not skipped at Smithing 15: the step also smelts the two iron bars that knights-sword takes from the bank.
+    'smith-15-unlock': { steps: [{ text: 'scripts/route/smith-unlock.ts' }], evidence: 'route ironman-board-order smith-15-unlock' },
     'knights-sword': { steps: [sweep('squire', "The Knight's Sword")], evidence: 'extra:sweep-squire-bank' },
     'witchs-house': { steps: [sweep('ball', "Witch's House")], evidence: 'extra:sweep-ball-resume-s1' },
     'tourist-trap': { steps: [sweep('desertrescue', 'The Tourist Trap')], evidence: 'haggis-boards.json quests-long Tourist Trap' },

@@ -231,13 +231,30 @@
       "coins": { "cost": 100, "gain": 10085, "source": "server quest scripts inv_add(inv, coins, N): quest_hazeelcult 2,000 + 5, quest_sheepherder 3,100 (Dr Orbon's 100-coin fee first), quest_hunt 30 + 450, quest_murder 2,000, quest_blackknight 2,500" }
     },
     {
+      "id": "smith-15-unlock",
+      "label": "Smithing 15 + Two Iron Bars (The Knight's Sword Gate)",
+      "guideOrder": 17.9,
+      "kind": "prep",
+      "place": "falador",
+      "qp": 0,
+      "minLevel": { "mining": 15 },
+      "train": {
+        "skill": "smithing",
+        "toLevel": 15,
+        "xpPerTick": { "floor": 25, "realistic": 14, "evidence": "ESTIMATE", "source": "12 bronze bars at 155 XP each (smelting.struct smelting_bronze_bar productexp 62, 25x): a copper and a tin ore mined at Mining 15+ and one 5-tick smelt a bar, 6-11 ticks a bar" }
+      },
+      "setupTicks": { "floor": 200, "realistic": 450, "evidence": "ESTIMATE", "source": "the bank stop, the walks between the mine and the furnace, and two iron bars for Thurgo: no shop sells them and an iron smelt fails half the time (smelting.rs2 randominc(1)), so 4-8 iron ores" },
+      "evidence": "ESTIMATE",
+      "source": "The Knight's Sword needs two iron bars (quest_squire.rs2). A strict account smelts them, and an iron bar needs Smithing 15 (smelting.struct smelting_iron_bar levelrequired 15)"
+    },
+    {
       "id": "knights-sword",
       "label": "The Knight's Sword",
       "guideOrder": 18,
       "kind": "quest",
       "place": "falador",
       "qp": 1,
-      "minLevel": { "mining": 10 },
+      "minLevel": { "mining": 10, "cooking": 10, "smithing": 15 },
       "requires": ["dorics-quest"],
       "xp": { "smithing": 318125 },
       "lump": true,
