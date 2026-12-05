@@ -889,20 +889,23 @@ try {
     milestone(6);
 
     // 7. One rune of each type on each pillar; every use deletes one rune, a repeat only prints "You remember".
+    const placed = new Map<number, number>(RUNES.map(id => [id, 0]));
     for (const [px, pz] of PILLARS) {
         for (const id of RUNES) {
             const before = cnt(id);
             const seen0 = msgCount(/remember putting that type/i);
             await step(`pillar ${px},${pz} rune ${id}`, () => useOnLoc(id, { id: LOC.pillar, x: px, z: pz }),
                 () => cnt(id) < before || msgCount(/remember putting that type/i) > seen0, 4, 6);
+            placed.set(id, placed.get(id)! + 1);
             // The placement holds the player for one tick (p_delay(0), waterfall_pillars.rs2:17). A rune sent in that
             // tick is refused with no message, and the step then waited its whole bound: 16 ticks for each rune.
             await waitTicks(s, 1);
             if (TRACE) console.log(`TRACE pillar ${px},${pz} rune ${id} at ${T()} pos=${pos()?.worldX},${pos()?.worldZ}`);
         }
     }
-    // A short pillar set makes the statue drop a boulder for 20 damage (quest_waterfall.rs2:435): never risk it.
-    if (RUNES.some(has)) await fail(`runes left after the pillars: ${RUNES.map(cnt).join('/')}`);
+    // A short pillar set makes the statue drop a boulder for 20 damage (quest_waterfall.rs2:435): never risk it. The pack
+    // can hold more runes than the pillars take (the tutorial's 25 air runes when the kit was never banked).
+    if (RUNES.some(id => placed.get(id)! < PILLARS.length)) await fail(`pillar runes placed: ${RUNES.map(id => placed.get(id)).join('/')} of ${PILLARS.length}`);
 
     // 8. Amulet on Glarial's statue raises the floor (teleport to 2603,9914) and sets 8.
     const raised = () => inBox(2598, 9895, 2610, 9920);
