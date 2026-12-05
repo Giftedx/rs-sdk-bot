@@ -300,13 +300,12 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:ironman-mm-demon', script: 'scripts/aio-quester.ts', preset: 'quest_mm_s130', scriptArgs: ['mm', 'MM_FROM=130'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_mm_s130!, skills: IRONMAN_MM_SKILLS, equipment: [{ id: 1277, count: 1, slot: 3 }], inventory: [{ id: 4035, count: 1 }, { id: 4031, count: 1 }] },
       pass: (s: string) => ok(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) && /^NOTE battle zone left on foot /m.test(s) },
+    // The whole quest from preset quest_mm's start at that state: the gold bar, the ball of wool and 9,000 coins for the
+    // Gnome Waiter's battas and crunchies; no runes, no prayer potions, no food, no antipoison.
     { key: 'extra:ironman-mm-direct', script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['mm'], timeoutMs: 900_000,
-      presetConfig: { ...PRESETS.quest_mm!, skills: IRONMAN_MM_SKILLS, equipment: [{ id: 1277, count: 1, slot: 3 }], inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }] },
-      pass: (s: string) => ok(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
-    { key: 'extra:ironman-mm-direct-fed', script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['mm'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_mm!, skills: IRONMAN_MM_SKILLS, equipment: [{ id: 1277, count: 1, slot: 3 }],
-        inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, ...Array.from({ length: 20 }, () => ({ id: 385, count: 1 }))] },
-      pass: (s: string) => ok(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
+        inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 995, count: 9000 }] },
+      pass: (s: string) => ok(s) && /^NOTE meals bought [1-9]/m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
     { key: 'extra:biohazard-step7-kilron', script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', scriptArgs: ['biohazard'],
       pass: s => ok(s) && /^QUEST_EXIT \{"label":"kilron ladder","at":\{"x":25(59|6\d)/m.test(s) && !/^QUEST_TELEPORT \{[^\n]*ardougne teleport 1/m.test(s),
       timeoutMs: 600_000,

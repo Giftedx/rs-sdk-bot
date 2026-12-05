@@ -25,6 +25,11 @@ const ITEM = {
     talisman: 4023, greegree: 4031, backpackMonkey: 4033, sigil: 4035, goldBar: 2357, wool: 1759, bones: 3183,
     banana: 1963, prayerPot: [2434, 139, 141, 143], food: 385,
 };
+// The meals the eaters take: sharks, then the gnome battas (10-11 HP) and crunchies (7-8 HP) that the Gnome Waiter sells
+// in the Grand Tree (consume_normal.dbrow heal_7, heal_8, heal_10, heal_11; gnome.inv [giannerestaurant]).
+const BATTAS = [2219, 2221, 2223, 2225, 2227], CRUNCHIES = [2237, 2239, 2241, 2243];
+const MEALS = [ITEM.food, ...BATTAS, ...CRUNCHIES];
+const WAITER = { x: 2449, z: 3502 };                   // gnome_waiter 2448,3503 and 2450,3503, Grand Tree l1
 const NARNODE = { x: 2466, z: 3497 };                  // grandtree_narnode, Grand Tree l0
 const TREE_LADDER = { x: 2466, z: 3495 };              // l0 ladder, l1 laddermiddle, l2 grandtree_laddermiddle, l3 top
 const PILOT = { x: 2464, z: 3501 };                    // l3 gnomepilot (^ta_quir_priw 3_38_54_33_45)
@@ -70,21 +75,22 @@ const q = await openQuest({
     stop: opts.stop,
     cap: opts.cap ?? Number(process.env.MM_CAP ?? 9000),
     eatAt: opts.eatAt ?? 0,
-    food: opts.food ?? [ITEM.food],
+    food: opts.food ?? MEALS,
     burst: opts.burst ?? true,
     keepAlive: opts.keepAlive,
 });
 const tickOffs: (() => void)[] = [];
 const addTick = (cb: () => void): (() => void) => { const u = q.s.onTick(cb); tickOffs.push(u); return u; };
 try {
+    const meals = (): number => MEALS.reduce((n, id) => n + q.cnt(id), 0);
     let eatCool = 0, sharks = -1;
     addTick(() => {
-        if (sharks >= 0 && q.cnt(ITEM.food) < sharks) q.stats.eats++;
+        if (sharks >= 0 && meals() < sharks) q.stats.eats++;
         sharks = -1;
         if (eatCool > 0) { eatCool--; return; }
-        const c = selectQuestFood(q.st(), { food: [ITEM.food], eatAt: 22 });
+        const c = selectQuestFood(q.st(), { food: MEALS, eatAt: 22 });
         if (!c) return;
-        eatCool = 2; sharks = q.cnt(ITEM.food);
+        eatCool = 2; sharks = meals();
         void q.s.direct({ type: 'useInventoryItem', slot: c.item.slot, optionIndex: c.opIndex, reason: 'SDK' });
     });
     // STATUS every 100 ticks: HP, prayer points, the active prayer, potions and sharks left.
@@ -92,7 +98,7 @@ try {
         if (q.T() % 100 !== 0) return;
         const act = (q.st()?.prayers?.activePrayers ?? []).map((a: boolean, i: number) => a ? i : -1).filter((i: number) => i >= 0).join('+');
         const pots = [2434, 139, 141, 143].reduce((n, id, k) => n + q.cnt(id) * (4 - k), 0);
-        console.log(`STATUS t=${q.T()} hp=${q.hp()} pray=${q.st()?.prayers?.prayerPoints} on=${act || '-'} doses=${pots} sharks=${q.cnt(385)} free=${28 - (q.inv()?.length ?? 0)}`);
+        console.log(`STATUS t=${q.T()} hp=${q.hp()} pray=${q.st()?.prayers?.prayerPoints} on=${act || '-'} doses=${pots} meals=${meals()} free=${28 - (q.inv()?.length ?? 0)}`);
     });
     // HIT lines: each HP drop with the NPCs within 3 tiles, so the damage source on the atoll is in the log.
     let hp0 = q.hp();
@@ -344,6 +350,40 @@ try {
         if (!q.has(ITEM.bones)) await q.fail('monkey bones');
     };
 
+    // A pack with fewer than MEAL_TARGET meals buys battas, then crunchies, from the Gnome Waiter on the way to Daero
+    // (Gianne's Restaurant: 3 of each, at 2.5 times the obj cost, 300 a batta and 212 crunchies, gnome.npc
+    // shop_buy_multiplier 250). The atoll took 14 sharks at Hitpoints 37 with no antipoison and no prayer potion
+    // (practice, extra:ironman-mm-direct-fed seed 7). MEAL_SPARE_SLOTS stay free for the quest's items.
+    const MEAL_TARGET = 20, MEAL_SPARE_SLOTS = 6;
+    const buyMeals = async (): Promise<void> => {
+        const want = MEAL_TARGET - meals();
+        if (want <= 0 || q.cnt(995) < 212) return;
+        await walk('to the gnome waiter', [{ x: WAITER.x, z: WAITER.z, tol: 2 }]);
+        const o = await q.s.bot.openShop(/^gnome waiter$/i);
+        if (!o.success) { console.log(`WARN gnome waiter shop: ${o.message}`); return; }
+        const coins0 = q.cnt(995), meals0 = meals();
+        let free = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS, money = coins0, left = want, sent = 0;
+        const shelf: any[] = q.st()?.shop?.shopItems ?? [];
+        for (const ids of [BATTAS, CRUNCHIES]) {
+            for (const item of shelf) {
+                if (!ids.includes(item.id) || item.count <= 0) continue;
+                // The price rises with each one bought (shop_delta 10), so a margin of 10%.
+                let n = Math.min(item.count, free, left, Math.floor(money / Math.max(1, Math.ceil(item.buyPrice * 1.1))));
+                if (n <= 0) continue;
+                free -= n; left -= n; money -= n * Math.ceil(item.buyPrice * 1.1);
+                while (n > 0) {
+                    const chunk = n >= 5 ? 5 : 1;
+                    await q.s.direct({ type: 'shopBuy', slot: item.slot, amount: chunk, reason: 'SDK' });
+                    n -= chunk;
+                    if (++sent % 5 === 0) await q.waitTicks(1);
+                }
+            }
+        }
+        await q.waitTicks(1);
+        await q.s.direct({ type: 'closeShop', reason: 'SDK' });
+        console.log(`NOTE meals bought ${meals() - meals0} for ${coins0 - q.cnt(995)} coins (meals=${meals()})`);
+    };
+
     // 10. Narnode: "Yes" to "Start Monkey Madness?" (mm_narnode.rs2:70-137): inv_add(seal) runs before L132 objbox + ch1.
     if (FROM < 10) {
         await talkChoose('narnode start', /^king narnode/i, pick(/^yes$/i), () => q.has(ITEM.seal), 80, NARNODE);
@@ -394,6 +434,7 @@ try {
     // blindfold to the hangar; Daero introduces Waydar (%mm_daero 5, started_reinit).
     if (FROM < 40) {
         await treeTo(1);
+        await buyMeals();
         // A topic counts as opened when its submenu is seen (mm_daero.rs2:135-145 set the bit on entry).
         const seen = new Set<string>();
         const daeroMenu = (opts: string[]): number => {
@@ -1059,9 +1100,10 @@ try {
         await ms(100);
     }
     const topUp = async (min: number): Promise<void> => {
-        for (let i = 0; i < 4 && q.hp() < min && q.has(ITEM.food); i++) {
+        for (let i = 0; i < 4 && q.hp() < min && meals() > 0; i++) {
             const h0 = q.hp();
-            await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.food)!, optionIndex: 1, reason: 'SDK' });
+            const id = MEALS.find(m => q.has(m))!;
+            await q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 1, reason: 'SDK' });
             await q.waitUntil(() => q.hp() > h0, 3);
             q.stats.eats++;
         }
