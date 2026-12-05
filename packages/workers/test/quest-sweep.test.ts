@@ -2368,7 +2368,7 @@ test('rune swaps only for the fire-spell quests', async () => {
  const {FIRE_QUESTS}=await import('../src/quest/sweep');
  const {readdirSync,readFileSync}=await import('node:fs');
  // A fire quest's script picks melee or a cast by the pack's runes: quest-lib fireBlow, or fireCast itself (quest-mm.ts).
- const users=readdirSync(new URL('../../../scripts/generated',import.meta.url)).filter(f=>/^quest-.*\.ts$/.test(f)&&/q\.fireBlow\(|\bfireCast\(/.test(readFileSync(new URL(`../../../scripts/generated/${f}`,import.meta.url),'utf8'))).map(f=>f.replace(/^quest-|\.ts$/g,'')).sort();
+ const users=readdirSync(new URL('../../../scripts/generated',import.meta.url)).filter(f=>/^quest-.*\.ts$/.test(f)&&f!=='quest-lib.ts'&&/q\.fireBlow\(|\bfireCast\(/.test(readFileSync(new URL(`../../../scripts/generated/${f}`,import.meta.url),'utf8'))).map(f=>f.replace(/^quest-|\.ts$/g,'')).sort();
  expect([...FIRE_QUESTS].sort()).toEqual(users);
  expect(FIRE_QUESTS.has('magearena')).toBe(false);
 });
@@ -2398,6 +2398,20 @@ test('a melee fire quest packs no cast runes and wears the best melee weapon own
  const plan=wornKitPlan('tree',fireQuestPack('tree',base,strict),[],[{id:1277,count:1}],[],questWornKit('tree',true,1277));
  expect(plan.need.get(1277)).toBe(1);
  expect(plan.need.has(1387)).toBe(false);
+});
+
+test('Monkey Madness is melee at Strength 83 whatever the Magic level, with coins for the gnome food and no blood runes', async () => {
+ const {fireQuestPack,fireQuestMelee,FIRE_MELEE_COINS}=await import('../src/quest/sweep');
+ // The strict schedule reaches the row at Strength 83 and Magic 87 (Watch Tower first); the Haggis route at Strength 1, Magic 99.
+ const strict=(k:string)=>({Attack:99,Strength:83,Magic:87,Prayer:47} as Record<string,number>)[k]??1;
+ const haggis=(k:string)=>({Attack:99,Magic:99,Prayer:43} as Record<string,number>)[k]??1;
+ expect(fireQuestMelee('mm',strict)).toBe(true);
+ expect(fireQuestMelee('mm',haggis)).toBe(false);
+ // Strength 83 alone does not make another fire quest melee at a higher Magic level.
+ expect(fireQuestMelee('tree',strict)).toBe(false);
+ const base=new Map([[565,200],[2357,1],[1759,1]]);
+ expect([...fireQuestPack('mm',base,strict)]).toEqual([[2357,1],[1759,1],[995,FIRE_MELEE_COINS.mm!]]);
+ expect(fireQuestPack('mm',base,haggis).get(565)).toBe(200);
 });
 
 test('a melee fire quest at Prayer 47 needs no prayer potion; a cast one keeps the spell budget', async () => {

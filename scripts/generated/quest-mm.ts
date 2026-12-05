@@ -1,6 +1,8 @@
 // Monkey Madness from preset quest_mm (beside King Narnode, Grand Tree ground floor), at the planner's state for the
 // rival-mm row: The Grand Tree (varp 150 = 160) and Tree Gnome Village (varp 111 = 9) complete, Attack 99, Magic 99,
-// Prayer 43, Strength, Defence 1. Research and stage list: research/quest-plan.md section 1h.
+// Prayer 43, Strength, Defence 1. Research and stage list: research/quest-plan.md section 1h. A pack with no fire runes
+// (a strict Ironman: other bot farms empty the rune shops) fights in melee (kiteDemon), buys gnome food (buyMeals) and
+// leaves the battle by Zooknock, Lumdo and Waydar (battleOnFoot).
 // Stages (MM_FROM=<n> starts later, from a debug preset with the quest varps set):
 //   10 Narnode starts the quest (%mm_main 1, the royal seal)       20 glider to Gandius, shipyard gate, Caranock
 //   30 glider back, Narnode's orders                               40 Daero (three topics, Leave), the hangar, Waydar
@@ -647,17 +649,25 @@ try {
     // NPC (huntmode aa_aggressive_melee in quest_mm.npc) is within 2 tiles, Protect from Missiles when an archer is in
     // its hunt range (ravine 15, posted and monkey archers 6), else off after 3 quiet ticks (the drain is 1 point per
     // 5 ticks for each). A monkey (greegree) needs none (mm_archer.rs2:24, aa_monkey_guard.rs2:27).
-    // The overhead prayer goes off and on in one tick every 4 ticks while it is on: the drain timer starts again at 5
-    // ticks (prayer.rs2:30-33, 41-43) and never fires, so the prayer costs no points and the atoll needs no prayer
-    // potion (at Prayer 47 with no flick a practice run reached 1 point by stage 110, hosted run 47454881143 seed 9).
+    // On the atoll a protect prayer that is on goes off and on in one tick every 3 ticks: the drain timer starts again at
+    // 5 ticks (prayer.rs2:30-33, 41-43; it runs on while any prayer is on, so a switch from one protect prayer to another
+    // does not restart it) and never fires, so the prayer costs no points between talks. With no flick a hosted run
+    // reached 1 point by stage 110 at Prayer 47 (47454881143 seed 9). Never inside a talk, a choice or an interface: a
+    // prayer click closes it (hosted run 47455562658: Zooknock's talk and the hole crate failed in 4 of 6 runs).
     let want: number | 'auto' | null = null;
-    let quiet = 0, lastFlick = -99, flicksAtoll = 0;
-    const flick = (i: number): void => {
-        if (q.T() - lastFlick < 4 || !prayOn(i)) return;
+    let quiet = 0, lastFlick = -99, flicksAtoll = 0, wasOn = false;
+    const PROTECT = [12, 13, 14];
+    const offFlick = addTick(() => {
+        const on = PROTECT.find(i => prayOn(i));
+        if (on === undefined) { wasOn = false; return; }
+        if (!wasOn) { wasOn = true; lastFlick = q.T() - 1; }   // the activation ran in the tick just seen
+        // Every 3 ticks: at 4, a click that ran one tick late let the timer fire (practice seed 8: 23 points by stage 107).
+        if (q.T() - lastFlick < 3 || pts() <= 0 || q.dialogOpen() || q.st()?.interface?.isOpen || q.st()?.modalOpen) return;
         lastFlick = q.T(); flicksAtoll++;
-        void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
-        void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
-    };
+        if (process.env.MM_KITE_LOG) console.log(`FLICK t=${q.T()} prayer=${on} points=${pts()}`);
+        void q.s.direct({ type: 'togglePrayer', prayerIndex: on, reason: 'SDK' });
+        void q.s.direct({ type: 'togglePrayer', prayerIndex: on, reason: 'SDK' });
+    });
     const offWant = addTick(() => {
         if (want === null || pts() <= 0) return;
         let w: number | null = typeof want === 'number' ? want : null;
@@ -675,7 +685,7 @@ try {
         }
         if (w !== null) {
             quiet = 0;
-            if (!prayOn(w)) { lastFlick = q.T(); void q.s.direct({ type: 'togglePrayer', prayerIndex: w, reason: 'SDK' }); } else flick(w);
+            if (!prayOn(w)) void q.s.direct({ type: 'togglePrayer', prayerIndex: w, reason: 'SDK' });
             return;
         }
         if (++quiet >= 3) for (const i of [PFM, PFMISS]) if (prayOn(i)) { void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' }); break; }
@@ -1629,7 +1639,7 @@ try {
     }
 
     // The atoll helpers stop here: the battle keeps its own prayer and potions.
-    want = null; offWant(); offPot();
+    want = null; offWant(); offPot(); offFlick();
     q.planLowHp(false);
     console.log(`NOTE atoll done antipoisons=${antipoisons} potions=${potionsAtoll} pestCasts=${pestCasts} rejails=${rejails} flicks=${flicksAtoll} prayer=${pts()} meals=${meals()}`);
     // 140. Wear the sigil (OPHELD2, mm_demon.rs2:1-5; timer 10, then the battle zone 1_42_143, a corner by player count,
