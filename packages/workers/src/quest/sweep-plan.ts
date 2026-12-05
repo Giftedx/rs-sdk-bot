@@ -358,8 +358,10 @@ export const prayerPotionDemand = (quest: string, prayer: number): number => {
 // The hitpoints that a quest script's own fight costs a live account (the presets are all 99 in rune armour and carry
 // 0 to 2 meals): Biohazard's sick mourner took 54 from a 31-hitpoint account in melee, the Paterdomus Temple guardian
 // killed an 18-hitpoint account. The sweep stages the meals that cover the cost beyond half the base hitpoints, and
-// fails at the bank when the bank and the pack hold fewer.
-export const QUEST_FIGHT_DAMAGE: Record<string, number> = { biohazard: 80, priestperil: 60 };
+// fails at the bank when the bank and the pack hold fewer. Dragon Slayer: Elvarg's breath gets past the anti-dragon shield
+// (10 at most, elvarg.rs2 elvarg_max_hit) and the maze's Melzar casts; a strict Hitpoints-99 account with no food took
+// 55 at seed 9 and died at seeds 7 and 8 after 101 (hosted run 47518800157).
+export const QUEST_FIGHT_DAMAGE: Record<string, number> = { biohazard: 80, priestperil: 60, dragon: 130 };
 export const MEAL_HEAL = 12;
 export const LOBSTER = 379;
 export const fightMeals = (quest: string, maxHp: number): number => {

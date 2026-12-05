@@ -2701,6 +2701,7 @@ test('a quest fight stages meals for the live account hitpoints, not the all-99 
  expect(fightMeals('biohazard',31)).toBe(6);
  expect(fightMeals('priestperil',18)).toBe(5);
  expect(fightMeals('imp',10)).toBe(0);
+ expect(fightMeals('dragon',99)).toBe(7);
  const food=withFightMeals(new Map([[379,2],[563,4],[555,4]]),'biohazard',31);
  expect(food.get(379)).toBe(6);
  expect(food.get(563)).toBe(4);

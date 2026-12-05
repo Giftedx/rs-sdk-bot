@@ -217,7 +217,8 @@ export const THIEVE_KNIGHTS_SEGMENT: RouteSegment = {
 
 // The strict solo route in the order of `bun packages/planner/src/ironman-cli.ts --mode=realistic --order` (the
 // 21-board plan), one segment for each plan row, as far as solo workers exist. Each segment id is the planner row id,
-// except monkey-madness-wool and dragon-slayer-nails, the setups of the monkey-madness and dragon-slayer rows.
+// except monkey-madness-wool, dragon-slayer-nails and dragon-slayer-food, the setups of the monkey-madness and
+// dragon-slayer rows.
 // Its sweeps buy nothing from the empty shelves above.
 const IRONMAN_BOARD_ORDER: Route = {
   name: 'ironman-board-order',
@@ -256,8 +257,8 @@ const IRONMAN_BOARD_ORDER: Route = {
     // The pie is baked from Wydin's flour and redberries, the palace kitchen's pie dish, sink and range; the two iron bars
     // are in the bank from smith-15-unlock.
     { ...strictSweep('squire'), id: 'knights-sword', goal: "The Knight's Sword complete with a pie baked and iron bars smelted solo: Smithing 83" },
-    // Dragon Slayer's 12 steel nails (no strict source): 6 steel bars from iron ore and coal west of Falador, smithed on
-    // Doric's anvil on the way to Taverley, once Smithing is above 34.
+    // Dragon Slayer's 12 steel nails (no strict source): 6 steel bars from iron ore and coal in the dwarven mine under
+    // Falador, smithed on Doric's anvil, once Smithing is above 34.
     {
       id: 'dragon-slayer-nails', script: 'scripts/route/steel-nails.ts', args: ['12'],
       pass: s => /^RESULT ok steel-nails/m.test(s), timeoutMs: 1_200_000, goal: '12 steel nails for the Dragon Slayer ship',
@@ -283,6 +284,12 @@ const IRONMAN_BOARD_ORDER: Route = {
     },
     { ...strictSweep('merlin', 1_500_000), id: 'merlins-crystal', goal: "Merlin's Crystal complete solo: Excalibur for Holy Grail" },
     { ...strictSweep('grail', 1_500_000), id: 'holy-grail', goal: 'Holy Grail complete solo: Prayer and Defence' },
+    // Elvarg's breath gets past the anti-dragon shield and no shop counts: 8 cakes from the Ardougne baker's stalls are
+    // the fight's meals (QUEST_FIGHT_DAMAGE dragon).
+    {
+      id: 'dragon-slayer-food', script: 'scripts/route/stall-cakes.ts', args: ['8'],
+      pass: s => /^RESULT ok stall-cakes/m.test(s), timeoutMs: 900_000, goal: 'Eight cakes for the Elvarg fight',
+    },
     { ...strictSweep('dragon', 2_400_000), id: 'dragon-slayer', goal: 'Dragon Slayer complete solo: rune platebody and Strength and Defence' },
   ],
 };
