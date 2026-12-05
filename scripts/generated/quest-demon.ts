@@ -167,7 +167,11 @@ try {
         for (const k of ['magic', 'melee'] as const) if (on(k)) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT[k], reason: 'SDK' });
     };
     // This account's slot, not any player's: another player's fight with a wizard must not divert the quest.
-    const targetsMe = (n: any) => n.targetIndex === 32768 + ((q.s.client as any)?.selfSlot ?? -32769);
+    // The SDK state's player index (packages/core/src/bot/settle.ts reads it the same way); with none, any player.
+    const targetsMe = (n: any) => {
+        const self = (q.st()?.player as any)?.index;
+        return typeof self === 'number' && self >= 0 ? n.targetIndex === 32768 + self : n.targetIndex >= 32768;
+    };
     const foe = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => !/^delrith$/i.test(n.name ?? '') && targetsMe(n) && n.distance <= 8
         && n.reachable !== false && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)));
     let refused = q.msgCount(/already under attack/i);
