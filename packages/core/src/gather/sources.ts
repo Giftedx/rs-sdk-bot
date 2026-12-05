@@ -4,7 +4,7 @@ import { wildernessLevel } from '../prayer-guard';
 
 export type Item = { id: number; count: number };
 export type Tile = { x: number; z: number; level: number };
-export type Gather = { id: number; count: number; how: 'spawn' | 'milk' | 'loc' | 'kill' | 'pick' | 'npc' | 'combine' | 'use' | 'mine' | 'burn' | 'chop'; kit?: 'ranged' | 'magic' };
+export type Gather = { id: number; count: number; how: 'spawn' | 'milk' | 'loc' | 'kill' | 'pick' | 'npc' | 'combine' | 'use' | 'mine' | 'burn'; kit?: 'ranged' | 'magic' };
 export type NpcSource = { npc: number; name: string; tile: Tile; needs: Item[]; coins: number; yields: number; choices: RegExp[] };
 
 export const count = (rows: readonly Item[], id: number) => rows.filter(r => r.id === id).reduce((n, r) => n + r.count, 0);
@@ -77,15 +77,6 @@ export const MINE_SOURCES: Record<number, { name: string; locs: number[]; level:
 // item `uses` are gathered first; the tinderbox is the plan's tool.
 export const TINDERBOX = 590, LOGS = 1511, FIRE_TICKS = 200;
 export const BURN_SOURCES: Record<number, { name: string; logs: number; uses?: number }> = { 592: { name: 'ashes', logs: LOGS }, 2146: { name: 'burnt meat', logs: LOGS, uses: 2142 } };
-// Trees an axe chops for an item: the locs of skill_woodcutting/configs/trees.dbrow normal_tree_table. A normal tree
-// gives one log and falls (woodcut.rs2 get_logs: deplete chance 0 for a respawn rate of 0), so each log is the next
-// tree in sight. A bronze axe at Woodcutting 1 passes 65 of 256 rolls (successchance 64,200), one roll each 4 ticks:
-// about 16 ticks a log. The 2004 server asks no Woodcutting level for any axe (woodcutting_axe_checker), so `AXES`
-// is best first.
-export const AXES = [1359, 1357, 1355, 1361, 1353, 1349, 1351];
-export const CHOP_SOURCES: Record<number, { name: string; locs: number[]; level: number }> = {
-    [LOGS]: { name: 'tree', level: 1, locs: [1276, 1277, 1278, 1279, 1280, 1282, 1283, 1284, 1285, 1286, 1289, 1290, 1291, 1315, 1316, 1318, 1319, 1330, 1331, 1332, 1365, 1383] },
-};
 
 // An item taken from a loc by using items on it in turn, each use consumed: a bucket of wax from a Catherby beehive
 // (area_seers/scripts/bees.rs2: insect repellent clears the bees, then an empty bucket takes the wax; a bucket on a

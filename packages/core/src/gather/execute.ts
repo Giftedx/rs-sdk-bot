@@ -10,11 +10,9 @@ import { resolveInterfaceOption, resolveSkillDialogProduct } from '../../../../v
 import { castsPerKill, killAttempts, magicKit, sharedDrops, type MagicKit } from './combat';
 import {
     ARROWS,
-    AXES,
     BOWS,
     BUCKET,
     BURN_SOURCES,
-    CHOP_SOURCES,
     CLUSTER,
     COMBINE_CHOICE,
     COMBINE_SOURCES,
@@ -52,7 +50,7 @@ type GatherCtx = {
 };
 
 function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): Tile[] {
-    if (g.how === 'combine' || g.how === 'burn' || g.how === 'chop') return [here];
+    if (g.how === 'combine' || g.how === 'burn') return [here];
     return openTiles(
         g.how === 'milk' ? nearest(cows(), here)
             : g.how === 'loc' ? [LOC_SOURCES[g.id]!.tile]
@@ -88,23 +86,6 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pr
     await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 30 });
     console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id) })}`);
     return 'wait';
-}
-
-// One log a tree: the nearest standing tree in sight is chopped until the log comes or the tree falls.
-async function stepChop(ctx: GatherCtx, g: Gather, before: number): Promise<StepOutcome> {
-    const { s, st, held } = ctx;
-    const src = CHOP_SOURCES[g.id]!, inv = st()?.inventory ?? [];
-    if (!AXES.some(id => inv.some((i: any) => i.id === id) || s.sdk.getEquipment().some((i: any) => i.id === id))) {
-        return { error: `${src.name} needs an axe in the pack` };
-    }
-    const chop = (l: any) => src.locs.includes(l.id) && (l.optionsWithIndex ?? []).some((o: any) => /^chop/i.test(o.text));
-    const tree = (st()?.nearbyLocs ?? []).filter(chop).sort((a: any, b: any) => a.distance - b.distance)[0];
-    if (!tree) return 'break';
-    const standing = () => (st()?.nearbyLocs ?? []).some((l: any) => l.x === tree.x && l.z === tree.z && chop(l));
-    await s.bot.interactLoc(tree, /^chop/i);
-    await waitUntil(s, () => held(g.id) > before || !standing(), { timeoutTicks: 60 });
-    console.log(`QUEST_SWEEP_CHOP ${JSON.stringify({ item: g.id, tree: { x: tree.x, z: tree.z }, held: held(g.id), target: ctx.targets.get(g.id) })}`);
-    return held(g.id) > before ? 'continue' : 'wait';
 }
 
 async function stepBurn(ctx: GatherCtx, g: Gather, before: number): Promise<StepOutcome> {
@@ -483,7 +464,6 @@ export async function gatherItems(
                 const outcome: StepOutcome =
                     g.how === 'mine' ? await stepMine(ctx, g, at, before)
                         : g.how === 'burn' ? await stepBurn(ctx, g, before)
-                        : g.how === 'chop' ? await stepChop(ctx, g, before)
                         : g.how === 'use' ? await stepUse(ctx, g, at, before)
                         : g.how === 'combine' ? await stepCombine(ctx, g)
                         : g.how === 'pick' ? await stepPick(ctx, g)
