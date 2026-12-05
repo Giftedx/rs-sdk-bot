@@ -1316,6 +1316,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       ...skiller('magic', 'npc', 'fresh_lumbridge', [spell, '81', '60', '1500', 'HP_FLOOR=50', 'TARGET_WAIT=120'], { presetConfig: { position: { x: 2663, z: 3347, level: 0 }, skills: { Magic: magic, Hitpoints: 99 },
         equipment: [{ id: staff, count: 1, slot: 3 }], inventory: [{ id: 562, count: 70 }, { id: 556, count: air }] } }),
       key: `extra:magic-bolt-cows-${tag}`, timeoutMs: 900_000 })),
+    // Splash-superheat: a splashed Curse sets %action_delay and no p_delay (player_magic.rs2:188), Superheat only
+    // p_delay(1) (superheat.rs2:67), so one Superheat fits in each 5-tick Curse cycle. The iron set, staff of earth and
+    // vambraces of magic-curse-99 make every Curse splash. The magic-npc worker skips a cow over the fence (reachable
+    // false), so both cases stand in the field. `-alone` is the matched control: the same pack and gear, no Superheat.
+    // Magic and Smithing 85 keep level-up dialogs to one or two: each dialog blocks the next Curse until it is closed.
+    ...([['superheat', ['COMBO_ALCH=superheat:iron']], ['alone', []]] as const).map(([tag, combo]) => ({
+      ...skiller('magic', 'npc', 'fresh_lumbridge', ['curse', '81', '23', '600', 'HP_FLOOR=50', 'TARGET_WAIT=60', ...combo], { presetConfig: { position: { x: 2663, z: 3347, level: 0 }, skills: { Magic: 85, Smithing: 85, Hitpoints: 99, Defence: 10, Ranged: 50 },
+        equipment: [{ id: 1385, count: 1, slot: 3 }, { id: 2487, count: 1, slot: 9 }, { id: 1153, count: 1, slot: 0 }, { id: 1115, count: 1, slot: 4 }, { id: 1191, count: 1, slot: 5 }, { id: 1067, count: 1, slot: 7 }],
+        inventory: [{ id: 559, count: 23 }, { id: 555, count: 46 }, { id: 561, count: 23 }, { id: 554, count: 92 }, ...Array.from({ length: 23 }, () => ({ id: 440, count: 1 }))] } }),
+      key: `extra:magic-curse-${tag}-cows`, output: /"ticks":(\d+)/, timeoutMs: 600_000,
+      pass: (s: string) => ok(s) && /"casts":23,/.test(s) && (tag === 'alone' || /"combos":23,/.test(s)) })),
     { key: 'extra:thieve-50-pure-hally', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['thieving', 'bootstrap55', 'TARGET=50', 'CAP=2500', 'CLEAN_FOOD=1'], pass: s => ok(s) && / died=false/.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 2654, z: 3304, level: 0 }, skills: { ...levelsBeforeRoute('pure-hally'), Thieving: 1 } } },
     { key: 'extra:agility-68-pure-hally', script: 'scripts/aio-skiller.ts', preset: 'agility_gnome_1', scriptArgs: ['agility', 'order', 'gnome', '68', 'AGI_POTION=0', 'AGI_MAX_TICKS=6000', 'AGI_PROGRESS_TICKS=150', 'AGI_ENTRY_TICKS=400'], pass: ok, timeoutMs: 900_000,
