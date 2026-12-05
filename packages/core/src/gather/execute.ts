@@ -32,7 +32,7 @@ import {
     denseSpawns,
     killSpawns,
     nearest,
-    outsideWilderness,
+    openTiles,
     type Gather,
     type Tile,
 } from './sources';
@@ -48,9 +48,9 @@ type GatherCtx = {
     targets: ReadonlyMap<number, number>;
 };
 
-function gatherSources(g: Gather, here: Tile): Tile[] {
+function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): Tile[] {
     if (g.how === 'combine' || g.how === 'burn') return [here];
-    return outsideWilderness(
+    return openTiles(
         g.how === 'milk' ? nearest(cows(), here)
             : g.how === 'loc' ? [LOC_SOURCES[g.id]!.tile]
             : g.how === 'kill' ? nearest((KILL_SOURCES[g.id]?.chance ?? 1) < 1 ? denseSpawns(killSpawns(g.id)) : killSpawns(g.id), here)
@@ -58,7 +58,8 @@ function gatherSources(g: Gather, here: Tile): Tile[] {
             : g.how === 'npc' ? [NPC_SOURCES[g.id]!.tile]
             : g.how === 'use' ? nearest(USE_SOURCES[g.id]!.tiles, here)
             : g.how === 'mine' ? nearest(MINE_SOURCES[g.id]!.tiles, here)
-            : spawnsByDistance(g.id, here)
+            : spawnsByDistance(g.id, here),
+        skill,
     ).slice(0, 6);
 }
 
@@ -405,6 +406,7 @@ export async function gatherItems(
 ): Promise<string | null> {
     const st = () => s.sdk.getState() as any;
     const held = (id: number) => count((st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count })), id);
+    const skillLevel = (name: string): number => st()?.skills?.find((k: any) => k.name === name)?.baseLevel ?? 1;
     const here = (): Tile => { const p = st()?.player; return { x: p?.worldX ?? 0, z: p?.worldZ ?? 0, level: p?.level ?? 0 }; };
     // Each gather's target is fixed before any runs: a bead taken during another colour's series counts toward its own.
     // Two gathers of one id (an onion asked for and two more for Aggie's dye) add up: each one's target is the start count
@@ -414,7 +416,7 @@ export async function gatherItems(
     const ctx: GatherCtx = { s, st, held, here, walk, gathers, targets };
 
     for (const [i, g] of gathers.entries()) {
-        const target = goals[i]!, sources = gatherSources(g, here());
+        const target = goals[i]!, sources = gatherSources(g, here(), skillLevel);
         // Spawns lie in clusters (three egg spawns within 4 tiles beyond White Wolf Mountain): one with no route rules out
         // the rest of its cluster, so the walk moves on to the next place rather than searching the same ground again.
         const unreachable: Tile[] = [];

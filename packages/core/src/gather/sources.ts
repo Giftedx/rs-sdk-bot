@@ -220,6 +220,21 @@ export const cows = () => cowTiles ??= npcSpawns([COW]);
 // West, for example, lie at 3148,3671 (Wilderness 19).
 export const outsideWilderness = (tiles: readonly Tile[]): Tile[] => tiles.filter(t => wildernessLevel(t.x, t.z) === 0);
 
+// Guilds whose door refuses a player below a skill level. The Fishing Guild door (2611,3394) asks Fishing 68; the
+// lobster pot, harpoon and big net spawns (2605-2608, 3395-3397) lie behind it. The Mining Guild door (loc 2112 at
+// 3046,9756, areas/area_falador/scripts/mining_guild.rs2) and its ladder ask Mining 60; 37 coal rocks lie south of the
+// door. A gather below the level skips these tiles: hosted run 47513251647 walked to the guild lobster pot at Fishing 1
+// and stopped at "Door at (2611, 3394) cant_reach".
+export const SKILL_GATED_AREAS = [
+    { name: 'Fishing Guild', skill: 'Fishing', level: 68, x0: 2584, x1: 2624, z0: 3395, z1: 3446 },
+    { name: 'Mining Guild', skill: 'Mining', level: 60, x0: 3010, x1: 3060, z0: 9720, z1: 9755 },
+] as const;
+export const gateOpen = (skill: (name: string) => number) => (t: Tile) =>
+    !SKILL_GATED_AREAS.some(a => t.x >= a.x0 && t.x <= a.x1 && t.z >= a.z0 && t.z <= a.z1 && skill(a.skill) < a.level);
+// The tiles a gatherer at these skill levels can stand on: outside the Wilderness and outside a guild it cannot enter.
+export const openTiles = (tiles: readonly Tile[], skill: (name: string) => number = () => 99): Tile[] =>
+    outsideWilderness(tiles).filter(gateOpen(skill));
+
 export const nearest = (tiles: readonly Tile[], at: Tile) => {
     const scored: { t: Tile; d: number }[] = [];
     for (let i = 0; i < tiles.length; i++) {
