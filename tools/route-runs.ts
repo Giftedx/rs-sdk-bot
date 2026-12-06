@@ -38,7 +38,8 @@ export function readSeedDir(dir: string, route: string, seed: number, sha: strin
   const reportPath = join(dir, 'report.json');
   const report = existsSync(reportPath) ? JSON.parse(readFileSync(reportPath, 'utf8')) as { ok: boolean; ticks: number | null; rows: { i: number; id: string }[] } : null;
   const rows = report?.rows ?? [];
-  const names = new Set(readdirSync(dir).filter(f => /^\d\d-.+\.(sav|log)$/.test(f)).map(f => f.replace(/\.(sav|log)$/, '')));
+  // <name>.bench.log is the bench output of segment <name> (route-chain.ts), not a segment of its own.
+  const names = new Set(readdirSync(dir).filter(f => /^\d\d-.+\.(sav|log)$/.test(f) && !f.endsWith('.bench.log')).map(f => f.replace(/\.(sav|log)$/, '')));
   for (const r of rows) names.add(`${String(r.i).padStart(2, '0')}-${r.id}`);
   const segments = [...names].sort().map(name => {
     const i = Number(name.slice(0, 2)), id = name.slice(3);

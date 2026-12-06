@@ -1,6 +1,17 @@
 import { expect, test } from 'bun:test';
 import type { PracticeSave } from '../packages/core/src/player-save';
-import { diffSaves, formatDiff, outcomeChanged, parseArtifactName } from './route-runs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { diffSaves, formatDiff, outcomeChanged, parseArtifactName, readSeedDir } from './route-runs';
+
+test('a seed directory gives one segment for each name, and the bench output of a segment is no segment', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'route-runs-seed-'));
+  try {
+    for (const f of ['00-start.sav', '00-start.log', '00-start.bench.log', '01-ghost.log', '01-ghost.bench.log']) writeFileSync(join(dir, f), '');
+    expect(readSeedDir(dir, 'r', 7, 'a'.repeat(40)).segments.map(s => [s.name, !!s.save, !!s.log])).toEqual([['00-start', true, true], ['01-ghost', false, true]]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 
 test('route-chain artifact names give route, seed and commit', () => {
   expect(parseArtifactName(`route-chain-ironman-three-quest-opening-s9-${'a'.repeat(40)}`)).toEqual({ route: 'ironman-three-quest-opening', seed: 9, sha: 'a'.repeat(40) });
