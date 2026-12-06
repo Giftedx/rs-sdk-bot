@@ -13,8 +13,8 @@ import {copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync} 
 import {join, resolve} from 'node:path';
 
 export const MAX_JOBS = 40;
-export const INITIAL_POLL_WAIT_MS = 20_000;
-export const POLL_BACKOFF_MS = [15_000, 30_000] as const;
+export const INITIAL_POLL_WAIT_MS = 10_000;
+export const POLL_BACKOFF_MS = [10_000, 15_000] as const;
 
 export function pollDelayMs(pollIndex: number): number {
     return POLL_BACKOFF_MS[Math.min(Math.max(0, Math.trunc(pollIndex)), POLL_BACKOFF_MS.length - 1)]!;

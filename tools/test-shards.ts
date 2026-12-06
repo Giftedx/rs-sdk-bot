@@ -62,10 +62,30 @@ export function shardCount(wanted: number, free: number, floor: number, cpu: num
 }
 
 // A change to one of these can reach any test, so every test runs.
-const WIDE = /^(package\.json|bun\.lock|bunfig\.toml|tsconfig[^/]*\.json|\.gitmodules|\.github\/|patches\/|vendor\/|tools\/test-shards|tools\/ci-gate)/;
-// A test with one of these reads a set of files it does not name, so it runs for every change.
-const SCANS = /readdirSync\(|new Glob\(|ls-files|aioCatalog|benchCoverage/;
-const REPO_ANCHOR = /import\.meta\.(?:dir|url)|repoRoot|rootDir|contentRoot|process\.cwd\(\)/;
+const WIDE = /^(package\.json|bun\.lock|bunfig\.toml|rs-sdk\.pin|tsconfig[^/]*\.json|\.gitmodules|\.github\/|patches\/|vendor\/|tools\/(?:test-shards|test-budget|test-times|ci-gate|heavy-admission|fast-tsc|tsc-daemon))/;
+// A test (or helper it imports) with one of these reads a set of files it does not name, so it runs for every change.
+const SCANS = /readdir(?:Sync)?\(|new Glob\(|ls-files|aioCatalog|benchCoverage/;
+const REPO_ANCHOR = /import\.meta\.(?:dir|url)|__dirname|repoRoot|rootDir|contentRoot|process\.cwd\(\)/;
+const REPO_REL_DIR_RE = /^(?:\.\/)?(?:scripts|packages|tools|knowledge|docs|research|fleet|patches|\.github)(?:\/|$)/;
+
+/** Reads preload entries declared in `bunfig.toml` so changing any preloaded module triggers all tests (BUG-T3). */
+export function bunfigPreloads(base = root): string[] {
+    const file = resolve(base, 'bunfig.toml');
+    if (!existsSync(file)) return [];
+    try {
+        const text = readFileSync(file, 'utf8');
+        const out = new Set<string>();
+        for (const m of text.matchAll(/^\s*preload\s*=\s*\[([^\]]*)\]/gm)) {
+            for (const s of m[1]!.matchAll(/['"]([^'"]+)['"]/g)) {
+                out.add(s[1]!.replace(/^\.\//, '').replaceAll('\\', '/'));
+            }
+        }
+        return [...out].sort();
+    } catch {
+        return [];
+    }
+}
+
 let lazyTs: typeof TS | null | undefined;
 function loadTs(): typeof TS | null {
     if (lazyTs !== undefined) return lazyTs;
@@ -74,14 +94,15 @@ function loadTs(): typeof TS | null {
 }
 
 function referencesRepoRoot(node: TS.Node, sf: TS.SourceFile, repoVars: ReadonlySet<string>): boolean {
+    const ts = loadTs()!;
     const text = node.getText(sf);
     if (text.includes('.practice')) return false;
     if (REPO_ANCHOR.test(text)) return true;
-    if (!repoVars.size) return false;
     let found = false;
     const walk = (n: TS.Node) => {
         if (found) return;
-        if (tsIsRepoVar(n, repoVars)) { found = true; return; }
+        if (ts.isStringLiteralLike(n) && REPO_REL_DIR_RE.test(n.text)) { found = true; return; }
+        if (repoVars.size && tsIsRepoVar(n, repoVars)) { found = true; return; }
         n.forEachChild(walk);
     };
     walk(node);
@@ -95,7 +116,7 @@ function tsIsRepoVar(node: TS.Node, repoVars: ReadonlySet<string>): boolean {
     return !(ts.isPropertyAccessExpression(p) && p.name === node);
 }
 
-/** True when a test scans repo files outside its named imports/paths; excludes temp-dir and string-literal fixtures. */
+/** True when a file scans repo files outside its named imports/paths; excludes temp-dir and string-literal fixtures. */
 export function scansRepoFiles(file: string, text: string): boolean {
     if (!SCANS.test(text)) return false;
     const ts = loadTs();
@@ -103,6 +124,7 @@ export function scansRepoFiles(file: string, text: string): boolean {
     const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
     let usesTemp = false, hasCatalog = false;
     const repoVars = new Set<string>(), scanNodes: TS.Node[] = [], helperFns = new Set<string>(), callArgNodes = new Map<string, TS.Node[]>();
+    const varDecls: { name: string; init: TS.Expression }[] = [];
     const visit = (node: TS.Node) => {
         if (ts.isIdentifier(node)) {
             if (node.text === 'mkdtempSync' || node.text === 'tmpdir') usesTemp = true;
@@ -110,12 +132,16 @@ export function scansRepoFiles(file: string, text: string): boolean {
         }
         if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
             const init = node.initializer.getText(sf);
-            if (REPO_ANCHOR.test(init) && !/\b(?:tmpdir|mkdtempSync)\b|\.practice/.test(init)) repoVars.add(node.name.text);
+            if (!/\b(?:tmpdir|mkdtempSync)\b|\.practice/.test(init)) {
+                varDecls.push({ name: node.name.text, init: node.initializer });
+                if (REPO_ANCHOR.test(init)) repoVars.add(node.name.text);
+            }
         }
         if (ts.isCallExpression(node)) {
             const callee = node.expression.getText(sf);
-            if (callee === 'readdirSync' || callee.endsWith('.readdirSync')) scanNodes.push(node.arguments[0] ?? node);
-            else if (node.arguments.some(a => ts.isStringLiteralLike(a) && a.text === 'ls-files')) scanNodes.push(node);
+            if (callee === 'readdirSync' || callee.endsWith('.readdirSync') || callee === 'readdir' || callee.endsWith('.readdir')) {
+                scanNodes.push(node.arguments[0] ?? node);
+            } else if (node.arguments.some(a => ts.isStringLiteralLike(a) && a.text === 'ls-files')) scanNodes.push(node);
             else if (ts.isIdentifier(node.expression)) {
                 const list = callArgNodes.get(node.expression.text) ?? [];
                 for (const a of node.arguments) list.push(a);
@@ -125,13 +151,23 @@ export function scansRepoFiles(file: string, text: string): boolean {
         if (ts.isNewExpression(node) && node.expression.getText(sf) === 'Glob') {
             scanNodes.push(node.parent ?? node);
         }
-        if ((ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) && /\breaddirSync\b|\bnew\s+Glob\b/.test(node.getText(sf))) {
+        if ((ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) && /\breaddir(?:Sync)?\b|\bnew\s+Glob\b/.test(node.getText(sf))) {
             const name = ts.isFunctionDeclaration(node) ? node.name?.text : ts.isIdentifier(node.name) ? node.name.text : undefined;
             if (name) helperFns.add(name);
         }
         ts.forEachChild(node, visit);
     };
     visit(sf);
+    // Propagate repo-derived variables transitively (e.g. `const scriptsDir = join(root, 'scripts')`).
+    for (let changed = true; changed;) {
+        changed = false;
+        for (const decl of varDecls) {
+            if (!repoVars.has(decl.name) && referencesRepoRoot(decl.init, sf, repoVars)) {
+                repoVars.add(decl.name);
+                changed = true;
+            }
+        }
+    }
     if (hasCatalog) return true;
     if (!scanNodes.length) return false;
     if (!usesTemp) return true;
@@ -140,32 +176,76 @@ export function scansRepoFiles(file: string, text: string): boolean {
     return false;
 }
 
-const RE_REL_IMPORT = /(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
+const RE_REL_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)['"](\.{1,2}(?:\/[^'"]*)?)['"]/g;
 const RE_NEW_URL = /new\s+URL\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g;
-const RE_QUOTED_PATH = /['"`]((?:\.\/)?(?:scripts|packages|tools|knowledge|docs|research|fleet|patches)\/[\w\-./]+\.(?:tsx?|js|json|md|html|css))['"`]/g;
-const RE_TRACKED_EXT = /\.(tsx?|js|json|md|html|css)$/;
+const RE_QUOTED_PATH = /['"`]((?:\.\/)?(?:scripts|packages|tools|knowledge|docs|research|fleet|patches|\.github)\/[\w\-./]+\.(?:tsx?|[cm]?js|json|md|html|css|wasm|pack|rs2|ya?ml|pin))['"`]/g;
+const RE_ROOT_QUOTED = /['"`](AGENTS\.md|GLOSSARY\.md|rs-sdk\.pin|package\.json|tsconfig\.json|bunfig\.toml)['"`]/g;
+const RE_JOIN_CALL = /\b(?:join|resolve)\s*\(([^)\n]{1,220})\)/g;
+const RE_TRACKED_EXT = /\.(?:tsx?|[cm]?js|json|md|html|css|wasm|pack|rs2|ya?ml|pin)$/;
+const REPO_TOP_DIRS = new Set(['scripts', 'packages', 'tools', 'knowledge', 'docs', 'research', 'fleet', 'patches', '.github']);
 
-function referencesFromText(file: string, text: string, base: string, exists: (absPath: string) => boolean): string[] {
+function referencesFromText(
+    file: string,
+    text: string,
+    base: string,
+    exists: (absPath: string) => boolean,
+    knownTargets?: ReadonlySet<string>,
+): string[] {
     const out = new Set<string>();
     const fileDir = dirname(file);
-    const add = (path: string) => {
-        const candidates = [path, `${path}.ts`, `${path}.tsx`, join(path, 'index.ts')];
-        for (let i = 0; i < candidates.length; i++) {
-            const candidate = candidates[i]!;
-            if (RE_TRACKED_EXT.test(candidate) && exists(resolve(base, candidate))) {
-                out.add(candidate.replaceAll('\\', '/'));
+    const add = (rawPath: string) => {
+        const path = rawPath.replaceAll('\\', '/').replace(/^\.\//, '');
+        if (!path || path.startsWith('../') || path === '..') return;
+        const stem = path.replace(/\.(?:[cm]?js|tsx?)$/, '');
+        const candidates = [
+            path,
+            `${stem}.ts`,
+            `${stem}.tsx`,
+            `${stem}.mjs`,
+            `${stem}.cjs`,
+            `${stem}.js`,
+            `${stem}.json`,
+            `${path}/index.ts`,
+            `${path}/index.tsx`,
+            `${path}/index.mjs`,
+            `${path}/index.js`,
+        ];
+        const seen = new Set<string>();
+        for (const raw of candidates) {
+            const candidate = raw.replaceAll('\\', '/');
+            if (seen.has(candidate) || !RE_TRACKED_EXT.test(candidate)) continue;
+            seen.add(candidate);
+            if (knownTargets?.has(candidate) || exists(resolve(base, candidate))) {
+                out.add(candidate);
                 return;
             }
         }
     };
-    if (text.includes('from') || text.includes('import')) {
-        for (const m of text.matchAll(RE_REL_IMPORT)) add(join(fileDir, m[1]!).replaceAll('\\', '/'));
+    if (text.includes('from') || text.includes('import') || text.includes('require')) {
+        for (const m of text.matchAll(RE_REL_IMPORT)) add(join(fileDir, m[1]!));
     }
     if (text.includes('URL(')) {
-        for (const m of text.matchAll(RE_NEW_URL)) add(join(fileDir, m[1]!).replaceAll('\\', '/'));
+        for (const m of text.matchAll(RE_NEW_URL)) add(join(fileDir, m[1]!));
     }
     if (text.includes('/')) {
-        for (const m of text.matchAll(RE_QUOTED_PATH)) add(m[1]!.replace(/^\.\//, ''));
+        for (const m of text.matchAll(RE_QUOTED_PATH)) add(m[1]!);
+    }
+    for (const m of text.matchAll(RE_ROOT_QUOTED)) add(m[1]!);
+    if (text.includes('join(') || text.includes('resolve(')) {
+        for (const m of text.matchAll(RE_JOIN_CALL)) {
+            const parts = [...m[1]!.matchAll(/['"]([^'"]+)['"]/g)].map(s => s[1]!);
+            if (!parts.length) continue;
+            // Match repo-rooted multi-arg paths like join(root, 'research', 'hiscores-live.json')
+            for (let start = 0; start < parts.length; start++) {
+                if (REPO_TOP_DIRS.has(parts[start]!)) {
+                    add(join(...parts.slice(start)));
+                    break;
+                }
+            }
+            // Match relative multi-arg paths from import.meta.dir / __dirname (e.g. join(import.meta.dir, '..', 'file.json'))
+            if (parts[0]!.startsWith('.')) add(join(fileDir, ...parts));
+            else if (m[1]!.includes('import.meta.dir') || m[1]!.includes('__dirname')) add(join(fileDir, ...parts));
+        }
     }
     return [...out];
 }
@@ -178,12 +258,16 @@ export function references(file: string, base = root): string[] {
 }
 
 // The test files that a change to `changed` can reach: the test changed, it reaches a changed file through
-// `references`, or it scans files it does not name. `null` means every test, because a wide file changed.
+// `references`, or it (or an imported helper) scans files it does not name. `null` means every test, because a wide
+// file or bunfig preload (or a transitive dependency of a preload) changed.
 export function affectedTests(tests: readonly string[], changed: readonly string[], base = root): string[] | null {
-    if (changed.some(f => WIDE.test(f))) return null;
-    const hit = new Set(changed), steps = new Map<string, string[]>(), reaches = new Map<string, boolean>();
+    const normChanged = changed.map(f => f.replaceAll('\\', '/').replace(/^\.\//, ''));
+    const preloads = new Set(bunfigPreloads(base));
+    if (normChanged.some(f => WIDE.test(f) || preloads.has(f))) return null;
+    const hit = new Set(normChanged), steps = new Map<string, string[]>(), reaches = new Map<string, boolean>();
     const textCache = new Map<string, string | null>();
     const existsCache = new Map<string, boolean>();
+    const scansCache = new Map<string, boolean>();
     const readCached = (f: string): string | null => {
         if (textCache.has(f)) return textCache.get(f)!;
         let text: string | null = null;
@@ -198,11 +282,19 @@ export function affectedTests(tests: readonly string[], changed: readonly string
         existsCache.set(absPath, yes);
         return yes;
     };
+    const scansCached = (f: string): boolean => {
+        const cached = scansCache.get(f);
+        if (cached !== undefined) return cached;
+        const text = readCached(f);
+        const yes = text !== null && /\.(?:tsx?|[cm]?js)$/.test(f) ? scansRepoFiles(f, text) : false;
+        scansCache.set(f, yes);
+        return yes;
+    };
     const step = (f: string) => {
         let r = steps.get(f);
         if (!r) {
             const text = readCached(f);
-            r = text === null ? [] : referencesFromText(f, text, base, existsCached);
+            r = text === null ? [] : referencesFromText(f, text, base, existsCached, hit);
             steps.set(f, r);
         }
         return r;
@@ -212,28 +304,33 @@ export function affectedTests(tests: readonly string[], changed: readonly string
     // when the whole traversal gives false, every file it finished is false for good.
     let cuts = 0;
     const done = new Set<string>();
-    const reach = (f: string, path: Set<string>): boolean => {
+    const reach = (f: string, path: Set<string>, checkScans = true): boolean => {
         if (hit.has(f)) return true;
-        const known = reaches.get(f);
-        if (known !== undefined) return known;
-        if (path.has(f) || done.has(f)) { cuts++; return false; }
+        if (checkScans) {
+            const known = reaches.get(f);
+            if (known !== undefined) return known;
+        }
+        if (path.has(f) || (checkScans && done.has(f))) { cuts++; return false; }
         path.add(f);
         const before = cuts;
-        const yes = step(f).some(next => reach(next, path));
+        // Propagate repo-scanning helpers transitively across the dependency closure (BUG-T5).
+        const yes = (checkScans && scansCached(f)) || step(f).some(next => reach(next, path, checkScans));
         path.delete(f);
-        if (!yes) done.add(f);
-        if (yes || cuts === before) reaches.set(f, yes);
+        if (checkScans && !yes) done.add(f);
+        if (checkScans && (yes || cuts === before)) reaches.set(f, yes);
         return yes;
     };
+    // RT7: Any transitive dependency of a bunfig.toml preload reaches every test process -> run all tests (null).
+    for (const preload of preloads) {
+        if (reach(preload, new Set(), false)) return null;
+    }
     const active = new Set<string>();
     return tests.filter(t => {
+        if (readCached(t) === null) throw new Error(`missing test file ${t}`);
         done.clear();
-        const yes = reach(t, active);
+        const yes = reach(t, active, true);
         if (!yes) for (const f of done) reaches.set(f, false);
-        if (yes) return true;
-        const text = readCached(t);
-        if (text === null) throw new Error(`missing test file ${t}`);
-        return scansRepoFiles(t, text);
+        return yes;
     });
 }
 
@@ -307,15 +404,21 @@ export function shardFailure(files: readonly string[], code: number, output: str
 
 export function parsePorcelainPaths(raw: string): string[] {
     const out: string[] = [];
+    const unquote = (s: string) => (s.startsWith('"') && s.endsWith('"') && s.length >= 2 ? s.slice(1, -1) : s);
     for (const line of raw.split(/\r?\n/)) {
         if (line.length < 4) continue;
-        let pathPart = line.slice(3);
+        const pathPart = line.slice(3);
         const arrow = pathPart.indexOf(' -> ');
-        if (arrow >= 0) pathPart = pathPart.slice(arrow + 4);
-        if (pathPart.startsWith('"') && pathPart.endsWith('"') && pathPart.length >= 2) {
-            pathPart = pathPart.slice(1, -1);
+        if (arrow >= 0) {
+            // Keep both the old (removed) path and new path so tests importing the old path are still selected (BUG-T1).
+            const oldPath = unquote(pathPart.slice(0, arrow)).replaceAll('\\', '/');
+            const newPath = unquote(pathPart.slice(arrow + 4)).replaceAll('\\', '/');
+            if (oldPath) out.push(oldPath);
+            if (newPath && newPath !== oldPath) out.push(newPath);
+        } else {
+            const p = unquote(pathPart).replaceAll('\\', '/');
+            if (p) out.push(p);
         }
-        if (pathPart) out.push(pathPart.replaceAll('\\', '/'));
     }
     return out;
 }
@@ -350,7 +453,7 @@ if (import.meta.main) {
         const mergeBase = gitRaw('merge-base', changedRef, 'HEAD').trim();
         if (!mergeBase) throw new Error(`--changed: no merge base with ${changedRef}`);
         const changed = [...new Set([
-            ...gitRaw('diff', '--name-only', mergeBase, 'HEAD').trim().split(/\r?\n/),
+            ...gitRaw('diff', '--name-only', '--no-renames', mergeBase, 'HEAD').trim().split(/\r?\n/),
             ...parsePorcelainPaths(gitRaw('status', '--porcelain', '--untracked-files=all')),
         ])].filter(Boolean).map(f => f.replaceAll('\\', '/'));
         const selected = affectedTests(files, changed);
