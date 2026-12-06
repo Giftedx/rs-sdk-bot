@@ -213,8 +213,14 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
     const sdk = real.sdk as unknown as Record<string, unknown> | undefined;
     const origSendClickDialog = sdk?.sendClickDialog;
     const origClickDialogByText = sdk?.clickDialogByText;
+    const origGetState = sdk?.getState;
+    const hadOwnGetState = sdk ? Object.prototype.hasOwnProperty.call(sdk, 'getState') : false;
+    let wrappedSdkOnInstance = false;
     const client = real.client as Record<string, unknown> | undefined;
     const origIfMutable = client?.ifMutable;
+    const ifaces = client?.interfaces as { release?: () => void } | undefined;
+    const hadOwnIfacesRelease = ifaces ? Object.prototype.hasOwnProperty.call(ifaces, 'release') : false;
+    const origIfacesRelease = ifaces?.release;
 
     const makeHistoryFilter = (
         initial: unknown,
@@ -273,27 +279,32 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
             startTick,
             e => `${e.interfaceId ?? ''}|${Array.isArray(e.text) ? e.text.join('\u0000') : ''}`,
         );
-        localOverrides.set('sdk', new Proxy(sdk, {
-            get(target, prop) {
-                if (prop === 'getState') {
-                    return (...args: unknown[]) => {
-                        const raw = (Reflect.get(target, 'getState', target) as (...a: unknown[]) => unknown).apply(target, args);
-                        if (!raw || typeof raw !== 'object' || (!('gameMessages' in raw) && !('recentDialogs' in raw))) return raw;
-                        const st = raw as Record<string, unknown>;
-                        return {
-                            ...st,
-                            ...('gameMessages' in st ? { gameMessages: filterMsgs(st.gameMessages) } : {}),
-                            ...('recentDialogs' in st ? { recentDialogs: filterDialogs(st.recentDialogs) } : {}),
-                        };
-                    };
-                }
-                const v = Reflect.get(target, prop, target);
-                return typeof v === 'function' ? v.bind(target) : v;
-            },
-            set(target, prop, value) {
-                return Reflect.set(target, prop, value, target);
-            },
-        }));
+        const wrappedGetState = function (this: unknown, ...args: unknown[]) {
+            const raw = (origGetState as (...a: unknown[]) => unknown).apply(sdk, args);
+            if (!raw || typeof raw !== 'object' || (!('gameMessages' in raw) && !('recentDialogs' in raw))) return raw;
+            const st = raw as Record<string, unknown>;
+            return {
+                ...st,
+                ...('gameMessages' in st ? { gameMessages: filterMsgs(st.gameMessages) } : {}),
+                ...('recentDialogs' in st ? { recentDialogs: filterDialogs(st.recentDialogs) } : {}),
+            };
+        };
+        try {
+            // Keep real.sdk identity intact so WeakMap-keyed registries (e.g. prayer-guard hold via unwrapGuarded) still match.
+            sdk.getState = wrappedGetState;
+            wrappedSdkOnInstance = true;
+        } catch {
+            localOverrides.set('sdk', new Proxy(sdk, {
+                get(target, prop) {
+                    if (prop === 'getState') return wrappedGetState;
+                    const v = Reflect.get(target, prop, target);
+                    return typeof v === 'function' ? v.bind(target) : v;
+                },
+                set(target, prop, value) {
+                    return Reflect.set(target, prop, value, target);
+                },
+            }));
+        }
     }
 
     const logoutId = () => opts.logoutComponentId ?? getLogoutComponentId();
@@ -327,27 +338,11 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
         }
         return Promise.resolve();
     });
-    if (client) {
-        localOverrides.set('client', new Proxy(client, {
-            get(target, prop) {
-                if (prop === 'interfaces') {
-                    const ifaces = Reflect.get(target, prop, target) as Record<PropertyKey, unknown> | undefined;
-                    if (!ifaces || typeof ifaces !== 'object') return ifaces;
-                    return new Proxy(ifaces, {
-                        get(it, ip) {
-                            if (ip === 'release') return () => {};
-                            const iv = Reflect.get(it, ip, it);
-                            return typeof iv === 'function' ? iv.bind(it) : iv;
-                        },
-                    });
-                }
-                const v = Reflect.get(target, prop, target);
-                return typeof v === 'function' ? v.bind(target) : v;
-            },
-            set(target, prop, value) {
-                return Reflect.set(target, prop, value, target);
-            },
-        }));
+    if (ifaces && typeof origIfacesRelease === 'function') {
+        // Defer interface cleanup without wrapping client in a Proxy, so WeakMap<client> checks (equipmentObserved) match.
+        try {
+            ifaces.release = () => {};
+        } catch { /* ignore non-writable mock */ }
     }
 
     const proxy = new Proxy(real as unknown as Record<PropertyKey, unknown>, {
@@ -375,12 +370,20 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
             try { unsub(); } catch { /* ignore */ }
         }
         if (sdk) {
+            if (wrappedSdkOnInstance && origGetState !== undefined) {
+                if (hadOwnGetState) sdk.getState = origGetState;
+                else delete sdk.getState;
+            }
             if (origSendClickDialog !== undefined && sdk.sendClickDialog !== origSendClickDialog) {
                 sdk.sendClickDialog = origSendClickDialog;
             }
             if (origClickDialogByText !== undefined && sdk.clickDialogByText !== origClickDialogByText) {
                 sdk.clickDialogByText = origClickDialogByText;
             }
+        }
+        if (ifaces && typeof origIfacesRelease === 'function') {
+            if (hadOwnIfacesRelease) ifaces.release = origIfacesRelease;
+            else delete ifaces.release;
         }
         if (client) {
             if (origIfMutable !== undefined && client.ifMutable !== origIfMutable) {

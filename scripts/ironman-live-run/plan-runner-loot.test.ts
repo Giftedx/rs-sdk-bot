@@ -3,9 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
+import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src/container-observation';
 import { openHooks } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
-import { workerExecution } from '../../packages/core/src/worker-execution';
+import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
 import { canShareLiveSession, ensureLiveRouteServiceAndPrewarm } from './live-runner';
 import {
     borrowSession,
@@ -202,6 +203,29 @@ describe('Track 2B: borrowSession', () => {
         expect(afterView.gameMessages.map(m => m.text)).toEqual(['Congratulations! Quest complete!']);
         expect(afterView.recentDialogs.map(d => d.text)).toEqual([['new quest page']]);
         borrowed.cleanup();
+
+        const restoredView = fake.session.sdk.getState() as { gameMessages: unknown[]; recentDialogs: unknown[] };
+        expect(restoredView.gameMessages.length).toBe(3);
+        expect(restoredView.recentDialogs.length).toBe(2);
+    });
+
+    test('preserves real client and sdk WeakMap identities across borrowSession and restores release on cleanup', () => {
+        const fake = makeFakeSession();
+        setEquipmentObserved(fake.session.client as object, true);
+        const origSdk = fake.session.sdk as unknown as object;
+        const origClient = fake.session.client as unknown as object;
+
+        const borrowed = borrowSession(fake.session, { logoutComponentId: 2458 });
+        expect(borrowed.session.client as unknown as object).toBe(origClient);
+        expect(equipmentObserved(borrowed.session.client as object)).toBe(true);
+        expect(unwrapGuarded(borrowed.session.sdk as unknown as object)).toBe(origSdk);
+
+        (borrowed.session as unknown as { client: { interfaces: { release: () => void } } }).client.interfaces.release();
+        expect(fake.getReleaseCalls()).toBe(0);
+
+        borrowed.cleanup();
+        (fake.session as unknown as { client: { interfaces: { release: () => void } } }).client.interfaces.release();
+        expect(fake.getReleaseCalls()).toBe(1);
     });
 });
 
