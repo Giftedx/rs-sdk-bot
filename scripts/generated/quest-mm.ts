@@ -22,6 +22,7 @@ import {
     jailPickBranch,
     JAIL_FALLBACK_ITER,
     planTempleEscape,
+    templeBlockingGuards,
     templeEscapePath,
     type PatrolGuardState,
     templeGuardToClear,
@@ -1479,9 +1480,9 @@ try {
             await locOp('temple down', { x: 2794, z: 2773 }, /ladder/i, /climb-down/i, [], () => level() === 0, 10);
         };
         const floorOut = (): boolean => level() === 0 && !q.near(2806, 2785, 3);
-        const templeGuards = () => (q.st()?.nearbyNpcs ?? [])
-            .filter((n: any) => /guard/i.test(n.name ?? ''))
-            .map((n: any) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z, size: n.size ?? 2, npc: n }));
+        // Only the trapdoor guards block a player (templeBlockingGuards): practice seed 9 stepped onto 2803,2788 under a
+        // temple guard at 2802,2788 after 600 ticks of escape plans that counted it.
+        const templeGuards = () => templeBlockingGuards<any>(q.st()?.nearbyNpcs ?? []);
         // Boxed in human form: the trapdoor guards fight a player with no greegree and stay beside it (huntmode
         // aa_aggressive_melee, quest_mm.hunt; aa_monkey_guard.rs2 mm_religious_guard_attack), so steps alone do not
         // pass. Kill the guard whose tiles hold the way to the floor or the ladder (130 hitpoints, respawnrate 25,
@@ -1497,6 +1498,7 @@ try {
                 const plan = planTempleEscape({ x: a.worldX, z: a.worldZ }, guards);
                 if (plan.kind === 'floor' || plan.kind === 'ladder') break;
                 const g = templeGuardToClear<{ x: number; z: number; size: number; npc: any }>({ x: a.worldX, z: a.worldZ }, guards);
+                if (process.env.MM_TRACE) console.log(`TC ${q.T()} ${a.worldX},${a.worldZ} plan=${plan.kind} g=${g ? `${g.x},${g.z}` : '-'} hp=${target?.healthPercent ?? '-'} guards=${guards.map((u: any) => `${u.x},${u.z}`).join(' ')}`);
                 if (!g) { none++; await q.waitTicks(1); continue; }
                 none = 0;
                 if (!target || target.index !== g.npc.index || t - clicked >= 8) {
@@ -1542,7 +1544,7 @@ try {
                 if (level() !== 0 || floorOut()) break;
                 console.log(`NOTE temple boxed at ${p.worldX},${p.worldZ}: stepping out`);
                 const tried = new Map<string, number>();
-                let stepBranch = '';
+                let stepBranch = '', stuck = 0, lastX = -1, lastZ = -1;
                 const templeStepKey = (u: { x: number; z: number }): number => Math.min(
                     u.x - 2802,
                     Math.max(Math.abs(u.x - 2806), Math.abs(u.z - 2785)),
@@ -1563,6 +1565,19 @@ try {
                     // only when there is none or that step did not move the bot.
                     const way = templeEscapePath({ x: a.worldX, z: a.worldZ }, guards);
                     const next = way[0];
+                    if (process.env.MM_TRACE) console.log(`TS ${q.T()} ${a.worldX},${a.worldZ} way=${way.map(w => `${w.x},${w.z}`).join(' ')} guards=${guards.map((g: any) => `${g.x},${g.z}`).join(' ')}`);
+                    // Guards in combat stand still beside a human, so 8 ticks with no way out or no move send the bot
+                    // to fight the guard in its way again (hosted run 47661331088 seed 9: greedy steps between 2804,2788
+                    // and 2805,2788 for 470 ticks, boxed by guards at 2803,2786, 2805,2786 and 2802,2788).
+                    stuck = way.length === 0 || (a.worldX === lastX && a.worldZ === lastZ) ? stuck + 1 : 0;
+                    lastX = a.worldX; lastZ = a.worldZ;
+                    if (stuck >= 8) {
+                        console.log(`NOTE temple steps branch=clear at ${q.T()} from ${a.worldX},${a.worldZ}`);
+                        stepBranch = 'clear';
+                        stuck = 0;
+                        await clearTempleGuard();
+                        continue;
+                    }
                     if (next && (tried.get(`${next.x},${next.z}`) ?? -99) < t - 2) {
                         if (stepBranch !== 'path') { stepBranch = 'path'; console.log(`NOTE temple steps branch=path at ${q.T()} from ${a.worldX},${a.worldZ} via ${way.map(w => `${w.x},${w.z}`).join(' ')}`); }
                         await q.s.direct({ type: 'walkTo', x: next.x, z: next.z, running: false, reason: 'SDK' });

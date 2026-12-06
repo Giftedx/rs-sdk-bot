@@ -49,6 +49,22 @@ const TRAPDOOR_TILE = { x: 2807, z: 2785 };
 const CORRIDOR_TOP = { x: 2808, z: 2781 };
 const isCorridor = (x: number, z: number): boolean => x === 2808 && (z === 2781 || z === 2782);
 
+/** mm_religious_trapdoor_guard: the only temple guard with blockwalk=all (quest_mm.npc:1148-1167). */
+export const TEMPLE_TRAPDOOR_GUARD = 1460;
+
+/**
+ * The guard footprints that stop a player in the temple. The temple guards (npc 1459) keep the default
+ * BlockWalk.NPC (NpcType.ts) and a player walks through them, so only the trapdoor guards count. With no type id,
+ * every NPC named like a guard counts.
+ */
+export function templeBlockingGuards<N extends { id?: number; name?: string; x: number; z: number; tileX?: number; tileZ?: number; size?: number }>(
+    npcs: readonly N[],
+): { x: number; z: number; size: number; npc: N }[] {
+    return npcs
+        .filter(n => n.id === undefined ? /guard/i.test(n.name ?? '') : n.id === TEMPLE_TRAPDOOR_GUARD)
+        .map(n => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z, size: n.size ?? 2, npc: n }));
+}
+
 /**
  * Local BFS inside the temple trapdoor room (m43_43.jm2) accounting for 2x2 guard footprints,
  * impassable ladder (2805,2785, forceapproach=east from 2806,2785), and open trapdoor (2807,2785).

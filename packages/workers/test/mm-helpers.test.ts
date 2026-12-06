@@ -8,7 +8,9 @@ import {
     jailDashBranch,
     jailPickBranch,
     planTempleEscape,
+    templeBlockingGuards,
     templeEscapePath,
+    TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
 } from '../src/quest/mm-helpers';
 
@@ -110,6 +112,24 @@ describe('Monkey Madness pure helpers', () => {
         expect(templeEscapePath({ x: 2807, z: 2786 }, later).length > 0).toBe(p2.kind === 'floor' || p2.kind === 'ladder');
         // On the way out: no steps.
         expect(templeEscapePath({ x: 2801, z: 2785 }, guards)).toEqual([]);
+    });
+
+    test('templeBlockingGuards keeps only the trapdoor guards, so a temple guard does not box the bot', () => {
+        // Hosted run 47661331088 seed 9, t=1632: the bot at 2804,2788 with guards on 2803,2786, 2805,2787 and 2802,2788.
+        // Counting all three, there is no way out; the bot walked through the guard on 2802,2788.
+        const npcs = [
+            { id: TEMPLE_TRAPDOOR_GUARD, name: 'Monkey Guard', x: 2804, z: 2787, tileX: 2803, tileZ: 2786, size: 2 },
+            { id: TEMPLE_TRAPDOOR_GUARD, name: 'Monkey Guard', x: 2806, z: 2788, tileX: 2805, tileZ: 2787, size: 2 },
+            { id: 1459, name: 'Monkey Guard', x: 2803, z: 2789, tileX: 2802, tileZ: 2788, size: 2 },
+            { id: 1463, name: 'Monkey', x: 2801, z: 2786 },
+        ];
+        const all = npcs.filter(n => /guard/i.test(n.name)).map(n => ({ x: n.tileX!, z: n.tileZ!, size: 2 }));
+        expect(templeEscapePath({ x: 2804, z: 2788 }, all)).toEqual([]);
+        const blocking = templeBlockingGuards(npcs);
+        expect(blocking.map(g => `${g.x},${g.z}`)).toEqual(['2803,2786', '2805,2787']);
+        expect(templeEscapePath({ x: 2804, z: 2788 }, blocking)[0]).toEqual({ x: 2803, z: 2788 });
+        // With no type id, the name decides.
+        expect(templeBlockingGuards([{ name: 'Monkey Guard', x: 2803, z: 2789 }]).length).toBe(1);
     });
 
     // SW tiles from the practice traces (extra:ironman-mm-jail seeds 7-9): the active guard leaves route stop 10
