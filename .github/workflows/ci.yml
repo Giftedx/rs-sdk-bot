@@ -7,6 +7,8 @@ run-name: ${{ (github.event_name == 'workflow_dispatch' && inputs.route_chain !=
 # `tools/ci-gate.ts` extracts the single-line checks from the `linux` job for bounded or sharded execution.
 on:
   pull_request:
+  push:
+    branches: [master]
   workflow_dispatch:
     inputs:
       native_practice:
@@ -414,7 +416,7 @@ jobs:
             .practice/specialist-launch/**
   # The test files run in parts on several runners at once (tools/test-shards.ts --part); part 1 also runs the other checks.
   linux:
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     # A JUnit file per test process (tools/test-shards.ts), for tools/test-times.ts. Job level: the local gate copies
@@ -459,15 +461,21 @@ jobs:
           (cd vendor/rs-sdk/server/webclient && bun install --frozen-lockfile)
       # The caches under .practice/cache (route legs, the path snapshot, built tables) key each entry by the data it was
       # built from, so an older copy is safe. A cold route-leg cache made world-golden.test.ts take 188 s here.
+      # actions/cache never saves after an exact key hit, so each run has its own key: the restore takes the newest
+      # entry, and the save after the tests stores one only when they changed the folder (tools/cache-stamp.ts).
       - name: Restore the content-keyed caches
         if: matrix.tests != ''
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .practice/cache
-          key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}
+          key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
+            practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-
             practice-cache-${{ runner.os }}-part${{ matrix.part }}-
             practice-cache-${{ runner.os }}-
+      - name: Stamp the restored caches
+        if: matrix.tests != ''
+        run: bun tools/cache-stamp.ts .practice/cache --save .practice/cache-stamp.txt
       - run: bun run check-pin
         if: matrix.part == 1
       - run: bun tools/check-no-diary.ts --list
@@ -491,6 +499,17 @@ jobs:
         if: matrix.tests != ''
         env:
           TEST_PART: ${{ matrix.tests }}
+      - name: Check whether the tests changed the caches
+        id: cache-changed
+        if: ${{ !cancelled() && matrix.tests != '' }}
+        run: bun tools/cache-stamp.ts .practice/cache --compare .practice/cache-stamp.txt
+      - name: Save the content-keyed caches
+        if: ${{ !cancelled() && steps.cache-changed.outputs.changed == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .practice/cache
+          key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
       # The dashboard tests alone too: in the full run another test's globals (window) can hide a missing stub.
       - run: bun test ./packages/dashboard
         if: matrix.part == 1
@@ -506,7 +525,7 @@ jobs:
           path: .practice/test-times/
   # The gate reads the one-line bun run/test steps above. This entry calls the script directly to avoid recursion.
   windows:
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')
     runs-on: windows-latest
     timeout-minutes: 20
     strategy:
@@ -553,17 +572,33 @@ jobs:
       - run: bun install --frozen-lockfile
         working-directory: vendor/rs-sdk/server/webclient
       - name: Restore the content-keyed caches
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: contains(matrix.gate, '--part')
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .practice/cache
-          key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}
+          key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
+            practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-
             practice-cache-${{ runner.os }}-part${{ matrix.part }}-
             practice-cache-${{ runner.os }}-
+      - name: Stamp the restored caches
+        if: contains(matrix.gate, '--part')
+        run: bun tools/cache-stamp.ts .practice/cache --save .practice/cache-stamp.txt
       - name: Full Windows gate, one part
         run: bun tools/ci-gate.ts --full ${{ matrix.gate }}
         env:
           TEST_SHARDS_JUNIT: .practice/test-times/junit
+      - name: Check whether the tests changed the caches
+        id: cache-changed
+        if: ${{ !cancelled() && contains(matrix.gate, '--part') }}
+        run: bun tools/cache-stamp.ts .practice/cache --compare .practice/cache-stamp.txt
+      - name: Save the content-keyed caches
+        if: ${{ !cancelled() && steps.cache-changed.outputs.changed == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .practice/cache
+          key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Retain the test times
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
