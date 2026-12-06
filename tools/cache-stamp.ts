@@ -19,6 +19,7 @@ import { Database } from 'bun:sqlite';
 const SKIP_SHM = /-shm$/;
 const SKIP_WAL = /-wal$/;
 const SKIP_RELEASE = /(?:^|\/)release(?:\/|$)/;
+const SKIP_VOLATILE_RE = /^knowledge\/item-sources-static-.*\.json$/;
 const SKIP_VOLATILE_FILES = new Set([
   'shop-sellers.json',
   'danger-v1.json',
@@ -73,7 +74,13 @@ export function folderSnapshot(dir: string, only?: ReadonlySet<string>): FolderS
         if (!SKIP_RELEASE.test(rel)) walk(p);
         continue;
       }
-      if (!e.isFile() || SKIP_SHM.test(e.name) || SKIP_RELEASE.test(rel) || (!only && SKIP_VOLATILE_FILES.has(rel)) || !matchesOnly(rel)) continue;
+      if (
+        !e.isFile()
+        || SKIP_SHM.test(e.name)
+        || SKIP_RELEASE.test(rel)
+        || (!only && (SKIP_VOLATILE_FILES.has(rel) || SKIP_VOLATILE_RE.test(rel)))
+        || !matchesOnly(rel)
+      ) continue;
       const bytes = readFileSync(p);
       // An empty 0-byte -wal file holds no frames; any non-empty -wal is hashed so uncheckpointed writes are never dropped.
       if (SKIP_WAL.test(e.name) && bytes.length === 0) continue;

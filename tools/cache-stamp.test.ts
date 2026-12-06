@@ -91,17 +91,20 @@ test('--save on a runner with no cache: the folder and the stamp folder do not e
   expect(run('--compare', stamp).stdout.toString().trim()).toBe('changed=true');
 });
 
-test('ci.yml: test parts save caches only on master when changed (excluding release/), and CI runs on master', () => {
+test('ci.yml: test parts save caches only on master/dispatch when changed with matching restore/save path blocks, and CI runs on master', () => {
   const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8');
   expect(yml).toMatch(/^on:\n  pull_request:\n  push:\n    branches: \[master\]\n/m);
   for (const name of ['linux', 'windows']) {
     const job = new RegExp(`\\n  ${name}:[\\s\\S]*?(?=\\n  \\w[\\w-]*:)`).exec(yml)?.[0] ?? '';
     expect(job).toContain("github.event_name == 'push'");
-    const restore = /- name: Restore the content-keyed caches[\s\S]*?uses: actions\/cache\/restore@[\s\S]*?key: (.*)/.exec(job);
-    const save = /- name: Save the content-keyed caches\s+if: \$\{\{ !cancelled\(\) && steps\.cache-changed\.outputs\.changed == 'true' && \(github\.ref == 'refs\/heads\/master' \|\| github\.event_name == 'workflow_dispatch'\) \}\}[\s\S]*?uses: actions\/cache\/save@[\s\S]*?key: (.*)/.exec(job);
-    expect(restore?.[1]).toContain('${{ github.run_id }}');
+    const restore = /- name: Restore the content-keyed caches[\s\S]*?uses: actions\/cache\/restore@[\s\S]*?path:([\s\S]*?)key: (.*)/.exec(job);
+    const save = /- name: Save the content-keyed caches\s+if: \$\{\{ !cancelled\(\) && steps\.cache-changed\.outputs\.changed == 'true' && \(github\.ref == 'refs\/heads\/master' \|\| github\.event_name == 'workflow_dispatch'\) \}\}[\s\S]*?uses: actions\/cache\/save@[\s\S]*?path:([\s\S]*?)key: (.*)/.exec(job);
+    expect(restore?.[2]).toContain('${{ github.run_id }}');
+    expect(save?.[2]?.trim()).toBe(restore?.[2]?.trim());
+    // actions/cache hashes `path:` into the cache version: restore and save MUST share identical path blocks.
     expect(save?.[1]?.trim()).toBe(restore?.[1]?.trim());
-    expect(save?.[0]).toContain('!.practice/cache/release');
+    expect(save?.[1]).toContain('!.practice/cache/release');
+    expect(save?.[1]).toContain('!.practice/cache/knowledge/item-sources-static-*.json');
     const at = (s: string) => job.indexOf(s);
     expect(at('cache-stamp.ts .practice/cache --save')).toBeGreaterThan(at('Restore the content-keyed caches'));
     expect(at('cache-stamp.ts .practice/cache --compare')).toBeGreaterThan(at(name === 'linux' ? 'bun tools/test-shards.ts --part' : 'bun tools/ci-gate.ts --full'));

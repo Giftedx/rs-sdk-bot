@@ -63,12 +63,11 @@ runs:
       id: route-cache
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
-        path: .practice/cache/route-legs-v3.sqlite*
+        path: .practice/cache/route-legs-v3.sqlite
         key: ${{ steps.route-key.outputs.key }}
         restore-keys: |
           ${{ steps.route-key.outputs.key }}-
           route-legs-v3-${{ runner.os }}-
-          route-caches-v3-${{ runner.os }}-
     - name: Stamp restored walk lengths
       shell: bash
       run: bun tools/cache-stamp.ts .practice/cache --save .practice/route-legs-stamp.txt --only route-legs-v3.sqlite
