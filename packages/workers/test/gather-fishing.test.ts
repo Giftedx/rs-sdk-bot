@@ -50,9 +50,12 @@ import {
     knifeCut,
     knifeDelay,
     pickFishSpot,
+    pickShiloFishSpot,
+    runShiloFlyFishing,
     runStagedFishing,
     runVillageFishing,
     searchNativeCatherbyFishing,
+    shiloNeededFeathers,
     settleSharkOrder,
     sharkAssetCheck,
     sharkAssets,
@@ -3472,6 +3475,264 @@ test('supplySharks.store credits partial depositItemsBatchFast sharks before ret
         });
     } finally {
         f.stop();
+    }
+});
+
+test('pickShiloFishSpot prefers south-bank Shilo spots (z <= 2973) over closer north-bank spots', () => {
+    const spot = pickShiloFishSpot(
+        {
+            nearbyNpcs: [
+                { index: 1, id: 317, name: 'Fishing spot', x: 2858, z: 2977, distance: 2, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Lure' }, { opIndex: 3, text: 'Bait' }] },
+                { index: 2, id: 317, name: 'Fishing spot', x: 2860, z: 2972, distance: 4, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Lure' }, { opIndex: 3, text: 'Bait' }] },
+            ],
+        } as unknown as BotWorldState,
+        'fly',
+        15,
+    );
+    expect(spot?.index).toBe(2);
+    expect(spot?.z).toBeLessThanOrEqual(2973);
+});
+
+test('shiloNeededFeathers calculates remaining feather count with safety margin', () => {
+    expect(shiloNeededFeathers(998_458, 99)).toBe(0);
+    expect(shiloNeededFeathers(179_375, 99)).toBe(Math.ceil((998_458 - 179_375) / 1250) + 10);
+    expect(shiloNeededFeathers(179_375, undefined, 250)).toBe(250);
+});
+
+test('runShiloFlyFishing refuses early when already at target level', async () => {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    const s: any = {
+        name: 'ShiloDoneFixture',
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
+        ended: new Promise(() => {}),
+        sdk: {
+            getState: () => ({ player: { worldX: 2852, worldZ: 2953, level: 0, hp: 30, maxHp: 30 }, inventory: [], nearbyNpcs: [], nearbyLocs: [], gameMessages: [] }),
+            getInventory: () => [],
+            getSkill: (name: string) => (name === 'Fishing' ? { level: 99, baseLevel: 99, xp: 998_458 } : undefined),
+            getSkillXp: (name: string) => (name === 'Fishing' ? 998_458 : 0),
+        },
+    };
+    const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+    try {
+        const res = await runShiloFlyFishing(
+            s,
+            'fly',
+            {
+                skill: 'fishing',
+                method: 'staged',
+                handling: 'bank',
+                args: ['fly'],
+                env: { FISH_BANK: 'shilo', FISH_UNTIL_LEVEL: '99' },
+                target: { level: 99, capTicks: 200 },
+            },
+            () => false,
+        );
+        expect(res.ok, res.detail).toBe(true);
+        expect(res.detail).toContain('already at target Fishing 99/99');
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('runShiloFlyFishing runs 3t knife-reset and banks trout/salmon via Shilo banker opnpc3', async () => {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    const directCalls: Array<{ type: string; [k: string]: unknown }> = [];
+    const opNpcCalls: Array<{ npcIndex: number; opIndex: number }> = [];
+    const spotTicks: number[] = [];
+    let bankOpen = false;
+    let bankGen = 0;
+    const bankItems: Array<{ id: number; name: string; count: number }> = [];
+    const inv: Array<{ slot: number; id: number; name: string; count: number }> = [
+        { slot: 0, id: 309, name: 'Fly fishing rod', count: 1 },
+        { slot: 1, id: 314, name: 'Feather', count: 50 },
+        { slot: 2, id: 946, name: 'Knife', count: 1 },
+        { slot: 3, id: 1511, name: 'Logs', count: 1 },
+    ];
+    const player = { worldX: 2855, worldZ: 2970, level: 0, animId: -1, hp: 30, maxHp: 30 };
+    const shiloBanker = {
+        index: 12,
+        id: 499,
+        name: 'Banker',
+        x: 2853,
+        z: 2955,
+        distance: 1,
+        reachable: true,
+        optionsWithIndex: [{ opIndex: 3, text: 'Bank' }],
+    };
+    const southSpot = {
+        index: 15,
+        id: 317,
+        name: 'Fishing spot',
+        x: 2855,
+        z: 2971,
+        distance: 1,
+        reachable: true,
+        optionsWithIndex: [{ opIndex: 1, text: 'Lure' }, { opIndex: 3, text: 'Bait' }],
+    };
+    const nextSlot = () => {
+        for (let i = 0; i < 28; i++) if (!inv.some(r => r.slot === i)) return i;
+        return -1;
+    };
+    let xp = 180_000;
+    let level = 55;
+    let pendingCut = false;
+    const s: any = {
+        name: 'ShiloFishFixture',
+        directBurst: true,
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
+        ended: new Promise(() => {}),
+        bankObservation: () => (bankOpen ? { generation: bankGen, items: bankItems } : undefined),
+        direct: async (action: any) => {
+            directCalls.push(action);
+            if (action.type === 'walkTo') {
+                bankOpen = false;
+                player.worldX = action.x;
+                player.worldZ = action.z;
+                shiloBanker.distance = Math.max(Math.abs(player.worldX - shiloBanker.x), Math.abs(player.worldZ - shiloBanker.z));
+                southSpot.distance = Math.max(Math.abs(player.worldX - southSpot.x), Math.abs(player.worldZ - southSpot.z));
+                return { success: true };
+            }
+            if (action.type === 'interactNpc') {
+                opNpcCalls.push({ npcIndex: action.npcIndex, opIndex: action.optionIndex });
+                if (action.npcIndex === shiloBanker.index) {
+                    player.worldX = 2852;
+                    player.worldZ = 2953;
+                    shiloBanker.distance = 1;
+                    bankOpen = true;
+                    bankGen++;
+                } else if (action.npcIndex === southSpot.index) {
+                    spotTicks.push(tick);
+                    player.worldX = 2855;
+                    player.worldZ = 2970;
+                    const slot = nextSlot();
+                    if (slot >= 0) {
+                        const f = inv.find(i => i.id === 314)!;
+                        f.count = Math.max(0, f.count - 1);
+                        inv.push({ slot, id: 335, name: 'Raw trout', count: 1 });
+                        xp += 1250;
+                    }
+                }
+                return { success: true };
+            }
+            if (action.type === 'useItemOnItem') {
+                pendingCut = true;
+                return { success: true };
+            }
+            if (action.type === 'clickComponent' || action.type === 'closeModal') {
+                pendingCut = false;
+                if (action.type === 'closeModal') bankOpen = false;
+                return { success: true };
+            }
+            if (action.type === 'bankBatch') {
+                for (const sub of action.actions ?? []) {
+                    if (sub.type === 'bankDeposit') {
+                        const targetSlot = sub.slot as number | undefined;
+                        for (let k = inv.length - 1; k >= 0; k--) {
+                            if (targetSlot !== undefined ? inv[k]!.slot === targetSlot : inv[k]!.id === sub.itemId) {
+                                const item = inv[k]!;
+                                const row = bankItems.find(b => b.id === item.id);
+                                if (row) row.count += item.count;
+                                else bankItems.push({ id: item.id, name: item.name, count: item.count });
+                                inv.splice(k, 1);
+                            }
+                        }
+                        bankGen++;
+                    } else if (sub.type === 'closeModal' || sub.type === 'closeInterface') {
+                        bankOpen = false;
+                    }
+                }
+                return { success: true };
+            }
+            if (action.type === 'bankDeposit') {
+                const targetItem = action.slot !== undefined ? inv.find(i => i.slot === action.slot) : undefined;
+                const depositId = (action.itemId as number | undefined) ?? targetItem?.id;
+                for (let k = inv.length - 1; k >= 0; k--) {
+                    if (inv[k]!.id === depositId) {
+                        const item = inv[k]!;
+                        const row = bankItems.find(b => b.id === item.id);
+                        if (row) row.count += item.count;
+                        else bankItems.push({ id: item.id, name: item.name, count: item.count });
+                        inv.splice(k, 1);
+                    }
+                }
+                bankGen++;
+                return { success: true };
+            }
+            if (action.type === 'closeInterface') {
+                bankOpen = false;
+                return { success: true };
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player,
+                skills: [
+                    { name: 'Fishing', level, baseLevel: level, experience: xp },
+                    { name: 'Hitpoints', level: 30, baseLevel: 30, experience: 13363 },
+                ],
+                inventory: inv,
+                bank: { isOpen: bankOpen, items: bankOpen ? bankItems : [] },
+                dialog: { isOpen: pendingCut, options: [], isWaiting: false },
+                interface: { isOpen: bankOpen },
+                nearbyNpcs: [shiloBanker, southSpot],
+                nearbyLocs: [],
+                gameMessages: [],
+            }),
+            getInventory: () => inv,
+            getDialog: () => ({ isOpen: pendingCut, options: [], isWaiting: false }),
+            getSkill: (name: string) =>
+                name === 'Fishing'
+                    ? { level, baseLevel: level, xp }
+                    : name === 'Hitpoints'
+                      ? { level: 30, baseLevel: 30, xp: 13363 }
+                      : undefined,
+            getSkillXp: (name: string) => (name === 'Fishing' ? xp : name === 'Hitpoints' ? 13363 : 0),
+            sendInteractNpc: (npcIndex: number, optionIndex: number) => s.direct({ type: 'interactNpc', npcIndex, optionIndex, reason: 'SDK' }),
+            sendUseItemOnItem: (sourceSlot: number, targetSlot: number) => s.direct({ type: 'useItemOnItem', sourceSlot, targetSlot, reason: 'SDK' }),
+            sendWalk: async (x: number, z: number) => {
+                bankOpen = false;
+                player.worldX = x;
+                player.worldZ = z;
+                shiloBanker.distance = Math.max(Math.abs(player.worldX - shiloBanker.x), Math.abs(player.worldZ - shiloBanker.z));
+                southSpot.distance = Math.max(Math.abs(player.worldX - southSpot.x), Math.abs(player.worldZ - southSpot.z));
+                return { success: true };
+            },
+            sendCloseModal: async () => { pendingCut = false; return { success: true }; },
+        },
+        bot: {
+            openBank: async () => ({ success: false }),
+            closeInterface: async () => { bankOpen = false; return { success: true }; },
+            depositItem: async () => ({ success: false }),
+        },
+    };
+    const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+    try {
+        const res = await runShiloFlyFishing(
+            s,
+            'fly',
+            {
+                skill: 'fishing',
+                method: 'staged',
+                handling: 'bank',
+                args: ['fly', '3', '200'],
+                env: { FISH_BANK: 'shilo', FISH_KNIFE: '1' },
+                target: { count: 3, capTicks: 200 },
+            },
+            () => false,
+        );
+        expect(res.ok, res.detail).toBe(true);
+        // Should have deposited the 3 newly caught trout at Shilo banker (op 3) without dropping.
+        expect(bankItems.find(b => b.id === 335)?.count).toBe(3);
+        expect(opNpcCalls.some(c => c.npcIndex === shiloBanker.index && c.opIndex === 3)).toBe(true);
+        expect(directCalls.some(c => c.type === 'useItemOnItem')).toBe(true);
+        expect(spotTicks.length).toBeGreaterThanOrEqual(3);
+    } finally {
+        clearInterval(timer);
     }
 });
 

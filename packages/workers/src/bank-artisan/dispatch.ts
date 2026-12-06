@@ -61,7 +61,9 @@ export async function runArtisan(
                     const foodType = (setting('FOOD_TYPE', arg0IsCap ? cfg.args[1] : cfg.args[0]) ?? DEFAULT_FOOD_TYPE).toLowerCase();
                     const rawMax = setting('MAX_MAKE') ?? setting('TARGET_COUNT') ?? setting('BATCH_UNITS');
                     const maximum = rawMax !== undefined ? Number(rawMax) : Infinity;
-                    const r = await runCookFood(s, foodType, cap, halted, maximum);
+                    const rawTargetLevel = setting('TARGET_LEVEL');
+                    const targetLevel = rawTargetLevel !== undefined && rawTargetLevel !== '' ? Number(rawTargetLevel) : undefined;
+                    const r = await runCookFood(s, foodType, cap, halted, maximum, { targetLevel });
                     return { ok: r.ok, summary: `cooked=${r.cookedTotal}`, ticks: r.ticks, produced: r.cookedTotal, failure: r.ok ? undefined : r.failure ?? 'cook-food incomplete' };
                 }
                 if (cfg.method === 'stock') {

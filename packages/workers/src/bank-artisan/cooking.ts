@@ -3,17 +3,25 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { join, resolve } from 'node:path';
-import { openBot, finish, countItems, randomEventsOf, settle } from '../../../core/src/bot';
+import { accountOf, openBot, finish, countItems, getWorld, randomEventsOf, settle } from '../../../core/src/bot';
+import { pickNearestDirectBankerNpc, tryOpenBankerNpc } from '../../../core/src/bank-trip';
 import { bankCargo, exactItem } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { componentId } from '../../../core/src/logout';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { sessionWalker, walkPath } from '../../../core/src/walk';
+import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import type { BotWorldState } from '../../../../vendor/rs-sdk/sdk/types';
 import { CONTENT_DIR, itemById, packMap } from './catalog';
-import { depositItemsBatchFast, dismissDialogs, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from './burst';
+import {
+    depositItemsBatchFast,
+    dismissDialogs,
+    ensureFreshBankOpen,
+    hasDirectChannel,
+    trySingleTickBankTurnaround,
+    withdrawItemsBatchFast,
+} from './burst';
 import { cookingRecipes, DEFAULT_FOOD_TYPE, foodRecipe, foodRule, type CookRecipe, type Heat } from './recipes';
 import { actionSessionOwner, finishActionSession, productionStopRequested } from './runtime';
 import { geFiremakingOptions, lineTiles, LOGS, runGeFiremaking, type LogKind } from './firemaking';
@@ -284,8 +292,34 @@ export const cookedFoodPattern = (food: string) => new RegExp(`^${escapeName(foo
 export const foodDepositPattern = (food: string) => new RegExp(`^(?:${escapeName(foodNames(food).cooked)}|burnt .+)$`, 'i');
 
 const CATHERBY_RANGE = { x: 2816, z: 3443 };
-const CATHERBY_BANK = { x: 2811, z: 3441 };
+const CATHERBY_BANK = { x: 2809, z: 3441 };
 const CATHERBY_BOOTH = { x: 2811, z: 3442 };
+
+const SHILO_COOK_TIERS = ['trout', 'salmon'] as const;
+const AUTO_COOK_TIERS = ['trout', 'salmon', 'tuna', 'lobster', 'swordfish', 'shark'] as const;
+
+/** Expand a foodType spec (single food, comma list, 'shilo', or 'auto') into ordered food keys. */
+export function resolveCookFoodTiers(foodTypeInput: string): string[] {
+    const raw = foodTypeInput.trim().toLowerCase();
+    if (!raw) return [DEFAULT_FOOD_TYPE];
+    if (raw === 'shilo' || raw === 'shilo-fish' || raw === 'banked-fish') return [...SHILO_COOK_TIERS];
+    if (raw === 'auto' || raw === 'all-fish') return [...AUTO_COOK_TIERS];
+    const parts = raw.split(',').map(s => s.trim()).filter(Boolean);
+    return parts.length ? [...new Set(parts)] : [DEFAULT_FOOD_TYPE];
+}
+
+/** Pick the closest Catherby banker NPC standing at z <= 3443 (reachable within apnpc3 range 2 from counter z=3441). */
+export function pickCatherbyBankerNpc(s: Pick<Session, 'sdk'>) {
+    const st = s.sdk.getState();
+    const frontBankers = (st?.nearbyNpcs ?? []).filter(n => {
+        const nz = (n as { tileZ?: number }).tileZ ?? n.z;
+        return /^banker/i.test(n.name) && nz <= 3443;
+    });
+    return pickNearestDirectBankerNpc(frontBankers, { x: CATHERBY_BANK.x, z: CATHERBY_BANK.z, level: 0 }, st?.player, {
+        boundsRadius: 4,
+        maxDistance: 12,
+    });
+}
 
 export async function runCookFood(
     s: Session,
@@ -293,20 +327,45 @@ export async function runCookFood(
     cap = 15000,
     stop: () => boolean = () => false,
     maximum = Infinity,
+    options: { targetLevel?: number } = {},
 ) {
-    const FOOD_TYPE = foodTypeInput.toLowerCase();
-    const recipe = foodRecipe(FOOD_TYPE);
-    const karambwanChoice = recipe?.karambwanChoice;
-    const cookedId = recipe?.products[0];
+    const tiers = resolveCookFoodTiers(foodTypeInput);
+    const FOOD_TYPE = tiers.join(',');
+    const targetLevel = options.targetLevel;
+    const tierSpecs = tiers.map(food => {
+        const recipe = foodRecipe(food);
+        const rule = foodRule(food);
+        return {
+            food,
+            recipe,
+            rule,
+            rawRe: rawFoodPattern(food),
+            cookedRe: cookedFoodPattern(food),
+            depositRe: foodDepositPattern(food),
+            karambwanChoice: recipe?.karambwanChoice,
+            cookedId: recipe?.products[0] ?? rule.cookedId,
+        };
+    });
     const pos = () => s.sdk.getState()?.player;
-    const rawRe = rawFoodPattern(FOOD_TYPE);
-    const cookedRe = cookedFoodPattern(FOOD_TYPE);
-    const rawCount = () => countItems(s, rawRe);
+    const cookingBaseLevel = () => s.sdk.getSkill('Cooking')?.baseLevel ?? s.sdk.getSkill('Cooking')?.level ?? 0;
+    const cookingLevel = () => s.sdk.getSkill('Cooking')?.level ?? 0;
+    const eligibleSpecs = () => {
+        const lvl = cookingLevel();
+        return tierSpecs.filter(t => lvl >= t.rule.level);
+    };
+    const isEligibleRaw = (item: { id: number; name: string }) =>
+        eligibleSpecs().some(t => item.id === t.rule.rawId || t.rawRe.test(item.name));
+    const isAnyTargetDeposit = (item: { id: number; name: string }) =>
+        tierSpecs.some(t => t.depositRe.test(item.name) || (t.cookedId !== undefined && item.id === t.cookedId));
+    const rawCount = () => s.sdk.getInventory().filter(isEligibleRaw).reduce((n, i) => n + i.count, 0);
     // Thoroughly cooked karambwan (3144) shares display name with poorly cooked karambwan (3146); count by ID for karambwan.
     const cookedCount = () =>
-        FOOD_TYPE === 'karambwan' && cookedId !== undefined
-            ? s.sdk.getInventory().filter(i => i.id === cookedId).reduce((n, i) => n + i.count, 0)
-            : countItems(s, cookedRe);
+        tierSpecs.reduce((sum, t) => {
+            if (t.food === 'karambwan' && t.cookedId !== undefined) {
+                return sum + s.sdk.getInventory().filter(i => i.id === t.cookedId).reduce((n, i) => n + i.count, 0);
+            }
+            return sum + countItems(s, t.cookedRe);
+        }, 0);
     const t0 = s.tick();
     const used = () => s.tick() - t0;
     const over = () => stop() || used() >= cap;
@@ -357,7 +416,24 @@ export async function runCookFood(
     };
 
     const openBankFast = async (): Promise<boolean> => {
-        if (s.sdk.getState()?.bank?.isOpen) return true;
+        if (s.sdk.getState()?.bank?.isOpen && (!s.bankObservation || !!s.bankObservation())) return true;
+        const genBefore = s.bankObservation?.()?.generation ?? -1;
+        const bankReady = () =>
+            !!s.sdk.getState()?.bank?.isOpen && (!s.bankObservation || (s.bankObservation()?.generation ?? -1) > genBefore);
+
+        // Prefer Catherby banker NPC (`apnpc3`, range 2 across counter) to skip booth 0-step delay.
+        const banker = pickCatherbyBankerNpc(s);
+        if (banker && (typeof s.direct === 'function' || typeof s.sdk.sendInteractNpc === 'function')) {
+            const reply = typeof s.direct === 'function'
+                ? ((await s.direct({ type: 'interactNpc', npcIndex: banker.npc.index, optionIndex: banker.op.opIndex, reason: 'SDK' }).catch(() => undefined)) as { success?: boolean } | undefined)
+                : await s.sdk.sendInteractNpc!(banker.npc.index, banker.op.opIndex).catch(() => undefined);
+            if (reply?.success !== false) {
+                const waitTicksCap = Math.min(24, Math.max(6, Math.ceil(banker.distance) * 2 + 4));
+                if ((await waitUntil(s, () => over() || bankReady(), { timeoutTicks: waitTicksCap })) && bankReady()) {
+                    return true;
+                }
+            }
+        }
         if (typeof s.sdk.sendInteractLoc === 'function') {
             const booth = findCatherbyBooth();
             const op =
@@ -367,16 +443,19 @@ export async function runCookFood(
                 const res = await s.sdk.sendInteractLoc(booth.x, booth.z, booth.id, op.opIndex);
                 if (
                     res.success &&
-                    (await waitUntil(s, () => over() || !!s.sdk.getState()?.bank?.isOpen, {
+                    (await waitUntil(s, () => over() || bankReady(), {
                         timeoutTicks: Math.min(24, Math.max(12, Math.ceil(booth.distance) * 2 + 6)),
                     })) &&
-                    s.sdk.getState()?.bank?.isOpen
+                    bankReady()
                 ) {
                     return true;
                 }
             }
         }
         await walk(CATHERBY_BANK.x, CATHERBY_BANK.z, 2);
+        if (await tryOpenBankerNpc(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 4, maxDistance: 2, requireObservation: !!s.bankObservation, timeoutTicks: 4, stop: over })) {
+            return true;
+        }
         if (typeof s.sdk.sendInteractLoc === 'function') {
             const booth = findCatherbyBooth();
             const op =
@@ -386,8 +465,8 @@ export async function runCookFood(
                 const res = await s.sdk.sendInteractLoc(booth.x, booth.z, booth.id, op.opIndex);
                 if (
                     res.success &&
-                    (await waitUntil(s, () => over() || !!s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 })) &&
-                    s.sdk.getState()?.bank?.isOpen
+                    (await waitUntil(s, () => over() || bankReady(), { timeoutTicks: 8 })) &&
+                    bankReady()
                 ) {
                     return true;
                 }
@@ -410,59 +489,134 @@ export async function runCookFood(
         return true;
     };
 
+    const planBankWithdrawals = (bankItems: readonly { id: number; name: string; count: number }[], freeSlots: number) => {
+        const capUnits = Number.isFinite(maximum) ? Math.min(freeSlots, Math.max(0, maximum - cookedTotal)) : freeSlots;
+        let rem = capUnits;
+        const reqs: { id: number; amount: number; name: RegExp; fillAllIfFreeSlotsMatch?: boolean }[] = [];
+        for (const spec of eligibleSpecs()) {
+            if (rem <= 0) break;
+            const row = bankItems.find(i => (i.id === spec.rule.rawId || spec.rawRe.test(i.name)) && i.count > 0);
+            if (!row) continue;
+            const take = Math.min(rem, row.count);
+            if (take <= 0) continue;
+            rem -= take;
+            reqs.push({
+                id: row.id,
+                amount: take,
+                name: spec.rawRe,
+                fillAllIfFreeSlotsMatch: rem === 0 && take >= freeSlots - (capUnits - (rem + take)),
+            });
+        }
+        // Only the final withdrawal that consumes the remaining free slots uses fillAllIfFreeSlotsMatch.
+        if (reqs.length > 0) {
+            const totalReq = reqs.reduce((n, r) => n + r.amount, 0);
+            for (let i = 0; i < reqs.length; i++) {
+                reqs[i]!.fillAllIfFreeSlotsMatch = i === reqs.length - 1 && totalReq >= freeSlots;
+            }
+        }
+        return reqs;
+    };
+
     const bank = async (): Promise<'ok' | 'empty' | 'failed'> => {
         if (!(await openBankFast())) {
             await waitTicks(s, 1);
             return 'failed';
         }
+        const loaded = (s.sdk.getState()?.bank?.items?.length ?? 0) > 0
+            || await waitUntil(s, () => (s.sdk.getState()?.bank?.items?.length ?? 0) > 0, { timeoutTicks: 5 });
+        const bankItems = (s.sdk.getState()?.bank?.items ?? []) as { id: number; name: string; count: number }[];
+        const curInv = s.sdk.getInventory();
+        const depIds = [...new Set(curInv.filter(i => !isEligibleRaw(i)).map(i => i.id))];
+        const keptCount = curInv.filter(isEligibleRaw).length;
+        const freeAfterDeposit = Math.max(0, 28 - keptCount);
+        const withdrawReqs = planBankWithdrawals(bankItems, freeAfterDeposit);
+        const empty = loaded && withdrawReqs.length === 0;
+
         if (hasDirectChannel(s)) {
-            const depIds = [...new Set(s.sdk.getInventory().filter(i => !rawRe.test(i.name)).map(i => i.id))];
+            if (!empty && withdrawReqs.length > 0 && !depIds.includes(995)) {
+                const turn = await trySingleTickBankTurnaround(s, {
+                    depositIds: depIds,
+                    withdraws: withdrawReqs.map(r => ({
+                        id: r.id,
+                        amount: r.amount,
+                        fillAllIfFreeSlotsMatch: r.fillAllIfFreeSlotsMatch,
+                    })),
+                    closeBank: false,
+                    stop: over,
+                    timeoutTicks: 6,
+                });
+                if (turn === 'ok') {
+                    bankTrips++;
+                    return 'ok';
+                }
+            }
             if (depIds.length) {
                 await depositItemsBatchFast(s, depIds.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 6 });
             }
-            const loaded = (s.sdk.getState()?.bank?.items?.length ?? 0) > 0
-                || await waitUntil(s, () => (s.sdk.getState()?.bank?.items?.length ?? 0) > 0, { timeoutTicks: 5 });
-            const rawRow = (s.sdk.getState()?.bank?.items ?? []).find((i: { name: string; count: number }) => rawRe.test(i.name) && i.count > 0);
-            const empty = loaded && !rawRow;
             const free = Math.max(0, 28 - s.sdk.getInventory().length);
-            const wantWithdraw = Number.isFinite(maximum) ? Math.min(free, Math.max(1, maximum - cookedTotal)) : free;
-            if (!empty && wantWithdraw > 0 && rawRow) {
-                await withdrawItemsBatchFast(
-                    s,
-                    [{ id: rawRow.id, amount: wantWithdraw, name: rawRe, fillAllIfFreeSlotsMatch: wantWithdraw >= free }],
-                    { stop: over, timeoutTicks: 6 },
-                );
+            const fallbackReqs = planBankWithdrawals((s.sdk.getState()?.bank?.items ?? []) as { id: number; name: string; count: number }[], free);
+            if (fallbackReqs.length > 0) {
+                await withdrawItemsBatchFast(s, fallbackReqs, { stop: over, timeoutTicks: 6 });
             }
             bankTrips++;
             // MoveClickHandler.ts:31 / OpLocUHandler.ts:68 close the bank on tick 1 when heading to range; close explicitly only when empty.
-            if (empty) await s.bot.closeInterface();
-            return empty ? 'empty' : 'ok';
+            if (loaded && fallbackReqs.length === 0) await s.bot.closeInterface();
+            return loaded && fallbackReqs.length === 0 ? 'empty' : 'ok';
         }
         const seenClutter = new Set<number>();
-        for (const item of [...s.sdk.getInventory()]) {
-            if (rawRe.test(item.name) || seenClutter.has(item.id)) continue;
+        for (const item of [...curInv]) {
+            if (isEligibleRaw(item) || seenClutter.has(item.id)) continue;
             seenClutter.add(item.id);
             await s.bot.depositItem(item, -1);
         }
-        const loaded = (s.sdk.getState()?.bank?.items?.length ?? 0) > 0
-            || await waitUntil(s, () => (s.sdk.getState()?.bank?.items?.length ?? 0) > 0, { timeoutTicks: 5 });
-        const empty = loaded && !(s.sdk.getState()?.bank?.items ?? []).some((i: { name: string; count: number }) => rawRe.test(i.name) && i.count > 0);
         const free = Math.max(0, 28 - s.sdk.getInventory().length);
-        const wantWithdraw = Number.isFinite(maximum) ? Math.min(free, Math.max(1, maximum - cookedTotal)) : free;
-        if (!empty && wantWithdraw > 0) await s.bot.withdrawItem(rawRe, wantWithdraw);
+        const legacyReqs = planBankWithdrawals((s.sdk.getState()?.bank?.items ?? []) as { id: number; name: string; count: number }[], free);
+        for (const req of legacyReqs) await s.bot.withdrawItem(req.name, req.amount);
         bankTrips++;
-        if (empty) await s.bot.closeInterface();
-        return empty ? 'empty' : 'ok';
+        if (loaded && legacyReqs.length === 0) await s.bot.closeInterface();
+        return loaded && legacyReqs.length === 0 ? 'empty' : 'ok';
+    };
+
+    const ensureAtCatherby = async () => {
+        const p = pos();
+        if (!p || (p.level === 0 && Math.max(Math.abs(p.worldX - CATHERBY_BANK.x), Math.abs(p.worldZ - CATHERBY_BANK.z)) <= 20)) {
+            return;
+        }
+        // If starting near another bank (e.g. Shilo Village after fish-3t-shilo), grab travel fare coins before goTo.
+        if (typeof s.sdk.sendInteractNpc === 'function' || typeof s.direct === 'function') {
+            if (await tryOpenBankerNpc(s as any, { boundsRadius: 6, maxDistance: 4, requireObservation: !!s.bankObservation, timeoutTicks: 4, stop: over })) {
+                const bankCoins = (s.sdk.getState()?.bank?.items ?? []).find((i: { id: number; count: number }) => i.id === 995 && i.count > 0);
+                const heldCoins = s.sdk.getInventory().filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+                if (bankCoins && heldCoins < 300) {
+                    const take = Math.min(400 - heldCoins, bankCoins.count);
+                    if (hasDirectChannel(s)) {
+                        await withdrawItemsBatchFast(s, [{ id: 995, amount: take }], { stop: over, timeoutTicks: 6 });
+                    } else {
+                        await s.bot.withdrawItem(bankCoins, take);
+                    }
+                }
+                await s.bot.closeInterface().catch(() => undefined);
+            }
+        }
+        const world = await getWorld();
+        const res = await goTo(s, world, { ...CATHERBY_BANK, level: 0 }, accountOf(s));
+        if (!res.ok) throw Error(`cook-catherby travel failed: ${res.detail ?? 'unreachable'}`);
     };
 
     console.log(`START food cooker ${s.name} at=${pos()?.worldX},${pos()?.worldZ} food=${FOOD_TYPE}`);
-    const cookingLevel = () => s.sdk.getSkill('Cooking')?.level ?? 0;
     let failure: string | undefined;
     if (await waitUntil(s, () => cookingLevel() > 0, { timeoutTicks: 15 })) {
-        failure = cookLevelShortfall(FOOD_TYPE, cookingLevel()) ?? undefined;
+        if (targetLevel !== undefined && cookingBaseLevel() >= targetLevel) {
+            const summary = `refused: already at target Cooking ${cookingBaseLevel()}/${targetLevel} ${counters()}`;
+            return { ok: true, summary, total: 0, cookedTotal: 0, ticks: used() };
+        }
+        const minSpec = [...tierSpecs].sort((a, b) => a.rule.level - b.rule.level)[0]!;
+        failure = cookLevelShortfall(minSpec.food, cookingLevel()) ?? undefined;
     }
     if (failure) console.log(`STOP ${failure}`);
-    while (!failure && !over() && cookedTotal < maximum) {
+    if (!failure) await ensureAtCatherby();
+
+    while (!failure && !over() && cookedTotal < maximum && !(targetLevel !== undefined && cookingBaseLevel() >= targetLevel)) {
         if (rawCount() === 0) {
             const banked = await bank();
             if (banked === 'empty' && rawCount() === 0) {
@@ -491,8 +645,10 @@ export async function runCookFood(
             await waitTicks(s, 1);
             continue;
         }
-        const rawItem = s.sdk.getInventory().find(i => rawRe.test(i.name));
-        if (!rawItem) continue;
+        const inv = s.sdk.getInventory();
+        const activeTier = eligibleSpecs().find(t => inv.some(i => i.id === t.rule.rawId || t.rawRe.test(i.name)));
+        const rawItem = activeTier ? inv.find(i => i.id === activeTier.rule.rawId || activeTier.rawRe.test(i.name)) : undefined;
+        if (!activeTier || !rawItem) continue;
         // OpLocUHandler.ts:68 calls clearPendingAction()->closeModal() synchronously; skip redundant sendCloseModal().
         const rawBefore = rawCount();
         const before = cookedCount();
@@ -503,7 +659,7 @@ export async function runCookFood(
             continue;
         }
         const cookTimeout = canDirectRange ? Math.max(18, Math.min(30, Math.ceil(range.distance ?? 6) * 3 + 4)) : 10;
-        if (karambwanChoice) {
+        if (activeTier.karambwanChoice) {
             await waitUntil(
                 s,
                 () => over() || !!s.sdk.getState()?.dialog?.isOpen || rawCount() < rawBefore || cookedCount() > before || cookLevelRefusal(s.sdk.getState(), sentTick) !== null,
@@ -511,7 +667,7 @@ export async function runCookFood(
             );
             const dlg = s.sdk.getState()?.dialog;
             if (dlg?.isOpen && cookLevelRefusal(s.sdk.getState(), sentTick) === null && !over()) {
-                await s.sdk.sendClickComponent(componentId(`multiobj2:objtext${karambwanChoice}`));
+                await s.sdk.sendClickComponent(componentId(`multiobj2:objtext${activeTier.karambwanChoice}`));
             }
         }
         await waitUntil(
@@ -523,19 +679,21 @@ export async function runCookFood(
         if (gained > 0) cookedTotal += gained;
         const refused = cookLevelRefusal(s.sdk.getState(), sentTick);
         if (refused !== null && gained <= 0) {
-            failure = `no cooking progress: the server needs Cooking ${refused} for ${FOOD_TYPE} and the account has ${cookingLevel()}`;
+            failure = `no cooking progress: the server needs Cooking ${refused} for ${activeTier.food} and the account has ${cookingLevel()}`;
             console.log(`STOP ${failure}`);
         }
     }
-    if (bankTrips > 0 && !failure && !over() && countItems(s, foodDepositPattern(FOOD_TYPE)) > 0) {
+    if (bankTrips > 0 && !failure && !over() && s.sdk.getInventory().some(isAnyTargetDeposit)) {
         if (await openBankFast()) {
             if (hasDirectChannel(s)) {
-                const depIds = [...new Set(s.sdk.getInventory().filter(i => foodDepositPattern(FOOD_TYPE).test(i.name)).map(i => i.id))];
+                const depIds = [...new Set(s.sdk.getInventory().filter(isAnyTargetDeposit).map(i => i.id))];
                 if (depIds.length) {
                     await depositItemsBatchFast(s, depIds.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 6 });
                 }
             } else {
-                await s.bot.depositItem(foodDepositPattern(FOOD_TYPE), -1);
+                for (const spec of tierSpecs) {
+                    if (countItems(s, spec.depositRe) > 0) await s.bot.depositItem(spec.depositRe, -1);
+                }
             }
             await s.bot.closeInterface();
         }
@@ -548,7 +706,8 @@ export async function runCookFood(
     const perK = (total * 1000 / Math.max(1, used())).toFixed(2);
     const counts = `ticks=${used()} ${counters()} cookedPer1kTicks=${perK}`;
     const summary = failure ? `${failure} ${counts}` : counts;
-    return { ok: !failure && total > 0, summary, total, cookedTotal, ticks: used(), ...(failure ? { failure } : {}) };
+    const metLevel = targetLevel !== undefined ? cookingBaseLevel() >= targetLevel : total > 0;
+    return { ok: !failure && metLevel, summary, total, cookedTotal, ticks: used(), ...(failure ? { failure } : {}) };
 }
 
 // ---- Banked stock cooking (cook-stock.ts) ----
@@ -1234,10 +1393,12 @@ export async function runCookingCli(
         const foodType = (arg0IsCap ? args[1] : args[0]) ?? env.FOOD_TYPE ?? DEFAULT_FOOD_TYPE;
         const rawMax = env.MAX_MAKE ?? env.TARGET_COUNT ?? env.BATCH_UNITS;
         const maximum = rawMax !== undefined && rawMax !== '' ? Number(rawMax) : Infinity;
+        const rawTargetLevel = env.TARGET_LEVEL;
+        const targetLevel = rawTargetLevel !== undefined && rawTargetLevel !== '' ? Number(rawTargetLevel) : undefined;
         let stopped = false;
         const s = await openBot(account, { onStop: async () => { stopped = true; } }).catch(e => finish([], false, `login: ${String(e)}`));
         try {
-            const r = await runCookFood(s, foodType, cap, () => stopped || !!stopFlag?.(), maximum);
+            const r = await runCookFood(s, foodType, cap, () => stopped || !!stopFlag?.(), maximum, { targetLevel });
             await finish([s], r.ok, r.summary);
             return r.ok ? 0 : 1;
         } catch (e) {

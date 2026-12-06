@@ -7,7 +7,9 @@ import {
     foodDepositPattern,
     foodNames,
     foodRule,
+    pickCatherbyBankerNpc,
     rawFoodPattern,
+    resolveCookFoodTiers,
     runCookFood,
 } from '../src/bank-artisan/cooking';
 
@@ -285,4 +287,155 @@ test('runCookFood opens eastern Catherby booth (2811,3442), walk-closes bank, cl
         expect(sharkCloseCalls).toBe(0);
         expect(sharkUses).toBe(1);
     } finally { clearInterval(timer); }
+});
+
+test('resolveCookFoodTiers expands shilo/auto/comma lists cleanly', () => {
+    expect(resolveCookFoodTiers('shilo')).toEqual(['trout', 'salmon']);
+    expect(resolveCookFoodTiers('trout, salmon, trout')).toEqual(['trout', 'salmon']);
+    expect(resolveCookFoodTiers('auto')).toEqual(['trout', 'salmon', 'tuna', 'lobster', 'swordfish', 'shark']);
+});
+
+test('pickCatherbyBankerNpc selects reachable front-row bankers (z <= 3443) and ignores z=3444', () => {
+    const s: any = {
+        sdk: {
+            getState: () => ({
+                player: { worldX: 2809, worldZ: 3441, level: 0 },
+                nearbyNpcs: [
+                    { index: 1, id: 494, name: 'Banker', x: 2808, z: 3444, distance: 3, reachable: false, optionsWithIndex: [{ opIndex: 3, text: 'Bank' }] },
+                    { index: 2, id: 494, name: 'Banker', x: 2809, z: 3443, distance: 2, reachable: false, optionsWithIndex: [{ opIndex: 3, text: 'Bank' }] },
+                ],
+            }),
+        },
+    };
+    const picked = pickCatherbyBankerNpc(s);
+    expect(picked?.npc.index).toBe(2);
+    expect(picked?.op.opIndex).toBe(3);
+
+    // When only back-row z=3444 bankers exist, pickCatherbyBankerNpc returns undefined.
+    const backOnly: any = {
+        sdk: {
+            getState: () => ({
+                player: { worldX: 2809, worldZ: 3441, level: 0 },
+                nearbyNpcs: [
+                    { index: 1, id: 494, name: 'Banker', x: 2808, z: 3444, distance: 3, reachable: false, optionsWithIndex: [{ opIndex: 3, text: 'Bank' }] },
+                ],
+            }),
+        },
+    };
+    expect(pickCatherbyBankerNpc(backOnly)).toBeUndefined();
+});
+
+test('runCookFood cooks multi-tier shilo trout->salmon via Catherby banker apnpc3 + 5/t turnaround to targetLevel', async () => {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    const player = { worldX: 2809, worldZ: 3441, level: 0 };
+    const inventory: Array<{ slot: number; id: number; name: string; count: number }> = [
+        { slot: 0, id: 333, name: 'Trout', count: 1 },
+    ];
+    let bankOpen = false;
+    let bankGen = 0;
+    const bankItems = [
+        { slot: 0, id: 335, name: 'Raw trout', count: 2 },
+        { slot: 1, id: 331, name: 'Raw salmon', count: 2 },
+    ];
+    let cookingLevel = 98;
+    const npcInteracts: Array<{ npcIndex: number; optionIndex: number }> = [];
+    const batchActions: any[] = [];
+    const bankerNpc = { index: 7, id: 494, name: 'Banker', x: 2809, z: 3443, distance: 2, reachable: false, optionsWithIndex: [{ opIndex: 3, text: 'Bank' }] };
+    const rangeLoc = { id: 2728, name: 'Range', x: 2817, z: 3444, distance: 6, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Cook' }] };
+    const applyBankOp = (a: any) => {
+        batchActions.push(a);
+        if (a.type === 'bankDeposit') {
+            const targetItem = a.slot !== undefined ? inventory.find(i => i.slot === a.slot) : undefined;
+            const depositId = (a.itemId as number | undefined) ?? targetItem?.id;
+            for (let i = inventory.length - 1; i >= 0; i--) {
+                if (inventory[i]!.id === depositId) {
+                    const row = bankItems.find(b => b.id === depositId);
+                    if (row) row.count += inventory[i]!.count;
+                    else bankItems.push({ slot: bankItems.length, id: inventory[i]!.id, name: inventory[i]!.name, count: inventory[i]!.count });
+                    inventory.splice(i, 1);
+                }
+            }
+            bankGen++;
+        } else if (a.type === 'bankWithdraw') {
+            const row = a.slot !== undefined ? bankItems.find(b => b.slot === a.slot) : bankItems.find(b => b.id === a.itemId);
+            if (row && row.count > 0) {
+                const take = Math.min(row.count, a.amount < 0 ? 28 - inventory.length : a.amount);
+                row.count -= take;
+                for (let n = 0; n < take && inventory.length < 28; n++) {
+                    const slot = Array.from({ length: 28 }, (_, k) => k).find(k => !inventory.some(r => r.slot === k))!;
+                    inventory.push({ slot, id: row.id, name: row.name, count: 1 });
+                }
+                bankGen++;
+            }
+        }
+    };
+    const s: any = {
+        name: 'ShiloCookFixture',
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
+        bankObservation: () => (bankOpen ? { generation: bankGen, items: bankItems.filter(b => b.count > 0) } : undefined),
+        direct: async (action: any) => {
+            if (action.type === 'interactNpc') {
+                npcInteracts.push({ npcIndex: action.npcIndex, optionIndex: action.optionIndex });
+                bankOpen = true;
+                bankGen++;
+                return { success: true };
+            }
+            if (action.type === 'bankBatch') {
+                for (const sub of action.actions ?? []) applyBankOp(sub);
+                return { success: true };
+            }
+            applyBankOp(action);
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player,
+                inventory,
+                bank: { isOpen: bankOpen, items: bankOpen ? bankItems.filter(b => b.count > 0) : [] },
+                dialog: { isOpen: false, options: [], isWaiting: false },
+                interface: { isOpen: bankOpen },
+                nearbyNpcs: [bankerNpc],
+                nearbyLocs: [rangeLoc],
+                gameMessages: [],
+            }),
+            getSkill: (name: string) => (name === 'Cooking' ? { level: cookingLevel, baseLevel: cookingLevel } : undefined),
+            getInventory: () => inventory,
+            getDialog: () => ({ isOpen: false, options: [], isWaiting: false }),
+            findNearbyLoc: () => rangeLoc,
+            sendUseItemOnLoc: async (slot: number) => {
+                bankOpen = false;
+                player.worldX = 2816;
+                player.worldZ = 3443;
+                const item = inventory.find(i => i.slot === slot);
+                if (item) {
+                    if (item.id === 335) Object.assign(item, { id: 333, name: 'Trout' });
+                    else if (item.id === 331) Object.assign(item, { id: 329, name: 'Salmon' });
+                }
+                // Hit Cooking 99 after cooking all 4 fish (2 trout + 2 salmon).
+                const cookedInInv = inventory.filter(i => i.id === 333 || i.id === 329).length;
+                if (cookedInInv >= 4) cookingLevel = 99;
+                return { success: true };
+            },
+        },
+        bot: {
+            openBank: async () => ({ success: false }),
+            closeInterface: async () => { bankOpen = false; return { success: true }; },
+            depositItem: async () => ({ success: false }),
+        },
+    };
+    const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+    try {
+        const res = await runCookFood(s, 'shilo', 500, () => false, Infinity, { targetLevel: 99 });
+        expect(res.ok).toBe(true);
+        expect(res.cookedTotal).toBe(4);
+        // Opened Catherby banker NPC via apnpc3 (optionIndex 3).
+        expect(npcInteracts.some(c => c.npcIndex === bankerNpc.index && c.optionIndex === 3)).toBe(true);
+        // Deposited cooked fish back to bank cleanly before stopping at targetLevel 99.
+        expect(bankItems.find(b => b.id === 333)?.count).toBeGreaterThanOrEqual(3);
+        expect(bankItems.find(b => b.id === 329)?.count).toBe(2);
+    } finally {
+        clearInterval(timer);
+    }
 });
