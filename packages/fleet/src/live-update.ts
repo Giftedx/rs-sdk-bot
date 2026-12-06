@@ -17,6 +17,7 @@ export {
     readCheckout,
     readRebased,
     rebasableDeliveryEdits,
+    scriptsOnlyChange,
 } from './live-update/inspect';
 
 export {

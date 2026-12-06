@@ -25,6 +25,7 @@ import {
     readCheckout,
     readPendingUpdate,
     reloadsFor,
+    scriptsOnlyChange,
     writePendingUpdate,
     type UpdateInput,
 } from '../src/live-update';
@@ -206,6 +207,31 @@ describe('fleet live-update facade', () => {
 
         expect(addedPreloads('[install]\npreload = ["a.ts"]', '[install]\npreload = ["a.ts", "b.ts"]')).toEqual(['b.ts']);
         expect(preloadOnlyChange('preload = ["a.ts"]', 'preload = ["a.ts", "b.ts"]')).toBe(true);
+
+        const pkg = (scripts: object, deps: object = { zod: '1' }) => JSON.stringify({ name: 'x', scripts, dependencies: deps }, null, 2);
+        expect(scriptsOnlyChange(pkg({ typecheck: 'tsc --noEmit' }), pkg({ typecheck: 'node tools/fast-tsc.mjs' }))).toBe(true);
+        expect(scriptsOnlyChange(pkg({ a: '1' }), pkg({ a: '1' }, { zod: '2' }))).toBe(false);
+        expect(scriptsOnlyChange(pkg({ a: '1' }), pkg({ a: '2' }, { zod: '2' }))).toBe(false);
+        expect(scriptsOnlyChange(pkg({ a: '1' }), pkg({ a: '1' }))).toBe(false);
+        expect(scriptsOnlyChange(pkg({ a: '1' }), '{ not json')).toBe(false);
+        // Only the files that readCheckout found scripts-only pass; any other manifest still waits for bun install.
+        expect(planUpdate({ ...baseInput, incoming: ['package.json'], scriptsOnly: ['package.json'] }).action).toBe('update');
+        expect(planUpdate({ ...baseInput, incoming: ['package.json', 'bun.lock'], scriptsOnly: ['package.json'] }).action).toBe('wait');
+        expect(planUpdate({ ...baseInput, incoming: ['packages/x/package.json'], scriptsOnly: ['package.json'] }).action).toBe('wait');
+        // readCheckout reads both sides of each incoming package.json from git.
+        const shown: Record<string, string> = {
+            'HEAD:package.json': pkg({ typecheck: 'tsc --noEmit' }), 'origin/master:package.json': pkg({ typecheck: 'node tools/fast-tsc.mjs' }),
+            'HEAD:packages/x/package.json': pkg({}), 'origin/master:packages/x/package.json': pkg({}, { zod: '2' }),
+        };
+        const fake = (...a: string[]) => {
+            if (a[0] === 'rev-parse') return { ok: true, out: 'master' };
+            if (a[0] === 'rev-list') return { ok: true, out: a[2]!.startsWith('HEAD..') ? '1' : '0' };
+            if (a[0] === 'diff') return { ok: true, out: 'package.json\0packages/x/package.json\0' };
+            if (a[0] === 'status') return { ok: true, out: '' };
+            if (a[0] === 'show' && a[1]! in shown) return { ok: true, out: shown[a[1]!]! };
+            return { ok: false, out: `unexpected git ${a.join(' ')}` };
+        };
+        expect(readCheckout(fake, '/repo', 'origin/master').scriptsOnly).toEqual(['package.json']);
 
         const diff = [
             'diff --git a/a.ts b/a.ts',

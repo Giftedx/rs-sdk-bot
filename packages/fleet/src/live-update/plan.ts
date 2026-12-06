@@ -36,7 +36,7 @@ export function planUpdate(i: UpdateInput): UpdatePlan {
     const checked = i.qualifications?.length ? i.incoming.filter(qualificationSource) : [];
     if (checked.length) return { action: 'wait', reason: `${i.qualifications![0]} and checks ${few(checked)}` };
     const incoming = new Set(i.incoming);
-    const manifests = i.incoming.filter(f => MANIFEST.test(f) && !(f === 'bunfig.toml' && i.bunfigPreloadOnly));
+    const manifests = i.incoming.filter(f => MANIFEST.test(f) && !(f === 'bunfig.toml' && i.bunfigPreloadOnly) && !i.scriptsOnly?.includes(f));
     if (manifests.length) return { action: 'wait', reason: `dependency change needs bun install: ${few(manifests)}` };
     const owned = i.heldFiles.filter(f => incoming.has(f));
     if (owned.length) return { action: 'wait', reason: `a running build owns ${few(owned)}` };
