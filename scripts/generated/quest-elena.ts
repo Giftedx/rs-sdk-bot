@@ -188,8 +188,11 @@ try {
     if (!inSewer()) await q.fail('manhole');
     await q.walk('to mud pile', [{ x: MUD_PILE.x - 1, z: MUD_PILE.z, tol: 1 }]);
     await q.step('mud pile', () => q.opLoc(q.locAt(MUD_PILE.x, MUD_PILE.z) ?? MUD_PILE, 1), () => !inSewer(), 10, 4);
-    await q.openDoor('house door 3', 2570, 3333);
-    await q.openDoor('inner door 3', 2574, 3333);
+    // A door opens only while Edmond is out of reach: a shut that came back after Edmond was in reach failed the step
+    // with the talk still open to the bot (hosted run 47668336829 seed 9, "step inner door 3").
+    const edmondOut = () => !q.npc(edmond) || q.npc(edmond).reachable === false;
+    if (edmondOut()) await q.openDoor('house door 3', 2570, 3333);
+    if (edmondOut()) await q.openDoor('inner door 3', 2574, 3333);
     await q.talk('edmond 3', edmond, [], () => questDone, EDMOND, 60, true);
     await q.converse([], () => !q.dialogOpen(), 10);
     q.milestone(100);

@@ -14,7 +14,15 @@ export interface PlanRouteSegment {
     pass: (stdout: string) => boolean;
     timeoutMs: number;
     goal: string;
+    companions?: { suffix: string; preset: string }[];
 }
+
+// The partner account of each row that needs one (plan-stages.ts needsAlt): the quest scripts name it <account>p
+// (quest-arrav.ts, quest-hero.ts), with the helper presets of the ironman-qp-free-early arrav segment and the hero cases.
+export const PLAN_ROW_COMPANIONS: Readonly<Record<string, { suffix: string; preset: string }[]>> = {
+    'qp-free-early': [{ suffix: 'p', preset: 'quest_arrav_helper' }],
+    'heroes-quest': [{ suffix: 'p', preset: 'quest_hero_helper' }],
+};
 
 /** The STAGE_RECEIPT line run-module.ts printed for `stage` passed. Each child login logs out on its own line. */
 export function planReceiptPassed(stdout: string, stage: string): boolean {
@@ -38,6 +46,8 @@ export function planRouteSegments(): PlanRouteSegment[] {
     for (const stage of planStages()) {
         if (stage.id === firstGap) break;
         const row = stage.args![1]!;
+        const companions = stage.needsAlt ? PLAN_ROW_COMPANIONS[row] : undefined;
+        if (stage.needsAlt && !companions) throw new Error(`plan row ${row} needs a partner account and PLAN_ROW_COMPANIONS has none`);
         segments.push({
             id: row,
             script: 'scripts/ironman-live-run/run-module.ts',
@@ -45,6 +55,7 @@ export function planRouteSegments(): PlanRouteSegment[] {
             pass: s => planReceiptPassed(s, stage.id),
             timeoutMs: timeoutFor(stage.id),
             goal: `planner row ${row}: its stage receipt passes (${JSON.stringify(stage.outputs)})`,
+            ...(companions ? { companions } : {}),
         });
     }
     return segments;

@@ -260,7 +260,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         presetConfig: { ...PRESETS.quest_elena!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { ...PRESETS.quest_elena!.skills, Magic: 59 },
           bank: [...(PRESETS.quest_elena!.inventory ?? []), ...runes] } } as BenchCase)),
     { key: 'extra:sweep-elena-upstairs-funded', script: 'scripts/aio-quester.ts', preset: 'quest_elena', scriptArgs: ['sweep', 'elena'], presetConfig: questSweepElenaPreset(), timeoutMs: 600_000,
-      pass: s => ok(s) && /^QUEST_SWEEP_BANK .*?"to":\{"x":2947,"z":3368,"level":0/m.test(s) && /^QUEST_SWEEP_SPELL .*?"spell":"Falador teleport"/m.test(s) && /^LOGOUT logged-out$/m.test(s) },
+      pass: s => ok(s) && /^QUEST_SWEEP_BANK .*?"to":\{"site":"bank:falador-west-bank:0",.*?"x":2947,"z":3368,"level":0/m.test(s) && /^QUEST_SWEEP_SPELL .*?"travel":"Falador teleport"/m.test(s) && /^LOGOUT logged-out$/m.test(s) },
     { key: 'extra:sweep-elena-draynor-partial', script: 'scripts/aio-quester.ts', preset: 'quest_elena', scriptArgs: ['sweep', 'elena'], pass: ok, timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_elena!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { ...PRESETS.quest_elena!.skills, Magic: 59 },
         bank: [...(PRESETS.quest_elena!.inventory ?? []).filter(i => ![2126, 1975, 231].includes(i.id)), { id: 563, count: 1 }, { id: 556, count: 5 }, { id: 995, count: 5000 }] } },
