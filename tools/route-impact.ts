@@ -24,7 +24,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import { isRouteRun } from './hosted-route';
-import { diffSaves, fetchRun, formatDiff, gh, outcomeChanged, readSave, repo, ROOT, segmentModules, type SaveDiff, type SeedRun } from './route-runs';
+import { diffSaves, fetchRun, formatDiff, gh, outcomeChanged, parseArtifactName, readSave, repo, ROOT, segmentModules, type SaveDiff, type SeedRun } from './route-runs';
 
 const git = (args: string[]) => {
   const r = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
@@ -341,16 +341,28 @@ export function compareRuns(baseRun: string, headRun: string, route?: string, ex
 
 type RunInfo = { id: number; status: string; conclusion: string | null; display_title: string };
 
-// The title ci.yml run-name gives a route chain run started with no route arguments, as hosted-route.ts starts it.
-export const routeRunTitle = (route: string, seeds: string) => `CI route=${route} seeds=${seeds} args=`;
+// The title ci.yml run-name gives a route chain run started with no route arguments and no bench_ref, as hosted-route.ts
+// starts it. A run with a bench_ref checks out other code than its commit, so its title must differ.
+export const routeRunTitle = (route: string, seeds: string) => `CI route=${route} seeds=${seeds} args= ref=`;
+
+type ArtifactInfo = { name: string; expired: boolean };
 
 // A base run to reuse: a plain run of `route` on exactly `seeds` at commit `sha` that passed or still runs. Every PR
 // checked against one master commit compares with the same base, so one run serves them all instead of one per PR.
-export function pickBaseRun(runs: readonly RunInfo[], jobsOf: (id: number) => string[], route: string, seeds: string): string | undefined {
+// A finished run must still hold an unexpired artifact for each seed (ci.yml keeps them 7 days); a run without them
+// gives no base evidence, so a new base run is started instead.
+export function pickBaseRun(runs: readonly RunInfo[], jobsOf: (id: number) => string[], route: string, seeds: string,
+  artifactsOf: (id: number) => ArtifactInfo[]): string | undefined {
+  const seedNos = seeds.split(',').map(Number);
   for (const r of runs) {
     if (r.status === 'completed' && r.conclusion !== 'success') continue;
     if (r.display_title.trim() !== routeRunTitle(route, seeds).trim()) continue;
-    if (isRouteRun(jobsOf(r.id), route, seeds.split(',').map(Number))) return String(r.id);
+    if (!isRouteRun(jobsOf(r.id), route, seedNos)) continue;
+    if (r.status === 'completed') {
+      const held = new Set(artifactsOf(r.id).filter(a => !a.expired).map(a => parseArtifactName(a.name)).filter(m => m?.route === route).map(m => m!.seed));
+      if (!seedNos.every(s => held.has(s))) continue;
+    }
+    return String(r.id);
   }
   return undefined;
 }
@@ -359,7 +371,8 @@ function findBaseRun(route: string, branch: string, sha: string, seeds: string):
   const slug = repo();
   const runs = (JSON.parse(gh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&head_sha=${sha}&per_page=50`])) as { workflow_runs: RunInfo[] }).workflow_runs;
   const jobsOf = (id: number) => (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${id}/jobs?per_page=100`])) as { jobs: { name: string }[] }).jobs.map(j => j.name);
-  return pickBaseRun(runs, jobsOf, route, seeds);
+  const artifactsOf = (id: number) => (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${id}/artifacts?per_page=100`])) as { artifacts: ArtifactInfo[] }).artifacts;
+  return pickBaseRun(runs, jobsOf, route, seeds, artifactsOf);
 }
 
 function dispatch(route: string, ref: string, seeds: string): string {

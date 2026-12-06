@@ -1,7 +1,7 @@
 name: CI
 # The title of a route chain run names its route, seeds and arguments: tools/route-impact.ts reuses a base run only
 # when the title matches (routeRunTitle), so a run with --from or --set is never taken as a plain base run.
-run-name: ${{ (github.event_name == 'workflow_dispatch' && inputs.route_chain != '') && format('CI route={0} seeds={1} args={2}', inputs.route_chain, inputs.bench_seeds, inputs.route_args) || 'CI' }}
+run-name: ${{ (github.event_name == 'workflow_dispatch' && inputs.route_chain != '') && format('CI route={0} seeds={1} args={2} ref={3}', inputs.route_chain, inputs.bench_seeds, inputs.route_args, inputs.bench_ref) || 'CI' }}
 # Hosted CI runs on pull requests and workflow_dispatch using standard GitHub runners (no minutes cost on a public
 # repository). Dispatch manually through the Actions tab or `gh workflow run CI --ref <branch>`.
 # `tools/ci-gate.ts` extracts the single-line checks from the `linux` job for bounded or sharded execution.
