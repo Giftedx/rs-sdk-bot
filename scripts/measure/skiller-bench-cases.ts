@@ -965,6 +965,41 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Defence: 70, Prayer: 43 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: arrow, count: 600 }, { id: 1590, count: 1 }, { id: 385, count: 4 }] },
     })),
+    // Multi-trip strict ranged-dragons loop (Falador west bank <-> Taverley safespot, Rapid MSB + iron arrows, walk home).
+    {
+      key: 'extra:ranged-dragons-strict', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['72', 'CAP=12000', 'TRIP_CAP=6000', 'HOME_BANK=falador', 'RETURN_BY=walk', 'ARROW=iron_arrow', 'KILLS_PER_TRIP=8', 'SHARKS=2'],
+      pass: (s: string) => ok(s) && /ranged-dragons ranged=70->7[2-9] /.test(s) && /trips=([2-9]|\d{2,}) /.test(s),
+      timeoutMs: 900_000, output: /ranged-dragons ranged=70->\d+ .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 70, Hitpoints: 99, Defence: 70, Prayer: 45 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 1000 }, { id: 1590, count: 1 }, { id: 385, count: 8 }] },
+    },
+    // Wizards' Guild Yanille floor-2 empty vial spawn (229) + Yanille sink (874) fill + Yanille bank deposit benchmark.
+    {
+      key: 'extra:vials-wizards-guild-yanille', script: 'scripts/route/vials-wizards-guild.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['4', 'CAP=2500'],
+      pass: (s: string) => ok(s) && /vials-wizards-guild picked=([4-9]|\d{2,}) banked=([4-9]|\d{2,}) /.test(s),
+      timeoutMs: 600_000, output: /ticksPerVial=([0-9.]+)/,
+      presetConfig: { position: { x: 2612, z: 3093, level: 0 }, skills: { Magic: 66, Hitpoints: 60 } },
+    },
+    // Strict Herblore 34 unlock: Ardougne Chaos Druids + Edgeville eggs / Hill Giant limpwurts + 5/t identify & brew.
+    {
+      key: 'extra:herb-34-unlock', script: 'scripts/route/herb-34-unlock.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['34', 'CAP=15000'],
+      pass: (s: string) => ok(s) && /herblore-34 herblore=22->3[4-9] /.test(s),
+      timeoutMs: 900_000, output: /herblore-34 herblore=22->\d+ .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2616, z: 3332, level: 0 }, skills: { Herblore: 22, Thieving: 99, Attack: 70, Strength: 70, Defence: 65, Hitpoints: 70, Prayer: 45 },
+        bank: [{ id: 1333, count: 1 }, { id: 385, count: 10 }] },
+    },
+    // Strict Herblore 99 druid loop (Yanille druids + strict secondaries + Wizards' Guild vials + 5/t identify & brew).
+    {
+      key: 'extra:herb-druids', script: 'scripts/route/herb-druids.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['56', 'CAP=12000', 'DRUID_SITE=yanille', 'WIZARDS_VIALS=1'],
+      pass: (s: string) => ok(s) && /herblore-druids herblore=55->5[6-9] /.test(s),
+      timeoutMs: 900_000, output: /herblore-druids herblore=55->\d+ .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2612, z: 3093, level: 0 }, skills: { Herblore: 55, Agility: 60, Thieving: 99, Magic: 66, Attack: 85, Strength: 85, Defence: 80, Hitpoints: 85, Prayer: 60 },
+        bank: [{ id: 1333, count: 1 }, { id: 1523, count: 1 }, { id: 233, count: 1 }, { id: 385, count: 10 }] },
+    },
     { key: 'boss:green-dragon', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['green-dragon', '400', 'STAGED=1'], pass: ok, timeoutMs: 900_000,
       presetConfig: { position: { x: 3092, z: 3810, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 },
         equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1127, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1079, count: 1, slot: 7 }],

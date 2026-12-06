@@ -1,0 +1,117 @@
+import { describe, expect, test } from 'bun:test';
+import {
+    BLUE_DRAGON_SCALE_ID,
+    LIMPWURT_ROOT_ID,
+    LOCKPICK_ID,
+    RED_SPIDERS_EGGS_ID,
+    SNAPE_GRASS_ID,
+    VIAL_WATER_ID,
+    WIZARDS_GUILD_VIALS,
+    chooseDruidSite,
+    cleanableDirtyIds,
+    parseHerbloreDruidsOptions,
+    planStrictHerbloreAction,
+} from '../src/bank-artisan/herblore-druids';
+import { BREW_XP_25X, PESTLE_AND_MORTAR, RECIPES, selectStrictBrewCandidate } from '../src/bank-artisan/herblore-recipes';
+
+describe('herblore-recipes strict extensions', () => {
+    test('includes restore, agility, and antifire recipes with exact XP and IDs', () => {
+        expect(RECIPES.restore).toEqual({ key: 'restore', level: 22, dirty: 205, clean: 255, unf: 97, sec: 223, pot: 127 });
+        expect(RECIPES.agility).toEqual({ key: 'agility', level: 34, dirty: 3049, clean: 2998, unf: 3002, sec: 2152, pot: 3034 });
+        expect(RECIPES.antifire).toEqual({ key: 'antifire', level: 69, dirty: 2485, clean: 2481, unf: 2483, sec: 241, pot: 2454 });
+        expect(BREW_XP_25X.restore).toBe(1562.5);
+        expect(BREW_XP_25X.agility).toBe(2000);
+        expect(BREW_XP_25X.antifire).toBe(3937.5);
+    });
+
+    test('selectStrictBrewCandidate ignores unowned eye-of-newt/vials and picks highest XP ready strict potion', () => {
+        // Without vials, cannot brew Guam/Irit; with Harralander + eggs + vial, picks restore over strength.
+        expect(selectStrictBrewCandidate(30, { 199: 10, 249: 10, 255: 5 })).toBeUndefined();
+        expect(selectStrictBrewCandidate(30, { 249: 5, 227: 5 })).toBeUndefined();
+        expect(
+            selectStrictBrewCandidate(30, { 253: 5, 225: 5, 255: 5, 223: 5, 227: 5 })?.key,
+        ).toBe('restore');
+        expect(
+            selectStrictBrewCandidate(70, { 2481: 4, 243: 4, [PESTLE_AND_MORTAR]: 1, 227: 4, 257: 4, 231: 4 })?.key,
+        ).toBe('antifire');
+    });
+});
+
+describe('herblore-druids planner & site selection', () => {
+    test('chooseDruidSite picks yanille at 57+ agility & 82+ thieving, ardougne at 46+ thieving, taverley otherwise', () => {
+        expect(chooseDruidSite({ agility: 60, thieving: 85, hasLockpick: true })).toBe('yanille');
+        expect(chooseDruidSite({ agility: 40, thieving: 99, hasLockpick: false })).toBe('ardougne');
+        expect(chooseDruidSite({ agility: 1, thieving: 1, hasLockpick: false })).toBe('taverley');
+        expect(chooseDruidSite({ agility: 60, thieving: 85, hasLockpick: true, preferred: 'taverley' })).toBe('taverley');
+    });
+
+    test('cleanableDirtyIds respects current Herblore level', () => {
+        expect(cleanableDirtyIds(22, { 199: 3, 205: 2, 207: 4, 209: 1 })).toEqual([199, 205]);
+        expect(cleanableDirtyIds(54, { 199: 3, 207: 4, 209: 1, 213: 2, 215: 1 })).toEqual([199, 207, 209, 213]);
+    });
+
+    test('planStrictHerbloreAction orders identify -> grind -> brew -> gather_secondary -> gather_vials -> gather_druids', () => {
+        const base = {
+            level: 22,
+            xp: 6250,
+            targetXp: 20224,
+            magic: 59,
+            agility: 40,
+            thieving: 99,
+            hasLockpick: false,
+            useWizardsVials: false,
+            reserveHighHerbsFor34: true,
+        };
+        expect(planStrictHerbloreAction({ ...base, stock: { 205: 3, 207: 2 } })).toEqual({ kind: 'identify', dirtyIds: [205] });
+        expect(
+            planStrictHerbloreAction({ ...base, level: 69, xp: 700_000, targetXp: 13_034_431, reserveHighHerbsFor34: false, stock: { 2481: 2, [BLUE_DRAGON_SCALE_ID]: 2, [PESTLE_AND_MORTAR]: 1, [VIAL_WATER_ID]: 2 } }),
+        ).toEqual({ kind: 'grind', rawId: BLUE_DRAGON_SCALE_ID, secId: 241, count: 2 });
+        expect(
+            planStrictHerbloreAction({ ...base, stock: { 255: 4, [RED_SPIDERS_EGGS_ID]: 4, [VIAL_WATER_ID]: 4 } }).kind,
+        ).toBe('brew');
+        expect(
+            planStrictHerbloreAction({ ...base, stock: { 255: 4, [VIAL_WATER_ID]: 4 } }),
+        ).toEqual({ kind: 'gather_secondary', secId: RED_SPIDERS_EGGS_ID, method: 'eggs', want: 4 });
+        expect(
+            planStrictHerbloreAction({ ...base, stock: { 253: 3, [VIAL_WATER_ID]: 3 } }),
+        ).toEqual({ kind: 'gather_secondary', secId: LIMPWURT_ROOT_ID, method: 'limpwurt', want: 3 });
+        expect(
+            planStrictHerbloreAction({
+                ...base,
+                level: 70,
+                xp: 800_000,
+                targetXp: 13_034_431,
+                magic: 66,
+                useWizardsVials: true,
+                reserveHighHerbsFor34: false,
+                stock: { 257: 10, [SNAPE_GRASS_ID]: 10 },
+            }),
+        ).toEqual({ kind: 'gather_vials', want: 10 });
+        expect(
+            planStrictHerbloreAction({ ...base, stock: {} }),
+        ).toEqual({ kind: 'gather_druids', site: 'ardougne' });
+        expect(
+            planStrictHerbloreAction({ ...base, level: 70, agility: 60, thieving: 99, hasLockpick: true, stock: { [LOCKPICK_ID]: 1 } }),
+        ).toEqual({ kind: 'gather_druids', site: 'yanille' });
+    });
+
+    test('parseHerbloreDruidsOptions & Wizards Guild constants stay consistent', () => {
+        expect(parseHerbloreDruidsOptions(['34'], {})).toMatchObject({
+            targetLevel: 34,
+            reserveHighHerbsFor34: true,
+            useWizardsVials: false,
+        });
+        expect(parseHerbloreDruidsOptions(['99', 'CAP=15000', 'WIZARDS_VIALS=1', 'DRUID_SITE=yanille'], {})).toMatchObject({
+            targetLevel: 99,
+            cap: 15000,
+            reserveHighHerbsFor34: false,
+            useWizardsVials: true,
+            site: 'yanille',
+        });
+        expect(WIZARDS_GUILD_VIALS.spawns).toEqual([
+            { x: 2587, z: 3090, level: 2 },
+            { x: 2588, z: 3090, level: 2 },
+        ]);
+        expect(WIZARDS_GUILD_VIALS.sink).toEqual({ id: 874, x: 2566, z: 3093, level: 0 });
+    });
+});

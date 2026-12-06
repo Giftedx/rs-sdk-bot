@@ -2860,3 +2860,5 @@ export async function runRangedCampCli(account: string, args: readonly string[] 
         throw e;
     }
 }
+
+export * from './ranged-dragons';

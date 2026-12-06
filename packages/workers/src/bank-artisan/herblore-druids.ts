@@ -1,0 +1,1073 @@
+// Strict Ironman Herblore loop: Chaos Druids (Ardougne tower / Yanille dungeon / Taverley) + strict secondaries
+// (Edgeville red spiders' eggs, Hill Giant limpwurts, Rimmington snape grass, Taverley blue dragon scales, unicorn
+// horns) + optional Wizards' Guild Yanille vial spawns + 5/tick identifying and potion brewing.
+import { ensureBankOpen } from '../../../core/src/bank-trip';
+import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
+import { depositPack } from '../../../core/src/deposit';
+import { sessionWalker, walkPath } from '../../../core/src/walk';
+import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { goTo } from '../../../core/src/walk';
+import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
+import { runGenericCombatSession } from '../combat/melee-gather';
+import { createEdgevilleTravel } from '../combat/survivability';
+import { pickpocketProfiles, runPickpockets } from '../gather/thieving';
+import {
+    BREW_XP_25X,
+    GRINDABLE_SECONDARIES,
+    HERB_CLEAN_SPECS,
+    PESTLE_AND_MORTAR,
+    RECIPES,
+    effectiveSecondaryCount,
+    selectStrictBrewCandidate,
+    type BrewRecipe,
+    type Stock,
+} from './herblore-recipes';
+import type { Session } from './types';
+
+export const VIAL_WATER_ID = 227;
+export const VIAL_EMPTY_ID = 229;
+export const LOCKPICK_ID = 1523;
+export const RED_SPIDERS_EGGS_ID = 223;
+export const LIMPWURT_ROOT_ID = 225;
+export const SNAPE_GRASS_ID = 231;
+export const UNICORN_HORN_ID = 237;
+export const BLUE_DRAGON_SCALE_ID = 243;
+
+export const DRUID_HERB_IDS: readonly number[] = HERB_CLEAN_SPECS.map(h => h.dirty);
+export const DRUID_LOOT_IDS: ReadonlySet<number> = new Set([
+    ...DRUID_HERB_IDS,
+    VIAL_WATER_ID,
+    SNAPE_GRASS_ID,
+    563, // lawrune
+    561, // naturerune
+    556, // airrune
+    557, // earthrune
+]);
+export const DRUID_STACK_IDS: ReadonlySet<number> = new Set([563, 561, 556, 557]);
+
+export const HIGH_HERB_RESERVE_FOR_34: ReadonlySet<number> = new Set([
+    207, 257, // ranarr
+    209, 259, // irit
+    211, 261, // avantoe
+    213, 263, // kwuarm
+    215, 265, // cadantine
+    217, 267, // dwarfweed
+    219, 269, // torstol
+    2485, 2481, // lantadyme
+]);
+
+export const ARDY_NORTH_BANK = { x: 2616, z: 3332, level: 0 } as const;
+export const YANILLE_BANK = { x: 2612, z: 3093, level: 0 } as const;
+export const EDGEVILLE_BANK = { x: 3094, z: 3491, level: 0 } as const;
+export const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
+
+export const WIZARDS_GUILD_VIALS = {
+    eastApproach: { x: 2598, z: 3088, level: 0 },
+    insideEast: { x: 2594, z: 3088, level: 0 },
+    outsideWest: { x: 2583, z: 3088, level: 0 },
+    insideWest: { x: 2586, z: 3088, level: 0 },
+    doorIds: [1600, 1601] as readonly number[],
+    stairsUp0: { id: 1722, x: 2590, z: 3089, level: 0 },
+    stairsUp1: { id: 1722, x: 2590, z: 3084, level: 1 },
+    stairsDown2: { id: 1723, x: 2590, z: 3085, level: 2 },
+    stairsDown1: { id: 1723, x: 2590, z: 3090, level: 1 },
+    spawns: [
+        { x: 2587, z: 3090, level: 2 },
+        { x: 2588, z: 3090, level: 2 },
+    ] as const,
+    sink: { id: 874, x: 2566, z: 3093, level: 0 },
+    sinkStand: { x: 2567, z: 3093, level: 0 },
+} as const;
+
+export const EDGEVILLE_EGG_SPAWNS: readonly { x: number; z: number }[] = [
+    { x: 3118, z: 9948 },
+    { x: 3119, z: 9949 },
+    { x: 3117, z: 9951 },
+    { x: 3126, z: 9958 },
+    { x: 3128, z: 9956 },
+    { x: 3129, z: 9954 },
+];
+
+export const RIMMINGTON_SNAPE_SPAWNS: readonly { x: number; z: number }[] = [
+    { x: 2906, z: 3297 },
+    { x: 2907, z: 3295 },
+    { x: 2917, z: 3274 },
+];
+
+const MELEE_WEAPONS = [4587, 1305, 1434, 1333, 1303, 1215, 35, 1329, 1325, 2402, 667, 1323, 1321];
+const FOODS = [385, 373, 379, 329, 333, 1891];
+
+export type DruidSite = 'yanille' | 'ardougne' | 'taverley';
+export type SecondarySourceKind = 'eggs' | 'limpwurt' | 'snape' | 'scales' | 'unicorn';
+
+export type StrictHerbloreAction =
+    | { kind: 'done' }
+    | { kind: 'identify'; dirtyIds: number[] }
+    | { kind: 'grind'; rawId: number; secId: number; count: number }
+    | { kind: 'brew'; recipe: BrewRecipe }
+    | { kind: 'gather_vials'; want: number }
+    | { kind: 'gather_secondary'; secId: number; method: SecondarySourceKind; want: number }
+    | { kind: 'gather_druids'; site: DruidSite };
+
+export type HerbloreDruidsOptions = {
+    targetLevel: number;
+    cap: number;
+    site?: DruidSite;
+    useWizardsVials: boolean;
+    reserveHighHerbsFor34: boolean;
+    dropGuams: boolean;
+    maxDruidTrips: number;
+    stop?: () => boolean;
+};
+
+export type HerbloreDruidsResult = {
+    ok: boolean;
+    startLevel: number;
+    level: number;
+    targetLevel: number;
+    xpGain: number;
+    identified: number;
+    brewed: number;
+    druidTrips: number;
+    vialsPicked: number;
+    vialsFilled: number;
+    secondariesGathered: number;
+    ticks: number;
+    failure: string;
+};
+
+export type WizardsVialsResult = {
+    ok: boolean;
+    vialsEmptyPicked: number;
+    vialsWaterBanked: number;
+    ticks: number;
+    ticksPerVial: number;
+    failure: string;
+};
+
+export function chooseDruidSite(o: {
+    agility: number;
+    thieving: number;
+    hasLockpick: boolean;
+    canFetchLockpick?: boolean;
+    preferred?: DruidSite;
+}): DruidSite {
+    if (o.preferred === 'yanille') return 'yanille';
+    if (o.preferred === 'ardougne') return 'ardougne';
+    if (o.preferred === 'taverley') return 'taverley';
+    if (o.agility >= 57 && o.thieving >= 82 && (o.hasLockpick || o.canFetchLockpick)) return 'yanille';
+    if (o.thieving >= 46) return 'ardougne';
+    return 'taverley';
+}
+
+export function cleanableDirtyIds(level: number, stock: Stock): number[] {
+    return HERB_CLEAN_SPECS
+        .filter(h => h.level <= level && (stock[h.dirty] ?? 0) > 0)
+        .map(h => h.dirty);
+}
+
+const SECONDARY_GATHER_PREFS: readonly {
+    recipeKey: string;
+    secId: number;
+    method: SecondarySourceKind;
+    requiresPestle?: boolean;
+}[] = [
+    { recipeKey: 'restore', secId: RED_SPIDERS_EGGS_ID, method: 'eggs' },
+    { recipeKey: 'strength', secId: LIMPWURT_ROOT_ID, method: 'limpwurt' },
+    { recipeKey: 'super_str', secId: LIMPWURT_ROOT_ID, method: 'limpwurt' },
+    { recipeKey: 'prayer', secId: SNAPE_GRASS_ID, method: 'snape' },
+    { recipeKey: 'fishing', secId: SNAPE_GRASS_ID, method: 'snape' },
+    { recipeKey: 'weapon_poison', secId: 241, method: 'scales', requiresPestle: true },
+    { recipeKey: 'antifire', secId: 241, method: 'scales', requiresPestle: true },
+    { recipeKey: 'super_antipoison', secId: 235, method: 'unicorn', requiresPestle: true },
+    { recipeKey: 'antipoison', secId: 235, method: 'unicorn', requiresPestle: true },
+];
+
+export function planStrictHerbloreAction(ctx: {
+    level: number;
+    xp: number;
+    targetXp: number;
+    stock: Stock;
+    magic: number;
+    agility: number;
+    thieving: number;
+    hasLockpick: boolean;
+    useWizardsVials: boolean;
+    reserveHighHerbsFor34?: boolean;
+    preferredSite?: DruidSite;
+}): StrictHerbloreAction {
+    if (ctx.xp >= ctx.targetXp) return { kind: 'done' };
+
+    const dirtyIds = cleanableDirtyIds(ctx.level, ctx.stock);
+    if (dirtyIds.length > 0) return { kind: 'identify', dirtyIds };
+
+    const exclude = ctx.reserveHighHerbsFor34
+        ? new Set<string>(['prayer', 'super_attack', 'super_antipoison', 'fishing', 'super_str', 'weapon_poison', 'super_def', 'antifire', 'ranging', 'magic'])
+        : undefined;
+
+    const hasPestle = (ctx.stock[PESTLE_AND_MORTAR] ?? 0) > 0;
+    if (hasPestle) {
+        for (const [secStr, spec] of Object.entries(GRINDABLE_SECONDARIES)) {
+            const secId = Number(secStr);
+            const rawCount = ctx.stock[spec.raw] ?? 0;
+            if (rawCount <= 0) continue;
+            const matchingBase = Object.values(RECIPES).some(
+                r => r.level <= ctx.level
+                    && r.sec === secId
+                    && !exclude?.has(r.key)
+                    && ((ctx.stock[r.unf] ?? 0) > 0 || ((ctx.stock[r.clean] ?? 0) > 0 && (ctx.stock[VIAL_WATER_ID] ?? 0) > 0)),
+            );
+            if (matchingBase) return { kind: 'grind', rawId: spec.raw, secId, count: Math.min(27, rawCount) };
+        }
+    }
+
+    const brew = selectStrictBrewCandidate(ctx.level, ctx.stock, exclude ? { excludeKeys: exclude } : {});
+    if (brew) return { kind: 'brew', recipe: brew };
+
+    const vials = ctx.stock[VIAL_WATER_ID] ?? 0;
+    if (vials > 0) {
+        // Prioritize highest-XP strict recipe waiting only for its secondary while vials + clean herbs exist.
+        const candidates = SECONDARY_GATHER_PREFS
+            .map(p => ({ pref: p, rec: RECIPES[p.recipeKey]! }))
+            .filter(({ pref, rec }) => rec && rec.level <= ctx.level && !exclude?.has(rec.key) && (!pref.requiresPestle || hasPestle))
+            .sort((a, b) => (BREW_XP_25X[b.rec.key] ?? 0) - (BREW_XP_25X[a.rec.key] ?? 0));
+        for (const { pref, rec } of candidates) {
+            const availBase = (ctx.stock[rec.unf] ?? 0) + Math.min(ctx.stock[rec.clean] ?? 0, vials);
+            const availSec = effectiveSecondaryCount(rec.sec, ctx.stock);
+            if (availBase > availSec && availBase > 0) {
+                return {
+                    kind: 'gather_secondary',
+                    secId: pref.method === 'scales' ? BLUE_DRAGON_SCALE_ID : pref.method === 'unicorn' ? UNICORN_HORN_ID : pref.secId,
+                    method: pref.method,
+                    want: Math.min(27, availBase - availSec),
+                };
+            }
+        }
+    }
+
+    if (ctx.useWizardsVials && ctx.magic >= 66 && vials === 0) {
+        const herbsReadyWithSec = Object.values(RECIPES)
+            .filter(r => r.level <= ctx.level && !exclude?.has(r.key))
+            .reduce((sum, r) => sum + Math.min(ctx.stock[r.clean] ?? 0, effectiveSecondaryCount(r.sec, ctx.stock)), 0);
+        if (herbsReadyWithSec >= 6) {
+            return { kind: 'gather_vials', want: Math.min(28, herbsReadyWithSec) };
+        }
+    }
+
+    return {
+        kind: 'gather_druids',
+        site: chooseDruidSite({
+            agility: ctx.agility,
+            thieving: ctx.thieving,
+            hasLockpick: ctx.hasLockpick,
+            canFetchLockpick: ctx.thieving >= 82,
+            preferred: ctx.preferredSite,
+        }),
+    };
+}
+
+export function parseHerbloreDruidsOptions(
+    args: readonly string[],
+    baseEnv: Record<string, string | undefined> = process.env,
+): HerbloreDruidsOptions {
+    const env = { ...baseEnv };
+    const pos: string[] = [];
+    for (const a of args) {
+        const m = /^([A-Z0-9_]+)=(.*)$/.exec(a);
+        if (m) env[m[1]!] = m[2]!;
+        else pos.push(a);
+    }
+    const posTarget = pos[0] && /^\d+$/.test(pos[0]) ? Number(pos[0]) : undefined;
+    const targetLevel = Number(posTarget ?? env.TARGET_LEVEL ?? 99);
+    const cap = Number(env.CAP ?? 250_000);
+    const siteRaw = env.DRUID_SITE?.trim().toLowerCase() as DruidSite | undefined;
+    const useWizardsVials = env.WIZARDS_VIALS === '1';
+    const reserveHighHerbsFor34 = env.RESERVE_HIGH_HERBS === '1' || targetLevel <= 34;
+    const dropGuams = env.DROP_GUAMS === '1';
+    const maxDruidTrips = Number(env.MAX_DRUID_TRIPS ?? 400);
+    if (
+        !Number.isSafeInteger(targetLevel) || targetLevel < 4 || targetLevel > 99
+        || !Number.isSafeInteger(cap) || cap < 200
+        || (siteRaw && siteRaw !== 'yanille' && siteRaw !== 'ardougne' && siteRaw !== 'taverley')
+        || !Number.isSafeInteger(maxDruidTrips) || maxDruidTrips < 1
+    ) {
+        throw Error('invalid herblore-druids options (target 4..99, cap >= 200, site yanille|ardougne|taverley)');
+    }
+    return {
+        targetLevel,
+        cap,
+        ...(siteRaw ? { site: siteRaw } : {}),
+        useWizardsVials,
+        reserveHighHerbsFor34,
+        dropGuams,
+        maxDruidTrips,
+    };
+}
+
+const held = (s: Session, id: number) =>
+    s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+
+function currentStock(s: Session): Stock {
+    const out: Stock = {};
+    for (const row of [...(s.sdk.getState()?.bank.items ?? []), ...s.sdk.getInventory(), ...s.sdk.getEquipment()]) {
+        if (row.count > 0) out[row.id] = (out[row.id] ?? 0) + row.count;
+    }
+    return out;
+}
+
+async function walkToTile(s: Session, to: { x: number; z: number; level: number }, label: string, stop: () => boolean, tol = 2) {
+    const p = s.sdk.getState()?.player;
+    if (p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= tol) return;
+    const world = await getWorld();
+    const acct = accountOf(s);
+    const ac = new AbortController();
+    const timer = setInterval(() => { if (stop()) ac.abort(); }, 200);
+    try {
+        const res = await goTo(s as any, world, to, acct, { legTimeoutTicks: 160, signal: ac.signal });
+        if (!res.ok) {
+            const cur = s.sdk.getState()?.player;
+            if (!cur || cur.level !== to.level || Math.max(Math.abs(cur.worldX - to.x), Math.abs(cur.worldZ - to.z)) > Math.max(tol, 4)) {
+                throw Error(`${label} walk failed: ${res.detail ?? res.reason}`);
+            }
+        }
+    } finally {
+        clearInterval(timer);
+    }
+}
+
+async function openBankAt(s: Session, bankTile: { x: number; z: number; level: number }, label: string, stop: () => boolean) {
+    await walkToTile(s, bankTile, label, stop, 3);
+    const res = await ensureBankOpen(s as any, { targetBank: bankTile, boundsRadius: 4 });
+    if (!res.ok) throw Error(`failed to open bank at ${label}`);
+}
+
+async function batchSend5PerTick<T>(
+    s: Session,
+    items: readonly T[],
+    stop: () => boolean,
+    fn: (item: T) => Promise<unknown>,
+): Promise<void> {
+    for (let i = 0; i < items.length && !stop(); i += 5) {
+        const chunk = items.slice(i, i + 5);
+        await Promise.allSettled(chunk.map(fn));
+        await waitTicks(s, 1);
+    }
+}
+
+async function identifyAtBank5PerTick(
+    s: Session,
+    dirtyIds: readonly number[],
+    bankTile: { x: number; z: number; level: number },
+    targetXp: number,
+    stop: () => boolean,
+): Promise<number> {
+    let cleaned = 0;
+    for (const dirtyId of dirtyIds) {
+        while (!stop() && (s.sdk.getSkillXp('Herblore') ?? 0) < targetXp) {
+            await openBankAt(s, bankTile, 'identify bank', stop);
+            await depositPack(s);
+            const row = s.sdk.getState()?.bank.items.find(i => i.id === dirtyId);
+            if (!row || row.count <= 0) break;
+            const take = Math.min(28, row.count);
+            if (!(await s.bot.withdrawItem(row, take)).success) break;
+            if (!(await waitUntil(s, () => held(s, dirtyId) > 0 || stop(), { timeoutTicks: 8 }))) break;
+            await s.bot.closeBank();
+            const herbs = s.sdk.getInventory().filter(i => i.id === dirtyId);
+            const before = held(s, dirtyId);
+            await batchSend5PerTick(s, herbs, stop, item => {
+                if ((s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp) return Promise.resolve();
+                return s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' });
+            });
+            await waitTicks(s, 1);
+            cleaned += Math.max(0, before - held(s, dirtyId));
+            if (held(s, dirtyId) === before) break;
+        }
+    }
+    await openBankAt(s, bankTile, 'identify deposit', stop);
+    await depositPack(s);
+    await s.bot.closeBank();
+    return cleaned;
+}
+
+async function grindAtBank(
+    s: Session,
+    rawId: number,
+    secId: number,
+    bankTile: { x: number; z: number; level: number },
+    stop: () => boolean,
+): Promise<number> {
+    let made = 0;
+    while (!stop()) {
+        await openBankAt(s, bankTile, 'grind bank', stop);
+        await depositPack(s);
+        const pestleRow = s.sdk.getState()?.bank.items.find(i => i.id === PESTLE_AND_MORTAR);
+        const rawRow = s.sdk.getState()?.bank.items.find(i => i.id === rawId);
+        if (!pestleRow || !rawRow || rawRow.count <= 0) break;
+        const take = Math.min(27, rawRow.count);
+        if (!(await s.bot.withdrawItem(pestleRow, 1)).success) break;
+        if (!(await s.bot.withdrawItem(rawRow, take)).success) break;
+        if (!(await waitUntil(s, () => held(s, PESTLE_AND_MORTAR) > 0 && held(s, rawId) > 0 || stop(), { timeoutTicks: 8 }))) break;
+        await s.bot.closeBank();
+        const pestle = s.sdk.getInventory().find(i => i.id === PESTLE_AND_MORTAR);
+        const raws = s.sdk.getInventory().filter(i => i.id === rawId);
+        if (!pestle || !raws.length) break;
+        const before = held(s, secId);
+        await batchSend5PerTick(s, raws, stop, r =>
+            s.direct({ type: 'useItemOnItem', sourceSlot: pestle.slot, targetSlot: r.slot, reason: 'SDK' }),
+        );
+        await waitTicks(s, 1);
+        const delta = Math.max(0, held(s, secId) - before);
+        made += delta;
+        if (delta === 0) break;
+    }
+    await openBankAt(s, bankTile, 'grind deposit', stop);
+    await depositPack(s);
+    await s.bot.closeBank();
+    return made;
+}
+
+async function brewAtBank5PerTick(
+    s: Session,
+    recipe: BrewRecipe,
+    bankTile: { x: number; z: number; level: number },
+    targetXp: number,
+    stop: () => boolean,
+): Promise<number> {
+    let brewed = 0;
+    while (!stop() && (s.sdk.getSkillXp('Herblore') ?? 0) < targetXp) {
+        await openBankAt(s, bankTile, 'brew bank', stop);
+        await depositPack(s);
+        const stock = currentStock(s);
+        const unfAvail = stock[recipe.unf] ?? 0;
+        const cleanAvail = stock[recipe.clean] ?? 0;
+        const vialAvail = stock[VIAL_WATER_ID] ?? 0;
+        const secAvail = stock[recipe.sec] ?? 0;
+        if (secAvail <= 0) break;
+
+        if (unfAvail > 0) {
+            const batch = Math.min(14, unfAvail, secAvail);
+            const uRow = s.sdk.getState()?.bank.items.find(i => i.id === recipe.unf);
+            const sRow = s.sdk.getState()?.bank.items.find(i => i.id === recipe.sec);
+            if (!uRow || !sRow) break;
+            if (!(await s.bot.withdrawItem(uRow, batch)).success) break;
+            if (!(await s.bot.withdrawItem(sRow, batch)).success) break;
+            if (!(await waitUntil(s, () => held(s, recipe.unf) >= batch && held(s, recipe.sec) >= batch || stop(), { timeoutTicks: 8 }))) break;
+            await s.bot.closeBank();
+            const unfs = s.sdk.getInventory().filter(i => i.id === recipe.unf);
+            const secs = s.sdk.getInventory().filter(i => i.id === recipe.sec);
+            const pairs = unfs.slice(0, Math.min(unfs.length, secs.length)).map((u, idx) => ({ u, s: secs[idx]! }));
+            const beforePot = held(s, recipe.pot);
+            await batchSend5PerTick(s, pairs, stop, p => {
+                if ((s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp) return Promise.resolve();
+                return s.direct({ type: 'useItemOnItem', sourceSlot: p.u.slot, targetSlot: p.s.slot, reason: 'SDK' });
+            });
+            await waitTicks(s, 1);
+            const made = Math.max(0, held(s, recipe.pot) - beforePot);
+            brewed += made;
+            if (made === 0) break;
+            continue;
+        }
+
+        if (cleanAvail <= 0 || vialAvail <= 0) break;
+        const batch = Math.min(9, cleanAvail, vialAvail, secAvail);
+        if (batch <= 0) break;
+        const cRow = s.sdk.getState()?.bank.items.find(i => i.id === recipe.clean);
+        const vRow = s.sdk.getState()?.bank.items.find(i => i.id === VIAL_WATER_ID);
+        const sRow = s.sdk.getState()?.bank.items.find(i => i.id === recipe.sec);
+        if (!cRow || !vRow || !sRow) break;
+        if (!(await s.bot.withdrawItem(cRow, batch)).success) break;
+        if (!(await s.bot.withdrawItem(vRow, batch)).success) break;
+        if (!(await s.bot.withdrawItem(sRow, batch)).success) break;
+        if (!(await waitUntil(s, () => held(s, recipe.clean) >= batch && held(s, VIAL_WATER_ID) >= batch && held(s, recipe.sec) >= batch || stop(), { timeoutTicks: 8 }))) break;
+        await s.bot.closeBank();
+
+        const cleans = s.sdk.getInventory().filter(i => i.id === recipe.clean);
+        const vials = s.sdk.getInventory().filter(i => i.id === VIAL_WATER_ID);
+        const unfPairs = cleans.slice(0, Math.min(cleans.length, vials.length)).map((c, idx) => ({ c, v: vials[idx]! }));
+        const beforeUnf = held(s, recipe.unf);
+        await batchSend5PerTick(s, unfPairs, stop, p =>
+            s.direct({ type: 'useItemOnItem', sourceSlot: p.c.slot, targetSlot: p.v.slot, reason: 'SDK' }),
+        );
+        await waitUntil(s, () => held(s, recipe.unf) - beforeUnf >= unfPairs.length || held(s, recipe.clean) === 0 || stop(), { timeoutTicks: 5 });
+
+        const unfs = s.sdk.getInventory().filter(i => i.id === recipe.unf);
+        const secs = s.sdk.getInventory().filter(i => i.id === recipe.sec);
+        const finPairs = unfs.slice(0, Math.min(unfs.length, secs.length)).map((u, idx) => ({ u, s: secs[idx]! }));
+        const beforePot = held(s, recipe.pot);
+        await batchSend5PerTick(s, finPairs, stop, p => {
+            if ((s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp) return Promise.resolve();
+            return s.direct({ type: 'useItemOnItem', sourceSlot: p.u.slot, targetSlot: p.s.slot, reason: 'SDK' });
+        });
+        await waitTicks(s, 1);
+        const made = Math.max(0, held(s, recipe.pot) - beforePot);
+        brewed += made;
+        if (made === 0) break;
+    }
+    await openBankAt(s, bankTile, 'brew deposit', stop);
+    await depositPack(s);
+    await s.bot.closeBank();
+    return brewed;
+}
+
+async function openWizardsGuildDoor(s: Session, wantInside: boolean, stop: () => boolean): Promise<void> {
+    const inside = () => {
+        const p = s.sdk.getState()?.player;
+        return !!p && p.level === 0 && p.worldX >= 2585 && p.worldX <= 2596 && p.worldZ >= 3082 && p.worldZ <= 3094;
+    };
+    for (let i = 0; i < 8 && inside() !== wantInside && !stop(); i++) {
+        const cur = s.sdk.getState()?.player;
+        const door = (s.sdk.getState()?.nearbyLocs ?? [])
+            .filter(l => WIZARDS_GUILD_VIALS.doorIds.includes(l.id) && l.level === 0 && l.optionsWithIndex.some(o => /^open$/i.test(o.text)))
+            .sort((a, b) =>
+                (Math.abs(a.x - (cur?.worldX ?? a.x)) + Math.abs(a.z - (cur?.worldZ ?? a.z)))
+                - (Math.abs(b.x - (cur?.worldX ?? b.x)) + Math.abs(b.z - (cur?.worldZ ?? b.z))),
+            )[0];
+        if (door) {
+            await s.bot.interactLoc(door, /^open$/i);
+            if (await waitUntil(s, () => inside() === wantInside || stop(), { timeoutTicks: 8 })) return;
+        }
+        await waitTicks(s, 1);
+    }
+    if (inside() !== wantInside) throw Error(`Wizards' Guild door transition failed (wantInside=${wantInside})`);
+}
+
+async function climbGuildStairs(
+    s: Session,
+    locId: number,
+    x: number,
+    z: number,
+    fromLevel: number,
+    toLevel: number,
+    optionRe: RegExp,
+    stop: () => boolean,
+): Promise<void> {
+    const p = () => s.sdk.getState()?.player;
+    if (p()?.level === toLevel) return;
+    await walkToTile(s, { x: 2590, z: 3087, level: fromLevel }, `stairs ${locId}@${x},${z},${fromLevel}`, stop, 3);
+    for (let i = 0; i < 6 && p()?.level !== toLevel && !stop(); i++) {
+        const stairs = s.sdk.getState()?.nearbyLocs.find(l =>
+            l.id === locId && l.level === fromLevel && Math.max(Math.abs(l.x - x), Math.abs(l.z - z)) <= 2,
+        );
+        if (!stairs) throw Error(`Wizards' Guild stairs ${locId} missing on floor ${fromLevel}`);
+        await s.bot.interactLoc(stairs, optionRe);
+        if (await waitUntil(s, () => p()?.level === toLevel || stop(), { timeoutTicks: 10 })) return;
+    }
+    if (p()?.level !== toLevel) throw Error(`Wizards' Guild stairs ${locId} did not move ${fromLevel}->${toLevel}`);
+}
+
+export async function gatherWizardsGuildVials(
+    s: Session,
+    o: { targetVials?: number; cap?: number; stop?: () => boolean; bankResult?: boolean } = {},
+): Promise<WizardsVialsResult> {
+    const start = s.tick();
+    const targetVials = Math.min(28, Math.max(1, o.targetVials ?? 10));
+    const cap = o.cap ?? 6000;
+    const stop = () => !!o.stop?.() || s.tick() - start >= cap;
+    const magic = s.sdk.getSkill('Magic')?.baseLevel ?? s.sdk.getSkill('Magic')?.level ?? 1;
+    if (magic < 66) {
+        return { ok: false, vialsEmptyPicked: 0, vialsWaterBanked: 0, ticks: 0, ticksPerVial: 0, failure: `Magic ${magic} < 66 for Wizards' Guild` };
+    }
+
+    let picked = 0;
+    let banked = 0;
+    try {
+        await openBankAt(s, YANILLE_BANK, 'Yanille bank vials start', stop);
+        await depositPack(s);
+        await s.bot.closeBank();
+
+        while (held(s, VIAL_EMPTY_ID) + held(s, VIAL_WATER_ID) < targetVials && s.sdk.getInventory().length < 28 && !stop()) {
+            const cur = s.sdk.getState()?.player;
+            if (!cur || cur.level === 0) {
+                await walkToTile(s, WIZARDS_GUILD_VIALS.eastApproach, 'Wizards Guild east door', stop, 2);
+                await openWizardsGuildDoor(s, true, stop);
+                await climbGuildStairs(s, WIZARDS_GUILD_VIALS.stairsUp0.id, WIZARDS_GUILD_VIALS.stairsUp0.x, WIZARDS_GUILD_VIALS.stairsUp0.z, 0, 1, /climb-up/i, stop);
+                await climbGuildStairs(s, WIZARDS_GUILD_VIALS.stairsUp1.id, WIZARDS_GUILD_VIALS.stairsUp1.x, WIZARDS_GUILD_VIALS.stairsUp1.z, 1, 2, /climb-up/i, stop);
+            } else if (cur.level === 1) {
+                await climbGuildStairs(s, WIZARDS_GUILD_VIALS.stairsUp1.id, WIZARDS_GUILD_VIALS.stairsUp1.x, WIZARDS_GUILD_VIALS.stairsUp1.z, 1, 2, /climb-up/i, stop);
+            }
+
+            const spawn = (s.sdk.getState()?.groundItems ?? []).find(g =>
+                g.id === VIAL_EMPTY_ID && WIZARDS_GUILD_VIALS.spawns.some(sp => Math.max(Math.abs(g.x - sp.x), Math.abs(g.z - sp.z)) <= 1),
+            );
+            if (spawn) {
+                const before = held(s, VIAL_EMPTY_ID);
+                await s.bot.pickupItem(spawn);
+                if (await waitUntil(s, () => held(s, VIAL_EMPTY_ID) > before || stop(), { timeoutTicks: 8 })) {
+                    picked += held(s, VIAL_EMPTY_ID) - before;
+                    continue;
+                }
+            } else {
+                const spot = WIZARDS_GUILD_VIALS.spawns[0];
+                await walkToTile(s, spot, 'vial spawn wait', stop, 1);
+                await waitUntil(s, () =>
+                    stop() || (s.sdk.getState()?.groundItems ?? []).some(g => g.id === VIAL_EMPTY_ID && Math.abs(g.x - 2587) <= 2 && Math.abs(g.z - 3090) <= 2),
+                { timeoutTicks: Math.min(110, Math.max(1, cap - (s.tick() - start))) });
+            }
+        }
+
+        // Descend from floor 2 -> 0, exit west door directly toward Yanille sink 874, fill vials, bank at Yanille.
+        await climbGuildStairs(s, WIZARDS_GUILD_VIALS.stairsDown2.id, WIZARDS_GUILD_VIALS.stairsDown2.x, WIZARDS_GUILD_VIALS.stairsDown2.z, 2, 1, /climb-down/i, stop);
+        await climbGuildStairs(s, WIZARDS_GUILD_VIALS.stairsDown1.id, WIZARDS_GUILD_VIALS.stairsDown1.x, WIZARDS_GUILD_VIALS.stairsDown1.z, 1, 0, /climb-down/i, stop);
+        await walkToTile(s, WIZARDS_GUILD_VIALS.insideWest, 'Wizards Guild west exit', stop, 1);
+        await openWizardsGuildDoor(s, false, stop);
+
+        if (held(s, VIAL_EMPTY_ID) > 0 && !stop()) {
+            await walkToTile(s, WIZARDS_GUILD_VIALS.sinkStand, 'Yanille sink', stop, 2);
+            while (held(s, VIAL_EMPTY_ID) > 0 && !stop()) {
+                const vial = s.sdk.getInventory().find(i => i.id === VIAL_EMPTY_ID);
+                const sink = s.sdk.getState()?.nearbyLocs.find(l => l.id === WIZARDS_GUILD_VIALS.sink.id);
+                if (!vial || !sink) break;
+                const before = held(s, VIAL_WATER_ID);
+                await s.sdk.sendUseItemOnLoc(vial.slot, sink.x, sink.z, sink.id);
+                if (!(await waitUntil(s, () => held(s, VIAL_WATER_ID) > before || stop(), { timeoutTicks: 8 }))) break;
+            }
+        }
+
+        const waterNow = held(s, VIAL_WATER_ID);
+        if (o.bankResult !== false && waterNow > 0 && !stop()) {
+            await openBankAt(s, YANILLE_BANK, 'Yanille bank vials deposit', stop);
+            await depositPack(s);
+            await s.bot.closeBank();
+            banked = waterNow;
+        } else {
+            banked = waterNow;
+        }
+        const ticks = s.tick() - start;
+        const ok = banked >= targetVials;
+        return {
+            ok,
+            vialsEmptyPicked: picked,
+            vialsWaterBanked: banked,
+            ticks,
+            ticksPerVial: banked > 0 ? Number((ticks / banked).toFixed(2)) : 0,
+            failure: ok ? '' : `collected ${banked}/${targetVials} vials`,
+        };
+    } catch (e) {
+        const ticks = s.tick() - start;
+        return { ok: false, vialsEmptyPicked: picked, vialsWaterBanked: banked, ticks, ticksPerVial: 0, failure: String(e) };
+    }
+}
+
+async function gatherGroundSpawns(
+    s: Session,
+    o: {
+        itemId: number;
+        bankTile: { x: number; z: number; level: number };
+        spawns: readonly { x: number; z: number }[];
+        want: number;
+        cap: number;
+        stop: () => boolean;
+        travel?: ReturnType<typeof createEdgevilleTravel>;
+    },
+): Promise<number> {
+    const start = s.tick();
+    const localStop = () => o.stop() || s.tick() - start >= o.cap;
+    const walker = await sessionWalker(s as any);
+    const moveGround = async (x: number, z: number, tol = 2) => {
+        const r = await walkPath(walker, [{ x, z, tol }], { maxTicks: 120 });
+        const p = s.sdk.getState()?.player;
+        return r.ok || (!!p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= Math.max(tol, 3));
+    };
+    try {
+        await openBankAt(s, o.bankTile, 'ground spawn bank start', localStop);
+        await depositPack(s);
+        await s.bot.closeBank();
+
+        const targetSpot = { x: o.spawns[0]!.x, z: o.spawns[0]!.z, level: 0 };
+        if (o.travel) {
+            await o.travel.walk(s as any, 'druid', targetSpot, moveGround, localStop, 2);
+        } else {
+            await walkToTile(s, targetSpot, `spawn ${o.itemId}`, localStop, 2);
+        }
+
+        let collected = 0;
+        let idx = 0;
+        while (collected < o.want && s.sdk.getInventory().length < 28 && !localStop()) {
+            const ground = (s.sdk.getState()?.groundItems ?? [])
+                .filter(g => g.id === o.itemId)
+                .sort((a, b) => a.distance - b.distance)[0];
+            if (ground) {
+                const before = held(s, o.itemId);
+                await s.bot.pickupItem(ground);
+                if (await waitUntil(s, () => held(s, o.itemId) > before || localStop(), { timeoutTicks: 8 })) {
+                    collected += held(s, o.itemId) - before;
+                    continue;
+                }
+            }
+            const next = o.spawns[idx % o.spawns.length]!;
+            idx++;
+            await moveGround(next.x, next.z, 2);
+            await waitTicks(s, 2);
+        }
+
+        if (o.travel) {
+            await moveGround(targetSpot.x, targetSpot.z, 2);
+            await o.travel.walk(s as any, 'druid', o.bankTile, moveGround, () => false, 3);
+        } else {
+            await walkToTile(s, o.bankTile, 'return to bank', () => false, 3);
+        }
+        await openBankAt(s, o.bankTile, 'ground spawn bank end', () => false);
+        await depositPack(s);
+        await s.bot.closeBank();
+        return collected;
+    } finally {
+        o.travel?.close();
+    }
+}
+
+async function acquireLockpickFromRogues(s: Session, cap: number, stop: () => boolean): Promise<boolean> {
+    if ((currentStock(s)[LOCKPICK_ID] ?? 0) > 0) return true;
+    const start = s.tick();
+    const localStop = () => stop() || s.tick() - start >= cap;
+    const rogue = pickpocketProfiles().find(p => p.name === 'rogue');
+    if (!rogue) return false;
+    await openBankAt(s, EDGEVILLE_BANK, 'rogue lockpick bank', localStop);
+    await depositPack(s);
+    await s.bot.closeBank();
+    const walker = await sessionWalker(s as any);
+    const north = [{ x: 3090, z: 3525 }, { x: 3085, z: 3620 }, { x: 3080, z: 3720 }, { x: 3078, z: 3820 }, { x: 3078, z: 3912 }];
+    for (const pt of north) {
+        if (localStop()) return false;
+        await walkPath(walker, [{ x: pt.x, z: pt.z, tol: 3 }], { maxTicks: 250 });
+    }
+    while (!localStop() && held(s, LOCKPICK_ID) === 0) {
+        try {
+            await runPickpockets(s as any, rogue, {
+                successes: 200,
+                attempts: 500,
+                cap: Math.max(1, cap - (s.tick() - start)),
+                maxNoProgress: 25,
+                hpFloor: 20,
+                eatAt: 40,
+                food: 0,
+                foodReserve: 0,
+                xpRate: 25,
+                members: true,
+                stop: () => held(s, LOCKPICK_ID) > 0 || localStop(),
+            });
+        } catch (e) {
+            if (!/combat changed/i.test(String(e))) throw e;
+            const foe = (s.sdk.getState()?.nearbyNpcs ?? []).find(n => n.inCombat && n.distance <= 3);
+            if (foe) await s.bot.attack(foe);
+            await waitTicks(s, 3);
+        }
+    }
+    for (const pt of [...north].reverse().slice(1).concat([EDGEVILLE_BANK])) {
+        await walkPath(walker, [{ x: pt.x, z: pt.z, tol: 3 }], { maxTicks: 250 });
+    }
+    await openBankAt(s, EDGEVILLE_BANK, 'rogue lockpick deposit', () => false);
+    await depositPack(s);
+    await s.bot.closeBank();
+    return (currentStock(s)[LOCKPICK_ID] ?? 0) > 0;
+}
+
+async function gatherArdyDruidsTrip(
+    s: Session,
+    o: { cap: number; dropGuams: boolean; stop: () => boolean },
+): Promise<{ herbs: number; vials: number }> {
+    const start = s.tick();
+    const localStop = () => o.stop() || s.tick() - start >= o.cap;
+    await openBankAt(s, ARDY_NORTH_BANK, 'Ardy north bank', localStop);
+    await depositPack(s);
+
+    const bankItems = s.sdk.getState()?.bank.items ?? [];
+    const wornWeapon = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
+    const wep = wornWeapon ? undefined : bankItems.find(i => MELEE_WEAPONS.includes(i.id));
+    if (wep) await s.bot.withdrawItem(wep, 1);
+    const foodRow = FOODS.map(id => bankItems.find(i => i.id === id)).find(Boolean);
+    if (foodRow && (s.sdk.getSkill('Hitpoints')?.level ?? 99) < 40) {
+        await s.bot.withdrawItem(foodRow, Math.min(2, foodRow.count));
+    }
+    await s.bot.closeBank();
+    if (wep) {
+        const invWep = s.sdk.getInventory().find(i => i.id === wep.id);
+        if (invWep) await s.bot.equipItem(invWep);
+    }
+
+    await walkToTile(s, { x: 2566, z: 3356, level: 0 }, 'Ardy druid door', localStop, 1);
+    for (let i = 0; i < 16 && (s.sdk.getState()?.player?.worldX ?? 9999) > 2564 && !localStop(); i++) {
+        const door = s.sdk.getState()?.nearbyLocs.find(l => l.id === 2554 || (/door/i.test(l.name) && l.x === 2565 && l.z === 3356));
+        if (door) {
+            await s.bot.interactLoc(door, /pick-?lock/i);
+        } else {
+            await s.direct({ type: 'walkTo', x: 2563, z: 3356, running: true, reason: 'SDK' });
+        }
+        await waitUntil(s, () => (s.sdk.getState()?.player?.worldX ?? 9999) <= 2564 || localStop(), { timeoutTicks: 5 });
+    }
+    if ((s.sdk.getState()?.player?.worldX ?? 9999) > 2564) throw Error('Ardy druid tower door stayed shut');
+
+    const herbsBefore = DRUID_HERB_IDS.reduce((n, id) => n + held(s, id), 0);
+    const vialsBefore = held(s, VIAL_WATER_ID);
+    let lastProgress = s.tick();
+    let lastInvCount = s.sdk.getInventory().length;
+
+    while (s.sdk.getInventory().length < 27 && !localStop() && s.tick() - lastProgress < 140) {
+        if ((s.sdk.getSkill('Hitpoints')?.level ?? 99) < 20) {
+            const food = s.sdk.getInventory().find(i => FOODS.includes(i.id));
+            if (food) {
+                await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
+                await waitTicks(s, 1);
+            } else {
+                break;
+            }
+        }
+        if (s.sdk.getInventory().length !== lastInvCount) {
+            lastInvCount = s.sdk.getInventory().length;
+            lastProgress = s.tick();
+        }
+        const loot = (s.sdk.getState()?.groundItems ?? [])
+            .filter(g => DRUID_LOOT_IDS.has(g.id) && (!o.dropGuams || g.id !== 199) && g.distance <= 6)
+            .sort((a, b) => a.distance - b.distance)[0];
+        if (loot) {
+            await s.bot.pickupItem(loot);
+            await waitTicks(s, 2);
+            continue;
+        }
+        const player = s.sdk.getState()?.player;
+        if (player?.combat?.inCombat) {
+            await waitTicks(s, 2);
+            continue;
+        }
+        const druid = (s.sdk.getState()?.nearbyNpcs ?? [])
+            .filter(n => /^chaos druid$/i.test(n.name) && !n.inCombat && n.x >= 2560 && n.x <= 2564 && n.z >= 3354 && n.z <= 3359)
+            .sort((a, b) => a.distance - b.distance)[0];
+        if (druid) {
+            await s.bot.attack(druid);
+            await waitTicks(s, 2);
+        } else {
+            await walkToTile(s, { x: 2562, z: 3356, level: 0 }, 'Ardy tower center', localStop, 1);
+            await waitTicks(s, 2);
+        }
+    }
+
+    const herbs = Math.max(0, DRUID_HERB_IDS.reduce((n, id) => n + held(s, id), 0) - herbsBefore);
+    const vials = Math.max(0, held(s, VIAL_WATER_ID) - vialsBefore);
+
+    // Exit tower door and deposit loot at Ardougne North Bank.
+    if ((s.sdk.getState()?.player?.worldX ?? 9999) <= 2564) {
+        await walkToTile(s, { x: 2564, z: 3356, level: 0 }, 'Ardy tower exit', () => false, 1);
+        for (let i = 0; i < 16 && (s.sdk.getState()?.player?.worldX ?? 0) < 2565; i++) {
+            const door = s.sdk.getState()?.nearbyLocs.find(l => (l.id === 2554 || l.id === 1532 || /door/i.test(l.name)) && l.x === 2565 && l.z === 3356);
+            if (door) await s.bot.interactLoc(door, /^open$/i);
+            else await s.direct({ type: 'walkTo', x: 2566, z: 3356, running: true, reason: 'SDK' });
+            await waitUntil(s, () => (s.sdk.getState()?.player?.worldX ?? 0) >= 2565, { timeoutTicks: 5 });
+        }
+    }
+    await openBankAt(s, ARDY_NORTH_BANK, 'Ardy bank deposit', () => false);
+    await depositPack(s);
+    await s.bot.closeBank();
+    return { herbs, vials };
+}
+
+export async function runHerbloreDruids(
+    s: Session,
+    opts: HerbloreDruidsOptions,
+): Promise<HerbloreDruidsResult> {
+    const start = s.tick();
+    const startXp = s.sdk.getSkillXp('Herblore') ?? 0;
+    const startLevel = levelForXp(startXp);
+    const targetXp = xpForLevel(opts.targetLevel);
+    const stop = () => !!opts.stop?.() || s.tick() - start >= opts.cap;
+    const currentXp = () => s.sdk.getSkillXp('Herblore') ?? 0;
+    const currentLevel = () => levelForXp(currentXp());
+
+    let identified = 0;
+    let brewed = 0;
+    let druidTrips = 0;
+    let vialsPicked = 0;
+    let vialsFilled = 0;
+    let secondariesGathered = 0;
+    let failure = '';
+
+    const defaultBank = () => {
+        const agility = s.sdk.getSkill('Agility')?.baseLevel ?? 1;
+        const thieving = s.sdk.getSkill('Thieving')?.baseLevel ?? 1;
+        const site = chooseDruidSite({ agility, thieving, hasLockpick: true, preferred: opts.site });
+        return site === 'yanille' ? YANILLE_BANK : site === 'ardougne' ? ARDY_NORTH_BANK : FALADOR_WEST_BANK;
+    };
+
+    try {
+        const hubBank = defaultBank();
+        await openBankAt(s, hubBank, 'herblore hub bank', stop);
+        await depositPack(s);
+        await s.bot.closeBank();
+
+        while (currentXp() < targetXp && !stop()) {
+            const stock = currentStock(s);
+            const action = planStrictHerbloreAction({
+                level: currentLevel(),
+                xp: currentXp(),
+                targetXp,
+                stock,
+                magic: s.sdk.getSkill('Magic')?.baseLevel ?? 1,
+                agility: s.sdk.getSkill('Agility')?.baseLevel ?? 1,
+                thieving: s.sdk.getSkill('Thieving')?.baseLevel ?? 1,
+                hasLockpick: (stock[LOCKPICK_ID] ?? 0) > 0,
+                useWizardsVials: opts.useWizardsVials,
+                reserveHighHerbsFor34: opts.reserveHighHerbsFor34,
+                preferredSite: opts.site,
+            });
+            console.log('HERBLORE_DRUIDS_PLAN ' + JSON.stringify({ kind: action.kind, level: currentLevel(), xp: currentXp(), tick: s.tick() }));
+
+            if (action.kind === 'done') break;
+            if (action.kind === 'identify') {
+                identified += await identifyAtBank5PerTick(s, action.dirtyIds, hubBank, targetXp, stop);
+                continue;
+            }
+            if (action.kind === 'grind') {
+                await grindAtBank(s, action.rawId, action.secId, hubBank, stop);
+                continue;
+            }
+            if (action.kind === 'brew') {
+                brewed += await brewAtBank5PerTick(s, action.recipe, hubBank, targetXp, stop);
+                continue;
+            }
+            if (action.kind === 'gather_vials') {
+                const vRes = await gatherWizardsGuildVials(s, { targetVials: action.want, cap: Math.min(3500, opts.cap - (s.tick() - start)), stop });
+                vialsPicked += vRes.vialsEmptyPicked;
+                vialsFilled += vRes.vialsWaterBanked;
+                continue;
+            }
+            if (action.kind === 'gather_secondary') {
+                const rem = Math.max(200, opts.cap - (s.tick() - start));
+                if (action.method === 'eggs') {
+                    secondariesGathered += await gatherGroundSpawns(s, {
+                        itemId: RED_SPIDERS_EGGS_ID,
+                        bankTile: EDGEVILLE_BANK,
+                        spawns: EDGEVILLE_EGG_SPAWNS,
+                        want: action.want,
+                        cap: Math.min(1800, rem),
+                        stop,
+                        travel: createEdgevilleTravel(s as any, true),
+                    });
+                } else if (action.method === 'snape') {
+                    secondariesGathered += await gatherGroundSpawns(s, {
+                        itemId: SNAPE_GRASS_ID,
+                        bankTile: FALADOR_WEST_BANK,
+                        spawns: RIMMINGTON_SNAPE_SPAWNS,
+                        want: action.want,
+                        cap: Math.min(1800, rem),
+                        stop,
+                    });
+                } else {
+                    const combatTarget = action.method === 'limpwurt' ? 'giant' : action.method === 'scales' ? 'taverley_scales' : 'unicorn';
+                    const gRes = await runGenericCombatSession(s as any, {
+                        target: combatTarget,
+                        cap: Math.min(2500, rem),
+                        maximum: Math.max(1, action.want * 2),
+                        stop,
+                    });
+                    if (!gRes.ok && gRes.kills === 0) throw Error(`secondary gather ${combatTarget} failed: ${gRes.detail}`);
+                    secondariesGathered += Math.max(1, action.want);
+                }
+                continue;
+            }
+
+            if (druidTrips >= opts.maxDruidTrips) {
+                failure = `reached maxDruidTrips (${opts.maxDruidTrips})`;
+                break;
+            }
+            druidTrips++;
+            const rem = Math.max(200, opts.cap - (s.tick() - start));
+            if (action.site === 'ardougne') {
+                await gatherArdyDruidsTrip(s, { cap: Math.min(1500, rem), dropGuams: opts.dropGuams, stop });
+            } else {
+                if (action.site === 'yanille' && (stock[LOCKPICK_ID] ?? 0) === 0) {
+                    const gotKey = await acquireLockpickFromRogues(s, Math.min(2000, rem), stop);
+                    if (!gotKey) throw Error('failed to acquire lockpick (1523) for Yanille druids');
+                }
+                const target = action.site === 'yanille' ? 'yanille_druid' : 'taverley_druid';
+                const dRes = await runGenericCombatSession(s as any, {
+                    target,
+                    cap: Math.min(2200, rem),
+                    maximum: 200,
+                    stop,
+                });
+                if (!dRes.ok && dRes.kills === 0) throw Error(`druid trip ${target} failed: ${dRes.detail}`);
+            }
+        }
+    } catch (e) {
+        failure = String(e);
+    }
+
+    const level = currentLevel();
+    const xpGain = currentXp() - startXp;
+    const ok = !failure && level >= opts.targetLevel && currentXp() >= targetXp;
+    return {
+        ok,
+        startLevel,
+        level,
+        targetLevel: opts.targetLevel,
+        xpGain,
+        identified,
+        brewed,
+        druidTrips,
+        vialsPicked,
+        vialsFilled,
+        secondariesGathered,
+        ticks: s.tick() - start,
+        failure: failure || (ok ? '' : `stopped at Herblore ${level}/${opts.targetLevel}`),
+    };
+}
+
+export async function runHerbloreDruidsCli(
+    defaultTarget: number,
+    argv: readonly string[] = process.argv.slice(2),
+    env: Record<string, string | undefined> = process.env,
+): Promise<void> {
+    const [account, ...rest] = argv;
+    if (!account) throw Error(`Usage: bun scripts/route/${defaultTarget <= 34 ? 'herb-34-unlock' : 'herb-druids'}.ts <account> [targetLevel=${defaultTarget}]`);
+    const hasPositionalTarget = rest.some(a => /^\d+$/.test(a));
+    const opts = parseHerbloreDruidsOptions(hasPositionalTarget ? rest : [String(defaultTarget), ...rest], env);
+    let stopped = false;
+    const onSig = () => { stopped = true; };
+    process.once('SIGINT', onSig);
+    process.once('SIGTERM', onSig);
+    const s = await openBot(account);
+    try {
+        const result = await runHerbloreDruids(s, { ...opts, stop: () => stopped });
+        console.log('HERBLORE_DRUIDS_RESULT ' + JSON.stringify(result));
+        await finish(
+            [s],
+            result.ok,
+            `herblore-${defaultTarget <= 34 ? '34' : 'druids'} herblore=${result.startLevel}->${result.level} target=${result.targetLevel} xpGain=${result.xpGain} identified=${result.identified} brewed=${result.brewed} druidTrips=${result.druidTrips} ticks=${result.ticks}${result.failure ? ` fail=${result.failure}` : ''}`,
+        );
+    } finally {
+        process.off('SIGINT', onSig);
+        process.off('SIGTERM', onSig);
+    }
+}
+
+export async function runWizardsVialsCli(
+    argv: readonly string[] = process.argv.slice(2),
+    baseEnv: Record<string, string | undefined> = process.env,
+): Promise<void> {
+    const [account, ...rest] = argv;
+    if (!account) throw Error('Usage: bun scripts/route/vials-wizards-guild.ts <account> [targetVials=10]');
+    const env = { ...baseEnv };
+    const pos: string[] = [];
+    for (const a of rest) {
+        const m = /^([A-Z0-9_]+)=(.*)$/.exec(a);
+        if (m) env[m[1]!] = m[2]!;
+        else pos.push(a);
+    }
+    const targetVials = Number(pos[0] ?? env.TARGET_VIALS ?? 10);
+    const cap = Number(env.CAP ?? 3000);
+    let stopped = false;
+    const onSig = () => { stopped = true; };
+    process.once('SIGINT', onSig);
+    process.once('SIGTERM', onSig);
+    const s = await openBot(account);
+    try {
+        const result = await gatherWizardsGuildVials(s, { targetVials, cap, stop: () => stopped });
+        console.log('WIZARDS_VIALS_RESULT ' + JSON.stringify(result));
+        await finish(
+            [s],
+            result.ok,
+            `vials-wizards-guild picked=${result.vialsEmptyPicked} banked=${result.vialsWaterBanked} ticks=${result.ticks} ticksPerVial=${result.ticksPerVial}${result.failure ? ` fail=${result.failure}` : ''}`,
+        );
+    } finally {
+        process.off('SIGINT', onSig);
+        process.off('SIGTERM', onSig);
+    }
+}

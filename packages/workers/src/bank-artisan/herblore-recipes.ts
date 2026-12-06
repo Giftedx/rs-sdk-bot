@@ -18,12 +18,53 @@ export const GRINDABLE_SECONDARIES: Readonly<Record<number, { raw: number; tool:
     241: { raw: 243, tool: PESTLE_AND_MORTAR },
 };
 
+export type HerbCleanSpec = { key: string; level: number; dirty: number; clean: number; xp25: number };
+
+// Identified herb clean XP on the 25x server (herbs.obj identified_herb_exp * 2.5).
+export const HERB_CLEAN_SPECS: readonly HerbCleanSpec[] = [
+    { key: 'guam', level: 3, dirty: 199, clean: 249, xp25: 62.5 },
+    { key: 'marrentill', level: 5, dirty: 201, clean: 251, xp25: 95 },
+    { key: 'tarromin', level: 11, dirty: 203, clean: 253, xp25: 125 },
+    { key: 'harralander', level: 20, dirty: 205, clean: 255, xp25: 157.5 },
+    { key: 'ranarr', level: 25, dirty: 207, clean: 257, xp25: 187.5 },
+    { key: 'toadflax', level: 30, dirty: 3049, clean: 2998, xp25: 200 },
+    { key: 'irit', level: 40, dirty: 209, clean: 259, xp25: 220 },
+    { key: 'avantoe', level: 48, dirty: 211, clean: 261, xp25: 250 },
+    { key: 'kwuarm', level: 54, dirty: 213, clean: 263, xp25: 282.5 },
+    { key: 'cadantine', level: 65, dirty: 215, clean: 265, xp25: 312.5 },
+    { key: 'lantadyme', level: 67, dirty: 2485, clean: 2481, xp25: 327.5 },
+    { key: 'dwarfweed', level: 70, dirty: 217, clean: 267, xp25: 345 },
+    { key: 'torstol', level: 75, dirty: 219, clean: 269, xp25: 375 },
+];
+
+// Potion mixing XP on the 25x server (brew_potion.struct brew_potion_exp * 2.5).
+export const BREW_XP_25X: Readonly<Record<string, number>> = {
+    attack: 625,
+    antipoison: 937.5,
+    strength: 1250,
+    restore: 1562.5,
+    energy: 1687.5,
+    agility: 2000,
+    prayer: 2187.5,
+    super_attack: 2500,
+    super_antipoison: 2657.5,
+    fishing: 2812.5,
+    super_str: 3125,
+    weapon_poison: 3437.5,
+    super_def: 3750,
+    antifire: 3937.5,
+    ranging: 4062.5,
+    magic: 4312.5,
+};
+
 export const RECIPES: Record<string, BrewRecipe> = Object.fromEntries(
     [
         ['attack', 3, 199, 249, 91, 221, 121],
         ['antipoison', 5, 201, 251, 93, 235, 175],
         ['strength', 12, 203, 253, 95, 225, 115],
+        ['restore', 22, 205, 255, 97, 223, 127],
         ['energy', 26, 205, 255, 97, 1975, 3010],
+        ['agility', 34, 3049, 2998, 3002, 2152, 3034],
         ['prayer', 38, 207, 257, 99, 231, 139],
         ['super_attack', 45, 209, 259, 101, 221, 145],
         ['super_antipoison', 48, 209, 259, 101, 235, 181],
@@ -31,6 +72,7 @@ export const RECIPES: Record<string, BrewRecipe> = Object.fromEntries(
         ['super_str', 55, 213, 263, 105, 225, 157],
         ['weapon_poison', 60, 213, 263, 105, 241, 187],
         ['super_def', 66, 215, 265, 107, 239, 163],
+        ['antifire', 69, 2485, 2481, 2483, 241, 2454],
         ['ranging', 72, 217, 267, 109, 245, 169],
         ['magic', 76, 2485, 2481, 2483, 3138, 3042],
     ].map(([key, level, dirty, clean, unf, sec, pot]) => [key, { key, level, dirty, clean, unf, sec, pot }]),
@@ -110,6 +152,23 @@ export function brewShortfall(level: number, stock: Stock, key = 'auto'): { item
 }
 
 // The item ids whose stock decides brewShortfall: every herb, unfinished potion, secondary, pestle and grindable raw secondary.
+export function selectStrictBrewCandidate(
+    level: number,
+    stock: Stock,
+    opts: { excludeKeys?: ReadonlySet<string> } = {},
+): BrewRecipe | undefined {
+    const vials = stock[227] ?? 0;
+    const eligible = Object.values(RECIPES)
+        .filter(r => r.level <= level && !opts.excludeKeys?.has(r.key))
+        .sort((a, b) => (BREW_XP_25X[b.key] ?? 0) - (BREW_XP_25X[a.key] ?? 0) || b.level - a.level);
+    for (const r of eligible) {
+        const herbs = (stock[r.clean] ?? 0) + (stock[r.dirty] ?? 0);
+        const readyBase = (stock[r.unf] ?? 0) > 0 || (herbs > 0 && vials > 0);
+        if (readyBase && effectiveSecondaryCount(r.sec, stock) > 0) return r;
+    }
+    return undefined;
+}
+
 export const BREW_STOCK_IDS: readonly number[] = [
     ...new Set([
         ...Object.values(RECIPES).flatMap(r => [r.dirty, r.clean, r.unf, r.sec]),
