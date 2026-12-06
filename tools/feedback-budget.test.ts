@@ -13,9 +13,11 @@ import {
   findUndeclaredWorkflowItems,
   formatTelemetrySummaryMarkdown,
   GITHUB_CACHE_LIMIT_BYTES,
+  loadBaseBudgetFromGit,
   parseWorkflowJobsAndChecks,
   ratchetBudget,
   readFeedbackBudget,
+  splitShellCommands,
   summarizeRunJobs,
   validateBudgetConfig,
   type FeedbackBudgetConfig,
@@ -67,21 +69,57 @@ describe('feedback-budget config and workflow declaration coverage', () => {
     }
   });
 
-  test('adversarial: findRaisedCaps and CLI --check-ratchet catch any check, loop wall, loop boot, or cache cap increase', () => {
+  test('adversarial: multi-line run blocks, setup siblings, && compounds, and node scripts cannot mask undeclared checks', () => {
+    const budget = readFeedbackBudget(budgetPath);
+    const maskedYml = [
+      'jobs:',
+      '  linux:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '      - name: Mixed multi-line step',
+      '        run: |',
+      '          bun tools/cache-stamp.ts .practice/cache --save .practice/cache-stamp.txt',
+      '          bun run check-pin',
+      '          bun tools/sneaky-undeclared-check.ts',
+      '          node tools/sneaky-node-check.mjs',
+      '      - name: Compound single-line step',
+      '        run: bun run check-pin && bun tools/sneaky-compound.ts',
+    ].join('\n');
+    expect(splitShellCommands("bun run bench 'a && b' && bun tools/x.ts")).toEqual([
+      "bun run bench 'a && b'",
+      'bun tools/x.ts',
+    ]);
+    const missing = findUndeclaredWorkflowItems(maskedYml, budget);
+    expect(missing.undeclaredJobs).toEqual([]);
+    expect(missing.undeclaredChecks.map(c => c.run)).toEqual([
+      'bun tools/sneaky-undeclared-check.ts',
+      'node tools/sneaky-node-check.mjs',
+      'bun tools/sneaky-compound.ts',
+    ]);
+  });
+
+  test('adversarial: findRaisedCaps catches raised caps, raised defaults, and loosened caps via deletion', () => {
     const base = readFeedbackBudget(budgetPath);
     const head: FeedbackBudgetConfig = JSON.parse(JSON.stringify(base));
+    head.default_check_cap_sec += 5;
+    head.default_loop_cap_sec += 10;
     head.checks['typecheck']!.linux = (base.checks['typecheck']!.linux ?? 60) + 5;
+    delete head.checks['check-pin']!.linux; // loosens 2s -> default_check_cap_sec (15s)
+    delete head.loops['route-chain:ironman-strict']; // loosens 160s -> route-chain (1600s)
     head.loops['linux (1)']!.wall_cap_sec += 10;
     head.loops['windows (2..7)']!.boot_cap_sec += 5;
     head.cache_usage_cap_pct += 5;
 
     const raises = findRaisedCaps(base, head);
-    expect(raises.map(r => `${r.scope}:${r.key}.${r.field}`)).toEqual([
-      'cache:cache_usage_cap_pct.cache_usage_cap_pct',
-      'check:typecheck.linux',
-      'loop:linux (1).wall_cap_sec',
-      'loop:windows (2..7).boot_cap_sec',
-    ]);
+    const keys = raises.map(r => `${r.scope}:${r.key}.${r.field}`);
+    expect(keys).toContain('default:default_check_cap_sec.default_check_cap_sec');
+    expect(keys).toContain('default:default_loop_cap_sec.default_loop_cap_sec');
+    expect(keys).toContain('cache:cache_usage_cap_pct.cache_usage_cap_pct');
+    expect(keys).toContain('check:check-pin.linux');
+    expect(keys).toContain('check:typecheck.linux');
+    expect(keys).toContain('loop:route-chain:ironman-strict.wall_cap_sec');
+    expect(keys).toContain('loop:linux (1).wall_cap_sec');
+    expect(keys).toContain('loop:windows (2..7).boot_cap_sec');
 
     const dir = mkdtempSync(join(tmpdir(), 'fb-ratchet-'));
     try {
@@ -93,11 +131,40 @@ describe('feedback-budget config and workflow declaration coverage', () => {
         { encoding: 'utf8', windowsHide: true },
       );
       expect(cli.status).toBe(1);
-      expect(cli.stderr).toContain('cap raised (check typecheck.linux');
-      expect(cli.stderr).toContain('cap raised (loop linux (1).wall_cap_sec');
+      expect(cli.stderr).toContain('cap raised (check check-pin.linux');
+      expect(cli.stderr).toContain('cap raised (default default_check_cap_sec.default_check_cap_sec');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test('adversarial: --check-ratchet fails closed when base is omitted or git ref is invalid', () => {
+    const noBase = spawnSync('bun', [join(import.meta.dir, 'feedback-budget.ts'), '--check-ratchet', '--budget', budgetPath], {
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    expect(noBase.status).toBe(2);
+    expect(noBase.stderr).toContain('requires --base');
+
+    const badRef = spawnSync(
+      'bun',
+      [join(import.meta.dir, 'feedback-budget.ts'), '--check-ratchet', '--base', 'refs/nonexistent-typo', '--budget', budgetPath],
+      { encoding: 'utf8', windowsHide: true },
+    );
+    expect(badRef.status).toBe(2);
+    expect(badRef.stderr).toContain('invalid or unavailable git ref');
+
+    // Valid commit without tools/feedback-budget.json returns null; invalid commit throws
+    expect(() =>
+      loadBaseBudgetFromGit('bad-ref', () => ({ ok: false, stdout: '', stderr: 'not found' })),
+    ).toThrow('invalid or unavailable git ref');
+    expect(
+      loadBaseBudgetFromGit('valid-sha', args => ({
+        ok: args[0] === 'rev-parse',
+        stdout: args[0] === 'rev-parse' ? 'deadbeef' : '',
+        stderr: '',
+      })),
+    ).toBeNull();
   });
 
   test('validateBudgetConfig rejects cap < floor_sec, non-positive caps, and invalid cache cap', () => {
@@ -113,6 +180,24 @@ describe('feedback-budget config and workflow declaration coverage', () => {
 });
 
 describe('feedback-budget runtime breach enforcement and telemetry', () => {
+  test('adversarial: --run-check rejects unknown check IDs and missing OS caps with exit 2', () => {
+    const unknown = spawnSync(
+      'bun',
+      [join(import.meta.dir, 'feedback-budget.ts'), '--run-check', 'check-pinn-typo', '--budget', budgetPath, '--', 'bun', '-e', ''],
+      { encoding: 'utf8', windowsHide: true },
+    );
+    expect(unknown.status).toBe(2);
+    expect(unknown.stderr).toContain('unknown check id "check-pinn-typo"');
+
+    const wrongOs = spawnSync(
+      'bun',
+      [join(import.meta.dir, 'feedback-budget.ts'), '--run-check', 'typecheck', '--os', 'windows', '--budget', budgetPath, '--', 'bun', '-e', ''],
+      { encoding: 'utf8', windowsHide: true },
+    );
+    expect(wrongOs.status).toBe(2);
+    expect(wrongOs.stderr).toContain('has no windows cap');
+  });
+
   test('adversarial: --run-check --strict fails with exit 1 on synthetic check breach and records JSONL telemetry', () => {
     const dir = mkdtempSync(join(tmpdir(), 'fb-run-'));
     try {
@@ -144,6 +229,31 @@ describe('feedback-budget runtime breach enforcement and telemetry', () => {
       expect(row.ok).toBe(false);
       expect(row.elapsed_sec).toBeGreaterThan(0.05);
       expect(row.cap_sec).toBe(0.05);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('adversarial: transient breach rerun updates JSONL elapsed_sec so ok:true never logs elapsed_sec > cap_sec', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fb-jitter-'));
+    try {
+      const cfg: FeedbackBudgetConfig = JSON.parse(JSON.stringify(readFeedbackBudget(budgetPath)));
+      cfg.checks['synthetic-jitter'] = { command_match: 'synthetic-jitter', linux: 0.5, windows: 0.5, floor_sec: 0.01 };
+      const cfgPath = join(dir, 'budget.json');
+      const outPath = join(dir, 'checks.jsonl');
+      const marker = join(dir, 'once.flag');
+      writeFileSync(cfgPath, JSON.stringify(cfg));
+
+      const script = `const fs=require('node:fs');if(!fs.existsSync(${JSON.stringify(marker)})){fs.writeFileSync(${JSON.stringify(marker)},'1');Bun.sleepSync(650);}`;
+      const res = spawnSync(
+        'bun',
+        [join(import.meta.dir, 'feedback-budget.ts'), '--run-check', 'synthetic-jitter', '--budget', cfgPath, '--out', outPath, '--', 'bun', '-e', script],
+        { encoding: 'utf8', windowsHide: true },
+      );
+      expect(res.status).toBe(0);
+      const row = JSON.parse(readFileSync(outPath, 'utf8').trim());
+      expect(row.ok).toBe(true);
+      expect(row.elapsed_sec).toBeLessThanOrEqual(row.cap_sec);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

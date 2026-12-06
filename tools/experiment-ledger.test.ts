@@ -135,6 +135,13 @@ describe('optimization_attempt schema validation and ledger persistence', () => 
     badPct.optimization_attempt.pct_of_floor_reached = 99.0;
     expect(validateAttemptEnvelope(badPct).some(e => e.includes('pct_of_floor_reached'))).toBe(true);
 
+    const floorAboveBefore = validAttempt(true);
+    floorAboveBefore.optimization_attempt.before_runs_sec = [10, 10, 10];
+    floorAboveBefore.optimization_attempt.after_runs_sec = [8, 8, 8];
+    floorAboveBefore.optimization_attempt.physical_floor_sec = 50;
+    floorAboveBefore.optimization_attempt.pct_of_floor_reached = 999;
+    expect(validateAttemptEnvelope(floorAboveBefore).some(e => e.includes('physical_floor_sec (50) > before_runs_sec median (10)'))).toBe(true);
+
     const renamed = { optimization_attempt: { ...validAttempt(true).optimization_attempt, verdict: 'kept' } };
     expect(validateAttemptEnvelope(renamed).some(e => e.includes('exact keys mismatch'))).toBe(true);
   });

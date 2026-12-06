@@ -233,7 +233,9 @@ export function validateAttemptEnvelope(doc: unknown): string[] {
   ) {
     const bMed = median(a.before_runs_sec as number[]);
     const aMed = median(a.after_runs_sec as number[]);
-    if (bMed > a.physical_floor_sec) {
+    if (a.physical_floor_sec > bMed) {
+      errs.push(`physical_floor_sec (${a.physical_floor_sec}) > before_runs_sec median (${bMed})`);
+    } else {
       const expected = computePctOfFloor(bMed, aMed, a.physical_floor_sec);
       if (Math.abs(expected - a.pct_of_floor_reached) > 5) {
         errs.push(`pct_of_floor_reached (${a.pct_of_floor_reached}) diverges from median formula (${expected})`);

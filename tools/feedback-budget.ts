@@ -48,7 +48,7 @@ export interface WorkflowCheck {
 }
 
 export interface CapRaise {
-  scope: 'check' | 'loop' | 'cache';
+  scope: 'check' | 'loop' | 'cache' | 'default';
   key: string;
   field: string;
   before: number;
@@ -140,7 +140,7 @@ const DEFAULT_WORKFLOW_PATH = resolve(import.meta.dir, '..', '.github', 'workflo
 
 const BOOT_STEP_RE = /^(?:Set up job|Run actions\/checkout|Run oven-sh\/setup-bun|Restore |Apply checked-in|Install dependencies|Run bun install|Stamp |Run \.\/\.github\/actions\/setup-practice|Prepare |Compute |Pack |Save packed)/;
 const TEARDOWN_STEP_RE = /^(?:Check whether|Save |Retain |Post |Complete job)/;
-const CHECK_CMD_RE = /\bbun\s+(?:run\s+(?!build\b)\S+|test\s+\S+|(?:tools|scripts|packages)\/[^\s'"]+\.ts\b)/;
+const CHECK_CMD_RE = /\b(?:bun\s+(?:run\s+(?!build\b)\S+|test\s+\S+|(?:tools|scripts|packages)\/[^\s'"]+\.ts\b)|node\s+(?:tools|scripts|packages)\/[^\s'"]+\.[cm]?js\b)/;
 const SETUP_CMD_RE = /\b(?:worktree-setup\.ts|cache-stamp\.ts|bun\s+install)\b/;
 
 export function readFeedbackBudget(path = DEFAULT_BUDGET_PATH): FeedbackBudgetConfig {
@@ -189,6 +189,65 @@ export function validateBudgetConfig(budget: unknown): string[] {
     }
   }
   return errs;
+}
+
+/** Splits a workflow shell script into quote-aware individual command segments so multi-line/compound blocks cannot mask undeclared checks. */
+export function splitShellCommands(script: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let quote: "'" | '"' | null = null;
+  let escape = false;
+  const flush = () => {
+    const t = cur.replace(/\s+/g, ' ').trim();
+    if (t) out.push(t);
+    cur = '';
+  };
+
+  for (let i = 0; i < script.length; i++) {
+    const ch = script[i]!;
+    if (escape) {
+      cur += ch;
+      escape = false;
+      continue;
+    }
+    if (ch === '\\' && quote !== "'") {
+      if (script[i + 1] === '\n') {
+        i++;
+        cur += ' ';
+        continue;
+      }
+      cur += ch;
+      escape = true;
+      continue;
+    }
+    if (quote) {
+      cur += ch;
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      cur += ch;
+      continue;
+    }
+    if (ch === '#' && (cur.length === 0 || /\s$/.test(cur))) {
+      while (i < script.length && script[i] !== '\n') i++;
+      flush();
+      continue;
+    }
+    if (ch === '\n' || ch === ';') {
+      flush();
+      continue;
+    }
+    if ((ch === '&' && script[i + 1] === '&') || (ch === '|' && script[i + 1] === '|')) {
+      flush();
+      i++;
+      continue;
+    }
+    cur += ch;
+  }
+  flush();
+  return out;
 }
 
 /** Extracts top-level job IDs and verification check commands from a GitHub Actions workflow YAML file. */
@@ -253,12 +312,13 @@ export function parseWorkflowJobsAndChecks(yml: string): { jobs: string[]; check
       i = j - 1;
       script = body.join('\n');
     } else {
-      script = val.replace(/\s+#.*$/, '');
+      script = val;
     }
 
-    const normalized = script.replace(/\s+/g, ' ').trim();
-    if (CHECK_CMD_RE.test(normalized) && !SETUP_CMD_RE.test(normalized)) {
-      checks.push({ job: currentJob, name: stepName || normalized.slice(0, 80), run: normalized });
+    for (const seg of splitShellCommands(script)) {
+      if (CHECK_CMD_RE.test(seg) && !SETUP_CMD_RE.test(seg)) {
+        checks.push({ job: currentJob, name: stepName || seg.slice(0, 80), run: seg });
+      }
     }
   }
   return { jobs, checks };
@@ -276,24 +336,30 @@ export function findUndeclaredWorkflowItems(yml: string, budget: FeedbackBudgetC
   return { undeclaredJobs, undeclaredChecks };
 }
 
-/** Detects any budget cap increase from base to head (ratchet-only invariant). */
+/** Detects any budget cap increase from base to head, including raised defaults or loosened caps via deletion. */
 export function findRaisedCaps(base: FeedbackBudgetConfig, head: FeedbackBudgetConfig): CapRaise[] {
   const raises: CapRaise[] = [];
+  if (head.default_check_cap_sec > base.default_check_cap_sec) {
+    raises.push({ scope: 'default', key: 'default_check_cap_sec', field: 'default_check_cap_sec', before: base.default_check_cap_sec, after: head.default_check_cap_sec });
+  }
+  if (head.default_loop_cap_sec > base.default_loop_cap_sec) {
+    raises.push({ scope: 'default', key: 'default_loop_cap_sec', field: 'default_loop_cap_sec', before: base.default_loop_cap_sec, after: head.default_loop_cap_sec });
+  }
   if (head.cache_usage_cap_pct > base.cache_usage_cap_pct) {
     raises.push({ scope: 'cache', key: 'cache_usage_cap_pct', field: 'cache_usage_cap_pct', before: base.cache_usage_cap_pct, after: head.cache_usage_cap_pct });
   }
-  for (const [id, hc] of Object.entries(head.checks)) {
-    const bc = base.checks[id];
-    if (!bc) continue;
+  for (const [id, bc] of Object.entries(base.checks)) {
+    const hc = head.checks[id];
     for (const os of ['linux', 'windows'] as const) {
-      if (bc[os] !== undefined && hc[os] !== undefined && hc[os]! > bc[os]!) {
-        raises.push({ scope: 'check', key: id, field: os, before: bc[os]!, after: hc[os]! });
+      if (bc[os] === undefined) continue;
+      const headEffective = hc?.[os] ?? head.default_check_cap_sec;
+      if (headEffective > bc[os]!) {
+        raises.push({ scope: 'check', key: id, field: os, before: bc[os]!, after: headEffective });
       }
     }
   }
-  for (const [id, hl] of Object.entries(head.loops)) {
-    const bl = base.loops[id];
-    if (!bl) continue;
+  for (const [id, bl] of Object.entries(base.loops)) {
+    const hl = lookupLoopBudget(id, head);
     if (hl.wall_cap_sec > bl.wall_cap_sec) {
       raises.push({ scope: 'loop', key: id, field: 'wall_cap_sec', before: bl.wall_cap_sec, after: hl.wall_cap_sec });
     }
@@ -525,9 +591,30 @@ function repoSlug(): string {
   return r.stdout.trim();
 }
 
-function gitText(args: string[]): string | null {
+function gitRun(args: string[]): { ok: boolean; stdout: string; stderr: string } {
   const r = spawnSync('git', args, { encoding: 'utf8', windowsHide: true });
-  return r.status === 0 ? r.stdout.trim() : null;
+  return { ok: r.status === 0, stdout: r.stdout.trim(), stderr: r.stderr.trim() };
+}
+
+function gitText(args: string[]): string | null {
+  const r = gitRun(args);
+  return r.ok ? r.stdout : null;
+}
+
+/** Loads tools/feedback-budget.json from a verified git ref; throws on invalid/missing ref and returns null only if the file did not exist at that valid commit. */
+export function loadBaseBudgetFromGit(
+  ref: string,
+  runGit: (args: string[]) => { ok: boolean; stdout: string; stderr: string } = gitRun,
+): FeedbackBudgetConfig | null {
+  const verified = runGit(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+  if (!verified.ok) {
+    throw new Error(`invalid or unavailable git ref "${ref}" for ratchet check`);
+  }
+  const hasFile = runGit(['cat-file', '-e', `${ref}:tools/feedback-budget.json`]);
+  if (!hasFile.ok) return null;
+  const shown = runGit(['show', `${ref}:tools/feedback-budget.json`]);
+  if (!shown.ok) throw new Error(`failed to read tools/feedback-budget.json at ${ref}: ${shown.stderr}`);
+  return JSON.parse(shown.stdout) as FeedbackBudgetConfig;
 }
 
 if (import.meta.main) {
@@ -535,7 +622,8 @@ if (import.meta.main) {
   if (!argv.length || argv.includes('--help') || argv.includes('-h')) {
     console.log([
       'Usage:',
-      '  bun tools/feedback-budget.ts --declare-check [--workflow <path>] [--budget <path>] [--base <git-ref>]',
+      '  bun tools/feedback-budget.ts --declare-check [--workflow <path>] [--budget <path>] [--base <git-ref> | --base-budget <path>]',
+      '  bun tools/feedback-budget.ts --check-ratchet (--base <git-ref> | --base-budget <path>) [--budget <path>]',
       '  bun tools/feedback-budget.ts --run-check <id> [--os linux|windows] [--strict] [--out <jsonl>] -- <cmd...>',
       '  bun tools/feedback-budget.ts --audit-run <run-id> [--budget <path>] [--summary <md>] [--json <out>] [--no-cache-check]',
       '  bun tools/feedback-budget.ts --telemetry-snapshot [--limit <n>] [--out <json>]',
@@ -557,23 +645,37 @@ if (import.meta.main) {
   }
 
   if (argv.includes('--declare-check') || argv.includes('--check-ratchet')) {
-    const wfPath = resolve(flagVal('--workflow') ?? DEFAULT_WORKFLOW_PATH);
-    const yml = readFileSync(wfPath, 'utf8');
-    const { undeclaredJobs, undeclaredChecks } = argv.includes('--declare-check')
-      ? findUndeclaredWorkflowItems(yml, budget)
-      : { undeclaredJobs: [], undeclaredChecks: [] };
+    const checkRatchetOnly = argv.includes('--check-ratchet') && !argv.includes('--declare-check');
     const baseRef = flagVal('--base');
     const baseBudgetPath = flagVal('--base-budget');
+    if (argv.includes('--check-ratchet') && !baseRef && !baseBudgetPath) {
+      console.error('feedback-budget: --check-ratchet requires --base <git-ref> or --base-budget <path>');
+      process.exit(2);
+    }
+    const wfPath = resolve(flagVal('--workflow') ?? DEFAULT_WORKFLOW_PATH);
+    const yml = checkRatchetOnly ? '' : readFileSync(wfPath, 'utf8');
+    const { undeclaredJobs, undeclaredChecks } = checkRatchetOnly
+      ? { undeclaredJobs: [], undeclaredChecks: [] }
+      : findUndeclaredWorkflowItems(yml, budget);
     let raises: CapRaise[] = [];
     if (baseBudgetPath) {
       raises = findRaisedCaps(readFeedbackBudget(resolve(baseBudgetPath)), budget);
     } else if (baseRef) {
-      const baseRaw = gitText(['show', `${baseRef}:tools/feedback-budget.json`]);
-      if (baseRaw) raises = findRaisedCaps(JSON.parse(baseRaw) as FeedbackBudgetConfig, budget);
+      try {
+        const baseBudget = loadBaseBudgetFromGit(baseRef);
+        if (baseBudget) raises = findRaisedCaps(baseBudget, budget);
+      } catch (e) {
+        console.error(`feedback-budget: ${e instanceof Error ? e.message : String(e)}`);
+        process.exit(2);
+      }
     }
     if (!undeclaredJobs.length && !undeclaredChecks.length && !raises.length) {
-      const parsed = parseWorkflowJobsAndChecks(yml);
-      console.log(`feedback-budget: declare-check ok (${parsed.jobs.length} jobs, ${parsed.checks.length} checks covered, 0 cap raises)`);
+      if (checkRatchetOnly) {
+        console.log('feedback-budget: check-ratchet ok (0 cap raises)');
+      } else {
+        const parsed = parseWorkflowJobsAndChecks(yml);
+        console.log(`feedback-budget: declare-check ok (${parsed.jobs.length} jobs, ${parsed.checks.length} checks covered, 0 cap raises)`);
+      }
       process.exit(0);
     }
     for (const j of undeclaredJobs) console.error(`feedback-budget: undeclared CI job "${j}" (add to tools/feedback-budget.json loops)`);
@@ -591,9 +693,19 @@ if (import.meta.main) {
       process.exit(2);
     }
     const os: Os = (flagVal('--os') as Os | undefined) ?? (process.platform === 'win32' ? 'windows' : 'linux');
+    const entry = budget.checks[runCheckId];
+    if (!entry) {
+      console.error(`feedback-budget: unknown check id "${runCheckId}": declare it in tools/feedback-budget.json`);
+      process.exit(2);
+    }
+    if (entry[os] === undefined) {
+      console.error(`feedback-budget: check "${runCheckId}" has no ${os} cap in tools/feedback-budget.json`);
+      process.exit(2);
+    }
     const strict = argv.includes('--strict');
     const outPath = flagVal('--out');
-    const { cap_sec, floor_sec } = checkCapOf(budget, runCheckId, os);
+    const cap_sec = entry[os]!;
+    const floor_sec = entry.floor_sec;
 
     const execOnce = () => {
       const t0 = performance.now();
@@ -606,8 +718,14 @@ if (import.meta.main) {
     let breach = first.exitCode === 0 ? evaluateCheckBudget(runCheckId, os, first.elapsedSec, budget) : null;
     if (breach && !strict) {
       console.error(`feedback-budget: ${runCheckId} took ${breach.elapsed_sec}s > cap ${breach.cap_sec}s; rerunning once to confirm`);
-      breach = confirmCheckBreach(breach, execOnce);
+      let rerunSec: number | null = null;
+      breach = confirmCheckBreach(breach, () => {
+        const second = execOnce();
+        if (second.exitCode === 0) rerunSec = round1(second.elapsedSec);
+        return second;
+      });
       if (breach) finalSec = breach.elapsed_sec;
+      else if (rerunSec !== null) finalSec = Math.min(finalSec, rerunSec);
     }
 
     const row: CheckTelemetry = {
