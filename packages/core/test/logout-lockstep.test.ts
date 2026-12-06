@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { logout } from '../src/logout';
-import { logoutAdapter } from '../src/bot/monitors';
+import { logoutAdapter } from '../src/bot';
 
 function makeTickSession(unlockOnClick: number, tickMs: number) {
     const listeners = new Set<() => void>();
