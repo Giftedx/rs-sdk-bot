@@ -144,7 +144,8 @@ if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture bo
   console.log('QUALIFIED_HOST_FIXTURE_PASS '+mode);
  }finally{if(process.env.HOST_RECOVERY_PROFILE==='1')console.log('HOST_RECOVERY_PROFILE '+JSON.stringify({mode:process.env.HOST_RECOVERY_MODE,fixtureGitCalls,fixtureGitMs,wallMs:performance.now()-started}));rmSync(f.base,{recursive:true,force:true});}
 },30000);
-else for(const mode of ['admission','identity','provenance','lease','lifecycle','interrupted'])test('qualified cross-host recovery '+mode,async()=>{
+// Each mode runs in its own child process and its own scratch folder, so the six children run at the same time.
+else for(const mode of ['admission','identity','provenance','lease','lifecycle','interrupted'])test.concurrent('qualified cross-host recovery '+mode,async()=>{
  const child=Bun.spawn([process.execPath,'test',import.meta.path,'--test-name-pattern','^qualified cross-host fixture body$'],{cwd:resolve(import.meta.dir,'../../..'),env:{...process.env,HOST_RECOVERY_FIXTURE:'1',HOST_RECOVERY_MODE:mode,FLEET_SIDE:'cloud'},stdout:'pipe',stderr:'pipe',windowsHide:true});
  const timer=setTimeout(()=>child.kill(),30000);
  try{const [code,out,err]=await Promise.all([child.exited,new Response(child.stdout).text(),new Response(child.stderr).text()]);expect({code,output:code?out+err:''}).toEqual({code:0,output:''});if(code===0)console.log(out.trim());}finally{clearTimeout(timer);}
