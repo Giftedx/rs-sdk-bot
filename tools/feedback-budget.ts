@@ -95,6 +95,7 @@ export interface JobTelemetry {
   runner_boot_sec: number;
   compute_sec: number;
   teardown_sec: number;
+  exec_sec: number;
   wall_sec: number;
   steps: Record<string, number>;
 }
@@ -373,6 +374,7 @@ export function findRaisedCaps(base: FeedbackBudgetConfig, head: FeedbackBudgetC
 /** Maps a GitHub Actions job display name to its canonical loop key in tools/feedback-budget.json. */
 export function classifyJobLoop(jobName: string): string {
   if (/^linux \(1(?:\b|,|\))/.test(jobName)) return 'linux (1)';
+  if (/^linux \(5(?:\b|,|\))/.test(jobName)) return 'linux (5, checks)';
   if (jobName.startsWith('linux (')) return 'linux (2..4)';
   if (jobName === 'linux') return 'linux';
   if (/^windows \(1(?:\b|,|\))/.test(jobName)) return 'windows (1)';
@@ -388,6 +390,7 @@ export function classifyJobLoop(jobName: string): string {
   if (jobName.startsWith('preparation-practice')) return 'preparation-practice';
   if (jobName.startsWith('native-practice')) return 'native-practice';
   if (jobName === 'measure') return 'measure';
+  if (jobName === 'feedback-telemetry') return 'feedback-telemetry';
   return jobName;
 }
 
@@ -398,12 +401,13 @@ function diffSec(start: string | null | undefined, end: string | null | undefine
   return Math.max(0, Math.round((b - a) / 100) / 10);
 }
 
-/** Converts GitHub Actions run + jobs payloads into per-job boot/compute/teardown telemetry rows. */
+/** Converts GitHub Actions run + jobs payloads into per-job queue/boot/compute/teardown/exec/wall telemetry rows. */
 export function summarizeRunJobs(run: RawWorkflowRun, jobs: readonly RawWorkflowJob[]): JobTelemetry[] {
   const out: JobTelemetry[] = [];
   for (const job of jobs) {
     if (job.conclusion === 'skipped' || job.conclusion === 'cancelled' || job.status !== 'completed') continue;
     const queue = diffSec(run.created_at, job.started_at);
+    const exec = diffSec(job.started_at, job.completed_at);
     const wall = diffSec(run.created_at, job.completed_at);
     let bootSteps = 0, computeSteps = 0, teardownSteps = 0;
     const steps: Record<string, number> = {};
@@ -423,9 +427,10 @@ export function summarizeRunJobs(run: RawWorkflowRun, jobs: readonly RawWorkflow
       loop: classifyJobLoop(job.name),
       conclusion: job.conclusion ?? 'unknown',
       queue_sec: round1(queue),
-      runner_boot_sec: round1(queue + bootSteps),
+      runner_boot_sec: round1(bootSteps),
       compute_sec: round1(computeSteps),
       teardown_sec: round1(teardownSteps),
+      exec_sec: round1(exec),
       wall_sec: round1(wall),
       steps,
     });
@@ -450,8 +455,8 @@ export function evaluateLoopBudgets(
   const breaches: BudgetBreach[] = [];
   for (const row of rows) {
     const cap = lookupLoopBudget(row.loop, budget);
-    if (row.wall_sec > cap.wall_cap_sec) {
-      breaches.push({ kind: 'loop_wall', target: `${row.job_name} [${row.loop}]`, actual: row.wall_sec, cap: cap.wall_cap_sec, unit: 's' });
+    if (row.exec_sec > cap.wall_cap_sec) {
+      breaches.push({ kind: 'loop_wall', target: `${row.job_name} [${row.loop}]`, actual: row.exec_sec, cap: cap.wall_cap_sec, unit: 's' });
     }
     if (row.runner_boot_sec > cap.boot_cap_sec) {
       breaches.push({ kind: 'loop_boot', target: `${row.job_name} [${row.loop}]`, actual: row.runner_boot_sec, cap: cap.boot_cap_sec, unit: 's' });
@@ -521,7 +526,7 @@ export function ratchetBudget(
     if (!cur) continue;
     const distinctRuns = new Set(list.map(x => x.run_id)).size;
     if (distinctRuns < minRuns) continue;
-    const wallTarget = Math.max(Math.ceil(cur.floor_sec), Math.ceil(p95(list.map(x => x.wall_sec)) * margin));
+    const wallTarget = Math.max(Math.ceil(cur.floor_sec), Math.ceil(p95(list.map(x => x.exec_sec ?? x.wall_sec)) * margin));
     const bootTarget = Math.max(1, Math.ceil(p95(list.map(x => x.runner_boot_sec)) * margin));
     cur.wall_cap_sec = Math.min(cur.wall_cap_sec, wallTarget);
     cur.boot_cap_sec = Math.min(cur.boot_cap_sec, bootTarget);
@@ -557,13 +562,13 @@ export function formatTelemetrySummaryMarkdown(
   const lines: string[] = [
     `### CI Feedback-Loop Telemetry (\`${sha.slice(0, 10)}\`)`,
     '',
-    '| Job | Loop | Wall (s) | Cap (s) | Boot (s) | Compute (s) | Floor (s) | Status |',
-    '|---|---|---:|---:|---:|---:|---:|---|',
+    '| Job | Loop | Exec (s) | Cap (s) | Queue (s) | Boot (s) | Compute (s) | Floor (s) | Status |',
+    '|---|---|---:|---:|---:|---:|---:|---:|---|',
   ];
-  for (const r of [...rows].sort((a, b) => b.wall_sec - a.wall_sec)) {
+  for (const r of [...rows].sort((a, b) => b.exec_sec - a.exec_sec)) {
     const cap = lookupLoopBudget(r.loop, budget);
-    const over = r.wall_sec > cap.wall_cap_sec || r.runner_boot_sec > cap.boot_cap_sec;
-    lines.push(`| ${r.job_name} | \`${r.loop}\` | ${r.wall_sec.toFixed(1)} | ${cap.wall_cap_sec} | ${r.runner_boot_sec.toFixed(1)} | ${r.compute_sec.toFixed(1)} | ${cap.floor_sec.toFixed(1)} | ${over ? 'BREACH' : r.conclusion} |`);
+    const over = r.exec_sec > cap.wall_cap_sec || r.runner_boot_sec > cap.boot_cap_sec;
+    lines.push(`| ${r.job_name} | \`${r.loop}\` | ${r.exec_sec.toFixed(1)} | ${cap.wall_cap_sec} | ${r.queue_sec.toFixed(1)} | ${r.runner_boot_sec.toFixed(1)} | ${r.compute_sec.toFixed(1)} | ${cap.floor_sec.toFixed(1)} | ${over ? 'BREACH' : r.conclusion} |`);
   }
   if (cacheUsage) {
     const limit = cacheUsage.limitBytes ?? GITHUB_CACHE_LIMIT_BYTES;
@@ -586,7 +591,20 @@ function ghJson<T>(path: string): T {
   return JSON.parse(r.stdout) as T;
 }
 
-function repoSlug(): string {
+export function splitAuditBreaches(
+  breaches: readonly BudgetBreach[],
+  warnCache: boolean,
+): { fatal: BudgetBreach[]; warnings: BudgetBreach[] } {
+  if (!warnCache) return { fatal: [...breaches], warnings: [] };
+  return {
+    fatal: breaches.filter(b => b.kind !== 'cache_quota'),
+    warnings: breaches.filter(b => b.kind === 'cache_quota'),
+  };
+}
+
+function repoSlug(override?: string): string {
+  if (override?.trim()) return override.trim();
+  if (process.env.GITHUB_REPOSITORY?.trim()) return process.env.GITHUB_REPOSITORY.trim();
   const r = spawnSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner'], { encoding: 'utf8', windowsHide: true });
   if (r.status !== 0) throw new Error(`gh repo view failed: ${r.stderr.trim()}`);
   return r.stdout.trim();
@@ -626,8 +644,8 @@ if (import.meta.main) {
       '  bun tools/feedback-budget.ts --declare-check [--workflow <path>] [--budget <path>] [--base <git-ref> | --base-budget <path>]',
       '  bun tools/feedback-budget.ts --check-ratchet (--base <git-ref> | --base-budget <path>) [--budget <path>]',
       '  bun tools/feedback-budget.ts --run-check <id> [--os linux|windows] [--strict] [--out <jsonl>] -- <cmd...>',
-      '  bun tools/feedback-budget.ts --audit-run <run-id> [--budget <path>] [--summary <md>] [--json <out>] [--no-cache-check]',
-      '  bun tools/feedback-budget.ts --telemetry-snapshot [--limit <n>] [--out <json>]',
+      '  bun tools/feedback-budget.ts --audit-run <run-id> [--repo <owner/repo>] [--budget <path>] [--summary <md>] [--json <out>] [--warn-cache | --no-cache-check]',
+      '  bun tools/feedback-budget.ts --telemetry-snapshot [--repo <owner/repo>] [--limit <n>] [--out <json>]',
       '  bun tools/feedback-budget.ts --ratchet <telemetry.json...> [--write] [--budget <path>]',
     ].join('\n'));
     process.exit(0);
@@ -754,7 +772,7 @@ if (import.meta.main) {
 
   const auditRunId = flagVal('--audit-run');
   if (auditRunId) {
-    const slug = repoSlug();
+    const slug = repoSlug(flagVal('--repo'));
     const run = ghJson<RawWorkflowRun>(`repos/${slug}/actions/runs/${auditRunId}`);
     const jobsPayload = ghJson<{ jobs: RawWorkflowJob[] }>(`repos/${slug}/actions/runs/${auditRunId}/jobs?per_page=100`);
     const rows = summarizeRunJobs(run, jobsPayload.jobs);
@@ -764,21 +782,22 @@ if (import.meta.main) {
       cacheUsage = { bytes: cu.active_caches_size_in_bytes, count: cu.active_caches_count };
     }
     const breaches = evaluateLoopBudgets(rows, budget, cacheUsage);
+    const { fatal, warnings } = splitAuditBreaches(breaches, argv.includes('--warn-cache'));
     const md = formatTelemetrySummaryMarkdown(run.head_sha, rows, breaches, budget, cacheUsage);
     const summaryPath = flagVal('--summary') ?? process.env.GITHUB_STEP_SUMMARY;
     if (summaryPath) appendFileSync(summaryPath, md);
     const jsonOut = flagVal('--json');
     if (jsonOut) {
       mkdirSync(dirname(resolve(jsonOut)), { recursive: true });
-      writeFileSync(resolve(jsonOut), JSON.stringify({ run_id: run.id, sha: run.head_sha, branch: run.head_branch, rows, cacheUsage, breaches }, null, 2) + '\n');
+      writeFileSync(resolve(jsonOut), JSON.stringify({ run_id: run.id, sha: run.head_sha, branch: run.head_branch, rows, cacheUsage, breaches, fatal, warnings }, null, 2) + '\n');
     }
     console.log(md);
-    process.exit(breaches.length ? 1 : 0);
+    process.exit(fatal.length ? 1 : 0);
   }
 
   if (argv.includes('--telemetry-snapshot')) {
     const limit = Math.max(1, Math.min(100, Number(flagVal('--limit') ?? '30')));
-    const slug = repoSlug();
+    const slug = repoSlug(flagVal('--repo'));
     const runs = ghJson<{ workflow_runs: RawWorkflowRun[] }>(`repos/${slug}/actions/workflows/ci.yml/runs?per_page=${limit}`).workflow_runs
       .filter(r => r.status === 'completed' && r.conclusion !== 'cancelled');
     const allRows: JobTelemetry[] = [];

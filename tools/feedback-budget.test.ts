@@ -17,6 +17,7 @@ import {
   parseWorkflowJobsAndChecks,
   ratchetBudget,
   readFeedbackBudget,
+  splitAuditBreaches,
   splitShellCommands,
   summarizeRunJobs,
   validateBudgetConfig,
@@ -276,12 +277,16 @@ describe('feedback-budget runtime breach enforcement and telemetry', () => {
   test('summarizeRunJobs, classifyJobLoop, evaluateLoopBudgets, and summary markdown detect wall, boot, and cache breaches', () => {
     const budget = readFeedbackBudget(budgetPath);
     expect(classifyJobLoop('linux (1)')).toBe('linux (1)');
+    expect(classifyJobLoop('linux (1, typecheck)')).toBe('linux (1)');
+    expect(classifyJobLoop('linux (5, checks)')).toBe('linux (5, checks)');
     expect(classifyJobLoop('linux (3, 2/3)')).toBe('linux (2..4)');
     expect(classifyJobLoop('windows (1, --checks --skip typecheck)')).toBe('windows (1)');
     expect(classifyJobLoop('windows (5, --no-checks --part 4/6)')).toBe('windows (2..7)');
+    expect(classifyJobLoop('windows (9, --no-checks --part 8/8)')).toBe('windows (2..7)');
     expect(classifyJobLoop('route-chain-guess ironman-board-order s7 1/4')).toBe('route-chain-guess');
     expect(classifyJobLoop('route-chain ironman-board-order s7')).toBe('route-chain:ironman-board-order');
     expect(classifyJobLoop('bench-cases p1-s7')).toBe('bench-cases');
+    expect(classifyJobLoop('feedback-telemetry')).toBe('feedback-telemetry');
 
     const run: RawWorkflowRun = {
       id: 999,
@@ -298,27 +303,53 @@ describe('feedback-budget runtime breach enforcement and telemetry', () => {
         status: 'completed',
         conclusion: 'success',
         started_at: '2026-01-01T00:00:10Z',
-        completed_at: '2026-01-01T00:02:15Z',
+        completed_at: '2026-01-01T00:02:20Z',
         steps: [
-          { name: 'Run actions/checkout@v4', conclusion: 'success', started_at: '2026-01-01T00:00:10Z', completed_at: '2026-01-01T00:00:40Z' },
-          { name: 'Typecheck', conclusion: 'success', started_at: '2026-01-01T00:00:40Z', completed_at: '2026-01-01T00:02:10Z' },
-          { name: 'Complete job', conclusion: 'success', started_at: '2026-01-01T00:02:10Z', completed_at: '2026-01-01T00:02:15Z' },
+          { name: 'Run actions/checkout@v4', conclusion: 'success', started_at: '2026-01-01T00:00:10Z', completed_at: '2026-01-01T00:00:50Z' },
+          { name: 'Typecheck', conclusion: 'success', started_at: '2026-01-01T00:00:50Z', completed_at: '2026-01-01T00:02:15Z' },
+          { name: 'Complete job', conclusion: 'success', started_at: '2026-01-01T00:02:15Z', completed_at: '2026-01-01T00:02:20Z' },
+        ],
+      },
+      {
+        name: 'linux (2, tests, 1/3)',
+        status: 'completed',
+        conclusion: 'success',
+        started_at: '2026-01-01T00:01:20Z', // 80 s external runner queue spike; exec 50 s, boot 15 s
+        completed_at: '2026-01-01T00:02:10Z',
+        steps: [
+          { name: 'Run actions/checkout@v4', conclusion: 'success', started_at: '2026-01-01T00:01:20Z', completed_at: '2026-01-01T00:01:35Z' },
+          { name: 'Run tests', conclusion: 'success', started_at: '2026-01-01T00:01:35Z', completed_at: '2026-01-01T00:02:10Z' },
         ],
       },
     ];
     const rows = summarizeRunJobs(run, jobs);
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(2);
     expect(rows[0]!.queue_sec).toBe(10);
     expect(rows[0]!.runner_boot_sec).toBe(40);
-    expect(rows[0]!.compute_sec).toBe(90);
-    expect(rows[0]!.wall_sec).toBe(135);
+    expect(rows[0]!.compute_sec).toBe(85);
+    expect(rows[0]!.exec_sec).toBe(130);
+    expect(rows[0]!.wall_sec).toBe(140);
+    expect(rows[1]!.queue_sec).toBe(80);
+    expect(rows[1]!.runner_boot_sec).toBe(15);
+    expect(rows[1]!.exec_sec).toBe(50);
 
+    // Only linux (1) breaches (exec 130 > 60, boot 40 > 35); linux (2)'s 80s queue spike does not false-fail
     const breaches = evaluateLoopBudgets(rows, budget, { bytes: Math.round(GITHUB_CACHE_LIMIT_BYTES * 0.92), count: 7000 });
-    expect(breaches.map(b => b.kind)).toEqual(['loop_wall', 'loop_boot', 'cache_quota']);
+    expect(breaches.map(b => `${b.kind}:${b.target.split(' ')[0]}`)).toEqual(['loop_wall:linux', 'loop_boot:linux', 'cache_quota:actions-cache']);
+    expect(splitAuditBreaches(breaches, false).fatal.map(b => b.kind)).toEqual(['loop_wall', 'loop_boot', 'cache_quota']);
+    expect(splitAuditBreaches(breaches, true).fatal.map(b => b.kind)).toEqual(['loop_wall', 'loop_boot']);
+    expect(splitAuditBreaches(breaches, true).warnings.map(b => b.kind)).toEqual(['cache_quota']);
 
     const md = formatTelemetrySummaryMarkdown(run.head_sha, rows, breaches, budget, { bytes: Math.round(GITHUB_CACHE_LIMIT_BYTES * 0.92), count: 7000 });
     expect(md).toContain('BREACH');
     expect(md).toContain('92.0%');
+    expect(md).toContain('Queue (s)');
+
+    const yml = readFileSync(ciYmlPath, 'utf8');
+    expect(yml).toContain('bun tools/feedback-budget.ts --declare-check --check-ratchet --base "$PR_BASE_SHA"');
+    expect(yml).toContain('feedback-telemetry:');
+    expect(yml).toContain('bun tools/feedback-budget.ts --audit-run "${{ github.run_id }}" --warn-cache');
+    expect(yml).toContain('name: ci-telemetry-${{ github.sha }}');
   });
 
   test('ratchetBudget lowers caps from >= 3 runs, respects floor_sec, and never raises a cap', () => {
@@ -334,7 +365,8 @@ describe('feedback-budget runtime breach enforcement and telemetry', () => {
       runner_boot_sec: boot,
       compute_sec: wall - boot,
       teardown_sec: 0,
-      wall_sec: wall,
+      exec_sec: wall,
+      wall_sec: wall + 2,
       steps: {},
     });
 
@@ -343,8 +375,8 @@ describe('feedback-budget runtime breach enforcement and telemetry', () => {
     expect(tooFew.loops['linux (1)']!.wall_cap_sec).toBe(budget.loops['linux (1)']!.wall_cap_sec);
 
     // 3 fast runs: cap lowers to ceil(p95 * 1.35)
-    const lowered = ratchetBudget(budget, [makeJob(1, 30, 10), makeJob(2, 32, 11), makeJob(3, 40, 12)]);
-    expect(lowered.loops['linux (1)']!.wall_cap_sec).toBe(Math.ceil(40 * 1.35));
+    const lowered = ratchetBudget(budget, [makeJob(1, 20, 10), makeJob(2, 24, 11), makeJob(3, 28, 12)]);
+    expect(lowered.loops['linux (1)']!.wall_cap_sec).toBe(Math.ceil(28 * 1.35));
     expect(lowered.loops['linux (1)']!.boot_cap_sec).toBe(Math.ceil(12 * 1.35));
 
     // 3 slow runs above existing cap: never raises
