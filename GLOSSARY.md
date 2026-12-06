@@ -32,6 +32,10 @@ _Avoid_: caller, recipient
 A timed sequence of game steps, training bands, and supplies that produces a measurable scoreboard effect or quest completion.
 _Avoid_: script, strategy
 
+**Ironman Route**:
+The single canonical strict solo Ironman route (`ironman-plan-stages` in `scripts/measure/route-cases.ts`), derived from `PLAN_ROWS` and `planStages()` in `scripts/ironman-live-run/plan-stages.ts` via `scripts/measure/ironman-plan-route.ts`.
+_Avoid_: board-order, guide sweeps, strict chain, ironman-live-test
+
 **Cairn**:
 The reference external Overall speedrun route (`rune.fast`) used as an independent tick comparison against our Main Overall model.
 _Avoid_: baseline, competitor

@@ -20,7 +20,7 @@ import {
 const validInventory = (): InventoryDocument => ({
   inventory: [
     {
-      loop: 'hosted-route:ironman-board-order',
+      loop: 'hosted-route:ironman-plan-stages',
       median_wall_sec: 719,
       max_wall_sec: 1214,
       critical_path_sec: 778,
@@ -51,7 +51,7 @@ const validAttempt = (kept = true): OptimizationAttemptEnvelope => ({
     lane: 'A',
     lever: 'clear closeWithin timer leak and disable WebTransportWorker in lockstep',
     hypothesis: 'Removing un-cleared 25s Bun.sleep timers eliminates dead hang after settle().',
-    predicted_gain: '-425s on ironman-plan-stages and -100s on ironman-board-order',
+    predicted_gain: '-425s on ironman-plan-stages',
     before_runs_sec: [100.2, 102.0, 99.8],
     after_runs_sec: [50.1, 49.5, 50.4],
     before_per_tick_ms: 19.8,
@@ -70,7 +70,7 @@ describe('inventory schema validation and Amdahl ranking', () => {
     const doc = validInventory();
     expect(validateInventory(doc)).toEqual([]);
     const ranked = rankAmdahl(doc.inventory);
-    expect(ranked.map(r => r.loop)).toEqual(['hosted-route:ironman-board-order', 'hosted-ci:linux (1)']);
+    expect(ranked.map(r => r.loop)).toEqual(['hosted-route:ironman-plan-stages', 'hosted-ci:linux (1)']);
     expect(ranked[0]!.savable_min_per_day).toBeCloseTo(((778 - 12.2) / 60) * 174.9, 5);
     expect(ranked[1]!.savable_min_per_day).toBeCloseTo(((83 - 11) / 60) * 288.5, 5);
   });

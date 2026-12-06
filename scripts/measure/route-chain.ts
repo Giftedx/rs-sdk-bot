@@ -836,7 +836,7 @@ if (import.meta.main) {
   if (guessSlice && seeds) throw new Error('--guess-slice runs one seed: give --seed');
   const from = value('--from'), to = value('--to'), hydrateFrom = value('--hydrate-from') ?? process.env.ROUTE_CHAIN_HYDRATE_FROM;
   const trace = has('--trace'), noCache = has('--no-cache'), verify = has('--verify'), noSpeculate = has('--no-speculate');
-  const name = argv.shift() ?? 'ironman-strict';
+  const name = argv.shift() ?? 'ironman-plan-stages';
   if (argv.length) throw new Error(`unknown arguments: ${argv.join(' ')}`);
   const route = ROUTES[name];
   if (!route) throw new Error(`unknown route ${name}; routes: ${Object.keys(ROUTES).join(', ')}`);

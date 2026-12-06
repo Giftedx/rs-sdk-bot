@@ -1,11 +1,9 @@
 import { expect, test } from 'bun:test';
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { ROUTES } from './route-cases';
+import { checkDukeStart } from './ironman-duke-proof';
 
 test('Duke route checks that the starter save earns just one carried talisman', () => {
-    const route = ROUTES['ironman-duke-start']!;
-    expect(route.segments.map(step => step.id)).toEqual(['start', 'duke']);
-    const check = route.segments[1]!.checkSaves!;
+    const check = checkDukeStart;
     const before: PracticeSave = {
         version: 10,
         position: { x: 3222, z: 3222, level: 0 },

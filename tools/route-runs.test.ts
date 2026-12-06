@@ -17,7 +17,7 @@ test('a seed directory gives one segment for each name, and the bench output of 
 });
 
 test('route-chain artifact names give route, seed and commit', () => {
-  expect(parseArtifactName(`route-chain-ironman-three-quest-opening-s9-${'a'.repeat(40)}`)).toEqual({ route: 'ironman-three-quest-opening', seed: 9, sha: 'a'.repeat(40) });
+  expect(parseArtifactName(`route-chain-ironman-plan-stages-s9-${'a'.repeat(40)}`)).toEqual({ route: 'ironman-plan-stages', seed: 9, sha: 'a'.repeat(40) });
   expect(parseArtifactName('bench-report-123')).toBeNull();
 });
 

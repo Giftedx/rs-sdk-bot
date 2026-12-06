@@ -9,6 +9,7 @@
 // runner stops before it and prints the reason. A step that trains a skill names the level it trains to, and the row
 // runner skips the step when the account is already there, so no stage trains a skill past the planner's target or
 // past 99.
+import type { PracticeSave } from '../../packages/core/src/player-save';
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { loadIronmanActivities, loadIronmanSeeds, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import { STAGES, type StageDef } from './stage-receipt';
@@ -37,15 +38,28 @@ export interface RowStep {
 }
 
 export type RowSpec =
-    | { steps: RowStep[]; evidence: string; needsAlt?: boolean; items?: string[] }
+    | {
+        steps: RowStep[];
+        evidence: string;
+        needsAlt?: boolean;
+        items?: string[];
+        checkSaves?: (before: PracticeSave, after: PracticeSave, stdout: string) => void;
+    }
     | { gap: string };
+
+const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, THIEVING_SKILL = 17;
+const PACK_INV = 93, BANK_INV = 95, COINS = 995, WILLOW_LOGS = 1519, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
+const savedCoins = (save: PracticeSave) =>
+    [PACK_INV, BANK_INV].flatMap(inv => save.inventories[inv] ?? []).filter(i => i.id === COINS).reduce((n, i) => n + i.count, 0);
+const bankedCount = (save: PracticeSave, id: number) =>
+    (save.inventories[BANK_INV] ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
 
 const sweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key}`, quest });
 const quester = (mode: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts ${mode}`, quest });
-// The settings of the strict sweeps in route ironman-board-order (STRICT_SWEEP_ENV, scripts/measure/route-cases.ts):
-// the shelves the plan prices as empty (runes 554-566, bait 313, feathers 314, vials 229 and 227, eyes of newt 221,
-// bronze arrows 882), banks this side of the Al Kharid toll, and gather plans that buy only items with no strict source.
-const STRICT_SWEEP_ENV = [
+// Strict sweep environment: shelves the plan prices as empty (runes 554-566, bait 313, feathers 314, vials 229 and
+// 227, eyes of newt 221, bronze arrows 882), banks this side of the Al Kharid toll, and gather plans that buy only
+// items with no strict source.
+export const STRICT_SWEEP_ENV = [
     `QUEST_SWEEP_EMPTY_SHOPS=${[...Array.from({ length: 13 }, (_, i) => 554 + i), 313, 314, 229, 227, 221, 882].join(',')}`,
     'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1',
 ];
@@ -74,12 +88,22 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     waterfall: { steps: [strictSweep('waterfall', 'Waterfall Quest')], evidence: 'route ironman-board-order 03-waterfall' },
     'fight-arena': { steps: [strictSweep('arena', 'Fight Arena')], evidence: 'route ironman-board-order 04-fight-arena' },
     'knight-coins': {
-        steps: [{ text: 'scripts/aio-skiller.ts thieving knights TARGET_COINS=1500 TICKS=2000' }],
-        evidence: 'route ironman-board-order knight-coins: the knight worker stops after 1,500 picked coins (TARGET_COINS)',
+        steps: [{ text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=1500 TICKS=2000"' }],
+        evidence: 'route ironman-plan-stages knight-coins: the knight worker stops after 1,500 picked coins (TARGET_COINS) with safe HP-floor retry',
+        checkSaves: (before, after) => {
+            const prev = savedCoins(before), coins = savedCoins(after);
+            if (coins < KNIGHT_MIN_COINS || coins <= prev) {
+                throw Error(`knight-coins ended with ${coins} coins (before ${prev}), expected >= ${KNIGHT_MIN_COINS} and > before`);
+            }
+        },
     },
     'thieve-knights': {
-        steps: [{ text: 'scripts/aio-skiller.ts thieving knights TARGET_LEVEL=99 TICKS=20000', trains: { skill: 'Thieving', level: 99 } }],
-        evidence: 'skiller:thieving:knights with TARGET_LEVEL=99: the worker stops at Thieving 99',
+        steps: [{ text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_LEVEL=99 TICKS=20000"', trains: { skill: 'Thieving', level: 99 } }],
+        evidence: 'skiller:thieving:knights with TARGET_LEVEL=99 and safe HP-floor retry: the worker stops at Thieving 99',
+        checkSaves: (_before, after) => {
+            const level = after.skills[THIEVING_SKILL]?.level ?? 0;
+            if (level < 99) throw Error(`thieve-knights ended at Thieving ${level}, not 99`);
+        },
     },
     'tree-gnome-village': { steps: [strictSweep('tree', 'Tree Gnome Village')], evidence: 'route ironman-board-order 05-tree-gnome-village' },
     'imp-catcher': {
@@ -101,7 +125,15 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'dorics-quest': { steps: [sweep('doric', "Doric's Quest")], evidence: 'route ironman-strict 04-doric' },
     // Not skipped at Smithing 15: the step also smelts the two iron bars that knights-sword takes from the bank.
-    'smith-15-unlock': { steps: [{ text: 'scripts/route/smith-unlock.ts' }], evidence: 'route ironman-board-order smith-15-unlock' },
+    'smith-15-unlock': {
+        steps: [{ text: 'scripts/route/smith-unlock.ts' }],
+        evidence: 'route ironman-plan-stages smith-15-unlock',
+        checkSaves: (_before, after) => {
+            const level = after.skills[SMITHING_SKILL]?.level ?? 0;
+            const bars = bankedCount(after, IRON_BAR);
+            if (level < 15 || bars < 2) throw Error(`smith-15-unlock ended at Smithing ${level} with ${bars} iron bars banked`);
+        },
+    },
     'knights-sword': { steps: [strictSweep('squire', "The Knight's Sword")], evidence: 'route ironman-board-order 12-knights-sword' },
     'witchs-house': { steps: [strictSweep('ball', "Witch's House")], evidence: 'route ironman-board-order 14-witchs-house' },
     'tourist-trap': { steps: [strictSweep('desertrescue', 'The Tourist Trap')], evidence: 'route ironman-board-order 16-tourist-trap' },
@@ -121,18 +153,34 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { text: 'scripts/route/stall-cakes.ts 6', quest: 'Dragon Slayer' },
             strictSweep('dragon', 'Dragon Slayer'),
         ],
-        evidence: 'route ironman-board-order 13-dragon-slayer-nails, 21-dragon-slayer-food and 22-dragon-slayer',
+        evidence: 'route ironman-plan-stages dragon-slayer (steel-nails, stall-cakes, dragon sweep)',
+        checkSaves: (_before, after) => {
+            const p = after.position;
+            if (p.z >= 6400) throw Error(`dragon-slayer ended underground at ${p.x},${p.z},${p.level}`);
+        },
     },
     'wc-3t-draynor': {
         // WC_BURN_TARGET burns each full pack of willows on the line beside the trees until Firemaking 99 (441 willows at
         // 2,250 XP from Firemaking 30); then WC_BANK_LOGS banks the 145 spare willows fletch-banked-willows cuts.
         steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=99 WC_SITE=draynor WC_BURN_TARGET=99 WC_BANK_LOGS=145 CAP=14000', trains: { skill: 'Woodcutting', level: 99 } }],
         evidence: 'extra:woodcut-steel-strict; extra:wc-burn-loop (hosted run 47658548042) for the burn beside the trees',
+        checkSaves: (_before, after) => {
+            const level = after.skills[WOODCUTTING_SKILL]?.level ?? 0;
+            const willows = bankedCount(after, WILLOW_LOGS);
+            const spec = PLAN_ROWS['wc-3t-draynor'];
+            const burnMode = 'steps' in spec && spec.steps.some(s => /\bWC_BURN_TARGET=\d+\b/.test(s.text));
+            const minWillows = burnMode ? 145 : 440;
+            if (level < 99 || willows < minWillows) throw Error(`wc-3t-draynor ended at Woodcutting ${level} with ${willows} willows banked`);
+        },
     },
     // The willows wc-3t-draynor leaves: none when its burn reached Firemaking 99, so the step ends at once.
     'fm-willows': {
         steps: [{ text: 'scripts/aio-skiller.ts artisan firemaking order LOG=willow TARGET_LEVEL=99 TOOL_BUDGET=0 CAP=6000', trains: { skill: 'Firemaking', level: 99 } }],
         evidence: 'extra:firemaking-willows-banked from Firemaking 43',
+        checkSaves: (_before, after) => {
+            const level = after.skills[FIREMAKING_SKILL]?.level ?? 0;
+            if (level < 99) throw Error(`fm-willows ended at Firemaking ${level}, not 99`);
+        },
     },
     'druidic-ritual': { steps: [sweep('druid', 'Druidic Ritual')], evidence: 'extra:sweep-druid-resume-s2' },
     'herb-34-unlock': { gap: 'Herblore 34 has only a code read (tbwt_tamayu.rs2); no strict Herblore worker run names its potions' },
@@ -163,7 +211,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // No row banks normal logs: the step chops its own beside the Draynor bank and burns them.
     'fm-30-unlock': {
         steps: [{ text: 'scripts/route/fm-unlock.ts 30', trains: { skill: 'Firemaking', level: 30 } }],
-        evidence: 'route ironman-board-order fm-30-unlock',
+        evidence: 'route ironman-plan-stages fm-30-unlock',
+        checkSaves: (_before, after) => {
+            const level = after.skills[FIREMAKING_SKILL]?.level ?? 0;
+            if (level < 30) throw Error(`fm-30-unlock ended at Firemaking ${level}, not 30`);
+        },
     },
     'qp-early-xp': {
         steps: [

@@ -5,13 +5,15 @@
 // plays that row yet, and a later segment would start from a state the plan never reaches.
 // route-cases.ts makes the route from these segments; this file imports nothing from it (package-dag.test.ts forbids
 // the cycle), so a segment here has the fields of its RouteSegment type that the route uses.
-import { PLAN_ROW_SCRIPT, planGaps, planRowInfo, planStages } from '../ironman-live-run/plan-stages';
+import type { PracticeSave } from '../../packages/core/src/player-save';
+import { PLAN_ROW_SCRIPT, PLAN_ROWS, planGaps, planRowInfo, planStages } from '../ironman-live-run/plan-stages';
 
 export interface PlanRouteSegment {
     id: string;
     script: string;
     args: string[];
     pass: (stdout: string) => boolean;
+    checkSaves?: (before: PracticeSave, after: PracticeSave, stdout: string) => void;
     timeoutMs: number;
     goal: string;
     companions?: { suffix: string; preset: string }[];
@@ -46,6 +48,8 @@ export function planRouteSegments(): PlanRouteSegment[] {
     for (const stage of planStages()) {
         if (stage.id === firstGap) break;
         const row = stage.args![1]!;
+        const spec = PLAN_ROWS[row];
+        const checkSaves = spec && 'steps' in spec ? spec.checkSaves : undefined;
         const companions = stage.needsAlt ? PLAN_ROW_COMPANIONS[row] : undefined;
         if (stage.needsAlt && !companions) throw new Error(`plan row ${row} needs a partner account and PLAN_ROW_COMPANIONS has none`);
         segments.push({
@@ -53,6 +57,7 @@ export function planRouteSegments(): PlanRouteSegment[] {
             script: 'scripts/ironman-live-run/run-module.ts',
             args: ['--script', PLAN_ROW_SCRIPT, '--row', row],
             pass: s => planReceiptPassed(s, stage.id),
+            ...(checkSaves ? { checkSaves } : {}),
             timeoutMs: timeoutFor(stage.id),
             goal: `planner row ${row}: its stage receipt passes (${JSON.stringify(stage.outputs)})`,
             ...(companions ? { companions } : {}),

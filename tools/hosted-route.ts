@@ -203,7 +203,7 @@ if (import.meta.main) {
   const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
   const seeds = value('--seeds') ?? '7', args = value('--args') ?? '', runArg = value('--run'), noWait = has('--no-wait');
   const ref = value('--ref') ?? spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
-  const route = argv.shift() ?? 'ironman-strict';
+  const route = argv.shift() ?? 'ironman-plan-stages';
   const repo = repoSlug(spawnSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' }).stdout);
   let run = runArg;
   if (!run) {

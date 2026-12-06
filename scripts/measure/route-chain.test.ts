@@ -6,7 +6,8 @@ import { withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
 import { cacheKey, guessSlices, parseLedgers, parseSlice, speculationPlan, verifyLine } from './route-chain';
-import { ROUTES, routeCases, segmentKey, SMITH_UNLOCK_SEGMENT, THIEVE_KNIGHTS_SEGMENT } from './route-cases';
+import { PLAN_ROWS } from '../ironman-live-run/plan-stages';
+import { ROUTES, routeCases, segmentKey, type Route } from './route-cases';
 import { firstDifference, normalizeNames } from './trace-diff';
 import { safeStop } from '../route/retry-safe-stop';
 
@@ -65,7 +66,7 @@ describe('route chain', () => {
   });
   test('each segment of each route is a known bench case with a unique key', () => {
     const cases = routeCases();
-    const route = ROUTES['ironman-strict']!;
+    const route = ROUTES['ironman-plan-stages']!;
     expect(cases.map(c => c.key)).toContain(segmentKey(route, 0));
     expect(new Set(cases.map(c => c.key)).size).toBe(cases.length);
     expect(cases.every(c => !!c.known)).toBe(true);
@@ -83,24 +84,26 @@ describe('trace diff', () => {
     expect(firstDifference(['n=0 t=0 x'], ['n=0 t=0 x', 'n=1 t=1 y'])).toEqual({ index: 1, tickA: NaN, tickB: 1 });
   });
 
-  test('the knight segment of ironman-board-order passes only a save at Thieving 99', () => {
-    const seg = THIEVE_KNIGHTS_SEGMENT;
+  test('the knight segment of ironman-plan-stages passes only a save at Thieving 99', () => {
+    const seg = ROUTES['ironman-plan-stages']!.segments.find(s => s.id === 'thieve-knights')!;
     const save = (thieving: number) => ({ version: 1, position: { x: 0, z: 0, level: 0 }, vars: {}, inventories: {},
       skills: Array.from({ length: 21 }, (_, index) => ({ index, rawExperience: 0, xp: 0, level: index === 17 ? thieving : 1 })) });
     expect(() => seg.checkSaves!(save(57), save(99), '')).not.toThrow();
     expect(() => seg.checkSaves!(save(57), save(84), '')).toThrow(/Thieving 84, not 99/);
-    expect(seg.script).toBe('scripts/route/retry-safe-stop.ts');
+    const spec = PLAN_ROWS['thieve-knights'];
+    expect('steps' in spec && spec.steps[0]!.text).toContain('scripts/route/retry-safe-stop.ts');
   });
 
   test('the smith segment passes only a save at Smithing 15 with two iron bars banked', () => {
-    const seg = SMITH_UNLOCK_SEGMENT;
+    const seg = ROUTES['ironman-plan-stages']!.segments.find(s => s.id === 'smith-15-unlock')!;
     const save = (smithing: number, bars: number) => ({ version: 1, position: { x: 0, z: 0, level: 0 }, vars: {},
       inventories: { 95: bars ? [{ slot: 0, id: 2351, count: bars }] : [] },
       skills: Array.from({ length: 21 }, (_, index) => ({ index, rawExperience: 0, xp: 0, level: index === 13 ? smithing : 1 })) });
     expect(() => seg.checkSaves!(save(1, 0), save(15, 2), '')).not.toThrow();
     expect(() => seg.checkSaves!(save(1, 0), save(14, 2), '')).toThrow(/Smithing 14 with 2 iron bars/);
     expect(() => seg.checkSaves!(save(1, 0), save(15, 1), '')).toThrow(/Smithing 15 with 1 iron bars/);
-    expect(seg.script).toBe('scripts/route/smith-unlock.ts');
+    const spec = PLAN_ROWS['smith-15-unlock'];
+    expect('steps' in spec && spec.steps[0]!.text).toBe('scripts/route/smith-unlock.ts');
   });
 
   test('retry-safe-stop runs a worker again only after a stop it lived through', () => {
@@ -158,11 +161,19 @@ describe('cross-branch artifact hydration', () => {
     const dir = mkdtempSync(join(tmpdir(), 'route-hydrate-'));
     try {
       const { hydrateCacheFromManifestDir } = await import('./route-chain');
-      const { ROUTES, segmentKey } = await import('./route-cases');
+      const { segmentKey } = await import('./route-cases');
       const { DEP_CACHE_VERSION, digestFiles, findVariant } = await import('./dep-cache');
       const { buildRouteManifest, ROUTE_MANIFEST_FILE, segmentSignature } = await import('./route-manifest');
 
-      const route = ROUTES['ironman-duke-start']!;
+      const route: Route = {
+        name: 'fixture-two-step',
+        start: 'new-account',
+        rules: 'fixture',
+        segments: [
+          { id: 'start', script: 'scripts/route/strict-start.ts', args: [], pass: () => true, goal: 'start' },
+          { id: 'step2', script: 'scripts/route/strict-wool.ts', args: ['1'], pass: () => true, goal: 'step2' },
+        ],
+      };
       const repoRoot = join(dir, 'repo');
       const artDir = join(dir, 'artifact');
       const cacheDir = join(dir, 'cache');
@@ -171,9 +182,9 @@ describe('cross-branch artifact hydration', () => {
       writeFileSync(join(repoRoot, 'seg0.ts'), 'export const a = 1;');
       writeFileSync(join(repoRoot, 'seg1.ts'), 'export const b = 1;');
       writeFileSync(join(artDir, '00-start.sav'), Buffer.from([1, 2, 3, 4]));
-      writeFileSync(join(artDir, '01-duke.sav'), Buffer.from([5, 6, 7, 8]));
+      writeFileSync(join(artDir, '01-step2.sav'), Buffer.from([5, 6, 7, 8]));
       writeFileSync(join(artDir, '00-start.log'), 'RESULT ok start\n');
-      writeFileSync(join(artDir, '01-duke.log'), 'RESULT ok duke\n');
+      writeFileSync(join(artDir, '01-step2.log'), 'RESULT ok step2\n');
 
       const k0 = segmentKey(route, 0), k1 = segmentKey(route, 1);
       const manifest = buildRouteManifest({
