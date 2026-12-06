@@ -2,10 +2,10 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { storeVariant } from '../scripts/measure/dep-cache';
+import { findVariant, storeVariant } from '../scripts/measure/dep-cache';
 import { ROUTES, segmentKey } from '../scripts/measure/route-cases';
 import { cacheKey } from '../scripts/measure/route-chain';
-import { analyzeRouteCache, buildGuessMatrix, chooseGuessSlices, hasCachedVariants, parseRouteArgs, parseSeeds } from './route-chain-plan';
+import { analyzeRouteCache, buildGuessMatrix, chooseGuessSlices, cleanGuessHints, hasCachedVariants, parseRouteArgs, parseSeeds } from './route-chain-plan';
 
 test('chooseGuessSlices skips guess runners on 0/1 misses or --no-speculate/--no-cache and scales dynamically to runner cap', () => {
   expect(chooseGuessSlices({ missedCount: 0, seedCount: 3, noSpeculate: false, noCache: false })).toBe(0);
@@ -123,6 +123,35 @@ test('analyzeRouteCache detects empty cache, valid 100%-hit cache, stale multi-m
     });
     expect(fromStale.needEngine).toBe(true);
     expect(fromStale.allCached).toBe(false);
+
+    // 7. Adversarial: rotating caseHash (simulating an engine patch edit) seeds stale guess hints from prior passing
+    // saves so all missed segments fan out across parallel runners, while findVariant ALWAYS rejects hint variants.
+    const rotDir = join(dir, 'rotated');
+    mkdirSync(rotDir, { recursive: true });
+    for (let i = 0; i < route.segments.length; i++) {
+      const segKey = segmentKey(route, i);
+      const oldEntry = cacheKey(`old-engine-hash:${segKey}`, 'new-account', []);
+      storeVariant(join(rotDir, oldEntry), {}, 'loaded', vdir => {
+        writeFileSync(join(vdir, 'end.sav'), '');
+        writeFileSync(join(vdir, 'row.json'), JSON.stringify({
+          i, id: route.segments[i]!.id, key: segKey, ok: true, startFingerprint: 'new-account', wallMs: 12_000,
+        }));
+      });
+    }
+    const newHash = (key: string) => `new-engine-hash:${key}`;
+    const withoutSeed = await analyzeRouteCache({ routeName: 'ironman-ghost-fresh', seed: 7, args: parseRouteArgs(''), cacheDir: rotDir, caseHashOf: newHash, seedGuesses: false });
+    expect(withoutSeed).toMatchObject({ valid: 0, speculated: 1, seededGuesses: 0, allCached: false, needEngine: true });
+
+    const withSeed = await analyzeRouteCache({ routeName: 'ironman-ghost-fresh', seed: 7, args: parseRouteArgs(''), cacheDir: rotDir, caseHashOf: newHash, seedGuesses: true });
+    expect(withSeed).toMatchObject({ valid: 0, speculated: 2, seededGuesses: 2, allCached: false, needEngine: true });
+    expect(chooseGuessSlices({ missedCount: withSeed.speculated, seedCount: 1, noSpeculate: false, noCache: false })).toBe(2);
+    // Soundness check: findVariant MUST reject every seeded hint entry (never a false cache hit!).
+    for (let i = 0; i < route.segments.length; i++) {
+      const segKey = segmentKey(route, i);
+      const newEntry = join(rotDir, cacheKey(newHash(segKey), 'new-account', []));
+      expect(findVariant(resolve(import.meta.dir, '..'), newEntry, ['row.json', 'end.sav'])).toBeUndefined();
+    }
+    expect(cleanGuessHints(rotDir)).toBe(2);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

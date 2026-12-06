@@ -453,6 +453,8 @@ jobs:
         run: bun tools/route-chain-plan.ts --hydrate "${{ inputs.route_chain }}" --seed "${{ matrix.seed }}" --out ".practice/route-chain/hydrate-s${{ matrix.seed }}" --args "${{ inputs.route_args }}" --github-output
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Seed speculative start saves across caseHash changes
+        run: bun tools/route-chain-plan.ts --seed-guesses "${{ inputs.route_chain }}" --seed "${{ matrix.seed }}" --args "${{ inputs.route_args }}" --hydrate-dir "${{ steps.hydrate.outputs.hydrate_dir }}"
       - name: Run this slice of the missed segments
         timeout-minutes: 110
         run: |

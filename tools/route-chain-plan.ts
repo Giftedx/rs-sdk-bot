@@ -5,10 +5,10 @@
 //   bun tools/route-chain-plan.ts --check-cached <route> --seed <n> [--args "<route-chain args>"] [--hydrate-dir <dir>] [--github-output]
 //   bun tools/route-chain-plan.ts --hydrate <route> --seed <n> --out <dir> [--branch master] [--github-output]
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parsePracticeSave, saveClock, saveFingerprint } from '../packages/core/src/player-save';
-import { findVariant, newestVariant } from '../scripts/measure/dep-cache';
+import { findVariant, newestVariant, storeVariant } from '../scripts/measure/dep-cache';
 import { ROUTES, segmentKey, type Route } from '../scripts/measure/route-cases';
 import { cacheKey, hydrateCacheFromManifestDir, speculationPlan } from '../scripts/measure/route-chain';
 import { parseArtifactName } from './route-runs';
@@ -131,6 +131,150 @@ export function hasCachedVariants(cacheDir = DEFAULT_CACHE_DIR): boolean {
   }
 }
 
+const GUESS_HINT_MARKER = '.guess-hint';
+const GUESS_HINT_DEPS = { '__guess_hint__/never-exists': 'stale' } as const;
+
+type IndexedPrevSave = {
+  endSave: string;
+  wallMs: number;
+  mtimeMs: number;
+  row: Record<string, unknown>;
+};
+
+function indexPreviousSaves(cacheDir: string, hydrateDir?: string): {
+  byKeyFp: Map<string, IndexedPrevSave>;
+  byKey: Map<string, IndexedPrevSave>;
+} {
+  const byKeyFp = new Map<string, IndexedPrevSave>();
+  const byKey = new Map<string, IndexedPrevSave>();
+  const record = (segKey: string, startFp: string | undefined, item: IndexedPrevSave) => {
+    if (startFp) {
+      const k = `${segKey}\0${startFp}`;
+      const prev = byKeyFp.get(k);
+      if (!prev || item.mtimeMs > prev.mtimeMs) byKeyFp.set(k, item);
+    }
+    const prevK = byKey.get(segKey);
+    if (!prevK || item.mtimeMs > prevK.mtimeMs) byKey.set(segKey, item);
+  };
+
+  if (existsSync(cacheDir)) {
+    for (const entry of readdirSync(cacheDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const entryPath = join(cacheDir, entry.name);
+      for (const variant of readdirSync(entryPath, { withFileTypes: true })) {
+        if (!variant.isDirectory()) continue;
+        const vdir = join(entryPath, variant.name);
+        if (existsSync(join(vdir, GUESS_HINT_MARKER))) continue;
+        const rowPath = join(vdir, 'row.json');
+        const endSave = join(vdir, 'end.sav');
+        if (!existsSync(rowPath) || !existsSync(endSave)) continue;
+        try {
+          const row = JSON.parse(readFileSync(rowPath, 'utf8')) as {
+            ok?: boolean; key?: string; startFingerprint?: string; wallMs?: number;
+          };
+          if (!row?.ok || typeof row.key !== 'string') continue;
+          const mtimeMs = statSync(rowPath).mtimeMs;
+          record(row.key, typeof row.startFingerprint === 'string' ? row.startFingerprint : undefined, {
+            endSave,
+            wallMs: typeof row.wallMs === 'number' && Number.isFinite(row.wallMs) ? row.wallMs : 60_000,
+            mtimeMs,
+            row: row as Record<string, unknown>,
+          });
+        } catch { /* ignore unreadable variant */ }
+      }
+    }
+  }
+
+  if (hydrateDir && existsSync(hydrateDir)) {
+    const reportPath = join(hydrateDir, 'report.json');
+    if (existsSync(reportPath)) {
+      try {
+        const report = JSON.parse(readFileSync(reportPath, 'utf8')) as {
+          rows?: { i: number; id: string; key: string; ok?: boolean; startFingerprint?: string; wallMs?: number }[];
+        };
+        const mtimeMs = statSync(reportPath).mtimeMs;
+        for (const row of report.rows ?? []) {
+          if (!row?.ok || typeof row.key !== 'string') continue;
+          const endSave = join(hydrateDir, `${String(row.i).padStart(2, '0')}-${row.id}.sav`);
+          if (!existsSync(endSave)) continue;
+          record(row.key, typeof row.startFingerprint === 'string' ? row.startFingerprint : undefined, {
+            endSave,
+            wallMs: typeof row.wallMs === 'number' && Number.isFinite(row.wallMs) ? row.wallMs : 60_000,
+            mtimeMs,
+            row: row as Record<string, unknown>,
+          });
+        }
+      } catch { /* ignore unreadable report */ }
+    }
+  }
+
+  return { byKeyFp, byKey };
+}
+
+/** Removes any temporary `.guess-hint` variant directories written for cross-caseHash speculation. */
+export function cleanGuessHints(cacheDir = DEFAULT_CACHE_DIR): number {
+  let removed = 0;
+  if (!existsSync(cacheDir)) return removed;
+  for (const entry of readdirSync(cacheDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const entryPath = join(cacheDir, entry.name);
+    for (const variant of readdirSync(entryPath, { withFileTypes: true })) {
+      if (!variant.isDirectory()) continue;
+      const vdir = join(entryPath, variant.name);
+      if (existsSync(join(vdir, GUESS_HINT_MARKER))) {
+        rmSync(vdir, { recursive: true, force: true });
+        removed++;
+      }
+    }
+  }
+  return removed;
+}
+
+/**
+ * Seeds deliberately-stale guess-hint variants under the current `caseHash` from previous passing runs' `end.sav`
+ * files when an engine/patch/harness edit rotated `caseHash`. Because `deps.json` names `__guess_hint__/never-exists`,
+ * `findVariant()` ALWAYS rejects these hints (zero false hits), while `newestVariant()` in `route-chain.ts --guess-slice`
+ * uses their `end.sav` and `wallMs` to fan out all missed segments across parallel runners.
+ */
+export function seedStaleGuessEntries(opts: {
+  route: Route;
+  lastIdx: number;
+  sets: readonly string[];
+  cacheDir: string;
+  repoRoot: string;
+  emptySave: string;
+  hashByKey: (key: string) => string | undefined;
+  hydrateDir?: string;
+}): number {
+  const { byKeyFp, byKey } = indexPreviousSaves(opts.cacheDir, opts.hydrateDir);
+  if (!byKey.size) return 0;
+  let start = opts.emptySave;
+  let seeded = 0;
+  for (let i = 0; i <= opts.lastIdx; i++) {
+    const segKey = segmentKey(opts.route, i);
+    const caseHash = opts.hashByKey(segKey);
+    if (!caseHash) break;
+    const fp = fingerprintOf(start);
+    const entryDir = join(opts.cacheDir, cacheKey(caseHash, fp, opts.sets));
+    const existing = findVariant(opts.repoRoot, entryDir, ['row.json', 'end.sav'])
+      ?? newestVariant(entryDir, ['row.json', 'end.sav']);
+    if (existing) {
+      start = join(existing, 'end.sav');
+      continue;
+    }
+    const prev = byKeyFp.get(`${segKey}\0${fp}`) ?? byKey.get(segKey);
+    if (!prev || !existsSync(prev.endSave)) break;
+    const vdir = storeVariant(entryDir, GUESS_HINT_DEPS, 'loaded', dir => {
+      copyFileSync(prev.endSave, join(dir, 'end.sav'));
+      writeFileSync(join(dir, 'row.json'), JSON.stringify({ ...prev.row, wallMs: prev.wallMs }, null, 1));
+      writeFileSync(join(dir, GUESS_HINT_MARKER), '1');
+    });
+    seeded++;
+    start = join(vdir, 'end.sav');
+  }
+  return seeded;
+}
+
 /** Walks the segment cache identically to route-chain.ts to count exact hits and speculatable misses. */
 export async function analyzeRouteCache(opts: {
   routeName: string;
@@ -139,8 +283,9 @@ export async function analyzeRouteCache(opts: {
   cacheDir?: string;
   hydrateDir?: string;
   repoRoot?: string;
+  seedGuesses?: boolean;
   caseHashOf?: (key: string) => string | undefined;
-}): Promise<RouteCachePlan> {
+}): Promise<RouteCachePlan & { seededGuesses: number }> {
   const route = ROUTES[opts.routeName] as Route | undefined;
   if (!route) throw new Error(`unknown route ${opts.routeName}`);
   const cacheDir = opts.cacheDir ?? DEFAULT_CACHE_DIR;
@@ -152,7 +297,7 @@ export async function analyzeRouteCache(opts: {
   const expected = lastIdx - firstIdx + 1;
 
   if (opts.args.noCache) {
-    return { route: opts.routeName, seed: opts.seed, expected, valid: 0, speculated: 0, allCached: false, needEngine: true };
+    return { route: opts.routeName, seed: opts.seed, expected, valid: 0, speculated: 0, allCached: false, needEngine: true, seededGuesses: 0 };
   }
 
   // Apply seed and --set env before computing bench case hashes, matching route-chain.ts chainTools().
@@ -208,6 +353,20 @@ export async function analyzeRouteCache(opts: {
     mkdirSync(join(baseRoot, '.practice', 'route-chain'), { recursive: true });
     if (!existsSync(emptySave)) appendFileSync(emptySave, '');
 
+    let seededGuesses = 0;
+    if (opts.seedGuesses && !opts.args.noSpeculate) {
+      seededGuesses = seedStaleGuessEntries({
+        route,
+        lastIdx,
+        sets: opts.args.sets,
+        cacheDir,
+        repoRoot: baseRoot,
+        emptySave,
+        hashByKey,
+        hydrateDir: opts.hydrateDir,
+      });
+    }
+
     let start = emptySave;
     const steps: { i: number; valid: string | undefined; stale: string | undefined }[] = [];
     for (let i = 0; i <= lastIdx; i++) {
@@ -237,6 +396,7 @@ export async function analyzeRouteCache(opts: {
       speculated: speculatedIndices.length,
       allCached,
       needEngine: !allCached,
+      seededGuesses,
     };
   } finally {
     for (const [k, v] of prevEnv) {
@@ -313,6 +473,7 @@ if (import.meta.main) {
 
   const emitGh = hasFlag('--github-output');
   const planMode = hasFlag('--plan');
+  const seedGuessesMode = hasFlag('--seed-guesses');
   const checkMode = hasFlag('--check-cached');
   const hydrateMode = hasFlag('--hydrate');
   const routeName = (argv.shift() ?? '').trim();
@@ -335,7 +496,7 @@ if (import.meta.main) {
   if (planMode) {
     const seeds = parseSeeds(flagVal('--seeds'));
     const primarySeed = seeds[0]!;
-    const plan = await analyzeRouteCache({ routeName, seed: primarySeed, args, hydrateDir });
+    const plan = await analyzeRouteCache({ routeName, seed: primarySeed, args, hydrateDir, seedGuesses: true });
     const slices = chooseGuessSlices({
       missedCount: plan.speculated,
       seedCount: seeds.length,
@@ -348,6 +509,7 @@ if (import.meta.main) {
       expected: String(plan.expected),
       valid: String(plan.valid),
       speculated: String(plan.speculated),
+      seeded_guesses: String(plan.seededGuesses),
       slices: String(slices),
       has_slices: slices > 0 ? 'true' : 'false',
       matrix: JSON.stringify(matrix),
@@ -355,9 +517,21 @@ if (import.meta.main) {
     process.exit(0);
   }
 
+  if (seedGuessesMode) {
+    const seed = Number(flagVal('--seed') ?? '7');
+    const plan = await analyzeRouteCache({ routeName, seed, args, hydrateDir, seedGuesses: true });
+    writeGhOutputs({
+      expected: String(plan.expected),
+      valid: String(plan.valid),
+      speculated: String(plan.speculated),
+      seeded_guesses: String(plan.seededGuesses),
+    }, emitGh);
+    process.exit(0);
+  }
+
   if (checkMode) {
     const seed = Number(flagVal('--seed') ?? '7');
-    const plan = await analyzeRouteCache({ routeName, seed, args, hydrateDir });
+    const plan = await analyzeRouteCache({ routeName, seed, args, hydrateDir, seedGuesses: false });
     writeGhOutputs({
       expected: String(plan.expected),
       valid: String(plan.valid),
@@ -368,5 +542,5 @@ if (import.meta.main) {
     process.exit(0);
   }
 
-  throw new Error('usage: bun tools/route-chain-plan.ts --plan|--check-cached|--hydrate <route> ...');
+  throw new Error('usage: bun tools/route-chain-plan.ts --plan|--seed-guesses|--check-cached|--hydrate <route> ...');
 }
