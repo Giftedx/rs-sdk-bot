@@ -99,6 +99,10 @@ test('analyzeRouteCache detects empty cache, valid 100%-hit cache, stale multi-m
     const ver = await analyzeRouteCache({ routeName: 'ironman-ghost-fresh', seed: 7, args: parseRouteArgs('--verify'), cacheDir, caseHashOf });
     expect(ver).toMatchObject({ expected: 2, valid: 2, speculated: 0, allCached: false, needEngine: true });
 
+    // 4b. --from reruns its segments even when they are cached, so it needs the engine too.
+    const fromWarm = await analyzeRouteCache({ routeName: 'ironman-ghost-fresh', seed: 7, args: parseRouteArgs(`--from ${route.segments[1]!.id}`), cacheDir, caseHashOf });
+    expect(fromWarm).toMatchObject({ allCached: false, needEngine: true });
+
     // 5. Stale deps on both segments -> speculated = 2 -> chooseGuessSlices fans out to 2 runners.
     const staleDir = join(dir, 'stale');
     mkdirSync(staleDir, { recursive: true });

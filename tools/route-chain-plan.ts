@@ -387,7 +387,8 @@ export async function analyzeRouteCache(opts: {
     const inRange = steps.filter(s => s.i >= firstIdx && s.i <= lastIdx);
     const validCount = inRange.filter(s => Boolean(s.valid)).length;
     const speculatedIndices = speculationPlan(steps).filter(idx => steps[idx]!.i >= firstIdx && steps[idx]!.i <= lastIdx);
-    const allCached = !opts.args.verify && prefixesValid && validCount === expected && speculatedIndices.length === 0;
+    // route-chain.ts runs every segment from --from on again, cached or not, so --from needs the engine like --verify.
+    const allCached = !opts.args.verify && !opts.args.from && prefixesValid && validCount === expected && speculatedIndices.length === 0;
     return {
       route: opts.routeName,
       seed: opts.seed,
