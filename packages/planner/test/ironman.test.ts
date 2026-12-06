@@ -408,7 +408,7 @@ test('strict proofs: only steps a strict route chain ran from a new account coun
     const activities = loadIronmanActivities();
     const strict = activities.filter(a => a.strict).map(a => a.id).sort();
     expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'dragon-slayer', 'druidic-ritual', 'fight-arena', 'fletch-10-unlock', 'fm-30-unlock', 'fm-willows',
-        'grand-tree', 'holy-grail', 'imp-catcher', 'knights-sword', 'merlins-crystal', 'monkey-madness', 'qp-free-early', 'restless-ghost', 'sheep-shearer',
+        'grand-tree', 'holy-grail', 'knights-sword', 'merlins-crystal', 'monkey-madness', 'qp-free-early', 'restless-ghost', 'sheep-shearer',
         'smith-15-unlock', 'thieve-knights', 'tourist-trap', 'tree-gnome-village', 'vampire-slayer', 'waterfall', 'witchs-house', 'witchs-potion']);
     for (const a of activities.filter(x => x.strict)) {
         // The realistic row and the segment's walk in (charged as travel) are never faster than the slowest strict seed.

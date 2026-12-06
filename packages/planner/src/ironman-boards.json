@@ -130,17 +130,16 @@
     },
     {
       "id": "imp-catcher",
-      "label": "Imp Catcher after Waterfall (one-hit imps at the South-West Falador camp, starter bronze sword)",
+      "label": "Imp Catcher after Waterfall (one-hit imps at the seven-imp cluster east of Ardougne, starter bronze sword)",
       "guideOrder": 14.5,
       "kind": "quest",
-      "place": "falador",
+      "place": "ardougne",
       "qp": 1,
       "minLevel": { "attack": 83, "strength": 83 },
-      "xp": { "magic": 21875, "attack": 28000, "hitpoints": 7780 },
-      "ticks": { "floor": 1857, "realistic": 3829 },
+      "xp": { "magic": 21875, "attack": 26700, "hitpoints": 8820 },
+      "ticks": { "floor": 1124, "realistic": 1726 },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 06-imp-catcher", "run": "47522800480", "ticks": [3826, 1857, 3829] },
-      "source": "ironman-board-order 06-imp-catcher hosted lockstep run 47522800480 (3826/1857/3829t, seeds 7/8/9) from a new account in plan order: the four beads from the imp camp at 3012,3310 (74, 31 and 55 kills: the drops are random), then the boats east. The kills give Attack XP all through the step (55,000/23,600/42,600 in 3,622/1,626/3,627 worker ticks: 15.2/14.5/11.7 a tick), so the row is not a lump: Attack 99 comes 24,883 XP into the step (973,575 after Fight Arena on all 3 seeds), inside it at seeds 7 and 9. 28,000 Attack XP is 15.1 a tick over the floor ticks, the best measured rate, and 7.3 a tick over the realistic ticks. STRICT_IMP_ATTACK=99 keeps the kills going to Attack 99 when the beads come first (seed 8 ended 1,283 XP short). Hitpoints XP is the lowest seed's. Earlier price: extra:ironman-imp-str83 hosted run 47191358790 (seeds 7/8/9: beads 3,533/1,058/1,303t in 66/27/28 kills + hand-in 208/214/209t) at Attack 83 and Strength 83, Waterfall's reward. A non-lethal hit teleports an imp one time in ten (npc/scripts/imp.rs2:10-12), so at Strength 1 the same quest took 21,658/13,588/9,522t (strict chain ironman-board-order 02-imp, run 47184380896). Measured reject: the 7-spawn camp south of the Fight Arena (STRICT_IMP_CAMP=2606,3126, strict run 47510138257) took 8,870/1,647/2,487t for the beads alone (174/63/94 kills, imps behind the Khazard doors), and the hand-in walk east failed on all 3 seeds at the Big Wolf danger check. Attack and Hitpoints XP are the lowest seed's."
+      "source": "extra:imp-catcher-ardougne-east hosted lockstep run 47664001249 (1,397/1,726/1,124t, seeds 7/8/9): the four beads from the loop of the 4 spawns nearest 2625,3217 (982/1,287/702t in 37/53/37 kills: the drops are random, 5/128 a colour a kill), then the quest sweep's boats east to Wizard Mizgog (415/439/422t, 60 coins). The kills give Attack XP all through the step (26,700/40,200/28,100), so the row is not a lump: Attack 99 comes 24,883 XP into the step after Fight Arena (973,575 on all 3 seeds of route run 47522800480), and STRICT_IMP_ATTACK=99 keeps the kills going to Attack 99 when the beads come first. Attack and Hitpoints XP are the lowest seed's. The camp cases of the same pass (hosted runs 47662817994 and 47663269250, loop mode): Ardougne east 23 ticks a kill, Ardougne south 26, the three imps south-west of Falador 74 (5,155/5,731/1,497t for the beads). Earlier price: ironman-board-order 06-imp-catcher hosted run 47522800480 (3,826/1,857/3,829t) at the Falador camp. A non-lethal hit teleports an imp one time in ten (npc/scripts/imp.rs2:10-12), so at Strength 1 the same quest took 21,658/13,588/9,522t (strict chain ironman-board-order 02-imp, run 47184380896). Measured reject: the camp mode at the 7-spawn camp south of the Fight Arena (STRICT_IMP_CAMP=2606,3126, strict run 47510138257) took 8,870/1,647/2,487t for the beads alone (174/63/94 kills, imps behind the Khazard doors), and the hand-in walk east failed on all 3 seeds at the Big Wolf danger check."
     },
     {
       "id": "plague-city",
