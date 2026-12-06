@@ -55,6 +55,16 @@ test('a named openable chest on the route is not opened as a door',async()=>{
  expect(w.inputs.some(i=>i.what.startsWith('open'))).toBe(false);
 });
 
+test('a shut secret wall on the route opens as a door: Elvarg lair exit', async () => {
+    const w = road({ doorX: 3010 });
+    const wall = { id: 2606, name: 'Wall', x: 3010, z: 3200, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] };
+    w.deps.locs = () => (w.doorShut() ? [wall] : []);
+    const r = await run(w, 3030);
+    expect(r.ok).toBe(true);
+    expect(r.doors).toBe(1);
+    expect(w.inputs.some(i => i.what === 'open 3010')).toBe(true);
+});
+
 test('expandPath turns straight and diagonal corners into single tiles', () => {
     expect(expandPath({ x: 0, z: 0 }, [{ x: 2, z: 2 }, { x: 4, z: 2 }])).toEqual([{ x: 1, z: 1 }, { x: 2, z: 2 }, { x: 3, z: 2 }, { x: 4, z: 2 }]);
 });
