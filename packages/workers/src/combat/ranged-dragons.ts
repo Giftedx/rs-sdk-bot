@@ -321,7 +321,7 @@ export async function campBlueDragonKills(
     ok: boolean;
     failure: string;
     kills: number;
-    arrow: number;
+    ammo: number;
     ammoUsed: number;
     foods: number;
     drops: Record<number, number>;
@@ -387,7 +387,7 @@ export async function campBlueDragonKills(
         ok: !failure,
         failure,
         kills,
-        arrow: arrowId,
+        ammo: arrowId,
         ammoUsed: Math.max(0, ammo0 - ammoAfter),
         foods,
         drops,

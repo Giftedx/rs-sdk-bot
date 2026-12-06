@@ -340,7 +340,7 @@ async function walkToTile(s: Session, to: { x: number; z: number; level: number 
 
 async function openBankAt(s: Session, bankTile: { x: number; z: number; level: number }, label: string, stop: () => boolean) {
     await walkToTile(s, bankTile, label, stop, 3);
-    const res = await ensureBankOpen(s as any, { targetBank: bankTile, boundsRadius: 4 });
+    const res = await ensureBankOpen(s as any, { targetBank: bankTile, boundsRadius: 4, requireObservation: true });
     if (!res.ok) throw Error(`failed to open bank at ${label}`);
 }
 
@@ -623,6 +623,8 @@ export async function gatherWizardsGuildVials(
                 const before = held(s, VIAL_WATER_ID);
                 await s.sdk.sendUseItemOnLoc(vial.slot, sink.x, sink.z, sink.id);
                 if (!(await waitUntil(s, () => held(s, VIAL_WATER_ID) > before || stop(), { timeoutTicks: 8 }))) break;
+                // water_sources.rs2 ends fill_container_water with p_delay(0); wait 1 tick before next vial.
+                await waitTicks(s, 1);
             }
         }
 
@@ -839,7 +841,7 @@ async function gatherArdyDruidsTrip(
             await s.bot.attack(druid);
             await waitTicks(s, 2);
         } else {
-            await walkToTile(s, { x: 2562, z: 3356, level: 0 }, 'Ardy tower center', localStop, 1);
+            await s.direct({ type: 'walkTo', x: 2562, z: 3356, running: true, reason: 'SDK' });
             await waitTicks(s, 2);
         }
     }
@@ -849,7 +851,8 @@ async function gatherArdyDruidsTrip(
 
     // Exit tower door and deposit loot at Ardougne North Bank.
     if ((s.sdk.getState()?.player?.worldX ?? 9999) <= 2564) {
-        await walkToTile(s, { x: 2564, z: 3356, level: 0 }, 'Ardy tower exit', () => false, 1);
+        await s.direct({ type: 'walkTo', x: 2564, z: 3356, running: true, reason: 'SDK' });
+        await waitUntil(s, () => (s.sdk.getState()?.player?.worldX ?? 0) >= 2564 && (s.sdk.getState()?.player?.worldZ ?? 0) === 3356, { timeoutTicks: 6 });
         for (let i = 0; i < 16 && (s.sdk.getState()?.player?.worldX ?? 0) < 2565; i++) {
             const door = s.sdk.getState()?.nearbyLocs.find(l => (l.id === 2554 || l.id === 1532 || /door/i.test(l.name)) && l.x === 2565 && l.z === 3356);
             if (door) await s.bot.interactLoc(door, /^open$/i);
