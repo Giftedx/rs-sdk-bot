@@ -109,7 +109,14 @@ export async function closeWithin(sessions: Pick<Session, 'close'>[], ms: number
     let closed = 0;
     let timedOut = 0;
     await Promise.all(sessions.map(async s => {
-        const done = await Promise.race([s.close().then(() => true, () => true), Bun.sleep(ms).then(() => false)]);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<false>(resolve => {
+            timer = setTimeout(() => resolve(false), ms);
+            timer.unref?.();
+        });
+        const done = await Promise.race([s.close().then(() => true, () => true), timeout]).finally(() => {
+            if (timer !== undefined) clearTimeout(timer);
+        });
         cleanupClosedSession(s as Session);
         if (done) closed++; else timedOut++;
     }));

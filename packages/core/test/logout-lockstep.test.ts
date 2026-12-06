@@ -108,3 +108,26 @@ test('logoutAdapter forwards onTick only when present on session', () => {
     expect(typeof withTick.onTick).toBe('function');
     expect(withoutTick.onTick).toBeUndefined();
 });
+
+test('wall-clock logout clears its retry timer when ended settles before retryMs', async () => {
+    const { join } = await import('node:path');
+    const { pathToFileURL } = await import('node:url');
+    const logoutUrl = pathToFileURL(join(import.meta.dir, '../src/logout.ts')).href;
+    const code = [
+        `const { logout } = await import(${JSON.stringify(logoutUrl)});`,
+        `let end;`,
+        `const ended = new Promise(r => { end = r; });`,
+        `const out = await logout({ sdk: { sendClickComponent: async () => { queueMicrotask(() => end({ reason: 'logged-out' })); } }, ended }, 20_000, { retryMs: 15_000, lockstep: false });`,
+        `console.log(out);`,
+    ].join('\n');
+    const started = performance.now();
+    const proc = Bun.spawn(['bun', '-e', code], { stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const [out, err, exitCode] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
+    ]);
+    expect(exitCode, err).toBe(0);
+    expect(out.trim()).toBe('logged-out');
+    expect(performance.now() - started).toBeLessThan(5000);
+});
