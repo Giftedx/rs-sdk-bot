@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { cacheKey, parseLedgers, verifyLine } from './route-chain';
+import { cacheKey, parseLedgers, speculationPlan, verifyLine } from './route-chain';
 import { ROUTES, routeCases, segmentKey, SMITH_UNLOCK_SEGMENT, THIEVE_KNIGHTS_SEGMENT } from './route-cases';
 import { firstDifference, normalizeNames } from './trace-diff';
 import { safeStop } from '../route/retry-safe-stop';
@@ -11,7 +11,15 @@ describe('route chain', () => {
     expect(verifyLine(7, '01-x', { ticks: 10, endFingerprint: 'a' }, { ticks: 10, endFingerprint: 'a' }).same).toBe(true);
     const src = readFileSync(new URL('./route-chain.ts', import.meta.url), 'utf8');
     expect(src.indexOf('const before = opts.verify')).toBeGreaterThan(0);
-    expect(src.indexOf('const before = opts.verify')).toBeLessThan(src.indexOf('storeVariant(entryDir'));
+    expect(src.indexOf('const before = opts.verify')).toBeLessThan(src.indexOf('if (ok && opts.cache) tools.store(entryDir'));
+  });
+
+  test('speculation runs each missed segment it has a start for, and stops after a miss with no stale entry', () => {
+    const hit = { valid: 'v', stale: undefined }, guess = { valid: undefined, stale: 's' }, none = { valid: undefined, stale: undefined };
+    expect(speculationPlan([hit, guess, hit, guess, guess])).toEqual([1, 3, 4]);
+    // Segment 2 has no entry: it runs (its start is known), but segment 3 has no start state to try.
+    expect(speculationPlan([guess, hit, none, guess])).toEqual([0, 2]);
+    expect(speculationPlan([hit, hit])).toEqual([]);
   });
 
   test('sums the LEDGER lines of every session of a worker log', () => {

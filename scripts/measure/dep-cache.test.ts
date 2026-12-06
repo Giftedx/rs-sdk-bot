@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recorderOptions } from './bench-exec';
-import { depsMatch, digestFiles, findVariant, mergeModuleParts, pruneCache, ROUTE_SERVICE_CLIENT, segmentDeps, storeVariant } from './dep-cache';
+import { depsMatch, digestFiles, findVariant, mergeModuleParts, newestVariant, pruneCache, ROUTE_SERVICE_CLIENT, segmentDeps, storeVariant } from './dep-cache';
 
 let root: string;
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'dep-cache-')); });
@@ -54,6 +54,21 @@ describe('variants', () => {
     store(entry, ['a.ts', 'b.ts'], '"r1"');
     put('b.ts', 'TWO'); bump('b.ts');
     expect(findVariant(root, entry, ['row.json'])).toBeUndefined();
+  });
+
+  test('newestVariant gives the newest stored variant as a guess, also after its files changed', () => {
+    const entry = join(root, 'cache', 'k');
+    expect(newestVariant(entry, ['row.json'])).toBeUndefined();
+    put('a.ts', 'one');
+    const old = store(entry, ['a.ts'], '"r1"');
+    put('a.ts', 'two'); bump('a.ts');
+    const now = store(entry, ['a.ts'], '"r2"');
+    utimesSync(join(old, 'deps.json'), new Date(1_000_000), new Date(1_000_000));
+    put('a.ts', 'three'); bump('a.ts');
+    expect(findVariant(root, entry, ['row.json'])).toBeUndefined();
+    expect(newestVariant(entry, ['row.json'])).toBe(now);
+    // A variant without the files the caller needs is no guess.
+    expect(newestVariant(entry, ['row.json', 'end.sav'])).toBeUndefined();
   });
 
   test('a file the run did not load can change without a miss', () => {

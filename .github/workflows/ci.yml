@@ -330,7 +330,7 @@ jobs:
               const a = args[i];
               if (a === "--from" || a === "--to") { if (!/^[a-z0-9-]+$/.test(args[++i] ?? "")) throw new Error(`invalid ${a}`); }
               else if (a === "--set") { if (!/^[A-Z][A-Z0-9_]*=[\w.,:+@\/-]*$/.test(args[++i] ?? "")) throw new Error("invalid --set"); }
-              else if (!["--verify", "--trace", "--no-cache"].includes(a)) throw new Error(`argument not allowed: ${a}`);
+              else if (!["--verify", "--trace", "--no-cache", "--no-speculate"].includes(a)) throw new Error(`argument not allowed: ${a}`);
             }
             const p = Bun.spawnSync(["bun", "scripts/measure/route-chain.ts", route, "--seed", process.env.SEED, ...args], { stdio: ["inherit", "inherit", "inherit"] });
             process.exit(p.exitCode ?? 1);
@@ -340,6 +340,8 @@ jobs:
           ROUTE_ARGS: ${{ inputs.route_args }}
           SEED: ${{ matrix.seed }}
           BENCH_SKIP_PLANNERS: '1'
+          # The missed segments run 4 at a time before the chain walk (route-chain.ts speculate); --no-speculate turns it off.
+          ROUTE_CHAIN_SPECULATE: '4'
       # The segments a failed chain ran stay valid (each stored variant writes its deps.json last).
       - name: Save the segment cache
         if: ${{ !cancelled() }}
