@@ -95,7 +95,7 @@ test('ci.yml: test parts save caches only on master when changed (excluding rele
     const job = new RegExp(`\\n  ${name}:[\\s\\S]*?(?=\\n  \\w[\\w-]*:)`).exec(yml)?.[0] ?? '';
     expect(job).toContain("github.event_name == 'push'");
     const restore = /- name: Restore the content-keyed caches[\s\S]*?uses: actions\/cache\/restore@[\s\S]*?key: (.*)/.exec(job);
-    const save = /- name: Save the content-keyed caches\s+if: \$\{\{ !cancelled\(\) && steps\.cache-changed\.outputs\.changed == 'true' && github\.ref == 'refs\/heads\/master' \}\}[\s\S]*?uses: actions\/cache\/save@[\s\S]*?key: (.*)/.exec(job);
+    const save = /- name: Save the content-keyed caches\s+if: \$\{\{ !cancelled\(\) && steps\.cache-changed\.outputs\.changed == 'true' && \(github\.ref == 'refs\/heads\/master' \|\| github\.event_name == 'workflow_dispatch'\) \}\}[\s\S]*?uses: actions\/cache\/save@[\s\S]*?key: (.*)/.exec(job);
     expect(restore?.[1]).toContain('${{ github.run_id }}');
     expect(save?.[1]?.trim()).toBe(restore?.[1]?.trim());
     expect(save?.[0]).toContain('!.practice/cache/release');

@@ -102,9 +102,25 @@
       "linux": 3,
       "windows": 5,
       "floor_sec": 0.02
+    },
+    "checkout-sdk": {
+      "command_match": "tools/checkout-sdk.ts",
+      "linux": 15,
+      "windows": 30,
+      "floor_sec": 3.0
     }
   },
   "loops": {
+    "changes": {
+      "wall_cap_sec": 20,
+      "boot_cap_sec": 10,
+      "floor_sec": 2.0
+    },
+    "doc-checks": {
+      "wall_cap_sec": 35,
+      "boot_cap_sec": 25,
+      "floor_sec": 5.0
+    },
     "linux": {
       "wall_cap_sec": 120,
       "boot_cap_sec": 35,
