@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { DEFAULT_S, formatOver, lowerCaps, overBudget, readBudget, type Budget } from './test-budget';
+import { CACHE_BOUND, DEFAULT_S, formatOver, lowerCaps, overBudget, readBudget, type Budget } from './test-budget';
 
 const root = resolve(import.meta.dir, '..');
 
@@ -27,6 +27,11 @@ test('lowerCaps never raises a cap, drops a file inside the default, and keeps a
     'new.test.ts': { linux: 15 },
     'slow.test.ts': { linux: 30, windows: 30 },
   });
+});
+
+test('lowerCaps keeps the cold cap of a file bound to the route leg cache', () => {
+  const file = [...CACHE_BOUND][0]!;
+  expect(lowerCaps({ [file]: { linux: 124 } }, { linux: { [file]: 3 }, windows: { [file]: 20 } })).toEqual({ [file]: { linux: 124, windows: 30 } });
 });
 
 test('tools/test-budget.json: every entry names a test file and is above the default', () => {

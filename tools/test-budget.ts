@@ -23,6 +23,11 @@ export type Os = 'linux' | 'windows';
 export type Budget = Record<string, Partial<Record<Os, number>>>;
 export type Over = { file: string; s: number; cap: number };
 
+// Files whose time depends on the route leg cache (.practice/cache/route-legs-v3.sqlite): with it warm they take
+// 1-20 s, cold 60-100 s. A change to the collision data or knowledge/npcs.json, or a move of the file to another test
+// part (each part keeps its own cache), leaves it cold for one run. --write keeps their caps at the cold time.
+export const CACHE_BOUND = new Set(['packages/core/test/pocket-exits.test.ts', 'packages/core/test/world-golden.test.ts', 'packages/core/test/world.data.test.ts']);
+
 export const capOf = (budget: Budget, file: string, os: Os) => budget[file]?.[os] ?? DEFAULT_S;
 
 // The files of `times` that ran longer than their cap, slowest first.
@@ -37,8 +42,8 @@ export function lowerCaps(old: Budget, measured: Readonly<Record<Os, Readonly<Re
   const files = new Set([...Object.keys(old), ...Object.values(measured).flatMap(m => Object.keys(m))]);
   for (const file of [...files].sort()) {
     for (const os of ['linux', 'windows'] as const) {
-      const s = measured[os][file];
       const prev = old[file]?.[os];
+      const s = CACHE_BOUND.has(file) && prev !== undefined ? undefined : measured[os][file];
       const want = s === undefined ? prev : Math.ceil(s * MARGIN);
       const cap = prev === undefined ? want : want === undefined ? prev : Math.min(prev, want);
       if (cap !== undefined && cap > DEFAULT_S) (out[file] ??= {})[os] = cap;
