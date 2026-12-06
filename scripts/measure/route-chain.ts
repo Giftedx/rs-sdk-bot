@@ -16,14 +16,29 @@
 // Prints ROUTE_CHAIN_SEGMENT and ROUTE_CHAIN_RESULT lines, which hosted job logs keep, and writes
 // .practice/route-chain/<route>/seed-<n>/report.json.
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parsePracticeSave, saveClock, saveFingerprint, withSavePlaytime } from '../../packages/core/src/player-save';
+import { digestFiles, findVariant, pruneCache, segmentDeps, storeVariant, type DepSource } from './dep-cache';
 import { ROUTES, segmentKey, type Route } from './route-cases';
 
 const root = resolve(import.meta.dir, '..', '..');
 const OUT_ROOT = process.env.ROUTE_CHAIN_OUT ?? '.practice/route-chain';
-const CACHE_DIR = process.env.ROUTE_CHAIN_CACHE ?? join(OUT_ROOT, 'cache');
+const CACHE_ROOT = process.env.ROUTE_CHAIN_CACHE ?? join(OUT_ROOT, 'cache');
+// Entries keyed on the files each segment loaded (dep-cache.ts). Other folders under CACHE_ROOT hold the older
+// whole-closure entries, which no key reaches any more.
+const CACHE_DIR = join(CACHE_ROOT, 'loaded');
+const CACHE_MAX_AGE_MS = 14 * 24 * 3600_000;
+// The code of the shared route service runs outside the worker's processes (dep-cache.ts segmentDeps).
+const ROUTE_SERVICE_ENTRIES = ['packages/core/src/route-service.ts', 'packages/core/src/route-worker.ts'];
+
+function pruneRouteCache(): void {
+  try {
+    if (!existsSync(CACHE_ROOT)) return;
+    for (const name of readdirSync(CACHE_ROOT)) if (name !== 'loaded') rmSync(join(CACHE_ROOT, name), { recursive: true, force: true });
+    pruneCache(CACHE_DIR, CACHE_MAX_AGE_MS);
+  } catch { /* a seed beside this one pruned the same folder */ }
+}
 
 // The per-tick kinds of a LEDGER line (packages/core/src/ledger.ts formatLedger).
 const KINDS = ['xp', 'inventory', 'move', 'anim', 'dialog', 'stun', 'idle', 'standStill'] as const;
@@ -34,6 +49,9 @@ export type SegmentRow = {
   ticks: number | null; startPlaytime: number; endPlaytime: number | null;
   startFingerprint: string; endFingerprint: string | null;
   ledger: Ledger | null; wallMs: number; result: string | null; caseHash: string;
+  // The files the cached result depends on: the files the run loaded, or the static closure when the record was
+  // incomplete (dep-cache.ts segmentDeps).
+  deps?: { source: DepSource; files: number };
 };
 
 // Sum every LEDGER line of a worker log: a worker that logs in more than once prints one per session.
@@ -48,6 +66,12 @@ export function parseLedgers(log: string): Ledger | null {
     for (const [, why, n] of (/ idleBy=(\S*)/.exec(line)?.[1] ?? '').matchAll(/([^,:]+):(\d+)/g)) sum.idleBy[why!] = (sum.idleBy[why!] ?? 0) + Number(n);
   }
   return sum;
+}
+
+// The ROUTE_CHAIN_VERIFY line of a --verify rerun: the cached row against the rerun's.
+export function verifyLine(seed: number, segment: string, before: Pick<SegmentRow, 'ticks' | 'endFingerprint'>, now: Pick<SegmentRow, 'ticks' | 'endFingerprint'>) {
+  const same = before.endFingerprint === now.endFingerprint && before.ticks === now.ticks;
+  return { seed, segment, same, cached: { ticks: before.ticks, end: before.endFingerprint }, now: { ticks: now.ticks, end: now.endFingerprint } };
 }
 
 // The --set values are part of the key: the bench case hash sees them only when the bench itself parses --set.
@@ -70,7 +94,9 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
   process.env.BENCH_ALL = '1';
   for (const kv of opts.sets) { const [k, ...v] = kv.split('='); process.env[k!] = v.join('='); }
   const { computeCaseHash } = await import('./aio-practice-bench');
+  const { caseClosureFiles, entryClosureFiles, resolveCaseEntries } = await import('./bench-exec');
   const { benchCases } = await import('./aio-bench-cases');
+  if (opts.cache) pruneRouteCache();
   const cases = new Map(benchCases().map(c => [c.key, c]));
   const dir = join(OUT_ROOT, route.name, `seed-${seed}`);
   mkdirSync(dir, { recursive: true });
@@ -86,8 +112,10 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
     const c = cases.get(key);
     if (!c) throw new Error(`no bench case ${key}`);
     const from = fingerprintOf(start);
-    const caseHash = computeCaseHash(c);
-    const entry = join(CACHE_DIR, cacheKey(caseHash, from.fingerprint, opts.sets));
+    // The case settings without its import closure: the stored variant's file digests stand in for the closure.
+    const caseHash = computeCaseHash(c, undefined, { closure: false });
+    const entryDir = join(CACHE_DIR, cacheKey(caseHash, from.fingerprint, opts.sets));
+    const entry = findVariant(root, entryDir, ['row.json', 'end.sav']);
     const name = `${String(i).padStart(2, '0')}-${seg.id}`;
     const endSave = join(dir, `${name}.sav`), log = join(dir, `${name}.log`), modules = join(dir, `${name}.modules.json`);
     const t0 = Date.now();
@@ -103,10 +131,8 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
     };
     let row: SegmentRow;
     rmSync(modules, { force: true });
-    const stored = existsSync(join(entry, 'row.json')) && existsSync(join(entry, 'end.sav'));
-    if (i < first && !stored) throw new Error(`--from ${opts.from}: segment ${name} is not cached for this start state; run the chain without --from first`);
-    const hit = stored && (i < first || (opts.cache && !opts.verify && !opts.from));
-    if (hit) {
+    if (i < first && !entry) throw new Error(`--from ${opts.from}: segment ${name} is not cached for this start state; run the chain without --from first`);
+    if (entry && (i < first || (opts.cache && !opts.verify && !opts.from))) {
       const cached = JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow;
       // The entry may come from a chain that reached this start state at another playtime: the copy keeps the
       // segment's ticks on this chain's clock, so the last save's playtime stays the route's logged-in ticks.
@@ -128,6 +154,9 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
       });
       const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
       await proc.exited;
+      // The bench's own lines (phase times, AIO_BENCH_PROFILE under --trace) say where the segment's wall time went.
+      writeFileSync(join(dir, `${name}.bench.log`), out + err);
+      for (const m of out.matchAll(/^AIO_BENCH_(?:PROFILE|TIMING) .*$/gm)) console.log(m[0]);
       const res = /^AIO_BENCH_RESULT (\{.*\})$/m.exec(out);
       const r = res ? JSON.parse(res[1]!) as { ok: boolean; savedTicks?: number; endPlaytime?: number; endFingerprint?: string; endSettled?: boolean; result: string | null } : undefined;
       const workerLog = join(outDir, `${key.replace(/[^a-z0-9-]/gi, '_')}.log`);
@@ -139,18 +168,20 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
         endPlaytime: ok ? r!.endPlaytime ?? null : null, startFingerprint: from.fingerprint, endFingerprint: ok ? r!.endFingerprint ?? null : null,
         ledger: parseLedgers(text), wallMs: Date.now() - t0, result: r?.result ?? (res ? null : `bench printed no result: ${(err || out).slice(-400)}`), caseHash,
       };
-      if (opts.verify && ok && existsSync(join(entry, 'row.json'))) {
-        const before = JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow;
-        const same = before.endFingerprint === row.endFingerprint && before.ticks === row.ticks;
-        console.log(`ROUTE_CHAIN_VERIFY ${JSON.stringify({ seed, segment: name, same, cached: { ticks: before.ticks, end: before.endFingerprint }, now: { ticks: row.ticks, end: row.endFingerprint } })}`);
-      }
+      // Read before the store: a rerun with the same file digests replaces this very variant.
+      const before = opts.verify && ok && entry ? JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow : null;
       if (ok && opts.cache) {
-        mkdirSync(entry, { recursive: true });
-        copyFileSync(endSave, join(entry, 'end.sav'));
-        writeFileSync(join(entry, 'worker.log'), text);
-        if (existsSync(modules)) copyFileSync(modules, join(entry, 'modules.json'));
-        writeFileSync(join(entry, 'row.json'), JSON.stringify(row, null, 1));
+        const recorded = existsSync(modules) ? JSON.parse(readFileSync(modules, 'utf8')) as string[] : null;
+        const deps = segmentDeps(recorded, resolveCaseEntries(c), () => caseClosureFiles(c), () => entryClosureFiles(ROUTE_SERVICE_ENTRIES));
+        row.deps = { source: deps.source, files: deps.files.length };
+        storeVariant(entryDir, digestFiles(root, deps.files), deps.source, dir => {
+          copyFileSync(endSave, join(dir, 'end.sav'));
+          writeFileSync(join(dir, 'worker.log'), text);
+          if (existsSync(modules)) copyFileSync(modules, join(dir, 'modules.json'));
+          writeFileSync(join(dir, 'row.json'), JSON.stringify(row, null, 1));
+        });
       }
+      if (before) console.log(`ROUTE_CHAIN_VERIFY ${JSON.stringify(verifyLine(seed, name, before, row))}`);
     }
     // A hosted job log keeps stdout only: the reason of a failed segment goes there.
     if (!row.ok) console.log(`ROUTE_CHAIN_FAIL ${name}\n${readFileSync(log, 'utf8').split('\n').filter(l => !/^AIO_BENCH_(COVERAGE|PLANNERS)/.test(l)).slice(-40).join('\n')}`);
