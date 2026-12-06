@@ -230,7 +230,13 @@ export function planStrictHerbloreAction(ctx: {
         // Prioritize highest-XP strict recipe waiting only for its secondary while vials + clean herbs exist.
         const candidates = SECONDARY_GATHER_PREFS
             .map(p => ({ pref: p, rec: RECIPES[p.recipeKey]! }))
-            .filter(({ pref, rec }) => rec && rec.level <= ctx.level && !exclude?.has(rec.key) && (!pref.requiresPestle || hasPestle))
+            .filter(({ pref, rec }) =>
+                rec
+                && rec.level <= ctx.level
+                && !exclude?.has(rec.key)
+                && (!ctx.reserveHighHerbsFor34 || pref.method === 'eggs')
+                && (!pref.requiresPestle || hasPestle),
+            )
             .sort((a, b) => (BREW_XP_25X[b.rec.key] ?? 0) - (BREW_XP_25X[a.rec.key] ?? 0));
         for (const { pref, rec } of candidates) {
             const availBase = (ctx.stock[rec.unf] ?? 0) + Math.min(ctx.stock[rec.clean] ?? 0, vials);
@@ -867,10 +873,14 @@ async function gatherArdyDruidsTrip(
     }
     if ((s.sdk.getState()?.player?.worldX ?? 9999) > 2564) throw Error('Ardy druid tower door stayed shut');
 
+    await s.direct({ type: 'walkTo', x: 2562, z: 3356, running: true, reason: 'SDK' });
+    await waitTicks(s, 2);
+
     const herbsBefore = DRUID_HERB_IDS.reduce((n, id) => n + held(s, id), 0);
     const vialsBefore = held(s, VIAL_WATER_ID);
     let lastProgress = s.tick();
     let lastInvCount = s.sdk.getInventory().length;
+    const unreachableNpcUntil = new Map<number, number>();
 
     while (s.sdk.getInventory().length < 27 && !localStop() && s.tick() - lastProgress < 140) {
         if ((s.sdk.getSkill('Hitpoints')?.level ?? 99) < 20) {
@@ -899,11 +909,19 @@ async function gatherArdyDruidsTrip(
             await waitTicks(s, 2);
             continue;
         }
+        const now = s.tick();
         const druid = (s.sdk.getState()?.nearbyNpcs ?? [])
-            .filter(n => /^chaos druid$/i.test(n.name) && !n.inCombat && n.reachable !== false && n.x >= 2560 && n.x <= 2564 && n.z >= 3354 && n.z <= 3359)
+            .filter(n =>
+                /^chaos druid$/i.test(n.name)
+                && !n.inCombat
+                && n.reachable !== false
+                && (unreachableNpcUntil.get(n.index) ?? 0) <= now
+                && n.x >= 2560 && n.x <= 2564 && n.z >= 3354 && n.z <= 3359,
+            )
             .sort((a, b) => a.distance - b.distance)[0];
         if (druid) {
-            await s.bot.attack(druid);
+            const atk = await s.bot.attack(druid);
+            if (!atk.success) unreachableNpcUntil.set(druid.index, now + 15);
             await waitTicks(s, 2);
         } else {
             await s.direct({ type: 'walkTo', x: 2562, z: 3356, running: true, reason: 'SDK' });
@@ -914,16 +932,21 @@ async function gatherArdyDruidsTrip(
     const herbs = Math.max(0, DRUID_HERB_IDS.reduce((n, id) => n + held(s, id), 0) - herbsBefore);
     const vials = Math.max(0, held(s, VIAL_WATER_ID) - vialsBefore);
 
-    // Exit tower door and deposit loot at Ardougne North Bank.
+    // Exit tower door using direct loc interaction so pathfinder door-masking cannot trap the return walk.
     if ((s.sdk.getState()?.player?.worldX ?? 9999) <= 2564) {
         await s.direct({ type: 'walkTo', x: 2564, z: 3356, running: true, reason: 'SDK' });
         await waitUntil(s, () => (s.sdk.getState()?.player?.worldX ?? 0) >= 2564 && (s.sdk.getState()?.player?.worldZ ?? 0) === 3356, { timeoutTicks: 6 });
         for (let i = 0; i < 16 && (s.sdk.getState()?.player?.worldX ?? 0) < 2565; i++) {
             const door = s.sdk.getState()?.nearbyLocs.find(l => (l.id === 2554 || l.id === 1532 || /door/i.test(l.name)) && l.x === 2565 && l.z === 3356);
-            if (door) await s.bot.interactLoc(door, /^open$/i);
-            else await s.direct({ type: 'walkTo', x: 2566, z: 3356, running: true, reason: 'SDK' });
+            if (door) {
+                const openOpt = door.optionsWithIndex?.find(opt => /^open$/i.test(opt.text))?.opIndex ?? 1;
+                await s.sdk.sendInteractLoc(door.x, door.z, door.id, openOpt);
+            } else {
+                await s.direct({ type: 'walkTo', x: 2566, z: 3356, running: true, reason: 'SDK' });
+            }
             await waitUntil(s, () => (s.sdk.getState()?.player?.worldX ?? 0) >= 2565, { timeoutTicks: 5 });
         }
+        if ((s.sdk.getState()?.player?.worldX ?? 0) < 2565) throw Error('Ardy druid tower exit door stayed shut');
     }
     await openBankAt(s, ARDY_NORTH_BANK, 'Ardy bank deposit', () => false);
     await depositPack(s);

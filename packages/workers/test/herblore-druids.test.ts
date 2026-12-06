@@ -77,7 +77,7 @@ describe('herblore-druids planner & site selection', () => {
             planStrictHerbloreAction({ ...base, stock: { 255: 4, [VIAL_WATER_ID]: 4 } }),
         ).toEqual({ kind: 'gather_secondary', secId: RED_SPIDERS_EGGS_ID, method: 'eggs', want: 4 });
         expect(
-            planStrictHerbloreAction({ ...base, stock: { 253: 3, [VIAL_WATER_ID]: 3 } }),
+            planStrictHerbloreAction({ ...base, reserveHighHerbsFor34: false, stock: { 253: 3, [VIAL_WATER_ID]: 3 } }),
         ).toEqual({ kind: 'gather_secondary', secId: LIMPWURT_ROOT_ID, method: 'limpwurt', want: 3 });
         expect(
             planStrictHerbloreAction({
