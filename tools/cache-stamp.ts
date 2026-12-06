@@ -12,12 +12,21 @@ import { createHash } from 'node:crypto';
 import { dirname, join, relative } from 'node:path';
 import { Database } from 'bun:sqlite';
 
-// SQLite rewrites its -shm file on read and holds no durable data. `.practice/cache/release/` records runner-local
-// checkout mtime/ctime stamps (`worker-release/revision.ts`) that differ on every fresh runner and do not belong in
-// shared CI caches.
+// SQLite rewrites its -shm file on read and holds no durable data. `.practice/cache/release/` and the four
+// mtimeMs-stamped index JSONs (`shop-sellers.json`, `danger-v1.json`, `travel-v8.json`, `obj-spawns.json`) record
+// runner-local git checkout mtimes that differ on every fresh runner and never hit across CI runners; `ci.tsbuildinfo`
+// has its own dedicated cache key.
 const SKIP_SHM = /-shm$/;
 const SKIP_WAL = /-wal$/;
 const SKIP_RELEASE = /(?:^|\/)release(?:\/|$)/;
+const SKIP_VOLATILE_FILES = new Set([
+  'shop-sellers.json',
+  'danger-v1.json',
+  'travel-v8.json',
+  'obj-spawns.json',
+  'ci.tsbuildinfo',
+  'route-service.json',
+]);
 
 /** Folds any pending SQLite WAL frames into the main database file so hashes and saved caches stay complete. */
 export function checkpointSqliteFiles(dir: string, only?: ReadonlySet<string>): void {
@@ -46,6 +55,7 @@ export function checkpointSqliteFiles(dir: string, only?: ReadonlySet<string>): 
 export interface FolderSnapshot {
   digest: string;
   sizes: Record<string, number>;
+  hashes?: Record<string, string>;
 }
 
 /** Computes a deterministic content digest and file sizes under `dir` after checkpointing SQLite WAL files. */
@@ -53,6 +63,7 @@ export function folderSnapshot(dir: string, only?: ReadonlySet<string>): FolderS
   checkpointSqliteFiles(dir, only);
   const lines: string[] = [];
   const sizes: Record<string, number> = {};
+  const hashes: Record<string, string> = {};
   const matchesOnly = (rel: string) => !only || only.has(rel) || (SKIP_WAL.test(rel) && only.has(rel.replace(SKIP_WAL, '')));
   const walk = (d: string) => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
@@ -62,18 +73,21 @@ export function folderSnapshot(dir: string, only?: ReadonlySet<string>): FolderS
         if (!SKIP_RELEASE.test(rel)) walk(p);
         continue;
       }
-      if (!e.isFile() || SKIP_SHM.test(e.name) || SKIP_RELEASE.test(rel) || !matchesOnly(rel)) continue;
+      if (!e.isFile() || SKIP_SHM.test(e.name) || SKIP_RELEASE.test(rel) || (!only && SKIP_VOLATILE_FILES.has(rel)) || !matchesOnly(rel)) continue;
       const bytes = readFileSync(p);
       // An empty 0-byte -wal file holds no frames; any non-empty -wal is hashed so uncheckpointed writes are never dropped.
       if (SKIP_WAL.test(e.name) && bytes.length === 0) continue;
+      const sha1 = createHash('sha1').update(bytes).digest('hex');
       sizes[rel] = bytes.length;
-      lines.push(`${rel} ${createHash('sha1').update(bytes).digest('hex')}`);
+      hashes[rel] = sha1;
+      lines.push(`${rel} ${sha1}`);
     }
   };
   if (existsSync(dir)) walk(dir);
   return {
     digest: createHash('sha256').update(lines.sort().join('\n')).digest('hex'),
     sizes,
+    hashes,
   };
 }
 
@@ -87,7 +101,7 @@ export function parseStamp(raw: string): FolderSnapshot {
   if (trimmed.startsWith('{')) {
     try {
       const v = JSON.parse(trimmed) as Partial<FolderSnapshot>;
-      if (typeof v.digest === 'string') return { digest: v.digest, sizes: v.sizes ?? {} };
+      if (typeof v.digest === 'string') return { digest: v.digest, sizes: v.sizes ?? {}, hashes: v.hashes };
     } catch { /* fall through to legacy plain digest */ }
   }
   return { digest: trimmed, sizes: {} };
@@ -109,6 +123,18 @@ export function shouldSaveCache(
     if (next < prev) return false;
   }
   return true;
+}
+
+function summarizeDiff(before: FolderSnapshot | null, after: FolderSnapshot): string {
+  if (!before?.hashes || !after.hashes) return 'no prior stamp';
+  const added: string[] = [], modified: string[] = [], removed: string[] = [];
+  for (const [k, v] of Object.entries(after.hashes)) {
+    if (!(k in before.hashes)) added.push(k);
+    else if (before.hashes[k] !== v) modified.push(k);
+  }
+  for (const k of Object.keys(before.hashes)) if (!(k in after.hashes)) removed.push(k);
+  const sample = [...added.map(f => `+${f}`), ...modified.map(f => `~${f}`), ...removed.map(f => `-${f}`)].slice(0, 8);
+  return `+${added.length} ~${modified.length} -${removed.length}${sample.length ? ` [${sample.join(', ')}]` : ''}`;
 }
 
 if (import.meta.main) {
@@ -140,5 +166,6 @@ if (import.meta.main) {
   const before = existsSync(stamp) ? parseStamp(readFileSync(stamp, 'utf8')) : null;
   const changed = shouldSaveCache(before, now, { noShrink, requireNonEmpty });
   console.log(`changed=${changed}`);
+  if (changed) console.error(`cache-stamp: ${summarizeDiff(before, now)}`);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `changed=${changed}\n`);
 }

@@ -663,11 +663,12 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .practice/cache
-          key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-
+            practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-
+            practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-
+            practice-cache-v2-${{ runner.os }}-
             practice-cache-${{ runner.os }}-part${{ matrix.part }}-
-            practice-cache-${{ runner.os }}-
       - name: Stamp the restored caches
         if: matrix.tests != ''
         run: bun tools/cache-stamp.ts .practice/cache --save .practice/cache-stamp.txt
@@ -714,7 +715,12 @@ jobs:
             .practice/cache
             !.practice/cache/release
             !.practice/cache/ci.tsbuildinfo
-          key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
+            !.practice/cache/shop-sellers.json
+            !.practice/cache/danger-v1.json
+            !.practice/cache/travel-v8.json
+            !.practice/cache/obj-spawns.json
+            !.practice/cache/route-service.json
+          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
       # Each test file stays inside its time budget (tools/test-budget.json, default 12 s): the slowest file sets the part.
       - run: bun tools/test-budget.ts .practice/test-times
         if: ${{ !cancelled() && matrix.tests != '' }}
@@ -786,11 +792,12 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .practice/cache
-          key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-
+            practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-
+            practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-
+            practice-cache-v2-${{ runner.os }}-
             practice-cache-${{ runner.os }}-part${{ matrix.part }}-
-            practice-cache-${{ runner.os }}-
       - name: Stamp the restored caches
         if: contains(matrix.gate, '--part')
         run: bun tools/cache-stamp.ts .practice/cache --save .practice/cache-stamp.txt
@@ -811,7 +818,12 @@ jobs:
             .practice/cache
             !.practice/cache/release
             !.practice/cache/ci.tsbuildinfo
-          key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
+            !.practice/cache/shop-sellers.json
+            !.practice/cache/danger-v1.json
+            !.practice/cache/travel-v8.json
+            !.practice/cache/obj-spawns.json
+            !.practice/cache/route-service.json
+          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Test time budget
         if: ${{ !cancelled() && contains(matrix.gate, '--part') }}
         run: bun tools/test-budget.ts .practice/test-times

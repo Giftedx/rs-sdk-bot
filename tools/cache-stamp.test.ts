@@ -17,6 +17,9 @@ test('folderDigest changes with a new file or new bytes, and ignores SQLite -shm
   writeFileSync(join(c, 'legs.sqlite-wal'), '');
   mkdirSync(join(c, 'release'), { recursive: true });
   writeFileSync(join(c, 'release', 'abc.json'), JSON.stringify({ stamp: 'runner-mtime-1' }));
+  for (const vol of ['shop-sellers.json', 'danger-v1.json', 'travel-v8.json', 'obj-spawns.json', 'ci.tsbuildinfo']) {
+    writeFileSync(join(c, vol), '{"mtime":123}');
+  }
   expect(folderDigest(c)).toBe(first);
   // Non-empty uncheckpointed -wal MUST change the digest so WAL writes are never dropped.
   writeFileSync(join(c, 'legs.sqlite-wal'), 'pending-wal-frame');
