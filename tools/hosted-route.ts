@@ -11,9 +11,49 @@ type Segment = { seed: number; i: number; id: string; ok: boolean; cached: boole
 type Result = { seed: number; ok: boolean; ticks: number | null; partialTicks: number; segments: number; of: number; cached: number; failed: string | null };
 
 function gh(args: string[]): string {
-  const r = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   if (r.status !== 0) throw new Error(`gh ${args.slice(0, 3).join(' ')}: ${(r.stderr || r.stdout).trim().slice(0, 400)}`);
   return r.stdout;
+}
+
+// The title ci.yml run-name gives a route chain run started with no bench_ref, as this tool starts it. A run with a
+// bench_ref checks out other code than its commit, so its title must differ.
+export const routeRunTitle = (route: string, seeds: string, args = '') => `CI route=${route} seeds=${seeds} args=${args} ref=`;
+
+// The REST limit (5000 calls an hour) is shared by every agent and tool of one GitHub user. A wait spends one list
+// call a round for all its runs, and asks for a run by itself only when the list page does not hold it.
+export const POLL_MS = 60_000;
+type RunState = { id: number; status: string };
+export async function waitForRuns(ids: readonly string[], deps: {
+  list: () => RunState[]; one: (id: string) => RunState; sleep: (ms: number) => Promise<unknown>; resetMs?: () => number;
+}): Promise<void> {
+  const open = new Set(ids);
+  for (;;) {
+    try {
+      const seen = new Map(deps.list().map(r => [String(r.id), r.status]));
+      for (const id of [...open]) if ((seen.get(id) ?? deps.one(id).status) === 'completed') open.delete(id);
+    } catch (e) {
+      if (!/rate limit/i.test(String(e))) throw e;
+      // An exhausted limit is no failure of the runs: wait for the reset and ask again.
+      const wait = Math.max(POLL_MS, deps.resetMs?.() ?? 0);
+      console.error(`hosted-route: GitHub API rate limit reached; next check in ${Math.round(wait / 1000)} s`);
+      await deps.sleep(wait);
+      continue;
+    }
+    if (!open.size) return;
+    await deps.sleep(POLL_MS);
+  }
+}
+
+// The calls waitForRuns makes through gh for one repository: the newest 100 CI runs, one run, and the core limit reset
+// (the rate_limit endpoint does not count against the limit).
+export function ghRunWaits(repo: string, call: (args: string[]) => string = gh) {
+  return {
+    list: () => (JSON.parse(call(['api', `repos/${repo}/actions/workflows/ci.yml/runs?per_page=100`])) as { workflow_runs: RunState[] }).workflow_runs,
+    one: (id: string) => JSON.parse(call(['api', `repos/${repo}/actions/runs/${id}`])) as RunState,
+    sleep: (ms: number) => Bun.sleep(ms),
+    resetMs: () => { try { return Number(JSON.parse(call(['api', 'rate_limit'])).resources.core.reset) * 1000 - Date.now() + 5_000; } catch { return POLL_MS; } },
+  };
 }
 
 export function repoSlug(remote: string): string {
@@ -86,25 +126,20 @@ if (import.meta.main) {
   if (!run) {
     const since = Date.now() - 5_000;
     gh(['api', '-X', 'POST', `repos/${repo}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${route}`, '-f', `inputs[bench_seeds]=${seeds}`, '-f', `inputs[route_args]=${args}`]);
-    // Another dispatch on the same branch (a CI run) can start in the same seconds: the run is the one whose route-chain
-    // jobs are expanded for this route (a skipped matrix job keeps its unexpanded name).
+    // Another dispatch on the same branch (a CI run) can start in the same seconds: the run is the one whose title
+    // (ci.yml run-name) names this route, these seeds and these arguments.
+    const title = routeRunTitle(route, seeds, args).trim();
     for (let i = 0; !run && i < 20; i++) {
       await Bun.sleep(3_000);
-      const runs = JSON.parse(gh(['api', `repos/${repo}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=10`])) as { workflow_runs: { id: number; created_at: string }[] };
-      for (const r of runs.workflow_runs.filter(x => Date.parse(x.created_at) >= since)) {
-        const names = (JSON.parse(gh(['api', `repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`])) as { jobs: { name: string }[] }).jobs.map(j => j.name);
-        if (isRouteRun(names, route, seeds.split(',').map(Number))) { run = String(r.id); break; }
-      }
+      const runs = JSON.parse(gh(['api', `repos/${repo}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=10`])) as { workflow_runs: { id: number; created_at: string; display_title: string }[] };
+      const mine = runs.workflow_runs.filter(x => Date.parse(x.created_at) >= since && x.display_title.trim() === title);
+      if (mine.length) run = String(mine[mine.length - 1]!.id);
     }
     if (!run) throw new Error('the dispatched run did not appear');
     console.log(`hosted-route: run ${run} (${route}, seeds ${seeds}, ref ${ref})`);
     if (noWait) process.exit(0);
   }
-  for (;;) {
-    const r = JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run}`])) as { status: string; conclusion: string | null };
-    if (r.status === 'completed') break;
-    await Bun.sleep(30_000);
-  }
+  await waitForRuns([run], ghRunWaits(repo));
   const jobs = (JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run}/jobs?per_page=100`])) as { jobs: { id: number; name: string; conclusion: string | null }[] }).jobs
     .flatMap(job => {
       const seed = routeJobSeed(job.name, route);
