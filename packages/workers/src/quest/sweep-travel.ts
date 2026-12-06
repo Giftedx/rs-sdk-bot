@@ -1370,8 +1370,12 @@ export async function buyFromShops(
                 const magicLv = s.sdk.getSkill('Magic')?.level ?? 1;
                 const hasNextSeller = sellers.slice(k + 1).some((alt) =>
                     travelDistance(here(), alt.tile) <= FAR_SELLER && !magicGuildApproach(alt.tile, here(), magicLv).refused);
-                const rounds = hasNextSeller ? 1 : 3;
                 const had0 = held(b.id);
+                // The last seller in reach buys until the count is held: a shop that keeps 1 and restocks 1 each 100
+                // ticks (port_sarim.inv wydinstore redberries,1,100) needs a buy and a restock wait for each unit. A
+                // wait does not use up a buy round (route run 47669596109: "bought 2 of 3 Redberries from 1 sellers").
+                const rounds = hasNextSeller ? 1 : Math.max(3, target - had0);
+                const maxWaits = hasNextSeller ? 0 : Math.max(2, 2 * (target - had0));
                 const coinsBefore = held(COINS);
                 let stock: number | null = null;
                 let restockWaits = 0;
@@ -1381,18 +1385,19 @@ export async function buyFromShops(
                     stock = row?.count ?? null;
                     if (!row && shopItems.length > 0) break;
                     if (!row || row.count < 1) {
-                        if (hasNextSeller || (b.atLeast !== undefined && held(b.id) - before >= b.atLeast) || restockWaits >= 2) break;
+                        if (hasNextSeller || (b.atLeast !== undefined && held(b.id) - before >= b.atLeast) || restockWaits >= maxWaits) break;
                         restockWaits++;
-                        // Wake on the exact tick stock replenishes (or shop closes) instead of sleeping 50 ticks blindly.
+                        // Wake on the exact tick stock replenishes (or shop closes). 110 ticks covers a 100-tick restock.
                         await waitUntil(
                             s,
                             () => !st()?.shop?.isOpen || ((st()?.shop?.shopItems ?? []).find((x: any) => x.id === b.id)?.count ?? 0) > 0,
-                            { timeoutTicks: 50 },
+                            { timeoutTicks: 110 },
                         );
                         if (!st()?.shop?.isOpen) {
                             openNpcId = null;
                             break;
                         }
+                        i--; // maxWaits bounds the loop
                         continue;
                     }
                     const want = Math.min(target - held(b.id), row.count);
