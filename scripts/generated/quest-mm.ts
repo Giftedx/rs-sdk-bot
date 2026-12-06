@@ -1382,17 +1382,10 @@ try {
                 await q.guard('temple clear');
                 const a = q.pos()!;
                 const guards = templeGuards();
+                // A way out is open: the one-tile step loop below walks it (a long walkTo from a guarded tile does not
+                // move the player).
                 const plan = planTempleEscape({ x: a.worldX, z: a.worldZ }, guards);
-                if (plan.kind === 'floor') {
-                    await q.s.direct({ type: 'walkTo', x: plan.target.x, z: plan.target.z, running: true, reason: 'SDK' });
-                    await q.waitTicks(1);
-                    continue;
-                }
-                if (plan.kind === 'ladder') {
-                    await q.opLoc(q.findLoc(l => l.x === 2805 && l.z === 2785 && /ladder/i.test(l.name)) ?? { id: 4772, x: 2805, z: 2785 }, 1);
-                    await q.waitUntil(() => level() === 1, 4);
-                    continue;
-                }
+                if (plan.kind === 'floor' || plan.kind === 'ladder') break;
                 const g = templeGuardToClear<{ x: number; z: number; size: number; npc: any }>({ x: a.worldX, z: a.worldZ }, guards);
                 if (!g) { none++; await q.waitTicks(1); continue; }
                 none = 0;
