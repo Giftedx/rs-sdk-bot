@@ -15,14 +15,15 @@ test('adamant axe: only superheat skips the furnace; underground legs take the p
     expect(needsPlannedWalk({ x: 3092, z: 3243 }, ROUTES['swamp-lumbridge-thurgo']!.mine)).toBe(false);
 });
 
-test('willow 1,200-tick cases pass on the capped run of their own axe (hosted run 47657777378 line)', () => {
-    const line = (axe: string) => `RESULT fail woodcutting 95 < 99 woodcutting=95 target=99 xp=241500 prayer=1 prayerXp=0 buried=0 ticks=1182 site=draynor at=3088,3233,0 hp=30 hpMin=30 died=false axe=${axe} walkTicks=9`;
+test('willow 90-95 cases pass only on their own axe reaching Woodcutting 95, and output the ticks', () => {
+    const line = (axe: string) => `RESULT ok woodcutting=95 target=95 xp=241500 prayer=1 prayerXp=0 buried=0 ticks=1182 site=draynor at=3088,3233,0 hp=30 hpMin=30 died=false axe=${axe} walkTicks=9 chopTicks=1162`;
     const cases = benchCases();
     for (const axe of ['steel', 'adamant']) {
-        const c = cases.find(k => k.key === `extra:woodcut-${axe}-willow-1200`)!;
+        const c = cases.find(k => k.key === `extra:woodcut-${axe}-willow-90-95`)!;
         expect(c.pass(line(axe))).toBe(true);
         expect(c.pass(line(axe === 'steel' ? 'adamant' : 'steel'))).toBe(false);
-        expect(c.pass(line(axe).replace('died=false', 'died=true'))).toBe(false);
+        expect(c.pass(line(axe).replace('RESULT ok woodcutting=95', 'RESULT fail woodcutting 94 < 95 woodcutting=94'))).toBe(false);
+        expect(c.output!.exec(line(axe))?.[1]).toBe('1182');
     }
 });
 
