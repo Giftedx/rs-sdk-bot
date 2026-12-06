@@ -52,6 +52,7 @@
 import { openBot, finish, countItems, releasePrayerGuard, sessionDied } from '../../packages/core/src/bot';
 import { leaveRuneStarter, onStarterIsland } from '../rune-starter';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { depositPack } from '../../packages/core/src/deposit';
 import {
     depositBatchFast,
     fastBankWaitUntil,
@@ -89,6 +90,8 @@ const FLETCH_BANK = process.env.WC_FLETCH_BANK === '1';
 const BOWS = /longbow$/i;
 const FLETCH_TARGET = Number(process.env.FLETCH_TARGET ?? 99);
 const BANK_LOGS = Number(process.env.WC_BANK_LOGS ?? 0);
+// Step 3b banks the other pack items when at least this many would cost log room.
+const JUNK_MIN = 3;
 // Arrowheads by metal (arrows.dbrow), most XP first, and the feather and shaft objects.
 const ARROWHEADS = [44, 43, 42, 41, 40, 39];
 const FEATHER = 314, SHAFT = 52, HEADLESS = 53;
@@ -442,6 +445,24 @@ try {
             wielded = await waitUntil(s, () => ((s.sdk.getEquipment?.() ?? []) as any[]).some(e => e && e.slot === 3 && e.id === item.id), { timeoutTicks: 3 });
             if (!wielded) lastFail = `wield ${item.name} unobserved`;
         }
+    }
+
+    // ---- Step 3b: WC_BANK_LOGS carries a full pack of logs, so items an earlier task left in the pack go to the site
+    // bank first: a pack with 23 such items carried 5 willows a trip, 117 trips in place of about 23 (route run
+    // 47659957184 seed 8, 21-wc-3t-draynor: bankTicks 1,456, approachTicks 1,077). The tools, the normal logs and the
+    // bones a bury needs stay.
+    const KIT = (i: { id: number; name: string }) => /(^|\s)axe$|pickaxe$|^knife$|^tinderbox$|^logs$/i.test(i.name) || (BURY && (PRAYER_TARGET <= 0 || plvl() < PRAYER_TARGET) && BONE_IDS.includes(i.id));
+    const clutter = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => !KIT(i)).length;
+    if (BANK_LOGS > 0 && site.bank && clutter() >= JUNK_MIN) {
+        const p = pos();
+        if (!p || cheb(site.bank, p) > 14) await walk(site.bank.x, site.bank.z, 3);
+        const opened = await openBankBoothDirect(s, { bankTile: site.bank, maxDist: 14, timeoutTicks: 18, stop: () => died || left() <= 0 });
+        const n0 = clutter();
+        if (opened) {
+            await depositPack(s, KIT);
+            await waitUntil(s, () => clutter() === 0, { timeoutTicks: 4 });
+        } else lastFail = 'openBank failed';
+        console.log(`WC_PACK_BANKED ${JSON.stringify({ items: n0, left: clutter(), pack: (s.sdk.getInventory() ?? []).length })}`);
     }
 
     const combat = pos()?.combatLevel ?? 0;

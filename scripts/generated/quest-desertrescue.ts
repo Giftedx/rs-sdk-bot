@@ -167,8 +167,8 @@ try {
         await q.waitTicks(1);
     };
     // A talk in the camp or the mine: a Rowdy Guard's fight ends the talk, and the talk starts again after the fight.
-    const campTalk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, ticks: number, before?: () => Promise<unknown>) => {
-        for (let k = 0; k < 5 && !ok(); k++) {
+    const campTalk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, ticks: number, before?: () => Promise<unknown>, tries = 5) => {
+        for (let k = 0; k < tries && !ok(); k++) {
             if (rowdy()) await fightRowdy(label);
             await before?.();
             await q.talk(label, re, pats, () => ok() || !!rowdy(), home, ticks);
@@ -218,8 +218,20 @@ try {
         q.milestone(5);
         // 4. A male slave on the surface: the lock (Thieving) sets 7; the trade swaps the worn desert clothes for his
         // (8, mining_slave.rs2:145-200).
-        await campTalk('slave', /^male slave$/i, [/i've just arrived/i, /oh yes, that sounds interesting/i, /what's that then/i, /i can try to undo them/i, /funny you should say that/i, /let's give it a go/i, /give it another go/i, /yes, i'll trade/i],
-            () => worn(ITEM.sShirt) && worn(ITEM.sRobe) && worn(ITEM.sBoots), SLAVE, 120, () => q.walk('to slave', [{ x: SLAVE.x - 1, z: SLAVE.z, tol: 1 }]));
+        // Each failed pick of his lock counts; from the third fail on, a fail with a Mercenary within 10 tiles sends the
+        // player to the cell (mining_slave.rs2:111-126; route run 47659957265 seed 8 at Thieving 1). After two fails the
+        // bot picks again only with no Mercenary within 13 tiles (the mesbox between the choice and the roll lets a guard
+        // walk in); otherwise it tries something different and waits for the guards to move before the next talk.
+        const fails0 = q.msgCount(/^you fail!$/i);
+        const guardNear = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => /^mercenary$/i.test(n.name) && n.distance <= 13);
+        const pickSafe = () => q.msgCount(/^you fail!$/i) - fails0 < 2 || !guardNear();
+        const again = { test: (t: string) => /give it another go/i.test(t) && pickSafe() } as unknown as RegExp;
+        const stepBack = { test: (t: string) => /try something different/i.test(t) && !pickSafe() } as unknown as RegExp;
+        await campTalk('slave', /^male slave$/i, [/i've just arrived/i, /oh yes, that sounds interesting/i, /what's that then/i, /i can try to undo them/i, /funny you should say that/i, /let's give it a go/i, again, stepBack, /yes, i'll trade/i],
+            () => worn(ITEM.sShirt) && worn(ITEM.sRobe) && worn(ITEM.sBoots), SLAVE, 120, async () => {
+                await q.walk('to slave', [{ x: SLAVE.x - 1, z: SLAVE.z, tol: 1 }]);
+                if (!pickSafe()) await q.waitUntil(pickSafe, 40);
+            }, 15);
         q.milestone(8);
         // 5. The mine doors (9); the mine guard by the caves names the pineapple (10, camp_guard.rs2:3-17,105-121; the
         // player must stand in 0_51_147_10_5..20_15).
