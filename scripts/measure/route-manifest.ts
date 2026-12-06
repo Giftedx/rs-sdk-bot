@@ -8,6 +8,26 @@ import { DEP_CACHE_VERSION, type Deps, type DepSource } from './dep-cache';
 export const ROUTE_MANIFEST_FILE = 'route-manifest.json';
 export const ROUTE_MANIFEST_VERSION = 1;
 
+// Canonical comparable signature for a route-table segment entry (including companion accounts).
+export const segmentSignature = (s: {
+  script: string;
+  args: readonly string[];
+  pass: unknown;
+  checkSaves?: unknown;
+  timeoutMs?: number;
+  preset?: string;
+  companions?: readonly { suffix: string; preset?: string; presetConfig?: unknown }[];
+}) =>
+  JSON.stringify({
+    script: s.script,
+    args: s.args,
+    pass: String(s.pass),
+    checkSaves: s.checkSaves ? String(s.checkSaves) : null,
+    timeoutMs: s.timeoutMs ?? null,
+    preset: s.preset ?? null,
+    companions: s.companions?.map(c => ({ suffix: c.suffix, preset: c.preset ?? null, presetConfig: c.presetConfig ?? null })) ?? null,
+  });
+
 export type SegmentManifest = {
   i: number;
   id: string;
@@ -123,6 +143,9 @@ export type ManifestCheckTarget = {
   harnessFiles: readonly string[];
   sdkPatchFiles: readonly string[];
   vendorTreeDigest?: string;
+  // Set true only after proving vendor/rs-sdk submodule gitlink and all sdkPatchFiles match between candidate and target,
+  // so git-blob lookups (which return '-' for paths inside a git submodule) pass for vendor/rs-sdk/ dep entries.
+  vendorMatched?: boolean;
   digestOf: (relPath: string) => string;
 };
 
@@ -182,7 +205,9 @@ export function manifestMatches(manifest: RouteManifest | null | undefined, targ
   }
   for (const [rel, expected] of Object.entries(manifest.allDeps)) {
     const actual = target.digestOf(rel);
-    if (actual !== expected) return { ok: false, reason: `file digest mismatch: ${rel}` };
+    if (actual === expected) continue;
+    if (target.vendorMatched && rel.startsWith('vendor/rs-sdk/') && actual === '-') continue;
+    return { ok: false, reason: `file digest mismatch: ${rel}` };
   }
   return { ok: true };
 }
