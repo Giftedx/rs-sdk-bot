@@ -553,11 +553,12 @@ the Barcrawl, which it left out. `tourist-trap` costs 595 coins at Shantay (rout
 | smith-iron-furnace | Steel bars (1,375 XP a bar with smelt) in place of iron | `smelting.struct:30-41`, `smithing.struct:23-26`; coal 16-100/256, respawn 100 | About 1,400 ticks, wide range |
 | craft-flax | Entrana bankless glass loop: seaweed to soda ash, sand, molten glass, orbs, drop | Sand fill instant (`glass.rs2:11-20`), smelt instant (`:43-53`), blow 2-tick queue (`:90`); 12 seaweed spawns on Entrana (`maps/m43_52.jm2:4733-4744`) | Up to about 145 XP a tick against 40.1; the walker has no Entrana boat leg |
 | herb-druids | Wizards' Guild vial spawns beside the Yanille bank | `maps/m40_48.jm2:9386-9387`, 2 vials per 100 ticks; water fill `p_delay(0)` (`water_sources.rs2:84`) | Lifts the vial limit of the druid drops (about 223 ticks a vial) |
-| cook-catherby | Direct booth open in the bank cycle | `bank-artisan/cooking.ts` does not use `openBankBoothDirect` | 100-150 ticks |
 | water-talisman, fire-talisman | Both talismans from the dark wizards (each 2/128) | `dark_wizard.rs2:70,142` | About 170 ticks |
 
 ### 19.3 Reject
 
+- A direct booth open for cook-catherby: `openBankFast` (`bank-artisan/cooking.ts:359-377`) clicks the Catherby booth
+  from where the account stands and waits for the bank, which is what `openBankBoothDirect` does. No ticks to gain.
 - Adamant axe for wc-3t-draynor: it chops 1.44-1.59 times as fast as steel (Woodcutting 90-95: adamant 690/765/684
   ticks, steel 1,086/1,198/1,102, run 47658371883) and the furnace detour takes 517-553 ticks (run 47657777378), but its
   Mining 70 and Smithing 71 gates move the row from tick 19,849 to 35,970 in the realistic order: 2,302,086 board-ticks
