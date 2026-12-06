@@ -6,7 +6,7 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import { runDustyKey } from '../quest/helpers';
-import { BLUE_DRAGON, runRangedCamp } from './ranged';
+import { BLUE_DRAGON, campShootable, runRangedCamp, selectCampTarget } from './ranged';
 import { DRAGON_BONES_ID } from './survivability';
 import { BLACK_ARROWS, TRIP_HOMES, combatTrip, type CombatKit, type TripHome } from './trip-kit';
 import type { CombatSession } from './types';
@@ -306,6 +306,14 @@ async function ensureMagicShortbowOwned(s: CombatSession, stock: StockMap, stop:
     throw Error('ranged-dragons prerequisite: missing magic_shortbow (861) or unstrung_magic_shortbow + bow_string');
 }
 
+function snapshotCarried(s: CombatSession): Map<number, number> {
+    const out = new Map<number, number>();
+    for (const row of [...s.sdk.getInventory(), ...s.sdk.getEquipment()]) {
+        if (row.count > 0) out.set(row.id, (out.get(row.id) ?? 0) + row.count);
+    }
+    return out;
+}
+
 export async function campBlueDragonKills(
     s: CombatSession,
     o: { kills: number; perKillCap: number; stop: () => boolean },
@@ -325,31 +333,53 @@ export async function campBlueDragonKills(
     const ammo0 = quiver0()?.count ?? 0;
     let foods = await eatSharkIfLow(s, 45);
     await equipItemFromPack(s, MAGIC_SHORTBOW_ID, 3);
+    const shootable = campShootable(BLUE_DRAGON, s.sdk.getEquipment().find(i => i.slot === 3)?.id);
+    const own = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
     let kills = 0;
+    let misses = 0;
     let failure = '';
-    const drops: Record<number, number> = { [DRAGON_BONES_ID]: 0, [BLUE_DRAGONHIDE_ID]: 0 };
+    const drops: Record<number, number> = {};
 
-    while (kills < o.kills && !o.stop()) {
-        if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 35) foods += await eatSharkIfLow(s, 45);
-        if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 30) break;
-        if ((quiver0()?.count ?? 0) < 100) break;
-        if (s.sdk.getInventory().length > 26) break;
-        const res = await runRangedCamp(s, BLUE_DRAGON, { cap: o.perKillCap, stop: o.stop, returnSafe: false });
-        if (res.credited || res.ok) kills += 1;
-        for (let i = 0; i < BLUE_DRAGON.loot.length; i++) {
-            const id = BLUE_DRAGON.loot[i]!;
-            drops[id] = (drops[id] ?? 0) + (res.loot[i] ?? 0);
-        }
-        if (!res.ok) {
-            if (o.stop() && !res.failure) break;
-            failure = res.failure || 'camp kill failed';
-            break;
-        }
-    }
+    try {
+        while (kills < o.kills && !o.stop()) {
+            if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 35) foods += await eatSharkIfLow(s, 45);
+            if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 30) break;
+            if ((quiver0()?.count ?? 0) < 100) break;
+            if (s.sdk.getInventory().length > 25) break;
 
-    // Re-equip the Anti-dragon shield before walking past the dragons on dungeon exit.
-    if (heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
-        await equipItemFromPack(s, ANTIDRAGON_SHIELD_ID, 5);
+            const ready = () => !!selectCampTarget(s.sdk.getState()?.nearbyNpcs ?? [], BLUE_DRAGON, own, shootable);
+            if (!(await waitUntil(s, () => o.stop() || ready(), { timeoutTicks: 200 })) || !ready()) {
+                if (!o.stop()) failure = 'no dragon in bow range for 200 ticks';
+                break;
+            }
+
+            const before = snapshotCarried(s);
+            const res = await runRangedCamp(s, BLUE_DRAGON, { cap: o.perKillCap, stop: o.stop });
+            const after = snapshotCarried(s);
+            for (const [id, n] of after) {
+                if (id === arrowId || id === SHARK_ID || id === MAGIC_SHORTBOW_ID || id === ANTIDRAGON_SHIELD_ID || id === DUSTY_KEY_ID) continue;
+                const gain = n - (before.get(id) ?? 0);
+                if (gain > 0) drops[id] = (drops[id] ?? 0) + gain;
+            }
+            if (!res.ok) {
+                const p = s.sdk.getState()?.player;
+                if (res.injured || !p || p.isDead || o.stop() || ++misses > 4) {
+                    if (!o.stop()) failure = res.failure || 'camp kill not credited';
+                    break;
+                }
+                if (p.worldX !== BLUE_DRAGON.safe.x || p.worldZ !== BLUE_DRAGON.safe.z) {
+                    await s.sdk.sendWalk(BLUE_DRAGON.safe.x, BLUE_DRAGON.safe.z);
+                    await waitUntil(s, () => s.sdk.getState()?.player?.worldX === BLUE_DRAGON.safe.x && s.sdk.getState()?.player?.worldZ === BLUE_DRAGON.safe.z || o.stop(), { timeoutTicks: 10 });
+                }
+                continue;
+            }
+            kills += 1;
+        }
+    } finally {
+        // Re-equip the Anti-dragon shield before walking past the dragons on dungeon exit.
+        if (heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
+            await equipItemFromPack(s, ANTIDRAGON_SHIELD_ID, 5).catch(() => undefined);
+        }
     }
 
     const ammoAfter = s.sdk.getEquipment().find(e => e.slot === 13 && e.id === arrowId)?.count ?? 0;

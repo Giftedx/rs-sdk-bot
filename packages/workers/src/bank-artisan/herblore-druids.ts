@@ -76,7 +76,7 @@ export const WIZARDS_GUILD_VIALS = {
         { x: 2588, z: 3090, level: 2 },
     ] as const,
     sink: { id: 874, x: 2566, z: 3093, level: 0 },
-    sinkStand: { x: 2567, z: 3093, level: 0 },
+    sinkStand: { x: 2566, z: 3094, level: 0 },
 } as const;
 
 export const EDGEVILLE_EGG_SPAWNS: readonly { x: number; z: number }[] = [
@@ -309,7 +309,10 @@ const held = (s: Session, id: number) =>
 
 function currentStock(s: Session): Stock {
     const out: Stock = {};
-    for (const row of [...(s.sdk.getState()?.bank.items ?? []), ...s.sdk.getInventory(), ...s.sdk.getEquipment()]) {
+    const bankRows = s.sdk.getState()?.bank.isOpen
+        ? (s.sdk.getState()?.bank.items ?? [])
+        : (s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? []);
+    for (const row of [...bankRows, ...s.sdk.getInventory(), ...s.sdk.getEquipment()]) {
         if (row.count > 0) out[row.id] = (out[row.id] ?? 0) + row.count;
     }
     return out;
@@ -612,10 +615,10 @@ export async function gatherWizardsGuildVials(
         await openWizardsGuildDoor(s, false, stop);
 
         if (held(s, VIAL_EMPTY_ID) > 0 && !stop()) {
-            await walkToTile(s, WIZARDS_GUILD_VIALS.sinkStand, 'Yanille sink', stop, 2);
+            await walkToTile(s, WIZARDS_GUILD_VIALS.sinkStand, 'Yanille sink', stop, 0);
             while (held(s, VIAL_EMPTY_ID) > 0 && !stop()) {
                 const vial = s.sdk.getInventory().find(i => i.id === VIAL_EMPTY_ID);
-                const sink = s.sdk.getState()?.nearbyLocs.find(l => l.id === WIZARDS_GUILD_VIALS.sink.id);
+                const sink = s.sdk.getState()?.nearbyLocs.find(l => l.id === WIZARDS_GUILD_VIALS.sink.id || (/sink/i.test(l.name) && Math.abs(l.x - WIZARDS_GUILD_VIALS.sink.x) <= 2 && Math.abs(l.z - WIZARDS_GUILD_VIALS.sink.z) <= 2));
                 if (!vial || !sink) break;
                 const before = held(s, VIAL_WATER_ID);
                 await s.sdk.sendUseItemOnLoc(vial.slot, sink.x, sink.z, sink.id);
@@ -747,7 +750,7 @@ async function acquireLockpickFromRogues(s: Session, cap: number, stop: () => bo
             });
         } catch (e) {
             if (!/combat changed/i.test(String(e))) throw e;
-            const foe = (s.sdk.getState()?.nearbyNpcs ?? []).find(n => n.inCombat && n.distance <= 3);
+            const foe = (s.sdk.getState()?.nearbyNpcs ?? []).find(n => n.inCombat && n.reachable !== false && n.distance <= 4);
             if (foe) await s.bot.attack(foe);
             await waitTicks(s, 3);
         }
@@ -788,7 +791,8 @@ async function gatherArdyDruidsTrip(
     for (let i = 0; i < 16 && (s.sdk.getState()?.player?.worldX ?? 9999) > 2564 && !localStop(); i++) {
         const door = s.sdk.getState()?.nearbyLocs.find(l => l.id === 2554 || (/door/i.test(l.name) && l.x === 2565 && l.z === 3356));
         if (door) {
-            await s.bot.interactLoc(door, /pick-?lock/i);
+            const pickOpt = door.optionsWithIndex?.find(o => /pick[- ]?lock/i.test(o.text))?.opIndex ?? 2;
+            await s.sdk.sendInteractLoc(door.x, door.z, door.id, pickOpt);
         } else {
             await s.direct({ type: 'walkTo', x: 2563, z: 3356, running: true, reason: 'SDK' });
         }
@@ -829,7 +833,7 @@ async function gatherArdyDruidsTrip(
             continue;
         }
         const druid = (s.sdk.getState()?.nearbyNpcs ?? [])
-            .filter(n => /^chaos druid$/i.test(n.name) && !n.inCombat && n.x >= 2560 && n.x <= 2564 && n.z >= 3354 && n.z <= 3359)
+            .filter(n => /^chaos druid$/i.test(n.name) && !n.inCombat && n.reachable !== false && n.x >= 2560 && n.x <= 2564 && n.z >= 3354 && n.z <= 3359)
             .sort((a, b) => a.distance - b.distance)[0];
         if (druid) {
             await s.bot.attack(druid);
