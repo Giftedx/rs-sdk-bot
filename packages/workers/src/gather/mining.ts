@@ -4,9 +4,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
-import { directLocRouted, ensureBankOpen, hasFastBankDirect, pickNearestDirectBankLoc, tryOpenBankerNpc, validateBankRouteJob } from '../../../core/src/bank-trip';
+import { depositBatchFast, directLocRouted, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, pickNearestDirectBankLoc, tryOpenBankerNpc, validateBankRouteJob } from '../../../core/src/bank-trip';
 import { bankCargo } from '../../../core/src/cargo';
-import { depositObserved } from '../../../core/src/deposit';
+import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { type LootPolicy } from '../../../core/src/loot-policy';
@@ -3638,6 +3638,231 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
         default:
             return { ok: false, kind: 'refused', detail: `unknown mining method: ${cfg.method}`, delta: { elapsedTicks: 0 }, recoverable: false };
     }
+}
+
+export interface BankedRotationMiningOptions {
+    siteKey: string;
+    targetOres: number;
+    cap: number;
+    stop?: () => boolean;
+    keep?: readonly number[];
+    idleTicks?: number;
+    coinReserve?: number;
+}
+
+export function computeMineTripGoal(freeSlots: number, remainingOres: number): number {
+    if (freeSlots < 1 || remainingOres < 1) return 0;
+    const gemBuffer = freeSlots > 1 && remainingOres > 1 ? 1 : 0;
+    return Math.min(freeSlots - gemBuffer, remainingOres);
+}
+
+const WOOD_AXES_DESC = [1359, 1357, 1355, 1353, 1361, 1349, 1351] as const;
+
+export async function runBankedRotationMining(s: Session, opts: BankedRotationMiningOptions) {
+    const site = MINING_SITES.find(t => t.key === opts.siteKey);
+    if (!site) throw Error(`unknown MINING_SITE ${opts.siteKey}`);
+    const profile = miningProfiles().find(p => p.name === site.profile);
+    if (!profile) throw Error(`unknown mining profile ${site.profile}`);
+    if (!Number.isSafeInteger(opts.targetOres) || opts.targetOres < 0 || !Number.isSafeInteger(opts.cap) || opts.cap < 1) {
+        throw Error('invalid banked rotation mining bounds');
+    }
+    const productId = profile.products[0]!;
+    const start = s.tick();
+    const inv = () => s.sdk.getInventory() ?? [];
+    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const left = () => Math.max(0, opts.cap - (s.tick() - start));
+    const over = () => !!opts.stop?.() || left() < 1;
+    const near = (t: { x: number; z: number; level: number }, tol = 4) => {
+        const p = s.sdk.getState()?.player;
+        return !!p && p.level === t.level && Math.max(Math.abs(p.worldX - t.x), Math.abs(p.worldZ - t.z)) <= tol;
+    };
+    const isSurfaceWalk = site.key.startsWith('ardougne-zoo-iron');
+    const walkToTile = async (to: { x: number; z: number; level: number }, tol = 2) => {
+        if (isSurfaceWalk) {
+            const p = s.sdk.getState()?.player;
+            if (p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) < 90) {
+                const fast = await walkPath(await sessionWalker(s), [{ ...to, tol }], { maxTicks: Math.max(1, left()), stop: over });
+                if (fast.ok || near(to, tol + 1)) return;
+            }
+        }
+        const prevPhase = ledgerPhaseOf(s);
+        setLedgerPhase(s, 'route-plan');
+        try {
+            const r = await goTo(s, await getWorld(), to, accountOf(s), { legTimeoutTicks: Math.min(180, Math.max(20, left())) });
+            if (!r.ok && !near(to, tol + 1)) throw Error(`mining travel ${to.x},${to.z} failed: ${r.detail ?? r.reason}`);
+        } finally {
+            setLedgerPhase(s, prevPhase);
+        }
+    };
+    const keepExtra = new Set<number>(opts.keep ?? []);
+    const closeBlockingUi = async () => {
+        const st = s.sdk.getState();
+        if ((st?.dialog?.isOpen || st?.interface?.isOpen || (st as any)?.modalOpen) && typeof s.direct === 'function') {
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+            await waitUntil(s, () => !s.sdk.getState()?.dialog?.isOpen && !s.sdk.getState()?.interface?.isOpen, { timeoutTicks: 3 });
+        }
+    };
+    const openSiteBank = async () => {
+        await closeBlockingUi();
+        if (!s.sdk.getState()?.bank?.isOpen) {
+            if (!near(site.bank, 4)) await walkToTile(site.bank, 2);
+            const opened = await ensureBankOpen(s as any, { targetBank: site.bank, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop: over });
+            if (!opened.ok) throw Error(`mining bank ${site.bank.x},${site.bank.z} did not open: ${opened.message ?? 'unknown'}`);
+        }
+    };
+    const keepForMining = (item: { id: number }, seenLog: { v: boolean }) => {
+        if ((MINING_PICKAXES_DESC as readonly number[]).includes(item.id) || keepExtra.has(item.id)) return true;
+        if (item.id === KNIFE) return true;
+        if (item.id === NORMAL_LOGS && !seenLog.v) {
+            seenLog.v = true;
+            return true;
+        }
+        return false;
+    };
+    const depositMined = async (keepLog = true) => {
+        const seenLog = { v: !keepLog };
+        const toDeposit = [...new Set(inv().filter(i => !keepForMining(i, seenLog)).map(i => i.id))];
+        const oresHere = held(productId);
+        if (toDeposit.length > 0) {
+            if (hasFastBankDirect(s)) {
+                await depositBatchFast(s as any, toDeposit.map(id => ({ id })), fastBankWaitUntil(s as any));
+            } else {
+                await depositPack(s, i => keepForMining(i, { v: !keepLog }));
+            }
+            // Deposit any excess normal logs if more than 1 was carried.
+            if (keepLog && held(NORMAL_LOGS) > 1) {
+                const extraLog = inv().find(i => i.id === NORMAL_LOGS);
+                if (extraLog) await s.bot.depositItem(extraLog, held(NORMAL_LOGS) - 1);
+            }
+        }
+        return Math.max(0, oresHere - held(productId));
+    };
+
+    const xp0 = s.sdk.getSkillXp('Mining') ?? 0;
+    if (opts.targetOres === 0) {
+        return { ok: true, banked: 0, mined: 0, trips: 0, xpGain: 0, ticks: 0 };
+    }
+    await equipUsablePickaxeInPack(s);
+    await openSiteBank();
+    let banked = await depositMined(true);
+    const bankItems = () => s.sdk.getState()?.bank?.items ?? [];
+    // Ensure best usable pickaxe is held or worn.
+    const miningLv = s.sdk.getSkill('Mining')?.baseLevel ?? 1;
+    const eqNow = s.sdk.getEquipment?.() ?? [];
+    const activePick = bestMiningPickaxe([...inv(), ...eqNow.filter(e => e.slot === 3)], { mining: miningLv, attack: 1 }).current;
+    const bestBankPick = bestMiningPickaxe([...bankItems(), ...inv(), ...eqNow.filter(e => e.slot === 3)], { mining: miningLv, attack: 1 }).current;
+    if (bestBankPick && (!activePick || bestBankPick.item.id !== activePick.item.id)) {
+        const row = bankItems().find(i => i.id === bestBankPick.item.id);
+        if (row) {
+            await s.bot.withdrawItem(row, 1);
+            await waitUntil(s, () => held(row.id) > 0, { timeoutTicks: 5 });
+        }
+    }
+    if (!selectActiveOrePickaxe(s).current) {
+        const anyPick = bankItems().find(i => (MINING_PICKAXES_DESC as readonly number[]).includes(i.id));
+        if (!anyPick) throw Error('banked rotation mining: no usable pickaxe in pack, worn, or bank');
+        await s.bot.withdrawItem(anyPick, 1);
+        await waitUntil(s, () => held(anyPick.id) > 0, { timeoutTicks: 5 });
+    }
+    // Ensure knife + 1 normal log for 3-tick knife reset (or an axe if we need to chop 1 normal log beside the zoo rocks).
+    if (held(KNIFE) === 0) {
+        const knifeRow = bankItems().find(i => i.id === KNIFE);
+        if (knifeRow) {
+            await s.bot.withdrawItem(knifeRow, 1);
+            await waitUntil(s, () => held(KNIFE) > 0, { timeoutTicks: 5 });
+        }
+    }
+    let withdrewAxeForLog = false;
+    if (held(KNIFE) > 0 && held(NORMAL_LOGS) === 0) {
+        const logRow = bankItems().find(i => i.id === NORMAL_LOGS);
+        if (logRow) {
+            await s.bot.withdrawItem(logRow, 1);
+            await waitUntil(s, () => held(NORMAL_LOGS) > 0, { timeoutTicks: 5 });
+        } else if (isSurfaceWalk && !WOOD_AXES_DESC.some(id => held(id) > 0 || eqNow.some(e => e.id === id))) {
+            const axeRow = WOOD_AXES_DESC.map(id => bankItems().find(i => i.id === id)).find(Boolean);
+            if (axeRow) {
+                await s.bot.withdrawItem(axeRow, 1);
+                await waitUntil(s, () => held(axeRow.id) > 0, { timeoutTicks: 5 });
+                withdrewAxeForLog = true;
+            }
+        }
+    }
+    if (opts.coinReserve && opts.coinReserve > 0 && held(995) < opts.coinReserve) {
+        const coinRow = bankItems().find(i => i.id === 995);
+        if (coinRow && coinRow.count >= opts.coinReserve - held(995)) {
+            await s.bot.withdrawItem(coinRow, opts.coinReserve - held(995));
+            await waitUntil(s, () => held(995) >= opts.coinReserve!, { timeoutTicks: 5 });
+        }
+    }
+    await s.bot.closeBank().catch(() => undefined);
+    await equipUsablePickaxeInPack(s);
+
+    const rocks = siteTiles(profile, site);
+    let mined = 0;
+    let trips = 0;
+    while (banked < opts.targetOres && !over()) {
+        if (!near(site.center, 6)) await walkToTile(site.center, 2);
+        if (held(KNIFE) > 0 && held(NORMAL_LOGS) === 0 && isSurfaceWalk) {
+            for (let tries = 0; tries < 8 && held(NORMAL_LOGS) === 0 && !over(); tries++) {
+                await closeBlockingUi();
+                const tree = (s.sdk.getState()?.nearbyLocs ?? [])
+                    .filter(l => /^tree$/i.test(l.name) && l.distance <= 12 && (l as any).reachable !== false && l.optionsWithIndex.some(o => /chop/i.test(o.text)))
+                    .sort((a, b) => a.distance - b.distance)[0];
+                if (!tree) break;
+                const op = tree.optionsWithIndex.find(o => /chop/i.test(o.text))!.opIndex;
+                const sentTick = s.tick();
+                const hadDlg = Boolean(s.sdk.getDialog()?.isOpen);
+                await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op);
+                await waitUntil(s, st => held(NORMAL_LOGS) > 0 || (Boolean(st.dialog?.isOpen) && (!hadDlg || s.tick() > sentTick)), { timeoutTicks: 30 });
+            }
+            await closeBlockingUi();
+        }
+        const freeSlots = Math.max(0, 28 - inv().length);
+        const goal = computeMineTripGoal(freeSlots, opts.targetOres - banked);
+        if (goal < 1) {
+            await openSiteBank();
+            banked += await depositMined(true);
+            await s.bot.closeBank().catch(() => undefined);
+            continue;
+        }
+        const res = await runAtSiteMining(createMiningSessionDriver(s, over), profile, {
+            maximum: goal,
+            cap: Math.max(1, left()),
+            idleTicks: opts.idleTicks ?? 600,
+            rotation: {
+                knife: hasKnifeAndLogs(inv()),
+                drop: false,
+                make1: componentId('skill_multi3:make1_a'),
+                keep: [...MINING_PICKAXES_DESC, KNIFE, NORMAL_LOGS, ...keepExtra],
+                rocks,
+            },
+        });
+        mined += res.made;
+        trips++;
+        await openSiteBank();
+        if (withdrewAxeForLog) {
+            for (const id of WOOD_AXES_DESC) {
+                if (!keepExtra.has(id) && held(id) > 0) {
+                    const row = inv().find(i => i.id === id);
+                    if (row) await s.bot.depositItem(row, -1);
+                }
+            }
+            withdrewAxeForLog = false;
+        }
+        banked += await depositMined(true);
+        if (banked < opts.targetOres && !over()) {
+            await s.bot.closeBank().catch(() => undefined);
+        }
+    }
+    await s.bot.closeBank().catch(() => undefined);
+    return {
+        ok: banked >= opts.targetOres && !over(),
+        banked,
+        mined,
+        trips,
+        xpGain: (s.sdk.getSkillXp('Mining') ?? 0) - xp0,
+        ticks: s.tick() - start,
+    };
 }
 
 export async function runMiningCli(account: string, cfg: NormalizedGatherConfig): Promise<number> {

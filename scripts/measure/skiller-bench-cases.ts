@@ -1500,5 +1500,70 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 2
         && new RegExp(`^RESULT ok ironman-superheat \\{"mode":"${mode}","essenceUsed":10,"natureCrafted":10,"ironOre":10,"ironBars":10,"runecraftXp":2250,"magicXp":14125,"smithingXp":3125,`, 'm').test(s),
     })),
+    // Matched Steel vs Iron furnace A/B bench (Smithing 96 -> 99, bronze starter pickaxe + 3t knife reset, 0 reserve).
+    ...(['iron', 'steel'] as const).map((barType): BenchCase => ({
+      key: `extra:smith-furnace-ab-${barType}`,
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/smith-iron-furnace.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['99', '0', barType],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 },
+        skills: { Mining: 99, Smithing: 96, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82, Agility: 75 },
+        bank: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 100 }],
+      },
+      pass: s => ok(s) && new RegExp(`"barType":"${barType}","smithingLevel":99,`).test(s),
+    })),
+    // Strict end-to-end smith-iron-furnace worker (reserving 119 iron bars for arrows-own + magic-curse-99).
+    {
+      key: 'extra:smith-iron-furnace-99',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/smith-iron-furnace.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['99', '119', 'iron'],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 },
+        skills: { Mining: 99, Smithing: 92, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82, Agility: 75 },
+        bank: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 100 }],
+      },
+      pass: s => ok(s) && /"smithingLevel":99,"ironBarsBanked":119,/.test(s),
+    },
+    // Strict rune-axe worker from bank-staged bronze pickaxe + knife + log (pre-rune-pickaxe route order).
+    {
+      key: 'extra:rune-axe-route',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/rune-axe.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: [],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3185, z: 3436, level: 0 },
+        skills: { Mining: 85, Smithing: 86, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82 },
+        bank: [{ id: 1265, count: 1 }, { id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }],
+        varps: { 31: 100, 188: 15 },
+      },
+      pass: s => ok(s) && /rune-axe \{"ticks":\d+,"axe":1,/.test(s),
+    },
+    // Strict arrows-own worker crafting >= 1,578 iron arrows from 106 own iron bars, chicken feathers & Draynor normal logs.
+    {
+      key: 'extra:arrows-own-1578',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/arrows-own.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['1578'],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3185, z: 3436, level: 0 },
+        skills: { Fletching: 15, Woodcutting: 99, Smithing: 99, Attack: 70, Strength: 70, Defence: 70, Hitpoints: 70 },
+        bank: [{ id: 2351, count: 106 }, { id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1359, count: 1 }],
+      },
+      pass: s => ok(s) && /arrows-own \{.*"ironArrows":15(?:7[89]|[89]\d)/.test(s),
+    },
   ];
 }

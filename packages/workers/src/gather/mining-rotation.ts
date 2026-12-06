@@ -211,6 +211,8 @@ export const MINING_SITES: readonly MiningSite[] = [
     { key: 'heroes-guild-runite', profile: 'runite_rock_table', center: { x: 2939, z: 9883, level: 0 }, radius: 3, bank: { x: 2946, z: 3368, level: 0 } },
     // The only gem rock cluster (contentSites of gem_rock): 7 rocks (id 2111) in Shilo Village, banked at the Shilo bank.
     { key: 'shilo-gem', profile: 'gem_rock', center: { x: 2823, z: 3000, level: 0 }, radius: 3, bank: { x: 2852, z: 2955, level: 0 } },
+    // Mining Guild coal cluster (29+ coal rocks around 3032,9737), banked at Falador east bank via ladder.
+    { key: 'mining-guild-coal', profile: 'coal_rock_table', center: { x: 3032, z: 9737, level: 0 }, radius: 6, bank: { x: 3013, z: 3355, level: 0 } },
 ];
 
 export function siteTiles(p: MiningProfile, site: MiningSite): Tile[] {
