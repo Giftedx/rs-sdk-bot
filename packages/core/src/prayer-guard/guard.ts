@@ -18,6 +18,7 @@ import {
     held,
     IDLE_TICKS,
     isDyingAttackClick,
+    isPickpocketAction,
     NEUTRAL,
     PICKUP_IDLE_TICKS,
     skillTarget,
@@ -318,8 +319,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (pending.kind === 'other') {
             if (pending.type !== 'pickupItem' && (p.worldX !== pending.startX || p.worldZ !== pending.startZ || p.level !== pending.startLevel)) pending.moved = true;
             pending.still = p.worldX === lastX && p.worldZ === lastZ && p.level === lastLevel && (p.animId ?? -1) === -1 ? pending.still + 1 : 0;
-            const clearTicks = pending.type === 'pickupItem' ? pending.need : pending.type === 'interactNpc' && pending.action && targetDistance(pending.action, st) <= 1 ? 1 : pending.moved ? 2 : 3;
-            if (pending.still >= clearTicks || (pending.item !== undefined && held(st, pending.item) > pending.had!)) pending = { kind: 'none' };
+            const adjacentPickpocket = isPickpocketAction(pending.action, st) && targetDistance(pending.action!, st) <= 1;
+            const clearTicks = pending.type === 'pickupItem' ? pending.need : pending.moved ? 2 : 3;
+            if (adjacentPickpocket || pending.still >= clearTicks || (pending.item !== undefined && held(st, pending.item) > pending.had!)) pending = { kind: 'none' };
         }
         lastX = p.worldX; lastZ = p.worldZ; lastLevel = p.level;
 

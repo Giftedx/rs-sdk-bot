@@ -70,39 +70,39 @@ try {
         q.milestone('fortress');
     }
 
-    // 3. The guards' door: with the uniform on it opens (quest_blackknight.rs2:14-22).
-    await q.step('door1', () => q.opLoc(L.door1), () => z() >= 3515, 12, 4);
-    // 4. Way to the grill corridor over levels 0-2.
-    await q.dash('secret wall tile', 3016, 3516, 0);
-    await q.step('secret wall in', () => q.opLoc(L.secret0), () => z() >= 3517, 12, 4);
-    await climb('ladder0 up', L.ladder0, lvlIs(1));
-    await climb('ladder1 up', L.ladder1, lvlIs(2));
-    await climb('top2w down', L.top2w, lvlIs(1));
-    await q.openDoor('L1 door a', 3019, 3515);
-    await q.openDoor('L1 door b', 3021, 3515);
-    await climb('ladder 3023,3513 up', L.ladder1b, lvlIs(2));
-    await climb('top2 3025,3513 down', L.top2e, lvlIs(1));
-    await q.step('door3 west', () => q.opLoc(L.door3), () => x() <= 3025 && z() <= 3511, 12, 4);
-    await climb('top1 down', L.top1, lvlIs(0));
-    console.log(`NOTE grill corridor ${where()} ${q.T()}`); dump();
-
-    // 5. Listen at the grill: 9-page cutscene bursted in 2 ticks (quest_blackknight.rs2:132-144).
-    await q.step('grill', () => q.opLoc(L.grill), () => q.dialogOpen(), 20, 4);
-    await q.converse([], () => q.sawText(/yes mithreth/i) && !q.dialogOpen(), 30, true, GRILL_PLAN);
-    q.milestone(2);
-
-    // 6. Back to entrance room, banquet hall door east (3-page planned conversation).
-    await climb('grill ladder up', L.ladder0b, lvlIs(1));
-    await q.step('door3 east', () => q.opLoc(L.door3), () => x() >= 3026, 12, 4);
-    await climb('ladder 3025,3513 up', L.ladder1e, lvlIs(2));
-    await climb('top2 3023,3513 down', L.top2c, lvlIs(1));
-    await q.walk('to ladder 3017,3516', [{ x: 3016, z: 3516, tol: 0 }]);
-    await climb('ladder 3017,3516 up', L.ladder1w, lvlIs(2));
-    await climb('top2 3016,3519 down', L.top2n, lvlIs(1));
-    await climb('top1 3015,3519 down', L.top1w, lvlIs(0));
-    await q.step('secret wall out', () => q.opLoc(L.secret0), () => z() <= 3516, 12, 4);
-    const banquetProtect = protectSessionPrayer(q.s.sdk, PROTECT.melee);
+    const fortressProtect = protectSessionPrayer(q.s.sdk, PROTECT.melee);
     try {
+        // 3. The guards' door: with the uniform on it opens (quest_blackknight.rs2:14-22).
+        await q.step('door1', () => q.opLoc(L.door1), () => z() >= 3515, 12, 4);
+        // 4. Way to the grill corridor over levels 0-2.
+        await q.dash('secret wall tile', 3016, 3516, 0);
+        await q.step('secret wall in', () => q.opLoc(L.secret0), () => z() >= 3517, 12, 4);
+        await climb('ladder0 up', L.ladder0, lvlIs(1));
+        await climb('ladder1 up', L.ladder1, lvlIs(2));
+        await climb('top2w down', L.top2w, lvlIs(1));
+        await q.openDoor('L1 door a', 3019, 3515);
+        await q.openDoor('L1 door b', 3021, 3515);
+        await climb('ladder 3023,3513 up', L.ladder1b, lvlIs(2));
+        await climb('top2 3025,3513 down', L.top2e, lvlIs(1));
+        await q.step('door3 west', () => q.opLoc(L.door3), () => x() <= 3025 && z() <= 3511, 12, 4);
+        await climb('top1 down', L.top1, lvlIs(0));
+        console.log(`NOTE grill corridor ${where()} ${q.T()}`); dump();
+
+        // 5. Listen at the grill: 9-page cutscene bursted in 2 ticks (quest_blackknight.rs2:132-144).
+        await q.step('grill', () => q.opLoc(L.grill), () => q.dialogOpen(), 20, 4);
+        await q.converse([], () => q.sawText(/yes mithreth/i) && !q.dialogOpen(), 30, true, GRILL_PLAN);
+        q.milestone(2);
+
+        // 6. Back to entrance room, banquet hall door east (3-page planned conversation).
+        await climb('grill ladder up', L.ladder0b, lvlIs(1));
+        await q.step('door3 east', () => q.opLoc(L.door3), () => x() >= 3026, 12, 4);
+        await climb('ladder 3025,3513 up', L.ladder1e, lvlIs(2));
+        await climb('top2 3023,3513 down', L.top2c, lvlIs(1));
+        await q.walk('to ladder 3017,3516', [{ x: 3016, z: 3516, tol: 0 }]);
+        await climb('ladder 3017,3516 up', L.ladder1w, lvlIs(2));
+        await climb('top2 3016,3519 down', L.top2n, lvlIs(1));
+        await climb('top1 3015,3519 down', L.top1w, lvlIs(0));
+        await q.step('secret wall out', () => q.opLoc(L.secret0), () => z() <= 3516, 12, 4);
         await q.step('door2', () => q.opLoc(L.door2), () => q.dialogOpen() || x() >= 3020, 12, 4);
         await q.converse([/going in anyway/i], () => x() >= 3020 && !q.dialogOpen(), 20, true, ['R', 2462, 'R']);
         if (x() < 3020) await q.fail('door2: still west of the banquet hall');
@@ -131,7 +131,7 @@ try {
             console.log(`NOTE outside ${where()} ${q.T()}`);
         }
     } finally {
-        banquetProtect.release();
+        fortressProtect.release();
     }
     await q.teleport('falador teleport 2', 'magic:falador_teleport', 2965, 3378);
     await q.walk('to castle stairs', [{ x: 2955, z: 3337, tol: 1 }]);

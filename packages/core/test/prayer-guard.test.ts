@@ -1350,3 +1350,23 @@ test('shadow spider prayer drain and pickpocket fail damage are excluded from sp
     expect(parsed.taken).toBe(3);
     expect(parsed.protectableTaken).toBe(0);
 });
+
+test('adjacent Pickpocket clears pending immediately so Guard dog attack flicks at zero drain', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    const knight = { index: 4, id: 23, name: 'Knight of Ardougne', tileX: 3201, tileZ: 3200, distance: 1, targetIndex: -1, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }] };
+    const dog = { index: 5, id: 99, name: 'Guard dog', tileX: 3200, tileZ: 3201, distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+    w.npcs = [knight, dog];
+    const guard = startPrayerGuard(s, { every: 3 });
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    for (let i = 0; i < 20; i++) {
+        w.x = 3200 + (i % 2);
+        knight.tileX = w.x + 1;
+        client.executeBotAction({ type: 'interactNpc', npcIndex: 4, optionIndex: 3 });
+        advance(2);
+    }
+    expect(w.active[PROTECT.melee]).toBe(true);
+    expect(w.drains).toBe(0);
+    expect(guard.stats().holdsBy.interactNpc ?? 0).toBe(0);
+    guard.stop();
+});

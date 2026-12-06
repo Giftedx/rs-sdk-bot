@@ -110,6 +110,12 @@ export function skillTarget(a: Action, st: any): boolean {
     return !!loc && (loc.optionsWithIndex ?? []).some((op: any) => op.opIndex === a.optionIndex && REPEATABLE.test(op.text ?? ''));
 }
 
+export function isPickpocketAction(a: Action | undefined, st: any): boolean {
+    if (!a || a.type !== 'interactNpc' || typeof a.npcIndex !== 'number') return false;
+    const n = (st?.nearbyNpcs ?? []).find((x: any) => x.index === a.npcIndex);
+    return !!n && (n.optionsWithIndex ?? []).some((op: any) => op.opIndex === a.optionIndex && /^Pickpocket$/i.test(op.text));
+}
+
 export function isDyingAttackClick(a: Action, st: any): boolean {
     if (a.type !== 'interactNpc') return false;
     const n = (st?.nearbyNpcs ?? []).find((n: any) => n.index === a.npcIndex);
