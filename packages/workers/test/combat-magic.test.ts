@@ -1598,6 +1598,19 @@ test('planOwnRuneCurseEssence stages Water->46->Body->Water and counts exact air
     // At RC 35 -> 99: Water stages first until RC 46, then Body at 2x pushes past 57, then Water at 4x.
     expect(p99.phases.map(p => p.altar)).toEqual(['water', 'body', 'water']);
     expect(p99.totalEssenceNeeded).toBeLessThan(1450);
+
+    const p66Unarmored = planOwnRuneCurseEssence({
+        magicXp: xpForLevel(31),
+        targetLevel: 66,
+        rcXp: 0,
+        ownedBody: 0,
+        ownedWater: 0,
+        ownedEssence: 0,
+        magicLevel: 31,
+        unarmored: true,
+    });
+    expect(p66Unarmored.bodyNeeded).toBeGreaterThan(p66.bodyNeeded);
+    expect(p66Unarmored.waterNeeded).toBeGreaterThan(p66.waterNeeded);
 });
 
 test('runOwnRuneCurse keeps allowZaffShop=false when Staff of earth is owned and crafts+equips -65 splash armor', async () => {

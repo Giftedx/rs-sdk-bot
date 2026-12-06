@@ -72,14 +72,18 @@ export function planOwnRuneCurseEssence(opts: {
     ownedEssence: number;
     magicLevel?: number;
     xpRate?: number;
+    unarmored?: boolean;
     siteOverride?: EssenceSite;
 }): OwnRuneCursePlan {
     const rate = opts.xpRate ?? RUNE_BANK_XP_RATE;
     const targetLevel = Math.min(99, Math.max(2, opts.targetLevel));
     const magicLevel = opts.magicLevel ?? levelForXp(opts.magicXp);
     const sp = splashPlan(opts.magicXp, targetLevel, new Set([EARTH]));
-    const bodyNeeded = sp.runes[BODY] ?? 0;
-    const waterNeeded = sp.runes[WATER] ?? 0;
+    const rawBodyNeeded = sp.runes[BODY] ?? 0;
+    const rawWaterNeeded = sp.runes[WATER] ?? 0;
+    // Without -65 armor, Curse can land and fall back to Weaken/Confuse (3 water + 1 body, lower XP).
+    const bodyNeeded = opts.unarmored ? Math.ceil(rawBodyNeeded * 1.25) : rawBodyNeeded;
+    const waterNeeded = opts.unarmored ? Math.ceil(Math.max(rawWaterNeeded, bodyNeeded * 2.6)) : rawWaterNeeded;
     const mindNeeded = sp.runes[MIND] ?? 0;
     const airNeeded = sp.runes[AIR] ?? 0;
 
@@ -117,14 +121,11 @@ export function planOwnRuneCurseEssence(opts: {
         while (rem > 0 && (!stopAtRcLevel || levelForXp(curRcXp) < stopAtRcLevel)) {
             const lvl = levelForXp(curRcXp);
             const mult = Math.floor(lvl / step) + 1;
-            const nextMultLvl = (Math.floor(lvl / step) + 1) * step;
-            const capLvl = stopAtRcLevel && nextMultLvl > stopAtRcLevel ? stopAtRcLevel : nextMultLvl;
-            const essToCap = capLvl <= 99 ? Math.max(1, Math.ceil((xpForLevel(capLvl) - curRcXp) / xpEach)) : Infinity;
-            const essForRunes = Math.ceil(rem / mult);
-            const ess = Math.max(1, Math.min(essForRunes, essToCap));
-            usedEss += ess;
-            curRcXp += ess * xpEach;
-            rem -= ess * mult;
+            // runRuneBankCraft crafts a full 27-essence trip at the trip's starting RC multiplier.
+            const batch = Math.min(27, Math.ceil(rem / mult));
+            usedEss += batch;
+            curRcXp += batch * xpEach;
+            rem -= batch * mult;
         }
         if (usedEss > 0) phases.push({ altar, essence: usedEss });
         return Math.max(0, rem);
@@ -330,6 +331,13 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
     }
 
     for (let round = 0; round < 3 && magicLevel() < targetLevel && !stop(); round++) {
+        const missingIronBarsNeeded = SPLASH_IRON_ARMOR
+            .filter(p => totalOwned(p.id) < 1)
+            .reduce((n, p) => (smithLevel() >= p.smithLevel ? n + p.bars : Infinity), 0);
+        const availIronBars = totalOwned(IRON_BAR_ID) + (smithLevel() >= 15 ? Math.floor(totalOwned(IRON_ORE_ID) * 0.45) : 0);
+        const hasFullSplashArmor =
+            missingIronBarsNeeded <= availIronBars &&
+            (totalOwned(BLUE_VAMBRACES_ID) >= 1 || (craftLevel() >= 66 && totalOwned(BLUE_DHIDE_ID) >= 1 && totalOwned(COINS) >= 20));
         const plan = planOwnRuneCurseEssence({
             magicXp: magicXp(),
             targetLevel,
@@ -341,26 +349,32 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
             ownedEssence: invCount(ESSENCE) + bankCount(ESSENCE),
             magicLevel: magicLevel(),
             xpRate: options.xpRate,
+            unarmored: !hasFullSplashArmor,
             siteOverride: options.site,
         });
-        console.log('OWN_CURSE_PLAN ' + JSON.stringify({ round, magicLevel: magicLevel(), rcLevel: rcLevel(), ...plan }));
+        console.log('OWN_CURSE_PLAN ' + JSON.stringify({ round, magicLevel: magicLevel(), rcLevel: rcLevel(), unarmored: !hasFullSplashArmor, ...plan }));
 
         if (plan.mineNeeded > 0) {
             const weapon = eq().find(e => e.slot === 3);
             if (weapon && !(MINING_PICKAXES_DESC as readonly number[]).includes(weapon.id)) {
                 await s.bot.unequipItem(weapon).catch(() => undefined);
             }
-            if (inv().length > 0) {
+            const essSiteBank = ESSENCE_SITES[plan.site].bank;
+            const essBank: Tile = { x: essSiteBank.x, z: essSiteBank.z, level: 0 };
+            const crossRegion = !!(pos() && cheb(pos()!, essBank) > 80);
+            if (inv().length > 0 || (crossRegion && invCount(COINS) < 60 && bankCount(COINS) >= 60)) {
                 const near = nearestKnownBank(pos());
                 if (near && pos() && cheb(pos()!, near) > 12) {
                     const tr = await travel(s, near);
                     if (!tr.ok) throw Error(`route refusal pre-mine bank: ${tr.detail ?? 'walk failed'}`);
                 }
-                await depositAll('pre-mine-deposit');
-                await s.bot.closeBank();
+                if (inv().length > 0) await depositAll('pre-mine-deposit');
+                if (crossRegion && invCount(COINS) < 60 && bankCount(COINS) >= 60) {
+                    const wantCoins = Math.min(bankCount(COINS), 100 - invCount(COINS));
+                    if (wantCoins > 0) await withdrawFastOrBot(s, [{ id: COINS, amount: wantCoins }], { timeoutTicks: 8 });
+                }
+                if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
             }
-            const essSiteBank = ESSENCE_SITES[plan.site].bank;
-            const essBank: Tile = { x: essSiteBank.x, z: essSiteBank.z, level: 0 };
             if (pos() && cheb(pos()!, essBank) > 20) {
                 const tr = await travel(s, essBank);
                 if (!tr.ok) throw Error(`route refusal essence bank (${plan.site}): ${tr.detail ?? 'walk failed'}`);
