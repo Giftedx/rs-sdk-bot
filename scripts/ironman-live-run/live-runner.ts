@@ -1,18 +1,26 @@
-// Runs the strict Ironman live stages in order for one account and partner, watches each stage for anomalies, and
-// records a stage receipt (stage-receipt.ts) for each stage.
+// Runs the strict Ironman live stages in order for one account and partner, prewarms route searches via
+// route-service + route-prewarm, shares one continuous session across safe consecutive single-session rows,
+// watches each stage for anomalies, and records a stage receipt (stage-receipt.ts) for each stage.
 
-import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { freemem } from 'node:os';
 import { join, resolve } from 'node:path';
+import type { Session } from '../../packages/core/src/inprocess';
 import { FREE_FLOOR_GB } from '../../packages/core/src/memory';
+import { pathfindingDataKey } from '../../packages/core/src/pathcache';
+import {
+    checkoutRev, launchService, readServiceInfo, routeServiceEnv, routeServiceRev, usableService,
+} from '../../packages/core/src/route-service';
 import { assertLiveWorkerReleaseAsync, launchRevision } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, type LiveWatchSnapshot } from './live-watch';
-import { parseStagePlan, planGaps, stageTable } from './plan-stages';
+import { PLAN_ROWS, PLAN_ROW_SCRIPT, parseStagePlan, planGaps, planRowInfo, stageTable } from './plan-stages';
+import { runStageModule } from './run-module';
 import {
     EXIT_TRANSIENT, STAGES, buildReceipt, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
     type StageDef, type StageReceipt,
 } from './stage-receipt';
 
+const ROUTE_PREWARM_FREE_GB = FREE_FLOOR_GB + 3; // matches tools/route-prewarm.ts PREWARM_FREE_GB (4 GiB floor + route world + margin)
 const ROOT = resolve(import.meta.dir, '..', '..');
 const LIVE_DIR = join(ROOT, '.practice', 'ironman-live-run');
 const LOGS_DIR = join(LIVE_DIR, 'logs');
@@ -26,8 +34,153 @@ class StageFailure extends Error {
     constructor(message: string, readonly transient: boolean) { super(message); }
 }
 
-// The stage table, with each stage's required outputs, lives in stage-receipt.ts.
+const EAT_GUARD_ROWS = new Set(['knight-coins', 'thieve-knights', 'ranged-30-unlock', 'water-talisman', 'body-talisman']);
 
+function stageUsesQuest(stage: StageDef): boolean {
+    if (stage.script !== PLAN_ROW_SCRIPT) return false;
+    const info = planRowInfo(stage.id);
+    if (!info || !('steps' in info.spec)) return false;
+    return info.spec.steps.some(s =>
+        s.quest !== undefined || s.text.includes('aio-quester.ts') || /quest-|dwarfcannon\.ts|waterfall\.ts/.test(s.text));
+}
+
+function stageNeedsEatGuard(stage: StageDef): boolean {
+    const row = stage.args?.[1];
+    return !!row && EAT_GUARD_ROWS.has(row);
+}
+
+/**
+ * True when consecutive stages can safely reuse one continuous in-process session without logging out between them.
+ * Quest-to-combat boundaries break the session so `openQuest`'s `holdSessionEater` never disables `eatGuard`.
+ */
+export function canShareLiveSession(
+    prevStage: StageDef,
+    nextStage: StageDef,
+    opts: { releaseMatches: boolean; sessionUsedQuest: boolean; nextHasGap?: boolean; nextHasStopFile?: boolean },
+): boolean {
+    if (!opts.releaseMatches || opts.nextHasGap || opts.nextHasStopFile) return false;
+    if (prevStage.kind !== 'module' || nextStage.kind !== 'module') return false;
+    if (prevStage.script !== PLAN_ROW_SCRIPT || nextStage.script !== PLAN_ROW_SCRIPT) return false;
+    if (prevStage.needsAlt || nextStage.needsAlt) return false;
+    if (JSON.stringify(prevStage.extraEnv ?? {}) !== JSON.stringify(nextStage.extraEnv ?? {})) return false;
+    if (opts.sessionUsedQuest && stageNeedsEatGuard(nextStage)) return false;
+    return true;
+}
+
+function hasAnyLogFile(dir: string): boolean {
+    if (!existsSync(dir)) return false;
+    try {
+        return readdirSync(dir).some(f => f.endsWith('.log') && !f.startsWith('host-'));
+    } catch {
+        return false;
+    }
+}
+
+export interface RoutePrewarmStartupOptions {
+    root?: string;
+    env?: Record<string, string | undefined>;
+    logsDir?: string;
+    swarmLogsDir?: string;
+    waitServiceMs?: number;
+    prewarmBudgetMs?: number;
+    log?: (line: string) => void;
+    deps?: {
+        readServiceInfo?: typeof readServiceInfo;
+        usableService?: typeof usableService;
+        routeServiceRev?: typeof routeServiceRev;
+        pathfindingDataKey?: typeof pathfindingDataKey;
+        launchService?: typeof launchService;
+        checkoutRev?: typeof checkoutRev;
+        freeGB?: () => number;
+        sleep?: (ms: number) => Promise<void>;
+        runPrewarm?: (args: string[], env: Record<string, string | undefined>, timeoutMs: number) => Promise<number>;
+    };
+}
+
+/**
+ * Ensures the shared `route-service` process is running and runs `tools/route-prewarm.ts` (bounded) before the
+ * first live login so cold walk searches (25-53 live playtime ticks) are prewarmed in the shared leg store.
+ */
+export async function ensureLiveRouteServiceAndPrewarm(
+    opts: RoutePrewarmStartupOptions = {},
+): Promise<{ serviceReady: boolean; prewarmed: boolean; skipped?: string }> {
+    const root = opts.root ?? ROOT;
+    const env = opts.env ?? process.env;
+    const log = opts.log ?? ((line: string) => console.log(line));
+    if (env.ROUTE_SERVICE === '0') return { serviceReady: false, prewarmed: false, skipped: 'ROUTE_SERVICE=0' };
+
+    const d = opts.deps ?? {};
+    const readInfo = d.readServiceInfo ?? readServiceInfo;
+    const usable = d.usableService ?? usableService;
+    const svcRev = d.routeServiceRev ?? routeServiceRev;
+    const dataKey = d.pathfindingDataKey ?? pathfindingDataKey;
+    const launch = d.launchService ?? launchService;
+    const headRev = d.checkoutRev ?? checkoutRev;
+    const freeGB = d.freeGB ?? (() => freemem() / 2 ** 30);
+    const sleep = d.sleep ?? (ms => Bun.sleep(ms));
+
+    const rev = svcRev(root);
+    const key = dataKey();
+    let info = usable(readInfo(), rev, key);
+    if (!info) {
+        launch(root);
+        const deadline = Date.now() + (opts.waitServiceMs ?? 5_000);
+        while (!info && Date.now() < deadline) {
+            await sleep(200);
+            info = usable(readInfo(), rev, key);
+        }
+        log(`[live-runner] route-service ready=${!!info}${info ? ` port=${info.port}` : ''}`);
+    }
+    const serviceReady = !!info;
+
+    if (env.ROUTE_PREWARM === '0') return { serviceReady, prewarmed: false, skipped: 'ROUTE_PREWARM=0' };
+    const gb = freeGB();
+    if (gb < ROUTE_PREWARM_FREE_GB) {
+        log(`[live-runner] Skipping route-prewarm: free RAM ${gb.toFixed(1)} GiB < ${ROUTE_PREWARM_FREE_GB} GiB`);
+        return { serviceReady, prewarmed: false, skipped: 'low-ram' };
+    }
+
+    const head = headRev(root);
+    const stampPath = join(root, '.practice', 'route-prewarm', 'last.json');
+    if (existsSync(stampPath)) {
+        try {
+            const stamp = JSON.parse(readFileSync(stampPath, 'utf8')) as { head?: string };
+            if (stamp.head && stamp.head === head) {
+                return { serviceReady, prewarmed: false, skipped: 'already-warmed' };
+            }
+        } catch { /* re-run prewarm */ }
+    }
+
+    const liveLogs = opts.logsDir ?? join(root, '.practice', 'ironman-live-run', 'logs');
+    const swarmLogs = opts.swarmLogsDir ?? join(root, '.practice', 'swarm-logs');
+    const chosenLogs = hasAnyLogFile(liveLogs) ? liveLogs : (hasAnyLogFile(swarmLogs) ? swarmLogs : null);
+    if (!chosenLogs) return { serviceReady, prewarmed: false, skipped: 'no-logs' };
+
+    const budgetMs = opts.prewarmBudgetMs ?? 60_000;
+    const prewarmArgs = [join(root, 'tools', 'route-prewarm.ts'), '--logs', chosenLogs, '--budget-ms', String(budgetMs)];
+    const prewarmEnv = routeServiceEnv({ ...env, ROUTE_SERVICE: '1' });
+    const runPrewarm = d.runPrewarm ?? (async (args, procEnv, timeoutMs) => {
+        const proc = Bun.spawn(['bun', ...args], {
+            cwd: root,
+            env: procEnv,
+            stdout: 'inherit',
+            stderr: 'inherit',
+            windowsHide: true,
+        });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const code = await Promise.race([
+            proc.exited,
+            new Promise<number>(r => {
+                timer = setTimeout(() => { try { proc.kill(); } catch { /* ignore */ } r(124); }, timeoutMs);
+            }),
+        ]).finally(() => { if (timer) clearTimeout(timer); });
+        return code;
+    });
+
+    log(`[live-runner] Running route-prewarm (logs=${chosenLogs}, budgetMs=${budgetMs})...`);
+    const code = await runPrewarm(prewarmArgs, prewarmEnv, budgetMs + 10_000).catch(() => 1);
+    return { serviceReady, prewarmed: code === 0, ...(code === 0 ? {} : { skipped: `exit-${code}` }) };
+}
 
 interface StageTelemetry {
     ledgers: Array<Record<string, string | number>>;
@@ -235,6 +388,121 @@ function selectStages(args: readonly string[], state: RunnerState, stages: reado
     return stages.slice(startIdx, endIdx + 1);
 }
 
+function startAnomalyWatch(
+    stageId: string,
+    account: string,
+    logPath: string,
+    startMs: number,
+): ReturnType<typeof setInterval> {
+    const statusPath = join(ROOT, '.practice', 'live', 'status', `${account}.json`);
+    const abortEnabled = process.env.ANOMALY_ABORT !== '0';
+    let prevWatch: LiveWatchSnapshot | null = null;
+    let consecutiveAnomalies = 0;
+    let pollCount = 0;
+    let abortWritten = false;
+    return setInterval(() => {
+        if (!existsSync(statusPath)) return;
+        try {
+            const raw = JSON.parse(readFileSync(statusPath, 'utf8'));
+            if (!raw || typeof raw.tick !== 'number') return;
+            if (prevWatch && raw.tick === prevWatch.tick && Date.now() - startMs < 40_000) return;
+            const report = analyzeLiveStatus(raw, prevWatch);
+            prevWatch = report.snapshot;
+            pollCount++;
+            if (!report.ok) {
+                consecutiveAnomalies++;
+                const line = `[live-runner][${stageId}] ${report.summaryLine}`;
+                console.log(line);
+                appendFileSync(logPath, line + '\n');
+                if (abortEnabled && !abortWritten && shouldAbortForAnomalies(report, consecutiveAnomalies, { plannedLowHp: existsSync(PLANNED_LOW_HP_PATH) })) {
+                    abortWritten = true;
+                    const snap = report.snapshot;
+                    const posStr = snap.pos ? `${snap.pos.x},${snap.pos.z},${snap.pos.level}` : '?,?,?';
+                    const hpStr = `${snap.hpNow ?? '?'}/${snap.hpMax ?? '?'}`;
+                    const combosStr = Object.entries(snap.combos)
+                        .sort((a, b) => b[1] - a[1])
+                        .map(([k, v]) => `${k}:${v}`)
+                        .join(' ');
+                    const anomaliesStr = report.anomalies.map(a => `${a.code}(${a.detail})`).join(' | ');
+                    const detailLine = `[live-runner][${stageId}] ANOMALY_ABORT_SUMMARY anomalies=[${anomaliesStr}] tick=${snap.tick} hp=${hpStr} pos=${posStr} progressTick=${snap.progressTick} combos=[${combosStr}]`;
+                    console.log(detailLine);
+                    appendFileSync(logPath, detailLine + '\n');
+                    writeFileSync(ABORT_FLAG_PATH, report.summaryLine + '\n');
+                    const msg = `[live-runner][${stageId}] Wrote graceful-abort.flag: ${report.summaryLine}`;
+                    console.log(msg);
+                    appendFileSync(logPath, msg + '\n');
+                }
+            } else {
+                consecutiveAnomalies = 0;
+                if (pollCount % 3 === 0) {
+                    const line = `[live-runner][${stageId}] ${report.summaryLine}`;
+                    console.log(line);
+                    appendFileSync(logPath, line + '\n');
+                }
+            }
+        } catch {
+            // Ignore transient JSON write race
+        }
+    }, 20_000);
+}
+
+async function runInProcessStage(
+    stage: StageDef,
+    account: string,
+    alt: string,
+    env: Record<string, string | undefined>,
+    logPath: string,
+    carriedSession: Session | null,
+    keepSessionOpen: boolean,
+): Promise<{ code: number; text: string; session: Session | null; usedQuest: boolean }> {
+    const stream = createWriteStream(logPath, { flags: 'a' });
+    const lines: string[] = [];
+    const onLine = (line: string) => {
+        lines.push(line);
+        stream.write(line + '\n');
+        process.stdout.write(line + '\n');
+    };
+    const prevEnv = new Map<string, string | undefined>();
+    for (const [k, v] of Object.entries(env)) {
+        prevEnv.set(k, process.env[k]);
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+    }
+    const moduleArgs = [
+        '--script', stage.script,
+        '--account', account,
+        ...(stage.needsAlt ? ['--alt', alt] : []),
+        ...(stage.isLoop ? ['--is-loop'] : []),
+        ...(stage.args ?? []),
+    ];
+    let code = 0;
+    let nextSession: Session | null = null;
+    let usedQuest = false;
+    try {
+        const res = await runStageModule({
+            args: moduleArgs,
+            session: carriedSession,
+            keepSessionOpen,
+            onLine,
+            skipProcessHooks: true,
+        });
+        code = res.ok ? 0 : 1;
+        nextSession = res.session;
+        usedQuest = res.usedQuest;
+    } catch (err) {
+        code = 1;
+        const msg = `[run-module] Stage failed: ${err instanceof Error ? err.message : String(err)}`;
+        onLine(msg);
+    } finally {
+        for (const [k, v] of prevEnv) {
+            if (v === undefined) delete process.env[k];
+            else process.env[k] = v;
+        }
+        await new Promise<void>(r => stream.end(r));
+    }
+    return { code, text: lines.join('\n'), session: nextSession, usedQuest };
+}
+
 async function main(): Promise<void> {
     const args = process.argv.slice(2);
     // --plan guide: the Master Guide stages (STAGES); --plan optimized: one stage for each row of the planner's
@@ -256,218 +524,233 @@ async function main(): Promise<void> {
     const plan = selectStages(args, state, stages);
     if (plan.length === 0) return;
 
+    await ensureLiveRouteServiceAndPrewarm({ root: ROOT, logsDir: LOGS_DIR });
+
     console.log(`[live-runner] Account=${account} Alt=${alt} Plan=${stagePlan} Stages=${plan.map(s => s.id).join(' -> ')}`);
     const gaps = new Map(stagePlan === 'optimized' ? planGaps().map(g => [g.stage, g.reason]) : []);
 
-    for (const stage of plan) {
-        // A planner row with no strict worker ends the run before any login for it.
-        const gap = gaps.get(stage.id);
-        if (gap) throw new Error(`Stopped before ${stage.id}: no worker plays this planner row yet (${gap})`);
-        const stopFile = checkStopFiles(account, stage.needsAlt ? alt : undefined);
-        if (stopFile) {
-            throw new Error(`Aborted before ${stage.id}: stop file present at ${stopFile}`);
-        }
+    let carriedSession: Session | null = null;
+    let sessionUsedQuest = false;
+    let initialRelease: string | null = null;
+    let prevStage: StageDef | null = null;
 
-        const freeGB = freemem() / 2 ** 30;
-        const requiredGB = FREE_FLOOR_GB + 0.5;
-        if (freeGB < requiredGB) {
-            throw new Error(`Aborted before ${stage.id}: free RAM ${freeGB.toFixed(2)} GiB < ${requiredGB.toFixed(2)} GiB`);
-        }
+    const settleCarried = async (ok: boolean, detail: string) => {
+        if (!carriedSession) return;
+        const s = carriedSession;
+        carriedSession = null;
+        sessionUsedQuest = false;
+        const { safeSettleSessions } = await import('./live-safety');
+        await safeSettleSessions([s], ok, detail).catch(() => {});
+    };
 
-        let release = launchRevision(ROOT);
-        for (let attempt = 1; ; attempt++) {
-            release = launchRevision(ROOT);
-            try {
-                await assertLiveWorkerReleaseAsync('rs-sdk-demo.fly.dev', {
-                    ...process.env,
-                    WORKER_RELEASE: release,
-                });
-                break;
-            } catch (e) {
-                if (attempt >= 6 || !String(e).includes('release peer state unknown')) throw e;
-                console.log(`[live-runner] Transient peer-state lag before ${stage.id} (attempt ${attempt}/6); retrying in 10s...`);
-                await Bun.sleep(10_000);
+    const { installSafeProcessHooks } = await import('./live-safety');
+    installSafeProcessHooks(() => (carriedSession ? [carriedSession] : []));
+
+    try {
+        for (let idx = 0; idx < plan.length; idx++) {
+            const stage = plan[idx]!;
+            // A planner row with no strict worker ends the run before any login for it.
+            const gap = gaps.get(stage.id);
+            if (gap) {
+                await settleCarried(true, `stopped before gap ${stage.id}`);
+                throw new Error(`Stopped before ${stage.id}: no worker plays this planner row yet (${gap})`);
             }
-        }
+            const stopFile = checkStopFiles(account, stage.needsAlt ? alt : undefined);
+            if (stopFile) {
+                await settleCarried(true, `stop file before ${stage.id}`);
+                throw new Error(`Aborted before ${stage.id}: stop file present at ${stopFile}`);
+            }
 
-        const logPath = join(LOGS_DIR, `${stage.id}.log`);
-        const startMs = Date.now();
-        appendFileSync(logPath, `\n=== [${new Date(startMs).toISOString()}] START ${stage.id} account=${account} release=${release.slice(0, 12)} freeGB=${freeGB.toFixed(2)} ===\n`);
+            const freeGB = freemem() / 2 ** 30;
+            const requiredGB = FREE_FLOOR_GB + 0.5;
+            if (freeGB < requiredGB) {
+                await settleCarried(true, `low free RAM before ${stage.id}`);
+                throw new Error(`Aborted before ${stage.id}: free RAM ${freeGB.toFixed(2)} GiB < ${requiredGB.toFixed(2)} GiB`);
+            }
 
-        state.stages[stage.id] = {
-            status: 'running',
-            startedAt: new Date(startMs).toISOString(),
-            logPath,
-            release: release.slice(0, 12),
-        };
-        saveState(state);
-
-        const env: Record<string, string | undefined> = {
-            ...process.env,
-            DEMO_OK: '1',
-            FLEET_SIDE: 'local',
-            WORKER_RELEASE: release,
-            Q_BURST: '1',
-            RANDOM_EVENTS: '1',
-            LOOT_WATCH: '0',
-            PRAYER_GUARD: '1',
-            EAT_GUARD: '1',
-            DEATH_RECOVERY: '1',
-            FLEE_GUARD: '1',
-            VALUE_GUARD: '0',
-            STALL_TICKS: '1200',
-            LIVE_SHOP_WAIT: '1',
-            DISCREPANCIES_FILE: DISCREPANCIES_PATH,
-            ...stage.extraEnv,
-        };
-        delete env.SIM_LOCKSTEP;
-        delete env.SIM_DET;
-        delete env.WORKER_ENTRY;
-
-        const cmd = stage.kind === 'standalone'
-            ? ['bun', resolve(ROOT, stage.script), account, ...(stage.needsAlt ? [alt] : []), ...(stage.args ?? [])]
-            : [
-                'bun',
-                join(import.meta.dir, 'run-module.ts'),
-                '--script', stage.script,
-                '--account', account,
-                ...(stage.needsAlt ? ['--alt', alt] : []),
-                ...(stage.isLoop ? ['--is-loop'] : []),
-                ...(stage.args ?? []),
-            ];
-
-        rmSync(ABORT_FLAG_PATH, { force: true });
-        rmSync(PLANNED_LOW_HP_PATH, { force: true });
-        console.log(`\n[live-runner] >>> Starting ${stage.id}: ${cmd.join(' ')}`);
-        const proc = Bun.spawn(cmd, {
-            cwd: ROOT,
-            env,
-            stdout: 'pipe',
-            stderr: 'pipe',
-            windowsHide: true,
-        });
-
-        const statusPath = join(ROOT, '.practice', 'live', 'status', `${account}.json`);
-        const abortEnabled = process.env.ANOMALY_ABORT !== '0';
-        let prevWatch: LiveWatchSnapshot | null = null;
-        let consecutiveAnomalies = 0;
-        let pollCount = 0;
-        let abortWritten = false;
-        const watchTimer = setInterval(() => {
-            if (!existsSync(statusPath)) return;
-            try {
-                const raw = JSON.parse(readFileSync(statusPath, 'utf8'));
-                if (!raw || typeof raw.tick !== 'number') return;
-                if (prevWatch && raw.tick === prevWatch.tick && Date.now() - startMs < 40_000) return;
-                const report = analyzeLiveStatus(raw, prevWatch);
-                prevWatch = report.snapshot;
-                pollCount++;
-                if (!report.ok) {
-                    consecutiveAnomalies++;
-                    const line = `[live-runner][${stage.id}] ${report.summaryLine}`;
-                    console.log(line);
-                    appendFileSync(logPath, line + '\n');
-                    if (abortEnabled && !abortWritten && shouldAbortForAnomalies(report, consecutiveAnomalies, { plannedLowHp: existsSync(PLANNED_LOW_HP_PATH) })) {
-                        abortWritten = true;
-                        const snap = report.snapshot;
-                        const posStr = snap.pos ? `${snap.pos.x},${snap.pos.z},${snap.pos.level}` : '?,?,?';
-                        const hpStr = `${snap.hpNow ?? '?'}/${snap.hpMax ?? '?'}`;
-                        const combosStr = Object.entries(snap.combos)
-                            .sort((a, b) => b[1] - a[1])
-                            .map(([k, v]) => `${k}:${v}`)
-                            .join(' ');
-                        const anomaliesStr = report.anomalies.map(a => `${a.code}(${a.detail})`).join(' | ');
-                        const detailLine = `[live-runner][${stage.id}] ANOMALY_ABORT_SUMMARY anomalies=[${anomaliesStr}] tick=${snap.tick} hp=${hpStr} pos=${posStr} progressTick=${snap.progressTick} combos=[${combosStr}]`;
-                        console.log(detailLine);
-                        appendFileSync(logPath, detailLine + '\n');
-                        writeFileSync(ABORT_FLAG_PATH, report.summaryLine + '\n');
-                        const msg = `[live-runner][${stage.id}] Wrote graceful-abort.flag: ${report.summaryLine}`;
-                        console.log(msg);
-                        appendFileSync(logPath, msg + '\n');
+            let release = launchRevision(ROOT);
+            for (let attempt = 1; ; attempt++) {
+                release = launchRevision(ROOT);
+                try {
+                    await assertLiveWorkerReleaseAsync('rs-sdk-demo.fly.dev', {
+                        ...process.env,
+                        WORKER_RELEASE: release,
+                    });
+                    break;
+                } catch (e) {
+                    if (attempt >= 6 || !String(e).includes('release peer state unknown')) {
+                        await settleCarried(false, `release check failed before ${stage.id}`);
+                        throw e;
                     }
-                } else {
-                    consecutiveAnomalies = 0;
-                    if (pollCount % 3 === 0) {
-                        const line = `[live-runner][${stage.id}] ${report.summaryLine}`;
-                        console.log(line);
-                        appendFileSync(logPath, line + '\n');
-                    }
+                    console.log(`[live-runner] Transient peer-state lag before ${stage.id} (attempt ${attempt}/6); retrying in 10s...`);
+                    await Bun.sleep(10_000);
                 }
-            } catch {
-                // Ignore transient JSON write race
             }
-        }, 20_000);
+            initialRelease ??= release;
 
-        let code: number;
-        let text: string;
-        try {
-            ({ code, text } = await waitForChildOutput(proc, logPath));
-        } finally {
-            clearInterval(watchTimer);
+            const useInProcess = stage.kind === 'module' && stage.script === PLAN_ROW_SCRIPT;
+            const canCarry = !!carriedSession && !!prevStage && useInProcess && canShareLiveSession(prevStage, stage, {
+                releaseMatches: release === initialRelease,
+                sessionUsedQuest,
+            });
+            if (carriedSession && !canCarry) {
+                await settleCarried(true, `session boundary before ${stage.id}`);
+            }
+
+            const logPath = join(LOGS_DIR, `${stage.id}.log`);
+            const startMs = Date.now();
+            appendFileSync(logPath, `\n=== [${new Date(startMs).toISOString()}] START ${stage.id} account=${account} release=${release.slice(0, 12)} freeGB=${freeGB.toFixed(2)} ===\n`);
+
+            state.stages[stage.id] = {
+                status: 'running',
+                startedAt: new Date(startMs).toISOString(),
+                logPath,
+                release: release.slice(0, 12),
+            };
+            saveState(state);
+
+            const env: Record<string, string | undefined> = {
+                ...process.env,
+                DEMO_OK: '1',
+                FLEET_SIDE: 'local',
+                WORKER_RELEASE: release,
+                ROUTE_SERVICE: process.env.ROUTE_SERVICE === '0' ? '0' : '1',
+                Q_BURST: '1',
+                RANDOM_EVENTS: '1',
+                LOOT_WATCH: '0',
+                PRAYER_GUARD: '1',
+                EAT_GUARD: '1',
+                DEATH_RECOVERY: '1',
+                FLEE_GUARD: '1',
+                VALUE_GUARD: '0',
+                STALL_TICKS: '1200',
+                LIVE_SHOP_WAIT: '1',
+                DISCREPANCIES_FILE: DISCREPANCIES_PATH,
+                ...stage.extraEnv,
+            };
+            delete env.SIM_LOCKSTEP;
+            delete env.SIM_DET;
+            delete env.WORKER_ENTRY;
+
+            const nextStage = idx + 1 < plan.length ? plan[idx + 1] : undefined;
+            const nextStop = nextStage ? checkStopFiles(account, nextStage.needsAlt ? alt : undefined) : null;
+            const nextGap = nextStage ? gaps.has(nextStage.id) : false;
+            const willUseQuest: boolean = sessionUsedQuest || stageUsesQuest(stage);
+            const keepOpenAfter: boolean = useInProcess && !!nextStage && release === initialRelease && canShareLiveSession(stage, nextStage, {
+                releaseMatches: true,
+                sessionUsedQuest: willUseQuest,
+                nextHasGap: nextGap,
+                nextHasStopFile: !!nextStop,
+            });
+
             rmSync(ABORT_FLAG_PATH, { force: true });
             rmSync(PLANNED_LOW_HP_PATH, { force: true });
-        }
-        const markers = parseStageMarkers(text);
-        const telemetry = parseStageTelemetry(text);
-        const finishedAt = new Date().toISOString();
-        const wallSec = Number(((Date.now() - startMs) / 1000).toFixed(1));
-        // The receipt decides the pass: a zero exit code also needs the stage's saved outputs (stage-receipt.ts).
-        const receipt = buildReceipt({
-            stage, account, alt, source: sourceRevision(ROOT), release, exitCode: code,
-            startedAt: new Date(startMs).toISOString(), finishedAt, state: parseStageState(text),
-        });
-        const receiptPath = writeReceipt(receipt);
-        console.log(`[live-runner] Receipt ${stage.id}: pass=${receipt.pass}${receipt.evaluation.missing.length ? ` missing=${receipt.evaluation.missing.join('; ')}` : ''} -> ${receiptPath}`);
-        const status: StageRecord['status'] = receipt.pass ? 'passed' : 'failed';
 
-        appendFileSync(
-            TELEMETRY_PATH,
-            JSON.stringify({
-                timestamp: finishedAt,
-                stage: stage.id,
-                status,
-                exitCode: code,
-                wallSec,
-                release: release.slice(0, 12),
-                checkpoint: markers.checkpoint,
-                loopMarkers: markers.loopMarkers,
-                telemetry,
-            }) + '\n',
-        );
+            const watchTimer = startAnomalyWatch(stage.id, account, logPath, startMs);
+            let code: number;
+            let text: string;
+            try {
+                if (useInProcess) {
+                    console.log(`\n[live-runner] >>> Starting ${stage.id} in-process (${carriedSession ? 'reusing session' : 'fresh session'}${keepOpenAfter ? ', keeping session open' : ''})`);
+                    const res = await runInProcessStage(stage, account, alt, env, logPath, carriedSession, keepOpenAfter);
+                    code = res.code;
+                    text = res.text;
+                    carriedSession = res.session;
+                    sessionUsedQuest = keepOpenAfter ? (sessionUsedQuest || res.usedQuest) : false;
+                } else {
+                    const cmd = stage.kind === 'standalone'
+                        ? ['bun', resolve(ROOT, stage.script), account, ...(stage.needsAlt ? [alt] : []), ...(stage.args ?? [])]
+                        : [
+                            'bun',
+                            join(import.meta.dir, 'run-module.ts'),
+                            '--script', stage.script,
+                            '--account', account,
+                            ...(stage.needsAlt ? ['--alt', alt] : []),
+                            ...(stage.isLoop ? ['--is-loop'] : []),
+                            ...(stage.args ?? []),
+                        ];
+                    console.log(`\n[live-runner] >>> Starting ${stage.id}: ${cmd.join(' ')}`);
+                    const proc = Bun.spawn(cmd, {
+                        cwd: ROOT,
+                        env,
+                        stdout: 'pipe',
+                        stderr: 'pipe',
+                        windowsHide: true,
+                    });
+                    ({ code, text } = await waitForChildOutput(proc, logPath));
+                }
+            } finally {
+                clearInterval(watchTimer);
+                rmSync(ABORT_FLAG_PATH, { force: true });
+                rmSync(PLANNED_LOW_HP_PATH, { force: true });
+            }
 
-        if (!receipt.pass) {
-            const why = code !== 0 ? `exited with code ${code}` : `outputs not met: ${receipt.evaluation.missing.join('; ')}`;
+            prevStage = stage;
+            const markers = parseStageMarkers(text);
+            const telemetry = parseStageTelemetry(text);
+            const finishedAt = new Date().toISOString();
+            const wallSec = Number(((Date.now() - startMs) / 1000).toFixed(1));
+            // The receipt decides the pass: a zero exit code also needs the stage's saved outputs (stage-receipt.ts).
+            const receipt = buildReceipt({
+                stage, account, alt, source: sourceRevision(ROOT), release, exitCode: code,
+                startedAt: new Date(startMs).toISOString(), finishedAt, state: parseStageState(text),
+            });
+            const receiptPath = writeReceipt(receipt);
+            console.log(`[live-runner] Receipt ${stage.id}: pass=${receipt.pass}${receipt.evaluation.missing.length ? ` missing=${receipt.evaluation.missing.join('; ')}` : ''} -> ${receiptPath}`);
+            const status: StageRecord['status'] = receipt.pass ? 'passed' : 'failed';
+
+            appendFileSync(
+                TELEMETRY_PATH,
+                JSON.stringify({
+                    timestamp: finishedAt,
+                    stage: stage.id,
+                    status,
+                    exitCode: code,
+                    wallSec,
+                    release: release.slice(0, 12),
+                    checkpoint: markers.checkpoint,
+                    loopMarkers: markers.loopMarkers,
+                    telemetry,
+                }) + '\n',
+            );
+
+            if (!receipt.pass) {
+                await settleCarried(false, `stage ${stage.id} failed`);
+                const why = code !== 0 ? `exited with code ${code}` : `outputs not met: ${receipt.evaluation.missing.join('; ')}`;
+                state.stages[stage.id] = {
+                    ...state.stages[stage.id],
+                    status: 'failed',
+                    finishedAt,
+                    exitCode: code,
+                    wallSec,
+                    ...markers,
+                    telemetry,
+                    receipt,
+                    error: `${why}; see ${logPath}`,
+                };
+                saveState(state);
+                const transient = isTransientStageFailure(code, text);
+                throw new StageFailure(
+                    `Stage ${stage.id} failed (${why})${transient ? '; transient launch failure, safe to retry' : '; trace and repair on practice before a retry'}.`,
+                    transient,
+                );
+            }
+
             state.stages[stage.id] = {
                 ...state.stages[stage.id],
-                status: 'failed',
+                status: 'passed',
                 finishedAt,
-                exitCode: code,
+                exitCode: 0,
                 wallSec,
                 ...markers,
                 telemetry,
                 receipt,
-                error: `${why}; see ${logPath}`,
             };
             saveState(state);
-            const transient = isTransientStageFailure(code, text);
-            throw new StageFailure(
-                `Stage ${stage.id} failed (${why})${transient ? '; transient launch failure, safe to retry' : '; trace and repair on practice before a retry'}.`,
-                transient,
-            );
+            console.log(`[live-runner] <<< Stage ${stage.id} PASSED.`);
         }
-
-        state.stages[stage.id] = {
-            ...state.stages[stage.id],
-            status: 'passed',
-            finishedAt,
-            exitCode: 0,
-            wallSec,
-            ...markers,
-            telemetry,
-            receipt,
-        };
-        saveState(state);
-        console.log(`[live-runner] <<< Stage ${stage.id} PASSED.`);
+    } finally {
+        await settleCarried(true, 'live-runner complete');
     }
 
     console.log('\n[live-runner] ALL REQUESTED STAGES COMPLETED SUCCESSFULLY.');

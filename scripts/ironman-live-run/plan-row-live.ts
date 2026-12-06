@@ -1,9 +1,8 @@
 // Plays one row of the planner's optimized order (plan-stages.ts) as a run-module.ts stage module:
 //   bun scripts/ironman-live-run/run-module.ts --script scripts/ironman-live-run/plan-row-live.ts --account <name> --row <id>
-// The row's chain steps run one after another, each as its own child process with its own login and logout
-// (packages/core/src/run-child.ts runDirectChild, the output at column 0 so its LEDGER and RESULT lines reach the
-// live-runner telemetry). Then the module logs in once more, so run-module.ts prints STAGE_STATE and the receipt from
-// the game state.
+// Adjacent steps inside a row run in-process through the host script rewriter (packages/core/src/host.ts) and share
+// one continuous session via borrowSession(), avoiding per-step child spawns, logins, logouts, and re-bank ticks.
+// STAGE_STATE is emitted from the final active session right before its own logout (no extra receipt login).
 //
 // Before each step the module reads the account's status file (packages/core/src/status.ts, written by every login).
 // A step whose quest is complete, or whose trained skill is already at the step's level, is skipped: no stage trains a
@@ -11,17 +10,28 @@
 // knight rate, and only once Thieving is at 99 (thieve-knights). A gap row stops the run before any login.
 // The live watcher's graceful-abort flag stops a running step too: the module writes the account's stop file, which
 // every openBot login reads each 25 ticks and then settles and logs out (packages/core/src/bot/open.ts), and removes
-// that stop file once the child exits. A stop file that was there before the step is the owner's and stays.
+// that stop file once the step exits. A stop file that was there before the step is the owner's and stays.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { parseStep } from '../../packages/core/src/chain-step';
+import { inspect } from 'node:util';
+import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
+import { stripSensitiveEnv } from '../../packages/core/src/base-env';
+import { bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, serverFromEnv, settle, type OpenBotOptions } from '../../packages/core/src/bot';
+import { parseStep, type Step } from '../../packages/core/src/chain-step';
+import { hostedOpenOptions } from '../../packages/core/src/host';
+import {
+    BOT_LOAD_FILTER, BOT_Q, SCRIPT_FN_LOAD_FILTER, SCRIPT_FN_Q,
+    botWrapper, hostedCallableSource,
+} from '../../packages/core/src/host-rewrite';
+import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import type { Session } from '../../packages/core/src/inprocess';
-import { serverFromEnv } from '../../packages/core/src/bot';
 import { isLocalServer } from '../../packages/core/src/localserver';
+import { componentId } from '../../packages/core/src/logout';
 import { liveStopFile, resolveBotEnvPath, simStopFile, statusDirForServer } from '../../packages/core/src/practice-paths';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { runDirectChild } from '../../packages/core/src/run-child';
+import { lastResult } from '../../packages/core/src/run-child';
 import { WORLD_TICK_MS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { workerExecution } from '../../packages/core/src/worker-execution';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from '../ironman-live-test/runner';
 import { planRowInfo, planStageForRow, type RowStep } from './plan-stages';
@@ -119,8 +129,8 @@ export async function sleepOffline(ms: number, aborted: () => boolean, stepMs = 
 }
 
 /**
- * Watches `flag` while a child step runs. When the flag appears, writes each stop file that is not there yet, so the
- * child's openBot login settles and logs out. `poll()` runs one check; `end()` stops the watch, removes only the stop
+ * Watches `flag` while a step runs. When the flag appears, writes each stop file that is not there yet, so the
+ * openBot login settles and logs out. `poll()` runs one check; `end()` stops the watch, removes only the stop
  * files the watch wrote, and says whether it wrote any.
  */
 export function abortWatch(flag: string, stopFiles: readonly string[], reason: string, everyMs = 2000) {
@@ -154,25 +164,533 @@ const flag = (args: readonly string[], name: string) => {
 const ROOT = resolve(import.meta.dir, '..', '..');
 const ABORT_FLAG = resolve(ROOT, '.practice', 'ironman-live-run', 'graceful-abort.flag');
 
-async function waitForJournal(s: Session, maxTicks: number): Promise<void> {
+let cachedLogoutCompId: number | undefined;
+function getLogoutComponentId(): number | undefined {
+    if (cachedLogoutCompId !== undefined) return cachedLogoutCompId;
+    try {
+        cachedLogoutCompId = componentId('logout:try_logout');
+        return cachedLogoutCompId;
+    } catch {
+        return undefined;
+    }
+}
+
+export interface BorrowedSessionHandle {
+    session: Session;
+    realEnded: () => boolean;
+    cleanup: () => void;
+}
+
+/**
+ * Wraps an active `Session` so one in-process step can call `onTick`, `direct`, `close`, `finish`, or `settle`
+ * (including `workerExecution.bind()` property overrides) without logging out, closing, or mutating the real session.
+ */
+export function borrowSession(real: Session, opts: { logoutComponentId?: number } = {}): BorrowedSessionHandle {
+    const tickUnsubs = new Set<() => void>();
+    const localOverrides = new Map<PropertyKey, unknown>();
+    let released = false;
+    let realSessionEnded = false;
+    let resolveBorrowedEnd!: (e: { reason: string }) => void;
+    const borrowedEnded = new Promise<{ reason: string }>(r => { resolveBorrowedEnd = r; });
+
+    void real.ended?.then(
+        e => {
+            realSessionEnded = true;
+            if (!released) {
+                released = true;
+                resolveBorrowedEnd(e);
+            }
+        },
+        () => {
+            realSessionEnded = true;
+            if (!released) {
+                released = true;
+                resolveBorrowedEnd({ reason: 'ended' });
+            }
+        },
+    );
+
+    const sdk = real.sdk as unknown as Record<string, unknown> | undefined;
+    const origSendClickDialog = sdk?.sendClickDialog;
+    const origClickDialogByText = sdk?.clickDialogByText;
+    const client = real.client as Record<string, unknown> | undefined;
+    const origIfMutable = client?.ifMutable;
+
+    const logoutId = () => opts.logoutComponentId ?? getLogoutComponentId();
+
+    localOverrides.set('ended', borrowedEnded);
+    localOverrides.set('onTick', (cb: () => void) => {
+        const unsub = real.onTick(cb);
+        tickUnsubs.add(unsub);
+        return () => {
+            tickUnsubs.delete(unsub);
+            unsub();
+        };
+    });
+    localOverrides.set('direct', (action: Parameters<Session['direct']>[0]) => {
+        const a = action as { type?: string; componentId?: number } | null;
+        const id = logoutId();
+        if (a && a.type === 'clickComponent' && id !== undefined && a.componentId === id) {
+            if (!released) {
+                released = true;
+                resolveBorrowedEnd({ reason: 'logged-out' });
+            }
+            return Promise.resolve({ success: true, message: 'borrowed session logout deferred' });
+        }
+        return real.direct(action);
+    });
+    localOverrides.set('close', () => {
+        if (!released) {
+            released = true;
+            resolveBorrowedEnd({ reason: 'stopped' });
+        }
+        return Promise.resolve();
+    });
+    if (client) {
+        localOverrides.set('client', new Proxy(client, {
+            get(target, prop) {
+                if (prop === 'interfaces') {
+                    const ifaces = Reflect.get(target, prop, target) as Record<PropertyKey, unknown> | undefined;
+                    if (!ifaces || typeof ifaces !== 'object') return ifaces;
+                    return new Proxy(ifaces, {
+                        get(it, ip) {
+                            if (ip === 'release') return () => {};
+                            const iv = Reflect.get(it, ip, it);
+                            return typeof iv === 'function' ? iv.bind(it) : iv;
+                        },
+                    });
+                }
+                const v = Reflect.get(target, prop, target);
+                return typeof v === 'function' ? v.bind(target) : v;
+            },
+            set(target, prop, value) {
+                return Reflect.set(target, prop, value, target);
+            },
+        }));
+    }
+
+    const proxy = new Proxy(real as unknown as Record<PropertyKey, unknown>, {
+        get(target, prop, receiver) {
+            if (localOverrides.has(prop)) return localOverrides.get(prop);
+            const v = Reflect.get(target, prop, target);
+            return typeof v === 'function' ? v.bind(target) : v;
+        },
+        set(_target, prop, value) {
+            localOverrides.set(prop, value);
+            return true;
+        },
+        has(target, prop) {
+            return localOverrides.has(prop) || Reflect.has(target, prop);
+        },
+        deleteProperty(target, prop) {
+            if (localOverrides.has(prop)) return localOverrides.delete(prop);
+            return Reflect.deleteProperty(target, prop);
+        },
+    }) as unknown as Session;
+
+    const cleanup = () => {
+        for (const unsub of [...tickUnsubs]) {
+            tickUnsubs.delete(unsub);
+            try { unsub(); } catch { /* ignore */ }
+        }
+        if (sdk) {
+            if (origSendClickDialog !== undefined && sdk.sendClickDialog !== origSendClickDialog) {
+                sdk.sendClickDialog = origSendClickDialog;
+            }
+            if (origClickDialogByText !== undefined && sdk.clickDialogByText !== origClickDialogByText) {
+                sdk.clickDialogByText = origClickDialogByText;
+            }
+        }
+        if (client) {
+            if (origIfMutable !== undefined && client.ifMutable !== origIfMutable) {
+                client.ifMutable = origIfMutable;
+            }
+            if ('__burstPageSink' in client) client.__burstPageSink = undefined;
+        }
+        delete (real as { questReserved?: unknown }).questReserved;
+        try {
+            hpFloorOf(real)?.configure({ reserved: () => ({}), plannedLowHp: undefined });
+        } catch { /* ignore */ }
+    };
+
+    return {
+        session: proxy,
+        realEnded: () => realSessionEnded,
+        cleanup,
+    };
+}
+
+/** Resolves dispatcher aliases (e.g. `aio-quester.ts arrav`) so every row step runs directly in-process. */
+export async function resolveInProcessStep(text: string, alt?: string): Promise<Step> {
+    const st = parseStep(text);
+    let resolved: Step = st;
+    if (st.script === 'scripts/aio-quester.ts' && st.args[0]) {
+        const { QUESTER_MODES, resolveQuesterStep } = await import('../../packages/workers/src/quest/modes');
+        const key = st.args[0].toLowerCase().replace(/^--mode=/, '').replace(/^--quest=/, '');
+        const mode = QUESTER_MODES.find(m => m.mode === key);
+        if (!mode || mode.script !== 'scripts/aio-quester.ts') {
+            const target = resolveQuesterStep(st.args[0], st.args.slice(1));
+            resolved = { script: target.script, args: target.args, env: { ...target.env, ...st.env } };
+        }
+    } else if (st.script === 'scripts/aio-skiller.ts' && st.args[0]) {
+        const first = st.args[0].toLowerCase().replace(/^--skill=/, '');
+        if (!['bank-job', 'gather', 'artisan', 'combat'].includes(first)) {
+            const { resolveSkillerStep } = await import('../aio-skiller');
+            const target = resolveSkillerStep(st.args[0], st.args[1], st.args.slice(2));
+            if (target.script !== 'scripts/aio-skiller.ts') {
+                resolved = { script: target.script, args: target.args, env: { ...target.env, ...st.env } };
+            }
+        }
+    } else if (st.script === 'scripts/aio-fighter.ts' && st.args[0]) {
+        const { resolveFighterStep } = await import('../aio-fighter');
+        const target = resolveFighterStep(st.args[0], st.args.slice(1));
+        if (target.script !== 'scripts/aio-fighter.ts') {
+            resolved = { script: target.script, args: target.args, env: { ...target.env, ...st.env } };
+        }
+    }
+    if (alt && (resolved.script === 'scripts/generated/quest-arrav.ts' || resolved.script === 'scripts/generated/quest-hero.ts') && resolved.args.length === 0) {
+        resolved = { ...resolved, args: [alt] };
+    }
+    return resolved;
+}
+
+class StepHostExit extends Error {
+    constructor(readonly code: number) { super(`step host exit ${code}`); }
+}
+
+interface StepHostInstance {
+    id: string;
+    name: string;
+    argv: string[];
+    env: Record<string, string | undefined>;
+    console: Record<'log' | 'error' | 'warn' | 'info', (...a: unknown[]) => void>;
+    log(line: string): void;
+    exit(code?: number): never;
+    openBot(name: string, opts?: OpenBotOptions): Promise<Session>;
+    finish(sessions: Session[], ok: boolean, detail: Parameters<typeof settle>[2]): Promise<never>;
+    sessions: Session[];
+    result: string;
+    done: Promise<number>;
+    execution: ReturnType<typeof workerExecution>;
+    openings: Set<Promise<Session>>;
+}
+
+const fmtStep = (args: unknown[]) => args.map(a => (typeof a === 'string' ? a : inspect(a, { depth: 4 }))).join(' ');
+const RAW_PROCESS_ENV = process.env;
+const RAW_CONSOLE = {
+    log: console.log.bind(console),
+    info: console.info.bind(console),
+    warn: console.warn.bind(console),
+    error: console.error.bind(console),
+};
+let stepHostInstalled = false;
+
+function currentStepHostInstance(): StepHostInstance | undefined {
+    const registry = (globalThis as { __rsBotHost?: Map<string, StepHostInstance> }).__rsBotHost;
+    const log = executionContext.getStore()?.log;
+    if (!registry || !log) return undefined;
+    for (const inst of registry.values()) {
+        if (inst.execution && (inst as { __execLog?: unknown }).__execLog === log) return inst;
+    }
+    return undefined;
+}
+
+function installStepHost(): Map<string, StepHostInstance> {
+    const g = globalThis as {
+        __rsBotHost?: Map<string, StepHostInstance>;
+        __rsBotHostCurrent?: () => unknown;
+    };
+    const registry = (g.__rsBotHost ??= new Map<string, StepHostInstance>());
+    if (!g.__rsBotHostCurrent) g.__rsBotHostCurrent = currentStepHostInstance;
+    if (stepHostInstalled) return registry;
+    stepHostInstalled = true;
+
+    const currentEnvSource = () => {
+        const inst = currentStepHostInstance();
+        return inst ? inst.env : RAW_PROCESS_ENV;
+    };
+    if (!(RAW_PROCESS_ENV as Record<symbol, unknown>)[Symbol.for('rsbot.stepEnvProxy')]) {
+        const sym = Symbol.for('rsbot.stepEnvProxy');
+        const baseSnapshot = { ...RAW_PROCESS_ENV };
+        const proxy = new Proxy(baseSnapshot, {
+            get(target, prop, receiver) {
+                if (prop === sym) return true;
+                if (typeof prop === 'string') {
+                    const inst = currentStepHostInstance();
+                    if (inst) return inst.env[prop];
+                }
+                return Reflect.get(target, prop, receiver);
+            },
+            has(target, prop) {
+                if (typeof prop === 'string') {
+                    const inst = currentStepHostInstance();
+                    if (inst) return prop in inst.env;
+                }
+                return Reflect.has(target, prop);
+            },
+            ownKeys(target) {
+                return Reflect.ownKeys(currentEnvSource());
+            },
+            getOwnPropertyDescriptor(target, prop) {
+                if (typeof prop === 'string') {
+                    const inst = currentStepHostInstance();
+                    if (inst) return Object.getOwnPropertyDescriptor(inst.env, prop);
+                }
+                return Reflect.getOwnPropertyDescriptor(target, prop);
+            },
+            set(target, prop, value) {
+                if (typeof prop === 'string') {
+                    const inst = currentStepHostInstance();
+                    if (inst) { inst.env[prop] = value === undefined ? undefined : String(value); return true; }
+                }
+                return Reflect.set(target, prop, value, target);
+            },
+            deleteProperty(target, prop) {
+                if (typeof prop === 'string') {
+                    const inst = currentStepHostInstance();
+                    if (inst) { delete inst.env[prop]; return true; }
+                }
+                return Reflect.deleteProperty(target, prop);
+            },
+        });
+        Object.defineProperty(process, 'env', { value: proxy, configurable: true, writable: true, enumerable: true });
+    }
+
+    Bun.plugin({
+        name: 'rs-plan-step-host',
+        setup(build) {
+            build.onLoad({ filter: SCRIPT_FN_LOAD_FILTER }, args => {
+                const [file] = args.path.split('?') as [string, string];
+                return { contents: hostedCallableSource(readFileSync(file, 'utf8'), dirname(file)), loader: 'js' };
+            });
+            build.onLoad({ filter: BOT_LOAD_FILTER }, args => {
+                const id = new URLSearchParams(args.path.split('?')[1]).get(BOT_Q)!;
+                return { contents: botWrapper(id), loader: 'js' };
+            });
+        },
+    });
+
+    for (const level of ['log', 'info', 'warn', 'error'] as const) {
+        const original = RAW_CONSOLE[level];
+        console[level] = (...a: unknown[]) => {
+            const hosted = currentHostedScope();
+            if (hosted) hosted.log(fmtStep(a));
+            else original(...a);
+        };
+    }
+    const origExit = process.exit.bind(process);
+    process.exit = ((code?: number) => {
+        const hosted = currentHostedScope();
+        return hosted ? hosted.exit(code) : origExit(code);
+    }) as typeof process.exit;
+
+    return registry;
+}
+
+export async function runStepInProcess(opts: {
+    account: string;
+    step: Step;
+    open: typeof openBot;
+    out?: (line: string) => void;
+    cancel?: AbortSignal;
+    root?: string;
+}): Promise<{ code: number; result: string; output: string }> {
+    const root = opts.root ?? ROOT;
+    const registry = installStepHost();
+    const out = opts.out ?? ((line: string) => RAW_CONSOLE.log(line));
+    const env: Record<string, string | undefined> = { ...stripSensitiveEnv(process.env), ...opts.step.env };
+    const id = `${opts.account}-step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const scriptAbs = resolve(root, opts.step.script);
+    const lines: string[] = [];
+
+    let resolveDone!: (code: number) => void;
+    const done = new Promise<number>(r => { resolveDone = r; });
+    let finished = false;
+    let emittingOut = false;
+    const never = new Promise<never>(() => {});
+    const execLog = (level: 'log' | 'warn' | 'error', a: unknown[]) => inst.console[level](...a);
+    const execution = workerExecution(execLog);
+
+    const inst: StepHostInstance & { __execLog: typeof execLog } = {
+        id,
+        name: opts.account,
+        argv: [process.argv[0]!, scriptAbs, opts.account, ...opts.step.args],
+        env,
+        __execLog: execLog,
+        console: {
+            log: (...a) => inst.log(fmtStep(a)),
+            info: (...a) => inst.log(fmtStep(a)),
+            warn: (...a) => inst.log(fmtStep(a)),
+            error: (...a) => inst.log(fmtStep(a)),
+        },
+        log(line) {
+            if (emittingOut) {
+                RAW_CONSOLE.log(line);
+                return;
+            }
+            emittingOut = true;
+            try {
+                for (const l of line.split(/\r?\n/)) {
+                    if (l.startsWith('RESULT ')) inst.result = l;
+                    lines.push(l);
+                    out(l);
+                }
+            } finally {
+                emittingOut = false;
+            }
+        },
+        exit(code = 0) {
+            inst.execution.stop(new Error(`worker exited ${code}`));
+            if (!finished) {
+                finished = true;
+                const pending = [...inst.openings];
+                if (inst.sessions.length || pending.length) {
+                    void inst.execution.cleanup(async () => {
+                        await Promise.allSettled(pending);
+                        return settle(inst.sessions, code === 0 && !pending.length, `script exit ${code}`, { log: l => inst.log(l) });
+                    }).then(
+                        ok => resolveDone(code || (ok ? 0 : 1)),
+                        e => { inst.log(`WARN exit cleanup failed: ${fmtStep([e])}`); resolveDone(code || 1); },
+                    );
+                } else {
+                    resolveDone(code);
+                }
+            }
+            throw new StepHostExit(code);
+        },
+        async openBot(botName, o) {
+            if (finished || inst.execution.signal.aborted || executionContext.getStore()?.signal.aborted) return never;
+            const runOpen = async () => {
+                const s = await opts.open(botName, {
+                    record: { script: scriptAbs, argv: inst.argv.slice(2), env: inst.env },
+                    ...hostedOpenOptions(l => inst.log(l), (sess, detail) => inst.finish([sess], false, detail), o),
+                });
+                if (finished || inst.execution.signal.aborted) {
+                    await inst.execution.cleanup(() => settle([s], false, 'session opened after worker stopped', { log: l => inst.log(l) }));
+                    throw inst.execution.signal.reason ?? new Error('worker stopped during open');
+                }
+                inst.execution.bind(s);
+                inst.sessions.push(s);
+                return s;
+            };
+            const opening = executionContext.getStore()?.log === execLog ? runOpen() : inst.execution.run(runOpen);
+            inst.openings.add(opening);
+            try { return await opening; } finally { inst.openings.delete(opening); }
+        },
+        async finish(sessions, ok, detail) {
+            if (finished) return never;
+            finished = true;
+            const pending = [...inst.openings];
+            inst.execution.stop(new Error(`worker finished: ${detail}`));
+            const final = await inst.execution.cleanup(async () => {
+                await Promise.allSettled(pending);
+                return settle([...new Set([...sessions, ...inst.sessions])], ok && !pending.length, detail, { log: l => inst.log(l) });
+            }).catch(e => { inst.log(`WARN settle failed: ${fmtStep([e])}`); return false; });
+            resolveDone(final ? 0 : 1);
+            return never;
+        },
+        sessions: [],
+        result: '',
+        done,
+        execution,
+        openings: new Set(),
+    };
+    bindHostedScope(execLog, inst);
+
+    const onCancel = () => {
+        void inst.finish(inst.sessions, false, typeof opts.cancel?.reason === 'string' && opts.cancel.reason ? opts.cancel.reason : 'graceful abort');
+    };
+    if (opts.cancel) {
+        if (opts.cancel.aborted) onCancel();
+        else opts.cancel.addEventListener('abort', onCancel, { once: true });
+    }
+
+    const accountKey = opts.account.toLowerCase();
+    openHooks.set(accountKey, (name, o) => inst.openBot(name, o));
+    registry.set(inst.id, inst);
+
+    try {
+        const url = `${scriptAbs.replace(/\\/g, '/')}?${SCRIPT_FN_Q}=1`;
+        void import(url)
+            .then(mod => (mod as { __runHost: (host: StepHostInstance) => Promise<void> }).__runHost(inst))
+            .then(
+                () => {
+                    if (finished) return;
+                    if (/^RESULT ok(?: |$)/.test(inst.result)) {
+                        finished = true;
+                        resolveDone(0);
+                    } else if (/^RESULT fail(?: |$)/.test(inst.result)) {
+                        finished = true;
+                        resolveDone(1);
+                    } else {
+                        void inst.finish(inst.sessions, false, 'script ended without finish');
+                    }
+                },
+                async e => {
+                    if (e instanceof StepHostExit) return;
+                    inst.log(`ERROR script threw: ${fmtStep([e])}`);
+                    await inst.finish(inst.sessions, false, `script threw: ${String(e).slice(0, 200)}`);
+                },
+            );
+        const code = await inst.done;
+        const output = lines.join('\n');
+        const result = inst.result || lastResult(output);
+        return { code, result, output };
+    } finally {
+        if (opts.cancel) opts.cancel.removeEventListener('abort', onCancel);
+        openHooks.delete(accountKey);
+        finishHooks.delete(accountKey);
+        registry.delete(inst.id);
+        inst.sessions.length = 0;
+        inst.openings.clear();
+        inst.argv.length = 0;
+        inst.env = {};
+    }
+}
+
+async function waitForJournalIfNeeded(s: Session, maxTicks: number): Promise<void> {
     const ready = () => (questFlags((s as { client?: unknown }).client) ?? []).some(q => q.state !== 'unknown');
     if (ready()) return;
     await new Promise<void>(done => {
         let n = 0;
-        const off = s.onTick(() => {
-            if (ready() || ++n >= maxTicks) { off(); done(); }
+        let resolved = false;
+        let off: () => void = () => {};
+        const finishWait = () => {
+            if (resolved) return;
+            resolved = true;
+            try { off(); } catch { /* ignore */ }
+            done();
+        };
+        off = s.onTick(() => {
+            if (ready() || ++n >= maxTicks) finishWait();
         });
+        void s.ended?.then(finishWait, finishWait);
     });
 }
 
-export async function run(ctx: RunnerContext): Promise<void> {
-    const row = flag(process.argv, '--row');
+const isQuestStep = (step: Step) =>
+    step.script === 'scripts/aio-quester.ts' || /^scripts\/generated\/(?:quest-|dwarfcannon\.ts|waterfall\.ts)/.test(step.script);
+
+export interface PlanRowRunOptions {
+    row?: string;
+    session?: Session | null;
+    onLine?: (line: string) => void;
+}
+
+export interface PlanRowRunResult {
+    session: Session | null;
+    usedQuest: boolean;
+}
+
+export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Promise<PlanRowRunResult> {
+    const row = opts.row ?? flag(process.argv, '--row');
     if (!row) throw new Error('plan-row-live.ts needs --row <planner row id>');
     const stage = planStageForRow(row);
     const info = stage ? planRowInfo(stage.id) : undefined;
     if (!stage || !info) throw new Error(`PLAN_ROW_UNKNOWN ${row}: not a row of the planner's optimized order`);
     if ('gap' in info.spec) throw new Error(`PLAN_ROW_GAP ${stage.id}: ${info.spec.gap}`);
 
+    const emit = opts.onLine ?? ((line: string) => RAW_CONSOLE.log(line));
     const statusPath = statusFileFor(ctx.account);
     const view = (): AccountView | null => {
         if (!existsSync(statusPath)) return null;
@@ -181,35 +699,87 @@ export async function run(ctx: RunnerContext): Promise<void> {
     const abortIfFlagged = () => {
         if (existsSync(ABORT_FLAG)) throw new Error(`LIVE_ANOMALY_ABORT: ${readFileSync(ABORT_FLAG, 'utf8').trim() || 'graceful abort flag present'}`);
     };
+
+    let activeSession: Session | null = opts.session ?? null;
+    let activeEnded = false;
+    let usedQuest = false;
+    const watchSessionEnd = (s: Session) => {
+        void s.ended?.then(() => {
+            if (activeSession === s) activeEnded = true;
+        }, () => {
+            if (activeSession === s) activeEnded = true;
+        });
+    };
+    if (activeSession) watchSessionEnd(activeSession);
+
+    const accountKey = ctx.account.toLowerCase();
     const runOnce = async (text: string): Promise<string> => {
         abortIfFlagged();
-        const st = parseStep(text);
+        const step = await resolveInProcessStep(text, stage.needsAlt ? ctx.alt : undefined);
+        if (isQuestStep(step)) usedQuest = true;
         const watch = abortWatch(ABORT_FLAG, stopFilesFor(ctx.account), `plan-row-live: graceful abort during ${stage.id}`);
+        let borrowed: BorrowedSessionHandle | null = null;
+        const callRealOpenBot = async (name: string, openOpts?: OpenBotOptions): Promise<Session> => {
+            const key = name.toLowerCase();
+            const hook = openHooks.get(key);
+            if (hook) openHooks.delete(key);
+            try {
+                return await ctx.openBot(name, openOpts);
+            } finally {
+                if (hook && !openHooks.has(key)) openHooks.set(key, hook);
+            }
+        };
         try {
-            return await runDirectChild([st.script, ctx.account, ...st.args], { ...process.env, ...st.env });
+            const pooledOpen: typeof openBot = async (name, openOpts) => {
+                if (name.toLowerCase() !== accountKey) return callRealOpenBot(name, openOpts);
+                if (!activeSession || activeEnded) {
+                    activeEnded = false;
+                    activeSession = await callRealOpenBot(name, openOpts);
+                    watchSessionEnd(activeSession);
+                }
+                borrowed = borrowSession(activeSession);
+                return borrowed.session;
+            };
+            const res = await runStepInProcess({
+                account: ctx.account,
+                step,
+                open: pooledOpen,
+                out: emit,
+            });
+            if (borrowed && (borrowed as BorrowedSessionHandle).realEnded()) {
+                activeEnded = true;
+            }
+            return res.result;
         } finally {
-            if (watch.end()) console.log(`PLAN_ROW_ABORT ${JSON.stringify({ stage: stage.id, step: text })}`);
+            (borrowed as BorrowedSessionHandle | null)?.cleanup();
+            if (watch.end()) emit(`PLAN_ROW_ABORT ${JSON.stringify({ stage: stage.id, step: text })}`);
         }
     };
+
     const runStep = async (text: string, step: RowStep | null = null) => {
         let result = await runOnce(text);
         // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).
         for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; wait = shouldWaitOffline(result, ++reruns)) {
             abortIfFlagged();
-            console.log(`PLAN_ROW_WAIT_OFFLINE ${JSON.stringify({ stage: stage.id, step: text, ticks: wait, rerun: reruns + 1 })}`);
+            if (activeSession && !activeEnded) {
+                await ctx.settle([activeSession], true, `wait-offline logout (${stage.id})`).catch(() => {});
+                activeSession = null;
+                activeEnded = false;
+            }
+            emit(`PLAN_ROW_WAIT_OFFLINE ${JSON.stringify({ stage: stage.id, step: text, ticks: wait, rerun: reruns + 1 })}`);
             await sleepOffline(wait * WORLD_TICK_MS, () => existsSync(ABORT_FLAG));
             result = await runOnce(text);
         }
         abortIfFlagged();
-        console.log(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
+        emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
         if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
     };
 
-    console.log(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
+    emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
     const farm = coinFarmStep(info.coinCost, view());
     if (farm && 'error' in farm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${farm.error}`);
     if (farm) {
-        console.log(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: info.coinCost, short: farm.short, step: farm.text })}`);
+        emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: info.coinCost, short: farm.short, step: farm.text })}`);
         await runStep(farm.text);
     }
     let ran = 0, skipped = 0;
@@ -217,16 +787,22 @@ export async function run(ctx: RunnerContext): Promise<void> {
         const d = stepDecision(step, view());
         if (!d.run) {
             skipped++;
-            console.log(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: d.why })}`);
+            emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: d.why })}`);
             continue;
         }
         ran++;
         await runStep(step.text, step);
     }
-    console.log(`PLAN_ROW_DONE ${JSON.stringify({ stage: stage.id, ran, skipped })}`);
-    // One login reads the state for the receipt; run-module.ts settles it.
-    const s = await ctx.openBot(ctx.account);
-    await waitForJournal(s, 25);
+    emit(`PLAN_ROW_DONE ${JSON.stringify({ stage: stage.id, ran, skipped })}`);
+    // Reuse the active session from the final worker to emit STAGE_STATE right before logout; only open a fresh
+    // session if every step in the row was skipped and no carried session exists yet.
+    if (!activeSession || activeEnded) {
+        activeEnded = false;
+        activeSession = await ctx.openBot(ctx.account);
+        watchSessionEnd(activeSession);
+    }
+    await waitForJournalIfNeeded(activeSession, 25);
+    return { session: activeSession, usedQuest };
 }
 
 export default run;

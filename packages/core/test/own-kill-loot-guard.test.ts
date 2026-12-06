@@ -1,0 +1,202 @@
+import { describe, expect, test } from 'bun:test';
+import {
+    EXPLICIT_GROUND_SPAWNS,
+    attachOwnKillLootGuard,
+    canFitGroundItem,
+    createOwnKillLootGuard,
+    isAllowlistedGroundSpawn,
+    ownKillLootGuardOf,
+    pickupSafeGroundItem,
+} from '../src/loot';
+
+function makeMockSession(initialState: any) {
+    let tick = initialState.tick ?? 100;
+    const tickListeners = new Set<() => void>();
+    const executed: any[] = [];
+    let endResolve!: (v: { reason: string }) => void;
+    const ended = new Promise<{ reason: string }>(r => { endResolve = r; });
+
+    const client: any = {
+        executeBotAction(action: unknown) {
+            executed.push(action);
+            return { success: true, phase: 'dispatch' };
+        },
+    };
+    const session: any = {
+        name: initialState.player?.name ?? 'IrnBru',
+        tick: () => tick,
+        sdk: { getState: () => ({ ...initialState, tick }) },
+        onTick: (cb: () => void) => {
+            tickListeners.add(cb);
+            return () => tickListeners.delete(cb);
+        },
+        direct: (action: unknown) => Promise.resolve(client.executeBotAction(action)),
+        client,
+        ended,
+        stepTick: (nextTick?: number) => {
+            tick = nextTick ?? tick + 1;
+            for (const cb of [...tickListeners]) cb();
+        },
+        endSession: (reason = 'logged-out') => endResolve({ reason }),
+        executed,
+    };
+    return session;
+}
+
+describe('OwnKillLootGuard in core loot', () => {
+    test('blocks other-player drops and pre-existing piles while allowing uncontested own kills and self-tiles', () => {
+        const guard = createOwnKillLootGuard();
+        const stBefore: any = {
+            player: { name: 'IrnBru', worldX: 3000, worldZ: 3200, level: 0, combat: { targetType: 'none', targetIndex: -1 } },
+            nearbyPlayers: [{ name: 'OtherBot', combatTargetType: 'npc', combatTargetIndex: 22 }],
+            nearbyNpcs: [
+                { index: 11, id: 2, tileX: 3002, tileZ: 3202, size: 1, hp: 5 },
+                { index: 22, id: 2, tileX: 3008, tileZ: 3208, size: 1, hp: 5 },
+            ],
+            groundItems: [{ id: 526, x: 3005, z: 3205, reachable: true, distance: 5 }],
+        };
+        guard.observe(stBefore, 100);
+        // Pre-existing pile is not own-kill
+        expect(guard.canLoot(stBefore, { id: 526, x: 3005, z: 3205 }, 101)).toBe(false);
+
+        // Engage NPC 11, then NPC 11 dies -> drop at 3002,3202 is allowed
+        guard.noteAttacked(stBefore, stBefore.nearbyNpcs[0], 101);
+        const stKilled: any = {
+            ...stBefore,
+            nearbyNpcs: [
+                { index: 11, id: 2, tileX: 3002, tileZ: 3202, size: 1, hp: 0 },
+                { index: 22, id: 2, tileX: 3008, tileZ: 3208, size: 1, hp: 0 },
+            ],
+            groundItems: [
+                ...stBefore.groundItems,
+                { id: 526, x: 3002, z: 3202, reachable: true, distance: 2 },
+                { id: 526, x: 3008, z: 3208, reachable: true, distance: 8 },
+            ],
+        };
+        guard.observe(stKilled, 102);
+        expect(guard.canLoot(stKilled, { id: 526, x: 3002, z: 3202 }, 103)).toBe(true);
+        expect(guard.canLoot(stKilled, { id: 526, x: 3008, z: 3208 }, 103)).toBe(false);
+
+        // Self-created tile (drop / fire ashes) is allowed on exact tile & level
+        guard.recordSelfTile(3010, 3210, 0, 103, 592);
+        expect(guard.canLoot(stKilled, { id: 592, x: 3010, z: 3210 }, 104)).toBe(true);
+        expect(guard.canLoot(stKilled, { id: 592, x: 3011, z: 3210 }, 104)).toBe(false);
+    });
+
+    test('allowlists .jm2 static ground spawns and EXPLICIT_GROUND_SPAWNS by level and radius', () => {
+        // Explicit Varrock thread spawn and monastery monk top (level 1 only)
+        expect(isAllowlistedGroundSpawn({ id: 1734, x: 3286, z: 3491 }, 0)).toBe(true);
+        expect(isAllowlistedGroundSpawn({ id: 1734, x: 3200, z: 3200 }, 0)).toBe(false);
+        expect(isAllowlistedGroundSpawn({ id: 544, x: 3059, z: 3487 }, 1)).toBe(true);
+        expect(isAllowlistedGroundSpawn({ id: 544, x: 3059, z: 3487 }, 0)).toBe(false);
+        // .jm2 static spawn (Restless Ghost skull 553 at 3120,9567, level 0 in m48_149.jm2)
+        expect(isAllowlistedGroundSpawn({ id: 553, x: 3120, z: 9567 }, 0)).toBe(true);
+        // Player-private obj_add entries (Demon Slayer key 3, Druidspirit mirror)
+        expect(EXPLICIT_GROUND_SPAWNS.some(e => e.id === 2401 && e.playerPrivate)).toBe(true);
+        expect(isAllowlistedGroundSpawn({ id: 2401, x: 3225, z: 9897 }, 0)).toBe(true);
+        expect(isAllowlistedGroundSpawn({ id: 2966, x: 3437, z: 3337 }, 0)).toBe(true);
+
+        const fullInv = Array.from({ length: 28 }, (_, slot) => ({ slot, id: 314, count: 10 }));
+        expect(canFitGroundItem({ inventory: fullInv }, { id: 1931, count: 1 }, false)).toBe(false);
+        expect(canFitGroundItem({ inventory: fullInv }, { id: 314, count: 10 }, true)).toBe(true);
+    });
+
+    test('tracks own fired ammo and rejects contested or pre-existing ammo piles', () => {
+        const guard = createOwnKillLootGuard();
+        const st: any = {
+            player: { name: 'IrnBru', worldX: 3000, worldZ: 3200, level: 0, combat: { targetType: 'npc', targetIndex: 5 } },
+            equipment: [{ slot: 13, id: 882, count: 50 }],
+            nearbyPlayers: [],
+            nearbyNpcs: [{ index: 5, id: 41, tileX: 3004, tileZ: 3200, size: 1, hp: 3 }],
+            groundItems: [{ id: 882, x: 3004, z: 3200, count: 2, reachable: true }],
+        };
+        guard.observe(st, 200);
+        // Existing count is 2 -> blocked until our shot increases pile count
+        expect(guard.canLoot(st, { id: 882, x: 3004, z: 3200 }, 201)).toBe(false);
+
+        st.groundItems = [{ id: 882, x: 3004, z: 3200, count: 3, reachable: true }];
+        expect(guard.canLoot(st, { id: 882, x: 3004, z: 3200 }, 202)).toBe(true);
+
+        // If another player contests the NPC, fired ammo on that NPC is cleared
+        st.nearbyPlayers = [{ name: 'Other', combatTargetType: 'npc', combatTargetIndex: 5 }];
+        guard.observe(st, 203);
+        expect(guard.canLoot(st, { id: 882, x: 3004, z: 3200 }, 204)).toBe(false);
+    });
+
+    test('attachOwnKillLootGuard blocks non-own-kill pickups at session executeBotAction boundary and allows own kills & spawns', async () => {
+        const blockedLogs: string[] = [];
+        const st: any = {
+            tick: 10,
+            player: { name: 'IrnBru', worldX: 3200, worldZ: 3200, level: 0, combat: { targetType: 'none', targetIndex: -1 } },
+            inventory: [{ slot: 0, id: 590, count: 1 }, { slot: 1, id: 1511, count: 1 }],
+            equipment: [],
+            nearbyPlayers: [{ name: 'Stranger', combatTargetType: 'npc', combatTargetIndex: 9 }],
+            nearbyNpcs: [
+                { index: 7, id: 708, tileX: 3201, tileZ: 3200, size: 1, hp: 8 },
+                { index: 9, id: 708, tileX: 3205, tileZ: 3205, size: 1, hp: 0 },
+            ],
+            groundItems: [
+                { id: 1470, x: 3205, z: 3205, count: 1, reachable: true },
+                { id: 1734, x: 3286, z: 3491, count: 1, reachable: true },
+            ],
+        };
+        const sess = makeMockSession(st);
+        const handle = attachOwnKillLootGuard(sess, { log: l => blockedLogs.push(l) });
+        expect(ownKillLootGuardOf(sess)).toBe(handle.guard);
+
+        // Stranger's drop at 3205,3205 is blocked
+        const blockedRes: any = await sess.direct({ type: 'pickupItem', x: 3205, z: 3205, itemId: 1470, reason: 'SDK' });
+        expect(blockedRes.success).toBe(false);
+        expect(blockedRes.reason).toBe('own_kill_loot_guard');
+        expect(blockedLogs).toHaveLength(1);
+        expect(blockedLogs[0]).toContain('OWN_KILL_LOOT_BLOCKED');
+
+        // Death recovery is never blocked
+        const recoveryRes: any = await sess.direct({ type: 'pickupItem', x: 3205, z: 3205, itemId: 1470, reason: 'death-recovery' });
+        expect(recoveryRes.success).toBe(true);
+
+        // Verified explicit/.jm2 spawn is allowed
+        const spawnRes: any = await sess.direct({ type: 'pickupItem', x: 3286, z: 3491, itemId: 1734, reason: 'SDK' });
+        expect(spawnRes.success).toBe(true);
+
+        // Attack NPC 7 -> kill NPC 7 -> own-kill drop at 3201,3200 is allowed
+        await sess.direct({ type: 'interactNpc', npcIndex: 7, optionIndex: 2, reason: 'SDK' });
+        st.nearbyNpcs[0].hp = 0;
+        st.groundItems.push({ id: 1472, x: 3201, z: 3200, count: 1, reachable: true });
+        sess.stepTick(11);
+        const ownRes: any = await sess.direct({ type: 'pickupItem', x: 3201, z: 3200, itemId: 1472, reason: 'SDK' });
+        expect(ownRes.success).toBe(true);
+
+        // Stop restores executeBotAction and unregisters session guard
+        handle.stop();
+        expect(ownKillLootGuardOf(sess)).toBeUndefined();
+        const afterStop: any = await sess.direct({ type: 'pickupItem', x: 3205, z: 3205, itemId: 1470, reason: 'SDK' });
+        expect(afterStop.success).toBe(true);
+    });
+
+    test('pickupSafeGroundItem picks up verified loot when present', async () => {
+        const guard = createOwnKillLootGuard();
+        guard.recordKillAt(3201, 3200, 1, 0, 50, 7, 708);
+        const actions: any[] = [];
+        let invCount = 0;
+        const q = {
+            T: () => 52,
+            st: () => ({
+                player: { worldX: 3200, worldZ: 3200, level: 0 },
+                inventory: [],
+                groundItems: [{ id: 1470, x: 3201, z: 3200, distance: 1, reachable: true }],
+            }),
+            cnt: () => invCount,
+            s: {
+                direct: async (a: any) => {
+                    actions.push(a);
+                    invCount = 1;
+                    return { success: true };
+                },
+            },
+        };
+        const ok = await pickupSafeGroundItem(q, guard, [1470], { timeoutTicks: 2 });
+        expect(ok).toBe(true);
+        expect(actions).toHaveLength(1);
+    });
+});
