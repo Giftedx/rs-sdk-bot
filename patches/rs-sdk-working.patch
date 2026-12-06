@@ -201,7 +201,7 @@ index 6a52ee1..41b8b5a 100644
  if (Environment.db.backend === 'sqlite') {
      // rs-sdk: Bun has no node:sqlite — pick the dialect for the active runtime.
 diff --git a/server/engine/src/engine/GameMap.ts b/server/engine/src/engine/GameMap.ts
-index 4e241b7..e109467 100644
+index 4e241b7..8879943 100644
 --- a/server/engine/src/engine/GameMap.ts
 +++ b/server/engine/src/engine/GameMap.ts
 @@ -2,7 +2,7 @@ import fs from 'fs';
@@ -213,7 +213,7 @@ index 4e241b7..e109467 100644
  
  import LocType from '#/cache/config/LocType.js';
  import NpcType from '#/cache/config/NpcType.js';
-@@ -48,6 +48,10 @@ export default class GameMap {
+@@ -48,6 +48,20 @@ export default class GameMap {
          this.freemap = new Set();
      }
  
@@ -221,16 +221,29 @@ index 4e241b7..e109467 100644
 +    private static cachedFreeCsv: string[] | null = null;
 +    private static cachedMapZip: { entries: Record<string, Uint8Array>; maps: Array<[number, number]> } | null = null;
 +
++    trackDirtyZones: boolean = false;
++    private readonly dirtyZones: Set<Zone> = new Set();
++    private staticNpcTemplates: Array<{ level: number; x: number; z: number; size: number; id: number; blockwalk: number }> | null = null;
++
++    markZoneDirty(zone: Zone): void {
++        if (this.trackDirtyZones) {
++            this.dirtyZones.add(zone);
++        }
++    }
++
      init(): void {
          if (!fs.existsSync(`${Environment.build.srcDir}/maps`)) {
              return;
-@@ -55,27 +59,51 @@ export default class GameMap {
+@@ -55,27 +69,54 @@ export default class GameMap {
  
          printDebug('Loading game map');
  
 -        if (fs.existsSync(`${Environment.build.srcDir}/maps/multiway.csv`)) {
 -            this.loadCsvMap(this.multimap, fs.readFileSync(`${Environment.build.srcDir}/maps/multiway.csv`, 'ascii').split(/\r?\n/));
 +        const warmCache = Boolean(process.env.PRACTICE_SAVE_PORT);
++        if (warmCache) {
++            this.staticNpcTemplates = [];
++        }
 +        const multiPath = `${Environment.build.srcDir}/maps/multiway.csv`;
 +        if (GameMap.cachedMultiCsv !== null) {
 +            this.loadCsvMap(this.multimap, GameMap.cachedMultiCsv);
@@ -287,7 +300,52 @@ index 4e241b7..e109467 100644
                  this.loadGround(lands, new Packet(mapEntries[`m${mx}_${mz}`]), mapsquareX, mapsquareZ);
                  this.loadLocations(lands, new Packet(mapEntries[`l${mx}_${mz}`]), mapsquareX, mapsquareZ);
              }
-@@ -112,6 +140,10 @@ export default class GameMap {
+@@ -90,15 +131,43 @@ export default class GameMap {
+                 this.loadNpcs(Packet.load(`${path}n${mx}_${mz}`), mapsquareX, mapsquareZ);
+                 this.loadObjs(Packet.load(`${path}o${mx}_${mz}`), mapsquareX, mapsquareZ);
+                 // collision
+-                const lands: Int8Array = new Int8Array(GameMap.MAPSQUARE); // 4 * 64 * 64 size is guaranteed for lands
++                lands.fill(0);
+                 this.loadGround(lands, Packet.load(`${path}m${mx}_${mz}`), mapsquareX, mapsquareZ);
+                 this.loadLocations(lands, Packet.load(`${path}l${mx}_${mz}`), mapsquareX, mapsquareZ);
+             }
+         }
+ 
++        if (warmCache) {
++            rsmod.collisionFlags.freezeBaseline();
++            this.dirtyZones.clear();
++            this.trackDirtyZones = true;
++        }
++
+         printDebug(`${World.getTotalNpcs()}/${Environment.runtime.maxNpcs} static NPCs added`);
+     }
+ 
++    fastReset(): boolean {
++        const templates = this.staticNpcTemplates;
++        if (!templates || !rsmod.collisionFlags.restoreBaseline()) {
++            return false;
++        }
++        this.trackDirtyZones = false;
++        try {
++            for (const zone of this.dirtyZones) {
++                zone.restoreBaseline();
++            }
++            this.dirtyZones.clear();
++            for (let i = 0; i < templates.length; i++) {
++                const t = templates[i];
++                const npc: Npc = new Npc(t.level, t.x, t.z, t.size, t.size, EntityLifeCycle.RESPAWN, World.getNextNid(), t.id, t.blockwalk);
++                World.addNpc(npc, -1);
++            }
++        } finally {
++            this.trackDirtyZones = true;
++        }
++        return true;
++    }
++
+     isMulti(coord: number): boolean {
+         const pos: CoordGrid = CoordGrid.unpackCoord(coord);
+         return this.multimap.has(ZoneMap.zoneIndex(pos.x, pos.z, pos.level));
+@@ -112,6 +181,10 @@ export default class GameMap {
          return this.zonemap.zone(x, z, level);
      }
  
@@ -298,7 +356,17 @@ index 4e241b7..e109467 100644
      getZoneIndex(zoneIndex: number): Zone {
          return this.zonemap.zoneByIndex(zoneIndex);
      }
-@@ -416,6 +448,14 @@ export function changePlayerOccCollision(size: number, x: number, z: number, lev
+@@ -151,6 +224,9 @@ export default class GameMap {
+                 }
+                 if ((npcType.members && this.members) || !npcType.members) {
+                     const size: number = npcType.size;
++                    if (this.staticNpcTemplates !== null) {
++                        this.staticNpcTemplates.push({ level, x: absoluteX, z: absoluteZ, size, id: npcType.id, blockwalk: npcType.blockwalk });
++                    }
+                     const npc: Npc = new Npc(level, absoluteX, absoluteZ, size, size, EntityLifeCycle.RESPAWN, World.getNextNid(), npcType.id, npcType.blockwalk);
+                     World.addNpc(npc, -1);
+                 }
+@@ -416,6 +492,14 @@ export function changePlayerOccCollision(size: number, x: number, z: number, lev
      rsmod.changePlayerOcc(x, z, level, size, add);
  }
  
@@ -313,7 +381,7 @@ index 4e241b7..e109467 100644
  /**
   * Change collision at a specified Position for roofs.
   * @param x The x pos.
-@@ -459,7 +499,7 @@ export function canTravel(level: number, x: number, z: number, offsetX: number,
+@@ -459,7 +543,7 @@ export function canTravel(level: number, x: number, z: number, offsetX: number,
      if (!Environment.node.members && !World.gameMap.isFreeToPlay(x + offsetX, z + offsetZ)) {
          return false;
      }
@@ -335,7 +403,7 @@ index 2895713..0614e00 100644
  
      constructor(type: number, capacity: number, stackType = Inventory.NORMAL_STACK) {
 diff --git a/server/engine/src/engine/World.ts b/server/engine/src/engine/World.ts
-index 4cc0110..f0255b5 100644
+index 4cc0110..2ad30e7 100644
 --- a/server/engine/src/engine/World.ts
 +++ b/server/engine/src/engine/World.ts
 @@ -39,6 +39,7 @@ import WordEnc from '#/cache/wordenc/WordEnc.js';
@@ -479,7 +547,7 @@ index 4cc0110..f0255b5 100644
          } catch (err) {
              if (err instanceof Error) {
                  printError('eep eep cabbage! An unhandled error occurred during the cycle: ' + err.message);
-@@ -660,17 +761,33 @@ class World {
+@@ -660,16 +761,13 @@ class World {
  
          // - npc hunt players if not busy
          if (this.getTotalPlayers() > 0) {
@@ -492,37 +560,18 @@ index 4cc0110..f0255b5 100644
 -
 -                        if (hunt && hunt.type === HuntModeType.PLAYER) {
 -                            npc.huntAll(hunt);
-+            const huntCache = this.npcs.prepareActiveCache();
-+            const v = this.npcs.getActiveVersion();
-+            const cachedIds = this.npcs.getActiveIds();
-+            for (let i = 0; i < huntCache.length; i++) {
-+                const npc = huntCache[i];
-+                if (npc.isActive && npc.huntMode !== -1 && rsbuf.getNpcObservers(npc.nid) > 0) {
+-                        }
++            const observed = rsbuf.getObservedNpcIds();
++            for (let i = 0; i < observed.length; i++) {
++                const npc = this.npcs.get(observed[i]);
++                if (npc && npc.isActive && npc.huntMode !== -1 && rsbuf.getNpcObservers(npc.nid) > 0) {
 +                    const hunt = HuntType.get(npc.huntMode);
 +                    if (hunt && hunt.type === HuntModeType.PLAYER) {
 +                        npc.huntAll(hunt);
-+                    }
-+                }
-+                if (this.npcs.getActiveVersion() !== v) {
-+                    const ids = this.npcs.getSlotIds();
-+                    for (let id = cachedIds[i] + 1; id < ids.length; id++) {
-+                        const index = ids[id];
-+                        if (index === -1) {
-+                            continue;
-+                        }
-+                        const remaining = this.npcs[index];
-+                        if (remaining && remaining.isActive && remaining.huntMode !== -1 && rsbuf.getNpcObservers(remaining.nid) > 0) {
-+                            const hunt = HuntType.get(remaining.huntMode);
-+                            if (hunt && hunt.type === HuntModeType.PLAYER) {
-+                                remaining.huntAll(hunt);
-+                            }
-                         }
                      }
-+                    break;
                  }
              }
-         }
-@@ -748,12 +865,50 @@ class World {
+@@ -748,12 +846,50 @@ class World {
      // - modes
      private processNpcs(): void {
          const start: number = Date.now();
@@ -579,7 +628,7 @@ index 4cc0110..f0255b5 100644
              }
          }
          this.cycleStats[WorldStat.NPC] = Date.now() - start;
-@@ -1284,7 +1439,37 @@ class World {
+@@ -1284,7 +1420,37 @@ class World {
              );
          }
  
@@ -618,7 +667,7 @@ index 4cc0110..f0255b5 100644
              // facing (reorientEntity/reorient) runs in Npc.turn(), not here.
              rsbuf.computeNpc(
                  npc.x,
-@@ -1399,46 +1584,98 @@ class World {
+@@ -1399,46 +1565,98 @@ class World {
          }
  
          // - reset npcs
@@ -729,7 +778,7 @@ index 4cc0110..f0255b5 100644
          }
  
          rsbuf.cleanup();
-@@ -2339,6 +2576,13 @@ class World {
+@@ -2339,6 +2557,13 @@ class World {
                      player.teleport(3221, 3219, 0);
                  }
  
@@ -869,7 +918,7 @@ index c4b3935..797c826 100644
                  // todo: move out of model
                  if (success && message.category === ClientGameProtCategory.USER_EVENT) {
 diff --git a/server/engine/src/engine/entity/Npc.ts b/server/engine/src/engine/entity/Npc.ts
-index b115cfc..1026d03 100644
+index b115cfc..779b16f 100644
 --- a/server/engine/src/engine/entity/Npc.ts
 +++ b/server/engine/src/engine/entity/Npc.ts
 @@ -35,6 +35,7 @@ import ScriptRunner from '#/engine/script/ScriptRunner.js';
@@ -966,7 +1015,68 @@ index b115cfc..1026d03 100644
  
      constructor(level: number, x: number, z: number, width: number, length: number, lifecycle: EntityLifeCycle, nid: number, type: number, blockWalk: BlockWalk) {
          super(level, x, z, width, length, lifecycle, blockWalk, MoveStrategy.NAIVE, NpcInfoProt.FACE_COORD, NpcInfoProt.FACE_ENTITY);
-@@ -170,7 +250,9 @@ export default class Npc extends PathingEntity {
+@@ -107,6 +187,60 @@ export default class Npc extends PathingEntity {
+     // ---
+ 
+     turn(): void {
++        // Fast-path for stationary/idle NPCs (active, undelayed, no script/hunt/timer/queue/target/waypoints).
++        // Preserves exact lifecycleTick decrement, regenClock, Math.random() draw order, and stuckCounter behavior.
++        if (
++            this.isActive &&
++            !this.delayed &&
++            this.activeScript === null &&
++            this.lifecycleTick < 0 &&
++            this.huntMode === -1 &&
++            this.huntTarget === null &&
++            this.timerInterval <= 0 &&
++            this.queue.isEmpty() &&
++            this.target === null &&
++            this.faceEntity === -1 &&
++            this.targetX === -1 &&
++            this.waypointIndex === -1 &&
++            this.moveSpeed === MoveSpeed.WALK &&
++            this.x === this.lastTickX &&
++            this.z === this.lastTickZ &&
++            (this.targetOp === NpcMode.WANDER || this.targetOp === NpcMode.NONE)
++        ) {
++            this.lifecycleTick--;
++            if (++this.regenClock >= this.regenInterval) {
++                this.regenClock--;
++                this.processRegen();
++            }
++            if (this.targetOp === NpcMode.WANDER) {
++                const type = this.getType();
++                if (type.moverestrict !== MoveRestrict.NOMOVE && Math.random() < 0.125) {
++                    this.wander(type.wanderrange);
++                    this.updateMovement();
++                    const onSpawn = this.x === this.startX && this.z === this.startZ && this.level === this.startLevel;
++                    if (this.stuckCounter++ > 500) {
++                        if (!onSpawn) {
++                            this.teleport(this.startX, this.startZ, this.startLevel);
++                        }
++                        this.stuckCounter = 0;
++                    }
++                    this.reorientEntity();
++                    this.reorient();
++                    this.setFaceEntity();
++                    this.validateDistanceWalked();
++                    return;
++                }
++                if (this.stuckCounter++ > 500) {
++                    if (this.x !== this.startX || this.z !== this.startZ || this.level !== this.startLevel) {
++                        this.teleport(this.startX, this.startZ, this.startLevel);
++                        this.validateDistanceWalked();
++                    }
++                    this.stuckCounter = 0;
++                }
++            }
++            return;
++        }
++
+         // Continue npc_delay'd script
+         if (this.isActive) {
+             if (this.delayed && World.currentTick >= this.delayedUntil) this.delayed = false;
+@@ -170,7 +304,9 @@ export default class Npc extends PathingEntity {
          }
  
          // Set target from hunt
@@ -977,7 +1087,7 @@ index b115cfc..1026d03 100644
          // Regen
          this.processRegen();
          // Timer
-@@ -199,6 +281,8 @@ export default class Npc extends PathingEntity {
+@@ -199,6 +335,8 @@ export default class Npc extends PathingEntity {
          this.delayedUntil = -1;
          this.huntTarget = null;
          this.queue.clear();
@@ -986,7 +1096,7 @@ index b115cfc..1026d03 100644
      }
  
      getVar(id: number) {
-@@ -292,7 +376,7 @@ export default class Npc extends PathingEntity {
+@@ -292,7 +430,7 @@ export default class Npc extends PathingEntity {
              this.uid = (this.type << 16) | this.nid;
              this.unfocus();
              this.playAnimation(-1, 0); // reset animation or last anim has a chance to appear on respawn
@@ -995,7 +1105,7 @@ index b115cfc..1026d03 100644
              for (let index = 0; index < npcType.stats.length; index++) {
                  const level = npcType.stats[index];
                  this.levels[index] = level;
-@@ -347,7 +431,7 @@ export default class Npc extends PathingEntity {
+@@ -347,7 +485,7 @@ export default class Npc extends PathingEntity {
      }
  
      updateMovement(): boolean {
@@ -1004,7 +1114,7 @@ index b115cfc..1026d03 100644
          if (type.moverestrict === MoveRestrict.NOMOVE) {
              return false;
          }
-@@ -358,7 +442,6 @@ export default class Npc extends PathingEntity {
+@@ -358,7 +496,6 @@ export default class Npc extends PathingEntity {
  
          if (this.waypointIndex !== -1) {
              if (this.walktrigger !== -1) {
@@ -1012,7 +1122,7 @@ index b115cfc..1026d03 100644
                  const script = ScriptProvider.getByTrigger(ServerTriggerType.AI_QUEUE1 + this.walktrigger, type.id, type.category);
                  this.walktrigger = -1;
  
-@@ -393,28 +476,10 @@ export default class Npc extends PathingEntity {
+@@ -393,28 +530,10 @@ export default class Npc extends PathingEntity {
      }
  
      blockWalkFlag(): CollisionFlag {
@@ -1044,7 +1154,7 @@ index b115cfc..1026d03 100644
      }
  
      defaultMoveSpeed(): MoveSpeed {
-@@ -428,12 +493,11 @@ export default class Npc extends PathingEntity {
+@@ -428,12 +547,11 @@ export default class Npc extends PathingEntity {
  
      resetDefaults(): void {
          this.clearInteraction();
@@ -1060,7 +1170,7 @@ index b115cfc..1026d03 100644
          this.huntClock = 0;
          this.huntTarget = null;
          // Reset timer interval
-@@ -530,7 +594,7 @@ export default class Npc extends PathingEntity {
+@@ -530,7 +648,7 @@ export default class Npc extends PathingEntity {
              // Every time we regen, let's reload regen interval from NPC type
              // This seems to match NPC behavior for when they change type, the regenrate doesn't update until a regen happens
              // See: Vorkath in OSRS
@@ -1069,7 +1179,7 @@ index b115cfc..1026d03 100644
              this.regenInterval = type.regenrate;
              this.regenClock = 0;
  
-@@ -549,7 +613,7 @@ export default class Npc extends PathingEntity {
+@@ -549,7 +667,7 @@ export default class Npc extends PathingEntity {
  
      private processTimers() {
          if (this.timerInterval > 0 && ++this.timerClock >= this.timerInterval) {
@@ -1078,7 +1188,7 @@ index b115cfc..1026d03 100644
              const script = ScriptProvider.getByTrigger(ServerTriggerType.AI_TIMER, type.id, type.category);
              if (script) {
                  this.executeScript(ScriptRunner.init(script, this));
-@@ -559,7 +623,7 @@ export default class Npc extends PathingEntity {
+@@ -559,7 +677,7 @@ export default class Npc extends PathingEntity {
      }
  
      private processQueue() {
@@ -1087,7 +1197,7 @@ index b115cfc..1026d03 100644
              return;
          }
  
-@@ -571,7 +635,7 @@ export default class Npc extends PathingEntity {
+@@ -571,7 +689,7 @@ export default class Npc extends PathingEntity {
  
              if (!this.delayed && request.delay <= 0) {
                  request.unlink();
@@ -1096,7 +1206,7 @@ index b115cfc..1026d03 100644
                  const script = ScriptProvider.getByTrigger(request.queueId, type.id, type.category);
                  if (script) {
                      const state = ScriptRunner.init(script, this, null, request.args);
-@@ -589,7 +653,7 @@ export default class Npc extends PathingEntity {
+@@ -589,7 +707,7 @@ export default class Npc extends PathingEntity {
  
          // Failsafe
          if (this.targetOp === NpcMode.NULL) {
@@ -1105,7 +1215,7 @@ index b115cfc..1026d03 100644
              this.targetOp = type.defaultmode;
          }
  
-@@ -715,7 +779,7 @@ export default class Npc extends PathingEntity {
+@@ -715,7 +833,7 @@ export default class Npc extends PathingEntity {
      }
  
      private wanderMode(): void {
@@ -1114,7 +1224,7 @@ index b115cfc..1026d03 100644
  
          // 1/8 chance to move every tick (even if they already have a destination)
          if (type.moverestrict !== MoveRestrict.NOMOVE && Math.random() < 0.125) {
-@@ -736,7 +800,7 @@ export default class Npc extends PathingEntity {
+@@ -736,7 +854,7 @@ export default class Npc extends PathingEntity {
      }
  
      private patrolMode(): void {
@@ -1123,7 +1233,7 @@ index b115cfc..1026d03 100644
          const patrolPoints = type.patrolCoord;
  
          if (patrolPoints.length === 0) {
-@@ -990,6 +1054,11 @@ export default class Npc extends PathingEntity {
+@@ -990,6 +1108,11 @@ export default class Npc extends PathingEntity {
          }
      }
  
@@ -1135,7 +1245,7 @@ index b115cfc..1026d03 100644
      private huntPlayers(hunt: HuntType): Entity[] {
          const type: NpcType = NpcType.get(this.type);
          const players: Entity[] = [];
-@@ -1001,21 +1070,26 @@ export default class Npc extends PathingEntity {
+@@ -1001,21 +1124,26 @@ export default class Npc extends PathingEntity {
              }
  
              if (hunt.checkNotBusy && player.busy()) {
@@ -1162,7 +1272,7 @@ index b115cfc..1026d03 100644
                      continue;
                  }
              }
-@@ -1025,6 +1099,7 @@ export default class Npc extends PathingEntity {
+@@ -1025,6 +1153,7 @@ export default class Npc extends PathingEntity {
                      return checkVar.varId === -1 || hunt.checkHuntCondition(player.getVar(checkVar.varId) as number, checkVar.condition, checkVar.val);
                  })
              ) {
@@ -1170,7 +1280,7 @@ index b115cfc..1026d03 100644
                  continue;
              }
  
-@@ -1038,9 +1113,11 @@ export default class Npc extends PathingEntity {
+@@ -1038,9 +1167,11 @@ export default class Npc extends PathingEntity {
                      quantity = player.invTotalCat(hunt.checkInv, hunt.checkObjCat);
                  }
                  if (!hunt.checkHuntCondition(quantity, hunt.checkInvCondition, hunt.checkInvVal)) {
@@ -1182,6 +1292,26 @@ index b115cfc..1026d03 100644
              players.push(player);
          }
          return players;
+diff --git a/server/engine/src/engine/entity/Obj.ts b/server/engine/src/engine/entity/Obj.ts
+index 239c053..0bffe03 100644
+--- a/server/engine/src/engine/entity/Obj.ts
++++ b/server/engine/src/engine/entity/Obj.ts
+@@ -12,6 +12,7 @@ export default class Obj extends NonPathingEntity {
+     // constructor properties
+     type: number;
+     count: number;
++    readonly baseCount: number;
+ 
+     // runtime
+     receiver64: bigint = Obj.NO_RECEIVER;
+@@ -22,6 +23,7 @@ export default class Obj extends NonPathingEntity {
+         super(level, x, z, 1, 1, lifecycle);
+         this.type = type;
+         this.count = count;
++        this.baseCount = count;
+     }
+ 
+     turn() {
 diff --git a/server/engine/src/engine/entity/PathingEntity.ts b/server/engine/src/engine/entity/PathingEntity.ts
 index 130ebb2..791f67d 100644
 --- a/server/engine/src/engine/entity/PathingEntity.ts
@@ -1475,10 +1605,10 @@ index 9bfc105..337595e 100644
          if (this.nextTarget) {
              this.target = this.nextTarget;
 diff --git a/server/engine/src/engine/routefinder/CollisionEngine.ts b/server/engine/src/engine/routefinder/CollisionEngine.ts
-index 6ded247..71f8096 100644
+index 6ded247..8ebd1d0 100644
 --- a/server/engine/src/engine/routefinder/CollisionEngine.ts
 +++ b/server/engine/src/engine/routefinder/CollisionEngine.ts
-@@ -4,7 +4,9 @@ export default class CollisionEngine {
+@@ -4,61 +4,156 @@ export default class CollisionEngine {
      private static readonly ZONE_SIZE = 8;
      private static readonly ZONE_TILE_COUNT = CollisionEngine.ZONE_SIZE * CollisionEngine.ZONE_SIZE;
  
@@ -1486,14 +1616,78 @@ index 6ded247..71f8096 100644
 +    // 24-bit zoneIndex -> 12-bit hi (4096) x 12-bit lo (4096) sparse page table.
 +    private readonly pages: ((Uint32Array | undefined)[] | undefined)[] = new Array(4096);
 +    private count: number = 0;
++    private baseline: Map<number, Uint32Array> | null = null;
++    private dirtyZones: Set<number> | null = null;
  
      static zoneIndex(x: number, z: number, y: number): number {
          return ((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11) | ((y & 0x3) << 22);
-@@ -15,50 +17,79 @@ export default class CollisionEngine {
+     }
+ 
++    freezeBaseline(): void {
++        const snap = new Map<number, Uint32Array>();
++        for (let hi = 0; hi < 4096; hi++) {
++            const page = this.pages[hi];
++            if (!page) continue;
++            const hiShift = hi << 12;
++            for (let lo = 0; lo < 4096; lo++) {
++                const zone = page[lo];
++                if (zone !== undefined) {
++                    snap.set(hiShift | lo, zone.slice());
++                }
++            }
++        }
++        this.baseline = snap;
++        this.dirtyZones = new Set<number>();
++    }
++
++    restoreBaseline(): boolean {
++        if (this.baseline === null || this.dirtyZones === null) {
++            return false;
++        }
++        const dirty = this.dirtyZones;
++        this.dirtyZones = null;
++        try {
++            for (const idx of dirty) {
++                const base = this.baseline.get(idx);
++                const hi = idx >>> 12;
++                const lo = idx & 0xfff;
++                if (base !== undefined) {
++                    let page = this.pages[hi];
++                    if (!page) {
++                        page = new Array(4096);
++                        this.pages[hi] = page;
++                    }
++                    let zone = page[lo];
++                    if (!zone) {
++                        zone = new Uint32Array(CollisionEngine.ZONE_TILE_COUNT);
++                        page[lo] = zone;
++                        this.count++;
++                    }
++                    zone.set(base);
++                } else {
++                    const page = this.pages[hi];
++                    if (page && page[lo] !== undefined) {
++                        page[lo] = undefined;
++                        this.count--;
++                    }
++                }
++            }
++            dirty.clear();
++        } finally {
++            this.dirtyZones = dirty;
++        }
++        return true;
++    }
++
+     private static tileIndex(x: number, z: number): number {
+         return (x & 0x7) | ((z & 0x7) << 3);
      }
  
      private allocateIfAbsentByIndex(zoneIndex: number): Uint32Array {
 -        let zone = this.zones.get(zoneIndex);
++        if (this.dirtyZones !== null) {
++            this.dirtyZones.add(zoneIndex);
++        }
 +        const hi = zoneIndex >>> 12;
 +        let page = this.pages[hi];
 +        if (!page) {
@@ -1519,6 +1713,9 @@ index 6ded247..71f8096 100644
      deallocateIfPresent(x: number, z: number, y: number): void {
 -        this.zones.delete(CollisionEngine.zoneIndex(x, z, y));
 +        const idx = ((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11) | ((y & 0x3) << 22);
++        if (this.dirtyZones !== null) {
++            this.dirtyZones.add(idx);
++        }
 +        const page = this.pages[idx >>> 12];
 +        if (!page) {
 +            return;
@@ -1584,7 +1781,7 @@ index 6ded247..71f8096 100644
          zone[tile] = (zone[tile] & ~mask) >>> 0;
      }
  
-@@ -119,18 +150,60 @@ export default class CollisionEngine {
+@@ -119,18 +214,60 @@ export default class CollisionEngine {
      }
  
      zoneCount(): number {
@@ -2534,7 +2731,7 @@ index 99ec3f5..35dace1 100644
  
                      if (type.active !== 1) {
 diff --git a/server/engine/src/engine/zone/Zone.ts b/server/engine/src/engine/zone/Zone.ts
-index fff611e..c460b75 100644
+index fff611e..ddaa446 100644
 --- a/server/engine/src/engine/zone/Zone.ts
 +++ b/server/engine/src/engine/zone/Zone.ts
 @@ -1,6 +1,7 @@
@@ -2615,10 +2812,74 @@ index fff611e..c460b75 100644
  export default class Zone {
      private static readonly SIZE: number = 8 * 8;
      private static readonly LOCS: number = this.SIZE << 2;
-@@ -67,6 +131,14 @@ export default class Zone {
+@@ -56,6 +120,9 @@ export default class Zone {
+     // zone events
+     private readonly events: Set<ZoneEvent>;
+     private shared: Uint8Array | null = null;
++    private baselineSaved: boolean = false;
++    private baselineLocs: Loc[] | null = null;
++    private baselineObjs: Array<{ obj: Obj; count: number }> | null = null;
+ 
+     constructor(index: number) {
+         this.index = index;
+@@ -67,6 +134,68 @@ export default class Zone {
          this.entityEvents = new Map();
      }
  
++    private markDirty(): void {
++        if (this.baselineSaved || !World.gameMap?.trackDirtyZones) {
++            return;
++        }
++        this.baselineSaved = true;
++        this.baselineLocs = Array.from(this.locs.all());
++        this.baselineObjs = Array.from(this.objs.all(), obj => ({ obj, count: obj.baseCount }));
++        World.gameMap.markZoneDirty(this);
++    }
++
++    restoreBaseline(): void {
++        if (!this.baselineSaved) {
++            this.reset();
++            return;
++        }
++        for (const loc of Array.from(this.locs.all())) {
++            loc.unlink();
++            loc.setLifeCycle(-1);
++        }
++        const savedLocs = this.baselineLocs ?? [];
++        for (let i = 0; i < savedLocs.length; i++) {
++            const loc = savedLocs[i];
++            loc.revert();
++            loc.isActive = true;
++            loc.setLifeCycle(-1);
++            loc.lastLifecycleTick = -1;
++            this.locs.addTail(loc);
++        }
++        this.locsCount = savedLocs.length;
++
++        for (const obj of Array.from(this.objs.all())) {
++            obj.unlink();
++            obj.setLifeCycle(-1);
++        }
++        const savedObjs = this.baselineObjs ?? [];
++        for (let i = 0; i < savedObjs.length; i++) {
++            const { obj, count } = savedObjs[i];
++            obj.count = count;
++            obj.isActive = true;
++            obj.receiver64 = Obj.NO_RECEIVER;
++            obj.reveal = -1;
++            obj.lastChange = -1;
++            obj.setLifeCycle(-1);
++            obj.lastLifecycleTick = -1;
++            this.objs.addTail(obj);
++        }
++        this.objsCount = savedObjs.length;
++
++        this.reset();
++        this.baselineSaved = false;
++        this.baselineLocs = null;
++        this.baselineObjs = null;
++    }
++
 +    get totalPlayers(): number {
 +        return this.playersCount;
 +    }
@@ -2630,7 +2891,7 @@ index fff611e..c460b75 100644
      get totalLocs(): number {
          return this.locsCount;
      }
-@@ -99,8 +171,15 @@ export default class Zone {
+@@ -99,8 +228,15 @@ export default class Zone {
      }
  
      computeShared(): void {
@@ -2647,7 +2908,7 @@ index fff611e..c460b75 100644
              // console.log(event.message);
              const encoder: ServerGameZoneMessageEncoder<ServerGameZoneMessage> | undefined = ServerGameProtRepository.getZoneEncoder(event.message);
              if (typeof encoder === 'undefined') {
-@@ -210,7 +289,10 @@ export default class Zone {
+@@ -210,7 +346,10 @@ export default class Zone {
              return;
          }
          player.write(new UpdateZonePartialFollows(this.x, this.z, player.originX, player.originZ));
@@ -2659,7 +2920,88 @@ index fff611e..c460b75 100644
              if (event.receiver64 !== Obj.NO_RECEIVER && event.receiver64 !== player.hash64) {
                  continue;
              }
-@@ -408,48 +490,44 @@ export default class Zone {
+@@ -241,6 +380,7 @@ export default class Zone {
+     // ---- locs ----
+ 
+     addLoc(loc: Loc): void {
++        this.markDirty();
+         const coord: number = CoordGrid.packZoneCoord(loc.x, loc.z);
+         if (loc.lifecycle === EntityLifeCycle.DESPAWN) {
+             this.locs.addTail(loc);
+@@ -252,6 +392,7 @@ export default class Zone {
+     }
+ 
+     changeLoc(loc: Loc) {
++        this.markDirty();
+         // If a loc is inactive, it should be set to active when we call a change
+         loc.isActive = true;
+ 
+@@ -264,6 +405,7 @@ export default class Zone {
+     }
+ 
+     removeLoc(loc: Loc): void {
++        this.markDirty();
+         const coord: number = CoordGrid.packZoneCoord(loc.x, loc.z);
+         loc.unlink();
+ 
+@@ -290,16 +432,19 @@ export default class Zone {
+     }
+ 
+     mergeLoc(loc: Loc, player: Player, startCycle: number, endCycle: number, south: number, east: number, north: number, west: number): void {
++        this.markDirty();
+         this.queueEvent(loc, new ZoneEvent(ZoneEventType.ENCLOSED, -1n, new LocMerge(loc.x, loc.z, loc.shape, loc.angle, loc.type, startCycle, endCycle, player.slot, east, south, west, north)));
+     }
+ 
+     animLoc(loc: Loc, seq: number): void {
++        this.markDirty();
+         this.queueEvent(loc, new ZoneEvent(ZoneEventType.ENCLOSED, -1n, new LocAnim(CoordGrid.packZoneCoord(loc.x, loc.z), loc.shape, loc.angle, seq)));
+     }
+ 
+     // ---- objs ----
+ 
+     addObj(obj: Obj, receiver64: bigint): void {
++        this.markDirty();
+         const coord: number = CoordGrid.packZoneCoord(obj.x, obj.z);
+         if (obj.lifecycle === EntityLifeCycle.DESPAWN) {
+             if (this.totalObjs >= Zone.OBJS) {
+@@ -326,6 +471,7 @@ export default class Zone {
+     }
+ 
+     revealObj(obj: Obj): void {
++        this.markDirty();
+         const objType: ObjType = ObjType.get(obj.type);
+ 
+         obj.lastChange = -1;
+@@ -347,6 +493,7 @@ export default class Zone {
+     }
+ 
+     changeObj(obj: Obj, oldCount: number, newCount: number): void {
++        this.markDirty();
+         obj.count = newCount;
+         obj.lastChange = World.currentTick;
+ 
+@@ -356,6 +503,7 @@ export default class Zone {
+     }
+ 
+     removeObj(obj: Obj): void {
++        this.markDirty();
+         const coord: number = CoordGrid.packZoneCoord(obj.x, obj.z);
+         if (obj.lifecycle === EntityLifeCycle.DESPAWN) {
+             obj.unlink();
+@@ -395,10 +543,12 @@ export default class Zone {
+     // ---- not tied to any entities ----
+ 
+     animMap(x: number, z: number, spotanim: number, height: number, delay: number): void {
++        this.markDirty();
+         this.events.add(new ZoneEvent(ZoneEventType.ENCLOSED, -1n, new MapAnim(CoordGrid.packZoneCoord(x, z), spotanim, height, delay)));
+     }
+ 
+     mapProjAnim(x: number, z: number, dstX: number, dstZ: number, target: number, spotanim: number, srcHeight: number, dstHeight: number, startDelay: number, endDelay: number, peak: number, arc: number): void {
++        this.markDirty();
+         this.events.add(new ZoneEvent(ZoneEventType.ENCLOSED, -1n, new MapProjAnim(x, z, dstX, dstZ, target, spotanim, srcHeight, dstHeight, startDelay, endDelay, peak, arc)));
+     }
+ 
+@@ -408,48 +558,44 @@ export default class Zone {
       * Generates players that are currently "visible" in this zone.
       * "visible" meaning they are active on the server and available to the client.
       */
@@ -2724,7 +3066,7 @@ index fff611e..c460b75 100644
      }
  
      /**
-@@ -457,12 +535,11 @@ export default class Zone {
+@@ -457,12 +603,11 @@ export default class Zone {
       * Does not guarantee that the objs are currently "visible".
       * "visible" meaning they are active on the server and available to the client.
       */
@@ -2741,7 +3083,7 @@ index fff611e..c460b75 100644
      }
  
      /**
-@@ -470,34 +547,33 @@ export default class Zone {
+@@ -470,34 +615,33 @@ export default class Zone {
       * Does not guarantee that the objs are currently "visible".
       * "visible" meaning they are active on the server and available to the client.
       */
@@ -2788,7 +3130,7 @@ index fff611e..c460b75 100644
      }
  
      /**
-@@ -505,12 +581,11 @@ export default class Zone {
+@@ -505,12 +649,11 @@ export default class Zone {
       * Does not guarantee that the locs are currently "visible".
       * "visible" meaning they are active on the server and available to the client.
       */
@@ -2805,7 +3147,7 @@ index fff611e..c460b75 100644
      }
  
      /**
-@@ -518,10 +593,11 @@ export default class Zone {
+@@ -518,10 +661,11 @@ export default class Zone {
       * Does not guarantee that the locs are currently "visible".
       * "visible" meaning they are active on the server and available to the client.
       */
@@ -2820,7 +3162,7 @@ index fff611e..c460b75 100644
      }
  
      /**
-@@ -529,10 +605,11 @@ export default class Zone {
+@@ -529,10 +673,11 @@ export default class Zone {
       * Does not guarantee that the npcs are currently "visible".
       * "visible" meaning they are active on the server and available to the client.
       */
@@ -2835,7 +3177,7 @@ index fff611e..c460b75 100644
      }
  
      /**
-@@ -540,34 +617,11 @@ export default class Zone {
+@@ -540,34 +685,11 @@ export default class Zone {
       * Does not guarantee that the players are currently "visible".
       * "visible" meaning they are active on the server and available to the client.
       */
@@ -2957,10 +3299,19 @@ index 17801b7..853d491 100644
          return total;
      }
 diff --git a/server/engine/src/network/rsbuf/index.ts b/server/engine/src/network/rsbuf/index.ts
-index 17265db..4d55cf9 100644
+index 17265db..f4aca1e 100644
 --- a/server/engine/src/network/rsbuf/index.ts
 +++ b/server/engine/src/network/rsbuf/index.ts
-@@ -13,6 +13,8 @@ const PLAYER_RENDERER = new PlayerRenderer();
+@@ -1,6 +1,7 @@
+ import { CoordGrid } from './coord.js';
+ import { ZoneMap } from './grid.js';
+-import { Npc } from './npc.js';
++import { clearObservedNpc, decNpcObservers, getObservedNpcIds, Npc } from './npc.js';
++export { getObservedNpcIds };
+ import { NpcInfoEncoder, PlayerInfoEncoder } from './info.js';
+ import { Player, Chat, ExactMove } from './player.js';
+ import { NpcInfoProt, PlayerInfoProt } from './prot.js';
+@@ -13,6 +14,8 @@ const PLAYER_RENDERER = new PlayerRenderer();
  const PLAYER_INFO = new PlayerInfoEncoder();
  
  const NPCS: Array<Npc | null> = Array<Npc | null>(16384).fill(null);
@@ -2969,7 +3320,7 @@ index 17265db..4d55cf9 100644
  const NPC_RENDERER = new NpcRenderer();
  const NPC_INFO = new NpcInfoEncoder();
  
-@@ -116,6 +118,10 @@ export function computePlayer(
+@@ -116,6 +119,10 @@ export function computePlayer(
      player.exactMove = exactMove;
  
      PLAYER_RENDERER.computeInfo(player);
@@ -2980,7 +3331,16 @@ index 17265db..4d55cf9 100644
  
      const list = PLAYER_GRID.get(player.coord.packed);
      if (list) {
-@@ -212,20 +218,24 @@ export function computeNpc(
+@@ -156,7 +163,7 @@ export function removePlayer(pid: number): void {
+         for (const nid of player.build.npcs.iter()) {
+             const npc = NPCS[nid];
+             if (npc) {
+-                npc.observers = Math.max(npc.observers - 1, 0);
++                decNpcObservers(npc);
+             }
+         }
+         player.build.cleanup();
+@@ -212,20 +219,24 @@ export function computeNpc(
          return;
      }
  
@@ -3011,7 +3371,7 @@ index 17265db..4d55cf9 100644
      npc.faceEntity = faceEntity;
      npc.faceX = faceX;
      npc.faceZ = faceZ;
-@@ -244,7 +254,20 @@ export function computeNpc(
+@@ -244,7 +255,20 @@ export function computeNpc(
      npc.graphicHeight = graphicHeight;
      npc.graphicDelay = graphicDelay;
  
@@ -3033,7 +3393,15 @@ index 17265db..4d55cf9 100644
  }
  
  export function npcInfo(pos: number, pid: number, dx: number, dz: number, rebuild: boolean): Uint8Array {
-@@ -299,12 +322,19 @@ export function cleanup(): void {
+@@ -272,6 +296,7 @@ export function removeNpc(nid: number): void {
+         return;
+     }
+ 
++    clearObservedNpc(nid);
+     const npc = NPCS[nid];
+     if (npc) {
+         ZONE_MAP.zone(npc.coord.x(), npc.coord.y(), npc.coord.z()).removeNpc(nid);
+@@ -299,12 +324,19 @@ export function cleanup(): void {
      PLAYER_RENDERER.removeTemporary();
      NPC_RENDERER.removeTemporary();
  
@@ -3057,8 +3425,39 @@ index 17265db..4d55cf9 100644
  }
  
  export function cleanupPlayerBuildArea(pid: number): void {
+diff --git a/server/engine/src/network/rsbuf/info.ts b/server/engine/src/network/rsbuf/info.ts
+index 24c7428..adecccd 100644
+--- a/server/engine/src/network/rsbuf/info.ts
++++ b/server/engine/src/network/rsbuf/info.ts
+@@ -2,7 +2,7 @@ import { BuildArea } from './build.js';
+ import { CoordGrid } from './coord.js';
+ import { ZoneMap } from './grid.js';
+ import { NpcInfoFaceCoord, NpcInfoFaceEntity, PlayerInfoFaceCoord, PlayerInfoFaceEntity } from './messages.js';
+-import { Npc } from './npc.js';
++import { decNpcObservers, incNpcObservers, Npc } from './npc.js';
+ import { Packet } from './packet.js';
+ import { NpcInfoProt, PlayerInfoProt } from './prot.js';
+ import { Player } from './player.js';
+@@ -310,7 +310,7 @@ export class NpcInfoEncoder {
+             if (!other || other.nid === -1 || other.tele || other.coord.y() !== player.coord.y() || !CoordGrid.withinDistanceSw(player.coord, other.coord, BuildArea.PREFERRED_VIEW_DISTANCE) || !other.active) {
+                 this.remove(player, nid);
+                 if (other) {
+-                    other.observers = Math.max(other.observers - 1, 0);
++                    decNpcObservers(other);
+                 }
+                 continue;
+             }
+@@ -352,7 +352,7 @@ export class NpcInfoEncoder {
+             }
+ 
+             this.add(renderer, player, other, other.nid, other.ntype, other.coord.x() - player.coord.x(), other.coord.z() - player.coord.z(), other.jump);
+-            other.observers += 1;
++            incNpcObservers(other);
+             bytes += length + 1;
+         }
+     }
 diff --git a/server/engine/src/network/rsbuf/npc.ts b/server/engine/src/network/rsbuf/npc.ts
-index 97b7d61..ee84d42 100644
+index 97b7d61..ec8abdd 100644
 --- a/server/engine/src/network/rsbuf/npc.ts
 +++ b/server/engine/src/network/rsbuf/npc.ts
 @@ -26,6 +26,7 @@ export class Npc {
@@ -3069,6 +3468,40 @@ index 97b7d61..ee84d42 100644
  
      constructor(
          readonly nid: number,
+@@ -54,3 +55,33 @@ export class Npc {
+         this.graphicDelay = -1;
+     }
+ }
++
++const OBSERVED_NPCS = new Set<number>();
++const EMPTY_NIDS: number[] = [];
++
++export function incNpcObservers(npc: Npc): void {
++    if (npc.observers++ === 0) {
++        OBSERVED_NPCS.add(npc.nid);
++    }
++}
++
++export function decNpcObservers(npc: Npc): void {
++    if (npc.observers > 0 && --npc.observers === 0) {
++        OBSERVED_NPCS.delete(npc.nid);
++    }
++}
++
++export function clearObservedNpc(nid: number): void {
++    OBSERVED_NPCS.delete(nid);
++}
++
++export function getObservedNpcIds(): number[] {
++    if (OBSERVED_NPCS.size === 0) {
++        return EMPTY_NIDS;
++    }
++    const ids = Array.from(OBSERVED_NPCS);
++    if (ids.length > 1) {
++        ids.sort((a, b) => a - b);
++    }
++    return ids;
++}
 diff --git a/server/engine/src/network/rsbuf/player.ts b/server/engine/src/network/rsbuf/player.ts
 index cc57481..20979c3 100644
 --- a/server/engine/src/network/rsbuf/player.ts

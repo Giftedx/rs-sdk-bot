@@ -281,6 +281,41 @@ test('adversarial BUG-A1: resetPracticeWorld clears collision, World.vars/varsSt
     }
 });
 
+test('resetPracticeWorld uses fastResetMap CoW path when available and falls back to recreateMap when false', async () => {
+    const { resetPracticeWorld } = await import('../src/save-endpoint');
+    let fastCalls = 0, fullCollision = 0, fullInit = 0, unlinked = 0, zoneReset = 0;
+    const makeWorld = () => ({
+        currentTick: 50,
+        players: [],
+        zonesTracking: new Set([{ reset: () => { zoneReset++; } }]),
+        npcs: Object.assign(
+            [{ nid: 1, isActive: false, cleanup() {}, unlink2() { unlinked++; } }],
+            { remove() {}, lastUsedIndex: 1, ids: new Int32Array(4), free: new Set([0, 1, 2, 3]), activeVersion: 1 },
+        ),
+        gameMap: { init() { fullInit++; } },
+        getPlayerByUsername: () => undefined,
+    });
+    resetPracticeWorld(makeWorld() as any, {
+        fastResetMap: () => { fastCalls++; return true; },
+        resetCollision: () => { fullCollision++; },
+        recreateMap: () => ({ init() { fullInit++; } }),
+    });
+    expect(fastCalls).toBe(1);
+    expect(fullCollision).toBe(0);
+    expect(fullInit).toBe(0);
+    expect(unlinked).toBe(1);
+    expect(zoneReset).toBe(1);
+
+    resetPracticeWorld(makeWorld() as any, {
+        fastResetMap: () => { fastCalls++; return false; },
+        resetCollision: () => { fullCollision++; },
+        recreateMap: () => ({ init() { fullInit++; } }),
+    });
+    expect(fastCalls).toBe(2);
+    expect(fullCollision).toBe(1);
+    expect(fullInit).toBe(1);
+});
+
 test('rehearsal expectation checks skills, items by container and position', () => {
     const s = summarize(smith());
     expect(checkExpect(s, {skills: {Smithing: 50}, items: {2351: {min: 1, in: 'inventory'}, 440: {min: 202}}, position: {x: 3275, z: 3186, level: 0, radius: 1}}))
