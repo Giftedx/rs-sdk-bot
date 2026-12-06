@@ -7,6 +7,7 @@
 // rum: a teleport breaks it (skill_magic/scripts/spells/teleport.rs2:88-93), the customs officer takes it from the
 // pack (areas/area_karamja/scripts/customs_officer.rs2:13,48-53), so it rides in Luthas's banana crate to Wydin's
 // back room (banana_crate.rs2:50-68, luthas.rs2:12-27, food_store.rs2:20-37).
+import { PROTECT, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { openQuest, type PlanToken } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
 
@@ -123,36 +124,41 @@ try {
         q.milestone('rum');
 
         // 3. Luthas's job, rum + 10 bananas in crate (banana_crate.rs2:45-51 deletes item immediately on oplocu with 0 p_delay).
-        await q.talk('luthas job', /^luthas$/i, [/offer me employment/i], () => q.sawText(/i'll pay you 30 gold/i), LUTHAS, 40);
-        const trees = () => (q.st()?.nearbyLocs ?? []).filter((l: any) => /^banana tree$/i.test(l.name) && !empty.has(`${l.x},${l.z}`)).sort((a: any, b: any) => a.distance - b.distance);
-        const empty = new Set<string>();
-        for (let i = 0; i < 60 && q.cnt(ITEM.banana) < 10; i++) {
-            await q.guard('bananas');
-            const t = trees()[0];
-            if (!t) { if (empty.size) { empty.clear(); await q.waitTicks(20); } else await q.walk('to trees', [{ x: 2925, z: 3160, tol: 3 }]); continue; }
-            const n = q.cnt(ITEM.banana);
-            if ((q.st()?.inventory?.length ?? 0) >= 28) await q.fail(`bananas: pack full at ${n} of 10`);
-            await q.opLoc(t, 1);
-            if (!await q.waitUntil(() => q.cnt(ITEM.banana) > n, 6)) empty.add(`${t.x},${t.z}`);
-        }
-        if (q.cnt(ITEM.banana) < 10) await q.fail(`bananas: ${q.cnt(ITEM.banana)} of 10 from the plantation`);
-        q.milestone('bananas');
+        const karamjaProtect = protectSessionPrayer(q.s.sdk, PROTECT.melee);
+        try {
+            await q.talk('luthas job', /^luthas$/i, [/offer me employment/i], () => q.sawText(/i'll pay you 30 gold/i), LUTHAS, 40);
+            const trees = () => (q.st()?.nearbyLocs ?? []).filter((l: any) => /^banana tree$/i.test(l.name) && !empty.has(`${l.x},${l.z}`)).sort((a: any, b: any) => a.distance - b.distance);
+            const empty = new Set<string>();
+            for (let i = 0; i < 60 && q.cnt(ITEM.banana) < 10; i++) {
+                await q.guard('bananas');
+                const t = trees()[0];
+                if (!t) { if (empty.size) { empty.clear(); await q.waitTicks(20); } else await q.walk('to trees', [{ x: 2925, z: 3160, tol: 3 }]); continue; }
+                const n = q.cnt(ITEM.banana);
+                if ((q.st()?.inventory?.length ?? 0) >= 28) await q.fail(`bananas: pack full at ${n} of 10`);
+                await q.opLoc(t, 1);
+                if (!await q.waitUntil(() => q.cnt(ITEM.banana) > n, 6)) empty.add(`${t.x},${t.z}`);
+            }
+            if (q.cnt(ITEM.banana) < 10) await q.fail(`bananas: ${q.cnt(ITEM.banana)} of 10 from the plantation`);
+            q.milestone('bananas');
 
-        await q.walk('to crate', [{ x: CRATE.x - 1, z: CRATE.z, tol: 1 }]);
-        const crateLoc = () => q.locAt(CRATE.x, CRATE.z) ?? CRATE;
-        await q.step('rum in crate', () => q.useOnLoc(ITEM.rum, crateLoc()), () => !q.has(ITEM.rum), 8, 4);
-        for (let i = 0; i < 30 && q.has(ITEM.banana); i++) {
-            await q.guard('bananas');
-            const n = q.cnt(ITEM.banana);
-            await q.useOnLoc(ITEM.banana, crateLoc());
-            await q.waitUntil(() => q.cnt(ITEM.banana) < n, 3);
-        }
-        if (q.has(ITEM.banana)) await q.fail('bananas left');
+            await q.walk('to crate', [{ x: CRATE.x - 1, z: CRATE.z, tol: 1 }]);
+            const crateLoc = () => q.locAt(CRATE.x, CRATE.z) ?? CRATE;
+            await q.step('rum in crate', () => q.useOnLoc(ITEM.rum, crateLoc()), () => !q.has(ITEM.rum), 8, 4);
+            for (let i = 0; i < 30 && q.has(ITEM.banana); i++) {
+                await q.guard('bananas');
+                const n = q.cnt(ITEM.banana);
+                await q.useOnLoc(ITEM.banana, crateLoc());
+                await q.waitUntil(() => q.cnt(ITEM.banana) < n, 3);
+            }
+            if (q.has(ITEM.banana)) await q.fail('bananas left');
 
-        // luthas.rs2:18-26 pays + sets %crate_rum = 2 before p_delay(3) and @multi4; walk away once p_delay finishes.
-        const payMsg0 = q.msgCount(/luthas hands you 30 coins/i);
-        await q.talk('luthas paid', /^luthas$/i, [/i'll be on my way/i], () => q.msgCount(/luthas hands you 30 coins/i) > payMsg0, LUTHAS, 40, true);
-        await q.waitTicks(4);
+            // luthas.rs2:18-26 pays + sets %crate_rum = 2 before p_delay(3) and @multi4; walk away once p_delay finishes.
+            const payMsg0 = q.msgCount(/luthas hands you 30 coins/i);
+            await q.talk('luthas paid', /^luthas$/i, [/i'll be on my way/i], () => q.msgCount(/luthas hands you 30 coins/i) > payMsg0, LUTHAS, 40, true);
+            await q.waitTicks(4);
+        } finally {
+            karamjaProtect.release();
+        }
         q.milestone('shipped');
 
         // 4. Customs officer -> Port Sarim -> Wydin job (1 visit beside back door!) -> back room rum.

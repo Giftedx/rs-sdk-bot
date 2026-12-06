@@ -1373,8 +1373,13 @@ export async function buyFromShops(
                     const opened = async () => (SHOP_TALK[c.npcId] ? talked() : (await s.bot.openShop(npc)).success && (await shopOpen()));
                     if (!(await opened())) {
                         const door = (await s.bot.openDoor(/door/i)).success;
+                        const shopTile = typeof npc.x === 'number' && typeof npc.z === 'number' ? { x: npc.x, z: npc.z, level: here().level } : c.tile;
+                        await goTo(s, world, shopTile, accountOf(s), { legTimeoutTicks: 40, planBudgetMs: SWEEP_PLAN_BUDGET_MS }).catch(() => {});
                         console.log(`QUEST_SWEEP_SHOP_DOOR ${JSON.stringify({ npc: c.npc, at: here(), door })}`);
-                        if (!door || !(await opened())) return `${c.npc} shop did not open`;
+                        if (!(await opened())) {
+                            if (k + 1 < sellers.length) continue;
+                            return `${c.npc} shop did not open`;
+                        }
                     }
                     openNpcId = c.npcId;
                 }
