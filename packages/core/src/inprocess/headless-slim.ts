@@ -704,8 +704,12 @@ export function slimReachSource(src: string): string {
             '    private generation = 0;',
         ],
         [
-            '        if (this.valid && version !== undefined && this.filledMap === map && this.filledVersion === version && this.filledX === srcX && this.filledZ === srcZ) {',
-            '        if (this.valid && sharedOwner === this && version !== undefined && this.filledMap === map && this.filledVersion === version && this.filledX === srcX && this.filledZ === srcZ) {',
+            '    canReachLoc(sceneX: number, sceneZ: number, locId: number): boolean | null {\n        const info = this.client.locSceneInfo?.(sceneX, sceneZ, locId);\n        if (!info) {\n            return null;\n        }\n        return this.canReach(locRule(sceneX, sceneZ, locId, info.shape, info.angle));\n    }',
+            '    canReachLoc(sceneX: number, sceneZ: number, locId: number): boolean | null {\n        const info = this.client.locSceneInfo?.(sceneX, sceneZ, locId);\n        if (!info) {\n            return null;\n        }\n        return this.canReach(locRule(sceneX, sceneZ, locId, info.shape, info.angle));\n    }\n\n    canReachLocShape(sceneX: number, sceneZ: number, locId: number, shape: number, angle: number): boolean {\n        return this.canReach(locRule(sceneX, sceneZ, locId, shape, angle));\n    }',
+        ],
+        [
+            '        if (this.valid && version !== undefined && this.filledMap === map && this.filledVersion === version && this.filledX === srcX && this.filledZ === srcZ) {\n            return map;\n        }',
+            '        if (this.valid && sharedOwner === this && version !== undefined && this.filledMap === map && this.filledVersion === version) {\n            if (this.filledX === srcX && this.filledZ === srcZ) {\n                return map;\n            }\n            const flags = map.flags;\n            if ((flags[this.filledX * SIZE + this.filledZ] & CollisionFlag.SQ_BLOCKED) === 0\n                && (flags[srcX * SIZE + srcZ] & CollisionFlag.SQ_BLOCKED) === 0\n                && SHARED_STAMP[srcX * SIZE + srcZ] === this.generation) {\n                this.filledX = srcX;\n                this.filledZ = srcZ;\n                return map;\n            }\n        }',
         ],
         [
             '        const stamp = this.stamp;\n        const queue = this.queue;\n        const flags = map.flags;\n        const gen = ++this.generation;',
@@ -876,6 +880,551 @@ function buildCollisionInto(index: LocIndex, baseX: number, baseZ: number, maps:
     ], 'CollisionBuilder.ts');
 }
 
+export function slimSceneLiteSource(src: string): string {
+    return replaceOrKeep(src, [
+        [
+            '    collisionDirty = false;',
+            '    collisionDirty = false;\n    version = 0;',
+        ],
+        [
+            '    setBase(baseX: number, baseZ: number): void {\n        this.baseX = baseX;\n        this.baseZ = baseZ;',
+            '    setBase(baseX: number, baseZ: number): void {\n        this.baseX = baseX;\n        this.baseZ = baseZ;\n        this.version = (this.version + 1) | 0;',
+        ],
+        [
+            '        return null;\n    }\n\n    // --------------------------------------------------------- zone mutations',
+            '        return null;\n    }\n\n    rawAt(layer: LocLayer, level: number, sceneX: number, sceneZ: number): number {\n        return this.valueAt(layer, level, sceneX, sceneZ);\n    }\n\n    // --------------------------------------------------------- zone mutations',
+        ],
+        [
+            '        this.overlay.set(overlayKey(layer, level, worldX, worldZ), (locId << 7) | ((shape & 0x1f) << 2) | (angle & 0x3));\n        this.collisionDirty = true;',
+            '        this.overlay.set(overlayKey(layer, level, worldX, worldZ), (locId << 7) | ((shape & 0x1f) << 2) | (angle & 0x3));\n        this.collisionDirty = true;\n        this.version = (this.version + 1) | 0;',
+        ],
+        [
+            '        this.overlay.set(overlayKey(layerOf(shape), level, worldX, worldZ), DELETED);\n        this.collisionDirty = true;',
+            '        this.overlay.set(overlayKey(layerOf(shape), level, worldX, worldZ), DELETED);\n        this.collisionDirty = true;\n        this.version = (this.version + 1) | 0;',
+        ],
+        [
+            '        if (removed) {\n            this.collisionDirty = true;\n        }',
+            '        if (removed) {\n            this.collisionDirty = true;\n            this.version = (this.version + 1) | 0;\n        }',
+        ],
+    ], 'SceneLite.ts');
+}
+
+export function slimStateCollectorSource(src: string): string {
+    return replaceOrKeep(src, [
+        [
+            'export class BotStateCollector implements ScanProvider {',
+            `type CachedLocMeta = { name: string; rockName: string; optionsWithIndex: LocOption[]; options: string[] };
+type CachedObjMeta = { name: string; optionsWithIndex: InventoryItemOption[] };
+type CachedNpcMeta = { optionsWithIndex: NpcOption[]; options: string[] };
+const LOC_META_CACHE = new WeakMap<object, CachedLocMeta | null>();
+const OBJ_META_CACHE = new WeakMap<object, CachedObjMeta>();
+const NPC_OP_CACHE = new WeakMap<object, CachedNpcMeta>();
+const RAW_SCAN_LAYERS = [2, 0, 1, 3] as const;
+
+function getLocMeta(locType: any, locId: number): CachedLocMeta | null {
+    let hit = LOC_META_CACHE.get(locType);
+    if (hit !== undefined) return hit;
+    if (!locType.name) {
+        LOC_META_CACHE.set(locType, null);
+        return null;
+    }
+    const optionsWithIndex: LocOption[] = [];
+    const options: string[] = [];
+    if (locType.op) {
+        for (let i = 0; i < locType.op.length; i++) {
+            const op = locType.op[i];
+            if (op) {
+                optionsWithIndex.push({ text: op, opIndex: i + 1 });
+                options.push(op);
+            }
+        }
+    }
+    const oreType = ROCK_ID_TO_ORE[locId];
+    hit = { name: locType.name, rockName: oreType ? \`Rocks \${oreType} ore\` : locType.name, optionsWithIndex, options };
+    LOC_META_CACHE.set(locType, hit);
+    return hit;
+}
+
+function getObjMeta(obj: any): CachedObjMeta {
+    let hit = OBJ_META_CACHE.get(obj);
+    if (hit !== undefined) return hit;
+    const optionsWithIndex: InventoryItemOption[] = [];
+    if (obj.iop) {
+        for (let opIdx = 0; opIdx < obj.iop.length; opIdx++) {
+            const op = obj.iop[opIdx];
+            if (op) optionsWithIndex.push({ text: op, opIndex: opIdx + 1 });
+        }
+    }
+    hit = { name: obj.name || 'Unknown', optionsWithIndex };
+    OBJ_META_CACHE.set(obj, hit);
+    return hit;
+}
+
+function getNpcOpMeta(npcType: any): CachedNpcMeta {
+    let hit = NPC_OP_CACHE.get(npcType);
+    if (hit !== undefined) return hit;
+    const optionsWithIndex: NpcOption[] = [];
+    const options: string[] = [];
+    if (npcType.op) {
+        for (let opIdx = 0; opIdx < npcType.op.length; opIdx++) {
+            const op = npcType.op[opIdx];
+            if (op) {
+                optionsWithIndex.push({ text: op, opIndex: opIdx + 1 });
+                options.push(op);
+            }
+        }
+    }
+    hit = { optionsWithIndex, options };
+    NPC_OP_CACHE.set(npcType, hit);
+    return hit;
+}
+
+export class BotStateCollector implements ScanProvider {`,
+        ],
+        [
+            '    private reachabilityEnabled = true;',
+            `    private reachabilityEnabled = true;
+    private _locCacheWorld: unknown = null;
+    private _locCacheWorldVer = -1;
+    private _locCacheBaseX = 0;
+    private _locCacheBaseZ = 0;
+    private _locCacheLevel = -1;
+    private _locCacheTileX = -1;
+    private _locCacheTileZ = -1;
+    private _locCacheProbeReady = false;
+    private _locCacheMap: unknown = null;
+    private _locCacheMapVer = -1;
+    private _locCache: NearbyLoc[] | null = null;
+    private _chatSeq = -1;
+    private _chatOwn = '';
+    private _chatPub = false;
+    private _chatMsgs: GameMessage[] = [];`,
+        ],
+        [
+            `        return {
+            tick: currentTick,
+            combatTargetTelemetryVersion: 1,
+            revision: this.publicationRevision,
+            player: this.collectPlayerState(currentTick, clientCycle),
+            skills: this.collectSkills(),
+            inventory: this.collectInventory(INVENTORY_INTERFACE_ID),
+            equipment,
+            combatStyle: this.collectCombatStyle(equipment),
+            nearbyNpcs: this.collectNearbyNpcs(clientCycle),
+            nearbyPlayers: this.collectNearbyPlayers(clientCycle),
+            nearbyLocs: this.collectNearbyLocs(),
+            groundItems: this.collectGroundItems(),
+            gameMessages: this.collectGameMessages(currentTick, publish),
+            recentDialogs: this.collectRecentDialogs(currentTick, publish),
+            menuActions: this.collectMenuActions(),
+            shop: this.collectShopState(),
+            bank: this.collectBankState(),
+            trade: this.collectTradeState(),
+            ge: collectGEState(IfType.list, c.mainModalId ?? -1),
+            inGame: c.ingame || false,
+            combatEvents: [...this.combatEvents], // Return copy of events
+            dialog: this.collectDialogState(),
+            interface: this.collectInterfaceState(),
+            modalOpen: (c.mainModalId ?? -1) !== -1,
+            modalInterface: c.mainModalId ?? -1,
+            prayers: this.collectPrayerState(),
+            // These policy-critical settings are ordinary server varps. Keep
+            // them explicit rather than making controllers infer state from a
+            // head icon or blindly click a control that might already be set.
+            isSkulled: (c.var?.[78] ?? 0) > 0,
+            autoRetaliateEnabled: (c.var?.[172] ?? 1) === 0,
+            opFeedback: this.collectOpFeedback(currentTick)
+        };`,
+            `        const state: BotState = {
+            tick: currentTick,
+            combatTargetTelemetryVersion: 1,
+            revision: this.publicationRevision,
+            player: this.collectPlayerState(currentTick, clientCycle),
+            skills: this.collectSkills(),
+            inventory: this.collectInventory(INVENTORY_INTERFACE_ID),
+            equipment,
+            combatStyle: this.collectCombatStyle(equipment),
+            nearbyNpcs: this.collectNearbyNpcs(clientCycle),
+            nearbyPlayers: this.collectNearbyPlayers(clientCycle),
+            nearbyLocs: null as unknown as NearbyLoc[],
+            groundItems: this.collectGroundItems(),
+            gameMessages: this.collectGameMessages(currentTick, publish),
+            recentDialogs: this.collectRecentDialogs(currentTick, publish),
+            menuActions: this.collectMenuActions(),
+            shop: this.collectShopState(),
+            bank: this.collectBankState(),
+            trade: this.collectTradeState(),
+            ge: collectGEState(IfType.list, c.mainModalId ?? -1),
+            inGame: c.ingame || false,
+            combatEvents: [...this.combatEvents],
+            dialog: this.collectDialogState(),
+            interface: this.collectInterfaceState(),
+            modalOpen: (c.mainModalId ?? -1) !== -1,
+            modalInterface: c.mainModalId ?? -1,
+            prayers: this.collectPrayerState(),
+            isSkulled: (c.var?.[78] ?? 0) > 0,
+            autoRetaliateEnabled: (c.var?.[172] ?? 1) === 0,
+            opFeedback: this.collectOpFeedback(currentTick)
+        };
+        let locsMaterialized: NearbyLoc[] | null = null;
+        Object.defineProperty(state, 'nearbyLocs', {
+            enumerable: true,
+            configurable: true,
+            get: () => {
+                if (locsMaterialized === null) {
+                    locsMaterialized = this.collectNearbyLocs();
+                    Object.defineProperty(state, 'nearbyLocs', {
+                        value: locsMaterialized,
+                        enumerable: true,
+                        writable: true,
+                        configurable: true,
+                    });
+                }
+                return locsMaterialized;
+            },
+            set: (value: NearbyLoc[]) => {
+                locsMaterialized = value;
+                Object.defineProperty(state, 'nearbyLocs', {
+                    value,
+                    enumerable: true,
+                    writable: true,
+                    configurable: true,
+                });
+            },
+        });
+        return state;`,
+        ],
+        [
+            `        // Clean up tracking for NPCs no longer nearby
+        const activeNpcIndices = new Set<number>();
+        for (let i = 0; i < npcCount; i++) {
+            activeNpcIndices.add(npcIds[i]);
+        }
+        for (const npcIndex of this.lastNpcDamageCycles.keys()) {
+            if (!activeNpcIndices.has(npcIndex)) {
+                this.lastNpcDamageCycles.delete(npcIndex);
+                this.lastNpcCombatTicks.delete(npcIndex);
+            }
+        }
+
+        // ...and for players who left the scene
+        const activePlayerIndices = new Set<number>();
+        for (let i = 0; i < playerCount; i++) {
+            activePlayerIndices.add(playerIds[i]);
+        }
+        for (const otherIndex of this.lastOtherPlayerDamageCycles.keys()) {
+            if (!activePlayerIndices.has(otherIndex)) {
+                this.lastOtherPlayerDamageCycles.delete(otherIndex);
+            }
+        }`,
+            `        if (this.lastNpcDamageCycles.size > 0) {
+            const activeNpcIndices = new Set<number>();
+            for (let i = 0; i < npcCount; i++) {
+                activeNpcIndices.add(npcIds[i]);
+            }
+            for (const npcIndex of this.lastNpcDamageCycles.keys()) {
+                if (!activeNpcIndices.has(npcIndex)) {
+                    this.lastNpcDamageCycles.delete(npcIndex);
+                    this.lastNpcCombatTicks.delete(npcIndex);
+                }
+            }
+        }
+
+        if (this.lastOtherPlayerDamageCycles.size > 0) {
+            const activePlayerIndices = new Set<number>();
+            for (let i = 0; i < playerCount; i++) {
+                activePlayerIndices.add(playerIds[i]);
+            }
+            for (const otherIndex of this.lastOtherPlayerDamageCycles.keys()) {
+                if (!activePlayerIndices.has(otherIndex)) {
+                    this.lastOtherPlayerDamageCycles.delete(otherIndex);
+                }
+            }
+        }`,
+        ],
+        [
+            `                if (objId > 0) {
+                    let name = 'Unknown';
+                    const optionsWithIndex: InventoryItemOption[] = [];
+
+                    try {
+                        const obj = ObjType.list(objId - 1);
+                        name = obj.name || 'Unknown';
+
+                        // Get inventory options (iop) from the object type
+                        if (obj.iop) {
+                            for (let opIdx = 0; opIdx < obj.iop.length; opIdx++) {
+                                const op = obj.iop[opIdx];
+                                if (op) {
+                                    optionsWithIndex.push({ text: op, opIndex: opIdx + 1 }); // opIndex is 1-based
+                                }
+                            }
+                        }
+                    } catch { /* ignore */ }
+
+                    items.push({
+                        slot,
+                        id: objId - 1,
+                        name,
+                        count,
+                        optionsWithIndex
+                    });
+                }`,
+            `                if (objId > 0) {
+                    let name = 'Unknown';
+                    let optionsWithIndex: InventoryItemOption[] = [];
+
+                    try {
+                        const meta = getObjMeta(ObjType.list(objId - 1));
+                        name = meta.name;
+                        optionsWithIndex = meta.optionsWithIndex;
+                    } catch { /* ignore */ }
+
+                    items.push({
+                        slot,
+                        id: objId - 1,
+                        name,
+                        count,
+                        optionsWithIndex
+                    });
+                }`,
+        ],
+        [
+            '        const baseZ = c.mapBuildBaseZ || 0;\n        const probeReady = this.reachProbeReady();',
+            '        const baseZ = c.mapBuildBaseZ || 0;\n        const probeReady = npcCount > 0 && this.reachProbeReady();',
+        ],
+        [
+            `            const optionsWithIndex: NpcOption[] = [];
+            if (npcType.op) {
+                for (let opIdx = 0; opIdx < npcType.op.length; opIdx++) {
+                    const op = npcType.op[opIdx];
+                    if (op) {
+                        optionsWithIndex.push({ text: op, opIndex: opIdx + 1 }); // opIndex is 1-based
+                    }
+                }
+            }`,
+            '            const npcOpMeta = getNpcOpMeta(npcType);\n            const optionsWithIndex = npcOpMeta.optionsWithIndex;',
+        ],
+        [
+            '                optionsWithIndex,\n                options: optionsWithIndex.map(o => o.text),',
+            '                optionsWithIndex,\n                options: npcOpMeta.options,',
+        ],
+        [
+            `    scanNearbyLocs(radius?: number): NearbyLoc[] {
+        // Standalone call - the player may have moved since the last snapshot.
+        // collectState goes through the private form so one fill serves it all.
+        this.reachProbe.invalidate();
+        return this.collectNearbyLocs(radius);
+    }`,
+            `    scanNearbyLocs(radius?: number): NearbyLoc[] {
+        this.reachProbe.invalidate();
+        this._locCacheWorld = null;
+        return this.collectNearbyLocs(radius);
+    }`,
+        ],
+        [
+            `        // Scan nearby tiles (default 15 tile radius)
+        const scanRadius = radius ?? 15;`,
+            `        const scanRadius = radius ?? 15;
+        const canMemo = radius === undefined && typeof world.version === 'number';
+        const curMap = c.collision?.[currentLevel] ?? null;
+        const curMapVer = curMap?.version ?? -1;
+        if (canMemo
+            && this._locCache !== null
+            && this._locCacheWorld === world
+            && this._locCacheWorldVer === world.version
+            && this._locCacheBaseX === baseX
+            && this._locCacheBaseZ === baseZ
+            && this._locCacheLevel === currentLevel
+            && this._locCacheTileX === playerTileX
+            && this._locCacheTileZ === playerTileZ
+            && this._locCacheProbeReady === probeReady
+            && this._locCacheMap === curMap
+            && this._locCacheMapVer === curMapVer) {
+            return this._locCache.slice();
+        }
+        if (typeof world.rawAt === 'function') {
+            const useBuckets = scanRadius <= 32;
+            const buckets: NearbyLoc[][] | null = useBuckets ? Array.from({ length: scanRadius + 1 }, () => []) : null;
+            const probe: any = this.reachProbe;
+            const hasDirectReach = probeReady && typeof probe.canReachLocShape === 'function';
+            const minX = Math.max(0, playerTileX - scanRadius);
+            const maxX = Math.min(103, playerTileX + scanRadius);
+            const minZ = Math.max(0, playerTileZ - scanRadius);
+            const maxZ = Math.min(103, playerTileZ + scanRadius);
+            for (let tileX = minX; tileX <= maxX; tileX++) {
+                const absDx = Math.abs(tileX - playerTileX);
+                for (let tileZ = minZ; tileZ <= maxZ; tileZ++) {
+                    const absDz = Math.abs(tileZ - playerTileZ);
+                    const distance = absDx >= absDz ? absDx : absDz;
+                    const dst = buckets ? buckets[distance]! : locs;
+                    for (let li = 0; li < 4; li++) {
+                        const layer = RAW_SCAN_LAYERS[li]!;
+                        const val = world.rawAt(layer, currentLevel, tileX, tileZ);
+                        if (val <= 0) continue;
+                        const locId = val >>> 7;
+                        try {
+                            const meta = getLocMeta(LocType.list(locId), locId);
+                            if (!meta) continue;
+                            const reachable = probeReady
+                                ? (hasDirectReach
+                                    ? probe.canReachLocShape(tileX, tileZ, locId, (val >>> 2) & 0x1f, val & 0x3)
+                                    : (this.reachProbe.canReachLoc(tileX, tileZ, locId) ?? undefined))
+                                : undefined;
+                            dst.push({
+                                id: locId,
+                                name: layer === 2 ? meta.rockName : meta.name,
+                                x: baseX + tileX,
+                                z: baseZ + tileZ,
+                                level: currentLevel,
+                                distance,
+                                optionsWithIndex: meta.optionsWithIndex,
+                                options: meta.options,
+                                reachable,
+                            });
+                        } catch { /* ignore errors */ }
+                    }
+                }
+            }
+            if (buckets) {
+                for (let d = 0; d < buckets.length; d++) {
+                    const b = buckets[d]!;
+                    for (let j = 0; j < b.length; j++) locs.push(b[j]!);
+                }
+            } else {
+                locs.sort((a, b) => a.distance - b.distance);
+            }
+            if (canMemo) {
+                this._locCacheWorld = world;
+                this._locCacheWorldVer = world.version;
+                this._locCacheBaseX = baseX;
+                this._locCacheBaseZ = baseZ;
+                this._locCacheLevel = currentLevel;
+                this._locCacheTileX = playerTileX;
+                this._locCacheTileZ = playerTileZ;
+                this._locCacheProbeReady = probeReady;
+                this._locCacheMap = curMap;
+                this._locCacheMapVer = curMapVer;
+                this._locCache = locs;
+                return locs.slice();
+            }
+            return locs;
+        }`,
+        ],
+        [
+            `        const probeReady = this.reachProbeReady();
+
+        const currentLevel = c.minusedlevel || 0;
+        const playerTileX = (player.x || 0) >> 7;
+        const playerTileZ = (player.z || 0) >> 7;
+        const baseX = c.mapBuildBaseX || 0;
+        const baseZ = c.mapBuildBaseZ || 0;
+
+        // Scan nearby tiles (default 15 tile radius)
+        const scanRadius = radius ?? 15;
+        for (let dx = -scanRadius; dx <= scanRadius; dx++) {
+            for (let dz = -scanRadius; dz <= scanRadius; dz++) {
+                const tileX = playerTileX + dx;
+                const tileZ = playerTileZ + dz;
+
+                if (tileX < 0 || tileX >= 104 || tileZ < 0 || tileZ >= 104) continue;
+
+                const stack = objStacks[currentLevel]?.[tileX]?.[tileZ] as LinkList<ClientObj> | null;
+                if (!stack) continue;
+
+                // OPOBJ routes to the item's own tile (0x0 footprint), so one
+                // answer covers the whole stack.
+                const reachable = probeReady ? this.reachProbe.canReachTile(tileX, tileZ) : undefined;
+
+                // Iterate through the link list
+                let obj = stack.head();
+                while (obj) {
+                    const clientObj = obj as ClientObj;
+                    if (clientObj.id !== undefined) {
+                        let name = 'Unknown';
+                        try {
+                            const objType = ObjType.list(clientObj.id);
+                            name = objType.name || 'Unknown';
+                        } catch { /* ignore */ }
+
+                        const distance = Math.max(Math.abs(dx), Math.abs(dz));`,
+            `        const currentLevel = c.minusedlevel || 0;
+        const levelRows = objStacks[currentLevel];
+        if (!levelRows || levelRows.length === 0) return items;
+
+        const playerTileX = (player.x || 0) >> 7;
+        const playerTileZ = (player.z || 0) >> 7;
+        const baseX = c.mapBuildBaseX || 0;
+        const baseZ = c.mapBuildBaseZ || 0;
+        const scanRadius = radius ?? 15;
+        const minX = Math.max(0, playerTileX - scanRadius);
+        const maxX = Math.min(levelRows.length - 1, Math.min(103, playerTileX + scanRadius));
+        const minZ = Math.max(0, playerTileZ - scanRadius);
+        const maxZ = Math.min(103, playerTileZ + scanRadius);
+        let probeChecked = false;
+        let probeReady = false;
+
+        for (let tileX = minX; tileX <= maxX; tileX++) {
+            const row = levelRows[tileX];
+            if (!row) continue;
+            const dx = tileX - playerTileX;
+            const zEnd = Math.min(row.length - 1, maxZ);
+            for (let tileZ = minZ; tileZ <= zEnd; tileZ++) {
+                const stack = row[tileZ] as LinkList<ClientObj> | null;
+                if (!stack) continue;
+                if (!probeChecked) {
+                    probeChecked = true;
+                    probeReady = this.reachProbeReady();
+                }
+
+                const reachable = probeReady ? this.reachProbe.canReachTile(tileX, tileZ) : undefined;
+                const dz = tileZ - playerTileZ;
+
+                let obj = stack.head();
+                while (obj) {
+                    const clientObj = obj as ClientObj;
+                    if (clientObj.id !== undefined) {
+                        let name = 'Unknown';
+                        try {
+                            name = getObjMeta(ObjType.list(clientObj.id)).name;
+                        } catch { /* ignore */ }
+
+                        const distance = Math.max(Math.abs(dx), Math.abs(dz));`,
+        ],
+        [
+            `    private collectGameMessages(currentTick: number, publish: boolean): GameMessage[] {
+        const c = this.client as any;
+
+        const messageText = c.chatText || [];`,
+            `    private collectGameMessages(currentTick: number, publish: boolean): GameMessage[] {
+        const c = this.client as any;
+        const hasChatSeq = typeof c.nextMessageSequence === 'number';
+        const chatSeq = hasChatSeq ? (c.nextMessageSequence as number) : -1;
+        const ownRaw = String(c.localPlayer?.name ?? '');
+        if (hasChatSeq && chatSeq === this._chatSeq && ownRaw === this._chatOwn && (!publish || this._chatPub)) {
+            return this._chatMsgs.slice();
+        }
+
+        const messageText = c.chatText || [];`,
+        ],
+        [
+            `        // Return in chronological order (oldest first, newest last) so .slice(-N)
+        // callers and the formatter pick up the MOST RECENT messages.
+        messages.reverse();
+        return messages;`,
+            `        messages.reverse();
+        if (hasChatSeq) {
+            this._chatSeq = chatSeq;
+            this._chatOwn = ownRaw;
+            this._chatPub = publish;
+            this._chatMsgs = messages;
+            return messages.slice();
+        }
+        return messages;`,
+        ],
+    ], 'StateCollector.ts');
+}
+
 export const SLIM_TRANSFORMS: readonly [RegExp, (src: string) => string][] = [
     [/[\\/]webclient[\\/]src[\\/]datastruct[\\/]LruCache\.ts(?:\?.*)?$/, slimLruCacheSource],
     [/[\\/]webclient[\\/]src[\\/]dash3d[\\/]Model\.ts(?:\?.*)?$/, slimModelSource],
@@ -887,6 +1436,8 @@ export const SLIM_TRANSFORMS: readonly [RegExp, (src: string) => string][] = [
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]interfaces\.ts(?:\?.*)?$/, slimInterfacesSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]LiteClient\.ts(?:\?.*)?$/, slimLiteClientSource],
     [/[\\/]webclient[\\/]src[\\/]bot[\\/]reach\.ts(?:\?.*)?$/, slimReachSource],
+    [/[\\/]webclient[\\/]src[\\/]bot[\\/]StateCollector\.ts(?:\?.*)?$/, slimStateCollectorSource],
+    [/[\\/]webclient[\\/]src[\\/]lite[\\/]world[\\/]SceneLite\.ts(?:\?.*)?$/, slimSceneLiteSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]protocol[\\/]zone\.ts(?:\?.*)?$/, slimZoneSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]protocol[\\/]incoming\.ts(?:\?.*)?$/, slimIncomingSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]world[\\/]CollisionBuilder\.ts(?:\?.*)?$/, slimCollisionBuilderSource],

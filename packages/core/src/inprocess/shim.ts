@@ -9,6 +9,19 @@ import type { BankObservation, ClientLike, Shim } from './types';
 
 type Queued = { actionId: string; action: { type: string; ticks?: number } };
 
+function isPlaceholderSkillName(name: string): boolean {
+    if (name.length <= 4) return false;
+    if ((name.charCodeAt(0) | 32) !== 115
+        || (name.charCodeAt(1) | 32) !== 116
+        || (name.charCodeAt(2) | 32) !== 97
+        || (name.charCodeAt(3) | 32) !== 116) return false;
+    for (let i = 4; i < name.length; i++) {
+        const c = name.charCodeAt(i);
+        if (c < 48 || c > 57) return false;
+    }
+    return true;
+}
+
 function createInventoryTracker(client: ClientLike, isStopped: () => boolean, getTick: () => number) {
     // ifMutable is used by text/model packets too. Only inventory packets for the
     // bank component establish data readiness. ptype0 + packetsReceived identify
@@ -108,36 +121,43 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         if (msg.type === 'sdk_state' && msg.state) {
             const st = msg.state;
             if (s.config.showChat === false && st.gameMessages) {
-                st.gameMessages = st.gameMessages.filter((m: { type: number }) => !isPlayerChat(m.type));
+                let hasChat = false;
+                for (let i = 0; i < st.gameMessages.length; i++) {
+                    if (isPlayerChat(st.gameMessages[i].type)) { hasChat = true; break; }
+                }
+                if (hasChat) st.gameMessages = st.gameMessages.filter((m: { type: number }) => !isPlayerChat(m.type));
             }
             if (st.gameMessages) s.chatHistory.record(st.gameMessages);
-            if (st.nearbyPlayers) {
+            if (st.nearbyPlayers && st.nearbyPlayers.length > 0) {
                 for (let i = 0; i < st.nearbyPlayers.length; i++) {
                     const p = st.nearbyPlayers[i];
                     if (p && p.worldX === undefined) { p.worldX = p.x; p.worldZ = p.z; }
                 }
             }
             if (st.trade) {
-                for (const list of [st.trade.myOffer, st.trade.theirOffer]) {
-                    if (!list) continue;
-                    for (let i = 0; i < list.length; i++) {
-                        const item = list[i];
+                const myOffer = st.trade.myOffer;
+                if (myOffer && myOffer.length > 0) {
+                    for (let i = 0; i < myOffer.length; i++) {
+                        const item = myOffer[i];
+                        if (item && item.amount === undefined) item.amount = item.count;
+                    }
+                }
+                const theirOffer = st.trade.theirOffer;
+                if (theirOffer && theirOffer.length > 0) {
+                    for (let i = 0; i < theirOffer.length; i++) {
+                        const item = theirOffer[i];
                         if (item && item.amount === undefined) item.amount = item.count;
                     }
                 }
             }
             if (st.skills) {
-                const nameMap: Record<string, unknown> = Object.create(null);
                 for (let i = 0; i < st.skills.length; i++) {
                     const skill = st.skills[i];
-                    if (skill && !/^Stat\d+$/i.test(skill.name)) nameMap[skill.name] = skill;
+                    const name = skill?.name;
+                    if (name && !isPlaceholderSkillName(name)) {
+                        Object.defineProperty(st.skills, name, { value: skill, enumerable: false, writable: true, configurable: true });
+                    }
                 }
-                st.skills = new Proxy(st.skills, {
-                    get(target, prop, receiver) {
-                        if (typeof prop === 'string' && prop in nameMap) return nameMap[prop];
-                        return Reflect.get(target, prop, receiver);
-                    },
-                });
             }
             s.state = st;
             s.stateReceivedAt = msg.stateReceivedAt || Date.now();
@@ -265,7 +285,9 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         const index = indexes.get(next.actionId);
         if (index !== undefined) { indexes.delete(next.actionId); recorder?.result(tick, index, result); }
         deliver({ type: 'sdk_action_result', actionId: next.actionId, result });
-        pushState();
+        if (next.action.type !== 'wait' && next.action.type !== 'none' && next.action.type !== 'scanNearbyLocs' && next.action.type !== 'scanGroundItems') {
+            pushState();
+        }
         void pump();
     };
 
