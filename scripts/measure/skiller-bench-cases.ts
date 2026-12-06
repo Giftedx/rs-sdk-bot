@@ -1406,7 +1406,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 63: 6, 101: 1, 281: 1000 },
         skills: { Magic: 31, Runecraft: 1, Mining: 41, Attack: 40, Hitpoints: 60, Defence: 40 },
         equipment: [{ id: 1385, count: 1, slot: 3 }],
-        bank: [{ id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1444, count: 1 }, { id: 1446, count: 1 }],
+        bank: [{ id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1444, count: 1 }, { id: 1446, count: 1 }, { id: 995, count: 200 }],
       },
       pass: s => ok(s) && /level=66 /.test(s),
     }),

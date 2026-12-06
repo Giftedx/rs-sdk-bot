@@ -2377,6 +2377,8 @@ export const CONFIGS: Record<
         dragonShield?: boolean;
         // PLAIN_FOOD pieces that the run carries from the bank (combatFoodWanted).
         food?: number;
+        // Proactive food floor between kills so multi-attacker spots re-bank before crowdDanger trips.
+        resupplyFood?: number;
         prayer?: CombatPrayerFloor;
         reconcileLoadout?: boolean;
     }
@@ -2433,7 +2435,8 @@ export const CONFIGS: Record<
         spot: { x: 2908, z: 3334 },
         bankSpot: { x: 2946, z: 3368 },
         drops: /(fire talisman|water talisman)/i,
-        food: 20,
+        food: 24,
+        resupplyFood: 12,
         reconcileLoadout: true,
     },
     // The 7 East Ardougne market guards (ardougne_guard, id 32; 22 HP, respawnrate 100) by the Ardougne south bank.
@@ -3030,8 +3033,9 @@ export async function runGenericCombatSession(
                 }
                 continue;
             }
-            // No food left: the bank trip takes more food, or ends the run with `no food`.
-            if (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) === 0) {
+            // No food left (or below target resupply floor after a fight): bank before crowdDanger trips.
+            const heldFood = combatFoodHeld(s.sdk.getInventory());
+            if (foodWant > 0 && (heldFood === 0 || (!justBanked && targetConf.resupplyFood !== undefined && heldFood <= targetConf.resupplyFood))) {
                 await bankUntil();
                 continue;
             }
@@ -3558,8 +3562,9 @@ export async function runMeleeGatherCli(
                 }
                 continue;
             }
-            // No food left: the bank trip takes more food, or ends the run with `no food`.
-            if (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) === 0) {
+            // No food left (or below target resupply floor after a fight): bank before crowdDanger trips.
+            const heldFood = combatFoodHeld(s.sdk.getInventory());
+            if (foodWant > 0 && (heldFood === 0 || (!justBanked && targetConf.resupplyFood !== undefined && heldFood <= targetConf.resupplyFood))) {
                 await bankUntil();
                 continue;
             }
