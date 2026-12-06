@@ -256,6 +256,8 @@ test('adversarial BUG-A1: resetPracticeWorld clears collision, World.vars/varsSt
         expect(rsbufRemoved).toEqual([4, 9]); // BOTH active AND dead/respawning (!isActive) NPCs removed from rsbuf
         expect(rsbufCleaned).toBe(1);
         expect(world.pmCount).toBe(1);
+        expect(world.simGen).toBe(88); // active simAwaitAcks poll token must stay live
+        expect(world.simTickSentAt).toBe(9999);
         expect(world.simTraceDraws).toBe(12350);
         expect(world.simTraceLines).toEqual([]);
         expect(world.simStat).toEqual({ ticks: 0, waitMs: 0, ackTicks: 0, ioTicks: 0, idleTicks: 0, cycleMs: 0 });

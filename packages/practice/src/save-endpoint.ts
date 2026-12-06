@@ -108,8 +108,6 @@ export function resetPracticeWorld(world: SaveWorld, extras?: ResetPracticeWorld
     world.currentTick = 0;
     if ('simAnchorTick' in world) world.simAnchorTick = 0;
     if ('simLate' in world) world.simLate = 0;
-    if ('simTickSentAt' in world) world.simTickSentAt = 0;
-    if ('simGen' in world) world.simGen = 0;
     if ('simStat' in world) world.simStat = { ticks: 0, waitMs: 0, ackTicks: 0, ioTicks: 0, idleTicks: 0, cycleMs: 0 };
     if ('simTraceDraws' in world) world.simTraceDraws = extras?.currentRandDraws?.() ?? 0;
     if (Array.isArray(world.simTraceLines)) world.simTraceLines.length = 0;
