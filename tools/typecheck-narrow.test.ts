@@ -382,3 +382,68 @@ test('adversarial: warm daemon handles module shadowing, missing-module creation
     }
 });
 
+test('warm daemon resolves symlinked @types/bun (bun:test, node:path, Bun) from a worktree with no local node_modules', async () => {
+    const {createWarmTypecheckSession}=await import('./tsc-daemon.mjs');
+    const {runNarrowCheckAsync,shutdownWarmDaemon}=await import('./typecheck-narrow');
+    const repoRoot=join(import.meta.dir,'..');
+    const modules=join(repoRoot,'node_modules');
+    const root=mkdtempSync(join(tmpdir(),'warm-tsc-bun-types-'));
+    const cacheDir=join(root,'.practice','tc');
+    const session=createWarmTypecheckSession({root,modulesDir:modules});
+    try{
+        mkdirSync(join(root,'scripts'),{recursive:true});
+        const tsconfig=join(root,'tsconfig.json');
+        const spec=join(root,'scripts','spec.ts');
+        writeFileSync(tsconfig,JSON.stringify({
+            compilerOptions:{target:'ESNext',module:'ESNext',moduleResolution:'bundler',strict:true,noEmit:true,skipLibCheck:true,types:['bun']},
+            include:['scripts/**/*.ts'],
+        }));
+        writeFileSync(spec,[
+            "import { expect, test } from 'bun:test';",
+            "import { join } from 'node:path';",
+            "export const ver: string = Bun.version;",
+            "export const p: string = join('a', 'b');",
+            "export { expect, test };",
+        ].join('\n')+'\n');
+
+        const s1=session.check({targetFiles:[spec],allFiles:[spec]});
+        expect(s1.exitCode).toBe(0);
+        expect(s1.diagnosticCount).toBe(0);
+
+        const r1=await runNarrowCheckAsync({root,listed:['scripts/spec.ts'],modules,cacheDir,daemon:true});
+        expect(r1.exitCode).toBe(0);
+        expect(r1.daemon).toBe(true);
+
+        // Mutate to introduce a real type error against node:path and verify warm check catches TS2345 < 1000 ms.
+        writeFileSync(spec,[
+            "import { expect, test } from 'bun:test';",
+            "import { join } from 'node:path';",
+            "export const ver: string = Bun.version;",
+            "export const p: string = join(123 as unknown as number);",
+            "export { expect, test };",
+        ].join('\n')+'\n');
+        const t0=performance.now();
+        const r2=await runNarrowCheckAsync({root,listed:['scripts/spec.ts'],modules,cacheDir,daemon:true,noCache:true});
+        const warmMs=performance.now()-t0;
+        expect(r2.exitCode).toBe(2);
+        expect(r2.daemon).toBe(true);
+        expect(warmMs).toBeLessThan(1000);
+
+        // Restore valid source and confirm warm daemon returns exitCode 0 cleanly.
+        writeFileSync(spec,[
+            "import { expect, test } from 'bun:test';",
+            "import { join } from 'node:path';",
+            "export const ver: string = Bun.version;",
+            "export const p: string = join('a', 'b');",
+            "export { expect, test };",
+        ].join('\n')+'\n');
+        const r3=await runNarrowCheckAsync({root,listed:['scripts/spec.ts'],modules,cacheDir,daemon:true,noCache:true});
+        expect(r3.exitCode).toBe(0);
+        expect(r3.daemon).toBe(true);
+    }finally{
+        session.dispose();
+        await shutdownWarmDaemon(cacheDir);
+        rmSync(root,{recursive:true,force:true});
+    }
+}, 20_000);
+
