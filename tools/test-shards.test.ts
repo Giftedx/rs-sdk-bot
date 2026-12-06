@@ -9,7 +9,10 @@ test.skipIf(process.platform !== 'win32')('Windows shards run every file in a fr
     mkdirSync(scratch, { recursive: true });
     const base = mkdtempSync(join(scratch, 'shard-context-'));
     const junit = process.env.TEST_SHARDS_JUNIT;
+    // Under an AI agent (CLAUDECODE set) bun test prints no (pass) lines, and the checks below read them.
+    const agent = process.env.CLAUDECODE;
     try {
+        delete process.env.CLAUDECODE;
         process.env.TEST_SHARDS_JUNIT = join(base, 'fixture-junit');
         const files = ['first', 'second'].map(name => {
             const file = join(base, `${name}.test.ts`);
@@ -38,6 +41,7 @@ test.skipIf(process.platform !== 'win32')('Windows shards run every file in a fr
         expect(mixed.output).toContain('(fail) second reports failure');
         expect(mixed.output).toContain('(pass) third still runs');
     } finally {
+        if (agent !== undefined) process.env.CLAUDECODE = agent;
         if (junit === undefined) delete process.env.TEST_SHARDS_JUNIT;
         else process.env.TEST_SHARDS_JUNIT = junit;
         expect(dirname(base)).toBe(scratch);
@@ -201,4 +205,14 @@ test('scansRepoFiles excludes temp-dir and string-literal fixtures while keeping
     expect(scansRepoFiles('d.test.ts', "import { readdirSync } from 'node:fs';\nreaddirSync('scripts');")).toBe(true);
     expect(scansRepoFiles('e.test.ts', "import { benchCoverage } from './measure/aio-bench-cases';\nexpect(benchCoverage()).toBeDefined();")).toBe(true);
     expect(scansRepoFiles('f.test.ts', "import { mkdtempSync, readdirSync } from 'node:fs';\nconst root = resolve(import.meta.dir, '..');\nconst tree = (d: string) => readdirSync(d);\ntree(g.root);\ngit('ls-files');")).toBe(false);
+});
+
+test('timesFor reads the map of the platform, or one flat map for all', async () => {
+    const { timesFor } = await import('./test-shards');
+    const split = { linux: { 'a.test.ts': 4 }, windows: { 'a.test.ts': 9 } };
+    expect(timesFor(split, 'linux')).toEqual({ 'a.test.ts': 4 });
+    expect(timesFor(split, 'win32')).toEqual({ 'a.test.ts': 9 });
+    expect(timesFor({ linux: { 'a.test.ts': 4 } }, 'win32')).toEqual({});
+    expect(timesFor({ 'a.test.ts': 3 }, 'win32')).toEqual({ 'a.test.ts': 3 });
+    expect(timesFor(null, 'linux')).toEqual({});
 });
