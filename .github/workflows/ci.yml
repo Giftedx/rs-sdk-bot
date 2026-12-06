@@ -552,21 +552,19 @@ jobs:
           - part: 7
             gate: --no-checks --part 6/6
     steps:
-      - name: Keep SDK patch line endings
-        run: git config --global core.autocrlf false
+      # core.autocrlf false keeps the SDK patch line endings. checkout.workers 0 writes the checkout's files (the SDK
+      # submodule alone holds about 14,000) with one worker per CPU, not one at a time.
+      - name: Git settings for the checkout
+        run: |
+          git config --global core.autocrlf false
+          git config --global checkout.workers 0
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
-      - name: Restore Bun install cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.bun/install/cache
-          key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/rs-sdk/bun.lock', 'vendor/rs-sdk/server/engine/bun.lock', 'vendor/rs-sdk/server/webclient/bun.lock') }}
-          restore-keys: |
-            bun-cache-${{ runner.os }}-
+      # No Bun install cache on Windows: restoring it took 10-18 s, and the installs without it take 8-10 s in all.
       - name: Apply checked-in SDK setup patch
         run: git -C vendor/rs-sdk apply ../../patches/rs-sdk-working.patch
       - run: bun install --frozen-lockfile
