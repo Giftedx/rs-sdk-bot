@@ -64,8 +64,9 @@ export function shardCount(wanted: number, free: number, floor: number, cpu: num
 // A change to one of these can reach any test, so every test runs.
 const WIDE = /^(package\.json|bun\.lock|bunfig\.toml|rs-sdk\.pin|tsconfig[^/]*\.json|\.gitmodules|\.github\/|patches\/|vendor\/|tools\/(?:test-shards|test-budget|test-times|ci-gate|heavy-admission|fast-tsc|tsc-daemon))/;
 // A test (or helper it imports) with one of these reads a set of files it does not name, so it runs for every change.
-const SCANS = /readdirSync\(|new Glob\(|ls-files|aioCatalog|benchCoverage/;
-const REPO_ANCHOR = /import\.meta\.(?:dir|url)|repoRoot|rootDir|contentRoot|process\.cwd\(\)/;
+const SCANS = /readdir(?:Sync)?\(|new Glob\(|ls-files|aioCatalog|benchCoverage/;
+const REPO_ANCHOR = /import\.meta\.(?:dir|url)|__dirname|repoRoot|rootDir|contentRoot|process\.cwd\(\)/;
+const REPO_REL_DIR_RE = /^(?:\.\/)?(?:scripts|packages|tools|knowledge|docs|research|fleet|patches|\.github)(?:\/|$)/;
 
 /** Reads preload entries declared in `bunfig.toml` so changing any preloaded module triggers all tests (BUG-T3). */
 export function bunfigPreloads(base = root): string[] {
@@ -93,14 +94,15 @@ function loadTs(): typeof TS | null {
 }
 
 function referencesRepoRoot(node: TS.Node, sf: TS.SourceFile, repoVars: ReadonlySet<string>): boolean {
+    const ts = loadTs()!;
     const text = node.getText(sf);
     if (text.includes('.practice')) return false;
     if (REPO_ANCHOR.test(text)) return true;
-    if (!repoVars.size) return false;
     let found = false;
     const walk = (n: TS.Node) => {
         if (found) return;
-        if (tsIsRepoVar(n, repoVars)) { found = true; return; }
+        if (ts.isStringLiteralLike(n) && REPO_REL_DIR_RE.test(n.text)) { found = true; return; }
+        if (repoVars.size && tsIsRepoVar(n, repoVars)) { found = true; return; }
         n.forEachChild(walk);
     };
     walk(node);
@@ -137,8 +139,9 @@ export function scansRepoFiles(file: string, text: string): boolean {
         }
         if (ts.isCallExpression(node)) {
             const callee = node.expression.getText(sf);
-            if (callee === 'readdirSync' || callee.endsWith('.readdirSync')) scanNodes.push(node.arguments[0] ?? node);
-            else if (node.arguments.some(a => ts.isStringLiteralLike(a) && a.text === 'ls-files')) scanNodes.push(node);
+            if (callee === 'readdirSync' || callee.endsWith('.readdirSync') || callee === 'readdir' || callee.endsWith('.readdir')) {
+                scanNodes.push(node.arguments[0] ?? node);
+            } else if (node.arguments.some(a => ts.isStringLiteralLike(a) && a.text === 'ls-files')) scanNodes.push(node);
             else if (ts.isIdentifier(node.expression)) {
                 const list = callArgNodes.get(node.expression.text) ?? [];
                 for (const a of node.arguments) list.push(a);
@@ -148,7 +151,7 @@ export function scansRepoFiles(file: string, text: string): boolean {
         if (ts.isNewExpression(node) && node.expression.getText(sf) === 'Glob') {
             scanNodes.push(node.parent ?? node);
         }
-        if ((ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) && /\breaddirSync\b|\bnew\s+Glob\b/.test(node.getText(sf))) {
+        if ((ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) && /\breaddir(?:Sync)?\b|\bnew\s+Glob\b/.test(node.getText(sf))) {
             const name = ts.isFunctionDeclaration(node) ? node.name?.text : ts.isIdentifier(node.name) ? node.name.text : undefined;
             if (name) helperFns.add(name);
         }
@@ -256,7 +259,7 @@ export function references(file: string, base = root): string[] {
 
 // The test files that a change to `changed` can reach: the test changed, it reaches a changed file through
 // `references`, or it (or an imported helper) scans files it does not name. `null` means every test, because a wide
-// file or bunfig preload changed.
+// file or bunfig preload (or a transitive dependency of a preload) changed.
 export function affectedTests(tests: readonly string[], changed: readonly string[], base = root): string[] | null {
     const normChanged = changed.map(f => f.replaceAll('\\', '/').replace(/^\.\//, ''));
     const preloads = new Set(bunfigPreloads(base));
@@ -301,25 +304,31 @@ export function affectedTests(tests: readonly string[], changed: readonly string
     // when the whole traversal gives false, every file it finished is false for good.
     let cuts = 0;
     const done = new Set<string>();
-    const reach = (f: string, path: Set<string>): boolean => {
+    const reach = (f: string, path: Set<string>, checkScans = true): boolean => {
         if (hit.has(f)) return true;
-        const known = reaches.get(f);
-        if (known !== undefined) return known;
-        if (path.has(f) || done.has(f)) { cuts++; return false; }
+        if (checkScans) {
+            const known = reaches.get(f);
+            if (known !== undefined) return known;
+        }
+        if (path.has(f) || (checkScans && done.has(f))) { cuts++; return false; }
         path.add(f);
         const before = cuts;
         // Propagate repo-scanning helpers transitively across the dependency closure (BUG-T5).
-        const yes = scansCached(f) || step(f).some(next => reach(next, path));
+        const yes = (checkScans && scansCached(f)) || step(f).some(next => reach(next, path, checkScans));
         path.delete(f);
-        if (!yes) done.add(f);
-        if (yes || cuts === before) reaches.set(f, yes);
+        if (checkScans && !yes) done.add(f);
+        if (checkScans && (yes || cuts === before)) reaches.set(f, yes);
         return yes;
     };
+    // RT7: Any transitive dependency of a bunfig.toml preload reaches every test process -> run all tests (null).
+    for (const preload of preloads) {
+        if (reach(preload, new Set(), false)) return null;
+    }
     const active = new Set<string>();
     return tests.filter(t => {
         if (readCached(t) === null) throw new Error(`missing test file ${t}`);
         done.clear();
-        const yes = reach(t, active);
+        const yes = reach(t, active, true);
         if (!yes) for (const f of done) reaches.set(f, false);
         return yes;
     });

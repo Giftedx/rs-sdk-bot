@@ -209,7 +209,8 @@ test('BUG-T1..T6: deleted modules, .mjs/.yml, bunfig preloads, require/join/root
     const write = (path: string, text: string) => { mkdirSync(dirname(join(base, path)), { recursive: true }); writeFileSync(join(base, path), text); };
     try {
         write('bunfig.toml', 'preload = ["./packages/core/src/collision-lazy.ts"]\n');
-        write('packages/core/src/collision-lazy.ts', 'export const lazy = 1;\n');
+        write('packages/core/src/preload-dep.ts', 'export const dep = 1;\n');
+        write('packages/core/src/collision-lazy.ts', "import { dep } from './preload-dep';\nexport const lazy = dep;\n");
         write('tools/helper.mjs', 'export const h = 1;\n');
         write('scripts/sub/index.ts', 'export const s = 1;\n');
         write('scripts/sub/uses-dot.test.ts', "import { s } from '.';\nexport const u = s;\n");
@@ -237,6 +238,8 @@ test('BUG-T1..T6: deleted modules, .mjs/.yml, bunfig preloads, require/join/root
         expect(affectedTests(tests, ['scripts/gone.ts'], base)).toEqual(['scripts/imports-deleted.test.ts', 'scripts/uses-scan-helper.test.ts']);
         expect(affectedTests(tests, ['tools/helper.mjs'], base)).toEqual(['scripts/uses-mjs.test.ts', 'scripts/uses-scan-helper.test.ts']);
         expect(affectedTests(tests, ['packages/core/src/collision-lazy.ts'], base)).toBeNull();
+        // RT7: transitive dependency of a bunfig.toml preload also triggers full run (null).
+        expect(affectedTests(tests, ['packages/core/src/preload-dep.ts'], base)).toBeNull();
         expect(affectedTests(tests, ['scripts/sub/index.ts'], base)).toEqual(['scripts/sub/uses-dot.test.ts', 'scripts/uses-req.test.ts', 'scripts/uses-scan-helper.test.ts']);
         expect(affectedTests(tests, ['research/hiscores-live.json'], base)).toEqual(['scripts/uses-join.test.ts', 'scripts/uses-scan-helper.test.ts']);
         expect(affectedTests(tests, ['AGENTS.md'], base)).toEqual(['scripts/uses-root.test.ts', 'scripts/uses-scan-helper.test.ts']);
@@ -252,6 +255,11 @@ test('scansRepoFiles excludes temp-dir and string-literal fixtures while keeping
     expect(scansRepoFiles('b.test.ts', "import { mkdtempSync, readdirSync } from 'node:fs';\nimport { tmpdir } from 'node:os';\nconst d = mkdtempSync(tmpdir());\nreaddirSync(d);")).toBe(false);
     expect(scansRepoFiles('c.test.ts', "import { mkdtempSync, readdirSync } from 'node:fs';\nconst root = resolve(import.meta.dir, '..');\nreaddirSync(join(root, 'scripts'));")).toBe(true);
     expect(scansRepoFiles('c2.test.ts', "import { mkdtempSync, readdirSync } from 'node:fs';\nconst root = resolve(import.meta.dir, '..');\nconst sub = join(root, 'scripts');\nreaddirSync(sub);")).toBe(true);
+    // RT4: mkdtempSync + relative repo directory literal or __dirname
+    expect(scansRepoFiles('rt4a.test.ts', "import { mkdtempSync, readdirSync } from 'node:fs';\nmkdtempSync('/tmp/x');\nreaddirSync('scripts');")).toBe(true);
+    expect(scansRepoFiles('rt4b.test.ts', "import { mkdtempSync, readdirSync } from 'node:fs';\nmkdtempSync('/tmp/x');\nreaddirSync(join(__dirname, '..'));")).toBe(true);
+    // RT5: async fs/promises readdir()
+    expect(scansRepoFiles('rt5.test.ts', "import { mkdtempSync } from 'node:fs';\nimport { readdir } from 'node:fs/promises';\nconst root = resolve(import.meta.dir, '..');\nmkdtempSync('/tmp/x');\nawait readdir(root);")).toBe(true);
     expect(scansRepoFiles('d.test.ts', "import { readdirSync } from 'node:fs';\nreaddirSync('scripts');")).toBe(true);
     expect(scansRepoFiles('e.test.ts', "import { benchCoverage } from './measure/aio-bench-cases';\nexpect(benchCoverage()).toBeDefined();")).toBe(true);
     expect(scansRepoFiles('f.test.ts', "import { mkdtempSync, readdirSync } from 'node:fs';\nconst root = resolve(import.meta.dir, '..');\nconst tree = (d: string) => readdirSync(d);\ntree(g.root);\ngit('ls-files');")).toBe(false);
