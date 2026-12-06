@@ -143,10 +143,11 @@ test('ci.yml bench-plan node planner matches benchPlan and enforces arg checks',
 test('ci.yml caches Bun/route/pack across setup-practice, measure, route-key-parity, and rebalanced windows parts', () => {
     const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8');
     const setupAction = readFileSync(resolve(import.meta.dir, '../.github/actions/setup-practice/action.yml'), 'utf8');
-    // One Windows runner runs the gate's checks only; the test parts --part 1/6 .. 6/6 each run on their own runner.
+    // One Windows runner runs the gate's checks only (less tsc, which linux (1) runs); the test parts --part 1/6 .. 6/6
+    // each run on their own runner.
     const winSection = /\n  windows:[\s\S]*?(?=\n  \w[\w-]*:)/.exec(yml)?.[0] ?? '';
     expect(winSection).toContain('${{ matrix.gate }}');
-    expect([...winSection.matchAll(/gate: --checks\s*$/gm)].length).toBe(1);
+    expect([...winSection.matchAll(/gate: --checks --skip typecheck\s*$/gm)].length).toBe(1);
     const parts = [...winSection.matchAll(/gate: --no-checks --part (\d+)\/(\d+)/g)];
     expect(parts.map(m => Number(m[1]))).toEqual([1, 2, 3, 4, 5, 6]);
     expect(parts.every(m => m[2] === '6')).toBe(true);
