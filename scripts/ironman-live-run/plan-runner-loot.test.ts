@@ -174,6 +174,35 @@ describe('Track 2B: borrowSession', () => {
         expect(seenStores).toEqual([undefined]);
         expect(stateOk).toBe(true);
     });
+
+    test('filters pre-existing gameMessages and recentDialogs across borrowed steps on the same session', () => {
+        const fake = makeFakeSession();
+        const stData: Record<string, unknown> = {
+            tick: 270,
+            player: { worldX: 3222, worldZ: 3218, level: 0 },
+            gameMessages: [
+                { type: 0, text: 'Congratulations! Quest complete!', sender: '', tick: 269, observationId: 100 },
+                { type: 0, text: 'Same-tick prior msg', sender: '', tick: 270, observationId: 101 },
+            ],
+            recentDialogs: [
+                { interfaceId: 490, text: ['very grateful'], tick: 268, observationId: 99 },
+            ],
+        };
+        (fake.session.sdk as { getState: () => unknown }).getState = () => stData;
+        (fake.session as { tick: () => number }).tick = () => Number(stData.tick);
+
+        const borrowed = borrowSession(fake.session, { logoutComponentId: 2458 });
+        const initialView = borrowed.session.sdk.getState() as { gameMessages: unknown[]; recentDialogs: unknown[] };
+        expect(initialView.gameMessages).toEqual([]);
+        expect(initialView.recentDialogs).toEqual([]);
+
+        (stData.gameMessages as unknown[]).push({ type: 0, text: 'Congratulations! Quest complete!', sender: '', tick: 350, observationId: 200 });
+        (stData.recentDialogs as unknown[]).push({ interfaceId: 490, text: ['new quest page'], tick: 350, observationId: 201 });
+        const afterView = borrowed.session.sdk.getState() as { gameMessages: Array<{ text: string }>; recentDialogs: Array<{ text: string[] }> };
+        expect(afterView.gameMessages.map(m => m.text)).toEqual(['Congratulations! Quest complete!']);
+        expect(afterView.recentDialogs.map(d => d.text)).toEqual([['new quest page']]);
+        borrowed.cleanup();
+    });
 });
 
 describe('Track 2B: resolveInProcessStep', () => {

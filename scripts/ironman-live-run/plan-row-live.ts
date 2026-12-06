@@ -216,6 +216,86 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
     const client = real.client as Record<string, unknown> | undefined;
     const origIfMutable = client?.ifMutable;
 
+    const makeHistoryFilter = (
+        initial: unknown,
+        startTick: number,
+        keyOf: (entry: Record<string, unknown>) => string,
+    ) => {
+        let maxObsId = 0;
+        const baselineAtStart = new Map<string, number>();
+        for (const raw of Array.isArray(initial) ? initial : []) {
+            if (!raw || typeof raw !== 'object') continue;
+            const entry = raw as Record<string, unknown>;
+            if (typeof entry.observationId === 'number' && entry.observationId > maxObsId) {
+                maxObsId = entry.observationId;
+            }
+            if (typeof entry.tick !== 'number' || entry.tick === startTick) {
+                const k = keyOf(entry);
+                baselineAtStart.set(k, (baselineAtStart.get(k) ?? 0) + 1);
+            }
+        }
+        return (list: unknown): unknown => {
+            if (!Array.isArray(list)) return list;
+            const remaining = baselineAtStart.size > 0 ? new Map(baselineAtStart) : null;
+            return list.filter(raw => {
+                if (!raw || typeof raw !== 'object') return true;
+                const entry = raw as Record<string, unknown>;
+                if (maxObsId > 0 && typeof entry.observationId === 'number' && entry.observationId > 0) {
+                    return entry.observationId > maxObsId;
+                }
+                if (typeof entry.tick === 'number') {
+                    if (entry.tick < startTick) return false;
+                    if (entry.tick > startTick) return true;
+                }
+                if (remaining) {
+                    const k = keyOf(entry);
+                    const n = remaining.get(k) ?? 0;
+                    if (n > 0) {
+                        remaining.set(k, n - 1);
+                        return false;
+                    }
+                }
+                return true;
+            });
+        };
+    };
+
+    if (sdk && typeof sdk.getState === 'function') {
+        const snap0 = (sdk.getState as () => Record<string, unknown> | null | undefined)();
+        const startTick = typeof real.tick === 'function' ? real.tick() : (typeof snap0?.tick === 'number' ? snap0.tick : 0);
+        const filterMsgs = makeHistoryFilter(
+            snap0?.gameMessages,
+            startTick,
+            e => `${e.type ?? ''}|${e.sender ?? ''}|${e.text ?? ''}`,
+        );
+        const filterDialogs = makeHistoryFilter(
+            snap0?.recentDialogs,
+            startTick,
+            e => `${e.interfaceId ?? ''}|${Array.isArray(e.text) ? e.text.join('\u0000') : ''}`,
+        );
+        localOverrides.set('sdk', new Proxy(sdk, {
+            get(target, prop) {
+                if (prop === 'getState') {
+                    return (...args: unknown[]) => {
+                        const raw = (Reflect.get(target, 'getState', target) as (...a: unknown[]) => unknown).apply(target, args);
+                        if (!raw || typeof raw !== 'object' || (!('gameMessages' in raw) && !('recentDialogs' in raw))) return raw;
+                        const st = raw as Record<string, unknown>;
+                        return {
+                            ...st,
+                            ...('gameMessages' in st ? { gameMessages: filterMsgs(st.gameMessages) } : {}),
+                            ...('recentDialogs' in st ? { recentDialogs: filterDialogs(st.recentDialogs) } : {}),
+                        };
+                    };
+                }
+                const v = Reflect.get(target, prop, target);
+                return typeof v === 'function' ? v.bind(target) : v;
+            },
+            set(target, prop, value) {
+                return Reflect.set(target, prop, value, target);
+            },
+        }));
+    }
+
     const logoutId = () => opts.logoutComponentId ?? getLogoutComponentId();
 
     localOverrides.set('ended', borrowedEnded);
