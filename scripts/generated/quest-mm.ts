@@ -28,10 +28,12 @@ const ITEM = {
     talisman: 4023, greegree: 4031, backpackMonkey: 4033, sigil: 4035, goldBar: 2357, wool: 1759, bones: 3183,
     banana: 1963, prayerPot: [2434, 139, 141, 143], food: 385,
 };
-// The meals the eaters take: sharks, then the gnome battas (10-11 HP) and crunchies (7-8 HP) that the Gnome Waiter sells
-// in the Grand Tree (consume_normal.dbrow heal_7, heal_8, heal_10, heal_11; gnome.inv [giannerestaurant]).
+// The meals the eaters take: sharks, then the gnome food that the Gnome Waiter sells in the Grand Tree, most HP a slot
+// first: chocolate bomb and tangled toad's legs (15 HP), worm hole and veg ball (12 HP), battas (10-11 HP), crunchies
+// (7-8 HP) (consume_normal.dbrow; gnome.inv [giannerestaurant]).
+const BOMBS = [2229, 2231], BOWLS = [2233, 2235];
 const BATTAS = [2219, 2221, 2223, 2225, 2227], CRUNCHIES = [2237, 2239, 2241, 2243];
-const MEALS = [ITEM.food, ...BATTAS, ...CRUNCHIES];
+const MEALS = [ITEM.food, ...BOMBS, ...BOWLS, ...BATTAS, ...CRUNCHIES];
 const WAITER = { x: 2449, z: 3502 };                   // gnome_waiter 2448,3503 and 2450,3503, Grand Tree l1
 const NARNODE = { x: 2466, z: 3497 };                  // grandtree_narnode, Grand Tree l0
 const TREE_LADDER = { x: 2466, z: 3495 };              // l0 ladder, l1 laddermiddle, l2 grandtree_laddermiddle, l3 top
@@ -353,9 +355,9 @@ try {
         if (!q.has(ITEM.bones)) await q.fail('monkey bones');
     };
 
-    // A pack with fewer than MEAL_TARGET meals buys battas, then crunchies, from the Gnome Waiter on the way to Daero
-    // (Gianne's Restaurant, gnome.inv: 3 of each; the free slots took 16 for 1,900 coins in hosted run 47454881143). The
-    // atoll took 14 sharks at Hitpoints 37 with no antipoison and no prayer potion (practice with 20 sharks, seed 7).
+    // A pack with fewer than MEAL_TARGET meals buys from the Gnome Waiter on the way to Daero, most HP a slot first
+    // (Gianne's Restaurant, gnome.inv: 3 of each). The free slots cap the buy: 15 meals into 15 free slots. The atoll
+    // took 14 sharks at Hitpoints 37 with no antipoison and no prayer potion (practice with 20 sharks, seed 7).
     // MEAL_SPARE_SLOTS stay free for the quest's items.
     const MEAL_TARGET = 20, MEAL_SPARE_SLOTS = 6;
     const buyMeals = async (): Promise<void> => {
@@ -374,7 +376,7 @@ try {
         const coins0 = q.cnt(995), meals0 = meals();
         let free = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS, money = coins0, left = want, sent = 0;
         const shelf: any[] = q.st()?.shop?.shopItems ?? [];
-        for (const ids of [BATTAS, CRUNCHIES]) {
+        for (const ids of [BOMBS, BOWLS, BATTAS, CRUNCHIES]) {
             for (const item of shelf) {
                 if (!ids.includes(item.id) || item.count <= 0) continue;
                 // The price rises with each one bought (shop_delta 10), so a margin of 10%.
@@ -704,7 +706,7 @@ try {
     let want: number | 'auto' | null = null;
     let quiet = 0, lastFlick = -99, flicksAtoll = 0, wasOn = false;
     const PROTECT = [12, 13, 14];
-    const offFlick = addTick(() => {
+    const flickTick = (): void => {
         const on = PROTECT.find(i => prayOn(i));
         if (on === undefined) { wasOn = false; return; }
         if (!wasOn) { wasOn = true; lastFlick = q.T() - 1; }   // the activation ran in the tick just seen
@@ -714,7 +716,8 @@ try {
         if (process.env.MM_KITE_LOG) console.log(`FLICK t=${q.T()} prayer=${on} points=${pts()}`);
         void q.s.direct({ type: 'togglePrayer', prayerIndex: on, reason: 'SDK' });
         void q.s.direct({ type: 'togglePrayer', prayerIndex: on, reason: 'SDK' });
-    });
+    };
+    const offFlick = addTick(flickTick);
     // The temple's Gorilla Statue (2797,2794; quest_mm.loc mm_gorillastatue1, category prayer_altar, op Pray-at)
     // restores the prayer points. It stands 10 tiles from the floor tiles the temple escape walks to (2801-2802,
     // 2782-2788), on the way west to the child's garden. A run with no prayer potion that passed reached the battle with
@@ -741,7 +744,7 @@ try {
             console.log(`NOTE gorilla statue prayer ${p0} -> ${pts()}`);
         } finally { praying = false; }
     };
-    const offWant = addTick(() => {
+    const wantTick = (): void => {
         if (want === null || pts() <= 0) return;
         let w: number | null = typeof want === 'number' ? want : null;
         if (want === 'auto' && !greegree()) {
@@ -766,8 +769,9 @@ try {
             return;
         }
         if (++quiet >= 3) for (const i of [PFM, PFMISS]) if (prayOn(i)) { void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' }); break; }
-    });
-    const inCell = (): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2770 && p.worldX <= 2776 && p.worldZ >= 2793 && p.worldZ <= 2795; };
+    };
+    const offWant = addTick(wantTick);
+    const inCell =(): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2770 && p.worldX <= 2776 && p.worldZ >= 2793 && p.worldZ <= 2795; };
     const { applyKnownDoorBlocks, walkPath, sessionWalker } = await import('../../packages/core/src/walk');
     const pfAtoll: any = await import('../../vendor/rs-sdk/sdk/pathfinding');
     const gridAtoll: any = await import('../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
@@ -1034,7 +1038,9 @@ try {
         await locOp('dentures', { x: 2767, z: 2769 }, /crate/i, /search/i, [/^yes$/i], () => q.has(ITEM.dentures) && !q.dialogOpen(), 30, 10);
         // The hole crate from its south tile: the warehouse spider (2 HP, respawnrate 4, huntrange 1) spawns at 2770,2766,
         // beside the north and east tiles, and each of its hits closes the crate's choice. Skip landing mesbox (stopOpen=true).
-        await walk('to hole south', [{ x: 2770, z: 2765, tol: 0 }, { x: 2769, z: 2764, tol: 0 }]);
+        // The sleeping guard can call the guards on this walk too: a knockout to the cell is a jail, not a walk failure.
+        await walkStop('to hole south', [{ x: 2770, z: 2765, tol: 0 }, { x: 2769, z: 2764, tol: 0 }], inCell);
+        if (inCell()) throw new Jailed('to hole south');
         await locOp('hole', { x: 2769, z: 2765 }, /crate/i, /search/i, [/^yes, i'm sure/i], () => inCellar(), 40, 10, true, true);
             break;
           } catch (e) {
@@ -1419,6 +1425,11 @@ try {
                 if (level() !== 0 || floorOut()) break;
                 console.log(`NOTE temple boxed at ${p.worldX},${p.worldZ}: stepping out`);
                 const tried = new Map<string, number>();
+                const templeStepKey = (u: { x: number; z: number }): number => Math.min(
+                    u.x - 2802,
+                    Math.max(Math.abs(u.x - 2806), Math.abs(u.z - 2785)),
+                    Math.max(Math.abs(u.x - 2808), Math.abs(u.z - 2781)),
+                );
                 for (let t = 0; t < 500 && level() === 0 && !floorOut(); t++) {
                     await q.guard('temple steps');
                     const a = q.pos()!;
@@ -1435,9 +1446,11 @@ try {
                         .map(([dx, dz]) => ({ x: a.worldX + dx!, z: a.worldZ + dz! }))
                         .filter(s => !(s.x === 2805 && s.z === 2785) && !(s.x === 2807 && s.z === 2785) && pfAtoll.isTileWalkable(0, s.x, s.z)
                             && (tried.get(`${s.x},${s.z}`) ?? -99) < t - 6)
-                        // Toward the floor (x 2802) or the ladder's tile, whichever is nearer.
-                        .sort((u, v) => Number(inGuard(u.x, u.z)) - Number(inGuard(v.x, v.z))
-                            || Math.min(u.x - 2802, Math.max(Math.abs(u.x - 2806), Math.abs(u.z - 2785))) - Math.min(v.x - 2802, Math.max(Math.abs(v.x - 2806), Math.abs(v.z - 2785))));
+                        // Toward the floor (x 2802), the ladder's tile or the east corridor's top (2808,2781, by
+                        // 2807,2782 and 2808,2782), whichever is nearest. With only the first two, guards on the west
+                        // tiles held the bot between 2807,2783 and 2807,2784 for 500 ticks (board-order run 47611007732
+                        // seed 8), and a wall shuts the trapdoor's tile 2808,2785 off from the room.
+                        .sort((u, v) => Number(inGuard(u.x, u.z)) - Number(inGuard(v.x, v.z)) || templeStepKey(u) - templeStepKey(v));
                     const s = steps[0];
                     if (s) {
                         await q.s.direct({ type: 'walkTo', x: s.x, z: s.z, running: false, reason: 'SDK' });
@@ -1471,6 +1484,13 @@ try {
             want = 'auto';
         }
         if (!floorOut() && !(level() === 0 && z() < 2780)) await q.fail('temple out');
+        // The steps can end at the top of the east corridor (x 2808-2809, z 2778-2782), which runs south out of the
+        // temple. The walker's way west from there goes back through the guards' room, and a 2x2 guard on its first
+        // tile held the bot for 900 ticks (hosted run 47608860721 seed 8). The corridor's south end has a way round.
+        const pe = q.pos();
+        if (pe && level() === 0 && pe.worldX >= 2808 && pe.worldX <= 2809 && pe.worldZ >= 2778 && pe.worldZ <= 2782) {
+            await walkStop('temple east corridor', [{ x: 2808, z: 2777, tol: 0 }], inCell);
+        }
         want = 'auto';
         await wear('amulet', ITEM.amulet);
         q.milestone(107);
@@ -1980,14 +2000,25 @@ try {
         // Back on the atoll the session HP floor stays out, as on the way in (the atoll section above): it walked a run
         // off the route at Zooknock's drop with the meals gone (hosted run 47460704619 seed 11).
         q.planLowHp(true);
-        // A hit blocks the greegree for 10 ticks (mm_greegree.rs2:6-9), and the wildlife at Zooknock's drop kept a run
-        // in combat past wearGreegree's 12 tries (hosted run 47460062804 seed 11): up to 80 ticks here.
-        for (let i = 0; i < 80 && q.has(ITEM.greegree) && !greegree(); i++) {
-            await q.guard('exit greegree');
-            if (i % 3 === 0) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.greegree)!, optionIndex: 2, reason: 'SDK' });
-            await q.waitTicks(1);
+        // The atoll prayer and its flick come back from the drop to the landing: with them off, the jungle spiders and
+        // a snake at the drop took 46 HP to 18 and the bot woke in the cell (board-order run 47611007732 seed 7).
+        const offExitWant = addTick(wantTick), offExitFlick = addTick(flickTick);
+        want = 'auto';
+        try {
+            // A hit blocks the greegree for 10 ticks (mm_greegree.rs2:6-9), and the wildlife at Zooknock's drop kept a
+            // run in combat past wearGreegree's 12 tries (hosted run 47460062804 seed 11): up to 80 ticks here.
+            for (let i = 0; i < 80 && q.has(ITEM.greegree) && !greegree(); i++) {
+                await q.guard('exit greegree');
+                if (i % 3 === 0) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.greegree)!, optionIndex: 2, reason: 'SDK' });
+                await q.waitTicks(1);
+            }
+            // A knockout on the way is the cell: walkAtoll picks the lock and walks on.
+            await walkAtoll('exit to bridge ladder', [{ x: 2803, z: 2735, tol: 1 }]);
+            await toLanding('exit');
+        } finally {
+            want = null; offExitWant(); offExitFlick();
+            for (const i of PROTECT) if (prayOn(i)) void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
         }
-        await toLanding('exit');
         if (greegree()) await unwearGreegree();
         q.planLowHp(false);
         await talk1('lumdo exit', /^lumdo$/i, [], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 20, { x: 2803, z: 2709 }, 4, true, 6, { postWait: 8 });
