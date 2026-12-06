@@ -10,19 +10,32 @@ function checked(b: Buffer): Buffer {
     return b;
 }
 
-export interface PracticeSave {
-    version: number;
-    position: { x: number; z: number; level: number };
-    gender?: number;
-    skills: { index: number; rawExperience: number; xp: number; level: number }[];
-    vars: Record<number, number>;
-    inventories: Record<number, { slot: number; id: number; count: number }[]>;
-    afkZones?: number[];
-    lastAfkZone?: number;
-    recoveryItems?: { id: number; count: number }[];
+export interface SaveMeta {
+    gender: number;
+    afkZones: number[];
+    lastAfkZone: number;
+    recoveryItems: { id: number; count: number }[];
     levelPlaytime?: number[];
     playtimeMs?: bigint;
     levelPlaytimeMs?: bigint[];
+}
+
+export interface PracticeSave {
+    version: number;
+    position: { x: number; z: number; level: number };
+    skills: { index: number; rawExperience: number; xp: number; level: number }[];
+    vars: Record<number, number>;
+    inventories: Record<number, { slot: number; id: number; count: number }[]>;
+    gender?: number;
+    afkZones?: number[];
+    lastAfkZone?: number;
+    recoveryItems?: { id: number; count: number }[];
+}
+
+const saveMetaByObject = new WeakMap<PracticeSave, SaveMeta>();
+
+export function saveMetaOf(save: PracticeSave): SaveMeta | undefined {
+    return saveMetaByObject.get(save);
 }
 
 export function readPracticeSave(path: string): PracticeSave {
@@ -31,6 +44,7 @@ export function readPracticeSave(path: string): PracticeSave {
 
 type ParsedWithOffsets = {
     save: PracticeSave;
+    meta: SaveMeta;
     levelPlaytimeOffset?: number;
     playtimeMsOffset?: number;
     levelPlaytimeMsOffset?: number;
@@ -130,21 +144,26 @@ function parseSaveWithOffsets(raw: Uint8Array): ParsedWithOffsets {
         levelPlaytimeMsOffset = at;
         levelPlaytimeMs = Array.from({ length: 21 }, () => i8());
     }
+    const save: PracticeSave = {
+        version,
+        position: { x: b.readUInt16BE(4), z: b.readUInt16BE(6), level: b.readUInt8(8) },
+        skills,
+        vars,
+        inventories,
+    };
+    const meta: SaveMeta = {
+        gender,
+        afkZones,
+        lastAfkZone,
+        recoveryItems,
+        ...(levelPlaytime ? { levelPlaytime } : {}),
+        ...(playtimeMs !== undefined ? { playtimeMs } : {}),
+        ...(levelPlaytimeMs ? { levelPlaytimeMs } : {}),
+    };
+    saveMetaByObject.set(save, meta);
     return {
-        save: {
-            version,
-            position: { x: b.readUInt16BE(4), z: b.readUInt16BE(6), level: b.readUInt8(8) },
-            gender,
-            skills,
-            vars,
-            inventories,
-            afkZones,
-            lastAfkZone,
-            recoveryItems,
-            ...(levelPlaytime ? { levelPlaytime } : {}),
-            ...(playtimeMs !== undefined ? { playtimeMs } : {}),
-            ...(levelPlaytimeMs ? { levelPlaytimeMs } : {}),
-        },
+        save,
+        meta,
         levelPlaytimeOffset,
         playtimeMsOffset,
         levelPlaytimeMsOffset,
@@ -153,6 +172,10 @@ function parseSaveWithOffsets(raw: Uint8Array): ParsedWithOffsets {
 
 export function parsePracticeSave(raw: Uint8Array): PracticeSave {
     return parseSaveWithOffsets(raw).save;
+}
+
+export function parseSaveMeta(raw: Uint8Array): SaveMeta {
+    return parseSaveWithOffsets(raw).meta;
 }
 
 // Run energy (0-10000) and the server's logged-in tick count (Player.playtime, +1 each tick the account is online),
@@ -235,6 +258,7 @@ export function inCastleWarsGame(pos: { x: number; z: number; level: number }): 
 // lastAfkZone, which gates NPC aggression at 1000), and pending recoveryItems applied on login. Playtime, body/colors,
 // login timestamp, chat modes and millisecond clocks are excluded.
 export function saveFingerprint(save: PracticeSave, energy: number): string {
+    const meta = saveMetaByObject.get(save);
     const ignoreLastLogout = !inCastleWarsGame(save.position);
     const invs = Object.keys(save.inventories)
         .map(Number)
@@ -250,12 +274,12 @@ export function saveFingerprint(save: PracticeSave, energy: number): string {
         fv: SAVE_FINGERPRINT_VERSION,
         p: save.position,
         e: energy,
-        g: save.gender ?? 0,
+        g: save.gender ?? meta?.gender ?? 0,
         s: save.skills.map(k => [k.rawExperience, k.level]),
         v: vars,
         i: invs,
-        a: [save.afkZones ?? [], save.lastAfkZone ?? 0],
-        r: (save.recoveryItems ?? []).map(item => [item.id, item.count]),
+        a: [save.afkZones ?? meta?.afkZones ?? [], save.lastAfkZone ?? meta?.lastAfkZone ?? 0],
+        r: (save.recoveryItems ?? meta?.recoveryItems ?? []).map(item => [item.id, item.count]),
     };
     return new Bun.CryptoHasher('sha256').update(JSON.stringify(state)).digest('hex').slice(0, 32);
 }

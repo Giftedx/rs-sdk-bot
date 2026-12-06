@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createSaveData } from '../../../vendor/rs-sdk/sdk/test/utils/save-generator';
-import { parsePracticeSave, saveClock, saveFingerprint, withSavePlaytime } from '../src/player-save';
+import { parsePracticeSave, parseSaveMeta, saveClock, saveFingerprint, withSavePlaytime } from '../src/player-save';
 
 // The CRC covers every byte but the last four (player-save.ts checked).
 function withPlaytime(raw: Uint8Array, playtime: number): Uint8Array {
@@ -186,7 +186,7 @@ describe('save fingerprint', () => {
         const raw = buildV10Save({ playtime: 1101, playtimeMs: 165150n, levelPlaytime, levelPlaytimeMs });
 
         const back = withSavePlaytime(raw, 1051);
-        const parsedBack = parsePracticeSave(back);
+        const parsedBack = parseSaveMeta(back);
         expect(saveClock(back).playtime).toBe(1051);
         expect(parsedBack.playtimeMs).toBe(157650n);
         expect(parsedBack.levelPlaytime![14]).toBe(1050);
@@ -198,7 +198,7 @@ describe('save fingerprint', () => {
         expect(fp(back)).toBe(fp(raw));
 
         const fwd = withSavePlaytime(raw, 2000);
-        const parsedFwd = parsePracticeSave(fwd);
+        const parsedFwd = parseSaveMeta(fwd);
         expect(saveClock(fwd).playtime).toBe(2000);
         expect(parsedFwd.playtimeMs).toBe(300000n);
         expect(parsedFwd.levelPlaytime![14]).toBe(1999);
@@ -206,7 +206,7 @@ describe('save fingerprint', () => {
         expect(fp(fwd)).toBe(fp(raw));
 
         const zero = withSavePlaytime(raw, 0);
-        const parsedZero = parsePracticeSave(zero);
+        const parsedZero = parseSaveMeta(zero);
         expect(saveClock(zero).playtime).toBe(0);
         expect(parsedZero.playtimeMs).toBe(0n);
         expect(parsedZero.levelPlaytime!.every(t => t === 0)).toBe(true);

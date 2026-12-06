@@ -4,7 +4,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { COSMETIC_VARPS, parsePracticeSave, saveClock, type PracticeSave } from '../packages/core/src/player-save';
+import { COSMETIC_VARPS, parsePracticeSave, saveClock, saveMetaOf, type PracticeSave } from '../packages/core/src/player-save';
 import { repoSlug } from './hosted-route';
 
 export const ROOT = resolve(import.meta.dir, '..');
@@ -108,7 +108,13 @@ export type SaveState = PracticeSave & { energy: number; playtime: number };
 
 export function readSave(path: string): SaveState {
   const bytes = readFileSync(path);
-  return { ...parsePracticeSave(bytes), ...saveClock(bytes) };
+  const save = parsePracticeSave(bytes);
+  const meta = saveMetaOf(save);
+  return {
+    ...save,
+    ...(meta?.recoveryItems.length ? { recoveryItems: meta.recoveryItems } : {}),
+    ...saveClock(bytes),
+  };
 }
 
 export type SaveDiff = {
@@ -126,7 +132,7 @@ const itemTotals = (save: PracticeSave) => {
       m.set(k, (m.get(k) ?? 0) + r.count);
     }
   }
-  for (const r of save.recoveryItems ?? []) {
+  for (const r of save.recoveryItems ?? saveMetaOf(save)?.recoveryItems ?? []) {
     const k = `recovery:${r.id}`;
     m.set(k, (m.get(k) ?? 0) + r.count);
   }
