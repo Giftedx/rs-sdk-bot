@@ -341,11 +341,11 @@
       "train": {
         "skill": "firemaking",
         "toLevel": 30,
-        "xpPerTick": { "floor": 18.9, "realistic": 16.0, "evidence": "MEASURED", "source": "ironman-board-order 15-fm-30-unlock hosted run 47606208101: Firemaking 1 -> 31 (8 normal logs, 8,000 XP; 7 logs are 7,000 XP, short of the 7,345 XP of level 30) in 390/389/457 segment ticks (seeds 7/8/9) from the Taverley start of the segment. The first burn is at worker tick 354 on seed 7: the chop of 8 logs with the starter bronze axe and the walk to the Draynor burn line take most of the row. 7,345 / 389 = 18.9 floor, / 457 = 16.0 realistic. No row banks normal logs (wc-3t-draynor banks willows, and willows need Firemaking 30)." }
+        "xpPerTick": { "floor": 32.1, "realistic": 24.7, "evidence": "MEASURED", "source": "ironman-board-order 15-fm-30-unlock hosted run 47606208101: Firemaking 1 -> 31 (8 normal logs, 8,000 XP; 7 logs are 7,000 XP, short of the 7,345 XP of level 30) in 390/389/457 segment ticks (seeds 7/8/9) from the Taverley start of the segment (START 2927 3458). The walk to Draynor is in those ticks: the first idle at the first tree is at segment tick 166 at 3086,3245 (route run 47649465693 seed 7, route-ledger longest idle), and the planner adds the region walk itself, so the row leaves out about 160 walk ticks. The first burn is at worker tick 354 on seed 7. 7,345 / (389 - 160) = 32.1 floor, / (457 - 160) = 24.7 realistic. No row banks normal logs (wc-3t-draynor banks willows, and willows need Firemaking 30)." }
       },
       "evidence": "MEASURED",
       "source": "ironman-board-order 15-fm-30-unlock hosted run 47606208101; the logs come from the row's own chopping (no other row supplies normal or oak logs)",
-      "strict": { "segment": "ironman-board-order 15-fm-30-unlock", "run": "47606208101", "ticks": [390, 389, 457] }
+      "strict": { "segment": "ironman-board-order 15-fm-30-unlock", "run": "47606208101", "ticks": [390, 389, 457], "travel": 160 }
     },
     {
       "id": "sea-slug",

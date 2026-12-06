@@ -533,6 +533,7 @@ check passed, no measurement yet), **reject** (with the reason). Paths under `c/
 | knight-coins, thieve-knights, fm-30-unlock | A knight coin stint before Monkey Madness; Thieving 99 and Firemaking 30 after it. Only Monkey Madness's 1,900 coins kept Thieving 99 in front | Planner: Hitpoints 99 at 25,914 ticks against 28,351, rank #19 against #20 (realistic). Knight pick: 50 coins, 2,107.5 XP, success 50-240 of 256 (`pickpocket.dbrow:85-90`), about 5.5 coins a tick at Thieving 55 | Rank sum -1. Thieving 99 lands about 7,300 ticks later, outside the top 21 either way |
 | cooks-assistant | First, from the starter pack's bucket and pot in Lumbridge | ironman-strict 01-cook from a new account, 396/401/394 ticks (run 47055962928) | 7,029 board-ticks, 375 ticks on Overall |
 | watchtower | After ranged-dragons, without its own dusty key leg: ranged-dragons' setup fetches the key | Both rows priced the 342-371-tick leg | 342-363 ticks |
+| fm-30-unlock | The rate leaves out the walk from Taverley, which the planner adds as travel | The first idle at the first Draynor tree is at segment tick 166 (route run 47649465693 seed 7) | About 160 ticks; 3,492 board-ticks |
 | dragon-slayer-nails | One Make 5 or Make 10 click in place of one bar a click | A use-on-anvil sent in the 3-tick delay after a bar (`smithing.rs2` smithing_anvil `p_delay(1)`, `p_delay(2)`) is dropped: idle 13 ticks in every 16 (route run 47649465693) | About 70 ticks a seed (to be measured) |
 
 Re-priced from estimates to the sum of kit runs (lower bounds; a strict run takes 1.3-2.5 times a kit run):
@@ -553,7 +554,6 @@ the Barcrawl, which it left out. `tourist-trap` costs 595 coins at Shantay (rout
 | craft-flax | Entrana bankless glass loop: seaweed to soda ash, sand, molten glass, orbs, drop | Sand fill instant (`glass.rs2:11-20`), smelt instant (`:43-53`), blow 2-tick queue (`:90`); 12 seaweed spawns on Entrana (`maps/m43_52.jm2:4733-4744`) | Up to about 145 XP a tick against 40.1; the walker has no Entrana boat leg |
 | herb-druids | Wizards' Guild vial spawns beside the Yanille bank | `maps/m40_48.jm2:9386-9387`, 2 vials per 100 ticks; water fill `p_delay(0)` (`water_sources.rs2:84`) | Lifts the vial limit of the druid drops (about 223 ticks a vial) |
 | cook-catherby | Direct booth open in the bank cycle | `bank-artisan/cooking.ts` does not use `openBankBoothDirect` | 100-150 ticks |
-| fm-30-unlock | The row may count its walk twice: its rate comes from segment ticks with the walk, and the planner adds 188 travel | Row source (segment ticks from the Taverley start) | 150-188 ticks; check the seed-7 log |
 | water-talisman, fire-talisman | Both talismans from the dark wizards (each 2/128) | `dark_wizard.rs2:70,142` | About 170 ticks |
 
 ### 19.3 Reject
