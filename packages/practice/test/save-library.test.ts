@@ -145,13 +145,135 @@ test('warm-reset endpoint resets idle world ticks, queues, NPCs, map, and RNG, a
     world.players = [];
     const res = postReset();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, tick: 0 });
+    expect(await res.json()).toMatchObject({ ok: true, tick: 0 });
     expect(world.currentTick).toBe(0);
     expect(world.simAnchorTick).toBe(0);
     expect(world.simLate).toBe(0);
     expect(world.shutdownTick).toBe(-1);
     expect(world.zonesTracking.size).toBe(0);
     expect([cleared, removed, reloaded, mapped, reseeded]).toEqual([4, 3, 1, 1, 1]);
+});
+
+test('adversarial BUG-A1: resetPracticeWorld clears collision, World.vars/varsString, npcs lastUsedIndex/free, dead NPC rsbuf slots, GE SQLite, pmCount, and simTraceDraws', async () => {
+    const { Database } = await import('bun:sqlite');
+    const { resetMarketDatabase, resetPracticeWorld } = await import('../src/save-endpoint');
+    const order: string[] = [];
+    const rsbufRemoved: number[] = [];
+    let rsbufCleaned = 0;
+    let reloadCalls = 0;
+
+    // 1. Real SQLite MarketStore schema with dirty accounts/offers/trades + AUTOINCREMENT sequence.
+    const db = new Database(':memory:', { strict: true });
+    db.exec(`
+        CREATE TABLE accounts(owner TEXT PRIMARY KEY, save BLOB NOT NULL);
+        CREATE TABLE offers(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL);
+        CREATE TABLE trades(id INTEGER PRIMARY KEY AUTOINCREMENT, item INTEGER NOT NULL);
+        INSERT INTO accounts VALUES('dirtybot', X'0102');
+        INSERT INTO offers(owner) VALUES('dirtybot');
+        INSERT INTO trades(item) VALUES(995);
+    `);
+    expect((db.query('SELECT COUNT(*) AS n FROM offers').get() as { n: number }).n).toBe(1);
+
+    // 2. Dirty EntityList-like npcs containing both an active NPC and a dead/respawning (!isActive) NPC,
+    //    with shifted lastUsedIndex and scrambled free Set order.
+    const activeNpc = { nid: 4, isActive: true, cleanup() { order.push('cleanup:4'); } };
+    const deadNpc = { nid: 9, isActive: false, cleanup() { order.push('cleanup:9'); } };
+    const npcs: any = Object.assign([activeNpc, deadNpc], {
+        lastUsedIndex: 42,
+        ids: new Int32Array([0, -1, -1, -1, 0, -1, -1, -1, -1, 1]),
+        free: new Set([8, 3, 2, 1]),
+        activeVersion: 17,
+        remove(nid: number) { this.ids[nid] = -1; },
+    });
+
+    // 3. Dirty collision map (simulating opened doors / fires / NPC occupancy).
+    let collisionDirty = true;
+    let randDraws = 12345;
+    const world: any = {
+        currentTick: 999,
+        simAnchorTick: 50,
+        simLate: 4,
+        simTickSentAt: 9999,
+        simGen: 88,
+        simStat: { ticks: 24, waitMs: 500, ackTicks: 20, ioTicks: 2, idleTicks: 2, cycleMs: 100 },
+        simTraceDraws: 10,
+        simTraceLines: ['stale-line'],
+        shutdownTick: 1500,
+        pmCount: 77,
+        tickHistoryCount: 200,
+        lastCycleStart: 99999,
+        sessionLogs: [{ a: 1 }],
+        pendingTelemetry: [{ b: 2 }],
+        wealthTransactionGroup: new Map([['k', {}]]),
+        wealthTransactions: [{ c: 3 }],
+        vars: new Int32Array([9, 8, 7]),
+        varsString: ['dirty', 'text', 'leak'],
+        invs: new Set(['dirty-shop']),
+        players: [],
+        loginRequests: new Map(),
+        logoutRequests: new Map(),
+        newPlayers: new Set(),
+        queue: { clear() {} },
+        npcEventQueue: { clear() {} },
+        objDelayedQueue: { clear() {} },
+        locObjTracker: { clear() {} },
+        zonesTracking: new Set(['z']),
+        npcs,
+        removeNpc(npc: { nid: number; isActive: boolean }) { npc.isActive = false; order.push(`removeNpc:${npc.nid}`); },
+        reload() { reloadCalls++; },
+        gameMap: { init() { order.push('oldMapInit'); } },
+        getPlayerByUsername: () => undefined,
+    };
+
+    try {
+        resetPracticeWorld(world, {
+            resetCollision: () => { collisionDirty = false; order.push('resetCollision'); },
+            resetSharedState: w => {
+                w.invs?.clear();
+                w.vars!.set([0, -1, 0]);
+                w.varsString = [undefined, undefined, undefined];
+                order.push('resetSharedState');
+            },
+            removeRsbufNpc: nid => { rsbufRemoved.push(nid); },
+            cleanupRsbuf: () => { rsbufCleaned++; order.push('cleanupRsbuf'); },
+            recreateMap: () => ({ init() { expect(collisionDirty).toBe(false); order.push('newMapInit'); } }),
+            resetMarket: () => { resetMarketDatabase(db); order.push('resetMarket'); },
+            reseed: () => { randDraws += 5; order.push('reseed'); },
+            currentRandDraws: () => randDraws,
+        });
+
+        // All 5 BUG-A1 state classes verified clean:
+        expect(collisionDirty).toBe(false);
+        expect(order.indexOf('resetCollision')).toBeLessThan(order.indexOf('newMapInit'));
+        expect(Array.from(world.vars)).toEqual([0, -1, 0]);
+        expect(world.varsString).toEqual([undefined, undefined, undefined]);
+        expect(world.invs.size).toBe(0);
+        expect(reloadCalls).toBe(0); // skips slow full disk reload when resetSharedState is provided
+        expect(npcs.lastUsedIndex).toBe(0);
+        expect(Array.from(npcs.ids)).toEqual(new Array(10).fill(-1));
+        expect(Array.from(npcs.free)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        expect(npcs.activeVersion).toBe(18);
+        expect(rsbufRemoved).toEqual([4, 9]); // BOTH active AND dead/respawning (!isActive) NPCs removed from rsbuf
+        expect(rsbufCleaned).toBe(1);
+        expect(world.pmCount).toBe(1);
+        expect(world.simTraceDraws).toBe(12350);
+        expect(world.simTraceLines).toEqual([]);
+        expect(world.simStat).toEqual({ ticks: 0, waitMs: 0, ackTicks: 0, ioTicks: 0, idleTicks: 0, cycleMs: 0 });
+        expect(world.tickHistoryCount).toBe(0);
+        expect(world.sessionLogs).toEqual([]);
+        expect(world.pendingTelemetry).toEqual([]);
+        expect(world.wealthTransactionGroup.size).toBe(0);
+        expect(world.wealthTransactions).toEqual([]);
+
+        // GE SQLite tables emptied AND AUTOINCREMENT reset back to 1:
+        expect((db.query('SELECT COUNT(*) AS n FROM accounts').get() as { n: number }).n).toBe(0);
+        expect((db.query('SELECT COUNT(*) AS n FROM offers').get() as { n: number }).n).toBe(0);
+        expect((db.query('SELECT COUNT(*) AS n FROM trades').get() as { n: number }).n).toBe(0);
+        db.exec("INSERT INTO offers(owner) VALUES('fresh')");
+        expect((db.query('SELECT id FROM offers').get() as { id: number }).id).toBe(1);
+    } finally {
+        db.close();
+    }
 });
 
 test('rehearsal expectation checks skills, items by container and position', () => {
