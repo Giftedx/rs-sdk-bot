@@ -435,6 +435,31 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return mined.ok === true && mined.totalMined === 56 && mined.totalBanked === 56 && mined.trips === 2 && mined.died === false;
       },
     })),
+    // Does the pickaxe matter with the knife reset? One Distentor trip each: a bronze pickaxe with the knife and a log (26
+    // essence, since the kit takes 2 slots), a rune pickaxe with no knife (28), and a bronze pickaxe with no knife (28).
+    ...([
+      ['extra:essence-knife-bronze-distentor', 1265, true, 26],
+      ['extra:essence-rune-distentor', 1275, false, 28],
+      ['extra:essence-bronze-distentor', 1265, false, 28],
+    ] as const).map(([key, pick, knife, load]) => ({
+      key,
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: [`scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 MAX_TRIPS=1 ESSENCE_SITE=distentor${knife ? ' ESSENCE_KNIFE=1' : ''} -- mining essence 1200 28`],
+      presetConfig: {
+        position: { x: 2613, z: 3092, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Attack: 40, Mining: 99, Runecraft: 99, Magic: 99, Agility: 99, Hitpoints: 99, Defence: 99 },
+        equipment: [{ id: pick, count: 1, slot: 3 }],
+        ...(knife ? { inventory: [{ id: 946, count: 1 }, { id: 1511, count: 1 }] } : {}),
+      },
+      pass: (s: string) => {
+        const gather = s.match(/^ {2}\| RESULT ok essence (.+)$/m)?.[1];
+        if (!gather || !/^RESULT ok chain rounds=1 ok=1 failed=0\r?$/m.test(s)) return false;
+        const mined = JSON.parse(gather);
+        return mined.ok === true && mined.totalBanked === load && mined.trips === 1 && mined.died === false && (!knife || mined.knifeCuts >= load);
+      },
+    })),
     // Strict ring of dueling legs: gold ore (2 rocks a site, rock_respawnrate 200, so the trip waits for respawns), gold
     // bars (the worker keeps 1 ore back), emerald rings at the Al Kharid furnace. Enchanting is
     // extra:same-enchant-emerald; cosmic runes are extra:essence-28-distentor plus extra:rc-cosmic-zanaris.
@@ -574,6 +599,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /"made":(\d+)/,
       presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 64, Hitpoints: 10, Prayer: 99, Magic: 59 }, inventory: [{ id: 1275, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
     }), key: 'extra:mining-zoo-knife-99', timeoutMs: 600_000 },
+    // extra:mining-zoo-knife with a bronze pickaxe: with the knife reset the roll waits on the cut, not on mining_rate.
+    { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '75', '1500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=ardougne-zoo-iron', 'MINING_KNIFE=1'], {
+      output: /"made":(\d+)/,
+      presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 64, Attack: 20, Strength: 20, Defence: 20, Hitpoints: 30 }, inventory: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
+    }), key: 'extra:mining-zoo-knife-bronze' },
     { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '75', '1500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=wilderness-hobgoblin-iron', 'MINING_KNIFE=1'], {
       output: /"made":(\d+)/,
       presetConfig: { position: { x: 3100, z: 3767, level: 0 }, skills: { Mining: 64, Hitpoints: 10, Prayer: 99, Magic: 59 }, inventory: [{ id: 1275, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },

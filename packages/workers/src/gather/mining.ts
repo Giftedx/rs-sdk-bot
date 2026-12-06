@@ -20,7 +20,7 @@ import { type PathDeps, goTo, sessionWalker, walkPath } from '../../../core/src/
 import { gameDialAddress } from '../../../core/src/websocket-proxy';
 import { parseConfigs } from '../../../knowledge/src/config';
 import type { BotWorldState, NearbyLoc } from '../../../../vendor/rs-sdk/sdk/types';
-import { KNIFE, USER_EVENT_CAP, hasKnifeAndLogs, protectedLogSlot } from './knife-reset';
+import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, protectedLogSlot } from './knife-reset';
 import { runVisibleGroundLoot } from './loot';
 import { MINING_SITES, oreLag, runRotationMining, siteRocks, siteTiles } from './mining-rotation';
 import { defaultApproach, defaultWalkTargetPersist } from './runtime';
@@ -1710,6 +1710,24 @@ export function essenceRockFootprintDist(
     return Math.max(0, rock.x - px, px - (rock.x + 4), rock.z - pz, pz - (rock.z + 4));
 }
 
+/**
+ * The tile beside the 5x5 essence rock footprint nearest to `p`, on a side (not a corner), for the knife reset:
+ * a mine click sent from here swings in the next tick, inside the 2 ticks of the knife cut.
+ */
+export function essenceKnifeStand(
+    rock: { x: number; z: number },
+    p: { worldX: number; worldZ: number } | { x: number; z: number },
+): { x: number; z: number } {
+    const px = 'worldX' in p ? p.worldX : p.x;
+    const pz = 'worldZ' in p ? p.worldZ : p.z;
+    const clamp = (v: number, lo: number) => Math.min(lo + 4, Math.max(lo, v));
+    const dx = px < rock.x ? rock.x - px : px > rock.x + 4 ? px - rock.x - 4 : 0;
+    const dz = pz < rock.z ? rock.z - pz : pz > rock.z + 4 ? pz - rock.z - 4 : 0;
+    if (dx >= dz && dx > 0) return { x: px < rock.x ? rock.x - 1 : rock.x + 5, z: clamp(pz, rock.z) };
+    if (dz > 0) return { x: clamp(px, rock.x), z: pz < rock.z ? rock.z - 1 : rock.z + 5 };
+    return { x: rock.x - 1, z: clamp(pz, rock.z) };
+}
+
 const VARROCK_BANK_CENTER = { x: 3254, z: 3419, level: 0 };
 
 /** Pick the best direct-open Varrock East bank booth within interaction range. */
@@ -1743,8 +1761,21 @@ export function findVarrockBankBooth(
 
 export async function mineEssenceBatch(
     s: Session,
-    o: { count: () => number; full: () => boolean; stop: () => boolean; busy: () => boolean; click: () => Promise<unknown>; gain: (n: number) => void; skipInitialClick?: boolean },
+    o: {
+        count: () => number;
+        full: () => boolean;
+        stop: () => boolean;
+        busy: () => boolean;
+        click: () => Promise<unknown>;
+        gain: (n: number) => void;
+        skipInitialClick?: boolean;
+        /** Knife reset: `click` sends the knife cut and the mine click in one tick; send it again in the tick after each essence. */
+        knife?: boolean;
+    },
 ) {
+    // get_ore_essence adds the essence in the roll tick (mining.rs2), so a click sent on that observation lands in the next tick,
+    // before mining_continue sets %action_delay to the pickaxe rate: the cut sets it to clock + 2 instead (cut_logs.rs2).
+    const reclickAfter = o.knife ? 4 : 10;
     let held = o.count();
     let lastOutput = s.tick();
     let lastClick = s.tick();
@@ -1775,7 +1806,12 @@ export async function mineEssenceBatch(
             lastClick = s.tick();
             continue;
         }
-        if (s.tick() - Math.max(lastOutput, lastClick) > 10) {
+        if (o.knife && lastOutput === s.tick() && lastClick < s.tick()) {
+            await o.click();
+            lastClick = s.tick();
+            continue;
+        }
+        if (s.tick() - Math.max(lastOutput, lastClick) > reclickAfter) {
             await o.click();
             lastClick = s.tick();
         }
@@ -1803,7 +1839,17 @@ export function dist(a: { x: number; z: number }, b: { worldX: number; worldZ: n
 
 export async function runEssenceGatherer(
     s: Session,
-    o: { cap: number; bankAt: number; maxTrips?: number; allowShopUpgrade?: boolean; site?: EssenceSite; stop?: () => boolean; deps?: GatherExternalDeps },
+    o: {
+        cap: number;
+        bankAt: number;
+        maxTrips?: number;
+        allowShopUpgrade?: boolean;
+        site?: EssenceSite;
+        /** Knife reset: a knife and normal logs stay in the pack, and each mine click goes with a knife cut, so any pickaxe rolls every 3 ticks. */
+        knife?: boolean;
+        stop?: () => boolean;
+        deps?: GatherExternalDeps;
+    },
 ) {
     if (
         !Number.isSafeInteger(o.cap) ||
@@ -1830,6 +1876,10 @@ export async function runEssenceGatherer(
     const count = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
     const essenceCount = () => inv().filter(i => isEssence(i.id)).reduce((n, i) => n + i.count, 0);
     const freeSlots = () => 28 - inv().length;
+    const keptAtBank = (id: number) => PICKAXES.includes(id) || (!!o.knife && (id === KNIFE || id === NORMAL_LOGS));
+    if (o.knife && !hasKnifeAndLogs(inv())) {
+        return { ok: false, totalMined: 0, totalBanked: 0, held: essenceCount(), trips: 0, died: false, failure: 'essence knife reset needs a knife and normal logs in the pack' };
+    }
 
     const clientQuests = questFlags(s.client);
     const mockQuests = (st() as { quests?: readonly { name?: string; state?: string }[] } | undefined)?.quests;
@@ -1851,6 +1901,7 @@ export async function runEssenceGatherer(
     let totalMined = 0;
     let totalBanked = 0;
     let trips = 0;
+    let knifeCuts = 0;
     let failure = '';
     const initialEssence = essenceCount();
     let cleanupDeadline: number | undefined;
@@ -1930,10 +1981,12 @@ export async function runEssenceGatherer(
     };
     const shopGate: ShopRetryGate = {};
     const BEST_PICKAXE = PICKAXES[0]!;
+    // With the knife reset every pickaxe rolls every 3 ticks, so no bank check for a better one.
     const needsPickCheck = () =>
-        miningLevel() < 41 ||
-        !eq().some(i => i.slot === 3 && i.id === BEST_PICKAXE) ||
-        inv().some(i => PICKAXES.includes(i.id));
+        !o.knife &&
+        (miningLevel() < 41 ||
+            !eq().some(i => i.slot === 3 && i.id === BEST_PICKAXE) ||
+            inv().some(i => PICKAXES.includes(i.id)));
     let closingBankTick = -1;
     const openDoorIfNeeded = async () => {
         const door = (st()?.nearbyLocs ?? []).find(
@@ -2047,7 +2100,7 @@ export async function runEssenceGatherer(
         active();
         const beforeBank = s.bankObservation!()!.items.filter(i => isEssence(i.id)).reduce((n, i) => n + i.count, 0);
         const held = essenceCount();
-        const ids = new Set(inv().filter(i => !PICKAXES.includes(i.id)).map(i => i.id));
+        const ids = new Set(inv().filter(i => !keptAtBank(i.id)).map(i => i.id));
         for (const id of ids) {
             active();
             const item = inv().find(i => i.id === id);
@@ -2335,6 +2388,50 @@ export async function runEssenceGatherer(
         const locs = (st()?.nearbyLocs ?? []).map(l => `${l.name}#${l.id}@${l.x},${l.z}`).join(';');
         throw new Error(`no essence progress: mine exit incomplete; nearby: ${locs}`);
     };
+    // Knife reset: stand beside the rock first, because a walk longer than the cut's 2 ticks lets the first swing set the pickaxe rate.
+    const mineEssenceKnife = async (targetRock: { x: number; z: number }, findRock: () => NearbyLoc | undefined) => {
+        const p0 = pos();
+        if (!p0) throw Error('essence position unknown');
+        const stand = essenceKnifeStand(targetRock, p0);
+        if (essenceRockFootprintDist(targetRock, p0) > 1 || p0.worldX !== stand.x || p0.worldZ !== stand.z) {
+            if (hasFastBank && typeof s.direct === 'function') {
+                await s.direct({ type: 'walkTo', x: stand.x, z: stand.z, reason: 'SDK' });
+                await waitUntil(s, () => over() || (pos()?.worldX === stand.x && pos()?.worldZ === stand.z), { timeoutTicks: 40 });
+            } else {
+                await walk(stand.x, stand.z, 0);
+            }
+            active();
+        }
+        const rockLoc = findRock();
+        const loc = rockLoc
+            ? { x: rockLoc.x, z: rockLoc.z, id: rockLoc.id, opIndex: rockLoc.optionsWithIndex.find(v => /mine/i.test(v.text))?.opIndex ?? 1 }
+            : { x: targetRock.x, z: targetRock.z, id: 2491, opIndex: 1 };
+        const make1 = componentId('skill_multi3:make1_a');
+        const direct = s.direct;
+        if (typeof direct !== 'function') throw Error('essence knife reset needs direct actions');
+        await mineEssenceBatch(s, {
+            count: essenceCount,
+            full: () => freeSlots() === 0 || essenceCount() >= o.bankAt,
+            stop: over,
+            busy: () => !!randomEventsOf(s)?.busy(),
+            click: async () => {
+                const pack = inv();
+                const knife = pack.find(i => i.id === KNIFE)?.slot;
+                const log = pack.find(i => i.id === NORMAL_LOGS)?.slot;
+                if (knife === undefined || log === undefined) throw Error('essence knife reset lost its knife or logs');
+                knifeCuts++;
+                await Promise.all([
+                    direct({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: log, reason: 'SDK' }),
+                    direct({ type: 'clickComponent', componentId: make1, reason: 'SDK' }),
+                    direct({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: loc.opIndex, reason: 'SDK' }),
+                ]);
+            },
+            gain: n => {
+                totalMined += n;
+            },
+            knife: true,
+        });
+    };
     const mineEssence = async () => {
         const targetRock = getClosestRock();
         const findRock = () =>
@@ -2343,6 +2440,7 @@ export async function runEssenceGatherer(
             );
         let rockLoc = findRock();
         let preClicked = false;
+        if (o.knife) return mineEssenceKnife(targetRock, findRock);
         if (hasFastBank && !rockLoc && typeof s.sdk.sendInteractLoc === 'function') {
             const directReply = await s.sdk.sendInteractLoc(targetRock.x, targetRock.z, 2491, 1);
             if (directReply?.success && directLocRouted(directReply)) {
@@ -2387,7 +2485,7 @@ export async function runEssenceGatherer(
         cleanupDeadline = s.tick() + 300;
         try {
             if (isInMine()) await exitMine();
-            const needsDeposit = inv().some(i => !PICKAXES.includes(i.id));
+            const needsDeposit = inv().some(i => !keptAtBank(i.id));
             const needsBank = needsDeposit || (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips) && needsPickCheck());
             const p = pos();
             if (!yanille && hasFastBank && needsBank && p && (p.level ?? 0) === 0 && p.worldX >= 3250 && p.worldX <= 3255 && p.worldZ >= 3399 && p.worldZ <= 3404) {
@@ -2445,7 +2543,7 @@ export async function runEssenceGatherer(
     }
     totalMined = totalBanked + essenceCount() - initialEssence;
     observe('return', 'end');
-    return { ok: !failure && !died && !ended && !o.stop?.(), totalMined, totalBanked, held: essenceCount(), trips, died, failure: failure || '-' };
+    return { ok: !failure && !died && !ended && !o.stop?.(), totalMined, totalBanked, held: essenceCount(), trips, died, failure: failure || '-', ...(o.knife ? { knifeCuts } : {}) };
 }
 
 // ---------------------------------------------------------------------------
@@ -3357,6 +3455,7 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
                 maxTrips: cfg.target?.trips ?? (maxTrips === undefined ? undefined : Number(maxTrips)),
                 allowShopUpgrade: resolveSetting(cfg, 'ALLOW_SHOP_UPGRADE') !== '0',
                 site: parseEssenceSite(resolveSetting(cfg, 'ESSENCE_SITE')),
+                knife: resolveSetting(cfg, 'ESSENCE_KNIFE') === '1',
                 stop,
                 deps: cfg.deps,
             });
