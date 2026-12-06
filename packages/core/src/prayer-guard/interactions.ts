@@ -47,16 +47,51 @@ const FISH_START = /^You (cast out your|start Harpooning|lower the Karambwan|att
 const LEVEL_UP = /^Congratulations, you just advanced/;
 
 // The open dialog is the level-up message: the state has its text in the newest entry of `recentDialogs`.
-export function levelUpDialog(st: any): boolean {
+// Ignore stale `recentDialogs` captured before the current dialog opened (StateCollector captures history after collecting recentDialogs).
+export function levelUpDialog(st: any, openedAt = -Infinity): boolean {
     if (!st?.dialog?.isOpen) return false;
     let newest: any = null;
     for (const entry of st.recentDialogs ?? []) if (!newest || entry.tick >= newest.tick) newest = entry;
-    return !!newest && LEVEL_UP.test((newest.text ?? []).join(' ').trim());
+    if (!newest || newest.tick < openedAt - 1) return false;
+    return LEVEL_UP.test((newest.text ?? []).join(' ').trim());
 }
 
-export function windowOpen(st: any): boolean {
+export function windowOpen(st: any, dialogOpenedAt = -Infinity): boolean {
     const other = !!(st.interface?.isOpen || st.bank?.isOpen || st.shop?.isOpen || st.modalOpen);
-    return other || (!!st.dialog?.isOpen && !levelUpDialog(st));
+    return other || (!!st.dialog?.isOpen && !levelUpDialog(st, dialogOpenedAt));
+}
+
+export function targetDistance(a: Action, st: any): number {
+    const p = st?.player;
+    if (!p || typeof p.worldX !== 'number' || typeof p.worldZ !== 'number') return 0;
+    if ((a.type === 'interactLoc' || a.type === 'useItemOnLoc' || a.type === 'pickupItem' || a.type === 'interactGroundItem') && typeof a.x === 'number' && typeof a.z === 'number') {
+        return Math.max(Math.abs(p.worldX - a.x), Math.abs(p.worldZ - a.z));
+    }
+    if (a.type === 'interactNpc' && typeof a.npcIndex === 'number') {
+        const n = (st?.nearbyNpcs ?? []).find((x: any) => x.index === a.npcIndex);
+        if (n) {
+            const x = n.tileX ?? n.x, z = n.tileZ ?? n.z, size = n.size ?? 1;
+            if (typeof x === 'number' && typeof z === 'number') {
+                return Math.max(0, x - p.worldX, p.worldX - (x + size - 1), z - p.worldZ, p.worldZ - (z + size - 1));
+            }
+            if (typeof n.distance === 'number') return n.distance;
+        }
+    }
+    return 0;
+}
+
+// LiteClient `interactNpc`/`interactPlayer`/`interactLoc`/`useItemOnLoc`/`pickupItem` emit MOVE_OPCLICK + OP (2 USER_EVENTs)
+// whenever the player is not yet in reach of the target.
+export function actionInputCost(a: Action, st: any): number {
+    if (a.type === 'interactNpc') {
+        const p = st?.player;
+        if (p?.combat?.targetType === 'npc' && p.combat.targetIndex === a.npcIndex) return 1;
+        return targetDistance(a, st) > 1 ? 2 : 1;
+    }
+    if (a.type === 'interactPlayer') return 2;
+    if (a.type === 'interactLoc' || a.type === 'useItemOnLoc') return targetDistance(a, st) > 1 ? 2 : 1;
+    if (a.type === 'pickupItem' || a.type === 'interactGroundItem') return targetDistance(a, st) > 0 ? 2 : 1;
+    return 1;
 }
 
 export function skillTarget(a: Action, st: any): boolean {

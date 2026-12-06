@@ -159,6 +159,8 @@ export function planPrayerTransition(
     keep: ReadonlyMap<number, number>,
     now: number,
     fighting: boolean,
+    used = 0,
+    resendSlots = fighting ? 1 : 0,
 ): PrayerTransition | null {
     if (!active.length && !wanted.length) return null;
     const hasProtectWanted = wanted.some(i => i >= 12);
@@ -168,7 +170,7 @@ export function planPrayerTransition(
     let target = active.filter(i => !stale.includes(i));
     for (const i of missing) target = afterToggle(target, i);
     const order = [...target].sort((x, y) => backFirst(x) - backFirst(y));
-    const asFlick = active.length > 0 && active.length + order.length + (fighting ? 1 : 0) <= TICK_INPUTS && !regenOn(active);
+    const asFlick = active.length > 0 && used + active.length + order.length + resendSlots <= TICK_INPUTS && !regenOn(active);
     // Turning on a prayer in an exclusive group already deactivates the conflicting prayer on the server
     // (prayer.rs2:52 prayer_deactivate_conflicting), so skip redundant stale-off toggles on non-flick switches.
     const neededStale = asFlick ? stale : stale.filter(s => !missing.some(m => areExclusivePrayers(s, m)));

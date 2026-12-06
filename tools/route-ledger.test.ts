@@ -53,6 +53,16 @@ test('PRAYER_GUARD audit exempts Elvarg/14, unknown/*, and explicit protectableT
   expect(badAudit.spent).toBe(2);
   expect(badAudit.protectableTaken).toBe(11);
   expect(badAudit.flags).toEqual(['spent=2', 'protectableTaken=11']);
+
+  const nested = parsePrayerGuards([
+    '  | PRAYER_GUARD {"flicks":12,"holds":0,"holdsBy":{},"takenFrom":{},"spent":0,"manual":false,"yielded":false,"points":[45,45],"taken":0,"protectableTaken":0}',
+    '    | PRAYER_GUARD {"flicks":3,"holds":1,"holdsBy":{"window":1},"takenFrom":{"Bear/none":2},"spent":0,"manual":false,"yielded":false,"points":[45,45],"taken":2,"protectableTaken":2} bot=abc',
+  ].join('\n'));
+  expect(nested).toHaveLength(2);
+  const nestedAudit = summarizePrayerGuards(nested)!;
+  expect(nestedAudit.flicks).toBe(15);
+  expect(nestedAudit.protectableTaken).toBe(2);
+  expect(nestedAudit.ok).toBe(false);
 });
 
 test('the input timeline keeps every non-walk input and refusals, drops close walk clicks and lists long gaps', () => {

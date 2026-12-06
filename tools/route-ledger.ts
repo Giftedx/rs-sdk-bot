@@ -37,7 +37,7 @@ export function isUnprotectableDamageSource(source: string): boolean {
 
 export function parsePrayerGuards(text: string): PrayerGuardEntry[] {
   const entries: PrayerGuardEntry[] = [];
-  for (const m of text.matchAll(/^PRAYER_GUARD\s+(\{[^\r\n]*\})/gm)) {
+  for (const m of text.matchAll(/^(?:\s*\|\s*)?PRAYER_GUARD\s+(\{[^\r\n]*\})/gm)) {
     try {
       const raw = JSON.parse(m[1]!) as Record<string, unknown>;
       const pts = Array.isArray(raw.points) ? raw.points : [null, null];

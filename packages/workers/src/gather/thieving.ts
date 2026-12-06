@@ -2695,14 +2695,20 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     });
     const life0 = (({ isDead, respawnCount, lifeId }: any = {}) => ({ isDead, respawnCount, lifeId }))(s.sdk.getState()?.player);
     // Hold the session prayer guard during non-combat pickpocketing so fail-stun damage does not trigger pointless
-    // Protect-from-Melee flicks and `holdsBy.interactNpc` stalls; release immediately if a real combat NPC attacks.
-    let prayerHold: { release(): void } | null = s.sdk.getState()?.player?.combat?.inCombat ? null : holdSessionPrayer(s.sdk);
+    // Protect-from-Melee flicks and `holdsBy.interactNpc` stalls; release only if a non-Knight hostile NPC attacks.
+    const hostileNonKnightTargeting = () => {
+        const cur = s.sdk.getState();
+        const selfSlot = (s.client as any)?.selfSlot;
+        const me = Number.isSafeInteger(selfSlot) ? 32768 + (selfSlot as number) : undefined;
+        return me !== undefined && (cur?.nearbyNpcs ?? []).some((n: any) => n.targetIndex === me && !/knight of ardougne/i.test(n.name ?? ''));
+    };
+    let prayerHold: { release(): void } | null = hostileNonKnightTargeting() ? null : holdSessionPrayer(s.sdk);
     const syncThievingPrayerHold = () => {
-        const inCombat = !!s.sdk.getState()?.player?.combat?.inCombat;
-        if (inCombat && prayerHold) {
+        const hostile = hostileNonKnightTargeting();
+        if (hostile && prayerHold) {
             prayerHold.release();
             prayerHold = null;
-        } else if (!inCombat && !prayerHold) {
+        } else if (!hostile && !prayerHold) {
             prayerHold = holdSessionPrayer(s.sdk);
         }
     };
@@ -3486,6 +3492,22 @@ export async function runGoldfarmStableSession(
     });
     hpFloorOf(s)?.configure({ plannedLowHp: () => tracker.isPlannedLowHp() });
     const life0 = (({ isDead, respawnCount, lifeId }: any = {}) => ({ isDead, respawnCount, lifeId }))(s.sdk.getState()?.player);
+    const hostileNonKnightTargeting = () => {
+        const cur = s.sdk.getState();
+        const selfSlot = (s.client as any)?.selfSlot;
+        const me = Number.isSafeInteger(selfSlot) ? 32768 + (selfSlot as number) : undefined;
+        return me !== undefined && (cur?.nearbyNpcs ?? []).some((n: any) => n.targetIndex === me && !/knight of ardougne/i.test(n.name ?? ''));
+    };
+    let prayerHold: { release(): void } | null = hostileNonKnightTargeting() ? null : holdSessionPrayer(s.sdk);
+    const syncThievingPrayerHold = () => {
+        const hostile = hostileNonKnightTargeting();
+        if (hostile && prayerHold) {
+            prayerHold.release();
+            prayerHold = null;
+        } else if (!hostile && !prayerHold) {
+            prayerHold = holdSessionPrayer(s.sdk);
+        }
+    };
     const off = s.onTick(() => {
         tracker.stepTick();
         const next = { picks, fails, food: foodCount() };
@@ -3493,6 +3515,7 @@ export async function runGoldfarmStableSession(
         progress = next;
         hpMin = Math.min(hpMin, hp());
         if (sessionDied(life0, s.sdk.getState()?.player)) died = true;
+        syncThievingPrayerHold();
     });
 
     let stoppingPicks = false;
@@ -4088,6 +4111,8 @@ export async function runGoldfarmStableSession(
         return await finalize(false, String(e), true);
     } finally {
         pickpocketActive = false;
+        prayerHold?.release();
+        prayerHold = null;
         hpFloorOf(s)?.configure({ plannedLowHp: undefined });
         off();
     }
