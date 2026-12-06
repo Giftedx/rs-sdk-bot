@@ -47,9 +47,8 @@ async function takeAxe(s: Session) {
 }
 
 // Chops normal logs until `want` are held. A felled tree stands as a stump a while; the next one takes over.
-// Each early log is a Woodcutting level, and the level-up dialog stops the chop: bot.chopTree then waited 30 s for a
-// log that never came, 361 of 631 ticks with the dialog open on each seed of hosted run 47599712177. The loop closes
-// the dialog in the tick it opens and clicks the tree again.
+// Each early log is a Woodcutting level, and the level-up dialog stops the chop, so the loop closes the dialog in the
+// tick it opens and clicks the tree again (bot.chopTree waits 30 s for a log that the open dialog stops).
 async function chop(s: Session, want: number) {
     if (held(s, LOGS.normal.id) >= want) return;
     await walk(s, TREE_STAND, 'Draynor trees');
