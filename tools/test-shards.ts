@@ -10,7 +10,7 @@
 // and a real failure fails twice and is reported. A file that throws outside a test runs alone too (shardFailure).
 import { Glob } from 'bun';
 import { dirname, join, resolve } from 'node:path';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type TS from 'typescript';
 import { TEST_SHARD_GB, cpuCapacity, floorGB, freeGB, unitsThatFit } from './heavy-admission';
 
@@ -40,6 +40,18 @@ export function parsePart(text: string | undefined): Part {
 }
 export function partFiles(files: readonly string[], part: Part, seconds: Readonly<Record<string, number>> = {}): string[] {
     return shard(files, part.count, seconds)[part.index - 1] ?? [];
+}
+
+// test-shards.times.json: { linux: {file: seconds}, windows: {file: seconds} } from tools/test-times.ts (a Windows run
+// starts a process per file, so its times differ), or one flat {file: seconds} map for every platform.
+export function timesFor(json: unknown, platform: string): Record<string, number> {
+    if (!json || typeof json !== 'object') return {};
+    const all = json as Record<string, unknown>;
+    const os = platform === 'win32' ? 'windows' : 'linux';
+    const byOs = all[os];
+    if (byOs && typeof byOs === 'object') return byOs as Record<string, number>;
+    if ('linux' in all || 'windows' in all) return {};
+    return Object.fromEntries(Object.entries(all).filter(([, v]) => typeof v === 'number')) as Record<string, number>;
 }
 
 export function shardCount(wanted: number, free: number, floor: number, cpu: number): number {
@@ -257,8 +269,14 @@ export async function runShard(files: string[]): Promise<{ code: number; output:
         }
         return { code, output, unknownFailure, unknownFailedFiles };
     }
-    const child = Bun.spawn(['bun', 'test', '--timeout', '20000', ...(process.env.TEST_SHARDS_JUNIT ? ['--reporter=junit', `--reporter-outfile=${process.env.TEST_SHARDS_JUNIT}-${++runs}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: { ...process.env }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const junit = process.env.TEST_SHARDS_JUNIT;
+    if (junit) mkdirSync(dirname(resolve(root, junit)), { recursive: true });
+    const name = junit ? `${junit}-${process.pid}-${++runs}` : '';
+    const t0 = performance.now();
+    const child = Bun.spawn(['bun', 'test', '--timeout', '20000', ...(junit ? ['--reporter=junit', `--reporter-outfile=${name}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: { ...process.env }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
     const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    // JUnit times leave out process start and imports: the process's wall time goes beside it (tools/test-times.ts).
+    if (junit) writeFileSync(resolve(root, `${name}.json`), JSON.stringify({ files, wallMs: Math.round(performance.now() - t0) }));
     const output = out + err;
     return { code, output, ...shardFailure(files, code, output) };
 }
@@ -339,7 +357,7 @@ if (import.meta.main) {
     }
     const start = Date.now();
     const timesFile = resolve(import.meta.dir, 'test-shards.times.json');
-    const seconds: Record<string, number> = existsSync(timesFile) ? JSON.parse(readFileSync(timesFile, 'utf8')) : {};
+    const seconds = timesFor(existsSync(timesFile) ? JSON.parse(readFileSync(timesFile, 'utf8')) : {}, process.platform);
     if (part) {
         const mine = partFiles(files, part, seconds);
         console.log(`test-shards: part ${part.index} of ${part.count}: ${mine.length} of ${files.length} test files`);

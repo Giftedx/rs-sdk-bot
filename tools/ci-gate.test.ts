@@ -106,3 +106,15 @@ test('a posted status needs every check on this PC, so --post refuses a single -
  expect(postScopeProblem(true,undefined)).toBeNull();
  expect(postScopeProblem(false,'2/6')).toBeNull();
 });
+
+test('--checks runs the checks and no test step; --no-checks runs only the test part',()=>{
+ const steps=[{cmd:['bun','run','typecheck']},{cmd:['bun','tools/test-shards.ts','./scripts']},{cmd:['bun','test','./packages/dashboard']}];
+ expect(partSteps(steps,undefined,'only').map(s=>s.cmd.join(' '))).toEqual(['bun run typecheck','bun test ./packages/dashboard']);
+ expect(partSteps(steps,'1/6','none').map(s=>s.cmd.join(' '))).toEqual(['bun tools/test-shards.ts --part 1/6 ./scripts']);
+ expect(partSteps(steps,'3/6','none').map(s=>s.cmd.join(' '))).toEqual(['bun tools/test-shards.ts --part 3/6 ./scripts']);
+ expect(partSteps(steps,undefined,'none').map(s=>s.cmd.join(' '))).toEqual(['bun tools/test-shards.ts ./scripts']);
+ // Every step runs exactly once across the CI layout: one --checks runner and the --no-checks parts.
+ const all=[...partSteps(steps,undefined,'only'),...[1,2,3,4,5,6].flatMap(i=>partSteps(steps,`${i}/6`,'none'))];
+ expect(all.filter(s=>s.cmd[1]!=='tools/test-shards.ts').length).toBe(2);
+ expect(all.filter(s=>s.cmd[1]==='tools/test-shards.ts').length).toBe(6);
+});

@@ -389,10 +389,25 @@ jobs:
     if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    # A JUnit file per test process (tools/test-shards.ts), for tools/test-times.ts. Job level: the local gate copies
+    # only step env.
+    env:
+      TEST_SHARDS_JUNIT: .practice/test-times/junit
+    # Part 1 runs the typecheck and the one-off checks; parts 2-4 each run a third of the test files
+    # (tools/test-shards.ts --part, split by tools/test-shards.times.json). The typecheck beside a test part made part 1
+    # the longest job of a CI run (about 220 s, 62 s of it tsc).
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        include:
+          - part: 1
+            tests: ''
+          - part: 2
+            tests: 1/3
+          - part: 3
+            tests: 2/3
+          - part: 4
+            tests: 3/3
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -417,11 +432,14 @@ jobs:
       # The caches under .practice/cache (route legs, the path snapshot, built tables) key each entry by the data it was
       # built from, so an older copy is safe. A cold route-leg cache made world-golden.test.ts take 188 s here.
       - name: Restore the content-keyed caches
+        if: matrix.tests != ''
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .practice/cache
           key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}
-          restore-keys: practice-cache-${{ runner.os }}-part${{ matrix.part }}-
+          restore-keys: |
+            practice-cache-${{ runner.os }}-part${{ matrix.part }}-
+            practice-cache-${{ runner.os }}-
       - run: bun run check-pin
         if: matrix.part == 1
       - run: bun tools/check-no-diary.ts --list
@@ -442,11 +460,22 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=6144
       - run: bun tools/test-shards.ts --part $TEST_PART ./scripts ./packages ./tools
+        if: matrix.tests != ''
         env:
-          TEST_PART: ${{ matrix.part }}/2
+          TEST_PART: ${{ matrix.tests }}
       # The dashboard tests alone too: in the full run another test's globals (window) can hide a missing stub.
       - run: bun test ./packages/dashboard
         if: matrix.part == 1
+      # The time of each test file (tools/test-times.ts makes tools/test-shards.times.json from these).
+      - name: Retain the test times
+        if: ${{ !cancelled() && matrix.tests != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-times-${{ runner.os }}-${{ matrix.part }}
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+          path: .practice/test-times/
   # The gate reads the one-line bun run/test steps above. This entry calls the script directly to avoid recursion.
   windows:
     if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')
@@ -454,8 +483,24 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      # Part 1 runs the gate's checks (tsc among them) and no test file; parts 2-7 each run a sixth of the test files.
+      # With the checks beside a test part, part 1 was the longest Windows job (about 170 s against 100 s for part 2).
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        include:
+          - part: 1
+            gate: --checks
+          - part: 2
+            gate: --no-checks --part 1/6
+          - part: 3
+            gate: --no-checks --part 2/6
+          - part: 4
+            gate: --no-checks --part 3/6
+          - part: 5
+            gate: --no-checks --part 4/6
+          - part: 6
+            gate: --no-checks --part 5/6
+          - part: 7
+            gate: --no-checks --part 6/6
     steps:
       - name: Keep SDK patch line endings
         run: git config --global core.autocrlf false
@@ -484,9 +529,22 @@ jobs:
         with:
           path: .practice/cache
           key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}
-          restore-keys: practice-cache-${{ runner.os }}-part${{ matrix.part }}-
-      - name: Full Windows gate, one part of the test files
-        run: bun tools/ci-gate.ts --full --part ${{ matrix.part }}/6
+          restore-keys: |
+            practice-cache-${{ runner.os }}-part${{ matrix.part }}-
+            practice-cache-${{ runner.os }}-
+      - name: Full Windows gate, one part
+        run: bun tools/ci-gate.ts --full ${{ matrix.gate }}
+        env:
+          TEST_SHARDS_JUNIT: .practice/test-times/junit
+      - name: Retain the test times
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-times-${{ runner.os }}-${{ matrix.part }}
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+          path: .practice/test-times/
   preparation-practice:
     if: github.event_name == 'workflow_dispatch' && inputs.preparation_practice
     runs-on: ubuntu-latest
