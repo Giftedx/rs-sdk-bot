@@ -4296,6 +4296,20 @@ export function shiloNeededFeathers(fishingXp: number, untilLevel?: number, amou
     return Math.max(1, amount);
 }
 
+/** Close an open bank via fast direct closeModal with BotActions.closeInterface/closeBank fallback. */
+async function closeSessionBank(s: Session, fastDirect: boolean, over: () => boolean): Promise<void> {
+    if (!s.sdk.getState()?.bank?.isOpen) return;
+    if (fastDirect) {
+        await s.direct({ type: 'closeModal', reason: 'SDK' });
+        if (await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 2 })) return;
+    }
+    if (!s.sdk.getState()?.bank?.isOpen) return;
+    const bot = s.bot as { closeBank?: () => Promise<unknown>; closeInterface?: () => Promise<unknown> };
+    if (typeof bot.closeInterface === 'function') await bot.closeInterface();
+    else if (typeof bot.closeBank === 'function') await bot.closeBank();
+    await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 10 });
+}
+
 /** Walk Shilo river bank anchors (west-south first, then north bank only if south spots are absent). */
 export async function searchShiloFishing(s: Session, method: FishMethod, pass: number, stop: () => boolean): Promise<boolean> {
     if (pass >= SHILO_SOUTH_ANCHORS.length || stop()) return false;
@@ -4416,17 +4430,7 @@ export async function runShiloFlyFishing(
         await ensureSessionBankOpen(s, over, 15, `shilo ${method}`);
     };
 
-    const closeBank = async () => {
-        if (!s.sdk.getState()?.bank?.isOpen) return;
-        if (fastDirect) {
-            await s.direct({ type: 'closeModal', reason: 'SDK' });
-            if (await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 2 })) return;
-        }
-        if (s.sdk.getState()?.bank?.isOpen) {
-            await s.bot.closeInterface();
-            await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 10 });
-        }
-    };
+    const closeBank = () => closeSessionBank(s, fastDirect, over);
 
     const withdrawBatch = async (reqs: readonly { id: number; amount: number }[]) => {
         const todo = reqs.filter(r => r.amount > 0);
@@ -4913,17 +4917,7 @@ export async function runBankedKarambwanFishing(
         await ensureSessionBankOpen(s, over, 15, `banked ${method}`);
     };
 
-    const closeBank = async () => {
-        if (!s.sdk.getState()?.bank?.isOpen) return;
-        if (fastDirect) {
-            await s.direct({ type: 'closeModal', reason: 'SDK' });
-            if (await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 2 })) return;
-        }
-        if (s.sdk.getState()?.bank?.isOpen) {
-            await s.bot.closeInterface();
-            await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 10 });
-        }
-    };
+    const closeBank = () => closeSessionBank(s, fastDirect, over);
 
     const withdrawOne = async (id: number, n: number) => {
         if (n < 1) return;
