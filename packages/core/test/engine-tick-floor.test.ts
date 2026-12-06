@@ -13,7 +13,7 @@ test('engine web/index.ts disables perMessageDeflate under SIM_LOCKSTEP=1 to avo
 test('engine World.ts uses flat active NPC loops for processWorld/processInfo/processCleanup and skips clean world shops', () => {
     const worldSrc = engineSrc('engine/World.ts');
     expect(worldSrc).toContain('if (!inv.needsRestock)');
-    expect(worldSrc.match(/this\.npcs\.prepareActiveCache\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(4);
+    expect(worldSrc.match(/this\.npcs\.prepareActiveCache\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
 
     const invSrc = engineSrc('engine/Inventory.ts');
     expect(invSrc).toContain('needsRestock = true;');
@@ -144,4 +144,90 @@ test('GameMap.ts caches warm maps-server.zip entries behind PRACTICE_SAVE_PORT a
     expect(gm).toContain('private static cachedMapZip:');
     expect(gm).toContain('const warmCache = Boolean(process.env.PRACTICE_SAVE_PORT);');
     expect(gm).toContain('lands.fill(0);');
+    expect(gm).toContain('fastReset(): boolean');
+    expect(gm).toContain('rsmod.collisionFlags.freezeBaseline();');
+});
+
+test('World.processWorld scans only rsbuf.getObservedNpcIds() and Npc.turn includes stationary-idle fast-path', () => {
+    const worldSrc = engineSrc('engine/World.ts');
+    expect(worldSrc).toContain('const observed = rsbuf.getObservedNpcIds();');
+    expect(worldSrc.match(/this\.npcs\.prepareActiveCache\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+
+    const npcSrc = engineSrc('engine/entity/Npc.ts');
+    expect(npcSrc).toContain('Fast-path for stationary/idle NPCs');
+    expect(npcSrc).toContain('this.targetOp === NpcMode.WANDER || this.targetOp === NpcMode.NONE');
+});
+
+test('rsbuf OBSERVED_NPCS tracks multi-observer refcounts in ascending nid order and clears on remove', async () => {
+    const { Npc, incNpcObservers, decNpcObservers, clearObservedNpc, getObservedNpcIds } = await import(
+        resolve(root, 'vendor', 'rs-sdk', 'server', 'engine', 'src', 'network', 'rsbuf', 'npc.ts')
+    );
+    const n10 = new Npc(10, 1);
+    const n3 = new Npc(3, 2);
+    const n7 = new Npc(7, 3);
+    try {
+        expect(getObservedNpcIds()).toEqual([]);
+        incNpcObservers(n10);
+        incNpcObservers(n3);
+        incNpcObservers(n10); // 2nd observer on nid 10
+        incNpcObservers(n7);
+        expect(getObservedNpcIds()).toEqual([3, 7, 10]);
+
+        decNpcObservers(n10); // still 1 observer left
+        expect(getObservedNpcIds()).toEqual([3, 7, 10]);
+        decNpcObservers(n10); // 0 observers -> removed
+        expect(getObservedNpcIds()).toEqual([3, 7]);
+
+        clearObservedNpc(3);
+        expect(getObservedNpcIds()).toEqual([7]);
+        decNpcObservers(n7);
+        expect(getObservedNpcIds()).toEqual([]);
+    } finally {
+        clearObservedNpc(10);
+        clearObservedNpc(3);
+        clearObservedNpc(7);
+    }
+});
+
+test('CollisionEngine CoW freezeBaseline/restoreBaseline reverts mutated, dynamically allocated, and deallocated zones bit-for-bit', async () => {
+    const { default: CollisionEngine } = await import(
+        resolve(root, 'vendor', 'rs-sdk', 'server', 'engine', 'src', 'engine', 'routefinder', 'CollisionEngine.ts')
+    );
+    const { CollisionFlag } = await import(
+        resolve(root, 'vendor', 'rs-sdk', 'server', 'engine', 'src', 'engine', 'routefinder', 'flags.ts')
+    );
+    const ce = new CollisionEngine();
+    expect(ce.restoreBaseline()).toBe(false); // cannot restore before freeze
+
+    // Baseline static map: two allocated zones with distinct flags
+    ce.set(3200, 3200, 0, CollisionFlag.WALL_NORTH | CollisionFlag.FLOOR);
+    ce.set(3201, 3200, 0, CollisionFlag.NPC_OCC);
+    ce.set(2952, 3451, 0, CollisionFlag.LOC);
+    ce.freezeBaseline();
+
+    // Simulate gameplay mutations: open door (remove wall), move NPC, deallocate baseline zone, allocate new dynamic zone
+    ce.remove(3200, 3200, 0, CollisionFlag.WALL_NORTH);
+    ce.moveSquare(3201, 3200, 0, 3202, 3200, 0, 1, CollisionFlag.NPC_OCC);
+    ce.deallocateIfPresent(2952, 3451, 0);
+    ce.set(3100, 3100, 1, CollisionFlag.LOC); // dynamic zone not in baseline
+    expect(ce.get(3200, 3200, 0)).toBe(CollisionFlag.FLOOR);
+    expect(ce.get(3201, 3200, 0)).toBe(0);
+    expect(ce.get(3202, 3200, 0)).toBe(CollisionFlag.NPC_OCC);
+    expect(ce.isZoneAllocated(2952, 3451, 0)).toBe(false);
+    expect(ce.isZoneAllocated(3100, 3100, 1)).toBe(true);
+
+    // Restore 1: every zone returns bit-for-bit to baseline
+    expect(ce.restoreBaseline()).toBe(true);
+    expect(ce.get(3200, 3200, 0)).toBe(CollisionFlag.WALL_NORTH | CollisionFlag.FLOOR);
+    expect(ce.get(3201, 3200, 0)).toBe(CollisionFlag.NPC_OCC);
+    expect(ce.get(3202, 3200, 0)).toBe(0);
+    expect(ce.isZoneAllocated(2952, 3451, 0)).toBe(true);
+    expect(ce.get(2952, 3451, 0)).toBe(CollisionFlag.LOC);
+    expect(ce.isZoneAllocated(3100, 3100, 1)).toBe(false);
+    expect(ce.get(3100, 3100, 1)).toBe(CollisionFlag.NULL);
+
+    // Restore 2: repeated mutations after first restore are still tracked and reverted cleanly
+    ce.add(3200, 3200, 0, CollisionFlag.PLAYER_OCC);
+    expect(ce.restoreBaseline()).toBe(true);
+    expect(ce.get(3200, 3200, 0)).toBe(CollisionFlag.WALL_NORTH | CollisionFlag.FLOOR);
 });
