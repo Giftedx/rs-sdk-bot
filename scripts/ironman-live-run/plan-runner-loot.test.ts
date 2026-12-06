@@ -188,6 +188,13 @@ describe('Track 2B: runStepInProcess', () => {
             writeFileSync(join(tmpRoot, 'fallthrough-fail.ts'), [
                 "console.log('RESULT fail broken');",
             ].join('\n'));
+            writeFileSync(join(tmpRoot, 'finishhook-sweep.ts'), [
+                "import { executionContext } from " + JSON.stringify(join(ROOT, 'vendor', 'rs-sdk', 'sdk', 'execution-context.ts')) + ";",
+                "import { finish, finishHooks, openBot } from " + JSON.stringify(join(ROOT, 'packages', 'core', 'src', 'bot.ts')) + ";",
+                "finishHooks.set('irnbru', (ok, detail) => { void finish([], ok, detail); });",
+                "const s = await openBot('IrnBru');",
+                "await executionContext.exit(() => finish([s], true, 'sweep-done'));",
+            ].join('\n'));
 
             const makeOpen = () => async () => makeFakeSession({ questJournalReady: true }).session;
 
@@ -256,6 +263,17 @@ describe('Track 2B: runStepInProcess', () => {
             expect(r6.code).toBe(0);
             expect(b2.realEnded()).toBe(false);
             expect(realShared.getCloseCalls()).toBe(0);
+
+            const r7 = await runStepInProcess({
+                account: 'IrnBru',
+                step: { script: 'finishhook-sweep.ts', args: [], env: {} },
+                open: makeOpen() as never,
+                out: () => {},
+                root: tmpRoot,
+            });
+            expect(r7.result).toBe('RESULT ok sweep-done');
+            expect(r7.code).toBe(0);
+            expect(r7.output).not.toContain('WARN finish inside a bot host');
         } finally {
             rmSync(tmpRoot, { recursive: true, force: true });
         }
@@ -366,6 +384,7 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
             const skippedLowRam = await ensureLiveRouteServiceAndPrewarm({
                 root: tmpRoot,
                 env: {},
+                waitServiceMs: 1,
                 log: () => {},
                 deps: {
                     readServiceInfo: () => null,

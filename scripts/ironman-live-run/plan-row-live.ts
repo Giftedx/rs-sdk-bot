@@ -384,15 +384,17 @@ const RAW_CONSOLE = {
     error: console.error.bind(console),
 };
 let stepHostInstalled = false;
+let activeStepInst: StepHostInstance | undefined;
 
 function currentStepHostInstance(): StepHostInstance | undefined {
     const registry = (globalThis as { __rsBotHost?: Map<string, StepHostInstance> }).__rsBotHost;
     const log = executionContext.getStore()?.log;
-    if (!registry || !log) return undefined;
-    for (const inst of registry.values()) {
-        if (inst.execution && (inst as { __execLog?: unknown }).__execLog === log) return inst;
+    if (registry && log) {
+        for (const inst of registry.values()) {
+            if (inst.execution && (inst as { __execLog?: unknown }).__execLog === log) return inst;
+        }
     }
-    return undefined;
+    return activeStepInst;
 }
 
 function installStepHost(): Map<string, StepHostInstance> {
@@ -473,14 +475,14 @@ function installStepHost(): Map<string, StepHostInstance> {
     for (const level of ['log', 'info', 'warn', 'error'] as const) {
         const original = RAW_CONSOLE[level];
         console[level] = (...a: unknown[]) => {
-            const hosted = currentHostedScope();
+            const hosted = currentHostedScope() ?? activeStepInst;
             if (hosted) hosted.log(fmtStep(a));
             else original(...a);
         };
     }
     const origExit = process.exit.bind(process);
     process.exit = ((code?: number) => {
-        const hosted = currentHostedScope();
+        const hosted = currentHostedScope() ?? activeStepInst;
         return hosted ? hosted.exit(code) : origExit(code);
     }) as typeof process.exit;
 
@@ -570,6 +572,32 @@ export async function runStepInProcess(opts: {
                     throw inst.execution.signal.reason ?? new Error('worker stopped during open');
                 }
                 inst.execution.bind(s);
+                const bindStoreToResult = (res: unknown, store: ReturnType<typeof executionContext.getStore>) => {
+                    if (!store || !res || typeof (res as PromiseLike<unknown>).then !== 'function') return res;
+                    return new Promise((resolve, reject) => {
+                        (res as PromiseLike<unknown>).then(
+                            val => executionContext.run(store, () => resolve(val)),
+                            err => executionContext.run(store, () => reject(err)),
+                        );
+                    });
+                };
+                const wrapAsyncFn = <F>(fn: F): F => ((...args: unknown[]) =>
+                    bindStoreToResult((fn as unknown as (...a: unknown[]) => unknown)(...args), executionContext.getStore())
+                ) as unknown as F;
+                const wrapAsyncObj = <T extends object>(obj: T): T => new Proxy(obj, {
+                    get(target, prop) {
+                        const v = Reflect.get(target, prop, target);
+                        if (typeof v !== 'function') return v;
+                        return (...args: unknown[]) =>
+                            bindStoreToResult((v as (...a: unknown[]) => unknown).apply(target, args), executionContext.getStore());
+                    },
+                    set(target, prop, value) {
+                        return Reflect.set(target, prop, value, target);
+                    },
+                });
+                if (s.sdk && typeof s.sdk === 'object') s.sdk = wrapAsyncObj(s.sdk);
+                if (s.bot && typeof s.bot === 'object') s.bot = wrapAsyncObj(s.bot);
+                if (typeof s.direct === 'function') s.direct = wrapAsyncFn(s.direct);
                 inst.sessions.push(s);
                 return s;
             };
@@ -606,8 +634,14 @@ export async function runStepInProcess(opts: {
     }
 
     const accountKey = opts.account.toLowerCase();
+    const origFinishSet = finishHooks.set.bind(finishHooks);
+    finishHooks.set = ((key: string, cb: (ok: boolean, detail: Parameters<typeof settle>[2]) => void) => {
+        if (key.toLowerCase() !== accountKey) return origFinishSet(key, cb);
+        return origFinishSet(key, (ok, detail) => inst.execution.run(() => cb(ok, detail)));
+    }) as typeof finishHooks.set;
     openHooks.set(accountKey, (name, o) => inst.openBot(name, o));
     registry.set(inst.id, inst);
+    activeStepInst = inst;
 
     try {
         const url = `${scriptAbs.replace(/\\/g, '/')}?${SCRIPT_FN_Q}=1`;
@@ -637,6 +671,8 @@ export async function runStepInProcess(opts: {
         const result = inst.result || lastResult(output);
         return { code, result, output };
     } finally {
+        if (activeStepInst === inst) activeStepInst = undefined;
+        finishHooks.set = origFinishSet;
         if (opts.cancel) opts.cancel.removeEventListener('abort', onCancel);
         openHooks.delete(accountKey);
         finishHooks.delete(accountKey);
