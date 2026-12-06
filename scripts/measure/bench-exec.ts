@@ -384,7 +384,8 @@ export async function runBenchCase(
           mkdirSync(opts.outputDir, { recursive: true });
           writeFileSync(join(opts.outputDir, `${c.key.replace(/[^a-z0-9-]/gi, '_')}.log`), out + err);
           if (opts.endSave && seenMains.has(name)) {
-            try { saved = await keepEndSave(name, opts.endSave, startPlaytime); }
+            const minPlaytime = exitCode === 0 ? minEndPlaytime(startPlaytime, out + err, name) : startPlaytime + 1;
+            try { saved = await keepEndSave(name, opts.endSave, startPlaytime, minPlaytime); }
             catch (error) { console.log(`AIO_BENCH_END_SAVE none: ${String(error)}`); }
           }
           return { stdout: out + err, exitCode };
@@ -415,17 +416,40 @@ export async function runBenchCase(
 // createSaveData writes playtime 1000 into every preset save (vendor sdk/test/utils/save-generator.ts).
 const PRESET_PLAYTIME = 1000;
 
+// Minimum playtime the final logout save must reach: a periodic autosave during a long segment
+// already exceeds startPlaytime, so sum the main bot's LEDGER ticks to reject stale mid-run saves.
+export function minEndPlaytime(startPlaytime: number, workerOutput: string, botName?: string): number {
+  const want = botName?.toLowerCase();
+  let ticks = 0;
+  for (const line of workerOutput.split(/\r?\n/)) {
+    const m = /^LEDGER ticks=(\d+)(?: |$)/.exec(line);
+    if (!m) continue;
+    if (want) {
+      const b = /(?:^| )bot=([^\s]+)/.exec(line);
+      if (b && b[1]!.toLowerCase() !== want) continue;
+    }
+    ticks += Number(m[1]);
+  }
+  return startPlaytime + Math.max(1, ticks);
+}
+
 // The engine writes the logout save after the worker's client has gone, so the file is read until its logged-in tick
-// count has moved past the start and two reads agree. A save that never moved is still copied and marked unsettled.
-async function keepEndSave(name: string, target: string, startPlaytime: number) {
-  const path = playerSavePath(name);
+// count covers the worker's logged-in ticks and two reads agree. A stale save is still copied and marked unsettled.
+export async function keepEndSave(
+  name: string,
+  target: string,
+  startPlaytime: number,
+  minPlaytime = startPlaytime + 1,
+  opts?: { path?: string; intervalMs?: number; timeoutMs?: number },
+) {
+  const path = opts?.path ?? playerSavePath(name);
   let last = -1, bytes: Uint8Array | undefined;
   const w = await waitPracticeSave(path, () => {
     const playtime = saveClock(bytes!).playtime;
     const same = playtime === last;
     last = playtime;
-    return playtime > startPlaytime && same;
-  }, { timeoutMs: 15_000, intervalMs: 100, read: () => { const raw = readFileSync(path); const save = parsePracticeSave(raw); bytes = raw; return save; } });
+    return playtime >= minPlaytime && same;
+  }, { timeoutMs: opts?.timeoutMs ?? 15_000, intervalMs: opts?.intervalMs ?? 100, read: () => { const raw = readFileSync(path); const save = parsePracticeSave(raw); bytes = raw; return save; } });
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, bytes!);
   const clock = saveClock(bytes!);
