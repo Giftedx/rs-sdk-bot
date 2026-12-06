@@ -38,7 +38,8 @@ import {
     type UseRefill,
 } from './sources';
 
-type StepOutcome = 'wait' | 'continue' | 'break' | { error: string };
+// 'unreachable': the source has no route, and the walk skips the rest of its cluster.
+type StepOutcome = 'wait' | 'continue' | 'break' | 'unreachable' | { error: string };
 type GatherCtx = {
     s: Session;
     st: () => any;
@@ -74,15 +75,26 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pr
     // the iron rocks' level, so the iron comes last and a short level is the plan's order, not a wait.
     const mining = s.sdk.getSkill('Mining')?.level ?? 1;
     if (mining < src.level) return { error: `${src.name} needs Mining ${src.level}, have ${mining}` };
-    const rock = (st()?.nearbyLocs ?? [])
-        .filter((l: any) => src.locs.includes(l.id) && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)))
-        .sort((a: any, b: any) => a.distance - b.distance)[0];
+    const rocks = (st()?.nearbyLocs ?? [])
+        .filter((l: any) => src.locs.includes(l.id) && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)));
+    // A rock with no route (`reachable` false) is never mined: the client sends nothing. The Rellekka clay rocks
+    // (2680,3707) took 7 tries of 30 ticks and a 15 s route search, 382 idle ticks on each seed of hosted run
+    // 47522800480 (dragon-slayer), before the walk moved on.
+    const rock = rocks.filter((l: any) => l.reachable !== false).sort((a: any, b: any) => a.distance - b.distance)[0];
+    if (!rock && rocks.length) {
+        console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, unreachable: rocks.length })}`);
+        return 'unreachable';
+    }
     // A mined rock stands bare a while; the mine has several.
     if (!rock) {
         if (!await waitUntil(s, () => (st()?.nearbyLocs ?? []).some((l: any) => src.locs.includes(l.id)), { timeoutTicks: 60 })) return 'break';
         return 'continue';
     }
-    await s.bot.interactLoc(rock, /^mine$/i);
+    const r: any = await s.bot.interactLoc(rock, /^mine$/i);
+    if (!r?.success && r?.reason === 'cant_reach') {
+        console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, message: r.message })}`);
+        return 'unreachable';
+    }
     await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 30 });
     console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id) })}`);
     return 'wait';
@@ -474,6 +486,7 @@ export async function gatherItems(
                         : await stepSpawn(ctx, g);
                 if (typeof outcome === 'object') return outcome.error;
                 if (outcome === 'break') break;
+                if (outcome === 'unreachable') { unreachable.push(at); break; }
                 if (outcome === 'continue') continue;
                 await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 15 });
             }
