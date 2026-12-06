@@ -18,6 +18,21 @@ index ec3ce9f..38d11d0 100644
  
  let exiting = false;
  function safeExit() {
+diff --git a/server/engine/src/datastruct/LinkList.ts b/server/engine/src/datastruct/LinkList.ts
+index 7ab79b1..a5fddb5 100644
+--- a/server/engine/src/datastruct/LinkList.ts
++++ b/server/engine/src/datastruct/LinkList.ts
+@@ -54,6 +54,10 @@ export default class LinkList<T extends Linkable> {
+         return node;
+     }
+ 
++    isEmpty(): boolean {
++        return this.sentinel.next === this.sentinel;
++    }
++
+     tail(): T | null {
+         const node: T | null = this.sentinel.prev as T | null;
+         if (node === this.sentinel) {
 diff --git a/server/engine/src/db/query.ts b/server/engine/src/db/query.ts
 index 6a52ee1..41b8b5a 100644
 --- a/server/engine/src/db/query.ts
@@ -31,8 +46,45 @@ index 6a52ee1..41b8b5a 100644
  
  if (Environment.db.backend === 'sqlite') {
      // rs-sdk: Bun has no node:sqlite — pick the dialect for the active runtime.
+diff --git a/server/engine/src/engine/GameMap.ts b/server/engine/src/engine/GameMap.ts
+index 4e241b7..22c0483 100644
+--- a/server/engine/src/engine/GameMap.ts
++++ b/server/engine/src/engine/GameMap.ts
+@@ -2,7 +2,7 @@ import fs from 'fs';
+ 
+ import { unzipSync } from 'fflate';
+ 
+-import rsmod, { CollisionFlag, CollisionType, LocAngle, LocLayer } from '#/engine/routefinder/index.js';
++import rsmod, { CollisionFlag, CollisionType, LocAngle, LocLayer, canTravelStep } from '#/engine/routefinder/index.js';
+ 
+ import LocType from '#/cache/config/LocType.js';
+ import NpcType from '#/cache/config/NpcType.js';
+@@ -416,6 +416,14 @@ export function changePlayerOccCollision(size: number, x: number, z: number, lev
+     rsmod.changePlayerOcc(x, z, level, size, add);
+ }
+ 
++export function moveSquareCollision(size: number, oldX: number, oldZ: number, oldLevel: number, newX: number, newZ: number, newLevel: number, mask: number): void {
++    rsmod.collisionFlags.moveSquare(oldX, oldZ, oldLevel, newX, newZ, newLevel, size, mask);
++}
++
++export function ensureSquareCollision(size: number, x: number, z: number, level: number, mask: number): void {
++    rsmod.collisionFlags.ensureSquare(x, z, level, size, mask);
++}
++
+ /**
+  * Change collision at a specified Position for roofs.
+  * @param x The x pos.
+@@ -459,7 +467,7 @@ export function canTravel(level: number, x: number, z: number, offsetX: number,
+     if (!Environment.node.members && !World.gameMap.isFreeToPlay(x + offsetX, z + offsetZ)) {
+         return false;
+     }
+-    return rsmod.canTravel(level, x, z, offsetX, offsetZ, size, extraFlag, collision);
++    return canTravelStep(rsmod.collisionFlags, level, x, z, offsetX, offsetZ, size, extraFlag, collision);
+ }
+ 
+ export function isMapBlocked(x: number, z: number, level: number): boolean {
 diff --git a/server/engine/src/engine/World.ts b/server/engine/src/engine/World.ts
-index 4cc0110..4b90502 100644
+index 4cc0110..83bf8f7 100644
 --- a/server/engine/src/engine/World.ts
 +++ b/server/engine/src/engine/World.ts
 @@ -39,6 +39,7 @@ import WordEnc from '#/cache/wordenc/WordEnc.js';
@@ -194,11 +246,16 @@ index 4cc0110..4b90502 100644
          }
  
          this.cycleStats[WorldStat.WORLD] = Date.now() - start;
-@@ -748,14 +849,25 @@ class World {
+@@ -748,12 +849,50 @@ class World {
      // - modes
      private processNpcs(): void {
          const start: number = Date.now();
 -        for (const npc of this.npcs) {
+-            try {
+-                npc.turn();
+-            } catch (err) {
+-                console.error(err);
+-                this.removeNpc(npc, 0);
 +        // Cells of SIM_NPC_NEAR tiles: an npc in the cell of a player or in a cell next to it takes its turn.
 +        let near: Set<number> | null = null;
 +        if (SIM_NPC_NEAR > 0) {
@@ -209,20 +266,44 @@ index 4cc0110..4b90502 100644
 +                for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) near.add((cx + dx) * 65536 + cz + dz);
 +            }
 +        }
-+        this.npcs.forEachActive(npc => {
-+            if (near && !near.has(Math.floor(npc.x / SIM_NPC_NEAR) * 65536 + Math.floor(npc.z / SIM_NPC_NEAR))) return;
-             try {
-                 npc.turn();
-             } catch (err) {
-                 console.error(err);
-                 this.removeNpc(npc, 0);
++        const cache = this.npcs.prepareActiveCache();
++        const v = this.npcs.getActiveVersion();
++        const cachedIds = this.npcs.getActiveIds();
++        for (let i = 0; i < cache.length; i++) {
++            const npc = cache[i];
++            if (!near || near.has(Math.floor(npc.x / SIM_NPC_NEAR) * 65536 + Math.floor(npc.z / SIM_NPC_NEAR))) {
++                try {
++                    npc.turn();
++                } catch (err) {
++                    console.error(err);
++                    this.removeNpc(npc, 0);
++                }
++            }
++            if (this.npcs.getActiveVersion() !== v) {
++                const ids = this.npcs.getSlotIds();
++                for (let id = cachedIds[i] + 1; id < ids.length; id++) {
++                    const index = ids[id];
++                    if (index === -1) {
++                        continue;
++                    }
++                    const remaining = this.npcs[index];
++                    if (typeof remaining === 'undefined') {
++                        continue;
++                    }
++                    if (!near || near.has(Math.floor(remaining.x / SIM_NPC_NEAR) * 65536 + Math.floor(remaining.z / SIM_NPC_NEAR))) {
++                        try {
++                            remaining.turn();
++                        } catch (err) {
++                            console.error(err);
++                            this.removeNpc(remaining, 0);
++                        }
++                    }
++                }
++                break;
              }
--        }
-+        });
+         }
          this.cycleStats[WorldStat.NPC] = Date.now() - start;
-     }
- 
-@@ -1284,7 +1396,35 @@ class World {
+@@ -1284,7 +1423,35 @@ class World {
              );
          }
  
@@ -259,7 +340,7 @@ index 4cc0110..4b90502 100644
              // facing (reorientEntity/reorient) runs in Npc.turn(), not here.
              rsbuf.computeNpc(
                  npc.x,
-@@ -1316,7 +1456,7 @@ class World {
+@@ -1316,7 +1483,7 @@ class World {
                  npc.spotanimHeight,
                  npc.spotanimTime
              );
@@ -268,7 +349,7 @@ index 4cc0110..4b90502 100644
      }
  
      // - map update
-@@ -1399,9 +1539,34 @@ class World {
+@@ -1399,9 +1566,34 @@ class World {
          }
  
          // - reset npcs
@@ -306,7 +387,7 @@ index 4cc0110..4b90502 100644
  
          // - reset invs (world)
          for (const inv of this.invs) {
-@@ -2339,6 +2504,13 @@ class World {
+@@ -2339,6 +2531,13 @@ class World {
                      player.teleport(3221, 3219, 0);
                  }
  
@@ -321,7 +402,7 @@ index 4cc0110..4b90502 100644
                  client.state = 1;
              } catch (err) {
 diff --git a/server/engine/src/engine/entity/EntityList.ts b/server/engine/src/engine/entity/EntityList.ts
-index 8f1eba1..779a4b6 100644
+index 8f1eba1..732e90e 100644
 --- a/server/engine/src/engine/entity/EntityList.ts
 +++ b/server/engine/src/engine/entity/EntityList.ts
 @@ -10,6 +10,10 @@ abstract class EntityList<T extends Entity> extends Array<T | undefined> {
@@ -335,11 +416,11 @@ index 8f1eba1..779a4b6 100644
  
      protected constructor(size: number, indexPadding: number) {
          super(size);
-@@ -46,6 +50,49 @@ abstract class EntityList<T extends Entity> extends Array<T | undefined> {
+@@ -46,6 +50,65 @@ abstract class EntityList<T extends Entity> extends Array<T | undefined> {
          }
      }
  
-+    forEachActive(fn: (entity: T) => void): void {
++    prepareActiveCache(): T[] {
 +        if (this.activeCacheVersion !== this.activeVersion) {
 +            const cache: T[] = [];
 +            const idsArr: number[] = [];
@@ -360,8 +441,24 @@ index 8f1eba1..779a4b6 100644
 +            this.activeIds = Int32Array.from(idsArr);
 +            this.activeCacheVersion = this.activeVersion;
 +        }
++        return this.activeCache;
++    }
++
++    getActiveVersion(): number {
++        return this.activeVersion;
++    }
++
++    getActiveIds(): Int32Array {
++        return this.activeIds;
++    }
++
++    getSlotIds(): Int32Array {
++        return this.ids;
++    }
++
++    forEachActive(fn: (entity: T) => void): void {
++        const cache = this.prepareActiveCache();
 +        const v = this.activeVersion;
-+        const cache = this.activeCache;
 +        const cachedIds = this.activeIds;
 +        for (let i = 0; i < cache.length; i++) {
 +            fn(cache[i]);
@@ -385,7 +482,7 @@ index 8f1eba1..779a4b6 100644
      get count(): number {
          return Math.max(this.length - this.free.size, 0);
      }
-@@ -73,6 +120,7 @@ abstract class EntityList<T extends Entity> extends Array<T | undefined> {
+@@ -73,6 +136,7 @@ abstract class EntityList<T extends Entity> extends Array<T | undefined> {
          this.ids[id] = index;
          this[index] = entity;
          this.lastUsedIndex = id;
@@ -393,7 +490,7 @@ index 8f1eba1..779a4b6 100644
      }
  
      remove(id: number): void {
-@@ -85,6 +133,7 @@ abstract class EntityList<T extends Entity> extends Array<T | undefined> {
+@@ -85,6 +149,7 @@ abstract class EntityList<T extends Entity> extends Array<T | undefined> {
              this.ids[id] = -1;
              this.free.add(index);
              delete this[index];
@@ -401,7 +498,7 @@ index 8f1eba1..779a4b6 100644
          }
      }
  
-@@ -95,6 +144,7 @@ abstract class EntityList<T extends Entity> extends Array<T | undefined> {
+@@ -95,6 +160,7 @@ abstract class EntityList<T extends Entity> extends Array<T | undefined> {
          for (let i: number = 0; i < this.ids.length; i++) {
              this.free.add(i);
          }
@@ -430,7 +527,7 @@ index c4b3935..797c826 100644
                  // todo: move out of model
                  if (success && message.category === ClientGameProtCategory.USER_EVENT) {
 diff --git a/server/engine/src/engine/entity/Npc.ts b/server/engine/src/engine/entity/Npc.ts
-index b115cfc..34dfe13 100644
+index b115cfc..1026d03 100644
 --- a/server/engine/src/engine/entity/Npc.ts
 +++ b/server/engine/src/engine/entity/Npc.ts
 @@ -35,6 +35,7 @@ import ScriptRunner from '#/engine/script/ScriptRunner.js';
@@ -441,12 +538,15 @@ index b115cfc..34dfe13 100644
  import LinkList from '#/datastruct/LinkList.js';
  import { printError } from '#/util/Logger.js';
  
-@@ -73,6 +74,23 @@ export default class Npc extends PathingEntity {
+@@ -73,6 +74,85 @@ export default class Npc extends PathingEntity {
      stuckCounter: number = 0;
  
      heroPoints: HeroPoints = new HeroPoints(16); // be sure to reset when stats are recovered/reset
 +    private cachedType: NpcType | null = null;
 +    private cachedTypeId: number = -1;
++    private cachedBlockWalk: BlockWalk = BlockWalk.NONE;
++    private cachedCollisionStrategy: CollisionType | null = CollisionType.NORMAL;
++    private cachedBlockWalkFlag: CollisionFlag = CollisionFlag.NULL;
 +
 +    _syncPacked: number = -1;
 +    _syncType: number = -1;
@@ -455,17 +555,87 @@ index b115cfc..34dfe13 100644
 +    _syncAngleX: number = -2;
 +    _syncAngleZ: number = -2;
 +
++    private syncTypeCache(): NpcType {
++        const type = NpcType.get(this.type);
++        this.cachedTypeId = this.type;
++        this.cachedType = type;
++        this.cachedBlockWalk = this.blockWalk;
++        switch (type.moverestrict) {
++            case MoveRestrict.NORMAL:
++            case MoveRestrict.PASSTHRU:
++                this.cachedCollisionStrategy = CollisionType.NORMAL;
++                break;
++            case MoveRestrict.BLOCKED:
++                this.cachedCollisionStrategy = CollisionType.BLOCKED;
++                break;
++            case MoveRestrict.BLOCKED_NORMAL:
++                this.cachedCollisionStrategy = CollisionType.LINE_OF_SIGHT;
++                break;
++            case MoveRestrict.INDOORS:
++                this.cachedCollisionStrategy = CollisionType.INDOORS;
++                break;
++            case MoveRestrict.OUTDOORS:
++                this.cachedCollisionStrategy = CollisionType.OUTDOORS;
++                break;
++            case MoveRestrict.NOMOVE:
++                this.cachedCollisionStrategy = null;
++                break;
++            default:
++                this.cachedCollisionStrategy = CollisionType.NORMAL;
++                break;
++        }
++        switch (type.moverestrict) {
++            case MoveRestrict.BLOCKED:
++                this.cachedBlockWalkFlag = CollisionFlag.OPEN;
++                break;
++            case MoveRestrict.NOMOVE:
++                this.cachedBlockWalkFlag = CollisionFlag.NULL;
++                break;
++            case MoveRestrict.NORMAL:
++            case MoveRestrict.BLOCKED_NORMAL:
++            case MoveRestrict.INDOORS:
++            case MoveRestrict.OUTDOORS:
++            case MoveRestrict.PASSTHRU: {
++                const npcOcc = this.blockWalk === BlockWalk.NONE ? CollisionFlag.OPEN : CollisionFlag.NPC_OCC;
++                const playerOcc = type.moverestrict === MoveRestrict.PASSTHRU ? CollisionFlag.OPEN : CollisionFlag.PLAYER_OCC;
++                this.cachedBlockWalkFlag = (CollisionFlag.BLOCK_NPC_AND_PLAYERS | npcOcc | playerOcc) as CollisionFlag;
++                break;
++            }
++            default:
++                this.cachedBlockWalkFlag = CollisionFlag.NULL;
++                break;
++        }
++        return type;
++    }
++
 +    getType(): NpcType {
-+        if (this.cachedTypeId !== this.type || !this.cachedType) {
-+            this.cachedTypeId = this.type;
-+            this.cachedType = NpcType.get(this.type);
++        if (this.cachedTypeId !== this.type || !this.cachedType || this.cachedBlockWalk !== this.blockWalk) {
++            return this.syncTypeCache();
 +        }
 +        return this.cachedType;
++    }
++
++    protected getCollisionStrategy(): CollisionType | null {
++        if (this.cachedTypeId !== this.type || !this.cachedType || this.cachedBlockWalk !== this.blockWalk) {
++            this.syncTypeCache();
++        }
++        return this.cachedCollisionStrategy;
 +    }
  
      constructor(level: number, x: number, z: number, width: number, length: number, lifecycle: EntityLifeCycle, nid: number, type: number, blockWalk: BlockWalk) {
          super(level, x, z, width, length, lifecycle, blockWalk, MoveStrategy.NAIVE, NpcInfoProt.FACE_COORD, NpcInfoProt.FACE_ENTITY);
-@@ -199,6 +217,8 @@ export default class Npc extends PathingEntity {
+@@ -170,7 +250,9 @@ export default class Npc extends PathingEntity {
+         }
+ 
+         // Set target from hunt
+-        this.consumeHuntTarget();
++        if (this.huntTarget !== null) {
++            this.consumeHuntTarget();
++        }
+         // Regen
+         this.processRegen();
+         // Timer
+@@ -199,6 +281,8 @@ export default class Npc extends PathingEntity {
          this.delayedUntil = -1;
          this.huntTarget = null;
          this.queue.clear();
@@ -474,7 +644,7 @@ index b115cfc..34dfe13 100644
      }
  
      getVar(id: number) {
-@@ -292,7 +312,7 @@ export default class Npc extends PathingEntity {
+@@ -292,7 +376,7 @@ export default class Npc extends PathingEntity {
              this.uid = (this.type << 16) | this.nid;
              this.unfocus();
              this.playAnimation(-1, 0); // reset animation or last anim has a chance to appear on respawn
@@ -483,7 +653,56 @@ index b115cfc..34dfe13 100644
              for (let index = 0; index < npcType.stats.length; index++) {
                  const level = npcType.stats[index];
                  this.levels[index] = level;
-@@ -428,12 +448,11 @@ export default class Npc extends PathingEntity {
+@@ -347,7 +431,7 @@ export default class Npc extends PathingEntity {
+     }
+ 
+     updateMovement(): boolean {
+-        const type = NpcType.get(this.type);
++        const type = this.getType();
+         if (type.moverestrict === MoveRestrict.NOMOVE) {
+             return false;
+         }
+@@ -358,7 +442,6 @@ export default class Npc extends PathingEntity {
+ 
+         if (this.waypointIndex !== -1) {
+             if (this.walktrigger !== -1) {
+-                const type = NpcType.get(this.type);
+                 const script = ScriptProvider.getByTrigger(ServerTriggerType.AI_QUEUE1 + this.walktrigger, type.id, type.category);
+                 this.walktrigger = -1;
+ 
+@@ -393,28 +476,10 @@ export default class Npc extends PathingEntity {
+     }
+ 
+     blockWalkFlag(): CollisionFlag {
+-        const type: NpcType = NpcType.get(this.type);
+-        switch (type.moverestrict) {
+-            case MoveRestrict.BLOCKED:
+-                return CollisionFlag.OPEN;
+-            case MoveRestrict.NOMOVE:
+-                return CollisionFlag.NULL;
+-            case MoveRestrict.NORMAL:
+-            case MoveRestrict.BLOCKED_NORMAL:
+-            case MoveRestrict.INDOORS:
+-            case MoveRestrict.OUTDOORS:
+-            case MoveRestrict.PASSTHRU: {
+-                // Hard blocks (locs/walls, blockwalk=all npcs) always apply. Two orthogonal opt-outs:
+-                //  - an npc that sets no collision of its own (blockwalk=none) doesn't respect
+-                //    npc-occupancy, so it's free to walk through other npcs;
+-                //  - a passthru npc doesn't respect player-occupancy, so it walks through players.
+-                const npcOcc = this.blockWalk === BlockWalk.NONE ? CollisionFlag.OPEN : CollisionFlag.NPC_OCC;
+-                const playerOcc = type.moverestrict === MoveRestrict.PASSTHRU ? CollisionFlag.OPEN : CollisionFlag.PLAYER_OCC;
+-                return (CollisionFlag.BLOCK_NPC_AND_PLAYERS | npcOcc | playerOcc) as CollisionFlag;
+-            }
+-            default:
+-                return CollisionFlag.NULL;
++        if (this.cachedTypeId !== this.type || !this.cachedType || this.cachedBlockWalk !== this.blockWalk) {
++            this.syncTypeCache();
+         }
++        return this.cachedBlockWalkFlag;
+     }
+ 
+     defaultMoveSpeed(): MoveSpeed {
+@@ -428,12 +493,11 @@ export default class Npc extends PathingEntity {
  
      resetDefaults(): void {
          this.clearInteraction();
@@ -499,7 +718,7 @@ index b115cfc..34dfe13 100644
          this.huntClock = 0;
          this.huntTarget = null;
          // Reset timer interval
-@@ -530,7 +549,7 @@ export default class Npc extends PathingEntity {
+@@ -530,7 +594,7 @@ export default class Npc extends PathingEntity {
              // Every time we regen, let's reload regen interval from NPC type
              // This seems to match NPC behavior for when they change type, the regenrate doesn't update until a regen happens
              // See: Vorkath in OSRS
@@ -508,7 +727,7 @@ index b115cfc..34dfe13 100644
              this.regenInterval = type.regenrate;
              this.regenClock = 0;
  
-@@ -549,7 +568,7 @@ export default class Npc extends PathingEntity {
+@@ -549,7 +613,7 @@ export default class Npc extends PathingEntity {
  
      private processTimers() {
          if (this.timerInterval > 0 && ++this.timerClock >= this.timerInterval) {
@@ -517,16 +736,16 @@ index b115cfc..34dfe13 100644
              const script = ScriptProvider.getByTrigger(ServerTriggerType.AI_TIMER, type.id, type.category);
              if (script) {
                  this.executeScript(ScriptRunner.init(script, this));
-@@ -559,7 +578,7 @@ export default class Npc extends PathingEntity {
+@@ -559,7 +623,7 @@ export default class Npc extends PathingEntity {
      }
  
      private processQueue() {
 -        if (!this.isActive) {
-+        if (!this.isActive || this.queue.head() === null) {
++        if (!this.isActive || this.queue.isEmpty()) {
              return;
          }
  
-@@ -571,7 +590,7 @@ export default class Npc extends PathingEntity {
+@@ -571,7 +635,7 @@ export default class Npc extends PathingEntity {
  
              if (!this.delayed && request.delay <= 0) {
                  request.unlink();
@@ -535,7 +754,7 @@ index b115cfc..34dfe13 100644
                  const script = ScriptProvider.getByTrigger(request.queueId, type.id, type.category);
                  if (script) {
                      const state = ScriptRunner.init(script, this, null, request.args);
-@@ -589,7 +608,7 @@ export default class Npc extends PathingEntity {
+@@ -589,7 +653,7 @@ export default class Npc extends PathingEntity {
  
          // Failsafe
          if (this.targetOp === NpcMode.NULL) {
@@ -544,7 +763,7 @@ index b115cfc..34dfe13 100644
              this.targetOp = type.defaultmode;
          }
  
-@@ -715,7 +734,7 @@ export default class Npc extends PathingEntity {
+@@ -715,7 +779,7 @@ export default class Npc extends PathingEntity {
      }
  
      private wanderMode(): void {
@@ -553,7 +772,7 @@ index b115cfc..34dfe13 100644
  
          // 1/8 chance to move every tick (even if they already have a destination)
          if (type.moverestrict !== MoveRestrict.NOMOVE && Math.random() < 0.125) {
-@@ -736,7 +755,7 @@ export default class Npc extends PathingEntity {
+@@ -736,7 +800,7 @@ export default class Npc extends PathingEntity {
      }
  
      private patrolMode(): void {
@@ -562,7 +781,7 @@ index b115cfc..34dfe13 100644
          const patrolPoints = type.patrolCoord;
  
          if (patrolPoints.length === 0) {
-@@ -990,6 +1009,11 @@ export default class Npc extends PathingEntity {
+@@ -990,6 +1054,11 @@ export default class Npc extends PathingEntity {
          }
      }
  
@@ -574,7 +793,7 @@ index b115cfc..34dfe13 100644
      private huntPlayers(hunt: HuntType): Entity[] {
          const type: NpcType = NpcType.get(this.type);
          const players: Entity[] = [];
-@@ -1001,21 +1025,26 @@ export default class Npc extends PathingEntity {
+@@ -1001,21 +1070,26 @@ export default class Npc extends PathingEntity {
              }
  
              if (hunt.checkNotBusy && player.busy()) {
@@ -601,7 +820,7 @@ index b115cfc..34dfe13 100644
                      continue;
                  }
              }
-@@ -1025,6 +1054,7 @@ export default class Npc extends PathingEntity {
+@@ -1025,6 +1099,7 @@ export default class Npc extends PathingEntity {
                      return checkVar.varId === -1 || hunt.checkHuntCondition(player.getVar(checkVar.varId) as number, checkVar.condition, checkVar.val);
                  })
              ) {
@@ -609,7 +828,7 @@ index b115cfc..34dfe13 100644
                  continue;
              }
  
-@@ -1038,9 +1068,11 @@ export default class Npc extends PathingEntity {
+@@ -1038,9 +1113,11 @@ export default class Npc extends PathingEntity {
                      quantity = player.invTotalCat(hunt.checkInv, hunt.checkObjCat);
                  }
                  if (!hunt.checkHuntCondition(quantity, hunt.checkInvCondition, hunt.checkInvVal)) {
@@ -621,6 +840,268 @@ index b115cfc..34dfe13 100644
              players.push(player);
          }
          return players;
+diff --git a/server/engine/src/engine/entity/PathingEntity.ts b/server/engine/src/engine/entity/PathingEntity.ts
+index 130ebb2..791f67d 100644
+--- a/server/engine/src/engine/entity/PathingEntity.ts
++++ b/server/engine/src/engine/entity/PathingEntity.ts
+@@ -15,7 +15,7 @@ import Npc from '#/engine/entity/Npc.js';
+ import { NpcMode } from '#/engine/entity/NpcMode.js';
+ import Obj from '#/engine/entity/Obj.js';
+ import Player from '#/engine/entity/Player.js';
+-import { canTravel, changeNpcCollision, changeBlockCollision, changePlayerOccCollision, findPath, findPathToEntity, findPathToLoc, isApproached, isZoneAllocated, reachedEntity, reachedLoc, reachedObj, findNaivePath } from '#/engine/GameMap.js';
++import { canTravel, changeNpcCollision, changeBlockCollision, changePlayerOccCollision, ensureSquareCollision, findPath, findPathToEntity, findPathToLoc, isApproached, isZoneAllocated, moveSquareCollision, reachedEntity, reachedLoc, reachedObj, findNaivePath } from '#/engine/GameMap.js';
+ import ServerTriggerType from '#/engine/script/ServerTriggerType.js';
+ import World from '#/engine/World.js';
+ import NpcType from '#/cache/config/NpcType.js';
+@@ -159,18 +159,33 @@ export default abstract class PathingEntity extends Entity {
+      * @param previousLevel Their previous recorded level position before movement. This one is important for teleport.
+      */
+     private refreshZonePresence(previousX: number, previousZ: number, previousLevel: number): void {
++        if (previousX === this.x && previousZ === this.z && previousLevel === this.level) {
++            switch (this.blockWalk) {
++                case BlockWalk.NPC:
++                    ensureSquareCollision(this.width, this.x, this.z, this.level, CollisionFlag.NPC_OCC);
++                    break;
++                case BlockWalk.ALL:
++                    ensureSquareCollision(this.width, this.x, this.z, this.level, CollisionFlag.NPC_OCC | CollisionFlag.BLOCK_NPC_AND_PLAYERS);
++                    break;
++                case BlockWalk.PLAYER:
++                    changeNpcCollision(this.width, previousX, previousZ, previousLevel, false);
++                    changePlayerOccCollision(this.width, previousX, previousZ, previousLevel, false);
++                    changePlayerOccCollision(this.width, this.x, this.z, this.level, true);
++                    break;
++            }
++            this.lastStepX = previousX;
++            this.lastStepZ = previousZ;
++            return;
++        }
++
+         // update collision map
+         // players and npcs both can change this collision
+         switch (this.blockWalk) {
+             case BlockWalk.NPC:
+-                changeNpcCollision(this.width, previousX, previousZ, previousLevel, false);
+-                changeNpcCollision(this.width, this.x, this.z, this.level, true);
++                moveSquareCollision(this.width, previousX, previousZ, previousLevel, this.x, this.z, this.level, CollisionFlag.NPC_OCC);
+                 break;
+             case BlockWalk.ALL:
+-                changeNpcCollision(this.width, previousX, previousZ, previousLevel, false);
+-                changeNpcCollision(this.width, this.x, this.z, this.level, true);
+-                changeBlockCollision(this.width, previousX, previousZ, previousLevel, false);
+-                changeBlockCollision(this.width, this.x, this.z, this.level, true);
++                moveSquareCollision(this.width, previousX, previousZ, previousLevel, this.x, this.z, this.level, CollisionFlag.NPC_OCC | CollisionFlag.BLOCK_NPC_AND_PLAYERS);
+                 break;
+             case BlockWalk.PLAYER:
+                 // player owns PLAYER_OCC; clear both markers on the old tile, set only PLAYER_OCC on the new
+@@ -182,7 +197,7 @@ export default abstract class PathingEntity extends Entity {
+         this.lastStepX = previousX;
+         this.lastStepZ = previousZ;
+ 
+-        if (CoordGrid.zone(previousX) !== CoordGrid.zone(this.x) || CoordGrid.zone(previousZ) !== CoordGrid.zone(this.z) || previousLevel != this.level) {
++        if ((previousX >> 3) !== (this.x >> 3) || (previousZ >> 3) !== (this.z >> 3) || previousLevel != this.level) {
+             World.gameMap.getZone(previousX, previousZ, previousLevel).leave(this);
+             World.gameMap.getZone(this.x, this.z, this.level).enter(this);
+         }
+@@ -210,6 +225,7 @@ export default abstract class PathingEntity extends Entity {
+         // Clear waypoints if no movement is allowed
+         if (collisionStrategy === null || extraFlag === CollisionFlag.NULL) {
+             this.waypointIndex = -1;
++            return -1;
+         }
+ 
+         // If no waypoints, return
+@@ -217,32 +233,48 @@ export default abstract class PathingEntity extends Entity {
+             return -1;
+         }
+ 
+-        // If we have a valid collision strategy and extra flag, attempt to take step.
+-        const delta: [number, number] = this.takeStep();
+-
+         const srcX = this.x;
+         const srcZ = this.z;
++        const wp = this.waypoints[this.waypointIndex];
++        const wpX = (wp >> 14) & 0x3fff;
++        const wpZ = wp & 0x3fff;
++
++        const dx = srcX === wpX ? 0 : srcX > wpX ? -1 : 1;
++        const dz = srcZ === wpZ ? 0 : srcZ > wpZ ? -1 : 1;
++
++        let stepX = 0;
++        let stepZ = 0;
++        if (this.moveStrategy === MoveStrategy.FLY) {
++            stepX = dx;
++            stepZ = dz;
++        } else if (dx !== 0 || dz !== 0) {
++            if (this.width === 1 && canTravel(this.level, srcX, srcZ, dx, dz, 1, extraFlag, collisionStrategy)) {
++                stepX = dx;
++                stepZ = dz;
++            } else if (dx !== 0 && canTravel(this.level, srcX, srcZ, dx, 0, this.width, extraFlag, collisionStrategy)) {
++                stepX = dx;
++            } else if (dz !== 0 && canTravel(this.level, srcX, srcZ, 0, dz, this.width, extraFlag, collisionStrategy)) {
++                stepZ = dz;
++            }
++        }
+ 
+         // Move entity
+-        this.x = this.x + delta[0];
+-        this.z = this.z + delta[1];
++        this.x = srcX + stepX;
++        this.z = srcZ + stepZ;
+ 
+         // Refresh zone presence if we had a waypoint, even if we didn't move
+         this.refreshZonePresence(srcX, srcZ, this.level);
+ 
+         // Update waypoint index if we reached the current waypoint
+-        if (this.waypointIndex !== -1) {
+-            const coord: CoordGrid = CoordGrid.unpackCoord(this.waypoints[this.waypointIndex]);
+-            if (coord.x === this.x && coord.z === this.z) {
+-                this.waypointIndex--;
+-            }
++        if (wpX === this.x && wpZ === this.z) {
++            this.waypointIndex--;
+         }
+ 
+         // If we actually moved, update orientation and steps taken.
+-        if (this.x !== srcX || this.z !== srcZ) {
++        if (stepX !== 0 || stepZ !== 0) {
+             // Focus the tile in front
+-            const focusX: number = this.x + delta[0];
+-            const focusZ: number = this.z + delta[1];
++            const focusX: number = this.x + stepX;
++            const focusZ: number = this.z + stepZ;
+             this.focus(CoordGrid.fine(focusX, this.width), CoordGrid.fine(focusZ, this.length), false);
+             this.stepsTaken++;
+             return CoordGrid.face(srcX, srcZ, this.x, this.z);
+@@ -322,14 +354,12 @@ export default abstract class PathingEntity extends Entity {
+      * Check if the number of tiles moved is > 2, we use Teleport for this PathingEntity.
+      */
+     validateDistanceWalked() {
+-        const distanceCheck =
+-            CoordGrid.distanceTo(this, {
+-                x: this.lastTickX,
+-                z: this.lastTickZ,
+-                width: this.width,
+-                length: this.length
+-            }) > 2;
+-        if (distanceCheck) {
++        if (this.x === this.lastTickX && this.z === this.lastTickZ) {
++            return;
++        }
++        const distX = Math.abs(this.x - this.lastTickX) - Math.max(0, this.width - 1);
++        const distZ = Math.abs(this.z - this.lastTickZ) - Math.max(0, this.length - 1);
++        if (distX > 2 || distZ > 2) {
+             this.jump = true;
+         }
+     }
+@@ -369,7 +399,7 @@ export default abstract class PathingEntity extends Entity {
+      */
+     reorientEntity(): void {
+         const target: Entity | null = this.target;
+-        if (target instanceof PathingEntity) {
++        if (target !== null && target instanceof PathingEntity) {
+             this.focus(CoordGrid.fine(target.x, target.width), CoordGrid.fine(target.z, target.length), false);
+         }
+     }
+@@ -381,14 +411,15 @@ export default abstract class PathingEntity extends Entity {
+      * target is handled by reorientEntity() before the move, so it's skipped here.
+      */
+     reorient(): void {
+-        if (this.target instanceof PathingEntity) {
++        if (this.targetX === -1 || this.stepsTaken !== 0) {
+             return;
+         }
+-        if (this.targetX !== -1 && this.stepsTaken === 0) {
+-            this.focus(this.targetX, this.targetZ, true);
+-            this.targetX = -1;
+-            this.targetZ = -1;
++        if (this.target instanceof PathingEntity) {
++            return;
+         }
++        this.focus(this.targetX, this.targetZ, true);
++        this.targetX = -1;
++        this.targetZ = -1;
+     }
+ 
+     /**
+@@ -513,13 +544,21 @@ export default abstract class PathingEntity extends Entity {
+ 
+     setFaceEntity(): void {
+         const oldEntity = this.faceEntity;
+-        if (this.target instanceof Player) {
+-            const playerSlot: number = this.target.slot + 32768;
++        const target = this.target;
++        if (target === null) {
++            if (oldEntity !== -1) {
++                this.faceEntity = -1;
++                this.masks |= this.entitymask;
++            }
++            return;
++        }
++        if (target instanceof Player) {
++            const playerSlot: number = target.slot + 32768;
+             if (this.faceEntity !== playerSlot) {
+                 this.faceEntity = playerSlot;
+             }
+-        } else if (this.target instanceof Npc) {
+-            const nid: number = this.target.nid;
++        } else if (target instanceof Npc) {
++            const nid: number = target.nid;
+             if (this.faceEntity !== nid) {
+                 this.faceEntity = nid;
+             }
+@@ -629,52 +668,4 @@ export default abstract class PathingEntity extends Entity {
+ 
+         this.setFaceEntity();
+     }
+-
+-    private takeStep(): [number, number] {
+-        // dir -1 means we reached the destination.
+-        // dir null means nothing happened
+-        if (this.waypointIndex === -1) {
+-            // failsafe check
+-            return [0, 0];
+-        }
+-
+-        const collisionStrategy: CollisionType | null = this.getCollisionStrategy();
+-        const extraFlag: CollisionFlag = this.blockWalkFlag();
+-
+-        if (collisionStrategy === null) {
+-            // failsafe check
+-            return [0, 0];
+-        }
+-
+-        const srcX: number = this.x;
+-        const srcZ: number = this.z;
+-
+-        const { x, z } = CoordGrid.unpackCoord(this.waypoints[this.waypointIndex]);
+-
+-        const dir: number = CoordGrid.face(srcX, srcZ, x, z);
+-        const dx: number = CoordGrid.deltaX(dir);
+-        const dz: number = CoordGrid.deltaZ(dir);
+-
+-        // Noclip stuff, I guess. God mode
+-        if (this.moveStrategy === MoveStrategy.FLY) {
+-            return [dx, dz];
+-        }
+-
+-        // Move diagonal
+-        if (this.width === 1 && canTravel(this.level, this.x, this.z, dx, dz, this.width, extraFlag, collisionStrategy)) {
+-            return [dx, dz];
+-        }
+-
+-        // Move E/W
+-        if (dx != 0 && canTravel(this.level, this.x, this.z, dx, 0, this.width, extraFlag, collisionStrategy)) {
+-            return [dx, 0];
+-        }
+-
+-        // Move N/S
+-        if (dz != 0 && canTravel(this.level, this.x, this.z, 0, dz, this.width, extraFlag, collisionStrategy)) {
+-            return [0, dz];
+-        }
+-        // https://x.com/JagexAsh/status/1727609489954664502
+-        return [0, 0];
+-    }
+ }
 diff --git a/server/engine/src/engine/entity/Player.ts b/server/engine/src/engine/entity/Player.ts
 index 9bfc105..337595e 100644
 --- a/server/engine/src/engine/entity/Player.ts
@@ -651,6 +1132,266 @@ index 9bfc105..337595e 100644
          // If a script called p_op*, then nextTarget is prepped for next cycle
          if (this.nextTarget) {
              this.target = this.nextTarget;
+diff --git a/server/engine/src/engine/routefinder/CollisionEngine.ts b/server/engine/src/engine/routefinder/CollisionEngine.ts
+index 6ded247..71f8096 100644
+--- a/server/engine/src/engine/routefinder/CollisionEngine.ts
++++ b/server/engine/src/engine/routefinder/CollisionEngine.ts
+@@ -4,7 +4,9 @@ export default class CollisionEngine {
+     private static readonly ZONE_SIZE = 8;
+     private static readonly ZONE_TILE_COUNT = CollisionEngine.ZONE_SIZE * CollisionEngine.ZONE_SIZE;
+ 
+-    private readonly zones = new Map<number, Uint32Array>();
++    // 24-bit zoneIndex -> 12-bit hi (4096) x 12-bit lo (4096) sparse page table.
++    private readonly pages: ((Uint32Array | undefined)[] | undefined)[] = new Array(4096);
++    private count: number = 0;
+ 
+     static zoneIndex(x: number, z: number, y: number): number {
+         return ((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11) | ((y & 0x3) << 22);
+@@ -15,50 +17,79 @@ export default class CollisionEngine {
+     }
+ 
+     private allocateIfAbsentByIndex(zoneIndex: number): Uint32Array {
+-        let zone = this.zones.get(zoneIndex);
++        const hi = zoneIndex >>> 12;
++        let page = this.pages[hi];
++        if (!page) {
++            page = new Array(4096);
++            this.pages[hi] = page;
++        }
++        const lo = zoneIndex & 0xfff;
++        let zone = page[lo];
+         if (!zone) {
+             zone = new Uint32Array(CollisionEngine.ZONE_TILE_COUNT);
+-            this.zones.set(zoneIndex, zone);
++            page[lo] = zone;
++            this.count++;
+         }
+         return zone;
+     }
+ 
+     allocateIfAbsent(x: number, z: number, y: number): void {
+-        this.allocateIfAbsentByIndex(CollisionEngine.zoneIndex(x, z, y));
++        this.allocateIfAbsentByIndex(((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11) | ((y & 0x3) << 22));
+     }
+ 
+     deallocateIfPresent(x: number, z: number, y: number): void {
+-        this.zones.delete(CollisionEngine.zoneIndex(x, z, y));
++        const idx = ((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11) | ((y & 0x3) << 22);
++        const page = this.pages[idx >>> 12];
++        if (!page) {
++            return;
++        }
++        const lo = idx & 0xfff;
++        if (page[lo] !== undefined) {
++            page[lo] = undefined;
++            this.count--;
++        }
+     }
+ 
+     isZoneAllocated(x: number, z: number, y: number): boolean {
+-        return this.zones.has(CollisionEngine.zoneIndex(x, z, y));
++        const idx = ((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11) | ((y & 0x3) << 22);
++        const page = this.pages[idx >>> 12];
++        return !!(page && page[idx & 0xfff] !== undefined);
+     }
+ 
+     get(x: number, z: number, y: number): number {
+-        const zone = this.zones.get(CollisionEngine.zoneIndex(x, z, y));
+-        return zone ? zone[CollisionEngine.tileIndex(x, z)] : CollisionFlag.NULL;
++        const idx = ((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11) | ((y & 0x3) << 22);
++        const page = this.pages[idx >>> 12];
++        if (!page) {
++            return CollisionFlag.NULL;
++        }
++        const zone = page[idx & 0xfff];
++        return zone ? zone[(x & 0x7) | ((z & 0x7) << 3)] : CollisionFlag.NULL;
+     }
+ 
+     isFlagged(x: number, z: number, y: number, masks: number): boolean {
+-        const zone = this.zones.get(CollisionEngine.zoneIndex(x, z, y));
+-        return !!zone && (zone[CollisionEngine.tileIndex(x, z)] & masks) !== CollisionFlag.OPEN;
++        const idx = ((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11) | ((y & 0x3) << 22);
++        const page = this.pages[idx >>> 12];
++        if (!page) {
++            return false;
++        }
++        const zone = page[idx & 0xfff];
++        return !!zone && (zone[(x & 0x7) | ((z & 0x7) << 3)] & masks) !== CollisionFlag.OPEN;
+     }
+ 
+     set(x: number, z: number, y: number, mask: number): void {
+-        const zone = this.allocateIfAbsentByIndex(CollisionEngine.zoneIndex(x, z, y));
+-        zone[CollisionEngine.tileIndex(x, z)] = mask >>> 0;
++        const zone = this.allocateIfAbsentByIndex(((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11) | ((y & 0x3) << 22));
++        zone[(x & 0x7) | ((z & 0x7) << 3)] = mask >>> 0;
+     }
+ 
+     add(x: number, z: number, y: number, mask: number): void {
+-        const zone = this.allocateIfAbsentByIndex(CollisionEngine.zoneIndex(x, z, y));
+-        const tile = CollisionEngine.tileIndex(x, z);
++        const zone = this.allocateIfAbsentByIndex(((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11) | ((y & 0x3) << 22));
++        const tile = (x & 0x7) | ((z & 0x7) << 3);
+         zone[tile] = (zone[tile] | mask) >>> 0;
+     }
+ 
+     remove(x: number, z: number, y: number, mask: number): void {
+-        const zone = this.allocateIfAbsentByIndex(CollisionEngine.zoneIndex(x, z, y));
+-        const tile = CollisionEngine.tileIndex(x, z);
++        const zone = this.allocateIfAbsentByIndex(((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11) | ((y & 0x3) << 22));
++        const tile = (x & 0x7) | ((z & 0x7) << 3);
+         zone[tile] = (zone[tile] & ~mask) >>> 0;
+     }
+ 
+@@ -119,18 +150,60 @@ export default class CollisionEngine {
+     }
+ 
+     zoneCount(): number {
+-        return this.zones.size;
++        return this.count;
+     }
+ 
+-    private changeSquare(x: number, z: number, y: number, size: number, mask: number, add: boolean): void {
+-        const area = size * size;
+-        for (let index = 0; index < area; index++) {
+-            const dx = x + (index % size);
+-            const dz = z + ((index / size) | 0);
+-            if (add) {
+-                this.add(dx, dz, y, mask);
++    moveSquare(oldX: number, oldZ: number, oldY: number, newX: number, newZ: number, newY: number, size: number, mask: number): void {
++        if (size === 1) {
++            const oldIdx = ((oldX >> 3) & 0x7ff) | (((oldZ >> 3) & 0x7ff) << 11) | ((oldY & 0x3) << 22);
++            const newIdx = ((newX >> 3) & 0x7ff) | (((newZ >> 3) & 0x7ff) << 11) | ((newY & 0x3) << 22);
++            const oldTile = (oldX & 0x7) | ((oldZ & 0x7) << 3);
++            const newTile = (newX & 0x7) | ((newZ & 0x7) << 3);
++            const invMask = ~mask;
++            if (oldIdx === newIdx) {
++                const zone = this.allocateIfAbsentByIndex(oldIdx);
++                zone[oldTile] = (zone[oldTile] & invMask) >>> 0;
++                zone[newTile] = (zone[newTile] | mask) >>> 0;
+             } else {
+-                this.remove(dx, dz, y, mask);
++                const oldZone = this.allocateIfAbsentByIndex(oldIdx);
++                oldZone[oldTile] = (oldZone[oldTile] & invMask) >>> 0;
++                const newZone = this.allocateIfAbsentByIndex(newIdx);
++                newZone[newTile] = (newZone[newTile] | mask) >>> 0;
++            }
++            return;
++        }
++        this.changeSquare(oldX, oldZ, oldY, size, mask, false);
++        this.changeSquare(newX, newZ, newY, size, mask, true);
++    }
++
++    ensureSquare(x: number, z: number, y: number, size: number, mask: number): void {
++        if (size === 1) {
++            const idx = ((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11) | ((y & 0x3) << 22);
++            const zone = this.allocateIfAbsentByIndex(idx);
++            const tile = (x & 0x7) | ((z & 0x7) << 3);
++            if ((zone[tile] & mask) !== mask) {
++                zone[tile] = (zone[tile] | mask) >>> 0;
++            }
++            return;
++        }
++        this.changeSquare(x, z, y, size, mask, true);
++    }
++
++    private changeSquare(x: number, z: number, y: number, size: number, mask: number, add: boolean): void {
++        if (size === 1) {
++            const idx = ((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11) | ((y & 0x3) << 22);
++            const zone = this.allocateIfAbsentByIndex(idx);
++            const tile = (x & 0x7) | ((z & 0x7) << 3);
++            zone[tile] = (add ? zone[tile] | mask : zone[tile] & ~mask) >>> 0;
++            return;
++        }
++        for (let dx = 0; dx < size; dx++) {
++            for (let dz = 0; dz < size; dz++) {
++                if (add) {
++                    this.add(x + dx, z + dz, y, mask);
++                } else {
++                    this.remove(x + dx, z + dz, y, mask);
++                }
+             }
+         }
+     }
+diff --git a/server/engine/src/engine/routefinder/StepValidator.ts b/server/engine/src/engine/routefinder/StepValidator.ts
+index 439b5bb..2e758ae 100644
+--- a/server/engine/src/engine/routefinder/StepValidator.ts
++++ b/server/engine/src/engine/routefinder/StepValidator.ts
+@@ -3,6 +3,62 @@ import CollisionEngine from '#/engine/routefinder/CollisionEngine.js';
+ import { CollisionFlag, CollisionType } from '#/engine/routefinder/flags.js';
+ 
+ export function canTravel(flags: CollisionEngine, y: number, x: number, z: number, offsetX: number, offsetZ: number, size: number, extraFlag: number, collision: CollisionType): boolean {
++    if (size === 1 && collision === CollisionType.NORMAL) {
++        if (offsetX === 0) {
++            if (offsetZ === -1) {
++                return (flags.get(x, z - 1, y) & (CollisionFlag.BLOCK_SOUTH | extraFlag)) === 0;
++            }
++            if (offsetZ === 1) {
++                return (flags.get(x, z + 1, y) & (CollisionFlag.BLOCK_NORTH | extraFlag)) === 0;
++            }
++            return false;
++        }
++        if (offsetZ === 0) {
++            if (offsetX === -1) {
++                return (flags.get(x - 1, z, y) & (CollisionFlag.BLOCK_WEST | extraFlag)) === 0;
++            }
++            if (offsetX === 1) {
++                return (flags.get(x + 1, z, y) & (CollisionFlag.BLOCK_EAST | extraFlag)) === 0;
++            }
++            return false;
++        }
++        if (offsetX === -1) {
++            if (offsetZ === -1) {
++                return (
++                    (flags.get(x - 1, z - 1, y) & (CollisionFlag.BLOCK_SOUTH_WEST | extraFlag)) === 0 &&
++                    (flags.get(x - 1, z, y) & (CollisionFlag.BLOCK_WEST | extraFlag)) === 0 &&
++                    (flags.get(x, z - 1, y) & (CollisionFlag.BLOCK_SOUTH | extraFlag)) === 0
++                );
++            }
++            if (offsetZ === 1) {
++                return (
++                    (flags.get(x - 1, z + 1, y) & (CollisionFlag.BLOCK_NORTH_WEST | extraFlag)) === 0 &&
++                    (flags.get(x - 1, z, y) & (CollisionFlag.BLOCK_WEST | extraFlag)) === 0 &&
++                    (flags.get(x, z + 1, y) & (CollisionFlag.BLOCK_NORTH | extraFlag)) === 0
++                );
++            }
++            return false;
++        }
++        if (offsetX === 1) {
++            if (offsetZ === -1) {
++                return (
++                    (flags.get(x + 1, z - 1, y) & (CollisionFlag.BLOCK_SOUTH_EAST | extraFlag)) === 0 &&
++                    (flags.get(x + 1, z, y) & (CollisionFlag.BLOCK_EAST | extraFlag)) === 0 &&
++                    (flags.get(x, z - 1, y) & (CollisionFlag.BLOCK_SOUTH | extraFlag)) === 0
++                );
++            }
++            if (offsetZ === 1) {
++                return (
++                    (flags.get(x + 1, z + 1, y) & (CollisionFlag.BLOCK_NORTH_EAST | extraFlag)) === 0 &&
++                    (flags.get(x + 1, z, y) & (CollisionFlag.BLOCK_EAST | extraFlag)) === 0 &&
++                    (flags.get(x, z + 1, y) & (CollisionFlag.BLOCK_NORTH | extraFlag)) === 0
++                );
++            }
++            return false;
++        }
++        return false;
++    }
++
+     if (offsetX === 0 && offsetZ === -1) {
+         return !isBlockedSouth(flags, y, x, z, size, extraFlag, collision);
+     }
+diff --git a/server/engine/src/engine/routefinder/index.ts b/server/engine/src/engine/routefinder/index.ts
+index 6d4f984..4a7ac6e 100644
+--- a/server/engine/src/engine/routefinder/index.ts
++++ b/server/engine/src/engine/routefinder/index.ts
+@@ -7,7 +7,7 @@ import PathFinder from '#/engine/routefinder/PathFinder.js';
+ import ReachStrategy from '#/engine/routefinder/ReachStrategy.js';
+ import { CollisionFlag, CollisionType, LocAngle, LocLayer, LocShape, locShapeLayer } from '#/engine/routefinder/flags.js';
+ 
+-export { CollisionFlag, CollisionType, LocAngle, LocLayer, LocShape, locShapeLayer };
++export { CollisionFlag, CollisionType, LocAngle, LocLayer, LocShape, locShapeLayer, canTravelStep };
+ 
+ export class RouteFinder {
+     readonly collisionFlags = new CollisionEngine();
 diff --git a/server/engine/src/engine/script/ScriptRunner.ts b/server/engine/src/engine/script/ScriptRunner.ts
 index b568cf5..51f89e8 100644
 --- a/server/engine/src/engine/script/ScriptRunner.ts
@@ -699,6 +1440,82 @@ index 4920db9..c43046b 100644
          state.activePlayer.afkEventReady = false;
      },
  
+diff --git a/server/engine/src/engine/zone/ZoneMap.ts b/server/engine/src/engine/zone/ZoneMap.ts
+index 17801b7..c43f6fc 100644
+--- a/server/engine/src/engine/zone/ZoneMap.ts
++++ b/server/engine/src/engine/zone/ZoneMap.ts
+@@ -14,29 +14,32 @@ export default class ZoneMap {
+         return { x, z, level };
+     }
+ 
+-    private readonly zones: Map<number, Zone>;
++    private readonly pages: ((Zone | undefined)[] | undefined)[] = new Array(4096);
++    private readonly zoneList: Zone[] = [];
+     private readonly grids: Map<number, ZoneGrid>;
+ 
+     constructor() {
+-        this.zones = new Map();
+         this.grids = new Map();
+     }
+ 
+     zone(x: number, z: number, level: number): Zone {
+-        const zoneIndex: number = ZoneMap.zoneIndex(x, z, level);
+-        let zone: Zone | undefined = this.zones.get(zoneIndex);
+-        if (typeof zone == 'undefined') {
+-            zone = new Zone(zoneIndex);
+-            this.zones.set(zoneIndex, zone);
+-        }
+-        return zone;
++        const zoneIndex: number = ((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11) | ((level & 0x3) << 22);
++        return this.zoneByIndex(zoneIndex);
+     }
+ 
+     zoneByIndex(index: number): Zone {
+-        let zone: Zone | undefined = this.zones.get(index);
+-        if (typeof zone == 'undefined') {
++        const hi: number = index >>> 12;
++        let page = this.pages[hi];
++        if (!page) {
++            page = new Array(4096);
++            this.pages[hi] = page;
++        }
++        const lo: number = index & 0xfff;
++        let zone: Zone | undefined = page[lo];
++        if (typeof zone === 'undefined') {
+             zone = new Zone(index);
+-            this.zones.set(index, zone);
++            page[lo] = zone;
++            this.zoneList.push(zone);
+         }
+         return zone;
+     }
+@@ -51,21 +54,21 @@ export default class ZoneMap {
+     }
+ 
+     zoneCount(): number {
+-        return this.zones.size;
++        return this.zoneList.length;
+     }
+ 
+     locCount(): number {
+         let total: number = 0;
+-        for (const zone of this.zones.values()) {
+-            total += zone.totalLocs;
++        for (let i = 0; i < this.zoneList.length; i++) {
++            total += this.zoneList[i].totalLocs;
+         }
+         return total;
+     }
+ 
+     objCount(): number {
+         let total: number = 0;
+-        for (const zone of this.zones.values()) {
+-            total += zone.totalObjs;
++        for (let i = 0; i < this.zoneList.length; i++) {
++            total += this.zoneList[i].totalObjs;
+         }
+         return total;
+     }
 diff --git a/server/engine/src/network/rsbuf/index.ts b/server/engine/src/network/rsbuf/index.ts
 index 17265db..4d55cf9 100644
 --- a/server/engine/src/network/rsbuf/index.ts
