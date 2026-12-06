@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { AXES } from './fm-unlock';
 import { PICKAXES } from './smith-unlock';
-import { IRON_ORE_XP, KNIFE, kitNeeds, oresFor } from './zoo-iron';
+import { IRON_ORE_XP, KNIFE, ORE_SLOTS, kitNeeds, oresFor, zooSlotsNeeded } from './zoo-iron';
 
 test('the ore count lifts the Mining XP to the level, and none past it', () => {
     expect(oresFor(xpForLevel(99))).toBe(0);
@@ -19,4 +19,10 @@ test('the kit takes only what the account lacks; a held log needs no axe', () =>
     expect(kitNeeds(owned([1265, KNIFE]), 1)).toEqual([]);
     expect(kitNeeds(owned([]), 0)).toEqual([PICKAXES, [KNIFE], [...AXES].reverse()]);
     expect(kitNeeds(owned([KNIFE]), 1)).toEqual([PICKAXES]);
+});
+
+test('the free slots cover each withdrawal, the log and the ore, even with the whole kit held', () => {
+    expect(zooSlotsNeeded(0, true)).toBe(ORE_SLOTS);
+    expect(zooSlotsNeeded(0, false)).toBe(ORE_SLOTS + 1);
+    expect(zooSlotsNeeded(3, false)).toBe(ORE_SLOTS + 4);
 });

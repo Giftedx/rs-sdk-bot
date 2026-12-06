@@ -25,6 +25,8 @@ export const ZOO_ROCKS = { x: 2603, z: 3234, level: 0 };
 const SITE = MINING_SITES.find(t => t.key === 'ardougne-zoo-iron')!;
 // The measured rate is 3.17 ticks an ore (six-rock respawn limit); the cap leaves room for the kit and a slow seed.
 const TICKS_PER_ORE_CAP = 4;
+// The ore slots the drop keeps free: the ore lands, and the next one can land before the drop goes out.
+export const ORE_SLOTS = 2;
 
 // The iron ores that lift the Mining XP held to the level.
 export const oresFor = (xp: number, level = 99) => Math.max(0, Math.ceil((xpForLevel(level) - xp) / IRON_ORE_XP));
@@ -42,15 +44,21 @@ export function kitNeeds(owned: (ids: readonly number[]) => boolean, logs: numbe
     return need;
 }
 
+// Free pack slots the row needs: each kit item still to withdraw, the log when none is held, and the ore slots.
+export const zooSlotsNeeded = (needs: number, logHeld: boolean) => needs + (logHeld ? 0 : 1) + ORE_SLOTS;
+
 async function takeKit(s: Session) {
     const need = kitNeeds(ids => owns(s, ids), held(s, NORMAL_LOG));
-    if (need.length === 0) return;
+    const slots = zooSlotsNeeded(need.length, held(s, NORMAL_LOG) > 0);
+    const free = () => 28 - s.sdk.getInventory().length;
+    if (need.length === 0 && free() >= slots) return;
     await walk(s, SITE.bank, 'Ardougne south bank');
     if (!(await s.bot.openBank()).success) throw Error('Ardougne south bank did not open');
-    // Room for the kit: bank what the mining does not use when the pack is nearly full.
-    if (s.sdk.getInventory().length > 28 - need.length) {
+    // Room for the kit, the log and the ore: bank what the mining does not use.
+    if (free() < slots) {
         await depositPack(s, i => PICKAXES.includes(i.id) || AXES.includes(i.id) || i.id === KNIFE || i.id === NORMAL_LOG);
-        await waitUntil(s, () => s.sdk.getInventory().length <= 28 - need.length, { timeoutTicks: 4 });
+        await waitUntil(s, () => free() >= slots, { timeoutTicks: 4 });
+        if (free() < slots) throw Error(`pack has ${free()} free slots after the bank stop, the row needs ${slots}`);
     }
     for (const ids of need) {
         const rows = s.sdk.getState()?.bank?.items ?? [];
