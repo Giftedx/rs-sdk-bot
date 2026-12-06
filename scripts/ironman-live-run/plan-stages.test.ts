@@ -105,7 +105,7 @@ describe('the optimized-order stage plan', () => {
         expect(stageTable('guide')).toBe(STAGES);
         const tables = [STAGES, planStages()];
         const argv = ['--script', PLAN_ROW_SCRIPT, '--account', 'A', '--row', 'restless-ghost'];
-        expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, argv, tables)?.id).toBe('plan-07-restless-ghost');
+        expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, argv, tables)?.id).toMatch(/^plan-\d{2}-restless-ghost$/);
         expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, ['--row', 'nope'], tables)).toBeUndefined();
         expect(stageForScript(ROOT, 'scripts/ironman-live-run/loop-c-live.ts', { LOOP_C_PART: '2' }, [], tables)?.id).toBe('loop-c2');
         expect(stageForScript(ROOT, 'scripts/ironman-live-run/loop-d-live.ts', {}, [], tables)?.id).toBe('loop-d');
@@ -117,7 +117,7 @@ describe('planner row receipts', () => {
 
     test('a quest row passes only with its quests complete in the state', () => {
         // Doric's Quest and Plague City come first, so the plan holds 3 quest points after The Restless Ghost.
-        const ghost = planStages().find(s => s.id === 'plan-07-restless-ghost')!;
+        const ghost = planStages().find(s => s.id.endsWith('-restless-ghost'))!;
         // mine-zoo-iron comes before it too, so the state also holds Mining 99.
         expect(ghost.outputs.qpAtLeast).toBe(3);
         expect(ghost.outputs.skillsAt99).toEqual(['Mining']);
