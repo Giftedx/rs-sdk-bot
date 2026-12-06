@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { CACHE_BOUND, DEFAULT_S, formatOver, lowerCaps, overBudget, readBudget, type Budget } from './test-budget';
+import { CACHE_BOUND, DEFAULT_S, confirmOver, formatOver, lowerCaps, overBudget, readBudget, type Budget } from './test-budget';
 
 const root = resolve(import.meta.dir, '..');
 
@@ -14,6 +14,15 @@ test('overBudget names each file over its OS cap, or over the default when it ha
   const text = formatOver(overBudget(times, 'windows', budget), 'windows');
   expect(text).toContain('d.test.ts: 40.0 s, cap 12 s');
   expect(text).toContain('Do not raise a cap.');
+});
+
+test('confirmOver keeps only the files that are over their cap again when run alone, at the lower time', () => {
+  const over = [{ file: 'slow.test.ts', s: 30, cap: 12 }, { file: 'noisy.test.ts', s: 12.8, cap: 12 }, { file: 'broken.test.ts', s: 20, cap: 12 }];
+  const alone: Record<string, number | null> = { 'slow.test.ts': 25, 'noisy.test.ts': 4.1, 'broken.test.ts': null };
+  const asked: string[] = [];
+  expect(confirmOver(over, f => { asked.push(f); return alone[f]!; })).toEqual([{ file: 'slow.test.ts', s: 25, cap: 12 }, { file: 'broken.test.ts', s: 20, cap: 12 }]);
+  expect(asked).toEqual(['slow.test.ts', 'noisy.test.ts', 'broken.test.ts']);
+  expect(confirmOver([], () => { throw new Error('no file to run'); })).toEqual([]);
 });
 
 test('lowerCaps never raises a cap, drops a file inside the default, and keeps a cap the run did not measure', () => {
