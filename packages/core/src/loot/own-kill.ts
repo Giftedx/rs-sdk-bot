@@ -244,7 +244,7 @@ export function otherTargetedNpcIndices(st: any): Set<number> {
  */
 export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelfTileAgeTicks?: number; maxFiredAmmoAgeTicks?: number } = {}): OwnKillLootGuard {
     const defaultMaxKillAge = opts.maxKillAgeTicks ?? 90;
-    const defaultMaxSelfAge = opts.maxSelfTileAgeTicks ?? 120;
+    const defaultMaxSelfAge = opts.maxSelfTileAgeTicks ?? 300;
     const defaultMaxAmmoAge = opts.maxFiredAmmoAgeTicks ?? 220;
     const engaged = new Map<number, TrackedNpcEngagement>();
     const killSpots: OwnKillSpot[] = [];

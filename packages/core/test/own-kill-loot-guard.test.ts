@@ -77,9 +77,11 @@ describe('OwnKillLootGuard in core loot', () => {
         expect(guard.canLoot(stKilled, { id: 526, x: 3002, z: 3202 }, 103)).toBe(true);
         expect(guard.canLoot(stKilled, { id: 526, x: 3008, z: 3208 }, 103)).toBe(false);
 
-        // Self-created tile (drop / fire ashes) is allowed on exact tile & level
+        // Self-created tile (drop / fire ashes) is allowed on exact tile & level across the 300-tick ground timer
         guard.recordSelfTile(3010, 3210, 0, 103, 592);
         expect(guard.canLoot(stKilled, { id: 592, x: 3010, z: 3210 }, 104)).toBe(true);
+        expect(guard.canLoot(stKilled, { id: 592, x: 3010, z: 3210 }, 303)).toBe(true);
+        expect(guard.canLoot(stKilled, { id: 592, x: 3010, z: 3210 }, 404)).toBe(false);
         expect(guard.canLoot(stKilled, { id: 592, x: 3011, z: 3210 }, 104)).toBe(false);
     });
 

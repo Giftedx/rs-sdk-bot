@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
 import { openHooks } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { workerExecution } from '../../packages/core/src/worker-execution';
@@ -145,6 +146,33 @@ describe('Track 2B: borrowSession', () => {
         await fake.session.ended;
         await Promise.resolve();
         expect(borrowed.realEnded()).toBe(true);
+    });
+
+    test('detaches aborted real-tick executionContext stores for next-step handOver listeners', () => {
+        const fake = makeFakeSession();
+        const prevStepExec = workerExecution(() => {});
+        prevStepExec.stop(new Error('step 1 ended'));
+
+        const borrowed = borrowSession(fake.session, { logoutComponentId: 2458 });
+        const nextStepExec = workerExecution(() => {});
+        nextStepExec.bind(borrowed.session);
+
+        // Register outside any store (like handOver's dynamic import), then fire real ticks inside prevStepExec.
+        const seenStores: Array<unknown> = [];
+        let stateOk = false;
+        executionContext.exit(() => {
+            borrowed.session.onTick(() => {
+                seenStores.push(executionContext.getStore());
+                stateOk = !!(borrowed.session.sdk.getState() as { player?: unknown } | undefined)?.player;
+            });
+        });
+
+        prevStepExec.run(() => {
+            (fake.session as unknown as { emitTick: () => void }).emitTick();
+        });
+        borrowed.cleanup();
+        expect(seenStores).toEqual([undefined]);
+        expect(stateOk).toBe(true);
     });
 });
 

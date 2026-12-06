@@ -220,7 +220,8 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
 
     localOverrides.set('ended', borrowedEnded);
     localOverrides.set('onTick', (cb: () => void) => {
-        const unsub = real.onTick(cb);
+        // Detach any earlier step's executionContext bound when real opened before applying the borrower's scope.
+        const unsub = real.onTick(() => executionContext.exit(cb));
         tickUnsubs.add(unsub);
         return () => {
             tickUnsubs.delete(unsub);
@@ -760,7 +761,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             const hook = openHooks.get(key);
             if (hook) openHooks.delete(key);
             try {
-                return await ctx.openBot(name, openOpts);
+                // Keep long-lived session I/O and tick listeners outside any single step's AbortController scope.
+                return await executionContext.exit(() => ctx.openBot(name, openOpts));
             } finally {
                 if (hook && !openHooks.has(key)) openHooks.set(key, hook);
             }
