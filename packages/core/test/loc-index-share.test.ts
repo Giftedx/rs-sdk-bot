@@ -195,3 +195,39 @@ test('hot-page slot, sequential probe hint, and clock eviction preserve exact eq
         }
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('openPagedLocIndex.getChunk matches lookup bit-for-bit across chunk boundaries, page splits, levels, and empty chunks', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'locindex-chunk-'));
+    try {
+        const s0 = { keys: [packKey(0, 3071, 3135), packKey(0, 3072, 3136), packKey(1, 3072, 3136)], values: [111, 222, 333] };
+        const empty = { keys: [] as number[], values: [] as number[] };
+        const s2 = { keys: [] as number[], values: [] as number[] };
+        for (let x = 3060; x <= 3140; x++) {
+            for (let z = 3130; z <= 3210; z++) {
+                if (((x * 7 + z * 13) & 3) === 0) {
+                    s2.keys.push(packKey(0, x, z));
+                    s2.values.push((((x & 0xff) + (z & 0xff) + 1) << 7) | ((10 & 0x1f) << 2) | ((x + z) & 3));
+                }
+            }
+        }
+        const file = join(dir, 'locindex-chunk.bin');
+        writeLocIndexBin(file, [s0, empty, s2, empty, empty]);
+
+        const paged: any = openPagedLocIndex(file, undefined, 2)!;
+        expect(paged._hasChunks).toBe(true);
+        expect(paged.getChunk(1, 0, 48, 49)).toBeNull();
+        expect(paged.getChunk(2, 0, 10, 10)).toBeNull();
+
+        for (const layer of [0, 2]) {
+            for (const level of [0, 1]) {
+                for (let x = 3060; x <= 3140; x++) {
+                    for (let z = 3130; z <= 3210; z++) {
+                        const chunk: Int32Array | null = paged.getChunk(layer, level, x >> 6, z >> 6);
+                        const fromChunk = chunk ? chunk[((x & 63) << 6) | (z & 63)]! : 0;
+                        expect(fromChunk).toBe(paged.lookup(layer, level, x, z));
+                    }
+                }
+            }
+        }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});

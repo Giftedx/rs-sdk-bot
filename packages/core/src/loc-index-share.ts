@@ -268,10 +268,107 @@ export function openPagedLocIndex(path: string, proto?: object, maxPages = MAX_C
             return 0;
         };
 
+        const CHUNK_CACHE_MAX = 32;
+        const chunkCache = new Map<number, Int32Array | null>();
+        const getChunk = (layer: number, level: number, cx: number, cz: number): Int32Array | null => {
+            const sec = sections[layer];
+            if (!sec || sec.count === 0) return null;
+            const l = level & 0x3;
+            const cxi = cx & 0xff;
+            const czi = cz & 0xff;
+            const ck = (layer << 18) | (l << 16) | (cxi << 8) | czi;
+            const cached = chunkCache.get(ck);
+            if (cached !== undefined) return cached;
+
+            const firstKeys = sec.firstKeys;
+            const pageCount = firstKeys.length;
+            const xBase = cxi << 6;
+            const zStart = czi << 6;
+            const levelBits = l << 28;
+            const chunkMin = levelBits | (xBase << 14) | zStart;
+            const chunkMax = levelBits | ((xBase | 63) << 14) | (zStart + 63);
+            let grid: Int32Array | null = null;
+
+            if (chunkMax >= firstKeys[0]!) {
+                let pageIdx = 0;
+                if (chunkMin >= firstKeys[0]!) {
+                    let lo = 0;
+                    let hi = pageCount - 1;
+                    while (lo < hi) {
+                        const mid = (lo + hi + 1) >>> 1;
+                        if (firstKeys[mid]! <= chunkMin) lo = mid;
+                        else hi = mid - 1;
+                    }
+                    pageIdx = lo;
+                }
+                let page = slotPages[getSlot(layer, sec, pageIdx)]!;
+                let idx = 0;
+                for (let lx = 0; lx < 64 && pageIdx < pageCount; lx++) {
+                    const xShift = levelBits | ((xBase | lx) << 14);
+                    const kMin = xShift | zStart;
+                    const kMax = xShift | (zStart + 63);
+                    if (kMax < firstKeys[pageIdx]!) continue;
+                    if (pageIdx + 1 < pageCount && firstKeys[pageIdx + 1]! <= kMin) {
+                        let lo = pageIdx + 1;
+                        let hi = pageCount - 1;
+                        while (lo < hi) {
+                            const mid = (lo + hi + 1) >>> 1;
+                            if (firstKeys[mid]! <= kMin) lo = mid;
+                            else hi = mid - 1;
+                        }
+                        pageIdx = lo;
+                        page = slotPages[getSlot(layer, sec, pageIdx)]!;
+                        idx = 0;
+                    }
+                    let keys = page.keys;
+                    let vals = page.values;
+                    let n = keys.length;
+                    if (idx < n && keys[idx]! < kMin) {
+                        let a = idx;
+                        let b = n - 1;
+                        while (a <= b) {
+                            const m = (a + b) >>> 1;
+                            if (keys[m]! < kMin) a = m + 1;
+                            else b = m - 1;
+                        }
+                        idx = a;
+                    }
+                    while (pageIdx < pageCount) {
+                        if (idx >= n) {
+                            if (pageIdx + 1 >= pageCount || firstKeys[pageIdx + 1]! > kMax) break;
+                            pageIdx++;
+                            page = slotPages[getSlot(layer, sec, pageIdx)]!;
+                            keys = page.keys;
+                            vals = page.values;
+                            n = keys.length;
+                            idx = 0;
+                            continue;
+                        }
+                        const k = keys[idx]!;
+                        if (k > kMax) break;
+                        if (k >= kMin) {
+                            grid ??= new Int32Array(4096);
+                            grid[(lx << 6) | (k & 63)] = vals[idx]!;
+                        }
+                        idx++;
+                    }
+                }
+            }
+
+            if (chunkCache.size >= CHUNK_CACHE_MAX) {
+                const oldest = chunkCache.keys().next().value;
+                if (oldest !== undefined) chunkCache.delete(oldest);
+            }
+            chunkCache.set(ck, grid);
+            return grid;
+        };
+
         const instance = (proto ? Object.create(proto) : {}) as Record<string, unknown>;
         Object.defineProperty(instance, 'size', { get: () => totalSize, enumerable: true, configurable: true });
         instance.lookup = (layer: number, level: number, worldX: number, worldZ: number) => lookupSection(layer, level, worldX, worldZ);
         instance.mapFlags = (level: number, worldX: number, worldZ: number) => lookupSection(FLAGS_SECTION, level, worldX, worldZ);
+        instance._hasChunks = true;
+        instance.getChunk = getChunk;
         return instance as unknown as LocIndexLike;
     } catch {
         return null;

@@ -1046,7 +1046,7 @@ export function slimSceneLiteSource(src: string): string {
     }
 
     hasChunks(): boolean {
-        return Boolean((this.index as any).lastChunkKey && typeof (this.index as any).getChunk === 'function');
+        return Boolean(((this.index as any).lastChunkKey || (this.index as any)._hasChunks) && typeof (this.index as any).getChunk === 'function');
     }
 
     chunkAt(layer: LocLayer, level: number, cx: number, cz: number): Int32Array | null {
