@@ -130,6 +130,13 @@ try {
     if (fluffsExit(q.canCast('magic:varrock_teleport'), q.pos()) === 'fence') {
         const from = q.pos();
         if (q.lvl() === 1) await down('yard ladder down');
+        // The crate npcs block the planner's straight line from the ladder (it plans without npcs): the walk stalled at
+        // 3307,3508 for 900 ticks (route run 47670915599, all seeds). One walk per leg of the crate tour, which never
+        // crosses a crate tile, keeps the planner from cutting the corner; the 3305,3499 stand leads south to the fence.
+        if (z() >= 3500) {
+            if (x() >= 3306 && z() >= 3507) await q.walk('yard fence west', [{ x: 3303, z: 3507, tol: 0 }]);
+            await q.walk('yard fence south', [{ x: 3306, z: 3506, tol: 1 }, { x: 3305, z: 3499, tol: 0 }]);
+        }
         await q.walk('yard fence', [{ x: FENCE.x, z: FENCE.z + 1, tol: 0 }]);
         await q.step('yard fence out', () => q.opLoc(q.locAt(FENCE.x, FENCE.z) ?? FENCE, 1), () => q.lvl() === 0 && (q.pos()?.worldZ ?? FENCE.z) < FENCE.z, 8, 4);
         console.log(`QUEST_FLUFFS_YARD_EXIT ${JSON.stringify({ fence: FENCE, from: from && { x: from.worldX, z: from.worldZ, level: from.level }, at: { x: q.pos()?.worldX, z: q.pos()?.worldZ, level: q.lvl() } })}`);
