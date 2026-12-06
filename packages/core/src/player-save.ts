@@ -13,19 +13,35 @@ function checked(b: Buffer): Buffer {
 export interface PracticeSave {
     version: number;
     position: { x: number; z: number; level: number };
+    gender?: number;
     skills: { index: number; rawExperience: number; xp: number; level: number }[];
     vars: Record<number, number>;
     inventories: Record<number, { slot: number; id: number; count: number }[]>;
+    afkZones?: number[];
+    lastAfkZone?: number;
+    recoveryItems?: { id: number; count: number }[];
+    levelPlaytime?: number[];
+    playtimeMs?: bigint;
+    levelPlaytimeMs?: bigint[];
 }
 
 export function readPracticeSave(path: string): PracticeSave {
     return parsePracticeSave(readFileSync(path));
 }
 
-export function parsePracticeSave(raw: Uint8Array): PracticeSave {
+type ParsedWithOffsets = {
+    save: PracticeSave;
+    levelPlaytimeOffset?: number;
+    playtimeMsOffset?: number;
+    levelPlaytimeMsOffset?: number;
+};
+
+function parseSaveWithOffsets(raw: Uint8Array): ParsedWithOffsets {
     const b = checked(Buffer.from(raw));
+    const end = b.length - 4;
     const version = b.readUInt16BE(2);
     if (version < 5 || version > 10) throw new Error(`unsupported local save version${version}`);
+    const gender = b.readUInt8(21);
     const skills = Array.from({ length: 21 }, (_, i) => ({
         index: i,
         rawExperience: b.readInt32BE(28 + i * 5),
@@ -42,6 +58,11 @@ export function parsePracticeSave(raw: Uint8Array): PracticeSave {
     const i4 = () => {
         const n = b.readInt32BE(at);
         at += 4;
+        return n;
+    };
+    const i8 = () => {
+        const n = b.readBigInt64BE(at);
+        at += 8;
         return n;
     };
     const varInt = () => {
@@ -79,13 +100,59 @@ export function parsePracticeSave(raw: Uint8Array): PracticeSave {
         }
         inventories[type] = items;
     }
+    const afkZones: number[] = [];
+    let lastAfkZone = 0;
+    if (version >= 3 && at < end) {
+        const afkCount = u1();
+        for (let i = 0; i < afkCount; i++) afkZones.push(i4());
+        lastAfkZone = u2();
+    }
+    if (version >= 4 && at < end) u1(); // packed chat modes
+    if (version >= 6 && at + 8 <= end) at += 8; // last login timestamp
+    const recoveryItems: { id: number; count: number }[] = [];
+    if (version >= 8 && at + 2 <= end) {
+        const recCount = u2();
+        for (let i = 0; i < recCount; i++) recoveryItems.push({ id: u2(), count: i4() });
+    }
+    let levelPlaytimeOffset: number | undefined;
+    let levelPlaytime: number[] | undefined;
+    if (version >= 9 && at + 21 * 4 <= end) {
+        levelPlaytimeOffset = at;
+        levelPlaytime = Array.from({ length: 21 }, () => i4());
+    }
+    let playtimeMsOffset: number | undefined;
+    let playtimeMs: bigint | undefined;
+    let levelPlaytimeMsOffset: number | undefined;
+    let levelPlaytimeMs: bigint[] | undefined;
+    if (version >= 10 && at + 22 * 8 <= end) {
+        playtimeMsOffset = at;
+        playtimeMs = i8();
+        levelPlaytimeMsOffset = at;
+        levelPlaytimeMs = Array.from({ length: 21 }, () => i8());
+    }
     return {
-        version,
-        position: { x: b.readUInt16BE(4), z: b.readUInt16BE(6), level: b.readUInt8(8) },
-        skills,
-        vars,
-        inventories,
+        save: {
+            version,
+            position: { x: b.readUInt16BE(4), z: b.readUInt16BE(6), level: b.readUInt8(8) },
+            gender,
+            skills,
+            vars,
+            inventories,
+            afkZones,
+            lastAfkZone,
+            recoveryItems,
+            ...(levelPlaytime ? { levelPlaytime } : {}),
+            ...(playtimeMs !== undefined ? { playtimeMs } : {}),
+            ...(levelPlaytimeMs ? { levelPlaytimeMs } : {}),
+        },
+        levelPlaytimeOffset,
+        playtimeMsOffset,
+        levelPlaytimeMsOffset,
     };
+}
+
+export function parsePracticeSave(raw: Uint8Array): PracticeSave {
+    return parseSaveWithOffsets(raw).save;
 }
 
 // Run energy (0-10000) and the server's logged-in tick count (Player.playtime, +1 each tick the account is online),
@@ -95,10 +162,49 @@ export function saveClock(raw: Uint8Array): { energy: number; playtime: number }
     return { energy: b.readUInt16BE(22), playtime: b.readUInt32BE(24) };
 }
 
-// The save with its logged-in tick count set to playtime and its CRC made again.
+// The save with its logged-in tick count set to playtime, its v9/v10 per-skill and millisecond clocks rebased
+// coherently (levelPlaytime <= playtime, levelPlaytimeMs <= playtimeMs), and its CRC recomputed.
 export function withSavePlaytime(raw: Uint8Array, playtime: number): Uint8Array {
     const b = Buffer.from(checked(Buffer.from(raw)));
-    b.writeUInt32BE(playtime >>> 0, 24);
+    const { levelPlaytimeOffset, playtimeMsOffset, levelPlaytimeMsOffset } = parseSaveWithOffsets(b);
+    const oldPlaytime = b.readUInt32BE(24);
+    const nextPlaytime = Math.max(0, Math.trunc(playtime)) >>> 0;
+    const delta = nextPlaytime - oldPlaytime;
+    b.writeUInt32BE(nextPlaytime, 24);
+    if (levelPlaytimeOffset !== undefined) {
+        for (let i = 0; i < 21; i++) {
+            const off = levelPlaytimeOffset + i * 4;
+            const old = b.readInt32BE(off);
+            if (old > 0) {
+                const next = Math.max(0, Math.min(nextPlaytime, old + delta));
+                b.writeInt32BE(next, off);
+            }
+        }
+    }
+    if (playtimeMsOffset !== undefined && levelPlaytimeMsOffset !== undefined) {
+        const oldMs = b.readBigInt64BE(playtimeMsOffset);
+        let nextMs: bigint;
+        if (nextPlaytime === 0) {
+            nextMs = 0n;
+        } else if (oldPlaytime > 0 && oldMs > 0n) {
+            const msPerTick = Math.max(1, Math.round(Number(oldMs) / oldPlaytime));
+            const shifted = oldMs + BigInt(delta) * BigInt(msPerTick);
+            nextMs = shifted > 0n ? shifted : BigInt(nextPlaytime) * BigInt(msPerTick);
+        } else {
+            nextMs = BigInt(nextPlaytime) * 150n;
+        }
+        const deltaMs = nextMs - oldMs;
+        b.writeBigInt64BE(nextMs, playtimeMsOffset);
+        for (let i = 0; i < 21; i++) {
+            const off = levelPlaytimeMsOffset + i * 8;
+            const oldLMs = b.readBigInt64BE(off);
+            if (oldLMs > 0n) {
+                const shifted = oldLMs + deltaMs;
+                const nextLMs = shifted < 0n ? 0n : shifted > nextMs ? nextMs : shifted;
+                b.writeBigInt64BE(nextLMs, off);
+            }
+        }
+    }
     b.writeUInt32BE(Bun.hash.crc32(b.subarray(0, -4)) >>> 0, b.length - 4);
     return b;
 }
@@ -108,25 +214,49 @@ export function withSavePlaytime(raw: Uint8Array, playtime: number): Uint8Array 
 // last_logout reflects logout map_clock rather than gameplay state.
 const LAST_LOGOUT_VARP = 134;
 
+// Music track unlock bitmasks (musicmulti_1..9, read only by music_playbybutton in music.rs2) and client UI
+// preferences (option_brightness, option_music, option_sounds, option_mouse, option_chat): zero gameplay reads.
+export const COSMETIC_VARPS: ReadonlySet<number> = new Set([
+    20, 21, 22, 23, 24, 25, 298, 311, 346,
+    166, 168, 169, 170, 171,
+]);
+
+// Bumped whenever the canonical fingerprint schema or exclusion set changes so cached segment keys rotate cleanly.
+export const SAVE_FINGERPRINT_VERSION = 2;
+
 export function inCastleWarsGame(pos: { x: number; z: number; level: number }): boolean {
     if (pos.x >= 2368 && pos.x <= 2431 && pos.level >= 0 && pos.level <= 3 && pos.z >= 3072 && pos.z <= 3135) return true;
     return pos.level === 0 && pos.x >= 2368 && pos.x <= 2431 && pos.z >= 9472 && pos.z <= 9535;
 }
 
-// The game state of a save as one hash: position, run energy, exact XP and current level of every skill, every saved
-// varp (excluding varp 134 outside Castle Wars) and every inventory slot. Playtime, appearance, login time and the
-// millisecond clocks are left out, so two saves that reached the same state by different paths or at different times
-// hash the same.
+// The gameplay-relevant state of a save as one hash: position, run energy, gender, exact XP and current level of every
+// skill, every non-zero gameplay varp (excluding varp 134 outside Castle Wars and cosmetic music/UI varps; keeping
+// varp 300 sa_energy), every non-empty inventory container with exact slots, AFK aggression zone state (afkZones and
+// lastAfkZone, which gates NPC aggression at 1000), and pending recoveryItems applied on login. Playtime, body/colors,
+// login timestamp, chat modes and millisecond clocks are excluded.
 export function saveFingerprint(save: PracticeSave, energy: number): string {
     const ignoreLastLogout = !inCastleWarsGame(save.position);
-    const invs = Object.keys(save.inventories).map(Number).sort((a, b) => a - b)
+    const invs = Object.keys(save.inventories)
+        .map(Number)
+        .sort((a, b) => a - b)
+        .filter(type => save.inventories[type]!.length > 0)
         .map(type => [type, save.inventories[type]!.map(i => [i.slot, i.id, i.count])]);
     const vars = Object.keys(save.vars)
         .map(Number)
         .sort((a, b) => a - b)
-        .filter(id => save.vars[id] !== 0 && (!ignoreLastLogout || id !== LAST_LOGOUT_VARP))
+        .filter(id => save.vars[id] !== 0 && !COSMETIC_VARPS.has(id) && (!ignoreLastLogout || id !== LAST_LOGOUT_VARP))
         .map(id => [id, save.vars[id]]);
-    const state = { p: save.position, e: energy, s: save.skills.map(k => [k.rawExperience, k.level]), v: vars, i: invs };
+    const state = {
+        fv: SAVE_FINGERPRINT_VERSION,
+        p: save.position,
+        e: energy,
+        g: save.gender ?? 0,
+        s: save.skills.map(k => [k.rawExperience, k.level]),
+        v: vars,
+        i: invs,
+        a: [save.afkZones ?? [], save.lastAfkZone ?? 0],
+        r: (save.recoveryItems ?? []).map(item => [item.id, item.count]),
+    };
     return new Bun.CryptoHasher('sha256').update(JSON.stringify(state)).digest('hex').slice(0, 32);
 }
 

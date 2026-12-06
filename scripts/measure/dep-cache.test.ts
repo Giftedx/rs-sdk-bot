@@ -3,7 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recorderOptions } from './bench-exec';
-import { depsMatch, digestFiles, findVariant, mergeModuleParts, pruneCache, ROUTE_SERVICE_CLIENT, segmentDeps, storeVariant } from './dep-cache';
+import {
+  DEP_CACHE_VERSION, depsMatch, digestFiles, findVariant, mergeModuleParts, pruneCache,
+  ROUTE_QUERY_MODULE, ROUTE_SERVICE_CLIENT, segmentDeps, storeVariant,
+} from './dep-cache';
 
 let root: string;
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'dep-cache-')); });
@@ -15,10 +18,13 @@ const bump = (rel: string) => { const t = new Date(Date.now() + 5000); utimesSyn
 
 describe('segmentDeps', () => {
   const statics = () => ['a.ts', 'b.ts', 'quest-other.ts'];
-  const service = () => ['svc.ts'];
+  const service = () => ['svc.ts', 'packages/core/src/route-worker.ts'];
   test('a recorded set also takes the data files of the static closure, which the recorder cannot see', () => {
-    const withData = () => ['a.ts', 'entry.ts', 'quest-other.ts', 'scripts/generated/talk-plans.json', 'tool.wasm'];
-    expect(segmentDeps(['entry.ts'], ['entry.ts'], withData, service)).toEqual({ files: ['entry.ts', 'scripts/generated/talk-plans.json', 'tool.wasm'], source: 'loaded' });
+    const withData = () => ['a.ts', 'entry.ts', 'quest-other.ts', 'scripts/generated/talk-plans.json', 'tool.wasm', 'bunfig.toml'];
+    expect(segmentDeps(['entry.ts'], ['entry.ts'], withData, service)).toEqual({
+      files: ['bunfig.toml', 'entry.ts', 'scripts/generated/talk-plans.json', 'tool.wasm'],
+      source: 'loaded',
+    });
   });
   test('uses the loaded list when every entry script was recorded', () => {
     expect(segmentDeps(['a.ts', 'entry.ts'], ['entry.ts'], statics, service)).toEqual({ files: ['a.ts', 'entry.ts'], source: 'loaded' });
@@ -30,9 +36,26 @@ describe('segmentDeps', () => {
     expect(segmentDeps(null, ['entry.ts'], statics, service).source).toBe('static');
     expect(segmentDeps(['a.ts'], [], statics, service).source).toBe('static');
   });
-  test('adds the route service code when the run loaded its client', () => {
-    expect(segmentDeps(['entry.ts', ROUTE_SERVICE_CLIENT], ['entry.ts'], statics, service).files).toContain('svc.ts');
-    expect(segmentDeps(['entry.ts'], ['entry.ts'], statics, service).files).not.toContain('svc.ts');
+  test('adds the route service and route-worker closures when either client or route-query ran', () => {
+    expect(segmentDeps(['entry.ts', ROUTE_SERVICE_CLIENT], ['entry.ts'], statics, service).files).toContain('packages/core/src/route-worker.ts');
+    expect(segmentDeps(['entry.ts', ROUTE_QUERY_MODULE], ['entry.ts'], statics, service).files).toContain('packages/core/src/route-worker.ts');
+    expect(segmentDeps(['entry.ts'], ['entry.ts'], statics, service).files).not.toContain('packages/core/src/route-worker.ts');
+  });
+  test('adds Worker thread scripts and non-JSON content data files for loaded spawners and readers', () => {
+    const res = segmentDeps(
+      ['entry.ts', 'packages/core/src/loop-watchdog.ts', 'packages/core/src/obj-pack.ts', 'packages/workers/src/pvp/fight.ts'],
+      ['entry.ts'],
+      statics,
+      service,
+    );
+    expect(res.source).toBe('loaded');
+    expect(res.files).toEqual(expect.arrayContaining([
+      'packages/core/src/loop-watchdog-worker.ts',
+      'packages/core/src/atomic-file.ts',
+      'vendor/rs-sdk/server/content/pack/obj.pack',
+      'vendor/rs-sdk/server/content/maps/multiway.csv',
+    ]));
+    expect(DEP_CACHE_VERSION).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -104,16 +127,27 @@ describe('variants', () => {
 });
 
 describe('mergeModuleParts', () => {
-  test('joins every process part with the list already there and removes the parts', () => {
+  test('joins every valid process part with the list already there and removes the parts', () => {
     const out = join(root, 'seg.modules.json');
     writeFileSync(out, JSON.stringify(['z.ts']));
     mkdirSync(`${out}.parts`);
     writeFileSync(join(`${out}.parts`, '1.json'), JSON.stringify(['b.ts', 'a.ts']));
     writeFileSync(join(`${out}.parts`, '2.json'), JSON.stringify(['c.ts', 'a.ts']));
-    writeFileSync(join(`${out}.parts`, '3.json'), '{torn');
     expect(mergeModuleParts(out)).toEqual(['a.ts', 'b.ts', 'c.ts', 'z.ts']);
     expect(JSON.parse(readFileSync(out, 'utf8'))).toEqual(['a.ts', 'b.ts', 'c.ts', 'z.ts']);
     expect(existsSync(`${out}.parts`)).toBe(false);
+  });
+  test('fails closed on torn parts, unfinished temp files, or error markers', () => {
+    for (const [file, content] of [['3.json', '{torn'], ['4.err', 'ENOSPC'], ['5.json.tmp', '["x.ts"]']] as const) {
+      const out = join(root, `fail-${file}.modules.json`);
+      writeFileSync(out, JSON.stringify(['z.ts']));
+      mkdirSync(`${out}.parts`);
+      writeFileSync(join(`${out}.parts`, '1.json'), JSON.stringify(['a.ts']));
+      writeFileSync(join(`${out}.parts`, file), content);
+      expect(mergeModuleParts(out)).toBeNull();
+      expect(existsSync(out)).toBe(false);
+      expect(existsSync(`${out}.parts`)).toBe(false);
+    }
   });
   test('returns null when no process wrote a part', () => {
     expect(mergeModuleParts(join(root, 'none.json'))).toBeNull();

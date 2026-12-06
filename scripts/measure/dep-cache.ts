@@ -21,6 +21,10 @@ import { join, resolve } from 'node:path';
 export type Deps = Record<string, string>;
 export type DepSource = 'loaded' | 'static';
 
+// Bumped whenever cache dependency tracking, harness exclusion, or fingerprint semantics change so older cache entries
+// and artifacts are never reused across incompatible rules.
+export const DEP_CACHE_VERSION = 2;
+
 const digestMemo = new Map<string, { sig: string; digest: string }>();
 
 // The sha256 of a file's bytes, or '-' for a missing file: a file that appears later changes the digest.
@@ -47,42 +51,112 @@ export function depsMatch(root: string, deps: Deps): boolean {
 }
 
 // Joins the per-process lists of record-modules.ts into one sorted list at `out`, with the list already there (a case
-// with partner accounts runs its worker once per account), and removes the parts. Returns the list, or null when no
-// process wrote a part.
+// with partner accounts runs its worker once per account), and removes the parts. Fails closed (returns null and drops
+// `out`) when any process wrote a torn part or an error marker, so callers fall back to the static closure.
 export function mergeModuleParts(out: string): string[] | null {
   const dir = `${out}.parts`;
   if (!existsSync(dir)) return null;
   const files = new Set<string>();
   try { for (const f of JSON.parse(readFileSync(out, 'utf8')) as string[]) files.add(f); } catch { /* no list yet */ }
   let parts = 0;
+  let failed = false;
   for (const name of readdirSync(dir)) {
+    if (name.endsWith('.err') || name.endsWith('.tmp')) { failed = true; continue; }
     if (!name.endsWith('.json')) continue;
-    try { for (const f of JSON.parse(readFileSync(join(dir, name), 'utf8')) as string[]) files.add(f); parts++; } catch { /* a torn part */ }
+    try {
+      const parsed = JSON.parse(readFileSync(join(dir, name), 'utf8'));
+      if (!Array.isArray(parsed)) { failed = true; continue; }
+      for (const f of parsed as string[]) files.add(f);
+      parts++;
+    } catch {
+      failed = true;
+    }
   }
   rmSync(dir, { recursive: true, force: true });
-  if (!parts) return null;
+  if (failed || !parts) {
+    rmSync(out, { force: true });
+    return null;
+  }
   const list = [...files].sort();
   writeFileSync(out, JSON.stringify(list));
   return list;
 }
 
 export const ROUTE_SERVICE_CLIENT = 'packages/core/src/route-service-client.ts';
+export const ROUTE_QUERY_MODULE = 'packages/core/src/route-query.ts';
+
+// Modules that spawn Bun Worker threads whose own imports are not visible in the parent's require.cache.
+export const WORKER_SPAWNERS: Readonly<Record<string, readonly string[]>> = {
+  'packages/core/src/loop-watchdog.ts': ['packages/core/src/loop-watchdog-worker.ts', 'packages/core/src/atomic-file.ts'],
+  'packages/core/src/worker-release/revision.ts': ['packages/core/src/worker-release/compute-worker.ts'],
+};
+
+// Non-JSON/WASM content files read via readFileSync that worker-release's releaseFile regex does not enumerate.
+export const EXTRA_DATA_DEPS_BY_MODULE: Readonly<Record<string, readonly string[]>> = {
+  'packages/core/src/obj-pack.ts': ['vendor/rs-sdk/server/content/pack/obj.pack'],
+  'packages/workers/src/combat/trip-kit.ts': [
+    'vendor/rs-sdk/server/content/scripts/levelrequire/scripts/tier1.rs2',
+    'vendor/rs-sdk/server/content/scripts/levelrequire/scripts/tier40.rs2',
+    'vendor/rs-sdk/server/content/scripts/levelrequire/scripts/tier50.rs2',
+  ],
+  'packages/workers/src/combat/survivability.ts': [
+    'vendor/rs-sdk/server/content/scripts/skill_prayer/scripts/prayer.rs2',
+    'vendor/rs-sdk/server/content/scripts/skill_prayer/configs/prayers.enum',
+  ],
+  'packages/workers/src/pvp/special-swap.ts': [
+    'vendor/rs-sdk/server/content/scripts/skill_combat/scripts/player/player_attackstyles.rs2',
+    'vendor/rs-sdk/server/content/scripts/skill_combat/scripts/player/player_special_attack.rs2',
+    'vendor/rs-sdk/server/content/scripts/skill_combat/configs/combat.param',
+  ],
+  'packages/workers/src/pvp/fight.ts': ['vendor/rs-sdk/server/content/maps/multiway.csv'],
+};
 
 const CODE_FILE = /\.[cm]?[jt]sx?$/;
 
+function addImplicitDeps(
+  files: Set<string>,
+  serviceClosure: () => readonly string[],
+  extraClosure?: (entries: readonly string[]) => readonly string[],
+): void {
+  if (files.has(ROUTE_SERVICE_CLIENT) || files.has(ROUTE_QUERY_MODULE)) {
+    for (const f of serviceClosure()) files.add(f);
+  }
+  const workerEntries: string[] = [];
+  for (const [spawner, targets] of Object.entries(WORKER_SPAWNERS)) {
+    if (!files.has(spawner)) continue;
+    for (const t of targets) {
+      files.add(t);
+      workerEntries.push(t);
+    }
+  }
+  if (workerEntries.length && extraClosure) {
+    for (const f of extraClosure(workerEntries)) files.add(f);
+  }
+  for (const [mod, dataFiles] of Object.entries(EXTRA_DATA_DEPS_BY_MODULE)) {
+    if (!files.has(mod)) continue;
+    for (const d of dataFiles) files.add(d);
+  }
+}
+
 // The files a stored result depends on. The recorder sees modules only, not the data files a module reads itself
-// (quest-lib.ts reads scripts/generated/talk-plans.json with readFileSync), so a recorded set also takes every data
-// file of the static closure, which names data files by their literal paths.
+// (quest-lib.ts reads scripts/generated/talk-plans.json with readFileSync) or Worker thread closures, so a recorded
+// set also takes every data file of the static closure, the route service / worker closures when their spawners ran,
+// and non-JSON content pack/script data files read by loaded modules.
 export function segmentDeps(
   recorded: readonly string[] | null,
   entries: readonly string[],
   staticClosure: () => readonly string[],
   serviceClosure: () => readonly string[],
+  extraClosure?: (entries: readonly string[]) => readonly string[],
 ): { files: string[]; source: DepSource } {
   const loaded = recorded ? new Set(recorded) : null;
-  if (!loaded || !entries.length || entries.some(e => !loaded.has(e))) return { files: [...new Set(staticClosure())].sort(), source: 'static' };
+  if (!loaded || !entries.length || entries.some(e => !loaded.has(e))) {
+    const all = new Set(staticClosure());
+    addImplicitDeps(all, serviceClosure, extraClosure);
+    return { files: [...all].sort(), source: 'static' };
+  }
   for (const f of staticClosure()) if (!CODE_FILE.test(f)) loaded.add(f);
-  if (loaded.has(ROUTE_SERVICE_CLIENT)) for (const f of serviceClosure()) loaded.add(f);
+  addImplicitDeps(loaded, serviceClosure, extraClosure);
   return { files: [...loaded].sort(), source: 'loaded' };
 }
 
