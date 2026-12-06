@@ -105,6 +105,29 @@ export function routeArgsError(route: string, args: string, routes: Readonly<Rec
   return null;
 }
 
+// The commit the runners check out for --ref, as this checkout knows it: the remote-tracking branch first (a push moves
+// it, unpushed local commits do not reach the runners), then a local branch, tag or commit id. undefined: unknown here.
+export function refCommit(ref: string, revParse: (rev: string) => string | undefined): string | undefined {
+  return revParse(`origin/${ref}`) ?? revParse(ref);
+}
+
+const gitCommit = (rev: string) => {
+  const r = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${rev}^{commit}`], { encoding: 'utf8', windowsHide: true });
+  return r.status === 0 ? r.stdout.trim() : undefined;
+};
+
+// The route table the runners use: route-cases.ts at the --ref commit, read with git show (no GitHub API call).
+async function routesAt(ref: string): Promise<{ sha: string; routes: Readonly<Record<string, { segments: readonly { id: string }[] }>> } | string> {
+  const sha = refCommit(ref, gitCommit);
+  if (!sha) return `${ref} is not known in this checkout (git fetch makes it known)`;
+  try {
+    const { materializeAt } = await import('./route-impact');
+    return { sha, routes: (await import(materializeAt(sha, 'scripts/measure/route-cases.ts'))).ROUTES };
+  } catch (e) {
+    return `the route table at ${sha.slice(0, 10)} did not load: ${String(e).slice(0, 200)}`;
+  }
+}
+
 // The ROUTE_CHAIN lines follow the job, step and timestamp prefixes in the GitHub CLI log.
 export function parseRouteLog(log: string): { segments: Segment[]; result?: Result } {
   const segments: Segment[] = [];
@@ -149,10 +172,14 @@ if (import.meta.main) {
   const repo = repoSlug(spawnSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' }).stdout);
   let run = runArg;
   if (!run) {
-    const refused = routeArgsError(route, args, (await import('../scripts/measure/route-cases')).ROUTES);
-    if (refused) {
-      console.error(`hosted-route: ${refused}`);
-      process.exit(2);
+    const table = await routesAt(ref);
+    if (typeof table === 'string') console.error(`hosted-route: route check skipped: ${table}`);
+    else {
+      const refused = routeArgsError(route, args, table.routes);
+      if (refused) {
+        console.error(`hosted-route: ${refused} (route table at ${ref} ${table.sha.slice(0, 10)})`);
+        process.exit(2);
+      }
     }
     const since = Date.now() - 5_000;
     gh(['api', '-X', 'POST', `repos/${repo}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${route}`, '-f', `inputs[bench_seeds]=${seeds}`, '-f', `inputs[route_args]=${args}`]);

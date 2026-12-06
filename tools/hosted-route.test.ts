@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { formatSeeds, isRouteRun, parseRouteLog, POLL_MS, readRouteLog, repoSlug, routeArgsError, routeRunTitle, waitForRuns } from './hosted-route';
+import { formatSeeds, isRouteRun, parseRouteLog, POLL_MS, readRouteLog, refCommit, repoSlug, routeArgsError, routeRunTitle, waitForRuns } from './hosted-route';
 import { ROUTES } from '../scripts/measure/route-cases';
 
 describe('hosted route', () => {
@@ -27,6 +27,13 @@ describe('hosted route', () => {
     // The real route table: every route name passes, and a typo lists the names.
     for (const name of Object.keys(ROUTES)) expect(routeArgsError(name, '', ROUTES)).toBeNull();
     expect(routeArgsError('plan-stages', '', ROUTES)).toContain('ironman-plan-stages');
+  });
+  test('the route table comes from the commit the runners check out: the pushed branch before a local name', () => {
+    const known: Record<string, string> = { 'origin/claude/x': 'pushed', 'claude/x': 'local', 'abc123': 'abc123full' };
+    const revParse = (rev: string) => known[rev];
+    expect(refCommit('claude/x', revParse)).toBe('pushed');
+    expect(refCommit('abc123', revParse)).toBe('abc123full');
+    expect(refCommit('nope', revParse)).toBeUndefined();
   });
   test('repository from the remote', () => {
     expect(repoSlug('https://github.com/Giftedx/rs-sdk-bot.git')).toBe('Giftedx/rs-sdk-bot');
