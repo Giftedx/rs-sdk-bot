@@ -815,10 +815,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 3110, z: 3170, level: 0 }, bank: [{ id: 379, count: 40 }] } },
     { key: 'fighter:dark_wizard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['dark_wizard', '10000', 'dark_wizard', 'MAX_KILLS=300', 'UNTIL_ITEM=fire talisman', 'RECONCILE_LOADOUT=1'], output: /kills=(\d+)/, timeoutMs: 900_000,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
-      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1385, count: 1, slot: 3 }], bank: [{ id: 1333, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 379, count: 60 }] } },
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1385, count: 1, slot: 3 }], bank: [{ id: 1333, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 379, count: 160 }] } },
     { key: 'fighter:dark_wizard_both', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['dark_wizard', '12000', 'dark_wizard', 'MAX_KILLS=400', 'UNTIL_ITEM=water talisman,fire talisman', 'RECONCILE_LOADOUT=1'], output: /kills=(\d+)/, timeoutMs: 900_000,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
-      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1385, count: 1, slot: 3 }], bank: [{ id: 1333, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 379, count: 60 }] } },
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1385, count: 1, slot: 3 }], bank: [{ id: 1333, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 379, count: 160 }] } },
     // The strict body talisman from the East Ardougne market guards (guard.rs2 3 of 128) with extra:giant-body-talisman's
     // kit (Attack, Strength, Defence and Hitpoints 60, rune scimitar, iron chainbody and platelegs, 5 sharks).
     { key: 'fighter:ardougne_guard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ardougne_guard', '8000', 'ardougne_guard', 'MAX_KILLS=300', 'UNTIL_ITEM=body talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,

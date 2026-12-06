@@ -263,6 +263,10 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
         if (cur) lastKnownBankItems = cur;
         return cur ?? lastKnownBankItems;
     };
+    const offBankWatch = s.onTick(() => {
+        const cur = s.bankObservation?.()?.items;
+        if (cur) lastKnownBankItems = cur;
+    });
     const bankCount = (id: number) => bankItemsNow().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
     const totalOwned = (id: number) => invCount(id) + eqCount(id) + bankCount(id);
 
@@ -313,6 +317,7 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
     let totalMined = 0;
     let totalCasts = 0;
 
+    try {
     if (!s.bankObservation?.()) {
         const near = nearestKnownBank(pos());
         const targetBank = near && pos() && cheb(pos()!, near) <= 30 ? near : ESSENCE_SITES[magicLevel() >= 66 ? 'distentor' : 'aubury'].bank;
@@ -410,7 +415,7 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
             }
             const craftRes = await craft(s as Session, phase.targetLevel ?? 99, {
                 altar: phase.altar,
-                ...(phase.targetLevel ? {} : { essenceTarget: phase.essence }),
+                essenceTarget: phase.essence,
                 cap: remainingCap(),
                 stop,
                 deps: { getWorld: getWorldFn, accountOf: accountOfFn },
@@ -453,17 +458,18 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
             await doDhide(s as Session, ['TIER=blue', 'PIECE=vambraces', 'SETS=1'], {}, undefined, stop).catch(() => undefined);
         }
 
-        // Equip owned splash armor at the nearest bank (runSplash handles Staff of earth + withdrawing runes at Ardougne North Bank).
-        const armorToWithdraw = SPLASH_ARMOR_IDS.filter(id => eqCount(id) < 1 && invCount(id) < 1 && bankCount(id) > 0);
-        if (armorToWithdraw.length > 0 && !stop()) {
+        // Always inspect the live bank for splash armor when any slot is not worn (sub-workers close the bank after crafting).
+        if (SPLASH_ARMOR_IDS.some(id => eqCount(id) < 1 && invCount(id) < 1) && !stop()) {
             const near = nearestKnownBank(pos()) ?? { x: NORTH_BANK.x, z: NORTH_BANK.z, level: 0 };
             if (pos() && cheb(pos()!, near) > 12) {
                 const tr = await travel(s, near);
                 if (!tr.ok) throw Error(`route refusal splash armor bank: ${tr.detail ?? 'walk failed'}`);
             }
             await openBankChecked('splash-armor-withdraw');
-            await withdrawFastOrBot(s, armorToWithdraw.map(id => ({ id, amount: 1 })), { timeoutTicks: 8 });
-            bankItemsNow();
+            const armorToWithdraw = SPLASH_ARMOR_IDS.filter(id => eqCount(id) < 1 && invCount(id) < 1 && bankCount(id) > 0);
+            if (armorToWithdraw.length > 0) {
+                await withdrawFastOrBot(s, armorToWithdraw.map(id => ({ id, amount: 1 })), { timeoutTicks: 8 });
+            }
             await s.bot.closeBank();
         }
         const armorToEquip = SPLASH_ARMOR_IDS.filter(id => eqCount(id) < 1 && invCount(id) > 0);
@@ -484,6 +490,9 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
         if (!splashRes.ok && splashRes.stop !== 'supplies') {
             throw Error(`own-curse splash stopped: ${splashRes.stop || 'incomplete'}`);
         }
+    }
+    } finally {
+        offBankWatch();
     }
 
     const finalLevel = magicLevel();

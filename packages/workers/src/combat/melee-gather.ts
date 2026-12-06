@@ -2433,7 +2433,7 @@ export const CONFIGS: Record<
         spot: { x: 2908, z: 3334 },
         bankSpot: { x: 2946, z: 3368 },
         drops: /(fire talisman|water talisman)/i,
-        food: 8,
+        food: 20,
         reconcileLoadout: true,
     },
     // The 7 East Ardougne market guards (ardougne_guard, id 32; 22 HP, respawnrate 100) by the Ardougne south bank.

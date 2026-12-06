@@ -135,6 +135,10 @@ export async function runStrictFireRunecraft(
         if (cur) lastKnownBankItems = cur;
         return cur ?? lastKnownBankItems;
     };
+    const offBankWatch = s.onTick(() => {
+        const cur = s.bankObservation?.()?.items;
+        if (cur) lastKnownBankItems = cur;
+    });
     const bankCount = (id: number) => bankItemsNow().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
 
     const openBankChecked = async (stage: string) => {
@@ -187,6 +191,7 @@ export async function runStrictFireRunecraft(
     let totalTrips = 0;
     const siteOverride = options.site ?? (process.env.ESSENCE_SITE ? parseEssenceSite(process.env.ESSENCE_SITE) : undefined);
 
+    try {
     if (!s.bankObservation?.()) {
         const near = nearestKnownBank(pos());
         const siteBank = ESSENCE_SITES[siteOverride ?? (magicLevel() >= ESSENCE_SITES.distentor.minMagic ? 'distentor' : 'aubury')].bank;
@@ -279,6 +284,7 @@ export async function runStrictFireRunecraft(
             }
             const airRes = await craft(s, 14, {
                 altar: 'air',
+                essenceTarget: plan.airEssence,
                 cap: remainingCap(),
                 stop,
                 deps: deps.runecraftDeps,
@@ -313,6 +319,9 @@ export async function runStrictFireRunecraft(
                 throw Error(msg);
             }
         }
+    }
+    } finally {
+        offBankWatch();
     }
 
     const levelNow = rcLevel();
