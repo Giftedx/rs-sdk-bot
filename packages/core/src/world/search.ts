@@ -211,7 +211,27 @@ export function goalReachable(
 }
 
 // Graphs whose tiles the path measure keeps flood distances to (PathLength.addTargets).
-const targetedGraphs = new WeakSet<WorldGraph>();
+const targetedGraphsByMeasure = new WeakMap<object, WeakSet<WorldGraph>>();
+const graphStaticTargets = new WeakMap<WorldGraph, Tile[]>();
+
+function staticTargetsOf(graph: WorldGraph): Tile[] {
+    let list = graphStaticTargets.get(graph);
+    if (list) return list;
+    list = [...graph.waypoints];
+    for (let i = 0; i < graph.transports.length; i++) {
+        const t = graph.transports[i]!, q = t.interaction;
+        if (!q || t.entry) continue;
+        const span = Math.max(q.width, q.height);
+        if (span < 1 || span > 8) continue;
+        for (let dx = -1; dx <= span; dx++) {
+            for (let dz = -1; dz <= span; dz++) {
+                list.push({ level: t.from.level, x: t.from.x + dx, z: t.from.z + dz });
+            }
+        }
+    }
+    graphStaticTargets.set(graph, list);
+    return list;
+}
 
 /** Executes bidirectional lazy A* over a built world graph under an account's door, danger, and coin budgets. */
 export function routeOnGraph(
@@ -254,7 +274,9 @@ export function routeOnGraph(
     const isWalkable = (idx: number): boolean => idx < W ? walkableMask[idx] === 1 : dynWalkable[idx - W] === 1;
     const { startAreasOf, endAreasOf } = graph.routeAreas(dynTiles);
     if (opts.pathLength.addTargets) {
-        if (!targetedGraphs.has(graph)) { targetedGraphs.add(graph); opts.pathLength.addTargets(waypoints); }
+        let targeted = targetedGraphsByMeasure.get(opts.pathLength);
+        if (!targeted) targetedGraphsByMeasure.set(opts.pathLength, targeted = new WeakSet());
+        if (!targeted.has(graph)) { targeted.add(graph); opts.pathLength.addTargets(staticTargetsOf(graph)); }
         opts.pathLength.addTargets(dynTiles);
     }
 

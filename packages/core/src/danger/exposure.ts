@@ -22,6 +22,7 @@ import { allFoodIds, foodTotalHeal, objIdByDebugName } from '../sustain';
 import type { Account, HarmSpawn, Tile } from '../world-types';
 import { CAGED, accountCombatLevel, inWilderness } from './catalog';
 import { activeDanger, pack, PackedTileSet, withDanger, type FloorGrid } from './tiles';
+import { canTravelDirect, resolveDirectCollisionGrid } from '../world/wasm-grid';
 
 // One spawn of an NPC that attacks a player first and can damage it.
 // `r`: the square round the spawn in which it can hunt the player: wanderrange (where it stands) + huntrange (how far
@@ -230,6 +231,7 @@ export function npcReachMask(
             if (t.wander === 0) return;
             const wanderBound = t.distant && t.wander !== undefined ? Math.min(r, t.wander) : r;
             const norm = grid.CollisionType.NORMAL;
+            const direct = resolveDirectCollisionGrid(grid);
             while (head < tail) {
                 const x = qx[head]!, z = qz[head++]!;
                 for (let d = 0; d < 8; d++) {
@@ -239,7 +241,7 @@ export function npcReachMask(
                     if (rx < 0 || rx >= side || rz < 0 || rz >= side) continue;
                     if (Math.abs(nx - t.x) > wanderBound || Math.abs(nz - t.z) > wanderBound) continue;
                     const idx = rx * side + rz;
-                    if (walk[idx] || !grid.canTravel(t.level, x, z, dx, dz, 1, 0, norm)) continue;
+                    if (walk[idx] || !(direct ? canTravelDirect(direct, t.level, x, z, dx, dz) : grid.canTravel(t.level, x, z, dx, dz, 1, 0, norm))) continue;
                     walk[idx] = 1;
                     qx[tail] = nx;
                     qz[tail++] = nz;
