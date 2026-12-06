@@ -36,6 +36,7 @@ const BATTAS = [2219, 2221, 2223, 2225, 2227], CRUNCHIES = [2237, 2239, 2241, 22
 const MEALS = [ITEM.food, ...BOMBS, ...BOWLS, ...BATTAS, ...CRUNCHIES];
 const WAITER = { x: 2449, z: 3502 };                   // gnome_waiter 2448,3503 and 2450,3503, Grand Tree l1
 const NARNODE = { x: 2466, z: 3497 };                  // grandtree_narnode, Grand Tree l0
+const TALK_PAGE_TICKS = 200;                           // a talkChoose try sends Talk-to for up to this many ticks
 const TREE_LADDER = { x: 2466, z: 3495 };              // l0 ladder, l1 laddermiddle, l2 grandtree_laddermiddle, l3 top
 const PILOT = { x: 2464, z: 3501 };                    // l3 gnomepilot (^ta_quir_priw 3_38_54_33_45)
 const GANDIUS = { x: 2971, z: 2969 };                  // ^gandius 0_46_46_27_25 (glider.constant:1)
@@ -196,8 +197,20 @@ try {
             let n = q.npc(re);
             if (!n && home) { await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]); n = q.npc(re); }
             if (!n) { await q.waitTicks(2); continue; }
-            await q.talkTo(n);
-            await q.waitUntil(() => q.dialogOpen() || ok(), 20);
+            // The client sends nothing for an NPC with no route (cant_reach), and a wandering NPC (King Narnode) can
+            // stand out of reach for a while: Talk-to goes again every 2 ticks after a refused send and every 20 ticks
+            // with no page, for up to TALK_PAGE_TICKS a try.
+            const until = q.T() + TALK_PAGE_TICKS;
+            while (!q.dialogOpen() && !ok() && q.T() < until) {
+                const m = q.npc(re) ?? n;
+                const tr: any = await q.talkTo(m);
+                if (tr?.success === false) {
+                    console.log(`WARN talk ${label}: ${tr.reason ?? ''} ${tr.message ?? ''}`);
+                    await q.waitTicks(2);
+                    continue;
+                }
+                await q.waitUntil(() => q.dialogOpen() || ok(), 20);
+            }
             if (ok()) return;
             if (i === 0 && q.dialogOpen()) {
                 const phases = planOpts?.phases
