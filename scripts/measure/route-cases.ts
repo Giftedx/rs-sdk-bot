@@ -213,7 +213,27 @@ export const FM_UNLOCK_SEGMENT: RouteSegment = {
   },
 };
 
-// Row thieve-knights: the ironman-board-order segment after cooks-assistant.
+// The save inventory of the pack (93) and the coins item.
+const PACK_INV = 93, COINS = 995;
+const savedCoins = (save: { inventories: Record<number, { id: number; count: number }[]> }) =>
+  [PACK_INV, BANK_INV].flatMap(inv => save.inventories[inv] ?? []).filter(i => i.id === COINS).reduce((n, i) => n + i.count, 0);
+// Monkey Madness's sweep withdraws 2,000 coins for the gnome meals (route run 47649465693, 19-monkey-madness "kit from
+// bank: ... coins=2000").
+const MM_COINS = 2000;
+// Row knight-coins: a short knight stint before Monkey Madness, so Thieving 99 runs after it and Hitpoints 99 comes
+// earlier. About 580 coins are left after Tourist Trap's Shantay buys (595), so 1,500 picked coins cover the meals.
+export const KNIGHT_COINS_SEGMENT: RouteSegment = {
+  id: 'knight-coins', script: 'scripts/route/retry-safe-stop.ts',
+  args: ['scripts/aio-skiller.ts thieving knights -- TARGET_COINS=1500 TICKS=2000'],
+  pass: s => /^RESULT ok retry-safe-stop/m.test(s), timeoutMs: 900_000,
+  goal: "The Monkey Madness meal coins from the West Ardougne knights",
+  checkSaves: (_before, after) => {
+    const coins = savedCoins(after);
+    if (coins < MM_COINS) throw Error(`knight-coins ended with ${coins} coins, not ${MM_COINS}`);
+  },
+};
+
+// Row thieve-knights: the ironman-board-order segment after monkey-madness.
 // When the baker's food runs out, a knight and an East Ardougne guard dog can send the HP floor into its escape and
 // its stop (hp-floor.ts), a safe logout (hosted run 47478796769, seed 8, 21k XP short of 99). A live controller
 // starts the worker again, so the segment does too (retry-safe-stop.ts).
@@ -243,6 +263,10 @@ const IRONMAN_BOARD_ORDER: Route = {
   rules: IRONMAN_STRICT.rules,
   segments: [
     IRONMAN_STRICT.segments[0]!,
+    // Cooking 30 for the redberry pie of The Knight's Sword (a pie needs Cooking 10 to fill, pies.rs2), first: the bucket
+    // and pot are still in the starter pack and the account starts in Lumbridge, so the job needs no bank or return walk
+    // (ironman-strict 01-cook, the same checkpoint mode from a new account).
+    { ...COOK_SEGMENT, id: 'cooks-assistant' },
     { ...FRESH_GHOST_SEGMENT, id: 'restless-ghost' },
     { ...strictSweep('doric'), id: 'dorics-quest', goal: "Doric's Quest complete with the clay, copper and iron gathered solo" },
     // Prayer 47 from The Restless Ghost for Protect from Melee in the falls dungeon; the pillars' air, earth and water
@@ -260,17 +284,12 @@ const IRONMAN_BOARD_ORDER: Route = {
       timeoutMs: 1_500_000, goal: 'Imp Catcher complete and Attack 99; the four beads from imps killed solo',
     },
     { ...strictSweep('vampire'), id: 'vampire-slayer', goal: 'Vampire Slayer complete: the garlic, hammer and beer gathered or bought solo' },
-    // Cooking 30 for the redberry pie of The Knight's Sword (a pie needs Cooking 10 to fill, pies.rs2). The bucket and
-    // pot are in the bank here (Doric's sweep banked the starter kit), so the job takes its Draynor bank path: the route
-    // checkpoint mode looks in the pack only and failed "needs ... both containers in the pack" (run 47485496343).
-    { ...COOK_SEGMENT, id: 'cooks-assistant', args: ['cook-job', 'CAP=3000'] },
     // Monkey Madness's ball of wool (the amulet's string) from Fred's sheep and the Lumbridge Castle wheel, while the
     // account is in Lumbridge: no shop or spawn sells one. Its gold bar is the Waterfall reward in the bank.
     {
       id: 'monkey-madness-wool', script: 'scripts/route/strict-wool.ts', args: ['1'],
       pass: s => /^RESULT ok strict-wool/m.test(s), timeoutMs: 900_000, goal: 'One ball of wool for the Monkey Madness amulet',
     },
-    THIEVE_KNIGHTS_SEGMENT,
     SMITH_UNLOCK_SEGMENT,
     // The pie is baked from Wydin's flour and redberries, the palace kitchen's pie dish, sink and range; the two iron bars
     // are in the bank from smith-15-unlock.
@@ -284,7 +303,6 @@ const IRONMAN_BOARD_ORDER: Route = {
     // The cheese and the leather gloves come from ground spawns (Draynor 3084,3261; Edgeville 3097,3486 or the Lumbridge
     // swamp 3234,3151): the strict sweep counts Wydin's and Thessalia's shelves as empty.
     { ...strictSweep('ball'), id: 'witchs-house', goal: "Witch's House complete with the cheese and leather gloves picked up solo: Hitpoints" },
-    FM_UNLOCK_SEGMENT,
     // Normal logs cut into arrow shafts at Draynor: the knife from its ground spawn south of Lumbridge castle
     // (scripts/generated/woodcutting.ts), the axe from the bank. Fletching 10 for The Tourist Trap.
     {
@@ -297,10 +315,15 @@ const IRONMAN_BOARD_ORDER: Route = {
     // the waterskins have no strict source: Shantay sells them at the quest's start.
     { ...strictSweep('desertrescue', 1_500_000), id: 'tourist-trap', goal: 'The Tourist Trap complete with feathers from chickens and bronze bars smelted solo: Agility and Smithing' },
     { ...strictSweep('grandtree', 1_500_000), id: 'grand-tree', goal: 'The Grand Tree complete in melee: the gnome glider network for Monkey Madness' },
+    KNIGHT_COINS_SEGMENT,
     {
       id: 'monkey-madness', script: 'scripts/aio-quester.ts', args: ['mm', ...STRICT_SWEEP_ENV], pass: s => /^RESULT ok/m.test(s),
       timeoutMs: 2_400_000, goal: 'Monkey Madness complete: Attack and Defence',
     },
+    // Thieving 99 and Firemaking 30 gate nothing on the way to Monkey Madness, so they follow it and Hitpoints 99 stamps
+    // about 2,600 ticks earlier (planner rows knight-coins, thieve-knights and fm-30-unlock).
+    THIEVE_KNIGHTS_SEGMENT,
+    FM_UNLOCK_SEGMENT,
     // The knife spawn, the steel axe from Bob's (the knights' coins pay) and Draynor willows to 99; WC_BANK_LOGS keeps 450
     // willows in the Draynor bank for fm-willows (440 at 2,250 XP take Firemaking 30 to 99).
     {

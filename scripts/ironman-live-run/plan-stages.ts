@@ -73,6 +73,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     waterfall: { steps: [strictSweep('waterfall', 'Waterfall Quest')], evidence: 'route ironman-board-order 03-waterfall' },
     'fight-arena': { steps: [strictSweep('arena', 'Fight Arena')], evidence: 'route ironman-board-order 04-fight-arena' },
+    'knight-coins': {
+        steps: [{ text: 'scripts/aio-skiller.ts thieving knights TARGET_COINS=1500 TICKS=2000' }],
+        evidence: 'route ironman-board-order knight-coins: the knight worker stops after 1,500 picked coins (TARGET_COINS)',
+    },
     'thieve-knights': {
         steps: [{ text: 'scripts/aio-skiller.ts thieving knights TARGET_LEVEL=99 TICKS=20000', trains: { skill: 'Thieving', level: 99 } }],
         evidence: 'skiller:thieving:knights with TARGET_LEVEL=99: the worker stops at Thieving 99',

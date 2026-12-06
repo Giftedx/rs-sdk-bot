@@ -2573,7 +2573,20 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const foodWake = resolveSetting(cfg, 'CURIER_FOOD_WAKE') === '1';
     const farmServer = FOOD_FROM ? serverFromEnv(readFileSync(resolveBotEnvPath(s.name, ROOT), 'utf8')) : '';
     const thievingBaseLevel = () => s.sdk.getSkill('Thieving')?.baseLevel ?? s.sdk.getSkill('Thieving')?.level ?? 0;
-    const targetReached = () => TARGET_LEVEL !== undefined && thievingBaseLevel() >= TARGET_LEVEL;
+    // TARGET_COINS stops the run once the picks have added that many coins to the pack (the Ironman knight-coins row:
+    // the coins of Monkey Madness before Thieving 99). Only rises of the pack count are added, so a deposit does not undo them.
+    const TARGET_COINS = Number(resolveSetting(cfg, 'TARGET_COINS') ?? 0);
+    if (!Number.isSafeInteger(TARGET_COINS) || TARGET_COINS < 0) throw Error('TARGET_COINS must be a whole number of coins');
+    const packCoins = () => s.sdk.getInventory().filter(i => i.id === THIEVING_COINS_ID).reduce((n, i) => n + i.count, 0);
+    let lastPackCoins = packCoins();
+    let pickedCoins = 0;
+    const coinTargetReached = () => {
+        const now = packCoins();
+        if (now > lastPackCoins) pickedCoins += now - lastPackCoins;
+        lastPackCoins = now;
+        return TARGET_COINS > 0 && pickedCoins >= TARGET_COINS;
+    };
+    const targetReached = () => (TARGET_LEVEL !== undefined && thievingBaseLevel() >= TARGET_LEVEL) || coinTargetReached();
 
     console.log(`KNIGHT_SPOT ${knightSpot.x},${knightSpot.z}`);
     await waitUntil(s, () => !!s.sdk.getState()?.player && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0, { timeoutTicks: 5 });
@@ -3342,7 +3355,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         }
         return end(
             !died && !ended && !stop(),
-            died ? 'died' : ended ? `session ended: ${ended}` : stop() ? 'stopped' : targetReached() ? 'target-level' : 'ticks',
+            died ? 'died' : ended ? `session ended: ${ended}` : stop() ? 'stopped' : coinTargetReached() ? `target-coins picked=${pickedCoins}` : targetReached() ? 'target-level' : 'ticks',
         );
     } catch (e) {
         if (e instanceof GoldfarmEnd) {

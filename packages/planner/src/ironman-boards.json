@@ -310,7 +310,11 @@
       "ticks": { "floor": 1779, "realistic": 1847 },
       "evidence": "MEASURED",
       "source": "ironman-board-order 16-tourist-trap hosted lockstep run 47522800480 (1847/1779/1802t, seeds 7/8/9) from a new account in plan order: 40 feathers from chickens, 5 bronze bars from smith-15-unlock, the desert robes and waterskins from Shantay, bare past the mercenaries. Earlier price: Master Guide L566 & haggis-boards.json quests-long Tourist Trap 1604-1624t / 1151t post",
-      "strict": { "segment": "ironman-board-order 16-tourist-trap", "run": "47522800480", "ticks": [1847, 1779, 1802] }
+      "strict": { "segment": "ironman-board-order 16-tourist-trap", "run": "47522800480", "ticks": [1847, 1779, 1802] },
+      "coins": {
+        "cost": 595,
+        "source": "ironman-board-order 17-tourist-trap route run 47649465693 seed 7: QUEST_SWEEP_SHOP_PLAN coins 595 (2 waterskins, the Shantay pass, desert shirt, robe and boots from Shantay)"
+      }
     },
     {
       "id": "witchs-house",
@@ -408,13 +412,13 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 4,
-      "requires": ["druidic-ritual", "dorics-quest", "plague-city", "fight-arena", "tourist-trap", "dragon-slayer"],
+      "requires": ["druidic-ritual", "dorics-quest", "plague-city", "fight-arena", "tourist-trap", "dragon-slayer", "ranged-dragons"],
       "minLevel": { "magic": 14, "mining": 40, "herblore": 14, "thieving": 15, "agility": 25 },
       "xp": { "magic": 382500 },
       "lump": true,
-      "ticks": { "floor": 2903, "realistic": 3168 },
+      "ticks": { "floor": 2561, "realistic": 2805 },
       "evidence": "ESTIMATE",
-      "source": "Gated on Dragon Slayer: at the planner's earlier step (Defence 1, no armour, cakes at Fishing 1) the ogres around Gu'Tanoth, which attack any account up to combat 106, took all the food or killed the account at every seed in 4 script variants (extra:watchtower-strict-levels, hosted runs 47459490547, 47459815738, 47460121264, 47460491579). After Dragon Slayer (Defence 99, anti-dragon shield, mithril scimitar, cakes) the quest takes 1,935/1,978/1,999t from the kit (extra:watchtower-strict-after-dragon, run 47460749769). Kit, sources from the live strict run (.practice/ironman-live-run/sweep7-live.ts): the dusty key for the Taverley blue dragon's bones 342/363/347t (quester:mode:dusty-key, run 47461021279); a guam leaf from the Taverley chaos druids about 356t (a guam in 35/128 x 32/128 of kills, randomherb in shared_droptables.rs2; 81-85 kills in about 2,000t, extra:druid-herbs-taverley, run 47461021279); the gold bar is Goblin Diplomacy's reward. ESTIMATE, not measured: the blue dragon kill and the giant bats for the bat bones (150-250t) and the shop legs, Aemad's 2 ropes, candle and tinderbox in East Ardougne, a vial of water and a death rune (120-200t; the live run found the vial and death rune shops empty, research/quest-strict.md shop coin floor)",
+      "source": "Gated on Dragon Slayer: at the planner's earlier step (Defence 1, no armour, cakes at Fishing 1) the ogres around Gu'Tanoth, which attack any account up to combat 106, took all the food or killed the account at every seed in 4 script variants (extra:watchtower-strict-levels, hosted runs 47459490547, 47459815738, 47460121264, 47460491579). After Dragon Slayer (Defence 99, anti-dragon shield, mithril scimitar, cakes) the quest takes 1,935/1,978/1,999t from the kit (extra:watchtower-strict-after-dragon, run 47460749769). Kit, sources from the live strict run (.practice/ironman-live-run/sweep7-live.ts): the dusty key and a blue dragon bone come from ranged-dragons, whose setup already fetches the key (342/371/347t, quester:mode:dusty-key) and whose kills bank the bones, so this row runs after it and leaves out its own key leg (342/363/347t, run 47461021279); a guam leaf from the Taverley chaos druids about 356t (a guam in 35/128 x 32/128 of kills, randomherb in shared_droptables.rs2; 81-85 kills in about 2,000t, extra:druid-herbs-taverley, run 47461021279); the gold bar is Goblin Diplomacy's reward. ESTIMATE, not measured: the blue dragon kill and the giant bats for the bat bones (150-250t) and the shop legs, Aemad's 2 ropes, candle and tinderbox in East Ardougne, a vial of water and a death rune (120-200t; the live run found the vial and death rune shops empty, research/quest-strict.md shop coin floor)",
       "coins": { "gain": 5000, "source": "server quest scripts inv_add(inv, coins, N): quest_itwatchtower 5,000" }
     },
     {
@@ -518,9 +522,9 @@
       "minLevel": { "fishing": 10, "firemaking": 30, "woodcutting": 36, "crafting": 31, "fletching": 5, "cooking": 30, "ranged": 30, "mining": 20, "smithing": 20, "thieving": 21, "prayer": 43, "agility": 15, "herblore": 34 },
       "xp": { "crafting": 125000, "smithing": 125000, "fletching": 6550, "cooking": 36750, "ranged": 18375, "thieving": 44375, "strength": 165625, "herblore": 19375 },
       "lump": true,
-      "ticks": { "floor": 3400, "realistic": 4200 },
+      "ticks": { "floor": 6078, "realistic": 6700 },
       "evidence": "ESTIMATE",
-      "source": "research/quest-points-board.md (Elem 194t, Chompy 407t, Totem 345t, Scorpion 893t, LostCity 669t, Jungle 650t, from kit presets; their sum is 3,158t). Tai Bwo Wannai Trio, the walks between the quests and the strict item gathering are not measured. Scorpion Catcher's sweep also does Alfred Grimhand's Barcrawl (packages/workers/src/quest/sweep-plan.ts SCORPION_BARCRAWL: 268 coins, 3 law, 11 air, 1 water and 1 fire rune), which Horror from the Deep needs (qp-frem-ikov-misc); those coins and shop runes are not in this row."
+      "source": "Kit bench sum: Elemental Workshop 194t, Big Chompy Bird Hunting 407t, Tribal Totem 345t, Lost City 669t, Jungle Potion 650t (research/quest-points-board.md), Scorpion Catcher 1,061t (.practice/aio-bench/output/quester_quest_scorpion.log), Tai Bwo Wannai Trio 1,346t (quester_mode_tbwt-owned.log) and Alfred Grimhand's Barcrawl 1,406t (quester_quest_barcrawl.log), which Scorpion Catcher's sweep does (packages/workers/src/quest/sweep-plan.ts SCORPION_BARCRAWL) and Horror from the Deep needs = 6,078t (floor). Realistic adds about 620t for the walks between the quests (ESTIMATE). A strict run takes more than a kit run, so this is a lower bound. The Barcrawl's 268 coins, 3 law, 11 air, 1 water and 1 fire rune are not in this row."
     },
     {
       "id": "shilo-village",
@@ -667,9 +671,9 @@
       "minLevel": { "woodcutting": 45, "crafting": 40, "fletching": 25, "agility": 35, "thieving": 42, "ranged": 40, "prayer": 40, "herblore": 35 },
       "xp": { "attack": 70310, "defence": 70310, "strength": 186860, "hitpoints": 70310, "woodcutting": 70310, "fletching": 270310, "fishing": 70310, "crafting": 70310, "agility": 70310, "thieving": 70310, "magic": 116550, "ranged": 379050 },
       "lump": true,
-      "ticks": { "floor": 2900, "realistic": 3450 },
+      "ticks": { "floor": 5774, "realistic": 6350 },
       "evidence": "ESTIMATE",
-      "source": "research/quest-points-board.md (Horror 595t, Ikov 934t, from kit presets); The Fremennik Trials, Throne of Miscellania and the walks between them are not measured. Horror from the Deep needs Alfred Grimhand's Barcrawl, which qp-mid-skilling's Scorpion Catcher sweep does."
+      "source": "Kit bench sum (one local run each, .practice/aio-bench/output/quester_quest_{horror,ikov,viking,misc}.log): Horror from the Deep 655t, Temple of Ikov 984t, The Fremennik Trials 2,784t, Throne of Miscellania 1,351t = 5,774t (floor). Realistic adds about 576t for the three walks between Rellekka, Miscellania and Ardougne (ESTIMATE). A strict run takes 1.3-2.5x a kit run on other quests (vampire-slayer 330 -> 996, merlins-crystal 868 -> 2,161), so this is a lower bound. Horror from the Deep needs Alfred Grimhand's Barcrawl, which qp-mid-skilling's Scorpion Catcher sweep does."
     },
     {
       "id": "regicide",
@@ -798,7 +802,7 @@
     {
       "id": "rune-pickaxe",
       "label": "Rune Pickaxe from Nurmof (Dwarven Mine pickaxeshop, stock 1)",
-      "guideOrder": 43.5,
+      "guideOrder": 47.05,
       "kind": "prep",
       "place": "falador",
       "qp": 0,
@@ -812,7 +816,7 @@
     {
       "id": "mine-zoo-iron",
       "label": "Loop A: Ardougne Zoo 6-Rock Iron with the Knife Reset (Rune Pickaxe) -> Mining 99",
-      "guideOrder": 44,
+      "guideOrder": 47.06,
       "kind": "skill",
       "place": "ardougne",
       "qp": 0,
@@ -863,6 +867,33 @@
       "strict": { "segment": "ironman-board-order 21-fm-willows", "run": "47606208101", "ticks": [2262, 2376, 2281] }
     },
     {
+      "id": "knight-coins",
+      "label": "Knight Coin Stint for Monkey Madness (Thieving 57, about 1,320 coins)",
+      "guideOrder": 46.9,
+      "kind": "prep",
+      "place": "ardougne",
+      "qp": 0,
+      "minLevel": {
+        "thieving": 55
+      },
+      "requires": [
+        "fight-arena"
+      ],
+      "xp": { "thieving": 55000 },
+      "lump": true,
+      "ticks": {
+        "floor": 300,
+        "realistic": 345
+      },
+      "coins": {
+        "perTick": 5.5,
+        "farm": true,
+        "source": "ESTIMATE: Monkey Madness costs 1,900 coins (its sweep withdraws 2,000) and the plan holds about 580 after Fight Arena's 1,000 and Tourist Trap's 595, so the stint takes about 1,320 coins from the West Ardougne knight. A pick gives 50 coins and 2,107.5 Thieving XP and succeeds with success_chance 50-240 of 256 (pickpocket.dbrow:85-90), about 61% at Thieving 55; a fail stuns for about 11 ticks (thieving.rs2), so a success costs about 2 + 0.39 / 0.61 x 11 = 9 ticks, 5.5 coins a tick. 1,320 coins = 26.4 picks = 238 ticks plus the 105-tick setup of thieve-knights = 345 (realistic); 55,000 Thieving XP from the 26 picks"
+      },
+      "evidence": "ESTIMATE",
+      "source": "The knight worker of thieve-knights (scripts/aio-skiller.ts thieving knights) with a coin target, so Thieving 99 can run after Monkey Madness and Hitpoints 99 comes about 2,200 ticks earlier. ESTIMATE until the ironman-board-order knight-coins segment runs"
+    },
+    {
       "id": "thieve-knights",
       "label": "Loop C2 Early: 2-Tick East Ardougne Castle Knight -> Thieving 99 + Stun Dead Ticks",
       "guideOrder": 47,
@@ -870,7 +901,7 @@
       "place": "ardougne",
       "qp": 0,
       "minLevel": { "thieving": 55 },
-      "requires": ["fight-arena"],
+      "requires": ["fight-arena", "knight-coins"],
       "train": {
         "skill": "thieving",
         "toLevel": 99,

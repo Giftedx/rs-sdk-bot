@@ -11,7 +11,7 @@ import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
-import { SMITHING_INTERFACE, HAMMER } from '../../packages/workers/src/bank-artisan/smithing';
+import { SMITHING_INTERFACE, HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
 import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, PICKAXES, mine, smelt, walk } from './smith-unlock';
 
 export const COAL = 453, STEEL_BAR = 2353, STEEL_NAILS = 1539;
@@ -37,8 +37,12 @@ async function withdraw(s: Session, id: number, what: string) {
     await waitUntil(s, () => held(s, id) > 0, { timeoutTicks: 4 });
 }
 
-// One bar a click: the bar is used on the anvil, the smithing window opens, and Make 1 on the nails slot smiths it
-// (the click of runSmithBatch, smithing.ts sendClickComponentWithOption).
+// The anvil smiths an item every 3 ticks inside one Make 5 or Make 10 click (smithing.rs2 smithing_anvil: p_delay(1),
+// the bar goes, p_delay(2)), and the player stays delayed for those 3 ticks after the last bar. A use-on-anvil sent
+// inside that delay is dropped: one bar a click lost a 12-tick window wait on every second bar (route run
+// 47649465693, 13-dragon-slayer-nails idle 13 ticks in every 16). So the worker sends one batch click
+// (smithBatchClickOption) and waits out the delay before it opens the anvil again.
+const SMITH_ITEM_TICKS = 3;
 async function smithNails(s: Session, bars: number): Promise<number> {
     const start = held(s, STEEL_NAILS);
     const open = () => !!s.sdk.getState()?.interface?.isOpen && s.sdk.getState()!.interface.interfaceId === SMITHING_INTERFACE;
@@ -60,10 +64,17 @@ async function smithNails(s: Session, bars: number): Promise<number> {
             }
         }
         const before = held(s, STEEL_BAR);
-        await s.sdk.sendClickComponentWithOption(NAILS.component, 1, NAILS.slot);
+        const left = bars - Math.floor((held(s, STEEL_NAILS) - start) / NAILS.amount);
+        const click = smithBatchClickOption(left, before);
+        await s.sdk.sendClickComponentWithOption(NAILS.component, click.option, NAILS.slot);
+        const goal = before - click.count;
         const used = await waitUntil(s, () => held(s, STEEL_BAR) < before, { timeoutTicks: 8 });
+        if (used) {
+            await waitUntil(s, () => held(s, STEEL_BAR) <= goal, { timeoutTicks: SMITH_ITEM_TICKS * click.count + 4 });
+            await waitTicks(s, SMITH_ITEM_TICKS);
+        }
         idle = used ? 0 : idle + 1;
-        console.log(`STEEL_NAILS_SMITH ${JSON.stringify({ tries, used, bars: held(s, STEEL_BAR), nails: held(s, STEEL_NAILS) })}`);
+        console.log(`STEEL_NAILS_SMITH ${JSON.stringify({ tries, option: click.option, used, bars: held(s, STEEL_BAR), nails: held(s, STEEL_NAILS) })}`);
         if (idle >= 3) throw Error('3 nail clicks used no bar');
     }
     return held(s, STEEL_NAILS) - start;

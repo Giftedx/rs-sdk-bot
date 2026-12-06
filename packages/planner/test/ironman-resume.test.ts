@@ -21,7 +21,8 @@ test('a resumed and joined run equals a run from the first step, for block moves
         return (rng >>> 8) % k;
     };
     let feasible = 0, joinedBase = 0;
-    for (let c = 0; c < 400; c++) {
+    // Gates such as watchtower after ranged-dragons make most random moves infeasible: 400 candidates gave 35 feasible.
+    for (let c = 0; c < 600; c++) {
         const cand = [...base];
         for (let m = 0, moves = 1 + rand(3); m < moves; m++) {
             const len = 1 + rand(3);
