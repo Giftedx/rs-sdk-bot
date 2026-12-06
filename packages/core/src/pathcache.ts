@@ -97,16 +97,33 @@ function hashedSourceKey(wasmFile:string,collisionFile:string,doorsFile:string,i
     return JSON.stringify({v:version,wasm:sha256File(wasmFile,useMemo),data:sha256File(collisionFile,useMemo),initializer:sha256File(initializerFile,useMemo),diagonal:sha256(Buffer.from(JSON.stringify(diagonalDoors(doorsFile))))});
 }
 
-type SnapshotHeader={format:2;key:string;bytes:number;sha256:string};
+type SnapshotHeader =
+    | {format:2;key:string;bytes:number;sha256:string}
+    | {format:3;key:string;bytes:number;pages:number[];sha256:string};
 function snapshotHeader(bytes:Buffer,total:number,key:string):{header:SnapshotHeader;offset:number}|null {
     if(bytes.length<4)return null;
     const length=bytes.readUInt32LE(0),offset=4+length;
     if(length<1||length>MAX_HEADER||offset>bytes.length||offset>total)return null;
     try{
         const header=JSON.parse(bytes.subarray(4,offset).toString('utf8')) as SnapshotHeader;
-        if(header?.format!==2||header.key!==key||!Number.isSafeInteger(header.bytes)||header.bytes<=0
-            ||header.bytes%PAGE!==0||header.bytes!==total-offset||typeof header.sha256!=='string'||!/^[a-f0-9]{64}$/.test(header.sha256))return null;
-        return {header,offset};
+        if(!header||header.key!==key||!Number.isSafeInteger(header.bytes)||header.bytes<=0
+            ||header.bytes%PAGE!==0||typeof header.sha256!=='string'||!/^[a-f0-9]{64}$/.test(header.sha256))return null;
+        if(header.format===2){
+            return header.bytes===total-offset?{header,offset}:null;
+        }
+        if(header.format===3){
+            const pages=header.pages;
+            if(!Array.isArray(pages)||pages.length*PAGE!==total-offset)return null;
+            const pageCount=header.bytes/PAGE;
+            let prev=-1;
+            for(let i=0;i<pages.length;i++){
+                const p=pages[i];
+                if(!Number.isSafeInteger(p)||p<=prev||p>=pageCount)return null;
+                prev=p;
+            }
+            return {header,offset};
+        }
+        return null;
     }catch{return null;}
 }
 
@@ -115,8 +132,16 @@ function snapshotHeader(bytes:Buffer,total:number,key:string):{header:SnapshotHe
 export function decodePathfindingSnapshot(bytes:Buffer,key:string):Uint8Array|null {
     const parsed=snapshotHeader(bytes,bytes.length,key);
     if(!parsed)return null;
-    const payload=bytes.subarray(parsed.offset);
-    return sha256(payload)===parsed.header.sha256?payload:null;
+    const stored=bytes.subarray(parsed.offset);
+    if(sha256(stored)!==parsed.header.sha256)return null;
+    if(parsed.header.format===2)return stored;
+    const out=new Uint8Array(parsed.header.bytes);
+    const pages=parsed.header.pages;
+    for(let i=0;i<pages.length;i++){
+        const src=i*PAGE;
+        out.set(stored.subarray(src,src+PAGE),pages[i]!*PAGE);
+    }
+    return out;
 }
 
 function readFully(fd:number,bytes:Buffer,position:number):boolean {
@@ -176,23 +201,44 @@ export function restorePathfindingSnapshotFile(file:string,key:string,memory:Web
         const total=fstatSync(fd).size,head=Buffer.alloc(Math.min(total,4+MAX_HEADER));
         const parsed=readFully(fd,head,0)?snapshotHeader(head,total,key):null;
         if(!parsed)return false;
-        const bytes=parsed.header.bytes;
-        if(bytes<=STREAM_THRESHOLD){
-            const payload=Buffer.allocUnsafe(bytes);
-            if(!readFully(fd,payload,parsed.offset)||sha256(payload)!==parsed.header.sha256)return false;
+        const {header,offset}=parsed;
+        const bytes=header.bytes;
+        const storedBytes=total-offset;
+        if(storedBytes<=STREAM_THRESHOLD){
+            const stored=Buffer.allocUnsafe(storedBytes);
+            if((storedBytes>0&&!readFully(fd,stored,offset))||sha256(stored)!==header.sha256)return false;
             const had=memory.buffer.byteLength,need=bytes/PAGE-had/PAGE;
             if(need>0)try{memory.grow(need);}catch{return false;}
-            copyNonZeroPages(payload,new Uint8Array(memory.buffer,0,bytes),had);
+            const target=new Uint8Array(memory.buffer,0,bytes);
+            if(header.format===2){
+                copyNonZeroPages(stored,target,had);
+                return true;
+            }
+            const clearEnd=Math.min(had,bytes);
+            const pages=header.pages;
+            let clearCursor=0;
+            for(let i=0;i<pages.length;i++){
+                const src=i*PAGE,dst=pages[i]!*PAGE;
+                if(clearCursor<clearEnd){
+                    const gapEnd=dst<clearEnd?dst:clearEnd;
+                    if(clearCursor<gapEnd)target.fill(0,clearCursor,gapEnd);
+                    clearCursor=dst+PAGE<clearEnd?dst+PAGE:clearEnd;
+                }
+                const page=stored.subarray(src,src+PAGE);
+                if(dst>=had&&Buffer.compare(page,ZERO_PAGE)===0)continue;
+                target.set(page,dst);
+            }
+            if(clearCursor<clearEnd)target.fill(0,clearCursor,clearEnd);
             return true;
         }
         const chunk=Buffer.allocUnsafe(STREAM_CHUNK);
         const digest=createHash('sha256');
-        for(let at=0;at<bytes;at+=STREAM_CHUNK){
-            const size=Math.min(STREAM_CHUNK,bytes-at),part=chunk.subarray(0,size);
-            if(!readFully(fd,part,parsed.offset+at))return false;
+        for(let at=0;at<storedBytes;at+=STREAM_CHUNK){
+            const size=Math.min(STREAM_CHUNK,storedBytes-at),part=chunk.subarray(0,size);
+            if(!readFully(fd,part,offset+at))return false;
             digest.update(part);
         }
-        if(digest.digest('hex')!==parsed.header.sha256)return false;
+        if(digest.digest('hex')!==header.sha256)return false;
         const had=memory.buffer.byteLength,need=bytes/PAGE-had/PAGE;
         const prior=had>0?Buffer.from(new Uint8Array(memory.buffer,0,Math.min(had,bytes))):null;
         if(need>0)try{memory.grow(need);}catch{return false;}
@@ -203,28 +249,85 @@ export function restorePathfindingSnapshotFile(file:string,key:string,memory:Web
             return false;
         };
         try{
-            for(let at=0;at<bytes;at+=STREAM_CHUNK){
-                const size=Math.min(STREAM_CHUNK,bytes-at),part=chunk.subarray(0,size);
-                if(!readFully(fd,part,parsed.offset+at))return rollback();
-                copyNonZeroPages(part,target,had,at);
+            if(header.format===2){
+                for(let at=0;at<storedBytes;at+=STREAM_CHUNK){
+                    const size=Math.min(STREAM_CHUNK,storedBytes-at),part=chunk.subarray(0,size);
+                    if(!readFully(fd,part,offset+at))return rollback();
+                    copyNonZeroPages(part,target,had,at);
+                }
+                return true;
             }
+            const pages=header.pages;
+            const clearEnd=Math.min(had,bytes);
+            let clearCursor=0;
+            for(let at=0;at<storedBytes;at+=STREAM_CHUNK){
+                const size=Math.min(STREAM_CHUNK,storedBytes-at),part=chunk.subarray(0,size);
+                if(!readFully(fd,part,offset+at))return rollback();
+                const baseIdx=at/PAGE,count=size/PAGE;
+                for(let j=0;j<count;j++){
+                    const dst=pages[baseIdx+j]!*PAGE;
+                    if(clearCursor<clearEnd){
+                        const gapEnd=dst<clearEnd?dst:clearEnd;
+                        if(clearCursor<gapEnd)target.fill(0,clearCursor,gapEnd);
+                        clearCursor=dst+PAGE<clearEnd?dst+PAGE:clearEnd;
+                    }
+                    const page=part.subarray(j*PAGE,(j+1)*PAGE);
+                    if(dst>=had&&Buffer.compare(page,ZERO_PAGE)===0)continue;
+                    target.set(page,dst);
+                }
+            }
+            if(clearCursor<clearEnd)target.fill(0,clearCursor,clearEnd);
+            return true;
         }catch{return rollback();}
-        return true;
     } catch { return false; }
     finally { if(fd!==undefined)try{closeSync(fd);}catch{/* The cache is optional. */} }
 }
 
+function writeAll(fd:number,data:Uint8Array):void {
+    let offset=0;
+    while(offset<data.length)offset+=writeSync(fd,data,offset,data.length-offset);
+}
+
 export function writePathfindingSnapshot(file:string,key:string,payload:Uint8Array):void {
     if(payload.length<=0||payload.length%PAGE!==0)throw Error('Invalid pathfinding snapshot memory length');
-    const head=Buffer.from(JSON.stringify({format:2,key,bytes:payload.length,sha256:sha256(payload)}));
-    if(head.length>MAX_HEADER)throw Error('Pathfinding snapshot header too large');
+    const pages:number[]=[];
+    const digest=createHash('sha256');
+    for(let p=0,at=0;at<payload.length;p++,at+=PAGE){
+        const page=payload.subarray(at,at+PAGE);
+        if(Buffer.compare(page,ZERO_PAGE)!==0){
+            pages.push(p);
+            digest.update(page);
+        }
+    }
+    let head=Buffer.from(JSON.stringify({format:3,key,bytes:payload.length,pages,sha256:digest.digest('hex')}));
+    const useFormat3=head.length<=MAX_HEADER;
+    if(!useFormat3){
+        head=Buffer.from(JSON.stringify({format:2,key,bytes:payload.length,sha256:sha256(payload)}));
+        if(head.length>MAX_HEADER)throw Error('Pathfinding snapshot header too large');
+    }
     const len=Buffer.alloc(4);len.writeUInt32LE(head.length);
     mkdirSync(dirname(file),{recursive:true});
     const temporary=`${file}.${process.pid}.${randomUUID()}.tmp`;
     try{
         // Keep the previous completed file until persisted bytes have passed a
-        // streamed check. The payload is a view; no full-memory concat/copy is needed.
-        writeFileSync(temporary,len);appendFileSync(temporary,head);appendFileSync(temporary,payload);
+        // streamed check. Sparse format 3 writes contiguous non-zero runs without copying payload.
+        const fd=openSync(temporary,'w');
+        try{
+            writeAll(fd,len);
+            writeAll(fd,head);
+            if(useFormat3){
+                let runStart=-1,runEnd=-1;
+                for(let i=0;i<pages.length;i++){
+                    const p=pages[i]!;
+                    if(runStart<0){runStart=p;runEnd=p+1;}
+                    else if(p===runEnd){runEnd=p+1;}
+                    else{writeAll(fd,payload.subarray(runStart*PAGE,runEnd*PAGE));runStart=p;runEnd=p+1;}
+                }
+                if(runStart>=0)writeAll(fd,payload.subarray(runStart*PAGE,runEnd*PAGE));
+            }else{
+                writeAll(fd,payload);
+            }
+        }finally{closeSync(fd);}
         if(!verifyPathfindingSnapshotFile(temporary,key))throw Error('Pathfinding snapshot write verification failed');
         renameRetry(temporary,file);
     }catch(error){
