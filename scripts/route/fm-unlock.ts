@@ -46,27 +46,37 @@ async function takeAxe(s: Session) {
     await s.bot.closeBank();
 }
 
-// Chops normal logs until `want` are held. A felled tree stands as a stump a while; the other one takes over.
+// Chops normal logs until `want` are held. A felled tree stands as a stump a while; the next one takes over.
+// Each early log is a Woodcutting level, and the level-up dialog stops the chop: bot.chopTree then waited 30 s for a
+// log that never came, 361 of 631 ticks with the dialog open on each seed of hosted run 47599712177. The loop closes
+// the dialog in the tick it opens and clicks the tree again.
 async function chop(s: Session, want: number) {
     if (held(s, LOGS.normal.id) >= want) return;
     await walk(s, TREE_STAND, 'Draynor trees');
+    const trees = () => (s.sdk.getState()?.nearbyLocs ?? [])
+        .filter(l => /^tree$/i.test(l.name) && l.x <= TREE_MAX_X && (l as any).reachable !== false && l.optionsWithIndex.some(o => /chop/i.test(o.text)))
+        .sort((a, b) => a.distance - b.distance);
     let misses = 0;
     while (held(s, LOGS.normal.id) < want) {
         if (s.sdk.getInventory().length >= 28) throw Error(`pack full at ${held(s, LOGS.normal.id)} of ${want} logs`);
-        const tree = (s.sdk.getState()?.nearbyLocs ?? [])
-            .filter(l => /^tree$/i.test(l.name) && l.x <= TREE_MAX_X && (l as any).reachable !== false
-                && l.optionsWithIndex.some(o => /chop/i.test(o.text)))
-            .sort((a, b) => a.distance - b.distance)[0];
+        const dlg = s.sdk.getDialog();
+        if (dlg?.isOpen && !dlg.isWaiting) { await s.bot.dismissBlockingUI(); continue; }
+        const tree = trees()[0];
         if (!tree) {
-            if (!await waitUntil(s, () => (s.sdk.getState()?.nearbyLocs ?? []).some(l => /^tree$/i.test(l.name) && l.x <= TREE_MAX_X), { timeoutTicks: 60 })) {
-                throw Error('no normal tree west of the Draynor bank grew back in 60 ticks');
-            }
+            if (!await waitUntil(s, () => trees().length > 0, { timeoutTicks: 60 })) throw Error('no normal tree west of the Draynor bank grew back in 60 ticks');
             continue;
         }
-        const r = await s.bot.chopTree(tree);
-        console.log(`FM_UNLOCK_CHOP ${JSON.stringify({ tree: `${tree.x},${tree.z}`, ok: r.success, logs: held(s, LOGS.normal.id), want, message: r.success ? undefined : r.message })}`);
-        if (!r.success && ++misses >= 6) throw Error(`6 chops gave no log: ${r.message}`);
-        if (!r.success) await waitTicks(s, 1);
+        const op = tree.optionsWithIndex.find(o => /chop/i.test(o.text))!.opIndex;
+        const before = held(s, LOGS.normal.id);
+        const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op);
+        if (!sent.success) throw Error(`chop refused at ${tree.x},${tree.z}: ${sent.message}`);
+        const standing = () => (s.sdk.getState()?.nearbyLocs ?? []).some(l => l.x === tree.x && l.z === tree.z && l.id === tree.id);
+        await waitUntil(s, st => held(s, LOGS.normal.id) > before || !!st.dialog?.isOpen || !standing(), { timeoutTicks: 40 });
+        const got = held(s, LOGS.normal.id) > before;
+        console.log(`FM_UNLOCK_CHOP ${JSON.stringify({ tree: `${tree.x},${tree.z}`, got, logs: held(s, LOGS.normal.id), want, dialog: !!s.sdk.getDialog()?.isOpen })}`);
+        if (got || s.sdk.getDialog()?.isOpen) { misses = 0; continue; }
+        if (++misses >= 6) throw Error(`6 chops in a row gave no log, the last at ${tree.x},${tree.z}`);
+        await waitTicks(s, 1);
     }
 }
 
