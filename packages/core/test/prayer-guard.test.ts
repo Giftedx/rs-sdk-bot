@@ -1370,3 +1370,33 @@ test('adjacent Pickpocket clears pending immediately so Guard dog attack flicks 
     expect(guard.stats().holdsBy.interactNpc ?? 0).toBe(0);
     guard.stop();
 });
+
+test('dropped off-toggle during beforeInput or calm transition stays owned and turns off after state lag', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    const origExec = client.executeBotAction;
+    let dropNextToggle = false;
+    client.executeBotAction = (a: any) => {
+        if (dropNextToggle && a?.type === 'togglePrayer') { dropNextToggle = false; return { success: false }; }
+        return origExec.call(client, a);
+    };
+    w.npcs = [cow(32768 + 7)];
+    const guard = startPrayerGuard(s, { every: 3, calmTicks: 20 });
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(true);
+
+    // Threat ends and onTick updates threatNow=false; off-before-input fires on interactLoc,
+    // but the server drops that off-toggle. It must remain owned and turn off once state lag expires.
+    w.npcs = [];
+    advance(1);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    dropNextToggle = true;
+    client.executeBotAction({ type: 'interactLoc', locId: 1533, x: 3201, z: 3200, optionIndex: 1 });
+    expect(w.active[PROTECT.melee]).toBe(true);
+    advance(6);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    const drainedBefore = w.drains;
+    advance(30);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    expect(w.drains).toBe(drainedBefore);
+    guard.stop();
+});

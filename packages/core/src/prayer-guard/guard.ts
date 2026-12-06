@@ -170,7 +170,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (resume.length) { if (flickAt !== now) finish(now); return; }
         // The script's input takes `cost` of the tick's inputs; the guard has the rest, less what it sent in this tick.
         const room = TICK_INPUTS - cost - (sentAt === now ? sent : 0);
-        if (inputs > 0 || flickAt === now || room <= 0) return;
+        if (inputs > 0 || room <= 0) return;
         const healthyExpect = expect && now - expectAt >= STATE_LAG && expect.every(i => st?.prayers?.activePrayers?.[i]);
         // A flick of the last two ticks left these prayers on, and the state can show them late.
         const active = healthyExpect ? believedPrayers(st, intents, now) : (expect ?? believedPrayers(st, intents, now));
@@ -182,19 +182,19 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (drop.length) {
             why = 'off-before-input';
             let left: number[] = [...active];
-            for (const i of drop.slice(0, room)) { toggle(i); owned.delete(i); left = intendToggle(intents, left, i, now); }
+            for (const i of drop.slice(0, room)) { toggle(i); keep.delete(i); left = intendToggle(intents, left, i, now); }
             // With inputs to spare, the prayers that stay on go off and on after them: for one moment no prayer is
             // on, which clears the drain timer.
-            if (left.length && drop.length + 2 * left.length <= room && !regenOn(left)) {
+            if (flickAt !== now && left.length && drop.length + 2 * left.length <= room && !regenOn(left)) {
                 why = 'flick-after-off';
                 for (const i of left) toggle(i);
                 for (const i of left) toggle(i);
                 flickAt = now; stats.flicks++; stats.early++;
                 expect = left; expectAt = now;
-            } else if (expect) { expect = healthyExpect ? null : left; expectAt = now; }
+            } else if (expect) { expect = healthyExpect || !left.length ? null : left; expectAt = now; }
             return;
         }
-        if ((!expect || healthyExpect) && 2 * active.length <= room && now - flickAt >= (a.type === 'walkTo' ? every : 1) && !regenOn(active)) {
+        if (flickAt !== now && (!expect || healthyExpect) && 2 * active.length <= room && now - flickAt >= (a.type === 'walkTo' ? every : 1) && !regenOn(active)) {
             if (healthyExpect) expect = null;
             flickNow(active, now); stats.early++;
         }
@@ -362,8 +362,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // The state shows a prayer one tick after the server turned it on.
         if (active.length && !wasActive) flickAt = Math.max(flickAt, now - 1);
         wasActive = active.length > 0;
-        // Not during a flick: its second tick shows the guard's own prayers off.
-        if (!expect && !resume.length) for (const [i, at] of owned) if (!active.includes(i) && now - at > STATE_LAG) owned.delete(i);
+        // Not during a flick: delete from `owned` only once actual server state shows the prayer off with no in-flight intent.
+        if (!expect && !resume.length) for (const [i, at] of owned) if (!prayers.activePrayers[i] && !intents.has(i) && now - at > STATE_LAG) owned.delete(i);
 
         // The prayers the guard wants on in this tick.
         let wanted: number[] = [];
@@ -455,7 +455,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 flickAt = now;
                 if (order.length) { stats.flicks++; expect = order; expectAt = now; }
                 for (const i of new Set([...active, ...order])) intents.set(i, { on: order.includes(i), at: now });
-                for (const i of active) if (!order.includes(i)) owned.delete(i);
+                // Defer deleting deactivated prayers from `owned` until state confirms off (line 366) so a dropped off-toggle retries cleanly.
+                for (const i of active) if (!order.includes(i)) keep.delete(i);
                 for (const i of missing) owned.set(i, now);
                 if (missing.length) stats.protects++;
             } else {
@@ -470,7 +471,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 for (const i of sendStale) { toggle(i); predicted = intendToggle(intents, predicted, i, now); }
                 for (const i of sendMissing) { toggle(i); predicted = intendToggle(intents, predicted, i, now); }
                 if (!active.length && sendMissing.length) flickAt = now;
-                for (const i of active) if (!predicted.includes(i)) owned.delete(i);
+                for (const i of active) if (!predicted.includes(i)) keep.delete(i);
                 for (const i of sendMissing) owned.set(i, now);
                 if (sendMissing.length) stats.protects++;
             }
