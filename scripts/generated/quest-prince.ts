@@ -61,6 +61,12 @@ try {
             let n = q.npc(re);
             if (!n) { await q.walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]); n = q.npc(re); }
             if (!n) continue;
+            if (n.reachable === false && !jailDoorOpen() && (inJail(x(), z()) || inJail(home.x, home.z))) {
+                await jailDoor();
+                await clearGuards();
+                n = q.npc(re);
+                if (!n) continue;
+            }
             const usingItem = i === 0 && useItem !== undefined && q.has(useItem);
             const tr: any = usingItem ? await q.useOnNpc(useItem!, n) : await q.talkTo(n);
             if (tr && tr.success === false) console.log(`WARN talk ${label}: ${tr.reason ?? ''} ${tr.message ?? ''}`);

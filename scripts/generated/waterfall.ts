@@ -494,6 +494,13 @@ try {
     const mazeWalker: typeof walker = {
         ...walker,
         hunters: () => [],
+        danger: (level, tiles) => {
+            const pr = st()?.prayers;
+            if ((s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && (pr?.prayerPoints ?? 0) > 0) {
+                return { verdict: 'clear', start: false, summary: { zone: '', damage: 0, need: 0, needHeal: 0 } };
+            }
+            return walker.danger!(level, tiles);
+        },
         planAsync: undefined,
         plan: (level, from, to) => {
             pfMaze.initPathfinding();
