@@ -23,7 +23,9 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
-import { isRouteRun } from './hosted-route';
+import { ghRunWaits, isRouteRun, routeRunTitle, waitForRuns } from './hosted-route';
+
+export { routeRunTitle };
 import { diffSaves, fetchRun, formatDiff, gh, outcomeChanged, parseArtifactName, readSave, repo, ROOT, segmentModules, type SaveDiff, type SeedRun } from './route-runs';
 
 const git = (args: string[]) => {
@@ -341,10 +343,6 @@ export function compareRuns(baseRun: string, headRun: string, route?: string, ex
 
 type RunInfo = { id: number; status: string; conclusion: string | null; display_title: string };
 
-// The title ci.yml run-name gives a route chain run started with no route arguments and no bench_ref, as hosted-route.ts
-// starts it. A run with a bench_ref checks out other code than its commit, so its title must differ.
-export const routeRunTitle = (route: string, seeds: string) => `CI route=${route} seeds=${seeds} args= ref=`;
-
 type ArtifactInfo = { name: string; expired: boolean };
 
 // A base run to reuse: a plain run of `route` on exactly `seeds` at commit `sha` that passed or still runs. Every PR
@@ -367,6 +365,12 @@ export function pickBaseRun(runs: readonly RunInfo[], jobsOf: (id: number) => st
   return undefined;
 }
 
+// The head runs the branch and the base runs the base tip, so a branch without some base commits shows their changes
+// as its own (a master logout change read as a PR's tick change in all 9 routes).
+export function behindRefusal(behind: number, branch: string, base: string): string | null {
+  return behind > 0 ? `rebase ${branch} onto origin/${base} first: it lacks ${behind} commit(s) of ${base}, whose changes would show as its own` : null;
+}
+
 function findBaseRun(route: string, branch: string, sha: string, seeds: string): string | undefined {
   const slug = repo();
   const runs = (JSON.parse(gh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&head_sha=${sha}&per_page=50`])) as { workflow_runs: RunInfo[] }).workflow_runs;
@@ -382,14 +386,6 @@ function dispatch(route: string, ref: string, seeds: string): string {
   return m[1]!;
 }
 
-async function waitRuns(runs: string[]) {
-  const slug = repo();
-  for (;;) {
-    const open = runs.filter(run => (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${run}`])) as { status: string }).status !== 'completed');
-    if (!open.length) return;
-    await Bun.sleep(30_000);
-  }
-}
 
 if (import.meta.main) {
   const argv = process.argv.slice(2);
@@ -440,12 +436,14 @@ if (import.meta.main) {
   if (!routes.length) { console.log('no affected route to run'); process.exit(0); }
   git(['fetch', '-q', 'origin', baseBranch]);
   const baseSha = git(['rev-parse', `origin/${baseBranch}`]).trim();
+  const refusal = behindRefusal(Number(git(['rev-list', '--count', `HEAD..${baseSha}`]).trim()), branch, baseBranch);
+  if (refusal) throw new Error(refusal);
   const pairs = routes.map(r => {
     const reused = findBaseRun(r, baseBranch, baseSha, seeds);
     return { route: r, reused: !!reused, base: reused ?? dispatch(r, baseBranch, seeds), head: dispatch(r, branch, seeds) };
   });
   for (const p of pairs) console.log(`route-impact: ${p.route} base run ${p.base} (${baseBranch} ${baseSha.slice(0, 10)}${p.reused ? ', reused' : ''}), head run ${p.head} (${branch})`);
-  await waitRuns(pairs.flatMap(p => [p.base, p.head]));
+  await waitForRuns(pairs.flatMap(p => [p.base, p.head]), ghRunWaits(repo(), gh));
   let bad = false;
   for (const p of pairs) {
     const pair = compareRuns(p.base, p.head, p.route, seeds.split(',').map(Number));

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { formatSeeds, isRouteRun, parseRouteLog, readRouteLog, repoSlug } from './hosted-route';
+import { formatSeeds, isRouteRun, parseRouteLog, POLL_MS, readRouteLog, repoSlug, routeRunTitle, waitForRuns } from './hosted-route';
 
 describe('hosted route', () => {
   test('tells a route run from a CI run dispatched in the same seconds', () => {
@@ -40,5 +40,42 @@ describe('hosted route', () => {
     });
     expect(row.segments.map(s => [s.id, s.ticks])).toEqual([['hetty', 401]]);
     expect(row.result?.ticks).toBe(868);
+  });
+});
+
+describe('waitForRuns', () => {
+  test('one list call a round for every run; a run off the list page is asked for alone; finished runs are dropped', async () => {
+    const rounds = [
+      [{ id: 1, status: 'in_progress' }, { id: 2, status: 'completed' }],
+      [{ id: 1, status: 'completed' }],
+    ];
+    let lists = 0, ones: string[] = [], sleeps: number[] = [];
+    await waitForRuns(['1', '2', '3'], {
+      list: () => rounds[Math.min(lists++, rounds.length - 1)]!,
+      one: id => { ones.push(id); return { id: Number(id), status: ones.length > 1 ? 'completed' : 'queued' }; },
+      sleep: async ms => { sleeps.push(ms); },
+    });
+    expect(lists).toBe(2);
+    // Run 3 is on no list page: asked for in each round until it ends. Run 2 is never asked for alone.
+    expect(ones).toEqual(['3', '3']);
+    expect(sleeps).toEqual([POLL_MS]);
+  });
+
+  test('an exhausted rate limit waits for the reset; another error stops the wait', async () => {
+    let calls = 0; const sleeps: number[] = [];
+    await waitForRuns(['1'], {
+      list: () => { if (calls++ === 0) throw new Error('gh api repos: API rate limit exceeded for user ID 1 (HTTP 403)'); return [{ id: 1, status: 'completed' }]; },
+      one: () => { throw new Error('not asked'); },
+      sleep: async ms => { sleeps.push(ms); },
+      resetMs: () => 400_000,
+    });
+    expect(sleeps).toEqual([400_000]);
+    await expect(waitForRuns(['1'], { list: () => { throw new Error('HTTP 404'); }, one: () => ({ id: 1, status: 'x' }), sleep: async () => {} })).rejects.toThrow('HTTP 404');
+  });
+
+  test('the run title matches the ci.yml run-name for the arguments it starts with', () => {
+    const yml = require('node:fs').readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8') as string;
+    expect(yml.split('\n').find(l => l.startsWith('run-name:'))).toContain("format('CI route={0} seeds={1} args={2} ref={3}', inputs.route_chain, inputs.bench_seeds, inputs.route_args, inputs.bench_ref)");
+    expect(routeRunTitle('strict', '7,8', '--no-speculate')).toBe('CI route=strict seeds=7,8 args=--no-speculate ref=');
   });
 });
