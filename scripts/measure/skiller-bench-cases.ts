@@ -139,6 +139,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: 'extra:woodcut-steel-block5', timeoutMs: 1_800_000,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Magic: 59 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }], bank: [{ id: 536, count: 600 }] },
     }),
+    // Step 3b of the woodcutting worker: 20 buckets an earlier task left in the pack go to the Draynor bank before the
+    // chop, so one trip carries a full pack of willows, not 5.
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_BURY=0', 'WC_BANK_LOGS=25', 'CAP=1500'], {
+      key: 'extra:wc-bank-clutter', timeoutMs: 600_000, output: /^RESULT ok .*? ticks=(\d+)/m,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 30 },
+        inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, ...Array.from({ length: 20 }, () => ({ id: 1925, count: 1 }))] },
+      pass: s => ok(s) && /WC_PACK_BANKED \{"items":20,"left":0,/.test(s) && /LOG_BANK_RESULT banked=(?:2[5-9]|[3-9]\d) target=\d+ trips=1 /.test(s),
+    }),
     // The strict Ironman row (wc-3t-draynor): from Lumbridge with the starter bronze axe and 250 coins, no bones. The
     // worker takes the knife spawn, buys the steel axe at Bob's and cuts willows at Draynor to 99.
     // Attack 60 and Hitpoints 30 stand for the Fight Arena reward the row needs for its coins: at Hitpoints 10 the Draynor

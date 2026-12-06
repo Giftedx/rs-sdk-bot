@@ -267,6 +267,13 @@ const IRONMAN_BOARD_ORDER: Route = {
     // and pot are still in the starter pack and the account starts in Lumbridge, so the job needs no bank or return walk
     // (ironman-strict 01-cook, the same checkpoint mode from a new account).
     { ...COOK_SEGMENT, id: 'cooks-assistant' },
+    // Monkey Madness's ball of wool (the amulet's string) from Fred's sheep and the Lumbridge Castle wheel, right after
+    // the cook job, while the account is in Lumbridge: no shop or spawn sells one (the plan's cooks-assistant stage runs
+    // both). After vampire-slayer the walk out of the Draynor Manor basement was refused (route run 47658414276).
+    {
+      id: 'monkey-madness-wool', script: 'scripts/route/strict-wool.ts', args: ['1'],
+      pass: s => /^RESULT ok strict-wool/m.test(s), timeoutMs: 900_000, goal: 'One ball of wool for the Monkey Madness amulet',
+    },
     { ...FRESH_GHOST_SEGMENT, id: 'restless-ghost' },
     { ...strictSweep('doric'), id: 'dorics-quest', goal: "Doric's Quest complete with the clay, copper and iron gathered solo" },
     // Prayer 47 from The Restless Ghost for Protect from Melee in the falls dungeon; the pillars' air, earth and water
@@ -284,12 +291,6 @@ const IRONMAN_BOARD_ORDER: Route = {
       timeoutMs: 1_500_000, goal: 'Imp Catcher complete and Attack 99; the four beads from imps killed solo',
     },
     { ...strictSweep('vampire'), id: 'vampire-slayer', goal: 'Vampire Slayer complete: the garlic, hammer and beer gathered or bought solo' },
-    // Monkey Madness's ball of wool (the amulet's string) from Fred's sheep and the Lumbridge Castle wheel, while the
-    // account is in Lumbridge: no shop or spawn sells one. Its gold bar is the Waterfall reward in the bank.
-    {
-      id: 'monkey-madness-wool', script: 'scripts/route/strict-wool.ts', args: ['1'],
-      pass: s => /^RESULT ok strict-wool/m.test(s), timeoutMs: 900_000, goal: 'One ball of wool for the Monkey Madness amulet',
-    },
     SMITH_UNLOCK_SEGMENT,
     // The pie is baked from Wydin's flour and redberries, the palace kitchen's pie dish, sink and range; the two iron bars
     // are in the bank from smith-15-unlock.
