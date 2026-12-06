@@ -202,7 +202,8 @@ jobs:
         with:
           ref: ${{ inputs.bench_ref }}
           submodules: recursive
-      - uses: ./.github/actions/setup-practice
+      - id: setup
+        uses: ./.github/actions/setup-practice
       - name: Run the named bench cases
         timeout-minutes: 25
         run: |
@@ -251,6 +252,13 @@ jobs:
           BENCH_ARGS: ${{ inputs.bench_args }}
           BENCH_OUT: .practice/bench-cases/cases.json
           BENCH_SKIP_PLANNERS: '1'
+      - name: Save the walk lengths
+        if: ${{ !cancelled() && steps.setup.outputs.route-cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .practice/cache/route-legs-v3.sqlite*
+          key: ${{ steps.setup.outputs.route-cache-key }}-${{ github.run_id }}-${{ strategy.job-index }}
       - name: Retain the bench evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -300,9 +308,10 @@ jobs:
         with:
           ref: ${{ inputs.bench_ref }}
           submodules: recursive
-      - uses: ./.github/actions/setup-practice
+      - id: setup
+        uses: ./.github/actions/setup-practice
       - name: Restore the segment cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .practice/route-chain/cache
           key: route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-${{ github.run_id }}
@@ -329,6 +338,25 @@ jobs:
           ROUTE_ARGS: ${{ inputs.route_args }}
           SEED: ${{ matrix.seed }}
           BENCH_SKIP_PLANNERS: '1'
+      # The segments a failed chain ran stay valid (each stored variant writes its deps.json last).
+      - name: Save the segment cache
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .practice/route-chain/cache
+          key: route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-${{ github.run_id }}
+      # Without the saved walk lengths each segment plans its walks again: up to 15 s a walk, 92 s of a cold
+      # ironman-board-order chain, and a walk past its 45 s limit fails the segment. Each run saves the lengths it holds
+      # under a new key, and setup-practice restores the newest (its `<key>-` restore key); a run on master saves them
+      # for every branch. Only the lengths: the pathfinder snapshot and area labels keep their one fixed-key entry.
+      - name: Save the walk lengths
+        if: ${{ !cancelled() && steps.setup.outputs.route-cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .practice/cache/route-legs-v3.sqlite*
+          key: ${{ steps.setup.outputs.route-cache-key }}-${{ github.run_id }}-${{ strategy.job-index }}
       - name: Retain the route evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

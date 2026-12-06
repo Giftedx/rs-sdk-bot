@@ -168,6 +168,29 @@ test('ci.yml caches Bun/route/pack across setup-practice, measure, route-key-par
     expect(paritySection).toContain("bench: 'false'");
 });
 
+// setup-practice only restores the route caches, the newest `<key>-` entry first. A bench job that plans walks and
+// does not save the walk lengths leaves every later run to plan each walk again (up to 15 s a walk, and a walk past
+// its 45 s limit fails the segment). Each run saves only the small lengths file, under a new key; a fixed key keeps the
+// first save for good, and the 165 MB pathfinder snapshot and area labels stay out of the per-run entries.
+test('ci.yml: each bench job saves the walk lengths under a new key a run, also when the job fails', () => {
+    const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8');
+    const setupAction = readFileSync(resolve(import.meta.dir, '../.github/actions/setup-practice/action.yml'), 'utf8');
+    expect(setupAction).toContain('${{ steps.route-key.outputs.key }}-');
+    for (const job of ['bench-cases', 'route-chain']) {
+        const section = new RegExp(`\\n  ${job}:[\\s\\S]*?(?=\\n  \\w[\\w-]*:)`).exec(yml)?.[0] ?? '';
+        expect(section).toMatch(/- id: setup\s+uses: \.\/\.github\/actions\/setup-practice/);
+        const save = /- name: Save the walk lengths[\s\S]*?path: (.*)\s+key: (.*)/.exec(section);
+        expect(save?.[0]).toContain("${{ !cancelled() && steps.setup.outputs.route-cache-hit != 'true' }}");
+        expect(save?.[0]).toContain('actions/cache/save@');
+        expect(save?.[1]?.trim()).toBe('.practice/cache/route-legs-v3.sqlite*');
+        expect(save?.[2]?.trim()).toBe('${{ steps.setup.outputs.route-cache-key }}-${{ github.run_id }}-${{ strategy.job-index }}');
+    }
+    // A chain that fails at segment k keeps segments 0..k-1 (actions/cache saves only after a successful job).
+    const chain = /\n  route-chain:[\s\S]*?(?=\n  \w[\w-]*:)/.exec(yml)?.[0] ?? '';
+    expect(chain).toMatch(/- name: Restore the segment cache\s+uses: actions\/cache\/restore@/);
+    expect(chain).toMatch(/- name: Save the segment cache\s+if: \$\{\{ !cancelled\(\) \}\}[\s\S]*?uses: actions\/cache\/save@/);
+});
+
 test('mergeHostedBenchArgs rejects conflicting --batch/--seed-jobs between CLI and --args', () => {
     expect(mergeHostedBenchArgs('--profile', {batch: '2'}, 4, 1)).toBe('--profile --batch 2');
     expect(() => mergeHostedBenchArgs('--batch 3', {batch: '2'}, 4, 1)).toThrow(/conflicting --batch/);
