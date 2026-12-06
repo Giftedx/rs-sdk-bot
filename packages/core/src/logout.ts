@@ -47,7 +47,17 @@ export async function logout(
     let onEnd: (() => void) | undefined;
     void s.ended.then(e => { ended = e.reason; onEnd?.(); });
     const waitNext = (waitMs: number): Promise<void> => {
-        if (!tickMode) return Promise.race([s.ended.then(() => undefined), Bun.sleep(waitMs)]);
+        if (!tickMode) {
+            if (ended !== null) return Promise.resolve();
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const timeout = new Promise<void>(resolve => {
+                timer = setTimeout(resolve, waitMs);
+                timer.unref?.();
+            });
+            return Promise.race([s.ended.then(() => undefined), timeout]).finally(() => {
+                if (timer !== undefined) clearTimeout(timer);
+            });
+        }
         if (ended !== null) return Promise.resolve();
         return new Promise<void>(resolve => {
             let settled = false;

@@ -118,7 +118,14 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
             const r = records.get(s); if (!r) return;
             records.delete(s);
             r.end(typeof s.tick === 'function' ? s.tick() : 0, 'settled');
-            return Promise.race([r.flushed, Bun.sleep(RECORD_FLUSH_MS)]);
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const timeout = new Promise<void>(resolve => {
+                timer = setTimeout(resolve, RECORD_FLUSH_MS);
+                timer.unref?.();
+            });
+            return Promise.race([r.flushed, timeout]).finally(() => {
+                if (timer !== undefined) clearTimeout(timer);
+            });
         }));
         if (!await prior) ok = false;
         let finalDetail: string;
