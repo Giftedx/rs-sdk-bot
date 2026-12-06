@@ -32,6 +32,10 @@ const CAMP_AT = /^(\d+),(\d+)$/.exec(process.env.STRICT_IMP_CAMP ?? '');
 // East of x 3268 is Al Kharid (the gate costs 10 coins; a strict account starts with none).
 const AL_KHARID_X = 3268;
 const SEE = 20;
+// STRICT_IMP_ATTACK=<level>: the kills go on past the fourth bead until Attack reaches the level. The imp kills give
+// 11.7-15.2 Attack XP a tick (hosted run 47522800480); from 973,575 after Fight Arena, Attack 99 is 24,883 XP away,
+// and seed 8 had its beads after 31 kills, 1,283 XP short. The Attack board stamps the level-up's tick.
+const ATTACK_TARGET = Number(process.env.STRICT_IMP_ATTACK ?? 0);
 
 if (import.meta.main) {
     const [account] = process.argv.slice(2);
@@ -68,7 +72,8 @@ if (import.meta.main) {
         let kills = 0, fights = 0, walks = 0, stop = 0;
         const lyingBead = () => (st()?.groundItems ?? []).filter((i: any) => need().includes(i.id) && i.distance <= 12).sort((a: any, b: any) => a.distance - b.distance)[0];
         const freeImp = () => (st()?.nearbyNpcs ?? []).filter((n: any) => n.id === IMP && !n.inCombat && n.distance <= SEE).sort((a: any, b: any) => a.distance - b.distance)[0];
-        while (need().length && s.tick() - t0 < cap) {
+        const attackLeft = () => (s.sdk.getSkill('Attack')?.baseLevel ?? ATTACK_TARGET) < ATTACK_TARGET;
+        while ((need().length || attackLeft()) && s.tick() - t0 < cap) {
             const bead = lyingBead();
             if (bead) {
                 const was = need().length;

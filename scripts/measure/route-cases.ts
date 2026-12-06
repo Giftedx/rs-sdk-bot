@@ -237,11 +237,12 @@ const IRONMAN_BOARD_ORDER: Route = {
     { ...strictSweep('arena'), id: 'fight-arena', goal: 'Fight Arena complete in melee under Protect from Melee: Thieving 57 for the knights' },
     // The beads come from the camp of three imps south-west of Falador, each killed in one hit at Strength 83 (a
     // non-lethal hit teleports an imp, npc/scripts/imp.rs2:10-12); the quest sweep then hands them to Wizard Mizgog.
+    // The kills go on to Attack 99 when the beads come first, so the Attack board stamps inside this segment.
     {
       id: 'imp-catcher', script: 'scripts/chain.ts',
-      args: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=3012,3310', `scripts/aio-quester.ts sweep imp ${STRICT_SWEEP_ENV.join(' ')}`],
-      pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
-      timeoutMs: 1_500_000, goal: 'Imp Catcher complete; the four beads from imps killed solo',
+      args: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=3012,3310 STRICT_IMP_ATTACK=99', `scripts/aio-quester.ts sweep imp ${STRICT_SWEEP_ENV.join(' ')}`],
+      pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1 .*Attack=99\(/.test(s),
+      timeoutMs: 1_500_000, goal: 'Imp Catcher complete and Attack 99; the four beads from imps killed solo',
     },
     { ...strictSweep('vampire'), id: 'vampire-slayer', goal: 'Vampire Slayer complete: the garlic, hammer and beer gathered or bought solo' },
     // Cooking 30 for the redberry pie of The Knight's Sword (a pie needs Cooking 10 to fill, pies.rs2). The bucket and
