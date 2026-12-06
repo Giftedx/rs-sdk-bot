@@ -5,13 +5,14 @@
 // A cap only goes down: make the file faster or split it. Never raise a cap to pass.
 //
 // Usage: bun tools/test-budget.ts <junit dir> [--os linux|windows]
-//          check the test times of one CI test part (TEST_SHARDS_JUNIT, tools/test-shards.ts); exit 1 on a file over
+//          check the test times of one CI test part (TEST_SHARDS_JUNIT, tools/test-shards.ts); a file over its cap runs
+//          once more alone (confirmOver), and exit 1 when it is over in both runs
 //        bun tools/test-budget.ts --write <artifacts dir> <artifacts dir> <artifacts dir> [...]
 //          lower the caps from the downloaded test-times-<OS>-<part> artifacts of at least 3 CI runs (gh run download
 //          <id> --pattern 'test-times-*' --dir <dir>): a file's time is its slowest of those runs, since one run's time
 //          swings with the runner and the caches. A cap never goes up, and a file inside the default loses its entry
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { readTimes } from './test-times';
 
 export const DEFAULT_S = 12;
@@ -35,6 +36,21 @@ export function overBudget(times: Readonly<Record<string, number>>, os: Os, budg
   return Object.entries(times).map(([file, s]) => ({ file, s, cap: capOf(budget, file, os) })).filter(o => o.s > o.cap).sort((a, b) => b.s - a.s);
 }
 
+// The files of `over` that are over their cap again when they run once more alone, each with the lower of its two
+// times. One run's time swings with the runner and with the files that run beside it: in 10 CI runs one Windows file
+// took 2.6 to 24.3 s. A slow file is slow in both runs. `rerun` gives the time of the second run, or null when that
+// run failed (the test step reports the failure): then the first time counts.
+export function confirmOver(over: readonly Over[], rerun: (file: string) => number | null): Over[] {
+  return over.map(o => { const s = rerun(o.file); return s === null ? o : { ...o, s: Math.min(o.s, s) }; }).filter(o => o.s > o.cap);
+}
+
+// One `bun test` process for the file alone: its whole wall time, as tools/test-times.ts counts a Windows file.
+function rerunAlone(file: string): number | null {
+  const t0 = performance.now();
+  const r = Bun.spawnSync(['bun', 'test', '--timeout', '20000', `./${file}`], { cwd: resolve(import.meta.dir, '..'), stdout: 'ignore', stderr: 'ignore', windowsHide: true });
+  return r.exitCode === 0 ? (performance.now() - t0) / 1000 : null;
+}
+
 // New caps from measured times per OS: ceil(MARGIN x time), never above the old cap (DEFAULT_S for a file with no
 // entry, so a file that got slow is never given one), and no entry for a file that fits in DEFAULT_S.
 export function lowerCaps(old: Budget, measured: Readonly<Record<Os, Readonly<Record<string, number>>>>): Budget {
@@ -55,7 +71,7 @@ export const readBudget = (path = BUDGET_FILE): Budget => existsSync(path) ? JSO
 
 export function formatOver(over: readonly Over[], os: Os): string {
   if (!over.length) return `test-budget: every file is inside its ${os} budget`;
-  return [`test-budget: ${over.length} file(s) ran longer than the ${os} budget (tools/test-budget.json, default ${DEFAULT_S} s).`,
+  return [`test-budget: ${over.length} file(s) ran longer than the ${os} budget (tools/test-budget.json, default ${DEFAULT_S} s) in the part and alone.`,
     ...over.map(o => `  ${o.file}: ${o.s.toFixed(1)} s, cap ${o.cap} s`),
     'Make the file faster (cut waits, share fixtures, mock the slow path) or split it. Do not raise a cap.'].join('\n');
 }
@@ -89,7 +105,9 @@ if (import.meta.main) {
   if (!dir) throw new Error('usage: bun tools/test-budget.ts <junit dir> [--os linux|windows]');
   const times = readTimes(dir);
   if (!Object.keys(times).length) { console.log(`test-budget: no test times under ${dir}: the check would pass with nothing checked`); process.exit(1); }
-  const over = overBudget(times, os, readBudget());
+  const first = overBudget(times, os, readBudget()), second = new Map<string, number | null>();
+  const over = confirmOver(first, file => { const s = rerunAlone(file); second.set(file, s); return s; });
+  for (const o of first) console.log(`test-budget: ${o.file}: ${o.s.toFixed(1)} s in the part, ${second.get(o.file)?.toFixed(1) ?? 'failed'} s alone, cap ${o.cap} s`);
   console.log(formatOver(over, os));
   process.exit(over.length ? 1 : 0);
 }
