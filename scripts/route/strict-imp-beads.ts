@@ -32,6 +32,9 @@ const CAMP_AT = /^(\d+),(\d+)$/.exec(process.env.STRICT_IMP_CAMP ?? '');
 // East of x 3268 is Al Kharid (the gate costs 10 coins; a strict account starts with none).
 const AL_KHARID_X = 3268;
 const SEE = 20;
+// STRICT_IMP_ATTACK=<level>: the kills go on past the fourth bead until Attack reaches the level, so the Attack board
+// stamps its level-up here and not at a later fight.
+const ATTACK_TARGET = Number(process.env.STRICT_IMP_ATTACK ?? 0);
 
 if (import.meta.main) {
     const [account] = process.argv.slice(2);
@@ -68,7 +71,8 @@ if (import.meta.main) {
         let kills = 0, fights = 0, walks = 0, stop = 0;
         const lyingBead = () => (st()?.groundItems ?? []).filter((i: any) => need().includes(i.id) && i.distance <= 12).sort((a: any, b: any) => a.distance - b.distance)[0];
         const freeImp = () => (st()?.nearbyNpcs ?? []).filter((n: any) => n.id === IMP && !n.inCombat && n.distance <= SEE).sort((a: any, b: any) => a.distance - b.distance)[0];
-        while (need().length && s.tick() - t0 < cap) {
+        const attackLeft = () => (s.sdk.getSkill('Attack')?.baseLevel ?? ATTACK_TARGET) < ATTACK_TARGET;
+        while ((need().length || attackLeft()) && s.tick() - t0 < cap) {
             const bead = lyingBead();
             if (bead) {
                 const was = need().length;
@@ -106,7 +110,8 @@ if (import.meta.main) {
         }
         const have = BEADS.map(held);
         const skills = COMBAT.map((k, i) => `${k}=${s.sdk.getSkill(k)?.baseLevel ?? '?'}(+${Math.round((s.sdk.getSkill(k)?.experience ?? 0) - xp0[i]!)}xp)`).join(',');
-        const ok = have.every(n => n >= 1);
+        // A cap that ends the kills short of STRICT_IMP_ATTACK fails the step, so the runner stops before the hand-in.
+        const ok = have.every(n => n >= 1) && !attackLeft();
         await finish([s], ok, `strict-imp-beads ticks=${s.tick() - t0} beads=${have.join('/')} kills=${kills} fights=${fights} walks=${walks} ${skills}`);
     } catch (e) { await finish([s], false, `strict-imp-beads ${String(e)}`); }
 }

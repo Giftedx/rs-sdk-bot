@@ -235,7 +235,7 @@ export const THIEVE_KNIGHTS_SEGMENT: RouteSegment = {
 // 31, 58 and 32). The route ends in Elvarg's lair, which no worker leaves yet. The quests run where
 // their strict proofs ran (research/quest-strict.md). Each segment id is the planner row id,
 // except monkey-madness-wool, dragon-slayer-nails and dragon-slayer-food, the setups of the monkey-madness and
-// dragon-slayer rows.
+// dragon-slayer rows, and lair-exit-probe, the stand-in for the first row after dragon-slayer.
 // Its sweeps buy nothing from the empty shelves above.
 const IRONMAN_BOARD_ORDER: Route = {
   name: 'ironman-board-order',
@@ -252,11 +252,12 @@ const IRONMAN_BOARD_ORDER: Route = {
     { ...strictSweep('arena'), id: 'fight-arena', goal: 'Fight Arena complete in melee under Protect from Melee: Thieving 57 for the knights' },
     // The beads come from the camp of three imps south-west of Falador, each killed in one hit at Strength 83 (a
     // non-lethal hit teleports an imp, npc/scripts/imp.rs2:10-12); the quest sweep then hands them to Wizard Mizgog.
+    // The kills go on to Attack 99 when the beads come first, so the Attack board stamps inside this segment.
     {
       id: 'imp-catcher', script: 'scripts/chain.ts',
-      args: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=3012,3310', `scripts/aio-quester.ts sweep imp ${STRICT_SWEEP_ENV.join(' ')}`],
-      pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
-      timeoutMs: 1_500_000, goal: 'Imp Catcher complete; the four beads from imps killed solo',
+      args: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=3012,3310 STRICT_IMP_ATTACK=99', `scripts/aio-quester.ts sweep imp ${STRICT_SWEEP_ENV.join(' ')}`],
+      pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1 .*Attack=99\(/.test(s),
+      timeoutMs: 1_500_000, goal: 'Imp Catcher complete and Attack 99; the four beads from imps killed solo',
     },
     { ...strictSweep('vampire'), id: 'vampire-slayer', goal: 'Vampire Slayer complete: the garlic, hammer and beer gathered or bought solo' },
     // Cooking 30 for the redberry pie of The Knight's Sword (a pie needs Cooking 10 to fill, pies.rs2). The bucket and
@@ -332,7 +333,21 @@ const IRONMAN_BOARD_ORDER: Route = {
       id: 'dragon-slayer-food', script: 'scripts/route/stall-cakes.ts', args: ['6'],
       pass: s => /^RESULT ok stall-cakes/m.test(s), timeoutMs: 1_200_000, goal: 'Six cakes for the Elvarg fight',
     },
-    { ...strictSweep('dragon', 2_400_000), id: 'dragon-slayer', goal: 'Dragon Slayer complete solo: rune platebody and Strength and Defence' },
+    // The quest script leaves Elvarg's lair through the secret wall and up the volcano rope to Karamja
+    // (quest-dragon.ts leaveLair): Crandor has no boat back, and the fight leaves no food.
+    {
+      ...strictSweep('dragon', 2_400_000), id: 'dragon-slayer', goal: 'Dragon Slayer complete solo: rune platebody and Strength and Defence; out of Crandor',
+      checkSaves: (_before, after) => {
+        const p = after.position;
+        if (p.z >= 6400) throw Error(`dragon-slayer ended underground at ${p.x},${p.z},${p.level}`);
+      },
+    },
+    // No plan row after dragon-slayer has a segment yet (dig-site is plan row 33). Until one does, this walk to the
+    // Draynor bank starts from the dragon-slayer end, as any later row must.
+    {
+      id: 'lair-exit-probe', script: 'scripts/aio-logistics.ts', args: ['walk-to', '3092', '3243', '0'],
+      pass: s => /^RESULT ok/m.test(s), timeoutMs: 900_000, goal: 'The account walks from the dragon-slayer end to the Draynor bank',
+    },
   ],
 };
 

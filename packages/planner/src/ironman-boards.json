@@ -149,12 +149,11 @@
       "place": "falador",
       "qp": 1,
       "minLevel": { "attack": 83, "strength": 83 },
-      "xp": { "magic": 21875, "attack": 20000, "hitpoints": 6590 },
-      "lump": true,
+      "xp": { "magic": 21875, "attack": 28000, "hitpoints": 7780 },
       "ticks": { "floor": 1857, "realistic": 3829 },
       "evidence": "MEASURED",
       "strict": { "segment": "ironman-board-order 06-imp-catcher", "run": "47522800480", "ticks": [3826, 1857, 3829] },
-      "source": "ironman-board-order 06-imp-catcher hosted lockstep run 47522800480 (3826/1857/3829t, seeds 7/8/9) from a new account in plan order: the four beads from the imp camp at 3012,3310 (29, 26 and 91 kills: the drops are random), then the boats east. Earlier price: extra:ironman-imp-str83 hosted run 47191358790 (seeds 7/8/9: beads 3,533/1,058/1,303t in 66/27/28 kills + hand-in 208/214/209t) at Attack 83 and Strength 83, Waterfall's reward. A non-lethal hit teleports an imp one time in ten (npc/scripts/imp.rs2:10-12), so at Strength 1 the same quest took 21,658/13,588/9,522t (strict chain ironman-board-order 02-imp, run 47184380896). Measured reject: the 7-spawn camp south of the Fight Arena (STRICT_IMP_CAMP=2606,3126, strict run 47510138257) took 8,870/1,647/2,487t for the beads alone (174/63/94 kills, imps behind the Khazard doors), and the hand-in walk east failed on all 3 seeds at the Big Wolf danger check. Attack and Hitpoints XP are the lowest seed's."
+      "source": "ironman-board-order 06-imp-catcher hosted lockstep run 47522800480 (3826/1857/3829t, seeds 7/8/9) from a new account in plan order: the four beads from the imp camp at 3012,3310 (74, 31 and 55 kills: the drops are random), then the boats east. The kills give Attack XP all through the step (55,000/23,600/42,600 in 3,622/1,626/3,627 worker ticks: 15.2/14.5/11.7 a tick), so the row is not a lump: Attack 99 comes 24,883 XP into the step (973,575 after Fight Arena on all 3 seeds), inside it at seeds 7 and 9. 28,000 Attack XP is 15.1 a tick over the floor ticks, the best measured rate, and 7.3 a tick over the realistic ticks. STRICT_IMP_ATTACK=99 keeps the kills going to Attack 99 when the beads come first (seed 8 ended 1,283 XP short). Hitpoints XP is the lowest seed's. Earlier price: extra:ironman-imp-str83 hosted run 47191358790 (seeds 7/8/9: beads 3,533/1,058/1,303t in 66/27/28 kills + hand-in 208/214/209t) at Attack 83 and Strength 83, Waterfall's reward. A non-lethal hit teleports an imp one time in ten (npc/scripts/imp.rs2:10-12), so at Strength 1 the same quest took 21,658/13,588/9,522t (strict chain ironman-board-order 02-imp, run 47184380896). Measured reject: the 7-spawn camp south of the Fight Arena (STRICT_IMP_CAMP=2606,3126, strict run 47510138257) took 8,870/1,647/2,487t for the beads alone (174/63/94 kills, imps behind the Khazard doors), and the hand-in walk east failed on all 3 seeds at the Big Wolf danger check. Attack and Hitpoints XP are the lowest seed's."
     },
     {
       "id": "plague-city",
@@ -191,13 +190,13 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 2,
-      "xp": { "attack": 304375, "thieving": 54375 },
+      "xp": { "attack": 326275, "hitpoints": 7237, "thieving": 54375 },
       "lump": true,
       "minLevel": { "prayer": 43, "attack": 83, "strength": 83 },
       "ticks": { "floor": 796, "realistic": 960 },
       "evidence": "MEASURED",
       "strict": { "segment": "ironman-board-order 05-fight-arena", "run": "47522800480", "ticks": [796, 864, 960] },
-      "source": "ironman-board-order 05-fight-arena hosted lockstep run 47522800480 (796/864/960t, seeds 7/8/9) from a new account in plan order: the 5-coin Khali brew from the 10 coins left after the boats. Earlier price: extra:ironman-arena-melee hosted runs 47447924508 and 47454391820 (aio-quester sweep arena from the Ardougne south bank at the gates' lowest state: Attack 83, Strength 83, Prayer 47, Hitpoints 10, Magic 1, the starter bronze sword worn, 60 coins, no runes, no prayer potions, no food): quest 628/754/667 ticks at seeds 7, 8, 9 in both. The ogre, scorpion and Bouncer in melee under Protect from Melee: 256-372 fight ticks, 0 prayer potions, prayer 47 to 36-40, no damage taken. At Attack 95 and Hitpoints 30 the same sweep took 628/621/550 (runs 47445321395, 47446776800)",
+      "source": "ironman-board-order 05-fight-arena hosted lockstep run 47522800480 (796/864/960t, seeds 7/8/9) from a new account in plan order: the 5-coin Khali brew from the 10 coins left after the boats. Attack and Hitpoints XP are the lowest seed's: the 304,375 quest reward and the melee kills (326,275/326,475/326,375 Attack). Earlier price: extra:ironman-arena-melee hosted runs 47447924508 and 47454391820 (aio-quester sweep arena from the Ardougne south bank at the gates' lowest state: Attack 83, Strength 83, Prayer 47, Hitpoints 10, Magic 1, the starter bronze sword worn, 60 coins, no runes, no prayer potions, no food): quest 628/754/667 ticks at seeds 7, 8, 9 in both. The ogre, scorpion and Bouncer in melee under Protect from Melee: 256-372 fight ticks, 0 prayer potions, prayer 47 to 36-40, no damage taken. At Attack 95 and Hitpoints 30 the same sweep took 628/621/550 (runs 47445321395, 47446776800)",
       "coins": { "cost": 5, "gain": 1000, "source": "server quest scripts inv_add(inv, coins, N): quest_arena 1,000 (quest_arena.rs2:269). Cost: the Khali brew, 5 coins (khazard_barman.rs2:31-37); the fights are melee, so no runes" }
     },
     {
@@ -207,13 +206,13 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 2,
-      "xp": { "attack": 286250 },
+      "xp": { "attack": 303450, "hitpoints": 5690 },
       "lump": true,
       "minLevel": { "prayer": 43, "attack": 83, "strength": 83 },
       "ticks": { "floor": 1222, "realistic": 1307 },
       "evidence": "MEASURED",
       "strict": { "segment": "ironman-board-order 04-tree-gnome-village", "run": "47522800480", "ticks": [1254, 1307, 1222] },
-      "source": "ironman-board-order 04-tree-gnome-village hosted lockstep run 47522800480 (1254/1307/1222t, seeds 7/8/9) from a new account in plan order. Earlier price: extra:ironman-tree-melee hosted runs 47447924508 and 47454391820 (aio-quester sweep tree from the Ardougne south bank at the gates' lowest state: Attack 83, Strength 83, Prayer 47, Hitpoints 10, Magic 1, the starter bronze sword worn, own logs, 60 coins, no runes, no prayer potions, no food): quest 628/705/653 and 628/704/651 ticks at seeds 7, 8, 9. The Khazard warlord in melee under Protect from Melee: 51-64 attack clicks, 0 prayer potions, prayer 47 to 42-43, no damage taken. At Attack 88 and Hitpoints 30 it took 628/705/647 (runs 47445321395, 47446776800). Measured reject: 3 of the 6 logs chopped with the banked bronze axe beside the 3 log spawns, in place of the 76-tick respawn wait, took 1353/1334/1345t (run 47535012406): the chops at Woodcutting 1 cost as much as the wait"
+      "source": "ironman-board-order 04-tree-gnome-village hosted lockstep run 47522800480 (1254/1307/1222t, seeds 7/8/9) from a new account in plan order. Attack and Hitpoints XP are the lowest seed's: the 286,250 quest reward and the melee kills (303,550/303,550/303,450 Attack). Earlier price: extra:ironman-tree-melee hosted runs 47447924508 and 47454391820 (aio-quester sweep tree from the Ardougne south bank at the gates' lowest state: Attack 83, Strength 83, Prayer 47, Hitpoints 10, Magic 1, the starter bronze sword worn, own logs, 60 coins, no runes, no prayer potions, no food): quest 628/705/653 and 628/704/651 ticks at seeds 7, 8, 9. The Khazard warlord in melee under Protect from Melee: 51-64 attack clicks, 0 prayer potions, prayer 47 to 42-43, no damage taken. At Attack 88 and Hitpoints 30 it took 628/705/647 (runs 47445321395, 47446776800). Measured reject: 3 of the 6 logs chopped with the banked bronze axe beside the 3 log spawns, in place of the 76-tick respawn wait, took 1353/1334/1345t (run 47535012406): the chops at Woodcutting 1 cost as much as the wait"
     },
     {
       "id": "qp-early-xp",
