@@ -219,8 +219,8 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
     const banked = activities.find(a => a.id === 'fletch-banked-willows')!;
     expect(willow.requires).toContain('fletch-banked-willows');
     expect(banked.spare).toMatchObject({ from: 'wc-3t-draynor', reserve: { id: 'fm-willows' } });
-    // fm-willows burns those logs on the Draynor lines; its rate counts the bank trips (extra:firemaking-willows-banked).
-    expect(activities.find(a => a.id === 'fm-willows')).toMatchObject({ place: 'draynor', train: { xpPerTick: { floor: 492.9, realistic: 492.9, evidence: 'MEASURED' } } });
+    // fm-willows burns those logs on the Draynor lines; its rate counts the bank trips (ironman-board-order 21-fm-willows).
+    expect(activities.find(a => a.id === 'fm-willows')).toMatchObject({ place: 'draynor', train: { xpPerTick: { floor: 438.7, realistic: 417.6, evidence: 'MEASURED' } } });
     for (const r of [guide, optimizedFrozen('realistic')]) {
         const wc = r.order.find(s => s.id === 'wc-3t-draynor')!, fm = r.order.find(s => s.id === 'fm-willows')!;
         const bankedStep = r.order.find(s => s.id === 'fletch-banked-willows')!;
@@ -235,7 +235,7 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
         expect(bankedStep.xpGained.fletching).toBe(logs * 2075);
         expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.57));
         // wc-3t-draynor banks the logs fm-willows keeps and the spare ones.
-        const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 173);
+        const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 162.3);
         expect(wc.workTicks).toBe(chopTicks + Math.ceil((logs + Math.min(made, kept)) * 0.887));
         expect(bankedStep.end).toBeLessThanOrEqual(r.order.find(s => s.id === 'fletch-willow')!.start);
     }
@@ -341,8 +341,9 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(byId.get('rc-fire-yanille')?.train?.xpPerTick).toMatchObject({ floor: 19.8, realistic: 19.4, evidence: 'MEASURED' });
     // Zoo iron with the knife reset, Mining 64-99 (research/aio-bench.md).
     expect(byId.get('mine-zoo-iron')?.train?.xpPerTick).toMatchObject({ floor: 276, realistic: 275.5, evidence: 'MEASURED' });
-    // Steel axe, from Lumbridge to Woodcutting 99 at Draynor: 998,458 XP over 5,427 (best) and 5,764 (slowest) ticks.
-    expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 184, realistic: 173, evidence: 'MEASURED' });
+    // Steel axe, Woodcutting to 99 at Draynor in the strict route, every log banked: 989,500 XP over 5,648 (best) and
+    // 6,097 (slowest) ticks, less the walk in and the bank trips that keepTicks prices.
+    expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 175.2, realistic: 162.3, evidence: 'MEASURED' });
     // Banked fly fishing (310; cook-catherby cooks the catch, so the 374.5 drop rate cannot apply) plus one chicken
     // feather a catch: 562-566 catches for 822,421 XP, feathers at 460 t / 310 (best seed) and 1,556 t / 915 (seeds 7-9).
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 235.86, realistic: 227.47, evidence: 'MEASURED' });
@@ -402,14 +403,18 @@ test('strict Magic and Smithing rows buy no runes: other bot farms empty the run
 test('strict proofs: only steps a strict route chain ran from a new account count as strict', () => {
     const activities = loadIronmanActivities();
     const strict = activities.filter(a => a.strict).map(a => a.id).sort();
-    expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'dragon-slayer', 'fight-arena', 'fletch-10-unlock', 'grand-tree', 'holy-grail', 'imp-catcher',
-        'knights-sword', 'merlins-crystal', 'monkey-madness', 'qp-free-early', 'restless-ghost', 'sheep-shearer', 'smith-15-unlock', 'thieve-knights',
-        'tourist-trap', 'tree-gnome-village', 'vampire-slayer', 'waterfall', 'witchs-house', 'witchs-potion']);
+    expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'dragon-slayer', 'druidic-ritual', 'fight-arena', 'fletch-10-unlock', 'fm-30-unlock', 'fm-willows',
+        'grand-tree', 'holy-grail', 'imp-catcher', 'knights-sword', 'merlins-crystal', 'monkey-madness', 'qp-free-early', 'restless-ghost', 'sheep-shearer',
+        'smith-15-unlock', 'thieve-knights', 'tourist-trap', 'tree-gnome-village', 'vampire-slayer', 'waterfall', 'wc-3t-draynor', 'witchs-house', 'witchs-potion']);
     for (const a of activities.filter(x => x.strict)) {
         // The realistic row and the segment's walk in (charged as travel) are never faster than the slowest strict seed.
-        // A train row from level 1: its setup ticks and the XP of its target level at its realistic rate.
+        // A train row from level 1: its setup ticks, the XP of its target level at its realistic rate, and the bank
+        // trips (keepTicks) of each unit it makes for a spare row.
+        const made = (unitXp: number) => xpForLevel(a.train!.toLevel) / unitXp;
+        const keep = activities.filter(u => u.spare?.from === a.id)
+            .reduce((n, u) => n + Math.ceil(made(u.spare!.unitXp) * u.spare!.keepTicks.realistic), 0);
         const realistic = a.ticks?.realistic
-            ?? a.setupTicks!.realistic + xpForLevel(a.train!.toLevel) / a.train!.xpPerTick.realistic;
+            ?? (a.setupTicks?.realistic ?? 0) + xpForLevel(a.train!.toLevel) / a.train!.xpPerTick.realistic + keep;
         expect(realistic + (a.strict!.travel ?? 0)).toBeGreaterThanOrEqual(Math.max(...a.strict!.ticks));
     }
     expect(() => validateIronmanActivities([{ ...activities.find(a => a.id === 'thieve-knights')!, strict: { segment: 'r 01-x', run: '1', ticks: [9, 9, 9], travel: 9 } }]))

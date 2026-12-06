@@ -18,6 +18,7 @@ import {
     bridgeStagingWaypoints,
     canPickJailDoor,
     planTempleEscape,
+    templeGuardToClear,
 } from '../../packages/workers/src/quest/mm-helpers';
 
 const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
@@ -35,6 +36,7 @@ const BATTAS = [2219, 2221, 2223, 2225, 2227], CRUNCHIES = [2237, 2239, 2241, 22
 const MEALS = [ITEM.food, ...BOMBS, ...BOWLS, ...BATTAS, ...CRUNCHIES];
 const WAITER = { x: 2449, z: 3502 };                   // gnome_waiter 2448,3503 and 2450,3503, Grand Tree l1
 const NARNODE = { x: 2466, z: 3497 };                  // grandtree_narnode, Grand Tree l0
+const TALK_PAGE_TICKS = 200;                           // a talkChoose try sends Talk-to for up to this many ticks
 const TREE_LADDER = { x: 2466, z: 3495 };              // l0 ladder, l1 laddermiddle, l2 grandtree_laddermiddle, l3 top
 const PILOT = { x: 2464, z: 3501 };                    // l3 gnomepilot (^ta_quir_priw 3_38_54_33_45)
 const GANDIUS = { x: 2971, z: 2969 };                  // ^gandius 0_46_46_27_25 (glider.constant:1)
@@ -195,8 +197,20 @@ try {
             let n = q.npc(re);
             if (!n && home) { await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]); n = q.npc(re); }
             if (!n) { await q.waitTicks(2); continue; }
-            await q.talkTo(n);
-            await q.waitUntil(() => q.dialogOpen() || ok(), 20);
+            // The client sends nothing for an NPC with no route (cant_reach), and a wandering NPC (King Narnode) can
+            // stand out of reach for a while: Talk-to goes again every 2 ticks after a refused send and every 20 ticks
+            // with no page, for up to TALK_PAGE_TICKS a try.
+            const until = q.T() + TALK_PAGE_TICKS;
+            while (!q.dialogOpen() && !ok() && q.T() < until) {
+                const m = q.npc(re) ?? n;
+                const tr: any = await q.talkTo(m);
+                if (tr?.success === false) {
+                    console.log(`WARN talk ${label}: ${tr.reason ?? ''} ${tr.message ?? ''}`);
+                    await q.waitTicks(2);
+                    continue;
+                }
+                await q.waitUntil(() => q.dialogOpen() || ok(), 20);
+            }
             if (ok()) return;
             if (i === 0 && q.dialogOpen()) {
                 const phases = planOpts?.phases
@@ -874,10 +888,11 @@ try {
 
     // A village walk as a human: a patrol guard or a summoned guard can knock the bot back into the cell on the way, so
     // a jailing picks the lock again and walks on.
-    const walkAtoll = async (label: string, pts0: { x: number; z: number; tol?: number }[], retry?: { x: number; z: number; tol?: number }[]): Promise<void> => {
+    // `freed` runs after each knockout's lock pick, before the walk goes on.
+    const walkAtoll = async (label: string, pts0: { x: number; z: number; tol?: number }[], retry?: { x: number; z: number; tol?: number }[], freed?: () => Promise<void>): Promise<void> => {
         const g = pts0[pts0.length - 1]!;
         for (let i = 0; i < 12 && !q.near(g.x, g.z, g.tol ?? 2); i++) {
-            if (inCell()) { rejails++; await knockout(`${label} rejail`); }
+            if (inCell()) { rejails++; await knockout(`${label} rejail`); await freed?.(); }
             await walkStop(label, i === 0 ? pts0 : (retry ?? [g]), inCell);
             if (!q.near(g.x, g.z, (g.tol ?? 2) + 1) && !inCell()) {
                 await q.waitUntil(() => inCell() || q.near(g.x, g.z, (g.tol ?? 2) + 1), 6);
@@ -1356,7 +1371,34 @@ try {
         const floorOut = (): boolean => level() === 0 && !q.near(2806, 2785, 3);
         const templeGuards = () => (q.st()?.nearbyNpcs ?? [])
             .filter((n: any) => /guard/i.test(n.name ?? ''))
-            .map((n: any) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z, size: n.size ?? 2 }));
+            .map((n: any) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z, size: n.size ?? 2, npc: n }));
+        // Boxed in human form: the trapdoor guards fight a player with no greegree and stay beside it (huntmode
+        // aa_aggressive_melee, quest_mm.hunt; aa_monkey_guard.rs2 mm_religious_guard_attack), so steps alone do not
+        // pass. Kill the guard whose tiles hold the way to the floor or the ladder (130 hitpoints, respawnrate 25,
+        // quest_mm.npc), then take the way. With no single guard in the way it gives up after 20 ticks.
+        const clearTempleGuard = async (): Promise<void> => {
+            let target: any = null, clicked = -99, none = 0;
+            for (let t = 0; t < 600 && none < 20 && level() === 0 && !floorOut(); t++) {
+                await q.guard('temple clear');
+                const a = q.pos()!;
+                const guards = templeGuards();
+                // A way out is open: the one-tile step loop below walks it (a long walkTo from a guarded tile does not
+                // move the player).
+                const plan = planTempleEscape({ x: a.worldX, z: a.worldZ }, guards);
+                if (plan.kind === 'floor' || plan.kind === 'ladder') break;
+                const g = templeGuardToClear<{ x: number; z: number; size: number; npc: any }>({ x: a.worldX, z: a.worldZ }, guards);
+                if (!g) { none++; await q.waitTicks(1); continue; }
+                none = 0;
+                if (!target || target.index !== g.npc.index || t - clicked >= 8) {
+                    if (!target || target.index !== g.npc.index) console.log(`NOTE temple boxed at ${a.worldX},${a.worldZ}: attack guard at ${g.x},${g.z}`);
+                    target = g.npc;
+                    clicked = t;
+                    await q.attackNpc(target);
+                }
+                await q.waitTicks(1);
+            }
+            console.log(`NOTE temple clear end at ${q.pos()?.worldX},${q.pos()?.worldZ} level=${level()} out=${floorOut()}`);
+        };
         for (let k = 0; k < 6 && level() === 0 && !floorOut(); k++) {
             const p0 = q.pos()!;
             console.log(`NOTE temple landing ${p0.worldX},${p0.worldZ}`);
@@ -1386,6 +1428,8 @@ try {
             // one-tile walk passes where a long one stops (practice seed 8: single steps moved the bot through tiles a
             // guard had stood on, while 560 ticks of walks to 2801,2784 never moved it).
             if (q.cnt(563) < 2) {
+                await clearTempleGuard();
+                if (level() !== 0 || floorOut()) break;
                 console.log(`NOTE temple boxed at ${p.worldX},${p.worldZ}: stepping out`);
                 const tried = new Map<string, number>();
                 const templeStepKey = (u: { x: number; z: number }): number => Math.min(
@@ -1970,13 +2014,17 @@ try {
         try {
             // A hit blocks the greegree for 10 ticks (mm_greegree.rs2:6-9), and the wildlife at Zooknock's drop kept a
             // run in combat past wearGreegree's 12 tries (hosted run 47460062804 seed 11): up to 80 ticks here.
-            for (let i = 0; i < 80 && q.has(ITEM.greegree) && !greegree(); i++) {
-                await q.guard('exit greegree');
-                if (i % 3 === 0) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.greegree)!, optionIndex: 2, reason: 'SDK' });
-                await q.waitTicks(1);
-            }
-            // A knockout on the way is the cell: walkAtoll picks the lock and walks on.
-            await walkAtoll('exit to bridge ladder', [{ x: 2803, z: 2735, tol: 1 }]);
+            const exitGreegree = async (ticks: number): Promise<void> => {
+                for (let i = 0; i < ticks && q.has(ITEM.greegree) && !greegree(); i++) {
+                    await q.guard('exit greegree');
+                    if (i % 3 === 0) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.greegree)!, optionIndex: 2, reason: 'SDK' });
+                    await q.waitTicks(1);
+                }
+            };
+            await exitGreegree(80);
+            // A knockout on the way is the cell: walkAtoll picks the lock, and the greegree goes on there, where no
+            // wildlife keeps the player in combat, so the archers and the guards skip the rest of the walk.
+            await walkAtoll('exit to bridge ladder', [{ x: 2803, z: 2735, tol: 1 }], undefined, () => exitGreegree(20));
             await toLanding('exit');
         } finally {
             want = null; offExitWant(); offExitFlick();

@@ -199,6 +199,20 @@ export const SMITH_UNLOCK_SEGMENT: RouteSegment = {
   },
 };
 
+// The save's skill indexes of Woodcutting and Firemaking.
+const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11;
+// Row fm-30-unlock: normal logs chopped beside the Draynor bank and burned on the Draynor lines to Firemaking 30, the
+// level of Sea Slug and of the willow logs fm-willows burns.
+export const FM_UNLOCK_SEGMENT: RouteSegment = {
+  id: 'fm-30-unlock', script: 'scripts/route/fm-unlock.ts', args: ['30'],
+  pass: s => /^RESULT ok fm-unlock /m.test(s), timeoutMs: 900_000,
+  goal: 'Firemaking 30 from normal logs chopped and burned at Draynor',
+  checkSaves: (_before, after) => {
+    const level = after.skills[FIREMAKING_SKILL]?.level ?? 0;
+    if (level < 30) throw Error(`fm-30-unlock ended at Firemaking ${level}, not 30`);
+  },
+};
+
 // Row thieve-knights: the ironman-board-order segment after cooks-assistant.
 // When the baker's food runs out, a knight and an East Ardougne guard dog can send the HP floor into its escape and
 // its stop (hp-floor.ts), a safe logout (hosted run 47478796769, seed 8, 21k XP short of 99). A live controller
@@ -216,8 +230,9 @@ export const THIEVE_KNIGHTS_SEGMENT: RouteSegment = {
 };
 
 // The strict solo route in the order of `bun packages/planner/src/ironman-cli.ts --mode=realistic --order` (the
-// 21-board plan), one segment for each plan row, as far as solo workers exist. fm-30-unlock (plan row 13) has no
-// segment yet; merlins-crystal, holy-grail and dragon-slayer (plan rows 31, 58 and 32) run after monkey-madness, where
+// 21-board plan), one segment for each plan row, as far as solo workers exist. Plan rows 18 to 20 (wc-3t-draynor,
+// fm-willows and druidic-ritual) follow monkey-madness, then merlins-crystal, holy-grail and dragon-slayer (plan rows
+// 31, 58 and 32). The route ends in Elvarg's lair, which no worker leaves yet. The quests run where
 // their strict proofs ran (research/quest-strict.md). Each segment id is the planner row id,
 // except monkey-madness-wool, dragon-slayer-nails and dragon-slayer-food, the setups of the monkey-madness and
 // dragon-slayer rows, and lair-exit-probe, the stand-in for the first row after dragon-slayer.
@@ -269,6 +284,7 @@ const IRONMAN_BOARD_ORDER: Route = {
     // The cheese and the leather gloves come from ground spawns (Draynor 3084,3261; Edgeville 3097,3486 or the Lumbridge
     // swamp 3234,3151): the strict sweep counts Wydin's and Thessalia's shelves as empty.
     { ...strictSweep('ball'), id: 'witchs-house', goal: "Witch's House complete with the cheese and leather gloves picked up solo: Hitpoints" },
+    FM_UNLOCK_SEGMENT,
     // Normal logs cut into arrow shafts at Draynor: the knife from its ground spawn south of Lumbridge castle
     // (scripts/generated/woodcutting.ts), the axe from the bank. Fletching 10 for The Tourist Trap.
     {
@@ -285,6 +301,30 @@ const IRONMAN_BOARD_ORDER: Route = {
       id: 'monkey-madness', script: 'scripts/aio-quester.ts', args: ['mm', ...STRICT_SWEEP_ENV], pass: s => /^RESULT ok/m.test(s),
       timeoutMs: 2_400_000, goal: 'Monkey Madness complete: Attack and Defence',
     },
+    // The knife spawn, the steel axe from Bob's (the knights' coins pay) and Draynor willows to 99; WC_BANK_LOGS keeps 450
+    // willows in the Draynor bank for fm-willows (440 at 2,250 XP take Firemaking 30 to 99).
+    {
+      id: 'wc-3t-draynor', script: 'scripts/aio-skiller.ts',
+      args: ['woodcutting', 'fresh45', 'TARGET=99', 'WC_SITE=draynor', 'WC_BANK_LOGS=450', 'CAP=12000'],
+      pass: s => /^RESULT ok/m.test(s) && /woodcutting=99 /.test(s), timeoutMs: 3_600_000,
+      goal: 'Woodcutting 99 on the Draynor willows; 450 willow logs banked for Firemaking',
+      checkSaves: (_before, after) => {
+        const level = after.skills[WOODCUTTING_SKILL]?.level ?? 0;
+        const willows = (after.inventories[BANK_INV] ?? []).filter(i => i.id === 1519).reduce((n, i) => n + i.count, 0);
+        if (level < 99 || willows < 440) throw Error(`wc-3t-draynor ended at Woodcutting ${level} with ${willows} willows banked`);
+      },
+    },
+    {
+      id: 'fm-willows', script: 'scripts/aio-skiller.ts',
+      args: ['artisan', 'firemaking', 'order', 'LOG=willow', 'TARGET_LEVEL=99', 'TOOL_BUDGET=0', 'CAP=6000'],
+      pass: s => /^RESULT ok/m.test(s), timeoutMs: 1_800_000,
+      goal: 'Firemaking 99 from the banked Draynor willows',
+      checkSaves: (_before, after) => {
+        const level = after.skills[FIREMAKING_SKILL]?.level ?? 0;
+        if (level < 99) throw Error(`fm-willows ended at Firemaking ${level}, not 99`);
+      },
+    },
+    { ...strictSweep('druid'), id: 'druidic-ritual', goal: 'Druidic Ritual complete solo: Herblore' },
     { ...strictSweep('merlin', 1_500_000), id: 'merlins-crystal', goal: "Merlin's Crystal complete solo: Excalibur for Holy Grail" },
     { ...strictSweep('grail', 1_500_000), id: 'holy-grail', goal: 'Holy Grail complete solo: Prayer and Defence' },
     // Elvarg's breath gets past the anti-dragon shield and no shop counts: 6 cakes from the Ardougne baker's stalls and

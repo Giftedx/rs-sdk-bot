@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isPinnedForm, loadNameSets, scanNames } from './check-rev289-names';
+import { isPinnedForm, loadNameSets, nearestName, scanNames, type NameSets } from './check-rev289-names';
 
 const sets = loadNameSets();
 
@@ -81,4 +81,123 @@ await other(s, { label: 'alch stage', a: 'Bronze axe', b: 'Shark', c: 'Rune scim
         expect(scan.namesChecked).toBeGreaterThan(500);
         expect(scan.faults).toEqual([]);
     }, 60_000);
+
+    test('nearestName matches anagrams, tie-breaks to earliest index, bounds edits, and matches brute-force reference', () => {
+        const list = [
+            'bronze axed',
+            'mithril axex',
+            'mithril axey',
+            'axe bronze',
+            'steel battleaxeq',
+            'steel battleaxew',
+            'dragon two handed sword',
+            'two handed sword dragon',
+            'short',
+        ];
+        const syn: NameSets = {
+            all: new Set(list),
+            items: new Set(list),
+            npcs: new Set(),
+            locs: new Set(),
+            quests: new Set(),
+            list,
+            npcList: [],
+            debugs: new Set(),
+            idNames: { obj: new Map(), npc: new Map(), loc: new Map() },
+        };
+        const brute = (text: string): string | null => {
+            const t = text.trim().toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ');
+            if (t.length < 8) return null;
+            const words = t.split(' ').sort().join(' ');
+            const dist = (a: string, b: string) => {
+                if (Math.abs(a.length - b.length) > 2) return 3;
+                let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+                for (let i = 1; i <= a.length; i++) {
+                    const cur = [i];
+                    let m = i;
+                    for (let j = 1; j <= b.length; j++) {
+                        cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+                        if (cur[j]! < m) m = cur[j]!;
+                    }
+                    if (m > 2) return 3;
+                    prev = cur;
+                }
+                return prev[b.length]!;
+            };
+            let best: string | null = null;
+            let bestD = 3;
+            for (const n of list) {
+                if (n.split(' ').sort().join(' ') === words) return n;
+                const d = dist(t, n);
+                if (d < bestD) { bestD = d; best = n; }
+            }
+            return best;
+        };
+        expect(nearestName('short', syn)).toBeNull();
+        expect(nearestName('shortes', syn)).toBeNull();
+        expect(nearestName('Bronze_Axe', syn)).toBe('axe bronze');
+        expect(nearestName('Bronze_Axe', syn)).toBe('axe bronze');
+        expect(nearestName('mithril axez', syn)).toBe('mithril axex');
+        expect(nearestName('steel battleaxzz', syn)).toBe('steel battleaxeq');
+        expect(nearestName('handed dragon sword two', syn)).toBe('dragon two handed sword');
+        expect(nearestName('completely unknown item', syn)).toBeNull();
+        for (const q of [
+            'bronze axee', 'bronze axef', 'mithril axez', 'mithril axezz', 'steel battleaxzz',
+            'handed sword dragon two', 'dragon axex', 'short', 'shorty1', 'abcdefgh',
+            'unknown long string', 'axe bronze', 'bronze_axe',
+        ]) {
+            expect(nearestName(q, syn)).toBe(brute(q));
+        }
+    });
+
+    test('fault line numbers handle LF, CRLF, and CR endings identically', () => {
+        const lf = scanText("const a = 1;\nconst b = 2;\nbot.findInventoryItem('Abyssal whip');");
+        const crlf = scanText("const a = 1;\r\nconst b = 2;\r\nbot.findInventoryItem('Abyssal whip');");
+        const cr = scanText("const a = 1;\rconst b = 2;\rbot.findInventoryItem('Abyssal whip');");
+        expect(lf.map(f => f.file.split('/').pop())).toEqual(['sample.ts:3']);
+        expect(crlf.map(f => f.file.split('/').pop())).toEqual(['sample.ts:3']);
+        expect(cr.map(f => f.file.split('/').pop())).toEqual(['sample.ts:3']);
+    });
+
+    test('ast cache reuses clean summary and invalidates same-length edits', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'names-cache-'));
+        try {
+            const file = join(dir, 'sample.ts');
+            const cachePath = join(dir, 'cache', 'rev289-names-v1.json');
+            writeFileSync(file, "bot.findInventoryItem('Bronze axe');\n");
+            const first = scanNames({ sets, files: [file], allow: [], cachePath });
+            expect(first.faults).toEqual([]);
+            expect(existsSync(cachePath)).toBe(true);
+
+            const hit = scanNames({ sets, files: [file], allow: [], cachePath });
+            expect(hit.faults).toEqual([]);
+
+            // Overwrite with identical byte length.
+            writeFileSync(file, "bot.findInventoryItem('Bronze axz');\n");
+            const afterEdit = scanNames({ sets, files: [file], allow: [], cachePath });
+            expect(afterEdit.faults.map(f => `${f.kind}:${f.text}`)).toEqual(['mismatch:Bronze axz']);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('ast cache ignores corrupt json or mismatched version', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'names-corrupt-'));
+        try {
+            const file = join(dir, 'sample.ts');
+            const cachePath = join(dir, 'rev289-names-v1.json');
+            writeFileSync(file, "bot.findInventoryItem('Abyssal whip');\n");
+
+            writeFileSync(cachePath, JSON.stringify({ version: 999, tsVersion: '0.0.0', files: {} }));
+            const mismatchVer = scanNames({ sets, files: [file], allow: [], cachePath });
+            expect(mismatchVer.faults.map(f => `${f.kind}:${f.text}`)).toEqual(['osrs-only:Abyssal whip']);
+
+            writeFileSync(cachePath, '{broken');
+            const corrupt = scanNames({ sets, files: [file], allow: [], cachePath });
+            expect(corrupt.faults.map(f => `${f.kind}:${f.text}`)).toEqual(['osrs-only:Abyssal whip']);
+            expect(JSON.parse(readFileSync(cachePath, 'utf8')).version).toBe(1);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
 });

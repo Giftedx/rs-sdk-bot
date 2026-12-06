@@ -303,4 +303,85 @@ test('slimmed ReachProbe shares scratch arrays safely across interleaved multi-b
     expect(probeB.canReachTile(10, 10)).toBe(false);
     expect(probeA.canReachTile(10, 10)).toBe(true);
     expect(probeB.canReachTile(6, 5)).toBe(true);
+
+    // Stationary unchanged queries on the current sharedOwner reuse the fill (0 extra generations).
+    const genB = probeB.generation;
+    expect(probeB.canReachTile(7, 5)).toBe(true);
+    expect(probeB.canReachTile(10, 10)).toBe(false);
+    expect(probeB.generation).toBe(genB);
+
+    // Interleaving probeA switches sharedOwner and forces probeA to refill (never reads probeB's SHARED_STAMP).
+    expect(probeA.canReachTile(10, 10)).toBe(true);
+    expect(probeA.canReachTile(10, 11)).toBe(true);
+    expect(probeB.canReachTile(10, 10)).toBe(false);
+
+    // Mutating mapB opens a doorway and invalidates probeB without calling invalidate().
+    mapB.unblockGround(8, 5);
+    expect(probeB.canReachTile(10, 10)).toBe(true);
+    mapB.blockGround(8, 5);
+    expect(probeB.canReachTile(10, 10)).toBe(false);
+});
+
+test('LocIndex chunk cache and SceneLite.locShapeAngle match exact coordinates across chunk boundaries, levels, and overlays', async () => {
+    const { LocIndex, valueAngle, valueLocId, valueShape } = await import(vendor('server/webclient/src/lite/world/LocIndex.ts'));
+    const { SceneLite } = await import(vendor('server/webclient/src/lite/world/SceneLite.ts'));
+
+    const packKey = (level: number, x: number, z: number) => ((level & 0x3) << 28) | ((x & 0x3fff) << 14) | (z & 0x3fff);
+    const packValue = (locId: number, shape: number, angle: number) => (locId << 7) | ((shape & 0x1f) << 2) | (angle & 0x3);
+
+    // Build sorted key/value tables spanning chunk boundaries (x=63/64, z=63/64), level 0..3, and all 5 sections.
+    const rawEntries: Array<[number, number, number, number, number]> = [
+        // [section, level, x, z, value]
+        [0, 0, 3200 + 63, 3200 + 63, packValue(1516, 0, 1)],  // wall chunk (50, 50) last cell
+        [0, 0, 3200 + 64, 3200 + 64, packValue(1519, 2, 3)],  // wall chunk (51, 51) first cell
+        [1, 0, 3200 + 64, 3200 + 63, packValue(2001, 5, 2)],  // decor chunk (51, 50)
+        [2, 0, 3200 + 63, 3200 + 63, packValue(1276, 10, 0)], // ground overlapping same tile as wall
+        [2, 1, 3200 + 63, 3200 + 64, packValue(1738, 10, 2)], // level 1 crossing z boundary
+        [3, 3, 3200 + 65, 3200 + 65, packValue(3005, 22, 1)], // gdecor level 3
+        [4, 0, 3200 + 63, 3200 + 63, 0x1],                    // mapFlags Block
+        [4, 1, 3200 + 63, 3200 + 63, 0x2],                    // mapFlags LinkBelow
+    ];
+
+    const layers = Array.from({ length: 5 }, (_, section) => {
+        const list = rawEntries
+            .filter(e => e[0] === section)
+            .map(([, l, x, z, v]) => ({ k: packKey(l, x, z), v }))
+            .sort((a, b) => a.k - b.k);
+        return {
+            keys: Int32Array.from(list.map(e => e.k)),
+            values: Int32Array.from(list.map(e => e.v)),
+        };
+    });
+
+    const expected = new Map<string, number>();
+    for (const [s, l, x, z, v] of rawEntries) expected.set(`${s}:${l}:${x}:${z}`, v);
+
+    const index = new (LocIndex as any)(layers);
+    // Sweep across chunk boundary (62..66) x (62..66), interleaved across all 5 sections & levels (including empty chunks).
+    for (let l = 0; l < 4; l++) {
+        for (let wx = 3260; wx <= 3266; wx++) {
+            for (let wz = 3260; wz <= 3266; wz++) {
+                for (let s = 0; s < 4; s++) {
+                    expect(index.lookup(s, l, wx, wz)).toBe(expected.get(`${s}:${l}:${wx}:${wz}`) ?? 0);
+                }
+                expect(index.mapFlags(l, wx, wz)).toBe(expected.get(`4:${l}:${wx}:${wz}`) ?? 0);
+            }
+        }
+    }
+
+    // SceneLite.locShapeAngle must match wall/decor/scene/gd + typeCode2 order on static, overlapping, and overlay mutations.
+    const scene = new SceneLite(index);
+    scene.setBase(3200, 3200);
+    expect(scene.locShapeAngle(0, 63, 63, 1516)).toEqual({ shape: 0, angle: 1 });
+    expect(scene.locShapeAngle(0, 63, 63, 1276)).toEqual({ shape: 10, angle: 0 });
+    expect(scene.locShapeAngle(0, 63, 63, 9999)).toBeNull();
+    expect(scene.locShapeAngle(0, 64, 64, 1519)).toEqual({ shape: 2, angle: 3 });
+
+    // Opening door (LOC_DEL) + placing new wall (LOC_ADD_CHANGE) updates locShapeAngle immediately.
+    scene.delLoc(0, 3264, 3264, 2);
+    expect(scene.locShapeAngle(0, 64, 64, 1519)).toBeNull();
+    scene.addLoc(0, 3264, 3264, 1520, 0, 1);
+    expect(scene.locShapeAngle(0, 64, 64, 1520)).toEqual({ shape: 0, angle: 1 });
+    expect({ shape: valueShape(packValue(1520, 0, 1)), angle: valueAngle(packValue(1520, 0, 1)), id: valueLocId(packValue(1520, 0, 1)) })
+        .toEqual({ shape: 0, angle: 1, id: 1520 });
 });

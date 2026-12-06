@@ -1123,6 +1123,854 @@ index 88a931a..4a38cd5 100644
          throw new Error('interface checksum mismatch!\nYou can disable this safety check by setting BUILD_VERIFY=false');
      }
  
+diff --git a/server/webclient/src/bot/StateCollector.ts b/server/webclient/src/bot/StateCollector.ts
+index 16c5fc5..5ea022e 100644
+--- a/server/webclient/src/bot/StateCollector.ts
++++ b/server/webclient/src/bot/StateCollector.ts
+@@ -150,9 +150,9 @@ export class BotStateCollector implements ScanProvider {
+         const clientCycle = this.client.getClientCycle();
+         if (publish) this.publicationRevision++;
+ 
+-        // The player moves and doors open between snapshots; never serve
+-        // reachability from a previous tick's flood fill.
+-        this.reachProbe.invalidate();
++        // ReachProbe.fill() validates (map, map.version, srcX, srcZ) and runs
++        // ensureCollision(), so one collectState() shares a single fill without
++        // forcing extra floods when the player and collision map are unchanged.
+ 
+         // Collect combat events (must be done before returning state)
+         this.collectCombatEvents(currentTick);
+@@ -162,6 +162,8 @@ export class BotStateCollector implements ScanProvider {
+             }
+         }
+ 
++        const equipment = this.collectInventory(EQUIPMENT_INTERFACE_ID);
++
+         return {
+             tick: currentTick,
+             combatTargetTelemetryVersion: 1,
+@@ -169,8 +171,8 @@ export class BotStateCollector implements ScanProvider {
+             player: this.collectPlayerState(currentTick, clientCycle),
+             skills: this.collectSkills(),
+             inventory: this.collectInventory(INVENTORY_INTERFACE_ID),
+-            equipment: this.collectInventory(EQUIPMENT_INTERFACE_ID),
+-            combatStyle: this.collectCombatStyle(),
++            equipment,
++            combatStyle: this.collectCombatStyle(equipment),
+             nearbyNpcs: this.collectNearbyNpcs(clientCycle),
+             nearbyPlayers: this.collectNearbyPlayers(clientCycle),
+             nearbyLocs: this.collectNearbyLocs(),
+@@ -778,7 +780,7 @@ export class BotStateCollector implements ScanProvider {
+         return [...styles].sort((a, b) => a - b);
+     }
+ 
+-    private collectCombatStyle(): CombatStyleState {
++    private collectCombatStyle(collectedEquipment?: InventoryItem[]): CombatStyleState {
+         const c = this.client as any;
+ 
+         const defaultState: CombatStyleState = {
+@@ -795,7 +797,7 @@ export class BotStateCollector implements ScanProvider {
+             const tabInterfaceId = c.sideIcon?.[0] ?? -1;
+             const table = BotStateCollector.COMBAT_STYLE_TABLES[tabInterfaceId];
+ 
+-            const equipment = this.collectInventory(EQUIPMENT_INTERFACE_ID);
++            const equipment = collectedEquipment ?? this.collectInventory(EQUIPMENT_INTERFACE_ID);
+             const weapon = equipment.find(item => item.slot === 3); // Slot 3 is right hand (weapon)
+             const weaponName = weapon?.name || 'Unarmed';
+ 
+@@ -902,6 +904,7 @@ export class BotStateCollector implements ScanProvider {
+         // Scene base coordinates for converting local coords to world coords
+         const baseX = c.mapBuildBaseX || 0;
+         const baseZ = c.mapBuildBaseZ || 0;
++        const probeReady = this.reachProbeReady();
+ 
+         for (let i = 0; i < npcCount; i++) {
+             const npcIndex = npcIds[i];
+@@ -962,7 +965,7 @@ export class BotStateCollector implements ScanProvider {
+             const tileSceneX = npc.routeX?.[0] ?? npcX >> 7;
+             const tileSceneZ = npc.routeZ?.[0] ?? npcZ >> 7;
+             const size = (npcType.size as number | undefined) ?? 1;
+-            const reachable = this.reachProbeReady()
++            const reachable = probeReady
+                 ? this.reachProbe.canReachEntity(tileSceneX, tileSceneZ, size)
+                 : undefined;
+ 
+@@ -1010,6 +1013,7 @@ export class BotStateCollector implements ScanProvider {
+         // Scene base coordinates for converting local coords to world coords
+         const baseX = c.mapBuildBaseX || 0;
+         const baseZ = c.mapBuildBaseZ || 0;
++        const probeReadyPlayers = this.reachProbeReady();
+ 
+         for (let i = 0; i < playerCount; i++) {
+             const playerIndex = playerIds[i];
+@@ -1040,7 +1044,7 @@ export class BotStateCollector implements ScanProvider {
+                 combatTargetType: target.type,
+                 combatTargetIndex: target.index,
+                 inCombat: corroborated,
+-                reachable: this.reachProbeReady()
++                reachable: probeReadyPlayers
+                     ? this.reachProbe.canReachEntity(player.routeX?.[0] ?? (player.x || 0) >> 7, player.routeZ?.[0] ?? (player.z || 0) >> 7, 1)
+                     : undefined
+             });
+@@ -1067,13 +1071,7 @@ export class BotStateCollector implements ScanProvider {
+ 
+         if (!player || !world) return locs;
+ 
+-        // Also an on-demand ScanProvider entry point, so refresh the fill here
+-        // too - a door may have opened since the last snapshot.
+-        this.reachProbe.invalidate();
+-        const locReachable = (tileX: number, tileZ: number, id: number): boolean | undefined => {
+-            if (!this.reachProbeReady()) return undefined;
+-            return this.reachProbe.canReachLoc(tileX, tileZ, id) ?? undefined;
+-        };
++        const probeReady = this.reachProbeReady();
+ 
+         const currentLevel = c.minusedlevel || 0;
+         const playerTileX = (player.x || 0) >> 7;
+@@ -1081,9 +1079,6 @@ export class BotStateCollector implements ScanProvider {
+         const baseX = c.mapBuildBaseX || 0;
+         const baseZ = c.mapBuildBaseZ || 0;
+ 
+-        // Track seen locations to avoid duplicates (key = `${id}_${x}_${z}`)
+-        const seen = new Set<string>();
+-
+         // Scan nearby tiles (default 15 tile radius)
+         const scanRadius = radius ?? 15;
+         for (let dx = -scanRadius; dx <= scanRadius; dx++) {
+@@ -1099,143 +1094,135 @@ export class BotStateCollector implements ScanProvider {
+                 const locTypecode = world.sceneType(currentLevel, tileX, tileZ);
+                 if (locTypecode !== 0) {
+                     const locId = (locTypecode >> 14) & 0x7fff;
+-                    const key = `${locId}_${tileX}_${tileZ}`;
+-                    if (!seen.has(key)) {
+-                        seen.add(key);
+-                        try {
+-                            const locType = LocType.list(locId);
+-                            // Include locations that have a name (skip unnamed scenery)
+-                            if (locType.name) {
+-                                const optionsWithIndex: LocOption[] = [];
+-                                if (locType.op) {
+-                                    for (let i = 0; i < locType.op.length; i++) {
+-                                        const op = locType.op[i];
+-                                        if (op) {
+-                                            optionsWithIndex.push({ text: op, opIndex: i + 1 }); // opIndex is 1-based
+-                                        }
++                    try {
++                        const locType = LocType.list(locId);
++                        // Include locations that have a name (skip unnamed scenery)
++                        if (locType.name) {
++                            const optionsWithIndex: LocOption[] = [];
++                            const options: string[] = [];
++                            if (locType.op) {
++                                for (let i = 0; i < locType.op.length; i++) {
++                                    const op = locType.op[i];
++                                    if (op) {
++                                        optionsWithIndex.push({ text: op, opIndex: i + 1 }); // opIndex is 1-based
++                                        options.push(op);
+                                     }
+                                 }
+-                                const oreType = ROCK_ID_TO_ORE[locId];
+-                                const name = oreType ? `Rocks ${oreType} ore` : locType.name;
+-                                locs.push({
+-                                    id: locId,
+-                                    name,
+-                                    x: baseX + tileX,
+-                                    z: baseZ + tileZ,
+-                                    level: currentLevel,
+-                                    distance,
+-                                    optionsWithIndex,
+-                                    options: optionsWithIndex.map(o => o.text),
+-                                    reachable: locReachable(tileX, tileZ, locId)
+-                                });
+                             }
+-                        } catch { /* ignore errors */ }
+-                    }
++                            const oreType = ROCK_ID_TO_ORE[locId];
++                            const name = oreType ? `Rocks ${oreType} ore` : locType.name;
++                            locs.push({
++                                id: locId,
++                                name,
++                                x: baseX + tileX,
++                                z: baseZ + tileZ,
++                                level: currentLevel,
++                                distance,
++                                optionsWithIndex,
++                                options,
++                                reachable: probeReady ? (this.reachProbe.canReachLoc(tileX, tileZ, locId) ?? undefined) : undefined
++                            });
++                        }
++                    } catch { /* ignore errors */ }
+                 }
+ 
+                 // Check for wall objects (doors, gates, etc.)
+                 const wallTypecode = world.wallType(currentLevel, tileX, tileZ);
+                 if (wallTypecode !== 0) {
+                     const wallId = (wallTypecode >> 14) & 0x7fff;
+-                    const key = `wall_${wallId}_${tileX}_${tileZ}`;
+-                    if (!seen.has(key)) {
+-                        seen.add(key);
+-                        try {
+-                            const locType = LocType.list(wallId);
+-                            if (locType.name) {
+-                                const optionsWithIndex: LocOption[] = [];
+-                                if (locType.op) {
+-                                    for (let i = 0; i < locType.op.length; i++) {
+-                                        const op = locType.op[i];
+-                                        if (op) {
+-                                            optionsWithIndex.push({ text: op, opIndex: i + 1 });
+-                                        }
++                    try {
++                        const locType = LocType.list(wallId);
++                        if (locType.name) {
++                            const optionsWithIndex: LocOption[] = [];
++                            const options: string[] = [];
++                            if (locType.op) {
++                                for (let i = 0; i < locType.op.length; i++) {
++                                    const op = locType.op[i];
++                                    if (op) {
++                                        optionsWithIndex.push({ text: op, opIndex: i + 1 });
++                                        options.push(op);
+                                     }
+                                 }
+-                                locs.push({
+-                                    id: wallId,
+-                                    name: locType.name,
+-                                    x: baseX + tileX,
+-                                    z: baseZ + tileZ,
+-                                    level: currentLevel,
+-                                    distance,
+-                                    optionsWithIndex,
+-                                    options: optionsWithIndex.map(o => o.text),
+-                                    reachable: locReachable(tileX, tileZ, wallId)
+-                                });
+                             }
+-                        } catch { /* ignore errors */ }
+-                    }
++                            locs.push({
++                                id: wallId,
++                                name: locType.name,
++                                x: baseX + tileX,
++                                z: baseZ + tileZ,
++                                level: currentLevel,
++                                distance,
++                                optionsWithIndex,
++                                options,
++                                reachable: probeReady ? (this.reachProbe.canReachLoc(tileX, tileZ, wallId) ?? undefined) : undefined
++                            });
++                        }
++                    } catch { /* ignore errors */ }
+                 }
+ 
+                 // Check for wall decorations (furnaces, ranges, etc.)
+                 const decorTypecode = world.decorType(currentLevel, tileZ, tileX);
+                 if (decorTypecode !== 0) {
+                     const decorId = (decorTypecode >> 14) & 0x7fff;
+-                    const key = `decor_${decorId}_${tileX}_${tileZ}`;
+-                    if (!seen.has(key)) {
+-                        seen.add(key);
+-                        try {
+-                            const locType = LocType.list(decorId);
+-                            if (locType.name) {
+-                                const optionsWithIndex: LocOption[] = [];
+-                                if (locType.op) {
+-                                    for (let i = 0; i < locType.op.length; i++) {
+-                                        const op = locType.op[i];
+-                                        if (op) {
+-                                            optionsWithIndex.push({ text: op, opIndex: i + 1 });
+-                                        }
++                    try {
++                        const locType = LocType.list(decorId);
++                        if (locType.name) {
++                            const optionsWithIndex: LocOption[] = [];
++                            const options: string[] = [];
++                            if (locType.op) {
++                                for (let i = 0; i < locType.op.length; i++) {
++                                    const op = locType.op[i];
++                                    if (op) {
++                                        optionsWithIndex.push({ text: op, opIndex: i + 1 });
++                                        options.push(op);
+                                     }
+                                 }
+-                                locs.push({
+-                                    id: decorId,
+-                                    name: locType.name,
+-                                    x: baseX + tileX,
+-                                    z: baseZ + tileZ,
+-                                    level: currentLevel,
+-                                    distance,
+-                                    optionsWithIndex,
+-                                    options: optionsWithIndex.map(o => o.text),
+-                                    reachable: locReachable(tileX, tileZ, decorId)
+-                                });
+                             }
+-                        } catch { /* ignore errors */ }
+-                    }
++                            locs.push({
++                                id: decorId,
++                                name: locType.name,
++                                x: baseX + tileX,
++                                z: baseZ + tileZ,
++                                level: currentLevel,
++                                distance,
++                                optionsWithIndex,
++                                options,
++                                reachable: probeReady ? (this.reachProbe.canReachLoc(tileX, tileZ, decorId) ?? undefined) : undefined
++                            });
++                        }
++                    } catch { /* ignore errors */ }
+                 }
+ 
+                 // Check for ground decorations
+                 const groundDecorTypecode = world.gdType(currentLevel, tileX, tileZ);
+                 if (groundDecorTypecode !== 0) {
+                     const groundDecorId = (groundDecorTypecode >> 14) & 0x7fff;
+-                    const key = `gdecor_${groundDecorId}_${tileX}_${tileZ}`;
+-                    if (!seen.has(key)) {
+-                        seen.add(key);
+-                        try {
+-                            const locType = LocType.list(groundDecorId);
+-                            if (locType.name) {
+-                                const optionsWithIndex: LocOption[] = [];
+-                                if (locType.op) {
+-                                    for (let i = 0; i < locType.op.length; i++) {
+-                                        const op = locType.op[i];
+-                                        if (op) {
+-                                            optionsWithIndex.push({ text: op, opIndex: i + 1 });
+-                                        }
++                    try {
++                        const locType = LocType.list(groundDecorId);
++                        if (locType.name) {
++                            const optionsWithIndex: LocOption[] = [];
++                            const options: string[] = [];
++                            if (locType.op) {
++                                for (let i = 0; i < locType.op.length; i++) {
++                                    const op = locType.op[i];
++                                    if (op) {
++                                        optionsWithIndex.push({ text: op, opIndex: i + 1 });
++                                        options.push(op);
+                                     }
+                                 }
+-                                locs.push({
+-                                    id: groundDecorId,
+-                                    name: locType.name,
+-                                    x: baseX + tileX,
+-                                    z: baseZ + tileZ,
+-                                    level: currentLevel,
+-                                    distance,
+-                                    optionsWithIndex,
+-                                    options: optionsWithIndex.map(o => o.text),
+-                                    reachable: locReachable(tileX, tileZ, groundDecorId)
+-                                });
+                             }
+-                        } catch { /* ignore errors */ }
+-                    }
++                            locs.push({
++                                id: groundDecorId,
++                                name: locType.name,
++                                x: baseX + tileX,
++                                z: baseZ + tileZ,
++                                level: currentLevel,
++                                distance,
++                                optionsWithIndex,
++                                options,
++                                reachable: probeReady ? (this.reachProbe.canReachLoc(tileX, tileZ, groundDecorId) ?? undefined) : undefined
++                            });
++                        }
++                    } catch { /* ignore errors */ }
+                 }
+             }
+         }
+@@ -1261,8 +1248,6 @@ export class BotStateCollector implements ScanProvider {
+         const objStacks = c.groundObj;
+         if (!objStacks) return items;
+ 
+-        // Also an on-demand ScanProvider entry point - see scanNearbyLocs.
+-        this.reachProbe.invalidate();
+         const probeReady = this.reachProbeReady();
+ 
+         const currentLevel = c.minusedlevel || 0;
+diff --git a/server/webclient/src/bot/reach.test.ts b/server/webclient/src/bot/reach.test.ts
+index 330c79a..d1f2cbe 100644
+--- a/server/webclient/src/bot/reach.test.ts
++++ b/server/webclient/src/bot/reach.test.ts
+@@ -367,4 +367,66 @@ describe('ReachProbe caching', () => {
+         const offscene = fakeClient(map, -1, BuildArea.SIZE + 5);
+         expect(new ReachProbe(offscene as any).available()).toBe(false);
+     });
++
++    test('CollisionMap mutations invalidate without calling probe.invalidate(), while unchanged queries reuse the fill', () => {
++        // Seal a 9x9 room except a gap on the south wall, then mutate through every CollisionMap writer.
++        const map = walledRoom(45, 55, 45, 55, [[50, 45]]);
++        const client = fakeClient(map, 30, 30);
++        const probe = new ReachProbe(client as any);
++
++        // Initial fill reaches (50, 50); stationary repeated checks must reuse the fill (generation unchanged).
++        expect(probe.canReach(tileRule(50, 50))).toBe(true);
++        const genAfterFirstFill = (probe as any).generation as number;
++        expect(probe.canReach(tileRule(50, 51))).toBe(true);
++        expect(probe.canReach(tileRule(49, 50))).toBe(true);
++        expect((probe as any).generation).toBe(genAfterFirstFill);
++
++        // blockGround / unblockGround without invalidate().
++        map.blockGround(50, 45);
++        expect(probe.canReach(tileRule(50, 50))).toBe(false);
++        expect((probe as any).generation).toBe(genAfterFirstFill + 1);
++        map.unblockGround(50, 45);
++        expect(probe.canReach(tileRule(50, 50))).toBe(true);
++        expect((probe as any).generation).toBe(genAfterFirstFill + 2);
++
++        // addWall / delWall without invalidate().
++        map.addWall(50, 45, LocShape.WALL_STRAIGHT, LocAngle.SOUTH, false);
++        expect(probe.canReach(tileRule(50, 50))).toBe(false);
++        map.delWall(50, 45, LocShape.WALL_STRAIGHT, LocAngle.SOUTH, false);
++        expect(probe.canReach(tileRule(50, 50))).toBe(true);
++
++        // addLoc / delLoc without invalidate().
++        map.addLoc(50, 45, 1, 1, LocAngle.WEST, false);
++        expect(probe.canReach(tileRule(50, 50))).toBe(false);
++        map.delLoc(50, 45, 1, 1, LocAngle.WEST, false);
++        expect(probe.canReach(tileRule(50, 50))).toBe(true);
++
++        // Seal doorway then clear via reset() without invalidate().
++        map.blockGround(50, 45);
++        expect(probe.canReach(tileRule(50, 50))).toBe(false);
++        map.reset();
++        expect(probe.canReach(tileRule(50, 50))).toBe(true);
++    });
++
++    test('versionless mock CollisionMap never serves stale fills', () => {
++        const real = walledRoom(45, 55, 45, 55);
++        const versionless = {
++            startX: real.startX,
++            startZ: real.startZ,
++            sizeX: real.sizeX,
++            sizeZ: real.sizeZ,
++            flags: real.flags,
++            testWall: real.testWall.bind(real),
++            testWDecor: real.testWDecor.bind(real),
++            testLoc: real.testLoc.bind(real),
++        };
++        const client = fakeClient(versionless as any, 30, 30);
++        const probe = new ReachProbe(client as any);
++
++        expect(probe.canReach(tileRule(50, 50))).toBe(false);
++        const gen1 = (probe as any).generation as number;
++        real.unblockGround(50, 45);
++        expect(probe.canReach(tileRule(50, 50))).toBe(true);
++        expect((probe as any).generation).toBe(gen1 + 1);
++    });
+ });
+diff --git a/server/webclient/src/bot/reach.ts b/server/webclient/src/bot/reach.ts
+index 436956f..ee954ab 100644
+--- a/server/webclient/src/bot/reach.ts
++++ b/server/webclient/src/bot/reach.ts
+@@ -103,6 +103,7 @@ export class ReachProbe {
+ 
+     // The fill is only valid while the player and the collision map hold still.
+     private filledMap: CollisionMap | null = null;
++    private filledVersion = -1;
+     private filledX = -1;
+     private filledZ = -1;
+     private valid = false;
+@@ -176,7 +177,8 @@ export class ReachProbe {
+             return null;
+         }
+ 
+-        if (this.valid && this.filledMap === map && this.filledX === srcX && this.filledZ === srcZ) {
++        const version = map.version;
++        if (this.valid && version !== undefined && this.filledMap === map && this.filledVersion === version && this.filledX === srcX && this.filledZ === srcZ) {
+             return map;
+         }
+ 
+@@ -188,92 +190,62 @@ export class ReachProbe {
+         let head = 0;
+         let tail = 0;
+ 
+-        stamp[CollisionMap.index(srcX, srcZ)] = gen;
++        stamp[srcX * SIZE + srcZ] = gen;
+         queue[tail++] = (srcX << 16) | srcZ;
+ 
+         while (head !== tail) {
+             const packed = queue[head++];
+             const x = packed >> 16;
+             const z = packed & 0xffff;
++            const idx = x * SIZE + z;
+ 
+-            let index = CollisionMap.index(x - 1, z);
+-            if (x > 0 && stamp[index] !== gen && (flags[index] & CollisionFlag.PL_WALK_E) === CollisionFlag._OPEN) {
+-                stamp[index] = gen;
++            const openW = x > 0 && (flags[idx - SIZE] & CollisionFlag.PL_WALK_E) === CollisionFlag._OPEN;
++            if (openW && stamp[idx - SIZE] !== gen) {
++                stamp[idx - SIZE] = gen;
+                 queue[tail++] = ((x - 1) << 16) | z;
+             }
+ 
+-            index = CollisionMap.index(x + 1, z);
+-            if (x < SIZE - 1 && stamp[index] !== gen && (flags[index] & CollisionFlag.PL_WALK_W) === CollisionFlag._OPEN) {
+-                stamp[index] = gen;
++            const openE = x < SIZE - 1 && (flags[idx + SIZE] & CollisionFlag.PL_WALK_W) === CollisionFlag._OPEN;
++            if (openE && stamp[idx + SIZE] !== gen) {
++                stamp[idx + SIZE] = gen;
+                 queue[tail++] = ((x + 1) << 16) | z;
+             }
+ 
+-            index = CollisionMap.index(x, z - 1);
+-            if (z > 0 && stamp[index] !== gen && (flags[index] & CollisionFlag.PL_WALK_N) === CollisionFlag._OPEN) {
+-                stamp[index] = gen;
++            const openS = z > 0 && (flags[idx - 1] & CollisionFlag.PL_WALK_N) === CollisionFlag._OPEN;
++            if (openS && stamp[idx - 1] !== gen) {
++                stamp[idx - 1] = gen;
+                 queue[tail++] = (x << 16) | (z - 1);
+             }
+ 
+-            index = CollisionMap.index(x, z + 1);
+-            if (z < SIZE - 1 && stamp[index] !== gen && (flags[index] & CollisionFlag.PL_WALK_S) === CollisionFlag._OPEN) {
+-                stamp[index] = gen;
++            const openN = z < SIZE - 1 && (flags[idx + 1] & CollisionFlag.PL_WALK_S) === CollisionFlag._OPEN;
++            if (openN && stamp[idx + 1] !== gen) {
++                stamp[idx + 1] = gen;
+                 queue[tail++] = (x << 16) | (z + 1);
+             }
+ 
+-            index = CollisionMap.index(x - 1, z - 1);
+-            if (
+-                x > 0 &&
+-                z > 0 &&
+-                stamp[index] !== gen &&
+-                (flags[index] & CollisionFlag.PL_WALK_NE) === 0 &&
+-                (flags[CollisionMap.index(x - 1, z)] & CollisionFlag.PL_WALK_E) === CollisionFlag._OPEN &&
+-                (flags[CollisionMap.index(x, z - 1)] & CollisionFlag.PL_WALK_N) === CollisionFlag._OPEN
+-            ) {
+-                stamp[index] = gen;
++            if (openW && openS && stamp[idx - SIZE - 1] !== gen && (flags[idx - SIZE - 1] & CollisionFlag.PL_WALK_NE) === 0) {
++                stamp[idx - SIZE - 1] = gen;
+                 queue[tail++] = ((x - 1) << 16) | (z - 1);
+             }
+ 
+-            index = CollisionMap.index(x + 1, z - 1);
+-            if (
+-                x < SIZE - 1 &&
+-                z > 0 &&
+-                stamp[index] !== gen &&
+-                (flags[index] & CollisionFlag.PL_WALK_NW) === 0 &&
+-                (flags[CollisionMap.index(x + 1, z)] & CollisionFlag.PL_WALK_W) === CollisionFlag._OPEN &&
+-                (flags[CollisionMap.index(x, z - 1)] & CollisionFlag.PL_WALK_N) === CollisionFlag._OPEN
+-            ) {
+-                stamp[index] = gen;
++            if (openE && openS && stamp[idx + SIZE - 1] !== gen && (flags[idx + SIZE - 1] & CollisionFlag.PL_WALK_NW) === 0) {
++                stamp[idx + SIZE - 1] = gen;
+                 queue[tail++] = ((x + 1) << 16) | (z - 1);
+             }
+ 
+-            index = CollisionMap.index(x - 1, z + 1);
+-            if (
+-                x > 0 &&
+-                z < SIZE - 1 &&
+-                stamp[index] !== gen &&
+-                (flags[index] & CollisionFlag.PL_WALK_SE) === 0 &&
+-                (flags[CollisionMap.index(x - 1, z)] & CollisionFlag.PL_WALK_E) === CollisionFlag._OPEN &&
+-                (flags[CollisionMap.index(x, z + 1)] & CollisionFlag.PL_WALK_S) === CollisionFlag._OPEN
+-            ) {
+-                stamp[index] = gen;
++            if (openW && openN && stamp[idx - SIZE + 1] !== gen && (flags[idx - SIZE + 1] & CollisionFlag.PL_WALK_SE) === 0) {
++                stamp[idx - SIZE + 1] = gen;
+                 queue[tail++] = ((x - 1) << 16) | (z + 1);
+             }
+ 
+-            index = CollisionMap.index(x + 1, z + 1);
+-            if (
+-                x < SIZE - 1 &&
+-                z < SIZE - 1 &&
+-                stamp[index] !== gen &&
+-                (flags[index] & CollisionFlag.PL_WALK_SW) === 0 &&
+-                (flags[CollisionMap.index(x + 1, z)] & CollisionFlag.PL_WALK_W) === CollisionFlag._OPEN &&
+-                (flags[CollisionMap.index(x, z + 1)] & CollisionFlag.PL_WALK_S) === CollisionFlag._OPEN
+-            ) {
+-                stamp[index] = gen;
++            if (openE && openN && stamp[idx + SIZE + 1] !== gen && (flags[idx + SIZE + 1] & CollisionFlag.PL_WALK_SW) === 0) {
++                stamp[idx + SIZE + 1] = gen;
+                 queue[tail++] = ((x + 1) << 16) | (z + 1);
+             }
+         }
+ 
+         this.filledMap = map;
++        this.filledVersion = version ?? -1;
+         this.filledX = srcX;
+         this.filledZ = srcZ;
+         this.valid = true;
+diff --git a/server/webclient/src/config/LocType.ts b/server/webclient/src/config/LocType.ts
+index 0cc9ab3..9bb5b26 100644
+--- a/server/webclient/src/config/LocType.ts
++++ b/server/webclient/src/config/LocType.ts
+@@ -18,6 +18,7 @@ export default class LocType {
+     static dat: Packet | null = null;
+     static recent: (LocType | null)[] | null = null;
+     static recentPos: number = 0;
++    static cache: (LocType | undefined)[] | null = null;
+     static mc1: LruCache<Model> = new LruCache(500);
+     static mc2: LruCache<Model> = new LruCache(30);
+     static temp: Model[] = new Array(4);
+@@ -73,32 +74,41 @@ export default class LocType {
+             offset += idx.g2();
+         }
+ 
+-        this.recent = new TypedArray1d(10, null);
+-        for (let id: number = 0; id < 10; id++) {
+-            this.recent[id] = new LocType();
+-        }
++        this.cache = new Array(this.numDefinitions);
++        this.recent = null;
+     }
+ 
+     static list(id: number): LocType {
+-        if (!this.recent || !this.idx || !this.dat) {
++        if (this.recent) {
++            for (let i: number = 0; i < this.recent.length; i++) {
++                const type: LocType | null = this.recent[i];
++                if (type && type.id === id) {
++                    return type;
++                }
++            }
++        }
++
++        if (!this.idx || !this.dat) {
+             throw new Error();
+         }
+ 
+-        for (let i: number = 0; i < 10; i++) {
+-            const type: LocType | null = this.recent[i];
+-            if (type && type.id === id) {
+-                return type;
++        if (this.cache && id >= 0 && id < this.numDefinitions) {
++            const cached = this.cache[id];
++            if (cached) {
++                return cached;
+             }
+         }
+ 
+-        this.recentPos = (this.recentPos + 1) % 10;
+-
+-        const loc: LocType = this.recent[this.recentPos]!;
++        const loc: LocType = new LocType();
+         this.dat.pos = this.idx[id];
+         loc.id = id;
+         loc.reset();
+         loc.decode(this.dat);
+ 
++        if (this.cache && id >= 0 && id < this.numDefinitions) {
++            this.cache[id] = loc;
++        }
++
+         return loc;
+     }
+ 
+diff --git a/server/webclient/src/config/NpcType.ts b/server/webclient/src/config/NpcType.ts
+index e4b0b87..39cbf4e 100644
+--- a/server/webclient/src/config/NpcType.ts
++++ b/server/webclient/src/config/NpcType.ts
+@@ -14,6 +14,7 @@ export default class NpcType {
+     static dat: Packet | null = null;
+     static recent: (NpcType | null)[] | null = null;
+     static recentPos: number = 0;
++    static cache: (NpcType | undefined)[] | null = null;
+     static modelCache: LruCache<Model> = new LruCache(30);
+ 
+     id: number = -1;
+@@ -54,31 +55,40 @@ export default class NpcType {
+             offset += idx.g2();
+         }
+ 
+-        this.recent = new TypedArray1d(20, null);
+-        for (let id: number = 0; id < 20; id++) {
+-            this.recent[id] = new NpcType();
+-        }
++        this.cache = new Array(this.numDefinitions);
++        this.recent = null;
+     }
+ 
+     static list(id: number): NpcType {
+-        if (!this.recent || !this.idx || !this.dat) {
++        if (this.recent) {
++            for (let i: number = 0; i < this.recent.length; i++) {
++                const type: NpcType | null = this.recent[i];
++                if (type && type.id === id) {
++                    return type;
++                }
++            }
++        }
++
++        if (!this.idx || !this.dat) {
+             throw new Error();
+         }
+ 
+-        for (let i: number = 0; i < 20; i++) {
+-            const type: NpcType | null = this.recent[i];
+-            if (type && type.id === id) {
+-                return type;
++        if (this.cache && id >= 0 && id < this.numDefinitions) {
++            const cached = this.cache[id];
++            if (cached) {
++                return cached;
+             }
+         }
+ 
+-        this.recentPos = (this.recentPos + 1) % 20;
+-
+-        const npc: NpcType = (this.recent[this.recentPos] = new NpcType());
++        const npc: NpcType = new NpcType();
+         this.dat.pos = this.idx[id];
+         npc.id = id;
+         npc.decode(this.dat);
+ 
++        if (this.cache && id >= 0 && id < this.numDefinitions) {
++            this.cache[id] = npc;
++        }
++
+         return npc;
+     }
+ 
+diff --git a/server/webclient/src/config/ObjType.ts b/server/webclient/src/config/ObjType.ts
+index 70deeea..08f694c 100644
+--- a/server/webclient/src/config/ObjType.ts
++++ b/server/webclient/src/config/ObjType.ts
+@@ -17,6 +17,7 @@ export default class ObjType {
+     static dat: Packet | null = null;
+     static recent: (ObjType | null)[] | null = null;
+     static recentPos: number = 0;
++    static cache: (ObjType | undefined)[] | null = null;
+     static memServer: boolean = true;
+     static modelCache: LruCache<Model> = new LruCache(50);
+     static spriteCache: LruCache<Pix32> = new LruCache(200);
+@@ -77,27 +78,32 @@ export default class ObjType {
+             offset += idx.g2();
+         }
+ 
+-        this.recent = new TypedArray1d(10, null);
+-        for (let id: number = 0; id < 10; id++) {
+-            this.recent[id] = new ObjType();
+-        }
++        this.cache = new Array(this.numDefinitions);
++        this.recent = null;
+     }
+ 
+     static list(id: number): ObjType {
+-        if (!this.recent || !this.idx || !this.dat) {
++        if (this.recent) {
++            for (let i: number = 0; i < this.recent.length; i++) {
++                const type: ObjType | null = this.recent[i];
++                if (type && type.id === id) {
++                    return type;
++                }
++            }
++        }
++
++        if (!this.idx || !this.dat) {
+             throw new Error();
+         }
+ 
+-        for (let i: number = 0; i < 10; i++) {
+-            const type: ObjType | null = this.recent[i];
+-            if (type && type.id === id) {
+-                return type;
++        if (this.cache && id >= 0 && id < this.numDefinitions) {
++            const cached = this.cache[id];
++            if (cached) {
++                return cached;
+             }
+         }
+ 
+-        this.recentPos = (this.recentPos + 1) % 10;
+-
+-        const obj: ObjType = this.recent[this.recentPos]!;
++        const obj: ObjType = new ObjType();
+         this.dat.pos = this.idx[id];
+         obj.id = id;
+         obj.reset();
+@@ -114,6 +120,10 @@ export default class ObjType {
+             obj.iop = null;
+         }
+ 
++        if (this.cache && id >= 0 && id < this.numDefinitions) {
++            this.cache[id] = obj;
++        }
++
+         return obj;
+     }
+ 
+diff --git a/server/webclient/src/dash3d/CollisionMap.ts b/server/webclient/src/dash3d/CollisionMap.ts
+index e00f70f..28738ae 100644
+--- a/server/webclient/src/dash3d/CollisionMap.ts
++++ b/server/webclient/src/dash3d/CollisionMap.ts
+@@ -17,6 +17,8 @@ export default class CollisionMap {
+     readonly sizeX: number;
+     readonly sizeZ: number;
+     readonly flags: Int32Array;
++    /** Bumped on every flag mutation so ReachProbe detects collision changes without eager invalidation. */
++    version: number = 0;
+ 
+     constructor() {
+         this.sizeX = BuildArea.SIZE;
+@@ -36,14 +38,17 @@ export default class CollisionMap {
+                 }
+             }
+         }
++        this.version = (this.version + 1) | 0;
+     }
+ 
+     blockGround(tileX: number, tileZ: number): void {
+         this.flags[CollisionMap.index(tileX - this.startX, tileZ - this.startZ)] |= CollisionFlag.WR_GRND;
++        this.version = (this.version + 1) | 0;
+     }
+ 
+     unblockGround(tileX: number, tileZ: number): void {
+         this.flags[CollisionMap.index(tileX - this.startX, tileZ - this.startZ)] &= ~CollisionFlag.WR_GRND;
++        this.version = (this.version + 1) | 0;
+     }
+ 
+     addLoc(tileX: number, tileZ: number, sizeX: number, sizeZ: number, angle: LocAngle, blockrange: boolean): void {
+@@ -410,9 +415,11 @@ export default class CollisionMap {
+ 
+     private addCMap(x: number, z: number, flags: number): void {
+         this.flags[CollisionMap.index(x, z)] |= flags;
++        this.version = (this.version + 1) | 0;
+     }
+ 
+     private remCMap(x: number, z: number, flags: number): void {
+         this.flags[CollisionMap.index(x, z)] &= CollisionFlag._BOUNDS - flags;
++        this.version = (this.version + 1) | 0;
+     }
+ }
+diff --git a/server/webclient/src/lite/LiteClient.ts b/server/webclient/src/lite/LiteClient.ts
+index 87016a7..6af2ee4 100644
+--- a/server/webclient/src/lite/LiteClient.ts
++++ b/server/webclient/src/lite/LiteClient.ts
+@@ -582,25 +582,7 @@ export class LiteClient {
+      * parks the bot one tile off and the server answers "I can't reach that!".
+      */
+     locSceneInfo(sceneX: number, sceneZ: number, locId: number): { shape: number; angle: number } | null {
+-        const level = this.minusedlevel;
+-        const typecodes = [
+-            this.world.wallType(level, sceneX, sceneZ),
+-            this.world.decorType(level, sceneZ, sceneX), // (level, z, x) - matches World
+-            this.world.sceneType(level, sceneX, sceneZ),
+-            this.world.gdType(level, sceneX, sceneZ)
+-        ];
+-
+-        for (const typecode of typecodes) {
+-            if (typecode === 0 || ((typecode >> 14) & 0x7fff) !== locId) {
+-                continue;
+-            }
+-            const info = this.world.typeCode2(level, sceneX, sceneZ, typecode);
+-            if (info === -1) {
+-                continue;
+-            }
+-            return { shape: info & 0x1f, angle: (info >> 6) & 0x3 };
+-        }
+-        return null;
++        return this.world.locShapeAngle(this.minusedlevel, sceneX, sceneZ, locId);
+     }
+ 
+     /**
 diff --git a/server/webclient/src/lite/session-end.test.ts b/server/webclient/src/lite/session-end.test.ts
 new file mode 100644
 index 0000000..ea4adf8
@@ -1212,3 +2060,146 @@ index f7c5e5a..99fb031 100644
  
                  if (++cycles % KEEPALIVE_CYCLES === 0) {
                      client.writeOpcode(ClientProt.NO_TIMEOUT);
+diff --git a/server/webclient/src/lite/world/LocIndex.ts b/server/webclient/src/lite/world/LocIndex.ts
+index 9f19d8e..a07f457 100644
+--- a/server/webclient/src/lite/world/LocIndex.ts
++++ b/server/webclient/src/lite/world/LocIndex.ts
+@@ -65,7 +65,13 @@ interface LayerData {
+     values: Int32Array;
+ }
+ 
++const CACHE_CHUNK_MAX = 256;
++
+ export class LocIndex {
++    private readonly chunkCache = new Map<number, Int32Array | null>();
++    private readonly lastChunkKey = new Int32Array(SECTION_COUNT).fill(-1);
++    private readonly lastChunk: (Int32Array | null)[] = new Array(SECTION_COUNT).fill(null);
++
+     private constructor(private readonly layers: LayerData[]) {}
+ 
+     get size(): number {
+@@ -86,27 +92,72 @@ export class LocIndex {
+     }
+ 
+     private lookupSection(section: number, level: number, worldX: number, worldZ: number): number {
++        const l = level & 0x3;
++        const wx = worldX & 0x3fff;
++        const wz = worldZ & 0x3fff;
++        const cx = wx >> 6;
++        const cz = wz >> 6;
++        const ck = (section << 18) | (l << 16) | (cx << 8) | cz;
++
++        let chunk: Int32Array | null;
++        if (this.lastChunkKey[section] === ck) {
++            chunk = this.lastChunk[section]!;
++        } else {
++            chunk = this.loadChunk(section, l, cx, cz, ck);
++            this.lastChunkKey[section] = ck;
++            this.lastChunk[section] = chunk;
++        }
++        return chunk ? chunk[((wx & 63) << 6) | (wz & 63)]! : 0;
++    }
++
++    private loadChunk(section: number, l: number, cx: number, cz: number, ck: number): Int32Array | null {
++        const cached = this.chunkCache.get(ck);
++        if (cached !== undefined) {
++            return cached;
++        }
++
+         const data = this.layers[section];
+-        if (!data) {
+-            return 0;
++        if (!data || data.keys.length === 0) {
++            if (this.chunkCache.size >= CACHE_CHUNK_MAX) this.chunkCache.clear();
++            this.chunkCache.set(ck, null);
++            return null;
+         }
+ 
+-        const key = packKey(level, worldX, worldZ);
++        const keys = data.keys;
++        const values = data.values;
++        const len = keys.length;
++        const xBase = cx << 6;
++        const zStart = cz << 6;
++        const levelBits = l << 28;
+         let lo = 0;
+-        let hi = data.keys.length - 1;
+-        while (lo <= hi) {
+-            const mid = (lo + hi) >>> 1;
+-            const probe = data.keys[mid];
+-            if (probe === key) {
+-                return data.values[mid];
++        let grid: Int32Array | null = null;
++
++        for (let lx = 0; lx < 64 && lo < len; lx++) {
++            const xShift = levelBits | ((xBase | lx) << 14);
++            const kMin = xShift | zStart;
++            const kMax = xShift | (zStart + 63);
++            if (keys[lo]! < kMin) {
++                let a = lo;
++                let b = len - 1;
++                while (a <= b) {
++                    const m = (a + b) >>> 1;
++                    if (keys[m]! < kMin) a = m + 1;
++                    else b = m - 1;
++                }
++                lo = a;
+             }
+-            if (probe < key) {
+-                lo = mid + 1;
+-            } else {
+-                hi = mid - 1;
++            while (lo < len && keys[lo]! <= kMax) {
++                grid ??= new Int32Array(4096);
++                grid[(lx << 6) | (keys[lo]! & 63)] = values[lo]!;
++                lo++;
+             }
+         }
+-        return 0;
++
++        if (this.chunkCache.size >= CACHE_CHUNK_MAX) {
++            this.chunkCache.clear();
++        }
++        this.chunkCache.set(ck, grid);
++        return grid;
+     }
+ 
+     // ---------------------------------------------------------------- building
+diff --git a/server/webclient/src/lite/world/SceneLite.ts b/server/webclient/src/lite/world/SceneLite.ts
+index 3caa326..10bde63 100644
+--- a/server/webclient/src/lite/world/SceneLite.ts
++++ b/server/webclient/src/lite/world/SceneLite.ts
+@@ -88,6 +88,18 @@ export class SceneLite {
+         return -1;
+     }
+ 
++    /** Direct lookup of (shape, angle) without building synthetic typecodes across all 4 layers. */
++    locShapeAngle(level: number, sceneX: number, sceneZ: number, locId: number): { shape: number; angle: number } | null {
++        const layers = [LocLayer.WALL, LocLayer.WALL_DECOR, LocLayer.GROUND, LocLayer.GROUND_DECOR];
++        for (let i = 0; i < layers.length; i++) {
++            const value = this.valueAt(layers[i]!, level, sceneX, sceneZ);
++            if (value > 0 && valueLocId(value) === locId) {
++                return { shape: valueShape(value), angle: valueAngle(value) };
++            }
++        }
++        return null;
++    }
++
+     // --------------------------------------------------------- zone mutations
+ 
+     /** LOC_ADD_CHANGE: server placed or replaced a loc at a world coord. */
+@@ -157,9 +169,11 @@ export class SceneLite {
+         const worldX = this.baseX + sceneX;
+         const worldZ = this.baseZ + sceneZ;
+ 
+-        const override = this.overlay.get(overlayKey(layer, level, worldX, worldZ));
+-        if (override !== undefined) {
+-            return override === DELETED ? 0 : override;
++        if (this.overlay.size > 0) {
++            const override = this.overlay.get(overlayKey(layer, level, worldX, worldZ));
++            if (override !== undefined) {
++                return override === DELETED ? 0 : override;
++            }
+         }
+ 
+         return this.index.lookup(layer, level, worldX, worldZ);

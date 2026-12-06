@@ -3,6 +3,7 @@ import {
     bridgeStagingWaypoints,
     canPickJailDoor,
     planTempleEscape,
+    templeGuardToClear,
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
@@ -59,6 +60,28 @@ describe('Monkey Madness pure helpers', () => {
         expect(planTempleEscape({ x: 2805, z: 2784 }, [{ x: 2803, z: 2784 }, { x: 2805, z: 2782 }, { x: 2806, z: 2783 }, { x: 2806, z: 2785 }])).toEqual({
             kind: 'wait',
         });
+    });
+
+    test('templeGuardToClear names the guard whose death opens the floor, else the ladder', () => {
+        // A way out already: no guard to kill.
+        expect(templeGuardToClear({ x: 2805, z: 2784 }, [{ x: 2806, z: 2783 }, { x: 2803, z: 2785 }])).toBeNull();
+        // Boxed at (2805,2784): the west guard (2803,2784) holds the floor way; with it dead the floor opens.
+        const west = { x: 2803, z: 2784 };
+        const box = [west, { x: 2805, z: 2782 }, { x: 2806, z: 2783 }, { x: 2806, z: 2785 }];
+        expect(planTempleEscape({ x: 2805, z: 2784 }, box).kind).toBe('wait');
+        expect(templeGuardToClear({ x: 2805, z: 2784 }, box)).toBe(west);
+        // The floor and the ladder held, the east corridor open: walk to its top (2808,2781) by 2807,2782, kill nothing.
+        const eastOpen = [{ x: 2803, z: 2781 }, { x: 2803, z: 2783 }, { x: 2803, z: 2785 }, { x: 2803, z: 2787 }, { x: 2805, z: 2785 }];
+        expect(planTempleEscape({ x: 2806, z: 2783 }, eastOpen)).toEqual({ kind: 'floor', target: { x: 2808, z: 2781 } });
+        expect(templeGuardToClear({ x: 2806, z: 2783 }, eastOpen)).toBeNull();
+        expect(planTempleEscape({ x: 2808, z: 2782 }, [])).toEqual({ kind: 'floor', target: { x: 2808, z: 2781 } });
+        // Boxed at (2806,2784): only the ladder guard's death opens a way (the ladder tile 2806,2785).
+        const ladderGuard = { x: 2806, z: 2785 };
+        const corner = [{ x: 2803, z: 2783 }, { x: 2804, z: 2782 }, { x: 2805, z: 2782 }, ladderGuard, { x: 2804, z: 2784 }, { x: 2807, z: 2782 }];
+        expect(planTempleEscape({ x: 2806, z: 2784 }, corner).kind).not.toBe('floor');
+        const pick = templeGuardToClear({ x: 2806, z: 2784 }, corner);
+        expect(pick).not.toBeNull();
+        expect(planTempleEscape({ x: 2806, z: 2784 }, corner.filter(g => g !== pick)).kind).not.toBe('wait');
     });
 
     test('canPickJailDoor enforces lane safety and allows early pick when guard exits west', () => {
