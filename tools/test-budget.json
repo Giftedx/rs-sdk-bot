@@ -19,26 +19,22 @@
   "linux": 13,
   "windows": 15
  },
- "packages/core/test/pathcache-single-flight.test.ts": {
-  "windows": 14
- },
  "packages/core/test/pathcache.test.ts": {
-  "windows": 19
+  "windows": 14
  },
  "packages/core/test/pocket-exits.test.ts": {
   "linux": 124,
   "windows": 96
  },
  "packages/core/test/route-scope-labels.test.ts": {
-  "linux": 26,
-  "windows": 29
+  "linux": 24,
+  "windows": 27
  },
  "packages/core/test/session-lifecycle.test.ts": {
   "windows": 19
  },
  "packages/core/test/session-recovery-permit.test.ts": {
-  "linux": 14,
-  "windows": 85
+  "windows": 70
  },
  "packages/core/test/world-golden.test.ts": {
   "linux": 140,
@@ -49,25 +45,22 @@
   "windows": 13
  },
  "packages/dashboard/publish.test.ts": {
-  "windows": 22
+  "windows": 21
  },
  "packages/fleet/test/live-update.test.ts": {
   "windows": 19
  },
- "packages/knowledge/test/item-sources.test.ts": {
-  "windows": 13
- },
  "packages/knowledge/test/perf-parity.test.ts": {
-  "linux": 19,
-  "windows": 21
+  "linux": 18,
+  "windows": 19
  },
  "packages/knowledge/test/shortcuts.test.ts": {
   "linux": 22,
   "windows": 16
  },
  "packages/planner/test/ironman.test.ts": {
-  "linux": 81,
-  "windows": 86
+  "linux": 78,
+  "windows": 82
  },
  "packages/practice/test/agility-order-proof.test.ts": {
   "linux": 21,
@@ -78,7 +71,7 @@
  },
  "packages/practice/test/shark-supply-order-proof.test.ts": {
   "linux": 16,
-  "windows": 31
+  "windows": 29
  },
  "packages/practice/test/swarm-recovery-chain.test.ts": {
   "windows": 14
@@ -98,19 +91,19 @@
  },
  "scripts/handoff-inputs.test.ts": {
   "linux": 14,
-  "windows": 17
+  "windows": 15
  },
  "scripts/measure/aio-practice-bench.test.ts": {
   "windows": 16
  },
  "tools/check-rev289-names.test.ts": {
-  "linux": 26,
+  "linux": 22,
   "windows": 31
  },
  "tools/fast-tsc.test.ts": {
   "windows": 15
  },
  "tools/typecheck-narrow.test.ts": {
-  "windows": 31
+  "windows": 18
  }
 }
