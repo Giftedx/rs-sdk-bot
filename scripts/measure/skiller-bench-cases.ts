@@ -246,6 +246,20 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
       pass: s => ok(s) && /LOG_BANK_RESULT banked=(?:169|1[7-9]\d) /.test(s) && / died=false /.test(s),
     }),
+    // wc-burn: the willows of wc-3t-draynor burnt on the line beside the trees (WC_BURN_TARGET), Firemaking 30 to 74
+    // (75 willows), and 25 more banked, against the matched control: 100 willows chopped and banked (ctl-bank), then
+    // burnt from the bank to Firemaking 74 by the firemaking order (ctl-fm). Compare loop ticks with ctl-bank + ctl-fm.
+    ...([['loop', ['WC_BURN_TARGET=74', 'WC_BANK_LOGS=25']], ['ctl-bank', ['WC_BANK_LOGS=100']]] as const).map(([tag, mode]) =>
+      skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_BURY=0', ...mode, 'CAP=4000'], {
+        key: `extra:wc-burn-${tag}`, timeoutMs: 600_000, output: /^RESULT ok .*? ticks=(\d+)/m,
+        presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Firemaking: 30, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 590, count: 1 }] },
+        pass: s => ok(s) && / died=false /.test(s) && (tag === 'loop' ? /LOG_BURN_RESULT burnt=\d+ firemaking=(?:7[4-9]|[89]\d) /.test(s) && /LOG_BANK_RESULT banked=(?:2[5-9]|[3-9]\d) /.test(s)
+          : /LOG_BANK_RESULT banked=(?:\d{3}) /.test(s)),
+      })),
+    skiller('firemaking', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=74', 'LOG=willow', 'TOOL_BUDGET=0', 'CAP=1500'], {
+      key: 'extra:wc-burn-ctl-fm', timeoutMs: 600_000, output: /"logsBurnt":(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Firemaking: 30 }, inventory: [{ id: 590, count: 1 }], bank: [{ id: 1519, count: 100 }] },
+    }),
     // cut: the same 169 banked willow logs cut into unstrung willow longbows at the Draynor bank, Fletching 75.
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=169', 'CAP=1500', 'MEMBERS=1'], {
       key: 'extra:fletch-longbow-banked', timeoutMs: 600_000, output: /"made":(\d+)/,

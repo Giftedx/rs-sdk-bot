@@ -19,6 +19,9 @@
 // the fletch weak queue (OpLocHandler.ts clearPendingAction).
 // WC_BANK_LOGS=<n> keeps the better logs and banks them at the site bank (a site with a bank: draynor) with a full pack,
 // until n are banked. Each trip's ticks, from the bank click to the next knife cycle, go in the LOG_BANK_RESULT line.
+// WC_BURN_TARGET=<level> keeps the better logs and, with a full pack, burns them on the site's burn line beside the
+// trees (packages/workers/src/gather/wc-burn.ts) until Firemaking reaches the level; only then does WC_BANK_LOGS bank
+// a full pack. A burn costs 4 ticks a log and no bank trip. The tinderbox comes from the pack or the site bank.
 // Code-read facts (vendor/rs-sdk/server/content/scripts):
 // - The server gives 25x XP: a normal log is 625 XP, oak 937.5, willow 1687.5 (skill_woodcutting/configs/trees.dbrow
 //   productexp, in tenths). A dragon bone is 1800 Prayer XP (skill_prayer/configs/bones.obj bone_exp 720).
@@ -72,6 +75,7 @@ import {
     openBankBoothDirect,
     treeEdgeDistance,
 } from '../../packages/workers/src/gather/woodcutting';
+import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnXpGuess, canBurn, nextBurnTile, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
 import { newGiver, stage, refollow, beside, handOver, staged, giverStats, type Giver } from '../site-givers';
 
 const CAP = Number(process.env.CAP ?? 3000);
@@ -89,6 +93,8 @@ const FLETCH_BANK = process.env.WC_FLETCH_BANK === '1';
 const BOWS = /longbow$/i;
 const FLETCH_TARGET = Number(process.env.FLETCH_TARGET ?? 99);
 const BANK_LOGS = Number(process.env.WC_BANK_LOGS ?? 0);
+const BURN_TARGET = Number(process.env.WC_BURN_TARGET ?? 0);
+const TINDERBOX = /^tinderbox$/i;
 // Arrowheads by metal (arrows.dbrow), most XP first, and the feather and shaft objects.
 const ARROWHEADS = [44, 43, 42, 41, 40, 39];
 const FEATHER = 314, SHAFT = 52, HEADLESS = 53;
@@ -165,6 +171,9 @@ try {
     const plvl = () => s.sdk.getSkill('Prayer')?.baseLevel ?? 0;
     const fxp = () => s.sdk.getSkillXp('Fletching') ?? 0;
     const flvl = () => s.sdk.getSkill('Fletching')?.baseLevel ?? 0;
+    const fmxp = () => s.sdk.getSkillXp('Firemaking') ?? 0;
+    const fmlvl = () => s.sdk.getSkill('Firemaking')?.baseLevel ?? 0;
+    if (BURN_TARGET > 0 && !BURN_LINES[siteName]) await finish([s], false, `WC_BURN_TARGET: site ${siteName} has no burn line: ${Object.keys(BURN_LINES).join(', ')}`);
     if (FLETCH && FLETCH !== 'longbow' && FLETCH !== 'shafts') await finish([s], false, `unknown WC_FLETCH ${FLETCH}: longbow, shafts`);
     const hp =() => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const coins = () => countItems(s, COINS);
@@ -182,7 +191,7 @@ try {
     // site it cannot use.
     const combat0 = pos()?.combatLevel ?? 0;
     if (combat0 < site.minCombat) await finish([s], false, `site ${siteName} needs combat ${site.minCombat}, the account has ${combat0}`);
-    const xp0 = xp(), pxp0 = pxp(), fxp0 = fxp();
+    const xp0 = xp(), pxp0 = pxp(), fxp0 = fxp(), fmxp0 = fmxp();
     const t0 = s.tick();
     const now = () => s.tick() - t0;
     const left = () => CAP - 20 - now();
@@ -222,6 +231,8 @@ try {
     // WC_BANK_LOGS: logs banked, each trip's logs and ticks, and the tick the open trip started (-1: none).
     let logsBanked = 0, tripStart = -1, wielded = false;
     const tripLogs: number[] = [], tripTicks: number[] = [];
+    // WC_BURN_TARGET: logs burnt, burn passes, the pass ticks and their walks, refused lights and relights.
+    let burnt = 0, burnPasses = 0, burnTicks = 0, burnWalkTicks = 0, burnRefusals = 0, burnRelights = 0;
     let tries = 0, stuns = 0, cycles = 0, buryCycles = 0, plainClicks = 0, approaches = 0, drops = 0, bans = 0, dialogs = 0, banks = 0, quick = 0, cycleDrops = 0, modalCloses = 0, trades = 0, tradeTicks = 0;
     let axe: Axe | null = axeHeld();
     // Bones left in the site bank: -1 until the bank is seen.
@@ -242,6 +253,10 @@ try {
             // A trip with no knife cycle after it (the last one) has no walk back, so it is left out of the per-log cost.
             const full = tripTicks.length, fullLogs = tripLogs.slice(0, full).reduce((a, b) => a + b, 0), fullTicks = tripTicks.reduce((a, b) => a + b, 0);
             console.log(`LOG_BANK_RESULT banked=${logsBanked} target=${BANK_LOGS} trips=${tripLogs.length} logs=${JSON.stringify(tripLogs)} tripTicks=${JSON.stringify(tripTicks)} ticksPerLog=${fullLogs ? (fullTicks / fullLogs).toFixed(3) : '-'} wielded=${wielded} ticks=${ticks}`);
+        }
+        if (BURN_TARGET > 0) {
+            console.log(`RATE firemaking ${fmxp() - fmxp0} ${ticks}`);
+            console.log(`LOG_BURN_RESULT burnt=${burnt} firemaking=${fmlvl()} target=${BURN_TARGET} fmXp=${fmxp() - fmxp0} passes=${burnPasses} burnTicks=${burnTicks} burnWalkTicks=${burnWalkTicks} ticksPerLog=${burnt ? (burnTicks / burnt).toFixed(3) : '-'} refusals=${burnRefusals} relights=${burnRelights} ticks=${ticks}`);
         }
         const p = pos();
         const detail = `woodcutting=${lvl()} target=${TARGET} xp=${gained} prayer=${plvl()} prayerXp=${pxp() - pxp0} buried=${buried} ticks=${ticks} site=${siteName} at=${p?.worldX},${p?.worldZ},${p?.level} hp=${hp()} hpMin=${hpMin} died=${died} axe=${axe} `
@@ -308,8 +323,10 @@ try {
     const knifeFrom = pos();
     if (site.bank && knifeFrom && cheb(KNIFE_AT, knifeFrom) < cheb(site.bank, knifeFrom)) await takeKnife();
 
-    // ---- Step 0: at a site with a bank, withdraw a missing knife and best owned axe in one fast bank trip.
-    if (site.bank &&(slotOf(/^knife$/i) === undefined || tier(axeHeld()) < tier('rune'))) {
+    // ---- Step 0: at a site with a bank, withdraw a missing knife, tinderbox (WC_BURN_TARGET) and best owned axe in
+    // one fast bank trip.
+    const needTinder = () => BURN_TARGET > 0 && fmlvl() < BURN_TARGET && slotOf(TINDERBOX) === undefined;
+    if (site.bank && (slotOf(/^knife$/i) === undefined || tier(axeHeld()) < tier('rune') || needTinder())) {
         const p = pos();
         if (!p || cheb(site.bank, p) > 14) await walk(site.bank.x, site.bank.z, 3);
         const opened = await openBankBoothDirect(s, {
@@ -323,6 +340,8 @@ try {
             const reqs: { id: number; amount: number; item: any }[] = [];
             const knife = slotOf(/^knife$/i) === undefined ? items().find(i => /^knife$/i.test(i.name) && i.count > 0) : undefined;
             if (knife) reqs.push({ id: knife.id, amount: 1, item: knife });
+            const tinder = needTinder() ? items().find(i => TINDERBOX.test(i.name) && i.count > 0) : undefined;
+            if (tinder) reqs.push({ id: tinder.id, amount: 1, item: tinder });
             for (let k = AXES.length - 1; k >= 0 && tier(AXES[k]!) > tier(axeHeld()); k--) {
                 const a = items().find(i => new RegExp(`^${AXES[k]} axe$`, 'i').test(i.name) && i.count > 0);
                 if (!a) continue;
@@ -346,8 +365,9 @@ try {
             // Walk-closed bank: the next walk or OPLOC clears the bank modal on tick 1 without a separate closeBank tick.
         } else lastFail = 'openBank failed';
         axe = axeHeld();
-        console.log(`WC_TOOLS_FROM_BANK ${JSON.stringify({ axe, knife: slotOf(/^knife$/i) !== undefined })}`);
+        console.log(`WC_TOOLS_FROM_BANK ${JSON.stringify({ axe, knife: slotOf(/^knife$/i) !== undefined, tinderbox: slotOf(TINDERBOX) !== undefined })}`);
     }
+    if (needTinder()) await end(false, 'WC_BURN_TARGET needs a tinderbox in the pack or the site bank');
 
     // ---- Step 1: coins from Lumbridge men, one direct click every 2 ticks, only while the axe the coins buy is
     // better than the axe held. A fail costs 1 HP, and hp-floor stops at HP 2 (2x maxHit=1), so stop at HP 4 so a
@@ -481,7 +501,7 @@ try {
         const p = pos();
         if (!p) return null;
         // Spare normal logs first, up to the count the cycles keep: one with givers or bank-bones, three in a plain run.
-        const fewLogs = countItems(s, NORMAL_LOGS) < (givers.length || BANK_BONES || FLETCH || BANK_LOGS ? KEEP_LOGS : 3) && slotOf(/^knife$/i) !== undefined;
+        const fewLogs = countItems(s, NORMAL_LOGS) < (givers.length || BANK_BONES || FLETCH || BANK_LOGS || BURN_TARGET ? KEEP_LOGS : 3) && slotOf(/^knife$/i) !== undefined;
         let best: any = null, bestScore = 0;
         for (const l of (st()?.nearbyLocs ?? []) as any[]) {
             if (l.reachable === false) continue;
@@ -770,6 +790,100 @@ try {
     const fletchLeft = () => !!FLETCH && flvl() < FLETCH_TARGET;
     const betterHeld = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => DROP_LOGS.test(i.name)).length;
     const bankLogsLeft = () => BANK_LOGS > 0 && logsBanked < BANK_LOGS;
+    // WC_BURN_TARGET: the better logs Firemaking can burn, and the logs the target still needs (the XP a log is measured
+    // at each burn, by log id; before the first, the config value).
+    const burnLeft = () => BURN_TARGET > 0 && fmlvl() < BURN_TARGET;
+    const burnable = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => DROP_LOGS.test(i.name) && canBurn(i.id, fmlvl()));
+    const burnXp = new Map<number, number>();
+    const burnNeed = () => {
+        if (!burnLeft()) return 0;
+        const id = burnable()[0]?.id;
+        const per = id === undefined ? 0 : burnXp.get(id) ?? burnXpGuess(id);
+        return per > 0 ? burnLogsNeeded(xpForLevel(BURN_TARGET), fmxp(), per) : Infinity;
+    };
+    const burnTiles = burnLineTiles(BURN_LINES[siteName] ?? []);
+    const burnRefused = new Map<string, number>();
+    const fireAt = (t: BurnTile) => (st()?.nearbyLocs ?? []).some((l: any) => l.x === t.x && l.z === t.z && /^fire$/i.test(l.name));
+    const burnBlocked = (t: BurnTile) => fireAt(t) || (burnRefused.get(key(t)) ?? -1) > now();
+    // Run to a line tile with the server's path (MoveClick also closes a level-up dialog), until on it or still.
+    const walkToTile = async (t: BurnTile) => {
+        const w0 = now();
+        await s.direct({ type: 'walkTo', x: t.x, z: t.z, running: true, reason: 'SDK' });
+        let prev = pos();
+        for (let k = 0; k < 20 && !died; k++) {
+            await waitTicks(s, 1);
+            const p = pos();
+            if (p && p.worldX === t.x && p.worldZ === t.z) break;
+            if (k >= 1 && p && prev && p.worldX === prev.worldX && p.worldZ === prev.worldZ) break;
+            prev = p;
+        }
+        burnWalkTicks += now() - w0;
+    };
+    // Burn n logs on the site's burn line, starting at the free line tile nearest the player. Each fire pushes the
+    // player onto the next line tile (wc-burn.ts BURN_LINES), so a chain needs no walk until a row ends or a tile burns.
+    const burnPass = async (n: number) => {
+        const b0 = now();
+        burnPasses++;
+        let lit = 0, cursor = -1, misses = 0;
+        while (lit < n && burnLeft() && misses < 4 && !died && left() > 0) {
+            const item = burnable()[0], tb = slotOf(TINDERBOX), p = pos();
+            if (!item || tb === undefined || !p) break;
+            const here = burnTiles.findIndex(t => t.x === p.worldX && t.z === p.worldZ);
+            if (here < 0 || burnBlocked(burnTiles[here]!)) {
+                let k = cursor >= 0 ? nextBurnTile(burnTiles, cursor, burnBlocked) : -1;
+                if (cursor < 0) {
+                    let best = Infinity;
+                    burnTiles.forEach((t, i) => { const d = cheb(t, p); if (d < best && !burnBlocked(t)) { best = d; k = i; } });
+                }
+                if (k < 0) { await waitTicks(s, 1); misses++; continue; }
+                cursor = k;
+                await walkToTile(burnTiles[k]!);
+                const q = pos();
+                if (!q || q.worldX !== burnTiles[k]!.x || q.worldZ !== burnTiles[k]!.z) { misses++; burnRefused.set(key(burnTiles[k]!), now() + 50); }
+                continue;
+            }
+            cursor = here;
+            const msg0 = Math.max(0, ...(st()?.gameMessages ?? []).map((m: any) => m.observationId ?? 0));
+            const fresh = (re: RegExp) => (st()?.gameMessages ?? []).some((m: any) => (m.observationId ?? 0) > msg0 && re.test(m.text));
+            const x0 = fmxp(), n0 = heldId(item.id);
+            await s.direct({ type: 'useItemOnItem', sourceSlot: tb, targetSlot: item.slot, reason: 'SDK' });
+            let gain = 0;
+            // A roll fails at low Firemaking (each try 4 ticks): wait up to 5 tries. A dialog that opens after the light
+            // stops it; close it, then light the log on the ground.
+            for (let k = 1; k <= 24 && !died; k++) {
+                await waitTicks(s, 1);
+                if (fmxp() > x0) { gain = fmxp() - x0; break; }
+                if (fresh(/can't light a fire here/i)) break;
+                if (k % 6 === 0) {
+                    if (s.sdk.getDialog()?.isOpen || st()?.modalOpen) { await s.direct({ type: 'closeModal', reason: 'SDK' }); modalCloses++; await waitTicks(s, 1); }
+                    const g = (st()?.groundItems ?? []).find((i: any) => i.id === item.id && i.x === p.worldX && i.z === p.worldZ) as any;
+                    if (heldId(item.id) < n0 && g) {
+                        const op = g.optionsWithIndex?.find((o: any) => /^light$/i.test(o.text))?.opIndex ?? 4;
+                        await s.direct({ type: 'interactGroundItem', x: g.x, z: g.z, itemId: g.id, optionIndex: op, reason: 'SDK' });
+                        burnRelights++;
+                    } else if (heldId(item.id) >= n0) {
+                        const t2 = slotOf(TINDERBOX), l2 = burnable()[0];
+                        if (t2 !== undefined && l2) { await s.direct({ type: 'useItemOnItem', sourceSlot: t2, targetSlot: l2.slot, reason: 'SDK' }); burnRelights++; }
+                    }
+                }
+            }
+            if (gain <= 0) {
+                burnRefusals++;
+                misses++;
+                burnRefused.set(key(burnTiles[here]!), now() + 200);
+                lastFail = `burn at ${key(burnTiles[here]!)}: no XP`;
+                continue;
+            }
+            burnXp.set(item.id, gain);
+            burnt++;
+            lit++;
+            misses = 0;
+            cursor = here + 1;
+            // The push sets p_delay(0): a message in the next tick is refused, so the next light waits one tick.
+            await waitTicks(s, 1);
+        }
+        burnTicks += now() - b0;
+    };
     const heldId = (id: number) => ((s.sdk.getInventory() ?? []) as any[]).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
     const closeModals = async () => {
         if (!s.sdk.getDialog()?.isOpen && !st()?.modalOpen) return;
@@ -884,7 +998,7 @@ try {
     let preApproach: any = null;
     const spots = [site.anchor, ...(site.more ?? [])];
     let lastXp = xp(), lastGain = now();
-    for (let i = 0; i < 20000 && (lvl() < TARGET || prayerLeft() || fletchLeft() || bankLogsLeft()) && !died && left() > 0; i++) {
+    for (let i = 0; i < 20000 && (lvl() < TARGET || prayerLeft() || fletchLeft() || bankLogsLeft() || burnLeft()) && !died && left() > 0; i++) {
         checkLevels();
         const x = xp();
         if (x > lastXp) { lastXp = x; lastGain = now(); }
@@ -903,11 +1017,18 @@ try {
         // free and no normal log yet, the plain chain fills that slot with the knife's log.
         const knifeAndLog = slotOf(/^knife$/i) !== undefined && slotOf(NORMAL_LOGS) !== undefined;
         // WC_BANK_LOGS banks the last part pack as soon as it makes up the target.
-        const lastLogs = bankLogsLeft() && betterHeld() > 0 && logsBanked + betterHeld() >= BANK_LOGS;
-        if ((invLen() >= 27 || lastLogs || shaftLogsEnough()) && !(buryOn() && boneCount() > 0 && (knifeAndLog || invLen() < 28))) {
+        // WC_BURN_TARGET burns first: the banked logs are the ones left after the Firemaking target.
+        const lastLogs = bankLogsLeft() && !burnLeft() && betterHeld() > 0 && logsBanked + betterHeld() >= BANK_LOGS;
+        const burnN = BURN_TARGET > 0 ? burnNow({ burnable: burnable().length, need: burnNeed(), packFull: invLen() >= 27 }) : 0;
+        if ((invLen() >= 27 || lastLogs || burnN > 0 || shaftLogsEnough()) && !(buryOn() && boneCount() > 0 && (knifeAndLog || invLen() < 28))) {
+            if (burnLeft() && burnN === 0 && betterHeld() > 0) await end(false, `Firemaking ${fmlvl()} burns none of the logs held`);
             // The bank when bones are wanted or held (past PRAYER_TARGET they go back in); else the logs go on the
             // ground, which takes fewer ticks than the walk to the bank.
-            if (FLETCH) await fletchPack();
+            if (burnN > 0) {
+                const before = burnt;
+                await burnPass(burnN);
+                if (burnt === before) await end(false, `burn pass lit no log: ${lastFail}`);
+            } else if (FLETCH) await fletchPack();
             else if (BANK_LOGS > 0 && site.bank && spareLogs() > 0) await restock();
             else if (canBank() && (buryOn() || boneCount() > 0) && spareLogs() > 0) await restock(); else await dropLogs();
             if (invLen() >= 27) await end(false, 'pack full with no log to bank or drop');
@@ -992,7 +1113,7 @@ try {
         // WC_FLETCH keeps the logs it cuts: longbow drops only spare normal logs, shafts only better logs.
         const spare = (FLETCH === 'longbow' ? inv.find(i => /longbow$/i.test(i.name)) ?? inv.filter(i => NORMAL_LOGS.test(i.name))[KEEP_LOGS]
             : FLETCH === 'shafts' ? inv.find(i => DROP_LOGS.test(i.name))
-            : BANK_LOGS > 0 ? inv.filter(i => NORMAL_LOGS.test(i.name))[KEEP_LOGS]
+            : BANK_LOGS > 0 || burnLeft() ? inv.filter(i => NORMAL_LOGS.test(i.name))[KEEP_LOGS]
             : inv.find(i => DROP_LOGS.test(i.name)) ?? inv.filter(i => NORMAL_LOGS.test(i.name))[givers.length || BANK_BONES ? KEEP_LOGS : 4])?.slot as number | undefined;
         const k0 = now();
         if (tripStart >= 0 && knife !== undefined && log !== undefined) { tripTicks.push(k0 - tripStart); tripStart = -1; }
@@ -1048,7 +1169,7 @@ try {
     }
     await closeDialog();
     checkLevels();
-    const ok = lvl() >= TARGET && (PRAYER_TARGET <= 0 || plvl() >= PRAYER_TARGET) && !fletchLeft() && !bankLogsLeft() && !died;
+    const ok = lvl() >= TARGET && (PRAYER_TARGET <= 0 || plvl() >= PRAYER_TARGET) && !fletchLeft() && !bankLogsLeft() && !burnLeft() && !died;
     await end(ok, died ? 'died' : lvl() < TARGET ? `woodcutting ${lvl()} < ${TARGET}` : fletchLeft() ? `fletching ${flvl()} < ${FLETCH_TARGET}`
-        : bankLogsLeft() ? `banked ${logsBanked} < ${BANK_LOGS} logs` : `prayer ${plvl()} < ${PRAYER_TARGET}`);
+        : bankLogsLeft() ? `banked ${logsBanked} < ${BANK_LOGS} logs` : burnLeft() ? `firemaking ${fmlvl()} < ${BURN_TARGET}` : `prayer ${plvl()} < ${PRAYER_TARGET}`);
 } catch (e) { await finish(sessions(), false, String(e)); }
