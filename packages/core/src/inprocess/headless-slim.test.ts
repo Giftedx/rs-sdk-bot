@@ -600,6 +600,17 @@ test('slimmed StateCollector and SceneLite lazily materialize nearbyLocs, memoiz
         expect(st3.nearbyLocs.map((l: any) => l.id)).toEqual([2090, 1276]);
         expect(rawCalls).toBeGreaterThan(callsAfterFirst);
 
+        // Versionless CollisionMap must not reuse _locCache when reachability is active.
+        const savedVer = map.version;
+        delete map.version;
+        const callsBeforeNoVer = rawCalls;
+        expect(collector.collectState(4, true).nearbyLocs.map((l: any) => l.id)).toEqual([2090, 1276]);
+        const callsAfterNoVer1 = rawCalls;
+        expect(callsAfterNoVer1).toBeGreaterThan(callsBeforeNoVer);
+        expect(collector.collectState(5, true).nearbyLocs.map((l: any) => l.id)).toEqual([2090, 1276]);
+        expect(rawCalls).toBeGreaterThan(callsAfterNoVer1);
+        map.version = savedVer;
+
         // Chat sequence bump invalidates chat cache immediately.
         client.chatText.unshift('You swing your pick at the rock.');
         client.chatUsername.unshift('');

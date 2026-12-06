@@ -1479,9 +1479,9 @@ export class BotStateCollector implements ScanProvider {`,
             `        // Scan nearby tiles (default 15 tile radius)
         const scanRadius = radius ?? 15;`,
             `        const scanRadius = radius ?? 15;
-        const canMemo = radius === undefined && typeof world.version === 'number';
         const curMap = c.collision?.[currentLevel] ?? null;
         const curMapVer = curMap?.version ?? -1;
+        const canMemo = radius === undefined && typeof world.version === 'number' && (!probeReady || typeof curMap?.version === 'number');
         if (canMemo
             && this._locCache !== null
             && this._locCacheWorld === world
