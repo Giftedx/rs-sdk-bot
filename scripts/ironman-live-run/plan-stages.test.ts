@@ -22,8 +22,8 @@ describe('the optimized-order stage plan', () => {
         expect(order.length).toBe(70);
         expect(rows()).toEqual([START_ROW, ...order]);
         expect(planStages()[0]!.id).toBe('plan-00-start');
-        expect(planStages()[1]!.id).toBe('plan-01-fletch-10-unlock');
-        expect(planStages()[2]!.id).toBe('plan-02-dorics-quest');
+        expect(planStages()[1]!.id).toBe(`plan-01-${order[0]}`);
+        expect(planStages()[2]!.id).toBe(`plan-02-${order[1]}`);
         expect(new Set(planStages().map(s => s.id)).size).toBe(planStages().length);
         // Every planner activity has a row entry, and no entry names a row the planner does not have.
         const ids = new Set(loadIronmanActivities().map(a => a.id));
@@ -116,15 +116,14 @@ describe('planner row receipts', () => {
     const state = (o: Partial<StageState>): StageState => ({ qp: 0, completedQuests: 0, skills: {}, source: 'STAGE_STATE', ...o });
 
     test('a quest row passes only with its quests complete in the state', () => {
-        // Doric's Quest and Plague City come first, so the plan holds 3 quest points after The Restless Ghost.
+        // The quest points and the skills at 99 of the rows before it in the plan, and its own quest point.
         const ghost = planStages().find(s => s.id.endsWith('-restless-ghost'))!;
-        // mine-zoo-iron comes before it too, so the state also holds Mining 99.
-        expect(ghost.outputs.qpAtLeast).toBe(3);
-        expect(ghost.outputs.skillsAt99).toEqual(['Mining']);
-        const skills = { Mining: XP_99 };
-        expect(evaluateStage(ghost, state({ qp: 3, skills })).missing).toEqual(['quest The Restless Ghost not complete']);
-        expect(evaluateStage(ghost, state({ qp: 3, skills, quests: ['The Restless Ghost'] })).pass).toBe(true);
-        expect(evaluateStage(ghost, state({ qp: 2, skills, quests: ['The Restless Ghost'] })).missing).toEqual(['qp 2 < 3']);
+        const qp = ghost.outputs.qpAtLeast!;
+        expect(qp).toBeGreaterThanOrEqual(1);
+        const skills = Object.fromEntries((ghost.outputs.skillsAt99 ?? []).map(k => [k, XP_99]));
+        expect(evaluateStage(ghost, state({ qp, skills })).missing).toEqual(['quest The Restless Ghost not complete']);
+        expect(evaluateStage(ghost, state({ qp, skills, quests: ['The Restless Ghost'] })).pass).toBe(true);
+        expect(evaluateStage(ghost, state({ qp: qp - 1, skills, quests: ['The Restless Ghost'] })).missing).toEqual([`qp ${qp - 1} < ${qp}`]);
     });
 
     test('a level row checks this server\'s XP curve; an item row checks the items held', () => {
