@@ -115,6 +115,7 @@ export function definitionChanges(base: Record<string, string>, head: Record<str
 // Inputs from the repository.
 
 const REL_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/g;
+const SIBLING_JSON = /['"]((?:\.{1,2}\/)*[\w.-]+(?:\/[\w.-]+)*\.json)['"]/g;
 
 // The route table at another revision: its relative import closure, read with `git show`, under .practice so the
 // signatures can be imported without a second checkout.
@@ -135,6 +136,8 @@ export function materializeAt(rev: string, entry: string): string {
       const base = posix.normalize(posix.join(posix.dirname(rel), m[1]!)).replace(/\.(?:jsx?|tsx?)$/, '');
       for (const cand of [`${base}.ts`, `${base}/index.ts`]) queue.push(cand);
     }
+    // A data file that the code reads beside itself (join(import.meta.dir, 'x.json')) is not an import.
+    if (rel.endsWith('.ts')) for (const m of text.matchAll(SIBLING_JSON)) queue.push(posix.normalize(posix.join(posix.dirname(rel), m[1]!)));
   }
   return join(dir, entry);
 }

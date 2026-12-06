@@ -606,6 +606,21 @@ export const QUEST_PICKUPS: Record<string, Item[]> = {
         { id: 1963, count: 10 },
         { id: 431, count: 1 },
     ],
+    // The Grand Tree peak: the translation book, Glough's journal, Hazelmere's scroll, the lumber order, Anita's key and
+    // the invasion plans are all in the pack when King Narnode checks inv_freespace >= 4 for the four twigs
+    // (king_narnode.rs2:100-117).
+    grandtree: [
+        { id: 784, count: 1 },
+        { id: 785, count: 1 },
+        { id: 786, count: 1 },
+        { id: 787, count: 1 },
+        { id: 788, count: 1 },
+        { id: 794, count: 1 },
+        { id: 789, count: 1 },
+        { id: 790, count: 1 },
+        { id: 791, count: 1 },
+        { id: 792, count: 1 },
+    ],
 };
 export const QUEST_ARROWS: Record<string, number> = { merlin: 40, prince: 30, hazeelcult: 20, scorpion: 40, biohazard: 20 };
 export const QUEST_CASTS: Record<string, number> = { hazeelcult: 12, prince: 15, scorpion: 30, biohazard: 12 };
