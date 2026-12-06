@@ -110,7 +110,8 @@ if (import.meta.main) {
         }
         const have = BEADS.map(held);
         const skills = COMBAT.map((k, i) => `${k}=${s.sdk.getSkill(k)?.baseLevel ?? '?'}(+${Math.round((s.sdk.getSkill(k)?.experience ?? 0) - xp0[i]!)}xp)`).join(',');
-        const ok = have.every(n => n >= 1);
+        // A cap that ends the kills short of STRICT_IMP_ATTACK fails the step, so the runner stops before the hand-in.
+        const ok = have.every(n => n >= 1) && !attackLeft();
         await finish([s], ok, `strict-imp-beads ticks=${s.tick() - t0} beads=${have.join('/')} kills=${kills} fights=${fights} walks=${walks} ${skills}`);
     } catch (e) { await finish([s], false, `strict-imp-beads ${String(e)}`); }
 }
