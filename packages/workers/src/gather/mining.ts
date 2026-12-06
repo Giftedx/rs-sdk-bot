@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
-import { directLocRouted, hasFastBankDirect, pickNearestDirectBankLoc, validateBankRouteJob } from '../../../core/src/bank-trip';
+import { directLocRouted, ensureBankOpen, hasFastBankDirect, pickNearestDirectBankLoc, tryOpenBankerNpc, validateBankRouteJob } from '../../../core/src/bank-trip';
 import { bankCargo } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -16,11 +16,12 @@ import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { questFlags } from '../../../core/src/quest-status';
 import { readLogoutProof } from '../../../core/src/session-lifecycle';
 import { type TickSource, waitTicks, waitUntil } from '../../../core/src/ticks';
+import { offlineRespawnAsk } from '../../../core/src/wait-offline';
 import { type PathDeps, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { gameDialAddress } from '../../../core/src/websocket-proxy';
 import { parseConfigs } from '../../../knowledge/src/config';
 import type { BotWorldState, NearbyLoc } from '../../../../vendor/rs-sdk/sdk/types';
-import { KNIFE, USER_EVENT_CAP, hasKnifeAndLogs, protectedLogSlot } from './knife-reset';
+import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, protectedLogSlot } from './knife-reset';
 import { runVisibleGroundLoot } from './loot';
 import { MINING_SITES, oreLag, runRotationMining, siteRocks, siteTiles } from './mining-rotation';
 import { defaultApproach, defaultWalkTargetPersist } from './runtime';
@@ -877,18 +878,76 @@ export async function mineRock(s: Session, rock: NearbyLoc, over: () => boolean,
     if (over() || !active()) return { ore: 0, xp: 0, ticks: 0, reason: 'rock-gone' };
     const option = rock.optionsWithIndex.find(o => /^mine$/i.test(o.text))!;
     const windowOpen = () => !!(s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen);
-    let sent = await s.sdk.sendInteractLoc(rock.x, rock.z, rock.id, option.opIndex);
-    for (let closes = 0; sent.success; closes++) {
-        await waitUntil(s, () => over() || progress() || !!refusal() || !active() || windowOpen(), {
-            timeoutTicks: Math.max(1, timeoutTicks - (s.tick() - start)),
-        });
-        if (over() || progress() || refusal() || !active() || !windowOpen() || closes >= 3 || s.tick() - start >= timeoutTicks) break;
-        await s.direct({ type: 'closeModal', reason: 'SDK' });
-        if (windowOpen()) {
-            await waitUntil(s, () => over() || !windowOpen(), { timeoutTicks: 2 });
+    const invNow = () => s.sdk.getInventory() ?? [];
+    const useKnifeReset =
+        process.env.MINING_KNIFE !== '0'
+        && typeof s.direct === 'function'
+        && ![2106, 2107].includes(rock.id)
+        && hasKnifeAndLogs(invNow());
+    let sent: { success: boolean; reason?: string; message?: string } = { success: true };
+    if (useKnifeReset) {
+        let targetRock = rock;
+        if (targetRock.distance > 2 && typeof s.bot?.walkTo === 'function') {
+            await s.bot.walkTo(targetRock.x, targetRock.z, 2);
+            const refreshed = (s.sdk.getState()?.nearbyLocs ?? [])
+                .filter(l => l.id === targetRock.id && l.level === targetRock.level && l.reachable !== false && l.optionsWithIndex.some(o => /^mine$/i.test(o.text)))
+                .sort((a, b) => a.distance - b.distance)[0];
+            if (refreshed) targetRock = refreshed;
         }
-        if (over() || !active()) break;
+        const opt = targetRock.optionsWithIndex.find(o => /^mine$/i.test(o.text)) ?? option;
+        const make1 = componentId('skill_multi3:make1_a');
+        let nextCutTick = s.tick();
+        const activeTarget = () =>
+            s.sdk.getState()?.nearbyLocs.some(
+                l => l.x === targetRock.x && l.z === targetRock.z && l.level === targetRock.level && l.id === targetRock.id && l.optionsWithIndex.some(o => /^mine$/i.test(o.text)),
+            );
+        for (let closes = 0; !over() && !progress() && !refusal() && activeTarget() && s.tick() - start < timeoutTicks; closes++) {
+            const cur = invNow();
+            const knife = cur.find(i => i.id === KNIFE);
+            const log = cur.find(i => i.id === NORMAL_LOGS);
+            if (!knife || !log) break;
+            const sentTick = s.tick();
+            const batch: { type: string; [k: string]: unknown }[] = [];
+            if (windowOpen()) {
+                if (closes >= 3) break;
+                batch.push({ type: 'closeModal', reason: 'SDK' });
+            }
+            if (sentTick >= nextCutTick) {
+                batch.push(
+                    { type: 'useItemOnItem', sourceSlot: knife.slot, targetSlot: log.slot, reason: 'SDK' },
+                    { type: 'clickComponent', componentId: make1, reason: 'SDK' },
+                );
+                nextCutTick = sentTick + 3;
+            }
+            batch.push({ type: 'interactLoc', x: targetRock.x, z: targetRock.z, locId: targetRock.id, optionIndex: opt.opIndex, reason: 'SDK' });
+            const replies = await Promise.all(batch.map(a => s.direct!(a as any)));
+            const reply = replies.at(-1) as { success?: boolean; reason?: string; message?: string } | undefined;
+            if (reply && reply.success === false) {
+                sent = { success: false, reason: reply.reason, message: reply.message };
+                break;
+            }
+            const waitLeft = Math.min(3, Math.max(1, timeoutTicks - (s.tick() - start)));
+            await waitUntil(
+                s,
+                () => over() || progress() || !!refusal() || !activeTarget() || (s.tick() > sentTick && windowOpen()),
+                { timeoutTicks: waitLeft },
+            );
+        }
+    } else {
+        if (windowOpen() && typeof s.direct === 'function') {
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+        }
         sent = await s.sdk.sendInteractLoc(rock.x, rock.z, rock.id, option.opIndex);
+        for (let closes = 0; sent.success; closes++) {
+            const sentTick = s.tick();
+            await waitUntil(s, () => over() || progress() || !!refusal() || !active() || (s.tick() > sentTick && windowOpen()), {
+                timeoutTicks: Math.max(1, timeoutTicks - (s.tick() - start)),
+            });
+            if (over() || progress() || refusal() || !active() || !windowOpen() || closes >= 3 || s.tick() - start >= timeoutTicks) break;
+            if (typeof s.direct === 'function') await s.direct({ type: 'closeModal', reason: 'SDK' });
+            if (over() || !active()) break;
+            sent = await s.sdk.sendInteractLoc(rock.x, rock.z, rock.id, option.opIndex);
+        }
     }
     if (sent.success && !progress() && !over() && !active()) await waitTicks(s, 1);
     const ore = ores() - before;
@@ -931,7 +990,7 @@ export async function reconcileOrePickaxeAtBank(
     },
 ): Promise<{ activeId: number | null; worn: boolean; bought?: number }> {
     const openBank = async () => {
-        if (!s.sdk.getState()?.bank?.isOpen) await s.bot.openBank();
+        if (!s.sdk.getState()?.bank?.isOpen) await ensureBankOpen(s as any, { targetBank: options.bankSpot, boundsRadius: 4, stop: options.stop });
     };
     const hooks = sessionToolHooks(s, {
         openBank,
@@ -972,7 +1031,17 @@ export async function reconcileOrePickaxeAtBank(
             allowedShops: ['pickaxeshop'],
             onlyWhenStarterOrMissing: false,
         });
-        if (shopPlan && !options.stop()) {
+        if (
+            shopPlan
+            && !options.stop()
+            && shouldAttemptShopUpgrade(shopGate, miningTier, s.tick?.() ?? 0, undefined, {
+                account: s.name,
+                shop: 'pickaxeshop',
+                itemId: shopPlan.target.id,
+                ticksSaved: 250,
+                detourTicks: 150,
+            })
+        ) {
             const res = await executeShopToolPurchase(hooks, {
                 targetId: shopPlan.target.id,
                 shop: 'pickaxeshop',
@@ -1111,7 +1180,7 @@ export async function retreatOre(
     if (expired() || dead()) throw failure('safety cleanup ended before retreat');
     const arrived = walk ? await walk(expired) : (await walkPath(await sessionWalker(s), [{ ...bank, tol: 2 }], { maxTicks: 180, stop: expired })).ok;
     if (!arrived || expired() || dead()) throw failure('bounded safety retreat failed');
-    if (!(await s.bot.openBank()).success) throw failure('safety bank unavailable');
+    if (!(await ensureBankOpen(s as any, { targetBank: bank, boundsRadius: 4, stop: () => expired() || dead() })).ok) throw failure('safety bank unavailable');
     try {
         await waitTicks(s, 1);
         const held = () => inv().filter(i => product.test(i.name)).reduce((n, i) => n + i.count, 0);
@@ -1264,8 +1333,8 @@ async function runOreGathererSession(
             if (n === 0 && !hasGem && !forceToolCheck) return;
             if (!(await travel('bank'))) return;
             if (damage || stopState() || ended || died) return;
-            const b = await s.bot.openBank();
-            if (!b.success) {
+            const b = await ensureBankOpen(s as any, { targetBank: BANK_SPOT, boundsRadius: 4, stop: over });
+            if (!b.ok) {
                 console.log(`WARN openBank failed: ${b.message}`);
                 await waitTicks(s, 1);
                 return;
@@ -1360,25 +1429,40 @@ async function runOreGathererSession(
                 if (!(await walk(x!, z!, 3))) throw new Error(`cannot reach safe mine approach ${x},${z}`);
             }
         }
+        const knifeCapable = PROFILE !== 'heroes-runite' && resolveSetting(cfg, 'MINING_KNIFE') !== '0';
         const initialPick = selectActiveOrePickaxe(s).current;
         const atMineNow = !!pos() && pos()!.level === MINE_SPOT.level && Math.max(Math.abs(pos()!.worldX - MINE_SPOT.x), Math.abs(pos()!.worldZ - MINE_SPOT.z)) <= 15;
         const keepPackRe = PROFILE === 'gold'
             ? /pickaxe$|^(shrimps|bread|trout|salmon|shark|lobster|brown apron)$/i
             : /pickaxe$|^(shrimps|bread|trout|salmon|shark|lobster)$/i;
+        const keepForRun = (item: { id: number; name: string }, logKept: { v: boolean }) => {
+            if (keepPackRe.test(item.name)) return true;
+            if (knifeCapable && item.id === KNIFE) return true;
+            if (knifeCapable && item.id === NORMAL_LOGS && !logKept.v) {
+                logKept.v = true;
+                return true;
+            }
+            return false;
+        };
+        const hasUnexpectedItems = (() => {
+            const seenLog = { v: false };
+            return s.sdk.getInventory().some(i => !keepForRun(i, seenLog));
+        })();
         if (
-            s.sdk.getInventory().some(i => !keepPackRe.test(i.name)) ||
+            hasUnexpectedItems ||
             !initialPick ||
             !atMineNow ||
             (initialPick.item.id === 1265 && (s.sdk.getSkill('Mining')?.level ?? 1) >= 6)
         ) {
             if (!(await travel('bank'))) throw Error('no ore progress: cannot reach bank route');
-            const opened = await s.bot.openBank();
-            if (!opened.success) throw new Error(`initial bank: ${opened.message}`);
-            const junkIds = new Set(s.sdk.getInventory().filter(i => !keepPackRe.test(i.name)).map(i => i.id));
+            const opened = await ensureBankOpen(s as any, { targetBank: BANK_SPOT, boundsRadius: 4, stop: over });
+            if (!opened.ok) throw new Error(`initial bank: ${opened.message}`);
+            const seenLog = { v: false };
+            const depositSlots = s.sdk.getInventory().filter(i => !keepForRun(i, seenLog));
             const oreBeforeInitialBank = oreCount();
-            for (const id of junkIds) {
-                const item = s.sdk.getInventory().find(i => i.id === id);
-                if (item) await s.bot.depositItem(item, -1);
+            for (const item of depositSlots) {
+                const cur = s.sdk.getInventory().find(x => x.slot === item.slot && x.id === item.id);
+                if (cur) await s.bot.depositItem(cur, cur.id === NORMAL_LOGS ? 1 : -1);
             }
             banked += Math.max(0, oreBeforeInitialBank - oreCount());
             const pickRes = await reconcileOrePickaxeAtBank(s, {
@@ -1388,6 +1472,17 @@ async function runOreGathererSession(
                 deps: cfg.deps,
             });
             if (!pickRes.activeId) await s.bot.withdrawItem(/^coins$/i, 25);
+            if (knifeCapable) {
+                const bankItems = s.sdk.getState()?.bank?.items ?? [];
+                if (!s.sdk.getInventory().some(i => i.id === KNIFE)) {
+                    const knifeRow = bankItems.find(i => i.id === KNIFE);
+                    if (knifeRow) await s.bot.withdrawItem(knifeRow, 1);
+                }
+                if (s.sdk.getInventory().some(i => i.id === KNIFE) && !s.sdk.getInventory().some(i => i.id === NORMAL_LOGS)) {
+                    const logRow = bankItems.find(i => i.id === NORMAL_LOGS);
+                    if (logRow) await s.bot.withdrawItem(logRow, 1);
+                }
+            }
             await s.bot.closeBank();
         }
         if (!selectActiveOrePickaxe(s).current) {
@@ -1487,11 +1582,8 @@ async function runOreGathererSession(
                 oreWaitTicks += Math.max(1, s.tick() - a);
                 continue;
             }
-            if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+            if ((s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) && typeof s.direct === 'function') {
                 await s.direct({ type: 'closeModal', reason: 'SDK' });
-                if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
-                    await waitUntil(s, st => over() || (!st?.dialog?.isOpen && !st?.modalOpen), { timeoutTicks: 2 });
-                }
             }
             const r = await mineRock(s, rock, over, Math.min(60, NO_ORE_TICKS - oreWaitTicks), ORE);
             if (r.reason === 'mined') {
@@ -1539,9 +1631,13 @@ async function runOreGathererSession(
         const xpGain = (s.sdk.getSkillXp('mining') ?? 0) - xp0;
         const ok = total > 0 && oreCount() === 0 && !died && !ended && !stopState() && !damage && stopReason !== 'no-progress' && (softClay?.ok ?? true);
         const itemId = oreProfileItemId(PROFILE);
+        const respawnByProfile: Record<OreProfile, number> = { mixed: 8, clay: 2, coal: 50, gold: 100, 'heroes-runite': 1200 };
+        const offlineAsk = stopReason === 'no-progress'
+            ? offlineRespawnAsk({ waitTicks: respawnByProfile[PROFILE], rerunCostTicks: 35, targetMet: ok })
+            : null;
         const line = `ticks=${used()} died=${died} ${counters()} ${pickLine()} profile=${PROFILE} softMade=${softClay?.made ?? 0} softBanked=${softClay?.banked ?? 0} softPreserved=${softClay?.preserved ?? true} initialOre=${initialOre} recovered=${total} xpGain=${xpGain} stop=${stopReason} ${stopState()} oreWaitTicks=${oreWaitTicks} ${
             stopReason === 'no-progress' ? 'no ore progress: bounded mining wait exhausted' : ''
-        } ${softClay && !softClay.ok ? `no soft clay progress: ${softClay.failure}` : ''} orePer1kTicks=${perK}`;
+        } ${softClay && !softClay.ok ? `no soft clay progress: ${softClay.failure}` : ''} orePer1kTicks=${perK}${offlineAsk ? ` ${offlineAsk}` : ''}`;
         return {
             ok,
             kind: ok ? 'completed' : died ? 'died' : 'failed',
@@ -1969,6 +2065,10 @@ export async function runEssenceGatherer(
         );
     };
     const tryDirectVarrockBankOpen = async (): Promise<boolean> => {
+        if (await tryOpenBankerNpc(s as any, { targetBank: ESSENCE_BANK_SPOT, boundsRadius: 4, maxDistance: 2, requireObservation: true, timeoutTicks: 4, stop: over })) {
+            active();
+            return true;
+        }
         const directBooth = findVarrockBankBooth(st()?.nearbyLocs, pos());
         if (!directBooth) return false;
         await dismissModalIfOpen();
@@ -1996,6 +2096,10 @@ export async function runEssenceGatherer(
             return;
         }
         if (yanille) {
+            if (await tryOpenBankerNpc(s as any, { targetBank: { x: site.bank.x, z: site.bank.z, level: 0 }, boundsRadius: 6, maxDistance: 2, requireObservation: true, timeoutTicks: 4, stop: over })) {
+                active();
+                return;
+            }
             const booth = () => pickNearestDirectBankLoc(st()?.nearbyLocs, { x: site.bank.x, z: site.bank.z, level: 0 }, pos(), { boundsRadius: 6 });
             if (!booth()) await walk(site.bank.x, site.bank.z, 2, () => !!booth(), true);
             active();
@@ -2026,7 +2130,10 @@ export async function runEssenceGatherer(
         }
         await dismissModalIfOpen();
         if (!st()?.bank.isOpen) {
-            const res = await action('open-bank', () => s.bot.openBank());
+            const res = await action('open-bank', async () => {
+                const r = await ensureBankOpen(s as any, { targetBank: { x: site.bank.x, z: site.bank.z, level: 0 }, boundsRadius: 6, stop: over });
+                return { success: r.ok, message: r.message };
+            });
             if (!res.success) throw new Error(`openBank failed: ${res.message}`);
             if (!(await waitUntil(s, () => over() || !!st()?.bank.isOpen, { timeoutTicks: 15 })) || !st()?.bank.isOpen) {
                 throw Error('essence bank open unobserved');
@@ -3114,7 +3221,7 @@ export async function runEscortedOre(
         let bankBaseline = 0;
         for (const s of sessions) {
             requireEscort(!limits(), 'Entry stopped');
-            await s.bot.openBank();
+            await ensureBankOpen(s as any, { targetBank: { x: BANK[0], z: BANK[1], level: 0 }, boundsRadius: 4, requireObservation: true, stop: limits });
             requireEscort(await waitUntil(s, () => !!s.bankObservation?.(), { timeoutTicks: 14 }), 'Fresh bank observation missing ' + s.name);
             if (s === miner) {
                 bankBaseline = s.bankObservation!()!.items.filter(i => i.id === ESCORT_ORE).reduce((n, i) => n + i.count, 0);
@@ -3195,7 +3302,7 @@ export async function runEscortedOre(
         holding = false;
         await home(escort!);
         requireEscort(!abort && !stop(), 'Pilot interrupted ' + abort);
-        await miner!.bot.openBank();
+        await ensureBankOpen(miner! as any, { targetBank: { x: BANK[0], z: BANK[1], level: 0 }, boundsRadius: 4, requireObservation: true, stop });
         requireEscort(await waitUntil(miner!, () => !!miner!.bankObservation?.(), { timeoutTicks: 14 }), 'Return bank unavailable');
         requireEscort(held(miner!, ESCORT_ORE) === 1, 'New carried ore differs before deposit');
         report.banked = await depositObserved(miner!, { id: ESCORT_ORE, name: 'Runite ore' });

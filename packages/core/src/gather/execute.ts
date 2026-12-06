@@ -70,6 +70,9 @@ function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): 
     ).slice(0, SOURCE_CANDIDATES);
 }
 
+const KNIFE = 946;
+const NORMAL_LOGS = 1511;
+
 async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number): Promise<StepOutcome> {
     const { s, st, held } = ctx;
     const src = MINE_SOURCES[g.id]!, inv = st()?.inventory ?? [];
@@ -80,18 +83,79 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pr
     // the iron rocks' level, so the iron comes last and a short level is the plan's order, not a wait.
     const mining = s.sdk.getSkill('Mining')?.level ?? 1;
     if (mining < src.level) return { error: `${src.name} needs Mining ${src.level}, have ${mining}` };
-    const rocks = (st()?.nearbyLocs ?? [])
-        .filter((l: any) => src.locs.includes(l.id) && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)));
-    // A rock with no route (`reachable` false) is never mined: the client sends nothing, so the cluster is skipped.
-    const rock = rocks.filter((l: any) => l.reachable !== false).sort((a: any, b: any) => a.distance - b.distance)[0];
-    if (!rock && rocks.length) {
-        console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, unreachable: rocks.length })}`);
+    const pickRock = () => {
+        const all = (st()?.nearbyLocs ?? [])
+            .filter((l: any) => src.locs.includes(l.id) && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)));
+        const reach = all.filter((l: any) => l.reachable !== false).sort((a: any, b: any) => a.distance - b.distance);
+        return { rock: reach[0], total: all.length };
+    };
+    const initial = pickRock();
+    let rock = initial.rock;
+    if (!rock && initial.total) {
+        console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, unreachable: initial.total })}`);
         return 'unreachable';
     }
     // A mined rock stands bare a while; the mine has several.
     if (!rock) {
         if (!await waitUntil(s, () => (st()?.nearbyLocs ?? []).some((l: any) => src.locs.includes(l.id)), { timeoutTicks: 60 })) return 'break';
         return 'continue';
+    }
+    const curInv = () => st()?.inventory ?? [];
+    const hasKnifeKit = () => curInv().some((i: any) => i.id === KNIFE) && curInv().some((i: any) => i.id === NORMAL_LOGS);
+    if (typeof s.direct === 'function' && hasKnifeKit()) {
+        if (rock.distance > 2 && typeof s.bot.walkTo === 'function') {
+            await s.bot.walkTo(rock.x, rock.z, 2);
+            if (held(g.id) > before) {
+                console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id) })}`);
+                return 'wait';
+            }
+            const refreshed = pickRock();
+            if (!refreshed.rock) return refreshed.total ? 'unreachable' : 'continue';
+            rock = refreshed.rock;
+        }
+        const make1 = componentId('skill_multi3:make1_a');
+        const start = s.tick();
+        let nextCutTick = start;
+        while (s.tick() - start < 30 && held(g.id) <= before) {
+            const liveRock = (st()?.nearbyLocs ?? []).find((l: any) =>
+                l.x === rock.x && l.z === rock.z && l.id === rock.id && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)),
+            );
+            if (!liveRock) break;
+            const op = (liveRock.optionsWithIndex ?? []).find((o: any) => /^mine$/i.test(o.text));
+            if (!op) break;
+            const knife = curInv().find((i: any) => i.id === KNIFE);
+            const log = curInv().find((i: any) => i.id === NORMAL_LOGS);
+            if (!knife || !log) break;
+            const winOpen = !!(st()?.dialog?.isOpen || st()?.modalOpen);
+            const sentTick = s.tick();
+            const actions: { type: string; [k: string]: unknown }[] = [];
+            if (winOpen) actions.push({ type: 'closeModal', reason: 'SDK' });
+            if (sentTick >= nextCutTick) {
+                actions.push(
+                    { type: 'useItemOnItem', sourceSlot: knife.slot, targetSlot: log.slot, reason: 'SDK' },
+                    { type: 'clickComponent', componentId: make1, reason: 'SDK' },
+                );
+                nextCutTick = sentTick + 3;
+            }
+            actions.push({ type: 'interactLoc', x: liveRock.x, z: liveRock.z, locId: liveRock.id, optionIndex: op.opIndex, reason: 'SDK' });
+            const replies = await Promise.all(actions.map(a => s.direct!(a as any)));
+            const mineReply: any = replies.at(-1);
+            if (mineReply && mineReply.success === false && mineReply.reason === 'cant_reach') {
+                console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, message: mineReply.message })}`);
+                return 'unreachable';
+            }
+            const waitLeft = Math.min(3, Math.max(1, 30 - (s.tick() - start)));
+            await waitUntil(
+                s,
+                () =>
+                    held(g.id) > before
+                    || (s.tick() > sentTick && !!(st()?.dialog?.isOpen || st()?.modalOpen))
+                    || !(st()?.nearbyLocs ?? []).some((l: any) => l.x === liveRock.x && l.z === liveRock.z && l.id === liveRock.id && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text))),
+                { timeoutTicks: waitLeft },
+            );
+        }
+        console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id), knife: true })}`);
+        return 'wait';
     }
     const r: any = await s.bot.interactLoc(rock, /^mine$/i);
     if (!r?.success && r?.reason === 'cant_reach') {

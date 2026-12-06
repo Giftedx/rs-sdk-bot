@@ -3,8 +3,10 @@ import { existsSync } from 'node:fs';
 import { accountOf, countItems, finish, getWorld, openBot, settle } from '../../../core/src/bot';
 import {
     depositBatchFast,
+    ensureBankOpen,
     fastBankWaitUntil,
     hasFastBankDirect,
+    tryOpenBankerNpc,
     withdrawBatchFast,
 } from '../../../core/src/bank-trip';
 import { bankCargo } from '../../../core/src/cargo';
@@ -42,6 +44,7 @@ import {
     shouldAttemptShopUpgrade,
     tierBoundaryOf,
 } from './tools';
+import { offlineRespawnAsk } from '../../../core/src/wait-offline';
 import { type GatherExternalDeps, type GatherOutcome, type NormalizedGatherConfig, resolveSetting } from './types';
 
 // Exact Rev 289 tree footprints (`skill_woodcutting/configs/trees/*.loc`): Oak and Yew are 3x3; Normal, Willow, Maple, Magic are 2x2.
@@ -157,6 +160,20 @@ export async function openBankBoothDirect(
 
     const p = st()?.player;
     const plane = options.bankTile?.level ?? p?.level ?? 0;
+    if (
+        p
+        && !stop()
+        && (await tryOpenBankerNpc(s as any, {
+            targetBank: options.bankTile,
+            boundsRadius: 4,
+            maxDistance: 2,
+            requireObservation: requireObs,
+            timeoutTicks: Math.min(timeoutTicks, 4),
+            stop,
+        }))
+    ) {
+        return true;
+    }
     const canSendLoc = typeof s.sdk?.sendInteractLoc === 'function' || typeof s.direct === 'function';
     if (p && canSendLoc && !stop()) {
         const booth = (st()?.nearbyLocs ?? [])
@@ -443,11 +460,15 @@ export async function runEdgevilleWoodcut(s: Session, stopped: () => boolean) {
                     const before = held(OAK_LOGS);
                     if (typeof s.sdk.sendInteractLoc === 'function') {
                         if (stNow?.modalOpen) {
-                            await s.bot.dismissBlockingUI();
+                            if (typeof s.direct === 'function') {
+                                await s.direct({ type: 'closeModal', reason: 'SDK' });
+                            } else {
+                                await s.bot.dismissBlockingUI();
+                            }
                             activeTree = undefined;
-                            continue;
                         }
                         const hadDialog = !!stNow?.dialog?.isOpen;
+                        const hadModal = !!stNow?.modalOpen;
                         if (!sameActive) {
                             // Direct OPLOC1 clears chatbox level-up dialogs synchronously on the next server tick
                             // (OpLocHandler.clearPendingAction) and lets woodcut.rs2:191 auto-chain across standing oak logs.
@@ -468,13 +489,14 @@ export async function runEdgevilleWoodcut(s: Session, stopped: () => boolean) {
                             s,
                             st => {
                                 const freshDialog = !!st?.dialog?.isOpen && (!hadDialog || s.tick() > waitStart);
+                                const freshModal = !!st?.modalOpen && (!hadModal || s.tick() > waitStart);
                                 if (
                                     !safe()
                                     || level() >= EDGEVILLE_TARGET
                                     || pack().length >= 28
                                     || held(OAK_LOGS) > before
                                     || freshDialog
-                                    || !!st?.modalOpen
+                                    || freshModal
                                 ) {
                                     return true;
                                 }
@@ -1413,7 +1435,9 @@ export async function reconcileWoodcuttingAxeAtBank(
     },
 ): Promise<{ activeId: number | null; worn: boolean; bought?: number }> {
     const openBank = async () => {
-        if (!s.sdk.getState()?.bank?.isOpen) await s.bot.openBank();
+        if (!s.sdk.getState()?.bank?.isOpen) {
+            await ensureBankOpen(s as any, { targetBank: options.bankSpot, boundsRadius: 4, stop: options.stop });
+        }
     };
     const hooks = sessionToolHooks(s, {
         openBank,
@@ -1442,7 +1466,17 @@ export async function reconcileWoodcuttingAxeAtBank(
             allowedShops: ['axeshop'],
             onlyWhenStarterOrMissing: false,
         });
-        if (shopPlan && !options.stop()) {
+        if (
+            shopPlan
+            && !options.stop()
+            && shouldAttemptShopUpgrade(shopGate, axeTier, s.tick?.() ?? 0, undefined, {
+                account: s.name,
+                shop: 'axeshop',
+                itemId: shopPlan.target.id,
+                ticksSaved: 200,
+                detourTicks: 120,
+            })
+        ) {
             const res = await executeShopToolPurchase(hooks, {
                 targetId: shopPlan.target.id,
                 shop: 'axeshop',
@@ -2312,6 +2346,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
             const stNow = s.sdk.getState();
             // Viewport modals need closeModal; chatbox level-up dialogs (dialog.isOpen && !modalOpen) are cleared synchronously
             // by OPLOC1 / OPHELDU (clearPendingAction), so clearing activeTree re-clicks without a closeModal tick.
+            const hadModal = !!stNow?.modalOpen;
             if (stNow?.modalOpen) {
                 activeTree = undefined;
                 await dismissModal();
@@ -2461,11 +2496,12 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                         s,
                         st => {
                             const freshDialog = !!st?.dialog?.isOpen && (!hadDialog || s.tick() > waitStart);
+                            const freshModal = !!st?.modalOpen && (!hadModal || s.tick() > waitStart);
                             if (
                                 over()
                                 || (heldLogs() > before && (s.sdk.getSkillXp('woodcutting') ?? 0) > xp)
                                 || freshDialog
-                                || !!st?.modalOpen
+                                || freshModal
                             ) {
                                 return true;
                             }
@@ -2563,7 +2599,8 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                     s,
                     st => {
                         const freshDialog = !!st?.dialog?.isOpen && (!hadDialog || s.tick() > waitStart);
-                        if (over() || heldLogs() > before || freeSpace() === 0 || freshDialog || !!st?.modalOpen) return true;
+                        const freshModal = !!st?.modalOpen && (!hadModal || s.tick() > waitStart);
+                        if (over() || heldLogs() > before || freeSpace() === 0 || freshDialog || freshModal) return true;
                         if (!treeAlive(st?.nearbyLocs)) {
                             activeTree = undefined;
                             return true;
@@ -2611,8 +2648,11 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
         if (!ended && !died) await bank();
         chops = banked + heldLogs();
         const perK = ((chops * 1000) / Math.max(1, used())).toFixed(2);
-        const line = `ticks=${used()} died=${died} tree=${treeKind} ${counters()} logsPer1kTicks=${perK}`;
         const ok = chops > 0 && !died && !ended;
+        const offlineAsk = !ok && !died && !ended && (treeKind === 'yew' || treeKind === 'magic')
+            ? offlineRespawnAsk({ waitTicks: treeKind === 'magic' ? 390 : 100, rerunCostTicks: 25, targetMet: ok })
+            : null;
+        const line = `ticks=${used()} died=${died} tree=${treeKind} ${counters()} logsPer1kTicks=${perK}${offlineAsk ? ` ${offlineAsk}` : ''}`;
         return {
             ok,
             kind: ok ? 'completed' : died ? 'died' : 'failed',

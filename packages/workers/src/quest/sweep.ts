@@ -1068,6 +1068,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const training = questSkillTraining(quest, skill);
             if (training) gather.tools.push(...training.tools);
+            // Bring owned knife + 1 normal log for 3-tick mining reset when pack space permits.
+            if (gather.gathers.some((g) => g.how === 'mine') && gather.tools.length <= 16) {
+                const ownedToolCount = (id: number) => countItems(pack(), id) + countItems(rows(), id);
+                if (ownedToolCount(946) > 0 && ownedToolCount(1511) > 0) {
+                    if (!gather.tools.some((t) => t.id === 946)) gather.tools.push({ id: 946, count: 1 });
+                    if (!gather.tools.some((t) => t.id === 1511)) gather.tools.push({ id: 1511, count: 1 });
+                }
+            }
             const tools = toolPlan(gather.tools, need, pack(), worn(), rows(), p.withdraw);
             p.withdraw.push(...tools.withdraw);
             const manorFood = manorFoodNeed(quest, p.missing);

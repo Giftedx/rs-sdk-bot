@@ -20,6 +20,22 @@ export function parseWaitOffline(result: string): number | null {
     return ticks > 0 ? Math.min(ticks, OFFLINE_WAIT_MAX_TICKS) : null;
 }
 
+export const OFFLINE_WAIT_RERUN_DEFAULT_TICKS = 10;
+
 /** Whether the runner waits logged out and reruns the step: a wait was asked for and reruns are left. */
 export const shouldWaitOffline = (result: string, reruns: number): number | null =>
     reruns < OFFLINE_WAIT_MAX_RERUNS ? parseWaitOffline(result) : null;
+
+/** Emit `wait_offline=<ticks>` only when incomplete and expected respawn wait exceeds rerun overhead. */
+export function offlineRespawnAsk(o: {
+    waitTicks: number;
+    rerunCostTicks?: number;
+    targetMet?: boolean;
+}): string | null {
+    if (o.targetMet) return null;
+    const wait = Math.round(o.waitTicks);
+    if (!(wait > 0)) return null;
+    const rerunCost = Math.max(1, Math.round(o.rerunCostTicks ?? OFFLINE_WAIT_RERUN_DEFAULT_TICKS));
+    if (wait <= rerunCost) return null;
+    return waitOfflineText(Math.min(wait, OFFLINE_WAIT_MAX_TICKS));
+}

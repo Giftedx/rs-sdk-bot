@@ -3449,9 +3449,12 @@ export async function strikeStart(s: Session, o: { target: number; cap: number; 
         }
     } finally {
         await walkPath(walker, [{ x: COW_NORTH_BANK.x, z: COW_NORTH_BANK.z, tol: 2 }], { maxTicks: 80 });
-        for (let n = 0; n < 5 && state()?.dialog?.isOpen; n++) {
-            await s.bot.dismissBlockingUI();
-            await waitUntil(s, () => !state()?.dialog?.isOpen, { timeoutTicks: 2 });
+        if (state()?.dialog?.isOpen) {
+            if (typeof s.direct === 'function') {
+                await s.direct({ type: 'closeModal', reason: 'SDK' });
+            } else {
+                await s.bot.dismissBlockingUI();
+            }
         }
     }
     if (!atNorthBank(state()?.player)) throw new Error('alch: walk back to the bank from the strike tile failed');
@@ -3518,11 +3521,11 @@ export async function runAlch(
                 break;
             }
             if (s.sdk.getState()?.dialog?.isOpen) {
-                for (let k = 0; k < 5 && s.sdk.getState()?.dialog?.isOpen; k++) {
+                if (typeof s.direct === 'function') {
+                    await s.direct({ type: 'closeModal', reason: 'SDK' });
+                } else {
                     await s.bot.dismissBlockingUI();
-                    await waitUntil(s, () => !s.sdk.getState()?.dialog?.isOpen, { timeoutTicks: 2 });
                 }
-                if (s.sdk.getState()?.dialog?.isOpen) throw new Error('alch: level-up dialog stayed open');
             }
         }
     } catch (e) {

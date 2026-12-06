@@ -4,6 +4,8 @@ import {
     depositBatchFast,
     ensureBankOpen,
     isInstantBankAmount,
+    pickNearestDirectBankerNpc,
+    tryOpenBankerNpc,
     withdrawBatchFast,
 } from '../src/bank-trip';
 import { depositPack } from '../src/deposit';
@@ -914,4 +916,63 @@ test('takeItems batches instant {1,5,10} route items in 1 tick and falls back fo
         { id: 554, count: 10 },
         { id: 995, count: 250 },
     ]);
+});
+
+test('ensureBankOpen and tryOpenBankerNpc prefer Banker NPC within apnpc3 range 2 over openBank fallback', async () => {
+    let tick = 0;
+    let bankOpen = false;
+    let dialogOpen = true;
+    let openBankCalls = 0;
+    const directCalls: any[] = [];
+    const listeners = new Set<() => void>();
+    const npcOpts = [{ text: 'Talk-to', opIndex: 1 }, { text: 'Bank', opIndex: 3 }];
+    let npcs = [
+        { index: 11, name: 'Banker', x: 3187, z: 3436, tileX: 3187, tileZ: 3436, distance: 3, optionsWithIndex: npcOpts },
+        { index: 12, name: 'Banker', x: 3186, z: 3437, tileX: 3186, tileZ: 3437, distance: 2, optionsWithIndex: npcOpts },
+    ];
+    const timer = setInterval(() => {
+        tick++;
+        for (const cb of [...listeners]) cb();
+    }, 1);
+    const s = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        sdk: {
+            getState: () => ({
+                player: { worldX: 3184, worldZ: 3436, level: 0 },
+                bank: { isOpen: bankOpen, items: [] },
+                dialog: { isOpen: dialogOpen, options: [] },
+                nearbyNpcs: npcs,
+            }),
+        },
+        direct: async (a: any) => {
+            directCalls.push({ tick, ...a });
+            if (a.type === 'closeModal') dialogOpen = false;
+            if (a.type === 'interactNpc' && a.npcIndex === 12) bankOpen = true;
+            return { success: true };
+        },
+        bot: {
+            openBank: async () => { openBankCalls++; bankOpen = true; return { success: true }; },
+        },
+    };
+    try {
+        const res = await ensureBankOpen(s, { targetBank: { x: 3185, z: 3436, level: 0 } });
+        expect(res).toEqual({ ok: true, opened: true });
+        expect(openBankCalls).toBe(0);
+        expect(directCalls).toEqual([
+            { tick: 0, type: 'closeModal', reason: 'SDK' },
+            { tick: 0, type: 'interactNpc', npcIndex: 12, optionIndex: 3, reason: 'SDK' },
+        ]);
+
+        // When only a range-3 banker or opnpc3-only fairy banker at dist 2 exists, fall back to openBank.
+        bankOpen = false;
+        directCalls.length = 0;
+        npcs = [{ index: 99, name: 'Fairy Banker', x: 2445, z: 4424, tileX: 2445, tileZ: 4424, distance: 2, optionsWithIndex: npcOpts }];
+        expect(pickNearestDirectBankerNpc(npcs, { x: 2445, z: 4424, level: 0 }, { worldX: 2447, worldZ: 4424, level: 0 })).toBeUndefined();
+        expect(await tryOpenBankerNpc(s, { targetBank: { x: 2445, z: 4424, level: 0 } })).toBe(false);
+        expect(await ensureBankOpen(s)).toEqual({ ok: true, opened: true });
+        expect(openBankCalls).toBe(1);
+    } finally {
+        clearInterval(timer);
+    }
 });

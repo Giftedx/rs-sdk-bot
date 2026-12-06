@@ -13,7 +13,7 @@ import {
     sessionDied,
     settle,
 } from '../../../core/src/bot';
-import { depositBatchFast, fastBankWaitUntil, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositBatchFast, fastBankWaitUntil, hasFastBankDirect, tryOpenBankerNpc, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
@@ -21,6 +21,7 @@ import { objPackIds } from '../../../core/src/obj-pack';
 import { claimOrderJournal, settleOrderJournal } from '../../../core/src/order-journal';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { questFlags } from '../../../core/src/quest-status';
+import { opportunisticShopDecision } from '../../../core/src/shop-seen';
 import { depositItemsBatchFast, dismissDialogs, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from '../bank-artisan/burst';
 import { ensureSessionBankOpen } from '../shared/bank-staging';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
@@ -3621,8 +3622,15 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
                 await s.bot.closeBank();
             }
         }
-        if (countItems(s, /^coins$/i) < 10 && countItems(s, /^raw (shrimps|anchovies)$/i) === 0) {
-            console.log('WARN no coins to buy feathers; falling back to chickens');
+        const shopCheck = opportunisticShopDecision({
+            account: s.name,
+            shop: "Gerrant's Fishy Business.",
+            itemId: 314,
+            ticksSaved: 150,
+            detourTicks: 90,
+        });
+        if (!shopCheck.visit || (countItems(s, /^coins$/i) < 10 && countItems(s, /^raw (shrimps|anchovies)$/i) === 0)) {
+            console.log(shopCheck.visit ? 'WARN no coins to buy feathers; falling back to chickens' : 'MILESTONE Gerrant observed empty via SHOP_SEEN; falling back to chickens');
             await chickenTrip(FEATHER_FILL, 0);
             await go(CHICKENS_TO_FIRE, 'from chicken refill to fireplace');
             await go(FIRE_TO_BANK, 'from chicken refill to Draynor bank');
@@ -3646,6 +3654,14 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
     const fastDirect = hasDirectChannel(s);
     const openDraynorBankFast = async (): Promise<{ success: boolean; message?: string }> => {
         if (st()?.bank?.isOpen) return { success: true };
+        const p = pos();
+        const nearBank = !!p && p.level === 0 && cheb(FC_BANK, p) <= 6;
+        if (fastDirect && nearBank) {
+            await dismissDialogs(s, over, 1, { waitForClose: false });
+            if (await tryOpenBankerNpc(s as any, { targetBank: FC_BANK, boundsRadius: 6, maxDistance: 2, requireObservation: !!s.bankObservation, timeoutTicks: 4, stop: over })) {
+                return { success: true };
+            }
+        }
         if (fastDirect && typeof s.sdk.sendInteractLoc === 'function') {
             const p = pos();
             const nearBank = !!p && p.level === 0 && cheb(FC_BANK, p) <= 6;

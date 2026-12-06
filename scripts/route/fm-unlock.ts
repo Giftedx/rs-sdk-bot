@@ -6,6 +6,7 @@
 // A normal log gives 1,000 Firemaking XP (firemaking.obj productexp 400 tenths, at the server's 25x), so Firemaking 30
 // (7,345 XP, packages/core/src/xp-curve.ts) is 8 logs from none.
 // Usage: bun scripts/route/fm-unlock.ts <account> [level=30]   Env: CAP (default 2000 ticks for the burn).
+import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -15,6 +16,7 @@ import { DRAYNOR_SITE, LOGS, TINDERBOX, firemakingOptions, runFiremaking } from 
 import { walk } from './smith-unlock';
 
 export const NORMAL_LOG_XP = 1000;
+export const KNIFE = 946;
 // Bronze to rune (axes.obj); the best one held is the one the server uses (woodcut.rs2 woodcutting_axe_checker).
 export const AXES = [1351, 1349, 1353, 1361, 1355, 1357, 1359];
 export const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 };
@@ -42,9 +44,9 @@ async function prepare(s: Session, want: number) {
     const short = () => freeSlotsShort(s.sdk.getInventory().length, held(s, LOGS.normal.id), want, hasAxe(s));
     if (hasAxe(s) && short() === 0) return;
     await walk(s, DRAYNOR_BANK, 'Draynor bank');
-    if (!(await s.bot.openBank()).success) throw Error('Draynor bank did not open');
+    if (!(await ensureBankOpen(s as any, { targetBank: DRAYNOR_BANK, boundsRadius: 4 })).ok) throw Error('Draynor bank did not open');
     if (short() > 0) {
-        const banked = await depositPack(s, i => AXES.includes(i.id) || i.id === TINDERBOX || i.id === LOGS.normal.id);
+        const banked = await depositPack(s, i => AXES.includes(i.id) || i.id === TINDERBOX || i.id === LOGS.normal.id || i.id === KNIFE);
         await waitUntil(s, () => short() === 0, { timeoutTicks: 4 });
         console.log(`FM_UNLOCK_BANK ${JSON.stringify({ banked, pack: s.sdk.getInventory().length, want })}`);
         if (short() > 0) throw Error(`pack still ${s.sdk.getInventory().length} of 28 after the bank stop`);
@@ -55,6 +57,11 @@ async function prepare(s: Session, want: number) {
         if (!row) throw Error('no axe in the pack or the bank');
         if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('axe withdraw refused');
         await waitUntil(s, () => hasAxe(s), { timeoutTicks: 4 });
+    }
+    // Withdraw the knife when banked (and a normal log remains or a free slot) so firemaking pre-arms the first fire.
+    const knife = s.sdk.getState()?.bank?.items.find(i => i.id === KNIFE);
+    if (knife && held(s, KNIFE) === 0 && s.sdk.getInventory().length + Math.max(0, want - held(s, LOGS.normal.id)) < 28) {
+        await s.bot.withdrawItem(knife, 1);
     }
     // The tinderbox comes too, so the burn needs no bank trip of its own.
     const tinder = s.sdk.getState()?.bank?.items.find(i => i.id === TINDERBOX);
@@ -75,7 +82,7 @@ async function chop(s: Session, want: number) {
     while (held(s, LOGS.normal.id) < want) {
         if (s.sdk.getInventory().length >= 28) throw Error(`pack full at ${held(s, LOGS.normal.id)} of ${want} logs`);
         const dlg = s.sdk.getDialog();
-        if (dlg?.isOpen && !dlg.isWaiting) { await s.bot.dismissBlockingUI(); continue; }
+        if (dlg?.isOpen && !dlg.isWaiting) await s.direct({ type: 'closeModal', reason: 'SDK' });
         const tree = trees()[0];
         if (!tree) {
             if (!await waitUntil(s, () => trees().length > 0, { timeoutTicks: 60 })) throw Error('no normal tree west of the Draynor bank grew back in 60 ticks');

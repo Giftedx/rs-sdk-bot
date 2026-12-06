@@ -1858,11 +1858,22 @@ export async function runLegacyCraftJewelryCli(
                     const option = want >= 10 || want > 5 ? 3 : want >= 2 ? 2 : 1;
                     const batchTarget = option === 3 ? Math.min(want, 10) : option === 2 ? Math.min(want, 5) : 1;
                     const st0 = s.sdk.getState();
-                    if (st0?.dialog?.isOpen && !st0?.interface?.isOpen) await dismissDialogs(s, over);
+                    const hadDialogBefore = Boolean(st0?.dialog?.isOpen);
+                    if (st0?.dialog?.isOpen && !st0?.interface?.isOpen) await dismissDialogs(s, over, 1, { waitForClose: false });
+                    const openTick = s.tick();
                     const openSent = await s.sdk.sendUseItemOnLoc(goldNow.slot, furnace.x, furnace.z, furnace.id);
                     const ifaceOpened =
                         openSent.success
-                        && await waitUntilFn(s, () => over() || Boolean(s.sdk.getState()?.interface?.isOpen || s.sdk.getState()?.dialog?.isOpen), { timeoutTicks: 8 });
+                        && await waitUntilFn(
+                            s,
+                            () =>
+                                over()
+                                || Boolean(
+                                    s.sdk.getState()?.interface?.isOpen
+                                    || (s.sdk.getState()?.dialog?.isOpen && (!hadDialogBefore || s.tick() > openTick)),
+                                ),
+                            { timeoutTicks: 8 },
+                        );
                     if (!ifaceOpened || !s.sdk.getState()?.interface?.isOpen || over()) {
                         if (s.sdk.getState()?.dialog?.isOpen && !s.sdk.getState()?.interface?.isOpen) {
                             await dismissDialogs(s, over);
