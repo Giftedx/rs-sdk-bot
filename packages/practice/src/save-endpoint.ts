@@ -45,9 +45,9 @@ export interface SaveWorld {
         free?: Set<number>;
         activeVersion?: number;
     };
-    removeNpc?(npc: {nid: number; isActive: boolean}, duration: number): void;
+    removeNpc?(npc: {nid: number; isActive: boolean; unlink2?(): void}, duration: number): void;
     reload?(clearInvs?: boolean): void;
-    gameMap?: {init(): void};
+    gameMap?: {init(): void; fastReset?(): boolean};
     nextTick?: number;
     tickRate?: number;
     cycle?(): void;
@@ -55,6 +55,7 @@ export interface SaveWorld {
 }
 export interface ResetPracticeWorldExtras {
     recreateMap?: () => {init(): void};
+    fastResetMap?: (world: SaveWorld) => boolean;
     reseed?: () => void;
     resetCollision?: () => void;
     resetSharedState?: (world: SaveWorld) => void;
@@ -98,10 +99,16 @@ export function resetPracticeWorld(world: SaveWorld, extras?: ResetPracticeWorld
     world.npcEventQueue?.clear();
     world.objDelayedQueue?.clear();
     world.locObjTracker?.clear();
-    world.zonesTracking?.clear();
+    if (world.zonesTracking) {
+        if (Symbol.iterator in world.zonesTracking) {
+            for (const z of world.zonesTracking as Iterable<{ reset?(): void }>) z?.reset?.();
+        }
+        world.zonesTracking.clear();
+    }
     if (world.npcs) {
         for (const npc of [...world.npcs]) {
             if (npc.isActive) world.removeNpc?.(npc, -1);
+            (npc as { unlink2?(): void }).unlink2?.();
             extras?.removeRsbufNpc?.(npc.nid);
             world.npcs.remove(npc.nid);
             npc.cleanup();
@@ -130,12 +137,15 @@ export function resetPracticeWorld(world: SaveWorld, extras?: ResetPracticeWorld
         if (Array.isArray(world.varsString)) world.varsString.fill(undefined);
         world.reload?.(true);
     }
-    extras?.resetCollision?.();
-    if (extras?.recreateMap) {
-        world.gameMap = extras.recreateMap();
-        world.gameMap.init();
-    } else {
-        world.gameMap?.init();
+    const usedFastReset = extras?.fastResetMap?.(world) === true;
+    if (!usedFastReset) {
+        extras?.resetCollision?.();
+        if (extras?.recreateMap) {
+            world.gameMap = extras.recreateMap();
+            world.gameMap.init();
+        } else {
+            world.gameMap?.init();
+        }
     }
     extras?.resetMarket?.();
     extras?.reseed?.();
@@ -224,6 +234,7 @@ async function installFromEngine(engineRoot: string, port: number) {
         },
         removeRsbufNpc: nid => rsbuf.removeNpc(nid),
         cleanupRsbuf: () => rsbuf.cleanup(),
+        fastResetMap: target => target.gameMap?.fastReset?.() === true,
         recreateMap: () => new GameMap(Environment.node.members),
         resetMarket: () => {
             const store = marketMod.playerSaveStore();

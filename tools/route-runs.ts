@@ -2,7 +2,7 @@
 // seed's report and segment saves, and diff two end saves by outcome (skills, items, vars, position).
 // Used by tools/route-impact.ts and tools/route-ledger.ts.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { COSMETIC_VARPS, parsePracticeSave, saveClock, saveMetaOf, type PracticeSave } from '../packages/core/src/player-save';
 import { ROUTE_MANIFEST_FILE, type RouteManifest } from '../scripts/measure/route-manifest';
@@ -20,6 +20,13 @@ export function gh(args: string[]): string {
   const r = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
   if (r.status !== 0) throw new Error(`gh ${args.slice(0, 3).join(' ')}: ${(r.stderr || r.stdout).trim().slice(0, 400)}`);
   return r.stdout;
+}
+
+export async function ghAsync(args: string[]): Promise<string> {
+  const p = Bun.spawn(['gh', ...args], { stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  if (code !== 0) throw new Error(`gh ${args.slice(0, 3).join(' ')}: ${(err || out).trim().slice(0, 400)}`);
+  return out;
 }
 
 export const repo = () => repoSlug(spawnSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8', cwd: ROOT }).stdout);
@@ -62,7 +69,7 @@ export function readSeedDir(dir: string, route: string, seed: number, sha: strin
 export function downloadArtifactAtomic(dest: string, download: (stagingDir: string) => void): void {
   const parent = dirname(dest);
   mkdirSync(parent, { recursive: true });
-  const staging = `${dest}.tmp.${process.pid}.${Date.now()}`;
+  const staging = `${dest}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
   rmSync(staging, { recursive: true, force: true });
   mkdirSync(staging, { recursive: true });
   try {
@@ -75,25 +82,199 @@ export function downloadArtifactAtomic(dest: string, download: (stagingDir: stri
   }
 }
 
+export async function downloadArtifactAtomicAsync(dest: string, download: (stagingDir: string) => Promise<void>): Promise<void> {
+  const parent = dirname(dest);
+  mkdirSync(parent, { recursive: true });
+  const staging = `${dest}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
+  rmSync(staging, { recursive: true, force: true });
+  mkdirSync(staging, { recursive: true });
+  try {
+    await download(staging);
+    rmSync(dest, { recursive: true, force: true });
+    renameSync(staging, dest);
+  } catch (err) {
+    rmSync(staging, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+type RunArtifactsIndex = {
+  version: 1;
+  complete: boolean;
+  routes: Record<string, string[]>;
+};
+
+const ARTIFACTS_INDEX_FILE = 'artifacts.json';
+
+function readArtifactsIndex(base: string): RunArtifactsIndex | null {
+  const p = join(base, ARTIFACTS_INDEX_FILE);
+  if (!existsSync(p)) return null;
+  try {
+    const raw = JSON.parse(readFileSync(p, 'utf8')) as Partial<RunArtifactsIndex>;
+    if (raw?.version !== 1 || typeof raw.complete !== 'boolean' || !raw.routes || typeof raw.routes !== 'object') return null;
+    return raw as RunArtifactsIndex;
+  } catch {
+    return null;
+  }
+}
+
+function writeArtifactsIndex(base: string, route: string | undefined, artifactNames: readonly string[]): void {
+  mkdirSync(base, { recursive: true });
+  const prev = readArtifactsIndex(base) ?? { version: 1 as const, complete: false, routes: {} };
+  const next: RunArtifactsIndex = { version: 1, complete: prev.complete || !route, routes: { ...prev.routes } };
+  if (route) {
+    next.routes[route] = [...new Set(artifactNames)].sort();
+  } else {
+    const byRoute = new Map<string, string[]>();
+    for (const name of artifactNames) {
+      const m = parseArtifactName(name);
+      if (!m) continue;
+      byRoute.set(m.route, [...(byRoute.get(m.route) ?? []), name]);
+    }
+    for (const [r, list] of byRoute) next.routes[r] = [...new Set(list)].sort();
+  }
+  const dest = join(base, ARTIFACTS_INDEX_FILE);
+  const tmp = `${dest}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
+  writeFileSync(tmp, JSON.stringify(next, null, 1));
+  renameSync(tmp, dest);
+}
+
+// Reads an already-downloaded run directly from `.practice/route-runs/<run>` with zero GitHub API calls when
+// `artifacts.json` confirms all non-expired artifacts for the requested route (or full run) are present on disk.
+export function readCachedRun(run: string, opts: { route?: string; runsDir?: string } = {}): SeedRun[] | null {
+  const base = join(opts.runsDir ?? RUNS_DIR, run);
+  const index = readArtifactsIndex(base);
+  if (!index) return null;
+  let names: string[];
+  if (opts.route) {
+    const list = index.routes[opts.route];
+    if (!list?.length) return null;
+    names = list;
+  } else {
+    if (!index.complete) return null;
+    names = Object.values(index.routes).flat();
+    if (!names.length) return null;
+  }
+  const out: SeedRun[] = [];
+  for (const name of names) {
+    const meta = parseArtifactName(name);
+    if (!meta) continue;
+    const seedDir = join(base, name, `seed-${meta.seed}`);
+    if (!existsSync(join(seedDir, 'report.json'))) return null;
+    out.push(readSeedDir(seedDir, meta.route, meta.seed, meta.sha));
+  }
+  return out.sort((x, y) => x.route.localeCompare(y.route) || x.seed - y.seed);
+}
+
+async function mapConcurrent<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const workers = Math.max(1, Math.min(limit, items.length));
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]!);
+    }
+  }));
+  return out;
+}
+
 // Downloads every route-chain artifact of a run once (kept under .practice/route-runs/<run>) and reads each seed.
-export function fetchRun(run: string, opts: { route?: string; refresh?: boolean } = {}): SeedRun[] {
-  const base = join(RUNS_DIR, run);
+export function fetchRun(run: string, opts: { route?: string; refresh?: boolean; runsDir?: string } = {}): SeedRun[] {
+  if (!opts.refresh) {
+    const cached = readCachedRun(run, opts);
+    if (cached) return cached;
+  }
+  const base = join(opts.runsDir ?? RUNS_DIR, run);
   const slug = repo();
   const artifacts = (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${run}/artifacts?per_page=100`])) as { artifacts: { name: string; expired: boolean }[] }).artifacts;
-  const out: SeedRun[] = [];
+  const matched: { name: string; meta: NonNullable<ReturnType<typeof parseArtifactName>> }[] = [];
   for (const a of artifacts) {
     const meta = parseArtifactName(a.name);
     if (!meta || (opts.route && meta.route !== opts.route) || a.expired) continue;
-    const dest = join(base, a.name);
+    matched.push({ name: a.name, meta });
+  }
+  const out: SeedRun[] = [];
+  for (const { name, meta } of matched) {
+    const dest = join(base, name);
     if (opts.refresh || !existsSync(dest)) {
       downloadArtifactAtomic(dest, dir => {
-        gh(['run', 'download', run, '--repo', slug, '--name', a.name, '--dir', dir]);
+        gh(['run', 'download', run, '--repo', slug, '--name', name, '--dir', dir]);
       });
     }
     const seedDir = join(dest, `seed-${meta.seed}`);
     if (existsSync(seedDir)) out.push(readSeedDir(seedDir, meta.route, meta.seed, meta.sha));
   }
+  if (matched.length && out.length === matched.length) writeArtifactsIndex(base, opts.route, matched.map(m => m.name));
   return out.sort((x, y) => x.route.localeCompare(y.route) || x.seed - y.seed);
+}
+
+// Async version of fetchRun: reads immutable disk cache first, otherwise downloads all seed artifacts in parallel.
+export async function fetchRunAsync(
+  run: string,
+  opts: {
+    route?: string;
+    refresh?: boolean;
+    concurrency?: number;
+    artifacts?: readonly { name: string; expired: boolean }[];
+    runsDir?: string;
+    slug?: string;
+    runGh?: (args: string[]) => Promise<string>;
+  } = {},
+): Promise<SeedRun[]> {
+  if (!opts.refresh) {
+    const cached = readCachedRun(run, opts);
+    if (cached) return cached;
+  }
+  const base = join(opts.runsDir ?? RUNS_DIR, run);
+  const slug = opts.slug ?? repo();
+  const callGh = opts.runGh ?? ghAsync;
+  const artifacts = opts.artifacts ?? (JSON.parse(await callGh(['api', `repos/${slug}/actions/runs/${run}/artifacts?per_page=100`])) as {
+    artifacts: { name: string; expired: boolean }[];
+  }).artifacts;
+  const matched: { name: string; meta: NonNullable<ReturnType<typeof parseArtifactName>> }[] = [];
+  for (const a of artifacts) {
+    const meta = parseArtifactName(a.name);
+    if (!meta || (opts.route && meta.route !== opts.route) || a.expired) continue;
+    matched.push({ name: a.name, meta });
+  }
+  const toDownload = matched.filter(({ name }) => opts.refresh || !existsSync(join(base, name)));
+  if (toDownload.length) {
+    await mapConcurrent(toDownload, opts.concurrency ?? 6, async ({ name }) => {
+      const dest = join(base, name);
+      await downloadArtifactAtomicAsync(dest, async dir => {
+        await callGh(['run', 'download', run, '--repo', slug, '--name', name, '--dir', dir]);
+      });
+    });
+  }
+  const out: SeedRun[] = [];
+  for (const { name, meta } of matched) {
+    const seedDir = join(base, name, `seed-${meta.seed}`);
+    if (existsSync(seedDir)) out.push(readSeedDir(seedDir, meta.route, meta.seed, meta.sha));
+  }
+  if (matched.length && out.length === matched.length) writeArtifactsIndex(base, opts.route, matched.map(m => m.name));
+  return out.sort((x, y) => x.route.localeCompare(y.route) || x.seed - y.seed);
+}
+
+export const runFetchKey = (run: string, route?: string) => `${run}\0${route ?? ''}`;
+
+// Fetches multiple runs in parallel (deduplicating identical (run, route) pairs) with bounded concurrency.
+export async function fetchRunsParallel(
+  requests: readonly { run: string; route?: string; refresh?: boolean }[],
+  opts: { concurrency?: number; runsDir?: string; slug?: string; runGh?: (args: string[]) => Promise<string> } = {},
+): Promise<Map<string, SeedRun[]>> {
+  const unique = new Map<string, { run: string; route?: string; refresh?: boolean }>();
+  for (const r of requests) {
+    const k = runFetchKey(r.run, r.route);
+    if (!unique.has(k) || r.refresh) unique.set(k, r);
+  }
+  const entries = [...unique.entries()];
+  const concurrency = opts.concurrency ?? 6;
+  const results = await mapConcurrent(entries, concurrency, async ([k, req]) => {
+    const seeds = await fetchRunAsync(req.run, { ...req, concurrency: Math.min(3, concurrency), runsDir: opts.runsDir, slug: opts.slug, runGh: opts.runGh });
+    return [k, seeds] as const;
+  });
+  return new Map(results);
 }
 
 // The modules each segment of a route loaded, merged over the seeds of one or more runs, keyed by segment name.
