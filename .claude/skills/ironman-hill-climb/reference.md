@@ -1,5 +1,18 @@
 # Ironman hill climb: reference
 
+## Run loop
+
+A pass spends most of its wall time on hosted route runs. A cold `ironman-board-order` or `ironman-plan-stages` chain takes a median of 808 to 884 s on the runner (356 jobs, PR #1912), and about 30 minutes from dispatch to result. Keep the loop warm:
+
+- **Fresh branch.** A dispatched run uses the branch's own `.github/workflows/ci.yml`, cache rules and tools. Merge `origin/master` into the branch before each batch of runs. `route-impact.ts --run` refuses a branch that lacks commits of its base.
+- **Segment cache.** A segment is cached on the files that its run loaded, each with a sha256, and on the fingerprint of its start save (`scripts/measure/dep-cache.ts`). A change to one worker reruns the segments that loaded it, and the later segments that end in another state. With one comment changed in one quest worker, 23 of 24 board-order segments came from the cache and the chain took 15 s (PR #1901).
+- **Rerun one seed from the failed segment.** A failed chain keeps the segments before the failure (PR #1905). Then `--args "--from <segment id>"` reruns that seed from that segment. `--from` fails with `segment <name> is not cached for this start state` when an earlier segment has no entry for this code and start save. Then run the seed without `--from`.
+- **Exact names.** The routes are the `name` fields in `scripts/measure/route-cases.ts`: `ironman-board-order`, `ironman-plan-stages` and 7 more. `hosted-route.ts` dispatches any name (`tools/hosted-route.ts:128`), and the runner then fails with `unknown route`. A segment id has no `NN-` prefix.
+- **Probe branch.** Each run on the PR branch is a PR check. A failed probe turns the PR red and starts Auto-fix. Run a repro or a probe on a throwaway branch (`<agent>/<topic>-probe`), and the final proof on the PR branch.
+- **Wait in the background.** Start runs with `--no-wait`. Wait with one background command for the whole batch (`gh run watch <id> --interval 120 --exit-status` per run, in one loop), and give the owner the run ids and the expected end time. Do the other steps while the runs go: the next candidate's code check, the research rows, the PR body.
+- **API budget.** All agents of one GitHub user share 5,000 REST calls an hour. `hosted-route.ts` and `route-impact.ts` wait with one list call a round (PR #1914). When the limit is out, `gh api rate_limit` gives the reset time and costs nothing.
+- **Local logs.** A worker's `NOTE` and `WARN` lines are in the run's artifacts, not in the job log. `route-ledger.ts --run` and `route-impact.ts --compare` download them to `.practice/route-runs/<run id>/<artifact>/seed-<n>/<NN>-<segment>.log`. Search there with `rg --no-ignore`, which costs no API calls.
+
 ## Tools by step
 
 | Step | Command | What it gives |
@@ -18,33 +31,50 @@
 | 5 | `bun tools/script-index.ts <words>` | Existing scripts, tools and commands for a game word. |
 | 5 | `bun tools/hosted-bench.ts '<pattern>' --seeds 7,8,9 --args '--profile'` | A bench on GitHub runners. Exit 1 means a case failed. Exit 2 means no result. |
 | 6 | `bun tools/hosted-route.ts [route] [--seeds 7,8,9] [--ref] [--args "..."] [--run <id>] [--no-wait]` | A route chain on GitHub runners, one runner per seed. `--args` passes `--from`, `--to`, `--trace`, `--no-cache` and `--set` to `scripts/measure/route-chain.ts`. `--run` collects the results of a finished run. |
+| 6, 8 | `bun tools/route-impact.ts --compare <base run> <head run> --route <name>` | Pairs two runs by seed and segment: ticks, failures and end-save outcome. It keys a segment by `NN-id`, so a segment put into the route shifts the key of every later one. Then match the later segments by bare id. |
 | 7 | `bun tools/fail-loops.ts [hours]` | Live fast-fail loops and faults shared by accounts. |
-| 8 | `bun tools/route-impact.ts`, then `--run` | The route segments that a change reaches, run on base and head with paired seeds. |
+| 8 | `bun tools/route-impact.ts`, then `--run` | The route segments that a change reaches, run on base and head with paired seeds. `--run` reuses a passed base run of the same base commit, seeds and arguments. |
 
 These tools serve Haggis and do not apply to a strict account: `rank-cli.ts`, `supply-bill.ts`, `unlock-bill.ts` (uses the GE and other accounts), `travel-gen.ts`, `tools/measure/floor-drift-check.ts`.
 
-## Triage order for a failed seed
+## Triage order for a failed or slow seed
 
 Check in this order, and stop at the first one that explains the failure:
 
 1. The RESULT line and the first failed segment (`route-ledger.ts --run <id> --seed <n>`).
-2. Refused inputs (`ok=false`) and long input gaps in that segment (`--trace`).
-3. A "no route" from the walker: a ladder, a quest door, or the danger rule for a weak account.
-4. A gate: a level, quest point or item that the worker needs and that no earlier row supplies.
-5. An empty shop: compare with the `SHOP_SEEN` records of that shop.
-6. Combat at strict levels: food, prayer, or an aggressive NPC that closes a dialog.
-7. Seed variance: if the other 2 seeds pass, compare their traces before you change the worker.
+2. The failed worker against the branch. A segment starts from the end save of the segment before it, so a change upstream can break a worker that loads no changed file. Check both:
+   - Does `git diff --stat origin/master...HEAD` hold a file that the worker loads (its `<segment>.modules.json`)?
+   - Does `route-impact.ts --compare` list an outcome change in an earlier segment, so that the failed segment starts in another state than on the base?
+
+   If neither holds, rerun that seed. If it passes, name the defect on master as a flake of that worker. If it fails again, or the start state differs, reproduce it on the base, and fix a regression in this change.
+3. `RESULT fail stalled: event loop blocked for <n> s` or `tick stream stalled`: a synchronous search blocks the loop (a walk plan search can take 15 s and then 30 s). Make the search smaller or move it off the loop. A retry with a larger budget makes the stall longer.
+4. Refused inputs (`ok=false`) and long input gaps in that segment (`--trace`).
+5. A segment that passes but is hundreds of ticks over its base range on one or two seeds: a loop that sends one action again and the player does not move. Read the worker's `NOTE` lines around it. Each loop needs a progress check (position, item count or varp) and an exit.
+6. A "no route" from the walker: a ladder, a quest door, or the danger rule for a weak account.
+7. A gate: a level, quest point or item that the worker needs and that no earlier row supplies.
+8. An empty shop: compare with the `SHOP_SEEN` records of that shop.
+9. Combat at strict levels: food, prayer, or an aggressive NPC that closes a dialog.
+10. Seed variance: if the other 2 seeds pass, compare their traces before you change the worker.
 
 ## Lessons
 
 - The optimizer can stop in a local best. Compare the stored seed with `--no-seed` before you call an order the best.
-- A test can pin an old rate. When a rate changes, change the test to assert the formula, not only the number.
+- A test can pin an old rate. When a rate changes, change the test to assert the formula, not only the number. The strict-proof test prices a row as the planner does: `setupTicks`, plus the XP rate, plus the `keepTicks` bank trips of each unit made for a spare row.
 - A hard-coded `GAP` reason in `plan-stages.ts` can go stale when the order moves. Check it against `--order`.
 - Hosted runs of one branch can queue behind each other. Read the run id that your command prints, not the newest run.
 - Keep each bench case under 10 minutes. Use `--profile` on runs over 1 minute. Run one heavy local job at a time.
-- Record each measured reject in the row's `source` and in `research/tick-tricks-web.md`, so that the next pass does not bench it again. Measured rejects: a splashed Curse with superheat (nature runes cost more ticks than it saves), the Watchtower teleport loop for law runes, and tele-alching (both spells use `p_delay`).
+- Other sessions change the same workers. Before the final runs, read `gh pr list`, peer messages and `git log origin/master` for the files of the batch.
+- A route pass on 3 seeds can leave a new branch unrun. The Monkey Madness temple guard kill ran on one seed run of its pass (`ironman-plan-stages` run 47612542997 seed 7), because `ironman-board-order` reaches the temple with law runes and leaves by teleport.
+- Record each measured reject in the row's `source` and in `research/tick-tricks-web.md`, so that the next pass does not bench it again. Measured rejects:
+  - A splashed Curse with superheat: nature runes cost more ticks than it saves.
+  - The Watchtower teleport loop for law runes.
+  - Tele-alching: both spells use `p_delay`.
+  - A second walk plan search at twice the budget after a timeout: it blocked the tick stream for 45 s on `druidic-ritual` seed 8.
 
 ## Open gaps
 
 - No tool prints each board's tick margin to the next rank. The model computes `gapTo1`, `gapTo10` and `gapTo21` but the CLI prints only the #1, #10 and #21 ticks.
-- `wait-offline.ts` serves only the shop-buy stock wait. No caller waits logged out for a respawn.
+- `plan-row-live.ts` waits logged out when a worker asks for it (`shouldWaitOffline`), and only `packages/workers/src/market/shop-buy.ts` asks (`waitOfflineText`). No worker asks for a respawn wait.
+- `hosted-route.ts` does not check the route name before it dispatches.
+- `route-impact.ts --compare` does not match segments by bare id after a segment is put into the route.
+- The knight thieving loop can block the event loop for 61 s after a bakery stall trip (`packages/workers/src/gather/thieving.ts:3247`, `ironman-plan-stages` run 47626697640 seed 9). The rerun of that seed passed.
