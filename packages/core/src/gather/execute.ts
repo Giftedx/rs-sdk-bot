@@ -195,6 +195,8 @@ async function stepUse(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pro
     const burnt0 = src.refill ? held(src.refill.burnt) : 0;
     for (const id of src.uses) {
         const item = (st()?.inventory ?? []).find((i: any) => i.id === id);
+        // A furnace takes the sand and the soda ash in one use (glass.rs2 smelt_glass): the product is in the pack.
+        if (!item && held(g.id) > before) break;
         if (!item) return { error: `${src.name} needs ${id} in the pack` };
         let r: any = await s.bot.useItemOnLoc(item, l0);
         // A loc behind a shut door: the door opens and the use goes once more; still out of reach, the next tile takes

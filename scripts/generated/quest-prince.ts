@@ -214,8 +214,11 @@ try {
         const k = q.npc(/^lady keli$/i);
         if (!k) { console.log('WARN no keli in view'); await q.walk('keli approach', [{ x: KELI.x, z: KELI.z, tol: 2 }]); continue; }
         if (i > 0) q.stats.retries++;
+        // Outside a shut jail Keli has no route, and the client sends no use at all: six ropes went unsent from
+        // 3128,3247 (route run 47676156856 seed 9, "cant_reach: Using item on NPC ... no route"). The door opens first.
+        if (k.reachable === false) await jailDoor();
         const r0 = q.st()?.opFeedback?.opRejectedCount ?? 0;
-        await q.useOnNpc(ITEM.rope, k);
+        await q.useOnNpc(ITEM.rope, q.npc(/^lady keli$/i) ?? k);
         // The mesbox comes before the rope leaves the pack (quest_prince.rs2:27-32), so its page is clicked.
         await q.waitUntil(() => q.dialogOpen() || !q.has(ITEM.rope), 12);
         await q.converse([], () => !q.has(ITEM.rope), 6, true, ['R']);

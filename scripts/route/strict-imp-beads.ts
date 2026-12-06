@@ -27,7 +27,7 @@ const CAMP_RADIUS = 15;
 // The camp lies within this many tiles of the start: the imps west of Ardougne are 623 tiles away, past White Wolf Mountain.
 const CAMP_REACH = 320;
 // STRICT_IMP_CAMP=x,z: the camp is the mainland spawn nearest this tile, whatever the start (a route that reaches Imp
-// Catcher from Ardougne is about 357 tiles from the Falador camp).
+// Catcher from Ardougne is about 357 tiles from the Falador camp); in loop mode the loop is the spawns nearest it.
 const CAMP_AT = /^(\d+),(\d+)$/.exec(process.env.STRICT_IMP_CAMP ?? '');
 // East of x 3268 is Al Kharid (the gate costs 10 coins; a strict account starts with none).
 const AL_KHARID_X = 3268;
@@ -65,7 +65,8 @@ if (import.meta.main) {
         const fromCampAt = (t: { x: number; z: number }) => Math.max(Math.abs(t.x - campAt!.x), Math.abs(t.z - campAt!.z));
         const camp = campAt ? [...mainland].sort((a, b) => fromCampAt(a) - fromCampAt(b))[0]! : mainland.filter(t => dist(t) <= CAMP_REACH).sort((a, b) => mainland.filter(t => near(t, b)).length - mainland.filter(t => near(t, a)).length || dist(a) - dist(b))[0]!;
         const campSpawns = mainland.filter(t => near(t, camp));
-        const loop = MODE === 'camp' ? [camp] : [...mainland].sort((a, b) => dist(a) - dist(b)).slice(0, LOOP_SIZE);
+        // Loop mode walks the LOOP_SIZE spawns nearest STRICT_IMP_CAMP when it is given, else those nearest the start.
+        const loop = MODE === 'camp' ? [camp] : [...mainland].sort((a, b) => (campAt ? fromCampAt(a) - fromCampAt(b) : dist(a) - dist(b))).slice(0, LOOP_SIZE);
         console.log(`STRICT_IMP_LOOP ${JSON.stringify({ mode: MODE, stops: loop.map(t => [t.x, t.z]), campSpawns: campSpawns.map(t => [t.x, t.z]) })}`);
         const hp = () => s.sdk.getSkill('Hitpoints');
         let kills = 0, fights = 0, walks = 0, stop = 0;

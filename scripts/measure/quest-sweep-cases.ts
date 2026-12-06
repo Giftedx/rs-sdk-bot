@@ -125,6 +125,21 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp', 'scripts/aio-quester.ts sweep imp'],
       presetConfig: { position: { x: 3015, z: 3312, level: 0 }, skills: { Attack: 83, Strength: 83, Hitpoints: 30, Prayer: 47 }, inventory: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }] },
       pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s) },
+    // The imps for a late Imp Catcher (the 419 plan runs it near tick 162,000 with Attack and Strength 99): loop mode
+    // (the 4 spawns nearest STRICT_IMP_CAMP) at the three imps south-west of Falador against the two seven-imp clusters
+    // near Ardougne (killSpawns(1470)). Each case starts at its camp; the output is ticks per kill, so bead luck does not
+    // hide the respawn waits. extra:imp-catcher-ardougne-east adds the hand-in at the Wizards' Tower.
+    ...([['falador', 3012, 3310], ['ardougne-south', 2606, 3126], ['ardougne-east', 2625, 3217]] as const).map(([camp, x, z]) => ({
+      key: `extra:imp-camp-${camp}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
+      scriptArgs: [`scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=${x},${z}`],
+      output: /strict-imp-beads ticks=(\d+)/,
+      presetConfig: { position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 60, Hitpoints: 70, Prayer: 47 }, inventory: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }] },
+      pass: (s: string) => /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
+    })),
+    { key: 'extra:imp-catcher-ardougne-east', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_200_000,
+      scriptArgs: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217', 'scripts/aio-quester.ts sweep imp'],
+      presetConfig: { position: { x: 2625, z: 3217, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 60, Hitpoints: 70, Prayer: 47, Agility: 50 }, coins: 200, inventory: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }] },
+      pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s) },
     { key: 'quester:mode:chain', script: 'scripts/aio-quester.ts', preset: 'quest_cook', scriptArgs: ['chain', 'cook'], pass: ok },
     { key: 'quester:mode:order', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['order', 'cook', '--save={save}', '--timeout-ms=300000'], pass: s => ok(s) && /QUEST_ORDER_RESULT \{"ok":true/.test(s),
       presetConfig: { position: { x: 3208, z: 3214, level: 0 }, inventory: [{ id: 1944, count: 1 }, { id: 1927, count: 1 }, { id: 1933, count: 1 }, { id: 1351, count: 1 }, { id: 995, count: 37 }], bank: [{ id: 1351, count: 2 }, { id: 995, count: 100 }, { id: 1511, count: 8 }], equipment: [{ id: 1205, count: 1, slot: 3 }] } },
@@ -245,7 +260,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         presetConfig: { ...PRESETS.quest_elena!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { ...PRESETS.quest_elena!.skills, Magic: 59 },
           bank: [...(PRESETS.quest_elena!.inventory ?? []), ...runes] } } as BenchCase)),
     { key: 'extra:sweep-elena-upstairs-funded', script: 'scripts/aio-quester.ts', preset: 'quest_elena', scriptArgs: ['sweep', 'elena'], presetConfig: questSweepElenaPreset(), timeoutMs: 600_000,
-      pass: s => ok(s) && /^QUEST_SWEEP_BANK .*?"to":\{"x":2947,"z":3368,"level":0/m.test(s) && /^QUEST_SWEEP_SPELL .*?"spell":"Falador teleport"/m.test(s) && /^LOGOUT logged-out$/m.test(s) },
+      pass: s => ok(s) && /^QUEST_SWEEP_BANK .*?"to":\{"site":"bank:falador-west-bank:0",.*?"x":2947,"z":3368,"level":0/m.test(s) && /^QUEST_SWEEP_SPELL .*?"travel":"Falador teleport"/m.test(s) && /^LOGOUT logged-out$/m.test(s) },
     { key: 'extra:sweep-elena-draynor-partial', script: 'scripts/aio-quester.ts', preset: 'quest_elena', scriptArgs: ['sweep', 'elena'], pass: ok, timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_elena!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { ...PRESETS.quest_elena!.skills, Magic: 59 },
         bank: [...(PRESETS.quest_elena!.inventory ?? []).filter(i => ![2126, 1975, 231].includes(i.id)), { id: 563, count: 1 }, { id: 556, count: 5 }, { id: 995, count: 5000 }] } },

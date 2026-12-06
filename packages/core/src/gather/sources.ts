@@ -1,6 +1,7 @@
 // Static item, loc, NPC, mining, firemaking, use, combine and kill source tables for gathering.
 import { loadNpcs } from '../../../knowledge/src/catalog-npcs';
 import { wildernessLevel } from '../prayer-guard';
+import { onEntrana } from '../danger';
 
 export type Item = { id: number; count: number };
 export type Tile = { x: number; z: number; level: number };
@@ -101,6 +102,17 @@ const RANGES: Tile[] = [
 // wheels are loc potterywheel (2642) on maps m40_51, m48_53 (Barbarian Village) and m52_52. The four Crafting Guild
 // wheels (m45_51) need Crafting 40 and a brown apron at the door, so they are left out.
 const POTTERS_WHEELS: Tile[] = [{ x: 3087, z: 3409, level: 0 }, { x: 3087, z: 3410, level: 0 }, { x: 2586, z: 3327, level: 0 }, { x: 2588, z: 3327, level: 0 }, { x: 2595, z: 3321, level: 0 }, { x: 2595, z: 3324, level: 0 }, { x: 3358, z: 3332, level: 0 }];
+// Soda ash is seaweed cooked on a range: the cooked and the burnt row both give soda ash (cooking_generic.dbrow
+// cooking_generic_seaweed). Seaweed lies on the Karamja coast, on Entrana and by Rellekka (obj spawns); no shop sells
+// soda ash or molten glass. The Brimhaven range (2787,3191) has no route from the Karamja coast (route segment
+// 15-qp-early-xp: "no route (search over 15000 ms)"); the Rimmington range served.
+// Molten glass is a bucket of sand or soda ash used on a furnace (smelting.rs2 use_furnace -> glass.rs2 smelt_glass:
+// Crafting 1, members): one use takes both. The furnaces (loc furnace1 2781, op2 Smelt): East Ardougne, Falador,
+// Lumbridge and Al Kharid. Shilo Village's (2856,2966) is behind its quest, Entrana's behind the monks' search and the
+// one at 3143,3735 in the Wilderness.
+const GLASS_FURNACES: Tile[] = [
+    { x: 2601, z: 3310, level: 0 }, { x: 2975, z: 3368, level: 0 }, { x: 3226, z: 3255, level: 0 }, { x: 3272, z: 3185, level: 0 },
+];
 // `choice`: the product button to press when the use opens a skill menu, in place of the first option.
 // `spare`: uses gathered beyond the count, for a use that can fail. A redberry pie burns at the range: the roll passes
 // below (98 * (99 - L) / 98) + (452 * (L - 1) / 98) + 1 of 256 at Cooking L (cooking_generic.dbrow
@@ -117,6 +129,8 @@ export const USE_SOURCES: Record<number, { name: string; tiles: Tile[]; uses: nu
     1929: { name: 'water source', option: /.*/, uses: [1925], tiles: WATER_SOURCES },
     2325: { name: 'range', option: /.*/, uses: [2321], tiles: RANGES, spare: 2, refill: { burnt: 2329, back: 2313, remake: [2315, 2321] }, skill: { name: 'Cooking', level: 10 } },
     1791: { name: "potter's wheel", option: /.*/, uses: [1761], tiles: POTTERS_WHEELS, choice: 'bowl' },
+    1781: { name: 'range', option: /.*/, uses: [401], tiles: RANGES },
+    1775: { name: 'furnace', option: /smelt/i, uses: [1783, 1781], tiles: GLASS_FURNACES },
     30: { name: 'beehive', option: /take-from/i, uses: [28, 1925], tiles: [{ x: 2755, z: 3440, level: 0 }, { x: 2755, z: 3443, level: 0 }, { x: 2755, z: 3447, level: 0 }, { x: 2758, z: 3440, level: 0 }, { x: 2758, z: 3447, level: 0 }, { x: 2759, z: 3444, level: 0 }, { x: 2762, z: 3440, level: 0 }, { x: 2762, z: 3443, level: 0 }] },
 };
 
@@ -236,9 +250,11 @@ export const SKILL_GATED_AREAS = [
 ] as const;
 export const gateOpen = (skill: (name: string) => number) => (t: Tile) =>
     !SKILL_GATED_AREAS.some(a => t.x >= a.x0 && t.x <= a.x1 && t.z >= a.z0 && t.z <= a.z1 && skill(a.skill) < a.level);
-// The tiles a gatherer at these skill levels can stand on: outside the Wilderness and outside a guild it cannot enter.
+// The tiles a gatherer at these skill levels can stand on: outside the Wilderness, outside a guild it cannot enter, and
+// off Entrana, whose monks turn back anyone with a weapon or armour (monk_of_entrana.rs2 has_entrana_restricted_items),
+// which a sweep's kit holds.
 export const openTiles = (tiles: readonly Tile[], skill: (name: string) => number = () => 99): Tile[] =>
-    outsideWilderness(tiles).filter(gateOpen(skill));
+    outsideWilderness(tiles).filter(gateOpen(skill)).filter(t => !onEntrana(t));
 
 export const nearest = (tiles: readonly Tile[], at: Tile) => {
     const scored: { t: Tile; d: number }[] = [];

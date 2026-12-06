@@ -8,7 +8,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRONMAN_PLAN_STAGES, ROUTES } from '../measure/route-cases';
-import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, type AccountView } from './plan-row-live';
+import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, stepResultOk, type AccountView } from './plan-row-live';
 import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
 import { STAGES, XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
@@ -22,8 +22,8 @@ describe('the optimized-order stage plan', () => {
         expect(order.length).toBe(70);
         expect(rows()).toEqual([START_ROW, ...order]);
         expect(planStages()[0]!.id).toBe('plan-00-start');
-        expect(planStages()[1]!.id).toBe('plan-01-cooks-assistant');
-        expect(planStages()[2]!.id).toBe('plan-02-restless-ghost');
+        expect(planStages()[1]!.id).toBe(`plan-01-${order[0]}`);
+        expect(planStages()[2]!.id).toBe(`plan-02-${order[1]}`);
         expect(new Set(planStages().map(s => s.id)).size).toBe(planStages().length);
         // Every planner activity has a row entry, and no entry names a row the planner does not have.
         const ids = new Set(loadIronmanActivities().map(a => a.id));
@@ -95,7 +95,7 @@ describe('the optimized-order stage plan', () => {
         expect(gaps.length).toBeGreaterThan(0);
         const first = planStages().findIndex(s => s.id === gaps[0]!.stage);
         expect(IRONMAN_PLAN_STAGES.segments.map(s => s.id)).toEqual(rows().slice(0, first));
-        expect(IRONMAN_PLAN_STAGES.segments[1]!.args).toEqual(['--script', PLAN_ROW_SCRIPT, '--row', 'cooks-assistant']);
+        expect(IRONMAN_PLAN_STAGES.segments[1]!.args).toEqual(['--script', PLAN_ROW_SCRIPT, '--row', 'fletch-10-unlock']);
     });
 
     test('--plan picks the stage table; run-module finds a plan stage by its --row arguments', () => {
@@ -105,7 +105,7 @@ describe('the optimized-order stage plan', () => {
         expect(stageTable('guide')).toBe(STAGES);
         const tables = [STAGES, planStages()];
         const argv = ['--script', PLAN_ROW_SCRIPT, '--account', 'A', '--row', 'restless-ghost'];
-        expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, argv, tables)?.id).toBe('plan-02-restless-ghost');
+        expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, argv, tables)?.id).toMatch(/^plan-\d{2}-restless-ghost$/);
         expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, ['--row', 'nope'], tables)).toBeUndefined();
         expect(stageForScript(ROOT, 'scripts/ironman-live-run/loop-c-live.ts', { LOOP_C_PART: '2' }, [], tables)?.id).toBe('loop-c2');
         expect(stageForScript(ROOT, 'scripts/ironman-live-run/loop-d-live.ts', {}, [], tables)?.id).toBe('loop-d');
@@ -116,11 +116,14 @@ describe('planner row receipts', () => {
     const state = (o: Partial<StageState>): StageState => ({ qp: 0, completedQuests: 0, skills: {}, source: 'STAGE_STATE', ...o });
 
     test('a quest row passes only with its quests complete in the state', () => {
-        // Cook's Assistant comes first, so the plan holds 2 quest points after The Restless Ghost.
-        const ghost = planStages().find(s => s.id === 'plan-02-restless-ghost')!;
-        expect(evaluateStage(ghost, state({ qp: 2 })).missing).toEqual(['quest The Restless Ghost not complete']);
-        expect(evaluateStage(ghost, state({ qp: 2, quests: ['The Restless Ghost'] })).pass).toBe(true);
-        expect(evaluateStage(ghost, state({ qp: 1, quests: ['The Restless Ghost'] })).missing).toEqual(['qp 1 < 2']);
+        // The quest points and the skills at 99 of the rows before it in the plan, and its own quest point.
+        const ghost = planStages().find(s => s.id.endsWith('-restless-ghost'))!;
+        const qp = ghost.outputs.qpAtLeast!;
+        expect(qp).toBeGreaterThanOrEqual(1);
+        const skills = Object.fromEntries((ghost.outputs.skillsAt99 ?? []).map(k => [k, XP_99]));
+        expect(evaluateStage(ghost, state({ qp, skills })).missing).toEqual(['quest The Restless Ghost not complete']);
+        expect(evaluateStage(ghost, state({ qp, skills, quests: ['The Restless Ghost'] })).pass).toBe(true);
+        expect(evaluateStage(ghost, state({ qp: qp - 1, skills, quests: ['The Restless Ghost'] })).missing).toEqual([`qp ${qp - 1} < ${qp}`]);
     });
 
     test('a level row checks this server\'s XP curve; an item row checks the items held', () => {
@@ -167,6 +170,16 @@ describe('the row runner rules', () => {
         const ghost = { text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' };
         expect(stepDecision(ghost, view({ completeQuests: new Set(['the restless ghost']) })).run).toBe(false);
         expect(stepDecision(ghost, view()).run).toBe(true);
+    });
+
+    test('a training step passes when its worker refuses with the skill already at the target', () => {
+        const willows = { text: 'scripts/aio-skiller.ts artisan firemaking order LOG=willow TARGET_LEVEL=99', trains: { skill: 'Firemaking', level: 99 } };
+        const refused = 'RESULT fail firemaking-order stop=refused level=99 target=99 logs=0 xp=0 refused: already at target';
+        expect(stepResultOk(willows, refused)).toBe(true);
+        expect(stepResultOk(willows, 'RESULT ok level=99')).toBe(true);
+        expect(stepResultOk(willows, 'RESULT fail firemaking-order stop=no_logs level=80 target=99')).toBe(false);
+        expect(stepResultOk({ text: 'scripts/aio-quester.ts sweep druid' } as any, refused)).toBe(false);
+        expect(stepResultOk(null, refused)).toBe(false);
     });
 
     test('the abort flag writes the stop files a running step reads, and removes only those it wrote', () => {

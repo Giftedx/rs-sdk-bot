@@ -83,18 +83,21 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'tree-gnome-village': { steps: [strictSweep('tree', 'Tree Gnome Village')], evidence: 'route ironman-board-order 05-tree-gnome-village' },
     'imp-catcher': {
-        // The camp of the strict proof. Without STRICT_IMP_CAMP the worker picks the densest camp near Fight Arena, which
-        // walls and doors split and whose walk east the Big Wolf danger check refuses (route run 47510138257).
-        steps: [{ text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=camp STRICT_IMP_CAMP=3012,3310 STRICT_IMP_ATTACK=99', quest: 'Imp Catcher' }, sweep('imp', 'Imp Catcher')],
-        evidence: 'extra:ironman-imp-str83',
+        // The loop of the 4 spawns nearest the seven-imp cluster east of Ardougne: 23 ticks a kill against 74 at the
+        // Falador camp (hosted runs 47662817994, 47663269250). The camp south of Fight Arena is the reject: walls and doors
+        // split it, and the Big Wolf danger check refuses its walk east (route run 47510138257).
+        steps: [{ text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99', quest: 'Imp Catcher' }, sweep('imp', 'Imp Catcher')],
+        evidence: 'extra:imp-catcher-ardougne-east',
     },
     'vampire-slayer': { steps: [strictSweep('vampire', 'Vampire Slayer')], evidence: 'route ironman-board-order 07-vampire-slayer' },
     'fletch-10-unlock': {
+        // The trees east of Lumbridge castle: the plan can run this row first, at combat 3, and the Draynor site needs
+        // combat 15 for its jail guard (route run 47664972343).
         steps: [{
-            text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=draynor WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=10 CAP=4000',
+            text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=lumbridge WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=10 CAP=4000',
             trains: { skill: 'Fletching', level: 10 },
         }],
-        evidence: 'extra:fletch-shafts-draynor with FLETCH_TARGET=10',
+        evidence: 'extra:fletch-10-lumbridge-fresh',
     },
     'dorics-quest': { steps: [sweep('doric', "Doric's Quest")], evidence: 'route ironman-strict 04-doric' },
     // Not skipped at Smithing 15: the step also smelts the two iron bars that knights-sword takes from the bank.
@@ -121,11 +124,12 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'route ironman-board-order 13-dragon-slayer-nails, 21-dragon-slayer-food and 22-dragon-slayer',
     },
     'wc-3t-draynor': {
-        // WC_BANK_LOGS banks the willows a later Firemaking row burns: 444 willows at 2,250 XP take Firemaking 30 to 99.
-        steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=99 WC_SITE=draynor WC_BANK_LOGS=450 CAP=12000', trains: { skill: 'Woodcutting', level: 99 } }],
-        evidence: 'extra:woodcut-steel-strict, with WC_BANK_LOGS=450 so the logs are banked at Draynor, not dropped',
+        // WC_BURN_TARGET burns each full pack of willows on the line beside the trees until Firemaking 99 (441 willows at
+        // 2,250 XP from Firemaking 30); then WC_BANK_LOGS banks the 145 spare willows fletch-banked-willows cuts.
+        steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=99 WC_SITE=draynor WC_BURN_TARGET=99 WC_BANK_LOGS=145 CAP=14000', trains: { skill: 'Woodcutting', level: 99 } }],
+        evidence: 'extra:woodcut-steel-strict; extra:wc-burn-loop (hosted run 47658548042) for the burn beside the trees',
     },
-    // The willows wc-3t-draynor banks at Draynor; fm-30-unlock lifts Firemaking to 30, the willow level.
+    // The willows wc-3t-draynor leaves: none when its burn reached Firemaking 99, so the step ends at once.
     'fm-willows': {
         steps: [{ text: 'scripts/aio-skiller.ts artisan firemaking order LOG=willow TARGET_LEVEL=99 TOOL_BUDGET=0 CAP=6000', trains: { skill: 'Firemaking', level: 99 } }],
         evidence: 'extra:firemaking-willows-banked from Firemaking 43',
@@ -261,7 +265,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:rune-pickaxe-nurmof',
     },
     'mine-zoo-iron': {
-        steps: [], evidence: 'planner: 0 ticks, since smith-iron-furnace gives Mining 99; the stage only checks Mining 99',
+        steps: [{ text: 'scripts/route/zoo-iron.ts 99', trains: { skill: 'Mining', level: 99 } }],
+        evidence: 'extra:mining-zoo-knife-99 (rune) and extra:mining-zoo-knife-bronze (hosted run 47657537329): the knife reset makes the bronze starter as fast',
     },
     'fire-talisman': { gap: 'only practice seeds with a dragon mace at the dark wizards; no hosted strict run' },
     'rc-fire-yanille': { gap: 'Distentor essence and the fire altar are measured apart (two hosted runs); no worker loop to Runecraft 99' },

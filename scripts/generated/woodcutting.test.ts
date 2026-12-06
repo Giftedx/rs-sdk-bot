@@ -54,3 +54,11 @@ test('choose skips unreachable trees, returns to anchor when drifted, and bury T
     const buryBlock = source.slice(source.indexOf('} else if (b) {'));
     expect(buryBlock).toContain('standing(cur)');
 });
+
+test('choose takes a normal tree first while the knife is held with no normal log, so the knife cycle can start', () => {
+    const choose = source.slice(source.indexOf('const choose = ('), source.indexOf('const dropLogs = async'));
+    expect(choose).toContain("const noKnifeLog = fewLogs && process.env.WC_KNIFE !== '0' && countItems(s, NORMAL_LOGS) === 0;");
+    expect(choose).toContain("if (fewLogs && t.kind === 'tree') score *= noKnifeLog ? 1000 : 3;");
+    // WC_TREE keeps a normal tree in the choice while logs are few.
+    expect(choose).toContain("!(fewLogs && t.kind === 'tree')");
+});

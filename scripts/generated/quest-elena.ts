@@ -168,7 +168,9 @@ try {
     await q.step('cellar', () => q.opLoc(q.locAt(DOWN.x, DOWN.z) ?? DOWN, 1), inSewer, 10, 4);
     await q.step('elena gate', () => q.opLoc(q.locAt(GATE.x, GATE.z) ?? GATE, 1), () => (q.pos()?.worldX ?? 0) > GATE.x, 10, 4);
     await q.converse([], () => !q.dialogOpen(), 6);
-    await q.talk('elena', /^elena$/i, [], () => !q.dialogOpen() && q.sawText(/.+/), ELENA, 60);
+    // Elena's last page comes after the progress set (elena.rs2:8-9). Any text matched sooner: the seen pages keep
+    // Bravek's, so the step returned without a talk and Edmond never queued the completion (route run 47667446078).
+    await q.talk('elena', /^elena$/i, [], () => q.sawText(/go and see my father/i), ELENA, 60);
     q.milestone(28);
     // 13. Back: the gate, the stairs up, the manhole into the sewer, the mud pile to the garden, Edmond queues the
     // completion (edmond.rs2:37-40, manhole.rs2:1-22, mud_pile.rs2:1-5).
@@ -186,8 +188,11 @@ try {
     if (!inSewer()) await q.fail('manhole');
     await q.walk('to mud pile', [{ x: MUD_PILE.x - 1, z: MUD_PILE.z, tol: 1 }]);
     await q.step('mud pile', () => q.opLoc(q.locAt(MUD_PILE.x, MUD_PILE.z) ?? MUD_PILE, 1), () => !inSewer(), 10, 4);
-    await q.openDoor('house door 3', 2570, 3333);
-    await q.openDoor('inner door 3', 2574, 3333);
+    // A door opens only while Edmond is out of reach: a shut that came back after Edmond was in reach failed the step
+    // with the talk still open to the bot (hosted run 47668336829 seed 9, "step inner door 3").
+    const edmondOut = () => !q.npc(edmond) || q.npc(edmond).reachable === false;
+    if (edmondOut()) await q.openDoor('house door 3', 2570, 3333);
+    if (edmondOut()) await q.openDoor('inner door 3', 2574, 3333);
     await q.talk('edmond 3', edmond, [], () => questDone, EDMOND, 60, true);
     await q.converse([], () => !q.dialogOpen(), 10);
     q.milestone(100);
