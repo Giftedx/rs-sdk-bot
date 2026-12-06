@@ -21,12 +21,14 @@
 //     items per container, vars without clock vars; position is shown but is not an outcome). Exits 1 on a failed
 //     head segment or an outcome change (unless --allow-outcome).
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, posix, resolve } from 'node:path';
 import { ghRunWaits, isRouteRun, routeRunTitle, waitForRuns } from './hosted-route';
 
 export { routeRunTitle };
-import { diffSaves, fetchRun, formatDiff, gh, outcomeChanged, parseArtifactName, readSave, repo, ROOT, segmentModules, type SaveDiff, type SeedRun } from './route-runs';
+import { diffSaves, fetchRun, formatDiff, gh, outcomeChanged, parseArtifactName, readSave, repo, ROOT, segmentModules, type SaveDiff, type SeedRun, type SegmentFiles } from './route-runs';
+import { materializeAt } from './route-table-at';
+export { materializeAt };
 
 const git = (args: string[]) => {
   const r = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
@@ -118,33 +120,6 @@ export function definitionChanges(base: Record<string, string>, head: Record<str
 // ---------------------------------------------------------------------------------------------------------------------
 // Inputs from the repository.
 
-const REL_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/g;
-const SIBLING_JSON = /['"]((?:\.{1,2}\/)*[\w.-]+(?:\/[\w.-]+)*\.json)['"]/g;
-
-// The route table at another revision: its relative import closure, read with `git show`, under .practice so the
-// signatures can be imported without a second checkout.
-export function materializeAt(rev: string, entry: string): string {
-  const sha = git(['rev-parse', rev]).trim();
-  const dir = join(ROOT, '.practice', 'route-impact', sha);
-  const queue = [entry], seen = new Set<string>();
-  while (queue.length) {
-    const rel = queue.shift()!;
-    if (seen.has(rel)) continue;
-    seen.add(rel);
-    let text: string;
-    try { text = git(['show', `${sha}:${rel}`]); } catch { continue; }
-    const out = join(dir, rel);
-    mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, text);
-    for (const m of text.matchAll(REL_IMPORT)) {
-      const base = posix.normalize(posix.join(posix.dirname(rel), m[1]!)).replace(/\.(?:jsx?|tsx?)$/, '');
-      for (const cand of [`${base}.ts`, `${base}/index.ts`]) queue.push(cand);
-    }
-    // A data file that the code reads beside itself (join(import.meta.dir, 'x.json')) is not an import.
-    if (rel.endsWith('.ts')) for (const m of text.matchAll(SIBLING_JSON)) queue.push(posix.normalize(posix.join(posix.dirname(rel), m[1]!)));
-  }
-  return join(dir, entry);
-}
 
 async function headRoutes() {
   const mod = await import('../scripts/measure/route-cases');
@@ -261,21 +236,47 @@ export function formatImpact(x: Impact): string {
 // Comparing two runs.
 
 // baseAbsent / headAbsent: the segment is not in that side's route (a segment the change adds or removes).
-export type SegmentCompare = { route: string; seed: number; segment: string; baseTicks: number | null; headTicks: number | null; baseOk: boolean; headOk: boolean; diff: SaveDiff | null; baseAbsent?: boolean; headAbsent?: boolean };
+// baseSegment: the base `NN-id` name when the segment moved to another index (matched by its bare id).
+export type SegmentCompare = { route: string; seed: number; segment: string; baseSegment?: string; baseTicks: number | null; headTicks: number | null; baseOk: boolean; headOk: boolean; diff: SaveDiff | null; baseAbsent?: boolean; headAbsent?: boolean };
 
 const rowTicks = (r: Record<string, unknown> | null) => (typeof r?.ticks === 'number' ? r.ticks : null);
 const rowOk = (r: Record<string, unknown> | null) => r?.ok === true;
 
+// A segment pairs with the base segment of the same `NN-id` name, else with an unpaired base segment of the same bare
+// id: a segment put into or taken out of the route moves the index of every later one. Rows keep the head order; a
+// base-only segment comes after the head row of the base segment before it.
 export function compareSeeds(base: SeedRun, head: SeedRun): SegmentCompare[] {
-  const names = [...new Set([...base.segments, ...head.segments].map(s => s.name))].sort();
-  return names.map(name => {
-    const b = base.segments.find(s => s.name === name) ?? null, h = head.segments.find(s => s.name === name) ?? null;
+  const byI = (a: SegmentFiles, b: SegmentFiles) => a.i - b.i;
+  const bs = [...base.segments].sort(byI), hs = [...head.segments].sort(byI);
+  const pair = new Map<SegmentFiles, SegmentFiles>(), used = new Set<SegmentFiles>();
+  for (const h of hs) {
+    const b = bs.find(s => s.name === h.name && !used.has(s));
+    if (b) { pair.set(h, b); used.add(b); }
+  }
+  for (const h of hs) {
+    if (pair.has(h)) continue;
+    const b = bs.find(s => s.id === h.id && !used.has(s));
+    if (b) { pair.set(h, b); used.add(b); }
+  }
+  const row = (b: SegmentFiles | null, h: SegmentFiles | null): SegmentCompare => {
     const diff = b?.save && h?.save && rowOk(b.row) && rowOk(h.row) ? diffSaves(readSave(b.save), readSave(h.save)) : null;
     return {
-      route: head.route, seed: head.seed, segment: name, baseTicks: rowTicks(b?.row ?? null), headTicks: rowTicks(h?.row ?? null),
+      route: head.route, seed: head.seed, segment: (h ?? b)!.name, ...(b && h && b.name !== h.name ? { baseSegment: b.name } : {}),
+      baseTicks: rowTicks(b?.row ?? null), headTicks: rowTicks(h?.row ?? null),
       baseOk: rowOk(b?.row ?? null), headOk: rowOk(h?.row ?? null), diff, baseAbsent: !b, headAbsent: !h,
     };
-  });
+  };
+  const out: SegmentCompare[] = [], done = new Set<SegmentFiles>();
+  const removedBefore = (end: number) => {
+    for (const b of bs.slice(0, end)) if (!used.has(b) && !done.has(b)) { done.add(b); out.push(row(b, null)); }
+  };
+  for (const h of hs) {
+    const b = pair.get(h) ?? null;
+    if (b) removedBefore(bs.indexOf(b));
+    out.push(row(b, h));
+  }
+  removedBefore(bs.length);
+  return out;
 }
 
 // missing: expected route and seed runs with no artifact on one side (a job that failed before it saved one). Missing
@@ -290,8 +291,8 @@ export function formatCompare(rows: SegmentCompare[], missing: readonly string[]
   for (const [route, rs] of byRoute) {
     out.push(`${route}`);
     const seeds = [...new Set(rs.map(r => r.seed))].sort((a, b) => a - b);
-    const segs = [...new Set(rs.map(r => r.segment))].sort();
-    out.push(['segment'.padEnd(14), ...seeds.map(s => `seed ${s}`.padStart(18))].join(''));
+    // compareSeeds gives the rows in route order.
+    const segs = [...new Set(rs.map(r => r.segment))];
     const cell = (r?: SegmentCompare) => {
       if (!r) return '-';
       if (r.headAbsent) return `${r.baseTicks ?? 'FAIL'}->removed`;
@@ -301,9 +302,16 @@ export function formatCompare(rows: SegmentCompare[], missing: readonly string[]
       const d = (r.headTicks ?? 0) - (r.baseTicks ?? 0);
       return `${r.baseTicks}->${r.headTicks} ${d > 0 ? '+' : ''}${d}${r.diff && outcomeChanged(r.diff) ? ' !' : ''}`;
     };
-    for (const s of segs) out.push([s.padEnd(14), ...seeds.map(seed => cell(rs.find(r => r.seed === seed && r.segment === s)).padStart(18))].join(''));
     const total = (seed: number, side: 'baseTicks' | 'headTicks') => rs.filter(r => r.seed === seed).reduce((n, r) => n + (r[side] ?? 0), 0);
-    out.push(['total'.padEnd(14), ...seeds.map(seed => { const b = total(seed, 'baseTicks'), h = total(seed, 'headTicks'); return `${b}->${h} ${h - b > 0 ? '+' : ''}${h - b}`.padStart(18); })].join(''));
+    const table = [
+      ['segment', ...seeds.map(s => `seed ${s}`)],
+      ...segs.map(s => [s, ...seeds.map(seed => cell(rs.find(r => r.seed === seed && r.segment === s)))]),
+      ['total', ...seeds.map(seed => { const b = total(seed, 'baseTicks'), h = total(seed, 'headTicks'); return `${b}->${h} ${h - b > 0 ? '+' : ''}${h - b}`; })],
+    ];
+    const w = table[0]!.map((_, c) => Math.max(c ? 18 : 14, ...table.map(t => t[c]!.length + 2)));
+    for (const t of table) out.push(t.map((x, c) => (c ? x.padStart(w[c]!) : x.padEnd(w[c]!))).join(''));
+    const moved = [...new Map(rs.filter(r => r.baseSegment).map(r => [r.segment, r.baseSegment!])).entries()];
+    if (moved.length) out.push(`moved (base -> head): ${moved.map(([h, b]) => `${b} -> ${h}`).join(', ')}`);
     for (const r of rs) {
       // A segment the change removes or adds is a route change: an outcome change, not a head failure.
       if (!r.headOk && !r.headAbsent) failed = true;
