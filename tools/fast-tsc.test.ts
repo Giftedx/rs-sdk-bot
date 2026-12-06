@@ -129,3 +129,57 @@ test('node tools/fast-tsc.mjs CLI supports --targets and --loaded-out', async ()
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('fast-tsc full incremental mode via buildInfoFile persists buildinfo and catches 2-hop barrel mutations and deleted imports', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fast-tsc-full-inc-'));
+    try {
+        mkdirSync(join(dir, 'src'), { recursive: true });
+        const leaf = join(dir, 'src', 'leaf.ts');
+        const barrel = join(dir, 'src', 'barrel.ts');
+        const caller = join(dir, 'src', 'caller.ts');
+        const tsconfigPath = join(dir, 'tsconfig.json');
+        const buildInfoFile = join(dir, 'cache', 'ci.tsbuildinfo');
+        writeFileSync(leaf, 'export const score: number = 10;\n');
+        writeFileSync(barrel, "export { score } from './leaf';\n");
+        writeFileSync(caller, "import { score } from './barrel';\nexport const total: number = score + 1;\n");
+        writeFileSync(
+            tsconfigPath,
+            JSON.stringify({
+                compilerOptions: {
+                    target: 'ES2015',
+                    lib: ['ES2015'],
+                    types: [],
+                    module: 'ESNext',
+                    moduleResolution: 'bundler',
+                    strict: true,
+                    noEmit: true,
+                    skipLibCheck: true,
+                },
+                include: ['src/**/*.ts'],
+            }),
+        );
+
+        const r1 = runTypecheck({ tsconfigPath, modulesDir: join(root, 'node_modules'), buildInfoFile });
+        expect(r1.exitCode).toBe(0);
+
+        // Warm incremental run with no changes passes cleanly.
+        const r2 = runTypecheck({ tsconfigPath, modulesDir: join(root, 'node_modules'), buildInfoFile });
+        expect(r2.exitCode).toBe(0);
+
+        // 2-hop barrel mutation MUST fail with TS2322.
+        writeFileSync(leaf, 'export const score: string = "broken";\n');
+        const r3 = runTypecheck({ tsconfigPath, modulesDir: join(root, 'node_modules'), buildInfoFile });
+        expect(r3.exitCode).toBe(2);
+        expect(r3.diagnosticsText).toContain('TS2322');
+
+        // Restoring leaf passes again, and deleting leaf fails with TS2307.
+        writeFileSync(leaf, 'export const score: number = 20;\n');
+        expect(runTypecheck({ tsconfigPath, modulesDir: join(root, 'node_modules'), buildInfoFile }).exitCode).toBe(0);
+        rmSync(leaf);
+        const r4 = runTypecheck({ tsconfigPath, modulesDir: join(root, 'node_modules'), buildInfoFile });
+        expect(r4.exitCode).toBe(2);
+        expect(r4.diagnosticsText).toContain('TS2307');
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

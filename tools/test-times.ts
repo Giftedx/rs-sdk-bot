@@ -16,8 +16,8 @@ import { shard, timesFor } from './test-shards';
 
 const root = resolve(import.meta.dir, '..');
 const TIMES_FILE = join(import.meta.dir, 'test-shards.times.json');
-// The parts ci.yml runs: linux parts 2-4 split the files in 3, Windows parts 2-7 in 6.
-export const CI_PARTS = { linux: 3, windows: 6 } as const;
+// The parts ci.yml runs: linux parts 2-4 split the files in 3, Windows parts 2-9 in 8.
+export const CI_PARTS = { linux: 3, windows: 8 } as const;
 type Os = keyof typeof CI_PARTS;
 
 const norm = (p: string) => p.replaceAll('\\', '/').replace(/^\.\//, '');

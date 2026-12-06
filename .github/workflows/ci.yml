@@ -79,6 +79,51 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  # Classifies pull requests without checking out the repo so pure prose-doc PRs run only document checks.
+  # Fails closed to docs_only=false on API errors, empty lists, non-markdown files, or test-read markdown files.
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - name: Classify pull request files
+        id: classify
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          files=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" --paginate --jq '.[].filename') || { echo "docs_only=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          printf '%s\n' "$files" | node -e '
+            const fs = require("node:fs");
+            const files = fs.readFileSync(0, "utf8").split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+            const testRead = new Set(["docs/plans/joined-plan.md", "research/runelite-parity.md", "research/owner-requests.md", "research/haggis-run.md"]);
+            const docsOnly = files.length > 0 && files.every(f => {
+              const p = f.replaceAll("\\", "/").replace(/^\.\//, "");
+              if (!/\.md$/i.test(p) || testRead.has(p)) return false;
+              return !p.includes("/") || p.startsWith("docs/") || p.startsWith("research/");
+            });
+            console.log(`docs_only=${docsOnly} (${files.length} files)`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `docs_only=${docsOnly}\n`);
+          '
+  doc-checks:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - name: Checkout vendor/rs-sdk (sparse) for doc-link verification
+        run: bun tools/checkout-sdk.ts --sparse
+      - run: bun tools/check-no-diary.ts --list
+      - run: bun tools/check-doc-links.ts
   pvp-practice:
     if: github.event_name == 'workflow_dispatch' && inputs.pvp_practice
     runs-on: ubuntu-latest
@@ -91,6 +136,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
+          persist-credentials: false
       - uses: ./.github/actions/setup-practice
       - name: Bind the proof to its source
         run: |
@@ -204,6 +250,7 @@ jobs:
         with:
           ref: ${{ inputs.bench_ref }}
           submodules: recursive
+          persist-credentials: false
       - id: setup
         uses: ./.github/actions/setup-practice
       - name: Run the named bench cases
@@ -254,12 +301,34 @@ jobs:
           BENCH_ARGS: ${{ inputs.bench_args }}
           BENCH_OUT: .practice/bench-cases/cases.json
           BENCH_SKIP_PLANNERS: '1'
-      - name: Save the walk lengths
-        if: ${{ !cancelled() && steps.setup.outputs.route-cache-hit != 'true' }}
+      - name: Check whether static route caches exist to save
+        id: static-ready
+        if: ${{ !cancelled() && steps.setup.outputs.route-static-hit != 'true' && github.ref == 'refs/heads/master' && strategy.job-index == 0 }}
+        run: |
+          if [ -s .practice/cache/rsmod-pathfinding.snap ] && [ -s .practice/cache/route-areas.bin ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save static route caches
+        if: ${{ !cancelled() && steps.static-ready.outputs.ready == 'true' }}
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: .practice/cache/route-legs-v3.sqlite*
+          path: |
+            .practice/cache/rsmod-pathfinding.snap
+            .practice/cache/route-areas.bin
+          key: ${{ steps.setup.outputs.route-static-key }}
+      - name: Check whether walk lengths grew
+        id: legs-changed
+        if: ${{ !cancelled() && github.ref == 'refs/heads/master' && strategy.job-index == 0 }}
+        run: bun tools/cache-stamp.ts .practice/cache --compare .practice/route-legs-stamp.txt --only route-legs-v3.sqlite --no-shrink route-legs-v3.sqlite --require-nonempty route-legs-v3.sqlite
+      - name: Save the walk lengths
+        if: ${{ !cancelled() && steps.legs-changed.outputs.changed == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .practice/cache/route-legs-v3.sqlite
           key: ${{ steps.setup.outputs.route-cache-key }}-${{ github.run_id }}-${{ strategy.job-index }}
       - name: Retain the bench evidence
         if: always()
@@ -276,14 +345,16 @@ jobs:
   # The key of the saved walk lengths: a set of real trips planned alone and with shared lengths gives equal plans
   # (scripts/measure/route-key-parity.ts).
   route-key-parity:
-    # A dispatch for bench cases or for one measure script alone does not need it.
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')
+    needs: changes
+    # A dispatch for bench cases or for one measure script alone, or a pure doc PR, does not need it.
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true') || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
+          persist-credentials: false
       - uses: ./.github/actions/setup-practice
         with:
           bench: 'false'
@@ -315,6 +386,7 @@ jobs:
         with:
           ref: ${{ inputs.bench_ref }}
           submodules: recursive
+          persist-credentials: false
       - uses: ./.github/actions/setup-practice
       - name: Restore the segment cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -376,6 +448,7 @@ jobs:
         with:
           ref: ${{ inputs.bench_ref }}
           submodules: recursive
+          persist-credentials: false
       - id: setup
         uses: ./.github/actions/setup-practice
       - name: Restore the segment cache
@@ -385,6 +458,8 @@ jobs:
           key: route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-${{ github.run_id }}
           restore-keys: |
             route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-
+      - name: Stamp the restored segment cache
+        run: bun tools/cache-stamp.ts .practice/route-chain/cache --save .practice/route-chain-stamp.txt
       - name: Download the guessed results
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -417,24 +492,48 @@ jobs:
           ROUTE_ARGS: ${{ inputs.route_args }}
           SEED: ${{ matrix.seed }}
           BENCH_SKIP_PLANNERS: '1'
-      # The segments a failed chain ran stay valid (each stored variant writes its deps.json last).
-      - name: Save the segment cache
+      # Only save when at least one new segment variant was written; a 100% cache-hit run skips upload.
+      - name: Check whether segment cache changed
+        id: seg-changed
         if: ${{ !cancelled() }}
+        run: bun tools/cache-stamp.ts .practice/route-chain/cache --compare .practice/route-chain-stamp.txt
+      - name: Save the segment cache
+        if: ${{ !cancelled() && steps.seg-changed.outputs.changed == 'true' }}
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .practice/route-chain/cache
           key: route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-${{ github.run_id }}
-      # Without the saved walk lengths each segment plans its walks again: up to 15 s a walk, 92 s of a cold
-      # ironman-board-order chain, and a walk past its 45 s limit fails the segment. Each run saves the lengths it holds
-      # under a new key, and setup-practice restores the newest (its `<key>-` restore key); a run on master saves them
-      # for every branch. Only the lengths: the pathfinder snapshot and area labels keep their one fixed-key entry.
-      - name: Save the walk lengths
-        if: ${{ !cancelled() && steps.setup.outputs.route-cache-hit != 'true' }}
+      - name: Check whether static route caches exist to save
+        id: static-ready
+        if: ${{ !cancelled() && steps.setup.outputs.route-static-hit != 'true' && github.ref == 'refs/heads/master' && strategy.job-index == 0 }}
+        run: |
+          if [ -s .practice/cache/rsmod-pathfinding.snap ] && [ -s .practice/cache/route-areas.bin ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save static route caches
+        if: ${{ !cancelled() && steps.static-ready.outputs.ready == 'true' }}
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: .practice/cache/route-legs-v3.sqlite*
+          path: |
+            .practice/cache/rsmod-pathfinding.snap
+            .practice/cache/route-areas.bin
+          key: ${{ steps.setup.outputs.route-static-key }}
+      # Save checkpointed walk lengths only from master seed-0 when the DB changed, is non-empty, and did not shrink,
+      # so short routes never shadow a larger walk-lengths cache and static route caches stay in route-static-v1.
+      - name: Check whether walk lengths grew
+        id: legs-changed
+        if: ${{ !cancelled() && github.ref == 'refs/heads/master' && strategy.job-index == 0 }}
+        run: bun tools/cache-stamp.ts .practice/cache --compare .practice/route-legs-stamp.txt --only route-legs-v3.sqlite --no-shrink route-legs-v3.sqlite --require-nonempty route-legs-v3.sqlite
+      - name: Save the walk lengths
+        if: ${{ !cancelled() && steps.legs-changed.outputs.changed == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .practice/cache/route-legs-v3.sqlite
           key: ${{ steps.setup.outputs.route-cache-key }}-${{ github.run_id }}-${{ strategy.job-index }}
       - name: Retain the route evidence
         if: always()
@@ -457,6 +556,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
+          persist-credentials: false
       - uses: ./.github/actions/setup-practice
       - name: Run the measure script
         timeout-minutes: 15
@@ -491,34 +591,44 @@ jobs:
           path: |
             .practice/hosted-rehearse/**
             .practice/specialist-launch/**
-  # The test files run in parts on several runners at once (tools/test-shards.ts --part); part 1 also runs the other checks.
+  # The test files run in parts on several runners at once (tools/test-shards.ts --part); part 1 runs incremental
+  # typecheck alone while part 5 runs the non-typecheck checks in parallel.
   linux:
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true') || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     # A JUnit file per test process (tools/test-shards.ts), for tools/test-times.ts. Job level: the local gate copies
     # only step env.
     env:
       TEST_SHARDS_JUNIT: .practice/test-times/junit
-    # Part 1 runs the typecheck and the one-off checks; parts 2-4 each run a third of the test files
-    # (tools/test-shards.ts --part, split by tools/test-shards.times.json). The typecheck beside a test part made part 1
-    # the longest job of a CI run (about 220 s, 62 s of it tsc).
+      FAST_TSC_BUILDINFO: ${{ matrix.role == 'typecheck' && '.practice/cache/ci.tsbuildinfo' || '' }}
+    # Part 1 runs typecheck with a cached incremental tsbuildinfo; parts 2-4 each run a third of the test files
+    # (tools/test-shards.ts --part, split by tools/test-shards.times.json); part 5 runs the remaining checks in parallel.
     strategy:
       fail-fast: false
       matrix:
         include:
           - part: 1
+            role: typecheck
             tests: ''
           - part: 2
+            role: tests
             tests: 1/3
           - part: 3
+            role: tests
             tests: 2/3
           - part: 4
+            role: tests
             tests: 3/3
+          - part: 5
+            role: checks
+            tests: ''
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
+          persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
@@ -536,42 +646,66 @@ jobs:
           bun install --frozen-lockfile
           (cd vendor/rs-sdk && bun install --frozen-lockfile --production)
           (cd vendor/rs-sdk/server/webclient && bun install --frozen-lockfile)
+      - name: Restore incremental tsc buildinfo
+        id: tsc-cache
+        if: matrix.role == 'typecheck'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .practice/cache/ci.tsbuildinfo
+          key: tsc-buildinfo-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs') }}-${{ github.sha }}
+          restore-keys: |
+            tsc-buildinfo-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs') }}-
       # The caches under .practice/cache (route legs, the path snapshot, built tables) key each entry by the data it was
-      # built from, so an older copy is safe. A cold route-leg cache made world-golden.test.ts take 188 s here.
-      # actions/cache never saves after an exact key hit, so each run has its own key: the restore takes the newest
-      # entry, and the save after the tests stores one only when they changed the folder (tools/cache-stamp.ts).
+      # built from, so an older copy is safe. Saves run only on master when checkpointed non-release cache bytes change
+      # (tools/cache-stamp.ts) so PRs stay read-only and never churn the 10 GB repo cache budget.
       - name: Restore the content-keyed caches
         if: matrix.tests != ''
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: .practice/cache
-          key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .practice/cache
+            !.practice/cache/release
+            !.practice/cache/ci.tsbuildinfo
+            !.practice/cache/shop-sellers.json
+            !.practice/cache/danger-v1.json
+            !.practice/cache/travel-v8.json
+            !.practice/cache/obj-spawns.json
+            !.practice/cache/route-service.json
+            !.practice/cache/knowledge/item-sources-static-*.json
+          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-
-            practice-cache-${{ runner.os }}-part${{ matrix.part }}-
-            practice-cache-${{ runner.os }}-
+            practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-
+            practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-
+            practice-cache-v2-${{ runner.os }}-
       - name: Stamp the restored caches
         if: matrix.tests != ''
         run: bun tools/cache-stamp.ts .practice/cache --save .practice/cache-stamp.txt
       - run: bun run check-pin
-        if: matrix.part == 1
+        if: matrix.role == 'checks'
       - run: bun tools/check-no-diary.ts --list
-        if: matrix.part == 1
+        if: matrix.role == 'checks'
       - run: bun tools/check-doc-links.ts
-        if: matrix.part == 1
+        if: matrix.role == 'checks'
       - run: bun tools/check-rev289-parity.ts --strict
-        if: matrix.part == 1
+        if: matrix.role == 'checks'
       # A Windows checkout (CRLF in the SDK submodule) and this runner give one release for one commit
       # (packages/core/src/release-digest.ts). Compare the line with `bun packages/core/src/worker-release.ts scripts/ranged-train.ts` on the PC.
       - name: Print the release of one worker
-        if: matrix.part == 1
+        if: matrix.role == 'checks'
         run: |
           bun packages/core/src/worker-release.ts scripts/ranged-train.ts
       - name: Typecheck (tsc needs more than the default Node heap for this repo)
-        if: matrix.part == 1
+        if: matrix.role == 'typecheck'
         run: bun run typecheck
         env:
           NODE_OPTIONS: --max-old-space-size=6144
+      - name: Save incremental tsc buildinfo
+        if: ${{ success() && matrix.role == 'typecheck' && steps.tsc-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .practice/cache/ci.tsbuildinfo
+          key: tsc-buildinfo-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs') }}-${{ github.sha }}
       - run: bun tools/test-shards.ts --part $TEST_PART ./scripts ./packages ./tools
         if: matrix.tests != ''
         env:
@@ -581,18 +715,27 @@ jobs:
         if: ${{ !cancelled() && matrix.tests != '' }}
         run: bun tools/cache-stamp.ts .practice/cache --compare .practice/cache-stamp.txt
       - name: Save the content-keyed caches
-        if: ${{ !cancelled() && steps.cache-changed.outputs.changed == 'true' }}
+        if: ${{ !cancelled() && steps.cache-changed.outputs.changed == 'true' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: .practice/cache
-          key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .practice/cache
+            !.practice/cache/release
+            !.practice/cache/ci.tsbuildinfo
+            !.practice/cache/shop-sellers.json
+            !.practice/cache/danger-v1.json
+            !.practice/cache/travel-v8.json
+            !.practice/cache/obj-spawns.json
+            !.practice/cache/route-service.json
+            !.practice/cache/knowledge/item-sources-static-*.json
+          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
       # Each test file stays inside its time budget (tools/test-budget.json, default 12 s): the slowest file sets the part.
       - run: bun tools/test-budget.ts .practice/test-times
         if: ${{ !cancelled() && matrix.tests != '' }}
       # The dashboard tests alone too: in the full run another test's globals (window) can hide a missing stub.
       - run: bun test ./packages/dashboard
-        if: matrix.part == 1
+        if: matrix.role == 'checks'
       # The time of each test file (tools/test-times.ts makes tools/test-shards.times.json from these).
       - name: Retain the test times
         if: ${{ !cancelled() && matrix.tests != '' }}
@@ -605,32 +748,36 @@ jobs:
           path: .practice/test-times/
   # The gate reads the one-line bun run/test steps above. This entry calls the script directly to avoid recursion.
   windows:
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true') || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')) }}
     runs-on: windows-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      # Part 1 runs the gate's checks and no test file; parts 2-7 each run a sixth of the test files. Part 1 skips tsc:
-      # its output does not depend on the OS, and linux (1) runs it (85 s that made part 1 the longest Windows job).
+      # Part 1 runs the gate's checks and no test file; parts 2-9 each run an eighth of the test files so the top 8
+      # slowest Windows test files land on separate runners. Part 1 skips tsc: linux (1) runs it.
       matrix:
         include:
           - part: 1
             gate: --checks --skip typecheck
           - part: 2
-            gate: --no-checks --part 1/6
+            gate: --no-checks --part 1/8
           - part: 3
-            gate: --no-checks --part 2/6
+            gate: --no-checks --part 2/8
           - part: 4
-            gate: --no-checks --part 3/6
+            gate: --no-checks --part 3/8
           - part: 5
-            gate: --no-checks --part 4/6
+            gate: --no-checks --part 4/8
           - part: 6
-            gate: --no-checks --part 5/6
+            gate: --no-checks --part 5/8
           - part: 7
-            gate: --no-checks --part 6/6
-    # Git settings for every git process of the job, with no step (a first PowerShell step took up to 9 s to start).
-    # core.autocrlf false keeps the SDK patch line endings. checkout.workers 0 writes the checkout's files (the SDK
-    # submodule alone holds about 14,000) with one worker per CPU, not one at a time.
+            gate: --no-checks --part 6/8
+          - part: 8
+            gate: --no-checks --part 7/8
+          - part: 9
+            gate: --no-checks --part 8/8
+    # Git settings for every git process of the job, with no step.
+    # core.autocrlf false keeps the SDK patch line endings. checkout.workers 0 writes files in parallel across CPUs.
     env:
       GIT_CONFIG_COUNT: 2
       GIT_CONFIG_KEY_0: core.autocrlf
@@ -640,28 +787,34 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          submodules: recursive
+          submodules: false
+          persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
-      # No Bun install cache on Windows: restoring it took 10-18 s, and the installs without it take 8-10 s in all.
-      - name: Apply checked-in SDK setup patch
-        run: git -C vendor/rs-sdk apply ../../patches/rs-sdk-working.patch
-      - run: bun install --frozen-lockfile
-      - run: bun install --frozen-lockfile --production
-        working-directory: vendor/rs-sdk
-      - run: bun install --frozen-lockfile
-        working-directory: vendor/rs-sdk/server/webclient
+      # Sparse SDK checkout skips client-only binary media folders on NTFS, applies the SDK patch, and runs all 3
+      # frozen-lockfile installs concurrently in one step without Bun cache tar extraction.
+      - name: Checkout vendor/rs-sdk (sparse), apply patch, and install dependencies
+        run: bun tools/checkout-sdk.ts --sparse --apply-patch --install
       - name: Restore the content-keyed caches
         if: contains(matrix.gate, '--part')
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: .practice/cache
-          key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .practice/cache
+            !.practice/cache/release
+            !.practice/cache/ci.tsbuildinfo
+            !.practice/cache/shop-sellers.json
+            !.practice/cache/danger-v1.json
+            !.practice/cache/travel-v8.json
+            !.practice/cache/obj-spawns.json
+            !.practice/cache/route-service.json
+            !.practice/cache/knowledge/item-sources-static-*.json
+          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-
-            practice-cache-${{ runner.os }}-part${{ matrix.part }}-
-            practice-cache-${{ runner.os }}-
+            practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-
+            practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-
+            practice-cache-v2-${{ runner.os }}-
       - name: Stamp the restored caches
         if: contains(matrix.gate, '--part')
         run: bun tools/cache-stamp.ts .practice/cache --save .practice/cache-stamp.txt
@@ -674,12 +827,21 @@ jobs:
         if: ${{ !cancelled() && contains(matrix.gate, '--part') }}
         run: bun tools/cache-stamp.ts .practice/cache --compare .practice/cache-stamp.txt
       - name: Save the content-keyed caches
-        if: ${{ !cancelled() && steps.cache-changed.outputs.changed == 'true' }}
+        if: ${{ !cancelled() && steps.cache-changed.outputs.changed == 'true' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: .practice/cache
-          key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .practice/cache
+            !.practice/cache/release
+            !.practice/cache/ci.tsbuildinfo
+            !.practice/cache/shop-sellers.json
+            !.practice/cache/danger-v1.json
+            !.practice/cache/travel-v8.json
+            !.practice/cache/obj-spawns.json
+            !.practice/cache/route-service.json
+            !.practice/cache/knowledge/item-sources-static-*.json
+          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Test time budget
         if: ${{ !cancelled() && contains(matrix.gate, '--part') }}
         run: bun tools/test-budget.ts .practice/test-times
@@ -700,6 +862,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
+          persist-credentials: false
       - id: setup
         uses: ./.github/actions/setup-practice
       - name: Prove shared preparation and funded batch behavior
@@ -729,16 +892,26 @@ jobs:
           bun run bench '^(?!quester:quest:(cook|imp|doric|gobdip|sheep|hetty|rj)$)' --smoke --profile --budget 10
         env:
           BENCH_OUT: .practice/shared-preparation/smoke-b.json
-      - name: Save route caches
-        if: always() && steps.setup.outputs.route-cache-hit != 'true'
+      - name: Save static route caches
+        if: always() && steps.setup.outputs.route-static-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             .practice/cache/rsmod-pathfinding.snap
             .practice/cache/route-areas.bin
-            .practice/cache/route-legs-v3.sqlite*
-          key: ${{ steps.setup.outputs.route-cache-key }}
+          key: ${{ steps.setup.outputs.route-static-key }}
+      - name: Check whether walk lengths grew
+        id: legs-changed
+        if: always()
+        run: bun tools/cache-stamp.ts .practice/cache --compare .practice/route-legs-stamp.txt --only route-legs-v3.sqlite --no-shrink route-legs-v3.sqlite --require-nonempty route-legs-v3.sqlite
+      - name: Save walk lengths cache
+        if: always() && steps.legs-changed.outputs.changed == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .practice/cache/route-legs-v3.sqlite
+          key: ${{ steps.setup.outputs.route-cache-key }}-${{ github.run_id }}-prep
       - name: Retain preparation and smoke evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -761,6 +934,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
+          persist-credentials: false
       - id: setup
         uses: ./.github/actions/setup-practice
       - name: Qualify both Scorpion combat cases and refusal

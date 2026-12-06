@@ -1,6 +1,6 @@
 // Type-checks the project or a narrow file list while virtualizing the 27 MB collision-data.json import.
 // Usage: node tools/fast-tsc.mjs [-p <tsconfig.json>] [--pretty true|false] [--modules <dir>] [--targets <json>] [--loaded-out <json>]
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,12 +23,13 @@ function loadTs(modulesDir) {
 }
 
 function isCollisionJson(fileName) {
-    return slash(fileName).endsWith(COLLISION_DATA_SUFFIX);
+    return slash(fileName).toLowerCase().endsWith(COLLISION_DATA_SUFFIX);
 }
 
 /** Runs TypeScript diagnostics while virtualizing vendor/rs-sdk/sdk/collision-data.json. */
 export function runTypecheck(opts) {
     const ts = loadTs(opts.modulesDir);
+    const canonical = f => (ts.sys.useCaseSensitiveFileNames ? slash(resolve(f)) : slash(resolve(f)).toLowerCase());
     const tsconfigPath = resolve(opts.tsconfigPath);
     const readRes = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
     if (readRes.error) {
@@ -49,10 +50,19 @@ export function runTypecheck(opts) {
         return { exitCode: 2, diagnosticsText: text, diagnosticCount: parsed.errors.length, loadedFiles: [], totalFiles: 0 };
     }
 
-    const useIncremental = !!parsed.options.incremental;
+    const buildInfoOpt = opts.buildInfoFile ?? process.env.FAST_TSC_BUILDINFO;
+    const options = { ...parsed.options, noEmit: true };
+    if (buildInfoOpt && !options.tsBuildInfoFile) {
+        options.incremental = true;
+        options.tsBuildInfoFile = resolve(buildInfoOpt);
+    }
+    const useIncremental = Boolean(options.incremental || options.tsBuildInfoFile);
+    if (options.tsBuildInfoFile) {
+        mkdirSync(dirname(options.tsBuildInfoFile), { recursive: true });
+    }
     const host = useIncremental
-        ? ts.createIncrementalCompilerHost(parsed.options)
-        : ts.createCompilerHost(parsed.options);
+        ? ts.createIncrementalCompilerHost(options)
+        : ts.createCompilerHost(options);
 
     const origGetSourceFile = host.getSourceFile.bind(host);
     host.getSourceFile = (fileName, lang, onError, shouldCreate) => {
@@ -84,7 +94,7 @@ export function runTypecheck(opts) {
     if (useIncremental) {
         builder = ts.createIncrementalProgram({
             rootNames: parsed.fileNames,
-            options: parsed.options,
+            options,
             host,
             configFileParsingDiagnostics: parsed.errors,
         });
@@ -92,7 +102,7 @@ export function runTypecheck(opts) {
     } else {
         program = ts.createProgram({
             rootNames: parsed.fileNames,
-            options: parsed.options,
+            options,
             host,
             configFileParsingDiagnostics: parsed.errors,
         });
@@ -103,16 +113,17 @@ export function runTypecheck(opts) {
     let diagnostics;
 
     if (!targetList) {
-        diagnostics = [...ts.getPreEmitDiagnostics(program)];
+        // Passing `builder` when incremental reuses cached per-file diagnostics from tsBuildInfoFile.
+        diagnostics = [...ts.getPreEmitDiagnostics(builder ?? program)];
     } else {
-        const targetSet = new Set(targetList.map(f => slash(resolve(f))));
+        const targetSet = new Set(targetList.map(canonical));
         diagnostics = [
             ...program.getConfigFileParsingDiagnostics(),
             ...program.getOptionsDiagnostics(),
             ...program.getGlobalDiagnostics(),
         ];
         for (const sf of program.getSourceFiles()) {
-            if (!targetSet.has(slash(resolve(sf.fileName)))) continue;
+            if (!targetSet.has(canonical(sf.fileName))) continue;
             if (builder) {
                 diagnostics.push(
                     ...builder.getSyntacticDiagnostics(sf),
@@ -153,7 +164,7 @@ const isMain = process.argv[1] && resolve(process.argv[1]) === __filename;
 if (isMain) {
     const argv = process.argv.slice(2);
     if (argv.includes('--help') || argv.includes('-h')) {
-        console.log('Usage: node tools/fast-tsc.mjs [-p <tsconfig.json>] [--pretty true|false] [--modules <dir>] [--targets <json>] [--loaded-out <json>]');
+        console.log('Usage: node tools/fast-tsc.mjs [-p <tsconfig.json>] [--pretty true|false] [--modules <dir>] [--targets <json>] [--loaded-out <json>] [--buildinfo <file>]');
         process.exit(0);
     }
     const argVal = flag => {
@@ -166,6 +177,7 @@ if (isMain) {
     const modulesDir = argVal('--modules');
     const targetsPath = argVal('--targets');
     const loadedOutPath = argVal('--loaded-out');
+    const buildInfoFile = argVal('--buildinfo');
     if (!existsSync(tsconfigPath)) {
         console.error(`fast-tsc: missing tsconfig ${tsconfigPath}`);
         process.exit(2);
@@ -179,7 +191,7 @@ if (isMain) {
         }
         targetFiles = raw.map(String);
     }
-    const res = runTypecheck({ tsconfigPath, targetFiles, modulesDir, pretty });
+    const res = runTypecheck({ tsconfigPath, targetFiles, modulesDir, pretty, buildInfoFile });
     if (loadedOutPath) {
         writeFileSync(loadedOutPath, JSON.stringify(res.loadedFiles));
     }

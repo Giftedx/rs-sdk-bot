@@ -140,24 +140,25 @@ test('ci.yml bench-plan node planner matches benchPlan and enforces arg checks',
     expect(bad.exitCode).not.toBe(0);
 });
 
-test('ci.yml caches Bun/route/pack across setup-practice, measure, route-key-parity, and rebalanced windows parts', () => {
+test('ci.yml caches Bun/route/pack across setup-practice, measure, route-key-parity, and 8 Windows test parts', () => {
     const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8');
     const setupAction = readFileSync(resolve(import.meta.dir, '../.github/actions/setup-practice/action.yml'), 'utf8');
-    // One Windows runner runs the gate's checks only (less tsc, which linux (1) runs); the test parts --part 1/6 .. 6/6
+    // One Windows runner runs the gate's checks only (less tsc, which linux (1) runs); the test parts --part 1/8 .. 8/8
     // each run on their own runner.
     const winSection = /\n  windows:[\s\S]*?(?=\n  \w[\w-]*:)/.exec(yml)?.[0] ?? '';
     expect(winSection).toContain('${{ matrix.gate }}');
     expect([...winSection.matchAll(/gate: --checks --skip typecheck\s*$/gm)].length).toBe(1);
     const parts = [...winSection.matchAll(/gate: --no-checks --part (\d+)\/(\d+)/g)];
-    expect(parts.map(m => Number(m[1]))).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(parts.every(m => m[2] === '6')).toBe(true);
+    expect(parts.map(m => Number(m[1]))).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(parts.every(m => m[2] === '8')).toBe(true);
 
     expect(setupAction).toContain('~/.bun/install/cache');
     expect(setupAction).toContain('actions/cache/restore@');
-    expect(setupAction).toContain('route-caches-v3');
-    expect(setupAction).toContain('engine-pack-v3');
+    expect(setupAction).toContain('route-static-v1');
+    expect(setupAction).toContain('route-legs-v3');
+    expect(setupAction).toContain('bun tools/pack-cache-key.ts');
     expect(setupAction).not.toContain('github.run_id');
-    expect(yml).not.toMatch(/route-caches-v3[^\n]*github\.run_id/);
+    expect(yml).not.toMatch(/route-static-v1[^\n]*github\.run_id/);
 
     const measureSection = /\n  measure:[\s\S]*?(?=\n  \w[\w-]*:)/.exec(yml)?.[0] ?? '';
     expect(measureSection).toContain('./.github/actions/setup-practice');
@@ -169,27 +170,29 @@ test('ci.yml caches Bun/route/pack across setup-practice, measure, route-key-par
     expect(paritySection).toContain("bench: 'false'");
 });
 
-// setup-practice only restores the route caches, the newest `<key>-` entry first. A bench job that plans walks and
-// does not save the walk lengths leaves every later run to plan each walk again (up to 15 s a walk, and a walk past
-// its 45 s limit fails the segment). Each run saves only the small lengths file, under a new key; a fixed key keeps the
-// first save for good, and the 165 MB pathfinder snapshot and area labels stay out of the per-run entries.
-test('ci.yml: each bench job saves the walk lengths under a new key a run, also when the job fails', () => {
+// setup-practice separates immutable static route caches (route-static-v1: snapshot + area labels) from rolling walk
+// lengths (route-legs-v3: SQLite DB) and stamps the restored DB. Bench and route jobs save walk lengths only from
+// master job-0 when checkpointed DB bytes changed, are non-empty, and did not shrink, preventing empty shadowing.
+test('ci.yml: bench and route jobs guard walk-length and segment-cache saves against empty shadowing and no-op churn', () => {
     const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8');
     const setupAction = readFileSync(resolve(import.meta.dir, '../.github/actions/setup-practice/action.yml'), 'utf8');
     expect(setupAction).toContain('${{ steps.route-key.outputs.key }}-');
+    expect(setupAction).toContain('cache-stamp.ts .practice/cache --save .practice/route-legs-stamp.txt --only route-legs-v3.sqlite');
     for (const job of ['bench-cases', 'route-chain']) {
         const section = new RegExp(`\\n  ${job}:[\\s\\S]*?(?=\\n  \\w[\\w-]*:)`).exec(yml)?.[0] ?? '';
         expect(section).toMatch(/- id: setup\s+uses: \.\/\.github\/actions\/setup-practice/);
+        expect(section).toContain('--only route-legs-v3.sqlite --no-shrink route-legs-v3.sqlite --require-nonempty route-legs-v3.sqlite');
         const save = /- name: Save the walk lengths[\s\S]*?path: (.*)\s+key: (.*)/.exec(section);
-        expect(save?.[0]).toContain("${{ !cancelled() && steps.setup.outputs.route-cache-hit != 'true' }}");
+        expect(save?.[0]).toContain("${{ !cancelled() && steps.legs-changed.outputs.changed == 'true' }}");
         expect(save?.[0]).toContain('actions/cache/save@');
-        expect(save?.[1]?.trim()).toBe('.practice/cache/route-legs-v3.sqlite*');
+        expect(save?.[1]?.trim()).toBe('.practice/cache/route-legs-v3.sqlite');
         expect(save?.[2]?.trim()).toBe('${{ steps.setup.outputs.route-cache-key }}-${{ github.run_id }}-${{ strategy.job-index }}');
     }
-    // A chain that fails at segment k keeps segments 0..k-1 (actions/cache saves only after a successful job).
+    // Segment cache saves only when at least one new segment variant was written.
     const chain = /\n  route-chain:[\s\S]*?(?=\n  \w[\w-]*:)/.exec(yml)?.[0] ?? '';
     expect(chain).toMatch(/- name: Restore the segment cache\s+uses: actions\/cache\/restore@/);
-    expect(chain).toMatch(/- name: Save the segment cache\s+if: \$\{\{ !cancelled\(\) \}\}[\s\S]*?uses: actions\/cache\/save@/);
+    expect(chain).toContain('cache-stamp.ts .practice/route-chain/cache --save .practice/route-chain-stamp.txt');
+    expect(chain).toMatch(/- name: Save the segment cache\s+if: \$\{\{ !cancelled\(\) && steps\.seg-changed\.outputs\.changed == 'true' \}\}[\s\S]*?uses: actions\/cache\/save@/);
 });
 
 test('mergeHostedBenchArgs rejects conflicting --batch/--seed-jobs between CLI and --args', () => {

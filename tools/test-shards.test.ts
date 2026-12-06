@@ -60,12 +60,17 @@ test('shards fit the requested cap, CPU capacity and memory floor independently'
     expect(shardCount(12, 64, 1, NaN)).toBe(1);
 });
 
-test('the slow files go to separate shards and every file runs once', () => {
+test('the slow files go to separate shards, zero-second files spread evenly, and every file runs once', () => {
     const files = ['a.test.ts', 'b.test.ts', 'c.test.ts', 'd.test.ts', 'e.test.ts'];
     const shards = shard(files, 2, { 'a.test.ts': 60, 'b.test.ts': 50 });
     expect(shards.flat().sort()).toEqual(files);
     expect(shards.find(s => s.includes('a.test.ts'))).not.toContain('b.test.ts');
     expect(shard([], 4)).toEqual([[]]);
+
+    const zeros = Array.from({ length: 24 }, (_, i) => `z${String(i).padStart(2, '0')}.test.ts`);
+    const times = Object.fromEntries(zeros.map(f => [f, 0]));
+    const balanced = shard(zeros, 4, times);
+    expect(balanced.map(b => b.length)).toEqual([6, 6, 6, 6]);
 });
 
 test('the parts of n runners hold every file once, and a bad part is refused', () => {
