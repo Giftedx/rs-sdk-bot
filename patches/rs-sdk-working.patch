@@ -201,7 +201,7 @@ index 6a52ee1..41b8b5a 100644
  if (Environment.db.backend === 'sqlite') {
      // rs-sdk: Bun has no node:sqlite — pick the dialect for the active runtime.
 diff --git a/server/engine/src/engine/GameMap.ts b/server/engine/src/engine/GameMap.ts
-index 4e241b7..5f89425 100644
+index 4e241b7..e109467 100644
 --- a/server/engine/src/engine/GameMap.ts
 +++ b/server/engine/src/engine/GameMap.ts
 @@ -2,7 +2,7 @@ import fs from 'fs';
@@ -213,7 +213,81 @@ index 4e241b7..5f89425 100644
  
  import LocType from '#/cache/config/LocType.js';
  import NpcType from '#/cache/config/NpcType.js';
-@@ -112,6 +112,10 @@ export default class GameMap {
+@@ -48,6 +48,10 @@ export default class GameMap {
+         this.freemap = new Set();
+     }
+ 
++    private static cachedMultiCsv: string[] | null = null;
++    private static cachedFreeCsv: string[] | null = null;
++    private static cachedMapZip: { entries: Record<string, Uint8Array>; maps: Array<[number, number]> } | null = null;
++
+     init(): void {
+         if (!fs.existsSync(`${Environment.build.srcDir}/maps`)) {
+             return;
+@@ -55,27 +59,51 @@ export default class GameMap {
+ 
+         printDebug('Loading game map');
+ 
+-        if (fs.existsSync(`${Environment.build.srcDir}/maps/multiway.csv`)) {
+-            this.loadCsvMap(this.multimap, fs.readFileSync(`${Environment.build.srcDir}/maps/multiway.csv`, 'ascii').split(/\r?\n/));
++        const warmCache = Boolean(process.env.PRACTICE_SAVE_PORT);
++        const multiPath = `${Environment.build.srcDir}/maps/multiway.csv`;
++        if (GameMap.cachedMultiCsv !== null) {
++            this.loadCsvMap(this.multimap, GameMap.cachedMultiCsv);
++        } else if (fs.existsSync(multiPath)) {
++            const lines = fs.readFileSync(multiPath, 'ascii').split(/\r?\n/);
++            if (warmCache) GameMap.cachedMultiCsv = lines;
++            this.loadCsvMap(this.multimap, lines);
+         }
+ 
+-        if (fs.existsSync(`${Environment.build.srcDir}/maps/free2play.csv`)) {
+-            this.loadCsvMap(this.freemap, fs.readFileSync(`${Environment.build.srcDir}/maps/free2play.csv`, 'ascii').split(/\r?\n/));
++        const freePath = `${Environment.build.srcDir}/maps/free2play.csv`;
++        if (GameMap.cachedFreeCsv !== null) {
++            this.loadCsvMap(this.freemap, GameMap.cachedFreeCsv);
++        } else if (fs.existsSync(freePath)) {
++            const lines = fs.readFileSync(freePath, 'ascii').split(/\r?\n/);
++            if (warmCache) GameMap.cachedFreeCsv = lines;
++            this.loadCsvMap(this.freemap, lines);
+         }
+ 
++        const lands: Int8Array = new Int8Array(GameMap.MAPSQUARE);
++        const emptyBytes = new Uint8Array(0);
+         const zipPath = 'data/pack/.cache/maps-server.zip';
+-        if (fs.existsSync(zipPath)) {
+-            const mapEntries = unzipSync(fs.readFileSync(zipPath));
+-            const maps: string[] = Object.keys(mapEntries).filter(name => name[0] === 'm');
++        if (GameMap.cachedMapZip !== null || fs.existsSync(zipPath)) {
++            let mapZip = GameMap.cachedMapZip;
++            if (!mapZip) {
++                const entries = unzipSync(fs.readFileSync(zipPath));
++                const maps: Array<[number, number]> = [];
++                for (const name of Object.keys(entries)) {
++                    if (name[0] !== 'm') continue;
++                    const sep = name.indexOf('_');
++                    maps.push([Number(name.slice(1, sep)), Number(name.slice(sep + 1))]);
++                }
++                mapZip = { entries, maps };
++                if (warmCache) GameMap.cachedMapZip = mapZip;
++            }
++            const { entries: mapEntries, maps } = mapZip;
+             for (let index: number = 0; index < maps.length; index++) {
+-                const [mx, mz] = maps[index].substring(1).split('_').map(Number);
++                const [mx, mz] = maps[index];
+                 const mapsquareX: number = mx << 6;
+                 const mapsquareZ: number = mz << 6;
+ 
+-                this.loadNpcs(new Packet(mapEntries[`n${mx}_${mz}`] ?? new Uint8Array()), mapsquareX, mapsquareZ);
+-                this.loadObjs(new Packet(mapEntries[`o${mx}_${mz}`] ?? new Uint8Array()), mapsquareX, mapsquareZ);
++                this.loadNpcs(new Packet(mapEntries[`n${mx}_${mz}`] ?? emptyBytes), mapsquareX, mapsquareZ);
++                this.loadObjs(new Packet(mapEntries[`o${mx}_${mz}`] ?? emptyBytes), mapsquareX, mapsquareZ);
+                 // collision
+-                const lands: Int8Array = new Int8Array(GameMap.MAPSQUARE); // 4 * 64 * 64 size is guaranteed for lands
++                lands.fill(0);
+                 this.loadGround(lands, new Packet(mapEntries[`m${mx}_${mz}`]), mapsquareX, mapsquareZ);
+                 this.loadLocations(lands, new Packet(mapEntries[`l${mx}_${mz}`]), mapsquareX, mapsquareZ);
+             }
+@@ -112,6 +140,10 @@ export default class GameMap {
          return this.zonemap.zone(x, z, level);
      }
  
@@ -224,7 +298,7 @@ index 4e241b7..5f89425 100644
      getZoneIndex(zoneIndex: number): Zone {
          return this.zonemap.zoneByIndex(zoneIndex);
      }
-@@ -416,6 +420,14 @@ export function changePlayerOccCollision(size: number, x: number, z: number, lev
+@@ -416,6 +448,14 @@ export function changePlayerOccCollision(size: number, x: number, z: number, lev
      rsmod.changePlayerOcc(x, z, level, size, add);
  }
  
@@ -239,7 +313,7 @@ index 4e241b7..5f89425 100644
  /**
   * Change collision at a specified Position for roofs.
   * @param x The x pos.
-@@ -459,7 +471,7 @@ export function canTravel(level: number, x: number, z: number, offsetX: number,
+@@ -459,7 +499,7 @@ export function canTravel(level: number, x: number, z: number, offsetX: number,
      if (!Environment.node.members && !World.gameMap.isFreeToPlay(x + offsetX, z + offsetZ)) {
          return false;
      }
@@ -248,8 +322,20 @@ index 4e241b7..5f89425 100644
  }
  
  export function isMapBlocked(x: number, z: number, level: number): boolean {
+diff --git a/server/engine/src/engine/Inventory.ts b/server/engine/src/engine/Inventory.ts
+index 2895713..0614e00 100644
+--- a/server/engine/src/engine/Inventory.ts
++++ b/server/engine/src/engine/Inventory.ts
+@@ -52,6 +52,7 @@ export class Inventory {
+     readonly items: (Item | null)[];
+ 
+     update = false;
++    needsRestock = true;
+     readonly dirtySlots: Set<number> = new Set();
+ 
+     constructor(type: number, capacity: number, stackType = Inventory.NORMAL_STACK) {
 diff --git a/server/engine/src/engine/World.ts b/server/engine/src/engine/World.ts
-index 4cc0110..25ba9d0 100644
+index 4cc0110..f0255b5 100644
 --- a/server/engine/src/engine/World.ts
 +++ b/server/engine/src/engine/World.ts
 @@ -39,6 +39,7 @@ import WordEnc from '#/cache/wordenc/WordEnc.js';
@@ -532,7 +618,7 @@ index 4cc0110..25ba9d0 100644
              // facing (reorientEntity/reorient) runs in Npc.turn(), not here.
              rsbuf.computeNpc(
                  npc.x,
-@@ -1399,8 +1584,35 @@ class World {
+@@ -1399,46 +1584,98 @@ class World {
          }
  
          // - reset npcs
@@ -570,7 +656,80 @@ index 4cc0110..25ba9d0 100644
          }
  
          // - reset invs (world)
-@@ -2339,6 +2551,13 @@ class World {
+         for (const inv of this.invs) {
+-            inv.resetTracking();
++            if (inv.update) {
++                inv.resetTracking();
++                inv.needsRestock = true;
++            }
++            if (!inv.needsRestock) {
++                continue;
++            }
+ 
+             // Increase or Decrease shop stock
+             const invType = InvType.get(inv.type);
+ 
+             if (!invType.restock || !invType.stockcount || !invType.stockrate) {
++                inv.needsRestock = false;
+                 continue;
+             }
+ 
++            let offStock = false;
+             for (let index: number = 0; index < inv.items.length; index++) {
+                 const item = inv.items[index];
+                 if (!item) {
+                     continue;
+                 }
++                const target = invType.stockcount[index];
+                 // Item stock is under min
+-                if (item.count < invType.stockcount[index] && tick % invType.stockrate[index] === 0) {
+-                    inv.add(item.id, 1, index);
+-                    inv.update = true;
++                if (item.count < target) {
++                    if (tick % invType.stockrate[index] === 0) {
++                        inv.add(item.id, 1, index);
++                        inv.update = true;
++                    }
++                    if ((inv.items[index]?.count ?? 0) !== target) {
++                        offStock = true;
++                    }
+                     continue;
+                 }
+                 // Item stock is over min
+-                if (item.count > invType.stockcount[index] && tick % invType.stockrate[index] === 0) {
+-                    inv.remove(item.id, 1, index);
+-                    inv.update = true;
++                if (item.count > target) {
++                    if (tick % invType.stockrate[index] === 0) {
++                        inv.remove(item.id, 1, index);
++                        inv.update = true;
++                    }
++                    if ((inv.items[index]?.count ?? 0) !== target) {
++                        offStock = true;
++                    }
+                     continue;
+                 }
+ 
+                 // Item stock is not listed, such as general stores
+                 // Tested on low and high player count worlds, ever 1 minute stock decreases.
+-                if (invType.allstock && !invType.stockcount[index] && tick % World.INV_STOCKRATE === 0) {
+-                    inv.remove(item.id, 1, index);
+-                    inv.update = true;
++                if (invType.allstock && !target) {
++                    if (tick % World.INV_STOCKRATE === 0) {
++                        inv.remove(item.id, 1, index);
++                        inv.update = true;
++                    }
++                    if (inv.items[index]) {
++                        offStock = true;
++                    }
+                 }
+             }
++            inv.needsRestock = offStock;
+         }
+ 
+         rsbuf.cleanup();
+@@ -2339,6 +2576,13 @@ class World {
                      player.teleport(3221, 3219, 0);
                  }
  
@@ -3166,6 +3325,19 @@ index 0000000..f68277e
 +export function simActionFlush(): void {
 +    if (actionFile && actionLines.length) { fs.appendFileSync(actionFile, actionLines.join('\n') + '\n'); actionLines = []; }
 +}
+diff --git a/server/engine/src/web/index.ts b/server/engine/src/web/index.ts
+index be465bf..9742a12 100644
+--- a/server/engine/src/web/index.ts
++++ b/server/engine/src/web/index.ts
+@@ -88,7 +88,7 @@ export async function startWeb() {
+         },
+         // Loopback never compresses. The public worker owns compression and socket
+         // I/O; spectator extraction remains on the tick thread before mask cleanup.
+-        websocket: { ...websocketHandlers, perMessageDeflate: offThread ? false : true }
++        websocket: { ...websocketHandlers, perMessageDeflate: (offThread || process.env.SIM_LOCKSTEP === '1') ? false : true }
+     });
+     if (offThread) await startWebTransport({
+         port: Environment.WEB_PORT,
 diff --git a/server/engine/tools/pack/config/PackShared.ts b/server/engine/tools/pack/config/PackShared.ts
 index 2812a3e..519b1df 100644
 --- a/server/engine/tools/pack/config/PackShared.ts

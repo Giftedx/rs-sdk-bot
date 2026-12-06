@@ -63,6 +63,8 @@ test('default engine launch disables live reload/startup build, gates ACTION_TRA
         BUILD_LIVE_RELOAD: 'true',
         BUILD_STARTUP: 'true',
     });
+    expect(engineCommand({ lockstep: { seed: 7 } }, 8888, 'linux', undefined, false).env.WEB_TRANSPORT_WORKER).toBe('false');
+    expect(engineCommand({ lockstep: { seed: 7 }, engineEnv: { WEB_TRANSPORT_WORKER: 'true' } }, 8888, 'linux', undefined, false).env.WEB_TRANSPORT_WORKER).toBe('true');
     const module = join(import.meta.dir, '../src/shark-fishing-diagnostic.ts');
     const r = engineCommand({ tickMs: 150, xpRate: 25, enginePreload: { module, env: { SHARK_FISHING_DIAGNOSTIC_OUT: 'x' } } }, 8888, 'linux', undefined, false);
     expect(r.cmd).toEqual(['bun', '--preload', module, MARKERS.engine]);

@@ -242,7 +242,7 @@ const START_SAVE = process.env.BENCH_START_SAVE || undefined;
 const END_SAVE = process.env.BENCH_END_SAVE || undefined;
 const CACHE = FRESH && LOCKSTEP && process.env.BENCH_CACHE !== '0' && !START_SAVE && !END_SAVE;
 const CACHE_DIR = '.practice/sim/aio-bench/cache';
-const WARM_REUSE = FRESH && LOCKSTEP && process.env.BENCH_WARM_REUSE === '1';
+const WARM_REUSE = FRESH && LOCKSTEP && process.env.BENCH_WARM_REUSE !== '0';
 
 // The start check and the run both ask for the hash of a case, so one run computes it once.
 const caseHashes = new Map<string, string>();
@@ -503,7 +503,7 @@ async function main() {
             const engineAt = Date.now();
             if (FRESH) {
               const envKey = JSON.stringify(c.engineEnv ?? {});
-              const canWarm = WARM_REUSE && !TRACE_DIR;
+              const canWarm = WARM_REUSE && !TRACE_DIR && toRun > 1;
               if (canWarm && warm && warm.envKey === envKey) {
                 const resetOk = await fetch(`http://127.0.0.1:${warm.savePort}/reset`, { method: 'POST', signal: AbortSignal.timeout(10_000) })
                   .then(r => r.ok)
