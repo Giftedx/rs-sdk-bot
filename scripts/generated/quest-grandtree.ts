@@ -22,7 +22,9 @@ const ITEM = {
     twigT: 789, twigU: 790, twigZ: 791, twigO: 792, rock: 793, plans: 794,
     prayerPot: [2434, 139, 141, 143], antipoison: [2448, 181, 183, 185, 2446, 175, 177, 179], food: 379,
 };
-const NARNODE = { x: 2466, z: 3497 };                 // ground floor of the Grand Tree (m38_54 npc 670)
+// The ticks a talkOnce try sends Talk-to until a page opens; then the try counts as failed.
+const TALK_PAGE_TICKS = 220;
+const NARNODE = { x: 2466, z: 3497 };               // ground floor of the Grand Tree (m38_54 npc 670)
 const NARNODE_UNDER = { x: 2464, z: 9897 };           // in the roots (m38_154 npc 670)
 const TREE_LADDER = { x: 2466, z: 3495 };             // ladder l0, laddermiddle l1, grandtree_laddermiddle l2, top l3
 const GLOUGH_LADDER = { x: 2476, z: 3463 };           // Glough's tree house, l0 -> l1 (m38_54 loc 1747)
@@ -159,16 +161,29 @@ try {
     };
     // One Talk-to, bursting verified multi-phase plans across if_close + p_delay gaps (Narnode's trapdoor and guard,
     // foreman's office walk, glider takeoff), then finishing with converse until ok().
+    // A Talk-to that opens no page is sent again: converse with no page open only waits out its max. The client sends
+    // nothing for an NPC it finds no route to (`cant_reach`), and Narnode walks back into reach as he wanders.
     const talkOnce = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, max: number, phases?: readonly (readonly PlanToken[])[]): Promise<void> => {
+        let phased = false;
         for (let i = 0; i < 3 && !ok(); i++) {
             await q.guard(label);
             if (i > 0) q.stats.retries++;
-            const n = q.npc(re);
-            if (!n) { await q.waitTicks(2); continue; }
-            await q.talkTo(n);
-            await q.waitUntil(() => q.dialogOpen() || ok(), 20);
+            const until = q.T() + TALK_PAGE_TICKS;
+            while (!q.dialogOpen() && !ok() && q.T() < until) {
+                const n = q.npc(re);
+                if (!n) { await q.waitTicks(2); continue; }
+                const tr: any = await q.talkTo(n);
+                if (tr?.success === false) {
+                    console.log(`WARN talk ${label}: ${tr.reason ?? ''} ${tr.message ?? ''}`);
+                    await q.waitTicks(2);
+                    continue;
+                }
+                await q.waitUntil(() => q.dialogOpen() || ok(), 20);
+            }
             if (ok()) return;
-            if (i === 0 && phases?.length && q.dialogOpen()) {
+            if (!q.dialogOpen()) continue;
+            if (!phased && phases?.length) {
+                phased = true;
                 for (let p = 0; p < phases.length && !ok(); p++) {
                     if (p > 0) {
                         await q.waitUntil(() => !q.dialogOpen() || ok(), 6);
