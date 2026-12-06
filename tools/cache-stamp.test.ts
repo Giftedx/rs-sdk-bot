@@ -34,6 +34,15 @@ test('--compare prints and writes changed=false for the same folder and changed=
   expect(readFileSync(out, 'utf8')).toBe('changed=false\nchanged=true\n');
 });
 
+test('--save on a runner with no cache: the folder and the stamp folder do not exist yet', () => {
+  const c = join(dir, 'none', 'cache'), stamp = join(dir, 'none', 'stamp.txt');
+  const run = (...args: string[]) => Bun.spawnSync([process.execPath, resolve(import.meta.dir, 'cache-stamp.ts'), c, ...args], { env: { ...process.env, GITHUB_OUTPUT: '' }, windowsHide: true });
+  expect(run('--save', stamp).exitCode).toBe(0);
+  mkdirSync(c, { recursive: true });
+  writeFileSync(join(c, 'legs.sqlite'), 'a');
+  expect(run('--compare', stamp).stdout.toString().trim()).toBe('changed=true');
+});
+
 test('ci.yml: each test part saves its caches under a new key when its tests changed them, and CI runs on master', () => {
   const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8');
   expect(yml).toMatch(/^on:\n  pull_request:\n  push:\n    branches: \[master\]\n/m);

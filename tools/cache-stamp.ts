@@ -5,9 +5,9 @@
 //
 // Usage: bun tools/cache-stamp.ts <dir> --save <stamp file>      before the tests: write the folder's digest
 //        bun tools/cache-stamp.ts <dir> --compare <stamp file>   after: print changed=true|false, also to $GITHUB_OUTPUT
-import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 
 // SQLite rewrites its -shm file at each open, also for a read: it holds no data.
 const SKIP = /-shm$/;
@@ -30,7 +30,8 @@ if (import.meta.main) {
   const [dir, mode, stamp] = process.argv.slice(2);
   if (!dir || !stamp || (mode !== '--save' && mode !== '--compare')) throw new Error('usage: bun tools/cache-stamp.ts <dir> --save|--compare <stamp file>');
   const now = folderDigest(dir);
-  if (mode === '--save') { writeFileSync(stamp, now); process.exit(0); }
+  // A runner with no restored cache has no .practice folder yet.
+  if (mode === '--save') { mkdirSync(dirname(stamp), { recursive: true }); writeFileSync(stamp, now); process.exit(0); }
   const changed = !existsSync(stamp) || readFileSync(stamp, 'utf8').trim() !== now;
   console.log(`changed=${changed}`);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `changed=${changed}\n`);
