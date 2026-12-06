@@ -81,7 +81,7 @@ Bind results to source, server, tick speed and starting state. Speed claims need
 
 Every agent waits on the slowest check, so each check has a time limit that CI enforces. A change is accepted only inside these limits.
 
-- **Test files.** Each test file runs in at most 12 s on each OS (`tools/test-budget.ts`). `tools/test-budget.json` lists the files that need more, with a cap for Linux and Windows. CI fails a test part when a file in it goes over its cap. A cap only goes down. Make a slow file faster or split it. Do not raise its cap. When a file gets faster, lower the caps from that CI run: `gh run download <run> --pattern 'test-times-*' --dir <dir>`, then `bun tools/test-budget.ts --write <dir>`.
+- **Test files.** Each test file runs in at most 12 s on each OS (`tools/test-budget.ts`). `tools/test-budget.json` lists the files that need more, with a cap for Linux and Windows. CI fails a test part when a file in it goes over its cap. A cap only goes down. Make a slow file faster or split it. Do not raise its cap. When a file gets faster, lower the caps from at least 3 CI runs after the change: `gh run download <run> --pattern 'test-times-*' --dir <dir>` for each, then `bun tools/test-budget.ts --write <dir> <dir> <dir>`. A file's time is its slowest of those runs.
 - **Jobs.** Each job in `.github/workflows/ci.yml` has a `timeout-minutes`.
 - **Bench runs.** A bench run takes at most 10 minutes (`--budget`, below).
 

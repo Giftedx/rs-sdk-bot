@@ -6,9 +6,10 @@
 //
 // Usage: bun tools/test-budget.ts <junit dir> [--os linux|windows]
 //          check the test times of one CI test part (TEST_SHARDS_JUNIT, tools/test-shards.ts); exit 1 on a file over
-//        bun tools/test-budget.ts --write <artifacts dir>
-//          lower the caps from a CI run's downloaded test-times-<OS>-<part> artifacts (gh run download <id>
-//          --pattern 'test-times-*'); a cap never goes up, and a file inside the default loses its entry
+//        bun tools/test-budget.ts --write <artifacts dir> <artifacts dir> <artifacts dir> [...]
+//          lower the caps from the downloaded test-times-<OS>-<part> artifacts of at least 3 CI runs (gh run download
+//          <id> --pattern 'test-times-*' --dir <dir>): a file's time is its slowest of those runs, since one run's time
+//          swings with the runner and the caches. A cap never goes up, and a file inside the default loses its entry
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readTimes } from './test-times';
@@ -59,16 +60,20 @@ if (import.meta.main) {
   const argv = process.argv.slice(2);
   const w = argv.indexOf('--write');
   if (w >= 0) {
-    const dir = argv[w + 1];
-    if (!dir) throw new Error('usage: --write <artifacts dir>');
+    const dirs = argv.slice(w + 1).filter(a => !a.startsWith('--'));
+    if (dirs.length < 3) throw new Error('usage: --write <artifacts dir> x3 or more: one run is too few to set a cap');
     const measured: Record<Os, Record<string, number>> = { linux: {}, windows: {} };
-    for (const a of readdirSync(dir)) {
-      const m = /^test-times-(Linux|Windows)-\d+$/.exec(a);
-      if (!m) continue;
-      const os = m[1] === 'Windows' ? 'windows' : 'linux';
-      for (const [f, s] of Object.entries(readTimes(join(dir, a)))) measured[os][f] = Math.max(measured[os][f] ?? 0, s);
+    for (const dir of dirs) {
+      const seen = new Set<Os>();
+      for (const a of readdirSync(dir)) {
+        const m = /^test-times-(Linux|Windows)-\d+$/.exec(a);
+        if (!m) continue;
+        const os = m[1] === 'Windows' ? 'windows' : 'linux';
+        seen.add(os);
+        for (const [f, s] of Object.entries(readTimes(join(dir, a)))) measured[os][f] = Math.max(measured[os][f] ?? 0, s);
+      }
+      if (seen.size < 2) throw new Error(`${dir} holds no test-times-Linux-* and test-times-Windows-* artifacts`);
     }
-    if (!Object.keys(measured.linux).length || !Object.keys(measured.windows).length) throw new Error(`${dir} holds no test-times-Linux-* and test-times-Windows-* artifacts`);
     const next = lowerCaps(readBudget(), measured);
     writeFileSync(BUDGET_FILE, JSON.stringify(next, null, 1) + '\n');
     console.log(`test-budget: ${Object.keys(next).length} file(s) need more than ${DEFAULT_S} s`);
