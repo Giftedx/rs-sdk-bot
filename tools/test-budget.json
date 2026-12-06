@@ -65,9 +65,17 @@
   "linux": 22,
   "windows": 16
  },
+ "packages/planner/test/ironman-floor.test.ts": {
+  "linux": 40,
+  "windows": 45
+ },
+ "packages/planner/test/ironman-seed.test.ts": {
+  "linux": 40,
+  "windows": 45
+ },
  "packages/planner/test/ironman.test.ts": {
-  "linux": 81,
-  "windows": 86
+  "linux": 40,
+  "windows": 45
  },
  "packages/practice/test/agility-order-proof.test.ts": {
   "linux": 21,
