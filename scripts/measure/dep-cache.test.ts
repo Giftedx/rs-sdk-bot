@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { recorderOptions } from './bench-exec';
 import { depsMatch, digestFiles, findVariant, mergeModuleParts, pruneCache, ROUTE_SERVICE_CLIENT, segmentDeps, storeVariant } from './dep-cache';
 
 let root: string;
@@ -113,6 +114,22 @@ describe('mergeModuleParts', () => {
   test('returns null when no process wrote a part', () => {
     expect(mergeModuleParts(join(root, 'none.json'))).toBeNull();
   });
+});
+
+describe('record-modules.ts through BUN_OPTIONS', () => {
+  test('records the entry script and imports of the worker and of a child process it starts', () => {
+    put('dep.ts', 'export const x = 1;');
+    put('child.ts', "import './dep.ts';");
+    put('parent.ts', "await Bun.spawn(['bun', 'child.ts'], { cwd: import.meta.dir, stdout: 'ignore' }).exited;");
+    const out = join(root, 'seg.modules.json');
+    const p = Bun.spawnSync(['bun', 'parent.ts'], {
+      cwd: root, windowsHide: true,
+      env: { ...process.env, BENCH_MODULES_OUT: out, BENCH_MODULES_ROOT: root, BUN_OPTIONS: recorderOptions(undefined) },
+    });
+    expect(p.exitCode).toBe(0);
+    const list = mergeModuleParts(out) ?? [];
+    expect(['child.ts', 'dep.ts', 'parent.ts'].every(f => list.includes(f))).toBe(true);
+  }, 30_000);
 });
 
 describe('pruneCache', () => {

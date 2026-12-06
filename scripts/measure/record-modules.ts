@@ -7,11 +7,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
 const out = process.env.BENCH_MODULES_OUT;
-const root = resolve(import.meta.dir, '..', '..');
+// BENCH_MODULES_ROOT: the folder the paths are relative to (a test points it at a temporary folder).
+const root = process.env.BENCH_MODULES_ROOT ?? resolve(import.meta.dir, '..', '..');
 if (out) {
   process.on('exit', () => {
     try {
-      const files = Object.keys(require.cache)
+      // require.cache leaves out the process's own entry script (Bun.main): its imports are there, it is not.
+      const files = [...new Set([Bun.main, ...Object.keys(require.cache)])]
         .map(f => relative(root, f).replace(/\\/g, '/'))
         .filter(f => !f.startsWith('..') && !/^[a-zA-Z]:/.test(f) && !f.includes('node_modules/'))
         .sort();

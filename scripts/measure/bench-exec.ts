@@ -233,10 +233,11 @@ export type CaseHashEnv = {
   env?: Readonly<Record<string, string | undefined>>;
 };
 
-// BUN_OPTIONS for a recorded worker: the recorder preload added to any options already set. A path with a space
-// cannot pass through BUN_OPTIONS; the run is then unrecorded and dep-cache.ts uses the static closure.
+// BUN_OPTIONS for a recorded worker: the recorder preload added to any options already set. Bun drops the
+// backslashes of a Windows path in BUN_OPTIONS, so the path uses forward slashes. A path with a space cannot pass
+// through BUN_OPTIONS; the run is then unrecorded and dep-cache.ts uses the static closure.
 export function recorderOptions(existing: string | undefined): string {
-  const preload = resolve(root, 'scripts/measure/record-modules.ts');
+  const preload = posix(resolve(root, 'scripts/measure/record-modules.ts'));
   return /\s/.test(preload) ? (existing ?? '') : [existing, `--preload ${preload}`].filter(Boolean).join(' ');
 }
 
