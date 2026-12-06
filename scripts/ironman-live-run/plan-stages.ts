@@ -99,13 +99,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'witchs-house': { steps: [strictSweep('ball', "Witch's House")], evidence: 'route ironman-board-order 14-witchs-house' },
     'tourist-trap': { steps: [strictSweep('desertrescue', 'The Tourist Trap')], evidence: 'route ironman-board-order 16-tourist-trap' },
     'grand-tree': { steps: [strictSweep('grandtree', 'The Grand Tree')], evidence: 'route ironman-board-order 17-grand-tree' },
-    // The amulet's ball of wool has no strict source: the wool step spins one at Lumbridge.
+    // The amulet's ball of wool is spun at Lumbridge in the cooks-assistant stage: grand-tree ends in the roots, where
+    // the route walker's plan out runs through the root passage the client refuses (2487,9858).
     'monkey-madness': {
-        steps: [
-            { text: 'scripts/route/strict-wool.ts 1', quest: 'Monkey Madness' },
-            { text: `scripts/aio-quester.ts mm ${STRICT_SWEEP_ENV.join(' ')}`, quest: 'Monkey Madness' },
-        ],
-        evidence: 'route ironman-board-order 09-monkey-madness-wool and 18-monkey-madness',
+        steps: [{ text: `scripts/aio-quester.ts mm ${STRICT_SWEEP_ENV.join(' ')}`, quest: 'Monkey Madness' }],
+        evidence: 'route ironman-board-order 18-monkey-madness',
     },
     'merlins-crystal': { steps: [strictSweep('merlin', "Merlin's Crystal")], evidence: 'route ironman-board-order 19-merlins-crystal' },
     'holy-grail': { steps: [strictSweep('grail', 'Holy Grail')], evidence: 'route ironman-board-order 20-holy-grail' },
@@ -226,9 +224,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         ],
         evidence: 'research/quest-points-board.md (the 5 quests of the row)',
     },
+    // The Monkey Madness amulet's ball of wool has no strict source: the wool step spins one at Lumbridge after the cook job.
     'cooks-assistant': {
-        steps: [{ text: 'scripts/aio-quester.ts cook-job CAP=3000', quest: "Cook's Assistant" }],
-        evidence: 'route ironman-strict 01-cook',
+        steps: [
+            { text: 'scripts/aio-quester.ts cook-job CAP=3000', quest: "Cook's Assistant" },
+            { text: 'scripts/route/strict-wool.ts 1' },
+        ],
+        evidence: 'route ironman-strict 01-cook; route ironman-board-order 08-cooks-assistant and 09-monkey-madness-wool',
     },
     'fishing-contest': { steps: [sweep('fishingcompo', 'Fishing Contest')], evidence: 'quest-fishingcompo.ts 415t' },
     'craft-flax': { gap: 'flax picking and spinning are measured apart; no worker loop spins flax to Crafting 99' },
