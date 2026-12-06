@@ -157,6 +157,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id, count: 1 }, { id: 946, count: 1 }] },
         pass: s => ok(s) && /woodcutting=99 /.test(s) && new RegExp(`axe=${tier} `).test(s),
       })),
+    // The per-roll rate by axe, bounded: Woodcutting 90 to 95 at the Draynor willows with the knife 3-tick method, steel
+    // against the smithed adamant axe; the output is the ticks for the same XP.
+    ...([['steel', 1353], ['adamant', 1357]] as const).map(([tier, id]) =>
+      skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=95', 'WC_SITE=draynor', 'WC_TREE=willow', 'CAP=2400'], {
+        key: `extra:woodcut-${tier}-willow-90-95`, timeoutMs: 600_000, output: / ticks=(\d+) /,
+        presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 90, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id, count: 1 }, { id: 946, count: 1 }] },
+        pass: s => ok(s) && /woodcutting=95 /.test(s) && new RegExp(`axe=${tier} `).test(s) && /died=false /.test(s),
+      })),
     // Strict Fletching 99 candidates (ironman row fletch-willow): the same Draynor site and steel axe at Woodcutting 99.
     // longbow: willow logs cut into unstrung willow longbows (1,037.5 XP, Fletching 40) and dropped, Fletching 75 -> 85.
     // shafts: normal logs cut into 15 shafts, then shop feathers and iron arrowheads attached, Fletching 15 -> 65.
@@ -1239,6 +1247,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /"ticks":(\d+)/, pass: (s: string) => ok(s) && /adamant-axe \{"ticks":\d+,"axe":1,/.test(s),
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Mining: 84, Smithing: 71, Magic: 66, Attack: 70, Defence: 50, Hitpoints: 60, Agility: 50 },
         equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 1271, count: 1 }, { id: 2347, count: 1 }, { id: 561, count: 5 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] } },
+    // The same detour with no rune: the bar smelted at a furnace (smelting.rs2 use_furnace). Skills and kit are the plan's
+    // at wc-3t-draynor (rune-pickaxe runs first; dig-site passes Mining 85; knights-sword ends near Smithing 87;
+    // dorics-quest done, varp 31 doricquest 100). swamp-*: the Lumbridge Swamp east mine and the Lumbridge furnace;
+    // dwarf-*: the Dwarven Mine rocks north of the Mining Guild door and the Falador furnace.
+    ...(['swamp-lumbridge-thurgo', 'swamp-lumbridge-varrock', 'dwarf-falador-doric', 'dwarf-falador-thurgo'] as const).map((route): BenchCase => ({
+      key: `extra:adamant-axe-${route}`, script: 'scripts/measure/adamant-axe-make.ts', preset: 'fresh_lumbridge', scriptArgs: [`ROUTE=${route}`], timeoutMs: 900_000,
+      output: /"ticks":(\d+)/, pass: (s: string) => ok(s) && new RegExp(`adamant-axe \\{"ticks":\\d+,"axe":1,"route":"${route}",`).test(s),
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, varps: { 31: 100 }, skills: { Mining: 85, Smithing: 87, Attack: 70, Defence: 50, Hitpoints: 60, Agility: 50 },
+        inventory: [{ id: 1275, count: 1 }, { id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
+    })),
     // The same zoo loop without Superheat (no nature runes: other farms empty the rune shops, and a strict nature talisman
     // is a 1-in-1,024 surface drop): the ore walked to the Ardougne south bank, for a furnace smelt later.
     { key: 'extra:zoo-iron-ore-long', script: 'scripts/measure/zoo-superheat-bank.ts', preset: 'fresh_lumbridge', scriptArgs: ['10', 'ore'],
