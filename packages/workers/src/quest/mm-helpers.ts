@@ -44,19 +44,26 @@ const TEMPLE_MAX_Z = 2788;
 const LADDER_TILE = { x: 2805, z: 2785 };
 const LADDER_APPROACH = { x: 2806, z: 2785 };
 const TRAPDOOR_TILE = { x: 2807, z: 2785 };
+// The east corridor's top, which runs south out of the temple: 2807,2782 -> 2808,2782 -> 2808,2781. A wall shuts the
+// tiles east of x 2807 further north off from the room (2807,2784 to 2808,2784 has no path).
+const CORRIDOR_TOP = { x: 2808, z: 2781 };
+const isCorridor = (x: number, z: number): boolean => x === 2808 && (z === 2781 || z === 2782);
 
 /**
  * Local BFS inside the temple trapdoor room (m43_43.jm2) accounting for 2x2 guard footprints,
  * impassable ladder (2805,2785, forceapproach=east from 2806,2785), and open trapdoor (2807,2785).
+ * Ways out, best first: the floor (x 2801-2802), the ladder, the east corridor's top (2808,2781).
  */
 export function planTempleEscape(
     pos: { x: number; z: number },
     guards: readonly GuardFootprint[],
 ): TempleEscapePlan {
+    if (isCorridor(pos.x, pos.z)) return { kind: 'floor', target: CORRIDOR_TOP };
     if (pos.x < TEMPLE_MIN_X || pos.x > TEMPLE_MAX_X || pos.z < TEMPLE_MIN_Z || pos.z > TEMPLE_MAX_Z) {
         return { kind: 'floor', target: { x: 2801, z: Math.max(TEMPLE_MIN_Z, Math.min(TEMPLE_MAX_Z, pos.z)) } };
     }
     const blocked = (x: number, z: number): boolean => {
+        if (isCorridor(x, z)) return guards.some(g => x >= g.x && x < g.x + (g.size ?? 2) && z >= g.z && z < g.z + (g.size ?? 2));
         if (x < TEMPLE_MIN_X || x > TEMPLE_MAX_X || z < TEMPLE_MIN_Z || z > TEMPLE_MAX_Z) return true;
         if (x === pos.x && z === pos.z) return false;
         if (x === LADDER_TILE.x && z === LADDER_TILE.z) return true;
@@ -78,6 +85,7 @@ export function planTempleEscape(
 
     let floorTarget: { x: number; z: number; xScore: number; dist: number } | null = null;
     let ladderReached = pos.x === LADDER_APPROACH.x && pos.z === LADDER_APPROACH.z;
+    let corridorReached = false;
 
     for (let head = 0; head < queue.length; head++) {
         const cur = queue[head]!;
@@ -89,6 +97,7 @@ export function planTempleEscape(
             }
         }
         if (cur.x === LADDER_APPROACH.x && cur.z === LADDER_APPROACH.z) ladderReached = true;
+        if (cur.x === CORRIDOR_TOP.x && cur.z === CORRIDOR_TOP.z) corridorReached = true;
 
         for (const [dx, dz] of dirs) {
             const nx = cur.x + dx;
@@ -104,6 +113,7 @@ export function planTempleEscape(
 
     if (floorTarget) return { kind: 'floor', target: { x: floorTarget.x, z: floorTarget.z } };
     if (ladderReached) return { kind: 'ladder' };
+    if (corridorReached) return { kind: 'floor', target: CORRIDOR_TOP };
     if (Math.max(Math.abs(pos.x - TRAPDOOR_TILE.x), Math.abs(pos.z - TRAPDOOR_TILE.z)) <= 1) {
         return { kind: 'trapdoor' };
     }
@@ -112,7 +122,7 @@ export function planTempleEscape(
 
 /**
  * The guard to kill when the temple trapdoor room has no way out: the one whose removal gives planTempleEscape a
- * floor way (best) or the ladder. A guard that fights a player with no greegree stays beside it (huntmode
+ * walk (to the floor or the east corridor, best) or the ladder. A guard that fights a player with no greegree stays beside it (huntmode
  * aa_aggressive_melee, quest_mm.hunt), so steps alone never pass. Null when there is a way out, or no single guard
  * blocks it.
  */
