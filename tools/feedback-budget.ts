@@ -381,6 +381,7 @@ export function classifyJobLoop(jobName: string): string {
   if (jobName === 'route-key-parity') return 'route-key-parity';
   if (jobName === 'bench-plan') return 'bench-plan';
   if (jobName.startsWith('bench-cases')) return 'bench-cases';
+  if (jobName.startsWith('route-chain-guess ')) return 'route-chain-guess';
   const rc = /^route-chain ([a-z0-9-]+) s\d+/.exec(jobName);
   if (rc) return `route-chain:${rc[1]!}`;
   if (jobName.startsWith('pvp-practice')) return 'pvp-practice';

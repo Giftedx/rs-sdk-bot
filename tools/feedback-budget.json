@@ -150,6 +150,11 @@
       "boot_cap_sec": 45,
       "floor_sec": 11.5
     },
+    "route-chain-guess": {
+      "wall_cap_sec": 480,
+      "boot_cap_sec": 70,
+      "floor_sec": 12.2
+    },
     "route-chain": {
       "wall_cap_sec": 1600,
       "boot_cap_sec": 70,
