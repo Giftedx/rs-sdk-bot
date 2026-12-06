@@ -875,10 +875,11 @@ try {
 
     // A village walk as a human: a patrol guard or a summoned guard can knock the bot back into the cell on the way, so
     // a jailing picks the lock again and walks on.
-    const walkAtoll = async (label: string, pts0: { x: number; z: number; tol?: number }[], retry?: { x: number; z: number; tol?: number }[]): Promise<void> => {
+    // `freed` runs after each knockout's lock pick, before the walk goes on.
+    const walkAtoll = async (label: string, pts0: { x: number; z: number; tol?: number }[], retry?: { x: number; z: number; tol?: number }[], freed?: () => Promise<void>): Promise<void> => {
         const g = pts0[pts0.length - 1]!;
         for (let i = 0; i < 12 && !q.near(g.x, g.z, g.tol ?? 2); i++) {
-            if (inCell()) { rejails++; await knockout(`${label} rejail`); }
+            if (inCell()) { rejails++; await knockout(`${label} rejail`); await freed?.(); }
             await walkStop(label, i === 0 ? pts0 : (retry ?? [g]), inCell);
             if (!q.near(g.x, g.z, (g.tol ?? 2) + 1) && !inCell()) {
                 await q.waitUntil(() => inCell() || q.near(g.x, g.z, (g.tol ?? 2) + 1), 6);
@@ -2007,13 +2008,17 @@ try {
         try {
             // A hit blocks the greegree for 10 ticks (mm_greegree.rs2:6-9), and the wildlife at Zooknock's drop kept a
             // run in combat past wearGreegree's 12 tries (hosted run 47460062804 seed 11): up to 80 ticks here.
-            for (let i = 0; i < 80 && q.has(ITEM.greegree) && !greegree(); i++) {
-                await q.guard('exit greegree');
-                if (i % 3 === 0) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.greegree)!, optionIndex: 2, reason: 'SDK' });
-                await q.waitTicks(1);
-            }
-            // A knockout on the way is the cell: walkAtoll picks the lock and walks on.
-            await walkAtoll('exit to bridge ladder', [{ x: 2803, z: 2735, tol: 1 }]);
+            const exitGreegree = async (ticks: number): Promise<void> => {
+                for (let i = 0; i < ticks && q.has(ITEM.greegree) && !greegree(); i++) {
+                    await q.guard('exit greegree');
+                    if (i % 3 === 0) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.greegree)!, optionIndex: 2, reason: 'SDK' });
+                    await q.waitTicks(1);
+                }
+            };
+            await exitGreegree(80);
+            // A knockout on the way is the cell: walkAtoll picks the lock, and the greegree goes on there, where no
+            // wildlife keeps the player in combat, so the archers and the guards skip the rest of the walk.
+            await walkAtoll('exit to bridge ladder', [{ x: 2803, z: 2735, tol: 1 }], undefined, () => exitGreegree(20));
             await toLanding('exit');
         } finally {
             want = null; offExitWant(); offExitFlick();
