@@ -10,7 +10,7 @@
 // and a real failure fails twice and is reported. A file that throws outside a test runs alone too (shardFailure).
 import { Glob } from 'bun';
 import { dirname, join, resolve } from 'node:path';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type TS from 'typescript';
 import { TEST_SHARD_GB, cpuCapacity, floorGB, freeGB, unitsThatFit } from './heavy-admission';
 
@@ -271,8 +271,12 @@ export async function runShard(files: string[]): Promise<{ code: number; output:
     }
     const junit = process.env.TEST_SHARDS_JUNIT;
     if (junit) mkdirSync(dirname(resolve(root, junit)), { recursive: true });
-    const child = Bun.spawn(['bun', 'test', '--timeout', '20000', ...(junit ? ['--reporter=junit', `--reporter-outfile=${junit}-${process.pid}-${++runs}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: { ...process.env }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const name = junit ? `${junit}-${process.pid}-${++runs}` : '';
+    const t0 = performance.now();
+    const child = Bun.spawn(['bun', 'test', '--timeout', '20000', ...(junit ? ['--reporter=junit', `--reporter-outfile=${name}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: { ...process.env }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
     const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    // JUnit times leave out process start and imports: the process's wall time goes beside it (tools/test-times.ts).
+    if (junit) writeFileSync(resolve(root, `${name}.json`), JSON.stringify({ files, wallMs: Math.round(performance.now() - t0) }));
     const output = out + err;
     return { code, output, ...shardFailure(files, code, output) };
 }
