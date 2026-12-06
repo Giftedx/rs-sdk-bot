@@ -34,12 +34,25 @@ export const TELEPORT_MAGIC_LEVEL = 61;
  */
 export function regionTravel(from: string, to: string, mode: Mode, teleport = false, done?: ReadonlySet<string>): { ticks: number; laws: number } {
     if (from === to) return { ticks: 0, laws: 0 };
-    travelData ??= JSON.parse(readFileSync(IRONMAN_TRAVEL_FILE, 'utf8'));
-    let m: TravelMatrix = teleport ? travelData!.teleport : travelData!;
-    if (!teleport && done && travelData!.levels?.length) {
-        m = travelData!.levels[0]!;
-        for (const l of travelData!.levels) if (l.after.every(id => done.has(id))) m = l;
-    }
+    return travelIn(teleport ? loadTravel().teleport : walkMatrix(done), from, to, mode, teleport);
+}
+function loadTravel(): NonNullable<typeof travelData> {
+    return travelData ??= JSON.parse(readFileSync(IRONMAN_TRAVEL_FILE, 'utf8'));
+}
+/** The matrix of a walk with `done` (regionTravel). It changes only when a step in a level's `after` list is done
+ *  (levelQuestIds), so the simulator keeps it between steps. */
+function walkMatrix(done: ReadonlySet<string> | undefined): TravelMatrix {
+    const d = loadTravel();
+    if (!done || !d.levels?.length) return d;
+    let m: TravelMatrix = d.levels[0]!;
+    for (const l of d.levels) if (l.after.every(id => done.has(id))) m = l;
+    return m;
+}
+let levelQuestIdSet: ReadonlySet<string> | undefined;
+function levelQuestIds(): ReadonlySet<string> {
+    return levelQuestIdSet ??= new Set((loadTravel().levels ?? []).flatMap(l => l.after));
+}
+function travelIn(m: TravelMatrix, from: string, to: string, mode: Mode, teleport: boolean): { ticks: number; laws: number } {
     const tiles = m.tiles[from]?.[to];
     if (tiles === undefined) return { ticks: FALLBACK_TRAVEL_TICKS[mode], laws: 0 };
     return {
@@ -297,11 +310,17 @@ const BOARD_DISPLAY_MAP = new Map<BoardId, string>(
     Array.from(SNAPSHOT_BOARD_MAP, ([label, id]) => [id, label] as const),
 );
 
+// The highest level 1..99 whose XP the given XP reaches: a binary search over the rising XP_LEVELS (7 compares, not up
+// to 99). Below level 1, levelForXp decides.
 function fastLevelForXp(xp: number): number {
-    for (let lvl = 99; lvl >= 1; lvl--) {
-        if (xp >= XP_LEVELS[lvl]!) return lvl;
+    if (xp < XP_LEVELS[1]!) return levelForXp(xp);
+    let lo = 1, hi = 99;
+    while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (xp >= XP_LEVELS[mid]!) lo = mid;
+        else hi = mid - 1;
     }
-    return levelForXp(xp);
+    return lo;
 }
 
 // Fresh characters spawn with Hitpoints 10 (XP_LEVELS[10]), matching server player initialization.
@@ -707,39 +726,141 @@ function computeBoardMetrics(
     return { boards, unfinishedBoards, skillTickSum, boardTickSum, top21Count, top10Count, top5Count, rank1Count, rankSum };
 }
 
+/** The simulator's state before one step of an order. Nothing changes a state once it is recorded. */
+interface SimState {
+    xp: Record<Skill, number>;
+    skillFinish: Record<Skill, number | null>;
+    spareUnits: Map<string, number>;
+    sold: Map<string, number>;
+    trained: Map<string, number>;
+    qp: number;
+    laws: number;
+    coins: number;
+    farmRate: number;
+    farmPlace: string | undefined;
+    qpFinish: number | null;
+    t: number;
+    currentPlace: string | undefined;
+    totalTravel: number;
+    totalAbsorbed: number;
+    travelLegs: number;
+    idleTicks: number;
+    prevStep: Omit<PlacedIronmanStep, 'downstreamBoards'> | null;
+    prevHostDead: number;
+}
+
+/**
+ * The states of one feasible order before each of its steps, and after the last. The search makes each candidate from
+ * the current order, so the two share their first steps; a candidate simulated `from` these states starts at the first
+ * step where it differs. The result is the same as a run from the first step (the state holds everything the steps
+ * change), and a candidate that breaks a gate stops at once instead of after the steps before the change.
+ */
+interface SimCheckpoints {
+    order: readonly string[];
+    states: readonly SimState[];
+    /** Every tick count of every state is a whole number, so a run shifted by whole ticks gives the same sums. */
+    whole: boolean;
+}
+
+// A candidate's steps after its last changed step are the checkpointed order's steps. When its state before one of them
+// equals the checkpointed state there, apart from a shift of whole ticks, the rest runs as it ran there, shifted: the
+// candidate takes the end of the checkpointed run and stops simulating. The step right after the last change still
+// follows a different step, so the match is tried from the second step on, before each step. An XP gap from the change
+// often closes later, when a train step for that skill brings both runs to the same target.
+const wholeTicks = (s: SimState) => Number.isInteger(s.t) && Number.isInteger(s.totalTravel) && Number.isInteger(s.totalAbsorbed)
+    && Number.isInteger(s.travelLegs) && Number.isInteger(s.idleTicks) && (s.prevStep === null || Number.isInteger(s.prevStep.start))
+    && (s.qpFinish === null || Number.isInteger(s.qpFinish)) && SKILLS.every(sk => s.skillFinish[sk] === null || Number.isInteger(s.skillFinish[sk]));
+const checkpointsOf = (order: readonly string[], states: readonly SimState[]): SimCheckpoints =>
+    ({ order, states, whole: states.every(wholeTicks) });
+function sameMap(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean {
+    if (a.size !== b.size) return false;
+    for (const [k, v] of a) if (b.get(k) !== v) return false;
+    return true;
+}
+
+function simCheckpoints(
+    order: readonly string[],
+    byId: ReadonlyMap<string, IronmanActivity>,
+    snapshot: FullHiscoreSnapshot,
+    mode: Mode,
+): SimCheckpoints | undefined {
+    const states: SimState[] = [];
+    return trySimulate(order, byId, snapshot, mode, false, undefined, states).ok ? checkpointsOf(order, states) : undefined;
+}
+
 function trySimulate(
     orderedIds: readonly string[],
     byId: ReadonlyMap<string, IronmanActivity>,
     snapshot: FullHiscoreSnapshot,
     mode: Mode,
     annotate = false,
+    from?: SimCheckpoints,
+    record?: SimState[],
 ): { ok: true; result: IronmanScheduleResult } | { ok: false; reason: string } {
     const all = annotate ? [...byId.values()] : [];
     if (orderedIds.length !== byId.size) {
         return { ok: false, reason: `Expected ${byId.size} activities, got ${orderedIds.length}` };
     }
-    const done = new Set<string>();
+    // The first step that differs from the checkpointed order. An annotated run keeps every placed step, so it starts
+    // at the first step.
+    let k0 = 0;
+    if (from && !annotate) {
+        const n = Math.min(orderedIds.length, from.order.length, from.states.length - 1);
+        while (k0 < n && orderedIds[k0] === from.order[k0]) k0++;
+    }
+    const s0 = k0 > 0 ? from!.states[k0]! : undefined;
+    const done = new Set<string>(s0 ? orderedIds.slice(0, k0) : []);
     const spare = spareState(byId, done);
-    const xp = createStartingXp();
-    const skillFinish: Record<Skill, number | null> = { ...NO_SKILL_FINISH };
+    let walkM = walkMatrix(done);
+    const walk = (from: string, to: string) => (from === to ? { ticks: 0, laws: 0 } : travelIn(walkM, from, to, mode, false));
+    if (s0) spare.units = new Map(s0.spareUnits);
+    const xp = s0 ? { ...s0.xp } : createStartingXp();
+    const skillFinish: Record<Skill, number | null> = { ...(s0 ? s0.skillFinish : NO_SKILL_FINISH) };
 
-    let qp = 0;
-    let laws = 0;
-    let coins = 0;
-    const coinState = newCoinState();
-    const farm: { rate: number; place?: string } = { rate: 0 };
-    let qpFinish: number | null = null;
-    let t = 0;
-    let currentPlace: string | undefined;
-    let totalTravel = 0;
-    let totalAbsorbed = 0;
-    let travelLegs = 0;
-    let idleTicks = 0;
-    let prevStep: Omit<PlacedIronmanStep, 'downstreamBoards'> | null = null;
-    let prevHostDead = 0;
+    let qp = s0 ? s0.qp : 0;
+    let laws = s0 ? s0.laws : 0;
+    let coins = s0 ? s0.coins : 0;
+    const coinState = s0 ? { sold: new Map(s0.sold), trained: new Map(s0.trained) } : newCoinState();
+    const farm: { rate: number; place?: string } = s0 ? { rate: s0.farmRate, place: s0.farmPlace } : { rate: 0 };
+    let qpFinish: number | null = s0 ? s0.qpFinish : null;
+    let t = s0 ? s0.t : 0;
+    let currentPlace: string | undefined = s0?.currentPlace;
+    let totalTravel = s0 ? s0.totalTravel : 0;
+    let totalAbsorbed = s0 ? s0.totalAbsorbed : 0;
+    let travelLegs = s0 ? s0.travelLegs : 0;
+    let idleTicks = s0 ? s0.idleTicks : 0;
+    let prevStep: Omit<PlacedIronmanStep, 'downstreamBoards'> | null = s0 ? s0.prevStep : null;
+    let prevHostDead = s0 ? s0.prevHostDead : 0;
     const rawOrder: Omit<PlacedIronmanStep, 'downstreamBoards'>[] = [];
+    if (record && k0 > 0) record.push(...from!.states.slice(0, k0));
+    const save = (): SimState => ({
+        xp: { ...xp }, skillFinish: { ...skillFinish }, spareUnits: new Map(spare.units),
+        sold: new Map(coinState.sold), trained: new Map(coinState.trained),
+        qp, laws, coins, farmRate: farm.rate, farmPlace: farm.place, qpFinish, t, currentPlace,
+        totalTravel, totalAbsorbed, travelLegs, idleTicks, prevStep, prevHostDead,
+    });
+    // The join: after the last step that differs from the checkpointed order, the state before step k
+    // matches the checkpointed one apart from a whole-tick shift.
+    const n = orderedIds.length;
+    const tail = from && !annotate && !record && from.whole && from.states.length === n + 1 ? from : undefined;
+    let kEnd = n;
+    if (tail) while (kEnd > k0 && orderedIds[kEnd - 1] === tail.order[kEnd - 1]) kEnd--;
+    const joins = (b: SimState): boolean => {
+        const shift = t - b.t;
+        if (!Number.isInteger(t) || !Number.isInteger(totalTravel) || !Number.isInteger(totalAbsorbed) || !Number.isInteger(idleTicks)) return false;
+        if (qp !== b.qp || laws !== b.laws || coins !== b.coins || prevHostDead !== b.prevHostDead || currentPlace !== b.currentPlace) return false;
+        if (farm.rate !== b.farmRate || farm.place !== b.farmPlace || (qpFinish === null) !== (b.qpFinish === null)) return false;
+        if ((prevStep === null) !== (b.prevStep === null)) return false;
+        if (prevStep && (prevStep.id !== b.prevStep!.id || prevStep.workTicks !== b.prevStep!.workTicks || prevStep.start - b.prevStep!.start !== shift)) return false;
+        for (const sk of SKILLS) if (xp[sk] !== b.xp[sk] || (skillFinish[sk] === null) !== (b.skillFinish[sk] === null)) return false;
+        return sameMap(spare.units, b.spareUnits) && sameMap(coinState.sold, b.sold) && sameMap(coinState.trained, b.trained);
+    };
+    let joined: SimState | undefined;
 
-    for (const id of orderedIds) {
+    for (let k = k0; k < n; k++) {
+        if (tail && k > kEnd && joins(tail.states[k]!)) { joined = tail.states[k]!; break; }
+        if (record) record.push(save());
+        const id = orderedIds[k]!;
         const a = byId.get(id);
         if (!a) return { ok: false, reason: `Unknown activity id ${id}` };
         if (done.has(id)) return { ok: false, reason: `Duplicate activity id ${id}` };
@@ -753,7 +874,7 @@ function trySimulate(
         if (shortfall > 0) {
             const farmed = Math.ceil(shortfall / farm.rate);
             // The walk to the farm counts in the farm ticks, so the travel legs stay the steps' own moves.
-            coinFarmTicks = farmed + (farm.place && currentPlace && currentPlace !== farm.place ? regionTravelTicks(currentPlace, farm.place, mode, done) : 0);
+            coinFarmTicks = farmed + (farm.place && currentPlace && currentPlace !== farm.place ? walk(currentPlace, farm.place).ticks : 0);
             if (farm.place) currentPlace = farm.place;
             t += coinFarmTicks;
             coins += farmed * farm.rate;
@@ -782,16 +903,16 @@ function trySimulate(
         const needsMove = a.place && currentPlace && a.place !== currentPlace && hasForeground;
         let travelTicks = 0;
         if (needsMove) {
-            const walk = regionTravel(currentPlace!, a.place!, mode, false, done);
+            const walked = walk(currentPlace!, a.place!);
             const canCast = laws > 0 && qp >= MAX_QP && levelForXp(xp.magic) >= TELEPORT_MAGIC_LEVEL;
-            const tele = canCast ? regionTravel(currentPlace!, a.place!, mode, true) : walk;
+            const tele = canCast ? regionTravel(currentPlace!, a.place!, mode, true) : walked;
             const teleCoins = tele.laws * TELEPORT_SHOP_COINS_PER_LAW;
-            if (tele.ticks < walk.ticks && tele.laws <= laws && coins >= teleCoins) {
+            if (tele.ticks < walked.ticks && tele.laws <= laws && coins >= teleCoins) {
                 travelTicks = tele.ticks;
                 coins -= teleCoins;
                 laws -= tele.laws;
             } else {
-                travelTicks = walk.ticks;
+                travelTicks = walked.ticks;
             }
         }
         if (travelTicks > 0) {
@@ -851,6 +972,7 @@ function trySimulate(
         if (a.coins?.farm && (a.coins.perTick ?? 0) > 0) { farm.rate = a.coins.perTick!; farm.place = a.place; }
         laws += a.lawRunes?.count ?? 0;
         done.add(id);
+        if (levelQuestIds().has(id)) walkM = walkMatrix(done);
         const placed: Omit<PlacedIronmanStep, 'downstreamBoards'> = {
             id: a.id,
             label: a.label,
@@ -874,11 +996,30 @@ function trySimulate(
             coinsAfter: Math.floor(coins),
             coinFarmTicks,
         };
-        rawOrder.push(placed);
+        // Only an annotated run reads the placed steps (the search compares the board outcome alone).
+        if (annotate) rawOrder.push(placed);
         prevStep = placed;
         prevHostDead = a.deadTicks && workTicks > 0
             ? (a.train ? Math.min(a.deadTicks[mode], Math.floor(workTicks * STUN_HOST_MAX_DEAD_SHARE)) : a.deadTicks[mode])
             : 0;
+    }
+    if (record) record.push(save());
+    if (joined) {
+        // The rest of the checkpointed run, shifted: its finishes after the join move by the shift, its sums add on.
+        const end = tail!.states[n]!, shift = t - joined.t;
+        for (const sk of SKILLS) {
+            const f = end.skillFinish[sk];
+            if (skillFinish[sk] === null && f !== null) skillFinish[sk] = f + shift;
+            xp[sk] = end.xp[sk];
+        }
+        if (qpFinish === null && end.qpFinish !== null) qpFinish = end.qpFinish + shift;
+        qp = end.qp;
+        t = end.t + shift;
+        totalTravel += end.totalTravel - joined.totalTravel;
+        totalAbsorbed += end.totalAbsorbed - joined.totalAbsorbed;
+        travelLegs += end.travelLegs - joined.travelLegs;
+        idleTicks += end.idleTicks - joined.idleTicks;
+        prevHostDead = end.prevHostDead;
     }
     idleTicks += prevHostDead;
 
@@ -934,6 +1075,24 @@ export function simulateIronmanSchedule(
     const sim = trySimulate(orderedIds, byId, snapshot, mode, true);
     if (!sim.ok) throw new Error(sim.reason);
     return sim.result;
+}
+
+/**
+ * The search's run of `orderedIds`: resumed from the states of the feasible order `base` (SimCheckpoints) and ended by
+ * the join, without the placed steps. Its result must equal a run from the first step in every field but `order`
+ * (packages/planner/test/ironman-resume.test.ts).
+ */
+export function simulateResumed(
+    orderedIds: readonly string[],
+    base: readonly string[],
+    activities: readonly IronmanActivity[],
+    snapshot: FullHiscoreSnapshot,
+    mode: Mode,
+): { ok: true; result: IronmanScheduleResult } | { ok: false; reason: string } {
+    const byId = new Map(activities.map(a => [a.id, a]));
+    const ck = simCheckpoints(base, byId, snapshot, mode);
+    if (!ck) throw new Error('simulateResumed: the base order is not feasible');
+    return trySimulate(orderedIds, byId, snapshot, mode, false, ck);
 }
 
 function compareSchedule(a: IronmanScheduleResult, b: IronmanScheduleResult): number {
@@ -1117,6 +1276,7 @@ function chainMovePass(
     let best = startBest;
     let gained = xpGainedById(best);
     let improved = false;
+    let ck = simCheckpoints(order, byId, snapshot, mode);
     for (const id of start) {
         const i = order.indexOf(id);
         const anc = gateChain(id, order, byId, gained, 'up');
@@ -1130,7 +1290,7 @@ function chainMovePass(
             const pulled = between.filter(x => anc.has(x));
             if (pulled.length === 0) continue;
             const cand = [...order.slice(0, j), ...pulled, id, ...between.filter(x => !anc.has(x)), ...order.slice(i + 1)];
-            const sim = trySimulate(cand, byId, snapshot, mode);
+            const sim = trySimulate(cand, byId, snapshot, mode, false, ck);
             if (sim.ok && compareSchedule(sim.result, best) < 0) { best = sim.result; bestCand = cand; }
         }
         for (let j = i + 1; j < order.length; j++) {
@@ -1139,10 +1299,10 @@ function chainMovePass(
             const pushed = between.filter(x => desc.has(x));
             if (pushed.length === 0) continue;
             const cand = [...order.slice(0, i), ...between.filter(x => !desc.has(x)), id, ...pushed, ...order.slice(j + 1)];
-            const sim = trySimulate(cand, byId, snapshot, mode);
+            const sim = trySimulate(cand, byId, snapshot, mode, false, ck);
             if (sim.ok && compareSchedule(sim.result, best) < 0) { best = sim.result; bestCand = cand; }
         }
-        if (bestCand) { order = bestCand; improved = true; gained = xpGainedById(best); }
+        if (bestCand) { order = bestCand; improved = true; gained = xpGainedById(best); ck = simCheckpoints(order, byId, snapshot, mode); }
     }
     return improved ? { order, result: best } : null;
 }
@@ -1159,10 +1319,12 @@ function blockRelocationSearch(
     mode: Mode,
     maxBlock: number,
 ): { order: string[]; result: IronmanScheduleResult } | null {
-    const first = trySimulate(seed, byId, snapshot, mode);
+    const states: SimState[] = [];
+    const first = trySimulate(seed, byId, snapshot, mode, false, undefined, states);
     if (!first.ok) return null;
     let order = [...seed];
     let best = first.result;
+    let ck: SimCheckpoints | undefined = checkpointsOf(order, states);
     const n = order.length;
     for (let pass = 0; pass < MAX_SEARCH_PASSES; pass++) {
         let improved = false;
@@ -1174,7 +1336,7 @@ function blockRelocationSearch(
                 for (let j = 0; j <= rest.length; j++) {
                     if (j === i) continue;
                     const cand = [...rest.slice(0, j), ...block, ...rest.slice(j)];
-                    const sim = trySimulate(cand, byId, snapshot, mode);
+                    const sim = trySimulate(cand, byId, snapshot, mode, false, ck);
                     if (sim.ok && compareSchedule(sim.result, best) < 0) {
                         best = sim.result;
                         bestPos = j;
@@ -1182,6 +1344,7 @@ function blockRelocationSearch(
                 }
                 if (bestPos !== -1) {
                     order = [...rest.slice(0, bestPos), ...block, ...rest.slice(bestPos)];
+                    ck = simCheckpoints(order, byId, snapshot, mode);
                     improved = true;
                 }
             }
@@ -1190,6 +1353,7 @@ function blockRelocationSearch(
         if (chained) {
             order = chained.order;
             best = chained.result;
+            ck = simCheckpoints(order, byId, snapshot, mode);
             improved = true;
         }
         if (!improved) break;
@@ -1212,6 +1376,7 @@ function focusedRelocationSearch(
 ): { order: string[]; result: IronmanScheduleResult } {
     let order = start.order;
     let best = start.result;
+    let ck = simCheckpoints(order, byId, snapshot, mode);
     const n = order.length;
     const window = KICK_WINDOW;
     const radius = KICK_MARK;
@@ -1231,7 +1396,7 @@ function focusedRelocationSearch(
             for (let j = Math.max(0, i - window); j <= Math.min(rest.length, i + window); j++) {
                 if (j === i) continue;
                 const cand = [...rest.slice(0, j), ...block, ...rest.slice(j)];
-                const sim = trySimulate(cand, byId, snapshot, mode);
+                const sim = trySimulate(cand, byId, snapshot, mode, false, ck);
                 if (sim.ok && compareSchedule(sim.result, best) < 0) {
                     best = sim.result;
                     bestPos = j;
@@ -1239,6 +1404,7 @@ function focusedRelocationSearch(
             }
             if (bestPos !== -1) {
                 order = [...rest.slice(0, bestPos), ...block, ...rest.slice(bestPos)];
+                ck = simCheckpoints(order, byId, snapshot, mode);
                 mark(Math.min(i, bestPos) - radius, Math.max(i, bestPos) + len + radius);
                 break;
             }
@@ -1261,6 +1427,7 @@ function kickSearch(
 ): { order: string[]; result: IronmanScheduleResult } {
     let best = start;
     if (start.order.length < 4) return best;
+    let ck = simCheckpoints(best.order, byId, snapshot, mode);
     let rng = KICK_RANDOM_SEED;
     const rand = (k: number) => {
         rng = (Math.imul(rng, 1103515245) + 12345) >>> 0;
@@ -1280,12 +1447,12 @@ function kickSearch(
                 o.splice(j, 0, ...block);
                 sites.push(i, j);
             }
-            const sim = trySimulate(o, byId, snapshot, mode);
+            const sim = trySimulate(o, byId, snapshot, mode, false, ck);
             if (sim.ok) kicked = { order: o, result: sim.result };
         }
         if (!kicked) continue;
         const searched = focusedRelocationSearch(kicked, sites, byId, snapshot, mode, BLOCK_SIZES[0]);
-        if (compareSchedule(searched.result, best.result) < 0) best = searched;
+        if (compareSchedule(searched.result, best.result) < 0) { best = searched; ck = simCheckpoints(best.order, byId, snapshot, mode); }
     }
     return best;
 }
