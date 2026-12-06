@@ -660,6 +660,152 @@ export class InterfaceTable {
 `;
 }
 
+export function slimLocTypeSource(src: string): string {
+    return replaceOrKeep(src, [
+        [
+            '    static recent: (LocType | null)[] | null = null;\n    static recentPos: number = 0;',
+            '    static recent: (LocType | null)[] | null = null;\n    static recentPos: number = 0;\n    static all: (LocType | undefined)[] | null = null;',
+        ],
+        [
+            '        this.recent = new TypedArray1d(10, null);\n        for (let id: number = 0; id < 10; id++) {\n            this.recent[id] = new LocType();\n        }\n    }',
+            '        this.recent = new TypedArray1d(10, null);\n        for (let id: number = 0; id < 10; id++) {\n            this.recent[id] = new LocType();\n        }\n        this.all = new Array(this.numDefinitions);\n    }',
+        ],
+        [
+            '    static list(id: number): LocType {\n        if (!this.recent || !this.idx || !this.dat) {\n            throw new Error();\n        }\n\n        for (let i: number = 0; i < 10; i++) {\n            const type: LocType | null = this.recent[i];\n            if (type && type.id === id) {\n                return type;\n            }\n        }\n\n        this.recentPos = (this.recentPos + 1) % 10;\n\n        const loc: LocType = this.recent[this.recentPos]!;\n        this.dat.pos = this.idx[id];\n        loc.id = id;\n        loc.reset();\n        loc.decode(this.dat);\n\n        return loc;\n    }',
+            '    static list(id: number): LocType {\n        if (!this.recent || !this.idx || !this.dat) {\n            throw new Error();\n        }\n\n        const inRange = id >= 0 && id < this.numDefinitions;\n        if (inRange && this.all) {\n            const cached = this.all[id];\n            if (cached) return cached;\n        }\n\n        const loc: LocType = new LocType();\n        this.dat.pos = this.idx[id];\n        loc.id = id;\n        loc.decode(this.dat);\n        if (inRange) {\n            if (!this.all) this.all = new Array(this.numDefinitions);\n            this.all[id] = loc;\n        }\n\n        return loc;\n    }',
+        ],
+    ], 'LocType.ts');
+}
+
+export function slimNpcTypeSource(src: string): string {
+    return replaceOrKeep(src, [
+        [
+            '    static recent: (NpcType | null)[] | null = null;\n    static recentPos: number = 0;',
+            '    static recent: (NpcType | null)[] | null = null;\n    static recentPos: number = 0;\n    static all: (NpcType | undefined)[] | null = null;',
+        ],
+        [
+            '        this.recent = new TypedArray1d(20, null);\n        for (let id: number = 0; id < 20; id++) {\n            this.recent[id] = new NpcType();\n        }\n    }',
+            '        this.recent = new TypedArray1d(20, null);\n        for (let id: number = 0; id < 20; id++) {\n            this.recent[id] = new NpcType();\n        }\n        this.all = new Array(this.numDefinitions);\n    }',
+        ],
+        [
+            '    static list(id: number): NpcType {\n        if (!this.recent || !this.idx || !this.dat) {\n            throw new Error();\n        }\n\n        for (let i: number = 0; i < 20; i++) {\n            const type: NpcType | null = this.recent[i];\n            if (type && type.id === id) {\n                return type;\n            }\n        }\n\n        this.recentPos = (this.recentPos + 1) % 20;\n\n        const npc: NpcType = (this.recent[this.recentPos] = new NpcType());\n        this.dat.pos = this.idx[id];\n        npc.id = id;\n        npc.decode(this.dat);\n\n        return npc;\n    }',
+            '    static list(id: number): NpcType {\n        if (!this.recent || !this.idx || !this.dat) {\n            throw new Error();\n        }\n\n        const inRange = id >= 0 && id < this.numDefinitions;\n        if (inRange && this.all) {\n            const cached = this.all[id];\n            if (cached) return cached;\n        }\n\n        const npc: NpcType = new NpcType();\n        this.dat.pos = this.idx[id];\n        npc.id = id;\n        npc.decode(this.dat);\n        if (inRange) {\n            if (!this.all) this.all = new Array(this.numDefinitions);\n            this.all[id] = npc;\n        }\n\n        return npc;\n    }',
+        ],
+    ], 'NpcType.ts');
+}
+
+export function slimObjTypeSource(src: string): string {
+    return replaceOrKeep(src, [
+        [
+            '    static recent: (ObjType | null)[] | null = null;\n    static recentPos: number = 0;\n    static memServer: boolean = true;',
+            '    static recent: (ObjType | null)[] | null = null;\n    static recentPos: number = 0;\n    static memServer: boolean = true;\n    static all: (ObjType | undefined)[] | null = null;\n    static allMembers: boolean = true;',
+        ],
+        [
+            '        this.recent = new TypedArray1d(10, null);\n        for (let id: number = 0; id < 10; id++) {\n            this.recent[id] = new ObjType();\n        }\n    }',
+            '        this.recent = new TypedArray1d(10, null);\n        for (let id: number = 0; id < 10; id++) {\n            this.recent[id] = new ObjType();\n        }\n        this.all = new Array(this.numDefinitions);\n        this.allMembers = members;\n    }',
+        ],
+        [
+            '    static list(id: number): ObjType {\n        if (!this.recent || !this.idx || !this.dat) {\n            throw new Error();\n        }\n\n        for (let i: number = 0; i < 10; i++) {\n            const type: ObjType | null = this.recent[i];\n            if (type && type.id === id) {\n                return type;\n            }\n        }\n\n        this.recentPos = (this.recentPos + 1) % 10;\n\n        const obj: ObjType = this.recent[this.recentPos]!;\n        this.dat.pos = this.idx[id];\n        obj.id = id;\n        obj.reset();\n        obj.decode(this.dat);\n\n        if (obj.certtemplate !== -1) {\n            obj.genCert();\n        }\n\n        if (!this.memServer && obj.members) {\n            obj.name = \'Members Object\';\n            obj.desc = "Login to a members\' server to use this object.";\n            obj.op = null;\n            obj.iop = null;\n        }\n\n        return obj;\n    }',
+            '    static list(id: number): ObjType {\n        if (!this.recent || !this.idx || !this.dat) {\n            throw new Error();\n        }\n\n        if (this.allMembers !== this.memServer) {\n            this.all = new Array(this.numDefinitions);\n            this.allMembers = this.memServer;\n        }\n\n        const inRange = id >= 0 && id < this.numDefinitions;\n        if (inRange && this.all) {\n            const cached = this.all[id];\n            if (cached) return cached;\n        }\n\n        const obj: ObjType = new ObjType();\n        this.dat.pos = this.idx[id];\n        obj.id = id;\n        obj.decode(this.dat);\n\n        if (obj.certtemplate !== -1) {\n            obj.genCert();\n        }\n\n        if (!this.memServer && obj.members) {\n            obj.name = \'Members Object\';\n            obj.desc = "Login to a members\' server to use this object.";\n            obj.op = null;\n            obj.iop = null;\n        }\n\n        if (inRange) {\n            if (!this.all) this.all = new Array(this.numDefinitions);\n            this.all[id] = obj;\n        }\n\n        return obj;\n    }',
+        ],
+    ], 'ObjType.ts');
+}
+
+export function slimSceneLiteSource(src: string): string {
+    return replaceOrKeep(src, [
+        [
+            'const DELETED = -1;',
+            'const DELETED = -1;\nconst ALL_LAYERS = [LocLayer.WALL, LocLayer.WALL_DECOR, LocLayer.GROUND, LocLayer.GROUND_DECOR] as const;',
+        ],
+        [
+            '        for (const layer of [LocLayer.WALL, LocLayer.WALL_DECOR, LocLayer.GROUND, LocLayer.GROUND_DECOR]) {\n            const value = this.valueAt(layer, level, x, z);',
+            '        for (let i = 0; i < ALL_LAYERS.length; i++) {\n            const value = this.valueAt(ALL_LAYERS[i]!, level, x, z);',
+        ],
+        [
+            '        for (const layer of [LocLayer.WALL, LocLayer.WALL_DECOR, LocLayer.GROUND, LocLayer.GROUND_DECOR]) {\n            for (let x = worldX;',
+            '        for (let i = 0; i < ALL_LAYERS.length; i++) {\n            const layer = ALL_LAYERS[i]!;\n            for (let x = worldX;',
+        ],
+        [
+            '        const override = this.overlay.get(overlayKey(layer, level, worldX, worldZ));\n        if (override !== undefined) {\n            return override === DELETED ? 0 : override;\n        }',
+            '        if (this.overlay.size > 0) {\n            const override = this.overlay.get(overlayKey(layer, level, worldX, worldZ));\n            if (override !== undefined) {\n                return override === DELETED ? 0 : override;\n            }\n        }',
+        ],
+    ], 'SceneLite.ts');
+}
+
+export function slimCollisionMapSource(src: string): string {
+    return replaceOrKeep(src, [
+        [
+            '    readonly flags: Int32Array;',
+            '    readonly flags: Int32Array;\n    version: number = 0;',
+        ],
+        [
+            '        for (let x: number = 0; x < this.sizeX; x++) {\n            for (let z: number = 0; z < this.sizeZ; z++) {\n                const index: number = CollisionMap.index(x, z);\n                if (x === 0 || z === 0 || x === this.sizeX - 1 || z === this.sizeZ - 1) {\n                    this.flags[index] = CollisionFlag._BOUNDS;\n                } else {\n                    this.flags[index] = CollisionFlag._OPEN;\n                }\n            }\n        }\n    }',
+            '        for (let x: number = 0; x < this.sizeX; x++) {\n            for (let z: number = 0; z < this.sizeZ; z++) {\n                const index: number = CollisionMap.index(x, z);\n                if (x === 0 || z === 0 || x === this.sizeX - 1 || z === this.sizeZ - 1) {\n                    this.flags[index] = CollisionFlag._BOUNDS;\n                } else {\n                    this.flags[index] = CollisionFlag._OPEN;\n                }\n            }\n        }\n        this.version = (this.version + 1) | 0;\n    }',
+        ],
+        [
+            '    blockGround(tileX: number, tileZ: number): void {\n        this.flags[CollisionMap.index(tileX - this.startX, tileZ - this.startZ)] |= CollisionFlag.WR_GRND;\n    }\n\n    unblockGround(tileX: number, tileZ: number): void {\n        this.flags[CollisionMap.index(tileX - this.startX, tileZ - this.startZ)] &= ~CollisionFlag.WR_GRND;\n    }',
+            '    blockGround(tileX: number, tileZ: number): void {\n        this.flags[CollisionMap.index(tileX - this.startX, tileZ - this.startZ)] |= CollisionFlag.WR_GRND;\n        this.version = (this.version + 1) | 0;\n    }\n\n    unblockGround(tileX: number, tileZ: number): void {\n        this.flags[CollisionMap.index(tileX - this.startX, tileZ - this.startZ)] &= ~CollisionFlag.WR_GRND;\n        this.version = (this.version + 1) | 0;\n    }',
+        ],
+        [
+            '    private addCMap(x: number, z: number, flags: number): void {\n        this.flags[CollisionMap.index(x, z)] |= flags;\n    }\n\n    private remCMap(x: number, z: number, flags: number): void {\n        this.flags[CollisionMap.index(x, z)] &= CollisionFlag._BOUNDS - flags;\n    }',
+            '    private addCMap(x: number, z: number, flags: number): void {\n        this.flags[CollisionMap.index(x, z)] |= flags;\n        this.version = (this.version + 1) | 0;\n    }\n\n    private remCMap(x: number, z: number, flags: number): void {\n        this.flags[CollisionMap.index(x, z)] &= CollisionFlag._BOUNDS - flags;\n        this.version = (this.version + 1) | 0;\n    }',
+        ],
+    ], 'CollisionMap.ts');
+}
+
+export function slimStateCollectorSource(src: string): string {
+    return replaceOrKeep(src, [
+        [
+            'export class BotStateCollector implements ScanProvider {\n    private client: Client;',
+            'const LOC_META_BY_DAT = new WeakMap<object, Map<number, { name: string; optionsWithIndex: LocOption[]; options: string[] } | null>>();\nconst NPC_OPT_BY_DAT = new WeakMap<object, Map<number, { optionsWithIndex: NpcOption[]; options: string[] }>>();\nfunction cachedLocMeta(id: number, applyOre: boolean): { name: string; optionsWithIndex: LocOption[]; options: string[] } | null {\n    const dat = (LocType.dat as unknown as object | null) ?? LocType;\n    let byId = LOC_META_BY_DAT.get(dat);\n    if (!byId) { byId = new Map(); LOC_META_BY_DAT.set(dat, byId); }\n    const cacheKey = applyOre ? id : id + 65536;\n    let hit = byId.get(cacheKey);\n    if (hit !== undefined) return hit;\n    const locType = LocType.list(id);\n    if (!locType.name) {\n        byId.set(cacheKey, null);\n        return null;\n    }\n    const base = applyOre ? byId.get(id + 65536) : byId.get(id);\n    let optionsWithIndex: LocOption[];\n    let options: string[];\n    if (base) {\n        optionsWithIndex = base.optionsWithIndex;\n        options = base.options;\n    } else {\n        optionsWithIndex = [];\n        options = [];\n        if (locType.op) {\n            for (let i = 0; i < locType.op.length; i++) {\n                const op = locType.op[i];\n                if (op) { optionsWithIndex.push({ text: op, opIndex: i + 1 }); options.push(op); }\n            }\n        }\n    }\n    const oreType = applyOre ? ROCK_ID_TO_ORE[id] : undefined;\n    const name = oreType ? `Rocks ${oreType} ore` : locType.name;\n    hit = { name, optionsWithIndex, options };\n    byId.set(cacheKey, hit);\n    return hit;\n}\nfunction cachedNpcOpts(npcType: NpcType): { optionsWithIndex: NpcOption[]; options: string[] } {\n    const dat = (NpcType.dat as unknown as object | null) ?? NpcType;\n    let byId = NPC_OPT_BY_DAT.get(dat);\n    if (!byId) { byId = new Map(); NPC_OPT_BY_DAT.set(dat, byId); }\n    let hit = byId.get(npcType.id);\n    if (hit) return hit;\n    const optionsWithIndex: NpcOption[] = [];\n    const options: string[] = [];\n    if (npcType.op) {\n        for (let opIdx = 0; opIdx < npcType.op.length; opIdx++) {\n            const op = npcType.op[opIdx];\n            if (op) { optionsWithIndex.push({ text: op, opIndex: opIdx + 1 }); options.push(op); }\n        }\n    }\n    hit = { optionsWithIndex, options };\n    byId.set(npcType.id, hit);\n    return hit;\n}\n\nexport class BotStateCollector implements ScanProvider {\n    private client: Client;',
+        ],
+        [
+            '        return {\n            tick: currentTick,\n            combatTargetTelemetryVersion: 1,\n            revision: this.publicationRevision,\n            player: this.collectPlayerState(currentTick, clientCycle),\n            skills: this.collectSkills(),\n            inventory: this.collectInventory(INVENTORY_INTERFACE_ID),\n            equipment: this.collectInventory(EQUIPMENT_INTERFACE_ID),\n            combatStyle: this.collectCombatStyle(),',
+            '        const equipment = this.collectInventory(EQUIPMENT_INTERFACE_ID);\n        return {\n            tick: currentTick,\n            combatTargetTelemetryVersion: 1,\n            revision: this.publicationRevision,\n            player: this.collectPlayerState(currentTick, clientCycle),\n            skills: this.collectSkills(),\n            inventory: this.collectInventory(INVENTORY_INTERFACE_ID),\n            equipment,\n            combatStyle: this.collectCombatStyle(equipment),',
+        ],
+        [
+            '    private collectCombatStyle(): CombatStyleState {',
+            '    private collectCombatStyle(precollectedEquipment?: InventoryItem[]): CombatStyleState {',
+        ],
+        [
+            '            const equipment = this.collectInventory(EQUIPMENT_INTERFACE_ID);',
+            '            const equipment = precollectedEquipment ?? this.collectInventory(EQUIPMENT_INTERFACE_ID);',
+        ],
+        [
+            '            const optionsWithIndex: NpcOption[] = [];\n            if (npcType.op) {\n                for (let opIdx = 0; opIdx < npcType.op.length; opIdx++) {\n                    const op = npcType.op[opIdx];\n                    if (op) {\n                        optionsWithIndex.push({ text: op, opIndex: opIdx + 1 }); // opIndex is 1-based\n                    }\n                }\n            }',
+            '            const { optionsWithIndex, options } = cachedNpcOpts(npcType);',
+        ],
+        [
+            '                optionsWithIndex,\n                options: optionsWithIndex.map(o => o.text),',
+            '                optionsWithIndex,\n                options,',
+        ],
+        [
+            '        // Also an on-demand ScanProvider entry point, so refresh the fill here\n        // too - a door may have opened since the last snapshot.\n        this.reachProbe.invalidate();\n        const locReachable = (tileX: number, tileZ: number, id: number): boolean | undefined => {\n            if (!this.reachProbeReady()) return undefined;\n            return this.reachProbe.canReachLoc(tileX, tileZ, id) ?? undefined;\n        };',
+            '        this.reachProbe.invalidate();\n        let probeReady: boolean | undefined;\n        const locReachable = (tileX: number, tileZ: number, id: number): boolean | undefined => {\n            probeReady ??= this.reachProbeReady();\n            if (!probeReady) return undefined;\n            return this.reachProbe.canReachLoc(tileX, tileZ, id) ?? undefined;\n        };',
+        ],
+        [
+            '        // Track seen locations to avoid duplicates (key = `${id}_${x}_${z}`)\n        const seen = new Set<string>();',
+            '        const seen = new Set<number>();\n        const tilePart = (x: number, z: number) => (x << 7) | z;',
+        ],
+        [
+            '                    const key = `${locId}_${tileX}_${tileZ}`;\n                    if (!seen.has(key)) {\n                        seen.add(key);\n                        try {\n                            const locType = LocType.list(locId);\n                            // Include locations that have a name (skip unnamed scenery)\n                            if (locType.name) {\n                                const optionsWithIndex: LocOption[] = [];\n                                if (locType.op) {\n                                    for (let i = 0; i < locType.op.length; i++) {\n                                        const op = locType.op[i];\n                                        if (op) {\n                                            optionsWithIndex.push({ text: op, opIndex: i + 1 }); // opIndex is 1-based\n                                        }\n                                    }\n                                }\n                                const oreType = ROCK_ID_TO_ORE[locId];\n                                const name = oreType ? `Rocks ${oreType} ore` : locType.name;\n                                locs.push({\n                                    id: locId,\n                                    name,\n                                    x: baseX + tileX,\n                                    z: baseZ + tileZ,\n                                    level: currentLevel,\n                                    distance,\n                                    optionsWithIndex,\n                                    options: optionsWithIndex.map(o => o.text),\n                                    reachable: locReachable(tileX, tileZ, locId)\n                                });\n                            }\n                        } catch { /* ignore errors */ }\n                    }',
+            '                    const key = locId * 16384 + tilePart(tileX, tileZ);\n                    if (!seen.has(key)) {\n                        seen.add(key);\n                        try {\n                            const meta = cachedLocMeta(locId, true);\n                            if (meta) {\n                                locs.push({\n                                    id: locId,\n                                    name: meta.name,\n                                    x: baseX + tileX,\n                                    z: baseZ + tileZ,\n                                    level: currentLevel,\n                                    distance,\n                                    optionsWithIndex: meta.optionsWithIndex,\n                                    options: meta.options,\n                                    reachable: locReachable(tileX, tileZ, locId)\n                                });\n                            }\n                        } catch { /* ignore errors */ }\n                    }',
+        ],
+        [
+            '                    const key = `wall_${wallId}_${tileX}_${tileZ}`;\n                    if (!seen.has(key)) {\n                        seen.add(key);\n                        try {\n                            const locType = LocType.list(wallId);\n                            if (locType.name) {\n                                const optionsWithIndex: LocOption[] = [];\n                                if (locType.op) {\n                                    for (let i = 0; i < locType.op.length; i++) {\n                                        const op = locType.op[i];\n                                        if (op) {\n                                            optionsWithIndex.push({ text: op, opIndex: i + 1 });\n                                        }\n                                    }\n                                }\n                                locs.push({\n                                    id: wallId,\n                                    name: locType.name,\n                                    x: baseX + tileX,\n                                    z: baseZ + tileZ,\n                                    level: currentLevel,\n                                    distance,\n                                    optionsWithIndex,\n                                    options: optionsWithIndex.map(o => o.text),\n                                    reachable: locReachable(tileX, tileZ, wallId)\n                                });\n                            }\n                        } catch { /* ignore errors */ }\n                    }',
+            '                    const key = (32768 + wallId) * 16384 + tilePart(tileX, tileZ);\n                    if (!seen.has(key)) {\n                        seen.add(key);\n                        try {\n                            const meta = cachedLocMeta(wallId, false);\n                            if (meta) {\n                                locs.push({\n                                    id: wallId,\n                                    name: meta.name,\n                                    x: baseX + tileX,\n                                    z: baseZ + tileZ,\n                                    level: currentLevel,\n                                    distance,\n                                    optionsWithIndex: meta.optionsWithIndex,\n                                    options: meta.options,\n                                    reachable: locReachable(tileX, tileZ, wallId)\n                                });\n                            }\n                        } catch { /* ignore errors */ }\n                    }',
+        ],
+        [
+            '                    const key = `decor_${decorId}_${tileX}_${tileZ}`;\n                    if (!seen.has(key)) {\n                        seen.add(key);\n                        try {\n                            const locType = LocType.list(decorId);\n                            if (locType.name) {\n                                const optionsWithIndex: LocOption[] = [];\n                                if (locType.op) {\n                                    for (let i = 0; i < locType.op.length; i++) {\n                                        const op = locType.op[i];\n                                        if (op) {\n                                            optionsWithIndex.push({ text: op, opIndex: i + 1 });\n                                        }\n                                    }\n                                }\n                                locs.push({\n                                    id: decorId,\n                                    name: locType.name,\n                                    x: baseX + tileX,\n                                    z: baseZ + tileZ,\n                                    level: currentLevel,\n                                    distance,\n                                    optionsWithIndex,\n                                    options: optionsWithIndex.map(o => o.text),\n                                    reachable: locReachable(tileX, tileZ, decorId)\n                                });\n                            }\n                        } catch { /* ignore errors */ }\n                    }',
+            '                    const key = (65536 + decorId) * 16384 + tilePart(tileX, tileZ);\n                    if (!seen.has(key)) {\n                        seen.add(key);\n                        try {\n                            const meta = cachedLocMeta(decorId, false);\n                            if (meta) {\n                                locs.push({\n                                    id: decorId,\n                                    name: meta.name,\n                                    x: baseX + tileX,\n                                    z: baseZ + tileZ,\n                                    level: currentLevel,\n                                    distance,\n                                    optionsWithIndex: meta.optionsWithIndex,\n                                    options: meta.options,\n                                    reachable: locReachable(tileX, tileZ, decorId)\n                                });\n                            }\n                        } catch { /* ignore errors */ }\n                    }',
+        ],
+        [
+            '                    const key = `gdecor_${groundDecorId}_${tileX}_${tileZ}`;\n                    if (!seen.has(key)) {\n                        seen.add(key);\n                        try {\n                            const locType = LocType.list(groundDecorId);\n                            if (locType.name) {\n                                const optionsWithIndex: LocOption[] = [];\n                                if (locType.op) {\n                                    for (let i = 0; i < locType.op.length; i++) {\n                                        const op = locType.op[i];\n                                        if (op) {\n                                            optionsWithIndex.push({ text: op, opIndex: i + 1 });\n                                        }\n                                    }\n                                }\n                                locs.push({\n                                    id: groundDecorId,\n                                    name: locType.name,\n                                    x: baseX + tileX,\n                                    z: baseZ + tileZ,\n                                    level: currentLevel,\n                                    distance,\n                                    optionsWithIndex,\n                                    options: optionsWithIndex.map(o => o.text),\n                                    reachable: locReachable(tileX, tileZ, groundDecorId)\n                                });\n                            }\n                        } catch { /* ignore errors */ }\n                    }',
+            '                    const key = (98304 + groundDecorId) * 16384 + tilePart(tileX, tileZ);\n                    if (!seen.has(key)) {\n                        seen.add(key);\n                        try {\n                            const meta = cachedLocMeta(groundDecorId, false);\n                            if (meta) {\n                                locs.push({\n                                    id: groundDecorId,\n                                    name: meta.name,\n                                    x: baseX + tileX,\n                                    z: baseZ + tileZ,\n                                    level: currentLevel,\n                                    distance,\n                                    optionsWithIndex: meta.optionsWithIndex,\n                                    options: meta.options,\n                                    reachable: locReachable(tileX, tileZ, groundDecorId)\n                                });\n                            }\n                        } catch { /* ignore errors */ }\n                    }',
+        ],
+    ], 'StateCollector.ts');
+}
+
 export function slimLiteClientSource(src: string): string {
     return replaceOrKeep(src, [
         [
@@ -690,6 +836,94 @@ export function slimLiteClientSource(src: string): string {
             '        for (let i = 0; i < 5000; i++) {\n            this.var[i] = 0;\n            this.varServ[i] = 0;\n        }',
             '        // Int32Array var/varServ are zero-initialized.',
         ],
+        [
+            '    /** Advance the frame counter the entity/hitmark code times against. */\n    tickCycle(): void {\n        this.cycle.value++;\n        this.ageAnims();\n    }',
+            `    /** Advance the frame counter the entity/hitmark code times against. */
+    tickCycle(): void {
+        this.cycle.value++;
+        this.ageAnims();
+    }
+
+    /** Advance \`count\` client cycles in one pass over nearby entities (lockstep batching). */
+    tickCycles(count: number): void {
+        if (count <= 0) return;
+        if (count === 1) {
+            this.cycle.value++;
+            this.ageAnims();
+            return;
+        }
+        const c0 = this.cycle.value;
+        this.cycle.value = c0 + count;
+        const animSpeed = Math.ceil(this.tickSpeedMultiplier);
+        if (this.localPlayer) this.ageEntityAnimCycles(this.localPlayer, c0, count, animSpeed);
+        for (let i = 0; i < this.playerCount; i++) {
+            const p = this.players[this.playerIds[i]];
+            if (p) this.ageEntityAnimCycles(p, c0, count, animSpeed);
+        }
+        for (let i = 0; i < this.npcCount; i++) {
+            const n = this.npc[this.npcIds[i]];
+            if (n) this.ageEntityAnimCycles(n, c0, count, animSpeed);
+        }
+    }
+
+    private ageEntityAnimCycles(e: ClientEntity, c0: number, count: number, animSpeed: number): void {
+        if (e.spotanimId === -1 && e.primaryAnim === -1 && e.primaryAnimDelay <= 0) return;
+        if (e.spotanimId !== -1) {
+            const firstActive = c0 + 1 >= e.spotanimLastCycle ? 1 : e.spotanimLastCycle - c0;
+            if (firstActive <= count) {
+                const active = count - firstActive + 1;
+                const seq = SpotType.list[e.spotanimId]?.seq;
+                if (!seq) {
+                    if (e.spotanimFrame < 0) e.spotanimFrame = 0;
+                    e.spotanimId = -1;
+                } else {
+                    for (let k = 0; k < active && e.spotanimId !== -1; k++) {
+                        if (e.spotanimFrame < 0) e.spotanimFrame = 0;
+                        e.spotanimCycle += animSpeed;
+                        while (e.spotanimFrame < seq.numFrames && e.spotanimCycle > seq.getDelay(e.spotanimFrame)) {
+                            e.spotanimCycle -= seq.getDelay(e.spotanimFrame);
+                            e.spotanimFrame++;
+                        }
+                        if (e.spotanimFrame >= seq.numFrames) e.spotanimId = -1;
+                    }
+                }
+            }
+        }
+        if (e.primaryAnim !== -1 || e.primaryAnimDelay > 0) {
+            let active = count;
+            if (e.primaryAnimDelay > 0) {
+                const wait = Math.ceil(e.primaryAnimDelay / animSpeed);
+                if (wait >= count) {
+                    e.primaryAnimDelay = Math.max(0, e.primaryAnimDelay - count * animSpeed);
+                    return;
+                }
+                e.primaryAnimDelay = 0;
+                active = count - wait;
+            }
+            if (e.primaryAnim !== -1 && active > 0) {
+                const seq: SeqType | undefined = SeqType.list[e.primaryAnim];
+                if (!seq) {
+                    e.primaryAnim = -1;
+                } else {
+                    for (let k = 0; k < active && e.primaryAnim !== -1; k++) {
+                        e.primaryAnimCycle += animSpeed;
+                        while (e.primaryAnimFrame < seq.numFrames && e.primaryAnimCycle > seq.getDelay(e.primaryAnimFrame)) {
+                            e.primaryAnimCycle -= seq.getDelay(e.primaryAnimFrame);
+                            e.primaryAnimFrame++;
+                        }
+                        if (e.primaryAnimFrame >= seq.numFrames) {
+                            e.primaryAnimFrame -= seq.loops;
+                            e.primaryAnimLoop++;
+                            if (e.primaryAnimLoop >= seq.maxloops || e.primaryAnimFrame < 0 || e.primaryAnimFrame >= seq.numFrames) {
+                                e.primaryAnim = -1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }`,
+        ],
     ], 'LiteClient.ts');
 }
 
@@ -701,15 +935,23 @@ export function slimReachSource(src: string): string {
         ],
         [
             '    private readonly stamp = new Int32Array(TILES);\n    private readonly queue = new Int32Array(TILES);\n    private generation = 0;',
-            '    private generation = 0;',
+            '    private generation = 0;\n    private filledVersion = -1;',
+        ],
+        [
+            '    invalidate(): void {\n        this.valid = false;\n    }',
+            '    invalidate(): void {\n        if (typeof (this.filledMap as { version?: unknown } | null)?.version !== "number") {\n            this.valid = false;\n        }\n    }',
         ],
         [
             '        if (this.valid && this.filledMap === map && this.filledX === srcX && this.filledZ === srcZ) {',
-            '        if (this.valid && sharedOwner === this && this.filledMap === map && this.filledX === srcX && this.filledZ === srcZ) {',
+            '        const mapVersion = (map as { version?: number }).version;\n        if (this.valid && sharedOwner === this && this.filledMap === map && typeof mapVersion === "number" && this.filledVersion === mapVersion && this.filledX === srcX && this.filledZ === srcZ) {',
         ],
         [
             '        const stamp = this.stamp;\n        const queue = this.queue;\n        const flags = map.flags;\n        const gen = ++this.generation;',
             '        const stamp = SHARED_STAMP;\n        const queue = SHARED_QUEUE;\n        const flags = map.flags;\n        if (sharedGeneration >= 0x7fffffff) { stamp.fill(0); sharedGeneration = 0; }\n        const gen = ++sharedGeneration;\n        this.generation = gen;\n        sharedOwner = this;',
+        ],
+        [
+            '        this.filledMap = map;\n        this.filledX = srcX;\n        this.filledZ = srcZ;\n        this.valid = true;',
+            '        this.filledMap = map;\n        this.filledVersion = typeof mapVersion === "number" ? mapVersion : -1;\n        this.filledX = srcX;\n        this.filledZ = srcZ;\n        this.valid = true;',
         ],
         [
             '                if (this.stamp[CollisionMap.index(sx, sz)] !== gen) continue;',
@@ -882,10 +1124,16 @@ export const SLIM_TRANSFORMS: readonly [RegExp, (src: string) => string][] = [
     [/[\\/]webclient[\\/]src[\\/]dash3d[\\/]Pix3D\.ts(?:\?.*)?$/, slimPix3dSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]cache\.ts(?:\?.*)?$/, slimCacheSource],
     [/[\\/]webclient[\\/]src[\\/]config[\\/]IfType\.ts(?:\?.*)?$/, slimIfTypeSource],
+    [/[\\/]webclient[\\/]src[\\/]config[\\/]LocType\.ts(?:\?.*)?$/, slimLocTypeSource],
+    [/[\\/]webclient[\\/]src[\\/]config[\\/]NpcType\.ts(?:\?.*)?$/, slimNpcTypeSource],
+    [/[\\/]webclient[\\/]src[\\/]config[\\/]ObjType\.ts(?:\?.*)?$/, slimObjTypeSource],
     [/[\\/]webclient[\\/]src[\\/]config[\\/]SeqType\.ts(?:\?.*)?$/, slimSeqTypeSource],
     [/[\\/]webclient[\\/]src[\\/]config[\\/]SpotType\.ts(?:\?.*)?$/, slimSpotTypeSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]interfaces\.ts(?:\?.*)?$/, slimInterfacesSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]LiteClient\.ts(?:\?.*)?$/, slimLiteClientSource],
+    [/[\\/]webclient[\\/]src[\\/]lite[\\/]world[\\/]SceneLite\.ts(?:\?.*)?$/, slimSceneLiteSource],
+    [/[\\/]webclient[\\/]src[\\/]dash3d[\\/]CollisionMap\.ts(?:\?.*)?$/, slimCollisionMapSource],
+    [/[\\/]webclient[\\/]src[\\/]bot[\\/]StateCollector\.ts(?:\?.*)?$/, slimStateCollectorSource],
     [/[\\/]webclient[\\/]src[\\/]bot[\\/]reach\.ts(?:\?.*)?$/, slimReachSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]protocol[\\/]zone\.ts(?:\?.*)?$/, slimZoneSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]protocol[\\/]incoming\.ts(?:\?.*)?$/, slimIncomingSource],
