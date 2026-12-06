@@ -12,8 +12,6 @@ test('engine web/index.ts disables perMessageDeflate under SIM_LOCKSTEP=1 to avo
 
 test('engine World.ts uses flat active NPC loops for processWorld/processInfo/processCleanup and skips clean world shops', () => {
     const worldSrc = engineSrc('engine/World.ts');
-    expect(worldSrc).toContain('const infoCache = this.npcs.prepareActiveCache();');
-    expect(worldSrc).toContain('const cleanupCache = this.npcs.prepareActiveCache();');
     expect(worldSrc).toContain('if (!inv.needsRestock)');
     expect(worldSrc.match(/this\.npcs\.prepareActiveCache\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(4);
 

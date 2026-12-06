@@ -18,12 +18,14 @@ const root = resolve(import.meta.dir, '..');
 let runs = 0;
 
 // Longest file first, each into the shard with the least time so far: the slow files spread out and the shards end
-// near the same time. `seconds` holds the files that take 3 s or more (test-shards.times.json); the rest count as 1 s.
+// near the same time. Every file carries a 0.25 s floor (startup/import cost) and ties break by file count so
+// fast 0-second files distribute evenly instead of piling into one runner.
+const MIN_FILE_COST_S = 0.25;
 export function shard(items: readonly string[], count: number, seconds: Readonly<Record<string, number>> = {}): string[][] {
     const out = Array.from({ length: Math.max(1, Math.min(count, items.length || 1)) }, () => ({ files: [] as string[], total: 0 }));
-    const cost = (f: string) => seconds[f] ?? 1;
+    const cost = (f: string) => Math.max(MIN_FILE_COST_S, seconds[f] ?? 1);
     for (const file of [...items].sort((a, b) => cost(b) - cost(a) || a.localeCompare(b))) {
-        const least = out.reduce((best, s) => (s.total < best.total ? s : best));
+        const least = out.reduce((best, s) => (s.total < best.total || (s.total === best.total && s.files.length < best.files.length) ? s : best));
         least.files.push(file);
         least.total += cost(file);
     }

@@ -21,17 +21,20 @@
 //     items per container, vars without clock vars; position is shown but is not an outcome). Exits 1 on a failed
 //     head segment or an outcome change (unless --allow-outcome).
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, posix, resolve } from 'node:path';
+import { EXTRA_DATA_DEPS_BY_MODULE, ROUTE_QUERY_MODULE, ROUTE_SERVICE_CLIENT, WORKER_SPAWNERS } from '../scripts/measure/dep-cache';
+import { manifestMatches, segmentSignature, type RouteManifest } from '../scripts/measure/route-manifest';
 import { ghRunWaits, isRouteRun, routeRunTitle, waitForRuns } from './hosted-route';
 
-export { routeRunTitle };
+export { routeRunTitle, segmentSignature };
 import { diffSaves, fetchRun, formatDiff, gh, outcomeChanged, parseArtifactName, readSave, repo, ROOT, segmentModules, type SaveDiff, type SeedRun, type SegmentFiles } from './route-runs';
 import { materializeAt } from './route-table-at';
 export { materializeAt };
 
-const git = (args: string[]) => {
-  const r = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+const git = (args: string[], cwd = ROOT) => {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
   return r.stdout;
 };
@@ -46,10 +49,98 @@ export function changedFiles(base: string, head?: string): string[] {
   return [...out].sort();
 }
 
+export function changedFilesBetween(shaA: string, shaB: string, cwd = ROOT): string[] | null {
+  const r = spawnSync('git', ['diff', '--name-only', shaA, shaB], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  if (r.status !== 0) return null;
+  return lines(r.stdout);
+}
+
+const blobDigestMemo = new Map<string, string>();
+
+// Batched sha256 lookup for many paths at `sha` in one `git cat-file --batch` subprocess (~15 ms for 500 files vs ~1.8 s
+// spawning `git show` per file). Populates the same memo table as `gitBlobDigestAt`.
+export function prefetchGitBlobDigestsAt(sha: string, relPaths: readonly string[], cwd = ROOT): void {
+  const missing = [...new Set(relPaths)].filter(p => !blobDigestMemo.has(`${cwd}\0${sha}\0${p}`));
+  if (!missing.length) return;
+  const input = missing.map(p => `${sha}:${p}\n`).join('');
+  const r = spawnSync('git', ['cat-file', '--batch'], { cwd, input, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+  if (r.status !== 0 || !r.stdout) return;
+  const buf = Buffer.isBuffer(r.stdout) ? r.stdout : Buffer.from(r.stdout);
+  let pos = 0;
+  for (const relPath of missing) {
+    const nl = buf.indexOf(0x0a, pos);
+    if (nl < 0) break;
+    const header = buf.subarray(pos, nl).toString('utf8');
+    pos = nl + 1;
+    const key = `${cwd}\0${sha}\0${relPath}`;
+    if (header.endsWith(' missing')) {
+      blobDigestMemo.set(key, '-');
+      continue;
+    }
+    const parts = header.split(' ');
+    const size = Number(parts[2]);
+    if (!Number.isFinite(size) || size < 0 || pos + size > buf.length) break;
+    const content = buf.subarray(pos, pos + size);
+    pos += size + 1; // trailing newline
+    blobDigestMemo.set(key, parts[1] === 'blob' ? createHash('sha256').update(content).digest('hex') : '-');
+  }
+}
+
+// Content sha256 of `relPath` at git commit `sha`, or '-' when absent at `sha`.
+export function gitBlobDigestAt(sha: string, relPath: string, cwd = ROOT): string {
+  const key = `${cwd}\0${sha}\0${relPath}`;
+  const hit = blobDigestMemo.get(key);
+  if (hit !== undefined) return hit;
+  const r = spawnSync('git', ['show', `${sha}:${relPath}`], { cwd, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  const digest = r.status === 0 ? createHash('sha256').update(r.stdout).digest('hex') : '-';
+  blobDigestMemo.set(key, digest);
+  return digest;
+}
+
+// Git tree entry (mode + object SHA, including submodule gitlink commits) for `relPath` at `sha`.
+export function gitTreeEntry(sha: string, relPath: string, cwd = ROOT): string {
+  const r = spawnSync('git', ['ls-tree', sha, '--', relPath], { cwd, encoding: 'utf8', windowsHide: true });
+  return r.status === 0 ? r.stdout.trim() : '';
+}
+
+// SDK pin + patch file list at commit `sha` (matches bench-exec.ts sdkAndPatchesFiles() without using HEAD's working tree).
+export function gitSdkPatchFilesAt(sha: string, cwd = ROOT): string[] {
+  const r = spawnSync('git', ['ls-tree', '-r', '--name-only', sha, '--', 'rs-sdk.pin', 'patches'], { cwd, encoding: 'utf8', windowsHide: true });
+  if (r.status !== 0) return [];
+  return lines(r.stdout).filter(f => f === 'rs-sdk.pin' || (f.startsWith('patches/') && f.endsWith('.patch'))).sort();
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The mapping (pure, tested): changed files + closures + route tables -> affected segments.
 
 const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/;
+const DEFAULT_SERVICE_FILES: ReadonlySet<string> = new Set([
+  'packages/core/src/route-service.ts',
+  'packages/core/src/route-worker.ts',
+  'packages/core/src/collision-lazy.ts',
+]);
+
+export function expandRecordedSegmentDeps(
+  recorded: ReadonlySet<string>,
+  closure?: ReadonlySet<string>,
+  serviceClosure: ReadonlySet<string> = DEFAULT_SERVICE_FILES,
+): Set<string> {
+  const set = new Set<string>(recorded);
+  set.add('bunfig.toml');
+  if (closure) for (const f of closure) if (!CODE_FILE.test(f)) set.add(f);
+  if (set.has(ROUTE_SERVICE_CLIENT) || set.has(ROUTE_QUERY_MODULE)) {
+    for (const f of serviceClosure) set.add(f);
+  }
+  for (const [spawner, targets] of Object.entries(WORKER_SPAWNERS)) {
+    if (!set.has(spawner)) continue;
+    for (const t of targets) set.add(t);
+  }
+  for (const [mod, dataFiles] of Object.entries(EXTRA_DATA_DEPS_BY_MODULE)) {
+    if (!set.has(mod)) continue;
+    for (const d of dataFiles) set.add(d);
+  }
+  return set;
+}
 
 export type RouteShape = { name: string; segments: { id: string; key: string }[] };
 // source: 'runtime' when the hit test used the modules a recorded run loaded; 'static' when it used the import closure,
@@ -76,6 +167,7 @@ export function analyze(input: {
   entries?: ReadonlyMap<string, ReadonlySet<string>>;
   // Segment key -> modules a recorded run of that segment loaded.
   runtime?: ReadonlyMap<string, ReadonlySet<string>>;
+  serviceClosure?: ReadonlySet<string>;
 }): Impact {
   const changed = [...input.changed].sort();
   const harness = changed.filter(f => input.harness.has(f));
@@ -84,9 +176,9 @@ export function analyze(input: {
     let first: number | null = null;
     const segments = r.segments.map((s, i) => {
       const recorded = input.runtime?.get(s.key), closure = input.closures.get(s.key);
-      // A record lists loaded code only; data files the code reads (talk-plans.json through readFileSync) stay from the
-      // static closure.
-      const set = recorded ? new Set([...recorded, ...[...(closure ?? [])].filter(f => !CODE_FILE.test(f))]) : closure;
+      // A record lists loaded code only; expand it with Worker thread closures, content pack/script data files,
+      // bunfig.toml, and non-code files from the static closure so recorded-dep filtering stays sound.
+      const set = recorded ? expandRecordedSegmentDeps(recorded, closure, input.serviceClosure) : closure;
       const files = hits(s.key, set), definition = input.definitionChanged.has(s.key);
       if ((files.length || definition) && first === null) first = i;
       return { i, id: s.id, key: s.key, files, definition, downstream: first !== null && first < i, source: recorded ? 'runtime' as const : 'static' as const };
@@ -102,10 +194,6 @@ export function analyze(input: {
   });
   return { changed, harness, routes, cases, uncovered };
 }
-
-// A segment's route-table entry, as a comparable string. A change here reruns the segment even with no code change.
-export const segmentSignature = (s: { script: string; args: string[]; pass: unknown; checkSaves?: unknown; timeoutMs?: number; preset?: string }) =>
-  JSON.stringify({ script: s.script, args: s.args, pass: String(s.pass), checkSaves: s.checkSaves ? String(s.checkSaves) : null, timeoutMs: s.timeoutMs ?? null, preset: s.preset ?? null });
 
 export function routeSignatures(routes: Record<string, { name: string; segments: Parameters<typeof segmentSignature>[0][] & { id: string }[] }>, keyOf: (route: never, i: number) => string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -142,26 +230,43 @@ function entryScripts(): string[] {
     .map(f => `scripts/${f}`).filter(f => readFileSync(join(ROOT, f), 'utf8').includes('import.meta.main'));
 }
 
-// The newest successful route runs on a branch whose artifacts hold module records, one per route (searched among the
-// branch's recent workflow_dispatch runs).
-export function findModuleRuns(branch: string, routeNames: readonly string[], limit = 30): Map<string, string> {
+const PLAIN_ROUTE_TITLE_RE = /^CI route=([a-z0-9-]+) seeds=[0-9,]+ args=\s+ref=\s*$/;
+
+// The newest plain successful route runs on a branch whose artifacts hold full segment module records, one per route.
+export function findModuleRuns(
+  branch: string,
+  routeNames: readonly string[],
+  limit = 100,
+  expectedSegments?: ReadonlyMap<string, number>,
+): Map<string, string> {
   const slug = repo();
-  const runs = (JSON.parse(gh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&status=success&per_page=${limit}`])) as { workflow_runs: { id: number }[] }).workflow_runs;
+  const runs = (JSON.parse(gh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&status=success&per_page=${limit}`])) as {
+    workflow_runs: { id: number; head_sha: string; display_title: string }[];
+  }).workflow_runs;
   const found = new Map<string, string>();
   for (const r of runs) {
     if (found.size === routeNames.length) break;
-    const names = (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${r.id}/artifacts?per_page=100`])) as { artifacts: { name: string }[] }).artifacts.map(a => a.name);
-    for (const route of routeNames) {
-      if (found.has(route) || !names.some(n => n.startsWith(`route-chain-${route}-s`))) continue;
-      if (segmentModules(fetchRun(String(r.id), { route }), route).size) found.set(route, String(r.id));
-    }
+    const titleMatch = PLAIN_ROUTE_TITLE_RE.exec(r.display_title.trim());
+    if (!titleMatch) continue;
+    const route = titleMatch[1]!;
+    if (!routeNames.includes(route) || found.has(route)) continue;
+    const arts = (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${r.id}/artifacts?per_page=100`])) as { artifacts: { name: string; expired: boolean }[] }).artifacts;
+    const hasMatch = arts.some(a => {
+      if (a.expired) return false;
+      const m = parseArtifactName(a.name);
+      return m?.route === route && m.sha === r.head_sha;
+    });
+    if (!hasMatch) continue;
+    const mods = segmentModules(fetchRun(String(r.id), { route }), route);
+    const minSegs = expectedSegments?.get(route) ?? 1;
+    if (mods.size >= minSegs) found.set(route, String(r.id));
   }
   return found;
 }
 
 export async function computeImpact(base: string, head?: string, moduleRuns: ReadonlyMap<string, string> = new Map()): Promise<Impact> {
   const changed = changedFiles(base, head);
-  const [{ resolveCaseEntries, benchHarnessFiles, sdkAndPatchesFiles }, { releaseFiles }, { benchCases }] = await Promise.all([
+  const [{ resolveCaseEntries, benchHarnessFiles, entryClosureFiles, sdkAndPatchesFiles }, { releaseFiles }, { benchCases }] = await Promise.all([
     import('../scripts/measure/bench-exec'),
     import('../packages/core/src/worker-release'),
     import('../scripts/measure/aio-bench-cases'),
@@ -176,6 +281,7 @@ export async function computeImpact(base: string, head?: string, moduleRuns: Rea
   const closures = new Map<string, Set<string>>();
   for (const c of benchCases()) { const cl = closureOf(c.key, resolveCaseEntries(c)); if (cl) closures.set(c.key, cl); }
   const harness = new Set([...benchHarnessFiles(), ...sdkAndPatchesFiles()].map(rel));
+  const serviceClosure = new Set(entryClosureFiles(['packages/core/src/route-service.ts', 'packages/core/src/route-worker.ts']).map(rel));
   const { routes, segmentKey } = await headRoutes();
   // With --head, the route table is read at that revision; segments it does not have are left out. Closures and module
   // records still come from the working tree and the recorded runs.
@@ -184,7 +290,8 @@ export async function computeImpact(base: string, head?: string, moduleRuns: Rea
     .map(r => ({ name: r.name, segments: r.segments.map((s, i) => ({ id: s.id, key: segmentKey(r, i) })).filter(s => s.key in headSig) }))
     .filter(r => r.segments.length);
   const routeKeys = new Set(shapes.flatMap(r => r.segments.map(s => s.key)));
-  const defs = changed.includes('scripts/measure/route-cases.ts') ? definitionChanges(signaturesAt(base), headSig) : new Set<string>();
+  const routeTableDeps = new Set(releaseFiles(['scripts/measure/route-cases.ts'], ROOT, memo).map(rel));
+  const defs = changed.some(f => routeTableDeps.has(f)) ? definitionChanges(signaturesAt(base), headSig) : new Set<string>();
   const entries = new Map<string, Set<string>>();
   const caseEntries = new Set([...benchCases()].flatMap(c => resolveCaseEntries(c).map(rel)));
   for (const e of entryScripts()) {
@@ -199,7 +306,20 @@ export async function computeImpact(base: string, head?: string, moduleRuns: Rea
     const mods = segmentModules(fetchRun(run, { route: r.name }), r.name);
     r.segments.forEach((s, i) => { const m = mods.get(`${String(i).padStart(2, '0')}-${s.id}`); if (m) runtime.set(s.key, m); });
   }
-  return { ...analyze({ changed, routes: shapes, closures, harness, definitionChanged: defs, otherCases: [...closures.keys()].filter(k => !routeKeys.has(k)), entries, runtime }), unreadable };
+  return {
+    ...analyze({
+      changed,
+      routes: shapes,
+      closures,
+      harness,
+      definitionChanged: defs,
+      otherCases: [...closures.keys()].filter(k => !routeKeys.has(k)),
+      entries,
+      runtime,
+      serviceClosure,
+    }),
+    unreadable,
+  };
 }
 
 export function formatImpact(x: Impact): string {
@@ -349,26 +469,184 @@ export function compareRuns(baseRun: string, headRun: string, route?: string, ex
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-type RunInfo = { id: number; status: string; conclusion: string | null; display_title: string };
+type RunInfo = { id: number; status: string; conclusion: string | null; display_title: string; head_sha?: string; head_branch?: string };
 
 type ArtifactInfo = { name: string; expired: boolean };
 
 // A base run to reuse: a plain run of `route` on exactly `seeds` at commit `sha` that passed or still runs. Every PR
 // checked against one master commit compares with the same base, so one run serves them all instead of one per PR.
 // A finished run must still hold an unexpired artifact for each seed (ci.yml keeps them 7 days); a run without them
-// gives no base evidence, so a new base run is started instead.
-export function pickBaseRun(runs: readonly RunInfo[], jobsOf: (id: number) => string[], route: string, seeds: string,
-  artifactsOf: (id: number) => ArtifactInfo[]): string | undefined {
+// gives no base evidence, so a new base run is started instead. Queued runs with no jobs materialized yet still match
+// via their exact workflow title so back-to-back callers do not double-dispatch.
+export function pickBaseRun(
+  runs: readonly RunInfo[],
+  jobsOf: (id: number) => string[],
+  route: string,
+  seeds: string,
+  artifactsOf: (id: number) => ArtifactInfo[],
+  expectedSha?: string,
+): string | undefined {
   const seedNos = seeds.split(',').map(Number);
   for (const r of runs) {
     if (r.status === 'completed' && r.conclusion !== 'success') continue;
     if (r.display_title.trim() !== routeRunTitle(route, seeds).trim()) continue;
-    if (!isRouteRun(jobsOf(r.id), route, seedNos)) continue;
+    const jobs = jobsOf(r.id);
+    if (r.status !== 'queued' || jobs.length > 0) {
+      if (!isRouteRun(jobs, route, seedNos)) continue;
+    }
     if (r.status === 'completed') {
-      const held = new Set(artifactsOf(r.id).filter(a => !a.expired).map(a => parseArtifactName(a.name)).filter(m => m?.route === route).map(m => m!.seed));
+      const wantSha = expectedSha ?? r.head_sha;
+      const held = new Set(
+        artifactsOf(r.id)
+          .filter(a => !a.expired)
+          .map(a => parseArtifactName(a.name))
+          .filter(m => m?.route === route && (!wantSha || m.sha === wantSha))
+          .map(m => m!.seed),
+      );
       if (!seedNos.every(s => held.has(s))) continue;
     }
     return String(r.id);
+  }
+  return undefined;
+}
+
+export type ReusableRunMatch = {
+  id: string;
+  sha: string;
+  branch?: string;
+  mode: 'exact' | 'manifest' | 'zero-diff';
+};
+
+const TEST_FILE_RE = /\.test\.[cm]?[jt]sx?$/;
+const RUNTIME_OR_DATA_PATH_RE = /^(?:packages\/|scripts\/|knowledge\/|patches\/|vendor\/|rs-sdk\.pin$|bunfig\.toml$|package\.json$|bun\.lock$)/;
+const isPatchOrVendorPath = (f: string) =>
+  f === 'rs-sdk.pin' || f.startsWith('patches/') || f === 'vendor/rs-sdk' || f.startsWith('vendor/rs-sdk/');
+const isNonTestRuntimePath = (f: string) => RUNTIME_OR_DATA_PATH_RE.test(f) && !TEST_FILE_RE.test(f);
+
+// Content-addressed cross-commit and cross-branch run reuse: finds an existing passing or in-progress plain run of
+// `route` on `seeds` whose inputs are provably identical to `targetSha`:
+//   1. `exact`: candidate head_sha === targetSha.
+//   2. `zero-diff`: in-progress/queued run or pre-manifest completed run whose symmetric git diff against `targetSha`
+//      touches zero files in the conservative static union closure (when `allowCodeZeroDiff` is true, i.e., `targetSha`
+//      is HEAD where `conservativeClosure` was built) OR zero non-test runtime/data paths (when `allowCodeZeroDiff` is
+//      false, e.g., `baseSha` whose closure could contain an import that HEAD removed), and keeps identical vendor/patch
+//      state.
+//   3. `manifest`: completed passing run whose per-seed route-manifest.json matches `targetSha` via manifestMatches()
+//      (matching DEP_CACHE_VERSION, SAVE_FINGERPRINT_VERSION, harness/SDK/patch sets, vendor submodule gitlink, zero
+//      patch/vendor diff between candSha and targetSha, segment signatures, env, and every loaded/Worker/data file sha256
+//      at `targetSha`).
+export function pickContentAddressedRun(input: {
+  runs: readonly RunInfo[];
+  route: string;
+  seeds: string;
+  targetSha: string;
+  segmentSignatures: readonly { key: string; signature: string }[];
+  harnessFiles: readonly string[];
+  sdkPatchFiles: readonly string[];
+  conservativeClosure: ReadonlySet<string>;
+  // True only when `conservativeClosure` was computed at `targetSha` itself (HEAD). When false (e.g., `baseSha`),
+  // zero-diff only skips non-runtime diffs (docs/tools/tests) and falls through to manifest verification for code edits.
+  allowCodeZeroDiff?: boolean;
+  jobsOf: (id: number) => string[];
+  artifactsOf: (id: number) => ArtifactInfo[];
+  manifestsOf: (id: number, seedNos: readonly number[]) => Map<number, RouteManifest> | null;
+  diffBetween: (shaA: string, shaB: string) => string[] | null;
+  treeEntryAt: (sha: string, relPath: string) => string;
+  digestAt: (sha: string, relPath: string) => string;
+  prefetchAt?: (sha: string, relPaths: readonly string[]) => void;
+  env?: readonly [string, string][];
+}): ReusableRunMatch | undefined {
+  const seedNos = input.seeds.split(',').map(Number);
+  const wantTitle = routeRunTitle(input.route, input.seeds).trim();
+  const targetVendor = input.treeEntryAt(input.targetSha, 'vendor/rs-sdk');
+  const allowCodeZeroDiff = input.allowCodeZeroDiff ?? true;
+
+  const eligible = (r: RunInfo): boolean => {
+    if (r.status === 'completed' && r.conclusion !== 'success') return false;
+    if (r.display_title.trim() !== wantTitle) return false;
+    const jobs = input.jobsOf(r.id);
+    if (r.status !== 'queued' || jobs.length > 0) {
+      if (!isRouteRun(jobs, input.route, seedNos)) return false;
+    }
+    if (r.status === 'completed') {
+      const held = new Set(
+        input.artifactsOf(r.id)
+          .filter(a => !a.expired)
+          .map(a => parseArtifactName(a.name))
+          .filter(m => m?.route === input.route && (!r.head_sha || m.sha === r.head_sha))
+          .map(m => m!.seed),
+      );
+      if (!seedNos.every(s => held.has(s))) return false;
+    }
+    return true;
+  };
+
+  // Pass 1: exact targetSha match (prefers exact commit before scanning cross-commit candidates).
+  for (const r of input.runs) {
+    if (r.head_sha !== input.targetSha) continue;
+    if (eligible(r)) return { id: String(r.id), sha: r.head_sha, branch: r.head_branch, mode: 'exact' };
+  }
+
+  // Pass 2: cross-commit / cross-branch content-addressed reuse.
+  for (const r of input.runs) {
+    const candSha = r.head_sha;
+    if (!candSha || candSha === input.targetSha) continue;
+    if (!eligible(r)) continue;
+    // Submodule gitlink must match (any vendor/rs-sdk commit bump forces miss).
+    const candVendor = input.treeEntryAt(candSha, 'vendor/rs-sdk');
+    if (!targetVendor || candVendor !== targetVendor) continue;
+
+    // Symmetric diff between candSha and targetSha. Required fail-closed for both zero-diff and vendorMatched.
+    const diff = input.diffBetween(candSha, input.targetSha);
+    const touchesPatch = diff === null || diff.some(isPatchOrVendorPath);
+
+    // Fast path: symmetric diff touches zero relevant files (works for both completed and in-progress runs without
+    // downloading any artifact!).
+    if (diff !== null && !touchesPatch) {
+      const safe = allowCodeZeroDiff
+        ? diff.every(f => !input.conservativeClosure.has(f))
+        : diff.every(f => !isNonTestRuntimePath(f));
+      if (safe) {
+        return { id: String(r.id), sha: candSha, branch: r.head_branch, mode: 'zero-diff' };
+      }
+    }
+
+    // Manifest path (completed passing runs): proves input identity against the segment's exact recorded deps even
+    // when an unrelated static-closure branch changed or HEAD removed an import that candSha/baseSha still used.
+    if (r.status === 'completed' && !touchesPatch) {
+      const manifests = input.manifestsOf(r.id, seedNos);
+      if (!manifests || !seedNos.every(s => manifests.has(s))) continue;
+      // Ensure every sdkPatchFile at targetSha also existed identically at candSha (so clean-runner vendorTreeDigest matches).
+      input.prefetchAt?.(candSha, input.sdkPatchFiles);
+      input.prefetchAt?.(input.targetSha, input.sdkPatchFiles);
+      const sdkSame = input.sdkPatchFiles.every(f => input.digestAt(candSha, f) === input.digestAt(input.targetSha, f));
+      if (!sdkSame) continue;
+      if (input.prefetchAt) {
+        const toFetch = new Set<string>();
+        for (const seed of seedNos) {
+          for (const rel of Object.keys(manifests.get(seed)!.allDeps)) toFetch.add(rel);
+        }
+        input.prefetchAt(input.targetSha, [...toFetch]);
+      }
+      const allSeedsMatch = seedNos.every(seed => {
+        const m = manifests.get(seed)!;
+        return manifestMatches(m, {
+          route: input.route,
+          seed,
+          args: '',
+          sets: [],
+          env: input.env ?? [],
+          segmentSignatures: input.segmentSignatures,
+          harnessFiles: input.harnessFiles,
+          sdkPatchFiles: input.sdkPatchFiles,
+          vendorMatched: true,
+          digestOf: rel => input.digestAt(input.targetSha, rel),
+        }).ok;
+      });
+      if (allSeedsMatch) {
+        return { id: String(r.id), sha: candSha, branch: r.head_branch, mode: 'manifest' };
+      }
+    }
   }
   return undefined;
 }
@@ -379,12 +657,24 @@ export function behindRefusal(behind: number, branch: string, base: string): str
   return behind > 0 ? `rebase ${branch} onto origin/${base} first: it lacks ${behind} commit(s) of ${base}, whose changes would show as its own` : null;
 }
 
-function findBaseRun(route: string, branch: string, sha: string, seeds: string): string | undefined {
-  const slug = repo();
-  const runs = (JSON.parse(gh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&head_sha=${sha}&per_page=50`])) as { workflow_runs: RunInfo[] }).workflow_runs;
-  const jobsOf = (id: number) => (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${id}/jobs?per_page=100`])) as { jobs: { name: string }[] }).jobs.map(j => j.name);
-  const artifactsOf = (id: number) => (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${id}/artifacts?per_page=100`])) as { artifacts: ArtifactInfo[] }).artifacts;
-  return pickBaseRun(runs, jobsOf, route, seeds, artifactsOf);
+export function dirtyTreeRefusal(porcelain: string): string | null {
+  return porcelain.trim().length > 0 ? 'commit and push local tracked changes first: hosted runs test only the pushed commit' : null;
+}
+
+function buildConservativeRouteClosure(
+  routeKeys: readonly string[],
+  closures: ReadonlyMap<string, ReadonlySet<string>>,
+  harness: ReadonlySet<string>,
+  routeTableDeps: ReadonlySet<string>,
+  serviceClosure: ReadonlySet<string>,
+): Set<string> {
+  const out = new Set<string>([...harness, ...routeTableDeps, 'scripts/measure/route-chain.ts', 'bunfig.toml']);
+  for (const k of routeKeys) {
+    const cl = closures.get(k);
+    if (!cl) continue;
+    for (const f of expandRecordedSegmentDeps(cl, cl, serviceClosure)) out.add(f);
+  }
+  return out;
 }
 
 function dispatch(route: string, ref: string, seeds: string): string {
@@ -406,6 +696,7 @@ if (import.meta.main) {
     process.exit(0);
   }
   const compare = has('--compare'), run = has('--run'), json = has('--json'), allow = has('--allow-outcome');
+  const allowUnreadable = has('--allow-unreadable');
   const route = value('--route'), seedsArg = value('--seeds'), seeds = seedsArg ?? '7,8,9';
   const baseArg = value('--base'), head = value('--head');
   if (compare) {
@@ -419,8 +710,9 @@ if (import.meta.main) {
   }
   const base = baseArg ?? 'origin/master';
   const modulesRun = value('--modules-run'), noRuntime = has('--no-runtime');
-  const { ROUTES } = await import('../scripts/measure/route-cases');
+  const { ROUTES, segmentKey } = await import('../scripts/measure/route-cases');
   const routeNames = Object.keys(ROUTES);
+  const expectedSegments = new Map(Object.values(ROUTES).map(r => [r.name, r.segments.length] as const));
   let moduleRuns = new Map<string, string>();
   if (modulesRun) {
     for (const id of modulesRun.split(',')) {
@@ -428,17 +720,24 @@ if (import.meta.main) {
       for (const n of routeNames) if (seen.has(n) && !moduleRuns.has(n)) moduleRuns.set(n, id);
     }
   } else if (!noRuntime) {
-    try { moduleRuns = findModuleRuns(base.replace(/^origin\//, ''), routeNames, 15); }
+    try { moduleRuns = findModuleRuns(base.replace(/^origin\//, ''), routeNames, 100, expectedSegments); }
     catch (e) { console.error(`route-impact: no module records found (${String(e).slice(0, 160)}); the static closure is used`); }
   }
   for (const [r, id] of moduleRuns) console.error(`route-impact: ${r} uses the module records of run ${id}`);
   const impact = await computeImpact(base, head, moduleRuns);
   if (json) console.log(JSON.stringify(impact, null, 1));
   else console.log(formatImpact(impact));
+  if (impact.unreadable?.length && (!allowUnreadable || run)) {
+    console.error(`route-impact: refusing incomplete impact check (${impact.unreadable.length} unreadable closure(s))`);
+    process.exit(1);
+  }
   if (!run) process.exit(0);
+  const dirty = dirtyTreeRefusal(git(['status', '--porcelain', '--untracked-files=no']));
+  if (dirty) throw new Error(dirty);
   const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']).trim();
+  const headSha = git(['rev-parse', 'HEAD']).trim();
   const upstream = spawnSync('git', ['rev-parse', '@{u}'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
-  if (!upstream || upstream !== git(['rev-parse', 'HEAD']).trim()) throw new Error(`push ${branch} first: the hosted runs check out the pushed branch`);
+  if (!upstream || upstream !== headSha) throw new Error(`push ${branch} first: the hosted runs check out the pushed branch`);
   const baseBranch = (baseArg ?? 'master').replace(/^origin\//, '');
   const routes = impact.routes.filter(r => r.first !== null && (!route || r.name === route)).map(r => r.name);
   if (!routes.length) { console.log('no affected route to run'); process.exit(0); }
@@ -446,11 +745,98 @@ if (import.meta.main) {
   const baseSha = git(['rev-parse', `origin/${baseBranch}`]).trim();
   const refusal = behindRefusal(Number(git(['rev-list', '--count', `HEAD..${baseSha}`]).trim()), branch, baseBranch);
   if (refusal) throw new Error(refusal);
+
+  // Fetch recent workflow_dispatch runs once across ALL branches for content-addressed reuse on both base and head.
+  const slug = repo();
+  const recentRuns = (JSON.parse(gh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&per_page=100`])) as { workflow_runs: RunInfo[] }).workflow_runs;
+  const jobsCache = new Map<number, string[]>();
+  const artifactsCache = new Map<number, ArtifactInfo[]>();
+  const jobsOf = (id: number) => {
+    let v = jobsCache.get(id);
+    if (!v) {
+      v = (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${id}/jobs?per_page=100`])) as { jobs: { name: string }[] }).jobs.map(j => j.name);
+      jobsCache.set(id, v);
+    }
+    return v;
+  };
+  const artifactsOf = (id: number) => {
+    let v = artifactsCache.get(id);
+    if (!v) {
+      v = (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${id}/artifacts?per_page=100`])) as { artifacts: ArtifactInfo[] }).artifacts;
+      artifactsCache.set(id, v);
+    }
+    return v;
+  };
+  const [{ resolveCaseEntries, benchHarnessFiles, entryClosureFiles, sdkAndPatchesFiles }, { releaseFiles }, { benchCases }] = await Promise.all([
+    import('../scripts/measure/bench-exec'),
+    import('../packages/core/src/worker-release'),
+    import('../scripts/measure/aio-bench-cases'),
+  ]);
+  const rel = (p: string) => posix.normalize(p.replace(/\\/g, '/').replace(ROOT.replace(/\\/g, '/') + '/', ''));
+  const memo = new Map();
+  const closures = new Map<string, Set<string>>();
+  for (const c of benchCases()) closures.set(c.key, new Set(releaseFiles(resolveCaseEntries(c), ROOT, memo).map(rel)));
+  const harnessList = benchHarnessFiles().map(rel);
+  const headSdkPatchList = sdkAndPatchesFiles().map(rel);
+  const baseSdkPatchList = gitSdkPatchFilesAt(baseSha, ROOT);
+  const harnessSet = new Set([...harnessList, ...headSdkPatchList, ...baseSdkPatchList]);
+  const routeTableDeps = new Set(releaseFiles(['scripts/measure/route-cases.ts'], ROOT, memo).map(rel));
+  const serviceClosure = new Set(entryClosureFiles(['packages/core/src/route-service.ts', 'packages/core/src/route-worker.ts']).map(rel));
+  const baseSigMap = signaturesAt(baseSha);
+  const headSigMap = routeSignatures(ROUTES as never, segmentKey as never);
+
+  const findReusable = (routeName: string, targetSha: string, sigMap: Record<string, string>, isHead: boolean) => {
+    const r = ROUTES[routeName]!;
+    const prefix = `extra:route:${routeName}:`;
+    const segKeys = isHead
+      ? r.segments.map((_, i) => segmentKey(r, i))
+      : Object.keys(sigMap).filter(k => k.startsWith(prefix)).sort();
+    const conservativeClosure = buildConservativeRouteClosure(segKeys, closures, harnessSet, routeTableDeps, serviceClosure);
+    const segmentSignatures = segKeys.map(k => ({ key: k, signature: sigMap[k] ?? '' }));
+    const targetSdkPatches = isHead ? headSdkPatchList : baseSdkPatchList;
+    return pickContentAddressedRun({
+      runs: recentRuns,
+      route: routeName,
+      seeds,
+      targetSha,
+      segmentSignatures,
+      harnessFiles: harnessList,
+      sdkPatchFiles: targetSdkPatches,
+      conservativeClosure,
+      allowCodeZeroDiff: isHead,
+      jobsOf,
+      artifactsOf,
+      manifestsOf: (id, seedNos) => {
+        try {
+          const fetched = fetchRun(String(id), { route: routeName });
+          const m = new Map<number, RouteManifest>();
+          for (const s of fetched) if (seedNos.includes(s.seed) && s.manifest) m.set(s.seed, s.manifest);
+          return m;
+        } catch { return null; }
+      },
+      diffBetween: (a, b) => changedFilesBetween(a, b, ROOT),
+      treeEntryAt: (sha, p) => gitTreeEntry(sha, p, ROOT),
+      digestAt: (sha, p) => gitBlobDigestAt(sha, p, ROOT),
+      prefetchAt: (sha, paths) => prefetchGitBlobDigestsAt(sha, paths, ROOT),
+    });
+  };
+
   const pairs = routes.map(r => {
-    const reused = findBaseRun(r, baseBranch, baseSha, seeds);
-    return { route: r, reused: !!reused, base: reused ?? dispatch(r, baseBranch, seeds), head: dispatch(r, branch, seeds) };
+    const baseMatch = findReusable(r, baseSha, baseSigMap, false);
+    const headMatch = findReusable(r, headSha, headSigMap, true);
+    return {
+      route: r,
+      baseMatch,
+      headMatch,
+      base: baseMatch?.id ?? dispatch(r, baseBranch, seeds),
+      head: headMatch?.id ?? dispatch(r, branch, seeds),
+    };
   });
-  for (const p of pairs) console.log(`route-impact: ${p.route} base run ${p.base} (${baseBranch} ${baseSha.slice(0, 10)}${p.reused ? ', reused' : ''}), head run ${p.head} (${branch})`);
+  for (const p of pairs) {
+    const bTag = p.baseMatch ? `, reused ${p.baseMatch.mode} ${p.baseMatch.sha.slice(0, 10)}${p.baseMatch.branch ? ` on ${p.baseMatch.branch}` : ''}` : '';
+    const hTag = p.headMatch ? `, reused ${p.headMatch.mode} ${p.headMatch.sha.slice(0, 10)}` : '';
+    console.log(`route-impact: ${p.route} base run ${p.base} (${baseBranch} ${baseSha.slice(0, 10)}${bTag}), head run ${p.head} (${branch}${hTag})`);
+  }
   await waitForRuns(pairs.flatMap(p => [p.base, p.head]), ghRunWaits(repo(), gh));
   let bad = false;
   for (const p of pairs) {

@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { COSMETIC_VARPS, parsePracticeSave, saveClock, saveMetaOf, type PracticeSave } from '../packages/core/src/player-save';
+import { ROUTE_MANIFEST_FILE, type RouteManifest } from '../scripts/measure/route-manifest';
 import { repoSlug } from './hosted-route';
 
 export const ROOT = resolve(import.meta.dir, '..');
@@ -31,12 +32,17 @@ export function parseArtifactName(name: string): { route: string; seed: number; 
 
 // modules: the files the segment's worker loaded (route-chain.ts BENCH_MODULES_OUT, scripts/measure/record-modules.ts).
 export type SegmentFiles = { i: number; id: string; name: string; save: string | null; log: string | null; modules: string | null; row: Record<string, unknown> | null };
-export type SeedRun = { route: string; seed: number; sha: string; dir: string; ok: boolean; ticks: number | null; segments: SegmentFiles[] };
+export type SeedRun = { route: string; seed: number; sha: string; dir: string; ok: boolean; ticks: number | null; segments: SegmentFiles[]; manifest?: RouteManifest | null };
 
 // The seed directory of one downloaded artifact: report.json rows plus each segment's .sav and worker .log.
 export function readSeedDir(dir: string, route: string, seed: number, sha: string): SeedRun {
   const reportPath = join(dir, 'report.json');
   const report = existsSync(reportPath) ? JSON.parse(readFileSync(reportPath, 'utf8')) as { ok: boolean; ticks: number | null; rows: { i: number; id: string }[] } : null;
+  const manifestPath = join(dir, ROUTE_MANIFEST_FILE);
+  let manifest: RouteManifest | null = null;
+  if (existsSync(manifestPath)) {
+    try { manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as RouteManifest; } catch { manifest = null; }
+  }
   const rows = report?.rows ?? [];
   // <name>.bench.log is the bench output of segment <name> (route-chain.ts), not a segment of its own.
   const names = new Set(readdirSync(dir).filter(f => /^\d\d-.+\.(sav|log)$/.test(f) && !f.endsWith('.bench.log')).map(f => f.replace(/\.(sav|log)$/, '')));
@@ -49,7 +55,7 @@ export function readSeedDir(dir: string, route: string, seed: number, sha: strin
       row: (rows.find(r => r.i === i) as Record<string, unknown> | undefined) ?? null,
     };
   });
-  return { route, seed, sha, dir, ok: !!report?.ok, ticks: report?.ticks ?? null, segments };
+  return { route, seed, sha, dir, ok: !!report?.ok, ticks: report?.ticks ?? null, segments, manifest };
 }
 
 // Downloads into a staging directory and renames on success so a failed download never leaves an empty cached folder.
