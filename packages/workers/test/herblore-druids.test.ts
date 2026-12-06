@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import {
+    ARDY_NORTH_BANK,
     BLUE_DRAGON_SCALE_ID,
+    EDGEVILLE_BANK,
     LIMPWURT_ROOT_ID,
     LOCKPICK_ID,
     RED_SPIDERS_EGGS_ID,
     SNAPE_GRASS_ID,
+    SURFACE_TRAVEL_HUBS,
     VIAL_WATER_ID,
     WIZARDS_GUILD_VIALS,
     chooseDruidSite,
@@ -12,6 +15,7 @@ import {
     parseHerbloreDruidsOptions,
     planStrictHerbloreAction,
 } from '../src/bank-artisan/herblore-druids';
+import { waypointChain } from '../src/bank-artisan/herblore';
 import { BREW_XP_25X, PESTLE_AND_MORTAR, RECIPES, selectStrictBrewCandidate } from '../src/bank-artisan/herblore-recipes';
 
 describe('herblore-recipes strict extensions', () => {
@@ -113,5 +117,9 @@ describe('herblore-druids planner & site selection', () => {
             { x: 2588, z: 3090, level: 2 },
         ]);
         expect(WIZARDS_GUILD_VIALS.sink).toEqual({ id: 874, x: 2566, z: 3093, level: 0 });
+        const toEdge = waypointChain(ARDY_NORTH_BANK, EDGEVILLE_BANK, SURFACE_TRAVEL_HUBS, 150);
+        expect(toEdge && toEdge.length > 2).toBe(true);
+        const toArdy = waypointChain(EDGEVILLE_BANK, ARDY_NORTH_BANK, SURFACE_TRAVEL_HUBS, 150);
+        expect(toArdy && toArdy.length > 2).toBe(true);
     });
 });

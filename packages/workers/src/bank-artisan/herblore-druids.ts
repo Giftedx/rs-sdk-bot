@@ -11,6 +11,7 @@ import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import { runGenericCombatSession } from '../combat/melee-gather';
 import { createEdgevilleTravel } from '../combat/survivability';
 import { pickpocketProfiles, runPickpockets } from '../gather/thieving';
+import { waypointChain } from './herblore';
 import {
     BREW_XP_25X,
     GRINDABLE_SECONDARIES,
@@ -355,19 +356,40 @@ async function refreshBankStock(
     return currentStock(s);
 }
 
+export const SURFACE_TRAVEL_HUBS: readonly { x: number; z: number }[] = [
+    { x: 2616, z: 3332 }, // Ardougne North Bank
+    { x: 2679, z: 3437 }, // Seers/Hemenster road
+    { x: 2727, z: 3492 }, // Seers' Village Bank
+    { x: 2809, z: 3441 }, // Catherby Bank
+    { x: 2895, z: 3445 }, // Taverley
+    { x: 2946, z: 3368 }, // Falador West Bank
+    { x: 3094, z: 3491 }, // Edgeville Bank
+    { x: 2612, z: 3093 }, // Yanille Bank
+];
+
 async function walkToTile(s: Session, to: { x: number; z: number; level: number }, label: string, stop: () => boolean, tol = 2) {
     const p = s.sdk.getState()?.player;
     if (p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= tol) return;
     const world = await getWorld();
     const acct = accountOf(s);
+    const hubs = p && p.level === 0 && to.level === 0 && p.worldZ < 6400 && to.z < 6400
+        && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) > 150
+        ? waypointChain({ x: p.worldX, z: p.worldZ }, to, SURFACE_TRAVEL_HUBS, 150)
+        : null;
+    const legs = hubs && hubs.length > 0
+        ? hubs.map((h, i) => ({ x: h.x, z: h.z, level: 0, tol: i === hubs.length - 1 ? tol : 4 }))
+        : [{ ...to, tol }];
     const ac = new AbortController();
     const timer = setInterval(() => { if (stop()) ac.abort(); }, 200);
     try {
-        const res = await goTo(s as any, world, to, acct, { legTimeoutTicks: 160, signal: ac.signal });
-        if (!res.ok) {
-            const cur = s.sdk.getState()?.player;
-            if (!cur || cur.level !== to.level || Math.max(Math.abs(cur.worldX - to.x), Math.abs(cur.worldZ - to.z)) > Math.max(tol, 4)) {
-                throw Error(`${label} walk failed: ${res.detail ?? res.reason}`);
+        for (const leg of legs) {
+            if (stop()) break;
+            const res = await goTo(s as any, world, { x: leg.x, z: leg.z, level: leg.level }, acct, { legTimeoutTicks: 160, signal: ac.signal });
+            if (!res.ok) {
+                const cur = s.sdk.getState()?.player;
+                if (!cur || cur.level !== leg.level || Math.max(Math.abs(cur.worldX - leg.x), Math.abs(cur.worldZ - leg.z)) > Math.max(leg.tol, 5)) {
+                    throw Error(`${label} walk failed: ${res.detail ?? res.reason}`);
+                }
             }
         }
     } finally {
