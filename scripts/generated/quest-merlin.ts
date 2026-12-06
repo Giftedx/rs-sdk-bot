@@ -54,7 +54,7 @@ try {
     const tele = (label: string, comp: string, x: number, z: number) => q.teleport(label, comp, x, z);
     const pfmOn = (): boolean => !!q.st()?.prayers?.activePrayers?.[PFM];
     const setPfm = async (on: boolean): Promise<void> => {
-        if (pfmOn() === on) return;
+        if (q.prayerGuardOn() || pfmOn() === on) return;
         await q.step(`protect from melee ${on ? 'on' : 'off'}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on, 3, 3);
     };
     const levelIs = (lv: number) => () => q.lvl() === lv;

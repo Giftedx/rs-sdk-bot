@@ -1,5 +1,6 @@
 // Travel, door exits, shop purchases, gathering helpers, and handOver session management for quest sweep.
 import { accountOf, sessionDied } from '../../../core/src/bot';
+import { protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { rechargePrayerNearest } from '../../../core/src/altar';
 import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { TINDERBOX } from '../../../core/src/gather';
@@ -1040,6 +1041,17 @@ async function prayPastRefusal(s: Session, world: World, refused: Walked, signal
     const prayers = s.sdk.getState()?.prayers;
     if (!leg || (acct.baseSkills?.prayer ?? acct.skills.prayer ?? 1) < PROTECT_MELEE.level || (prayers?.prayerPoints ?? 0) < 1) return false;
     const on = () => s.sdk.getState()?.prayers?.activePrayers?.[PROTECT_MELEE.index] === true;
+    if (process.env.PRAYER_GUARD !== '0') {
+        const scope = protectSessionPrayer(s.sdk, PROTECT_MELEE.index);
+        try {
+            if (!(await waitUntil(s, on, { timeoutTicks: 4 }))) return false;
+            const r = await goTo(s, world, leg, accountOf(s), { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal });
+            console.log(`QUEST_SWEEP_PRAYED_LEG ${JSON.stringify({ to: leg, ok: r.ok, points: s.sdk.getState()?.prayers?.prayerPoints ?? 0, ...(r.ok ? {} : { detail: r.detail }) })}`);
+            return r.ok;
+        } finally {
+            scope.release();
+        }
+    }
     const protect = async (want: boolean): Promise<boolean> => {
         if (on() === want) return true;
         await s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE.index, reason: 'quest sweep walk protection' });

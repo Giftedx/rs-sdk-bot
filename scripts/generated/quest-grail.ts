@@ -56,10 +56,11 @@ try {
     // Protect from Melee 14, Ultimate Strength 10, Incredible Reflexes 11 (skill_prayer/configs/prayers.dbrow order).
     const prayOn = (i: number): boolean => !!q.st()?.prayers?.activePrayers?.[i];
     const setPrayer = async (i: number, on: boolean): Promise<void> => {
-        if (prayOn(i) === on) return;
+        if (q.prayerGuardOn() || prayOn(i) === on) return;
         await q.step(`prayer ${i} ${on ? 'on' : 'off'}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' }), () => prayOn(i) === on, 3, 3);
     };
     const setPfm = async (on: boolean): Promise<void> => {
+        if (q.prayerGuardOn()) return;
         for (const i of [PFM, 10, 11]) if (prayOn(i) !== on) await q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
         await q.waitUntil(() => [PFM, 10, 11].every(i => prayOn(i) === on), 3);
         for (const i of [PFM, 10, 11]) await setPrayer(i, on);
@@ -206,19 +207,24 @@ try {
         // scimitar's max hit with Ultimate Strength is 20), so it is worn when the Titan dies (defeat_titan).
         if (q.has(ITEM.scimitar)) await wield(ITEM.scimitar);
         await setPfm(true);
+        const titanPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
         const titan = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.id === NPC.titan);
         const beaten = () => q.msgCount(/defeated the black knight titan/i) > 0;
-        await q.walk('to titan', [{ x: TITAN.x + 2, z: TITAN.z, tol: 1 }]);
-        for (let t = 0; t < 300 && !beaten(); t++) {
-            await q.guard('titan');
-            const n = titan();
-            if (n && typeof n.hp === 'number' && n.hp <= 20 && !worn(ITEM.excalibur)) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.excalibur)!, optionIndex: 2, reason: 'SDK' });
-            if (q.dialogOpen()) await q.s.sdk.sendClickDialog(0);
-            else if (n && t % 4 === 0 && q.pos()?.combat?.targetIndex !== n.index) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
-            if (process.env.HG_DEBUG && t % 5 === 0) console.log(`TITAN t=${t} hp=${n?.hp} d=${n?.distance} tgt=${q.pos()?.combat?.targetIndex} exc=${worn(ITEM.excalibur)} anim=${q.pos()?.animId ?? ''} me=${q.pos()?.worldX},${q.pos()?.worldZ} pray=${[PFM, 10, 11].map(prayOn).join('/')}`);
-            await q.waitTicks(1);
+        try {
+            await q.walk('to titan', [{ x: TITAN.x + 2, z: TITAN.z, tol: 1 }]);
+            for (let t = 0; t < 300 && !beaten(); t++) {
+                await q.guard('titan');
+                const n = titan();
+                if (n && typeof n.hp === 'number' && n.hp <= 20 && !worn(ITEM.excalibur)) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.excalibur)!, optionIndex: 2, reason: 'SDK' });
+                if (q.dialogOpen()) await q.s.sdk.sendClickDialog(0);
+                else if (n && t % 4 === 0 && q.pos()?.combat?.targetIndex !== n.index) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+                if (process.env.HG_DEBUG && t % 5 === 0) console.log(`TITAN t=${t} hp=${n?.hp} d=${n?.distance} tgt=${q.pos()?.combat?.targetIndex} exc=${worn(ITEM.excalibur)} anim=${q.pos()?.animId ?? ''} me=${q.pos()?.worldX},${q.pos()?.worldZ} pray=${[PFM, 10, 11].map(prayOn).join('/')}`);
+                await q.waitTicks(1);
+            }
+            if (!beaten()) await q.fail('titan');
+        } finally {
+            titanPfm?.release();
         }
-        if (!beaten()) await q.fail('titan');
         if (!worn(ITEM.excalibur)) await wield(ITEM.excalibur);
         q.milestone('6titan');
         await setPfm(false);

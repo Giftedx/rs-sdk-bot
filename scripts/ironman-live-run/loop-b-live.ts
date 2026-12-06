@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { componentId } from '../../packages/core/src/logout';
+import { hasSessionPrayerGuard, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
 import { waitTicks } from '../../packages/core/src/ticks';
 import type { QuestCtx } from '../ironman-live-test/audit-helpers';
@@ -559,7 +560,9 @@ export async function run(ctx: RunnerContext): Promise<void> {
         // Part B1: Ogre Enclave Blue Dragons -> Ranged 99 + Prayer bones + Blue D'hide
         // ==================================================================
         if ((q.pos()?.worldZ ?? 0) > 9000) {
+            const useGuard = hasSessionPrayerGuard(q.s?.sdk);
             const setStartPrayer = async (idx: number, on: boolean) => {
+                if (useGuard) return;
                 const pts = q.st()?.prayers?.prayerPoints ?? 0;
                 const active = !!q.st()?.prayers?.activePrayers?.[idx];
                 if (active !== on && (!on || pts > 0)) {
@@ -571,22 +574,27 @@ export async function run(ctx: RunnerContext): Promise<void> {
                 if (q.has(ID.dfs)) await helpers.equipById(q, ID.dfs).catch(() => {});
                 if ((q.pos()?.worldZ ?? 9999) > 9421) await setStartPrayer(14, true);
                 if (q.hp() < 39) {
-                    if ((q.pos()?.worldZ ?? 0) > 9426) {
-                        await q.walk('enclave safe south tunnel', [
-                            { x: 2583, z: 9437, tol: 2 },
-                            { x: 2582, z: 9426, tol: 2 },
-                        ]);
-                    }
-                    // Walk straight into the mob-free south entrance tunnel (2588, 9416) bypassing WALK_DANGER
-                    for (let attempt = 0; attempt < 8 && (q.pos()?.worldZ ?? 9999) > 9419; attempt++) {
-                        await clearModals(q);
-                        const curX = q.pos()?.worldX ?? 2581;
-                        if (attempt >= 2 && curX < 2584) {
-                            await q.s.direct({ type: 'walkTo', x: 2586, z: 9422, running: true, reason: 'SDK enclave tunnel mid' });
-                            await q.waitUntil(() => (q.pos()?.worldX ?? 0) >= 2584, 5);
+                    const tunnelPfm = useGuard && (q.pos()?.worldZ ?? 9999) > 9421 ? protectSessionPrayer(q.s.sdk, 14) : null;
+                    try {
+                        if ((q.pos()?.worldZ ?? 0) > 9426) {
+                            await q.walk('enclave safe south tunnel', [
+                                { x: 2583, z: 9437, tol: 2 },
+                                { x: 2582, z: 9426, tol: 2 },
+                            ]);
                         }
-                        await q.s.direct({ type: 'walkTo', x: 2588, z: 9416, running: true, reason: 'SDK enclave safe tunnel' });
-                        await q.waitUntil(() => (q.pos()?.worldZ ?? 9999) <= 9419, 6);
+                        // Walk straight into the mob-free south entrance tunnel (2588, 9416) bypassing WALK_DANGER
+                        for (let attempt = 0; attempt < 8 && (q.pos()?.worldZ ?? 9999) > 9419; attempt++) {
+                            await clearModals(q);
+                            const curX = q.pos()?.worldX ?? 2581;
+                            if (attempt >= 2 && curX < 2584) {
+                                await q.s.direct({ type: 'walkTo', x: 2586, z: 9422, running: true, reason: 'SDK enclave tunnel mid' });
+                                await q.waitUntil(() => (q.pos()?.worldX ?? 0) >= 2584, 5);
+                            }
+                            await q.s.direct({ type: 'walkTo', x: 2588, z: 9416, running: true, reason: 'SDK enclave safe tunnel' });
+                            await q.waitUntil(() => (q.pos()?.worldZ ?? 9999) <= 9419, 6);
+                        }
+                    } finally {
+                        tunnelPfm?.release();
                     }
                     await setStartPrayer(14, false);
                     if ((q.st()?.prayers?.prayerPoints ?? 0) > 12) await setStartPrayer(7, true);
@@ -603,8 +611,9 @@ export async function run(ctx: RunnerContext): Promise<void> {
                 q.planLowHp(false);
                 if (q.has(ID.dfs)) await helpers.equipById(q, ID.dfs).catch(() => {});
                 await setStartPrayer(14, true);
+                const exitPfm = useGuard ? protectSessionPrayer(q.s.sdk, 14) : null;
                 let lastStartExitToggle = -10;
-                const offStartExit = q.s.onTick(() => {
+                const offStartExit = useGuard ? () => {} : q.s.onTick(() => {
                     const stW = q.st();
                     const pts = stW?.prayers?.prayerPoints ?? 0;
                     const pOn = !!stW?.prayers?.activePrayers?.[14];
@@ -627,6 +636,7 @@ export async function run(ctx: RunnerContext): Promise<void> {
                         await q.waitUntil(() => (q.pos()?.worldZ ?? 9999) < 4000, 15);
                     }
                 } finally {
+                    exitPfm?.release();
                     offStartExit();
                 }
                 await setStartPrayer(14, false);
@@ -885,6 +895,7 @@ export async function run(ctx: RunnerContext): Promise<void> {
             const SAFESPOT = { x: 2587, z: 9447 };
             const dragonFlicker = createPrayerFlicker(14);
             const setPfmSolid = async (on: boolean) => {
+                if (hasSessionPrayerGuard(q.s?.sdk)) { dragonFlicker.reset(); return; }
                 const pts = q.st()?.prayers?.prayerPoints ?? 0;
                 const pOn = !!q.st()?.prayers?.activePrayers?.[14];
                 if (on && pts > 0 && !pOn) {
@@ -898,6 +909,15 @@ export async function run(ctx: RunnerContext): Promise<void> {
             };
             const withDragonProtection = async (fn: () => Promise<void>) => {
                 if (hasDfs && q.has(ID.dfs)) await helpers.equipById(q, ID.dfs).catch(() => {});
+                if (hasSessionPrayerGuard(q.s?.sdk)) {
+                    const guardProtect = protectSessionPrayer(q.s.sdk, 14);
+                    try {
+                        await fn();
+                    } finally {
+                        guardProtect.release();
+                    }
+                    return;
+                }
                 await setPfmSolid(true);
                 let lastToggleTick = -10;
                 const offWatch = q.s.onTick(() => {
@@ -939,7 +959,7 @@ export async function run(ctx: RunnerContext): Promise<void> {
                         recenter: { x: 2582, z: 9444, radius: 6 },
                         maxLootDist: 14,
                         prayerIndex: 14,
-                        prayerMode: 'solid',
+                        prayerMode: 'flick',
                         maxTicks: 2400,
                     });
                     const bGain = q.cnt(ID.dragonBones) - bones0;

@@ -1044,8 +1044,14 @@ export function behindRefusal(behind: number, branch: string, base: string): str
   return behind > 0 ? `rebase ${branch} onto origin/${base} first: it lacks ${behind} commit(s) of ${base}, whose changes would show as its own` : null;
 }
 
+export const DIRTY_TREE_STATUS_ARGS = ['status', '--porcelain', '--untracked-files=no', '--ignore-submodules=dirty'] as const;
+
 export function dirtyTreeRefusal(porcelain: string): string | null {
-  return porcelain.trim().length > 0 ? 'commit and push local tracked changes first: hosted runs test only the pushed commit' : null;
+  // Lowercase ` m` marks dirty submodule working-tree content with an unchanged submodule commit (`worktree-setup.ts`).
+  const tracked = porcelain
+    .split(/\r?\n/)
+    .filter(line => line.trim().length > 0 && !/^ m /.test(line));
+  return tracked.length > 0 ? 'commit and push local tracked changes first: hosted runs test only the pushed commit' : null;
 }
 
 function buildConservativeRouteClosure(
@@ -1223,7 +1229,7 @@ if (import.meta.main) {
     process.exit(1);
   }
   if (!run) process.exit(0);
-  const dirty = dirtyTreeRefusal(git(['status', '--porcelain', '--untracked-files=no']));
+  const dirty = dirtyTreeRefusal(git([...DIRTY_TREE_STATUS_ARGS]));
   if (dirty) throw new Error(dirty);
   const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']).trim();
   const headSha = git(['rev-parse', 'HEAD']).trim();

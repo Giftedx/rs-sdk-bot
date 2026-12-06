@@ -79,13 +79,14 @@ try {
     };
     // The jail's front door (loc_1536 at 3128,3246, north wall): opened by tile before a talk inside.
     const jailDoor = () => q.openDoor('jail door', 3128, 3246);
-    // Inside the jail an account below combat 53 (twice the guards' 26) prays Protect from Melee (prayer 14, Prayer 43,
-    // skill_prayer/configs/prayers.dbrow): a strict account at combat 13 had the Keli talk cut by guard hits down to its
-    // hitpoint floor (hosted run 47439578264, seed 8).
+    // Jail guard (917) is huntmode=aggressive_melee (draynor.npc:182), so it attacks every player regardless of combat
+    // level and every melee hit closes an open dialog (npc_combat_melee.rs2:36 if_close). Shut the jail door and clear
+    // inside guards at any combat level, using Protect from Melee whenever Prayer >= 43.
     const PROTECT_MELEE = 14;
     const protectMelee = async (on: boolean): Promise<void> => {
+        if (q.prayerGuardOn()) return;
         const p = q.st()?.prayers;
-        if (on && ((q.st()?.player?.combatLevel ?? 99) > 52 || (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < 43 || (p?.prayerPoints ?? 0) <= 0)) return;
+        if (on && ((q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < 43 || (p?.prayerPoints ?? 0) <= 0)) return;
         if (!!p?.activePrayers?.[PROTECT_MELEE] !== on) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE, reason: 'SDK' });
     };
     // Every NPC melee hit closes the player's dialog before Protect from Melee blocks its damage (npc_combat_melee.rs2:36
@@ -100,7 +101,7 @@ try {
     // door shuts only with every NPC the visit needs inside, and opens again for one left outside.
     const allInside = (need: readonly RegExp[]) => need.every(re => { const n: any = q.npc(re); return !n || inJail(n.x, n.z); });
     const jailDoorOpen = () => q.findLoc((l: any) => Math.abs(l.x - 3128) <= 1 && Math.abs(l.z - 3246) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /^close$/i.test(o.text)));
-    const hunted = () => (q.st()?.player?.combatLevel ?? 99) <= 52;
+    const hunted = () => true;
     // A guard that does not follow the account out (two leads) is shut in with it and fought under Protect from Melee:
     // blocked hits do no damage, and the sweep brings 15 Fire Strikes (QUEST_CASTS). A guard stayed inside through ten
     // leads and Protect from Melee ran dry at hosted run 47444408352, seed 7.

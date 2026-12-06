@@ -342,7 +342,7 @@ try {
     // 6. Goblin cave by the Fishing Guild sets 4; the crate frees the child and his talk sets 5 (mcannon_crate.rs2:3-21).
     const inCave = () => (pos()?.worldZ ?? 0) > 9000;
     const setCavePfm = async (on: boolean): Promise<void> => {
-        if (!opts.protectCaveMelee) return;
+        if (!opts.protectCaveMelee || process.env.PRAYER_GUARD !== '0') return;
         const p = () => !!st()?.prayers?.activePrayers?.[PROTECT_FROM_MELEE];
         const pts = () => st()?.prayers?.prayerPoints ?? 0;
         if (on && pts() <= 0) return;

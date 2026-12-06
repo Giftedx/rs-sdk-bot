@@ -327,7 +327,7 @@ try {
     const hitFrom = new Set<string>();   // tile>spot pairs that hit in this fight
     const bad = new Set<string>();   // tile>spot pairs that did not hit (a dry cast or a failed walk)
     let prayT = -99;
-    const offPray = q.s.onTick(() => {
+    const offPray = q.prayerGuardOn() ? () => {} : q.s.onTick(() => {
         if (q.T() - prayT < 4 || (q.st()?.prayers?.prayerPoints ?? 0) <= 0 || q.st()?.prayers?.activePrayers?.[PFMISS] || sq() !== '43_69' || x() >= 2799) return;
         prayT = q.T();
         void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMISS, reason: 'SDK' });
@@ -347,12 +347,14 @@ try {
         if (x() < 2790 && z() >= 4462) await via([[2780, 4461], [2781, 4461], [2781, 4457]]);
         else if (x() < 2790 && z() >= 4459) await via([[2781, 4461], [2781, 4457]]);
     };
-    for (let round = 0; round < 6 && !q.has(ITEM.rewardKey); round++) {
-        seenT = q.T(); zeroT = -1;
-        let stuckGhost = false;
-        for (let i = 0; i < 900 && !killed(); i++) {
-            await q.guard('boss');
-            const me = q.pos()!;
+    const ghostPfm = q.prayerGuardOn() ? q.protectPrayer(PFMISS) : null;
+    try {
+        for (let round = 0; round < 6 && !q.has(ITEM.rewardKey); round++) {
+            seenT = q.T(); zeroT = -1;
+            let stuckGhost = false;
+            for (let i = 0; i < 900 && !killed(); i++) {
+                await q.guard('boss');
+                const me = q.pos()!;
             const mx = me.worldX, mz = me.worldZ;
             // The kill page can close before it is read: no ghost in view for 20 ticks after a hit ends the fight
             // too (the reward key step then proves it).
@@ -460,6 +462,9 @@ try {
         await q.waitUntil(() => q.has(ITEM.rewardKey) || !!boss(), 15);
         await shut();
         await q.waitUntil(() => q.has(ITEM.rewardKey) || !!boss(), 10);
+        }
+    } finally {
+        ghostPfm?.release();
     }
     if (!q.has(ITEM.rewardKey)) await q.fail('reward key');
     for (const id of removedArmor) {

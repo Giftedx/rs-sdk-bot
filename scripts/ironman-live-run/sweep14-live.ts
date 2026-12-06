@@ -5,7 +5,7 @@ import { selectQuestFood } from '../../scripts/quest-sustain';
 import { runQuestMM } from '../../scripts/generated/quest-mm';
 import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
 import { componentId } from '../../packages/core/src/logout';
-import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
+import { hasSessionPrayerGuard, holdSessionPrayer, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { waitTicks } from '../../packages/core/src/ticks';
 import type { RunnerContext } from '../ironman-live-test/runner';
 import {
@@ -2485,13 +2485,14 @@ export async function run(ctx: RunnerContext): Promise<void> {
                 const hasDemonMelee = () => [ID.dragonLong, ID.excalibur].some(
                     id => q.has(id) || (q.st()?.equipment ?? []).some((e: any) => e?.id === id),
                 );
-                const releaseDemonHold = holdSessionPrayer(q.s.sdk);
-                const demonFlicker = createPrayerFlicker(PFMAGIC);
+                const useGuard = hasSessionPrayerGuard(q.s?.sdk);
+                const releaseDemonHold = useGuard ? protectSessionPrayer(q.s.sdk, PFMAGIC) : holdSessionPrayer(q.s.sdk);
+                const demonFlicker = useGuard ? null : createPrayerFlicker(PFMAGIC);
                 let seenDead = 0;
                 try {
                     await q.converse([], () => {
-                        if (!prayOn(PFMAGIC) && ptsNow() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
-                        return !!demonAlive() && prayOn(PFMAGIC);
+                        if (!useGuard && !prayOn(PFMAGIC) && ptsNow() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
+                        return !!demonAlive() && (useGuard || prayOn(PFMAGIC));
                     }, 80);
                     let lastStep = -99;
                     let lastDemonAtk = -99;
@@ -2504,7 +2505,7 @@ export async function run(ctx: RunnerContext): Promise<void> {
                             if (pot) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(pot)!, optionIndex: 1, reason: 'SDK' });
                         }
                         const n = demonAlive();
-                        await demonFlicker.tick(q, !!n && ptsNow() > 0);
+                        if (demonFlicker) await demonFlicker.tick(q, !!n && ptsNow() > 0);
                         if (!n) {
                             if (++seenDead >= 3) break;
                             await waitTicks(q.s, 1);
@@ -2558,7 +2559,7 @@ export async function run(ctx: RunnerContext): Promise<void> {
                         if (act === 'ranged' || act === 'melee') lastDemonAtk = q.T();
                         await waitTicks(q.s, 1);
                     }
-                    await demonFlicker.tick(q, false);
+                    if (demonFlicker) await demonFlicker.tick(q, false);
                 } finally {
                     releaseDemonHold.release();
                 }

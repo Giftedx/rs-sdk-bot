@@ -64,6 +64,7 @@ try {
         await q.step(`wield ${id}`, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: opi, reason: 'SDK' }), () => worn(id), 4, 3);
     };
     const pfm = async (on: boolean) => {
+        if (q.prayerGuardOn()) return;
         const p: any = q.st()?.prayers;
         if (!!p?.activePrayers?.[PFM] === on || (on && (p?.prayerPoints ?? 0) <= 0)) return;
         await q.step(`pfm ${on}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => !!(q.st() as any)?.prayers?.activePrayers?.[PFM] === on, 3, 3);

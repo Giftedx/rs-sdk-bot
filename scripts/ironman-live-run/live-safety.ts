@@ -22,7 +22,7 @@ import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end
 import { getWorld, settle } from '../../packages/core/src/bot';
 import { hpFloorOf, startHpFloor, type HpFloor, type HpFloorConfig, type HpFloorSession } from '../../packages/core/src/hp-floor';
 import { componentId } from '../../packages/core/src/logout';
-import { protectByStyle } from '../../packages/core/src/prayer-guard';
+import { hasSessionPrayerGuard, protectByStyle, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import { npcAttackStyles, type AttackStyle } from '../../packages/knowledge/src/npc-attack-styles';
@@ -303,7 +303,7 @@ export async function safeEscapeCombat(s: Session | null | undefined, opts: Safe
         if (pts > 0) {
             const selfSlot = (s as any).client?.selfSlot;
             const desiredPrayer = chooseEmergencyProtectionPrayer(st, selfSlot);
-            if (desiredPrayer !== null) {
+            if (desiredPrayer !== null && !hasSessionPrayerGuard(s.sdk)) {
                 await s.direct({ type: 'togglePrayer', prayerIndex: desiredPrayer, reason: 'SDK safeEscapeCombat protect' }).catch(() => {});
             }
         }
@@ -849,7 +849,7 @@ export async function combatCastOrMelee(
         }
     }
 
-    if (opts.prayerIndex !== undefined) {
+    if (opts.prayerIndex !== undefined && !hasSessionPrayerGuard(q.s?.sdk)) {
         const pts = st?.prayers?.prayerPoints ?? 0;
         const active = !!st?.prayers?.activePrayers?.[opts.prayerIndex];
         if (!active && pts > 0) {
@@ -1271,10 +1271,13 @@ export async function fastKillAndLoot(q: any, opts: FastKillAndLootOptions): Pro
     const deadline = tickNow() + (opts.maxTicks ?? 3000);
     const drainDeadline = deadline + 30;
     const prayerMode = opts.prayerMode ?? 'flick';
-    const flicker = opts.prayerIndex !== undefined && prayerMode === 'flick'
+    const guardProtect = opts.prayerIndex !== undefined && hasSessionPrayerGuard(q.s?.sdk)
+        ? protectSessionPrayer(q.s.sdk, opts.prayerIndex)
+        : null;
+    const flicker = !guardProtect && opts.prayerIndex !== undefined && prayerMode === 'flick'
         ? createPrayerFlicker(opts.prayerIndex)
         : null;
-    const solidPrayerIndex = opts.prayerIndex !== undefined && prayerMode === 'solid'
+    const solidPrayerIndex = !guardProtect && opts.prayerIndex !== undefined && prayerMode === 'solid'
         ? opts.prayerIndex
         : undefined;
     const off = typeof q.s?.onTick === 'function'
@@ -1638,6 +1641,7 @@ export async function fastKillAndLoot(q: any, opts: FastKillAndLootOptions): Pro
             await waitTicks(q.s, 1);
         }
     } finally {
+        guardProtect?.release();
         if (flicker) {
             await flicker.tick(q, false).catch(() => {});
         } else if (solidPrayerIndex !== undefined) {
@@ -3011,7 +3015,7 @@ export async function checkAndCurePoison(q: any): Promise<boolean> {
 }
 
 async function setPfMagicLive(q: any, wantOn: boolean): Promise<void> {
-    if (getSkillLevelLive(q, 'Prayer') < 37) return;
+    if (hasSessionPrayerGuard(q?.s?.sdk) || getSkillLevelLive(q, 'Prayer') < 37) return;
     const curSt = q?.st?.() ?? q?.s?.sdk?.getState?.();
     const pts = curSt?.prayers?.prayerPoints ?? 0;
     const active = !!curSt?.prayers?.activePrayers?.[PROTECT_MAGIC];
@@ -3111,6 +3115,9 @@ export async function exitMageBankIfInside(q: any, preferredSlashWeaponId?: numb
     const hasKnife = !!(q?.has?.(KNIFE) || invRows.some((r: any) => r?.id === KNIFE));
     const slashWeaponId = preferredSlashWeaponId ?? wornSharp ?? invSharp ?? (hasKnife ? KNIFE : undefined);
 
+    const pfMagicGuard = hasSessionPrayerGuard(q?.s?.sdk) && getSkillLevelLive(q, 'Prayer') >= 37
+        ? protectSessionPrayer(q.s.sdk, PROTECT_MAGIC)
+        : null;
     await setPfMagicLive(q, true);
     try {
         const curSurface = getPos();
@@ -3142,6 +3149,7 @@ export async function exitMageBankIfInside(q: any, preferredSlashWeaponId?: numb
             }
         }
     } finally {
+        pfMagicGuard?.release();
         await setPfMagicLive(q, false).catch(() => {});
     }
     return true;

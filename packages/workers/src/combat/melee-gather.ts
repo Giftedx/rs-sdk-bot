@@ -2856,7 +2856,7 @@ export async function runGenericCombatSession(
             style: 'melee',
             mode: '4t',
             includeDefence: !!targetConf.prayer,
-            holdExternalGuard: true,
+            holdExternalGuard: !!targetConf.prayer,
             tracker: swingTracker,
             paused: () => !!potions,
         });
@@ -3348,7 +3348,7 @@ export async function runMeleeGatherCli(
             style: 'melee',
             mode: '4t',
             includeDefence: !!targetConf.prayer,
-            holdExternalGuard: true,
+            holdExternalGuard: !!targetConf.prayer,
             tracker: swingTracker,
             paused: () => !!potions,
         });

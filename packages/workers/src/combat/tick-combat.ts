@@ -541,7 +541,7 @@ export function createPvmPrayerFlicker(
         paused?: () => boolean;
     } = {},
 ): PvmPrayerFlicker {
-    const interval = opts.mode === '1t' ? 1 : 4;
+    const interval = opts.mode === '1t' ? 1 : (process.env.SIM_LOCKSTEP === '1' ? 4 : 3);
     const owned = new Set<number>();
     let lastFlickTick = -Infinity;
     let flicks = 0;

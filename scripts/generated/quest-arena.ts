@@ -53,6 +53,7 @@ try {
     const points = (): number => prayers()?.prayerPoints ?? 0;
     let potions = 0, casts = 0, blows = 0;
     const setPfm = async (on: boolean): Promise<void> => {
+        if (q.prayerGuardOn()) return;
         if (on && points() <= 0) await keepPrayer();
         if (pfmOn() === on || (on && points() <= 0)) return;
         await q.step(`protect from melee ${on ? 'on' : 'off'}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on, 3, 3);
@@ -290,7 +291,7 @@ try {
     // 10-11. Hengrad calls the guard; the scorpion, then Bouncer.
     if (FROM < 12) {
         // Off on the same tick as Hengrad's talk (guard's page is closed above so player.protect is clear).
-        if (pfmOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
+        if (!q.prayerGuardOn() && pfmOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
         if (inCells()) {
             await q.talk('hengrad', /^hengrad$/i, [], () => inArena(), HENGRAD, 80, true);
             await q.waitUntil(() => q.dialogOpen() || !!target(/^khazard scorpion$/i), 15);
@@ -334,7 +335,7 @@ try {
         await doorThrough('north door out', DOOR_N, () => (q.pos()?.worldZ ?? 0) > DOOR_N.z);
     }
     await q.walk('to servil', [{ x: SERVIL.x, z: SERVIL.z - 2, tol: 3 }]);
-    if (pfmOn()) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
+    if (!q.prayerGuardOn() && pfmOn()) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
     await q.talk('servil 2', /^lady servil$/i, [], () => questDone, SERVIL, 60);
     await q.waitUntil(() => questDone, 10);
     q.milestone('complete');

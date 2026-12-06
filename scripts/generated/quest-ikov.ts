@@ -76,6 +76,7 @@ try {
         if (q.cnt(id) <= n0) { console.log(`WARN ground ${JSON.stringify((q.st()?.groundItems ?? []).filter((g: any) => q.cheb(g.x, g.z) <= 15).map((g: any) => [g.id, g.x, g.z]))}`); await q.fail(`pickup ${label}`); }
     };
     const prayer = async (on: boolean) => {
+        if (q.prayerGuardOn()) return;
         const p: any = q.st()?.prayers;
         if (!!p?.activePrayers?.[PROTECT_MAGIC] === on) return;
         const points = p?.prayerPoints ?? 0;
@@ -272,24 +273,29 @@ try {
         await q.waitUntil(() => z() <= 9868, 12);
         await q.waitTicks(2);
         await prayer(true);
+        const fwMagic = q.prayerGuardOn() ? q.protectPrayer(PROTECT_MAGIC) : null;
         const fw = () => q.npc(/fire warrior/i);
-        for (let k = 0; k < 80 && fw(); k++) {
-            await q.guard('fire warrior');
-            if (wornCount(ITEM.arrow) < 2 || !worn(ITEM.arrow)) {
-                for (let j = 0; j < 4 && ground(ITEM.arrow); j++) { const g = ground(ITEM.arrow); await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: ITEM.arrow, reason: 'SDK' }); await q.waitTicks(3); }
-                if (q.has(ITEM.arrow)) await wear(ITEM.arrow);
-                if (!worn(ITEM.arrow)) await q.fail('out of ice arrows');
+        try {
+            for (let k = 0; k < 80 && fw(); k++) {
+                await q.guard('fire warrior');
+                if (wornCount(ITEM.arrow) < 2 || !worn(ITEM.arrow)) {
+                    for (let j = 0; j < 4 && ground(ITEM.arrow); j++) { const g = ground(ITEM.arrow); await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: ITEM.arrow, reason: 'SDK' }); await q.waitTicks(3); }
+                    if (q.has(ITEM.arrow)) await wear(ITEM.arrow);
+                    if (!worn(ITEM.arrow)) await q.fail('out of ice arrows');
+                }
+                const n = fw();
+                if (!n) break;
+                const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
+                if (!engaged) {
+                    if (n.distance > 7) await walkPath(await sessionWalker(q.s as any), [{ x: n.x, z: n.z, tol: 6 }], { maxTicks: 15 });
+                    await q.attack(fw() ?? n);
+                }
+                await q.waitUntil(() => !fw(), 6);
             }
-            const n = fw();
-            if (!n) break;
-            const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
-            if (!engaged) {
-                if (n.distance > 7) await walkPath(await sessionWalker(q.s as any), [{ x: n.x, z: n.z, tol: 6 }], { maxTicks: 15 });
-                await q.attack(fw() ?? n);
-            }
-            await q.waitUntil(() => !fw(), 6);
+            if (fw()) await q.fail('fire warrior alive');
+        } finally {
+            fwMagic?.release();
         }
-        if (fw()) await q.fail('fire warrior alive');
         await prayer(false);
         q.milestone(40);
         await q.waitTicks(2);

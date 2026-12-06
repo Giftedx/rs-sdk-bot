@@ -2,6 +2,7 @@
 // walkPath first (it opens doors; SDK collision treats doors as open), clicks sent again when the server drops them
 // inside a p_delay, one dialog page per tick, MILESTONE / WARN lines, and death detection.
 import { openBot, finish, getWorld, accountOf } from '../../packages/core/src/bot';
+import { holdSessionPrayer, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { startQuestSustain, selectQuestFood, questFoodDefinitions, defaultEatAt } from '../quest-sustain';
@@ -1223,9 +1224,15 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         if (name === undefined) throw Error(`Invalid ${env} stage index: ${at}`);
         return name;
     };
+    const prayerGuardOn = (): boolean => process.env.PRAYER_GUARD !== '0';
+    const protectPrayer = (prayerIndex: number): { release(): void } =>
+        prayerGuardOn() ? protectSessionPrayer(s.sdk, prayerIndex) : { release() {} };
+    const holdPrayer = (): { release(): void } =>
+        prayerGuardOn() ? holdSessionPrayer(s.sdk) : { release() {} };
     return {
         stageFrom, stageName,
         s, st, pos, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
+        prayerGuardOn, protectPrayer, holdPrayer,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, attack, useOnLoc, useOnNpc, useOnItem,
         step, converse, planFor, walk, travel, talk, climb, teleport, canCast, openDoor, shutAt, dash, wieldBow, attackNpc, fireBlow, fightReady,
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },

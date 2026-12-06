@@ -397,7 +397,7 @@ try {
             const hit = (st()?.combatEvents ?? []).some((e: any) => e.tick >= s.tick() - 1 && e.type === 'damage_taken');
             if (inDangerZone && (near || hit)) lastThreat = s.tick();
             const wantPfm = inDangerZone && s.tick() - lastThreat <= 4;
-            if (pfmOn !== wantPfm && (!wantPfm || prayPts > 0) && s.tick() - lastPfmToggle >= 2) {
+            if (process.env.PRAYER_GUARD === '0' && pfmOn !== wantPfm && (!wantPfm || prayPts > 0) && s.tick() - lastPfmToggle >= 2) {
                 lastPfmToggle = s.tick();
                 void s.direct({ type: 'togglePrayer', prayerIndex: 14, reason: 'SDK' });
             }
@@ -601,6 +601,7 @@ try {
     const pfmOn = () => !!st()?.prayers?.activePrayers?.[PFM];
     const canPfm = () => (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && (st()?.prayers?.prayerPoints ?? 0) >= 4;
     const setPfm = async (on: boolean) => {
+        if (process.env.PRAYER_GUARD !== '0') return;
         if (pfmOn() === on) return;
         if (on && !canPfm()) return;
         await step(`pfm ${on ? 'on' : 'off'}`, () => s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on, 3, 3);
@@ -703,20 +704,20 @@ try {
         };
 
         const walkKhazardDirect = async (label: string, pts: PathPoint[]) => {
-            const offPfm = s.onTick(() => {
+            const offPfm = process.env.PRAYER_GUARD === '0' ? s.onTick(() => {
                 const z = pos()?.worldZ ?? 0;
                 const wantPfm = z >= 3190 && z <= 3270;
                 if (wantPfm !== pfmOn() && (!wantPfm || (st()?.prayers?.prayerPoints ?? 0) > 0)) {
                     void s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
                 }
-            });
+            }) : undefined;
             try {
                 const r = await walkPath(mazeWalker, pts, { stop: () => died || T() > CAP || !!opts.stop?.() });
                 walkTicks += r.ticks;
                 const end = pts[pts.length - 1]!;
                 if (!r.ok && !near(end.x, end.z, end.tol ?? 2)) await fail(`walk ${label}: ${r.detail ?? 'incomplete'}`);
             } finally {
-                offPfm();
+                offPfm?.();
                 await setPfm(false);
             }
         };

@@ -122,15 +122,25 @@ export const shouldDropOwned = (prayer: number, actionType: string, threatNow: b
 
 export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions, threat: ThreatAssessment, pending: Pending): number[] {
     const wanted: number[] = [];
+    let hasProtect = false;
     if (threat.threatNow) {
         const choice = !threat.npc && threat.rival
             ? PROTECT_FROM[o.players?.style?.(threat.rival.player) ?? (threat.rival.player.distance <= 1 ? 'melee' : 'magic')]
             : o.protect ? o.protect(threat.npc, st) : PROTECT.melee;
-        if (choice !== null && prayers.prayerLevel >= (LEVEL[choice] ?? Infinity)) wanted.push(choice);
+        if (choice !== null && prayers.prayerLevel >= (LEVEL[choice] ?? Infinity)) {
+            wanted.push(choice);
+            hasProtect = true;
+        }
     }
     if (o.protect !== false && threat.rival && prayers.prayerLevel >= LEVEL[PROTECT_ITEM]!) wanted.push(PROTECT_ITEM);
     if (o.offence && pending.kind === 'attack' && pending.action.type === 'interactNpc' && attackTarget(pending.action, st) && (o.melee?.(st) ?? true)) {
-        for (const i of [best(STRENGTH, prayers.prayerLevel), best(ATTACK, prayers.prayerLevel)]) if (i !== null) wanted.push(i);
+        for (const i of [best(STRENGTH, prayers.prayerLevel), best(ATTACK, prayers.prayerLevel)]) {
+            if (i === null) continue;
+            // Under threat with a protection overhead active, cap simultaneous prayers to <= 2
+            // (Protection + at most 1 highest-DPS offensive prayer = 4 toggles + 1 attack resend <= 5 events in 1 tick).
+            if (hasProtect && wanted.length >= 2) break;
+            wanted.push(i);
+        }
     }
     return wanted;
 }
@@ -151,8 +161,9 @@ export function planPrayerTransition(
     fighting: boolean,
 ): PrayerTransition | null {
     if (!active.length && !wanted.length) return null;
+    const hasProtectWanted = wanted.some(i => i >= 12);
     const missing = wanted.filter(i => !active.includes(i));
-    const stale = active.filter(i => owned.has(i) && !wanted.includes(i) && now > (keep.get(i) ?? -Infinity));
+    const stale = active.filter(i => owned.has(i) && !wanted.includes(i) && (hasProtectWanted || now > (keep.get(i) ?? -Infinity)));
     if (!missing.length && !stale.length) return null;
     let target = active.filter(i => !stale.includes(i));
     for (const i of missing) target = afterToggle(target, i);

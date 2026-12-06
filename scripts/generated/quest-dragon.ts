@@ -58,7 +58,7 @@ try {
     const prayerPoints = (): number => prayers()?.prayerPoints ?? 0;
     const pfmOn = (): boolean => !!prayers()?.activePrayers?.[PFM];
     const setPfm = async (on: boolean): Promise<void> => {
-        if (pfmOn() === on) return;
+        if (q.prayerGuardOn() || pfmOn() === on) return;
         if (on && ((q.s.sdk.getSkill('Prayer')?.baseLevel ?? 0) < 43 || prayerPoints() <= 0)) return;
         await q.step(`protect from melee ${on ? 'on' : 'off'}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on || (on && prayerPoints() <= 0), 3, 3);
     };
@@ -82,7 +82,7 @@ try {
         const t0 = q.T(), hp0 = q.hp(), points0 = prayerPoints();
         const demonWithin = (r: number): boolean => (q.st()?.nearbyNpcs ?? []).some((n: any) => n.id === DEMON && n.distance <= r);
         let toggledAt = -Infinity, toggles = 0;
-        const offWard = q.s.onTick(() => {
+        const offWard = q.prayerGuardOn() ? () => {} : q.s.onTick(() => {
             if (q.T() - toggledAt < 2 || prayerPoints() <= 0) return;
             const on = pfmOn();
             if (on ? demonWithin(DEMON_FAR) : !demonWithin(DEMON_NEAR)) return;

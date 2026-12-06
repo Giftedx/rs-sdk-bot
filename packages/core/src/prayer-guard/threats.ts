@@ -33,11 +33,18 @@ export function rivalPlayer(st: any, p: any, self: unknown, players?: PrayerGuar
     return best;
 }
 
+// Ape Atoll monkeys do not hunt a player wearing any Monkey Greegree (mm_archer.rs2:24, aa_monkey_guard.rs2:27).
+const MONKEY_GREEGREE_MIN = 4024;
+const MONKEY_GREEGREE_MAX = 4031;
+const APE_ATOLL_MONKEY_NPC_IDS = new Set([1456, 1457, 1458, 1459, 1460, 1461, 1462, 1463, 1464, 1465, 1466, 1467]);
+
 export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hunter>): any | null {
     if (!hunters) return null;
     const wild = wildernessLevel(p.worldX, p.worldZ) > 0;
+    const hasGreegree = (st?.equipment ?? []).some((e: any) => e?.id >= MONKEY_GREEGREE_MIN && e?.id <= MONKEY_GREEGREE_MAX);
     let best: any | null = null, bestReaches = false;
     for (const n of st.nearbyNpcs ?? []) {
+        if (hasGreegree && APE_ATOLL_MONKEY_NPC_IDS.has(n.id)) continue;
         const h = hunters.get(n.id);
         if (!h || npcDead(n, st) || n.distance > Math.min(HUNT_VIEW, h.range + h.wander)) continue;
         if (h.tooStrong && !wild && p.combatLevel > h.level * 2) continue;

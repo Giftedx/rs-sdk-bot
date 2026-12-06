@@ -6,6 +6,16 @@ import { unwrapGuarded } from '../worker-execution';
 // A prayer button toggles its prayer (content skill_prayer/scripts/prayers/*.rs2). Two senders that each turn on a
 // prayer that their view shows off send two toggles, and the prayer goes off again.
 type PrayerHold = () => { release(): void };
+type PrayerProtect = (prayerIndex: number) => { release(): void };
 const sessionPrayers = new WeakMap<object, PrayerHold>();
-export const registerSessionPrayer = (sdk: object, hold: PrayerHold): void => { sessionPrayers.set(unwrapGuarded(sdk), hold); };
+const sessionProtects = new WeakMap<object, PrayerProtect>();
+export const registerSessionPrayer = (sdk: object, hold: PrayerHold, protect?: PrayerProtect): void => {
+    const key = unwrapGuarded(sdk);
+    sessionPrayers.set(key, hold);
+    if (protect) sessionProtects.set(key, protect);
+};
+export const hasSessionPrayerGuard = (sdk: object | null | undefined): boolean =>
+    Boolean(sdk && typeof sdk === 'object' && sessionProtects.has(unwrapGuarded(sdk)));
 export const holdSessionPrayer = (sdk: object): { release(): void } => sessionPrayers.get(unwrapGuarded(sdk))?.() ?? { release() {} };
+export const protectSessionPrayer = (sdk: object, prayerIndex: number): { release(): void } =>
+    sessionProtects.get(unwrapGuarded(sdk))?.(prayerIndex) ?? { release() {} };
