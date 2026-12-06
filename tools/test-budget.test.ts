@@ -22,16 +22,17 @@ test('lowerCaps never raises a cap, drops a file inside the default, and keeps a
     linux: { 'slow.test.ts': 40, 'fixed.test.ts': 2, 'new.test.ts': 10 },
     windows: { 'slow.test.ts': 20, 'new.test.ts': 6 },
   });
+  // new.test.ts would need 15 s (1.5 x 10 s): a file with no entry has the 12 s default as its cap, and --write never
+  // raises a cap, so it gets no entry and CI keeps failing it until it is faster.
   expect(next).toEqual({
     'gone.test.ts': { windows: 50 },
-    'new.test.ts': { linux: 15 },
     'slow.test.ts': { linux: 30, windows: 30 },
   });
 });
 
 test('lowerCaps keeps the cold cap of a file bound to the route leg cache', () => {
   const file = [...CACHE_BOUND][0]!;
-  expect(lowerCaps({ [file]: { linux: 124 } }, { linux: { [file]: 3 }, windows: { [file]: 20 } })).toEqual({ [file]: { linux: 124, windows: 30 } });
+  expect(lowerCaps({ [file]: { linux: 124 } }, { linux: { [file]: 3 }, windows: { [file]: 20 } })).toEqual({ [file]: { linux: 124 } });
 });
 
 test('tools/test-budget.json: every entry names a test file and is above the default', () => {

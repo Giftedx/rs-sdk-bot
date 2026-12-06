@@ -35,18 +35,17 @@ export function overBudget(times: Readonly<Record<string, number>>, os: Os, budg
   return Object.entries(times).map(([file, s]) => ({ file, s, cap: capOf(budget, file, os) })).filter(o => o.s > o.cap).sort((a, b) => b.s - a.s);
 }
 
-// New caps from measured times per OS: ceil(MARGIN x time), never above the old cap, and no entry for a file that
-// fits in DEFAULT_S.
+// New caps from measured times per OS: ceil(MARGIN x time), never above the old cap (DEFAULT_S for a file with no
+// entry, so a file that got slow is never given one), and no entry for a file that fits in DEFAULT_S.
 export function lowerCaps(old: Budget, measured: Readonly<Record<Os, Readonly<Record<string, number>>>>): Budget {
   const out: Budget = {};
   const files = new Set([...Object.keys(old), ...Object.values(measured).flatMap(m => Object.keys(m))]);
   for (const file of [...files].sort()) {
     for (const os of ['linux', 'windows'] as const) {
-      const prev = old[file]?.[os];
-      const s = CACHE_BOUND.has(file) && prev !== undefined ? undefined : measured[os][file];
-      const want = s === undefined ? prev : Math.ceil(s * MARGIN);
-      const cap = prev === undefined ? want : want === undefined ? prev : Math.min(prev, want);
-      if (cap !== undefined && cap > DEFAULT_S) (out[file] ??= {})[os] = cap;
+      const prev = capOf(old, file, os);
+      const s = CACHE_BOUND.has(file) ? undefined : measured[os][file];
+      const cap = s === undefined ? prev : Math.min(prev, Math.ceil(s * MARGIN));
+      if (cap > DEFAULT_S) (out[file] ??= {})[os] = cap;
     }
   }
   return out;
