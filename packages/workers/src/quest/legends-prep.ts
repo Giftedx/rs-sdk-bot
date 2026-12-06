@@ -1,6 +1,4 @@
 // Solo strict item acquisition, Shilo Village banking swaps, and Shilo gem-rock mining for Legends' Quest.
-import { rechargePrayerNearest } from '../../../core/src/altar';
-import { getWorld } from '../../../core/src/bot';
 import { componentId } from '../../../core/src/logout';
 import { smithRecipe } from '../bank-artisan/recipes';
 import {
@@ -610,7 +608,13 @@ export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<voi
             return;
         }
     }
-    const world = await getWorld();
-    await rechargePrayerNearest(q.s as any, world, { legTimeoutTicks: 180 });
+    await q.travel('seers altar recharge', { x: 2694, z: 3462, tol: 2 });
+    const basePrayer = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 47;
+    for (let i = 0; i < 6 && (q.st()?.prayers?.prayerPoints ?? 0) < basePrayer; i++) {
+        await q.guard('pray altar');
+        const altar = q.findLoc((l: any) => l.id === 409 || /altar/i.test(l.name ?? ''));
+        if (altar) await q.opLoc(altar, 1);
+        await q.waitUntil(() => (q.st()?.prayers?.prayerPoints ?? 0) >= basePrayer, 8);
+    }
     await q.travel('return shilo post altar', { x: 2816, z: 2940, tol: 2 });
 }
