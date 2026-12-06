@@ -17,7 +17,6 @@ import type { Session } from '../../../core/src/inprocess';
 import { objPackIds } from '../../../core/src/obj-pack';
 import { questFlags } from '../../../core/src/quest-status';
 import { hpFloorOf } from '../../../core/src/hp-floor';
-import { holdSessionPrayer } from '../../../core/src/prayer-guard';
 import { isStopFilePresent } from '../stop';
 import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
@@ -2694,29 +2693,10 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         ended = e.reason || 'ended';
     });
     const life0 = (({ isDead, respawnCount, lifeId }: any = {}) => ({ isDead, respawnCount, lifeId }))(s.sdk.getState()?.player);
-    // Hold the session prayer guard during non-combat pickpocketing so fail-stun damage does not trigger pointless
-    // Protect-from-Melee flicks and `holdsBy.interactNpc` stalls; release only if a non-Knight hostile NPC attacks.
-    const hostileNonKnightTargeting = () => {
-        const cur = s.sdk.getState();
-        const selfSlot = (s.client as any)?.selfSlot;
-        const me = Number.isSafeInteger(selfSlot) ? 32768 + (selfSlot as number) : undefined;
-        return me !== undefined && (cur?.nearbyNpcs ?? []).some((n: any) => n.targetIndex === me && !/knight of ardougne/i.test(n.name ?? ''));
-    };
-    let prayerHold: { release(): void } | null = hostileNonKnightTargeting() ? null : holdSessionPrayer(s.sdk);
-    const syncThievingPrayerHold = () => {
-        const hostile = hostileNonKnightTargeting();
-        if (hostile && prayerHold) {
-            prayerHold.release();
-            prayerHold = null;
-        } else if (!hostile && !prayerHold) {
-            prayerHold = holdSessionPrayer(s.sdk);
-        }
-    };
     const off = s.onTick(() => {
         tracker.stepTick();
         hpMin = Math.min(hpMin, hp());
         if (sessionDied(life0, s.sdk.getState()?.player)) died = true;
-        syncThievingPrayerHold();
     });
 
     let lastTradeOk = true;
@@ -3386,8 +3366,6 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     } finally {
         pickpocketActive = false;
         hpFloorOf(s)?.configure({ plannedLowHp: undefined });
-        prayerHold?.release();
-        prayerHold = null;
         off();
     }
 }
@@ -3492,22 +3470,6 @@ export async function runGoldfarmStableSession(
     });
     hpFloorOf(s)?.configure({ plannedLowHp: () => tracker.isPlannedLowHp() });
     const life0 = (({ isDead, respawnCount, lifeId }: any = {}) => ({ isDead, respawnCount, lifeId }))(s.sdk.getState()?.player);
-    const hostileNonKnightTargeting = () => {
-        const cur = s.sdk.getState();
-        const selfSlot = (s.client as any)?.selfSlot;
-        const me = Number.isSafeInteger(selfSlot) ? 32768 + (selfSlot as number) : undefined;
-        return me !== undefined && (cur?.nearbyNpcs ?? []).some((n: any) => n.targetIndex === me && !/knight of ardougne/i.test(n.name ?? ''));
-    };
-    let prayerHold: { release(): void } | null = hostileNonKnightTargeting() ? null : holdSessionPrayer(s.sdk);
-    const syncThievingPrayerHold = () => {
-        const hostile = hostileNonKnightTargeting();
-        if (hostile && prayerHold) {
-            prayerHold.release();
-            prayerHold = null;
-        } else if (!hostile && !prayerHold) {
-            prayerHold = holdSessionPrayer(s.sdk);
-        }
-    };
     const off = s.onTick(() => {
         tracker.stepTick();
         const next = { picks, fails, food: foodCount() };
@@ -3515,7 +3477,6 @@ export async function runGoldfarmStableSession(
         progress = next;
         hpMin = Math.min(hpMin, hp());
         if (sessionDied(life0, s.sdk.getState()?.player)) died = true;
-        syncThievingPrayerHold();
     });
 
     let stoppingPicks = false;
@@ -4111,8 +4072,6 @@ export async function runGoldfarmStableSession(
         return await finalize(false, String(e), true);
     } finally {
         pickpocketActive = false;
-        prayerHold?.release();
-        prayerHold = null;
         hpFloorOf(s)?.configure({ plannedLowHp: undefined });
         off();
     }

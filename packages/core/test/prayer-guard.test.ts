@@ -1267,6 +1267,21 @@ test('stale level-up entry in recentDialogs does not let prayer-guard flick duri
     expect(w2.w.toggles).toBeGreaterThan(t2);
     expect(w2.w.drains).toBe(0);
     g2.stop();
+
+    // Live getDialogText recognizes repeated level-ups even when recentDialogs stays stale at an older tick.
+    const w3 = world({ level: 45, points: 45, prayers: [PROTECT.melee] });
+    w3.w.npcs = [cow(32768 + 7)];
+    (w3.client as any).getDialogText = () => ['Congratulations, you just advanced a Ranged level.'];
+    const g3 = startPrayerGuard(w3.s, { every: 4 });
+    w3.advance(2);
+    w3.w.said = [{ tick: 1, text: ['Congratulations, you just advanced a Ranged level.'] }];
+    w3.w.dialog = { isOpen: true };
+    const t3 = w3.w.toggles;
+    w3.advance(6);
+    expect(w3.w.toggles).toBeGreaterThan(t3);
+    expect(g3.stats().holdsBy.window ?? 0).toBe(0);
+    expect(w3.w.drains).toBe(0);
+    g3.stop();
 });
 
 test('distant non-pickup interactLoc flicks and resends while walking idle; animated adjacent loc does not resend', () => {
@@ -1325,9 +1340,10 @@ test('shadow spider prayer drain and pickpocket fail damage are excluded from sp
     w.points = 23;
     advance(1);
     w.messages.push({ tick: 2, text: "You fail to pick the Knight's pocket." });
-    w.events = [{ tick: 2, type: 'damage_taken', targetType: 'player', damage: 3 }];
+    w.events = [{ tick: 5, type: 'damage_taken', targetType: 'player', damage: 3 }];
     w.npcs = [{ id: 23, index: 4, name: 'Knight of Ardougne', distance: 1, targetIndex: 32768 + 7 }];
-    advance(2);
+    advance(4);
+    expect(w.active[PROTECT.melee]).toBe(false);
     guard.stop();
     const parsed = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
     expect(parsed.spent).toBe(0);

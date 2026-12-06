@@ -46,19 +46,25 @@ const FISH_START = /^You (cast out your|start Harpooning|lower the Karambwan|att
 // The level-up message (content levelup/configs/levelup.dbrow). A prayer button closes it, which costs the script nothing.
 const LEVEL_UP = /^Congratulations, you just advanced/;
 
-// The open dialog is the level-up message: the state has its text in the newest entry of `recentDialogs`.
-// Ignore stale `recentDialogs` captured before the current dialog opened (StateCollector captures history after collecting recentDialogs).
-export function levelUpDialog(st: any, openedAt = -Infinity): boolean {
+// The open dialog is the level-up message: prefer live client dialog text when available (avoiding
+// LiteClient.captureDialogToHistory skipping repeated identical levelup chatModalIds), otherwise fall back
+// to recentDialogs gated by dialogOpenedAt so stale level-ups never mask newly opened cutscene dialogs.
+export function levelUpDialog(st: any, openedAt = -Infinity, client?: unknown): boolean {
     if (!st?.dialog?.isOpen) return false;
+    const getText = (client as { getDialogText?: () => unknown } | undefined)?.getDialogText;
+    if (typeof getText === 'function') {
+        const live = getText.call(client);
+        if (Array.isArray(live) && live.length > 0) return LEVEL_UP.test(live.map(String).join(' ').trim());
+    }
     let newest: any = null;
     for (const entry of st.recentDialogs ?? []) if (!newest || entry.tick >= newest.tick) newest = entry;
     if (!newest || newest.tick < openedAt - 1) return false;
     return LEVEL_UP.test((newest.text ?? []).join(' ').trim());
 }
 
-export function windowOpen(st: any, dialogOpenedAt = -Infinity): boolean {
+export function windowOpen(st: any, dialogOpenedAt = -Infinity, client?: unknown): boolean {
     const other = !!(st.interface?.isOpen || st.bank?.isOpen || st.shop?.isOpen || st.modalOpen);
-    return other || (!!st.dialog?.isOpen && !levelUpDialog(st, dialogOpenedAt));
+    return other || (!!st.dialog?.isOpen && !levelUpDialog(st, dialogOpenedAt, client));
 }
 
 export function targetDistance(a: Action, st: any): number {

@@ -161,7 +161,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const st = s.sdk.getState(), prayers = st?.prayers;
         const now = s.tick();
         syncDialogOpened(st, now);
-        if (stats.yielded || !st?.player || st.player.isDead || !prayers || prayers.prayerPoints < 1 || windowOpen(st, dialogOpenedAt)) return;
+        if (stats.yielded || !st?.player || st.player.isDead || !prayers || prayers.prayerPoints < 1 || windowOpen(st, dialogOpenedAt, client)) return;
         // The second tick of a flick comes before the script's input. In the flick's first tick the guard keeps one input
         // for the script: the prayers that are still off come back in the next tick. With them in the first tick too,
         // the tick had more than 5 inputs, one of them went to the next tick, and the repair then toggled that prayer
@@ -287,7 +287,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         let newest = lastEvent, hit = false;
         for (const e of st.combatEvents ?? []) {
             if (e.type === 'damage_taken' && e.targetType === 'player') {
-                const stunned = Math.abs(e.tick - pickpocketFailTick) <= 1;
+                const stunned = e.tick >= pickpocketFailTick - 1 && e.tick <= pickpocketFailTick + 4;
                 if (e.tick > lastEvent) {
                     taken += e.damage;
                     if (e.damage > 0) {
@@ -318,7 +318,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (pending.kind === 'other') {
             if (pending.type !== 'pickupItem' && (p.worldX !== pending.startX || p.worldZ !== pending.startZ || p.level !== pending.startLevel)) pending.moved = true;
             pending.still = p.worldX === lastX && p.worldZ === lastZ && p.level === lastLevel && (p.animId ?? -1) === -1 ? pending.still + 1 : 0;
-            const clearTicks = pending.type === 'pickupItem' ? pending.need : pending.moved ? 2 : 3;
+            const clearTicks = pending.type === 'pickupItem' ? pending.need : pending.type === 'interactNpc' && pending.action && targetDistance(pending.action, st) <= 1 ? 1 : pending.moved ? 2 : 3;
             if (pending.still >= clearTicks || (pending.item !== undefined && held(st, pending.item) > pending.had!)) pending = { kind: 'none' };
         }
         lastX = p.worldX; lastZ = p.worldZ; lastLevel = p.level;
@@ -380,7 +380,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         for (const i of wanted) keep.set(i, prayerKeepExpiry(i, now, calm));
 
         if (prayers.prayerPoints < 1) return;
-        const windows = windowOpen(st, dialogOpenedAt);
+        const windows = windowOpen(st, dialogOpenedAt, client);
         const forcedMissing = forcedProtects.length > 0 && !forcedProtects.every(i => active.includes(i));
         const protectMissing = wanted.some(i => i >= 12 && !active.includes(i));
         if (!windows && (forcedMissing || ((p.animId ?? -1) === -1 && protectMissing)) && pending.kind === 'other' && pending.type !== 'pickupItem') pending = { kind: 'none' };
