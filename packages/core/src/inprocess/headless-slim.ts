@@ -697,27 +697,110 @@ export function slimReachSource(src: string): string {
     return replaceOrKeep(src, [
         [
             'const SIZE = BuildArea.SIZE;\nconst TILES = SIZE * SIZE;',
-            'const SIZE = BuildArea.SIZE;\nconst TILES = SIZE * SIZE;\nconst SHARED_STAMP = new Int32Array(TILES);\nconst SHARED_QUEUE = new Int32Array(TILES);\nlet sharedGeneration = 0;\nlet sharedOwner: ReachProbe | null = null;',
+            'const SIZE = BuildArea.SIZE;\nconst TILES = SIZE * SIZE;\nconst SHARED_QUEUE = new Int32Array(TILES);',
         ],
         [
             '    private readonly stamp = new Int32Array(TILES);\n    private readonly queue = new Int32Array(TILES);\n    private generation = 0;',
-            '    private generation = 0;',
+            '    private stamp: Int32Array | null = null;\n    private generation = 0;',
         ],
         [
-            '    canReachLoc(sceneX: number, sceneZ: number, locId: number): boolean | null {\n        const info = this.client.locSceneInfo?.(sceneX, sceneZ, locId);\n        if (!info) {\n            return null;\n        }\n        return this.canReach(locRule(sceneX, sceneZ, locId, info.shape, info.angle));\n    }',
-            '    canReachLoc(sceneX: number, sceneZ: number, locId: number): boolean | null {\n        const info = this.client.locSceneInfo?.(sceneX, sceneZ, locId);\n        if (!info) {\n            return null;\n        }\n        return this.canReach(locRule(sceneX, sceneZ, locId, info.shape, info.angle));\n    }\n\n    canReachLocShape(sceneX: number, sceneZ: number, locId: number, shape: number, angle: number): boolean {\n        return this.canReach(locRule(sceneX, sceneZ, locId, shape, angle));\n    }',
+            `    canReachEntity(routeX: number, routeZ: number, size: number): boolean {
+        return this.canReach(entityRule(routeX, routeZ, size));
+    }
+
+    canReachTile(sceneX: number, sceneZ: number): boolean {
+        return this.canReach(tileRule(sceneX, sceneZ));
+    }
+
+    /** Returns null when the loc's (shape, angle) can't be recovered from the scene. */
+    canReachLoc(sceneX: number, sceneZ: number, locId: number): boolean | null {
+        const info = this.client.locSceneInfo?.(sceneX, sceneZ, locId);
+        if (!info) {
+            return null;
+        }
+        return this.canReach(locRule(sceneX, sceneZ, locId, info.shape, info.angle));
+    }`,
+            `    canReachEntity(routeX: number, routeZ: number, size: number): boolean {
+        const map = this.fill();
+        if (!map) return false;
+        const n = size > 0 ? size : 1;
+        return this.testCoords(map, routeX, routeZ, n, n, 0, 0, 0);
+    }
+
+    canReachTile(sceneX: number, sceneZ: number): boolean {
+        const map = this.fill();
+        if (!map) return false;
+        return this.testCoords(map, sceneX, sceneZ, 0, 0, 0, 0, 0);
+    }
+
+    /** Returns null when the loc's (shape, angle) can't be recovered from the scene. */
+    canReachLoc(sceneX: number, sceneZ: number, locId: number): boolean | null {
+        const info = this.client.locSceneInfo?.(sceneX, sceneZ, locId);
+        if (!info) {
+            return null;
+        }
+        return this.canReachLocShape(sceneX, sceneZ, locId, info.shape, info.angle);
+    }
+
+    canReachLocShape(sceneX: number, sceneZ: number, locId: number, shape: number, angle: number): boolean {
+        const map = this.fill();
+        if (!map) return false;
+        if (shape === LocShape.CENTREPIECE_STRAIGHT || shape === LocShape.CENTREPIECE_DIAGONAL || shape === LocShape.GROUND_DECOR) {
+            const loc = LocType.list(locId);
+            const flat = angle === LocAngle.WEST || angle === LocAngle.EAST;
+            const width = flat ? loc.width : loc.length;
+            const length = flat ? loc.length : loc.width;
+            let forceapproach = loc.forceapproach;
+            if (angle !== 0) {
+                forceapproach = ((forceapproach << angle) & 0xf) + (forceapproach >> (4 - angle));
+            }
+            return this.testCoords(map, sceneX, sceneZ, width, length, 0, 0, forceapproach);
+        }
+        return this.testCoords(map, sceneX, sceneZ, 0, 0, angle, shape + 1, 0);
+    }`,
         ],
         [
             '        if (this.valid && version !== undefined && this.filledMap === map && this.filledVersion === version && this.filledX === srcX && this.filledZ === srcZ) {\n            return map;\n        }',
-            '        if (this.valid && sharedOwner === this && version !== undefined && this.filledMap === map && this.filledVersion === version) {\n            if (this.filledX === srcX && this.filledZ === srcZ) {\n                return map;\n            }\n            const flags = map.flags;\n            if ((flags[this.filledX * SIZE + this.filledZ] & CollisionFlag.SQ_BLOCKED) === 0\n                && (flags[srcX * SIZE + srcZ] & CollisionFlag.SQ_BLOCKED) === 0\n                && SHARED_STAMP[srcX * SIZE + srcZ] === this.generation) {\n                this.filledX = srcX;\n                this.filledZ = srcZ;\n                return map;\n            }\n        }',
+            '        if (this.valid && this.stamp !== null && version !== undefined && this.filledMap === map && this.filledVersion === version) {\n            if (this.filledX === srcX && this.filledZ === srcZ) {\n                return map;\n            }\n            const flags = map.flags;\n            if ((flags[this.filledX * SIZE + this.filledZ] & CollisionFlag.SQ_BLOCKED) === 0\n                && (flags[srcX * SIZE + srcZ] & CollisionFlag.SQ_BLOCKED) === 0\n                && this.stamp[srcX * SIZE + srcZ] === this.generation) {\n                this.filledX = srcX;\n                this.filledZ = srcZ;\n                return map;\n            }\n        }',
         ],
         [
             '        const stamp = this.stamp;\n        const queue = this.queue;\n        const flags = map.flags;\n        const gen = ++this.generation;',
-            '        const stamp = SHARED_STAMP;\n        const queue = SHARED_QUEUE;\n        const flags = map.flags;\n        if (sharedGeneration >= 0x7fffffff) { stamp.fill(0); sharedGeneration = 0; }\n        const gen = ++sharedGeneration;\n        this.generation = gen;\n        sharedOwner = this;',
+            '        const stamp = (this.stamp ??= new Int32Array(TILES));\n        const queue = SHARED_QUEUE;\n        const flags = map.flags;\n        if (this.generation >= 0x7fffffff) { stamp.fill(0); this.generation = 0; }\n        const gen = ++this.generation;',
         ],
         [
-            '                if (this.stamp[CollisionMap.index(sx, sz)] !== gen) continue;',
-            '                if (SHARED_STAMP[CollisionMap.index(sx, sz)] !== gen) continue;',
+            `    private test(map: CollisionMap, rule: ReachRule): boolean {
+        const { dx, dz, locWidth, locLength, locAngle, locShape, forceapproach } = rule;
+        const gen = this.generation;
+
+        // A 0x0 footprint (ground items) still needs the destination tile itself
+        // considered, which is what the \`sx === dx && sz === dz\` arm below does.
+        const spanX = locWidth > 0 ? locWidth : 1;
+        const spanZ = locLength > 0 ? locLength : 1;
+
+        for (let sx = dx - 1; sx <= dx + spanX; sx++) {
+            if (sx < 0 || sx >= SIZE) continue;
+
+            for (let sz = dz - 1; sz <= dz + spanZ; sz++) {
+                if (sz < 0 || sz >= SIZE) continue;
+                if (this.stamp[CollisionMap.index(sx, sz)] !== gen) continue;`,
+            `    private test(map: CollisionMap, rule: ReachRule): boolean {
+        return this.testCoords(map, rule.dx, rule.dz, rule.locWidth, rule.locLength, rule.locAngle, rule.locShape, rule.forceapproach);
+    }
+
+    private testCoords(map: CollisionMap, dx: number, dz: number, locWidth: number, locLength: number, locAngle: number, locShape: number, forceapproach: number): boolean {
+        const stamp = this.stamp;
+        if (!stamp) return false;
+        const gen = this.generation;
+        const spanX = locWidth > 0 ? locWidth : 1;
+        const spanZ = locLength > 0 ? locLength : 1;
+
+        for (let sx = dx - 1; sx <= dx + spanX; sx++) {
+            if (sx < 0 || sx >= SIZE) continue;
+            const rowBase = sx * SIZE;
+
+            for (let sz = dz - 1; sz <= dz + spanZ; sz++) {
+                if (sz < 0 || sz >= SIZE) continue;
+                if (stamp[rowBase + sz] !== gen) continue;`,
         ],
     ], 'reach.ts');
 }
@@ -880,6 +963,31 @@ function buildCollisionInto(index: LocIndex, baseX: number, baseZ: number, maps:
     ], 'CollisionBuilder.ts');
 }
 
+export function slimLocIndexSource(src: string): string {
+    return replaceOrKeep(src, [
+        [
+            '    lookup(layer: LocLayer, level: number, worldX: number, worldZ: number): number {\n        return this.lookupSection(layer, level, worldX, worldZ);\n    }',
+            `    lookup(layer: LocLayer, level: number, worldX: number, worldZ: number): number {
+        return this.lookupSection(layer, level, worldX, worldZ);
+    }
+
+    getChunk(layer: LocLayer, level: number, cx: number, cz: number): Int32Array | null {
+        const l = level & 0x3;
+        const cxi = cx & 0xff;
+        const czi = cz & 0xff;
+        const ck = (layer << 18) | (l << 16) | (cxi << 8) | czi;
+        if (this.lastChunkKey[layer] === ck) {
+            return this.lastChunk[layer]!;
+        }
+        const chunk = this.loadChunk(layer, l, cxi, czi, ck);
+        this.lastChunkKey[layer] = ck;
+        this.lastChunk[layer] = chunk;
+        return chunk;
+    }`,
+        ],
+    ], 'LocIndex.ts');
+}
+
 export function slimSceneLiteSource(src: string): string {
     return replaceOrKeep(src, [
         [
@@ -892,7 +1000,26 @@ export function slimSceneLiteSource(src: string): string {
         ],
         [
             '        return null;\n    }\n\n    // --------------------------------------------------------- zone mutations',
-            '        return null;\n    }\n\n    rawAt(layer: LocLayer, level: number, sceneX: number, sceneZ: number): number {\n        return this.valueAt(layer, level, sceneX, sceneZ);\n    }\n\n    // --------------------------------------------------------- zone mutations',
+            `        return null;
+    }
+
+    rawAt(layer: LocLayer, level: number, sceneX: number, sceneZ: number): number {
+        return this.valueAt(layer, level, sceneX, sceneZ);
+    }
+
+    chunkAt(layer: LocLayer, level: number, cx: number, cz: number): Int32Array | null {
+        return (this.index as any).getChunk(layer, level, cx, cz);
+    }
+
+    hasOverlay(): boolean {
+        return this.overlay.size > 0;
+    }
+
+    overlayRawAt(layer: LocLayer, level: number, worldX: number, worldZ: number): number | undefined {
+        return this.overlay.get(overlayKey(layer, level, worldX, worldZ));
+    }
+
+    // --------------------------------------------------------- zone mutations`,
         ],
         [
             '        this.overlay.set(overlayKey(layer, level, worldX, worldZ), (locId << 7) | ((shape & 0x1f) << 2) | (angle & 0x3));\n        this.collisionDirty = true;',
@@ -998,7 +1125,15 @@ export class BotStateCollector implements ScanProvider {`,
     private _chatSeq = -1;
     private _chatOwn = '';
     private _chatPub = false;
-    private _chatMsgs: GameMessage[] = [];`,
+    private _chatMsgs: GameMessage[] = [];
+    private _dlgLen = -1;
+    private _dlgLast: unknown = null;
+    private _dlgPub = false;
+    private _dlgCache: Array<{ text: string[]; tick: number; interfaceId: number; observationId?: number }> = [];
+    private _styleTab = -999;
+    private _styleWeapon = '';
+    private _styleRaw = -999;
+    private _styleCache: CombatStyleState | null = null;`,
         ],
         [
             `        return {
@@ -1095,6 +1230,41 @@ export class BotStateCollector implements ScanProvider {`,
         return state;`,
         ],
         [
+            "            // Get prayer skill info (Prayer is skill index 5)\n            const prayerSkillIndex = SKILL_NAMES.indexOf('Prayer');",
+            '            const prayerSkillIndex = 5;',
+        ],
+        [
+            `    private collectRecentDialogs(currentTick: number, publish: boolean): Array<{ text: string[]; tick: number; interfaceId: number; observationId?: number }> {
+        if (typeof this.client.getDialogHistory !== 'function') return [];
+
+        const activeKeys = new Set<string>();
+        const dialogs = this.client.getDialogHistory().map(entry => {`,
+            `    private collectRecentDialogs(currentTick: number, publish: boolean): Array<{ text: string[]; tick: number; interfaceId: number; observationId?: number }> {
+        if (typeof this.client.getDialogHistory !== 'function') return [];
+        const rawHistory = this.client.getDialogHistory();
+        const rawLen = rawHistory.length;
+        const rawLast = rawLen > 0 ? rawHistory[rawLen - 1] : null;
+        if (rawLen === this._dlgLen && rawLast === this._dlgLast && (!publish || this._dlgPub)) {
+            return this._dlgCache.slice();
+        }
+        const activeKeys = new Set<string>();
+        const dialogs = rawHistory.map(entry => {`,
+        ],
+        [
+            `        for (const key of this.dialogObservations.keys()) {
+            if (!activeKeys.has(key)) this.dialogObservations.delete(key);
+        }
+        return dialogs;`,
+            `        for (const key of this.dialogObservations.keys()) {
+            if (!activeKeys.has(key)) this.dialogObservations.delete(key);
+        }
+        this._dlgLen = rawLen;
+        this._dlgLast = rawLast;
+        this._dlgPub = publish;
+        this._dlgCache = dialogs;
+        return dialogs.slice();`,
+        ],
+        [
             `        // Clean up tracking for NPCs no longer nearby
         const activeNpcIndices = new Set<number>();
         for (let i = 0; i < npcCount; i++) {
@@ -1141,6 +1311,47 @@ export class BotStateCollector implements ScanProvider {`,
                 }
             }
         }`,
+        ],
+        [
+            `            const equipment = collectedEquipment ?? this.collectInventory(EQUIPMENT_INTERFACE_ID);
+            const weapon = equipment.find(item => item.slot === 3); // Slot 3 is right hand (weapon)
+            const weaponName = weapon?.name || 'Unarmed';
+
+            let styles: CombatStyleOption[];`,
+            `            const equipment = collectedEquipment ?? this.collectInventory(EQUIPMENT_INTERFACE_ID);
+            const weapon = equipment.find(item => item.slot === 3);
+            const weaponName = weapon?.name || 'Unarmed';
+            const _styleVarps = c.var ?? [];
+            const rawStyleVal = _styleVarps[BotStateCollector.VARP_COM_MODE];
+            const rawStyleKey = typeof rawStyleVal === 'number' && rawStyleVal >= 0 ? rawStyleVal : 0;
+            if (table && this._styleCache && this._styleTab === tabInterfaceId && this._styleWeapon === weaponName && this._styleRaw === rawStyleKey) {
+                return this._styleCache;
+            }
+
+            let styles: CombatStyleOption[];`,
+        ],
+        [
+            `            return {
+                currentStyle,
+                weaponName,
+                styles,
+                tabInterfaceId,
+                known: Boolean(table)
+            };`,
+            `            const result: CombatStyleState = {
+                currentStyle,
+                weaponName,
+                styles,
+                tabInterfaceId,
+                known: Boolean(table)
+            };
+            if (table) {
+                this._styleTab = tabInterfaceId;
+                this._styleWeapon = weaponName;
+                this._styleRaw = rawStyleKey;
+                this._styleCache = result;
+            }
+            return result;`,
         ],
         [
             `                if (objId > 0) {
@@ -1252,37 +1463,130 @@ export class BotStateCollector implements ScanProvider {`,
             const maxX = Math.min(103, playerTileX + scanRadius);
             const minZ = Math.max(0, playerTileZ - scanRadius);
             const maxZ = Math.min(103, playerTileZ + scanRadius);
-            for (let tileX = minX; tileX <= maxX; tileX++) {
-                const absDx = Math.abs(tileX - playerTileX);
-                for (let tileZ = minZ; tileZ <= maxZ; tileZ++) {
-                    const absDz = Math.abs(tileZ - playerTileZ);
-                    const distance = absDx >= absDz ? absDx : absDz;
-                    const dst = buckets ? buckets[distance]! : locs;
-                    for (let li = 0; li < 4; li++) {
-                        const layer = RAW_SCAN_LAYERS[li]!;
-                        const val = world.rawAt(layer, currentLevel, tileX, tileZ);
-                        if (val <= 0) continue;
-                        const locId = val >>> 7;
-                        try {
-                            const meta = getLocMeta(LocType.list(locId), locId);
-                            if (!meta) continue;
-                            const reachable = probeReady
-                                ? (hasDirectReach
-                                    ? probe.canReachLocShape(tileX, tileZ, locId, (val >>> 2) & 0x1f, val & 0x3)
-                                    : (this.reachProbe.canReachLoc(tileX, tileZ, locId) ?? undefined))
-                                : undefined;
-                            dst.push({
-                                id: locId,
-                                name: layer === 2 ? meta.rockName : meta.name,
-                                x: baseX + tileX,
-                                z: baseZ + tileZ,
-                                level: currentLevel,
-                                distance,
-                                optionsWithIndex: meta.optionsWithIndex,
-                                options: meta.options,
-                                reachable,
-                            });
-                        } catch { /* ignore errors */ }
+            const wMinX = baseX + minX;
+            const wMaxX = baseX + maxX;
+            const wMinZ = baseZ + minZ;
+            const wMaxZ = baseZ + maxZ;
+            const cx0 = wMinX >> 6;
+            const cx1 = wMaxX >> 6;
+            const cz0 = wMinZ >> 6;
+            const cz1 = wMaxZ >> 6;
+            const useChunks = minX <= maxX && minZ <= maxZ && typeof world.chunkAt === 'function' && (cx1 - cx0) <= 1 && (cz1 - cz0) <= 1;
+            if (useChunks) {
+                const hasOv: boolean = typeof world.hasOverlay === 'function' ? world.hasOverlay() : false;
+                const activeCountLayers: number[] = [];
+                const c00: (Int32Array | null)[] = [];
+                const c01: (Int32Array | null)[] = [];
+                const c10: (Int32Array | null)[] = [];
+                const c11: (Int32Array | null)[] = [];
+                for (let li = 0; li < 4; li++) {
+                    const layer = RAW_SCAN_LAYERS[li]!;
+                    const a00 = world.chunkAt(layer, currentLevel, cx0, cz0);
+                    const a01 = cz1 !== cz0 ? world.chunkAt(layer, currentLevel, cx0, cz1) : a00;
+                    const a10 = cx1 !== cx0 ? world.chunkAt(layer, currentLevel, cx1, cz0) : a00;
+                    const a11 = (cx1 !== cx0 || cz1 !== cz0) ? world.chunkAt(layer, currentLevel, cx1, cz1) : a00;
+                    if (hasOv || a00 || a01 || a10 || a11) {
+                        activeCountLayers.push(layer);
+                        c00.push(a00);
+                        c01.push(a01);
+                        c10.push(a10);
+                        c11.push(a11);
+                    }
+                }
+                const nActive = activeCountLayers.length;
+                if (nActive > 0) {
+                    const rowCh0: (Int32Array | null)[] = new Array(nActive);
+                    const rowCh1: (Int32Array | null)[] = new Array(nActive);
+                    for (let tileX = minX; tileX <= maxX; tileX++) {
+                        const wx = baseX + tileX;
+                        const xHi = (wx >> 6) !== cx0;
+                        const xCell = (wx & 63) << 6;
+                        const absDx = tileX >= playerTileX ? tileX - playerTileX : playerTileX - tileX;
+                        for (let ai = 0; ai < nActive; ai++) {
+                            rowCh0[ai] = xHi ? c10[ai]! : c00[ai]!;
+                            rowCh1[ai] = xHi ? c11[ai]! : c01[ai]!;
+                        }
+                        for (let tileZ = minZ; tileZ <= maxZ; tileZ++) {
+                            const wz = baseZ + tileZ;
+                            const zHi = (wz >> 6) !== cz0;
+                            const cell = xCell | (wz & 63);
+                            const absDz = tileZ >= playerTileZ ? tileZ - playerTileZ : playerTileZ - tileZ;
+                            const distance = absDx >= absDz ? absDx : absDz;
+                            const dst = buckets ? buckets[distance]! : locs;
+                            for (let ai = 0; ai < nActive; ai++) {
+                                const layer = activeCountLayers[ai]!;
+                                let val: number;
+                                if (hasOv) {
+                                    const ov = world.overlayRawAt(layer, currentLevel, wx, wz);
+                                    if (ov !== undefined) {
+                                        val = ov === -1 ? 0 : ov;
+                                    } else {
+                                        const ch = zHi ? rowCh1[ai] : rowCh0[ai];
+                                        val = ch ? ch[cell]! : 0;
+                                    }
+                                } else {
+                                    const ch = zHi ? rowCh1[ai] : rowCh0[ai];
+                                    val = ch ? ch[cell]! : 0;
+                                }
+                                if (val <= 0) continue;
+                                const locId = val >>> 7;
+                                try {
+                                    const meta = getLocMeta(LocType.list(locId), locId);
+                                    if (!meta) continue;
+                                    const reachable = probeReady
+                                        ? (hasDirectReach
+                                            ? probe.canReachLocShape(tileX, tileZ, locId, (val >>> 2) & 0x1f, val & 0x3)
+                                            : (this.reachProbe.canReachLoc(tileX, tileZ, locId) ?? undefined))
+                                        : undefined;
+                                    dst.push({
+                                        id: locId,
+                                        name: layer === 2 ? meta.rockName : meta.name,
+                                        x: wx,
+                                        z: wz,
+                                        level: currentLevel,
+                                        distance,
+                                        optionsWithIndex: meta.optionsWithIndex,
+                                        options: meta.options,
+                                        reachable,
+                                    });
+                                } catch { /* ignore errors */ }
+                            }
+                        }
+                    }
+                }
+            } else {
+                for (let tileX = minX; tileX <= maxX; tileX++) {
+                    const absDx = Math.abs(tileX - playerTileX);
+                    for (let tileZ = minZ; tileZ <= maxZ; tileZ++) {
+                        const absDz = Math.abs(tileZ - playerTileZ);
+                        const distance = absDx >= absDz ? absDx : absDz;
+                        const dst = buckets ? buckets[distance]! : locs;
+                        for (let li = 0; li < 4; li++) {
+                            const layer = RAW_SCAN_LAYERS[li]!;
+                            const val = world.rawAt(layer, currentLevel, tileX, tileZ);
+                            if (val <= 0) continue;
+                            const locId = val >>> 7;
+                            try {
+                                const meta = getLocMeta(LocType.list(locId), locId);
+                                if (!meta) continue;
+                                const reachable = probeReady
+                                    ? (hasDirectReach
+                                        ? probe.canReachLocShape(tileX, tileZ, locId, (val >>> 2) & 0x1f, val & 0x3)
+                                        : (this.reachProbe.canReachLoc(tileX, tileZ, locId) ?? undefined))
+                                    : undefined;
+                                dst.push({
+                                    id: locId,
+                                    name: layer === 2 ? meta.rockName : meta.name,
+                                    x: baseX + tileX,
+                                    z: baseZ + tileZ,
+                                    level: currentLevel,
+                                    distance,
+                                    optionsWithIndex: meta.optionsWithIndex,
+                                    options: meta.options,
+                                    reachable,
+                                });
+                            } catch { /* ignore errors */ }
+                        }
                     }
                 }
             }
@@ -1437,6 +1741,7 @@ export const SLIM_TRANSFORMS: readonly [RegExp, (src: string) => string][] = [
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]LiteClient\.ts(?:\?.*)?$/, slimLiteClientSource],
     [/[\\/]webclient[\\/]src[\\/]bot[\\/]reach\.ts(?:\?.*)?$/, slimReachSource],
     [/[\\/]webclient[\\/]src[\\/]bot[\\/]StateCollector\.ts(?:\?.*)?$/, slimStateCollectorSource],
+    [/[\\/]webclient[\\/]src[\\/]lite[\\/]world[\\/]LocIndex\.ts(?:\?.*)?$/, slimLocIndexSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]world[\\/]SceneLite\.ts(?:\?.*)?$/, slimSceneLiteSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]protocol[\\/]zone\.ts(?:\?.*)?$/, slimZoneSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]protocol[\\/]incoming\.ts(?:\?.*)?$/, slimIncomingSource],

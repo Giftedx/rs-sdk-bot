@@ -9,6 +9,36 @@ import type { BankObservation, ClientLike, Shim } from './types';
 
 type Queued = { actionId: string; action: { type: string; ticks?: number } };
 
+const STANDARD_SKILL_NAMES = [
+    'Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic',
+    'Cooking', 'Woodcutting', 'Fletching', 'Fishing', 'Firemaking', 'Crafting',
+    'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Stat18', 'Stat19',
+    'Runecraft',
+] as const;
+
+const STANDARD_SKILLS_PROTO: object = (() => {
+    const proto = Object.create(Array.prototype);
+    for (let i = 0; i < STANDARD_SKILL_NAMES.length; i++) {
+        const name = STANDARD_SKILL_NAMES[i]!;
+        if (name.startsWith('Stat')) continue;
+        const idx = i;
+        Object.defineProperty(proto, name, {
+            get(this: unknown[]) { return this[idx]; },
+            enumerable: false,
+            configurable: true,
+        });
+    }
+    return proto;
+})();
+
+function isStandardSkillArray(skills: any[]): boolean {
+    if (skills.length !== STANDARD_SKILL_NAMES.length) return false;
+    for (let i = 0; i < STANDARD_SKILL_NAMES.length; i++) {
+        if (skills[i]?.name !== STANDARD_SKILL_NAMES[i]) return false;
+    }
+    return true;
+}
+
 function isPlaceholderSkillName(name: string): boolean {
     if (name.length <= 4) return false;
     if ((name.charCodeAt(0) | 32) !== 115
@@ -109,6 +139,9 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         && s.stateListeners instanceof Set
         && s.pendingActions instanceof Map
         && s.config && typeof s.config === 'object';
+    let lastChatLen = -1;
+    let lastChatHead: unknown = null;
+    let lastChatTail: unknown = null;
     const deliver = (msg: { type: string; state?: any; stateReceivedAt?: number; actionId?: string; result?: unknown; maxMessageLength?: number }) => {
         if (!canDeliverDirect) {
             s.handleMessage(JSON.stringify(msg));
@@ -127,7 +160,18 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
                 }
                 if (hasChat) st.gameMessages = st.gameMessages.filter((m: { type: number }) => !isPlayerChat(m.type));
             }
-            if (st.gameMessages) s.chatHistory.record(st.gameMessages);
+            if (st.gameMessages) {
+                const msgs = st.gameMessages;
+                const len = msgs.length;
+                const head = len > 0 ? msgs[0] : null;
+                const tail = len > 0 ? msgs[len - 1] : null;
+                if (len !== lastChatLen || head !== lastChatHead || tail !== lastChatTail) {
+                    lastChatLen = len;
+                    lastChatHead = head;
+                    lastChatTail = tail;
+                    s.chatHistory.record(msgs);
+                }
+            }
             if (st.nearbyPlayers && st.nearbyPlayers.length > 0) {
                 for (let i = 0; i < st.nearbyPlayers.length; i++) {
                     const p = st.nearbyPlayers[i];
@@ -151,11 +195,15 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
                 }
             }
             if (st.skills) {
-                for (let i = 0; i < st.skills.length; i++) {
-                    const skill = st.skills[i];
-                    const name = skill?.name;
-                    if (name && !isPlaceholderSkillName(name)) {
-                        Object.defineProperty(st.skills, name, { value: skill, enumerable: false, writable: true, configurable: true });
+                if (isStandardSkillArray(st.skills)) {
+                    Object.setPrototypeOf(st.skills, STANDARD_SKILLS_PROTO);
+                } else {
+                    for (let i = 0; i < st.skills.length; i++) {
+                        const skill = st.skills[i];
+                        const name = skill?.name;
+                        if (name && !isPlaceholderSkillName(name)) {
+                            Object.defineProperty(st.skills, name, { value: skill, enumerable: false, writable: true, configurable: true });
+                        }
                     }
                 }
             }

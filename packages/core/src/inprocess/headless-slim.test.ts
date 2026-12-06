@@ -10,6 +10,7 @@ import {
     slimIncomingSource,
     slimInterfacesSource,
     slimLiteClientSource,
+    slimLocIndexSource,
     slimLruCacheSource,
     slimModelSource,
     slimPix3dSource,
@@ -38,6 +39,7 @@ test('every headless-slim transform matches its pinned vendor source and falls b
         ['server/webclient/src/lite/LiteClient.ts', slimLiteClientSource],
         ['server/webclient/src/bot/reach.ts', slimReachSource],
         ['server/webclient/src/bot/StateCollector.ts', slimStateCollectorSource],
+        ['server/webclient/src/lite/world/LocIndex.ts', slimLocIndexSource],
         ['server/webclient/src/lite/world/SceneLite.ts', slimSceneLiteSource],
         ['server/webclient/src/lite/protocol/zone.ts', slimZoneSource],
         ['server/webclient/src/lite/protocol/incoming.ts', slimIncomingSource],
@@ -495,7 +497,7 @@ test('slimmed StateCollector and SceneLite lazily materialize nearbyLocs, memoiz
     const CollisionMap = (await import(vendor('server/webclient/src/dash3d/CollisionMap.ts'))).default as any;
     const LocType = (await import(vendor('server/webclient/src/config/LocType.ts'))).default as any;
     const ObjType = (await import(vendor('server/webclient/src/config/ObjType.ts'))).default as any;
-    const { LocIndex } = await import(vendor('server/webclient/src/lite/world/LocIndex.ts'));
+    const { LocIndex } = await import(`${vendor('server/webclient/src/lite/world/LocIndex.ts')}?slimidx=1`);
     const { SceneLite } = await import(`${vendor('server/webclient/src/lite/world/SceneLite.ts')}?slimscene=1`);
     const { BotStateCollector } = await import(`${vendor('server/webclient/src/bot/StateCollector.ts')}?slimsc=1`);
 
@@ -531,6 +533,8 @@ test('slimmed StateCollector and SceneLite lazily materialize nearbyLocs, memoiz
         let rawCalls = 0;
         const origRawAt = scene.rawAt.bind(scene);
         scene.rawAt = (...a: any[]) => { rawCalls++; return origRawAt(...a); };
+        const origChunkAt = scene.chunkAt.bind(scene);
+        scene.chunkAt = (...a: any[]) => { rawCalls++; return origChunkAt(...a); };
 
         const map = new CollisionMap();
         const client: any = {
