@@ -52,12 +52,15 @@ export const FORWARDED_HASH_ENV_KEYS = [
   'SIM_TICK_MS',
 ] as const;
 
-// Output/path variables that do not alter simulation outcomes and must not split cache keys across runners.
+// Output/orchestration variables that do not alter simulation outcomes and must not split cache keys across runners.
 const EPHEMERAL_HASH_ENV_KEYS = new Set([
   'SIM_ACK_FILE',
   'SIM_PROFILE_DIR',
+  'ROUTE_ARGS',
   'ROUTE_CHAIN_OUT',
   'ROUTE_CHAIN_CACHE',
+  'ROUTE_CHAIN_SPECULATE',
+  'ROUTE_CHAIN_HYDRATE_FROM',
 ]);
 
 const BEHAVIORAL_ENV_KEYS = new Set<string>([
@@ -107,7 +110,7 @@ const BEHAVIORAL_ENV_PREFIXES = [
 
 export function isHashableEnvKey(key: string, setKeys: readonly string[] = []): boolean {
   if (setKeys.includes(key)) return true;
-  if (EPHEMERAL_HASH_ENV_KEYS.has(key)) return false;
+  if (EPHEMERAL_HASH_ENV_KEYS.has(key) || key.startsWith('ROUTE_CHAIN_')) return false;
   if (BEHAVIORAL_ENV_KEYS.has(key)) return true;
   return BEHAVIORAL_ENV_PREFIXES.some(prefix => key.startsWith(prefix));
 }
