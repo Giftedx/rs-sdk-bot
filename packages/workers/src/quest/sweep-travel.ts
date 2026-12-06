@@ -966,15 +966,12 @@ async function walkFarLegs(
 ): Promise<Walked> {
     const stopped = () => signal?.aborted === true;
     if (stopped()) return STOPPED;
-    const go = (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }, planBudgetMs = SWEEP_PLAN_BUDGET_MS): Promise<Walked> =>
-        goTo(s, world, t, accountOf(s), { legTimeoutTicks, planBudgetMs, signal, ...(precomputedPlan ? { precomputedPlan } : {}) });
+    const go = (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> =>
+        goTo(s, world, t, accountOf(s), { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal, ...(precomputedPlan ? { precomputedPlan } : {}) });
     const router = async (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> => {
         if (stopped()) return STOPPED;
         if (routerOverride) return routerOverride(t);
         let r = await go(t, precomputedPlan);
-        // A search that ran out of time is not a map with no route: it goes once more with twice the budget, as the
-        // prayer altar search does (a gather walk to the Taverley giant rats sat at its 15 s budget on one seed only).
-        if (!r.ok && !stopped() && /^no route \(search over \d+ ms\)/.test(r.detail ?? '')) r = await go(t, undefined, 2 * SWEEP_PLAN_BUDGET_MS);
         for (let i = 0; i < 3 && !r.ok && !stopped(); i++) {
             if (!(await prayPastRefusal(s, world, r, signal))) break;
             r = await go(t);
