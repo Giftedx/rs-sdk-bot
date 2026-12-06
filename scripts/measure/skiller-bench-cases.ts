@@ -852,6 +852,57 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 85 }, bank: [{ id: 58, count: 56 }, { id: 1777, count: 56 }] },
       pass: s => ok(s) && /"made":56/.test(s),
     }),
+    // Batch 3D: strict flax picking + spinning 348 bow strings, Entrana bankless glass vs Seers flax, and banked/chopped willow fletching.
+    skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['8000', 'PICK_FLAX=1', 'PRODUCT_TARGET=348', 'RAW_RESERVE=0', 'DEPOSIT_CLUTTER=1'], {
+      key: 'extra:flax-bowstrings-348', timeoutMs: 600_000,
+      output: /"stringsBank":(\d+)/,
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 10, Agility: 50, Hitpoints: 30 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }] },
+      pass: s => ok(s) && /SPIN_BANK .*"stringsBank":348\b/.test(s),
+    }),
+    skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'MAX_MAKE=10', 'CAP=2500'], {
+      key: 'extra:entrana-glass-10', timeoutMs: 300_000,
+      output: /"xpPerTick":([\d.]+)/,
+      presetConfig: { position: { x: 2808, z: 3441, level: 0 }, skills: { Crafting: 52, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 }, equipment: [{ id: 1353, count: 1, slot: 3 }], bank: [{ id: 995, count: 500 }] },
+      pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,"made":10\b/.test(s),
+    }),
+    skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=70', 'CAP=15000'], {
+      key: 'extra:craft-entrana-glass-70', timeoutMs: 600_000,
+      output: /"xpPerTick":([\d.]+)/,
+      presetConfig: { position: { x: 2808, z: 3441, level: 0 }, skills: { Crafting: 52, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 }, bank: [{ id: 995, count: 500 }] },
+      pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,"level":(?:7\d|[89]\d)\b/.test(s),
+    }),
+    skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['25000', 'PICK_FLAX=1', 'TARGET_LEVEL=70', 'RAW_RESERVE=0', 'DEPOSIT_CLUTTER=1'], {
+      key: 'extra:craft-flax-seers-70', timeoutMs: 600_000,
+      output: /xpGain=(\d+)/,
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 52, Agility: 50, Hitpoints: 50 } },
+      pass: s => ok(s) && /SPIN_BANK .*"ok":true/.test(s),
+    }),
+    skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=120000'], {
+      key: 'extra:craft-entrana-glass-99', timeoutMs: 900_000,
+      output: /"xpPerTick":([\d.]+)/,
+      presetConfig: { position: { x: 2808, z: 3441, level: 0 }, skills: { Crafting: 52, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 }, bank: [{ id: 995, count: 500 }] },
+      pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,"level":99\b/.test(s),
+    }),
+    skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=10000', 'CAP=3000', 'MEMBERS=1', 'ORDER_MODE=best-effort', 'ALLOW_EMPTY=1'], {
+      key: 'extra:fletch-banked-willows', timeoutMs: 600_000, output: /"made":(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 40, Agility: 50 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1519, count: 169 }] },
+      pass: s => ok(s) && /"made":169,"banked":169/.test(s),
+    }),
+    skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=10000', 'CAP=600', 'MEMBERS=1', 'ORDER_MODE=best-effort', 'ALLOW_EMPTY=1'], {
+      key: 'extra:fletch-banked-willows-empty', timeoutMs: 300_000, output: /"made":(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 40 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 58, count: 10 }] },
+      pass: s => ok(s) && /"made":0,"banked":0/.test(s),
+    }),
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_BURY=0', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_USE_BANK_STRINGS=1', 'FLETCH_TARGET=60', 'CAP=6000'], {
+      key: 'extra:fletch-willow-strings-60', timeoutMs: 600_000, output: /fletching=(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 80, Fletching: 50, Attack: 40, Strength: 40, Defence: 40, Hitpoints: 40, Magic: 59 }, inventory: [{ id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 1777, count: 80 }] },
+      pass: s => ok(s) && / died=false /.test(s),
+    }),
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_BURY=0', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_USE_BANK_STRINGS=1', 'FLETCH_TARGET=99', 'CAP=80000'], {
+      key: 'extra:fletch-willow-99', timeoutMs: 900_000, output: /fletching=(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 85, Fletching: 40, Attack: 40, Strength: 40, Defence: 40, Hitpoints: 40, Magic: 59 }, inventory: [{ id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 1777, count: 348 }] },
+      pass: s => ok(s) && / died=false /.test(s),
+    }),
     { key: 'fighter:giant', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '1500', 'giant'], pass: ok, output: /kills=(\d+)/,
       presetConfig: { position: { x: 2545, z: 3144, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
     { key: 'fighter:ranged-gather', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ranged-gather', 'CAP=1500', 'MAX_KILLS=2', 'AMMO=90', 'FOOD=3', 'FOOD_ID=333'], pass: s => ok(s) && s.includes('RANGED_BANK'),

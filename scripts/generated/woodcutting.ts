@@ -70,6 +70,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { xpForLevel } from '../../packages/planner/src/curve';
 import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
 import { canSendCountNow, clearCountFlag, sendCountNow } from '../../packages/workers/src/bank-artisan/crafting-production';
+import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { reserveUserEvents } from '../../packages/workers/src/bank-artisan/burst';
 import {
     decomposeInstantBankAmounts,
@@ -92,6 +93,7 @@ const ONLY_TREE = process.env.WC_TREE ?? '';
 const FLETCH = process.env.WC_FLETCH ?? '';
 // WC_FLETCH_BANK=1 with WC_FLETCH=longbow banks the bows at the site bank, for stringing later, instead of dropping them.
 const FLETCH_BANK = process.env.WC_FLETCH_BANK === '1';
+const FLETCH_USE_BANK_STRINGS = process.env.FLETCH_USE_BANK_STRINGS === '1';
 const BOWS = /longbow$/i;
 const FLETCH_TARGET = Number(process.env.FLETCH_TARGET ?? 99);
 const BANK_LOGS = Number(process.env.WC_BANK_LOGS ?? 0);
@@ -339,10 +341,21 @@ try {
         console.log(`WC_PACK_BANKED ${JSON.stringify({ items: n0, left: clutter(), pack: (s.sdk.getInventory() ?? []).length })}`);
     };
 
+    let bankBowStrings = 0;
+    let bankUnstrungLongbows = 0;
+    const heldUnstrungLongbows = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => i.id === 58).length;
+    const readFletchBankCounts = (itemsList: readonly any[], depositedUnstrung = 0) => {
+        if (!FLETCH_USE_BANK_STRINGS) return;
+        const strings = itemsList.filter(i => i.id === 1777).reduce((n, i) => n + i.count, 0);
+        const unstrung = itemsList.filter(i => i.id === 58).reduce((n, i) => n + i.count, 0);
+        if (itemsList.length > 0 || bankBowStrings === 0) bankBowStrings = strings;
+        bankUnstrungLongbows = Math.max(unstrung, bankUnstrungLongbows + depositedUnstrung);
+    };
+
     // ---- Step 0: at a site with a bank, withdraw a missing knife, tinderbox (WC_BURN_TARGET) and best owned axe in
     // one fast bank trip.
     const needTinder = () => BURN_TARGET > 0 && fmlvl() < BURN_TARGET && slotOf(TINDERBOX) === undefined;
-    if (site.bank && (slotOf(/^knife$/i) === undefined || tier(axeHeld()) < tier('rune') || needTinder())) {
+    if (site.bank && (slotOf(/^knife$/i) === undefined || tier(axeHeld()) < tier('rune') || needTinder() || FLETCH_USE_BANK_STRINGS)) {
         const p = pos();
         if (!p || cheb(site.bank, p) > 14) await walk(site.bank.x, site.bank.z, 3);
         const opened = await openBankBoothDirect(s, {
@@ -354,8 +367,9 @@ try {
         if (opened) {
             // The same visit banks the clutter, so a full pack takes the axe (route run 47662914547 seed 9: 28 items
             // after the knight thieving, "no axe" with a Bronze axe in the bank) and Step 3b needs no bank stop of its own.
-            if (((BANK_LOGS > 0 || BURN_TARGET > 0) && clutter() >= JUNK_MIN) || 28 - (s.sdk.getInventory() ?? []).length < 3) await bankClutter();
+            if (((BANK_LOGS > 0 || BURN_TARGET > 0 || FLETCH_BANK) && clutter() >= (FLETCH_USE_BANK_STRINGS ? 1 : JUNK_MIN)) || 28 - (s.sdk.getInventory() ?? []).length < 3) await bankClutter();
             const items = () => (st()?.bank?.items ?? []) as any[];
+            readFletchBankCounts(items());
             const reqs: { id: number; amount: number; item: any }[] = [];
             const knife = slotOf(/^knife$/i) === undefined ? items().find(i => /^knife$/i.test(i.name) && i.count > 0) : undefined;
             if (knife) reqs.push({ id: knife.id, amount: 1, item: knife });
@@ -607,6 +621,7 @@ try {
 
             const inv = (s.sdk.getInventory() ?? []) as any[];
             const heldBetter = inv.filter(i => DROP_LOGS.test(i.name)).length;
+            const heldUnstrungBefore = inv.filter(i => i.id === 58).length;
             const items = () => (st()?.bank?.items ?? []) as any[];
             const depReqs: { id: number; slot: number; amount: number; count: number }[] = [];
             const seenDep = new Set<number>();
@@ -751,6 +766,8 @@ try {
             }
 
             bankBones = items().filter(i => BONE_IDS.includes(i.id)).reduce((n, i) => n + i.count, 0);
+            const depositedUnstrung = Math.max(0, heldUnstrungBefore - ((s.sdk.getInventory() ?? []) as any[]).filter(i => i.id === 58).length);
+            readFletchBankCounts(items(), depositedUnstrung);
             // A withdrawal that gives no bone ends the restocks, so the bot does not walk the bank loop for nothing.
             if (room > 0 && boneCount() <= before) {
                 console.log(`WARN restock gave no bones: bank ${JSON.stringify(items().slice(0, 8).map(i => [i.id, i.count]))} room=${room} ${lastFail}`);
@@ -820,7 +837,11 @@ try {
         bones = boneCount();
     };
     const prayerLeft = () => PRAYER_TARGET > 0 && buryOn() && (boneCount() > 0 || canBank() || giverLeft());
-    const fletchLeft = () => !!FLETCH && flvl() < FLETCH_TARGET;
+    const willowLogsNeeded = () =>
+        FLETCH === 'longbow' && FLETCH_USE_BANK_STRINGS
+            ? willowLogsForBankStrings(fxp(), xpForLevel(FLETCH_TARGET), bankBowStrings, bankUnstrungLongbows + heldUnstrungLongbows())
+            : Infinity;
+    const fletchLeft = () => !!FLETCH && flvl() < FLETCH_TARGET && willowLogsNeeded() > 0;
     const betterHeld = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => DROP_LOGS.test(i.name)).length;
     const bankLogsLeft = () => BANK_LOGS > 0 && logsBanked < BANK_LOGS;
     // WC_BURN_TARGET: the better logs Firemaking can burn, and the logs the target still needs (the XP a log is measured
@@ -974,6 +995,8 @@ try {
     const normalHeld = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => NORMAL_LOGS.test(i.name)).length;
     const shaftLogsEnough = () => FLETCH === 'shafts' && fletchLeft() && lvl() >= TARGET && !prayerLeft() && !bankLogsLeft()
         && (normalHeld() - KEEP_LOGS) * (shaftXpPerLog || SHAFT_XP_GUESS) >= xpForLevel(FLETCH_TARGET) - fxp();
+    const willowLogsEnough = () => FLETCH === 'longbow' && FLETCH_USE_BANK_STRINGS && fletchLeft() && lvl() >= TARGET && !prayerLeft() && !bankLogsLeft()
+        && betterHeld() > 0 && betterHeld() >= willowLogsNeeded();
     const fletchPack = async () => {
         const f0 = now();
         fletchCalls++;
@@ -983,8 +1006,11 @@ try {
         const slot = FLETCH === 'longbow' ? 'b' : 'a';
         const count = () => ((s.sdk.getInventory() ?? []) as any[]).filter(isTarget).length;
         const fx0 = fxp(), n0 = count();
-        for (let r = 0; r < 12 && count() > keep && left() > 0 && !died; r++) {
-            const want = count() - keep;
+        const cutLimit = FLETCH === 'longbow' && FLETCH_USE_BANK_STRINGS ? willowLogsNeeded() : Infinity;
+        let cutThisPack = 0;
+        for (let r = 0; r < 12 && count() > keep && cutThisPack < cutLimit && left() > 0 && !died; r++) {
+            const want = Math.min(count() - keep, cutLimit - cutThisPack);
+            if (want <= 0) break;
             const button = componentId(`${menu}:${want === 1 ? 'make1' : 'makex'}_${slot}`);
             const fast = fastMenu && (want === 1 || canSendCountNow(s.client));
             if (!fast && st()?.modalOpen) await closeModals();
@@ -1017,10 +1043,10 @@ try {
             }
             // A level-up dialog ends the chain: the next pass closes it and starts the chain again at once.
             let prev = count(), idle = 0;
-            while (count() > keep && idle < 4 && left() > 0 && !died) {
+            while (count() > keep && cutThisPack < cutLimit && idle < 4 && left() > 0 && !died) {
                 await waitTicks(s, 1);
                 const n = count();
-                if (n < prev) { logsCut += prev - n; prev = n; idle = 0; } else idle++;
+                if (n < prev) { const d = prev - n; logsCut += d; cutThisPack += d; prev = n; idle = 0; } else idle++;
                 if (st()?.dialog?.isOpen) break;
             }
             if (fast) {
@@ -1075,7 +1101,7 @@ try {
         // WC_BURN_TARGET burns first: the banked logs are the ones left after the Firemaking target.
         const lastLogs = bankLogsLeft() && !burnLeft() && betterHeld() > 0 && logsBanked + betterHeld() >= BANK_LOGS;
         const burnN = BURN_TARGET > 0 ? burnNow({ burnable: burnable().length, need: burnNeed(), packFull: invLen() >= 27 }) : 0;
-        if ((invLen() >= 27 || lastLogs || burnN > 0 || shaftLogsEnough()) && !(buryOn() && boneCount() > 0 && (knifeAndLog || invLen() < 28))) {
+        if ((invLen() >= 27 || lastLogs || burnN > 0 || shaftLogsEnough() || willowLogsEnough()) && !(buryOn() && boneCount() > 0 && (knifeAndLog || invLen() < 28))) {
             if (burnLeft() && burnN === 0 && betterHeld() > 0) await end(false, `Firemaking ${fmlvl()} burns none of the logs held`);
             // The bank when bones are wanted or held (past PRAYER_TARGET they go back in); else the logs go on the
             // ground, which takes fewer ticks than the walk to the bank.

@@ -6,11 +6,13 @@ import { join } from 'node:path';
 import { accountOf, countItems, finish, getWorld, logoutSession, openBot, settle } from '../../../core/src/bot';
 import { disembark, sail } from '../../../core/src/boat';
 import { bankCargo } from '../../../core/src/cargo';
-import { depositObserved } from '../../../core/src/deposit';
+import { onEntrana } from '../../../core/src/danger';
+import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { gatherItems } from '../../../core/src/gather';
 import { componentId } from '../../../core/src/logout';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
+import { xpForLevel } from '../../../core/src/xp-curve';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { abortable, executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { BotWorldState } from '../../../../vendor/rs-sdk/sdk/types';
@@ -29,7 +31,11 @@ import { itemMagicRecipe, jewelleryRecipes, type JewelleryRecipe } from './recip
 import { runItemMagicBanked, walkCloseBank } from './magic';
 import { cookingRecipes, runCookingBatch } from './cooking';
 import {
+    canSendCountNow,
+    canWriteHeldUse,
+    clearCountFlag,
     inventoryRecipes,
+    menuBatchOption,
     productionEffect,
     runBlackDhideSetsCli,
     runInventoryBank,
@@ -37,11 +43,13 @@ import {
     runProgressiveProductionCli,
     runSoftenClayCli,
     runTanningCli,
+    sendCountNow,
+    writeHeldUse,
     type InventoryRecipe,
     type ProductionSnapshot,
     type Tile,
 } from './crafting-production';
-import { actionSessionOwner, finishActionSession, productionStopRequested, watchProductionLife } from './runtime';
+import { actionSessionOwner, finishActionSession, nearestBank, productionStopRequested, watchProductionLife } from './runtime';
 import type { ArtisanExternalDeps, Session } from './types';
 
 export * from './crafting-production';
@@ -55,6 +63,7 @@ export function registerDefaultJewelleryBankJobRunner(fn: (s: Session, j: any, s
 
 const SEERS_BANK = { x: 2727, z: 3492, level: 0 };
 const WHEEL_HOUSE = { x: 2715, z: 3471, level: 0 };
+const SEERS_FLAX = { x: 2744, z: 3445, level: 0 };
 
 export function spinLimits(maximum: number, reserve: number, cap: number, trips: number) {
     if (![maximum, reserve, cap, trips].every(Number.isSafeInteger) || maximum < 1 || reserve < 0 || cap < 1 || trips < 1) {
@@ -205,10 +214,19 @@ export function spinInputFailure(made: number, maximum: number, rawBank: number,
     return made < maximum && rawBank <= reserve ? 'no spinning progress: bank flax at reserve' : '';
 }
 
+function mergeSpinEnv(args: readonly string[], env: Record<string, string | undefined>): Record<string, string | undefined> {
+    const out: Record<string, string | undefined> = { ...env };
+    for (const token of args) {
+        const m = /^([A-Z][A-Z0-9_]*)=([\s\S]*)$/.exec(token);
+        if (m) out[m[1]!] = m[2]!;
+    }
+    return out;
+}
+
 export async function runSpinBowstrings(
     botName: string,
     restArgs: readonly string[],
-    env: Record<string, string | undefined> = process.env,
+    rawEnv: Record<string, string | undefined> = process.env,
     io: {
         open?: typeof openBot;
         ready?: (s: Session) => Promise<boolean>;
@@ -217,10 +235,22 @@ export async function runSpinBowstrings(
         stop?: () => boolean;
     } = {},
 ): Promise<{ ok: boolean; made: number; spunTotal: number; ticks: number; summary: string; failure?: string }> {
-    const MAX_MAKE = Number(env.MAX_MAKE ?? 56);
+    const env = mergeSpinEnv(restArgs, rawEnv);
+    const posArgs = restArgs.filter(a => !/^[A-Z][A-Z0-9_]*=/.test(a));
+    const PICK_FLAX = env.PICK_FLAX === '1';
+    const DEPOSIT_CLUTTER = env.DEPOSIT_CLUTTER === '1';
+    const PRODUCT_TARGET = env.PRODUCT_TARGET !== undefined ? Number(env.PRODUCT_TARGET) : undefined;
+    const TARGET_LEVEL = env.TARGET_LEVEL !== undefined ? Number(env.TARGET_LEVEL) : undefined;
+    if (PRODUCT_TARGET !== undefined && (!Number.isSafeInteger(PRODUCT_TARGET) || PRODUCT_TARGET < 1)) {
+        throw Error('invalid finite spinning limits');
+    }
+    if (TARGET_LEVEL !== undefined && (!Number.isSafeInteger(TARGET_LEVEL) || TARGET_LEVEL < 2 || TARGET_LEVEL > 99)) {
+        throw Error('invalid finite spinning limits');
+    }
+    const MAX_MAKE = Number(env.MAX_MAKE ?? (PRODUCT_TARGET !== undefined ? PRODUCT_TARGET : 56));
     const RAW_RESERVE = Number(env.RAW_RESERVE ?? 50);
-    const CAP = Number(restArgs[0] ?? env.CAP ?? 15000);
-    const MAX_TRIPS = Number(env.MAX_TRIPS ?? MAX_MAKE + 2);
+    const CAP = Number(posArgs[0] ?? env.CAP ?? 15000);
+    const MAX_TRIPS = Number(env.MAX_TRIPS ?? (PICK_FLAX || PRODUCT_TARGET !== undefined ? Math.max(MAX_MAKE + 2, 100) : MAX_MAKE + 2));
     spinLimits(MAX_MAKE, RAW_RESERVE, CAP, MAX_TRIPS);
     const externalSession = io.session;
     let requested = false;
@@ -287,7 +317,9 @@ export async function runSpinBowstrings(
             }
         };
         const xp0 = s.sdk.getSkillXp('Crafting') ?? 0;
-        const protectedKit = s.sdk.getInventory().filter(i => !/^flax$|^bow string$/i.test(i.name)).map(i => ({ id: i.id, count: i.count }));
+        const protectedKit = DEPOSIT_CLUTTER
+            ? []
+            : s.sdk.getInventory().filter(i => !/^flax$|^bow string$/i.test(i.name)).map(i => ({ id: i.id, count: i.count }));
         let hpMin = s.sdk.getSkill('Hitpoints')?.level ?? 10;
         const life = pos()?.lifeId;
         let died = false;
@@ -298,15 +330,47 @@ export async function runSpinBowstrings(
         unwatch = off;
         let made = 0;
         let spunTotal = 0;
+        let pickedFlax = 0;
         let bankTrips = 0;
         let walkTicks = 0;
         let cachedWalker: ReturnType<typeof sessionWalker> | undefined;
+        const bankStringsCount = () => {
+            const items = s.sdk.getState()?.bank?.items ?? [];
+            return items.filter(i => i.id === 1777 || i.id === 1778).reduce((n, i) => n + i.count, 0);
+        };
+        const targetReached = () =>
+            (PRODUCT_TARGET !== undefined && ((initialStock ? bankStringsCount() : 0) + bowstringsCount() >= PRODUCT_TARGET || made >= MAX_MAKE))
+            || (TARGET_LEVEL !== undefined && (s.sdk.getSkill('Crafting')?.baseLevel ?? 1) >= TARGET_LEVEL);
+        const remainingNeeded = () => {
+            let need = MAX_MAKE - made;
+            if (PRODUCT_TARGET !== undefined) {
+                const knownStrings = (s.sdk.getState()?.bank?.items ? bankStringsCount() : (initialStock?.items[1777] ?? 0) + spunTotal) + bowstringsCount();
+                need = Math.min(need, Math.max(0, PRODUCT_TARGET - knownStrings));
+            }
+            if (TARGET_LEVEL !== undefined) {
+                const remXp = Math.max(0, xpForLevel(TARGET_LEVEL) - (s.sdk.getSkillXp('Crafting') ?? 0));
+                if (remXp <= 0) need = 0;
+                else need = Math.min(need, Math.ceil(remXp / 375));
+            }
+            return Math.max(0, need);
+        };
         const walk = async (x: number, z: number, tol = 2): Promise<boolean> => {
             const a = s.tick();
             const walker = await (cachedWalker ??= sessionWalker(s));
+            const curPos = pos();
+            if (curPos && (curPos.level !== 0 || Math.max(Math.abs(curPos.worldX - x), Math.abs(curPos.worldZ - z)) > 48)) {
+                const acFar = new AbortController();
+                const offFar = s.onTick(() => { if (over()) acFar.abort(); });
+                try {
+                    const far = await goTo(s, await getWorld(), { x, z, level: 0 }, accountOf(s), { signal: acFar.signal });
+                    if (!far.ok) console.log(`WALK goTo fail ${far.detail} ticks=${far.ticks}`);
+                } finally {
+                    offFar();
+                }
+            }
             for (let i = 0; i < 3 && !over(); i++) {
                 const p = pos();
-                if (p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol) break;
+                if (p && p.level === 0 && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol) break;
                 const r = await walkPath(walker, [{ x, z, tol }], { stop: over });
                 if (!r.ok) {
                     console.log(`WALK fail ${r.detail} ticks=${r.ticks}`);
@@ -315,7 +379,7 @@ export async function runSpinBowstrings(
             }
             walkTicks += s.tick() - a;
             const p = pos();
-            return !!p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol;
+            return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol;
         };
         const climbLadder = async (direction: 'up' | 'down'): Promise<boolean> => {
             const targetLevel = direction === 'up' ? 1 : 0;
@@ -335,7 +399,7 @@ export async function runSpinBowstrings(
             return pos()?.level === targetLevel;
         };
         const bank = async (withdraw = true) => {
-            if (pos()?.level === 1) {
+            if (pos()?.level === 1 && Math.max(Math.abs(pos()!.worldX - WHEEL_HOUSE.x), Math.abs(pos()!.worldZ - WHEEL_HOUSE.z)) <= 12) {
                 if (!await climbLadder('down')) throw Error('spinning bank ladder descent unconfirmed');
             }
             if (!await walk(SEERS_BANK.x, SEERS_BANK.z, 2) || pos()?.level !== 0 || Math.max(Math.abs(pos()!.worldX - SEERS_BANK.x), Math.abs(pos()!.worldZ - SEERS_BANK.z)) > 2) {
@@ -343,6 +407,9 @@ export async function runSpinBowstrings(
             }
             await freshBank();
             initialStock ??= bankSnapshot();
+            if (DEPOSIT_CLUTTER && s.sdk.getInventory().some(i => i.id !== 1779 && i.id !== 1777 && i.id !== 1780)) {
+                await depositPack(s, i => i.id === 1779 || i.id === 1777 || i.id === 1780);
+            }
             const note = s.sdk.getInventory().find(i => i.id === 1780);
             const beforeBankFlax = note
                 ? (s.sdk.getState()?.bank?.items.filter(i => i.id === 1779).reduce((n, i) => n + i.count, 0) ?? 0)
@@ -377,7 +444,7 @@ export async function runSpinBowstrings(
                     spunTotal += Math.max(0, beforeBowstrings - bowstringsCount());
                 }
             }
-            if (!cleaning && !over() && s.sdk.getInventory().some(i => i.id !== 1779 && i.id !== 1777)) {
+            if (!cleaning && !over() && !DEPOSIT_CLUTTER && s.sdk.getInventory().some(i => i.id !== 1779 && i.id !== 1777)) {
                 await bankCargo(s, [/^bow string$/i], 0, { stopped: over });
             }
             if (!withdraw) {
@@ -388,7 +455,8 @@ export async function runSpinBowstrings(
             const stock = flaxRow?.count ?? 0;
             const held = s.sdk.getInventory().length;
             const free = 28 - held;
-            const take = withdraw ? Math.min(free, MAX_MAKE - made, Math.max(0, stock - RAW_RESERVE)) : 0;
+            const remNeed = remainingNeeded();
+            const take = withdraw && !targetReached() ? Math.min(free, remNeed, Math.max(0, stock - RAW_RESERVE)) : 0;
             if (take > 0) {
                 const have0 = flaxCount();
                 if (hasDirectChannel(s) && flaxRow) {
@@ -493,14 +561,62 @@ export async function runSpinBowstrings(
                 }
             }
         };
+        const pickFlaxBatch = async (wantTotal: number) => {
+            if (wantTotal <= flaxCount() || over()) return;
+            if (!await walk(SEERS_FLAX.x, SEERS_FLAX.z, 4)) throw Error('spinning flax field arrival unconfirmed');
+            let idle = 0;
+            while (flaxCount() < wantTotal && s.sdk.getInventory().length < 28 && !over()) {
+                const p = pos();
+                if (!p || Math.max(Math.abs(p.worldX - SEERS_FLAX.x), Math.abs(p.worldZ - SEERS_FLAX.z)) > 15) {
+                    await walk(SEERS_FLAX.x, SEERS_FLAX.z, 4);
+                    continue;
+                }
+                const locs = (s.sdk.getState()?.nearbyLocs ?? [])
+                    .filter((l: any) => /^flax$/i.test(l.name) && l.reachable !== false)
+                    .sort((a: any, b: any) => a.distance - b.distance);
+                const loc = locs[0];
+                if (!loc) {
+                    await waitTicks(s, 1);
+                    if (++idle >= 40) throw Error('flax spawns unavailable');
+                    continue;
+                }
+                idle = 0;
+                const before = flaxCount();
+                const pickOpt = (loc.optionsWithIndex ?? []).find((o: any) => /pick/i.test(o.text));
+                if (hasDirectChannel(s) && loc.distance <= 1 && pickOpt) {
+                    await reserveUserEvents(s, 1);
+                    await s.sdk.sendInteractLoc(loc.x, loc.z, loc.id, pickOpt.opIndex);
+                } else {
+                    await s.bot.interactLoc(loc, 'Pick');
+                }
+                await waitUntil(
+                    s,
+                    st =>
+                        over()
+                        || flaxCount() > before
+                        || !(st?.nearbyLocs ?? []).some((l: any) => l.id === loc.id && l.x === loc.x && l.z === loc.z),
+                    { timeoutTicks: 6 },
+                );
+                const delta = Math.max(0, flaxCount() - before);
+                if (delta > 0) pickedFlax += delta;
+            }
+        };
         console.log(`START spin-bowstrings ${botName} at=${pos()?.worldX},${pos()?.worldZ},${pos()?.level}`);
         await bank();
-        while (!over() && made < MAX_MAKE && bankTrips < MAX_TRIPS) {
-            if (flaxCount() === 0) {
+        while (!over() && !targetReached() && made < MAX_MAKE && bankTrips < MAX_TRIPS) {
+            if (flaxCount() === 0 && !PICK_FLAX) {
                 await bank();
                 if (flaxCount() === 0) break;
             }
+            if (PICK_FLAX && flaxCount() < remainingNeeded() && s.sdk.getInventory().length < 28) {
+                const tripCap = Math.min(28 - s.sdk.getInventory().filter(i => i.id !== 1779).length, remainingNeeded());
+                if (tripCap > flaxCount()) await pickFlaxBatch(tripCap);
+            }
+            if (flaxCount() === 0) break;
             await spin();
+            if (!over() && !targetReached() && made < MAX_MAKE && bankTrips < MAX_TRIPS) {
+                await bank();
+            }
         }
         if (over()) throw Error('spinning stop/life/session/budget limit');
         await bank(false);
@@ -510,17 +626,26 @@ export async function runSpinBowstrings(
         const rawBank = bankItems.filter(i => /^flax$/i.test(i.name)).reduce((n, i) => n + i.count, 0);
         const stringsBank = bankItems.filter(i => /^bow string$/i.test(i.name)).reduce((n, i) => n + i.count, 0);
         const finalStock = bankSnapshot();
-        const reconciled = !!initialStock && spinConversion(initialStock, finalStock, MAX_MAKE) === made;
+        const conversionBase =
+            initialStock && pickedFlax > 0
+                ? { ...initialStock, items: { ...initialStock.items, 1779: (initialStock.items[1779] ?? 0) + pickedFlax } }
+                : initialStock;
+        const reconciled = !!conversionBase && spinConversion(conversionBase, finalStock, Math.max(MAX_MAKE, made)) === made;
         spunTotal = initialStock ? stringsBank - (initialStock.items[1777] ?? 0) : 0;
         const preserved = protectedKit.every(i => s.sdk.getInventory().filter(j => j.id === i.id).reduce((n, j) => n + j.count, 0) === i.count);
         const xpGain = (s.sdk.getSkillXp('Crafting') ?? 0) - xp0;
-        const ok = !over() && reconciled && made === MAX_MAKE && spunTotal === made && rawBank >= RAW_RESERVE && preserved && !died && hpMin >= 7 && xpGain > 0;
-        const inputFailure = spinInputFailure(made, MAX_MAKE, rawBank, RAW_RESERVE);
+        const customTarget = PRODUCT_TARGET !== undefined || TARGET_LEVEL !== undefined;
+        const targetMet = customTarget
+            ? (PRODUCT_TARGET === undefined || stringsBank >= PRODUCT_TARGET)
+              && (TARGET_LEVEL === undefined || (s.sdk.getSkill('Crafting')?.baseLevel ?? 1) >= TARGET_LEVEL)
+            : made === MAX_MAKE;
+        const ok = !over() && reconciled && targetMet && spunTotal === made && rawBank >= RAW_RESERVE && preserved && !died && hpMin >= 7 && (made === 0 ? customTarget : xpGain > 0);
+        const inputFailure = ok ? '' : spinInputFailure(made, MAX_MAKE, rawBank, RAW_RESERVE);
         const stop = inputFailure ? 'input-wait' : ok ? 'target' : 'incomplete';
-        console.log('SPIN_BANK ' + JSON.stringify({ ok, made, spunTotal, rawBank, stringsBank, reconciled, preserved, xpGain, hpMin, died, targetMet: ok, stop, inventory: s.sdk.getInventory(), bank: bankItems }));
+        console.log('SPIN_BANK ' + JSON.stringify({ ok, made, spunTotal, pickedFlax, rawBank, stringsBank, reconciled, preserved, xpGain, hpMin, died, targetMet: ok, stop, inventory: s.sdk.getInventory(), bank: bankItems }));
         await s.bot.closeBank();
         off();
-        const detail = `${inputFailure ? inputFailure + ' ' : ''}ticks=${used()} made=${made} spunTotal=${spunTotal} rawBank=${rawBank} xpGain=${xpGain} preserved=${preserved} hpMin=${hpMin} died=${died} targetMet=${ok ? 1 : 0} stop=${stop}`;
+        const detail = `${inputFailure ? inputFailure + ' ' : ''}ticks=${used()} made=${made} spunTotal=${spunTotal} pickedFlax=${pickedFlax} rawBank=${rawBank} stringsBank=${stringsBank} xpGain=${xpGain} preserved=${preserved} hpMin=${hpMin} died=${died} targetMet=${ok ? 1 : 0} stop=${stop}`;
         await complete(ok, detail);
         return { ok, made, spunTotal, ticks: used(), summary: detail, failure: ok ? undefined : detail };
     } catch (e) {
@@ -2388,20 +2513,550 @@ export async function runBankedGlass(s: Session, o: GlassSupplyOptions, stop: ()
     return result;
 }
 
+// ---- Entrana Bankless Glassblowing (research/tick-tricks-web.md §19.2) ----
+
+export const ENTRANA_SEAWEED_TOUR = [
+    { x: 2810, z: 3387 },
+    { x: 2809, z: 3388 },
+    { x: 2809, z: 3385 },
+    { x: 2807, z: 3386 },
+    { x: 2807, z: 3384 },
+    { x: 2805, z: 3384 },
+    { x: 2805, z: 3381 },
+    { x: 2804, z: 3380 },
+    { x: 2803, z: 3382 },
+    { x: 2804, z: 3385 },
+] as const;
+
+const ENTRANA_PIPE_TILE = { x: 2822, z: 3355 };
+const ENTRANA_RANGE_STAND = { x: 2821, z: 3351 };
+const ENTRANA_RANGE_LOC = { id: 2728, x: 2822, z: 3351 };
+const ENTRANA_SANDPIT_STAND = { x: 2815, z: 3341 };
+const ENTRANA_SANDPIT_LOC = { id: 2645, x: 2816, z: 3341 };
+const ENTRANA_FURNACE_STAND = { x: 2832, z: 3351 };
+const ENTRANA_FURNACE_LOC = { id: 2781, x: 2833, z: 3351 };
+const ENTRANA_PORT_DOCK = { x: 3046, z: 3236 };
+const ENTRANA_RETURN_DOCK = { x: 2830, z: 3335 };
+const CATHERBY_ARHEIN = { x: 2804, z: 3430 };
+const PORT_SARIM_BUCKETS = [{ x: 3026, z: 3289 }, { x: 3020, z: 3291 }] as const;
+const ENTRANA_GLASS_PRODUCT_IDS = new Set([1919, 229, 567]);
+const ENTRANA_KEEP_IDS = new Set([1925, 1783, 1785, 401, 1781, 1775, 1919, 229, 567, 995]);
+
+export type EntranaGlassOptions = {
+    maximum?: number;
+    targetLevel?: number;
+    cap: number;
+    bucketCount: number;
+    members: boolean;
+    returnPort: boolean;
+};
+
+export function entranaGlassOptions(env: Record<string, string | undefined>): EntranaGlassOptions {
+    const maximum = env.MAX_MAKE !== undefined ? Number(env.MAX_MAKE) : undefined;
+    const targetLevel = env.TARGET_LEVEL !== undefined ? Number(env.TARGET_LEVEL) : undefined;
+    const cap = Number(env.CAP ?? 90000);
+    const bucketCount = Number(env.BUCKETS ?? 10);
+    if (
+        (maximum !== undefined && (!Number.isSafeInteger(maximum) || maximum < 1))
+        || (targetLevel !== undefined && (!Number.isSafeInteger(targetLevel) || targetLevel < 2 || targetLevel > 99))
+        || !Number.isSafeInteger(cap)
+        || cap < 1
+        || !Number.isSafeInteger(bucketCount)
+        || bucketCount < 1
+        || bucketCount > 14
+    ) {
+        throw Error('invalid entrana glass options');
+    }
+    return {
+        maximum: maximum ?? (targetLevel === undefined ? 10 : undefined),
+        targetLevel,
+        cap,
+        bucketCount,
+        members: env.MEMBERS === '1',
+        returnPort: env.RETURN_MAINLAND !== '0',
+    };
+}
+
+export function entranaGlassProduct(level: number) {
+    if (level >= 46) return { id: 567, letter: 'c' as const, menu: 'skill_multi3:make1_c', blowXp: 1312.5, totalXp: 1812.5, level: 46 };
+    if (level >= 33) return { id: 229, letter: 'b' as const, menu: 'skill_multi3:make1_b', blowXp: 875, totalXp: 1375, level: 33 };
+    return { id: 1919, letter: 'a' as const, menu: 'skill_multi3:make1_a', blowXp: 437.5, totalXp: 937.5, level: 1 };
+}
+
+export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: () => boolean = () => false) {
+    if (!o.members) throw Error('entrana glass refused: MEMBERS=1 required');
+    const start = s.tick();
+    const first = s.sdk.getState()?.player;
+    const initialHp = s.sdk.getSkill('Hitpoints')?.level ?? 10;
+    const minSafeHp = Math.max(5, Math.ceil(initialHp / 2));
+    const initialXp = s.sdk.getSkillXp('Crafting') ?? 0;
+    const ac = new AbortController();
+    const parent = executionContext.getStore();
+    const life = watchProductionLife(s, stop, { allowDamage: true });
+    const check = () => {
+        const why = life.reason();
+        if (why) throw Error('entrana glass ' + why);
+        const hp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
+        if (hp < minSafeHp) throw Error(`entrana glass hp ${hp} below safe floor ${minSafeHp}`);
+        if (s.tick() - start >= o.cap) throw Error('entrana glass CAP reached');
+        ac.signal.throwIfAborted();
+    };
+    const guard = () => {
+        try {
+            check();
+        } catch (e) {
+            ac.abort(e);
+        }
+    };
+    const off = s.onTick(guard);
+    const cancel = () => ac.abort(parent?.signal.reason);
+    parent?.signal.addEventListener('abort', cancel, { once: true });
+    if (parent?.signal.aborted) cancel();
+    const over = () => ac.signal.aborted;
+    const inv = () => s.sdk.getInventory();
+    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const craftingXp = () => s.sdk.getSkillXp('Crafting') ?? 0;
+    const craftingLvl = () => s.sdk.getSkill('Crafting')?.baseLevel ?? s.sdk.getSkill('Crafting')?.level ?? 1;
+    let cachedWalker: ReturnType<typeof sessionWalker> | undefined;
+    const walker = () => (cachedWalker ??= sessionWalker(s));
+    const wait = async (test: () => boolean, timeoutTicks = 12) => {
+        check();
+        return waitUntil(s, () => over() || test(), { timeoutTicks: Math.min(timeoutTicks, Math.max(1, o.cap - (s.tick() - start))), signal: ac.signal });
+    };
+    const walkLocal = async (to: { x: number; z: number }, tol = 1) => {
+        check();
+        const p = s.sdk.getState()?.player;
+        if (p && p.level === 0 && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= tol) return;
+        const r = await walkPath(await walker(), [{ x: to.x, z: to.z, tol }], { maxTicks: Math.min(200, Math.max(10, o.cap - (s.tick() - start))), stop: over });
+        check();
+        const after = s.sdk.getState()?.player;
+        if (!r.ok || !after || after.level !== 0 || Math.max(Math.abs(after.worldX - to.x), Math.abs(after.worldZ - to.z)) > Math.max(tol, 2)) {
+            throw Error('entrana glass local walk failed ' + JSON.stringify({ to, r }));
+        }
+    };
+    const walkFar = async (to: { x: number; z: number; level?: number }, tol = 2) => {
+        check();
+        const goal = { x: to.x, z: to.z, level: to.level ?? 0 };
+        const r = await goTo(s, await getWorld(), goal, accountOf(s), { signal: ac.signal });
+        check();
+        if (!r.ok) {
+            const p = s.sdk.getState()?.player;
+            if (!p || p.level !== goal.level || Math.max(Math.abs(p.worldX - goal.x), Math.abs(p.worldZ - goal.z)) > tol + 1) {
+                throw Error('entrana glass goTo failed ' + JSON.stringify({ goal, r }));
+            }
+        }
+        await walkLocal(goal, tol);
+    };
+    const closeModals = async () => {
+        check();
+        if (s.sdk.getState()?.bank?.isOpen || s.sdk.getState()?.interface?.isOpen || s.sdk.getState()?.shop?.isOpen) {
+            await s.sdk.sendCloseModal();
+            await wait(() => !s.sdk.getState()?.bank?.isOpen && !s.sdk.getState()?.interface?.isOpen && !s.sdk.getState()?.shop?.isOpen, 8);
+        }
+        if (s.sdk.getDialog()?.isOpen) {
+            await dismissDialogs(s, over);
+        }
+    };
+    const targetReached = () => o.targetLevel !== undefined && craftingLvl() >= o.targetLevel;
+    let made = 0;
+    let smelted = 0;
+    let filled = 0;
+    let cooked = 0;
+    let gatheredSeaweed = 0;
+    let cycles = 0;
+    let failure = '';
+    const remainingTargetCount = () => {
+        if (o.targetLevel !== undefined) {
+            const remXp = xpForLevel(o.targetLevel) - craftingXp();
+            if (remXp <= 0) return 0;
+            const prod = entranaGlassProduct(craftingLvl());
+            const est = Math.ceil(remXp / prod.totalXp);
+            return o.maximum !== undefined ? Math.min(o.maximum - made, est) : est;
+        }
+        return o.maximum !== undefined ? Math.max(0, o.maximum - made) : 0;
+    };
+    const dropProducts = async () => {
+        while (!over()) {
+            const products = inv().filter(i => ENTRANA_GLASS_PRODUCT_IDS.has(i.id));
+            if (!products.length) return;
+            if (hasDirectChannel(s)) {
+                const batch = products.slice(0, USER_EVENT_CAP);
+                await reserveUserEvents(s, batch.length);
+                const sentTick = s.tick();
+                await Promise.all(batch.map(item => s.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' }).catch(() => undefined)));
+                await wait(() => s.tick() > sentTick, 2);
+            } else {
+                const firstProd = products[0]!;
+                await s.bot.dropItem(firstProd, 1);
+            }
+        }
+    };
+    const blowHeld = async () => {
+        let idle = 0;
+        while (held(1775) > 0 && !over() && !targetReached() && (o.maximum === undefined || made < o.maximum)) {
+            await closeModals();
+            const pipe = inv().find(i => i.id === 1785);
+            const glass = inv().find(i => i.id === 1775);
+            if (!pipe || !glass) throw Error('entrana glass pipe/molten missing during blow');
+            const prod = entranaGlassProduct(craftingLvl());
+            const rem = remainingTargetCount();
+            const want = Math.min(held(1775), Math.max(1, rem));
+            const opt = menuBatchOption(prod.menu, want, held(1775), true);
+            const xpBefore = craftingXp();
+            const glassBefore = held(1775);
+            let startedFast = false;
+            if (hasDirectChannel(s) && canWriteHeldUse(s.client) && (!opt.makeX || canSendCountNow(s.client))) {
+                await reserveUserEvents(s, 2 + (opt.makeX ? 1 : 0));
+                writeHeldUse(s.client, { obj: glass.id, slot: glass.slot, useObj: pipe.id, useSlot: pipe.slot });
+                await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
+                if (opt.makeX) sendCountNow(s.client, opt.count);
+                startedFast = await wait(() => held(1775) < glassBefore || craftingXp() > xpBefore || !!s.sdk.getDialog()?.isOpen, 4);
+                if (!startedFast && opt.makeX) clearCountFlag(s.client);
+            }
+            if (!startedFast && !over()) {
+                await closeModals();
+                const freshPipe = inv().find(i => i.id === 1785);
+                const freshGlass = inv().find(i => i.id === 1775);
+                if (!freshPipe || !freshGlass) continue;
+                await s.sdk.sendUseItemOnItem(freshPipe.slot, freshGlass.slot);
+                await wait(() => !!s.sdk.getState()?.interface?.isOpen || !!s.sdk.getDialog()?.isOpen, 6);
+                await s.sdk.sendClickComponent(componentId(opt.component));
+                if (opt.makeX) {
+                    await wait(() => !!s.sdk.getDialog()?.isOpen, 6);
+                    await s.sdk.sendCountDialog(opt.count);
+                }
+            }
+            let lastChange = s.tick();
+            let prevGlass = glassBefore;
+            while (held(1775) > 0 && !over() && !targetReached() && (o.maximum === undefined || made < o.maximum)) {
+                const d = s.sdk.getDialog();
+                if (d?.isOpen && d.options.length === 1 && /continue/i.test(d.options[0]!.text)) {
+                    await s.sdk.sendClickDialog(d.options[0]!.index);
+                    await wait(() => !s.sdk.getDialog()?.isOpen, 3);
+                    break;
+                }
+                const curGlass = held(1775);
+                if (curGlass < prevGlass) {
+                    const delta = prevGlass - curGlass;
+                    made += delta;
+                    prevGlass = curGlass;
+                    lastChange = s.tick();
+                    idle = 0;
+                    continue;
+                }
+                if (s.tick() - lastChange >= 6) {
+                    idle++;
+                    break;
+                }
+                await waitTicks(s, 1);
+            }
+            if (held(1775) < glassBefore && prevGlass === glassBefore) {
+                made += glassBefore - held(1775);
+                idle = 0;
+            }
+            if (idle >= 3) throw Error('entrana glass blowing stalled');
+        }
+        await dropProducts();
+    };
+    try {
+        if (targetReached() || (o.maximum !== undefined && made >= o.maximum)) {
+            off();
+            parent?.signal.removeEventListener('abort', cancel);
+            return { ok: true, made: 0, smelted: 0, filled: 0, cooked: 0, gatheredSeaweed: 0, cycles: 0, xpGain: 0, xpPerTick: 0, ticks: 0, failure: '-' };
+        }
+        const curPos = s.sdk.getState()?.player;
+        if (curPos && curPos.level === 1 && Math.abs(curPos.worldX - 2834) <= 10 && Math.abs(curPos.worldZ - 3331) <= 10) {
+            if (!(await disembark(s, { stop: over, deadline: start + o.cap, before: check })).ok) throw Error('entrana glass disembark failed');
+        }
+        const pAfter = s.sdk.getState()?.player;
+        if (!pAfter || !onEntrana({ x: pAfter.worldX, z: pAfter.worldZ, level: pAfter.level })) {
+            const needBank =
+                s.sdk.getEquipment().length > 0
+                || inv().some(i => !ENTRANA_KEEP_IDS.has(i.id))
+                || (held(1925) + held(1783) < o.bucketCount);
+            if (needBank) {
+                const bank = nearestBank({ x: pAfter?.worldX ?? 3046, z: pAfter?.worldZ ?? 3236, level: pAfter?.level ?? 0 });
+                await walkFar(bank, 2);
+                if (hasDirectChannel(s)) {
+                    if (!(await ensureFreshBankOpen(s, { waitObservation: true, stop: over, timeoutTicks: 10 })).ok) {
+                        throw Error('entrana glass mainland bank unavailable');
+                    }
+                } else {
+                    if (!(await s.bot.openBank()).success) throw Error('entrana glass mainland bank unavailable');
+                    await wait(() => s.sdk.isBankOpen(), 10);
+                }
+                if (s.sdk.getEquipment().length > 0) {
+                    await closeModals();
+                    for (const eq of [...s.sdk.getEquipment()]) {
+                        check();
+                        await s.bot.unequipItem(eq.name);
+                        await wait(() => !s.sdk.getEquipment().some(e => e.id === eq.id), 6);
+                    }
+                    if (!(await s.bot.openBank()).success) throw Error('entrana glass kit bank reopen failed');
+                    await wait(() => s.sdk.isBankOpen(), 10);
+                }
+                await depositPack(s, i => [1925, 1783, 1785, 401, 1781, 1775].includes(i.id));
+                const bankItems = s.sdk.getBankItems();
+                const withdrawList: { id: number; amount: number; name?: string }[] = [];
+                let bucketsHave = held(1925) + held(1783);
+                if (held(1785) < 1) {
+                    const pipeRow = bankItems.find(i => i.id === 1785 && i.count > 0);
+                    if (pipeRow) withdrawList.push({ id: 1785, amount: 1, name: pipeRow.name });
+                }
+                for (const id of [1783, 1925]) {
+                    if (bucketsHave >= o.bucketCount) break;
+                    const row = bankItems.find(i => i.id === id && i.count > 0);
+                    if (row) {
+                        const take = Math.min(row.count, o.bucketCount - bucketsHave);
+                        if (take > 0) {
+                            withdrawList.push({ id, amount: take, name: row.name });
+                            bucketsHave += take;
+                        }
+                    }
+                }
+                if (bucketsHave < o.bucketCount && held(995) < 100) {
+                    const coinRow = bankItems.find(i => i.id === 995 && i.count > 0);
+                    if (coinRow) {
+                        withdrawList.push({ id: 995, amount: Math.min(coinRow.count, 100), name: coinRow.name });
+                    }
+                }
+                if (withdrawList.length) {
+                    if (hasDirectChannel(s)) {
+                        const w = await withdrawItemsBatchFast(s, withdrawList, { stop: over, timeoutTicks: 8 });
+                        if (!w.ok) throw Error('entrana glass bank withdraw failed');
+                    } else {
+                        for (const req of withdrawList) {
+                            await s.bot.withdrawItem(req.name ?? String(req.id), req.amount);
+                        }
+                    }
+                }
+                await closeModals();
+            }
+            let bucketsHave = held(1925) + held(1783);
+            if (bucketsHave < o.bucketCount && held(995) >= 10) {
+                await walkFar(CATHERBY_ARHEIN, 3);
+                if ((await s.bot.openShop(/^arhein$/i)).success) {
+                    await wait(() => !!s.sdk.getState()?.shop?.isOpen, 8);
+                    const shopBucket = s.sdk.getState()?.shop?.shopItems.find(i => i.id === 1925 && i.count > 0);
+                    if (shopBucket) {
+                        const wantBuy = Math.min(shopBucket.count, o.bucketCount - bucketsHave);
+                        if (wantBuy > 0) {
+                            await s.bot.buyFromShop(/^bucket$/i, wantBuy);
+                            await wait(() => held(1925) + held(1783) >= bucketsHave + wantBuy, 6);
+                        }
+                    }
+                    await closeModals();
+                }
+            }
+            bucketsHave = held(1925) + held(1783);
+            if (bucketsHave < o.bucketCount) {
+                const needBuckets = o.bucketCount - bucketsHave;
+                await walkFar(PORT_SARIM_BUCKETS[0], 2);
+                const why = await gatherItems(s, await getWorld(), [{ id: 1925, count: needBuckets, how: 'spawn' }], async at => {
+                    check();
+                    if (at.level !== 0 || at.x < 3015 || at.x > 3032 || at.z < 3284 || at.z > 3296) {
+                        return { ok: false, reason: 'outside Port Sarim bucket spawns' };
+                    }
+                    await walkFar(at, 1);
+                    return { ok: true };
+                });
+                if (why || held(1925) + held(1783) < o.bucketCount) {
+                    throw Error('entrana glass bucket acquisition incomplete: ' + (why ?? `${held(1925) + held(1783)}/${o.bucketCount}`));
+                }
+            }
+            await walkFar(ENTRANA_PORT_DOCK, 2);
+            const sailRes = await sail(s, {
+                npc: /^monk of entrana$/i,
+                choices: [/^yes, okay/i],
+                deck: { x: 2834, z: 3331 },
+                attempts: 3,
+                converseTicks: 80,
+                stop: over,
+                deadline: start + o.cap,
+                before: check,
+            });
+            if (!sailRes.ok) throw Error('entrana glass outward boat ' + sailRes.detail);
+            if (!(await disembark(s, { stop: over, deadline: start + o.cap, before: check })).ok) {
+                throw Error('entrana glass outward disembark failed');
+            }
+        }
+        if (held(1785) < 1) {
+            await walkLocal(ENTRANA_PIPE_TILE, 1);
+            await wait(() => !!s.sdk.getState()?.groundItems.find(i => i.id === 1785), 115);
+            const pipeGround = s.sdk.getState()?.groundItems.find(i => i.id === 1785);
+            if (!pipeGround) throw Error('entrana glassblowingpipe spawn unobserved');
+            await s.bot.pickupItem(pipeGround);
+            if (!(await wait(() => held(1785) >= 1, 10)) || held(1785) < 1) {
+                throw Error('entrana glassblowingpipe pickup failed');
+            }
+        }
+        while (!over() && !targetReached() && (o.maximum === undefined || made < o.maximum)) {
+            if (held(1775) > 0) {
+                await blowHeld();
+                if (over() || targetReached() || (o.maximum !== undefined && made >= o.maximum)) break;
+            }
+            const wantBatch = Math.min(o.bucketCount, remainingTargetCount());
+            if (wantBatch <= 0) break;
+            if (held(401) + held(1781) < wantBatch) {
+                await walkLocal(ENTRANA_SEAWEED_TOUR[0]!, 3);
+                while (held(401) + held(1781) < wantBatch && !over()) {
+                    const spot = () =>
+                        (s.sdk.getState()?.groundItems ?? [])
+                            .filter(i => i.id === 401 && ENTRANA_SEAWEED_TOUR.some(t => Math.max(Math.abs(i.x - t.x), Math.abs(i.z - t.z)) <= 2))
+                            .sort((a, b) => a.distance - b.distance)[0];
+                    let ground = spot();
+                    if (!ground) {
+                        await wait(() => Boolean(spot()), 115);
+                        ground = spot();
+                    }
+                    if (!ground) throw Error('entrana seaweed ground spawn timeout');
+                    const beforeWeed = held(401);
+                    await s.bot.pickupItem(ground);
+                    await wait(() => held(401) > beforeWeed, 12);
+                    gatheredSeaweed += Math.max(0, held(401) - beforeWeed);
+                }
+            }
+            if (held(401) > 0 && !over()) {
+                await walkLocal(ENTRANA_RANGE_STAND, 1);
+                while (held(401) > 0 && !over()) {
+                    await closeModals();
+                    const weed = inv().find(i => i.id === 401);
+                    const range = s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_RANGE_LOC.id && l.x === ENTRANA_RANGE_LOC.x && l.z === ENTRANA_RANGE_LOC.z);
+                    if (!weed || !range) throw Error('entrana range or seaweed missing');
+                    const beforeWeed = held(401);
+                    const beforeAsh = held(1781);
+                    await s.sdk.sendUseItemOnLoc(weed.slot, range.x, range.z, range.id);
+                    await wait(() => held(401) < beforeWeed, 8);
+                    cooked += Math.max(0, held(1781) - beforeAsh);
+                }
+            }
+            if (held(1925) > 0 && held(1783) < wantBatch && !over()) {
+                await walkLocal(ENTRANA_SANDPIT_STAND, 1);
+                while (held(1925) > 0 && held(1783) < wantBatch && !over()) {
+                    const pit = s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_SANDPIT_LOC.id && l.x === ENTRANA_SANDPIT_LOC.x && l.z === ENTRANA_SANDPIT_LOC.z);
+                    if (!pit) throw Error('entrana sandpit missing');
+                    const needFill = Math.min(held(1925), wantBatch - held(1783));
+                    const emptyRows = inv().filter(i => i.id === 1925).slice(0, Math.min(USER_EVENT_CAP, needFill));
+                    if (!emptyRows.length) break;
+                    const beforeSand = held(1783);
+                    if (hasDirectChannel(s)) {
+                        await reserveUserEvents(s, emptyRows.length);
+                        const sentTick = s.tick();
+                        await Promise.all(
+                            emptyRows.map(b => s.direct({ type: 'useItemOnLoc', itemSlot: b.slot, x: pit.x, z: pit.z, locId: pit.id, reason: 'SDK' }).catch(() => undefined)),
+                        );
+                        await wait(() => held(1783) >= beforeSand + emptyRows.length || s.tick() > sentTick, 3);
+                    } else {
+                        await s.sdk.sendUseItemOnLoc(emptyRows[0]!.slot, pit.x, pit.z, pit.id);
+                        await wait(() => held(1783) > beforeSand, 6);
+                    }
+                    filled += Math.max(0, held(1783) - beforeSand);
+                }
+            }
+            if (held(1783) > 0 && held(1781) > 0 && !over()) {
+                await walkLocal(ENTRANA_FURNACE_STAND, 1);
+                while (held(1783) > 0 && held(1781) > 0 && !over()) {
+                    const furnace = s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_FURNACE_LOC.id && l.x === ENTRANA_FURNACE_LOC.x && l.z === ENTRANA_FURNACE_LOC.z);
+                    if (!furnace) throw Error('entrana furnace missing');
+                    const maxBatch = Math.min(USER_EVENT_CAP, held(1783), held(1781));
+                    const sandRows = inv().filter(i => i.id === 1783).slice(0, maxBatch);
+                    if (!sandRows.length) break;
+                    const beforeMolten = held(1775);
+                    if (hasDirectChannel(s)) {
+                        await reserveUserEvents(s, sandRows.length);
+                        const sentTick = s.tick();
+                        await Promise.all(
+                            sandRows.map(sand => s.direct({ type: 'useItemOnLoc', itemSlot: sand.slot, x: furnace.x, z: furnace.z, locId: furnace.id, reason: 'SDK' }).catch(() => undefined)),
+                        );
+                        await wait(() => held(1775) >= beforeMolten + sandRows.length || s.tick() > sentTick, 3);
+                    } else {
+                        await s.sdk.sendUseItemOnLoc(sandRows[0]!.slot, furnace.x, furnace.z, furnace.id);
+                        await wait(() => held(1775) > beforeMolten, 6);
+                    }
+                    smelted += Math.max(0, held(1775) - beforeMolten);
+                }
+            }
+            await blowHeld();
+            cycles++;
+            if (cycles % 20 === 0 || targetReached() || (o.maximum !== undefined && made >= o.maximum)) {
+                const elapsed = Math.max(1, s.tick() - start);
+                const xpGain = craftingXp() - initialXp;
+                console.log(
+                    'GLASS_ENTRANA_MILESTONE '
+                        + JSON.stringify({ cycles, made, smelted, level: craftingLvl(), xpGain, xpPerTick: +(xpGain / elapsed).toFixed(2), ticks: elapsed }),
+                );
+            }
+        }
+        if (o.returnPort && !over()) {
+            const pExit = s.sdk.getState()?.player;
+            if (pExit && onEntrana({ x: pExit.worldX, z: pExit.worldZ, level: pExit.level })) {
+                await walkLocal(ENTRANA_RETURN_DOCK, 2);
+                const retSail = await sail(s, {
+                    npc: /^monk of entrana$/i,
+                    choices: [/^yes, i'm ready/i],
+                    deck: { x: 3048, z: 3231 },
+                    attempts: 3,
+                    converseTicks: 80,
+                    stop: over,
+                    deadline: start + o.cap,
+                    before: check,
+                });
+                if (!retSail.ok) throw Error('entrana glass return boat ' + retSail.detail);
+                if (!(await disembark(s, { stop: over, deadline: start + o.cap, before: check })).ok) {
+                    throw Error('entrana glass return disembark failed');
+                }
+            }
+        }
+        if (o.targetLevel !== undefined && !targetReached()) throw Error('entrana glass target level unreached');
+        if (o.targetLevel === undefined && o.maximum !== undefined && made < o.maximum) throw Error('entrana glass target count unreached');
+    } catch (e) {
+        failure = String(e);
+    } finally {
+        off();
+        parent?.signal.removeEventListener('abort', cancel);
+    }
+    const ticks = Math.max(1, s.tick() - start);
+    const xpGain = craftingXp() - initialXp;
+    const xpPerTick = +(xpGain / ticks).toFixed(2);
+    const ok = !failure && (o.targetLevel !== undefined ? targetReached() : o.maximum === undefined || made >= o.maximum);
+    const result = {
+        ok,
+        made,
+        smelted,
+        filled,
+        cooked,
+        gatheredSeaweed,
+        cycles,
+        level: craftingLvl(),
+        xpGain,
+        xpPerTick,
+        ticks: s.tick() - start,
+        failure: failure || '-',
+    };
+    console.log('GLASS_ENTRANA_RESULT ' + JSON.stringify(result));
+    return result;
+}
+
 export async function runGlassCli(
     botName: string,
-    _restArgs: readonly string[],
-    env: Record<string, string | undefined> = process.env,
+    restArgs: readonly string[],
+    rawEnv: Record<string, string | undefined> = process.env,
 ) {
+    const env = mergeSpinEnv(restArgs, rawEnv);
     const supply = env.SUPPLY_MODE === '1';
+    const entrana = env.ENTRANA === '1';
     let stopped = false;
     const maximum = Number(env.MAX_MAKE ?? 1);
     const cap = Number(env.CAP ?? 200);
-    if (!supply && env.MEMBERS !== '1') throw Error('furnace glass requires explicit MEMBERS=1 scope');
+    if (!supply && !entrana && env.MEMBERS !== '1') throw Error('furnace glass requires explicit MEMBERS=1 scope');
     const s = await openBot(botName, { onStop: async () => { stopped = true; } });
     const stop = () => stopped || isStopFilePresent(s.name);
     try {
-        const result = supply ? await runBankedGlass(s, glassSupplyOptions(env), stop) : await runFurnaceGlass(s, maximum, cap, stop);
+        const result = entrana
+            ? await runEntranaGlass(s, entranaGlassOptions(env), stop)
+            : supply
+              ? await runBankedGlass(s, glassSupplyOptions(env), stop)
+              : await runFurnaceGlass(s, maximum, cap, stop);
         if (supply) console.log('GLASS_SUPPLY_RESULT ' + JSON.stringify(result));
         await finish([s], result.ok, JSON.stringify(result));
     } catch (e) {

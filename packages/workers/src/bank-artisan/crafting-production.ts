@@ -87,6 +87,7 @@ export async function runInventoryProduction(
         cap: number;
         maxAttempts: number;
         partial?: boolean;
+        allowEmpty?: boolean;
         // The run ends when the recipe skill reaches this level.
         targetLevel?: number;
         // The order is the level: the run passes only at the target level, and ends when the inputs end.
@@ -117,7 +118,7 @@ export async function runInventoryProduction(
         while (made < o.maximum && attempts < o.maxAttempts && !over() && !reached()) {
             const ready = await io.prepare();
             if (ready !== true) {
-                if (ready === 'spent' && (o.levelOrder || (o.partial && made > 0))) {
+                if (ready === 'spent' && (o.levelOrder || (o.partial && (made > 0 || o.allowEmpty)))) {
                     spent = true;
                     break;
                 }
@@ -269,6 +270,7 @@ export async function runInventoryBank(
         cap: number;
         maxAttempts?: number;
         partial?: boolean;
+        allowEmpty?: boolean;
         reserve?: number;
         inputReserves?: Readonly<Record<number, number>>;
         members?: boolean;
@@ -592,7 +594,7 @@ export async function runInventoryBank(
                         }
                     }
                     if (feasible < 1) {
-                        if (o.levelOrder || (o.partial && made > 0)) {
+                        if (o.levelOrder || (o.partial && (made > 0 || o.allowEmpty))) {
                             spent = true;
                             break;
                         }

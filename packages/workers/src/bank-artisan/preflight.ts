@@ -428,7 +428,7 @@ export function artisanPreflight(acct: WorkerAccountView, rawCfg: ArtisanConfig,
                     if (level) checkSkill(acct, 'Crafting', level, blockers);
                 } else if (cfg.method === 'glass') {
                     checkMaxCap(acct, 'Crafting', blockers);
-                    if (resolveArtisanSetting(cfg, 'SUPPLY_MODE') !== '1') {
+                    if (resolveArtisanSetting(cfg, 'SUPPLY_MODE') !== '1' && resolveArtisanSetting(cfg, 'ENTRANA') !== '1') {
                         checkSupply(acct, world, 1783, 1, 'Bucket of sand', blockers, missingItems);
                         checkSupply(acct, world, 1781, 1, 'Soda ash', blockers, missingItems);
                     }
