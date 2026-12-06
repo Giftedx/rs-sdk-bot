@@ -148,6 +148,9 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
       });
       const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
       await proc.exited;
+      // The bench's own lines (phase times, AIO_BENCH_PROFILE under --trace) say where the segment's wall time went.
+      writeFileSync(join(dir, `${name}.bench.log`), out + err);
+      for (const m of out.matchAll(/^AIO_BENCH_(?:PROFILE|TIMING) .*$/gm)) console.log(m[0]);
       const res = /^AIO_BENCH_RESULT (\{.*\})$/m.exec(out);
       const r = res ? JSON.parse(res[1]!) as { ok: boolean; savedTicks?: number; endPlaytime?: number; endFingerprint?: string; endSettled?: boolean; result: string | null } : undefined;
       const workerLog = join(outDir, `${key.replace(/[^a-z0-9-]/gi, '_')}.log`);
