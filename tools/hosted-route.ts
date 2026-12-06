@@ -121,7 +121,7 @@ async function routesAt(ref: string): Promise<{ sha: string; routes: Readonly<Re
   const sha = refCommit(ref, gitCommit);
   if (!sha) return `${ref} is not known in this checkout (git fetch makes it known)`;
   try {
-    const { materializeAt } = await import('./route-impact');
+    const { materializeAt } = await import('./route-table-at');
     return { sha, routes: (await import(materializeAt(sha, 'scripts/measure/route-cases.ts'))).ROUTES };
   } catch (e) {
     return `the route table at ${sha.slice(0, 10)} did not load: ${String(e).slice(0, 200)}`;

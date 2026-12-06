@@ -21,12 +21,14 @@
 //     items per container, vars without clock vars; position is shown but is not an outcome). Exits 1 on a failed
 //     head segment or an outcome change (unless --allow-outcome).
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, posix, resolve } from 'node:path';
 import { ghRunWaits, isRouteRun, routeRunTitle, waitForRuns } from './hosted-route';
 
 export { routeRunTitle };
 import { diffSaves, fetchRun, formatDiff, gh, outcomeChanged, parseArtifactName, readSave, repo, ROOT, segmentModules, type SaveDiff, type SeedRun, type SegmentFiles } from './route-runs';
+import { materializeAt } from './route-table-at';
+export { materializeAt };
 
 const git = (args: string[]) => {
   const r = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
@@ -118,33 +120,6 @@ export function definitionChanges(base: Record<string, string>, head: Record<str
 // ---------------------------------------------------------------------------------------------------------------------
 // Inputs from the repository.
 
-const REL_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/g;
-const SIBLING_JSON = /['"]((?:\.{1,2}\/)*[\w.-]+(?:\/[\w.-]+)*\.json)['"]/g;
-
-// The route table at another revision: its relative import closure, read with `git show`, under .practice so the
-// signatures can be imported without a second checkout.
-export function materializeAt(rev: string, entry: string): string {
-  const sha = git(['rev-parse', rev]).trim();
-  const dir = join(ROOT, '.practice', 'route-impact', sha);
-  const queue = [entry], seen = new Set<string>();
-  while (queue.length) {
-    const rel = queue.shift()!;
-    if (seen.has(rel)) continue;
-    seen.add(rel);
-    let text: string;
-    try { text = git(['show', `${sha}:${rel}`]); } catch { continue; }
-    const out = join(dir, rel);
-    mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, text);
-    for (const m of text.matchAll(REL_IMPORT)) {
-      const base = posix.normalize(posix.join(posix.dirname(rel), m[1]!)).replace(/\.(?:jsx?|tsx?)$/, '');
-      for (const cand of [`${base}.ts`, `${base}/index.ts`]) queue.push(cand);
-    }
-    // A data file that the code reads beside itself (join(import.meta.dir, 'x.json')) is not an import.
-    if (rel.endsWith('.ts')) for (const m of text.matchAll(SIBLING_JSON)) queue.push(posix.normalize(posix.join(posix.dirname(rel), m[1]!)));
-  }
-  return join(dir, entry);
-}
 
 async function headRoutes() {
   const mod = await import('../scripts/measure/route-cases');
