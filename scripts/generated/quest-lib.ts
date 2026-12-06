@@ -16,13 +16,19 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { castable } from '../teleport-runes';
 import { fireCast } from '../fire-spells';
-import { needs, reservedEdible, sweepPlan, walkFar } from '../../packages/workers/src/quest/sweep';
+import { needs, reservedEdible } from '../../packages/workers/src/quest/sweep-needs';
 import { inWilderness } from '../../packages/core/src/danger';
-import { magicKit, type MagicKit } from '../../packages/core/src/gather';
-import { PRESETS } from '../../packages/practice/src/presets';
-import { giantStyle, GIANT_BOWS, GIANT_ARROWS, selectGiantArrows } from '../../packages/workers/src/combat';
+import { magicKit, type MagicKit } from '../../packages/core/src/magic-kit';
+import { GIANT_BOWS, GIANT_ARROWS, selectGiantArrows } from '../../packages/core/src/ranged-tiers';
 import { wornWeaponStyle } from '../../packages/core/src/opponent';
 import { objPack } from '../../packages/core/src/obj-pack';
+
+let sweepTravelMod: Promise<typeof import('../../packages/workers/src/quest/sweep-travel')> | undefined;
+const loadSweepTravel = () => (sweepTravelMod ??= import('../../packages/workers/src/quest/sweep-travel'));
+let presetsMod: Promise<typeof import('../../packages/practice/src/presets')> | undefined;
+const loadPresets = () => (presetsMod ??= import('../../packages/practice/src/presets'));
+let combatMod: Promise<typeof import('../../packages/workers/src/combat')> | undefined;
+const loadCombat = () => (combatMod ??= import('../../packages/workers/src/combat'));
 
 type DialogueClickSdk = {
     clickDialogByText(pattern: string | RegExp): Promise<{ success: boolean; message?: string }>;
@@ -652,7 +658,12 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     // A quest started on its own (bun scripts/generated/quest-<name>.ts <account>) reserves its preset's edible
     // ingredients itself (Black Knight's Fortress' cabbage): quest-sweep's handover marks the same on the session.
     const scriptQuest = basename(process.argv[1] ?? '').match(/^quest-([a-z0-9]+)\.ts$/)?.[1];
-    const presetReserved: Readonly<Record<number, number>> = scriptQuest && PRESETS[`quest_${scriptQuest}`] ? reservedEdible(needs(PRESETS[`quest_${scriptQuest}`]!)) : {};
+    let presetReserved: Readonly<Record<number, number>> = {};
+    if (scriptQuest) {
+        const { PRESETS } = await loadPresets();
+        const preset = PRESETS[`quest_${scriptQuest}`];
+        if (preset) presetReserved = reservedEdible(needs(preset));
+    }
     const reservedNow = (): Readonly<Record<number, number>> => ({ ...presetReserved, ...((s as { questReserved?: Record<number, number> }).questReserved ?? {}), ...((typeof opts.reservedFood === 'function' ? opts.reservedFood() : opts.reservedFood) ?? {}) });
     let lowHpPlanned = false;
     const planLowHp = (on: boolean): void => { lowHpPlanned = on; };
@@ -895,7 +906,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             const straight = Math.max(Math.abs(pNow.worldX - single.x), Math.abs(pNow.worldZ - single.z));
             if (straight >= 55) {
                 try {
-                    const world = await getWorld();
+                    const [world, { sweepPlan, walkFar }] = await Promise.all([getWorld(), loadSweepTravel()]);
                     const plan = await sweepPlan(world, { x: pNow.worldX, z: pNow.worldZ, level: 0 }, { x: single.x, z: single.z, level: 0 }, accountOf(s), underground ? 15000 : 1500);
                     const hasFastEdge = plan?.legs.some(l => l.kind === 'travel');
                     if (plan && (underground || (hasFastEdge && plan.cost + 25 < straight))) {
@@ -926,7 +937,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
                 routing=true;
                 const stopOff=s.onTick(()=>{if(stats.died||retreating||sustain.failure()||T()>CAP)ac.abort('quest guard');});
                 let routed:{ok:boolean;reason?:string};
-                try{routed=await walkFar(s,await getWorld(),{x:to.x,z:to.z,level:0},150,{signal:ac.signal});}
+                try{const [world,{walkFar}]=await Promise.all([getWorld(),loadSweepTravel()]);routed=await walkFar(s,world,{x:to.x,z:to.z,level:0},150,{signal:ac.signal});}
                 catch(e){routed={ok:false,reason:String(e)};}
                 finally{stopOff();routing=false;lastCastAt=T();stats.walkTicks+=T()-t1;}
                 const at=pos();
@@ -946,7 +957,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         routing = true;
         const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
         let routed: { ok: boolean; reason?: string; detail?: string };
-        try { routed = await walkFar(s, await getWorld(), target, 150, { signal: ac.signal }); }
+        try { const [world, { walkFar }] = await Promise.all([getWorld(), loadSweepTravel()]); routed = await walkFar(s, world, target, 150, { signal: ac.signal }); }
         catch (e) { routed = { ok: false, reason: String(e), detail: String(e) }; }
         finally { stopOff(); routing = false; lastCastAt = T(); stats.walkTicks += T() - t1; }
         await guard(label);
@@ -1076,7 +1087,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             routing = true;
             const ac = new AbortController();
             const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
-            try { routed = await walkFar(s, await getWorld(), { x: dest.x, z: dest.z, level: 0 }, 150, { signal: ac.signal }); }
+            try { const [world, { walkFar }] = await Promise.all([getWorld(), loadSweepTravel()]); routed = await walkFar(s, world, { x: dest.x, z: dest.z, level: 0 }, 150, { signal: ac.signal }); }
             finally { stopOff(); routing = false; lastCastAt = T(); }
             console.log(`QUEST_TELEPORT_WALK ${JSON.stringify({ label, to: { x: dest.x, z: dest.z }, ok: routed.ok, reason: routed.ok ? undefined : routed.reason, at: pos() && { x: pos()!.worldX, z: pos()!.worldZ, level: pos()!.level } })}`);
             await guard(label);
@@ -1180,6 +1191,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         const tab = () => st()?.combatStyle;
         const wielded = (): string => s.sdk.getEquipment().find((i: any) => i.slot === 3)?.name || 'Unarmed';
         await waitUntil(s, () => !!tab()?.known && tab()?.weaponName === wielded(), { timeoutTicks: 10 });
+        const { giantStyle } = await loadCombat();
         let style: ReturnType<typeof giantStyle>;
         try {
             if (tab()?.weaponName !== wielded()) throw Error(`combat tab shows ${tab()?.weaponName}, wielded ${wielded()}`);

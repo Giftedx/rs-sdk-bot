@@ -10,7 +10,7 @@
 // runner skips the step when the account is already there, so no stage trains a skill past the planner's target or
 // past 99.
 import type { Skill } from '../../packages/planner/src/haggis/model';
-import { loadIronmanActivities, loadIronmanSeeds, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-model';
+import { loadIronmanActivities, loadIronmanSeeds, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import { STAGES, type StageDef } from './stage-receipt';
 
 /** The stage tables live-runner.ts --plan selects: the Master Guide stages (STAGES) or the planner's optimized order. */

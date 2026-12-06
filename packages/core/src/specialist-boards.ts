@@ -34,5 +34,7 @@ export function isActiveSpecialist(name: string): boolean {
     return Object.hasOwn(SPECIALIST_BOARDS, n) && !RECYCLED_SPECIALISTS.includes(n);
 }
 
+export const MAIN_ACCOUNT = 'haggis';
+
 // The main account and the specialists that have never logged in: no planner, recovery or transfer plan may put them online.
-export const RESERVED_ACCOUNTS: readonly string[] = ['haggis', ...Object.keys(SPECIALIST_BOARDS).filter(isActiveSpecialist)];
+export const RESERVED_ACCOUNTS: readonly string[] = [MAIN_ACCOUNT, ...Object.keys(SPECIALIST_BOARDS).filter(isActiveSpecialist)];

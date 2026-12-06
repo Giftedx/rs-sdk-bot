@@ -2,20 +2,16 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import type { BotSDK } from '../../../../vendor/rs-sdk/sdk/index';
-import { mySide } from '../fleet';
-import { fleetLeaseAllowsWorker } from '../fleet-lease';
-import { acquireFleetSwarmClaimAsync, acquireFleetTradeClaimAsync } from '../fleet-trade-claim';
-import { assertLoginAllowed } from '../haggisgate';
+import type { acquireFleetSwarmClaimAsync, acquireFleetTradeClaimAsync } from '../fleet-trade-claim';
 import { shareLocIndex } from '../loc-index-share';
 import { isLocalServer } from '../localserver';
 import { loadPathfinding, pathfindingSnapshotUsable } from '../pathcache';
-import { planLockDir, withPlanWrite } from '../plan-lock';
 import { hasStopFile, lifecycleRootForServer } from '../practice-paths';
 import { beginSessionAttempt, lifecycleOwner, type SessionAttempt } from '../session-lifecycle';
-import { assertSpentRecoveryConnection, waitOutStaleHeartbeat, type RecoveryConnectionAdmission } from '../session-recovery-permit';
+import type { RecoveryConnectionAdmission } from '../session-recovery-permit';
+import { isActiveSpecialist } from '../specialist-boards';
 import { recordOwnedAccount, tradePartners, tradeRefusal } from '../tradeguard';
 import { gameDialAddress, installGameWebSocketProxy } from '../websocket-proxy';
-import { assertWorkerReleaseAsync } from '../worker-release';
 import { installHeadlessClientSlim, releaseSessionClient, trimHeadlessClientCaches } from './headless-slim';
 import { createShim } from './shim';
 import { connectFailedDetail, inProcessSdkConfig, loginJitterFor, observeFetch, repoRoot, vendor } from './transport';
@@ -36,6 +32,8 @@ export const botsInThisProcess = () => botsInProcess;
 // stalls the members that stand at the bank for its length.
 export const soloProcess = (env: Record<string, string | undefined> = process.env) => env.SWARM_BOTS === '1';
 
+const isReservedAccount = (name: string) => name.toLowerCase() === 'haggis' || isActiveSpecialist(name);
+
 export async function connectInProcess(opts: {
     name: string;
     password: string;
@@ -54,7 +52,9 @@ export async function connectInProcess(opts: {
     const live = !isLocalServer(server);
     if (!live && opts.trade) throw Error('fleet trade claim requires a live server');
     const swarm = live && !!process.env.SWARM_LEASE_HOLDER;
-    const ticket = assertLoginAllowed(opts.name, Date.now(), process.env, server);
+    const checkGate = live || isReservedAccount(opts.name);
+    const gateMod = checkGate ? await import('../haggisgate') : null;
+    const ticket = gateMod ? gateMod.assertLoginAllowed(opts.name, Date.now(), process.env, server) : undefined;
     installGameWebSocketProxy();
     installHeadlessClientSlim();
     // dom-shim must load before any webclient `#/` module (session.ts:15 does the same).
@@ -80,16 +80,22 @@ export async function connectInProcess(opts: {
     mkdirSync(cacheDir, { recursive: true });
     const lifecycle: NonNullable<Parameters<typeof beginSessionAttempt>[1]> = { root: opts.lifecycleRoot ?? lifecycleRootForServer(server, repoRoot) };
     const beforeConnect = async () => {
-        const currentTicket = assertLoginAllowed(opts.name, Date.now(), process.env, server);
+        const currentTicket = gateMod ? gateMod.assertLoginAllowed(opts.name, Date.now(), process.env, server) : undefined;
         if (currentTicket !== ticket) throw Error('specialist authorization changed before login');
-        if (!isLocalServer(server) && !fleetLeaseAllowsWorker(repoRoot)) throw Error('fleet controller lease unavailable');
+        if (live) {
+            const { fleetLeaseAllowsWorker } = await import('../fleet-lease');
+            if (!fleetLeaseAllowsWorker(repoRoot)) throw Error('fleet controller lease unavailable');
+        }
         if (live && (hasStopFile(opts.name, repoRoot) || (swarm && hasStopFile('swarm', repoRoot)))) {
             throw Error('live admission paused by stop file');
         }
         const recovery = live ? opts.recoverSwarm : undefined;
-        if (recovery) await waitOutStaleHeartbeat(async () => { assertSpentRecoveryConnection(recovery, opts.name, server, repoRoot); await opts.beforeConnect?.(); });
-        else await opts.beforeConnect?.();
+        if (recovery) {
+            const { assertSpentRecoveryConnection, waitOutStaleHeartbeat } = await import('../session-recovery-permit');
+            await waitOutStaleHeartbeat(async () => { assertSpentRecoveryConnection(recovery, opts.name, server, repoRoot); await opts.beforeConnect?.(); });
+        } else await opts.beforeConnect?.();
         if (currentTicket) {
+            const { assertWorkerReleaseAsync } = await import('../worker-release');
             await assertWorkerReleaseAsync();
             lifecycle.owner = { ...lifecycleOwner(), specialistAuthorization: { ticket: currentTicket, mission: process.env.SWARM_MISSION_HASH! } };
         }
@@ -100,15 +106,17 @@ export async function connectInProcess(opts: {
         const pathMod = await import('../world') as { installRemoteSendFindPath?: (sdk: BotSDK) => void };
         pathMod.installRemoteSendFindPath?.(sdk);
     }
+    const planLock = (opts.lockPlan || ticket || opts.trade) ? (await import('../plan-lock')).planLockDir : undefined;
+    const side = live ? (await import('../fleet')).mySide() : undefined;
     return startInProcessSession(opts, {
         startSession,
         sdk,
         Actions: BotActions,
         cacheDir,
         beforeConnect,
-        planLock: opts.lockPlan || ticket || opts.trade ? planLockDir : undefined,
+        planLock,
         lifecycle,
-        sharedAccount: live ? { root: repoRoot, side: mySide(), recover: !!opts.recoverSwarm, admission: opts.recoverSwarm, trade: opts.trade } : undefined,
+        sharedAccount: live ? { root: repoRoot, side: side!, recover: !!opts.recoverSwarm, admission: opts.recoverSwarm, trade: opts.trade } : undefined,
         ...(opts.patientClaim ? { patientClaim: true } : {}),
     });
 }
@@ -163,15 +171,20 @@ export async function startInProcessSession(
         if (deps.sharedAccount) {
             const { root, side, recover, admission, trade } = deps.sharedAccount;
             const target = { account: opts.name, server: host, side };
-            if (trade) tradeClaim = await acquireFleetTradeClaimAsync(root, { ...target, orderId: trade.orderId, role: trade.role });
-            // The one bot of a process, outside the plan lock, waits for a slow Git authority (about 130 s at most), and
-            // so does a login that asked for it (patientClaim). A bot of a process with several bots and a login under the
-            // lock keep the short window so logins fail fast instead of holding the queue or plan lock.
-            else sharedClaim = await (deps.claimSwarm ?? acquireFleetSwarmClaimAsync)(root, target, {
-                recover,
-                admission,
-                patient: !deps.planLock && (deps.patientClaim === true || ((deps.soloProcess ?? soloProcess()) && (deps.countBots ?? botsInThisProcess)() === 1)),
-            });
+            if (trade) {
+                const { acquireFleetTradeClaimAsync: acquireTrade } = await import('../fleet-trade-claim');
+                tradeClaim = await acquireTrade(root, { ...target, orderId: trade.orderId, role: trade.role });
+            } else {
+                const claimFn = deps.claimSwarm ?? (await import('../fleet-trade-claim')).acquireFleetSwarmClaimAsync;
+                // The one bot of a process, outside the plan lock, waits for a slow Git authority (about 130 s at most), and
+                // so does a login that asked for it (patientClaim). A bot of a process with several bots and a login under the
+                // lock keep the short window so logins fail fast instead of holding the queue or plan lock.
+                sharedClaim = await claimFn(root, target, {
+                    recover,
+                    admission,
+                    patient: !deps.planLock && (deps.patientClaim === true || ((deps.soloProcess ?? soloProcess()) && (deps.countBots ?? botsInThisProcess)() === 1)),
+                });
+            }
             await deps.beforeConnect?.(); // A stop or expired permit can land during the Git call.
             if (trade && tradeClaim) trade.prepare(tradeClaim);
         }
@@ -186,8 +199,9 @@ export async function startInProcessSession(
     };
     // Plan-locked callers publish intent before another plan writer may proceed.
     let attempt: SessionAttempt;
-    try { attempt = deps.planLock ? await withPlanWrite(admit, deps.planLock) : await admit(); }
-    catch (error) {
+    try {
+        attempt = deps.planLock ? await (await import('../plan-lock')).withPlanWrite(admit, deps.planLock) : await admit();
+    } catch (error) {
         // No call to startSession has run. A failed release leaves the shared hold in place.
         leave();
         try {
