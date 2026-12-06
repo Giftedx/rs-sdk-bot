@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { cacheKey, parseLedgers, verifyLine } from './route-chain';
+import { cacheKey, guessSlices, parseLedgers, parseSlice, speculationPlan, verifyLine } from './route-chain';
 import { ROUTES, routeCases, segmentKey, SMITH_UNLOCK_SEGMENT, THIEVE_KNIGHTS_SEGMENT } from './route-cases';
 import { firstDifference, normalizeNames } from './trace-diff';
 import { safeStop } from '../route/retry-safe-stop';
@@ -11,7 +11,33 @@ describe('route chain', () => {
     expect(verifyLine(7, '01-x', { ticks: 10, endFingerprint: 'a' }, { ticks: 10, endFingerprint: 'a' }).same).toBe(true);
     const src = readFileSync(new URL('./route-chain.ts', import.meta.url), 'utf8');
     expect(src.indexOf('const before = opts.verify')).toBeGreaterThan(0);
-    expect(src.indexOf('const before = opts.verify')).toBeLessThan(src.indexOf('storeVariant(entryDir'));
+    expect(src.indexOf('const before = opts.verify')).toBeLessThan(src.indexOf('if (ok && opts.cache) tools.store(entryDir'));
+  });
+
+  test('speculation runs each missed segment it has a start for, and stops after a miss with no stale entry', () => {
+    const hit = { valid: 'v', stale: undefined }, guess = { valid: undefined, stale: 's' }, none = { valid: undefined, stale: undefined };
+    expect(speculationPlan([hit, guess, hit, guess, guess])).toEqual([1, 3, 4]);
+    // Segment 2 has no entry: it runs (its start is known), but segment 3 has no start state to try.
+    expect(speculationPlan([guess, hit, none, guess])).toEqual([0, 2]);
+    expect(speculationPlan([hit, hit])).toEqual([]);
+  });
+
+  test('--seeds passes --no-speculate on to each seed\'s child, so a matched comparison stays one engine', () => {
+    const src = readFileSync(new URL('./route-chain.ts', import.meta.url), 'utf8');
+    const at = src.indexOf("const child = Bun.spawn(['bun', import.meta.path");
+    expect(at).toBeGreaterThan(0);
+    expect(src.slice(at, src.indexOf('cwd: root', at))).toContain("...(noSpeculate ? ['--no-speculate'] : [])");
+  });
+
+  test('guess slices put the longest segment first into the slice with the least time, each slice in chain order', () => {
+    expect(guessSlices([100, 10, 60, 50], 2)).toEqual([[0, 1], [2, 3]]);
+    expect(guessSlices([5, 5, 5], 4)).toEqual([[0], [1], [2], []]);
+    expect(guessSlices([], 3)).toEqual([[], [], []]);
+    // Equal times go by chain order, so every slice job computes the same split.
+    expect(guessSlices([7, 7, 7, 7], 2)).toEqual([[0, 2], [1, 3]]);
+    expect(parseSlice('2/4')).toEqual({ index: 2, count: 4 });
+    expect(() => parseSlice('5/4')).toThrow();
+    expect(() => parseSlice('0/4')).toThrow();
   });
 
   test('sums the LEDGER lines of every session of a worker log', () => {
