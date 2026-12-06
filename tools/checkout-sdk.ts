@@ -81,9 +81,21 @@ export async function checkoutSdk(opts: {
   // Root `bun install` only needs root package.json/bun.lock, so run it concurrently while fetching vendor/rs-sdk.
   const rootInstall = opts.install ? runAsync(repoRoot, ['bun', 'install', '--frozen-lockfile']) : Promise.resolve();
 
+  // Place the submodule's git metadata under <git-dir>/modules/vendor/rs-sdk via --separate-git-dir so
+  // vendor/rs-sdk/.git is a standard submodule gitfile (`gitdir: ...`), as read by table-cache.ts and git submodule.
+  const gitDirRes = Bun.spawnSync(['git', '-C', repoRoot, 'rev-parse', '--absolute-git-dir'], {
+    stdout: 'pipe',
+    stderr: 'pipe',
+    windowsHide: true,
+  });
+  const superGitDir = gitDirRes.exitCode === 0 ? gitDirRes.stdout.toString().trim() : join(repoRoot, '.git');
+  const moduleGitDir = join(superGitDir, 'modules', 'vendor', 'rs-sdk');
+
   if (existsSync(vendorDir)) rmSync(vendorDir, { recursive: true, force: true });
+  if (existsSync(moduleGitDir)) rmSync(moduleGitDir, { recursive: true, force: true });
   mkdirSync(vendorDir, { recursive: true });
-  runGit(vendorDir, ['init', '-q']);
+  mkdirSync(join(superGitDir, 'modules', 'vendor'), { recursive: true });
+  runGit(vendorDir, ['init', '-q', '--separate-git-dir', moduleGitDir]);
   runGit(vendorDir, ['remote', 'add', 'origin', url]);
   if (opts.sparse) {
     runGit(vendorDir, ['sparse-checkout', 'init', '--no-cone']);
