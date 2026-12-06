@@ -1,10 +1,19 @@
 import { describe, expect, test } from 'bun:test';
-import { cacheKey, parseLedgers } from './route-chain';
+import { readFileSync } from 'node:fs';
+import { cacheKey, parseLedgers, verifyLine } from './route-chain';
 import { ROUTES, routeCases, segmentKey, SMITH_UNLOCK_SEGMENT, THIEVE_KNIGHTS_SEGMENT } from './route-cases';
 import { firstDifference, normalizeNames } from './trace-diff';
 import { safeStop } from '../route/retry-safe-stop';
 
 describe('route chain', () => {
+  test('--verify compares the cached row, read before the rerun replaces that variant', () => {
+    expect(verifyLine(7, '01-x', { ticks: 10, endFingerprint: 'a' }, { ticks: 11, endFingerprint: 'a' }).same).toBe(false);
+    expect(verifyLine(7, '01-x', { ticks: 10, endFingerprint: 'a' }, { ticks: 10, endFingerprint: 'a' }).same).toBe(true);
+    const src = readFileSync(new URL('./route-chain.ts', import.meta.url), 'utf8');
+    expect(src.indexOf('const before = opts.verify')).toBeGreaterThan(0);
+    expect(src.indexOf('const before = opts.verify')).toBeLessThan(src.indexOf('storeVariant(entryDir'));
+  });
+
   test('sums the LEDGER lines of every session of a worker log', () => {
     const log = [
       'START 3092 3243 0',

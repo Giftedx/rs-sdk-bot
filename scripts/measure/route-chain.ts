@@ -68,6 +68,12 @@ export function parseLedgers(log: string): Ledger | null {
   return sum;
 }
 
+// The ROUTE_CHAIN_VERIFY line of a --verify rerun: the cached row against the rerun's.
+export function verifyLine(seed: number, segment: string, before: Pick<SegmentRow, 'ticks' | 'endFingerprint'>, now: Pick<SegmentRow, 'ticks' | 'endFingerprint'>) {
+  const same = before.endFingerprint === now.endFingerprint && before.ticks === now.ticks;
+  return { seed, segment, same, cached: { ticks: before.ticks, end: before.endFingerprint }, now: { ticks: now.ticks, end: now.endFingerprint } };
+}
+
 // The --set values are part of the key: the bench case hash sees them only when the bench itself parses --set.
 // A key set twice takes its last value, as the environment does.
 export function cacheKey(caseHash: string, startFingerprint: string, sets: readonly string[] = []): string {
@@ -162,6 +168,8 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
         endPlaytime: ok ? r!.endPlaytime ?? null : null, startFingerprint: from.fingerprint, endFingerprint: ok ? r!.endFingerprint ?? null : null,
         ledger: parseLedgers(text), wallMs: Date.now() - t0, result: r?.result ?? (res ? null : `bench printed no result: ${(err || out).slice(-400)}`), caseHash,
       };
+      // Read before the store: a rerun with the same file digests replaces this very variant.
+      const before = opts.verify && ok && entry ? JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow : null;
       if (ok && opts.cache) {
         const recorded = existsSync(modules) ? JSON.parse(readFileSync(modules, 'utf8')) as string[] : null;
         const deps = segmentDeps(recorded, resolveCaseEntries(c), () => caseClosureFiles(c), () => entryClosureFiles(ROUTE_SERVICE_ENTRIES));
@@ -173,11 +181,7 @@ async function runChain(route: Route, seed: number, opts: { from?: string; to?: 
           writeFileSync(join(dir, 'row.json'), JSON.stringify(row, null, 1));
         });
       }
-      if (opts.verify && ok && entry) {
-        const before = JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow;
-        const same = before.endFingerprint === row.endFingerprint && before.ticks === row.ticks;
-        console.log(`ROUTE_CHAIN_VERIFY ${JSON.stringify({ seed, segment: name, same, cached: { ticks: before.ticks, end: before.endFingerprint }, now: { ticks: row.ticks, end: row.endFingerprint } })}`);
-      }
+      if (before) console.log(`ROUTE_CHAIN_VERIFY ${JSON.stringify(verifyLine(seed, name, before, row))}`);
     }
     // A hosted job log keeps stdout only: the reason of a failed segment goes there.
     if (!row.ok) console.log(`ROUTE_CHAIN_FAIL ${name}\n${readFileSync(log, 'utf8').split('\n').filter(l => !/^AIO_BENCH_(COVERAGE|PLANNERS)/.test(l)).slice(-40).join('\n')}`);

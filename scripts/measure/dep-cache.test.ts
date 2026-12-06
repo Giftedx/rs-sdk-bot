@@ -16,6 +16,10 @@ const bump = (rel: string) => { const t = new Date(Date.now() + 5000); utimesSyn
 describe('segmentDeps', () => {
   const statics = () => ['a.ts', 'b.ts', 'quest-other.ts'];
   const service = () => ['svc.ts'];
+  test('a recorded set also takes the data files of the static closure, which the recorder cannot see', () => {
+    const withData = () => ['a.ts', 'entry.ts', 'quest-other.ts', 'scripts/generated/talk-plans.json', 'tool.wasm'];
+    expect(segmentDeps(['entry.ts'], ['entry.ts'], withData, service)).toEqual({ files: ['entry.ts', 'scripts/generated/talk-plans.json', 'tool.wasm'], source: 'loaded' });
+  });
   test('uses the loaded list when every entry script was recorded', () => {
     expect(segmentDeps(['a.ts', 'entry.ts'], ['entry.ts'], statics, service)).toEqual({ files: ['a.ts', 'entry.ts'], source: 'loaded' });
   });

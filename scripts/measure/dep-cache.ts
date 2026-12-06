@@ -68,7 +68,11 @@ export function mergeModuleParts(out: string): string[] | null {
 
 export const ROUTE_SERVICE_CLIENT = 'packages/core/src/route-service-client.ts';
 
-// The files a stored result depends on.
+const CODE_FILE = /\.[cm]?[jt]sx?$/;
+
+// The files a stored result depends on. The recorder sees modules only, not the data files a module reads itself
+// (quest-lib.ts reads scripts/generated/talk-plans.json with readFileSync), so a recorded set also takes every data
+// file of the static closure, which names data files by their literal paths.
 export function segmentDeps(
   recorded: readonly string[] | null,
   entries: readonly string[],
@@ -77,6 +81,7 @@ export function segmentDeps(
 ): { files: string[]; source: DepSource } {
   const loaded = recorded ? new Set(recorded) : null;
   if (!loaded || !entries.length || entries.some(e => !loaded.has(e))) return { files: [...new Set(staticClosure())].sort(), source: 'static' };
+  for (const f of staticClosure()) if (!CODE_FILE.test(f)) loaded.add(f);
   if (loaded.has(ROUTE_SERVICE_CLIENT)) for (const f of serviceClosure()) loaded.add(f);
   return { files: [...loaded].sort(), source: 'loaded' };
 }
