@@ -620,6 +620,42 @@ test('slimmed StateCollector and SceneLite lazily materialize nearbyLocs, memoiz
         client.nextMessageSequence = 2;
         const st4 = collector.collectState(4, true);
         expect(st4.gameMessages.map((m: any) => m.text)).toEqual(['Welcome', 'You swing your pick at the rock.']);
+
+        // Skills and prayer memoization reuse inner entries when unchanged and invalidate immediately on mutation.
+        const st5 = collector.collectState(5, true);
+        expect(st5.skills[0]).toBe(st4.skills[0]);
+        expect(st5.prayers).toBe(st4.prayers);
+        client.statXP[0] = 100;
+        const st6 = collector.collectState(6, true);
+        expect(st6.skills[0].experience).toBe(100);
+        expect(st6.skills[0]).not.toBe(st5.skills[0]);
+        client.statEffectiveLevel[5] = 43;
+        const st7 = collector.collectState(7, true);
+        expect(st7.prayers.prayerPoints).toBe(43);
+        expect(st7.prayers).not.toBe(st6.prayers);
+
+        // Inventory memoization reuses inner item objects when slots match and invalidates on any id/count change.
+        const { default: IfType } = await import(vendor('server/webclient/src/config/IfType.ts'));
+        const origInvCom = IfType.list[3214];
+        const linkObjType = new Int32Array(28);
+        const linkObjNumber = new Int32Array(28);
+        linkObjType[0] = 996; // coins (id 995 + 1)
+        linkObjNumber[0] = 50;
+        IfType.list[3214] = { linkObjType, linkObjNumber };
+        try {
+            const st8 = collector.collectState(8, true);
+            const st9 = collector.collectState(9, true);
+            expect(st8.inventory.length).toBe(1);
+            expect(st8.inventory[0].id).toBe(995);
+            expect(st8.inventory[0].count).toBe(50);
+            expect(st9.inventory[0]).toBe(st8.inventory[0]);
+            linkObjNumber[0] = 75;
+            const st10 = collector.collectState(10, true);
+            expect(st10.inventory[0].count).toBe(75);
+            expect(st10.inventory[0]).not.toBe(st9.inventory[0]);
+        } finally {
+            IfType.list[3214] = origInvCom;
+        }
     } finally {
         LocType.list = origLocList;
         ObjType.list = origObjList;

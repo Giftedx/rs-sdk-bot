@@ -1175,7 +1175,16 @@ export class BotStateCollector implements ScanProvider {`,
     private _styleTab = -999;
     private _styleWeapon = '';
     private _styleRaw = -999;
-    private _styleCache: CombatStyleState | null = null;`,
+    private _styleCache: CombatStyleState | null = null;
+    private _skLvl = new Int32Array(21).fill(-1);
+    private _skBase = new Int32Array(21).fill(-1);
+    private _skXp = new Int32Array(21).fill(-1);
+    private _skillsCache: SkillState[] | null = null;
+    private _prayPts = -1;
+    private _prayLvl = -1;
+    private _prayMask = -1;
+    private _prayerCache: PrayerState | null = null;
+    private _invSnaps = new Map<number, { ids: Int32Array; counts: Int32Array; items: InventoryItem[] }>();`,
         ],
         [
             `        return {
@@ -1272,8 +1281,132 @@ export class BotStateCollector implements ScanProvider {`,
         return state;`,
         ],
         [
-            "            // Get prayer skill info (Prayer is skill index 5)\n            const prayerSkillIndex = SKILL_NAMES.indexOf('Prayer');",
-            '            const prayerSkillIndex = 5;',
+            `    private collectPrayerState(): PrayerState {
+        const c = this.client as any;
+        const defaultState: PrayerState = {
+            activePrayers: new Array(15).fill(false),
+            prayerPoints: 0,
+            prayerLevel: 0
+        };
+
+        try {
+            // Get prayer skill info (Prayer is skill index 5)
+            const prayerSkillIndex = SKILL_NAMES.indexOf('Prayer');
+            if (prayerSkillIndex >= 0) {
+                const skillLevel = c.statEffectiveLevel || [];
+                const skillBaseLevel = c.statBaseLevel || [];
+                defaultState.prayerPoints = skillLevel[prayerSkillIndex] || 0;
+                defaultState.prayerLevel = skillBaseLevel[prayerSkillIndex] || 0;
+            }
+
+            // Discover prayer components and read varp states
+            const map = this.buildPrayerComponentMap();
+            if (!map) return defaultState;
+
+            const varps = c.var || [];
+            for (let i = 0; i < map.varpIds.length; i++) {
+                defaultState.activePrayers[i] = varps[map.varpIds[i]] === 1;
+            }
+        } catch { /* ignore errors */ }
+
+        return defaultState;
+    }`,
+            `    private collectPrayerState(): PrayerState {
+        const c = this.client as any;
+        let prayerPoints = 0;
+        let prayerLevel = 0;
+        let mask = 0;
+        try {
+            const skillLevel = c.statEffectiveLevel || [];
+            const skillBaseLevel = c.statBaseLevel || [];
+            prayerPoints = skillLevel[5] || 0;
+            prayerLevel = skillBaseLevel[5] || 0;
+            const map = this.buildPrayerComponentMap();
+            if (map) {
+                const varps = c.var || [];
+                for (let i = 0; i < map.varpIds.length; i++) {
+                    if (varps[map.varpIds[i]] === 1) mask |= (1 << i);
+                }
+            }
+        } catch { /* ignore errors */ }
+        if (this._prayerCache && this._prayPts === prayerPoints && this._prayLvl === prayerLevel && this._prayMask === mask) {
+            return this._prayerCache;
+        }
+        const activePrayers = new Array<boolean>(15);
+        for (let i = 0; i < 15; i++) activePrayers[i] = (mask & (1 << i)) !== 0;
+        const result: PrayerState = { activePrayers, prayerPoints, prayerLevel };
+        this._prayPts = prayerPoints;
+        this._prayLvl = prayerLevel;
+        this._prayMask = mask;
+        this._prayerCache = result;
+        return result;
+    }`,
+        ],
+        [
+            `        // Prune old events
+        this.combatEvents = this.combatEvents.filter(
+            e => currentTick - e.tick < BotStateCollector.EVENT_EXPIRY_TICKS
+        );`,
+            `        if (this.combatEvents.length > 0) {
+            this.combatEvents = this.combatEvents.filter(
+                e => currentTick - e.tick < BotStateCollector.EVENT_EXPIRY_TICKS
+            );
+        }`,
+        ],
+        [
+            `    private collectSkills(): SkillState[] {
+        const c = this.client as any;
+        const skills: SkillState[] = [];
+
+        const skillLevel = c.statEffectiveLevel || [];
+        const skillBaseLevel = c.statBaseLevel || [];
+        const skillExperience = c.statXP || [];
+
+        for (let i = 0; i < SKILL_NAMES.length; i++) {
+            skills.push({
+                name: SKILL_NAMES[i],
+                level: skillLevel[i] || 0,
+                baseLevel: skillBaseLevel[i] || 0,
+                experience: skillExperience[i] || 0
+            });
+        }
+
+        return skills;
+    }`,
+            `    private collectSkills(): SkillState[] {
+        const c = this.client as any;
+        const skillLevel = c.statEffectiveLevel || [];
+        const skillBaseLevel = c.statBaseLevel || [];
+        const skillExperience = c.statXP || [];
+        const n = SKILL_NAMES.length;
+        if (this._skillsCache !== null && this._skillsCache.length === n) {
+            let same = true;
+            for (let i = 0; i < n; i++) {
+                if ((skillLevel[i] || 0) !== this._skLvl[i] || (skillBaseLevel[i] || 0) !== this._skBase[i] || (skillExperience[i] || 0) !== this._skXp[i]) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) return this._skillsCache.slice();
+        }
+        const skills: SkillState[] = new Array(n);
+        if (this._skLvl.length < n) {
+            this._skLvl = new Int32Array(n);
+            this._skBase = new Int32Array(n);
+            this._skXp = new Int32Array(n);
+        }
+        for (let i = 0; i < n; i++) {
+            const level = skillLevel[i] || 0;
+            const baseLevel = skillBaseLevel[i] || 0;
+            const experience = skillExperience[i] || 0;
+            this._skLvl[i] = level;
+            this._skBase[i] = baseLevel;
+            this._skXp[i] = experience;
+            skills[i] = { name: SKILL_NAMES[i], level, baseLevel, experience };
+        }
+        this._skillsCache = skills;
+        return skills.slice();
+    }`,
         ],
         [
             `    private collectRecentDialogs(currentTick: number, publish: boolean): Array<{ text: string[]; tick: number; interfaceId: number; observationId?: number }> {
@@ -1396,7 +1529,20 @@ export class BotStateCollector implements ScanProvider {`,
             return result;`,
         ],
         [
-            `                if (objId > 0) {
+            `    private collectInventory(interfaceId: number): InventoryItem[] {
+        const items: InventoryItem[] = [];
+
+        try {
+            const component = IfType.list[interfaceId];
+            if (!component || !component.linkObjType || !component.linkObjNumber) {
+                return items;
+            }
+
+            for (let slot = 0; slot < component.linkObjType.length; slot++) {
+                const objId = component.linkObjType[slot];
+                const count = component.linkObjNumber[slot];
+
+                if (objId > 0) {
                     let name = 'Unknown';
                     const optionsWithIndex: InventoryItemOption[] = [];
 
@@ -1422,29 +1568,83 @@ export class BotStateCollector implements ScanProvider {`,
                         count,
                         optionsWithIndex
                     });
-                }`,
-            `                if (objId > 0) {
+                }
+            }
+        } catch { /* ignore errors */ }
+
+        return items;
+    }`,
+            `    private collectInventory(interfaceId: number): InventoryItem[] {
+        try {
+            const component = IfType.list[interfaceId];
+            const linkIds = component?.linkObjType;
+            const linkCounts = component?.linkObjNumber;
+            if (!linkIds || !linkCounts) {
+                return [];
+            }
+            const len = linkIds.length;
+            let snap = this._invSnaps.get(interfaceId);
+            if (snap && snap.ids.length === len) {
+                let same = true;
+                for (let slot = 0; slot < len; slot++) {
+                    if ((linkIds[slot] || 0) !== snap.ids[slot] || (linkCounts[slot] || 0) !== snap.counts[slot]) {
+                        same = false;
+                        break;
+                    }
+                }
+                if (same) return snap.items.slice();
+            } else {
+                snap = { ids: new Int32Array(len), counts: new Int32Array(len), items: [] };
+                this._invSnaps.set(interfaceId, snap);
+            }
+            const items: InventoryItem[] = [];
+            for (let slot = 0; slot < len; slot++) {
+                const objId = linkIds[slot] || 0;
+                const count = linkCounts[slot] || 0;
+                snap.ids[slot] = objId;
+                snap.counts[slot] = count;
+                if (objId > 0) {
                     let name = 'Unknown';
                     let optionsWithIndex: InventoryItemOption[] = [];
-
                     try {
                         const meta = getObjMeta(ObjType.list(objId - 1));
                         name = meta.name;
                         optionsWithIndex = meta.optionsWithIndex;
                     } catch { /* ignore */ }
-
-                    items.push({
-                        slot,
-                        id: objId - 1,
-                        name,
-                        count,
-                        optionsWithIndex
-                    });
-                }`,
+                    items.push({ slot, id: objId - 1, name, count, optionsWithIndex });
+                }
+            }
+            snap.items = items;
+            return items.slice();
+        } catch { /* ignore errors */ }
+        return [];
+    }`,
         ],
         [
             '        const baseZ = c.mapBuildBaseZ || 0;\n        const probeReady = this.reachProbeReady();',
             '        const baseZ = c.mapBuildBaseZ || 0;\n        const probeReady = npcCount > 0 && this.reachProbeReady();',
+        ],
+        [
+            '        // Sort by distance\n        npcs.sort((a, b) => a.distance - b.distance);',
+            '        if (npcs.length > 1) npcs.sort((a, b) => a.distance - b.distance);',
+        ],
+        [
+            `        const playerCount = c.playerCount || 0;
+        // Scene base coordinates for converting local coords to world coords
+        const baseX = c.mapBuildBaseX || 0;
+        const baseZ = c.mapBuildBaseZ || 0;
+        const probeReadyPlayers = this.reachProbeReady();`,
+            `        const playerCount = c.playerCount || 0;
+        if (playerCount === 0 || (playerCount === 1 && playerArray[playerIds[0]] === localPlayer)) {
+            return players;
+        }
+        const baseX = c.mapBuildBaseX || 0;
+        const baseZ = c.mapBuildBaseZ || 0;
+        const probeReadyPlayers = this.reachProbeReady();`,
+        ],
+        [
+            '        // Sort by distance\n        players.sort((a, b) => a.distance - b.distance);',
+            '        if (players.length > 1) players.sort((a, b) => a.distance - b.distance);',
         ],
         [
             `            const optionsWithIndex: NpcOption[] = [];
