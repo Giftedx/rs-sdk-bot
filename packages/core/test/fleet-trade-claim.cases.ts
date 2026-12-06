@@ -899,7 +899,10 @@ test('a non-patient swarm claim retries remote-busy acquire and release pushes i
 // and one file of all the cases took 66 s, the longest Windows test part.
 export function runClaimCases(part: number, parts: number) {
     if (isWorker) return;
-    const tpl = (repoTemplate ??= createRepoTemplate());
+    // Each part gets its own template, which only its workers read (FLEET_CLAIM_TEMPLATE) and its afterAll deletes:
+    // when both test files run in one bun process, they share this module, and a shared template would be gone for
+    // the part that ends last.
+    const tpl = createRepoTemplate();
     const scriptPath = fileURLToPath(import.meta.url);
     const spawnSlot = () => Bun.spawn([process.execPath, 'run', scriptPath], {
         stdin: 'pipe',
