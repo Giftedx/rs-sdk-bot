@@ -285,11 +285,6 @@ export async function tryOpenBankerNpc(
  });
  if (!picked) return false;
  const genBefore = requireObs ? (s.bankObservation?.()?.generation ?? -1) : -1;
- if ((st0?.dialog?.isOpen && !st0?.trade?.isOpen) || st0?.modalOpen) {
-  if (typeof s.direct === 'function') {
-   await s.direct({ type: 'closeModal', reason: 'SDK' }).catch(() => undefined);
-  }
- }
  let sent = false;
  if (typeof s.direct === 'function') {
   const reply = (await s.direct({

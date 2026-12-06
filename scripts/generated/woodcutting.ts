@@ -942,6 +942,7 @@ try {
         if (!s.sdk.getDialog()?.isOpen && !st()?.modalOpen) return;
         await s.direct({ type: 'closeModal', reason: 'SDK' });
         modalCloses++;
+        await waitTicks(s, 1);
     };
     // Up to 5 attaches a tick (USER_EVENT_CAP), 15 items each, until a tick changes nothing twice.
     const attach = async (src: number, dst: number): Promise<number> => {
@@ -986,7 +987,7 @@ try {
             const want = count() - keep;
             const button = componentId(`${menu}:${want === 1 ? 'make1' : 'makex'}_${slot}`);
             const fast = fastMenu && (want === 1 || canSendCountNow(s.client));
-            if (!fast) await closeModals();
+            if (!fast && st()?.modalOpen) await closeModals();
             const knife = slotOf(/^knife$/i);
             const log = ((s.sdk.getInventory() ?? []) as any[]).find(isTarget);
             if (knife === undefined || !log) await end(false, 'fletch needs a knife and a log');
@@ -1001,8 +1002,10 @@ try {
                 await s.direct({ type: 'clickComponent', componentId: button, reason: 'SDK' });
                 if (want > 1) sendCountNow(s.client, want);
             } else {
+            const hadDlg = Boolean(st()?.dialog?.isOpen);
+            const openTick = now();
             await s.direct({ type: 'useItemOnItem', sourceSlot: knife!, targetSlot: log.slot, reason: 'SDK' });
-            const opened = await waitUntil(s, () => died || Boolean(st()?.dialog?.isOpen || st()?.interface?.isOpen), { timeoutTicks: 4 });
+            const opened = await waitUntil(s, () => died || Boolean((st()?.dialog?.isOpen && (!hadDlg || now() > openTick)) || st()?.interface?.isOpen), { timeoutTicks: 4 });
             if (!opened) continue;
             await s.direct({ type: 'clickComponent', componentId: button, reason: 'SDK' });
             }

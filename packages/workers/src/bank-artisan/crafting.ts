@@ -1859,7 +1859,7 @@ export async function runLegacyCraftJewelryCli(
                     const batchTarget = option === 3 ? Math.min(want, 10) : option === 2 ? Math.min(want, 5) : 1;
                     const st0 = s.sdk.getState();
                     const hadDialogBefore = Boolean(st0?.dialog?.isOpen);
-                    if (st0?.dialog?.isOpen && !st0?.interface?.isOpen) await dismissDialogs(s, over, 1, { waitForClose: false });
+                    if (st0?.modalOpen && !st0?.interface?.isOpen) await dismissDialogs(s, over, 64, { waitForClose: true });
                     const openTick = s.tick();
                     const openSent = await s.sdk.sendUseItemOnLoc(goldNow.slot, furnace.x, furnace.z, furnace.id);
                     const ifaceOpened =

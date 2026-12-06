@@ -960,7 +960,6 @@ test('ensureBankOpen and tryOpenBankerNpc prefer Banker NPC within apnpc3 range 
         expect(res).toEqual({ ok: true, opened: true });
         expect(openBankCalls).toBe(0);
         expect(directCalls).toEqual([
-            { tick: 0, type: 'closeModal', reason: 'SDK' },
             { tick: 0, type: 'interactNpc', npcIndex: 12, optionIndex: 3, reason: 'SDK' },
         ]);
 

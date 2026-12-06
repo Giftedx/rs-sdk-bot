@@ -3657,7 +3657,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
         const p = pos();
         const nearBank = !!p && p.level === 0 && cheb(FC_BANK, p) <= 6;
         if (fastDirect && nearBank) {
-            await dismissDialogs(s, over, 1, { waitForClose: false });
+            if (st()?.modalOpen) await dismissDialogs(s, over, 64, { waitForClose: true });
             if (await tryOpenBankerNpc(s as any, { targetBank: FC_BANK, boundsRadius: 6, maxDistance: 2, requireObservation: !!s.bankObservation, timeoutTicks: 4, stop: over })) {
                 return { success: true };
             }

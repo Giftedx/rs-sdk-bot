@@ -269,7 +269,7 @@ export async function runShafts(
                         const rem = Math.min(batch - batchUsed, held(LOG));
                         if (rem < 1) break;
                         const st0 = s.sdk.getState();
-                        if (st0?.dialog?.isOpen && !st0?.bank?.isOpen) await dismissDialogs(s, over, 1, { waitForClose: false });
+                        if (st0?.modalOpen && !st0?.bank?.isOpen) await dismissDialogs(s, over, 64, { waitForClose: true });
                         if (over()) break;
                         const knifeRow = inv().find(i => i.id === KNIFE);
                         const logRow = inv().find(i => i.id === LOG);
@@ -1246,7 +1246,7 @@ export async function runOakBows(s: Session, options: OakBowOptions) {
                         const rem = Math.min(batch - batchShaped, held(OAK_LOG));
                         if (rem < 1) break;
                         const st0 = s.sdk.getState();
-                        if (st0?.dialog?.isOpen && !st0?.bank?.isOpen) await dismissDialogs(s, over, 1, { waitForClose: false });
+                        if (st0?.modalOpen && !st0?.bank?.isOpen) await dismissDialogs(s, over, 64, { waitForClose: true });
                         if (over()) break;
                         const knifeRow = inv().find(i => i.id === KNIFE);
                         const logRow = inv().find(i => i.id === OAK_LOG);

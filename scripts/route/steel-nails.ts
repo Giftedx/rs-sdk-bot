@@ -49,10 +49,6 @@ async function smithNails(s: Session, bars: number): Promise<number> {
     const open = () => !!s.sdk.getState()?.interface?.isOpen && s.sdk.getState()!.interface.interfaceId === SMITHING_INTERFACE;
     let idle = 0;
     for (let tries = 0; tries < bars * 3 + 6 && held(s, STEEL_BAR) > 0 && held(s, STEEL_NAILS) - start < bars * NAILS.amount; tries++) {
-        const dlg = s.sdk.getDialog();
-        if (dlg?.isOpen && !dlg.isWaiting) {
-            await s.direct({ type: 'closeModal', reason: 'SDK' });
-        }
         if (!open()) {
             const bar = s.sdk.getInventory().find(i => i.id === STEEL_BAR)!;
             const anvil = s.sdk.findNearbyLoc(/^anvil$/i) ?? DORIC_ANVIL;
