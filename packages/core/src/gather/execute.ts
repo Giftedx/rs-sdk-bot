@@ -50,6 +50,11 @@ type GatherCtx = {
     targets: ReadonlyMap<number, number>;
 };
 
+// A gather walks to at most SOURCE_WALKS sources, nearest first, from the SOURCE_CANDIDATES nearest tiles. The tiles of
+// a cluster with no route are skipped (gatherItems), so the list reaches past it: the six nearest giant rat spawns from
+// the Falador cow field can all lie in the Taverley pen, which has no route.
+const SOURCE_WALKS = 6;
+const SOURCE_CANDIDATES = 24;
 function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): Tile[] {
     if (g.how === 'combine' || g.how === 'burn') return [here];
     return openTiles(
@@ -62,7 +67,7 @@ function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): 
             : g.how === 'mine' ? nearest(MINE_SOURCES[g.id]!.tiles, here)
             : spawnsByDistance(g.id, here),
         skill,
-    ).slice(0, 6);
+    ).slice(0, SOURCE_CANDIDATES);
 }
 
 async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number): Promise<StepOutcome> {
@@ -458,9 +463,11 @@ export async function gatherItems(
         // Spawns lie in clusters (three egg spawns within 4 tiles beyond White Wolf Mountain): one with no route rules out
         // the rest of its cluster, so the walk moves on to the next place rather than searching the same ground again.
         const unreachable: Tile[] = [];
+        let walks = 0;
         for (const at of sources) {
-            if (held(g.id) >= target) break;
+            if (held(g.id) >= target || walks >= SOURCE_WALKS) break;
             if (unreachable.some(u => u.level === at.level && Math.max(Math.abs(u.x - at.x), Math.abs(u.z - at.z)) <= CLUSTER)) continue;
+            walks++;
             const walked = await walk(at);
             console.log(`QUEST_SWEEP_GATHER_WALK ${JSON.stringify({ item: g.id, how: g.how, to: at, ok: walked.ok, detail: walked.detail })}`);
             if (!walked.ok) { unreachable.push(at); continue; }
