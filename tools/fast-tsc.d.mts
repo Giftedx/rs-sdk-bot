@@ -6,6 +6,7 @@ export interface FastTypecheckOptions {
     targetFiles?: readonly string[];
     modulesDir?: string;
     pretty?: boolean;
+    buildInfoFile?: string;
 }
 
 export interface FastTypecheckResult {

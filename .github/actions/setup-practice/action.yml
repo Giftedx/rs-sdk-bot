@@ -7,11 +7,17 @@ inputs:
     default: 'true'
 outputs:
   route-cache-hit:
-    description: Whether the route caches matched the primary key
+    description: Whether the walk lengths cache matched the primary key
     value: ${{ steps.route-cache.outputs.cache-hit }}
   route-cache-key:
-    description: Primary cache key for route-caches-v3
+    description: Primary cache key prefix for route-legs-v3
     value: ${{ steps.route-key.outputs.key }}
+  route-static-hit:
+    description: Whether the static route caches (pathfinder snapshot and area labels) matched
+    value: ${{ steps.route-static-cache.outputs.cache-hit }}
+  route-static-key:
+    description: Fixed cache key for route-static-v1
+    value: ${{ steps.route-key.outputs.static-key }}
 runs:
   using: composite
   steps:
@@ -33,32 +39,44 @@ runs:
         else
           bun tools/worktree-setup.ts
         fi
-    # The pathfinder snapshot, the area labels and the measured walk lengths (.practice/cache). Restoring read-only
-    # avoids redundant cache uploads at the end of sharded/bench jobs.
-    - name: Compute route cache key
+    # Keep immutable static route caches (pathfinder snapshot + area labels) separate from the rolling walk-lengths
+    # SQLite DB so per-run walk-length saves never shadow or drop the static snapshot/labels.
+    - name: Compute route cache keys
       id: route-key
       shell: bash
       run: |
-        echo "key=route-caches-v3-${{ runner.os }}-${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}" >> "$GITHUB_OUTPUT"
-    - name: Restore the route caches
-      id: route-cache
+        hash="${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}"
+        echo "static-key=route-static-v1-${{ runner.os }}-${hash}" >> "$GITHUB_OUTPUT"
+        echo "key=route-legs-v3-${{ runner.os }}-${hash}" >> "$GITHUB_OUTPUT"
+    - name: Restore static route caches
+      id: route-static-cache
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: |
           .practice/cache/rsmod-pathfinding.snap
           .practice/cache/route-areas.bin
-          .practice/cache/route-legs-v3.sqlite*
+        key: ${{ steps.route-key.outputs.static-key }}
+        restore-keys: |
+          route-static-v1-${{ runner.os }}-
+          route-caches-v3-${{ runner.os }}-
+    - name: Restore walk lengths cache
+      id: route-cache
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: .practice/cache/route-legs-v3.sqlite*
         key: ${{ steps.route-key.outputs.key }}
         restore-keys: |
           ${{ steps.route-key.outputs.key }}-
+          route-legs-v3-${{ runner.os }}-
           route-caches-v3-${{ runner.os }}-
+    - name: Stamp restored walk lengths
+      shell: bash
+      run: bun tools/cache-stamp.ts .practice/cache --save .practice/route-legs-stamp.txt --only route-legs-v3.sqlite
     - name: Compute pack cache key
       if: inputs.bench == 'true'
       id: pack-key
       shell: bash
-      run: |
-        hash=$( { git ls-tree HEAD vendor/rs-sdk; sha256sum patches/rs-sdk-working.patch .gitmodules; } | sha256sum | cut -d' ' -f1 )
-        echo "key=engine-pack-v3-${{ runner.os }}-${hash}" >> "$GITHUB_OUTPUT"
+      run: bun tools/pack-cache-key.ts --os "${{ runner.os }}" --github-output
     - name: Restore packed game assets
       if: inputs.bench == 'true'
       id: pack-cache

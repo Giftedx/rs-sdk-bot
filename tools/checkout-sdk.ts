@@ -1,0 +1,129 @@
+// Checks out the pinned vendor/rs-sdk submodule commit with optional sparse exclusion of client-only binary media
+// assets (models, synth, songs, jingles, sprites, textures, fonts, title, wordenc) so CI check and test runners write
+// ~53% fewer files on NTFS/ext4 while keeping every script, map, pack, engine, webclient, and SDK file intact.
+//
+// Usage: bun tools/checkout-sdk.ts [--sparse] [--apply-patch] [--root <dir>]
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { readGitlinkSha } from './check-pin';
+
+// Pure binary client media directories never read by unit tests, typecheck, rev289 parity, doc-links, or route-key-parity.
+// Pack builds (`setup-practice` with `bench=true`) perform a full checkout so `tools/pack/Build.ts` can read them on miss.
+export const SPARSE_MEDIA_EXCLUDES = [
+  'server/content/models',
+  'server/content/synth',
+  'server/content/songs',
+  'server/content/jingles',
+  'server/content/sprites',
+  'server/content/textures',
+  'server/content/fonts',
+  'server/content/title',
+  'server/content/wordenc',
+] as const;
+
+/** Parses the submodule URL for `submodulePath` from `.gitmodules`. */
+export function parseSubmoduleUrl(gitmodulesText: string, submodulePath = 'vendor/rs-sdk'): string | null {
+  let inBlock = false;
+  let pathMatches = false;
+  let url: string | null = null;
+  const flush = () => (inBlock && pathMatches ? url : null);
+  for (const raw of gitmodulesText.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith('[')) {
+      const hit = flush();
+      if (hit) return hit;
+      inBlock = /^\[submodule\s+"[^"]+"\]$/.test(line);
+      pathMatches = false;
+      url = null;
+      continue;
+    }
+    if (!inBlock) continue;
+    const m = /^(\w+)\s*=\s*(.+)$/.exec(line);
+    if (!m) continue;
+    if (m[1] === 'path' && m[2]!.trim() === submodulePath) pathMatches = true;
+    else if (m[1] === 'url') url = m[2]!.trim();
+  }
+  return flush();
+}
+
+/** Returns `--no-cone` sparse-checkout rules keeping everything except `excludes`. */
+export function sparsePatterns(excludes: readonly string[] = SPARSE_MEDIA_EXCLUDES): string[] {
+  return ['/*', ...excludes.map(dir => `!/${dir.replace(/^\/+|\/+$/g, '')}/`)];
+}
+
+function runGit(cwd: string, args: string[]): void {
+  const r = Bun.spawnSync(['git', ...args], { cwd, stdout: 'inherit', stderr: 'inherit', windowsHide: true });
+  if (r.exitCode !== 0) throw new Error(`git ${args.slice(0, 4).join(' ')} failed (${r.exitCode})`);
+}
+
+async function runAsync(cwd: string, cmd: string[]): Promise<void> {
+  const p = Bun.spawn(cmd, { cwd, stdout: 'inherit', stderr: 'inherit', windowsHide: true });
+  const code = await p.exited;
+  if (code !== 0) throw new Error(`${cmd.join(' ')} in ${cwd} failed (${code})`);
+}
+
+export async function checkoutSdk(opts: {
+  repoRoot: string;
+  sparse?: boolean;
+  applyPatch?: boolean;
+  install?: boolean;
+  url?: string;
+  sha?: string;
+}): Promise<void> {
+  const t0 = performance.now();
+  const repoRoot = resolve(opts.repoRoot);
+  const vendorDir = join(repoRoot, 'vendor', 'rs-sdk');
+  const sha = opts.sha ?? readGitlinkSha(repoRoot, 'vendor/rs-sdk');
+  if (!sha) throw new Error('checkout-sdk: could not read vendor/rs-sdk gitlink SHA from git ls-tree HEAD');
+  const url = opts.url ?? parseSubmoduleUrl(readFileSync(join(repoRoot, '.gitmodules'), 'utf8'));
+  if (!url) throw new Error('checkout-sdk: could not find vendor/rs-sdk URL in .gitmodules');
+
+  // Root `bun install` only needs root package.json/bun.lock, so run it concurrently while fetching vendor/rs-sdk.
+  const rootInstall = opts.install ? runAsync(repoRoot, ['bun', 'install', '--frozen-lockfile']) : Promise.resolve();
+
+  if (existsSync(vendorDir)) rmSync(vendorDir, { recursive: true, force: true });
+  mkdirSync(vendorDir, { recursive: true });
+  runGit(vendorDir, ['init', '-q']);
+  runGit(vendorDir, ['remote', 'add', 'origin', url]);
+  if (opts.sparse) {
+    runGit(vendorDir, ['sparse-checkout', 'init', '--no-cone']);
+    runGit(vendorDir, ['sparse-checkout', 'set', '--no-cone', ...sparsePatterns()]);
+  }
+  const tFetch = performance.now();
+  await runAsync(vendorDir, ['git', '-c', 'protocol.version=2', 'fetch', '--depth=1', '--no-tags', 'origin', sha]);
+  const tCo = performance.now();
+  await runAsync(vendorDir, ['git', '-c', 'core.autocrlf=false', '-c', 'checkout.workers=0', 'checkout', '-q', '--detach', 'FETCH_HEAD']);
+  const tPatch = performance.now();
+  if (opts.applyPatch) {
+    const patch = join(repoRoot, 'patches', 'rs-sdk-working.patch');
+    runGit(vendorDir, ['apply', patch]);
+  }
+  const tInst = performance.now();
+  if (opts.install) {
+    await Promise.all([
+      rootInstall,
+      runAsync(vendorDir, ['bun', 'install', '--frozen-lockfile', '--production']),
+      runAsync(join(vendorDir, 'server', 'webclient'), ['bun', 'install', '--frozen-lockfile']),
+    ]);
+  }
+  const tEnd = performance.now();
+  console.log(
+    `checkout-sdk: sparse=${!!opts.sparse} fetch=${Math.round(tCo - tFetch)}ms checkout=${Math.round(tPatch - tCo)}ms patch=${Math.round(tInst - tPatch)}ms install=${Math.round(tEnd - tInst)}ms total=${Math.round(tEnd - t0)}ms`,
+  );
+}
+
+if (import.meta.main) {
+  const argv = process.argv.slice(2);
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log('Usage: bun tools/checkout-sdk.ts [--sparse] [--apply-patch] [--install] [--root <dir>]');
+    process.exit(0);
+  }
+  const rootIdx = argv.indexOf('--root');
+  const repoRoot = rootIdx >= 0 && argv[rootIdx + 1] ? argv[rootIdx + 1]! : resolve(import.meta.dir, '..');
+  await checkoutSdk({
+    repoRoot,
+    sparse: argv.includes('--sparse'),
+    applyPatch: argv.includes('--apply-patch'),
+    install: argv.includes('--install'),
+  });
+}
