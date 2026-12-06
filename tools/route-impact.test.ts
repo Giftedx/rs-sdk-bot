@@ -454,6 +454,7 @@ test('dispatchBatch launches in parallel, parses inline run URLs without polling
   const ids = await dispatchBatch(reqs, {
     slug: 'o/r',
     concurrency: 3,
+    excludeIds: new Set(['4999']),
     now: () => 1_700_000_000_000,
     sleep: async () => {},
     runGh: async args => {
@@ -470,6 +471,8 @@ test('dispatchBatch launches in parallel, parses inline run URLs without polling
     listRuns: async () => {
       listCalls++;
       return [
+        // Pre-existing run from 2 s earlier inside now - 10s must be ignored because it is in excludeIds.
+        { id: 4999, display_title: routeRunTitle('ironman-board-order', '7,8,9'), head_branch: 'feat/a', created_at: new Date(1_699_999_998_000).toISOString() },
         { id: 5003, display_title: routeRunTitle('ironman-plan-stages', '7,8,9'), head_branch: 'feat/a', created_at: new Date(1_700_000_001_000).toISOString() },
         { id: 5002, display_title: routeRunTitle('ironman-board-order', '7,8,9'), head_branch: 'feat/a', created_at: new Date(1_700_000_001_000).toISOString() },
         { id: 5001, display_title: routeRunTitle('ironman-board-order', '7,8,9'), head_branch: 'master', created_at: new Date(1_700_000_001_000).toISOString() },
@@ -481,14 +484,15 @@ test('dispatchBatch launches in parallel, parses inline run URLs without polling
   expect(listCalls).toBe(1);
 });
 
-test('findModuleRunsAsync uses per_page=1 cache hit when latest run is unchanged and immediately refreshes on new master runs', async () => {
+test('findModuleRunsAsync uses per_page=1 cache hit when latest run and total_count match and refreshes on out-of-order completions', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'mod-runs-idx-'));
   try {
     const runsDir = join(dir, 'runs');
     const indexFile = join(dir, 'module-runs-index.json');
-    const sha1 = 'c'.repeat(40), sha2 = 'd'.repeat(40);
+    const sha1 = 'c'.repeat(40), sha2 = 'd'.repeat(40), sha3 = 'e'.repeat(40);
     let latestWorkflowRuns = [
       { id: 7001, head_sha: sha1, display_title: routeRunTitle('strict', '7,8,9') },
+      { id: 6900, head_sha: sha1, display_title: routeRunTitle('ghost', '7,8,9') },
     ];
     let apiCalls: string[] = [];
     const runGh = async (args: string[]): Promise<string> => {
@@ -496,14 +500,15 @@ test('findModuleRunsAsync uses per_page=1 cache hit when latest run is unchanged
         apiCalls.push(args[1]!);
         if (args[1]!.includes('workflow_dispatch')) {
           const perPage = /per_page=(\d+)/.exec(args[1]!)?.[1];
-          return JSON.stringify({ workflow_runs: perPage === '1' ? latestWorkflowRuns.slice(0, 1) : latestWorkflowRuns });
+          return JSON.stringify({
+            total_count: latestWorkflowRuns.length,
+            workflow_runs: perPage === '1' ? latestWorkflowRuns.slice(0, 1) : latestWorkflowRuns,
+          });
         }
-        if (args[1]!.includes('/runs/7001/artifacts')) {
-          return JSON.stringify({ artifacts: [{ name: `route-chain-strict-s7-${sha1}`, expired: false }] });
-        }
-        if (args[1]!.includes('/runs/7002/artifacts')) {
-          return JSON.stringify({ artifacts: [{ name: `route-chain-strict-s7-${sha2}`, expired: false }] });
-        }
+        if (args[1]!.includes('/runs/7001/artifacts')) return JSON.stringify({ artifacts: [{ name: `route-chain-strict-s7-${sha1}`, expired: false }] });
+        if (args[1]!.includes('/runs/6900/artifacts')) return JSON.stringify({ artifacts: [{ name: `route-chain-ghost-s7-${sha1}`, expired: false }] });
+        if (args[1]!.includes('/runs/7002/artifacts')) return JSON.stringify({ artifacts: [{ name: `route-chain-strict-s7-${sha2}`, expired: false }] });
+        if (args[1]!.includes('/runs/7000/artifacts')) return JSON.stringify({ artifacts: [{ name: `route-chain-ghost-s7-${sha3}`, expired: false }] });
       }
       if (args[0] === 'run' && args[1] === 'download') {
         const dest = args[args.indexOf('--dir') + 1]!;
@@ -516,25 +521,43 @@ test('findModuleRunsAsync uses per_page=1 cache hit when latest run is unchanged
       throw new Error(`unexpected gh: ${args.join(' ')}`);
     };
 
-    const first = await findModuleRunsAsync('master', ['strict'], 100, new Map([['strict', 1]]), { slug: 'o/r', indexFile, runsDir, runGh });
+    const segs = new Map([['strict', 1], ['ghost', 1]]);
+    const first = await findModuleRunsAsync('master', ['strict', 'ghost'], 100, segs, { slug: 'o/r', indexFile, runsDir, runGh });
     expect(first.get('strict')).toBe('7001');
+    expect(first.get('ghost')).toBe('6900');
 
-    // Warm call with unchanged latest run ID makes ONLY 1 lightweight per_page=1 call (0 /artifacts calls).
+    // Warm call with unchanged latest run ID and total_count makes ONLY 1 lightweight per_page=1 call (0 /artifacts calls).
     apiCalls = [];
-    const second = await findModuleRunsAsync('master', ['strict'], 100, new Map([['strict', 1]]), { slug: 'o/r', indexFile, runsDir, runGh });
+    const second = await findModuleRunsAsync('master', ['strict', 'ghost'], 100, segs, { slug: 'o/r', indexFile, runsDir, runGh });
     expect(second.get('strict')).toBe('7001');
+    expect(second.get('ghost')).toBe('6900');
     expect(apiCalls.length).toBe(1);
     expect(apiCalls[0]).toContain('per_page=1');
 
-    // Adversarial: when a newer master run (7002) lands, per_page=1 detects it immediately and updates to 7002.
+    // Adversarial (a): newer master run (7002) lands -> per_page=1 detects it immediately and updates strict to 7002.
     latestWorkflowRuns = [
       { id: 7002, head_sha: sha2, display_title: routeRunTitle('strict', '7,8,9') },
       ...latestWorkflowRuns,
     ];
     apiCalls = [];
-    const third = await findModuleRunsAsync('master', ['strict'], 100, new Map([['strict', 1]]), { slug: 'o/r', indexFile, runsDir, runGh });
+    const third = await findModuleRunsAsync('master', ['strict', 'ghost'], 100, segs, { slug: 'o/r', indexFile, runsDir, runGh });
     expect(third.get('strict')).toBe('7002');
+    expect(third.get('ghost')).toBe('6900');
     expect(apiCalls.some(c => c.includes('/runs/7002/artifacts'))).toBe(true);
+
+    // Adversarial (b): slower run 7000 (created BEFORE 7002!) completes later -> workflow_runs[0].id stays 7002,
+    // but total_count increases 3 -> 4; per_page=1 catches total_count change and updates ghost from 6900 -> 7000!
+    latestWorkflowRuns = [
+      latestWorkflowRuns[0]!, // 7002 still first (newest created_at)
+      latestWorkflowRuns[1]!, // 7001
+      { id: 7000, head_sha: sha3, display_title: routeRunTitle('ghost', '7,8,9') },
+      latestWorkflowRuns[2]!, // 6900
+    ];
+    apiCalls = [];
+    const fourth = await findModuleRunsAsync('master', ['strict', 'ghost'], 100, segs, { slug: 'o/r', indexFile, runsDir, runGh });
+    expect(fourth.get('strict')).toBe('7002');
+    expect(fourth.get('ghost')).toBe('7000');
+    expect(apiCalls.some(c => c.includes('/runs/7000/artifacts'))).toBe(true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -591,6 +614,7 @@ test('planClosureReuse and classifyGitStatus hit cleanly and fail closed on ever
     'scripts/measure/aio-bench-cases.ts',
     'patches/rs-sdk-working.patch',
     'packages/core/src/worker-release/closure.ts',
+    'scripts/helper-lib.ts', // top-level script not in caseEntries or cached.entries could gain import.meta.main
   ]) {
     expect(planClosureReuse(snapshot, { ...clean, modified: [structuralMod] }).mode).toBe('miss');
   }

@@ -241,6 +241,7 @@ type ModuleRunsIndex = {
   version: 1;
   branches: Record<string, {
     latestRunId: number;
+    totalCount?: number;
     routes: Record<string, { runId: string; headSha: string; segments: number }>;
   }>;
 };
@@ -316,26 +317,35 @@ export async function findModuleRunsAsync(
   const cachedBranch = index.branches[branch];
 
   // Fast path: when every requested route already has a complete cached entry on disk, a 14 KB `per_page=1` check
-  // (~400 ms) verifies whether any newer passing run landed on `branch` instead of downloading a 1.35 MB `per_page=100` page.
-  const allCachedLocally = !!cachedBranch && cachedBranch.latestRunId > 0 && routeNames.every(route => {
+  // (~400 ms) verifies BOTH newest run ID AND total_count (catching slower runs created earlier that completed after
+  // a faster run!) instead of downloading a 1.35 MB `per_page=100` page.
+  const allCachedLocally = !!cachedBranch && cachedBranch.latestRunId > 0 && typeof cachedBranch.totalCount === 'number' && routeNames.every(route => {
     const minSegs = expectedSegments?.get(route) ?? 1;
     const entry = cachedBranch.routes[route];
     return !!entry && entry.segments >= minSegs && !!readCachedRun(entry.runId, { route, runsDir });
   });
   if (allCachedLocally && cachedBranch) {
-    const headRuns = (JSON.parse(await callGh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&status=success&per_page=1`])) as {
+    const headResp = JSON.parse(await callGh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&status=success&per_page=1`])) as {
+      total_count?: number;
       workflow_runs: { id: number }[];
-    }).workflow_runs;
-    if (headRuns[0]?.id === cachedBranch.latestRunId) {
+    };
+    if (
+      headResp.workflow_runs[0]?.id === cachedBranch.latestRunId
+      && typeof headResp.total_count === 'number'
+      && headResp.total_count === cachedBranch.totalCount
+    ) {
       const fast = new Map<string, string>();
       for (const route of routeNames) fast.set(route, cachedBranch.routes[route]!.runId);
       return fast;
     }
   }
 
-  const runs = (JSON.parse(await callGh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&status=success&per_page=${limit}`])) as {
+  const listResp = JSON.parse(await callGh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&status=success&per_page=${limit}`])) as {
+    total_count?: number;
     workflow_runs: { id: number; head_sha: string; display_title: string }[];
-  }).workflow_runs;
+  };
+  const runs = listResp.workflow_runs;
+  const totalCount = typeof listResp.total_count === 'number' ? listResp.total_count : runs.length;
 
   const latestRunId = runs[0]?.id ?? 0;
 
@@ -361,12 +371,12 @@ export async function findModuleRunsAsync(
     const cands = candidatesByRoute.get(route) ?? [];
     const newestCand = cands[0];
     const inWindow = !!cachedEntry && cands.some(c => String(c.id) === cachedEntry.runId);
-    // Reuse cached entry when it is still in the live run window, no newer candidate exists (or branch head run ID
-    // is unchanged), the cached segment count satisfies minSegs, and the downloaded artifacts still exist on disk.
+    // Reuse cached entry when it is still in the live run window, no newer candidate exists (or both head run ID and
+    // totalCount are unchanged), the cached segment count satisfies minSegs, and local artifacts exist on disk.
     const upToDate = !!cachedEntry
       && cachedEntry.segments >= minSegs
       && inWindow
-      && (cachedBranch?.latestRunId === latestRunId || String(newestCand?.id) === cachedEntry.runId);
+      && ((cachedBranch?.latestRunId === latestRunId && cachedBranch?.totalCount === totalCount) || String(newestCand?.id) === cachedEntry.runId);
     if (upToDate && readCachedRun(cachedEntry.runId, { route, runsDir })) {
       found.set(route, cachedEntry.runId);
     } else if (cands.length) {
@@ -398,8 +408,8 @@ export async function findModuleRunsAsync(
     }));
   }
 
-  if (latestRunId > 0 && (cachedBranch?.latestRunId !== latestRunId || toResolve.length > 0)) {
-    index.branches[branch] = { latestRunId, routes: nextRoutes };
+  if (latestRunId > 0 && (cachedBranch?.latestRunId !== latestRunId || cachedBranch?.totalCount !== totalCount || toResolve.length > 0)) {
+    index.branches[branch] = { latestRunId, totalCount, routes: nextRoutes };
     try { writeJsonAtomic(indexFile, index); } catch { /* cache write is best-effort */ }
   }
   return found;
@@ -460,7 +470,7 @@ export type ClosureReusePlan =
 
 // Decides whether a cached ClosureCacheSnapshot at `headSha` is 100% sound to reuse (fully or partially) given
 // the current working tree state. Fails closed on HEAD change, submodule change, dirty submodule, any added/deleted/
-// renamed/untracked file, or any edit to structural harness/route-table/bench-case-loader files.
+// renamed/untracked file, or any edit to structural harness/route-table/bench-case-loader/top-level-entry files.
 export function planClosureReuse(
   cached: ClosureCacheSnapshot | null,
   state: { headSha: string; vendorGitlink: string; vendorDirty: string; modified: readonly string[]; structural: readonly string[] },
@@ -478,6 +488,8 @@ export function planClosureReuse(
     ...cached.routeTableDeps,
     ...cached.benchCaseLoaderDeps,
   ]);
+  const caseEntrySet = new Set<string>(cached.caseEntries);
+  const TOP_LEVEL_SCRIPT_RE = /^scripts\/[^/]+\.ts$/;
   for (const f of state.modified) {
     if (
       f.startsWith('patches/')
@@ -485,6 +497,7 @@ export function planClosureReuse(
       || f.startsWith('vendor/rs-sdk/')
       || f.startsWith('packages/core/src/worker-release')
       || structuralSet.has(f)
+      || (TOP_LEVEL_SCRIPT_RE.test(f) && !f.endsWith('.test.ts') && !caseEntrySet.has(f) && !(f in cached.entries))
     ) {
       return { mode: 'miss', reason: `structural file modified: ${f}` };
     }
@@ -1076,7 +1089,7 @@ export function parseDispatchedRunId(stdout: string): string | undefined {
 export type DispatchRequest = { route: string; ref: string; seeds: string };
 export type DispatchedRunRow = { id: number; display_title: string; head_branch?: string; created_at: string };
 
-const DISPATCH_POLL_MS = [1500, 1500, 2000, 3000, 5000] as const;
+const DISPATCH_POLL_MS = [1500, 1500, 2000, 3000, 3000, 4000, 5000, 5000, 5000, 5000, 5000, 5000] as const;
 
 // Launches all workflow_dispatch route runs in parallel (preserving longest-first launch order, bounded concurrency),
 // parses inline run IDs directly from `gh workflow run` output when available, and resolves any remaining run IDs
@@ -1086,6 +1099,7 @@ export async function dispatchBatch(
   deps?: {
     slug?: string;
     concurrency?: number;
+    excludeIds?: ReadonlySet<string>;
     now?: () => number;
     sleep?: (ms: number) => Promise<unknown>;
     runGh?: (args: string[]) => Promise<string>;
@@ -1099,7 +1113,7 @@ export async function dispatchBatch(
   const sleep = deps?.sleep ?? ((ms: number) => Bun.sleep(ms));
   const sinceMs = now() - 10_000;
   const ids = new Array<string | undefined>(items.length);
-  const claimed = new Set<string>();
+  const claimed = new Set<string>(deps?.excludeIds ?? []);
   const concurrency = Math.max(1, Math.min(deps?.concurrency ?? 6, items.length));
 
   let next = 0;
@@ -1301,7 +1315,8 @@ if (import.meta.main) {
     if (!p.baseMatch) dispatches.push({ idx, side: 'base', req: { route: p.route, ref: baseBranch, seeds } });
     if (!p.headMatch) dispatches.push({ idx, side: 'head', req: { route: p.route, ref: branch, seeds } });
   });
-  const dispatchedIds = await dispatchBatch(dispatches.map(d => d.req), { slug });
+  const preExistingRunIds = new Set(recentRuns.map(r => String(r.id)));
+  const dispatchedIds = await dispatchBatch(dispatches.map(d => d.req), { slug, excludeIds: preExistingRunIds });
   const dispatchedBase = new Map<number, string>();
   const dispatchedHead = new Map<number, string>();
   dispatches.forEach((d, k) => {
