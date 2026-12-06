@@ -140,7 +140,7 @@ export function validateInventory(doc: unknown): string[] {
       errs.push(`${tag}: entry must be an object`);
       return;
     }
-    const obj = raw as Record<string, unknown>;
+    const obj = raw as unknown as Record<string, unknown>;
     const actualKeys = Object.keys(obj).sort();
     if (actualKeys.join(',') !== INVENTORY_KEYS.join(',')) {
       errs.push(`${tag}: exact keys mismatch (got ${actualKeys.join(',')})`);
