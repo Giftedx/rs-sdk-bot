@@ -482,6 +482,11 @@ try {
         if (!p) return null;
         // Spare normal logs first, up to the count the cycles keep: one with givers or bank-bones, three in a plain run.
         const fewLogs = countItems(s, NORMAL_LOGS) < (givers.length || BANK_BONES || FLETCH || BANK_LOGS ? KEEP_LOGS : 3) && slotOf(/^knife$/i) !== undefined;
+        // With no normal log the knife cycle cannot run, and each roll takes 4 ticks, not 3 (woodcut.rs2 sets
+        // %action_delay to map_clock + 3). The first log pays for a walk to any normal tree in the site: hosted run
+        // 47657777378, adamant axe at Woodcutting 90, chose only willows (cycles=0) and gained 256,500-271,687 XP in
+        // 1,180 ticks, 1.12-1.17x the steel axe with 386 knife cycles, against 1.5x per roll.
+        const noKnifeLog = fewLogs && process.env.WC_KNIFE !== '0' && countItems(s, NORMAL_LOGS) === 0;
         let best: any = null, bestScore = 0;
         for (const l of (st()?.nearbyLocs ?? []) as any[]) {
             if (l.reachable === false) continue;
@@ -493,7 +498,7 @@ try {
             const walkT = edgeDist(l, p) / 2;
             let score = (t.xp * t.logs) / (walkT + 2 + (3 * t.logs) / pc);
             // Spare normal logs first: a missed 3-tick click can fletch one.
-            if (fewLogs && t.kind === 'tree') score *= 3;
+            if (fewLogs && t.kind === 'tree') score *= noKnifeLog ? 1000 : 3;
             if (score > bestScore) { bestScore = score; best = { ...l, kind: t.kind, op: l.optionsWithIndex.find((o: any) => /chop/i.test(o.text)).opIndex }; }
         }
         return best;

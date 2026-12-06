@@ -158,12 +158,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         pass: s => ok(s) && /woodcutting=99 /.test(s) && new RegExp(`axe=${tier} `).test(s),
       })),
     // The per-roll rate by axe, bounded: Woodcutting 90 at the Draynor willows with the knife 3-tick method for 1,200
-    // ticks (CAP ends the run on "tick cap" below Woodcutting 99), steel against the smithed adamant axe.
+    // ticks (CAP ends the run below Woodcutting 99: "woodcutting N < 99"), steel against the smithed adamant axe.
     ...([['steel', 1353], ['adamant', 1357]] as const).map(([tier, id]) =>
       skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=99', 'WC_SITE=draynor', 'WC_TREE=willow', 'CAP=1200'], {
         key: `extra:woodcut-${tier}-willow-1200`, timeoutMs: 600_000, output: / xp=(\d+) /,
         presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 90, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id, count: 1 }, { id: 946, count: 1 }] },
-        pass: s => /tick cap /.test(s) && new RegExp(`axe=${tier} `).test(s) && /died=false /.test(s) && / xp=[1-9]\d* /.test(s),
+        pass: s => /^RESULT fail (tick cap|woodcutting 9\d < 99) /m.test(s) && new RegExp(`axe=${tier} `).test(s) && /died=false /.test(s) && / xp=[1-9]\d* /.test(s),
       })),
     // Strict Fletching 99 candidates (ironman row fletch-willow): the same Draynor site and steel axe at Woodcutting 99.
     // longbow: willow logs cut into unstrung willow longbows (1,037.5 XP, Fletching 40) and dropped, Fletching 75 -> 85.
