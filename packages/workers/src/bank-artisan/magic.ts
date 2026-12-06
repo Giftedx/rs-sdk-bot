@@ -1165,6 +1165,8 @@ export async function runTeleportMagic(s: Session, t: NativeTeleport, o: { casts
                 break;
             }
             const castStart = s.tick();
+            const pStart = st()?.player;
+            const startedAtDest = !!pStart && Math.max(Math.abs(pStart.worldX - t.to.x), Math.abs(pStart.worldZ - t.to.z)) <= 2;
             const reply = (await s.direct({ type: 'clickComponent', componentId: componentId(t.component), reason: 'SDK' })) as { success?: boolean };
             if (reply?.success === false) throw Error('teleport dispatch refused');
             await waitUntil(s, () => over() || teleportReceipt(t, costs, b, counts(), x0, xp(), st()?.player), {
@@ -1174,8 +1176,8 @@ export async function runTeleportMagic(s: Session, t: NativeTeleport, o: { casts
                 throw Error('teleport rune/XP/destination effect missing; check native quest, scroll and member requirements');
             }
             casts++;
-            // teleport.rs2 runs p_delay(1) + p_delay(0) (= 4t total cycle) after delete_spell_runes/give_spell_xp;
-            // when already at the destination, teleportReceipt triggers immediately on XP/rune debit before the delay ends.
+            // teleport.rs2 runs p_delay(1) + p_delay(0) (= 4t total cycle) before ~p_telejump_safe.
+            // Away casts wait 4t inside teleportReceipt for movement; same-tile casts match XP/runes at +1t.
             if (o.combo && !over()) {
                 const r = await runItemMagic(s, o.combo, { count: 1, cap: Math.max(1, o.cap - (s.tick() - start)), members: o.members, stop: over });
                 if (!r.ok) throw Error('teleport alch combo ' + r.stop);
@@ -1183,7 +1185,7 @@ export async function runTeleportMagic(s: Session, t: NativeTeleport, o: { casts
                 if (casts < o.casts && !over()) {
                     await rest(spellDelay(o.combo.name) + 1);
                 }
-            } else if (casts < o.casts && !over()) {
+            } else if (startedAtDest && casts < o.casts && !over()) {
                 const delayRem = castStart + 4 - s.tick();
                 if (delayRem > 0) await rest(delayRem);
             }
