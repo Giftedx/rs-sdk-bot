@@ -77,6 +77,14 @@ Shaftshooter uses the Ranged board, Polevaulter the Agility board and Hiltsdeep 
 
 Bind results to source, server, tick speed and starting state. Speed claims need three matched runs per condition with raw times and spread. Level, XP, bank value and net profit are different measures.
 
+### Feedback loop budgets
+
+Every agent waits on the slowest check, so each check has a time limit that CI enforces. A change is accepted only inside these limits.
+
+- **Test files.** Each test file runs in at most 12 s on each OS (`tools/test-budget.ts`). `tools/test-budget.json` lists the files that need more, with a cap for Linux and Windows. CI fails a test part when a file in it goes over its cap. A cap only goes down. Make a slow file faster or split it. Do not raise its cap. When a file gets faster, lower the caps from at least 3 CI runs after the change: `gh run download <run> --pattern 'test-times-*' --dir <dir>` for each, then `bun tools/test-budget.ts --write <dir> <dir> <dir>`. A file's time is its slowest of those runs. The files in `CACHE_BOUND` keep their cold-run caps: they read the route leg cache in `.practice/cache`, which a collision-data or `knowledge/npcs.json` change, or a move to another test part, leaves cold for one run.
+- **Jobs.** Each job in `.github/workflows/ci.yml` has a `timeout-minutes`.
+- **Bench runs.** A bench run takes at most 10 minutes (`--budget`, below).
+
 ### The AIO bench
 
 `bun run bench [pattern]` measures AIO routes on practice and prints one table: the ticks of each case, the stored baseline, the change, the XP over all skills for each 1,000 ticks, and the rival's stated ticks where one is known.

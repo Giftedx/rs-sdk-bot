@@ -510,6 +510,9 @@ jobs:
         with:
           path: .practice/cache
           key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      # Each test file stays inside its time budget (tools/test-budget.json, default 12 s): the slowest file sets the part.
+      - run: bun tools/test-budget.ts .practice/test-times
+        if: ${{ !cancelled() && matrix.tests != '' }}
       # The dashboard tests alone too: in the full run another test's globals (window) can hide a missing stub.
       - run: bun test ./packages/dashboard
         if: matrix.part == 1
@@ -599,6 +602,9 @@ jobs:
         with:
           path: .practice/cache
           key: practice-cache-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Test time budget
+        if: ${{ !cancelled() && contains(matrix.gate, '--part') }}
+        run: bun tools/test-budget.ts .practice/test-times
       - name: Retain the test times
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
