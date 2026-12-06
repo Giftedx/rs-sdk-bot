@@ -123,8 +123,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=99 WC_SITE=draynor WC_BANK_LOGS=450 CAP=12000', trains: { skill: 'Woodcutting', level: 99 } }],
         evidence: 'extra:woodcut-steel-strict, with WC_BANK_LOGS=450 so the logs are banked at Draynor, not dropped',
     },
+    // The willows wc-3t-draynor banks at Draynor; fm-30-unlock lifts Firemaking to 30, the willow level.
     'fm-willows': {
-        gap: 'the firemaking worker refuses willows below Firemaking 30 (firemakingPreflight, packages/workers/src/bank-artisan/firemaking.ts), and fm-30-unlock, the only row that trains Firemaking to 30 before this one, has no strict worker',
+        steps: [{ text: 'scripts/aio-skiller.ts artisan firemaking order LOG=willow TARGET_LEVEL=99 TOOL_BUDGET=0 CAP=6000', trains: { skill: 'Firemaking', level: 99 } }],
+        evidence: 'extra:firemaking-willows-banked from Firemaking 43',
     },
     'druidic-ritual': { steps: [sweep('druid', 'Druidic Ritual')], evidence: 'extra:sweep-druid-resume-s2' },
     'herb-34-unlock': { gap: 'Herblore 34 has only a code read (tbwt_tamayu.rs2); no strict Herblore worker run names its potions' },
@@ -152,8 +154,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=36 WC_SITE=draynor CAP=4000', trains: { skill: 'Woodcutting', level: 36 } }],
         evidence: 'planner: 0 ticks, since wc-3t-draynor is done first; the step runs only when Woodcutting is below 36',
     },
+    // No row banks normal logs: the step chops its own beside the Draynor bank and burns them.
     'fm-30-unlock': {
-        gap: 'Firemaking 1 to 30 burns normal or oak logs (firemakingPreflight refuses willows below 30, packages/workers/src/bank-artisan/firemaking.ts), and no row banks them: wc-3t-draynor banks only its willows',
+        steps: [{ text: 'scripts/route/fm-unlock.ts 30', trains: { skill: 'Firemaking', level: 30 } }],
+        evidence: 'route ironman-board-order fm-30-unlock',
     },
     'qp-early-xp': {
         steps: [
