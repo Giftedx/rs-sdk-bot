@@ -99,6 +99,30 @@ test('a segment the change removes is an outcome change, not a head failure', ()
   expect([out.failed, out.outcome]).toEqual([false, true]);
 });
 
+test('a segment put into the route pairs every later segment by its bare id, in head order', () => {
+  // ironman-board-order: fm-30-unlock went in at 15, so 15-wc-3t-draynor became 16-wc-3t-draynor.
+  const run = (segs: [string, number | null][]): SeedRun => ({
+    ...seed([]), segments: segs.map(([id, t], i) => ({ i: 14 + i, id, name: `${14 + i}-${id}`, save: null, log: null, modules: null, row: t === null ? { ok: false, ticks: null } : { ok: true, ticks: t } })),
+  });
+  const base = run([['smith-15-unlock', 300], ['wc-3t-draynor', 900], ['fm-willows', 700], ['old-tail', 50]]);
+  const head = run([['smith-15-unlock', 300], ['fm-30-unlock', 400], ['wc-3t-draynor', 880], ['fm-willows', 720]]);
+  const rows = compareSeeds(base, head);
+  expect(rows.map(r => [r.segment, r.baseSegment ?? null, r.baseTicks, r.headTicks, !!r.baseAbsent, !!r.headAbsent])).toEqual([
+    ['14-smith-15-unlock', null, 300, 300, false, false],
+    ['15-fm-30-unlock', null, null, 400, true, false],
+    ['16-wc-3t-draynor', '15-wc-3t-draynor', 900, 880, false, false],
+    ['17-fm-willows', '16-fm-willows', 700, 720, false, false],
+    ['17-old-tail', null, 50, null, false, true],
+  ]);
+  const out = formatCompare(rows);
+  expect(out.text).toContain('900->880 -20');
+  expect(out.text).toContain('new 400');
+  expect(out.text).toContain('50->removed');
+  expect(out.text).toContain('moved (base -> head): 15-wc-3t-draynor -> 16-wc-3t-draynor, 16-fm-willows -> 17-fm-willows');
+  expect(out.text.indexOf('15-fm-30-unlock')).toBeLessThan(out.text.indexOf('16-wc-3t-draynor'));
+  expect([out.failed, out.outcome]).toEqual([false, true]);
+});
+
 test('a seed with no artifact on either side, or no rows at all, is missing evidence and fails', () => {
   const s = (seedNo: number) => ({ ...seed([5, 400]), seed: seedNo });
   const p = pairRuns([s(7), s(8)], [s(7)], [7, 8, 9]);

@@ -164,6 +164,16 @@ export function variantName(deps: Deps): string {
   return createHash('sha256').update(JSON.stringify(deps)).digest('hex').slice(0, 24);
 }
 
+// The newest stored variant under `entryDir`, whether or not its files still match: a guess of the result, never a hit.
+export function newestVariant(entryDir: string, required: readonly string[] = ['deps.json']): string | undefined {
+  if (!existsSync(entryDir)) return undefined;
+  return readdirSync(entryDir)
+    .map(name => join(entryDir, name))
+    .filter(dir => ['deps.json', ...required].every(f => existsSync(join(dir, f))))
+    .map(dir => ({ dir, t: statSync(join(dir, 'deps.json')).mtimeMs }))
+    .sort((a, b) => b.t - a.t)[0]?.dir;
+}
+
 // The stored variant under `entryDir` whose files all still match, newest first. A hit refreshes its time, so pruning
 // by age keeps the variants in use.
 export function findVariant(root: string, entryDir: string, required: readonly string[] = ['deps.json']): string | undefined {
