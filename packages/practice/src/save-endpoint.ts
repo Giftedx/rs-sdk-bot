@@ -48,6 +48,9 @@ export interface SaveWorld {
     removeNpc?(npc: {nid: number; isActive: boolean}, duration: number): void;
     reload?(clearInvs?: boolean): void;
     gameMap?: {init(): void};
+    nextTick?: number;
+    tickRate?: number;
+    cycle?(): void;
     getPlayerByUsername(name: string): {save(checkpoint?: boolean): Uint8Array} | undefined;
 }
 export interface ResetPracticeWorldExtras {
@@ -59,6 +62,7 @@ export interface ResetPracticeWorldExtras {
     cleanupRsbuf?: () => void;
     resetMarket?: () => void;
     currentRandDraws?: () => number;
+    runBootTick?: (world: SaveWorld) => void;
 }
 const NAME = /^[a-z0-9_ ]{1,12}$/i;
 const json = (body: unknown, status = 200) => Response.json(body, {status});
@@ -138,6 +142,7 @@ export function resetPracticeWorld(world: SaveWorld, extras?: ResetPracticeWorld
     if ('simTraceDraws' in world && extras?.currentRandDraws) {
         world.simTraceDraws = extras.currentRandDraws();
     }
+    extras?.runBootTick?.(world);
 }
 
 // GET /tick, GET /online/<name>, GET /save/<name>, POST /reset. Anything else is 404.
@@ -226,6 +231,14 @@ async function installFromEngine(engineRoot: string, port: number) {
         },
         reseed: () => { if (simseedMod.simSeed !== null) JavaRandom.setSeed(simseedMod.simReseed(0)); },
         currentRandDraws: () => simseedMod.simRandDraws,
+        // Match World.start(): lockstep boots by executing tick 0 before parking simAwaitAcks at tick 1.
+        // Wall-clock engines keep their existing setTimeout cycle loop so we do not start a second timer.
+        runBootTick: target => {
+            if (process.env.SIM_LOCKSTEP === '1' && typeof target.cycle === 'function') {
+                target.nextTick = Date.now() + (target.tickRate ?? 600);
+                target.cycle();
+            }
+        },
     });
     serveSaves(World, port, resetWorld);
 }

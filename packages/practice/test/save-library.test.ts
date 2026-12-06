@@ -240,9 +240,12 @@ test('adversarial BUG-A1: resetPracticeWorld clears collision, World.vars/varsSt
             resetMarket: () => { resetMarketDatabase(db); order.push('resetMarket'); },
             reseed: () => { randDraws += 5; order.push('reseed'); },
             currentRandDraws: () => randDraws,
+            runBootTick: w => { expect(w.currentTick).toBe(0); w.currentTick = 1; order.push('bootTick'); },
         });
 
         // All 5 BUG-A1 state classes verified clean:
+        expect(world.currentTick).toBe(1);
+        expect(order.indexOf('reseed')).toBeLessThan(order.indexOf('bootTick'));
         expect(collisionDirty).toBe(false);
         expect(order.indexOf('resetCollision')).toBeLessThan(order.indexOf('newMapInit'));
         expect(Array.from(world.vars)).toEqual([0, -1, 0]);
