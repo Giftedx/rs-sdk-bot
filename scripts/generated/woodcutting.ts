@@ -22,6 +22,7 @@
 // WC_BURN_TARGET=<level> keeps the better logs and, with a full pack, burns them on the site's burn line beside the
 // trees (packages/workers/src/gather/wc-burn.ts) until Firemaking reaches the level; only then does WC_BANK_LOGS bank
 // a full pack. A burn costs 4 ticks a log and no bank trip. The tinderbox comes from the pack or the site bank.
+// WC_BURN_TRACE=1 prints each burn step with the line's fires.
 // Code-read facts (vendor/rs-sdk/server/content/scripts):
 // - The server gives 25x XP: a normal log is 625 XP, oak 937.5, willow 1687.5 (skill_woodcutting/configs/trees.dbrow
 //   productexp, in tenths). A dragon bone is 1800 Prayer XP (skill_prayer/configs/bones.obj bone_exp 720).
@@ -75,7 +76,7 @@ import {
     openBankBoothDirect,
     treeEdgeDistance,
 } from '../../packages/workers/src/gather/woodcutting';
-import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnXpGuess, canBurn, nextBurnTile, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
+import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
 import { newGiver, stage, refollow, beside, handOver, staged, giverStats, type Giver } from '../site-givers';
 
 const CAP = Number(process.env.CAP ?? 3000);
@@ -819,23 +820,33 @@ try {
         }
         burnWalkTicks += now() - w0;
     };
-    // Burn n logs on the site's burn line, starting at the free line tile nearest the player. Each fire pushes the
-    // player onto the next line tile (wc-burn.ts BURN_LINES), so a chain needs no walk until a row ends or a tile burns.
+    // Burn n logs on the site's burn line, starting at the free main tile nearest the player (wc-burn.ts BURN_LINES).
+    // A fire pushes the player one tile west; a run of 2 tiles or less to the next free tile fits in the free tick
+    // before the next light, so the chain keeps 4 ticks a log.
     const burnPass = async (n: number) => {
         const b0 = now();
         burnPasses++;
-        let lit = 0, cursor = -1, misses = 0;
+        let lit = 0, cursor = -1, misses = 0, allBurning = 0;
+        const trace = process.env.WC_BURN_TRACE === '1'
+            ? (step: string) => { const q = pos(); console.log(`WC_BURN_TRACE t=${now()} ${step} at=${q?.worldX},${q?.worldZ} lit=${lit}/${n} misses=${misses} burnable=${burnable().length} fires=${burnTiles.filter(fireAt).map(key).join(';')}`); }
+            : () => {};
+        trace('pass');
         while (lit < n && burnLeft() && misses < 4 && !died && left() > 0) {
             const item = burnable()[0], tb = slotOf(TINDERBOX), p = pos();
+            trace(`step item=${item?.id} tb=${tb}`);
             if (!item || tb === undefined || !p) break;
             const here = burnTiles.findIndex(t => t.x === p.worldX && t.z === p.worldZ);
             if (here < 0 || burnBlocked(burnTiles[here]!)) {
+                // The next free tile in line order when it is a run of 2 tiles or less (one tick), else the nearest free
+                // main tile, else a spare one. With every tile burning, wait for a fire to go out.
                 let k = cursor >= 0 ? nextBurnTile(burnTiles, cursor, burnBlocked) : -1;
-                if (cursor < 0) {
-                    let best = Infinity;
-                    burnTiles.forEach((t, i) => { const d = cheb(t, p); if (d < best && !burnBlocked(t)) { best = d; k = i; } });
+                if (k >= 0 && (cheb(burnTiles[k]!, p) > 2 || (burnTiles[k]!.spare && !burnTiles[cursor % burnTiles.length]!.spare))) k = -1;
+                if (k < 0) k = burnStartTile(burnTiles, { x: p.worldX, z: p.worldZ }, burnBlocked);
+                if (k < 0) {
+                    if (++allBurning > 200) { lastFail = 'every burn line tile burns'; break; }
+                    await waitTicks(s, 1);
+                    continue;
                 }
-                if (k < 0) { await waitTicks(s, 1); misses++; continue; }
                 cursor = k;
                 await walkToTile(burnTiles[k]!);
                 const q = pos();

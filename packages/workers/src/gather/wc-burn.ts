@@ -8,8 +8,9 @@
 // - Productexp in tenths and levelrequire per log (configs/firemaking.obj; firemaking.ts LOG_EXP_TENTHS); the server
 //   gives 25x XP.
 
-export type BurnRow = { z: number; sx: number; ex: number };
-export type BurnTile = { x: number; z: number };
+// A spare row takes the fires only while every main tile burns (a fire lasts 100-200 ticks, firemaking_success).
+export type BurnRow = { z: number; sx: number; ex: number; spare?: boolean };
+export type BurnTile = { x: number; z: number; spare?: boolean };
 
 export const BURN_LOGS: Readonly<Record<number, { level: number; tenths: number }>> = {
     1521: { level: 15, tenths: 600 },
@@ -22,19 +23,35 @@ export const SERVER_XP_RATE = 25;
 export const burnXpGuess = (id: number): number => ((BURN_LOGS[id]?.tenths ?? 0) * SERVER_XP_RATE) / 10;
 export const canBurn = (id: number, firemaking: number): boolean => !!BURN_LOGS[id] && firemaking >= BURN_LOGS[id]!.level;
 
-// The line tiles per site, in burn order. Draynor: two rows north of the willows, x 3084-3096 (13 tiles each, every
-// tile open in sdk/collision-data.json; x 3096 keeps 13 tiles from the jail guard spawn at 3109,3237). The push walks
-// row z 3238 west; the willow at 3082,3237 blocks the west tile of 3084,3238, the fire blocks the east one, so the
-// last fire pushes the player south onto 3084,3237, and there the willow and each new fire push it east along z 3237.
+// The line tiles per site, in burn order. Draynor: two main rows north of the willows, x 3084-3096 (13 tiles each),
+// and two spare rows, z 3236 and z 3230; every tile is open in sdk/collision-data.json, and x 3096 keeps 13 tiles from
+// the jail guard spawn at 3109,3237. A fire does not block the push: the push goes west unless a wall or a tree is
+// there (bench trace: on z 3237 each fire pushes the player back onto the fire west of it, and the next light runs
+// two tiles east in the tick the p_delay frees, still 4 ticks a log).
 export const BURN_LINES: Readonly<Record<string, readonly BurnRow[]>> = {
-    draynor: [{ z: 3238, sx: 3096, ex: 3084 }, { z: 3237, sx: 3084, ex: 3096 }],
+    draynor: [
+        { z: 3238, sx: 3096, ex: 3084 }, { z: 3237, sx: 3084, ex: 3096 },
+        { z: 3236, sx: 3096, ex: 3087, spare: true }, { z: 3230, sx: 3096, ex: 3086, spare: true },
+    ],
 };
 
 export const burnLineTiles = (rows: readonly BurnRow[]): BurnTile[] =>
     rows.flatMap(r => {
         const step = r.ex < r.sx ? -1 : 1;
-        return Array.from({ length: Math.abs(r.sx - r.ex) + 1 }, (_, i) => ({ x: r.sx + step * i, z: r.z }));
+        return Array.from({ length: Math.abs(r.sx - r.ex) + 1 }, (_, i) => ({ x: r.sx + step * i, z: r.z, ...(r.spare ? { spare: true } : {}) }));
     });
+
+// The pass's first tile: the free main tile nearest the player, else the nearest free spare tile; -1 when every tile
+// is blocked.
+export function burnStartTile(tiles: readonly BurnTile[], at: BurnTile, blocked: (t: BurnTile) => boolean): number {
+    let best = -1, bestScore = Infinity;
+    tiles.forEach((t, i) => {
+        if (blocked(t)) return;
+        const score = Math.max(Math.abs(t.x - at.x), Math.abs(t.z - at.z)) + (t.spare ? 1000 : 0);
+        if (score < bestScore) { bestScore = score; best = i; }
+    });
+    return best;
+}
 
 // The first free tile at or after `from`, wrapping; -1 when every tile is blocked.
 export function nextBurnTile(tiles: readonly BurnTile[], from: number, blocked: (t: BurnTile) => boolean): number {

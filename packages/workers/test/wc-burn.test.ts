@@ -4,31 +4,41 @@ import { join } from 'node:path';
 import { loadCollision } from '../../knowledge/src/loc-reach';
 import { contentRoot } from '../../knowledge/src/paths';
 import { xpForLevel } from '../../planner/src/curve';
-import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnXpGuess, canBurn, nextBurnTile } from '../src/gather/wc-burn';
+import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile } from '../src/gather/wc-burn';
 
 test('burn line tiles follow each row in its direction', () => {
     const tiles = burnLineTiles([{ z: 10, sx: 5, ex: 3 }, { z: 9, sx: 3, ex: 5 }]);
     expect(tiles).toEqual([{ x: 5, z: 10 }, { x: 4, z: 10 }, { x: 3, z: 10 }, { x: 3, z: 9 }, { x: 4, z: 9 }, { x: 5, z: 9 }]);
 });
 
-test('the Draynor line snakes west on z 3238, then east on z 3237, and stays 13 tiles from the jail guard', () => {
+test('the Draynor line: 26 main tiles, then 21 spare, all 13 tiles from the jail guard', () => {
     const tiles = burnLineTiles(BURN_LINES.draynor!);
-    expect(tiles.length).toBe(26);
+    expect(tiles.length).toBe(47);
+    expect(tiles.filter(t => !t.spare).length).toBe(26);
     expect(tiles[12]).toEqual({ x: 3084, z: 3238 });
     expect(tiles[13]).toEqual({ x: 3084, z: 3237 });
+    expect(tiles[26]).toEqual({ x: 3096, z: 3236, spare: true });
     for (const t of tiles) expect(Math.max(Math.abs(t.x - 3109), Math.abs(t.z - 3237))).toBeGreaterThan(12);
     // Outside the Draynor bank zone, where no fire lights (bank_zones.dbrow 0_48_50_16_40 to 0_48_50_25_46).
     for (const t of tiles) expect(t.x >= 3088 && t.x <= 3097 && t.z >= 3240 && t.z <= 3246).toBe(false);
 });
 
 const COLLISION = join(contentRoot(), '..', '..', 'sdk', 'collision-data.json');
-test.skipIf(!existsSync(COLLISION))('every Draynor line tile is open, and the willow blocks the tile west of each row end', () => {
+test.skipIf(!existsSync(COLLISION))('every Draynor line tile is open, and the willow ends the main rows in the west', () => {
     const c = loadCollision()!;
     const WALK_BLOCKED = 0x240100;
     for (const t of burnLineTiles(BURN_LINES.draynor!)) expect(c.at(t.x, t.z, 0) & WALK_BLOCKED).toBe(0);
-    // The willow at 3082,3237 (2x2) pushes the last fire of z 3238 south and the first fire of z 3237 east.
+    // The willow at 3082,3237 (2x2).
     expect(c.at(3083, 3238, 0) & WALK_BLOCKED).not.toBe(0);
     expect(c.at(3083, 3237, 0) & WALK_BLOCKED).not.toBe(0);
+});
+
+test('burnStartTile takes the nearest free main tile, then a spare tile, then -1', () => {
+    const tiles = burnLineTiles([{ z: 0, sx: 9, ex: 5 }, { z: 3, sx: 2, ex: 1, spare: true }]);
+    expect(burnStartTile(tiles, { x: 1, z: 2 }, () => false)).toBe(4); // 5,0 beats the nearer spare 1,3
+    expect(burnStartTile(tiles, { x: 1, z: 2 }, t => !t.spare)).toBe(5); // 2,3 and 1,3 tie at 1: the first wins
+    expect(burnStartTile(tiles, { x: 0, z: 3 }, t => !t.spare)).toBe(6);
+    expect(burnStartTile(tiles, { x: 1, z: 2 }, () => true)).toBe(-1);
 });
 
 test('nextBurnTile skips blocked tiles and wraps', () => {
