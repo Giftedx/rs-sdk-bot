@@ -234,13 +234,17 @@ export function planStrictHerbloreAction(ctx: {
         for (const { pref, rec } of candidates) {
             const availBase = (ctx.stock[rec.unf] ?? 0) + Math.min(ctx.stock[rec.clean] ?? 0, vials);
             const availSec = effectiveSecondaryCount(rec.sec, ctx.stock);
-            if (availBase > availSec && availBase > 0) {
-                return {
-                    kind: 'gather_secondary',
-                    secId: pref.method === 'scales' ? BLUE_DRAGON_SCALE_ID : pref.method === 'unicorn' ? UNICORN_HORN_ID : pref.secId,
-                    method: pref.method,
-                    want: Math.min(27, availBase - availSec),
-                };
+            const shortfall = availBase - availSec;
+            if (shortfall > 0 && availBase > 0) {
+                const brewGain = shortfall * (BREW_XP_25X[rec.key] ?? 0);
+                if (shortfall >= 3 || ctx.xp + brewGain >= ctx.targetXp) {
+                    return {
+                        kind: 'gather_secondary',
+                        secId: pref.method === 'scales' ? BLUE_DRAGON_SCALE_ID : pref.method === 'unicorn' ? UNICORN_HORN_ID : pref.secId,
+                        method: pref.method,
+                        want: Math.min(27, shortfall),
+                    };
+                }
             }
         }
     }
@@ -307,15 +311,48 @@ export function parseHerbloreDruidsOptions(
 const held = (s: Session, id: number) =>
     s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
 
+const CACHED_BANK_BY_SESSION = new WeakMap<object, Stock>();
+const HERBLORE_BANKS = [ARDY_NORTH_BANK, YANILLE_BANK, EDGEVILLE_BANK, FALADOR_WEST_BANK] as const;
+
+function nearestHerbloreBank(s: Session, fallback: { x: number; z: number; level: number }) {
+    const p = s.sdk.getState()?.player;
+    if (!p) return fallback;
+    return [...HERBLORE_BANKS].sort(
+        (a, b) => (Math.abs(a.x - p.worldX) + Math.abs(a.z - p.worldZ)) - (Math.abs(b.x - p.worldX) + Math.abs(b.z - p.worldZ)),
+    )[0]!;
+}
+
+function captureOpenBank(s: Session): Stock {
+    const out: Stock = {};
+    const rows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
+    for (const row of rows) {
+        if (row.count > 0) out[row.id] = (out[row.id] ?? 0) + row.count;
+    }
+    CACHED_BANK_BY_SESSION.set(s.sdk, out);
+    return out;
+}
+
 function currentStock(s: Session): Stock {
     const out: Stock = {};
     const bankRows = s.sdk.getState()?.bank.isOpen
-        ? (s.sdk.getState()?.bank.items ?? [])
-        : (s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? []);
+        ? Object.entries(captureOpenBank(s)).map(([id, count]) => ({ id: Number(id), count }))
+        : Object.entries(CACHED_BANK_BY_SESSION.get(s.sdk) ?? {}).map(([id, count]) => ({ id: Number(id), count }));
     for (const row of [...bankRows, ...s.sdk.getInventory(), ...s.sdk.getEquipment()]) {
         if (row.count > 0) out[row.id] = (out[row.id] ?? 0) + row.count;
     }
     return out;
+}
+
+async function refreshBankStock(
+    s: Session,
+    bankTile: { x: number; z: number; level: number },
+    stop: () => boolean,
+): Promise<Stock> {
+    await openBankAt(s, bankTile, 'refresh bank', stop);
+    await depositPack(s);
+    captureOpenBank(s);
+    await s.bot.closeBank();
+    return currentStock(s);
 }
 
 async function walkToTile(s: Session, to: { x: number; z: number; level: number }, label: string, stop: () => boolean, tol = 2) {
@@ -388,6 +425,7 @@ async function identifyAtBank5PerTick(
     }
     await openBankAt(s, bankTile, 'identify deposit', stop);
     await depositPack(s);
+    captureOpenBank(s);
     await s.bot.closeBank();
     return cleaned;
 }
@@ -425,6 +463,7 @@ async function grindAtBank(
     }
     await openBankAt(s, bankTile, 'grind deposit', stop);
     await depositPack(s);
+    captureOpenBank(s);
     await s.bot.closeBank();
     return made;
 }
@@ -508,6 +547,7 @@ async function brewAtBank5PerTick(
     }
     await openBankAt(s, bankTile, 'brew deposit', stop);
     await depositPack(s);
+    captureOpenBank(s);
     await s.bot.closeBank();
     return brewed;
 }
@@ -632,6 +672,7 @@ export async function gatherWizardsGuildVials(
         if (o.bankResult !== false && waterNow > 0 && !stop()) {
             await openBankAt(s, YANILLE_BANK, 'Yanille bank vials deposit', stop);
             await depositPack(s);
+            captureOpenBank(s);
             await s.bot.closeBank();
             banked = waterNow;
         } else {
@@ -713,6 +754,7 @@ async function gatherGroundSpawns(
         }
         await openBankAt(s, o.bankTile, 'ground spawn bank end', () => false);
         await depositPack(s);
+        captureOpenBank(s);
         await s.bot.closeBank();
         return collected;
     } finally {
@@ -762,6 +804,7 @@ async function acquireLockpickFromRogues(s: Session, cap: number, stop: () => bo
     }
     await openBankAt(s, EDGEVILLE_BANK, 'rogue lockpick deposit', () => false);
     await depositPack(s);
+    captureOpenBank(s);
     await s.bot.closeBank();
     return (currentStock(s)[LOCKPICK_ID] ?? 0) > 0;
 }
@@ -862,6 +905,7 @@ async function gatherArdyDruidsTrip(
     }
     await openBankAt(s, ARDY_NORTH_BANK, 'Ardy bank deposit', () => false);
     await depositPack(s);
+    captureOpenBank(s);
     await s.bot.closeBank();
     return { herbs, vials };
 }
@@ -895,12 +939,11 @@ export async function runHerbloreDruids(
 
     try {
         const hubBank = defaultBank();
-        await openBankAt(s, hubBank, 'herblore hub bank', stop);
-        await depositPack(s);
-        await s.bot.closeBank();
+        await refreshBankStock(s, hubBank, stop);
 
         while (currentXp() < targetXp && !stop()) {
             const stock = currentStock(s);
+            const activeBank = nearestHerbloreBank(s, hubBank);
             const action = planStrictHerbloreAction({
                 level: currentLevel(),
                 xp: currentXp(),
@@ -918,15 +961,15 @@ export async function runHerbloreDruids(
 
             if (action.kind === 'done') break;
             if (action.kind === 'identify') {
-                identified += await identifyAtBank5PerTick(s, action.dirtyIds, hubBank, targetXp, stop);
+                identified += await identifyAtBank5PerTick(s, action.dirtyIds, activeBank, targetXp, stop);
                 continue;
             }
             if (action.kind === 'grind') {
-                await grindAtBank(s, action.rawId, action.secId, hubBank, stop);
+                await grindAtBank(s, action.rawId, action.secId, activeBank, stop);
                 continue;
             }
             if (action.kind === 'brew') {
-                brewed += await brewAtBank5PerTick(s, action.recipe, hubBank, targetXp, stop);
+                brewed += await brewAtBank5PerTick(s, action.recipe, activeBank, targetXp, stop);
                 continue;
             }
             if (action.kind === 'gather_vials') {
@@ -937,12 +980,13 @@ export async function runHerbloreDruids(
             }
             if (action.kind === 'gather_secondary') {
                 const rem = Math.max(200, opts.cap - (s.tick() - start));
+                const wantBatch = Math.min(27, Math.max(action.want, 14));
                 if (action.method === 'eggs') {
                     secondariesGathered += await gatherGroundSpawns(s, {
                         itemId: RED_SPIDERS_EGGS_ID,
                         bankTile: EDGEVILLE_BANK,
                         spawns: EDGEVILLE_EGG_SPAWNS,
-                        want: action.want,
+                        want: wantBatch,
                         cap: Math.min(1800, rem),
                         stop,
                         travel: createEdgevilleTravel(s as any, true),
@@ -952,7 +996,7 @@ export async function runHerbloreDruids(
                         itemId: SNAPE_GRASS_ID,
                         bankTile: FALADOR_WEST_BANK,
                         spawns: RIMMINGTON_SNAPE_SPAWNS,
-                        want: action.want,
+                        want: wantBatch,
                         cap: Math.min(1800, rem),
                         stop,
                     });
@@ -961,10 +1005,11 @@ export async function runHerbloreDruids(
                     const gRes = await runGenericCombatSession(s as any, {
                         target: combatTarget,
                         cap: Math.min(2500, rem),
-                        maximum: Math.max(1, action.want * 2),
+                        maximum: Math.max(1, wantBatch * 2),
                         stop,
                     });
                     if (!gRes.ok && gRes.kills === 0) throw Error(`secondary gather ${combatTarget} failed: ${gRes.detail}`);
+                    await refreshBankStock(s, nearestHerbloreBank(s, hubBank), stop);
                     secondariesGathered += Math.max(1, action.want);
                 }
                 continue;
@@ -991,6 +1036,7 @@ export async function runHerbloreDruids(
                     stop,
                 });
                 if (!dRes.ok && dRes.kills === 0) throw Error(`druid trip ${target} failed: ${dRes.detail}`);
+                await refreshBankStock(s, nearestHerbloreBank(s, hubBank), stop);
             }
         }
     } catch (e) {
