@@ -557,6 +557,20 @@ export function shelfUnitPrice(cost: number, k: number): number {
     return Math.floor(((1000 + Math.min(10 * k, 5000)) * cost) / 1000);
 }
 
+/** Cost of buying `units` units from a shop shelf starting at `k0` previous sales, matching `shelfUnitPrice`. */
+export function shelfCostSpan(unitCost: number, k0: number, units: number): number {
+    if (units <= 0) return 0;
+    const kEnd = k0 + units;
+    let cost = 0;
+    const preCapEnd = Math.min(kEnd, 500);
+    for (let k = k0; k < preCapEnd; k++) cost += shelfUnitPrice(unitCost, k);
+    if (kEnd > 500) {
+        const tailStart = Math.max(k0, 500);
+        cost += (kEnd - tailStart) * Math.floor((6000 * unitCost) / 1000);
+    }
+    return cost;
+}
+
 /** A step's coins at its place in the schedule: `cost` at the start (fixed plus shelf units for the train XP still to
  *  gain) and `gain` at the end (fixed plus `back`). */
 export function stepCoins(
@@ -572,7 +586,7 @@ export function stepCoins(
     if (c?.shelf && need > 0) {
         units = Math.ceil(need / c.shelf.unitXp);
         const k0 = st.sold.get(c.shelf.id) ?? 0;
-        for (let k = k0; k < k0 + units; k++) cost += shelfUnitPrice(c.shelf.cost, k);
+        cost += shelfCostSpan(c.shelf.cost, k0, units);
     }
     if (c?.back && need > 0) {
         const made = Math.floor((st.trained.get(c.back.from) ?? 0) / c.back.fromUnitXp);
@@ -1457,6 +1471,1089 @@ function kickSearch(
     return best;
 }
 
+type FastScore = { ok: true; unfinishedBoards: number; rankSum: number; boardTickSum: number; overallFinish: number | null; qpFinish: number | null; endTick: number } | { ok: false };
+
+function compileFastSim(
+    activities: readonly IronmanActivity[],
+    snapshot: FullHiscoreSnapshot,
+    mode: Mode,
+) {
+    const N = activities.length;
+    const S = SKILLS.length;
+    const idToIdx = new Map<string, number>();
+    for (let i = 0; i < N; i++) idToIdx.set(activities[i]!.id, i);
+
+    const skillToIdx = new Map<Skill, number>();
+    for (let s = 0; s < S; s++) skillToIdx.set(SKILLS[s]!, s);
+    const MAGIC_IDX = skillToIdx.get('magic')!;
+    const MAGIC_TELE_XP = XP_LEVELS[TELEPORT_MAGIC_LEVEL]!;
+
+    // Board thresholds
+    const boardCount = CLOCKED_BOARDS.length;
+    const boardKind = new Int32Array(boardCount);
+    const boardThresh: Float64Array[] = new Array(boardCount);
+    for (let b = 0; b < boardCount; b++) {
+        const id = CLOCKED_BOARDS[b]!;
+        boardKind[b] = id === 'overall' ? -1 : id === 'questpoints' ? -2 : skillToIdx.get(id as Skill)!;
+        const rows = snapshot.boards.get(id);
+        if (!rows || rows.length === 0) {
+            boardThresh[b] = new Float64Array(0);
+        } else {
+            let maxScore = 0;
+            for (let i = 0; i < rows.length; i++) if (rows[i]!.level > maxScore) maxScore = rows[i]!.level;
+            const th = new Float64Array(rows.length);
+            for (let i = 0; i < rows.length; i++) {
+                const r = rows[i]!;
+                th[i] = r.level < maxScore ? Number.POSITIVE_INFINITY : r.ticks;
+            }
+            boardThresh[b] = th;
+        }
+    }
+
+    // Places & travel matrix compilation
+    const placeToIdx = new Map<string, number>();
+    const places: string[] = [];
+    for (const a of activities) {
+        if (a.place && !placeToIdx.has(a.place)) {
+            placeToIdx.set(a.place, places.length);
+            places.push(a.place);
+        }
+    }
+    const P = places.length;
+    const travel = loadTravel();
+    const rawLevels: TravelMatrix[] = travel.levels?.length ? travel.levels : [travel];
+    const L = rawLevels.length;
+    const walkTable = new Float64Array(L * P * P);
+    const teleTicksTable = new Float64Array(P * P);
+    const teleLawsTable = new Float64Array(P * P);
+    for (let l = 0; l < L; l++) {
+        const m = rawLevels[l]!;
+        for (let u = 0; u < P; u++) {
+            for (let v = 0; v < P; v++) {
+                if (u !== v) walkTable[(l * P + u) * P + v] = travelIn(m, places[u]!, places[v]!, mode, false).ticks;
+            }
+        }
+    }
+    for (let u = 0; u < P; u++) {
+        for (let v = 0; v < P; v++) {
+            if (u !== v) {
+                const tr = travelIn(travel.teleport, places[u]!, places[v]!, mode, true);
+                teleTicksTable[u * P + v] = tr.ticks;
+                teleLawsTable[u * P + v] = tr.laws;
+            }
+        }
+    }
+    const levelPossible = new Uint8Array(L);
+    const levelAfterIds: Int32Array[] = new Array(L);
+    const isLevelQuest = new Uint8Array(N);
+    const lvlQSet = levelQuestIds();
+    for (let i = 0; i < N; i++) if (lvlQSet.has(activities[i]!.id)) isLevelQuest[i] = 1;
+    for (let l = 0; l < L; l++) {
+        const after = (rawLevels[l] as TravelMatrix & { after?: string[] }).after ?? [];
+        const arr = new Int32Array(after.length);
+        let ok = 1;
+        for (let i = 0; i < after.length; i++) {
+            const idx = idToIdx.get(after[i]!);
+            if (idx === undefined) { ok = 0; break; }
+            arr[i] = idx;
+        }
+        levelPossible[l] = ok;
+        levelAfterIds[l] = arr;
+    }
+
+    // Dependencies (requires + reverse dependents)
+    const reqIds: Int32Array[] = new Array(N);
+    const revLists: number[][] = Array.from({ length: N }, () => []);
+    for (let i = 0; i < N; i++) {
+        const reqs = activities[i]!.requires ?? [];
+        const arr = new Int32Array(reqs.length);
+        for (let r = 0; r < reqs.length; r++) {
+            const rIdx = idToIdx.get(reqs[r]!)!;
+            arr[r] = rIdx;
+            revLists[rIdx]!.push(i);
+        }
+        reqIds[i] = arr;
+    }
+    const revDeps: Int32Array[] = revLists.map(l => Int32Array.from(l));
+
+    // Per-activity precompiled descriptors
+    const placeIdx = new Int32Array(N);
+    const qpGain = new Float64Array(N);
+    const minQp = new Float64Array(N);
+    const minLvlSkills: Int32Array[] = new Array(N);
+    const minLvlXp: Float64Array[] = new Array(N);
+    const fixedRawWork = new Float64Array(N);
+    const hasTrain = new Uint8Array(N);
+    const trainSkill = new Int32Array(N);
+    const trainTargetXp = new Float64Array(N);
+    const trainXpPerTick = new Float64Array(N);
+    const setupTicks = new Float64Array(N);
+    const trainSideSkills: Int32Array[] = new Array(N);
+    const trainSideMults: Float64Array[] = new Array(N);
+    const trainSlot = new Int32Array(N);
+    trainSlot.fill(-1);
+    let trainCount = 0;
+
+    const hasSpare = new Uint8Array(N);
+    const spareSlot = new Int32Array(N);
+    spareSlot.fill(-1);
+    const spareUseTicks = new Float64Array(N);
+    const spareXpSkills: Int32Array[] = new Array(N);
+    const spareXpAmts: Float64Array[] = new Array(N);
+    let spareCount = 0;
+
+    const fixedXpSkills: Int32Array[] = new Array(N);
+    const fixedXpAmts: Float64Array[] = new Array(N);
+    const insideHostIdx = new Int32Array(N);
+    insideHostIdx.fill(-1);
+    const deadTicksRaw = new Float64Array(N);
+    const deadMaxShare = new Uint8Array(N);
+    const isLump = new Uint8Array(N);
+    const lawGain = new Float64Array(N);
+
+    const coinCostFixed = new Float64Array(N);
+    const coinGainFixed = new Float64Array(N);
+    const coinPerTick = new Float64Array(N);
+    const coinFarm = new Uint8Array(N);
+    const shelfIdx = new Int32Array(N);
+    shelfIdx.fill(-1);
+    const shelfUnitCost = new Float64Array(N);
+    const shelfUnitXp = new Float64Array(N);
+    const shelfMap = new Map<string, number>();
+    const shelfPrefixes: Float64Array[] = new Array(N);
+    const shelfPreCache = new Map<number, Float64Array>();
+
+    const backTrainSlot = new Int32Array(N);
+    backTrainSlot.fill(-1);
+    const backUnitXp = new Float64Array(N);
+    const backEach = new Float64Array(N);
+    const backFromUnitXp = new Float64Array(N);
+
+    for (let i = 0; i < N; i++) {
+        const a = activities[i]!;
+        placeIdx[i] = a.place ? placeToIdx.get(a.place)! : -1;
+        qpGain[i] = a.qp ?? 0;
+        minQp[i] = a.minQp ?? 0;
+        const mls = skillEntries(a.minLevel);
+        minLvlSkills[i] = Int32Array.from(mls.map(([sk]) => skillToIdx.get(sk)!));
+        minLvlXp[i] = Float64Array.from(mls.map(([, lvl]) => (lvl > 99 ? Number.POSITIVE_INFINITY : lvl <= 1 ? Number.NEGATIVE_INFINITY : XP_LEVELS[lvl]!)));
+        fixedRawWork[i] = a.ticks?.[mode] ?? 0;
+        isLump[i] = a.lump ? 1 : 0;
+        lawGain[i] = a.lawRunes?.count ?? 0;
+        if (a.inside) insideHostIdx[i] = idToIdx.get(a.inside)!;
+        if (a.deadTicks) {
+            deadTicksRaw[i] = a.deadTicks[mode];
+            deadMaxShare[i] = a.train ? 1 : 0;
+        }
+        if (a.train) {
+            hasTrain[i] = 1;
+            trainSkill[i] = skillToIdx.get(a.train.skill)!;
+            trainTargetXp[i] = XP_LEVELS[a.train.toLevel]!;
+            trainXpPerTick[i] = a.train.xpPerTick[mode];
+            setupTicks[i] = a.setupTicks?.[mode] ?? 0;
+            const sides = skillEntries(a.train.side);
+            trainSideSkills[i] = Int32Array.from(sides.map(([sk]) => skillToIdx.get(sk)!));
+            trainSideMults[i] = Float64Array.from(sides.map(([, mult]) => mult));
+            trainSlot[i] = trainCount++;
+        } else {
+            trainSideSkills[i] = new Int32Array(0);
+            trainSideMults[i] = new Float64Array(0);
+        }
+        if (a.spare) {
+            hasSpare[i] = 1;
+            spareSlot[i] = spareCount++;
+            spareUseTicks[i] = a.spare.useTicks[mode];
+            const sxp = skillEntries(a.spare.xp);
+            spareXpSkills[i] = Int32Array.from(sxp.map(([sk]) => skillToIdx.get(sk)!));
+            spareXpAmts[i] = Float64Array.from(sxp.map(([, amt]) => amt));
+        } else {
+            spareXpSkills[i] = new Int32Array(0);
+            spareXpAmts[i] = new Float64Array(0);
+        }
+        const fxp = skillEntries(a.xp);
+        fixedXpSkills[i] = Int32Array.from(fxp.map(([sk]) => skillToIdx.get(sk)!));
+        fixedXpAmts[i] = Float64Array.from(fxp.map(([, amt]) => amt));
+
+        if (a.coins) {
+            coinCostFixed[i] = a.coins.cost ?? 0;
+            coinGainFixed[i] = a.coins.gain ?? 0;
+            coinPerTick[i] = a.coins.perTick ?? 0;
+            if (a.coins.farm && coinPerTick[i]! > 0) coinFarm[i] = 1;
+            if (a.coins.shelf) {
+                let sId = shelfMap.get(a.coins.shelf.id);
+                if (sId === undefined) { sId = shelfMap.size; shelfMap.set(a.coins.shelf.id, sId); }
+                shelfIdx[i] = sId;
+                const unitCost = a.coins.shelf.cost;
+                shelfUnitCost[i] = unitCost;
+                shelfUnitXp[i] = a.coins.shelf.unitXp;
+                let pre = shelfPreCache.get(unitCost);
+                if (!pre) {
+                    pre = new Float64Array(501);
+                    for (let k = 0; k < 500; k++) pre[k + 1] = pre[k]! + shelfUnitPrice(unitCost, k);
+                    shelfPreCache.set(unitCost, pre);
+                }
+                shelfPrefixes[i] = pre;
+            }
+        }
+    }
+    const shelfCount = shelfMap.size;
+    for (let i = 0; i < N; i++) {
+        const b = activities[i]!.coins?.back;
+        if (b) {
+            const fromIdx = idToIdx.get(b.from);
+            backTrainSlot[i] = fromIdx !== undefined ? trainSlot[fromIdx]! : -1;
+            backUnitXp[i] = b.unitXp;
+            backEach[i] = b.each;
+            backFromUnitXp[i] = b.fromUnitXp;
+        }
+    }
+
+    type SpareConsumer = {
+        slot: number;
+        userActIdx: number;
+        unitXp: number;
+        reserveActIdx: number;
+        reserveSkill: number;
+        reserveTargetXp: number;
+        reserveUnitXp: number;
+        keepTicks: number;
+    };
+    const producerSpares: SpareConsumer[][] = Array.from({ length: N }, () => []);
+    for (let i = 0; i < N; i++) {
+        const sp = activities[i]!.spare;
+        if (!sp) continue;
+        const fromIdx = idToIdx.get(sp.from)!;
+        const resIdx = idToIdx.get(sp.reserve.id)!;
+        const resTrain = activities[resIdx]!.train;
+        producerSpares[fromIdx]!.push({
+            slot: spareSlot[i]!,
+            userActIdx: i,
+            unitXp: sp.unitXp,
+            reserveActIdx: resIdx,
+            reserveSkill: resTrain ? skillToIdx.get(resTrain.skill)! : -1,
+            reserveTargetXp: resTrain ? XP_LEVELS[resTrain.toLevel]! : -1,
+            reserveUnitXp: sp.reserve.unitXp,
+            keepTicks: sp.keepTicks[mode],
+        });
+    }
+
+    const startXp = new Float64Array(S);
+    for (let s = 0; s < S; s++) startXp[s] = STARTING_XP[SKILLS[s]!]!;
+
+    // Preallocated checkpoint structure + simulation scratch workspace
+    type FastCheckpoints = {
+        order: Int32Array;
+        whole: boolean;
+        valid: boolean;
+        xp: Float64Array;
+        skillFinish: Float64Array;
+        spare: Float64Array;
+        sold: Float64Array;
+        trained: Float64Array;
+        qp: Float64Array;
+        laws: Float64Array;
+        coins: Float64Array;
+        farmRate: Float64Array;
+        farmPlace: Int32Array;
+        qpFinish: Float64Array;
+        t: Float64Array;
+        currentPlace: Int32Array;
+        walkLevel: Int32Array;
+        totalTravel: Float64Array;
+        totalAbsorbed: Float64Array;
+        travelLegs: Float64Array;
+        idleTicks: Float64Array;
+        prevIdIdx: Int32Array;
+        prevWorkTicks: Float64Array;
+        prevStart: Float64Array;
+        prevHostDead: Float64Array;
+    };
+
+    const allocCheckpoints = (): FastCheckpoints => ({
+        order: new Int32Array(N),
+        whole: false,
+        valid: false,
+        xp: new Float64Array((N + 1) * S),
+        skillFinish: new Float64Array((N + 1) * S),
+        spare: new Float64Array((N + 1) * spareCount),
+        sold: new Float64Array((N + 1) * shelfCount),
+        trained: new Float64Array((N + 1) * trainCount),
+        qp: new Float64Array(N + 1),
+        laws: new Float64Array(N + 1),
+        coins: new Float64Array(N + 1),
+        farmRate: new Float64Array(N + 1),
+        farmPlace: new Int32Array(N + 1),
+        qpFinish: new Float64Array(N + 1),
+        t: new Float64Array(N + 1),
+        currentPlace: new Int32Array(N + 1),
+        walkLevel: new Int32Array(N + 1),
+        totalTravel: new Float64Array(N + 1),
+        totalAbsorbed: new Float64Array(N + 1),
+        travelLegs: new Float64Array(N + 1),
+        idleTicks: new Float64Array(N + 1),
+        prevIdIdx: new Int32Array(N + 1),
+        prevWorkTicks: new Float64Array(N + 1),
+        prevStart: new Float64Array(N + 1),
+        prevHostDead: new Float64Array(N + 1),
+    });
+
+    const workDone = new Uint8Array(N);
+    const workXp = new Float64Array(S);
+    const workSkillFinish = new Float64Array(S);
+    const workSpare = new Float64Array(spareCount);
+    const workSold = new Float64Array(shelfCount);
+    const workTrained = new Float64Array(trainCount);
+    const gainedAmt = new Float64Array(S);
+    const gainedList = new Int32Array(S);
+
+    let resUnfin = 0;
+    let resRank = 0;
+    let resBoard = 0;
+    let resOverall = -1;
+    let resQp = -1;
+    let resEnd = 0;
+
+    const computeWalkLevel = (): number => {
+        let m = 0;
+        for (let l = 0; l < L; l++) {
+            if (!levelPossible[l]) continue;
+            const req = levelAfterIds[l]!;
+            let ok = true;
+            for (let i = 0; i < req.length; i++) {
+                if (!workDone[req[i]!]!) { ok = false; break; }
+            }
+            if (ok) m = l;
+        }
+        return m;
+    };
+
+    const runSim = (orderIdx: Int32Array, fromCk: FastCheckpoints | null, recordCk: FastCheckpoints | null): boolean => {
+        if (orderIdx.length !== N) return false;
+        let k0 = 0;
+        if (fromCk && fromCk.valid && !recordCk) {
+            const fOrd = fromCk.order;
+            while (k0 < N && orderIdx[k0] === fOrd[k0]) k0++;
+        }
+
+        workDone.fill(0);
+        let qp: number, laws: number, coins: number, farmRate: number, farmPlace: number;
+        let qpFinish: number, t: number, currentPlace: number, walkLevel: number;
+        let totalTravel: number, totalAbsorbed: number, travelLegs: number, idleTicks: number;
+        let prevIdIdx: number, prevWorkTicks: number, prevStart: number, prevHostDead: number;
+
+        if (k0 > 0 && fromCk) {
+            for (let i = 0; i < k0; i++) workDone[orderIdx[i]!] = 1;
+            const sBase = k0 * S;
+            for (let s = 0; s < S; s++) {
+                workXp[s] = fromCk.xp[sBase + s]!;
+                workSkillFinish[s] = fromCk.skillFinish[sBase + s]!;
+            }
+            const spBase = k0 * spareCount;
+            for (let j = 0; j < spareCount; j++) workSpare[j] = fromCk.spare[spBase + j]!;
+            const shBase = k0 * shelfCount;
+            for (let j = 0; j < shelfCount; j++) workSold[j] = fromCk.sold[shBase + j]!;
+            const trBase = k0 * trainCount;
+            for (let j = 0; j < trainCount; j++) workTrained[j] = fromCk.trained[trBase + j]!;
+            qp = fromCk.qp[k0]!;
+            laws = fromCk.laws[k0]!;
+            coins = fromCk.coins[k0]!;
+            farmRate = fromCk.farmRate[k0]!;
+            farmPlace = fromCk.farmPlace[k0]!;
+            qpFinish = fromCk.qpFinish[k0]!;
+            t = fromCk.t[k0]!;
+            currentPlace = fromCk.currentPlace[k0]!;
+            walkLevel = fromCk.walkLevel[k0]!;
+            totalTravel = fromCk.totalTravel[k0]!;
+            totalAbsorbed = fromCk.totalAbsorbed[k0]!;
+            travelLegs = fromCk.travelLegs[k0]!;
+            idleTicks = fromCk.idleTicks[k0]!;
+            prevIdIdx = fromCk.prevIdIdx[k0]!;
+            prevWorkTicks = fromCk.prevWorkTicks[k0]!;
+            prevStart = fromCk.prevStart[k0]!;
+            prevHostDead = fromCk.prevHostDead[k0]!;
+        } else {
+            workXp.set(startXp);
+            workSkillFinish.fill(-1);
+            workSpare.fill(-1);
+            workSold.fill(-1);
+            workTrained.fill(-1);
+            qp = 0; laws = 0; coins = 0; farmRate = 0; farmPlace = -1;
+            qpFinish = -1; t = 0; currentPlace = -1; walkLevel = 0;
+            totalTravel = 0; totalAbsorbed = 0; travelLegs = 0; idleTicks = 0;
+            prevIdIdx = -1; prevWorkTicks = 0; prevStart = 0; prevHostDead = 0;
+        }
+
+        const tail = fromCk && fromCk.valid && fromCk.whole && !recordCk ? fromCk : null;
+        let kEnd = N;
+        if (tail) {
+            const tOrd = tail.order;
+            while (kEnd > k0 && orderIdx[kEnd - 1] === tOrd[kEnd - 1]) kEnd--;
+        }
+
+        const saveState = (ck: FastCheckpoints, k: number) => {
+            const sBase = k * S;
+            for (let s = 0; s < S; s++) {
+                ck.xp[sBase + s] = workXp[s]!;
+                ck.skillFinish[sBase + s] = workSkillFinish[s]!;
+            }
+            const spBase = k * spareCount;
+            for (let j = 0; j < spareCount; j++) ck.spare[spBase + j] = workSpare[j]!;
+            const shBase = k * shelfCount;
+            for (let j = 0; j < shelfCount; j++) ck.sold[shBase + j] = workSold[j]!;
+            const trBase = k * trainCount;
+            for (let j = 0; j < trainCount; j++) ck.trained[trBase + j] = workTrained[j]!;
+            ck.qp[k] = qp; ck.laws[k] = laws; ck.coins[k] = coins;
+            ck.farmRate[k] = farmRate; ck.farmPlace[k] = farmPlace; ck.qpFinish[k] = qpFinish;
+            ck.t[k] = t; ck.currentPlace[k] = currentPlace; ck.walkLevel[k] = walkLevel;
+            ck.totalTravel[k] = totalTravel; ck.totalAbsorbed[k] = totalAbsorbed;
+            ck.travelLegs[k] = travelLegs; ck.idleTicks[k] = idleTicks;
+            ck.prevIdIdx[k] = prevIdIdx; ck.prevWorkTicks[k] = prevWorkTicks;
+            ck.prevStart[k] = prevStart; ck.prevHostDead[k] = prevHostDead;
+        };
+
+        let wholeAll = true;
+        const checkWhole = () => {
+            if (!Number.isInteger(t) || !Number.isInteger(totalTravel) || !Number.isInteger(totalAbsorbed)
+                || !Number.isInteger(travelLegs) || !Number.isInteger(idleTicks)
+                || (prevIdIdx >= 0 && !Number.isInteger(prevStart))
+                || (qpFinish >= 0 && !Number.isInteger(qpFinish))) return false;
+            for (let s = 0; s < S; s++) if (workSkillFinish[s]! >= 0 && !Number.isInteger(workSkillFinish[s]!)) return false;
+            return true;
+        };
+
+        const joinsAt = (ck: FastCheckpoints, k: number): boolean => {
+            if (!Number.isInteger(t) || !Number.isInteger(totalTravel) || !Number.isInteger(totalAbsorbed) || !Number.isInteger(idleTicks)) return false;
+            if (qp !== ck.qp[k]! || laws !== ck.laws[k]! || coins !== ck.coins[k]! || prevHostDead !== ck.prevHostDead[k]! || currentPlace !== ck.currentPlace[k]!) return false;
+            if (farmRate !== ck.farmRate[k]! || farmPlace !== ck.farmPlace[k]! || (qpFinish < 0) !== (ck.qpFinish[k]! < 0)) return false;
+            const cPrevId = ck.prevIdIdx[k]!;
+            if ((prevIdIdx < 0) !== (cPrevId < 0)) return false;
+            const shift = t - ck.t[k]!;
+            if (prevIdIdx >= 0 && (prevIdIdx !== cPrevId || prevWorkTicks !== ck.prevWorkTicks[k]! || prevStart - ck.prevStart[k]! !== shift)) return false;
+            const sBase = k * S;
+            for (let s = 0; s < S; s++) {
+                if (workXp[s]! !== ck.xp[sBase + s]! || (workSkillFinish[s]! < 0) !== (ck.skillFinish[sBase + s]! < 0)) return false;
+            }
+            const spBase = k * spareCount;
+            for (let j = 0; j < spareCount; j++) if (workSpare[j]! !== ck.spare[spBase + j]!) return false;
+            const shBase = k * shelfCount;
+            for (let j = 0; j < shelfCount; j++) if (workSold[j]! !== ck.sold[shBase + j]!) return false;
+            const trBase = k * trainCount;
+            for (let j = 0; j < trainCount; j++) if (workTrained[j]! !== ck.trained[trBase + j]!) return false;
+            return true;
+        };
+
+        let joinedK = -1;
+        for (let k = k0; k < N; k++) {
+            if (tail && k > kEnd && joinsAt(tail, k)) { joinedK = k; break; }
+            if (recordCk) {
+                saveState(recordCk, k);
+                if (wholeAll && !checkWhole()) wholeAll = false;
+            }
+            const u = orderIdx[k]!;
+            if (u < 0 || u >= N || workDone[u]!) return false;
+
+            // Prerequisite check
+            const reqs = reqIds[u]!;
+            for (let r = 0; r < reqs.length; r++) if (!workDone[reqs[r]!]!) return false;
+
+            // stepCoins
+            let cost = coinCostFixed[u]!;
+            let coinGain = coinGainFixed[u]!;
+            let shelfUnits = 0;
+            const trSk = trainSkill[u]!;
+            const hasTr = hasTrain[u]!;
+            const need = hasTr ? Math.max(0, trainTargetXp[u]! - workXp[trSk]!) : 0;
+            const sIdx = shelfIdx[u]!;
+            if (sIdx >= 0 && need > 0) {
+                shelfUnits = Math.ceil(need / shelfUnitXp[u]!);
+                const kSold0 = workSold[sIdx]! >= 0 ? workSold[sIdx]! : 0;
+                const kEndSold = kSold0 + shelfUnits;
+                if (kEndSold <= 500) {
+                    const pre = shelfPrefixes[u]!;
+                    cost += pre[kEndSold]! - pre[kSold0]!;
+                } else {
+                    const pre = shelfPrefixes[u]!;
+                    if (kSold0 < 500) cost += pre[500]! - pre[kSold0]!;
+                    const tailStart = kSold0 > 500 ? kSold0 : 500;
+                    cost += (kEndSold - tailStart) * Math.floor((6000 * shelfUnitCost[u]!) / 1000);
+                }
+            }
+            const bTrSlot = backTrainSlot[u]!;
+            if (bTrSlot >= 0 && need > 0) {
+                const trVal = workTrained[bTrSlot]! >= 0 ? workTrained[bTrSlot]! : 0;
+                const made = Math.floor(trVal / backFromUnitXp[u]!);
+                coinGain += Math.min(Math.ceil(need / backUnitXp[u]!), made) * backEach[u]!;
+            }
+
+            if (cost > coins && farmRate <= 0) return false;
+            if (minQp[u]! > qp) return false;
+            const mlSkills = minLvlSkills[u]!;
+            const mlXp = minLvlXp[u]!;
+            for (let m = 0; m < mlSkills.length; m++) {
+                if (workXp[mlSkills[m]!]! < mlXp[m]!) return false;
+            }
+
+            // recordCoins
+            if (sIdx >= 0 && shelfUnits > 0) workSold[sIdx] = (workSold[sIdx]! >= 0 ? workSold[sIdx]! : 0) + shelfUnits;
+            if (hasTr) workTrained[trainSlot[u]!] = need;
+
+            const shortfall = cost - coins;
+            if (shortfall > 0) {
+                const farmed = Math.ceil(shortfall / farmRate);
+                const farmWalk = farmPlace >= 0 && currentPlace >= 0 && currentPlace !== farmPlace
+                    ? walkTable[(walkLevel * P + currentPlace) * P + farmPlace]!
+                    : 0;
+                if (farmPlace >= 0) currentPlace = farmPlace;
+                t += farmed + farmWalk;
+                coins += farmed * farmRate;
+            }
+            coins -= cost;
+
+            // stepDemandAndGain
+            let rawWork = fixedRawWork[u]!;
+            let setup = 0;
+            let gainedLen = 0;
+            const addGain = (sk: number, amt: number) => {
+                if (gainedAmt[sk]! === 0) gainedList[gainedLen++] = sk;
+                gainedAmt[sk]! += amt;
+            };
+            if (hasTr) {
+                rawWork = need > 0 ? Math.ceil(need / trainXpPerTick[u]!) : 0;
+                if (need > 0) {
+                    setup = setupTicks[u]!;
+                    addGain(trSk, need);
+                    const sSkills = trainSideSkills[u]!;
+                    const sMults = trainSideMults[u]!;
+                    for (let j = 0; j < sSkills.length; j++) addGain(sSkills[j]!, Math.round(need * sMults[j]!));
+                    const pSpares = producerSpares[u]!;
+                    for (let j = 0; j < pSpares.length; j++) {
+                        const sc = pSpares[j]!;
+                        if (workDone[sc.userActIdx]!) continue;
+                        const kept = sc.reserveSkill < 0 || workDone[sc.reserveActIdx]!
+                            ? 0
+                            : Math.max(0, sc.reserveTargetXp - workXp[sc.reserveSkill]!) / sc.reserveUnitXp;
+                        const made = need / sc.unitXp;
+                        const units = Math.max(0, Math.floor(made - kept));
+                        setup += Math.ceil((units + Math.min(made, kept)) * sc.keepTicks);
+                        workSpare[sc.slot] = units;
+                    }
+                }
+            }
+            if (hasSpare[u]!) {
+                const rawSp = workSpare[spareSlot[u]!]!;
+                const units = rawSp >= 0 ? rawSp : 0;
+                rawWork = Math.ceil(units * spareUseTicks[u]!);
+                if (units > 0) {
+                    const spSk = spareXpSkills[u]!;
+                    const spAmt = spareXpAmts[u]!;
+                    for (let j = 0; j < spSk.length; j++) addGain(spSk[j]!, units * spAmt[j]!);
+                }
+            }
+            const fSk = fixedXpSkills[u]!;
+            if (fSk.length > 0 && (!hasTr || rawWork > 0)) {
+                const fAmt = fixedXpAmts[u]!;
+                for (let j = 0; j < fSk.length; j++) addGain(fSk[j]!, fAmt[j]!);
+            }
+
+            let absorbed = 0;
+            let workTicks = rawWork;
+            let hostStartForAbsorbed = t;
+            let hostSpanForAbsorbed = 0;
+            const hostIdx = insideHostIdx[u]!;
+            if (hostIdx >= 0 && setup === 0 && workTicks > 0 && prevIdIdx === hostIdx && prevHostDead > 0) {
+                absorbed = Math.min(workTicks, prevHostDead);
+                workTicks -= absorbed;
+                hostStartForAbsorbed = prevStart;
+                hostSpanForAbsorbed = prevWorkTicks;
+            }
+            idleTicks += prevHostDead - absorbed;
+            workTicks += setup;
+
+            const qpDelta = qpGain[u]!;
+            const hasForeground = workTicks > 0 || qpDelta > 0;
+            const actPlace = placeIdx[u]!;
+            if (actPlace >= 0 && currentPlace >= 0 && actPlace !== currentPlace && hasForeground) {
+                const baseOff = currentPlace * P + actPlace;
+                const walkedTicks = walkTable[walkLevel * P * P + baseOff]!;
+                let travelTicks = walkedTicks;
+                if (laws > 0 && qp >= MAX_QP && workXp[MAGIC_IDX]! >= MAGIC_TELE_XP) {
+                    const tTicks = teleTicksTable[baseOff]!;
+                    const tLaws = teleLawsTable[baseOff]!;
+                    const teleCoins = tLaws * TELEPORT_SHOP_COINS_PER_LAW;
+                    if (tTicks < walkedTicks && tLaws <= laws && coins >= teleCoins) {
+                        travelTicks = tTicks;
+                        coins -= teleCoins;
+                        laws -= tLaws;
+                    }
+                }
+                if (travelTicks > 0) {
+                    t += travelTicks;
+                    totalTravel += travelTicks;
+                    travelLegs++;
+                }
+            }
+            if (actPlace >= 0 && hasForeground) currentPlace = actPlace;
+
+            const start = t;
+            const end = start + workTicks;
+            t = end;
+            totalAbsorbed += absorbed;
+
+            for (let g = 0; g < gainedLen; g++) {
+                const sk = gainedList[g]!;
+                const delta = gainedAmt[sk]!;
+                gainedAmt[sk] = 0;
+                if (delta <= 0) continue;
+                const before = workXp[sk]!;
+                const after = before + delta;
+                workXp[sk] = after;
+                if (before < XP99 && after >= XP99 && workSkillFinish[sk]! < 0) {
+                    const needed = XP99 - before;
+                    let doneAt: number;
+                    if (absorbed > 0 && needed <= (absorbed / Math.max(1, rawWork)) * delta) {
+                        const absorbedShare = absorbed / Math.max(1, rawWork);
+                        const fracInHost = (needed / delta) / absorbedShare;
+                        doneAt = hostStartForAbsorbed + Math.min(hostSpanForAbsorbed, Math.ceil(fracInHost * hostSpanForAbsorbed));
+                    } else if (isLump[u]! || workTicks === 0) {
+                        doneAt = end;
+                    } else {
+                        doneAt = start + Math.min(workTicks, Math.ceil((needed / delta) * workTicks));
+                    }
+                    workSkillFinish[sk] = doneAt;
+                }
+            }
+
+            const qpBefore = qp;
+            qp += qpDelta;
+            if (qpBefore < MAX_QP && qp >= MAX_QP && qpFinish < 0) qpFinish = end;
+
+            coins += coinGain + coinPerTick[u]! * workTicks;
+            if (coinFarm[u]!) { farmRate = coinPerTick[u]!; farmPlace = actPlace; }
+            laws += lawGain[u]!;
+            workDone[u] = 1;
+            if (isLevelQuest[u]!) walkLevel = computeWalkLevel();
+
+            prevIdIdx = u;
+            prevWorkTicks = workTicks;
+            prevStart = start;
+            prevHostDead = deadTicksRaw[u]! > 0 && workTicks > 0
+                ? (deadMaxShare[u]! ? Math.min(deadTicksRaw[u]!, Math.floor(workTicks * STUN_HOST_MAX_DEAD_SHARE)) : deadTicksRaw[u]!)
+                : 0;
+        }
+
+        if (recordCk) {
+            recordCk.order.set(orderIdx);
+            saveState(recordCk, N);
+            if (wholeAll && !checkWhole()) wholeAll = false;
+            recordCk.whole = wholeAll;
+            recordCk.valid = true;
+        }
+
+        if (joinedK >= 0 && tail) {
+            const shift = t - tail.t[joinedK]!;
+            const eBase = N * S;
+            for (let s = 0; s < S; s++) {
+                const f = tail.skillFinish[eBase + s]!;
+                if (workSkillFinish[s]! < 0 && f >= 0) workSkillFinish[s] = f + shift;
+                workXp[s] = tail.xp[eBase + s]!;
+            }
+            if (qpFinish < 0 && tail.qpFinish[N]! >= 0) qpFinish = tail.qpFinish[N]! + shift;
+            t = tail.t[N]! + shift;
+        }
+
+        let overallFinish = 0;
+        for (let s = 0; s < S; s++) {
+            const sf = workSkillFinish[s]!;
+            if (sf < 0) { overallFinish = -1; break; }
+            if (sf > overallFinish) overallFinish = sf;
+        }
+
+        let unfinishedBoards = 0;
+        let boardTickSum = 0;
+        let rankSum = 0;
+        for (let b = 0; b < boardCount; b++) {
+            const kind = boardKind[b]!;
+            const finish = kind === -1 ? overallFinish : kind === -2 ? qpFinish : workSkillFinish[kind]!;
+            if (finish < 0) {
+                unfinishedBoards++;
+                rankSum += UNRANKED_PENALTY;
+            } else {
+                boardTickSum += finish;
+                const th = boardThresh[b]!;
+                let r = UNRANKED_PENALTY;
+                for (let i = 0; i < th.length; i++) {
+                    if (finish < th[i]!) { r = i + 1; break; }
+                }
+                rankSum += r;
+            }
+        }
+        resUnfin = unfinishedBoards;
+        resRank = rankSum;
+        resBoard = boardTickSum;
+        resOverall = overallFinish;
+        resQp = qpFinish;
+        resEnd = t;
+        return true;
+    };
+
+    const isBetter = (
+        uA: number, rA: number, bA: number, oA: number, qA: number, eA: number,
+        uB: number, rB: number, bB: number, oB: number, qB: number, eB: number,
+    ): boolean => {
+        if (uA !== uB) return uA < uB;
+        if (rA !== rB) return rA < rB;
+        if (bA !== bB) return bA < bB;
+        const sumA = (oA < 0 ? Number.POSITIVE_INFINITY : oA) + (qA < 0 ? Number.POSITIVE_INFINITY : qA);
+        const sumB = (oB < 0 ? Number.POSITIVE_INFINITY : oB) + (qB < 0 ? Number.POSITIVE_INFINITY : qB);
+        if (sumA !== sumB) return sumA < sumB;
+        return eA < eB;
+    };
+
+    // DAG-only ancestor/descendant closure matching gateChain with empty gained map (chainMovePass in blockRelocationSearch)
+    const ancMark = new Uint32Array(N);
+    const descMark = new Uint32Array(N);
+    const stackBuf = new Int32Array(N);
+    let markGen = 0;
+    const fillAnc = (root: number) => {
+        markGen++;
+        let sp = 0;
+        const rReqs = reqIds[root]!;
+        for (let i = 0; i < rReqs.length; i++) {
+            const r = rReqs[i]!;
+            if (ancMark[r] !== markGen && r !== root) { ancMark[r] = markGen; stackBuf[sp++] = r; }
+        }
+        while (sp > 0) {
+            const m = stackBuf[--sp]!;
+            const mReqs = reqIds[m]!;
+            for (let i = 0; i < mReqs.length; i++) {
+                const r = mReqs[i]!;
+                if (ancMark[r] !== markGen && r !== root) { ancMark[r] = markGen; stackBuf[sp++] = r; }
+            }
+        }
+        return markGen;
+    };
+    const fillDesc = (root: number) => {
+        markGen++;
+        let sp = 0;
+        const rDeps = revDeps[root]!;
+        for (let i = 0; i < rDeps.length; i++) {
+            const d = rDeps[i]!;
+            if (descMark[d] !== markGen && d !== root) { descMark[d] = markGen; stackBuf[sp++] = d; }
+        }
+        while (sp > 0) {
+            const m = stackBuf[--sp]!;
+            const mDeps = revDeps[m]!;
+            for (let i = 0; i < mDeps.length; i++) {
+                const d = mDeps[i]!;
+                if (descMark[d] !== markGen && d !== root) { descMark[d] = markGen; stackBuf[sp++] = d; }
+            }
+        }
+        return markGen;
+    };
+
+    const restBuf = new Int32Array(N);
+    const candBuf = new Int32Array(N);
+    const restPos = new Int32Array(N);
+    const pulledBuf = new Int32Array(N);
+    const nonMarkedBuf = new Int32Array(N);
+    const startSnap = new Int32Array(N);
+    const bestCandBuf = new Int32Array(N);
+
+    const searchFrom = (seedIds: readonly string[], maxBlock: number) => {
+        const order = new Int32Array(N);
+        if (seedIds.length !== N) return null;
+        for (let i = 0; i < N; i++) {
+            const idx = idToIdx.get(seedIds[i]!);
+            if (idx === undefined) return null;
+            order[i] = idx;
+        }
+        let ckA = allocCheckpoints();
+        let ckB = allocCheckpoints();
+        if (!runSim(order, null, ckA)) return null;
+        let bUnfin = resUnfin, bRank = resRank, bBoard = resBoard, bOverall = resOverall, bQp = resQp, bEnd = resEnd;
+
+        const posOf = new Int32Array(N);
+        for (let pass = 0; pass < MAX_SEARCH_PASSES; pass++) {
+            let improved = false;
+            for (let len = 1; len <= maxBlock; len++) {
+                for (let i = 0; i + len <= N; i++) {
+                    const restLen = N - len;
+                    for (let p = 0; p < i; p++) { restBuf[p] = order[p]!; restPos[order[p]!] = p; }
+                    for (let p = i; p < i + len; p++) restPos[order[p]!] = -1;
+                    for (let p = i + len; p < N; p++) { restBuf[p - len] = order[p]!; restPos[order[p]!] = p - len; }
+
+                    let minJ = 0, maxJ = restLen;
+                    for (let p = i; p < i + len; p++) {
+                        const bIdx = order[p]!;
+                        const bReqs = reqIds[bIdx]!;
+                        for (let r = 0; r < bReqs.length; r++) {
+                            const rp = restPos[bReqs[r]!]!;
+                            if (rp >= 0 && rp + 1 > minJ) minJ = rp + 1;
+                        }
+                        const bDeps = revDeps[bIdx]!;
+                        for (let d = 0; d < bDeps.length; d++) {
+                            const dp = restPos[bDeps[d]!]!;
+                            if (dp >= 0 && dp < maxJ) maxJ = dp;
+                        }
+                    }
+
+                    let bestPos = -1;
+                    if (minJ <= maxJ) {
+                        for (let j = minJ; j <= maxJ; j++) {
+                            if (j === i) continue;
+                            if (j > 0) candBuf.set(restBuf.subarray(0, j), 0);
+                            candBuf.set(order.subarray(i, i + len), j);
+                            if (j < restLen) candBuf.set(restBuf.subarray(j, restLen), j + len);
+                            if (runSim(candBuf, ckA, null) && isBetter(resUnfin, resRank, resBoard, resOverall, resQp, resEnd, bUnfin, bRank, bBoard, bOverall, bQp, bEnd)) {
+                                bUnfin = resUnfin; bRank = resRank; bBoard = resBoard; bOverall = resOverall; bQp = resQp; bEnd = resEnd;
+                                bestPos = j;
+                            }
+                        }
+                    }
+                    if (bestPos !== -1) {
+                        for (let k = 0; k < len; k++) candBuf[k] = order[i + k]!;
+                        if (bestPos > 0) order.set(restBuf.subarray(0, bestPos), 0);
+                        for (let k = 0; k < len; k++) order[bestPos + k] = candBuf[k]!;
+                        if (bestPos < restLen) order.set(restBuf.subarray(bestPos, restLen), bestPos + len);
+                        runSim(order, null, ckB);
+                        const tmp = ckA; ckA = ckB; ckB = tmp;
+                        improved = true;
+                    }
+                }
+            }
+
+            // fastChainMovePass (DAG-only requires matching annotate=false best.order === [])
+            startSnap.set(order);
+            let chainImproved = false;
+            for (let si = 0; si < N; si++) {
+                const id = startSnap[si]!;
+                for (let p = 0; p < N; p++) posOf[order[p]!] = p;
+                const i = posOf[id]!;
+                const aTag = fillAnc(id);
+                const dTag = fillDesc(id);
+                let hasBestCand = false;
+
+                for (let j = 0; j < i; j++) {
+                    if (ancMark[order[j]!] === aTag) continue;
+                    let pLen = 0, nmLen = 0;
+                    for (let p = j; p < i; p++) {
+                        const x = order[p]!;
+                        if (ancMark[x] === aTag) pulledBuf[pLen++] = x;
+                        else nonMarkedBuf[nmLen++] = x;
+                    }
+                    if (pLen === 0) continue;
+                    if (j > 0) candBuf.set(order.subarray(0, j), 0);
+                    candBuf.set(pulledBuf.subarray(0, pLen), j);
+                    candBuf[j + pLen] = id;
+                    if (nmLen > 0) candBuf.set(nonMarkedBuf.subarray(0, nmLen), j + pLen + 1);
+                    if (i + 1 < N) candBuf.set(order.subarray(i + 1, N), i + 1);
+                    if (runSim(candBuf, ckA, null) && isBetter(resUnfin, resRank, resBoard, resOverall, resQp, resEnd, bUnfin, bRank, bBoard, bOverall, bQp, bEnd)) {
+                        bUnfin = resUnfin; bRank = resRank; bBoard = resBoard; bOverall = resOverall; bQp = resQp; bEnd = resEnd;
+                        bestCandBuf.set(candBuf);
+                        hasBestCand = true;
+                    }
+                }
+                for (let j = i + 1; j < N; j++) {
+                    if (descMark[order[j]!] === dTag) continue;
+                    let psLen = 0, nmLen = 0;
+                    for (let p = i + 1; p <= j; p++) {
+                        const x = order[p]!;
+                        if (descMark[x] === dTag) pulledBuf[psLen++] = x;
+                        else nonMarkedBuf[nmLen++] = x;
+                    }
+                    if (psLen === 0) continue;
+                    if (i > 0) candBuf.set(order.subarray(0, i), 0);
+                    if (nmLen > 0) candBuf.set(nonMarkedBuf.subarray(0, nmLen), i);
+                    candBuf[i + nmLen] = id;
+                    candBuf.set(pulledBuf.subarray(0, psLen), i + nmLen + 1);
+                    if (j + 1 < N) candBuf.set(order.subarray(j + 1, N), j + 1);
+                    if (runSim(candBuf, ckA, null) && isBetter(resUnfin, resRank, resBoard, resOverall, resQp, resEnd, bUnfin, bRank, bBoard, bOverall, bQp, bEnd)) {
+                        bUnfin = resUnfin; bRank = resRank; bBoard = resBoard; bOverall = resOverall; bQp = resQp; bEnd = resEnd;
+                        bestCandBuf.set(candBuf);
+                        hasBestCand = true;
+                    }
+                }
+                if (hasBestCand) {
+                    order.set(bestCandBuf);
+                    runSim(order, null, ckB);
+                    const tmp = ckA; ckA = ckB; ckB = tmp;
+                    chainImproved = true;
+                }
+            }
+            if (chainImproved) improved = true;
+            if (!improved) break;
+        }
+        return { order, ck: ckA, unfin: bUnfin, rank: bRank, board: bBoard, overall: bOverall, qp: bQp, end: bEnd };
+    };
+
+    const kickAndFocus = (startOrder: Int32Array, sUnfin: number, sRank: number, sBoard: number, sOverall: number, sQp: number, sEnd: number): Int32Array => {
+        const bestOrder = new Int32Array(startOrder);
+        if (N < 4) return bestOrder;
+        let bUnfin = sUnfin, bRank = sRank, bBoard = sBoard, bOverall = sOverall, bQp = sQp, bEnd = sEnd;
+        let ckBest = allocCheckpoints();
+        let ckFocus = allocCheckpoints();
+        let ckSwap = allocCheckpoints();
+        runSim(bestOrder, null, ckBest);
+
+        let rng = KICK_RANDOM_SEED;
+        const rand = (k: number) => {
+            rng = (Math.imul(rng, 1103515245) + 12345) >>> 0;
+            return (rng >>> 8) % k;
+        };
+        const workOrder = new Int32Array(N);
+        const dirty = new Uint8Array(N);
+        const sites = new Int32Array(KICK_MOVES * 2);
+        const mark = (lo: number, hi: number) => {
+            const a = Math.max(0, lo), b = Math.min(N - 1, hi);
+            for (let p = a; p <= b; p++) dirty[p] = 1;
+        };
+
+        for (let k = 0; k < KICKS; k++) {
+            let kickedOk = false;
+            for (let tries = 0; tries < 50 && !kickedOk; tries++) {
+                workOrder.set(bestOrder);
+                for (let m = 0; m < KICK_MOVES; m++) {
+                    const len = 1 + rand(3);
+                    const i = rand(N - len + 1);
+                    for (let c = 0; c < len; c++) pulledBuf[c] = workOrder[i + c]!;
+                    // Shift [i+len .. N-1] down by len
+                    const tailLen = N - (i + len);
+                    if (tailLen > 0) workOrder.copyWithin(i, i + len, N);
+                    const curLen = N - len;
+                    const j = Math.max(0, Math.min(curLen, i + rand(2 * KICK_SPAN + 1) - KICK_SPAN));
+                    if (curLen - j > 0) workOrder.copyWithin(j + len, j, curLen);
+                    for (let c = 0; c < len; c++) workOrder[j + c] = pulledBuf[c]!;
+                    sites[m * 2] = i;
+                    sites[m * 2 + 1] = j;
+                }
+                if (runSim(workOrder, ckBest, null)) {
+                    kickedOk = true;
+                }
+            }
+            if (!kickedOk) continue;
+
+            // focusedRelocationSearch
+            runSim(workOrder, null, ckFocus);
+            let fUnfin = resUnfin, fRank = resRank, fBoard = resBoard, fOverall = resOverall, fQp = resQp, fEnd = resEnd;
+            dirty.fill(0);
+            for (let s = 0; s < KICK_MOVES * 2; s++) {
+                const p = sites[s]!;
+                mark(p - KICK_MARK, p + KICK_MARK);
+            }
+            const maxBlock = BLOCK_SIZES[0];
+            for (let guard = 0; guard < N * MAX_SEARCH_PASSES; guard++) {
+                let i = -1;
+                for (let p = 0; p < N; p++) if (dirty[p]) { i = p; break; }
+                if (i < 0) break;
+                dirty[i] = 0;
+                for (let len = 1; len <= maxBlock && i + len <= N; len++) {
+                    const restLen = N - len;
+                    for (let p = 0; p < i; p++) { restBuf[p] = workOrder[p]!; restPos[workOrder[p]!] = p; }
+                    for (let p = i; p < i + len; p++) restPos[workOrder[p]!] = -1;
+                    for (let p = i + len; p < N; p++) { restBuf[p - len] = workOrder[p]!; restPos[workOrder[p]!] = p - len; }
+
+                    let minJ = Math.max(0, i - KICK_WINDOW);
+                    let maxJ = Math.min(restLen, i + KICK_WINDOW);
+                    for (let p = i; p < i + len; p++) {
+                        const bIdx = workOrder[p]!;
+                        const bReqs = reqIds[bIdx]!;
+                        for (let r = 0; r < bReqs.length; r++) {
+                            const rp = restPos[bReqs[r]!]!;
+                            if (rp >= 0 && rp + 1 > minJ) minJ = rp + 1;
+                        }
+                        const bDeps = revDeps[bIdx]!;
+                        for (let d = 0; d < bDeps.length; d++) {
+                            const dp = restPos[bDeps[d]!]!;
+                            if (dp >= 0 && dp < maxJ) maxJ = dp;
+                        }
+                    }
+
+                    let bestPos = -1;
+                    if (minJ <= maxJ) {
+                        for (let j = minJ; j <= maxJ; j++) {
+                            if (j === i) continue;
+                            if (j > 0) candBuf.set(restBuf.subarray(0, j), 0);
+                            candBuf.set(workOrder.subarray(i, i + len), j);
+                            if (j < restLen) candBuf.set(restBuf.subarray(j, restLen), j + len);
+                            if (runSim(candBuf, ckFocus, null) && isBetter(resUnfin, resRank, resBoard, resOverall, resQp, resEnd, fUnfin, fRank, fBoard, fOverall, fQp, fEnd)) {
+                                fUnfin = resUnfin; fRank = resRank; fBoard = resBoard; fOverall = resOverall; fQp = resQp; fEnd = resEnd;
+                                bestPos = j;
+                            }
+                        }
+                    }
+                    if (bestPos !== -1) {
+                        for (let c = 0; c < len; c++) candBuf[c] = workOrder[i + c]!;
+                        if (bestPos > 0) workOrder.set(restBuf.subarray(0, bestPos), 0);
+                        for (let c = 0; c < len; c++) workOrder[bestPos + c] = candBuf[c]!;
+                        if (bestPos < restLen) workOrder.set(restBuf.subarray(bestPos, restLen), bestPos + len);
+                        runSim(workOrder, null, ckSwap);
+                        const tmp = ckFocus; ckFocus = ckSwap; ckSwap = tmp;
+                        mark(Math.min(i, bestPos) - KICK_MARK, Math.max(i, bestPos) + len + KICK_MARK);
+                        break;
+                    }
+                }
+            }
+
+            if (isBetter(fUnfin, fRank, fBoard, fOverall, fQp, fEnd, bUnfin, bRank, bBoard, bOverall, bQp, bEnd)) {
+                bUnfin = fUnfin; bRank = fRank; bBoard = fBoard; bOverall = fOverall; bQp = fQp; bEnd = fEnd;
+                bestOrder.set(workOrder);
+                runSim(bestOrder, null, ckSwap);
+                const tmp = ckBest; ckBest = ckSwap; ckSwap = tmp;
+            }
+        }
+        return bestOrder;
+    };
+
+    const evalForTest = (orderedIds: readonly string[], baseIds?: readonly string[]): FastScore => {
+        if (orderedIds.length !== N) return { ok: false };
+        const ord = new Int32Array(N);
+        for (let i = 0; i < N; i++) {
+            const idx = idToIdx.get(orderedIds[i]!);
+            if (idx === undefined) return { ok: false };
+            ord[i] = idx;
+        }
+        let ck: FastCheckpoints | null = null;
+        if (baseIds && baseIds.length === N) {
+            const bOrd = new Int32Array(N);
+            let bOk = true;
+            for (let i = 0; i < N; i++) {
+                const idx = idToIdx.get(baseIds[i]!);
+                if (idx === undefined) { bOk = false; break; }
+                bOrd[i] = idx;
+            }
+            if (bOk) {
+                ck = allocCheckpoints();
+                if (!runSim(bOrd, null, ck)) ck = null;
+            }
+        }
+        if (!runSim(ord, ck, null)) return { ok: false };
+        return {
+            ok: true,
+            unfinishedBoards: resUnfin,
+            rankSum: resRank,
+            boardTickSum: resBoard,
+            overallFinish: resOverall < 0 ? null : resOverall,
+            qpFinish: resQp < 0 ? null : resQp,
+            endTick: resEnd,
+        };
+    };
+
+    const idsOf = (ord: Int32Array): string[] => Array.from(ord, idx => activities[idx]!.id);
+
+    return { searchFrom, kickAndFocus, isBetter, evalForTest, idsOf };
+}
+
+/** Parity test entry point comparing compiled fast simulation against `trySimulate`. */
+export function fastSimulateForTest(
+    orderedIds: readonly string[],
+    activities: readonly IronmanActivity[],
+    snapshot: FullHiscoreSnapshot,
+    mode: Mode,
+    baseIds?: readonly string[],
+): FastScore {
+    return compileFastSim(activities, snapshot, mode).evalForTest(orderedIds, baseIds);
+}
+
 /**
  * Minimize the 21-board rank sum, then board ticks: seed orders improved by DAG-valid block relocation local search,
  * then the kick search from the best of them.
@@ -1481,8 +2578,9 @@ export function optimizeIronmanSchedule(
         // the gated rows. It is searched with the smallest block size.
         if (activities.some(a => a.minLevel)) {
             const relaxed = activities.map(a => (a.minLevel ? { ...a, minLevel: undefined } : a));
-            const relaxedSearched = blockRelocationSearch(buildGreedySmithOrder(relaxed, mode), new Map(relaxed.map(a => [a.id, a])), snapshot, mode, BLOCK_SIZES[0]);
-            const slid = relaxedSearched ? slideToFeasible(relaxedSearched.order, byId, mode) : null;
+            const relaxedSim = compileFastSim(relaxed, snapshot, mode);
+            const relaxedSearched = relaxedSim.searchFrom(buildGreedySmithOrder(relaxed, mode), BLOCK_SIZES[0]);
+            const slid = relaxedSearched ? slideToFeasible(relaxedSim.idsOf(relaxedSearched.order), byId, mode) : null;
             if (slid) candidates.push({ order: slid, sizes: [BLOCK_SIZES[0]] });
         }
     } catch {
@@ -1496,23 +2594,23 @@ export function optimizeIronmanSchedule(
         if (fitted) candidates.push({ order: fitted, sizes: [BLOCK_SIZES[0]] });
     }
 
-    let bestOrder: string[] | null = null;
-    let bestResult: IronmanScheduleResult | null = null;
+    const sim = compileFastSim(activities, snapshot, mode);
+    let best: { order: Int32Array; unfin: number; rank: number; board: number; overall: number; qp: number; end: number } | null = null;
     // Local search stops at different optima from different seeds and block sizes; keep the best of every pair, so a
     // larger search is never worse than the Smith seed with 3-step blocks alone.
     for (const cand of candidates) {
         for (const maxBlock of cand.sizes) {
-            const searched = blockRelocationSearch(cand.order, byId, snapshot, mode, maxBlock);
-            if (searched && (!bestResult || compareSchedule(searched.result, bestResult) < 0)) {
-                bestOrder = searched.order;
-                bestResult = searched.result;
+            const searched = sim.searchFrom(cand.order, maxBlock);
+            if (searched && (!best || sim.isBetter(searched.unfin, searched.rank, searched.board, searched.overall, searched.qp, searched.end,
+                best.unfin, best.rank, best.board, best.overall, best.qp, best.end))) {
+                best = searched;
             }
         }
     }
-    if (!bestOrder) throw new Error('No feasible Ironman schedule among the seed orders');
-    bestOrder = kickSearch({ order: bestOrder, result: bestResult! }, byId, snapshot, mode).order;
+    if (!best) throw new Error('No feasible Ironman schedule among the seed orders');
+    const kicked = sim.kickAndFocus(best.order, best.unfin, best.rank, best.board, best.overall, best.qp, best.end);
 
-    const annotated = trySimulate(bestOrder, byId, snapshot, mode, true);
+    const annotated = trySimulate(sim.idsOf(kicked), byId, snapshot, mode, true);
     if (!annotated.ok) throw new Error(annotated.reason);
     return annotated.result;
 }
