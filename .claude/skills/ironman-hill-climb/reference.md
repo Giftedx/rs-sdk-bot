@@ -42,7 +42,11 @@ These tools serve Haggis and do not apply to a strict account: `rank-cli.ts`, `s
 Check in this order, and stop at the first one that explains the failure:
 
 1. The RESULT line and the first failed segment (`route-ledger.ts --run <id> --seed <n>`).
-2. The failed worker against the branch: if `git diff --stat origin/master...HEAD` holds no file that the worker loads (its `<segment>.modules.json`), the cause is on master. Rerun that seed before you change code, and name the master defect.
+2. The failed worker against the branch. A segment starts from the end save of the segment before it, so a change upstream can break a worker that loads no changed file. Check both:
+   - Does `git diff --stat origin/master...HEAD` hold a file that the worker loads (its `<segment>.modules.json`)?
+   - Does `route-impact.ts --compare` list an outcome change in an earlier segment, so that the failed segment starts in another state than on the base?
+
+   If neither holds, rerun that seed. If it passes, name the defect on master as a flake of that worker. If it fails again, or the start state differs, reproduce it on the base, and fix a regression in this change.
 3. `RESULT fail stalled: event loop blocked for <n> s` or `tick stream stalled`: a synchronous search blocks the loop (a walk plan search can take 15 s and then 30 s). Make the search smaller or move it off the loop. A retry with a larger budget makes the stall longer.
 4. Refused inputs (`ok=false`) and long input gaps in that segment (`--trace`).
 5. A segment that passes but is hundreds of ticks over its base range on one or two seeds: a loop that sends one action again and the player does not move. Read the worker's `NOTE` lines around it. Each loop needs a progress check (position, item count or varp) and an exit.
