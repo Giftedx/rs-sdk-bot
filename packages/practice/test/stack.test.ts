@@ -101,9 +101,6 @@ test('a lockstep engine on Windows preloads fine timers by default unless SIM_FI
     expect(engineCommand({}, 8888, 'win32', '1').cmd).toEqual(['bun', MARKERS.engine]);
     const module = join(import.meta.dir, '../src/shark-fishing-diagnostic.ts');
     expect(engineCommand({ lockstep: {}, enginePreload: { module, env: {} } }, 8888, 'win32', undefined).cmd).toEqual(['bun', '--preload', timers, '--preload', module, MARKERS.engine]);
-    expect(engineCommand({ lockstep: { seed: 7 } }, 8888, 'linux', undefined, false).env.WEB_TRANSPORT_WORKER).toBe('false');
-    expect(engineCommand({}, 8888, 'linux', undefined, false).env.WEB_TRANSPORT_WORKER).toBeUndefined();
-    expect(engineCommand({ lockstep: { seed: 7 }, engineEnv: { WEB_TRANSPORT_WORKER: 'true' } }, 8888, 'linux', undefined, false).env.WEB_TRANSPORT_WORKER).toBe('true');
 });
 
 test('waitHttpReady retries ConnectionRefused until delayed HTTP server serves 200', async () => {

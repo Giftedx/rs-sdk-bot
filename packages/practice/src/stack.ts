@@ -39,7 +39,7 @@ export interface StackOptions {
     preserveDb?: boolean;
 }
 
-const OVERRIDABLE_DEFAULTS = new Set(['BUILD_LIVE_RELOAD', 'BUILD_STARTUP', 'WEB_TRANSPORT_WORKER']);
+const OVERRIDABLE_DEFAULTS = new Set(['BUILD_LIVE_RELOAD', 'BUILD_STARTUP']);
 
 // The engine command line keeps MARKERS.engine, so safeKill still identifies the server.
 export function engineCommand(
@@ -58,7 +58,7 @@ export function engineCommand(
         ...(actionTrace ? { ACTION_TRACE_FILE: join(practiceDir(), 'action-trace.log') } : {}),
     };
     if (opts.lockstep) {
-        Object.assign(env, { SIM_LOCKSTEP: '1', SIM_DET: '1', SIM_ACK_MS: String(opts.lockstep.ackMs ?? 10_000), SIM_LOGIN_MS: '5000', SIM_STAT_FILE: simStatFile(opts.instance), WEB_TRANSPORT_WORKER: 'false' });
+        Object.assign(env, { SIM_LOCKSTEP: '1', SIM_DET: '1', SIM_ACK_MS: String(opts.lockstep.ackMs ?? 10_000), SIM_LOGIN_MS: '5000', SIM_STAT_FILE: simStatFile(opts.instance) });
         if (opts.lockstep.seed !== undefined) env.SIM_SEED = String(opts.lockstep.seed);
         if (opts.lockstep.anchor) env.SIM_SEED_ANCHOR = opts.lockstep.anchor;
         if (opts.lockstep.traceFile) env.SIM_TRACE_FILE = opts.lockstep.traceFile;
