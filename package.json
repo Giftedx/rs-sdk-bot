@@ -10,7 +10,7 @@
   },
   "scripts": {
     "test": "bun test ./scripts ./packages ./tools",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node tools/fast-tsc.mjs",
     "typecheck-narrow": "bun tools/typecheck-narrow.ts",
     "now": "bun tools/now.ts",
     "check-no-diary": "bun tools/check-no-diary.ts --list",

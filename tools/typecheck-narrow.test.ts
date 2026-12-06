@@ -74,6 +74,9 @@ test('reverseImporters discovers 1-hop callers across relative imports, index ba
     }finally{rmSync(root,{recursive:true,force:true});}
 });
 
+import {runNarrowCheck} from './typecheck-narrow';
+import {utimesSync} from 'node:fs';
+
 test('a deleted module puts its remaining importers in the check, and the deleted path itself is not checked', () => {
     const root=mkdtempSync(join(tmpdir(),'narrow-deleted-'));
     try{
@@ -85,3 +88,83 @@ test('a deleted module puts its remaining importers in the check, and the delete
         expect(narrowTargets(['scripts/gone.ts'],root,['scripts/a.ts','scripts/c.ts'])).toEqual({changed:[],deleted:['scripts/gone.ts'],files:[]});
     }finally{rmSync(root,{recursive:true,force:true});}
 });
+
+test('narrow digest cache hits on unchanged inputs and catches 2-hop same-mtime transitive edits, tsconfig changes, and deletions', () => {
+    const repoRoot=join(import.meta.dir,'..');
+    const modules=join(repoRoot,'node_modules');
+    const root=mkdtempSync(join(tmpdir(),'narrow-cache-'));
+    try{
+        mkdirSync(join(root,'scripts'),{recursive:true});
+        const a=join(root,'scripts','a.ts'),b=join(root,'scripts','b.ts'),c=join(root,'scripts','c.ts');
+        const tsconfig=join(root,'tsconfig.json'),cacheDir=join(root,'.practice','tc');
+        const stamp=new Date('2026-01-01T00:00:00Z');
+        writeFileSync(tsconfig,JSON.stringify({
+            compilerOptions:{target:'ESNext',module:'ESNext',moduleResolution:'bundler',strict:true,noEmit:true,skipLibCheck:true},
+            include:['scripts/**/*.ts'],
+        }));
+        writeFileSync(c,'export const val: number = 1;\n');
+        writeFileSync(b,"export { val } from './c';\n");
+        writeFileSync(a,"import { val } from './b';\nexport const doubled: number = val * 2;\n");
+        utimesSync(c,stamp,stamp);
+
+        const first=runNarrowCheck({root,listed:['scripts/a.ts'],modules,cacheDir});
+        expect(first.exitCode).toBe(0);
+        expect(first.cached).toBe(false);
+
+        const second=runNarrowCheck({root,listed:['scripts/a.ts'],modules,cacheDir});
+        expect(second.exitCode).toBe(0);
+        expect(second.cached).toBe(true);
+
+        // Adversarial: mutate 2-hop transitive dep c.ts with identical byte length and identical mtime!
+        const cSameLen='export const val:string="a"; \n'; // exact same 30 bytes as 'export const val: number = 1;\n'
+        expect(cSameLen.length).toBe('export const val: number = 1;\n'.length);
+        writeFileSync(c,cSameLen);
+        utimesSync(c,stamp,stamp);
+        const transFail=runNarrowCheck({root,listed:['scripts/a.ts'],modules,cacheDir});
+        expect(transFail.cached).toBe(false);
+        expect(transFail.exitCode).toBe(2);
+
+        // Restore exact previous clean c.ts -> content-addressed cache hits!
+        writeFileSync(c,'export const val: number = 1;\n');
+        const reverted=runNarrowCheck({root,listed:['scripts/a.ts'],modules,cacheDir});
+        expect(reverted.exitCode).toBe(0);
+        expect(reverted.cached).toBe(true);
+        // Edit c.ts to a new valid value -> digest changes -> misses and passes.
+        writeFileSync(c,'export const val: number = 2;\n');
+        const recovered=runNarrowCheck({root,listed:['scripts/a.ts'],modules,cacheDir});
+        expect(recovered.exitCode).toBe(0);
+        expect(recovered.cached).toBe(false);
+        expect(runNarrowCheck({root,listed:['scripts/a.ts'],modules,cacheDir}).cached).toBe(true);
+
+        // Adversarial: mutate tsconfig.json so untyped implicit-any in a.ts becomes an error.
+        writeFileSync(a,"import { val } from './b';\nexport const fn = (x) => val + x;\n");
+        writeFileSync(tsconfig,JSON.stringify({
+            compilerOptions:{target:'ESNext',module:'ESNext',moduleResolution:'bundler',strict:false,noEmit:true,skipLibCheck:true},
+            include:['scripts/**/*.ts'],
+        }));
+        expect(runNarrowCheck({root,listed:['scripts/a.ts'],modules,cacheDir}).exitCode).toBe(0);
+        expect(runNarrowCheck({root,listed:['scripts/a.ts'],modules,cacheDir}).cached).toBe(true);
+        writeFileSync(tsconfig,JSON.stringify({
+            compilerOptions:{target:'ESNext',module:'ESNext',moduleResolution:'bundler',strict:true,noEmit:true,skipLibCheck:true},
+            include:['scripts/**/*.ts'],
+        }));
+        const strictFail=runNarrowCheck({root,listed:['scripts/a.ts'],modules,cacheDir});
+        expect(strictFail.cached).toBe(false);
+        expect(strictFail.exitCode).toBe(2);
+
+        // Adversarial: delete transitive dependency c.ts -> listing deleted c.ts expands to importer b.ts and fails with TS2307.
+        writeFileSync(a,"import { val } from './b';\nexport const doubled: number = val * 2;\n");
+        expect(runNarrowCheck({root,listed:['scripts/a.ts'],modules,cacheDir}).exitCode).toBe(0);
+        rmSync(c);
+        const deletedFail=runNarrowCheck({root,listed:['scripts/c.ts'],modules,cacheDir});
+        expect(deletedFail.cached).toBe(false);
+        expect(deletedFail.exitCode).toBe(2);
+
+        // Adversarial: delete direct dependency b.ts while checking importer a.ts -> cache misses and fails with TS2307.
+        rmSync(b);
+        const directDeletedFail=runNarrowCheck({root,listed:['scripts/a.ts'],modules,cacheDir});
+        expect(directDeletedFail.cached).toBe(false);
+        expect(directDeletedFail.exitCode).toBe(2);
+    }finally{rmSync(root,{recursive:true,force:true});}
+}, 45_000);
+
