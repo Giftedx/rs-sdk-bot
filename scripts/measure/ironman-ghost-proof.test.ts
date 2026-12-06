@@ -42,6 +42,17 @@ describe('fresh Ghost route', () => {
         expect(() => checkFreshGhost(entry, exit(), log)).not.toThrow();
     });
 
+    test('accepts the fare float moving banked coins to the pack and rejects lost coins', () => {
+        const floated = exit();
+        floated.inventories[95] = [];
+        floated.inventories[93]!.push({ id: 995, count: 25, slot: 1 });
+        expect(() => checkFreshGhost(entry, floated, log)).not.toThrow();
+        const spent = exit();
+        spent.inventories[95] = [];
+        spent.inventories[93]!.push({ id: 995, count: 15, slot: 1 });
+        expect(() => checkFreshGhost(entry, spent, log)).toThrow('coins kept');
+    });
+
     test('reuses the Sheep prefix and checks its saved outputs at the Ghost handoff', () => {
         const opening = ROUTES['ironman-three-quest-opening']!;
         const prefix = ROUTES['ironman-sweep1-prefix']!;
