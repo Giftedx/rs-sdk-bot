@@ -704,8 +704,8 @@ export function slimReachSource(src: string): string {
             '    private generation = 0;',
         ],
         [
-            '        if (this.valid && this.filledMap === map && this.filledX === srcX && this.filledZ === srcZ) {',
-            '        if (this.valid && sharedOwner === this && this.filledMap === map && this.filledX === srcX && this.filledZ === srcZ) {',
+            '        if (this.valid && version !== undefined && this.filledMap === map && this.filledVersion === version && this.filledX === srcX && this.filledZ === srcZ) {',
+            '        if (this.valid && sharedOwner === this && version !== undefined && this.filledMap === map && this.filledVersion === version && this.filledX === srcX && this.filledZ === srcZ) {',
         ],
         [
             '        const stamp = this.stamp;\n        const queue = this.queue;\n        const flags = map.flags;\n        const gen = ++this.generation;',
