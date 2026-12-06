@@ -13,7 +13,7 @@ The **score** of a plan is its rank sum first and its board-tick sum second, fro
 
 **Strict** means items come only from shops, spawns, kills and the account's own skills. The co-op partner of Shield of Arrav and Heroes' Quest is the only second account.
 
-A hosted route run is the slow part of a pass: a full run of one route on 3 seeds takes 12 to 17 minutes. Keep the loop **warm**: a branch that holds the newest master, small pushes, reruns of one seed, and other pass work while the runs go. [reference.md](reference.md) holds the run loop, the tool table, the failure triage order and the lessons. Read it before step 3.
+A hosted route run is the slow part of a pass: a run of one long route on 3 seeds takes about 4 to 5 minutes when the cache holds most segments, and about 10 to 12 minutes when every segment runs (estimates, one run each). Keep the loop **warm**: a branch that holds the newest master, small pushes, reruns of one seed cut with `--to`, and other pass work while the runs go. [reference.md](reference.md) holds the run loop, the tool table, the failure triage order and the lessons. Read it before step 3.
 </context>
 
 <instructions>
