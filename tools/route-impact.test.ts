@@ -7,9 +7,10 @@ import { SAVE_FINGERPRINT_VERSION } from '../packages/core/src/player-save';
 import { DEP_CACHE_VERSION, ROUTE_QUERY_MODULE } from '../scripts/measure/dep-cache';
 import { buildRouteManifest } from '../scripts/measure/route-manifest';
 import {
-  analyze, behindRefusal, changedFilesBetween, compareSeeds, definitionChanges, dirtyTreeRefusal, formatCompare,
-  gitBlobDigestAt, gitSdkPatchFilesAt, gitTreeEntry, pairRuns, pickBaseRun, pickContentAddressedRun,
-  prefetchGitBlobDigestsAt, routeRunTitle, segmentSignature,
+  analyze, behindRefusal, changedFilesBetween, classifyGitStatus, compareSeeds, definitionChanges, dirtyTreeRefusal,
+  dispatchBatch, findModuleRunsAsync, formatCompare, gitBlobDigestAt, gitSdkPatchFilesAt, gitTreeEntry,
+  orderRoutesLongestFirst, pairRuns, parseDispatchedRunId, pickBaseRun, pickContentAddressedRun, planClosureReuse,
+  prefetchGitBlobDigestsAt, routeRunTitle, segmentSignature, type ClosureCacheSnapshot,
 } from './route-impact';
 import type { SeedRun } from './route-runs';
 
@@ -427,5 +428,194 @@ test('gitBlobDigestAt, changedFilesBetween, gitSdkPatchFilesAt, and gitTreeEntry
     expect(gitTreeEntry(c1, 'src/a.ts', dir)).toBe(gitTreeEntry(c2, 'src/a.ts', dir));
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('orderRoutesLongestFirst schedules long-pole routes before short routes', () => {
+  const ordered = orderRoutesLongestFirst([
+    'ironman-duke-start', 'ironman-strict', 'ironman-plan-stages', 'ironman-board-order', 'ironman-qp-free-early',
+  ]);
+  expect(ordered).toEqual([
+    'ironman-board-order', 'ironman-plan-stages', 'ironman-qp-free-early', 'ironman-strict', 'ironman-duke-start',
+  ]);
+  const withCustom = orderRoutesLongestFirst(['custom-short', 'custom-long'], new Map([['custom-short', 2], ['custom-long', 15]]));
+  expect(withCustom).toEqual(['custom-long', 'custom-short']);
+});
+
+test('dispatchBatch launches in parallel, parses inline run URLs without polling, and resolves fallback IDs in one batch poll', async () => {
+  expect(parseDispatchedRunId('https://github.com/Giftedx/rs-sdk-bot/actions/runs/47649999999\n')).toBe('47649999999');
+
+  let inFlight = 0, maxInFlight = 0, listCalls = 0;
+  const reqs = [
+    { route: 'ironman-board-order', ref: 'master', seeds: '7,8,9' },
+    { route: 'ironman-board-order', ref: 'feat/a', seeds: '7,8,9' },
+    { route: 'ironman-plan-stages', ref: 'feat/a', seeds: '7,8,9' },
+  ];
+  const ids = await dispatchBatch(reqs, {
+    slug: 'o/r',
+    concurrency: 3,
+    excludeIds: new Set(['4999']),
+    now: () => 1_700_000_000_000,
+    sleep: async () => {},
+    runGh: async args => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await Bun.sleep(20);
+      inFlight--;
+      const route = args.find(a => a.startsWith('route_chain='))!.split('=')[1]!;
+      const ref = args[args.indexOf('--ref') + 1]!;
+      // Return inline URL for board-order@master, empty stdout (older gh fallback) for the other two.
+      if (route === 'ironman-board-order' && ref === 'master') return 'https://github.com/o/r/actions/runs/5001\n';
+      return '';
+    },
+    listRuns: async () => {
+      listCalls++;
+      return [
+        // Pre-existing run from 2 s earlier inside now - 10s must be ignored because it is in excludeIds.
+        { id: 4999, display_title: routeRunTitle('ironman-board-order', '7,8,9'), head_branch: 'feat/a', created_at: new Date(1_699_999_998_000).toISOString() },
+        { id: 5003, display_title: routeRunTitle('ironman-plan-stages', '7,8,9'), head_branch: 'feat/a', created_at: new Date(1_700_000_001_000).toISOString() },
+        { id: 5002, display_title: routeRunTitle('ironman-board-order', '7,8,9'), head_branch: 'feat/a', created_at: new Date(1_700_000_001_000).toISOString() },
+        { id: 5001, display_title: routeRunTitle('ironman-board-order', '7,8,9'), head_branch: 'master', created_at: new Date(1_700_000_001_000).toISOString() },
+      ];
+    },
+  });
+  expect(ids).toEqual(['5001', '5002', '5003']);
+  expect(maxInFlight).toBeGreaterThanOrEqual(2);
+  expect(listCalls).toBe(1);
+});
+
+test('findModuleRunsAsync uses per_page=1 cache hit when latest run and total_count match and refreshes on out-of-order completions', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mod-runs-idx-'));
+  try {
+    const runsDir = join(dir, 'runs');
+    const indexFile = join(dir, 'module-runs-index.json');
+    const sha1 = 'c'.repeat(40), sha2 = 'd'.repeat(40), sha3 = 'e'.repeat(40);
+    let latestWorkflowRuns = [
+      { id: 7001, head_sha: sha1, display_title: routeRunTitle('strict', '7,8,9') },
+      { id: 6900, head_sha: sha1, display_title: routeRunTitle('ghost', '7,8,9') },
+    ];
+    let apiCalls: string[] = [];
+    const runGh = async (args: string[]): Promise<string> => {
+      if (args[0] === 'api') {
+        apiCalls.push(args[1]!);
+        if (args[1]!.includes('workflow_dispatch')) {
+          const perPage = /per_page=(\d+)/.exec(args[1]!)?.[1];
+          return JSON.stringify({
+            total_count: latestWorkflowRuns.length,
+            workflow_runs: perPage === '1' ? latestWorkflowRuns.slice(0, 1) : latestWorkflowRuns,
+          });
+        }
+        if (args[1]!.includes('/runs/7001/artifacts')) return JSON.stringify({ artifacts: [{ name: `route-chain-strict-s7-${sha1}`, expired: false }] });
+        if (args[1]!.includes('/runs/6900/artifacts')) return JSON.stringify({ artifacts: [{ name: `route-chain-ghost-s7-${sha1}`, expired: false }] });
+        if (args[1]!.includes('/runs/7002/artifacts')) return JSON.stringify({ artifacts: [{ name: `route-chain-strict-s7-${sha2}`, expired: false }] });
+        if (args[1]!.includes('/runs/7000/artifacts')) return JSON.stringify({ artifacts: [{ name: `route-chain-ghost-s7-${sha3}`, expired: false }] });
+      }
+      if (args[0] === 'run' && args[1] === 'download') {
+        const dest = args[args.indexOf('--dir') + 1]!;
+        const seedDir = join(dest, 'seed-7');
+        mkdirSync(seedDir, { recursive: true });
+        writeFileSync(join(seedDir, 'report.json'), JSON.stringify({ ok: true, ticks: 10, rows: [{ i: 0, id: 'start' }] }));
+        writeFileSync(join(seedDir, '00-start.modules.json'), JSON.stringify(['start.ts']));
+        return '';
+      }
+      throw new Error(`unexpected gh: ${args.join(' ')}`);
+    };
+
+    const segs = new Map([['strict', 1], ['ghost', 1]]);
+    const first = await findModuleRunsAsync('master', ['strict', 'ghost'], 100, segs, { slug: 'o/r', indexFile, runsDir, runGh });
+    expect(first.get('strict')).toBe('7001');
+    expect(first.get('ghost')).toBe('6900');
+
+    // Warm call with unchanged latest run ID and total_count makes ONLY 1 lightweight per_page=1 call (0 /artifacts calls).
+    apiCalls = [];
+    const second = await findModuleRunsAsync('master', ['strict', 'ghost'], 100, segs, { slug: 'o/r', indexFile, runsDir, runGh });
+    expect(second.get('strict')).toBe('7001');
+    expect(second.get('ghost')).toBe('6900');
+    expect(apiCalls.length).toBe(1);
+    expect(apiCalls[0]).toContain('per_page=1');
+
+    // Adversarial (a): newer master run (7002) lands -> per_page=1 detects it immediately and updates strict to 7002.
+    latestWorkflowRuns = [
+      { id: 7002, head_sha: sha2, display_title: routeRunTitle('strict', '7,8,9') },
+      ...latestWorkflowRuns,
+    ];
+    apiCalls = [];
+    const third = await findModuleRunsAsync('master', ['strict', 'ghost'], 100, segs, { slug: 'o/r', indexFile, runsDir, runGh });
+    expect(third.get('strict')).toBe('7002');
+    expect(third.get('ghost')).toBe('6900');
+    expect(apiCalls.some(c => c.includes('/runs/7002/artifacts'))).toBe(true);
+
+    // Adversarial (b): slower run 7000 (created BEFORE 7002!) completes later -> workflow_runs[0].id stays 7002,
+    // but total_count increases 3 -> 4; per_page=1 catches total_count change and updates ghost from 6900 -> 7000!
+    latestWorkflowRuns = [
+      latestWorkflowRuns[0]!, // 7002 still first (newest created_at)
+      latestWorkflowRuns[1]!, // 7001
+      { id: 7000, head_sha: sha3, display_title: routeRunTitle('ghost', '7,8,9') },
+      latestWorkflowRuns[2]!, // 6900
+    ];
+    apiCalls = [];
+    const fourth = await findModuleRunsAsync('master', ['strict', 'ghost'], 100, segs, { slug: 'o/r', indexFile, runsDir, runGh });
+    expect(fourth.get('strict')).toBe('7002');
+    expect(fourth.get('ghost')).toBe('7000');
+    expect(apiCalls.some(c => c.includes('/runs/7000/artifacts'))).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('planClosureReuse and classifyGitStatus hit cleanly and fail closed on every adversarial mutation', () => {
+  expect(classifyGitStatus(' M packages/core/src/a.ts\nM  scripts/b.ts\n?? scripts/new.ts\n D packages/core/src/old.ts\n')).toEqual({
+    modified: ['packages/core/src/a.ts', 'scripts/b.ts'],
+    structural: ['packages/core/src/old.ts', 'scripts/new.ts'],
+  });
+
+  const snapshot: ClosureCacheSnapshot = {
+    version: 1,
+    headSha: 'a'.repeat(40),
+    vendorGitlink: '160000 commit deadbeef\tvendor/rs-sdk',
+    closures: {
+      'case:cook': ['scripts/cook.ts', 'packages/core/src/shared.ts'],
+      'case:mine': ['scripts/mine.ts', 'packages/core/src/shared.ts'],
+    },
+    entries: {
+      'scripts/solo.ts': ['scripts/solo.ts'],
+    },
+    caseEntries: ['scripts/cook.ts', 'scripts/mine.ts'],
+    harness: ['bunfig.toml', 'scripts/measure/bench-exec.ts'],
+    harnessFiles: ['bunfig.toml', 'scripts/measure/bench-exec.ts'],
+    sdkPatchFiles: ['rs-sdk.pin', 'patches/rs-sdk-working.patch'],
+    routeTableDeps: ['scripts/measure/route-cases.ts', 'scripts/ironman-live-run/plan-stages.ts'],
+    benchCaseLoaderDeps: ['scripts/measure/aio-bench-cases.ts'],
+    serviceClosure: ['packages/core/src/route-service.ts', 'packages/core/src/route-worker.ts'],
+  };
+  const clean = { headSha: snapshot.headSha, vendorGitlink: snapshot.vendorGitlink, vendorDirty: '', modified: [] as string[], structural: [] as string[] };
+
+  // Clean tree -> full-hit.
+  expect(planClosureReuse(snapshot, clean)).toEqual({ mode: 'full-hit' });
+
+  // Pure in-place modification of scripts/cook.ts -> partial hit recomputing ONLY case:cook (not case:mine).
+  const partial = planClosureReuse(snapshot, { ...clean, modified: ['scripts/cook.ts'] });
+  expect(partial.mode).toBe('partial');
+  if (partial.mode === 'partial') {
+    expect([...partial.staleCases]).toEqual(['case:cook']);
+    expect([...partial.staleEntries]).toEqual([]);
+    expect(partial.recomputeService).toBe(false);
+  }
+
+  // Adversarial MUST-MISS cases:
+  expect(planClosureReuse(snapshot, { ...clean, headSha: 'b'.repeat(40) }).mode).toBe('miss');
+  expect(planClosureReuse(snapshot, { ...clean, vendorGitlink: '160000 commit bbbb\tvendor/rs-sdk' }).mode).toBe('miss');
+  expect(planClosureReuse(snapshot, { ...clean, vendorDirty: ' M server/src/World.ts' }).mode).toBe('miss');
+  expect(planClosureReuse(snapshot, { ...clean, structural: ['packages/core/src/shadow.ts'] }).mode).toBe('miss');
+  for (const structuralMod of [
+    'bunfig.toml',
+    'scripts/measure/route-cases.ts',
+    'scripts/ironman-live-run/plan-stages.ts',
+    'scripts/measure/aio-bench-cases.ts',
+    'patches/rs-sdk-working.patch',
+    'packages/core/src/worker-release/closure.ts',
+    'scripts/helper-lib.ts', // top-level script not in caseEntries or cached.entries could gain import.meta.main
+  ]) {
+    expect(planClosureReuse(snapshot, { ...clean, modified: [structuralMod] }).mode).toBe('miss');
   }
 });

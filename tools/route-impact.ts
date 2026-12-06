@@ -22,14 +22,17 @@
 //     head segment or an outcome change (unless --allow-outcome).
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, posix, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join, posix, resolve } from 'node:path';
 import { EXTRA_DATA_DEPS_BY_MODULE, ROUTE_QUERY_MODULE, ROUTE_SERVICE_CLIENT, WORKER_SPAWNERS } from '../scripts/measure/dep-cache';
 import { manifestMatches, segmentSignature, type RouteManifest } from '../scripts/measure/route-manifest';
 import { ghRunWaits, isRouteRun, routeRunTitle, waitForRuns } from './hosted-route';
 
 export { routeRunTitle, segmentSignature };
-import { diffSaves, fetchRun, formatDiff, gh, outcomeChanged, parseArtifactName, readSave, repo, ROOT, segmentModules, type SaveDiff, type SeedRun, type SegmentFiles } from './route-runs';
+import {
+  diffSaves, fetchRun, fetchRunAsync, fetchRunsParallel, formatDiff, gh, ghAsync, outcomeChanged, parseArtifactName,
+  readCachedRun, readSave, repo, ROOT, runFetchKey, RUNS_DIR, segmentModules, type SaveDiff, type SeedRun, type SegmentFiles,
+} from './route-runs';
 import { materializeAt } from './route-table-at';
 export { materializeAt };
 
@@ -231,6 +234,33 @@ function entryScripts(): string[] {
 }
 
 const PLAIN_ROUTE_TITLE_RE = /^CI route=([a-z0-9-]+) seeds=[0-9,]+ args=\s+ref=\s*$/;
+const MODULE_RUNS_INDEX_FILE = join(RUNS_DIR, 'module-runs-index.json');
+const CLOSURE_CACHE_FILE = join(RUNS_DIR, 'closure-cache-v1.json');
+
+type ModuleRunsIndex = {
+  version: 1;
+  branches: Record<string, {
+    latestRunId: number;
+    totalCount?: number;
+    routes: Record<string, { runId: string; headSha: string; segments: number }>;
+  }>;
+};
+
+function writeJsonAtomic(dest: string, value: unknown): void {
+  mkdirSync(dirname(dest), { recursive: true });
+  const tmp = `${dest}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
+  writeFileSync(tmp, JSON.stringify(value, null, 1));
+  renameSync(tmp, dest);
+}
+
+function readModuleRunsIndex(indexFile: string): ModuleRunsIndex {
+  if (!existsSync(indexFile)) return { version: 1, branches: {} };
+  try {
+    const raw = JSON.parse(readFileSync(indexFile, 'utf8')) as Partial<ModuleRunsIndex>;
+    if (raw?.version === 1 && raw.branches && typeof raw.branches === 'object') return raw as ModuleRunsIndex;
+  } catch { /* ignore corrupt cache */ }
+  return { version: 1, branches: {} };
+}
 
 // The newest plain successful route runs on a branch whose artifacts hold full segment module records, one per route.
 export function findModuleRuns(
@@ -264,8 +294,282 @@ export function findModuleRuns(
   return found;
 }
 
-export async function computeImpact(base: string, head?: string, moduleRuns: ReadonlyMap<string, string> = new Map()): Promise<Impact> {
-  const changed = changedFiles(base, head);
+// Async + indexed version of findModuleRuns: performs 1 list API call; when the newest run ID on `branch` matches
+// `module-runs-index.json` and local artifacts exist on disk, returns immediately with 0 extra API calls. New or
+// missing routes are resolved in parallel across all routes.
+export async function findModuleRunsAsync(
+  branch: string,
+  routeNames: readonly string[],
+  limit = 100,
+  expectedSegments?: ReadonlyMap<string, number>,
+  deps?: {
+    slug?: string;
+    indexFile?: string;
+    runsDir?: string;
+    runGh?: (args: string[]) => Promise<string>;
+  },
+): Promise<Map<string, string>> {
+  const slug = deps?.slug ?? repo();
+  const callGh = deps?.runGh ?? ghAsync;
+  const indexFile = deps?.indexFile ?? MODULE_RUNS_INDEX_FILE;
+  const runsDir = deps?.runsDir ?? RUNS_DIR;
+  const index = readModuleRunsIndex(indexFile);
+  const cachedBranch = index.branches[branch];
+
+  // Fast path: when every requested route already has a complete cached entry on disk, a 14 KB `per_page=1` check
+  // (~400 ms) verifies BOTH newest run ID AND total_count (catching slower runs created earlier that completed after
+  // a faster run!) instead of downloading a 1.35 MB `per_page=100` page.
+  const allCachedLocally = !!cachedBranch && cachedBranch.latestRunId > 0 && typeof cachedBranch.totalCount === 'number' && routeNames.every(route => {
+    const minSegs = expectedSegments?.get(route) ?? 1;
+    const entry = cachedBranch.routes[route];
+    return !!entry && entry.segments >= minSegs && !!readCachedRun(entry.runId, { route, runsDir });
+  });
+  if (allCachedLocally && cachedBranch) {
+    const headResp = JSON.parse(await callGh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&status=success&per_page=1`])) as {
+      total_count?: number;
+      workflow_runs: { id: number }[];
+    };
+    if (
+      headResp.workflow_runs[0]?.id === cachedBranch.latestRunId
+      && typeof headResp.total_count === 'number'
+      && headResp.total_count === cachedBranch.totalCount
+    ) {
+      const fast = new Map<string, string>();
+      for (const route of routeNames) fast.set(route, cachedBranch.routes[route]!.runId);
+      return fast;
+    }
+  }
+
+  const listResp = JSON.parse(await callGh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&status=success&per_page=${limit}`])) as {
+    total_count?: number;
+    workflow_runs: { id: number; head_sha: string; display_title: string }[];
+  };
+  const runs = listResp.workflow_runs;
+  const totalCount = typeof listResp.total_count === 'number' ? listResp.total_count : runs.length;
+
+  const latestRunId = runs[0]?.id ?? 0;
+
+  // Candidate passing plain runs grouped per route, newest first.
+  const candidatesByRoute = new Map<string, { id: number; head_sha: string }[]>();
+  for (const r of runs) {
+    const titleMatch = PLAIN_ROUTE_TITLE_RE.exec(r.display_title.trim());
+    if (!titleMatch) continue;
+    const route = titleMatch[1]!;
+    if (!routeNames.includes(route)) continue;
+    const list = candidatesByRoute.get(route) ?? [];
+    list.push({ id: r.id, head_sha: r.head_sha });
+    candidatesByRoute.set(route, list);
+  }
+
+  const found = new Map<string, string>();
+  const nextRoutes: Record<string, { runId: string; headSha: string; segments: number }> = { ...(cachedBranch?.routes ?? {}) };
+  const toResolve: string[] = [];
+
+  for (const route of routeNames) {
+    const minSegs = expectedSegments?.get(route) ?? 1;
+    const cachedEntry = cachedBranch?.routes[route];
+    const cands = candidatesByRoute.get(route) ?? [];
+    const newestCand = cands[0];
+    const inWindow = !!cachedEntry && cands.some(c => String(c.id) === cachedEntry.runId);
+    // Reuse cached entry when it is still in the live run window, no newer candidate exists (or both head run ID and
+    // totalCount are unchanged), the cached segment count satisfies minSegs, and local artifacts exist on disk.
+    const upToDate = !!cachedEntry
+      && cachedEntry.segments >= minSegs
+      && inWindow
+      && ((cachedBranch?.latestRunId === latestRunId && cachedBranch?.totalCount === totalCount) || String(newestCand?.id) === cachedEntry.runId);
+    if (upToDate && readCachedRun(cachedEntry.runId, { route, runsDir })) {
+      found.set(route, cachedEntry.runId);
+    } else if (cands.length) {
+      toResolve.push(route);
+    }
+  }
+
+  if (toResolve.length) {
+    await Promise.all(toResolve.map(async route => {
+      const minSegs = expectedSegments?.get(route) ?? 1;
+      for (const cand of candidatesByRoute.get(route) ?? []) {
+        const arts = (JSON.parse(await callGh(['api', `repos/${slug}/actions/runs/${cand.id}/artifacts?per_page=100`])) as {
+          artifacts: { name: string; expired: boolean }[];
+        }).artifacts;
+        const hasMatch = arts.some(a => {
+          if (a.expired) return false;
+          const m = parseArtifactName(a.name);
+          return m?.route === route && m.sha === cand.head_sha;
+        });
+        if (!hasMatch) continue;
+        const fetched = await fetchRunAsync(String(cand.id), { route, artifacts: arts, runsDir, slug, runGh: callGh });
+        const mods = segmentModules(fetched, route);
+        if (mods.size >= minSegs) {
+          found.set(route, String(cand.id));
+          nextRoutes[route] = { runId: String(cand.id), headSha: cand.head_sha, segments: mods.size };
+          break;
+        }
+      }
+    }));
+  }
+
+  if (latestRunId > 0 && (cachedBranch?.latestRunId !== latestRunId || cachedBranch?.totalCount !== totalCount || toResolve.length > 0)) {
+    index.branches[branch] = { latestRunId, totalCount, routes: nextRoutes };
+    try { writeJsonAtomic(indexFile, index); } catch { /* cache write is best-effort */ }
+  }
+  return found;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Sound local closure index cache (keyed by HEAD SHA + vendor/rs-sdk gitlink + clean/dirty git status).
+
+export type ClosureCacheSnapshot = {
+  version: 1;
+  headSha: string;
+  vendorGitlink: string;
+  closures: Record<string, string[]>;
+  entries: Record<string, string[]>;
+  caseEntries: string[];
+  harness: string[];
+  harnessFiles: string[];
+  sdkPatchFiles: string[];
+  routeTableDeps: string[];
+  benchCaseLoaderDeps: string[];
+  serviceClosure: string[];
+};
+
+const STRUCTURAL_CLOSURE_FILES = new Set([
+  'bunfig.toml',
+  'package.json',
+  'bun.lock',
+  'rs-sdk.pin',
+  'scripts/measure/aio-bench-cases.ts',
+  'scripts/measure/route-cases.ts',
+  'scripts/measure/bench-exec.ts',
+]);
+
+// Classifies `git status --porcelain` lines into pure in-place edits (`modified`) vs structural changes
+// (untracked, added, deleted, renamed, copied, or unmerged) that can alter module resolution or entry discovery.
+export function classifyGitStatus(porcelain: string): { modified: string[]; structural: string[] } {
+  const modified: string[] = [];
+  const structural: string[] = [];
+  for (const rawLine of porcelain.split('\n')) {
+    if (!rawLine || rawLine.length < 4) continue;
+    const xy = rawLine.slice(0, 2);
+    const path = rawLine.slice(3).trim().replace(/\\/g, '/');
+    if (!path) continue;
+    // Pure in-place modification in worktree and/or index: ' M', 'M ', 'MM'.
+    if (xy === ' M' || xy === 'M ' || xy === 'MM') {
+      modified.push(path);
+    } else {
+      structural.push(path);
+    }
+  }
+  return { modified: [...new Set(modified)].sort(), structural: [...new Set(structural)].sort() };
+}
+
+export type ClosureReusePlan =
+  | { mode: 'full-hit' }
+  | { mode: 'partial'; staleCases: Set<string>; staleEntries: Set<string>; recomputeService: boolean }
+  | { mode: 'miss'; reason: string };
+
+// Decides whether a cached ClosureCacheSnapshot at `headSha` is 100% sound to reuse (fully or partially) given
+// the current working tree state. Fails closed on HEAD change, submodule change, dirty submodule, any added/deleted/
+// renamed/untracked file, or any edit to structural harness/route-table/bench-case-loader/top-level-entry files.
+export function planClosureReuse(
+  cached: ClosureCacheSnapshot | null,
+  state: { headSha: string; vendorGitlink: string; vendorDirty: string; modified: readonly string[]; structural: readonly string[] },
+): ClosureReusePlan {
+  if (!cached || cached.version !== 1) return { mode: 'miss', reason: 'no valid cache' };
+  if (!state.headSha || cached.headSha !== state.headSha) return { mode: 'miss', reason: 'headSha changed' };
+  if (!state.vendorGitlink || cached.vendorGitlink !== state.vendorGitlink) return { mode: 'miss', reason: 'vendor gitlink changed' };
+  if (state.vendorDirty.trim().length > 0) return { mode: 'miss', reason: 'vendor working tree dirty' };
+  if (state.structural.length > 0) return { mode: 'miss', reason: 'structural working tree change' };
+  if (state.modified.length === 0) return { mode: 'full-hit' };
+
+  const structuralSet = new Set<string>([
+    ...STRUCTURAL_CLOSURE_FILES,
+    ...cached.harness,
+    ...cached.routeTableDeps,
+    ...cached.benchCaseLoaderDeps,
+  ]);
+  const caseEntrySet = new Set<string>(cached.caseEntries);
+  const TOP_LEVEL_SCRIPT_RE = /^scripts\/[^/]+\.ts$/;
+  for (const f of state.modified) {
+    if (
+      f.startsWith('patches/')
+      || f === 'vendor/rs-sdk'
+      || f.startsWith('vendor/rs-sdk/')
+      || f.startsWith('packages/core/src/worker-release')
+      || structuralSet.has(f)
+      || (TOP_LEVEL_SCRIPT_RE.test(f) && !f.endsWith('.test.ts') && !caseEntrySet.has(f) && !(f in cached.entries))
+    ) {
+      return { mode: 'miss', reason: `structural file modified: ${f}` };
+    }
+  }
+  const modSet = new Set(state.modified);
+  const staleCases = new Set<string>();
+  for (const [k, files] of Object.entries(cached.closures)) {
+    if (files.some(f => modSet.has(f))) staleCases.add(k);
+  }
+  const staleEntries = new Set<string>();
+  for (const [e, files] of Object.entries(cached.entries)) {
+    if (files.some(f => modSet.has(f))) staleEntries.add(e);
+  }
+  const recomputeService = cached.serviceClosure.some(f => modSet.has(f));
+  return { mode: 'partial', staleCases, staleEntries, recomputeService };
+}
+
+function readClosureCache(cacheFile = CLOSURE_CACHE_FILE): ClosureCacheSnapshot | null {
+  if (!existsSync(cacheFile)) return null;
+  try {
+    const raw = JSON.parse(readFileSync(cacheFile, 'utf8')) as Partial<ClosureCacheSnapshot>;
+    if (raw?.version !== 1 || typeof raw.headSha !== 'string' || !raw.closures || !raw.entries) return null;
+    return raw as ClosureCacheSnapshot;
+  } catch {
+    return null;
+  }
+}
+
+function gitWorkingTreeState(cwd = ROOT): { headSha: string; vendorGitlink: string; vendorDirty: string; modified: string[]; structural: string[] } {
+  const headSha = git(['rev-parse', 'HEAD'], cwd).trim();
+  const vendorGitlink = gitTreeEntry(headSha, 'vendor/rs-sdk', cwd);
+  const status = classifyGitStatus(git(['status', '--porcelain'], cwd));
+  const vendorDir = join(cwd, 'vendor', 'rs-sdk');
+  let vendorDirty = '';
+  if (existsSync(vendorDir)) {
+    const vr = spawnSync('git', ['status', '--porcelain'], { cwd: vendorDir, encoding: 'utf8', windowsHide: true });
+    vendorDirty = vr.status === 0 ? vr.stdout.trim() : 'unreadable';
+  }
+  return { headSha, vendorGitlink, vendorDirty, modified: status.modified, structural: status.structural };
+}
+
+type LoadedClosures = {
+  closures: Map<string, Set<string>>;
+  entries: Map<string, Set<string>>;
+  harness: Set<string>;
+  harnessFiles: string[];
+  sdkPatchFiles: string[];
+  routeTableDeps: Set<string>;
+  serviceClosure: Set<string>;
+  unreadable: string[];
+  cacheMode: ClosureReusePlan['mode'];
+};
+
+async function loadClosureData(cacheFile = CLOSURE_CACHE_FILE): Promise<LoadedClosures> {
+  const state = gitWorkingTreeState(ROOT);
+  const cached = readClosureCache(cacheFile);
+  const plan = planClosureReuse(cached, state);
+
+  if (plan.mode === 'full-hit' && cached) {
+    return {
+      closures: new Map(Object.entries(cached.closures).map(([k, v]) => [k, new Set(v)])),
+      entries: new Map(Object.entries(cached.entries).map(([k, v]) => [k, new Set(v)])),
+      harness: new Set(cached.harness),
+      harnessFiles: cached.harnessFiles,
+      sdkPatchFiles: cached.sdkPatchFiles,
+      routeTableDeps: new Set(cached.routeTableDeps),
+      serviceClosure: new Set(cached.serviceClosure),
+      unreadable: [],
+      cacheMode: 'full-hit',
+    };
+  }
+
   const [{ resolveCaseEntries, benchHarnessFiles, entryClosureFiles, sdkAndPatchesFiles }, { releaseFiles }, { benchCases }] = await Promise.all([
     import('../scripts/measure/bench-exec'),
     import('../packages/core/src/worker-release'),
@@ -274,14 +578,89 @@ export async function computeImpact(base: string, head?: string, moduleRuns: Rea
   const memo = new Map();
   const rel = (p: string) => posix.normalize(p.replace(/\\/g, '/').replace(ROOT.replace(/\\/g, '/') + '/', ''));
   const unreadable: string[] = [];
-  const closureOf = (label: string, entries: string[]) => {
-    try { return new Set(releaseFiles(entries, ROOT, memo).map(rel)); }
+  const closureOf = (label: string, entryList: string[]) => {
+    try { return new Set(releaseFiles(entryList, ROOT, memo).map(rel)); }
     catch (e) { unreadable.push(`${label}: ${String(e).slice(0, 160)}`); return null; }
   };
+
+  if (plan.mode === 'partial' && cached) {
+    const closures = new Map(Object.entries(cached.closures).map(([k, v]) => [k, new Set(v)]));
+    if (plan.staleCases.size > 0) {
+      const byKey = new Map(benchCases().map(c => [c.key, c]));
+      for (const k of plan.staleCases) {
+        const c = byKey.get(k);
+        if (!c) continue;
+        const cl = closureOf(k, resolveCaseEntries(c));
+        if (cl) closures.set(k, cl);
+      }
+    }
+    const entries = new Map(Object.entries(cached.entries).map(([k, v]) => [k, new Set(v)]));
+    for (const e of plan.staleEntries) {
+      const cl = closureOf(e, [e]);
+      if (cl) entries.set(e, cl);
+    }
+    const serviceClosure = plan.recomputeService
+      ? new Set(entryClosureFiles(['packages/core/src/route-service.ts', 'packages/core/src/route-worker.ts']).map(rel))
+      : new Set(cached.serviceClosure);
+    return {
+      closures,
+      entries,
+      harness: new Set(cached.harness),
+      harnessFiles: cached.harnessFiles,
+      sdkPatchFiles: cached.sdkPatchFiles,
+      routeTableDeps: new Set(cached.routeTableDeps),
+      serviceClosure,
+      unreadable,
+      cacheMode: 'partial',
+    };
+  }
+
+  const allCases = benchCases();
   const closures = new Map<string, Set<string>>();
-  for (const c of benchCases()) { const cl = closureOf(c.key, resolveCaseEntries(c)); if (cl) closures.set(c.key, cl); }
-  const harness = new Set([...benchHarnessFiles(), ...sdkAndPatchesFiles()].map(rel));
+  for (const c of allCases) { const cl = closureOf(c.key, resolveCaseEntries(c)); if (cl) closures.set(c.key, cl); }
+  const harnessFiles = benchHarnessFiles().map(rel);
+  const sdkPatchFiles = sdkAndPatchesFiles().map(rel);
+  const harness = new Set([...harnessFiles, ...sdkPatchFiles]);
   const serviceClosure = new Set(entryClosureFiles(['packages/core/src/route-service.ts', 'packages/core/src/route-worker.ts']).map(rel));
+  const routeTableDeps = new Set(releaseFiles(['scripts/measure/route-cases.ts'], ROOT, memo).map(rel));
+  const benchCaseLoaderDeps = new Set(releaseFiles(['scripts/measure/aio-bench-cases.ts'], ROOT, memo).map(rel));
+  const entries = new Map<string, Set<string>>();
+  const caseEntries = new Set(allCases.flatMap(c => resolveCaseEntries(c).map(rel)));
+  for (const e of entryScripts()) {
+    if (caseEntries.has(e)) continue;
+    const cl = closureOf(e, [e]);
+    if (cl) entries.set(e, cl);
+  }
+
+  // Only persist the baseline cache on a strictly clean working tree with zero unreadable closures.
+  if (state.modified.length === 0 && state.structural.length === 0 && state.vendorDirty.length === 0 && unreadable.length === 0) {
+    const snapshot: ClosureCacheSnapshot = {
+      version: 1,
+      headSha: state.headSha,
+      vendorGitlink: state.vendorGitlink,
+      closures: Object.fromEntries([...closures.entries()].map(([k, s]) => [k, [...s]])),
+      entries: Object.fromEntries([...entries.entries()].map(([k, s]) => [k, [...s]])),
+      caseEntries: [...caseEntries],
+      harness: [...harness],
+      harnessFiles,
+      sdkPatchFiles,
+      routeTableDeps: [...routeTableDeps],
+      benchCaseLoaderDeps: [...benchCaseLoaderDeps],
+      serviceClosure: [...serviceClosure],
+    };
+    try { writeJsonAtomic(cacheFile, snapshot); } catch { /* cache write is best-effort */ }
+  }
+  return { closures, entries, harness, harnessFiles, sdkPatchFiles, routeTableDeps, serviceClosure, unreadable, cacheMode: 'miss' };
+}
+
+export async function computeImpact(
+  base: string,
+  head?: string,
+  moduleRuns: ReadonlyMap<string, string> = new Map(),
+  preloaded?: LoadedClosures,
+): Promise<Impact> {
+  const changed = changedFiles(base, head);
+  const loaded = preloaded ?? await loadClosureData();
   const { routes, segmentKey } = await headRoutes();
   // With --head, the route table is read at that revision; segments it does not have are left out. Closures and module
   // records still come from the working tree and the recorded runs.
@@ -290,35 +669,34 @@ export async function computeImpact(base: string, head?: string, moduleRuns: Rea
     .map(r => ({ name: r.name, segments: r.segments.map((s, i) => ({ id: s.id, key: segmentKey(r, i) })).filter(s => s.key in headSig) }))
     .filter(r => r.segments.length);
   const routeKeys = new Set(shapes.flatMap(r => r.segments.map(s => s.key)));
-  const routeTableDeps = new Set(releaseFiles(['scripts/measure/route-cases.ts'], ROOT, memo).map(rel));
-  const defs = changed.some(f => routeTableDeps.has(f)) ? definitionChanges(signaturesAt(base), headSig) : new Set<string>();
-  const entries = new Map<string, Set<string>>();
-  const caseEntries = new Set([...benchCases()].flatMap(c => resolveCaseEntries(c).map(rel)));
-  for (const e of entryScripts()) {
-    if (caseEntries.has(e)) continue;
-    const cl = closureOf(e, [e]);
-    if (cl) entries.set(e, cl);
-  }
+  const defs = changed.some(f => loaded.routeTableDeps.has(f)) ? definitionChanges(signaturesAt(base), headSig) : new Set<string>();
   const runtime = new Map<string, Set<string>>();
-  for (const r of shapes) {
-    const run = moduleRuns.get(r.name);
-    if (!run) continue;
-    const mods = segmentModules(fetchRun(run, { route: r.name }), r.name);
-    r.segments.forEach((s, i) => { const m = mods.get(`${String(i).padStart(2, '0')}-${s.id}`); if (m) runtime.set(s.key, m); });
+  const runRequests = shapes
+    .map(r => ({ name: r.name, run: moduleRuns.get(r.name) }))
+    .filter((x): x is { name: string; run: string } => !!x.run);
+  if (runRequests.length) {
+    const fetched = await fetchRunsParallel(runRequests.map(x => ({ run: x.run, route: x.name })));
+    for (const r of shapes) {
+      const run = moduleRuns.get(r.name);
+      if (!run) continue;
+      const seeds = fetched.get(runFetchKey(run, r.name)) ?? [];
+      const mods = segmentModules(seeds, r.name);
+      r.segments.forEach((s, i) => { const m = mods.get(`${String(i).padStart(2, '0')}-${s.id}`); if (m) runtime.set(s.key, m); });
+    }
   }
   return {
     ...analyze({
       changed,
       routes: shapes,
-      closures,
-      harness,
+      closures: loaded.closures,
+      harness: loaded.harness,
       definitionChanged: defs,
-      otherCases: [...closures.keys()].filter(k => !routeKeys.has(k)),
-      entries,
+      otherCases: [...loaded.closures.keys()].filter(k => !routeKeys.has(k)),
+      entries: loaded.entries,
       runtime,
-      serviceClosure,
+      serviceClosure: loaded.serviceClosure,
     }),
-    unreadable,
+    unreadable: loaded.unreadable,
   };
 }
 
@@ -465,6 +843,15 @@ export function pairRuns(base: readonly SeedRun[], head: readonly SeedRun[], exp
 
 export function compareRuns(baseRun: string, headRun: string, route?: string, expected?: readonly number[]) {
   return pairRuns(fetchRun(baseRun, { route }), fetchRun(headRun, { route }), expected);
+}
+
+export async function compareRunsAsync(baseRun: string, headRun: string, route?: string, expected?: readonly number[]) {
+  const fetched = await fetchRunsParallel([{ run: baseRun, route }, { run: headRun, route }]);
+  return pairRuns(
+    fetched.get(runFetchKey(baseRun, route)) ?? [],
+    fetched.get(runFetchKey(headRun, route)) ?? [],
+    expected,
+  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -677,11 +1064,111 @@ function buildConservativeRouteClosure(
   return out;
 }
 
-function dispatch(route: string, ref: string, seeds: string): string {
-  const r = spawnSync('bun', ['tools/hosted-route.ts', route, '--seeds', seeds, '--ref', ref, '--no-wait'], { cwd: ROOT, encoding: 'utf8', windowsHide: true });
-  const m = /hosted-route: run (\d+)/.exec(r.stdout);
-  if (!m) throw new Error(`dispatch ${route} on ${ref} failed: ${(r.stderr || r.stdout).trim().slice(-300)}`);
-  return m[1]!;
+// Approximate uncached hosted wall seconds per route so long poles enter GitHub's runner queue ahead of short routes.
+export const ROUTE_WALL_WEIGHT_SEC: Readonly<Record<string, number>> = {
+  'ironman-board-order': 710,
+  'ironman-plan-stages': 670,
+  'ironman-qp-free-early': 150,
+  'ironman-guide': 50,
+  'ironman-strict': 45,
+  'ironman-three-quest-opening': 45,
+  'ironman-sweep1-prefix': 35,
+  'ironman-ghost-fresh': 30,
+  'ironman-duke-start': 15,
+};
+
+export function orderRoutesLongestFirst(routeNames: readonly string[], segmentCounts?: ReadonlyMap<string, number>): string[] {
+  const weight = (r: string) => ROUTE_WALL_WEIGHT_SEC[r] ?? ((segmentCounts?.get(r) ?? 1) * 30);
+  return [...routeNames].sort((a, b) => weight(b) - weight(a) || a.localeCompare(b));
+}
+
+export function parseDispatchedRunId(stdout: string): string | undefined {
+  return /\/actions\/runs\/(\d+)/.exec(stdout)?.[1] ?? /hosted-route: run (\d+)/.exec(stdout)?.[1];
+}
+
+export type DispatchRequest = { route: string; ref: string; seeds: string };
+export type DispatchedRunRow = { id: number; display_title: string; head_branch?: string; created_at: string };
+
+const DISPATCH_POLL_MS = [1500, 1500, 2000, 3000, 3000, 4000, 5000, 5000, 5000, 5000, 5000, 5000] as const;
+
+// Launches all workflow_dispatch route runs in parallel (preserving longest-first launch order, bounded concurrency),
+// parses inline run IDs directly from `gh workflow run` output when available, and resolves any remaining run IDs
+// in a single batched `workflow_dispatch` list poll instead of sleeping serially per dispatch.
+export async function dispatchBatch(
+  items: readonly DispatchRequest[],
+  deps?: {
+    slug?: string;
+    concurrency?: number;
+    excludeIds?: ReadonlySet<string>;
+    now?: () => number;
+    sleep?: (ms: number) => Promise<unknown>;
+    runGh?: (args: string[]) => Promise<string>;
+    listRuns?: () => Promise<DispatchedRunRow[]>;
+  },
+): Promise<string[]> {
+  if (!items.length) return [];
+  const callGh = deps?.runGh ?? ghAsync;
+  const slug = deps?.slug ?? repo();
+  const now = deps?.now ?? (() => Date.now());
+  const sleep = deps?.sleep ?? ((ms: number) => Bun.sleep(ms));
+  const sinceMs = now() - 10_000;
+  const ids = new Array<string | undefined>(items.length);
+  const claimed = new Set<string>(deps?.excludeIds ?? []);
+  const concurrency = Math.max(1, Math.min(deps?.concurrency ?? 6, items.length));
+
+  let next = 0;
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      const item = items[i]!;
+      const out = await callGh([
+        'workflow', 'run', 'ci.yml', '--repo', slug, '--ref', item.ref,
+        '-f', `route_chain=${item.route}`, '-f', `bench_seeds=${item.seeds}`,
+      ]);
+      const parsed = parseDispatchedRunId(out);
+      if (parsed) {
+        ids[i] = parsed;
+        claimed.add(parsed);
+      }
+    }
+  }));
+
+  const unresolved = items.map((_, i) => i).filter(i => !ids[i]);
+  if (unresolved.length) {
+    const listRuns = deps?.listRuns ?? (async () =>
+      (JSON.parse(await callGh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&per_page=100`])) as {
+        workflow_runs: DispatchedRunRow[];
+      }).workflow_runs
+    );
+    const remaining = new Set(unresolved);
+    for (const delay of DISPATCH_POLL_MS) {
+      await sleep(delay);
+      const rows = (await listRuns())
+        .filter(r => Date.parse(r.created_at) >= sinceMs)
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
+      for (const i of [...remaining]) {
+        const item = items[i]!;
+        const wantTitle = routeRunTitle(item.route, item.seeds).trim();
+        const hit = rows.find(r =>
+          !claimed.has(String(r.id))
+          && r.display_title.trim() === wantTitle
+          && (!r.head_branch || r.head_branch === item.ref)
+        );
+        if (hit) {
+          const id = String(hit.id);
+          ids[i] = id;
+          claimed.add(id);
+          remaining.delete(i);
+        }
+      }
+      if (!remaining.size) break;
+    }
+    if (remaining.size) {
+      const missing = [...remaining].map(i => `${items[i]!.route}@${items[i]!.ref}`).join(', ');
+      throw new Error(`dispatchBatch: could not resolve run ID(s) for ${missing}`);
+    }
+  }
+  return ids as string[];
 }
 
 
@@ -703,7 +1190,7 @@ if (import.meta.main) {
     const [b, h] = argv;
     if (!b || !h) throw new Error('usage: --compare <base run> <head run>');
     const expected = seedsArg?.split(',').map(Number);
-    const pair = compareRuns(b, h, route, expected);
+    const pair = await compareRunsAsync(b, h, route, expected);
     const res = formatCompare(pair.rows, pair.missing);
     console.log(res.text);
     process.exit(res.failed || (res.outcome && !allow) ? 1 : 0);
@@ -714,17 +1201,21 @@ if (import.meta.main) {
   const routeNames = Object.keys(ROUTES);
   const expectedSegments = new Map(Object.values(ROUTES).map(r => [r.name, r.segments.length] as const));
   let moduleRuns = new Map<string, string>();
+  const closuresPromise = loadClosureData();
   if (modulesRun) {
-    for (const id of modulesRun.split(',')) {
-      const seen = new Set(fetchRun(id).map(r => r.route));
+    const ids = modulesRun.split(',');
+    const fetched = await fetchRunsParallel(ids.map(id => ({ run: id })));
+    for (const id of ids) {
+      const seen = new Set((fetched.get(runFetchKey(id)) ?? []).map(r => r.route));
       for (const n of routeNames) if (seen.has(n) && !moduleRuns.has(n)) moduleRuns.set(n, id);
     }
   } else if (!noRuntime) {
-    try { moduleRuns = findModuleRuns(base.replace(/^origin\//, ''), routeNames, 100, expectedSegments); }
+    try { moduleRuns = await findModuleRunsAsync(base.replace(/^origin\//, ''), routeNames, 100, expectedSegments); }
     catch (e) { console.error(`route-impact: no module records found (${String(e).slice(0, 160)}); the static closure is used`); }
   }
   for (const [r, id] of moduleRuns) console.error(`route-impact: ${r} uses the module records of run ${id}`);
-  const impact = await computeImpact(base, head, moduleRuns);
+  const loadedClosures = await closuresPromise;
+  const impact = await computeImpact(base, head, moduleRuns, loadedClosures);
   if (json) console.log(JSON.stringify(impact, null, 1));
   else console.log(formatImpact(impact));
   if (impact.unreadable?.length && (!allowUnreadable || run)) {
@@ -739,7 +1230,10 @@ if (import.meta.main) {
   const upstream = spawnSync('git', ['rev-parse', '@{u}'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
   if (!upstream || upstream !== headSha) throw new Error(`push ${branch} first: the hosted runs check out the pushed branch`);
   const baseBranch = (baseArg ?? 'master').replace(/^origin\//, '');
-  const routes = impact.routes.filter(r => r.first !== null && (!route || r.name === route)).map(r => r.name);
+  const routes = orderRoutesLongestFirst(
+    impact.routes.filter(r => r.first !== null && (!route || r.name === route)).map(r => r.name),
+    expectedSegments,
+  );
   if (!routes.length) { console.log('no affected route to run'); process.exit(0); }
   git(['fetch', '-q', 'origin', baseBranch]);
   const baseSha = git(['rev-parse', `origin/${baseBranch}`]).trim();
@@ -748,7 +1242,7 @@ if (import.meta.main) {
 
   // Fetch recent workflow_dispatch runs once across ALL branches for content-addressed reuse on both base and head.
   const slug = repo();
-  const recentRuns = (JSON.parse(gh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&per_page=100`])) as { workflow_runs: RunInfo[] }).workflow_runs;
+  const recentRuns = (JSON.parse(await ghAsync(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&per_page=100`])) as { workflow_runs: RunInfo[] }).workflow_runs;
   const jobsCache = new Map<number, string[]>();
   const artifactsCache = new Map<number, ArtifactInfo[]>();
   const jobsOf = (id: number) => {
@@ -767,21 +1261,8 @@ if (import.meta.main) {
     }
     return v;
   };
-  const [{ resolveCaseEntries, benchHarnessFiles, entryClosureFiles, sdkAndPatchesFiles }, { releaseFiles }, { benchCases }] = await Promise.all([
-    import('../scripts/measure/bench-exec'),
-    import('../packages/core/src/worker-release'),
-    import('../scripts/measure/aio-bench-cases'),
-  ]);
-  const rel = (p: string) => posix.normalize(p.replace(/\\/g, '/').replace(ROOT.replace(/\\/g, '/') + '/', ''));
-  const memo = new Map();
-  const closures = new Map<string, Set<string>>();
-  for (const c of benchCases()) closures.set(c.key, new Set(releaseFiles(resolveCaseEntries(c), ROOT, memo).map(rel)));
-  const harnessList = benchHarnessFiles().map(rel);
-  const headSdkPatchList = sdkAndPatchesFiles().map(rel);
   const baseSdkPatchList = gitSdkPatchFilesAt(baseSha, ROOT);
-  const harnessSet = new Set([...harnessList, ...headSdkPatchList, ...baseSdkPatchList]);
-  const routeTableDeps = new Set(releaseFiles(['scripts/measure/route-cases.ts'], ROOT, memo).map(rel));
-  const serviceClosure = new Set(entryClosureFiles(['packages/core/src/route-service.ts', 'packages/core/src/route-worker.ts']).map(rel));
+  const harnessSet = new Set([...loadedClosures.harnessFiles, ...loadedClosures.sdkPatchFiles, ...baseSdkPatchList]);
   const baseSigMap = signaturesAt(baseSha);
   const headSigMap = routeSignatures(ROUTES as never, segmentKey as never);
 
@@ -791,16 +1272,18 @@ if (import.meta.main) {
     const segKeys = isHead
       ? r.segments.map((_, i) => segmentKey(r, i))
       : Object.keys(sigMap).filter(k => k.startsWith(prefix)).sort();
-    const conservativeClosure = buildConservativeRouteClosure(segKeys, closures, harnessSet, routeTableDeps, serviceClosure);
+    const conservativeClosure = buildConservativeRouteClosure(
+      segKeys, loadedClosures.closures, harnessSet, loadedClosures.routeTableDeps, loadedClosures.serviceClosure,
+    );
     const segmentSignatures = segKeys.map(k => ({ key: k, signature: sigMap[k] ?? '' }));
-    const targetSdkPatches = isHead ? headSdkPatchList : baseSdkPatchList;
+    const targetSdkPatches = isHead ? loadedClosures.sdkPatchFiles : baseSdkPatchList;
     return pickContentAddressedRun({
       runs: recentRuns,
       route: routeName,
       seeds,
       targetSha,
       segmentSignatures,
-      harnessFiles: harnessList,
+      harnessFiles: loadedClosures.harnessFiles,
       sdkPatchFiles: targetSdkPatches,
       conservativeClosure,
       allowCodeZeroDiff: isHead,
@@ -821,26 +1304,52 @@ if (import.meta.main) {
     });
   };
 
-  const pairs = routes.map(r => {
-    const baseMatch = findReusable(r, baseSha, baseSigMap, false);
-    const headMatch = findReusable(r, headSha, headSigMap, true);
-    return {
-      route: r,
-      baseMatch,
-      headMatch,
-      base: baseMatch?.id ?? dispatch(r, baseBranch, seeds),
-      head: headMatch?.id ?? dispatch(r, branch, seeds),
-    };
+  // Resolve reusable runs for every affected route (longest-first), then batch-dispatch all misses in parallel.
+  const planned = routes.map(r => ({
+    route: r,
+    baseMatch: findReusable(r, baseSha, baseSigMap, false),
+    headMatch: findReusable(r, headSha, headSigMap, true),
+  }));
+  const dispatches: { idx: number; side: 'base' | 'head'; req: DispatchRequest }[] = [];
+  planned.forEach((p, idx) => {
+    if (!p.baseMatch) dispatches.push({ idx, side: 'base', req: { route: p.route, ref: baseBranch, seeds } });
+    if (!p.headMatch) dispatches.push({ idx, side: 'head', req: { route: p.route, ref: branch, seeds } });
   });
+  const preExistingRunIds = new Set(recentRuns.map(r => String(r.id)));
+  const dispatchedIds = await dispatchBatch(dispatches.map(d => d.req), { slug, excludeIds: preExistingRunIds });
+  const dispatchedBase = new Map<number, string>();
+  const dispatchedHead = new Map<number, string>();
+  dispatches.forEach((d, k) => {
+    if (d.side === 'base') dispatchedBase.set(d.idx, dispatchedIds[k]!);
+    else dispatchedHead.set(d.idx, dispatchedIds[k]!);
+  });
+
+  const pairs = planned.map((p, idx) => ({
+    route: p.route,
+    baseMatch: p.baseMatch,
+    headMatch: p.headMatch,
+    base: p.baseMatch?.id ?? dispatchedBase.get(idx)!,
+    head: p.headMatch?.id ?? dispatchedHead.get(idx)!,
+  }));
   for (const p of pairs) {
     const bTag = p.baseMatch ? `, reused ${p.baseMatch.mode} ${p.baseMatch.sha.slice(0, 10)}${p.baseMatch.branch ? ` on ${p.baseMatch.branch}` : ''}` : '';
     const hTag = p.headMatch ? `, reused ${p.headMatch.mode} ${p.headMatch.sha.slice(0, 10)}` : '';
     console.log(`route-impact: ${p.route} base run ${p.base} (${baseBranch} ${baseSha.slice(0, 10)}${bTag}), head run ${p.head} (${branch}${hTag})`);
   }
-  await waitForRuns(pairs.flatMap(p => [p.base, p.head]), ghRunWaits(repo(), gh));
+  await waitForRuns(pairs.flatMap(p => [p.base, p.head]), ghRunWaits(slug, gh));
+  // Download all base & head seed artifacts across all affected routes in parallel before comparing.
+  const allFetched = await fetchRunsParallel(
+    pairs.flatMap(p => [{ run: p.base, route: p.route }, { run: p.head, route: p.route }]),
+    { slug },
+  );
+  const expectedSeedNos = seeds.split(',').map(Number);
   let bad = false;
   for (const p of pairs) {
-    const pair = compareRuns(p.base, p.head, p.route, seeds.split(',').map(Number));
+    const pair = pairRuns(
+      allFetched.get(runFetchKey(p.base, p.route)) ?? [],
+      allFetched.get(runFetchKey(p.head, p.route)) ?? [],
+      expectedSeedNos,
+    );
     const res = formatCompare(pair.rows, pair.missing);
     console.log(res.text);
     bad ||= res.failed || (res.outcome && !allow);

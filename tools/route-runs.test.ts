@@ -1,9 +1,12 @@
 import { expect, test } from 'bun:test';
 import type { PracticeSave } from '../packages/core/src/player-save';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { diffSaves, downloadArtifactAtomic, formatDiff, outcomeChanged, parseArtifactName, readSeedDir } from './route-runs';
+import {
+  diffSaves, downloadArtifactAtomic, fetchRunAsync, fetchRunsParallel, formatDiff, outcomeChanged,
+  parseArtifactName, readCachedRun, readSeedDir, runFetchKey,
+} from './route-runs';
 
 test('a seed directory gives one segment for each name, and the bench output of a segment is no segment', () => {
   const dir = mkdtempSync(join(tmpdir(), 'route-runs-seed-'));
@@ -75,4 +78,56 @@ test('downloadArtifactAtomic leaves no poisoned destination directory on failure
     expect(existsSync(dest)).toBe(true);
     expect(readFileSync(join(dest, 'report.json'), 'utf8')).toBe('{"ok":true}');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('fetchRunAsync downloads seeds in parallel, indexes immutable artifacts.json, and serves warm reads with 0 gh calls', async () => {
+  const runsDir = mkdtempSync(join(tmpdir(), 'route-runs-async-'));
+  try {
+    const sha = 'b'.repeat(40);
+    const arts = [7, 8, 9].map(s => ({ name: `route-chain-strict-s${s}-${sha}`, expired: false }));
+    let inFlight = 0, maxInFlight = 0, ghCalls = 0;
+    const runGh = async (args: string[]): Promise<string> => {
+      ghCalls++;
+      if (args[0] === 'api') return JSON.stringify({ artifacts: arts });
+      if (args[0] === 'run' && args[1] === 'download') {
+        const name = args[args.indexOf('--name') + 1]!;
+        const dir = args[args.indexOf('--dir') + 1]!;
+        const seed = parseArtifactName(name)!.seed;
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await Bun.sleep(25);
+        inFlight--;
+        const seedDir = join(dir, `seed-${seed}`);
+        mkdirSync(seedDir, { recursive: true });
+        writeFileSync(join(seedDir, 'report.json'), JSON.stringify({ ok: true, ticks: 100 + seed, rows: [{ i: 0, id: 'start' }] }));
+        writeFileSync(join(seedDir, '00-start.log'), 'RESULT ok\n');
+        return '';
+      }
+      throw new Error(`unexpected gh args: ${args.join(' ')}`);
+    };
+
+    const first = await fetchRunAsync('99001', { route: 'strict', runsDir, slug: 'o/r', runGh, concurrency: 3 });
+    expect(first.map(s => s.seed)).toEqual([7, 8, 9]);
+    expect(maxInFlight).toBeGreaterThanOrEqual(2);
+    expect(ghCalls).toBe(4); // 1 api list + 3 parallel downloads
+
+    // Warm read uses artifacts.json on disk with 0 gh calls.
+    const callsBefore = ghCalls;
+    const cached = readCachedRun('99001', { route: 'strict', runsDir });
+    expect(cached?.map(s => s.ticks)).toEqual([107, 108, 109]);
+    const second = await fetchRunAsync('99001', { route: 'strict', runsDir, slug: 'o/r', runGh });
+    expect(second.map(s => s.ticks)).toEqual([107, 108, 109]);
+    expect(ghCalls).toBe(callsBefore);
+
+    // Deleting a seed's report.json invalidates readCachedRun cleanly (fail-closed).
+    rmSync(join(runsDir, '99001', arts[1]!.name, 'seed-8', 'report.json'));
+    expect(readCachedRun('99001', { route: 'strict', runsDir })).toBeNull();
+
+    // fetchRunsParallel deduplicates identical (run, route) requests.
+    const parallelMap = await fetchRunsParallel(
+      [{ run: '99002', route: 'strict' }, { run: '99002', route: 'strict' }],
+      { runsDir, slug: 'o/r', runGh },
+    );
+    expect(parallelMap.get(runFetchKey('99002', 'strict'))?.length).toBe(3);
+  } finally { rmSync(runsDir, { recursive: true, force: true }); }
 });
