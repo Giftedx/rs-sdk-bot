@@ -88,8 +88,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     waterfall: { steps: [strictSweep('waterfall', 'Waterfall Quest')], evidence: 'route ironman-board-order 03-waterfall' },
     'fight-arena': { steps: [strictSweep('arena', 'Fight Arena')], evidence: 'route ironman-board-order 04-fight-arena' },
     'knight-coins': {
-        steps: [{ text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=1500 TICKS=2000"' }],
-        evidence: 'route ironman-plan-stages knight-coins: the knight worker stops after 1,500 picked coins (TARGET_COINS) with safe HP-floor retry',
+        steps: [{ text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=2000 TICKS=2000"' }],
+        evidence: 'route ironman-plan-stages knight-coins: the knight worker stops after 2,000 picked coins (TARGET_COINS) with safe HP-floor retry',
         checkSaves: (_before, after) => {
             const coins = savedCoins(after);
             if (coins < MM_COINS) throw Error(`knight-coins ended with ${coins} coins, not ${MM_COINS}`);
