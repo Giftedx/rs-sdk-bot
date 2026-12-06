@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { legCache, type LegCache } from '../src/leg-cache';
 import { loadPathfinding } from '../src/pathcache';
 import { doorBlock, getKnownDoorFacts, loadTransports, rsPathLength, type PathLength, type Tile } from '../src/world';
-import { canTravelDirect, DIRECT_COLLISION_MASKS, fillCollisionBox, resolveDirectCollisionGrid } from '../src/world/wasm-grid';
+import { canTravelDirect, DIRECT_COLLISION_MASKS, fillCollisionBox, resolveDirectCollisionGrid } from '../src/wasm-grid';
 
 // Two path measures with empty leg stores: one measures with its flood (pathfinding.ts floodLength), one with
 // findLongPath only (ROUTE_FLOOD=0 while it measures).

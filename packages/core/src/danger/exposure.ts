@@ -22,7 +22,7 @@ import { allFoodIds, foodTotalHeal, objIdByDebugName } from '../sustain';
 import type { Account, HarmSpawn, Tile } from '../world-types';
 import { CAGED, accountCombatLevel, inWilderness } from './catalog';
 import { activeDanger, pack, PackedTileSet, withDanger, type FloorGrid } from './tiles';
-import { canTravelDirect, resolveDirectCollisionGrid } from '../world/wasm-grid';
+import { canTravelDirect, resolveDirectCollisionGrid } from '../wasm-grid';
 
 // One spawn of an NPC that attacks a player first and can damage it.
 // `r`: the square round the spawn in which it can hunt the player: wanderrange (where it stands) + huntrange (how far

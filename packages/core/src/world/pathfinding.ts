@@ -9,7 +9,7 @@ import { blockedDoorsNear, doorBlock, doorBlocks, getKnownDoorFacts } from './fi
 import { npcBlockTiles, withNpcBlocks } from './npc-blocks';
 import { HINT_MOD, NO_CHANGES, WAYPOINT_LIMIT, changeBuilder, legKey, tileTable, windowKey, withHint, type ChangeTable } from './leg-key';
 import { cheb, tileKey, worldRepoRoot, type DoorBlock, type PathLength, type Tile } from './model';
-import { canTravelDirect, DIRECT_COLLISION_MASKS, resolveDirectCollisionGrid } from './wasm-grid';
+import { canTravelDirect, DIRECT_COLLISION_MASKS, resolveDirectCollisionGrid } from '../wasm-grid';
 import { unwrapGuarded } from '../worker-execution';
 
 let rsPath: { findLongPath: Function; getDoorAt: Function } | null = null;
