@@ -10,6 +10,9 @@ const { canMove } = await import(resolve(engineSrc, 'engine/routefinder/Collisio
 const { CoordGrid } = await import(resolve(engineSrc, 'engine/CoordGrid.ts'));
 const { default: Linkable } = await import(resolve(engineSrc, 'datastruct/Linkable.ts'));
 const { default: LinkList } = await import(resolve(engineSrc, 'datastruct/LinkList.ts'));
+const { default: DoublyLinkable } = await import(resolve(engineSrc, 'datastruct/DoublyLinkable.ts'));
+const { default: DoublyLinkList } = await import(resolve(engineSrc, 'datastruct/DoublyLinkList.ts'));
+const { default: ZoneGrid } = await import(resolve(engineSrc, 'engine/zone/ZoneGrid.ts'));
 
 function referenceCanTravel(
     flags: InstanceType<typeof CollisionEngine>,
@@ -355,6 +358,105 @@ describe('LinkList.isEmpty & validateDistanceWalked oracle', () => {
                     }
                 }
             }
+        }
+    });
+});
+
+describe('LinkList.all, DoublyLinkList.all & ZoneGrid oracle', () => {
+    class TaggedNode extends Linkable {
+        constructor(readonly id: number) {
+            super();
+        }
+    }
+
+    class TaggedDoublyNode extends DoublyLinkable {
+        constructor(readonly id: number) {
+            super();
+        }
+    }
+
+    test('LinkList.all matches generator semantics on empty, forward, reverse, unlink-current, nested iteration, and early break', () => {
+        const list = new LinkList();
+        expect([...list.all()]).toEqual([]);
+        expect([...list.all(true)]).toEqual([]);
+        expect(list.cursor).toBeNull();
+
+        const nodes = [1, 2, 3, 4].map(id => new TaggedNode(id));
+        for (const n of nodes) list.addTail(n);
+
+        expect(([...list.all()] as TaggedNode[]).map(n => n.id)).toEqual([1, 2, 3, 4]);
+        expect(([...list.all(true)] as TaggedNode[]).map(n => n.id)).toEqual([4, 3, 2, 1]);
+
+        // Nested iteration preserves outer cursor, and early break leaves subsequent iteration intact.
+        const pairs: string[] = [];
+        for (const outer of list.all() as IterableIterator<TaggedNode>) {
+            for (const inner of list.all(true) as IterableIterator<TaggedNode>) {
+                pairs.push(`${outer.id}:${inner.id}`);
+                if (inner.id === 3) break;
+            }
+        }
+        expect(pairs).toEqual(['1:4', '1:3', '2:4', '2:3', '3:4', '3:3', '4:4', '4:3']);
+        expect(([...list.all()] as TaggedNode[]).map(n => n.id)).toEqual([1, 2, 3, 4]);
+
+        // Mid-iteration unlink of current node does not skip next node.
+        const seenForward: number[] = [];
+        for (const n of list.all() as IterableIterator<TaggedNode>) {
+            seenForward.push(n.id);
+            if (n.id === 2 || n.id === 4) n.unlink();
+        }
+        expect(seenForward).toEqual([1, 2, 3, 4]);
+        expect(([...list.all()] as TaggedNode[]).map(n => n.id)).toEqual([1, 3]);
+
+        // Mid-iteration unlink during reverse iteration.
+        const seenReverse: number[] = [];
+        for (const n of list.all(true) as IterableIterator<TaggedNode>) {
+            seenReverse.push(n.id);
+            if (n.id === 3) n.unlink();
+        }
+        expect(seenReverse).toEqual([3, 1]);
+        expect(([...list.all()] as TaggedNode[]).map(n => n.id)).toEqual([1]);
+    });
+
+    test('DoublyLinkList.isEmpty and DoublyLinkList.all handle forward, reverse, unlink2, and nesting', () => {
+        const list = new DoublyLinkList();
+        expect(list.isEmpty()).toBe(true);
+        expect([...list.all()]).toEqual([]);
+        expect(list.cursor).toBeNull();
+
+        const nodes = [10, 20, 30].map(id => new TaggedDoublyNode(id));
+        for (const n of nodes) list.addTail(n);
+        expect(list.isEmpty()).toBe(false);
+        expect(([...list.all()] as TaggedDoublyNode[]).map(n => n.id)).toEqual([10, 20, 30]);
+        expect(([...list.all(true)] as TaggedDoublyNode[]).map(n => n.id)).toEqual([30, 20, 10]);
+
+        const nested: string[] = [];
+        for (const outer of list.all(true) as IterableIterator<TaggedDoublyNode>) {
+            if (outer.id === 20) outer.unlink2();
+            for (const inner of list.all() as IterableIterator<TaggedDoublyNode>) {
+                nested.push(`${outer.id}:${inner.id}`);
+            }
+        }
+        expect(nested).toEqual(['30:10', '30:20', '30:30', '20:10', '20:30', '10:10', '10:30']);
+        expect(([...list.all()] as TaggedDoublyNode[]).map(n => n.id)).toEqual([10, 30]);
+
+        list.removeHead();
+        list.removeHead();
+        expect(list.isEmpty()).toBe(true);
+    });
+
+    test('ZoneGrid flag/unflag/isFlagged across bit 0, bit 31 sign bit, word boundary 31->32, and radius', () => {
+        const grid = new ZoneGrid();
+        expect(grid.isFlagged(400, 400, 2)).toBe(false);
+
+        // Bit 0 of word (y=320) & bit 31 sign bit (y=351) & next word bit 0 (y=352)
+        for (const z of [320, 351, 352]) {
+            grid.flag(400, z);
+            expect(grid.isFlagged(400, z, 0)).toBe(true);
+            expect(grid.isFlagged(401, z + 1, 1)).toBe(true);
+            expect(grid.isFlagged(402, z, 1)).toBe(false);
+            grid.unflag(400, z);
+            expect(grid.isFlagged(400, z, 0)).toBe(false);
+            expect(grid.isFlagged(401, z + 1, 2)).toBe(false);
         }
     });
 });
