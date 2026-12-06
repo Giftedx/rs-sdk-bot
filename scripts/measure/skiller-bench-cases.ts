@@ -1225,6 +1225,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /"ticks":(\d+)/, pass: (s: string) => ok(s) && /adamant-axe \{"ticks":\d+,"axe":1,/.test(s),
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Mining: 84, Smithing: 71, Magic: 66, Attack: 70, Defence: 50, Hitpoints: 60, Agility: 50 },
         equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 1271, count: 1 }, { id: 2347, count: 1 }, { id: 561, count: 5 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] } },
+    // The strict zoo iron route (scripts/route/zoo-iron.ts, planner row mine-zoo-iron) from the Ardougne south bank: the
+    // bronze starter pickaxe, the knife and a bronze axe from the bank, one log cut beside the rocks, then knife-reset
+    // mining with the ore dropped. Mining 64 to 66 keeps the case short.
+    { key: 'extra:zoo-iron-route-66', script: 'scripts/route/zoo-iron.ts', preset: 'fresh_lumbridge', scriptArgs: ['66'], timeoutMs: 600_000,
+      output: /"ticks":(\d+)/, pass: (s: string) => ok(s) && /zoo-iron \{"ok":true,"mining":66,/.test(s),
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Mining: 64, Hitpoints: 10 }, bank: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1351, count: 1 }] } },
     // The same zoo loop without Superheat (no nature runes: other farms empty the rune shops, and a strict nature talisman
     // is a 1-in-1,024 surface drop): the ore walked to the Ardougne south bank, for a furnace smelt later.
     { key: 'extra:zoo-iron-ore-long', script: 'scripts/measure/zoo-superheat-bank.ts', preset: 'fresh_lumbridge', scriptArgs: ['10', 'ore'],

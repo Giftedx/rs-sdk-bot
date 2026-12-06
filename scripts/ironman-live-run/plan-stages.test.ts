@@ -22,8 +22,8 @@ describe('the optimized-order stage plan', () => {
         expect(order.length).toBe(70);
         expect(rows()).toEqual([START_ROW, ...order]);
         expect(planStages()[0]!.id).toBe('plan-00-start');
-        expect(planStages()[1]!.id).toBe('plan-01-cooks-assistant');
-        expect(planStages()[2]!.id).toBe('plan-02-restless-ghost');
+        expect(planStages()[1]!.id).toBe('plan-01-fletch-10-unlock');
+        expect(planStages()[2]!.id).toBe('plan-02-dorics-quest');
         expect(new Set(planStages().map(s => s.id)).size).toBe(planStages().length);
         // Every planner activity has a row entry, and no entry names a row the planner does not have.
         const ids = new Set(loadIronmanActivities().map(a => a.id));
@@ -95,7 +95,7 @@ describe('the optimized-order stage plan', () => {
         expect(gaps.length).toBeGreaterThan(0);
         const first = planStages().findIndex(s => s.id === gaps[0]!.stage);
         expect(IRONMAN_PLAN_STAGES.segments.map(s => s.id)).toEqual(rows().slice(0, first));
-        expect(IRONMAN_PLAN_STAGES.segments[1]!.args).toEqual(['--script', PLAN_ROW_SCRIPT, '--row', 'cooks-assistant']);
+        expect(IRONMAN_PLAN_STAGES.segments[1]!.args).toEqual(['--script', PLAN_ROW_SCRIPT, '--row', 'fletch-10-unlock']);
     });
 
     test('--plan picks the stage table; run-module finds a plan stage by its --row arguments', () => {
@@ -105,7 +105,7 @@ describe('the optimized-order stage plan', () => {
         expect(stageTable('guide')).toBe(STAGES);
         const tables = [STAGES, planStages()];
         const argv = ['--script', PLAN_ROW_SCRIPT, '--account', 'A', '--row', 'restless-ghost'];
-        expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, argv, tables)?.id).toBe('plan-02-restless-ghost');
+        expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, argv, tables)?.id).toBe('plan-07-restless-ghost');
         expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, ['--row', 'nope'], tables)).toBeUndefined();
         expect(stageForScript(ROOT, 'scripts/ironman-live-run/loop-c-live.ts', { LOOP_C_PART: '2' }, [], tables)?.id).toBe('loop-c2');
         expect(stageForScript(ROOT, 'scripts/ironman-live-run/loop-d-live.ts', {}, [], tables)?.id).toBe('loop-d');
@@ -116,11 +116,15 @@ describe('planner row receipts', () => {
     const state = (o: Partial<StageState>): StageState => ({ qp: 0, completedQuests: 0, skills: {}, source: 'STAGE_STATE', ...o });
 
     test('a quest row passes only with its quests complete in the state', () => {
-        // Cook's Assistant comes first, so the plan holds 2 quest points after The Restless Ghost.
-        const ghost = planStages().find(s => s.id === 'plan-02-restless-ghost')!;
-        expect(evaluateStage(ghost, state({ qp: 2 })).missing).toEqual(['quest The Restless Ghost not complete']);
-        expect(evaluateStage(ghost, state({ qp: 2, quests: ['The Restless Ghost'] })).pass).toBe(true);
-        expect(evaluateStage(ghost, state({ qp: 1, quests: ['The Restless Ghost'] })).missing).toEqual(['qp 1 < 2']);
+        // Doric's Quest and Plague City come first, so the plan holds 3 quest points after The Restless Ghost.
+        const ghost = planStages().find(s => s.id === 'plan-07-restless-ghost')!;
+        // mine-zoo-iron comes before it too, so the state also holds Mining 99.
+        expect(ghost.outputs.qpAtLeast).toBe(3);
+        expect(ghost.outputs.skillsAt99).toEqual(['Mining']);
+        const skills = { Mining: XP_99 };
+        expect(evaluateStage(ghost, state({ qp: 3, skills })).missing).toEqual(['quest The Restless Ghost not complete']);
+        expect(evaluateStage(ghost, state({ qp: 3, skills, quests: ['The Restless Ghost'] })).pass).toBe(true);
+        expect(evaluateStage(ghost, state({ qp: 2, skills, quests: ['The Restless Ghost'] })).missing).toEqual(['qp 2 < 3']);
     });
 
     test('a level row checks this server\'s XP curve; an item row checks the items held', () => {

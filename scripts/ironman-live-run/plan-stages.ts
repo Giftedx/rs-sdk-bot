@@ -261,7 +261,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:rune-pickaxe-nurmof',
     },
     'mine-zoo-iron': {
-        steps: [], evidence: 'planner: 0 ticks, since smith-iron-furnace gives Mining 99; the stage only checks Mining 99',
+        steps: [{ text: 'scripts/route/zoo-iron.ts 99', trains: { skill: 'Mining', level: 99 } }],
+        evidence: 'extra:mining-zoo-knife-99 (rune) and extra:mining-zoo-knife-bronze (hosted run 47657537329): the knife reset makes the bronze starter as fast',
     },
     'fire-talisman': { gap: 'only practice seeds with a dragon mace at the dark wizards; no hosted strict run' },
     'rc-fire-yanille': { gap: 'Distentor essence and the fire altar are measured apart (two hosted runs); no worker loop to Runecraft 99' },
