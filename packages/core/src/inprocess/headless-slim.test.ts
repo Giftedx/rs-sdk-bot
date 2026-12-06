@@ -434,6 +434,7 @@ test('adversarial: connected-component ReachProbe reuse matches fresh uncached B
     ];
 
     let prevGen = -1;
+    const snapshots: Array<{ sx: number; sz: number; grid: boolean[] }> = [];
     for (const [sx, sz, expectReuse] of startPoints) {
         pos.routeX[0] = sx;
         pos.routeZ[0] = sz;
@@ -442,11 +443,20 @@ test('adversarial: connected-component ReachProbe reuse matches fresh uncached B
             expect((cached as any).generation).toBe(prevGen);
         }
         prevGen = (cached as any).generation;
-
-        const fresh = new ReachProbe({ collision: [map], minusedlevel: 0, localPlayer: { routeX: new Int32Array([sx]), routeZ: new Int32Array([sz]) } });
+        const grid: boolean[] = [];
         for (let tx = 10; tx <= 40; tx += 2) {
             for (let tz = 10; tz <= 40; tz += 2) {
-                expect(cached.canReachTile(tx, tz)).toBe(fresh.canReachTile(tx, tz));
+                grid.push(cached.canReachTile(tx, tz));
+            }
+        }
+        snapshots.push({ sx, sz, grid });
+    }
+    for (const { sx, sz, grid } of snapshots) {
+        const fresh = new ReachProbe({ collision: [map], minusedlevel: 0, localPlayer: { routeX: new Int32Array([sx]), routeZ: new Int32Array([sz]) } });
+        let idx = 0;
+        for (let tx = 10; tx <= 40; tx += 2) {
+            for (let tz = 10; tz <= 40; tz += 2) {
+                expect(grid[idx++]).toBe(fresh.canReachTile(tx, tz));
             }
         }
     }
