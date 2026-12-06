@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { analyze, compareSeeds, definitionChanges, formatCompare, pairRuns, pickBaseRun, routeRunTitle, segmentSignature } from './route-impact';
+import { analyze, behindRefusal, compareSeeds, definitionChanges, formatCompare, pairRuns, pickBaseRun, routeRunTitle, segmentSignature } from './route-impact';
 import type { SeedRun } from './route-runs';
 
 const routes = [
@@ -141,4 +141,9 @@ test('ci.yml route run titles name the bench_ref, as routeRunTitle expects', () 
   const runName = /^run-name: (.*)$/m.exec(yml)?.[1] ?? '';
   expect(runName).toContain("format('CI route={0} seeds={1} args={2} ref={3}', inputs.route_chain, inputs.bench_seeds, inputs.route_args, inputs.bench_ref)");
   expect(routeRunTitle('strict', '7,8,9')).toBe('CI route=strict seeds=7,8,9 args= ref=');
+});
+
+test('--run refuses a branch that lacks base commits: their changes would read as the branch change', () => {
+  expect(behindRefusal(0, 'claude/x', 'master')).toBeNull();
+  expect(behindRefusal(4, 'claude/x', 'master')).toBe('rebase claude/x onto origin/master first: it lacks 4 commit(s) of master, whose changes would show as its own');
 });

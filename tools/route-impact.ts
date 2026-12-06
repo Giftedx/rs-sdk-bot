@@ -365,6 +365,12 @@ export function pickBaseRun(runs: readonly RunInfo[], jobsOf: (id: number) => st
   return undefined;
 }
 
+// The head runs the branch and the base runs the base tip, so a branch without some base commits shows their changes
+// as its own (a master logout change read as a PR's tick change in all 9 routes).
+export function behindRefusal(behind: number, branch: string, base: string): string | null {
+  return behind > 0 ? `rebase ${branch} onto origin/${base} first: it lacks ${behind} commit(s) of ${base}, whose changes would show as its own` : null;
+}
+
 function findBaseRun(route: string, branch: string, sha: string, seeds: string): string | undefined {
   const slug = repo();
   const runs = (JSON.parse(gh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&head_sha=${sha}&per_page=50`])) as { workflow_runs: RunInfo[] }).workflow_runs;
@@ -430,6 +436,8 @@ if (import.meta.main) {
   if (!routes.length) { console.log('no affected route to run'); process.exit(0); }
   git(['fetch', '-q', 'origin', baseBranch]);
   const baseSha = git(['rev-parse', `origin/${baseBranch}`]).trim();
+  const refusal = behindRefusal(Number(git(['rev-list', '--count', `HEAD..${baseSha}`]).trim()), branch, baseBranch);
+  if (refusal) throw new Error(refusal);
   const pairs = routes.map(r => {
     const reused = findBaseRun(r, baseBranch, baseSha, seeds);
     return { route: r, reused: !!reused, base: reused ?? dispatch(r, baseBranch, seeds), head: dispatch(r, branch, seeds) };
