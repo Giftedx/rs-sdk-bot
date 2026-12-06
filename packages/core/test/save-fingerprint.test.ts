@@ -35,4 +35,23 @@ describe('save fingerprint', () => {
         expect(saveClock(moved).playtime).toBe(873);
         expect(fp(moved)).toBe(fp(raw));
     });
+    test('last_logout (varp 134) is excluded outside Castle Wars and kept inside Castle Wars', () => {
+        const a = parsePracticeSave(createSaveData({ ...base, varps: { 134: 100, 101: 5 } }));
+        const b = parsePracticeSave(createSaveData({ ...base, varps: { 134: 524, 101: 5 } }));
+        expect(saveFingerprint(a, 10000)).toBe(saveFingerprint(b, 10000));
+
+        // Adversarial: non-134 varp changes (quest points, special attack energy) must miss.
+        const diffQuest = parsePracticeSave(createSaveData({ ...base, varps: { 134: 100, 101: 6 } }));
+        const diffSpec = parsePracticeSave(createSaveData({ ...base, varps: { 134: 100, 101: 5, 300: 500 } }));
+        expect(saveFingerprint(diffQuest, 10000)).not.toBe(saveFingerprint(a, 10000));
+        expect(saveFingerprint(diffSpec, 10000)).not.toBe(saveFingerprint(a, 10000));
+
+        // Adversarial: inside Castle Wars game surface and underground zones, varp 134 affects login and must miss.
+        for (const position of [{ x: 2400, z: 3100, level: 0 }, { x: 2400, z: 9500, level: 0 }]) {
+            const cwA = parsePracticeSave(createSaveData({ ...base, position, varps: { 134: 100 } }));
+            const cwB = parsePracticeSave(createSaveData({ ...base, position, varps: { 134: 524 } }));
+            expect(saveFingerprint(cwA, 10000)).not.toBe(saveFingerprint(cwB, 10000));
+        }
+    });
 });
+
