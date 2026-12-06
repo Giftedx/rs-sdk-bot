@@ -1530,7 +1530,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Mining: 99, Smithing: 92, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82, Agility: 75 },
         bank: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 100 }],
       },
-      pass: s => ok(s) && /"smithingLevel":99,"ironBarsBanked":119,/.test(s),
+      pass: s => ok(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":119,/.test(s),
     },
     // Strict rune-axe worker from bank-staged bronze pickaxe + knife + log (pre-rune-pickaxe route order).
     {

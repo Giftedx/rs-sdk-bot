@@ -265,7 +265,8 @@ export async function makeArrowsOwn(
         ? nearestBank
         : VARROCK_WEST_BANK;
     await openTargetBank(inspectBank);
-    const bankCount = (id: number) => (s.sdk.getState()?.bank?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const bankItemsSnap = () => s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
+    const bankCount = (id: number) => bankItemsSnap().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
     const total = (id: number) => held(id) + bankCount(id);
     const initialArrows = total(IRON_ARROW);
     const plan = planArrowsOwn({
@@ -493,16 +494,20 @@ export async function makeArrowsOwn(
     await walkWeaveTo(DRAYNOR_BANK);
     await burstAssemble();
     await openTargetBank(DRAYNOR_BANK);
+    const genBeforeDep = s.bankObservation?.()?.generation ?? 0;
     // Deposit pack clutter while banking iron arrows cleanly so STAGE_STATE sees >= targetArrows.
     if (hasDirectChannel(s)) {
         const toDep = [...new Set(inv().map(i => i.id))];
-        if (toDep.length) await depositItemsBatchFast(s, toDep.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 8 });
+        if (toDep.length) {
+            await depositItemsBatchFast(s, toDep.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 8 });
+            await waitUntil(s, () => over() || (s.bankObservation?.()?.generation ?? 0) > genBeforeDep, { timeoutTicks: 4 });
+        }
     } else {
         await depositPack(s);
     }
+    const finalArrows = held(IRON_ARROW) + bankCount(IRON_ARROW);
     await s.bot.closeBank().catch(() => undefined);
 
-    const finalArrows = held(IRON_ARROW) + bankCount(IRON_ARROW);
     const ok = finalArrows >= targetArrows && !over();
     if (!ok) {
         throw Error(`arrows-own incomplete: ${finalArrows}/${targetArrows} iron arrows`);

@@ -253,7 +253,7 @@ export async function makeRuneAxe(
         }
     }
     leg('walkToBank');
-    return { ok: true, ticks: s.tick() - start, axe: held(RUNE_AXE), alreadyOwned: false, legs };
+    return { ticks: s.tick() - start, axe: held(RUNE_AXE), ok: true, alreadyOwned: false, legs };
 }
 
 if (import.meta.main) {

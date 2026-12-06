@@ -2978,6 +2978,10 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     }
 
     if (plan.coalNeeded > 0 && !over()) {
+        const p = s.sdk.getState()?.player;
+        if (p && p.worldX < 2900) {
+            await walkTo(DRAYNOR_BANK, 'Draynor waypoint for Falador');
+        }
         const coalRes = await runBankedRotationMining(s, {
             siteKey: 'mining-guild-coal',
             targetOres: plan.coalNeeded,
