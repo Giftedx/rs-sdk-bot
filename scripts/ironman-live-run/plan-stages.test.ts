@@ -8,7 +8,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRONMAN_PLAN_STAGES, ROUTES } from '../measure/route-cases';
-import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, type AccountView } from './plan-row-live';
+import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, stepResultOk, type AccountView } from './plan-row-live';
 import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
 import { STAGES, XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
@@ -170,6 +170,16 @@ describe('the row runner rules', () => {
         const ghost = { text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' };
         expect(stepDecision(ghost, view({ completeQuests: new Set(['the restless ghost']) })).run).toBe(false);
         expect(stepDecision(ghost, view()).run).toBe(true);
+    });
+
+    test('a training step passes when its worker refuses with the skill already at the target', () => {
+        const willows = { text: 'scripts/aio-skiller.ts artisan firemaking order LOG=willow TARGET_LEVEL=99', trains: { skill: 'Firemaking', level: 99 } };
+        const refused = 'RESULT fail firemaking-order stop=refused level=99 target=99 logs=0 xp=0 refused: already at target';
+        expect(stepResultOk(willows, refused)).toBe(true);
+        expect(stepResultOk(willows, 'RESULT ok level=99')).toBe(true);
+        expect(stepResultOk(willows, 'RESULT fail firemaking-order stop=no_logs level=80 target=99')).toBe(false);
+        expect(stepResultOk({ text: 'scripts/aio-quester.ts sweep druid' } as any, refused)).toBe(false);
+        expect(stepResultOk(null, refused)).toBe(false);
     });
 
     test('the abort flag writes the stop files a running step reads, and removes only those it wrote', () => {

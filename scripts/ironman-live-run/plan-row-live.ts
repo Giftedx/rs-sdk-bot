@@ -62,6 +62,14 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
     return { skills, completeQuests, coins };
 }
 
+/**
+ * Whether a step's result passes. A step that trains a skill also passes when its worker refuses with the skill
+ * already at the target: with no status row the step runs, and an earlier row can reach its level (wc-3t-draynor's burn
+ * reaches Firemaking 99, and fm-willows then answered "refused: already at target" on all seeds, route run 47674117973).
+ */
+export const stepResultOk = (step: Pick<RowStep, 'trains'> | null, result: string): boolean =>
+    /^RESULT ok(?: |$)/.test(result) || (!!step?.trains && /^RESULT fail .*refused:? already at target/.test(result));
+
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (!view) return { run: true, why: 'no status row' };
@@ -183,7 +191,7 @@ export async function run(ctx: RunnerContext): Promise<void> {
             if (watch.end()) console.log(`PLAN_ROW_ABORT ${JSON.stringify({ stage: stage.id, step: text })}`);
         }
     };
-    const runStep = async (text: string) => {
+    const runStep = async (text: string, step: RowStep | null = null) => {
         let result = await runOnce(text);
         // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).
         for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; wait = shouldWaitOffline(result, ++reruns)) {
@@ -194,7 +202,7 @@ export async function run(ctx: RunnerContext): Promise<void> {
         }
         abortIfFlagged();
         console.log(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
-        if (!/^RESULT ok(?: |$)/.test(result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
+        if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
     };
 
     console.log(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
@@ -213,7 +221,7 @@ export async function run(ctx: RunnerContext): Promise<void> {
             continue;
         }
         ran++;
-        await runStep(step.text);
+        await runStep(step.text, step);
     }
     console.log(`PLAN_ROW_DONE ${JSON.stringify({ stage: stage.id, ran, skipped })}`);
     // One login reads the state for the receipt; run-module.ts settles it.
