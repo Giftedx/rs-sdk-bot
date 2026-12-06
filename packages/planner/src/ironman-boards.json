@@ -136,9 +136,10 @@
       "qp": 4,
       "xp": { "herblore": 6250 },
       "lump": true,
-      "ticks": { "floor": 260, "realistic": 340 },
+      "ticks": { "floor": 798, "realistic": 857 },
       "evidence": "MEASURED",
-      "source": "research/quest-plan.md quest-druid.ts 208t + solo raw meat gather"
+      "source": "ironman-board-order 22-druidic-ritual hosted run 47606208101 (798/809/857t, seeds 7/8/9) from the Draynor burn line: the solo raw meat gather (at most 6 walks to the nearest reachable spawn clusters) takes most of the row, then quest-druid.ts in 187 worker ticks (147 walk ticks).",
+      "strict": { "segment": "ironman-board-order 22-druidic-ritual", "run": "47606208101", "ticks": [798, 809, 857] }
     },
     {
       "id": "imp-catcher",
@@ -336,10 +337,11 @@
       "train": {
         "skill": "firemaking",
         "toLevel": 30,
-        "xpPerTick": { "floor": 90, "realistic": 56, "evidence": "ESTIMATE", "source": "Firemaking 1 -> 30 is 7,345 XP: 8 normal logs at 1,000 XP each (firemaking.obj logs productexp 400, 25x). No row banks normal logs (wc-3t-draynor banks willows, and willows need Firemaking 30), so the row chops its own 8 logs with the starter bronze axe and burns them: about 64 chop ticks, 32 burn ticks (4 a log) and 35 walk ticks, 131 ticks, 56 XP a tick. Floor: 82 ticks at 8 chop ticks less a log." }
+        "xpPerTick": { "floor": 18.9, "realistic": 16.0, "evidence": "MEASURED", "source": "ironman-board-order 15-fm-30-unlock hosted run 47606208101: Firemaking 1 -> 31 (8 normal logs, 8,000 XP; 7 logs are 7,000 XP, short of the 7,345 XP of level 30) in 390/389/457 segment ticks (seeds 7/8/9) from the Taverley start of the segment. The first burn is at worker tick 354 on seed 7: the chop of 8 logs with the starter bronze axe and the walk to the Draynor burn line take most of the row. 7,345 / 389 = 18.9 floor, / 457 = 16.0 realistic. No row banks normal logs (wc-3t-draynor banks willows, and willows need Firemaking 30)." }
       },
-      "evidence": "ESTIMATE",
-      "source": "Master Guide L590; the logs come from the row's own chopping (no other row supplies normal or oak logs)"
+      "evidence": "MEASURED",
+      "source": "ironman-board-order 15-fm-30-unlock hosted run 47606208101; the logs come from the row's own chopping (no other row supplies normal or oak logs)",
+      "strict": { "segment": "ironman-board-order 15-fm-30-unlock", "run": "47606208101", "ticks": [390, 389, 457] }
     },
     {
       "id": "sea-slug",
@@ -394,10 +396,10 @@
       "minLevel": { "agility": 25, "prayer": 43, "attack": 83, "strength": 83, "hitpoints": 37 },
       "xp": { "agility": 197500, "attack": 460000, "magic": 53750 },
       "lump": true,
-      "ticks": { "floor": 2717, "realistic": 2773 },
+      "ticks": { "floor": 2508, "realistic": 2583 },
       "evidence": "MEASURED",
-      "source": "ironman-board-order 17-grand-tree hosted lockstep run 47522800480 (2726/2717/2773t, seeds 7/8/9) from a new account in plan order: the sweep gathers and fights in melee under Protect from Melee, with no law rune for the Varrock Teleport (walked). Earlier price: extra:ironman-grandtree-melee hosted run 47454391820 (aio-quester sweep grandtree from the Ardougne south bank at the gates' lowest state: Attack 92, Strength 83, Prayer 47, Hitpoints 37, Agility 68, Magic 1, the starter bronze sword banked, 60 coins, no runes, no prayer potions, no food): quest 2,370/2,291/2,459 ticks at seeds 7, 8, 9. The black demon in melee under Protect from Melee: 314-423 ticks, prayer 47 to 41-42, Hitpoints 37 to 28-35. With no law rune the stage 100 Varrock Teleport is walked from the Karamja shipyard on a 60-coin boat fare: 584-591 ticks from stage 90 to 100. Hitpoints 37: at 30 with no food the walker refused that route (The Shaikahan, expected damage 20.4; run 47447924508)",
-      "strict": { "segment": "ironman-board-order 17-grand-tree", "run": "47522800480", "ticks": [2726, 2717, 2773] }
+      "source": "ironman-board-order 18-grand-tree hosted lockstep run 47606208101 (2508/2547/2583t, seeds 7/8/9) from a new account in plan order, with Talk-to sent again when no page opens (PR #1897): the sweep gathers and fights in melee under Protect from Melee, with no law rune for the Varrock Teleport (walked). Earlier price: extra:ironman-grandtree-melee hosted run 47454391820 (aio-quester sweep grandtree from the Ardougne south bank at the gates' lowest state: Attack 92, Strength 83, Prayer 47, Hitpoints 37, Agility 68, Magic 1, the starter bronze sword banked, 60 coins, no runes, no prayer potions, no food): quest 2,370/2,291/2,459 ticks at seeds 7, 8, 9. The black demon in melee under Protect from Melee: 314-423 ticks, prayer 47 to 41-42, Hitpoints 37 to 28-35. With no law rune the stage 100 Varrock Teleport is walked from the Karamja shipyard on a 60-coin boat fare: 584-591 ticks from stage 90 to 100. Hitpoints 37: at 30 with no food the walker refused that route (The Shaikahan, expected damage 20.4; run 47447924508)",
+      "strict": { "segment": "ironman-board-order 18-grand-tree", "run": "47606208101", "ticks": [2508, 2547, 2583] }
     },
     {
       "id": "watchtower",
@@ -834,12 +836,13 @@
       "train": {
         "skill": "woodcutting",
         "toLevel": 99,
-        "xpPerTick": { "floor": 184, "realistic": 173, "evidence": "MEASURED", "source": "extra:woodcut-steel-strict hosted run 47183644805: from Lumbridge with the bronze axe and 250 coins, knife spawn, steel axe at Bob's, Draynor willows 1 -> 99 in 5,744/5,427/5,764t (998,458 XP / 5,427 = 184 floor, / 5,764 = 173 realistic). Steel waits for no rune axe: matched block-5 runs give steel 5,981/5,712/5,721t against rune 3,374/3,583/3,510t (runs 47181674202, 47181708232), and the rune axe needs Heroes' Quest, Smithing 86 and Mining 85." }
+        "xpPerTick": { "floor": 175.2, "realistic": 162.3, "evidence": "MEASURED", "source": "ironman-board-order 20-wc-3t-draynor hosted run 47606208101: Woodcutting to 99 (989,500 XP gained, every willow log banked for fm-willows and the spare longbows) in 6,680/6,949/6,485 worker ticks (seeds 7/8/9): 332-333 walk ticks from the Grand Tree, 96 shop ticks for the steel axe, 5,002-5,194 chop ticks, 660-824 bank ticks. Less the walk and the bank trips that keepTicks prices (586 logs at 0.86/0.887 t): 989,500 / 5,648 = 175.2 floor, / 6,097 = 162.3 realistic. The bench with no banked logs, extra:woodcut-steel-strict hosted run 47183644805: from Lumbridge with the bronze axe and 250 coins, knife spawn, steel axe at Bob's, Draynor willows 1 -> 99 in 5,744/5,427/5,764t (998,458 XP / 5,427 = 184 floor, / 5,764 = 173 realistic). Steel waits for no rune axe: matched block-5 runs give steel 5,981/5,712/5,721t against rune 3,374/3,583/3,510t (runs 47181674202, 47181708232), and the rune axe needs Heroes' Quest, Smithing 86 and Mining 85." }
       },
       "evidence": "MEASURED",
       "source": "extra:woodcut-steel-strict hosted run 47183644805; the 200-coin axe comes from Fight Arena's 1,000-coin reward (quest_arena.rs2). The adamant axe (extra:adamant-axe-make, PR #1832) needs one Superheat, so a nature rune, which no shop may supply (other bot farms empty the rune shops). From the body-talisman giants (6 nature runes on 1 of 64 kills) it puts the 21-board sum at 1,933,059 realistic against 1,859,376 with this steel axe (bun packages/planner/src/ironman-cli.ts --order, snapshot 2026-12-04T20:37:26Z).",
       "requires": ["fight-arena"],
-      "coins": { "cost": 200, "source": "steel axe, axes.obj cost 200 (Bob's axeshop)" }
+      "coins": { "cost": 200, "source": "steel axe, axes.obj cost 200 (Bob's axeshop)" },
+      "strict": { "segment": "ironman-board-order 20-wc-3t-draynor", "run": "47606208101", "ticks": [6681, 6950, 6486], "travel": 332 }
     },
     {
       "id": "fm-willows",
@@ -853,10 +856,11 @@
       "train": {
         "skill": "firemaking",
         "toLevel": 99,
-        "xpPerTick": { "floor": 492.9, "realistic": 492.9, "evidence": "MEASURED", "source": "extra:firemaking-willows-banked hosted run 47418543518: Firemaking 43 -> 79 at the Draynor bank, 108 banked willow logs (2,250 XP each) in 4 loads of 27, withdrawn, walked to a line and burned, every bank trip counted: 243,000 XP in 493/493/493t. 104 of 107 burn gaps are the 4-tick floor (firemaking.rs2 %action_delay, stat_random 64-512 succeeds at level 43). A load ends 13-20 tiles from the booths: one booth click from there walks and opens the bank, and the walk to the next line (or the row start while every line still burns) starts in the withdraw's tick; the walk back runs 2 tiles a tick, 13-19 tiles; the first light of a load is 5 ticks from arrival, the floor (the drop sets %action_delay 3 ticks on)." }
+        "xpPerTick": { "floor": 438.7, "realistic": 417.6, "evidence": "MEASURED", "source": "ironman-board-order 21-fm-willows hosted run 47606208101: Firemaking 31 -> 99, 441 banked willow logs, 992,250 XP in 2,262/2,376/2,281 segment ticks (seeds 7/8/9): / 2,262 = 438.7 floor, / 2,376 = 417.6 realistic. The 27-log bench, extra:firemaking-willows-banked hosted run 47418543518: Firemaking 43 -> 79 at the Draynor bank, 108 banked willow logs (2,250 XP each) in 4 loads of 27, withdrawn, walked to a line and burned, every bank trip counted: 243,000 XP in 493/493/493t. 104 of 107 burn gaps are the 4-tick floor (firemaking.rs2 %action_delay, stat_random 64-512 succeeds at level 43). A load ends 13-20 tiles from the booths: one booth click from there walks and opens the bank, and the walk to the next line (or the row start while every line still burns) starts in the withdraw's tick; the walk back runs 2 tiles a tick, 13-19 tiles; the first light of a load is 5 ticks from arrival, the floor (the drop sets %action_delay 3 ticks on)." }
       },
       "evidence": "MEASURED",
-      "source": "extra:firemaking-willows-banked hosted run 47413903112; the logs are the ones wc-3t-draynor banks at Draynor (its keepTicks pay the deposits)"
+      "source": "ironman-board-order 21-fm-willows hosted run 47606208101; the logs are the ones wc-3t-draynor banks at Draynor (its keepTicks pay the deposits)",
+      "strict": { "segment": "ironman-board-order 21-fm-willows", "run": "47606208101", "ticks": [2262, 2376, 2281] }
     },
     {
       "id": "thieve-knights",

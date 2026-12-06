@@ -58,7 +58,14 @@ try {
     const x = () => q.pos()?.worldX ?? 0;
     const z = () => q.pos()?.worldZ ?? 0;
     const msgSince = (re: RegExp, t: number) => (q.st()?.gameMessages ?? []).some((m: any) => m.type === 0 && m.tick >= t && re.test(m.text));
-    const closeDlg = async () => { if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 12); };
+    // A close, not continue clicks: a Talk-to queued before a Rowdy Guard's fight opens the slave's talk during it, and
+    // continues lead to his choice page (mining_slave.rs2:32), which refuses a continue. closeModal ends the suspended
+    // dialogue on any page (engine Player.closeModal, PAUSEBUTTON); campTalk starts the talk again after the fight.
+    const closeDlg = async () => {
+        if (!q.dialogOpen()) return;
+        await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+        await q.waitUntil(() => !q.dialogOpen(), 3);
+    };
     const worn = (id: number) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id);
     const use = (id: number, op: number) => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: op, reason: 'SDK' });
     // Batch equip/unequip up to 3 slave pieces in one tick (USER_EVENT limit is 5/tick); InvButtonHandler requires no modal open.
