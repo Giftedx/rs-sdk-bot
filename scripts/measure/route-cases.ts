@@ -230,9 +230,9 @@ export const THIEVE_KNIGHTS_SEGMENT: RouteSegment = {
 };
 
 // The strict solo route in the order of `bun packages/planner/src/ironman-cli.ts --mode=realistic --order` (the
-// 21-board plan), one segment for each plan row, as far as solo workers exist. merlins-crystal, holy-grail and
-// dragon-slayer (plan rows 31, 58 and 32) run after monkey-madness, and plan rows 18 to 20 (wc-3t-draynor, fm-willows
-// and druidic-ritual) after them. The quests run where
+// 21-board plan), one segment for each plan row, as far as solo workers exist. Plan rows 18 to 20 (wc-3t-draynor,
+// fm-willows and druidic-ritual) follow monkey-madness, then merlins-crystal, holy-grail and dragon-slayer (plan rows
+// 31, 58 and 32). The route ends in Elvarg's lair, which no worker leaves yet. The quests run where
 // their strict proofs ran (research/quest-strict.md). Each segment id is the planner row id,
 // except monkey-madness-wool, dragon-slayer-nails and dragon-slayer-food, the setups of the monkey-madness and
 // dragon-slayer rows.
@@ -300,15 +300,6 @@ const IRONMAN_BOARD_ORDER: Route = {
       id: 'monkey-madness', script: 'scripts/aio-quester.ts', args: ['mm', ...STRICT_SWEEP_ENV], pass: s => /^RESULT ok/m.test(s),
       timeoutMs: 2_400_000, goal: 'Monkey Madness complete: Attack and Defence',
     },
-    { ...strictSweep('merlin', 1_500_000), id: 'merlins-crystal', goal: "Merlin's Crystal complete solo: Excalibur for Holy Grail" },
-    { ...strictSweep('grail', 1_500_000), id: 'holy-grail', goal: 'Holy Grail complete solo: Prayer and Defence' },
-    // Elvarg's breath gets past the anti-dragon shield and no shop counts: 6 cakes from the Ardougne baker's stalls and
-    // the bread in the pack are the fight's meals (QUEST_FIGHT_DAMAGE dragon).
-    {
-      id: 'dragon-slayer-food', script: 'scripts/route/stall-cakes.ts', args: ['6'],
-      pass: s => /^RESULT ok stall-cakes/m.test(s), timeoutMs: 1_200_000, goal: 'Six cakes for the Elvarg fight',
-    },
-    { ...strictSweep('dragon', 2_400_000), id: 'dragon-slayer', goal: 'Dragon Slayer complete solo: rune platebody and Strength and Defence' },
     // The knife spawn, the steel axe from Bob's (the knights' coins pay) and Draynor willows to 99; WC_BANK_LOGS keeps 450
     // willows in the Draynor bank for fm-willows (440 at 2,250 XP take Firemaking 30 to 99).
     {
@@ -333,6 +324,15 @@ const IRONMAN_BOARD_ORDER: Route = {
       },
     },
     { ...strictSweep('druid'), id: 'druidic-ritual', goal: 'Druidic Ritual complete solo: Herblore' },
+    { ...strictSweep('merlin', 1_500_000), id: 'merlins-crystal', goal: "Merlin's Crystal complete solo: Excalibur for Holy Grail" },
+    { ...strictSweep('grail', 1_500_000), id: 'holy-grail', goal: 'Holy Grail complete solo: Prayer and Defence' },
+    // Elvarg's breath gets past the anti-dragon shield and no shop counts: 6 cakes from the Ardougne baker's stalls and
+    // the bread in the pack are the fight's meals (QUEST_FIGHT_DAMAGE dragon).
+    {
+      id: 'dragon-slayer-food', script: 'scripts/route/stall-cakes.ts', args: ['6'],
+      pass: s => /^RESULT ok stall-cakes/m.test(s), timeoutMs: 1_200_000, goal: 'Six cakes for the Elvarg fight',
+    },
+    { ...strictSweep('dragon', 2_400_000), id: 'dragon-slayer', goal: 'Dragon Slayer complete solo: rune platebody and Strength and Defence' },
   ],
 };
 

@@ -278,7 +278,10 @@ try {
     };
 
     const start = pos();
-    if (start && cheb(LUMBRIDGE, start) > FAR_START && cheb(site.anchor, start) > FAR_START) {
+    // bot.walkTo plans on one floor only: a start upstairs or underground (the top of the Wizards' Tower, where Imp
+    // Catcher ends) takes the route walker, which climbs, however near it is.
+    const offGround = !!start && (start.level !== 0 || start.worldZ > 6400);
+    if (start && (offGround || (cheb(LUMBRIDGE, start) > FAR_START && cheb(site.anchor, start) > FAR_START))) {
         const to = site.bank ?? LUMBRIDGE;
         const a0 = now();
         const r = await approach(s, { ...to, level: 0 }, () => died || left() <= 0);
