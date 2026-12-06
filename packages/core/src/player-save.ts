@@ -103,13 +103,29 @@ export function withSavePlaytime(raw: Uint8Array, playtime: number): Uint8Array 
     return b;
 }
 
+// Varp 134 (last_logout) is read only by castlewars_login inside the Castle Wars game map squares
+// (vendor/rs-sdk/server/content/scripts/minigames/game_castlewars/scripts/castlewars.rs2). Outside those squares,
+// last_logout reflects logout map_clock rather than gameplay state.
+const LAST_LOGOUT_VARP = 134;
+
+export function inCastleWarsGame(pos: { x: number; z: number; level: number }): boolean {
+    if (pos.x >= 2368 && pos.x <= 2431 && pos.level >= 0 && pos.level <= 3 && pos.z >= 3072 && pos.z <= 3135) return true;
+    return pos.level === 0 && pos.x >= 2368 && pos.x <= 2431 && pos.z >= 9472 && pos.z <= 9535;
+}
+
 // The game state of a save as one hash: position, run energy, exact XP and current level of every skill, every saved
-// varp and every inventory slot. Playtime, appearance, login time and the millisecond clocks are left out, so two
-// saves that reached the same state by different paths, or at different times, hash the same.
+// varp (excluding varp 134 outside Castle Wars) and every inventory slot. Playtime, appearance, login time and the
+// millisecond clocks are left out, so two saves that reached the same state by different paths or at different times
+// hash the same.
 export function saveFingerprint(save: PracticeSave, energy: number): string {
+    const ignoreLastLogout = !inCastleWarsGame(save.position);
     const invs = Object.keys(save.inventories).map(Number).sort((a, b) => a - b)
         .map(type => [type, save.inventories[type]!.map(i => [i.slot, i.id, i.count])]);
-    const vars = Object.keys(save.vars).map(Number).sort((a, b) => a - b).filter(id => save.vars[id] !== 0).map(id => [id, save.vars[id]]);
+    const vars = Object.keys(save.vars)
+        .map(Number)
+        .sort((a, b) => a - b)
+        .filter(id => save.vars[id] !== 0 && (!ignoreLastLogout || id !== LAST_LOGOUT_VARP))
+        .map(id => [id, save.vars[id]]);
     const state = { p: save.position, e: energy, s: save.skills.map(k => [k.rawExperience, k.level]), v: vars, i: invs };
     return new Bun.CryptoHasher('sha256').update(JSON.stringify(state)).digest('hex').slice(0, 32);
 }
