@@ -127,23 +127,64 @@ export function openPagedLocIndex(path: string, proto?: object, maxPages = MAX_C
         }
         if (offset !== fileSize) return null;
 
-        const cache = new Map<number, PageData>();
         const pageCap = Math.max(1, maxPages);
-        const getPage = (section: number, sec: PagedSection, pageIdx: number): PageData => {
+        const slotKeys = new Int32Array(pageCap);
+        slotKeys.fill(-1);
+        const slotPages: (PageData | undefined)[] = new Array(pageCap);
+        const slotRef = new Uint8Array(pageCap);
+        const keyToSlot = new Map<number, number>();
+        let slotCount = 0;
+        let clockHand = 0;
+
+        const secCount = Math.max(SECTION_COUNT, sections.length);
+        const hotPageIdx = new Int32Array(secCount);
+        hotPageIdx.fill(-1);
+        const hotPage: (PageData | undefined)[] = new Array(secCount);
+        const hotSlot = new Int32Array(secCount);
+        hotSlot.fill(-1);
+        const hotLastIdx = new Int32Array(secCount);
+        hotLastIdx.fill(-1);
+
+        const getSlot = (section: number, sec: PagedSection, pageIdx: number): number => {
             const cacheKey = (section << 20) | pageIdx;
-            const hit = cache.get(cacheKey);
-            if (hit) {
-                cache.delete(cacheKey);
-                cache.set(cacheKey, hit);
-                return hit;
+            const existing = keyToSlot.get(cacheKey);
+            if (existing !== undefined) {
+                slotRef[existing] = 1;
+                return existing;
             }
             const loaded = readPage(path, sec, pageIdx);
-            cache.set(cacheKey, loaded);
-            if (cache.size > pageCap) {
-                const oldest = cache.keys().next().value;
-                if (oldest !== undefined) cache.delete(oldest);
+            if (slotCount < pageCap) {
+                const slot = slotCount++;
+                slotKeys[slot] = cacheKey;
+                slotPages[slot] = loaded;
+                slotRef[slot] = 1;
+                keyToSlot.set(cacheKey, slot);
+                return slot;
             }
-            return loaded;
+            while (slotRef[clockHand] !== 0) {
+                slotRef[clockHand] = 0;
+                clockHand++;
+                if (clockHand >= pageCap) clockHand = 0;
+            }
+            const evictSlot = clockHand;
+            clockHand++;
+            if (clockHand >= pageCap) clockHand = 0;
+            const evictedKey = slotKeys[evictSlot]!;
+            if (evictedKey >= 0) {
+                keyToSlot.delete(evictedKey);
+                const evictedSec = evictedKey >>> 20;
+                if (evictedSec < secCount && hotSlot[evictedSec] === evictSlot) {
+                    hotPageIdx[evictedSec] = -1;
+                    hotPage[evictedSec] = undefined;
+                    hotSlot[evictedSec] = -1;
+                    hotLastIdx[evictedSec] = -1;
+                }
+            }
+            slotKeys[evictSlot] = cacheKey;
+            slotPages[evictSlot] = loaded;
+            slotRef[evictSlot] = 1;
+            keyToSlot.set(cacheKey, evictSlot);
+            return evictSlot;
         };
 
         const lookupSection = (section: number, level: number, worldX: number, worldZ: number): number => {
@@ -151,24 +192,79 @@ export function openPagedLocIndex(path: string, proto?: object, maxPages = MAX_C
             if (!sec || sec.count === 0) return 0;
             const key = packKey(level, worldX, worldZ);
             const firstKeys = sec.firstKeys;
+            const pageCount = firstKeys.length;
             if (key < firstKeys[0]!) return 0;
-            let lo = 0;
-            let hi = firstKeys.length - 1;
-            while (lo < hi) {
-                const mid = (lo + hi + 1) >>> 1;
-                if (firstKeys[mid]! <= key) lo = mid;
-                else hi = mid - 1;
+
+            let pageIdx = hotPageIdx[section]!;
+            let page: PageData;
+            if (
+                pageIdx >= 0 &&
+                pageIdx < pageCount &&
+                firstKeys[pageIdx]! <= key &&
+                (pageIdx + 1 >= pageCount || key < firstKeys[pageIdx + 1]!)
+            ) {
+                slotRef[hotSlot[section]!] = 1;
+                page = hotPage[section]!;
+            } else {
+                let lo = 0;
+                let hi = pageCount - 1;
+                while (lo < hi) {
+                    const mid = (lo + hi + 1) >>> 1;
+                    if (firstKeys[mid]! <= key) lo = mid;
+                    else hi = mid - 1;
+                }
+                pageIdx = lo;
+                const slot = getSlot(section, sec, pageIdx);
+                page = slotPages[slot]!;
+                hotPageIdx[section] = pageIdx;
+                hotPage[section] = page;
+                hotSlot[section] = slot;
+                hotLastIdx[section] = -1;
             }
-            const page = getPage(section, sec, lo);
+
+            const pageKeys = page.keys;
+            const pageValues = page.values;
+            const n = pageKeys.length;
             let pLo = 0;
-            let pHi = page.keys.length - 1;
+            let pHi = n - 1;
+            const lastIdx = hotLastIdx[section]!;
+            if (lastIdx >= 0 && lastIdx < n) {
+                const k0 = pageKeys[lastIdx]!;
+                if (k0 === key) return pageValues[lastIdx]!;
+                if (key > k0) {
+                    const nextIdx = lastIdx + 1;
+                    if (nextIdx >= n) return 0;
+                    const k1 = pageKeys[nextIdx]!;
+                    if (k1 === key) {
+                        hotLastIdx[section] = nextIdx;
+                        return pageValues[nextIdx]!;
+                    }
+                    if (key < k1) return 0;
+                    pLo = lastIdx + 2;
+                } else {
+                    if (lastIdx === 0) return 0;
+                    const prevIdx = lastIdx - 1;
+                    const km1 = pageKeys[prevIdx]!;
+                    if (km1 === key) {
+                        hotLastIdx[section] = prevIdx;
+                        return pageValues[prevIdx]!;
+                    }
+                    if (key > km1) return 0;
+                    pHi = lastIdx - 2;
+                }
+            }
+
             while (pLo <= pHi) {
                 const mid = (pLo + pHi) >>> 1;
-                const probe = page.keys[mid]!;
-                if (probe === key) return page.values[mid]!;
+                const probe = pageKeys[mid]!;
+                if (probe === key) {
+                    hotLastIdx[section] = mid;
+                    return pageValues[mid]!;
+                }
                 if (probe < key) pLo = mid + 1;
                 else pHi = mid - 1;
             }
+            hotLastIdx[section] = pHi >= 0 ? pHi : 0;
             return 0;
         };
 

@@ -154,3 +154,44 @@ test('a second build of the same index replaces the cache file whole, so a paged
         for (const i of [1024, 2048, 2999]) expect(reader.lookup(...at(i))).toBe(i + 1);
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('hot-page slot, sequential probe hint, and clock eviction preserve exact equivalence across dense scans and thrashing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'locindex-clock-'));
+    try {
+        const empty = { keys: [] as number[], values: [] as number[] };
+        const ground = { keys: [] as number[], values: [] as number[] };
+        const expected = new Map<number, number>();
+        for (let i = 0; i < 3600; i++) {
+            const x = 3000 + Math.floor(i / 60), z = 3100 + (i % 60) * 2;
+            const k = packKey(0, x, z);
+            const v = i + 100;
+            ground.keys.push(k);
+            ground.values.push(v);
+            expected.set(k, v);
+        }
+        const file = join(dir, 'locindex-77.bin');
+        writeLocIndexBin(file, [empty, empty, ground, empty, empty]);
+        const cached = openPagedLocIndex(file, undefined, 2)!;
+        const small = openPagedLocIndex(file, undefined, 1)!;
+
+        // Sequential ascending probe across page boundaries including odd-z gaps and boundary repeats
+        for (let i = 0; i < 3600; i++) {
+            const x = 3000 + Math.floor(i / 60), z = 3100 + (i % 60) * 2;
+            expect(cached.lookup(2, 0, x, z)).toBe(ground.values[i]!);
+            expect(cached.lookup(2, 0, x, z)).toBe(ground.values[i]!);
+            expect(cached.lookup(2, 0, x, z + 1)).toBe(0);
+        }
+        // Reverse sequential scan crossing page boundaries and triggering clock eviction (4 pages in 2-slot cache)
+        for (let i = 3599; i >= 0; i -= 3) {
+            const x = 3000 + Math.floor(i / 60), z = 3100 + (i % 60) * 2;
+            expect(cached.lookup(2, 0, x, z)).toBe(small.lookup(2, 0, x, z));
+            expect(cached.lookup(2, 0, x, z - 1)).toBe(0);
+        }
+        // Interleaved page jumps across all 4 pages with maxPages=2
+        for (const i of [0, 2100, 1024, 3599, 1023, 2048, 5, 3100]) {
+            const x = 3000 + Math.floor(i / 60), z = 3100 + (i % 60) * 2;
+            expect(cached.lookup(2, 0, x, z)).toBe(expected.get(packKey(0, x, z))!);
+            expect(small.lookup(2, 0, x, z)).toBe(expected.get(packKey(0, x, z))!);
+        }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});

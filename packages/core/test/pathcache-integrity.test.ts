@@ -1,5 +1,5 @@
 import {test,expect,spyOn} from 'bun:test';
-import {mkdtempSync,readFileSync,writeFileSync,utimesSync,rmSync} from 'node:fs';
+import {mkdtempSync,readFileSync,writeFileSync,utimesSync,rmSync,statSync} from 'node:fs';
 import * as fs from 'node:fs';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -164,16 +164,19 @@ test('a call with the default files hashes them once, and a call that names its 
 
 test('streamed snapshot restore (>2 MiB) restores non-zero pages, rejects corruption, and rolls back mid-stream read faults',()=>{
  const dir=mkdtempSync(join(tmpdir(),'pathcache-stream-')),file=join(dir,'big.snap');
- const P=65536,pages=40,payload=Buffer.alloc(pages*P); // 2.5 MiB > STREAM_THRESHOLD
- payload.fill(11,0,P);payload.fill(22,19*P,20*P);payload.fill(33,39*P,40*P);
+ const P=65536,pages=40,payload=Buffer.alloc(pages*P); // 2.5 MiB total; 37 non-zero pages (>2 MiB stored) with sparse gap at 36..38
+ for(let p=0;p<36;p++)payload.fill((p+1)&0xff,p*P,(p+1)*P);
+ payload.fill(33,39*P,40*P);
  try{
   api.writePathfindingSnapshot(file,'stream-k',payload);
+  expect(statSync(file).size).toBeLessThan(payload.length);
   const mem=new WebAssembly.Memory({initial:2});
   new Uint8Array(mem.buffer).fill(9);
   expect(restorePathfindingSnapshotFile(file,'stream-k',mem)).toBe(true);
   expect(mem.buffer.byteLength).toBe(pages*P);
-  expect(new Uint8Array(mem.buffer,0,P).every(b=>b===11)).toBe(true);
-  expect(new Uint8Array(mem.buffer,19*P,P).every(b=>b===22)).toBe(true);
+  expect(new Uint8Array(mem.buffer,0,P).every(b=>b===1)).toBe(true);
+  expect(new Uint8Array(mem.buffer,19*P,P).every(b=>b===20)).toBe(true);
+  expect(new Uint8Array(mem.buffer,37*P,P).every(b=>b===0)).toBe(true);
   expect(new Uint8Array(mem.buffer,39*P,P).every(b=>b===33)).toBe(true);
 
   const corrupt=Buffer.from(readFileSync(file));corrupt[corrupt.length-10]^=1;writeFileSync(file,corrupt);
@@ -197,5 +200,69 @@ test('streamed snapshot restore (>2 MiB) restores non-zero pages, rejects corrup
   try{expect(restorePathfindingSnapshotFile(file,'stream-k',memFault)).toBe(false);}finally{fault.mockRestore();}
   expect(new Uint8Array(memFault.buffer,0,2*P).every(b=>b===5)).toBe(true);
   expect(new Uint8Array(memFault.buffer,2*P).every(b=>b===0)).toBe(true);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('Format 3 sparse snapshots shrink file size, clear stale prior zero pages, stay compatible with legacy Format 2, and reject malformed headers',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'pathcache-fmt3-'));
+ const P=65536;
+ try{
+  const payload=Buffer.alloc(10*P);
+  payload.fill(42,2*P,3*P);
+  payload.fill(77,7*P,8*P);
+  const sparseFile=join(dir,'sparse.snap');
+  api.writePathfindingSnapshot(sparseFile,'fmt3-k',payload);
+  expect(statSync(sparseFile).size).toBeLessThan(3*P);
+  expect(api.verifyPathfindingSnapshotFile(sparseFile,'fmt3-k')).toBe(true);
+  const decoded=api.decodePathfindingSnapshot(readFileSync(sparseFile),'fmt3-k');
+  expect(decoded).not.toBeNull();
+  expect(Buffer.compare(Buffer.from(decoded!),payload)).toBe(0);
+
+  // Restore into dirty pre-existing memory (had = 5 pages): zero pages [0,1,3,4] must be cleared, page 2 restored, page 7 written, pages 8..9 left zero.
+  const memDirty=new WebAssembly.Memory({initial:5});
+  new Uint8Array(memDirty.buffer).fill(99);
+  expect(restorePathfindingSnapshotFile(sparseFile,'fmt3-k',memDirty)).toBe(true);
+  expect(memDirty.buffer.byteLength).toBe(10*P);
+  const view=new Uint8Array(memDirty.buffer);
+  for(const z of [0,1,3,4,5,6,8,9])expect(view.subarray(z*P,(z+1)*P).every(b=>b===0)).toBe(true);
+  expect(view.subarray(2*P,3*P).every(b=>b===42)).toBe(true);
+  expect(view.subarray(7*P,8*P).every(b=>b===77)).toBe(true);
+
+  // All-zero snapshot (0 stored payload pages) clears dirty memory cleanly.
+  const zeroFile=join(dir,'zeros.snap');
+  api.writePathfindingSnapshot(zeroFile,'zero-k',Buffer.alloc(4*P));
+  expect(statSync(zeroFile).size).toBeLessThan(P);
+  const memZero=new WebAssembly.Memory({initial:4});
+  new Uint8Array(memZero.buffer).fill(55);
+  expect(restorePathfindingSnapshotFile(zeroFile,'zero-k',memZero)).toBe(true);
+  expect(new Uint8Array(memZero.buffer).every(b=>b===0)).toBe(true);
+
+  // Legacy Format 2 file remains accepted by restorePathfindingSnapshotFile, verifyPathfindingSnapshotFile, and decodePathfindingSnapshot.
+  const f2Head=Buffer.from(JSON.stringify({format:2,key:'f2-k',bytes:payload.length,sha256:createHash('sha256').update(payload).digest('hex')}));
+  const f2Len=Buffer.alloc(4);f2Len.writeUInt32LE(f2Head.length);
+  const f2Buf=Buffer.concat([f2Len,f2Head,payload]);
+  const f2File=join(dir,'legacy-f2.snap');
+  writeFileSync(f2File,f2Buf);
+  expect(api.verifyPathfindingSnapshotFile(f2File,'f2-k')).toBe(true);
+  expect(Buffer.compare(Buffer.from(api.decodePathfindingSnapshot(f2Buf,'f2-k')!),payload)).toBe(0);
+  const memF2=new WebAssembly.Memory({initial:1});
+  expect(restorePathfindingSnapshotFile(f2File,'f2-k',memF2)).toBe(true);
+  expect(Buffer.compare(Buffer.from(new Uint8Array(memF2.buffer)),payload)).toBe(0);
+
+  // Adversarial malformed Format 3 headers: unsorted/duplicate pages, out-of-range page, and stored payload length mismatch.
+  const badSha=createHash('sha256').update(payload.subarray(2*P,4*P)).digest('hex');
+  for(const bad of [
+   {format:3,key:'bad-k',bytes:10*P,pages:[3,2],sha256:badSha},
+   {format:3,key:'bad-k',bytes:10*P,pages:[2,2],sha256:badSha},
+   {format:3,key:'bad-k',bytes:10*P,pages:[2,10],sha256:badSha},
+   {format:3,key:'bad-k',bytes:10*P,pages:[2],sha256:badSha},
+  ]){
+   const bh=Buffer.from(JSON.stringify(bad)),bl=Buffer.alloc(4);bl.writeUInt32LE(bh.length);
+   const raw=Buffer.concat([bl,bh,payload.subarray(2*P,4*P)]);
+   expect(api.decodePathfindingSnapshot(raw,'bad-k')).toBeNull();
+   const bf=join(dir,'bad3.snap');writeFileSync(bf,raw);
+   expect(api.verifyPathfindingSnapshotFile(bf,'bad-k')).toBe(false);
+   expect(restorePathfindingSnapshotFile(bf,'bad-k',new WebAssembly.Memory({initial:1}))).toBe(false);
+  }
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
