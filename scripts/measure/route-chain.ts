@@ -379,7 +379,7 @@ if (import.meta.main) {
     await Promise.all(Array.from({ length: Math.min(seedJobs, list.length) }, async (_, job) => {
       while (next < list.length) {
         const one = list[next++]!;
-        const child = Bun.spawn(['bun', import.meta.path, name, '--seed', String(one), ...(from ? ['--from', from] : []), ...(to ? ['--to', to] : []), ...(trace ? ['--trace'] : []), ...(noCache ? ['--no-cache'] : []), ...(verify ? ['--verify'] : []), ...sets.flatMap(s => ['--set', s])], {
+        const child = Bun.spawn(['bun', import.meta.path, name, '--seed', String(one), ...(from ? ['--from', from] : []), ...(to ? ['--to', to] : []), ...(trace ? ['--trace'] : []), ...(noCache ? ['--no-cache'] : []), ...(verify ? ['--verify'] : []), ...(noSpeculate ? ['--no-speculate'] : []), ...sets.flatMap(s => ['--set', s])], {
           cwd: root, stdout: 'inherit', stderr: 'inherit', windowsHide: true,
           // Seeds side by side take the engine slots that speculation would use, so it runs only with one seed job.
           env: { ...process.env, ...(seedJobs > 1 ? { BENCH_SLOT_BASE: String(job * 8), BENCH_PARALLEL: '1', ROUTE_CHAIN_SPECULATE: '0' } : {}) },

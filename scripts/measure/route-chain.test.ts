@@ -22,6 +22,13 @@ describe('route chain', () => {
     expect(speculationPlan([hit, hit])).toEqual([]);
   });
 
+  test('--seeds passes --no-speculate on to each seed\'s child, so a matched comparison stays one engine', () => {
+    const src = readFileSync(new URL('./route-chain.ts', import.meta.url), 'utf8');
+    const at = src.indexOf("const child = Bun.spawn(['bun', import.meta.path");
+    expect(at).toBeGreaterThan(0);
+    expect(src.slice(at, src.indexOf('cwd: root', at))).toContain("...(noSpeculate ? ['--no-speculate'] : [])");
+  });
+
   test('guess slices put the longest segment first into the slice with the least time, each slice in chain order', () => {
     expect(guessSlices([100, 10, 60, 50], 2)).toEqual([[0, 1], [2, 3]]);
     expect(guessSlices([5, 5, 5], 4)).toEqual([[0], [1], [2], []]);
