@@ -144,6 +144,7 @@ try {
     // Defence 1 the island ogres took 8 cakes in one talk (hosted run 47460121264, seed 7, HP_FLOOR by=Ogre#115).
     const PROTECT_MELEE = 14;
     const protectMelee = async (on: boolean) => {
+        if (process.env.PRAYER_GUARD !== '0') return;
         const p = q.st()?.prayers, active = !!p?.activePrayers?.[PROTECT_MELEE];
         const can = (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && (p?.prayerPoints ?? 0) > 0;
         if (on && can && !active) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE, reason: 'SDK' });

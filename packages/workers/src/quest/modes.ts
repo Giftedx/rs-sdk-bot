@@ -28,6 +28,7 @@ export const QUESTER_MODES: readonly QuesterModeSpec[] = [
     { mode: 'cook-job', script: 'scripts/aio-quester.ts', defaultArgs: ['cook-job'], description: "Self-contained Cook's Assistant acquisition + completion" },
     { mode: 'seaslug-leave', script: 'scripts/aio-quester.ts', defaultArgs: ['seaslug-leave'], description: 'Return from Fishing Platform after Sea Slug' },
     { mode: 'dusty-key', script: 'scripts/aio-quester.ts', defaultArgs: ['dusty-key'], description: 'Get the dusty key from Velrak (the Jailer, his cell, the dialogue) for the inner gate of Taverley dungeon' },
+    { mode: 'watchtower-prep', script: 'scripts/aio-quester.ts', defaultArgs: ['watchtower-prep'], description: 'Strictly acquire and stage Watch Tower items and gear for quest-itwatchtower.ts' },
     { mode: 'hero-owned', script: 'scripts/generated/quest-hero-owned.ts', orderFile: true, description: "Two-account owned Heroes' Quest runner" },
     { mode: 'legends-owned', script: 'scripts/generated/quest-legends-owned.ts', orderFile: true, description: "Owned-account Legends' Quest runner" },
     { mode: 'tbwt-owned', script: 'scripts/generated/quest-tbwt-owned.ts', description: 'Owned-account Tai Bwo Wannai Trio runner' },
@@ -338,6 +339,11 @@ export async function dispatchQuesterCli(
             case 'dusty-key': {
                 const { runDustyKey } = await import('./helpers');
                 await runDustyKey(Number(mergedEnv.CAP ?? 3000), account);
+                return 0;
+            }
+            case 'watchtower-prep': {
+                const { runWatchtowerPrep } = await import('./watchtower-prep');
+                await runWatchtowerPrep(Number(mergedEnv.CAP ?? 2400), account);
                 return 0;
             }
             case 'clue': {
