@@ -8,7 +8,8 @@ import { DEP_CACHE_VERSION, ROUTE_QUERY_MODULE } from '../scripts/measure/dep-ca
 import { buildRouteManifest } from '../scripts/measure/route-manifest';
 import {
   analyze, behindRefusal, changedFilesBetween, compareSeeds, definitionChanges, dirtyTreeRefusal, formatCompare,
-  gitBlobDigestAt, gitTreeEntry, pairRuns, pickBaseRun, pickContentAddressedRun, prefetchGitBlobDigestsAt, routeRunTitle, segmentSignature,
+  gitBlobDigestAt, gitSdkPatchFilesAt, gitTreeEntry, pairRuns, pickBaseRun, pickContentAddressedRun,
+  prefetchGitBlobDigestsAt, routeRunTitle, segmentSignature,
 } from './route-impact';
 import type { SeedRun } from './route-runs';
 
@@ -343,9 +344,52 @@ test('content-addressed cross-commit and cross-branch reuse hits on unchanged in
     treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk',
     digestAt,
   })).toBeUndefined();
+
+  // (d) Finding #1: baseSha lookup (allowCodeZeroDiff: false) must NOT zero-diff hit when HEAD removed an import
+  // (`packages/core/src/helper.ts` is absent from HEAD's conservativeClosure, but M1->M2 modified it); falls through
+  // to manifest check which catches the digest mismatch and refuses reuse.
+  expect(pickContentAddressedRun({
+    runs: [{ id: 103, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaBase, head_branch: 'master' }],
+    route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
+    harnessFiles, sdkPatchFiles, conservativeClosure,
+    allowCodeZeroDiff: false,
+    jobsOf: () => jobs, artifactsOf: () => arts(shaBase),
+    manifestsOf: () => new Map([7, 8, 9].map(s => {
+      const m = makeManifest(s);
+      m.allDeps['packages/core/src/helper.ts'] = 'helper-v1';
+      return [s, m];
+    })),
+    diffBetween: () => ['packages/core/src/helper.ts'],
+    treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk',
+    digestAt: (sha, rel) => rel === 'packages/core/src/helper.ts' ? (sha === shaBase ? 'helper-v1' : 'helper-v2') : digestAt(sha, rel),
+  })).toBeUndefined();
+  // Pure doc/test diff on baseSha (allowCodeZeroDiff: false) still gets instant zero-diff reuse.
+  expect(pickContentAddressedRun({
+    runs: [{ id: 103, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaBase, head_branch: 'master' }],
+    route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
+    harnessFiles, sdkPatchFiles, conservativeClosure,
+    allowCodeZeroDiff: false,
+    jobsOf: () => jobs, artifactsOf: () => arts(shaBase), manifestsOf: () => null,
+    diffBetween: () => ['docs/plans/joined-plan.md', 'packages/core/test/foo.test.ts'],
+    treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk',
+    digestAt,
+  })).toEqual({ id: '103', sha: shaBase, branch: 'master', mode: 'zero-diff' });
+
+  // (e) Finding #2: adding/deleting patches/extra.patch between candSha and targetSha must refuse even manifest reuse
+  // (cannot bypass via vendorMatched: true even if HEAD deleted patches/extra.patch from sdkPatchFiles).
+  expect(pickContentAddressedRun({
+    runs: [{ id: 104, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaBase, head_branch: 'master' }],
+    route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
+    harnessFiles, sdkPatchFiles, conservativeClosure,
+    jobsOf: () => jobs, artifactsOf: () => arts(shaBase),
+    manifestsOf: () => new Map([7, 8, 9].map(s => [s, makeManifest(s)])),
+    diffBetween: () => ['patches/extra.patch'],
+    treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk',
+    digestAt,
+  })).toBeUndefined();
 });
 
-test('gitBlobDigestAt, changedFilesBetween, and gitTreeEntry resolve real commits cleanly', () => {
+test('gitBlobDigestAt, changedFilesBetween, gitSdkPatchFilesAt, and gitTreeEntry resolve real commits cleanly', () => {
   const dir = mkdtempSync(join(tmpdir(), 'route-impact-git-'));
   const g = (args: string[]) => {
     const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
@@ -357,18 +401,24 @@ test('gitBlobDigestAt, changedFilesBetween, and gitTreeEntry resolve real commit
     g(['config', 'user.email', 'test@example.com']);
     g(['config', 'user.name', 'Test']);
     mkdirSync(join(dir, 'src'), { recursive: true });
+    mkdirSync(join(dir, 'patches'), { recursive: true });
     writeFileSync(join(dir, 'src/a.ts'), 'export const x = 1;\n');
+    writeFileSync(join(dir, 'rs-sdk.pin'), 'abc123\n');
+    writeFileSync(join(dir, 'patches/a.patch'), 'diff1\n');
     writeFileSync(join(dir, 'README.md'), 'v1\n');
     g(['add', '.']);
     g(['commit', '-q', '-m', 'c1']);
     const c1 = g(['rev-parse', 'HEAD']);
 
     writeFileSync(join(dir, 'README.md'), 'v2\n');
+    writeFileSync(join(dir, 'patches/b.patch'), 'diff2\n');
     g(['add', '.']);
     g(['commit', '-q', '-m', 'c2']);
     const c2 = g(['rev-parse', 'HEAD']);
 
-    expect(changedFilesBetween(c1, c2, dir)).toEqual(['README.md']);
+    expect(changedFilesBetween(c1, c2, dir)).toEqual(['README.md', 'patches/b.patch']);
+    expect(gitSdkPatchFilesAt(c1, dir)).toEqual(['patches/a.patch', 'rs-sdk.pin']);
+    expect(gitSdkPatchFilesAt(c2, dir)).toEqual(['patches/a.patch', 'patches/b.patch', 'rs-sdk.pin']);
     prefetchGitBlobDigestsAt(c1, ['src/a.ts', 'README.md', 'missing.ts'], dir);
     prefetchGitBlobDigestsAt(c2, ['src/a.ts', 'README.md'], dir);
     expect(gitBlobDigestAt(c1, 'src/a.ts', dir)).toBe(gitBlobDigestAt(c2, 'src/a.ts', dir));

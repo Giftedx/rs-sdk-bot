@@ -199,8 +199,13 @@ describe('cross-branch artifact hydration', () => {
 
       const hashOf = (k: string) => (k === k0 ? 'ch0' : k === k1 ? 'ch1' : undefined);
       expect(hydrateCacheFromManifestDir(artDir, route, { cacheDir, caseHashOf: hashOf, rootDir: repoRoot })).toBe(2);
-      expect(findVariant(repoRoot, join(cacheDir, cacheKey('ch0', 'new-account')), ['row.json', 'end.sav'])).toBeDefined();
-      expect(findVariant(repoRoot, join(cacheDir, cacheKey('ch1', 'fp0')), ['row.json', 'end.sav'])).toBeDefined();
+      const v0 = findVariant(repoRoot, join(cacheDir, cacheKey('ch0', 'new-account')), ['row.json', 'end.sav']);
+      const v1 = findVariant(repoRoot, join(cacheDir, cacheKey('ch1', 'fp0')), ['row.json', 'end.sav']);
+      expect(v0).toBeDefined();
+      expect(v1).toBeDefined();
+      const { readStoredVariantDeps } = await import('./route-chain');
+      expect(readStoredVariantDeps(v0!)).toEqual({ deps: digestFiles(repoRoot, ['seg0.ts']), depSource: 'loaded' });
+      expect(readStoredVariantDeps(v1!)).toEqual({ deps: digestFiles(repoRoot, ['seg1.ts']), depSource: 'loaded' });
 
       // Mutating seg1.ts stops hydration at segment 1 while segment 0 still hydrates cleanly.
       const cacheDir2 = join(dir, 'cache2');

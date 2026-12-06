@@ -364,6 +364,27 @@ function speculateJobs(): number {
   return wanted > 1 ? unitsThatFit(wanted, BENCH_CASE_GB, freeGB(), floorGB(root)) : 0;
 }
 
+// Reads a stored variant's flat deps.json (Record<relPath, sha256>) and source.txt ('loaded' | 'static').
+export function readStoredVariantDeps(entryDir: string): { deps: Deps; depSource: DepSource } | undefined {
+  const depsPath = join(entryDir, 'deps.json');
+  if (!existsSync(depsPath)) return undefined;
+  try {
+    const raw = JSON.parse(readFileSync(depsPath, 'utf8')) as unknown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+    const deps: Deps = {};
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof v !== 'string') return undefined;
+      deps[k] = v;
+    }
+    const sourcePath = join(entryDir, 'source.txt');
+    const src = existsSync(sourcePath) ? readFileSync(sourcePath, 'utf8').trim() : 'loaded';
+    const depSource: DepSource = src === 'static' ? 'static' : 'loaded';
+    return { deps, depSource };
+  } catch {
+    return undefined;
+  }
+}
+
 async function runChain(route: Route, seed: number, opts: ChainOpts) {
   const tools = await chainTools(seed, opts.sets);
   const cases = tools.cases;
@@ -404,10 +425,7 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
     if (i < first && !entry) throw new Error(`--from ${opts.from}: segment ${name} is not cached for this start state; run the chain without --from first`);
     if (entry && (i < first || (opts.cache && !opts.verify && !opts.from))) {
       const cached = JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow;
-      try {
-        const storedDeps = JSON.parse(readFileSync(join(entry, 'deps.json'), 'utf8')) as { source?: DepSource; deps?: Deps };
-        if (storedDeps.deps) segDeps = { deps: storedDeps.deps, depSource: storedDeps.source ?? 'loaded' };
-      } catch { /* fallback below */ }
+      segDeps = readStoredVariantDeps(entry);
       // The entry may come from a chain that reached this start state at another playtime: the copy keeps the
       // segment's ticks on this chain's clock, so the last save's playtime stays the route's logged-in ticks.
       writeFileSync(endSave, withSavePlaytime(readFileSync(join(entry, 'end.sav')), from.playtime + (cached.ticks ?? 0)));

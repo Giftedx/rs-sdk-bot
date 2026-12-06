@@ -103,6 +103,13 @@ export function gitTreeEntry(sha: string, relPath: string, cwd = ROOT): string {
   return r.status === 0 ? r.stdout.trim() : '';
 }
 
+// SDK pin + patch file list at commit `sha` (matches bench-exec.ts sdkAndPatchesFiles() without using HEAD's working tree).
+export function gitSdkPatchFilesAt(sha: string, cwd = ROOT): string[] {
+  const r = spawnSync('git', ['ls-tree', '-r', '--name-only', sha, '--', 'rs-sdk.pin', 'patches'], { cwd, encoding: 'utf8', windowsHide: true });
+  if (r.status !== 0) return [];
+  return lines(r.stdout).filter(f => f === 'rs-sdk.pin' || (f.startsWith('patches/') && f.endsWith('.patch'))).sort();
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The mapping (pure, tested): changed files + closures + route tables -> affected segments.
 
@@ -510,15 +517,24 @@ export type ReusableRunMatch = {
   mode: 'exact' | 'manifest' | 'zero-diff';
 };
 
+const TEST_FILE_RE = /\.test\.[cm]?[jt]sx?$/;
+const RUNTIME_OR_DATA_PATH_RE = /^(?:packages\/|scripts\/|knowledge\/|patches\/|vendor\/|rs-sdk\.pin$|bunfig\.toml$|package\.json$|bun\.lock$)/;
+const isPatchOrVendorPath = (f: string) =>
+  f === 'rs-sdk.pin' || f.startsWith('patches/') || f === 'vendor/rs-sdk' || f.startsWith('vendor/rs-sdk/');
+const isNonTestRuntimePath = (f: string) => RUNTIME_OR_DATA_PATH_RE.test(f) && !TEST_FILE_RE.test(f);
+
 // Content-addressed cross-commit and cross-branch run reuse: finds an existing passing or in-progress plain run of
 // `route` on `seeds` whose inputs are provably identical to `targetSha`:
 //   1. `exact`: candidate head_sha === targetSha.
-//   2. `manifest`: completed passing run whose per-seed route-manifest.json matches `targetSha` via manifestMatches()
-//      (matching DEP_CACHE_VERSION, SAVE_FINGERPRINT_VERSION, harness/SDK/patch sets, vendor submodule gitlink, segment
-//      signatures, env, and every loaded/Worker/data file sha256 at `targetSha`).
-//   3. `zero-diff`: in-progress/queued run or pre-manifest completed run whose symmetric git diff against `targetSha`
-//      touches zero files in the conservative static union closure (harness + patches + route-table + static segment
-//      closures + Worker spawners + content data files + bunfig.toml) and keeps identical vendor/rs-sdk gitlink.
+//   2. `zero-diff`: in-progress/queued run or pre-manifest completed run whose symmetric git diff against `targetSha`
+//      touches zero files in the conservative static union closure (when `allowCodeZeroDiff` is true, i.e., `targetSha`
+//      is HEAD where `conservativeClosure` was built) OR zero non-test runtime/data paths (when `allowCodeZeroDiff` is
+//      false, e.g., `baseSha` whose closure could contain an import that HEAD removed), and keeps identical vendor/patch
+//      state.
+//   3. `manifest`: completed passing run whose per-seed route-manifest.json matches `targetSha` via manifestMatches()
+//      (matching DEP_CACHE_VERSION, SAVE_FINGERPRINT_VERSION, harness/SDK/patch sets, vendor submodule gitlink, zero
+//      patch/vendor diff between candSha and targetSha, segment signatures, env, and every loaded/Worker/data file sha256
+//      at `targetSha`).
 export function pickContentAddressedRun(input: {
   runs: readonly RunInfo[];
   route: string;
@@ -528,6 +544,9 @@ export function pickContentAddressedRun(input: {
   harnessFiles: readonly string[];
   sdkPatchFiles: readonly string[];
   conservativeClosure: ReadonlySet<string>;
+  // True only when `conservativeClosure` was computed at `targetSha` itself (HEAD). When false (e.g., `baseSha`),
+  // zero-diff only skips non-runtime diffs (docs/tools/tests) and falls through to manifest verification for code edits.
+  allowCodeZeroDiff?: boolean;
   jobsOf: (id: number) => string[];
   artifactsOf: (id: number) => ArtifactInfo[];
   manifestsOf: (id: number, seedNos: readonly number[]) => Map<number, RouteManifest> | null;
@@ -540,6 +559,7 @@ export function pickContentAddressedRun(input: {
   const seedNos = input.seeds.split(',').map(Number);
   const wantTitle = routeRunTitle(input.route, input.seeds).trim();
   const targetVendor = input.treeEntryAt(input.targetSha, 'vendor/rs-sdk');
+  const allowCodeZeroDiff = input.allowCodeZeroDiff ?? true;
 
   const eligible = (r: RunInfo): boolean => {
     if (r.status === 'completed' && r.conclusion !== 'success') return false;
@@ -576,19 +596,24 @@ export function pickContentAddressedRun(input: {
     const candVendor = input.treeEntryAt(candSha, 'vendor/rs-sdk');
     if (!targetVendor || candVendor !== targetVendor) continue;
 
-    // Fast path: symmetric diff touches zero files in the conservative static union closure (works for both
-    // completed and in-progress runs without downloading any artifact!).
+    // Symmetric diff between candSha and targetSha. Required fail-closed for both zero-diff and vendorMatched.
     const diff = input.diffBetween(candSha, input.targetSha);
-    if (diff !== null) {
-      const touchesPatch = diff.some(f => f === 'rs-sdk.pin' || f.startsWith('patches/') || f === 'vendor/rs-sdk' || f.startsWith('vendor/rs-sdk/'));
-      if (!touchesPatch && diff.every(f => !input.conservativeClosure.has(f))) {
+    const touchesPatch = diff === null || diff.some(isPatchOrVendorPath);
+
+    // Fast path: symmetric diff touches zero relevant files (works for both completed and in-progress runs without
+    // downloading any artifact!).
+    if (diff !== null && !touchesPatch) {
+      const safe = allowCodeZeroDiff
+        ? diff.every(f => !input.conservativeClosure.has(f))
+        : diff.every(f => !isNonTestRuntimePath(f));
+      if (safe) {
         return { id: String(r.id), sha: candSha, branch: r.head_branch, mode: 'zero-diff' };
       }
     }
 
     // Manifest path (completed passing runs): proves input identity against the segment's exact recorded deps even
-    // when an unrelated static-closure branch changed.
-    if (r.status === 'completed') {
+    // when an unrelated static-closure branch changed or HEAD removed an import that candSha/baseSha still used.
+    if (r.status === 'completed' && !touchesPatch) {
       const manifests = input.manifestsOf(r.id, seedNos);
       if (!manifests || !seedNos.every(s => manifests.has(s))) continue;
       // Ensure every sdkPatchFile at targetSha also existed identically at candSha (so clean-runner vendorTreeDigest matches).
@@ -752,18 +777,23 @@ if (import.meta.main) {
   const closures = new Map<string, Set<string>>();
   for (const c of benchCases()) closures.set(c.key, new Set(releaseFiles(resolveCaseEntries(c), ROOT, memo).map(rel)));
   const harnessList = benchHarnessFiles().map(rel);
-  const sdkPatchList = sdkAndPatchesFiles().map(rel);
-  const harnessSet = new Set([...harnessList, ...sdkPatchList]);
+  const headSdkPatchList = sdkAndPatchesFiles().map(rel);
+  const baseSdkPatchList = gitSdkPatchFilesAt(baseSha, ROOT);
+  const harnessSet = new Set([...harnessList, ...headSdkPatchList, ...baseSdkPatchList]);
   const routeTableDeps = new Set(releaseFiles(['scripts/measure/route-cases.ts'], ROOT, memo).map(rel));
   const serviceClosure = new Set(entryClosureFiles(['packages/core/src/route-service.ts', 'packages/core/src/route-worker.ts']).map(rel));
   const baseSigMap = signaturesAt(baseSha);
   const headSigMap = routeSignatures(ROUTES as never, segmentKey as never);
 
-  const findReusable = (routeName: string, targetSha: string, sigMap: Record<string, string>) => {
+  const findReusable = (routeName: string, targetSha: string, sigMap: Record<string, string>, isHead: boolean) => {
     const r = ROUTES[routeName]!;
-    const segKeys = r.segments.map((_, i) => segmentKey(r, i));
+    const prefix = `extra:route:${routeName}:`;
+    const segKeys = isHead
+      ? r.segments.map((_, i) => segmentKey(r, i))
+      : Object.keys(sigMap).filter(k => k.startsWith(prefix)).sort();
     const conservativeClosure = buildConservativeRouteClosure(segKeys, closures, harnessSet, routeTableDeps, serviceClosure);
     const segmentSignatures = segKeys.map(k => ({ key: k, signature: sigMap[k] ?? '' }));
+    const targetSdkPatches = isHead ? headSdkPatchList : baseSdkPatchList;
     return pickContentAddressedRun({
       runs: recentRuns,
       route: routeName,
@@ -771,8 +801,9 @@ if (import.meta.main) {
       targetSha,
       segmentSignatures,
       harnessFiles: harnessList,
-      sdkPatchFiles: sdkPatchList,
+      sdkPatchFiles: targetSdkPatches,
       conservativeClosure,
+      allowCodeZeroDiff: isHead,
       jobsOf,
       artifactsOf,
       manifestsOf: (id, seedNos) => {
@@ -791,8 +822,8 @@ if (import.meta.main) {
   };
 
   const pairs = routes.map(r => {
-    const baseMatch = findReusable(r, baseSha, baseSigMap);
-    const headMatch = findReusable(r, headSha, headSigMap);
+    const baseMatch = findReusable(r, baseSha, baseSigMap, false);
+    const headMatch = findReusable(r, headSha, headSigMap, true);
     return {
       route: r,
       baseMatch,
