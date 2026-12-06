@@ -36,7 +36,7 @@
     },
     "typecheck": {
       "command_match": "bun run typecheck",
-      "linux": 60,
+      "linux": 45,
       "floor_sec": 3.0
     },
     "test-shards": {
@@ -127,7 +127,7 @@
       "floor_sec": 11.0
     },
     "linux (1)": {
-      "wall_cap_sec": 120,
+      "wall_cap_sec": 60,
       "boot_cap_sec": 35,
       "floor_sec": 11.0
     },
@@ -135,6 +135,11 @@
       "wall_cap_sec": 115,
       "boot_cap_sec": 35,
       "floor_sec": 12.0
+    },
+    "linux (5, checks)": {
+      "wall_cap_sec": 65,
+      "boot_cap_sec": 30,
+      "floor_sec": 11.0
     },
     "windows": {
       "wall_cap_sec": 195,
@@ -182,7 +187,7 @@
       "floor_sec": 12.2
     },
     "route-chain:ironman-plan-stages": {
-      "wall_cap_sec": 1600,
+      "wall_cap_sec": 1100,
       "boot_cap_sec": 70,
       "floor_sec": 11.9
     },
@@ -240,6 +245,11 @@
       "wall_cap_sec": 360,
       "boot_cap_sec": 45,
       "floor_sec": 15.0
+    },
+    "feedback-telemetry": {
+      "wall_cap_sec": 45,
+      "boot_cap_sec": 20,
+      "floor_sec": 8.0
     }
   }
 }

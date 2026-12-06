@@ -686,6 +686,18 @@ jobs:
         if: matrix.role == 'checks'
       - run: bun tools/check-doc-links.ts
         if: matrix.role == 'checks'
+      - name: Verify feedback-loop budget declarations and ratchet
+        if: matrix.role == 'checks'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ]; then
+            git fetch --no-tags --depth=1 origin "$PR_BASE_SHA"
+            bun tools/feedback-budget.ts --declare-check --check-ratchet --base "$PR_BASE_SHA"
+          else
+            bun tools/feedback-budget.ts --declare-check
+          fi
       - run: bun tools/check-rev289-parity.ts --strict
         if: matrix.role == 'checks'
       # A Windows checkout (CRLF in the SDK submodule) and this runner give one release for one commit
@@ -983,3 +995,34 @@ jobs:
             .practice/fleet-trade-capacity-*/transfer.err
             .practice/fleet-trade-capacity-*/auth-*.log
             .practice/fleet-trade-capacity-*/auth-*.err
+  # Records per-commit job timings and enforces loop wall/boot budgets on master pushes with zero PR critical-path cost.
+  feedback-telemetry:
+    needs: [linux, windows]
+    if: ${{ always() && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - name: Audit CI feedback-loop budgets and record commit telemetry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bun tools/feedback-budget.ts --audit-run "${{ github.run_id }}" --warn-cache --summary "$GITHUB_STEP_SUMMARY" --json ".practice/telemetry/run-${{ github.run_id }}.json"
+      - name: Retain commit latency telemetry
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ci-telemetry-${{ github.sha }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+          path: .practice/telemetry/
+
