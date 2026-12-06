@@ -1,5 +1,5 @@
 diff --git a/server/engine/src/app.ts b/server/engine/src/app.ts
-index ec3ce9f7c..38d11d088 100644
+index ec3ce9f..38d11d0 100644
 --- a/server/engine/src/app.ts
 +++ b/server/engine/src/app.ts
 @@ -1,3 +1,4 @@
@@ -18,11 +18,32 @@ index ec3ce9f7c..38d11d088 100644
  
  let exiting = false;
  function safeExit() {
+diff --git a/server/engine/src/db/query.ts b/server/engine/src/db/query.ts
+index 6a52ee1..41b8b5a 100644
+--- a/server/engine/src/db/query.ts
++++ b/server/engine/src/db/query.ts
+@@ -14,7 +14,7 @@ let dialect: Dialect;
+ // telemetry compaction during a post-deploy reconnect storm) starves login queries and
+ // players see "login server offline". WAL adds db.sqlite-wal/-shm files; file-copy
+ // backups must checkpoint first (sqlite3 db.sqlite ".backup out.db").
+-const SQLITE_PRAGMAS = "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 10000;";
++const SQLITE_PRAGMAS = "PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;";
+ 
+ if (Environment.db.backend === 'sqlite') {
+     // rs-sdk: Bun has no node:sqlite — pick the dialect for the active runtime.
 diff --git a/server/engine/src/engine/World.ts b/server/engine/src/engine/World.ts
-index 4cc0110..89ed985 100644
+index 4cc0110..4b90502 100644
 --- a/server/engine/src/engine/World.ts
 +++ b/server/engine/src/engine/World.ts
-@@ -72,6 +72,9 @@ import UpdateFriendList from '#/network/game/server/model/UpdateFriendList.js';
+@@ -39,6 +39,7 @@ import WordEnc from '#/cache/wordenc/WordEnc.js';
+ import { BlockWalk } from '#/engine/entity/BlockWalk.js';
+ import { EntityLifeCycle } from '#/engine/entity/EntityLifeCycle.js';
+ import { NpcList } from '#/engine/entity/EntityList.js';
++import { MoveSpeed } from '#/engine/entity/MoveSpeed.js';
+ import { PlayerTimerType } from '#/engine/entity/EntityTimer.js';
+ import { HuntModeType } from '#/engine/entity/hunt/HuntModeType.js';
+ import Loc from '#/engine/entity/Loc.js';
+@@ -72,6 +73,9 @@ import UpdateFriendList from '#/network/game/server/model/UpdateFriendList.js';
  import UpdateIgnoreList from '#/network/game/server/model/UpdateIgnoreList.js';
  import UpdateRebootTimer from '#/network/game/server/model/UpdateRebootTimer.js';
  import ClientSocket from '#/server/ClientSocket.js';
@@ -32,7 +53,7 @@ index 4cc0110..89ed985 100644
  import { FriendsServerOpcodes } from '#/server/friend/FriendServer.js';
  import { FriendThreadMessage } from '#/server/friend/FriendThread.js';
  import { LoggerEventType } from '#/server/logger/LoggerEventType.js';
-@@ -114,6 +117,21 @@ type LogoutRequest = {
+@@ -114,6 +118,21 @@ type LogoutRequest = {
      lastAttempt: number;
  };
  
@@ -54,7 +75,7 @@ index 4cc0110..89ed985 100644
  class World {
      private loginThread = new Worker(new URL('../server/login/LoginThread.ts', import.meta.url));
      private friendThread = new Worker(new URL('../server/friend/FriendThread.ts', import.meta.url));
-@@ -381,9 +399,91 @@ class World {
+@@ -381,9 +400,90 @@ class World {
  
      // ----
  
@@ -126,11 +147,10 @@ index 4cc0110..89ed985 100644
 +            np++;
 +            ph = (Math.imul(ph ^ ((p.x << 16) | (p.z << 2) | p.level), 0x9e3779b1) + p.slot) >>> 0;
 +        }
-+        for (const n of this.npcs) {
-+            if (!n) continue;
++        this.npcs.forEachActive(n => {
 +            nn++;
 +            nh = (Math.imul(nh ^ ((n.x << 16) | (n.z << 2) | n.level), 0x85ebca6b) + n.nid) >>> 0;
-+        }
++        });
 +        const draws = simRandDraws - this.simTraceDraws;
 +        this.simTraceDraws = simRandDraws;
 +        this.simTraceLines.push(`n=${this.currentTick - this.simAnchorTick} t=${this.currentTick} ph=${ph.toString(16)} nh=${nh.toString(16)} np=${np} nn=${nn} r=${draws} io=${this.loginRequests.size}/${this.logoutRequests.size} late=${this.simLate}`);
@@ -156,10 +176,29 @@ index 4cc0110..89ed985 100644
          } catch (err) {
              if (err instanceof Error) {
                  printError('eep eep cabbage! An unhandled error occurred during the cycle: ' + err.message);
-@@ -748,7 +849,18 @@ class World {
+@@ -660,7 +761,7 @@ class World {
+ 
+         // - npc hunt players if not busy
+         if (this.getTotalPlayers() > 0) {
+-            for (const npc of this.npcs) {
++            this.npcs.forEachActive(npc => {
+                 // Check if npc is alive
+                 if (npc.isActive) {
+                     // Hunts will process even if the npc is delayed during this portion
+@@ -672,7 +773,7 @@ class World {
+                         }
+                     }
+                 }
+-            }
++            });
+         }
+ 
+         this.cycleStats[WorldStat.WORLD] = Date.now() - start;
+@@ -748,14 +849,25 @@ class World {
      // - modes
      private processNpcs(): void {
          const start: number = Date.now();
+-        for (const npc of this.npcs) {
 +        // Cells of SIM_NPC_NEAR tiles: an npc in the cell of a player or in a cell next to it takes its turn.
 +        let near: Set<number> | null = null;
 +        if (SIM_NPC_NEAR > 0) {
@@ -170,12 +209,104 @@ index 4cc0110..89ed985 100644
 +                for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) near.add((cx + dx) * 65536 + cz + dz);
 +            }
 +        }
-         for (const npc of this.npcs) {
-+            if (near && !near.has(Math.floor(npc.x / SIM_NPC_NEAR) * 65536 + Math.floor(npc.z / SIM_NPC_NEAR))) continue;
++        this.npcs.forEachActive(npc => {
++            if (near && !near.has(Math.floor(npc.x / SIM_NPC_NEAR) * 65536 + Math.floor(npc.z / SIM_NPC_NEAR))) return;
              try {
                  npc.turn();
              } catch (err) {
-@@ -2339,6 +2451,13 @@ class World {
+                 console.error(err);
+                 this.removeNpc(npc, 0);
+             }
+-        }
++        });
+         this.cycleStats[WorldStat.NPC] = Date.now() - start;
+     }
+ 
+@@ -1284,7 +1396,35 @@ class World {
+             );
+         }
+ 
+-        for (const npc of this.npcs) {
++        this.npcs.forEachActive(npc => {
++            const packed = ((npc.z & 0x3fff) | ((npc.x & 0x3fff) << 14) | ((npc.level & 0x3) << 28)) >>> 0;
++            if (
++                npc.masks === 0 &&
++                !npc.tele &&
++                !npc.jump &&
++                npc.runDir === -1 &&
++                npc.walkDir === -1 &&
++                npc.hitmarkDamage === -1 &&
++                npc.hitmark2Damage === -1 &&
++                npc.animId === -1 &&
++                npc.spotanimId === -1 &&
++                npc.faceSquareX === -1 &&
++                npc.sayMessage === null &&
++                packed === npc._syncPacked &&
++                npc.type === npc._syncType &&
++                npc.isActive === npc._syncActive &&
++                npc.faceEntity === npc._syncFaceEntity &&
++                npc.faceAngleX === npc._syncAngleX &&
++                npc.faceAngleZ === npc._syncAngleZ
++            ) {
++                return;
++            }
++            npc._syncPacked = packed;
++            npc._syncType = npc.type;
++            npc._syncActive = npc.isActive;
++            npc._syncFaceEntity = npc.faceEntity;
++            npc._syncAngleX = npc.faceAngleX;
++            npc._syncAngleZ = npc.faceAngleZ;
+             // facing (reorientEntity/reorient) runs in Npc.turn(), not here.
+             rsbuf.computeNpc(
+                 npc.x,
+@@ -1316,7 +1456,7 @@ class World {
+                 npc.spotanimHeight,
+                 npc.spotanimTime
+             );
+-        }
++        });
+     }
+ 
+     // - map update
+@@ -1399,9 +1539,34 @@ class World {
+         }
+ 
+         // - reset npcs
+-        for (const npc of this.npcs) {
+-            npc.resetEntity(false);
+-        }
++        this.npcs.forEachActive(npc => {
++            if (
++                npc.masks !== 0 ||
++                npc.tele ||
++                npc.jump ||
++                npc.walkDir !== -1 ||
++                npc.runDir !== -1 ||
++                npc.stepsTaken !== 0 ||
++                npc.interacted ||
++                npc.apRangeCalled ||
++                npc.lastTickX !== npc.x ||
++                npc.lastTickZ !== npc.z ||
++                npc.lastLevel !== npc.level ||
++                npc.target !== null ||
++                npc.faceEntity !== -1 ||
++                npc.animId !== -1 ||
++                npc.spotanimId !== -1 ||
++                npc.sayMessage !== null ||
++                npc.hitmarkDamage !== -1 ||
++                npc.hitmark2Damage !== -1 ||
++                npc.hitmarkSlot !== 0 ||
++                npc.faceSquareX !== -1 ||
++                npc.exactStartX !== -1 ||
++                npc.moveSpeed !== MoveSpeed.WALK
++            ) {
++                npc.resetEntity(false);
++            }
++        });
+ 
+         // - reset invs (world)
+         for (const inv of this.invs) {
+@@ -2339,6 +2504,13 @@ class World {
                      player.teleport(3221, 3219, 0);
                  }
  
@@ -189,8 +320,97 @@ index 4cc0110..89ed985 100644
                  this.newPlayers.add(player);
                  client.state = 1;
              } catch (err) {
+diff --git a/server/engine/src/engine/entity/EntityList.ts b/server/engine/src/engine/entity/EntityList.ts
+index 8f1eba1..779a4b6 100644
+--- a/server/engine/src/engine/entity/EntityList.ts
++++ b/server/engine/src/engine/entity/EntityList.ts
+@@ -10,6 +10,10 @@ abstract class EntityList<T extends Entity> extends Array<T | undefined> {
+ 
+     // runtime
+     protected lastUsedIndex: number = 0;
++    private activeVersion: number = 0;
++    private activeCacheVersion: number = -1;
++    private activeCache: T[] = [];
++    private activeIds: Int32Array = new Int32Array(0);
+ 
+     protected constructor(size: number, indexPadding: number) {
+         super(size);
+@@ -46,6 +50,49 @@ abstract class EntityList<T extends Entity> extends Array<T | undefined> {
+         }
+     }
+ 
++    forEachActive(fn: (entity: T) => void): void {
++        if (this.activeCacheVersion !== this.activeVersion) {
++            const cache: T[] = [];
++            const idsArr: number[] = [];
++            const ids = this.ids;
++            for (let id = 0; id < ids.length; id++) {
++                const index = ids[id];
++                if (index === -1) {
++                    continue;
++                }
++                const entity = this[index];
++                if (typeof entity === 'undefined') {
++                    continue;
++                }
++                cache.push(entity);
++                idsArr.push(id);
++            }
++            this.activeCache = cache;
++            this.activeIds = Int32Array.from(idsArr);
++            this.activeCacheVersion = this.activeVersion;
++        }
++        const v = this.activeVersion;
++        const cache = this.activeCache;
++        const cachedIds = this.activeIds;
++        for (let i = 0; i < cache.length; i++) {
++            fn(cache[i]);
++            if (this.activeVersion !== v) {
++                const ids = this.ids;
++                for (let id = cachedIds[i] + 1; id < ids.length; id++) {
++                    const index = ids[id];
++                    if (index === -1) {
++                        continue;
++                    }
++                    const entity = this[index];
++                    if (typeof entity !== 'undefined') {
++                        fn(entity);
++                    }
++                }
++                return;
++            }
++        }
++    }
++
+     get count(): number {
+         return Math.max(this.length - this.free.size, 0);
+     }
+@@ -73,6 +120,7 @@ abstract class EntityList<T extends Entity> extends Array<T | undefined> {
+         this.ids[id] = index;
+         this[index] = entity;
+         this.lastUsedIndex = id;
++        this.activeVersion++;
+     }
+ 
+     remove(id: number): void {
+@@ -85,6 +133,7 @@ abstract class EntityList<T extends Entity> extends Array<T | undefined> {
+             this.ids[id] = -1;
+             this.free.add(index);
+             delete this[index];
++            this.activeVersion++;
+         }
+     }
+ 
+@@ -95,6 +144,7 @@ abstract class EntityList<T extends Entity> extends Array<T | undefined> {
+         for (let i: number = 0; i < this.ids.length; i++) {
+             this.free.add(i);
+         }
++        this.activeVersion++;
+     }
+ }
+ 
 diff --git a/server/engine/src/engine/entity/NetworkPlayer.ts b/server/engine/src/engine/entity/NetworkPlayer.ts
-index c4b3935f5..797c82632 100644
+index c4b3935..797c826 100644
 --- a/server/engine/src/engine/entity/NetworkPlayer.ts
 +++ b/server/engine/src/engine/entity/NetworkPlayer.ts
 @@ -5,6 +5,7 @@ import { CoordGrid } from '#/engine/CoordGrid.js';
@@ -210,7 +430,7 @@ index c4b3935f5..797c82632 100644
                  // todo: move out of model
                  if (success && message.category === ClientGameProtCategory.USER_EVENT) {
 diff --git a/server/engine/src/engine/entity/Npc.ts b/server/engine/src/engine/entity/Npc.ts
-index b115cfc38..449ce6902 100644
+index b115cfc..34dfe13 100644
 --- a/server/engine/src/engine/entity/Npc.ts
 +++ b/server/engine/src/engine/entity/Npc.ts
 @@ -35,6 +35,7 @@ import ScriptRunner from '#/engine/script/ScriptRunner.js';
@@ -221,7 +441,128 @@ index b115cfc38..449ce6902 100644
  import LinkList from '#/datastruct/LinkList.js';
  import { printError } from '#/util/Logger.js';
  
-@@ -990,6 +991,11 @@ export default class Npc extends PathingEntity {
+@@ -73,6 +74,23 @@ export default class Npc extends PathingEntity {
+     stuckCounter: number = 0;
+ 
+     heroPoints: HeroPoints = new HeroPoints(16); // be sure to reset when stats are recovered/reset
++    private cachedType: NpcType | null = null;
++    private cachedTypeId: number = -1;
++
++    _syncPacked: number = -1;
++    _syncType: number = -1;
++    _syncActive: boolean = false;
++    _syncFaceEntity: number = -2;
++    _syncAngleX: number = -2;
++    _syncAngleZ: number = -2;
++
++    getType(): NpcType {
++        if (this.cachedTypeId !== this.type || !this.cachedType) {
++            this.cachedTypeId = this.type;
++            this.cachedType = NpcType.get(this.type);
++        }
++        return this.cachedType;
++    }
+ 
+     constructor(level: number, x: number, z: number, width: number, length: number, lifecycle: EntityLifeCycle, nid: number, type: number, blockWalk: BlockWalk) {
+         super(level, x, z, width, length, lifecycle, blockWalk, MoveStrategy.NAIVE, NpcInfoProt.FACE_COORD, NpcInfoProt.FACE_ENTITY);
+@@ -199,6 +217,8 @@ export default class Npc extends PathingEntity {
+         this.delayedUntil = -1;
+         this.huntTarget = null;
+         this.queue.clear();
++        this._syncPacked = -1;
++        this._syncType = -1;
+     }
+ 
+     getVar(id: number) {
+@@ -292,7 +312,7 @@ export default class Npc extends PathingEntity {
+             this.uid = (this.type << 16) | this.nid;
+             this.unfocus();
+             this.playAnimation(-1, 0); // reset animation or last anim has a chance to appear on respawn
+-            const npcType: NpcType = NpcType.get(this.type);
++            const npcType: NpcType = this.getType();
+             for (let index = 0; index < npcType.stats.length; index++) {
+                 const level = npcType.stats[index];
+                 this.levels[index] = level;
+@@ -428,12 +448,11 @@ export default class Npc extends PathingEntity {
+ 
+     resetDefaults(): void {
+         this.clearInteraction();
+-        const type: NpcType = NpcType.get(this.type);
++        const type: NpcType = this.getType();
+         this.targetOp = type.defaultmode;
+ 
+-        const npcType: NpcType = NpcType.get(this.type);
+-        this.huntMode = npcType.huntmode;
+-        this.huntrange = npcType.huntrange;
++        this.huntMode = type.huntmode;
++        this.huntrange = type.huntrange;
+         this.huntClock = 0;
+         this.huntTarget = null;
+         // Reset timer interval
+@@ -530,7 +549,7 @@ export default class Npc extends PathingEntity {
+             // Every time we regen, let's reload regen interval from NPC type
+             // This seems to match NPC behavior for when they change type, the regenrate doesn't update until a regen happens
+             // See: Vorkath in OSRS
+-            const type = NpcType.get(this.type);
++            const type = this.getType();
+             this.regenInterval = type.regenrate;
+             this.regenClock = 0;
+ 
+@@ -549,7 +568,7 @@ export default class Npc extends PathingEntity {
+ 
+     private processTimers() {
+         if (this.timerInterval > 0 && ++this.timerClock >= this.timerInterval) {
+-            const type = NpcType.get(this.type);
++            const type = this.getType();
+             const script = ScriptProvider.getByTrigger(ServerTriggerType.AI_TIMER, type.id, type.category);
+             if (script) {
+                 this.executeScript(ScriptRunner.init(script, this));
+@@ -559,7 +578,7 @@ export default class Npc extends PathingEntity {
+     }
+ 
+     private processQueue() {
+-        if (!this.isActive) {
++        if (!this.isActive || this.queue.head() === null) {
+             return;
+         }
+ 
+@@ -571,7 +590,7 @@ export default class Npc extends PathingEntity {
+ 
+             if (!this.delayed && request.delay <= 0) {
+                 request.unlink();
+-                const type: NpcType = NpcType.get(this.type);
++                const type: NpcType = this.getType();
+                 const script = ScriptProvider.getByTrigger(request.queueId, type.id, type.category);
+                 if (script) {
+                     const state = ScriptRunner.init(script, this, null, request.args);
+@@ -589,7 +608,7 @@ export default class Npc extends PathingEntity {
+ 
+         // Failsafe
+         if (this.targetOp === NpcMode.NULL) {
+-            const type: NpcType = NpcType.get(this.type);
++            const type: NpcType = this.getType();
+             this.targetOp = type.defaultmode;
+         }
+ 
+@@ -715,7 +734,7 @@ export default class Npc extends PathingEntity {
+     }
+ 
+     private wanderMode(): void {
+-        const type = NpcType.get(this.type);
++        const type = this.getType();
+ 
+         // 1/8 chance to move every tick (even if they already have a destination)
+         if (type.moverestrict !== MoveRestrict.NOMOVE && Math.random() < 0.125) {
+@@ -736,7 +755,7 @@ export default class Npc extends PathingEntity {
+     }
+ 
+     private patrolMode(): void {
+-        const type = NpcType.get(this.type);
++        const type = this.getType();
+         const patrolPoints = type.patrolCoord;
+ 
+         if (patrolPoints.length === 0) {
+@@ -990,6 +1009,11 @@ export default class Npc extends PathingEntity {
          }
      }
  
@@ -233,7 +574,7 @@ index b115cfc38..449ce6902 100644
      private huntPlayers(hunt: HuntType): Entity[] {
          const type: NpcType = NpcType.get(this.type);
          const players: Entity[] = [];
-@@ -1001,21 +1007,26 @@ export default class Npc extends PathingEntity {
+@@ -1001,21 +1025,26 @@ export default class Npc extends PathingEntity {
              }
  
              if (hunt.checkNotBusy && player.busy()) {
@@ -260,7 +601,7 @@ index b115cfc38..449ce6902 100644
                      continue;
                  }
              }
-@@ -1025,6 +1036,7 @@ export default class Npc extends PathingEntity {
+@@ -1025,6 +1054,7 @@ export default class Npc extends PathingEntity {
                      return checkVar.varId === -1 || hunt.checkHuntCondition(player.getVar(checkVar.varId) as number, checkVar.condition, checkVar.val);
                  })
              ) {
@@ -268,7 +609,7 @@ index b115cfc38..449ce6902 100644
                  continue;
              }
  
-@@ -1038,9 +1050,11 @@ export default class Npc extends PathingEntity {
+@@ -1038,9 +1068,11 @@ export default class Npc extends PathingEntity {
                      quantity = player.invTotalCat(hunt.checkInv, hunt.checkObjCat);
                  }
                  if (!hunt.checkHuntCondition(quantity, hunt.checkInvCondition, hunt.checkInvVal)) {
@@ -281,7 +622,7 @@ index b115cfc38..449ce6902 100644
          }
          return players;
 diff --git a/server/engine/src/engine/entity/Player.ts b/server/engine/src/engine/entity/Player.ts
-index 9bfc1057f..337595e9e 100644
+index 9bfc105..337595e 100644
 --- a/server/engine/src/engine/entity/Player.ts
 +++ b/server/engine/src/engine/entity/Player.ts
 @@ -43,6 +43,7 @@ import ScriptRunner from '#/engine/script/ScriptRunner.js';
@@ -311,7 +652,7 @@ index 9bfc1057f..337595e9e 100644
          if (this.nextTarget) {
              this.target = this.nextTarget;
 diff --git a/server/engine/src/engine/script/ScriptRunner.ts b/server/engine/src/engine/script/ScriptRunner.ts
-index b568cf587..51f89e861 100644
+index b568cf5..51f89e8 100644
 --- a/server/engine/src/engine/script/ScriptRunner.ts
 +++ b/server/engine/src/engine/script/ScriptRunner.ts
 @@ -1,3 +1,5 @@
@@ -345,7 +686,7 @@ index b568cf587..51f89e861 100644
          state.self = self;
  
 diff --git a/server/engine/src/engine/script/handlers/PlayerOps.ts b/server/engine/src/engine/script/handlers/PlayerOps.ts
-index 4920db978..c43046b63 100644
+index 4920db9..c43046b 100644
 --- a/server/engine/src/engine/script/handlers/PlayerOps.ts
 +++ b/server/engine/src/engine/script/handlers/PlayerOps.ts
 @@ -1114,7 +1114,8 @@ const PlayerOps: CommandHandlers = {
@@ -358,8 +699,273 @@ index 4920db978..c43046b63 100644
          state.activePlayer.afkEventReady = false;
      },
  
+diff --git a/server/engine/src/network/rsbuf/index.ts b/server/engine/src/network/rsbuf/index.ts
+index 17265db..4d55cf9 100644
+--- a/server/engine/src/network/rsbuf/index.ts
++++ b/server/engine/src/network/rsbuf/index.ts
+@@ -13,6 +13,8 @@ const PLAYER_RENDERER = new PlayerRenderer();
+ const PLAYER_INFO = new PlayerInfoEncoder();
+ 
+ const NPCS: Array<Npc | null> = Array<Npc | null>(16384).fill(null);
++const DIRTY_PLAYERS: Player[] = [];
++const DIRTY_NPCS: Npc[] = [];
+ const NPC_RENDERER = new NpcRenderer();
+ const NPC_INFO = new NpcInfoEncoder();
+ 
+@@ -116,6 +118,10 @@ export function computePlayer(
+     player.exactMove = exactMove;
+ 
+     PLAYER_RENDERER.computeInfo(player);
++    if (!player.dirty) {
++        player.dirty = true;
++        DIRTY_PLAYERS.push(player);
++    }
+ 
+     const list = PLAYER_GRID.get(player.coord.packed);
+     if (list) {
+@@ -212,20 +218,24 @@ export function computeNpc(
+         return;
+     }
+ 
+-    const coord = CoordGrid.from(x, y, z);
+-    if (coord.packed !== npc.coord.packed && (CoordGrid.zone(coord.x()) !== CoordGrid.zone(npc.coord.x()) || CoordGrid.zone(coord.z()) !== CoordGrid.zone(npc.coord.z()) || coord.y() !== npc.coord.y())) {
+-        ZONE_MAP.zone(npc.coord.x(), npc.coord.y(), npc.coord.z()).removeNpc(nid);
+-        ZONE_MAP.zone(coord.x(), coord.y(), coord.z()).addNpc(nid);
++    const packed = ((z & 0x3fff) | ((x & 0x3fff) << 14) | ((y & 0x3) << 28)) >>> 0;
++    if (packed !== npc.coord.packed) {
++        const coord = new CoordGrid(packed);
++        if (CoordGrid.zone(x) !== CoordGrid.zone(npc.coord.x()) || CoordGrid.zone(z) !== CoordGrid.zone(npc.coord.z()) || y !== npc.coord.y()) {
++            ZONE_MAP.zone(npc.coord.x(), npc.coord.y(), npc.coord.z()).removeNpc(nid);
++            ZONE_MAP.zone(x, y, z).addNpc(nid);
++        }
++        npc.coord = coord;
+     }
+ 
+     npc.ntype = ntype;
+-    npc.coord = coord;
+     npc.tele = tele;
+     npc.jump = jump;
+     npc.runDir = runDir;
+     npc.walkDir = walkDir;
+     npc.active = active;
+-    npc.masks = masks >>> 0;
++    const uMasks = masks >>> 0;
++    npc.masks = uMasks;
+     npc.faceEntity = faceEntity;
+     npc.faceX = faceX;
+     npc.faceZ = faceZ;
+@@ -244,7 +254,20 @@ export function computeNpc(
+     npc.graphicHeight = graphicHeight;
+     npc.graphicDelay = graphicDelay;
+ 
+-    NPC_RENDERER.computeInfo(npc);
++    if (uMasks !== 0) {
++        NPC_RENDERER.computeInfo(npc);
++    }
++
++    if (!npc.dirty && (
++        uMasks !== 0 || tele || jump || runDir !== -1 || walkDir !== -1 ||
++        faceX !== -1 || faceZ !== -1 ||
++        damageTaken !== -1 || damageType !== -1 || damageTaken2 !== -1 || damageType2 !== -1 ||
++        currentHitpoints !== -1 || baseHitpoints !== -1 || animId !== -1 || animDelay !== -1 ||
++        say != null || graphicId !== -1 || graphicHeight !== -1 || graphicDelay !== -1
++    )) {
++        npc.dirty = true;
++        DIRTY_NPCS.push(npc);
++    }
+ }
+ 
+ export function npcInfo(pos: number, pid: number, dx: number, dz: number, rebuild: boolean): Uint8Array {
+@@ -299,12 +322,19 @@ export function cleanup(): void {
+     PLAYER_RENDERER.removeTemporary();
+     NPC_RENDERER.removeTemporary();
+ 
+-    for (const player of PLAYERS) {
+-        player?.cleanup();
++    for (let i = 0; i < DIRTY_PLAYERS.length; i++) {
++        const player = DIRTY_PLAYERS[i];
++        player.dirty = false;
++        player.cleanup();
+     }
+-    for (const npc of NPCS) {
+-        npc?.cleanup();
++    DIRTY_PLAYERS.length = 0;
++
++    for (let i = 0; i < DIRTY_NPCS.length; i++) {
++        const npc = DIRTY_NPCS[i];
++        npc.dirty = false;
++        npc.cleanup();
+     }
++    DIRTY_NPCS.length = 0;
+ }
+ 
+ export function cleanupPlayerBuildArea(pid: number): void {
+diff --git a/server/engine/src/network/rsbuf/npc.ts b/server/engine/src/network/rsbuf/npc.ts
+index 97b7d61..ee84d42 100644
+--- a/server/engine/src/network/rsbuf/npc.ts
++++ b/server/engine/src/network/rsbuf/npc.ts
+@@ -26,6 +26,7 @@ export class Npc {
+     graphicHeight = -1;
+     graphicDelay = -1;
+     observers = 0;
++    dirty = false;
+ 
+     constructor(
+         readonly nid: number,
+diff --git a/server/engine/src/network/rsbuf/player.ts b/server/engine/src/network/rsbuf/player.ts
+index cc57481..20979c3 100644
+--- a/server/engine/src/network/rsbuf/player.ts
++++ b/server/engine/src/network/rsbuf/player.ts
+@@ -55,6 +55,7 @@ export class Player {
+     graphicHeight = -1;
+     graphicDelay = -1;
+     exactMove: ExactMove | null = null;
++    dirty = false;
+ 
+     constructor(readonly pid: number) {}
+ 
+diff --git a/server/engine/src/network/rsbuf/renderer.ts b/server/engine/src/network/rsbuf/renderer.ts
+index a26b8ed..8033439 100644
+--- a/server/engine/src/network/rsbuf/renderer.ts
++++ b/server/engine/src/network/rsbuf/renderer.ts
+@@ -33,6 +33,15 @@ export class PlayerRenderer {
+     private readonly caches: Array<Array<Uint8Array | null>> = Array.from({ length: 9 }, () => Array<Uint8Array | null>(2048).fill(null));
+     private readonly highs = new Uint16Array(2048);
+     private readonly lows = new Uint16Array(2048);
++    private readonly dirtyMask = new Uint8Array(2048);
++    private readonly dirtyPids: number[] = [];
++
++    private markDirty(id: number): void {
++        if (id >= 0 && id < 2048 && this.dirtyMask[id] === 0) {
++            this.dirtyMask[id] = 1;
++            this.dirtyPids.push(id);
++        }
++    }
+ 
+     computeInfo(player: Player): void {
+         const masks = player.masks;
+@@ -84,6 +93,7 @@ export class PlayerRenderer {
+ 
+         if (highs > 0) {
+             this.highs[pid] = highs + PlayerRenderer.header(masks);
++            this.markDirty(pid);
+         }
+ 
+         if (lows > 0) {
+@@ -102,6 +112,9 @@ export class PlayerRenderer {
+         if (cache[id] !== null && !message.persists()) {
+             return 0;
+         }
++        if (prot !== PlayerInfoProt.APPEARANCE) {
++            this.markDirty(id);
++        }
+         return encodeInfo(cache, id, message);
+     }
+ 
+@@ -126,10 +139,30 @@ export class PlayerRenderer {
+     }
+ 
+     removeTemporary(): void {
+-        this.highs.fill(0);
+-        for (const prot of [PlayerInfoProt.ANIM, PlayerInfoProt.FACE_ENTITY, PlayerInfoProt.SAY, PlayerInfoProt.DAMAGE, PlayerInfoProt.DAMAGE2, PlayerInfoProt.FACE_COORD, PlayerInfoProt.CHAT, PlayerInfoProt.SPOT_ANIM]) {
+-            this.caches[playerInfoProtIndex(prot)].fill(null);
+-        }
++        const dirty = this.dirtyPids;
++        const mask = this.dirtyMask;
++        const c1 = this.caches[1];
++        const c2 = this.caches[2];
++        const c3 = this.caches[3];
++        const c4 = this.caches[4];
++        const c5 = this.caches[5];
++        const c6 = this.caches[6];
++        const c7 = this.caches[7];
++        const c8 = this.caches[8];
++        for (let i = 0; i < dirty.length; i++) {
++            const id = dirty[i];
++            mask[id] = 0;
++            this.highs[id] = 0;
++            c1[id] = null;
++            c2[id] = null;
++            c3[id] = null;
++            c4[id] = null;
++            c5[id] = null;
++            c6[id] = null;
++            c7[id] = null;
++            c8[id] = null;
++        }
++        dirty.length = 0;
+     }
+ 
+     removePermanent(id: number): void {
+@@ -151,6 +184,15 @@ export class NpcRenderer {
+     private readonly caches: Array<Array<Uint8Array | null>> = Array.from({ length: 8 }, () => Array<Uint8Array | null>(16384).fill(null));
+     private readonly highs = new Uint16Array(16384);
+     private readonly lows = new Uint16Array(16384);
++    private readonly dirtyMask = new Uint8Array(16384);
++    private readonly dirtyNids: number[] = [];
++
++    private markDirty(id: number): void {
++        if (id >= 0 && id < 16384 && this.dirtyMask[id] === 0) {
++            this.dirtyMask[id] = 1;
++            this.dirtyNids.push(id);
++        }
++    }
+ 
+     computeInfo(npc: Npc): void {
+         const masks = npc.masks;
+@@ -194,6 +236,7 @@ export class NpcRenderer {
+ 
+         if (highs > 0) {
+             this.highs[nid] = highs + NpcRenderer.header(masks);
++            this.markDirty(nid);
+         }
+ 
+         if (lows > 0) {
+@@ -207,6 +250,7 @@ export class NpcRenderer {
+         if (cache[id] !== null && !message.persists()) {
+             return 0;
+         }
++        this.markDirty(id);
+         return encodeInfo(cache, id, message);
+     }
+ 
+@@ -231,10 +275,30 @@ export class NpcRenderer {
+     }
+ 
+     removeTemporary(): void {
+-        this.highs.fill(0);
+-        for (const prot of [NpcInfoProt.ANIM, NpcInfoProt.FACE_ENTITY, NpcInfoProt.SAY, NpcInfoProt.DAMAGE, NpcInfoProt.DAMAGE2, NpcInfoProt.CHANGE_TYPE, NpcInfoProt.SPOT_ANIM, NpcInfoProt.FACE_COORD]) {
+-            this.caches[npcInfoProtIndex(prot)].fill(null);
+-        }
++        const dirty = this.dirtyNids;
++        const mask = this.dirtyMask;
++        const c0 = this.caches[0];
++        const c1 = this.caches[1];
++        const c2 = this.caches[2];
++        const c3 = this.caches[3];
++        const c4 = this.caches[4];
++        const c5 = this.caches[5];
++        const c6 = this.caches[6];
++        const c7 = this.caches[7];
++        for (let i = 0; i < dirty.length; i++) {
++            const id = dirty[i];
++            mask[id] = 0;
++            this.highs[id] = 0;
++            c0[id] = null;
++            c1[id] = null;
++            c2[id] = null;
++            c3[id] = null;
++            c4[id] = null;
++            c5[id] = null;
++            c6[id] = null;
++            c7[id] = null;
++        }
++        dirty.length = 0;
+     }
+ 
+     removePermanent(id: number): void {
 diff --git a/server/engine/src/server/ClientSocket.ts b/server/engine/src/server/ClientSocket.ts
-index edee06da3..b469b240a 100644
+index edee06d..b469b24 100644
 --- a/server/engine/src/server/ClientSocket.ts
 +++ b/server/engine/src/server/ClientSocket.ts
 @@ -19,6 +19,10 @@ export default abstract class ClientSocket {
@@ -410,7 +1016,7 @@ index 0274867..70bdb14 100644
          }
 diff --git a/server/engine/src/simseed.ts b/server/engine/src/simseed.ts
 new file mode 100644
-index 000000000..f68277e40
+index 0000000..f68277e
 --- /dev/null
 +++ b/server/engine/src/simseed.ts
 @@ -0,0 +1,48 @@
@@ -463,7 +1069,7 @@ index 000000000..f68277e40
 +    if (actionFile && actionLines.length) { fs.appendFileSync(actionFile, actionLines.join('\n') + '\n'); actionLines = []; }
 +}
 diff --git a/server/engine/tools/pack/config/PackShared.ts b/server/engine/tools/pack/config/PackShared.ts
-index 2812a3ec5..519b1df50 100644
+index 2812a3e..519b1df 100644
 --- a/server/engine/tools/pack/config/PackShared.ts
 +++ b/server/engine/tools/pack/config/PackShared.ts
 @@ -633,7 +633,8 @@ export async function packConfigs(cache: FileStream, modelFlags: number[]) {
@@ -503,7 +1109,7 @@ index 2812a3ec5..519b1df50 100644
 +
 +
 diff --git a/server/engine/tools/pack/interface/PackClient.ts b/server/engine/tools/pack/interface/PackClient.ts
-index 88a931a7f..4a38cd523 100644
+index 88a931a..4a38cd5 100644
 --- a/server/engine/tools/pack/interface/PackClient.ts
 +++ b/server/engine/tools/pack/interface/PackClient.ts
 @@ -42,7 +42,9 @@ export function packClientInterface(cache: FileStream, modelFlags: number[]) {
@@ -519,7 +1125,7 @@ index 88a931a7f..4a38cd523 100644
  
 diff --git a/server/webclient/src/lite/session-end.test.ts b/server/webclient/src/lite/session-end.test.ts
 new file mode 100644
-index 000000000..ea4adf869
+index 0000000..ea4adf8
 --- /dev/null
 +++ b/server/webclient/src/lite/session-end.test.ts
 @@ -0,0 +1,23 @@
@@ -547,7 +1153,7 @@ index 000000000..ea4adf869
 + await expect(pumpSessionEnd({isLoggedOut:()=>false,isInGame:()=>true,pumpPackets:async()=>{throw Error('bad stream');}})).rejects.toThrow('bad stream');
 +});
 diff --git a/server/webclient/src/lite/session.ts b/server/webclient/src/lite/session.ts
-index f7c5e5a67..99fb031f8 100644
+index f7c5e5a..99fb031 100644
 --- a/server/webclient/src/lite/session.ts
 +++ b/server/webclient/src/lite/session.ts
 @@ -33,6 +33,15 @@ const KEEPALIVE_CYCLES = 50;
@@ -606,16 +1212,3 @@ index f7c5e5a67..99fb031f8 100644
  
                  if (++cycles % KEEPALIVE_CYCLES === 0) {
                      client.writeOpcode(ClientProt.NO_TIMEOUT);
-diff --git a/server/engine/src/db/query.ts b/server/engine/src/db/query.ts
-index 6a52ee1..41b8b5a 100644
---- a/server/engine/src/db/query.ts
-+++ b/server/engine/src/db/query.ts
-@@ -14,7 +14,7 @@ let dialect: Dialect;
- // telemetry compaction during a post-deploy reconnect storm) starves login queries and
- // players see "login server offline". WAL adds db.sqlite-wal/-shm files; file-copy
- // backups must checkpoint first (sqlite3 db.sqlite ".backup out.db").
--const SQLITE_PRAGMAS = "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 10000;";
-+const SQLITE_PRAGMAS = "PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;";
-
- if (Environment.db.backend === 'sqlite') {
-     // rs-sdk: Bun has no node:sqlite — pick the dialect for the active runtime.
