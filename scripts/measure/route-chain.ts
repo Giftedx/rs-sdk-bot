@@ -10,16 +10,20 @@
 // the cached state.
 //
 // Usage: bun scripts/measure/route-chain.ts [route] [--seed n | --seeds 7,8,9 [--seed-jobs n]] [--from <id>] [--to <id>]
-//          [--no-cache] [--verify] [--trace] [--no-speculate] [--set KEY=value]...
+//          [--no-cache] [--verify] [--trace] [--no-speculate] [--guess-slice i/n] [--set KEY=value]...
 // --from reruns from that segment on and takes the segments before it from the cache (they must be there); --trace
 // keeps the engine's per-tick world hash and action log of each segment it runs (trace-diff.ts compares two).
 // Prints ROUTE_CHAIN_SEGMENT and ROUTE_CHAIN_RESULT lines, which hosted job logs keep, and writes
 // .practice/route-chain/<route>/seed-<n>/report.json.
 // ROUTE_CHAIN_SPECULATE=n (one seed at a time, with the cache) first runs the segments the cache misses n at a time,
-// each from the start state the cache guesses for it (speculate below), then walks the chain as above.
+// each from the start state the cache guesses for it (speculate below), then walks the chain as above. Engines side by
+// side can change a result: a route plan with a wall-clock budget can give up under the load, so CI runs one engine a
+// runner instead. --guess-slice i/n runs only slice i of n of those segments, one at a time, writes the variant folders
+// it stored to seed-<n>/guess-stored.txt and exits; CI's route-chain-guess jobs run the slices on n runners and the
+// route-chain job adds their folders to its cache before the chain walk.
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { parsePracticeSave, saveClock, saveFingerprint, withSavePlaytime } from '../../packages/core/src/player-save';
 import { floorGB, freeGB, unitsThatFit } from '../../packages/core/src/heavy-admission';
 import { BENCH_CASE_GB } from './bench-start-check';
@@ -107,11 +111,11 @@ async function chainTools(seed: number, sets: readonly string[]) {
   const cases = new Map(benchCases().map(c => [c.key, c]));
   type Case = NonNullable<ReturnType<typeof cases.get>>;
   // The files a stored result depends on (dep-cache.ts segmentDeps), and the store of one passed result.
-  const store = (entryDir: string, c: Case, endSave: string, text: string, modules: string, row: SegmentRow) => {
+  const store = (entryDir: string, c: Case, endSave: string, text: string, modules: string, row: SegmentRow): string => {
     const recorded = existsSync(modules) ? JSON.parse(readFileSync(modules, 'utf8')) as string[] : null;
     const deps = segmentDeps(recorded, resolveCaseEntries(c), () => caseClosureFiles(c), () => entryClosureFiles(ROUTE_SERVICE_ENTRIES));
     row.deps = { source: deps.source, files: deps.files.length };
-    storeVariant(entryDir, digestFiles(root, deps.files), deps.source, dir => {
+    return storeVariant(entryDir, digestFiles(root, deps.files), deps.source, dir => {
       copyFileSync(endSave, join(dir, 'end.sav'));
       writeFileSync(join(dir, 'worker.log'), text);
       if (existsSync(modules)) copyFileSync(modules, join(dir, 'modules.json'));
@@ -165,7 +169,35 @@ export function speculationPlan(steps: readonly { valid: string | undefined; sta
   return run;
 }
 
-async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: number): Promise<void> {
+// `--guess-slice i/n` (CI route-chain-guess, one runner per slice): the segments of slice i of n, by their last wall
+// time, longest first into the slice with the least time so far. Every slice job computes the same split from the
+// same cache. Each slice keeps chain order.
+export type Slice = { index: number; count: number };
+export function guessSlices(weights: readonly number[], count: number): number[][] {
+  const out = Array.from({ length: Math.max(1, count) }, () => ({ items: [] as number[], total: 0 }));
+  const order = weights.map((w, i) => ({ w, i })).sort((a, b) => b.w - a.w || a.i - b.i);
+  for (const { w, i } of order) {
+    const least = out.reduce((best, s) => (s.total < best.total ? s : best));
+    least.items.push(i);
+    least.total += w;
+  }
+  return out.map(s => s.items.sort((a, b) => a - b));
+}
+
+export function parseSlice(text: string): Slice {
+  const m = /^(\d+)\/(\d+)$/.exec(text), index = Number(m?.[1]), count = Number(m?.[2]);
+  if (!m || count < 1 || index < 1 || index > count) throw new Error(`--guess-slice needs i/n with 1 <= i <= n, not ${text}`);
+  return { index, count };
+}
+
+// The last wall time of a step's stale entry, or `fallback` without one.
+const staleWallMs = (stale: string | undefined, fallback: number): number => {
+  try { return stale ? (JSON.parse(readFileSync(join(stale, 'row.json'), 'utf8')) as SegmentRow).wallMs ?? fallback : fallback; } catch { return fallback; }
+};
+
+// Runs pass 1 and returns the variant folders it stored, relative to CACHE_ROOT. With `slice`, it runs only that slice
+// of the missed segments, even one alone, and the chain walk runs in another job.
+async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: number, slice?: Slice): Promise<string[]> {
   const tools = await chainTools(seed, opts.sets);
   pruneRouteCache();
   const dir = join(OUT_ROOT, route.name, `seed-${seed}`, 'speculate');
@@ -188,9 +220,12 @@ async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: numb
     if (!next) break;
     start = join(next, 'end.sav');
   }
-  const plan = speculationPlan(steps).map(i => steps[i]!);
+  const missed = speculationPlan(steps).map(i => steps[i]!);
+  const DEFAULT_WALL_MS = 60_000;
+  const plan = slice ? guessSlices(missed.map(s => staleWallMs(s.stale, DEFAULT_WALL_MS)), slice.count)[slice.index - 1]!.map(k => missed[k]!) : missed;
+  const stored: string[] = [];
   // One segment to run is the chain walk's own first run: nothing runs beside it.
-  if (plan.length < 2) return;
+  if (!slice && plan.length < 2) return stored;
   const t0 = Date.now();
   let next = 0, passed = 0;
   const slotBase = Number(process.env.BENCH_SLOT_BASE ?? 0);
@@ -218,12 +253,13 @@ async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: numb
           endPlaytime: run.r!.endPlaytime ?? null, startFingerprint: from.fingerprint, endFingerprint: run.r!.endFingerprint ?? null,
           ledger: parseLedgers(run.text), wallMs: Date.now() - s0, result: run.failure, caseHash: step.caseHash,
         };
-        tools.store(step.entryDir, tools.cases.get(key)!, endSave, run.text, modules, row);
+        stored.push(relative(CACHE_ROOT, tools.store(step.entryDir, tools.cases.get(key)!, endSave, run.text, modules, row)).replaceAll('\\', '/'));
       }
       console.log(`ROUTE_CHAIN_SPECULATE ${JSON.stringify({ seed, i: step.i, id: seg.id, ok, guessed: !!steps[step.i - 1]?.stale, wallMs: Date.now() - s0 })}`);
     }
   }));
-  console.log(`ROUTE_CHAIN_SPECULATE_DONE ${JSON.stringify({ seed, ran: plan.length, ok: passed, jobs: Math.min(jobs, plan.length), wallMs: Date.now() - t0 })}`);
+  console.log(`ROUTE_CHAIN_SPECULATE_DONE ${JSON.stringify({ seed, ran: plan.length, missed: missed.length, ...(slice ? { slice: `${slice.index}/${slice.count}` } : {}), ok: passed, jobs: Math.min(jobs, plan.length), wallMs: Date.now() - t0 })}`);
+  return stored;
 }
 
 // How many segments pass 1 may run at once: ROUTE_CHAIN_SPECULATE, cut to the engines that fit in free memory.
@@ -328,7 +364,8 @@ if (import.meta.main) {
   const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
   const sets: string[] = [];
   for (let i = argv.indexOf('--set'); i >= 0; i = argv.indexOf('--set')) sets.push(argv.splice(i, 2)[1]!);
-  const seeds = value('--seeds'), seedJobs = Math.max(1, Number(value('--seed-jobs') ?? 1)), seed = Number(value('--seed') ?? 7);
+  const seeds = value('--seeds'), seedJobs = Math.max(1, Number(value('--seed-jobs') ?? 1)), seed = Number(value('--seed') ?? 7), guessSlice = value('--guess-slice');
+  if (guessSlice && seeds) throw new Error('--guess-slice runs one seed: give --seed');
   const from = value('--from'), to = value('--to'), trace = has('--trace'), noCache = has('--no-cache'), verify = has('--verify'), noSpeculate = has('--no-speculate');
   const name = argv.shift() ?? 'ironman-strict';
   if (argv.length) throw new Error(`unknown arguments: ${argv.join(' ')}`);
@@ -360,7 +397,16 @@ if (import.meta.main) {
     process.exit(ticks.every(t => t !== null) ? 0 : 1);
   }
   const opts: ChainOpts = { from, to, cache: !noCache, verify, trace, sets };
-  const jobs = opts.cache && !verify && !from && !trace && !noSpeculate ? speculateJobs() : 0;
+  const guesses = opts.cache && !verify && !from && !trace && !noSpeculate;
+  if (guessSlice) {
+    // The chain walk runs in its own job: this job only runs its slice and lists what it stored for that job.
+    const manifest = join(OUT_ROOT, route.name, `seed-${seed}`, 'guess-stored.txt');
+    mkdirSync(join(OUT_ROOT, route.name, `seed-${seed}`), { recursive: true });
+    const stored = guesses ? await speculate(route, seed, opts, 1, parseSlice(guessSlice)) : [];
+    writeFileSync(manifest, stored.map(s => `${s}\n`).join(''));
+    process.exit(0);
+  }
+  const jobs = guesses ? speculateJobs() : 0;
   if (jobs > 1) await speculate(route, seed, opts, jobs);
   const { summary, rows } = await runChain(route, seed, opts);
   console.log(`\n${route.name} seed ${seed} (${route.rules})\n${table(rows)}\n${summary.ok ? `route ${summary.ticks} ticks` : `stopped at ${summary.failed}`}`);
