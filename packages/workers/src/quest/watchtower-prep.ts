@@ -1,5 +1,5 @@
 // Strict Watch Tower item-acquisition & bank-staging helpers (pure planners + live runner).
-import type { Session } from '../../../core/src/inprocess/types';
+import type { Session } from '../../../core/src/inprocess';
 import { resolveOpenQuest } from './runtime';
 import {
     bankCounts,
@@ -195,7 +195,23 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
         bank = bankCounts(q.s);
     }
 
-    const needAemad = miss.needRopes > 0 || miss.needPickaxe || miss.needVialWater;
+    const needAemad = miss.needRopes > 0 || miss.needPickaxe;
+    if (miss.needVialWater) {
+        await closeBankChecked(q);
+        // Wizards' Guild floor 2 has a free vial (229) spawn + sink (or Catherby 2808,3343) without touching shops.
+        const gotVial = await pickupGroundItem(q, 'vial spawn', WATCHTOWER_PREP_ITEMS.vialEmpty, { x: 2808, z: 3343, tol: 2 }, 1, 60);
+        if (gotVial) {
+            await q.travel('catherby fountain vial', { x: 2802, z: 3440, tol: 2 });
+            for (let f = 0; f < 4 && !q.has(WATCHTOWER_PREP_ITEMS.vialWater); f++) {
+                const water = q.findLoc((l: any) => /fountain|sink|well|pump/i.test(l.name ?? ''));
+                if (water) await q.useOnLoc(WATCHTOWER_PREP_ITEMS.vialEmpty, water);
+                await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.vialWater), 6);
+            }
+        }
+        bank = await openBankChecked(q, 'post vial fill bank', { x: 2655, z: 3283 });
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+    }
     if (needAemad || miss.foodCount < 10) {
         await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(2000, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
         await closeBankChecked(q);
@@ -204,19 +220,7 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
             await buyFromNpcShop(q, /^aemad$/i, [
                 ...(miss.needRopes > 0 ? [{ id: WATCHTOWER_PREP_ITEMS.rope, pattern: /^rope$/i, wantTotal: miss.needRopes }] : []),
                 ...(miss.needPickaxe ? [{ id: 1265, pattern: /bronze pickaxe/i, wantTotal: 1 }] : []),
-                ...(miss.needVialWater ? [{ id: WATCHTOWER_PREP_ITEMS.vialWater, pattern: /vial of water/i, wantTotal: 1 }] : []),
             ]);
-            if (miss.needVialWater && !q.has(WATCHTOWER_PREP_ITEMS.vialWater)) {
-                await q.travel('to ardy port jiminua', { x: 2775, z: 3108, tol: 3 });
-                await buyFromNpcShop(q, /^jiminua$/i, [
-                    { id: WATCHTOWER_PREP_ITEMS.vialWater, pattern: /vial of water/i, wantTotal: 1 },
-                ]);
-                if (miss.needPestle && !q.has(WATCHTOWER_PREP_ITEMS.pestle)) {
-                    await buyFromNpcShop(q, /^jiminua$/i, [
-                        { id: WATCHTOWER_PREP_ITEMS.pestle, pattern: /pestle and mortar/i, wantTotal: 1 },
-                    ]);
-                }
-            }
         }
         if (miss.foodCount < 10) {
             await q.travel('to ardy baker', { x: 2655, z: 3311, tol: 2 });

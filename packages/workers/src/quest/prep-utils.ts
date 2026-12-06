@@ -1,7 +1,7 @@
 // Shared banking, shopping, equipment, and ground-pickup helpers for strict quest preparation.
 import { ensureBankOpen, withdrawBatchFast, type BankTargetPoint } from '../../../core/src/bank-trip';
 import { depositPack } from '../../../core/src/deposit';
-import type { Session } from '../../../core/src/inprocess/types';
+import type { Session } from '../../../core/src/inprocess';
 
 export interface QuestPrepHandle {
     s: Session;

@@ -489,7 +489,22 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
-    if (miss.needPapyrus > 0 || miss.needCharcoal > 0 || miss.needHammer || miss.needChisel || miss.needRope || miss.needVialWater) {
+    if (miss.needVialWater) {
+        await closeBankChecked(q);
+        const gotVial = await pickupGroundItem(q, 'vial spawn', LEGENDS_ITEMS.vial, { x: 2808, z: 3343, tol: 2 }, 1, 60);
+        if (gotVial) {
+            await q.travel('catherby fountain vial', { x: 2802, z: 3440, tol: 2 });
+            for (let f = 0; f < 4 && !q.has(LEGENDS_ITEMS.vialWater); f++) {
+                const water = q.findLoc((l: any) => /fountain|sink|well|pump/i.test(l.name ?? ''));
+                if (water) await q.useOnLoc(LEGENDS_ITEMS.vial, water);
+                await q.waitUntil(() => q.has(LEGENDS_ITEMS.vialWater), 6);
+            }
+        }
+        bank = await openBankChecked(q, 'post vial fill bank');
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+    }
+    if (miss.needPapyrus > 0 || miss.needCharcoal > 0 || miss.needHammer || miss.needChisel || miss.needRope) {
         await withdrawIdsChecked(q, [
             { id: LEGENDS_ITEMS.coins, amount: Math.min(1000, bank[LEGENDS_ITEMS.coins] ?? 0) },
         ]);
@@ -501,7 +516,6 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
             ...(miss.needHammer ? [{ id: LEGENDS_ITEMS.hammer, pattern: /^hammer$/i, wantTotal: 1 }] : []),
             ...(miss.needChisel ? [{ id: LEGENDS_ITEMS.chisel, pattern: /^chisel$/i, wantTotal: 1 }] : []),
             ...(miss.needRope ? [{ id: LEGENDS_ITEMS.rope, pattern: /^rope$/i, wantTotal: 1 }] : []),
-            ...(miss.needVialWater ? [{ id: LEGENDS_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }] : []),
         ]);
         bank = await openBankChecked(q, 'post obli bank', SHILO_BANK);
         await depositAllExcept(q, new Set());
