@@ -166,6 +166,10 @@ async function chainTools(seed: number, sets: readonly string[]) {
   process.env.BENCH_ALL = '1';
   const setKeys = sets.map(kv => kv.split('=')[0]!);
   for (const kv of sets) { const [k, ...v] = kv.split('='); process.env[k!] = v.join('='); }
+  // The warm pool (createWarmSegmentPool) sets bench variables such as RANDOM_EVENTS and SIM_LOCKSTEP in this process
+  // when its first segment runs. Hash every segment on the environment as it stands here, so a segment keys the same
+  // before and after the pool starts, and the same as in a fresh run.
+  const hashEnv: Readonly<Record<string, string | undefined>> = { ...process.env };
   const { computeCaseHash } = await import('./aio-practice-bench');
   const {
     benchHarnessFiles, caseClosureFiles, entryClosureFiles, isHashableEnvKey, resolveCaseEntries,
@@ -202,12 +206,12 @@ async function chainTools(seed: number, sets: readonly string[]) {
     cases,
     computeDeps,
     store,
-    caseHashOf: (c: Case) => computeCaseHash(c, undefined, { closure: false }),
+    caseHashOf: (c: Case) => computeCaseHash(c, hashEnv, { closure: false }),
     manifestMeta: () => ({
       harness: digestFiles(root, benchHarnessFiles()),
       sdkAndPatches: digestFiles(root, sdkAndPatchesFiles().map(rel)),
       vendorTreeDigest: vendorWorkingTreeDigest(),
-      env: Object.entries(process.env)
+      env: Object.entries(hashEnv)
         .filter((e): e is [string, string] => e[1] !== undefined && isHashableEnvKey(e[0], setKeys))
         .sort(([a], [b]) => a.localeCompare(b)),
     }),
@@ -298,6 +302,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
   let simBenchDirFn: typeof import('../../packages/core/src/practice-paths').simBenchDir | null = null;
   let jobFilesWritten: string[] = [];
   let savedEnv: Record<string, string | undefined> | null = null;
+  let fleetWatch: ReturnType<typeof setInterval> | null = null;
   let onSignal: ((sig: NodeJS.Signals) => void) | null = null;
 
   const ensureInit = async (initialSlot: number) => {
@@ -312,7 +317,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
         { BENCH_JOB_FILES },
         { simBenchDir },
         { killTree },
-        { admitStart, START_REFUSED_EXIT },
+        { admitStart, START_REFUSED_EXIT, FLEET_STOP_EXIT, fleetStop, liveBotProcs, readFleetFacts },
       ] = await Promise.all([
         import('../../packages/practice/src/stack'),
         import('./bench-stop'),
@@ -324,15 +329,31 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
         import('./bench-start-check'),
       ]);
       const checkSlots = opts.slots?.length ? opts.slots : [initialSlot];
+      let liveBots = 0;
       const refusal = await admitStart(
         { root, engines: checkSlots.length, ports: checkSlots.map(slotPort) },
         Number(process.env.BENCH_WAIT_MIN ?? 0) * 60_000,
-        { memoryOnly: opts.force || process.env.BENCH_FORCE === '1' },
+        { memoryOnly: opts.force || process.env.BENCH_FORCE === '1', seen: facts => { liveBots = liveBotProcs(facts.procs); } },
       );
       if (refusal) {
         console.error(refusal);
         process.exit(START_REFUSED_EXIT);
       }
+      // Beside a live fleet the pool reads the free memory each 5 s, as aio-practice-bench.ts does. Under the floor and
+      // the swarm's reserve it ends its workers and engines and exits, so the memory goes back to the fleet.
+      let fleetStopping = false;
+      fleetWatch = setInterval(() => {
+        if (fleetStopping) return;
+        const reason = fleetStop(readFleetFacts(root, liveBots));
+        if (!reason) return;
+        fleetStopping = true;
+        console.error(reason);
+        void (async () => {
+          try { await stop(); } catch { /* ignore */ }
+          process.exit(FLEET_STOP_EXIT);
+        })();
+      }, 5000);
+      (fleetWatch as { unref?(): void }).unref?.();
       savedEnv = {
         RANDOM_EVENTS: process.env.RANDOM_EVENTS,
         LOOT_WATCH: process.env.LOOT_WATCH,
@@ -360,7 +381,9 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
       startStackFn = startStack;
       stopStackFn = stopStack;
       runBenchCaseFn = runBenchCase;
-      presets = { ...PRESETS };
+      // runBenchCase registers start:<case> here, and proveInProcess checks the START line against PRESETS in prove.ts:
+      // both must be the same object.
+      presets = PRESETS;
       simBenchDirFn = simBenchDir;
 
       let interrupted = false;
@@ -473,6 +496,10 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
   };
 
   const stop = async () => {
+    if (fleetWatch) {
+      clearInterval(fleetWatch);
+      fleetWatch = null;
+    }
     if (onSignal) {
       process.off('SIGINT', onSignal);
       process.off('SIGTERM', onSignal);
