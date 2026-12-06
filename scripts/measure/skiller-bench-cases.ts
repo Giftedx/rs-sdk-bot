@@ -869,7 +869,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: 'extra:craft-entrana-glass-70', timeoutMs: 600_000,
       output: /"xpPerTick":([\d.]+)/,
       presetConfig: { position: { x: 2808, z: 3441, level: 0 }, skills: { Crafting: 52, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 }, bank: [{ id: 995, count: 500 }] },
-      pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,"level":(?:7\d|[89]\d)\b/.test(s),
+      pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"level":(?:7\d|[89]\d)\b/.test(s),
     }),
     skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['25000', 'PICK_FLAX=1', 'TARGET_LEVEL=70', 'RAW_RESERVE=0', 'DEPOSIT_CLUTTER=1'], {
       key: 'extra:craft-flax-seers-70', timeoutMs: 600_000,
@@ -877,11 +877,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 52, Agility: 50, Hitpoints: 50 } },
       pass: s => ok(s) && /SPIN_BANK .*"ok":true/.test(s),
     }),
-    skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=120000'], {
+    skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=40000'], {
       key: 'extra:craft-entrana-glass-99', timeoutMs: 900_000,
       output: /"xpPerTick":([\d.]+)/,
       presetConfig: { position: { x: 2808, z: 3441, level: 0 }, skills: { Crafting: 52, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 }, bank: [{ id: 995, count: 500 }] },
-      pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,"level":99\b/.test(s),
+      pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"level":99\b/.test(s),
     }),
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=10000', 'CAP=3000', 'MEMBERS=1', 'ORDER_MODE=best-effort', 'ALLOW_EMPTY=1'], {
       key: 'extra:fletch-banked-willows', timeoutMs: 600_000, output: /"made":(\d+)/,

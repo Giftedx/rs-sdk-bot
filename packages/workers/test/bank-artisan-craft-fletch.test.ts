@@ -4,6 +4,7 @@ import {
     entranaGlassOptions,
     entranaGlassProduct,
     inventoryRecipes,
+    parseProductionCli,
     runEntranaGlass,
     runInventoryBank,
     runSpinBowstrings,
@@ -160,6 +161,7 @@ test('runInventoryBank allowEmpty=true succeeds with made=0 when bank inputs are
     };
     const res = await runInventoryBank(s, recipe, { maximum: 500, cap: 200, partial: true, allowEmpty: true, members: true });
     expect(res).toMatchObject({ ok: true, made: 0, banked: 0 });
+    expect(parseProductionCli(['bun', 'scripts/aio-skiller.ts', 'bot', 'cut-bow:unstrung_willow_longbow', 'ORDER_MODE=best-effort', 'ALLOW_EMPTY=1'])).toMatchObject({ partial: true, allowEmpty: true });
 });
 
 test('runSpinBowstrings exits immediately with ok=true when PRODUCT_TARGET is already banked', async () => {

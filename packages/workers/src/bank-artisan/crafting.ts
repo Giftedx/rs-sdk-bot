@@ -247,7 +247,7 @@ export async function runSpinBowstrings(
     if (TARGET_LEVEL !== undefined && (!Number.isSafeInteger(TARGET_LEVEL) || TARGET_LEVEL < 2 || TARGET_LEVEL > 99)) {
         throw Error('invalid finite spinning limits');
     }
-    const MAX_MAKE = Number(env.MAX_MAKE ?? (PRODUCT_TARGET !== undefined ? PRODUCT_TARGET : 56));
+    const MAX_MAKE = Number(env.MAX_MAKE ?? (PRODUCT_TARGET !== undefined ? PRODUCT_TARGET : TARGET_LEVEL !== undefined ? 1_000_000 : 56));
     const RAW_RESERVE = Number(env.RAW_RESERVE ?? 50);
     const CAP = Number(posArgs[0] ?? env.CAP ?? 15000);
     const MAX_TRIPS = Number(env.MAX_TRIPS ?? (PICK_FLAX || PRODUCT_TARGET !== undefined ? Math.max(MAX_MAKE + 2, 100) : MAX_MAKE + 2));
@@ -2705,54 +2705,57 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
             const xpBefore = craftingXp();
             const glassBefore = held(1775);
             let startedFast = false;
-            if (hasDirectChannel(s) && canWriteHeldUse(s.client) && (!opt.makeX || canSendCountNow(s.client))) {
-                await reserveUserEvents(s, 2 + (opt.makeX ? 1 : 0));
-                writeHeldUse(s.client, { obj: glass.id, slot: glass.slot, useObj: pipe.id, useSlot: pipe.slot });
-                await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
-                if (opt.makeX) sendCountNow(s.client, opt.count);
-                startedFast = await wait(() => held(1775) < glassBefore || craftingXp() > xpBefore || !!s.sdk.getDialog()?.isOpen, 4);
-                if (!startedFast && opt.makeX) clearCountFlag(s.client);
-            }
-            if (!startedFast && !over()) {
-                await closeModals();
-                const freshPipe = inv().find(i => i.id === 1785);
-                const freshGlass = inv().find(i => i.id === 1775);
-                if (!freshPipe || !freshGlass) continue;
-                await s.sdk.sendUseItemOnItem(freshPipe.slot, freshGlass.slot);
-                await wait(() => !!s.sdk.getState()?.interface?.isOpen || !!s.sdk.getDialog()?.isOpen, 6);
-                await s.sdk.sendClickComponent(componentId(opt.component));
-                if (opt.makeX) {
-                    await wait(() => !!s.sdk.getDialog()?.isOpen, 6);
-                    await s.sdk.sendCountDialog(opt.count);
+            try {
+                if (hasDirectChannel(s) && canWriteHeldUse(s.client) && (!opt.makeX || canSendCountNow(s.client))) {
+                    await reserveUserEvents(s, 2 + (opt.makeX ? 1 : 0));
+                    writeHeldUse(s.client, { obj: glass.id, slot: glass.slot, useObj: pipe.id, useSlot: pipe.slot });
+                    await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
+                    if (opt.makeX) sendCountNow(s.client, opt.count);
+                    startedFast = await wait(() => held(1775) < glassBefore || craftingXp() > xpBefore || !!s.sdk.getDialog()?.isOpen, 4);
+                    if (!startedFast && opt.makeX) clearCountFlag(s.client);
                 }
-            }
-            let lastChange = s.tick();
-            let prevGlass = glassBefore;
-            while (held(1775) > 0 && !over() && !targetReached() && (o.maximum === undefined || made < o.maximum)) {
-                const d = s.sdk.getDialog();
-                if (d?.isOpen && d.options.length === 1 && /continue/i.test(d.options[0]!.text)) {
-                    await s.sdk.sendClickDialog(d.options[0]!.index);
-                    await wait(() => !s.sdk.getDialog()?.isOpen, 3);
-                    break;
+                if (!startedFast && !over()) {
+                    await closeModals();
+                    const freshPipe = inv().find(i => i.id === 1785);
+                    const freshGlass = inv().find(i => i.id === 1775);
+                    if (!freshPipe || !freshGlass) continue;
+                    await s.sdk.sendUseItemOnItem(freshPipe.slot, freshGlass.slot);
+                    await wait(() => !!s.sdk.getState()?.interface?.isOpen || !!s.sdk.getDialog()?.isOpen, 6);
+                    await s.sdk.sendClickComponent(componentId(opt.component));
+                    if (opt.makeX) {
+                        await wait(() => !!s.sdk.getDialog()?.isOpen, 6);
+                        await s.sdk.sendCountDialog(opt.count);
+                    }
                 }
-                const curGlass = held(1775);
-                if (curGlass < prevGlass) {
-                    const delta = prevGlass - curGlass;
+                let lastChange = s.tick();
+                let prevGlass = held(1775);
+                if (prevGlass < glassBefore) idle = 0;
+                while (held(1775) > 0 && !over() && !targetReached() && (o.maximum === undefined || made < o.maximum)) {
+                    const d = s.sdk.getDialog();
+                    if (d?.isOpen && d.options.length === 1 && /continue/i.test(d.options[0]!.text)) {
+                        await s.sdk.sendClickDialog(d.options[0]!.index);
+                        await wait(() => !s.sdk.getDialog()?.isOpen, 3);
+                        break;
+                    }
+                    const curGlass = held(1775);
+                    if (curGlass < prevGlass) {
+                        prevGlass = curGlass;
+                        lastChange = s.tick();
+                        idle = 0;
+                        continue;
+                    }
+                    if (s.tick() - lastChange >= 6) {
+                        idle++;
+                        break;
+                    }
+                    await waitTicks(s, 1);
+                }
+            } finally {
+                const delta = Math.max(0, glassBefore - held(1775));
+                if (delta > 0) {
                     made += delta;
-                    prevGlass = curGlass;
-                    lastChange = s.tick();
                     idle = 0;
-                    continue;
                 }
-                if (s.tick() - lastChange >= 6) {
-                    idle++;
-                    break;
-                }
-                await waitTicks(s, 1);
-            }
-            if (held(1775) < glassBefore && prevGlass === glassBefore) {
-                made += glassBefore - held(1775);
-                idle = 0;
             }
             if (idle >= 3) throw Error('entrana glass blowing stalled');
         }
@@ -2899,23 +2902,37 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
             if (wantBatch <= 0) break;
             if (held(401) + held(1781) < wantBatch) {
                 await walkLocal(ENTRANA_SEAWEED_TOUR[0]!, 3);
+                const skipTiles = new Set<string>();
                 while (held(401) + held(1781) < wantBatch && !over()) {
                     const spot = () =>
                         (s.sdk.getState()?.groundItems ?? [])
-                            .filter(i => i.id === 401 && ENTRANA_SEAWEED_TOUR.some(t => Math.max(Math.abs(i.x - t.x), Math.abs(i.z - t.z)) <= 2))
+                            .filter(
+                                i =>
+                                    i.id === 401
+                                    && (i as { reachable?: boolean }).reachable !== false
+                                    && !skipTiles.has(`${i.x},${i.z}`)
+                                    && ENTRANA_SEAWEED_TOUR.some(t => Math.max(Math.abs(i.x - t.x), Math.abs(i.z - t.z)) <= 2),
+                            )
                             .sort((a, b) => a.distance - b.distance)[0];
                     let ground = spot();
                     if (!ground) {
-                        await wait(() => Boolean(spot()), 115);
+                        if (held(401) + held(1781) >= Math.max(1, wantBatch - skipTiles.size)) break;
+                        await wait(() => Boolean(spot()), held(401) + held(1781) > 0 ? 15 : 115);
                         ground = spot();
+                        if (!ground && held(401) + held(1781) > 0) break;
                     }
                     if (!ground) throw Error('entrana seaweed ground spawn timeout');
                     const beforeWeed = held(401);
-                    await s.bot.pickupItem(ground);
-                    await wait(() => held(401) > beforeWeed, 12);
+                    const pickRes = await s.bot.pickupItem(ground);
+                    if (!pickRes.success) {
+                        skipTiles.add(`${ground.x},${ground.z}`);
+                        continue;
+                    }
+                    await wait(() => held(401) > beforeWeed, 8);
                     gatheredSeaweed += Math.max(0, held(401) - beforeWeed);
                 }
             }
+            const activeBatch = Math.min(wantBatch, held(401) + held(1781));
             if (held(401) > 0 && !over()) {
                 await walkLocal(ENTRANA_RANGE_STAND, 1);
                 while (held(401) > 0 && !over()) {
@@ -2930,12 +2947,12 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                     cooked += Math.max(0, held(1781) - beforeAsh);
                 }
             }
-            if (held(1925) > 0 && held(1783) < wantBatch && !over()) {
+            if (held(1925) > 0 && held(1783) < activeBatch && !over()) {
                 await walkLocal(ENTRANA_SANDPIT_STAND, 1);
-                while (held(1925) > 0 && held(1783) < wantBatch && !over()) {
+                while (held(1925) > 0 && held(1783) < activeBatch && !over()) {
                     const pit = s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_SANDPIT_LOC.id && l.x === ENTRANA_SANDPIT_LOC.x && l.z === ENTRANA_SANDPIT_LOC.z);
                     if (!pit) throw Error('entrana sandpit missing');
-                    const needFill = Math.min(held(1925), wantBatch - held(1783));
+                    const needFill = Math.min(held(1925), activeBatch - held(1783));
                     const emptyRows = inv().filter(i => i.id === 1925).slice(0, Math.min(USER_EVENT_CAP, needFill));
                     if (!emptyRows.length) break;
                     const beforeSand = held(1783);
