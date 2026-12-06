@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { analyze, compareSeeds, definitionChanges, formatCompare, pairRuns, pickBaseRun, routeRunTitle, segmentSignature } from './route-impact';
 import type { SeedRun } from './route-runs';
 
@@ -117,11 +119,26 @@ test('pickBaseRun reuses only a plain passing or running run of the same route a
   };
   const title = routeRunTitle('strict', '7,8,9');
   const run = (id: number, status: string, conclusion: string | null, display_title = title) => ({ id, status, conclusion, display_title });
-  const pick = (runs: ReturnType<typeof run>[]) => pickBaseRun(runs, id => jobs[id]!, 'strict', '7,8,9');
+  const sha = 'a'.repeat(40);
+  const art = (seedNo: number, expired = false, route = 'strict') => ({ name: `route-chain-${route}-s${seedNo}-${sha}`, expired });
+  const arts: Record<number, ReturnType<typeof art>[]> = { 2: [art(7), art(8), art(9)], 5: [], 6: [art(7), art(8), art(9)], 7: [art(7), art(8, true), art(9)], 8: [art(7), art(8), art(9, false, 'ghost')] };
+  jobs[7] = jobs[8] = jobs[2]!;
+  const pick = (runs: ReturnType<typeof run>[]) => pickBaseRun(runs, id => jobs[id]!, 'strict', '7,8,9', id => arts[id] ?? []);
   expect(pick([run(1, 'completed', 'failure'), run(2, 'completed', 'success')])).toBe('2');
   expect(pick([run(5, 'in_progress', null)])).toBe('5');
   expect(pick([run(1, 'completed', 'cancelled'), run(3, 'completed', 'success'), run(4, 'completed', 'success')])).toBeUndefined();
-  // A run started with route arguments (--from, --set) or before ci.yml named its runs is never a base.
-  expect(pick([run(6, 'completed', 'success', 'CI route=strict seeds=7,8,9 args=--from cook')])).toBeUndefined();
+  // A run started with route arguments (--from, --set), with a bench_ref, or before ci.yml named its runs is never a base.
+  expect(pick([run(6, 'completed', 'success', 'CI route=strict seeds=7,8,9 args=--from cook ref=')])).toBeUndefined();
+  expect(pick([run(6, 'completed', 'success', 'CI route=strict seeds=7,8,9 args= ref=claude/other')])).toBeUndefined();
+  expect(pick([run(6, 'completed', 'success', 'CI route=strict seeds=7,8,9 args=')])).toBeUndefined();
   expect(pick([run(6, 'completed', 'success', 'CI')])).toBeUndefined();
+  // A finished run whose artifact for a seed expired, or holds another route's, gives no base: the next one is used.
+  expect(pick([run(7, 'completed', 'success'), run(8, 'completed', 'success'), run(2, 'completed', 'success')])).toBe('2');
+});
+
+test('ci.yml route run titles name the bench_ref, as routeRunTitle expects', () => {
+  const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8');
+  const runName = /^run-name: (.*)$/m.exec(yml)?.[1] ?? '';
+  expect(runName).toContain("format('CI route={0} seeds={1} args={2} ref={3}', inputs.route_chain, inputs.bench_seeds, inputs.route_args, inputs.bench_ref)");
+  expect(routeRunTitle('strict', '7,8,9')).toBe('CI route=strict seeds=7,8,9 args= ref=');
 });
