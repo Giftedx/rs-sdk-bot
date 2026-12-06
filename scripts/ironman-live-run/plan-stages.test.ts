@@ -19,7 +19,7 @@ const view = (o: Partial<AccountView> = {}): AccountView => ({ skills: {}, compl
 describe('the optimized-order stage plan', () => {
     test('one stage for each planner row, in the planner order, after the start stage', () => {
         const order = loadIronmanSeeds('realistic')[0]!;
-        expect(order.length).toBe(71);
+        expect(order.length).toBe(70);
         expect(rows()).toEqual([START_ROW, ...order]);
         expect(planStages()[0]!.id).toBe('plan-00-start');
         expect(planStages()[1]!.id).toBe('plan-01-cooks-assistant');

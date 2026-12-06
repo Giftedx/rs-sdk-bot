@@ -115,19 +115,6 @@
       "coins": { "gain": 180, "source": "server quest scripts inv_add(inv, coins, N): quest_doric 180" }
     },
     {
-      "id": "pickaxe-upgrade",
-      "label": "Nurmof Pickaxe Ladder (Steel -> Rune Pickaxe)",
-      "guideOrder": 8,
-      "kind": "prep",
-      "place": "falador",
-      "qp": 0,
-      "requires": ["dorics-quest"],
-      "ticks": { "floor": 204, "realistic": 210 },
-      "evidence": "MEASURED",
-      "source": "extra:walk-falador-bank-to-nurmof 103/103/103t and extra:walk-nurmof-to-falador-bank 101/101/101t (hosted run 47421249814) = 204 ticks to Nurmof in the Dwarven Mine and back; the purchase adds a few ticks (realistic 210). A steel pickaxe rolls every 5 ticks against 7 for bronze (pickaxes.obj mining_rate).",
-      "coins": { "cost": 500, "source": "the first rung, a steel pickaxe: pickaxes.obj cost 500 (Nurmof pickaxeshop, dwarven_mine.inv:44). Mithril 1,300, adamant 3,200 and rune 32,000 come later and are not modelled" }
-    },
-    {
       "id": "druidic-ritual",
       "label": "Druidic Ritual",
       "guideOrder": 10,
@@ -786,7 +773,7 @@
       "kind": "skill",
       "place": "ardougne",
       "qp": 0,
-      "requires": ["pickaxe-upgrade"],
+      "requires": [],
       "minLevel": { "mining": 49, "smithing": 33 },
       "train": {
         "skill": "smithing",
@@ -795,7 +782,7 @@
         "side": { "mining": 1.86667 }
       },
       "setupTicks": { "floor": 514, "realistic": 590, "evidence": "MEASURED", "source": "The two walks between the legs, hosted runs 47430501476 and 47429402611 (aio-logistics walk-to, Agility 75, 100 coins for the toll gate): the Ardougne south bank to Draynor bank 232/234/233 ticks (extra:walk-ardougne-draynor) and on to Al Kharid bank 139/132/204 (extra:walk-draynor-alkharid), Al Kharid bank to the Varrock west bank 150/151/152 (extra:walk-alkharid-varrock-west). One walk-to from Ardougne to Al Kharid finds no route inside its 15-second search. Banks are shared, so the ore waits in the bank between the legs." },
-      "coins": { "cost": 3210, "source": "An adamant pickaxe from Nurmof (pickaxes.obj 3,200; pickaxe-upgrade buys only the steel rung) and the Al Kharid toll gate (10 coins). No rune, staff or bar is bought: no Superheat, so no nature runes, which other bot farms empty from the Magic Guild shelf." },
+      "coins": { "cost": 10, "source": "The Al Kharid toll gate (10 coins). No pickaxe is bought: with the knife reset the bronze starter mines the zoo iron as fast as adamant (extra:mining-zoo-knife-bronze, hosted run 47657537329). No rune, staff or bar is bought: no Superheat, so no nature runes, which other bot farms empty from the Magic Guild shelf." },
       "evidence": "MEASURED",
       "source": "Strict Smithing methods priced end to end in research/smith-magic-strict.md: this furnace loop 36.96-37.38 Smithing XP a tick with 1.867 Mining XP for each Smithing XP; the same loop with Superheat 93.7-94.2 needs a nature rune an ore, and a strict nature talisman (1 in 1,024 kills of a surface monster, shared_droptables.rs2 randomjewel) costs about 41,700 ticks; gold with Goldsmith gauntlets 12.9-13.7 XP a tick (PR #1731, 2 rocks at a 200-tick respawn); a ring of forging needs Enchant Lvl-2's cosmic rune (no strict cosmic talisman: knowledge/item-sources.json gives only a fishing casket); steel needs 2 coal a bar on top of the iron."
     },
@@ -806,7 +793,7 @@
       "kind": "prep",
       "place": "falador",
       "qp": 0,
-      "requires": ["pickaxe-upgrade"],
+      "requires": [],
       "minLevel": { "mining": 41 },
       "ticks": { "floor": 480, "realistic": 488 },
       "coins": { "cost": 32000, "source": "extra:rune-pickaxe-nurmof spent 32,000 coins on all 3 seeds (pickaxes.obj rune_pickaxe cost 32000; dwarven_mine pickaxeshop stock 1)" },
@@ -815,12 +802,12 @@
     },
     {
       "id": "mine-zoo-iron",
-      "label": "Loop A: Ardougne Zoo 6-Rock Iron with the Knife Reset (Rune Pickaxe) -> Mining 99",
+      "label": "Loop A: Ardougne Zoo 6-Rock Iron with the Knife Reset (Any Pickaxe) -> Mining 99",
       "guideOrder": 47.06,
       "kind": "skill",
       "place": "ardougne",
       "qp": 0,
-      "requires": ["rune-pickaxe"],
+      "requires": ["fletch-10-unlock"],
       "minLevel": { "mining": 64 },
       "train": {
         "skill": "mining",
@@ -828,7 +815,7 @@
         "xpPerTick": { "floor": 276, "realistic": 275.5, "evidence": "MEASURED", "source": "research/aio-bench.md 'The knife reset on the Ardougne zoo iron': extra:mining-zoo-knife-99 (Mining 64-99, 1,041 ores, 910,836 XP) 3,300/3,300/3,306t at seeds 7/8/9 = 276.0/276.0/275.5 XP/t, the six-rock respawn limit. Shilo gem rocks lose: extra:mining-shilo-gem-99 549-558t and extra:mining-shilo-gem-70 558-596t for 21 gems (27.1-29.5 t/gem, 55-62 XP/t; 7 rocks at rock_respawnrate 200; hosted run 47409105971)." }
       },
       "evidence": "MEASURED",
-      "source": "research/aio-bench.md (zoo iron) and hosted run 47409105971 (Shilo gems)"
+      "source": "research/aio-bench.md (zoo iron) and hosted run 47409105971 (Shilo gems). The knife reset sets the swing delay before the pickaxe rate is read (mining.rs2:76-79,200-204), so a bronze pickaxe mines as fast as rune here: extra:mining-zoo-knife-bronze 240/243/243t against extra:mining-zoo-knife (rune) 241/239/239t for 75 ore (hosted run 47657537329, branch claude/bronze-knife-mining). No steel pickaxe row: the knife rows need none, and the rune pickaxe stays for essence, where the knife and log cost 2 pack slots (4.885 against 4.619 ticks an essence a trip, same run)."
     },
     {
       "id": "wc-3t-draynor",

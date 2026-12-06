@@ -186,7 +186,6 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [quester('hero', "Hero's Quest")], needsAlt: true,
         evidence: 'extra:hero-strict-melee with the co-op Phoenix partner',
     },
-    'pickaxe-upgrade': { gap: 'the Nurmof steel pickaxe purchase has walk legs measured (extra:walk-falador-bank-to-nurmof) but no shop-buy step run' },
     'smith-iron-furnace': { gap: 'three banked legs measured apart (zoo iron ore, Al Kharid furnace, Varrock anvil); no worker runs the loop to Smithing 99' },
     'qp-frem-ikov-misc': {
         steps: [

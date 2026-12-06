@@ -257,8 +257,11 @@ test('fresh strict start: no early dragon bones, 3t Draynor uses the steel axe, 
     expect(byId.get('wc-3t-draynor')!.coins!.cost).toBe(200);
     expect(byId.has('rune-axe-smith')).toBe(false);
     expect(byId.get('fish-3t-shilo')!.requires).toContain('shilo-village');
-    // Mining 99 is the zoo iron with the rune pickaxe (32,000 coins at Nurmof), not the respawn-bound Shilo gem rocks.
-    expect(byId.get('mine-zoo-iron')!.requires).toEqual(['rune-pickaxe']);
+    // Mining 99 is the zoo iron with the knife reset, not the respawn-bound Shilo gem rocks. The knife makes any pickaxe
+    // mine at the rune rate there (hosted run 47657537329), so the row needs only the knife (fletch-10-unlock takes it
+    // from its spawn) and the steel rung is gone.
+    expect(byId.get('mine-zoo-iron')!.requires).toEqual(['fletch-10-unlock']);
+    expect(byId.has('pickaxe-upgrade')).toBe(false);
     expect(byId.get('rune-pickaxe')!.coins!.cost).toBe(32000);
     expect(byId.has('mine-craft-shilo')).toBe(false);
     expect(byId.has('dueling-rings')).toBe(false);
