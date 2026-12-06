@@ -2,8 +2,9 @@
 // that the revision-289 content defines. Compares string literals in scripts/ and packages/ against the names in
 // vendor/rs-sdk/server/content (.obj, .npc, .loc configs, quest.enum, skills, prayers, spells).
 // Usage: bun tools/check-rev289-names.ts [--all]   (--all also lists every checked literal count by callee)
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { loadRev289Baseline, type Rev289Baseline } from './rev289-baseline';
 
@@ -168,15 +169,61 @@ function readNameSets(repoRoot: string, baseline?: Rev289Baseline): NameSets {
     return { all, items: obj.names, npcs: npc.names, locs: loc.names, quests, list: [...all], npcList: [...npc.names], debugs: debugNames, idNames: { obj: obj.byId, npc: npc.byId, loc: loc.byId } };
 }
 
-type MatchCache = { joined: string; regex: Map<string, boolean>; substr: Map<string, boolean> };
+type MatchCache = {
+    joined: string;
+    regex: Map<string, boolean>;
+    npcRegex: Map<string, boolean>;
+    substr: Map<string, boolean>;
+    nearest: Map<string, string | null>;
+    bySortedWords: Map<string, string> | null;
+    byLen: Map<number, { idx: number; name: string }[]> | null;
+};
 const matchCaches = new WeakMap<NameSets, MatchCache>();
 function getMatchCache(sets: NameSets): MatchCache {
     let c = matchCaches.get(sets);
     if (!c) {
-        c = { joined: `\0${sets.list.join('\0')}\0`, regex: new Map(), substr: new Map() };
+        c = {
+            joined: `\0${sets.list.join('\0')}\0`,
+            regex: new Map(),
+            npcRegex: new Map(),
+            substr: new Map(),
+            nearest: new Map(),
+            bySortedWords: null,
+            byLen: null,
+        };
         matchCaches.set(sets, c);
     }
     return c;
+}
+
+function ensureNearestIndex(sets: NameSets, cache: MatchCache): void {
+    if (cache.byLen) return;
+    const bySortedWords = new Map<string, string>();
+    const byLen = new Map<number, { idx: number; name: string }[]>();
+    for (let i = 0; i < sets.list.length; i++) {
+        const n = sets.list[i]!;
+        const w = n.includes(' ') ? n.split(' ').sort().join(' ') : n;
+        if (!bySortedWords.has(w)) bySortedWords.set(w, n);
+        const bucket = byLen.get(n.length);
+        const entry = { idx: i, name: n };
+        if (bucket) bucket.push(entry);
+        else byLen.set(n.length, [entry]);
+    }
+    cache.bySortedWords = bySortedWords;
+    cache.byLen = byLen;
+}
+
+function talkPatternMatches(text: string, flags: string, sets: NameSets): boolean {
+    const cache = getMatchCache(sets);
+    const normFlags = flags.includes('i') ? flags : `${flags}i`;
+    const key = `${normFlags}\0${text}`;
+    const hit = cache.npcRegex.get(key);
+    if (hit !== undefined) return hit;
+    let re: RegExp;
+    try { re = new RegExp(text, normFlags); } catch { cache.npcRegex.set(key, true); return true; }
+    const matched = sets.npcList.some(n => re.test(n));
+    cache.npcRegex.set(key, matched);
+    return matched;
 }
 
 /** A pattern matches when the SDK would find a name with it: substring for text, a test for a regular expression. */
@@ -203,20 +250,36 @@ function patternMatches(text: string, isRegex: boolean, flags: string, sets: Nam
     return matched;
 }
 
+let edPrev = new Int32Array(256);
+let edCur = new Int32Array(256);
 function editDistance(a: string, b: string, cap: number): number {
-    if (Math.abs(a.length - b.length) > cap) return cap + 1;
-    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-    for (let i = 1; i <= a.length; i++) {
-        const cur = [i];
+    const al = a.length;
+    const bl = b.length;
+    if (Math.abs(al - bl) > cap) return cap + 1;
+    if (bl + 1 > edPrev.length) {
+        const capLen = bl + 64;
+        edPrev = new Int32Array(capLen);
+        edCur = new Int32Array(capLen);
+    }
+    for (let j = 0; j <= bl; j++) edPrev[j] = j;
+    for (let i = 1; i <= al; i++) {
+        const ac = a.charCodeAt(i - 1);
+        edCur[0] = i;
         let min = i;
-        for (let j = 1; j <= b.length; j++) {
-            cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
-            if (cur[j]! < min) min = cur[j]!;
+        for (let j = 1; j <= bl; j++) {
+            const sub = edPrev[j - 1]! + (ac === b.charCodeAt(j - 1) ? 0 : 1);
+            const ins = edCur[j - 1]! + 1;
+            const del = edPrev[j]! + 1;
+            const v = del < ins ? (del < sub ? del : sub) : (ins < sub ? ins : sub);
+            edCur[j] = v;
+            if (v < min) min = v;
         }
         if (min > cap) return cap + 1;
-        prev = cur;
+        const tmp = edPrev;
+        edPrev = edCur;
+        edCur = tmp;
     }
-    return prev[b.length]!;
+    return edPrev[bl]!;
 }
 
 /** The nearest real name within two edits, or a name that holds the text with its words in another order. */
@@ -236,14 +299,35 @@ export function isPinnedForm(text: string, sets: NameSets): boolean {
 export function nearestName(text: string, sets: NameSets): string | null {
     const t = norm(text);
     if (t.length < 8) return null;
-    const words = t.split(' ').sort().join(' ');
+    const cache = getMatchCache(sets);
+    const memo = cache.nearest.get(t);
+    if (memo !== undefined) return memo;
+    ensureNearestIndex(sets, cache);
+    const words = t.includes(' ') ? t.split(' ').sort().join(' ') : t;
+    const anagram = cache.bySortedWords!.get(words);
+    if (anagram !== undefined) {
+        cache.nearest.set(t, anagram);
+        return anagram;
+    }
     let best: string | null = null;
     let bestD = 3;
-    for (const n of sets.list) {
-        if (n.split(' ').sort().join(' ') === words) return n;
-        const d = editDistance(t, n, 2);
-        if (d < bestD) { bestD = d; best = n; }
+    let bestIdx = Infinity;
+    const minLen = Math.max(0, t.length - 2);
+    const maxLen = t.length + 2;
+    for (let len = minLen; len <= maxLen; len++) {
+        const bucket = cache.byLen!.get(len);
+        if (!bucket) continue;
+        for (let k = 0; k < bucket.length; k++) {
+            const entry = bucket[k]!;
+            const d = editDistance(t, entry.name, 2);
+            if (d <= 2 && (d < bestD || (d === bestD && entry.idx < bestIdx))) {
+                bestD = d;
+                bestIdx = entry.idx;
+                best = entry.name;
+            }
+        }
     }
+    cache.nearest.set(t, best);
     return best;
 }
 
@@ -270,82 +354,226 @@ function literalText(n: ts.Node): { text: string; regex: boolean; flags: string 
 
 /** Callees whose options object holds a `label` that is error text for a log, not a game name (scripts/gear-reconcile.ts reconcileLoadout, packages/workers/src/combat/gear.ts reconcileCombatLoadout). */
 export const LABEL_OPTION_CALLEES = new Set(['reconcileLoadout', 'reconcileCombatLoadout']);
-function isLabelOption(n: ts.Node): boolean {
-    const p = n.parent, o = p?.parent, c = o?.parent;
+function isLabelOption(n: ts.Node, p: ts.Node | undefined, o: ts.Node | undefined, c: ts.Node | undefined): boolean {
     return !!p && ts.isPropertyAssignment(p) && p.initializer === n && ts.isIdentifier(p.name) && p.name.text === 'label'
         && !!o && ts.isObjectLiteralExpression(o) && !!c && ts.isCallExpression(c) && LABEL_OPTION_CALLEES.has(calleeName(c.expression) ?? '');
 }
 
-interface Lit { node: ts.Node; text: string; regex: boolean; flags: string; callee: string | null; argIndex: number; container: ts.Node | null }
-interface IdCall { callee: string; arg: ts.NumericLiteral }
-interface IdObj { nm: string | null; entries: { key: string; id: number; node: ts.NumericLiteral }[] }
-interface SpelledConst { name: string; idText: string; node: ts.NumericLiteral }
+interface Lit { start: number; text: string; regex: boolean; flags: string; callee: string | null; argIndex: number; container: number }
+interface IdCall { callee: string; idText: string; start: number }
+interface IdObj { nm: string | null; entries: { key: string; id: number; start: number }[] }
+interface SpelledConst { name: string; idText: string; start: number }
+interface AnalyzedFile {
+    path: string;
+    rel: string;
+    lits: Lit[];
+    idCalls: IdCall[];
+    idObjs: IdObj[];
+    spelledConsts: SpelledConst[];
+}
 
 const ID_CALL_RE = /^(?:findInventoryItemById|findBankItemById|hasItemId|invCountId|bankCountId|countById|withdrawId)$/;
+const RE_3_5_DIGITS = /^\d{3,5}$/;
+const PARSE_OPTS: ts.CreateSourceFileOptions = {
+    languageVersion: ts.ScriptTarget.Latest,
+    jsDocParsingMode: ts.JSDocParsingMode.ParseNone,
+};
 
 function analyzeSource(sf: ts.SourceFile): { lits: Lit[]; idCalls: IdCall[]; idObjs: IdObj[]; spelledConsts: SpelledConst[] } {
     const lits: Lit[] = [];
     const idCalls: IdCall[] = [];
     const idObjs: IdObj[] = [];
     const spelledConsts: SpelledConst[] = [];
-    const visit = (n: ts.Node, container: ts.Node | null) => {
-        if (ts.isCallExpression(n)) {
-            const nme = calleeName(n.expression);
-            const a = n.arguments[0];
-            if (nme && ID_CALL_RE.test(nme) && a && ts.isNumericLiteral(a)) {
-                idCalls.push({ callee: nme, arg: a });
+    let curParent: ts.Node | undefined;
+    let curGrand: ts.Node | undefined;
+    let curGreat: ts.Node | undefined;
+    let curContainer = 0;
+    let nextCid = 0;
+
+    const visit = (n: ts.Node): void => {
+        const kind = n.kind;
+        let nextContainer = curContainer;
+        switch (kind) {
+            case ts.SyntaxKind.CallExpression: {
+                const call = n as ts.CallExpression;
+                const nme = calleeName(call.expression);
+                const a = call.arguments[0];
+                if (nme && ID_CALL_RE.test(nme) && a && ts.isNumericLiteral(a)) {
+                    idCalls.push({ callee: nme, idText: a.text, start: a.getStart(sf) });
+                }
+                break;
             }
-        } else if (ts.isObjectLiteralExpression(n)) {
-            let hasRelevantKey = false;
-            for (const p of n.properties) {
-                if (!ts.isPropertyAssignment(p) || (!ts.isIdentifier(p.name) && !ts.isStringLiteralLike(p.name))) continue;
-                const key = p.name.text;
-                if (NAME_KEYS.has(key) || ((key === 'id' || ID_KEYS.has(key)) && ts.isNumericLiteral(p.initializer))) {
-                    hasRelevantKey = true;
-                    break;
-                }
-            }
-            if (hasRelevantKey) {
-                const props = new Map<string, ts.Expression>();
-                for (const p of n.properties) {
-                    if (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name))) props.set(p.name.text, p.initializer);
-                }
-                let nm: string | null = null;
-                for (const k of NAME_KEYS) {
-                    const v = props.get(k);
-                    if (v && ts.isStringLiteralLike(v)) { nm = v.text; break; }
-                }
-                const entries: { key: string; id: number; node: ts.NumericLiteral }[] = [];
-                for (const [key, v] of props) {
-                    if (ts.isNumericLiteral(v) && (key === 'id' || ID_KEYS.has(key))) {
-                        entries.push({ key, id: Number(v.text), node: v });
+            case ts.SyntaxKind.ObjectLiteralExpression: {
+                nextContainer = ++nextCid;
+                const obj = n as ts.ObjectLiteralExpression;
+                const propsList = obj.properties;
+                let hasRelevantKey = false;
+                for (let i = 0; i < propsList.length; i++) {
+                    const p = propsList[i]!;
+                    if (!ts.isPropertyAssignment(p) || (!ts.isIdentifier(p.name) && !ts.isStringLiteralLike(p.name))) continue;
+                    const key = p.name.text;
+                    if (NAME_KEYS.has(key) || ((key === 'id' || ID_KEYS.has(key)) && ts.isNumericLiteral(p.initializer))) {
+                        hasRelevantKey = true;
+                        break;
                     }
                 }
-                if (entries.length) idObjs.push({ nm, entries });
+                if (hasRelevantKey) {
+                    const props = new Map<string, ts.Expression>();
+                    for (let i = 0; i < propsList.length; i++) {
+                        const p = propsList[i]!;
+                        if (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name))) {
+                            props.set(p.name.text, p.initializer);
+                        }
+                    }
+                    let nm: string | null = null;
+                    for (const k of NAME_KEYS) {
+                        const v = props.get(k);
+                        if (v && ts.isStringLiteralLike(v)) { nm = v.text; break; }
+                    }
+                    const entries: { key: string; id: number; start: number }[] = [];
+                    for (const [key, v] of props) {
+                        if (ts.isNumericLiteral(v) && (key === 'id' || ID_KEYS.has(key))) {
+                            entries.push({ key, id: Number(v.text), start: v.getStart(sf) });
+                        }
+                    }
+                    if (entries.length) idObjs.push({ nm, entries });
+                }
+                break;
             }
-        } else if ((ts.isPropertyAssignment(n) || ts.isVariableDeclaration(n)) && ts.isIdentifier(n.name)
-            && n.initializer && ts.isNumericLiteral(n.initializer) && /^\d{3,5}$/.test(n.initializer.text)) {
-            spelledConsts.push({ name: n.name.text, idText: n.initializer.text, node: n.initializer });
-        }
-        const lt = literalText(n);
-        if (lt && !isLabelOption(n)) {
-            const p = n.parent;
-            let callee: string | null = null;
-            let argIndex = -1;
-            if (p && ts.isCallExpression(p) && p.expression !== n) {
-                callee = calleeName(p.expression);
-                argIndex = p.arguments.indexOf(n as ts.Expression);
+            case ts.SyntaxKind.ArrayLiteralExpression:
+                nextContainer = ++nextCid;
+                break;
+            case ts.SyntaxKind.PropertyAssignment:
+            case ts.SyntaxKind.VariableDeclaration: {
+                const d = n as ts.PropertyAssignment | ts.VariableDeclaration;
+                if (ts.isIdentifier(d.name) && d.initializer && ts.isNumericLiteral(d.initializer) && RE_3_5_DIGITS.test(d.initializer.text)) {
+                    spelledConsts.push({ name: d.name.text, idText: d.initializer.text, start: d.initializer.getStart(sf) });
+                }
+                break;
             }
-            lits.push({ node: n, ...lt, callee, argIndex, container });
+            case ts.SyntaxKind.StringLiteral:
+            case ts.SyntaxKind.NoSubstitutionTemplateLiteral:
+            case ts.SyntaxKind.RegularExpressionLiteral: {
+                const isCallArg = !!curParent && curParent.kind === ts.SyntaxKind.CallExpression && (curParent as ts.CallExpression).expression !== n;
+                if (!isCallArg && curContainer === 0) break;
+                const lt = literalText(n);
+                if (lt && !isLabelOption(n, curParent, curGrand, curGreat)) {
+                    let callee: string | null = null;
+                    let argIndex = -1;
+                    if (isCallArg) {
+                        const p = curParent as ts.CallExpression;
+                        callee = calleeName(p.expression);
+                        argIndex = p.arguments.indexOf(n as ts.Expression);
+                    }
+                    if (callee !== null || curContainer !== 0) {
+                        lits.push({ start: n.getStart(sf), ...lt, callee, argIndex, container: curContainer });
+                    }
+                }
+                break;
+            }
         }
-        const next = ts.isArrayLiteralExpression(n) || ts.isObjectLiteralExpression(n) ? n : container;
-        ts.forEachChild(n, c => visit(c, next));
+        const prevGreat = curGreat;
+        const prevGrand = curGrand;
+        const prevParent = curParent;
+        const prevContainer = curContainer;
+        curGreat = prevGrand;
+        curGrand = prevParent;
+        curParent = n;
+        curContainer = nextContainer;
+        ts.forEachChild(n, visit);
+        curContainer = prevContainer;
+        curParent = prevParent;
+        curGrand = prevGrand;
+        curGreat = prevGreat;
     };
-    visit(sf, null);
+    visit(sf);
     return { lits, idCalls, idObjs, spelledConsts };
 }
 
-const posOf = (sf: ts.SourceFile, n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+function lineNumberAt(text: string, pos: number): number {
+    let line = 1;
+    const end = pos < text.length ? pos : text.length;
+    for (let i = 0; i < end; i++) {
+        const ch = text.charCodeAt(i);
+        if (ch === 10 || ch === 0x2028 || ch === 0x2029) line++;
+        else if (ch === 13 && text.charCodeAt(i + 1) !== 10) line++;
+    }
+    return line;
+}
+
+const AST_CACHE_VERSION = 1;
+const AST_CACHE_REL = join('.practice', 'cache', 'rev289-names-v1.json');
+
+type CachedFileEntry = {
+    sha256: string;
+    lits: Lit[];
+    idCalls: IdCall[];
+    idObjs: IdObj[];
+    spelledConsts: SpelledConst[];
+};
+type AstCacheFile = {
+    version: number;
+    tsVersion: string;
+    files: Record<string, CachedFileEntry>;
+};
+
+function parseFiles(repoRoot: string, files: readonly string[], cachePath: string | null): AnalyzedFile[] {
+    let prevFiles: Record<string, CachedFileEntry> | null = null;
+    if (cachePath !== null) {
+        try {
+            const raw = JSON.parse(readFileSync(cachePath, 'utf8')) as Partial<AstCacheFile>;
+            if (raw && raw.version === AST_CACHE_VERSION && raw.tsVersion === ts.version && raw.files && typeof raw.files === 'object') {
+                prevFiles = raw.files;
+            }
+        } catch {
+            prevFiles = null;
+        }
+    }
+    const nextFiles: Record<string, CachedFileEntry> | null = cachePath !== null ? {} : null;
+    const out: AnalyzedFile[] = new Array(files.length);
+    let dirty = cachePath !== null && prevFiles === null;
+
+    for (let i = 0; i < files.length; i++) {
+        const path = files[i]!;
+        const rel = relative(repoRoot, path).replace(/\\/g, '/');
+        const text = readFileSync(path, 'utf8');
+        if (cachePath !== null) {
+            const sha256 = createHash('sha256').update(text).digest('hex');
+            const hit = prevFiles?.[rel];
+            if (hit && hit.sha256 === sha256) {
+                nextFiles![rel] = hit;
+                out[i] = { path, rel, lits: hit.lits, idCalls: hit.idCalls, idObjs: hit.idObjs, spelledConsts: hit.spelledConsts };
+                continue;
+            }
+            const sf = ts.createSourceFile(path, text, PARSE_OPTS, false);
+            const analyzed = analyzeSource(sf);
+            const entry: CachedFileEntry = { sha256, ...analyzed };
+            nextFiles![rel] = entry;
+            out[i] = { path, rel, ...analyzed };
+            dirty = true;
+        } else {
+            const sf = ts.createSourceFile(path, text, PARSE_OPTS, false);
+            out[i] = { path, rel, ...analyzeSource(sf) };
+        }
+    }
+
+    if (cachePath !== null && prevFiles && !dirty) {
+        if (Object.keys(prevFiles).length !== files.length) dirty = true;
+    }
+
+    if (dirty && cachePath !== null && nextFiles !== null) {
+        try {
+            mkdirSync(dirname(cachePath), { recursive: true });
+            const tmpPath = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
+            const payload: AstCacheFile = { version: AST_CACHE_VERSION, tsVersion: ts.version, files: nextFiles };
+            writeFileSync(tmpPath, JSON.stringify(payload));
+            renameSync(tmpPath, cachePath);
+        } catch {
+            // Read-only or contended environments still succeed without persisting the cache.
+        }
+    }
+    return out;
+}
 
 export interface ScanOptions {
     repoRoot?: string;
@@ -354,6 +582,7 @@ export interface ScanOptions {
     /** Source files to scan; default: scripts/ and packages/ without tests. */
     files?: string[];
     allow?: typeof NAME_ALLOW;
+    cachePath?: string;
 }
 
 export function scanNames(opts: ScanOptions = {}): NameScan {
@@ -362,11 +591,10 @@ export function scanNames(opts: ScanOptions = {}): NameScan {
     const sets = opts.sets ?? loadNameSets(repoRoot, baseline);
     const files = opts.files ?? [...walkTs(join(repoRoot, 'scripts')), ...walkTs(join(repoRoot, 'packages')), ...walkTs(join(repoRoot, 'tools'))];
     const allow = opts.allow ?? NAME_ALLOW;
-    const parsed = files.map(f => {
-        const text = readFileSync(f, 'utf8');
-        const sf = ts.createSourceFile(f, text, ts.ScriptTarget.Latest, true);
-        return { rel: relative(repoRoot, f).replace(/\\/g, '/'), sf, ...analyzeSource(sf) };
-    });
+    const cachePath = opts.cachePath !== undefined
+        ? (opts.cachePath || null)
+        : (!opts.files && process.env.REV289_NO_CACHE !== '1' ? join(repoRoot, AST_CACHE_REL) : null);
+    const parsed = parseFiles(repoRoot, files, cachePath);
 
     // A callee is a game call when it is listed, or when most of its string arguments are exact real names.
     // The test runs per file, because a local helper of one file can share its name with a game helper of another.
@@ -400,19 +628,29 @@ export function scanNames(opts: ScanOptions = {}): NameScan {
     let namesChecked = 0;
     let idsChecked = 0;
     const seen = new Set<string>();
-    const add = (rel: string, line: number, text: string, use: string, kind: NameFaultKind, detail: string) => {
+    const textCache = new Map<string, string>();
+    const lineAt = (path: string, start: number) => {
+        let src = textCache.get(path);
+        if (src === undefined) {
+            src = readFileSync(path, 'utf8');
+            textCache.set(path, src);
+        }
+        return lineNumberAt(src, start);
+    };
+    const add = (rel: string, path: string, start: number, text: string, use: string, kind: NameFaultKind, detail: string) => {
         if (allow.some(a => a.file === rel && a.text === text)) return;
+        const line = lineAt(path, start);
         const key = `${rel}:${line}:${text}:${kind}`;
         if (seen.has(key)) return;
         seen.add(key);
         faults.push({ file: `${rel}:${line}`, text, use, kind, detail });
     };
 
-    for (const { rel, sf, lits, idCalls, idObjs, spelledConsts } of parsed) {
+    for (const { path, rel, lits, idCalls, idObjs, spelledConsts } of parsed) {
         // Per container: how many of its strings are exact real names.
-        const tally = new Map<ts.Node, { total: number; real: number }>();
+        const tally = new Map<number, { total: number; real: number }>();
         for (const l of lits) {
-            if (!l.container || l.regex) continue;
+            if (l.container === 0 || l.regex) continue;
             const t = tally.get(l.container) ?? { total: 0, real: 0 };
             t.total++;
             if (sets.all.has(norm(l.text)) || sets.debugs.has(l.text.trim().toLowerCase().replace(/ /g, '_'))) t.real++;
@@ -422,9 +660,7 @@ export function scanNames(opts: ScanOptions = {}): NameScan {
             // The quest helpers take the NPC to talk to as a regular expression in their second argument.
             if (l.callee && TALK_CALLEES.has(l.callee) && l.argIndex === 1 && l.regex) {
                 namesChecked++;
-                let re: RegExp | null = null;
-                try { re = new RegExp(l.text, l.flags.includes('i') ? l.flags : `${l.flags}i`); } catch { /* not a pattern */ }
-                if (re && !sets.npcList.some(n => re!.test(n))) add(rel, posOf(sf, l.node), `/${l.text}/${l.flags}`, `${l.callee}() npc`, 'osrs-only', 'matches no revision-289 NPC name');
+                if (!talkPatternMatches(l.text, l.flags, sets)) add(rel, path, l.start, `/${l.text}/${l.flags}`, `${l.callee}() npc`, 'osrs-only', 'matches no revision-289 NPC name');
                 continue;
             }
             if (l.callee && isGameCallee(rel, l.callee, l.regex) && !(l.callee === 'has' && l.regex) && (l.argIndex === 0 || /^useItemOn/.test(l.callee))) {
@@ -432,21 +668,21 @@ export function scanNames(opts: ScanOptions = {}): NameScan {
                 namesChecked++;
                 if (!patternMatches(l.text, l.regex, l.flags, sets)) {
                     const near = l.regex ? null : nearestName(l.text, sets);
-                    if (near) add(rel, posOf(sf, l.node), l.text, `${l.callee}()`, 'mismatch', `near "${near}"`);
-                    else add(rel, posOf(sf, l.node), l.text, `${l.callee}()`, 'osrs-only', 'matches no revision-289 name');
+                    if (near) add(rel, path, l.start, l.text, `${l.callee}()`, 'mismatch', `near "${near}"`);
+                    else add(rel, path, l.start, l.text, `${l.callee}()`, 'osrs-only', 'matches no revision-289 name');
                 }
                 continue;
             }
             // Name table: an array or object whose strings are mostly real names.
-            if (!l.regex && l.container && !l.callee) {
+            if (!l.regex && l.container !== 0 && !l.callee) {
                 const t = tally.get(l.container)!;
                 if (t.total >= 3 && t.real / t.total >= 0.6 && l.text.length <= 60) {
                     const n = norm(l.text);
                     if (sets.all.has(n) || sets.debugs.has(l.text.trim().toLowerCase().replace(/ /g, '_')) || isPinnedForm(n, sets) || /^[a-z0-9]+(-[a-z0-9]+)+$/.test(l.text) || l.text.trim().split(/\s+/).length > 4) continue;
                     namesChecked++;
                     const near = nearestName(l.text, sets);
-                    if (near) add(rel, posOf(sf, l.node), l.text, 'name table', 'mismatch', `near "${near}"`);
-                    else if (l.text.trim().includes(' ') && /^[A-Za-z]/.test(l.text)) add(rel, posOf(sf, l.node), l.text, 'name table', 'osrs-only', 'matches no revision-289 name');
+                    if (near) add(rel, path, l.start, l.text, 'name table', 'mismatch', `near "${near}"`);
+                    else if (l.text.trim().includes(' ') && /^[A-Za-z]/.test(l.text)) add(rel, path, l.start, l.text, 'name table', 'osrs-only', 'matches no revision-289 name');
                 }
             }
         }
@@ -456,21 +692,21 @@ export function scanNames(opts: ScanOptions = {}): NameScan {
             const e = norm(expect);
             return (['obj', 'npc', 'loc'] as const).some(pl => (sets.idNames[pl].get(id) ?? []).some(n => n === e || n.includes(e) || n.includes(e.replace(/s$/, ''))));
         };
-        const checkId = (id: number, pool: 'obj' | 'npc' | 'loc', expectName: string | null, line: number, use: string) => {
+        const checkId = (id: number, pool: 'obj' | 'npc' | 'loc', expectName: string | null, start: number, use: string) => {
             idsChecked++;
             const names = sets.idNames[pool].get(id);
             if (!names) {
-                add(rel, line, String(id), use, 'bad-id', `no ${pool} ${id} in the content`);
+                add(rel, path, start, String(id), use, 'bad-id', `no ${pool} ${id} in the content`);
                 return;
             }
             if (expectName !== null && !idNamesOk(pool, id, expectName)) {
-                add(rel, line, String(id), use, 'bad-id', `${pool} ${id} is "${names[names.length - 1]}", the code expects "${expectName}"`);
+                add(rel, path, start, String(id), use, 'bad-id', `${pool} ${id} is "${names[names.length - 1]}", the code expects "${expectName}"`);
             }
         };
         for (const obj of idObjs) {
-            for (const { key, id, node } of obj.entries) {
+            for (const { key, id, start } of obj.entries) {
                 const keyPool = ID_KEYS.get(key);
-                if (keyPool) { checkId(id, keyPool, obj.nm, posOf(sf, node), `${key} key`); continue; }
+                if (keyPool) { checkId(id, keyPool, obj.nm, start, `${key} key`); continue; }
                 if (key !== 'id' || obj.nm === null) continue;
                 // id beside a name: the pool is the one that holds the name exactly; an id that the pool holds under another name is wrong.
                 const nn = norm(obj.nm);
@@ -479,7 +715,7 @@ export function scanNames(opts: ScanOptions = {}): NameScan {
                 idsChecked++;
                 if (!pools.some(pl => idNamesOk(pl, id, obj.nm!))) {
                     const have = pools.map(pl => sets.idNames[pl].get(id)?.[sets.idNames[pl].get(id)!.length - 1]).filter(Boolean);
-                    add(rel, posOf(sf, node), String(id), 'id beside name', 'bad-id', have.length ? `id ${id} is "${have[0]}", the code expects "${obj.nm}"` : `no ${pools.join('/')} ${id} in the content`);
+                    add(rel, path, start, String(id), 'id beside name', 'bad-id', have.length ? `id ${id} is "${have[0]}", the code expects "${obj.nm}"` : `no ${pools.join('/')} ${id} in the content`);
                 }
             }
         }
@@ -491,12 +727,12 @@ export function scanNames(opts: ScanOptions = {}): NameScan {
                 idsChecked++;
                 const id = Number(sc.idText);
                 const names = sets.idNames.obj.get(id);
-                if (!names) add(rel, posOf(sf, sc.node), sc.idText, `constant ${sc.name}`, 'bad-id', `no item ${id} in the content`);
-                else if (!names.includes(words)) add(rel, posOf(sf, sc.node), sc.idText, `constant ${sc.name}`, 'bad-id', `item ${id} is "${names[names.length - 1]}", the name says "${words}"`);
+                if (!names) add(rel, path, sc.start, sc.idText, `constant ${sc.name}`, 'bad-id', `no item ${id} in the content`);
+                else if (!names.includes(words)) add(rel, path, sc.start, sc.idText, `constant ${sc.name}`, 'bad-id', `item ${id} is "${names[names.length - 1]}", the name says "${words}"`);
             }
         }
         for (const c of idCalls) {
-            checkId(Number(c.arg.text), 'obj', null, posOf(sf, c.arg), `${c.callee}()`);
+            checkId(Number(c.idText), 'obj', null, c.start, `${c.callee}()`);
         }
     }
     return { faults, namesChecked, idsChecked, callees };
