@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { formatSeeds, isRouteRun, parseRouteLog, POLL_MS, readRouteLog, repoSlug, routeRunTitle, waitForRuns } from './hosted-route';
+import { formatSeeds, isRouteRun, parseRouteLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, refCommit, repoSlug, routeArgsError, routeRunTitle, waitForRuns } from './hosted-route';
+import { ROUTES } from '../scripts/measure/route-cases';
 
 describe('hosted route', () => {
   test('tells a route run from a CI run dispatched in the same seconds', () => {
@@ -11,6 +12,28 @@ describe('hosted route', () => {
     expect(isRouteRun(['route-chain ironman-strict s8', 'route-chain ironman-strict s7'], 'ironman-strict', [7, 8])).toBe(true);
     expect(isRouteRun(['route-chain ironman-strict s7'], 'ironman-strict', [7, 8, 9])).toBe(false);
     expect(isRouteRun(['route-chain ironman-strict s7', 'route-chain ironman-strict s8', 'route-chain ironman-strict s9'], 'ironman-strict', [7])).toBe(false);
+  });
+  test('refuses a route name or a --from/--to segment route-chain.ts would refuse, before any dispatch', () => {
+    const routes = { 'ironman-plan-stages': { segments: [{ id: 'start' }, { id: 'fm-30-unlock' }, { id: 'druidic-ritual' }] } };
+    expect(routeArgsError('ironman-plan-stages', '', routes)).toBeNull();
+    expect(routeArgsError('ironman-plan-stages', '--from fm-30-unlock --to druidic-ritual --no-speculate', routes)).toBeNull();
+    const typo = routeArgsError('plan-stages', '', routes)!;
+    expect(typo).toContain('unknown route plan-stages');
+    expect(typo).toContain('did you mean ironman-plan-stages');
+    expect(routeArgsError('ironman-plan-stages', '--from 01-fm-30-unlock', routes)).toContain('bare segment id fm-30-unlock');
+    expect(routeArgsError('ironman-plan-stages', '--to nope', routes)).toContain('segments: start, fm-30-unlock, druidic-ritual');
+    expect(routeArgsError('ironman-plan-stages', '--to', routes)).toContain('--to needs a segment id');
+    expect(routeArgsError('ironman-plan-stages', '--from=start', routes)).toContain('with a space');
+    // The real route table: every route name passes, and a typo lists the names.
+    for (const name of Object.keys(ROUTES)) expect(routeArgsError(name, '', ROUTES)).toBeNull();
+    expect(routeArgsError('plan-stages', '', ROUTES)).toContain('ironman-plan-stages');
+  });
+  test('the route table comes from the commit the runners check out: the pushed branch before a local name', () => {
+    const known: Record<string, string> = { 'origin/claude/x': 'pushed', 'claude/x': 'local', 'abc123': 'abc123full' };
+    const revParse = (rev: string) => known[rev];
+    expect(refCommit('claude/x', revParse)).toBe('pushed');
+    expect(refCommit('abc123', revParse)).toBe('abc123full');
+    expect(refCommit('nope', revParse)).toBeUndefined();
   });
   test('repository from the remote', () => {
     expect(repoSlug('https://github.com/Giftedx/rs-sdk-bot.git')).toBe('Giftedx/rs-sdk-bot');
@@ -77,5 +100,43 @@ describe('waitForRuns', () => {
     const yml = require('node:fs').readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8') as string;
     expect(yml.split('\n').find(l => l.startsWith('run-name:'))).toContain("format('CI route={0} seeds={1} args={2} ref={3}', inputs.route_chain, inputs.bench_seeds, inputs.route_args, inputs.bench_ref)");
     expect(routeRunTitle('strict', '7,8', '--no-speculate')).toBe('CI route=strict seeds=7,8 args=--no-speculate ref=');
+  });
+
+  test('waitForRuns steps through the adaptive 10 -> 20 s poll schedule and caps at the last interval', async () => {
+    let calls = 0;
+    const sleeps: number[] = [];
+    await waitForRuns(['1'], {
+      list: () => [{ id: 1, status: ++calls >= 7 ? 'completed' : 'in_progress' }],
+      one: () => ({ id: 1, status: 'in_progress' }),
+      sleep: async ms => { sleeps.push(ms); },
+    });
+    expect(sleeps).toEqual([10_000, 10_000, 15_000, 15_000, 20_000, 20_000]);
+    expect(POLL_MS).toBe(POLL_SCHEDULE_MS[0]);
+    expect(pollDelayMs(-1)).toBe(POLL_SCHEDULE_MS[0]);
+    expect(pollDelayMs(99)).toBe(POLL_SCHEDULE_MS[POLL_SCHEDULE_MS.length - 1]);
+  });
+
+  test('pickDispatchedRun picks the newest matching run inside the window (BUG-R5) and ignores older or mismatched titles', () => {
+    const title = routeRunTitle('ironman-strict', '7,8,9');
+    const since = Date.parse('2026-12-06T10:00:00Z');
+    const runs = [
+      { id: 103, created_at: '2026-12-06T10:00:04Z', display_title: 'CI' },
+      { id: 102, created_at: '2026-12-06T10:00:03Z', display_title: title },
+      { id: 101, created_at: '2026-12-06T10:00:01Z', display_title: title },
+      { id: 100, created_at: '2026-12-06T09:59:59Z', display_title: title },
+    ];
+    expect(pickDispatchedRun(runs, since, title)).toBe('102');
+    // Same result even if API returns runs ascending instead of descending.
+    expect(pickDispatchedRun([...runs].reverse(), since, title)).toBe('102');
+    expect(pickDispatchedRun([runs[0]!, runs[3]!], since, title)).toBeUndefined();
+  });
+
+  test('readRouteLogAsync parses ROUTE_CHAIN lines asynchronously', async () => {
+    const log = 'ROUTE_CHAIN_RESULT {"seed":7,"ok":true,"ticks":42,"partialTicks":42,"segments":1,"of":1,"cached":0,"failed":null}\n';
+    const res = await readRouteLogAsync('Giftedx/rs-sdk-bot', '123', 456, async args => {
+      expect(args).toEqual(['run', 'view', '123', '--repo', 'Giftedx/rs-sdk-bot', '--job', '456', '--log']);
+      return log;
+    });
+    expect(res.result?.ticks).toBe(42);
   });
 });

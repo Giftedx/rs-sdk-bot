@@ -2,9 +2,9 @@
 // seed's report and segment saves, and diff two end saves by outcome (skills, items, vars, position).
 // Used by tools/route-impact.ts and tools/route-ledger.ts.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { parsePracticeSave, saveClock, type PracticeSave } from '../packages/core/src/player-save';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { COSMETIC_VARPS, parsePracticeSave, saveClock, saveMetaOf, type PracticeSave } from '../packages/core/src/player-save';
 import { repoSlug } from './hosted-route';
 
 export const ROOT = resolve(import.meta.dir, '..');
@@ -52,6 +52,23 @@ export function readSeedDir(dir: string, route: string, seed: number, sha: strin
   return { route, seed, sha, dir, ok: !!report?.ok, ticks: report?.ticks ?? null, segments };
 }
 
+// Downloads into a staging directory and renames on success so a failed download never leaves an empty cached folder.
+export function downloadArtifactAtomic(dest: string, download: (stagingDir: string) => void): void {
+  const parent = dirname(dest);
+  mkdirSync(parent, { recursive: true });
+  const staging = `${dest}.tmp.${process.pid}.${Date.now()}`;
+  rmSync(staging, { recursive: true, force: true });
+  mkdirSync(staging, { recursive: true });
+  try {
+    download(staging);
+    rmSync(dest, { recursive: true, force: true });
+    renameSync(staging, dest);
+  } catch (err) {
+    rmSync(staging, { recursive: true, force: true });
+    throw err;
+  }
+}
+
 // Downloads every route-chain artifact of a run once (kept under .practice/route-runs/<run>) and reads each seed.
 export function fetchRun(run: string, opts: { route?: string; refresh?: boolean } = {}): SeedRun[] {
   const base = join(RUNS_DIR, run);
@@ -63,8 +80,9 @@ export function fetchRun(run: string, opts: { route?: string; refresh?: boolean 
     if (!meta || (opts.route && meta.route !== opts.route) || a.expired) continue;
     const dest = join(base, a.name);
     if (opts.refresh || !existsSync(dest)) {
-      mkdirSync(dest, { recursive: true });
-      gh(['run', 'download', run, '--repo', slug, '--name', a.name, '--dir', dest]);
+      downloadArtifactAtomic(dest, dir => {
+        gh(['run', 'download', run, '--repo', slug, '--name', a.name, '--dir', dir]);
+      });
     }
     const seedDir = join(dest, `seed-${meta.seed}`);
     if (existsSync(seedDir)) out.push(readSeedDir(seedDir, meta.route, meta.seed, meta.sha));
@@ -90,11 +108,17 @@ export type SaveState = PracticeSave & { energy: number; playtime: number };
 
 export function readSave(path: string): SaveState {
   const bytes = readFileSync(path);
-  return { ...parsePracticeSave(bytes), ...saveClock(bytes) };
+  const save = parsePracticeSave(bytes);
+  const meta = saveMetaOf(save);
+  return {
+    ...save,
+    ...(meta?.recoveryItems.length ? { recoveryItems: meta.recoveryItems } : {}),
+    ...saveClock(bytes),
+  };
 }
 
 export type SaveDiff = {
-  skills: { skill: string; base: number; head: number }[];
+  skills: { skill: string; base: number; head: number; baseLevel?: number; headLevel?: number }[];
   items: { container: string; id: number; base: number; head: number }[];
   vars: { id: number; base: number; head: number }[];
   position: { base: string; head: string } | null;
@@ -108,15 +132,25 @@ const itemTotals = (save: PracticeSave) => {
       m.set(k, (m.get(k) ?? 0) + r.count);
     }
   }
+  for (const r of save.recoveryItems ?? saveMetaOf(save)?.recoveryItems ?? []) {
+    const k = `recovery:${r.id}`;
+    m.set(k, (m.get(k) ?? 0) + r.count);
+  }
   return m;
 };
 
 // Outcome difference between two end saves of the same segment. Item counts are totals per container, so a slot move is
-// not a change. `ignoreVars` drops clock-like vars (the caller chooses them; see DEFAULT_IGNORED_VARS).
+// not a change. `ignoreVars` drops clock-like and cosmetic vars (the caller chooses them; see DEFAULT_IGNORED_VARS).
 export function diffSaves(base: PracticeSave, head: PracticeSave, ignoreVars: ReadonlySet<number> = DEFAULT_IGNORED_VARS): SaveDiff {
   const skills = base.skills.flatMap((s, i) => {
     const h = head.skills[i]!;
-    return s.rawExperience === h.rawExperience && s.level === h.level ? [] : [{ skill: SKILLS[i] ?? `stat${i}`, base: s.rawExperience, head: h.rawExperience }];
+    if (s.rawExperience === h.rawExperience && s.level === h.level) return [];
+    return [{
+      skill: SKILLS[i] ?? `stat${i}`,
+      base: s.rawExperience,
+      head: h.rawExperience,
+      ...(s.level !== h.level ? { baseLevel: s.level, headLevel: h.level } : {}),
+    }];
   });
   const bi = itemTotals(base), hi = itemTotals(head);
   const items = [...new Set([...bi.keys(), ...hi.keys()])].sort().flatMap(k => {
@@ -133,10 +167,9 @@ export function diffSaves(base: PracticeSave, head: PracticeSave, ignoreVars: Re
   return { skills, items, vars, position: pos(base) === pos(head) ? null : { base: pos(base), head: pos(head) } };
 }
 
-// Vars that change with time rather than with what the account did: 134 last_logout and 300 sa_energy (special attack
-// energy, which refills). Found by diffing the Hetty end saves of two runs with the same items, XP and quest vars (runs
-// 47040433507 and 47040826721, seeds 7-9), where only these two differed.
-export const DEFAULT_IGNORED_VARS: ReadonlySet<number> = new Set<number>([134, 300]);
+// Vars that reflect clock ticks or cosmetic music/UI state rather than gameplay outcomes: 134 last_logout, 300
+// sa_energy (passive refill), musicmulti_1..9, and client UI option varps.
+export const DEFAULT_IGNORED_VARS: ReadonlySet<number> = new Set<number>([134, 300, ...COSMETIC_VARPS]);
 
 // id -> debug name from the engine content packs (vendor/rs-sdk/server/content/pack/<kind>.pack, lines `id=name`).
 const packs = new Map<string, Map<number, string>>();
@@ -155,7 +188,14 @@ export const outcomeChanged = (d: SaveDiff) => d.skills.length > 0 || d.items.le
 
 export function formatDiff(d: SaveDiff): string[] {
   return [
-    ...d.skills.map(s => `skill ${s.skill} xp ${s.base / 10} -> ${s.head / 10} (${s.head >= s.base ? '+' : ''}${(s.head - s.base) / 10})`),
+    ...d.skills.map(s => {
+      const xpDiff = s.base !== s.head;
+      const lvlDiff = s.baseLevel !== undefined && s.headLevel !== undefined && s.baseLevel !== s.headLevel;
+      const parts: string[] = [];
+      if (xpDiff || !lvlDiff) parts.push(`xp ${s.base / 10} -> ${s.head / 10} (${s.head >= s.base ? '+' : ''}${(s.head - s.base) / 10})`);
+      if (lvlDiff) parts.push(`level ${s.baseLevel} -> ${s.headLevel}`);
+      return `skill ${s.skill} ${parts.join(', ')}`;
+    }),
     ...d.items.map(i => `item ${i.container} ${i.id}${packName('obj', i.id) ? ` ${packName('obj', i.id)}` : ''}: ${i.base} -> ${i.head}`),
     ...d.vars.map(v => `var ${v.id}${packName('varp', v.id) ? ` ${packName('varp', v.id)}` : ''}: ${v.base} -> ${v.head}`),
     ...(d.position ? [`position ${d.position.base} -> ${d.position.head}`] : []),

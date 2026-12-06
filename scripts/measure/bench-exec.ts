@@ -1,13 +1,14 @@
 // Execution and cache-fingerprinting helpers for aio-practice-bench.ts.
 // Kept separate from aio-bench-cases.ts, presets*.ts, bench-start-check.ts, and bench-budget.ts so
 // benchHarnessHash() only invalidates cached bench rows when execution code changes.
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import type TS from 'typescript';
 import { parseStep } from '../../packages/core/src/chain-step';
-import { parsePracticeSave, saveClock, saveFingerprint, waitPracticeSave } from '../../packages/core/src/player-save';
+import { parsePracticeSave, SAVE_FINGERPRINT_VERSION, saveClock, saveFingerprint, waitPracticeSave } from '../../packages/core/src/player-save';
 import { simBenchDir, simBotsDir } from '../../packages/core/src/practice-paths';
 import { killTree } from '../../packages/core/src/proc';
 import { releaseFiles, workerEntries, type ReleaseMemo } from '../../packages/core/src/worker-release';
@@ -17,7 +18,7 @@ import { proveInProcess } from '../../packages/practice/src/prove';
 import { playerSavePath } from '../../packages/practice/src/save-library';
 import { resolveQuestScript } from '../../packages/workers/src/quest/modes';
 import type { BenchCase } from './bench-case-types';
-import { mergeModuleParts } from './dep-cache';
+import { DEP_CACHE_VERSION, mergeModuleParts } from './dep-cache';
 
 const require = createRequire(import.meta.url);
 const lazy = <T>(id: string): T => require(id) as T;
@@ -51,10 +52,80 @@ export const FORWARDED_HASH_ENV_KEYS = [
   'SIM_TICK_MS',
 ] as const;
 
+// Output/orchestration variables that do not alter simulation outcomes and must not split cache keys across runners.
+const EPHEMERAL_HASH_ENV_KEYS = new Set([
+  'SIM_ACK_FILE',
+  'SIM_PROFILE_DIR',
+  'ROUTE_ARGS',
+  'ROUTE_CHAIN_OUT',
+  'ROUTE_CHAIN_CACHE',
+  'ROUTE_CHAIN_SPECULATE',
+  'ROUTE_CHAIN_HYDRATE_FROM',
+]);
+
+const BEHAVIORAL_ENV_KEYS = new Set<string>([
+  ...FORWARDED_HASH_ENV_KEYS,
+  'CAP',
+  'TICKS',
+  'TARGET',
+  'TARGET_LEVEL',
+  'ATTEMPTS',
+  'STALL_TICKS',
+  'TOOL_BUDGET',
+  'LOG',
+  'ALLOW_WILDERNESS',
+  'BODY_XP_RATE',
+  'SESSION_HP_FLOOR',
+  'PRODUCTION_FAST_MENU',
+  'SMELT_MAKEX',
+  'NODE_MEMBERS',
+]);
+
+const BEHAVIORAL_ENV_PREFIXES = [
+  'Q_',
+  'QUEST_',
+  'SIM_',
+  'ROUTE_',
+  'COOK_ROUTE_',
+  'HETTY_ROUTE_',
+  'WC_',
+  'FLETCH_',
+  'STRICT_IMP_',
+  'RANGED_',
+  'PRAYER_',
+  'EAT_',
+  'HP_',
+  'RANDOM_EVENTS',
+  'NODE_XP',
+  'SPAR_',
+  'PK_',
+  'THIEVING_',
+  'MINING_',
+  'AGI_',
+  'FM_',
+  'MM_',
+  'WF_',
+  'SQUAD_',
+] as const;
+
+export function isHashableEnvKey(key: string, setKeys: readonly string[] = []): boolean {
+  if (setKeys.includes(key)) return true;
+  if (EPHEMERAL_HASH_ENV_KEYS.has(key) || key.startsWith('ROUTE_CHAIN_')) return false;
+  if (BEHAVIORAL_ENV_KEYS.has(key)) return true;
+  return BEHAVIORAL_ENV_PREFIXES.some(prefix => key.startsWith(prefix));
+}
+
 const fileDigestCache = new Map<string, { sig: string; bytes: Buffer }>();
 const releaseMemo: ReleaseMemo = new Map();
 let harnessHashCache: { sigs: [string, string][]; digest: string } | undefined;
 let sdkPatchesCache: { sigs: [string, string][]; digest: string } | undefined;
+
+export function resetBenchHashCaches(): void {
+  fileDigestCache.clear();
+  releaseMemo.clear();
+  harnessHashCache = undefined;
+  sdkPatchesCache = undefined;
+}
 
 export function statSig(absPath: string): string | null {
   try {
@@ -78,7 +149,9 @@ function isHarnessExcluded(relPath: string): boolean {
   const p = posix(relPath);
   if (p === 'scripts/measure/bench-start-check.ts' || p === 'scripts/measure/bench-budget.ts') return true;
   if (p === 'scripts/measure/aio-bench-cases.ts' || /^scripts\/measure\/.*-cases\.ts$/.test(p)) return true;
-  if (p === 'packages/practice/src/presets.ts') return true;
+  // Cache/recording/manifest plumbing is governed by DEP_CACHE_VERSION rather than busting gameplay results on edits.
+  if (p === 'scripts/measure/dep-cache.ts' || p === 'scripts/measure/record-modules.ts' || p === 'scripts/measure/route-manifest.ts') return true;
+  if (p === 'packages/practice/src/presets.ts' || /^packages\/practice\/src\/presets-.*\.ts$/.test(p)) return true;
   if (p.startsWith('packages/practice/src/presets/') && p !== 'packages/practice/src/presets/apply.ts') return true;
   return false;
 }
@@ -144,22 +217,45 @@ function addDispatcherTargets(script: string, args: readonly string[], out: Set<
   }
 }
 
-/** Resolves all executable entry scripts for a bench case, including chain steps, aio dispatchers, and sweep targets. */
+function addStepTarget(raw: string, out: Set<string>): void {
+  try {
+    const step = parseStep(raw);
+    if (codeFile.test(step.script) && kind(root, posix(step.script)) === 'file') {
+      out.add(posix(step.script));
+    }
+    addDispatcherTargets(step.script, step.args, out);
+  } catch { /* ignore non-step args */ }
+}
+
+/** Resolves all executable entry scripts for a bench case, including chain steps, retry wrappers, live stage modules, aio dispatchers, and sweep targets. */
 export function resolveCaseEntries(c: Pick<BenchCase, 'script' | 'scriptArgs'>): string[] {
   const entries = new Set<string>(workerEntries(c.script, c.scriptArgs, root));
+  const script = posix(c.script);
   addDispatcherTargets(c.script, c.scriptArgs, entries);
-  if (posix(c.script) === 'scripts/chain.ts') {
-    for (const raw of c.scriptArgs) {
+  if (script === 'scripts/chain.ts') {
+    for (const raw of c.scriptArgs) addStepTarget(raw, entries);
+  }
+  if (script === 'scripts/route/retry-safe-stop.ts' && c.scriptArgs[0]) {
+    addStepTarget(c.scriptArgs[0], entries);
+  }
+  if (script === 'scripts/ironman-live-run/run-module.ts') {
+    const sIdx = c.scriptArgs.indexOf('--script');
+    const targetScript = sIdx >= 0 ? c.scriptArgs[sIdx + 1] : undefined;
+    if (targetScript && codeFile.test(targetScript) && kind(root, posix(targetScript)) === 'file') {
+      entries.add(posix(targetScript));
+    }
+    const rIdx = c.scriptArgs.indexOf('--row');
+    const rowId = rIdx >= 0 ? c.scriptArgs[rIdx + 1] : undefined;
+    if (rowId) {
       try {
-        const step = parseStep(raw);
-        if (codeFile.test(step.script) && kind(root, posix(step.script)) === 'file') {
-          entries.add(posix(step.script));
+        const spec = lazy<typeof import('../ironman-live-run/plan-stages')>('../ironman-live-run/plan-stages').PLAN_ROWS[rowId];
+        if (spec && 'steps' in spec) {
+          for (const step of spec.steps) addStepTarget(step.text, entries);
         }
-        addDispatcherTargets(step.script, step.args, entries);
-      } catch { /* ignore non-step args */ }
+      } catch { /* unknown or unreadable row spec */ }
     }
   }
-  if (posix(c.script) === 'scripts/measure/specialist-bench.ts' && c.scriptArgs[1]) {
+  if (script === 'scripts/measure/specialist-bench.ts' && c.scriptArgs[1]) {
     entries.add(posix(c.scriptArgs[1]));
   }
   return [...entries].sort();
@@ -167,15 +263,21 @@ export function resolveCaseEntries(c: Pick<BenchCase, 'script' | 'scriptArgs'>):
 
 export function benchHarnessFiles(): string[] {
   const closure = releaseFiles(
-    ['packages/practice/src/stack.ts', 'packages/practice/src/bots.ts'],
+    [
+      'packages/practice/src/stack.ts',
+      'packages/practice/src/bots.ts',
+      'packages/practice/src/presets/apply.ts',
+      'packages/practice/src/prove.ts',
+      'packages/practice/src/save-endpoint.ts',
+      'scripts/measure/bench-stop.ts',
+    ],
     root,
     releaseMemo,
   );
   const direct = [
-    'packages/practice/src/presets/apply.ts',
     'scripts/measure/aio-practice-bench.ts',
     'scripts/measure/bench-exec.ts',
-    'packages/practice/src/prove.ts',
+    ...(existsSync(resolve(root, 'bunfig.toml')) ? ['bunfig.toml'] : []),
   ];
   return [...new Set([...closure, ...direct])].filter(f => !isHarnessExcluded(f)).sort();
 }
@@ -201,12 +303,52 @@ export function benchHarnessHash(): string {
 export function sdkAndPatchesFiles(): string[] {
   const patchDir = resolve(root, 'patches');
   const patchFiles = existsSync(patchDir)
-    ? readdirSync(patchDir).filter(f => /^rs-sdk-.*\.patch$/.test(f)).sort().map(f => join(patchDir, f))
+    ? readdirSync(patchDir).filter(f => f.endsWith('.patch')).sort().map(f => join(patchDir, f))
     : [];
   return [resolve(root, 'rs-sdk.pin'), ...patchFiles].filter(existsSync);
 }
 
-function sdkAndPatchesDigest(): string {
+const VENDOR_DIGEST_PATHS = [
+  'sdk',
+  'server/engine/src',
+  'server/content',
+  'server/webclient/src',
+  'server/vendor',
+] as const;
+
+// Digest of the live vendor/rs-sdk working tree (submodule HEAD, tracked diff, and untracked source/content files),
+// catching unapplied patches or local edits under engine/content/sdk/webclient.
+export function vendorWorkingTreeDigest(vendorDir = resolve(root, 'vendor', 'rs-sdk')): string {
+  if (!existsSync(join(vendorDir, '.git'))) return 'uninitialized';
+  const head = spawnSync('git', ['-C', vendorDir, 'rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true });
+  if (head.status !== 0) return 'unreadable';
+  const h = createHash('sha256');
+  h.update('head\0' + head.stdout.trim() + '\0');
+  const diff = spawnSync('git', ['-C', vendorDir, 'diff', 'HEAD', '--', ...VENDOR_DIGEST_PATHS], {
+    maxBuffer: 64 * 1024 * 1024,
+    windowsHide: true,
+  });
+  if (diff.status !== 0) return 'unreadable';
+  h.update('diff\0');
+  h.update(diff.stdout);
+  const untracked = spawnSync('git', ['-C', vendorDir, 'ls-files', '--others', '--exclude-standard', '--', ...VENDOR_DIGEST_PATHS], {
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    windowsHide: true,
+  });
+  if (untracked.status === 0) {
+    const files = untracked.stdout.split('\n').map(l => l.trim().replace(/\\/g, '/')).filter(Boolean).sort();
+    for (const rel of files) {
+      const abs = resolve(vendorDir, rel);
+      if (!existsSync(abs)) continue;
+      h.update('untracked\0' + rel + '\0');
+      h.update(readFileSync(abs));
+    }
+  }
+  return h.digest('hex');
+}
+
+export function sdkAndPatchesDigest(): string {
   const targets = sdkAndPatchesFiles();
   if (sdkPatchesCache && sdkPatchesCache.sigs.length === targets.length && sdkPatchesCache.sigs.every(([f, s], i) => f === targets[i] && statSig(f) === s)) {
     return sdkPatchesCache.digest;
@@ -218,6 +360,7 @@ function sdkAndPatchesDigest(): string {
     h.update(posix(abs.slice(root.length + 1)) + '\0');
     h.update(fileBytes(abs));
   }
+  h.update('vendor\0' + vendorWorkingTreeDigest());
   const digest = h.digest('hex');
   sdkPatchesCache = { sigs, digest };
   return digest;
@@ -250,12 +393,15 @@ export function caseClosureFiles(c: Pick<BenchCase, 'script' | 'scriptArgs'>): s
     else for (const f of practiceScriptClosure(entry)) files.add(f);
   }
   if (repoEntries.length) for (const rel of releaseFiles(repoEntries, root, releaseMemo)) files.add(rel);
+  if (existsSync(resolve(root, 'bunfig.toml'))) files.add('bunfig.toml');
   return [...files].filter(rel => existsSync(resolve(root, rel))).sort();
 }
 
 // The closure of named entry files (route-chain.ts adds the route service's code this way).
 export function entryClosureFiles(entries: readonly string[]): string[] {
-  return releaseFiles([...entries], root, releaseMemo).filter(rel => existsSync(resolve(root, rel))).sort();
+  const files = new Set(releaseFiles([...entries], root, releaseMemo));
+  if (existsSync(resolve(root, 'bunfig.toml'))) files.add('bunfig.toml');
+  return [...files].filter(rel => existsSync(resolve(root, rel))).sort();
 }
 
 // closure: false leaves out the case's import closure; a caller that keys on the files a run loaded
@@ -263,10 +409,12 @@ export function entryClosureFiles(entries: readonly string[]): string[] {
 export function computeCaseHashWith(c: BenchCase, ctx: CaseHashEnv, opts: { closure?: boolean } = {}): string {
   const envSrc = ctx.env ?? process.env;
   const forwardedEnv = Object.entries(envSrc)
-    .filter(([k]) => k.startsWith('Q_') || (FORWARDED_HASH_ENV_KEYS as readonly string[]).includes(k) || ctx.setKeys.includes(k))
+    .filter(([k, v]) => v !== undefined && isHashableEnvKey(k, ctx.setKeys))
     .sort(([a], [b]) => a.localeCompare(b));
   const h = createHash('sha256');
   h.update(JSON.stringify({
+    depCacheVersion: DEP_CACHE_VERSION,
+    saveFingerprintVersion: SAVE_FINGERPRINT_VERSION,
     seed: ctx.seed,
     key: c.key,
     script: c.script,
@@ -384,7 +532,8 @@ export async function runBenchCase(
           mkdirSync(opts.outputDir, { recursive: true });
           writeFileSync(join(opts.outputDir, `${c.key.replace(/[^a-z0-9-]/gi, '_')}.log`), out + err);
           if (opts.endSave && seenMains.has(name)) {
-            try { saved = await keepEndSave(name, opts.endSave, startPlaytime); }
+            const minPlaytime = exitCode === 0 ? minEndPlaytime(startPlaytime, out + err, name) : startPlaytime + 1;
+            try { saved = await keepEndSave(name, opts.endSave, startPlaytime, minPlaytime); }
             catch (error) { console.log(`AIO_BENCH_END_SAVE none: ${String(error)}`); }
           }
           return { stdout: out + err, exitCode };
@@ -415,17 +564,40 @@ export async function runBenchCase(
 // createSaveData writes playtime 1000 into every preset save (vendor sdk/test/utils/save-generator.ts).
 const PRESET_PLAYTIME = 1000;
 
+// Minimum playtime the final logout save must reach: a periodic autosave during a long segment
+// already exceeds startPlaytime, so sum the main bot's LEDGER ticks to reject stale mid-run saves.
+export function minEndPlaytime(startPlaytime: number, workerOutput: string, botName?: string): number {
+  const want = botName?.toLowerCase();
+  let ticks = 0;
+  for (const line of workerOutput.split(/\r?\n/)) {
+    const m = /^LEDGER ticks=(\d+)(?: |$)/.exec(line);
+    if (!m) continue;
+    if (want) {
+      const b = /(?:^| )bot=([^\s]+)/.exec(line);
+      if (b && b[1]!.toLowerCase() !== want) continue;
+    }
+    ticks += Number(m[1]);
+  }
+  return startPlaytime + Math.max(1, ticks);
+}
+
 // The engine writes the logout save after the worker's client has gone, so the file is read until its logged-in tick
-// count has moved past the start and two reads agree. A save that never moved is still copied and marked unsettled.
-async function keepEndSave(name: string, target: string, startPlaytime: number) {
-  const path = playerSavePath(name);
+// count covers the worker's logged-in ticks and two reads agree. A stale save is still copied and marked unsettled.
+export async function keepEndSave(
+  name: string,
+  target: string,
+  startPlaytime: number,
+  minPlaytime = startPlaytime + 1,
+  opts?: { path?: string; intervalMs?: number; timeoutMs?: number },
+) {
+  const path = opts?.path ?? playerSavePath(name);
   let last = -1, bytes: Uint8Array | undefined;
   const w = await waitPracticeSave(path, () => {
     const playtime = saveClock(bytes!).playtime;
     const same = playtime === last;
     last = playtime;
-    return playtime > startPlaytime && same;
-  }, { timeoutMs: 15_000, intervalMs: 100, read: () => { const raw = readFileSync(path); const save = parsePracticeSave(raw); bytes = raw; return save; } });
+    return playtime >= minPlaytime && same;
+  }, { timeoutMs: opts?.timeoutMs ?? 15_000, intervalMs: opts?.intervalMs ?? 100, read: () => { const raw = readFileSync(path); const save = parsePracticeSave(raw); bytes = raw; return save; } });
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, bytes!);
   const clock = saveClock(bytes!);

@@ -55,41 +55,12 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
     };
 }
 
-export const FOOD = new Set([329, 333, 361, 365, 373, 379, 385, 1891, 1893, 1895, 2309, 554, 555, 556, 557, 563]);
-export const COINS = 995;
-// herogloves-owned: the fire and air runes are the Fire Blasts at the Ice Queen, and the law rune with 5 air is the Camelot
-// Teleport out of the lair. death: Tenzing requires 10 bread and 10 trout. crest: Caleb requires the cooked fish and Chronozon
-// plus teleports require the blast and teleport runes. magearena/tbwt/hero: combat and teleport runes required by the scripts.
-// waterfall: one air, earth and water rune on each of the six pillars (waterfall_pillars.rs2).
-export const QUEST_ITEMS_AMONG_FOOD: Record<string, number[]> = {
-    merlin: [2309],
-    waterfall: [555, 556, 557],
-    'herogloves-owned': [554, 556, 563],
-    death: [2309, 333],
-    crest: [373, 365, 361, 329, 554, 555, 556, 557, 563],
-    magearena: [554, 556],
-    tbwt: [554, 556],
-    hero: [554, 555, 556, 563],
+import {
+    COINS, FOOD, isEdible, needs, OPTIONAL, QUEST_ITEMS_AMONG_FOOD, QUEST_OPTIONAL, QUEST_REQUIRED, reservedEdible,
+} from './sweep-needs';
+export {
+    COINS, FOOD, isEdible, needs, OPTIONAL, QUEST_ITEMS_AMONG_FOOD, QUEST_OPTIONAL, QUEST_REQUIRED, reservedEdible,
 };
-export const OPTIONAL = new Set([2446]);
-export const QUEST_OPTIONAL: Record<string, number[]> = { druidspirit: [2952] };
-// Items of OPTIONAL that a quest's script cannot do without: Family Crest uses an antipoison on Johnathon
-// (crest_johnathon.rs2:21; hosted bench extra:sweep-crest-resume-s2 failed "step antipoison" with none staged).
-export const QUEST_REQUIRED: Record<string, number[]> = { crest: [2446] };
-
-export function needs(preset: SaveConfig, food = false, quest = ''): Map<number, number> {
-    const m = new Map<number, number>();
-    const own = new Set(QUEST_ITEMS_AMONG_FOOD[quest] ?? []);
-    const optional = new Set(QUEST_OPTIONAL[quest] ?? []);
-    const required = new Set(QUEST_REQUIRED[quest] ?? []);
-    for (const i of preset.inventory ?? []) {
-        if ((!OPTIONAL.has(i.id) || required.has(i.id)) && !optional.has(i.id) && (FOOD.has(i.id) && !own.has(i.id)) === food) {
-            m.set(i.id, (m.get(i.id) ?? 0) + i.count);
-        }
-    }
-    if (!food && preset.coins) m.set(COINS, (m.get(COINS) ?? 0) + preset.coins);
-    return m;
-}
 
 const SCORPION_BARCRAWL = new Map([
     [COINS, 268],
@@ -594,10 +565,6 @@ export function slotsFor(withdraw: readonly Item[], pack: readonly Item[]): numb
 }
 
 export const KEEP_FOOD = 8;
-let edible: Set<number> | undefined;
-export const isEdible = (id: number) => FOOD.has(id) || (edible ??= new Set(questFoodDefinitions().keys())).has(id);
-export const reservedEdible = (need: ReadonlyMap<number, number>): Record<number, number> =>
-    Object.fromEntries([...need].filter(([id]) => isEdible(id)));
 
 export const QUEST_PICKUP_SLOTS = 8;
 export const MIN_PICKUP_SLOTS = 2;

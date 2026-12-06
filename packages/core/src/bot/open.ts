@@ -127,15 +127,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     if (opts.log === undefined) { const hosted = currentHostedScope(); if (hosted) return hosted.openBot(name, opts); }
     // A replay (replay.ts) serves its recorded accounts through hooks and never logs in for real.
     if (process.env.REPLAY_ONLY === '1') throw new Error(`replay has no record for ${name}; it never logs in`);
-    const [
-        { assertSideOwns, loadOwners },
-        { ensureCredential },
-        { assertLiveWorkerReleaseAsync },
-    ] = await Promise.all([
-        import('../fleet'),
-        import('../fleet-vault'),
-        import('../worker-release'),
-    ]);
+    const { assertSideOwns, loadOwners } = await import('../fleet');
     // Never log in an account the other fleet side owns (fleet/owners.json): two machines would fight over it.
     assertSideOwns(name);
     const log = opts.log ?? ((l: string) => console.log(l));
@@ -147,17 +139,22 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     if (existsSync(simEnvPath)) {
         envPath = simEnvPath;
     } else {
+        const { ensureCredential } = await import('../fleet-vault');
         ensureCredential(name);
     }
     const env = readFileSync(envPath, 'utf8');
     const password = env.match(/^PASSWORD=(.*)$/m)?.[1]?.trim();
     if (!password) throw new Error(`no PASSWORD in bots/${name}/bot.env`);
     const server = serverFromEnv(env);
-    if (envPath === simEnvPath && !isLocalServer(server)) {
+    const localServer = isLocalServer(server);
+    if (envPath === simEnvPath && !localServer) {
         throw new Error(`refusing to connect sim bot ${name} to non-local server ${server}`);
     }
     assertServerAllowed(server);
-    await assertLiveWorkerReleaseAsync(server);
+    if (!localServer) {
+        const { assertLiveWorkerReleaseAsync } = await import('../worker-release');
+        await assertLiveWorkerReleaseAsync(server);
+    }
     const trade = opts.trade;
     const scriptFile = opts.record?.script ?? process.argv[1] ?? '';
     const prayerGuardOn = process.env.PRAYER_GUARD !== '0';
@@ -169,13 +166,12 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         { createTickRecorder },
         { startStatus, activeStatusPhase },
         { FLEE_HP, appendDeathAlert, damageLog, deathAlert, deathLine, recoverDeath },
-        { fleetLeaseAllowsWorker },
+        fleetLeaseMod,
         prayerMod,
         attackStylesMod,
         huntersMod,
         opponentMod,
         eatGuardMod,
-        randomEventsMod,
         { hpFloorOf },
     ] = await Promise.all([
         import('../inprocess'),
@@ -184,13 +180,12 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         import('../tick-record'),
         import('../status'),
         import('../death-recovery'),
-        import('../fleet-lease'),
+        !localServer ? import('../fleet-lease') : Promise.resolve(null),
         prayerGuardOn ? import('../prayer-guard') : Promise.resolve(null),
         prayerGuardOn ? import('../../../knowledge/src/npc-attack-styles') : Promise.resolve(null),
         prayerGuardOn ? import('../../../knowledge/src/npc-hunters') : Promise.resolve(null),
         prayerGuardOn ? import('../opponent') : Promise.resolve(null),
         eatGuardOn ? import('../eat-guard') : Promise.resolve(null),
-        import('../randomevents'),
         import('../hp-floor'),
     ]);
     // The prayer guard reads two NPC tables, and the first read takes about 1 s. It runs before the connection: a
@@ -214,8 +209,11 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     // out of the attacker's reach and the session ends there instead of in a death. FLEE_GUARD=0 turns it off; a record
     // run and a PvP script (it fights on purpose at low Hitpoints) get none.
     const fleeOn = process.env.FLEE_GUARD !== '0' && !recordRun(name) && !/pk|pvp|spar|gang/i.test(scriptFile.split(/[\\/]/).at(-1) ?? '');
+    const needRandomEvents = events || lootOn || deathOn || guardOn || fleeOn;
+    const randomEventsMod = needRandomEvents ? await import('../randomevents') : null;
     const lootTables = lootOn ? (cachedSharedLootTables ??= sharedLootTables()) : null;
-    const dangerTable = (lootOn || deathOn) ? (cachedDanger ??= randomEventsMod.loadDanger()) : undefined;
+    const dangerTable = (lootOn || deathOn) ? (cachedDanger ??= randomEventsMod!.loadDanger()) : undefined;
+    const fleetLeaseAllowsWorker = fleetLeaseMod?.fleetLeaseAllowsWorker;
     const s = await connectInProcess({
         name, password, server, ...(trade ? {
             trade: { ...trade, check: srv => { assertSideOwns(name); trade.check(srv); } },
@@ -258,7 +256,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     // Death recovery needs the watcher's gate too: it starts the watcher with events and loot off.
     const ownerFriends = (lootTables || guardTables) ? new Set(loadOwners().keys()) : null;
     if (events || lootTables || deathOn || guardOn || fleeOn) {
-        randomEvents.set(s, randomEventsMod.watchRandomEvents(s, {
+        randomEvents.set(s, randomEventsMod!.watchRandomEvents(s, {
             events,
             flee: fleeOn ? {
                 hp: FLEE_HP, onSafe: detail => {
@@ -321,7 +319,6 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         fleeActive: () => randomEvents.get(s)?.busy() ?? false,
         takeOver: () => randomEvents.get(s)?.stop(),
     });
-    const localServer = isLocalServer(server);
     // A live death also goes to .practice/alerts.jsonl (death-recovery.ts deathAlert), so it alerts with no monitor running.
     const logDeath = () => {
         const line = `${deathLine(lastAlive, lastHpText(), damage.cause(), scriptFile)} bot=${name}`;
@@ -366,7 +363,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         const reason = stopReasonOf({
             died, stopTicks, stallTicks: stallLimit,
             stopFile: () => localServer ? hasSimStopFile(name, repoRoot) : hasStopFile(name, repoRoot),
-            leaseLost: () => !localServer && !fleetLeaseAllowsWorker(repoRoot),
+            leaseLost: () => !localServer && !fleetLeaseAllowsWorker!(repoRoot),
             stalled: () => stalled(led.rows, stallLimit),
         });
         if (!stopping && !settling.has(s) && reason) {
@@ -378,7 +375,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
             const worldReady = getWorld();
             const run = watch.exclusive(() => recoverDeath(s, at, {
                 walk: async (to, signal) => (await import('../walk')).goTo(s, await worldReady, to, accountOf(s), { legTimeoutTicks: 100, signal }),
-                tables: (cachedSharedLootTables ??= sharedLootTables()), danger: (dangerTable ?? (cachedDanger ??= randomEventsMod.loadDanger())), friends: new Set(loadOwners().keys()), log: line => log(`${line} bot=${name}`),
+                tables: (cachedSharedLootTables ??= sharedLootTables()), danger: (dangerTable ?? (cachedDanger ??= randomEventsMod!.loadDanger())), friends: new Set(loadOwners().keys()), log: line => log(`${line} bot=${name}`),
             })).catch(e => { log(`DEATH_RECOVERY error ${String(e)} bot=${name}`); return 'error'; });
             deathRecoveries.set(s, run);
             void run.then(() => stop(reason));

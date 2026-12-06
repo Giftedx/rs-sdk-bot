@@ -114,3 +114,35 @@ test('tick-stall watch disarms on closeWithin and ended so closed relog sessions
     endA({ reason: 'logged-out' });
     expect(stalledCalls).toEqual([]);
 });
+
+test('closeWithin and settle clear timeout timers so worker processes exit without waiting CLOSE_TIMEOUT_MS', async () => {
+    const { join } = await import('node:path');
+    const { pathToFileURL } = await import('node:url');
+    const monitorsUrl = pathToFileURL(join(import.meta.dir, '../src/bot/monitors.ts')).href;
+    const settleUrl = pathToFileURL(join(import.meta.dir, '../src/bot/settle.ts')).href;
+    const code = [
+        `const { closeWithin, records } = await import(${JSON.stringify(monitorsUrl)});`,
+        `const { settle } = await import(${JSON.stringify(settleUrl)});`,
+        `const t0 = performance.now();`,
+        `const res = await closeWithin([{ close: async () => {} }], 25_000);`,
+        `const closeMs = performance.now() - t0;`,
+        `const s = { name: 'exittest', ended: Promise.resolve({ reason: 'logged-out' }), close: async () => {}, tick: () => 1 };`,
+        `records.set(s, { end() {}, flushed: Promise.resolve() });`,
+        `const ok = await settle([s], true, 'done', { log: () => {}, logout: async () => 'logged-out' });`,
+        `console.log(JSON.stringify({ res, ok, closeMs }));`,
+    ].join('\n');
+    const started = performance.now();
+    const proc = Bun.spawn(['bun', '-e', code], { stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const [out, err, exitCode] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
+    ]);
+    const elapsedMs = performance.now() - started;
+    expect(exitCode, err).toBe(0);
+    const parsed = JSON.parse(out.trim()) as { res: { closed: number; timedOut: number }; ok: boolean; closeMs: number };
+    expect(parsed.res).toEqual({ closed: 1, timedOut: 0 });
+    expect(parsed.ok).toBe(true);
+    expect(parsed.closeMs).toBeLessThan(50);
+    expect(elapsedMs).toBeLessThan(5000);
+});
