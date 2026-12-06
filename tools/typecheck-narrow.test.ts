@@ -98,8 +98,10 @@ test('narrow digest cache hits on unchanged inputs and catches 2-hop same-mtime 
         const a=join(root,'scripts','a.ts'),b=join(root,'scripts','b.ts'),c=join(root,'scripts','c.ts');
         const tsconfig=join(root,'tsconfig.json'),cacheDir=join(root,'.practice','tc');
         const stamp=new Date('2026-01-01T00:00:00Z');
+        // types:[] keeps tsc from loading every package of the repo's node_modules/@types (Bun and Node) on each of the
+        // 7 uncached checks below: this test checks the pass cache, and its files use no global types.
         writeFileSync(tsconfig,JSON.stringify({
-            compilerOptions:{target:'ESNext',module:'ESNext',moduleResolution:'bundler',strict:true,noEmit:true,skipLibCheck:true},
+            compilerOptions:{target:'ESNext',module:'ESNext',moduleResolution:'bundler',strict:true,noEmit:true,skipLibCheck:true,types:[]},
             include:['scripts/**/*.ts'],
         }));
         writeFileSync(c,'export const val: number = 1;\n');
@@ -139,13 +141,13 @@ test('narrow digest cache hits on unchanged inputs and catches 2-hop same-mtime 
         // Adversarial: mutate tsconfig.json so untyped implicit-any in a.ts becomes an error.
         writeFileSync(a,"import { val } from './b';\nexport const fn = (x) => val + x;\n");
         writeFileSync(tsconfig,JSON.stringify({
-            compilerOptions:{target:'ESNext',module:'ESNext',moduleResolution:'bundler',strict:false,noEmit:true,skipLibCheck:true},
+            compilerOptions:{target:'ESNext',module:'ESNext',moduleResolution:'bundler',strict:false,noEmit:true,skipLibCheck:true,types:[]},
             include:['scripts/**/*.ts'],
         }));
         expect(runNarrowCheck({root,listed:['scripts/a.ts'],modules,cacheDir}).exitCode).toBe(0);
         expect(runNarrowCheck({root,listed:['scripts/a.ts'],modules,cacheDir}).cached).toBe(true);
         writeFileSync(tsconfig,JSON.stringify({
-            compilerOptions:{target:'ESNext',module:'ESNext',moduleResolution:'bundler',strict:true,noEmit:true,skipLibCheck:true},
+            compilerOptions:{target:'ESNext',module:'ESNext',moduleResolution:'bundler',strict:true,noEmit:true,skipLibCheck:true,types:[]},
             include:['scripts/**/*.ts'],
         }));
         const strictFail=runNarrowCheck({root,listed:['scripts/a.ts'],modules,cacheDir});
