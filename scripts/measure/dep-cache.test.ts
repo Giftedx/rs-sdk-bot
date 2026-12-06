@@ -117,18 +117,27 @@ describe('mergeModuleParts', () => {
 });
 
 describe('record-modules.ts through BUN_OPTIONS', () => {
-  test('records the entry script and imports of the worker and of a child process it starts', () => {
+  // The Windows short name of a folder (C:\Users\RUNNER~1\...), or the path itself where the drive keeps no short names.
+  // (Bun escapes quotes in a cmd argument, so a path with a space keeps its long name.)
+  const shortName = (p: string) => process.platform !== 'win32' || p.includes(' ') ? p
+    : Bun.spawnSync(['cmd', '/d', '/c', `for %I in (${p}) do @echo %~sI`], { windowsHide: true }).stdout.toString().trim() || p;
+  const record = (dir: string) => {
     put('dep.ts', 'export const x = 1;');
     put('child.ts', "import './dep.ts';");
     put('parent.ts', "await Bun.spawn(['bun', 'child.ts'], { cwd: import.meta.dir, stdout: 'ignore' }).exited;");
-    const out = join(root, 'seg.modules.json');
+    const out = join(dir, 'seg.modules.json');
     const p = Bun.spawnSync(['bun', 'parent.ts'], {
-      cwd: root, windowsHide: true,
-      env: { ...process.env, BENCH_MODULES_OUT: out, BENCH_MODULES_ROOT: root, BUN_OPTIONS: recorderOptions(undefined) },
+      cwd: dir, windowsHide: true,
+      env: { ...process.env, BENCH_MODULES_OUT: out, BENCH_MODULES_ROOT: dir, BUN_OPTIONS: recorderOptions(undefined) },
     });
     expect(p.exitCode).toBe(0);
-    const list = mergeModuleParts(out) ?? [];
-    expect(['child.ts', 'dep.ts', 'parent.ts'].every(f => list.includes(f))).toBe(true);
+    return mergeModuleParts(out) ?? [];
+  };
+  test('records the entry script and imports of the worker and of a child process it starts', () => {
+    expect(record(root)).toEqual(expect.arrayContaining(['child.ts', 'dep.ts', 'parent.ts']));
+  }, 30_000);
+  test('records the same paths when the root is a Windows short name', () => {
+    expect(record(shortName(root))).toEqual(expect.arrayContaining(['child.ts', 'dep.ts', 'parent.ts']));
   }, 30_000);
 });
 
