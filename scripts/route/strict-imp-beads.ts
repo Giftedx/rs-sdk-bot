@@ -32,9 +32,8 @@ const CAMP_AT = /^(\d+),(\d+)$/.exec(process.env.STRICT_IMP_CAMP ?? '');
 // East of x 3268 is Al Kharid (the gate costs 10 coins; a strict account starts with none).
 const AL_KHARID_X = 3268;
 const SEE = 20;
-// STRICT_IMP_ATTACK=<level>: the kills go on past the fourth bead until Attack reaches the level. The imp kills give
-// 11.7-15.2 Attack XP a tick (hosted run 47522800480); from 973,575 after Fight Arena, Attack 99 is 24,883 XP away,
-// and seed 8 had its beads after 31 kills, 1,283 XP short. The Attack board stamps the level-up's tick.
+// STRICT_IMP_ATTACK=<level>: the kills go on past the fourth bead until Attack reaches the level, so the Attack board
+// stamps its level-up here and not at a later fight.
 const ATTACK_TARGET = Number(process.env.STRICT_IMP_ATTACK ?? 0);
 
 if (import.meta.main) {
