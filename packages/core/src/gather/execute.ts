@@ -77,9 +77,7 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pr
     if (mining < src.level) return { error: `${src.name} needs Mining ${src.level}, have ${mining}` };
     const rocks = (st()?.nearbyLocs ?? [])
         .filter((l: any) => src.locs.includes(l.id) && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)));
-    // A rock with no route (`reachable` false) is never mined: the client sends nothing. The Rellekka clay rocks
-    // (2680,3707) took 7 tries of 30 ticks and a 15 s route search, 382 idle ticks on each seed of hosted run
-    // 47522800480 (dragon-slayer), before the walk moved on.
+    // A rock with no route (`reachable` false) is never mined: the client sends nothing, so the cluster is skipped.
     const rock = rocks.filter((l: any) => l.reachable !== false).sort((a: any, b: any) => a.distance - b.distance)[0];
     if (!rock && rocks.length) {
         console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, unreachable: rocks.length })}`);
