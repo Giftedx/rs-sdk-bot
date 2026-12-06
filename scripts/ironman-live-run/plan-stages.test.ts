@@ -7,9 +7,9 @@ import { questDefinitions } from '../../packages/core/src/quest-status';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed } from '../measure/ironman-plan-route';
-import { IRONMAN_PLAN_STAGES, ROUTES } from '../measure/route-cases';
+import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, stepResultOk, type AccountView } from './plan-row-live';
-import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
+import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, STRICT_SWEEP_ENV, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
 import { STAGES, XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -75,18 +75,28 @@ describe('the optimized-order stage plan', () => {
         expect((PLAN_ROWS['thieve-knights'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_LEVEL=99');
     });
 
-    test("a live sweep row proved on route ironman-board-order runs with that segment's settings", () => {
-        const proved = Object.entries(PLAN_ROWS).filter(([, spec]) => 'steps' in spec && /^route ironman-board-order \d{2}-/.test(spec.evidence));
-        const sweeps = proved.filter(([, spec]) => 'steps' in spec && spec.steps.length === 1 && / sweep /.test(spec.steps[0]!.text));
-        expect(sweeps.map(([row]) => row).sort()).toEqual(['fight-arena', 'grand-tree', 'holy-grail', 'knights-sword', 'merlins-crystal', 'tourist-trap', 'tree-gnome-village',
-            'vampire-slayer', 'waterfall', 'witchs-house']);
-        for (const [row, spec] of sweeps) {
-            const live = parseStep((spec as { steps: { text: string }[] }).steps[0]!.text);
-            const seg = ROUTES['ironman-board-order']!.segments.find(s => s.id === row)!;
-            const route = parseStep(['scripts/aio-quester.ts', ...seg.args].join(' '));
-            expect([row, live.args]).toEqual([row, route.args]);
-            expect([row, live.env]).toEqual([row, route.env]);
-            expect(Object.keys(live.env)).toContain('QUEST_SWEEP_STRICT_SOURCES');
+    test("strict sweep rows use STRICT_SWEEP_ENV and knight rows wrap retry-safe-stop with save checks", () => {
+        const strictRows = ['dragon-slayer', 'fight-arena', 'grand-tree', 'holy-grail', 'knights-sword', 'merlins-crystal', 'monkey-madness', 'tourist-trap', 'tree-gnome-village',
+            'vampire-slayer', 'waterfall', 'witchs-house'];
+        for (const row of strictRows) {
+            const spec = PLAN_ROWS[row]!;
+            expect('steps' in spec).toBe(true);
+            const steps = (spec as { steps: { text: string }[] }).steps;
+            const sweepStep = steps.find(s => /aio-quester\.ts (?:sweep|mm)\b/.test(s.text))!;
+            const parsed = parseStep(sweepStep.text);
+            for (const kv of STRICT_SWEEP_ENV) {
+                const eq = kv.indexOf('=');
+                expect(parsed.env[kv.slice(0, eq)]).toBe(kv.slice(eq + 1));
+            }
+        }
+        for (const row of ['knight-coins', 'thieve-knights']) {
+            const spec = PLAN_ROWS[row] as { steps: { text: string }[]; checkSaves?: unknown };
+            expect(parseStep(spec.steps[0]!.text).script).toBe('scripts/route/retry-safe-stop.ts');
+            expect(typeof spec.checkSaves).toBe('function');
+        }
+        for (const row of ['smith-15-unlock', 'fm-30-unlock', 'wc-3t-draynor', 'fm-willows', 'dragon-slayer']) {
+            const spec = PLAN_ROWS[row] as { checkSaves?: unknown };
+            expect(typeof spec.checkSaves).toBe('function');
         }
     });
 

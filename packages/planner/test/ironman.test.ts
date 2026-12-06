@@ -219,7 +219,7 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
     const banked = activities.find(a => a.id === 'fletch-banked-willows')!;
     expect(willow.requires).toContain('fletch-banked-willows');
     expect(banked.spare).toMatchObject({ from: 'wc-3t-draynor', reserve: { id: 'fm-willows' } });
-    // fm-willows burns those logs on the Draynor lines; its rate counts the bank trips (ironman-board-order 21-fm-willows).
+    // fm-willows burns those logs on the Draynor lines; its rate counts the bank trips (ironman-plan-stages fm-willows).
     expect(activities.find(a => a.id === 'fm-willows')).toMatchObject({ place: 'draynor', train: { xpPerTick: { floor: 438.7, realistic: 417.6, evidence: 'MEASURED' } } });
     for (const r of [guide, optimizedFrozen('realistic')]) {
         const wc = r.order.find(s => s.id === 'wc-3t-draynor')!, fm = r.order.find(s => s.id === 'fm-willows')!;

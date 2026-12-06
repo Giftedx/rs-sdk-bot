@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { checkRimmingtonEntry, checkRimmingtonExit, splitGems, UNCUT_GEMS } from './ironman-rimmington-proof';
-import { ROUTES } from './route-cases';
 
 test('a bonus uncut gem is split from the counted pack', () => {
   expect(splitGems({ 1265: 1, 434: 6, 436: 4, 440: 4, 1623: 1 })).toEqual({ pack: { 1265: 1, 434: 6, 436: 4, 440: 4 }, gems: { 1623: 1 } });
@@ -51,7 +50,7 @@ test('Rimmington guide mode conserves worn bronze pickaxe and all inherited pack
   const worn = [{ slot: 2, id: 552, count: 1 }, { slot: 3, id: 1265, count: 1 }];
   const before = rimmingtonSave({ pack: inheritedPack, worn });
   expect(() => checkRimmingtonEntry(before, 'carried', true)).not.toThrow();
-  // Non-guide carried mode keeps ironman-strict exact { 1265: 1 } pack check.
+  // Non-guide carried mode checks exact { 1265: 1 } pack.
   expect(() => checkRimmingtonEntry(before, 'carried', false)).toThrow('inherited pack');
 
   const minedOres = [
@@ -79,28 +78,5 @@ test('Rimmington guide mode conserves worn bronze pickaxe and all inherited pack
   const droppedPick = structuredClone(after);
   droppedPick.inventories[94] = [{ slot: 2, id: 552, count: 1 }];
   expect(() => checkRimmingtonExit(before, droppedPick, 'carried', true)).toThrow('equipment');
-});
-
-test('ironman-guide uses 7-segment Duke fold + worn pickaxe + zero-bank Hetty while all 5 other routes stay untouched', () => {
-  const guide = ROUTES['ironman-guide']!;
-  expect(guide.segments.map(s => s.id)).toEqual(['start', 'aereck', 'cook', 'sheep', 'ghost', 'hetty', 'rimmington']);
-  expect(guide.segments[2]!.args).toContain('COOK_ROUTE_WEAR_PICKAXE=1');
-  expect(guide.segments[3]!.args).toEqual(['{save}', '--kit-banked', '--duke-talisman']);
-  expect(guide.segments[5]!.args).toContain('HETTY_ROUTE_SKIP_BANK=1');
-  expect(guide.segments[6]!.args).toEqual(['{save}', 'carried', '--guide']);
-
-  const strict = ROUTES['ironman-strict']!;
-  expect(strict.segments.map(s => s.id)).toEqual(['start', 'cook', 'hetty', 'rimmington', 'doric']);
-  expect(strict.segments[2]!.args).not.toContain('HETTY_ROUTE_SKIP_BANK=1');
-  expect(strict.segments[3]!.args).toEqual(['{save}', 'carried']);
-
-  const opening = ROUTES['ironman-three-quest-opening']!;
-  expect(opening.segments.map(s => s.id)).toEqual(['start', 'aereck', 'cook', 'sheep', 'ghost']);
-  expect(opening.segments[2]!.args).not.toContain('COOK_ROUTE_WEAR_PICKAXE=1');
-  expect(opening.segments[3]!.args).toEqual(['{save}', '--kit-banked']);
-
-  expect(ROUTES['ironman-duke-start']!.segments.map(s => s.id)).toEqual(['start', 'duke']);
-  expect(ROUTES['ironman-sweep1-prefix']!.segments.map(s => s.id)).toEqual(['start', 'cook', 'sheep']);
-  expect(ROUTES['ironman-ghost-fresh']!.segments.map(s => s.id)).toEqual(['start', 'ghost']);
 });
 

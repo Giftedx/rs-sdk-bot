@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { checkAereckStart, checkFreshGhost } from './ironman-ghost-proof';
-import { IRONMAN_GHOST_FRESH, ROUTES } from './route-cases';
+import { checkAereckStart, checkFreshGhost, checkOpeningGhost } from './ironman-ghost-proof';
 
 const entry: PracticeSave = {
     version: 10,
@@ -31,13 +30,6 @@ const log = [
 ].join('\n');
 
 describe('fresh Ghost route', () => {
-    test('loads the Ghost proof on a separate exact-save chain', () => {
-        expect(ROUTES[IRONMAN_GHOST_FRESH.name]).toBe(IRONMAN_GHOST_FRESH);
-        expect(IRONMAN_GHOST_FRESH.start).toBe('new-account');
-        expect(IRONMAN_GHOST_FRESH.segments.map(segment => segment.id)).toEqual(['start', 'ghost']);
-        expect(IRONMAN_GHOST_FRESH.segments[1]?.checkSaves).toBe(checkFreshGhost);
-    });
-
     test('accepts an inherited save with one accounted starter meal', () => {
         expect(() => checkFreshGhost(entry, exit(), log)).not.toThrow();
     });
@@ -53,13 +45,8 @@ describe('fresh Ghost route', () => {
         expect(() => checkFreshGhost(entry, spent, log)).toThrow('coins kept');
     });
 
-    test('reuses the Sheep prefix and checks its saved outputs at the Ghost handoff', () => {
-        const opening = ROUTES['ironman-three-quest-opening']!;
-        const prefix = ROUTES['ironman-sweep1-prefix']!;
-        expect(opening.segments.map(segment => segment.id)).toEqual(['start', 'aereck', 'cook', 'sheep', 'ghost']);
-        expect([opening.segments[0], opening.segments[3]]).toEqual([prefix.segments[0], prefix.segments[2]]);
-        expect(opening.segments[2]!.args).toEqual([...prefix.segments[1]!.args, 'COOK_ROUTE_URHNEY=1', 'COOK_ROUTE_WEST_FIRST=1']);
-        const check = opening.segments[4]!.checkSaves!;
+    test('checks saved outputs at the Sheep -> Ghost handoff and onion-first mode', () => {
+        const check = (before: PracticeSave, after: PracticeSave, text: string) => checkOpeningGhost(before, after, text, 2);
 
         const inherited = structuredClone(entry);
         inherited.vars = { 29: 2, 179: 22, 101: 2, 107: 2 };
@@ -82,15 +69,12 @@ describe('fresh Ghost route', () => {
         missingCrafting.skills[12]!.rawExperience--;
         expect(() => check(missingCrafting, completed, log)).toThrow('Crafting XP');
 
-        const guide = ROUTES['ironman-guide']!;
-        const guideGhost = guide.segments.find(segment => segment.id === 'ghost')!;
-        expect(guideGhost.args).toEqual(['--onion-first']);
         const withOnion = structuredClone(completed);
         withOnion.inventories[93]!.push({ id: 1957, count: 1, slot: 10 });
         const onionLog = `GHOST_ONION 12\n${log}`;
-        expect(() => guideGhost.checkSaves!(inherited, withOnion, onionLog)).not.toThrow();
-        expect(() => guideGhost.checkSaves!(inherited, completed, onionLog)).toThrow('one onion picked');
-        expect(() => guideGhost.checkSaves!(inherited, withOnion, log)).toThrow('onion pick witness');
+        expect(() => checkOpeningGhost(inherited, withOnion, onionLog, 2, true)).not.toThrow();
+        expect(() => checkOpeningGhost(inherited, completed, onionLog, 2, true)).toThrow('one onion picked');
+        expect(() => checkOpeningGhost(inherited, withOnion, log, 2, true)).toThrow('onion pick witness');
         expect(() => check(inherited, withOnion, log)).toThrow('inherited pack');
 
         completed.vars[179] = 0;
@@ -98,8 +82,6 @@ describe('fresh Ghost route', () => {
     });
 
     test('Aereck checkpoint moves only the Ghost stage from 0 to 1', () => {
-        const check = ROUTES['ironman-three-quest-opening']!.segments[1]!.checkSaves!;
-        expect(check).toBe(checkAereckStart);
         const after = structuredClone(entry);
         after.vars = { 107: 1, 134: 40 };
         after.position = { x: 3244, z: 3207, level: 0 };

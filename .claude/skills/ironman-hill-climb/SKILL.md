@@ -31,23 +31,22 @@ A **pass** is the 8 steps below, in order, on one **batch**: the rows that the p
    - Items: no item is counted by two rows. Each row that drops or banks an item names the row that uses it, and the rate fits that use. For example, `cook-catherby` cooks the catch of `fish-3t-shilo`, so the fishing rate is the banked rate.
    - Gates: the row's `minLevel`, `minQp` and `requires` cover the worker's gates (`packages/planner/test/ironman-quest-gates.test.ts`). Each `GAP` line still matches the current order.
    - Supplies: each rune, teleport and shop item has a strict source (`bun tools/item-sources.ts`, without its market and owned sources). Shop stock comes from the live `SHOP_SEEN` records in `.practice/live/shop-seen/<shop>.jsonl`.
-3. **Waste.** Read the latest route run with `bun tools/route-ledger.ts --run <id> --route ironman-board-order`, and live runs with `bun tools/tick-waste.ts --latest`. Done when the 3 largest waste counters (LEDGER kinds and `idleBy` reasons) are named with their tick counts.
+3. **Waste.** Read the latest route run with `bun tools/route-ledger.ts --run <id> --route ironman-plan-stages`, and live runs with `bun tools/tick-waste.ts --latest`. Done when the 3 largest waste counters (LEDGER kinds and `idleBy` reasons) are named with their tick counts.
 4. **Methods.** Take the top `--levers` rows, the rows behind the 3 waste counters, and the quest rows. Search the web for tick tricks and faster methods in every skill, combat, movement, banking and quest step that they touch. Check each in the server code with `bun tools/game-data.ts script <pattern>`, which prints the tick and state lines of each trigger. Price moves and bank orders with `bun tools/plan-cost.ts --orders <start> <end> <stops...>`. Done when every candidate has a code verdict with file:line, recorded in `research/tick-tricks-web.md`.
 5. **Measure.** Bench each candidate that passed the code check. Look for an existing worker and bench case first (`bun tools/script-index.ts <words>`, `tools/measure/ironman-own-*.ts`, `tools/measure/floor-*.ts`). Then run 3 seeds on GitHub:
    ```
    bun tools/hosted-bench.ts '<case pattern>' --seeds 7,8,9 --args '--profile'
    ```
    Price the candidate's supplies from strict sources, and count every board that it delays. Done when each candidate has raw ticks for 3 seeds and either a changed row or a measured reject in the row's `source` and in the research topic. Then score again on the pass copy, with and without `--no-seed`. Use `--write-seed` only when the new best order beats the stored one.
-6. **Prove.** Extend the strict route chains (`scripts/measure/route-cases.ts`) over the batch, from a new account, on both routes: `ironman-board-order` and `ironman-plan-stages`. They reach each quest in another state, so one worker can take another branch on each route. Merge `origin/master` into the branch first: a dispatched run uses the branch's own `ci.yml`, cache rules and tools.
+6. **Prove.** Extend the canonical Ironman Route (`ironman-plan-stages`, derived from `scripts/ironman-live-run/plan-stages.ts` into `scripts/measure/route-cases.ts`) over the batch, from a new account. Merge `origin/master` into the branch first: a dispatched run uses the branch's own `ci.yml`, cache rules and tools.
    ```
-   bun tools/hosted-route.ts ironman-board-order --seeds 7,8,9 --ref <branch> --no-wait
    bun tools/hosted-route.ts ironman-plan-stages --seeds 7,8,9 --ref <branch> --no-wait
-   bun tools/hosted-route.ts <route> --seeds <failed seed> --ref <branch> --no-wait --args "--from <segment id> --trace"
+   bun tools/hosted-route.ts ironman-plan-stages --seeds <failed seed> --ref <branch> --no-wait --args "--from <segment id> --trace"
    bun tools/route-ledger.ts --run <id> --seed <n> --segment <segment> --trace
    ```
-   A segment id is the bare id in `route-cases.ts` (`monkey-madness`, not `19-monkey-madness`). On a failed seed, find the first failed step with the triage order in reference.md, fix its cause, and rerun that seed from that segment. Done when all of these hold:
-   - The batch passes on seeds 7, 8 and 9 of both routes.
-   - Each row has a `strict` proof `{segment: 'ironman-board-order <nn>-<id>', run, ticks: [s7, s8, s9], travel?}` (`StrictProof`, `packages/planner/src/ironman-model.ts`).
+   A segment id is the bare row id in `plan-stages.ts` (`monkey-madness`, not `27-monkey-madness`). On a failed seed, find the first failed step with the triage order in reference.md, fix its cause, and rerun that seed from that segment. Done when all of these hold:
+   - The batch passes on seeds 7, 8 and 9 of `ironman-plan-stages`.
+   - Each row has a `strict` proof `{segment: 'ironman-plan-stages <nn>-<id>', run, ticks: [s7, s8, s9], travel?}` (`StrictProof`, `packages/planner/src/ironman-model.ts`).
    - Each new branch of a worker logs a `NOTE` line, and you have counted the seeds where it ran. A branch that ran on no seed has code proof only.
    - Each segment that is in both the base and the head run is within its base range, or the PR says why it is not.
 7. **Live.** Check the 3 live behaviours. Done when each has a code path or a named owner:

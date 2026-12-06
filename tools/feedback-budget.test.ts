@@ -106,7 +106,7 @@ describe('feedback-budget config and workflow declaration coverage', () => {
     head.default_loop_cap_sec += 10;
     head.checks['typecheck']!.linux = (base.checks['typecheck']!.linux ?? 60) + 5;
     delete head.checks['check-pin']!.linux; // loosens 2s -> default_check_cap_sec (15s)
-    delete head.loops['route-chain:ironman-strict']; // loosens 160s -> route-chain (1600s)
+    delete head.loops['route-chain:ironman-plan-stages']; // loosens 1100s -> route-chain (1600s)
     head.loops['linux (1)']!.wall_cap_sec += 10;
     head.loops['windows (2..7)']!.boot_cap_sec += 5;
     head.cache_usage_cap_pct += 5;
@@ -118,7 +118,7 @@ describe('feedback-budget config and workflow declaration coverage', () => {
     expect(keys).toContain('cache:cache_usage_cap_pct.cache_usage_cap_pct');
     expect(keys).toContain('check:check-pin.linux');
     expect(keys).toContain('check:typecheck.linux');
-    expect(keys).toContain('loop:route-chain:ironman-strict.wall_cap_sec');
+    expect(keys).toContain('loop:route-chain:ironman-plan-stages.wall_cap_sec');
     expect(keys).toContain('loop:linux (1).wall_cap_sec');
     expect(keys).toContain('loop:windows (2..7).boot_cap_sec');
 
@@ -283,8 +283,8 @@ describe('feedback-budget runtime breach enforcement and telemetry', () => {
     expect(classifyJobLoop('windows (1, --checks --skip typecheck)')).toBe('windows (1)');
     expect(classifyJobLoop('windows (5, --no-checks --part 4/6)')).toBe('windows (2..7)');
     expect(classifyJobLoop('windows (9, --no-checks --part 8/8)')).toBe('windows (2..7)');
-    expect(classifyJobLoop('route-chain-guess ironman-board-order s7 1/4')).toBe('route-chain-guess');
-    expect(classifyJobLoop('route-chain ironman-board-order s7')).toBe('route-chain:ironman-board-order');
+    expect(classifyJobLoop('route-chain-guess ironman-plan-stages s7 1/4')).toBe('route-chain-guess');
+    expect(classifyJobLoop('route-chain ironman-plan-stages s7')).toBe('route-chain:ironman-plan-stages');
     expect(classifyJobLoop('bench-cases p1-s7')).toBe('bench-cases');
     expect(classifyJobLoop('feedback-telemetry')).toBe('feedback-telemetry');
 

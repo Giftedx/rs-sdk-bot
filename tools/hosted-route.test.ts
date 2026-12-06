@@ -4,14 +4,14 @@ import { ROUTES } from '../scripts/measure/route-cases';
 
 describe('hosted route', () => {
   test('tells a route run from a CI run dispatched in the same seconds', () => {
-    expect(isRouteRun(['route-chain ironman-strict s8', 'route-chain ironman-strict s7', 'windows'], 'ironman-strict')).toBe(true);
-    expect(isRouteRun(['route-chain ${{ matrix.seed }}', 'linux', 'windows'], 'ironman-strict')).toBe(false);
-    expect(isRouteRun(['route-chain other s7'], 'ironman-strict')).toBe(false);
-    expect(isRouteRun(['route-chain ironman-strict setup'], 'ironman-strict')).toBe(false);
+    expect(isRouteRun(['route-chain ironman-plan-stages s8', 'route-chain ironman-plan-stages s7', 'windows'], 'ironman-plan-stages')).toBe(true);
+    expect(isRouteRun(['route-chain ${{ matrix.seed }}', 'linux', 'windows'], 'ironman-plan-stages')).toBe(false);
+    expect(isRouteRun(['route-chain other s7'], 'ironman-plan-stages')).toBe(false);
+    expect(isRouteRun(['route-chain ironman-plan-stages setup'], 'ironman-plan-stages')).toBe(false);
     // With seeds, only the run with exactly those route-chain seeds is this dispatch's run.
-    expect(isRouteRun(['route-chain ironman-strict s8', 'route-chain ironman-strict s7'], 'ironman-strict', [7, 8])).toBe(true);
-    expect(isRouteRun(['route-chain ironman-strict s7'], 'ironman-strict', [7, 8, 9])).toBe(false);
-    expect(isRouteRun(['route-chain ironman-strict s7', 'route-chain ironman-strict s8', 'route-chain ironman-strict s9'], 'ironman-strict', [7])).toBe(false);
+    expect(isRouteRun(['route-chain ironman-plan-stages s8', 'route-chain ironman-plan-stages s7'], 'ironman-plan-stages', [7, 8])).toBe(true);
+    expect(isRouteRun(['route-chain ironman-plan-stages s7'], 'ironman-plan-stages', [7, 8, 9])).toBe(false);
+    expect(isRouteRun(['route-chain ironman-plan-stages s7', 'route-chain ironman-plan-stages s8', 'route-chain ironman-plan-stages s9'], 'ironman-plan-stages', [7])).toBe(false);
   });
   test('refuses a route name or a --from/--to segment route-chain.ts would refuse, before any dispatch', () => {
     const routes = { 'ironman-plan-stages': { segments: [{ id: 'start' }, { id: 'fm-30-unlock' }, { id: 'druidic-ritual' }] } };
@@ -53,15 +53,15 @@ describe('hosted route', () => {
   });
   test('collects route records when gh api rejects terminal escapes in the job log', () => {
     const log = [
-      'route-chain ironman-strict s7\tRun the route chain\t2026-12-03T03:42:03.7202541Z ROUTE_CHAIN_SEGMENT {"seed":7,"i":2,"id":"hetty","ok":true,"cached":false,"ticks":401,"ledger":null,"result":"RESULT ok Hetty complete"}',
-      'route-chain ironman-strict s7\tRun the route chain\t2026-12-03T03:42:03.7205530Z ROUTE_CHAIN_RESULT {"route":"ironman-strict","seed":7,"ok":true,"segments":3,"of":3,"ticks":868,"partialTicks":868,"cached":0,"wallMs":24498,"failed":null}',
+      'route-chain ironman-plan-stages s7\tRun the route chain\t2026-12-03T03:42:03.7202541Z ROUTE_CHAIN_SEGMENT {"seed":7,"i":2,"id":"restless-ghost","ok":true,"cached":false,"ticks":401,"ledger":null,"result":"RESULT ok Ghost complete"}',
+      'route-chain ironman-plan-stages s7\tRun the route chain\t2026-12-03T03:42:03.7205530Z ROUTE_CHAIN_RESULT {"route":"ironman-plan-stages","seed":7,"ok":true,"segments":3,"of":3,"ticks":868,"partialTicks":868,"cached":0,"wallMs":24498,"failed":null}',
     ].join('\r\n');
     const row = readRouteLog('Giftedx/rs-sdk-bot', '47029537487', 143990691287, args => {
       if (args[0] === 'api') throw new Error('the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway');
       expect(args).toEqual(['run', 'view', '47029537487', '--repo', 'Giftedx/rs-sdk-bot', '--job', '143990691287', '--log']);
       return log;
     });
-    expect(row.segments.map(s => [s.id, s.ticks])).toEqual([['hetty', 401]]);
+    expect(row.segments.map(s => [s.id, s.ticks])).toEqual([['restless-ghost', 401]]);
     expect(row.result?.ticks).toBe(868);
   });
 });
@@ -117,7 +117,7 @@ describe('waitForRuns', () => {
   });
 
   test('pickDispatchedRun picks the newest matching run inside the window (BUG-R5) and ignores older or mismatched titles', () => {
-    const title = routeRunTitle('ironman-strict', '7,8,9');
+    const title = routeRunTitle('ironman-plan-stages', '7,8,9');
     const since = Date.parse('2026-12-06T10:00:00Z');
     const runs = [
       { id: 103, created_at: '2026-12-06T10:00:04Z', display_title: 'CI' },

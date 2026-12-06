@@ -36,7 +36,7 @@ describe('route-manifest content-addressed verification', () => {
       const harnessFiles = ['bunfig.toml', 'harness.ts'];
       const sdkPatchFiles = ['patches/rs-sdk-working.patch', 'rs-sdk.pin'];
       const manifest = buildRouteManifest({
-        route: 'ironman-strict',
+        route: 'ironman-plan-stages',
         seed: 7,
         args: '',
         sets: [],
@@ -46,12 +46,12 @@ describe('route-manifest content-addressed verification', () => {
         env: [['SIM_DET', '1']],
         segments: [
           {
-            i: 0, id: 'start', key: 'extra:route:ironman-strict:00-start', signature: 'sig0',
+            i: 0, id: 'start', key: 'extra:route:ironman-plan-stages:00-start', signature: 'sig0',
             caseHash: 'ch0', startFingerprint: 'new-account', endFingerprint: 'fp0', ticks: 3, ok: true,
             depSource: 'loaded', deps: digestFiles(dir, ['seg0.ts', 'bunfig.toml']),
           },
           {
-            i: 1, id: 'cook', key: 'extra:route:ironman-strict:01-cook', signature: 'sig1',
+            i: 1, id: 'cook', key: 'extra:route:ironman-plan-stages:01-cook', signature: 'sig1',
             caseHash: 'ch1', startFingerprint: 'fp0', endFingerprint: 'fp1', ticks: 360, ok: true,
             depSource: 'loaded', deps: digestFiles(dir, ['seg1.ts', 'dep-deep.ts', 'data.pack', 'bunfig.toml']),
           },
@@ -59,14 +59,14 @@ describe('route-manifest content-addressed verification', () => {
       });
 
       const baseTarget = () => ({
-        route: 'ironman-strict',
+        route: 'ironman-plan-stages',
         seed: 7,
         args: '',
         sets: [] as string[],
         env: [['SIM_DET', '1']] as [string, string][],
         segmentSignatures: [
-          { key: 'extra:route:ironman-strict:00-start', signature: 'sig0' },
-          { key: 'extra:route:ironman-strict:01-cook', signature: 'sig1' },
+          { key: 'extra:route:ironman-plan-stages:00-start', signature: 'sig0' },
+          { key: 'extra:route:ironman-plan-stages:01-cook', signature: 'sig1' },
         ],
         harnessFiles,
         sdkPatchFiles,
@@ -89,8 +89,8 @@ describe('route-manifest content-addressed verification', () => {
       expect(manifestMatches(manifest, {
         ...baseTarget(),
         segmentSignatures: [
-          { key: 'extra:route:ironman-strict:00-start', signature: 'sig0' },
-          { key: 'extra:route:ironman-strict:01-cook', signature: 'sig1-changed' },
+          { key: 'extra:route:ironman-plan-stages:00-start', signature: 'sig0' },
+          { key: 'extra:route:ironman-plan-stages:01-cook', signature: 'sig1-changed' },
         ],
       }).ok).toBe(false);
 
@@ -106,12 +106,12 @@ describe('route-manifest content-addressed verification', () => {
       writeFileSync(join(dir, 'data.pack'), '1=coins\n');
 
       // Per-segment hydration guard:
-      expect(canHydrateSegment(manifest, 'extra:route:ironman-strict:01-cook', 'ch1', 'fp0', digestOf)).not.toBeNull();
-      expect(canHydrateSegment({ ...manifest, depCacheVersion: 1 }, 'extra:route:ironman-strict:01-cook', 'ch1', 'fp0', digestOf)).toBeNull();
-      expect(canHydrateSegment(manifest, 'extra:route:ironman-strict:01-cook', 'ch1-other', 'fp0', digestOf)).toBeNull();
-      expect(canHydrateSegment(manifest, 'extra:route:ironman-strict:01-cook', 'ch1', 'fp-other', digestOf)).toBeNull();
+      expect(canHydrateSegment(manifest, 'extra:route:ironman-plan-stages:01-cook', 'ch1', 'fp0', digestOf)).not.toBeNull();
+      expect(canHydrateSegment({ ...manifest, depCacheVersion: 1 }, 'extra:route:ironman-plan-stages:01-cook', 'ch1', 'fp0', digestOf)).toBeNull();
+      expect(canHydrateSegment(manifest, 'extra:route:ironman-plan-stages:01-cook', 'ch1-other', 'fp0', digestOf)).toBeNull();
+      expect(canHydrateSegment(manifest, 'extra:route:ironman-plan-stages:01-cook', 'ch1', 'fp-other', digestOf)).toBeNull();
       writeFileSync(join(dir, 'bunfig.toml'), 'preload = ["./evil.ts"]\n');
-      expect(canHydrateSegment(manifest, 'extra:route:ironman-strict:01-cook', 'ch1', 'fp0', digestOf)).toBeNull();
+      expect(canHydrateSegment(manifest, 'extra:route:ironman-plan-stages:01-cook', 'ch1', 'fp0', digestOf)).toBeNull();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
