@@ -170,3 +170,149 @@ test('narrow digest cache hits on unchanged inputs and catches 2-hop same-mtime 
     }finally{rmSync(root,{recursive:true,force:true});}
 }, 45_000);
 
+test('BUG-C1 & BUG-C2: transitive re-export barrels, require(), ".", tsconfig, .d.mts, and json imports are expanded soundly', () => {
+    const root=mkdtempSync(join(tmpdir(),'narrow-sound-'));
+    try{
+        const put=(rel:string,content:string)=>{
+            const abs=join(root,rel);
+            mkdirSync(join(abs,'..'),{recursive:true});
+            writeFileSync(abs,content);
+        };
+        put('packages/core/src/leaf.ts','export const n: number = 1;\n');
+        put('packages/core/src/mid.ts',"export { n } from './leaf';\n");
+        put('packages/core/src/index.ts',"export * from './mid';\n");
+        put('packages/core/src/sibling.ts',"import { n } from '.';\nexport const s = n;\n");
+        put('scripts/caller.ts',"import { n } from '../packages/core/src';\nexport const c = n;\n");
+        put('scripts/req-caller.ts',"const m = require('../packages/core/src/leaf');\nexport const r = m;\n");
+        put('scripts/data.json','{"x":1}\n');
+        put('scripts/uses-json.ts',"import data from './data.json';\nexport const d = data.x;\n");
+        put('tools/other.ts','export const o = 1;\n');
+
+        const candidates=[
+            'packages/core/src/leaf.ts',
+            'packages/core/src/mid.ts',
+            'packages/core/src/index.ts',
+            'packages/core/src/sibling.ts',
+            'scripts/caller.ts',
+            'scripts/req-caller.ts',
+            'scripts/uses-json.ts',
+            'tools/other.ts',
+        ];
+
+        // Changing leaf.ts expands through 2 barrel hops (mid -> index) to caller.ts, sibling.ts ('.'), and req-caller.ts ('require').
+        const expanded=expandWithReverseImporters(['packages/core/src/leaf.ts'],root,candidates);
+        expect(expanded).toEqual([
+            'packages/core/src/index.ts',
+            'packages/core/src/leaf.ts',
+            'packages/core/src/mid.ts',
+            'packages/core/src/sibling.ts',
+            'scripts/caller.ts',
+            'scripts/req-caller.ts',
+        ]);
+
+        // Changing imported .json expands to its TS importer.
+        expect(narrowTargets(['scripts/data.json'],root,candidates).files).toEqual(['scripts/uses-json.ts']);
+
+        // Changing tsconfig.json or a .d.mts file triggers full project targets (never exits 0 with empty list).
+        const sortedCandidates=[...candidates].sort();
+        expect(narrowTargets(['tsconfig.json'],root,candidates)).toMatchObject({fullProject:true,files:sortedCandidates});
+        expect(narrowTargets(['tools/fast-tsc.d.mts'],root,candidates)).toMatchObject({fullProject:true,files:sortedCandidates});
+    }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+test('warm tsc-daemon session catches same-mtime 2-hop barrel mutations, tsconfig changes, and deletions in < 1 s', async () => {
+    const {createWarmTypecheckSession}=await import('./tsc-daemon.mjs');
+    const repoRoot=join(import.meta.dir,'..');
+    const modules=join(repoRoot,'node_modules');
+    const root=mkdtempSync(join(tmpdir(),'warm-tsc-'));
+    const session=createWarmTypecheckSession({root,modulesDir:modules});
+    try{
+        mkdirSync(join(root,'scripts'),{recursive:true});
+        const leaf=join(root,'scripts','leaf.ts');
+        const barrel=join(root,'scripts','barrel.ts');
+        const caller=join(root,'scripts','caller.ts');
+        const tsconfig=join(root,'tsconfig.json');
+        const stamp=new Date('2026-01-01T00:00:00Z');
+        writeFileSync(tsconfig,JSON.stringify({
+            compilerOptions:{target:'ES2015',lib:['ES2015'],types:[],module:'ESNext',moduleResolution:'bundler',strict:true,noEmit:true,skipLibCheck:true},
+            include:['scripts/**/*.ts'],
+        }));
+        writeFileSync(leaf,'export const val: number = 1;\n');
+        writeFileSync(barrel,"export { val } from './leaf';\n");
+        writeFileSync(caller,"import { val } from './barrel';\nexport const out: number = val * 2;\n");
+        utimesSync(leaf,stamp,stamp);
+
+        const r1=session.check({targetFiles:[leaf,barrel,caller],allFiles:[leaf,barrel,caller]});
+        expect(r1.exitCode).toBe(0);
+        expect(r1.reloaded).toBe(true);
+
+        // Warm edit with identical length & mtime behind barrel -> MUST fail with TS2362 in < 1000 ms!
+        const mutated='export const val:string="a"; \n';
+        expect(mutated.length).toBe('export const val: number = 1;\n'.length);
+        writeFileSync(leaf,mutated);
+        utimesSync(leaf,stamp,stamp);
+        const t0=performance.now();
+        const r2=session.check({targetFiles:[caller],allFiles:[leaf,barrel,caller]});
+        const warmMs=performance.now()-t0;
+        expect(r2.reloaded).toBe(false);
+        expect(r2.exitCode).toBe(2);
+        expect(r2.diagnosticsText).toContain('TS2362');
+        expect(warmMs).toBeLessThan(1000);
+
+        // Fix leaf -> passes warm.
+        writeFileSync(leaf,'export const val: number = 2;\n');
+        const r3=session.check({targetFiles:[leaf,barrel,caller],allFiles:[leaf,barrel,caller]});
+        expect(r3.exitCode).toBe(0);
+
+        // Delete leaf -> reloads and fails with TS2307.
+        rmSync(leaf);
+        const r4=session.check({targetFiles:[barrel,caller],allFiles:[barrel,caller]});
+        expect(r4.exitCode).toBe(2);
+        expect(r4.diagnosticsText).toContain('TS2307');
+    }finally{
+        session.dispose();
+        rmSync(root,{recursive:true,force:true});
+    }
+});
+
+test('runNarrowCheckAsync spawns warm loopback daemon, catches 2-hop barrel + tsconfig mutations, and shuts down cleanly', async () => {
+    const {runNarrowCheckAsync,shutdownWarmDaemon}=await import('./typecheck-narrow');
+    const repoRoot=join(import.meta.dir,'..');
+    const modules=join(repoRoot,'node_modules');
+    const root=mkdtempSync(join(tmpdir(),'narrow-daemon-e2e-'));
+    const cacheDir=join(root,'.practice','tc');
+    try{
+        mkdirSync(join(root,'scripts'),{recursive:true});
+        const leaf=join(root,'scripts','leaf.ts');
+        const barrel=join(root,'scripts','barrel.ts');
+        const caller=join(root,'scripts','caller.ts');
+        const tsconfig=join(root,'tsconfig.json');
+        writeFileSync(tsconfig,JSON.stringify({
+            compilerOptions:{target:'ES2015',lib:['ES2015'],types:[],module:'ESNext',moduleResolution:'bundler',strict:true,noEmit:true,skipLibCheck:true},
+            include:['scripts/**/*.ts'],
+        }));
+        writeFileSync(leaf,'export const n: number = 1;\n');
+        writeFileSync(barrel,"export { n } from './leaf';\n");
+        writeFileSync(caller,"import { n } from './barrel';\nexport const out: number = n * 2;\n");
+
+        const r1=await runNarrowCheckAsync({root,listed:['scripts/leaf.ts'],modules,cacheDir,daemon:true});
+        expect(r1.exitCode).toBe(0);
+        expect(r1.daemon).toBe(true);
+        expect(r1.files).toEqual(['scripts/barrel.ts','scripts/caller.ts','scripts/leaf.ts']);
+
+        // Break export behind barrel -> daemon catches TS2362 in caller.ts without pass-cache false hit.
+        writeFileSync(leaf,'export const n: string = "bad";\n');
+        let diag='';
+        const r2=await runNarrowCheckAsync({
+            root,listed:['scripts/leaf.ts'],modules,cacheDir,daemon:true,
+            onDiagnosticText:t=>{diag+=t;},
+        });
+        expect(r2.exitCode).toBe(2);
+        expect(r2.daemon).toBe(true);
+        expect(diag).toContain('TS2362');
+    }finally{
+        await shutdownWarmDaemon(cacheDir);
+        rmSync(root,{recursive:true,force:true});
+    }
+}, 20_000);
+

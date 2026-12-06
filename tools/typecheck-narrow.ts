@@ -1,12 +1,15 @@
-// Type-checks the named files, their 1-hop reverse importers, and the files that they import, not the whole project.
-// Usage: bun tools/typecheck-narrow.ts [--heap MB] [file ...]
-//   No file: the .ts files that differ from the merge base with origin/master, and the untracked .ts files.
+// Type-checks the named files, their reverse importers (following re-exporting barrels transitively), and the files
+// that they import, not the whole project. Uses a warm local TypeScript LanguageService daemon (`tools/tsc-daemon.mjs`)
+// for sub-second checks across edits, with automatic fallback to `tools/fast-tsc.mjs`.
+// Usage: bun tools/typecheck-narrow.ts [--heap MB] [--no-cache] [--no-daemon] [file ...]
+//   No file: the changed and untracked files relative to the merge base with origin/master.
 //   --heap  memory cap hint in MB (default 2560), bounded by available memory above the floor (tools/heavy-admission.ts).
 // The whole-project check stays `bun run typecheck`. Run it on GitHub Actions CI.
-import {createHash} from 'node:crypto';
-import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {createHash,randomBytes} from 'node:crypto';
+import {existsSync,mkdirSync,readdirSync,readFileSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {dirname,join,posix,resolve} from 'node:path';
 import {COLLISION_DATA_SUFFIX,runTypecheck} from './fast-tsc.mjs';
+import {DAEMON_PROTOCOL_VERSION} from './tsc-daemon.mjs';
 import {floorGB,freeGB,heapThatFits,sizedNote} from './heavy-admission';
 
 const slash=(p:string)=>p.replace(/\\/g,'/');
@@ -22,6 +25,22 @@ const EXCLUDED_TS=new Set([
     'packages/dashboard/tools/export-world-map.ts',
 ]);
 const SKIP_DIRS=new Set(['node_modules','vendor','.git','.practice','.claude','.superpowers','archive']);
+
+// Changes to compiler config, lockfiles, ambient declarations, or fast-tsc itself can affect any project file.
+const FULL_PROJECT_FILES=new Set([
+    'tsconfig.json',
+    'package.json',
+    'bun.lock',
+    'tools/fast-tsc.mjs',
+    'tools/fast-tsc.d.mts',
+]);
+
+export function isFullProjectTrigger(relPath:string):boolean{
+    const p=slash(relPath.trim());
+    if(!p)return false;
+    if(FULL_PROJECT_FILES.has(p))return true;
+    return /\.d\.[cm]?ts$/i.test(p)&&!p.startsWith('vendor/');
+}
 
 /** Lists project TypeScript source files matching root tsconfig coverage. */
 export function projectTsFiles(root:string):string[]{
@@ -43,51 +62,184 @@ export function projectTsFiles(root:string):string[]{
     return out.sort();
 }
 
-const RE_REL_SPEC=/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/g;
+// Matches relative ES import/export, dynamic import(), and require() including '.' and '..'.
+const RE_REL_SPEC=/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)['"](\.{1,2}(?:\/[^'"]*)?)['"]/g;
+const RE_REEXPORT_SPEC=/\bexport\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{[^}]*\})\s+from\s*['"](\.{1,2}(?:\/[^'"]*)?)['"]/g;
 
 function resolveRelImport(fromFile:string,spec:string):string[]{
-    const base=posix.normalize(posix.join(posix.dirname(fromFile),spec)).replace(/\.(?:jsx?|tsx?)$/,'');
-    if(base.startsWith('../')||base==='..')return [];
-    return [base,`${base}.ts`,`${base}.tsx`,`${base}/index.ts`,`${base}/index.tsx`];
+    const joined=posix.normalize(posix.join(posix.dirname(fromFile),spec));
+    if(joined.startsWith('../')||joined==='..')return [];
+    const out=new Set<string>([joined]);
+    const stem=joined.replace(/\.(?:[cm]?js|tsx?)$/,'');
+    for(const c of [stem,`${stem}.ts`,`${stem}.tsx`,`${stem}.mjs`,`${stem}.cjs`,`${stem}.js`,`${stem}.json`,`${stem}/index.ts`,`${stem}/index.tsx`]){
+        out.add(c);
+    }
+    return [...out];
+}
+
+type ImportGraphEntry={mtimeMs:number;size:number;specs:string[];reExportSpecs:string[]};
+type ImportGraphCache={version:1;files:Record<string,ImportGraphEntry>};
+
+function extractSpecs(text:string):{specs:string[];reExportSpecs:string[]}{
+    const specs:string[]=[];
+    const reExportSpecs:string[]=[];
+    if(text.includes('from')||text.includes('import')||text.includes('require')){
+        RE_REL_SPEC.lastIndex=0;
+        let match:RegExpExecArray|null;
+        while((match=RE_REL_SPEC.exec(text))!==null)specs.push(match[1]!);
+    }
+    if(text.includes('export')&&text.includes('from')){
+        RE_REEXPORT_SPEC.lastIndex=0;
+        let match:RegExpExecArray|null;
+        while((match=RE_REEXPORT_SPEC.exec(text))!==null)reExportSpecs.push(match[1]!);
+    }
+    return {specs,reExportSpecs};
+}
+
+function readImportSpecs(
+    root:string,
+    candidates:readonly string[],
+    graphCachePath?:string,
+):Map<string,{specs:string[];reExportSpecs:string[]}>{
+    let disk:ImportGraphCache={version:1,files:{}};
+    if(graphCachePath&&existsSync(graphCachePath)){
+        try{
+            const parsed=JSON.parse(readFileSync(graphCachePath,'utf8')) as ImportGraphCache;
+            if(parsed?.version===1&&parsed.files&&typeof parsed.files==='object')disk=parsed;
+        }catch{/* cold graph cache */}
+    }
+    const result=new Map<string,{specs:string[];reExportSpecs:string[]}>();
+    let dirty=false;
+    for(const file of candidates){
+        const rel=slash(file);
+        const abs=resolve(root,rel);
+        let st;
+        try{st=statSync(abs);}catch{continue;}
+        const cached=disk.files[rel];
+        if(cached&&cached.mtimeMs===st.mtimeMs&&cached.size===st.size){
+            result.set(rel,{specs:cached.specs,reExportSpecs:cached.reExportSpecs});
+            continue;
+        }
+        let text:string;
+        try{text=readFileSync(abs,'utf8');}catch{continue;}
+        const extracted=extractSpecs(text);
+        result.set(rel,extracted);
+        disk.files[rel]={mtimeMs:st.mtimeMs,size:st.size,...extracted};
+        dirty=true;
+    }
+    if(dirty&&graphCachePath){
+        try{writeAtomicJson(graphCachePath,disk);}catch{/* optional cache */}
+    }
+    return result;
 }
 
 /** Finds project TypeScript files that directly import any file in `targetFiles` (1-hop reverse dependents). */
-export function reverseImporters(targetFiles:readonly string[],root:string,candidateFiles?:readonly string[]):string[]{
+export function reverseImporters(
+    targetFiles:readonly string[],
+    root:string,
+    candidateFiles?:readonly string[],
+    graphCachePath?:string,
+):string[]{
     const targets=new Set(targetFiles.map(slash));
     if(!targets.size)return [];
     const candidates=candidateFiles??projectTsFiles(root);
+    const specMap=readImportSpecs(root,candidates,graphCachePath);
     const out:string[]=[];
-    for(const file of candidates){
-        const rel=slash(file);
+    for(const [rel,{specs}] of specMap){
         if(targets.has(rel))continue;
-        let text:string;
-        try{text=readFileSync(resolve(root,rel),'utf8');}catch{continue;}
-        if(!text.includes('from')&&!text.includes('import'))continue;
-        RE_REL_SPEC.lastIndex=0;
-        let match:RegExpExecArray|null;
-        while((match=RE_REL_SPEC.exec(text))!==null){
-            const cands=resolveRelImport(rel,match[1]!);
-            if(cands.some(c=>targets.has(c))){out.push(rel);break;}
-        }
+        if(specs.some(s=>resolveRelImport(rel,s).some(c=>targets.has(c))))out.push(rel);
     }
     return out.sort();
 }
 
-/** Expands changed/named files with their 1-hop reverse importers. */
-export function expandWithReverseImporters(files:readonly string[],root:string,candidateFiles?:readonly string[]):string[]{
-    const base=tsFiles([...files]);
-    return [...new Set([...base,...reverseImporters(base,root,candidateFiles)])].sort();
+/**
+ * Expands changed/named files with their reverse importers, following re-exporting barrel modules transitively
+ * so breaking an exported type behind a barrel (`leaf -> barrel -> caller`) checks every downstream caller.
+ */
+export function expandWithReverseImporters(
+    files:readonly string[],
+    root:string,
+    candidateFiles?:readonly string[],
+    graphCachePath?:string,
+):string[]{
+    const base=[...new Set(files.map(f=>slash(f.trim())).filter(Boolean))].sort();
+    if(!base.length)return [];
+    const candidates=candidateFiles??projectTsFiles(root);
+    const specMap=readImportSpecs(root,candidates,graphCachePath);
+
+    // Build reverse adjacency for both all imports and barrel re-exports in one pass.
+    const revAll=new Map<string,Set<string>>();
+    const revReExport=new Map<string,Set<string>>();
+    const addEdge=(map:Map<string,Set<string>>,target:string,importer:string)=>{
+        let s=map.get(target);
+        if(!s){s=new Set();map.set(target,s);}
+        s.add(importer);
+    };
+    for(const [rel,{specs,reExportSpecs}] of specMap){
+        for(const s of specs)for(const c of resolveRelImport(rel,s))addEdge(revAll,c,rel);
+        for(const s of reExportSpecs)for(const c of resolveRelImport(rel,s))addEdge(revReExport,c,rel);
+    }
+
+    const result=new Set<string>(base.filter(f=>/\.tsx?$/.test(f)&&!f.startsWith('vendor/')));
+    // Seed queue with all changed files (including deleted, json, vendor) whose direct importers must be checked.
+    const queue:string[]=[...base];
+    const expandedBarrels=new Set<string>(base);
+    while(queue.length){
+        const cur=queue.shift()!;
+        const direct=revAll.get(cur);
+        if(direct){
+            for(const imp of direct)result.add(imp);
+        }
+        // Any module that re-exports `cur` is a barrel: keep expanding its own importers transitively.
+        const barrels=revReExport.get(cur);
+        if(barrels){
+            for(const b of barrels){
+                result.add(b);
+                if(!expandedBarrels.has(b)){
+                    expandedBarrels.add(b);
+                    queue.push(b);
+                }
+            }
+        }
+    }
+    return [...result].sort();
 }
 
 // The files to check for a list of changed paths. A deleted or renamed-away path stays a reverse-import target, so the
-// files that still import it are checked; only paths on disk go to the compiler.
-export function narrowTargets(listed:readonly string[],root:string,candidateFiles?:readonly string[]):{changed:string[];deleted:string[];files:string[]}{
+// files that still import it are checked; config/declaration changes trigger a full-project check; only paths on disk
+// go to the compiler.
+export function narrowTargets(
+    listed:readonly string[],
+    root:string,
+    candidateFiles?:readonly string[],
+    graphCachePath?:string,
+):{changed:string[];deleted:string[];files:string[];fullProject?:boolean}{
     const onDisk=(f:string)=>existsSync(resolve(root,f));
-    const all=tsFiles([...listed]).filter(f=>!EXCLUDED_TS.has(f));
+    const cleaned=[...new Set(listed.map(l=>slash(l.trim())).filter(Boolean))].sort();
+    const candidates=candidateFiles??projectTsFiles(root);
+    const allTs=tsFiles(cleaned).filter(f=>!EXCLUDED_TS.has(f));
+
+    if(cleaned.some(isFullProjectTrigger)){
+        return {
+            changed:allTs.filter(onDisk),
+            deleted:allTs.filter(f=>!onDisk(f)),
+            files:candidates.filter(onDisk).sort(),
+            fullProject:true,
+        };
+    }
+
+    // Include imported non-TS assets (.json) and vendor/rs-sdk edits as reverse-import seeds without adding them as TS targets.
+    const importSeeds=cleaned.filter(p=>
+        (!EXCLUDED_TS.has(p)&&/\.tsx?$/.test(p)&&!p.startsWith('vendor/'))
+        ||/\.json$/i.test(p)
+        ||(p.startsWith('vendor/')&&/\.(?:tsx?|[cm]?js|json)$/i.test(p)),
+    );
+    const expanded=expandWithReverseImporters(importSeeds,root,candidates,graphCachePath)
+        .filter(f=>!EXCLUDED_TS.has(f)&&onDisk(f));
     return {
-        changed:all.filter(onDisk),
-        deleted:all.filter(f=>!onDisk(f)),
-        files:expandWithReverseImporters(all,root,candidateFiles).filter(onDisk),
+        changed:allTs.filter(onDisk),
+        deleted:allTs.filter(f=>!onDisk(f)),
+        files:expanded,
     };
 }
 
@@ -116,6 +268,13 @@ type PassCacheEntry={files:string[];deps:string[];digest:string;at:number};
 type PassCacheFile={version:1;entries:Record<string,PassCacheEntry>};
 const PASS_CACHE_MAX=16;
 
+function writeAtomicJson(filePath:string,value:unknown):void{
+    mkdirSync(dirname(filePath),{recursive:true});
+    const tmp=`${filePath}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+    writeFileSync(tmp,JSON.stringify(value,null,1));
+    renameSync(tmp,filePath);
+}
+
 function hashBytes(h:ReturnType<typeof createHash>,absPath:string):boolean{
     try{
         const bytes=readFileSync(absPath);
@@ -137,7 +296,7 @@ export function computeNarrowDigest(
     candidateFiles:readonly string[]=projectTsFiles(root),
 ):string|null{
     const h=createHash('sha256');
-    h.update('v1\0');
+    h.update('v2\0');
     h.update(slash(resolve(root)));
     h.update('\0');
     h.update(slash(resolve(modules)));
@@ -169,8 +328,170 @@ function readPassCache(cachePath:string):PassCacheFile{
 
 function writePassCache(cachePath:string,cache:PassCacheFile):void{
     const sorted=Object.entries(cache.entries).sort((a,b)=>b[1].at-a[1].at).slice(0,PASS_CACHE_MAX);
-    writeFileSync(cachePath,JSON.stringify({version:1,entries:Object.fromEntries(sorted)},null,1));
+    writeAtomicJson(cachePath,{version:1,entries:Object.fromEntries(sorted)});
 }
+
+type DaemonState={version:number;pid:number;port:number;token:string;root:string;tsconfigPath:string;modulesDir:string};
+
+function readDaemonState(statePath:string,root:string,modules:string):DaemonState|null{
+    try{
+        const s=JSON.parse(readFileSync(statePath,'utf8')) as DaemonState;
+        if(
+            s?.version===DAEMON_PROTOCOL_VERSION
+            &&Number.isInteger(s.port)&&s.port>0
+            &&typeof s.token==='string'
+            &&s.root===slash(resolve(root))
+            &&s.modulesDir===slash(resolve(modules))
+        )return s;
+    }catch{/* no daemon */}
+    return null;
+}
+
+async function queryWarmDaemon(opts:{
+    root:string;
+    modules:string;
+    cacheDir:string;
+    heapLimit:number;
+    targetFiles:string[];
+    allFiles:string[];
+    spawnIfMissing:boolean;
+}):Promise<{exitCode:number;diagnosticsText:string;loadedFiles:string[];warm:boolean}|null>{
+    const statePath=join(opts.cacheDir,'daemon.json');
+    const postCheck=async (state:DaemonState)=>{
+        const res=await fetch(`http://127.0.0.1:${state.port}/check`,{
+            method:'POST',
+            headers:{'content-type':'application/json','x-tsc-token':state.token},
+            body:JSON.stringify({targetFiles:opts.targetFiles,allFiles:opts.allFiles,pretty:false}),
+            signal:AbortSignal.timeout(120_000),
+        });
+        if(!res.ok)return null;
+        return (await res.json()) as {exitCode:number;diagnosticsText:string;loadedFiles:string[]};
+    };
+
+    const existing=readDaemonState(statePath,opts.root,opts.modules);
+    if(existing){
+        try{
+            const hit=await postCheck(existing);
+            if(hit)return {...hit,warm:true};
+        }catch{/* dead daemon, respawn below */}
+    }
+    if(!opts.spawnIfMissing)return null;
+
+    mkdirSync(opts.cacheDir,{recursive:true});
+    try{rmSync(statePath,{force:true});}catch{/* ignore */}
+    try{
+        const child=Bun.spawn(
+            [
+                'node',
+                join(import.meta.dir,'tsc-daemon.mjs'),
+                '--root',opts.root,
+                '--tsconfig',join(opts.root,'tsconfig.json'),
+                '--modules',opts.modules,
+                '--state',statePath,
+            ],
+            {
+                env:{...process.env,NODE_OPTIONS:`--max-old-space-size=${opts.heapLimit}`},
+                stdout:'ignore',
+                stderr:'ignore',
+                stdin:'ignore',
+                windowsHide:true,
+            },
+        );
+        child.unref();
+    }catch{
+        return null;
+    }
+
+    const deadline=Date.now()+4_000;
+    while(Date.now()<deadline){
+        const started=readDaemonState(statePath,opts.root,opts.modules);
+        if(started){
+            try{
+                const hit=await postCheck(started);
+                if(hit)return {...hit,warm:false};
+            }catch{/* retry until listening */}
+        }
+        await Bun.sleep(40);
+    }
+    return null;
+}
+
+export async function shutdownWarmDaemon(cacheDir:string):Promise<void>{
+    const statePath=join(cacheDir,'daemon.json');
+    try{
+        const s=JSON.parse(readFileSync(statePath,'utf8')) as DaemonState;
+        if(s?.port&&s?.token){
+            await fetch(`http://127.0.0.1:${s.port}/shutdown`,{
+                method:'POST',
+                headers:{'x-tsc-token':s.token},
+                signal:AbortSignal.timeout(2_000),
+            }).catch(()=>{});
+        }
+    }catch{/* already stopped */}
+}
+
+function runColdFastTsc(opts:{
+    root:string;
+    dir:string;
+    files:string[];
+    modules:string;
+    limit:number;
+}):{exitCode:number;diagText:string;loadedFiles:string[]}{
+    mkdirSync(opts.dir,{recursive:true});
+    const nonce=`${process.pid}-${randomBytes(4).toString('hex')}`;
+    const config=join(opts.dir,`tsconfig-${nonce}.json`);
+    const targetsPath=join(opts.dir,`targets-${nonce}.json`);
+    const loadedPath=join(opts.dir,`loaded-${nonce}.json`);
+    const targetFiles=opts.files.map(f=>resolve(opts.root,f));
+
+    try{
+        writeFileSync(config,JSON.stringify(narrowConfig(opts.root,opts.files,join(opts.modules,'@types'),join(opts.dir,'tsconfig.tsbuildinfo')),null,1));
+        writeFileSync(targetsPath,JSON.stringify(targetFiles));
+
+        let exitCode:number|null=null;
+        let diagText='';
+        let loadedFiles:string[]=[];
+        try{
+            const run=Bun.spawnSync(
+                ['node',join(import.meta.dir,'fast-tsc.mjs'),'-p',config,'--modules',opts.modules,'--targets',targetsPath,'--loaded-out',loadedPath,'--pretty','false'],
+                {env:{...process.env,NODE_OPTIONS:`--max-old-space-size=${opts.limit}`},stdout:'pipe',stderr:'pipe',windowsHide:true},
+            );
+            if(run.exitCode!==null&&run.exitCode!==undefined){
+                exitCode=run.exitCode;
+                const out=run.stdout?.toString()??'';
+                const err=run.stderr?.toString()??'';
+                diagText=out&&err?`${out}\n${err}`:out||err;
+                if(exitCode===0){
+                    try{
+                        const parsed=JSON.parse(readFileSync(loadedPath,'utf8'));
+                        if(Array.isArray(parsed))loadedFiles=parsed.map(String);
+                    }catch{/* missing loaded-out skips cache */}
+                }
+            }
+        }catch{/* node spawn unavailable, fall back to in-process runTypecheck */}
+
+        if(exitCode===null){
+            const res=runTypecheck({tsconfigPath:config,targetFiles,modulesDir:opts.modules});
+            exitCode=res.exitCode;
+            diagText=res.diagnosticsText;
+            loadedFiles=res.loadedFiles;
+        }
+        return {exitCode,diagText,loadedFiles};
+    }finally{
+        for(const p of [config,targetsPath,loadedPath])try{rmSync(p,{force:true});}catch{/* ignore */}
+    }
+}
+
+export type NarrowCheckResult={
+    exitCode:number;
+    cached:boolean;
+    daemon?:boolean;
+    changed:string[];
+    deleted:string[];
+    files:string[];
+    elapsedMs:number;
+    admissionNote?:string;
+};
 
 export function runNarrowCheck(opts:{
     root:string;
@@ -180,15 +501,15 @@ export function runNarrowCheck(opts:{
     heap?:number;
     noCache?:boolean;
     onDiagnosticText?:(text:string)=>void;
-}):{exitCode:number;cached:boolean;changed:string[];deleted:string[];files:string[];elapsedMs:number;admissionNote?:string}{
+}):NarrowCheckResult{
     const t0=performance.now();
+    const dir=opts.cacheDir??join(opts.root,'.practice','typecheck-narrow');
+    const graphCachePath=opts.noCache?undefined:join(dir,'import-graph.json');
     const candidates=projectTsFiles(opts.root);
-    const {changed,deleted,files}=narrowTargets(opts.listed,opts.root,candidates);
+    const {changed,deleted,files}=narrowTargets(opts.listed,opts.root,candidates,graphCachePath);
     if(!files.length){
         return {exitCode:0,cached:false,changed,deleted,files,elapsedMs:performance.now()-t0};
     }
-    const dir=opts.cacheDir??join(opts.root,'.practice','typecheck-narrow');
-    const config=join(dir,'tsconfig.json');
     const passCachePath=join(dir,'pass-cache.json');
     const targetKey=createHash('sha256').update(files.join('\0')).digest('hex').slice(0,24);
 
@@ -205,44 +526,9 @@ export function runNarrowCheck(opts:{
         }
     }
 
-    mkdirSync(dir,{recursive:true});
-    writeFileSync(config,JSON.stringify(narrowConfig(opts.root,files,join(opts.modules,'@types'),join(dir,'tsconfig.tsbuildinfo')),null,1));
     const heap=opts.heap??2560,free=freeGB(),floor=floorGB(opts.root),limit=heapThatFits(heap,free,floor);
     const admissionNote=limit<heap?sizedNote('typecheck-narrow',`a ${limit} MB heap`,`${heap} MB`,free,floor):undefined;
-
-    const targetFiles=files.map(f=>resolve(opts.root,f));
-    const targetsPath=join(dir,'targets.json');
-    const loadedPath=join(dir,'loaded.json');
-    writeFileSync(targetsPath,JSON.stringify(targetFiles));
-
-    let exitCode:number|null=null;
-    let diagText='';
-    let loadedFiles:string[]=[];
-    try{
-        const run=Bun.spawnSync(
-            ['node',join(import.meta.dir,'fast-tsc.mjs'),'-p',config,'--modules',opts.modules,'--targets',targetsPath,'--loaded-out',loadedPath,'--pretty','false'],
-            {env:{...process.env,NODE_OPTIONS:`--max-old-space-size=${limit}`},stdout:'pipe',stderr:'pipe',windowsHide:true},
-        );
-        if(run.exitCode!==null&&run.exitCode!==undefined){
-            exitCode=run.exitCode;
-            const out=run.stdout?.toString()??'';
-            const err=run.stderr?.toString()??'';
-            diagText=out&&err?`${out}\n${err}`:out||err;
-            if(exitCode===0){
-                try{
-                    const parsed=JSON.parse(readFileSync(loadedPath,'utf8'));
-                    if(Array.isArray(parsed))loadedFiles=parsed.map(String);
-                }catch{/* missing loaded-out skips cache */}
-            }
-        }
-    }catch{/* node spawn unavailable, fall back to in-process runTypecheck */}
-
-    if(exitCode===null){
-        const res=runTypecheck({tsconfigPath:config,targetFiles,modulesDir:opts.modules});
-        exitCode=res.exitCode;
-        diagText=res.diagnosticsText;
-        loadedFiles=res.loadedFiles;
-    }
+    const {exitCode,diagText,loadedFiles}=runColdFastTsc({root:opts.root,dir,files,modules:opts.modules,limit});
 
     if(diagText)opts.onDiagnosticText?.(diagText);
     if(exitCode===0&&!opts.noCache&&loadedFiles.length){
@@ -257,14 +543,97 @@ export function runNarrowCheck(opts:{
     return {exitCode,cached:false,changed,deleted,files,elapsedMs:performance.now()-t0,admissionNote};
 }
 
+/** Async narrow check that uses the warm persistent TypeScript daemon when available, falling back cleanly to fast-tsc. */
+export async function runNarrowCheckAsync(opts:{
+    root:string;
+    listed:readonly string[];
+    modules:string;
+    cacheDir?:string;
+    heap?:number;
+    noCache?:boolean;
+    daemon?:boolean;
+    onDiagnosticText?:(text:string)=>void;
+}):Promise<NarrowCheckResult>{
+    const t0=performance.now();
+    const dir=opts.cacheDir??join(opts.root,'.practice','typecheck-narrow');
+    const graphCachePath=opts.noCache?undefined:join(dir,'import-graph.json');
+    const candidates=projectTsFiles(opts.root);
+    const {changed,deleted,files}=narrowTargets(opts.listed,opts.root,candidates,graphCachePath);
+    if(!files.length){
+        return {exitCode:0,cached:false,changed,deleted,files,elapsedMs:performance.now()-t0};
+    }
+    const passCachePath=join(dir,'pass-cache.json');
+    const targetKey=createHash('sha256').update(files.join('\0')).digest('hex').slice(0,24);
+
+    if(!opts.noCache){
+        const cache=readPassCache(passCachePath);
+        const hit=cache.entries[targetKey];
+        if(hit){
+            const digest=computeNarrowDigest(opts.root,files,hit.deps,opts.modules,candidates);
+            if(digest!==null&&digest===hit.digest){
+                hit.at=Date.now();
+                try{writePassCache(passCachePath,cache);}catch{/* cache write is optional */}
+                return {exitCode:0,cached:true,changed,deleted,files,elapsedMs:performance.now()-t0};
+            }
+        }
+    }
+
+    const heap=opts.heap??2560,free=freeGB(),floor=floorGB(opts.root),limit=heapThatFits(heap,free,floor);
+    const admissionNote=limit<heap?sizedNote('typecheck-narrow',`a ${limit} MB heap`,`${heap} MB`,free,floor):undefined;
+
+    let exitCode:number;
+    let diagText:string;
+    let loadedFiles:string[];
+    let usedDaemon=false;
+
+    const wantDaemon=opts.daemon??(process.env.TSC_DAEMON!=='0'&&!process.env.CI);
+    const daemonRes=wantDaemon
+        ?await queryWarmDaemon({
+            root:opts.root,
+            modules:opts.modules,
+            cacheDir:dir,
+            heapLimit:limit,
+            targetFiles:files,
+            allFiles:candidates,
+            spawnIfMissing:true,
+        })
+        :null;
+
+    if(daemonRes){
+        exitCode=daemonRes.exitCode;
+        diagText=daemonRes.diagnosticsText;
+        loadedFiles=daemonRes.loadedFiles;
+        usedDaemon=true;
+    }else{
+        const cold=runColdFastTsc({root:opts.root,dir,files,modules:opts.modules,limit});
+        exitCode=cold.exitCode;
+        diagText=cold.diagText;
+        loadedFiles=cold.loadedFiles;
+    }
+
+    if(diagText)opts.onDiagnosticText?.(diagText);
+    if(exitCode===0&&!opts.noCache&&loadedFiles.length){
+        const deps=loadedFiles.filter(f=>!f.endsWith(COLLISION_DATA_SUFFIX));
+        const digest=computeNarrowDigest(opts.root,files,deps,opts.modules,candidates);
+        if(digest!==null){
+            const cache=readPassCache(passCachePath);
+            cache.entries[targetKey]={files,deps,digest,at:Date.now()};
+            try{writePassCache(passCachePath,cache);}catch{/* cache write is optional */}
+        }
+    }
+    return {exitCode,cached:false,daemon:usedDaemon,changed,deleted,files,elapsedMs:performance.now()-t0,admissionNote};
+}
+
 if(import.meta.main){
     const root=join(import.meta.dir,'..'),argv=process.argv.slice(2);
-    if(argv.includes('--help')||argv.includes('-h')){console.log('Usage: bun tools/typecheck-narrow.ts [--heap MB] [--no-cache] [file ...]');process.exit(0);}
+    if(argv.includes('--help')||argv.includes('-h')){console.log('Usage: bun tools/typecheck-narrow.ts [--heap MB] [--no-cache] [--no-daemon] [file ...]');process.exit(0);}
     const h=argv.indexOf('--heap');
     const heap=h>=0?Number(argv.splice(h,2)[1]):2560;
     if(!Number.isInteger(heap)||heap<256){console.error('typecheck-narrow: --heap needs a number of MB, 256 or more');process.exit(2);}
     const noCacheIdx=argv.indexOf('--no-cache');
     const noCache=noCacheIdx>=0?(argv.splice(noCacheIdx,1),true):false;
+    const noDaemonIdx=argv.indexOf('--no-daemon');
+    const noDaemon=noDaemonIdx>=0?(argv.splice(noDaemonIdx,1),true):false;
     // A git command that fails must stop the check. An empty file list from a failed command reads as "nothing to check".
     const git=(...a:string[])=>{
         const r=Bun.spawnSync(['git','-C',root,...a],{stdout:'pipe',stderr:'pipe',windowsHide:true});
@@ -277,18 +646,20 @@ if(import.meta.main){
     // A worktree with no install uses the compiler of the main checkout.
     const modules=compilerModules(root,()=>dirname(resolve(root,git('rev-parse','--git-common-dir').trim())));
     if(!modules){console.error(`typecheck-narrow: node_modules/typescript is missing in ${root} and its main checkout. Run bun install.`);process.exit(2);}
-    const out=runNarrowCheck({
+    const out=await runNarrowCheckAsync({
         root,
         listed,
         modules,
         heap,
         noCache,
+        daemon:noDaemon?false:undefined,
         onDiagnosticText:text=>process.stdout.write(text),
     });
     if(!out.files.length){console.log(`typecheck-narrow: no changed .ts file${out.deleted.length?` and no importer of ${out.deleted.length} deleted`:''}, nothing to check`);process.exit(0);}
     if(out.admissionNote)console.log(out.admissionNote);
-    const secs=out.cached?'0':String(Math.round(out.elapsedMs/1000));
-    console.log(`typecheck-narrow: ${out.changed.length} changed + ${out.deleted.length?`${out.deleted.length} deleted + `:''}${out.files.length-out.changed.length} reverse importers (${out.files.length} total${out.cached?', cached':''}), exit ${out.exitCode}, ${secs} s`);
+    const secs=out.cached?'0':(out.elapsedMs<1000?`${Math.round(out.elapsedMs)} ms`:`${(out.elapsedMs/1000).toFixed(1)} s`);
+    const tag=out.cached?', cached':out.daemon?', warm-daemon':'';
+    console.log(`typecheck-narrow: ${out.changed.length} changed + ${out.deleted.length?`${out.deleted.length} deleted + `:''}${out.files.length-out.changed.length} reverse importers (${out.files.length} total${tag}), exit ${out.exitCode}, ${secs}`);
     process.exit(out.exitCode);
 }
 
