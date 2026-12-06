@@ -23,7 +23,7 @@
 // route-chain job adds their folders to its cache before the chain walk.
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { parsePracticeSave, saveClock, saveFingerprint, withSavePlaytime } from '../../packages/core/src/player-save';
 import { floorGB, freeGB, unitsThatFit } from '../../packages/core/src/heavy-admission';
 import { BENCH_CASE_GB } from './bench-start-check';
@@ -166,6 +166,10 @@ async function chainTools(seed: number, sets: readonly string[]) {
   process.env.BENCH_ALL = '1';
   const setKeys = sets.map(kv => kv.split('=')[0]!);
   for (const kv of sets) { const [k, ...v] = kv.split('='); process.env[k!] = v.join('='); }
+  // The warm pool (createWarmSegmentPool) sets bench variables such as RANDOM_EVENTS and SIM_LOCKSTEP in this process
+  // when its first segment runs. Hash every segment on the environment as it stands here, so a segment keys the same
+  // before and after the pool starts, and the same as in a fresh run.
+  const hashEnv: Readonly<Record<string, string | undefined>> = { ...process.env };
   const { computeCaseHash } = await import('./aio-practice-bench');
   const {
     benchHarnessFiles, caseClosureFiles, entryClosureFiles, isHashableEnvKey, resolveCaseEntries,
@@ -202,20 +206,66 @@ async function chainTools(seed: number, sets: readonly string[]) {
     cases,
     computeDeps,
     store,
-    caseHashOf: (c: Case) => computeCaseHash(c, undefined, { closure: false }),
+    caseHashOf: (c: Case) => computeCaseHash(c, hashEnv, { closure: false }),
     manifestMeta: () => ({
       harness: digestFiles(root, benchHarnessFiles()),
       sdkAndPatches: digestFiles(root, sdkAndPatchesFiles().map(rel)),
       vendorTreeDigest: vendorWorkingTreeDigest(),
-      env: Object.entries(process.env)
+      env: Object.entries(hashEnv)
         .filter((e): e is [string, string] => e[1] !== undefined && isHashableEnvKey(e[0], setKeys))
         .sort(([a], [b]) => a.localeCompare(b)),
     }),
   };
 }
 
-// Runs the bench case of one segment from the save `start`; the worker leaves its logout save at `endSave`.
-async function benchSegment(o: { key: string; seed: number; sets: readonly string[]; traceDir: string | null; start: string; endSave: string; modules: string; outDir: string; benchOut: string; benchLog: string; force?: boolean; env?: Record<string, string> }) {
+// Resets an idle warm practice engine via POST /reset, retrying HTTP 409 (world busy while a companion finishes logout)
+// briefly before failing closed so the caller cleanly falls back to a cold engine restart.
+export async function resetWarmEngine(
+  savePort: number,
+  opts?: {
+    maxAttempts?: number;
+    retryMs?: number;
+    timeoutMs?: number;
+    fetchFn?: (url: string, init?: RequestInit) => Promise<{ ok: boolean; status: number; json?: () => Promise<unknown> }>;
+    sleep?: (ms: number) => Promise<unknown>;
+  },
+): Promise<{ ok: boolean; resetMs?: number; attempts: number }> {
+  const maxAttempts = Math.max(1, opts?.maxAttempts ?? 20);
+  const retryMs = opts?.retryMs ?? 50;
+  const timeoutMs = opts?.timeoutMs ?? 10_000;
+  const fetchFn = opts?.fetchFn ?? ((url, init) => fetch(url, init));
+  const sleep = opts?.sleep ?? ((ms: number) => Bun.sleep(ms));
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetchFn(`http://127.0.0.1:${savePort}/reset`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (res.ok) {
+        let resetMs: number | undefined;
+        try {
+          const body = await res.json?.() as { resetMs?: number } | undefined;
+          if (typeof body?.resetMs === 'number') resetMs = body.resetMs;
+        } catch { /* optional body */ }
+        return { ok: true, resetMs, attempts: attempt };
+      }
+      if (res.status === 409 && attempt < maxAttempts) {
+        await sleep(retryMs);
+        continue;
+      }
+      return { ok: false, attempts: attempt };
+    } catch {
+      return { ok: false, attempts: attempt };
+    }
+  }
+  return { ok: false, attempts: maxAttempts };
+}
+
+export const shouldUseWarmSegments = (traceDir: string | null, env: Readonly<Record<string, string | undefined>> = process.env): boolean =>
+  !traceDir && env.ROUTE_CHAIN_WARM_REUSE !== '0';
+
+// Runs the bench case of one segment in a child aio-practice-bench process (used for --trace or ROUTE_CHAIN_WARM_REUSE=0).
+async function benchSegmentSubprocess(o: { key: string; seed: number; sets: readonly string[]; traceDir: string | null; start: string; endSave: string; modules: string; outDir: string; benchOut: string; benchLog: string; force?: boolean; env?: Record<string, string> }) {
   const proc = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${o.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, '--seed', String(o.seed), '--parallel', '1', ...(o.traceDir ? ['--profile'] : []), ...(o.force ? ['--force'] : []), ...o.sets.flatMap(s => ['--set', s])], {
     cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
     env: { ...process.env, ...o.env, BENCH_START_SAVE: resolve(root, o.start), BENCH_END_SAVE: resolve(root, o.endSave), BENCH_MODULES_OUT: resolve(root, o.modules), BENCH_OUTPUT_DIR: o.outDir, BENCH_OUT: o.benchOut, BENCH_ALL: '1', ...(o.traceDir ? { BENCH_TRACE: resolve(root, o.traceDir), BENCH_PROFILE_DIR: resolve(root, o.traceDir) } : {}) },
@@ -229,6 +279,248 @@ async function benchSegment(o: { key: string; seed: number; sets: readonly strin
   const workerLog = join(o.outDir, `${o.key.replace(/[^a-z0-9-]/gi, '_')}.log`);
   const text = existsSync(workerLog) ? readFileSync(workerLog, 'utf8') : out + err;
   return { out, err, r, text, failure: r?.result ?? (res ? null : `bench printed no result: ${(err || out).slice(-400)}`) };
+}
+
+type BenchCase = import('./aio-bench-cases').BenchCase;
+
+// Persistent warm-engine segment pool: starts one lockstep engine per slot with save-endpoint.ts preloaded and
+// reuses it across sequential segments via POST /reset (~220 ms vs ~2.5 s cold aio-practice-bench + startStack).
+// Lazy: starts nothing and performs zero setup when every segment hits the cache.
+function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: number[] } = {}) {
+  const slotPort = (slot: number) => Number(process.env.BENCH_PORT_BASE ?? 21000) + slot * 10;
+  const instanceOf = (slot: number) => `aiobench-${slot}`;
+  const saveEndpointPath = resolve(root, 'packages/practice/src/save-endpoint.ts');
+  const warmBySlot = new Map<number, { engine: Awaited<ReturnType<typeof import('../../packages/practice/src/stack').startStack>>; envKey: string; savePort: number }>();
+
+  let initialized = false;
+  let initPromise: Promise<void> | null = null;
+  let tracker: ReturnType<typeof import('./bench-stop').runTracker> | null = null;
+  let startStackFn: typeof import('../../packages/practice/src/stack').startStack | null = null;
+  let stopStackFn: typeof import('../../packages/practice/src/stack').stopStack | null = null;
+  let runBenchCaseFn: typeof import('./bench-exec').runBenchCase | null = null;
+  let presets: Record<string, import('../../packages/practice/src/presets').SaveConfig> | null = null;
+  let simBenchDirFn: typeof import('../../packages/core/src/practice-paths').simBenchDir | null = null;
+  let jobFilesWritten: string[] = [];
+  let savedEnv: Record<string, string | undefined> | null = null;
+  let fleetWatch: ReturnType<typeof setInterval> | null = null;
+  let onSignal: ((sig: NodeJS.Signals) => void) | null = null;
+
+  const ensureInit = async (initialSlot: number) => {
+    if (initialized) return;
+    if (initPromise) return initPromise;
+    initPromise = (async () => {
+      const [
+        { startStack, stopStack },
+        { runTracker },
+        { runBenchCase },
+        { PRESETS },
+        { BENCH_JOB_FILES },
+        { simBenchDir },
+        { killTree },
+        { admitStart, START_REFUSED_EXIT, FLEET_STOP_EXIT, fleetStop, liveBotProcs, readFleetFacts },
+      ] = await Promise.all([
+        import('../../packages/practice/src/stack'),
+        import('./bench-stop'),
+        import('./bench-exec'),
+        import('../../packages/practice/src/presets'),
+        import('./aio-bench-cases'),
+        import('../../packages/core/src/practice-paths'),
+        import('../../packages/core/src/proc'),
+        import('./bench-start-check'),
+      ]);
+      const checkSlots = opts.slots?.length ? opts.slots : [initialSlot];
+      let liveBots = 0;
+      const refusal = await admitStart(
+        { root, engines: checkSlots.length, ports: checkSlots.map(slotPort) },
+        Number(process.env.BENCH_WAIT_MIN ?? 0) * 60_000,
+        { memoryOnly: opts.force || process.env.BENCH_FORCE === '1', seen: facts => { liveBots = liveBotProcs(facts.procs); } },
+      );
+      if (refusal) {
+        console.error(refusal);
+        process.exit(START_REFUSED_EXIT);
+      }
+      // Beside a live fleet the pool reads the free memory each 5 s, as aio-practice-bench.ts does. Under the floor and
+      // the swarm's reserve it ends its workers and engines and exits, so the memory goes back to the fleet.
+      let fleetStopping = false;
+      fleetWatch = setInterval(() => {
+        if (fleetStopping) return;
+        const reason = fleetStop(readFleetFacts(root, liveBots));
+        if (!reason) return;
+        fleetStopping = true;
+        console.error(reason);
+        void (async () => {
+          try { await stop(); } catch { /* ignore */ }
+          process.exit(FLEET_STOP_EXIT);
+        })();
+      }, 5000);
+      (fleetWatch as { unref?(): void }).unref?.();
+      savedEnv = {
+        RANDOM_EVENTS: process.env.RANDOM_EVENTS,
+        LOOT_WATCH: process.env.LOOT_WATCH,
+        DEATH_RECOVERY: process.env.DEATH_RECOVERY,
+        VALUE_GUARD: process.env.VALUE_GUARD,
+        FLEE_GUARD: process.env.FLEE_GUARD,
+        DEMO_OK: process.env.DEMO_OK,
+        SIM_LOCKSTEP: process.env.SIM_LOCKSTEP,
+      };
+      process.env.RANDOM_EVENTS = '0';
+      process.env.LOOT_WATCH = savedEnv.LOOT_WATCH === '1' ? '1' : '0';
+      process.env.DEATH_RECOVERY = savedEnv.DEATH_RECOVERY === '1' ? '1' : '0';
+      process.env.VALUE_GUARD = savedEnv.VALUE_GUARD === '1' ? '1' : '0';
+      process.env.FLEE_GUARD = savedEnv.FLEE_GUARD === '1' ? '1' : '0';
+      process.env.DEMO_OK = '';
+      process.env.SIM_LOCKSTEP = '1';
+
+      for (const [path, job] of Object.entries(BENCH_JOB_FILES)) {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, JSON.stringify(job, null, 2));
+        jobFilesWritten.push(path);
+      }
+
+      tracker = runTracker(proc => { void killTree(proc.pid); });
+      startStackFn = startStack;
+      stopStackFn = stopStack;
+      runBenchCaseFn = runBenchCase;
+      // runBenchCase registers start:<case> here, and proveInProcess checks the START line against PRESETS in prove.ts:
+      // both must be the same object.
+      presets = PRESETS;
+      simBenchDirFn = simBenchDir;
+
+      let interrupted = false;
+      onSignal = (sig: NodeJS.Signals) => {
+        if (interrupted) return;
+        interrupted = true;
+        void (async () => {
+          try { await stop(); } catch { /* ignore */ }
+          process.exit(sig === 'SIGINT' ? 130 : 143);
+        })();
+      };
+      process.on('SIGINT', onSignal);
+      process.on('SIGTERM', onSignal);
+      initialized = true;
+    })();
+    return initPromise;
+  };
+
+  const releaseSlot = async (slot: number) => {
+    const cur = warmBySlot.get(slot);
+    if (!cur) return;
+    warmBySlot.delete(slot);
+    await tracker?.release(cur.engine).catch(() => {});
+  };
+
+  const runSegment = async (o: {
+    c: BenchCase; key: string; sets: readonly string[]; traceDir: string | null;
+    start: string; endSave: string; modules: string; outDir: string; benchOut: string; benchLog: string;
+    slot: number; force?: boolean;
+  }) => {
+    if (!shouldUseWarmSegments(o.traceDir)) {
+      return benchSegmentSubprocess({
+        key: o.key, seed, sets: o.sets, traceDir: o.traceDir, start: o.start, endSave: o.endSave,
+        modules: o.modules, outDir: o.outDir, benchOut: o.benchOut, benchLog: o.benchLog,
+        force: o.force, env: { BENCH_SLOT_BASE: String(o.slot) },
+      });
+    }
+    await ensureInit(o.slot);
+    const envKey = JSON.stringify(o.c.engineEnv ?? {});
+    const engineAt = Date.now();
+    let warmReset = false;
+    let warm = warmBySlot.get(o.slot);
+    if (warm && warm.envKey === envKey) {
+      const reset = await resetWarmEngine(warm.savePort);
+      if (reset.ok) warmReset = true;
+      else { await releaseSlot(o.slot); warm = undefined; }
+    } else if (warm) {
+      await releaseSlot(o.slot);
+      warm = undefined;
+    }
+    if (!warm) {
+      const savePort = slotPort(o.slot) + 4;
+      const engine = await tracker!.engine(
+        () => startStackFn!({
+          tickMs: Number(process.env.BENCH_TICK_MS ?? 150),
+          xpRate: 25,
+          readyTimeoutMs: 120_000,
+          instance: instanceOf(o.slot),
+          gateway: false as const,
+          portWaitMs: 10_000,
+          ports: { engine: slotPort(o.slot), gateway: slotPort(o.slot) + 1 },
+          engineEnv: {
+            WEB_MANAGEMENT_PORT: String(slotPort(o.slot) + 2),
+            NODE_PORT: String(slotPort(o.slot) + 3),
+            GE_DATABASE: join(simBenchDirFn!(root), 'market', `market-aiobench-${o.slot}.sqlite`),
+            ...o.c.engineEnv,
+          },
+          enginePreload: { module: saveEndpointPath, env: { PRACTICE_SAVE_PORT: String(savePort) } },
+          lockstep: { seed, anchor: '^aiob', ackMs: 190_000 },
+        }),
+        () => stopStackFn!(instanceOf(o.slot)),
+      );
+      if (!engine) throw new Error('warm segment engine stopped before start');
+      warm = { engine, envKey, savePort };
+      warmBySlot.set(o.slot, warm);
+    }
+    const engineStartMs = Date.now() - engineAt;
+    const room = Math.max(1, ...(o.c.companions ?? []).map(k => k.suffix.length));
+    const base = 'aiobf'.slice(0, Math.max(4, 6 - room));
+    try {
+      const { row, phase } = await runBenchCaseFn!(o.c, base, {
+        enginePort: slotPort(o.slot),
+        tracker: tracker!,
+        runs: 1,
+        timeout: Number(process.env.BENCH_TIMEOUT_MS ?? 600_000),
+        outputDir: o.outDir,
+        presets: presets!,
+        startSave: resolve(root, o.start),
+        endSave: resolve(root, o.endSave),
+        modulesOut: resolve(root, o.modules),
+      });
+      const timingLine = `AIO_BENCH_TIMING ${JSON.stringify({ case: o.key, engineStartMs, warmReset, ...phase, otherMs: row.elapsedMs - phase.prepareMs - phase.scriptMs - phase.cleanupMs })}`;
+      const resultLine = `AIO_BENCH_RESULT ${JSON.stringify(row)}`;
+      const out = `${timingLine}\n${resultLine}\n`;
+      mkdirSync(dirname(o.benchLog), { recursive: true });
+      writeFileSync(o.benchLog, out);
+      mkdirSync(dirname(o.benchOut), { recursive: true });
+      writeFileSync(o.benchOut, JSON.stringify({ concurrency: 1, runs: 1, rows: [row] }, null, 2));
+      const workerLog = join(o.outDir, `${o.key.replace(/[^a-z0-9-]/gi, '_')}.log`);
+      const text = existsSync(workerLog) ? readFileSync(workerLog, 'utf8') : out;
+      if (!row.ok) await releaseSlot(o.slot);
+      return { out, err: '', r: row as BenchResult, text, failure: row.result ?? null };
+    } catch (e) {
+      await releaseSlot(o.slot);
+      const msg = `bench error ${String((e as Error)?.message ?? e).slice(0, 300)}`;
+      mkdirSync(dirname(o.benchLog), { recursive: true });
+      writeFileSync(o.benchLog, msg + '\n');
+      return { out: '', err: msg, r: undefined, text: msg, failure: msg };
+    }
+  };
+
+  const stop = async () => {
+    if (fleetWatch) {
+      clearInterval(fleetWatch);
+      fleetWatch = null;
+    }
+    if (onSignal) {
+      process.off('SIGINT', onSignal);
+      process.off('SIGTERM', onSignal);
+      onSignal = null;
+    }
+    await Promise.all([...warmBySlot.keys()].map(releaseSlot));
+    await tracker?.stop().catch(() => {});
+    for (const file of jobFilesWritten) rmSync(file, { force: true });
+    jobFilesWritten = [];
+    if (savedEnv) {
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      savedEnv = null;
+    }
+    initialized = false;
+    initPromise = null;
+  };
+
+  return { runSegment, stop };
 }
 
 // The segment's own check of its start and end saves (route-cases.ts checkSaves).
@@ -324,37 +616,45 @@ async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: numb
   const t0 = Date.now();
   let next = 0, passed = 0;
   const slotBase = Number(process.env.BENCH_SLOT_BASE ?? 0);
-  await Promise.all(Array.from({ length: Math.min(jobs, plan.length) }, async (_, job) => {
-    while (next < plan.length) {
-      const step = plan[next++]!, seg = route.segments[step.i]!, key = segmentKey(route, step.i);
-      const name = `${String(step.i).padStart(2, '0')}-${seg.id}`;
-      // A private copy: the guessed start lives in the cache, which a store or a prune can change.
-      const startCopy = join(dir, `${name}.start.sav`), endSave = join(dir, `${name}.sav`), modules = join(dir, `${name}.modules.json`);
-      copyFileSync(step.start, startCopy);
-      const from = fingerprintOf(startCopy);
-      const s0 = Date.now();
-      const run = await benchSegment({
-        key, seed, sets: opts.sets, traceDir: null, start: startCopy, endSave, modules,
-        outDir: join(dir, `out-${name}`), benchOut: join(dir, `${name}.json`), benchLog: join(dir, `${name}.bench.log`),
-        // This pass owns the decision to run engines side by side (its memory check is in the caller), so the bench's
-        // start check, which counts a sibling bench as another job, is skipped.
-        force: true, env: { BENCH_SLOT_BASE: String(slotBase + job * 8) },
-      });
-      const ok = checkSegmentSaves(seg, name, startCopy, endSave, !!run.r?.ok && run.r.endSettled === true && existsSync(endSave), run.text);
-      if (ok) {
-        passed++;
-        const row: SegmentRow = {
-          i: step.i, id: seg.id, key, ok, cached: false, ticks: run.r!.savedTicks ?? null, startPlaytime: from.playtime,
-          endPlaytime: run.r!.endPlaytime ?? null, startFingerprint: from.fingerprint, endFingerprint: run.r!.endFingerprint ?? null,
-          ledger: parseLedgers(run.text), wallMs: Date.now() - s0, result: run.failure, caseHash: step.caseHash,
-        };
-        const saved = tools.store(step.entryDir, tools.cases.get(key)!, endSave, run.text, modules, row);
-        stored.push(relative(CACHE_ROOT, saved.variantDir).replaceAll('\\', '/'));
+  const workerCount = Math.min(jobs, plan.length);
+  const pool = createWarmSegmentPool(seed, {
+    force: true,
+    slots: Array.from({ length: workerCount }, (_, job) => slotBase + job * 8),
+  });
+  try {
+    await Promise.all(Array.from({ length: workerCount }, async (_, job) => {
+      const slot = slotBase + job * 8;
+      while (next < plan.length) {
+        const step = plan[next++]!, seg = route.segments[step.i]!, key = segmentKey(route, step.i);
+        const name = `${String(step.i).padStart(2, '0')}-${seg.id}`;
+        // A private copy: the guessed start lives in the cache, which a store or a prune can change.
+        const startCopy = join(dir, `${name}.start.sav`), endSave = join(dir, `${name}.sav`), modules = join(dir, `${name}.modules.json`);
+        copyFileSync(step.start, startCopy);
+        const from = fingerprintOf(startCopy);
+        const s0 = Date.now();
+        const run = await pool.runSegment({
+          c: tools.cases.get(key)!, key, sets: opts.sets, traceDir: null, start: startCopy, endSave, modules,
+          outDir: join(dir, `out-${name}`), benchOut: join(dir, `${name}.json`), benchLog: join(dir, `${name}.bench.log`),
+          force: true, slot,
+        });
+        const ok = checkSegmentSaves(seg, name, startCopy, endSave, !!run.r?.ok && run.r.endSettled === true && existsSync(endSave), run.text);
+        if (ok) {
+          passed++;
+          const row: SegmentRow = {
+            i: step.i, id: seg.id, key, ok, cached: false, ticks: run.r!.savedTicks ?? null, startPlaytime: from.playtime,
+            endPlaytime: run.r!.endPlaytime ?? null, startFingerprint: from.fingerprint, endFingerprint: run.r!.endFingerprint ?? null,
+            ledger: parseLedgers(run.text), wallMs: Date.now() - s0, result: run.failure, caseHash: step.caseHash,
+          };
+          const saved = tools.store(step.entryDir, tools.cases.get(key)!, endSave, run.text, modules, row);
+          stored.push(relative(CACHE_ROOT, saved.variantDir).replaceAll('\\', '/'));
+        }
+        console.log(`ROUTE_CHAIN_SPECULATE ${JSON.stringify({ seed, i: step.i, id: seg.id, ok, guessed: !!steps[step.i - 1]?.stale, wallMs: Date.now() - s0 })}`);
       }
-      console.log(`ROUTE_CHAIN_SPECULATE ${JSON.stringify({ seed, i: step.i, id: seg.id, ok, guessed: !!steps[step.i - 1]?.stale, wallMs: Date.now() - s0 })}`);
-    }
-  }));
-  console.log(`ROUTE_CHAIN_SPECULATE_DONE ${JSON.stringify({ seed, ran: plan.length, missed: missed.length, ...(slice ? { slice: `${slice.index}/${slice.count}` } : {}), ok: passed, jobs: Math.min(jobs, plan.length), wallMs: Date.now() - t0 })}`);
+    }));
+  } finally {
+    await pool.stop();
+  }
+  console.log(`ROUTE_CHAIN_SPECULATE_DONE ${JSON.stringify({ seed, ran: plan.length, missed: missed.length, ...(slice ? { slice: `${slice.index}/${slice.count}` } : {}), ok: passed, jobs: workerCount, wallMs: Date.now() - t0 })}`);
   return stored;
 }
 
@@ -406,82 +706,89 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
   if (last < 0) throw new Error(`route ${route.name} has no segment ${opts.to}`);
   const first = opts.from ? route.segments.findIndex(s => s.id === opts.from) : 0;
   if (first < 0) throw new Error(`route ${route.name} has no segment ${opts.from}`);
-  for (let i = 0; i <= last; i++) {
-    const seg = route.segments[i]!, key = segmentKey(route, i);
-    const c = cases.get(key);
-    if (!c) throw new Error(`no bench case ${key}`);
-    const from = fingerprintOf(start);
-    // The case settings without its import closure: the stored variant's file digests stand in for the closure.
-    const caseHash = tools.caseHashOf(c);
-    const entryDir = join(CACHE_DIR, cacheKey(caseHash, from.fingerprint, opts.sets));
-    const entry = findVariant(root, entryDir, ['row.json', 'end.sav']);
-    const name = `${String(i).padStart(2, '0')}-${seg.id}`;
-    const endSave = join(dir, `${name}.sav`), log = join(dir, `${name}.log`), modules = join(dir, `${name}.modules.json`);
-    const t0 = Date.now();
-    const checkSaves = (ok: boolean, stdout: string) => checkSegmentSaves(seg, name, start, endSave, ok, stdout);
-    let row: SegmentRow;
-    let segDeps: { deps: Deps; depSource: DepSource } | undefined;
-    rmSync(modules, { force: true });
-    if (i < first && !entry) throw new Error(`--from ${opts.from}: segment ${name} is not cached for this start state; run the chain without --from first`);
-    if (entry && (i < first || (opts.cache && !opts.verify && !opts.from))) {
-      const cached = JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow;
-      segDeps = readStoredVariantDeps(entry);
-      // The entry may come from a chain that reached this start state at another playtime: the copy keeps the
-      // segment's ticks on this chain's clock, so the last save's playtime stays the route's logged-in ticks.
-      writeFileSync(endSave, withSavePlaytime(readFileSync(join(entry, 'end.sav')), from.playtime + (cached.ticks ?? 0)));
-      const text = existsSync(join(entry, 'worker.log')) ? readFileSync(join(entry, 'worker.log'), 'utf8') : '';
-      writeFileSync(log, text);
-      if (existsSync(join(entry, 'modules.json'))) copyFileSync(join(entry, 'modules.json'), modules);
-      const ok = checkSaves(cached.ok, text);
-      row = {
-        ...cached, i, ok, cached: true, startPlaytime: from.playtime, ticks: ok ? cached.ticks : null,
-        endPlaytime: ok ? from.playtime + (cached.ticks ?? 0) : null,
-        endFingerprint: ok ? cached.endFingerprint : null, wallMs: Date.now() - t0,
-      };
-    } else {
-      const run = await benchSegment({
-        key, seed, sets: opts.sets, traceDir: opts.trace ? join(dir, 'trace', name) : null, start, endSave, modules,
-        outDir: join(dir, 'output'), benchOut: join(dir, `${name}.json`), benchLog: join(dir, `${name}.bench.log`),
-      });
-      for (const m of run.out.matchAll(/^AIO_BENCH_(?:PROFILE|TIMING) .*$/gm)) console.log(m[0]);
-      const { r, text } = run;
-      writeFileSync(log, text);
-      const ok = checkSaves(!!r?.ok && r.endSettled === true && existsSync(endSave), text);
-      row = {
-        i, id: seg.id, key, ok, cached: false, ticks: ok ? r!.savedTicks ?? null : null, startPlaytime: from.playtime,
-        endPlaytime: ok ? r!.endPlaytime ?? null : null, startFingerprint: from.fingerprint, endFingerprint: ok ? r!.endFingerprint ?? null : null,
-        ledger: parseLedgers(text), wallMs: Date.now() - t0, result: run.failure, caseHash,
-      };
-      // Read before the store: a rerun with the same file digests replaces this very variant.
-      const before = opts.verify && ok && entry ? JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow : null;
-      if (ok && opts.cache) {
-        const stored = tools.store(entryDir, c, endSave, text, modules, row);
-        segDeps = { deps: stored.deps, depSource: stored.depSource };
+  const chainSlot = Number(process.env.BENCH_SLOT_BASE ?? 0);
+  const pool = createWarmSegmentPool(seed, { slots: [chainSlot] });
+  try {
+    for (let i = 0; i <= last; i++) {
+      const seg = route.segments[i]!, key = segmentKey(route, i);
+      const c = cases.get(key);
+      if (!c) throw new Error(`no bench case ${key}`);
+      const from = fingerprintOf(start);
+      // The case settings without its import closure: the stored variant's file digests stand in for the closure.
+      const caseHash = tools.caseHashOf(c);
+      const entryDir = join(CACHE_DIR, cacheKey(caseHash, from.fingerprint, opts.sets));
+      const entry = findVariant(root, entryDir, ['row.json', 'end.sav']);
+      const name = `${String(i).padStart(2, '0')}-${seg.id}`;
+      const endSave = join(dir, `${name}.sav`), log = join(dir, `${name}.log`), modules = join(dir, `${name}.modules.json`);
+      const t0 = Date.now();
+      const checkSaves = (ok: boolean, stdout: string) => checkSegmentSaves(seg, name, start, endSave, ok, stdout);
+      let row: SegmentRow;
+      let segDeps: { deps: Deps; depSource: DepSource } | undefined;
+      rmSync(modules, { force: true });
+      if (i < first && !entry) throw new Error(`--from ${opts.from}: segment ${name} is not cached for this start state; run the chain without --from first`);
+      if (entry && (i < first || (opts.cache && !opts.verify && !opts.from))) {
+        const cached = JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow;
+        segDeps = readStoredVariantDeps(entry);
+        // The entry may come from a chain that reached this start state at another playtime: the copy keeps the
+        // segment's ticks on this chain's clock, so the last save's playtime stays the route's logged-in ticks.
+        writeFileSync(endSave, withSavePlaytime(readFileSync(join(entry, 'end.sav')), from.playtime + (cached.ticks ?? 0)));
+        const text = existsSync(join(entry, 'worker.log')) ? readFileSync(join(entry, 'worker.log'), 'utf8') : '';
+        writeFileSync(log, text);
+        if (existsSync(join(entry, 'modules.json'))) copyFileSync(join(entry, 'modules.json'), modules);
+        const ok = checkSaves(cached.ok, text);
+        row = {
+          ...cached, i, ok, cached: true, startPlaytime: from.playtime, ticks: ok ? cached.ticks : null,
+          endPlaytime: ok ? from.playtime + (cached.ticks ?? 0) : null,
+          endFingerprint: ok ? cached.endFingerprint : null, wallMs: Date.now() - t0,
+        };
       } else {
-        segDeps = tools.computeDeps(c, modules);
+        const run = await pool.runSegment({
+          c, key, sets: opts.sets, traceDir: opts.trace ? join(dir, 'trace', name) : null, start, endSave, modules,
+          outDir: join(dir, 'output'), benchOut: join(dir, `${name}.json`), benchLog: join(dir, `${name}.bench.log`),
+          slot: chainSlot,
+        });
+        for (const m of run.out.matchAll(/^AIO_BENCH_(?:PROFILE|TIMING) .*$/gm)) console.log(m[0]);
+        const { r, text } = run;
+        writeFileSync(log, text);
+        const ok = checkSaves(!!r?.ok && r.endSettled === true && existsSync(endSave), text);
+        row = {
+          i, id: seg.id, key, ok, cached: false, ticks: ok ? r!.savedTicks ?? null : null, startPlaytime: from.playtime,
+          endPlaytime: ok ? r!.endPlaytime ?? null : null, startFingerprint: from.fingerprint, endFingerprint: ok ? r!.endFingerprint ?? null : null,
+          ledger: parseLedgers(text), wallMs: Date.now() - t0, result: run.failure, caseHash,
+        };
+        // Read before the store: a rerun with the same file digests replaces this very variant.
+        const before = opts.verify && ok && entry ? JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow : null;
+        if (ok && opts.cache) {
+          const stored = tools.store(entryDir, c, endSave, text, modules, row);
+          segDeps = { deps: stored.deps, depSource: stored.depSource };
+        } else {
+          segDeps = tools.computeDeps(c, modules);
+        }
+        if (before) console.log(`ROUTE_CHAIN_VERIFY ${JSON.stringify(verifyLine(seed, name, before, row))}`);
       }
-      if (before) console.log(`ROUTE_CHAIN_VERIFY ${JSON.stringify(verifyLine(seed, name, before, row))}`);
+      segDeps ??= tools.computeDeps(c, modules);
+      segManifests.push({
+        i,
+        id: seg.id,
+        key,
+        signature: segmentSignature(seg),
+        caseHash,
+        startFingerprint: from.fingerprint,
+        endFingerprint: row.endFingerprint,
+        ticks: row.ticks,
+        ok: row.ok,
+        depSource: segDeps.depSource,
+        deps: segDeps.deps,
+      });
+      // A hosted job log keeps stdout only: the reason of a failed segment goes there.
+      if (!row.ok) console.log(`ROUTE_CHAIN_FAIL ${name}\n${readFileSync(log, 'utf8').split('\n').filter(l => !/^AIO_BENCH_(COVERAGE|PLANNERS)/.test(l)).slice(-40).join('\n')}`);
+      rows.push(row);
+      console.log(`ROUTE_CHAIN_SEGMENT ${JSON.stringify({ seed, ...row, result: row.result?.slice(0, 300) ?? null })}`);
+      if (!row.ok) break;
+      start = endSave;
     }
-    segDeps ??= tools.computeDeps(c, modules);
-    segManifests.push({
-      i,
-      id: seg.id,
-      key,
-      signature: segmentSignature(seg),
-      caseHash,
-      startFingerprint: from.fingerprint,
-      endFingerprint: row.endFingerprint,
-      ticks: row.ticks,
-      ok: row.ok,
-      depSource: segDeps.depSource,
-      deps: segDeps.deps,
-    });
-    // A hosted job log keeps stdout only: the reason of a failed segment goes there.
-    if (!row.ok) console.log(`ROUTE_CHAIN_FAIL ${name}\n${readFileSync(log, 'utf8').split('\n').filter(l => !/^AIO_BENCH_(COVERAGE|PLANNERS)/.test(l)).slice(-40).join('\n')}`);
-    rows.push(row);
-    console.log(`ROUTE_CHAIN_SEGMENT ${JSON.stringify({ seed, ...row, result: row.result?.slice(0, 300) ?? null })}`);
-    if (!row.ok) break;
-    start = endSave;
+  } finally {
+    await pool.stop();
   }
   const done = rows.length === last + 1 && rows.every(r => r.ok);
   const total = rows.reduce((n, r) => n + (r.ticks ?? 0), 0);

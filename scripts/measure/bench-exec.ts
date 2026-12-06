@@ -464,6 +464,7 @@ export async function runBenchCase(
     // copy its logout save to endSave once the engine has written it (the next segment's start).
     startSave?: string;
     endSave?: string;
+    modulesOut?: string;
   },
 ) {
   const t0 = Date.now();
@@ -516,11 +517,15 @@ export async function runBenchCase(
         try {
           // BENCH_MODULES_OUT (route-chain.ts) records the modules the worker and every Bun process it starts load
           // (record-modules.ts, dep-cache.ts, tools/route-impact.ts). BUN_OPTIONS reaches the child processes.
-          const modulesOut = process.env.BENCH_MODULES_OUT;
+          const modulesOut = opts.modulesOut ?? process.env.BENCH_MODULES_OUT;
           if (modulesOut) rmSync(`${modulesOut}.parts`, { recursive: true, force: true });
           const proc = Bun.spawn(['bun', resolve(script), name, ...args.map(fill)], {
             cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
-            env: { ...process.env, ...(opts.ackFile ? { SIM_ACK_FILE: opts.ackFile } : {}), ...(modulesOut ? { BUN_OPTIONS: recorderOptions(process.env.BUN_OPTIONS) } : {}) },
+            env: {
+              ...process.env,
+              ...(opts.ackFile ? { SIM_ACK_FILE: opts.ackFile } : {}),
+              ...(modulesOut ? { BENCH_MODULES_OUT: modulesOut, BUN_OPTIONS: recorderOptions(process.env.BUN_OPTIONS) } : {}),
+            },
           });
           opts.tracker?.worker(proc);
           const timer = setTimeout(() => { void killTree(proc.pid); }, timeoutMs);

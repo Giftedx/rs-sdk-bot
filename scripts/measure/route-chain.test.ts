@@ -223,3 +223,49 @@ describe('cross-branch artifact hydration', () => {
     }
   });
 });
+
+describe('warm multi-segment engine reuse', () => {
+  test('shouldUseWarmSegments enables warm reuse by default and disables on --trace or ROUTE_CHAIN_WARM_REUSE=0', async () => {
+    const { shouldUseWarmSegments } = await import('./route-chain');
+    expect(shouldUseWarmSegments(null, {})).toBe(true);
+    expect(shouldUseWarmSegments(null, { ROUTE_CHAIN_WARM_REUSE: '1' })).toBe(true);
+    expect(shouldUseWarmSegments(null, { ROUTE_CHAIN_WARM_REUSE: '0' })).toBe(false);
+    expect(shouldUseWarmSegments('.practice/route-chain/x/trace/00-start', {})).toBe(false);
+  });
+
+  test('resetWarmEngine retries HTTP 409 (world busy) and fails closed on non-409 or network errors', async () => {
+    const { resetWarmEngine } = await import('./route-chain');
+    let calls = 0;
+    const recovered = await resetWarmEngine(21004, {
+      maxAttempts: 5,
+      retryMs: 1,
+      sleep: async () => {},
+      fetchFn: async () => {
+        calls++;
+        if (calls < 3) return { ok: false, status: 409 };
+        return { ok: true, status: 200, json: async () => ({ ok: true, resetMs: 185 }) };
+      },
+    });
+    expect(recovered).toEqual({ ok: true, resetMs: 185, attempts: 3 });
+
+    // Non-409 error stops immediately without retrying (fail-closed -> cold restart).
+    let errCalls = 0;
+    const hardFail = await resetWarmEngine(21004, {
+      maxAttempts: 5,
+      retryMs: 1,
+      sleep: async () => {},
+      fetchFn: async () => { errCalls++; return { ok: false, status: 500 }; },
+    });
+    expect(hardFail).toEqual({ ok: false, attempts: 1 });
+    expect(errCalls).toBe(1);
+
+    // Exhausted 409 retries fail closed so caller drops back to cold restart.
+    const exhausted = await resetWarmEngine(21004, {
+      maxAttempts: 3,
+      retryMs: 1,
+      sleep: async () => {},
+      fetchFn: async () => ({ ok: false, status: 409 }),
+    });
+    expect(exhausted).toEqual({ ok: false, attempts: 3 });
+  });
+});
