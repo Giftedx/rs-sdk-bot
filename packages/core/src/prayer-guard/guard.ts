@@ -68,7 +68,7 @@ function createTracer(trace?: (line: string) => void) {
 }
 
 export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
-    const every = o.every ?? (process.env.SIM_LOCKSTEP === '1' ? 4 : 3), calm = o.calmTicks ?? 20;
+    const every = o.every ?? 3, calm = o.calmTicks ?? 20;
     if (!Number.isSafeInteger(every) || every < 1 || every > 4) throw new Error('prayer guard: every must be 1..4');
     const stats: PrayerGuardStats = { flicks: 0, early: 0, holds: 0, holdsBy: {}, takenFrom: {}, protects: 0, repairs: 0, resends: 0, spent: 0, manual: false, yielded: false };
     const own = new WeakSet<object>();
@@ -86,7 +86,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     let expect: number[] | null = null, expectAt = 0, wasActive = false, lastX = NaN, lastZ = NaN, lastLevel = NaN;
     // Prayers of a flick that come back on in its second tick.
     let resume: number[] = [];
-    let pointsFirst: number | undefined, pointsLast: number | undefined, taken = 0, lastEvent = -Infinity;
+    let pointsFirst: number | undefined, pointsLast: number | undefined, taken = 0, protectableTaken = 0, lastEvent = -Infinity;
     // The fight the game started by auto-retaliate, with no attack input from the script: the attack on that NPC and
     // the tick the state last showed the fight. A prayer button clears the fight like each interaction, and the game
     // starts it again only at the NPC's next hit. The guard sends this attack after its prayer inputs.
@@ -147,6 +147,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // Right before an input of the script that starts an action: prayer inputs sent here cancel nothing, because the
     // script's input comes after them.
     const beforeInput = (a: Action, attack: boolean) => {
+        if (forcedProtects.length) threatNow = true;
         const st = s.sdk.getState(), prayers = st?.prayers;
         if (stats.yielded || !st?.player || st.player.isDead || !prayers || prayers.prayerPoints < 1 || windowOpen(st)) return;
         const now = s.tick();
@@ -205,8 +206,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         }
         // A held guard keeps no attack to send again after the hold.
         if (holders > 0) { pending = { kind: 'none' }; retaliate = null; lastEngagedNpcIndex = null; return; }
-        // A click on the level-up message or on a dying NPC starts no action.
-        if (NEUTRAL.has(a.type) || (a.type === 'clickDialogOption' && levelUpDialog(s.sdk.getState()))) { inputs++; return; }
+        // A click on a dialog option or level-up/dying NPC starts no world interaction that a prayer toggle could cancel.
+        if (NEUTRAL.has(a.type) || a.type === 'clickDialogOption') { inputs++; return; }
         if (isDyingAttackClick(a, s.sdk.getState())) { inputs++; pending = { kind: 'none' }; return; }
         const attack = (a.type === 'interactNpc' || a.type === 'interactPlayer') && attackTarget(a, s.sdk.getState());
         beforeInput(a, attack);
@@ -249,8 +250,16 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                     taken += e.damage;
                     if (e.damage > 0) {
                         const worn = activeProtectionIndex(prayers.activePrayers as boolean[]);
+                        const by = Number.isSafeInteger(selfSlot)
+                            ? (st.nearbyNpcs ?? []).find((n: any) => n.targetIndex === 32768 + (selfSlot as number))
+                            : undefined;
                         const key = `${damageSourceName(st, p, selfSlot)}/${worn < 0 ? 'none' : worn}`;
                         stats.takenFrom[key] = (stats.takenFrom[key] ?? 0) + e.damage;
+                        const needed = by && o.protect ? o.protect(by, st) : 14;
+                        const reqLevel = needed === 12 ? 37 : needed === 13 ? 40 : 43;
+                        if ((prayers.prayerLevel ?? 1) >= reqLevel && !/^elvarg\/14$/i.test(key) && !/^unknown\//i.test(key)) {
+                            protectableTaken += e.damage;
+                        }
                     }
                 }
                 if (now - e.tick <= 8) hit = true;
@@ -338,6 +347,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
 
         if (prayers.prayerPoints < 1) return;
         const windows = windowOpen(st);
+        const forcedMissing = forcedProtects.length > 0 && !forcedProtects.every(i => active.includes(i));
+        if (!windows && forcedMissing && pending.kind === 'other' && pending.type !== 'pickupItem') pending = { kind: 'none' };
         const safe = !windows && pending.kind !== 'other';
 
         // The second tick of a flick of three or four prayers.
@@ -452,7 +463,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (stopped) return;
         stopped = true;
         off();
-        o.log?.(`PRAYER_GUARD ${JSON.stringify({ ...stats, points: [pointsFirst, pointsLast], taken })}`);
+        o.log?.(`PRAYER_GUARD ${JSON.stringify({ ...stats, points: [pointsFirst, pointsLast], taken, protectableTaken })}`);
         if (client && observer && client.executeBotAction === observer) client.executeBotAction = original;
     };
     // Stops the guard and turns the guard's own prayers off: before a logout, and for a script that needs every prayer
@@ -481,6 +492,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     };
     const protectGuard = (prayerIndex: number) => {
         forcedProtects.push(prayerIndex);
+        threatNow = true;
         let released = false;
         return {
             release: () => {

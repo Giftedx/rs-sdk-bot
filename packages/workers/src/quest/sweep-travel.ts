@@ -1044,7 +1044,7 @@ async function prayPastRefusal(s: Session, world: World, refused: Walked, signal
     if (process.env.PRAYER_GUARD !== '0') {
         const scope = protectSessionPrayer(s.sdk, PROTECT_MELEE.index);
         try {
-            if (!(await waitUntil(s, on, { timeoutTicks: 4 }))) return false;
+            if (!(await waitUntil(s, on, { timeoutTicks: 8 }))) return false;
             const r = await goTo(s, world, leg, accountOf(s), { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal });
             console.log(`QUEST_SWEEP_PRAYED_LEG ${JSON.stringify({ to: leg, ok: r.ok, points: s.sdk.getState()?.prayers?.prayerPoints ?? 0, ...(r.ok ? {} : { detail: r.detail }) })}`);
             return r.ok;

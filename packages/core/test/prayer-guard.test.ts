@@ -1019,7 +1019,7 @@ test('default 4t lockstep flick cycle waits 4 ticks and auto-retaliate recovers 
         sent.push(a);
         return origExec.call(client, a);
     };
-    const guard = startPrayerGuard(s, { protect: false });
+    const guard = startPrayerGuard(s, { protect: false, every: 4 });
     advance(3);
     expect(guard.stats().flicks).toBe(0);
     advance(1);
@@ -1196,4 +1196,29 @@ test('Draynor jail guard (917) is aggressive_melee and activates Protect from Me
     expect(w.active[PROTECT.melee]).toBe(true);
     expect(guard.stats().flicks).toBeGreaterThan(5);
     guard.stop();
+});
+
+test('protectSessionPrayer activates immediately over stale non-pickup pending action and log omits low-level hits from protectableTaken', () => {
+    const lines: string[] = [];
+    const { w, s, client, advance } = world({ level: 1, points: 1 });
+    const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+    w.events = [{ tick: 1, type: 'damage_taken', targetType: 'player', damage: 3 }];
+    w.npcs = [{ id: 105, index: 1, name: 'Bear', distance: 1, targetIndex: 32768 + 7 }];
+    advance(2);
+    guard.stop();
+    const lowLog = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
+    expect(lowLog.taken).toBe(3);
+    expect(lowLog.protectableTaken).toBe(0);
+
+    const lines2: string[] = [];
+    const w2 = world({ level: 47, points: 47 });
+    const g2 = startPrayerGuard(w2.s, { log: line => lines2.push(line) });
+    w2.client.executeBotAction({ type: 'interactNpc', npcIndex: 5, optionIndex: 1 });
+    const scope = protectSessionPrayer(w2.s.sdk, PROTECT.melee);
+    w2.advance(2);
+    expect(w2.w.active[PROTECT.melee]).toBe(true);
+    w2.advance(10);
+    expect(w2.w.drains).toBe(0);
+    scope.release();
+    g2.stop();
 });

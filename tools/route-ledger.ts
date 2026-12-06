@@ -17,6 +17,7 @@ export type PrayerGuardEntry = {
   points: [number | null, number | null];
   taken: number;
   takenFrom: Record<string, number>;
+  protectableTaken?: number;
   spent: number;
   manual: boolean;
   yielded: boolean;
@@ -47,6 +48,7 @@ export function parsePrayerGuards(text: string): PrayerGuardEntry[] {
         points: [pts[0] == null ? null : Number(pts[0]), pts[1] == null ? null : Number(pts[1])],
         taken: Number(raw.taken ?? 0),
         takenFrom: typeof raw.takenFrom === 'object' && raw.takenFrom !== null ? (raw.takenFrom as Record<string, number>) : {},
+        ...(typeof raw.protectableTaken === 'number' ? { protectableTaken: Number(raw.protectableTaken) } : {}),
         spent: Number(raw.spent ?? 0),
         manual: Boolean(raw.manual),
         yielded: Boolean(raw.yielded),
@@ -74,12 +76,21 @@ export function summarizePrayerGuards(entries: readonly PrayerGuardEntry[]): Pra
     for (const [k, v] of Object.entries(e.takenFrom)) takenFrom[k] = (takenFrom[k] ?? 0) + Number(v);
   }
   let attributedTaken = 0, protectableTaken = 0;
-  for (const [src, dmg] of Object.entries(takenFrom)) {
-    const n = Number(dmg);
-    attributedTaken += n;
-    if (!isUnprotectableDamageSource(src)) protectableTaken += n;
+  for (const e of entries) {
+    if (typeof e.protectableTaken === 'number') {
+      protectableTaken += e.protectableTaken;
+      continue;
+    }
+    let entryAttr = 0;
+    for (const [src, dmg] of Object.entries(e.takenFrom)) {
+      const n = Number(dmg);
+      entryAttr += n;
+      attributedTaken += n;
+      if (!isUnprotectableDamageSource(src)) protectableTaken += n;
+    }
+    if (e.taken > entryAttr) protectableTaken += e.taken - entryAttr;
   }
-  if (taken > attributedTaken) protectableTaken += taken - attributedTaken;
+  void attributedTaken;
   const flags: string[] = [];
   if (spent > 0) flags.push(`spent=${spent}`);
   if (protectableTaken > 0) flags.push(`protectableTaken=${protectableTaken}`);

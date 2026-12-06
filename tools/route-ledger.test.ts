@@ -31,7 +31,7 @@ test('a worker log gives its ledger, idle stretches, milestones of both formats 
   expect(v.result).toBe('RESULT ok sheep Fred turn-in');
 });
 
-test('PRAYER_GUARD audit exempts Elvarg/14 and unknown/* while flagging spent > 0 and protectable damage', () => {
+test('PRAYER_GUARD audit exempts Elvarg/14, unknown/*, and explicit protectableTaken=0 while flagging spent > 0 and protectable damage', () => {
   const exemptLog = [
     'PRAYER_GUARD {"flicks":30,"holds":2,"holdsBy":{"window":2},"takenFrom":{"Elvarg/14":18,"unknown/none":4},"spent":0,"manual":false,"yielded":false,"points":[43,43],"taken":22} bot=haggis',
   ].join('\n');
@@ -39,6 +39,11 @@ test('PRAYER_GUARD audit exempts Elvarg/14 and unknown/* while flagging spent > 
   expect(okAudit.ok).toBe(true);
   expect(okAudit.protectableTaken).toBe(0);
   expect(okAudit.flags).toEqual([]);
+
+  const lowPrayerLog = [
+    'PRAYER_GUARD {"flicks":0,"holds":0,"holdsBy":{},"takenFrom":{"Bear/none":3},"spent":0,"manual":false,"yielded":false,"points":[1,47],"taken":3,"protectableTaken":0} bot=haggis',
+  ].join('\n');
+  expect(readWorkerLog(lowPrayerLog).prayer!.ok).toBe(true);
 
   const badEntries = parsePrayerGuards([
     'PRAYER_GUARD {"flicks":5,"holds":3,"holdsBy":{"window":3},"takenFrom":{"Khazard warlord/none":11,"Elvarg/14":8},"spent":2,"manual":false,"yielded":false,"points":[43,41],"taken":19}',
