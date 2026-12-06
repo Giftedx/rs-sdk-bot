@@ -1,4 +1,5 @@
 export declare const DAEMON_PROTOCOL_VERSION: number;
+export declare function daemonScriptHash(): string;
 
 export interface WarmTypecheckSessionOptions {
     root: string;

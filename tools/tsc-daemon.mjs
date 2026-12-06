@@ -16,8 +16,20 @@ const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
 const slash = p => p.replace(/\\/g, '/');
 const STUB_VERSION = 'collision-data-stub-v1';
-const META_FILES = ['tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs', 'tools/fast-tsc.d.mts'];
-export const DAEMON_PROTOCOL_VERSION = 1;
+const META_FILES = [
+    'tsconfig.json',
+    'package.json',
+    'bun.lock',
+    'tools/fast-tsc.mjs',
+    'tools/fast-tsc.d.mts',
+    'tools/tsc-daemon.mjs',
+    'tools/tsc-daemon.d.mts',
+];
+export const DAEMON_PROTOCOL_VERSION = 2;
+
+export function daemonScriptHash() {
+    return createHash('sha1').update(readFileSync(__filename)).digest('hex');
+}
 
 function loadTs(modulesDir) {
     if (modulesDir) {
@@ -60,9 +72,10 @@ export function createWarmTypecheckSession(opts) {
     const canonical = f => (ts.sys.useCaseSensitiveFileNames ? slash(resolve(f)) : slash(resolve(f)).toLowerCase());
 
     let metaDigest = '';
+    let allFilesDigest = '';
     let parsed = null;
     let service = null;
-    const rootSet = new Set();
+    let documentRegistry = null;
     let currentRootNames = [];
     // Map canonical path -> { abs, hash, mtimeMs, size, text, snapshot }
     const files = new Map();
@@ -106,10 +119,13 @@ export function createWarmTypecheckSession(opts) {
         return { hash, text, exists: true };
     }
 
-    function buildService() {
+    function buildService(reuseRegistry) {
         if (service) {
             try { service.dispose(); } catch { /* ignore */ }
             service = null;
+        }
+        if (!reuseRegistry || !documentRegistry) {
+            documentRegistry = ts.createDocumentRegistry(ts.sys.useCaseSensitiveFileNames, dirname(tsconfigPath));
         }
         const readRes = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
         if (readRes.error) {
@@ -155,7 +171,7 @@ export function createWarmTypecheckSession(opts) {
             getDirectories: ts.sys.getDirectories,
             useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
         };
-        service = ts.createLanguageService(host, ts.createDocumentRegistry(ts.sys.useCaseSensitiveFileNames, dirname(tsconfigPath)));
+        service = ts.createLanguageService(host, documentRegistry);
     }
 
     function check(req = {}) {
@@ -163,6 +179,12 @@ export function createWarmTypecheckSession(opts) {
         const targetList = Array.isArray(req.targetFiles) && req.targetFiles.length
             ? req.targetFiles.map(f => slash(resolve(root, f)))
             : null;
+        const allFilesList = Array.isArray(req.allFiles)
+            ? [...new Set(req.allFiles.map(f => slash(resolve(root, f))))].sort()
+            : null;
+        const nextAllFilesDigest = allFilesList
+            ? createHash('sha1').update(allFilesList.join('\0')).digest('hex')
+            : allFilesDigest;
         const formatHost = {
             getCurrentDirectory: () => dirname(tsconfigPath),
             getCanonicalFileName: f => (ts.sys.useCaseSensitiveFileNames ? f : f.toLowerCase()),
@@ -173,10 +195,16 @@ export function createWarmTypecheckSession(opts) {
         let reloaded = false;
         if (!service || nextMeta !== metaDigest) {
             metaDigest = nextMeta;
+            allFilesDigest = nextAllFilesDigest;
             files.clear();
-            rootSet.clear();
             lastLoadedProjectFiles = new Set();
-            buildService();
+            buildService(false);
+            reloaded = true;
+        } else if (nextAllFilesDigest !== allFilesDigest) {
+            // File set changed (added/deleted/renamed/shadowed module): flush module-resolution cache by recreating
+            // the LanguageService while keeping DocumentRegistry + SHA-1 file snapshots warm.
+            allFilesDigest = nextAllFilesDigest;
+            buildService(true);
             reloaded = true;
         }
 
@@ -188,37 +216,27 @@ export function createWarmTypecheckSession(opts) {
             return { exitCode: 2, diagnosticCount: errs.length, diagnosticsText: text, loadedFiles: [], totalFiles: 0, reloaded };
         }
 
-        // Grow rootSet dynamically with queried targets (or full project when targetFiles is omitted); prune missing files.
+        // Exact per-request rootNames prevent ambient/global declarations in one check from leaking into unrelated checks.
         const desiredRoots = targetList ?? parsed.fileNames;
-        let rootChanged = false;
-        for (const f of desiredRoots) {
-            if (existsSync(f) && !rootSet.has(f)) {
-                rootSet.add(f);
-                rootChanged = true;
-            }
-        }
-        for (const f of [...rootSet]) {
-            if (!existsSync(f)) {
-                rootSet.delete(f);
-                files.delete(canonical(f));
-                rootChanged = true;
-            }
-        }
-        if (rootChanged || !currentRootNames.length) {
-            currentRootNames = [...rootSet].sort();
-        }
+        currentRootNames = [...new Set(desiredRoots.filter(f => existsSync(f)))].sort();
 
         // Force content-hash refresh on every target file and previously loaded project dependency (~15-60 files for a
         // narrow check) so same-mtime, same-byte-length edits and deletions are never missed.
         const forceRefresh = new Set();
         if (targetList) for (const f of targetList) forceRefresh.add(canonical(f));
         for (const f of lastLoadedProjectFiles) forceRefresh.add(f);
+        let missingPreviouslyLoaded = false;
         for (const [key, entry] of [...files.entries()]) {
-            if (!forceRefresh.has(key) && entry.abs.includes('/node_modules/')) continue;
-            readContent(entry.abs, forceRefresh.has(key));
+            if (!forceRefresh.has(key) && slash(entry.abs).includes('/node_modules/')) continue;
+            const info = readContent(entry.abs, forceRefresh.has(key));
+            if (!info.exists && forceRefresh.has(key)) missingPreviouslyLoaded = true;
         }
         if (targetList) {
             for (const f of targetList) readContent(f, true);
+        }
+        if (missingPreviouslyLoaded && !reloaded) {
+            buildService(true);
+            reloaded = true;
         }
 
         const program = service.getProgram();
@@ -234,7 +252,10 @@ export function createWarmTypecheckSession(opts) {
             diagnostics = program ? [...ts.getPreEmitDiagnostics(program)] : [];
         } else {
             const targetSet = new Set(targetList.map(canonical));
-            const diags = [...service.getCompilerOptionsDiagnostics()];
+            const diags = [
+                ...service.getCompilerOptionsDiagnostics(),
+                ...(program ? program.getGlobalDiagnostics() : []),
+            ];
             if (program) {
                 for (const sf of program.getSourceFiles()) {
                     if (!targetSet.has(canonical(sf.fileName))) continue;
@@ -266,6 +287,7 @@ export function createWarmTypecheckSession(opts) {
             try { service.dispose(); } catch { /* ignore */ }
             service = null;
         }
+        documentRegistry = null;
         files.clear();
     }
 
@@ -292,6 +314,7 @@ if (isMain) {
     const stateFile = resolve(argVal('--state') ?? join(root, '.practice', 'typecheck-narrow', 'daemon.json'));
     const idleMs = Math.max(5_000, Number(argVal('--idle-ms') ?? 600_000) || 600_000);
     const token = randomBytes(16).toString('hex');
+    const scriptHash = daemonScriptHash();
 
     const session = createWarmTypecheckSession({ root, tsconfigPath, modulesDir });
     let idleTimer = null;
@@ -324,7 +347,7 @@ if (isMain) {
         }
         if (req.method === 'GET' && req.url === '/health') {
             res.writeHead(200, { 'content-type': 'application/json' });
-            res.end(JSON.stringify({ ok: true, pid: process.pid, version: DAEMON_PROTOCOL_VERSION }));
+            res.end(JSON.stringify({ ok: true, pid: process.pid, version: DAEMON_PROTOCOL_VERSION, scriptHash }));
             return;
         }
         if (req.method === 'POST' && req.url === '/shutdown') {
@@ -360,6 +383,7 @@ if (isMain) {
         const port = typeof addr === 'object' && addr ? addr.port : 0;
         writeAtomicJson(stateFile, {
             version: DAEMON_PROTOCOL_VERSION,
+            scriptHash,
             pid: process.pid,
             port,
             token,

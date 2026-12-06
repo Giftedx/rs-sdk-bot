@@ -9,7 +9,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {existsSync,mkdirSync,readdirSync,readFileSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {dirname,join,posix,resolve} from 'node:path';
 import {COLLISION_DATA_SUFFIX,runTypecheck} from './fast-tsc.mjs';
-import {DAEMON_PROTOCOL_VERSION} from './tsc-daemon.mjs';
+import {DAEMON_PROTOCOL_VERSION,daemonScriptHash} from './tsc-daemon.mjs';
 import {floorGB,freeGB,heapThatFits,sizedNote} from './heavy-admission';
 
 const slash=(p:string)=>p.replace(/\\/g,'/');
@@ -26,13 +26,15 @@ const EXCLUDED_TS=new Set([
 ]);
 const SKIP_DIRS=new Set(['node_modules','vendor','.git','.practice','.claude','.superpowers','archive']);
 
-// Changes to compiler config, lockfiles, ambient declarations, or fast-tsc itself can affect any project file.
+// Changes to compiler config, lockfiles, ambient declarations, or typecheck runner scripts can affect any project file.
 const FULL_PROJECT_FILES=new Set([
     'tsconfig.json',
     'package.json',
     'bun.lock',
     'tools/fast-tsc.mjs',
     'tools/fast-tsc.d.mts',
+    'tools/tsc-daemon.mjs',
+    'tools/tsc-daemon.d.mts',
 ]);
 
 export function isFullProjectTrigger(relPath:string):boolean{
@@ -65,6 +67,10 @@ export function projectTsFiles(root:string):string[]{
 // Matches relative ES import/export, dynamic import(), and require() including '.' and '..'.
 const RE_REL_SPEC=/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)['"](\.{1,2}(?:\/[^'"]*)?)['"]/g;
 const RE_REEXPORT_SPEC=/\bexport\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{[^}]*\})\s+from\s*['"](\.{1,2}(?:\/[^'"]*)?)['"]/g;
+// Matches `import ... from './rel'` bindings and local `export { ... }` / `export default id` for two-statement barrels.
+const RE_IMPORT_BINDINGS=/\bimport\s+(?:type\s+)?([^;'"\n]+?)\s+from\s*['"](\.{1,2}(?:\/[^'"]*)?)['"]/g;
+const RE_LOCAL_EXPORT_BRACES=/\bexport\s+(?:type\s+)?\{([^}]*)\}(?!\s*from\b)/g;
+const RE_LOCAL_EXPORT_DEFAULT=/\bexport\s+default\s+([A-Za-z_$][\w$]*)\b/g;
 
 function resolveRelImport(fromFile:string,spec:string):string[]{
     const joined=posix.normalize(posix.join(posix.dirname(fromFile),spec));
@@ -78,22 +84,72 @@ function resolveRelImport(fromFile:string,spec:string):string[]{
 }
 
 type ImportGraphEntry={mtimeMs:number;size:number;specs:string[];reExportSpecs:string[]};
-type ImportGraphCache={version:1;files:Record<string,ImportGraphEntry>};
+type ImportGraphCache={version:2;files:Record<string,ImportGraphEntry>};
+
+function parseImportedIdentifiers(clause:string):string[]{
+    const names:string[]=[];
+    const cleaned=clause.replace(/\/\*[\s\S]*?\*\//g,'').trim();
+    const braceStart=cleaned.indexOf('{');
+    const braceEnd=cleaned.lastIndexOf('}');
+    const outer=braceStart>=0&&braceEnd>braceStart
+        ?`${cleaned.slice(0,braceStart)},${cleaned.slice(braceEnd+1)}`
+        :cleaned;
+    for(const part of outer.split(',')){
+        const t=part.trim();
+        if(!t)continue;
+        const star=/^\*\s+as\s+([A-Za-z_$][\w$]*)$/.exec(t);
+        if(star){names.push(star[1]!);continue;}
+        if(/^[A-Za-z_$][\w$]*$/.test(t))names.push(t);
+    }
+    if(braceStart>=0&&braceEnd>braceStart){
+        const inner=cleaned.slice(braceStart+1,braceEnd);
+        for(const part of inner.split(',')){
+            const t=part.replace(/^\s*type\s+/,'').trim();
+            if(!t)continue;
+            const asMatch=/^[A-Za-z_$][\w$]*\s+as\s+([A-Za-z_$][\w$]*)$/.exec(t);
+            if(asMatch){names.push(asMatch[1]!);continue;}
+            if(/^[A-Za-z_$][\w$]*$/.test(t))names.push(t);
+        }
+    }
+    return names;
+}
 
 function extractSpecs(text:string):{specs:string[];reExportSpecs:string[]}{
     const specs:string[]=[];
-    const reExportSpecs:string[]=[];
+    const reExportSet=new Set<string>();
     if(text.includes('from')||text.includes('import')||text.includes('require')){
         RE_REL_SPEC.lastIndex=0;
         let match:RegExpExecArray|null;
         while((match=RE_REL_SPEC.exec(text))!==null)specs.push(match[1]!);
     }
-    if(text.includes('export')&&text.includes('from')){
-        RE_REEXPORT_SPEC.lastIndex=0;
-        let match:RegExpExecArray|null;
-        while((match=RE_REEXPORT_SPEC.exec(text))!==null)reExportSpecs.push(match[1]!);
+    if(text.includes('export')){
+        if(text.includes('from')){
+            RE_REEXPORT_SPEC.lastIndex=0;
+            let match:RegExpExecArray|null;
+            while((match=RE_REEXPORT_SPEC.exec(text))!==null)reExportSet.add(match[1]!);
+        }
+        // Detect two-statement re-exports (`import { x } from './leaf'; export { x };` or `export default x`).
+        const localExports=new Set<string>();
+        RE_LOCAL_EXPORT_BRACES.lastIndex=0;
+        let m:RegExpExecArray|null;
+        while((m=RE_LOCAL_EXPORT_BRACES.exec(text))!==null){
+            for(const part of m[1]!.split(',')){
+                const cleaned=part.replace(/^\s*type\s+/,'').trim();
+                const id=/^([A-Za-z_$][\w$]*)/.exec(cleaned)?.[1];
+                if(id)localExports.add(id);
+            }
+        }
+        RE_LOCAL_EXPORT_DEFAULT.lastIndex=0;
+        while((m=RE_LOCAL_EXPORT_DEFAULT.exec(text))!==null)localExports.add(m[1]!);
+        if(localExports.size&&text.includes('from')){
+            RE_IMPORT_BINDINGS.lastIndex=0;
+            while((m=RE_IMPORT_BINDINGS.exec(text))!==null){
+                const importedIds=parseImportedIdentifiers(m[1]!);
+                if(importedIds.some(id=>localExports.has(id)))reExportSet.add(m[2]!);
+            }
+        }
     }
-    return {specs,reExportSpecs};
+    return {specs,reExportSpecs:[...reExportSet]};
 }
 
 function readImportSpecs(
@@ -101,11 +157,11 @@ function readImportSpecs(
     candidates:readonly string[],
     graphCachePath?:string,
 ):Map<string,{specs:string[];reExportSpecs:string[]}>{
-    let disk:ImportGraphCache={version:1,files:{}};
+    let disk:ImportGraphCache={version:2,files:{}};
     if(graphCachePath&&existsSync(graphCachePath)){
         try{
             const parsed=JSON.parse(readFileSync(graphCachePath,'utf8')) as ImportGraphCache;
-            if(parsed?.version===1&&parsed.files&&typeof parsed.files==='object')disk=parsed;
+            if(parsed?.version===2&&parsed.files&&typeof parsed.files==='object')disk=parsed;
         }catch{/* cold graph cache */}
     }
     const result=new Map<string,{specs:string[];reExportSpecs:string[]}>();
@@ -296,7 +352,7 @@ export function computeNarrowDigest(
     candidateFiles:readonly string[]=projectTsFiles(root),
 ):string|null{
     const h=createHash('sha256');
-    h.update('v2\0');
+    h.update('v3\0');
     h.update(slash(resolve(root)));
     h.update('\0');
     h.update(slash(resolve(modules)));
@@ -305,7 +361,7 @@ export function computeNarrowDigest(
     h.update('|candidates|\0');
     for(const f of candidateFiles){h.update(slash(f));h.update('\0');}
     h.update('|meta|\0');
-    for(const meta of ['tsconfig.json','package.json','bun.lock','tools/fast-tsc.mjs','tools/fast-tsc.d.mts']){
+    for(const meta of ['tsconfig.json','package.json','bun.lock','tools/fast-tsc.mjs','tools/fast-tsc.d.mts','tools/tsc-daemon.mjs','tools/tsc-daemon.d.mts']){
         const p=join(root,meta);
         if(existsSync(p)){if(!hashBytes(h,p))return null;}
         else{h.update(meta);h.update(':missing\0');}
@@ -331,20 +387,21 @@ function writePassCache(cachePath:string,cache:PassCacheFile):void{
     writeAtomicJson(cachePath,{version:1,entries:Object.fromEntries(sorted)});
 }
 
-type DaemonState={version:number;pid:number;port:number;token:string;root:string;tsconfigPath:string;modulesDir:string};
+type DaemonState={version:number;scriptHash?:string;pid:number;port:number;token:string;root:string;tsconfigPath:string;modulesDir:string};
 
-function readDaemonState(statePath:string,root:string,modules:string):DaemonState|null{
+function readDaemonState(statePath:string,root:string,modules:string,expectedScriptHash:string):{state:DaemonState|null;stale:DaemonState|null}{
     try{
         const s=JSON.parse(readFileSync(statePath,'utf8')) as DaemonState;
+        if(!s||!Number.isInteger(s.port)||s.port<=0||typeof s.token!=='string')return {state:null,stale:null};
         if(
-            s?.version===DAEMON_PROTOCOL_VERSION
-            &&Number.isInteger(s.port)&&s.port>0
-            &&typeof s.token==='string'
+            s.version===DAEMON_PROTOCOL_VERSION
+            &&s.scriptHash===expectedScriptHash
             &&s.root===slash(resolve(root))
             &&s.modulesDir===slash(resolve(modules))
-        )return s;
+        )return {state:s,stale:null};
+        return {state:null,stale:s};
     }catch{/* no daemon */}
-    return null;
+    return {state:null,stale:null};
 }
 
 async function queryWarmDaemon(opts:{
@@ -357,6 +414,7 @@ async function queryWarmDaemon(opts:{
     spawnIfMissing:boolean;
 }):Promise<{exitCode:number;diagnosticsText:string;loadedFiles:string[];warm:boolean}|null>{
     const statePath=join(opts.cacheDir,'daemon.json');
+    const expectedScriptHash=daemonScriptHash();
     const postCheck=async (state:DaemonState)=>{
         const res=await fetch(`http://127.0.0.1:${state.port}/check`,{
             method:'POST',
@@ -368,12 +426,19 @@ async function queryWarmDaemon(opts:{
         return (await res.json()) as {exitCode:number;diagnosticsText:string;loadedFiles:string[]};
     };
 
-    const existing=readDaemonState(statePath,opts.root,opts.modules);
+    const {state:existing,stale}=readDaemonState(statePath,opts.root,opts.modules,expectedScriptHash);
     if(existing){
         try{
             const hit=await postCheck(existing);
             if(hit)return {...hit,warm:true};
         }catch{/* dead daemon, respawn below */}
+    }else if(stale){
+        // Script hash or protocol version changed: stop stale daemon before starting a fresh one.
+        await fetch(`http://127.0.0.1:${stale.port}/shutdown`,{
+            method:'POST',
+            headers:{'x-tsc-token':stale.token},
+            signal:AbortSignal.timeout(1_500),
+        }).catch(()=>{});
     }
     if(!opts.spawnIfMissing)return null;
 
@@ -404,7 +469,7 @@ async function queryWarmDaemon(opts:{
 
     const deadline=Date.now()+4_000;
     while(Date.now()<deadline){
-        const started=readDaemonState(statePath,opts.root,opts.modules);
+        const {state:started}=readDaemonState(statePath,opts.root,opts.modules,expectedScriptHash);
         if(started){
             try{
                 const hit=await postCheck(started);

@@ -316,3 +316,69 @@ test('runNarrowCheckAsync spawns warm loopback daemon, catches 2-hop barrel + ts
     }
 }, 20_000);
 
+test('adversarial: warm daemon handles module shadowing, missing-module creation, ambient global isolation, and two-statement re-exports', async () => {
+    const {createWarmTypecheckSession}=await import('./tsc-daemon.mjs');
+    const repoRoot=join(import.meta.dir,'..');
+    const modules=join(repoRoot,'node_modules');
+    const root=mkdtempSync(join(tmpdir(),'warm-tsc-adv-'));
+    const session=createWarmTypecheckSession({root,modulesDir:modules});
+    try{
+        mkdirSync(join(root,'scripts','foo'),{recursive:true});
+        const tsconfig=join(root,'tsconfig.json');
+        writeFileSync(tsconfig,JSON.stringify({
+            compilerOptions:{target:'ES2015',lib:['ES2015'],types:[],module:'ESNext',moduleResolution:'bundler',strict:true,noEmit:true,skipLibCheck:true},
+            include:['scripts/**/*.ts'],
+        }));
+
+        // #1 Shadowing module creation: scripts/foo.ts shadows scripts/foo/index.ts without editing a.ts.
+        const a=join(root,'scripts','a.ts');
+        const fooIdx=join(root,'scripts','foo','index.ts');
+        const fooShadow=join(root,'scripts','foo.ts');
+        writeFileSync(fooIdx,'export const x: number = 1;\n');
+        writeFileSync(a,"import { x } from './foo';\nexport const y: number = x * 2;\n");
+        expect(session.check({targetFiles:[a],allFiles:[a,fooIdx]}).exitCode).toBe(0);
+        writeFileSync(fooShadow,'export const x: string = "boom";\n');
+        const shadowRes=session.check({targetFiles:[a],allFiles:[a,fooIdx,fooShadow]});
+        expect(shadowRes.exitCode).toBe(2);
+        expect(shadowRes.diagnosticsText).toContain('TS2362');
+
+        // #2 Missing module creation recovers from TS2307.
+        const b=join(root,'scripts','b.ts');
+        const m=join(root,'scripts','m.ts');
+        writeFileSync(b,"import { v } from './m';\nexport const bv: number = v + 1;\n");
+        const missRes=session.check({targetFiles:[b],allFiles:[a,fooIdx,fooShadow,b]});
+        expect(missRes.exitCode).toBe(2);
+        expect(missRes.diagnosticsText).toContain('TS2307');
+        writeFileSync(m,'export const v: number = 5;\n');
+        const createdRes=session.check({targetFiles:[b],allFiles:[a,fooIdx,fooShadow,b,m]});
+        expect(createdRes.exitCode).toBe(0);
+
+        // #3 Ambient global declaration in g.ts MUST NOT leak into unrelated target u.ts.
+        const g=join(root,'scripts','g.ts');
+        const u=join(root,'scripts','u.ts');
+        writeFileSync(g,'export {};\ndeclare global { var ONLY_IN_G: number; }\n');
+        writeFileSync(u,'export const z: number = ONLY_IN_G;\n');
+        expect(session.check({targetFiles:[g],allFiles:[a,fooIdx,fooShadow,b,m,g,u]}).exitCode).toBe(0);
+        const isolatedRes=session.check({targetFiles:[u],allFiles:[a,fooIdx,fooShadow,b,m,g,u]});
+        expect(isolatedRes.exitCode).toBe(2);
+        expect(isolatedRes.diagnosticsText).toContain('TS2304');
+        expect(isolatedRes.loadedFiles.some(f=>f.endsWith('/scripts/g.ts'))).toBe(false);
+
+        // #4 Two-statement re-export barrel (`import { x } from './leaf4'; export { x };`) expands to downstream caller.
+        const leaf4=join(root,'scripts','leaf4.ts');
+        const mid4=join(root,'scripts','mid4.ts');
+        const call4=join(root,'scripts','call4.ts');
+        writeFileSync(leaf4,'export const x: number = 1;\n');
+        writeFileSync(mid4,"import { x } from './leaf4';\nexport { x };\n");
+        writeFileSync(call4,"import { x } from './mid4';\nexport const c: number = x;\n");
+        expect(expandWithReverseImporters(['scripts/leaf4.ts'],root,['scripts/leaf4.ts','scripts/mid4.ts','scripts/call4.ts']))
+            .toEqual(['scripts/call4.ts','scripts/leaf4.ts','scripts/mid4.ts']);
+
+        // #5 Editing tsc-daemon.mjs triggers fullProject.
+        expect(narrowTargets(['tools/tsc-daemon.mjs'],root,['scripts/leaf4.ts']).fullProject).toBe(true);
+    }finally{
+        session.dispose();
+        rmSync(root,{recursive:true,force:true});
+    }
+});
+
