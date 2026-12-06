@@ -24,29 +24,59 @@ export function componentId(name: string): number {
     return id;
 }
 
-// Clicks logout, and keeps clicking every `retryMs` until the server ends the session or `ms` runs out.
+// Clicks logout once per retry interval (or once per game tick in SIM_LOCKSTEP=1 when `onTick` is exposed), and keeps
+// retrying through the combat window until the server ends the session or the timeout/tick budget runs out.
 // One click is not enough: World.ts:844-853 drops a logout request made inside the combat window
 // (preventLogoutUntil, 16 ticks after combat per logout.rs2:27) instead of keeping it. No click is ever
 // awaited past the deadline, so a stuck action queue cannot hang this. Returns the end reason or 'timeout'.
 export async function logout(
-    s: { sdk: { sendClickComponent(id: number): Promise<unknown> }; ended: Promise<{ reason: string }> },
+    s: { sdk: { sendClickComponent(id: number): Promise<unknown> }; ended: Promise<{ reason: string }>; onTick?: (cb: () => void) => () => void },
     ms: number,
-    opts: { retryMs?: number } = {},
+    opts: { retryMs?: number; lockstep?: boolean } = {},
 ): Promise<string> {
     const id = componentId('logout:try_logout');
     // One tick at 300 ms. try_logout ends silently while the player is delayed (p_finduid -> canAccess), and a
     // skilling loop is delayed most ticks, so a 5-tick retry could keep landing in the delay (gather 9/10).
+    // In lockstep mode, a fixed wall-clock sleep advances 25-60 ticks per retry as CPU speed varies, causing
+    // tick-count and resource-drain drift; pacing retries on `onTick` keeps retry timing invariant to tick speed.
     const retry = opts.retryMs ?? 300;
+    const tickMode = Boolean((opts.lockstep ?? process.env.SIM_LOCKSTEP === '1') && s.onTick);
+    const maxTicks = Math.max(1, Math.ceil(ms / retry));
     const deadline = Date.now() + ms;
     let ended: string | null = null;
-    let clicked = false;
-    void s.ended.then(e => { ended = e.reason; });
+    let onEnd: (() => void) | undefined;
+    void s.ended.then(e => { ended = e.reason; onEnd?.(); });
+    const waitNext = (waitMs: number): Promise<void> => {
+        if (!tickMode) return Promise.race([s.ended.then(() => undefined), Bun.sleep(waitMs)]);
+        if (ended !== null) return Promise.resolve();
+        return new Promise<void>(resolve => {
+            let settled = false;
+            let off: (() => void) | undefined;
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const finish = () => {
+                if (settled) return;
+                settled = true;
+                onEnd = undefined;
+                off?.();
+                off = undefined;
+                if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
+                resolve();
+            };
+            onEnd = finish;
+            if (ended !== null) { finish(); return; }
+            timer = setTimeout(finish, waitMs);
+            timer.unref?.();
+            off = s.onTick!(finish);
+            if (settled) { off?.(); off = undefined; }
+        });
+    };
     await Promise.resolve(); // let an already-ended session show before the first click
-    while (ended === null && Date.now() < deadline) {
-        clicked = true;
+    let ticks = 0;
+    while (ended === null && Date.now() < deadline && (!tickMode || ticks < maxTicks)) {
         void s.sdk.sendClickComponent(id).catch(() => {});
+        ticks++;
         const wait = Math.min(retry, Math.max(0, deadline - Date.now()));
-        await Promise.race([s.ended, Bun.sleep(wait)]);
+        await waitNext(wait);
     }
     // The engine sends LOGOUT and closes the socket; under load the lite session can see the closed socket before
     // it reads the packet and end as 'disconnected' (seen: bankx8v0r3, engine log showed a full P_LOGOUT).

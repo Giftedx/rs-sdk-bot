@@ -44,9 +44,12 @@ export const randomEventsOf = (s: Session): RandomEventWatch | undefined => rand
 // The death recovery of a session that runs now, or undefined. An end step that walks waits for it first.
 export const deathRecoveryOf = (s: Session): Promise<unknown> | undefined => deathRecoveries.get(s);
 
-// The session as logout() takes it (logout.ts): the logout click and the session's end.
-export const logoutAdapter = (s: Pick<Session, 'direct' | 'ended'>) =>
-    ({ sdk: { sendClickComponent: (id: number) => s.direct({ type: 'clickComponent', componentId: id, reason: 'SDK' }) }, ended: s.ended });
+// The session as logout() takes it (logout.ts): the logout click, the session's end, and optional tick notifier.
+export const logoutAdapter = (s: Pick<Session, 'direct' | 'ended'> & Partial<Pick<Session, 'onTick'>>) => ({
+    sdk: { sendClickComponent: (id: number) => s.direct({ type: 'clickComponent', componentId: id, reason: 'SDK' }) },
+    ended: s.ended,
+    ...(s.onTick ? { onTick: s.onTick } : {}),
+});
 
 // Logs one session out in game. The click skips the action queue, and is retried through the combat window.
 // The result goes to this session's own lifecycle attempt; only its server end reason confirms logout.
