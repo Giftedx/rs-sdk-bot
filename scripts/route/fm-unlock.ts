@@ -81,7 +81,7 @@ async function prepare(s: Session, want: number) {
 // Chops normal logs until `want` are held. A felled tree stands as a stump a while; the next one takes over.
 // Each early log is a Woodcutting level, and the level-up dialog stops the chop, so the loop closes the dialog in the
 // tick it opens and clicks the tree again (bot.chopTree waits 30 s for a log that the open dialog stops).
-async function chop(s: Session, want: number) {
+export async function chop(s: Session, want: number) {
     if (held(s, LOGS.normal.id) >= want) return;
     await walk(s, TREE_STAND, 'Draynor trees');
     const trees = () => (s.sdk.getState()?.nearbyLocs ?? [])
@@ -90,8 +90,7 @@ async function chop(s: Session, want: number) {
     let misses = 0;
     while (held(s, LOGS.normal.id) < want) {
         if (s.sdk.getInventory().length >= 28) throw Error(`pack full at ${held(s, LOGS.normal.id)} of ${want} logs`);
-        const dlg = s.sdk.getDialog();
-        if (dlg?.isOpen && !dlg.isWaiting) await s.direct({ type: 'closeModal', reason: 'SDK' });
+        if (s.sdk.getState()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
         const tree = trees()[0];
         if (!tree) {
             if (!await waitUntil(s, () => trees().length > 0, { timeoutTicks: 60 })) throw Error('no normal tree west of the Draynor bank grew back in 60 ticks');
@@ -99,13 +98,20 @@ async function chop(s: Session, want: number) {
         }
         const op = tree.optionsWithIndex.find(o => /chop/i.test(o.text))!.opIndex;
         const before = held(s, LOGS.normal.id);
+        const hadDlg = Boolean(s.sdk.getDialog()?.isOpen);
+        const sendTick = s.tick();
         const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op);
         if (!sent.success) throw Error(`chop refused at ${tree.x},${tree.z}: ${sent.message}`);
         const standing = () => (s.sdk.getState()?.nearbyLocs ?? []).some(l => l.x === tree.x && l.z === tree.z && l.id === tree.id);
-        await waitUntil(s, st => held(s, LOGS.normal.id) > before || !!st.dialog?.isOpen || !standing(), { timeoutTicks: 40 });
+        await waitUntil(
+            s,
+            st => held(s, LOGS.normal.id) > before || (Boolean(st.dialog?.isOpen) && (!hadDlg || s.tick() > sendTick)) || !standing(),
+            { timeoutTicks: 40 },
+        );
         const got = held(s, LOGS.normal.id) > before;
-        console.log(`FM_UNLOCK_CHOP ${JSON.stringify({ tree: `${tree.x},${tree.z}`, got, logs: held(s, LOGS.normal.id), want, dialog: !!s.sdk.getDialog()?.isOpen })}`);
-        if (got || s.sdk.getDialog()?.isOpen) { misses = 0; continue; }
+        const dlgOpen = Boolean(s.sdk.getDialog()?.isOpen) && (!hadDlg || s.tick() > sendTick);
+        console.log(`FM_UNLOCK_CHOP ${JSON.stringify({ tree: `${tree.x},${tree.z}`, got, logs: held(s, LOGS.normal.id), want, dialog: dlgOpen })}`);
+        if (got || dlgOpen) { misses = 0; continue; }
         if (++misses >= 6) throw Error(`6 chops in a row gave no log, the last at ${tree.x},${tree.z}`);
         await waitTicks(s, 1);
     }

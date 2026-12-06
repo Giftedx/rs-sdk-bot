@@ -79,14 +79,15 @@ async function cutLog(s: Session) {
         .filter(l => /^tree$/i.test(l.name) && l.distance <= 12 && (l as any).reachable !== false && l.optionsWithIndex.some(o => /chop/i.test(o.text)))
         .sort((a, b) => a.distance - b.distance);
     for (let tries = 0; tries < 8 && held(s, NORMAL_LOG) === 0; tries++) {
-        const dlg = s.sdk.getDialog();
-        if (dlg?.isOpen && !dlg.isWaiting) await s.direct({ type: 'closeModal', reason: 'SDK' });
+        if (s.sdk.getState()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
         const tree = trees()[0];
         if (!tree) throw Error('no normal tree within 12 tiles of the zoo rocks');
         const op = tree.optionsWithIndex.find(o => /chop/i.test(o.text))!.opIndex;
+        const hadDlg = Boolean(s.sdk.getDialog()?.isOpen);
+        const sendTick = s.tick();
         const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op);
         if (!sent.success) throw Error(`chop refused at ${tree.x},${tree.z}: ${sent.message}`);
-        await waitUntil(s, st => held(s, NORMAL_LOG) > 0 || !!st.dialog?.isOpen, { timeoutTicks: 40 });
+        await waitUntil(s, st => held(s, NORMAL_LOG) > 0 || (Boolean(st.dialog?.isOpen) && (!hadDlg || s.tick() > sendTick)), { timeoutTicks: 40 });
         console.log(`ZOO_IRON_LOG ${JSON.stringify({ tree: `${tree.x},${tree.z}`, logs: held(s, NORMAL_LOG) })}`);
     }
     if (held(s, NORMAL_LOG) === 0) throw Error('8 chops gave no normal log');
