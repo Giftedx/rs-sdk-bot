@@ -17,6 +17,7 @@ import { proveInProcess } from '../../packages/practice/src/prove';
 import { playerSavePath } from '../../packages/practice/src/save-library';
 import { resolveQuestScript } from '../../packages/workers/src/quest/modes';
 import type { BenchCase } from './bench-case-types';
+import { mergeModuleParts } from './dep-cache';
 
 const require = createRequire(import.meta.url);
 const lazy = <T>(id: string): T => require(id) as T;
@@ -232,7 +233,33 @@ export type CaseHashEnv = {
   env?: Readonly<Record<string, string | undefined>>;
 };
 
-export function computeCaseHashWith(c: BenchCase, ctx: CaseHashEnv): string {
+// BUN_OPTIONS for a recorded worker: the recorder preload added to any options already set. A path with a space
+// cannot pass through BUN_OPTIONS; the run is then unrecorded and dep-cache.ts uses the static closure.
+export function recorderOptions(existing: string | undefined): string {
+  const preload = resolve(root, 'scripts/measure/record-modules.ts');
+  return /\s/.test(preload) ? (existing ?? '') : [existing, `--preload ${preload}`].filter(Boolean).join(' ');
+}
+
+// The relative import closure of the case's entry scripts: the files a run of the case can load.
+export function caseClosureFiles(c: Pick<BenchCase, 'script' | 'scriptArgs'>): string[] {
+  const repoEntries: string[] = [];
+  const files = new Set<string>();
+  for (const entry of resolveCaseEntries(c)) {
+    if (repoPath(root, resolve(root, entry))) repoEntries.push(entry);
+    else for (const f of practiceScriptClosure(entry)) files.add(f);
+  }
+  if (repoEntries.length) for (const rel of releaseFiles(repoEntries, root, releaseMemo)) files.add(rel);
+  return [...files].filter(rel => existsSync(resolve(root, rel))).sort();
+}
+
+// The closure of named entry files (route-chain.ts adds the route service's code this way).
+export function entryClosureFiles(entries: readonly string[]): string[] {
+  return releaseFiles([...entries], root, releaseMemo).filter(rel => existsSync(resolve(root, rel))).sort();
+}
+
+// closure: false leaves out the case's import closure; a caller that keys on the files a run loaded
+// (route-chain.ts with dep-cache.ts) checks those itself.
+export function computeCaseHashWith(c: BenchCase, ctx: CaseHashEnv, opts: { closure?: boolean } = {}): string {
   const envSrc = ctx.env ?? process.env;
   const forwardedEnv = Object.entries(envSrc)
     .filter(([k]) => k.startsWith('Q_') || (FORWARDED_HASH_ENV_KEYS as readonly string[]).includes(k) || ctx.setKeys.includes(k))
@@ -256,23 +283,10 @@ export function computeCaseHashWith(c: BenchCase, ctx: CaseHashEnv): string {
   }));
   h.update(benchHarnessHash());
   h.update(sdkAndPatchesDigest());
-  const resolved = resolveCaseEntries(c);
-  const repoEntries: string[] = [];
-  const otherClosures: string[] = [];
-  for (const entry of resolved) {
-    const abs = resolve(root, entry);
-    if (repoPath(root, abs)) repoEntries.push(entry);
-    else otherClosures.push(...practiceScriptClosure(entry));
-  }
-  const files = new Set<string>(otherClosures);
-  if (repoEntries.length) {
-    for (const rel of releaseFiles(repoEntries, root, releaseMemo)) files.add(rel);
-  }
-  for (const rel of [...files].sort()) {
-    const abs = resolve(root, rel);
-    if (!existsSync(abs)) continue;
+  if (opts.closure === false) return h.digest('hex').slice(0, 32);
+  for (const rel of caseClosureFiles(c)) {
     h.update(rel + '\0');
-    h.update(fileBytes(abs));
+    h.update(fileBytes(resolve(root, rel)));
   }
   return h.digest('hex').slice(0, 32);
 }
@@ -351,11 +365,13 @@ export async function runBenchCase(
           caseJobFiles.push(target);
         }
         try {
-          // BENCH_MODULES_OUT (route-chain.ts) records the modules the worker loads (record-modules.ts, tools/route-impact.ts).
-          const record = process.env.BENCH_MODULES_OUT ? ['--preload', resolve(root, 'scripts/measure/record-modules.ts')] : [];
-          const proc = Bun.spawn(['bun', ...record, resolve(script), name, ...args.map(fill)], {
+          // BENCH_MODULES_OUT (route-chain.ts) records the modules the worker and every Bun process it starts load
+          // (record-modules.ts, dep-cache.ts, tools/route-impact.ts). BUN_OPTIONS reaches the child processes.
+          const modulesOut = process.env.BENCH_MODULES_OUT;
+          if (modulesOut) rmSync(`${modulesOut}.parts`, { recursive: true, force: true });
+          const proc = Bun.spawn(['bun', resolve(script), name, ...args.map(fill)], {
             cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
-            env: { ...process.env, ...(opts.ackFile ? { SIM_ACK_FILE: opts.ackFile } : {}) },
+            env: { ...process.env, ...(opts.ackFile ? { SIM_ACK_FILE: opts.ackFile } : {}), ...(modulesOut ? { BUN_OPTIONS: recorderOptions(process.env.BUN_OPTIONS) } : {}) },
           });
           opts.tracker?.worker(proc);
           const timer = setTimeout(() => { void killTree(proc.pid); }, timeoutMs);
@@ -363,6 +379,7 @@ export async function runBenchCase(
           const exitCode = await proc.exited;
           opts.tracker?.done(proc);
           clearTimeout(timer);
+          if (modulesOut) mergeModuleParts(modulesOut);
           mkdirSync(opts.outputDir, { recursive: true });
           writeFileSync(join(opts.outputDir, `${c.key.replace(/[^a-z0-9-]/gi, '_')}.log`), out + err);
           if (opts.endSave && seenMains.has(name)) {

@@ -251,7 +251,7 @@ function caseHash(c: BenchCase): string {
   if (!hash) caseHashes.set(c.key, hash = computeCaseHash(c));
   return hash;
 }
-export function computeCaseHash(c: BenchCase, envOverride?: Readonly<Record<string, string | undefined>>): string {
+export function computeCaseHash(c: BenchCase, envOverride?: Readonly<Record<string, string | undefined>>, opts: { closure?: boolean } = {}): string {
   const { PRESETS } = getPresetsMod();
   const { BENCH_JOB_FILES } = getBenchCasesMod();
   return computeCaseHashWith(c, {
@@ -262,7 +262,7 @@ export function computeCaseHash(c: BenchCase, envOverride?: Readonly<Record<stri
     presets: PRESETS,
     sharedJobFiles: BENCH_JOB_FILES,
     env: envOverride,
-  });
+  }, opts);
 }
 
 function benchPlanners() {
