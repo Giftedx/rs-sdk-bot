@@ -110,6 +110,24 @@ export function planTempleEscape(
     return { kind: 'wait' };
 }
 
+/**
+ * The guard to kill when the temple trapdoor room has no way out: the one whose removal gives planTempleEscape a
+ * floor way (best) or the ladder. A guard that fights a player with no greegree stays beside it (huntmode
+ * aa_aggressive_melee, quest_mm.hunt), so steps alone never pass. Null when there is a way out, or no single guard
+ * blocks it.
+ */
+export function templeGuardToClear<G extends GuardFootprint>(pos: { x: number; z: number }, guards: readonly G[]): G | null {
+    const now = planTempleEscape(pos, guards).kind;
+    if (now === 'floor' || now === 'ladder') return null;
+    let ladder: G | null = null;
+    for (const g of guards) {
+        const kind = planTempleEscape(pos, guards.filter(o => o !== g)).kind;
+        if (kind === 'floor') return g;
+        if (kind === 'ladder' && !ladder) ladder = g;
+    }
+    return ladder;
+}
+
 export interface PatrolGuardState {
     x: number;
     z: number;

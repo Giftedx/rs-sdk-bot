@@ -18,6 +18,7 @@ import {
     bridgeStagingWaypoints,
     canPickJailDoor,
     planTempleEscape,
+    templeGuardToClear,
 } from '../../packages/workers/src/quest/mm-helpers';
 
 const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
@@ -1350,7 +1351,41 @@ try {
         const floorOut = (): boolean => level() === 0 && !q.near(2806, 2785, 3);
         const templeGuards = () => (q.st()?.nearbyNpcs ?? [])
             .filter((n: any) => /guard/i.test(n.name ?? ''))
-            .map((n: any) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z, size: n.size ?? 2 }));
+            .map((n: any) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z, size: n.size ?? 2, npc: n }));
+        // Boxed in human form: the trapdoor guards fight a player with no greegree and stay beside it (huntmode
+        // aa_aggressive_melee, quest_mm.hunt; aa_monkey_guard.rs2 mm_religious_guard_attack), so steps alone do not
+        // pass. Kill the guard whose tiles hold the way to the floor or the ladder (130 hitpoints, respawnrate 25,
+        // quest_mm.npc), then take the way. With no single guard in the way it gives up after 20 ticks.
+        const clearTempleGuard = async (): Promise<void> => {
+            let target: any = null, clicked = -99, none = 0;
+            for (let t = 0; t < 600 && none < 20 && level() === 0 && !floorOut(); t++) {
+                await q.guard('temple clear');
+                const a = q.pos()!;
+                const guards = templeGuards();
+                const plan = planTempleEscape({ x: a.worldX, z: a.worldZ }, guards);
+                if (plan.kind === 'floor') {
+                    await q.s.direct({ type: 'walkTo', x: plan.target.x, z: plan.target.z, running: true, reason: 'SDK' });
+                    await q.waitTicks(1);
+                    continue;
+                }
+                if (plan.kind === 'ladder') {
+                    await q.opLoc(q.findLoc(l => l.x === 2805 && l.z === 2785 && /ladder/i.test(l.name)) ?? { id: 4772, x: 2805, z: 2785 }, 1);
+                    await q.waitUntil(() => level() === 1, 4);
+                    continue;
+                }
+                const g = templeGuardToClear<{ x: number; z: number; size: number; npc: any }>({ x: a.worldX, z: a.worldZ }, guards);
+                if (!g) { none++; await q.waitTicks(1); continue; }
+                none = 0;
+                if (!target || target.index !== g.npc.index || t - clicked >= 8) {
+                    if (!target || target.index !== g.npc.index) console.log(`NOTE temple boxed at ${a.worldX},${a.worldZ}: attack guard at ${g.x},${g.z}`);
+                    target = g.npc;
+                    clicked = t;
+                    await q.attackNpc(target);
+                }
+                await q.waitTicks(1);
+            }
+            console.log(`NOTE temple clear end at ${q.pos()?.worldX},${q.pos()?.worldZ} level=${level()} out=${floorOut()}`);
+        };
         for (let k = 0; k < 6 && level() === 0 && !floorOut(); k++) {
             const p0 = q.pos()!;
             console.log(`NOTE temple landing ${p0.worldX},${p0.worldZ}`);
@@ -1380,6 +1415,8 @@ try {
             // one-tile walk passes where a long one stops (practice seed 8: single steps moved the bot through tiles a
             // guard had stood on, while 560 ticks of walks to 2801,2784 never moved it).
             if (q.cnt(563) < 2) {
+                await clearTempleGuard();
+                if (level() !== 0 || floorOut()) break;
                 console.log(`NOTE temple boxed at ${p.worldX},${p.worldZ}: stepping out`);
                 const tried = new Map<string, number>();
                 for (let t = 0; t < 500 && level() === 0 && !floorOut(); t++) {
