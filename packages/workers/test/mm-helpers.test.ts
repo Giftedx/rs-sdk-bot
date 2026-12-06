@@ -8,6 +8,7 @@ import {
     jailDashBranch,
     jailPickBranch,
     planTempleEscape,
+    templeEscapePath,
     templeGuardToClear,
 } from '../src/quest/mm-helpers';
 
@@ -87,6 +88,28 @@ describe('Monkey Madness pure helpers', () => {
         const pick = templeGuardToClear({ x: 2806, z: 2784 }, corner);
         expect(pick).not.toBeNull();
         expect(planTempleEscape({ x: 2806, z: 2784 }, corner.filter(g => g !== pick)).kind).not.toBe('wait');
+    });
+
+    test('templeEscapePath walks out of the plan-stages seed 9 box along z 2788', () => {
+        // Run 47658414519 seed 9 (reproduced from 15-knight-coins.sav), t=2112: the bot at 2807,2787, four guards in
+        // the room. The greedy step swung between 2807,2787 and 2807,2786 for 500 ticks.
+        const guards = [{ x: 2805, z: 2786 }, { x: 2806, z: 2783 }, { x: 2803, z: 2784 }, { x: 2803, z: 2786 }, { x: 2800, z: 2788 }];
+        const plan = planTempleEscape({ x: 2807, z: 2787 }, guards);
+        expect(plan.kind).toBe('floor');
+        const way = templeEscapePath({ x: 2807, z: 2787 }, guards);
+        expect(way[0]).toEqual({ x: 2807, z: 2788 });
+        if (plan.kind === 'floor') expect(way[way.length - 1]).toEqual(plan.target);
+        for (const [i, s] of way.entries()) {
+            const prev = i === 0 ? { x: 2807, z: 2787 } : way[i - 1]!;
+            expect(Math.max(Math.abs(s.x - prev.x), Math.abs(s.z - prev.z))).toBe(1);
+            expect(guards.some(g => s.x >= g.x && s.x < g.x + 2 && s.z >= g.z && s.z < g.z + 2)).toBe(false);
+        }
+        // t=2137: a guard on 2802,2788 shuts the z 2788 row at the floor's edge; the way is still out or none.
+        const later = [{ x: 2805, z: 2786 }, { x: 2804, z: 2782 }, { x: 2803, z: 2784 }, { x: 2802, z: 2786 }, { x: 2802, z: 2788 }];
+        const p2 = planTempleEscape({ x: 2807, z: 2786 }, later);
+        expect(templeEscapePath({ x: 2807, z: 2786 }, later).length > 0).toBe(p2.kind === 'floor' || p2.kind === 'ladder');
+        // On the way out: no steps.
+        expect(templeEscapePath({ x: 2801, z: 2785 }, guards)).toEqual([]);
     });
 
     // SW tiles from the practice traces (extra:ironman-mm-jail seeds 7-9): the active guard leaves route stop 10

@@ -22,6 +22,7 @@ import {
     jailPickBranch,
     JAIL_FALLBACK_ITER,
     planTempleEscape,
+    templeEscapePath,
     type PatrolGuardState,
     templeGuardToClear,
 } from '../../packages/workers/src/quest/mm-helpers';
@@ -131,8 +132,8 @@ try {
     const shutDialog = () => q.converse([], () => !q.dialogOpen(), 10);
     const client: any = (q.s as any).client;
     // The melee weapon worn at the start (a strict account's, quest sweep fireMeleeWeapon): the greegree takes the weapon
-    // slot on the atoll, so the weapon goes back on before the demon.
-    const weapon0: number | undefined = q.s.sdk.getEquipment().find((i: any) => i?.slot === 3 && i.id !== 1387)?.id;
+    // slot on the atoll, so the weapon goes back on at the demon. A start on the atoll with the greegree worn has none.
+    const weapon0: number | undefined = q.s.sdk.getEquipment().find((i: any) => i?.slot === 3 && i.id !== 1387 && i.id !== ITEM.greegree)?.id;
 
     // A page that opens during a walk (a level-up, a stray NPC line) is clicked through, so the walk goes on.
     let walking = false;
@@ -1160,7 +1161,7 @@ try {
     const DUNGEON_IN = '2773,9102 2785,9103 2774,9108 2764,9120 2788,9118 2803,9098 2809,9125 2778,9129 2761,9131 2741,9135 2725,9137 2716,9134 2735,9129 2737,9124 2729,9122 2710,9119 2712,9112 2718,9110 2724,9108 2739,9104 2739,9095 2713,9094 2700,9094 2694,9105 2694,9121 2696,9127 2715,9146 2725,9146 2775,9144 2792,9141 2803,9145'
         .split(' ').map(s => { const [x, zz] = s.split(',').map(Number); return { x: x!, z: zz!, tol: 2 }; });
     const DUNGEON_OUT = [...DUNGEON_IN].reverse().slice(1).concat([{ x: 2763, z: 9104, tol: 1 }]);
-    const toDungeon = async (label: string): Promise<void> => {
+    const toDungeon = async (label: string, tries = 0): Promise<void> => {
         if (inCell()) await knockout(`${label} jail`);
         // Stage at (2791,2747) outside Dugopul's 10-tile hunt zone (mm_dugopul.rs2:1-24), then sprint directly onto
         // mm_bridge_ladder (4743 at 2803,2734) while dismissing dugopul_caught dialogs in the same tick.
@@ -1211,7 +1212,15 @@ try {
         if (z() > 2727 && z() < 6400) await q.fail(`${label}: bridge`);
         if (z() < 6400) {
             if (!greegree()) { want = PFM; await setPfm(true); }
-            await atollWalk!(`${label} to dungeon ladder`, [{ x: 2763, z: 2704, tol: 1 }]);
+            // A human here takes the ravine archers' arrows (knockout 1 in 20, mm_archer.rs2:51-53): a knockout puts the
+            // bot back in the cell (practice seed 8 at t=1770 from 2799,2721), so the crossing starts again from it.
+            await walkStop(`${label} to dungeon ladder`, [{ x: 2763, z: 2704, tol: 1 }], inCell);
+            if (inCell() && tries < 2) {
+                rejails++;
+                console.log(`NOTE ${label} ladder walk jailed at ${q.T()} try ${tries + 1}`);
+                return toDungeon(label, tries + 1);
+            }
+            if (!q.near(2763, 2704, 2)) await q.fail(`walk ${label} to dungeon ladder`);
             await locOp(`${label} dungeon down`, { x: 2763, z: 2703 }, /ladder/i, /climb/i, [], () => z() > 9000, 10);
         }
         // Protect from Melee for the whole human pass: the auto toggle came a tick late for the zombies (practice run 1:
@@ -1533,6 +1542,7 @@ try {
                 if (level() !== 0 || floorOut()) break;
                 console.log(`NOTE temple boxed at ${p.worldX},${p.worldZ}: stepping out`);
                 const tried = new Map<string, number>();
+                let stepBranch = '';
                 const templeStepKey = (u: { x: number; z: number }): number => Math.min(
                     u.x - 2802,
                     Math.max(Math.abs(u.x - 2806), Math.abs(u.z - 2785)),
@@ -1549,6 +1559,20 @@ try {
                         continue;
                     }
                     const guards = templeGuards();
+                    // The first tile of the BFS way out (templeEscapePath), one step at a time; the greedy step below
+                    // only when there is none or that step did not move the bot.
+                    const way = templeEscapePath({ x: a.worldX, z: a.worldZ }, guards);
+                    const next = way[0];
+                    if (next && (tried.get(`${next.x},${next.z}`) ?? -99) < t - 2) {
+                        if (stepBranch !== 'path') { stepBranch = 'path'; console.log(`NOTE temple steps branch=path at ${q.T()} from ${a.worldX},${a.worldZ} via ${way.map(w => `${w.x},${w.z}`).join(' ')}`); }
+                        await q.s.direct({ type: 'walkTo', x: next.x, z: next.z, running: false, reason: 'SDK' });
+                        await q.waitTicks(1);
+                        const b = q.pos()!;
+                        if (b.worldX === a.worldX && b.worldZ === a.worldZ) tried.set(`${next.x},${next.z}`, t);
+                        if (b.worldX <= 2802) await q.s.direct({ type: 'walkTo', x: 2801, z: b.worldZ, running: true, reason: 'SDK' });
+                        continue;
+                    }
+                    if (stepBranch !== 'greedy') { stepBranch = 'greedy'; console.log(`NOTE temple steps branch=greedy at ${q.T()} from ${a.worldX},${a.worldZ}`); }
                     const inGuard = (x: number, zz: number) => guards.some((g: any) => x >= g.x && x < g.x + (g.size ?? 2) && zz >= g.z && zz < g.z + (g.size ?? 2));
                     const steps = [[-1, 0], [-1, -1], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 1], [1, 0]]
                         .map(([dx, dz]) => ({ x: a.worldX + dx!, z: a.worldZ + dz! }))
@@ -1923,9 +1947,9 @@ try {
         await cutscene(inCut4, [18, 7]);
         // mm_garkor.rs2:25-47: 13 'R' -> %mm_garkor = ^garkor_joined_10th_squad + inv_add(sigil); skip L41-47 objbox/chatter.
         await talk1('garkor sigil', /^garkor$/i, [], () => q.has(ITEM.sigil), 60, { x: 2805, z: 2762 });
-        // Re-equip staff of fire (OpHeld2 clears Garkor's objbox; amulet 1727 waits until battle arrival so mm_sigil stays worn).
-        await wear('staff', 1387);
-        if (weapon0 !== undefined && q.has(weapon0)) await wear('weapon', weapon0);
+        // The greegree stays worn until the sigil takes the bot to the battle zone: a staff or weapon in the weapon slot
+        // ends the transform (equip.rs2:100-101), and the elder guards beside Garkor punch a human into the jail
+        // (mm_elder_guard.rs2:59-74, mm_jail.rs2:45-48). The battle block wields them on arrival.
         await ms(120);
     }
 
@@ -2041,17 +2065,33 @@ try {
     if (FROM < 140) {
         // Equip mm_sigil (4035, wearpos=front) and keep it worn until arrival: equip.rs2:111-112 clears
         // teleport_mm_sigil if unequipped before mm_demon.rs2:17 fires.
+        // An open page (Garkor's objbox) stops the sigil's normal timer (Player.ts processTimers, canAccess).
+        if (q.dialogOpen()) await shutDialog();
         await q.step('wear sigil', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.sigil)!, optionIndex: 2, reason: 'SDK' }), () => inBattle(), 40, 2);
         q.milestone('battle');
         const demon = () => q.npc(/^jungle demon$/i);
+        // The staff, then the start weapon, go into the weapon slot here and not at Garkor (the greegree kept the bot
+        // a monkey beside the elder guards). OpHeld is refused while delayed (OpHeldHandler.ts), so each op repeats,
+        // one every 2 ticks, until the item leaves the pack; the amulet goes on after them.
+        const wield = [1387, weapon0].filter((id): id is number => id !== undefined && q.has(id));
+        console.log(`NOTE battle wield ${wield.join(',') || 'none'} at ${q.T()}`);
+        let lastWield = -9;
+        const wieldNext = (): boolean => {
+            while (wield.length && !q.has(wield[0]!)) wield.shift();
+            const id = wield.length ? wield[0]! : (q.has(1727) ? 1727 : undefined);
+            if (id === undefined) return true;
+            if (q.T() - lastWield >= 2) { lastWield = q.T(); void q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 2, reason: 'SDK' }); }
+            return false;
+        };
         // Garkor's "Ready yourself" page comes first (garkor_final_battle, :146-152); the demon queue runs after it.
         // Toggle Protect from Magic and swap amulet of magic (1727, +10 magic attack) in parallel once p_delay(15) clears.
         await q.converse([], () => {
             if (!pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
-            if (q.has(1727)) void q.s.direct({ type: 'useInventoryItem', slot: q.slot(1727)!, optionIndex: 2, reason: 'SDK' });
-            return !!demon() && pmOn() && !q.has(1727);
+            const worn = wieldNext();
+            return !!demon() && pmOn() && worn;
         }, 80);
         if (!demon()) await q.fail('no jungle demon');
+        for (const id of wield) if (q.has(id)) await wear(id === 1387 ? 'staff' : 'weapon', id);
         if (q.has(1727)) await wear('amulet of magic', 1727);
         await q.step('protect from magic', () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }), pmOn, 3, 3);
         const lastMsg = (re: RegExp): number => Math.max(-1, ...(q.st()?.gameMessages ?? []).filter((m: any) => m.type === 0 && re.test(m.text)).map((m: any) => m.observationId ?? m.tick));

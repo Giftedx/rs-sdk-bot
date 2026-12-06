@@ -58,9 +58,26 @@ export function planTempleEscape(
     pos: { x: number; z: number },
     guards: readonly GuardFootprint[],
 ): TempleEscapePlan {
-    if (isCorridor(pos.x, pos.z)) return { kind: 'floor', target: CORRIDOR_TOP };
+    return templeEscapeSearch(pos, guards).plan;
+}
+
+/**
+ * The tiles from `pos` to planTempleEscape's way out (the floor target, the ladder's tile 2806,2785 or the east
+ * corridor's top), first step first; empty on the way out or when there is none. A bot steps it one tile at a time: a
+ * long walk from a tile among the guards does not move it, and a greedy step toward the nearest exit swung between
+ * 2807,2787 and 2807,2786 for 500 ticks with a way out along z 2788 (plan-stages run 47658414519 seed 9).
+ */
+export function templeEscapePath(pos: { x: number; z: number }, guards: readonly GuardFootprint[]): { x: number; z: number }[] {
+    return templeEscapeSearch(pos, guards).path;
+}
+
+function templeEscapeSearch(
+    pos: { x: number; z: number },
+    guards: readonly GuardFootprint[],
+): { plan: TempleEscapePlan; path: { x: number; z: number }[] } {
+    if (isCorridor(pos.x, pos.z)) return { plan: { kind: 'floor', target: CORRIDOR_TOP }, path: [] };
     if (pos.x < TEMPLE_MIN_X || pos.x > TEMPLE_MAX_X || pos.z < TEMPLE_MIN_Z || pos.z > TEMPLE_MAX_Z) {
-        return { kind: 'floor', target: { x: 2801, z: Math.max(TEMPLE_MIN_Z, Math.min(TEMPLE_MAX_Z, pos.z)) } };
+        return { plan: { kind: 'floor', target: { x: 2801, z: Math.max(TEMPLE_MIN_Z, Math.min(TEMPLE_MAX_Z, pos.z)) } }, path: [] };
     }
     const blocked = (x: number, z: number): boolean => {
         if (isCorridor(x, z)) return guards.some(g => x >= g.x && x < g.x + (g.size ?? 2) && z >= g.z && z < g.z + (g.size ?? 2));
@@ -75,8 +92,10 @@ export function planTempleEscape(
         return false;
     };
 
-    const key = (x: number, z: number): number => (x - TEMPLE_MIN_X) * 16 + (z - TEMPLE_MIN_Z);
+    // Corridor tiles (x 2808) key past the room's 7 columns.
+    const key = (x: number, z: number): number => (x - TEMPLE_MIN_X) * 16 + (z - TEMPLE_MIN_Z + 4);
     const seen = new Set<number>([key(pos.x, pos.z)]);
+    const parent = new Map<number, { x: number; z: number }>();
     const queue: { x: number; z: number }[] = [{ x: pos.x, z: pos.z }];
     const dirs: readonly [number, number][] = [
         [-1, 0], [1, 0], [0, -1], [0, 1],
@@ -107,17 +126,26 @@ export function planTempleEscape(
             const k = key(nx, nz);
             if (seen.has(k)) continue;
             seen.add(k);
+            parent.set(k, cur);
             queue.push({ x: nx, z: nz });
         }
     }
 
-    if (floorTarget) return { kind: 'floor', target: { x: floorTarget.x, z: floorTarget.z } };
-    if (ladderReached) return { kind: 'ladder' };
-    if (corridorReached) return { kind: 'floor', target: CORRIDOR_TOP };
-    if (Math.max(Math.abs(pos.x - TRAPDOOR_TILE.x), Math.abs(pos.z - TRAPDOOR_TILE.z)) <= 1) {
-        return { kind: 'trapdoor' };
+    const pathTo = (t: { x: number; z: number }): { x: number; z: number }[] => {
+        const path: { x: number; z: number }[] = [];
+        for (let c = t; c.x !== pos.x || c.z !== pos.z; c = parent.get(key(c.x, c.z))!) path.unshift({ x: c.x, z: c.z });
+        return path;
+    };
+    if (floorTarget) {
+        const target = { x: floorTarget.x, z: floorTarget.z };
+        return { plan: { kind: 'floor', target }, path: pathTo(target) };
     }
-    return { kind: 'wait' };
+    if (ladderReached) return { plan: { kind: 'ladder' }, path: pathTo(LADDER_APPROACH) };
+    if (corridorReached) return { plan: { kind: 'floor', target: CORRIDOR_TOP }, path: pathTo(CORRIDOR_TOP) };
+    if (Math.max(Math.abs(pos.x - TRAPDOOR_TILE.x), Math.abs(pos.z - TRAPDOOR_TILE.z)) <= 1) {
+        return { plan: { kind: 'trapdoor' }, path: [] };
+    }
+    return { plan: { kind: 'wait' }, path: [] };
 }
 
 /**
