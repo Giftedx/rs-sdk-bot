@@ -4260,23 +4260,22 @@ function parseVillageOrder(cfg: NormalizedGatherConfig): VillageOrder {
 export const KARAMBWANJI_LAKE = { x: 2801, z: 3009, level: 0 } as const;
 export const KARAMBWAN_POINT = { x: 2901, z: 3113, level: 0 } as const;
 export const SHILO_FISH_BANK = { x: 2852, z: 2955, level: 0 } as const;
-export const SHILO_RIVER_SPOT = { x: 2855, z: 2972, level: 0 } as const;
+export const SHILO_RIVER_SPOT = { x: 2848, z: 2970, level: 0 } as const;
 export const SHILO_ROD_SHOP = { x: 2870, z: 2972, level: 0 } as const;
 export const SHILO_SOUTH_ANCHORS = [
-    { x: 2855, z: 2972, level: 0 },
-    { x: 2841, z: 2970, level: 0 },
-    { x: 2862, z: 2971, level: 0 },
-    { x: 2835, z: 2972, level: 0 },
-    { x: 2823, z: 2968, level: 0 },
+    { x: 2826, z: 2969, level: 0 },
+    { x: 2855, z: 2977, level: 0 },
+    { x: 2838, z: 2974, level: 0 },
 ] as const;
 export const DRAYNOR_FISH_BANK = { x: 3092, z: 3243, level: 0 } as const;
 
 const SHILO_AXE_IDS = [1359, 1357, 1355, 1353, 1351] as const;
 
-/** Pick a Shilo fly/bait fishing spot, preferring south-bank spots (z <= 2973) to avoid bridge walks. */
-export function pickShiloFishSpot(s: BotWorldState, method: FishMethod, radius = 15): NearbyNpc | undefined {
+/** Pick a Shilo fly/bait fishing spot, preferring south-bank spots (z <= 2973), then west-north (z <= 2974), then north-bank. */
+export function pickShiloFishSpot(s: BotWorldState, method: FishMethod, radius = 40): NearbyNpc | undefined {
     const p = FISH_PROFILES[method];
     const ids = fishSpotIds(method);
+    const tier = (z: number) => (z <= 2973 ? 0 : z <= 2974 ? 1 : 2);
     return s.nearbyNpcs
         .filter(
             n =>
@@ -4285,7 +4284,7 @@ export function pickShiloFishSpot(s: BotWorldState, method: FishMethod, radius =
                 n.distance <= radius &&
                 n.optionsWithIndex.some(o => o.opIndex === p.op && o.text.toLowerCase() === p.label.toLowerCase()),
         )
-        .sort((a, b) => (a.z <= 2973 ? 0 : 1) - (b.z <= 2973 ? 0 : 1) || a.distance - b.distance)[0];
+        .sort((a, b) => tier(a.z) - tier(b.z) || a.distance - b.distance)[0];
 }
 
 /** Conservative feather requirement for Shilo fly fishing to `untilLevel` (worst-case 1,250 XP/trout) or `amount`. */
@@ -4297,13 +4296,13 @@ export function shiloNeededFeathers(fishingXp: number, untilLevel?: number, amou
     return Math.max(1, amount);
 }
 
-/** Walk south-bank Shilo river anchors when no compatible spot is within 15 tiles. */
+/** Walk Shilo river bank anchors (west-south first, then north bank only if south spots are absent). */
 export async function searchShiloFishing(s: Session, method: FishMethod, pass: number, stop: () => boolean): Promise<boolean> {
     if (pass >= SHILO_SOUTH_ANCHORS.length || stop()) return false;
     const st = s.sdk.getState();
-    if (st && pickShiloFishSpot(st, method, 15)) return true;
+    if (st && pickShiloFishSpot(st, method, 40)) return true;
     const target = SHILO_SOUTH_ANCHORS[pass]!;
-    const res = await walkPath(await sessionWalker(s), [{ x: target.x, z: target.z, tol: 1 }], { maxTicks: 25, stop });
+    const res = await walkPath(await sessionWalker(s), [{ x: target.x, z: target.z, tol: 1 }], { maxTicks: 80, stop });
     return res.ok && !stop();
 }
 
@@ -4374,6 +4373,8 @@ export async function runShiloFlyFishing(
     const COINS_ID = 995;
 
     const inShilo = (p = pos()) => !!p && p.level === 0 && p.worldX >= 2800 && p.worldX <= 2885 && p.worldZ >= 2940 && p.worldZ <= 3005;
+    let cachedWalker: ReturnType<typeof sessionWalker> | undefined;
+    const getWalker = () => (cachedWalker ??= sessionWalker(s));
     const travel = async (to: { x: number; z: number; level: number }, label: string) => {
         if (over()) throw Error(`shilo ${method} stopped before travel to ${label}`);
         const p = pos();
@@ -4383,8 +4384,11 @@ export async function runShiloFlyFishing(
             if (!res.ok) throw Error(`shilo ${method} walk to ${label} failed: ${res.detail ?? res.reason ?? 'unreachable'}`);
             return;
         }
-        if (p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= 25) {
-            const res = await walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol: 1 }], { stop: over });
+        if (p && p.level === to.level && inShilo(p) && inShilo({ worldX: to.x, worldZ: to.z, level: to.level } as any)) {
+            const res = await walkPath(await getWalker(), [{ x: to.x, z: to.z, tol: 1 }], { maxTicks: 85, stop: over });
+            if (res.ok) return;
+        } else if (p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= 25) {
+            const res = await walkPath(await getWalker(), [{ x: to.x, z: to.z, tol: 1 }], { stop: over });
             if (res.ok) return;
         }
         const world = await getWorld();
@@ -4653,10 +4657,33 @@ export async function runShiloFlyFishing(
         if (held(profile.tool) < 1) throw Error(`next acquisition: tool ${profile.tool} required`);
         if (held(profile.bait) < 1) throw Error(`next acquisition: bait ${profile.bait} required`);
 
+        const baseDriver = createFishingDriver(s, over);
         const shiloDriver: FishDriver = {
-            ...createFishingDriver(s, over),
-            pickSpot: pickShiloFishSpot,
+            ...baseDriver,
+            pickSpot: (st, m) => pickShiloFishSpot(st, m, 40),
             search: (pass, guard) => searchShiloFishing(s, method, pass, () => over() || guard()),
+            stand: async (spot: NearbyNpc) => {
+                const p = s.sdk.getState()?.player;
+                if (!p) return false;
+                if (Math.abs(p.worldX - spot.x) + Math.abs(p.worldZ - spot.z) === 1) return true;
+                const adj = pickFishingApproachTile(s, spot);
+                if (adj && adj.steps <= 15 && typeof s.direct === 'function') {
+                    return baseDriver.stand!(spot);
+                }
+                const walker = await getWalker();
+                const from = { x: p.worldX, z: p.worldZ };
+                const ortho = [
+                    { x: spot.x + 1, z: spot.z },
+                    { x: spot.x - 1, z: spot.z },
+                    { x: spot.x, z: spot.z + 1 },
+                    { x: spot.x, z: spot.z - 1 },
+                ]
+                    .map(t => ({ ...t, path: walker.plan(0, from, t) }))
+                    .filter(t => t.path.length > 0 && t.path[t.path.length - 1]!.x === t.x && t.path[t.path.length - 1]!.z === t.z)
+                    .sort((a, b) => a.path.length - b.path.length)[0];
+                if (!ortho) return false;
+                return (await walkPath(walker, [{ x: ortho.x, z: ortho.z, tol: 0 }], { maxTicks: 85, stop: over })).ok;
+            },
         };
 
         while (!over() && banked < target && !(untilLevel !== undefined && fishingLevel() >= untilLevel)) {
@@ -4701,7 +4728,11 @@ export async function runShiloFlyFishing(
                 if (held(profile.bait) < 1) throw Error(`shilo ${method}: feather restock unobserved`);
             }
 
-            await travel(SHILO_RIVER_SPOT, 'shilo river');
+            const curSt = s.sdk.getState();
+            const curSpot = curSt ? pickShiloFishSpot(curSt, method, 40) : undefined;
+            if (!curSpot || curSpot.z > 2973) {
+                await travel(SHILO_RIVER_SPOT, 'shilo river');
+            }
             const tripAmount = untilLevel !== undefined ? freeSpace() : Math.min(target - banked, freeSpace());
             if (tripAmount < 1) continue;
             const remainingTicks = Math.max(1, cap - used());
