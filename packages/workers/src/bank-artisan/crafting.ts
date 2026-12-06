@@ -2916,10 +2916,8 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                             .sort((a, b) => a.distance - b.distance)[0];
                     let ground = spot();
                     if (!ground) {
-                        if (held(401) + held(1781) >= Math.max(1, wantBatch - skipTiles.size)) break;
-                        await wait(() => Boolean(spot()), held(401) + held(1781) > 0 ? 15 : 115);
+                        await wait(() => Boolean(spot()), 115);
                         ground = spot();
-                        if (!ground && held(401) + held(1781) > 0) break;
                     }
                     if (!ground) throw Error('entrana seaweed ground spawn timeout');
                     const beforeWeed = held(401);

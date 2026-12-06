@@ -877,6 +877,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 52, Agility: 50, Hitpoints: 50 } },
       pass: s => ok(s) && /SPIN_BANK .*"ok":true/.test(s),
     }),
+    skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['40000', 'PICK_FLAX=1', 'TARGET_LEVEL=99', 'RAW_RESERVE=0', 'DEPOSIT_CLUTTER=1'], {
+      key: 'extra:craft-flax-seers-99', timeoutMs: 600_000,
+      output: /xpGain=(\d+)/,
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 52, Agility: 50, Hitpoints: 50 } },
+      pass: s => ok(s) && /SPIN_BANK .*"ok":true/.test(s),
+    }),
     skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=40000'], {
       key: 'extra:craft-entrana-glass-99', timeoutMs: 900_000,
       output: /"xpPerTick":([\d.]+)/,
