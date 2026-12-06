@@ -311,6 +311,18 @@ try {
     const knifeFrom = pos();
     if (site.bank && knifeFrom && cheb(KNIFE_AT, knifeFrom) < cheb(site.bank, knifeFrom)) await takeKnife();
 
+    // WC_BANK_LOGS carries a full pack of logs, so items an earlier task left in the pack go to the site bank first: a
+    // pack with 23 such items carried 5 willows a trip, 117 trips in place of about 23 (route run 47659957184 seed 8,
+    // 21-wc-3t-draynor: bankTicks 1,456, approachTicks 1,077). The tools, the normal logs and the bones a bury needs stay.
+    const KIT = (i: { id: number; name: string }) => /(^|\s)axe$|pickaxe$|^knife$|^tinderbox$|^logs$/i.test(i.name) || (BURY && (PRAYER_TARGET <= 0 || plvl() < PRAYER_TARGET) && BONE_IDS.includes(i.id));
+    const clutter = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => !KIT(i)).length;
+    const bankClutter = async () => {
+        const n0 = clutter();
+        await depositPack(s, KIT);
+        await waitUntil(s, () => clutter() === 0, { timeoutTicks: 4 });
+        console.log(`WC_PACK_BANKED ${JSON.stringify({ items: n0, left: clutter(), pack: (s.sdk.getInventory() ?? []).length })}`);
+    };
+
     // ---- Step 0: at a site with a bank, withdraw a missing knife and best owned axe in one fast bank trip.
     if (site.bank &&(slotOf(/^knife$/i) === undefined || tier(axeHeld()) < tier('rune'))) {
         const p = pos();
@@ -322,6 +334,9 @@ try {
             stop: () => died || left() <= 0,
         });
         if (opened) {
+            // The same visit banks the clutter, so a full pack takes the axe (route run 47662914547 seed 9: 28 items
+            // after the knight thieving, "no axe" with a Bronze axe in the bank) and Step 3b needs no bank stop of its own.
+            if ((BANK_LOGS > 0 && clutter() >= JUNK_MIN) || 28 - (s.sdk.getInventory() ?? []).length < 2) await bankClutter();
             const items = () => (st()?.bank?.items ?? []) as any[];
             const reqs: { id: number; amount: number; item: any }[] = [];
             const knife = slotOf(/^knife$/i) === undefined ? items().find(i => /^knife$/i.test(i.name) && i.count > 0) : undefined;
@@ -447,22 +462,13 @@ try {
         }
     }
 
-    // ---- Step 3b: WC_BANK_LOGS carries a full pack of logs, so items an earlier task left in the pack go to the site
-    // bank first: a pack with 23 such items carried 5 willows a trip, 117 trips in place of about 23 (route run
-    // 47659957184 seed 8, 21-wc-3t-draynor: bankTicks 1,456, approachTicks 1,077). The tools, the normal logs and the
-    // bones a bury needs stay.
-    const KIT = (i: { id: number; name: string }) => /(^|\s)axe$|pickaxe$|^knife$|^tinderbox$|^logs$/i.test(i.name) || (BURY && (PRAYER_TARGET <= 0 || plvl() < PRAYER_TARGET) && BONE_IDS.includes(i.id));
-    const clutter = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => !KIT(i)).length;
+    // ---- Step 3b: the Step 0 bank visit usually banks these items; this stop covers a run that skipped Step 0.
     if (BANK_LOGS > 0 && site.bank && clutter() >= JUNK_MIN) {
         const p = pos();
         if (!p || cheb(site.bank, p) > 14) await walk(site.bank.x, site.bank.z, 3);
         const opened = await openBankBoothDirect(s, { bankTile: site.bank, maxDist: 14, timeoutTicks: 18, stop: () => died || left() <= 0 });
-        const n0 = clutter();
-        if (opened) {
-            await depositPack(s, KIT);
-            await waitUntil(s, () => clutter() === 0, { timeoutTicks: 4 });
-        } else lastFail = 'openBank failed';
-        console.log(`WC_PACK_BANKED ${JSON.stringify({ items: n0, left: clutter(), pack: (s.sdk.getInventory() ?? []).length })}`);
+        if (opened) await bankClutter();
+        else lastFail = 'openBank failed';
     }
 
     const combat = pos()?.combatLevel ?? 0;

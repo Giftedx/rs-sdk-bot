@@ -147,6 +147,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, ...Array.from({ length: 20 }, () => ({ id: 1925, count: 1 }))] },
       pass: s => ok(s) && /WC_PACK_BANKED \{"items":20,"left":0,/.test(s) && /LOG_BANK_RESULT banked=(?:2[5-9]|[3-9]\d) target=\d+ trips=1 /.test(s),
     }),
+    // A full pack with the only axe in the bank (route run 47662914547 seed 9 after the knight thieving): the Step 0
+    // bank visit banks the 27 buckets, then takes the axe.
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_BURY=0', 'WC_BANK_LOGS=25', 'CAP=1500'], {
+      key: 'extra:wc-full-pack-axe-banked', timeoutMs: 600_000, output: /^RESULT ok .*? ticks=(\d+)/m,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 30 },
+        inventory: [{ id: 946, count: 1 }, ...Array.from({ length: 27 }, () => ({ id: 1925, count: 1 }))], bank: [{ id: 1351, count: 1 }] },
+      pass: s => ok(s) && /WC_PACK_BANKED \{"items":27,"left":0,/.test(s) && /WC_TOOLS_FROM_BANK \{"axe":"bronze"/.test(s) && /LOG_BANK_RESULT banked=(?:2[5-9]|[3-9]\d) target=\d+ trips=1 /.test(s),
+    }),
     // The strict Ironman row (wc-3t-draynor): from Lumbridge with the starter bronze axe and 250 coins, no bones. The
     // worker takes the knife spawn, buys the steel axe at Bob's and cuts willows at Draynor to 99.
     // Attack 60 and Hitpoints 30 stand for the Fight Arena reward the row needs for its coins: at Hitpoints 10 the Draynor
