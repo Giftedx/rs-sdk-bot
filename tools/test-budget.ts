@@ -79,7 +79,7 @@ if (import.meta.main) {
   const dir = argv.find((a, i) => !a.startsWith('--') && argv[i - 1] !== '--os');
   if (!dir) throw new Error('usage: bun tools/test-budget.ts <junit dir> [--os linux|windows]');
   const times = readTimes(dir);
-  if (!Object.keys(times).length) { console.log(`test-budget: no test times under ${dir}`); process.exit(0); }
+  if (!Object.keys(times).length) { console.log(`test-budget: no test times under ${dir}: the check would pass with nothing checked`); process.exit(1); }
   const over = overBudget(times, os, readBudget());
   console.log(formatOver(over, os));
   process.exit(over.length ? 1 : 0);

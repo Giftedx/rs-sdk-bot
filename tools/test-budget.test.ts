@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { DEFAULT_S, formatOver, lowerCaps, overBudget, readBudget, type Budget } from './test-budget';
 
 const root = resolve(import.meta.dir, '..');
@@ -42,10 +42,23 @@ test('ci.yml checks the test budget after the tests on every Linux and Windows t
   const yml = readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8');
   const job = (name: string) => new RegExp(`\\n  ${name}:[\\s\\S]*?(?=\\n  \\w[\\w-]*:)`).exec(yml)?.[0] ?? '';
   const linux = job('linux'), windows = job('windows');
-  const lTests = linux.indexOf('bun tools/test-shards.ts --part'), lBudget = linux.indexOf('bun tools/test-budget.ts .practice/test-times/junit');
+  const lTests = linux.indexOf('bun tools/test-shards.ts --part'), lBudget = linux.indexOf('bun tools/test-budget.ts .practice/test-times');
   expect(lTests).toBeGreaterThan(0);
   expect(lBudget).toBeGreaterThan(lTests);
-  const wGate = windows.indexOf('bun tools/ci-gate.ts --full'), wBudget = windows.indexOf('bun tools/test-budget.ts .practice/test-times/junit');
+  const wGate = windows.indexOf('bun tools/ci-gate.ts --full'), wBudget = windows.indexOf('bun tools/test-budget.ts .practice/test-times');
   expect(wGate).toBeGreaterThan(0);
   expect(wBudget).toBeGreaterThan(wGate);
+  // test-shards.ts writes <TEST_SHARDS_JUNIT>-<pid>-<n>.xml: the budget reads the folder of that prefix.
+  for (const section of [linux, windows]) {
+    const prefix = /TEST_SHARDS_JUNIT: (\S+)/.exec(section)?.[1];
+    expect(prefix && dirname(prefix)).toBe('.practice/test-times');
+  }
+  // The Windows --checks part runs no test, so it has no times to check.
+  expect(windows).toMatch(/- name: Test time budget\s+if: \$\{\{ !cancelled\(\) && contains\(matrix\.gate, '--part'\) \}\}/);
+});
+
+test('test-budget.ts fails when the folder holds no test times, so a wrong path cannot pass', () => {
+  const r = Bun.spawnSync([process.execPath, resolve(import.meta.dir, 'test-budget.ts'), resolve(root, 'tools')], { cwd: root, windowsHide: true });
+  expect(r.exitCode).toBe(1);
+  expect(r.stdout.toString()).toContain('no test times under');
 });
