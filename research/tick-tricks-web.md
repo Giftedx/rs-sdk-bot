@@ -181,6 +181,7 @@ Fastest Crafting here: battlestaves or gems at 5 per tick. Supply is the limit. 
 | Line-up: the player is pushed west, then east, south, north | `firemaking.rs2:145-174`; the same order is on the OSRS wiki page | code |
 | Knife-on-log before the first light | sets `%action_delay = T+2`, so the first roll comes 1 tick sooner. Saves 1 tick per line, not per log | code (small) |
 | Tick tricks below 4 ticks | the success branch always sets +4 | **no** |
+| Firemaking 30 from nothing: 8 normal logs (1,000 XP each at 25x, 7,345 XP for 30), chopped at the two normal trees west of the Draynor bank. Each early log is a Woodcutting level, and the level-up dialog stops the chop | `scripts/route/fm-unlock.ts:27, 53-80`: the chop loop closes the dialog in the tick it opens and clicks the tree again | code; route proof on PR #1895 |
 
 ## 7. Herblore
 
@@ -285,6 +286,7 @@ than 2004. UNVERIFIED (not searched in content).
 | Relog clears the stun | `research/tricks-plan.md` (+17% thieving in practice) | measured. Authorized; verify current behaviour |
 | **Wait offline**: boards count only logged-in playtime. The main account logs in only when a helper is ready to trade, and logs out while rocks respawn or helpers gather | 1 playtime tick per relog (`research/tricks-plan.md`). Runite respawn is 1,800-2,400 ticks (section 1.4) | measured cost; plan. This is normal logout use, not a bug. Get the owner's OK |
 | Ferment wine at login | `research/bug-report-wine-login.md` | measured locally; not used |
+| Offline wait in the live runner: a worker ends with `wait_offline=<ticks>`, and the runner waits logged out, then runs the step again (at most 5 reruns, at most 3,000 ticks a wait) | `packages/core/src/wait-offline.ts:9-25`; runner `scripts/ironman-live-run/plan-row-live.ts:189`. Only the shop stock wait asks for it (`packages/workers/src/market/shop-buy.ts:142`); no gather or kill worker asks for a respawn wait. The largest respawn idles in strict run 47522800480 (seed 7) are 158 ticks at the Doric's quest rocks (2987,3239) and 99 ticks for a ground item at 3195,3515 (waterfall) | code. **Gap:** a rerun starts the worker again from its first step; that cost is not measured, so respawn waits under it stay in game |
 
 ## 15. Quest Points board
 
