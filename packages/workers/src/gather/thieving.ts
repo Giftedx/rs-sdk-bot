@@ -2774,6 +2774,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const refill = async () => {
         pickpocketActive = false;
         bankTrips++;
+        // Count the picks so far, then move the pack baseline past the trip: a withdrawal is not a pick.
+        coinTargetReached();
         await walk(BANK_SPOT, 2);
         const b0 = s.tick();
         try {
@@ -2873,6 +2875,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             else await s.bot.closeBank();
         } finally {
             bankTicks += s.tick() - b0;
+            lastPackCoins = packCoins();
         }
     };
 

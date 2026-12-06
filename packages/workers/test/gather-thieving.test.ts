@@ -2620,28 +2620,34 @@ test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnight
     expect(() => parseGoldfarmTargetLevel(normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TARGET_LEVEL: '100' } }))).toThrow('1..99');
     expect(() => parseGoldfarmTargetLevel(normalizeGatherConfig({ skill: 'thieving', method: 'knights', target: { level: 0 } }))).toThrow('1..99');
 
-    function makeKnightSession(initialLevel: number) {
+    // opts.bankCoins starts the bank with coins the run can withdraw; opts.noted adds a noted lobster, which sends the run
+    // to the bank first.
+    function makeKnightSession(initialLevel: number, opts: { bankCoins?: number; noted?: boolean } = {}) {
         let tick = 0;
         let thievingLevel = initialLevel;
         let xp = 200_000;
         let bankOpen = false;
-        let bankCoins = 0;
+        let bankCoins = opts.bankCoins ?? 0;
+        const canWithdraw = bankCoins > 0;
         let bankGen = 1;
         const player = { worldX: 2653, worldZ: 3302, level: 0, lifeId: 1, respawnCount: 0, isDead: false, animId: -1, spotanimId: -1, combat: { inCombat: false } };
         const inv: any[] = [{ id: 379, name: 'Lobster', count: 5, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
+        if (opts.noted) inv.push({ id: 380, name: 'Lobster', count: 10, slot: 1, optionsWithIndex: [] });
         const listeners = new Set<() => void>();
         const timer = setInterval(() => {
             tick++;
             for (const f of [...listeners]) f();
         }, 1);
         const depositCoins = () => {
+            const noted = inv.findIndex(i => i.id === 380);
+            if (noted >= 0) inv.splice(noted, 1);
             const idx = inv.findIndex(i => i.id === 995);
             if (idx >= 0) {
                 bankCoins += inv[idx].count;
                 inv.splice(idx, 1);
-                inv.forEach((it, i) => { it.slot = i; });
                 bankGen++;
             }
+            inv.forEach((it, i) => { it.slot = i; });
         };
         const bankItems = () => (bankCoins > 0 ? [{ id: 995, name: 'Coins', count: bankCoins, slot: 0 }] : []);
         const s: any = {
@@ -2662,6 +2668,13 @@ test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnight
                     thievingLevel = 99;
                 } else if (a?.type === 'bankDeposit') {
                     depositCoins();
+                } else if (a?.type === 'bankWithdraw' && canWithdraw) {
+                    const n = Number(a.amount) < 0 ? bankCoins : Math.min(Number(a.amount), bankCoins);
+                    bankCoins -= n;
+                    const coinRow = inv.find(i => i.id === 995);
+                    if (coinRow) coinRow.count += n;
+                    else inv.push({ id: 995, name: 'Coins', count: n, slot: inv.length, optionsWithIndex: [] });
+                    bankGen++;
                 } else if (a?.type === 'interactLoc') {
                     bankOpen = true;
                     bankGen++;
@@ -2696,7 +2709,7 @@ test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnight
                         ? { level: thievingLevel, baseLevel: thievingLevel, experience: xp }
                         : { level: 99, baseLevel: 99, experience: 13_034_431 },
                 getSkillXp: () => xp,
-                findBankItem: () => undefined,
+                findBankItem: (re: RegExp) => (canWithdraw && bankCoins > 0 && re.test('Coins') ? { id: 995, name: 'Coins', count: bankCoins, slot: 0 } : undefined),
                 findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
                 sendWalk: async (x: number, z: number) => {
                     player.worldX = x;
@@ -2759,6 +2772,22 @@ test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnight
         expect(kMid.getTicks()).toBeLessThan(30);
     } finally {
         kMid.stop();
+    }
+
+    // 2b. TARGET_COINS counts picked coins only: the first refill withdraws 300 banked coins, which must not end a
+    // 100-coin target before two 50-coin picks.
+    const kCoins = makeKnightSession(98, { bankCoins: 300, noted: true });
+    try {
+        const out = await runGoldfarmKnights(
+            kCoins.s,
+            normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TICKS: '9000', TARGET_COINS: '100' } }),
+            () => false,
+        );
+        expect(out.ok).toBe(true);
+        expect(out.detail).toContain('picks=2 ');
+        expect(out.detail).toContain('packCoins=400 ');
+    } finally {
+        kCoins.stop();
     }
 
     // 3. runGoldfarmStableSession stops cleanly when cfg.target.level is reached instead of exhausting TICKS.
