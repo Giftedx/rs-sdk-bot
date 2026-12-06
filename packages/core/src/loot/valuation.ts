@@ -1,5 +1,4 @@
-import { MAIN_ACCOUNT } from '../haggisgate';
-import { isActiveSpecialist } from '../specialist-launch';
+import { isActiveSpecialist, MAIN_ACCOUNT } from '../specialist-boards';
 
 export type Ground = { id: number; name?: string; count: number; x: number; z: number; distance: number; reachable?: boolean };
 export type Held = { slot: number; id: number; name?: string; count: number };

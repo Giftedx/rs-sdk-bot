@@ -3,12 +3,14 @@ import { join, resolve } from 'node:path';
 import {assertSpecialistLogin} from './specialist-launch';
 import {gateProblem,launchContext,readBound,fresh} from './launch-evidence';
 
+import { MAIN_ACCOUNT } from './specialist-boards';
+
 // Haggis is the main account: every second it is logged in counts on the one playtime clock all 24 boards share
 // It needs explicit, unexpired, source-bound authorization plus HAGGIS_RUN=1. Every login path checks this.
 const root=resolve(import.meta.dir,'../../..');
 export const GATE_FILE = join(root, '.practice', 'haggis-go.json');
-const MAIN = 'haggis';
-export const MAIN_ACCOUNT = MAIN;
+const MAIN = MAIN_ACCOUNT;
+export { MAIN_ACCOUNT };
 
 export function assertLoginAllowed(name: string, now = Date.now(), env = process.env, server?: string): string | undefined {
     if (name.toLowerCase() !== MAIN) return assertSpecialistLogin(root,name,now,env,server);
