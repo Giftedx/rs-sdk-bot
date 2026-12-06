@@ -19,6 +19,8 @@ export type LiveRun = { name: string; files: readonly string[]; unknown?: true; 
 // file they can check (qualificationSource).
 // `bunfigPreloadOnly`: the incoming bunfig.toml changes only its `preload` lines, and each preload file that it adds is in the
 // target (see bunfigPreloadOnly below). That change installs nothing.
+// `scriptsOnly`: the incoming package.json files that change only their `scripts` (scriptsOnlyChange). That change
+// installs nothing.
 export type UpdateInput = {
     branch: string;
     ahead: number;
@@ -31,6 +33,7 @@ export type UpdateInput = {
     liveRuns?: readonly LiveRun[];
     vendorRelease?: readonly string[];
     bunfigPreloadOnly?: boolean;
+    scriptsOnly?: readonly string[];
 };
 // The merged text that an update wrote over a delivery's file, by path: the hash of that text and the delivery task.
 export type RebasedFiles = Record<string, { hash: string; taskId: string }>;
@@ -180,6 +183,13 @@ export function preloadOnlyChange(before: string, after: string): boolean {
     return lf(before) !== lf(after) && rest(before) === rest(after);
 }
 
+// A package.json change inside `scripts` only needs no `bun install`: scripts are command lines, not dependencies. Every
+// other key must parse to the same JSON, in the same order. Text that does not parse is a dependency change.
+export function scriptsOnlyChange(before: string, after: string): boolean {
+    const rest = (s: string) => { const o = JSON.parse(s) as Record<string, unknown>; delete o.scripts; return JSON.stringify(o); };
+    try { return lf(before) !== lf(after) && rest(before) === rest(after); } catch { return false; }
+}
+
 // The preload paths that `after` names and `before` does not, relative to the repository root.
 export function addedPreloads(before: string, after: string): string[] {
     const paths = (s: string) => new Set(lf(s).split('\n').filter(l => /^\s*preload\s*=/.test(l)).flatMap(l => [...l.matchAll(/"([^"]+)"/g)].map(m => m[1]!.replace(/^\.\//, ''))));
@@ -246,7 +256,11 @@ export function readCheckout(git: Git, root: string, target: string): Omit<Updat
         bunfigPreloadOnly = before.ok && after.ok && preloadOnlyChange(before.out, after.out)
             && addedPreloads(before.out, after.out).every(path => git('rev-parse', '--verify', '--quiet', `${target}:${path}`).ok);
     }
-    return { branch, ahead, behind, incoming, dirty, ...(bunfigPreloadOnly === undefined ? {} : { bunfigPreloadOnly }) };
+    const scriptsOnly = incoming.filter(f => /(?:^|\/)package\.json$/.test(f)).filter(f => {
+        const before = git('show', `HEAD:${f}`), after = git('show', `${target}:${f}`);
+        return before.ok && after.ok && scriptsOnlyChange(before.out, after.out);
+    });
+    return { branch, ahead, behind, incoming, dirty, ...(bunfigPreloadOnly === undefined ? {} : { bunfigPreloadOnly }), ...(scriptsOnly.length ? { scriptsOnly } : {}) };
 }
 
 export const REBASED_FILE = join('.practice', 'live-update-rebased.json');
