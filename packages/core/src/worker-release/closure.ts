@@ -7,7 +7,7 @@ import { writeAtomicFile } from '../atomic-file';
 import { RELEASE_DIGEST_VERSION, runtimeImports } from '../release-digest';
 import {
     codeFile, hashOnly, kind, posix, releaseDataRoots, releaseFile,
-    releaseRootFiles, repoPath, root, runtimeTrees, skipped, ts, tsVersion, type ReleaseMemo,
+    releaseRootFiles, repoPath, root, runtimeTrees, skipped, ts, tsVersion, workerSourceRoots, type ReleaseMemo,
 } from './paths';
 
 // One stat for each path in one call: literalPaths checks the folder of each literal again for each literal of
@@ -29,10 +29,23 @@ function treeFiles(base: string, dir: string, memo: ReleaseMemo): string[] {
     };
     walk(dir); memo.set('dirs:' + dir, dirs); memo.set(key, out); return out;
 }
+// A vendor folder that this repository does not track (vendor/rs-world is a separate clone, ignored by git). When it
+// is absent, its files are outside the release: no commit can change them, and this checkout cannot load them.
+const untrackedVendor = (target: string) => {
+    const m = /^vendor\/[^/]+/.exec(target);
+    return m && !workerSourceRoots.some(r => r === m[0] || r.startsWith(m[0] + '/')) ? m[0] : undefined;
+};
 // Bun's relative resolution for the forms this repository uses, with the package.json a folder import reads.
 function resolveImport(base: string, file: string, spec: string, memo: ReleaseMemo): string[] {
-    const target = repoPath(base, resolve(base, dirname(file), spec));
+    // A query or a hash (Vite's './data.json?url') names the same file.
+    const target = repoPath(base, resolve(base, dirname(file), spec.replace(/[?#].*$/, '')));
     if (!target) throw Error('no worker progress: release import outside the repository: ' + file + ' -> ' + spec);
+    const vendorClone = untrackedVendor(target);
+    if (vendorClone && kindOf(base, vendorClone, memo) === undefined) {
+        // A clone added later changes the closure: watch the vendor folder.
+        memo.set('dirs:absent:' + vendorClone, ['vendor']);
+        return [];
+    }
     const candidates = (t: string) => {
         const stem = t.replace(/\.(?:js|mjs|cjs|jsx)$/, '');
         return [t, ...(stem !== t ? [stem + '.ts', stem + '.tsx'] : []), ...['.ts', '.tsx', '.d.ts', '.js', '.mjs', '.cjs', '.json'].map(x => t + x)];

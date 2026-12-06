@@ -108,6 +108,11 @@
       "linux": 15,
       "windows": 30,
       "floor_sec": 3.0
+    },
+    "route-chain-plan": {
+      "command_match": "tools/route-chain-plan.ts",
+      "linux": 15,
+      "floor_sec": 0.5
     }
   },
   "loops": {
@@ -170,6 +175,11 @@
       "wall_cap_sec": 180,
       "boot_cap_sec": 45,
       "floor_sec": 11.5
+    },
+    "route-chain-plan": {
+      "wall_cap_sec": 45,
+      "boot_cap_sec": 30,
+      "floor_sec": 6.0
     },
     "route-chain-guess": {
       "wall_cap_sec": 480,

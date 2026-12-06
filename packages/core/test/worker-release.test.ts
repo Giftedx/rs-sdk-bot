@@ -196,6 +196,26 @@ test('data reads count by literal path, by joined literals and by folder; unreso
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 
+test('an import query or hash names the file; an absent untracked vendor clone is outside the release, a present one is in it',()=>{
+ const root=fixture(),entry=['scripts/reader.ts'];
+ try{
+  writeFileSync(join(root,'scripts/reader.ts'),"import url from '../knowledge/quests.json?url';\nimport npcs from '../knowledge/npcs.json#list';\nimport {view} from '../vendor/rs-world/src/view';\n");
+  const absent=releaseFiles(entry,root);
+  expect(absent).toEqual(expect.arrayContaining(['knowledge/quests.json','knowledge/npcs.json']));
+  expect(absent.some(f=>f.startsWith('vendor/rs-world'))).toBe(false);
+  const pin=cachedReleaseFor(entry,root);
+  // The clone appears: its files join the release, and the cached release sees the new vendor folder.
+  mkdirSync(join(root,'vendor/rs-world/src'),{recursive:true});writeFileSync(join(root,'vendor/rs-world/src/view.ts'),'export const view=1;\n');
+  expect(releaseFiles(entry,root)).toContain('vendor/rs-world/src/view.ts');
+  expect(cachedReleaseFor(entry,root)).not.toBe(pin);
+  // A present clone without the file, or a missing file in the tracked rs-sdk vendor folder, still stops the release.
+  rmSync(join(root,'vendor/rs-world/src/view.ts'));
+  expect(()=>releaseFiles(entry,root)).toThrow('release import unresolved: scripts/reader.ts -> ../vendor/rs-world/src/view');
+  writeFileSync(join(root,'scripts/reader.ts'),"import '../vendor/rs-sdk/sdk/missing';\n");
+  expect(()=>releaseFiles(entry,root)).toThrow('release import unresolved: scripts/reader.ts -> ../vendor/rs-sdk/sdk/missing');
+ }finally{forgetReleaseMemory();rmSync(root,{recursive:true,force:true});}
+});
+
 test('a chain job covers its step scripts; a process with no entry checks the launch release',()=>{
  const root=fixture();
  try{
