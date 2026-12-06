@@ -551,13 +551,16 @@ jobs:
             gate: --no-checks --part 5/6
           - part: 7
             gate: --no-checks --part 6/6
+    # Git settings for every git process of the job, with no step (a first PowerShell step took up to 9 s to start).
+    # core.autocrlf false keeps the SDK patch line endings. checkout.workers 0 writes the checkout's files (the SDK
+    # submodule alone holds about 14,000) with one worker per CPU, not one at a time.
+    env:
+      GIT_CONFIG_COUNT: 2
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: checkout.workers
+      GIT_CONFIG_VALUE_1: '0'
     steps:
-      # core.autocrlf false keeps the SDK patch line endings. checkout.workers 0 writes the checkout's files (the SDK
-      # submodule alone holds about 14,000) with one worker per CPU, not one at a time.
-      - name: Git settings for the checkout
-        run: |
-          git config --global core.autocrlf false
-          git config --global checkout.workers 0
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
