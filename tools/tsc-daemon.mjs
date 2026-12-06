@@ -170,6 +170,7 @@ export function createWarmTypecheckSession(opts) {
             directoryExists: ts.sys.directoryExists,
             getDirectories: ts.sys.getDirectories,
             useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
+            ...(ts.sys.realpath ? { realpath: ts.sys.realpath } : {}),
         };
         service = ts.createLanguageService(host, documentRegistry);
     }
