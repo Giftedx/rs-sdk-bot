@@ -1,0 +1,547 @@
+// Plans dynamic route-chain-guess fan-out, lean 100%-hit joins, and cross-branch artifact hydration for CI route-chain jobs.
+//
+// Usage:
+//   bun tools/route-chain-plan.ts --plan <route> --seeds <7[,8,9]> [--args "<route-chain args>"] [--hydrate-dir <dir>] [--github-output]
+//   bun tools/route-chain-plan.ts --check-cached <route> --seed <n> [--args "<route-chain args>"] [--hydrate-dir <dir>] [--github-output]
+//   bun tools/route-chain-plan.ts --hydrate <route> --seed <n> --out <dir> [--branch master] [--github-output]
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parsePracticeSave, saveClock, saveFingerprint } from '../packages/core/src/player-save';
+import { findVariant, newestVariant, storeVariant } from '../scripts/measure/dep-cache';
+import { ROUTES, segmentKey, type Route } from '../scripts/measure/route-cases';
+import { cacheKey, hydrateCacheFromManifestDir, speculationPlan } from '../scripts/measure/route-chain';
+import { parseArtifactName } from './route-runs';
+
+const root = resolve(import.meta.dir, '..');
+const DEFAULT_CACHE_DIR = join(root, '.practice', 'route-chain', 'cache', 'loaded');
+const DEFAULT_MAX_TOTAL_RUNNERS = 18;
+const MAX_SLICES_PER_SEED = 16;
+const MIN_MULTI_SEED_CAP = 4;
+
+export interface ParsedRouteArgs {
+  from?: string;
+  to?: string;
+  sets: string[];
+  verify: boolean;
+  trace: boolean;
+  noCache: boolean;
+  noSpeculate: boolean;
+}
+
+export interface GuessMatrixRow {
+  seed: number;
+  slice: number;
+  count: number;
+}
+
+export interface RouteCachePlan {
+  route: string;
+  seed: number;
+  expected: number;
+  valid: number;
+  speculated: number;
+  allCached: boolean;
+  needEngine: boolean;
+}
+
+/** Validates and parses comma-separated integer seeds. */
+export function parseSeeds(raw: string | undefined): number[] {
+  const parts = (raw?.trim() || '7').split(',').map(s => s.trim()).filter(Boolean);
+  if (!parts.length) return [7];
+  const out: number[] = [];
+  const seen = new Set<number>();
+  for (const p of parts) {
+    if (!/^\d{1,9}$/.test(p)) throw new Error(`invalid seed: ${p}`);
+    const n = Number(p);
+    if (!seen.has(n)) { seen.add(n); out.push(n); }
+  }
+  return out;
+}
+
+/** Validates CI route_args using the same strict allowlist enforced by ci.yml. */
+export function parseRouteArgs(raw: string | undefined): ParsedRouteArgs {
+  const tokens = (raw ?? '').trim().split(/\s+/).filter(Boolean);
+  const out: ParsedRouteArgs = { sets: [], verify: false, trace: false, noCache: false, noSpeculate: false };
+  for (let i = 0; i < tokens.length; i++) {
+    const a = tokens[i]!;
+    if (a === '--from' || a === '--to') {
+      const val = tokens[++i] ?? '';
+      if (!/^[a-z0-9-]+$/.test(val)) throw new Error(`invalid ${a}`);
+      if (a === '--from') out.from = val;
+      else out.to = val;
+    } else if (a === '--set') {
+      const kv = tokens[++i] ?? '';
+      if (!/^[A-Z][A-Z0-9_]*=[\w.,:+@/-]*$/.test(kv)) throw new Error('invalid --set');
+      out.sets.push(kv);
+    } else if (a === '--verify') out.verify = true;
+    else if (a === '--trace') out.trace = true;
+    else if (a === '--no-cache') out.noCache = true;
+    else if (a === '--no-speculate') out.noSpeculate = true;
+    else throw new Error(`argument not allowed: ${a}`);
+  }
+  return out;
+}
+
+/**
+ * Computes dynamic guess runner slice count per seed:
+ * - 0 when speculation is disabled, caching is off, or <= 1 segment can be speculated (skips route-chain-guess).
+ * - Otherwise min(missedCount, perSeedCap) so single-seed runs fan out up to 16 runners and 3-seed runs fit inside
+ *   one concurrent GitHub Actions wave (6 x 3 = 18 runners).
+ */
+export function chooseGuessSlices(opts: {
+  missedCount: number;
+  seedCount: number;
+  noSpeculate: boolean;
+  noCache: boolean;
+  maxTotalRunners?: number;
+}): number {
+  if (opts.noSpeculate || opts.noCache || opts.missedCount <= 1) return 0;
+  const maxTotal = Math.max(1, Math.trunc(opts.maxTotalRunners ?? DEFAULT_MAX_TOTAL_RUNNERS));
+  const seeds = Math.max(1, Math.trunc(opts.seedCount));
+  const perSeedCap = Math.max(MIN_MULTI_SEED_CAP, Math.min(MAX_SLICES_PER_SEED, Math.floor(maxTotal / seeds)));
+  return Math.min(Math.trunc(opts.missedCount), perSeedCap);
+}
+
+/** Expands seeds x slicesPerSeed into a dynamic GitHub Actions strategy.matrix.include array. */
+export function buildGuessMatrix(seeds: readonly number[], slicesPerSeed: number): GuessMatrixRow[] {
+  if (slicesPerSeed <= 0) return [];
+  const out: GuessMatrixRow[] = [];
+  for (const seed of seeds) {
+    for (let slice = 1; slice <= slicesPerSeed; slice++) {
+      out.push({ seed, slice, count: slicesPerSeed });
+    }
+  }
+  return out;
+}
+
+const fingerprintOf = (path: string): string => {
+  const bytes = readFileSync(path);
+  if (bytes.length < 2) return 'new-account';
+  const clock = saveClock(bytes);
+  return saveFingerprint(parsePracticeSave(bytes), clock.energy);
+};
+
+export function hasCachedVariants(cacheDir = DEFAULT_CACHE_DIR): boolean {
+  if (!existsSync(cacheDir)) return false;
+  try {
+    return readdirSync(cacheDir).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+const GUESS_HINT_MARKER = '.guess-hint';
+const GUESS_HINT_DEPS = { '__guess_hint__/never-exists': 'stale' } as const;
+
+type IndexedPrevSave = {
+  endSave: string;
+  wallMs: number;
+  mtimeMs: number;
+  row: Record<string, unknown>;
+};
+
+function indexPreviousSaves(cacheDir: string, hydrateDir?: string): {
+  byKeyFp: Map<string, IndexedPrevSave>;
+  byKey: Map<string, IndexedPrevSave>;
+} {
+  const byKeyFp = new Map<string, IndexedPrevSave>();
+  const byKey = new Map<string, IndexedPrevSave>();
+  const record = (segKey: string, startFp: string | undefined, item: IndexedPrevSave) => {
+    if (startFp) {
+      const k = `${segKey}\0${startFp}`;
+      const prev = byKeyFp.get(k);
+      if (!prev || item.mtimeMs > prev.mtimeMs) byKeyFp.set(k, item);
+    }
+    const prevK = byKey.get(segKey);
+    if (!prevK || item.mtimeMs > prevK.mtimeMs) byKey.set(segKey, item);
+  };
+
+  if (existsSync(cacheDir)) {
+    for (const entry of readdirSync(cacheDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const entryPath = join(cacheDir, entry.name);
+      for (const variant of readdirSync(entryPath, { withFileTypes: true })) {
+        if (!variant.isDirectory()) continue;
+        const vdir = join(entryPath, variant.name);
+        if (existsSync(join(vdir, GUESS_HINT_MARKER))) continue;
+        const rowPath = join(vdir, 'row.json');
+        const endSave = join(vdir, 'end.sav');
+        if (!existsSync(rowPath) || !existsSync(endSave)) continue;
+        try {
+          const row = JSON.parse(readFileSync(rowPath, 'utf8')) as {
+            ok?: boolean; key?: string; startFingerprint?: string; wallMs?: number;
+          };
+          if (!row?.ok || typeof row.key !== 'string') continue;
+          const mtimeMs = statSync(rowPath).mtimeMs;
+          record(row.key, typeof row.startFingerprint === 'string' ? row.startFingerprint : undefined, {
+            endSave,
+            wallMs: typeof row.wallMs === 'number' && Number.isFinite(row.wallMs) ? row.wallMs : 60_000,
+            mtimeMs,
+            row: row as Record<string, unknown>,
+          });
+        } catch { /* ignore unreadable variant */ }
+      }
+    }
+  }
+
+  if (hydrateDir && existsSync(hydrateDir)) {
+    const reportPath = join(hydrateDir, 'report.json');
+    if (existsSync(reportPath)) {
+      try {
+        const report = JSON.parse(readFileSync(reportPath, 'utf8')) as {
+          rows?: { i: number; id: string; key: string; ok?: boolean; startFingerprint?: string; wallMs?: number }[];
+        };
+        const mtimeMs = statSync(reportPath).mtimeMs;
+        for (const row of report.rows ?? []) {
+          if (!row?.ok || typeof row.key !== 'string') continue;
+          const endSave = join(hydrateDir, `${String(row.i).padStart(2, '0')}-${row.id}.sav`);
+          if (!existsSync(endSave)) continue;
+          record(row.key, typeof row.startFingerprint === 'string' ? row.startFingerprint : undefined, {
+            endSave,
+            wallMs: typeof row.wallMs === 'number' && Number.isFinite(row.wallMs) ? row.wallMs : 60_000,
+            mtimeMs,
+            row: row as Record<string, unknown>,
+          });
+        }
+      } catch { /* ignore unreadable report */ }
+    }
+  }
+
+  return { byKeyFp, byKey };
+}
+
+/** Removes any temporary `.guess-hint` variant directories written for cross-caseHash speculation. */
+export function cleanGuessHints(cacheDir = DEFAULT_CACHE_DIR): number {
+  let removed = 0;
+  if (!existsSync(cacheDir)) return removed;
+  for (const entry of readdirSync(cacheDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const entryPath = join(cacheDir, entry.name);
+    for (const variant of readdirSync(entryPath, { withFileTypes: true })) {
+      if (!variant.isDirectory()) continue;
+      const vdir = join(entryPath, variant.name);
+      if (existsSync(join(vdir, GUESS_HINT_MARKER))) {
+        rmSync(vdir, { recursive: true, force: true });
+        removed++;
+      }
+    }
+  }
+  return removed;
+}
+
+/**
+ * Seeds deliberately-stale guess-hint variants under the current `caseHash` from previous passing runs' `end.sav`
+ * files when an engine/patch/harness edit rotated `caseHash`. Because `deps.json` names `__guess_hint__/never-exists`,
+ * `findVariant()` ALWAYS rejects these hints (zero false hits), while `newestVariant()` in `route-chain.ts --guess-slice`
+ * uses their `end.sav` and `wallMs` to fan out all missed segments across parallel runners.
+ */
+export function seedStaleGuessEntries(opts: {
+  route: Route;
+  lastIdx: number;
+  sets: readonly string[];
+  cacheDir: string;
+  repoRoot: string;
+  emptySave: string;
+  hashByKey: (key: string) => string | undefined;
+  hydrateDir?: string;
+}): number {
+  const { byKeyFp, byKey } = indexPreviousSaves(opts.cacheDir, opts.hydrateDir);
+  if (!byKey.size) return 0;
+  let start = opts.emptySave;
+  let seeded = 0;
+  for (let i = 0; i <= opts.lastIdx; i++) {
+    const segKey = segmentKey(opts.route, i);
+    const caseHash = opts.hashByKey(segKey);
+    if (!caseHash) break;
+    const fp = fingerprintOf(start);
+    const entryDir = join(opts.cacheDir, cacheKey(caseHash, fp, opts.sets));
+    const existing = findVariant(opts.repoRoot, entryDir, ['row.json', 'end.sav'])
+      ?? newestVariant(entryDir, ['row.json', 'end.sav']);
+    if (existing) {
+      start = join(existing, 'end.sav');
+      continue;
+    }
+    const prev = byKeyFp.get(`${segKey}\0${fp}`) ?? byKey.get(segKey);
+    if (!prev || !existsSync(prev.endSave)) break;
+    const vdir = storeVariant(entryDir, GUESS_HINT_DEPS, 'loaded', dir => {
+      copyFileSync(prev.endSave, join(dir, 'end.sav'));
+      writeFileSync(join(dir, 'row.json'), JSON.stringify({ ...prev.row, wallMs: prev.wallMs }, null, 1));
+      writeFileSync(join(dir, GUESS_HINT_MARKER), '1');
+    });
+    seeded++;
+    start = join(vdir, 'end.sav');
+  }
+  return seeded;
+}
+
+/** Walks the segment cache identically to route-chain.ts to count exact hits and speculatable misses. */
+export async function analyzeRouteCache(opts: {
+  routeName: string;
+  seed: number;
+  args: ParsedRouteArgs;
+  cacheDir?: string;
+  hydrateDir?: string;
+  repoRoot?: string;
+  seedGuesses?: boolean;
+  caseHashOf?: (key: string) => string | undefined;
+}): Promise<RouteCachePlan & { seededGuesses: number }> {
+  const route = ROUTES[opts.routeName] as Route | undefined;
+  if (!route) throw new Error(`unknown route ${opts.routeName}`);
+  const cacheDir = opts.cacheDir ?? DEFAULT_CACHE_DIR;
+  const baseRoot = opts.repoRoot ?? root;
+  const firstIdx = opts.args.from ? route.segments.findIndex(s => s.id === opts.args.from) : 0;
+  const lastIdx = opts.args.to ? route.segments.findIndex(s => s.id === opts.args.to) : route.segments.length - 1;
+  if (firstIdx < 0) throw new Error(`unknown --from segment ${opts.args.from}`);
+  if (lastIdx < 0 || lastIdx < firstIdx) throw new Error(`invalid --to segment ${opts.args.to}`);
+  const expected = lastIdx - firstIdx + 1;
+
+  if (opts.args.noCache) {
+    return { route: opts.routeName, seed: opts.seed, expected, valid: 0, speculated: 0, allCached: false, needEngine: true, seededGuesses: 0 };
+  }
+
+  // Apply seed and --set env before computing bench case hashes, matching route-chain.ts chainTools().
+  const prevEnv = new Map<string, string | undefined>();
+  const setEnv = (k: string, v: string) => {
+    if (!prevEnv.has(k)) prevEnv.set(k, process.env[k]);
+    process.env[k] = v;
+  };
+  setEnv('BENCH_SEED', String(opts.seed));
+  setEnv('BENCH_LOCKSTEP', '1');
+  setEnv('BENCH_ALL', '1');
+  for (const kv of opts.args.sets) {
+    const eq = kv.indexOf('=');
+    setEnv(kv.slice(0, eq), kv.slice(eq + 1));
+  }
+
+  try {
+    let hashByKey: (key: string) => string | undefined;
+    if (opts.caseHashOf) {
+      hashByKey = opts.caseHashOf;
+    } else {
+      const [{ computeCaseHashWith }, { benchCases, BENCH_JOB_FILES }, { PRESETS }] = await Promise.all([
+        import('../scripts/measure/bench-exec'),
+        import('../scripts/measure/aio-bench-cases'),
+        import('../packages/practice/src/presets'),
+      ]);
+      const cases = new Map(benchCases().map(c => [c.key, c]));
+      const caseHashEnv = {
+        seed: opts.seed,
+        runs: Number(process.env.BENCH_RUNS ?? 1),
+        timeout: Number(process.env.BENCH_TIMEOUT_MS ?? 600_000),
+        setKeys: [] as string[],
+        presets: PRESETS,
+        sharedJobFiles: BENCH_JOB_FILES,
+      };
+      // Exact same closure:false case hash computed by scripts/measure/route-chain.ts chainTools().
+      hashByKey = key => {
+        const c = cases.get(key);
+        return c ? computeCaseHashWith(c, caseHashEnv, { closure: false }) : undefined;
+      };
+    }
+
+    if (opts.hydrateDir && existsSync(opts.hydrateDir)) {
+      hydrateCacheFromManifestDir(opts.hydrateDir, route, {
+        rootDir: baseRoot,
+        cacheDir,
+        sets: opts.args.sets,
+        caseHashOf: hashByKey,
+      });
+    }
+
+    const emptySave = join(baseRoot, '.practice', 'route-chain', '.plan-empty.sav');
+    mkdirSync(join(baseRoot, '.practice', 'route-chain'), { recursive: true });
+    if (!existsSync(emptySave)) appendFileSync(emptySave, '');
+
+    let seededGuesses = 0;
+    if (opts.seedGuesses && !opts.args.noSpeculate) {
+      seededGuesses = seedStaleGuessEntries({
+        route,
+        lastIdx,
+        sets: opts.args.sets,
+        cacheDir,
+        repoRoot: baseRoot,
+        emptySave,
+        hashByKey,
+        hydrateDir: opts.hydrateDir,
+      });
+    }
+
+    let start = emptySave;
+    const steps: { i: number; valid: string | undefined; stale: string | undefined }[] = [];
+    for (let i = 0; i <= lastIdx; i++) {
+      const caseHash = hashByKey(segmentKey(route, i));
+      if (!caseHash) break;
+      const key = cacheKey(caseHash, fingerprintOf(start), opts.args.sets);
+      const entryDir = join(cacheDir, key);
+      const valid = findVariant(baseRoot, entryDir, ['row.json', 'end.sav']);
+      const stale = valid ? undefined : newestVariant(entryDir, ['row.json', 'end.sav']);
+      steps.push({ i, valid, stale });
+      const next = valid ?? stale;
+      if (!next) break;
+      start = join(next, 'end.sav');
+    }
+
+    const prefixesValid = steps.filter(s => s.i < firstIdx).length === firstIdx
+      && steps.filter(s => s.i < firstIdx).every(s => Boolean(s.valid));
+    const inRange = steps.filter(s => s.i >= firstIdx && s.i <= lastIdx);
+    const validCount = inRange.filter(s => Boolean(s.valid)).length;
+    const speculatedIndices = speculationPlan(steps).filter(idx => steps[idx]!.i >= firstIdx && steps[idx]!.i <= lastIdx);
+    // route-chain.ts runs every segment from --from on again, cached or not, so --from needs the engine like --verify.
+    const allCached = !opts.args.verify && !opts.args.from && prefixesValid && validCount === expected && speculatedIndices.length === 0;
+    return {
+      route: opts.routeName,
+      seed: opts.seed,
+      expected,
+      valid: validCount,
+      speculated: speculatedIndices.length,
+      allCached,
+      needEngine: !allCached,
+      seededGuesses,
+    };
+  } finally {
+    for (const [k, v] of prevEnv) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+/** Downloads the latest passing master artifact for `(route, seed)` when local segment cache is empty (best-effort). */
+export function downloadMasterHydrationArtifact(opts: {
+  route: string;
+  seed: number;
+  outDir: string;
+  branch?: string;
+  repo?: string;
+  cacheDir?: string;
+}): string | null {
+  if (hasCachedVariants(opts.cacheDir ?? DEFAULT_CACHE_DIR)) return null;
+  const slug = opts.repo ?? process.env.GITHUB_REPOSITORY;
+  if (!slug || (!process.env.GH_TOKEN && !process.env.GITHUB_TOKEN)) return null;
+  const branch = opts.branch ?? 'master';
+  const gh = (args: string[]) => spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, windowsHide: true });
+  const runsRes = gh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&status=success&per_page=40`]);
+  if (runsRes.status !== 0) return null;
+  let runs: { id: number; display_title: string }[];
+  try {
+    runs = (JSON.parse(runsRes.stdout) as { workflow_runs: { id: number; display_title: string }[] }).workflow_runs ?? [];
+  } catch {
+    return null;
+  }
+  const titlePrefix = `CI route=${opts.route} `;
+  for (const run of runs) {
+    if (!run.display_title?.startsWith(titlePrefix)) continue;
+    const artRes = gh(['api', `repos/${slug}/actions/runs/${run.id}/artifacts?per_page=100`]);
+    if (artRes.status !== 0) continue;
+    let artifacts: { name: string; expired: boolean }[];
+    try {
+      artifacts = (JSON.parse(artRes.stdout) as { artifacts: { name: string; expired: boolean }[] }).artifacts ?? [];
+    } catch {
+      continue;
+    }
+    const match = artifacts.find(a => {
+      if (a.expired) return false;
+      const parsed = parseArtifactName(a.name);
+      return parsed !== null && parsed.route === opts.route && parsed.seed === opts.seed;
+    });
+    if (!match) continue;
+    rmSync(opts.outDir, { recursive: true, force: true });
+    mkdirSync(opts.outDir, { recursive: true });
+    const dl = gh(['run', 'download', String(run.id), '--repo', slug, '--name', match.name, '--dir', opts.outDir]);
+    if (dl.status !== 0) {
+      rmSync(opts.outDir, { recursive: true, force: true });
+      return null;
+    }
+    const seedDir = join(opts.outDir, `seed-${opts.seed}`);
+    return existsSync(seedDir) ? seedDir : opts.outDir;
+  }
+  return null;
+}
+
+function writeGhOutputs(pairs: Record<string, string>, emitGh: boolean): void {
+  for (const [k, v] of Object.entries(pairs)) console.log(`${k}=${v}`);
+  if (emitGh && process.env.GITHUB_OUTPUT) {
+    const body = Object.entries(pairs).map(([k, v]) => `${k}=${v}`).join('\n') + '\n';
+    appendFileSync(process.env.GITHUB_OUTPUT, body);
+  }
+}
+
+if (import.meta.main) {
+  const argv = process.argv.slice(2);
+  const flagVal = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
+  const hasFlag = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
+
+  const emitGh = hasFlag('--github-output');
+  const planMode = hasFlag('--plan');
+  const seedGuessesMode = hasFlag('--seed-guesses');
+  const checkMode = hasFlag('--check-cached');
+  const hydrateMode = hasFlag('--hydrate');
+  const routeName = (argv.shift() ?? '').trim();
+  if (!/^[a-z0-9-]+$/.test(routeName)) throw new Error(`route_chain must match ^[a-z0-9-]+$, got: ${routeName}`);
+
+  if (hydrateMode) {
+    const seed = Number(flagVal('--seed') ?? '7');
+    const outDir = resolve(flagVal('--out') ?? join(root, '.practice', 'route-chain', `hydrate-s${seed}`));
+    const branch = flagVal('--branch') ?? 'master';
+    const rawArgs = flagVal('--args') ?? '';
+    const args = parseRouteArgs(rawArgs);
+    const hydrated = args.noCache ? null : downloadMasterHydrationArtifact({ route: routeName, seed, outDir, branch });
+    writeGhOutputs({ hydrate_dir: hydrated ?? '' }, emitGh);
+    process.exit(0);
+  }
+
+  const args = parseRouteArgs(flagVal('--args'));
+  const hydrateDir = flagVal('--hydrate-dir') || undefined;
+
+  if (planMode) {
+    const seeds = parseSeeds(flagVal('--seeds'));
+    const primarySeed = seeds[0]!;
+    const plan = await analyzeRouteCache({ routeName, seed: primarySeed, args, hydrateDir, seedGuesses: true });
+    const slices = chooseGuessSlices({
+      missedCount: plan.speculated,
+      seedCount: seeds.length,
+      noSpeculate: args.noSpeculate,
+      noCache: args.noCache,
+    });
+    const matrix = buildGuessMatrix(seeds, slices);
+    writeGhOutputs({
+      primary_seed: String(primarySeed),
+      expected: String(plan.expected),
+      valid: String(plan.valid),
+      speculated: String(plan.speculated),
+      seeded_guesses: String(plan.seededGuesses),
+      slices: String(slices),
+      has_slices: slices > 0 ? 'true' : 'false',
+      matrix: JSON.stringify(matrix),
+    }, emitGh);
+    process.exit(0);
+  }
+
+  if (seedGuessesMode) {
+    const seed = Number(flagVal('--seed') ?? '7');
+    const plan = await analyzeRouteCache({ routeName, seed, args, hydrateDir, seedGuesses: true });
+    writeGhOutputs({
+      expected: String(plan.expected),
+      valid: String(plan.valid),
+      speculated: String(plan.speculated),
+      seeded_guesses: String(plan.seededGuesses),
+    }, emitGh);
+    process.exit(0);
+  }
+
+  if (checkMode) {
+    const seed = Number(flagVal('--seed') ?? '7');
+    const plan = await analyzeRouteCache({ routeName, seed, args, hydrateDir, seedGuesses: false });
+    writeGhOutputs({
+      expected: String(plan.expected),
+      valid: String(plan.valid),
+      speculated: String(plan.speculated),
+      all_cached: plan.allCached ? 'true' : 'false',
+      need_engine: plan.needEngine ? 'true' : 'false',
+    }, emitGh);
+    process.exit(0);
+  }
+
+  throw new Error('usage: bun tools/route-chain-plan.ts --plan|--seed-guesses|--check-cached|--hydrate <route> ...');
+}
