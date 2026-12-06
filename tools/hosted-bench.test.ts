@@ -168,6 +168,20 @@ test('ci.yml caches Bun/route/pack across setup-practice, measure, route-key-par
     expect(paritySection).toContain("bench: 'false'");
 });
 
+// setup-practice only restores the route caches. A bench job that plans walks and does not save them leaves every
+// later run to plan each walk again (up to 15 s a walk).
+test('ci.yml: each bench job saves the route caches under the fixed key when the restore missed', () => {
+    const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8');
+    for (const job of ['bench-cases', 'route-chain', 'preparation-practice']) {
+        const section = new RegExp(`\\n  ${job}:[\\s\\S]*?(?=\\n  \\w[\\w-]*:)`).exec(yml)?.[0] ?? '';
+        expect(section).toMatch(/- id: setup\s+uses: \.\/\.github\/actions\/setup-practice/);
+        const save = /- name: Save route caches[\s\S]*?key: (.*)/.exec(section);
+        expect(save?.[0]).toContain("steps.setup.outputs.route-cache-hit != 'true'");
+        expect(save?.[0]).toContain('actions/cache/save@');
+        expect(save?.[1]?.trim()).toBe('${{ steps.setup.outputs.route-cache-key }}');
+    }
+});
+
 test('mergeHostedBenchArgs rejects conflicting --batch/--seed-jobs between CLI and --args', () => {
     expect(mergeHostedBenchArgs('--profile', {batch: '2'}, 4, 1)).toBe('--profile --batch 2');
     expect(() => mergeHostedBenchArgs('--batch 3', {batch: '2'}, 4, 1)).toThrow(/conflicting --batch/);
