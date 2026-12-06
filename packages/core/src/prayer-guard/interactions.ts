@@ -5,6 +5,8 @@ import type { Action } from './types';
 export const NEUTRAL = new Set(['say', 'privateMessage', 'wait', 'none', 'scanGroundItems', 'scanNearbyLocs', 'setTab', 'setCombatStyle',
     'searchGE', 'closeModal', 'closeShop', 'useInventoryItem', 'useEquipmentItem', 'dropItem', 'bankDeposit', 'bankWithdraw',
     'shopBuy', 'shopSell']);
+// Client-side waits/scans that emit zero USER_EVENT packets (shim.ts:336).
+export const LOCAL_NEUTRAL = new Set(['wait', 'none', 'scanGroundItems', 'scanNearbyLocs']);
 // Ticks the player must stand with no animation before an interaction that is not an attack counts as ended.
 export const IDLE_TICKS = 6;
 // A pickup ends when the item count in the pack goes up, or when the player has stood idle for this many ticks.

@@ -1400,3 +1400,98 @@ test('dropped off-toggle during beforeInput or calm transition stays owned and t
     expect(w.drains).toBe(drainedBefore);
     guard.stop();
 });
+
+test('unreachable melee hunter does not activate protection while reachable hunter does', () => {
+    const hunters = new Map([[917, { range: 5, wander: 5, level: 26, tooStrong: false }]]);
+    const { w, s, advance } = world({ level: 45, points: 45 });
+    const guard = startPrayerGuard(s, { hunters });
+    w.npcs = [{ id: 917, index: 4, name: 'Jail guard', distance: 2, targetIndex: -1, reachable: false, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    advance(6);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    expect(w.drains).toBe(0);
+    w.npcs = [{ id: 917, index: 4, name: 'Jail guard', distance: 2, targetIndex: -1, reachable: true, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    advance(3);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    guard.stop();
+});
+
+test('beforeInput flicks during STATE_LAG before non-walkTo action and LOCAL_NEUTRAL does not consume input slots', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    w.npcs = [cow(32768 + 7)];
+    const guard = startPrayerGuard(s, { every: 4 });
+    advance(4);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    const flicksBefore = guard.stats().flicks;
+    // Next tick is 1 tick after last flick (inside STATE_LAG), with activePrayers[14]=true.
+    client.executeBotAction({ type: 'scanNearbyLocs' });
+    client.executeBotAction({ type: 'interactLoc', locId: 1533, x: 3201, z: 3200, optionIndex: 1 });
+    expect(guard.stats().flicks).toBe(flicksBefore + 1);
+    expect(guard.stats().early).toBeGreaterThanOrEqual(1);
+    expect(w.drains).toBe(0);
+    guard.stop();
+});
+
+test('repair flicks kept prayers alongside restoring missing ones when budget permits', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    w.npcs = [cow(32768 + 7)];
+    const guard = startPrayerGuard(s, { offence: true });
+    advance(1);
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    advance(2);
+    expect(on(w)).toEqual([10, PROTECT.melee]);
+    // Simulate a dropped toggle leaving only Protect from Melee active (10 missing, 14 kept).
+    w.active[10] = false;
+    advance(3);
+    expect(on(w)).toEqual([10, PROTECT.melee]);
+    expect(guard.stats().repairs).toBeGreaterThanOrEqual(1);
+    expect(w.drains).toBe(0);
+    guard.stop();
+});
+
+test("I can't reach that clears stale pending interaction and pickpocket stun ignores npc playerface", () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    const guard = startPrayerGuard(s);
+    const knight = { index: 4, id: 23, name: 'Knight of Ardougne', tileX: 3201, tileZ: 3200, distance: 1, targetIndex: -1, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }, { text: 'Attack', opIndex: 2 }] };
+    w.npcs = [knight];
+    advance(1);
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 4, optionIndex: 3 });
+    advance(1);
+    w.messages.push({ tick: s.tick(), text: "I can't reach that!" });
+    w.messages.push({ tick: s.tick(), text: "You fail to pick the Knight's pocket." });
+    w.interaction = null;
+    knight.targetIndex = 32768 + 7;
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    // An aggressive dog attacking separately still activates protection cleanly without pending hold.
+    w.npcs.push({ index: 5, id: 99, name: 'Guard dog', distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] });
+    advance(3);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    expect(w.drains).toBe(0);
+    guard.stop();
+});
+
+test('unreachable melee attacker and Talk-to after stale hit drop protection cleanly', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    const guard = startPrayerGuard(s);
+    // Unreachable melee attacker (behind a shut jail door) does not keep melee protection active.
+    w.npcs = [{ id: 917, index: 4, name: 'Jail guard', distance: 2, targetIndex: 32768 + 7, reachable: false, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    advance(4);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    // After stepping through a locked door right after taking a hit, Talk-to drops protection despite stale hit.
+    w.events = [{ tick: s.tick(), type: 'damage_taken', targetType: 'player', damage: 0 }];
+    w.npcs = [{ id: 1503, index: 6, name: 'Golrie', distance: 1, targetIndex: -1, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }];
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 6, optionIndex: 1 });
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    // useItemOnLoc / useItemOnNpc also drops protection when only a stale hit remains and no active attacker/hunter is reachable.
+    w.events = [{ tick: s.tick(), type: 'damage_taken', targetType: 'player', damage: 0 }];
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    client.executeBotAction({ type: 'useItemOnLoc', itemSlot: 0, locId: 2000, x: 3201, z: 3200 });
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    expect(w.drains).toBe(0);
+    guard.stop();
+});

@@ -19,6 +19,7 @@ import {
     IDLE_TICKS,
     isDyingAttackClick,
     isPickpocketAction,
+    LOCAL_NEUTRAL,
     NEUTRAL,
     PICKUP_IDLE_TICKS,
     skillTarget,
@@ -57,7 +58,7 @@ function createTracer(trace?: (line: string) => void) {
         if (!trace) return;
         for (const e of st.combatEvents ?? []) if (e.tick > lastEvent) trace(`GUARD t=${now} hit ${e.type} damage=${e.damage} target=${e.targetType}:${e.targetIndex} at=${e.tick}`);
         const level = (name: string) => { const k = (st.skills ?? []).find((k: any) => k.name === name); return k ? `${k.level}/${k.baseLevel}` : '?'; };
-        const levels = `attack=${level('Attack')} strength=${level('Strength')}`;
+        const levels = `attack=${level('Attack')} strength=${level('Strength')} pts=${st?.prayers?.prayerPoints ?? '?'}`;
         if (levels !== tracedLevels) { tracedLevels = levels; trace(`GUARD t=${now} levels ${levels}`); }
         let newestMessage = tracedMessage;
         for (const m of st.gameMessages ?? []) if ((m.tick ?? -1) > tracedMessage) { newestMessage = Math.max(newestMessage, m.tick); trace(`GUARD t=${now} message ${String(m.text ?? '').slice(0, 80)}`); }
@@ -82,7 +83,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     let holders = 0;
     // Scoped protection requests (hold.ts protectSessionPrayer): keeps guard ownership and 0-drain flicking.
     const forcedProtects: number[] = [];
-    let stopped = false, flickAt = -Infinity, threatAt = -Infinity, threatNow = false;
+    let stopped = false, flickAt = -Infinity, threatAt = -Infinity, threatNow = false, activeThreat = false;
     let scriptPrayerAt = -Infinity, scriptPrayers: number[] = [], inputTick = -1, inputs = 0;
     let pending: Pending = { kind: 'none' };
     let expect: number[] | null = null, expectAt = 0, wasActive = false, lastX = NaN, lastZ = NaN, lastLevel = NaN;
@@ -109,7 +110,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // fights the attacker by auto-retaliate. After that message the attack the guard sends again goes to the
     // attacker, not to the script's refused target, until the script sends its next input or the attacker is gone.
     let refusedSeen = -1, attackerIndex: number | null = null;
-    let spiderDrainSeen = -1, spiderDrainTick = -Infinity, pickpocketFailTick = -Infinity;
+    let spiderDrainSeen = -1, spiderDrainTick = -Infinity, pickpocketFailTick = -Infinity, ignoreHitsUpTo = -Infinity;
+    let lastPickpocketNpcIndex: number | null = null, lastPickpocketAt = -Infinity, flickCueAt = -Infinity;
     // Ticks of the last two hits the player dealt, for the tick of the next one.
     let swingAt = -Infinity, swingBefore = -Infinity;
 
@@ -178,8 +180,11 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // The guard's own prayers go off before an input that is not an attack. Strength and Attack: always. The
         // others: when no threat is near and the input starts an action, because they cannot be flicked while that
         // action runs.
-        const drop = attack ? [] : active.filter(i => owned.has(i) && shouldDropOwned(i, a.type, threatNow));
+        const nonCombatTarget = (a.type === 'interactNpc' && !attack && !skillTarget(a, st)) || a.type === 'useItemOnNpc' || a.type === 'useItemOnLoc';
+        const dropThreat = nonCombatTarget && !forcedProtects.length ? activeThreat : threatNow;
+        const drop = attack ? [] : active.filter(i => owned.has(i) && shouldDropOwned(i, a.type, dropThreat));
         if (drop.length) {
+            if (nonCombatTarget && !activeThreat && lastEvent > ignoreHitsUpTo) ignoreHitsUpTo = lastEvent;
             why = 'off-before-input';
             let left: number[] = [...active];
             for (const i of drop.slice(0, room)) { toggle(i); keep.delete(i); left = intendToggle(intents, left, i, now); }
@@ -194,7 +199,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             } else if (expect) { expect = healthyExpect || !left.length ? null : left; expectAt = now; }
             return;
         }
-        if (flickAt !== now && (!expect || healthyExpect) && 2 * active.length <= room && now - flickAt >= (a.type === 'walkTo' ? every : 1) && !regenOn(active)) {
+        const readyForAction = !expect || healthyExpect || (a.type !== 'walkTo' && expect.every(i => st?.prayers?.activePrayers?.[i]));
+        if (flickAt !== now && readyForAction && 2 * active.length <= room && now - flickAt >= (a.type === 'walkTo' ? every : 1) && !regenOn(active)) {
             if (healthyExpect) expect = null;
             flickNow(active, now); stats.early++;
         }
@@ -223,7 +229,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // A held guard keeps no attack to send again after the hold.
         if (holders > 0) { pending = { kind: 'none' }; retaliate = null; lastEngagedNpcIndex = null; return; }
         // A click on a dialog option or level-up/dying NPC starts no world interaction that a prayer toggle could cancel.
-        if (NEUTRAL.has(a.type) || a.type === 'clickDialogOption') { inputs++; return; }
+        if (NEUTRAL.has(a.type) || a.type === 'clickDialogOption') { if (!LOCAL_NEUTRAL.has(a.type)) inputs++; return; }
         const st0 = s.sdk.getState();
         if (isDyingAttackClick(a, st0)) { inputs++; pending = { kind: 'none' }; return; }
         const attack = (a.type === 'interactNpc' || a.type === 'interactPlayer') && attackTarget(a, st0);
@@ -241,6 +247,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             return;
         }
         if (a.type === 'pickupItem') { const item = a.itemId as number; lastEngagedNpcIndex = null; pending = { kind: 'other', type: a.type, still: 0, need: PICKUP_IDLE_TICKS, item, had: held(st0, item) }; return; }
+        if (a.type === 'interactNpc' && isPickpocketAction(a, st0)) { lastPickpocketNpcIndex = typeof a.npcIndex === 'number' ? a.npcIndex : null; lastPickpocketAt = now; }
         if (o.trace && a.type === 'interactNpc') { const n = (st0?.nearbyNpcs ?? []).find((n: any) => n.index === a.npcIndex); o.trace(`GUARD t=${now} other interactNpc:${a.npcIndex} option=${a.optionIndex} hp=${n?.hp} lastCombat=${n?.lastCombatTick} stateTick=${st0?.tick} options=${(n?.optionsWithIndex ?? []).map((op: any) => op.text).join('/')}`); }
         lastEngagedNpcIndex = null;
         const p0 = st0?.player;
@@ -270,6 +277,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 if (t > spiderDrainSeen) {
                     if (/^The spider drains your prayer/i.test(text)) spiderDrainTick = now;
                     if (/^You fail to pick the /i.test(text)) pickpocketFailTick = t;
+                    if (/^I can't reach that!$/.test(text) && pending.kind === 'other') pending = { kind: 'none' };
+                    if (pending.kind !== 'attack' || !attackTarget(pending.action, st)) flickCueAt = now;
                     spiderDrainSeen = t;
                 }
             }
@@ -305,7 +314,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         }
                     }
                 }
-                if (!stunned && now - e.tick <= 8) hit = true;
+                const hitWindow = p.combat?.inCombat ? 8 : 3;
+                if (!stunned && e.tick > ignoreHitsUpTo && now - e.tick <= hitWindow) hit = true;
             }
             if (e.type === 'damage_dealt' && e.sourceType === 'player' && e.tick > swingAt) { swingBefore = swingAt; swingAt = e.tick; }
             newest = Math.max(newest, e.tick);
@@ -314,6 +324,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const active = believedPrayers(st, intents, now);
         const caught = fish.observeTick(st, now, fishing(st));
 
+        if (pending.kind === 'other' || (pending.kind === 'attack' && !attackTarget(pending.action, st))) flickCueAt = now;
         // An interaction that is not an attack ends when the player has stood idle for its number of ticks,
         // or sooner once the player already moved to/through the target and stopped moving.
         if (pending.kind === 'other') {
@@ -321,8 +332,10 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             pending.still = p.worldX === lastX && p.worldZ === lastZ && p.level === lastLevel && (p.animId ?? -1) === -1 ? pending.still + 1 : 0;
             const adjacentPickpocket = isPickpocketAction(pending.action, st) && targetDistance(pending.action!, st) <= 1;
             const clearTicks = pending.type === 'pickupItem' ? pending.need : pending.moved ? 2 : 3;
-            if (adjacentPickpocket || pending.still >= clearTicks || (pending.item !== undefined && held(st, pending.item) > pending.had!)) pending = { kind: 'none' };
+            const staleBeforeDrain = pending.type !== 'pickupItem' && pending.still >= 1 && now - flickAt >= 3;
+            if (adjacentPickpocket || staleBeforeDrain || pending.still >= clearTicks || (pending.item !== undefined && held(st, pending.item) > pending.had!)) pending = { kind: 'none' };
         }
+        const movedThisTick = p.worldX !== lastX || p.worldZ !== lastZ;
         lastX = p.worldX; lastZ = p.worldZ; lastLevel = p.level;
 
         // The NPC that attacks the player, and the game's refusal of an attack on another NPC.
@@ -368,9 +381,17 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // The prayers the guard wants on in this tick.
         let wanted: number[] = [];
         threatNow = false;
+        activeThreat = false;
         if (!stats.manual) {
-            const threat = assessThreat(st, p, selfSlot, o, hit);
+            // Pickpocket failure sets npc_setmode(playerface) (thieving.rs2:33) without combat; ignore that stun face unless attacking.
+            const stunFaceNpc = lastPickpocketNpcIndex !== null
+                && (now - lastPickpocketAt <= 4 || now - pickpocketFailTick <= 3)
+                && p.combat?.targetIndex !== lastPickpocketNpcIndex
+                ? lastPickpocketNpcIndex
+                : null;
+            const threat = assessThreat(st, p, selfSlot, o, hit, stunFaceNpc);
             if (threat.threatNow) { threatAt = now; threatNow = true; }
+            if (threat.npc || threat.rival) activeThreat = true;
             const forced = forcedProtects.length ? forcedProtects[forcedProtects.length - 1] : undefined;
             const effectiveThreat = forced !== undefined && !threat.threatNow
                 ? { ...threat, threatNow: true }
@@ -417,12 +438,24 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 const intent = intents.get(i);
                 return !(intent && intent.at > expectAt && now - intent.at <= STATE_LAG);
             });
+            const kept = expect.filter(i => !missing.includes(i) && shown[i]);
             if (missing.length && !safe && now - expectAt < 10) return;
             expect = null;
             if (missing.length && safe) {
                 why = 'repair';
-                for (const i of missing) { toggle(i); intents.set(i, { on: true, at: now }); }
-                stats.repairs++; flickAt = now;
+                const usedRepair = (inputTick === now ? inputs : 0) + (sentAt === now ? sent : 0);
+                const rCostRepair = fights(now) ? (gameFight(now) && retaliate ? actionInputCost(retaliate.action, st) : pending.kind === 'attack' ? actionInputCost(pending.action, st) : 1) : 0;
+                if (kept.length > 0 && usedRepair + 2 * kept.length + missing.length + rCostRepair <= TICK_INPUTS && !regenOn(kept)) {
+                    for (const i of kept) toggle(i);
+                    for (const i of kept) toggle(i);
+                    for (const i of missing) { toggle(i); intents.set(i, { on: true, at: now }); }
+                    stats.repairs++; stats.flicks++; flickAt = now;
+                    expect = [...kept, ...missing]; expectAt = now;
+                } else {
+                    for (const i of missing) { toggle(i); intents.set(i, { on: true, at: now }); }
+                    stats.repairs++;
+                    if (kept.length === 0) flickAt = now;
+                }
                 resend(st);
                 return;
             }
@@ -433,8 +466,12 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             if ((sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0) + rCostPrev <= TICK_INPUTS) resend(st);
         }
         // Walking to a distant non-combat loc/NPC: flick + re-send the walk-to-interact when > 2 tiles away
-        // so the drain timer resets without cancelling the walk or double-triggering an adjacent loc.
-        if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && pending.action && (p.animId ?? -1) === -1 && active.length === 1 && !regenOn(active) && now - flickAt >= every && targetDistance(pending.action, st) > 2 && (inputTick === now ? inputs : 0) + (sentAt === now ? sent : 0) === 0) {
+        // (or walking around an obstacle while > 1 tile away) so the drain timer resets without double-triggering an adjacent loc.
+        const distOther = pending.kind === 'other' && pending.action ? targetDistance(pending.action, st) : 0;
+        const canResendOther = distOther > 2 || (movedThisTick && distOther > 1 && now - flickAt >= 2);
+        const otherFlickEvery = o.every === undefined ? 2 : every;
+        const resendCostOther = pending.kind === 'other' && pending.action ? actionInputCost(pending.action, st) : 1;
+        if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && pending.action && (p.animId ?? -1) === -1 && 2 * active.length + resendCostOther <= TICK_INPUTS && !regenOn(active) && now - flickAt >= otherFlickEvery && canResendOther && (inputTick === now ? inputs : 0) + (sentAt === now ? sent : 0) === 0) {
             flickNow(active, now);
             send({ ...pending.action });
             return;
@@ -485,9 +522,10 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (active.length > MAX_FLICKED) { hold('five'); return; }
         const attack = fights(now) ? 1 : 0;
         if (active.length <= 2) {
+            const retryOnCue = o.every === undefined && flickCueAt >= flickAt - 1 && now - flickAt >= 2;
             if (fishing(st)) {
                 if (!fish.shouldFlick(now, caught, flickAt)) return;
-            } else if (now - flickAt < every) return;
+            } else if (!retryOnCue && now - flickAt < every) return;
             if (used + 2 * active.length > TICK_INPUTS) return;
             flickNow(active, now);
             if ((sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0) + resendSlots <= TICK_INPUTS) resend(st);

@@ -319,7 +319,7 @@ try {
     // A run resumed at 12 from the start tile is outside already and needs no prayer.
     if ((q.pos()?.worldZ ?? 9999) <= DOOR_N.z) await setPfm(true);
     if (inArena()) {
-        await q.walk('to arena door', [{ x: ARENA_DOOR.x - 1, z: ARENA_DOOR.z + 1, tol: 1 }]);
+        await q.walk('to arena door', [{ x: ARENA_DOOR.x - 1, z: ARENA_DOOR.z + 1, tol: 0 }]);
         await doorThrough('arena door', ARENA_DOOR, () => !inArena());
     }
     // From the arena door (out at 2607,3151) east past the open loc_1530 at 2613,3150 and up the corridor. The north

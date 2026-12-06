@@ -124,9 +124,10 @@ try {
     if (stage() < 6) {
         // The troopers (2502-2516,3233-3246) stand on the way: the prayer goes on before the walk through them.
         await setPfm(true);
-        const strongholdPfm = q.protectPrayer(PFM);
+        let strongholdPfm = q.protectPrayer(PFM);
         try {
         await q.walk('to wall', [{ x: WALL.x, z: WALL.z - 1, tol: 1 }]);
+        strongholdPfm.release();
         const wall = () => q.findLoc(l => l.x === WALL.x && l.z === WALL.z && (l.optionsWithIndex ?? []).length > 0);
         // The wall op opens a mesbox before climbing (quest_tree.rs2:50-55).
         for (let i = 0; i < 4 && (q.pos()?.worldZ ?? 0) <= WALL.z; i++) {
@@ -145,6 +146,7 @@ try {
         await q.walk('to inner door', [{ x: 2507, z: 3256, tol: 1 }]);
         await q.openDoor('inner door', 2505, 3256);
         await q.climb('ladder up', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - LADDER.x), Math.abs(l.z - LADDER.z)) <= 2), /climb-up/i, () => q.lvl() === 1);
+        strongholdPfm = q.protectPrayer(PFM);
         const chest = () => named(/chest/i, CHEST, 2);
         if (!chest()) console.log(`WARN no chest: ${q.locs().slice(0, 15).map((l: any) => `${l.name}@${l.x},${l.z}`).join(' ')}`);
         // Open swaps chestclosed_khazard to chestopen_khazard; Search adds the orb before its mesbox (quest_tree.rs2:70-86).
@@ -153,10 +155,11 @@ try {
             await q.step('open chest', () => { const c = chest(); return c ? q.opLoc(c, q.opIndex(c, /open/i)) : q.waitTicks(1); }, () => isOpenChest() || q.has(ITEM.orb), 8, 3);
         }
         await q.step('search chest', () => { const c = chest(); return c ? q.opLoc(c, q.opIndex(c, /search/i)) : q.waitTicks(1); }, () => q.has(ITEM.orb), 8, 4);
+        if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 4, true, ['R']);
         q.milestone(6);
         await q.climb('ladder down', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - LADDER.x), Math.abs(l.z - LADDER.z)) <= 3), /climb-down/i, () => q.lvl() === 0);
         const door = () => q.findLoc(l => l.x === DOOR.x && l.z === DOOR.z && (l.optionsWithIndex ?? []).some((o: any) => /open/i.test(o.text)));
-        if (!door()) await q.walk('to door', [{ x: DOOR.x, z: DOOR.z + 1, tol: 1 }]);
+        await q.walk('to door', [{ x: DOOR.x, z: DOOR.z + 1, tol: 0 }]);
         await q.step('door out', () => { const d = door(); return d ? q.opLoc(d, q.opIndex(d, /open/i)) : q.waitTicks(1); }, () => (q.pos()?.worldZ ?? 9999) <= DOOR.z && q.lvl() === 0, 10, 4);
         } finally {
             strongholdPfm.release();

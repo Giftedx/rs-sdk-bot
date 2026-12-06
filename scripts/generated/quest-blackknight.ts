@@ -70,7 +70,7 @@ try {
         q.milestone('fortress');
     }
 
-    const fortressProtect = protectSessionPrayer(q.s.sdk, PROTECT.melee);
+    let fortressProtect = protectSessionPrayer(q.s.sdk, PROTECT.melee);
     try {
         // 3. The guards' door: with the uniform on it opens (quest_blackknight.rs2:14-22).
         await q.step('door1', () => q.opLoc(L.door1), () => z() >= 3515, 12, 4);
@@ -89,11 +89,13 @@ try {
         console.log(`NOTE grill corridor ${where()} ${q.T()}`); dump();
 
         // 5. Listen at the grill: 9-page cutscene bursted in 2 ticks (quest_blackknight.rs2:132-144).
+        fortressProtect.release();
         await q.step('grill', () => q.opLoc(L.grill), () => q.dialogOpen(), 20, 4);
         await q.converse([], () => q.sawText(/yes mithreth/i) && !q.dialogOpen(), 30, true, GRILL_PLAN);
         q.milestone(2);
 
         // 6. Back to entrance room, banquet hall door east (3-page planned conversation).
+        fortressProtect = protectSessionPrayer(q.s.sdk, PROTECT.melee);
         await climb('grill ladder up', L.ladder0b, lvlIs(1));
         await q.step('door3 east', () => q.opLoc(L.door3), () => x() >= 3026, 12, 4);
         await climb('ladder 3025,3513 up', L.ladder1e, lvlIs(2));
@@ -115,12 +117,14 @@ try {
         await q.walk('to secret wall', [{ x: 3029, z: 3517, tol: 0 }, { x: 3030, z: 3516, tol: 0 }, { x: 3030, z: 3510, tol: 0 }]);
         await q.step('secret wall', () => q.opLoc(L.secret1), () => z() <= 3509, 12, 4);
         console.log(`NOTE hole room ${where()} ${q.T()}`);
+        fortressProtect.release();
         await q.step('cabbage', () => q.useOnLoc(ITEM.cabbage, L.hole), () => !q.has(ITEM.cabbage), 6, 4);
         await q.waitUntil(() => q.sawText(/successfully sabotaged/i) || q.dialogOpen(), 20);
         q.milestone(3);
 
         // 8. Falador teleport (or walk out if short of runes), castle stairs to level 2, Sir Amik completion.
         if (!q.canCast('magic:falador_teleport')) {
+            fortressProtect = protectSessionPrayer(q.s.sdk, PROTECT.melee);
             await q.step('secret wall back', () => q.opLoc(L.secret1), () => z() >= 3510, 12, 4);
             await q.walk('to hall ladder top', [{ x: 3022, z: 3517, tol: 0 }]);
             await climb('hall ladder down', { id: 1749, x: 3022, z: 3518 }, lvlIs(0));

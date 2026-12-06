@@ -1,6 +1,8 @@
 import { wildernessLevel } from '../danger';
 import type { Action, Hunter, PrayerGuardOptions, ThreatAssessment } from './types';
 
+const PROTECT_MELEE = 14;
+
 export { wildernessLevel };
 
 // The farthest NPC the guard treats as a threat before it attacks.
@@ -38,7 +40,7 @@ const MONKEY_GREEGREE_MIN = 4024;
 const MONKEY_GREEGREE_MAX = 4031;
 const APE_ATOLL_MONKEY_NPC_IDS = new Set([1456, 1457, 1458, 1459, 1460, 1461, 1462, 1463, 1464, 1465, 1466, 1467]);
 
-export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hunter>): any | null {
+export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hunter>, protect?: PrayerGuardOptions['protect']): any | null {
     if (!hunters) return null;
     const wild = wildernessLevel(p.worldX, p.worldZ) > 0;
     const hasGreegree = (st?.equipment ?? []).some((e: any) => e?.id >= MONKEY_GREEGREE_MIN && e?.id <= MONKEY_GREEGREE_MAX);
@@ -48,6 +50,7 @@ export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hun
         const h = hunters.get(n.id);
         if (!h || npcDead(n, st) || n.distance > Math.min(HUNT_VIEW, h.range + h.wander)) continue;
         if (h.tooStrong && !wild && p.combatLevel > h.level * 2) continue;
+        if (n.reachable === false && (!protect || protect(n, st) === PROTECT_MELEE)) continue;
         // An NPC whose hunt range reaches the player now comes before one that must walk first: its attack
         // style is the one that lands first.
         const reaches = n.distance <= h.range + 1;
@@ -56,9 +59,10 @@ export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hun
     return best;
 }
 
-export function findAttackerNpc(st: any, me: number | undefined): any | null {
+export function findAttackerNpc(st: any, me: number | undefined, ignoreNpcIndex?: number | null, protect?: PrayerGuardOptions['protect']): any | null {
     if (me === undefined) return null;
-    return (st.nearbyNpcs ?? []).find((n: any) => n.targetIndex === me && !npcDead(n, st)
+    return (st.nearbyNpcs ?? []).find((n: any) => n.targetIndex === me && n.index !== ignoreNpcIndex && !npcDead(n, st)
+        && !(n.reachable === false && (!protect || protect(n, st) === PROTECT_MELEE))
         && (n.optionsWithIndex ?? []).some((op: any) => /^Attack$/i.test(op.text))) ?? null;
 }
 
@@ -69,13 +73,13 @@ export function autoAttackOf(n: any, st: any, selfSlot: unknown): Action | null 
         : null;
 }
 
-export function assessThreat(st: any, p: any, self: unknown, o: Pick<PrayerGuardOptions, 'protect' | 'players' | 'hunters'>, hit: boolean): ThreatAssessment {
+export function assessThreat(st: any, p: any, self: unknown, o: Pick<PrayerGuardOptions, 'protect' | 'players' | 'hunters'>, hit: boolean, ignoreNpcIndex?: number | null): ThreatAssessment {
     if (o.protect === false) return { threatNow: false, rival: null, npc: null };
     const me = Number.isSafeInteger(self) ? 32768 + (self as number) : undefined;
     const rival = rivalPlayer(st, p, self, o.players);
-    const attacker = findAttackerNpc(st, me);
+    const attacker = findAttackerNpc(st, me, ignoreNpcIndex, o.protect);
     // A player that attacks comes first, then an NPC that attacks, then a player that can attack.
-    const npc = rival?.attacks ? null : attacker ?? (rival ? null : nearestHunter(st, p, o.hunters));
+    const npc = rival?.attacks ? null : attacker ?? (rival ? null : nearestHunter(st, p, o.hunters, o.protect));
     return { threatNow: Boolean(npc || rival || hit), rival, npc };
 }
 

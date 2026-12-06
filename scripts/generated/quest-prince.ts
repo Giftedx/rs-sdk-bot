@@ -46,7 +46,7 @@ try {
     // A guard has 32 hitpoints (draynor.npc jailguard): about ten Fire Strikes, so the fight runs until it dies.
     const clearGuards = async (): Promise<void> => {
         for (let t = 0; t < 150; t++) {
-            const g: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /^jail guard$/i.test(n.name) && n.inCombat && n.distance <= 3);
+            const g: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /^jail guard$/i.test(n.name) && n.inCombat && n.distance <= 3 && n.reachable !== false);
             if (!g) return;
             if (t % 3 === 0) await q.attackNpc(g);
             await q.waitTicks(1);
