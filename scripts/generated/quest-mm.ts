@@ -16,8 +16,15 @@ import { solve, solved, applyClick } from './mm-puzzle';
 import { selectQuestFood } from '../quest-sustain';
 import {
     bridgeStagingWaypoints,
-    canPickJailDoor,
+    auntGardenExitTicks,
+    auntTicksToGarden,
+    jailDashBranch,
+    jailPickBranch,
+    JAIL_FALLBACK_ITER,
     planTempleEscape,
+    templeBlockingGuards,
+    templeEscapePath,
+    type PatrolGuardState,
     templeGuardToClear,
 } from '../../packages/workers/src/quest/mm-helpers';
 
@@ -126,8 +133,8 @@ try {
     const shutDialog = () => q.converse([], () => !q.dialogOpen(), 10);
     const client: any = (q.s as any).client;
     // The melee weapon worn at the start (a strict account's, quest sweep fireMeleeWeapon): the greegree takes the weapon
-    // slot on the atoll, so the weapon goes back on before the demon.
-    const weapon0: number | undefined = q.s.sdk.getEquipment().find((i: any) => i?.slot === 3 && i.id !== 1387)?.id;
+    // slot on the atoll, so the weapon goes back on at the demon. A start on the atoll with the greegree worn has none.
+    const weapon0: number | undefined = q.s.sdk.getEquipment().find((i: any) => i?.slot === 3 && i.id !== 1387 && i.id !== ITEM.greegree)?.id;
 
     // A page that opens during a walk (a level-up, a stray NPC line) is clicked through, so the walk goes on.
     let walking = false;
@@ -827,13 +834,61 @@ try {
     };
     // Knockout by the ravine archers (1 in 20 arrows, mm_archer.rs2:51-53), then the cell lock (2771,2795;
     // stat_random(thieving, 95, 295), mm_jail.rs2:1-11). The patrol guards (Aberab, Trefaji) knock a human back in
-    // from 1 tile in line of sight (mm_jail.rs2:181-203), so the bot picks only when neither is within 2 tiles.
+    // from 1 tile of a guard's SW tile in line of sight (mm_jail.rs2:181-203): the bot picks and leaves behind the
+    // active guard as it leaves the lane (jailPickBranch), then runs west when the corridor is clear (jailDashClear).
     const DOOR = { x: 2771, z: 2795 };
+    // Each patrol guard's SW tile (tileX/tileZ; x/z is the render tile, 1 off for a 2x2 and behind a walker) and the
+    // last different tile it stood on, each tick near the jail.
+    const guardTrack = new Map<number, PatrolGuardState>();
+    const nearJail = (): boolean => { const p = q.pos(); return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - 2768), Math.abs(p.worldZ - 2798)) <= 16; };
+    const jailGuards = (): PatrolGuardState[] => {
+        const out: PatrolGuardState[] = [];
+        for (const n of (q.st()?.nearbyNpcs ?? []) as any[]) {
+            if (!/^(aberab|trefaji)$/i.test(n.name)) continue;
+            const x = n.tileX ?? n.x - 1, z = n.tileZ ?? n.z - 1;
+            const t = guardTrack.get(n.index);
+            const s: PatrolGuardState = !t ? { x, z } : t.x === x && t.z === z ? t : { x, z, prevX: t.x, prevZ: t.z };
+            guardTrack.set(n.index, s);
+            out.push(s);
+        }
+        return out;
+    };
+    addTick(() => { if (nearJail()) jailGuards(); });
+    const fmtGuards = (gs: readonly PatrolGuardState[]): string => gs.map(g => `${g.x},${g.z}${g.prevX !== undefined ? `<${g.prevX},${g.prevZ}` : ''}`).join(' ');
+    // Out of the door (2771,2796): up the lane to its top (2772,2801), hold there while jailDashBranch says so, then
+    // run past the rest room door to 2764,2798, along z 2799 ('direct') or z 2798 by 2769,2798 ('south'). The NOTE
+    // names the branch, the ticks held and 'timeout' when the hold ran out with a guard in the way.
+    const STAGE = { x: 2772, z: 2801 }, BELOW = { x: 2769, z: 2798 }, PAST = { x: 2764, z: 2798 };
+    const jailDash = async (label: string): Promise<void> => {
+        const p0 = q.pos();
+        if (!p0 || p0.level !== 0 || p0.worldX < 2770 || p0.worldX > 2773 || p0.worldZ < 2796 || p0.worldZ > 2802) return;
+        let hold = 0, branch = jailDashBranch(jailGuards());
+        for (let t = 0; t < 24 && branch === 'hold' && !inCell(); t++) {
+            await q.guard(`${label} dash`);
+            if (q.near(STAGE.x, STAGE.z, 0)) hold++;
+            else void q.s.direct({ type: 'walkTo', x: STAGE.x, z: STAGE.z, running: true, reason: 'SDK' });
+            await q.waitTicks(1);
+            branch = jailDashBranch(jailGuards());
+        }
+        const timedOut = branch === 'hold';
+        const t1 = q.T();
+        let below = branch === 'south', sent = -9;
+        for (let t = 0; t < 14 && !inCell() && !q.near(PAST.x, PAST.z, 1); t++) {
+            if (below && q.near(BELOW.x, BELOW.z, 0)) { below = false; sent = -9; }
+            if (t - sent >= 3) {
+                const to = below ? BELOW : PAST;
+                void q.s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
+                sent = t;
+            }
+            await q.waitTicks(1);
+        }
+        console.log(`NOTE ${label} dash branch=${timedOut ? 'timeout' : branch} hold=${hold} run=${q.T() - t1} jailed=${inCell()} guards=${fmtGuards(jailGuards())}`);
+    };
     // MM_TRACE=1: the patrol guards, the aunt and the bot each tick near the jail and the garden (a debug aid).
     if (process.env.MM_TRACE) addTick(() => {
         const p = q.pos();
         if (!p || p.worldZ > 6400 || Math.max(Math.abs(p.worldX - 2760), Math.abs(p.worldZ - 2796)) > 18) return;
-        const g = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^(aberab|trefaji|the monkey's aunt|monkey child)$/i.test(n.name)).map((n: any) => `${n.name.slice(0, 3)}@${n.x},${n.z}`).join(' ');
+        const g = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^(aberab|trefaji|the monkey's aunt|monkey child)$/i.test(n.name)).map((n: any) => `${n.name.slice(0, 3)}@${n.tileX ?? n.x},${n.tileZ ?? n.z}`).join(' ');
         console.log(`JT ${q.T()} me=${p.worldX},${p.worldZ} ${g}`);
     });
     let dlg0 = '';
@@ -857,31 +912,38 @@ try {
         const fails0 = q.msgCount(/fail to pick the lock/i);
         // The only way out is north up the lane (x 2772-2773, z 2796-2802) and west through the guards' room.
         const t0 = q.T();
-        const prevGuardPos = new Map<number, { x: number; z: number }>();
-        for (let i = 0; i < 240 && inCell(); i++) {
+        let pickBranch = 'none';
+        for (let i = 0; i < JAIL_FALLBACK_ITER + 150 && inCell(); i++) {
             await q.guard(`${label} lock`);
+            // Wait on 2771,2794: a guard on 2771,2796 knocks back a bot on the door tile 2771,2795 (practice seed 9).
             if (!q.near(2771, 2794, 0)) {
                 void q.s.direct({ type: 'walkTo', x: 2771, z: 2794, running: true, reason: 'SDK' });
             }
             const d: any = q.s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
-            const rawGuards: any[] = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^(aberab|trefaji)$/i.test(n.name));
-            const guardStates = rawGuards.map((n: any) => {
-                const prev = prevGuardPos.get(n.index);
-                return { x: n.x, z: n.z, prevX: prev?.x, prevZ: prev?.z };
-            });
-            for (const n of rawGuards) prevGuardPos.set(n.index, { x: n.x, z: n.z });
-            if (!canPickJailDoor(guardStates, i)) { await q.waitTicks(1); continue; }
+            const guards = jailGuards();
+            const branch = jailPickBranch(guards, i);
+            if (branch === 'wait') { await q.waitTicks(1); continue; }
             const door = q.findLoc(l => l.x === DOOR.x && l.z === DOOR.z && /jail door/i.test(l.name));
             if (!door) { await q.waitTicks(1); continue; }
+            pickBranch = branch;
+            console.log(`NOTE ${label} pick branch=${branch} at ${q.T()} guards=${fmtGuards(guards)}`);
+            const f1 = q.msgCount(/fail to pick the lock/i), a1 = q.msgCount(/attempt to pick the lock/i);
             await q.opLoc(door, q.opIndex(door, /pick|open/i));
-            const f1 = q.msgCount(/fail to pick the lock/i);
+            await q.waitUntil(() => !inCell() || q.msgCount(/attempt to pick the lock/i) > a1, 3);
+            if (inCell() && q.msgCount(/attempt to pick the lock/i) === a1) {
+                // The op reached the door tile and no pick started (practice seed 9): click it again.
+                console.log(`NOTE ${label} pick branch=reclick at ${q.T()} at=${q.pos()?.worldX},${q.pos()?.worldZ}`);
+                await q.opLoc(door, q.opIndex(door, /pick|open/i));
+                await q.waitUntil(() => !inCell() || q.msgCount(/attempt to pick the lock/i) > a1, 3);
+            }
             await q.waitUntil(() => !inCell() || q.msgCount(/fail to pick the lock/i) > f1, 4);
         }
         if (inCell()) await q.fail(`${label}: lock`);
         const dExit: any = q.s.sdk.getDialog();
         if (dExit?.isOpen && !dExit.isWaiting) void q.s.sdk.sendClickDialog(0);
-        console.log(`NOTE ${label} out at ${q.T()} wait=${q.T() - t0} lockFails=${q.msgCount(/fail to pick the lock/i) - fails0}`);
+        console.log(`NOTE ${label} out at ${q.T()} wait=${q.T() - t0} lockFails=${q.msgCount(/fail to pick the lock/i) - fails0} branch=${pickBranch}`);
+        await jailDash(label);
         // Re-jails drained a run to 0 points before the dungeon (hosted run 47459396058 seed 11, Hitpoints 73).
         await prayAtStatue(25);
     };
@@ -953,7 +1015,14 @@ try {
             if (!n) { await q.waitTicks(2); continue; }
             if (!q.dialogOpen()) {
                 await q.talkTo(n);
-                await q.waitUntil(() => q.dialogOpen() || ok(), 20);
+                await q.waitUntil(() => q.dialogOpen() || ok(), 5);
+                if (!q.dialogOpen() && !ok()) {
+                    // No page 5 ticks after Talk-to (practice extra:ironman-mm-garden: the child's first talk and the
+                    // toy talk each stood 17 ticks with none): send it again.
+                    console.log(`NOTE ${label} talk branch=resend at ${q.T()}`);
+                    await q.talkTo(find() ?? n);
+                    await q.waitUntil(() => q.dialogOpen() || ok(), 15);
+                }
             }
             if (ok()) return;
             if (i === 0 && q.dialogOpen()) {
@@ -1093,7 +1162,7 @@ try {
     const DUNGEON_IN = '2773,9102 2785,9103 2774,9108 2764,9120 2788,9118 2803,9098 2809,9125 2778,9129 2761,9131 2741,9135 2725,9137 2716,9134 2735,9129 2737,9124 2729,9122 2710,9119 2712,9112 2718,9110 2724,9108 2739,9104 2739,9095 2713,9094 2700,9094 2694,9105 2694,9121 2696,9127 2715,9146 2725,9146 2775,9144 2792,9141 2803,9145'
         .split(' ').map(s => { const [x, zz] = s.split(',').map(Number); return { x: x!, z: zz!, tol: 2 }; });
     const DUNGEON_OUT = [...DUNGEON_IN].reverse().slice(1).concat([{ x: 2763, z: 9104, tol: 1 }]);
-    const toDungeon = async (label: string): Promise<void> => {
+    const toDungeon = async (label: string, tries = 0): Promise<void> => {
         if (inCell()) await knockout(`${label} jail`);
         // Stage at (2791,2747) outside Dugopul's 10-tile hunt zone (mm_dugopul.rs2:1-24), then sprint directly onto
         // mm_bridge_ladder (4743 at 2803,2734) while dismissing dugopul_caught dialogs in the same tick.
@@ -1144,7 +1213,15 @@ try {
         if (z() > 2727 && z() < 6400) await q.fail(`${label}: bridge`);
         if (z() < 6400) {
             if (!greegree()) { want = PFM; await setPfm(true); }
-            await atollWalk!(`${label} to dungeon ladder`, [{ x: 2763, z: 2704, tol: 1 }]);
+            // A human here takes the ravine archers' arrows (knockout 1 in 20, mm_archer.rs2:51-53): a knockout puts the
+            // bot back in the cell (practice seed 8 at t=1770 from 2799,2721), so the crossing starts again from it.
+            await walkStop(`${label} to dungeon ladder`, [{ x: 2763, z: 2704, tol: 1 }], inCell);
+            if (inCell() && tries < 2) {
+                rejails++;
+                console.log(`NOTE ${label} ladder walk jailed at ${q.T()} try ${tries + 1}`);
+                return toDungeon(label, tries + 1);
+            }
+            if (!q.near(2763, 2704, 2)) await q.fail(`walk ${label} to dungeon ladder`);
             await locOp(`${label} dungeon down`, { x: 2763, z: 2703 }, /ladder/i, /climb/i, [], () => z() > 9000, 10);
         }
         // Protect from Melee for the whole human pass: the auto toggle came a tick late for the zombies (practice run 1:
@@ -1245,9 +1322,9 @@ try {
     // bot is in the garden only while she is away from it (margin: 2737-2747,2791-2799) and waits at 2746,2800, outside
     // it and more than 5 tiles from her route, while she is there. A tick hook pulls it out when she comes back.
     // She calls only when both stand in the garden or both outside it (mm_monkeys_aunt.rs2:13-17), so a bot in the
-    // garden is safe while she is outside it. Near = in the garden, walking in (x 2738-2739), or at her last house
-    // stop (2737,2794) for 13 ticks or more: she steps in at 2740 18 ticks after she arrives there, so the bot is out 5 ticks before (practice
-    // trace: the old margin, x >= 2737, pulled the bot out 16 ticks early and cut the child's talk).
+    // garden is safe while she is outside it. The forecast (auntTicksToGarden) gives the ticks until she steps in; with
+    // no forecast, near = in the garden, walking in (x 2738-2739), or at her last house stop (2737,2794) for 13 ticks or
+    // more: she steps in at 2740 18 ticks after she arrives there.
     let auntDoorAt = -1;
     addTick(() => {
         const a = q.npc(/monkey's aunt/i);
@@ -1261,15 +1338,49 @@ try {
     };
     const meInA = (): boolean => { const p = q.pos(); return !!p && inAuntA(p.worldX, p.worldZ); };
     const OUTSIDE = { x: 2746, z: 2800 };
+    // The aunt's tile and the tick she stepped onto it (-1: not seen arriving), for auntTicksToGarden: her patrol is
+    // fixed, so the ticks until she steps into the garden follow from her tile and her time on it.
+    let auntAt = '', auntSince = -1;
+    addTick(() => {
+        const a = q.npc(/monkey's aunt/i);
+        const k = a ? `${a.tileX ?? a.x},${a.tileZ ?? a.z}` : '';
+        if (k !== auntAt) { auntSince = auntAt && k ? q.T() : -1; auntAt = k; }
+    });
+    const auntAway = (): number | null => {
+        const a = q.npc(/monkey's aunt/i);
+        if (!a) return null;
+        return auntTicksToGarden({ x: a.tileX ?? a.x, z: a.tileZ ?? a.z }, auntSince < 0 ? undefined : q.T() - auntSince);
+    };
+    // A bot in the garden leaves when she is due in no more ticks than its run out takes (auntGardenExitTicks); with no
+    // forecast (she is off her patrol or out of view), when auntNear.
+    const auntDue = (): boolean => {
+        const p = q.pos();
+        if (!p) return false;
+        const away = auntAway();
+        return away === null ? auntNear() : away <= auntGardenExitTicks(p.worldX, p.worldZ);
+    };
     let auntWatch = false, auntExits = 0;
     addTick(() => {
-        if (!auntWatch || !meInA() || !auntNear()) return;
+        if (!auntWatch || !meInA() || !auntDue()) return;
         auntExits++;
         void q.s.direct({ type: 'walkTo', x: OUTSIDE.x, z: OUTSIDE.z, running: true, reason: 'SDK' });
     });
-    const auntClear = async (max: number): Promise<void> => {
-        for (let t = 0; t < max && auntNear(); t++) await q.waitTicks(1);
+    // Wait until the aunt stays away for `need` ticks: a banana pick or a talk stage starts only when it ends before
+    // she is due. The NOTE names the branch: go (no wait), predict (waited on the forecast), near (no forecast: waited
+    // while auntNear).
+    const auntFits = (need: number): boolean => { const away = auntAway(); return away === null ? !auntNear() : away >= need; };
+    const auntWait = async (label: string, need: number): Promise<void> => {
+        const t0 = q.T();
+        let branch = 'go';
+        for (let t = 0; t < 150 && !auntFits(need); t++) {
+            branch = auntAway() === null ? 'near' : 'predict';
+            await q.waitTicks(1);
+        }
+        console.log(`NOTE aunt ${label} branch=${branch} need=${need} waited=${q.T() - t0} away=${auntAway()}`);
     };
+    // Ticks a bot needs for a garden job of `work` ticks: in from 2746,2800 (3 ticks) unless in the garden, then out
+    // from the child's corner (auntGardenExitTicks(2743,2795) = 4).
+    const auntNeed = (work: number): number => (meInA() ? 0 : 3) + work + auntGardenExitTicks(2743, 2795);
     const CHILD = { x: 2743, z: 2795 };
 
     const spirit = async (label: string, at: { x: number; z: number }, pats: RegExp[], land: { x: number; z: number }): Promise<void> => {
@@ -1369,9 +1480,9 @@ try {
             await locOp('temple down', { x: 2794, z: 2773 }, /ladder/i, /climb-down/i, [], () => level() === 0, 10);
         };
         const floorOut = (): boolean => level() === 0 && !q.near(2806, 2785, 3);
-        const templeGuards = () => (q.st()?.nearbyNpcs ?? [])
-            .filter((n: any) => /guard/i.test(n.name ?? ''))
-            .map((n: any) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z, size: n.size ?? 2, npc: n }));
+        // Only the trapdoor guards block a player (templeBlockingGuards): practice seed 9 stepped onto 2803,2788 under a
+        // temple guard at 2802,2788 after 600 ticks of escape plans that counted it.
+        const templeGuards = () => templeBlockingGuards<any>(q.st()?.nearbyNpcs ?? []);
         // Boxed in human form: the trapdoor guards fight a player with no greegree and stay beside it (huntmode
         // aa_aggressive_melee, quest_mm.hunt; aa_monkey_guard.rs2 mm_religious_guard_attack), so steps alone do not
         // pass. Kill the guard whose tiles hold the way to the floor or the ladder (130 hitpoints, respawnrate 25,
@@ -1387,6 +1498,7 @@ try {
                 const plan = planTempleEscape({ x: a.worldX, z: a.worldZ }, guards);
                 if (plan.kind === 'floor' || plan.kind === 'ladder') break;
                 const g = templeGuardToClear<{ x: number; z: number; size: number; npc: any }>({ x: a.worldX, z: a.worldZ }, guards);
+                if (process.env.MM_TRACE) console.log(`TC ${q.T()} ${a.worldX},${a.worldZ} plan=${plan.kind} g=${g ? `${g.x},${g.z}` : '-'} hp=${target?.healthPercent ?? '-'} guards=${guards.map((u: any) => `${u.x},${u.z}`).join(' ')}`);
                 if (!g) { none++; await q.waitTicks(1); continue; }
                 none = 0;
                 if (!target || target.index !== g.npc.index || t - clicked >= 8) {
@@ -1432,6 +1544,7 @@ try {
                 if (level() !== 0 || floorOut()) break;
                 console.log(`NOTE temple boxed at ${p.worldX},${p.worldZ}: stepping out`);
                 const tried = new Map<string, number>();
+                let stepBranch = '', stuck = 0, lastX = -1, lastZ = -1;
                 const templeStepKey = (u: { x: number; z: number }): number => Math.min(
                     u.x - 2802,
                     Math.max(Math.abs(u.x - 2806), Math.abs(u.z - 2785)),
@@ -1448,6 +1561,33 @@ try {
                         continue;
                     }
                     const guards = templeGuards();
+                    // The first tile of the BFS way out (templeEscapePath), one step at a time; the greedy step below
+                    // only when there is none or that step did not move the bot.
+                    const way = templeEscapePath({ x: a.worldX, z: a.worldZ }, guards);
+                    const next = way[0];
+                    if (process.env.MM_TRACE) console.log(`TS ${q.T()} ${a.worldX},${a.worldZ} way=${way.map(w => `${w.x},${w.z}`).join(' ')} guards=${guards.map((g: any) => `${g.x},${g.z}`).join(' ')}`);
+                    // Guards in combat stand still beside a human, so 8 ticks with no way out or no move send the bot
+                    // to fight the guard in its way again (hosted run 47661331088 seed 9: greedy steps between 2804,2788
+                    // and 2805,2788 for 470 ticks, boxed by guards at 2803,2786, 2805,2786 and 2802,2788).
+                    stuck = way.length === 0 || (a.worldX === lastX && a.worldZ === lastZ) ? stuck + 1 : 0;
+                    lastX = a.worldX; lastZ = a.worldZ;
+                    if (stuck >= 8) {
+                        console.log(`NOTE temple steps branch=clear at ${q.T()} from ${a.worldX},${a.worldZ}`);
+                        stepBranch = 'clear';
+                        stuck = 0;
+                        await clearTempleGuard();
+                        continue;
+                    }
+                    if (next && (tried.get(`${next.x},${next.z}`) ?? -99) < t - 2) {
+                        if (stepBranch !== 'path') { stepBranch = 'path'; console.log(`NOTE temple steps branch=path at ${q.T()} from ${a.worldX},${a.worldZ} via ${way.map(w => `${w.x},${w.z}`).join(' ')}`); }
+                        await q.s.direct({ type: 'walkTo', x: next.x, z: next.z, running: false, reason: 'SDK' });
+                        await q.waitTicks(1);
+                        const b = q.pos()!;
+                        if (b.worldX === a.worldX && b.worldZ === a.worldZ) tried.set(`${next.x},${next.z}`, t);
+                        if (b.worldX <= 2802) await q.s.direct({ type: 'walkTo', x: 2801, z: b.worldZ, running: true, reason: 'SDK' });
+                        continue;
+                    }
+                    if (stepBranch !== 'greedy') { stepBranch = 'greedy'; console.log(`NOTE temple steps branch=greedy at ${q.T()} from ${a.worldX},${a.worldZ}`); }
                     const inGuard = (x: number, zz: number) => guards.some((g: any) => x >= g.x && x < g.x + (g.size ?? 2) && zz >= g.z && zz < g.z + (g.size ?? 2));
                     const steps = [[-1, 0], [-1, -1], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 1], [1, 0]]
                         .map(([dx, dz]) => ({ x: a.worldX + dx!, z: a.worldZ + dz! }))
@@ -1510,11 +1650,21 @@ try {
         };
         // mm_monkey_child.rs2:12-58,111-180: burst each sub-stage on its first attempt, falling back to converse1 if the aunt interrupts.
         const childPlanUsed = new Set<number>();
+        // The pages of the child's next talk stage (mm_monkey_child.rs2:1-58, the plans below), at 2 ticks a page for
+        // auntWait: the toy (6 and the talisman box), the bananas (3 and the give), then stages 0-3 of the first talk.
+        const childPages = (label: string): number => {
+            if (label === 'child toy') return 7;
+            if (q.cnt(ITEM.banana) >= 5 && q.sawText(/ok uncle!|did you get any bananas/i)) return 5;
+            if (!q.sawText(/you look strange to me|i'm not a stranger/i)) return 4;
+            if (!q.sawText(/then what are you|you do look like my uncle/i)) return 7;
+            if (!q.sawText(/told me to pick loads|ok uncle!/i)) return 12;
+            return 4;
+        };
         const childTalk = async (label: string, pats: RegExp[], ok: () => boolean, tries: number): Promise<void> => {
             for (let i = 0; i < tries && !ok(); i++) {
                 await q.guard(label);
                 await toOutside();
-                await auntClear(150);
+                await auntWait(label, auntNeed(2 * childPages(label)));
                 const child = q.npc(/^monkey child$/i);
                 // Line 160 sets %mm_monkey_child before "Ok Uncle!"; opnpcu skips greeting pages (3 'R' -> inv_del + 100t timer).
                 if (label === 'child' && !eatBananas && q.cnt(ITEM.banana) >= 5 && (!childPlanUsed.has(3) || i % 2 === 0) && q.sawText(/ok uncle!|did you get any bananas/i) && child && !q.dialogOpen()) {
@@ -1530,7 +1680,7 @@ try {
                     await converse1(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= 2; }, 40);
                     if (ok()) break;
                     await toOutside();
-                    await auntClear(150);
+                    await auntWait(label, auntNeed(2 * childPages(label)));
                 }
                 let stagePlan: readonly PlanToken[] | null = null;
                 let stepOk: () => boolean = ok;
@@ -1578,7 +1728,7 @@ try {
         for (let i = 0; i < 20 && q.cnt(ITEM.banana) < 5; i++) {
             await q.guard('bananas');
             await toOutside();
-            await auntClear(150);
+            await auntWait('banana', auntNeed(5));
             const t = pickableBananaTree();
             if (!t) { await q.waitTicks(1); continue; }
             const n0 = q.cnt(ITEM.banana);
@@ -1598,13 +1748,13 @@ try {
         for (let i = 0; i < 200 && q.T() - gaveAt < 95; i++) {
             await q.guard('extra bananas');
             const free = 28 - (q.inv()?.length ?? 0);
-            if (free <= 3 || auntNear()) { if (!meInA() && !q.near(OUTSIDE.x, OUTSIDE.z, 1)) await toOutside(); await q.waitTicks(1); continue; }
+            if (free <= 3 || !auntFits(auntNeed(5))) { if (!meInA() && !q.near(OUTSIDE.x, OUTSIDE.z, 1)) await toOutside(); await q.waitTicks(1); continue; }
             const t = pickableBananaTree();
             if (!t) { await q.waitTicks(1); continue; }
             const n0 = q.cnt(ITEM.banana);
             await q.opLoc(t, 1);
-            await q.waitUntil(() => q.cnt(ITEM.banana) > n0 || auntNear(), 5);
-            if (q.cnt(ITEM.banana) > n0) picked++; else if (!auntNear()) bad.add(`${t.x},${t.z}`);
+            await q.waitUntil(() => q.cnt(ITEM.banana) > n0 || auntDue(), 5);
+            if (q.cnt(ITEM.banana) > n0) picked++; else if (!auntDue()) bad.add(`${t.x},${t.z}`);
         }
         console.log(`NOTE extra bananas ${picked}`);
         await q.waitUntil(() => q.T() - gaveAt >= 100, 110);
@@ -1812,9 +1962,9 @@ try {
         await cutscene(inCut4, [18, 7]);
         // mm_garkor.rs2:25-47: 13 'R' -> %mm_garkor = ^garkor_joined_10th_squad + inv_add(sigil); skip L41-47 objbox/chatter.
         await talk1('garkor sigil', /^garkor$/i, [], () => q.has(ITEM.sigil), 60, { x: 2805, z: 2762 });
-        // Re-equip staff of fire (OpHeld2 clears Garkor's objbox; amulet 1727 waits until battle arrival so mm_sigil stays worn).
-        await wear('staff', 1387);
-        if (weapon0 !== undefined && q.has(weapon0)) await wear('weapon', weapon0);
+        // The greegree stays worn until the sigil takes the bot to the battle zone: a staff or weapon in the weapon slot
+        // ends the transform (equip.rs2:100-101), and the elder guards beside Garkor punch a human into the jail
+        // (mm_elder_guard.rs2:59-74, mm_jail.rs2:45-48). The battle block wields them on arrival.
         await ms(120);
     }
 
@@ -1930,17 +2080,33 @@ try {
     if (FROM < 140) {
         // Equip mm_sigil (4035, wearpos=front) and keep it worn until arrival: equip.rs2:111-112 clears
         // teleport_mm_sigil if unequipped before mm_demon.rs2:17 fires.
+        // An open page (Garkor's objbox) stops the sigil's normal timer (Player.ts processTimers, canAccess).
+        if (q.dialogOpen()) await shutDialog();
         await q.step('wear sigil', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.sigil)!, optionIndex: 2, reason: 'SDK' }), () => inBattle(), 40, 2);
         q.milestone('battle');
         const demon = () => q.npc(/^jungle demon$/i);
+        // The staff, then the start weapon, go into the weapon slot here and not at Garkor (the greegree kept the bot
+        // a monkey beside the elder guards). OpHeld is refused while delayed (OpHeldHandler.ts), so each op repeats,
+        // one every 2 ticks, until the item leaves the pack; the amulet goes on after them.
+        const wield = [1387, weapon0].filter((id): id is number => id !== undefined && q.has(id));
+        console.log(`NOTE battle wield ${wield.join(',') || 'none'} at ${q.T()}`);
+        let lastWield = -9;
+        const wieldNext = (): boolean => {
+            while (wield.length && !q.has(wield[0]!)) wield.shift();
+            const id = wield.length ? wield[0]! : (q.has(1727) ? 1727 : undefined);
+            if (id === undefined) return true;
+            if (q.T() - lastWield >= 2) { lastWield = q.T(); void q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 2, reason: 'SDK' }); }
+            return false;
+        };
         // Garkor's "Ready yourself" page comes first (garkor_final_battle, :146-152); the demon queue runs after it.
         // Toggle Protect from Magic and swap amulet of magic (1727, +10 magic attack) in parallel once p_delay(15) clears.
         await q.converse([], () => {
             if (!pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
-            if (q.has(1727)) void q.s.direct({ type: 'useInventoryItem', slot: q.slot(1727)!, optionIndex: 2, reason: 'SDK' });
-            return !!demon() && pmOn() && !q.has(1727);
+            const worn = wieldNext();
+            return !!demon() && pmOn() && worn;
         }, 80);
         if (!demon()) await q.fail('no jungle demon');
+        for (const id of wield) if (q.has(id)) await wear(id === 1387 ? 'staff' : 'weapon', id);
         if (q.has(1727)) await wear('amulet of magic', 1727);
         await q.step('protect from magic', () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }), pmOn, 3, 3);
         const lastMsg = (re: RegExp): number => Math.max(-1, ...(q.st()?.gameMessages ?? []).filter((m: any) => m.type === 0 && re.test(m.text)).map((m: any) => m.observationId ?? m.tick));
