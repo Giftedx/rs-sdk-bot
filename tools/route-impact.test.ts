@@ -1,7 +1,15 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { analyze, behindRefusal, compareSeeds, definitionChanges, formatCompare, pairRuns, pickBaseRun, routeRunTitle, segmentSignature } from './route-impact';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { SAVE_FINGERPRINT_VERSION } from '../packages/core/src/player-save';
+import { DEP_CACHE_VERSION, ROUTE_QUERY_MODULE } from '../scripts/measure/dep-cache';
+import { buildRouteManifest } from '../scripts/measure/route-manifest';
+import {
+  analyze, behindRefusal, changedFilesBetween, compareSeeds, definitionChanges, dirtyTreeRefusal, formatCompare,
+  gitBlobDigestAt, gitTreeEntry, pairRuns, pickBaseRun, pickContentAddressedRun, prefetchGitBlobDigestsAt, routeRunTitle, segmentSignature,
+} from './route-impact';
 import type { SeedRun } from './route-runs';
 
 const routes = [
@@ -170,4 +178,204 @@ test('ci.yml route run titles name the bench_ref, as routeRunTitle expects', () 
 test('--run refuses a branch that lacks base commits: their changes would read as the branch change', () => {
   expect(behindRefusal(0, 'claude/x', 'master')).toBeNull();
   expect(behindRefusal(4, 'claude/x', 'master')).toBe('rebase claude/x onto origin/master first: it lacks 4 commit(s) of master, whose changes would show as its own');
+  expect(dirtyTreeRefusal('')).toBeNull();
+  expect(dirtyTreeRefusal(' M packages/core/src/walk.ts\n')).toContain('commit and push');
+});
+
+test('BUG-R1: runtime module records still mark Worker thread scripts, content packs, and bunfig.toml', () => {
+  const runtime = new Map([
+    ['r:strict:01', new Set(['cook-job.ts', ROUTE_QUERY_MODULE, 'packages/core/src/loop-watchdog.ts', 'packages/core/src/obj-pack.ts'])],
+  ]);
+  for (const file of [
+    'packages/core/src/route-worker.ts',
+    'packages/core/src/loop-watchdog-worker.ts',
+    'vendor/rs-sdk/server/content/pack/obj.pack',
+    'bunfig.toml',
+  ]) {
+    const out = analyze({ ...base, changed: [file], runtime });
+    expect(out.routes[0]!.first).toBe(1);
+    expect(out.routes[0]!.segments[1]!.files).toEqual([file]);
+  }
+});
+
+test('BUG-R2: segmentSignature includes companion definitions', () => {
+  const a = segmentSignature({ script: 'a.ts', args: [], pass: () => true, companions: [{ suffix: 'alt', preset: 'p1' }] });
+  const b = segmentSignature({ script: 'a.ts', args: [], pass: () => true, companions: [{ suffix: 'alt', preset: 'p2' }] });
+  expect(a).not.toBe(b);
+});
+
+test('BUG-R5: pickBaseRun reuses queued runs with no materialized jobs yet and checks artifact SHA', () => {
+  const title = routeRunTitle('strict', '7,8,9');
+  const shaA = 'a'.repeat(40), shaB = 'b'.repeat(40);
+  const runs = [
+    { id: 10, status: 'queued', conclusion: null, display_title: title, head_sha: shaA },
+    { id: 11, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaA },
+  ];
+  expect(pickBaseRun([runs[0]!], () => [], 'strict', '7,8,9', () => [])).toBe('10');
+  const wrongShaArts = [7, 8, 9].map(s => ({ name: `route-chain-strict-s${s}-${shaB}`, expired: false }));
+  expect(pickBaseRun([runs[1]!], () => [7, 8, 9].map(s => `route-chain strict s${s}`), 'strict', '7,8,9', () => wrongShaArts, shaA)).toBeUndefined();
+});
+
+test('content-addressed cross-commit and cross-branch reuse hits on unchanged inputs and fails closed on every adversarial mutation', () => {
+  const title = routeRunTitle('strict', '7,8,9');
+  const shaBase = '1'.repeat(40);
+  const shaPr = '2'.repeat(40);
+  const shaMaster = '3'.repeat(40);
+  const jobs = [7, 8, 9].map(s => `route-chain strict s${s}`);
+  const arts = (sha: string) => [7, 8, 9].map(s => ({ name: `route-chain-strict-s${s}-${sha}`, expired: false }));
+  const segSigs = [{ key: 'r:strict:00', signature: 'sig0' }, { key: 'r:strict:01', signature: 'sig1' }];
+  const harnessFiles = ['bunfig.toml', 'scripts/measure/bench-exec.ts'];
+  const sdkPatchFiles = ['patches/rs-sdk-working.patch', 'rs-sdk.pin'];
+  const conservativeClosure = new Set([
+    ...harnessFiles, ...sdkPatchFiles, 'scripts/measure/route-cases.ts', 'seg0.ts', 'seg1.ts', 'unused-branch.ts',
+    'packages/core/src/route-worker.ts', 'vendor/rs-sdk/server/content/pack/obj.pack',
+  ]);
+
+  const filesBySha: Record<string, Record<string, string>> = {
+    [shaBase]: {
+      'bunfig.toml': 'h1', 'scripts/measure/bench-exec.ts': 'h2',
+      'patches/rs-sdk-working.patch': 'p1', 'rs-sdk.pin': 'p2',
+      'seg0.ts': 's0', 'seg1.ts': 's1', 'unused-branch.ts': 'u1',
+      'packages/core/src/route-worker.ts': 'rw1', 'vendor/rs-sdk/server/content/pack/obj.pack': 'obj1',
+    },
+    [shaPr]: {
+      'bunfig.toml': 'h1', 'scripts/measure/bench-exec.ts': 'h2',
+      'patches/rs-sdk-working.patch': 'p1', 'rs-sdk.pin': 'p2',
+      'seg0.ts': 's0', 'seg1.ts': 's1', 'unused-branch.ts': 'u2-changed',
+      'packages/core/src/route-worker.ts': 'rw1', 'vendor/rs-sdk/server/content/pack/obj.pack': 'obj1',
+    },
+    [shaMaster]: {
+      'bunfig.toml': 'h1', 'scripts/measure/bench-exec.ts': 'h2',
+      'patches/rs-sdk-working.patch': 'p1', 'rs-sdk.pin': 'p2',
+      'seg0.ts': 's0', 'seg1.ts': 's1', 'unused-branch.ts': 'u2-changed',
+      'packages/core/src/route-worker.ts': 'rw1', 'vendor/rs-sdk/server/content/pack/obj.pack': 'obj1',
+    },
+  };
+  const digestAt = (sha: string, rel: string) => filesBySha[sha]?.[rel] ?? '-';
+  const makeManifest = (seed: number, depVer = DEP_CACHE_VERSION, fpVer = SAVE_FINGERPRINT_VERSION) => ({
+    ...buildRouteManifest({
+      route: 'strict',
+      seed,
+      harness: { 'bunfig.toml': 'h1', 'scripts/measure/bench-exec.ts': 'h2' },
+      sdkAndPatches: { 'patches/rs-sdk-working.patch': 'p1', 'rs-sdk.pin': 'p2' },
+      vendorTreeDigest: 'v1',
+      segments: [
+        { i: 0, id: 'start', key: 'r:strict:00', signature: 'sig0', caseHash: 'c0', startFingerprint: 'new-account', endFingerprint: 'fp0', ticks: 3, ok: true, depSource: 'loaded', deps: { 'seg0.ts': 's0', 'bunfig.toml': 'h1' } },
+        { i: 1, id: 'cook', key: 'r:strict:01', signature: 'sig1', caseHash: 'c1', startFingerprint: 'fp0', endFingerprint: 'fp1', ticks: 360, ok: true, depSource: 'loaded', deps: { 'seg1.ts': 's1', 'packages/core/src/route-worker.ts': 'rw1', 'vendor/rs-sdk/server/content/pack/obj.pack': 'obj1', 'bunfig.toml': 'h1' } },
+      ],
+    }),
+    depCacheVersion: depVer,
+    saveFingerprintVersion: fpVer,
+  });
+
+  // 1. Cross-branch PR -> master zero-diff reuse (never re-run master per PR!).
+  const crossBranch = pickContentAddressedRun({
+    runs: [{ id: 100, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaPr, head_branch: 'agy/feature' }],
+    route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
+    harnessFiles, sdkPatchFiles, conservativeClosure,
+    jobsOf: () => jobs, artifactsOf: () => arts(shaPr), manifestsOf: () => null,
+    diffBetween: () => ['docs/plans/joined-plan.md'],
+    treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk',
+    digestAt,
+  });
+  expect(crossBranch).toEqual({ id: '100', sha: shaPr, branch: 'agy/feature', mode: 'zero-diff' });
+
+  // 2. In-progress run reuse on unrelated master push (eliminates concurrent stampede).
+  const inFlight = pickContentAddressedRun({
+    runs: [{ id: 101, status: 'in_progress', conclusion: null, display_title: title, head_sha: shaBase, head_branch: 'master' }],
+    route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
+    harnessFiles, sdkPatchFiles, conservativeClosure,
+    jobsOf: () => jobs, artifactsOf: () => [], manifestsOf: () => null,
+    diffBetween: () => ['README.md'],
+    treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk',
+    digestAt,
+  });
+  expect(inFlight).toEqual({ id: '101', sha: shaBase, branch: 'master', mode: 'zero-diff' });
+
+  // 3. Manifest-based reuse when an unused static-closure file changed but every loaded dep + Worker + pack + harness matches.
+  const manifestHit = pickContentAddressedRun({
+    runs: [{ id: 102, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaBase, head_branch: 'master' }],
+    route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
+    harnessFiles, sdkPatchFiles, conservativeClosure,
+    jobsOf: () => jobs, artifactsOf: () => arts(shaBase),
+    manifestsOf: () => new Map([7, 8, 9].map(s => [s, makeManifest(s)])),
+    diffBetween: () => ['unused-branch.ts'],
+    treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk',
+    digestAt,
+  });
+  expect(manifestHit).toEqual({ id: '102', sha: shaBase, branch: 'master', mode: 'manifest' });
+
+  // 4. Adversarial MUST-MISS cases:
+  // (a) vendor/rs-sdk submodule bump
+  expect(pickContentAddressedRun({
+    runs: [{ id: 102, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaBase, head_branch: 'master' }],
+    route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
+    harnessFiles, sdkPatchFiles, conservativeClosure,
+    jobsOf: () => jobs, artifactsOf: () => arts(shaBase),
+    manifestsOf: () => new Map([7, 8, 9].map(s => [s, makeManifest(s)])),
+    diffBetween: () => [],
+    treeEntryAt: sha => sha === shaBase ? '160000 commit aaaa\tvendor/rs-sdk' : '160000 commit bbbb\tvendor/rs-sdk',
+    digestAt,
+  })).toBeUndefined();
+
+  // (b) 1-byte mutation in route-worker.ts or obj.pack or bunfig.toml or patches/*.patch
+  for (const mutated of ['packages/core/src/route-worker.ts', 'vendor/rs-sdk/server/content/pack/obj.pack', 'bunfig.toml', 'patches/rs-sdk-working.patch']) {
+    expect(pickContentAddressedRun({
+      runs: [{ id: 102, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaBase, head_branch: 'master' }],
+      route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
+      harnessFiles, sdkPatchFiles, conservativeClosure,
+      jobsOf: () => jobs, artifactsOf: () => arts(shaBase),
+      manifestsOf: () => new Map([7, 8, 9].map(s => [s, makeManifest(s)])),
+      diffBetween: () => [mutated],
+      treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk',
+      digestAt: (sha, rel) => sha === shaMaster && rel === mutated ? 'MUTATED' : digestAt(sha, rel),
+    })).toBeUndefined();
+  }
+
+  // (c) Pre-B-1 manifest version (depCacheVersion=1) refuses manifest reuse when diff touches closure.
+  expect(pickContentAddressedRun({
+    runs: [{ id: 102, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaBase, head_branch: 'master' }],
+    route: 'strict', seeds: '7,8,9', targetSha: shaMaster, segmentSignatures: segSigs,
+    harnessFiles, sdkPatchFiles, conservativeClosure,
+    jobsOf: () => jobs, artifactsOf: () => arts(shaBase),
+    manifestsOf: () => new Map([7, 8, 9].map(s => [s, makeManifest(s, DEP_CACHE_VERSION - 1)])),
+    diffBetween: () => ['unused-branch.ts'],
+    treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk',
+    digestAt,
+  })).toBeUndefined();
+});
+
+test('gitBlobDigestAt, changedFilesBetween, and gitTreeEntry resolve real commits cleanly', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'route-impact-git-'));
+  const g = (args: string[]) => {
+    const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  try {
+    g(['init', '-q']);
+    g(['config', 'user.email', 'test@example.com']);
+    g(['config', 'user.name', 'Test']);
+    mkdirSync(join(dir, 'src'), { recursive: true });
+    writeFileSync(join(dir, 'src/a.ts'), 'export const x = 1;\n');
+    writeFileSync(join(dir, 'README.md'), 'v1\n');
+    g(['add', '.']);
+    g(['commit', '-q', '-m', 'c1']);
+    const c1 = g(['rev-parse', 'HEAD']);
+
+    writeFileSync(join(dir, 'README.md'), 'v2\n');
+    g(['add', '.']);
+    g(['commit', '-q', '-m', 'c2']);
+    const c2 = g(['rev-parse', 'HEAD']);
+
+    expect(changedFilesBetween(c1, c2, dir)).toEqual(['README.md']);
+    prefetchGitBlobDigestsAt(c1, ['src/a.ts', 'README.md', 'missing.ts'], dir);
+    prefetchGitBlobDigestsAt(c2, ['src/a.ts', 'README.md'], dir);
+    expect(gitBlobDigestAt(c1, 'src/a.ts', dir)).toBe(gitBlobDigestAt(c2, 'src/a.ts', dir));
+    expect(gitBlobDigestAt(c1, 'README.md', dir)).not.toBe(gitBlobDigestAt(c2, 'README.md', dir));
+    expect(gitBlobDigestAt(c1, 'missing.ts', dir)).toBe('-');
+    expect(gitTreeEntry(c1, 'src/a.ts', dir)).toBe(gitTreeEntry(c2, 'src/a.ts', dir));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

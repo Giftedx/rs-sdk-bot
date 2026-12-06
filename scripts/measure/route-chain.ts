@@ -27,8 +27,9 @@ import { join, relative, resolve } from 'node:path';
 import { parsePracticeSave, saveClock, saveFingerprint, withSavePlaytime } from '../../packages/core/src/player-save';
 import { floorGB, freeGB, unitsThatFit } from '../../packages/core/src/heavy-admission';
 import { BENCH_CASE_GB } from './bench-start-check';
-import { digestFiles, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type DepSource } from './dep-cache';
+import { digestFiles, fileDigest, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type Deps, type DepSource } from './dep-cache';
 import { ROUTES, segmentKey, type Route } from './route-cases';
+import { buildRouteManifest, canHydrateSegment, ROUTE_MANIFEST_FILE, segmentSignature, type RouteManifest, type SegmentManifest } from './route-manifest';
 
 const root = resolve(import.meta.dir, '..', '..');
 const OUT_ROOT = process.env.ROUTE_CHAIN_OUT ?? '.practice/route-chain';
@@ -96,7 +97,66 @@ const fingerprintOf = (path: string) => {
   return { fingerprint: saveFingerprint(parsePracticeSave(bytes), clock.energy), playtime: clock.playtime };
 };
 
-type ChainOpts = { from?: string; to?: string; cache: boolean; verify: boolean; trace: boolean; sets: string[] };
+// Hydrates segment variants from an earlier run's seed artifact directory (which can come from another branch,
+// bypassing GitHub Actions' branch-scoped cache) into `cacheDir`, gated on matching DEP_CACHE_VERSION,
+// SAVE_FINGERPRINT_VERSION, caseHash, startFingerprint, and every segment dependency file digest.
+export function hydrateCacheFromManifestDir(
+  manifestDir: string,
+  route: Route,
+  opts: {
+    cacheDir?: string;
+    sets?: readonly string[];
+    caseHashOf: (key: string) => string | undefined;
+    rootDir?: string;
+  },
+): number {
+  const manifestPath = join(manifestDir, ROUTE_MANIFEST_FILE);
+  if (!existsSync(manifestPath)) return 0;
+  let manifest: RouteManifest;
+  try { manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as RouteManifest; } catch { return 0; }
+  const reportPath = join(manifestDir, 'report.json');
+  const reportRows: SegmentRow[] = existsSync(reportPath)
+    ? ((JSON.parse(readFileSync(reportPath, 'utf8')) as { rows?: SegmentRow[] }).rows ?? [])
+    : [];
+  const rootDir = opts.rootDir ?? root;
+  const cacheDir = opts.cacheDir ?? CACHE_DIR;
+  const sets = opts.sets ?? [];
+  const digestOf = (rel: string) => fileDigest(rootDir, rel);
+  let hydrated = 0;
+  let startFingerprint = 'new-account';
+  for (let i = 0; i < route.segments.length; i++) {
+    const seg = route.segments[i]!, key = segmentKey(route, i);
+    const caseHash = opts.caseHashOf(key);
+    if (!caseHash) break;
+    const matched = canHydrateSegment(manifest, key, caseHash, startFingerprint, digestOf);
+    if (!matched || !matched.endFingerprint) break;
+    const name = `${String(i).padStart(2, '0')}-${seg.id}`;
+    const savPath = join(manifestDir, `${name}.sav`);
+    if (!existsSync(savPath)) break;
+    const entryDir = join(cacheDir, cacheKey(caseHash, startFingerprint, sets));
+    if (!findVariant(rootDir, entryDir, ['row.json', 'end.sav'])) {
+      const rowFromReport = reportRows.find(r => r.i === i && r.key === key);
+      const row: SegmentRow = rowFromReport ?? {
+        i, id: seg.id, key, ok: true, cached: false, ticks: matched.ticks, startPlaytime: 0, endPlaytime: matched.ticks,
+        startFingerprint: matched.startFingerprint, endFingerprint: matched.endFingerprint, ledger: null, wallMs: 0,
+        result: null, caseHash, deps: { source: matched.depSource, files: Object.keys(matched.deps).length },
+      };
+      const logPath = join(manifestDir, `${name}.log`);
+      const modPath = join(manifestDir, `${name}.modules.json`);
+      storeVariant(entryDir, matched.deps, matched.depSource, dir => {
+        copyFileSync(savPath, join(dir, 'end.sav'));
+        writeFileSync(join(dir, 'worker.log'), existsSync(logPath) ? readFileSync(logPath, 'utf8') : '');
+        if (existsSync(modPath)) copyFileSync(modPath, join(dir, 'modules.json'));
+        writeFileSync(join(dir, 'row.json'), JSON.stringify(row, null, 1));
+      });
+      hydrated++;
+    }
+    startFingerprint = matched.endFingerprint;
+  }
+  return hydrated;
+}
+
+type ChainOpts = { from?: string; to?: string; cache: boolean; verify: boolean; trace: boolean; sets: string[]; hydrateFrom?: string };
 type BenchResult = { ok: boolean; savedTicks?: number; endPlaytime?: number; endFingerprint?: string; endSettled?: boolean; result: string | null };
 
 // The bench environment of a chain, and the bench modules it reads, loaded once.
@@ -104,25 +164,54 @@ async function chainTools(seed: number, sets: readonly string[]) {
   process.env.BENCH_SEED = String(seed);
   process.env.BENCH_LOCKSTEP = '1';
   process.env.BENCH_ALL = '1';
+  const setKeys = sets.map(kv => kv.split('=')[0]!);
   for (const kv of sets) { const [k, ...v] = kv.split('='); process.env[k!] = v.join('='); }
   const { computeCaseHash } = await import('./aio-practice-bench');
-  const { caseClosureFiles, entryClosureFiles, resolveCaseEntries } = await import('./bench-exec');
+  const {
+    benchHarnessFiles, caseClosureFiles, entryClosureFiles, isHashableEnvKey, resolveCaseEntries,
+    sdkAndPatchesFiles, vendorWorkingTreeDigest,
+  } = await import('./bench-exec');
   const { benchCases } = await import('./aio-bench-cases');
   const cases = new Map(benchCases().map(c => [c.key, c]));
   type Case = NonNullable<ReturnType<typeof cases.get>>;
-  // The files a stored result depends on (dep-cache.ts segmentDeps), and the store of one passed result.
-  const store = (entryDir: string, c: Case, endSave: string, text: string, modules: string, row: SegmentRow): string => {
+  const computeDeps = (c: Case, modules: string): { deps: Deps; depSource: DepSource } => {
     const recorded = existsSync(modules) ? JSON.parse(readFileSync(modules, 'utf8')) as string[] : null;
-    const deps = segmentDeps(recorded, resolveCaseEntries(c), () => caseClosureFiles(c), () => entryClosureFiles(ROUTE_SERVICE_ENTRIES));
-    row.deps = { source: deps.source, files: deps.files.length };
-    return storeVariant(entryDir, digestFiles(root, deps.files), deps.source, dir => {
+    const d = segmentDeps(
+      recorded,
+      resolveCaseEntries(c),
+      () => caseClosureFiles(c),
+      () => entryClosureFiles(ROUTE_SERVICE_ENTRIES),
+      entries => entryClosureFiles(entries),
+    );
+    return { deps: digestFiles(root, d.files), depSource: d.source };
+  };
+  // The files a stored result depends on (dep-cache.ts segmentDeps), and the store of one passed result.
+  const store = (entryDir: string, c: Case, endSave: string, text: string, modules: string, row: SegmentRow): { variantDir: string; deps: Deps; depSource: DepSource } => {
+    const { deps, depSource } = computeDeps(c, modules);
+    row.deps = { source: depSource, files: Object.keys(deps).length };
+    const variantDir = storeVariant(entryDir, deps, depSource, dir => {
       copyFileSync(endSave, join(dir, 'end.sav'));
       writeFileSync(join(dir, 'worker.log'), text);
       if (existsSync(modules)) copyFileSync(modules, join(dir, 'modules.json'));
       writeFileSync(join(dir, 'row.json'), JSON.stringify(row, null, 1));
     });
+    return { variantDir, deps, depSource };
   };
-  return { cases, store, caseHashOf: (c: Case) => computeCaseHash(c, undefined, { closure: false }) };
+  const rel = (abs: string) => relative(root, abs).replaceAll('\\', '/');
+  return {
+    cases,
+    computeDeps,
+    store,
+    caseHashOf: (c: Case) => computeCaseHash(c, undefined, { closure: false }),
+    manifestMeta: () => ({
+      harness: digestFiles(root, benchHarnessFiles()),
+      sdkAndPatches: digestFiles(root, sdkAndPatchesFiles().map(rel)),
+      vendorTreeDigest: vendorWorkingTreeDigest(),
+      env: Object.entries(process.env)
+        .filter((e): e is [string, string] => e[1] !== undefined && isHashableEnvKey(e[0], setKeys))
+        .sort(([a], [b]) => a.localeCompare(b)),
+    }),
+  };
 }
 
 // Runs the bench case of one segment from the save `start`; the worker leaves its logout save at `endSave`.
@@ -200,6 +289,12 @@ const staleWallMs = (stale: string | undefined, fallback: number): number => {
 async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: number, slice?: Slice): Promise<string[]> {
   const tools = await chainTools(seed, opts.sets);
   pruneRouteCache();
+  if (opts.hydrateFrom) {
+    hydrateCacheFromManifestDir(opts.hydrateFrom, route, {
+      sets: opts.sets,
+      caseHashOf: k => { const c = tools.cases.get(k); return c ? tools.caseHashOf(c) : undefined; },
+    });
+  }
   const dir = join(OUT_ROOT, route.name, `seed-${seed}`, 'speculate');
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -253,7 +348,8 @@ async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: numb
           endPlaytime: run.r!.endPlaytime ?? null, startFingerprint: from.fingerprint, endFingerprint: run.r!.endFingerprint ?? null,
           ledger: parseLedgers(run.text), wallMs: Date.now() - s0, result: run.failure, caseHash: step.caseHash,
         };
-        stored.push(relative(CACHE_ROOT, tools.store(step.entryDir, tools.cases.get(key)!, endSave, run.text, modules, row)).replaceAll('\\', '/'));
+        const saved = tools.store(step.entryDir, tools.cases.get(key)!, endSave, run.text, modules, row);
+        stored.push(relative(CACHE_ROOT, saved.variantDir).replaceAll('\\', '/'));
       }
       console.log(`ROUTE_CHAIN_SPECULATE ${JSON.stringify({ seed, i: step.i, id: seg.id, ok, guessed: !!steps[step.i - 1]?.stale, wallMs: Date.now() - s0 })}`);
     }
@@ -272,11 +368,19 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
   const tools = await chainTools(seed, opts.sets);
   const cases = tools.cases;
   if (opts.cache) pruneRouteCache();
+  if (opts.cache && opts.hydrateFrom) {
+    const n = hydrateCacheFromManifestDir(opts.hydrateFrom, route, {
+      sets: opts.sets,
+      caseHashOf: k => { const c = cases.get(k); return c ? tools.caseHashOf(c) : undefined; },
+    });
+    if (n > 0) console.log(`ROUTE_CHAIN_HYDRATE ${JSON.stringify({ seed, from: opts.hydrateFrom, hydrated: n })}`);
+  }
   const dir = join(OUT_ROOT, route.name, `seed-${seed}`);
   mkdirSync(dir, { recursive: true });
   let start = join(dir, 'start.sav');
   writeFileSync(start, new Uint8Array());
   const rows: SegmentRow[] = [];
+  const segManifests: SegmentManifest[] = [];
   const last = opts.to ? route.segments.findIndex(s => s.id === opts.to) : route.segments.length - 1;
   if (last < 0) throw new Error(`route ${route.name} has no segment ${opts.to}`);
   const first = opts.from ? route.segments.findIndex(s => s.id === opts.from) : 0;
@@ -295,10 +399,15 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
     const t0 = Date.now();
     const checkSaves = (ok: boolean, stdout: string) => checkSegmentSaves(seg, name, start, endSave, ok, stdout);
     let row: SegmentRow;
+    let segDeps: { deps: Deps; depSource: DepSource } | undefined;
     rmSync(modules, { force: true });
     if (i < first && !entry) throw new Error(`--from ${opts.from}: segment ${name} is not cached for this start state; run the chain without --from first`);
     if (entry && (i < first || (opts.cache && !opts.verify && !opts.from))) {
       const cached = JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow;
+      try {
+        const storedDeps = JSON.parse(readFileSync(join(entry, 'deps.json'), 'utf8')) as { source?: DepSource; deps?: Deps };
+        if (storedDeps.deps) segDeps = { deps: storedDeps.deps, depSource: storedDeps.source ?? 'loaded' };
+      } catch { /* fallback below */ }
       // The entry may come from a chain that reached this start state at another playtime: the copy keeps the
       // segment's ticks on this chain's clock, so the last save's playtime stays the route's logged-in ticks.
       writeFileSync(endSave, withSavePlaytime(readFileSync(join(entry, 'end.sav')), from.playtime + (cached.ticks ?? 0)));
@@ -327,9 +436,28 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
       };
       // Read before the store: a rerun with the same file digests replaces this very variant.
       const before = opts.verify && ok && entry ? JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow : null;
-      if (ok && opts.cache) tools.store(entryDir, c, endSave, text, modules, row);
+      if (ok && opts.cache) {
+        const stored = tools.store(entryDir, c, endSave, text, modules, row);
+        segDeps = { deps: stored.deps, depSource: stored.depSource };
+      } else {
+        segDeps = tools.computeDeps(c, modules);
+      }
       if (before) console.log(`ROUTE_CHAIN_VERIFY ${JSON.stringify(verifyLine(seed, name, before, row))}`);
     }
+    segDeps ??= tools.computeDeps(c, modules);
+    segManifests.push({
+      i,
+      id: seg.id,
+      key,
+      signature: segmentSignature(seg),
+      caseHash,
+      startFingerprint: from.fingerprint,
+      endFingerprint: row.endFingerprint,
+      ticks: row.ticks,
+      ok: row.ok,
+      depSource: segDeps.depSource,
+      deps: segDeps.deps,
+    });
     // A hosted job log keeps stdout only: the reason of a failed segment goes there.
     if (!row.ok) console.log(`ROUTE_CHAIN_FAIL ${name}\n${readFileSync(log, 'utf8').split('\n').filter(l => !/^AIO_BENCH_(COVERAGE|PLANNERS)/.test(l)).slice(-40).join('\n')}`);
     rows.push(row);
@@ -341,6 +469,21 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
   const total = rows.reduce((n, r) => n + (r.ticks ?? 0), 0);
   const summary = { route: route.name, seed, ok: done, segments: rows.length, of: route.segments.length, ticks: done ? total : null, partialTicks: total, cached: rows.filter(r => r.cached).length, wallMs: rows.reduce((n, r) => n + r.wallMs, 0), failed: rows.find(r => !r.ok)?.key ?? null };
   writeFileSync(join(dir, 'report.json'), JSON.stringify({ ...summary, rows }, null, 1));
+  if (!opts.from && !opts.to) {
+    const meta = tools.manifestMeta();
+    const manifest = buildRouteManifest({
+      route: route.name,
+      seed,
+      args: '',
+      sets: opts.sets,
+      harness: meta.harness,
+      sdkAndPatches: meta.sdkAndPatches,
+      vendorTreeDigest: meta.vendorTreeDigest,
+      env: meta.env,
+      segments: segManifests,
+    });
+    writeFileSync(join(dir, ROUTE_MANIFEST_FILE), JSON.stringify(manifest, null, 1));
+  }
   console.log(`ROUTE_CHAIN_RESULT ${JSON.stringify(summary)}`);
   return { summary, rows };
 }
@@ -366,7 +509,8 @@ if (import.meta.main) {
   for (let i = argv.indexOf('--set'); i >= 0; i = argv.indexOf('--set')) sets.push(argv.splice(i, 2)[1]!);
   const seeds = value('--seeds'), seedJobs = Math.max(1, Number(value('--seed-jobs') ?? 1)), seed = Number(value('--seed') ?? 7), guessSlice = value('--guess-slice');
   if (guessSlice && seeds) throw new Error('--guess-slice runs one seed: give --seed');
-  const from = value('--from'), to = value('--to'), trace = has('--trace'), noCache = has('--no-cache'), verify = has('--verify'), noSpeculate = has('--no-speculate');
+  const from = value('--from'), to = value('--to'), hydrateFrom = value('--hydrate-from') ?? process.env.ROUTE_CHAIN_HYDRATE_FROM;
+  const trace = has('--trace'), noCache = has('--no-cache'), verify = has('--verify'), noSpeculate = has('--no-speculate');
   const name = argv.shift() ?? 'ironman-strict';
   if (argv.length) throw new Error(`unknown arguments: ${argv.join(' ')}`);
   const route = ROUTES[name];
@@ -379,7 +523,7 @@ if (import.meta.main) {
     await Promise.all(Array.from({ length: Math.min(seedJobs, list.length) }, async (_, job) => {
       while (next < list.length) {
         const one = list[next++]!;
-        const child = Bun.spawn(['bun', import.meta.path, name, '--seed', String(one), ...(from ? ['--from', from] : []), ...(to ? ['--to', to] : []), ...(trace ? ['--trace'] : []), ...(noCache ? ['--no-cache'] : []), ...(verify ? ['--verify'] : []), ...(noSpeculate ? ['--no-speculate'] : []), ...sets.flatMap(s => ['--set', s])], {
+        const child = Bun.spawn(['bun', import.meta.path, name, '--seed', String(one), ...(from ? ['--from', from] : []), ...(to ? ['--to', to] : []), ...(hydrateFrom ? ['--hydrate-from', hydrateFrom] : []), ...(trace ? ['--trace'] : []), ...(noCache ? ['--no-cache'] : []), ...(verify ? ['--verify'] : []), ...(noSpeculate ? ['--no-speculate'] : []), ...sets.flatMap(s => ['--set', s])], {
           cwd: root, stdout: 'inherit', stderr: 'inherit', windowsHide: true,
           // Seeds side by side take the engine slots that speculation would use, so it runs only with one seed job.
           env: { ...process.env, ...(seedJobs > 1 ? { BENCH_SLOT_BASE: String(job * 8), BENCH_PARALLEL: '1', ROUTE_CHAIN_SPECULATE: '0' } : {}) },
@@ -396,7 +540,7 @@ if (import.meta.main) {
     console.log(`ROUTE_CHAIN_SEEDS ${JSON.stringify({ route: route.name, seeds: list, ticks, failed: reports.map(r => r?.failed ?? null), median: okTicks.length ? okTicks[Math.floor((okTicks.length - 1) / 2)] : null })}`);
     process.exit(ticks.every(t => t !== null) ? 0 : 1);
   }
-  const opts: ChainOpts = { from, to, cache: !noCache, verify, trace, sets };
+  const opts: ChainOpts = { from, to, cache: !noCache, verify, trace, sets, hydrateFrom };
   const guesses = opts.cache && !verify && !from && !trace && !noSpeculate;
   if (guessSlice) {
     // The chain walk runs in its own job: this job only runs its slice and lists what it stored for that job.

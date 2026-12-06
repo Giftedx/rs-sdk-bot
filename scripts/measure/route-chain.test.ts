@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { withSavePlaytime } from '../../packages/core/src/player-save';
@@ -16,7 +16,7 @@ describe('route chain', () => {
     expect(verifyLine(7, '01-x', { ticks: 10, endFingerprint: 'a' }, { ticks: 10, endFingerprint: 'a' }).same).toBe(true);
     const src = readFileSync(new URL('./route-chain.ts', import.meta.url), 'utf8');
     expect(src.indexOf('const before = opts.verify')).toBeGreaterThan(0);
-    expect(src.indexOf('const before = opts.verify')).toBeLessThan(src.indexOf('if (ok && opts.cache) tools.store(entryDir'));
+    expect(src.indexOf('const before = opts.verify')).toBeLessThan(src.indexOf('tools.store(entryDir'));
   });
 
   test('speculation runs each missed segment it has a start for, and stops after a miss with no stale entry', () => {
@@ -147,6 +147,72 @@ describe('trace diff', () => {
       expect(saved.settled).toBe(true);
       expect(saved.playtime).toBe(startPlaytime + 1744);
       expect(readFileSync(target).equals(withSavePlaytime(base, startPlaytime + 1744))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('cross-branch artifact hydration', () => {
+  test('hydrates matching versioned manifest segments into dep-cache and refuses version or dep mismatches', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'route-hydrate-'));
+    try {
+      const { hydrateCacheFromManifestDir } = await import('./route-chain');
+      const { ROUTES, segmentKey } = await import('./route-cases');
+      const { DEP_CACHE_VERSION, digestFiles, findVariant } = await import('./dep-cache');
+      const { buildRouteManifest, ROUTE_MANIFEST_FILE, segmentSignature } = await import('./route-manifest');
+
+      const route = ROUTES['ironman-duke-start']!;
+      const repoRoot = join(dir, 'repo');
+      const artDir = join(dir, 'artifact');
+      const cacheDir = join(dir, 'cache');
+      mkdirSync(repoRoot, { recursive: true });
+      mkdirSync(artDir, { recursive: true });
+      writeFileSync(join(repoRoot, 'seg0.ts'), 'export const a = 1;');
+      writeFileSync(join(repoRoot, 'seg1.ts'), 'export const b = 1;');
+      writeFileSync(join(artDir, '00-start.sav'), Buffer.from([1, 2, 3, 4]));
+      writeFileSync(join(artDir, '01-duke.sav'), Buffer.from([5, 6, 7, 8]));
+      writeFileSync(join(artDir, '00-start.log'), 'RESULT ok start\n');
+      writeFileSync(join(artDir, '01-duke.log'), 'RESULT ok duke\n');
+
+      const k0 = segmentKey(route, 0), k1 = segmentKey(route, 1);
+      const manifest = buildRouteManifest({
+        route: route.name,
+        seed: 7,
+        harness: digestFiles(repoRoot, ['seg0.ts']),
+        sdkAndPatches: {},
+        vendorTreeDigest: 'v1',
+        segments: [
+          {
+            i: 0, id: route.segments[0]!.id, key: k0, signature: segmentSignature(route.segments[0]!),
+            caseHash: 'ch0', startFingerprint: 'new-account', endFingerprint: 'fp0', ticks: 3, ok: true,
+            depSource: 'loaded', deps: digestFiles(repoRoot, ['seg0.ts']),
+          },
+          {
+            i: 1, id: route.segments[1]!.id, key: k1, signature: segmentSignature(route.segments[1]!),
+            caseHash: 'ch1', startFingerprint: 'fp0', endFingerprint: 'fp1', ticks: 40, ok: true,
+            depSource: 'loaded', deps: digestFiles(repoRoot, ['seg1.ts']),
+          },
+        ],
+      });
+      writeFileSync(join(artDir, ROUTE_MANIFEST_FILE), JSON.stringify(manifest));
+
+      const hashOf = (k: string) => (k === k0 ? 'ch0' : k === k1 ? 'ch1' : undefined);
+      expect(hydrateCacheFromManifestDir(artDir, route, { cacheDir, caseHashOf: hashOf, rootDir: repoRoot })).toBe(2);
+      expect(findVariant(repoRoot, join(cacheDir, cacheKey('ch0', 'new-account')), ['row.json', 'end.sav'])).toBeDefined();
+      expect(findVariant(repoRoot, join(cacheDir, cacheKey('ch1', 'fp0')), ['row.json', 'end.sav'])).toBeDefined();
+
+      // Mutating seg1.ts stops hydration at segment 1 while segment 0 still hydrates cleanly.
+      const cacheDir2 = join(dir, 'cache2');
+      writeFileSync(join(repoRoot, 'seg1.ts'), 'export const b = 2; // modified');
+      expect(hydrateCacheFromManifestDir(artDir, route, { cacheDir: cacheDir2, caseHashOf: hashOf, rootDir: repoRoot })).toBe(1);
+      expect(findVariant(repoRoot, join(cacheDir2, cacheKey('ch0', 'new-account')), ['row.json', 'end.sav'])).toBeDefined();
+      expect(findVariant(repoRoot, join(cacheDir2, cacheKey('ch1', 'fp0')), ['row.json', 'end.sav'])).toBeUndefined();
+
+      // Pre-B-1 manifest (depCacheVersion mismatch) must fail closed and hydrate 0 segments.
+      const cacheDir3 = join(dir, 'cache3');
+      writeFileSync(join(artDir, ROUTE_MANIFEST_FILE), JSON.stringify({ ...manifest, depCacheVersion: DEP_CACHE_VERSION - 1 }));
+      expect(hydrateCacheFromManifestDir(artDir, route, { cacheDir: cacheDir3, caseHashOf: hashOf, rootDir: repoRoot })).toBe(0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
