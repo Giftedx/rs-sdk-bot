@@ -690,6 +690,43 @@ export function slimLiteClientSource(src: string): string {
             '        for (let i = 0; i < 5000; i++) {\n            this.var[i] = 0;\n            this.varServ[i] = 0;\n        }',
             '        // Int32Array var/varServ are zero-initialized.',
         ],
+        [
+            `        return {
+            ...baseState,
+            dialog: {
+                ...baseState.dialog,
+                isOpen: this.isDialogOpen(),
+                options: dialogOptions,
+                isWaiting: this.isWaitingForDialog(),
+                allComponents: allDialogComponents
+            },
+            interface: {
+                isOpen: this.isViewportInterfaceOpen(),
+                interfaceId: this.getViewportInterface(),
+                options: interfaceOptions,
+                debugInfo: this.isViewportInterfaceOpen() ? this.getInterfaceDebugInfo(this.getViewportInterface()) : []
+            },
+            modalOpen: this.isModalOpen(),
+            modalInterface: this.getModalInterface()
+        };`,
+            `        const out = baseState as BotWorldState;
+        out.dialog = {
+            ...baseState.dialog,
+            isOpen: this.isDialogOpen(),
+            options: dialogOptions,
+            isWaiting: this.isWaitingForDialog(),
+            allComponents: allDialogComponents
+        };
+        out.interface = {
+            isOpen: this.isViewportInterfaceOpen(),
+            interfaceId: this.getViewportInterface(),
+            options: interfaceOptions,
+            debugInfo: this.isViewportInterfaceOpen() ? this.getInterfaceDebugInfo(this.getViewportInterface()) : []
+        };
+        out.modalOpen = this.isModalOpen();
+        out.modalInterface = this.getModalInterface();
+        return out;`,
+        ],
     ], 'LiteClient.ts');
 }
 
@@ -971,7 +1008,8 @@ export function slimLocIndexSource(src: string): string {
         return this.lookupSection(layer, level, worldX, worldZ);
     }
 
-    getChunk(layer: LocLayer, level: number, cx: number, cz: number): Int32Array | null {
+    getChunk(layer: LocLayer, level: number, cx: number, cz: number): Int32Array | null | undefined {
+        if (!this.lastChunkKey) return undefined;
         const l = level & 0x3;
         const cxi = cx & 0xff;
         const czi = cz & 0xff;
@@ -1005,6 +1043,10 @@ export function slimSceneLiteSource(src: string): string {
 
     rawAt(layer: LocLayer, level: number, sceneX: number, sceneZ: number): number {
         return this.valueAt(layer, level, sceneX, sceneZ);
+    }
+
+    hasChunks(): boolean {
+        return Boolean((this.index as any).lastChunkKey && typeof (this.index as any).getChunk === 'function');
     }
 
     chunkAt(layer: LocLayer, level: number, cx: number, cz: number): Int32Array | null {
@@ -1471,7 +1513,7 @@ export class BotStateCollector implements ScanProvider {`,
             const cx1 = wMaxX >> 6;
             const cz0 = wMinZ >> 6;
             const cz1 = wMaxZ >> 6;
-            const useChunks = minX <= maxX && minZ <= maxZ && typeof world.chunkAt === 'function' && (cx1 - cx0) <= 1 && (cz1 - cz0) <= 1;
+            const useChunks = minX <= maxX && minZ <= maxZ && typeof world.hasChunks === 'function' && world.hasChunks() && (cx1 - cx0) <= 1 && (cz1 - cz0) <= 1;
             if (useChunks) {
                 const hasOv: boolean = typeof world.hasOverlay === 'function' ? world.hasOverlay() : false;
                 const activeCountLayers: number[] = [];
