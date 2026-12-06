@@ -1438,6 +1438,13 @@ try {
             want = 'auto';
         }
         if (!floorOut() && !(level() === 0 && z() < 2780)) await q.fail('temple out');
+        // The steps can end at the top of the east corridor (x 2808-2809, z 2778-2782), which runs south out of the
+        // temple. The walker's way west from there goes back through the guards' room, and a 2x2 guard on its first
+        // tile held the bot for 900 ticks (hosted run 47608860721 seed 8). The corridor's south end has a way round.
+        const pe = q.pos();
+        if (pe && level() === 0 && pe.worldX >= 2808 && pe.worldX <= 2809 && pe.worldZ >= 2778 && pe.worldZ <= 2782) {
+            await walkStop('temple east corridor', [{ x: 2808, z: 2777, tol: 0 }], inCell);
+        }
         want = 'auto';
         await wear('amulet', ITEM.amulet);
         q.milestone(107);
