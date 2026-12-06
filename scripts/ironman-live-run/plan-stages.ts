@@ -91,11 +91,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'vampire-slayer': { steps: [strictSweep('vampire', 'Vampire Slayer')], evidence: 'route ironman-board-order 07-vampire-slayer' },
     'fletch-10-unlock': {
+        // The trees east of Lumbridge castle: the plan can run this row first, at combat 3, and the Draynor site needs
+        // combat 15 for its jail guard (route run 47664972343).
         steps: [{
-            text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=draynor WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=10 CAP=4000',
+            text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=lumbridge WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=10 CAP=4000',
             trains: { skill: 'Fletching', level: 10 },
         }],
-        evidence: 'extra:fletch-shafts-draynor with FLETCH_TARGET=10',
+        evidence: 'extra:fletch-10-lumbridge-fresh',
     },
     'dorics-quest': { steps: [sweep('doric', "Doric's Quest")], evidence: 'route ironman-strict 04-doric' },
     // Not skipped at Smithing 15: the step also smelts the two iron bars that knights-sword takes from the bank.

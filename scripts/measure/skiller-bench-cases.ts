@@ -190,6 +190,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Fletching: from, Attack: 60, Hitpoints: 30, Magic: 59 }, inventory: [{ id: 1353, count: 1 }, ...pack] },
         pass: s => ok(s) && new RegExp(`FLETCH_RESULT mode=${mode} fletching=${to} `).test(s) && / died=false /.test(s),
       })),
+    // The plan's fletch-10-unlock as the first row after the start: combat 3, so not the Draynor site (combat 15 for
+    // the jail guard, route run 47664972343). The starter bronze axe, the knife spawn and the trees east of Lumbridge castle.
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=lumbridge', 'WC_TREE=tree', 'WC_FLETCH=shafts', 'FLETCH_TARGET=10', 'CAP=4000'], {
+      key: 'extra:fletch-10-lumbridge-fresh', timeoutMs: 600_000, output: /^RESULT ok .*? ticks=(\d+)/m,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, inventory: [{ id: 1351, count: 1 }] },
+      pass: s => ok(s) && /FLETCH_RESULT mode=shafts fletching=(?:1\d|[2-9]\d) /.test(s) && / died=false /.test(s),
+    }),
     // The same longbow loop with the bows banked at the Draynor bank (WC_FLETCH_BANK=1), for the flax bow strings
     // (ironman row fletch-willow).
     skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_TARGET=85', 'CAP=4000'], {
