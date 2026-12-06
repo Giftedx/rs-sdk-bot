@@ -9,7 +9,9 @@ import { gatherItems } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { wildernessLevel } from '../../../core/src/prayer-guard';
+import { opportunisticShopDecision } from '../../../core/src/shop-seen';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { offlineRespawnAsk } from '../../../core/src/wait-offline';
 import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
@@ -980,7 +982,14 @@ export async function runFeathers(
     let kills = 0;
     let idle = 0;
 
-    if (countItems(s, /^coins$/i) >= 500 && !opts.pen) {
+    const gerrantVisit = opportunisticShopDecision({
+        account: s.name,
+        shop: "Gerrant's Fishy Business.",
+        itemId: 314,
+        ticksSaved: 150,
+        detourTicks: 90,
+    });
+    if (countItems(s, /^coins$/i) >= 500 && !opts.pen && gerrantVisit.visit) {
         const prevPhase = ledgerPhaseOf(s);
         setLedgerPhase(s, 'route-plan');
         let approachRes: Awaited<ReturnType<typeof defaultApproach>>;
@@ -1188,6 +1197,9 @@ export async function runSpawn(
         failed = String(e);
     }
     const targetMet = banked >= target;
+    const waitOffline = !failed && !targetMet
+        ? offlineRespawnAsk({ waitTicks: 100, rerunCostTicks: 25, targetMet })
+        : null;
     return {
         ok: !failed && targetMet,
         item: id,
@@ -1197,6 +1209,7 @@ export async function runSpawn(
         remaining: Math.max(0, target - banked),
         trips,
         ticks: s.tick() - start,
+        waitOffline,
         last: failed || last,
     };
 }
@@ -1367,13 +1380,16 @@ export async function runGrapes(s: Session, opts: { cap?: number; bankAt?: numbe
             }
         }
         const perK = ((picks * 1000) / Math.max(1, used())).toFixed(2);
+        const offlineAsk = picks === 0 && waitTicksN >= 20
+            ? offlineRespawnAsk({ waitTicks: 60, rerunCostTicks: 20, targetMet: picks > 0 })
+            : null;
         return {
             ok: picks > 0,
             picks,
             banked,
             bankTrips,
             ticks: used(),
-            summaryText: `ticks=${used()} ${counters()} grapesPer1kTicks=${perK}`,
+            summaryText: `ticks=${used()} ${counters()} grapesPer1kTicks=${perK}${offlineAsk ? ` ${offlineAsk}` : ''}`,
         };
     } finally {
         off();
@@ -1603,7 +1619,7 @@ export async function runForagingSession(s: Session, cfg: NormalizedGatherConfig
             const ticks = cfg.target?.capTicks ?? Number(env.TICKS ?? env.CAP ?? 6000);
             const allowWilderness = env.ALLOW_WILDERNESS === '1';
             const r = await runSpawn(s, { id, target, ticks, allowWilderness, stop, deps: cfg.deps });
-            const line = `item=${r.item} banked=${r.banked} target=${r.target} targetMet=${r.targetMet} remaining=${r.remaining} trips=${r.trips} ticks=${r.ticks} ${r.last}`;
+            const line = `item=${r.item} banked=${r.banked} target=${r.target} targetMet=${r.targetMet} remaining=${r.remaining} trips=${r.trips} ticks=${r.ticks}${r.waitOffline ? ` ${r.waitOffline}` : ''} ${r.last}`;
             return {
                 ok: r.ok,
                 kind: r.ok ? 'completed' : 'failed',

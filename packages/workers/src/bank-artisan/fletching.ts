@@ -269,16 +269,23 @@ export async function runShafts(
                         const rem = Math.min(batch - batchUsed, held(LOG));
                         if (rem < 1) break;
                         const st0 = s.sdk.getState();
-                        if (st0?.dialog?.isOpen && !st0?.bank?.isOpen) await dismissDialogs(s, over);
+                        if (st0?.modalOpen && !st0?.bank?.isOpen) await dismissDialogs(s, over, 64, { waitForClose: true });
                         if (over()) break;
                         const knifeRow = inv().find(i => i.id === KNIFE);
                         const logRow = inv().find(i => i.id === LOG);
                         if (!knifeRow || !logRow) break;
                         // OpHeldUHandler.ts:75 closes the bank synchronously when opening skill_multi3.
+                        const hadDialogBefore = Boolean(st0?.dialog?.isOpen);
+                        const openTick = s.tick();
                         await s.direct({ type: 'useItemOnItem', sourceSlot: knifeRow.slot, targetSlot: logRow.slot, reason: 'SDK' });
                         const openedMenu = await waitUntil(
                             s,
-                            () => over() || Boolean(s.sdk.getState()?.dialog?.isOpen || (!s.sdk.getState()?.bank?.isOpen && s.sdk.getState()?.interface?.isOpen)),
+                            () =>
+                                over()
+                                || Boolean(
+                                    (s.sdk.getState()?.dialog?.isOpen && (!hadDialogBefore || s.tick() > openTick))
+                                    || (!s.sdk.getState()?.bank?.isOpen && s.sdk.getState()?.interface?.isOpen),
+                                ),
                             { timeoutTicks: 6 },
                         );
                         if (!openedMenu || over()) {
@@ -331,7 +338,7 @@ export async function runShafts(
                             }
                             const stLoop = s.sdk.getState();
                             if (stLoop?.dialog?.isOpen && !stLoop?.interface?.isOpen) {
-                                await dismissDialogs(s, over);
+                                await dismissDialogs(s, over, 1, { waitForClose: false });
                                 break;
                             }
                             if (idleTicks >= 6) break;
@@ -1239,16 +1246,23 @@ export async function runOakBows(s: Session, options: OakBowOptions) {
                         const rem = Math.min(batch - batchShaped, held(OAK_LOG));
                         if (rem < 1) break;
                         const st0 = s.sdk.getState();
-                        if (st0?.dialog?.isOpen && !st0?.bank?.isOpen) await dismissDialogs(s, over);
+                        if (st0?.modalOpen && !st0?.bank?.isOpen) await dismissDialogs(s, over, 64, { waitForClose: true });
                         if (over()) break;
                         const knifeRow = inv().find(i => i.id === KNIFE);
                         const logRow = inv().find(i => i.id === OAK_LOG);
                         if (!knifeRow || !logRow) break;
                         // OpHeldUHandler.ts:75 closes the bank synchronously when opening skill_multi2.
+                        const hadDialogBefore = Boolean(st0?.dialog?.isOpen);
+                        const openTick = s.tick();
                         await s.direct({ type: 'useItemOnItem', sourceSlot: knifeRow.slot, targetSlot: logRow.slot, reason: 'SDK' });
                         const openedMenu = await waitUntil(
                             s,
-                            () => over() || Boolean(s.sdk.getState()?.dialog?.isOpen || (!s.sdk.getState()?.bank?.isOpen && s.sdk.getState()?.interface?.isOpen)),
+                            () =>
+                                over()
+                                || Boolean(
+                                    (s.sdk.getState()?.dialog?.isOpen && (!hadDialogBefore || s.tick() > openTick))
+                                    || (!s.sdk.getState()?.bank?.isOpen && s.sdk.getState()?.interface?.isOpen),
+                                ),
                             { timeoutTicks: 6 },
                         );
                         if (!openedMenu || over()) {
@@ -1303,7 +1317,7 @@ export async function runOakBows(s: Session, options: OakBowOptions) {
                             }
                             const stLoop = s.sdk.getState();
                             if (stLoop?.dialog?.isOpen && !stLoop?.interface?.isOpen) {
-                                await dismissDialogs(s, over);
+                                await dismissDialogs(s, over, 1, { waitForClose: false });
                                 break;
                             }
                             if (idleTicks >= 6) break;

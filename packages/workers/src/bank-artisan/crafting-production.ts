@@ -698,8 +698,10 @@ export async function runInventoryBank(
                         }
                         // OpHeldUHandler.ts:75 closes the bank synchronously on the same tick it opens the menu.
                         const stPre = s.sdk.getState();
+                        const hadDialogBefore = Boolean(stPre?.dialog?.isOpen);
                         const hadIfaceBefore = Boolean(stPre?.interface?.isOpen);
                         const bankIfaceId = stPre?.bank?.isOpen ? stPre?.interface?.interfaceId : undefined;
+                        const useTick = s.tick();
                         if (!fast) await s.direct({
                             type: 'useItemOnItem',
                             sourceSlot: source.slot,
@@ -709,7 +711,7 @@ export async function runInventoryBank(
                         const menuReady = () => {
                             const st = s.sdk.getState();
                             if (!st) return false;
-                            if (st.dialog?.isOpen) return true;
+                            if (st.dialog?.isOpen && (!hadDialogBefore || s.tick() > useTick)) return true;
                             if (!st.interface?.isOpen) return false;
                             if (!st.bank?.isOpen) return true;
                             return !hadIfaceBefore || (bankIfaceId !== undefined && st.interface.interfaceId !== bankIfaceId);

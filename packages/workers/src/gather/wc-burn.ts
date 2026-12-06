@@ -62,6 +62,29 @@ export function nextBurnTile(tiles: readonly BurnTile[], from: number, blocked: 
     return -1;
 }
 
+export const KNIFE = 946;
+export const NORMAL_LOGS = 1511;
+
+/** Send a same-tick knife cut (+ optional follow-up action) to set `%action_delay = map_clock + 2` before a cold first fire. */
+export async function preArmFiremakingKnife(
+    s: { direct?: (a: any) => Promise<unknown>; sdk: { getInventory(): readonly { id: number; slot: number }[] } },
+    make1: number,
+    followUp?: any,
+): Promise<boolean> {
+    if (typeof s.direct !== 'function') return false;
+    const inv = s.sdk.getInventory();
+    const knife = inv.find(i => i.id === KNIFE);
+    const log = inv.find(i => i.id === NORMAL_LOGS);
+    if (!knife || !log) return false;
+    const actions: { type: string; [k: string]: unknown }[] = [
+        { type: 'useItemOnItem', sourceSlot: knife.slot, targetSlot: log.slot, reason: 'SDK' },
+        { type: 'clickComponent', componentId: make1, reason: 'SDK' },
+    ];
+    if (followUp) actions.push(followUp);
+    await Promise.all(actions.map(a => s.direct!(a)));
+    return true;
+}
+
 // Logs that still have to burn for the Firemaking target XP (0: the target is met).
 export function burnLogsNeeded(targetXp: number, xp: number, xpPerLog: number): number {
     if (xp >= targetXp) return 0;

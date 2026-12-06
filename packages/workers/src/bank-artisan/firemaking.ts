@@ -7,6 +7,8 @@ import { openBot, finish, getWorld, accountOf, settle } from '../../../core/src/
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import type { Session } from '../../../core/src/inprocess';
 import { statusReadDirs } from '../../../core/src/practice-paths';
+import { opportunisticShopDecision } from '../../../core/src/shop-seen';
+import { componentId } from '../../../core/src/logout';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { walkPath, sessionWalker, walkRoute, FAR_WALK_TILES, type PathPoint } from '../../../core/src/walk';
 import { installDoorPolicy, type Account, type Leg } from '../../../core/src/world';
@@ -14,8 +16,9 @@ import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel
 import { planTripOffThread } from '../../../core/src/route-plan';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { planShopPurchases, buyWithBudget, maximumUnitCost } from '../market/shop-buy';
-import { depositItemsBatchFast, ensureBankNoteMode, ensureFreshBankOpen, hasDirectChannel, reserveUserEvents, USER_EVENT_CAP, withdrawItemsBatchFast } from './burst';
+import { depositItemsBatchFast, ensureBankNoteMode, ensureFreshBankOpen, hasDirectChannel, reserveUserEvents, tryOpenBankerNpc, USER_EVENT_CAP, withdrawItemsBatchFast } from './burst';
 import { xpForLevel, levelForXp, REPO_ROOT } from './catalog';
+import { preArmFiremakingKnife } from '../gather/wc-burn';
 import { productionStopRequested } from './runtime';
 
 export const LOGS = {
@@ -459,6 +462,11 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
     };
     const tryDirectOpenBank = async (timeoutTicks: number): Promise<boolean> => {
         if (!hasDirectChannel(s)) return false;
+        if (await tryOpenBankerNpc(s as any, { targetBank: bank, boundsRadius: 6, maxDistance: 2, requireObservation: true, timeoutTicks: Math.min(timeoutTicks, 4) })) {
+            live();
+            finishBankOpen();
+            return true;
+        }
         const booth = findNearestBankBooth();
         if (process.env.FIREMAKING_TRACE === '1') console.log(`FIREMAKING_TRACE t=${s.tick() - start} direct-open booth=${booth ? `${booth.loc.x},${booth.loc.z}` : 'none'}`);
         if (!booth) return false;
@@ -645,6 +653,14 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
             throw new Refusal(`tinderbox unaffordable: budget ${o.toolBudget}, coins ${total}, reserve ${o.cashReserve}, unit max ${unit}`);
         }
         if (site.localEntry) throw new Refusal(`${site.name} site requires an owned tinderbox`);
+        const shopCheck = opportunisticShopDecision({
+            account: s.name,
+            shop: 'Lumbridge General Store',
+            itemId: TINDERBOX,
+            ticksSaved: 120,
+            detourTicks: 60,
+        });
+        if (!shopCheck.visit) throw new Refusal('tinderbox shop observed empty via SHOP_SEEN');
         if (coins() < unit) await withdraw(COINS, Math.min(banked(COINS), o.toolBudget), true);
         const reserve = Math.max(0, o.cashReserve - banked(COINS));
         const coins0 = coins();
@@ -698,8 +714,19 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
         const x0 = xp();
         const n0 = held(L.id);
         const sent = s.tick();
+        const coldStart = nextLightReadyTick < 0 || sent > nextLightReadyTick;
         fresh(/$^/);
-        await s.sdk.sendUseItemOnItem(tb.slot, log.slot);
+        let preArmed = false;
+        if (coldStart && hasDirectChannel(s) && inv().some(i => i.id === 946) && inv().some(i => i.id === 1511)) {
+            await reserveUserEvents(s, 3);
+            preArmed = await preArmFiremakingKnife(s, componentId('skill_multi3:make1_a'), {
+                type: 'useItemOnItem',
+                sourceSlot: tb.slot,
+                targetSlot: log.slot,
+                reason: 'SDK',
+            });
+        }
+        if (!preArmed) await s.sdk.sendUseItemOnItem(tb.slot, log.slot);
         let resends = 0;
         while (s.tick() - sent < LIGHT_TICKS) {
             await waitTicks(s, 1);

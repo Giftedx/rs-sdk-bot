@@ -4,6 +4,7 @@
 // at 25x), then mines iron ore and smelts it until two iron bars hold (an iron smelt fails half the time, smelting.rs2
 // randominc(1)). Everything goes into the Falador west bank at the end for the quest sweep.
 // Usage: bun scripts/route/smith-unlock.ts <account>
+import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import { gatherItems, type Gather } from '../../packages/core/src/gather';
@@ -15,7 +16,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 export const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 };
 // nativeSmeltStands({ id: 2781, x: 2975, z: 3368, level: 0 }): the west side of the Falador furnace.
 export const FALADOR_FURNACE_STAND = { x: 2974, z: 3369, level: 0 };
-export const COPPER_ORE = 436, TIN_ORE = 438, IRON_ORE = 440, BRONZE_BAR = 2349, IRON_BAR = 2351;
+export const COPPER_ORE = 436, TIN_ORE = 438, IRON_ORE = 440, BRONZE_BAR = 2349, IRON_BAR = 2351, KNIFE = 946, NORMAL_LOG = 1511;
 export const PICKAXES = [1275, 1271, 1273, 1269, 1267, 1265];
 export const BRONZE_BAR_XP = 155;
 export const IRON_BARS = 2;
@@ -43,7 +44,6 @@ export async function smelt(s: Session, bar: string, ore: number, wantBars: numb
         const dlg = s.sdk.getDialog();
         if (dlg?.isOpen && !dlg.isWaiting) {
             await s.direct({ type: 'closeModal', reason: 'SDK' });
-            await waitTicks(s, 1);
         }
         const furnace = s.sdk.findNearbyLoc(/^furnace$/i, { withOption: /smelt/i });
         const item = s.sdk.getInventory().find(i => i.id === ore);
@@ -67,13 +67,25 @@ export async function mine(s: Session, gathers: Gather[]) {
 export async function smithUnlock(s: Session) {
     const start = s.tick();
     await walk(s, FALADOR_WEST_BANK, 'Falador bank');
-    if (!(await s.bot.openBank()).success) throw Error('Falador bank did not open');
-    await depositPack(s);
+    if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
+    await depositPack(s, i => i.id === KNIFE || i.id === NORMAL_LOG);
+    if (held(s, NORMAL_LOG) > 1) {
+        const extra = s.sdk.getInventory().find(i => i.id === NORMAL_LOG);
+        if (extra) await s.bot.depositItem(extra, held(s, NORMAL_LOG) - 1);
+    }
     const worn = s.sdk.getEquipment().some(e => PICKAXES.includes(e.id));
     if (!worn) {
         const row = s.sdk.getState()?.bank?.items.find(i => PICKAXES.includes(i.id));
         if (!row) throw Error('no pickaxe in the bank');
         if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('pickaxe withdraw refused');
+    }
+    if (held(s, KNIFE) === 0) {
+        const knifeRow = s.sdk.getState()?.bank?.items.find(i => i.id === KNIFE);
+        if (knifeRow) await s.bot.withdrawItem(knifeRow, 1);
+    }
+    if (held(s, KNIFE) > 0 && held(s, NORMAL_LOG) === 0) {
+        const logRow = s.sdk.getState()?.bank?.items.find(i => i.id === NORMAL_LOG);
+        if (logRow) await s.bot.withdrawItem(logRow, 1);
     }
     await s.bot.closeBank();
 
@@ -99,7 +111,7 @@ export async function smithUnlock(s: Session) {
     if (iron < IRON_BARS) throw Error(`${iron} iron bars after ${ores} ores`);
 
     await walk(s, FALADOR_WEST_BANK, 'Falador bank');
-    if (!(await s.bot.openBank()).success) throw Error('Falador bank did not open');
+    if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
     await depositPack(s);
     await s.bot.closeBank();
     return { smithing: s.sdk.getSkill('Smithing')?.baseLevel ?? 0, bronzeBars: bronzeMade, ironOres: ores, ironBars: iron, ticks: s.tick() - start };

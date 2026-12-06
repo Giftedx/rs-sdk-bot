@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { offlineWaitAsk } from '../../workers/src/market/shop-buy';
-import { OFFLINE_WAIT_MAX_RERUNS, OFFLINE_WAIT_MAX_TICKS, parseWaitOffline, shouldWaitOffline, waitOfflineText } from '../src/wait-offline';
+import { OFFLINE_WAIT_MAX_RERUNS, OFFLINE_WAIT_MAX_TICKS, offlineRespawnAsk, parseWaitOffline, shouldWaitOffline, waitOfflineText } from '../src/wait-offline';
 import { sleepOffline } from '../../../scripts/ironman-live-run/plan-row-live';
 
 test('a RESULT line asks for a logged-out wait in ticks, capped', () => {
@@ -33,4 +33,12 @@ test('the logged-out sleep ends at its time or at an abort', async () => {
     t0 = Date.now();
     await sleepOffline(5_000, () => true, 10);
     expect(Date.now() - t0).toBeLessThan(500);
+});
+
+test('offlineRespawnAsk emits wait_offline only when incomplete and wait exceeds rerun cost', () => {
+    expect(offlineRespawnAsk({ waitTicks: 100, rerunCostTicks: 25, targetMet: false })).toBe('wait_offline=100');
+    expect(offlineRespawnAsk({ waitTicks: 100, rerunCostTicks: 25, targetMet: true })).toBeNull();
+    expect(offlineRespawnAsk({ waitTicks: 20, rerunCostTicks: 25, targetMet: false })).toBeNull();
+    expect(offlineRespawnAsk({ waitTicks: 8, targetMet: false })).toBeNull();
+    expect(offlineRespawnAsk({ waitTicks: 99999, targetMet: false })).toBe(`wait_offline=${OFFLINE_WAIT_MAX_TICKS}`);
 });

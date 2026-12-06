@@ -1527,18 +1527,18 @@ export async function runMagicOrder(
                 checkAlchemy();
                 if (s.tick() >= deadline) break;
                 if (pendingAlchemyBank()) continue;
+                const banker = state()?.nearbyNpcs.find(n => n.distance <= 2 && /banker/i.test(n.name) && n.optionsWithIndex.some(opt => /^bank$/i.test(opt.text)));
+                const bankOption = banker?.optionsWithIndex.find(opt => /^bank$/i.test(opt.text));
                 const booth = state()
                     ?.nearbyLocs.filter(l => l.distance <= 2 && /bank booth|bank chest/i.test(l.name) && !/^closed/i.test(l.name))
                     .sort((a, b) => a.distance - b.distance)
                     .find(l => l.optionsWithIndex.some(opt => /^(bank|use-quickly)$/i.test(opt.text)));
                 const option = booth?.optionsWithIndex.find(opt => /^(bank|use-quickly)$/i.test(opt.text));
-                const banker = state()?.nearbyNpcs.find(n => n.distance <= 2 && /banker/i.test(n.name) && n.optionsWithIndex.some(opt => /^bank$/i.test(opt.text)));
-                const bankOption = banker?.optionsWithIndex.find(opt => /^bank$/i.test(opt.text));
                 let reply: { success?: boolean } | undefined;
-                if (booth && option) {
-                    reply = (await s.direct({ type: 'interactLoc', x: booth.x, z: booth.z, locId: booth.id, optionIndex: option.opIndex, reason: 'SDK' })) as typeof reply;
-                } else if (banker && bankOption) {
+                if (banker && bankOption) {
                     reply = (await s.direct({ type: 'interactNpc', npcIndex: banker.index, optionIndex: bankOption.opIndex, reason: 'SDK' })) as typeof reply;
+                } else if (booth && option) {
+                    reply = (await s.direct({ type: 'interactLoc', x: booth.x, z: booth.z, locId: booth.id, optionIndex: option.opIndex, reason: 'SDK' })) as typeof reply;
                 } else {
                     throw Error('alchemy bank interaction unavailable');
                 }
@@ -1885,9 +1885,6 @@ export async function runMagicOrder(
                     let costs = teleportCosts(spell, worn(), members);
                     if (state()?.dialog?.isOpen || state()?.modalOpen) {
                         await s.direct({ type: 'closeModal', reason: 'SDK' });
-                        if (!(await waitUntil(s, stCur => !stCur?.dialog?.isOpen && !stCur?.modalOpen, { timeoutTicks: CAST.effectTicks }))) {
-                            throw Error('teleport modal remained open');
-                        }
                     }
                     if (over()) {
                         stop = reason();

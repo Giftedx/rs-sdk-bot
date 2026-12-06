@@ -5,6 +5,7 @@
 // The kit: a pickaxe, the knife (fletch-10-unlock takes it from its spawn) and one normal log, cut at a tree beside the
 // rocks with any axe. What the pack lacks comes from the Ardougne south bank, the zoo site's bank.
 // Usage: bun scripts/route/zoo-iron.ts <account> [level=99]
+import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -53,7 +54,7 @@ async function takeKit(s: Session) {
     const free = () => 28 - s.sdk.getInventory().length;
     if (need.length === 0 && free() >= slots) return;
     await walk(s, SITE.bank, 'Ardougne south bank');
-    if (!(await s.bot.openBank()).success) throw Error('Ardougne south bank did not open');
+    if (!(await ensureBankOpen(s as any, { targetBank: SITE.bank, boundsRadius: 4 })).ok) throw Error('Ardougne south bank did not open');
     // Room for the kit, the log and the ore: bank what the mining does not use.
     if (free() < slots) {
         await depositPack(s, i => PICKAXES.includes(i.id) || AXES.includes(i.id) || i.id === KNIFE || i.id === NORMAL_LOG);
@@ -78,20 +79,20 @@ async function cutLog(s: Session) {
         .filter(l => /^tree$/i.test(l.name) && l.distance <= 12 && (l as any).reachable !== false && l.optionsWithIndex.some(o => /chop/i.test(o.text)))
         .sort((a, b) => a.distance - b.distance);
     for (let tries = 0; tries < 8 && held(s, NORMAL_LOG) === 0; tries++) {
-        const dlg = s.sdk.getDialog();
-        if (dlg?.isOpen && !dlg.isWaiting) { await s.bot.dismissBlockingUI(); continue; }
+        if (s.sdk.getState()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
         const tree = trees()[0];
         if (!tree) throw Error('no normal tree within 12 tiles of the zoo rocks');
         const op = tree.optionsWithIndex.find(o => /chop/i.test(o.text))!.opIndex;
+        const hadDlg = Boolean(s.sdk.getDialog()?.isOpen);
+        const sendTick = s.tick();
         const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op);
         if (!sent.success) throw Error(`chop refused at ${tree.x},${tree.z}: ${sent.message}`);
-        await waitUntil(s, st => held(s, NORMAL_LOG) > 0 || !!st.dialog?.isOpen, { timeoutTicks: 40 });
+        await waitUntil(s, st => held(s, NORMAL_LOG) > 0 || (Boolean(st.dialog?.isOpen) && (!hadDlg || s.tick() > sendTick)), { timeoutTicks: 40 });
         console.log(`ZOO_IRON_LOG ${JSON.stringify({ tree: `${tree.x},${tree.z}`, logs: held(s, NORMAL_LOG) })}`);
     }
     if (held(s, NORMAL_LOG) === 0) throw Error('8 chops gave no normal log');
     const dlg = s.sdk.getDialog();
-    if (dlg?.isOpen && !dlg.isWaiting) await s.bot.dismissBlockingUI();
-    await waitTicks(s, 1);
+    if (dlg?.isOpen && !dlg.isWaiting) await s.direct({ type: 'closeModal', reason: 'SDK' });
 }
 
 export async function zooIron(s: Session, level = 99) {

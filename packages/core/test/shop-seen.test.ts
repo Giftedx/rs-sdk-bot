@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-    appendShopSeen, readShopSeen, readShopSeenFor, shopReach, shopSeenDir, shopSeenWatcher, shopSlug, shouldLookInShop, stockChance, type ShopSeen,
+    appendShopSeen, opportunisticShopDecision, readShopSeen, readShopSeenFor, shopReach, shopSeenDir, shopSeenWatcher, shopSlug, shouldLookInShop, stockChance, type ShopSeen,
 } from '../src/shop-seen';
 
 const shelf = (title: string, items: { id: number; name: string; count: number }[]) => ({ isOpen: true, title, shopItems: items });
@@ -39,6 +39,34 @@ test('opens append to a per-shop record on the server side the bot plays', () =>
         expect(back.map(r => r.at)).toEqual([1, 3]);
         expect(readFileSync(join(shopSeenDir('localhost:43594', base), 'auburys-rune-shop.jsonl'), 'utf8').split('\n').filter(Boolean)).toHaveLength(2);
         expect(readShopSeen('203.0.113.7:43594', 'auburys-rune-shop', base)).toEqual([]);
+    } finally {
+        rmSync(base, { recursive: true, force: true });
+    }
+});
+
+test('opportunisticShopDecision requires minOpens before suppressing unrecorded shops and blocks known-empty live shops', () => {
+    const base = mkdtempSync(join(tmpdir(), 'shop-seen-opp-'));
+    try {
+        const now = 10_000_000;
+        const shop = "Gerrant's Fishy Business.";
+        // Fewer than 3 opens defaults to visit=true, observed=false.
+        expect(opportunisticShopDecision({ account: 'liveacct', shop, itemId: 314, ticksSaved: 150, detourTicks: 90, now, base }))
+            .toEqual({ visit: true, observed: false, chance: 0, opens: 0 });
+        for (let i = 0; i < 2; i++) {
+            appendShopSeen('live', { at: now - 1000 * (i + 1), tick: i + 1, bot: 'b', shop: shopSlug(shop), items: [{ id: 314, name: 'Feather', count: 0 }] }, base);
+        }
+        expect(opportunisticShopDecision({ account: 'liveacct', shop, itemId: 314, ticksSaved: 150, detourTicks: 90, now, base }).visit).toBe(true);
+        // 3rd empty open flips observed=true and suppresses the wasteful walk.
+        appendShopSeen('live', { at: now - 500, tick: 3, bot: 'b', shop: shopSlug(shop), items: [{ id: 314, name: 'Feather', count: 0 }] }, base);
+        expect(opportunisticShopDecision({ account: 'liveacct', shop, itemId: 314, ticksSaved: 150, detourTicks: 90, now, base }))
+            .toEqual({ visit: false, observed: true, chance: 0, opens: 3 });
+        // Restocked records flip decision back to visit=true.
+        for (let i = 0; i < 6; i++) {
+            appendShopSeen('live', { at: now - 100 + i, tick: 10 + i, bot: 'b', shop: shopSlug(shop), items: [{ id: 314, name: 'Feather', count: 500 }] }, base);
+        }
+        const stocked = opportunisticShopDecision({ account: 'liveacct', shop, itemId: 314, ticksSaved: 150, detourTicks: 90, now, base });
+        expect(stocked.observed).toBe(true);
+        expect(stocked.visit).toBe(true);
     } finally {
         rmSync(base, { recursive: true, force: true });
     }
@@ -80,6 +108,34 @@ test("an account's opens come from its own world: practice for a practice bot, l
         appendShopSeen('live', rec('lbot', 5), base);
         expect(readShopSeenFor('pbot', "Aubury's Rune Shop.", base).map(r => r.bot)).toEqual(['pbot']);
         expect(readShopSeenFor('lbot', "Aubury's Rune Shop.", base).map(r => r.bot)).toEqual(['lbot']);
+    } finally {
+        rmSync(base, { recursive: true, force: true });
+    }
+});
+
+test('opportunisticShopDecision requires minOpens before suppressing unrecorded shops and blocks known-empty live shops', () => {
+    const base = mkdtempSync(join(tmpdir(), 'shop-seen-opp-'));
+    try {
+        const now = 10_000_000;
+        const shop = "Gerrant's Fishy Business.";
+        // Fewer than 3 opens defaults to visit=true, observed=false.
+        expect(opportunisticShopDecision({ account: 'liveacct', shop, itemId: 314, ticksSaved: 150, detourTicks: 90, now, base }))
+            .toEqual({ visit: true, observed: false, chance: 0, opens: 0 });
+        for (let i = 0; i < 2; i++) {
+            appendShopSeen('live', { at: now - 1000 * (i + 1), tick: i + 1, bot: 'b', shop: shopSlug(shop), items: [{ id: 314, name: 'Feather', count: 0 }] }, base);
+        }
+        expect(opportunisticShopDecision({ account: 'liveacct', shop, itemId: 314, ticksSaved: 150, detourTicks: 90, now, base }).visit).toBe(true);
+        // 3rd empty open flips observed=true and suppresses the wasteful walk.
+        appendShopSeen('live', { at: now - 500, tick: 3, bot: 'b', shop: shopSlug(shop), items: [{ id: 314, name: 'Feather', count: 0 }] }, base);
+        expect(opportunisticShopDecision({ account: 'liveacct', shop, itemId: 314, ticksSaved: 150, detourTicks: 90, now, base }))
+            .toEqual({ visit: false, observed: true, chance: 0, opens: 3 });
+        // Restocked records flip decision back to visit=true.
+        for (let i = 0; i < 6; i++) {
+            appendShopSeen('live', { at: now - 100 + i, tick: 10 + i, bot: 'b', shop: shopSlug(shop), items: [{ id: 314, name: 'Feather', count: 500 }] }, base);
+        }
+        const stocked = opportunisticShopDecision({ account: 'liveacct', shop, itemId: 314, ticksSaved: 150, detourTicks: 90, now, base });
+        expect(stocked.observed).toBe(true);
+        expect(stocked.visit).toBe(true);
     } finally {
         rmSync(base, { recursive: true, force: true });
     }

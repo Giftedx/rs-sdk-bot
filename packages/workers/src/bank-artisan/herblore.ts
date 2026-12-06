@@ -5,6 +5,7 @@ import { accountOf, finish, getWorld, openBot, sessionDied } from '../../../core
 import { depositObserved } from '../../../core/src/deposit';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { sellersByDistance } from '../../../core/src/shop-index';
+import { opportunisticShopDecision } from '../../../core/src/shop-seen';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
@@ -486,7 +487,12 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
         await step('withdraw coins', () => withdraw(995, Math.min(totals()[995] ?? 0, budget)));
         await step('close bank', () => s.bot.closeBank());
         const itemName = id === 227 ? 'vial_water' : 'eye_of_newt';
-        const sellers = sellersByDistance(itemName, here());
+        const allSellers = sellersByDistance(itemName, here());
+        const acct = s.name;
+        const preferred = allSellers.filter(seller =>
+            opportunisticShopDecision({ account: acct, shop: seller.title, itemId: id, ticksSaved: 150, detourTicks: 60 }).visit,
+        );
+        const sellers = preferred.length ? preferred : allSellers;
         let bought = 0;
         let lastSeller = sellers[0]?.npc ?? 'none';
         let lastDetail = 'no stocked sellers on this level';

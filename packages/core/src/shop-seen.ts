@@ -102,3 +102,48 @@ export function shopReach(o: { chance: number; detourTicks: number; openTicks?: 
     if (!(o.chance > 0) || !Number.isFinite(o.detourTicks)) return Infinity;
     return (o.detourTicks + (o.openTicks ?? SHOP_OPEN_TICKS)) / o.chance;
 }
+
+export function shopStockChanceFor(
+    account: string,
+    shop: string,
+    itemId: number,
+    opts?: { now?: number; windowMs?: number; minOpens?: number; base?: string },
+): { chance: number; opens: number; knownEmpty: boolean } {
+    const now = opts?.now ?? Date.now();
+    const windowMs = opts?.windowMs ?? SHOP_SEEN_WINDOW_MS;
+    const minOpens = opts?.minOpens ?? SHOP_SEEN_MIN_OPENS;
+    const seen = readShopSeenFor(account, shop, opts?.base);
+    const { chance, opens } = stockChance(seen, itemId, now - windowMs);
+    if (opens < minOpens) return { chance: 0, opens, knownEmpty: false };
+    return { chance, opens, knownEmpty: chance <= 0 };
+}
+
+/** Consults SHOP_SEEN for opportunistic skilling/supply shop visits; unrecorded shops (< minOpens) allow visiting. */
+export function opportunisticShopDecision(o: {
+    account?: string;
+    shop?: string;
+    itemId: number;
+    ticksSaved: number;
+    detourTicks: number;
+    openTicks?: number;
+    now?: number;
+    windowMs?: number;
+    minOpens?: number;
+    base?: string;
+}): { visit: boolean; observed: boolean; chance: number; opens: number } {
+    if (!o.account || !o.shop) return { visit: true, observed: false, chance: 1, opens: 0 };
+    const minOpens = o.minOpens ?? SHOP_SEEN_MIN_OPENS;
+    const { chance, opens } = shopStockChanceFor(o.account, o.shop, o.itemId, { ...o, minOpens });
+    if (opens < minOpens) return { visit: true, observed: false, chance, opens };
+    return {
+        visit: shouldLookInShop({
+            chance,
+            ticksSaved: o.ticksSaved,
+            detourTicks: o.detourTicks,
+            openTicks: o.openTicks ?? SHOP_OPEN_TICKS,
+        }),
+        observed: true,
+        chance,
+        opens,
+    };
+}

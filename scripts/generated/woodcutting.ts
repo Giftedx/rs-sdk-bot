@@ -77,7 +77,7 @@ import {
     openBankBoothDirect,
     treeEdgeDistance,
 } from '../../packages/workers/src/gather/woodcutting';
-import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
+import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile, preArmFiremakingKnife, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
 import { newGiver, stage, refollow, beside, handOver, staged, giverStats, type Giver } from '../site-givers';
 
 const CAP = Number(process.env.CAP ?? 3000);
@@ -889,7 +889,17 @@ try {
             const msg0 = Math.max(0, ...(st()?.gameMessages ?? []).map((m: any) => m.observationId ?? 0));
             const fresh = (re: RegExp) => (st()?.gameMessages ?? []).some((m: any) => (m.observationId ?? 0) > msg0 && re.test(m.text));
             const x0 = fmxp(), n0 = heldId(item.id);
-            await s.direct({ type: 'useItemOnItem', sourceSlot: tb, targetSlot: item.slot, reason: 'SDK' });
+            let armed = false;
+            if (lit === 0 && misses === 0 && typeof s.direct === 'function') {
+                await reserveUserEvents(s, 3);
+                armed = await preArmFiremakingKnife(s, componentId('skill_multi3:make1_a'), {
+                    type: 'useItemOnItem',
+                    sourceSlot: tb,
+                    targetSlot: item.slot,
+                    reason: 'SDK',
+                });
+            }
+            if (!armed) await s.direct({ type: 'useItemOnItem', sourceSlot: tb, targetSlot: item.slot, reason: 'SDK' });
             let gain = 0;
             // A roll fails at low Firemaking (each try 4 ticks): wait up to 5 tries. A dialog that opens after the light
             // stops it; close it, then light the log on the ground.
@@ -898,7 +908,7 @@ try {
                 if (fmxp() > x0) { gain = fmxp() - x0; break; }
                 if (fresh(/can't light a fire here/i)) break;
                 if (k % 6 === 0) {
-                    if (s.sdk.getDialog()?.isOpen || st()?.modalOpen) { await s.direct({ type: 'closeModal', reason: 'SDK' }); modalCloses++; await waitTicks(s, 1); }
+                    if (s.sdk.getDialog()?.isOpen || st()?.modalOpen) { await s.direct({ type: 'closeModal', reason: 'SDK' }); modalCloses++; }
                     const g = (st()?.groundItems ?? []).find((i: any) => i.id === item.id && i.x === p.worldX && i.z === p.worldZ) as any;
                     if (heldId(item.id) < n0 && g) {
                         const op = g.optionsWithIndex?.find((o: any) => /^light$/i.test(o.text))?.opIndex ?? 4;
@@ -977,7 +987,7 @@ try {
             const want = count() - keep;
             const button = componentId(`${menu}:${want === 1 ? 'make1' : 'makex'}_${slot}`);
             const fast = fastMenu && (want === 1 || canSendCountNow(s.client));
-            if (!fast) await closeModals();
+            if (!fast && st()?.modalOpen) await closeModals();
             const knife = slotOf(/^knife$/i);
             const log = ((s.sdk.getInventory() ?? []) as any[]).find(isTarget);
             if (knife === undefined || !log) await end(false, 'fletch needs a knife and a log');
@@ -992,8 +1002,10 @@ try {
                 await s.direct({ type: 'clickComponent', componentId: button, reason: 'SDK' });
                 if (want > 1) sendCountNow(s.client, want);
             } else {
+            const hadDlg = Boolean(st()?.dialog?.isOpen);
+            const openTick = now();
             await s.direct({ type: 'useItemOnItem', sourceSlot: knife!, targetSlot: log.slot, reason: 'SDK' });
-            const opened = await waitUntil(s, () => died || Boolean(st()?.dialog?.isOpen || st()?.interface?.isOpen), { timeoutTicks: 4 });
+            const opened = await waitUntil(s, () => died || Boolean((st()?.dialog?.isOpen && (!hadDlg || now() > openTick)) || st()?.interface?.isOpen), { timeoutTicks: 4 });
             if (!opened) continue;
             await s.direct({ type: 'clickComponent', componentId: button, reason: 'SDK' });
             }

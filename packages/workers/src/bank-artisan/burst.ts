@@ -5,8 +5,11 @@ import {
     depositBatchFast,
     directLocRouted,
     ensureBankOpen,
+    fastBankWaitUntil,
     isInstantBankAmount,
     pickNearestDirectBankLoc,
+    pickNearestDirectBankerNpc,
+    tryOpenBankerNpc,
     withdrawBatchFast,
     type FastBankSession,
 } from '../../../core/src/bank-trip';
@@ -33,6 +36,8 @@ export async function reserveUserEvents(s: any, needed: number): Promise<void> {
     }
     noteUserEvent(s, needed);
 }
+
+export { pickNearestDirectBankerNpc, tryOpenBankerNpc };
 
 export interface BankDepositRequest {
     id: number;
@@ -71,15 +76,21 @@ export function countInvId(inv: readonly InvRow[] | undefined, id: number): numb
     return total;
 }
 
-// Dismisses open modal/level-up dialogs outside an active burst (before banking or loc interaction).
-export async function dismissDialogs(s: any, stop?: () => boolean, maxAttempts = 64): Promise<void> {
+const lastDismissTick = new WeakMap<object, number>();
+
+// Dismisses open modal/level-up dialogs; defaults to draining queued dialogs unless waitForClose is false or maxAttempts <= 1.
+export async function dismissDialogs(s: any, stop?: () => boolean, maxAttempts = 64, options?: { waitForClose?: boolean }): Promise<void> {
+    const waitForClose = options?.waitForClose ?? maxAttempts > 1;
     for (let i = 0; i < maxAttempts && !(stop?.()); i++) {
         const st = s.sdk?.getState?.();
         if (!isDialogOpen(st)) return;
         const sentTick = typeof s.tick === 'function' ? s.tick() : 0;
         if (typeof s.direct === 'function') {
+            if (!waitForClose && typeof s.tick === 'function' && lastDismissTick.get(s) === sentTick) return;
             await reserveUserEvents(s, 1);
             await s.direct({ type: 'closeModal', reason: 'SDK' }).catch(() => undefined);
+            if (typeof s.tick === 'function') lastDismissTick.set(s, sentTick);
+            if (!waitForClose) return;
         } else if (typeof s.bot?.closeInterface === 'function') {
             noteUserEvent(s, 1);
             await s.bot.closeInterface().catch(() => undefined);
@@ -93,6 +104,11 @@ export async function dismissDialogs(s: any, stop?: () => boolean, maxAttempts =
             });
         }
     }
+}
+
+/** Dismisses a single open dialog/modal on the current tick without waiting for state refresh. */
+export async function dismissDialogSameTick(s: any, stop?: () => boolean): Promise<void> {
+    await dismissDialogs(s, stop, 1, { waitForClose: false });
 }
 
 // Sends up to maxPerTick (<= 5 USER_EVENT/tick) item-on-item actions in one tick.
@@ -474,10 +490,23 @@ export async function tryDirectBankOpen(
     targetBank: { x: number; z: number; level?: number },
     opts: { boundsRadius?: number; rangeRadius?: number; requireObservation?: boolean; stop?: () => boolean; timeoutTicks?: number } = {},
 ): Promise<boolean> {
-    if (!hasDirectChannel(s) || typeof s.sdk?.sendInteractLoc !== 'function') return false;
+    if (!hasDirectChannel(s)) return false;
     const state = () => s.sdk.getState();
     const requireObs = opts.requireObservation !== false && typeof s.bankObservation === 'function';
     if (state()?.bank?.isOpen && (!requireObs || s.bankObservation?.())) return true;
+    const bankTarget = { x: targetBank.x, z: targetBank.z, level: targetBank.level ?? 0 };
+    if (await tryOpenBankerNpc(s as FastBankSession, {
+        targetBank: bankTarget,
+        boundsRadius: Math.max(opts.boundsRadius ?? 2, 3),
+        maxDistance: 2,
+        requireObservation: requireObs,
+        waitUntilFn: (pred, ticks) => waitUntil(s, () => Boolean(opts.stop?.()) || pred(), { timeoutTicks: ticks }),
+        timeoutTicks: Math.min(opts.timeoutTicks ?? 20, 4),
+        stop: opts.stop,
+    })) {
+        return true;
+    }
+    if (typeof s.sdk?.sendInteractLoc !== 'function') return false;
     const directLoc = pickNearestDirectBankLoc<{
         id: number;
         name: string;
@@ -489,7 +518,7 @@ export async function tryDirectBankOpen(
         optionsWithIndex?: readonly { text: string; opIndex: number }[];
     }>(
         state()?.nearbyLocs,
-        { x: targetBank.x, z: targetBank.z, level: targetBank.level ?? 0 },
+        bankTarget,
         state()?.player,
         { boundsRadius: opts.boundsRadius ?? 2, rangeRadius: opts.rangeRadius ?? 14 },
     );

@@ -1,5 +1,7 @@
 // Rev-289 skilling tool selection, bank tool swap reconciliation, and shop tool purchases.
 import type { Gear } from '../../../knowledge/src/gear';
+import { ensureBankOpen } from '../../../core/src/bank-trip';
+import { opportunisticShopDecision } from '../../../core/src/shop-seen';
 import { loadGear } from '../../../knowledge/src/gear-query';
 import { itemsByDebugname, loadShops, loadSkillTools } from '../../../knowledge/src/runtime-catalog';
 import { SHOP_GATES } from '../../../knowledge/src/shops';
@@ -95,10 +97,10 @@ export interface ReconcileBankToolHooks {
 }
 
 export const TOOL_SHOP_LOCATIONS = {
-    axeshop: { shop: 'axeshop', npc: /^bob$/i, spot: { x: 3231, z: 3203, level: 0 } },
-    pickaxeshop: { shop: 'pickaxeshop', npc: /^nurmof$/i, spot: { x: 2998, z: 9844, level: 0 } },
-    staffshop: { shop: 'staffshop', npc: /^zaff$/i, spot: { x: 3203, z: 3433, level: 0 } },
-    fishingshop2: { shop: 'fishingshop2', npc: /^harry$/i, spot: { x: 2834, z: 3445, level: 0 } },
+    axeshop: { shop: 'axeshop', title: "Bob's Brilliant Axes.", npc: /^bob$/i, spot: { x: 3231, z: 3203, level: 0 } },
+    pickaxeshop: { shop: 'pickaxeshop', title: "Nurmof's Pickaxe Shop.", npc: /^nurmof$/i, spot: { x: 2998, z: 9844, level: 0 } },
+    staffshop: { shop: 'staffshop', title: "Zaff's Superior Staffs!", npc: /^zaff$/i, spot: { x: 3203, z: 3433, level: 0 } },
+    fishingshop2: { shop: 'fishingshop2', title: 'Harrys Fishing Shop.', npc: /^harry$/i, spot: { x: 2834, z: 3445, level: 0 } },
 } as const;
 
 export type KnownToolShop = keyof typeof TOOL_SHOP_LOCATIONS;
@@ -733,9 +735,21 @@ export function shouldAttemptShopUpgrade(
     tier: number,
     tick: number,
     cooldownTicks: number = SHOP_RESTOCK_COOLDOWN_TICKS,
+    shopSeen?: { account?: string; shop?: KnownToolShop; itemId?: number; ticksSaved?: number; detourTicks?: number; base?: string },
 ): boolean {
     if (gate.checkedTier !== undefined && gate.checkedTier >= tier) return false;
     if (gate.failedAt && gate.failedAt.tier >= tier && tick - gate.failedAt.tick < cooldownTicks) return false;
+    if (shopSeen?.account && shopSeen.shop && shopSeen.itemId !== undefined) {
+        const decision = opportunisticShopDecision({
+            account: shopSeen.account,
+            shop: TOOL_SHOP_LOCATIONS[shopSeen.shop].title,
+            itemId: shopSeen.itemId,
+            ticksSaved: shopSeen.ticksSaved ?? 200,
+            detourTicks: shopSeen.detourTicks ?? 120,
+            base: shopSeen.base,
+        });
+        if (!decision.visit) return false;
+    }
     return true;
 }
 
@@ -766,7 +780,10 @@ export function sessionToolHooks(
     },
 ): ShopToolPurchaseHooks {
     return {
-        openBank: options.openBank ?? (() => s.bot.openBank()),
+        openBank: options.openBank ?? (async () => {
+            const r = await ensureBankOpen(s as any);
+            return { success: r.ok, message: r.message };
+        }),
         closeBank: options.closeBank ?? (() => s.bot.closeBank()),
         withdrawItem: (item, n) => {
             const row = item.slot === undefined ? s.sdk.getState()?.bank?.items.find(i => i.id === item.id) ?? item : item;

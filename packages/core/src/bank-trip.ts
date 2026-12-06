@@ -134,19 +134,25 @@ export interface ChestBankSession {
  tick(): number;
  onTick(cb: () => void): () => void;
  ended?: Promise<{ reason: string }>;
+ direct?: (action: any) => Promise<unknown>;
  sdk: {
   getState(): any;
   getNearbyLocs(): readonly ChestLoc[];
   sendInteractLoc(x: number, z: number, id: number, opIndex: number): Promise<{ success: boolean; message?: string }>;
+  sendInteractNpc?(npcIndex: number, optionIndex: number): Promise<{ success: boolean; message?: string }>;
   sendClickDialog(index: number): Promise<unknown>;
  };
  bot: { openBank(): Promise<{ success: boolean; message?: string }> };
+ bankObservation?: () => { generation: number; at?: number; items: { id: number; name?: string; count: number }[] } | null;
 }
 
 const bankShown = (st: any): boolean => !!(st?.bank?.isOpen || st?.interface?.isOpen);
 
-/** Opens the nearest bank with the SDK, and opens the Shantay chest when the SDK finds no bank. */
+/** Opens the nearest bank with banker-first direct interactNpc (apnpc3, range 2), then SDK, then Shantay chest. */
 export async function openBankOrChest(s: ChestBankSession, timeoutTicks = 20): Promise<{ success: boolean; message?: string }> {
+ if (await tryOpenBankerNpc(s as unknown as FastBankSession, { timeoutTicks: Math.min(timeoutTicks, 4) })) {
+  return { success: true, message: 'Banker opened' };
+ }
  const first = await s.bot.openBank();
  if (first.success || bankShown(s.sdk.getState())) return { success: true, ...(first.message ? { message: first.message } : {}) };
  const chest = [...s.sdk.getNearbyLocs()].filter((l) => SHANTAY_CHEST_NAME.test(l.name)).sort((a, b) => a.distance - b.distance)[0];
@@ -169,9 +175,12 @@ export async function openBankOrChest(s: ChestBankSession, timeoutTicks = 20): P
 
 export interface FastBankSession {
  tick(): number;
- sdk: { getState(): any };
+ sdk: {
+  getState(): any;
+  sendInteractNpc?(npcIndex: number, optionIndex: number): Promise<{ success: boolean; message?: string }>;
+ };
  onTick(cb: () => void): () => void;
- direct(action: { type: string; [k: string]: unknown }): Promise<unknown>;
+ direct?(action: { type: string; [k: string]: unknown }): Promise<unknown>;
  bankObservation?: () => { generation: number; at?: number; items: { id: number; name?: string; count: number }[] } | null;
  bot?: { openBank?(): Promise<{ success: boolean; message?: string }>; closeBank?(): Promise<unknown> };
  ended?: Promise<{ reason: string }>;
@@ -187,26 +196,159 @@ export function fastBankWaitUntil(s: FastBankSession): (pred: () => boolean, tim
  return (pred, timeoutTicks) => waitUntil(s, pred, { timeoutTicks });
 }
 
+export type BankTargetPoint = { x: number; z: number; level?: number };
+
+export interface DirectBankerNpcCandidate {
+ index: number;
+ name: string;
+ x: number;
+ z: number;
+ tileX?: number;
+ tileZ?: number;
+ distance: number;
+ optionsWithIndex?: readonly { text: string; opIndex: number }[];
+}
+
+/** Pick the direct Bank option (apnpc3 / opnpc3) on a banker NPC. */
+export function pickDirectBankerOption(
+ npc: { optionsWithIndex?: readonly { text: string; opIndex: number }[] },
+): { text: string; opIndex: number } | undefined {
+ return (npc.optionsWithIndex ?? []).find(o => /^bank$/i.test(o.text));
+}
+
+/** Pick the closest banker NPC within apnpc3 range (<= 2, or <= 1 for opnpc3-only fairy/shilo bankers). */
+export function pickNearestDirectBankerNpc<T extends DirectBankerNpcCandidate>(
+ nearbyNpcs: readonly T[] | undefined,
+ targetBank?: BankTargetPoint | null,
+ from?: { worldX: number; worldZ: number; level?: number } | null,
+ opts: {
+  nameRe?: RegExp;
+  boundsRadius?: number;
+  maxDistance?: number;
+ } = {},
+): { npc: T; op: { text: string; opIndex: number }; distance: number } | undefined {
+ const maxDistance = opts.maxDistance ?? 2;
+ const boundsRadius = opts.boundsRadius ?? 3;
+ const nameRe = opts.nameRe ?? /banker/i;
+ const targetLevel = targetBank?.level ?? 0;
+ if (targetBank && from && (from.level ?? targetLevel) !== targetLevel) {
+  return undefined;
+ }
+ const fx = from?.worldX;
+ const fz = from?.worldZ;
+ const candidates: { npc: T; op: { text: string; opIndex: number }; distance: number; manh: number }[] = [];
+ for (const npc of nearbyNpcs ?? []) {
+  if (!nameRe.test(npc.name)) continue;
+  const nx = npc.tileX ?? npc.x;
+  const nz = npc.tileZ ?? npc.z;
+  if (targetBank && Math.max(Math.abs(nx - targetBank.x), Math.abs(nz - targetBank.z)) > boundsRadius) continue;
+  const dist = fx !== undefined && fz !== undefined
+   ? Math.max(Math.abs(nx - fx), Math.abs(nz - fz))
+   : npc.distance;
+  const effectiveCap = /^(fairy|shilo)/i.test(npc.name) ? Math.min(maxDistance, 1) : maxDistance;
+  if (!Number.isFinite(dist) || dist > effectiveCap) continue;
+  const op = pickDirectBankerOption(npc);
+  if (!op) continue;
+  const refX = fx ?? targetBank?.x ?? nx;
+  const refZ = fz ?? targetBank?.z ?? nz;
+  candidates.push({ npc, op, distance: dist, manh: Math.abs(nx - refX) + Math.abs(nz - refZ) });
+ }
+ if (!candidates.length) return undefined;
+ candidates.sort((a, b) => a.distance - b.distance || a.manh - b.manh);
+ const best = candidates[0]!;
+ return { npc: best.npc, op: best.op, distance: best.distance };
+}
+
+/** Try opening the bank immediately via a nearby Banker NPC (`apnpc3`, range 2) to skip booth 0-step delay. */
+export async function tryOpenBankerNpc(
+ s: FastBankSession,
+ options: {
+  targetBank?: BankTargetPoint | null;
+  boundsRadius?: number;
+  maxDistance?: number;
+  requireObservation?: boolean;
+  waitUntilFn?: (pred: () => boolean, timeoutTicks: number) => Promise<boolean>;
+  timeoutTicks?: number;
+  stop?: () => boolean;
+ } = {},
+): Promise<boolean> {
+ if (!s?.sdk?.getState || (typeof s.direct !== 'function' && typeof s.sdk.sendInteractNpc !== 'function')) return false;
+ const state = () => s.sdk.getState();
+ const requireObs = options.requireObservation === true && typeof s.bankObservation === 'function';
+ const ready = (genBefore: number) =>
+  !!state()?.bank?.isOpen && (!requireObs || (s.bankObservation?.()?.generation ?? -1) > genBefore);
+ const st0 = state();
+ if (st0?.bank?.isOpen && (!requireObs || s.bankObservation?.())) return true;
+ const picked = pickNearestDirectBankerNpc(st0?.nearbyNpcs, options.targetBank, st0?.player, {
+  boundsRadius: options.boundsRadius,
+  maxDistance: options.maxDistance ?? 2,
+ });
+ if (!picked) return false;
+ const genBefore = requireObs ? (s.bankObservation?.()?.generation ?? -1) : -1;
+ let sent = false;
+ if (typeof s.direct === 'function') {
+  const reply = (await s.direct({
+   type: 'interactNpc',
+   npcIndex: picked.npc.index,
+   optionIndex: picked.op.opIndex,
+   reason: 'SDK',
+  }).catch(() => undefined)) as { success?: boolean } | undefined;
+  sent = reply?.success !== false;
+ } else if (typeof s.sdk.sendInteractNpc === 'function') {
+  const reply = await s.sdk.sendInteractNpc(picked.npc.index, picked.op.opIndex).catch(() => undefined);
+  sent = reply?.success !== false;
+ }
+ if (!sent) return false;
+ if (ready(genBefore)) return true;
+ const waitFn = options.waitUntilFn ?? (typeof s.onTick === 'function' ? fastBankWaitUntil(s) : undefined);
+ if (!waitFn) return !!state()?.bank?.isOpen;
+ const waitTicksCap = Math.max(1, Math.min(options.timeoutTicks ?? 3, 4));
+ await waitFn(
+  () => Boolean(options.stop?.()) || ready(genBefore) || Boolean(state()?.dialog?.isOpen),
+  waitTicksCap,
+ );
+ return !options.stop?.() && ready(genBefore);
+}
+
 // Ensures the bank interface is open without redundant openBank() calls when already open.
+// Prefers nearby Banker NPC (`apnpc3`, range 2) over Bank Booth (`oploc2`) to save 1+ tick and up to 2 tiles.
 export async function ensureBankOpen(
  s: FastBankSession,
- options: { waitUntilFn?: (pred: () => boolean, timeoutTicks: number) => Promise<boolean>; timeoutTicks?: number; requireObservation?: boolean } = {},
+ options: {
+  waitUntilFn?: (pred: () => boolean, timeoutTicks: number) => Promise<boolean>;
+  timeoutTicks?: number;
+  requireObservation?: boolean;
+  targetBank?: BankTargetPoint | null;
+  boundsRadius?: number;
+  stop?: () => boolean;
+ } = {},
 ): Promise<{ ok: boolean; opened: boolean; message?: string }> {
  const waitFn = options.waitUntilFn ?? fastBankWaitUntil(s);
  const timeoutTicks = options.timeoutTicks ?? 12;
  const requireObs = options.requireObservation === true && typeof s.bankObservation === 'function';
  if (s.sdk.getState()?.bank?.isOpen) {
   if (!requireObs || s.bankObservation?.()) return { ok: true, opened: false };
-  const okObs = await waitFn(() => !!s.sdk.getState()?.bank?.isOpen && !!s.bankObservation?.(), timeoutTicks);
-  if (okObs) return { ok: true, opened: false };
+  const okObs = await waitFn(() => Boolean(options.stop?.()) || (!!s.sdk.getState()?.bank?.isOpen && !!s.bankObservation?.()), timeoutTicks);
+  if (okObs && !options.stop?.()) return { ok: true, opened: false };
  }
+ if (!options.stop?.() && await tryOpenBankerNpc(s, {
+  targetBank: options.targetBank,
+  boundsRadius: options.boundsRadius,
+  requireObservation: requireObs,
+  waitUntilFn: waitFn,
+  timeoutTicks: Math.min(timeoutTicks, 4),
+  stop: options.stop,
+ })) {
+  return { ok: true, opened: true };
+ }
+ if (options.stop?.()) return { ok: false, opened: false, message: 'stopped' };
  if (typeof s.bot?.openBank !== 'function') return { ok: false, opened: false, message: 'openBank unavailable' };
  const genBefore = requireObs ? (s.bankObservation?.()?.generation ?? -1) : -1;
  const r = await s.bot.openBank();
  if (r.success !== true) return { ok: false, opened: false, ...(r.message ? { message: r.message } : {}) };
  if (requireObs) {
-  const okObs = await waitFn(() => !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? -1) > genBefore, timeoutTicks);
-  if (!okObs) return { ok: false, opened: true, message: 'bank observation unavailable' };
+  const okObs = await waitFn(() => Boolean(options.stop?.()) || (!!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? -1) > genBefore), timeoutTicks);
+  if (!okObs || options.stop?.()) return { ok: false, opened: true, message: 'bank observation unavailable' };
  }
  return { ok: true, opened: true };
 }
@@ -364,7 +506,8 @@ export async function withdrawBatchFast(
    const p = packets[k]!;
    actions.push({ type: 'bankWithdraw', slot: p.slot, amount: p.amount, reason: 'SDK' });
   }
-  await Promise.all(actions.map(a => s.direct(a).catch(() => undefined)));
+  if (typeof s.direct !== 'function') return { ok: false, withdrawn, ticks: s.tick() - start };
+  await Promise.all(actions.map(a => s.direct!(a).catch(() => undefined)));
   const settled = await waitUntilFn(() => {
    const st = s.sdk.getState();
    if (toggleInThisBatch && typeof st?.bank?.noteMode === 'boolean' && st.bank.noteMode !== wantNote) return false;
@@ -489,7 +632,8 @@ export async function depositBatchFast(
    }
   }
   if (!packets.length) continue;
-  await Promise.all(packets.map(p => s.direct({ type: 'bankDeposit', slot: p.slot, amount: p.amount, reason: 'SDK' }).catch(() => undefined)));
+  if (typeof s.direct !== 'function') return { ok: false, deposited, ticks: s.tick() - start };
+  await Promise.all(packets.map(p => s.direct!({ type: 'bankDeposit', slot: p.slot, amount: p.amount, reason: 'SDK' }).catch(() => undefined)));
   const settled = await waitUntilFn(() => {
    const inv = s.sdk.getState()?.inventory;
    const obs = requireObs ? s.bankObservation?.() : null;

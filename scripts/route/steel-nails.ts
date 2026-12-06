@@ -6,13 +6,14 @@
 // smelting.rs2:103, Smithing 30) and smiths the nails on Doric's anvil (2950,3451; Doric's Quest is complete). The nails
 // stay in the pack for the quest sweep. Run after knights-sword: Smithing 82.
 // Usage: bun scripts/route/steel-nails.ts <account> [nails=12]
+import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { SMITHING_INTERFACE, HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
-import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, PICKAXES, mine, smelt, walk } from './smith-unlock';
+import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
 
 export const COAL = 453, STEEL_BAR = 2353, STEEL_NAILS = 1539;
 export const DORIC_ANVIL = { id: 2782, x: 2950, z: 3451 };
@@ -48,11 +49,6 @@ async function smithNails(s: Session, bars: number): Promise<number> {
     const open = () => !!s.sdk.getState()?.interface?.isOpen && s.sdk.getState()!.interface.interfaceId === SMITHING_INTERFACE;
     let idle = 0;
     for (let tries = 0; tries < bars * 3 + 6 && held(s, STEEL_BAR) > 0 && held(s, STEEL_NAILS) - start < bars * NAILS.amount; tries++) {
-        const dlg = s.sdk.getDialog();
-        if (dlg?.isOpen && !dlg.isWaiting) {
-            await s.direct({ type: 'closeModal', reason: 'SDK' });
-            await waitTicks(s, 1);
-        }
         if (!open()) {
             const bar = s.sdk.getInventory().find(i => i.id === STEEL_BAR)!;
             const anvil = s.sdk.findNearbyLoc(/^anvil$/i) ?? DORIC_ANVIL;
@@ -85,13 +81,25 @@ export async function steelNails(s: Session, nails = 12) {
     const bars = steelBarsFor(nails, held(s, STEEL_NAILS));
     if (bars === 0) return { nails: held(s, STEEL_NAILS), bars: 0, ticks: 0 };
     await walk(s, FALADOR_WEST_BANK, 'Falador bank');
-    if (!(await s.bot.openBank()).success) throw Error('Falador bank did not open');
-    await depositPack(s, i => i.id === STEEL_NAILS || i.id === STEEL_BAR);
+    if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
+    await depositPack(s, i => i.id === STEEL_NAILS || i.id === STEEL_BAR || i.id === KNIFE || i.id === NORMAL_LOG);
+    if (held(s, NORMAL_LOG) > 1) {
+        const extra = s.sdk.getInventory().find(i => i.id === NORMAL_LOG);
+        if (extra) await s.bot.depositItem(extra, held(s, NORMAL_LOG) - 1);
+    }
     await withdraw(s, HAMMER, 'hammer');
     if (!s.sdk.getEquipment().some(e => PICKAXES.includes(e.id)) && !PICKAXES.some(id => held(s, id) > 0)) {
         const row = s.sdk.getState()?.bank?.items.find(i => PICKAXES.includes(i.id));
         if (!row) throw Error('no pickaxe in the bank');
         if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('pickaxe withdraw refused');
+    }
+    if (held(s, KNIFE) === 0) {
+        const knifeRow = s.sdk.getState()?.bank?.items.find(i => i.id === KNIFE);
+        if (knifeRow) await s.bot.withdrawItem(knifeRow, 1);
+    }
+    if (held(s, KNIFE) > 0 && held(s, NORMAL_LOG) === 0) {
+        const logRow = s.sdk.getState()?.bank?.items.find(i => i.id === NORMAL_LOG);
+        if (logRow) await s.bot.withdrawItem(logRow, 1);
     }
     await s.bot.closeBank();
 

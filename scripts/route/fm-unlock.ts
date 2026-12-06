@@ -6,6 +6,7 @@
 // A normal log gives 1,000 Firemaking XP (firemaking.obj productexp 400 tenths, at the server's 25x), so Firemaking 30
 // (7,345 XP, packages/core/src/xp-curve.ts) is 8 logs from none.
 // Usage: bun scripts/route/fm-unlock.ts <account> [level=30]   Env: CAP (default 2000 ticks for the burn).
+import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -15,6 +16,7 @@ import { DRAYNOR_SITE, LOGS, TINDERBOX, firemakingOptions, runFiremaking } from 
 import { walk } from './smith-unlock';
 
 export const NORMAL_LOG_XP = 1000;
+export const KNIFE = 946;
 // Bronze to rune (axes.obj); the best one held is the one the server uses (woodcut.rs2 woodcutting_axe_checker).
 export const AXES = [1351, 1349, 1353, 1361, 1355, 1357, 1359];
 export const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 };
@@ -31,20 +33,26 @@ const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id =
 const fmXp = (s: Session) => s.sdk.getSkillXp('Firemaking') ?? 0;
 const hasAxe = (s: Session) => AXES.some(id => held(s, id) > 0 || s.sdk.getEquipment().some(e => e.id === id));
 
-// Pack slots the chop needs: one a log still to cut, and one for the axe when it comes from the bank.
-export const freeSlotsShort = (packLength: number, logsHeld: number, want: number, axeHeld: boolean) =>
-    Math.max(0, Math.max(0, want - logsHeld) + (axeHeld ? 0 : 1) - (28 - packLength));
+// Pack slots the chop needs: one a log still to cut, one for a banked axe, and one for a banked tinderbox.
+export const freeSlotsShort = (
+    packLength: number,
+    logsHeld: number,
+    want: number,
+    axeHeld: boolean,
+    tinderboxHeld = true,
+) =>
+    Math.max(0, Math.max(0, want - logsHeld) + (axeHeld ? 0 : 1) + (tinderboxHeld ? 0 : 1) - (28 - packLength));
 
 // One Draynor bank stop, only when it is needed: it banks what the chop and the burn do not use when the pack is too
 // full for the logs (the knight thieving stint before this row fills it: route run 47656663895 seed 9 stopped "pack full
 // at 6 of 8 logs"), and it takes the best axe when the pack and the worn items hold none.
 async function prepare(s: Session, want: number) {
-    const short = () => freeSlotsShort(s.sdk.getInventory().length, held(s, LOGS.normal.id), want, hasAxe(s));
+    const short = () => freeSlotsShort(s.sdk.getInventory().length, held(s, LOGS.normal.id), want, hasAxe(s), held(s, TINDERBOX) > 0);
     if (hasAxe(s) && short() === 0) return;
     await walk(s, DRAYNOR_BANK, 'Draynor bank');
-    if (!(await s.bot.openBank()).success) throw Error('Draynor bank did not open');
+    if (!(await ensureBankOpen(s as any, { targetBank: DRAYNOR_BANK, boundsRadius: 4 })).ok) throw Error('Draynor bank did not open');
     if (short() > 0) {
-        const banked = await depositPack(s, i => AXES.includes(i.id) || i.id === TINDERBOX || i.id === LOGS.normal.id);
+        const banked = await depositPack(s, i => AXES.includes(i.id) || i.id === TINDERBOX || i.id === LOGS.normal.id || i.id === KNIFE);
         await waitUntil(s, () => short() === 0, { timeoutTicks: 4 });
         console.log(`FM_UNLOCK_BANK ${JSON.stringify({ banked, pack: s.sdk.getInventory().length, want })}`);
         if (short() > 0) throw Error(`pack still ${s.sdk.getInventory().length} of 28 after the bank stop`);
@@ -56,16 +64,24 @@ async function prepare(s: Session, want: number) {
         if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('axe withdraw refused');
         await waitUntil(s, () => hasAxe(s), { timeoutTicks: 4 });
     }
-    // The tinderbox comes too, so the burn needs no bank trip of its own.
+    // The tinderbox comes before the optional knife check so knife withdrawal counts the tinderbox slot.
     const tinder = s.sdk.getState()?.bank?.items.find(i => i.id === TINDERBOX);
-    if (tinder && held(s, TINDERBOX) === 0) await s.bot.withdrawItem(tinder, 1);
+    if (tinder && held(s, TINDERBOX) === 0) {
+        await s.bot.withdrawItem(tinder, 1);
+        await waitUntil(s, () => held(s, TINDERBOX) > 0, { timeoutTicks: 4 });
+    }
+    // Withdraw the knife when banked (and a normal log remains or a free slot) so firemaking pre-arms the first fire.
+    const knife = s.sdk.getState()?.bank?.items.find(i => i.id === KNIFE);
+    if (knife && held(s, KNIFE) === 0 && s.sdk.getInventory().length + Math.max(0, want - held(s, LOGS.normal.id)) < 28) {
+        await s.bot.withdrawItem(knife, 1);
+    }
     await s.bot.closeBank();
 }
 
 // Chops normal logs until `want` are held. A felled tree stands as a stump a while; the next one takes over.
 // Each early log is a Woodcutting level, and the level-up dialog stops the chop, so the loop closes the dialog in the
 // tick it opens and clicks the tree again (bot.chopTree waits 30 s for a log that the open dialog stops).
-async function chop(s: Session, want: number) {
+export async function chop(s: Session, want: number) {
     if (held(s, LOGS.normal.id) >= want) return;
     await walk(s, TREE_STAND, 'Draynor trees');
     const trees = () => (s.sdk.getState()?.nearbyLocs ?? [])
@@ -74,8 +90,7 @@ async function chop(s: Session, want: number) {
     let misses = 0;
     while (held(s, LOGS.normal.id) < want) {
         if (s.sdk.getInventory().length >= 28) throw Error(`pack full at ${held(s, LOGS.normal.id)} of ${want} logs`);
-        const dlg = s.sdk.getDialog();
-        if (dlg?.isOpen && !dlg.isWaiting) { await s.bot.dismissBlockingUI(); continue; }
+        if (s.sdk.getState()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
         const tree = trees()[0];
         if (!tree) {
             if (!await waitUntil(s, () => trees().length > 0, { timeoutTicks: 60 })) throw Error('no normal tree west of the Draynor bank grew back in 60 ticks');
@@ -83,13 +98,20 @@ async function chop(s: Session, want: number) {
         }
         const op = tree.optionsWithIndex.find(o => /chop/i.test(o.text))!.opIndex;
         const before = held(s, LOGS.normal.id);
+        const hadDlg = Boolean(s.sdk.getDialog()?.isOpen);
+        const sendTick = s.tick();
         const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op);
         if (!sent.success) throw Error(`chop refused at ${tree.x},${tree.z}: ${sent.message}`);
         const standing = () => (s.sdk.getState()?.nearbyLocs ?? []).some(l => l.x === tree.x && l.z === tree.z && l.id === tree.id);
-        await waitUntil(s, st => held(s, LOGS.normal.id) > before || !!st.dialog?.isOpen || !standing(), { timeoutTicks: 40 });
+        await waitUntil(
+            s,
+            st => held(s, LOGS.normal.id) > before || (Boolean(st.dialog?.isOpen) && (!hadDlg || s.tick() > sendTick)) || !standing(),
+            { timeoutTicks: 40 },
+        );
         const got = held(s, LOGS.normal.id) > before;
-        console.log(`FM_UNLOCK_CHOP ${JSON.stringify({ tree: `${tree.x},${tree.z}`, got, logs: held(s, LOGS.normal.id), want, dialog: !!s.sdk.getDialog()?.isOpen })}`);
-        if (got || s.sdk.getDialog()?.isOpen) { misses = 0; continue; }
+        const dlgOpen = Boolean(s.sdk.getDialog()?.isOpen) && (!hadDlg || s.tick() > sendTick);
+        console.log(`FM_UNLOCK_CHOP ${JSON.stringify({ tree: `${tree.x},${tree.z}`, got, logs: held(s, LOGS.normal.id), want, dialog: dlgOpen })}`);
+        if (got || dlgOpen) { misses = 0; continue; }
         if (++misses >= 6) throw Error(`6 chops in a row gave no log, the last at ${tree.x},${tree.z}`);
         await waitTicks(s, 1);
     }

@@ -508,7 +508,7 @@ export async function runRotationMining(
         };
         if (!o.drop && s.inventory.length >= 28) throw Error('mining pack full; retain ore for owned bank route');
         if (active && !locAt(active.rock)) active = undefined;
-        const modal = !!(s.dialog?.isOpen || s.interface?.isOpen);
+        const modal = !!(s.dialog?.isOpen || s.interface?.isOpen || (s as any).modalOpen);
         if (active && ((modal && n >= active.sent) || (active.arrival === undefined && n >= active.sent + 8))) active = undefined;
         if (active) {
             if (active.arrival === undefined && n >= active.sent && beside(pos, active.rock)) {
@@ -553,9 +553,9 @@ export async function runRotationMining(
             if (best && !(byRoll && soon && soon.roll < best.roll)) {
                 const pick = best;
                 if (s.inventory.length >= 27) drops(1);
-                if (canCut && delay < n + 1) cut();
-                actions.push({ type: 'interactLoc', x: pick.loc!.x, z: pick.loc!.z, locId: pick.loc!.id, optionIndex: 1 });
                 if (modal && actions.length < USER_EVENT_CAP) actions.push({ type: 'closeModal' });
+                if (canCut && delay < n + 1 && actions.length + 2 < USER_EVENT_CAP) cut();
+                actions.push({ type: 'interactLoc', x: pick.loc!.x, z: pick.loc!.z, locId: pick.loc!.id, optionIndex: 1 });
                 attempts++;
                 active = { rock: pick.r, loc: pick.loc!, sent: n + 1 };
                 walkingTo = undefined;

@@ -914,6 +914,71 @@ test('first positive damage cancels a live rock wait above 7 HP; a second attemp
     }
 });
 
+test('mineRock uses 3-tick knife-reset bursts on non-runite rocks when knife+logs are held and skips Runite rocks', async () => {
+    let tick = 0;
+    let mined = 0;
+    const directCalls: { tick: number; type: string; locId?: number }[] = [];
+    let dlgOpen = true;
+    const listeners = new Set<() => void>();
+    const rocks: NearbyLoc[] = [rock(2092, 1), rock(2106, 1)];
+    const timer = setInterval(() => {
+        tick++;
+        if (tick === 2) mined = 1;
+        for (const cb of [...listeners]) cb();
+    }, 1);
+    const s = {
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (cb: () => void) => {
+            listeners.add(cb);
+            return () => listeners.delete(cb);
+        },
+        direct: async (a: any) => {
+            directCalls.push({ tick, type: a.type, ...(a.locId ? { locId: a.locId } : {}) });
+            if (a.type === 'closeModal') dlgOpen = false;
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                nearbyLocs: rocks,
+                gameMessages: [],
+                dialog: { isOpen: dlgOpen, options: [] },
+                modalOpen: false,
+            }),
+            getInventory: () => [
+                { id: 946, slot: 0, name: 'Knife', count: 1 },
+                { id: 1511, slot: 1, name: 'Logs', count: 1 },
+                ...(mined ? [{ id: 440, slot: 2, name: 'Iron ore', count: mined }] : []),
+            ],
+            getSkillXp: () => mined * 875,
+            sendInteractLoc: async (_x: number, _z: number, id: number) => {
+                directCalls.push({ tick, type: 'sendInteractLoc', locId: id });
+                return { success: true };
+            },
+        },
+    } as unknown as Session;
+    try {
+        const res = await mineRock(s, rock(2092, 1), () => false, 10, /ore$/i);
+        expect(res).toMatchObject({ ore: 1, reason: 'mined' });
+        expect(directCalls).toEqual([
+            { tick: 0, type: 'closeModal' },
+            { tick: 0, type: 'useItemOnItem' },
+            { tick: 0, type: 'clickComponent' },
+            { tick: 0, type: 'interactLoc', locId: 2092 },
+        ]);
+
+        // Runite rock (2106) skips knife reset and uses standard sendInteractLoc.
+        directCalls.length = 0;
+        const startRuniteTick = tick;
+        const resRunite = await mineRock(s, rock(2106, 1), () => tick - startRuniteTick >= 2, 3, /ore$/i);
+        expect(resRunite.reason).toBe('stopped');
+        expect(directCalls.some(c => c.type === 'useItemOnItem')).toBe(false);
+        expect(directCalls.some(c => c.type === 'sendInteractLoc' && c.locId === 2106)).toBe(true);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
 test('near Mugger or player-facing damage evidence never becomes a claimed live attacker', () => {
     const st = {
         player: { worldX: 3180, worldZ: 3371, level: 0, combat: { targetType: 'player', targetIndex: 44 } },

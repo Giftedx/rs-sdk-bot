@@ -23,6 +23,7 @@ import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { objIdByDebugName, questFoodDefinitions } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { offlineRespawnAsk } from '../../../core/src/wait-offline';
 import { ownedAccounts } from '../../../core/src/tradeguard';
 import { type PathDeps, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { parseConfigs } from '../../../knowledge/src/config';
@@ -1053,6 +1054,10 @@ export async function stealStall(s: Session, name: string, maximum: number, cap:
     const final = inv();
     const preserved = initial.every(i => stockCount(final, i.id) === stockCount(initial, i.id) + (loot[i.id] ?? 0));
     detail ||= life.reason();
+    const offlineAsk = made < maximum && /absent after respawn budget/i.test(detail)
+        ? offlineRespawnAsk({ waitTicks: Math.max(r.respawn, 20), rerunCostTicks: 15, targetMet: made === maximum })
+        : null;
+    if (offlineAsk) detail = `${detail} ${offlineAsk}`;
     return { ok: !detail && made === maximum && preserved, made, attempts, loot, preserved, xpGain: xp() - xp0, ticks: s.tick() - start, detail };
 }
 
@@ -2922,7 +2927,6 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         pickpocketActive = true;
         if (st()?.dialog?.isOpen || st()?.modalOpen) {
             await s.direct({ type: 'closeModal', reason: 'SDK' });
-            await waitUntil(s, () => died || stop() || (!st()?.dialog?.isOpen && !st()?.modalOpen), { timeoutTicks: 2 });
         }
         const readyAt = tracker.readyTick();
         if (s.tick() < readyAt) {
@@ -3700,7 +3704,6 @@ export async function runGoldfarmStableSession(
         pickpocketActive = true;
         if (st()?.dialog?.isOpen || st()?.modalOpen) {
             await s.direct({ type: 'closeModal', reason: 'SDK' });
-            await waitUntil(s, () => stoppingPicks || died || stop() || (!st()?.dialog?.isOpen && !st()?.modalOpen), { timeoutTicks: 2 });
         }
         if (hp() <= DMG) {
             if (foodCount() > 0) {
