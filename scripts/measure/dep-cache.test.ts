@@ -123,7 +123,10 @@ describe('record-modules.ts through BUN_OPTIONS', () => {
     : Bun.spawnSync(['cmd', '/d', '/c', `for %I in (${p}) do @echo %~sI`], { windowsHide: true }).stdout.toString().trim() || p;
   const record = (dir: string) => {
     put('dep.ts', 'export const x = 1;');
-    put('child.ts', "import './dep.ts';");
+    put('qdep.ts', 'export const y = 1;');
+    // A quest script: it ends the process inside its own top-level await, so it never finishes loading.
+    put('quest.ts', "import './qdep.ts';\nawait Bun.sleep(5);\nprocess.exit(0);");
+    put('child.ts', "import './dep.ts';\nawait import(new URL('./quest.ts', import.meta.url).href + '?fresh');");
     put('parent.ts', "await Bun.spawn(['bun', 'child.ts'], { cwd: import.meta.dir, stdout: 'ignore' }).exited;");
     const out = join(dir, 'seg.modules.json');
     const p = Bun.spawnSync(['bun', 'parent.ts'], {
@@ -134,10 +137,10 @@ describe('record-modules.ts through BUN_OPTIONS', () => {
     return mergeModuleParts(out) ?? [];
   };
   test('records the entry script and imports of the worker and of a child process it starts', () => {
-    expect(record(root)).toEqual(expect.arrayContaining(['child.ts', 'dep.ts', 'parent.ts']));
+    expect(record(root)).toEqual(expect.arrayContaining(['child.ts', 'dep.ts', 'parent.ts', 'qdep.ts', 'quest.ts']));
   }, 30_000);
   test('records the same paths when the root is a Windows short name', () => {
-    expect(record(shortName(root))).toEqual(expect.arrayContaining(['child.ts', 'dep.ts', 'parent.ts']));
+    expect(record(shortName(root))).toEqual(expect.arrayContaining(['child.ts', 'dep.ts', 'parent.ts', 'qdep.ts', 'quest.ts']));
   }, 30_000);
 });
 
