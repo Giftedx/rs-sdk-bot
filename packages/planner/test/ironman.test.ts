@@ -235,7 +235,7 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
         expect(bankedStep.xpGained.fletching).toBe(logs * 2075);
         expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.57));
         // wc-3t-draynor banks the logs fm-willows keeps and the spare ones.
-        const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 162.3);
+        const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 121.6);
         expect(wc.workTicks).toBe(chopTicks + Math.ceil((logs + Math.min(made, kept)) * 0.887));
         expect(bankedStep.end).toBeLessThanOrEqual(r.order.find(s => s.id === 'fletch-willow')!.start);
     }
@@ -251,10 +251,11 @@ test('fresh strict start: no early dragon bones, 3t Draynor uses the steel axe, 
     expect(byId.has('pray-43-unlock')).toBe(false);
     // The Restless Ghost alone meets every Prayer 43 gate.
     expect(byId.get('restless-ghost')!.xp!.prayer!).toBeGreaterThanOrEqual(xpForLevel(43));
-    // The steel axe from Bob's on Fight Arena's coins: the adamant axe needs a Superheat, so a nature rune no shop may
-    // supply (other bot farms empty the rune shops). No rune axe.
+    // The steel axe from Bob's on Fight Arena's coins. A smithed adamant axe chops faster, but its Mining 70 and Smithing
+    // 71 gates move the row late in the realistic order (the row's source). No rune axe.
     expect(byId.get('wc-3t-draynor')!.requires).toEqual(['fight-arena']);
     expect(byId.get('wc-3t-draynor')!.coins!.cost).toBe(200);
+    expect(byId.has('adamant-axe')).toBe(false);
     expect(byId.has('rune-axe-smith')).toBe(false);
     expect(byId.get('fish-3t-shilo')!.requires).toContain('shilo-village');
     // Mining 99 is the zoo iron with the knife reset, not the respawn-bound Shilo gem rocks. The knife makes any pickaxe
@@ -344,9 +345,9 @@ test('calibrated ironman-boards.json skill rates match cold bench measurements a
     expect(byId.get('rc-fire-yanille')?.train?.xpPerTick).toMatchObject({ floor: 19.8, realistic: 19.4, evidence: 'MEASURED' });
     // Zoo iron with the knife reset, Mining 64-99 (research/aio-bench.md).
     expect(byId.get('mine-zoo-iron')?.train?.xpPerTick).toMatchObject({ floor: 276, realistic: 275.5, evidence: 'MEASURED' });
-    // Steel axe, Woodcutting to 99 at Draynor in the strict route, every log banked: 989,500 XP over 5,648 (best) and
-    // 6,097 (slowest) ticks, less the walk in and the bank trips that keepTicks prices.
-    expect(byId.get('wc-3t-draynor')?.train?.xpPerTick).toMatchObject({ floor: 175.2, realistic: 162.3, evidence: 'MEASURED' });
+    // Steel axe, Woodcutting to 99 at Draynor with the willows burnt beside the trees: the strict chop ticks plus
+    // fm-willows' burn ticks, less the bank trips the burn by the trees saves.
+    expect(byId.get('wc-3t-draynor')?.train).toMatchObject({ side: { firemaking: 1.00278 }, xpPerTick: { floor: 140.2, realistic: 121.6, evidence: 'MEASURED' } });
     // Banked fly fishing (310; cook-catherby cooks the catch, so the 374.5 drop rate cannot apply) plus one chicken
     // feather a catch: 562-566 catches for 822,421 XP, feathers at 460 t / 310 (best seed) and 1,556 t / 915 (seeds 7-9).
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 235.86, realistic: 227.47, evidence: 'MEASURED' });
@@ -408,7 +409,7 @@ test('strict proofs: only steps a strict route chain ran from a new account coun
     const strict = activities.filter(a => a.strict).map(a => a.id).sort();
     expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'dragon-slayer', 'druidic-ritual', 'fight-arena', 'fletch-10-unlock', 'fm-30-unlock', 'fm-willows',
         'grand-tree', 'holy-grail', 'imp-catcher', 'knights-sword', 'merlins-crystal', 'monkey-madness', 'qp-free-early', 'restless-ghost', 'sheep-shearer',
-        'smith-15-unlock', 'thieve-knights', 'tourist-trap', 'tree-gnome-village', 'vampire-slayer', 'waterfall', 'wc-3t-draynor', 'witchs-house', 'witchs-potion']);
+        'smith-15-unlock', 'thieve-knights', 'tourist-trap', 'tree-gnome-village', 'vampire-slayer', 'waterfall', 'witchs-house', 'witchs-potion']);
     for (const a of activities.filter(x => x.strict)) {
         // The realistic row and the segment's walk in (charged as travel) are never faster than the slowest strict seed.
         // A train row from level 1: its setup ticks, the XP of its target level at its realistic rate, and the bank

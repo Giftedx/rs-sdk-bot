@@ -121,11 +121,12 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'route ironman-board-order 13-dragon-slayer-nails, 21-dragon-slayer-food and 22-dragon-slayer',
     },
     'wc-3t-draynor': {
-        // WC_BANK_LOGS banks the willows a later Firemaking row burns: 444 willows at 2,250 XP take Firemaking 30 to 99.
-        steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=99 WC_SITE=draynor WC_BANK_LOGS=450 CAP=12000', trains: { skill: 'Woodcutting', level: 99 } }],
-        evidence: 'extra:woodcut-steel-strict, with WC_BANK_LOGS=450 so the logs are banked at Draynor, not dropped',
+        // WC_BURN_TARGET burns each full pack of willows on the line beside the trees until Firemaking 99 (441 willows at
+        // 2,250 XP from Firemaking 30); then WC_BANK_LOGS banks the 145 spare willows fletch-banked-willows cuts.
+        steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=99 WC_SITE=draynor WC_BURN_TARGET=99 WC_BANK_LOGS=145 CAP=14000', trains: { skill: 'Woodcutting', level: 99 } }],
+        evidence: 'extra:woodcut-steel-strict; extra:wc-burn-loop (hosted run 47658548042) for the burn beside the trees',
     },
-    // The willows wc-3t-draynor banks at Draynor; fm-30-unlock lifts Firemaking to 30, the willow level.
+    // The willows wc-3t-draynor leaves: none when its burn reached Firemaking 99, so the step ends at once.
     'fm-willows': {
         steps: [{ text: 'scripts/aio-skiller.ts artisan firemaking order LOG=willow TARGET_LEVEL=99 TOOL_BUDGET=0 CAP=6000', trains: { skill: 'Firemaking', level: 99 } }],
         evidence: 'extra:firemaking-willows-banked from Firemaking 43',

@@ -819,7 +819,7 @@
     },
     {
       "id": "wc-3t-draynor",
-      "label": "Loop C1: Knife Spawn + Steel Axe from Bob's -> 3-Tick Knife Draynor Willows -> Woodcutting 99",
+      "label": "Loop C1: Knife Spawn + Steel Axe from Bob's -> 3-Tick Knife Draynor Willows Burnt Beside the Trees -> Woodcutting 99 and Firemaking 99",
       "guideOrder": 45,
       "kind": "skill",
       "place": "draynor",
@@ -827,13 +827,28 @@
       "train": {
         "skill": "woodcutting",
         "toLevel": 99,
-        "xpPerTick": { "floor": 175.2, "realistic": 162.3, "evidence": "MEASURED", "source": "ironman-board-order 20-wc-3t-draynor hosted run 47606208101: Woodcutting to 99 (989,500 XP gained, every willow log banked for fm-willows and the spare longbows) in 6,680/6,949/6,485 worker ticks (seeds 7/8/9): 332-333 walk ticks from the Grand Tree, 96 shop ticks for the steel axe, 5,002-5,194 chop ticks, 660-824 bank ticks. Less the walk and the bank trips that keepTicks prices (586 logs at 0.86/0.887 t): 989,500 / 5,648 = 175.2 floor, / 6,097 = 162.3 realistic. The bench with no banked logs, extra:woodcut-steel-strict hosted run 47183644805: from Lumbridge with the bronze axe and 250 coins, knife spawn, steel axe at Bob's, Draynor willows 1 -> 99 in 5,744/5,427/5,764t (998,458 XP / 5,427 = 184 floor, / 5,764 = 173 realistic). Steel waits for no rune axe: matched block-5 runs give steel 5,981/5,712/5,721t against rune 3,374/3,583/3,510t (runs 47181674202, 47181708232), and the rune axe needs Heroes' Quest, Smithing 86 and Mining 85." }
+        "side": {
+          "firemaking": 1.00278
+        },
+        "xpPerTick": {
+          "floor": 140.2,
+          "realistic": 121.6,
+          "evidence": "MEASURED",
+          "source": "Composed from two measured legs (hosted, seeds 7/8/9). The chop: ironman-board-order 20-wc-3t-draynor run 47606208101, 989,500 Woodcutting XP in 5,648 floor and 6,097 realistic chop ticks with the steel axe (walk and bank trips out). The burn: fm-willows' 992,250 Firemaking XP in 2,262 floor and 2,376 realistic ticks (run 47606208101), less the bank trips the burn by the trees saves (WC_BURN_TARGET, extra:wc-burn-loop against extra:wc-burn-ctl-bank plus extra:wc-burn-ctl-fm, run 47658548042: 1,096/1,241/1,163 against 1,241/1,298/1,290 ticks for 75 burnt; 853 floor, 335 realistic for 441). 989,500 / (5,648 + 2,262 - 853) = 140.2 floor, / (6,097 + 2,376 - 335) = 121.6 realistic."
+        }
       },
       "evidence": "MEASURED",
-      "source": "extra:woodcut-steel-strict hosted run 47183644805; the 200-coin axe comes from Fight Arena's 1,000-coin reward (quest_arena.rs2). The adamant axe (extra:adamant-axe-make, PR #1832) needs one Superheat, so a nature rune, which no shop may supply (other bot farms empty the rune shops). From the body-talisman giants (6 nature runes on 1 of 64 kills) it puts the 21-board sum at 1,933,059 realistic against 1,859,376 with this steel axe (bun packages/planner/src/ironman-cli.ts --order, snapshot 2026-12-04T20:37:26Z).",
-      "requires": ["fight-arena"],
-      "coins": { "cost": 200, "source": "steel axe, axes.obj cost 200 (Bob's axeshop)" },
-      "strict": { "segment": "ironman-board-order 20-wc-3t-draynor", "run": "47606208101", "ticks": [6681, 6950, 6486], "travel": 332 }
+      "source": "scripts/generated/woodcutting.ts WC_BURN_TARGET=99 WC_BANK_LOGS=145: a full pack of willows burns on the line beside the trees (packages/workers/src/gather/wc-burn.ts) until Firemaking 99 (441 willows at 2,250 XP from Firemaking 30), then 145 are banked for fletch-banked-willows. The side XP is the burn's 992,250 Firemaking XP for the 989,500 Woodcutting XP of the row. The steel axe: extra:woodcut-steel-strict hosted run 47183644805; the 200-coin axe comes from Fight Arena's 1,000-coin reward (quest_arena.rs2). A smithed adamant axe chops 1.44-1.59x faster (run 47658371883) and needs no rune (Falador furnace, Doric's anvil: 517-553 ticks, run 47657777378), but its Mining 70 and Smithing 71 gates move this row from tick 19,849 to 35,970 in the realistic order: 2,302,086 board ticks against 2,297,394 (floor: 2,072,143 against 2,095,737; snapshot 2026-12-06 pass, rank sum 419 and 415 either way).",
+      "requires": [
+        "fight-arena"
+      ],
+      "minLevel": {
+        "firemaking": 30
+      },
+      "coins": {
+        "cost": 200,
+        "source": "steel axe, axes.obj cost 200 (Bob's axeshop)"
+      }
     },
     {
       "id": "fm-willows",
