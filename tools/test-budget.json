@@ -6,11 +6,14 @@
  "packages/core/test/fleet-lease.test.ts": {
   "windows": 58
  },
+ "packages/core/test/fleet-trade-claim-2.test.ts": {
+  "windows": 60
+ },
  "packages/core/test/fleet-trade-claim-async.test.ts": {
   "windows": 35
  },
  "packages/core/test/fleet-trade-claim.test.ts": {
-  "windows": 101
+  "windows": 60
  },
  "packages/core/test/loop-watchdog.test.ts": {
   "linux": 13,
