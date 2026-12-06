@@ -10,12 +10,15 @@ import {
     slimIncomingSource,
     slimInterfacesSource,
     slimLiteClientSource,
+    slimLocIndexSource,
     slimLruCacheSource,
     slimModelSource,
     slimPix3dSource,
     slimReachSource,
+    slimSceneLiteSource,
     slimSeqTypeSource,
     slimSpotTypeSource,
+    slimStateCollectorSource,
     slimZoneSource,
 } from './headless-slim';
 import { createShim } from './shim';
@@ -35,6 +38,9 @@ test('every headless-slim transform matches its pinned vendor source and falls b
         ['server/webclient/src/lite/interfaces.ts', slimInterfacesSource],
         ['server/webclient/src/lite/LiteClient.ts', slimLiteClientSource],
         ['server/webclient/src/bot/reach.ts', slimReachSource],
+        ['server/webclient/src/bot/StateCollector.ts', slimStateCollectorSource],
+        ['server/webclient/src/lite/world/LocIndex.ts', slimLocIndexSource],
+        ['server/webclient/src/lite/world/SceneLite.ts', slimSceneLiteSource],
         ['server/webclient/src/lite/protocol/zone.ts', slimZoneSource],
         ['server/webclient/src/lite/protocol/incoming.ts', slimIncomingSource],
         ['server/webclient/src/lite/world/CollisionBuilder.ts', slimCollisionBuilderSource],
@@ -384,4 +390,286 @@ test('LocIndex chunk cache and SceneLite.locShapeAngle match exact coordinates a
     expect(scene.locShapeAngle(0, 64, 64, 1520)).toEqual({ shape: 0, angle: 1 });
     expect({ shape: valueShape(packValue(1520, 0, 1)), angle: valueAngle(packValue(1520, 0, 1)), id: valueLocId(packValue(1520, 0, 1)) })
         .toEqual({ shape: 0, angle: 1, id: 1520 });
+});
+
+test('adversarial: connected-component ReachProbe reuse matches fresh uncached BFS across random walls, rooms, diagonals, and blocked start tiles', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const CollisionMap = (await import(vendor('server/webclient/src/dash3d/CollisionMap.ts'))).default as any;
+    const { ReachProbe } = await import(`${vendor('server/webclient/src/bot/reach.ts')}?slimreachcc=1`);
+
+    let rng = 0x12345678;
+    const nextInt = (n: number) => {
+        rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+        return rng % n;
+    };
+
+    const map = new CollisionMap();
+    // Build a walled room (x=20..30, z=20..30) with one doorway at (25, 20), plus random walls/locs/blocks.
+    for (let x = 20; x <= 30; x++) {
+        if (x !== 25) map.addWall(x, 20, 0, 3, false);
+        map.addWall(x, 30, 0, 1, false);
+    }
+    for (let z = 20; z <= 30; z++) {
+        map.addWall(20, z, 0, 0, false);
+        map.addWall(30, z, 0, 2, false);
+    }
+    for (let i = 0; i < 40; i++) {
+        const x = 10 + nextInt(40), z = 10 + nextInt(40);
+        const kind = nextInt(4);
+        if (kind === 0) map.addWall(x, z, 0, nextInt(4), false);
+        else if (kind === 1) map.addWall(x, z, 2, nextInt(4), false); // WALL_L
+        else if (kind === 2) map.addWall(x, z, 1, nextInt(4), false); // WALL_DIAGONAL_CORNER
+        else map.blockGround(x, z);
+    }
+
+    const pos = { routeX: new Int32Array([25]), routeZ: new Int32Array([25]) };
+    const cached = new ReachProbe({ collision: [map], minusedlevel: 0, localPlayer: pos });
+
+    // Walk across tiles in the same component, then teleport onto a blocked tile, then seal the doorway.
+    const startPoints: Array<[number, number, boolean]> = [
+        [25, 25, false],
+        [24, 24, true],  // same component -> zero extra flood
+        [25, 21, true],  // same component -> zero extra flood
+        [25, 19, true],  // walked through doorway -> same component
+        [15, 15, true],  // still same component
+    ];
+
+    let prevGen = -1;
+    const snapshots: Array<{ sx: number; sz: number; grid: boolean[] }> = [];
+    for (const [sx, sz, expectReuse] of startPoints) {
+        pos.routeX[0] = sx;
+        pos.routeZ[0] = sz;
+        cached.available();
+        if (expectReuse && prevGen >= 0) {
+            expect((cached as any).generation).toBe(prevGen);
+        }
+        prevGen = (cached as any).generation;
+        const grid: boolean[] = [];
+        for (let tx = 10; tx <= 40; tx += 2) {
+            for (let tz = 10; tz <= 40; tz += 2) {
+                grid.push(cached.canReachTile(tx, tz));
+            }
+        }
+        snapshots.push({ sx, sz, grid });
+    }
+    for (const { sx, sz, grid } of snapshots) {
+        const fresh = new ReachProbe({ collision: [map], minusedlevel: 0, localPlayer: { routeX: new Int32Array([sx]), routeZ: new Int32Array([sz]) } });
+        let idx = 0;
+        for (let tx = 10; tx <= 40; tx += 2) {
+            for (let tz = 10; tz <= 40; tz += 2) {
+                expect(grid[idx++]).toBe(fresh.canReachTile(tx, tz));
+            }
+        }
+    }
+
+    // Place player ON a blocked tile: must NOT reuse the unblocked fill (stepping OUT of a blocked tile is asymmetric).
+    map.blockGround(26, 26);
+    pos.routeX[0] = 26;
+    pos.routeZ[0] = 26;
+    const genBeforeBlocked = (cached as any).generation;
+    expect(cached.canReachTile(26, 25)).toBe(true);
+    expect((cached as any).generation).toBeGreaterThan(genBeforeBlocked);
+    // Moving off the blocked tile back to an unblocked tile must also refill (because source was blocked).
+    const genOnBlocked = (cached as any).generation;
+    pos.routeX[0] = 26;
+    pos.routeZ[0] = 25;
+    cached.available();
+    expect((cached as any).generation).toBeGreaterThan(genOnBlocked);
+
+    // Seal doorway at (25, 20): room (25, 25) becomes disconnected from (15, 15).
+    map.addWall(25, 20, 0, 3, false);
+    pos.routeX[0] = 25;
+    pos.routeZ[0] = 25;
+    expect(cached.canReachTile(15, 15)).toBe(false);
+    // Teleporting across wall to (15, 15) must miss connected-component reuse and refill.
+    const genInside = (cached as any).generation;
+    pos.routeX[0] = 15;
+    pos.routeZ[0] = 15;
+    expect(cached.canReachTile(15, 15)).toBe(true);
+    expect(cached.canReachTile(25, 25)).toBe(false);
+    expect((cached as any).generation).toBeGreaterThan(genInside);
+});
+
+test('slimmed StateCollector and SceneLite lazily materialize nearbyLocs, memoize stationary ticks, invalidate on mutations, and cache chat by sequence', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const CollisionMap = (await import(vendor('server/webclient/src/dash3d/CollisionMap.ts'))).default as any;
+    const LocType = (await import(vendor('server/webclient/src/config/LocType.ts'))).default as any;
+    const ObjType = (await import(vendor('server/webclient/src/config/ObjType.ts'))).default as any;
+    const { LocIndex } = await import(`${vendor('server/webclient/src/lite/world/LocIndex.ts')}?slimidx=1`);
+    const { SceneLite } = await import(`${vendor('server/webclient/src/lite/world/SceneLite.ts')}?slimscene=1`);
+    const { BotStateCollector } = await import(`${vendor('server/webclient/src/bot/StateCollector.ts')}?slimsc=1`);
+
+    const origLocList = LocType.list;
+    const origObjList = ObjType.list;
+    const locDefs: Record<number, any> = {
+        1276: { id: 1276, name: 'Tree', active: true, width: 1, length: 1, forceapproach: 0, op: ['Chop down', null, null, null, null] },
+        1516: { id: 1516, name: 'Door', active: true, width: 1, length: 1, forceapproach: 0, op: ['Open', null, null, null, null] },
+        2090: { id: 2090, name: 'Rocks', active: true, width: 1, length: 1, forceapproach: 0, op: ['Mine', 'Prospect', null, null, null] },
+    };
+    const objDefs: Record<number, any> = {
+        995: { id: 995, name: 'Coins', iop: [null, null, null, null, null] },
+    };
+    LocType.list = (id: number) => locDefs[id] ?? { id, name: null, active: false, width: 1, length: 1, forceapproach: 0, op: null };
+    ObjType.list = (id: number) => objDefs[id] ?? { id, name: 'Unknown', iop: null };
+
+    try {
+        const packKey = (l: number, x: number, z: number) => ((l & 0x3) << 28) | ((x & 0x3fff) << 14) | (z & 0x3fff);
+        const packVal = (id: number, shape: number, angle: number) => (id << 7) | ((shape & 0x1f) << 2) | (angle & 0x3);
+        const raw = [
+            [0, 0, 3212, 3210, packVal(1516, 0, 1)],
+            [2, 0, 3211, 3210, packVal(2090, 10, 0)],
+            [2, 0, 3214, 3210, packVal(1276, 10, 0)],
+        ] as const;
+        const layers = Array.from({ length: 5 }, (_, s) => {
+            const list = raw.filter(e => e[0] === s).map(([, l, x, z, v]) => ({ k: packKey(l, x, z), v })).sort((a, b) => a.k - b.k);
+            return { keys: Int32Array.from(list.map(e => e.k)), values: Int32Array.from(list.map(e => e.v)) };
+        });
+        const index = new (LocIndex as any)(layers);
+        const scene = new SceneLite(index);
+        scene.setBase(3200, 3200);
+
+        let rawCalls = 0;
+        const origRawAt = scene.rawAt.bind(scene);
+        scene.rawAt = (...a: any[]) => { rawCalls++; return origRawAt(...a); };
+        const origChunkAt = scene.chunkAt.bind(scene);
+        scene.chunkAt = (...a: any[]) => { rawCalls++; return origChunkAt(...a); };
+
+        const map = new CollisionMap();
+        const client: any = {
+            world: scene,
+            collision: [map, null, null, null],
+            minusedlevel: 0,
+            mapBuildBaseX: 3200,
+            mapBuildBaseZ: 3200,
+            ingame: true,
+            mainModalId: -1,
+            chatModalId: -1,
+            npcCount: 0,
+            npcIds: new Int32Array(16),
+            npc: [],
+            playerCount: 0,
+            playerIds: new Int32Array(16),
+            players: [],
+            groundObj: [[], [], [], []],
+            statEffectiveLevel: new Int32Array(21).fill(1),
+            statBaseLevel: new Int32Array(21).fill(1),
+            statXP: new Int32Array(21),
+            var: new Int32Array(2048),
+            chatText: ['Welcome', null],
+            chatUsername: ['', null],
+            chatType: [0, 0],
+            messageTick: [1, 0],
+            messageSequence: [1, 0],
+            nextMessageSequence: 1,
+            localPlayer: { name: 'Hero', x: 10 * 128, z: 10 * 128, routeX: new Int32Array([10]), routeZ: new Int32Array([10]), primaryAnim: -1, spotanimId: -1 },
+            getClientCycle: () => 50,
+            locSceneInfo: (sx: number, sz: number, id: number) => scene.locShapeAngle(0, sx, sz, id),
+        };
+
+        const collector = new BotStateCollector(client);
+
+        // Tick 1: unread nearbyLocs must perform ZERO scene scans.
+        const st1 = collector.collectState(1, true);
+        expect(rawCalls).toBe(0);
+        expect(st1.groundItems).toEqual([]);
+        expect(st1.gameMessages).toHaveLength(1);
+        expect(st1.gameMessages[0]!.text).toBe('Welcome');
+
+        // First read of st1.nearbyLocs scans once and yields distance-sorted locs with rock renaming.
+        const locs1 = st1.nearbyLocs;
+        expect(rawCalls).toBeGreaterThan(0);
+        expect(locs1.map((l: any) => [l.id, l.name, l.distance, l.reachable])).toEqual([
+            [2090, 'Rocks copper ore', 1, true],
+            [1516, 'Door', 2, true],
+            [1276, 'Tree', 4, true],
+        ]);
+        const callsAfterFirst = rawCalls;
+
+        // Tick 2 (stationary, unchanged scene/collision): reading nearbyLocs hits memo cache (0 extra rawAt scans).
+        const st2 = collector.collectState(2, true);
+        expect(st2.nearbyLocs).toEqual(locs1);
+        expect(rawCalls).toBe(callsAfterFirst);
+        // Chat sequence unchanged -> returns equivalent messages with preserved observationId.
+        expect(st2.gameMessages).toEqual(st1.gameMessages);
+
+        // Scene mutation (door removed via delLoc) bumps scene.version and invalidates memo cache immediately.
+        scene.delLoc(0, 3212, 3210, 0);
+        const st3 = collector.collectState(3, true);
+        expect(st3.nearbyLocs.map((l: any) => l.id)).toEqual([2090, 1276]);
+        expect(rawCalls).toBeGreaterThan(callsAfterFirst);
+
+        // Versionless CollisionMap must not reuse _locCache when reachability is active.
+        const savedVer = map.version;
+        delete map.version;
+        const callsBeforeNoVer = rawCalls;
+        expect(collector.collectState(4, true).nearbyLocs.map((l: any) => l.id)).toEqual([2090, 1276]);
+        const callsAfterNoVer1 = rawCalls;
+        expect(callsAfterNoVer1).toBeGreaterThan(callsBeforeNoVer);
+        expect(collector.collectState(5, true).nearbyLocs.map((l: any) => l.id)).toEqual([2090, 1276]);
+        expect(rawCalls).toBeGreaterThan(callsAfterNoVer1);
+        map.version = savedVer;
+
+        // Chat sequence bump invalidates chat cache immediately.
+        client.chatText.unshift('You swing your pick at the rock.');
+        client.chatUsername.unshift('');
+        client.chatType.unshift(0);
+        client.messageTick.unshift(3);
+        client.messageSequence.unshift(2);
+        client.nextMessageSequence = 2;
+        const st4 = collector.collectState(4, true);
+        expect(st4.gameMessages.map((m: any) => m.text)).toEqual(['Welcome', 'You swing your pick at the rock.']);
+    } finally {
+        LocType.list = origLocList;
+        ObjType.list = origObjList;
+    }
+});
+
+test('createShim skips redundant post-action collectBotState for wait/scan actions and exposes non-Proxy named skills', async () => {
+    const { BotSDK } = await import(vendor('sdk/index.ts'));
+    const sdk = new BotSDK({ botUsername: 'skills', password: 'pw', autoLaunchBrowser: false, autoReconnect: false, showChat: false });
+    let collects = 0;
+    const client: any = {
+        collectBotState: (tick: number) => {
+            collects++;
+            return {
+                tick, inGame: true,
+                player: { name: 'skills', worldX: 3200, worldZ: 3200, level: 0 },
+                skills: [
+                    { name: 'Attack', level: 40, baseLevel: 40, experience: 37224 },
+                    { name: 'Hitpoints', level: 10, baseLevel: 10, experience: 1154 },
+                    { name: 'Stat21', level: 1, baseLevel: 1, experience: 0 },
+                ],
+                inventory: [], equipment: [], nearbyNpcs: [], nearbyPlayers: [], nearbyLocs: [], groundItems: [], gameMessages: [],
+            };
+        },
+        executeBotAction: () => ({ success: true, data: [] }),
+        setOnGameTickCallback(cb: (() => void) | null) { this._cb = cb; },
+        getMaxMessageLength: () => 400,
+    };
+    const shim = createShim(client, sdk);
+    shim.start();
+    try {
+        client._cb();
+        expect(collects).toBe(1);
+        const st: any = sdk.getState();
+        expect(Array.isArray(st.skills)).toBe(true);
+        expect(st.skills.Attack.baseLevel).toBe(40);
+        expect(st.skills.Hitpoints.level).toBe(10);
+        expect(st.skills.Stat21).toBeUndefined();
+        expect('Attack' in st.skills).toBe(true);
+        expect(Object.keys(st.skills)).toEqual(['0', '1', '2']);
+        expect(JSON.parse(JSON.stringify(st.skills))).toHaveLength(3);
+
+        // Read-only scan action and wait action must not trigger an extra collectBotState().
+        await (sdk as any).sendAction({ type: 'scanGroundItems', reason: 'test' });
+        expect(collects).toBe(1);
+        const waitP = (sdk as any).sendAction({ type: 'wait', ticks: 1, reason: 'test' });
+        client._cb();
+        await waitP;
+        expect(collects).toBe(2); // 1 for the tick publish only, 0 redundant post-wait pushState
+    } finally {
+        shim.stop('stopped');
+    }
 });
