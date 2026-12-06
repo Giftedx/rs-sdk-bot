@@ -19,4 +19,8 @@ test('the chop banks first only when the pack has no room for the logs and a ban
     expect(freeSlotsShort(20, 0, 8, false)).toBe(1);
     expect(freeSlotsShort(27, 6, 8, true)).toBe(1);
     expect(freeSlotsShort(28, 8, 8, true)).toBe(0);
+    // A 19-item pack missing both axe and tinderbox needs 10 free slots for axe + tinderbox + 8 logs (1 short).
+    expect(freeSlotsShort(19, 0, 8, false, false)).toBe(1);
+    expect(freeSlotsShort(20, 0, 8, true, false)).toBe(1);
+    expect(freeSlotsShort(18, 0, 8, false, false)).toBe(0);
 });

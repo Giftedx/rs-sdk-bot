@@ -33,15 +33,21 @@ const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id =
 const fmXp = (s: Session) => s.sdk.getSkillXp('Firemaking') ?? 0;
 const hasAxe = (s: Session) => AXES.some(id => held(s, id) > 0 || s.sdk.getEquipment().some(e => e.id === id));
 
-// Pack slots the chop needs: one a log still to cut, and one for the axe when it comes from the bank.
-export const freeSlotsShort = (packLength: number, logsHeld: number, want: number, axeHeld: boolean) =>
-    Math.max(0, Math.max(0, want - logsHeld) + (axeHeld ? 0 : 1) - (28 - packLength));
+// Pack slots the chop needs: one a log still to cut, one for a banked axe, and one for a banked tinderbox.
+export const freeSlotsShort = (
+    packLength: number,
+    logsHeld: number,
+    want: number,
+    axeHeld: boolean,
+    tinderboxHeld = true,
+) =>
+    Math.max(0, Math.max(0, want - logsHeld) + (axeHeld ? 0 : 1) + (tinderboxHeld ? 0 : 1) - (28 - packLength));
 
 // One Draynor bank stop, only when it is needed: it banks what the chop and the burn do not use when the pack is too
 // full for the logs (the knight thieving stint before this row fills it: route run 47656663895 seed 9 stopped "pack full
 // at 6 of 8 logs"), and it takes the best axe when the pack and the worn items hold none.
 async function prepare(s: Session, want: number) {
-    const short = () => freeSlotsShort(s.sdk.getInventory().length, held(s, LOGS.normal.id), want, hasAxe(s));
+    const short = () => freeSlotsShort(s.sdk.getInventory().length, held(s, LOGS.normal.id), want, hasAxe(s), held(s, TINDERBOX) > 0);
     if (hasAxe(s) && short() === 0) return;
     await walk(s, DRAYNOR_BANK, 'Draynor bank');
     if (!(await ensureBankOpen(s as any, { targetBank: DRAYNOR_BANK, boundsRadius: 4 })).ok) throw Error('Draynor bank did not open');
@@ -58,14 +64,17 @@ async function prepare(s: Session, want: number) {
         if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('axe withdraw refused');
         await waitUntil(s, () => hasAxe(s), { timeoutTicks: 4 });
     }
+    // The tinderbox comes before the optional knife check so knife withdrawal counts the tinderbox slot.
+    const tinder = s.sdk.getState()?.bank?.items.find(i => i.id === TINDERBOX);
+    if (tinder && held(s, TINDERBOX) === 0) {
+        await s.bot.withdrawItem(tinder, 1);
+        await waitUntil(s, () => held(s, TINDERBOX) > 0, { timeoutTicks: 4 });
+    }
     // Withdraw the knife when banked (and a normal log remains or a free slot) so firemaking pre-arms the first fire.
     const knife = s.sdk.getState()?.bank?.items.find(i => i.id === KNIFE);
     if (knife && held(s, KNIFE) === 0 && s.sdk.getInventory().length + Math.max(0, want - held(s, LOGS.normal.id)) < 28) {
         await s.bot.withdrawItem(knife, 1);
     }
-    // The tinderbox comes too, so the burn needs no bank trip of its own.
-    const tinder = s.sdk.getState()?.bank?.items.find(i => i.id === TINDERBOX);
-    if (tinder && held(s, TINDERBOX) === 0) await s.bot.withdrawItem(tinder, 1);
     await s.bot.closeBank();
 }
 
