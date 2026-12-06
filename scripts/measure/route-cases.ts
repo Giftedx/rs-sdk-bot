@@ -220,7 +220,7 @@ export const THIEVE_KNIGHTS_SEGMENT: RouteSegment = {
 // segment yet; merlins-crystal, holy-grail and dragon-slayer (plan rows 31, 58 and 32) run after monkey-madness, where
 // their strict proofs ran (research/quest-strict.md). Each segment id is the planner row id,
 // except monkey-madness-wool, dragon-slayer-nails and dragon-slayer-food, the setups of the monkey-madness and
-// dragon-slayer rows.
+// dragon-slayer rows, and lair-exit-probe, the stand-in for the first row after dragon-slayer.
 // Its sweeps buy nothing from the empty shelves above.
 const IRONMAN_BOARD_ORDER: Route = {
   name: 'ironman-board-order',
@@ -292,7 +292,21 @@ const IRONMAN_BOARD_ORDER: Route = {
       id: 'dragon-slayer-food', script: 'scripts/route/stall-cakes.ts', args: ['6'],
       pass: s => /^RESULT ok stall-cakes/m.test(s), timeoutMs: 1_200_000, goal: 'Six cakes for the Elvarg fight',
     },
-    { ...strictSweep('dragon', 2_400_000), id: 'dragon-slayer', goal: 'Dragon Slayer complete solo: rune platebody and Strength and Defence' },
+    // The quest script leaves Elvarg's lair through the secret wall and up the volcano rope to Karamja
+    // (quest-dragon.ts leaveLair): Crandor has no boat back, and the fight leaves no food.
+    {
+      ...strictSweep('dragon', 2_400_000), id: 'dragon-slayer', goal: 'Dragon Slayer complete solo: rune platebody and Strength and Defence; out of Crandor',
+      checkSaves: (_before, after) => {
+        const p = after.position;
+        if (p.z >= 6400) throw Error(`dragon-slayer ended underground at ${p.x},${p.z},${p.level}`);
+      },
+    },
+    // No plan row after dragon-slayer has a segment yet (dig-site is plan row 33). Until one does, this walk to the
+    // Draynor bank starts from the dragon-slayer end, as any later row must.
+    {
+      id: 'lair-exit-probe', script: 'scripts/aio-logistics.ts', args: ['walk-to', '3092', '3243', '0'],
+      pass: s => /^RESULT ok/m.test(s), timeoutMs: 900_000, goal: 'The account walks from the dragon-slayer end to the Draynor bank',
+    },
   ],
 };
 
