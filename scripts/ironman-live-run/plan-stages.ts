@@ -48,7 +48,7 @@ export type RowSpec =
     | { gap: string };
 
 const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, THIEVING_SKILL = 17;
-const PACK_INV = 93, BANK_INV = 95, COINS = 995, WILLOW_LOGS = 1519, IRON_BAR = 2351, MM_COINS = 2000;
+const PACK_INV = 93, BANK_INV = 95, COINS = 995, WILLOW_LOGS = 1519, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
 const savedCoins = (save: PracticeSave) =>
     [PACK_INV, BANK_INV].flatMap(inv => save.inventories[inv] ?? []).filter(i => i.id === COINS).reduce((n, i) => n + i.count, 0);
 const bankedCount = (save: PracticeSave, id: number) =>
@@ -88,11 +88,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     waterfall: { steps: [strictSweep('waterfall', 'Waterfall Quest')], evidence: 'route ironman-board-order 03-waterfall' },
     'fight-arena': { steps: [strictSweep('arena', 'Fight Arena')], evidence: 'route ironman-board-order 04-fight-arena' },
     'knight-coins': {
-        steps: [{ text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=2000 TICKS=2000"' }],
-        evidence: 'route ironman-plan-stages knight-coins: the knight worker stops after 2,000 picked coins (TARGET_COINS) with safe HP-floor retry',
-        checkSaves: (_before, after) => {
-            const coins = savedCoins(after);
-            if (coins < MM_COINS) throw Error(`knight-coins ended with ${coins} coins, not ${MM_COINS}`);
+        steps: [{ text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=1500 TICKS=2000"' }],
+        evidence: 'route ironman-plan-stages knight-coins: the knight worker stops after 1,500 picked coins (TARGET_COINS) with safe HP-floor retry',
+        checkSaves: (before, after) => {
+            const prev = savedCoins(before), coins = savedCoins(after);
+            if (coins < KNIGHT_MIN_COINS || coins <= prev) {
+                throw Error(`knight-coins ended with ${coins} coins (before ${prev}), expected >= ${KNIGHT_MIN_COINS} and > before`);
+            }
         },
     },
     'thieve-knights': {

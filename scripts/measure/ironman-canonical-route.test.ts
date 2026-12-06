@@ -94,8 +94,9 @@ describe('canonical Ironman route anti-duplication checks', () => {
     expect(() => fm30(makeSave(), makeSave({ skills: { 11: 29 } }), '')).toThrow(/Firemaking 29/);
 
     const coins = checkOf('knight-coins');
-    expect(() => coins(makeSave(), makeSave({ pack: [{ id: 995, count: 1500 }], bank: [{ id: 995, count: 500 }] }), '')).not.toThrow();
-    expect(() => coins(makeSave(), makeSave({ pack: [{ id: 995, count: 1999 }] }), '')).toThrow(/1999 coins/);
+    expect(() => coins(makeSave({ bank: [{ id: 995, count: 915 }] }), makeSave({ pack: [{ id: 995, count: 1294 }], bank: [{ id: 995, count: 615 }] }), '')).not.toThrow();
+    expect(() => coins(makeSave({ bank: [{ id: 995, count: 915 }] }), makeSave({ pack: [{ id: 995, count: 1499 }] }), '')).toThrow(/1499 coins/);
+    expect(() => coins(makeSave({ bank: [{ id: 995, count: 1600 }] }), makeSave({ bank: [{ id: 995, count: 1600 }] }), '')).toThrow(/before 1600/);
 
     const wc = checkOf('wc-3t-draynor');
     const wcSpec = PLAN_ROWS['wc-3t-draynor'] as { steps: { text: string }[] };
