@@ -5,6 +5,7 @@
 //   --part i/n  run part i of n of each test step; part 1 also runs the other checks (CI runs the parts on n runners; no --post)
 //   --post   post `local-gate` success or failure on HEAD (needs gh, and no changed or untracked files)
 //   --force  run while the local swarm reports running bots (tsc and the suites slow every bot client)
+//   --skip <text>  leave out each step whose command holds the text (repeatable; no --post)
 // The checks are the workflow's single-line `bun run` and `bun test` steps, read from ci.yml, so the two cannot drift.
 // Setup steps (checkout, submodule patch, installs) are not run: this checkout needs vendor/rs-sdk and node_modules.
 import {existsSync,readFileSync} from 'node:fs';
@@ -67,6 +68,13 @@ export function partSteps<T extends {cmd:string[]}>(steps:T[],part:string|undefi
     return steps.flatMap(s=>isTest(s)?[part?{...s,cmd:[...s.cmd.slice(0,2),'--part',part,...s.cmd.slice(2)]}:s]:checks==='all'&&(index===undefined||index===1)?[s]:[]);
 }
 
+// `--skip <text>` (repeatable) drops each step whose command holds the text. The Windows checks runner skips tsc: its
+// output does not depend on the OS, and linux (1) runs it on its own runner.
+export const skipArgs=(argv:string[]):string[]=>argv.flatMap((a,i)=>a==='--skip'&&argv[i+1]?[argv[i+1]!]:[]);
+export function skipSteps<T extends {cmd:string[]}>(steps:T[],skips:string[]):T[]{
+    return steps.filter(s=>!skips.some(k=>s.cmd.join(' ').includes(k)));
+}
+
 // The local form of the workflow's test steps. One `bun test` process for every file takes about 520 s on the PC.
 // test-shards.ts runs the files in up to 12 processes within CPU and memory limits. With --changed it runs only the files that the change since
 // origin/master can reach. `--full` keeps the shards and runs every file. A standalone `bun test` step on a strict
@@ -113,7 +121,7 @@ export function postScopeProblem(post:boolean,part:string|undefined):string|null
 const sh=(cmd:string[],env?:Record<string,string>)=>Bun.spawnSync(cmd,{stdout:'pipe',stderr:'pipe',env:{...process.env,...env},windowsHide:true});
 
 if(import.meta.main){
-    if(process.argv.slice(2).some(a=>a==='--help'||a==='-h')){console.log('Usage: bun tools/ci-gate.ts [--post] [--force] [--full] [--part i/n] [--checks | --no-checks]');process.exit(0);}
+    if(process.argv.slice(2).some(a=>a==='--help'||a==='-h')){console.log('Usage: bun tools/ci-gate.ts [--post] [--force] [--full] [--part i/n] [--checks | --no-checks] [--skip <text>]');process.exit(0);}
     const root=join(import.meta.dir,'..'),post=process.argv.includes('--post'),force=process.argv.includes('--force');
     for(const need of ['vendor/rs-sdk/package.json','node_modules'])if(!existsSync(join(root,need))){console.error(`gate: ${need} is missing in ${root}. Init the submodule and install, or link them from the main checkout.`);process.exit(2);}
     const porcelain=sh(['git','-C',root,'status','--porcelain','--untracked-files=normal','--ignore-submodules=dirty']).stdout.toString();
@@ -121,12 +129,12 @@ if(import.meta.main){
     const partAt=process.argv.indexOf('--part'),part=partAt>=0?process.argv[partAt+1]:undefined;
     if(partAt>=0&&!/^\d+\/\d+$/.test(part??'')){console.error(`gate: --part needs i/n, not ${part}`);process.exit(2);}
     const checks:ChecksMode=process.argv.includes('--checks')?'only':process.argv.includes('--no-checks')?'none':'all';
-    if(post&&checks!=='all'){console.error('gate: --post needs every check on this PC, so it cannot run with --checks or --no-checks');process.exit(2);}
+    if(post&&(checks!=='all'||skipArgs(process.argv.slice(2)).length)){console.error('gate: --post needs every check on this PC, so it cannot run with --checks, --no-checks or --skip');process.exit(2);}
     const problem=postScopeProblem(post,part)??checkoutProblem(porcelain,patched,post);
     if(problem){console.error('gate: '+problem);process.exit(2);}
     if(!isPortUnbound(3100))try{const s=await (await fetch('http://127.0.0.1:3100/api/state',{signal:AbortSignal.timeout(3000)})).json() as any;const active=s?.capacity?.active;
         if(active>0&&!force){console.error(`gate: ${active} bots run now; tsc and the suites slow their clients. Rerun with --force to run anyway.`);process.exit(2);}}catch{/* no local dashboard: no swarm load to read */}
-    const steps=partSteps(localSteps(gateSteps(readFileSync(join(root,'.github','workflows','ci.yml'),'utf8')),process.argv.includes('--full')),part,checks),results:{name:string;ok:boolean;s:number}[]=[];
+    const steps=skipSteps(partSteps(localSteps(gateSteps(readFileSync(join(root,'.github','workflows','ci.yml'),'utf8')),process.argv.includes('--full')),part,checks),skipArgs(process.argv.slice(2))),results:{name:string;ok:boolean;s:number}[]=[];
     for(const step of steps){
         const t=performance.now();console.log(`gate: ${step.name}`);
         const p=Bun.spawnSync(step.cmd,{cwd:root,stdout:'inherit',stderr:'inherit',env:{...process.env,...step.env},windowsHide:true});

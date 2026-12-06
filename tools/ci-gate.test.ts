@@ -1,7 +1,7 @@
 import {test,expect} from 'bun:test';
 import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {gateSteps,statusBody,checkoutProblem,localSteps,partSteps,postScopeProblem} from './ci-gate';
+import {gateSteps,statusBody,checkoutProblem,localSteps,partSteps,postScopeProblem,skipArgs,skipSteps} from './ci-gate';
 
 test('a posted status needs the SDK patch and no changed or untracked files',()=>{
  expect(checkoutProblem('',true,true)).toBeNull();
@@ -63,6 +63,17 @@ test('the local gate runs the test steps in shards, keeps isolated dashboard tes
  expect(full.map(s=>s.cmd.join(' '))).toEqual(['bun run typecheck','bun tools/test-shards.ts ./scripts ./packages ./tools','bun test ./packages/dashboard']);
  expect(partSteps(full,'1/6').map(s=>s.cmd.join(' '))).toEqual(['bun run typecheck','bun tools/test-shards.ts --part 1/6 ./scripts ./packages ./tools','bun test ./packages/dashboard']);
  expect(partSteps(full,'2/6').map(s=>s.cmd.join(' '))).toEqual(['bun tools/test-shards.ts --part 2/6 ./scripts ./packages ./tools']);
+});
+
+test('--skip drops each step whose command holds the text; the Windows checks runner skips tsc, which linux (1) runs',()=>{
+ const steps=[{cmd:['bun','run','typecheck']},{cmd:['bun','run','check-pin']},{cmd:['bun','test','./packages/dashboard']}];
+ expect(skipSteps(steps,['typecheck']).map(s=>s.cmd.join(' '))).toEqual(['bun run check-pin','bun test ./packages/dashboard']);
+ expect(skipSteps(steps,[])).toEqual(steps);
+ expect(skipArgs(['--full','--skip','typecheck','--checks','--skip','dashboard'])).toEqual(['typecheck','dashboard']);
+ const yml=readFileSync(join(import.meta.dir,'..','.github','workflows','ci.yml'),'utf8');
+ expect(yml).toContain('gate: --checks --skip typecheck');
+ // The linux job still runs tsc.
+ expect(yml).toContain('run: bun run typecheck');
 });
 
 test('a CI test-shards step is the bun test step that it splits, and --part splits the gate the same way',()=>{

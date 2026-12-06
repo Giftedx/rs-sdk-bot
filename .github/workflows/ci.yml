@@ -530,12 +530,12 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      # Part 1 runs the gate's checks (tsc among them) and no test file; parts 2-7 each run a sixth of the test files.
-      # With the checks beside a test part, part 1 was the longest Windows job (about 170 s against 100 s for part 2).
+      # Part 1 runs the gate's checks and no test file; parts 2-7 each run a sixth of the test files. Part 1 skips tsc:
+      # its output does not depend on the OS, and linux (1) runs it (85 s that made part 1 the longest Windows job).
       matrix:
         include:
           - part: 1
-            gate: --checks
+            gate: --checks --skip typecheck
           - part: 2
             gate: --no-checks --part 1/6
           - part: 3
