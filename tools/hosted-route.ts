@@ -80,6 +80,31 @@ export function isRouteRun(jobNames: string[], route: string, seeds?: readonly n
   return want.length === have.length && want.every((s, i) => s === have[i]);
 }
 
+// A dispatch with a route name or a --from/--to segment that route-chain.ts refuses costs a runner and a red check. The
+// route must be a ROUTES key, and --from/--to take a bare segment id of that route (route-chain matches `s.id`).
+export function routeArgsError(route: string, args: string, routes: Readonly<Record<string, { segments: readonly { id: string }[] }>>): string | null {
+  const names = Object.keys(routes);
+  const r = routes[route];
+  if (!r) {
+    const near = names.filter(n => n.includes(route) || route.includes(n));
+    return `unknown route ${route}${near.length ? ` (did you mean ${near.join(' or ')}?)` : ''}; routes: ${names.join(', ')}`;
+  }
+  const ids = r.segments.map(s => s.id);
+  const tokens = args.trim().split(/\s+/).filter(Boolean);
+  for (const t of tokens) if (/^--(from|to)=/.test(t)) return `${t}: route-chain.ts reads ${t.split('=')[0]} <id>, with a space`;
+  for (const flag of ['--from', '--to']) {
+    const i = tokens.indexOf(flag);
+    if (i < 0) continue;
+    const v = tokens[i + 1];
+    if (!v || v.startsWith('--')) return `${flag} needs a segment id; segments of ${route}: ${ids.join(', ')}`;
+    if (ids.includes(v)) continue;
+    const bare = /^\d+-(.+)$/.exec(v)?.[1];
+    if (bare && ids.includes(bare)) return `${flag} ${v}: give the bare segment id ${bare}, with no NN- prefix`;
+    return `route ${route} has no segment ${v}; segments: ${ids.join(', ')}`;
+  }
+  return null;
+}
+
 // The ROUTE_CHAIN lines follow the job, step and timestamp prefixes in the GitHub CLI log.
 export function parseRouteLog(log: string): { segments: Segment[]; result?: Result } {
   const segments: Segment[] = [];
@@ -124,6 +149,11 @@ if (import.meta.main) {
   const repo = repoSlug(spawnSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' }).stdout);
   let run = runArg;
   if (!run) {
+    const refused = routeArgsError(route, args, (await import('../scripts/measure/route-cases')).ROUTES);
+    if (refused) {
+      console.error(`hosted-route: ${refused}`);
+      process.exit(2);
+    }
     const since = Date.now() - 5_000;
     gh(['api', '-X', 'POST', `repos/${repo}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${route}`, '-f', `inputs[bench_seeds]=${seeds}`, '-f', `inputs[route_args]=${args}`]);
     // Another dispatch on the same branch (a CI run) can start in the same seconds: the run is the one whose title

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { formatSeeds, isRouteRun, parseRouteLog, POLL_MS, readRouteLog, repoSlug, routeRunTitle, waitForRuns } from './hosted-route';
+import { formatSeeds, isRouteRun, parseRouteLog, POLL_MS, readRouteLog, repoSlug, routeArgsError, routeRunTitle, waitForRuns } from './hosted-route';
+import { ROUTES } from '../scripts/measure/route-cases';
 
 describe('hosted route', () => {
   test('tells a route run from a CI run dispatched in the same seconds', () => {
@@ -11,6 +12,21 @@ describe('hosted route', () => {
     expect(isRouteRun(['route-chain ironman-strict s8', 'route-chain ironman-strict s7'], 'ironman-strict', [7, 8])).toBe(true);
     expect(isRouteRun(['route-chain ironman-strict s7'], 'ironman-strict', [7, 8, 9])).toBe(false);
     expect(isRouteRun(['route-chain ironman-strict s7', 'route-chain ironman-strict s8', 'route-chain ironman-strict s9'], 'ironman-strict', [7])).toBe(false);
+  });
+  test('refuses a route name or a --from/--to segment route-chain.ts would refuse, before any dispatch', () => {
+    const routes = { 'ironman-plan-stages': { segments: [{ id: 'start' }, { id: 'fm-30-unlock' }, { id: 'druidic-ritual' }] } };
+    expect(routeArgsError('ironman-plan-stages', '', routes)).toBeNull();
+    expect(routeArgsError('ironman-plan-stages', '--from fm-30-unlock --to druidic-ritual --no-speculate', routes)).toBeNull();
+    const typo = routeArgsError('plan-stages', '', routes)!;
+    expect(typo).toContain('unknown route plan-stages');
+    expect(typo).toContain('did you mean ironman-plan-stages');
+    expect(routeArgsError('ironman-plan-stages', '--from 01-fm-30-unlock', routes)).toContain('bare segment id fm-30-unlock');
+    expect(routeArgsError('ironman-plan-stages', '--to nope', routes)).toContain('segments: start, fm-30-unlock, druidic-ritual');
+    expect(routeArgsError('ironman-plan-stages', '--to', routes)).toContain('--to needs a segment id');
+    expect(routeArgsError('ironman-plan-stages', '--from=start', routes)).toContain('with a space');
+    // The real route table: every route name passes, and a typo lists the names.
+    for (const name of Object.keys(ROUTES)) expect(routeArgsError(name, '', ROUTES)).toBeNull();
+    expect(routeArgsError('plan-stages', '', ROUTES)).toContain('ironman-plan-stages');
   });
   test('repository from the remote', () => {
     expect(repoSlug('https://github.com/Giftedx/rs-sdk-bot.git')).toBe('Giftedx/rs-sdk-bot');
