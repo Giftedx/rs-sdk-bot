@@ -105,6 +105,8 @@ const POTTERS_WHEELS: Tile[] = [{ x: 3087, z: 3409, level: 0 }, { x: 3087, z: 34
 // `spare`: uses gathered beyond the count, for a use that can fail. A redberry pie burns at the range: the roll passes
 // below (98 * (99 - L) / 98) + (452 * (L - 1) / 98) + 1 of 256 at Cooking L (cooking_generic.dbrow
 // cooking_generic_redberry_pie, engine STAT_RANDOM): 203 of 256 (79%) at Cooking 30, and never burns from Cooking 45.
+// Two spares: two burns in a row at Cooking 30 (4.4%) used up one spare (route run 47658414519 seed 7, knights-sword
+// QUEST_SWEEP_REMAKE ok then "remaking 2315 needs 1953 and 2313"); three burns are 0.9%.
 // `refill`: a failed use that hands its container back. A burnt pie empties to a pie dish (pies.rs2 opheld1 burnt_pie),
 // so the spare is only the raw inputs (pastry dough and redberries), and a burn is remade from the returned dish:
 // empty `burnt`, then combine each of `remake` in turn. A second pie dish waited 98 ticks for the one palace spawn
@@ -113,7 +115,7 @@ const POTTERS_WHEELS: Tile[] = [{ x: 3087, z: 3409, level: 0 }, { x: 3087, z: 34
 export type UseRefill = { burnt: number; back: number; remake: number[] };
 export const USE_SOURCES: Record<number, { name: string; tiles: Tile[]; uses: number[]; option: RegExp; choice?: string; spare?: number; refill?: UseRefill; skill?: { name: string; level: number } }> = {
     1929: { name: 'water source', option: /.*/, uses: [1925], tiles: WATER_SOURCES },
-    2325: { name: 'range', option: /.*/, uses: [2321], tiles: RANGES, spare: 1, refill: { burnt: 2329, back: 2313, remake: [2315, 2321] }, skill: { name: 'Cooking', level: 10 } },
+    2325: { name: 'range', option: /.*/, uses: [2321], tiles: RANGES, spare: 2, refill: { burnt: 2329, back: 2313, remake: [2315, 2321] }, skill: { name: 'Cooking', level: 10 } },
     1791: { name: "potter's wheel", option: /.*/, uses: [1761], tiles: POTTERS_WHEELS, choice: 'bowl' },
     30: { name: 'beehive', option: /take-from/i, uses: [28, 1925], tiles: [{ x: 2755, z: 3440, level: 0 }, { x: 2755, z: 3443, level: 0 }, { x: 2755, z: 3447, level: 0 }, { x: 2758, z: 3440, level: 0 }, { x: 2758, z: 3447, level: 0 }, { x: 2759, z: 3444, level: 0 }, { x: 2762, z: 3440, level: 0 }, { x: 2762, z: 3443, level: 0 }] },
 };

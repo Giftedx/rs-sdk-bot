@@ -7,6 +7,7 @@
 // (7,345 XP, packages/core/src/xp-curve.ts) is 8 logs from none.
 // Usage: bun scripts/route/fm-unlock.ts <account> [level=30]   Env: CAP (default 2000 ticks for the burn).
 import { openBot, settle } from '../../packages/core/src/bot';
+import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -30,16 +31,31 @@ const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id =
 const fmXp = (s: Session) => s.sdk.getSkillXp('Firemaking') ?? 0;
 const hasAxe = (s: Session) => AXES.some(id => held(s, id) > 0 || s.sdk.getEquipment().some(e => e.id === id));
 
-// The best axe from the Draynor bank, when the pack and the worn items hold none.
-async function takeAxe(s: Session) {
-    if (hasAxe(s)) return;
+// Pack slots the chop needs: one a log still to cut, and one for the axe when it comes from the bank.
+export const freeSlotsShort = (packLength: number, logsHeld: number, want: number, axeHeld: boolean) =>
+    Math.max(0, Math.max(0, want - logsHeld) + (axeHeld ? 0 : 1) - (28 - packLength));
+
+// One Draynor bank stop, only when it is needed: it banks what the chop and the burn do not use when the pack is too
+// full for the logs (the knight thieving stint before this row fills it: route run 47656663895 seed 9 stopped "pack full
+// at 6 of 8 logs"), and it takes the best axe when the pack and the worn items hold none.
+async function prepare(s: Session, want: number) {
+    const short = () => freeSlotsShort(s.sdk.getInventory().length, held(s, LOGS.normal.id), want, hasAxe(s));
+    if (hasAxe(s) && short() === 0) return;
     await walk(s, DRAYNOR_BANK, 'Draynor bank');
     if (!(await s.bot.openBank()).success) throw Error('Draynor bank did not open');
-    const rows = s.sdk.getState()?.bank?.items ?? [];
-    const row = [...AXES].reverse().map(id => rows.find(i => i.id === id)).find(Boolean);
-    if (!row) throw Error('no axe in the pack or the bank');
-    if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('axe withdraw refused');
-    await waitUntil(s, () => hasAxe(s), { timeoutTicks: 4 });
+    if (short() > 0) {
+        const banked = await depositPack(s, i => AXES.includes(i.id) || i.id === TINDERBOX || i.id === LOGS.normal.id);
+        await waitUntil(s, () => short() === 0, { timeoutTicks: 4 });
+        console.log(`FM_UNLOCK_BANK ${JSON.stringify({ banked, pack: s.sdk.getInventory().length, want })}`);
+        if (short() > 0) throw Error(`pack still ${s.sdk.getInventory().length} of 28 after the bank stop`);
+    }
+    if (!hasAxe(s)) {
+        const rows = s.sdk.getState()?.bank?.items ?? [];
+        const row = [...AXES].reverse().map(id => rows.find(i => i.id === id)).find(Boolean);
+        if (!row) throw Error('no axe in the pack or the bank');
+        if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('axe withdraw refused');
+        await waitUntil(s, () => hasAxe(s), { timeoutTicks: 4 });
+    }
     // The tinderbox comes too, so the burn needs no bank trip of its own.
     const tinder = s.sdk.getState()?.bank?.items.find(i => i.id === TINDERBOX);
     if (tinder && held(s, TINDERBOX) === 0) await s.bot.withdrawItem(tinder, 1);
@@ -84,7 +100,7 @@ export async function fmUnlock(s: Session, level = 30, cap = 2000) {
     let burnt = 0;
     for (let round = 0; round < ROUNDS && logsFor(fmXp(s), level) > 0; round++) {
         const want = logsFor(fmXp(s), level);
-        await takeAxe(s);
+        await prepare(s, want);
         await chop(s, want);
         const o = firemakingOptions({ TARGET_LEVEL: String(level), LOG: 'normal', TOOL_BUDGET: '0', CAP: String(cap) });
         const r = await runFiremaking(s, o, DRAYNOR_SITE);

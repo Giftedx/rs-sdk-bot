@@ -353,6 +353,7 @@ try {
     // Every tick: death watch, jump log, and the eat reflex (a direct op, so it never waits behind a bot.* action).
     let lastPrayDrink = -10;
     let lastPfmToggle = -10;
+    let lastThreat = -99;
     let lastEnergyDrink = -10;
     off = s.onTick(() => {
         tally.pull();
@@ -388,7 +389,15 @@ try {
                 const pot = inv().find(i => [2434, 139, 141, 143].includes(i.id));
                 if (pot) { lastPrayDrink = s.tick(); void s.direct({ type: 'useInventoryItem', slot: pot.slot, optionIndex: 1, reason: 'SDK' }); }
             }
-            if (pfmOn !== inDangerZone && (!inDangerZone || prayPts > 0) && s.tick() - lastPfmToggle >= 2) {
+            // Protect from Melee drains points while it is on: held for the whole dungeon it spent all 41 points before
+            // the exit through the fire giant room (route run 47656663895 seed 7, points [41,0], 7 giant hits, hp-floor
+            // stop after the quest was complete). So it is on only while an NPC that fights is within 7 tiles, or a hit
+            // just landed, and for 4 ticks after.
+            const near = (st()?.nearbyNpcs ?? []).some((n: any) => n.distance <= 7 && (n.combatLevel ?? 0) > 0);
+            const hit = (st()?.combatEvents ?? []).some((e: any) => e.tick >= s.tick() - 1 && e.type === 'damage_taken');
+            if (inDangerZone && (near || hit)) lastThreat = s.tick();
+            const wantPfm = inDangerZone && s.tick() - lastThreat <= 4;
+            if (pfmOn !== wantPfm && (!wantPfm || prayPts > 0) && s.tick() - lastPfmToggle >= 2) {
                 lastPfmToggle = s.tick();
                 void s.direct({ type: 'togglePrayer', prayerIndex: 14, reason: 'SDK' });
             }

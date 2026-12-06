@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { PracticeSave } from '../../packages/core/src/player-save';
 
 const PACK = 93, WORN = 94, BANK = 95;
-const AMULET = 552, SKULL = 553, LAW = 563;
+const AMULET = 552, SKULL = 553, LAW = 563, COINS = 995;
 const SHRIMP = 315, BREAD = 2309, ONION = 1957;
 const QUEST = 107, QP = 101, HP = 3, PRAYER = 5, MAGIC = 6;
 const COOK = 29, SHEEP = 179, COOKING = 7, CRAFTING = 12, WOOL_BALL = 1759;
@@ -15,7 +15,13 @@ const count = (items: SaveItems, id: number) =>
     items.reduce((sum, item) => sum + (item.id === id ? item.count : 0), 0);
 const owned = (save: PracticeSave, id: number) =>
     Object.values(save.inventories).reduce((sum, items) => sum + count(items, id), 0);
-const nonFoodPack = (save: PracticeSave) => pack(save).filter(item => item.id !== SHRIMP && item.id !== BREAD);
+const nonFoodPack = (save: PracticeSave) => pack(save).filter(item => item.id !== SHRIMP && item.id !== BREAD && item.id !== COINS);
+// The travel fare float (QUEST_FARE_FLOAT) can withdraw banked coins into the pack, so coins are checked as one total
+// and the other bank rows by item and count.
+const bankRows = (save: PracticeSave) => (save.inventories[BANK] ?? [])
+    .filter(item => item.id !== COINS)
+    .map(item => ({ id: item.id, count: item.count }))
+    .sort((a, b) => a.id - b.id);
 
 // A route segment accepts only observed acquisition, survival and the settled quest reward. entryStage 1 is a quest
 // that an earlier segment started with Father Aereck (checkAereckStart); entryStage 2 also has Urhney's amulet worn
@@ -56,7 +62,8 @@ export function checkFreshGhost(before: PracticeSave, after: PracticeSave, log: 
     assert.equal(owned(after, SKULL), 0, 'skull spent at coffin');
     assert.deepEqual(worn(after).filter(item => item.id === AMULET), [{ id: AMULET, count: 1, slot: 2 }], 'worn amulet');
     assert.equal(owned(after, AMULET), 1, 'only one amulet');
-    assert.deepEqual(after.inventories[BANK] ?? [], before.inventories[BANK] ?? [], 'bank assets');
+    assert.deepEqual(bankRows(after), bankRows(before), 'bank assets');
+    assert.equal(owned(after, COINS), owned(before, COINS), 'coins kept');
     const shrimp = count(pack(before), SHRIMP) - count(pack(after), SHRIMP);
     const bread = count(pack(before), BREAD) - count(pack(after), BREAD);
     assert.ok(shrimp >= 0 && bread >= 0, 'starter food was consumed only');

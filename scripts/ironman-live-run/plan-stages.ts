@@ -73,6 +73,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     waterfall: { steps: [strictSweep('waterfall', 'Waterfall Quest')], evidence: 'route ironman-board-order 03-waterfall' },
     'fight-arena': { steps: [strictSweep('arena', 'Fight Arena')], evidence: 'route ironman-board-order 04-fight-arena' },
+    'knight-coins': {
+        steps: [{ text: 'scripts/aio-skiller.ts thieving knights TARGET_COINS=1500 TICKS=2000' }],
+        evidence: 'route ironman-board-order knight-coins: the knight worker stops after 1,500 picked coins (TARGET_COINS)',
+    },
     'thieve-knights': {
         steps: [{ text: 'scripts/aio-skiller.ts thieving knights TARGET_LEVEL=99 TICKS=20000', trains: { skill: 'Thieving', level: 99 } }],
         evidence: 'skiller:thieving:knights with TARGET_LEVEL=99: the worker stops at Thieving 99',
@@ -182,7 +186,6 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [quester('hero', "Hero's Quest")], needsAlt: true,
         evidence: 'extra:hero-strict-melee with the co-op Phoenix partner',
     },
-    'pickaxe-upgrade': { gap: 'the Nurmof steel pickaxe purchase has walk legs measured (extra:walk-falador-bank-to-nurmof) but no shop-buy step run' },
     'smith-iron-furnace': { gap: 'three banked legs measured apart (zoo iron ore, Al Kharid furnace, Varrock anvil); no worker runs the loop to Smithing 99' },
     'qp-frem-ikov-misc': {
         steps: [

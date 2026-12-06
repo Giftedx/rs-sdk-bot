@@ -519,3 +519,54 @@ step and banks every item that is not a Curse rune, and no row loots these drops
 
 **Gap:** every row above is a code read. None is measured on practice or live, except where an earlier section says
 measured. The cycle counts assume each input arrives on the first tick the server accepts it.
+
+## 19. Strict Ironman plan: candidates by row
+
+Each candidate below has a code or run check. Status: **in plan** (a planner row or worker uses it), **bench** (code
+check passed, no measurement yet), **reject** (with the reason). Paths under `c/` are
+`vendor/rs-sdk/server/content/scripts`.
+
+### 19.1 In plan
+
+| Row | Change | Evidence | Gain |
+|---|---|---|---|
+| knight-coins, thieve-knights, fm-30-unlock | A knight coin stint before Monkey Madness; Thieving 99 and Firemaking 30 after it. Only Monkey Madness's 1,900 coins kept Thieving 99 in front | Planner: Hitpoints 99 at 25,914 ticks against 28,351, rank #19 against #20 (realistic). Knight pick: 50 coins, 2,107.5 XP, success 50-240 of 256 (`pickpocket.dbrow:85-90`), about 5.5 coins a tick at Thieving 55 | Rank sum -1. Thieving 99 lands about 7,300 ticks later, outside the top 21 either way |
+| cooks-assistant | First, from the starter pack's bucket and pot in Lumbridge | ironman-strict 01-cook from a new account, 396/401/394 ticks (run 47055962928) | 7,029 board-ticks, 375 ticks on Overall |
+| watchtower | After ranged-dragons, without its own dusty key leg: ranged-dragons' setup fetches the key | Both rows priced the 342-371-tick leg | 342-363 ticks |
+| fm-30-unlock | The rate leaves out the walk from Taverley, which the planner adds as travel | The first idle at the first Draynor tree is at segment tick 166 (route run 47649465693 seed 7) | About 160 ticks; 3,492 board-ticks |
+| dragon-slayer-nails | One Make 5 or Make 10 click in place of one bar a click | A use-on-anvil sent in the 3-tick delay after a bar (`smithing.rs2` smithing_anvil `p_delay(1)`, `p_delay(2)`) is dropped: idle 13 ticks in every 16 (route run 47649465693) | About 70 ticks a seed (to be measured) |
+| pickaxe-upgrade, mine-zoo-iron, smith-iron-furnace | No steel pickaxe row and no adamant pickaxe buy: the knife reset makes any pickaxe mine at the rune rate. The rune pickaxe stays for essence, where the knife and log take 2 pack slots | `mining.rs2:76-79, 200-204`. Measured (hosted run 47657537329): zoo iron bronze 240/243/243 against rune 241/239/239 ticks for 75 ore; an essence trip with bronze and the knife 4.885 against rune 4.619 ticks an essence | 2,520 board-ticks, 210 ticks on Overall, 3,700 coins |
+
+Re-priced from estimates to the sum of kit runs (lower bounds; a strict run takes 1.3-2.5 times a kit run):
+`qp-frem-ikov-misc` 5,774 floor (3,450 realistic before), `qp-mid-skilling` 6,078 floor with Tai Bwo Wannai Trio and
+the Barcrawl, which it left out. `tourist-trap` costs 595 coins at Shantay (route run 47649465693, 17-tourist-trap
+`QUEST_SWEEP_SHOP_PLAN`).
+
+### 19.2 Bench
+
+| Row | Candidate | Code check | Estimate |
+|---|---|---|---|
+| wc-3t-draynor | Adamant axe before the row (dig-site and druidic-ritual first for Mining 70 and Smithing 71), made at a furnace, not by Superheat | Willow success steel 32-100, adamant 48-150 (`trees.dbrow:100-113`), no Woodcutting level check (`woodcut.rs2:194-248`), no shop sells an axe above steel. Measured (hosted, seeds 7/8/9): Dwarven Mine adamantite, Falador furnace, Doric's anvil 553/517/529 ticks (run 47657777378); Woodcutting 90-95 adamant 690/765/684 against steel 1,086/1,198/1,102 ticks (run 47658371883). Branch `claude/adamant-axe-furnace` | Net 1,114-1,390 ticks; the plan needs a row and its Mining 70 and Smithing 71 order |
+| wc-3t-draynor, fm-willows | Burn the 441 willows by the trees; bank only the 145 for Fletching (`WC_BURN_TARGET`, `WC_BANK_LOGS=145`) | Measured (hosted run 47658548042, 100 willows, 75 burnt): 1,096/1,241/1,163 ticks against 1,241/1,298/1,290 for chop, bank and burn apart. Branch `claude/wc-burn-loop` | About 645 ticks (335-853) |
+| monkey-madness | Pick the jail lock when the patrol guard's route keeps 2 tiles off the exit path, not on the box test; start an aunt talk only when her time away covers the dialogue | Jail waits 140-266 ticks a seed at (2771,2794) (`mm-helpers.ts` canPickJailDoor; guard route `mm_jail.rs2:181-230`); the aunt pulls the bot out mid-talk at (2746,2800) (`mm_monkeys_aunt.rs2:5-30`) | 120-230 ticks a seed; Hitpoints #18 or #17 |
+| magic-curse-99, herb-druids | herb-druids first, then Camelot Teleport casts on the druids' law runes (Magic 45, 5 air + 1 law, 1,387.5 XP, 4 ticks a cast) | `magic_spells.dbrow:91-96` | About 1,650 ticks net; the druid law count is not measured |
+| smith-iron-furnace | Steel bars (1,375 XP a bar with smelt) in place of iron | `smelting.struct:30-41`, `smithing.struct:23-26`; coal 16-100/256, respawn 100 | About 1,400 ticks, wide range |
+| craft-flax | Entrana bankless glass loop: seaweed to soda ash, sand, molten glass, orbs, drop | Sand fill instant (`glass.rs2:11-20`), smelt instant (`:43-53`), blow 2-tick queue (`:90`); 12 seaweed spawns on Entrana (`maps/m43_52.jm2:4733-4744`) | Up to about 145 XP a tick against 40.1; the walker has no Entrana boat leg |
+| herb-druids | Wizards' Guild vial spawns beside the Yanille bank | `maps/m40_48.jm2:9386-9387`, 2 vials per 100 ticks; water fill `p_delay(0)` (`water_sources.rs2:84`) | Lifts the vial limit of the druid drops (about 223 ticks a vial) |
+| cook-catherby | Direct booth open in the bank cycle | `bank-artisan/cooking.ts` does not use `openBankBoothDirect` | 100-150 ticks |
+| water-talisman, fire-talisman | Both talismans from the dark wizards (each 2/128) | `dark_wizard.rs2:70,142` | About 170 ticks |
+
+### 19.3 Reject
+
+- Body altar for Runecraft 99: 18.9-19.35 XP a tick against fire's 19.42-19.75 (runecraft-ladder.md), net 0.
+- A faster essence swing: essence never fails, and 3 ticks a swing is the floor with or without the knife.
+- Gnome troopers for the last Attack XP: Attack #11, but Hitpoints falls to #21.
+- Defence and Strength to #21: Defence needs Dragon Slayer and Monkey Madness by 25,876 ticks; the earliest Strength
+  chain ends after 14,000.
+- Grand Tree teleport from early law runes: the only strict laws are the druids' at herb-druids.
+- Glory from the fire altar: dragonstone comes only from the rare drop table or the crystal chest.
+- Delayed-click cage and harpoon fishing: 137-191 XP a tick, below fly fishing's 227.
+- Flinch 2-tick woodcutting: one attacker gives 53-59 XP a tick against the knife's 62-64.
+- Oak in place of willow: Firemaking and Fletching need the 586 willows.
+
+**Gap:** the 19.2 estimates are code reads. Each needs 3 seeds on a bench or a route before a row uses it.
