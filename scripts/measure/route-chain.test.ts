@@ -111,7 +111,7 @@ describe('trace diff', () => {
     expect(safeStop('RESULT ok ticks=2204')).toBe(false);
   });
 
-  test('minEndPlaytime sums anchored LEDGER ticks and keeps a +1 floor', () => {
+  test('minEndPlaytime sums anchored LEDGER ticks, filters companions, and keeps a +1 floor', () => {
     const start = 19347;
     const out = 'noise LEDGER ticks=999\nLEDGER ticks=1742 xp=47\nRESULT ok\n';
     expect(minEndPlaytime(start, out)).toBe(start + 1742);
@@ -119,6 +119,12 @@ describe('trace diff', () => {
     expect(minEndPlaytime(start, 'no ledger here')).toBe(start + 1);
     expect(start + 1499 < minEndPlaytime(start, out)).toBe(true);
     expect(start + 1744 >= minEndPlaytime(start, out)).toBe(true);
+    const multiBot = [
+      'LEDGER ticks=226 xp=0 script=quest-arrav at=1796550405981 bot=aiobfx9rds1',
+      'LEDGER ticks=523 xp=3 script=quest-arrav at=1796550405982 bot=aiobfx9rds1p',
+    ].join('\n');
+    expect(minEndPlaytime(1401, multiBot, 'aiobfx9rds1')).toBe(1401 + 226);
+    expect(minEndPlaytime(1401, multiBot, 'AIOBFX9RDS1')).toBe(1401 + 226);
   });
 
   test('keepEndSave rejects a stale periodic autosave until playtime covers worker LEDGER ticks', async () => {

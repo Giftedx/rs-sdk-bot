@@ -384,7 +384,7 @@ export async function runBenchCase(
           mkdirSync(opts.outputDir, { recursive: true });
           writeFileSync(join(opts.outputDir, `${c.key.replace(/[^a-z0-9-]/gi, '_')}.log`), out + err);
           if (opts.endSave && seenMains.has(name)) {
-            const minPlaytime = exitCode === 0 ? minEndPlaytime(startPlaytime, out + err) : startPlaytime + 1;
+            const minPlaytime = exitCode === 0 ? minEndPlaytime(startPlaytime, out + err, name) : startPlaytime + 1;
             try { saved = await keepEndSave(name, opts.endSave, startPlaytime, minPlaytime); }
             catch (error) { console.log(`AIO_BENCH_END_SAVE none: ${String(error)}`); }
           }
@@ -417,10 +417,19 @@ export async function runBenchCase(
 const PRESET_PLAYTIME = 1000;
 
 // Minimum playtime the final logout save must reach: a periodic autosave during a long segment
-// already exceeds startPlaytime, so sum the worker's LEDGER ticks to reject stale mid-run saves.
-export function minEndPlaytime(startPlaytime: number, workerOutput: string): number {
+// already exceeds startPlaytime, so sum the main bot's LEDGER ticks to reject stale mid-run saves.
+export function minEndPlaytime(startPlaytime: number, workerOutput: string, botName?: string): number {
+  const want = botName?.toLowerCase();
   let ticks = 0;
-  for (const m of workerOutput.matchAll(/^LEDGER ticks=(\d+)/gm)) ticks += Number(m[1]);
+  for (const line of workerOutput.split(/\r?\n/)) {
+    const m = /^LEDGER ticks=(\d+)(?: |$)/.exec(line);
+    if (!m) continue;
+    if (want) {
+      const b = /(?:^| )bot=([^\s]+)/.exec(line);
+      if (b && b[1]!.toLowerCase() !== want) continue;
+    }
+    ticks += Number(m[1]);
+  }
   return startPlaytime + Math.max(1, ticks);
 }
 
