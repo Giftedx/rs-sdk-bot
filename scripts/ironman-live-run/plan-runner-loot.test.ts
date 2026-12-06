@@ -1,0 +1,518 @@
+import { describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
+import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src/container-observation';
+import { openHooks } from '../../packages/core/src/bot';
+import type { Session } from '../../packages/core/src/inprocess';
+import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
+import { canShareLiveSession, ensureLiveRouteServiceAndPrewarm } from './live-runner';
+import {
+    borrowSession,
+    resolveInProcessStep,
+    run as runPlanRow,
+    runStepInProcess,
+    statusFileFor,
+} from './plan-row-live';
+import { planStageForRow } from './plan-stages';
+import type { RunnerContext } from '../ironman-live-test/runner';
+
+const ROOT = resolve(import.meta.dir, '..', '..');
+
+function makeFakeSession(opts: {
+    endedPromise?: Promise<{ reason: string }>;
+    onDirect?: (action: unknown) => Promise<{ success: boolean; message: string }>;
+    onClose?: () => Promise<void>;
+    questJournalReady?: boolean;
+} = {}) {
+    let resolveEnd!: (e: { reason: string }) => void;
+    const ended = opts.endedPromise ?? new Promise<{ reason: string }>(r => { resolveEnd = r; });
+    const tickCbs = new Set<() => void>();
+    const directCalls: unknown[] = [];
+    let closeCalls = 0;
+    let releaseCalls = 0;
+
+    const sdk = {
+        sendClickDialog: async () => ({ success: true }),
+        clickDialogByText: async () => ({ success: true }),
+        getState: () => ({
+            player: { x: 3222, z: 3218, worldX: 3222, worldZ: 3218, level: 0, combatLevel: 3, runEnergy: 100 },
+            skills: [],
+            inventory: [],
+            equipment: [],
+            quests: opts.questJournalReady ? [{ name: 'Rune Mysteries Quest', stage: 0 }] : [],
+        }),
+        getSkill: () => ({ name: 'Hitpoints', baseLevel: 10, level: 10, experience: 1154 }),
+        getInventory: () => [],
+        getEquipment: () => [],
+    };
+    const client = {
+        ingame: opts.questJournalReady === true,
+        ifType: () => ({ colour: opts.questJournalReady ? 0x00f800 : 0xff0000 }),
+        ifMutable: () => true,
+        interfaces: {
+            release() {
+                releaseCalls++;
+            },
+        },
+    };
+
+    const real = {
+        name: 'IrnBru',
+        ended,
+        sdk,
+        client,
+        bot: { originalBot: true },
+        onTick(cb: () => void) {
+            tickCbs.add(cb);
+            return () => tickCbs.delete(cb);
+        },
+        tick() {
+            return 1;
+        },
+        async direct(action: unknown) {
+            directCalls.push(action);
+            if (opts.onDirect) return opts.onDirect(action);
+            if ((action as { type?: string } | null)?.type === 'clickComponent') {
+                resolveEnd({ reason: 'logged-out' });
+            }
+            return { success: true, message: 'ok' };
+        },
+        async close() {
+            closeCalls++;
+            if (opts.onClose) return opts.onClose();
+        },
+        emitTick() {
+            for (const cb of [...tickCbs]) cb();
+        },
+    };
+
+    return {
+        session: real as unknown as Session,
+        resolveEnd,
+        tickCbs,
+        directCalls,
+        getCloseCalls: () => closeCalls,
+        getReleaseCalls: () => releaseCalls,
+    };
+}
+
+describe('Track 2B: borrowSession', () => {
+    test('isolates workerExecution.bind overrides, unsubs ticks on cleanup, and defers logout', async () => {
+        const fake = makeFakeSession();
+        const existingTick = () => {};
+        fake.session.onTick(existingTick);
+
+        const borrowed = borrowSession(fake.session, { logoutComponentId: 2458 });
+        const execLog = () => {};
+        const exec = workerExecution(execLog);
+        exec.bind(borrowed.session);
+
+        expect(typeof borrowed.session.onTick).toBe('function');
+        // Real session keeps its original sdk reference when a local override is written on proxy.
+        const origSdk = fake.session.sdk;
+        (borrowed.session as unknown as { sdk: unknown }).sdk = { mocked: true };
+        expect(fake.session.sdk).toBe(origSdk);
+        expect((borrowed.session as unknown as { sdk: { mocked?: boolean } }).sdk.mocked).toBe(true);
+
+        // Logout click resolves borrowed.ended without calling real.direct.
+        const logoutRes = await borrowed.session.direct({ type: 'clickComponent', componentId: 2458 } as never) as { success?: boolean };
+        expect(logoutRes.success).toBe(true);
+        const endEvt = await borrowed.session.ended;
+        expect(endEvt.reason).toBe('logged-out');
+        expect(fake.directCalls.length).toBe(0);
+
+        // Normal actions forward to real.direct; close() is deferred without closing real.
+        await borrowed.session.direct({ type: 'noop' } as never);
+        expect(fake.directCalls.length).toBe(1);
+        await borrowed.session.close();
+        expect(fake.getCloseCalls()).toBe(0);
+        (borrowed.session as unknown as { client: { interfaces: { release: () => void } } }).client.interfaces.release();
+        expect(fake.getReleaseCalls()).toBe(0);
+        expect(borrowed.realEnded()).toBe(false);
+
+        let stepTickCount = 0;
+        borrowed.session.onTick(() => { stepTickCount++; });
+        fake.session.onTick(() => {}); // +1 real listener still present
+        (fake.session as unknown as { emitTick: () => void }).emitTick();
+        expect(stepTickCount).toBe(1);
+
+        borrowed.cleanup();
+        (fake.session as unknown as { emitTick: () => void }).emitTick();
+        expect(stepTickCount).toBe(1);
+        expect(fake.tickCbs.has(existingTick)).toBe(true);
+
+        fake.resolveEnd({ reason: 'real-disconnect' });
+        await fake.session.ended;
+        await Promise.resolve();
+        expect(borrowed.realEnded()).toBe(true);
+    });
+
+    test('detaches aborted real-tick executionContext stores for next-step handOver listeners', () => {
+        const fake = makeFakeSession();
+        const prevStepExec = workerExecution(() => {});
+        prevStepExec.stop(new Error('step 1 ended'));
+
+        const borrowed = borrowSession(fake.session, { logoutComponentId: 2458 });
+        const nextStepExec = workerExecution(() => {});
+        nextStepExec.bind(borrowed.session);
+
+        // Register outside any store (like handOver's dynamic import), then fire real ticks inside prevStepExec.
+        const seenStores: Array<unknown> = [];
+        let stateOk = false;
+        executionContext.exit(() => {
+            borrowed.session.onTick(() => {
+                seenStores.push(executionContext.getStore());
+                stateOk = !!(borrowed.session.sdk.getState() as { player?: unknown } | undefined)?.player;
+            });
+        });
+
+        prevStepExec.run(() => {
+            (fake.session as unknown as { emitTick: () => void }).emitTick();
+        });
+        borrowed.cleanup();
+        expect(seenStores).toEqual([undefined]);
+        expect(stateOk).toBe(true);
+    });
+
+    test('filters pre-existing gameMessages and recentDialogs across borrowed steps on the same session', () => {
+        const fake = makeFakeSession();
+        const stData: Record<string, unknown> = {
+            tick: 270,
+            player: { worldX: 3222, worldZ: 3218, level: 0 },
+            gameMessages: [
+                { type: 0, text: 'Congratulations! Quest complete!', sender: '', tick: 269, observationId: 100 },
+                { type: 0, text: 'Same-tick prior msg', sender: '', tick: 270, observationId: 101 },
+            ],
+            recentDialogs: [
+                { interfaceId: 490, text: ['very grateful'], tick: 268, observationId: 99 },
+            ],
+        };
+        (fake.session.sdk as { getState: () => unknown }).getState = () => stData;
+        (fake.session as { tick: () => number }).tick = () => Number(stData.tick);
+
+        const borrowed = borrowSession(fake.session, { logoutComponentId: 2458 });
+        const initialView = borrowed.session.sdk.getState() as { gameMessages: unknown[]; recentDialogs: unknown[] };
+        expect(initialView.gameMessages).toEqual([]);
+        expect(initialView.recentDialogs).toEqual([]);
+
+        (stData.gameMessages as unknown[]).push({ type: 0, text: 'Congratulations! Quest complete!', sender: '', tick: 350, observationId: 200 });
+        (stData.recentDialogs as unknown[]).push({ interfaceId: 490, text: ['new quest page'], tick: 350, observationId: 201 });
+        const afterView = borrowed.session.sdk.getState() as { gameMessages: Array<{ text: string }>; recentDialogs: Array<{ text: string[] }> };
+        expect(afterView.gameMessages.map(m => m.text)).toEqual(['Congratulations! Quest complete!']);
+        expect(afterView.recentDialogs.map(d => d.text)).toEqual([['new quest page']]);
+        borrowed.cleanup();
+
+        const restoredView = fake.session.sdk.getState() as { gameMessages: unknown[]; recentDialogs: unknown[] };
+        expect(restoredView.gameMessages.length).toBe(3);
+        expect(restoredView.recentDialogs.length).toBe(2);
+    });
+
+    test('preserves real client and sdk WeakMap identities across borrowSession and restores release on cleanup', () => {
+        const fake = makeFakeSession();
+        setEquipmentObserved(fake.session.client as object, true);
+        const origSdk = fake.session.sdk as unknown as object;
+        const origClient = fake.session.client as unknown as object;
+
+        const borrowed = borrowSession(fake.session, { logoutComponentId: 2458 });
+        expect(borrowed.session.client as unknown as object).toBe(origClient);
+        expect(equipmentObserved(borrowed.session.client as object)).toBe(true);
+        expect(unwrapGuarded(borrowed.session.sdk as unknown as object)).toBe(origSdk);
+
+        (borrowed.session as unknown as { client: { interfaces: { release: () => void } } }).client.interfaces.release();
+        expect(fake.getReleaseCalls()).toBe(0);
+
+        borrowed.cleanup();
+        (fake.session as unknown as { client: { interfaces: { release: () => void } } }).client.interfaces.release();
+        expect(fake.getReleaseCalls()).toBe(1);
+    });
+});
+
+describe('Track 2B: resolveInProcessStep', () => {
+    test('resolves dispatcher aliases and preserves alt on co-op quests', async () => {
+        const arrav = await resolveInProcessStep('scripts/aio-quester.ts arrav', 'Mightyrod');
+        expect(arrav.script).toBe('scripts/generated/quest-arrav.ts');
+        expect(arrav.args).toEqual(['Mightyrod']);
+
+        const rm = await resolveInProcessStep('scripts/aio-quester.ts runemysteries CAP=6000');
+        expect(rm.script).toBe('scripts/generated/quest-runemysteries.ts');
+        expect(rm.env.CAP).toBe('6000');
+
+        const cook = await resolveInProcessStep('scripts/aio-quester.ts cook-job hetty CAP=6000');
+        expect(cook.script).toBe('scripts/aio-quester.ts');
+        expect(cook.env.CAP).toBe('6000');
+    });
+});
+
+describe('Track 2B: runStepInProcess', () => {
+    test('handles finish(), process.exit(), and settle fallthrough with RESULT ok/fail', async () => {
+        const tmpRoot = mkdtempSync(join(tmpdir(), 'track2b-step-'));
+        try {
+            writeFileSync(join(tmpRoot, 'finish-ok.ts'), [
+                "import { openBot, finish } from " + JSON.stringify(join(ROOT, 'packages', 'core', 'src', 'bot.ts')) + ";",
+                "const s = await openBot('IrnBru');",
+                "await finish([s], true, 'done finish');",
+            ].join('\n'));
+            writeFileSync(join(tmpRoot, 'exit-zero.ts'), [
+                "import { openBot } from " + JSON.stringify(join(ROOT, 'packages', 'core', 'src', 'bot.ts')) + ";",
+                "await openBot('IrnBru');",
+                "console.log('RESULT ok exit-style');",
+                "process.exit(0);",
+            ].join('\n'));
+            writeFileSync(join(tmpRoot, 'fallthrough-ok.ts'), [
+                "import { openBot, settle } from " + JSON.stringify(join(ROOT, 'packages', 'core', 'src', 'bot.ts')) + ";",
+                "const s = await openBot('IrnBru');",
+                "await settle([s], true, 'ok');",
+                "console.log('RESULT ok fallthrough');",
+            ].join('\n'));
+            writeFileSync(join(tmpRoot, 'fallthrough-fail.ts'), [
+                "console.log('RESULT fail broken');",
+            ].join('\n'));
+            writeFileSync(join(tmpRoot, 'finishhook-sweep.ts'), [
+                "import { executionContext } from " + JSON.stringify(join(ROOT, 'vendor', 'rs-sdk', 'sdk', 'execution-context.ts')) + ";",
+                "import { finish, finishHooks, openBot } from " + JSON.stringify(join(ROOT, 'packages', 'core', 'src', 'bot.ts')) + ";",
+                "finishHooks.set('irnbru', (ok, detail) => { void finish([], ok, detail); });",
+                "const s = await openBot('IrnBru');",
+                "await executionContext.exit(() => finish([s], true, 'sweep-done'));",
+            ].join('\n'));
+
+            const makeOpen = () => async () => makeFakeSession({ questJournalReady: true }).session;
+
+            const r1 = await runStepInProcess({
+                account: 'IrnBru',
+                step: { script: 'finish-ok.ts', args: [], env: {} },
+                open: makeOpen() as never,
+                out: () => {},
+                root: tmpRoot,
+            });
+            expect(r1.code).toBe(0);
+
+            const r2 = await runStepInProcess({
+                account: 'IrnBru',
+                step: { script: 'exit-zero.ts', args: [], env: {} },
+                open: makeOpen() as never,
+                out: () => {},
+                root: tmpRoot,
+            });
+            expect(r2.code).toBe(0);
+            expect(r2.result).toBe('RESULT ok script exit 0');
+
+            const r3 = await runStepInProcess({
+                account: 'IrnBru',
+                step: { script: 'fallthrough-ok.ts', args: [], env: {} },
+                open: makeOpen() as never,
+                out: () => {},
+                root: tmpRoot,
+            });
+            expect(r3.code).toBe(0);
+            expect(r3.result).toBe('RESULT ok fallthrough');
+
+            const r4 = await runStepInProcess({
+                account: 'IrnBru',
+                step: { script: 'fallthrough-fail.ts', args: [], env: {} },
+                open: makeOpen() as never,
+                out: () => {},
+                root: tmpRoot,
+            });
+            expect(r4.code).toBe(1);
+            expect(r4.result).toBe('RESULT fail broken');
+
+            const realShared = makeFakeSession({ questJournalReady: true });
+            const b1 = borrowSession(realShared.session, { logoutComponentId: 2458 });
+            const r5 = await runStepInProcess({
+                account: 'IrnBru',
+                step: { script: 'finish-ok.ts', args: [], env: {} },
+                open: (async () => b1.session) as never,
+                out: () => {},
+                root: tmpRoot,
+            });
+            b1.cleanup();
+            expect(r5.code).toBe(0);
+            expect(b1.realEnded()).toBe(false);
+            expect(realShared.getCloseCalls()).toBe(0);
+
+            const b2 = borrowSession(realShared.session, { logoutComponentId: 2458 });
+            const r6 = await runStepInProcess({
+                account: 'IrnBru',
+                step: { script: 'fallthrough-ok.ts', args: [], env: {} },
+                open: (async () => b2.session) as never,
+                out: line => console.log(line),
+                root: tmpRoot,
+            });
+            b2.cleanup();
+            expect(r6.code).toBe(0);
+            expect(b2.realEnded()).toBe(false);
+            expect(realShared.getCloseCalls()).toBe(0);
+
+            const r7 = await runStepInProcess({
+                account: 'IrnBru',
+                step: { script: 'finishhook-sweep.ts', args: [], env: {} },
+                open: makeOpen() as never,
+                out: () => {},
+                root: tmpRoot,
+            });
+            expect(r7.result).toBe('RESULT ok sweep-done');
+            expect(r7.code).toBe(0);
+            expect(r7.output).not.toContain('WARN finish inside a bot host');
+        } finally {
+            rmSync(tmpRoot, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('Track 2B: plan-row-live zero extra receipt login', () => {
+    test('reuses carried session with 0 openBot calls when row steps skip, and opens only 1 session when none carried', async () => {
+        const account = `TestLoot_${Date.now().toString(36)}`;
+        const statusPath = statusFileFor(account);
+        mkdirSync(join(statusPath, '..'), { recursive: true });
+        writeFileSync(statusPath, JSON.stringify({
+            name: account,
+            quests: [{ name: 'Sea Slug Quest', state: 'complete' }],
+            skills: [],
+            inventory: [],
+            bank: [],
+        }));
+
+        try {
+            const carried = makeFakeSession({ questJournalReady: true }).session;
+            let openCalls = 0;
+            const ctx: RunnerContext = {
+                account,
+                alt: 'Mightyrod',
+                portBase: 0,
+                enginePort: 0,
+                gatewayPort: 0,
+                instance: 'test',
+                discrepanciesFile: '',
+                root: ROOT,
+                stack: {} as never,
+                startStack: (async () => ({}) as never) as never,
+                stopStack: (async () => {}) as never,
+                openBot: (async (name?: string, openOpts?: unknown) => {
+                    const key = (name ?? account).toLowerCase();
+                    const hook = openHooks.get(key);
+                    if (hook) {
+                        openHooks.delete(key);
+                        try { return await hook(name ?? account, openOpts as never); }
+                        finally { openHooks.set(key, hook); }
+                    }
+                    openCalls++;
+                    return makeFakeSession({ questJournalReady: true }).session;
+                }) as never,
+                openQuest: (async () => { throw new Error('unused'); }) as never,
+                settle: (async () => true) as never,
+                setHpFloor: () => {},
+                helpers: {} as never,
+                presetUtil: {} as never,
+            };
+
+            const res1 = await runPlanRow(ctx, { row: 'sea-slug', session: carried, onLine: () => {} });
+            expect(openCalls).toBe(0);
+            expect(res1.session).toBe(carried);
+
+            const res2 = await runPlanRow(ctx, { row: 'sea-slug', onLine: () => {} });
+            expect(openCalls).toBe(1);
+            expect(res2.session).not.toBeNull();
+
+            openCalls = 0;
+            const startLines: string[] = [];
+            const resStart = await runPlanRow(ctx, { row: 'start', onLine: l => startLines.push(l) });
+            expect(openCalls).toBe(1);
+            expect(resStart.session).not.toBeNull();
+            expect(startLines.filter(l => l.startsWith('LOGOUT '))).toEqual(['LOGOUT logged-out']);
+        } finally {
+            rmSync(statusPath, { force: true });
+        }
+    });
+});
+
+describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () => {
+    test('allows consecutive single-session plan rows and blocks quest-to-combat EatGuard boundary', () => {
+        const fm = planStageForRow('fm-30-unlock')!;
+        const slug = planStageForRow('sea-slug')!;
+        const combat = planStageForRow('ranged-30-unlock')!;
+        const hero = planStageForRow('heroes-quest')!;
+
+        expect(canShareLiveSession(fm, slug, { releaseMatches: true, sessionUsedQuest: false })).toBe(true);
+        expect(canShareLiveSession(slug, combat, { releaseMatches: true, sessionUsedQuest: true })).toBe(false);
+        expect(canShareLiveSession(fm, combat, { releaseMatches: true, sessionUsedQuest: false })).toBe(true);
+        expect(canShareLiveSession(slug, hero, { releaseMatches: true, sessionUsedQuest: false })).toBe(false);
+        expect(canShareLiveSession(fm, slug, { releaseMatches: false, sessionUsedQuest: false })).toBe(false);
+        expect(canShareLiveSession(fm, slug, { releaseMatches: true, sessionUsedQuest: false, nextHasGap: true })).toBe(false);
+        expect(canShareLiveSession(fm, slug, { releaseMatches: true, sessionUsedQuest: false, nextHasStopFile: true })).toBe(false);
+    });
+
+    test('ensureLiveRouteServiceAndPrewarm launches missing service and invokes route-prewarm with logs', async () => {
+        const tmpRoot = mkdtempSync(join(tmpdir(), 'track2b-prewarm-'));
+        const logsDir = join(tmpRoot, '.practice', 'ironman-live-run', 'logs');
+        mkdirSync(logsDir, { recursive: true });
+        writeFileSync(join(logsDir, 'sample.log'), 'WALK\n');
+
+        let launchCount = 0;
+        let pollCount = 0;
+        let prewarmCalledArgs: string[] = [];
+        let prewarmCalledEnv: Record<string, string | undefined> = {};
+
+        try {
+            const skippedDisabled = await ensureLiveRouteServiceAndPrewarm({
+                root: tmpRoot,
+                env: { ROUTE_SERVICE: '0' },
+                log: () => {},
+            });
+            expect(skippedDisabled.skipped).toBe('ROUTE_SERVICE=0');
+
+            const skippedLowRam = await ensureLiveRouteServiceAndPrewarm({
+                root: tmpRoot,
+                env: {},
+                waitServiceMs: 1,
+                log: () => {},
+                deps: {
+                    readServiceInfo: () => null,
+                    usableService: () => null,
+                    routeServiceRev: () => 'rev1',
+                    pathfindingDataKey: () => 'key1',
+                    launchService: () => true,
+                    checkoutRev: () => 'head1',
+                    freeGB: () => 2,
+                    sleep: async () => {},
+                },
+            });
+            expect(skippedLowRam.skipped).toBe('low-ram');
+
+            const warmed = await ensureLiveRouteServiceAndPrewarm({
+                root: tmpRoot,
+                env: {},
+                logsDir,
+                log: () => {},
+                deps: {
+                    readServiceInfo: () => (pollCount > 0 ? { pid: 1, port: 4999, rev: 'rev1', dataKey: 'key1', workers: 1, started: 1 } : null),
+                    usableService: (info) => {
+                        pollCount++;
+                        return info ? info : null;
+                    },
+                    routeServiceRev: () => 'rev1',
+                    pathfindingDataKey: () => 'key1',
+                    launchService: () => { launchCount++; return true; },
+                    checkoutRev: () => 'head1',
+                    freeGB: () => 16,
+                    sleep: async () => {},
+                    runPrewarm: async (args, procEnv) => {
+                        prewarmCalledArgs = args;
+                        prewarmCalledEnv = procEnv;
+                        return 0;
+                    },
+                },
+            });
+
+            expect(launchCount).toBe(1);
+            expect(warmed.serviceReady).toBe(true);
+            expect(warmed.prewarmed).toBe(true);
+            expect(prewarmCalledArgs).toContain('--logs');
+            expect(prewarmCalledArgs).toContain(logsDir);
+            expect(prewarmCalledEnv.ROUTE_SERVICE).toBe('1');
+        } finally {
+            rmSync(tmpRoot, { recursive: true, force: true });
+        }
+    });
+});

@@ -17,3 +17,20 @@ export {
 } from './loot/valuation';
 export { LURE_PAUSE, claimPile, lootRisk, lootRoom, lureGuard, npcTooStrongSkipped, pileKey, releasePile } from './loot/safety';
 export { fileTables, marketValue, sharedLootTables } from './loot/tables';
+export {
+    EXPLICIT_GROUND_SPAWNS,
+    attachOwnKillLootGuard,
+    canFitGroundItem,
+    createOwnKillLootGuard,
+    isAllowlistedGroundSpawn,
+    otherTargetedNpcIndices,
+    ownKillLootGuardOf,
+    pickupSafeGroundItem,
+    type AttachOwnKillLootGuardOptions,
+    type FiredAmmoSpot,
+    type FixedGroundSpawn,
+    type OwnKillLootGuard,
+    type OwnKillSpot,
+    type SelfCreatedTile,
+    type TrackedNpcEngagement,
+} from './loot/own-kill';

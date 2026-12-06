@@ -9,6 +9,7 @@
 // Mightyrod). Other arguments, such as --accept-legacy-state and --plan, go to live-runner.ts.
 import { appendFileSync, existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { ensureLiveRouteServiceAndPrewarm } from './live-runner';
 import { parseStagePlan, stageTable } from './plan-stages';
 import { EXIT_TRANSIENT, loadKeyedState, resumeIndex } from './stage-receipt';
 
@@ -46,6 +47,7 @@ process.on('SIGTERM', () => process.exit(143));
 
 const tries = new Map<string, number>();
 try {
+    await ensureLiveRouteServiceAndPrewarm({ log });
     for (;;) {
         const stage = nextStage();
         if (!stage) { log('ALL STAGES PASSED'); break; }
@@ -57,6 +59,7 @@ try {
         log(`start ${stage} try ${n}`);
         const proc = Bun.spawn(['bun', join(import.meta.dir, 'live-runner.ts'), '--resume', '--account', ACCOUNT, '--alt', ALT, ...EXTRA_ARGS], {
             cwd: ROOT, stdout: 'inherit', stderr: 'inherit', windowsHide: true,
+            env: { ...process.env, ROUTE_SERVICE: process.env.ROUTE_SERVICE || '1' },
         });
         const code = await proc.exited;
         log(`runner exit ${code}; next=${nextStage() ?? 'none'}`);

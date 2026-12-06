@@ -1,0 +1,772 @@
+// Strict Ironman ground-loot verification: permits picking up only verified fixed `.jm2` / player-private quest
+// spawns, self-created tiles, own-kill NPC drops (tracked by NPC index, footprint, and tick), and own fired ammo.
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import type { Session } from '../inprocess';
+import { waitTicks } from '../ticks';
+
+export interface FixedGroundSpawn {
+    id: number;
+    x?: number;
+    z?: number;
+    level?: number;
+    radius?: number;
+    /** Player-private `obj_add` or required co-op `obj_addall` (e.g. Grips' keyring). */
+    playerPrivate?: boolean;
+    label?: string;
+}
+
+/**
+ * Verified fixed non-monster ground spawns & player-private quest items from
+ * `.jm2` / `.rs2` server content (never NPC drops from other players).
+ */
+export const EXPLICIT_GROUND_SPAWNS: readonly FixedGroundSpawn[] = [
+    // Verified .jm2 static ground spawns (also backed by maps/*.jm2 lazy loader)
+    { id: 1734, x: 3286, z: 3491, level: 0, radius: 1, label: 'varrock_thread_spawn' },
+    { id: 1005, x: 3010, z: 3208, level: 0, radius: 1, label: 'port_sarim_white_apron' },
+    { id: 2347, x: 2975, z: 3368, level: 1, radius: 1, label: 'falador_hammer' },
+    { id: 231, x: 2906, z: 3297, level: 0, radius: 2, label: 'rimmington_snape_grass_1' },
+    { id: 231, x: 2907, z: 3295, level: 0, radius: 2, label: 'rimmington_snape_grass_2' },
+    { id: 231, x: 2917, z: 3274, level: 0, radius: 2, label: 'rimmington_snape_grass_3' },
+    { id: 179, x: 2437, z: 3164, level: 0, radius: 1, label: 'castle_wars_antipoison_1' },
+    { id: 179, x: 2467, z: 3177, level: 0, radius: 1, label: 'observatory_antipoison_1' },
+    { id: 544, x: 3059, z: 3487, level: 1, radius: 1, label: 'monastery_monk_top' },
+    { id: 542, x: 3059, z: 3488, level: 1, radius: 1, label: 'monastery_monk_bottom' },
+    { id: 1785, x: 2652, z: 3454, level: 0, radius: 1, label: 'mcgrubors_glass_pipe' },
+    { id: 1785, x: 2822, z: 3355, level: 0, radius: 1, label: 'entrana_glass_pipe' },
+    { id: 1523, x: 2615, z: 9571, level: 0, radius: 1, label: 'yanille_dungeon_lockpick' },
+    { id: 1482, x: 2386, z: 9677, level: 0, radius: 1, label: 'upass_orb_2' },
+    { id: 1483, x: 2385, z: 9685, level: 0, radius: 1, label: 'upass_orb_3' },
+    { id: 1484, x: 2416, z: 9698, level: 0, radius: 1, label: 'upass_orb_4' },
+    { id: 19, x: 2649, z: 4684, level: 2, radius: 1, label: 'holy_grail' },
+    // Player-private `obj_add` quest spawns & co-op Hero's Quest `obj_addall` key
+    { id: 16, x: 3107, z: 3359, level: 2, radius: 3, playerPrivate: true, label: 'magic_whistle_obj_add' },
+    { id: 17, x: 2762, z: 4694, level: 0, radius: 3, playerPrivate: true, label: 'grail_bell_obj_add' },
+    { id: 730, x: 2765, z: 9297, level: 0, radius: 3, playerPrivate: true, label: 'legends_book_of_binding' },
+    { id: 740, playerPrivate: true, label: 'legends_viyeldi_hatchet' },
+    { id: 2412, playerPrivate: true, label: 'mage_arena_saradomin_cape' },
+    { id: 2413, playerPrivate: true, label: 'mage_arena_guthix_cape' },
+    { id: 2414, playerPrivate: true, label: 'mage_arena_zamorak_cape' },
+    { id: 1588, playerPrivate: true, label: 'heros_quest_grips_keyring_coop' },
+    { id: 1438, x: 3105, z: 3162, level: 0, radius: 2, playerPrivate: true, label: 'duke_air_talisman' },
+    { id: 2401, x: 3225, z: 9897, level: 0, radius: 1, playerPrivate: true, label: 'demon_slayer_key_3' },
+    { id: 2966, x: 3437, z: 3337, level: 0, radius: 2, playerPrivate: true, label: 'druidspirit_mirror_obj_add' },
+    { id: 609, playerPrivate: true, label: 'shilo_village_corpse_obj_add' },
+    { id: 3166, playerPrivate: true, label: 'tbwt_corpse_obj_add' },
+    { id: 4084, playerPrivate: true, label: 'troll_romance_waxed_sled' },
+    { id: 1857, playerPrivate: true, label: 'tribal_totem_obj_add' },
+    { id: 1858, playerPrivate: true, label: 'tribal_totem_label_obj_add' },
+];
+
+let cachedJm2Spawns: Map<number, Array<{ x: number; z: number; level: number }>> | null = null;
+
+function loadJm2GroundSpawns(): Map<number, Array<{ x: number; z: number; level: number }>> {
+    if (cachedJm2Spawns) return cachedJm2Spawns;
+    const map = new Map<number, Array<{ x: number; z: number; level: number }>>();
+    const mapsDir = resolve(import.meta.dir, '..', '..', '..', '..', 'vendor', 'rs-sdk', 'server', 'content', 'maps');
+    if (existsSync(mapsDir)) {
+        try {
+            for (const file of readdirSync(mapsDir)) {
+                const m = /^m(\d+)_(\d+)\.jm2$/.exec(file);
+                if (!m) continue;
+                const mx = Number(m[1]) * 64;
+                const mz = Number(m[2]) * 64;
+                const txt = readFileSync(join(mapsDir, file), 'utf8');
+                const idx = txt.indexOf('==== OBJ ====');
+                if (idx < 0) continue;
+                for (const raw of txt.slice(idx + 13).split(/\r?\n/)) {
+                    const line = raw.trim();
+                    if (!line) continue;
+                    if (line.startsWith('====')) break;
+                    const colon = line.indexOf(':');
+                    if (colon < 0) continue;
+                    const [lvlStr, lxStr, lzStr] = line.slice(0, colon).trim().split(/\s+/);
+                    const [idStr] = line.slice(colon + 1).trim().split(/\s+/);
+                    const id = Number(idStr);
+                    const level = Number(lvlStr);
+                    const lx = Number(lxStr);
+                    const lz = Number(lzStr);
+                    if (!Number.isFinite(id) || !Number.isFinite(level) || !Number.isFinite(lx) || !Number.isFinite(lz)) continue;
+                    let list = map.get(id);
+                    if (!list) {
+                        list = [];
+                        map.set(id, list);
+                    }
+                    list.push({ x: mx + lx, z: mz + lz, level });
+                }
+            }
+        } catch {
+            // Fall back cleanly to EXPLICIT_GROUND_SPAWNS if maps directory is unreadable
+        }
+    }
+    cachedJm2Spawns = map;
+    return map;
+}
+
+export function isAllowlistedGroundSpawn(
+    item: { id: number; x: number; z: number },
+    level = 0,
+    extraAllowlist: readonly FixedGroundSpawn[] = [],
+): boolean {
+    const checkList = (entries: readonly FixedGroundSpawn[]) => entries.some(entry => {
+        if (entry.id !== item.id) return false;
+        if (entry.playerPrivate && entry.x === undefined && entry.z === undefined) return true;
+        if (entry.level !== undefined && entry.level !== level) return false;
+        if (entry.x === undefined || entry.z === undefined) return false;
+        const r = entry.radius ?? 1;
+        return Math.max(Math.abs(item.x - entry.x), Math.abs(item.z - entry.z)) <= r;
+    });
+    if (checkList(extraAllowlist) || checkList(EXPLICIT_GROUND_SPAWNS)) return true;
+
+    const jm2 = loadJm2GroundSpawns().get(item.id);
+    if (!jm2) return false;
+    return jm2.some(sp => sp.level === level && sp.x === item.x && sp.z === item.z);
+}
+
+export function canFitGroundItem(
+    st: any,
+    item: { id: number; count?: number },
+    stackableHint?: boolean,
+): boolean {
+    const inv: any[] = st?.inventory ?? [];
+    if (inv.length < 28) return true;
+    const isStackable = stackableHint ?? inv.some(i => i.id === item.id && (i.count ?? 1) > 1);
+    return isStackable && inv.some(i => i.id === item.id);
+}
+
+export interface TrackedNpcEngagement {
+    index: number;
+    id: number;
+    x: number;
+    z: number;
+    size: number;
+    level: number;
+    lastSeenTick: number;
+    contestedByOther: boolean;
+    seenGroundCountsBefore: Map<string, number>;
+}
+
+export interface OwnKillSpot {
+    npcIndex: number;
+    npcId: number;
+    x: number;
+    z: number;
+    size: number;
+    level: number;
+    killedAtTick: number;
+    seenGroundCountsBefore: Map<string, number>;
+}
+
+export interface SelfCreatedTile {
+    x: number;
+    z: number;
+    level: number;
+    createdAtTick: number;
+    itemId?: number;
+}
+
+export interface FiredAmmoSpot {
+    npcIndex: number;
+    ammoId: number;
+    x: number;
+    z: number;
+    size: number;
+    level: number;
+    firedAtTick: number;
+    seenBeforeCount: number;
+    seenGroundCountsBefore: Map<string, number>;
+}
+
+export interface OwnKillLootGuard {
+    observe(st: any, nowTick: number): void;
+    noteAttacked(st: any, npc: any, nowTick: number): void;
+    noteFiredAmmo(st: any, npc: any, ammoId: number, nowTick: number): void;
+    recordSelfTile(x: number, z: number, level: number, tick: number, itemId?: number): void;
+    recordKillAt(x: number, z: number, size: number, level: number, tick: number, npcIndex?: number, npcId?: number, seenKeysBefore?: Map<string, number> | Set<string>): void;
+    canLoot(
+        st: any,
+        item: { id: number; x: number; z: number; reachable?: boolean },
+        nowTick: number,
+        opts?: { extraAllowlist?: readonly FixedGroundSpawn[]; maxAgeTicks?: number; allowUnreachable?: boolean },
+    ): boolean;
+    lootAgeTicks?(
+        st: any,
+        item: { id: number; x: number; z: number },
+        nowTick: number,
+    ): number;
+    findSafeLoot(
+        st: any,
+        ids: number | readonly number[],
+        nowTick: number,
+        opts?: { extraAllowlist?: readonly FixedGroundSpawn[]; maxAgeTicks?: number; maxDistance?: number; stackableIds?: ReadonlySet<number>; allowUnreachable?: boolean; excludeKeys?: ReadonlySet<string> },
+    ): any | undefined;
+    reset(): void;
+}
+
+function groundPileKey(g: { id: number; x: number; z: number }, level: number): string {
+    return `${g.id}:${g.x}:${g.z}:${level}`;
+}
+
+function equippedAmmoIds(st: any): number[] {
+    const ids: number[] = [];
+    for (const eq of st?.equipment ?? []) {
+        if (!eq || typeof eq.id !== 'number') continue;
+        if (eq.slot === 13) {
+            ids.push(eq.id);
+        } else if (eq.slot === 3) {
+            const isThrownName = typeof eq.name === 'string' && /dart|knife|knives|javelin|thrown|throwing|toktz-xil-ul/i.test(eq.name);
+            const isStackNoName = !eq.name && (eq.count ?? 1) > 1;
+            if (isThrownName || isStackNoName) ids.push(eq.id);
+        }
+    }
+    return ids;
+}
+
+export function otherTargetedNpcIndices(st: any): Set<number> {
+    const otherTargets = new Set<number>();
+    const selfName = st?.player?.name;
+    for (const op of st?.nearbyPlayers ?? []) {
+        if (!op || (selfName !== undefined && op.name === selfName)) continue;
+        if (op.combatTargetType === 'npc' && typeof op.combatTargetIndex === 'number' && op.combatTargetIndex >= 0) {
+            otherTargets.add(op.combatTargetIndex);
+        }
+    }
+    return otherTargets;
+}
+
+/**
+ * Strict Ironman ground-loot guard: permits picking up ONLY
+ * (1) verified fixed `.jm2` / player-private quest spawns,
+ * (2) items on tiles where this bot lit a fire / dropped an item,
+ * (3) drops on the tile/footprint of an NPC this bot engaged uncontested and killed, or
+ * (4) own fired ammunition on an uncontested target's footprint where `nowCount > beforeCount`.
+ * Never loots drops from monsters killed by other players.
+ */
+export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelfTileAgeTicks?: number; maxFiredAmmoAgeTicks?: number } = {}): OwnKillLootGuard {
+    const defaultMaxKillAge = opts.maxKillAgeTicks ?? 90;
+    const defaultMaxSelfAge = opts.maxSelfTileAgeTicks ?? 300;
+    const defaultMaxAmmoAge = opts.maxFiredAmmoAgeTicks ?? 220;
+    const engaged = new Map<number, TrackedNpcEngagement>();
+    const killSpots: OwnKillSpot[] = [];
+    const selfTiles: SelfCreatedTile[] = [];
+    const firedAmmoSpots: FiredAmmoSpot[] = [];
+    let lastLevel = 0;
+
+    const prune = (nowTick: number, maxKillAge = defaultMaxKillAge) => {
+        for (let i = killSpots.length - 1; i >= 0; i--) {
+            if (nowTick - killSpots[i]!.killedAtTick > maxKillAge) killSpots.splice(i, 1);
+        }
+        for (let i = selfTiles.length - 1; i >= 0; i--) {
+            if (nowTick - selfTiles[i]!.createdAtTick > defaultMaxSelfAge) selfTiles.splice(i, 1);
+        }
+        for (let i = firedAmmoSpots.length - 1; i >= 0; i--) {
+            if (nowTick - firedAmmoSpots[i]!.firedAtTick > defaultMaxAmmoAge) firedAmmoSpots.splice(i, 1);
+        }
+    };
+
+    const clearContestedAmmo = (npcIndex: number) => {
+        for (let i = firedAmmoSpots.length - 1; i >= 0; i--) {
+            if (firedAmmoSpots[i]!.npcIndex === npcIndex) firedAmmoSpots.splice(i, 1);
+        }
+    };
+
+    const snapshotGroundCounts = (st: any, level: number): Map<string, number> => {
+        const map = new Map<string, number>();
+        for (const g of st?.groundItems ?? []) {
+            if (g && typeof g.id === 'number') {
+                const key = groundPileKey(g, level);
+                map.set(key, (map.get(key) ?? 0) + (g.count ?? 1));
+            }
+        }
+        return map;
+    };
+
+    const recordFiredAmmoSpot = (st: any, npc: any, ammoId: number, nowTick: number, preSnapshot?: Map<string, number>) => {
+        if (!st?.player || !npc || typeof ammoId !== 'number' || ammoId <= 0) return;
+        const npcIndex = typeof npc.index === 'number' ? npc.index : -1;
+        const otherTargets = otherTargetedNpcIndices(st);
+        if (npcIndex >= 0 && (otherTargets.has(npcIndex) || engaged.get(npcIndex)?.contestedByOther)) {
+            clearContestedAmmo(npcIndex);
+            return;
+        }
+        const level = st.player.level ?? 0;
+        const gx = npc.tileX ?? npc.x;
+        const gz = npc.tileZ ?? npc.z;
+        if (typeof gx !== 'number' || typeof gz !== 'number') return;
+        const size = Math.max(1, npc.size ?? 1);
+        const existing = firedAmmoSpots.find(
+            s => s.npcIndex === npcIndex && s.ammoId === ammoId && s.x === gx && s.z === gz && s.level === level,
+        );
+        if (existing) {
+            existing.firedAtTick = nowTick;
+            existing.size = size;
+            return;
+        }
+        const beforeMap = preSnapshot
+            ?? (npcIndex >= 0 ? engaged.get(npcIndex)?.seenGroundCountsBefore : undefined)
+            ?? snapshotGroundCounts(st, level);
+        const seenBeforeCount = beforeMap.get(groundPileKey({ id: ammoId, x: gx, z: gz }, level)) ?? 0;
+        firedAmmoSpots.push({
+            npcIndex,
+            ammoId,
+            x: gx,
+            z: gz,
+            size,
+            level,
+            firedAtTick: nowTick,
+            seenBeforeCount,
+            seenGroundCountsBefore: beforeMap,
+        });
+    };
+
+    return {
+        observe(st: any, nowTick: number): void {
+            if (!st?.player) return;
+            const level = st.player.level ?? 0;
+            if (level !== lastLevel) {
+                engaged.clear();
+                lastLevel = level;
+            }
+            prune(nowTick);
+
+            const npcs: any[] = st.nearbyNpcs ?? [];
+            const npcByIndex = new Map<number, any>();
+            for (const n of npcs) {
+                if (n && typeof n.index === 'number') npcByIndex.set(n.index, n);
+            }
+
+            const otherTargets = otherTargetedNpcIndices(st);
+            for (const idx of otherTargets) {
+                clearContestedAmmo(idx);
+            }
+
+            // Record/refresh NPC currently targeted by our player
+            const combat = st.player.combat;
+            if (combat?.targetType === 'npc' && typeof combat.targetIndex === 'number' && combat.targetIndex >= 0) {
+                const n = npcByIndex.get(combat.targetIndex);
+                if (n) {
+                    const prev = engaged.get(n.index);
+                    const gx = n.tileX ?? n.x;
+                    const gz = n.tileZ ?? n.z;
+                    const size = n.size ?? 1;
+                    const contested = (prev?.contestedByOther ?? false) || otherTargets.has(n.index);
+                    let rec: TrackedNpcEngagement;
+                    if (prev) {
+                        prev.x = gx;
+                        prev.z = gz;
+                        prev.size = size;
+                        prev.level = level;
+                        prev.lastSeenTick = nowTick;
+                        prev.contestedByOther = contested;
+                        rec = prev;
+                    } else {
+                        rec = {
+                            index: n.index,
+                            id: n.id,
+                            x: gx,
+                            z: gz,
+                            size,
+                            level,
+                            lastSeenTick: nowTick,
+                            contestedByOther: contested,
+                            seenGroundCountsBefore: snapshotGroundCounts(st, level),
+                        };
+                        engaged.set(n.index, rec);
+                    }
+                    if (contested) {
+                        clearContestedAmmo(n.index);
+                    } else {
+                        for (const ammoId of equippedAmmoIds(st)) {
+                            recordFiredAmmoSpot(st, n, ammoId, nowTick, rec.seenGroundCountsBefore);
+                        }
+                    }
+                }
+            }
+
+            // Check engaged NPCs for death (hp === 0 or disappeared immediately after engagement)
+            for (const [idx, rec] of engaged.entries()) {
+                if (otherTargets.has(idx)) {
+                    rec.contestedByOther = true;
+                    clearContestedAmmo(idx);
+                }
+                const cur = npcByIndex.get(idx);
+                if (cur) {
+                    rec.x = cur.tileX ?? cur.x;
+                    rec.z = cur.tileZ ?? cur.z;
+                    rec.size = cur.size ?? rec.size;
+                    if (cur.hp === 0) {
+                        if (!rec.contestedByOther) {
+                            killSpots.push({
+                                npcIndex: rec.index,
+                                npcId: rec.id,
+                                x: rec.x,
+                                z: rec.z,
+                                size: rec.size,
+                                level: rec.level,
+                                killedAtTick: nowTick,
+                                seenGroundCountsBefore: rec.seenGroundCountsBefore,
+                            });
+                        }
+                        engaged.delete(idx);
+                    } else if (nowTick - rec.lastSeenTick > 40) {
+                        engaged.delete(idx);
+                    }
+                } else {
+                    const age = nowTick - rec.lastSeenTick;
+                    const playerDist = Math.max(Math.abs((st.player.worldX ?? st.player.x) - rec.x), Math.abs((st.player.worldZ ?? st.player.z) - rec.z));
+                    if (age <= 14 && playerDist <= 18 && !rec.contestedByOther) {
+                        killSpots.push({
+                            npcIndex: rec.index,
+                            npcId: rec.id,
+                            x: rec.x,
+                            z: rec.z,
+                            size: rec.size,
+                            level: rec.level,
+                            killedAtTick: nowTick,
+                            seenGroundCountsBefore: rec.seenGroundCountsBefore,
+                        });
+                    }
+                    engaged.delete(idx);
+                }
+            }
+        },
+
+        noteAttacked(st: any, npc: any, nowTick: number): void {
+            if (!st?.player || !npc || typeof npc.index !== 'number' || npc.hp === 0) return;
+            const level = st.player.level ?? 0;
+            const gx = npc.tileX ?? npc.x;
+            const gz = npc.tileZ ?? npc.z;
+            const size = npc.size ?? 1;
+            const prev = engaged.get(npc.index);
+            if (prev) {
+                prev.x = gx;
+                prev.z = gz;
+                prev.size = size;
+                prev.level = level;
+                prev.lastSeenTick = nowTick;
+            } else {
+                engaged.set(npc.index, {
+                    index: npc.index,
+                    id: npc.id ?? -1,
+                    x: gx,
+                    z: gz,
+                    size,
+                    level,
+                    lastSeenTick: nowTick,
+                    contestedByOther: false,
+                    seenGroundCountsBefore: snapshotGroundCounts(st, level),
+                });
+            }
+        },
+
+        noteFiredAmmo(st: any, npc: any, ammoId: number, nowTick: number): void {
+            prune(nowTick);
+            recordFiredAmmoSpot(st, npc, ammoId, nowTick);
+        },
+
+        recordSelfTile(x: number, z: number, level: number, tick: number, itemId?: number): void {
+            selfTiles.push({ x, z, level, createdAtTick: tick, itemId });
+        },
+
+        recordKillAt(x: number, z: number, size: number, level: number, tick: number, npcIndex = -1, npcId = -1, seenKeysBefore: Map<string, number> | Set<string> = new Map()): void {
+            const seenGroundCountsBefore = seenKeysBefore instanceof Map
+                ? new Map(seenKeysBefore)
+                : new Map(Array.from(seenKeysBefore, k => [k, 1]));
+            killSpots.push({ npcIndex, npcId, x, z, size: Math.max(1, size), level, killedAtTick: tick, seenGroundCountsBefore });
+        },
+
+        canLoot(st, item, nowTick, canOpts = {}): boolean {
+            if (!item || (!canOpts.allowUnreachable && item.reachable === false)) return false;
+            const level = st?.player?.level ?? 0;
+            if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) return true;
+
+            const maxAge = canOpts.maxAgeTicks ?? defaultMaxKillAge;
+            prune(nowTick, maxAge);
+
+            for (const stTile of selfTiles) {
+                if (stTile.level !== level) continue;
+                if (stTile.itemId !== undefined && stTile.itemId !== item.id) continue;
+                if (stTile.x === item.x && stTile.z === item.z) return true;
+            }
+
+            const key = groundPileKey(item, level);
+            const nowCount = snapshotGroundCounts(st, level).get(key) ?? 1;
+            for (const k of killSpots) {
+                if (k.level !== level) continue;
+                if (nowTick - k.killedAtTick > maxAge) continue;
+                const beforeCount = k.seenGroundCountsBefore.get(key) ?? 0;
+                if (nowCount <= beforeCount) continue;
+                // Drops spawn on SW tile (tileX, tileZ), or within 1-tile tolerance if render coords were used
+                const inFootprint = item.x >= k.x - 1 && item.x <= k.x + k.size && item.z >= k.z - 1 && item.z <= k.z + k.size;
+                if (inFootprint) return true;
+            }
+            for (const spot of firedAmmoSpots) {
+                if (spot.level !== level) continue;
+                if (spot.ammoId !== item.id) continue;
+                if (nowTick - spot.firedAtTick > defaultMaxAmmoAge) continue;
+                const beforeCount = spot.seenGroundCountsBefore.get(key) ?? spot.seenBeforeCount;
+                if (nowCount <= beforeCount) continue;
+                const inFootprint = item.x >= spot.x - 1 && item.x <= spot.x + spot.size && item.z >= spot.z - 1 && item.z <= spot.z + spot.size;
+                if (inFootprint) return true;
+            }
+            return false;
+        },
+
+        lootAgeTicks(st, item, nowTick): number {
+            if (!item) return 0;
+            const level = st?.player?.level ?? 0;
+            const key = groundPileKey(item, level);
+            const nowCount = snapshotGroundCounts(st, level).get(key) ?? 1;
+            let oldest = 0;
+            for (const k of killSpots) {
+                if (k.level !== level) continue;
+                const age = nowTick - k.killedAtTick;
+                if (age < 0 || age > defaultMaxKillAge) continue;
+                const beforeCount = k.seenGroundCountsBefore.get(key) ?? 0;
+                if (nowCount <= beforeCount) continue;
+                const inFootprint = item.x >= k.x - 1 && item.x <= k.x + k.size && item.z >= k.z - 1 && item.z <= k.z + k.size;
+                if (inFootprint && age > oldest) oldest = age;
+            }
+            return oldest;
+        },
+
+        findSafeLoot(st, ids, nowTick, findOpts = {}): any | undefined {
+            const want = Array.isArray(ids) ? ids : [ids];
+            const maxDist = findOpts.maxDistance ?? 16;
+            const exclude = findOpts.excludeKeys;
+            const ground: any[] = st?.groundItems ?? [];
+            return ground
+                .filter((g: any) =>
+                    g
+                    && want.includes(g.id)
+                    && (g.distance ?? 0) <= maxDist
+                    && !(exclude && exclude.has(`${g.id}:${g.x}:${g.z}`))
+                    && canFitGroundItem(st, g, findOpts.stackableIds?.has(g.id))
+                    && this.canLoot(st, g, nowTick, findOpts))
+                .sort((a: any, b: any) => (a.distance ?? 0) - (b.distance ?? 0))[0];
+        },
+
+        reset(): void {
+            engaged.clear();
+            killSpots.length = 0;
+            selfTiles.length = 0;
+            firedAmmoSpots.length = 0;
+        },
+    };
+}
+
+export async function pickupSafeGroundItem(
+    q: any,
+    guard: OwnKillLootGuard,
+    ids: number | readonly number[],
+    opts: {
+        extraAllowlist?: readonly FixedGroundSpawn[];
+        maxAgeTicks?: number;
+        maxDistance?: number;
+        stackableIds?: ReadonlySet<number>;
+        timeoutTicks?: number;
+        allowUnreachable?: boolean;
+    } = {},
+): Promise<boolean> {
+    const tickNow = () => (typeof q.T === 'function' ? q.T() : (q.s?.tick?.() ?? 0));
+    const st0 = q.st?.();
+    const now0 = tickNow();
+    guard.observe(st0, now0);
+    const g0 = guard.findSafeLoot(st0, ids, now0, opts);
+    if (!g0) return false;
+    const before = q.cnt(g0.id);
+    const targetId = g0.id;
+    const targetX = g0.x;
+    const targetZ = g0.z;
+    const maxTicks = Math.max(1, opts.timeoutTicks ?? 8);
+    const distToTarget = (st: any): number => {
+        const px = st?.player?.worldX ?? st?.player?.x;
+        const pz = st?.player?.worldZ ?? st?.player?.z;
+        if (typeof px === 'number' && typeof pz === 'number') {
+            return Math.max(Math.abs(px - targetX), Math.abs(pz - targetZ));
+        }
+        const matched = (st?.groundItems ?? []).find((it: any) => it?.id === targetId && it.x === targetX && it.z === targetZ);
+        return matched?.distance ?? 0;
+    };
+
+    let lastDist = distToTarget(st0);
+    let lastSentTick = now0;
+    await q.s.direct({ type: 'pickupItem', x: targetX, z: targetZ, itemId: targetId, reason: 'SDK own-kill/allowlist loot' });
+    if (q.cnt(targetId) > before) return true;
+
+    for (let t = 0; t < maxTicks; t++) {
+        await waitTicks(q.s, 1);
+        if (q.cnt(targetId) > before) return true;
+        const st = q.st?.();
+        const now = tickNow();
+        guard.observe(st, now);
+        if (!st) continue;
+        const stillThere = !Array.isArray(st.groundItems)
+            || st.groundItems.some((it: any) => it?.id === targetId && it.x === targetX && it.z === targetZ);
+        if (!stillThere) return q.cnt(targetId) > before;
+        const distNow = distToTarget(st);
+        const targetingAnyNpc = st.player?.combat?.targetType === 'npc' && (st.player.combat.targetIndex ?? -1) >= 0;
+        const stalled = distNow >= lastDist && now - lastSentTick >= 1;
+        if (targetingAnyNpc || stalled) {
+            await q.s.direct({ type: 'pickupItem', x: targetX, z: targetZ, itemId: targetId, reason: 'SDK own-kill/allowlist loot retry' });
+            lastSentTick = now;
+        }
+        lastDist = distNow;
+    }
+    return q.cnt(targetId) > before;
+}
+
+const sessionGuards = new WeakMap<object, OwnKillLootGuard>();
+
+export const ownKillLootGuardOf = (s: object): OwnKillLootGuard | undefined => sessionGuards.get(s);
+
+export interface AttachOwnKillLootGuardOptions {
+    guard?: OwnKillLootGuard;
+    extraAllowlist?: readonly FixedGroundSpawn[];
+    log?: (line: string) => void;
+    maxKillAgeTicks?: number;
+    maxSelfTileAgeTicks?: number;
+    maxFiredAmmoAgeTicks?: number;
+}
+
+const TINDERBOX = 590;
+const ASHES = 592;
+const LOG_IDS = new Set([1511, 1513, 1515, 1517, 1519, 1521, 2862, 3438, 3440, 3442, 3444, 3446, 3448]);
+
+/**
+ * Enforces strict `OwnKillLootGuard` at the session action boundary (`client.executeBotAction` / `direct`):
+ * observes ticks, records engaged NPCs / fired ammo / self-dropped or burned tiles, and blocks `pickupItem`
+ * and `spellOnGroundItem` actions for ground items that are neither allowlisted spawns nor own-kill/self drops.
+ */
+export function attachOwnKillLootGuard(
+    s: Pick<Session, 'sdk' | 'tick' | 'onTick' | 'direct'> & Partial<Pick<Session, 'client' | 'ended'>>,
+    opts: AttachOwnKillLootGuardOptions = {},
+): { guard: OwnKillLootGuard; stop(): void } {
+    const existing = sessionGuards.get(s);
+    if (existing) return { guard: existing, stop: () => {} };
+
+    const guard = opts.guard ?? createOwnKillLootGuard({
+        maxKillAgeTicks: opts.maxKillAgeTicks,
+        maxSelfTileAgeTicks: opts.maxSelfTileAgeTicks,
+        maxFiredAmmoAgeTicks: opts.maxFiredAmmoAgeTicks,
+    });
+    sessionGuards.set(s, guard);
+    const log = opts.log ?? ((line: string) => console.log(line));
+    let stopped = false;
+
+    const tickNow = (st: any) => (typeof s.tick === 'function' ? s.tick() : (st?.tick ?? 0));
+
+    const inspectAction = (action: unknown): { blocked: boolean; reason?: string; message?: string } => {
+        if (stopped || !action || typeof action !== 'object') return { blocked: false };
+        const a = action as Record<string, unknown>;
+        const st = s.sdk?.getState?.();
+        if (!st?.player) return { blocked: false };
+        const now = tickNow(st);
+        const level = st.player.level ?? 0;
+
+        if (a.type === 'interactNpc' || a.type === 'spellOnNpc') {
+            const idx = a.npcIndex;
+            const npc = typeof idx === 'number' ? (st.nearbyNpcs ?? []).find((n: any) => n?.index === idx) : undefined;
+            if (npc) {
+                guard.noteAttacked(st, npc, now);
+                for (const ammoId of equippedAmmoIds(st)) {
+                    guard.noteFiredAmmo(st, npc, ammoId, now);
+                }
+            }
+            return { blocked: false };
+        }
+
+        if (a.type === 'dropItem' && typeof a.slot === 'number') {
+            const item = (st.inventory ?? []).find((i: any) => i?.slot === a.slot);
+            const px = st.player.worldX ?? st.player.x;
+            const pz = st.player.worldZ ?? st.player.z;
+            if (typeof px === 'number' && typeof pz === 'number') {
+                guard.recordSelfTile(px, pz, level, now, item?.id);
+            }
+            return { blocked: false };
+        }
+
+        if (a.type === 'useItemOnItem' && typeof a.sourceSlot === 'number' && typeof a.targetSlot === 'number') {
+            const inv: any[] = st.inventory ?? [];
+            const src = inv.find(i => i?.slot === a.sourceSlot);
+            const dst = inv.find(i => i?.slot === a.targetSlot);
+            if (src && dst && ((src.id === TINDERBOX && LOG_IDS.has(dst.id)) || (dst.id === TINDERBOX && LOG_IDS.has(src.id)))) {
+                const px = st.player.worldX ?? st.player.x;
+                const pz = st.player.worldZ ?? st.player.z;
+                if (typeof px === 'number' && typeof pz === 'number') {
+                    guard.recordSelfTile(px, pz, level, now, ASHES);
+                }
+            }
+            return { blocked: false };
+        }
+
+        if (a.type === 'pickupItem' || a.type === 'spellOnGroundItem') {
+            if (a.reason === 'death-recovery') return { blocked: false };
+            const itemId = typeof a.itemId === 'number' ? a.itemId : -1;
+            const x = typeof a.x === 'number' ? a.x : NaN;
+            const z = typeof a.z === 'number' ? a.z : NaN;
+            if (itemId < 0 || !Number.isFinite(x) || !Number.isFinite(z)) return { blocked: false };
+            guard.observe(st, now);
+            const matched = (st.groundItems ?? []).find((g: any) => g && g.id === itemId && g.x === x && g.z === z);
+            const allowUnreachable = a.type === 'spellOnGroundItem' || isAllowlistedGroundSpawn({ id: itemId, x, z }, level, opts.extraAllowlist);
+            const allowed = guard.canLoot(
+                st,
+                { id: itemId, x, z, reachable: matched?.reachable },
+                now,
+                { allowUnreachable, extraAllowlist: opts.extraAllowlist },
+            );
+            if (!allowed) {
+                log(`OWN_KILL_LOOT_BLOCKED ${JSON.stringify({ id: itemId, x, z, level, tick: now, type: a.type })}`);
+                return {
+                    blocked: true,
+                    reason: 'own_kill_loot_guard',
+                    message: `OwnKillLootGuard blocked non-own-kill ground item ${itemId} at ${x},${z},${level}`,
+                };
+            }
+        }
+        return { blocked: false };
+    };
+
+    const offTick = s.onTick(() => {
+        if (stopped) return;
+        const st = s.sdk?.getState?.();
+        if (st) guard.observe(st, tickNow(st));
+    });
+
+    const client = s.client as { executeBotAction?: (action: unknown) => unknown } | undefined;
+    const origExec = client?.executeBotAction;
+    const execWrapper = typeof origExec === 'function'
+        ? function (this: unknown, action: unknown) {
+            const check = inspectAction(action);
+            if (check.blocked) return { success: false, reason: check.reason, message: check.message };
+            return origExec.call(this, action);
+        }
+        : undefined;
+    if (client && execWrapper) client.executeBotAction = execWrapper;
+
+    const origDirect = typeof origExec !== 'function' && typeof s.direct === 'function' ? s.direct : undefined;
+    const directWrapper = origDirect
+        ? async function (this: unknown, action: Parameters<Session['direct']>[0]) {
+            const check = inspectAction(action);
+            if (check.blocked) return { success: false, reason: check.reason, message: check.message };
+            return origDirect.call(this, action);
+        }
+        : undefined;
+    if (directWrapper) (s as { direct: Session['direct'] }).direct = directWrapper as Session['direct'];
+
+    const stop = () => {
+        if (stopped) return;
+        stopped = true;
+        offTick();
+        if (client && execWrapper && client.executeBotAction === execWrapper) {
+            client.executeBotAction = origExec;
+        }
+        if (directWrapper && s.direct === directWrapper) {
+            (s as { direct: Session['direct'] }).direct = origDirect!;
+        }
+        if (sessionGuards.get(s) === guard) sessionGuards.delete(s);
+    };
+
+    void s.ended?.then(stop, stop);
+    return { guard, stop };
+}
