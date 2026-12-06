@@ -168,7 +168,9 @@ try {
     await q.step('cellar', () => q.opLoc(q.locAt(DOWN.x, DOWN.z) ?? DOWN, 1), inSewer, 10, 4);
     await q.step('elena gate', () => q.opLoc(q.locAt(GATE.x, GATE.z) ?? GATE, 1), () => (q.pos()?.worldX ?? 0) > GATE.x, 10, 4);
     await q.converse([], () => !q.dialogOpen(), 6);
-    await q.talk('elena', /^elena$/i, [], () => !q.dialogOpen() && q.sawText(/.+/), ELENA, 60);
+    // Elena's last page comes after the progress set (elena.rs2:8-9). Any text matched sooner: the seen pages keep
+    // Bravek's, so the step returned without a talk and Edmond never queued the completion (route run 47667446078).
+    await q.talk('elena', /^elena$/i, [], () => q.sawText(/go and see my father/i), ELENA, 60);
     q.milestone(28);
     // 13. Back: the gate, the stairs up, the manhole into the sewer, the mud pile to the garden, Edmond queues the
     // completion (edmond.rs2:37-40, manhole.rs2:1-22, mud_pile.rs2:1-5).
