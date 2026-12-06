@@ -339,8 +339,52 @@ export async function bankCombatLoot(s: CombatSession, drops: RegExp, extraIds: 
     if (s.sdk.getInventory().some(i => matches.test(i.name) || extraIds.includes(i.id))) throw Error('combat outputs not banked');
 }
 
+export function untilItemNames(raw: string): string[] {
+    return raw.split(',').map(s => s.trim()).filter(Boolean);
+}
+
 export function untilItemPattern(name: string): RegExp {
-    return new RegExp(`^${name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+    const names = untilItemNames(name);
+    const alts = names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    return new RegExp(`^(?:${alts.join('|')})$`, 'i');
+}
+
+function validateUntilDrops(raw: string | undefined, targetKey: string, drops: RegExp): void {
+    if (!raw) return;
+    for (const n of untilItemNames(raw)) {
+        if (!drops.test(n)) {
+            throw Error(`no combat progress: UNTIL_ITEM ${n} is no drop that target ${targetKey} picks up`);
+        }
+    }
+}
+
+function parseUntilTargets(raw: string | undefined): { names: string[]; ids: number[]; pattern: RegExp } | undefined {
+    if (!raw) return undefined;
+    const names = untilItemNames(raw);
+    if (!names.length) return undefined;
+    return {
+        names,
+        ids: names.map(n => objId(n.toLowerCase())),
+        pattern: untilItemPattern(raw),
+    };
+}
+
+function createUntilTracker(s: CombatSession, targets: { ids: number[] } | undefined) {
+    const depositedIds = new Set<number>();
+    const inPack = (id: number) => s.sdk.getInventory().some(i => i.id === id);
+    const inBank = (id: number) => (s.bankObservation?.()?.items ?? []).some((i: { id: number; count: number }) => i.id === id && i.count > 0);
+    return {
+        anyInPack: () => !!targets?.ids.some(inPack),
+        allSatisfied: () => !!targets?.ids.every(id => depositedIds.has(id) || inPack(id) || inBank(id)),
+        allHeldInBank: () => !!targets?.ids.every(id => depositedIds.has(id) || inBank(id)),
+        packIds: () => (targets ? targets.ids.filter(inPack) : []),
+        markDeposited: (ids: readonly number[]) => {
+            for (const id of ids) depositedIds.add(id);
+        },
+        markDepositedIfMissingFromPack: (ids: readonly number[]) => {
+            for (const id of ids) if (!inPack(id)) depositedIds.add(id);
+        },
+    };
 }
 
 // The Edgeville dungeon giants of a finite giant job. giant.rs2's body talisman is no rare-table drop, so it drops here too.
@@ -355,7 +399,9 @@ export function genericCombatNpcIds(target: string): ReadonlySet<number> {
     const baseId=target==='giant'?GIANT.npc:(target==='druid'||target==='edgeville_druid'||target==='yanille_druid')?npcId('chaos druid'):target==='unicorn'?npcId('unicorn'):target==='wizard'?npcId('wizard'):target==='ardougne_guard'?32:undefined;
     return target === 'taverley_black_knight'
         ? new Set([178, 179])
-        : new Set(
+        : target === 'dark_wizard'
+          ? new Set([172, 174])
+          : new Set(
               [
                   baseId
                       ?? (target === 'taverley_druid'
@@ -398,6 +444,7 @@ export function genericCombatNpc<T extends { id: number; distance: number; reach
             (a, b) =>
                 Number(owned(b)) - Number(owned(a))
                 || Number(woundedUnclaimed(b)) - Number(woundedUnclaimed(a))
+                || (target === 'dark_wizard' ? Number(b.id === 172) - Number(a.id === 172) : 0)
                 || a.distance - b.distance,
         )[0];
 }
@@ -2331,6 +2378,7 @@ export const CONFIGS: Record<
         // PLAIN_FOOD pieces that the run carries from the bank (combatFoodWanted).
         food?: number;
         prayer?: CombatPrayerFloor;
+        reconcileLoadout?: boolean;
     }
 > = {
     druid: {
@@ -2378,6 +2426,15 @@ export const CONFIGS: Record<
         // A Draynor bank trip costs about 100 ticks; the 6 tower wizards eat 13 lobsters in 107 kills at Attack,
         // Strength, Defence and Hitpoints 60. 20 food holds about 160 kills, beyond the 43-kill mean wait.
         food: 20,
+    },
+    // The 5 bearded (172; 2/128 fire & 2/128 water) and 2 young (174; 1/128) Dark Wizards at the Dark Wizards' Tower ground floor.
+    dark_wizard: {
+        npc: /^dark wizard$/i,
+        spot: { x: 2908, z: 3334 },
+        bankSpot: { x: 2946, z: 3368 },
+        drops: /(fire talisman|water talisman)/i,
+        food: 8,
+        reconcileLoadout: true,
     },
     // The 7 East Ardougne market guards (ardougne_guard, id 32; 22 HP, respawnrate 100) by the Ardougne south bank.
     // guard.rs2 drops a body talisman on 3 of 128 kills: a strict account's own body runes.
@@ -2758,9 +2815,10 @@ export async function runGenericCombatSession(
     const CAP = opts.cap;
     const maximum = opts.maximum;
     const env = opts.env ?? {};
-    const untilItem = opts.untilItemName ? untilItemPattern(opts.untilItemName) : undefined;
-    if (untilItem && !conf0Drops(TARGET_KEY).test(opts.untilItemName!)) {
-        return { ok: false, kills: 0, itemsLooted: 0, bankTrips: 0, walkTicks: 0, detail: `no combat progress: UNTIL_ITEM ${opts.untilItemName} is no drop that target ${TARGET_KEY} picks up` };
+    try {
+        validateUntilDrops(opts.untilItemName, TARGET_KEY, conf0Drops(TARGET_KEY));
+    } catch (e) {
+        return { ok: false, kills: 0, itemsLooted: 0, bankTrips: 0, walkTicks: 0, detail: combatFailDetail(e) };
     }
     const potionPolicy = combatPotionPolicy(env);
     if ((potionPolicy || maximum !== undefined) && CAP <= 200) throw Error('finite combat job reserves200ticks for owned bank return');
@@ -2774,10 +2832,15 @@ export async function runGenericCombatSession(
         ? { ...targetConf, spot: { x: 3117, z: 9850 }, bankSpot: { x: 3092, z: 3496 }, drops: DUNGEON_GIANT_DROPS }
         : targetConf;
     const conf = alch?.route ? { ...baseConf, spot: alch.route.site, bankSpot: alch.route.bank } : baseConf;
-    if (untilItem && !conf.drops.test(opts.untilItemName!)) {
-        return { ok: false, kills: 0, itemsLooted: 0, bankTrips: 0, walkTicks: 0, detail: `no combat progress: UNTIL_ITEM ${opts.untilItemName} is no drop that target ${TARGET_KEY} picks up` };
+    const wantLoadout = !effectiveTelegrab && (!!targetConf.reconcileLoadout || env.RECONCILE_LOADOUT === '1');
+    let untilTargets: ReturnType<typeof parseUntilTargets>;
+    try {
+        validateUntilDrops(opts.untilItemName, TARGET_KEY, conf.drops);
+        untilTargets = parseUntilTargets(opts.untilItemName);
+    } catch (e) {
+        return { ok: false, kills: 0, itemsLooted: 0, bankTrips: 0, walkTicks: 0, detail: combatFailDetail(e) };
     }
-    const untilId = untilItem ? objId(opts.untilItemName!.trim().toLowerCase()) : undefined;
+    const untilItem = untilTargets?.pattern;
     const allowWild = env.ALLOW_WILDERNESS === '1';
     if (!allowWild && !dungeonGiant && !isNonWildernessGatherGoal(conf.spot.x, conf.spot.z)) {
         throw Error(`Wilderness destination forbidden for ${TARGET_KEY}`);
@@ -2873,6 +2936,17 @@ export async function runGenericCombatSession(
             await bankCombatLoot(s, conf.drops, [...(alch ? [995] : []), ...(potions?.depositIds ?? []), ...globalDeposit]);
             // An earlier job's items (a runecrafter's essence) otherwise fill the pack: combatPackFull.
             if (bankPack) await depositPack(s as Session, combatKit);
+            if (wantLoadout) {
+                await reconcileCombatLoadout(s as Session, {
+                    style: 'melee',
+                    trainSkill: 'all-melee',
+                    bankOpen: true,
+                    leaveBankOpen: true,
+                    stop: travelStop,
+                    strict: false,
+                    label: `${TARGET_KEY} loadout`,
+                });
+            }
             const extras = await prepareGenericCombatBankExtras(s, targetConf);
             // A trip that leaves no food in the pack ends the run: the run does not fight with no food. The final bank
             // return of the potion cleanup takes no food, because the run ends there.
@@ -2895,6 +2969,21 @@ export async function runGenericCombatSession(
         // potion cleanup owns a bank return.
         const noFood0 = combatEntryNoFood(TARGET_KEY, hp(), maxHp(), combatFoodHeld(s.sdk.getInventory()), foodWant);
         if (noFood0) throw Error(noFood0);
+        let needInitLoadoutBank = false;
+        if (wantLoadout && !stopCheck() && !lifeDied()) {
+            const initGear = await reconcileCombatLoadout(s as Session, {
+                style: 'melee',
+                trainSkill: 'all-melee',
+                stop: travelStop,
+                strict: false,
+                bankItems: s.bankObservation?.()?.items,
+                label: `${TARGET_KEY} loadout`,
+            });
+            needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon;
+        }
+        if (needsBankPrep() || needInitLoadoutBank || (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) < foodWant && !stopCheck() && !lifeDied())) {
+            await bank();
+        }
         // A target that the account cannot survive at any food: refuse before the first walk.
         const unsafe0 = admissionGuard?.entry();
         if (unsafe0) throw Error(`${unsafe0} ticks=0`);
@@ -2912,26 +3001,22 @@ export async function runGenericCombatSession(
                 stopEnd,
             );
         }
-        if (needsBankPrep()) await bank();
-        else if (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) < foodWant && !stopCheck() && !lifeDied()) await bank();
-        const untilInPack = () => untilId !== undefined && s.sdk.getInventory().some(i => i.id === untilId);
-        const untilBanked = () => untilId !== undefined && (s.bankObservation?.()?.items ?? []).some((i: { id: number; count: number }) => i.id === untilId && i.count > 0);
-        let untilDeposited = false;
+        const until = createUntilTracker(s, untilTargets);
         const bankUntil = async () => {
-            const had = untilInPack();
-            if ((await bank()) && had) untilDeposited = true;
+            const heldIds = until.packIds();
+            if (await bank()) until.markDeposited(heldIds);
         };
         let stuckWalks = 0;
         const failedLootUntil = new Map<string, number>();
         const approachUntil = new Map<number, number>();
         try {
             while (!over() && !lifeDied() && (!cleanupScope || !stopCheck())) {
-            if (untilDeposited || untilInPack() || untilBanked()) break;
+            if (until.allSatisfied()) break;
             if (potions) await potions.poll();
             const invSpace = 28 - s.sdk.getInventory().length;
             if (invSpace <= 1) {
                 await bankUntil();
-                const full = capped || untilDeposited ? undefined : combatPackFull(s.sdk.getInventory());
+                const full = capped || until.allHeldInBank() ? undefined : combatPackFull(s.sdk.getInventory());
                 if (full) throw Error(full);
                 continue;
             }
@@ -2983,7 +3068,7 @@ export async function runGenericCombatSession(
                         await bankUntil();
                         break;
                     }
-                    if (untilInPack()) break;
+                    if (until.allSatisfied()) break;
                     continue;
                 } else if (candidate) {
                     const nowTick = s.tick();
@@ -3047,17 +3132,18 @@ export async function runGenericCombatSession(
             await prayerFlicker.stop().catch(() => undefined);
             swingTracker.dispose();
         }
-        if (untilInPack()) untilDeposited = true;
+        const preRecoveryIds = until.packIds();
         if (combatRecovery && (!targetConf.gatherOnly || potions || alch || s.sdk.getInventory().some(i => conf.drops.test(i.name)))) await combatRecovery();
+        until.markDepositedIfMissingFromPack(preRecoveryIds);
         const end = runEnd();
         if (end) {
             return { ok: false, kills, itemsLooted, bankTrips, walkTicks, detail: `ticks=${used()} ${counters()} maximum=${maximum ?? '-'} ${end}=true${stallWords()}` };
         }
         let untilHeld: boolean | undefined;
         if (untilItem) {
-            if (untilInPack()) await bankUntil();
-            if (untilInPack()) throw Error('UNTIL_ITEM bank return unconfirmed');
-            untilHeld = untilDeposited || untilBanked();
+            if (until.anyInPack()) await bankUntil();
+            if (until.anyInPack()) throw Error('UNTIL_ITEM bank return unconfirmed');
+            untilHeld = until.allHeldInBank();
         }
         const total = kills + itemsLooted;
         const perK = ((total * 1000) / Math.max(1, used())).toFixed(2);
@@ -3117,12 +3203,14 @@ export async function runMeleeGatherCli(
         await finish([], false, 'no combat progress: finite positive MAX_KILLS required');
         return;
     }
-    const untilItem = TARGET_KEY !== 'cow' && env.UNTIL_ITEM ? untilItemPattern(env.UNTIL_ITEM) : undefined;
-    if (untilItem && !conf0Drops(TARGET_KEY).test(env.UNTIL_ITEM!)) {
-        await finish([], false, `no combat progress: UNTIL_ITEM ${env.UNTIL_ITEM} is no drop that target ${TARGET_KEY} picks up`);
-        return;
+    if (TARGET_KEY !== 'cow' && env.UNTIL_ITEM) {
+        try {
+            validateUntilDrops(env.UNTIL_ITEM, TARGET_KEY, conf0Drops(TARGET_KEY));
+        } catch (e) {
+            await finish([], false, combatFailDetail(e));
+            return;
+        }
     }
-    const untilId = untilItem ? objId(env.UNTIL_ITEM!.trim().toLowerCase()) : undefined;
     const potionPolicy = combatPotionPolicy(env);
     if ((potionPolicy || maximum !== undefined) && CAP <= 200) throw Error('finite combat job reserves200ticks for owned bank return');
     const alch = combatAlchPolicy(env);
@@ -3137,10 +3225,18 @@ export async function runMeleeGatherCli(
         ? { ...targetConf, spot: { x: 3117, z: 9850 }, bankSpot: { x: 3092, z: 3496 }, drops: DUNGEON_GIANT_DROPS }
         : targetConf;
     const conf = alch?.route ? { ...baseConf, spot: alch.route.site, bankSpot: alch.route.bank } : baseConf;
-    if (untilItem && !conf.drops.test(env.UNTIL_ITEM!)) {
-        await finish([], false, `no combat progress: UNTIL_ITEM ${env.UNTIL_ITEM} is no drop that target ${TARGET_KEY} picks up`);
-        return;
+    const wantLoadout = TARGET_KEY !== 'cow' && !effectiveTelegrab && (!!targetConf.reconcileLoadout || env.RECONCILE_LOADOUT === '1');
+    let untilTargets: ReturnType<typeof parseUntilTargets>;
+    if (TARGET_KEY !== 'cow' && env.UNTIL_ITEM) {
+        try {
+            validateUntilDrops(env.UNTIL_ITEM, TARGET_KEY, conf.drops);
+            untilTargets = parseUntilTargets(env.UNTIL_ITEM);
+        } catch (e) {
+            await finish([], false, combatFailDetail(e));
+            return;
+        }
     }
+    const untilItem = untilTargets?.pattern;
     const allowWild = env.ALLOW_WILDERNESS === '1';
     if (!allowWild && TARGET_KEY !== 'cow' && !dungeonGiant && !isNonWildernessGatherGoal(conf.spot.x, conf.spot.z)) {
         throw Error(`Wilderness destination forbidden for ${TARGET_KEY}`);
@@ -3366,6 +3462,17 @@ export async function runMeleeGatherCli(
             await bankCombatLoot(s, conf.drops, [...(alch ? [995] : []), ...(potions?.depositIds ?? []), ...globalDeposit]);
             // An earlier job's items (a runecrafter's essence) otherwise fill the pack: combatPackFull.
             if (bankPack) await depositPack(s as Session, combatKit);
+            if (wantLoadout) {
+                await reconcileCombatLoadout(s as Session, {
+                    style: 'melee',
+                    trainSkill: 'all-melee',
+                    bankOpen: true,
+                    leaveBankOpen: true,
+                    stop: travelStop,
+                    strict: false,
+                    label: `${TARGET_KEY} loadout`,
+                });
+            }
             await prepareGenericCombatBankExtras(s, targetConf);
 
             // A trip that leaves no food in the pack ends the run: the run does not fight with no food. The final bank
@@ -3388,6 +3495,21 @@ export async function runMeleeGatherCli(
         // potion cleanup owns a bank return.
         const noFood0 = combatEntryNoFood(TARGET_KEY, hp(), maxHp(), combatFoodHeld(s.sdk.getInventory()), foodWant);
         if (noFood0) throw Error(noFood0);
+        let needInitLoadoutBank = false;
+        if (wantLoadout && !cowStop.stop() && !lifeDied()) {
+            const initGear = await reconcileCombatLoadout(s as Session, {
+                style: 'melee',
+                trainSkill: 'all-melee',
+                stop: travelStop,
+                strict: false,
+                bankItems: s.bankObservation?.()?.items,
+                label: `${TARGET_KEY} loadout`,
+            });
+            needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon;
+        }
+        console.log(`START combat gatherer ${botName} target=${TARGET_KEY} at=${pos()?.worldX},${pos()?.worldZ}`);
+        if (needsBankPrep() || needInitLoadoutBank) await bank();
+        else if (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) < foodWant && !cowStop.stop() && !lifeDied()) await bank();
         // A target that the account cannot survive at any food: refuse before the first walk.
         const unsafe0 = admissionGuard?.entry();
         if (unsafe0) throw Error(`${unsafe0} ticks=0`);
@@ -3406,15 +3528,10 @@ export async function runMeleeGatherCli(
             );
         }
 
-        console.log(`START combat gatherer ${botName} target=${TARGET_KEY} at=${pos()?.worldX},${pos()?.worldZ}`);
-        if (needsBankPrep()) await bank();
-        else if (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) < foodWant && !cowStop.stop() && !lifeDied()) await bank();
-        const untilInPack = () => untilId !== undefined && s.sdk.getInventory().some(i => i.id === untilId);
-        const untilBanked = () => untilId !== undefined && (s.bankObservation?.()?.items ?? []).some((i: { id: number; count: number }) => i.id === untilId && i.count > 0);
-        let untilDeposited = false;
+        const until = createUntilTracker(s, untilTargets);
         const bankUntil = async () => {
-            const had = untilInPack();
-            if ((await bank()) && had) untilDeposited = true;
+            const heldIds = until.packIds();
+            if (await bank()) until.markDeposited(heldIds);
         };
 
         let stuckWalks = 0;
@@ -3422,12 +3539,12 @@ export async function runMeleeGatherCli(
         const approachUntil = new Map<number, number>();
         try {
             while (!over() && !lifeDied() && (!cleanupScope || !cowStop.stop())) {
-            if (untilDeposited || untilInPack() || untilBanked()) break;
+            if (until.allSatisfied()) break;
             if (potions) await potions.poll();
             const invSpace = 28 - s.sdk.getInventory().length;
             if (invSpace <= 1) {
                 await bankUntil();
-                const full = capped || untilDeposited ? undefined : combatPackFull(s.sdk.getInventory());
+                const full = capped || until.allHeldInBank() ? undefined : combatPackFull(s.sdk.getInventory());
                 if (full) throw Error(full);
                 continue;
             }
@@ -3479,7 +3596,7 @@ export async function runMeleeGatherCli(
                         await bankUntil();
                         break;
                     }
-                    if (untilInPack()) break;
+                    if (until.allSatisfied()) break;
                     continue;
                 } else if (candidate) {
                     const nowTick = s.tick();
@@ -3544,8 +3661,9 @@ export async function runMeleeGatherCli(
             await prayerFlicker.stop().catch(() => undefined);
             swingTracker.dispose();
         }
-        if (untilInPack()) untilDeposited = true;
+        const preRecoveryIds = until.packIds();
         if (combatRecovery && (!targetConf.gatherOnly || potions || alch || s.sdk.getInventory().some(i => conf.drops.test(i.name)))) await combatRecovery();
+        until.markDepositedIfMissingFromPack(preRecoveryIds);
         if (potions) {
             console.log('COMBAT_POTIONS_RESULT ' + JSON.stringify({ doses: potions.doses, delta: potions.delta, receipts: potions.receipts, blocked: potions.blocked, resumes: potions.resumes }));
         }
@@ -3574,9 +3692,9 @@ export async function runMeleeGatherCli(
         }
         let untilHeld: boolean | undefined;
         if (untilItem) {
-            if (untilInPack()) await bankUntil();
-            if (untilInPack()) throw Error('UNTIL_ITEM bank return unconfirmed');
-            untilHeld = untilDeposited || untilBanked();
+            if (until.anyInPack()) await bankUntil();
+            if (until.anyInPack()) throw Error('UNTIL_ITEM bank return unconfirmed');
+            untilHeld = until.allHeldInBank();
         }
         const total = kills + itemsLooted;
         const perK = ((total * 1000) / Math.max(1, used())).toFixed(2);

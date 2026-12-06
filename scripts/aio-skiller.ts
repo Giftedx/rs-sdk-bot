@@ -265,6 +265,7 @@ export const SKILLER_ROUTES: readonly SkillerRouteSpec[] = [
  {skill:'herblore',method:'specialist',script:'scripts/herblore-specialist.ts',description:'Fresh-clock 1-to-99 Herblore via Games necklace Druidic Ritual and Edgeville 10-potion bank cycles'},
  // Runecraft
  {skill:'runecraft',method:'bank-craft',script:'scripts/aio-skiller.ts',defaultArgs:['runecraft','bank-craft'],description:'Craft banked essence at best unlocked altar (air/mind/water/earth/fire/body/cosmic)'},
+ {skill:'runecraft',method:'fire-yanille',script:'scripts/aio-skiller.ts',defaultArgs:['runecraft','fire-yanille'],description:'Strict self-mined Distentor/Aubury essence to Air (1..14) and Fire Altar Runecraft'},
  {skill:'runecraft',method:'nature',script:'scripts/aio-skiller.ts',defaultArgs:['runecraft','nature'],description:'Shilo Village Nature altar runecrafting trips'},
  {skill:'runecraft',method:'supply',script:'scripts/aio-skiller.ts',defaultArgs:['runecraft','supply'],description:'Full fresh-account Rune Mysteries + essence + air runecraft chain'},
  {skill:'runecraft',method:'air',script:'scripts/aio-skiller.ts',defaultArgs:['runecraft','air'],description:'Direct Air altar runecrafting'},
@@ -281,6 +282,7 @@ export const SKILLER_ROUTES: readonly SkillerRouteSpec[] = [
  {skill:'magic',method:'earth-production',script:'scripts/aio-skiller.ts',defaultArgs:['artisan','magic','earth-production'],description:'Earth rune production for magic/superheat'},
  {skill:'magic',method:'alch-train',script:'scripts/aio-skiller.ts',defaultArgs:['artisan','magic','alch-train'],description:'Alchemy on a cheap stackable item at the Ardougne north bank: Low Alchemy to Magic 55, then High Alchemy to the target level'},
  {skill:'magic',method:'splash',script:'scripts/aio-skiller.ts',defaultArgs:['combat','magic-splash'],description:'Curse casts over the fence of the Ardougne cow field to the target Magic level'},
+ {skill:'magic',method:'own-curse',script:'scripts/aio-skiller.ts',defaultArgs:['combat','magic-own-curse'],description:'Strict self-mined essence, Water/Body runecrafting, -65 splash armor, and Ardougne cow-fence Curse splash'},
  {skill:'magic',method:'splash-coop',script:'scripts/aio-skiller.ts',defaultArgs:['combat','magic-splash-coop'],defaultEnv:{SPLASH_SITE:'coop'},description:'The record route opening: Wind Strike and Confuse from the starter pack at the Lumbridge coop, no bank'},
  {skill:'magic',method:'specialist',script:'scripts/magic-specialist.ts',description:'Fresh-clock 1-to-99 Magic via enchant ladder, Mage Arena, and 5-per-tick Charge'},
  // Prayer
@@ -760,6 +762,7 @@ const LEGACY_GATHER_METHOD_ALIASES: Readonly<Record<string, Readonly<Record<stri
 const RUNECRAFT_DIRECT_METHODS: Readonly<Record<string, RunecraftMode>> = {
  'bank-craft': 'bank-craft',
  'rune-bank-craft': 'bank-craft',
+ 'fire-yanille': 'fire-yanille',
  nature: 'nature',
  'microbot-rune-trip': 'nature',
  supply: 'supply',

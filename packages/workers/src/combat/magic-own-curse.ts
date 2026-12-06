@@ -1,0 +1,535 @@
+// Strict own-rune Curse training: gather essence -> Air (<5) -> Water / Body Runecraft -> -65 splash armor -> Ardougne Curse splash.
+import { accountOf as defaultAccountOf, finish, getWorld as defaultGetWorld, openBot, sessionDied } from '../../../core/src/bot';
+import { depositObserved } from '../../../core/src/deposit';
+import type { Session } from '../../../core/src/inprocess';
+import { waitUntil } from '../../../core/src/ticks';
+import { knownBanks } from '../../../core/src/trip';
+import { goTo } from '../../../core/src/walk';
+import type { Tile } from '../../../core/src/world';
+import { runBlackDhideSetsSession } from '../bank-artisan/crafting-production';
+import { runSmeltBatch, runSmithBatch } from '../bank-artisan/smithing';
+import { ESSENCE_SITES, type EssenceSite, runEssenceGatherer } from '../gather/mining';
+import { MINING_PICKAXES_DESC } from '../gather/tools';
+import { NORTH_BANK } from '../logistics/trade-helpers';
+import { DRAYNOR_BANK, ESSENCE, nearestBankForAltar } from '../runecraft/altars';
+import { RUNE_BANK_XP_RATE, runRuneBankCraft } from '../runecraft/bank-craft';
+import { isStopFilePresent } from '../stop';
+import { AIR, BODY, COINS, EARTH, MIND, SPLASH_SITES, WATER, runSplash, splashPlan } from './magic';
+import { equipBatchFastOrBot, withdrawFastOrBot } from './tick-combat';
+import type { CombatSession } from './types';
+import { levelForXp, xpForLevel } from './xp';
+
+export const SPLASH_STAFF_IDS = [1385, 1399, 1407] as const;
+export const IRON_BAR_ID = 2351;
+export const IRON_ORE_ID = 440;
+export const BLUE_DHIDE_ID = 1751;
+export const BLUE_VAMBRACES_ID = 2487;
+
+// -65 magic attack threshold: Staff of earth (1385, +10), Iron helm/body/legs/kite (-21/-30/-6/-8 = -65),
+// and Blue d'hide vambraces (-10) = -65 net magic attack bonus.
+export const SPLASH_IRON_ARMOR = [
+    { id: 1153, name: 'Iron full helm', smithLevel: 22, bars: 2 },
+    { id: 1191, name: 'Iron kiteshield', smithLevel: 26, bars: 3 },
+    { id: 1067, name: 'Iron platelegs', smithLevel: 31, bars: 3 },
+    { id: 1115, name: 'Iron platebody', smithLevel: 33, bars: 5 },
+] as const;
+
+export const SPLASH_ARMOR_IDS = [
+    ...SPLASH_IRON_ARMOR.map(a => a.id),
+    BLUE_VAMBRACES_ID,
+] as const;
+
+export type OwnRuneCursePhase = {
+    altar: 'air' | 'mind' | 'water' | 'body';
+    essence: number;
+    targetLevel?: number;
+};
+
+export interface OwnRuneCursePlan {
+    casts: number;
+    bodyNeeded: number;
+    waterNeeded: number;
+    mindNeeded: number;
+    airNeeded: number;
+    bodyShort: number;
+    waterShort: number;
+    mindShort: number;
+    airShort: number;
+    phases: OwnRuneCursePhase[];
+    totalEssenceNeeded: number;
+    mineNeeded: number;
+    site: EssenceSite;
+}
+
+export function planOwnRuneCurseEssence(opts: {
+    magicXp: number;
+    targetLevel: number;
+    rcXp: number;
+    ownedBody: number;
+    ownedWater: number;
+    ownedMind?: number;
+    ownedAir?: number;
+    ownedEssence: number;
+    magicLevel?: number;
+    xpRate?: number;
+    siteOverride?: EssenceSite;
+}): OwnRuneCursePlan {
+    const rate = opts.xpRate ?? RUNE_BANK_XP_RATE;
+    const targetLevel = Math.min(99, Math.max(2, opts.targetLevel));
+    const magicLevel = opts.magicLevel ?? levelForXp(opts.magicXp);
+    const sp = splashPlan(opts.magicXp, targetLevel, new Set([EARTH]));
+    const bodyNeeded = sp.runes[BODY] ?? 0;
+    const waterNeeded = sp.runes[WATER] ?? 0;
+    const mindNeeded = sp.runes[MIND] ?? 0;
+    const airNeeded = sp.runes[AIR] ?? 0;
+
+    const bodyShort = Math.max(0, bodyNeeded - Math.max(0, opts.ownedBody));
+    const waterShort = Math.max(0, waterNeeded - Math.max(0, opts.ownedWater));
+    const mindShort = Math.max(0, mindNeeded - Math.max(0, opts.ownedMind ?? 0));
+    const airShort = Math.max(0, airNeeded - Math.max(0, opts.ownedAir ?? 0));
+
+    let curRcXp = opts.rcXp;
+    const phases: OwnRuneCursePhase[] = [];
+
+    const airMult = () => Math.floor(levelForXp(curRcXp) / 11) + 1;
+    const airForRunes = airShort > 0 ? Math.ceil(airShort / airMult()) : 0;
+    const airForRc5 = (waterShort > 0 || bodyShort > 0) && curRcXp < xpForLevel(5)
+        ? Math.ceil((xpForLevel(5) - curRcXp) / (5 * rate))
+        : 0;
+    const airEss = Math.max(airForRunes, airForRc5);
+    if (airEss > 0) {
+        phases.push({ altar: 'air', essence: airEss, ...(curRcXp < xpForLevel(5) && airEss === airForRc5 ? { targetLevel: 5 } : {}) });
+        curRcXp += airEss * 5 * rate;
+    }
+
+    if (mindShort > 0) {
+        const mindMult = Math.floor(levelForXp(curRcXp) / 14) + 1;
+        const mindEss = Math.ceil(mindShort / mindMult);
+        phases.push({ altar: 'mind', essence: mindEss });
+        curRcXp += mindEss * 5.5 * rate;
+    }
+
+    const addCraftedRunes = (altar: 'water' | 'body', runesNeeded: number, stopAtRcLevel?: number): number => {
+        let rem = runesNeeded;
+        let usedEss = 0;
+        const xpEach = (altar === 'water' ? 6 : 7.5) * rate;
+        const step = altar === 'water' ? 19 : 46;
+        while (rem > 0 && (!stopAtRcLevel || levelForXp(curRcXp) < stopAtRcLevel)) {
+            const lvl = levelForXp(curRcXp);
+            const mult = Math.floor(lvl / step) + 1;
+            const nextMultLvl = (Math.floor(lvl / step) + 1) * step;
+            const capLvl = stopAtRcLevel && nextMultLvl > stopAtRcLevel ? stopAtRcLevel : nextMultLvl;
+            const essToCap = capLvl <= 99 ? Math.max(1, Math.ceil((xpForLevel(capLvl) - curRcXp) / xpEach)) : Infinity;
+            const essForRunes = Math.ceil(rem / mult);
+            const ess = Math.max(1, Math.min(essForRunes, essToCap));
+            usedEss += ess;
+            curRcXp += ess * xpEach;
+            rem -= ess * mult;
+        }
+        if (usedEss > 0) phases.push({ altar, essence: usedEss });
+        return Math.max(0, rem);
+    };
+
+    // Stage Water until RC 46 first so Body gets 2x at 46+, which pushes RC past 57 (4x Water) for any remainder.
+    let waterRem = waterShort;
+    if (waterRem > 0 && bodyShort > 0 && levelForXp(curRcXp) < 46) {
+        waterRem = addCraftedRunes('water', waterRem, 46);
+    }
+    if (bodyShort > 0) {
+        addCraftedRunes('body', bodyShort);
+    }
+    if (waterRem > 0) {
+        addCraftedRunes('water', waterRem);
+    }
+
+    const totalEssenceNeeded = phases.reduce((n, p) => n + p.essence, 0);
+    const mineNeeded = Math.max(0, totalEssenceNeeded - Math.max(0, opts.ownedEssence));
+    const site: EssenceSite = opts.siteOverride ?? (magicLevel >= ESSENCE_SITES.distentor.minMagic ? 'distentor' : 'aubury');
+
+    return {
+        casts: sp.casts,
+        bodyNeeded,
+        waterNeeded,
+        mindNeeded,
+        airNeeded,
+        bodyShort,
+        waterShort,
+        mindShort,
+        airShort,
+        phases,
+        totalEssenceNeeded,
+        mineNeeded,
+        site,
+    };
+}
+
+export interface OwnRuneCurseDeps {
+    gatherEssence?: typeof runEssenceGatherer;
+    craftBank?: (
+        s: Session,
+        target?: number,
+        options?: Parameters<typeof runRuneBankCraft>[2],
+    ) => Promise<{ ok: boolean; level: number; consumed: number; crafted: number; trips: number; xp?: number | null; failure?: string }>;
+    splash?: typeof runSplash;
+    smeltBatch?: typeof runSmeltBatch;
+    smithBatch?: typeof runSmithBatch;
+    craftDhide?: typeof runBlackDhideSetsSession;
+    travel?: (s: Session, to: Tile) => Promise<{ ok: boolean; detail?: string }>;
+    getWorld?: typeof defaultGetWorld;
+    accountOf?: typeof defaultAccountOf;
+}
+
+export interface OwnRuneCurseOptions {
+    target?: number;
+    cap?: number;
+    site?: EssenceSite;
+    xpRate?: number;
+    stop?: () => boolean;
+    deps?: OwnRuneCurseDeps;
+}
+
+function cheb(a: { worldX: number; worldZ: number; level: number }, b: { x: number; z: number; level?: number }): number {
+    if (a.level !== (b.level ?? 0)) return Infinity;
+    return Math.max(Math.abs(a.worldX - b.x), Math.abs(a.worldZ - b.z));
+}
+
+function nearestKnownBank(p: { worldX: number; worldZ: number; level: number } | null | undefined): Tile | undefined {
+    if (!p || p.level !== 0) return undefined;
+    let best: Tile | undefined;
+    let bestDist = Infinity;
+    for (const b of knownBanks()) {
+        if (b.level !== 0) continue;
+        const d = Math.max(Math.abs(p.worldX - b.x), Math.abs(p.worldZ - b.z));
+        if (d < bestDist) {
+            bestDist = d;
+            best = { x: b.x, z: b.z, level: 0 };
+        }
+    }
+    return best;
+}
+
+export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOptions = {}) {
+    const targetLevel = Math.min(99, Math.max(2, options.target ?? 66));
+    const cap = options.cap ?? 60000;
+    if (!Number.isSafeInteger(cap) || cap < 1) throw Error('invalid magic-own-curse tick cap');
+
+    const deps = options.deps ?? {};
+    const gather = deps.gatherEssence ?? runEssenceGatherer;
+    const craft = deps.craftBank ?? runRuneBankCraft;
+    const doSplash = deps.splash ?? runSplash;
+    const doSmelt = deps.smeltBatch ?? runSmeltBatch;
+    const doSmith = deps.smithBatch ?? runSmithBatch;
+    const doDhide = deps.craftDhide ?? runBlackDhideSetsSession;
+    const getWorldFn = deps.getWorld ?? defaultGetWorld;
+    const accountOfFn = deps.accountOf ?? defaultAccountOf;
+    const travel = deps.travel ?? (async (sess: CombatSession, to: Tile) => goTo(sess as Session, await getWorldFn(), to, accountOfFn(sess)));
+
+    const start = s.tick();
+    const initialLife = s.sdk.getState()?.player;
+    let ended = false;
+    void s.ended.then(() => { ended = true; });
+    const stopReason = () => sessionDied(initialLife, s.sdk.getState()?.player)
+        ? 'died'
+        : ended
+            ? 'session-ended'
+            : options.stop?.()
+                ? 'operator'
+                : isStopFilePresent(s.name)
+                    ? 'stop-file'
+                    : s.tick() - start >= cap
+                        ? 'tick-cap'
+                        : undefined;
+    const stop = () => stopReason() !== undefined;
+    const check = (stage: string) => {
+        const why = stopReason();
+        if (why) throw Error(`magic-own-curse stopped at ${stage}: ${why}`);
+    };
+    const remainingCap = () => Math.max(1, cap - (s.tick() - start));
+
+    const pos = () => s.sdk.getState()?.player;
+    const inv = () => s.sdk.getInventory();
+    const eq = () => s.sdk.getEquipment?.() ?? s.sdk.getState()?.equipment ?? [];
+    const magicLevel = () => s.sdk.getSkill('Magic')?.baseLevel ?? 1;
+    const magicXp = () => s.sdk.getSkillXp('Magic') ?? 0;
+    const rcLevel = () => s.sdk.getSkill('Runecraft')?.baseLevel ?? 1;
+    const rcXp = () => s.sdk.getSkillXp('Runecraft') ?? 0;
+    const smithLevel = () => s.sdk.getSkill('Smithing')?.baseLevel ?? 1;
+    const craftLevel = () => s.sdk.getSkill('Crafting')?.baseLevel ?? 1;
+    const invCount = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const eqCount = (id: number) => eq().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    let lastKnownBankItems: readonly { id: number; count: number }[] = s.bankObservation?.()?.items ?? [];
+    const bankItemsNow = () => {
+        const cur = s.bankObservation?.()?.items;
+        if (cur) lastKnownBankItems = cur;
+        return cur ?? lastKnownBankItems;
+    };
+    const bankCount = (id: number) => bankItemsNow().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const totalOwned = (id: number) => invCount(id) + eqCount(id) + bankCount(id);
+
+    const openBankChecked = async (stage: string) => {
+        check(stage);
+        const gen = s.bankObservation?.()?.generation ?? 0;
+        const r = await s.bot.openBank();
+        if (!r.success || !(await waitUntil(s, () => stop() || (!!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen), { timeoutTicks: 15 }))) {
+            throw Error(`bank observation unavailable at ${stage}`);
+        }
+        bankItemsNow();
+        check(stage);
+    };
+
+    const depositAll = async (stage: string) => {
+        if (!inv().length) return;
+        await openBankChecked(stage);
+        for (const item of [...inv()]) {
+            if (!inv().some(i => i.id === item.id)) continue;
+            await depositObserved(s as Session, item);
+            check(stage);
+        }
+    };
+
+    const unequipAll = async (stage: string) => {
+        for (const item of [...eq()]) {
+            if (!item?.id) continue;
+            await s.bot.unequipItem(item).catch(() => undefined);
+            check(stage);
+        }
+    };
+
+    if (magicLevel() >= targetLevel) {
+        return {
+            ok: true,
+            level: magicLevel(),
+            gained: 0,
+            xp: 0,
+            mined: 0,
+            casts: 0,
+            ticks: 0,
+            stop: 'already-at-target',
+        };
+    }
+
+    const startXp = magicXp();
+    const startLvl = magicLevel();
+    let totalMined = 0;
+    let totalCasts = 0;
+
+    if (!s.bankObservation?.()) {
+        const near = nearestKnownBank(pos());
+        const targetBank = near && pos() && cheb(pos()!, near) <= 30 ? near : ESSENCE_SITES[magicLevel() >= 66 ? 'distentor' : 'aubury'].bank;
+        if (pos() && cheb(pos()!, targetBank) > 12) {
+            const tr = await travel(s, { x: targetBank.x, z: targetBank.z, level: 0 });
+            if (!tr.ok) throw Error(`route refusal initial bank: ${tr.detail ?? 'walk failed'}`);
+        }
+        await openBankChecked('initial-observe');
+        await s.bot.closeBank();
+    }
+
+    for (let round = 0; round < 3 && magicLevel() < targetLevel && !stop(); round++) {
+        const plan = planOwnRuneCurseEssence({
+            magicXp: magicXp(),
+            targetLevel,
+            rcXp: rcXp(),
+            ownedBody: totalOwned(BODY),
+            ownedWater: totalOwned(WATER),
+            ownedMind: totalOwned(MIND),
+            ownedAir: totalOwned(AIR),
+            ownedEssence: invCount(ESSENCE) + bankCount(ESSENCE),
+            magicLevel: magicLevel(),
+            xpRate: options.xpRate,
+            siteOverride: options.site,
+        });
+        console.log('OWN_CURSE_PLAN ' + JSON.stringify({ round, magicLevel: magicLevel(), rcLevel: rcLevel(), ...plan }));
+
+        if (plan.mineNeeded > 0) {
+            const weapon = eq().find(e => e.slot === 3);
+            if (weapon && !(MINING_PICKAXES_DESC as readonly number[]).includes(weapon.id)) {
+                await s.bot.unequipItem(weapon).catch(() => undefined);
+            }
+            if (inv().length > 0) {
+                const near = nearestKnownBank(pos());
+                if (near && pos() && cheb(pos()!, near) > 12) {
+                    const tr = await travel(s, near);
+                    if (!tr.ok) throw Error(`route refusal pre-mine bank: ${tr.detail ?? 'walk failed'}`);
+                }
+                await depositAll('pre-mine-deposit');
+                await s.bot.closeBank();
+            }
+            const essSiteBank = ESSENCE_SITES[plan.site].bank;
+            const essBank: Tile = { x: essSiteBank.x, z: essSiteBank.z, level: 0 };
+            if (pos() && cheb(pos()!, essBank) > 20) {
+                const tr = await travel(s, essBank);
+                if (!tr.ok) throw Error(`route refusal essence bank (${plan.site}): ${tr.detail ?? 'walk failed'}`);
+            }
+
+            let essBanked = 0;
+            let failStreak = 0;
+            while (essBanked < plan.mineNeeded && !stop()) {
+                const rem = plan.mineNeeded - essBanked;
+                const fullTrips = Math.floor(rem / 28);
+                const maxTrips = Math.max(1, fullTrips);
+                const bankAt = fullTrips > 0 ? 28 : rem;
+                const res = await gather(s as Session, {
+                    cap: Math.min(remainingCap(), maxTrips * 400 + 1000),
+                    bankAt,
+                    maxTrips,
+                    allowShopUpgrade: false,
+                    site: plan.site,
+                    stop,
+                });
+                totalMined += res.totalMined;
+                essBanked += res.totalBanked;
+                if (res.ok && res.totalBanked > 0) {
+                    failStreak = 0;
+                    continue;
+                }
+                failStreak++;
+                if (failStreak >= 5 || !res.failure || /Quest required|Magic \d+ required|no eligible owned native pickaxe/i.test(res.failure)) {
+                    throw Error(res.failure || `own-curse essence gather failed (${failStreak}x)`);
+                }
+            }
+
+            if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
+            await unequipAll('post-mine-unequip');
+            if (inv().length > 0) {
+                if (pos() && cheb(pos()!, essBank) > 12) {
+                    const tr = await travel(s, essBank);
+                    if (!tr.ok) throw Error(`route refusal post-mine bank: ${tr.detail ?? 'walk failed'}`);
+                }
+                await depositAll('post-mine-deposit');
+                await s.bot.closeBank();
+            }
+        }
+
+        for (const phase of plan.phases) {
+            if (stop()) break;
+            if (phase.altar === 'air' && phase.targetLevel && rcLevel() >= phase.targetLevel) continue;
+            const bankTile = phase.altar === 'air' ? DRAYNOR_BANK : nearestBankForAltar(phase.altar);
+            if (pos() && cheb(pos()!, bankTile) > 80) {
+                const tr = await travel(s, bankTile);
+                if (!tr.ok) throw Error(`route refusal ${phase.altar} bank: ${tr.detail ?? 'walk failed'}`);
+            }
+            const craftRes = await craft(s as Session, phase.targetLevel ?? 99, {
+                altar: phase.altar,
+                ...(phase.targetLevel ? {} : { essenceTarget: phase.essence }),
+                cap: remainingCap(),
+                stop,
+                deps: { getWorld: getWorldFn, accountOf: accountOfFn },
+            });
+            if (!craftRes.ok && (!phase.targetLevel || rcLevel() < phase.targetLevel)) {
+                throw Error('failure' in craftRes && craftRes.failure ? String(craftRes.failure) : `own-curse ${phase.altar} craft failed`);
+            }
+        }
+
+        // Prepare -65 splash armor when materials/levels exist (before walking to Ardougne cow fence).
+        const missingIron = SPLASH_IRON_ARMOR.filter(p => totalOwned(p.id) < 1 && smithLevel() >= p.smithLevel);
+        const needBars = missingIron.reduce((n, p) => n + p.bars, 0);
+        if (needBars > totalOwned(IRON_BAR_ID) && smithLevel() >= 15 && totalOwned(IRON_ORE_ID) > 0 && !stop()) {
+            for (let attempt = 0; attempt < 4 && totalOwned(IRON_BAR_ID) < needBars && totalOwned(IRON_ORE_ID) > 0 && !stop(); attempt++) {
+                const oreNow = totalOwned(IRON_ORE_ID);
+                const maxMake = Math.min(oreNow, Math.max(1, Math.ceil((needBars - totalOwned(IRON_BAR_ID)) * 2.2)));
+                await doSmelt(s as Session, {
+                    bar: 'iron',
+                    cap: remainingCap(),
+                    maximum: maxMake,
+                    reserve: 0,
+                    mode: 'best-effort',
+                    nearest: true,
+                    stop,
+                }).catch(() => undefined);
+            }
+        }
+        for (const piece of missingIron) {
+            if (stop()) break;
+            if (totalOwned(IRON_BAR_ID) < piece.bars) break;
+            await doSmith(s as Session, {
+                product: piece.id,
+                cap: remainingCap(),
+                maximum: 1,
+                reserve: 0,
+                stop,
+            }).catch(() => undefined);
+        }
+        if (totalOwned(BLUE_VAMBRACES_ID) < 1 && craftLevel() >= 66 && totalOwned(BLUE_DHIDE_ID) >= 1 && totalOwned(COINS) >= 20 && !stop()) {
+            await doDhide(s as Session, ['TIER=blue', 'PIECE=vambraces', 'SETS=1'], {}, undefined, stop).catch(() => undefined);
+        }
+
+        // Equip owned splash armor at the nearest bank (runSplash handles Staff of earth + withdrawing runes at Ardougne North Bank).
+        const armorToWithdraw = SPLASH_ARMOR_IDS.filter(id => eqCount(id) < 1 && invCount(id) < 1 && bankCount(id) > 0);
+        if (armorToWithdraw.length > 0 && !stop()) {
+            const near = nearestKnownBank(pos()) ?? { x: NORTH_BANK.x, z: NORTH_BANK.z, level: 0 };
+            if (pos() && cheb(pos()!, near) > 12) {
+                const tr = await travel(s, near);
+                if (!tr.ok) throw Error(`route refusal splash armor bank: ${tr.detail ?? 'walk failed'}`);
+            }
+            await openBankChecked('splash-armor-withdraw');
+            await withdrawFastOrBot(s, armorToWithdraw.map(id => ({ id, amount: 1 })), { timeoutTicks: 8 });
+            bankItemsNow();
+            await s.bot.closeBank();
+        }
+        const armorToEquip = SPLASH_ARMOR_IDS.filter(id => eqCount(id) < 1 && invCount(id) > 0);
+        if (armorToEquip.length > 0 && !stop()) {
+            await equipBatchFastOrBot(s, armorToEquip, { timeoutTicks: 10, stop });
+        }
+
+        const staffOwned = SPLASH_STAFF_IDS.some(id => totalOwned(id) > 0);
+        const splashRes = await doSplash(s, {
+            target: targetLevel,
+            cap: remainingCap(),
+            stop,
+            site: SPLASH_SITES.ardougne!,
+            allowZaffShop: !staffOwned,
+        });
+        totalCasts += splashRes.casts;
+        if (magicLevel() >= targetLevel) break;
+        if (!splashRes.ok && splashRes.stop !== 'supplies') {
+            throw Error(`own-curse splash stopped: ${splashRes.stop || 'incomplete'}`);
+        }
+    }
+
+    const finalLevel = magicLevel();
+    const ok = finalLevel >= targetLevel && !stop();
+    const out = {
+        ok,
+        level: finalLevel,
+        gained: finalLevel - startLvl,
+        xp: magicXp() - startXp,
+        mined: totalMined,
+        casts: totalCasts,
+        ticks: s.tick() - start,
+        stop: stopReason() ?? (ok ? '' : 'incomplete'),
+    };
+    console.log('OWN_CURSE_RESULT ' + JSON.stringify(out));
+    return out;
+}
+
+export async function runOwnRuneCurseCli(
+    args: readonly string[],
+    env: Record<string, string | undefined>,
+) {
+    let s: CombatSession | undefined;
+    let stopped = false;
+    try {
+        const [account, targetArg, capArg] = args;
+        const target = Number(targetArg ?? env.TARGET_LEVEL ?? 66);
+        const cap = Number(capArg ?? env.CAP ?? 60000);
+        if (!account || !Number.isSafeInteger(target) || target < 2 || target > 99) {
+            throw Error('usage: magic-own-curse <account> <TARGET_LEVEL> [CAP ticks]');
+        }
+        s = await openBot(account, {
+            onStop: async () => { stopped = true; },
+        });
+        const r = await runOwnRuneCurse(s, {
+            target,
+            cap,
+            xpRate: env.XP_RATE !== undefined ? Number(env.XP_RATE) : undefined,
+            stop: () => stopped || isStopFilePresent(account),
+        });
+        await finish(
+            [s],
+            r.ok,
+            `mode=magic-own-curse level=${r.level} gained=${r.gained} xp=${r.xp} mined=${r.mined} casts=${r.casts} ticks=${r.ticks}${r.stop ? ` stop=${r.stop}` : ''}`,
+        );
+    } catch (e) {
+        await finish(s ? [s] : [], false, String(e));
+    }
+}

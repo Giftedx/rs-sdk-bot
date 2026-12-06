@@ -4,6 +4,7 @@ import type { Session } from '../../../core/src/inprocess';
 
 export const RUNECRAFT_MODES = [
     'bank-craft',
+    'fire-yanille',
     'nature',
     'supply',
     'air',
