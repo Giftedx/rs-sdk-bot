@@ -27,10 +27,12 @@ const ITEM = {
     talisman: 4023, greegree: 4031, backpackMonkey: 4033, sigil: 4035, goldBar: 2357, wool: 1759, bones: 3183,
     banana: 1963, prayerPot: [2434, 139, 141, 143], food: 385,
 };
-// The meals the eaters take: sharks, then the gnome battas (10-11 HP) and crunchies (7-8 HP) that the Gnome Waiter sells
-// in the Grand Tree (consume_normal.dbrow heal_7, heal_8, heal_10, heal_11; gnome.inv [giannerestaurant]).
+// The meals the eaters take: sharks, then the gnome food that the Gnome Waiter sells in the Grand Tree, most HP a slot
+// first: chocolate bomb and tangled toad's legs (15 HP), worm hole and veg ball (12 HP), battas (10-11 HP), crunchies
+// (7-8 HP) (consume_normal.dbrow; gnome.inv [giannerestaurant]).
+const BOMBS = [2229, 2231], BOWLS = [2233, 2235];
 const BATTAS = [2219, 2221, 2223, 2225, 2227], CRUNCHIES = [2237, 2239, 2241, 2243];
-const MEALS = [ITEM.food, ...BATTAS, ...CRUNCHIES];
+const MEALS = [ITEM.food, ...BOMBS, ...BOWLS, ...BATTAS, ...CRUNCHIES];
 const WAITER = { x: 2449, z: 3502 };                   // gnome_waiter 2448,3503 and 2450,3503, Grand Tree l1
 const NARNODE = { x: 2466, z: 3497 };                  // grandtree_narnode, Grand Tree l0
 const TREE_LADDER = { x: 2466, z: 3495 };              // l0 ladder, l1 laddermiddle, l2 grandtree_laddermiddle, l3 top
@@ -352,9 +354,9 @@ try {
         if (!q.has(ITEM.bones)) await q.fail('monkey bones');
     };
 
-    // A pack with fewer than MEAL_TARGET meals buys battas, then crunchies, from the Gnome Waiter on the way to Daero
-    // (Gianne's Restaurant, gnome.inv: 3 of each; the free slots took 16 for 1,900 coins in hosted run 47454881143). The
-    // atoll took 14 sharks at Hitpoints 37 with no antipoison and no prayer potion (practice with 20 sharks, seed 7).
+    // A pack with fewer than MEAL_TARGET meals buys from the Gnome Waiter on the way to Daero, most HP a slot first
+    // (Gianne's Restaurant, gnome.inv: 3 of each). The free slots cap the buy: 15 meals into 15 free slots. The atoll
+    // took 14 sharks at Hitpoints 37 with no antipoison and no prayer potion (practice with 20 sharks, seed 7).
     // MEAL_SPARE_SLOTS stay free for the quest's items.
     const MEAL_TARGET = 20, MEAL_SPARE_SLOTS = 6;
     const buyMeals = async (): Promise<void> => {
@@ -373,7 +375,7 @@ try {
         const coins0 = q.cnt(995), meals0 = meals();
         let free = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS, money = coins0, left = want, sent = 0;
         const shelf: any[] = q.st()?.shop?.shopItems ?? [];
-        for (const ids of [BATTAS, CRUNCHIES]) {
+        for (const ids of [BOMBS, BOWLS, BATTAS, CRUNCHIES]) {
             for (const item of shelf) {
                 if (!ids.includes(item.id) || item.count <= 0) continue;
                 // The price rises with each one bought (shop_delta 10), so a margin of 10%.
@@ -1033,7 +1035,9 @@ try {
         await locOp('dentures', { x: 2767, z: 2769 }, /crate/i, /search/i, [/^yes$/i], () => q.has(ITEM.dentures) && !q.dialogOpen(), 30, 10);
         // The hole crate from its south tile: the warehouse spider (2 HP, respawnrate 4, huntrange 1) spawns at 2770,2766,
         // beside the north and east tiles, and each of its hits closes the crate's choice. Skip landing mesbox (stopOpen=true).
-        await walk('to hole south', [{ x: 2770, z: 2765, tol: 0 }, { x: 2769, z: 2764, tol: 0 }]);
+        // The sleeping guard can call the guards on this walk too: a knockout to the cell is a jail, not a walk failure.
+        await walkStop('to hole south', [{ x: 2770, z: 2765, tol: 0 }, { x: 2769, z: 2764, tol: 0 }], inCell);
+        if (inCell()) throw new Jailed('to hole south');
         await locOp('hole', { x: 2769, z: 2765 }, /crate/i, /search/i, [/^yes, i'm sure/i], () => inCellar(), 40, 10, true, true);
             break;
           } catch (e) {
