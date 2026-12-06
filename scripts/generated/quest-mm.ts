@@ -705,7 +705,7 @@ try {
     let want: number | 'auto' | null = null;
     let quiet = 0, lastFlick = -99, flicksAtoll = 0, wasOn = false;
     const PROTECT = [12, 13, 14];
-    const offFlick = addTick(() => {
+    const flickTick = (): void => {
         const on = PROTECT.find(i => prayOn(i));
         if (on === undefined) { wasOn = false; return; }
         if (!wasOn) { wasOn = true; lastFlick = q.T() - 1; }   // the activation ran in the tick just seen
@@ -715,7 +715,8 @@ try {
         if (process.env.MM_KITE_LOG) console.log(`FLICK t=${q.T()} prayer=${on} points=${pts()}`);
         void q.s.direct({ type: 'togglePrayer', prayerIndex: on, reason: 'SDK' });
         void q.s.direct({ type: 'togglePrayer', prayerIndex: on, reason: 'SDK' });
-    });
+    };
+    const offFlick = addTick(flickTick);
     // The temple's Gorilla Statue (2797,2794; quest_mm.loc mm_gorillastatue1, category prayer_altar, op Pray-at)
     // restores the prayer points. It stands 10 tiles from the floor tiles the temple escape walks to (2801-2802,
     // 2782-2788), on the way west to the child's garden. A run with no prayer potion that passed reached the battle with
@@ -742,7 +743,7 @@ try {
             console.log(`NOTE gorilla statue prayer ${p0} -> ${pts()}`);
         } finally { praying = false; }
     };
-    const offWant = addTick(() => {
+    const wantTick = (): void => {
         if (want === null || pts() <= 0) return;
         let w: number | null = typeof want === 'number' ? want : null;
         if (want === 'auto' && !greegree()) {
@@ -767,8 +768,9 @@ try {
             return;
         }
         if (++quiet >= 3) for (const i of [PFM, PFMISS]) if (prayOn(i)) { void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' }); break; }
-    });
-    const inCell = (): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2770 && p.worldX <= 2776 && p.worldZ >= 2793 && p.worldZ <= 2795; };
+    };
+    const offWant = addTick(wantTick);
+    const inCell =(): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2770 && p.worldX <= 2776 && p.worldZ >= 2793 && p.worldZ <= 2795; };
     const { applyKnownDoorBlocks, walkPath, sessionWalker } = await import('../../packages/core/src/walk');
     const pfAtoll: any = await import('../../vendor/rs-sdk/sdk/pathfinding');
     const gridAtoll: any = await import('../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
@@ -1386,6 +1388,11 @@ try {
             if (q.cnt(563) < 2) {
                 console.log(`NOTE temple boxed at ${p.worldX},${p.worldZ}: stepping out`);
                 const tried = new Map<string, number>();
+                const templeStepKey = (u: { x: number; z: number }): number => Math.min(
+                    u.x - 2802,
+                    Math.max(Math.abs(u.x - 2806), Math.abs(u.z - 2785)),
+                    Math.max(Math.abs(u.x - 2808), Math.abs(u.z - 2781)),
+                );
                 for (let t = 0; t < 500 && level() === 0 && !floorOut(); t++) {
                     await q.guard('temple steps');
                     const a = q.pos()!;
@@ -1402,9 +1409,11 @@ try {
                         .map(([dx, dz]) => ({ x: a.worldX + dx!, z: a.worldZ + dz! }))
                         .filter(s => !(s.x === 2805 && s.z === 2785) && !(s.x === 2807 && s.z === 2785) && pfAtoll.isTileWalkable(0, s.x, s.z)
                             && (tried.get(`${s.x},${s.z}`) ?? -99) < t - 6)
-                        // Toward the floor (x 2802) or the ladder's tile, whichever is nearer.
-                        .sort((u, v) => Number(inGuard(u.x, u.z)) - Number(inGuard(v.x, v.z))
-                            || Math.min(u.x - 2802, Math.max(Math.abs(u.x - 2806), Math.abs(u.z - 2785))) - Math.min(v.x - 2802, Math.max(Math.abs(v.x - 2806), Math.abs(v.z - 2785))));
+                        // Toward the floor (x 2802), the ladder's tile or the east corridor's top (2808,2781, by
+                        // 2807,2782 and 2808,2782), whichever is nearest. With only the first two, guards on the west
+                        // tiles held the bot between 2807,2783 and 2807,2784 for 500 ticks (board-order run 47611007732
+                        // seed 8), and a wall shuts the trapdoor's tile 2808,2785 off from the room.
+                        .sort((u, v) => Number(inGuard(u.x, u.z)) - Number(inGuard(v.x, v.z)) || templeStepKey(u) - templeStepKey(v));
                     const s = steps[0];
                     if (s) {
                         await q.s.direct({ type: 'walkTo', x: s.x, z: s.z, running: false, reason: 'SDK' });
@@ -1954,14 +1963,25 @@ try {
         // Back on the atoll the session HP floor stays out, as on the way in (the atoll section above): it walked a run
         // off the route at Zooknock's drop with the meals gone (hosted run 47460704619 seed 11).
         q.planLowHp(true);
-        // A hit blocks the greegree for 10 ticks (mm_greegree.rs2:6-9), and the wildlife at Zooknock's drop kept a run
-        // in combat past wearGreegree's 12 tries (hosted run 47460062804 seed 11): up to 80 ticks here.
-        for (let i = 0; i < 80 && q.has(ITEM.greegree) && !greegree(); i++) {
-            await q.guard('exit greegree');
-            if (i % 3 === 0) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.greegree)!, optionIndex: 2, reason: 'SDK' });
-            await q.waitTicks(1);
+        // The atoll prayer and its flick come back from the drop to the landing: with them off, the jungle spiders and
+        // a snake at the drop took 46 HP to 18 and the bot woke in the cell (board-order run 47611007732 seed 7).
+        const offExitWant = addTick(wantTick), offExitFlick = addTick(flickTick);
+        want = 'auto';
+        try {
+            // A hit blocks the greegree for 10 ticks (mm_greegree.rs2:6-9), and the wildlife at Zooknock's drop kept a
+            // run in combat past wearGreegree's 12 tries (hosted run 47460062804 seed 11): up to 80 ticks here.
+            for (let i = 0; i < 80 && q.has(ITEM.greegree) && !greegree(); i++) {
+                await q.guard('exit greegree');
+                if (i % 3 === 0) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.greegree)!, optionIndex: 2, reason: 'SDK' });
+                await q.waitTicks(1);
+            }
+            // A knockout on the way is the cell: walkAtoll picks the lock and walks on.
+            await walkAtoll('exit to bridge ladder', [{ x: 2803, z: 2735, tol: 1 }]);
+            await toLanding('exit');
+        } finally {
+            want = null; offExitWant(); offExitFlick();
+            for (const i of PROTECT) if (prayOn(i)) void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
         }
-        await toLanding('exit');
         if (greegree()) await unwearGreegree();
         q.planLowHp(false);
         await talk1('lumdo exit', /^lumdo$/i, [], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 20, { x: 2803, z: 2709 }, 4, true, 6, { postWait: 8 });
