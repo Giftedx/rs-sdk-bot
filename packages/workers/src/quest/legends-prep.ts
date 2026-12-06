@@ -598,6 +598,41 @@ export async function soloRestockE(q: QuestPrepHandle): Promise<void> {
     await exitShiloVillage(q);
 }
 
+async function talkChoiceUntil(
+    q: QuestPrepHandle,
+    label: string,
+    npcId: number,
+    pats: readonly RegExp[],
+    done: () => boolean,
+    maxTicks = 80,
+): Promise<void> {
+    const deadline = q.s.tick() + maxTicks;
+    let lastTalk = -99;
+    while (!done() && q.s.tick() < deadline) {
+        await q.guard(label);
+        if (q.dialogOpen()) {
+            const dlg = q.st()?.dialog;
+            if (dlg && !dlg.isWaiting) {
+                const opts = (dlg.options ?? []).filter((o: any) => !/click here to continue/i.test(o.text ?? ''));
+                if (opts.length) {
+                    const match = pats.map((re) => opts.find((o: any) => re.test(o.text ?? ''))).find(Boolean);
+                    await q.s.sdk.sendClickDialog(match ? match.index : 0);
+                } else {
+                    await q.s.sdk.sendClickDialog(0);
+                }
+            }
+        } else if (q.s.tick() - lastTalk >= 6) {
+            const target = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === npcId).sort((a: any, b: any) => a.distance - b.distance)[0];
+            if (target) {
+                lastTalk = q.s.tick();
+                await q.talkTo(target);
+            }
+        }
+        await q.waitTicks(1);
+    }
+    if (!done()) await q.fail(`${label}: failed`);
+}
+
 export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<void> {
     const pot = LEGENDS_PRAYER_POTS.find((id) => q.has(id));
     if (pot !== undefined) {
@@ -616,5 +651,17 @@ export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<voi
         if (altar) await q.opLoc(altar, 1);
         await q.waitUntil(() => (q.st()?.prayers?.prayerPoints ?? 0) >= basePrayer, 8);
     }
-    await q.travel('return shilo post altar', { x: 2816, z: 2940, tol: 2 });
+    await q.travel('to barnaby post altar', { x: 2681, z: 3275, tol: 3 });
+    await talkChoiceUntil(q, 'barnaby return', 381, [/^yes please/i], () => q.lvl() === 1 && q.near(2775, 3234, 8), 80);
+    for (let i = 0; i < 8 && q.lvl() !== 0; i++) {
+        await q.guard('plank return');
+        if (q.dialogOpen()) { await shutDialog(q); continue; }
+        const plank = q.findLoc((l: any) => /^gangplank$/i.test(l.name ?? ''));
+        if (plank) await q.opLoc(plank, q.opIndex(plank, /cross/i));
+        await q.waitUntil(() => q.lvl() === 0, 10);
+    }
+    await q.walk('to hajedy return', [{ x: 2779, z: 3213, tol: 3 }]);
+    await talkChoiceUntil(q, 'hajedy return', 510, [/^Yes please, I'd like to go to Shilo Village\.$/i], () => q.near(2834, 2951, 4), 80);
+    await exitShiloVillage(q);
+    await q.walk('to belt north post altar', [{ x: 2866, z: 2941, tol: 2 }, { x: 2816, z: 2940, tol: 0 }]);
 }
