@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { analyze, compareSeeds, definitionChanges, formatCompare, pairRuns, segmentSignature } from './route-impact';
+import { analyze, compareSeeds, definitionChanges, formatCompare, pairRuns, pickBaseRun, routeRunTitle, segmentSignature } from './route-impact';
 import type { SeedRun } from './route-runs';
 
 const routes = [
@@ -104,4 +104,24 @@ test('a seed with no artifact on either side, or no rows at all, is missing evid
   expect(formatCompare(p.rows, p.missing).failed).toBe(true);
   const none = formatCompare([], []);
   expect([none.failed, none.text.includes('RESULT evidence missing')]).toEqual([true, true]);
+});
+
+test('pickBaseRun reuses only a plain passing or running run of the same route and seeds', () => {
+  const jobs: Record<number, string[]> = {
+    1: ['route-chain strict s7', 'route-chain strict s8', 'route-chain strict s9'],
+    2: ['route-chain strict s7', 'route-chain strict s8', 'route-chain strict s9'],
+    3: ['route-chain strict s7'],
+    4: ['route-chain ghost s7', 'route-chain ghost s8', 'route-chain ghost s9'],
+    5: ['route-chain strict s7', 'route-chain strict s8', 'route-chain strict s9'],
+    6: ['route-chain strict s7', 'route-chain strict s8', 'route-chain strict s9'],
+  };
+  const title = routeRunTitle('strict', '7,8,9');
+  const run = (id: number, status: string, conclusion: string | null, display_title = title) => ({ id, status, conclusion, display_title });
+  const pick = (runs: ReturnType<typeof run>[]) => pickBaseRun(runs, id => jobs[id]!, 'strict', '7,8,9');
+  expect(pick([run(1, 'completed', 'failure'), run(2, 'completed', 'success')])).toBe('2');
+  expect(pick([run(5, 'in_progress', null)])).toBe('5');
+  expect(pick([run(1, 'completed', 'cancelled'), run(3, 'completed', 'success'), run(4, 'completed', 'success')])).toBeUndefined();
+  // A run started with route arguments (--from, --set) or before ci.yml named its runs is never a base.
+  expect(pick([run(6, 'completed', 'success', 'CI route=strict seeds=7,8,9 args=--from cook')])).toBeUndefined();
+  expect(pick([run(6, 'completed', 'success', 'CI')])).toBeUndefined();
 });

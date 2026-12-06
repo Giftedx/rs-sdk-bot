@@ -14,7 +14,8 @@
 //     changed code, and the entry scripts that run it with no bench case or route segment at all.
 //   bun tools/route-impact.ts --run [--base <branch>] [--seeds 7,8,9]
 //     Starts the affected routes on GitHub (tools/hosted-route.ts) for the current pushed branch and for the base branch
-//     (default master), waits, then compares them as --compare does.
+//     (default master), waits, then compares them as --compare does. A base run of the same route and seeds at the base
+//     branch's current commit that passed or still runs is reused instead of starting another.
 //   bun tools/route-impact.ts --compare <base run> <head run> [--route <name>] [--allow-outcome]
 //     Pairs two route runs by route, seed and segment: ticks, failures and the end-save outcome difference (skills,
 //     items per container, vars without clock vars; position is shown but is not an outcome). Exits 1 on a failed
@@ -22,6 +23,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
+import { isRouteRun } from './hosted-route';
 import { diffSaves, fetchRun, formatDiff, gh, outcomeChanged, readSave, repo, ROOT, segmentModules, type SaveDiff, type SeedRun } from './route-runs';
 
 const git = (args: string[]) => {
@@ -337,6 +339,29 @@ export function compareRuns(baseRun: string, headRun: string, route?: string, ex
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+type RunInfo = { id: number; status: string; conclusion: string | null; display_title: string };
+
+// The title ci.yml run-name gives a route chain run started with no route arguments, as hosted-route.ts starts it.
+export const routeRunTitle = (route: string, seeds: string) => `CI route=${route} seeds=${seeds} args=`;
+
+// A base run to reuse: a plain run of `route` on exactly `seeds` at commit `sha` that passed or still runs. Every PR
+// checked against one master commit compares with the same base, so one run serves them all instead of one per PR.
+export function pickBaseRun(runs: readonly RunInfo[], jobsOf: (id: number) => string[], route: string, seeds: string): string | undefined {
+  for (const r of runs) {
+    if (r.status === 'completed' && r.conclusion !== 'success') continue;
+    if (r.display_title.trim() !== routeRunTitle(route, seeds).trim()) continue;
+    if (isRouteRun(jobsOf(r.id), route, seeds.split(',').map(Number))) return String(r.id);
+  }
+  return undefined;
+}
+
+function findBaseRun(route: string, branch: string, sha: string, seeds: string): string | undefined {
+  const slug = repo();
+  const runs = (JSON.parse(gh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&head_sha=${sha}&per_page=50`])) as { workflow_runs: RunInfo[] }).workflow_runs;
+  const jobsOf = (id: number) => (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${id}/jobs?per_page=100`])) as { jobs: { name: string }[] }).jobs.map(j => j.name);
+  return pickBaseRun(runs, jobsOf, route, seeds);
+}
+
 function dispatch(route: string, ref: string, seeds: string): string {
   const r = spawnSync('bun', ['tools/hosted-route.ts', route, '--seeds', seeds, '--ref', ref, '--no-wait'], { cwd: ROOT, encoding: 'utf8', windowsHide: true });
   const m = /hosted-route: run (\d+)/.exec(r.stdout);
@@ -400,8 +425,13 @@ if (import.meta.main) {
   const baseBranch = (baseArg ?? 'master').replace(/^origin\//, '');
   const routes = impact.routes.filter(r => r.first !== null && (!route || r.name === route)).map(r => r.name);
   if (!routes.length) { console.log('no affected route to run'); process.exit(0); }
-  const pairs = routes.map(r => ({ route: r, base: dispatch(r, baseBranch, seeds), head: dispatch(r, branch, seeds) }));
-  for (const p of pairs) console.log(`route-impact: ${p.route} base run ${p.base} (${baseBranch}), head run ${p.head} (${branch})`);
+  git(['fetch', '-q', 'origin', baseBranch]);
+  const baseSha = git(['rev-parse', `origin/${baseBranch}`]).trim();
+  const pairs = routes.map(r => {
+    const reused = findBaseRun(r, baseBranch, baseSha, seeds);
+    return { route: r, reused: !!reused, base: reused ?? dispatch(r, baseBranch, seeds), head: dispatch(r, branch, seeds) };
+  });
+  for (const p of pairs) console.log(`route-impact: ${p.route} base run ${p.base} (${baseBranch} ${baseSha.slice(0, 10)}${p.reused ? ', reused' : ''}), head run ${p.head} (${branch})`);
   await waitRuns(pairs.flatMap(p => [p.base, p.head]));
   let bad = false;
   for (const p of pairs) {
