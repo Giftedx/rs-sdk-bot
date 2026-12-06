@@ -13,8 +13,23 @@ export interface SaveWorld {
     currentTick: number;
     simAnchorTick?: number;
     simLate?: number;
+    simTickSentAt?: number;
+    simGen?: number;
+    simStat?: { ticks: number; waitMs: number; ackTicks: number; ioTicks: number; idleTicks: number; cycleMs: number };
+    simTraceDraws?: number;
+    simTraceLines?: string[];
     shutdownTick?: number;
-    players?: readonly unknown[];
+    pmCount?: number;
+    tickHistoryCount?: number;
+    lastCycleStart?: number;
+    sessionLogs?: unknown[];
+    pendingTelemetry?: unknown[];
+    wealthTransactionGroup?: { clear(): void };
+    wealthTransactions?: unknown[];
+    vars?: Int32Array;
+    varsString?: (string | undefined)[];
+    invs?: Set<unknown>;
+    players?: (unknown | undefined)[];
     loginRequests?: {size: number};
     logoutRequests?: Map<string, unknown>;
     newPlayers?: {size: number};
@@ -23,11 +38,31 @@ export interface SaveWorld {
     objDelayedQueue?: {clear(): void};
     locObjTracker?: {clear(): void};
     zonesTracking?: {clear(): void};
-    npcs?: Iterable<{nid: number; isActive: boolean; cleanup(): void}> & {remove(nid: number): void};
+    npcs?: Iterable<{nid: number; isActive: boolean; cleanup(): void}> & {
+        remove(nid: number): void;
+        lastUsedIndex?: number;
+        ids?: Int32Array;
+        free?: Set<number>;
+        activeVersion?: number;
+    };
     removeNpc?(npc: {nid: number; isActive: boolean}, duration: number): void;
     reload?(clearInvs?: boolean): void;
     gameMap?: {init(): void};
+    nextTick?: number;
+    tickRate?: number;
+    cycle?(): void;
     getPlayerByUsername(name: string): {save(checkpoint?: boolean): Uint8Array} | undefined;
+}
+export interface ResetPracticeWorldExtras {
+    recreateMap?: () => {init(): void};
+    reseed?: () => void;
+    resetCollision?: () => void;
+    resetSharedState?: (world: SaveWorld) => void;
+    removeRsbufNpc?: (nid: number) => void;
+    cleanupRsbuf?: () => void;
+    resetMarket?: () => void;
+    currentRandDraws?: () => number;
+    runBootTick?: (world: SaveWorld) => void;
 }
 const NAME = /^[a-z0-9_ ]{1,12}$/i;
 const json = (body: unknown, status = 200) => Response.json(body, {status});
@@ -40,7 +75,24 @@ export function isWorldIdle(world: SaveWorld): boolean {
     return true;
 }
 
-export function resetPracticeWorld(world: SaveWorld, extras?: {recreateMap?: () => {init(): void}; reseed?: () => void}): void {
+function resetEntityListState(list: {
+    lastUsedIndex?: number;
+    ids?: Int32Array;
+    free?: Set<number>;
+    activeVersion?: number;
+}): void {
+    if (typeof list.lastUsedIndex === 'number') list.lastUsedIndex = 0;
+    if (list.ids instanceof Int32Array) {
+        list.ids.fill(-1);
+        if (list.free instanceof Set) {
+            list.free.clear();
+            for (let i = 0; i < list.ids.length; i++) list.free.add(i);
+        }
+    }
+    if (typeof list.activeVersion === 'number') list.activeVersion++;
+}
+
+export function resetPracticeWorld(world: SaveWorld, extras?: ResetPracticeWorldExtras): void {
     if (!isWorldIdle(world)) throw new Error('world is not idle');
     world.queue?.clear();
     world.npcEventQueue?.clear();
@@ -50,22 +102,47 @@ export function resetPracticeWorld(world: SaveWorld, extras?: {recreateMap?: () 
     if (world.npcs) {
         for (const npc of [...world.npcs]) {
             if (npc.isActive) world.removeNpc?.(npc, -1);
+            extras?.removeRsbufNpc?.(npc.nid);
             world.npcs.remove(npc.nid);
             npc.cleanup();
         }
+        resetEntityListState(world.npcs);
     }
+    extras?.cleanupRsbuf?.();
     world.currentTick = 0;
     if ('simAnchorTick' in world) world.simAnchorTick = 0;
     if ('simLate' in world) world.simLate = 0;
+    if ('simStat' in world) world.simStat = { ticks: 0, waitMs: 0, ackTicks: 0, ioTicks: 0, idleTicks: 0, cycleMs: 0 };
+    if ('simTraceDraws' in world) world.simTraceDraws = extras?.currentRandDraws?.() ?? 0;
+    if (Array.isArray(world.simTraceLines)) world.simTraceLines.length = 0;
     if ('shutdownTick' in world) world.shutdownTick = -1;
-    world.reload?.(true);
+    if ('pmCount' in world) world.pmCount = 1;
+    if ('tickHistoryCount' in world) world.tickHistoryCount = 0;
+    if ('lastCycleStart' in world) world.lastCycleStart = 0;
+    if (Array.isArray(world.sessionLogs)) world.sessionLogs.length = 0;
+    if (Array.isArray(world.pendingTelemetry)) world.pendingTelemetry.length = 0;
+    world.wealthTransactionGroup?.clear();
+    if (Array.isArray(world.wealthTransactions)) world.wealthTransactions.length = 0;
+    if (extras?.resetSharedState) {
+        extras.resetSharedState(world);
+    } else {
+        if (world.vars instanceof Int32Array) world.vars.fill(0);
+        if (Array.isArray(world.varsString)) world.varsString.fill(undefined);
+        world.reload?.(true);
+    }
+    extras?.resetCollision?.();
     if (extras?.recreateMap) {
         world.gameMap = extras.recreateMap();
         world.gameMap.init();
     } else {
         world.gameMap?.init();
     }
+    extras?.resetMarket?.();
     extras?.reseed?.();
+    if ('simTraceDraws' in world && extras?.currentRandDraws) {
+        world.simTraceDraws = extras.currentRandDraws();
+    }
+    extras?.runBootTick?.(world);
 }
 
 // GET /tick, GET /online/<name>, GET /save/<name>, POST /reset. Anything else is 404.
@@ -74,8 +151,9 @@ export function handleSaveRequest(world: SaveWorld, req: Request, resetWorld?: (
     if (req.method === 'POST' && parts.length === 1 && parts[0] === 'reset') {
         if (!isWorldIdle(world)) return json({error: 'world busy', tick: world.currentTick}, 409);
         if (!resetWorld) return json({error: 'reset unsupported'}, 501);
+        const t0 = performance.now();
         resetWorld(world);
-        return json({ok: true, tick: world.currentTick});
+        return json({ok: true, tick: world.currentTick, resetMs: Math.round(performance.now() - t0)});
     }
     if (req.method !== 'GET') return json({error: 'method'}, 405);
     if (parts.length === 1 && parts[0] === 'tick') return json({tick: world.currentTick});
@@ -95,6 +173,10 @@ export function serveSaves(world: SaveWorld, port: number, resetWorld?: (world: 
     return Bun.serve({hostname: '127.0.0.1', port, fetch: req => handleSaveRequest(world, req, resetWorld)});
 }
 
+export function resetMarketDatabase(db: { exec(sql: string): void }): void {
+    db.exec('BEGIN IMMEDIATE; DELETE FROM trades; DELETE FROM offers; DELETE FROM accounts; DELETE FROM sqlite_sequence; COMMIT;');
+}
+
 async function installFromEngine(engineRoot: string, port: number) {
     const load = (p: string) => import(pathToFileURL(join(engineRoot, p)).href);
     // Same import order as shark-fishing-diagnostic.ts: the pack tools first, then World.
@@ -103,10 +185,60 @@ async function installFromEngine(engineRoot: string, port: number) {
     const GameMap = (await load('src/engine/GameMap.ts')).default as new (members: boolean) => {init(): void};
     const Environment = (await load('src/util/Environment.ts')).default as {node: {members: boolean}};
     const JavaRandom = (await load('src/util/JavaRandom.ts')).default as {setSeed(seed: number): void};
-    const {simSeed, simReseed} = (await load('src/simseed.ts')) as {simSeed: number | null; simReseed(n: number): number};
+    const simseedMod = (await load('src/simseed.ts')) as {simSeed: number | null; simReseed(n: number): number; simRandDraws: number};
+    const routefinderMod = (await load('src/engine/routefinder/index.ts')) as { default: { collisionFlags: unknown } };
+    const CollisionEngine = (await load('src/engine/routefinder/CollisionEngine.ts')).default as new () => unknown;
+    const rsbuf = (await load('src/network/rsbuf/index.ts')) as { removeNpc(nid: number): void; cleanup(): void };
+    const { Inventory } = (await load('src/engine/Inventory.ts')) as { Inventory: { fromType(id: number): unknown } };
+    const InvType = (await load('src/cache/config/InvType.ts')).default as { count: number; SCOPE_SHARED: number; get(id: number): { scope: number } };
+    const VarSharedType = (await load('src/cache/config/VarSharedType.ts')).default as { count: number; get(id: number): { type: number } };
+    const ScriptVarType = (await load('src/cache/config/ScriptVarType.ts')).default as { STRING: number; INT: number };
+    const marketMod = (await load('src/engine/market/MarketStore.ts')) as { playerSaveStore(): { db: { exec(sql: string): void } } | undefined };
+
     const resetWorld = (w: SaveWorld) => resetPracticeWorld(w, {
+        resetCollision: () => {
+            routefinderMod.default.collisionFlags = new CollisionEngine();
+        },
+        resetSharedState: target => {
+            if (target.invs) {
+                target.invs.clear();
+                for (let id = 0; id < InvType.count; id++) {
+                    if (InvType.get(id).scope === InvType.SCOPE_SHARED) {
+                        target.invs.add(Inventory.fromType(id));
+                    }
+                }
+            }
+            const varCount = VarSharedType.count;
+            const vars = target.vars && target.vars.length === varCount ? target.vars : new Int32Array(varCount);
+            const varsString = new Array<string | undefined>(varCount);
+            for (let i = 0; i < varCount; i++) {
+                const varsh = VarSharedType.get(i);
+                if (varsh.type === ScriptVarType.STRING) {
+                    vars[i] = 0;
+                } else {
+                    vars[i] = varsh.type === ScriptVarType.INT ? 0 : -1;
+                }
+            }
+            target.vars = vars;
+            target.varsString = varsString;
+        },
+        removeRsbufNpc: nid => rsbuf.removeNpc(nid),
+        cleanupRsbuf: () => rsbuf.cleanup(),
         recreateMap: () => new GameMap(Environment.node.members),
-        reseed: () => { if (simSeed !== null) JavaRandom.setSeed(simReseed(0)); },
+        resetMarket: () => {
+            const store = marketMod.playerSaveStore();
+            if (store) resetMarketDatabase(store.db);
+        },
+        reseed: () => { if (simseedMod.simSeed !== null) JavaRandom.setSeed(simseedMod.simReseed(0)); },
+        currentRandDraws: () => simseedMod.simRandDraws,
+        // Match World.start(): lockstep boots by executing tick 0 before parking simAwaitAcks at tick 1.
+        // Wall-clock engines keep their existing setTimeout cycle loop so we do not start a second timer.
+        runBootTick: target => {
+            if (process.env.SIM_LOCKSTEP === '1' && typeof target.cycle === 'function') {
+                target.nextTick = Date.now() + (target.tickRate ?? 600);
+                target.cycle();
+            }
+        },
     });
     serveSaves(World, port, resetWorld);
 }

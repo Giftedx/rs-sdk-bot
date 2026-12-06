@@ -1,31 +1,17 @@
 // Combat kit selection, cast/arrow budgeting, and kill-style checks for gathered drops.
+import { magicKit, type MagicKit } from '../magic-kit';
 import {
     ARROWS,
     ARROWS_PER_KILL,
     BOWS,
-    CASTS_MIN,
     EASY_KILL,
     KILL_SOURCES,
-    SPELLS,
-    STAFF_RUNE,
     type Gather,
     type Item,
 } from './sources';
 
-export type MagicKit = { staff?: number; component: string; level: number; maxhit: number; runes: Record<number, number> };
+export { magicKit, type MagicKit };
 export type KillStyle = 'melee' | 'ranged' | 'magic';
-
-// The strongest strike the Magic level allows whose runes, less the one a staff owned covers, are owned for CASTS_MIN casts
-// (TheFullMonty: Magic 99, a staff of fire, air and mind runes: Fire Strike at 2 air and 1 mind a cast).
-// `casts`: the casts the runes must cover. The plan asks for CASTS_MIN; a fight asks for one more kill's casts, so a
-// series that has spent most of its budget still takes its last easy animal (a chicken after a bear).
-// `sold`: a rune a shop sells counts as covered; the sweep's shop plan buys the kit's shortfall with its other
-// consumables (Quickhandjob: Magic 29, fire runes and nothing else; Aubury sells the air and mind runes).
-const STAFF_IDS = Object.keys(STAFF_RUNE).map(Number);
-const REVERSED_SPELLS = [...SPELLS].reverse().map(sp => ({
-    ...sp,
-    runeEntries: Object.entries(sp.runes).map(([id, n]) => [Number(id), n] as const),
-}));
 
 function countOwned(owned: readonly Item[]): Map<number, number> {
     const counts = new Map<number, number>();
@@ -34,39 +20,6 @@ function countOwned(owned: readonly Item[]): Map<number, number> {
         counts.set(item.id, (counts.get(item.id) ?? 0) + item.count);
     }
     return counts;
-}
-
-export function magicKit(owned: readonly Item[], magic: number, casts = CASTS_MIN, sold: (id: number) => boolean = () => false): MagicKit | null {
-    const counts = countOwned(owned);
-    const have = (id: number) => counts.get(id) ?? 0;
-    const staffs: (number | undefined)[] = [];
-    for (let i = 0; i < STAFF_IDS.length; i++) {
-        const id = STAFF_IDS[i]!;
-        if (have(id) >= 1) staffs.push(id);
-    }
-    staffs.push(undefined);
-    for (let si = 0; si < REVERSED_SPELLS.length; si++) {
-        const sp = REVERSED_SPELLS[si]!;
-        if (sp.level > magic) continue;
-        for (let st = 0; st < staffs.length; st++) {
-            const staff = staffs[st];
-            const covered = staff === undefined ? undefined : STAFF_RUNE[staff];
-            let ok = true;
-            for (let ri = 0; ri < sp.runeEntries.length; ri++) {
-                const [id, n] = sp.runeEntries[ri]!;
-                if (id === covered) continue;
-                if (have(id) < n * casts && !sold(id)) { ok = false; break; }
-            }
-            if (!ok) continue;
-            const runes: Record<number, number> = {};
-            for (let ri = 0; ri < sp.runeEntries.length; ri++) {
-                const [id, n] = sp.runeEntries[ri]!;
-                if (id !== covered) runes[id] = n;
-            }
-            return { staff, component: sp.component, level: sp.level, maxhit: sp.maxhit, runes };
-        }
-    }
-    return null;
 }
 
 // Casts a kill takes: the animal's hitpoints over half the spell's max hit (the mean of a hit), at three hits in five,

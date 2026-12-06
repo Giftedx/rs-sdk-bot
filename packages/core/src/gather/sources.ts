@@ -123,14 +123,7 @@ export const BOWS = [841, 839, 843, 845], ARROWS = [884, 886, 882], ARROWS_PER_K
 // The strike spells (skill_combat/configs/magic/magic_combat_spells.dbrow): level, runes per cast and max hit. A worn
 // elemental staff stands in for its rune (skill_magic/configs/magic_staff.dbrow). Fire Strike's 8 kills a goblin in one
 // cast and a bear in four.
-export const SPELLS = [
-    { component: 'magic:wind_strike', level: 1, runes: { 558: 1, 556: 1 }, maxhit: 2 },
-    { component: 'magic:water_strike', level: 5, runes: { 558: 1, 555: 1, 556: 1 }, maxhit: 4 },
-    { component: 'magic:earth_strike', level: 9, runes: { 558: 1, 557: 2, 556: 1 }, maxhit: 6 },
-    { component: 'magic:fire_strike', level: 13, runes: { 558: 1, 554: 3, 556: 2 }, maxhit: 8 },
-] as const;
-export const STAFF_RUNE: Record<number, number> = { 1381: 556, 1397: 556, 1383: 555, 1395: 555, 1385: 557, 1399: 557, 1387: 554, 1393: 554 };
-export const CASTS_MIN = 6;
+export { CASTS_MIN, SPELLS, STAFF_RUNE } from '../magic-kit';
 
 export const CLUSTER = 20;
 // Spawn tiles with at least `min` of their list within CLUSTER tiles. A series of kills for a drop by chance wants a dense
