@@ -367,20 +367,72 @@ jobs:
   # A route as a chain of lockstep segments (scripts/measure/route-chain.ts), one runner per seed. The segment cache
   # (end save and result of each segment, keyed by its code and start state) carries over from the last run of the same
   # route and seed, so a change to one segment reruns that segment and the ones whose start state it changes.
-  # The segments the cache misses, run before the chain walk on 4 runners at once, each from the start state the cache
-  # guesses for it (route-chain.ts --guess-slice). One engine a runner: engines side by side on one runner can change a
-  # result. The route-chain job takes each result whose start state its chain reaches, and runs the rest itself.
-  # route_args --no-speculate leaves these jobs with nothing to run, for a matched comparison.
-  route-chain-guess:
+  # Plans how many speculative guess runners to launch for a route chain: skips route-chain-guess completely when
+  # <= 1 segment can be speculated (0/1 miss, --no-speculate, --no-cache), and scales up to 16 slices/seed (18 total
+  # across 3 seeds) when many segments miss so long chains run in one parallel wave.
+  route-chain-plan:
     if: github.event_name == 'workflow_dispatch' && inputs.route_chain != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      has_slices: ${{ steps.plan.outputs.has_slices }}
+      slices: ${{ steps.plan.outputs.slices }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.bench_ref }}
+          submodules: false
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - name: Restore Bun install cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-cache-${{ runner.os }}-
+      - name: Checkout vendor/rs-sdk (sparse) and install root dependencies
+        run: |
+          bun tools/checkout-sdk.ts --sparse --apply-patch
+          bun install --frozen-lockfile
+      - name: Restore primary seed segment cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .practice/route-chain/cache
+          key: route-chain-${{ inputs.route_chain }}-s${{ fromJSON(format('[{0}]', inputs.bench_seeds || '7'))[0] }}-${{ github.run_id }}
+          restore-keys: |
+            route-chain-${{ inputs.route_chain }}-s${{ fromJSON(format('[{0}]', inputs.bench_seeds || '7'))[0] }}-
+      - name: Hydrate empty segment cache from master artifact
+        id: hydrate
+        continue-on-error: true
+        run: bun tools/route-chain-plan.ts --hydrate "${{ inputs.route_chain }}" --seed "${{ fromJSON(format('[{0}]', inputs.bench_seeds || '7'))[0] }}" --out .practice/route-chain/hydrate-plan --args "${{ inputs.route_args }}" --github-output
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Plan dynamic route-chain guess slices
+        id: plan
+        run: bun tools/route-chain-plan.ts --plan "${{ inputs.route_chain }}" --seeds "${{ inputs.bench_seeds || '7' }}" --args "${{ inputs.route_args }}" --hydrate-dir "${{ steps.hydrate.outputs.hydrate_dir }}" --github-output
+  # The segments the cache misses, run before the chain walk on N dynamic runners at once, each from the start state
+  # the cache guesses for it (route-chain.ts --guess-slice). One engine a runner: engines side by side on one runner
+  # can change a result. Skipped completely when <= 1 segment can be speculated or --no-speculate is passed.
+  route-chain-guess:
+    needs: route-chain-plan
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.route_chain != '' && needs.route-chain-plan.outputs.has_slices == 'true' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
-        seed: ${{ fromJSON(format('[{0}]', inputs.bench_seeds || '7')) }}
-        slice: [1, 2, 3, 4]
-    name: route-chain-guess ${{ inputs.route_chain }} s${{ matrix.seed }} ${{ matrix.slice }}/4
+        include: ${{ fromJSON(needs.route-chain-plan.outputs.matrix) }}
+    name: route-chain-guess ${{ inputs.route_chain }} s${{ matrix.seed }} ${{ matrix.slice }}/${{ matrix.count }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -395,6 +447,12 @@ jobs:
           key: route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-${{ github.run_id }}
           restore-keys: |
             route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-
+      - name: Hydrate empty segment cache from master artifact
+        id: hydrate
+        continue-on-error: true
+        run: bun tools/route-chain-plan.ts --hydrate "${{ inputs.route_chain }}" --seed "${{ matrix.seed }}" --out ".practice/route-chain/hydrate-s${{ matrix.seed }}" --args "${{ inputs.route_args }}" --github-output
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Run this slice of the missed segments
         timeout-minutes: 110
         run: |
@@ -408,7 +466,7 @@ jobs:
               else if (a === "--set") { if (!/^[A-Z][A-Z0-9_]*=[\w.,:+@\/-]*$/.test(args[++i] ?? "")) throw new Error("invalid --set"); }
               else if (!["--verify", "--trace", "--no-cache", "--no-speculate"].includes(a)) throw new Error(`argument not allowed: ${a}`);
             }
-            const p = Bun.spawnSync(["bun", "scripts/measure/route-chain.ts", route, "--seed", process.env.SEED, ...args, "--guess-slice", `${process.env.SLICE}/4`], { stdio: ["inherit", "inherit", "inherit"] });
+            const p = Bun.spawnSync(["bun", "scripts/measure/route-chain.ts", route, "--seed", process.env.SEED, ...args, "--guess-slice", `${process.env.SLICE}/${process.env.SLICE_COUNT}`], { stdio: ["inherit", "inherit", "inherit"] });
             process.exit(p.exitCode ?? 1);
           '
         env:
@@ -416,6 +474,8 @@ jobs:
           ROUTE_ARGS: ${{ inputs.route_args }}
           SEED: ${{ matrix.seed }}
           SLICE: ${{ matrix.slice }}
+          SLICE_COUNT: ${{ matrix.count }}
+          ROUTE_CHAIN_HYDRATE_FROM: ${{ steps.hydrate.outputs.hydrate_dir }}
           BENCH_SKIP_PLANNERS: '1'
       - name: Pack the stored results
         if: ${{ !cancelled() }}
@@ -433,11 +493,14 @@ jobs:
           retention-days: 1
           path: .practice/route-chain/guess-out/guess.tgz
   route-chain:
-    needs: route-chain-guess
-    # A failed guess job only costs the chain walk its results.
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.route_chain != '' }}
+    needs: [route-chain-plan, route-chain-guess]
+    # Runs whether route-chain-guess succeeded, was skipped (<= 1 miss), or failed (a failed guess only costs its results).
+    if: ${{ always() && !cancelled() && needs.route-chain-plan.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.route_chain != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -449,8 +512,20 @@ jobs:
           ref: ${{ inputs.bench_ref }}
           submodules: recursive
           persist-credentials: false
-      - id: setup
-        uses: ./.github/actions/setup-practice
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - name: Restore Bun install cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/rs-sdk/bun.lock', 'vendor/rs-sdk/server/engine/bun.lock', 'vendor/rs-sdk/server/webclient/bun.lock') }}
+          restore-keys: |
+            bun-cache-${{ runner.os }}-
+      - name: Apply checked-in SDK setup patch and install root dependencies
+        run: |
+          git -C vendor/rs-sdk apply --check "$GITHUB_WORKSPACE/patches/rs-sdk-working.patch" && git -C vendor/rs-sdk apply "$GITHUB_WORKSPACE/patches/rs-sdk-working.patch" || true
+          bun install --frozen-lockfile
       - name: Restore the segment cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -461,16 +536,31 @@ jobs:
       - name: Stamp the restored segment cache
         run: bun tools/cache-stamp.ts .practice/route-chain/cache --save .practice/route-chain-stamp.txt
       - name: Download the guessed results
+        if: needs.route-chain-plan.outputs.has_slices == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: route-chain-guess-${{ inputs.route_chain }}-s${{ matrix.seed }}-*
           path: .practice/route-chain/guess-in
       - name: Add the guessed results to the segment cache
+        if: needs.route-chain-plan.outputs.has_slices == 'true'
         run: |
           mkdir -p .practice/route-chain/cache
           for f in .practice/route-chain/guess-in/*/guess.tgz; do
             if [ -f "$f" ]; then tar -xzf "$f" -C .practice/route-chain/cache && echo "added $(tar -tzf "$f" | grep -c '/deps.json$') results from $f"; fi
           done
+      - name: Hydrate empty segment cache from master artifact
+        id: hydrate
+        continue-on-error: true
+        run: bun tools/route-chain-plan.ts --hydrate "${{ inputs.route_chain }}" --seed "${{ matrix.seed }}" --out ".practice/route-chain/hydrate-s${{ matrix.seed }}" --args "${{ inputs.route_args }}" --github-output
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Check whether every segment is cached
+        id: cache-check
+        run: bun tools/route-chain-plan.ts --check-cached "${{ inputs.route_chain }}" --seed "${{ matrix.seed }}" --args "${{ inputs.route_args }}" --hydrate-dir "${{ steps.hydrate.outputs.hydrate_dir }}" --github-output
+      # On a 100% cache-hit join (all segments valid after guess merge/hydration), skip setup-practice and engine pack.
+      - id: setup
+        if: steps.cache-check.outputs.need_engine == 'true'
+        uses: ./.github/actions/setup-practice
       - name: Run the route chain
         timeout-minutes: 170
         run: |
@@ -491,6 +581,7 @@ jobs:
           ROUTE: ${{ inputs.route_chain }}
           ROUTE_ARGS: ${{ inputs.route_args }}
           SEED: ${{ matrix.seed }}
+          ROUTE_CHAIN_HYDRATE_FROM: ${{ steps.hydrate.outputs.hydrate_dir }}
           BENCH_SKIP_PLANNERS: '1'
       # Only save when at least one new segment variant was written; a 100% cache-hit run skips upload.
       - name: Check whether segment cache changed
@@ -506,7 +597,7 @@ jobs:
           key: route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-${{ github.run_id }}
       - name: Check whether static route caches exist to save
         id: static-ready
-        if: ${{ !cancelled() && steps.setup.outputs.route-static-hit != 'true' && github.ref == 'refs/heads/master' && strategy.job-index == 0 }}
+        if: ${{ !cancelled() && steps.cache-check.outputs.need_engine == 'true' && steps.setup.outputs.route-static-hit != 'true' && github.ref == 'refs/heads/master' && strategy.job-index == 0 }}
         run: |
           if [ -s .practice/cache/rsmod-pathfinding.snap ] && [ -s .practice/cache/route-areas.bin ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
@@ -526,7 +617,7 @@ jobs:
       # so short routes never shadow a larger walk-lengths cache and static route caches stay in route-static-v1.
       - name: Check whether walk lengths grew
         id: legs-changed
-        if: ${{ !cancelled() && github.ref == 'refs/heads/master' && strategy.job-index == 0 }}
+        if: ${{ !cancelled() && steps.cache-check.outputs.need_engine == 'true' && github.ref == 'refs/heads/master' && strategy.job-index == 0 }}
         run: bun tools/cache-stamp.ts .practice/cache --compare .practice/route-legs-stamp.txt --only route-legs-v3.sqlite --no-shrink route-legs-v3.sqlite --require-nonempty route-legs-v3.sqlite
       - name: Save the walk lengths
         if: ${{ !cancelled() && steps.legs-changed.outputs.changed == 'true' }}

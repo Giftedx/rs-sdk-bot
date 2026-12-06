@@ -180,7 +180,7 @@ test('ci.yml: bench and route jobs guard walk-length and segment-cache saves aga
     expect(setupAction).toContain('cache-stamp.ts .practice/cache --save .practice/route-legs-stamp.txt --only route-legs-v3.sqlite');
     for (const job of ['bench-cases', 'route-chain']) {
         const section = new RegExp(`\\n  ${job}:[\\s\\S]*?(?=\\n  \\w[\\w-]*:)`).exec(yml)?.[0] ?? '';
-        expect(section).toMatch(/- id: setup\s+uses: \.\/\.github\/actions\/setup-practice/);
+        expect(section).toMatch(/- id: setup(?:\s+if: [^\n]+)?\s+uses: \.\/\.github\/actions\/setup-practice/);
         expect(section).toContain('--only route-legs-v3.sqlite --no-shrink route-legs-v3.sqlite --require-nonempty route-legs-v3.sqlite');
         const save = /- name: Save the walk lengths[\s\S]*?path: (.*)\s+key: (.*)/.exec(section);
         expect(save?.[0]).toContain("${{ !cancelled() && steps.legs-changed.outputs.changed == 'true' }}");
