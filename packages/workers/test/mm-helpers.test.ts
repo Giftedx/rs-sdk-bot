@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import {
+    auntGardenExitTicks,
+    auntTicksToGarden,
     bridgeStagingWaypoints,
-    canPickJailDoor,
+    inAuntGarden,
+    JAIL_FALLBACK_ITER,
+    jailDashBranch,
+    jailPickBranch,
     planTempleEscape,
     templeGuardToClear,
 } from '../src/quest/mm-helpers';
@@ -84,11 +89,71 @@ describe('Monkey Madness pure helpers', () => {
         expect(planTempleEscape({ x: 2806, z: 2784 }, corner.filter(g => g !== pick)).kind).not.toBe('wait');
     });
 
-    test('canPickJailDoor enforces lane safety and allows early pick when guard exits west', () => {
-        expect(canPickJailDoor([{ x: 2773, z: 2796 }], 0)).toBe(false);
-        expect(canPickJailDoor([{ x: 2770, z: 2798, prevX: 2770, prevZ: 2799 }], 0)).toBe(false);
-        expect(canPickJailDoor([{ x: 2770, z: 2798, prevX: 2771, prevZ: 2798 }], 0)).toBe(true);
-        expect(canPickJailDoor([{ x: 2769, z: 2798 }], 0)).toBe(true);
-        expect(canPickJailDoor([{ x: 2773, z: 2801 }], 180)).toBe(true);
+    // SW tiles from the practice traces (extra:ironman-mm-jail seeds 7-9): the active guard leaves route stop 10
+    // (2772,2801) west at 2771,2801, walks down the column to stop 11 (2770,2798) and on to stop 12 (2768,2798); the
+    // other guard rests at 2768,2803.
+    const REST = { x: 2768, z: 2803, prevX: 2767, prevZ: 2803 };
+    test('jailPickBranch picks only behind the active guard as it leaves the lane', () => {
+        expect(jailPickBranch([{ x: 2771, z: 2801, prevX: 2772, prevZ: 2801 }, REST], 0)).toBe('outbound');
+        expect(jailPickBranch([{ x: 2770, z: 2800, prevX: 2770, prevZ: 2801 }, REST], 0)).toBe('outbound');
+        // Paused on stop 11: the last different tile (2770,2799) still says it came down the column.
+        expect(jailPickBranch([{ x: 2770, z: 2798, prevX: 2770, prevZ: 2799 }, REST], 0)).toBe('outbound');
+        // The next guard on its way in (stop 0 -> 1 -> 2) goes east and north up the column: no pick.
+        expect(jailPickBranch([{ x: 2770, z: 2799, prevX: 2770, prevZ: 2798 }, { x: 2767, z: 2802 }], 0)).toBe('wait');
+        expect(jailPickBranch([{ x: 2771, z: 2801, prevX: 2770, prevZ: 2801 }, { x: 2767, z: 2802 }], 0)).toBe('wait');
+        // Paused on stop 10 (same tile as stops 2 and 6), on the door stops, on stop 12, or with no last tile: no pick.
+        expect(jailPickBranch([{ x: 2772, z: 2801, prevX: 2772, prevZ: 2800 }, REST], 0)).toBe('wait');
+        expect(jailPickBranch([{ x: 2771, z: 2796, prevX: 2772, prevZ: 2796 }, REST], 0)).toBe('wait');
+        expect(jailPickBranch([{ x: 2768, z: 2798, prevX: 2769, prevZ: 2798 }, REST], 0)).toBe('wait');
+        expect(jailPickBranch([{ x: 2770, z: 2800 }, REST], 0)).toBe('wait');
+        // The other guard off the rest room (it is the active one): no pick.
+        expect(jailPickBranch([{ x: 2770, z: 2800, prevX: 2770, prevZ: 2801 }, { x: 2768, z: 2799, prevX: 2768, prevZ: 2800 }], 0)).toBe('wait');
+        // Fallback after JAIL_FALLBACK_ITER loops: no guard within 4 tiles of 2771,2796.
+        expect(jailPickBranch([{ x: 2772, z: 2801, prevX: 2772, prevZ: 2800 }, REST], JAIL_FALLBACK_ITER)).toBe('fallback');
+        expect(jailPickBranch([{ x: 2772, z: 2797, prevX: 2772, prevZ: 2798 }, REST], JAIL_FALLBACK_ITER)).toBe('wait');
+    });
+
+    test('jailDashBranch runs west only when no guard can come within 1 tile of the run', () => {
+        // Both guards in the rest room: the walker's way along z 2799.
+        expect(jailDashBranch([{ x: 2767, z: 2801, prevX: 2767, prevZ: 2800 }, REST])).toBe('direct');
+        // The leaving guard on the door row, come from the south (seed 7: held there by the resting guard): z 2798.
+        expect(jailDashBranch([{ x: 2767, z: 2800, prevX: 2767, prevZ: 2799 }, { x: 2767, z: 2802, prevX: 2768, prevZ: 2802 }])).toBe('south');
+        // A guard on the corridor (stop 12, or on its way up from it): hold.
+        expect(jailDashBranch([{ x: 2768, z: 2798, prevX: 2769, prevZ: 2798 }, REST])).toBe('hold');
+        expect(jailDashBranch([{ x: 2767, z: 2799, prevX: 2767, prevZ: 2798 }, REST])).toBe('hold');
+        // The next guard stepping south out of the rest room (seed 8: 2768,2802 -> 2768,2798): hold.
+        expect(jailDashBranch([{ x: 2766, z: 2802 }, { x: 2768, z: 2801, prevX: 2768, prevZ: 2802 }])).toBe('hold');
+        expect(jailDashBranch([{ x: 2766, z: 2802 }, { x: 2768, z: 2800, prevX: 2768, prevZ: 2801 }])).toBe('hold');
+        // The next guard past the corridor, at the lane top: the corridor is clear.
+        expect(jailDashBranch([{ x: 2765, z: 2802 }, { x: 2772, z: 2801, prevX: 2771, prevZ: 2801 }])).toBe('direct');
+    });
+
+    test('auntTicksToGarden follows her patrol from the practice trace (extra:ironman-mm-garden)', () => {
+        // In the garden: 0.
+        expect(auntTicksToGarden({ x: 2743, z: 2792 }, 5)).toBe(0);
+        expect(inAuntGarden(2740, 2794)).toBe(true);
+        // Trace: she steps off 2743,2792 onto 2743,2791 at tick 51 and steps into the garden (2740,2794) at tick 127.
+        expect(auntTicksToGarden({ x: 2743, z: 2791 })).toBe(76);
+        // At 2733,2792 from tick 90 (stood 0): 37 ticks; stood 10: 27.
+        expect(auntTicksToGarden({ x: 2733, z: 2792 }, 0)).toBe(37);
+        expect(auntTicksToGarden({ x: 2733, z: 2792 }, 10)).toBe(27);
+        // At 2737,2794 from tick 109: in at 127. Not seen arriving: she can step off now, in 2 ticks.
+        expect(auntTicksToGarden({ x: 2737, z: 2794 }, 0)).toBe(18);
+        expect(auntTicksToGarden({ x: 2737, z: 2794 }, 13)).toBe(5);
+        expect(auntTicksToGarden({ x: 2737, z: 2794 })).toBe(2);
+        // Walking in: 2738,2794 at tick 125, 2739,2794 at 126.
+        expect(auntTicksToGarden({ x: 2738, z: 2794 })).toBe(2);
+        expect(auntTicksToGarden({ x: 2739, z: 2794 })).toBe(1);
+        // On the leg 2737,2786 -> 2736,2792 at 2736,2789 (tick 79): 48.
+        expect(auntTicksToGarden({ x: 2736, z: 2789 })).toBe(48);
+        // Off her patrol: no forecast.
+        expect(auntTicksToGarden({ x: 2750, z: 2780 })).toBeNull();
+    });
+
+    test('auntGardenExitTicks: run out by 2746,2796 to 2746,2799, plus 1', () => {
+        expect(auntGardenExitTicks(2746, 2800)).toBe(0);
+        expect(auntGardenExitTicks(2743, 2795)).toBe(4);
+        expect(auntGardenExitTicks(2746, 2796)).toBe(3);
+        expect(auntGardenExitTicks(2741, 2793)).toBe(5);
     });
 });

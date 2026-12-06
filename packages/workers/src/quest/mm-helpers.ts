@@ -138,6 +138,7 @@ export function templeGuardToClear<G extends GuardFootprint>(pos: { x: number; z
     return ladder;
 }
 
+/** A jail patrol guard's SW tile (2x2, quest_mm.npc) and the last different SW tile it stood on. */
 export interface PatrolGuardState {
     x: number;
     z: number;
@@ -145,18 +146,131 @@ export interface PatrolGuardState {
     prevZ?: number;
 }
 
+export type JailPickBranch = 'outbound' | 'fallback' | 'wait';
+
+/** The jail loop count from which the bot picks whenever no guard is within 4 tiles of the door. */
+export const JAIL_FALLBACK_ITER = 250;
+
+const cheb = (a: { x: number; z: number }, x: number, z: number): number => Math.max(Math.abs(a.x - x), Math.abs(a.z - z));
+// The guards' rest room (m43_43.jm2 spawns Aberab 2764,2803 and Trefaji 2768,2803, wanderrange 2).
+const inRestRoom = (g: PatrolGuardState): boolean => g.x >= 2762 && g.x <= 2769 && g.z >= 2801 && g.z <= 2805;
+// The column from the lane top down to the corridor (x 2770-2771, z 2798-2802).
+const inJailColumn = (g: PatrolGuardState): boolean => g.x >= 2770 && g.x <= 2771 && g.z >= 2798 && g.z <= 2802;
+// Out of the lane the active guard goes west and south (route 10 -> 11 -> 12); the next guard comes east and north.
+const outboundStep = (g: PatrolGuardState): boolean =>
+    g.prevX !== undefined && g.prevZ !== undefined && g.x <= g.prevX && g.z <= g.prevZ && (g.x < g.prevX || g.z < g.prevZ);
+
 /**
- * Safe pick-lock window against the jail patrol (mm_jail.rs2:181-259): allows picking as soon as
- * no guard is in the exit lane (x 2770..2775, z 2795..2802) or a guard at x<=2770,z>=2798 is
- * already walking west into the rest room while the 3-tick lockpick completes.
+ * When to pick the cell lock (2771,2795) against the jail patrol (mm_jail.rs2:181-259, quest_mm.enum
+ * mm_jail_patrol_route). The active guard walks the lane (x 2772-2773, z 2796-2802) and the door tiles for all of its
+ * route but the last legs, and a guard knocks a human back into the cell from 1 tile of its SW tile in line of sight
+ * (huntall(npc_coord, 1, ^vis_lineofsight), timer=2). So the only way out is behind the active guard as it leaves:
+ * the bot picks (p_delay(2), 3 ticks) while that guard steps west or south down the column (x 2770-2771, z 2798-2802,
+ * route 10 -> 11) and the other guard rests. Then the bot is out of the door when the guard has passed 2770,2798, and
+ * goes west before the handover sends the other guard down to 2768,2798 (route 0).
+ * 'fallback' after JAIL_FALLBACK_ITER loops: no guard within 4 tiles of the door.
  */
-export function canPickJailDoor(guards: readonly PatrolGuardState[], iter: number): boolean {
-    if (iter >= 180) {
-        return !guards.some(g => Math.max(Math.abs(g.x - 2771), Math.abs(g.z - 2796)) <= 4);
+export function jailPickBranch(guards: readonly PatrolGuardState[], iter: number): JailPickBranch {
+    const out = guards.find(g => inJailColumn(g) && outboundStep(g));
+    if (out && guards.every(g => g === out || inRestRoom(g))) return 'outbound';
+    if (iter >= JAIL_FALLBACK_ITER && !guards.some(g => cheb(g, 2771, 2796) <= 4)) return 'fallback';
+    return 'wait';
+}
+
+export type JailDashBranch = 'direct' | 'south' | 'hold';
+
+/**
+ * How the bot runs from the lane top (2772,2801) west past the guards' rest room door (x 2767-2768, z 2800) to
+ * 2764,2798, with no guard SW tile within 1 tile of its path (mm_jail.rs2:182):
+ * - 'direct': no guard on the corridor (x 2764-2771, z 2796-2800): the walker's way along z 2799.
+ * - 'south': the only corridor guards stand on the door row (z 2800) and came there from the south (the leaving guard,
+ *   which can stand there blocked by the resting one): along z 2798, 2 tiles from them, by 2769,2798.
+ * - 'hold': a guard on z 2796-2799, a guard on z 2800 that did not come from the south, or a guard stepping south
+ *   onto z 2801 at the door (the next guard on its way to route stop 0, 2768,2798).
+ */
+export function jailDashBranch(guards: readonly PatrolGuardState[]): JailDashBranch {
+    const inX = (g: PatrolGuardState): boolean => g.x >= 2764 && g.x <= 2771;
+    const fromSouth = (g: PatrolGuardState): boolean => g.prevZ !== undefined && g.prevZ < g.z;
+    const goingSouth = (g: PatrolGuardState): boolean => g.prevZ !== undefined && g.prevZ > g.z;
+    if (guards.some(g => inX(g) && ((g.z >= 2796 && g.z <= 2799) || (g.z === 2800 && !fromSouth(g)) || (g.z === 2801 && goingSouth(g))))) return 'hold';
+    return guards.some(g => inX(g) && g.z === 2800) ? 'south' : 'direct';
+}
+
+/**
+ * The monkey's aunt's patrol (quest_mm.npc [mm_monkeys_aunt], defaultmode=patrol): each stop and the ticks from her
+ * arrival to her first step off it (practice trace: the configured wait plus 1).
+ */
+export const AUNT_PATROL: readonly { x: number; z: number; wait: number }[] = [
+    { x: 2742, z: 2794, wait: 16 },
+    { x: 2743, z: 2792, wait: 31 },
+    { x: 2743, z: 2787, wait: 6 },
+    { x: 2741, z: 2786, wait: 6 },
+    { x: 2737, z: 2786, wait: 6 },
+    { x: 2736, z: 2792, wait: 6 },
+    { x: 2733, z: 2792, wait: 16 },
+    { x: 2737, z: 2794, wait: 16 },
+];
+
+/** The aunt's garden (mm_monkeys_aunt.rs2:15, inzone 0_42_43_52_40 to 0_42_43_58_46). */
+export const inAuntGarden = (x: number, z: number): boolean => x >= 2740 && x <= 2746 && z >= 2792 && z <= 2798;
+
+// The tiles of the leg from stop i to stop i+1: one step a tick toward the next stop, diagonal first.
+const auntLeg = (i: number): { x: number; z: number }[] => {
+    const a = AUNT_PATROL[i]!, b = AUNT_PATROL[(i + 1) % AUNT_PATROL.length]!;
+    const tiles: { x: number; z: number }[] = [];
+    let x = a.x, z = a.z;
+    while (x !== b.x || z !== b.z) {
+        x += Math.sign(b.x - x);
+        z += Math.sign(b.z - z);
+        tiles.push({ x, z });
     }
-    return !guards.some(g => {
-        if (g.x < 2770 || g.x > 2775 || g.z < 2795 || g.z > 2802) return false;
-        const exitingWest = g.x <= 2770 && g.z >= 2798 && g.prevX !== undefined && g.x < g.prevX;
-        return !exitingWest;
-    });
+    return tiles;
+};
+
+/**
+ * Ticks until the aunt steps into her garden, from her tile and the ticks she has stood on it (undefined: not seen
+ * arriving, so she can step off now). She calls the guards on a human only when both stand in the garden or both
+ * outside it within 5 tiles (mm_monkeys_aunt.rs2:5-30), so a bot in the garden is safe for this many ticks. 0 while
+ * she is in the garden; null on a tile off her patrol (she was pushed off it).
+ */
+export function auntTicksToGarden(at: { x: number; z: number }, stood?: number): number | null {
+    if (inAuntGarden(at.x, at.z)) return 0;
+    const n = AUNT_PATROL.length;
+    let best: number | null = null;
+    const fromLegEnd = (j: number, arrive: number): number => {
+        // arrive = ticks to arrive at stop j+1; then wait at each stop and walk each leg up to the last stop.
+        let t = arrive;
+        for (let k = (j + 1) % n; ; k = (k + 1) % n) {
+            const firstStep = t + AUNT_PATROL[k]!.wait;
+            const leg = auntLeg(k);
+            const inAt = leg.findIndex(p => inAuntGarden(p.x, p.z));
+            if (inAt >= 0) return firstStep + inAt;
+            t = firstStep + leg.length - 1;
+        }
+    };
+    for (let j = 0; j < n; j++) {
+        const stop = AUNT_PATROL[j]!;
+        if (stop.x === at.x && stop.z === at.z) {
+            const left = Math.max(0, stop.wait - (stood ?? stop.wait));
+            const leg = auntLeg(j);
+            const inAt = leg.findIndex(p => inAuntGarden(p.x, p.z));
+            const t = inAt >= 0 ? left + inAt : fromLegEnd(j, left + leg.length - 1);
+            best = best === null ? t : Math.min(best, t);
+        }
+        const leg = auntLeg(j);
+        const i = leg.findIndex(p => p.x === at.x && p.z === at.z);
+        if (i >= 0 && i < leg.length - 1) {
+            const inAt = leg.findIndex((p, k) => k > i && inAuntGarden(p.x, p.z));
+            const t = inAt >= 0 ? inAt - i : fromLegEnd(j, leg.length - 1 - i);
+            best = best === null ? t : Math.min(best, t);
+        }
+    }
+    return best;
+}
+
+/** Ticks the bot needs to leave the aunt's garden from (x,z): run to 2746,2799 (the garden's way out, 2746,2796) plus 1. */
+export function auntGardenExitTicks(x: number, z: number): number {
+    if (!inAuntGarden(x, z)) return 0;
+    const steps = x === 2746 ? 2799 - z : Math.max(Math.abs(2746 - x), Math.abs(2796 - z)) + 3;
+    return Math.ceil(steps / 2) + 1;
 }
