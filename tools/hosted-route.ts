@@ -21,13 +21,19 @@ function gh(args: string[]): string {
 export const routeRunTitle = (route: string, seeds: string, args = '') => `CI route=${route} seeds=${seeds} args=${args} ref=`;
 
 // The REST limit (5000 calls an hour) is shared by every agent and tool of one GitHub user. A wait spends one list
-// call a round for all its runs, and asks for a run by itself only when the list page does not hold it.
-export const POLL_MS = 60_000;
+// call a round for all its runs, asks for a run alone only when the list page does not hold it, and polls on an
+// adaptive 10 -> 20 s schedule so agents learn about finished runs within ~5-10 s without stressing the API quota.
+export const POLL_MS = 10_000;
+export const POLL_SCHEDULE_MS = [10_000, 10_000, 15_000, 15_000, 20_000] as const;
+export function pollDelayMs(round: number): number {
+  return POLL_SCHEDULE_MS[Math.min(Math.max(0, Math.trunc(round)), POLL_SCHEDULE_MS.length - 1)]!;
+}
 type RunState = { id: number; status: string };
 export async function waitForRuns(ids: readonly string[], deps: {
   list: () => RunState[]; one: (id: string) => RunState; sleep: (ms: number) => Promise<unknown>; resetMs?: () => number;
 }): Promise<void> {
   const open = new Set(ids);
+  let round = 0;
   for (;;) {
     try {
       const seen = new Map(deps.list().map(r => [String(r.id), r.status]));
@@ -41,7 +47,7 @@ export async function waitForRuns(ids: readonly string[], deps: {
       continue;
     }
     if (!open.size) return;
-    await deps.sleep(POLL_MS);
+    await deps.sleep(pollDelayMs(round++));
   }
 }
 
@@ -149,6 +155,35 @@ export function readRouteLog(repo: string, run: string, job: number, runGh = gh)
   return parseRouteLog(runGh(['run', 'view', run, '--repo', repo, '--job', String(job), '--log']));
 }
 
+async function ghAsync(args: string[]): Promise<string> {
+  const proc = Bun.spawn(['gh', ...args], { stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  if (code !== 0) throw new Error(`gh ${args.slice(0, 3).join(' ')}: ${(err || out).trim().slice(0, 400)}`);
+  return out;
+}
+
+export async function readRouteLogAsync(
+  repo: string,
+  run: string,
+  job: number,
+  runGh: (args: string[]) => Promise<string> = ghAsync,
+): Promise<ReturnType<typeof parseRouteLog>> {
+  return parseRouteLog(await runGh(['run', 'view', run, '--repo', repo, '--job', String(job), '--log']));
+}
+
+/** Picks the newest workflow_dispatch run matching `title` created at or after `sinceMs` (descending timestamp/id). */
+export function pickDispatchedRun(
+  runs: readonly { id: number; created_at: string; display_title: string }[],
+  sinceMs: number,
+  title: string,
+): string | undefined {
+  const want = title.trim();
+  const mine = runs
+    .filter(x => Date.parse(x.created_at) >= sinceMs && x.display_title.trim() === want)
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
+  return mine.length ? String(mine[0]!.id) : undefined;
+}
+
 export function formatSeeds(rows: { seed: number; segments: Segment[]; result?: Result; conclusion: string }[]): string {
   const ids = [...new Set(rows.flatMap(r => r.segments.map(s => `${String(s.i).padStart(2, '0')}-${s.id}`)))].sort();
   const head = ['segment', ...rows.map(r => `seed ${r.seed}`)];
@@ -183,14 +218,14 @@ if (import.meta.main) {
     }
     const since = Date.now() - 5_000;
     gh(['api', '-X', 'POST', `repos/${repo}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${route}`, '-f', `inputs[bench_seeds]=${seeds}`, '-f', `inputs[route_args]=${args}`]);
-    // Another dispatch on the same branch (a CI run) can start in the same seconds: the run is the one whose title
-    // (ci.yml run-name) names this route, these seeds and these arguments.
+    // Another dispatch on the same branch (a CI run) can start in the same seconds: the run is the newest one whose
+    // title (ci.yml run-name) names this route, these seeds and these arguments.
     const title = routeRunTitle(route, seeds, args).trim();
+    const discoverDelays = [1_500, 1_500, 2_000, 3_000];
     for (let i = 0; !run && i < 20; i++) {
-      await Bun.sleep(3_000);
+      await Bun.sleep(discoverDelays[Math.min(i, discoverDelays.length - 1)]!);
       const runs = JSON.parse(gh(['api', `repos/${repo}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=10`])) as { workflow_runs: { id: number; created_at: string; display_title: string }[] };
-      const mine = runs.workflow_runs.filter(x => Date.parse(x.created_at) >= since && x.display_title.trim() === title);
-      if (mine.length) run = String(mine[mine.length - 1]!.id);
+      run = pickDispatchedRun(runs.workflow_runs, since, title);
     }
     if (!run) throw new Error('the dispatched run did not appear');
     console.log(`hosted-route: run ${run} (${route}, seeds ${seeds}, ref ${ref})`);
@@ -203,14 +238,14 @@ if (import.meta.main) {
       return seed === undefined ? [] : [{ ...job, seed }];
     });
   if (!jobs.length) throw new Error(`run ${run} has no jobs for route ${route}`);
-  const rows = jobs.map(j => {
+  const rows = (await Promise.all(jobs.map(async j => {
     const row = { seed: j.seed, conclusion: j.conclusion ?? '?' };
-    try { return { ...row, ...readRouteLog(repo, run, j.id) }; }
+    try { return { ...row, ...(await readRouteLogAsync(repo, run, j.id)) }; }
     catch (e) {
       console.error(`hosted-route: could not read ${j.name}: ${String(e)}`);
       return { ...row, segments: [], result: undefined };
     }
-  }).sort((a, b) => a.seed - b.seed);
+  }))).sort((a, b) => a.seed - b.seed);
   console.log(formatSeeds(rows));
   const totals = rows.map(r => r.result?.ok ? r.result.ticks! : null);
   const ok = totals.filter((t): t is number => t !== null).sort((a, b) => a - b);
