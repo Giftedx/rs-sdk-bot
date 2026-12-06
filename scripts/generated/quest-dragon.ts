@@ -62,6 +62,46 @@ try {
         if (on && ((q.s.sdk.getSkill('Prayer')?.baseLevel ?? 0) < 43 || prayerPoints() <= 0)) return;
         await q.step(`protect from melee ${on ? 'on' : 'off'}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on || (on && prayerPoints() <= 0), 3, 3);
     };
+    // 17. Out of Elvarg's lair. Crandor has no boat back, so the way out is the secret wall (dragonsecretdoor 2606 on
+    // the south edge of 2836,9600, maps/m44_150.jm2:5608), which opens both ways once the quest is complete
+    // (crandor.rs2:11-25) and moves the player through it (open_and_close_door2), then the volcano rope
+    // (climbing_rope2 at 2856,9569) up to Karamja at 2856,3167 (misc_locs.rs2:9-13). Lesser demons (npc 82, melee only,
+    // hunt range 2, wander range 6) stand on both sides of the wall: five north of it (m44_150.jm2 NPC rows) and six
+    // south (m44_149.jm2). The fight leaves no food and about 11 prayer points (hosted run 47600972495, seeds 8 and 9),
+    // and two demons on a 40-Hitpoint player put the HP floor into its escape. Protect from Melee goes on while a
+    // demon is within DEMON_NEAR tiles and off once none is within DEMON_FAR: it drains 12 per 5-tick timer against a
+    // resistance of 60 (prayer.rs2:163-174, prayers.enum), 1 point in 5 ticks, and the timer stops while no prayer is
+    // on. Under the prayer a demon hits 0 and the HP floor does not count it (hp-floor.ts styleProtected).
+    const DEMON = 82, DEMON_NEAR = 7, DEMON_FAR = 10;
+    const SECRET_WALL = { id: 2606, x: 2836, z: 9600 }, VOLCANO_ROPE = { x: 2856, z: 9569 };
+    const inCrandorDungeon = (): boolean => {
+        const p = q.pos();
+        return !!p && p.level === 0 && p.worldX >= 2816 && p.worldX < 2880 && p.worldZ >= 9536 && p.worldZ < 9664;
+    };
+    const leaveLair = async (): Promise<void> => {
+        const t0 = q.T(), hp0 = q.hp(), points0 = prayerPoints();
+        const demonWithin = (r: number): boolean => (q.st()?.nearbyNpcs ?? []).some((n: any) => n.id === DEMON && n.distance <= r);
+        let toggledAt = -Infinity, toggles = 0;
+        const offWard = q.s.onTick(() => {
+            if (q.T() - toggledAt < 2 || prayerPoints() <= 0) return;
+            const on = pfmOn();
+            if (on ? demonWithin(DEMON_FAR) : !demonWithin(DEMON_NEAR)) return;
+            toggledAt = q.T();
+            toggles++;
+            void Promise.resolve(q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' })).catch(() => {});
+        });
+        try {
+            await q.walk('lair to secret wall', [{ x: SECRET_WALL.x, z: SECRET_WALL.z, tol: 0 }]);
+            const wall = () => q.findLoc(l => l.id === SECRET_WALL.id && l.x === SECRET_WALL.x && l.z === SECRET_WALL.z);
+            await q.climb('secret wall', wall, /^open$/i, () => (q.pos()?.worldZ ?? 9999) < SECRET_WALL.z);
+            await q.walk('secret wall to volcano rope', [{ x: VOLCANO_ROPE.x - 1, z: VOLCANO_ROPE.z, tol: 1 }]);
+            const rope = () => q.findLoc(l => /rope/i.test(l.name) && l.x === VOLCANO_ROPE.x && l.z === VOLCANO_ROPE.z);
+            await q.climb('volcano rope', rope, /climb/i, () => (q.pos()?.worldZ ?? 9999) < 6400);
+        } finally { offWard(); }
+        await setPfm(false);
+        const p = q.pos();
+        console.log(`DS_EXIT at=${p?.worldX},${p?.worldZ},${p?.level} ticks=${q.T() - t0} hp=${hp0}->${q.hp()} prayer=${points0}->${prayerPoints()} toggles=${toggles}`);
+    };
     // A dialog option chooser: each pattern is chosen once, highest priority first among the options shown.
     const picker = (prio: RegExp[]): RegExp => {
         // The same page can show for more than one tick after a click, so a page keeps its first choice.
@@ -392,6 +432,8 @@ try {
     if (questDone && RETURN === 'varrock') {
         if (!q.canCast('magic:varrock_teleport')) throw Error('DS_RETURN varrock needs its teleport runes and Magic level');
         await tele('dragon return varrock', 'magic:varrock_teleport', 3212, 3424);
+    } else if (questDone && inCrandorDungeon()) {
+        await leaveLair();
     }
     offDone();
     await q.end(questDone, `qp=2 questMsg=${questDone}`);
