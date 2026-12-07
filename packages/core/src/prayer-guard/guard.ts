@@ -199,7 +199,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             } else if (expect) { expect = healthyExpect || !left.length ? null : left; expectAt = now; }
             return;
         }
-        const readyForAction = !expect || healthyExpect || (a.type !== 'walkTo' && expect.every(i => st?.prayers?.activePrayers?.[i]));
+        const readyForAction = !expect || healthyExpect || (!attack && a.type !== 'walkTo' && expect.every(i => st?.prayers?.activePrayers?.[i]));
         if (flickAt !== now && readyForAction && 2 * active.length <= room && now - flickAt >= (a.type === 'walkTo' ? every : 1) && !regenOn(active)) {
             if (healthyExpect) expect = null;
             flickNow(active, now); stats.early++;

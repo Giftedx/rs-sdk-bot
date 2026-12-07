@@ -1495,3 +1495,22 @@ test('unreachable melee attacker and Talk-to after stale hit drop protection cle
     expect(w.drains).toBe(0);
     guard.stop();
 });
+
+test('beforeInput does not early-flick during STATE_LAG before repeated attack inputs', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    w.npcs = [cow(32768 + 7)];
+    const guard = startPrayerGuard(s, { offence: true, every: 3 });
+    advance(4);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    // Next tick after an attack flick leaves expect non-null during STATE_LAG: repeated attack clicks must not flick every tick.
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    advance(2);
+    const early0 = guard.stats().early;
+    advance(1);
+    const toggles0 = w.toggles;
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    expect(guard.stats().early).toBe(early0);
+    expect(w.toggles).toBe(toggles0);
+    expect(w.drains).toBe(0);
+    guard.stop();
+});
