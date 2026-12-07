@@ -535,6 +535,21 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           && !/dueling-tele/.test(s);
       },
     }),
+    skiller('runecraft', 'fire-yanille', 'fresh_lumbridge', ['35', 'CAP=8000'], {
+      timeoutMs: 900_000,
+      presetConfig: {
+        position: { x: 2613, z: 3092, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Runecraft: 1, Magic: 66, Mining: 41, Attack: 40, Hitpoints: 60, Defence: 40, Agility: 50 },
+        bank: [{ id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1442, count: 1 }, { id: 995, count: 100 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^STRICT_FIRE_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        return r.ok === true && r.level >= 35 && r.mined >= 40 && r.consumed >= 40 && r.crafted >= 40 && !/dueling-tele/.test(s);
+      },
+    }),
     skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=body', 'ESSENCE_TARGET=54', 'CAP=3000'], {
       key: 'extra:rc-body-edgeville',
       presetConfig: {
@@ -798,6 +813,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'fighter:wizard', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['wizard', '10000', 'wizard', 'MAX_KILLS=200', 'UNTIL_ITEM=water talisman'], output: /kills=(\d+)/,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 3110, z: 3170, level: 0 }, bank: [{ id: 379, count: 40 }] } },
+    { key: 'fighter:dark_wizard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['dark_wizard', '10000', 'dark_wizard', 'MAX_KILLS=300', 'UNTIL_ITEM=fire talisman', 'RECONCILE_LOADOUT=1'], output: /kills=(\d+)/, timeoutMs: 900_000,
+      pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1385, count: 1, slot: 3 }], bank: [{ id: 1333, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 379, count: 160 }] } },
+    { key: 'extra:dark_wizard_both', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['dark_wizard', '12000', 'dark_wizard', 'MAX_KILLS=400', 'UNTIL_ITEM=water talisman,fire talisman', 'RECONCILE_LOADOUT=1'], output: /kills=(\d+)/, timeoutMs: 900_000,
+      pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1385, count: 1, slot: 3 }], bank: [{ id: 1333, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 379, count: 160 }] } },
     // The strict body talisman from the East Ardougne market guards (guard.rs2 3 of 128) with extra:giant-body-talisman's
     // kit (Attack, Strength, Defence and Hitpoints 60, rune scimitar, iron chainbody and platelegs, 5 sharks).
     { key: 'fighter:ardougne_guard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ardougne_guard', '8000', 'ardougne_guard', 'MAX_KILLS=300', 'UNTIL_ITEM=body talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,
@@ -1470,6 +1491,47 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     skiller('magic', 'alch-train', 'fresh_lumbridge', ['56', '1500'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 54, Hitpoints: 40 }, bank: [{ id: 561, count: 60 }, { id: 314, count: 60 }, { id: 1387, count: 1 }] } }),
     skiller('magic', 'splash-coop', 'fresh_lumbridge', ['8', '600'], { presetConfig: { inventory: [{ id: 556, count: 25 }, { id: 558, count: 15 }, { id: 555, count: 6 }, { id: 557, count: 4 }, { id: 559, count: 2 }] } }),
     skiller('magic', 'splash', 'fresh_lumbridge', ['21', '1500'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 19, Hitpoints: 40 }, bank: [{ id: 559, count: 40 }, { id: 557, count: 120 }, { id: 555, count: 120 }, { id: 558, count: 2 }, { id: 556, count: 2 }] } }),
+    skiller('magic', 'own-curse', 'fresh_lumbridge', ['66', '15000'], {
+      timeoutMs: 900_000,
+      presetConfig: {
+        position: { x: 3253, z: 3420, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Magic: 31, Runecraft: 1, Mining: 41, Attack: 40, Hitpoints: 60, Defence: 40 },
+        equipment: [{ id: 1385, count: 1, slot: 3 }],
+        bank: [{ id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1444, count: 1 }, { id: 1446, count: 1 }, { id: 995, count: 200 }],
+      },
+      pass: s => ok(s) && /level=66 /.test(s),
+    }),
+    skiller('magic', 'own-curse', 'fresh_lumbridge', ['99', '40000'], {
+      key: 'extra:magic-curse-99-own-splash',
+      timeoutMs: 900_000,
+      presetConfig: {
+        position: { x: 2613, z: 3092, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Magic: 66, Runecraft: 35, Mining: 41, Smithing: 35, Crafting: 66, Ranged: 50, Attack: 40, Hitpoints: 60, Defence: 40 },
+        equipment: [{ id: 1385, count: 1, slot: 3 }],
+        bank: [
+          { id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1444, count: 1 }, { id: 1446, count: 1 },
+          { id: 2351, count: 13 }, { id: 2347, count: 1 }, { id: 1751, count: 1 }, { id: 1733, count: 1 }, { id: 1734, count: 1 }, { id: 995, count: 200 },
+        ],
+      },
+      pass: s => ok(s) && /level=99 /.test(s),
+    }),
+    {
+      key: 'extra:magic-camelot-own-laws',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/aio-skiller.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['artisan', 'magic', 'teleport', 'camelot', '140', '900', 'MEMBERS=1'],
+      timeoutMs: 600_000,
+      presetConfig: {
+        position: { x: 2615, z: 3332, level: 0 },
+        skills: { Magic: 45, Hitpoints: 40 },
+        equipment: [{ id: 1381, count: 1, slot: 3 }],
+        bank: [{ id: 563, count: 140 }],
+      },
+      pass: s => ok(s) && /"casts":140\b/.test(s) && loggedOutOnce(s),
+    },
     // Curse over the fence from Magic 61 on a full shop rune kit (no staff); extra:magic-curse-staff-earth is the strict own-rune case.
     { ...skiller('magic', 'splash', 'fresh_lumbridge', ['66', '3000'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 61, Hitpoints: 99 }, bank: [{ id: 559, count: 70 }, { id: 557, count: 210 }, { id: 555, count: 140 }] } }),
       key: 'extra:magic-curse-61-66', timeoutMs: 900_000 },

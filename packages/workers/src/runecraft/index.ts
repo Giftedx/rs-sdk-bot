@@ -19,6 +19,7 @@ import { mainRuneStage } from './carrier-stage';
 import { runRuneCarriers } from './carriers';
 import { runecraftEstimate, runecraftPreflight, toRunecraftWorkerOutcome } from './preflight';
 import { natureRouteJob, runNatureTrips } from './shilo';
+import { runStrictFireRunecraft } from './strict-fire';
 import { runRuneSupply, runeSupplyTarget } from './supply';
 import {
     type NatureJob,
@@ -54,6 +55,24 @@ export async function runRunecraftSession(
             xpGained: res.xp,
             itemsDelta: { 1436: -res.consumed, 556: res.runes },
             detail: `airRunes=${res.runes} essence=0 runecraftXp=${res.xp} ticks=${res.ticks}${stoppedAir ? ' (stopped)' : ''}`,
+            data: res,
+        };
+    }
+    if (cfg.mode === 'fire-yanille') {
+        const res = await runStrictFireRunecraft(s, runeBankTarget(cfg.targetLevel), {
+            cap: cfg.cap,
+            xpRate: cfg.xpRate,
+            stop,
+            deps: { runecraftDeps: cfg.deps },
+        });
+        const detail = 'failure' in res && res.failure ? String(res.failure) : `runecraft=${res.level} mined=${res.mined} consumed=${res.consumed} crafted=${res.crafted}`;
+        return {
+            ok: res.ok,
+            kind: res.ok ? 'completed' : stop() ? 'stopped' : outcomeFromFailure('fire-yanille', detail),
+            mode: 'fire-yanille',
+            unitsCompleted: res.consumed,
+            xpGained: res.xp,
+            detail,
             data: res,
         };
     }
@@ -252,6 +271,25 @@ export async function runRunecraftCli(
         }
     }
 
+    if (method === 'fire-yanille') {
+        const target = runeBankTarget(Number(args[0] ?? env.TARGET_LEVEL ?? 99));
+        if (!account) throw Error('account argument required');
+        let stopped = false;
+        const s = await open(account, { onStop: async () => { stopped = true; } });
+        try {
+            const r = await runStrictFireRunecraft(s, target, {
+                cap: Number(env.CAP ?? 60000),
+                stop: () => stopped || isStopFilePresent(account),
+                deps: { runecraftDeps: deps },
+            });
+            await fin([s], r.ok, `runecraft=${r.level} mined=${r.mined} trips=${r.trips} consumed=${r.consumed} crafted=${r.crafted}${'failure' in r ? ' ' + r.failure : ''}`);
+            return r.ok ? 0 : 1;
+        } catch (error) {
+            await fin([s], false, String(error));
+            return 1;
+        }
+    }
+
     if (method === 'nature') {
         const jobPath = args[0];
         if (!account) throw Error('usage: runecraft nature <account> [job.json]');
@@ -371,6 +409,7 @@ export * from './air';
 export * from './bank-craft';
 export * from './shilo';
 export * from './supply';
+export * from './strict-fire';
 export * from './carrier-trade';
 export * from './carrier-bank';
 export * from './carrier-roster';

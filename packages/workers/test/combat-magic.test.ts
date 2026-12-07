@@ -54,6 +54,7 @@ import {
     withIncomingProtection,
     type CombatSession,
 } from '../src/combat';
+import { planOwnRuneCurseEssence, runOwnRuneCurse } from '../src/combat/magic-own-curse';
 
 const SPLASH_TO = 66;
 const SPLASH_KIT = { 'body rune': 150, 'earth rune': 425, 'water rune': 300 } as const;
@@ -1565,5 +1566,169 @@ test('the coop site takes Wind Strike runes from a bank in reach when the pack h
         expect(empty.withdraws).toEqual([]);
     } finally {
         empty.end();
+    }
+});
+
+test('planOwnRuneCurseEssence stages Water->46->Body->Water and counts exact air<5 essence', () => {
+    const p66 = planOwnRuneCurseEssence({
+        magicXp: xpForLevel(31),
+        targetLevel: 66,
+        rcXp: 0,
+        ownedBody: 0,
+        ownedWater: 0,
+        ownedEssence: 0,
+        magicLevel: 31,
+    });
+    expect(p66.site).toBe('aubury');
+    expect(p66.phases[0]?.altar).toBe('air');
+    expect(p66.phases.some(p => p.altar === 'water')).toBe(true);
+    expect(p66.phases.some(p => p.altar === 'body')).toBe(true);
+    expect(p66.waterNeeded).toBe(p66.bodyNeeded * 2);
+
+    const p99 = planOwnRuneCurseEssence({
+        magicXp: xpForLevel(66),
+        targetLevel: 99,
+        rcXp: xpForLevel(35),
+        ownedBody: 0,
+        ownedWater: 0,
+        ownedEssence: 0,
+        magicLevel: 66,
+    });
+    expect(p99.site).toBe('distentor');
+    // At RC 35 -> 99: Water stages first until RC 46, then Body at 2x pushes past 57, then Water at 4x.
+    expect(p99.phases.map(p => p.altar)).toEqual(['water', 'body', 'water']);
+    expect(p99.totalEssenceNeeded).toBeLessThan(1450);
+
+    const p66Unarmored = planOwnRuneCurseEssence({
+        magicXp: xpForLevel(31),
+        targetLevel: 66,
+        rcXp: 0,
+        ownedBody: 0,
+        ownedWater: 0,
+        ownedEssence: 0,
+        magicLevel: 31,
+        unarmored: true,
+    });
+    expect(p66Unarmored.bodyNeeded).toBeGreaterThan(p66.bodyNeeded);
+    expect(p66Unarmored.waterNeeded).toBeGreaterThan(p66.waterNeeded);
+});
+
+test('runOwnRuneCurse keeps allowZaffShop=false when Staff of earth is owned and crafts+equips -65 splash armor', async () => {
+    let tick = 0;
+    let magicLevel = 66;
+    let mXp = xpForLevel(66);
+    let rcLevel = 35;
+    let rXp = xpForLevel(35);
+    let gen = 0;
+    let open = false;
+    const inv: any[] = [];
+    const eq: any[] = [];
+    const bank: any[] = [
+        { id: 1385, name: 'Staff of earth', count: 1 },
+        { id: 1275, name: 'Rune pickaxe', count: 1 },
+        { id: 1444, name: 'Water talisman', count: 1 },
+        { id: 1446, name: 'Body talisman', count: 1 },
+        { id: 2351, name: 'Iron bar', count: 13 },
+        { id: 1751, name: 'Blue dragonhide', count: 1 },
+        { id: 995, name: 'Coins', count: 100 },
+    ];
+    const seen: string[] = [];
+    let splashZaffOpt: boolean | undefined;
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => { tick++; for (const f of listeners) f(); }, 1);
+    const s: any = {
+        name: 'own-curse-mock',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (f: () => void) => { listeners.add(f); return () => listeners.delete(f); },
+        bankObservation: () => (open ? { generation: gen, items: bank } : null),
+        sdk: {
+            getState: () => ({ player: { worldX: 2613, worldZ: 3092, level: 0, lifeId: 1 }, bank: { isOpen: open, items: bank }, inventory: inv, equipment: eq }),
+            getInventory: () => inv,
+            getEquipment: () => eq,
+            getSkill: (n: string) => n === 'Magic'
+                ? { baseLevel: magicLevel, level: magicLevel, experience: mXp }
+                : n === 'Runecraft'
+                    ? { baseLevel: rcLevel, level: rcLevel, experience: rXp }
+                    : n === 'Smithing'
+                        ? { baseLevel: 35, level: 35, experience: 10000 }
+                        : n === 'Crafting'
+                            ? { baseLevel: 66, level: 66, experience: 50000 }
+                            : { baseLevel: 50, level: 50, experience: 20000 },
+            getSkillXp: (n: string) => n === 'Magic' ? mXp : n === 'Runecraft' ? rXp : 10000,
+        },
+        bot: {
+            openBank: async () => { open = true; gen++; return { success: true }; },
+            closeBank: async () => { open = false; return { success: true }; },
+            withdrawItem: async (item: any, n: number) => {
+                const row = bank.find(r => r.id === item.id);
+                if (!row || row.count < n) return { success: false };
+                row.count -= n;
+                inv.push({ id: row.id, name: row.name, count: n, slot: inv.length });
+                gen++;
+                return { success: true };
+            },
+            equipItem: async (item: any) => {
+                const idx = inv.indexOf(item);
+                if (idx >= 0) inv.splice(idx, 1);
+                eq.push({ id: item.id, name: item.name, count: 1, slot: eq.length });
+                return { success: true };
+            },
+            unequipItem: async (item: any) => {
+                const idx = eq.indexOf(item);
+                if (idx >= 0) eq.splice(idx, 1);
+                inv.push({ id: item.id, name: item.name, count: 1, slot: inv.length });
+                return { success: true };
+            },
+            depositItem: async (item: any) => {
+                const idx = inv.indexOf(item);
+                if (idx >= 0) inv.splice(idx, 1);
+                return { success: true };
+            },
+        },
+    };
+    try {
+        const res = await runOwnRuneCurse(s, {
+            target: 99,
+            cap: 20000,
+            deps: {
+                travel: async (_s, to) => { seen.push(`travel:${to.x},${to.z}`); return { ok: true }; },
+                gatherEssence: async (_s, o) => {
+                    seen.push(`gather:${o.site}:${o.maxTrips}:${o.bankAt}`);
+                    const m = (o.maxTrips ?? 1) * o.bankAt;
+                    const row = bank.find(r => r.id === 1436);
+                    if (row) row.count += m; else bank.push({ id: 1436, name: 'Rune essence', count: m });
+                    return { ok: true, totalMined: m, totalBanked: m, held: 0, trips: o.maxTrips ?? 1, died: false, failure: '' };
+                },
+                craftBank: async (_s, _t, o) => {
+                    seen.push(`craft:${o?.altar}:${o?.essenceTarget ?? '-'}`);
+                    return { ok: true, level: rcLevel = 65, consumed: o?.essenceTarget ?? 10, crafted: 100, trips: 1, xp: 1000 };
+                },
+                smithBatch: async (_s, o) => {
+                    seen.push(`smith:${o.product}`);
+                    bank.push({ id: o.product, name: 'Iron', count: 1 });
+                    return { ok: true } as any;
+                },
+                craftDhide: async () => {
+                    seen.push('craft-vambs');
+                    bank.push({ id: 2487, name: 'Blue d\'hide vamb', count: 1 });
+                    return { ok: true, produced: 1, ticks: 5, summary: 'ok' };
+                },
+                splash: async (_s, o) => {
+                    splashZaffOpt = o.allowZaffShop;
+                    magicLevel = 99;
+                    mXp = xpForLevel(99);
+                    return { ok: true, level: 99, gained: 33, xp: mXp - xpForLevel(66), casts: 1239, refused: 0, missed: 0, waited: 0, stop: '', quiet: '', hpMin: 50, ticks: 6500 };
+                },
+            },
+        });
+        expect(res.ok).toBe(true);
+        expect(splashZaffOpt).toBe(false);
+        expect(seen).toContain('smith:1153');
+        expect(seen).toContain('smith:1115');
+        expect(seen).toContain('craft-vambs');
+        expect(eq.map(i => i.id).sort((a, b) => a - b)).toEqual([1067, 1115, 1153, 1191, 2487]);
+    } finally {
+        clearInterval(timer);
     }
 });

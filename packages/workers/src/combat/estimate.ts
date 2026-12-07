@@ -19,6 +19,7 @@ const BASE_RATES: Readonly<Record<CombatMode, BaseRateSpec>> = {
     druid: { xpPerTick: 110, skill: 'Attack', unitsPerTick: 0.05, gpPerTick: 12, minBatchUnits: 15, outputsPerUnit: { 526: 1, 207: (57 / 128) * (11 / 128), 563: 14 / 128, 561: 3 / 128, 231: 1 / 128 } },
     unicorn: { xpPerTick: 95, skill: 'Attack', unitsPerTick: 0.04, gpPerTick: 8, minBatchUnits: 4, outputsPerUnit: { 237: 1, 526: 1 } },
     wizard: { xpPerTick: 80, skill: 'Attack', unitsPerTick: 0.05, gpPerTick: 4, minBatchUnits: 20, outputsPerUnit: { 526: 1, 1444: 3 / 128 } },
+    dark_wizard: { xpPerTick: 85, skill: 'Attack', unitsPerTick: 0.055, gpPerTick: 5, minBatchUnits: 20, outputsPerUnit: { 526: 1, 1442: 2 / 128, 1444: 2 / 128 } },
     ardougne_guard: { xpPerTick: 80, skill: 'Attack', unitsPerTick: 0.07, gpPerTick: 4, minBatchUnits: 20, outputsPerUnit: { 526: 1, 1446: 3 / 128 } },
     giant: { xpPerTick: 160, skill: 'Strength', unitsPerTick: 0.04, gpPerTick: 6, minBatchUnits: 15, outputsPerUnit: { 532: 1, 225: 11 / 128, 561: 12 / 128, 564: 4 / 128, 563: 6 / 128 } },
     trooper: { xpPerTick: 260, skill: 'Strength', unitsPerTick: 0.055, gpPerTick: 0, minBatchUnits: 20, outputsPerUnit: { 526: 1 } },
@@ -54,6 +55,7 @@ const BASE_RATES: Readonly<Record<CombatMode, BaseRateSpec>> = {
     'magic-npc': { xpPerTick: 95, skill: 'Magic', unitsPerTick: 0.14, gpPerTick: -6, minBatchUnits: 1 },
     'magic-splash': { xpPerTick: 115, skill: 'Magic', unitsPerTick: 0.2, gpPerTick: -5, minBatchUnits: 20 },
     'magic-splash-coop': { xpPerTick: 65, skill: 'Magic', unitsPerTick: 0.18, gpPerTick: 0, minBatchUnits: 10 },
+    'magic-own-curse': { xpPerTick: 52, skill: 'Magic', unitsPerTick: 0.07, gpPerTick: 0, minBatchUnits: 20 },
     'prayer-flick': { xpPerTick: 90, skill: 'Attack', unitsPerTick: 0.04, gpPerTick: 2, minBatchUnits: 1 },
 };
 
@@ -64,6 +66,7 @@ const NON_DAMAGE_COMBAT_MODES = new Set<CombatMode>([
     'trawler-at-site',
     'magic-splash',
     'magic-splash-coop',
+    'magic-own-curse',
     'taverley_scales',
 ]);
 

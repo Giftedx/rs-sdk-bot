@@ -435,6 +435,7 @@ export async function runCombatModuleSession(
             case 'druid':
             case 'unicorn':
             case 'wizard':
+            case 'dark_wizard':
             case 'ardougne_guard':
             case 'giant':
             case 'trooper':
@@ -681,6 +682,17 @@ export async function runCombatModuleSession(
                 });
                 break;
             }
+            case 'magic-own-curse': {
+                const { runOwnRuneCurse } = await import('./magic-own-curse');
+                const target = cfg.targetLevel ?? Number(cfg.args?.[0] ?? 66);
+                const curseCap = Number(cfg.args?.[1] ?? cap);
+                result = await runOwnRuneCurse(session, {
+                    target,
+                    cap: curseCap,
+                    stop: isStopped,
+                });
+                break;
+            }
             case 'prayer-flick': {
                 const { withCombatPrayer, withIncomingProtection } = await import('./prayer-flick');
                 if (env.INCOMING_PROTECTION === '1') {
@@ -849,6 +861,7 @@ export async function runCombatModeCli(
         case 'druid':
         case 'unicorn':
         case 'wizard':
+        case 'dark_wizard':
         case 'ardougne_guard':
         case 'giant':
         case 'trooper':
@@ -960,6 +973,9 @@ export async function runCombatModeCli(
             return;
         case 'magic-splash-coop':
             await (await import('./magic')).runSplashCli([account, ...positional], env, 'coop', hooks.leaveStarter);
+            return;
+        case 'magic-own-curse':
+            await (await import('./magic-own-curse')).runOwnRuneCurseCli([account, ...positional], env);
             return;
         case 'prayer-flick':
             await (await import('./prayer-flick')).runPrayerFlickCli([account, ...positional], env);

@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
-import { accountOf, countItems, finish, getWorld, openBot, sessionDied, settle } from '../../../core/src/bot';
+import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessionDied, settle } from '../../../core/src/bot';
 import { bankTravelTolerance, fittingBankBatch, validateBankRouteJob, type BankProfile, type BankRouteJob } from '../../../core/src/bank-trip';
 import { objId } from '../../../core/src/content-facts';
 import { equipmentObserved } from '../../../core/src/container-observation';
@@ -1149,6 +1149,10 @@ export async function runTeleportMagic(s: Session, t: NativeTeleport, o: { casts
     };
     try {
         while (casts < o.casts && !over()) {
+            if (randomEventsOf(s)?.busy()) {
+                await waitTicks(s, 1);
+                continue;
+            }
             await s.bot.dismissBlockingUI();
             if (over()) break;
             const costs = Object.fromEntries(
@@ -1160,6 +1164,9 @@ export async function runTeleportMagic(s: Session, t: NativeTeleport, o: { casts
                 stop = 'runes';
                 break;
             }
+            const castStart = s.tick();
+            const pStart = st()?.player;
+            const startedAtDest = !!pStart && Math.max(Math.abs(pStart.worldX - t.to.x), Math.abs(pStart.worldZ - t.to.z)) <= 2;
             const reply = (await s.direct({ type: 'clickComponent', componentId: componentId(t.component), reason: 'SDK' })) as { success?: boolean };
             if (reply?.success === false) throw Error('teleport dispatch refused');
             await waitUntil(s, () => over() || teleportReceipt(t, costs, b, counts(), x0, xp(), st()?.player), {
@@ -1169,7 +1176,8 @@ export async function runTeleportMagic(s: Session, t: NativeTeleport, o: { casts
                 throw Error('teleport rune/XP/destination effect missing; check native quest, scroll and member requirements');
             }
             casts++;
-            // teleport.rs2:54-66 runs p_delay(1), p_delay(0), then ~p_telejump_safe, so player.delayed is already false here.
+            // teleport.rs2 runs p_delay(1) + p_delay(0) (= 4t total cycle) before ~p_telejump_safe.
+            // Away casts wait 4t inside teleportReceipt for movement; same-tile casts match XP/runes at +1t.
             if (o.combo && !over()) {
                 const r = await runItemMagic(s, o.combo, { count: 1, cap: Math.max(1, o.cap - (s.tick() - start)), members: o.members, stop: over });
                 if (!r.ok) throw Error('teleport alch combo ' + r.stop);
@@ -1177,6 +1185,9 @@ export async function runTeleportMagic(s: Session, t: NativeTeleport, o: { casts
                 if (casts < o.casts && !over()) {
                     await rest(spellDelay(o.combo.name) + 1);
                 }
+            } else if (startedAtDest && casts < o.casts && !over()) {
+                const delayRem = castStart + 4 - s.tick();
+                if (delayRem > 0) await rest(delayRem);
             }
             console.log('TELEPORT_MAGIC_CAST ' + JSON.stringify({ casts, combos, destination: t.name, tick: s.tick() }));
         }

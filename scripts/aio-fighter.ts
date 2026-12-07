@@ -84,6 +84,12 @@ export const FIGHTER_PROFILES: readonly FighterProfileSpec[] = [
         description: 'Kill the wizards at the Wizards\' Tower until a water talisman drops, then bank it at Draynor',
     },
     {
+        target: 'dark_wizard',
+        script: 'scripts/aio-fighter.ts',
+        defaultEnv: { TARGET: 'dark_wizard', CAP: '10000', MAX_KILLS: '300', UNTIL_ITEM: 'fire talisman' },
+        description: 'Kill the Dark Wizards at the Dark Wizards\' Tower until the requested talisman(s) drop, then bank them at Falador West',
+    },
+    {
         target: 'ardougne_guard',
         script: 'scripts/aio-fighter.ts',
         defaultEnv: { TARGET: 'ardougne_guard', CAP: '10000', MAX_KILLS: '300', UNTIL_ITEM: 'body talisman' },

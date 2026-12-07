@@ -72,6 +72,7 @@ import {
     observeCraftCompletion,
     outsideAirAltar,
     pipelineOpeningReady,
+    planStrictFireEssence,
     requireNatureEligibility,
     ruinTarget,
     runeAltarStaging,
@@ -100,6 +101,7 @@ import {
     runRuneBankCraft,
     runRuneSupply,
     runRunecraftCli,
+    runStrictFireRunecraft,
     runecraftEstimate,
     runecraftPreflight,
     runecraftWorker,
@@ -3347,4 +3349,124 @@ test('turnaroundDepartureTile adds the altar walk to the bank burst only where i
     expect(turnaroundDepartureTile({ ...base, closesForTeleport: true })).toBeUndefined();
     expect(turnaroundDepartureTile({ ...base, packetCount: 5 })).toBeUndefined();
     expect(turnaroundDepartureTile({ ...base, pathReaches: () => false })).toBeUndefined();
+});
+
+test('strict fire-yanille planner stages air<14, fire>=14, and distentor site at Magic 66+', () => {
+    const p1 = planStrictFireEssence({ rcXp: 0, targetLevel: 77, ownedEssence: 0, magicLevel: 66 });
+    expect(p1.site).toBe('distentor');
+    expect(p1.airEssence).toBe(14);
+    expect(p1.fireEssence).toBeGreaterThan(700);
+    expect(p1.totalEssenceNeeded).toBe(p1.airEssence + p1.fireEssence);
+    expect(p1.mineNeeded).toBe(p1.totalEssenceNeeded);
+
+    const p2 = planStrictFireEssence({ rcXp: 2000, targetLevel: 35, ownedEssence: 10, magicLevel: 30 });
+    expect(p2.site).toBe('aubury');
+    expect(p2.airEssence).toBe(0);
+    expect(p2.mineNeeded).toBe(Math.max(0, p2.fireEssence - 10));
+});
+
+test('fire-yanille preflight requires Rune Mysteries, talismans, and pickaxe (not pre-mined essence)', () => {
+    const acct = makeRcAccount({
+        name: 'StrictFire',
+        skills: { Runecraft: { level: 1, xp: 0 }, Magic: { level: 66, xp: 50000 } },
+        quests: { 'Rune Mysteries': 'complete' },
+        bank: {
+            items: { 1275: 1, 1438: 1, 1442: 1 },
+            observedAt: 1000,
+            trusted: true,
+        },
+    });
+    const world = makeRcWorld(acct);
+    expect(runecraftPreflight(acct, { mode: 'fire-yanille', targetLevel: 99 }, world).ok).toBe(true);
+    expect(runecraftEstimate(acct, { mode: 'fire-yanille', targetLevel: 99 }, world).xpPerTick).toBeGreaterThan(15);
+
+    const noPick = { ...acct, bank: { items: { 1438: 1, 1442: 1 }, observedAt: 1000, trusted: true } };
+    expect(runecraftPreflight(noPick, { mode: 'fire-yanille', targetLevel: 99 }, world).ok).toBe(false);
+    const noFireTally = { ...acct, bank: { items: { 1275: 1, 1438: 1 }, observedAt: 1000, trusted: true } };
+    expect(runecraftPreflight(noFireTally, { mode: 'fire-yanille', targetLevel: 99 }, world).ok).toBe(false);
+});
+
+test('runStrictFireRunecraft orchestrates Distentor full+short essence batches -> Air<14 -> Fire craft', async () => {
+    let tick = 0;
+    let rcXp = 0;
+    let rcLevel = 1;
+    let gen = 0;
+    let bankOpen = false;
+    const bank: { id: number; name: string; count: number }[] = [
+        { id: 1275, name: 'Rune pickaxe', count: 1 },
+        { id: 1438, name: 'Air talisman', count: 1 },
+        { id: 1442, name: 'Fire talisman', count: 1 },
+    ];
+    const eq: { id: number; name: string; count: number; slot: number }[] = [{ id: 1385, name: 'Staff of earth', count: 1, slot: 3 }];
+    const inv: { id: number; name: string; count: number; slot: number }[] = [];
+    const calls: string[] = [];
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const f of listeners) f();
+    }, 1);
+    const s: any = {
+        name: 'strict-fire-mock',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (f: () => void) => { listeners.add(f); return () => listeners.delete(f); },
+        bankObservation: () => (bankOpen ? { generation: gen, items: bank } : null),
+        sdk: {
+            getState: () => ({ player: { worldX: 2613, worldZ: 3092, level: 0, lifeId: 1 }, bank: { isOpen: bankOpen, items: bank }, inventory: inv, equipment: eq }),
+            getInventory: () => inv,
+            getEquipment: () => eq,
+            getSkill: (n: string) => n === 'Runecraft' ? { baseLevel: rcLevel, level: rcLevel, experience: rcXp } : { baseLevel: 66, level: 66, experience: 50000 },
+            getSkillXp: (n: string) => n === 'Runecraft' ? rcXp : 0,
+        },
+        bot: {
+            openBank: async () => { bankOpen = true; gen++; return { success: true }; },
+            closeBank: async () => { bankOpen = false; return { success: true }; },
+            unequipItem: async (item: any) => {
+                const idx = eq.indexOf(item);
+                if (idx >= 0) { eq.splice(idx, 1); inv.push({ id: item.id, name: item.name, count: item.count, slot: inv.length }); }
+                return { success: true };
+            },
+            depositItem: async (item: any) => {
+                const idx = inv.indexOf(item);
+                if (idx >= 0) {
+                    const row = bank.find(r => r.id === item.id);
+                    if (row) row.count += item.count; else bank.push({ id: item.id, name: item.name, count: item.count });
+                    inv.splice(idx, 1);
+                    gen++;
+                }
+                return { success: true };
+            },
+        },
+    };
+    try {
+        const res = await runStrictFireRunecraft(s, 35, {
+            cap: 5000,
+            deps: {
+                travel: async (_s, to) => { calls.push(`travel:${to.x},${to.z}`); return { ok: true }; },
+                gatherEssence: async (_s, o) => {
+                    calls.push(`gather:${o.site}:max=${o.maxTrips}:bankAt=${o.bankAt}`);
+                    const mined = (o.maxTrips ?? 1) * o.bankAt;
+                    const row = bank.find(r => r.id === 1436);
+                    if (row) row.count += mined; else bank.push({ id: 1436, name: 'Rune essence', count: mined });
+                    return { ok: true, totalMined: mined, totalBanked: mined, held: 0, trips: o.maxTrips ?? 1, died: false, failure: '' };
+                },
+                craftBank: async (_s, tgt, o) => {
+                    const altar = o?.altar ?? 'fire';
+                    calls.push(`craft:${altar}:${tgt}`);
+                    if (altar === 'air') { rcXp = 875; rcLevel = 14; return { ok: true, level: 14, consumed: 7, crafted: 14, trips: 1, xp: 875 }; }
+                    rcXp = 9000; rcLevel = 35;
+                    return { ok: true, level: 35, consumed: 45, crafted: 90, trips: 2, xp: 8125 };
+                },
+            },
+        });
+        expect(res.ok).toBe(true);
+        expect(res.level).toBe(35);
+        expect(calls[0]).toContain('gather:distentor:max=2:bankAt=28');
+        expect(calls[1]).toContain('gather:distentor:max=1:bankAt=10');
+        expect(calls).toContain('craft:air:14');
+        expect(calls).toContain('craft:fire:35');
+        expect(eq.length).toBe(0);
+    } finally {
+        clearInterval(timer);
+    }
 });
