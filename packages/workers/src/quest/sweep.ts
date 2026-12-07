@@ -1214,6 +1214,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     curSlots = slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays);
                 }
             }
+            if (quest === 'chompybird') {
+                const fw = p.withdraw.find((w) => w.id === 314);
+                const fExtra = countItems(rows(), 314) - (fw?.count ?? 0);
+                if (fw && fExtra > 0) fw.count += Math.min(fExtra, 200 - fw.count);
+            }
             const hubBank = prestageBankHubItems(quest, upcomingQuests, here(), pack(), rows(), p.withdraw, 28 - stays - curSlots);
             if (hubBank.length) {
                 for (const item of hubBank) hubIds.add(item.id);

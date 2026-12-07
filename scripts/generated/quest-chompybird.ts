@@ -124,6 +124,10 @@ try {
     const makeOgreArrows = async (need: number) => {
         let madeOne = false;
         for (let round = 0; round < 6 && (!madeOne || q.cnt(ITEM.arrow) < need) && !q.stats.died; round++) {
+            if (!q.has(ITEM.headless) && !q.has(ITEM.feather)) {
+                if (q.has(ITEM.arrow)) break;
+                await q.fail('flights: missing 314');
+            }
             if (!q.has(ITEM.shaft) && !q.has(ITEM.headless)) {
                 if (!q.has(ITEM.log)) await chopAcheyLog();
                 await combine('shafts', ITEM.knife, ITEM.log, () => q.has(ITEM.shaft));
@@ -228,10 +232,15 @@ try {
             if (!worn(ITEM.arrow) && q.has(ITEM.arrow)) {
                 await q.step('rewield arrows', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.arrow)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.arrow), 3, 3);
             }
-            const ga = !worn(ITEM.arrow) && !q.has(ITEM.arrow) ? ground(ITEM.arrow) : undefined;
-            if (ga) { await q.s.direct({ type: 'pickupItem', x: ga.x, z: ga.z, itemId: ga.id, reason: 'SDK' }); await q.waitUntil(() => q.has(ITEM.arrow), 6); continue; }
+            const ga = (!worn(ITEM.arrow) && !q.has(ITEM.arrow)) || (!liveChompy() && !deadChompy() && !ground(ITEM.raw)) ? ground(ITEM.arrow) : undefined;
+            if (ga) {
+                const aBefore = q.cnt(ITEM.arrow) + arrowEquip();
+                await q.s.direct({ type: 'pickupItem', x: ga.x, z: ga.z, itemId: ga.id, reason: 'SDK' });
+                await q.waitUntil(() => q.cnt(ITEM.arrow) + arrowEquip() > aBefore || !ground(ITEM.arrow), 6);
+                continue;
+            }
             if (!worn(ITEM.arrow) && !q.has(ITEM.arrow)) {
-                if (!q.has(ITEM.knife) || !q.has(ITEM.chisel) || !q.has(ITEM.feather)) await q.fail('out of ogre arrows');
+                if (!q.has(ITEM.knife) || !q.has(ITEM.chisel) || (!q.has(ITEM.feather) && !q.has(ITEM.headless))) await q.fail('out of ogre arrows');
                 await makeOgreArrows(12);
                 continue;
             }
