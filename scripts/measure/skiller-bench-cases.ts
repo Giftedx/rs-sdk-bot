@@ -1535,5 +1535,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => (s.match(/^LOGOUT logged-out\r?$/gm) ?? []).length === 2
         && new RegExp(`^RESULT ok ironman-superheat \\{"mode":"${mode}","essenceUsed":10,"natureCrafted":10,"ironOre":10,"ironBars":10,"runecraftXp":2250,"magicXp":14125,"smithingXp":3125,`, 'm').test(s),
     })),
+    { key: 'extra:cook-catherby-shilo-99', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['cooking', 'food', '3500', 'shilo', 'TARGET_LEVEL=99'],
+      timeoutMs: 900_000,
+      presetConfig: { position: { x: 2809, z: 3441, level: 0 }, skills: { Cooking: 40 }, bank: [{ id: 335, count: 320 }, { id: 331, count: 320 }] },
+      pass: s => ok(s) && Number(/cookedTotal=(\d+)/.exec(s)?.[1] ?? 0) >= 400 && /LOGOUT logged-out/.test(s),
+      output: /cookedTotal=(\d+)/,
+    },
+    { key: 'extra:cook-catherby-from-shilo', engineEnv: { NODE_MEMBERS: 'true' }, script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['cooking', 'food', '1200', 'shilo', 'MAX_MAKE=28'],
+      timeoutMs: 300_000,
+      presetConfig: { position: { x: 2852, z: 2953, level: 0 }, varps: { 116: 15 }, skills: { Cooking: 70 }, bank: [{ id: 995, count: 1000 }, { id: 335, count: 14 }, { id: 331, count: 14 }] },
+      pass: s => ok(s) && /cookedTotal=28\b/.test(s) && /LOGOUT logged-out/.test(s),
+      output: /cookedTotal=(\d+)/,
+    },
   ];
 }

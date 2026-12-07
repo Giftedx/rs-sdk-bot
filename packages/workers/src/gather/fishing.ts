@@ -25,6 +25,7 @@ import { opportunisticShopDecision } from '../../../core/src/shop-seen';
 import { depositItemsBatchFast, dismissDialogs, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from '../bank-artisan/burst';
 import { ensureSessionBankOpen } from '../shared/bank-staging';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { xpForLevel } from '../../../core/src/xp-curve';
 import { type PathDeps, type PathPoint, type PathTile, expandPath, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { type BotWorldState, type NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
@@ -369,6 +370,7 @@ export interface FishDriver {
     wait: (test: () => boolean, ticks: number) => Promise<boolean>;
     step: () => Promise<void>;
     search?: (pass: number, stop: () => boolean) => Promise<boolean>;
+    pickSpot?: (s: BotWorldState, method: FishMethod, radius: number) => NearbyNpc | undefined;
     send?: (actions: FishAction[]) => Promise<void>;
     stand?: (spot: NearbyNpc) => Promise<boolean>;
     approachTile?: (spot: NearbyNpc) => { x: number; z: number; steps: number; runOn: boolean } | null;
@@ -452,7 +454,10 @@ async function knifeFishing(
         seenXp = x;
         return s;
     };
-    while (caught < o.amount && !(o.untilLevel && (state().skills.find(s => s.name === 'Fishing')?.level ?? 0) >= o.untilLevel)) {
+    while (
+        caught < o.amount &&
+        !(o.untilLevel && (state().skills.find(sk => sk.name === 'Fishing')?.baseLevel ?? state().skills.find(sk => sk.name === 'Fishing')?.level ?? 0) >= o.untilLevel)
+    ) {
         let s = state();
         if (d.tick() - progress >= o.progressTicks) throw Error('fishing no progress');
         if (profile.bait && stateItemCount(s, profile.bait) < 1) throw Error('fishing bait exhausted');
@@ -464,7 +469,7 @@ async function knifeFishing(
                   .slice(0, dropLimit)
             : [];
         if (dropItems.length === 0 && 28 - s.inventory.length < freeRequired) throw Error('fishing pack capacity before next native roll');
-        const spot = pickFishSpot(s, o.method, 15);
+        const spot = d.pickSpot ? d.pickSpot(s, o.method, 15) : pickFishSpot(s, o.method, 15);
         if (!spot) {
             if (d.search) {
                 if (searches >= 3 || !(await d.search(searches++, () => { state(); return false; }))) {
@@ -675,7 +680,7 @@ export async function runStagedFishing(d: FishDriver, o: FishBatchOptions): Prom
         if (profile.bait && stateItemCount(s, profile.bait) < 1 && !(o.method === 'karambwan' && stateItemCount(s, 3159))) {
             throw Error('fishing bait exhausted');
         }
-        const spot = pickFishSpot(s, o.method);
+        const spot = d.pickSpot ? d.pickSpot(s, o.method, 8) : pickFishSpot(s, o.method);
         if (!spot) {
             active = undefined;
             if (d.search) {
@@ -4255,7 +4260,537 @@ function parseVillageOrder(cfg: NormalizedGatherConfig): VillageOrder {
 export const KARAMBWANJI_LAKE = { x: 2801, z: 3009, level: 0 } as const;
 export const KARAMBWAN_POINT = { x: 2901, z: 3113, level: 0 } as const;
 export const SHILO_FISH_BANK = { x: 2852, z: 2955, level: 0 } as const;
+export const SHILO_RIVER_SPOT = { x: 2848, z: 2970, level: 0 } as const;
+export const SHILO_ROD_SHOP = { x: 2870, z: 2972, level: 0 } as const;
+export const SHILO_SOUTH_ANCHORS = [
+    { x: 2826, z: 2969, level: 0 },
+    { x: 2855, z: 2977, level: 0 },
+    { x: 2838, z: 2974, level: 0 },
+] as const;
 export const DRAYNOR_FISH_BANK = { x: 3092, z: 3243, level: 0 } as const;
+
+const SHILO_AXE_IDS = [1359, 1357, 1355, 1353, 1351] as const;
+
+/** Pick a Shilo fly/bait fishing spot, preferring south-bank spots (z <= 2973), then west-north (z <= 2974), then north-bank. */
+export function pickShiloFishSpot(s: BotWorldState, method: FishMethod, radius = 40): NearbyNpc | undefined {
+    const p = FISH_PROFILES[method];
+    const ids = fishSpotIds(method);
+    const tier = (z: number) => (z <= 2973 ? 0 : z <= 2974 ? 1 : 2);
+    return s.nearbyNpcs
+        .filter(
+            n =>
+                ids.includes(n.id) &&
+                n.reachable !== false &&
+                n.distance <= radius &&
+                n.optionsWithIndex.some(o => o.opIndex === p.op && o.text.toLowerCase() === p.label.toLowerCase()),
+        )
+        .sort((a, b) => tier(a.z) - tier(b.z) || a.distance - b.distance)[0];
+}
+
+/** Conservative feather requirement for Shilo fly fishing to `untilLevel` (worst-case 1,250 XP/trout) or `amount`. */
+export function shiloNeededFeathers(fishingXp: number, untilLevel?: number, amount = 4000): number {
+    if (untilLevel !== undefined) {
+        const remXp = Math.max(0, xpForLevel(untilLevel) - fishingXp);
+        return remXp <= 0 ? 0 : Math.max(1, Math.ceil(remXp / 1250) + 10);
+    }
+    return Math.max(1, amount);
+}
+
+/** Close an open bank via fast direct closeModal with BotActions.closeInterface/closeBank fallback. */
+async function closeSessionBank(s: Session, fastDirect: boolean, over: () => boolean): Promise<void> {
+    if (!s.sdk.getState()?.bank?.isOpen) return;
+    if (fastDirect) {
+        await s.direct({ type: 'closeModal', reason: 'SDK' });
+        if (await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 2 })) return;
+    }
+    if (!s.sdk.getState()?.bank?.isOpen) return;
+    const bot = s.bot as { closeBank?: () => Promise<unknown>; closeInterface?: () => Promise<unknown> };
+    if (typeof bot.closeInterface === 'function') await bot.closeInterface();
+    else if (typeof bot.closeBank === 'function') await bot.closeBank();
+    await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 10 });
+}
+
+/** Walk Shilo river bank anchors (west-south first, then north bank only if south spots are absent). */
+export async function searchShiloFishing(s: Session, method: FishMethod, pass: number, stop: () => boolean): Promise<boolean> {
+    if (pass >= SHILO_SOUTH_ANCHORS.length || stop()) return false;
+    const st = s.sdk.getState();
+    if (st && pickShiloFishSpot(st, method, 40)) return true;
+    const target = SHILO_SOUTH_ANCHORS[pass]!;
+    const res = await walkPath(await sessionWalker(s), [{ x: target.x, z: target.z, tol: 1 }], { maxTicks: 80, stop });
+    return res.ok && !stop();
+}
+
+/** Banked Shilo 3-tick fly/bait fishing: keeps trout/salmon in Shilo bank with optional Lumbridge feather/kit prep. */
+export async function runShiloFlyFishing(
+    s: Session,
+    method: 'fly' | 'riverBait',
+    cfg: NormalizedGatherConfig,
+    stop: () => boolean,
+): Promise<GatherOutcome> {
+    const rawTarget =
+        cfg.target?.count ??
+        (cfg.args[1] !== undefined && /^[0-9]+$/.test(cfg.args[1]) ? Number(cfg.args[1]) : undefined) ??
+        resolveSetting(cfg, 'AMOUNT') ??
+        resolveSetting(cfg, 'TARGET_COUNT') ??
+        resolveSetting(cfg, 'BATCH_UNITS');
+    const rawUntilLevel =
+        cfg.target?.level ??
+        (resolveSetting(cfg, 'FISH_UNTIL_LEVEL') ?? resolveSetting(cfg, 'TARGET_LEVEL')
+            ? Number(resolveSetting(cfg, 'FISH_UNTIL_LEVEL') ?? resolveSetting(cfg, 'TARGET_LEVEL'))
+            : undefined);
+    const untilLevel = rawUntilLevel !== undefined && Number.isFinite(rawUntilLevel) ? rawUntilLevel : undefined;
+    const target = rawTarget !== undefined ? Number(rawTarget) : untilLevel !== undefined ? 4000 : 24;
+    const cap =
+        cfg.target?.capTicks ??
+        (cfg.args[2] !== undefined && /^[0-9]+$/.test(cfg.args[2]) ? Number(cfg.args[2]) : undefined) ??
+        Number(resolveSetting(cfg, 'CAP') ?? 12000);
+    if (!Number.isSafeInteger(target) || target < 1 || !Number.isSafeInteger(cap) || cap < 1) {
+        throw Error(`invalid shilo ${method} fishing target/cap`);
+    }
+    if (untilLevel !== undefined && (!Number.isSafeInteger(untilLevel) || untilLevel < 1 || untilLevel > 99)) {
+        throw Error(`invalid shilo ${method} target level`);
+    }
+    const profile = FISH_PROFILES[method];
+    const start = s.tick();
+    const used = () => s.tick() - start;
+    let ended = false;
+    void s.ended?.then(() => { ended = true; });
+    const firstPlayer = s.sdk.getState()?.player;
+    const over = () => ended || stop() || sessionDied(firstPlayer, s.sdk.getState()?.player) || used() >= cap;
+    const pos = () => s.sdk.getState()?.player;
+    const inv = () => s.sdk.getInventory();
+    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const fishHeld = () => profile.products.reduce((n, id) => n + held(id), 0);
+    const freeSpace = () => 28 - inv().length;
+    const bankItems = () => s.sdk.getState()?.bank?.items ?? [];
+    const bankObsItems = () => s.bankObservation?.()?.items ?? bankItems();
+    const bankCount = (id: number) => bankObsItems().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const fishingLevel = () => s.sdk.getSkill('Fishing')?.baseLevel ?? s.sdk.getSkill('Fishing')?.level ?? 0;
+    const fishingXp = () => s.sdk.getSkillXp('Fishing') ?? 0;
+
+    await waitUntil(s, () => over() || (!!pos() && fishingLevel() > 0), { timeoutTicks: 20 });
+    const startLevel = fishingLevel();
+    if (untilLevel !== undefined && startLevel >= untilLevel) {
+        const msg = `refused: already at target Fishing ${startLevel}/${untilLevel}`;
+        return { ok: true, kind: 'completed', detail: msg, delta: { elapsedTicks: used() }, recoverable: false, resultLine: msg };
+    }
+    if (startLevel < profile.level) {
+        const msg = `no fishing progress: ${method} requires Fishing ${profile.level}, observed ${startLevel}`;
+        return { ok: false, kind: 'refused', detail: msg, delta: { elapsedTicks: used() }, recoverable: false, resultLine: msg };
+    }
+
+    const preserveKnifeReset = resolveSetting(cfg, 'FISH_KNIFE') !== '0' && FISH_KNIFE_RESET[method] !== null;
+    const autoFeathers = resolveSetting(cfg, 'FISH_FEATHERS_AUTO') !== '0';
+    const xpRate = Number(resolveSetting(cfg, 'FISHING_XP_RATE') ?? 25);
+    const progressTicks = Number(resolveSetting(cfg, 'PROGRESS_TICKS') ?? 420);
+    const fastDirect = hasDirectChannel(s);
+    const COINS_ID = 995;
+
+    const inShilo = (p = pos()) => !!p && p.level === 0 && p.worldX >= 2800 && p.worldX <= 2885 && p.worldZ >= 2940 && p.worldZ <= 3005;
+    let cachedWalker: ReturnType<typeof sessionWalker> | undefined;
+    const getWalker = () => (cachedWalker ??= sessionWalker(s));
+    const travel = async (to: { x: number; z: number; level: number }, label: string) => {
+        if (over()) throw Error(`shilo ${method} stopped before travel to ${label}`);
+        const p = pos();
+        if (p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= 2) return;
+        if (cfg.deps?.walkTargetPersist) {
+            const res = await cfg.deps.walkTargetPersist(s, to);
+            if (!res.ok) throw Error(`shilo ${method} walk to ${label} failed: ${res.detail ?? res.reason ?? 'unreachable'}`);
+            return;
+        }
+        if (p && p.level === to.level && inShilo(p) && inShilo({ worldX: to.x, worldZ: to.z, level: to.level } as any)) {
+            const res = await walkPath(await getWalker(), [{ x: to.x, z: to.z, tol: 1 }], { maxTicks: 85, stop: over });
+            if (res.ok) return;
+        } else if (p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= 25) {
+            const res = await walkPath(await getWalker(), [{ x: to.x, z: to.z, tol: 1 }], { stop: over });
+            if (res.ok) return;
+        }
+        const world = await getWorld();
+        const res = await goTo(s, world, to, accountOf(s));
+        if (!res.ok) throw Error(`shilo ${method} route to ${label} failed: ${res.detail ?? 'unreachable'}`);
+    };
+
+    const openShiloBank = async (targetBank: { x: number; z: number; level: number } = SHILO_FISH_BANK) => {
+        if (s.sdk.getState()?.bank?.isOpen && (!s.bankObservation || !!s.bankObservation())) return;
+        if (fastDirect) {
+            await dismissDialogs(s, over);
+            if (
+                await tryOpenBankerNpc(s as any, {
+                    targetBank,
+                    boundsRadius: 4,
+                    maxDistance: 2,
+                    requireObservation: !!s.bankObservation,
+                    timeoutTicks: 4,
+                    stop: over,
+                })
+            ) {
+                return;
+            }
+        }
+        await ensureSessionBankOpen(s, over, 15, `shilo ${method}`);
+    };
+
+    const closeBank = () => closeSessionBank(s, fastDirect, over);
+
+    const withdrawBatch = async (reqs: readonly { id: number; amount: number }[]) => {
+        const todo = reqs.filter(r => r.amount > 0);
+        if (!todo.length) return;
+        if (!fastDirect) {
+            for (const req of todo) {
+                const row = bankItems().find(i => i.id === req.id);
+                const before = held(req.id);
+                if (!row || bankCount(req.id) < req.amount) throw Error(`next acquisition: item ${req.id} needs ${req.amount}, bank holds ${bankCount(req.id)}`);
+                if (!(await s.bot.withdrawItem(row, req.amount, { asNote: false })).success) throw Error(`shilo ${method}: withdraw item ${req.id} refused`);
+                await waitUntil(s, () => over() || held(req.id) >= before + req.amount, { timeoutTicks: 10 });
+            }
+            return;
+        }
+        const snap = todo.map(req => {
+            const row = bankItems().find(i => i.id === req.id);
+            if (!row || bankCount(req.id) < req.amount) throw Error(`next acquisition: item ${req.id} needs ${req.amount}, bank holds ${bankCount(req.id)}`);
+            return { ...req, before: held(req.id) };
+        });
+        const res = await withdrawItemsBatchFast(
+            s,
+            snap.map(req => ({ id: req.id, amount: req.amount, asNote: false })),
+            { stop: over, timeoutTicks: 10 },
+        );
+        const okAll = () => snap.every(req => held(req.id) >= req.before + req.amount);
+        if (!res.ok || (!okAll() && !(await waitUntil(s, () => over() || okAll(), { timeoutTicks: 6 })))) {
+            const failed = snap.find(req => held(req.id) < req.before + req.amount);
+            if (failed) throw Error(`shilo ${method}: withdraw item ${failed.id} refused`);
+        }
+    };
+
+    const depositFiltered = async (retainIds: ReadonlySet<number>, protectSingleLog: boolean) => {
+        const keepLogSlot = protectSingleLog ? protectedLogSlot(inv(), true) : undefined;
+        if (fastDirect) {
+            const reqs: { id: number; amount: number }[] = [];
+            const seenIds = new Set<number>();
+            for (const item of inv()) {
+                if (retainIds.has(item.id)) continue;
+                if (keepLogSlot !== undefined && item.id === NORMAL_LOGS) {
+                    if (!seenIds.has(NORMAL_LOGS)) {
+                        seenIds.add(NORMAL_LOGS);
+                        const excess = held(NORMAL_LOGS) - 1;
+                        if (excess > 0) reqs.push({ id: NORMAL_LOGS, amount: excess });
+                    }
+                    continue;
+                }
+                if (seenIds.has(item.id)) continue;
+                seenIds.add(item.id);
+                reqs.push({ id: item.id, amount: -1 });
+            }
+            if (!reqs.length) return;
+            const depRes = await depositItemsBatchFast(s, reqs, { stop: over, timeoutTicks: 10 });
+            const allCleared = reqs.every(r => (r.id === NORMAL_LOGS && keepLogSlot !== undefined ? held(NORMAL_LOGS) <= 1 : held(r.id) === 0));
+            if (depRes.ok && allCleared) return;
+        }
+        for (const item of [...inv()]) {
+            if (retainIds.has(item.id)) continue;
+            if (keepLogSlot !== undefined && item.id === NORMAL_LOGS && item.slot === keepLogSlot) continue;
+            const live = inv().find(i => i.id === item.id && i.slot === item.slot);
+            if (!live) continue;
+            if (keepLogSlot !== undefined && item.id === NORMAL_LOGS) {
+                const beforeLogs = held(NORMAL_LOGS);
+                if (beforeLogs > 1) {
+                    const dep = await s.bot.depositItem(live, 1);
+                    if (dep.success) await waitUntil(s, () => over() || held(NORMAL_LOGS) < beforeLogs, { timeoutTicks: 10 });
+                }
+            } else {
+                await depositObserved(s, live);
+            }
+        }
+    };
+
+    const keepFishingSet = new Set<number>([profile.tool, profile.bait]);
+    if (preserveKnifeReset) keepFishingSet.add(KNIFE);
+
+    let banked = 0;
+    const bankedByProduct: Record<number, number> = {};
+    let trips = 0;
+    let failure = '';
+
+    const creditBankedDeposit = async (retainIds: ReadonlySet<number> = keepFishingSet) => {
+        const beforeByProduct = new Map(profile.products.map(id => [id, held(id)]));
+        try {
+            await depositFiltered(retainIds, preserveKnifeReset);
+        } finally {
+            for (const id of profile.products) {
+                const delta = Math.max(0, (beforeByProduct.get(id) ?? 0) - held(id));
+                if (delta > 0) {
+                    banked += delta;
+                    bankedByProduct[id] = (bankedByProduct[id] ?? 0) + delta;
+                }
+            }
+        }
+    };
+
+    const ensureShiloKit = async () => {
+        const neededFeathers = shiloNeededFeathers(fishingXp(), untilLevel, target);
+        const readyInPack =
+            inShilo() &&
+            held(profile.tool) >= 1 &&
+            held(profile.bait) >= Math.min(1, neededFeathers) &&
+            (!autoFeathers || held(profile.bait) >= neededFeathers) &&
+            (!preserveKnifeReset || (held(KNIFE) >= 1 && held(NORMAL_LOGS) >= 1)) &&
+            freeSpace() >= 1;
+        if (readyInPack) return;
+
+        // Open Shilo bank (or nearby bank if starting far outside Shilo) to inspect/withdraw owned kit.
+        if (inShilo()) {
+            await travel(SHILO_FISH_BANK, 'shilo bank');
+            await openShiloBank(SHILO_FISH_BANK);
+        } else if (await tryOpenBankerNpc(s as any, { boundsRadius: 6, maxDistance: 6, requireObservation: !!s.bankObservation, timeoutTicks: 6, stop: over })) {
+            // Opened nearby bank directly.
+        } else if (findBankBooth(s, undefined, 12)) {
+            await ensureSessionBankOpen(s, over, 15, `shilo ${method}`);
+        } else {
+            await travel(SHILO_FISH_BANK, 'shilo bank');
+            await openShiloBank(SHILO_FISH_BANK);
+        }
+
+        const prepKeep = new Set<number>([...keepFishingSet, COINS_ID, ...SHILO_AXE_IDS]);
+        await creditBankedDeposit(prepKeep);
+
+        const withdrawPlan: { id: number; amount: number }[] = [];
+        if (held(profile.tool) < 1 && bankCount(profile.tool) >= 1) withdrawPlan.push({ id: profile.tool, amount: 1 });
+        if (held(profile.bait) < neededFeathers && bankCount(profile.bait) > 0) {
+            withdrawPlan.push({ id: profile.bait, amount: Math.min(neededFeathers - held(profile.bait), bankCount(profile.bait)) });
+        }
+        if (preserveKnifeReset && held(KNIFE) < 1 && bankCount(KNIFE) >= 1) withdrawPlan.push({ id: KNIFE, amount: 1 });
+        if (preserveKnifeReset && held(NORMAL_LOGS) < 1 && bankCount(NORMAL_LOGS) >= 1) withdrawPlan.push({ id: NORMAL_LOGS, amount: 1 });
+        if (withdrawPlan.length > 0) await withdrawBatch(withdrawPlan);
+
+        const needMoreFeathers = autoFeathers && held(profile.bait) < neededFeathers;
+        const needKnife = preserveKnifeReset && held(KNIFE) < 1;
+        const needLog = preserveKnifeReset && held(NORMAL_LOGS) < 1;
+
+        if (needMoreFeathers || needKnife || needLog) {
+            const extraReqs: { id: number; amount: number }[] = [];
+            if (held(COINS_ID) < 300 && bankCount(COINS_ID) > 0) {
+                extraReqs.push({ id: COINS_ID, amount: Math.min(400 - held(COINS_ID), bankCount(COINS_ID)) });
+            }
+            if (needLog && !SHILO_AXE_IDS.some(id => held(id) > 0 || s.sdk.getEquipment().some(e => e.id === id))) {
+                const axeId = SHILO_AXE_IDS.find(id => bankCount(id) > 0);
+                if (axeId) extraReqs.push({ id: axeId, amount: 1 });
+            }
+            if (extraReqs.length > 0) await withdrawBatch(extraReqs);
+            await closeBank();
+
+            if (needMoreFeathers) {
+                const { runFeathers } = await import('./foraging');
+                const fRes = await runFeathers(s, {
+                    pen: '3229,3298',
+                    target: neededFeathers,
+                    ticks: Math.max(200, cap - used() - 300),
+                    stop: over,
+                    deps: cfg.deps,
+                });
+                if (!fRes.ok || held(profile.bait) < 1) {
+                    throw Error(`shilo ${method}: strict feather acquisition failed (${held(profile.bait)}/${neededFeathers})`);
+                }
+            }
+            if (needKnife && held(KNIFE) < 1) {
+                await travel({ x: 3224, z: 3202, level: 0 }, 'lumbridge knife spawn');
+                for (let tries = 0; tries < 8 && held(KNIFE) < 1 && !over(); tries++) {
+                    const k = s.sdk.findGroundItem(/^knife$/i);
+                    if (k) await s.bot.pickupItem(k);
+                    await waitTicks(s, 2);
+                }
+                if (held(KNIFE) < 1) throw Error(`shilo ${method}: knife acquisition failed`);
+            }
+            if (needLog && held(NORMAL_LOGS) < 1) {
+                await travel({ x: 3226, z: 3237, level: 0 }, 'lumbridge normal trees');
+                for (let tries = 0; tries < 8 && held(NORMAL_LOGS) < 1 && !over(); tries++) {
+                    if (s.sdk.getState()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+                    const tree = (s.sdk.getState()?.nearbyLocs ?? [])
+                        .filter(l => /^tree$/i.test(l.name) && l.distance <= 12 && l.reachable !== false && l.optionsWithIndex.some(o => /chop/i.test(o.text)))
+                        .sort((a, b) => a.distance - b.distance)[0];
+                    if (!tree) {
+                        await waitTicks(s, 2);
+                        continue;
+                    }
+                    const op = tree.optionsWithIndex.find(o => /chop/i.test(o.text))!.opIndex;
+                    await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op);
+                    await waitUntil(s, () => over() || held(NORMAL_LOGS) >= 1, { timeoutTicks: 30 });
+                }
+                if (held(NORMAL_LOGS) < 1) throw Error(`shilo ${method}: normal log chop failed`);
+            }
+            await travel(SHILO_FISH_BANK, 'shilo bank');
+            await openShiloBank(SHILO_FISH_BANK);
+        } else if (!inShilo()) {
+            await closeBank();
+            await travel(SHILO_FISH_BANK, 'shilo bank');
+            await openShiloBank(SHILO_FISH_BANK);
+        }
+
+        if (held(profile.tool) < 1) {
+            if (!s.sdk.getState()?.bank?.isOpen) await openShiloBank(SHILO_FISH_BANK);
+            if (held(COINS_ID) < 50 && bankCount(COINS_ID) > 0) {
+                await withdrawBatch([{ id: COINS_ID, amount: Math.min(50 - held(COINS_ID), bankCount(COINS_ID)) }]);
+            }
+            await closeBank();
+            await travel(SHILO_ROD_SHOP, 'Fernahei fishing shop');
+            const sh = await s.bot.openShop(/^fernahei$/i);
+            if (!sh.success) throw Error(`shilo ${method}: Fernahei shop refused (${sh.message})`);
+            const toolRe = method === 'fly' ? /^fly fishing rod$/i : /^fishing rod$/i;
+            await s.bot.buyFromShop(toolRe, 1);
+            await s.bot.closeShop().catch(() => undefined);
+            if (held(profile.tool) < 1) throw Error(`shilo ${method}: fly fishing rod purchase unobserved`);
+            await travel(SHILO_FISH_BANK, 'shilo bank');
+            await openShiloBank(SHILO_FISH_BANK);
+        }
+
+        if (s.sdk.getState()?.bank?.isOpen) {
+            await depositFiltered(keepFishingSet, preserveKnifeReset);
+            await closeBank();
+        } else if (inv().some(i => !keepFishingSet.has(i.id) && !(preserveKnifeReset && i.id === NORMAL_LOGS)) || held(NORMAL_LOGS) > (preserveKnifeReset ? 1 : 0)) {
+            await travel(SHILO_FISH_BANK, 'shilo bank');
+            await openShiloBank(SHILO_FISH_BANK);
+            await depositFiltered(keepFishingSet, preserveKnifeReset);
+            await closeBank();
+        }
+    };
+
+    try {
+        await ensureShiloKit();
+        if (preserveKnifeReset && !hasKnifeAndLogs(inv())) {
+            throw Error(`shilo ${method}: knife and normal log required for 3-tick reset`);
+        }
+        if (held(profile.tool) < 1) throw Error(`next acquisition: tool ${profile.tool} required`);
+        if (held(profile.bait) < 1) throw Error(`next acquisition: bait ${profile.bait} required`);
+
+        const baseDriver = createFishingDriver(s, over);
+        const shiloDriver: FishDriver = {
+            ...baseDriver,
+            pickSpot: (st, m) => pickShiloFishSpot(st, m, 40),
+            search: (pass, guard) => searchShiloFishing(s, method, pass, () => over() || guard()),
+            stand: async (spot: NearbyNpc) => {
+                const p = s.sdk.getState()?.player;
+                if (!p) return false;
+                if (Math.abs(p.worldX - spot.x) + Math.abs(p.worldZ - spot.z) === 1) return true;
+                const adj = pickFishingApproachTile(s, spot);
+                if (adj && adj.steps <= 15 && typeof s.direct === 'function') {
+                    return baseDriver.stand!(spot);
+                }
+                const walker = await getWalker();
+                const from = { x: p.worldX, z: p.worldZ };
+                const ortho = [
+                    { x: spot.x + 1, z: spot.z },
+                    { x: spot.x - 1, z: spot.z },
+                    { x: spot.x, z: spot.z + 1 },
+                    { x: spot.x, z: spot.z - 1 },
+                ]
+                    .map(t => ({ ...t, path: walker.plan(0, from, t) }))
+                    .filter(t => t.path.length > 0 && t.path[t.path.length - 1]!.x === t.x && t.path[t.path.length - 1]!.z === t.z)
+                    .sort((a, b) => a.path.length - b.path.length)[0];
+                if (!ortho) return false;
+                return (await walkPath(walker, [{ x: ortho.x, z: ortho.z, tol: 0 }], { maxTicks: 85, stop: over })).ok;
+            },
+        };
+
+        while (!over() && banked < target && !(untilLevel !== undefined && fishingLevel() >= untilLevel)) {
+            if (freeSpace() < 1) {
+                await travel(SHILO_FISH_BANK, 'shilo bank');
+                await openShiloBank(SHILO_FISH_BANK);
+                await creditBankedDeposit();
+                trips++;
+                if (banked >= target || (untilLevel !== undefined && fishingLevel() >= untilLevel) || over()) {
+                    await closeBank();
+                    break;
+                }
+            }
+            if (held(profile.bait) < 1) {
+                if (fishHeld() > 0) {
+                    await travel(SHILO_FISH_BANK, 'shilo bank');
+                    await openShiloBank(SHILO_FISH_BANK);
+                    await creditBankedDeposit();
+                    trips++;
+                }
+                if (untilLevel !== undefined && fishingLevel() >= untilLevel) {
+                    await closeBank();
+                    break;
+                }
+                if (!autoFeathers || cap - used() < 400) {
+                    await closeBank();
+                    if (banked > 0 && untilLevel === undefined) break;
+                    throw Error(`shilo ${method}: feathers exhausted at Fishing ${fishingLevel()}`);
+                }
+                const remFeathers = shiloNeededFeathers(fishingXp(), untilLevel, target - banked);
+                if (!s.sdk.getState()?.bank?.isOpen) await openShiloBank(SHILO_FISH_BANK);
+                if (held(COINS_ID) < 300 && bankCount(COINS_ID) > 0) {
+                    await withdrawBatch([{ id: COINS_ID, amount: Math.min(400 - held(COINS_ID), bankCount(COINS_ID)) }]);
+                }
+                await closeBank();
+                const { runFeathers } = await import('./foraging');
+                await runFeathers(s, { pen: '3229,3298', target: remFeathers, ticks: Math.max(200, cap - used() - 300), stop: over, deps: cfg.deps });
+                await travel(SHILO_FISH_BANK, 'shilo bank');
+                await openShiloBank(SHILO_FISH_BANK);
+                await depositFiltered(keepFishingSet, preserveKnifeReset);
+                await closeBank();
+                if (held(profile.bait) < 1) throw Error(`shilo ${method}: feather restock unobserved`);
+            }
+
+            const curSt = s.sdk.getState();
+            const curSpot = curSt ? pickShiloFishSpot(curSt, method, 40) : undefined;
+            if (!curSpot || curSpot.z > 2973) {
+                await travel(SHILO_RIVER_SPOT, 'shilo river');
+            }
+            const tripAmount = untilLevel !== undefined ? freeSpace() : Math.min(target - banked, freeSpace());
+            if (tripAmount < 1) continue;
+            const remainingTicks = Math.max(1, cap - used());
+            const knife =
+                preserveKnifeReset && hasKnifeAndLogs(inv())
+                    ? { make1: componentId('skill_multi3:make1_a'), drop: false }
+                    : undefined;
+            try {
+                await runStagedFishing(shiloDriver, {
+                    method,
+                    amount: tripAmount,
+                    cap: remainingTicks,
+                    maxAttempts: Math.max(40, tripAmount * 4),
+                    progressTicks,
+                    xpRate,
+                    ...(untilLevel !== undefined ? { untilLevel } : {}),
+                    knife,
+                });
+            } catch (fishErr) {
+                const msg = String(fishErr);
+                const packFull = /fishing pack capacity before next native roll/i.test(msg) && fishHeld() > 0;
+                const baitOut = /fishing bait exhausted/i.test(msg) && fishHeld() > 0;
+                if (!packFull && !baitOut) throw fishErr;
+            }
+
+            await travel(SHILO_FISH_BANK, 'shilo bank');
+            await openShiloBank(SHILO_FISH_BANK);
+            await creditBankedDeposit();
+            trips++;
+        }
+
+        if (!over() && fishHeld() > 0) {
+            await travel(SHILO_FISH_BANK, 'shilo bank');
+            await openShiloBank(SHILO_FISH_BANK);
+            await creditBankedDeposit();
+        }
+        await closeBank();
+    } catch (e) {
+        failure = e instanceof Error ? e.message : String(e);
+    }
+
+    const doneByLevel = untilLevel !== undefined ? fishingLevel() >= untilLevel : true;
+    const ok = !failure && doneByLevel && banked > 0 && !sessionDied(firstPlayer, s.sdk.getState()?.player);
+    const line = `shilo_${method} ok=${ok} level=${fishingLevel()} banked=${banked} trout=${bankedByProduct[335] ?? 0} salmon=${bankedByProduct[331] ?? 0} target=${untilLevel ? `L${untilLevel}` : target} trips=${trips} ticks=${used()}${failure ? ` failure=${failure}` : ''}`;
+    return {
+        ok,
+        kind: ok ? 'completed' : sessionDied(firstPlayer, s.sdk.getState()?.player) ? 'died' : 'failed',
+        detail: line,
+        delta: { items: bankedByProduct, elapsedTicks: used() },
+        recoverable: !ok,
+        summary: { method, level: fishingLevel(), banked, bankedByProduct, trips, ticks: used(), ...(failure ? { failure } : {}) },
+        resultLine: line,
+    };
+}
 
 export function karambwanBankTile(
     completedQuests: ReadonlySet<string> = new Set(),
@@ -4382,17 +4917,7 @@ export async function runBankedKarambwanFishing(
         await ensureSessionBankOpen(s, over, 15, `banked ${method}`);
     };
 
-    const closeBank = async () => {
-        if (!s.sdk.getState()?.bank?.isOpen) return;
-        if (fastDirect) {
-            await s.direct({ type: 'closeModal', reason: 'SDK' });
-            if (await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 2 })) return;
-        }
-        if (s.sdk.getState()?.bank?.isOpen) {
-            await s.bot.closeBank();
-            await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 10 });
-        }
-    };
+    const closeBank = () => closeSessionBank(s, fastDirect, over);
 
     const withdrawOne = async (id: number, n: number) => {
         if (n < 1) return;
@@ -4675,6 +5200,12 @@ export async function runFishingSession(s: Session, cfg: NormalizedGatherConfig,
             const rawMethod = cfg.spot ?? cfg.args[0] ?? resolveSetting(cfg, 'METHOD') ?? 'fly';
             if ((rawMethod === 'karambwanji' || rawMethod === 'karambwan') && (resolveSetting(cfg, 'BANKED') === '1' || cfg.handling === 'bank')) {
                 return runBankedKarambwanFishing(s, rawMethod, cfg, stop);
+            }
+            if (
+                (rawMethod === 'fly' || rawMethod === 'riverBait') &&
+                (resolveSetting(cfg, 'BANKED') === '1' || resolveSetting(cfg, 'FISH_BANK') === 'shilo' || cfg.handling === 'bank')
+            ) {
+                return runShiloFlyFishing(s, rawMethod, cfg, stop);
             }
             const amount = cfg.target?.count ?? Number(cfg.args[1] ?? resolveSetting(cfg, 'AMOUNT') ?? 10);
             const cap = cfg.target?.capTicks ?? Number(cfg.args[2] ?? resolveSetting(cfg, 'CAP') ?? 1000);

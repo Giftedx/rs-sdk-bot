@@ -54,4 +54,21 @@ const lumbridgeFly7499: BenchCase = {
     inventory: [{id: 309, count: 1}, {id: 314, count: 1000}, {id: 946, count: 1}, {id: 1511, count: 1}]},
 };
 
-export const FISHING_BENCH_CASES: BenchCase[] = [lumbridgeFly('plain'), lumbridgeFly('knife'), lumbridgeFly7499, catherbyCageKnife];
+const shiloFly99: BenchCase = {
+  key: 'extra:fishing-shilo-fly-99',
+  engineEnv: {NODE_MEMBERS: 'true'},
+  script: 'scripts/aio-skiller.ts',
+  preset: 'fresh_lumbridge',
+  scriptArgs: ['fishing', 'staged', 'fly', '4000', '4500', 'FISH_KNIFE=1', 'FISH_BANK=shilo', 'FISH_UNTIL_LEVEL=99'],
+  pass: s => ok(s) && /level=99\b/.test(s) && Number(/banked=(\d+)/.exec(s)?.[1] ?? 0) >= 400 && /LOGOUT logged-out/.test(s),
+  output: /banked=(\d+)/,
+  timeoutMs: 900_000,
+  presetConfig: {
+    position: {x: 2852, z: 2953, level: 0},
+    varps: {116: 15},
+    skills: {Fishing: 55, Attack: 20, Strength: 20, Defence: 20, Hitpoints: 30},
+    inventory: [{id: 309, count: 1}, {id: 314, count: 1000}, {id: 946, count: 1}, {id: 1511, count: 1}],
+  },
+};
+
+export const FISHING_BENCH_CASES: BenchCase[] = [lumbridgeFly('plain'), lumbridgeFly('knife'), lumbridgeFly7499, shiloFly99, catherbyCageKnife];
