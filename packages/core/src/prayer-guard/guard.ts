@@ -27,7 +27,7 @@ import {
     windowOpen,
 } from './interactions';
 import { registerSessionPrayer } from './hold';
-import { assessThreat, attackTarget, autoAttackOf, damageSourceName, npcDead } from './threats';
+import { assessThreat, attackTarget, autoAttackOf, damageSourceName, npcDead, protectsActiveThreat } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
 
 // Each input is its own network write, and a server tick can start between two writes: the off and the on of a
@@ -309,7 +309,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         stats.takenFrom[key] = (stats.takenFrom[key] ?? 0) + e.damage;
                         const needed = by && o.protect ? o.protect(by, st) : 14;
                         const reqLevel = needed === 12 ? 37 : needed === 13 ? 40 : 43;
-                        if (!stunned && (prayers.prayerLevel ?? 1) >= reqLevel && !(worn === 14 && needed === 14) && !/^elvarg\/14$/i.test(key) && !/^unknown\//i.test(key)) {
+                        if (!stunned && (prayers.prayerLevel ?? 1) >= reqLevel && worn !== needed && !protectsActiveThreat(st, selfSlot, worn, o) && !/^elvarg\/14$/i.test(key) && !/^unknown\//i.test(key)) {
                             protectableTaken += e.damage;
                         }
                     }
@@ -441,7 +441,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             const kept = expect.filter(i => !missing.includes(i) && shown[i]);
             if (missing.length && !safe && now - expectAt < 10) return;
             expect = null;
-            if (missing.length && safe) {
+            if (missing.length && safe && missing.every(i => wanted.includes(i))) {
                 why = 'repair';
                 const usedRepair = (inputTick === now ? inputs : 0) + (sentAt === now ? sent : 0);
                 const rCostRepair = fights(now) ? (gameFight(now) && retaliate ? actionInputCost(retaliate.action, st) : pending.kind === 'attack' ? actionInputCost(pending.action, st) : 1) : 0;
@@ -452,9 +452,11 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                     stats.repairs++; stats.flicks++; flickAt = now;
                     expect = [...kept, ...missing]; expectAt = now;
                 } else {
-                    for (const i of missing) { toggle(i); intents.set(i, { on: true, at: now }); }
+                    let predicted = [...active];
+                    for (const i of missing) { toggle(i); predicted = intendToggle(intents, predicted, i, now); }
                     stats.repairs++;
                     if (kept.length === 0) flickAt = now;
+                    expect = [...missing]; expectAt = now;
                 }
                 resend(st);
                 return;

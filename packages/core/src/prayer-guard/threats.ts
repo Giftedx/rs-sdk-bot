@@ -40,30 +40,71 @@ const MONKEY_GREEGREE_MIN = 4024;
 const MONKEY_GREEGREE_MAX = 4031;
 const APE_ATOLL_MONKEY_NPC_IDS = new Set([1456, 1457, 1458, 1459, 1460, 1461, 1462, 1463, 1464, 1465, 1466, 1467]);
 
+export const meleeGap = (n: any, st?: any): number => {
+    const p = st?.player;
+    const size = n.size ?? 1;
+    if (p && typeof n.x === 'number' && typeof n.z === 'number' && typeof p.worldX === 'number' && typeof p.worldZ === 'number') {
+        const dx = Math.max(0, n.x - p.worldX, p.worldX - (n.x + size - 1));
+        const dz = Math.max(0, n.z - p.worldZ, p.worldZ - (n.z + size - 1));
+        return Math.max(dx, dz);
+    }
+    return n.distance;
+};
+
+const immediateThreat = (n: any, st: any, protect?: PrayerGuardOptions['protect']): boolean =>
+    meleeGap(n, st) <= 2 || (!!protect && protect(n, st) !== PROTECT_MELEE);
+
+export function protectsActiveThreat(st: any, selfSlot: unknown, worn: number, o: Pick<PrayerGuardOptions, 'protect' | 'hunters'>): boolean {
+    if (worn < 12 || !Number.isSafeInteger(selfSlot)) return false;
+    const me = 32768 + (selfSlot as number);
+    return (st.nearbyNpcs ?? []).some((n: any) => {
+        if (npcDead(n, st)) return false;
+        const style = o.protect ? o.protect(n, st) : PROTECT_MELEE;
+        if (n.reachable === false && style === PROTECT_MELEE) return false;
+        if (style !== worn) return false;
+        if (n.targetIndex === me && immediateThreat(n, st, o.protect)) return true;
+        const h = o.hunters?.get(n.id);
+        return !!h && n.distance <= Math.min(HUNT_VIEW, h.range + h.wander) && n.distance <= h.range + 1 && immediateThreat(n, st, o.protect);
+    });
+}
+
 export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hunter>, protect?: PrayerGuardOptions['protect']): any | null {
     if (!hunters) return null;
     const wild = wildernessLevel(p.worldX, p.worldZ) > 0;
     const hasGreegree = (st?.equipment ?? []).some((e: any) => e?.id >= MONKEY_GREEGREE_MIN && e?.id <= MONKEY_GREEGREE_MAX);
-    let best: any | null = null, bestReaches = false;
+    let best: any | null = null, bestImmediate = false, bestReaches = false;
     for (const n of st.nearbyNpcs ?? []) {
         if (hasGreegree && APE_ATOLL_MONKEY_NPC_IDS.has(n.id)) continue;
         const h = hunters.get(n.id);
         if (!h || npcDead(n, st) || n.distance > Math.min(HUNT_VIEW, h.range + h.wander)) continue;
         if (h.tooStrong && !wild && p.combatLevel > h.level * 2) continue;
         if (n.reachable === false && (!protect || protect(n, st) === PROTECT_MELEE)) continue;
-        // An NPC whose hunt range reaches the player now comes before one that must walk first: its attack
-        // style is the one that lands first.
+        // A ranged/magic NPC in range or an adjacent melee NPC can hit immediately and takes precedence over a
+        // distant melee NPC that must walk first, even when both fall inside the melee NPC's hunt range.
         const reaches = n.distance <= h.range + 1;
-        if (!best || (reaches && !bestReaches) || (reaches === bestReaches && n.distance < best.distance)) { best = n; bestReaches = reaches; }
+        const immediate = reaches && immediateThreat(n, st, protect);
+        if (!best
+            || (immediate && !bestImmediate)
+            || (immediate === bestImmediate && ((reaches && !bestReaches) || (reaches === bestReaches && n.distance < best.distance)))) {
+            best = n; bestImmediate = immediate; bestReaches = reaches;
+        }
     }
     return best;
 }
 
 export function findAttackerNpc(st: any, me: number | undefined, ignoreNpcIndex?: number | null, protect?: PrayerGuardOptions['protect']): any | null {
     if (me === undefined) return null;
-    return (st.nearbyNpcs ?? []).find((n: any) => n.targetIndex === me && n.index !== ignoreNpcIndex && !npcDead(n, st)
-        && !(n.reachable === false && (!protect || protect(n, st) === PROTECT_MELEE))
-        && (n.optionsWithIndex ?? []).some((op: any) => /^Attack$/i.test(op.text))) ?? null;
+    let best: any | null = null, bestImmediate = false;
+    for (const n of st.nearbyNpcs ?? []) {
+        if (n.targetIndex !== me || n.index === ignoreNpcIndex || npcDead(n, st)) continue;
+        if (n.reachable === false && (!protect || protect(n, st) === PROTECT_MELEE)) continue;
+        if (!(n.optionsWithIndex ?? []).some((op: any) => /^Attack$/i.test(op.text))) continue;
+        const immediate = immediateThreat(n, st, protect);
+        if (!best || (immediate && !bestImmediate) || (immediate === bestImmediate && n.distance < best.distance)) {
+            best = n; bestImmediate = immediate;
+        }
+    }
+    return best;
 }
 
 export function autoAttackOf(n: any, st: any, selfSlot: unknown): Action | null {

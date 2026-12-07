@@ -151,6 +151,8 @@ export interface HpFloorStats { eats: number; refused: number; escapes: number; 
 
 export interface HpFloor {
     configure(cfg: HpFloorConfig): void;
+    // Moves the floor's tick callback to the end of the session listener list so prayer toggles execute first.
+    reattach(): void;
     stats(): HpFloorStats;
     // The current floor line and the largest hit in reach, for tests and reports.
     line(): { floor: number; maxHit: number };
@@ -352,7 +354,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         if (s.ended) void logout({ sdk: { sendClickComponent: id => ownSend({ type: 'clickComponent', componentId: id, reason: 'hp-floor' }) }, ended: s.ended as Promise<{ reason: string }> }, 15_000).catch(() => {});
     };
 
-    const off = s.onTick(() => {
+    const onTick = () => {
         if (stopped) return;
         const st = s.sdk.getState(), p = st?.player, now = s.tick();
         if (!p) return;
@@ -517,7 +519,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
                 if (r && r.success === false && escape === e && e.dest === to) { e.refused.add(key(to)); stats.refusedTiles++; e.dest = null; }
             });
         }
-    });
+    };
+    let off = s.onTick(onTick);
 
     const stop = () => {
         if (stopped) return;
@@ -528,6 +531,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
     void s.ended?.then(stop, stop);
     return {
         configure(next: HpFloorConfig) { cfg = { ...cfg, ...next }; },
+        reattach() { if (!stopped) { off(); off = s.onTick(onTick); } },
         stats: () => ({ ...stats }),
         line: () => ({ floor: curFloor, maxHit: curMaxHit }),
         escaping: () => escape !== null,

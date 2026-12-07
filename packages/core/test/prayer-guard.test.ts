@@ -1514,3 +1514,24 @@ test('beforeInput does not early-flick during STATE_LAG before repeated attack i
     expect(w.drains).toBe(0);
     guard.stop();
 });
+
+test('ranged attacker takes precedence over non-adjacent melee attacker and simultaneous ranged+melee excludes forced off-style hit from protectableTaken', () => {
+    const lines: string[] = [];
+    const hunters = new Map<number, Hunter>([[1458, { range: 6, wander: 0, level: 86, tooStrong: false }], [1477, { range: 1, wander: 5, level: 38, tooStrong: false }]]);
+    const stylesMap = new Map<number, readonly AttackStyle[]>([[1458, ['ranged']], [1477, ['melee']]]);
+    const { w, s, advance } = world({ level: 45, points: 45 });
+    const guard = startPrayerGuard(s, { hunters, protect: protectByStyle(stylesMap), log: line => lines.push(line) });
+    // Distant melee spider/scorpion targeting the player must not mask a shooting archer.
+    w.npcs = [
+        { id: 1477, index: 1, name: 'Scorpion', distance: 4, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+        { id: 1458, index: 2, name: 'Monkey Archer', distance: 6, targetIndex: 32768 + 7, reachable: false, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+    ];
+    advance(3);
+    expect(on(w)).toEqual([PROTECT.missiles]);
+    // Simultaneous Scorpion melee hit while Protect from Missiles guards the active archer is not protectableTaken.
+    w.events = [{ tick: s.tick(), type: 'damage_taken', targetType: 'player', damage: 9 }];
+    advance(1);
+    guard.stop();
+    const parsed = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
+    expect(parsed.protectableTaken).toBe(0);
+});
