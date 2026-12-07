@@ -397,7 +397,7 @@ try {
             const hit = (st()?.combatEvents ?? []).some((e: any) => e.tick >= s.tick() - 1 && e.type === 'damage_taken');
             if (inDangerZone && (near || hit)) lastThreat = s.tick();
             const wantPfm = inDangerZone && s.tick() - lastThreat <= 4;
-            if (pfmOn !== wantPfm && (!wantPfm || prayPts > 0) && s.tick() - lastPfmToggle >= 2) {
+            if (process.env.PRAYER_GUARD === '0' && pfmOn !== wantPfm && (!wantPfm || prayPts > 0) && s.tick() - lastPfmToggle >= 2) {
                 lastPfmToggle = s.tick();
                 void s.direct({ type: 'togglePrayer', prayerIndex: 14, reason: 'SDK' });
             }
@@ -494,6 +494,13 @@ try {
     const mazeWalker: typeof walker = {
         ...walker,
         hunters: () => [],
+        danger: (level, tiles) => {
+            const pr = st()?.prayers;
+            if ((s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && (pr?.prayerPoints ?? 0) > 0) {
+                return { verdict: 'clear', start: false, summary: { zone: '', damage: 0, need: 0, needHeal: 0 } };
+            }
+            return walker.danger!(level, tiles);
+        },
         planAsync: undefined,
         plan: (level, from, to) => {
             pfMaze.initPathfinding();
@@ -601,6 +608,7 @@ try {
     const pfmOn = () => !!st()?.prayers?.activePrayers?.[PFM];
     const canPfm = () => (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && (st()?.prayers?.prayerPoints ?? 0) >= 4;
     const setPfm = async (on: boolean) => {
+        if (process.env.PRAYER_GUARD !== '0') return;
         if (pfmOn() === on) return;
         if (on && !canPfm()) return;
         await step(`pfm ${on ? 'on' : 'off'}`, () => s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on, 3, 3);
@@ -703,20 +711,20 @@ try {
         };
 
         const walkKhazardDirect = async (label: string, pts: PathPoint[]) => {
-            const offPfm = s.onTick(() => {
+            const offPfm = process.env.PRAYER_GUARD === '0' ? s.onTick(() => {
                 const z = pos()?.worldZ ?? 0;
                 const wantPfm = z >= 3190 && z <= 3270;
                 if (wantPfm !== pfmOn() && (!wantPfm || (st()?.prayers?.prayerPoints ?? 0) > 0)) {
                     void s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
                 }
-            });
+            }) : undefined;
             try {
                 const r = await walkPath(mazeWalker, pts, { stop: () => died || T() > CAP || !!opts.stop?.() });
                 walkTicks += r.ticks;
                 const end = pts[pts.length - 1]!;
                 if (!r.ok && !near(end.x, end.z, end.tol ?? 2)) await fail(`walk ${label}: ${r.detail ?? 'incomplete'}`);
             } finally {
-                offPfm();
+                offPfm?.();
                 await setPfm(false);
             }
         };
@@ -729,6 +737,7 @@ try {
         }
         const inCellar = () => (pos()?.worldZ ?? 0) > 9500 && (pos()?.worldZ ?? 0) < 9600;
         await climb('gnome cellar down', 2533, 3155, /climb-down/i, inCellar);
+        await walk('golrie crate', [[LOC.golrieCrate.x, LOC.golrieCrate.z, 1]]);
         await step('golrie crate', () => opLoc(LOC.golrieCrate), () => has(ITEM.golrieKey), 40, 3);
         milestone(3);
         const inGolrieRoom = () => inBox(2502, 9576, 2523, 9593);
@@ -736,8 +745,12 @@ try {
         // script is p_delay(3) and a door move, about 5 ticks.
         if (!has(ITEM.golrieKey)) await fail('no Golrie key after the crate');
         await walk('golrie gate', [[2515, 9574, 0]]);
+        for (let i = 0; i < 4 && !near(2515, 9574, 0); i++) {
+            await s.direct({ type: 'walkTo', x: 2515, z: 9574, running: true, reason: 'SDK' });
+            await waitUntil(s, () => near(2515, 9574, 0) || died, { timeoutTicks: 3 });
+        }
         await step('golrie gate', async () => {
-            if (!near(2515, 9574, 1)) await fast([{ x: 2515, z: 9574, tol: 0 }]);
+            if (!near(2515, 9574, 0)) await s.direct({ type: 'walkTo', x: 2515, z: 9574, running: true, reason: 'SDK' });
             await useOnLoc(ITEM.golrieKey, LOC.golrieGate);
         }, inGolrieRoom, 10, 6);
         // golrie.rs2 closes the dialogue for p_delay(2) when he takes the key, then talks again: wait for his last line,
@@ -792,6 +805,7 @@ try {
             const open = chestLoc(LOC.chestOpen);
             if (open) await opLoc({ id: open.id, x: open.x, z: open.z }, opIndex(open, /search/i));
         }, () => has(ITEM.amulet), 10, 5);
+        await walk('coffin', [[LOC.coffin.x, LOC.coffin.z - 1, 0]]);
         await step('coffin', () => opLoc(LOC.coffin), () => has(ITEM.urn), 30, 3);
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
         // One pickup per tick, the next one sent as soon as the last stack lands.

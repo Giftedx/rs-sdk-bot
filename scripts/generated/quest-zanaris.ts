@@ -104,7 +104,7 @@ try {
     const points = (): number => q.st()?.prayers?.prayerPoints ?? 0;
     const prayOn = (i: number): boolean => !!q.st()?.prayers?.activePrayers?.[i];
     const setPrayer = async (i: number, on: boolean) => {
-        if (prayOn(i) === on || (on && points() <= 0)) return;
+        if (q.prayerGuardOn() || prayOn(i) === on || (on && points() <= 0)) return;
         const required = i === PFM ? 43 : i === ULT_STR ? 31 : 34;
         if (on && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 0) < required) return;
         await q.step(`prayer ${i} ${on}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' }), () => prayOn(i) === on || (on && points() <= 0), 3, 3);
@@ -232,17 +232,22 @@ try {
             const fightPrayers = [PFM, ULT_STR, INC_REF];
             const retaliate = () => q.s.direct({ type: 'clickComponent', componentId: 151, reason: 'SDK' });
             await retaliate();
+            const spiritPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
             let spiritDead = false;
-            for (let t = 0; t < 600 && !spiritDead; t++) {
-                await q.guard('tree spirit');
-                if (q.sawText(/tree spirit defeated/i)) { spiritDead = true; break; }
-                await keepPrayer();
-                for (const i of fightPrayers) if (!prayOn(i) && points() > 0) await setPrayer(i, true);
-                const n = q.npc(/^tree spirit$/i);
-                if (n && windBolt && q.cnt(562) > 0) {
-                    if (t % 5 === 0) await castWindBolt(n.index);
-                } else if (n && q.pos()?.targetIndex !== n.index && t % 4 === 0) await attack(n);
-                await q.waitTicks(1);
+            try {
+                for (let t = 0; t < 600 && !spiritDead; t++) {
+                    await q.guard('tree spirit');
+                    if (q.sawText(/tree spirit defeated/i)) { spiritDead = true; break; }
+                    await keepPrayer();
+                    for (const i of fightPrayers) if (!prayOn(i) && points() > 0) await setPrayer(i, true);
+                    const n = q.npc(/^tree spirit$/i);
+                    if (n && windBolt && q.cnt(562) > 0) {
+                        if (t % 5 === 0) await castWindBolt(n.index);
+                    } else if (n && q.pos()?.targetIndex !== n.index && t % 4 === 0) await attack(n);
+                    await q.waitTicks(1);
+                }
+            } finally {
+                spiritPfm?.release();
             }
             await retaliate();
             if (!spiritDead) await q.fail('tree spirit');

@@ -56,6 +56,10 @@ export const EXPLICIT_GROUND_SPAWNS: readonly FixedGroundSpawn[] = [
     { id: 4084, playerPrivate: true, label: 'troll_romance_waxed_sled' },
     { id: 1857, playerPrivate: true, label: 'tribal_totem_obj_add' },
     { id: 1858, playerPrivate: true, label: 'tribal_totem_label_obj_add' },
+    { id: 280, playerPrivate: true, label: 'sheepherder_sheep_bones_1' },
+    { id: 281, playerPrivate: true, label: 'sheepherder_sheep_bones_2' },
+    { id: 282, playerPrivate: true, label: 'sheepherder_sheep_bones_3' },
+    { id: 283, playerPrivate: true, label: 'sheepherder_sheep_bones_4' },
 ];
 
 let cachedJm2Spawns: Map<number, Array<{ x: number; z: number; level: number }>> | null = null;

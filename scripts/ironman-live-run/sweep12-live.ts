@@ -2,7 +2,7 @@
 // more (stage-receipt.ts).
 
 import { componentId } from '../../packages/core/src/logout';
-import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
+import { hasSessionPrayerGuard, holdSessionPrayer, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitTicks } from '../../packages/core/src/ticks';
 import {
@@ -3037,7 +3037,8 @@ async function runIkov(q: QuestCtx, ikovStage: IkovStage = 'not_started'): Promi
                 if (z() < 9871) {
                     await q.waitUntil(() => z() <= 9868, 12);
                     await waitTicks(q.s, 2);
-                    const releasePrayerHold = holdSessionPrayer(q.s.sdk);
+                    const useGuard = hasSessionPrayerGuard(q.s?.sdk);
+                    const releasePrayerHold = useGuard ? protectSessionPrayer(q.s.sdk, PROTECT_MAGIC) : holdSessionPrayer(q.s.sdk);
                     const escapeFireWarrior = async (reason: string) => {
                         for (const [comp, tx, tz] of [
                             ['magic:ardougne_teleport', 2661, 3301],
@@ -3051,12 +3052,12 @@ async function runIkov(q: QuestCtx, ikovStage: IkovStage = 'not_started'): Promi
                         await safeTeleWithStaff(q, reason, 'magic:ardougne_teleport', 2661, 3301);
                     };
                     try {
-                        const fwFlicker = createPrayerFlicker(PROTECT_MAGIC);
+                        const fwFlicker = useGuard ? null : createPrayerFlicker(PROTECT_MAGIC);
                         const fw = () => q.npc(/fire warrior/i);
                         let emptyAmmoChecks = 0;
                         for (let k = 0; k < 100 && fw(); k++) {
                             await q.guard('fire warrior');
-                            await fwFlicker.tick(q, true);
+                            if (fwFlicker) await fwFlicker.tick(q, true);
                             ikovGuard.observe(q.st(), q.T());
                             if (wornCount(ID.iceArrow) < 12 || !worn(ID.iceArrow)) {
                                 if (q.has(ID.iceArrow)) await wear(ID.iceArrow);
@@ -3102,11 +3103,11 @@ async function runIkov(q: QuestCtx, ikovStage: IkovStage = 'not_started'): Promi
                             await q.waitUntil(() => !fw() || wornCount(ID.iceArrow) === 0, 5);
                         }
                         if (fw()) {
-                            await prayer(true);
+                            if (!useGuard) await prayer(true);
                             await escapeFireWarrior('fire warrior timeout');
                             await q.fail('fire warrior still alive after 100 rounds');
                         }
-                        await fwFlicker.tick(q, false);
+                        if (fwFlicker) await fwFlicker.tick(q, false);
                     } finally {
                         releasePrayerHold.release();
                     }

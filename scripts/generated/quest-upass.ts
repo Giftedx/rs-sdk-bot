@@ -76,6 +76,7 @@ try {
     // Protect from Melee (prayer index 14, as in quest-arena.ts) for the level 89-91 fights.
     const PFM = 14;
     const pfm = async (on: boolean) => {
+        if (q.prayerGuardOn()) return;
         const p: any = q.st()?.prayers;
         // An account under Prayer 43 has no Protect from Melee: it fights those rooms on its food.
         if (!!p?.activePrayers?.[PFM] === on || (on && ((p?.prayerPoints ?? 0) <= 0 || (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < 43))) return;

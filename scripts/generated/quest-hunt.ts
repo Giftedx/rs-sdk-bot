@@ -7,6 +7,7 @@
 // rum: a teleport breaks it (skill_magic/scripts/spells/teleport.rs2:88-93), the customs officer takes it from the
 // pack (areas/area_karamja/scripts/customs_officer.rs2:13,48-53), so it rides in Luthas's banana crate to Wydin's
 // back room (banana_crate.rs2:50-68, luthas.rs2:12-27, food_store.rs2:20-37).
+import { PROTECT, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { openQuest, type PlanToken } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
 
@@ -126,14 +127,19 @@ try {
         await q.talk('luthas job', /^luthas$/i, [/offer me employment/i], () => q.sawText(/i'll pay you 30 gold/i), LUTHAS, 40);
         const trees = () => (q.st()?.nearbyLocs ?? []).filter((l: any) => /^banana tree$/i.test(l.name) && !empty.has(`${l.x},${l.z}`)).sort((a: any, b: any) => a.distance - b.distance);
         const empty = new Set<string>();
-        for (let i = 0; i < 60 && q.cnt(ITEM.banana) < 10; i++) {
-            await q.guard('bananas');
-            const t = trees()[0];
-            if (!t) { if (empty.size) { empty.clear(); await q.waitTicks(20); } else await q.walk('to trees', [{ x: 2925, z: 3160, tol: 3 }]); continue; }
-            const n = q.cnt(ITEM.banana);
-            if ((q.st()?.inventory?.length ?? 0) >= 28) await q.fail(`bananas: pack full at ${n} of 10`);
-            await q.opLoc(t, 1);
-            if (!await q.waitUntil(() => q.cnt(ITEM.banana) > n, 6)) empty.add(`${t.x},${t.z}`);
+        const karamjaProtect = protectSessionPrayer(q.s.sdk, PROTECT.melee);
+        try {
+            for (let i = 0; i < 60 && q.cnt(ITEM.banana) < 10; i++) {
+                await q.guard('bananas');
+                const t = trees()[0];
+                if (!t) { if (empty.size) { empty.clear(); await q.waitTicks(20); } else await q.walk('to trees', [{ x: 2925, z: 3160, tol: 3 }]); continue; }
+                const n = q.cnt(ITEM.banana);
+                if ((q.st()?.inventory?.length ?? 0) >= 28) await q.fail(`bananas: pack full at ${n} of 10`);
+                await q.opLoc(t, 1);
+                if (!await q.waitUntil(() => q.cnt(ITEM.banana) > n, 6)) empty.add(`${t.x},${t.z}`);
+            }
+        } finally {
+            karamjaProtect.release();
         }
         if (q.cnt(ITEM.banana) < 10) await q.fail(`bananas: ${q.cnt(ITEM.banana)} of 10 from the plantation`);
         q.milestone('bananas');

@@ -7,7 +7,7 @@ import { SAVE_FINGERPRINT_VERSION } from '../packages/core/src/player-save';
 import { DEP_CACHE_VERSION, ROUTE_QUERY_MODULE } from '../scripts/measure/dep-cache';
 import { buildRouteManifest } from '../scripts/measure/route-manifest';
 import {
-  analyze, behindRefusal, changedFilesBetween, classifyGitStatus, compareSeeds, definitionChanges, dirtyTreeRefusal,
+  analyze, behindRefusal, changedFilesBetween, classifyGitStatus, compareSeeds, definitionChanges, DIRTY_TREE_STATUS_ARGS, dirtyTreeRefusal,
   dispatchBatch, findModuleRunsAsync, formatCompare, gitBlobDigestAt, gitSdkPatchFilesAt, gitTreeEntry,
   orderRoutesLongestFirst, pairRuns, parseDispatchedRunId, pickBaseRun, pickContentAddressedRun, planClosureReuse,
   prefetchGitBlobDigestsAt, routeRunTitle, segmentSignature, type ClosureCacheSnapshot,
@@ -181,7 +181,10 @@ test('--run refuses a branch that lacks base commits: their changes would read a
   expect(behindRefusal(0, 'claude/x', 'master')).toBeNull();
   expect(behindRefusal(4, 'claude/x', 'master')).toBe('rebase claude/x onto origin/master first: it lacks 4 commit(s) of master, whose changes would show as its own');
   expect(dirtyTreeRefusal('')).toBeNull();
+  expect(dirtyTreeRefusal(' m vendor/rs-sdk\n')).toBeNull();
   expect(dirtyTreeRefusal(' M packages/core/src/walk.ts\n')).toContain('commit and push');
+  expect(dirtyTreeRefusal(' m vendor/rs-sdk\n M packages/core/src/walk.ts\n')).toContain('commit and push');
+  expect(DIRTY_TREE_STATUS_ARGS).toContain('--ignore-submodules=dirty');
 });
 
 test('BUG-R1: runtime module records still mark Worker thread scripts, content packs, and bunfig.toml', () => {

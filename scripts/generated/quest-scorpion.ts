@@ -196,7 +196,7 @@ try {
     // to every player) beside the wall corridor all hit with melee.
     const PFM = 14, prayers = (): any => q.st()?.prayers, pfmOn = (): boolean => !!prayers()?.activePrayers?.[PFM], points = (): number => prayers()?.prayerPoints ?? 0;
     const setPfm = async (on: boolean): Promise<void> => {
-        if (pfmOn() === on || (on && points() <= 0)) return;
+        if (q.prayerGuardOn() || pfmOn() === on || (on && points() <= 0)) return;
         await q.step(`protect from melee ${on ? 'on' : 'off'}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on, 3, 3);
     };
     // A: Falador Teleport, the Taverley dungeon ladder, the dusty key, the secret wall.
@@ -215,7 +215,7 @@ try {
     // scorpion or demon stands within seven tiles (released once none is within ten) and the points last.
     let praying = false;
     const threatWithin = (r: number): boolean => (q.st()?.nearbyNpcs ?? []).some((n: any) => /demon|scorpion/i.test(n.name ?? '') && n.distance <= r);
-    const releasePrayer = q.s.onTick(() => {
+    const releasePrayer = q.prayerGuardOn() ? () => {} : q.s.onTick(() => {
         if (praying || (q.pos()?.worldZ ?? 0) < 9000) return;
         const want = pfmOn() ? threatWithin(10) : threatWithin(7) && points() > 0;
         if (want === pfmOn()) return;

@@ -5,6 +5,8 @@ import type { Action } from './types';
 export const NEUTRAL = new Set(['say', 'privateMessage', 'wait', 'none', 'scanGroundItems', 'scanNearbyLocs', 'setTab', 'setCombatStyle',
     'searchGE', 'closeModal', 'closeShop', 'useInventoryItem', 'useEquipmentItem', 'dropItem', 'bankDeposit', 'bankWithdraw',
     'shopBuy', 'shopSell']);
+// Client-side waits/scans that emit zero USER_EVENT packets (shim.ts:336).
+export const LOCAL_NEUTRAL = new Set(['wait', 'none', 'scanGroundItems', 'scanNearbyLocs']);
 // Ticks the player must stand with no animation before an interaction that is not an attack counts as ended.
 export const IDLE_TICKS = 6;
 // A pickup ends when the item count in the pack goes up, or when the player has stood idle for this many ticks.
@@ -46,17 +48,58 @@ const FISH_START = /^You (cast out your|start Harpooning|lower the Karambwan|att
 // The level-up message (content levelup/configs/levelup.dbrow). A prayer button closes it, which costs the script nothing.
 const LEVEL_UP = /^Congratulations, you just advanced/;
 
-// The open dialog is the level-up message: the state has its text in the newest entry of `recentDialogs`.
-export function levelUpDialog(st: any): boolean {
+// The open dialog is the level-up message: prefer live client dialog text when available (avoiding
+// LiteClient.captureDialogToHistory skipping repeated identical levelup chatModalIds), otherwise fall back
+// to recentDialogs gated by dialogOpenedAt so stale level-ups never mask newly opened cutscene dialogs.
+export function levelUpDialog(st: any, openedAt = -Infinity, client?: unknown): boolean {
     if (!st?.dialog?.isOpen) return false;
+    const getText = (client as { getDialogText?: () => unknown } | undefined)?.getDialogText;
+    if (typeof getText === 'function') {
+        const live = getText.call(client);
+        if (Array.isArray(live) && live.length > 0) return LEVEL_UP.test(live.map(String).join(' ').trim());
+    }
     let newest: any = null;
     for (const entry of st.recentDialogs ?? []) if (!newest || entry.tick >= newest.tick) newest = entry;
-    return !!newest && LEVEL_UP.test((newest.text ?? []).join(' ').trim());
+    if (!newest || newest.tick < openedAt - 1) return false;
+    return LEVEL_UP.test((newest.text ?? []).join(' ').trim());
 }
 
-export function windowOpen(st: any): boolean {
+export function windowOpen(st: any, dialogOpenedAt = -Infinity, client?: unknown): boolean {
     const other = !!(st.interface?.isOpen || st.bank?.isOpen || st.shop?.isOpen || st.modalOpen);
-    return other || (!!st.dialog?.isOpen && !levelUpDialog(st));
+    return other || (!!st.dialog?.isOpen && !levelUpDialog(st, dialogOpenedAt, client));
+}
+
+export function targetDistance(a: Action, st: any): number {
+    const p = st?.player;
+    if (!p || typeof p.worldX !== 'number' || typeof p.worldZ !== 'number') return 0;
+    if ((a.type === 'interactLoc' || a.type === 'useItemOnLoc' || a.type === 'pickupItem' || a.type === 'interactGroundItem') && typeof a.x === 'number' && typeof a.z === 'number') {
+        return Math.max(Math.abs(p.worldX - a.x), Math.abs(p.worldZ - a.z));
+    }
+    if (a.type === 'interactNpc' && typeof a.npcIndex === 'number') {
+        const n = (st?.nearbyNpcs ?? []).find((x: any) => x.index === a.npcIndex);
+        if (n) {
+            const x = n.tileX ?? n.x, z = n.tileZ ?? n.z, size = n.size ?? 1;
+            if (typeof x === 'number' && typeof z === 'number') {
+                return Math.max(0, x - p.worldX, p.worldX - (x + size - 1), z - p.worldZ, p.worldZ - (z + size - 1));
+            }
+            if (typeof n.distance === 'number') return n.distance;
+        }
+    }
+    return 0;
+}
+
+// LiteClient `interactNpc`/`interactPlayer`/`interactLoc`/`useItemOnLoc`/`pickupItem` emit MOVE_OPCLICK + OP (2 USER_EVENTs)
+// whenever the player is not yet in reach of the target.
+export function actionInputCost(a: Action, st: any): number {
+    if (a.type === 'interactNpc') {
+        const p = st?.player;
+        if (p?.combat?.targetType === 'npc' && p.combat.targetIndex === a.npcIndex) return 1;
+        return targetDistance(a, st) > 1 ? 2 : 1;
+    }
+    if (a.type === 'interactPlayer') return 2;
+    if (a.type === 'interactLoc' || a.type === 'useItemOnLoc') return targetDistance(a, st) > 1 ? 2 : 1;
+    if (a.type === 'pickupItem' || a.type === 'interactGroundItem') return targetDistance(a, st) > 0 ? 2 : 1;
+    return 1;
 }
 
 export function skillTarget(a: Action, st: any): boolean {
@@ -67,6 +110,12 @@ export function skillTarget(a: Action, st: any): boolean {
     if (a.type !== 'interactLoc') return false;
     const loc = (st?.nearbyLocs ?? []).find((l: any) => l.id === a.locId && l.x === a.x && l.z === a.z);
     return !!loc && (loc.optionsWithIndex ?? []).some((op: any) => op.opIndex === a.optionIndex && REPEATABLE.test(op.text ?? ''));
+}
+
+export function isPickpocketAction(a: Action | undefined, st: any): boolean {
+    if (!a || a.type !== 'interactNpc' || typeof a.npcIndex !== 'number') return false;
+    const n = (st?.nearbyNpcs ?? []).find((x: any) => x.index === a.npcIndex);
+    return !!n && (n.optionsWithIndex ?? []).some((op: any) => op.opIndex === a.optionIndex && /^Pickpocket$/i.test(op.text));
 }
 
 export function isDyingAttackClick(a: Action, st: any): boolean {

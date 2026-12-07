@@ -82,6 +82,7 @@ try {
     // and the storeroom guards then killed it. Protect from Missiles stays on for that crossing when the level allows.
     const MISSILES = 13;
     const missiles = async (on: boolean) => {
+        if (q.prayerGuardOn()) return;
         const p: any = q.st()?.prayers;
         if ((q.s.sdk.getSkill('Prayer')?.level ?? 0) < 40 || !!p?.activePrayers?.[MISSILES] === on || (on && (p?.prayerPoints ?? 0) <= 0)) return;
         await q.step(`missiles ${on}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: MISSILES, reason: 'SDK' }), () => !!(q.st() as any)?.prayers?.activePrayers?.[MISSILES] === on, 3, 3);

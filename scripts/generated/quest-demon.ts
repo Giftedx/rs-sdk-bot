@@ -19,6 +19,7 @@ const KEY3_AT = { x: 3225, z: 9897 };                      // obj_add 0_50_154_2
 const ITEM = { coin: 995, bones: 526, bucket: 1925, water: 1929, key1: 2399, key2: 2400, key3: 2401, silverlight: 2402 };
 
 const q = await openQuest({ cap: 3000, burst: true });
+const delrithGuard: { current: { release(): void } | null } = { current: null };
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -159,6 +160,12 @@ try {
     // Delrith's crush hits (hosted run 47439578264, seed 9). Turning one protection on turns the other off.
     const PROTECT = { magic: 12, melee: 14 } as const, PRAYER_LEVEL = { magic: 37, melee: 43 } as const;
     const protect = async (which: keyof typeof PROTECT | null) => {
+        if (q.prayerGuardOn()) {
+            const wantDelrith = which === 'melee' && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= PRAYER_LEVEL.melee;
+            if (wantDelrith && !delrithGuard.current) delrithGuard.current = q.protectPrayer(PROTECT.melee);
+            else if (!wantDelrith && delrithGuard.current) { delrithGuard.current.release(); delrithGuard.current = null; }
+            return;
+        }
         const p = q.st()?.prayers, on = (k: keyof typeof PROTECT) => !!p?.activePrayers?.[PROTECT[k]];
         if (which && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= PRAYER_LEVEL[which] && (p?.prayerPoints ?? 0) > 0) {
             if (!on(which)) await q.s.direct({ type: 'togglePrayer', prayerIndex: PROTECT[which], reason: 'SDK' });
@@ -212,4 +219,4 @@ try {
     q.milestone(100);
     off();
     await q.end(questDone, 'qp=3');
-} catch (e) { await q.fail(String(e)); }
+} catch (e) { await q.fail(String(e)); } finally { delrithGuard.current?.release(); }

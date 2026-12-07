@@ -345,7 +345,7 @@ try {
         if (drinkPrayerPot()) prayerPotCool = 3;
     });
     const setPfm = async (on: boolean): Promise<void> => {
-        if (pfmOn() === on) return;
+        if (q.prayerGuardOn() || pfmOn() === on) return;
         if (on && (q.st()?.prayers?.prayerPoints ?? 0) <= 8) {
             const p0 = q.st()?.prayers?.prayerPoints ?? 0;
             if (drinkPrayerPot()) await q.waitUntil(() => (q.st()?.prayers?.prayerPoints ?? 0) > p0, 6);
@@ -701,7 +701,7 @@ try {
     const PFMISS = 13;
     const prayOn = (i: number): boolean => !!q.st()?.prayers?.activePrayers?.[i];
     const setPrayer = async (i: number, on: boolean): Promise<void> => {
-        if (prayOn(i) === on) return;
+        if (q.prayerGuardOn() || prayOn(i) === on) return;
         await q.step(`prayer ${i} ${on ? 'on' : 'off'}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' }), () => prayOn(i) === on, 3, 4);
     };
     const pts = (): number => q.st()?.prayers?.prayerPoints ?? 0;
@@ -737,7 +737,7 @@ try {
         void q.s.direct({ type: 'togglePrayer', prayerIndex: on, reason: 'SDK' });
         void q.s.direct({ type: 'togglePrayer', prayerIndex: on, reason: 'SDK' });
     };
-    const offFlick = addTick(flickTick);
+    const offFlick = q.prayerGuardOn() ? () => {} : addTick(flickTick);
     // The temple's Gorilla Statue (2797,2794; quest_mm.loc mm_gorillastatue1, category prayer_altar, op Pray-at)
     // restores the prayer points. It stands 10 tiles from the floor tiles the temple escape walks to (2801-2802,
     // 2782-2788), on the way west to the child's garden. A run with no prayer potion that passed reached the battle with
@@ -790,7 +790,7 @@ try {
         }
         if (++quiet >= 3) for (const i of [PFM, PFMISS]) if (prayOn(i)) { void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' }); break; }
     };
-    const offWant = addTick(wantTick);
+    const offWant = q.prayerGuardOn() ? () => {} : addTick(wantTick);
     const inCell =(): boolean => { const p = q.pos(); return !!p && p.level === 0 && p.worldX >= 2770 && p.worldX <= 2776 && p.worldZ >= 2793 && p.worldZ <= 2795; };
     const { applyKnownDoorBlocks, walkPath, sessionWalker } = await import('../../packages/core/src/walk');
     const pfAtoll: any = await import('../../vendor/rs-sdk/sdk/pathfinding');
@@ -2027,7 +2027,7 @@ try {
         console.log(`NOTE demon melee weapon=${tab?.weaponName} style=${style?.name ?? '-'} ${style?.damageType ?? ''}`);
         let lastAtk = -99, cad = 4, prevAnim = -1, lastToggle = -99, seenDead = 0;
         let blows = 0, waves = 0, demonMelee = 0, inRange = 0, flicks = 0, hpMin = q.hp();
-        const toggle = () => { void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }); };
+        const toggle = () => { if (!q.prayerGuardOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }); };
         // The session HP floor counts the demon's melee max (32) against Hitpoints 37 and would walk the bot out of its
         // pattern at the first hit; the zone has no exit on foot and the pattern keeps the bot out of melee range.
         q.planLowHp(true);
@@ -2100,61 +2100,66 @@ try {
         };
         // Garkor's "Ready yourself" page comes first (garkor_final_battle, :146-152); the demon queue runs after it.
         // Toggle Protect from Magic and swap amulet of magic (1727, +10 magic attack) in parallel once p_delay(15) clears.
-        await q.converse([], () => {
-            if (!pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
-            const worn = wieldNext();
-            return !!demon() && pmOn() && worn;
-        }, 80);
-        if (!demon()) await q.fail('no jungle demon');
-        for (const id of wield) if (q.has(id)) await wear(id === 1387 ? 'staff' : 'weapon', id);
-        if (q.has(1727)) await wear('amulet of magic', 1727);
-        await q.step('protect from magic', () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }), pmOn, 3, 3);
-        const lastMsg = (re: RegExp): number => Math.max(-1, ...(q.st()?.gameMessages ?? []).filter((m: any) => m.type === 0 && re.test(m.text)).map((m: any) => m.observationId ?? m.tick));
-        const runes0 = lastMsg(/do not have enough/i);
-        const t0 = q.T();
-        let seenDead = 0, lastCast = -99, lastStep = -99;
-        if (meleeFight) {
-            const k = await kiteDemon(demon);
-            blows = k.blows;
-            fightTicks = q.T() - t0;
-            if (demon()) await q.fail('demon: not dead');
-            console.log(`NOTE demon down after ${fightTicks} ticks casts=0 melee=${blows} waves=${k.waves} demonMelee=${k.demonMelee} inRange=${k.inRange} flicks=${k.flicks} prayer=${points()} potions=${potions} hp=${q.hp()} hpMin=${k.hpMin}`);
-        }
-        for (let t = 0; t < 1500 && !meleeFight; t++) {
-            await q.guard('demon');
-            const d: any = q.s.sdk.getDialog();
-            if (d?.isOpen && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
-            await keepPrayer();
-            if (!pmOn() && points() > 0) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
-            const n = demon();
-            if (!n) { if (++seenDead >= 2) break; await q.waitTicks(1); continue; }
-            seenDead = 0;
-            const p = q.pos()!;
-            const cx = n.tileX !== undefined ? n.tileX + 1 : n.x, cz = n.tileZ !== undefined ? n.tileZ + 1 : n.z;
-            const dist = Math.max(Math.abs(p.worldX - cx), Math.abs(p.worldZ - cz));
-            if (dist <= 3 && q.T() - lastStep >= 3) {
-                // Step 6 tiles straight away from the demon's centre, inside the zone.
-                const dx = Math.sign(p.worldX - cx) || 1, dz = Math.sign(p.worldZ - cz) || 1;
-                const tx = Math.min(2749, Math.max(2690, p.worldX + 6 * dx)), tz = Math.min(9213, Math.max(9154, p.worldZ + 6 * dz));
-                lastStep = q.T();
-                await q.s.direct({ type: 'walkTo', x: tx, z: tz, running: true, reason: 'SDK' });
+        const junglePfm = q.prayerGuardOn() ? q.protectPrayer(PFMAGIC) : null;
+        try {
+            await q.converse([], () => {
+                if (!q.prayerGuardOn() && !pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
+                const worn = wieldNext();
+                return !!demon() && (q.prayerGuardOn() || pmOn()) && worn;
+            }, 80);
+            if (!demon()) await q.fail('no jungle demon');
+            for (const id of wield) if (q.has(id)) await wear(id === 1387 ? 'staff' : 'weapon', id);
+            if (q.has(1727)) await wear('amulet of magic', 1727);
+            if (!q.prayerGuardOn()) await q.step('protect from magic', () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }), pmOn, 3, 3);
+            const lastMsg = (re: RegExp): number => Math.max(-1, ...(q.st()?.gameMessages ?? []).filter((m: any) => m.type === 0 && re.test(m.text)).map((m: any) => m.observationId ?? m.tick));
+            const runes0 = lastMsg(/do not have enough/i);
+            const t0 = q.T();
+            let seenDead = 0, lastCast = -99, lastStep = -99;
+            if (meleeFight) {
+                const k = await kiteDemon(demon);
+                blows = k.blows;
+                fightTicks = q.T() - t0;
+                if (demon()) await q.fail('demon: not dead');
+                console.log(`NOTE demon down after ${fightTicks} ticks casts=0 melee=${blows} waves=${k.waves} demonMelee=${k.demonMelee} inRange=${k.inRange} flicks=${k.flicks} prayer=${points()} potions=${potions} hp=${q.hp()} hpMin=${k.hpMin}`);
+            }
+            for (let t = 0; t < 1500 && !meleeFight; t++) {
+                await q.guard('demon');
+                const d: any = q.s.sdk.getDialog();
+                if (d?.isOpen && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
+                await keepPrayer();
+                if (!q.prayerGuardOn() && !pmOn() && points() > 0) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
+                const n = demon();
+                if (!n) { if (++seenDead >= 2) break; await q.waitTicks(1); continue; }
+                seenDead = 0;
+                const p = q.pos()!;
+                const cx = n.tileX !== undefined ? n.tileX + 1 : n.x, cz = n.tileZ !== undefined ? n.tileZ + 1 : n.z;
+                const dist = Math.max(Math.abs(p.worldX - cx), Math.abs(p.worldZ - cz));
+                if (dist <= 3 && q.T() - lastStep >= 3) {
+                    // Step 6 tiles straight away from the demon's centre, inside the zone.
+                    const dx = Math.sign(p.worldX - cx) || 1, dz = Math.sign(p.worldZ - cz) || 1;
+                    const tx = Math.min(2749, Math.max(2690, p.worldX + 6 * dx)), tz = Math.min(9213, Math.max(9154, p.worldZ + 6 * dz));
+                    lastStep = q.T();
+                    await q.s.direct({ type: 'walkTo', x: tx, z: tz, running: true, reason: 'SDK' });
+                    await q.waitTicks(1);
+                    continue;
+                }
+                if (q.T() - lastCast >= 5 && (dist >= 4 || q.T() - lastStep >= 2)) {
+                    casts++; lastCast = q.T();
+                    const comp = componentId(resolveFireSpell(q.s.sdk.getSkill('Magic')?.level ?? 1, id => q.has(id)));
+                    await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: comp, reason: 'SDK' });
+                }
+                if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
                 await q.waitTicks(1);
-                continue;
             }
-            if (q.T() - lastCast >= 5 && (dist >= 4 || q.T() - lastStep >= 2)) {
-                casts++; lastCast = q.T();
-                const comp = componentId(resolveFireSpell(q.s.sdk.getSkill('Magic')?.level ?? 1, id => q.has(id)));
-                await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: comp, reason: 'SDK' });
+            if (!meleeFight) {
+                fightTicks = q.T() - t0;
+                if (demon()) await q.fail('demon: not dead');
+                console.log(`NOTE demon down after ${fightTicks} ticks casts=${casts} prayer=${points()} potions=${potions} hp=${q.hp()}`);
             }
-            if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
-            await q.waitTicks(1);
+            if (!q.prayerGuardOn() && pmOn()) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
+        } finally {
+            junglePfm?.release();
         }
-        if (!meleeFight) {
-            fightTicks = q.T() - t0;
-            if (demon()) await q.fail('demon: not dead');
-            console.log(`NOTE demon down after ${fightTicks} ticks casts=${casts} prayer=${points()} potions=${potions} hp=${q.hp()}`);
-        }
-        if (pmOn()) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
         await ms(140);
     }
 
@@ -2175,7 +2180,7 @@ try {
         q.planLowHp(true);
         // The atoll prayer and its flick come back from the drop to the landing: with them off, the jungle spiders and
         // a snake at the drop took 46 HP to 18 and the bot woke in the cell (board-order run 47611007732 seed 7).
-        const offExitWant = addTick(wantTick), offExitFlick = addTick(flickTick);
+        const offExitWant = q.prayerGuardOn() ? () => {} : addTick(wantTick), offExitFlick = q.prayerGuardOn() ? () => {} : addTick(flickTick);
         want = 'auto';
         try {
             // A hit blocks the greegree for 10 ticks (mm_greegree.rs2:6-9), and the wildlife at Zooknock's drop kept a
@@ -2194,7 +2199,7 @@ try {
             await toLanding('exit');
         } finally {
             want = null; offExitWant(); offExitFlick();
-            for (const i of PROTECT) if (prayOn(i)) void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
+            if (!q.prayerGuardOn()) for (const i of PROTECT) if (prayOn(i)) void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
         }
         if (greegree()) await unwearGreegree();
         q.planLowHp(false);

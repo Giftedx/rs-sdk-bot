@@ -93,7 +93,7 @@ const questDone = (q: Q) => { let d = false; q.s.onTick(() => { if (q.msgCount(/
 const bDone = questDone(B), pDone = questDone(p);
 
 const pfmOn = (q: Q): boolean => !!q.st()?.prayers?.activePrayers?.[PFM];
-const pfm = async (q: Q, on: boolean) => { if (pfmOn(q) !== on) await q.step(`pfm ${on}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn(q) === on, 3, 3); };
+const pfm = async (q: Q, on: boolean) => { if (!q.prayerGuardOn() && pfmOn(q) !== on) await q.step(`pfm ${on}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn(q) === on, 3, 3); };
 const keepPrayer = async (q: Q) => {
     if ((q.st()?.prayers?.prayerPoints ?? 99) >= 15) return;
     const pot = PRAYER_POT.find(id => q.has(id));

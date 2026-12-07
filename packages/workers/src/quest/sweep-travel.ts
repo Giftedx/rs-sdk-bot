@@ -1,5 +1,6 @@
 // Travel, door exits, shop purchases, gathering helpers, and handOver session management for quest sweep.
 import { accountOf, sessionDied } from '../../../core/src/bot';
+import { protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { rechargePrayerNearest } from '../../../core/src/altar';
 import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { TINDERBOX } from '../../../core/src/gather';
@@ -1040,6 +1041,17 @@ async function prayPastRefusal(s: Session, world: World, refused: Walked, signal
     const prayers = s.sdk.getState()?.prayers;
     if (!leg || (acct.baseSkills?.prayer ?? acct.skills.prayer ?? 1) < PROTECT_MELEE.level || (prayers?.prayerPoints ?? 0) < 1) return false;
     const on = () => s.sdk.getState()?.prayers?.activePrayers?.[PROTECT_MELEE.index] === true;
+    if (process.env.PRAYER_GUARD !== '0') {
+        const scope = protectSessionPrayer(s.sdk, PROTECT_MELEE.index);
+        try {
+            if (!(await waitUntil(s, on, { timeoutTicks: 8 }))) return false;
+            const r = await goTo(s, world, leg, accountOf(s), { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal });
+            console.log(`QUEST_SWEEP_PRAYED_LEG ${JSON.stringify({ to: leg, ok: r.ok, points: s.sdk.getState()?.prayers?.prayerPoints ?? 0, ...(r.ok ? {} : { detail: r.detail }) })}`);
+            return r.ok;
+        } finally {
+            scope.release();
+        }
+    }
     const protect = async (want: boolean): Promise<boolean> => {
         if (on() === want) return true;
         await s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE.index, reason: 'quest sweep walk protection' });
@@ -1361,8 +1373,13 @@ export async function buyFromShops(
                     const opened = async () => (SHOP_TALK[c.npcId] ? talked() : (await s.bot.openShop(npc)).success && (await shopOpen()));
                     if (!(await opened())) {
                         const door = (await s.bot.openDoor(/door/i)).success;
+                        const shopTile = typeof npc.x === 'number' && typeof npc.z === 'number' ? { x: npc.x, z: npc.z, level: here().level } : c.tile;
+                        await goTo(s, world, shopTile, accountOf(s), { legTimeoutTicks: 40, planBudgetMs: SWEEP_PLAN_BUDGET_MS }).catch(() => {});
                         console.log(`QUEST_SWEEP_SHOP_DOOR ${JSON.stringify({ npc: c.npc, at: here(), door })}`);
-                        if (!door || !(await opened())) return `${c.npc} shop did not open`;
+                        if (!(await opened())) {
+                            if (k + 1 < sellers.length) continue;
+                            return `${c.npc} shop did not open`;
+                        }
                     }
                     openNpcId = c.npcId;
                 }

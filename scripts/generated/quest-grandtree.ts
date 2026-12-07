@@ -70,6 +70,7 @@ try {
     const points = (): number => prayers()?.prayerPoints ?? 0;
     let potions = 0;
     const setPfm = async (on: boolean): Promise<void> => {
+        if (q.prayerGuardOn()) return;
         if (on && points() <= 0) await keepPrayer();
         if (pfmOn() === on || (on && points() <= 0)) return;
         await q.step(`protect from melee ${on ? 'on' : 'off'}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on, 3, 3);
@@ -471,30 +472,35 @@ try {
         // The prayer goes on before the trapdoor: a toggle sent during Glough's cutscene (p_delay) did not take.
         await keepPrayer();
         await setPfm(true);
-        await q.step('trapdoor', () => { const t = locNear(/trapdoor/i, TRAPDOOR, 1); return t ? q.opLoc(t, q.opIndex(t, /open|climb/i)) : q.waitTicks(1); }, () => z() > 6400, 10, 4);
-        const demon = () => q.npc(/^black demon$/i);
-        await q.waitUntil(() => q.dialogOpen() || !!demon(), 30);
-        if (!demon() && q.dialogOpen()) await q.converse([], () => !!demon(), 30, true, R(5));
-        if (!demon()) await q.waitUntil(() => !!demon(), 20);
-        if (!demon()) await q.fail('no demon');
-        q.milestone('demon');
-        const runes0 = lastMsg(/do not have enough/i);
-        // A cast every 5 ticks, or melee with no cast runes (quest-lib fireBlow); melee at Attack 99, Strength 83 needs
-        // more ticks than a cast (defence 152, magic defence -10), so the loop allows 1,500.
-        let casts = 0, blows = 0, gone = 0;
-        for (let t = 0; t < 1500 && gone < 3; t++) {
-            await q.guard('demon');
-            if (q.dialogOpen()) { const d: any = q.s.sdk.getDialog(); if (!d.isWaiting) void q.s.sdk.sendClickDialog(0); }
-            await keepPrayer();
-            if (!pfmOn() && points() > 0 && t % 2 === 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
-            const n = demon();
-            gone = n ? 0 : gone + 1;
-            if (n && !q.dialogOpen()) { const b = await q.fireBlow(n); if (b === 'cast') casts++; else if (b === 'melee') blows++; }
-            if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
-            await q.waitTicks(1);
+        const demonPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
+        try {
+            await q.step('trapdoor', () => { const t = locNear(/trapdoor/i, TRAPDOOR, 1); return t ? q.opLoc(t, q.opIndex(t, /open|climb/i)) : q.waitTicks(1); }, () => z() > 6400, 10, 4);
+            const demon = () => q.npc(/^black demon$/i);
+            await q.waitUntil(() => q.dialogOpen() || !!demon(), 30);
+            if (!demon() && q.dialogOpen()) await q.converse([], () => !!demon(), 30, true, R(5));
+            if (!demon()) await q.waitUntil(() => !!demon(), 20);
+            if (!demon()) await q.fail('no demon');
+            q.milestone('demon');
+            const runes0 = lastMsg(/do not have enough/i);
+            // A cast every 5 ticks, or melee with no cast runes (quest-lib fireBlow); melee at Attack 99, Strength 83 needs
+            // more ticks than a cast (defence 152, magic defence -10), so the loop allows 1,500.
+            let casts = 0, blows = 0, gone = 0;
+            for (let t = 0; t < 1500 && gone < 3; t++) {
+                await q.guard('demon');
+                if (q.dialogOpen()) { const d: any = q.s.sdk.getDialog(); if (!d.isWaiting) void q.s.sdk.sendClickDialog(0); }
+                await keepPrayer();
+                if (!q.prayerGuardOn() && !pfmOn() && points() > 0 && t % 2 === 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
+                const n = demon();
+                gone = n ? 0 : gone + 1;
+                if (n && !q.dialogOpen()) { const b = await q.fireBlow(n); if (b === 'cast') casts++; else if (b === 'melee') blows++; }
+                if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
+                await q.waitTicks(1);
+            }
+            if (demon()) await q.fail('demon alive');
+            console.log(`NOTE demon down at ${q.T()} casts=${casts} melee=${blows} prayer=${points()} potions=${potions}`);
+        } finally {
+            demonPfm?.release();
         }
-        if (demon()) await q.fail('demon alive');
-        console.log(`NOTE demon down at ${q.T()} casts=${casts} melee=${blows} prayer=${points()} potions=${potions}`);
         await shutDialog();
         await ms(140);
     }

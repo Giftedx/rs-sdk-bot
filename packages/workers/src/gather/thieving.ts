@@ -17,7 +17,6 @@ import type { Session } from '../../../core/src/inprocess';
 import { objPackIds } from '../../../core/src/obj-pack';
 import { questFlags } from '../../../core/src/quest-status';
 import { hpFloorOf } from '../../../core/src/hp-floor';
-import { holdSessionPrayer } from '../../../core/src/prayer-guard';
 import { isStopFilePresent } from '../stop';
 import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
@@ -2694,23 +2693,10 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         ended = e.reason || 'ended';
     });
     const life0 = (({ isDead, respawnCount, lifeId }: any = {}) => ({ isDead, respawnCount, lifeId }))(s.sdk.getState()?.player);
-    // Hold the session prayer guard during non-combat pickpocketing so fail-stun damage does not trigger pointless
-    // Protect-from-Melee flicks and `holdsBy.interactNpc` stalls; release immediately if a real combat NPC attacks.
-    let prayerHold: { release(): void } | null = s.sdk.getState()?.player?.combat?.inCombat ? null : holdSessionPrayer(s.sdk);
-    const syncThievingPrayerHold = () => {
-        const inCombat = !!s.sdk.getState()?.player?.combat?.inCombat;
-        if (inCombat && prayerHold) {
-            prayerHold.release();
-            prayerHold = null;
-        } else if (!inCombat && !prayerHold) {
-            prayerHold = holdSessionPrayer(s.sdk);
-        }
-    };
     const off = s.onTick(() => {
         tracker.stepTick();
         hpMin = Math.min(hpMin, hp());
         if (sessionDied(life0, s.sdk.getState()?.player)) died = true;
-        syncThievingPrayerHold();
     });
 
     let lastTradeOk = true;
@@ -3380,8 +3366,6 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     } finally {
         pickpocketActive = false;
         hpFloorOf(s)?.configure({ plannedLowHp: undefined });
-        prayerHold?.release();
-        prayerHold = null;
         off();
     }
 }

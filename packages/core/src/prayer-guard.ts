@@ -29,4 +29,4 @@ export { attackTarget, npcDead, wildernessLevel } from './prayer-guard/threats';
 export { afterToggle, areExclusivePrayers, believedPrayers, intendToggle, PROTECT, protectByStyle } from './prayer-guard/choice';
 export { IDLE_TICKS, NEUTRAL } from './prayer-guard/interactions';
 export { startPrayerGuard } from './prayer-guard/guard';
-export { holdSessionPrayer } from './prayer-guard/hold';
+export { hasSessionPrayerGuard, holdSessionPrayer, protectSessionPrayer } from './prayer-guard/hold';

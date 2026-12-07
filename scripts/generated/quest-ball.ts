@@ -85,6 +85,7 @@ try {
     const wantPfm = PARTNER;
     const pfmOn = (): boolean => !!q.st()?.prayers?.activePrayers?.[PFM];
     const setPfm = async (on: boolean) => {
+        if (q.prayerGuardOn()) return;
         if (pfmOn() === on) return;
         await q.step(`pfm ${on}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on, 3, 3);
     };
@@ -220,6 +221,8 @@ try {
 
         // 6. The 4 forms: each death spawns the next, which attacks (witches_experiement.rs2:37-81).
         if (FROM < 6) {
+            const experimentPfm = wantPfm ? q.protectPrayer(PFM) : null;
+            try {
             const attack = (n: any) => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
             const hasStaff = () => q.has(1387) || q.s.sdk.getEquipment().some((e: any) => e.id === 1387);
             const useMagic = (q.s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 35 && hasStaff() && (q.has(562) || q.has(560) || q.has(565));
@@ -248,7 +251,7 @@ try {
                             await q.s.direct({ type: 'useInventoryItem', slot: q.slot(pot)!, optionIndex: 1, reason: 'SDK' });
                         }
                     }
-                    if ((q.st()?.prayers?.prayerPoints ?? 0) > 0 && !pfmOn()) {
+                    if (!q.prayerGuardOn() && (q.st()?.prayers?.prayerPoints ?? 0) > 0 && !pfmOn()) {
                         await q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
                     }
                 }
@@ -277,6 +280,9 @@ try {
             if (!killed) await q.fail('experiment not killed');
             q.milestone(6);
             if (wantPfm) await setPfm(false);
+        } finally {
+            experimentPfm?.release();
+        }
         }
 
         // 7. The ball, out of the shed, back through the house, the boy (7).

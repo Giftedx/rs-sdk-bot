@@ -105,6 +105,7 @@ try {
     };
     const PFM = 14;
     const pfm = async (on: boolean) => {
+        if (q.prayerGuardOn()) return;
         const pr: any = q.st()?.prayers;
         if (!!pr?.activePrayers?.[PFM] === on || (on && (pr?.prayerPoints ?? 0) <= 0)) return;
         await q.step(`pfm ${on}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => !!(q.st() as any)?.prayers?.activePrayers?.[PFM] === on, 3, 3);

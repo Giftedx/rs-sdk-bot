@@ -72,15 +72,19 @@ try {
         { x: 2371, z: 9448, tol: 2 }, { x: 2391, z: 9441, tol: 2 }, { x: 2386, z: 9458, tol: 2 },
         { x: GATE.x, z: GATE.z + 1, tol: 0 },
     ]);
-    // Gate unlocks + p_teleports across (z <= 9457) before chatplayer; walking to sack closes the dialog automatically.
+    // Gate unlocks + p_teleports across (z <= 9457) before chatplayer; close it before walking to sack.
     await q.step('keep gate', () => q.useOnLoc(ITEM.key, loc(GATE)), () => z() <= GATE.z, 8, 5);
+    if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 4, true, ['R']);
     await q.walk('to sack', [{ x: SACK.x + 1, z: SACK.z + 1, tol: 1 }]);
     await q.step('sack', () => q.opLoc(loc(SACK), 1), () => q.has(ITEM.mould), 8, 4);
     q.milestone('mould');
 
     // 3. Out of the keep, up to reception: mould (5, glass returned before ~objbox), lens craft, lens (6).
     await q.walk('to gate south', [{ x: GATE.x, z: GATE.z, tol: 0 }]);
-    await q.step('gate out', () => q.opLoc(loc(GATE), 1), () => z() > GATE.z, 8, 5);
+    await q.step('gate out', async () => {
+        if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 4, true, ['R']);
+        await q.opLoc(loc(GATE), 1);
+    }, () => z() > GATE.z && !q.dialogOpen(), 8, 5);
     await q.walk('to reception area', [{ x: 2404, z: 9455, tol: 2 }, { x: 2417, z: 9466, tol: 2 }]);
     await up('reception up', UP_RECEPTION);
     await prof('mould', [], () => q.has(ITEM.glass), true);

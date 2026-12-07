@@ -43,6 +43,7 @@ try {
     const points = (): number => prayers()?.prayerPoints ?? 0;
     let potions = 0;
     const setPfm = async (on: boolean): Promise<void> => {
+        if (q.prayerGuardOn()) return;
         if (pfmOn() === on) return;
         if (on && points() <= 0) await keepPrayer();
         await q.step(`protect from melee ${on ? 'on' : 'off'}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on, 3, 3);
@@ -123,7 +124,10 @@ try {
     if (stage() < 6) {
         // The troopers (2502-2516,3233-3246) stand on the way: the prayer goes on before the walk through them.
         await setPfm(true);
+        let strongholdPfm = q.protectPrayer(PFM);
+        try {
         await q.walk('to wall', [{ x: WALL.x, z: WALL.z - 1, tol: 1 }]);
+        strongholdPfm.release();
         const wall = () => q.findLoc(l => l.x === WALL.x && l.z === WALL.z && (l.optionsWithIndex ?? []).length > 0);
         // The wall op opens a mesbox before climbing (quest_tree.rs2:50-55).
         for (let i = 0; i < 4 && (q.pos()?.worldZ ?? 0) <= WALL.z; i++) {
@@ -142,6 +146,7 @@ try {
         await q.walk('to inner door', [{ x: 2507, z: 3256, tol: 1 }]);
         await q.openDoor('inner door', 2505, 3256);
         await q.climb('ladder up', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - LADDER.x), Math.abs(l.z - LADDER.z)) <= 2), /climb-up/i, () => q.lvl() === 1);
+        strongholdPfm = q.protectPrayer(PFM);
         const chest = () => named(/chest/i, CHEST, 2);
         if (!chest()) console.log(`WARN no chest: ${q.locs().slice(0, 15).map((l: any) => `${l.name}@${l.x},${l.z}`).join(' ')}`);
         // Open swaps chestclosed_khazard to chestopen_khazard; Search adds the orb before its mesbox (quest_tree.rs2:70-86).
@@ -150,17 +155,21 @@ try {
             await q.step('open chest', () => { const c = chest(); return c ? q.opLoc(c, q.opIndex(c, /open/i)) : q.waitTicks(1); }, () => isOpenChest() || q.has(ITEM.orb), 8, 3);
         }
         await q.step('search chest', () => { const c = chest(); return c ? q.opLoc(c, q.opIndex(c, /search/i)) : q.waitTicks(1); }, () => q.has(ITEM.orb), 8, 4);
+        if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 4, true, ['R']);
         q.milestone(6);
         await q.climb('ladder down', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - LADDER.x), Math.abs(l.z - LADDER.z)) <= 3), /climb-down/i, () => q.lvl() === 0);
         const door = () => q.findLoc(l => l.x === DOOR.x && l.z === DOOR.z && (l.optionsWithIndex ?? []).some((o: any) => /open/i.test(o.text)));
-        if (!door()) await q.walk('to door', [{ x: DOOR.x, z: DOOR.z + 1, tol: 1 }]);
+        await q.walk('to door', [{ x: DOOR.x, z: DOOR.z + 1, tol: 0 }]);
         await q.step('door out', () => { const d = door(); return d ? q.opLoc(d, q.opIndex(d, /open/i)) : q.waitTicks(1); }, () => (q.pos()?.worldZ ?? 9999) <= DOOR.z && q.lvl() === 0, 10, 4);
+        } finally {
+            strongholdPfm.release();
+        }
     }
 
     // 7. Back to Bolren through the maze with Elkoy; he keeps the orb and Elkoy takes the player out again.
     const elkoyIn = async (label: string): Promise<void> => {
         await q.walk(`to elkoy ${label}`, [{ x: ELKOY_OUT.x, z: ELKOY_OUT.z + 1, tol: 2 }]);
-        if (pfmOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
+        if (!q.prayerGuardOn() && pfmOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
         await q.talk(`elkoy ${label}`, /^elkoy$/i, [/^yes please/i], () => q.cheb(2515, 3159) <= 4, ELKOY_OUT, 40, true);
         // Elkoy drops the player at 2515,3159 south of the village fence; squeezing loc 2186 (2515,3161) closes his
         // post-teleport page and steps north into the village in one click (gnomevillage_fence.rs2).
@@ -179,6 +188,8 @@ try {
         // Prayer on from the south edge of the battlefield: a trooper hit the bot (HP 10 -> 8) at 2468,3270 in a test run.
         await q.walk('to battlefield', [{ x: 2504, z: 3226, tol: 3 }]);
         await setPfm(true);
+        const battlePfm = q.protectPrayer(PFM);
+        try {
         // The walk planner closes the battlefield for this account (deadly hunters, packages/core/src/danger.ts) and went
         // round by the north of West Ardougne to 2458,3325. Under the prayer the way is open: client-routed hops, as the
         // raw pathfinder runs it (corners 2492,3254 and 2483,3263).
@@ -208,7 +219,10 @@ try {
         q.milestone(8);
         for (const [hx, hz] of [...BATTLEFIELD].reverse()) await q.dash(`back ${hx},${hz}`, hx, hz, 2, 30);
         await q.dash('back to battlefield edge', 2504, 3226, 3, 20);
-        if (pfmOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
+        if (!q.prayerGuardOn() && pfmOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
+        } finally {
+            battlePfm.release();
+        }
     }
 
     // 9. Elkoy again, then Bolren takes the orbs and queues the completion before the chanting ceremony (king_bolren.rs2:98-101).

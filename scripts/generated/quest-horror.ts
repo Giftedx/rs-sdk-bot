@@ -71,6 +71,7 @@ try {
     };
     // Debug trial f2: 3 toggles 3 ticks apart while the junior arrived (its spawn queue holds p_delay) changed nothing.
     const prayer = async (on: boolean) => {
+        if (q.prayerGuardOn()) return;
         const active = () => !!(q.st() as any)?.prayers?.activePrayers?.[PROTECT_MISSILES];
         if (active() === on) return;
         await q.waitUntil(() => !q.dialogOpen(), 6);
@@ -164,55 +165,60 @@ try {
         await q.waitUntil(() => !!npcId([NPC.junior, 1344, 1345, 1346]), 12);
         if (!npcId([NPC.junior, 1344, 1345, 1346])) { console.log(`NPCS ${JSON.stringify((q.st()?.nearbyNpcs ?? []).map((n: any) => [n.id, n.name, n.x, n.z]))}`); await q.fail('no junior'); }
         await prayer(true);
-        for (let k = 0; k < 60 && npcId([NPC.junior, 1344, 1345, 1346]); k++) {
-            await q.guard('junior');
-            const n = npcId([NPC.junior]);
-            if (n && !q.dialogOpen()) await q.attack(n);
-            await q.waitUntil(() => !npcId([NPC.junior, 1344, 1345, 1346]), 6);
-        }
-        if (npcId([NPC.junior])) await q.fail('junior alive');
-        q.milestone(5);
-        // 9. The mother changes form every 30 ticks (air, water, melee, earth, fire, ranged); each form takes only its
-        // own style (npc_combat.rs2:402-437). The bot casts the matching wave on the 4 element forms and uses the
-        // scimitar on the melee form. Protect from Missiles stops her spines; she then closes to melee.
-        const MOTHER = [NPC.air, NPC.water, NPC.fire, NPC.earth, NPC.ranged, NPC.melee, 1348, 1349, 1350];
-        // She arrives a few ticks after the junior's death dialog (spawn_dagmother: p_delay 0, 1, 1, 1). Proof attempt 1
-        // run 1 left the loop when she was not yet listed and cast nothing. Jossik's talk at 5 calls her again
-        // (horror_lighthousekeeper.rs2:3-8); a form change deletes her when the bot is more than 17 tiles away.
-        await q.converse([], () => !!npcId(MOTHER) && !q.dialogOpen(), 60);
-        let lastCast = -10, meleeOn = -1, lastMeleeAt = -10, casts = 0, absent = 0, recalls = 0;
-        for (let k = 0; k < 900 && !questDone; k++) {
-            await q.guard('mother');
-            if (q.dialogOpen()) { await closeDlg(); continue; }
-            const n: any = npcId(MOTHER);
-            if (!n) {
-                await q.waitTicks(1);
-                if (++absent < 15 || questDone) continue;
-                if (++recalls > 3) break;
-                console.log(`WARN mother absent; Jossik again at ${q.T()}`);
-                const j = q.npc(/^jossik$/i);
-                if (j) await q.talkTo(j);
-                await q.waitUntil(() => q.dialogOpen(), 10);
-                await q.converse([], () => !q.dialogOpen(), 40);
-                absent = 0;
-                continue;
+        const motherPfm = q.prayerGuardOn() ? q.protectPrayer(PROTECT_MISSILES) : null;
+        try {
+            for (let k = 0; k < 60 && npcId([NPC.junior, 1344, 1345, 1346]); k++) {
+                await q.guard('junior');
+                const n = npcId([NPC.junior]);
+                if (n && !q.dialogOpen()) await q.attack(n);
+                await q.waitUntil(() => !npcId([NPC.junior, 1344, 1345, 1346]), 6);
             }
-            absent = 0;
-            const spell = WAVE[n.id];
-            if (spell && q.T() - lastCast >= 5) {
-                lastCast = q.T(); casts++; meleeOn = -1;
-                await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell), reason: 'SDK' });
-            } else if (n.id === NPC.melee) {
-                const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
-                if (meleeOn !== n.index || (!engaged && q.T() - lastMeleeAt >= 4)) {
-                    meleeOn = n.index;
-                    lastMeleeAt = q.T();
-                    await q.attack(n);
+            if (npcId([NPC.junior])) await q.fail('junior alive');
+            q.milestone(5);
+            // 9. The mother changes form every 30 ticks (air, water, melee, earth, fire, ranged); each form takes only its
+            // own style (npc_combat.rs2:402-437). The bot casts the matching wave on the 4 element forms and uses the
+            // scimitar on the melee form. Protect from Missiles stops her spines; she then closes to melee.
+            const MOTHER = [NPC.air, NPC.water, NPC.fire, NPC.earth, NPC.ranged, NPC.melee, 1348, 1349, 1350];
+            // She arrives a few ticks after the junior's death dialog (spawn_dagmother: p_delay 0, 1, 1, 1). Proof attempt 1
+            // run 1 left the loop when she was not yet listed and cast nothing. Jossik's talk at 5 calls her again
+            // (horror_lighthousekeeper.rs2:3-8); a form change deletes her when the bot is more than 17 tiles away.
+            await q.converse([], () => !!npcId(MOTHER) && !q.dialogOpen(), 60);
+            let lastCast = -10, meleeOn = -1, lastMeleeAt = -10, casts = 0, absent = 0, recalls = 0;
+            for (let k = 0; k < 900 && !questDone; k++) {
+                await q.guard('mother');
+                if (q.dialogOpen()) { await closeDlg(); continue; }
+                const n: any = npcId(MOTHER);
+                if (!n) {
+                    await q.waitTicks(1);
+                    if (++absent < 15 || questDone) continue;
+                    if (++recalls > 3) break;
+                    console.log(`WARN mother absent; Jossik again at ${q.T()}`);
+                    const j = q.npc(/^jossik$/i);
+                    if (j) await q.talkTo(j);
+                    await q.waitUntil(() => q.dialogOpen(), 10);
+                    await q.converse([], () => !q.dialogOpen(), 40);
+                    absent = 0;
+                    continue;
                 }
+                absent = 0;
+                const spell = WAVE[n.id];
+                if (spell && q.T() - lastCast >= 5) {
+                    lastCast = q.T(); casts++; meleeOn = -1;
+                    await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell), reason: 'SDK' });
+                } else if (n.id === NPC.melee) {
+                    const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
+                    if (meleeOn !== n.index || (!engaged && q.T() - lastMeleeAt >= 4)) {
+                        meleeOn = n.index;
+                        lastMeleeAt = q.T();
+                        await q.attack(n);
+                    }
+                }
+                await q.waitTicks(1);
             }
-            await q.waitTicks(1);
+            console.log(`MOTHER casts=${casts} ${q.T()}`);
+        } finally {
+            motherPfm?.release();
         }
-        console.log(`MOTHER casts=${casts} ${q.T()}`);
         await prayer(false);
         await q.converse([], () => questDone, 20);
     }

@@ -5,6 +5,7 @@
 // Varp %spy (130): 0 -> 1 Sir Amik, 2 the grill, 3 the cabbage in the hole, 4 Sir Amik (queued completion).
 // Server truth: areas/area_falador/scripts/sir_amik_varze.rs2, quests/quest_blackknight/scripts/quest_blackknight.rs2.
 // Map: maps/m47_54.jm2 (fortress), maps/m46_52.jm2 (castle).
+import { PROTECT, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { openQuest, type Loc } from './quest-lib';
 
 const AMIK = { x: 2960, z: 3336 };                                    // level 2
@@ -69,63 +70,72 @@ try {
         q.milestone('fortress');
     }
 
-    // 3. The guards' door: with the uniform on it opens (quest_blackknight.rs2:14-22).
-    await q.step('door1', () => q.opLoc(L.door1), () => z() >= 3515, 12, 4);
-    // 4. Way to the grill corridor over levels 0-2.
-    await q.dash('secret wall tile', 3016, 3516, 0);
-    await q.step('secret wall in', () => q.opLoc(L.secret0), () => z() >= 3517, 12, 4);
-    await climb('ladder0 up', L.ladder0, lvlIs(1));
-    await climb('ladder1 up', L.ladder1, lvlIs(2));
-    await climb('top2w down', L.top2w, lvlIs(1));
-    await q.openDoor('L1 door a', 3019, 3515);
-    await q.openDoor('L1 door b', 3021, 3515);
-    await climb('ladder 3023,3513 up', L.ladder1b, lvlIs(2));
-    await climb('top2 3025,3513 down', L.top2e, lvlIs(1));
-    await q.step('door3 west', () => q.opLoc(L.door3), () => x() <= 3025 && z() <= 3511, 12, 4);
-    await climb('top1 down', L.top1, lvlIs(0));
-    console.log(`NOTE grill corridor ${where()} ${q.T()}`); dump();
+    let fortressProtect = protectSessionPrayer(q.s.sdk, PROTECT.melee);
+    try {
+        // 3. The guards' door: with the uniform on it opens (quest_blackknight.rs2:14-22).
+        await q.step('door1', () => q.opLoc(L.door1), () => z() >= 3515, 12, 4);
+        // 4. Way to the grill corridor over levels 0-2.
+        await q.dash('secret wall tile', 3016, 3516, 0);
+        await q.step('secret wall in', () => q.opLoc(L.secret0), () => z() >= 3517, 12, 4);
+        await climb('ladder0 up', L.ladder0, lvlIs(1));
+        await climb('ladder1 up', L.ladder1, lvlIs(2));
+        await climb('top2w down', L.top2w, lvlIs(1));
+        await q.openDoor('L1 door a', 3019, 3515);
+        await q.openDoor('L1 door b', 3021, 3515);
+        await climb('ladder 3023,3513 up', L.ladder1b, lvlIs(2));
+        await climb('top2 3025,3513 down', L.top2e, lvlIs(1));
+        await q.step('door3 west', () => q.opLoc(L.door3), () => x() <= 3025 && z() <= 3511, 12, 4);
+        await climb('top1 down', L.top1, lvlIs(0));
+        console.log(`NOTE grill corridor ${where()} ${q.T()}`); dump();
 
-    // 5. Listen at the grill: 9-page cutscene bursted in 2 ticks (quest_blackknight.rs2:132-144).
-    await q.step('grill', () => q.opLoc(L.grill), () => q.dialogOpen(), 20, 4);
-    await q.converse([], () => q.sawText(/yes mithreth/i) && !q.dialogOpen(), 30, true, GRILL_PLAN);
-    q.milestone(2);
+        // 5. Listen at the grill: 9-page cutscene bursted in 2 ticks (quest_blackknight.rs2:132-144).
+        fortressProtect.release();
+        await q.step('grill', () => q.opLoc(L.grill), () => q.dialogOpen(), 20, 4);
+        await q.converse([], () => q.sawText(/yes mithreth/i) && !q.dialogOpen(), 30, true, GRILL_PLAN);
+        q.milestone(2);
 
-    // 6. Back to entrance room, banquet hall door east (3-page planned conversation).
-    await climb('grill ladder up', L.ladder0b, lvlIs(1));
-    await q.step('door3 east', () => q.opLoc(L.door3), () => x() >= 3026, 12, 4);
-    await climb('ladder 3025,3513 up', L.ladder1e, lvlIs(2));
-    await climb('top2 3023,3513 down', L.top2c, lvlIs(1));
-    await q.walk('to ladder 3017,3516', [{ x: 3016, z: 3516, tol: 0 }]);
-    await climb('ladder 3017,3516 up', L.ladder1w, lvlIs(2));
-    await climb('top2 3016,3519 down', L.top2n, lvlIs(1));
-    await climb('top1 3015,3519 down', L.top1w, lvlIs(0));
-    await q.step('secret wall out', () => q.opLoc(L.secret0), () => z() <= 3516, 12, 4);
-    await q.step('door2', () => q.opLoc(L.door2), () => q.dialogOpen() || x() >= 3020, 12, 4);
-    await q.converse([/going in anyway/i], () => x() >= 3020 && !q.dialogOpen(), 20, true, ['R', 2462, 'R']);
-    if (x() < 3020) await q.fail('door2: still west of the banquet hall');
-    console.log(`NOTE hall ${where()} ${q.T()}`);
+        // 6. Back to entrance room, banquet hall door east (3-page planned conversation).
+        fortressProtect = protectSessionPrayer(q.s.sdk, PROTECT.melee);
+        await climb('grill ladder up', L.ladder0b, lvlIs(1));
+        await q.step('door3 east', () => q.opLoc(L.door3), () => x() >= 3026, 12, 4);
+        await climb('ladder 3025,3513 up', L.ladder1e, lvlIs(2));
+        await climb('top2 3023,3513 down', L.top2c, lvlIs(1));
+        await q.walk('to ladder 3017,3516', [{ x: 3016, z: 3516, tol: 0 }]);
+        await climb('ladder 3017,3516 up', L.ladder1w, lvlIs(2));
+        await climb('top2 3016,3519 down', L.top2n, lvlIs(1));
+        await climb('top1 3015,3519 down', L.top1w, lvlIs(0));
+        await q.step('secret wall out', () => q.opLoc(L.secret0), () => z() <= 3516, 12, 4);
+        await q.step('door2', () => q.opLoc(L.door2), () => q.dialogOpen() || x() >= 3020, 12, 4);
+        await q.converse([/going in anyway/i], () => x() >= 3020 && !q.dialogOpen(), 20, true, ['R', 2462, 'R']);
+        if (x() < 3020) await q.fail('door2: still west of the banquet hall');
+        console.log(`NOTE hall ${where()} ${q.T()}`);
 
-    // 7. Hall NE ladder -> L1 corridor -> secret wall 3030,3510 -> cabbage in hole sets %spy = 3 before chatplayer (:113-114).
-    await q.dash('hall ladder', 3022, 3517, 0);
-    await climb('hall ladder up', L.hallLadder, lvlIs(1));
-    console.log(`NOTE corridor ${where()} ${q.T()}`); dump();
-    await q.walk('to secret wall', [{ x: 3029, z: 3517, tol: 0 }, { x: 3030, z: 3516, tol: 0 }, { x: 3030, z: 3510, tol: 0 }]);
-    await q.step('secret wall', () => q.opLoc(L.secret1), () => z() <= 3509, 12, 4);
-    console.log(`NOTE hole room ${where()} ${q.T()}`);
-    await q.step('cabbage', () => q.useOnLoc(ITEM.cabbage, L.hole), () => !q.has(ITEM.cabbage), 6, 4);
-    await q.waitUntil(() => q.sawText(/successfully sabotaged/i) || q.dialogOpen(), 20);
-    q.milestone(3);
+        // 7. Hall NE ladder -> L1 corridor -> secret wall 3030,3510 -> cabbage in hole sets %spy = 3 before chatplayer (:113-114).
+        await q.dash('hall ladder', 3022, 3517, 0);
+        await climb('hall ladder up', L.hallLadder, lvlIs(1));
+        console.log(`NOTE corridor ${where()} ${q.T()}`); dump();
+        await q.walk('to secret wall', [{ x: 3029, z: 3517, tol: 0 }, { x: 3030, z: 3516, tol: 0 }, { x: 3030, z: 3510, tol: 0 }]);
+        await q.step('secret wall', () => q.opLoc(L.secret1), () => z() <= 3509, 12, 4);
+        console.log(`NOTE hole room ${where()} ${q.T()}`);
+        fortressProtect.release();
+        await q.step('cabbage', () => q.useOnLoc(ITEM.cabbage, L.hole), () => !q.has(ITEM.cabbage), 6, 4);
+        await q.waitUntil(() => q.sawText(/successfully sabotaged/i) || q.dialogOpen(), 20);
+        q.milestone(3);
 
-    // 8. Falador teleport (or walk out if short of runes), castle stairs to level 2, Sir Amik completion.
-    if (!q.canCast('magic:falador_teleport')) {
-        await q.step('secret wall back', () => q.opLoc(L.secret1), () => z() >= 3510, 12, 4);
-        await q.walk('to hall ladder top', [{ x: 3022, z: 3517, tol: 0 }]);
-        await climb('hall ladder down', { id: 1749, x: 3022, z: 3518 }, lvlIs(0));
-        await q.step('door2 out', () => q.opLoc(L.door2), () => q.dialogOpen() || x() <= 3019, 12, 4);
-        if (q.dialogOpen()) await q.converse([], () => x() <= 3019 && !q.dialogOpen(), 20);
-        await q.step('door1 out', () => q.opLoc(L.door1), () => z() <= 3513 || !q.shutAt(3016, 3514), 12, 4);
-        if (z() > 3513) await q.dash('out of the gate', 3016, 3512, 1);
-        console.log(`NOTE outside ${where()} ${q.T()}`);
+        // 8. Falador teleport (or walk out if short of runes), castle stairs to level 2, Sir Amik completion.
+        if (!q.canCast('magic:falador_teleport')) {
+            fortressProtect = protectSessionPrayer(q.s.sdk, PROTECT.melee);
+            await q.step('secret wall back', () => q.opLoc(L.secret1), () => z() >= 3510, 12, 4);
+            await q.walk('to hall ladder top', [{ x: 3022, z: 3517, tol: 0 }]);
+            await climb('hall ladder down', { id: 1749, x: 3022, z: 3518 }, lvlIs(0));
+            await q.step('door2 out', () => q.opLoc(L.door2), () => q.dialogOpen() || x() <= 3019, 12, 4);
+            if (q.dialogOpen()) await q.converse([], () => x() <= 3019 && !q.dialogOpen(), 20);
+            await q.step('door1 out', () => q.opLoc(L.door1), () => z() <= 3513 || !q.shutAt(3016, 3514), 12, 4);
+            if (z() > 3513) await q.dash('out of the gate', 3016, 3512, 1);
+            console.log(`NOTE outside ${where()} ${q.T()}`);
+        }
+    } finally {
+        fortressProtect.release();
     }
     await q.teleport('falador teleport 2', 'magic:falador_teleport', 2965, 3378);
     await q.walk('to castle stairs', [{ x: 2955, z: 3337, tol: 1 }]);

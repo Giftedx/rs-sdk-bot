@@ -201,4 +201,15 @@ describe('OwnKillLootGuard in core loot', () => {
         expect(ok).toBe(true);
         expect(actions).toHaveLength(1);
     });
+
+    test('permits player-private Sheep Herder bones regardless of pen death tile', async () => {
+        const guard = createOwnKillLootGuard();
+        const st: any = {
+            tick: 100,
+            player: { name: 'Tester', worldX: 2597, worldZ: 3361, level: 0 },
+            inventory: [],
+            groundItems: [{ id: 282, x: 2597, z: 3360, count: 1, reachable: true }],
+        };
+        expect(guard.canLoot(st, { id: 282, x: 2597, z: 3360, reachable: true }, 100)).toBe(true);
+    });
 });

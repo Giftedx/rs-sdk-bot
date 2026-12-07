@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { afterToggle, holdSessionPrayer, protectByStyle, startPrayerGuard, wildernessLevel, PROTECT, type AttackStyle, type Hunter } from '../src/prayer-guard';
+import { npcHunters } from '../../knowledge/src/npc-hunters';
+import { afterToggle, holdSessionPrayer, protectByStyle, protectSessionPrayer, startPrayerGuard, wildernessLevel, PROTECT, type AttackStyle, type Hunter } from '../src/prayer-guard';
 
 // A model of the server rules the guard depends on (skill_prayer/scripts/prayer.rs2 and prayers/*.rs2): a prayer
 // button closes the open window and clears the interaction; the drain timer starts at 5 when the first prayer goes
@@ -9,7 +10,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
     for (const i of init.prayers ?? []) active[i] = true;
     let tick = 0, timer: number | null = active.some(Boolean) ? 5 : null;
     const w = {
-        active, drains: 0, toggles: 0, windowsClosed: 0, cleared: 0, window: false, anim: -1,
+        active, points: init.points ?? 50, drains: 0, toggles: 0, windowsClosed: 0, cleared: 0, window: false, anim: -1,
         interaction: null as string | null, most: 0, fish: { delay: -1, mode: null as null | 'start' | 'loop', rolls: 0, casts: 0, river: false, catchEach: 1, xp: 0, says: true }, aggressor: null as number | null, refused: 0, fought: 0, messages: [] as any[], x: 3200, locs: [] as any[], dialog: { isOpen: false } as any, said: [] as any[], pack: [] as { id: number; count: number }[], equipment: init.equipment ?? [] as { id: number; count: number; name?: string }[], z: 3200, combat: 50, players: [] as any[], npcs: [] as any[], events: [] as any[], offSeen: 0,
     };
     const inbox: any[] = [];
@@ -17,7 +18,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
     const client = { selfSlot: 7, executeBotAction(a: any) { inbox.push(a); return { success: true }; } };
     const state = () => ({ tick,
         player: { worldX: w.x, worldZ: w.z, level: 0, animId: w.anim, isDead: false, combatLevel: w.combat, combat: w.interaction?.startsWith('interactNpc:') ? { inCombat: true, targetType: 'npc', targetIndex: Number(w.interaction.split(':')[1]) } : { inCombat: false, targetType: 'none', targetIndex: -1 } },
-        prayers: { activePrayers: [...active], prayerPoints: init.points ?? 50, prayerLevel: init.level ?? 50 },
+        prayers: { activePrayers: [...active], prayerPoints: w.points, prayerLevel: init.level ?? 50 },
         nearbyNpcs: w.npcs, nearbyPlayers: w.players, gameMessages: w.messages, nearbyLocs: w.locs, inventory: w.pack, equipment: w.equipment, combatEvents: w.events, modalOpen: w.window, skills: [{ name: 'Fishing', level: 50, baseLevel: 50, experience: w.fish.xp }],
         dialog: w.dialog, recentDialogs: w.said, interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
     });
@@ -93,7 +94,7 @@ test('without the guard the same prayer drains', () => {
 test('two, three and four prayers cost no points; five are held', () => {
     for (const prayers of [[10, PROTECT.melee], [9, 10, PROTECT.melee], [8, 9, 10, PROTECT.melee]]) {
         const { w, s, advance } = world({ prayers });
-        startPrayerGuard(s, { protect: false });
+        startPrayerGuard(s, { protect: false, every: 4 });
         let full = 0;
         for (let i = 0; i < 200; i++) {
             advance();
@@ -116,7 +117,7 @@ test('two, three and four prayers cost no points; five are held', () => {
 test('a script input in the first tick of a three-prayer flick: 5 inputs at most, and no prayer gets two toggles', () => {
     // Protect Item, Steel Skin and Protect from Melee, and a script that walks each 3 ticks (fight.ts walks out so).
     const { w, s, client, advance } = world({ prayers: [8, 9, PROTECT.melee] });
-    startPrayerGuard(s, { protect: false });
+    startPrayerGuard(s, { protect: false, every: 4 });
     let itemOff = 0;
     for (let i = 0; i < 120; i++) {
         advance();
@@ -155,7 +156,7 @@ test('three and four prayers in an attack: 5 inputs at most in a tick, the attac
     for (const prayers of [[9, 10, PROTECT.melee], [8, 9, 10, PROTECT.melee]]) {
         const { w, s, client, advance } = world({ prayers });
         w.npcs = [cow(-1)];
-        startPrayerGuard(s, { protect: false });
+        startPrayerGuard(s, { protect: false, every: 4 });
         advance();
         client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
         let lost = 0;
@@ -654,13 +655,14 @@ test('attack prayers: on while the script attacks an NPC with a melee weapon, of
         advance();
         expect(w.interaction).toBe('interactNpc:3');
         if (i > 3) expect(w.active[PROTECT.melee]).toBe(true);
-        if (on(w).join() === [10, 11, PROTECT.melee].join()) full++;
+        // Under threat with a protection overhead active, capped to <= 2 (Protect from Melee + Ultimate Strength).
+        if (on(w).join() === [10, PROTECT.melee].join()) full++;
     }
-    // Ultimate Strength and Incredible Reflexes are on for three ticks in four.
-    expect(full).toBeGreaterThanOrEqual(84);
+    // Single-tick flick keeps both Protect from Melee and Ultimate Strength on at every tick boundary.
+    expect(full).toBeGreaterThanOrEqual(116);
     expect(w.drains).toBe(0);
     expect(w.most).toBeLessThanOrEqual(5);
-    // The NPC dies and the script walks off: the attack prayers go off, then the protection prayer.
+    // The NPC dies and the script walks off: the attack prayer goes off, then the protection prayer.
     w.npcs = [];
     client.executeBotAction({ type: 'walkTo', x: 1, z: 1 });
     advance(12);
@@ -753,7 +755,7 @@ test('a pickup in a fight: the attack prayers go off, and the protection prayer 
     const { w, s, client, advance } = world({ level: 45 });
     w.npcs = [cow(-1)];
     const lines: string[] = [];
-    const guard = startPrayerGuard(s, { offence: true, trace: line => lines.push(line) });
+    const guard = startPrayerGuard(s, { offence: true, every: 4, trace: line => lines.push(line) });
     advance(2);
     client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
     w.npcs = [cow(32768 + 7)];
@@ -821,15 +823,15 @@ test('a click on a door is never sent again', () => {
 test('a change of the prayer set is a flick: no late flick after it', () => {
     const { w, s, client, advance } = world({ level: 45 });
     w.npcs = [cow(-1)];
-    // Pin 3t here so the 5+9 tick loop cadence does not align walkTo onto a 5-input flick-first-tick.
-    startPrayerGuard(s, { offence: true, every: 3 });
+    // Pin 4t here so the 4+8 tick loop cadence does not align walkTo onto a 5-input flick tick.
+    startPrayerGuard(s, { offence: true, every: 4 });
     // The attack starts and stops again and again: the attack prayers come on and go off each time.
     for (let i = 0; i < 40; i++) {
         w.npcs = [cow(32768 + 7)];
         client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
-        advance(5);
+        advance(4);
         client.executeBotAction({ type: 'walkTo', x: 1, z: 1 });
-        advance(9);
+        advance(8);
     }
     expect(w.drains).toBe(0);
     expect(w.most).toBeLessThanOrEqual(5);
@@ -1005,7 +1007,10 @@ test('the result names the source of each hit and the protection prayer that was
     expect(guard.stats().takenFrom).toEqual({ 'Cow/none': 4 });
 });
 
-test('default 4t flick cycle waits 4 ticks and auto-retaliate recovers lastEngagedNpcIndex when targetIndex drops to -1', () => {
+test('default 4t lockstep flick cycle waits 4 ticks and auto-retaliate recovers lastEngagedNpcIndex when targetIndex drops to -1', () => {
+    const savedLockstep = process.env.SIM_LOCKSTEP;
+    process.env.SIM_LOCKSTEP = '1';
+    try {
     const { w, s, client, advance } = world({ prayers: [PROTECT.melee] });
     w.npcs = [cow(32768 + 7)];
     const sent: any[] = [];
@@ -1014,7 +1019,7 @@ test('default 4t flick cycle waits 4 ticks and auto-retaliate recovers lastEngag
         sent.push(a);
         return origExec.call(client, a);
     };
-    const guard = startPrayerGuard(s, { protect: false });
+    const guard = startPrayerGuard(s, { protect: false, every: 4 });
     advance(3);
     expect(guard.stats().flicks).toBe(0);
     advance(1);
@@ -1048,6 +1053,10 @@ test('default 4t flick cycle waits 4 ticks and auto-retaliate recovers lastEngag
     };
     advance(4);
     expect(sent.some(a => a.type === 'interactNpc' && a.npcIndex === 3)).toBe(true);
+    } finally {
+        if (savedLockstep === undefined) delete process.env.SIM_LOCKSTEP;
+        else process.env.SIM_LOCKSTEP = savedLockstep;
+    }
 });
 
 test('protectByStyle picks Protect from Melee for dragons when Anti-dragon shield (1540) is worn, and keeps Magic on KBD at range', () => {
@@ -1072,4 +1081,436 @@ test('protectByStyle picks Protect from Melee for dragons when Anti-dragon shiel
     w.npcs = [{ ...cow(32768 + 7), id: 55, name: 'Blue dragon', size: 4, distance: 4 }];
     advance(20);
     expect(w.active.flatMap((on, i) => (on ? [i] : []))).toEqual([PROTECT.melee]);
+});
+
+test('protection is NEVER off at any tick boundary under 1, 2, or 3+ requested prayers', () => {
+    // 1 requested prayer: Protect from Melee only (melee: () => false)
+    // 2 requested prayers: Protect from Melee + Protect Item (Wilderness) or Strength (offence: true)
+    // 3+ requested prayers: offence: true + Wilderness rival (would want Protect + Protect Item + Strength + Attack = 4)
+    for (const scenario of [
+        { name: '1 prayer', level: 45, offence: false, wild: false, expected: [PROTECT.melee] },
+        { name: '2 prayers (Protect + Strength)', level: 45, offence: true, wild: false, expected: [10, PROTECT.melee] },
+        { name: '3+ requested (Wilderness + offence capped at <= 2)', level: 45, offence: true, wild: true, expected: [8, PROTECT.melee] },
+    ]) {
+        const { w, s, client, advance } = world({ level: scenario.level });
+        w.npcs = [cow(32768 + 7)];
+        if (scenario.wild) {
+            w.z = 3600;
+            w.players = [rival(50, 5, 3600)];
+        }
+        const guard = startPrayerGuard(s, { offence: scenario.offence, ...(scenario.wild ? { players: { style: () => 'melee' } } : {}) });
+        advance(2);
+        client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+        advance(2);
+        for (let i = 0; i < 120; i++) {
+            advance();
+            expect(w.active[PROTECT.melee]).toBe(true);
+            expect(on(w).length).toBeLessThanOrEqual(2);
+            expect(w.interaction).toBe('interactNpc:3');
+        }
+        expect(on(w)).toEqual(scenario.expected);
+        expect(w.drains).toBe(0);
+        expect(w.most).toBeLessThanOrEqual(5);
+        expect(guard.stats().spent).toBe(0);
+        guard.stop();
+    }
+
+    // Transition from 2 active offensive prayers [10, 11] to threat drops excess Attack (11) immediately in 1 tick.
+    const tr = world({ level: 45 });
+    tr.w.npcs = [cow(-1)];
+    const trGuard = startPrayerGuard(tr.s, { offence: true });
+    tr.advance(2);
+    tr.client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    tr.advance(3);
+    expect(on(tr.w)).toEqual([10, 11]);
+    tr.w.npcs = [cow(32768 + 7)];
+    tr.advance(2);
+    expect(on(tr.w)).toEqual([10, PROTECT.melee]);
+    for (let i = 0; i < 60; i++) {
+        tr.advance();
+        expect(tr.w.active[PROTECT.melee]).toBe(true);
+        expect(on(tr.w).length).toBeLessThanOrEqual(2);
+    }
+    expect(tr.w.drains).toBe(0);
+    expect(tr.w.most).toBeLessThanOrEqual(5);
+    trGuard.stop();
+});
+
+test('non-lockstep live default uses every=3 so 1 tick of network jitter never leaks a prayer point', () => {
+    const savedLockstep = process.env.SIM_LOCKSTEP;
+    delete process.env.SIM_LOCKSTEP;
+    try {
+        const { w, s, advance } = world({ prayers: [PROTECT.melee] });
+        const guard = startPrayerGuard(s, { protect: false });
+        // Default live cadence flicks after 3 ticks (leaving a 1-tick margin before the 5-tick prayer_drain timer).
+        advance(2);
+        expect(guard.stats().flicks).toBe(0);
+        advance(1);
+        expect(guard.stats().flicks).toBe(1);
+        advance(100);
+        expect(w.drains).toBe(0);
+        expect(guard.stats().flicks).toBeGreaterThanOrEqual(33);
+        guard.stop();
+    } finally {
+        if (savedLockstep !== undefined) process.env.SIM_LOCKSTEP = savedLockstep;
+    }
+});
+
+test('protectSessionPrayer activates and flicks protection at 0 drain without setting stats.manual, and releases cleanly', () => {
+    const { w, s, advance } = world({ level: 45 });
+    const guard = startPrayerGuard(s);
+    const scope = protectSessionPrayer(s.sdk, PROTECT.melee);
+    advance(40);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    expect(w.drains).toBe(0);
+    expect(guard.stats().manual).toBe(false);
+    expect(guard.stats().flicks).toBeGreaterThan(8);
+    scope.release();
+    advance(25);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    expect(guard.stats().manual).toBe(false);
+    guard.stop();
+});
+
+test('monkey greegree suppresses Ape Atoll monkey hunter threat in prayer-guard', () => {
+    const archerHunters = new Map<number, Hunter>([[1457, { range: 15, wander: 2, level: 86, tooStrong: false }]]);
+    const { w, s, advance } = world({ equipment: [{ id: 4024, count: 1, name: 'Monkey greegree' }] });
+    startPrayerGuard(s, { hunters: archerHunters });
+    w.npcs = [idle(1457, 6)];
+    advance(10);
+    expect(w.toggles).toBe(0);
+    expect(on(w)).toEqual([]);
+});
+
+test('Draynor jail guard (917) is aggressive_melee and activates Protect from Melee above combat 52 with zero drain', () => {
+    const hunters = npcHunters();
+    const jailGuard = hunters.get(917);
+    expect(jailGuard).toBeDefined();
+    expect(jailGuard?.tooStrong).toBe(false);
+    const { w, s, advance } = world({ level: 43, points: 43 });
+    w.combat = 85;
+    const guard = startPrayerGuard(s, { hunters, every: 3 });
+    w.npcs = [idle(917, 5)];
+    advance(30);
+    expect(w.drains).toBe(0);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    expect(guard.stats().flicks).toBeGreaterThan(5);
+    guard.stop();
+});
+
+test('protectSessionPrayer activates immediately over stale non-pickup pending action and log omits low-level hits from protectableTaken', () => {
+    const lines: string[] = [];
+    const { w, s, client, advance } = world({ level: 1, points: 1 });
+    const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+    w.events = [{ tick: 1, type: 'damage_taken', targetType: 'player', damage: 3 }];
+    w.npcs = [{ id: 105, index: 1, name: 'Bear', distance: 1, targetIndex: 32768 + 7 }];
+    advance(2);
+    guard.stop();
+    const lowLog = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
+    expect(lowLog.taken).toBe(3);
+    expect(lowLog.protectableTaken).toBe(0);
+
+    const lines2: string[] = [];
+    const w2 = world({ level: 47, points: 47 });
+    const g2 = startPrayerGuard(w2.s, { log: line => lines2.push(line) });
+    w2.client.executeBotAction({ type: 'interactNpc', npcIndex: 5, optionIndex: 1 });
+    const scope = protectSessionPrayer(w2.s.sdk, PROTECT.melee);
+    w2.advance(2);
+    expect(w2.w.active[PROTECT.melee]).toBe(true);
+    w2.advance(10);
+    expect(w2.w.drains).toBe(0);
+    scope.release();
+    g2.stop();
+});
+
+test('protection activates immediately over pending non-pickup interaction when idle threat engages', () => {
+    const hunters = new Map<number, Hunter>([[78, { range: 2, wander: 3, level: 27, tooStrong: false }]]);
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    const guard = startPrayerGuard(s, { hunters, every: 4 });
+    client.executeBotAction({ type: 'interactLoc', x: 3201, z: 3200, locId: 100, optionIndex: 1 });
+    advance(1);
+    expect(on(w)).toEqual([]);
+    w.anim = -1;
+    w.npcs = [idle(78, 1)];
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    advance(10);
+    expect(w.drains).toBe(0);
+    guard.stop();
+});
+
+test('stale level-up entry in recentDialogs does not let prayer-guard flick during a newer dialog', () => {
+    const { w, s, advance } = world({ level: 45, points: 45, prayers: [PROTECT.melee] });
+    w.npcs = [cow(32768 + 7)];
+    const guard = startPrayerGuard(s, { every: 4 });
+    advance(2);
+    // Stale level-up from tick 2; dialog closes before tick 5.
+    w.said = [{ tick: 2, text: ['Congratulations, you just advanced a Hitpoints level.'] }];
+    advance(3);
+    // Cutscene/quest dialog opens on tick 5 with no new recentDialogs entry yet.
+    const togglesBefore = w.toggles;
+    w.dialog = { isOpen: true };
+    advance(6);
+    expect(w.toggles).toBe(togglesBefore);
+    expect(guard.stats().holdsBy.window).toBeGreaterThan(0);
+    guard.stop();
+
+    // Fresh level-up at the tick the dialog opened still allows flicking.
+    const w2 = world({ level: 45, points: 45, prayers: [PROTECT.melee] });
+    w2.w.npcs = [cow(32768 + 7)];
+    const g2 = startPrayerGuard(w2.s, { every: 4 });
+    w2.advance(2);
+    w2.w.dialog = { isOpen: true };
+    w2.w.said = [{ tick: 2, text: ['Congratulations, you just advanced a Hitpoints level.'] }];
+    const t2 = w2.w.toggles;
+    w2.advance(6);
+    expect(w2.w.toggles).toBeGreaterThan(t2);
+    expect(w2.w.drains).toBe(0);
+    g2.stop();
+
+    // Live getDialogText recognizes repeated level-ups even when recentDialogs stays stale at an older tick.
+    const w3 = world({ level: 45, points: 45, prayers: [PROTECT.melee] });
+    w3.w.npcs = [cow(32768 + 7)];
+    (w3.client as any).getDialogText = () => ['Congratulations, you just advanced a Ranged level.'];
+    const g3 = startPrayerGuard(w3.s, { every: 4 });
+    w3.advance(2);
+    w3.w.said = [{ tick: 1, text: ['Congratulations, you just advanced a Ranged level.'] }];
+    w3.w.dialog = { isOpen: true };
+    const t3 = w3.w.toggles;
+    w3.advance(6);
+    expect(w3.w.toggles).toBeGreaterThan(t3);
+    expect(g3.stats().holdsBy.window ?? 0).toBe(0);
+    expect(w3.w.drains).toBe(0);
+    g3.stop();
+});
+
+test('distant non-pickup interactLoc flicks and resends while walking idle; animated adjacent loc does not resend', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45, prayers: [PROTECT.melee] });
+    w.npcs = [cow(32768 + 7)];
+    const guard = startPrayerGuard(s, { every: 4 });
+    advance(2);
+    const flicksBefore = guard.stats().flicks;
+    client.executeBotAction({ type: 'interactLoc', x: 3210, z: 3200, locId: 200, optionIndex: 1 });
+    for (let i = 0; i < 8; i++) {
+        w.x++;
+        advance(1);
+    }
+    expect(guard.stats().flicks).toBeGreaterThan(flicksBefore + 1);
+    expect(w.cleared).toBeGreaterThan(0);
+    expect(w.drains).toBe(0);
+    expect(w.interaction).toBe('interactLoc:200');
+    guard.stop();
+
+    const w2 = world({ level: 45, points: 45, prayers: [PROTECT.melee] });
+    w2.w.npcs = [cow(32768 + 7)];
+    const g2 = startPrayerGuard(w2.s, { every: 4 });
+    w2.advance(2);
+    w2.client.executeBotAction({ type: 'interactLoc', x: 3201, z: 3200, locId: 201, optionIndex: 1 });
+    w2.w.anim = 827;
+    w2.advance(1);
+    const tAfterClick = w2.w.toggles;
+    w2.advance(5);
+    expect(w2.w.toggles).toBe(tAfterClick);
+    expect(g2.stats().resends).toBe(0);
+    g2.stop();
+});
+
+test('asFlick caps inputs at 5 and keeps protection active when distant interactNpc takes 2 MOVE+OP slots', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45, prayers: [10, PROTECT.melee] });
+    const farNpc = { index: 3, id: 81, hp: 8, targetIndex: 32768 + 7, tileX: 3205, tileZ: 3200, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+    w.npcs = [farNpc];
+    const guard = startPrayerGuard(s, { offence: true, every: 4 });
+    advance(2);
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    advance(1);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    expect(w.most).toBeLessThanOrEqual(5);
+    advance(6);
+    expect(w.drains).toBe(0);
+    expect(guard.stats().flicks).toBeGreaterThan(0);
+    guard.stop();
+});
+
+test('shadow spider prayer drain and pickpocket fail damage are excluded from spent and protectableTaken', () => {
+    const lines: string[] = [];
+    const { w, s, advance } = world({ level: 45, points: 46 });
+    const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+    advance(1);
+    w.messages.push({ tick: 1, text: 'The spider drains your prayer.' });
+    w.points = 23;
+    advance(1);
+    w.messages.push({ tick: 2, text: "You fail to pick the Knight's pocket." });
+    w.events = [{ tick: 5, type: 'damage_taken', targetType: 'player', damage: 3 }];
+    w.npcs = [{ id: 23, index: 4, name: 'Knight of Ardougne', distance: 1, targetIndex: 32768 + 7 }];
+    advance(4);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    guard.stop();
+    const parsed = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
+    expect(parsed.spent).toBe(0);
+    expect(parsed.taken).toBe(3);
+    expect(parsed.protectableTaken).toBe(0);
+});
+
+test('adjacent Pickpocket clears pending immediately so Guard dog attack flicks at zero drain', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    const knight = { index: 4, id: 23, name: 'Knight of Ardougne', tileX: 3201, tileZ: 3200, distance: 1, targetIndex: -1, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }] };
+    const dog = { index: 5, id: 99, name: 'Guard dog', tileX: 3200, tileZ: 3201, distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+    w.npcs = [knight, dog];
+    const guard = startPrayerGuard(s, { every: 3 });
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    for (let i = 0; i < 20; i++) {
+        w.x = 3200 + (i % 2);
+        knight.tileX = w.x + 1;
+        client.executeBotAction({ type: 'interactNpc', npcIndex: 4, optionIndex: 3 });
+        advance(2);
+    }
+    expect(w.active[PROTECT.melee]).toBe(true);
+    expect(w.drains).toBe(0);
+    expect(guard.stats().holdsBy.interactNpc ?? 0).toBe(0);
+    guard.stop();
+});
+
+test('dropped off-toggle during beforeInput or calm transition stays owned and turns off after state lag', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    const origExec = client.executeBotAction;
+    let dropNextToggle = false;
+    client.executeBotAction = (a: any) => {
+        if (dropNextToggle && a?.type === 'togglePrayer') { dropNextToggle = false; return { success: false }; }
+        return origExec.call(client, a);
+    };
+    w.npcs = [cow(32768 + 7)];
+    const guard = startPrayerGuard(s, { every: 3, calmTicks: 20 });
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(true);
+
+    // Threat ends and onTick updates threatNow=false; off-before-input fires on interactLoc,
+    // but the server drops that off-toggle. It must remain owned and turn off once state lag expires.
+    w.npcs = [];
+    advance(1);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    dropNextToggle = true;
+    client.executeBotAction({ type: 'interactLoc', locId: 1533, x: 3201, z: 3200, optionIndex: 1 });
+    expect(w.active[PROTECT.melee]).toBe(true);
+    advance(6);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    const drainedBefore = w.drains;
+    advance(30);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    expect(w.drains).toBe(drainedBefore);
+    guard.stop();
+});
+
+test('unreachable melee hunter does not activate protection while reachable hunter does', () => {
+    const hunters = new Map([[917, { range: 5, wander: 5, level: 26, tooStrong: false }]]);
+    const { w, s, advance } = world({ level: 45, points: 45 });
+    const guard = startPrayerGuard(s, { hunters });
+    w.npcs = [{ id: 917, index: 4, name: 'Jail guard', distance: 2, targetIndex: -1, reachable: false, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    advance(6);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    expect(w.drains).toBe(0);
+    w.npcs = [{ id: 917, index: 4, name: 'Jail guard', distance: 2, targetIndex: -1, reachable: true, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    advance(3);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    guard.stop();
+});
+
+test('beforeInput flicks during STATE_LAG before non-walkTo action and LOCAL_NEUTRAL does not consume input slots', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    w.npcs = [cow(32768 + 7)];
+    const guard = startPrayerGuard(s, { every: 4 });
+    advance(4);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    const flicksBefore = guard.stats().flicks;
+    // Next tick is 1 tick after last flick (inside STATE_LAG), with activePrayers[14]=true.
+    client.executeBotAction({ type: 'scanNearbyLocs' });
+    client.executeBotAction({ type: 'interactLoc', locId: 1533, x: 3201, z: 3200, optionIndex: 1 });
+    expect(guard.stats().flicks).toBe(flicksBefore + 1);
+    expect(guard.stats().early).toBeGreaterThanOrEqual(1);
+    expect(w.drains).toBe(0);
+    guard.stop();
+});
+
+test('repair flicks kept prayers alongside restoring missing ones when budget permits', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    w.npcs = [cow(32768 + 7)];
+    const guard = startPrayerGuard(s, { offence: true });
+    advance(1);
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    advance(2);
+    expect(on(w)).toEqual([10, PROTECT.melee]);
+    // Simulate a dropped toggle leaving only Protect from Melee active (10 missing, 14 kept).
+    w.active[10] = false;
+    advance(3);
+    expect(on(w)).toEqual([10, PROTECT.melee]);
+    expect(guard.stats().repairs).toBeGreaterThanOrEqual(1);
+    expect(w.drains).toBe(0);
+    guard.stop();
+});
+
+test("I can't reach that clears stale pending interaction and pickpocket stun ignores npc playerface", () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    const guard = startPrayerGuard(s);
+    const knight = { index: 4, id: 23, name: 'Knight of Ardougne', tileX: 3201, tileZ: 3200, distance: 1, targetIndex: -1, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }, { text: 'Attack', opIndex: 2 }] };
+    w.npcs = [knight];
+    advance(1);
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 4, optionIndex: 3 });
+    advance(1);
+    w.messages.push({ tick: s.tick(), text: "I can't reach that!" });
+    w.messages.push({ tick: s.tick(), text: "You fail to pick the Knight's pocket." });
+    w.interaction = null;
+    knight.targetIndex = 32768 + 7;
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    // An aggressive dog attacking separately still activates protection cleanly without pending hold.
+    w.npcs.push({ index: 5, id: 99, name: 'Guard dog', distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] });
+    advance(3);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    expect(w.drains).toBe(0);
+    guard.stop();
+});
+
+test('unreachable melee attacker and Talk-to after stale hit drop protection cleanly', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    const guard = startPrayerGuard(s);
+    // Unreachable melee attacker (behind a shut jail door) does not keep melee protection active.
+    w.npcs = [{ id: 917, index: 4, name: 'Jail guard', distance: 2, targetIndex: 32768 + 7, reachable: false, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    advance(4);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    // After stepping through a locked door right after taking a hit, Talk-to drops protection despite stale hit.
+    w.events = [{ tick: s.tick(), type: 'damage_taken', targetType: 'player', damage: 0 }];
+    w.npcs = [{ id: 1503, index: 6, name: 'Golrie', distance: 1, targetIndex: -1, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }];
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 6, optionIndex: 1 });
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    // useItemOnLoc / useItemOnNpc also drops protection when only a stale hit remains and no active attacker/hunter is reachable.
+    w.events = [{ tick: s.tick(), type: 'damage_taken', targetType: 'player', damage: 0 }];
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    client.executeBotAction({ type: 'useItemOnLoc', itemSlot: 0, locId: 2000, x: 3201, z: 3200 });
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    expect(w.drains).toBe(0);
+    guard.stop();
+});
+
+test('beforeInput does not early-flick during STATE_LAG before repeated attack inputs', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    w.npcs = [cow(32768 + 7)];
+    const guard = startPrayerGuard(s, { offence: true, every: 3 });
+    advance(4);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    // Next tick after an attack flick leaves expect non-null during STATE_LAG: repeated attack clicks must not flick every tick.
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    advance(2);
+    const early0 = guard.stats().early;
+    advance(1);
+    const toggles0 = w.toggles;
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    expect(guard.stats().early).toBe(early0);
+    expect(w.toggles).toBe(toggles0);
+    expect(w.drains).toBe(0);
+    guard.stop();
 });
