@@ -67,7 +67,7 @@ async function walkRouteInner(s: Walker, legs: Leg[], opts: WalkOptions): Promis
             last = leg.kind === 'walk' ? await (farWalk(s, leg.to) ? walkFar(s, leg.to, opts, leg.tolerance ?? 2) : walkLeg(s, leg.to, opts, leg.tolerance ?? 2))
                 : leg.kind === 'travel' ? await (await import('./travel')).travelLeg(s, leg, opts) : await climbLeg(s, leg, opts);
             total += last.ticks;
-            if (last.ok || last.reason === 'aborted' || opts.signal?.aborted || leg.kind === 'travel' && leg.travel.run.how === 'npc' && leg.travel.run.button) break;
+            if (last.ok || last.reason === 'aborted' || opts.signal?.aborted || (leg.kind === 'travel' && leg.travel.run.how === 'npc' && leg.travel.run.button && last.reason !== 'precondition')) break;
             // Right after a climb the server refuses movement until the arrival delay ends (seen live: 3 quick
             // retries all refused within 11 ticks). Wait a little longer before each retry.
             if (last.reason === 'rejected') await waitTicks(s, 2 * (attempt + 1));

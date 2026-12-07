@@ -73,8 +73,8 @@ async function travelNpcButtonLeg(
     const landed = () => { const p = here(); return !!p && p.level === t.to.level && Math.max(Math.abs(p.x - t.to.x), Math.abs(p.z - t.to.z)) <= 1; };
     if (unsafe()) return fail('aborted', 'original travel input owner/life unavailable');
     try {
-        await b.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex: run.op, reason: 'SDK' });
-        const answered = new Set<string>();
+        let answered = new Set<string>();
+        let npcClicks = 0, lastInteract = -10;
         const norm = (v: string) => v.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
         for (let i = 0; i < 60 && !mapOpen() && !unsafe(); i++) {
             const d = b.sdk.getDialog();
@@ -87,6 +87,11 @@ async function travelNpcButtonLeg(
                     answered.add(key);
                     await b.direct({ type: 'clickDialogOption', optionIndex: option?.index ?? d.options[0]?.index ?? 0, reason: 'SDK' });
                 }
+            } else if (!d?.isOpen && npcClicks < 3 && i - lastInteract >= 8) {
+                lastInteract = i;
+                npcClicks++;
+                answered = new Set<string>();
+                await b.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex: run.op, reason: 'SDK' });
             }
             if (unsafe()) return fail('aborted', 'travel owner changed after dialogue');
             await waitTicks(s, 1);
