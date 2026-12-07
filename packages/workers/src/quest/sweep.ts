@@ -173,6 +173,30 @@ export type ApiSweepDeps = {
     transit: (s: Session, j: { protectMelee?: boolean }, alive: () => boolean) => ShiloTransitLike;
 };
 
+// Adds bank-backed travel teleport runes without spending quest need/food reserves or overdrawing duplicate withdraw rows.
+export function applyTeleRuneAdds(
+    tele: readonly Item[],
+    withdraw: Item[],
+    pack: readonly Item[],
+    bank: readonly Item[],
+    need: ReadonlyMap<number, number>,
+    food: ReadonlyMap<number, number>,
+): void {
+    const adds = tele.map((r) => {
+        const planned = countItems(withdraw, r.id);
+        const excess = Math.max(0, countItems(pack, r.id) + planned - ((need.get(r.id) ?? 0) + (food.get(r.id) ?? 0)));
+        const want = Math.max(0, r.count - excess);
+        return { id: r.id, planned, want };
+    });
+    if (!adds.every((t) => t.want === 0 || countItems(bank, t.id) >= t.planned + t.want)) return;
+    for (const { id, want } of adds) {
+        if (want <= 0) continue;
+        const w = withdraw.find((x) => x.id === id);
+        if (w) w.count += want;
+        else withdraw.push({ id, count: want });
+    }
+}
+
 export function apiOptions(quest: string, value: unknown): SweepApiOptions {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('quest sweep API requires explicit bounded options');
     const o = value as SweepApiOptions;
@@ -1220,20 +1244,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_SHOP_PLAN ${JSON.stringify({ buys: shop.buys, coins: shop.coins })}`);
             }
             const tele = await planTeleportRunes(world, here(), preset.position as Tile, sweepAcct, rows(), (id) => catalogItem(id)?.debugname, itemIdOf);
-            const teleAdds = tele.map((r) => {
-                const planned = p.withdraw.find((w) => w.id === r.id)?.count ?? 0;
-                const excess = Math.max(0, countItems(pack(), r.id) + planned - ((need.get(r.id) ?? 0) + (food.get(r.id) ?? 0)));
-                const want = Math.max(0, r.count - excess);
-                return { id: r.id, planned, want };
-            });
-            if (teleAdds.every((t) => t.want === 0 || countItems(rows(), t.id) >= t.planned + t.want)) {
-                for (const { id, want } of teleAdds) {
-                    if (want <= 0) continue;
-                    const w = p.withdraw.find((x) => x.id === id);
-                    if (w) w.count += want;
-                    else p.withdraw.push({ id, count: want });
-                }
-            }
+            applyTeleRuneAdds(tele, p.withdraw, pack(), rows(), need, food);
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele })}`);
             const tradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
             const hubIds = new Set<number>();
