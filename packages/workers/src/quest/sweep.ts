@@ -1119,6 +1119,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const sweepAcct = accountOf(s);
             const shopMargin = shop.coins - shop.floor;
+            const gatherFare = gather.gathers.length > 0 ? BOAT_FARES : 0;
             shop.coins +=
                 gather.coins +
                 (heckelDust ? HECKEL_DUST.coins : 0) +
@@ -1128,6 +1129,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     sweepAcct,
                     quest === 'scorpion' ? shop.buys : [],
                 ) +
+                gatherFare +
                 (quest === 'itgronigen' && eastOfPass(here(), sweepAcct) ? BOAT_FARES : 0) +
                 teleportWalkFare(quest, baseLevel('Magic'), countItems(pack(), 563) + countItems(rows(), 563));
             const upcomingQuests = (process.env.QUEST_CHAIN_NEXT ?? '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -1149,7 +1151,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 // Short of the margin but not of the items' values, the sweep takes every coin it owns: a strict account
                 // with 748 coins held 98 short of the margin for Prince Ali's 45 fire runes (hosted run 47440606696, seed 9),
                 // and a full shop sells at the value or a little above it.
-                const floorTake = shopCoinTake(shop.coins - shopMargin, countItems(pack(), COINS), plannedCoins, need.get(COINS) ?? 0);
+                const floorTake = shopCoinTake(shop.coins - shopMargin - gatherFare, countItems(pack(), COINS), plannedCoins, need.get(COINS) ?? 0);
                 if (countItems(rows(), COINS) < take + plannedCoins && countItems(rows(), COINS) >= floorTake + plannedCoins) take = countItems(rows(), COINS) - plannedCoins;
                 if (countItems(rows(), COINS) < take + plannedCoins) {
                     console.log(`QUEST_SWEEP_SHOP_SHORT ${JSON.stringify({ buys: shop.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc, tile: b.tile })), coins: shop.coins, gatherCoins: gather.coins, hubExtra: hubShop.extraCoins })}`);
@@ -1193,7 +1195,25 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 ...(QUEST_PICKUPS[quest] ?? []),
                 ...(training?.pickups ?? []),
             ];
-            const curSlots = slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays);
+            let curSlots = slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays);
+            if (quest === 'upass' && 28 - stays - curSlots > 0) {
+                const highMeals = [385, 373, 379, 365].reduce((n, id) => n + countItems(pack(), id) + countItems(rows(), id), 0);
+                if (highMeals < 14) {
+                    let wantExtra = Math.min(6, 28 - stays - curSlots);
+                    for (const mid of [329, 333, 361, 1891, 2309]) {
+                        if (wantExtra <= 0) break;
+                        const planned = p.withdraw.find((w) => w.id === mid)?.count ?? 0;
+                        const avail = countItems(rows(), mid) - planned;
+                        if (avail <= 0) continue;
+                        const take = Math.min(wantExtra, avail);
+                        const w = p.withdraw.find((x) => x.id === mid);
+                        if (w) w.count += take;
+                        else p.withdraw.push({ id: mid, count: take });
+                        wantExtra -= take;
+                    }
+                    curSlots = slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays);
+                }
+            }
             const hubBank = prestageBankHubItems(quest, upcomingQuests, here(), pack(), rows(), p.withdraw, 28 - stays - curSlots);
             if (hubBank.length) {
                 for (const item of hubBank) hubIds.add(item.id);
