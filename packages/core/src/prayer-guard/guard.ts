@@ -26,7 +26,7 @@ import {
     targetDistance,
     windowOpen,
 } from './interactions';
-import { registerSessionPrayer } from './hold';
+import { registerSessionPrayer, unregisterSessionPrayer } from './hold';
 import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, npcDead, protectsActiveThreat } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
 
@@ -579,6 +579,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (stopped) return;
         stopped = true;
         off();
+        unregisterSessionPrayer(s.sdk);
         o.log?.(`PRAYER_GUARD ${JSON.stringify({ ...stats, points: [pointsFirst, pointsLast], taken, protectableTaken })}`);
         if (client && observer && client.executeBotAction === observer) client.executeBotAction = original;
     };

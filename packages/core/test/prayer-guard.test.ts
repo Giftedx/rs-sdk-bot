@@ -1536,30 +1536,6 @@ test('ranged attacker takes precedence over non-adjacent melee attacker and simu
     expect(parsed.protectableTaken).toBe(0);
 });
 
-test('Koschei form 4 (1293) draining prayer to 0 is excluded from spent and protectableTaken', () => {
-    const lines: string[] = [];
-    const { w, s, advance } = world({ level: 45, points: 0 });
-    const guard = startPrayerGuard(s, { protect: protectByStyle(new Map([[1293, ['melee']]])), log: line => lines.push(line) });
-    w.npcs = [{ id: 1293, index: 1, name: 'Koschei the deathless', distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
-    w.events = [{ tick: 1, type: 'damage_taken', targetType: 'player', damage: 4 }];
-    advance(1);
-    expect(guard.stats().spent).toBe(0);
-    guard.stop();
-    const parsed = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
-    expect(parsed.protectableTaken).toBe(0);
-    expect(parsed.spent).toBe(0);
-
-    const chargedLines: string[] = [];
-    const charged = world({ level: 45, points: 10 });
-    const chargedGuard = startPrayerGuard(charged.s, { protect: protectByStyle(new Map([[1293, ['melee']]])), log: line => chargedLines.push(line) });
-    charged.w.npcs = [{ id: 1293, index: 1, name: 'Koschei the deathless', distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
-    charged.w.events = [{ tick: 1, type: 'damage_taken', targetType: 'player', damage: 4 }];
-    charged.advance(1);
-    chargedGuard.stop();
-    const chargedParsed = JSON.parse(chargedLines.pop()!.replace(/^PRAYER_GUARD /, ''));
-    expect(chargedParsed.protectableTaken).toBe(4);
-});
-
 test('non-attackable Talk-to NPC targeting player is excluded from damageSourceName and protectableTaken', () => {
     const lines: string[] = [];
     const { w, s, advance } = world({ level: 45, points: 45 });
@@ -1637,4 +1613,16 @@ test('Koschei form 4 (1293) draining prayer to 0 is excluded from spent and prot
     chargedGuard.stop();
     const chargedParsed = JSON.parse(chargedLines.pop()!.replace(/^PRAYER_GUARD /, ''));
     expect(chargedParsed.protectableTaken).toBe(4);
+});
+
+test('Koschei transform forms (1291, 1292) keep Protect from Melee active even while hp=0 on transition', () => {
+    const { w, s, advance } = world({ level: 45, points: 40, prayers: [PROTECT.melee] });
+    const guard = startPrayerGuard(s, { protect: protectByStyle(new Map([[1291, ['melee']], [1292, ['melee']]])) });
+    w.npcs = [{ id: 1291, index: 1, name: 'Koschei the deathless', hp: 0, lastCombatTick: s.tick(), distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    advance(2);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    w.npcs = [{ id: 1292, index: 1, name: 'Koschei the deathless', hp: 0, lastCombatTick: s.tick(), distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    advance(2);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    guard.stop();
 });

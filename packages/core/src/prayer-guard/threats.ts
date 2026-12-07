@@ -10,8 +10,11 @@ const HUNT_VIEW = 15;
 
 // The state keeps `hp` 0 on an NPC slot after a death, until the next NPC in that slot shows its health. An NPC with
 // `hp` 0 is dead only when the state saw damage on it in the last DEAD_TICKS ticks.
+// Koschei forms 2 and 3 (viking_enemy2=1291, viking_enemy3=1292) change type and heal in place while keeping hp 0
+// until their first hit, so they remain alive threats throughout the fight.
 const DEAD_TICKS = 10;
-export const npcDead = (n: any, st: any): boolean => n?.hp === 0 && n.lastCombatTick != null && (st?.tick ?? 0) - n.lastCombatTick <= DEAD_TICKS;
+export const npcDead = (n: any, st: any): boolean =>
+    n?.id !== 1291 && n?.id !== 1292 && n?.hp === 0 && n.lastCombatTick != null && (st?.tick ?? 0) - n.lastCombatTick <= DEAD_TICKS;
 
 // True while the target of an attack input is in view and alive.
 export const attackTarget = (a: Action, st: any): boolean => {

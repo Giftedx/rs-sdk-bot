@@ -14,6 +14,11 @@ export const registerSessionPrayer = (sdk: object, hold: PrayerHold, protect?: P
     sessionPrayers.set(key, hold);
     if (protect) sessionProtects.set(key, protect);
 };
+export const unregisterSessionPrayer = (sdk: object): void => {
+    const key = unwrapGuarded(sdk);
+    sessionPrayers.delete(key);
+    sessionProtects.delete(key);
+};
 export const hasSessionPrayerGuard = (sdk: object | null | undefined): boolean =>
     Boolean(sdk && typeof sdk === 'object' && sessionProtects.has(unwrapGuarded(sdk)));
 export const holdSessionPrayer = (sdk: object): { release(): void } => sessionPrayers.get(unwrapGuarded(sdk))?.() ?? { release() {} };

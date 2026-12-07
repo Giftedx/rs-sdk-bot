@@ -565,6 +565,29 @@ describe('tick-combat efficiency', () => {
             }
             expect(hasOpenBotPrayerGuard(child)).toBe(false);
         });
+
+        test('detects openBot prayer guard through plan-row-live RAW_TARGET session and sdk proxies', async () => {
+            const { s } = makeDirectHarness({ prayerPoints: 43, prayerLevel: 43 });
+            const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
+            const guard = startPrayerGuard(s as any, { offence: false, melee: () => true });
+            const sdkProxy = new Proxy(s.sdk, {
+                get(target, prop) {
+                    return prop === RAW_TARGET ? target : Reflect.get(target, prop, target);
+                },
+            });
+            const sessionProxy = new Proxy(s, {
+                get(target, prop) {
+                    if (prop === RAW_TARGET) return target;
+                    if (prop === 'sdk') return sdkProxy;
+                    return Reflect.get(target, prop, target);
+                },
+            });
+            try {
+                expect(hasOpenBotPrayerGuard(sessionProxy)).toBe(true);
+            } finally {
+                await guard.release();
+            }
+        });
     });
 
     describe('Attack-cooldown tick weaving', () => {

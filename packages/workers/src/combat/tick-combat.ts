@@ -10,7 +10,7 @@ import { getWorld, randomEventsOf } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { sharedLootTables, unitValue, pileValue, type LootTables } from '../../../core/src/loot';
 import { potionCareRecipe } from '../../../core/src/native-potion';
-import { holdSessionPrayer } from '../../../core/src/prayer-guard';
+import { hasSessionPrayerGuard, holdSessionPrayer } from '../../../core/src/prayer-guard';
 import {
     BONE_BURY_INPUT_DELAY,
     COOKED_KARAMBWAN_ID,
@@ -472,6 +472,7 @@ export function hasOpenBotPrayerGuard(s: unknown): boolean {
         const unwrapped = unwrapGuarded(cur);
         for (const candidate of [cur, unwrapped]) {
             if (randomEventsOf(candidate as Session)) return true;
+            if (hasSessionPrayerGuard((candidate as { sdk?: object } | null | undefined)?.sdk)) return true;
             const exec = (candidate as { client?: { executeBotAction?: { name?: string } } } | null | undefined)?.client
                 ?.executeBotAction;
             if (typeof exec === 'function' && exec.name !== 'executeBotAction' && !exec.name) {
