@@ -131,18 +131,20 @@ async function obtainKoftikArrows(q: QuestPrepHandle, wantUnlit: number): Promis
     }
 
     // Leave Underground Pass via teleport (Ardougne if unlocked, else Falador/Varrock/Camelot)
-    const ardyUnlocked = (q.st()?.varps?.[165] ?? 0) >= 30;
+    const magicLvl = q.st()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
     const castTele = async (spell: string, label: string) => {
         for (let k = 0; k < 3 && (q.pos()?.worldZ ?? 0) > 9000; k++) {
             await q.s.direct({ type: 'clickComponent', componentId: componentId(spell), reason: label }).catch(() => {});
             await q.waitUntil(() => (q.pos()?.worldZ ?? 0) < 9000, 10);
         }
     };
-    if (ardyUnlocked && q.cnt(REGICIDE_PREP_ITEMS.law) >= 2 && q.cnt(REGICIDE_PREP_ITEMS.water) >= 2) {
+    if (magicLvl >= 51 && q.cnt(REGICIDE_PREP_ITEMS.law) >= 2 && q.cnt(REGICIDE_PREP_ITEMS.water) >= 2) {
         await castTele('magic:ardougne_teleport', 'regicide-prep ardy exit');
-    } else if (q.cnt(REGICIDE_PREP_ITEMS.law) >= 1 && q.cnt(REGICIDE_PREP_ITEMS.air) >= 3 && q.cnt(REGICIDE_PREP_ITEMS.water) >= 1) {
+    }
+    if ((q.pos()?.worldZ ?? 0) > 9000 && magicLvl >= 37 && q.cnt(REGICIDE_PREP_ITEMS.law) >= 1 && q.cnt(REGICIDE_PREP_ITEMS.air) >= 3 && q.cnt(REGICIDE_PREP_ITEMS.water) >= 1) {
         await castTele('magic:falador_teleport', 'regicide-prep fally exit');
-    } else if (q.cnt(REGICIDE_PREP_ITEMS.law) >= 1 && q.cnt(REGICIDE_PREP_ITEMS.air) >= 3 && q.cnt(REGICIDE_PREP_ITEMS.fire) >= 1) {
+    }
+    if ((q.pos()?.worldZ ?? 0) > 9000 && magicLvl >= 25 && q.cnt(REGICIDE_PREP_ITEMS.law) >= 1 && q.cnt(REGICIDE_PREP_ITEMS.air) >= 3 && q.cnt(REGICIDE_PREP_ITEMS.fire) >= 1) {
         await castTele('magic:varrock_teleport', 'regicide-prep varrock exit');
     }
     if ((q.pos()?.worldZ ?? 0) > 9000) {
