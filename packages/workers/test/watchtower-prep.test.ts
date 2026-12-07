@@ -1,0 +1,52 @@
+import { describe, expect, test } from 'bun:test';
+import {
+    WATCHTOWER_PREP_ITEMS,
+    missingWatchtowerSupplies,
+    watchtowerPackRequest,
+} from '../src/quest/watchtower-prep';
+
+describe('watchtower-prep planners', () => {
+    test('detects missing supplies and treats grimy guam / unground bat bones properly', () => {
+        const partial = {
+            [WATCHTOWER_PREP_ITEMS.grimyGuam]: 1,
+            [WATCHTOWER_PREP_ITEMS.batBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.pestle]: 1,
+            [WATCHTOWER_PREP_ITEMS.unlitCandle]: 1,
+            [WATCHTOWER_PREP_ITEMS.tinderbox]: 1,
+            [WATCHTOWER_PREP_ITEMS.rope]: 1,
+            [WATCHTOWER_PREP_ITEMS.dragonBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.goldBar]: 1,
+            1275: 1,
+            [WATCHTOWER_PREP_ITEMS.antiDragonShield]: 1,
+        };
+        const m = missingWatchtowerSupplies(partial);
+        expect(m.hasGrimyGuam).toBe(true);
+        expect(m.needGuam).toBe(false);
+        expect(m.hasBatBones).toBe(true);
+        expect(m.needGroundBatBones).toBe(false);
+        expect(m.needCandle).toBe(false);
+        expect(m.needRopes).toBe(1);
+        expect(m.needVialWater).toBe(true);
+        expect(m.needDeathRune).toBe(true);
+    });
+
+    test('builds Watch Tower staging pack within inventory space', () => {
+        const bank = {
+            [WATCHTOWER_PREP_ITEMS.coins]: 5000,
+            [WATCHTOWER_PREP_ITEMS.rope]: 2,
+            [WATCHTOWER_PREP_ITEMS.dragonBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.goldBar]: 1,
+            [WATCHTOWER_PREP_ITEMS.deathRune]: 1,
+            [WATCHTOWER_PREP_ITEMS.guam]: 1,
+            [WATCHTOWER_PREP_ITEMS.vialWater]: 1,
+            [WATCHTOWER_PREP_ITEMS.groundBatBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.litCandle]: 1,
+            1275: 1,
+            385: 10,
+        };
+        const pack = watchtowerPackRequest(bank);
+        const totalSlots = pack.reduce((sum, it) => sum + (it.id === WATCHTOWER_PREP_ITEMS.coins ? 1 : it.amount), 0);
+        expect(totalSlots).toBeLessThanOrEqual(22);
+        expect(pack.some((it) => it.id === WATCHTOWER_PREP_ITEMS.groundBatBones && it.amount === 1)).toBe(true);
+    });
+});

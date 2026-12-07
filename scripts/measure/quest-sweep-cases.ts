@@ -1,5 +1,6 @@
 // Quest, quest-sweep, and build-restricted quest bench cases and rival tick baselines.
 import { PRESETS } from '../../packages/practice/src/presets';
+import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
 import { questSweepElenaPreset } from '../../packages/practice/src/quest-sweep-proof';
 import { aioCatalog } from '../aio';
 import { KITS, overBuild } from '../pk-kits';
@@ -170,6 +171,20 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { position: { x: 2548, z: 3118, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 99, Mining: 99, Herblore: 99, Thieving: 99, Agility: 99 }, varps: { 172: 1 },
         equipment: [{ id: 1163, count: 1, slot: 0 }, { id: 1289, count: 1, slot: 3 }, { id: 1127, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1079, count: 1, slot: 7 }],
         inventory: [{ id: 995, count: 20 }, { id: 954, count: 1 }, { id: 954, count: 1 }, { id: 536, count: 1 }, { id: 2357, count: 1 }, { id: 560, count: 1 }, { id: 91, count: 1 }, { id: 247, count: 1 }, { id: 2391, count: 1 }, { id: 33, count: 1 }, { id: 1265, count: 1 }, ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))] } },
+    { key: 'quester:mode:watchtower-prep', script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['watchtower-prep', 'CAP=2400'],
+      pass: s => {
+        if (!ok(s)) return false;
+        const m = s.match(/^RESULT ok\b.*\bat=(\d+),(\d+),0\b/m);
+        return !!m && Math.max(Math.abs(Number(m[1]) - 2549), Math.abs(Number(m[2]) - 3120)) <= 4;
+      }, timeoutMs: 600_000,
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 87, Mining: 64, Herblore: 91, Thieving: 99, Agility: 82, Prayer: 81 },
+        inventory: [],
+        bank: [
+          { id: 995, count: 1000 }, { id: 1333, count: 1 }, { id: 1540, count: 1 }, { id: 1275, count: 1 },
+          { id: 954, count: 2 }, { id: 536, count: 1 }, { id: 2357, count: 1 }, { id: 560, count: 1 },
+          { id: 199, count: 1 }, { id: 227, count: 1 }, { id: 530, count: 1 }, { id: 233, count: 1 },
+          { id: 36, count: 1 }, { id: 590, count: 1 }, ...Array.from({ length: 10 }, () => ({ id: 1891, count: 1 })),
+        ] } },
     { key: 'quester:mode:clue', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['clue', '3511', '60'], pass: ok,
       presetConfig: { position: { x: 3222, z: 3218, level: 0 }, inventory: [{ id: 3511, count: 1 }] } },
     { key: 'quester:mode:clue-puzzle', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['clue-puzzle', '2795', '400'], pass: ok,
@@ -376,6 +391,42 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Hitpoints: 99, Defence: 99, Magic: 87, Mining: 64, Herblore: 28, Thieving: 99, Agility: 82, Prayer: 81, Smithing: 87, Crafting: 22 },
         equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => i.id !== 379), ...Array.from({ length: 8 }, () => ({ id: 1891, count: 1 }))] } },
+    { key: 'extra:legends-strict', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TRAIN=Prayer,Prayer,Prayer,Herblore'], timeoutMs: 900_000,
+      pass: (s: string) => {
+        if (!ok(s)) return false;
+        const line = s.match(/^RESULT ok\b.*$/m)?.[0] ?? '';
+        const xp = Object.fromEntries((line.match(/\bxp=(\S+)/)?.[1] ?? '').split(',').filter(Boolean).map(p => p.split('=') as [string, string]));
+        return Number(xp.prayer) >= 573_750 && Number(xp.herblore) >= 191_250 && /\"manual\":false/.test(s);
+      },
+      presetConfig: {
+        ...PRESETS.quest_legends!,
+        position: { level: 0, x: 2725, z: 3493 },
+        skills: { ...LEGENDS_PLANNER_LEVELS },
+        inventory: [],
+        bank: [
+          { id: LEGENDS_ITEMS.coins, count: 56_434 },
+          { id: LEGENDS_ITEMS.papyrus, count: 5 },
+          { id: LEGENDS_ITEMS.charcoal, count: 5 },
+          { id: LEGENDS_ITEMS.axe, count: 1 },
+          { id: LEGENDS_ITEMS.lockpick, count: 1 },
+          { id: LEGENDS_ITEMS.pick, count: 1 },
+          { id: LEGENDS_ITEMS.bar, count: 2 },
+          { id: LEGENDS_ITEMS.hammer, count: 1 },
+          { id: LEGENDS_ITEMS.chisel, count: 1 },
+          { id: LEGENDS_ITEMS.rope, count: 1 },
+          { id: LEGENDS_ITEMS.vialWater, count: 1 },
+          { id: LEGENDS_ITEMS.orb, count: 1 },
+          { id: LEGENDS_ITEMS.soul, count: 1 },
+          { id: LEGENDS_ITEMS.mind, count: 1 },
+          { id: LEGENDS_ITEMS.earth, count: 1 },
+          { id: LEGENDS_ITEMS.water, count: 40 },
+          { id: LEGENDS_ITEMS.cosmic, count: 5 },
+          { id: LEGENDS_ITEMS.law, count: 40 },
+          { id: LEGENDS_ITEMS.air, count: 100 },
+          { id: LEGENDS_ITEMS.shark, count: 30 },
+        ],
+      } },
     // Ironman row heroes-quest at the planner's levels for its step (ironman-cli --json: Attack, Strength, Defence,
     // Hitpoints, Fishing, Cooking, Woodcutting, Firemaking 99, Prayer 81, Magic 87, Crafting 82, Smithing 90, Agility 82,
     // Thieving 99, Mining 64, Herblore 48, Ranged 46). The kit stays the kit bench's; Magic XP / 862.5 counts the Fire

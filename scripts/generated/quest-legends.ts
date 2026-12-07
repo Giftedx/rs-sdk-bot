@@ -15,13 +15,20 @@ import { openQuest } from './quest-lib';
 import { settle } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
+import {
+    LEGENDS_FOOD_PRIORITY,
+    createTrainingPicker,
+    decideKharaziBeltStep,
+} from '../../packages/workers/src/quest/legends-helpers';
 
 const MAIN = process.argv[2]!;
+const SOLO = process.env.LEG_SOLO === '1' || process.argv.includes('solo');
 const KIT = { B: process.argv[3] ?? `${MAIN}b`, C: process.argv[4] ?? `${MAIN}c` };
 const ORDER = ['A', 'B', 'C', 'D', 'E'];
 const FROM = ORDER.indexOf(process.env.LEG_FROM ?? 'A');
 const TO = ORDER.indexOf(process.env.LEG_TO ?? 'E');
-const TRAIN = (process.env.LEG_TRAIN ?? 'Attack,Defence,Strength,Hitpoints').split(',').map(k => k.trim());
+const TRAIN = (process.env.LEG_TRAIN ?? 'Attack,Defence,Strength,Hitpoints').split(',').map(k => k.trim()).filter(Boolean);
+const loadPrep = () => import('../../packages/workers/src/quest/legends-prep');
 
 const ITEM = {
     map: 714, comp: 715, machete: 975, axe: 1359, bull: 716, scim: 1333, shark: 385, papyrus: 970, charcoal: 973, coins: 995, logs: 1511, rock: 1480,
@@ -60,7 +67,7 @@ const SOIL = { x: 2778, z: 2916 };
 
 type Q = Awaited<ReturnType<typeof openQuest>>;
 const helpers: Q[] = [];
-const q: Q = await openQuest({ cap: 12000, eatAt: 55, food: [ITEM.shark], burst: true, others: () => helpers.map(h => h.s) });
+const q: Q = await openQuest({ cap: 12000, eatAt: 55, food: [...LEGENDS_FOOD_PRIORITY], burst: true, others: () => helpers.map(h => h.s) });
 try {
     const x = () => q.pos()?.worldX ?? 0;
     const z = () => q.pos()?.worldZ ?? 0;
@@ -69,6 +76,7 @@ try {
     const worn = (id: number) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id);
     const free = () => 28 - q.inv().length;
     const hpMax = () => q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99;
+    const prMax = () => q.s.sdk.getSkill('Prayer')?.baseLevel ?? 99;
     const prayer = () => q.st()?.prayers?.prayerPoints ?? 0;
     const pfmOn = () => !!q.st()?.prayers?.activePrayers?.[PFM];
     // Page text and game messages with a mark: a later step must not match an earlier page.
@@ -101,20 +109,27 @@ try {
     };
     const pots = () => PRAYER_POT.filter(id => q.has(id)).length;
     const drinkPrayer = async () => { const p = PRAYER_POT.find(id => q.has(id)); if (p) { await held1(p); await q.waitTicks(2); } };
-    const pfm = async (on: boolean) => { if (pfmOn() !== on && (!on || prayer() > 0)) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }); };
-    // A slot for the next item: rocks, logs and coins go first, then a shark.
+    const pfm = async (on: boolean) => {
+        if (process.env.PRAYER_GUARD !== '0') return;
+        if (pfmOn() !== on && (!on || prayer() > 0)) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
+    };
+    // A slot for the next item: rocks, logs and coins go first, then food.
     const room = async (n: number) => {
         await dropIds([ITEM.logs, ITEM.rock]);
         for (let k = 0; k < 6 && free() < n; k++) {
             if (q.has(ITEM.coins)) await dropIds([ITEM.coins]);
-            else if (q.cnt(ITEM.shark) > 1) { await held1(ITEM.shark); await q.waitTicks(3); }
+            else {
+                const fid = LEGENDS_FOOD_PRIORITY.find(id => q.cnt(id) > 1);
+                if (fid !== undefined) { await held1(fid); await q.waitTicks(3); }
+            }
         }
         if (free() < n) await q.fail(`room ${n}: ${free()} free`);
     };
     const topUp = async (hpFrac: number, prFrac: number) => {
         for (let k = 0; k < 10; k++) {
-            if (q.hp() < hpMax() * hpFrac && q.has(ITEM.shark)) await held1(ITEM.shark);
-            else if (prayer() < 99 * prFrac && pots()) await drinkPrayer();
+            const fid = LEGENDS_FOOD_PRIORITY.find(id => q.has(id));
+            if (q.hp() < hpMax() * hpFrac && fid !== undefined) await held1(fid);
+            else if (process.env.PRAYER_GUARD === '0' && prayer() < prMax() * prFrac && pots()) await drinkPrayer();
             else return;
             await q.waitTicks(3);
         }
@@ -183,8 +198,10 @@ try {
             await q.guard(label);
             const d: any = q.s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) { await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
-            if (prayer() < 20 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
-            if (!pfmOn() && prayer() > 0) await pfm(true);
+            if (process.env.PRAYER_GUARD === '0') {
+                if (prayer() < 20 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
+                if (!pfmOn() && prayer() > 0) await pfm(true);
+            }
             if (o.boost && tick() - sip >= 3) {
                 const boost = (k: string, pots2: number[]) => { const s: any = q.s.sdk.getSkill(k); return s && s.level - s.baseLevel < 8 ? pots2.find(id => q.has(id)) : undefined; };
                 const b = boost('Attack', SUPER_ATT) ?? boost('Strength', SUPER_STR);
@@ -203,27 +220,36 @@ try {
 
     // ---- Jungle ----
     const jungleAt = (cx: number, cz: number) => q.findLoc((l: any) => JUNGLE.includes(l.id) && l.x === cx && l.z === cz);
-    // A jungle tree or bush on the next tile is chopped: success moves the bot 2 tiles on. A free tile is walked.
+    const canWalkTo = (tx: number, tz: number): boolean => {
+        try {
+            const r = q.s.sdk.findPath(tx, tz);
+            return Boolean(r?.success && r?.reachedDestination);
+        } catch {
+            return false;
+        }
+    };
     const hack = async (label: string, cx: number, dir: -1 | 1, untilZ: number) => {
-        for (let g = 0; g < 16; g++) {
+        for (let g = 0; g < 32; g++) {
             await q.guard(label);
-            if (dir < 0 ? z() <= untilZ : z() >= untilZ) return;
-            if (x() !== cx) await q.dash(`${label} column`, cx, z(), 0, 20);
-            const z0 = z(), nz = z0 + dir, l = jungleAt(cx, nz);
-            if (!l) { await q.dash(`${label} step`, cx, nz, 0, 8); continue; }
+            const z0 = z();
+            const step = decideKharaziBeltStep(q.st()?.nearbyLocs ?? [], { x: x(), z: z0 }, cx, dir, untilZ, canWalkTo);
+            if (step.kind === 'done') return;
+            if (step.kind === 'align') { await q.dash(`${label} column`, step.x, step.z, 0, 15); continue; }
+            if (step.kind === 'walk') { await q.dash(`${label} step`, step.x, step.z, 0, 10); continue; }
+            if (step.kind === 'wait_respawn') { await q.waitUntil(() => Boolean(jungleAt(step.x, step.z)) || canWalkTo(step.x, step.z), 10); continue; }
+            const l = step.loc;
             if (attackers().length) await fightOff(label);
-            await q.waitTicks(1);
             let moved = false;
             for (let k = 0; k < 8 && !moved; k++) {
                 if (open()) await shut();
                 const m = mark();
                 await q.opLoc(l, 1);
-                await q.waitUntil(() => Math.abs(z() - z0) >= 2 || seen(/blocked off|need an axe|need a machete|lost in this jungle/i, m), 12);
+                await q.waitUntil(() => (z() - z0) * dir >= 1 || seen(/blocked off|need an axe|need a machete|lost in this jungle/i, m) || !jungleAt(l.x, l.z), 14);
                 if (seen(/need an axe|need a machete|lost in this jungle/i, m)) await q.fail(`${label}: axe, machete or notes missing`);
-                if (seen(/blocked off/i, m)) await q.waitTicks(4 + 2 * k);
-                moved = Math.abs(z() - z0) >= 2;
+                if (seen(/blocked off/i, m)) { await q.waitTicks(4 + 2 * k); continue; }
+                moved = (z() - z0) * dir >= 1 || !jungleAt(l.x, l.z);
             }
-            if (!moved) await q.fail(`${label}: chop ${cx},${nz}`);
+            if (!moved) await q.fail(`${label}: chop ${l.x},${l.z}`);
         }
         await q.fail(`${label}: too many steps`);
     };
@@ -270,6 +296,9 @@ try {
 
     // ---- A: guild, map, Gujuo ----
     const segA = async () => {
+        if (SOLO && !process.env.LEG_SKIP_PREP) {
+            await (await loadPrep()).prepSoloSegA(q as any);
+        }
         if (z() < 3350) await must('guard', drive('guard', [/^What is this place\?$/, /^Can I go on the quest\?$/, /^Yes, I'd like to talk to Grand Vizier Erkle\.$/],
             () => z() >= 3350 && !open(), 120, () => { const n = npcsOf(NPC.guards)[0]; return n ? talkTo(n) : undefined; }));
         q.milestone('gate');
@@ -383,36 +412,50 @@ try {
         await gujuo('gujuo water', GUJUO_SPOT, [/^I need some pure water to douse some magic flames\.$/, /^Ok, thanks\.\.\. Goodbye\.$/, /^Ok thanks for your help\.$/], () => seen(/Gujuo disappears/i, m) && !open(), 500);
         q.milestone('water asked');
         await beltNorth('out B');
-        await meet('B');
-        await walk('anvil', { x: 2790, z: 3100 }, 1);
-        for (let k = 0; k < 4 && !q.has(ITEM.bowl); k++) {
-            const m2 = mark();
-            await drive('bowl', [/^Yes$/], () => q.has(ITEM.bowl) || (!open() && seen(/make a mistake/i, m2)), 40, () => useL(ITEM.bar, LOC.anvil), 6);
-            if (!q.has(ITEM.bowl) && q.cnt(ITEM.bar) < 2) await q.fail('out of gold bars');
+        if (SOLO) {
+            await (await loadPrep()).soloSwapB(q as any);
+        } else {
+            await meet('B');
         }
-        if (!q.has(ITEM.bowl)) await q.fail('no golden bowl');
-        await shut();
-        await dropIds([ITEM.hammer, ITEM.bar]);
+        if (!q.has(ITEM.bowl) && !q.has(ITEM.bowlBless) && !q.has(ITEM.bowlPure)) {
+            await walk('anvil', { x: 2790, z: 3100 }, 1);
+            for (let k = 0; k < 4 && !q.has(ITEM.bowl); k++) {
+                const m2 = mark();
+                await drive('bowl', [/^Yes$/], () => q.has(ITEM.bowl) || (!open() && seen(/make a mistake/i, m2)), 40, () => useL(ITEM.bar, LOC.anvil), 6);
+                if (!q.has(ITEM.bowl) && q.cnt(ITEM.bar) < 2) await q.fail('out of gold bars');
+            }
+            if (!q.has(ITEM.bowl)) await q.fail('no golden bowl');
+            await shut();
+            await dropIds([ITEM.hammer, ITEM.bar]);
+        }
         q.milestone('bowl');
         await beltSouth('in B');
         await walk('bless spot', GUJUO_SPOT, 1);
-        // The blessing fails on stat_random(prayer, 80, 250) (gujuo.rs2): 98 in 100 at 99 prayer points, 59 in 100 at
-        // 42, and each failure takes 5 points. So the bot burns its points down to 57 first, with six prayers on,
-        // and then has three tries (57, 52, 47) before it must drink.
-        const BURN = [9, 10, 11, 12, 13, 14];
-        const active = (i: number) => !!(q.st() as any)?.prayers?.activePrayers?.[i];
-        for (let t = 0; t < 200 && prayer() > 57; t++) {
-            await q.guard('burn prayer');
-            if (t % 4 === 0) for (const i of BURN) if (!active(i)) await q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
-            await q.waitTicks(1);
-        }
-        for (let t = 0; t < 4 && BURN.some(active); t++) {
-            for (const i of BURN) if (active(i)) await q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
-            await q.waitTicks(1);
+        if (process.env.PRAYER_GUARD === '0') {
+            // When prayer-guard is disabled, high-prayer helper presets burn down toward 57 before meditation.
+            const BURN = [9, 10, 11, 12, 13, 14];
+            const active = (i: number) => !!(q.st() as any)?.prayers?.activePrayers?.[i];
+            for (let t = 0; t < 200 && prayer() > 57; t++) {
+                await q.guard('burn prayer');
+                if (t % 4 === 0) for (const i of BURN) if (!active(i)) await q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
+                await q.waitTicks(1);
+            }
+            for (let t = 0; t < 4 && BURN.some(active); t++) {
+                for (const i of BURN) if (active(i)) await q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
+                await q.waitTicks(1);
+            }
         }
         for (let k = 0; k < 20 && !q.has(ITEM.bowlBless); k++) {
             await q.guard('bless');
-            if (prayer() < 42) await drinkPrayer();
+            if (prayer() < 42) {
+                if (pots()) await drinkPrayer();
+                else if (SOLO) {
+                    await beltNorth('bless recharge');
+                    await (await loadPrep()).rechargePrayerForBlessing(q as any);
+                    await beltSouth('bless retry in');
+                    await walk('bless spot', GUJUO_SPOT, 1);
+                }
+            }
             if (prayer() < 42) await q.fail('prayer below 42 and no potion for the blessing');
             await gujuo('bless', GUJUO_SPOT, [/^Yes, I'd like (you )?to bless my gold bowl\.$/, /^Ok thanks for your help\.$/, /^Ok, thanks\.\.\. Goodbye\.$/], () => (q.has(ITEM.bowlBless) && !open()) || (prayer() < 42 && !open()), 300);
         }
@@ -512,7 +555,11 @@ try {
         q.milestone('recipe');
         await beltNorth('out C');
         await dropIds([ITEM.bull, ITEM.reed, ITEM.logs]);
-        await meet('C');
+        if (SOLO) {
+            await (await loadPrep()).soloSwapC(q as any);
+        } else {
+            await meet('C');
+        }
         await room(1);
         await walk('vine', { x: 2761, z: 3013 }, 3);
         await opUntil('vine', LOC.vine, 2, () => q.has(ITEM.weedU) || q.has(ITEM.weed), [], 40, 5);
@@ -691,6 +738,11 @@ try {
         if (!free()) await dropIds([ITEM.seedsGerm]);
         await must('totem', drive('totem', [], () => q.has(ITEM.totem), 40, () => { const l = q.findLoc((k: any) => k.id === 2954); return l ? q.opLoc(l, 1) : undefined; }, 5));
         q.milestone('totem');
+        if (SOLO && LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 6) {
+            await beltNorth('out final');
+            await (await loadPrep()).soloRestockE(q as any);
+            await beltSouth('in final');
+        }
         await topUp(0.8, 0.7);
         await walk('pole', { x: 2792, z: 2909 }, 2);
         const m5 = mark();
@@ -716,9 +768,9 @@ try {
         q.milestone('hand in');
         await walk('main doors', { x: 2728, z: 3372 }, 1);
         await opUntil('main doors', LOC.door, 1, () => z() >= 3374, [], 40, 6);
-        const xp0 = new Map(TRAIN.map(k => [k, q.xp(k)]));
-        const pick = () => { const left = TRAIN.filter(k => q.xp(k) === xp0.get(k)); return [/^Yes, I'll train now\.$/, ...left.map(k => new RegExp(`^\\* ${k} \\*$`)), /Go to Skill Menu/]; };
-        await must('training', drive('training', pick, () => questDone, 240, () => { const n = npcsOf([NPC.radimus]).filter(k => k.z >= 3373)[0]; return n ? talkTo(n) : undefined; }, 8));
+        const picker = createTrainingPicker(TRAIN, (k) => q.xp(k));
+        await must('training', drive('training', () => picker.pickPatterns(), () => questDone, 240, () => { const n = npcsOf([NPC.radimus]).filter(k => k.z >= 3373)[0]; return n ? talkTo(n) : undefined; }, 8));
+        if (!picker.isSatisfied()) await q.fail(`training mismatch: ${JSON.stringify(picker.counts())}`);
         await q.s.direct({ type: 'closeModal', reason: 'SDK' });
         q.milestone('E');
     };

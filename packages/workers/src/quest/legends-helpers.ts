@@ -1,0 +1,434 @@
+// Pure Legends' Quest constants, training-reward picker, Kharazi jungle belt navigation, and solo bank swap planners.
+
+export const LEGENDS_ITEMS = {
+    map: 714,
+    comp: 715,
+    bull: 716,
+    sketch: 720,
+    bowl: 721,
+    bowlBless: 722,
+    bowlPure: 726,
+    reed: 727,
+    book: 730,
+    seeds: 735,
+    seedsGerm: 736,
+    weedU: 1525,
+    weed: 1526,
+    ardrigalU: 1527,
+    ardrigal: 1528,
+    weedSol: 737,
+    ardrigalSol: 738,
+    bravery: 739,
+    hat: 740,
+    crystalA: 741,
+    crystalB: 742,
+    crystalC: 743,
+    heart: 744,
+    heartGlow: 745,
+    dagger: 746,
+    daggerDone: 747,
+    totem: 749,
+    gift: 750,
+    machete: 975,
+    axe: 1359,
+    scim: 1333,
+    shark: 385,
+    swordfish: 373,
+    lobster: 379,
+    papyrus: 970,
+    charcoal: 973,
+    coins: 995,
+    logs: 1511,
+    rock: 1480,
+    bar: 2357,
+    goldOre: 444,
+    coal: 453,
+    runiteOre: 451,
+    runiteBar: 2363,
+    hammer: 2347,
+    chisel: 1755,
+    lockpick: 1523,
+    pick: 1275,
+    soul: 566,
+    mind: 558,
+    earth: 557,
+    law: 563,
+    air: 556,
+    water: 555,
+    fire: 554,
+    nature: 561,
+    cosmic: 564,
+    vialWater: 227,
+    vial: 229,
+    rope: 954,
+    orb: 567,
+    glassPipe: 1785,
+    moltenGlass: 1775,
+    sodaAsh: 1781,
+    seaweed: 401,
+    bucketSand: 1783,
+    bucket: 1925,
+    staffOfAir: 1381,
+    staffOfFire: 1387,
+    goldsmithGauntlets: 776,
+    antiDragonShield: 1540,
+} as const;
+
+export const LEGENDS_PRAYER_POTS = [2434, 139, 141, 143] as const;
+export const LEGENDS_ANTIPOS = [2446, 175, 177, 179, 2448, 181, 183, 185] as const;
+export const LEGENDS_FOOD_PRIORITY = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
+
+export const LEGENDS_GEM_PAIRS: ReadonlyArray<readonly [cutId: number, uncutId: number]> = [
+    [1611, 1627], // jade
+    [1609, 1625], // opal
+    [1605, 1621], // emerald
+    [1603, 1619], // ruby
+    [1601, 1617], // diamond
+    [1607, 1623], // sapphire
+    [1613, 1629], // topaz
+];
+
+export const LEGENDS_CAVE_GEMS: ReadonlyArray<readonly [id: number, x: number, z: number]> = [
+    [1611, 2771, 9303],
+    [1609, 2764, 9309],
+    [1605, 2757, 9297],
+    [1603, 2767, 9289],
+    [1601, 2774, 9287],
+    [1607, 2781, 9291],
+    [1613, 2772, 9295],
+];
+
+export const LEGENDS_REWARD_PLANNER = ['Prayer', 'Prayer', 'Prayer', 'Herblore'] as const;
+
+/** Realistic planner levels right before stage 49 (`legends-quest`). */
+export const LEGENDS_PLANNER_LEVELS: Readonly<Record<string, number>> = {
+    Attack: 99,
+    Strength: 99,
+    Defence: 99,
+    Hitpoints: 99,
+    Ranged: 99,
+    Prayer: 47,
+    Magic: 75,
+    Cooking: 99,
+    Woodcutting: 99,
+    Fletching: 99,
+    Fishing: 99,
+    Firemaking: 99,
+    Crafting: 89,
+    Smithing: 99,
+    Mining: 99,
+    Herblore: 83,
+    Agility: 99,
+    Thieving: 99,
+    Runecraft: 99,
+};
+
+export interface TrainingPicker {
+    refresh(): void;
+    remaining(): string[];
+    pickPatterns(): RegExp[];
+    counts(): Record<string, number>;
+    isSatisfied(): boolean;
+}
+
+/**
+ * Tracks repeated skill reward selections with Radimus (e.g. 3x Prayer + 1x Herblore).
+ * Uses XP deltas between checks so selecting the same skill multiple times never drops remaining picks.
+ */
+export function createTrainingPicker(
+    trainList: readonly string[],
+    readXp: (skill: string) => number,
+): TrainingPicker {
+    const wantedOrder: string[] = [];
+    const wanted = new Map<string, number>();
+    for (const raw of trainList) {
+        const skill = raw.trim();
+        if (!skill) continue;
+        if (!wanted.has(skill)) wantedOrder.push(skill);
+        wanted.set(skill, (wanted.get(skill) ?? 0) + 1);
+    }
+    const got = new Map<string, number>();
+    const lastXp = new Map<string, number>();
+    for (const skill of wantedOrder) {
+        got.set(skill, 0);
+        lastXp.set(skill, readXp(skill));
+    }
+
+    const refresh = () => {
+        for (const skill of wantedOrder) {
+            const cur = readXp(skill);
+            const prev = lastXp.get(skill) ?? cur;
+            if (cur > prev) {
+                got.set(skill, (got.get(skill) ?? 0) + 1);
+                lastXp.set(skill, cur);
+            }
+        }
+    };
+
+    const remaining = () => {
+        refresh();
+        return wantedOrder.filter((skill) => (got.get(skill) ?? 0) < (wanted.get(skill) ?? 0));
+    };
+
+    const pickPatterns = () => {
+        const left = remaining();
+        const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return [
+            /^Yes, I'll train now\.$/,
+            ...left.map((skill) => new RegExp(`^\\* ${escapeRe(skill)} \\*$`)),
+            /Go to Skill Menu/,
+        ];
+    };
+
+    const counts = () => {
+        refresh();
+        const out: Record<string, number> = {};
+        for (const skill of wantedOrder) out[skill] = got.get(skill) ?? 0;
+        return out;
+    };
+
+    const isSatisfied = () => {
+        refresh();
+        return wantedOrder.every((skill) => (got.get(skill) ?? 0) >= (wanted.get(skill) ?? 0));
+    };
+
+    return { refresh, remaining, pickPatterns, counts, isSatisfied };
+}
+
+export const KHARAZI_JUNGLE_IDS = [2887, 2889, 2890, 2892, 2893] as const;
+export const KHARAZI_JUNGLE_DEPLETED_IDS = [2888, 2891, 2894] as const;
+const KHARAZI_JUNGLE_SET: ReadonlySet<number> = new Set(KHARAZI_JUNGLE_IDS);
+const KHARAZI_DEPLETED_SET: ReadonlySet<number> = new Set(KHARAZI_JUNGLE_DEPLETED_IDS);
+
+export interface KharaziBeltLoc {
+    id: number;
+    x: number;
+    z: number;
+    reachable?: boolean;
+}
+
+export type KharaziBeltStep =
+    | { kind: 'done' }
+    | { kind: 'align'; x: number; z: number }
+    | { kind: 'walk'; x: number; z: number }
+    | { kind: 'chop'; loc: KharaziBeltLoc }
+    | { kind: 'wait_respawn'; x: number; z: number };
+
+/** Chooses the next action to cross the Kharazi jungle foliage belt without oscillation. */
+export function decideKharaziBeltStep(
+    locs: ReadonlyArray<KharaziBeltLoc>,
+    pos: { x: number; z: number },
+    cx: number,
+    dir: -1 | 1,
+    untilZ: number,
+    canWalkTo: (tx: number, tz: number) => boolean,
+): KharaziBeltStep {
+    if (dir < 0 ? pos.z <= untilZ : pos.z >= untilZ) return { kind: 'done' };
+    if (canWalkTo(cx, untilZ)) return { kind: 'walk', x: cx, z: untilZ };
+    if (pos.x !== cx && (pos.z >= 2940 || pos.z <= 2936) && canWalkTo(cx, pos.z)) {
+        return { kind: 'align', x: cx, z: pos.z };
+    }
+    const nz = pos.z + dir;
+    const direct = locs.find((l) => KHARAZI_JUNGLE_SET.has(l.id) && l.x === pos.x && l.z === nz);
+    if (direct) return { kind: 'chop', loc: direct };
+    if (locs.some((l) => KHARAZI_DEPLETED_SET.has(l.id) && l.x === pos.x && l.z === nz)) {
+        return { kind: 'wait_respawn', x: pos.x, z: nz };
+    }
+    const alt = locs
+        .filter(
+            (l) =>
+                KHARAZI_JUNGLE_SET.has(l.id) &&
+                (l.z - pos.z) * dir > 0 &&
+                Math.abs(l.x - pos.x) <= 1 &&
+                Math.max(Math.abs(l.x - pos.x), Math.abs(l.z - pos.z)) <= 2,
+        )
+        .sort(
+            (a, b) =>
+                Number(b.reachable !== false) - Number(a.reachable !== false) ||
+                Math.abs(a.x - pos.x) - Math.abs(b.x - pos.x) ||
+                Math.abs(a.z - pos.z) - Math.abs(b.z - pos.z),
+        )[0];
+    if (alt) return { kind: 'chop', loc: alt };
+    if (canWalkTo(pos.x, nz)) return { kind: 'walk', x: pos.x, z: nz };
+    return { kind: 'wait_respawn', x: pos.x, z: nz };
+}
+
+export interface ItemAmount {
+    id: number;
+    amount: number;
+}
+
+export interface LegendsMissingSupplies {
+    coinsShort: number;
+    needPapyrus: number;
+    needCharcoal: number;
+    needRuneAxe: boolean;
+    needPickaxe: boolean;
+    needLockpick: boolean;
+    needHammer: boolean;
+    needChisel: boolean;
+    needRope: boolean;
+    needVialWater: boolean;
+    needGoldBars: number;
+    needOrb: boolean;
+    needSoul: number;
+    needMind: number;
+    needEarth: number;
+    needWater: number;
+    needCosmic: number;
+    needLaw: number;
+    needAir: number;
+    missingGems: number[];
+    foodCount: number;
+}
+
+/** Summarizes Legends' Quest prerequisites missing from an account's combined inventory + bank counts. */
+export function missingLegendsSupplies(owned: Readonly<Record<number, number>>): LegendsMissingSupplies {
+    const cnt = (id: number) => owned[id] ?? 0;
+    const hasBowl = cnt(LEGENDS_ITEMS.bowl) > 0 || cnt(LEGENDS_ITEMS.bowlBless) > 0 || cnt(LEGENDS_ITEMS.bowlPure) > 0;
+    const hasWaterOrbDone = cnt(LEGENDS_ITEMS.crystalA) > 0 || cnt(LEGENDS_ITEMS.heart) > 0 || cnt(LEGENDS_ITEMS.heartGlow) > 0 || cnt(LEGENDS_ITEMS.daggerDone) > 0 || cnt(LEGENDS_ITEMS.totem) > 0 || cnt(LEGENDS_ITEMS.gift) > 0;
+    const needPickaxe = cnt(LEGENDS_ITEMS.pick) === 0 && ![1265, 1267, 1269, 1271, 1273, 1275].some((id) => cnt(id) > 0);
+    const needPapyrus = cnt(LEGENDS_ITEMS.comp) > 0 ? 0 : Math.max(0, 5 - cnt(LEGENDS_ITEMS.papyrus));
+    const needCharcoal = cnt(LEGENDS_ITEMS.comp) > 0 ? 0 : Math.max(0, 5 - cnt(LEGENDS_ITEMS.charcoal));
+    const needGoldBars = hasBowl ? 0 : Math.max(0, 2 - cnt(LEGENDS_ITEMS.bar));
+    const missingGems = LEGENDS_GEM_PAIRS.filter(([cutId]) => cnt(cutId) === 0).map(([cutId]) => cutId);
+    const foodCount = LEGENDS_FOOD_PRIORITY.reduce((sum, id) => sum + cnt(id), 0);
+    return {
+        coinsShort: Math.max(0, (needPickaxe ? 35_000 : 1_500) - cnt(LEGENDS_ITEMS.coins)),
+        needPapyrus,
+        needCharcoal,
+        needRuneAxe: cnt(LEGENDS_ITEMS.axe) === 0,
+        needPickaxe,
+        needLockpick: cnt(LEGENDS_ITEMS.lockpick) === 0,
+        needHammer: hasBowl ? false : cnt(LEGENDS_ITEMS.hammer) === 0,
+        needChisel: missingGems.length > 0 && cnt(LEGENDS_ITEMS.chisel) === 0,
+        needRope: cnt(LEGENDS_ITEMS.rope) === 0,
+        needVialWater: cnt(LEGENDS_ITEMS.bravery) === 0 && cnt(LEGENDS_ITEMS.vialWater) === 0 && cnt(LEGENDS_ITEMS.vial) === 0,
+        needGoldBars,
+        needOrb: !hasWaterOrbDone && cnt(LEGENDS_ITEMS.orb) === 0,
+        needSoul: Math.max(0, 1 - cnt(LEGENDS_ITEMS.soul)),
+        needMind: Math.max(0, 1 - cnt(LEGENDS_ITEMS.mind)),
+        needEarth: Math.max(0, 1 - cnt(LEGENDS_ITEMS.earth)),
+        needWater: Math.max(0, 30 - cnt(LEGENDS_ITEMS.water)),
+        needCosmic: Math.max(0, 3 - cnt(LEGENDS_ITEMS.cosmic)),
+        needLaw: Math.max(0, 6 - cnt(LEGENDS_ITEMS.law)),
+        needAir: Math.max(0, 15 - cnt(LEGENDS_ITEMS.air)),
+        missingGems,
+        foodCount,
+    };
+}
+
+function addIfAvail(out: ItemAmount[], counts: Readonly<Record<number, number>>, id: number, want: number) {
+    const avail = counts[id] ?? 0;
+    if (avail > 0 && want > 0) out.push({ id, amount: Math.min(avail, want) });
+}
+
+function addFood(out: ItemAmount[], counts: Readonly<Record<number, number>>, wantCount: number) {
+    let rem = wantCount;
+    for (const fid of LEGENDS_FOOD_PRIORITY) {
+        if (rem <= 0) break;
+        const avail = counts[fid] ?? 0;
+        if (avail > 0) {
+            const take = Math.min(avail, rem);
+            out.push({ id: fid, amount: take });
+            rem -= take;
+        }
+    }
+}
+
+function addPrayerPot(out: ItemAmount[], counts: Readonly<Record<number, number>>, wantCount: number) {
+    let rem = wantCount;
+    for (const pid of LEGENDS_PRAYER_POTS) {
+        if (rem <= 0) break;
+        const avail = counts[pid] ?? 0;
+        if (avail > 0) {
+            const take = Math.min(avail, rem);
+            out.push({ id: pid, amount: take });
+            rem -= take;
+        }
+    }
+}
+
+/** Picks the solo Shilo/pre-quest bank withdrawal loadout for a Legends segment so total slots stay within 28. */
+export function shiloSwapLoadout(
+    seg: 'A' | 'B' | 'B_BOWL' | 'C' | 'E',
+    bank: Readonly<Record<number, number>>,
+): ItemAmount[] {
+    const out: ItemAmount[] = [];
+    const pickId = [1275, 1273, 1271, 1269, 1267, 1265].find((id) => (bank[id] ?? 0) > 0) ?? LEGENDS_ITEMS.pick;
+    if (seg === 'A') {
+        addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
+        addIfAvail(out, bank, LEGENDS_ITEMS.papyrus, 5);
+        addIfAvail(out, bank, LEGENDS_ITEMS.charcoal, 5);
+        addIfAvail(out, bank, LEGENDS_ITEMS.axe, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.law, 5);
+        addIfAvail(out, bank, LEGENDS_ITEMS.air, 20);
+        addIfAvail(out, bank, LEGENDS_ITEMS.water, 5);
+        addFood(out, bank, 8);
+        return out;
+    }
+    if (seg === 'B_BOWL') {
+        addIfAvail(out, bank, LEGENDS_ITEMS.hammer, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.bar, 5);
+        return out;
+    }
+    if (seg === 'B') {
+        const bowlId = (bank[LEGENDS_ITEMS.bowlPure] ?? 0) > 0
+            ? LEGENDS_ITEMS.bowlPure
+            : (bank[LEGENDS_ITEMS.bowlBless] ?? 0) > 0
+                ? LEGENDS_ITEMS.bowlBless
+                : LEGENDS_ITEMS.bowl;
+        addIfAvail(out, bank, LEGENDS_ITEMS.comp, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.bull, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.axe, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
+        addIfAvail(out, bank, bowlId, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.lockpick, 1);
+        addIfAvail(out, bank, pickId, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.orb, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.soul, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.mind, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.earth, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.law, 10);
+        addIfAvail(out, bank, LEGENDS_ITEMS.air, 25);
+        addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
+        for (const [cutId] of LEGENDS_GEM_PAIRS) addIfAvail(out, bank, cutId, 1);
+        addPrayerPot(out, bank, 2);
+        addFood(out, bank, 4);
+        return out;
+    }
+    if (seg === 'C') {
+        const bowlId = (bank[LEGENDS_ITEMS.bowlPure] ?? 0) > 0 ? LEGENDS_ITEMS.bowlPure : LEGENDS_ITEMS.bowlBless;
+        addIfAvail(out, bank, LEGENDS_ITEMS.comp, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.bull, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.axe, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
+        addIfAvail(out, bank, bowlId, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.seedsGerm, 3);
+        addIfAvail(out, bank, LEGENDS_ITEMS.lockpick, 1);
+        addIfAvail(out, bank, pickId, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.vialWater, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.rope, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.orb, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.water, 40);
+        addIfAvail(out, bank, LEGENDS_ITEMS.cosmic, 6);
+        addIfAvail(out, bank, LEGENDS_ITEMS.law, 15);
+        addIfAvail(out, bank, LEGENDS_ITEMS.air, 45);
+        addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
+        addPrayerPot(out, bank, 1);
+        addFood(out, bank, 8);
+        return out;
+    }
+    // Seg E (Final Nezikchened + Camelot turn-in)
+    addIfAvail(out, bank, LEGENDS_ITEMS.comp, 1);
+    addIfAvail(out, bank, LEGENDS_ITEMS.totem, 1);
+    addIfAvail(out, bank, LEGENDS_ITEMS.bull, 1);
+    addIfAvail(out, bank, LEGENDS_ITEMS.axe, 1);
+    addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
+    addIfAvail(out, bank, LEGENDS_ITEMS.law, 10);
+    addIfAvail(out, bank, LEGENDS_ITEMS.air, 30);
+    addIfAvail(out, bank, LEGENDS_ITEMS.coins, 200);
+    addPrayerPot(out, bank, 1);
+    addFood(out, bank, 14);
+    return out;
+}
