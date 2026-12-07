@@ -28,6 +28,30 @@ import { walkCloseBank } from './magic';
 import { productionStopRequested } from './runtime';
 import type { Session } from './types';
 
+export const WILLOW_LONGBOW_CUT_XP = 1037.5;
+export const WILLOW_LONGBOW_STRING_XP = 1037.5;
+
+/** Willow logs still to cut and bank so cutting + stringing with banked bow strings reaches targetXp. */
+export function willowLogsForBankStrings(
+    fxpNow: number,
+    targetXp: number,
+    bankStrings: number,
+    unstrungCount: number,
+): number {
+    const remXp = Math.max(0, targetXp - fxpNow);
+    if (remXp <= 0) return 0;
+    const strings = Math.max(0, bankStrings);
+    const unstrung = Math.max(0, unstrungCount);
+    const guaranteedStringXp = Math.min(strings, unstrung) * WILLOW_LONGBOW_STRING_XP;
+    const afterBase = remXp - guaranteedStringXp;
+    if (afterBase <= 0) return 0;
+    const spareStrings = Math.max(0, strings - unstrung);
+    const pairXp = WILLOW_LONGBOW_CUT_XP + WILLOW_LONGBOW_STRING_XP;
+    const doubleMaxXp = spareStrings * pairXp;
+    if (afterBase <= doubleMaxXp) return Math.ceil(afterBase / pairXp);
+    return spareStrings + Math.ceil((afterBase - doubleMaxXp) / WILLOW_LONGBOW_CUT_XP);
+}
+
 export function fletchLogMenuOption(
     iface: 'skill_multi2' | 'skill_multi3',
     slot: 'a' | 'b' | 'c',

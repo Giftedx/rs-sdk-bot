@@ -87,6 +87,7 @@ export async function runInventoryProduction(
         cap: number;
         maxAttempts: number;
         partial?: boolean;
+        allowEmpty?: boolean;
         // The run ends when the recipe skill reaches this level.
         targetLevel?: number;
         // The order is the level: the run passes only at the target level, and ends when the inputs end.
@@ -117,7 +118,7 @@ export async function runInventoryProduction(
         while (made < o.maximum && attempts < o.maxAttempts && !over() && !reached()) {
             const ready = await io.prepare();
             if (ready !== true) {
-                if (ready === 'spent' && (o.levelOrder || (o.partial && made > 0))) {
+                if (ready === 'spent' && (o.levelOrder || (o.partial && (made > 0 || o.allowEmpty)))) {
                     spent = true;
                     break;
                 }
@@ -269,6 +270,7 @@ export async function runInventoryBank(
         cap: number;
         maxAttempts?: number;
         partial?: boolean;
+        allowEmpty?: boolean;
         reserve?: number;
         inputReserves?: Readonly<Record<number, number>>;
         members?: boolean;
@@ -592,7 +594,7 @@ export async function runInventoryBank(
                         }
                     }
                     if (feasible < 1) {
-                        if (o.levelOrder || (o.partial && made > 0)) {
+                        if (o.levelOrder || (o.partial && (made > 0 || o.allowEmpty))) {
                             spent = true;
                             break;
                         }
@@ -1012,7 +1014,7 @@ export async function runInventoryBank(
 
 registerDefaultInventoryBankRunner(runInventoryBank);
 
-const PRODUCTION_CLI_KEYS = new Set(['MAX_MAKE', 'CAP', 'MAX_ATTEMPTS', 'ORDER_MODE', 'RAW_RESERVE', 'MEMBERS', 'INPUT_RESERVES', 'PRODUCT_TARGET', 'TARGET_LEVEL', 'TRAIN_SKILL']);
+const PRODUCTION_CLI_KEYS = new Set(['MAX_MAKE', 'CAP', 'MAX_ATTEMPTS', 'ORDER_MODE', 'ALLOW_EMPTY', 'RAW_RESERVE', 'MEMBERS', 'INPUT_RESERVES', 'PRODUCT_TARGET', 'TARGET_LEVEL', 'TRAIN_SKILL']);
 
 // TARGET_LEVEL ends the run only for the recipe skill: a recipe gives XP to that skill alone.
 // ORDER_MODE=level (a planner unlock) passes only at the level.
@@ -1055,6 +1057,7 @@ export function parseProductionCli(argv: readonly string[], env: Readonly<Record
         cap,
         maxAttempts,
         partial: effective.ORDER_MODE === 'best-effort',
+        allowEmpty: effective.ALLOW_EMPTY === '1',
         reserve,
         inputReserves,
         members: effective.MEMBERS === '1',
@@ -1073,6 +1076,7 @@ export async function runProductionCli(botName: string, restArgs: readonly strin
             cap: cli.cap,
             maxAttempts: cli.maxAttempts,
             partial: cli.partial,
+            allowEmpty: cli.allowEmpty,
             reserve: cli.reserve,
             inputReserves: cli.inputReserves,
             members: cli.members,

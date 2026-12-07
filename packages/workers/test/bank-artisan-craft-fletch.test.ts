@@ -1,0 +1,214 @@
+import { expect, test } from 'bun:test';
+import {
+    ENTRANA_SEAWEED_TOUR,
+    entranaGlassOptions,
+    entranaGlassProduct,
+    inventoryRecipes,
+    parseProductionCli,
+    runEntranaGlass,
+    runInventoryBank,
+    runSpinBowstrings,
+    willowLogsForBankStrings,
+} from '../src/bank-artisan';
+
+test('willowLogsForBankStrings credits banked bow strings and existing unstrung bows exactly', () => {
+    const target99 = 13_034_431;
+    // 0 XP remaining -> 0 logs needed.
+    expect(willowLogsForBankStrings(target99, target99, 348, 0)).toBe(0);
+    // Already enough banked unstrung + bow strings to cover remaining XP.
+    expect(willowLogsForBankStrings(target99 - 5_000, target99, 10, 5)).toBe(0);
+    // 348 banked strings save exactly 348 willow logs vs cutting unstrung-only (12,528 -> 12,180 from 37,224 XP).
+    const fxp40 = 37_224;
+    const uncutOnly = willowLogsForBankStrings(fxp40, target99, 0, 0);
+    const with348 = willowLogsForBankStrings(fxp40, target99, 348, 0);
+    expect(uncutOnly - with348).toBe(348);
+    // Mixed: 100 strings, 50 unstrung already banked -> 50 guaranteed string XP + 50 spare double-XP pairs + rest cut-only.
+    expect(willowLogsForBankStrings(0, 50 * 1037.5 + 50 * 2075 + 10 * 1037.5, 100, 50)).toBe(60);
+});
+
+test('entranaGlassOptions and entranaGlassProduct validate bounds and select highest unlocked glass product', () => {
+    expect(entranaGlassOptions({ MEMBERS: '1' })).toMatchObject({ maximum: 10, targetLevel: undefined, bucketCount: 10, members: true, returnPort: true });
+    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99', BUCKETS: '10' })).toMatchObject({ maximum: undefined, targetLevel: 99, bucketCount: 10 });
+    for (const bad of [{ MAX_MAKE: '0' }, { TARGET_LEVEL: '1' }, { TARGET_LEVEL: '100' }, { BUCKETS: '0' }, { BUCKETS: '15' }, { CAP: '0' }]) {
+        expect(() => entranaGlassOptions(bad)).toThrow('invalid entrana glass');
+    }
+    expect(entranaGlassProduct(1)).toMatchObject({ id: 1919, letter: 'a', totalXp: 937.5 });
+    expect(entranaGlassProduct(33)).toMatchObject({ id: 229, letter: 'b', totalXp: 1375 });
+    expect(entranaGlassProduct(46)).toMatchObject({ id: 567, letter: 'c', totalXp: 1812.5 });
+    expect(ENTRANA_SEAWEED_TOUR.length).toBe(10);
+});
+
+test('runEntranaGlass requires MEMBERS=1, exits immediately if at targetLevel, and executes full on-island cycle', async () => {
+    const emptySession: any = {
+        name: 'entrana-fixture',
+        tick: () => 0,
+        ended: new Promise(() => {}),
+        onTick: () => () => {},
+        sdk: { getState: () => ({ player: { lifeId: 1, worldX: 2822, worldZ: 3351, level: 0 }, bank: {}, shop: {}, interface: {}, groundItems: [], nearbyLocs: [] }), getInventory: () => [], getEquipment: () => [], getBankItems: () => [], getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 13_034_431 },
+    };
+    await expect(runEntranaGlass(emptySession, entranaGlassOptions({}))).rejects.toThrow('MEMBERS=1 required');
+    expect(await runEntranaGlass(emptySession, entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99' }))).toMatchObject({ ok: true, made: 0, ticks: 0 });
+
+    // Full 1-glass cycle already on Entrana with pipe + 1 empty bucket, finishing with returnPort=false.
+    let tick = 0;
+    let xp = 123_660;
+    let pos = { worldX: 2822, worldZ: 3355, level: 0, lifeId: 1, respawnCount: 0, isDead: false };
+    const counts: Record<number, number> = { 1785: 1, 1925: 1 };
+    const inv = () => Object.entries(counts).filter(([, c]) => c > 0).map(([id, count], slot) => ({ id: +id, count, slot, name: String(id) }));
+    let glassWindowOpen = false;
+    const groundItems = [{ id: 401, x: 2810, z: 3387, distance: 1 }];
+    const listeners = new Set<() => void>();
+    const step = (n = 1) => { for (let i = 0; i < n; i++) { tick++; for (const cb of [...listeners]) cb(); } };
+    const nearbyLocs = [
+        { id: 2728, x: 2822, z: 3351, distance: 1, level: 0 },
+        { id: 2645, x: 2816, z: 3341, distance: 1, level: 0 },
+        { id: 2781, x: 2833, z: 3351, distance: 1, level: 0 },
+    ];
+    const ticker = setInterval(() => step(), 5);
+    const s: any = {
+        name: 'entrana-loop',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async (a: any) => {
+            if (a?.type === 'walkTo') pos = { ...pos, worldX: a.x, worldZ: a.z };
+            step();
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player: pos,
+                bank: { isOpen: false },
+                shop: { isOpen: false },
+                interface: { isOpen: glassWindowOpen },
+                dialog: { isOpen: false, options: [] },
+                groundItems: [...groundItems],
+                nearbyLocs,
+            }),
+            getNearbyLocs: () => nearbyLocs,
+            getInventory: inv,
+            getEquipment: () => [],
+            getBankItems: () => [],
+            getSkill: (name: string) => (name === 'Hitpoints' ? { level: 50, baseLevel: 50 } : { level: 52, baseLevel: 52 }),
+            getSkillXp: () => xp,
+            getDialog: () => ({ isOpen: false, options: [] }),
+            sendCloseModal: async () => { glassWindowOpen = false; return { success: true }; },
+            sendUseItemOnLoc: async (slot: number, x: number, z: number, locId: number) => {
+                const item = inv().find(i => i.slot === slot)!;
+                if (locId === 2728 && item.id === 401) { counts[401]!--; counts[1781] = (counts[1781] ?? 0) + 1; }
+                else if (locId === 2645 && item.id === 1925) { counts[1925]!--; counts[1783] = (counts[1783] ?? 0) + 1; }
+                else if (locId === 2781 && item.id === 1783) { counts[1783]!--; counts[1781]!--; counts[1925] = (counts[1925] ?? 0) + 1; counts[1775] = (counts[1775] ?? 0) + 1; xp += 500; }
+                else throw Error(`unexpected useItemOnLoc ${item.id} on ${locId} at ${x},${z}`);
+                step();
+                return { success: true };
+            },
+            sendUseItemOnItem: async () => { glassWindowOpen = true; step(); return { success: true }; },
+            sendClickComponent: async () => {
+                glassWindowOpen = false;
+                counts[1775]!--;
+                counts[567] = (counts[567] ?? 0) + 1;
+                xp += 1312.5;
+                step(2);
+                return { success: true };
+            },
+        },
+        bot: {
+            pickupItem: async (g: any) => {
+                const idx = groundItems.indexOf(g);
+                if (idx >= 0) groundItems.splice(idx, 1);
+                counts[g.id] = (counts[g.id] ?? 0) + 1;
+                step();
+                return { success: true };
+            },
+            dropItem: async (item: { id: number }) => { counts[item.id]!--; step(); return { success: true }; },
+            walkTo: async (x: number, z: number) => { pos = { ...pos, worldX: x, worldZ: z }; step(); return { success: true }; },
+        },
+    };
+    try {
+        const res = await runEntranaGlass(s, entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '1', BUCKETS: '1', RETURN_MAINLAND: '0', CAP: '500' }));
+        expect(res).toMatchObject({ ok: true, made: 1, smelted: 1, filled: 1, cooked: 1, gatheredSeaweed: 1, xpGain: 1812.5 });
+        expect(counts[567] ?? 0).toBe(0);
+        expect(counts[1925]).toBe(1);
+    } finally {
+        clearInterval(ticker);
+    }
+});
+
+test('runInventoryBank allowEmpty=true succeeds with made=0 when bank inputs are absent', async () => {
+    const recipe = inventoryRecipes().find(r => r.name === 'cut-bow:unstrung_willow_longbow')!;
+    let tick = 0;
+    let open = false;
+    const s: any = {
+        name: 'empty-willows',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        bankObservation: () => (open ? { generation: 1, at: tick, items: [] } : null),
+        sdk: {
+            getState: () => ({ player: { lifeId: 1, worldX: 3092, worldZ: 3243, level: 0, respawnCount: 0, isDead: false }, bank: { isOpen: open, items: [] }, interface: { isOpen: false } }),
+            getInventory: () => [{ id: 946, count: 1, slot: 0, name: 'Knife' }],
+            getEquipment: () => [],
+            getBankItems: () => [],
+            getSkill: (name: string) => (name === 'Hitpoints' ? { level: 30 } : { level: 45, baseLevel: 45 }),
+            getSkillXp: () => 62_000,
+            getDialog: () => ({ isOpen: false, options: [] }),
+            isBankOpen: () => open,
+            sendCloseModal: async () => { open = false; return { success: true }; },
+        },
+        bot: {
+            openBank: async () => { open = true; tick++; return { success: true }; },
+            closeBank: async () => { open = false; tick++; return { success: true }; },
+        },
+    };
+    const res = await runInventoryBank(s, recipe, { maximum: 500, cap: 200, partial: true, allowEmpty: true, members: true });
+    expect(res).toMatchObject({ ok: true, made: 0, banked: 0 });
+    expect(parseProductionCli(['bun', 'scripts/aio-skiller.ts', 'bot', 'cut-bow:unstrung_willow_longbow', 'ORDER_MODE=best-effort', 'ALLOW_EMPTY=1'])).toMatchObject({ partial: true, allowEmpty: true });
+});
+
+test('runSpinBowstrings exits immediately with ok=true when PRODUCT_TARGET is already banked', async () => {
+    let tick = 0;
+    let open = false;
+    let bankGen = 0;
+    const bankRows = [{ id: 1777, count: 348, slot: 0, name: 'Bow string' }];
+    const listeners = new Set<() => void>();
+    const step = (n = 1) => { for (let i = 0; i < n; i++) { tick++; for (const cb of [...listeners]) cb(); } };
+    const ticker = setInterval(() => step(), 5);
+    const client = { selfSlot: 1, executeBotAction: () => ({ success: true }) };
+    const s: any = {
+        name: 'spin-target-met',
+        tick: () => tick,
+        client,
+        ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        bankObservation: () => (open ? { generation: bankGen, at: tick, items: bankRows } : null),
+        direct: async () => ({ success: true }),
+        close: async () => {},
+        sdk: {
+            config: { host: 'localhost' },
+            getState: () => ({ player: { lifeId: 1, worldX: 2727, worldZ: 3492, level: 0, respawnCount: 0, isDead: false }, bank: { isOpen: open, items: bankRows }, interface: { isOpen: open }, dialog: { isOpen: false, options: [] }, inGame: true, nearbyLocs: [{ id: 2213, name: 'Bank booth', x: 2727, z: 3493, distance: 1, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 1 }] }], nearbyNpcs: [] }),
+            getNearbyLocs: () => [{ id: 2213, name: 'Bank booth', x: 2727, z: 3493, distance: 1, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 1 }] }],
+            findNearbyLoc: () => ({ id: 2213, name: 'Bank booth', x: 2727, z: 3493, distance: 1, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 1 }] }),
+            findNearbyNpc: () => null,
+            getInventory: () => [],
+            getEquipment: () => [],
+            getBankItems: () => bankRows,
+            getSkill: () => ({ level: 20, baseLevel: 20 }),
+            getSkillXp: () => 4500,
+            getStateAge: () => 0,
+            getDialog: () => ({ isOpen: false, options: [] }),
+            waitForCondition: async (fn: (st: any) => boolean) => { step(); if (!fn(s.sdk.getState())) throw Error('cond timeout'); return s.sdk.getState(); },
+            sendInteractLoc: async () => { open = true; bankGen++; step(); return { success: true }; },
+            sendCloseModal: async () => { open = false; step(); return { success: true }; },
+        },
+        bot: {
+            openBank: async () => { open = true; bankGen++; step(); return { success: true }; },
+            closeBank: async () => { open = false; step(); return { success: true }; },
+            closeInterface: async () => { open = false; return { success: true }; },
+        },
+    };
+    try {
+        const res = await runSpinBowstrings('spin-target-met', ['1000', 'PICK_FLAX=1', 'PRODUCT_TARGET=348', 'RAW_RESERVE=0', 'DEPOSIT_CLUTTER=1'], {}, { session: s, ready: async () => true });
+        expect(res).toMatchObject({ ok: true, made: 0, spunTotal: 0 });
+    } finally {
+        clearInterval(ticker);
+    }
+});
