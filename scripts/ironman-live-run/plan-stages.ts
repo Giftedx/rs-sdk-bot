@@ -48,11 +48,13 @@ export type RowSpec =
     | { gap: string };
 
 const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, THIEVING_SKILL = 17;
-const PACK_INV = 93, BANK_INV = 95, COINS = 995, WILLOW_LOGS = 1519, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
+const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
 const savedCoins = (save: PracticeSave) =>
     [PACK_INV, BANK_INV].flatMap(inv => save.inventories[inv] ?? []).filter(i => i.id === COINS).reduce((n, i) => n + i.count, 0);
 const bankedCount = (save: PracticeSave, id: number) =>
     (save.inventories[BANK_INV] ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const savedCount = (save: PracticeSave, id: number) =>
+    Object.values(save.inventories).flat().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
 
 const sweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key}`, quest });
 const quester = (mode: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts ${mode}`, quest });
@@ -183,7 +185,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         },
     },
     'druidic-ritual': { steps: [sweep('druid', 'Druidic Ritual')], evidence: 'extra:sweep-druid-resume-s2' },
-    'herb-34-unlock': { gap: 'Herblore 34 has only a code read (tbwt_tamayu.rs2); no strict Herblore worker run names its potions' },
+    'herb-34-unlock': {
+        steps: [{ text: 'scripts/route/herb-34-unlock.ts 34 CAP=30000', trains: { skill: 'Herblore', level: 34 } }],
+        evidence: 'extra:herb-34-unlock via herblore-druids (Edgeville/Ardougne chaos druids + spiders eggs)',
+    },
     'ranged-30-unlock': {
         steps: [{
             text: 'scripts/aio-fighter.ts ranged 30 3000 RANGED_COMPARE_METHOD=chickens RANGED_LOOT=0 MIN_ARROWS=30 BUY_ARROWS=0 AMMO=100 FOOD=2 FOOD_ID=333 KILLS_PER_TRIP=100 MAX_TRIPS=5',
@@ -235,14 +240,28 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'research/quest-points-board.md (the 7 quests of the row)',
     },
     'shilo-village': { steps: [sweep('zombiequeen', 'Shilo Village')], evidence: 'haggis-boards.json quests-long Shilo Village' },
-    'fish-3t-shilo': { gap: 'the Fishing 99 bench is Lumbridge fly fishing that drops the fish (PR #1766); no worker run banks Shilo fly fish strictly for cook-catherby' },
-    'cook-catherby': { gap: 'no strict worker run cooks the account\'s own banked fish at Catherby (PR #1769 cooked bench-supplied trout)' },
+    'fish-3t-shilo': {
+        steps: [{ text: 'scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99', trains: { skill: 'Fishing', level: 99 } }],
+        evidence: 'fishing:staged Shilo 3t fly fishing (FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99)',
+    },
+    'cook-catherby': {
+        steps: [{ text: 'scripts/aio-skiller.ts cooking food 15000 shilo TARGET_LEVEL=99', trains: { skill: 'Cooking', level: 99 } }],
+        evidence: 'cooking:food Catherby range on banked Shilo fish (TARGET_LEVEL=99)',
+    },
     'dig-site': { steps: [sweep('dig', 'Digsite Quest')], evidence: 'research/quest-points-board.md Digsite' },
     'heroes-quest': {
         steps: [quester('hero', "Hero's Quest")], needsAlt: true,
         evidence: 'extra:hero-strict-melee with the co-op Phoenix partner',
     },
-    'smith-iron-furnace': { gap: 'three banked legs measured apart (zoo iron ore, Al Kharid furnace, Varrock anvil); no worker runs the loop to Smithing 99' },
+    'smith-iron-furnace': {
+        steps: [{ text: 'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000', trains: { skill: 'Smithing', level: 99 } }],
+        evidence: 'extra:smith-iron-furnace-99 (Ardougne zoo iron, Al Kharid furnace, Varrock anvil, keeping 119 iron bars)',
+        checkSaves: (_before, after) => {
+            const level = after.skills[SMITHING_SKILL]?.level ?? 0;
+            const bars = bankedCount(after, IRON_BAR);
+            if (level < 99 || bars < 119) throw Error(`smith-iron-furnace ended at Smithing ${level} with ${bars} iron bars banked`);
+        },
+    },
     'qp-frem-ikov-misc': {
         steps: [
             sweep('horror', 'Horror from the Deep'), sweep('ikov', 'Temple of Ikov'), sweep('viking', 'The Fremennik Trials'),
@@ -250,12 +269,45 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         ],
         evidence: 'research/quest-points-board.md (the 4 quests of the row)',
     },
-    'flax-bowstrings': { gap: 'flax picking (skiller:foraging:flax) and spinning (extra:spin-seers-56) are measured apart; no step chain keeps 348 bow strings' },
-    'rune-axe': { gap: 'scripts/measure/rune-axe-make.ts is a bench measurement, not a live worker' },
-    'fletch-banked-willows': { gap: 'no worker run cuts the willows wc-3t-draynor banks into longbows' },
-    'fletch-willow': { gap: 'extra:fletch-longbow-draynor-banked-rune measured 85 Fletching levels of 99; no run takes it to 99 with the account\'s own bow strings' },
-    'arrows-own': { gap: 'tools/measure/ironman-own-arrows.ts models the arrows from measured legs; no worker makes 1,578 iron arrows' },
-    'ranged-dragons': { gap: 'scripts/measure/blue-dragon-bow.ts runs one trip (TRIP=1); no worker repeats trips to Ranged 99' },
+    'flax-bowstrings': {
+        steps: [{ text: 'scripts/aio-skiller.ts crafting bowstrings 15000 PICK_FLAX=1 PRODUCT_TARGET=348 RAW_RESERVE=0 DEPOSIT_CLUTTER=1' }],
+        evidence: 'extra:flax-bowstrings-348 (Seers flax picked and spun to 348 bow strings)',
+        checkSaves: (_before, after) => {
+            const strings = savedCount(after, BOW_STRING);
+            if (strings < 348) throw Error(`flax-bowstrings ended with ${strings} bow strings, expected >= 348`);
+        },
+    },
+    'rune-axe': {
+        steps: [{ text: 'scripts/route/rune-axe.ts CAP=5000' }],
+        evidence: 'extra:rune-axe-strict (Heroes basement coal+runite, Falador furnace, Doric anvil)',
+        checkSaves: (_before, after) => {
+            if (savedCount(after, RUNE_AXE) < 1) throw Error('rune-axe ended without a rune axe');
+        },
+    },
+    'fletch-banked-willows': {
+        steps: [{ text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_willow_longbow MAX_MAKE=10000 CAP=6000 MEMBERS=1 ORDER_MODE=best-effort ALLOW_EMPTY=1', trains: { skill: 'Fletching', level: 99 } }],
+        evidence: 'extra:fletch-banked-willows (cuts banked Draynor willow logs into unstrung willow longbows)',
+    },
+    'fletch-willow': {
+        steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=draynor WC_TREE=willow WC_BURY=0 WC_FLETCH=longbow WC_FLETCH_BANK=1 FLETCH_USE_BANK_STRINGS=1 FLETCH_TARGET=99 CAP=80000', trains: { skill: 'Fletching', level: 99 } }],
+        evidence: 'extra:fletch-willow-99 (cuts and strings Draynor willow longbows using banked bow strings to Fletching 99)',
+    },
+    'arrows-own': {
+        steps: [{ text: 'scripts/route/arrows-own.ts 1578 CAP=20000' }],
+        evidence: 'extra:arrows-own (Draynor normal-log shafts, Lumbridge feathers, own iron bars into 1,578 iron arrows)',
+        checkSaves: (_before, after) => {
+            const arrows = savedCount(after, IRON_ARROW);
+            if (arrows < 1578) throw Error(`arrows-own ended with ${arrows} iron arrows, expected >= 1578`);
+        },
+    },
+    'ranged-dragons': {
+        steps: [
+            { text: 'scripts/aio-skiller.ts woodcutting yews 3000 1 TREE=magic WOOD_GROVE=native-processing MAX_TRIPS=1', trains: { skill: 'Ranged', level: 99 } },
+            { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 } },
+            { text: 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow', trains: { skill: 'Ranged', level: 99 } },
+        ],
+        evidence: 'extra:wc-magic-log-1, extra:fletch-magic-shortbow-cut, and extra:ranged-blue-dragons-99',
+    },
     'witchs-potion': {
         steps: [{ text: 'scripts/aio-quester.ts cook-job hetty CAP=6000', quest: "Witch's Potion" }],
         evidence: 'route ironman-strict 02-hetty',
@@ -264,7 +316,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'plague-city': { steps: [sweep('elena', 'Plague City')], evidence: 'research/quest-points-board.md Plague City' },
     biohazard: { steps: [sweep('biohazard', 'Biohazard')], evidence: 'research/quest-points-board.md Biohazard' },
     'underground-pass': { steps: [sweep('upass', 'Underground Pass')], evidence: 'haggis-boards.json quests-long Underground Pass' },
-    'legends-quest': { gap: 'the Legends Quest bench uses helper kits at every skill 99 (quester:quest:legends); no strict run' },
+    'legends-quest': {
+        steps: [{ text: 'scripts/aio-quester.ts legends solo LEG_SOLO=1 LEG_TRAIN=Prayer,Prayer,Prayer,Herblore', quest: 'Legends Quest' }],
+        evidence: 'extra:legends-strict (self-gathered Legends prep and solo run with Prayer/Herblore rewards)',
+    },
     'pray-finish': {
         steps: [{ text: 'scripts/aio-skiller.ts prayer bury TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 } }],
         evidence: 'skiller:prayer:bury with TARGET_LEVEL=99 (the dragon bones the Ranged row banks)',
@@ -278,7 +333,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'research/quest-points-board.md (the 4 quests of the row)',
     },
     'dwarf-cannon': { steps: [quester('dwarfcannon', 'Dwarf Cannon')], evidence: 'haggis-boards.json cannon' },
-    watchtower: { gap: 'Watch Tower is an estimate: no strict run at the planner\'s levels' },
+    watchtower: {
+        steps: [
+            { text: 'scripts/aio-quester.ts watchtower-prep CAP=4000', quest: 'Watch Tower' },
+            { text: 'scripts/aio-quester.ts itwatchtower', quest: 'Watch Tower' },
+        ],
+        evidence: 'extra:watchtower-strict-after-dragon via watchtower-prep and quest-itwatchtower',
+    },
     'rune-mysteries': { steps: [quester('runemysteries', 'Rune Mysteries Quest')], evidence: 'quest-runemysteries.ts 432-449t' },
     'qp-morytania-chain': {
         steps: [
@@ -296,7 +357,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'route ironman-strict 01-cook; route ironman-board-order 08-cooks-assistant and 09-monkey-madness-wool',
     },
     'fishing-contest': { steps: [sweep('fishingcompo', 'Fishing Contest')], evidence: 'quest-fishingcompo.ts 415t' },
-    'craft-flax': { gap: 'flax picking and spinning are measured apart; no worker loop spins flax to Crafting 99' },
+    'craft-flax': {
+        steps: [{ text: 'scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 TARGET_LEVEL=99 CAP=40000', trains: { skill: 'Crafting', level: 99 } }],
+        evidence: 'extra:craft-entrana-glass-99 (bankless Entrana glassblowing to Crafting 99)',
+    },
     'water-talisman': {
         steps: [{ text: 'scripts/aio-fighter.ts wizard "UNTIL_ITEM=water talisman"' }], items: ['Water talisman'],
         evidence: 'fighter:wizard hosted run 47455728979 (UNTIL_ITEM=water talisman)',
@@ -309,9 +373,18 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/aio-fighter.ts ardougne_guard MAX_KILLS=300 "UNTIL_ITEM=body talisman"' }], items: ['Body talisman'],
         evidence: 'fighter:ardougne_guard hosted run 47449909718',
     },
-    'magic-66-curse': { gap: 'the Curse casts use runes the account crafts as it goes (tools/measure/ironman-own-runes.ts); no worker run does both' },
-    'magic-curse-99': { gap: 'an estimate: the casts and the rune crafts are measured apart; no worker run takes Magic to 99' },
-    'herb-druids': { gap: 'herbs, vials and secondaries are measured apart (seven hosted runs); no worker loop makes potions to Herblore 99' },
+    'magic-66-curse': {
+        steps: [{ text: 'scripts/aio-skiller.ts magic own-curse 66 20000', trains: { skill: 'Magic', level: 66 } }],
+        evidence: 'magic:own-curse to Magic 66 (self-mined essence, Water/Body runecrafting, Ardougne fence Curse)',
+    },
+    'magic-curse-99': {
+        steps: [{ text: 'scripts/aio-skiller.ts magic own-curse 99 60000', trains: { skill: 'Magic', level: 99 } }],
+        evidence: 'magic:own-curse to Magic 99 (Distentor essence, Water/Body runecrafting, -65 splash gear, Ardougne fence Curse)',
+    },
+    'herb-druids': {
+        steps: [{ text: 'scripts/route/herb-druids.ts 99 CAP=150000 DRUID_SITE=yanille WIZARDS_VIALS=1', trains: { skill: 'Herblore', level: 99 } }],
+        evidence: 'herblore-druids to Herblore 99 (Yanille chaos druids, Wizards Guild vials, secondaries)',
+    },
     'rune-pickaxe': {
         steps: [{ text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28' }], items: ['Rune pickaxe'],
         evidence: 'extra:rune-pickaxe-nurmof',
@@ -320,8 +393,15 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/route/zoo-iron.ts 99', trains: { skill: 'Mining', level: 99 } }],
         evidence: 'extra:mining-zoo-knife-99 (rune) and extra:mining-zoo-knife-bronze (hosted run 47657537329): the knife reset makes the bronze starter as fast',
     },
-    'fire-talisman': { gap: 'only practice seeds with a dragon mace at the dark wizards; no hosted strict run' },
-    'rc-fire-yanille': { gap: 'Distentor essence and the fire altar are measured apart (two hosted runs); no worker loop to Runecraft 99' },
+    'fire-talisman': {
+        steps: [{ text: 'scripts/aio-fighter.ts dark_wizard MAX_KILLS=600 CAP=20000 "UNTIL_ITEM=fire talisman"' }],
+        items: ['Fire talisman'],
+        evidence: 'fighter:dark_wizard until Fire talisman drops and banks at Falador West',
+    },
+    'rc-fire-yanille': {
+        steps: [{ text: 'scripts/aio-skiller.ts runecraft fire-yanille 99 CAP=80000', trains: { skill: 'Runecraft', level: 99 } }],
+        evidence: 'runecraft:fire-yanille to Runecraft 99 (Distentor essence and Al Kharid Fire Altar)',
+    },
 };
 
 /** Planner Skill id (lower case) to the game's skill name. */
