@@ -37,7 +37,7 @@ describe('PvP BiS unlock quest supply staging & reliability', () => {
         const allIds = [...sw.bank, ...sw.shop].map((i) => i.id);
         expect(allIds).toContain(2309);
         expect(allIds).toContain(333);
-        expect(sw.bank).toContainEqual(expect.objectContaining({ id: 2064, count: 1 }));
+        expect(sw.shop).toContainEqual(expect.objectContaining({ id: 2028, count: 1 }));
         expect(sw.bank).toContainEqual(expect.objectContaining({ id: 2351, count: 1 }));
     });
 
