@@ -1,0 +1,277 @@
+// Strict worker step for planner row rune-axe:
+// Mines 8 coal + 1 runite ore in the Heroes' Guild basement, smelts 1 rune bar at the Falador furnace, smiths 1 rune axe
+// at Doric's anvil, and returns to the Falador west bank.
+// Reuses scripts/measure/rune-axe-make.ts route, adding strict bank kit staging, 3-tick knife fallback for non-rune
+// pickaxes, and early exit when a rune axe is already owned.
+// Usage: bun scripts/route/rune-axe.ts <account>
+import { ensureBankOpen } from '../../packages/core/src/bank-trip';
+import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
+import { depositPack } from '../../packages/core/src/deposit';
+import type { Session } from '../../packages/core/src/inprocess';
+import { ledgerPhaseOf, setLedgerPhase } from '../../packages/core/src/ledger';
+import { componentId } from '../../packages/core/src/logout';
+import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { goTo } from '../../packages/core/src/walk';
+import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
+import { HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
+import { KNIFE, NORMAL_LOGS, hasKnifeAndLogs, knifeCut } from '../../packages/workers/src/gather/knife-reset';
+import { HEROES_RUNITE_ROCKS, mineRock, runMiningSession, selectAvailableRuniteRock } from '../../packages/workers/src/gather/mining';
+import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
+import { PICKAXES } from './smith-unlock';
+
+export const RUNITE_ORE = 451;
+export const COAL = 453;
+export const RUNE_BAR = 2363;
+export const RUNE_AXE = 1359;
+export const RUNE_PICKAXE = 1275;
+export const COAL_STAND = { x: 2936, z: 9894, level: 0 };
+export const RUNITE_STAND = { x: 2937, z: 9883, level: 0 };
+export const FURNACE = { x: 2975, z: 3368, id: 2781 };
+export const FURNACE_STAND = { x: 2974, z: 3369, level: 0 };
+export const DORIC_ANVIL = { x: 2950, z: 3451, id: 2782 };
+export const ANVIL_STAND = { x: 2951, z: 3451, level: 0 };
+export const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 };
+// 8 coal + 1 runite ore + optional kit items already held.
+export const RUNE_AXE_ORES_SLOTS = 9;
+
+export function runeAxeKitMissing(
+    heldOrWorn: (id: number) => boolean,
+    invCount: number,
+): { needPick: boolean; needHammer: boolean; needBank: boolean } {
+    const needPick = !PICKAXES.some(id => heldOrWorn(id));
+    const needHammer = !heldOrWorn(HAMMER);
+    const freeSlots = 28 - invCount;
+    return {
+        needPick,
+        needHammer,
+        needBank: needPick || needHammer || freeSlots < RUNE_AXE_ORES_SLOTS,
+    };
+}
+
+export async function makeRuneAxe(
+    s: Session,
+    opts: { cap?: number; stop?: () => boolean; bankFinal?: boolean } = {},
+) {
+    const cap = opts.cap ?? Number(process.env.CAP ?? 3000);
+    if (!Number.isSafeInteger(cap) || cap < 1) throw Error('invalid rune-axe CAP');
+    const start = s.tick();
+    const inv = () => s.sdk.getInventory() ?? [];
+    const eq = () => s.sdk.getEquipment?.() ?? [];
+    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const owns = (id: number) => held(id) > 0 || eq().some(e => e.id === id);
+    const pos = () => s.sdk.getState()!.player!;
+    const locs = () => s.sdk.getState()?.nearbyLocs ?? [];
+    const left = () => cap - (s.tick() - start);
+    const halt = () => !!opts.stop?.() || left() <= 0;
+
+    if (owns(RUNE_AXE)) {
+        return { ok: true, ticks: 0, axe: held(RUNE_AXE) || 1, alreadyOwned: true, legs: {} as Record<string, number> };
+    }
+
+    const legs: Record<string, number> = {};
+    let mark = s.tick();
+    const leg = (name: string) => {
+        legs[name] = s.tick() - mark;
+        mark = s.tick();
+        console.log(`LEG ${name} ${legs[name]} at=${pos().worldX},${pos().worldZ},${pos().level}`);
+    };
+    const closeUi = async () => {
+        const st = s.sdk.getState();
+        if ((st?.dialog?.isOpen || st?.interface?.isOpen || (st as any)?.modalOpen) && typeof s.direct === 'function') {
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+            await waitUntil(s, () => !s.sdk.getState()?.dialog?.isOpen && !s.sdk.getState()?.interface?.isOpen, { timeoutTicks: 3 });
+        }
+    };
+    const go = async (to: { x: number; z: number; level: number }, label: string) => {
+        const p = pos();
+        if (p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= 2) return;
+        const prevPhase = ledgerPhaseOf(s);
+        setLedgerPhase(s, 'route-plan');
+        try {
+            const r = await goTo(s, await getWorld(), to, accountOf(s));
+            const after = pos();
+            if (!r.ok && !(after.level === to.level && Math.max(Math.abs(after.worldX - to.x), Math.abs(after.worldZ - to.z)) <= 2)) {
+                throw Error(`${label}: ${r.detail ?? r.reason}`);
+            }
+        } finally {
+            setLedgerPhase(s, prevPhase);
+        }
+    };
+
+    const kitState = runeAxeKitMissing(owns, inv().length);
+    if (kitState.needBank) {
+        await go(FALADOR_WEST_BANK, 'walk to Falador west bank');
+        const opened = await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop: halt });
+        if (!opened.ok) throw Error(`Falador west bank did not open: ${opened.message ?? 'unknown'}`);
+        const bankRows = () => s.sdk.getState()?.bank?.items ?? [];
+        if (bankRows().some(i => i.id === RUNE_AXE && i.count > 0)) {
+            await s.bot.closeBank().catch(() => undefined);
+            return { ok: true, ticks: s.tick() - start, axe: 1, alreadyOwned: true, legs };
+        }
+        await depositPack(s, i => PICKAXES.includes(i.id) || i.id === HAMMER || i.id === KNIFE || i.id === NORMAL_LOGS);
+        if (held(NORMAL_LOGS) > 1) {
+            const extraLog = inv().find(i => i.id === NORMAL_LOGS);
+            if (extraLog) await s.bot.depositItem(extraLog, held(NORMAL_LOGS) - 1);
+        }
+        if (!PICKAXES.some(owns)) {
+            const pickRow = PICKAXES.map(id => bankRows().find(i => i.id === id)).find(Boolean);
+            if (!pickRow) throw Error('rune-axe: no pickaxe in pack, worn, or bank');
+            if (!(await s.bot.withdrawItem(pickRow, 1)).success) throw Error('rune-axe: pickaxe withdraw refused');
+            await waitUntil(s, () => owns(pickRow.id), { timeoutTicks: 5 });
+        }
+        if (!owns(HAMMER)) {
+            const hammerRow = bankRows().find(i => i.id === HAMMER);
+            if (!hammerRow) throw Error('rune-axe: no hammer in pack or bank');
+            if (!(await s.bot.withdrawItem(hammerRow, 1)).success) throw Error('rune-axe: hammer withdraw refused');
+            await waitUntil(s, () => owns(HAMMER), { timeoutTicks: 5 });
+        }
+        if (!owns(RUNE_PICKAXE)) {
+            if (held(KNIFE) === 0) {
+                const knifeRow = bankRows().find(i => i.id === KNIFE);
+                if (knifeRow) {
+                    await s.bot.withdrawItem(knifeRow, 1);
+                    await waitUntil(s, () => held(KNIFE) > 0, { timeoutTicks: 5 });
+                }
+            }
+            if (held(KNIFE) > 0 && held(NORMAL_LOGS) === 0) {
+                const logRow = bankRows().find(i => i.id === NORMAL_LOGS);
+                if (logRow) {
+                    await s.bot.withdrawItem(logRow, 1);
+                    await waitUntil(s, () => held(NORMAL_LOGS) > 0, { timeoutTicks: 5 });
+                }
+            }
+        }
+        await s.bot.closeBank().catch(() => undefined);
+        leg('bankKit');
+    }
+
+    const mine = async (profile: string, ore: number, want: number) => {
+        const useKnife = !owns(RUNE_PICKAXE) && hasKnifeAndLogs(inv());
+        const r = await runMiningSession(s, normalizeGatherConfig({
+            skill: 'mining',
+            method: 'at-site',
+            args: [profile, String(want), String(Math.max(1, left()))],
+            env: { MINING_ROTATE: '1', MINING_DROP: '0', MINING_KNIFE: useKnife ? '1' : '0', IDLE_TICKS: '600' },
+        }), halt);
+        console.log(`MINE ${profile} ${r.detail}`);
+        if (!r.ok || held(ore) < want) throw Error(`${profile}: ${held(ore)} of ${want}: ${r.detail}`);
+    };
+    const useOn = async (item: number, loc: { x: number; z: number; id: number }, product: number, label: string) => {
+        await closeUi();
+        const slot = inv().find(i => i.id === item)?.slot;
+        const target = locs().find(l => l.x === loc.x && l.z === loc.z && l.id === loc.id);
+        if (slot === undefined || !target) throw Error(`${label}: item ${slot !== undefined} loc ${!!target}`);
+        await s.sdk.sendUseItemOnLoc(slot, target.x, target.z, target.id);
+        if (product < 0) return;
+        if (!(await waitUntil(s, () => halt() || held(product) > 0, { timeoutTicks: 20 })) || held(product) < 1) {
+            throw Error(`${label}: no product`);
+        }
+    };
+    const mineRuniteWithKnife = async (rock: NonNullable<ReturnType<typeof selectAvailableRuniteRock>>) => {
+        const opt = rock.optionsWithIndex.find(o => /^mine$/i.test(o.text))?.opIndex ?? 1;
+        const make1 = componentId('skill_multi3:make1_a');
+        const cursor0 = Math.max(-1, ...(s.sdk.getState()?.gameMessages ?? []).map(m => m.observationId ?? m.tick));
+        const refusal = () =>
+            s.sdk.getState()?.gameMessages.find(
+                m => (m.observationId ?? m.tick) > cursor0 && /can't reach|cannot reach|need a mining|no ore currently/i.test(m.text),
+            )?.text;
+        const rockUp = () => locs().some(l => l.x === rock.x && l.z === rock.z && l.id === rock.id && l.optionsWithIndex.some(o => /^mine$/i.test(o.text)));
+        const t0 = s.tick();
+        while (held(RUNITE_ORE) < 1 && !halt() && rockUp() && !refusal()) {
+            const cut = knifeCut(inv(), make1);
+            if (!cut || typeof s.direct !== 'function') break;
+            const actions: { type: string; [k: string]: unknown }[] = [];
+            if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                actions.push({ type: 'closeModal', reason: 'SDK' });
+            }
+            for (const c of cut) actions.push({ ...c, reason: 'SDK' });
+            actions.push({ type: 'interactLoc', x: rock.x, z: rock.z, locId: rock.id, optionIndex: opt, reason: 'SDK' });
+            const replies = await Promise.all(actions.map(a => s.direct!(a as any)));
+            const last = replies.at(-1) as { success?: boolean; message?: string } | undefined;
+            if (last && last.success === false) {
+                return { reason: String(last.message ?? 'rejected'), ticks: s.tick() - t0 };
+            }
+            const sentTick = s.tick();
+            await waitUntil(s, () => halt() || held(RUNITE_ORE) >= 1 || !rockUp() || !!refusal() || (s.tick() > sentTick && !!(s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen)), { timeoutTicks: 3 });
+        }
+        return {
+            reason: held(RUNITE_ORE) >= 1 ? 'mined' : refusal() ?? (!rockUp() ? 'rock-gone' : 'timeout'),
+            ticks: s.tick() - t0,
+        };
+    };
+
+    await go(COAL_STAND, 'walk to the guild coal');
+    leg('walkToCoal');
+    await mine('coal_rock_table', COAL, 8);
+    leg('mineCoal');
+    await go(RUNITE_STAND, 'walk to the guild runite');
+    let unreachable: { x: number; z: number } | undefined;
+    console.log(`RUNITE_AT ${pos().worldX},${pos().worldZ},${pos().level}`);
+    while (held(RUNITE_ORE) < 1 && !halt()) {
+        const rock = selectAvailableRuniteRock(locs(), HEROES_RUNITE_ROCKS, [], new Set(), unreachable);
+        if (!rock) {
+            await waitTicks(s, 1);
+            continue;
+        }
+        const useKnifeRunite = !owns(RUNE_PICKAXE) && hasKnifeAndLogs(inv());
+        const m = useKnifeRunite
+            ? await mineRuniteWithKnife(rock)
+            : await mineRock(s, rock, halt, Math.max(1, left()), /^runite ore$/i);
+        console.log(`RUNITE ${rock.x},${rock.z} ${m.reason} ticks=${m.ticks}`);
+        if (/reach/i.test(m.reason)) {
+            if (unreachable) throw Error(`runite: ${m.reason}`);
+            unreachable = { x: rock.x, z: rock.z };
+            continue;
+        }
+        if (m.reason !== 'mined' && m.reason !== 'rock-gone' && m.reason !== 'timeout') throw Error(`runite: ${m.reason}`);
+    }
+    if (held(RUNITE_ORE) < 1) throw Error('runite: no ore');
+    leg('mineRunite');
+    await go(FURNACE_STAND, 'walk to the Falador furnace');
+    leg('walkToFurnace');
+    await useOn(RUNITE_ORE, FURNACE, RUNE_BAR, 'smelt');
+    leg('smelt');
+    await go(ANVIL_STAND, "walk to Doric's anvil");
+    leg('walkToAnvil');
+    await useOn(RUNE_BAR, DORIC_ANVIL, -1, 'anvil');
+    if (!(await waitUntil(s, () => halt() || !!s.sdk.getState()?.interface?.isOpen, { timeoutTicks: 20 })) || !s.sdk.getState()?.interface?.isOpen) {
+        throw Error('anvil interface unopened');
+    }
+    const r = smithRecipe(RUNE_AXE);
+    const click = smithBatchClickOption(1, 1, true);
+    await s.sdk.sendClickComponentWithOption(r.component, click.option, r.slot);
+    if (!(await waitUntil(s, () => halt() || held(RUNE_AXE) > 0, { timeoutTicks: 20 })) || held(RUNE_AXE) < 1) {
+        throw Error('axe unobserved');
+    }
+    leg('smith');
+    await go(FALADOR_WEST_BANK, 'walk to the Falador west bank');
+    if (opts.bankFinal) {
+        const opened = await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop: halt });
+        if (opened.ok) {
+            await depositPack(s, i => i.id === RUNE_AXE);
+            await s.bot.closeBank().catch(() => undefined);
+        }
+    }
+    leg('walkToBank');
+    return { ticks: s.tick() - start, axe: held(RUNE_AXE), ok: true, alreadyOwned: false, legs };
+}
+
+if (import.meta.main) {
+    const [account] = process.argv.slice(2);
+    if (!account) {
+        console.log('RESULT fail usage: bun scripts/route/rune-axe.ts <account>');
+        process.exit(2);
+    }
+    let stopped = '';
+    const s = await openBot(account, { onStop: async (_session, detail) => { stopped = String(detail); } });
+    try {
+        const receipt = await makeRuneAxe(s, { stop: () => !!stopped, bankFinal: true });
+        const ok = await settle([s], receipt.ok, `rune-axe ${JSON.stringify(receipt)}`);
+        console.log(`RESULT ${ok ? 'ok' : 'fail'} rune-axe ${JSON.stringify(receipt)}`);
+        if (!ok) process.exitCode = 1;
+    } catch (err) {
+        await settle([s], false, String(err));
+        console.error(`RESULT fail rune-axe ${String(err)}${stopped ? ` stopped=${stopped}` : ''}`);
+        process.exitCode = 1;
+    }
+}
