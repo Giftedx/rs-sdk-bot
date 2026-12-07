@@ -394,7 +394,7 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
         for (const [cutId] of LEGENDS_GEM_PAIRS) addIfAvail(out, bank, cutId, 1);
         addPrayerPot(out, bank, 2);
-        addFood(out, bank, 4);
+        addFood(out, bank, 6);
         return out;
     }
     if (seg === 'C') {

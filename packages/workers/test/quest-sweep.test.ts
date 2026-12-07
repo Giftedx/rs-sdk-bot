@@ -1838,6 +1838,14 @@ test('Prince Ali: soft clay is clay on water, clay is mined with a pickaxe, ashe
  expect(gatherPlan([{id:434,count:1}],draynor,()=>[],()=>50).still).toEqual([{id:434,count:1}]);
 });
 
+test('Family Crest substitutes regular 3-dose antipoison when 4-dose bottles are unbanked',async()=>{
+ const {crestAntipoisonNeeds}=await import('../src/quest/sweep');
+ const base=needs(presetFor('crest'),false,'crest');
+ expect(plan(crestAntipoisonNeeds(base,[],[]),[],[]).missing).toContainEqual({id:175,count:2});
+ expect(plan(crestAntipoisonNeeds(base,[],[{id:2446,count:2}]),[],[{id:2446,count:2}]).withdraw).toContainEqual({id:2446,count:2});
+ expect(plan(crestAntipoisonNeeds(base,[],[{id:175,count:1}]),[],[{id:175,count:1}]).missing).toContainEqual({id:175,count:1});
+});
+
 test('Scorpion stages an owned antipoison or one shop bottle and confirms each poison cure before the next sting',async()=>{
  const {scorpionAntipoisonNeeds,shopPlan}=await import('../src/quest/sweep');
  const {watchScorpionPoison}=await import('../../../scripts/generated/quest-scorpion');

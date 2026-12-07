@@ -129,7 +129,7 @@ try {
         for (let k = 0; k < 10; k++) {
             const fid = LEGENDS_FOOD_PRIORITY.find(id => q.has(id));
             if (q.hp() < hpMax() * hpFrac && fid !== undefined) await held1(fid);
-            else if (process.env.PRAYER_GUARD === '0' && prayer() < prMax() * prFrac && pots()) await drinkPrayer();
+            else if (prayer() < prMax() * prFrac && pots()) await drinkPrayer();
             else return;
             await q.waitTicks(3);
         }
@@ -177,7 +177,11 @@ try {
     const useItems = (label: string, a: number, b: number, ok: () => boolean, ticks = 20) => must(label, drive(label, [], ok, ticks, () => q.useOnItem(a, b), 4));
 
     // ---- Survival ----
-    const attackers = () => npcsOf(ANIMALS).filter(n => n.distance <= 1 && !ignored.has(n.index) && (n.targetIndex !== -1 || tick() - lastHit < 6));
+    const selfTarget = () => {
+        const slot = (q.s as any).client?.selfSlot;
+        return Number.isSafeInteger(slot) ? 32768 + (slot as number) : -1;
+    };
+    const attackers = () => npcsOf(ANIMALS).filter(n => !ignored.has(n.index) && ((n.targetIndex === selfTarget() && n.distance <= 3) || (n.distance <= 1 && (n.targetIndex !== -1 || tick() - lastHit < 6))));
     const ignored = new Set<number>();
     const fightOff = async (label: string) => {
         let last = -100, xp0 = q.xp('Hitpoints'), progress = tick();
@@ -198,10 +202,8 @@ try {
             await q.guard(label);
             const d: any = q.s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) { await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
-            if (process.env.PRAYER_GUARD === '0') {
-                if (prayer() < 20 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
-                if (!pfmOn() && prayer() > 0) await pfm(true);
-            }
+            if (prayer() < 20 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
+            if (process.env.PRAYER_GUARD === '0' && !pfmOn() && prayer() > 0) await pfm(true);
             if (o.boost && tick() - sip >= 3) {
                 const boost = (k: string, pots2: number[]) => { const s: any = q.s.sdk.getSkill(k); return s && s.level - s.baseLevel < 8 ? pots2.find(id => q.has(id)) : undefined; };
                 const b = boost('Attack', SUPER_ATT) ?? boost('Strength', SUPER_STR);
@@ -211,7 +213,8 @@ try {
             let n = all.find(k => k.index === target);
             if (!n) { n = all[0]; if (n) { target = n.index; last = -100; } }
             if (!n) { if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
-            if (tick() - last >= (n.distance > 1 ? 4 : 10)) { last = tick(); await attack(n); }
+            const alreadyEngaged = Boolean((q.st() as any)?.player?.combat?.inCombat) && n.distance <= 1;
+            if (tick() - last >= (n.distance > 1 ? 4 : alreadyEngaged ? 25 : 10)) { last = tick(); await attack(n); }
             await q.waitTicks(1);
         }
         await pfm(false);
@@ -500,20 +503,25 @@ try {
     };
     const trialsBack = async () => {
         // A death wing hit closes every gate page, and each leaf answers only from its own tile.
+        const me = () => {
+            const slot = (q.s as any).client?.selfSlot;
+            return Number.isSafeInteger(slot) ? 32768 + (slot as number) : -1;
+        };
         const wings = () => npcsOf([NPC.deathwing]).filter(w => w.distance <= 5 && w.z < 9314);
+        const gateWings = () => wings().filter(w => w.targetIndex === me() || w.distance <= 2);
         for (let k = 0; k < 14 && z() < 9314; k++) {
             await q.guard('str gate back');
-            // Every wing hit, even a 0, closes the page chain (7 pages), so a wing that hits the bot dies first.
+            // Every wing hit, even a 0, closes the page chain (7 pages), so any engaging/adjacent wing dies first.
             let wing = -1;
-            for (let t = 0; t < 120 && wings().length && tick() - lastHit < 10; t++) {
+            for (let t = 0; t < 120 && (gateWings().length > 0 || (wings().length > 0 && tick() - lastHit < 10)); t++) {
                 await q.guard('death wing');
-                const w = wings().find(k2 => k2.index === wing) ?? wings()[0]!;
+                const w = (gateWings().find(k2 => k2.index === wing) ?? gateWings()[0] ?? wings().find(k2 => k2.index === wing) ?? wings()[0])!;
                 if (w.index !== wing || t % 4 === 0) { wing = w.index; await attack(w); }
                 await q.waitTicks(1);
             }
             const [leaf, tile] = k % 2 ? [LOC.strGate, { x: 2809, z: 9313 }] : [LOC.strGateL, { x: 2810, z: 9313 }];
             if (q.cheb(tile.x, tile.z) > 0) await q.dash('str gate tile', tile.x, tile.z, 1, 15);
-            await drive('str gate back', [/^Yes, I'm very strong, I'll force them open\.$/], () => (z() >= 9314 && !open()) || (tick() - lastHit < 2 && wings().length > 0), 40, () => opL(leaf, 1), 8);
+            await drive('str gate back', [/^Yes, I'm very strong, I'll force them open\.$/], () => (z() >= 9314 && !open()) || (gateWings().length > 0 && !open()), 40, () => opL(leaf, 1), 8);
         }
         if (z() < 9314) await q.fail('str gate back');
         for (const [b, zz] of [[LOC.boulder3, 9321], [LOC.boulder2, 9325], [LOC.boulder1, 9329]] as Array<[L, number]>) await opUntil('boulder back', b, 1, () => z() >= zz, [/^Yes, I'll try to climb out\.$/], 60, 6);
@@ -584,7 +592,7 @@ try {
             // The SDK has no spell-on-loc action: OPLOCT is x, z, loc id, spell component (Client.ts TGT_LOC).
             const c: any = (q.s as any).client, g = LOC.magicGate;
             c.writeOpcode(ClientProt.OPLOCT); c.out.p2(g.x); c.out.p2(g.z); c.out.p2(g.id); c.out.p2(componentId('magic:water_orb')); c.flush?.();
-        }, 6));
+        }, 12));
         q.milestone('magic gate');
         await walk('winch', { x: 2760, z: 9328 }, 2);
         await useUntil('rope', ITEM.rope, LOC.winch, () => !q.has(ITEM.rope), [], 20, 4);
@@ -728,6 +736,10 @@ try {
             await shut();
         }
         if (!planted) await q.fail('not planted');
+        if (!q.has(ITEM.axe) && worn(ITEM.axe)) {
+            if (!free()) await dropIds([ITEM.seedsGerm]);
+            await must('unequip axe', drive('unequip axe', [], () => q.has(ITEM.axe), 20, () => q.s.sdk.sendUseEquipmentItem(3, 1), 3));
+        }
         for (const [id, item, a, b] of [[2946, ITEM.bowlPure, /water the Yommi tree/i, /tall enough now/i], [2948, ITEM.axe, /prepare to chop/i, /chop the Yommi tree down/i], [2950, ITEM.axe, /professionally wield/i, /trim the branches/i], [2952, ITEM.axe, /professionally wield/i, /carve a wonderful totem pole/i]] as Array<[number, number, RegExp, RegExp]>) {
             const m4 = mark();
             await drive(`tree ${id}`, [], () => seen(a, m4), 40, () => { const l = q.findLoc((k: any) => k.id === id); return l ? q.useOnLoc(item, l) : undefined; }, 8);
@@ -738,7 +750,13 @@ try {
         if (!free()) await dropIds([ITEM.seedsGerm]);
         await must('totem', drive('totem', [], () => q.has(ITEM.totem), 40, () => { const l = q.findLoc((k: any) => k.id === 2954); return l ? q.opLoc(l, 1) : undefined; }, 5));
         q.milestone('totem');
-        if (SOLO && LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 6) {
+        if (![1305, 1434, 1377, 3204, 1333, 1303, 1289, 1329, 1359].some(id => worn(id)) && q.has(ITEM.axe)) {
+            await must('equip axe', drive('equip axe', [], () => worn(ITEM.axe), 12, () => {
+                const it = q.inv().find((e: any) => e.id === ITEM.axe);
+                return it ? q.s.bot.equipItem(it) : undefined;
+            }, 3));
+        }
+        if (SOLO && (LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 10 || (prayer() < 35 && !pots()))) {
             await beltNorth('out final');
             await (await loadPrep()).soloRestockE(q as any);
             await beltSouth('in final');

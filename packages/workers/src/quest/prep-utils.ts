@@ -43,15 +43,33 @@ export function bankCounts(s: Session): Record<number, number> {
 
 export async function openBankChecked(q: QuestPrepHandle, label: string, targetBank?: BankTargetPoint): Promise<Record<number, number>> {
     await q.guard(`open bank: ${label}`);
-    if (targetBank && (q.lvl() !== (targetBank.level ?? 0) || q.cheb(targetBank.x, targetBank.z) > 6)) {
-        if (q.cheb(targetBank.x, targetBank.z) > 40 || q.lvl() !== (targetBank.level ?? 0)) {
-            await q.travel(`travel ${label}`, { x: targetBank.x, z: targetBank.z, level: targetBank.level ?? 0, tol: 3 });
+    let resolvedTarget = targetBank;
+    if (!resolvedTarget) {
+        const hasNearbyBank =
+            (q.st()?.nearbyLocs ?? []).some((l: any) => /bank/i.test(l.name ?? '') && (l.distance ?? 99) <= 10) ||
+            (q.st()?.nearbyNpcs ?? []).some((n: any) => /banker/i.test(n.name ?? '') && (n.distance ?? 99) <= 10);
+        if (!hasNearbyBank) {
+            const p = q.pos();
+            if (p) {
+                const { knownBankRecords } = await import('../../../core/src/trip');
+                const banks = knownBankRecords().filter((b) => !/duel-arena|chest|mage-bank/i.test(b.site ?? ''));
+                const sameLevel = banks.filter((b) => b.level === p.level);
+                const pool = sameLevel.length ? sameLevel : banks;
+                resolvedTarget = [...pool].sort(
+                    (a, b) => Math.max(Math.abs(a.x - p.worldX), Math.abs(a.z - p.worldZ)) - Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)),
+                )[0];
+            }
+        }
+    }
+    if (resolvedTarget && (q.lvl() !== (resolvedTarget.level ?? 0) || q.cheb(resolvedTarget.x, resolvedTarget.z) > 6)) {
+        if (q.cheb(resolvedTarget.x, resolvedTarget.z) > 40 || q.lvl() !== (resolvedTarget.level ?? 0)) {
+            await q.travel(`travel ${label}`, { x: resolvedTarget.x, z: resolvedTarget.z, level: resolvedTarget.level ?? 0, tol: 3 });
         } else {
-            await q.walk(`walk ${label}`, [{ x: targetBank.x, z: targetBank.z, tol: 3 }]);
+            await q.walk(`walk ${label}`, [{ x: resolvedTarget.x, z: resolvedTarget.z, tol: 3 }]);
         }
     }
     const res = await ensureBankOpen(q.s, {
-        targetBank: targetBank ?? null,
+        targetBank: resolvedTarget ?? null,
         boundsRadius: 10,
         waitUntilFn: (pred, ticks) => q.waitUntil(pred, ticks),
         timeoutTicks: 16,
@@ -141,7 +159,7 @@ export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, spe
             await q.waitTicks(1);
         }
     }
-    if (!q.st()?.shop?.isOpen) return;
+    if (!q.st()?.shop?.isOpen) await q.fail(`failed opening shop matching ${npcPattern}`);
     try {
         for (const spec of pending) {
             const need = spec.wantTotal - q.cnt(spec.id);

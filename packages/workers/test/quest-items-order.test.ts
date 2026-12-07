@@ -214,6 +214,27 @@ test('funded HP10 western entry takes the two bounded fares before its first ban
  }finally{account.mockRestore();plan.mockRestore();route.mockRestore();path.mockRestore();}
 });
 
+test('Hetty allows zero-coin ground shortcut legs on level 0 without recording a travel debit',async()=>{
+ const state:any={inventory:[{id:995,count:4}],player:{level:0,worldX:2945,worldZ:3368,hp:50}};
+ const s:any={client:{ingame:true,ifType:()=>({colour:0xf80000})},sdk:{getState:()=>state},tick:()=>0,
+  onTick:()=>()=>{},ended:new Promise(()=>{}),bot:{openBank:async()=>({success:false})}};
+ const account=spyOn(sessionOwner,'accountOf').mockReturnValue({skills:{hitpoints:50,agility:56},coins:0,varps:{},items:[],worn:[],unlocks:[],questStages:{}} as any);
+ const legs:any[]=[
+  {kind:'walk',to:{x:3042,z:3305,level:0}},
+  {kind:'travel',to:{x:3045,z:3305,level:0},travel:{id:'loc:fullstyle@3043,3305,0>3045,3305',coins:0,kind:'shortcut',needs:[],runes:[],run:{how:'loc',loc:'fullstyle',op:1,option:null,id:993,at:{x:3043,z:3305,level:0}},cost:6}},
+  {kind:'walk',to:{x:3092,z:3243,level:0}},
+ ];
+ const plan=spyOn(routePlan,'planTripOffThread').mockImplementation(async()=>({cost:217,legs}) as any);
+ const route=spyOn(walking,'walkRoute').mockImplementation(async(_s,ls)=>{
+  const l:any=ls[0];state.player={...state.player,worldX:l.to.x,worldZ:l.to.z};return {ok:true,ticks:1} as any;
+ });
+ try{
+  await expect(gatherQuestItems(s,'hetty',null,6000)).rejects.toThrow('bank refused');
+  expect(route).toHaveBeenCalledTimes(3);
+  expect(state.inventory).toEqual([{id:995,count:4}]);
+ }finally{account.mockRestore();plan.mockRestore();route.mockRestore();}
+});
+
 test('failed gather stays failed even when cleanup and the saved pack would pass',async()=>{
  const s:any={client:{},sdk:{getState:()=>({inventory:[],player:{level:0}})},tick:()=>0,
   onTick:()=>()=>{},ended:Promise.resolve({reason:'logged-out'})};

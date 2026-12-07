@@ -334,7 +334,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/aio-quester.ts cook-job hetty CAP=6000', quest: "Witch's Potion" }],
         evidence: 'route ironman-strict 02-hetty',
     },
-    'family-crest': { steps: [sweep('crest', 'Family Crest')], evidence: 'haggis-boards.json crest' },
+    'family-crest': {
+        steps: [
+            { text: 'scripts/route/crest-prep.ts', quest: 'Family Crest' },
+            sweep('crest', 'Family Crest'),
+        ],
+        evidence: 'haggis-boards.json crest via crest-prep.ts and quest-crest.ts',
+    },
     'plague-city': { steps: [sweep('elena', 'Plague City')], evidence: 'research/quest-points-board.md Plague City' },
     biohazard: { steps: [sweep('biohazard', 'Biohazard')], evidence: 'research/quest-points-board.md Biohazard' },
     'underground-pass': { steps: [sweep('upass', 'Underground Pass')], evidence: 'haggis-boards.json quests-long Underground Pass' },

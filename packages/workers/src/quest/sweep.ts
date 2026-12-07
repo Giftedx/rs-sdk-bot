@@ -112,6 +112,7 @@ import {
     keepsFightMeal,
     withExitRunes,
     QUEST_EXIT_RUNES,
+    crestAntipoisonNeeds,
     scorpionAntipoisonNeeds,
     scorpionBarcrawlNeeds,
     scorpionEntryRefusal,
@@ -687,6 +688,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             for (const [id, n] of exit.food) food.set(id, n);
         }
         if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, st()?.inventory ?? [], []);
+        if (quest === 'crest') base = crestAntipoisonNeeds(base, st()?.inventory ?? [], []);
         let wornKit = wornKitPlan(quest, base, st()?.inventory ?? [], [], s.sdk.getEquipment(), fireKit([]));
         let need = wornKit.need;
         const maxHp = () => st()?.skills?.find((k: any) => k.name === 'Hitpoints')?.baseLevel ?? 10;
@@ -1023,6 +1025,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (unlit) return fail(unlit);
             }
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
+            if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
             if (quest === 'biohazard' && countItems(pack(), 563) + countItems(rows(), 563) < 2) {
                 base.delete(563);
                 base.delete(555);
@@ -1049,6 +1052,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                         base.delete(563);
                         base.delete(554);
                     }
+                }
+            }
+            if (quest === 'crest' && baseLevel('Magic') < 66) {
+                const laws = countItems(pack(), 563) + countItems(rows(), 563);
+                if (laws < 6) {
+                    if (laws > 0) base.set(563, laws);
+                    else base.delete(563);
                 }
             }
             // The bank can be outside the gate when the account started inside it.

@@ -1626,3 +1626,36 @@ test('Koschei transform forms (1291, 1292) keep Protect from Melee active even w
     expect(on(w)).toEqual([PROTECT.melee]);
     guard.stop();
 });
+
+test('dropped non-flick activation repairs with a single toggle instead of double-toggling off', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    const origExec = client.executeBotAction;
+    let dropNextToggle = true;
+    client.executeBotAction = (a: any) => {
+        if (dropNextToggle && a?.type === 'togglePrayer') { dropNextToggle = false; return { success: false }; }
+        return origExec.call(client, a);
+    };
+    const guard = startPrayerGuard(s, { every: 2, protect: protectByStyle(new Map([[62, ['melee']]])) });
+    w.npcs = [{ id: 62, index: 1, name: 'Jungle spider', distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    advance(2);
+    // The initial activation was dropped; 2 ticks later at every=2, guard repairs with 1 toggle (leaving prayer ON), not 2 toggles.
+    advance(2);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    expect(guard.stats().repairs).toBeGreaterThanOrEqual(1);
+    guard.stop();
+});
+
+test('Dagannoth mother melee counter-switch while Protect from Missiles was just active is not protectableTaken', () => {
+    const lines: string[] = [];
+    const chooser = protectByStyle(new Map([[1355, ['melee', 'ranged']]]));
+    const { w, s, advance } = world({ level: 45, points: 45, prayers: [PROTECT.missiles] });
+    const guard = startPrayerGuard(s, { protect: chooser, log: line => lines.push(line) });
+    w.npcs = [{ id: 1355, index: 1, name: 'Dagannoth mother', size: 3, distance: 4, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    advance(1);
+    w.npcs = [{ id: 1355, index: 1, name: 'Dagannoth mother', size: 3, distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    w.events = [{ tick: s.tick(), type: 'damage_taken', targetType: 'player', damage: 7 }];
+    advance(1);
+    guard.stop();
+    const parsed = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
+    expect(parsed.protectableTaken).toBe(0);
+});

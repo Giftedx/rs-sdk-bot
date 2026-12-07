@@ -319,6 +319,7 @@ export const PRAYER_USED: Record<string, number> = { tree: 64, grandtree: 47, ar
 export const PRAYER_MARGIN = 15;
 export const PRAYER_POTIONS = [2434, 139, 141, 143];
 export const ANTIPOISONS = [2448, 181, 183, 185, 175, 177, 179];
+export const CREST_ANTIPOISONS = [2446, 175, 177, 179] as const;
 
 export function scorpionAntipoisonNeeds(
     base: ReadonlyMap<number, number>,
@@ -330,6 +331,28 @@ export function scorpionAntipoisonNeeds(
     for (const id of doses) need.delete(id);
     const owned = (rows: readonly Item[]) => doses.find((id) => countItems(rows, id) > 0);
     need.set(owned(pack) ?? owned(bank) ?? 175, 1);
+    return need;
+}
+
+// Family Crest needs 2 regular antipoisons (one given to Johnathon, one drunk at Chronozon); superantipoison is refused.
+export function crestAntipoisonNeeds(
+    base: ReadonlyMap<number, number>,
+    pack: readonly Item[],
+    bank: readonly Item[],
+): Map<number, number> {
+    const need = new Map(base);
+    for (const id of CREST_ANTIPOISONS) need.delete(id);
+    let left = 2;
+    for (const id of CREST_ANTIPOISONS) {
+        if (left <= 0) break;
+        const owned = countItems(pack, id) + countItems(bank, id);
+        const take = Math.min(left, owned);
+        if (take > 0) {
+            need.set(id, (need.get(id) ?? 0) + take);
+            left -= take;
+        }
+    }
+    if (left > 0) need.set(175, (need.get(175) ?? 0) + left);
     return need;
 }
 
