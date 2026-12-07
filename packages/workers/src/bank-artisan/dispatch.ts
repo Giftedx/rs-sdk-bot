@@ -305,15 +305,22 @@ export async function runArtisan(
             }
             case 'crafting': {
                 const {
-                    createJewelleryDriver, glassSupplyOptions, inventoryRecipes, jewelleryOrderFromEnv, jewelleryRecipes, productionLevelOrder,
-                    runBankedGlass, runBankedTanning, runBlackDhideSetsSession, runFurnaceGlass, runInventoryBank,
+                    createJewelleryDriver, entranaGlassOptions, glassSupplyOptions, inventoryRecipes, jewelleryOrderFromEnv, jewelleryRecipes, productionLevelOrder,
+                    runBankedGlass, runBankedTanning, runBlackDhideSetsSession, runEntranaGlass, runFurnaceGlass, runInventoryBank,
                     runJewellery, runJewelleryOrder, runLegacyCraftJewelryCli, runProgressiveProduction,
                     runSoftenClay, runSpinBowstrings, tanInventory,
                 } = await import('./crafting');
                 const craftingMethod = cfg.method as (typeof ARTISAN_METHOD_MAP.crafting)[number];
+                const mergedEnv: Record<string, string | undefined> = {
+                    ...cfg.env,
+                    ...Object.fromEntries(cfg.args.flatMap(a => {
+                        const m = /^([A-Z][A-Z0-9_]*)=([\s\S]*)$/.exec(a);
+                        return m ? [[m[1]!, m[2]!]] : [];
+                    })),
+                };
                 switch (craftingMethod) {
                     case 'bowstrings': {
-                        const r = await runSpinBowstrings(s.name, cfg.args, cfg.env, { session: s, stop: halted });
+                        const r = await runSpinBowstrings(s.name, cfg.args, mergedEnv, { session: s, stop: halted });
                         return { ok: r.ok, summary: r.summary, ticks: r.ticks, produced: r.made, failure: r.failure };
                     }
                     case 'jewellery': {
@@ -339,9 +346,11 @@ export async function runArtisan(
                     }
                     case 'glass': {
                         const r =
-                            setting('SUPPLY_MODE') === '1'
-                                ? await runBankedGlass(s, glassSupplyOptions(cfg.env), halted)
-                                : await runFurnaceGlass(s, Number(setting('MAX_MAKE', '1')), Number(setting('CAP', '200')), halted);
+                            setting('ENTRANA') === '1'
+                                ? await runEntranaGlass(s, entranaGlassOptions(mergedEnv), halted)
+                                : setting('SUPPLY_MODE') === '1'
+                                  ? await runBankedGlass(s, glassSupplyOptions(mergedEnv), halted)
+                                  : await runFurnaceGlass(s, Number(setting('MAX_MAKE', '1')), Number(setting('CAP', '200')), halted);
                         return { ok: r.ok, summary: `made=${(r as any).made ?? 0}`, ticks: r.ticks, produced: Number((r as any).made ?? 0), failure: r.ok ? undefined : r.failure };
                     }
                     case 'tanning': {
@@ -377,6 +386,7 @@ export async function runArtisan(
                             cap: Number(setting('CAP', '500')),
                             maxAttempts: Number(setting('MAX_ATTEMPTS', String(maximum))),
                             partial: setting('ORDER_MODE') === 'best-effort',
+                            allowEmpty: setting('ALLOW_EMPTY') === '1',
                             reserve: Number(setting('RAW_RESERVE', '0')),
                             members: setting('MEMBERS') === '1',
                             ...(setting('PRODUCT_TARGET') ? { productTarget: Number(setting('PRODUCT_TARGET')) } : {}),

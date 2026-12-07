@@ -1917,3 +1917,132 @@ test('a free wizard behind a closed door is the walk target when no wizard is re
     for (const bad of [{ ...base, reachable: true }, { ...base, reachable: undefined }, { ...base, hp: 0 }, { ...base, inCombat: true }, { ...base, targetIndex: 32770 }, { ...base, distance: 16 }, { ...base, x: 3130 }, { ...base, id: 32 }])
         expect(doorBlockedCombatNpc('wizard', [bad], spot, new Map(), 100)).toBeUndefined();
 });
+
+test('dark_wizard prefers bearded 172 over young 174 unless young is already attacking', () => {
+    const young = { id: 174, distance: 1, reachable: true, inCombat: false, targetIndex: -1, hp: 12, maxHp: 12 };
+    const bearded = { id: 172, distance: 6, reachable: true, inCombat: false, targetIndex: -1, hp: 20, maxHp: 20 };
+    expect(genericCombatNpc('dark_wizard', [young, bearded], 2)).toBe(bearded);
+    const ownedYoung = { ...young, inCombat: true, targetIndex: 32768 + 2 };
+    expect(genericCombatNpc('dark_wizard', [ownedYoung, bearded], 2)).toBe(ownedYoung);
+});
+
+test('dark_wizard multi-item UNTIL_ITEM waits until both water and fire talisman are banked', async () => {
+    let tick = 0;
+    let generation = 0;
+    let open = false;
+    let kills = 0;
+    let attackXp = 273742;
+    const inv: any[] = Array.from({ length: 8 }, (_, slot) => ({ id: 379, name: 'Lobster', count: 1, slot }));
+    const bank: any[] = [{ id: 379, name: 'Lobster', count: 20 }];
+    const eq: any[] = [{ id: 1333, name: 'Rune scimitar', count: 1, slot: 3 }];
+    let ground: any[] = [];
+    const makeWizard = (index: number) => ({
+        index, id: 172, name: 'Dark wizard', x: 2908, z: 3334, distance: 2, reachable: true,
+        inCombat: false, targetIndex: -1, hp: 20, maxHp: 20, optionsWithIndex: [{ text: 'Attack', opIndex: 1 }],
+    });
+    let npc: any = makeWizard(4);
+    const player: any = { worldX: 2908, worldZ: 3334, level: 0, lifeId: 1, respawnCount: 0, isDead: false, combat: { inCombat: false, targetType: 'none', targetIndex: -1 } };
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const f of listeners) f();
+    }, 1);
+    const s: any = {
+        name: 'dw-until',
+        client: { selfSlot: 1, executeBotAction: () => ({ success: true }), npc: {} },
+        ended: new Promise(() => {}),
+        tick: () => tick,
+        onTick: (f: () => void) => {
+            listeners.add(f);
+            return () => listeners.delete(f);
+        },
+        bankObservation: () => (open ? { generation, items: bank } : null),
+        sdk: {
+            getState: () => ({
+                player,
+                inventory: inv,
+                equipment: eq,
+                groundItems: ground,
+                nearbyNpcs: npc ? [npc] : [],
+                nearbyLocs: [],
+                bank: { isOpen: open, items: bank },
+                interface: { isOpen: false },
+            }),
+            getInventory: () => inv,
+            getEquipment: () => eq,
+            getSkill: (name: string) => ({
+                level: name === 'Prayer' ? 1 : 60,
+                baseLevel: name === 'Prayer' ? 1 : 60,
+                experience: name === 'Attack' ? attackXp : 273742,
+            }),
+            getStateAge: () => 0,
+            sendCloseModal: async () => { open = false; },
+        },
+        bot: {
+            openBank: async () => {
+                open = true;
+                generation++;
+                return { success: true };
+            },
+            closeInterface: async () => {
+                open = false;
+                return { success: true };
+            },
+            closeBank: async () => {
+                open = false;
+                return { success: true };
+            },
+            depositItem: async (item: any) => {
+                const idx = inv.indexOf(item);
+                if (idx >= 0) {
+                    const row = bank.find(r => r.id === item.id);
+                    if (row) row.count += item.count;
+                    else bank.push({ id: item.id, name: item.name, count: item.count });
+                    inv.splice(idx, 1);
+                    generation++;
+                }
+                return { success: true };
+            },
+            withdrawItem: async (item: any, n: number) => {
+                const row = bank.find(r => r.id === item.id);
+                if (!row || row.count < n) return { success: false };
+                row.count -= n;
+                if (row.count <= 0) bank.splice(bank.indexOf(row), 1);
+                for (let k = 0; k < n; k++) inv.push({ id: item.id, name: item.name, count: 1, slot: inv.length });
+                generation++;
+                return { success: true };
+            },
+            attack: async () => {
+                kills++;
+                attackXp += 1500;
+                npc = null;
+                ground = kills === 1
+                    ? [{ id: 1444, name: 'Water talisman', count: 1, x: 2908, z: 3334, distance: 1, reachable: true }]
+                    : [{ id: 1442, name: 'Fire talisman', count: 1, x: 2908, z: 3334, distance: 1, reachable: true }];
+                return { success: true };
+            },
+            pickupItem: async (item: any) => {
+                ground = ground.filter(g => g !== item);
+                inv.push({ id: item.id, name: item.name, count: item.count, slot: inv.length });
+                if (kills === 1) npc = makeWizard(5);
+                return { success: true };
+            },
+        },
+    };
+    try {
+        const res = await runGenericCombatSession(s, {
+            target: 'dark_wizard',
+            cap: 500,
+            untilItemName: 'water talisman,fire talisman',
+            walk: async () => true,
+        });
+        expect(res.detail).toContain('held=true');
+        expect(res.ok).toBe(true);
+        expect(res.untilHeld).toBe(true);
+        expect(res.kills).toBe(2);
+        expect(bank.some(b => b.id === 1444 && b.count >= 1)).toBe(true);
+        expect(bank.some(b => b.id === 1442 && b.count >= 1)).toBe(true);
+    } finally {
+        clearInterval(timer);
+    }
+});

@@ -27,6 +27,7 @@ export const ORDINARY_COMBAT_MODES = [
     'druid',
     'unicorn',
     'wizard',
+    'dark_wizard',
     'ardougne_guard',
     'giant',
     'trooper',
@@ -61,6 +62,7 @@ export const ORDINARY_COMBAT_MODES = [
     'magic-npc',
     'magic-splash',
     'magic-splash-coop',
+    'magic-own-curse',
     'prayer-flick',
 ] as const;
 
@@ -75,6 +77,7 @@ export const GENERIC_COMBAT_MODES: ReadonlySet<string> = new Set<CombatMode>([
     'druid',
     'unicorn',
     'wizard',
+    'dark_wizard',
     'ardougne_guard',
     'giant',
     'trooper',

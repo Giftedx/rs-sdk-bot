@@ -5,6 +5,7 @@ import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import { directLocRouted, pickNearestDirectBankLoc } from '../../../core/src/bank-trip';
+import { ensureBankOpen } from '../../../core/src/bank-trip';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved } from '../../../core/src/deposit';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
@@ -14,7 +15,9 @@ import { questFlags } from '../../../core/src/quest-status';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { knownBanks } from '../../../core/src/trip';
 import { goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
+import { xpForLevel } from '../../../core/src/xp-curve';
 import { parseConfigs } from '../../../knowledge/src/config';
+import { runBankedRotationMining } from '../gather/mining';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import {
     depositItemsBatchFast,
@@ -2777,12 +2780,350 @@ export async function runCannonballsCli(
     }
 }
 
+export interface SmithFurnacePlanInput {
+    xpNow: number;
+    targetLevel?: number;
+    barsHave: number;
+    ironBarsHave?: number;
+    oresHave: number;
+    coalHave?: number;
+    reserveIronBars?: number;
+    barType?: 'iron' | 'steel';
+}
+
+export interface SmithFurnacePlan {
+    barType: 'iron' | 'steel';
+    targetLevel: number;
+    xpTarget: number;
+    xpLeft: number;
+    reserveIronBars: number;
+    ironBarsToSmelt: number;
+    steelBarsToSmelt: number;
+    platesToSmith: number;
+    ironOresNeeded: number;
+    coalNeeded: number;
+}
+
+const IRON_ORE = 440;
+const COAL_ID = 453;
+const IRON_BAR = 2351;
+const STEEL_BAR = 2353;
+const IRON_PLATEBODY = 1115;
+const STEEL_PLATEBODY = 1119;
+const ARDOUGNE_SOUTH_BANK = { x: 2655, z: 3283, level: 0 } as const;
+const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
+const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 } as const;
+
+export function planSmithFurnaceLoop(input: SmithFurnacePlanInput): SmithFurnacePlan {
+    const barType = input.barType ?? 'iron';
+    const targetLevel = input.targetLevel ?? 99;
+    const xpTarget = xpForLevel(targetLevel);
+    const xpLeft = Math.max(0, xpTarget - input.xpNow);
+    const reserveIronBars = input.reserveIronBars ?? 119;
+    if (barType === 'iron') {
+        let platesToSmith = 0;
+        let ironBarsToSmelt = 0;
+        for (;;) {
+            ironBarsToSmelt = Math.max(0, reserveIronBars + platesToSmith * 5 - input.barsHave);
+            const xpGain = ironBarsToSmelt * 312.5 + platesToSmith * 3125;
+            if (xpGain >= xpLeft) break;
+            platesToSmith++;
+        }
+        return {
+            barType,
+            targetLevel,
+            xpTarget,
+            xpLeft,
+            reserveIronBars,
+            ironBarsToSmelt,
+            steelBarsToSmelt: 0,
+            platesToSmith,
+            ironOresNeeded: Math.max(0, ironBarsToSmelt * 2 - input.oresHave),
+            coalNeeded: 0,
+        };
+    }
+    const ironHave = input.ironBarsHave ?? input.barsHave;
+    const ironBarsToSmelt = Math.max(0, reserveIronBars - ironHave);
+    const remXp = Math.max(0, xpLeft - ironBarsToSmelt * 312.5);
+    let platesToSmith = 0;
+    let steelBarsToSmelt = 0;
+    for (;;) {
+        steelBarsToSmelt = Math.max(0, platesToSmith * 5 - input.barsHave);
+        const xpGain = steelBarsToSmelt * 437.5 + platesToSmith * 4687.5;
+        if (xpGain >= remXp) break;
+        platesToSmith++;
+    }
+    return {
+        barType,
+        targetLevel,
+        xpTarget,
+        xpLeft,
+        reserveIronBars,
+        ironBarsToSmelt,
+        steelBarsToSmelt,
+        platesToSmith,
+        ironOresNeeded: Math.max(0, ironBarsToSmelt * 2 + steelBarsToSmelt - input.oresHave),
+        coalNeeded: Math.max(0, steelBarsToSmelt * 2 - (input.coalHave ?? 0)),
+    };
+}
+
+export interface SmithFurnaceLoopOptions {
+    targetLevel?: number;
+    reserveIronBars?: number;
+    barType?: 'iron' | 'steel';
+    cap: number;
+    stop?: () => boolean;
+}
+
+export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOptions) {
+    const start = s.tick();
+    const targetLevel = opts.targetLevel ?? 99;
+    const reserveIronBars = opts.reserveIronBars ?? 119;
+    const barType = opts.barType ?? 'iron';
+    const left = () => Math.max(1, opts.cap - (s.tick() - start));
+    const over = () => !!opts.stop?.() || s.tick() - start >= opts.cap;
+    const inv = () => s.sdk.getInventory() ?? [];
+    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const near = (t: { x: number; z: number; level: number }, tol = 5) => {
+        const p = s.sdk.getState()?.player;
+        return !!p && p.level === t.level && Math.max(Math.abs(p.worldX - t.x), Math.abs(p.worldZ - t.z)) <= tol;
+    };
+    const walkTo = async (to: { x: number; z: number; level: number }, label: string) => {
+        if (near(to, 4)) return;
+        const prevPhase = ledgerPhaseOf(s);
+        setLedgerPhase(s, 'route-plan');
+        try {
+            const r = await goTo(s, await getWorld(), to, accountOf(s), { legTimeoutTicks: Math.min(200, left()) });
+            if (!r.ok && !near(to, 4)) throw Error(`smith-furnace ${label} walk failed: ${r.detail ?? r.reason}`);
+        } finally {
+            setLedgerPhase(s, prevPhase);
+        }
+    };
+    const openNearestOrTargetBank = async (fallback: { x: number; z: number; level: number }) => {
+        const p = s.sdk.getState()?.player;
+        const nearest = p
+            ? knownBanks()
+                  .filter(b => b.level === p.level)
+                  .sort((a, b) => Math.max(Math.abs(a.x - p.worldX), Math.abs(a.z - p.worldZ)) - Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)))[0]
+            : undefined;
+        const target = nearest && p && Math.max(Math.abs(nearest.x - p.worldX), Math.abs(nearest.z - p.worldZ)) <= 80 ? nearest : fallback;
+        await walkTo(target, 'bank');
+        const opened = await ensureBankOpen(s as any, { targetBank: target, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop: over });
+        if (!opened.ok) throw Error(`smith-furnace bank ${target.x},${target.z} failed: ${opened.message ?? 'unknown'}`);
+        return target;
+    };
+    const inspectTotals = async (fallbackBank: { x: number; z: number; level: number }) => {
+        await openNearestOrTargetBank(fallbackBank);
+        const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
+        const total = (id: number) => held(id) + bankItems.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const snap = {
+            ironBars: total(IRON_BAR),
+            steelBars: total(STEEL_BAR),
+            ironOres: total(IRON_ORE),
+            coal: total(COAL_ID),
+            hammer: total(HAMMER),
+            coins: total(995),
+        };
+        await s.bot.closeBank().catch(() => undefined);
+        return snap;
+    };
+
+    const ready = await waitUntil(s, () => !!s.sdk.getState()?.player && (s.sdk.getSkill('Smithing')?.baseLevel ?? 0) > 0, { timeoutTicks: 15 });
+    if (!ready) throw Error('smith-furnace state unobserved');
+
+    const xp0 = s.sdk.getSkillXp('Smithing') ?? 0;
+    const snap0 = await inspectTotals(ARDOUGNE_SOUTH_BANK);
+    const plan = planSmithFurnaceLoop({
+        xpNow: xp0,
+        targetLevel,
+        barsHave: barType === 'iron' ? snap0.ironBars : snap0.steelBars,
+        ironBarsHave: snap0.ironBars,
+        oresHave: snap0.ironOres,
+        coalHave: snap0.coal,
+        reserveIronBars,
+        barType,
+    });
+    if (plan.xpLeft <= 0 && snap0.ironBars >= reserveIronBars) {
+        return {
+            ok: true,
+            barType,
+            smithingLevel: s.sdk.getSkill('Smithing')?.baseLevel ?? 0,
+            smithingXp: xp0,
+            ironBarsBanked: snap0.ironBars,
+            steelBarsBanked: snap0.steelBars,
+            oresMined: 0,
+            coalMined: 0,
+            barsSmelted: 0,
+            platesSmithed: 0,
+            ticks: s.tick() - start,
+        };
+    }
+
+    let oresMined = 0;
+    let coalMined = 0;
+    const princeAliDone = () => questFlags(s.client)?.some(q => q.name === 'Prince Ali Rescue' && q.state === 'complete') ?? false;
+    const tollCoins = princeAliDone() ? 0 : 10;
+
+    if (plan.ironOresNeeded > 0 && !over()) {
+        const mineRes = await runBankedRotationMining(s, {
+            siteKey: 'ardougne-zoo-iron',
+            targetOres: plan.ironOresNeeded,
+            cap: left(),
+            stop: over,
+            keep: [HAMMER, 995],
+            coinReserve: tollCoins,
+        });
+        if (!mineRes.ok) throw Error(`smith-furnace zoo iron failed: banked ${mineRes.banked}/${plan.ironOresNeeded}`);
+        oresMined += mineRes.banked;
+    }
+
+    if (plan.coalNeeded > 0 && !over()) {
+        const p = s.sdk.getState()?.player;
+        if (p && p.worldX < 2900) {
+            await walkTo(DRAYNOR_BANK, 'Draynor waypoint for Falador');
+        }
+        const coalRes = await runBankedRotationMining(s, {
+            siteKey: 'mining-guild-coal',
+            targetOres: plan.coalNeeded,
+            cap: left(),
+            stop: over,
+            keep: [HAMMER, 995],
+            coinReserve: tollCoins,
+        });
+        if (!coalRes.ok) throw Error(`smith-furnace guild coal failed: banked ${coalRes.banked}/${plan.coalNeeded}`);
+        coalMined += coalRes.banked;
+    }
+
+    // Walk to Al Kharid bank; split Ardougne -> Draynor -> Al Kharid so single-search pathfinding stays fast.
+    if (!near(AL_KHARID_BANK, 5) && !over()) {
+        const p = s.sdk.getState()?.player;
+        if (p && p.worldX < 2900) {
+            await walkTo(DRAYNOR_BANK, 'Draynor waypoint');
+        }
+        await walkTo(AL_KHARID_BANK, 'Al Kharid bank');
+    }
+
+    // Withdraw toll coins only if needed and missing from pack.
+    if (tollCoins > 0 && held(995) < tollCoins && !over()) {
+        await openNearestOrTargetBank(AL_KHARID_BANK);
+        const coinRow = s.sdk.getState()?.bank?.items.find(i => i.id === 995);
+        if (coinRow && coinRow.count >= tollCoins - held(995)) {
+            await s.bot.withdrawItem(coinRow, tollCoins - held(995));
+            await waitUntil(s, () => held(995) >= tollCoins, { timeoutTicks: 5 });
+        }
+        await s.bot.closeBank().catch(() => undefined);
+    }
+
+    let barsSmelted = 0;
+    if (plan.ironBarsToSmelt > 0 && !over()) {
+        let smeltGoal = plan.ironBarsToSmelt;
+        for (let round = 0; round < 4 && smeltGoal > 0 && !over(); round++) {
+            const res = await runSmeltBatch(s, {
+                bar: 'iron',
+                cap: left(),
+                maximum: smeltGoal,
+                reserve: 0,
+                mode: 'best-effort',
+                stop: over,
+            });
+            barsSmelted += res.made;
+            smeltGoal = Math.max(0, smeltGoal - res.made);
+            if (smeltGoal > 0 && !over()) {
+                const topUpOres = smeltGoal * 2 + 6;
+                const topUp = await runBankedRotationMining(s, {
+                    siteKey: 'varrock-east-iron',
+                    targetOres: topUpOres,
+                    cap: left(),
+                    stop: over,
+                    keep: [HAMMER, 995],
+                });
+                oresMined += topUp.banked;
+                if (topUp.banked === 0) break;
+                await walkTo(AL_KHARID_BANK, 'Al Kharid furnace bank');
+            }
+        }
+        if (smeltGoal > 0) throw Error(`smith-furnace iron smelt short by ${smeltGoal} bars`);
+    }
+
+    if (plan.steelBarsToSmelt > 0 && !over()) {
+        const res = await runSmeltBatch(s, {
+            bar: 'steel',
+            cap: left(),
+            maximum: plan.steelBarsToSmelt,
+            reserve: 0,
+            mode: 'exact',
+            stop: over,
+        });
+        if (!res.ok || res.made < plan.steelBarsToSmelt) {
+            throw Error(`smith-furnace steel smelt failed: ${res.made}/${plan.steelBarsToSmelt} (${res.failure})`);
+        }
+        barsSmelted += res.made;
+    }
+
+    let platesSmithed = 0;
+    if (plan.platesToSmith > 0 && !over()) {
+        // Walk directly to Varrock West bank before calling runSmithBatch so Prince Ali free-toll accounts avoid the toll guard dialog.
+        await walkTo(CATALOG_SMITH_BANK ? { ...CATALOG_SMITH_BANK, level: 0 } : { x: 3185, z: 3436, level: 0 }, 'Varrock West bank');
+        const product = barType === 'iron' ? IRON_PLATEBODY : STEEL_PLATEBODY;
+        const barReserve = barType === 'iron' ? reserveIronBars : 0;
+        const res = await runSmithBatch(s, {
+            product,
+            cap: left(),
+            maximum: plan.platesToSmith,
+            reserve: barReserve,
+            stop: over,
+        });
+        if (!res.ok || res.made < plan.platesToSmith) {
+            throw Error(`smith-furnace anvil failed: ${res.made}/${plan.platesToSmith} (${res.failure})`);
+        }
+        platesSmithed = res.made;
+    }
+
+    const finalSnap = await inspectTotals({ ...CATALOG_SMITH_BANK, level: 0 });
+    const finalLevel = s.sdk.getSkill('Smithing')?.baseLevel ?? 0;
+    const finalXp = s.sdk.getSkillXp('Smithing') ?? 0;
+    const ok = finalLevel >= targetLevel && finalSnap.ironBars >= reserveIronBars && !over();
+    if (!ok) {
+        throw Error(`smith-furnace incomplete: level=${finalLevel}/${targetLevel} xp=${finalXp}/${plan.xpTarget} ironBars=${finalSnap.ironBars}/${reserveIronBars}`);
+    }
+    return {
+        ok,
+        barType,
+        smithingLevel: finalLevel,
+        smithingXp: finalXp,
+        ironBarsBanked: finalSnap.ironBars,
+        steelBarsBanked: finalSnap.steelBars,
+        oresMined,
+        coalMined,
+        barsSmelted,
+        platesSmithed,
+        ticks: s.tick() - start,
+    };
+}
+
 export async function runSmithingCli(
     method: string,
     botName: string,
     restArgs: readonly string[],
     env: Record<string, string | undefined> = process.env,
 ) {
+    if (method === 'furnace-loop') {
+        const targetLevel = Number(restArgs[0] ?? env.TARGET_LEVEL ?? 99);
+        const reserveIronBars = Number(restArgs[1] ?? env.RESERVE_BARS ?? 119);
+        const barType = ((restArgs[2] ?? env.BAR_TYPE ?? 'iron').toLowerCase() === 'steel' ? 'steel' : 'iron') as 'iron' | 'steel';
+        const cap = Number(restArgs[3] ?? env.CAP ?? 40000);
+        let stopped = false;
+        const s = await openBot(botName, { onStop: async () => { stopped = true; } }).catch(e => finish([], false, `login: ${String(e)}`));
+        const owner = actionSessionOwner(s, () => stopped);
+        try {
+            const result = await runSmithFurnaceLoop(s, { targetLevel, reserveIronBars, barType, cap, stop: () => stopped });
+            console.log('SMITH_FURNACE_RESULT ' + JSON.stringify(result));
+            await finishActionSession(owner, result.ok, `furnace-loop ${JSON.stringify(result)}`);
+        } catch (e) {
+            await finishActionSession(owner, false, String(e));
+        }
+        return;
+    }
     if (method === 'cannonballs') return runCannonballsCli(botName, restArgs, env);
     if (method === 'smith' || method === 'anvil') return runSmeltBarsCli(botName, restArgs, { ...env, ORDER_ACTION: 'smith' });
     return runSmeltBarsCli(botName, restArgs, env);

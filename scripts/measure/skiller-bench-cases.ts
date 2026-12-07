@@ -535,6 +535,21 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           && !/dueling-tele/.test(s);
       },
     }),
+    skiller('runecraft', 'fire-yanille', 'fresh_lumbridge', ['35', 'CAP=8000'], {
+      timeoutMs: 900_000,
+      presetConfig: {
+        position: { x: 2613, z: 3092, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Runecraft: 1, Magic: 66, Mining: 41, Attack: 40, Hitpoints: 60, Defence: 40, Agility: 50 },
+        bank: [{ id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1442, count: 1 }, { id: 995, count: 100 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^STRICT_FIRE_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        return r.ok === true && r.level >= 35 && r.mined >= 40 && r.consumed >= 40 && r.crafted >= 40 && !/dueling-tele/.test(s);
+      },
+    }),
     skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=body', 'ESSENCE_TARGET=54', 'CAP=3000'], {
       key: 'extra:rc-body-edgeville',
       presetConfig: {
@@ -798,6 +813,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'fighter:wizard', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['wizard', '10000', 'wizard', 'MAX_KILLS=200', 'UNTIL_ITEM=water talisman'], output: /kills=(\d+)/,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 3110, z: 3170, level: 0 }, bank: [{ id: 379, count: 40 }] } },
+    { key: 'fighter:dark_wizard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['dark_wizard', '10000', 'dark_wizard', 'MAX_KILLS=300', 'UNTIL_ITEM=fire talisman', 'RECONCILE_LOADOUT=1'], output: /kills=(\d+)/, timeoutMs: 900_000,
+      pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1385, count: 1, slot: 3 }], bank: [{ id: 1333, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 379, count: 160 }] } },
+    { key: 'extra:dark_wizard_both', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['dark_wizard', '12000', 'dark_wizard', 'MAX_KILLS=400', 'UNTIL_ITEM=water talisman,fire talisman', 'RECONCILE_LOADOUT=1'], output: /kills=(\d+)/, timeoutMs: 900_000,
+      pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1385, count: 1, slot: 3 }], bank: [{ id: 1333, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 379, count: 160 }] } },
     // The strict body talisman from the East Ardougne market guards (guard.rs2 3 of 128) with extra:giant-body-talisman's
     // kit (Attack, Strength, Defence and Hitpoints 60, rune scimitar, iron chainbody and platelegs, 5 sharks).
     { key: 'fighter:ardougne_guard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ardougne_guard', '8000', 'ardougne_guard', 'MAX_KILLS=300', 'UNTIL_ITEM=body talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,
@@ -851,6 +872,63 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: 'extra:string-willow-longbow-56',
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 85 }, bank: [{ id: 58, count: 56 }, { id: 1777, count: 56 }] },
       pass: s => ok(s) && /"made":56/.test(s),
+    }),
+    // Batch 3D: strict flax picking + spinning 348 bow strings, Entrana bankless glass vs Seers flax, and banked/chopped willow fletching.
+    skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['8000', 'PICK_FLAX=1', 'PRODUCT_TARGET=348', 'RAW_RESERVE=0', 'DEPOSIT_CLUTTER=1'], {
+      key: 'extra:flax-bowstrings-348', timeoutMs: 600_000,
+      output: /"stringsBank":(\d+)/,
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 10, Agility: 50, Hitpoints: 30 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }] },
+      pass: s => ok(s) && /SPIN_BANK .*"stringsBank":348\b/.test(s),
+    }),
+    skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'MAX_MAKE=10', 'CAP=2500'], {
+      key: 'extra:entrana-glass-10', timeoutMs: 300_000,
+      output: /"xpPerTick":([\d.]+)/,
+      presetConfig: { position: { x: 2808, z: 3441, level: 0 }, skills: { Crafting: 52, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 }, equipment: [{ id: 1353, count: 1, slot: 3 }], bank: [{ id: 995, count: 500 }] },
+      pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,"made":10\b/.test(s),
+    }),
+    skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=70', 'CAP=15000'], {
+      key: 'extra:craft-entrana-glass-70', timeoutMs: 600_000,
+      output: /"xpPerTick":([\d.]+)/,
+      presetConfig: { position: { x: 2808, z: 3441, level: 0 }, skills: { Crafting: 52, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 }, bank: [{ id: 995, count: 500 }] },
+      pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"level":(?:7\d|[89]\d)\b/.test(s),
+    }),
+    skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['25000', 'PICK_FLAX=1', 'TARGET_LEVEL=70', 'RAW_RESERVE=0', 'DEPOSIT_CLUTTER=1'], {
+      key: 'extra:craft-flax-seers-70', timeoutMs: 600_000,
+      output: /xpGain=(\d+)/,
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 52, Agility: 50, Hitpoints: 50 } },
+      pass: s => ok(s) && /SPIN_BANK .*"ok":true/.test(s),
+    }),
+    skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['40000', 'PICK_FLAX=1', 'TARGET_LEVEL=99', 'RAW_RESERVE=0', 'DEPOSIT_CLUTTER=1'], {
+      key: 'extra:craft-flax-seers-99', timeoutMs: 600_000,
+      output: /xpGain=(\d+)/,
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 52, Agility: 50, Hitpoints: 50 } },
+      pass: s => ok(s) && /SPIN_BANK .*"ok":true/.test(s),
+    }),
+    skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=40000'], {
+      key: 'extra:craft-entrana-glass-99', timeoutMs: 900_000,
+      output: /"xpPerTick":([\d.]+)/,
+      presetConfig: { position: { x: 2808, z: 3441, level: 0 }, skills: { Crafting: 52, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 }, bank: [{ id: 995, count: 500 }] },
+      pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"level":99\b/.test(s),
+    }),
+    skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=10000', 'CAP=3000', 'MEMBERS=1', 'ORDER_MODE=best-effort', 'ALLOW_EMPTY=1'], {
+      key: 'extra:fletch-banked-willows', timeoutMs: 600_000, output: /"made":(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 40, Agility: 50 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1519, count: 169 }] },
+      pass: s => ok(s) && /"made":169,"banked":169/.test(s),
+    }),
+    skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=10000', 'CAP=600', 'MEMBERS=1', 'ORDER_MODE=best-effort', 'ALLOW_EMPTY=1'], {
+      key: 'extra:fletch-banked-willows-empty', timeoutMs: 300_000, output: /"made":(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 40 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 58, count: 10 }] },
+      pass: s => ok(s) && /"made":0,"banked":0/.test(s),
+    }),
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_BURY=0', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_USE_BANK_STRINGS=1', 'FLETCH_TARGET=60', 'CAP=6000'], {
+      key: 'extra:fletch-willow-strings-60', timeoutMs: 600_000, output: /fletching=(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 80, Fletching: 50, Attack: 40, Strength: 40, Defence: 40, Hitpoints: 40, Magic: 59 }, inventory: [{ id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 1777, count: 80 }] },
+      pass: s => ok(s) && / died=false /.test(s),
+    }),
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_BURY=0', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_USE_BANK_STRINGS=1', 'FLETCH_TARGET=99', 'CAP=80000'], {
+      key: 'extra:fletch-willow-99', timeoutMs: 900_000, output: /fletching=(\d+)/,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 85, Fletching: 40, Attack: 40, Strength: 40, Defence: 40, Hitpoints: 40, Magic: 59 }, inventory: [{ id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 1777, count: 348 }] },
+      pass: s => ok(s) && / died=false /.test(s),
     }),
     { key: 'fighter:giant', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '1500', 'giant'], pass: ok, output: /kills=(\d+)/,
       presetConfig: { position: { x: 2545, z: 3144, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
@@ -1413,6 +1491,47 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     skiller('magic', 'alch-train', 'fresh_lumbridge', ['56', '1500'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 54, Hitpoints: 40 }, bank: [{ id: 561, count: 60 }, { id: 314, count: 60 }, { id: 1387, count: 1 }] } }),
     skiller('magic', 'splash-coop', 'fresh_lumbridge', ['8', '600'], { presetConfig: { inventory: [{ id: 556, count: 25 }, { id: 558, count: 15 }, { id: 555, count: 6 }, { id: 557, count: 4 }, { id: 559, count: 2 }] } }),
     skiller('magic', 'splash', 'fresh_lumbridge', ['21', '1500'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 19, Hitpoints: 40 }, bank: [{ id: 559, count: 40 }, { id: 557, count: 120 }, { id: 555, count: 120 }, { id: 558, count: 2 }, { id: 556, count: 2 }] } }),
+    skiller('magic', 'own-curse', 'fresh_lumbridge', ['66', '15000'], {
+      timeoutMs: 900_000,
+      presetConfig: {
+        position: { x: 3253, z: 3420, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Magic: 31, Runecraft: 1, Mining: 41, Attack: 40, Hitpoints: 60, Defence: 40 },
+        equipment: [{ id: 1385, count: 1, slot: 3 }],
+        bank: [{ id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1444, count: 1 }, { id: 1446, count: 1 }, { id: 995, count: 200 }],
+      },
+      pass: s => ok(s) && /level=66 /.test(s),
+    }),
+    skiller('magic', 'own-curse', 'fresh_lumbridge', ['99', '40000'], {
+      key: 'extra:magic-curse-99-own-splash',
+      timeoutMs: 900_000,
+      presetConfig: {
+        position: { x: 2613, z: 3092, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Magic: 66, Runecraft: 35, Mining: 41, Smithing: 35, Crafting: 66, Ranged: 50, Attack: 40, Hitpoints: 60, Defence: 40 },
+        equipment: [{ id: 1385, count: 1, slot: 3 }],
+        bank: [
+          { id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1444, count: 1 }, { id: 1446, count: 1 },
+          { id: 2351, count: 13 }, { id: 2347, count: 1 }, { id: 1751, count: 1 }, { id: 1733, count: 1 }, { id: 1734, count: 1 }, { id: 995, count: 200 },
+        ],
+      },
+      pass: s => ok(s) && /level=99 /.test(s),
+    }),
+    {
+      key: 'extra:magic-camelot-own-laws',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/aio-skiller.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['artisan', 'magic', 'teleport', 'camelot', '140', '900', 'MEMBERS=1'],
+      timeoutMs: 600_000,
+      presetConfig: {
+        position: { x: 2615, z: 3332, level: 0 },
+        skills: { Magic: 45, Hitpoints: 40 },
+        equipment: [{ id: 1381, count: 1, slot: 3 }],
+        bank: [{ id: 563, count: 140 }],
+      },
+      pass: s => ok(s) && /"casts":140\b/.test(s) && loggedOutOnce(s),
+    },
     // Curse over the fence from Magic 61 on a full shop rune kit (no staff); extra:magic-curse-staff-earth is the strict own-rune case.
     { ...skiller('magic', 'splash', 'fresh_lumbridge', ['66', '3000'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 61, Hitpoints: 99 }, bank: [{ id: 559, count: 70 }, { id: 557, count: 210 }, { id: 555, count: 140 }] } }),
       key: 'extra:magic-curse-61-66', timeoutMs: 900_000 },
@@ -1548,6 +1667,71 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2852, z: 2953, level: 0 }, varps: { 116: 15 }, skills: { Cooking: 70 }, bank: [{ id: 995, count: 1000 }, { id: 335, count: 14 }, { id: 331, count: 14 }] },
       pass: s => ok(s) && /cookedTotal=28\b/.test(s) && /LOGOUT logged-out/.test(s),
       output: /cookedTotal=(\d+)/,
+    },
+    // Matched Steel vs Iron furnace A/B bench (Smithing 96 -> 99, bronze starter pickaxe + 3t knife reset, 0 reserve).
+    ...(['iron', 'steel'] as const).map((barType): BenchCase => ({
+      key: `extra:smith-furnace-ab-${barType}`,
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/smith-iron-furnace.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['99', '0', barType],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 },
+        skills: { Mining: 99, Smithing: 96, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82, Agility: 75 },
+        bank: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 100 }],
+      },
+      pass: s => ok(s) && new RegExp(`"barType":"${barType}","smithingLevel":99,`).test(s),
+    })),
+    // Strict end-to-end smith-iron-furnace worker (reserving 119 iron bars for arrows-own + magic-curse-99).
+    {
+      key: 'extra:smith-iron-furnace-99',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/smith-iron-furnace.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['99', '119', 'iron'],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 },
+        skills: { Mining: 99, Smithing: 92, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82, Agility: 75 },
+        bank: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 100 }],
+      },
+      pass: s => ok(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":119,/.test(s),
+    },
+    // Strict rune-axe worker from bank-staged bronze pickaxe + knife + log (pre-rune-pickaxe route order).
+    {
+      key: 'extra:rune-axe-route',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/rune-axe.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: [],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3185, z: 3436, level: 0 },
+        skills: { Mining: 85, Smithing: 86, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82 },
+        bank: [{ id: 1265, count: 1 }, { id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }],
+        varps: { 31: 100, 188: 15 },
+      },
+      pass: s => ok(s) && /rune-axe \{"ticks":\d+,"axe":1,/.test(s),
+    },
+    // Strict arrows-own worker crafting >= 1,578 iron arrows from 106 own iron bars, chicken feathers & Draynor normal logs.
+    {
+      key: 'extra:arrows-own-1578',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/arrows-own.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['1578'],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3185, z: 3436, level: 0 },
+        skills: { Fletching: 15, Woodcutting: 99, Smithing: 99, Attack: 70, Strength: 70, Defence: 70, Hitpoints: 70 },
+        bank: [{ id: 2351, count: 106 }, { id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1359, count: 1 }],
+      },
+      pass: s => ok(s) && /arrows-own \{.*"ironArrows":15(?:7[89]|[89]\d)/.test(s),
     },
   ];
 }

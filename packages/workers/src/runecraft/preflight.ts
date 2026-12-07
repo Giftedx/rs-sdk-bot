@@ -14,6 +14,7 @@ import {
     reserveAdjustedStock,
 } from '../contracts';
 import {
+    AIR,
     ALL_ALTARS,
     ALL_ALTARS_BY_NAME,
     BODY_CARRIER_ALTAR,
@@ -27,6 +28,7 @@ import {
     insideAirAltar,
     membersCarrierAltar,
 } from './altars';
+import { MINING_PICKAXES_DESC } from '../gather/tools';
 import {
     RUNECRAFT_MODES,
     type NormalizedRunecraftConfig,
@@ -184,6 +186,53 @@ export function runecraftPreflight(
         return blockers.length ? preflightFail(blockers, { missingItems }) : preflightOk({ travelTicks: 24 });
     }
 
+    if (cfg.mode === 'fire-yanille') {
+        if (!Number.isSafeInteger(cfg.targetLevel) || cfg.targetLevel < 2 || cfg.targetLevel > 99) {
+            return preflightFail([{ kind: 'invalid_config', message: `Runecraft target must be 2..99 (got ${cfg.targetLevel})` }]);
+        }
+        if (acct.maxLevels?.Runecraft !== undefined && rcLevel >= acct.maxLevels.Runecraft) {
+            blockers.push({ kind: 'max_level_cap', skill: 'Runecraft', maxLevel: acct.maxLevels.Runecraft, current: rcLevel });
+        }
+        if (!questComplete(acct, RUNE_MYSTERIES_RE)) {
+            blockers.push({ kind: 'quest_incomplete', quest: 'Rune Mysteries', requiredState: 'complete' });
+        }
+        if (availableStock(acct, world, 1442) < 1) {
+            blockers.push({
+                kind: 'missing_supply',
+                itemId: 1442,
+                itemName: 'Fire talisman',
+                required: 1,
+                available: 0,
+                reserved: accountReserveFor(acct, world, 1442),
+            });
+            missingItems.push({ itemId: 1442, count: 1, itemName: 'Fire talisman' });
+        }
+        if (rcLevel < 14 && availableStock(acct, world, 1438) < 1) {
+            blockers.push({
+                kind: 'missing_supply',
+                itemId: 1438,
+                itemName: 'Air talisman',
+                required: 1,
+                available: 0,
+                reserved: accountReserveFor(acct, world, 1438),
+            });
+            missingItems.push({ itemId: 1438, count: 1, itemName: 'Air talisman' });
+        }
+        if (!MINING_PICKAXES_DESC.some(id => availableStock(acct, world, id) > 0)) {
+            blockers.push({
+                kind: 'missing_supply',
+                itemId: 1265,
+                itemName: 'Bronze pickaxe',
+                required: 1,
+                available: 0,
+                reserved: 0,
+                message: 'pickaxe required for self-mined strict Fire Runecraft',
+            });
+            missingItems.push({ itemId: 1265, count: 1, itemName: 'Bronze pickaxe' });
+        }
+        return blockers.length ? preflightFail(blockers, { missingItems }) : preflightOk({ travelTicks: 40 });
+    }
+
     if (cfg.mode === 'nature') {
         const j = cfg.natureJob;
         if (!j || !j.members || j.batch < 1 || j.batch > 27 || j.target < 1 || j.target > 100000) {
@@ -291,6 +340,21 @@ export function runecraftEstimate(
     const cfg = normalizeRunecraftConfig(rawCfg);
     const xpRate = cfg.xpRate;
     const rcLevel = skillLevel(acct, 'Runecraft');
+
+    if (cfg.mode === 'fire-yanille') {
+        const xpPerTick = 19.5 * (xpRate / 25);
+        return {
+            xpPerTick,
+            skillXpPerTick: { Runecraft: xpPerTick, Mining: 1.5 * (xpRate / 25) },
+            unitsPerTick: 27 / 245,
+            gpPerTick: 0,
+            setupTicks: 40,
+            minBatchUnits: 27,
+            riskPerHour: 0,
+            confidence: 'practice',
+            outputsPerUnit: { 554: Math.floor(rcLevel / 35) + 1 },
+        };
+    }
 
     if (cfg.mode === 'air') {
         return {
