@@ -1,0 +1,612 @@
+// Multi-trip strict Blue Dragon ranged worker (Falador West Bank <-> Taverley Dungeon safespot) to target level 99.
+import { ensureBankOpen } from '../../../core/src/bank-trip';
+import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
+import { depositPack } from '../../../core/src/deposit';
+import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { goTo } from '../../../core/src/walk';
+import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
+import { runDustyKey } from '../quest/helpers';
+import { BLUE_DRAGON, campShootable, runRangedCamp, selectCampTarget } from './ranged';
+import { DRAGON_BONES_ID } from './survivability';
+import { BLACK_ARROWS, TRIP_HOMES, combatTrip, type CombatKit, type TripHome } from './trip-kit';
+import type { CombatSession } from './types';
+
+export const MAGIC_SHORTBOW_ID = 861;
+export const UNSTRUNG_MAGIC_SHORTBOW_ID = 72;
+export const MAGIC_LOGS_ID = 1513;
+export const BOW_STRING_ID = 1777;
+export const KNIFE_ID = 946;
+export const ANTIDRAGON_SHIELD_ID = 1540;
+export const DUSTY_KEY_ID = 1590;
+export const SHARK_ID = 385;
+export const BLUE_DRAGONHIDE_ID = 1751;
+
+const DUKE_ROOM = { x: 3209, z: 3221, level: 1 } as const;
+const DUKE_STAIRS = { x: 3205, z: 3209 } as const;
+const LUMBRIDGE_ENTRANCE = { x: 3221, z: 3218, level: 0 } as const;
+
+export type BlueArrowName = (typeof BLACK_ARROWS)[number];
+
+export const BLUE_ARROW_SPECS: readonly { id: number; name: BlueArrowName }[] = [
+    { id: 892, name: 'rune_arrow' },
+    { id: 890, name: 'adamant_arrow' },
+    { id: 888, name: 'mithril_arrow' },
+    { id: 886, name: 'steel_arrow' },
+    { id: 884, name: 'iron_arrow' },
+    { id: 882, name: 'bronze_arrow' },
+];
+
+export type StockMap = Record<number, number>;
+
+export type RangedDragonsOptions = {
+    targetLevel: number;
+    cap: number;
+    tripCap: number;
+    home: TripHome;
+    returnBy: 'walk' | 'teleport';
+    sharks: number;
+    maxTrips: number;
+    killsPerTrip: number;
+    minArrows: number;
+    arrow?: BlueArrowName;
+    makeMsbIfMissing: boolean;
+    stop?: () => boolean;
+};
+
+export type BlueDragonTripSummary = {
+    trip: number;
+    ok: boolean;
+    kills: number;
+    arrowId: number;
+    ammoUsed: number;
+    bones: number;
+    hides: number;
+    xpGain: number;
+    level: number;
+    ticks: number;
+    failure: string;
+};
+
+export type RangedDragonsResult = {
+    ok: boolean;
+    startLevel: number;
+    level: number;
+    targetLevel: number;
+    xpGain: number;
+    trips: number;
+    kills: number;
+    bonesBanked: number;
+    hidesBanked: number;
+    arrowsSpent: number;
+    ticks: number;
+    failure: string;
+    tripSummaries: BlueDragonTripSummary[];
+};
+
+const heldCount = (s: CombatSession, id: number) =>
+    s.sdk.getInventory().filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0);
+
+const wornCount = (s: CombatSession, id: number) =>
+    s.sdk.getEquipment().filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0);
+
+export function combineStock(
+    bank: readonly { id: number; count: number }[],
+    inv: readonly { id: number; count: number }[],
+    eq: readonly { id: number; count: number }[],
+): StockMap {
+    const out: StockMap = {};
+    for (const row of [...bank, ...inv, ...eq]) {
+        if (row.count > 0) out[row.id] = (out[row.id] ?? 0) + row.count;
+    }
+    return out;
+}
+
+export function selectBlueArrow(
+    stock: StockMap,
+    preferred?: BlueArrowName,
+    minCount = 100,
+): { id: number; name: BlueArrowName; count: number } | undefined {
+    if (preferred) {
+        const spec = BLUE_ARROW_SPECS.find(a => a.name === preferred);
+        if (!spec) return undefined;
+        const count = stock[spec.id] ?? 0;
+        return count >= minCount ? { ...spec, count } : undefined;
+    }
+    for (const spec of BLUE_ARROW_SPECS) {
+        const count = stock[spec.id] ?? 0;
+        if (count >= minCount) return { ...spec, count };
+    }
+    return undefined;
+}
+
+export function buildBlueDragonTripKit(o: {
+    arrow: { id: number; name: BlueArrowName };
+    arrows: number;
+    sharks: number;
+    home: TripHome;
+    teleportRunes: boolean;
+}): CombatKit[] {
+    // Keep the 2H Magic shortbow in the pack during entry/exit so the Anti-dragon shield rides in slot 5
+    // past the dragons; campBlueDragonKills swaps MSB on at the safespot and restores the shield on exit.
+    const kit: CombatKit[] = [
+        { id: MAGIC_SHORTBOW_ID, count: 1, native: 'magic_shortbow' },
+        { id: o.arrow.id, count: o.arrows, slot: 13, native: o.arrow.name },
+        { id: ANTIDRAGON_SHIELD_ID, count: 1, slot: 5, native: 'antidragonbreathshield' },
+        { id: DUSTY_KEY_ID, count: 1, native: 'dusty_key' },
+    ];
+    if (o.teleportRunes) {
+        kit.push({ id: 563, count: 1, native: 'lawrune' }, { id: 556, count: 3, native: 'airrune' });
+        if (o.home === 'falador') kit.push({ id: 555, count: 1, native: 'waterrune' });
+        else kit.push({ id: 554, count: 1, native: 'firerune' });
+    }
+    if (o.sharks > 0) kit.push({ id: SHARK_ID, count: o.sharks, native: 'shark' });
+    return kit;
+}
+
+export function computeTripArrowWithdraw(available: number, minArrows = 100, maxPerTrip = 2000): number {
+    if (available < minArrows) return 0;
+    return Math.min(maxPerTrip, available);
+}
+
+export function parseRangedDragonsOptions(
+    args: readonly string[],
+    baseEnv: Record<string, string | undefined> = process.env,
+): RangedDragonsOptions {
+    const env = { ...baseEnv };
+    const pos: string[] = [];
+    for (const a of args) {
+        const m = /^([A-Z0-9_]+)=(.*)$/.exec(a);
+        if (m) env[m[1]!] = m[2]!;
+        else pos.push(a);
+    }
+    const positionalTarget = pos[0] && /^\d+$/.test(pos[0]) ? Number(pos[0]) : undefined;
+    const targetLevel = Number(positionalTarget ?? env.TARGET_LEVEL ?? 99);
+    const cap = Number(env.CAP ?? 250_000);
+    const tripCap = Number(env.TRIP_CAP ?? 6000);
+    const home = (env.HOME_BANK ?? 'falador') as TripHome;
+    const returnBy = (env.RETURN_BY ?? 'walk') as 'walk' | 'teleport';
+    const sharks = Number(env.SHARKS ?? 2);
+    const maxTrips = Number(env.MAX_TRIPS ?? 100);
+    const killsPerTrip = Number(env.KILLS_PER_TRIP ?? 13);
+    const minArrows = Number(env.MIN_ARROWS ?? 100);
+    const rawArrow = env.ARROW?.trim().toLowerCase() as BlueArrowName | undefined;
+    const makeMsbIfMissing = env.MAKE_MSB !== '0';
+    if (
+        !Number.isSafeInteger(targetLevel) || targetLevel < 50 || targetLevel > 99
+        || !Number.isSafeInteger(cap) || cap < 500
+        || !Number.isSafeInteger(tripCap) || tripCap < 500 || tripCap > 10_000
+        || !(home in TRIP_HOMES)
+        || (returnBy !== 'walk' && returnBy !== 'teleport')
+        || !Number.isSafeInteger(sharks) || sharks < 0 || sharks > 10
+        || !Number.isSafeInteger(maxTrips) || maxTrips < 1
+        || !Number.isSafeInteger(killsPerTrip) || killsPerTrip < 1 || killsPerTrip > 20
+        || !Number.isSafeInteger(minArrows) || minArrows < 100
+        || (rawArrow && !(BLACK_ARROWS as readonly string[]).includes(rawArrow))
+    ) {
+        throw Error('invalid ranged-dragons options (target 50..99, tripCap 500..10000, falador|varrock, walk|teleport)');
+    }
+    return {
+        targetLevel,
+        cap,
+        tripCap,
+        home,
+        returnBy,
+        sharks,
+        maxTrips,
+        killsPerTrip,
+        minArrows,
+        ...(rawArrow ? { arrow: rawArrow } : {}),
+        makeMsbIfMissing,
+    };
+}
+
+async function equipItemFromPack(s: CombatSession, id: number, slot: number): Promise<void> {
+    if (s.sdk.getEquipment().some(e => e.id === id && e.slot === slot)) return;
+    const item = s.sdk.getInventory().find(i => i.id === id);
+    if (!item) throw Error(`missing item ${id} to equip in slot ${slot}`);
+    const res = await s.bot.equipItem(item);
+    if (!res.success || !(await waitUntil(s, () => s.sdk.getEquipment().some(e => e.id === id && e.slot === slot), { timeoutTicks: 8 }))) {
+        throw Error(`failed to equip ${id} into slot ${slot}: ${res.message ?? 'unobserved'}`);
+    }
+}
+
+async function eatSharkIfLow(s: CombatSession, minHp = 45): Promise<number> {
+    let eaten = 0;
+    while ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < minHp) {
+        const shark = s.sdk.getInventory().find(i => i.id === SHARK_ID);
+        if (!shark) break;
+        const before = heldCount(s, SHARK_ID);
+        await s.direct({ type: 'useInventoryItem', slot: shark.slot, optionIndex: 1, reason: 'SDK' });
+        if (!(await waitUntil(s, () => heldCount(s, SHARK_ID) < before, { timeoutTicks: 5 }))) break;
+        eaten++;
+    }
+    return eaten;
+}
+
+async function reclaimAntiDragonShieldFromDuke(s: CombatSession, stop: () => boolean): Promise<void> {
+    if (heldCount(s, ANTIDRAGON_SHIELD_ID) + wornCount(s, ANTIDRAGON_SHIELD_ID) > 0) return;
+    const world = await getWorld();
+    const acct = accountOf(s);
+    const walk = async (to: { x: number; z: number; level: number }) => {
+        const ac = new AbortController();
+        const timer = setInterval(() => { if (stop()) ac.abort(); }, 200);
+        try {
+            const r = await goTo(s, world, to, acct, { legTimeoutTicks: 150, signal: ac.signal });
+            if (!r.ok) throw Error(`Duke Horacio walk failed: ${r.detail ?? r.reason}`);
+        } finally {
+            clearInterval(timer);
+        }
+    };
+    const pos = () => s.sdk.getState()?.player;
+    if ((pos()?.level ?? 0) === 0 && Math.max(Math.abs((pos()?.worldX ?? 0) - LUMBRIDGE_ENTRANCE.x), Math.abs((pos()?.worldZ ?? 0) - LUMBRIDGE_ENTRANCE.z)) > 15) {
+        await walk(LUMBRIDGE_ENTRANCE);
+    }
+    const climb = async (dir: 'up' | 'down', targetLevel: number) => {
+        const re = dir === 'up' ? /climb-up/i : /climb-down/i;
+        await walk({ x: 3206, z: 3210, level: pos()?.level ?? 0 });
+        for (let i = 0; i < 6 && (pos()?.level ?? 0) !== targetLevel && !stop(); i++) {
+            const stairs = s.sdk.getState()?.nearbyLocs.find(l =>
+                /stair/i.test(l.name)
+                && Math.max(Math.abs(l.x - DUKE_STAIRS.x), Math.abs(l.z - DUKE_STAIRS.z)) <= 3
+                && l.optionsWithIndex.some(o => re.test(o.text)),
+            );
+            if (!stairs) throw Error(`Lumbridge castle stairs (${dir}) not found`);
+            await s.bot.interactLoc(stairs, re);
+            if (await waitUntil(s, () => (pos()?.level ?? 0) === targetLevel, { timeoutTicks: 10 })) break;
+        }
+        if ((pos()?.level ?? 0) !== targetLevel) throw Error(`Failed to climb ${dir} to Duke Horacio`);
+    };
+    if ((pos()?.level ?? 0) === 0) await climb('up', 1);
+    const door = s.sdk.getState()?.nearbyLocs.find(l => /door/i.test(l.name) && l.x === 3207 && l.z === 3222 && l.optionsWithIndex.some(o => /^open$/i.test(o.text)));
+    if (door) {
+        await s.bot.interactLoc(door, /^open$/i);
+        await waitTicks(s, 2);
+    }
+    await walk(DUKE_ROOM);
+    const duke = s.sdk.getState()?.nearbyNpcs.find(n => /^duke horacio$/i.test(n.name));
+    if (!duke) throw Error('Duke Horacio not found');
+    await s.bot.talkTo(duke);
+    for (let t = 0; t < 40 && heldCount(s, ANTIDRAGON_SHIELD_ID) === 0 && !stop(); t++) {
+        const dlg = s.sdk.getDialog();
+        if (dlg?.isOpen && !dlg.isWaiting) {
+            const match = dlg.options.find(o => /seek a shield|dragon/i.test(o.text));
+            await s.direct({
+                type: 'clickDialogOption',
+                optionIndex: match?.index ?? dlg.options[0]?.index ?? 0,
+                reason: 'SDK',
+            });
+        }
+        await waitTicks(s, 1);
+    }
+    if (heldCount(s, ANTIDRAGON_SHIELD_ID) === 0) throw Error('Failed to reclaim Anti-dragon shield from Duke Horacio');
+    await climb('down', 0);
+}
+
+async function ensureMagicShortbowOwned(s: CombatSession, stock: StockMap, stop: () => boolean): Promise<void> {
+    if ((stock[MAGIC_SHORTBOW_ID] ?? 0) > 0) return;
+    if ((stock[UNSTRUNG_MAGIC_SHORTBOW_ID] ?? 0) > 0 && (stock[BOW_STRING_ID] ?? 0) > 0) {
+        if (heldCount(s, UNSTRUNG_MAGIC_SHORTBOW_ID) === 0) {
+            const row = s.sdk.getState()?.bank.items.find(i => i.id === UNSTRUNG_MAGIC_SHORTBOW_ID);
+            if (!row || !(await s.bot.withdrawItem(row, 1)).success) throw Error('failed to withdraw unstrung magic shortbow');
+        }
+        if (heldCount(s, BOW_STRING_ID) === 0) {
+            const row = s.sdk.getState()?.bank.items.find(i => i.id === BOW_STRING_ID);
+            if (!row || !(await s.bot.withdrawItem(row, 1)).success) throw Error('failed to withdraw bow string');
+        }
+        await s.bot.closeBank();
+        const bow = s.sdk.getInventory().find(i => i.id === UNSTRUNG_MAGIC_SHORTBOW_ID);
+        const str = s.sdk.getInventory().find(i => i.id === BOW_STRING_ID);
+        if (!bow || !str) throw Error('missing unstrung magic shortbow or bow string after withdraw');
+        await s.direct({ type: 'useItemOnItem', sourceSlot: bow.slot, targetSlot: str.slot, reason: 'SDK' });
+        if (!(await waitUntil(s, () => heldCount(s, MAGIC_SHORTBOW_ID) > 0 || stop(), { timeoutTicks: 10 })) || heldCount(s, MAGIC_SHORTBOW_ID) === 0) {
+            throw Error('stringing magic shortbow failed');
+        }
+        return;
+    }
+    throw Error('ranged-dragons prerequisite: missing magic_shortbow (861) or unstrung_magic_shortbow + bow_string');
+}
+
+function snapshotCarried(s: CombatSession): Map<number, number> {
+    const out = new Map<number, number>();
+    for (const row of [...s.sdk.getInventory(), ...s.sdk.getEquipment()]) {
+        if (row.count > 0) out.set(row.id, (out.get(row.id) ?? 0) + row.count);
+    }
+    return out;
+}
+
+export async function campBlueDragonKills(
+    s: CombatSession,
+    o: { kills: number; perKillCap: number; stop: () => boolean },
+): Promise<{
+    ok: boolean;
+    failure: string;
+    kills: number;
+    ammo: number;
+    ammoUsed: number;
+    foods: number;
+    drops: Record<number, number>;
+    xpGain: number;
+}> {
+    const startXp = s.sdk.getSkillXp('Ranged') ?? 0;
+    const quiver0 = () => s.sdk.getEquipment().find(e => e.slot === 13);
+    const arrowId = quiver0()?.id ?? 884;
+    const ammo0 = quiver0()?.count ?? 0;
+    let foods = await eatSharkIfLow(s, 45);
+    await equipItemFromPack(s, MAGIC_SHORTBOW_ID, 3);
+    const shootable = campShootable(BLUE_DRAGON, s.sdk.getEquipment().find(i => i.slot === 3)?.id);
+    const own = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
+    let kills = 0;
+    let misses = 0;
+    let failure = '';
+    const drops: Record<number, number> = {};
+
+    try {
+        while (kills < o.kills && !o.stop()) {
+            if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 35) foods += await eatSharkIfLow(s, 45);
+            if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 30) break;
+            if ((quiver0()?.count ?? 0) < 100) break;
+            if (s.sdk.getInventory().length > 25) break;
+
+            const ready = () => !!selectCampTarget(s.sdk.getState()?.nearbyNpcs ?? [], BLUE_DRAGON, own, shootable);
+            if (!(await waitUntil(s, () => o.stop() || ready(), { timeoutTicks: 200 })) || !ready()) {
+                if (!o.stop()) failure = 'no dragon in bow range for 200 ticks';
+                break;
+            }
+
+            const before = snapshotCarried(s);
+            const res = await runRangedCamp(s, BLUE_DRAGON, { cap: o.perKillCap, stop: o.stop });
+            const after = snapshotCarried(s);
+            for (const [id, n] of after) {
+                if (id === arrowId || id === SHARK_ID || id === MAGIC_SHORTBOW_ID || id === ANTIDRAGON_SHIELD_ID || id === DUSTY_KEY_ID) continue;
+                const gain = n - (before.get(id) ?? 0);
+                if (gain > 0) drops[id] = (drops[id] ?? 0) + gain;
+            }
+            if (!res.ok) {
+                const p = s.sdk.getState()?.player;
+                if (res.injured || !p || p.isDead || o.stop() || ++misses > 4) {
+                    if (!o.stop()) failure = res.failure || 'camp kill not credited';
+                    break;
+                }
+                if (p.worldX !== BLUE_DRAGON.safe.x || p.worldZ !== BLUE_DRAGON.safe.z) {
+                    await s.sdk.sendWalk(BLUE_DRAGON.safe.x, BLUE_DRAGON.safe.z);
+                    await waitUntil(s, () => s.sdk.getState()?.player?.worldX === BLUE_DRAGON.safe.x && s.sdk.getState()?.player?.worldZ === BLUE_DRAGON.safe.z || o.stop(), { timeoutTicks: 10 });
+                }
+                continue;
+            }
+            kills += 1;
+        }
+    } finally {
+        // Re-equip the Anti-dragon shield before walking past the dragons on dungeon exit.
+        if (heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
+            await equipItemFromPack(s, ANTIDRAGON_SHIELD_ID, 5).catch(() => undefined);
+        }
+    }
+
+    const ammoAfter = s.sdk.getEquipment().find(e => e.slot === 13 && e.id === arrowId)?.count ?? 0;
+    return {
+        ok: !failure,
+        failure,
+        kills,
+        ammo: arrowId,
+        ammoUsed: Math.max(0, ammo0 - ammoAfter),
+        foods,
+        drops,
+        xpGain: (s.sdk.getSkillXp('Ranged') ?? startXp) - startXp,
+    };
+}
+
+export async function runRangedDragons(
+    s: CombatSession,
+    opts: RangedDragonsOptions,
+): Promise<RangedDragonsResult> {
+    const start = s.tick();
+    const startLevel = levelForXp(s.sdk.getSkillXp('Ranged') ?? 0);
+    const targetXp = xpForLevel(opts.targetLevel);
+    const stop = () => !!opts.stop?.() || s.tick() - start >= opts.cap;
+    const currentXp = () => s.sdk.getSkillXp('Ranged') ?? 0;
+    const currentLevel = () => levelForXp(currentXp());
+
+    const tripSummaries: BlueDragonTripSummary[] = [];
+    let kills = 0;
+    let bonesBanked = 0;
+    let hidesBanked = 0;
+    let arrowsSpent = 0;
+    let failure = '';
+
+    if (currentXp() >= targetXp) {
+        return {
+            ok: true,
+            startLevel,
+            level: currentLevel(),
+            targetLevel: opts.targetLevel,
+            xpGain: 0,
+            trips: 0,
+            kills: 0,
+            bonesBanked: 0,
+            hidesBanked: 0,
+            arrowsSpent: 0,
+            ticks: 0,
+            failure: '',
+            tripSummaries,
+        };
+    }
+
+    if (currentLevel() < 50) {
+        throw Error(`ranged-dragons requires Ranged >= 50 for magic_shortbow (got ${currentLevel()})`);
+    }
+
+    const homeTile = { ...TRIP_HOMES[opts.home].bank, level: 0 };
+    const world = await getWorld();
+    const acct = accountOf(s);
+    const ensureHomeBank = async () => {
+        const p = s.sdk.getState()?.player;
+        if (!p || p.level !== homeTile.level || Math.max(Math.abs(p.worldX - homeTile.x), Math.abs(p.worldZ - homeTile.z)) > 4) {
+            const ac = new AbortController();
+            const timer = setInterval(() => { if (stop()) ac.abort(); }, 200);
+            try {
+                const walk = await goTo(s, world, homeTile, acct, { legTimeoutTicks: 150, signal: ac.signal });
+                if (!walk.ok) throw Error(`walk to ${opts.home} bank failed: ${walk.detail ?? walk.reason}`);
+            } finally {
+                clearInterval(timer);
+            }
+        }
+        const open = await ensureBankOpen(s as any, { targetBank: homeTile, boundsRadius: 4 });
+        if (!open.ok) throw Error(`failed to open ${opts.home} bank`);
+        await depositPack(s);
+        await waitTicks(s, 1);
+    };
+
+    await ensureHomeBank();
+    let stock = combineStock(s.sdk.getState()?.bank.items ?? [], s.sdk.getInventory(), s.sdk.getEquipment());
+
+    if ((stock[ANTIDRAGON_SHIELD_ID] ?? 0) === 0) {
+        await s.bot.closeBank();
+        await reclaimAntiDragonShieldFromDuke(s, stop);
+        await ensureHomeBank();
+        stock = combineStock(s.sdk.getState()?.bank.items ?? [], s.sdk.getInventory(), s.sdk.getEquipment());
+    }
+    if ((stock[DUSTY_KEY_ID] ?? 0) === 0) {
+        await s.bot.closeBank();
+        await runDustyKey(Math.min(3000, Math.max(500, opts.cap - (s.tick() - start))), undefined, s as any);
+        await ensureHomeBank();
+        stock = combineStock(s.sdk.getState()?.bank.items ?? [], s.sdk.getInventory(), s.sdk.getEquipment());
+    }
+    if ((stock[MAGIC_SHORTBOW_ID] ?? 0) === 0) {
+        await ensureMagicShortbowOwned(s, stock, stop);
+        await ensureHomeBank();
+        stock = combineStock(s.sdk.getState()?.bank.items ?? [], s.sdk.getInventory(), s.sdk.getEquipment());
+    }
+
+    await s.bot.closeBank();
+
+    const startXp = currentXp();
+    while (currentXp() < targetXp && tripSummaries.length < opts.maxTrips && !stop()) {
+        const remaining = opts.cap - (s.tick() - start);
+        if (remaining < 400) break;
+
+        const arrow = selectBlueArrow(stock, opts.arrow, opts.minArrows);
+        if (!arrow) {
+            failure = `out of usable arrows (<${opts.minArrows})`;
+            break;
+        }
+        const arrowCount = computeTripArrowWithdraw(arrow.count, opts.minArrows, 2000);
+        const sharkCount = Math.min(opts.sharks, stock[SHARK_ID] ?? 0);
+        const canTele = opts.returnBy === 'teleport'
+            && (stock[563] ?? 0) >= 1
+            && (stock[556] ?? 0) >= 3
+            && (stock[opts.home === 'falador' ? 555 : 554] ?? 0) >= 1;
+        const effectiveReturn = canTele ? 'teleport' : 'walk';
+
+        const kit = buildBlueDragonTripKit({
+            arrow,
+            arrows: arrowCount,
+            sharks: sharkCount,
+            home: opts.home,
+            teleportRunes: effectiveReturn === 'teleport',
+        });
+
+        let campRes: Awaited<ReturnType<typeof campBlueDragonKills>> | undefined;
+        const tripNum = tripSummaries.length + 1;
+        const trip = await combatTrip(
+            s,
+            'blue',
+            async tripStop => {
+                campRes = await campBlueDragonKills(s, {
+                    kills: opts.killsPerTrip,
+                    perKillCap: Math.min(2500, Math.max(400, opts.tripCap - 350)),
+                    stop: () => tripStop() || stop() || currentXp() >= targetXp,
+                });
+                return campRes;
+            },
+            {
+                cap: Math.min(opts.tripCap, remaining),
+                stop,
+                kit,
+                home: opts.home,
+                returnBy: effectiveReturn,
+            },
+        );
+
+        const tripKills = campRes?.kills ?? 0;
+        const tripBones = campRes?.drops[DRAGON_BONES_ID] ?? 0;
+        const tripHides = campRes?.drops[BLUE_DRAGONHIDE_ID] ?? 0;
+        const tripAmmoUsed = campRes?.ammoUsed ?? 0;
+        kills += tripKills;
+        bonesBanked += tripBones;
+        hidesBanked += tripHides;
+        arrowsSpent += tripAmmoUsed;
+
+        const summary: BlueDragonTripSummary = {
+            trip: tripNum,
+            ok: trip.ok,
+            kills: tripKills,
+            arrowId: arrow.id,
+            ammoUsed: tripAmmoUsed,
+            bones: tripBones,
+            hides: tripHides,
+            xpGain: campRes?.xpGain ?? 0,
+            level: currentLevel(),
+            ticks: trip.ticks,
+            failure: trip.failure,
+        };
+        tripSummaries.push(summary);
+        console.log('RANGED_DRAGONS_TRIP ' + JSON.stringify(summary));
+
+        if (!trip.ok) {
+            failure = trip.failure || 'blue dragon trip failed';
+            break;
+        }
+        if (trip.final) stock = trip.final;
+        else {
+            await ensureHomeBank();
+            stock = combineStock(s.sdk.getState()?.bank.items ?? [], s.sdk.getInventory(), s.sdk.getEquipment());
+            await s.bot.closeBank();
+        }
+    }
+
+    const finalLevel = currentLevel();
+    const xpGain = currentXp() - startXp;
+    const ticks = s.tick() - start;
+    const ok = !failure && finalLevel >= opts.targetLevel && currentXp() >= targetXp;
+    return {
+        ok,
+        startLevel,
+        level: finalLevel,
+        targetLevel: opts.targetLevel,
+        xpGain,
+        trips: tripSummaries.length,
+        kills,
+        bonesBanked,
+        hidesBanked,
+        arrowsSpent,
+        ticks,
+        failure: failure || (ok ? '' : `stopped at Ranged ${finalLevel}/${opts.targetLevel}`),
+        tripSummaries,
+    };
+}
+
+export async function runRangedDragonsCli(
+    argv: readonly string[] = process.argv.slice(2),
+    env: Record<string, string | undefined> = process.env,
+): Promise<void> {
+    const [account, ...rest] = argv;
+    if (!account) throw Error('Usage: bun scripts/route/ranged-dragons.ts <account> [targetLevel=99]');
+    const opts = parseRangedDragonsOptions(rest, env);
+    let stopped = false;
+    const onSig = () => { stopped = true; };
+    process.once('SIGINT', onSig);
+    process.once('SIGTERM', onSig);
+    const s = await openBot(account);
+    try {
+        const result = await runRangedDragons(s, { ...opts, stop: () => stopped });
+        console.log('RANGED_DRAGONS_RESULT ' + JSON.stringify(result));
+        await finish(
+            [s],
+            result.ok,
+            `ranged-dragons ranged=${result.startLevel}->${result.level} target=${result.targetLevel} trips=${result.trips} kills=${result.kills} xpGain=${result.xpGain} bones=${result.bonesBanked} hides=${result.hidesBanked} ammoUsed=${result.arrowsSpent} ticks=${result.ticks}${result.failure ? ` fail=${result.failure}` : ''}`,
+        );
+    } finally {
+        process.off('SIGINT', onSig);
+        process.off('SIGTERM', onSig);
+    }
+}
