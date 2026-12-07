@@ -168,7 +168,7 @@ try {
         // halves fixed Cross walks back over it (quest_horror.rs2:62-167).
         await q.walk('to bridge', [{ x: BRIDGE_L.x - 1, z: BRIDGE_L.z, tol: 0 }]);
         await useOn('plank west', ITEM.plank, BRIDGE_L, () => q.cnt(ITEM.plank) === 1 || q.sawText(/half a makeshift walkway/i));
-        await q.step('cross gap', () => q.opLoc(loc(BRIDGE_L), 1), () => x() >= 2599, 14, 3);
+        await q.step('cross gap', () => q.opLoc(loc(BRIDGE_L), 1), () => x() >= 2598, 14, 3);
         await q.waitTicks(1);
         await useOn('plank east', ITEM.plank, BRIDGE_R, () => !q.has(ITEM.plank) || q.sawText(/now made a makeshift walkway/i));
         await q.step('bridge back', () => q.opLoc(loc(BRIDGE_R), 1), () => x() <= 2595, 14, 3);

@@ -173,18 +173,28 @@ try {
     }
     // 5. The temple doors open now; a level 30 monk (priestperilevilmonk3) drops the golden key while %priestperil < 6
     // (evil_monks.rs2:52-56). Up to Drezel; through the cell door: "Tell me anyway.", "Yes." sets 5.
+    const pickupGoldKey = async () => {
+        if (!q.has(ITEM.goldKey) && q.inv().length >= 28) {
+            const drop = q.inv().find((it: any) => it.id === ITEM.ess) ?? q.inv().find((it: any) => /trout|salmon|lobster|cake|bread|swordfish|shark|tuna|bass/i.test(it.name ?? ''));
+            if (drop) {
+                await q.s.direct({ type: 'dropItem', slot: drop.slot, reason: 'SDK' });
+                await q.waitTicks(1);
+            }
+        }
+        for (let i = 0; i < 10 && !q.has(ITEM.goldKey); i++) {
+            const g = (q.st()?.groundItems ?? []).find((x: any) => x.id === ITEM.goldKey);
+            if (g && i % 3 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
+            await q.waitTicks(1);
+        }
+        if (!q.has(ITEM.goldKey)) await q.fail('no golden key');
+    };
     if (stage < 5) {
         await intoTemple('drezel');
         if (!q.has(ITEM.goldKey) && !q.has(ITEM.ironKey)) {
             if (q.lvl() > 0) await downFromDrezel('monk');
             await kill('monk', () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^monk of zamorak$/i.test(n.name) && n.combatLevel === 30).sort((a: any, b: any) => a.distance - b.distance)[0],
                 () => q.has(ITEM.goldKey) || (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.goldKey), 60);
-            for (let i = 0; i < 10 && !q.has(ITEM.goldKey); i++) {
-                const g = (q.st()?.groundItems ?? []).find((x: any) => x.id === ITEM.goldKey);
-                if (g && i % 3 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
-                await q.waitTicks(1);
-            }
-            if (!q.has(ITEM.goldKey)) await q.fail('no golden key');
+            await pickupGoldKey();
             q.milestone('key');
         }
         await upToDrezel('drezel 1');
@@ -223,12 +233,7 @@ try {
                 if (q.lvl() > 0) await downFromDrezel('monk');
                 await kill('monk', () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^monk of zamorak$/i.test(n.name) && n.combatLevel === 30).sort((a: any, b: any) => a.distance - b.distance)[0],
                     () => q.has(ITEM.goldKey) || (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.goldKey), 60);
-                for (let i = 0; i < 10 && !q.has(ITEM.goldKey); i++) {
-                    const g = (q.st()?.groundItems ?? []).find((x: any) => x.id === ITEM.goldKey);
-                    if (g && i % 3 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
-                    await q.waitTicks(1);
-                }
-                if (!q.has(ITEM.goldKey)) await q.fail('no golden key');
+                await pickupGoldKey();
             }
             if (q.lvl() > 0 && !under()) await downFromDrezel('key');
             if (!under()) await toTrapdoor('key');
