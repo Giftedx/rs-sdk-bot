@@ -353,10 +353,10 @@ async function eel(q: Q): Promise<void> {
     while (!q.has(ITEM.rawEel)) {
         await q.guard('eel');
         await keepPrayer(q);
-        if (q.T() - t0 > 1200) await q.fail('no eel');
+        if (q.T() - t0 > 1800) await q.fail('no eel');
         const near = () => npcsOf(q, [NPC.baby]).filter(n => n.distance <= 3);
         if (near().length) {
-            await cast(q, 'baby blue dragon', [NPC.baby], () => !near().length, { ticks: 120 });
+            await cast(q, 'baby blue dragon', [NPC.baby], () => !near().length, { ticks: 250 });
             await q.walk('lava back', [{ ...AT.lava, tol: 1 }]);
             last = -100;
             continue;

@@ -36,14 +36,14 @@ const ELVARG_GATE = { x: 2847, z: 9636 };                 // elvarg_gate_right 2
 const ITEM = {
     melzarKey: 1542, red: 1543, orange: 1544, yellow: 1545, blue: 1546, magenta: 1547, green: 1548,
     part1: 1535, part2: 1536, part3: 1537, map: 1538, shield: 1540, plank: 960, nails: 1539, hammer: 2347,
-    bomb: 1907, bowl: 1791, pot: 301, silk: 950, coins: 995, food: 379, cakes: [1891, 1893, 1895], bread: 2309, law: 563,
+    bomb: 1907, bowl: 1791, pot: 301, silk: 950, coins: 995, food: 379, meals: [385, 373, 379, 365, 361, 329, 333], cakes: [1891, 1893, 1895, 1897, 1899, 1901], bread: 2309, law: 563,
 };
 const NPC = { rat: 748, ghost: 749, skeleton: 750, zombie: 751, demon: 752, melzar: 753, elvarg: 742 };
 const PFM = 14;                                            // protect_from_melee (sdk PRAYER_INDICES)
 
 // Lobsters, or a strict account's stolen cakes and bread (scripts/route/stall-cakes.ts); never the wizard's mind bomb,
 // which the magic door takes.
-const q = await openQuest({ cap: 6000, eatAt: 60, food: [ITEM.food, ...ITEM.cakes, ITEM.bread], lumbridgeOk: true });
+const q = await openQuest({ cap: 6000, eatAt: 60, food: [...ITEM.meals, ...ITEM.cakes, ITEM.bread], lumbridgeOk: true });
 try {
     const FROM = q.stageFrom('DS_FROM');
     console.log(`DS_FROM ${FROM}`);

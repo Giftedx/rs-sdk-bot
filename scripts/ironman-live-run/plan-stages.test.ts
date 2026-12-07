@@ -65,13 +65,14 @@ describe('the optimized-order stage plan', () => {
                 }
             }
         }
-        // Thieving trains only in knight-coins, which stops at a coin target, and thieve-knights, which stops at 99.
+        // Thieving runs only in coin-target knight stints (knight-coins, rune-pickaxe) and thieve-knights (99).
         const thieving = planStages().filter(s => {
             const spec = planRowInfo(s.id)!.spec;
             return 'steps' in spec && spec.steps.some(st => /thieving/.test(st.text));
         }).map(s => s.args![1]);
-        expect(thieving).toEqual(['knight-coins', 'thieve-knights']);
+        expect(thieving).toEqual(['knight-coins', 'thieve-knights', 'rune-pickaxe']);
         expect((PLAN_ROWS['knight-coins'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_COINS=');
+        expect((PLAN_ROWS['rune-pickaxe'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_COINS=');
         expect((PLAN_ROWS['thieve-knights'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_LEVEL=99');
     });
 
