@@ -309,7 +309,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         stats.takenFrom[key] = (stats.takenFrom[key] ?? 0) + e.damage;
                         const needed = by && o.protect ? o.protect(by, st) : 14;
                         const reqLevel = needed === 12 ? 37 : needed === 13 ? 40 : 43;
-                        if (!stunned && (prayers.prayerLevel ?? 1) >= reqLevel && !/^elvarg\/14$/i.test(key) && !/^unknown\//i.test(key)) {
+                        if (!stunned && (prayers.prayerLevel ?? 1) >= reqLevel && !(worn === 14 && needed === 14) && !/^elvarg\/14$/i.test(key) && !/^unknown\//i.test(key)) {
                             protectableTaken += e.damage;
                         }
                     }

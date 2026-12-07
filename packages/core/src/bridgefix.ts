@@ -45,6 +45,8 @@ export function fixBridgedLocChanges(client: any): boolean {
     };
     world.valueAt = (layer: number, level: number, sceneX: number, sceneZ: number) =>
         valueAt.call(world, layer, raw(level, world.baseX + sceneX, world.baseZ + sceneZ), sceneX, sceneZ);
+    // SceneLite.collectNearbyLocs chunk fast-path reads raw chunks/overlay directly at scene level, bypassing valueAt.
+    if (typeof proto.hasChunks === 'function') world.hasChunks = () => false;
     world.__bridgeFix = true;
     // Locs changed before the fix (the login zone sync) were keyed by scene level; rebuild routing from what is left.
     world.collisionDirty = true;

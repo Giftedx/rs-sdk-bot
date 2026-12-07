@@ -400,16 +400,12 @@ try {
         if (irenaNpc && q.has(ITEM.ana)) {
             await q.talkTo(irenaNpc);
             await q.waitUntil(() => q.dialogOpen() || questDone, 15);
-            if (q.dialogOpen()) await q.converse([], () => !q.has(ITEM.ana), 10, true, ['R', 'R']);
-            await q.waitUntil(() => (!q.has(ITEM.ana) && q.dialogOpen()) || questDone, 15);
             if (!questDone && q.dialogOpen()) {
-                const anaPlan: readonly PlanToken[] = q.has(ITEM.goodKey) ? ['R'] : ['R', 'R', 'R'];
-                await q.converse([], () => !q.dialogOpen() || questDone, 10, true, anaPlan);
+                await q.converse([/^agility/i], () => !q.dialogOpen() || questDone, 25);
             }
-            await q.waitUntil(() => !q.dialogOpen() || questDone, 5);
             await q.waitUntil(() => q.dialogOpen() || questDone, 15);
             if (!questDone && q.dialogOpen()) {
-                await q.converse([/^agility/i], () => questDone, 25, true, ['R', 'R', 2483, 'R', 2483, 'R']);
+                await q.converse([/^agility/i], () => questDone, 25);
             }
         }
         if (!questDone) {

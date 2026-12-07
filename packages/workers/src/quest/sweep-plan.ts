@@ -307,7 +307,7 @@ export function scorpionAntipoisonNeeds(
     return need;
 }
 
-export const QUEST_FINDS: Record<string, readonly number[]> = { mm: [3183], druidspirit: [2952] };
+export const QUEST_FINDS: Record<string, readonly number[]> = { mm: [3183], druidspirit: [2952], seaslug: [596] };
 // The prayer points that the fire quests' fights use in melee (fireMelee) under Protect from Melee, the most of seeds
 // 7, 8, 9 at Prayer 47 (hosted runs 47445321395 and 47445870270, extra:ironman-*-melee): Tree Gnome Village 47 to 42,
 // Fight Arena 47 to 35, The Grand Tree 47 to 42. No run drank a prayer potion.
