@@ -26,6 +26,7 @@ import {
     prayerCovers,
     PRAYER_POTIONS,
     presetFor,
+    QUEST_ALT_PACK,
     QUEST_EXIT_RUNES,
     QUEST_FINDS,
     questGatherPlan,
@@ -120,6 +121,7 @@ export function questSweepNeeds(quest: string, level: (skill: string) => number,
     if (lv('Hitpoints') >= STURDY && lv('Defence') >= STURDY) for (const id of STURDY_OPTIONAL[quest] ?? []) base.delete(id);
     if (prayerCovers(quest, lv('Prayer'), fireQuestMelee(quest, lv), process.env.PRAYER_GUARD !== '0')) for (const id of PRAYER_POTIONS) base.delete(id);
     for (const id of [...ANTIPOISONS, ...(QUEST_FINDS[quest] ?? [])]) base.delete(id);
+    for (const i of QUEST_ALT_PACK[quest] ?? []) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
     base = fireQuestPack(quest, base, lv);
     for (const i of buildPack(quest, lv)) base.set(i.id, (base.get(i.id) ?? 0) + i.count);
     if (QUEST_EXIT_RUNES[quest]) base = withExitRunes(base, food, quest, lv('Magic')).base;

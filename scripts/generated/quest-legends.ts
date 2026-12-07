@@ -531,12 +531,37 @@ try {
         await opUntil('crevice', LOC.crevice, 2, () => x() <= 2798, [/^Yes please!$/], 60, 6);
     };
 
-    // ---- C: seeds, dried pool, potion, winch, heroes, heart, dagger ----
-    const chain = async (obstacles: Array<[L, Tile | undefined, () => boolean]>) => {
-        for (const [l, stand, ok] of obstacles) {
-            if (stand) await walk(`to ${l.id}`, stand, 0);
-            await opUntil(`obstacle ${l.id}`, l, 1, ok, [/nothing more exciting/i, /want to climb over/i], 60, 8);
+    const pocket = (): string => {
+        const px = x(), pz = z();
+        if (px < 2368 || px > 2431 || pz < 4702 || pz > 4740) return 'C';
+        if ((px >= 2377 && px <= 2380 && pz >= 4711 && pz <= 4716) || (px >= 2378 && px <= 2380 && pz === 4717)) return 'A';
+        if (px >= 2375 && px <= 2377 && pz >= 4717 && pz <= 4727) return 'K';
+        if ((px === 2378 && pz >= 4728 && pz <= 4730) || (px >= 2379 && px <= 2382 && pz >= 4729 && pz <= 4730)) return 'E';
+        if ((px >= 2382 && px <= 2384 && pz === 4728) || (px >= 2384 && px <= 2387 && pz >= 4726 && pz <= 4727)) return 'F';
+        if (px >= 2388 && px <= 2391 && pz >= 4725 && pz <= 4730) return 'H';
+        if (px >= 2390 && px <= 2391 && pz >= 4719 && pz <= 4723) return 'I';
+        return 'C';
+    };
+    const toLanding: Record<string, [L, Tile, string]> = {
+        C: [loc(2964, 2390, 4718), { x: 2390, z: 4717 }, 'I'], I: [loc(2963, 2390, 4724), { x: 2390, z: 4723 }, 'H'], H: [loc(2962, 2387, 4728), { x: 2388, z: 4728 }, 'F'],
+        F: [loc(2961, 2382, 4729), { x: 2382, z: 4728 }, 'E'], E: [loc(2960, 2377, 4728), { x: 2378, z: 4728 }, 'K'], K: [loc(2959, 2377, 4717), { x: 2376, z: 4717 }, 'A'],
+    };
+    const toCave: Record<string, [L, Tile, string]> = {
+        A: [loc(2959, 2377, 4717), { x: 2378, z: 4717 }, 'K'], K: [loc(2960, 2377, 4728), { x: 2377, z: 4727 }, 'E'], E: [loc(2961, 2382, 4729), { x: 2382, z: 4730 }, 'F'],
+        F: [loc(2962, 2387, 4728), { x: 2387, z: 4727 }, 'H'], H: [loc(2963, 2390, 4724), { x: 2390, z: 4725 }, 'I'], I: [loc(2964, 2390, 4718), { x: 2390, z: 4719 }, 'C'],
+    };
+    const traverse = async (table: Record<string, [L, Tile, string]>, goal: string) => {
+        for (let k = 0; k < 16 && pocket() !== goal; k++) {
+            const from = pocket(), step = table[from];
+            if (!step) await q.fail(`no way from pocket ${from}`);
+            const [l, stand, next] = step!;
+            await walk(`pocket ${from}`, stand, 0);
+            // A fall lands in the main cave; a tile on the climb itself reads as no pocket, so only a still bot counts.
+            let at = '', still = 0;
+            const arrived = () => { const here = `${x()},${z()}`; still = here === at ? still + 1 : 0; at = here; return !open() && (pocket() === next || (pocket() !== from && still >= 4)); };
+            await opUntil(`pocket ${from} to ${next}`, l, 1, arrived, [/nothing more exciting/i, /want to climb over/i], 90, 10);
         }
+        if (pocket() !== goal) await q.fail(`pocket ${pocket()}, wanted ${goal}`);
     };
     const segC = async () => {
         if (process.env.LEG_C2 !== '1') {
@@ -599,14 +624,7 @@ try {
         await opUntil('winch', LOC.winchRope, 1, () => x() < 2500, [/shimmy down/i], 40, 8, [2934, 2935]);
         await shut();
         q.milestone('caves');
-        await chain([
-            [loc(2959, 2377, 4717), undefined, () => x() <= 2376],
-            [loc(2960, 2377, 4728), { x: 2377, z: 4727 }, () => x() >= 2378 && z() >= 4728],
-            [loc(2961, 2382, 4729), { x: 2382, z: 4730 }, () => z() <= 4728 && x() >= 2382],
-            [loc(2962, 2387, 4728), undefined, () => x() >= 2388],
-            [loc(2963, 2390, 4724), undefined, () => z() <= 4723],
-            [loc(2964, 2390, 4718), undefined, () => z() <= 4717],
-        ]);
+        await traverse(toCave, 'C');
         for (const [id, crystal, home] of [[NPC.san, ITEM.crystalA, { x: 2386, z: 4707 }], [NPC.irvig, ITEM.crystalB, { x: 2402, z: 4706 }], [NPC.ranalph, ITEM.crystalC, { x: 2409, z: 4699 }]] as Array<[number, number, Tile]>) {
             await room(1);
             await topUp(0.8, 0.6);
@@ -634,38 +652,6 @@ try {
     };
 
     // ---- D: Viyeldi, water, tree, totem, final fight ----
-    const pocket = (): string => {
-        const px = x(), pz = z();
-        if (px < 2368 || px > 2431 || pz < 4702 || pz > 4740) return 'C';
-        if (px >= 2378 && px <= 2380 && pz >= 4711 && pz <= 4717) return 'A';
-        if (px >= 2375 && px <= 2377 && pz >= 4717 && pz <= 4727) return 'K';
-        if ((px === 2378 && pz >= 4728 && pz <= 4730) || (px >= 2379 && px <= 2382 && pz >= 4729 && pz <= 4730)) return 'E';
-        if ((px >= 2382 && px <= 2384 && pz === 4728) || (px >= 2384 && px <= 2387 && pz >= 4726 && pz <= 4727)) return 'F';
-        if (px >= 2388 && px <= 2391 && pz >= 4725 && pz <= 4730) return 'H';
-        if (px >= 2390 && px <= 2391 && pz >= 4719 && pz <= 4723) return 'I';
-        return 'C';
-    };
-    const toLanding: Record<string, [L, Tile, string]> = {
-        C: [loc(2964, 2390, 4718), { x: 2390, z: 4717 }, 'I'], I: [loc(2963, 2390, 4724), { x: 2390, z: 4723 }, 'H'], H: [loc(2962, 2387, 4728), { x: 2388, z: 4728 }, 'F'],
-        F: [loc(2961, 2382, 4729), { x: 2382, z: 4728 }, 'E'], E: [loc(2960, 2377, 4728), { x: 2378, z: 4728 }, 'K'], K: [loc(2959, 2377, 4717), { x: 2376, z: 4717 }, 'A'],
-    };
-    const toCave: Record<string, [L, Tile, string]> = {
-        A: [loc(2959, 2377, 4717), { x: 2378, z: 4717 }, 'K'], K: [loc(2960, 2377, 4728), { x: 2377, z: 4727 }, 'E'], E: [loc(2961, 2382, 4729), { x: 2382, z: 4730 }, 'F'],
-        F: [loc(2962, 2387, 4728), { x: 2387, z: 4727 }, 'H'], H: [loc(2963, 2390, 4724), { x: 2390, z: 4725 }, 'I'], I: [loc(2964, 2390, 4718), { x: 2390, z: 4719 }, 'C'],
-    };
-    const traverse = async (table: Record<string, [L, Tile, string]>, goal: string) => {
-        for (let k = 0; k < 10 && pocket() !== goal; k++) {
-            const from = pocket(), step = table[from];
-            if (!step) await q.fail(`no way from pocket ${from}`);
-            const [l, stand, next] = step!;
-            await walk(`pocket ${from}`, stand, 0);
-            // A fall lands in the main cave; a tile on the climb itself reads as no pocket, so only a still bot counts.
-            let at = '', still = 0;
-            const arrived = () => { const here = `${x()},${z()}`; still = here === at ? still + 1 : 0; at = here; return !open() && (pocket() === next || (pocket() !== from && still >= 4)); };
-            await opUntil(`pocket ${from} to ${next}`, l, 1, arrived, [/nothing more exciting/i, /want to climb over/i], 60, 10);
-        }
-        if (pocket() !== goal) await q.fail(`pocket ${pocket()}, wanted ${goal}`);
-    };
     const north = () => z() >= 4691;                          // north of the barrier, in the caves
     const toRope = async () => {
         if (!north()) { await walk('barrier', { x: 2421, z: 4690 }, 0); await opUntil('barrier north', LOC.barrier, 1, north, [], 30, 6); }

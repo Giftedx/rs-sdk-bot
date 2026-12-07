@@ -256,6 +256,10 @@ try {
     m = mark();
     await go('grew', 2513, 3085, 3);
     await talk('grew 1', N.grew, [/don't eat me/i], () => seen(/knock one of his teeth out/i, m));
+    if (!q.has(O.berries)) {
+        await q.waitUntil(() => (q.st()?.groundItems ?? []).some((i: any) => i.id === O.berries), 20);
+        if ((q.st()?.groundItems ?? []).some((i: any) => i.id === O.berries)) await pickup('island berries', O.berries);
+    }
     await islandOut();
     q.milestone('grew asks');
 
@@ -299,6 +303,10 @@ try {
     await islandIn();
     await go('grew 2', 2513, 3085, 3);
     await talk('grew tooth', N.grew, [], () => q.has(O.part2) && q.has(O.c1));
+    if (!q.has(O.berries)) {
+        await q.waitUntil(() => (q.st()?.groundItems ?? []).some((i: any) => i.id === O.berries), 30);
+        await pickup('island berries', O.berries);
+    }
     await islandOut();
     // 9. The three parts on the wizard -> the ogre relic (=3).
     await toTop();

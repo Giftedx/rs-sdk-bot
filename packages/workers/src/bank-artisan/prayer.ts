@@ -48,7 +48,9 @@ export function prayerBank(p: { worldX: number; worldZ: number; level: number })
     const near = (x: number, z: number, n: number) => p.level === 0 && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= n;
     if (near(2655, 3283, 3)) return { x: 2655, z: 3283 };
     if (near(2619, 3332, 150)) return { x: 2619, z: 3332 };
+    if (near(2725, 3493, 50)) return { x: 2725, z: 3493 };
     if (near(3185, 3436, 3)) return { x: 3185, z: 3436 };
+    if (near(3253, 3420, 4)) return { x: 3253, z: 3420 };
     if (near(3092, 3243, 220)) return { x: 3092, z: 3243 };
     throw Error('no prayer progress: unsupported ordinary bank entry');
 }

@@ -349,8 +349,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:legends-strict (self-gathered Legends prep and solo run with Prayer/Herblore rewards)',
     },
     'pray-finish': {
-        steps: [{ text: 'scripts/aio-skiller.ts prayer bury TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 } }],
-        evidence: 'skiller:prayer:bury with TARGET_LEVEL=99 (the dragon bones the Ranged row banks)',
+        steps: [
+            { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=536 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 } },
+            { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=532 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 } },
+        ],
+        evidence: 'skiller:prayer:bury with BONE_ID=536+532 BURY_HELD=1 TARGET_LEVEL=99 after holy-grail and qp-morytania-chain',
     },
     regicide: {
         steps: [
@@ -377,10 +380,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'rune-mysteries': { steps: [quester('runemysteries', 'Rune Mysteries Quest')], evidence: 'quest-runemysteries.ts 432-449t' },
     'qp-morytania-chain': {
         steps: [
+            { text: 'scripts/route/morytania-prep.ts' },
+            { text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 MAX_TRIPS=2 -- mining essence 3000 28' },
             sweep('priestperil', 'Priest in Peril'), sweep('druidspirit', 'Nature Spirit'), sweep('mortton', 'Shades of Mortton'),
             sweep('routequest', 'In Search of the Myreque'), sweep('hauntedmine', 'Haunted Mine'),
+            { text: 'scripts/route/morytania-prep.ts exit' },
         ],
-        evidence: 'research/quest-points-board.md (the 5 quests of the row)',
+        evidence: 'research/quest-points-board.md (the 5 quests of the row; morytania-prep + 2 essence trips supply them)',
     },
     'cooks-assistant': {
         steps: [
@@ -394,7 +400,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:craft-entrana-glass-99 (bankless Entrana glassblowing to Crafting 99)',
     },
     'water-talisman': {
-        steps: [{ text: 'scripts/aio-fighter.ts wizard "UNTIL_ITEM=water talisman"' }], items: ['Water talisman'],
+        steps: [{ text: 'scripts/aio-fighter.ts wizard BANK_PACK=1 "UNTIL_ITEM=water talisman"' }], items: ['Water talisman'],
         evidence: 'fighter:wizard hosted run 47455728979 (UNTIL_ITEM=water talisman)',
     },
     'curse-kit': {
@@ -402,7 +408,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         items: ['Staff of earth'], evidence: 'extra:zaff-staff-earth',
     },
     'body-talisman': {
-        steps: [{ text: 'scripts/aio-fighter.ts ardougne_guard MAX_KILLS=300 "UNTIL_ITEM=body talisman"' }], items: ['Body talisman'],
+        steps: [{ text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=300 "UNTIL_ITEM=body talisman"' }], items: ['Body talisman'],
         evidence: 'fighter:ardougne_guard hosted run 47449909718',
     },
     'magic-66-curse': {
@@ -418,15 +424,18 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'herblore-druids to Herblore 99 (Yanille chaos druids, Wizards Guild vials, secondaries)',
     },
     'rune-pickaxe': {
-        steps: [{ text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28' }], items: ['Rune pickaxe'],
-        evidence: 'extra:rune-pickaxe-nurmof',
+        steps: [
+            { text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=35000 TICKS=4000"' },
+            { text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28' },
+        ], items: ['Rune pickaxe'],
+        evidence: 'knights TARGET_COINS=35000 then extra:rune-pickaxe-nurmof',
     },
     'mine-zoo-iron': {
         steps: [{ text: 'scripts/route/zoo-iron.ts 99', trains: { skill: 'Mining', level: 99 } }],
         evidence: 'extra:mining-zoo-knife-99 (rune) and extra:mining-zoo-knife-bronze (hosted run 47657537329): the knife reset makes the bronze starter as fast',
     },
     'fire-talisman': {
-        steps: [{ text: 'scripts/aio-fighter.ts dark_wizard MAX_KILLS=600 CAP=20000 "UNTIL_ITEM=fire talisman"' }],
+        steps: [{ text: 'scripts/aio-fighter.ts dark_wizard BANK_PACK=1 MAX_KILLS=600 CAP=20000 "UNTIL_ITEM=fire talisman"' }],
         items: ['Fire talisman'],
         evidence: 'fighter:dark_wizard until Fire talisman drops and banks at Falador West',
     },

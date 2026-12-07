@@ -197,17 +197,10 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
 
     const needAemad = miss.needRopes > 0 || miss.needPickaxe;
     if (miss.needVialWater) {
+        await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(200, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
         await closeBankChecked(q);
-        // Wizards' Guild floor 2 has a free vial (229) spawn + sink (or Catherby 2808,3343) without touching shops.
-        const gotVial = await pickupGroundItem(q, 'vial spawn', WATCHTOWER_PREP_ITEMS.vialEmpty, { x: 2808, z: 3343, tol: 2 }, 1, 60);
-        if (gotVial) {
-            await q.travel('catherby fountain vial', { x: 2802, z: 3440, tol: 2 });
-            for (let f = 0; f < 4 && !q.has(WATCHTOWER_PREP_ITEMS.vialWater); f++) {
-                const water = q.findLoc((l: any) => /fountain|sink|well|pump/i.test(l.name ?? ''));
-                if (water) await q.useOnLoc(WATCHTOWER_PREP_ITEMS.vialEmpty, water);
-                await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.vialWater), 6);
-            }
-        }
+        await q.travel('to jiminua vial', { x: 2775, z: 3108, tol: 3 });
+        await buyFromNpcShop(q, /^jiminua$/i, [{ id: WATCHTOWER_PREP_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }]);
         bank = await openBankChecked(q, 'post vial fill bank', { x: 2655, z: 3283 });
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);

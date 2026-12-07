@@ -323,7 +323,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         const by = findDamageSourceNpc(st, selfSlot);
                         const key = `${damageSourceName(st, p, selfSlot)}/${worn < 0 ? 'none' : worn}`;
                         stats.takenFrom[key] = (stats.takenFrom[key] ?? 0) + e.damage;
-                        const needed = by && o.protect ? o.protect(by, st) : 14;
+                        const forced = forcedProtects.length ? forcedProtects[forcedProtects.length - 1] : undefined;
+                        const needed = forced ?? (by && o.protect ? o.protect(by, st) : 14);
                         const reqLevel = needed === 12 ? 37 : needed === 13 ? 40 : 43;
                         const dagMotherSwitch = by !== undefined && by.id >= 1348 && by.id <= 1356 && (worn === 13 || worn === 14) && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 2;
                         const inFlightFromProtected = (needed !== 14 && worn >= 12 && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 4) || dagMotherSwitch;

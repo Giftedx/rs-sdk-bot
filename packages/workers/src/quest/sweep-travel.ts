@@ -1501,8 +1501,285 @@ export async function reachStart(
         if (!e.ok) throw Error(e.detail);
         return;
     }
+    if (isMorytaniaTile(start)) {
+        const m = await enterMorytania(s, world, start, reserve);
+        if (!m.ok) throw Error(m.detail);
+        return;
+    }
     const r = await walkFar(s, world, start, 150, { reserve });
     if (!r.ok) throw Error(`start walk failed to ${JSON.stringify(start)}: ${r.reason} ${r.detail}`);
+}
+
+const inHauntedMineGrid = (p: { worldX: number; worldZ: number; level: number }) =>
+    p.level === 0 && p.worldX >= 2680 && p.worldX <= 2830 && p.worldZ >= 4410 && p.worldZ <= 4620;
+const inNatureGrotto = (p: { worldX: number; worldZ: number; level: number }) =>
+    (p.level === 0 || p.level === 1) && p.worldX >= 3430 && p.worldX <= 3455 && p.worldZ >= 9725 && p.worldZ <= 9755;
+const inGrottoIsland = (p: { worldX: number; worldZ: number; level: number }) =>
+    p.level === 0 && p.worldX >= 3430 && p.worldX <= 3455 && p.worldZ >= 3330 && p.worldZ <= 3350;
+const inPaterdomusCellar = (p: { worldX: number; worldZ: number; level: number }) =>
+    p.level === 0 && p.worldX >= 3398 && p.worldX <= 3445 && p.worldZ >= 9880 && p.worldZ <= 9920;
+const inMorytaniaSurface = (p: { worldX: number; worldZ: number; level: number }) =>
+    p.level === 0 && p.worldX >= 3423 && p.worldX <= 3720 && p.worldZ >= 3150 && p.worldZ <= 3600;
+const isMorytaniaTile = (t: Tile) =>
+    inMorytaniaSurface({ worldX: t.x, worldZ: t.z, level: t.level }) ||
+    inPaterdomusCellar({ worldX: t.x, worldZ: t.z, level: t.level });
+
+async function morytaniaWalk(
+    s: Session,
+    points: ReadonlyArray<{ x: number; z: number; tol: number }>,
+    legTicks = 600,
+): Promise<{ ok: boolean; detail?: string }> {
+    const deps = await sessionWalker(s);
+    const st = () => s.sdk.getState();
+    const pos = () => st()?.player;
+    const from = pos();
+    const res = await walkQuestCorridor(
+        {
+            tick: () => s.tick(),
+            stop: () => pos()?.isDead === true,
+            near: (pt, tol) => {
+                const q = pos();
+                return !!q && Math.max(Math.abs(q.worldX - pt.x), Math.abs(q.worldZ - pt.z)) <= tol;
+            },
+            walk: (pts, opts) => walkPath(deps, pts, opts),
+        },
+        [...points],
+        s.tick() + legTicks,
+    );
+    if (!res.ok) {
+        return { ok: false, detail: `Morytania walk failed from ${from?.worldX},${from?.worldZ},${from?.level} to ${JSON.stringify(points)} (at ${pos()?.worldX},${pos()?.worldZ},${pos()?.level}): ${res.detail}` };
+    }
+    return res;
+}
+
+async function morytaniaLocStep(
+    s: Session,
+    label: string,
+    locIds: readonly number[],
+    x: number,
+    z: number,
+    opRe: RegExp,
+    done: () => boolean,
+    tries = 8,
+): Promise<{ ok: boolean; detail?: string }> {
+    const st = () => s.sdk.getState();
+    for (let i = 0; i < tries && !done(); i++) {
+        const loc = (st()?.nearbyLocs ?? []).find((l) => locIds.includes(l.id) && Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1)
+            ?? (st()?.nearbyLocs ?? []).find((l) => Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1);
+        const op = (loc?.optionsWithIndex ?? []).find((o) => opRe.test(o.text))?.opIndex ?? 1;
+        const locId = loc?.id ?? locIds[0];
+        if (locId !== undefined) {
+            await s.direct({ type: 'interactLoc', locId, x: loc?.x ?? x, z: loc?.z ?? z, optionIndex: op, reason: 'SDK' });
+        }
+        if (await waitUntil(s, done, { timeoutTicks: 12 })) return { ok: true };
+        const dlg = st()?.dialog;
+        if (dlg?.isOpen && !dlg.isWaiting) await s.sdk.sendClickDialog(0).catch(() => undefined);
+    }
+    return done() ? { ok: true } : { ok: false, detail: `Morytania step failed: ${label}` };
+}
+
+async function enterMorytania(
+    s: Session,
+    world: World,
+    start: Tile,
+    reserve?: ReadonlyMap<number, number>,
+): Promise<{ ok: boolean; detail?: string }> {
+    const st = () => s.sdk.getState();
+    const pos = () => st()?.player;
+    const cur = pos();
+    if (!cur) return { ok: false, detail: 'Morytania entry missing player state' };
+    if (!inPaterdomusCellar(cur) && !inMorytaniaSurface(cur)) {
+        const w = await walkFar(s, world, { x: 3405, z: 3506, level: 0 }, 150, { reserve });
+        if (!w.ok) return { ok: false, detail: `Morytania Paterdomus approach failed: ${w.reason} ${w.detail}` };
+        const down = await morytaniaLocStep(s, 'north trapdoor down', [1568], 3405, 3507, /climb-down|^open$/i, () => !!pos() && inPaterdomusCellar(pos()!));
+        if (!down.ok) return down;
+    }
+    if (pos() && inPaterdomusCellar(pos()!)) {
+        if ((pos()?.worldZ ?? 0) >= 9895) {
+            const w1 = await morytaniaWalk(s, [{ x: 3405, z: 9895, tol: 0 }]);
+            if (!w1.ok) return w1;
+            const g1 = await morytaniaLocStep(s, 'cellar gate 1 in', [3444], 3405, 9895, /^open$/i, () => (pos()?.worldZ ?? 9999) < 9895);
+            if (!g1.ok) return g1;
+        }
+        if ((pos()?.worldX ?? 0) <= 3431) {
+            const w2 = await morytaniaWalk(s, [{ x: 3431, z: 9897, tol: 0 }]);
+            if (!w2.ok) return w2;
+            const g2 = await morytaniaLocStep(s, 'cellar gate 2 in', [3445], 3431, 9897, /^open$/i, () => (pos()?.worldX ?? 0) > 3431);
+            if (!g2.ok) return g2;
+        }
+        if (inPaterdomusCellar({ worldX: start.x, worldZ: start.z, level: start.level })) {
+            return morytaniaWalk(s, [{ x: start.x, z: start.z, tol: 2 }]);
+        }
+        const wb = await morytaniaWalk(s, [{ x: 3440, z: 9887, tol: 1 }]);
+        if (!wb.ok) return wb;
+        let bar = await morytaniaLocStep(s, 'holy barrier out', [3443], 3440, 9886, /pass/i, () => (pos()?.worldZ ?? 9999) < 9000, 4);
+        if (!bar.ok && pos() && inPaterdomusCellar(pos()!)) {
+            const wd = await morytaniaWalk(s, [{ x: 3440, z: 9895, tol: 2 }]);
+            if (wd.ok) {
+                await s.bot.talkTo(/^drezel$/i).catch(() => undefined);
+                for (let t = 0; t < 25; t++) {
+                    const d = st()?.dialog;
+                    if (!d?.isOpen) break;
+                    if (!d.isWaiting) await s.sdk.sendClickDialog(0).catch(() => undefined);
+                    await waitTicks(s, 1);
+                }
+                const wb2 = await morytaniaWalk(s, [{ x: 3440, z: 9887, tol: 1 }]);
+                if (wb2.ok) bar = await morytaniaLocStep(s, 'holy barrier retry', [3443], 3440, 9886, /pass/i, () => (pos()?.worldZ ?? 9999) < 9000);
+            }
+        }
+        if (!bar.ok) return bar;
+    }
+    const pSurf = pos();
+    if (!pSurf || !inMorytaniaSurface(pSurf)) return { ok: false, detail: 'Morytania surface unobserved after barrier' };
+    if (start.z < 3458 && pSurf.worldZ >= 3458) {
+        const wg = await morytaniaWalk(s, [{ x: 3443, z: 3459, tol: 1 }]);
+        if (!wg.ok) return wg;
+        const gate = await morytaniaLocStep(s, 'mort myre gate south', [3506, 3507], 3444, 3458, /^open$/i, () => (pos()?.worldZ ?? 9999) <= 3457);
+        if (!gate.ok) return gate;
+    } else if (start.z >= 3458 && pSurf.worldZ < 3458) {
+        const wg = await morytaniaWalk(s, [...(pSurf.worldZ < 3350 ? [{ x: 3452, z: 3350, tol: 4 }] : []), { x: 3443, z: 3457, tol: 1 }]);
+        if (!wg.ok) return wg;
+        const gate = await morytaniaLocStep(s, 'mort myre gate north', [3506, 3507], 3444, 3458, /^open$/i, () => (pos()?.worldZ ?? 0) >= 3458);
+        if (!gate.ok) return gate;
+    }
+    const curSurf = pos();
+    const pts = (curSurf && Math.max(Math.abs(curSurf.worldX - start.x), Math.abs(curSurf.worldZ - start.z)) > 80 && start.z < 3350 && curSurf.worldZ > 3380)
+        ? [{ x: 3452, z: 3350, tol: 4 }, { x: start.x, z: start.z, tol: 2 }]
+        : [{ x: start.x, z: start.z, tol: 2 }];
+    return morytaniaWalk(s, pts);
+}
+
+export async function leaveMorytania(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    const st = () => s.sdk.getState();
+    const pos = () => st()?.player;
+    const p0 = pos();
+    if (!p0 || (!inHauntedMineGrid(p0) && !inNatureGrotto(p0) && !inGrottoIsland(p0) && !inPaterdomusCellar(p0) && !inMorytaniaSurface(p0))) {
+        return { ok: true };
+    }
+    if (inHauntedMineGrid(p0)) {
+        if ((pos()?.worldX ?? 0) >= 2772 && (pos()?.worldZ ?? 9999) < 4450) {
+            const w = await morytaniaWalk(s, [{ x: 2772, z: 4449, tol: 1 }]);
+            if (!w.ok) return w;
+            const d = await morytaniaLocStep(s, 'haunted mine reward door out', [4964, 4963], 2772, 4450, /^open$/i, () => (pos()?.worldZ ?? 0) >= 4450);
+            if (!d.ok) return d;
+        }
+        if ((pos()?.worldX ?? 0) >= 2751 && (pos()?.worldZ ?? 9999) <= 4470) {
+            const w = await morytaniaWalk(s, [{ x: 2758, z: 4454, tol: 2 }]);
+            if (!w.ok) return w;
+            const s1 = await morytaniaLocStep(s, 'haunted mine lightW', [4973], 2755, 4452, /./, () => (pos()?.worldX ?? 9999) <= 2750 && (pos()?.worldZ ?? 9999) <= 4470);
+            if (!s1.ok) return s1;
+        }
+        if ((pos()?.worldX ?? 9999) <= 2750 && (pos()?.worldZ ?? 9999) <= 4470) {
+            const w = await morytaniaWalk(s, [{ x: 2725, z: 4453, tol: 2 }]);
+            if (!w.ok) return w;
+            const s2 = await morytaniaLocStep(s, 'haunted mine lift_flooded', [4942], 2726, 4456, /./, () => (pos()?.worldX ?? 0) >= 2785 && (pos()?.worldZ ?? 0) >= 4480);
+            if (!s2.ok) return s2;
+        }
+        if ((pos()?.worldX ?? 0) >= 2785 && (pos()?.worldZ ?? 0) >= 4480 && (pos()?.worldZ ?? 9999) <= 4545) {
+            const w = await morytaniaWalk(s, [{ x: 2796, z: 4530, tol: 2 }]);
+            if (!w.ok) return w;
+            const s3 = await morytaniaLocStep(s, 'haunted mine wB', [4968], 2796, 4529, /./, () => (pos()?.worldX ?? 9999) <= 2750 && (pos()?.worldZ ?? 0) >= 4510);
+            if (!s3.ok) return s3;
+        }
+        if ((pos()?.worldX ?? 9999) <= 2750 && (pos()?.worldZ ?? 0) >= 4510) {
+            if ((pos()?.worldZ ?? 0) <= 4531) {
+                const runTo = async (wx: number, wz: number, ticks: number) => {
+                    await s.direct({ type: 'walkTo', x: wx, z: wz, running: true, reason: 'SDK' });
+                    for (let i = 0; i < ticks; i++) {
+                        const q = pos();
+                        if (q && q.worldX === wx && q.worldZ === wz) return true;
+                        await waitTicks(s, 1);
+                        if (i % 4 === 3) await s.direct({ type: 'walkTo', x: wx, z: wz, running: true, reason: 'SDK' });
+                    }
+                    const q = pos();
+                    return !!q && q.worldX === wx && q.worldZ === wz;
+                };
+                let cartZ = 0, cartDir = 0, cartSeen = -1;
+                const offCart = s.onTick(() => {
+                    for (const n of (st()?.nearbyNpcs ?? []) as any[]) {
+                        if (!/^mine cart$/i.test(n.name)) continue;
+                        const nx = n.tileX ?? n.x, nz = n.tileZ ?? n.z;
+                        if (nx !== 2739 || nz < 4526 || nz > 4533) continue;
+                        if (cartSeen >= 0 && nz !== cartZ) cartDir = Math.sign(nz - cartZ);
+                        cartZ = nz; cartSeen = s.tick();
+                    }
+                });
+                let crossed = false;
+                try {
+                    for (let a = 0; a < 5 && !crossed; a++) {
+                        if ((pos()?.worldZ ?? 0) < 4532) {
+                            const w0 = await morytaniaWalk(s, [{ x: 2737, z: 4526, tol: 1 }]);
+                            if (!w0.ok) return w0;
+                            const okSide = await runTo(2738, 4529, 8);
+                            if (!okSide) continue;
+                            const okWait = await waitUntil(s, () => cartSeen === s.tick() && cartDir === -1 && cartZ === 4529, { timeoutTicks: 80 });
+                            if (!okWait) continue;
+                            await runTo(2740, 4531, 8);
+                        }
+                        crossed = (await runTo(2740, 4532, 8)) || (pos()?.worldZ ?? 0) >= 4532;
+                        if (!crossed) console.log(`MORYTANIA_LANE4_RETRY try=${a} at=${pos()?.worldX},${pos()?.worldZ} cart=${cartZ}/${cartDir}`);
+                    }
+                } finally {
+                    offCart();
+                }
+                if (!crossed) return { ok: false, detail: `Morytania Haunted Mine lane4 north failed at ${pos()?.worldX},${pos()?.worldZ}` };
+            }
+            const w = await morytaniaWalk(s, [{ x: 2733, z: 4536, tol: 2 }]);
+            if (!w.ok) return w;
+            const s4 = await morytaniaLocStep(s, 'haunted mine neN', [4970], 2733, 4535, /./, () => (pos()?.worldX ?? 0) >= 2760 && (pos()?.worldZ ?? 0) >= 4560);
+            if (!s4.ok) return s4;
+        }
+        if (pos() && inHauntedMineGrid(pos()!)) {
+            const w = await morytaniaWalk(s, [{ x: 2792, z: 4592, tol: 2 }]);
+            if (!w.ok) return w;
+            const s5 = await morytaniaLocStep(s, 'haunted mine main exit', [4923], 2790, 4589, /./, () => (pos()?.worldZ ?? 9999) < 4000);
+            if (!s5.ok) return s5;
+        }
+    }
+    if (pos() && inNatureGrotto(pos()!)) {
+        const w = await morytaniaWalk(s, [{ x: 3442, z: 9734, tol: 1 }]);
+        if (!w.ok) return w;
+        const g = await morytaniaLocStep(s, 'grotto exit', [3525, 3526], 3442, 9733, /^exit$/i, () => (pos()?.worldZ ?? 9999) < 9000);
+        if (!g.ok) return g;
+    }
+    if (pos() && inGrottoIsland(pos()!)) {
+        const w = await morytaniaWalk(s, [{ x: 3440, z: 3332, tol: 0 }]);
+        if (!w.ok) return w;
+        const b = await morytaniaLocStep(s, 'grotto bridge south', [3522], 3440, 3331, /jump/i, () => (pos()?.worldZ ?? 9999) <= 3329);
+        if (!b.ok) return b;
+    }
+    if (pos() && inMorytaniaSurface(pos()!)) {
+        if ((pos()?.worldZ ?? 0) < 3458) {
+            const pts = (pos()?.worldZ ?? 9999) < 3350 ? [{ x: 3452, z: 3350, tol: 4 }, { x: 3443, z: 3457, tol: 1 }] : [{ x: 3443, z: 3457, tol: 1 }];
+            const wg = await morytaniaWalk(s, pts);
+            if (!wg.ok) return wg;
+            const gate = await morytaniaLocStep(s, 'mort myre gate out', [3506, 3507], 3444, 3458, /^open$/i, () => (pos()?.worldZ ?? 0) >= 3458);
+            if (!gate.ok) return gate;
+        }
+        const wt = await morytaniaWalk(s, [{ x: 3423, z: 3485, tol: 1 }]);
+        if (!wt.ok) return wt;
+        const td = await morytaniaLocStep(s, 'pipe east trapdoor', [3432, 3433], 3422, 3485, /climb-down|^open$/i, () => !!pos() && inPaterdomusCellar(pos()!));
+        if (!td.ok) return td;
+    }
+    if (pos() && inPaterdomusCellar(pos()!)) {
+        if ((pos()?.worldX ?? 0) > 3431) {
+            const w2 = await morytaniaWalk(s, [{ x: 3432, z: 9897, tol: 0 }]);
+            if (!w2.ok) return w2;
+            const g2 = await morytaniaLocStep(s, 'cellar gate 2 out', [3445], 3431, 9897, /^open$/i, () => (pos()?.worldX ?? 9999) <= 3431);
+            if (!g2.ok) return g2;
+        }
+        if ((pos()?.worldZ ?? 9999) < 9895) {
+            const w1 = await morytaniaWalk(s, [{ x: 3405, z: 9894, tol: 0 }]);
+            if (!w1.ok) return w1;
+            const g1 = await morytaniaLocStep(s, 'cellar gate 1 out', [3444], 3405, 9895, /^open$/i, () => (pos()?.worldZ ?? 0) >= 9895);
+            if (!g1.ok) return g1;
+        }
+        const wl = await morytaniaWalk(s, [{ x: 3405, z: 9906, tol: 1 }]);
+        if (!wl.ok) return wl;
+        const up = await morytaniaLocStep(s, 'cellar ladder up', [1755], 3405, 9907, /climb-up/i, () => (pos()?.worldZ ?? 9999) < 9000);
+        if (!up.ok) return up;
+    }
+    return { ok: true };
 }
 
 export async function enterMagicGuild(

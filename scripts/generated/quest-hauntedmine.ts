@@ -63,7 +63,7 @@ const COM: Record<number, [string, boolean]> = {
 };
 const ITEM = { liftKey: 4078, rewardKey: 4077, fungus: 4075, chisel: 1755, shard: 4082 };
 
-const q = await openQuest({ cap: 4500, eatAt: 55, food: [385, 379], burst: true });
+const q = await openQuest({ cap: 4500, eatAt: 55, food: [385, 379, 373, 361, 329, 333, 315], burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/completed a quest|quest complete/i) > 0) questDone = true; });
@@ -289,7 +289,14 @@ try {
     // the server walks a caster until it has line of sight (GameMap.ts:485-487), and the room's machinery blocks
     // projectiles (the SDK collision has no projectile flags here, so it cannot predict that). So the bot walks to a
     // cast tile per ghost spot, off every cart track, before it casts, and walks out of a pocket at once.
-    const WAVE = componentId('magic:fire_wave');
+    const spellFor = () => {
+        const m = q.s.sdk.getSkill('Magic')?.level ?? 1;
+        if (m >= 75 && q.cnt(565) >= 1 && q.cnt(556) >= 5) return componentId('magic:fire_wave');
+        if (m >= 59 && q.cnt(560) >= 1 && q.cnt(556) >= 4) return componentId('magic:fire_blast');
+        if (m >= 35 && q.cnt(562) >= 1 && q.cnt(556) >= 3) return componentId('magic:fire_bolt');
+        if (m >= 13 && q.cnt(558) >= 1 && q.cnt(556) >= 2) return componentId('magic:fire_strike');
+        return undefined;
+    };
     const PFMISS = 13;
     const inz = (x0: number, z0: number, x1: number, z1: number, px: number, pz: number) => px >= x0 && px <= x1 && pz >= z0 && pz <= z1;
     const TRACKS: Array<[number, number, number, number]> = [[2782, 4456, 2784, 4456], [2783, 4446, 2783, 4453], [2785, 4447, 2785, 4452],
@@ -372,7 +379,7 @@ try {
             if (castAt && q.T() - lastCast === 2 && `${mx},${mz}` !== castAt.split('>')[0]) console.log(`BOSS ${q.T()} cast walked: ${castAt} now ${mx},${mz}`);
             // Pushed onto a track (or into a pocket): back to home at once unless already melee-fighting without runes.
             const bCur = boss();
-            const hasWavePre = q.cnt(565) >= 1 && q.cnt(556) >= 5;
+            const hasWavePre = spellFor() !== undefined;
             const bgx = bCur ? (bCur.tileX ?? bCur.x) : 0, bgz = bCur ? (bCur.tileZ ?? bCur.z) : 0;
             const meleeDist = bCur ? Math.max(Math.abs(mx - bgx), Math.abs(mz - bgz)) : 99;
             const meleeInNe = !hasWavePre && !!bCur && ne(bgx, bgz) && ne(mx, mz);
@@ -395,7 +402,8 @@ try {
                 castAt = '';
             }
             const b = boss();
-            const hasWaveRunes = q.cnt(565) >= 1 && q.cnt(556) >= 5;
+            const castComp = spellFor();
+            const hasWaveRunes = castComp !== undefined;
             if (hasWaveRunes && (q.st()?.inventory?.length ?? 28) < 28 && (q.st()?.equipment ?? []).some((e: any) => e?.id > 0 && NEGATIVE_MAGIC_ARMOR.test(e.name ?? ''))) {
                 await stripMagicPenaltyArmor();
             }
@@ -436,7 +444,7 @@ try {
                 spotNow = sp.name;
                 casts++; lastCast = q.T(); mxp = q.xp('Magic');
                 castAt = `${q.pos()!.worldX},${q.pos()!.worldZ}>${gx},${gz}`; castSpot = spotNow;
-                await q.s.direct({ type: 'spellOnNpc', npcIndex: b.index, spellComponent: WAVE, reason: 'SDK' });
+                await q.s.direct({ type: 'spellOnNpc', npcIndex: b.index, spellComponent: castComp!, reason: 'SDK' });
             }
             if (i % 20 === 0) {
                 const g: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /treus dayth|^ghost$/i.test(n.name));
@@ -481,6 +489,13 @@ try {
     await q.walk('to reward door', [{ x: 2772, z: 4451, tol: 0 }]);
     await q.climb('reward door', () => at(LOC.rewardR!), /open/i, () => z() < 4450, 5);
     q.milestone(10);
+    if (q.inv().length >= 28) {
+        const meal = q.inv().find((i: any) => [385, 379, 373, 361, 329, 333, 315].includes(i.id));
+        if (meal) {
+            await q.s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' });
+            await q.waitUntil(() => q.inv().length < 28, 6);
+        }
+    }
     const crystal = () => q.findLoc(l => l.id === 4928);
     await q.step('crystal', () => { const c = crystal(); return c ? q.opLoc(c, q.opIndex(c, /cut|chip|mine/i)) : q.walk('to crystals', [{ x: 2789, z: 4430, tol: 2 }]); },
         () => questDone || q.has(ITEM.shard), 40, 4);

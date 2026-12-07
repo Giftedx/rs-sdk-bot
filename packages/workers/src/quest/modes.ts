@@ -82,6 +82,7 @@ export const QUEST_PREREQUISITES: Readonly<Record<string, readonly string[]>> = 
     upass: ['biohazard'],
     regicide: ['upass'],
     druidspirit: ['priest', 'priestperil'],
+    priestperil: ['runemysteries'],
     troll: ['death'],
     trolllove: ['death', 'troll'],
     eadgar: ['druid', 'troll'],

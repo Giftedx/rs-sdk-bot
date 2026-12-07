@@ -51,6 +51,7 @@ import {
     PRAYER_POTIONS,
     QUEST_ARROWS,
     QUEST_CASTS,
+    QUEST_ALT_PACK,
     QUEST_FINDS,
     QUEST_KEEP,
     QUEST_PICKUPS,
@@ -139,6 +140,7 @@ import {
     leaveHazeelCave,
     leaveKeepLeFaye,
     leaveLighthouse,
+    leaveMorytania,
     leaveStronghold,
     leaveTrollStronghold,
     lightAtBank,
@@ -652,6 +654,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 base.delete(id);
             }
         }
+        for (const i of QUEST_ALT_PACK[quest] ?? []) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
         base = fireQuestPack(quest, base, baseLevel);
         base = rollQuestPack(quest, base, baseLevel);
         // A melee fire quest wears the best melee weapon owned (fireMeleeWeapon), chosen again once the bank is open.
@@ -832,6 +835,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (!lighthouse.ok) return fail(lighthouse.detail!);
         const trollStronghold = await leaveTrollStronghold(s);
         if (!trollStronghold.ok) return fail(trollStronghold.detail!);
+        const morytania = await leaveMorytania(s);
+        if (!morytania.ok) return fail(morytania.detail!);
         const { goTo } = await import('../../../core/src/walk');
         const { wayDown: wd, downward: dn, SWEEP_PLAN_BUDGET_MS: spb } = await import('./sweep-plan');
         const transports = world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports());
@@ -1068,6 +1073,22 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'));
             if (quest === 'ikov') base = withOwnedIkovBow(base, ownedAll, baseLevel('Ranged'));
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
+            if (quest === 'hauntedmine' && base.has(565)) {
+                const n = base.get(565)!;
+                const magic = baseLevel('Magic');
+                const coins = countItems(pack(), COINS) + countItems(rows(), COINS);
+                const rune = magic >= 75 && (countItems(ownedAll, 565) >= 60 || coins >= 30000) ? 565
+                    : magic >= 59 && (countItems(ownedAll, 560) >= 60 || coins >= 13500) ? 560
+                    : magic >= 35 ? 562 : 558;
+                const castNeed = rune === 558 ? 100 : rune === 562 ? 75 : Math.max(60, n);
+                if (rune !== 565) {
+                    base.delete(565);
+                    base.set(rune, (base.get(rune) ?? 0) + castNeed);
+                } else if (castNeed > n) {
+                    base.set(565, castNeed);
+                }
+                base.set(556, Math.max(base.get(556) ?? 0, 240));
+            }
             wornKit = wornKitPlan(quest, base, pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
             need = wornKit.need;
             const p = plan(need, pack(), rows());
@@ -1079,7 +1100,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 await s.bot.closeBank();
                 return fail(`food short: ${fight} meals for the fight, ${fightShort} short`);
             }
-            for (const id of QUEST_KEEP[quest] ?? []) if (countItems(pack(), id) === 0 && countItems(rows(), id) > 0) p.withdraw.push({ id, count: 1 });
+            for (const id of QUEST_KEEP[quest] ?? []) {
+                if (id === 2957 && (countItems(pack(), 2958) > 0 || countItems(rows(), 2958) > 0)) continue;
+                if (countItems(pack(), id) === 0 && countItems(rows(), id) > 0 && !p.withdraw.some((w) => w.id === id)) {
+                    p.withdraw.push({ id, count: 1 });
+                }
+            }
             for (const id of heldMissing()) {
                 if (countItems(rows(), id) > 0 && !p.withdraw.some((w) => w.id === id)) p.withdraw.push({ id, count: 1 });
             }

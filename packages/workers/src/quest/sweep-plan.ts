@@ -52,6 +52,9 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         // Fight Arena spends coins only on the Khali brew, 5 coins (khazard_barman.rs2:31-36); the preset's 20 left a
         // strict account with 10 coins sent to a coin spawn (hosted run 47478349800).
         ...(quest === 'arena' ? { coins: 5 } : {}),
+        // Shades of Mort'ton buys ~8 temple sets (~200 gp each) and olive oil (~20 gp); the preset's 30,000 coins
+        // exhausts a strict account's bank before adding shop buy coins for vials/tinderbox.
+        ...(quest === 'mortton' ? { coins: 4000 } : {}),
         ...(quest === 'chompybird'
             ? { inventory: [...(p.inventory ?? []).map((i) => (i.id === 314 ? { id: 314, count: 68 } : i)), { id: 1351, count: 1 }] }
             : {}),
@@ -309,6 +312,7 @@ export const QUEST_KEEP: Record<string, number[]> = {
     sheepherder: [278, 279, 284, 285, 280, 281, 282, 283],
     hunt: [431, 432, 433],
     druidspirit: [2952],
+    routequest: [2957, 2958],
     zanaris: [771, 772],
 };
 
@@ -356,7 +360,7 @@ export function crestAntipoisonNeeds(
     return need;
 }
 
-export const QUEST_FINDS: Record<string, readonly number[]> = { mm: [3183], druidspirit: [2952], seaslug: [596], elemental: [1733, 1741], chompybird: [2862, 2859, 2866], tbwt: [3142, 3125, 3162, 3159, 1712, 561, 1239] };
+export const QUEST_FINDS: Record<string, readonly number[]> = { dig: [1609, 973], mm: [3183], druidspirit: [2952], mortton: [3410], routequest: [2958], seaslug: [596], elemental: [1733, 1741], chompybird: [2862, 2859, 2866], tbwt: [3142, 3125, 3162, 3159, 1712, 561, 1239] };
 // The prayer points that the fire quests' fights use in melee (fireMelee) under Protect from Melee, the most of seeds
 // 7, 8, 9 at Prayer 47 (hosted runs 47445321395 and 47445870270, extra:ironman-*-melee): Tree Gnome Village 47 to 42,
 // Fight Arena 47 to 35, The Grand Tree 47 to 42. No run drank a prayer potion.
@@ -507,6 +511,10 @@ export function visitedShopSeller(still: readonly Item[], shops: (id: number) =>
     const visited = new Set(still.map((i) => shops(i.id)[0]).filter((t): t is string => !!t));
     return (id) => (shops(id).some((t) => visited.has(t)) ? 0 : seller(id));
 }
+export const QUEST_ALT_PACK: Readonly<Record<string, readonly Item[]>> = {
+    dig: [{ id: 1755, count: 1 }],
+    mortton: [{ id: 253, count: 2 }, { id: 227, count: 2 }, { id: 592, count: 2 }],
+};
 export const BUILD_PACK: Record<string, Item[]> = {
     upass: [
         { id: 861, count: 1 },
@@ -1264,7 +1272,7 @@ export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly 
 // Grail's Entrana step drops and picks up Excalibur and the rune scimitar only (quest-grail.ts), and the monk refuses
 // passage to an account that carries a weapon.
 const WEAPON_TOOL = /\b(?:axe|pickaxe|harpoon|sickle)\b/i;
-export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [35] };
+export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [35], routequest: [] };
 export function withOwnedWeapon(
     base: ReadonlyMap<number, number>,
     owned: readonly Item[],

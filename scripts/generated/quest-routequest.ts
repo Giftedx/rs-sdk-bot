@@ -77,7 +77,7 @@ try {
     await q.walk('to bloom spot', [{ x: BLOOM.x, z: BLOOM.z, tol: 0 }]);
     const harvest = () => q.cnt(ITEM.mushroom) + q.cnt(ITEM.stem) + q.cnt(ITEM.pear);
     const grownNear = () => [3513, 3511, 3509].map(id => q.findLoc(l => l.id === id && Math.max(Math.abs(l.x - x()), Math.abs(l.z - z())) <= 1)).find(Boolean);
-    for (let round = 0; round < 3 && pouch() < 12; round++) {
+    for (let round = 0; round < 8 && pouch() < 10; round++) {
         for (let i = 0; i < 12 && harvest() < 3; i++) {
             await q.guard('harvest');
             if (!grownNear()) { await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.blessed)!, optionIndex: 3, reason: 'SDK' }); await q.waitUntil(() => !!grownNear(), 4); }
@@ -87,9 +87,15 @@ try {
             await q.opLoc(g, q.opIndex(g, /pick|take/i));
             await q.waitUntil(() => harvest() > h0, 6);
         }
-        const p0 = pouch();
-        await q.step('fill pouch', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(q.has(ITEM.pouch) ? ITEM.pouch : ITEM.pouchEmpty)!, optionIndex: 1, reason: 'SDK' }), () => pouch() > p0, 6, 4);
+        if (harvest() === 0) continue;
+        const slot = q.slot(q.has(ITEM.pouch) ? ITEM.pouch : ITEM.pouchEmpty);
+        if (slot !== undefined) {
+            const h0 = harvest();
+            await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'SDK' });
+            await q.waitUntil(() => harvest() < h0, 6);
+        }
     }
+    if (pouch() < 6) await q.fail(`pouch short: ${pouch()}`);
     console.log(`POUCH ${pouch()} at ${q.T()}`);
     q.milestone('pouch');
     await q.walk('to cyreg', [{ x: CYREG.x - 1, z: CYREG.z, tol: 2 }]);

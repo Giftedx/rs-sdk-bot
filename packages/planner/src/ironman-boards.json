@@ -625,7 +625,7 @@
       "kind": "quest",
       "place": "morytania",
       "qp": 10,
-      "requires": ["restless-ghost", "druidic-ritual"],
+      "requires": ["restless-ghost", "druidic-ritual", "rune-mysteries"],
       "minLevel": { "agility": 25, "crafting": 35, "herblore": 15, "firemaking": 5, "prayer": 43 },
       "xp": { "prayer": 35150, "crafting": 140000, "hitpoints": 65000, "defence": 65000, "herblore": 50000, "attack": 15000, "strength": 565000 },
       "lump": true,
@@ -1042,7 +1042,7 @@
       "kind": "skill",
       "place": "edgeville",
       "qp": 0,
-      "requires": ["legends-quest", "ranged-dragons"],
+      "requires": ["legends-quest", "ranged-dragons", "holy-grail", "qp-morytania-chain"],
       "train": {
         "skill": "prayer",
         "toLevel": 99,
