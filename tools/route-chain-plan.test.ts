@@ -5,7 +5,11 @@ import { join, resolve } from 'node:path';
 import { findVariant, storeVariant } from '../scripts/measure/dep-cache';
 import { ROUTES, segmentKey } from '../scripts/measure/route-cases';
 import { cacheKey } from '../scripts/measure/route-chain';
-import { analyzeRouteCache, buildGuessMatrix, chooseGuessSlices, cleanGuessHints, hasCachedVariants, parseRouteArgs, parseSeeds } from './route-chain-plan';
+import { buildRouteManifest, ROUTE_MANIFEST_FILE, segmentSignature } from '../scripts/measure/route-manifest';
+import {
+  analyzeRouteCache, buildGuessMatrix, chooseGuessSlices, cleanGuessHints,
+  downloadMasterHydrationArtifact, hasCachedVariants, needsMasterHydration, parseRouteArgs, parseSeeds,
+} from './route-chain-plan';
 
 test('chooseGuessSlices skips guess runners on 0/1 misses or --no-speculate/--no-cache and scales dynamically to runner cap', () => {
   expect(chooseGuessSlices({ missedCount: 0, seedCount: 3, noSpeculate: false, noCache: false })).toBe(0);
@@ -159,6 +163,122 @@ test('analyzeRouteCache detects empty cache, valid 100%-hit cache, stale multi-m
       expect(findVariant(resolve(import.meta.dir, '..'), newEntry, ['row.json', 'end.sav'])).toBeUndefined();
     }
     expect(cleanGuessHints(rotDir)).toBe(2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('downloadMasterHydrationArtifact and analyzeRouteCache hydrate partial/stale branch caches from master artifact', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rc-plan-hydrate-'));
+  const cacheDir = join(dir, 'loaded');
+  const outDir = join(dir, 'out');
+  const repoRoot = join(dir, 'repo');
+  mkdirSync(cacheDir, { recursive: true });
+  mkdirSync(repoRoot, { recursive: true });
+  try {
+    const route = ROUTES['ironman-plan-stages']!;
+    const seg0 = route.segments[0]!, seg1 = route.segments[1]!;
+    const k0 = segmentKey(route, 0), k1 = segmentKey(route, 1);
+    const caseHashOf = (k: string) => `hash:${k}`;
+    writeFileSync(join(repoRoot, 'dep0.ts'), 'export const v = 1;');
+    writeFileSync(join(repoRoot, 'dep1.ts'), 'export const v = 1;');
+
+    // Simulate a restored partial GitHub Actions cache: seg0 is valid, seg1 is missing (or stale).
+    storeVariant(join(cacheDir, cacheKey(caseHashOf(k0), 'new-account', [])), { 'dep0.ts': 'not-checked' }, 'loaded', vdir => {
+      writeFileSync(join(vdir, 'end.sav'), '');
+      writeFileSync(join(vdir, 'row.json'), JSON.stringify({ i: 0, id: seg0.id, key: k0, ok: true, startFingerprint: 'new-account', wallMs: 1000 }));
+    });
+    expect(hasCachedVariants(cacheDir)).toBe(true);
+
+    // downloadMasterHydrationArtifact must NOT bail out just because hasCachedVariants(cacheDir) is true.
+    let downloadedRunId: string | undefined;
+    const dlDir = downloadMasterHydrationArtifact({
+      route: route.name,
+      seed: 7,
+      outDir,
+      repo: 'Giftedx/rs-sdk-bot',
+      cacheDir,
+      gh: args => {
+        if (args[0] === 'api' && args[1]?.includes('/actions/workflows/ci.yml/runs')) {
+          return { status: 0, stdout: JSON.stringify({ workflow_runs: [{ id: 9001, display_title: `CI route=${route.name} seed=7` }] }) };
+        }
+        if (args[0] === 'api' && args[1] === 'repos/Giftedx/rs-sdk-bot/actions/runs/9001/artifacts?per_page=100') {
+          return { status: 0, stdout: JSON.stringify({ artifacts: [{ name: `route-chain-${route.name}-s7-${'a'.repeat(40)}`, expired: false }] }) };
+        }
+        if (args[0] === 'run' && args[1] === 'download') {
+          downloadedRunId = args[2];
+          const destIdx = args.indexOf('--dir');
+          const dest = destIdx >= 0 ? args[destIdx + 1]! : outDir;
+          const seedDir = join(dest, 'seed-7');
+          mkdirSync(seedDir, { recursive: true });
+          const { digestFiles } = require('../scripts/measure/dep-cache') as typeof import('../scripts/measure/dep-cache');
+          const manifest = buildRouteManifest({
+            route: route.name,
+            seed: 7,
+            harness: {},
+            sdkAndPatches: {},
+            vendorTreeDigest: 'v1',
+            segments: [
+              {
+                i: 0, id: seg0.id, key: k0, signature: segmentSignature(seg0),
+                caseHash: caseHashOf(k0), startFingerprint: 'new-account', endFingerprint: 'new-account',
+                ticks: 10, ok: true, depSource: 'loaded', deps: digestFiles(repoRoot, ['dep0.ts']),
+              },
+              {
+                i: 1, id: seg1.id, key: k1, signature: segmentSignature(seg1),
+                caseHash: caseHashOf(k1), startFingerprint: 'new-account', endFingerprint: 'new-account',
+                ticks: 20, ok: true, depSource: 'loaded', deps: digestFiles(repoRoot, ['dep1.ts']),
+              },
+            ],
+          });
+          writeFileSync(join(seedDir, ROUTE_MANIFEST_FILE), JSON.stringify(manifest));
+          writeFileSync(join(seedDir, `00-${seg0.id}.sav`), '');
+          writeFileSync(join(seedDir, `01-${seg1.id}.sav`), '');
+          return { status: 0, stdout: '' };
+        }
+        return { status: 1, stdout: '' };
+      },
+    });
+    expect(downloadedRunId).toBe('9001');
+    expect(dlDir).toBe(join(outDir, 'seed-7'));
+
+    // Replace cacheDir with a real valid seg0 + stale seg1, and verify analyzeRouteCache hydrates seg1 from dlDir.
+    rmSync(cacheDir, { recursive: true, force: true });
+    const { digestFiles } = await import('../scripts/measure/dep-cache');
+    storeVariant(join(cacheDir, cacheKey(caseHashOf(k0), 'new-account', [])), digestFiles(repoRoot, ['dep0.ts']), 'loaded', vdir => {
+      writeFileSync(join(vdir, 'end.sav'), '');
+      writeFileSync(join(vdir, 'row.json'), JSON.stringify({ i: 0, id: seg0.id, key: k0, ok: true, startFingerprint: 'new-account', wallMs: 1000 }));
+    });
+    storeVariant(join(cacheDir, cacheKey(caseHashOf(k1), 'new-account', [])), { 'dep1.ts': 'stale-digest' }, 'loaded', vdir => {
+      writeFileSync(join(vdir, 'end.sav'), '');
+      writeFileSync(join(vdir, 'row.json'), JSON.stringify({ i: 1, id: seg1.id, key: k1, ok: true, startFingerprint: 'new-account', wallMs: 2000 }));
+    });
+
+    const partialPlan = await analyzeRouteCache({
+      routeName: route.name,
+      seed: 7,
+      args: parseRouteArgs(`--to ${seg1.id}`),
+      cacheDir,
+      repoRoot,
+      caseHashOf,
+    });
+    expect(partialPlan).toMatchObject({ expected: 2, valid: 1, prefixesValid: true, allCached: false });
+    expect(needsMasterHydration(partialPlan, parseRouteArgs(`--to ${seg1.id}`))).toBe(true);
+
+    const hydratedPlan = await analyzeRouteCache({
+      routeName: route.name,
+      seed: 7,
+      args: parseRouteArgs(`--to ${seg1.id}`),
+      cacheDir,
+      hydrateDir: dlDir!,
+      repoRoot,
+      caseHashOf,
+    });
+    expect(hydratedPlan).toMatchObject({ expected: 2, valid: 2, prefixesValid: true, allCached: true, needEngine: false });
+    expect(needsMasterHydration(hydratedPlan, parseRouteArgs(`--to ${seg1.id}`))).toBe(false);
+    expect(needsMasterHydration({ prefixesValid: false, valid: 0, expected: 2 }, parseRouteArgs(`--from ${seg1.id}`))).toBe(true);
+    expect(needsMasterHydration({ prefixesValid: true, valid: 0, expected: 2 }, parseRouteArgs(`--from ${seg1.id}`))).toBe(false);
+    expect(needsMasterHydration({ prefixesValid: true, valid: 0, expected: 2 }, parseRouteArgs('--no-cache'))).toBe(false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

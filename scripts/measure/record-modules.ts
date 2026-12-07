@@ -66,8 +66,10 @@ if (out) {
     name: 'record-modules',
     setup(build) {
       build.onResolve({ filter: /.*/ }, args => {
+        // Strip query/hash (e.g. ?hostfn=1 from plan-row-live) so hosted step imports match too.
+        const importer = args.importer.replace(/[?#].*$/, '');
         // Bun also calls the hook for the entry script (importer bun:main) and with folder importers: skip those.
-        if (/\.[cm]?[jt]sx?$/.test(args.importer)) imports.add(`${dirname(args.importer)}\0${args.path}`);
+        if (/\.[cm]?[jt]sx?$/.test(importer)) imports.add(`${dirname(importer)}\0${args.path}`);
         return undefined;
       });
     },

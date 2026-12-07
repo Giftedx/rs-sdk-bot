@@ -195,6 +195,22 @@ describe('record-modules.ts through BUN_OPTIONS', () => {
   test('records the same paths when the root is a Windows short name', () => {
     expect(record(shortName(root))).toEqual(expect.arrayContaining(['child.ts', 'dep.ts', 'parent.ts', 'qdep.ts', 'quest.ts']));
   }, 30_000);
+  test('records imports from modules loaded with a query string (hosted steps)', () => {
+    put('hosted-dep.ts', 'export const h = 1;');
+    put('hosted-step.ts', "import './hosted-dep.ts';\nprocess.exit(0);");
+    put('host.ts', [
+      "import { readFileSync } from 'node:fs';",
+      "Bun.plugin({ name: 'test-host', setup(b) { b.onLoad({ filter: /\\?hostfn=1$/ }, a => ({ contents: readFileSync(a.path.split('?')[0]!, 'utf8'), loader: 'ts' })); } });",
+      "await import(new URL('./hosted-step.ts?hostfn=1', import.meta.url).href);",
+    ].join('\n'));
+    const out = join(root, 'hosted.modules.json');
+    const p = Bun.spawnSync(['bun', 'host.ts'], {
+      cwd: root, windowsHide: true,
+      env: { ...process.env, BENCH_MODULES_OUT: out, BENCH_MODULES_ROOT: root, BUN_OPTIONS: recorderOptions(undefined) },
+    });
+    expect(p.exitCode).toBe(0);
+    expect(mergeModuleParts(out) ?? []).toEqual(expect.arrayContaining(['host.ts', 'hosted-step.ts', 'hosted-dep.ts']));
+  }, 30_000);
 });
 
 describe('pruneCache', () => {

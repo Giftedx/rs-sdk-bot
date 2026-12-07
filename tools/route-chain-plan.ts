@@ -40,6 +40,7 @@ export interface RouteCachePlan {
   seed: number;
   expected: number;
   valid: number;
+  prefixesValid: boolean;
   speculated: number;
   allCached: boolean;
   needEngine: boolean;
@@ -297,7 +298,7 @@ export async function analyzeRouteCache(opts: {
   const expected = lastIdx - firstIdx + 1;
 
   if (opts.args.noCache) {
-    return { route: opts.routeName, seed: opts.seed, expected, valid: 0, speculated: 0, allCached: false, needEngine: true, seededGuesses: 0 };
+    return { route: opts.routeName, seed: opts.seed, expected, valid: 0, prefixesValid: false, speculated: 0, allCached: false, needEngine: true, seededGuesses: 0 };
   }
 
   // Apply seed and --set env before computing bench case hashes, matching route-chain.ts chainTools().
@@ -394,6 +395,7 @@ export async function analyzeRouteCache(opts: {
       seed: opts.seed,
       expected,
       valid: validCount,
+      prefixesValid,
       speculated: speculatedIndices.length,
       allCached,
       needEngine: !allCached,
@@ -407,7 +409,19 @@ export async function analyzeRouteCache(opts: {
   }
 }
 
-/** Downloads the latest passing master artifact for `(route, seed)` when local segment cache is empty (best-effort). */
+export type GhRunner = (args: string[]) => { status: number | null; stdout: string };
+
+/** Returns true when local cache is missing or has stale segments that can be hydrated from master's manifest. */
+export function needsMasterHydration(
+  plan: Pick<RouteCachePlan, 'prefixesValid' | 'valid' | 'expected'>,
+  args: Pick<ParsedRouteArgs, 'noCache' | 'from'>,
+): boolean {
+  if (args.noCache) return false;
+  if (!plan.prefixesValid) return true;
+  return !args.from && plan.valid < plan.expected;
+}
+
+/** Downloads the latest passing master artifact for `(route, seed)` so missing or stale segments can hydrate (best-effort). */
 export function downloadMasterHydrationArtifact(opts: {
   route: string;
   seed: number;
@@ -415,12 +429,12 @@ export function downloadMasterHydrationArtifact(opts: {
   branch?: string;
   repo?: string;
   cacheDir?: string;
+  gh?: GhRunner;
 }): string | null {
-  if (hasCachedVariants(opts.cacheDir ?? DEFAULT_CACHE_DIR)) return null;
   const slug = opts.repo ?? process.env.GITHUB_REPOSITORY;
-  if (!slug || (!process.env.GH_TOKEN && !process.env.GITHUB_TOKEN)) return null;
+  if (!slug || (!opts.gh && !process.env.GH_TOKEN && !process.env.GITHUB_TOKEN)) return null;
   const branch = opts.branch ?? 'master';
-  const gh = (args: string[]) => spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, windowsHide: true });
+  const gh: GhRunner = opts.gh ?? (args => spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, windowsHide: true }));
   const runsRes = gh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&status=success&per_page=40`]);
   if (runsRes.status !== 0) return null;
   let runs: { id: number; display_title: string }[];
@@ -486,7 +500,10 @@ if (import.meta.main) {
     const branch = flagVal('--branch') ?? 'master';
     const rawArgs = flagVal('--args') ?? '';
     const args = parseRouteArgs(rawArgs);
-    const hydrated = args.noCache ? null : downloadMasterHydrationArtifact({ route: routeName, seed, outDir, branch });
+    const plan = args.noCache ? null : await analyzeRouteCache({ routeName, seed, args, seedGuesses: false });
+    const hydrated = plan && needsMasterHydration(plan, args)
+      ? downloadMasterHydrationArtifact({ route: routeName, seed, outDir, branch })
+      : null;
     writeGhOutputs({ hydrate_dir: hydrated ?? '' }, emitGh);
     process.exit(0);
   }

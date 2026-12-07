@@ -185,6 +185,31 @@ describe('bench-exec soundness hardening', () => {
       'scripts/ironman-live-run/plan-row-live.ts',
       'scripts/generated/quest-priest.ts',
     ]));
+
+    // Direct aio-quester <quest> rows resolve to the quest script without requiring aio-quester.ts (prevents static fallback).
+    for (const [row, questScript] of [
+      ['monkey-madness', 'scripts/generated/quest-mm.ts'],
+      ['heroes-quest', 'scripts/generated/quest-hero.ts'],
+      ['dwarf-cannon', 'scripts/generated/dwarfcannon.ts'],
+      ['rune-mysteries', 'scripts/generated/quest-runemysteries.ts'],
+    ] as const) {
+      const directEntries = resolveCaseEntries({
+        script: 'scripts/ironman-live-run/run-module.ts',
+        scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', row],
+      });
+      expect(directEntries).toContain(questScript);
+      expect(directEntries).not.toContain('scripts/aio-quester.ts');
+    }
+
+    // Sweep rows still execute through aio-quester.ts and therefore retain both entries.
+    const sweepRowEntries = resolveCaseEntries({
+      script: 'scripts/ironman-live-run/run-module.ts',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'sheep-shearer'],
+    });
+    expect(sweepRowEntries).toEqual(expect.arrayContaining([
+      'scripts/aio-quester.ts',
+      'scripts/generated/quest-sheep.ts',
+    ]));
   });
 
   test('record-modules preload captures spawned Worker scripts and preloads without recording builtins', () => {
