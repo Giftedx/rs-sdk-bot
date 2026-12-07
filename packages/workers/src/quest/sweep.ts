@@ -38,6 +38,7 @@ import {
     fireQuestMelee,
     fireQuestPack,
     gatherSlotRows,
+    ikovWornKit,
     visitedShopSeller,
     withOwnedWeapon,
     rollQuestPack,
@@ -101,6 +102,7 @@ import {
     prestageSharedHubItems,
     questGatherPlan,
     withOwnedAxe,
+    withOwnedIkovBow,
     withOwnedPickaxe,
     questSkillTraining,
     questTravelItems,
@@ -135,7 +137,9 @@ import {
     leaveFortress,
     leaveHazeelCave,
     leaveKeepLeFaye,
+    leaveLighthouse,
     leaveStronghold,
+    leaveTrollStronghold,
     lightAtBank,
     leaveWestArdougne,
     manorIO,
@@ -154,6 +158,8 @@ export * from './sweep-travel';
 export type { SweepApiOptions };
 
 type Item = { id: number; count: number };
+// Fremennik market NPCs refuse trade until The Fremennik Trials is complete (viking.npc / shops).
+const VIKING_LOCKED_SHOPS = new Set([1282, 1300, 1301, 1303, 1315, 1316]);
 
 export type ApiSweepDeps = {
     open: typeof openBot;
@@ -624,9 +630,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         base = fireQuestPack(quest, base, baseLevel);
         base = rollQuestPack(quest, base, baseLevel);
         // A melee fire quest wears the best melee weapon owned (fireMeleeWeapon), chosen again once the bank is open.
+        // Temple of Ikov accepts any owned yew or magic bow when Magic shortbow (861) is not owned yet.
         const melee = fireQuestMelee(quest, baseLevel);
-        const fireKit = (bank: readonly { id: number; count: number }[]) =>
-            questWornKit(quest, melee, melee ? fireMeleeWeapon([...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()], baseLevel) : undefined);
+        const fireKit = (bank: readonly { id: number; count: number }[]) => {
+            const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];
+            if (quest === 'ikov') return ikovWornKit(owned, baseLevel('Ranged'));
+            return questWornKit(quest, melee, melee ? fireMeleeWeapon(owned, baseLevel) : undefined);
+        };
         if (melee) console.log(`QUEST_SWEEP_FIRE_MELEE ${JSON.stringify({ quest, strength: baseLevel('Strength'), magic: baseLevel('Magic'), kit: fireKit([]) })}`);
         const build = buildPack(quest, baseLevel);
         for (const i of build) base.set(i.id, (base.get(i.id) ?? 0) + i.count);
@@ -792,6 +802,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (!cave.ok) return fail(cave.detail!);
         const westArdougne = await leaveWestArdougne(s);
         if (!westArdougne.ok) return fail(westArdougne.detail!);
+        const lighthouse = await leaveLighthouse(s);
+        if (!lighthouse.ok) return fail(lighthouse.detail!);
+        const trollStronghold = await leaveTrollStronghold(s);
+        if (!trollStronghold.ok) return fail(trollStronghold.detail!);
         const { goTo } = await import('../../../core/src/walk');
         const { wayDown: wd, downward: dn, SWEEP_PLAN_BUDGET_MS: spb } = await import('./sweep-plan');
         const transports = world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports());
@@ -989,11 +1003,36 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 base.delete(563);
                 base.delete(555);
             }
+            if (quest === 'eadgar' && baseLevel('Magic') < 66) {
+                const laws = countItems(pack(), 563) + countItems(rows(), 563);
+                if (laws < 3) {
+                    if (laws > 0) base.set(563, laws);
+                    else {
+                        base.delete(563);
+                        base.delete(555);
+                        base.delete(556);
+                    }
+                }
+            }
+            if (quest === 'trolllove' && baseLevel('Magic') < 66) {
+                const laws = countItems(pack(), 563) + countItems(rows(), 563);
+                if (laws < 6) {
+                    const casts = Math.floor(laws / 2);
+                    if (casts > 0) {
+                        base.set(563, casts * 2);
+                        base.set(554, Math.min(base.get(554) ?? 6, casts * 2));
+                    } else {
+                        base.delete(563);
+                        base.delete(554);
+                    }
+                }
+            }
             // The bank can be outside the gate when the account started inside it.
             for (const i of questTravelItems(quest, here(), preset.position)) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
             const ownedAll = [...pack(), ...rows(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
             base = withOwnedPickaxe(base, ownedAll, baseLevel('Mining'));
             base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'));
+            if (quest === 'ikov') base = withOwnedIkovBow(base, ownedAll, baseLevel('Ranged'));
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
             wornKit = wornKitPlan(quest, base, pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
             need = wornKit.need;
@@ -1013,8 +1052,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (held.length) console.log(`QUEST_SWEEP_HELD ${JSON.stringify({ held, missing: heldMissing(), banked: heldMissing().filter((id) => countItems(rows(), id) > 0) })}`);
             if (seekGhostSkull && retainedGhostBankSkull(ghostState(), pack(), s.sdk.getEquipment(), rows())) p.withdraw.push({ id: 553, count: 1 });
             const empty = emptyShopIds();
+            const vikingComplete = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES.viking)?.state === 'complete';
             const ranked = (d: string, at: Tile) =>
-                empty.has(itemIdOf(d) ?? -1) ? [] : sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s)).map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile, title: n.title }));
+                empty.has(itemIdOf(d) ?? -1)
+                    ? []
+                    : sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s))
+                          .filter((n) => vikingComplete || !VIKING_LOCKED_SHOPS.has(n.npcId))
+                          .map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile, title: n.title }));
             const shops = (items: readonly Item[]) => shopPlan(items, here(), catalogItem, (d, at) => ranked(d, at)[0] ?? null, ranked);
             const sellerAt = (id: number) => {
                 const it = catalogItem(id);
@@ -1176,13 +1220,19 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_SHOP_PLAN ${JSON.stringify({ buys: shop.buys, coins: shop.coins })}`);
             }
             const tele = await planTeleportRunes(world, here(), preset.position as Tile, sweepAcct, rows(), (id) => catalogItem(id)?.debugname, itemIdOf);
-            for (const r of tele) {
-                const have = countItems(pack(), r.id) + (p.withdraw.find((w) => w.id === r.id)?.count ?? 0);
-                const want = r.count - have;
-                if (want <= 0 || countItems(rows(), r.id) < want) continue;
-                const w = p.withdraw.find((x) => x.id === r.id);
-                if (w) w.count += want;
-                else p.withdraw.push({ id: r.id, count: want });
+            const teleAdds = tele.map((r) => {
+                const planned = p.withdraw.find((w) => w.id === r.id)?.count ?? 0;
+                const excess = Math.max(0, countItems(pack(), r.id) + planned - ((need.get(r.id) ?? 0) + (food.get(r.id) ?? 0)));
+                const want = Math.max(0, r.count - excess);
+                return { id: r.id, planned, want };
+            });
+            if (teleAdds.every((t) => t.want === 0 || countItems(rows(), t.id) >= t.planned + t.want)) {
+                for (const { id, want } of teleAdds) {
+                    if (want <= 0) continue;
+                    const w = p.withdraw.find((x) => x.id === id);
+                    if (w) w.count += want;
+                    else p.withdraw.push({ id, count: want });
+                }
             }
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele })}`);
             const tradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;

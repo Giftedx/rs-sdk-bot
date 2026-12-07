@@ -300,7 +300,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             const drop = pointsLast - prayers.prayerPoints;
             const spiderCut = spiderDrainTick === now || spiderDrainTick === now - 1 ? Math.min(drop, Math.floor(pointsLast / 2)) : 0;
             if (spiderCut > 0) spiderDrainTick = -Infinity;
-            stats.spent += drop - spiderCut;
+            // Koschei's 4th form (viking_enemy4 = 1293) drains all prayer to 0 on spawn (viking_thorvald.rs2:298).
+            const koscheiForm4 = prayers.prayerPoints === 0 && (st.nearbyNpcs ?? []).some((n: any) => n.id === 1293);
+            if (!koscheiForm4) stats.spent += drop - spiderCut;
         }
         pointsFirst ??= prayers.prayerPoints; pointsLast = prayers.prayerPoints;
         traceTick(st, p, now, pending, lastEvent);
@@ -324,7 +326,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         const needed = by && o.protect ? o.protect(by, st) : 14;
                         const reqLevel = needed === 12 ? 37 : needed === 13 ? 40 : 43;
                         const inFlightFromProtected = needed !== 14 && worn >= 12 && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 2;
-                        if (!stunned && (prayers.prayerLevel ?? 1) >= reqLevel && worn !== needed && believed !== needed && !protectsNow && !inFlightFromProtected && !/^elvarg\/14$/i.test(key) && !/^unknown\//i.test(key)) {
+                        const koscheiForm4Zero = by?.id === 1293 && prayers.prayerPoints === 0;
+                        if (!stunned && !koscheiForm4Zero && (prayers.prayerLevel ?? 1) >= reqLevel && worn !== needed && believed !== needed && !protectsNow && !inFlightFromProtected && !/^elvarg\/14$/i.test(key) && !/^unknown\//i.test(key)) {
                             protectableTaken += e.damage;
                         }
                     }
@@ -422,7 +425,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const windows = windowOpen(st, dialogOpenedAt, client);
         const forcedMissing = forcedProtects.length > 0 && !forcedProtects.every(i => active.includes(i));
         const protectMissing = wanted.some(i => i >= 12 && !active.includes(i));
-        if (!windows && (forcedMissing || ((p.animId ?? -1) === -1 && protectMissing)) && pending.kind === 'other' && pending.type !== 'pickupItem') pending = { kind: 'none' };
+        if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && (forcedMissing || (((p.animId ?? -1) === -1 || pending.type === 'useInventoryItem') && protectMissing))) pending = { kind: 'none' };
         const safe = !windows && pending.kind !== 'other';
 
         // The second tick of a flick of three or four prayers.

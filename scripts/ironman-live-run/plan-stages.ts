@@ -274,8 +274,14 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'qp-frem-ikov-misc': {
         steps: [
-            sweep('horror', 'Horror from the Deep'), sweep('ikov', 'Temple of Ikov'), sweep('viking', 'The Fremennik Trials'),
+            { text: 'scripts/route/steel-nails.ts 8', quest: 'Horror from the Deep' },
+            sweep('horror', 'Horror from the Deep'),
+            { text: 'scripts/route/frem-ikov-misc-prep.ts sharks', quest: 'The Fremennik Trials' },
+            sweep('viking', 'The Fremennik Trials'),
+            { text: 'scripts/route/frem-ikov-misc-prep.ts misc', quest: 'Throne of Miscellania' },
             sweep('misc', 'Throne of Miscellania'),
+            { text: 'scripts/route/frem-ikov-misc-prep.ts ikov', quest: 'Temple of Ikov' },
+            sweep('ikov', 'Temple of Ikov'),
         ],
         evidence: 'research/quest-points-board.md (the 4 quests of the row)',
     },

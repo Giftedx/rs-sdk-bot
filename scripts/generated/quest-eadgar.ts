@@ -24,9 +24,11 @@ const SANFEW = { x: 2897, z: 3426 };                         // level 1
 const SANFEW_STAIRS = { id: 1738, x: 2898, z: 3428 };        // spiralstairs, level 0
 const TEGID = { x: 2913, z: 3417 };
 const DEATH_ROCKS_BOTTOM = { id: 3723, x: 2880, z: 3594 };
+const DEATH_ROCKS_TOP = { id: 3722, x: 2880, z: 3595 };
 const ROCKS_S = { id: 3748, x: 2856, z: 3612 };
 const ROCKS_BACK = { id: 3748, x: 2833, z: 3628 };
 const SECRET = { id: 3762, x: 2827, z: 3647 };              // troll_stronghold_entrance -> 2823,10050 level 0
+const BACK_EXIT = { id: 3761, x: 2823, z: 10048 };          // troll_stronghold_exit -> 2827,3646 level 0
 const L0_STAIRS = { id: 3788, x: 2852, z: 10106 };          // level 0 -> 2852,10109 level 1 (prison side)
 const PRISON_DOOR = { id: 3780, x: 2848, z: 10107 };        // level 1
 const L1_STAIRS_TOP = { id: 3789, x: 2852, z: 10107 };      // level 1 -> 2852,10105 level 0
@@ -48,7 +50,7 @@ const FROM = process.env.EA_FROM ?? 'start';
 const STAGES = ['start', 'sanfew', 'leg1', 'rack1', 'items', 'robe', 'potion', 'rack2', 'fakeman', 'store'];
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 
-const q = await openQuest({ cap: 7000, eatAt: 40, food: [385], burst: true });
+const q = await openQuest({ cap: 7000, eatAt: 40, food: [385, 373, 379, 365, 361, 329, 333], burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -72,6 +74,46 @@ try {
     };
     const falador = async () => {
         await closeDlg();
+        if (q.has(563) && q.cnt(556) >= 3 && q.has(555)) {
+            await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
+            return;
+        }
+        if (z() > 10070 && lv() === 2) {
+            await q.walk('to cave exit', [{ x: CAVE_OUT.x + 1, z: CAVE_OUT.z + 1, tol: 1 }]);
+            await op('cave exit', CAVE_OUT, () => z() < 4000);
+            await q.walk('to stronghold door', [{ x: SH_DOOR.x + 2, z: SH_DOOR.z, tol: 1 }]);
+            await op('stronghold door', SH_DOOR, () => z() > 10000 && lv() === 2);
+            await q.walk('to l2 stairs', [{ x: L2_STAIRS_N.x, z: L2_STAIRS_N.z - 1, tol: 1 }]);
+            await op('l2 stairs', L2_STAIRS_N, () => lv() === 1);
+            await l1ToL0();
+            await q.walk('to back exit', [{ x: BACK_EXIT.x + 1, z: BACK_EXIT.z + 1, tol: 1 }]);
+            await op('back exit', BACK_EXIT, () => z() < 4000);
+        } else if (lv() === 0 && z() > 10000) {
+            if (!(z() < 10074 || (x() >= 2867 && z() < STORE_DOOR.z))) {
+                await q.walk('to store door out', [{ x: STORE_DOOR.x, z: STORE_DOOR.z, tol: 1 }]);
+                await op('store door out', STORE_DOOR, () => z() < 10074 || (x() >= 2867 && z() < STORE_DOOR.z));
+            }
+            await q.walk('to kitchen stairs up', [{ x: L1_KITCHEN_DOWN.x, z: L1_KITCHEN_DOWN.z + 3, tol: 1 }]);
+            await q.climb('kitchen stairs up', () => q.findLoc((l: any) => /stair/i.test(l.name) && l.distance <= 6), /climb-up|^climb$/i, () => lv() === 1);
+            await l1ToL0();
+            await q.walk('to back exit', [{ x: BACK_EXIT.x + 1, z: BACK_EXIT.z + 1, tol: 1 }]);
+            await op('back exit', BACK_EXIT, () => z() < 4000);
+        }
+        if (z() >= 3629) {
+            await q.walk('to back rocks', [{ x: ROCKS_BACK.x, z: ROCKS_BACK.z + 1, tol: 0 }]);
+            await op('back rocks', ROCKS_BACK, () => z() <= 3627);
+        }
+        if (z() >= 3613) {
+            await missiles(true);
+            await q.walk('to troll rocks top', [{ x: ROCKS_S.x, z: ROCKS_S.z + 1, tol: 0 }]);
+            await op('troll rocks down', ROCKS_S, () => z() <= 3611);
+        }
+        if (z() >= 3596) {
+            await missiles(true);
+            await q.walk('to death rocks top', [{ x: DEATH_ROCKS_TOP.x, z: DEATH_ROCKS_TOP.z + 1, tol: 0 }]);
+            await op('death rocks down', DEATH_ROCKS_TOP, () => z() <= 3593);
+            await missiles(false);
+        }
         await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
     };
 

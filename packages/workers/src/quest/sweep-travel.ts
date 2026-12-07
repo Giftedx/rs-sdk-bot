@@ -579,6 +579,145 @@ export async function leaveWestArdougne(s: Session, deps: Partial<WestArdougneDe
     return { ok: true };
 }
 
+export async function leaveLighthouse(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    const st = () => s.sdk.getState();
+    const pos = () => st()?.player;
+    const p0 = pos();
+    if (!p0) return { ok: true };
+    const inBasement = (p: { level: number; worldX: number; worldZ: number }) =>
+        p.level === 1 && p.worldX >= 2500 && p.worldX <= 2530 && p.worldZ >= 9990 && p.worldZ <= 10025;
+    const inHouse = (p: { level: number; worldX: number; worldZ: number }) =>
+        p.level === 0 && p.worldX >= 2504 && p.worldX <= 2514 && p.worldZ >= 3636 && p.worldZ <= 3646;
+    const onIsland = (p: { level: number; worldX: number; worldZ: number }) =>
+        p.level === 0 && p.worldX >= 2500 && p.worldX <= 2597 && p.worldZ >= 3605 && p.worldZ <= 3648;
+    if (!inBasement(p0) && !inHouse(p0) && !onIsland(p0)) return { ok: true };
+    const walker = await sessionWalker(s);
+    const corridor = async (pts: { x: number; z: number; level?: number; tol?: number }[], ticks = 120): Promise<{ ok: boolean; detail?: string }> => {
+        const r = await walkPath(walker, pts, { maxTicks: ticks });
+        if (!r.ok) return r;
+        return { ok: true };
+    };
+    const useLoc = async (label: string, id: number, x: number, z: number, done: () => boolean) => {
+        for (let i = 0; i < 8 && !done(); i++) {
+            const loc = (st()?.nearbyLocs ?? []).find((l: any) => l.id === id && Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1)
+                ?? (st()?.nearbyLocs ?? []).find((l: any) => Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1);
+            await s.direct({ type: 'interactLoc', locId: loc?.id ?? id, x: loc?.x ?? x, z: loc?.z ?? z, optionIndex: 1, reason: 'SDK' });
+            if (await waitUntil(s, done, { timeoutTicks: 10 })) return { ok: true };
+        }
+        return done() ? { ok: true } : { ok: false, detail: `Lighthouse exit step failed: ${label}` };
+    };
+    if (pos() && inBasement(pos()!)) {
+        if ((pos()?.worldZ ?? 0) >= 10003) {
+            const w = await corridor([{ x: 2513, z: 10004, level: 1, tol: 0 }]);
+            if (!w.ok) return { ok: false, detail: `Lighthouse strange wall approach: ${w.detail}` };
+            const d = await useLoc('strange wall', 4546, 2513, 10003, () => (pos()?.worldZ ?? 99999) <= 10002);
+            if (!d.ok) return d;
+        }
+        const w2 = await corridor([{ x: 2519, z: 9995, level: 1, tol: 1 }]);
+        if (!w2.ok) return { ok: false, detail: `Lighthouse ladder approach: ${w2.detail}` };
+        const lad = await useLoc('iron ladder', 4412, 2519, 9994, () => pos()?.level === 0 && (pos()?.worldZ ?? 9999) < 4000);
+        if (!lad.ok) return lad;
+    }
+    if (pos() && inHouse(pos()!)) {
+        const w = await corridor([{ x: 2509, z: 3637, level: 0, tol: 0 }]);
+        if (!w.ok) return { ok: false, detail: `Lighthouse door approach: ${w.detail}` };
+        const d = await useLoc('lighthouse door', 4577, 2509, 3636, () => (pos()?.worldZ ?? 9999) <= 3635);
+        if (!d.ok) return d;
+    }
+    if (pos() && onIsland(pos()!)) {
+        const w = await corridor([{ x: 2595, z: 3608, level: 0, tol: 0 }], 180);
+        if (!w.ok) return { ok: false, detail: `Lighthouse bridge approach: ${w.detail}` };
+        const b = await useLoc('makeshift bridge', 4615, 2596, 3608, () => (pos()?.worldX ?? 0) >= 2599);
+        if (!b.ok) return b;
+    }
+    return { ok: true };
+}
+
+export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    const st = () => s.sdk.getState();
+    const pos = () => st()?.player;
+    const inCave = (p: { worldX: number; worldZ: number }) =>
+        p.worldX >= 2815 && p.worldX <= 2875 && p.worldZ >= 10040 && p.worldZ <= 10120;
+    const onPlateau = (p: { worldX: number; worldZ: number; level: number }) =>
+        p.level === 0 && p.worldX >= 2820 && p.worldX <= 2885 && p.worldZ >= 3596 && p.worldZ <= 3660;
+    const p0 = pos();
+    if (!p0 || (!inCave(p0) && !onPlateau(p0))) return { ok: true };
+    const walker = await sessionWalker(s);
+    const corridor = async (pts: { x: number; z: number; level?: number; tol?: number }[], ticks = 120): Promise<{ ok: boolean; detail?: string }> => {
+        const r = await walkPath(walker, pts, { maxTicks: ticks });
+        if (!r.ok) return r;
+        return { ok: true };
+    };
+    const useLoc = async (label: string, id: number, x: number, z: number, done: () => boolean) => {
+        for (let i = 0; i < 6 && !done(); i++) {
+            const loc = (st()?.nearbyLocs ?? []).find((l: any) => l.id === id && Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1)
+                ?? (st()?.nearbyLocs ?? []).find((l: any) => Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1);
+            if (loc) await s.bot.interactLoc(loc, 1);
+            if (await waitUntil(s, done, { timeoutTicks: 15 })) return { ok: true };
+        }
+        return done() ? { ok: true } : { ok: false, detail: `Troll Stronghold exit step failed: ${label}` };
+    };
+    if (pos()?.level === 2 && inCave(pos()!)) {
+        const w = await corridor([{ x: 2840, z: 10108, level: 2, tol: 1 }]);
+        if (!w.ok) return { ok: false, detail: `Troll Stronghold l2 stairs approach: ${w.detail}` };
+        const step = await useLoc('l2 stairs', 3789, 2843, 10108, () => pos()?.level === 1);
+        if (!step.ok) return step;
+    }
+    if (pos()?.level === 1 && inCave(pos()!)) {
+        if ((pos()?.worldX ?? 9999) < 2848) {
+            const w = await corridor([{ x: 2847, z: 10107, level: 1, tol: 0 }]);
+            if (!w.ok) return { ok: false, detail: `Troll Stronghold prison door approach: ${w.detail}` };
+            const d = await useLoc('prison door', 3780, 2848, 10107, () => (pos()?.worldX ?? 0) >= 2848);
+            if (!d.ok) return d;
+        }
+        const w2 = await corridor([{ x: 2852, z: 10108, level: 1, tol: 1 }]);
+        if (!w2.ok) return { ok: false, detail: `Troll Stronghold l1 stairs approach: ${w2.detail}` };
+        const st1 = await useLoc('l1 stairs down', 3789, 2852, 10107, () => pos()?.level === 0);
+        if (!st1.ok) return st1;
+    }
+    if (pos()?.level === 0 && inCave(pos()!)) {
+        const w = await corridor([{ x: 2824, z: 10049, level: 0, tol: 1 }]);
+        if (!w.ok) return { ok: false, detail: `Troll Stronghold back exit approach: ${w.detail}` };
+        const ex = await useLoc('back exit', 3761, 2823, 10048, () => (pos()?.worldZ ?? 9999) < 4000);
+        if (!ex.ok) return ex;
+    }
+    if (pos() && onPlateau(pos()!)) {
+        if ((pos()?.worldZ ?? 0) >= 3629) {
+            const w = await corridor([{ x: 2833, z: 3629, level: 0, tol: 0 }]);
+            if (!w.ok) return { ok: false, detail: `Troll Stronghold back rocks approach: ${w.detail}` };
+            const r = await useLoc('back rocks', 3748, 2833, 3628, () => (pos()?.worldZ ?? 9999) <= 3627);
+            if (!r.ok) return r;
+        }
+        const boots = (st()?.inventory ?? []).find((i: any) => i.id === 3105);
+        if (!(s.sdk.getEquipment().some((i) => i.id === 3105)) && boots) {
+            await s.bot.equipItem(boots);
+        }
+        if (s.sdk.getEquipment().some((i) => i.id === 3105)) {
+            const acctNow = accountOf(s);
+            const canPray = (acctNow.baseSkills?.prayer ?? acctNow.skills.prayer ?? 1) >= 40 && (st()?.prayers?.prayerPoints ?? 0) > 0;
+            const scope = canPray && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, 13) : null;
+            try {
+                if (scope) await waitUntil(s, () => st()?.prayers?.activePrayers?.[13] === true, { timeoutTicks: 8 });
+                if ((pos()?.worldZ ?? 0) >= 3613) {
+                    const w = await corridor([{ x: 2856, z: 3613, level: 0, tol: 0 }]);
+                    if (!w.ok) return { ok: false, detail: `Troll Stronghold rocks s approach: ${w.detail}` };
+                    const r = await useLoc('troll rocks down', 3748, 2856, 3612, () => (pos()?.worldZ ?? 9999) <= 3611);
+                    if (!r.ok) return r;
+                }
+                if ((pos()?.worldZ ?? 0) >= 3596) {
+                    const w = await corridor([{ x: 2880, z: 3596, level: 0, tol: 0 }]);
+                    if (!w.ok) return { ok: false, detail: `Death Plateau rocks down approach: ${w.detail}` };
+                    const r = await useLoc('death rocks down', 3722, 2880, 3595, () => (pos()?.worldZ ?? 9999) <= 3593);
+                    if (!r.ok) return r;
+                }
+            } finally {
+                scope?.release();
+            }
+        }
+    }
+    return { ok: true };
+}
+
 export type ElenaDoorDeps = { approach: (to: Tile) => Promise<{ ok: boolean }> };
 export async function enterElenaHouse(s: Session, deps: Partial<ElenaDoorDeps> = {}): Promise<{ ok: boolean; detail?: string }> {
     const E = ELENA_HOUSE;
@@ -1270,6 +1409,32 @@ export async function reachStart(
             );
         if (!(await waitUntil(s, observed, { timeoutTicks: 10 }))) throw Error('Fishing Contest west dwarf unobserved');
         console.log(`QUEST_SWEEP_DWARF ${JSON.stringify({ at: deps.pos(), observed: true })}`);
+        return;
+    }
+    if (quest === 'horror' && (!p || p.level !== 0 || p.worldX > 2520 || p.worldZ < 3620)) {
+        const w = await walkFar(s, world, { x: 2522, z: 3594, level: 0 }, 150, { reserve });
+        if (!w.ok) throw Error(`Horror basalt rocks approach failed: ${w.reason} ${w.detail}`);
+        const deps = await walker();
+        const st = () => s.sdk.getState() as any;
+        const pos = () => st()?.player as { worldX: number; worldZ: number; level: number } | undefined;
+        const rocks: Array<[number, number, number, (x: number, z: number) => boolean]> = [
+            [4550, 2522, 3595, (_x, z) => z >= 3598],
+            [4552, 2522, 3600, (_x, z) => z >= 3603],
+            [4554, 2518, 3611, (x) => x <= 2515],
+            [4556, 2514, 3613, (_x, z) => z >= 3616],
+            [4558, 2514, 3617, (_x, z) => z >= 3620],
+        ];
+        for (const [id, x, z, landed] of rocks) {
+            for (let i = 0; i < 8 && !(pos() && landed(pos()!.worldX, pos()!.worldZ)); i++) {
+                const loc = (st()?.nearbyLocs ?? []).find((l: any) => l.id === id && Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1);
+                if (loc) await s.bot.interactLoc(loc, 1);
+                else await s.direct({ type: 'interactLoc', locId: id, x, z, optionIndex: 1, reason: 'SDK' });
+                await waitUntil(s, () => !!pos() && landed(pos()!.worldX, pos()!.worldZ), { timeoutTicks: 10 });
+            }
+            if (!(pos() && landed(pos()!.worldX, pos()!.worldZ))) throw Error(`Horror basalt rock jump failed at ${x},${z}`);
+        }
+        const r = await walkPath(deps, [{ x: start.x, z: start.z, tol: 2 }], { maxTicks: 80 });
+        if (!r.ok) throw Error(`Horror lighthouse approach failed: ${r.detail}`);
         return;
     }
     if (quest === 'trolllove' && (!p || p.worldZ < 9000)) {

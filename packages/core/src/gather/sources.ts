@@ -37,13 +37,19 @@ const WYSON = { npc: 36, name: 'Wyson the gardener', tile: { x: 3027, z: 3379, l
 const NED = { npc: 918, name: 'Ned', tile: { x: 3100, z: 3258, level: 0 } };
 // Tenzing sells climbing boots for 12 coins once Death Plateau is complete (quests/quest_death/scripts/death_sherpa.rs2:1-25).
 const TENZING = { npc: 1071, name: 'Tenzing', tile: { x: 2820, z: 3556, level: 0 } };
+// Miscellania Flower Girl sells assorted flowers for 15 coins (area_miscellania/scripts/flower_girl.rs2:1-30).
+const FLOWER_GIRL = { npc: 1378, name: 'Flower Girl', tile: { x: 2514, z: 3866, level: 0 } };
+// Miscellania Gardener Gunnhild sells an iron sickle for 15 coins (area_miscellania/scripts/gardener_gunnhild.rs2:50-58).
+const GUNNHILD = { npc: 1398, name: 'Gardener Gunnhild', tile: { x: 2526, z: 3852, level: 0 } };
 export const NPC_SOURCES: Record<number, NpcSource> = {
     954: { ...NED, needs: [], coins: 15, yields: 1, choices: [/yes, i would like some rope/i, /okay, please sell me some rope/i] },
     1793: { ...WYSON, needs: [], coins: 20, yields: 2, choices: [/looking for woad leaves/i, /how about 20 coins/i] },
     1763: { ...AGGIE, needs: [{ id: 1951, count: 3 }], coins: 5, yields: 1, choices: [/make dyes for me/i, /make red dye/i, /^okay, make me some red dye/i] },
     1765: { ...AGGIE, needs: [{ id: 1957, count: 2 }], coins: 5, yields: 1, choices: [/make dyes for me/i, /make yellow dye/i, /^okay, make me some yellow dye/i] },
     1767: { ...AGGIE, needs: [{ id: 1793, count: 2 }], coins: 5, yields: 1, choices: [/make dyes for me/i, /make blue dye/i, /^okay, make me some blue dye/i] },
+    2472: { ...FLOWER_GIRL, needs: [], coins: 15, yields: 1, choices: [/yes, please/i] },
     3105: { ...TENZING, needs: [], coins: 12, yields: 1, choices: [/can i buy some climbing boots/i, /ok, sounds good/i] },
+    3899: { ...GUNNHILD, needs: [], coins: 15, yields: 1, choices: [/what do you have for sale/i, /i'd like an iron sickle, please/i] },
 };
 
 // Two items used on each other: orange dye is red on yellow (skill_crafting/scripts/dye_mixing.rs2); soft clay is clay

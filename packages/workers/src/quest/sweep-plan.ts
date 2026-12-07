@@ -111,6 +111,7 @@ export const WORN_KIT: Record<string, readonly { id: number; required: boolean }
     hauntedmine: [{ id: 1387, required: true }],
     arena: [{ id: 1387, required: false }],
     chompybird: [{ id: 2866, required: false }],
+    misc: [{ id: 3899, required: true }],
 };
 
 export type WornKit = readonly { id: number; required: boolean }[];
@@ -121,7 +122,7 @@ export type WornKit = readonly { id: number; required: boolean }[];
 // (strength bonus + 64) x (best melee attack bonus + 64) per attack tick (the max hit and the hit chance grow with
 // each, knowledge/gear.json). Undefined when it owns none.
 let gearById: Map<number, Gear> | undefined;
-const MELEE_SKIP = /bow|dart|knife|javelin|thrown|\b(?:staff|battlestaff)\b/i;
+const MELEE_SKIP = /bow|dart|knife|javelin|thrown|\b(?:staff|battlestaff|flowers)\b/i;
 export function fireMeleeWeapon(owned: readonly Item[], level: (skill: string) => number): number | undefined {
     gearById ??= new Map(loadGear().map((g) => [g.id, g]));
     const levels = { attack: level('Attack'), strength: level('Strength'), defence: level('Defence'), ranged: level('Ranged'), magic: level('Magic') };
@@ -136,6 +137,24 @@ export function fireMeleeWeapon(owned: readonly Item[], level: (skill: string) =
     }
     return best?.id;
 }
+
+export const IKOV_BOWS = [861, 859, 857, 855] as const;
+const IKOV_BOW_LEVEL: Record<number, number> = { 861: 50, 859: 50, 857: 40, 855: 40 };
+export function ikovBowFor(owned: readonly Item[], ranged: number): number | undefined {
+    return IKOV_BOWS.find((id) => ranged >= (IKOV_BOW_LEVEL[id] ?? 40) && countItems(owned, id) > 0);
+}
+export function withOwnedIkovBow(base: ReadonlyMap<number, number>, owned: readonly Item[], ranged: number): Map<number, number> {
+    const out = new Map(base);
+    if (!out.has(861) || countItems(owned, 861) > 0) return out;
+    const bow = ikovBowFor(owned, ranged);
+    if (bow === undefined) return out;
+    out.delete(861);
+    out.set(bow, 1);
+    return out;
+}
+
+export const ikovWornKit = (owned: readonly Item[], ranged: number): WornKit =>
+    [{ id: ikovBowFor(owned, ranged) ?? 861, required: true }];
 
 export function questWornKit(quest: string, melee: boolean, weapon?: number): WornKit {
     if (!melee || !FIRE_QUESTS.has(quest)) return WORN_KIT[quest] ?? [];
@@ -413,6 +432,7 @@ export const FIRE_MELEE_COINS: Readonly<Record<string, number>> = { mm: 2000 };
 // A fire quest's pack: no cast runes (and FIRE_MELEE_COINS) for a melee fight, else the cast runes moved to the strongest
 // spell the Magic level casts (fireRunesFor). Other quests' packs are unchanged.
 export function fireQuestPack(quest: string, base: ReadonlyMap<number, number>, level: (skill: string) => number): Map<number, number> {
+    if (quest === 'horror') return fireRunesFor(base, level('Magic'));
     if (!FIRE_QUESTS.has(quest)) return new Map(base);
     if (!fireQuestMelee(quest, level)) return fireRunesFor(base, level('Magic'));
     const out = withoutFireRunes(base);
@@ -1220,7 +1240,7 @@ export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly 
 // bronze axe chops Shamus's tree (quest-zanaris.ts). A quest in QUEST_WEAPON_CHOICES takes only a listed weapon: Holy
 // Grail's Entrana step drops and picks up Excalibur and the rune scimitar only (quest-grail.ts), and the monk refuses
 // passage to an account that carries a weapon.
-const WEAPON_TOOL = /\b(?:axe|pickaxe|harpoon)\b/i;
+const WEAPON_TOOL = /\b(?:axe|pickaxe|harpoon|sickle)\b/i;
 export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [35] };
 export function withOwnedWeapon(
     base: ReadonlyMap<number, number>,
