@@ -195,12 +195,29 @@ try {
     // bot onto the main shore). Position alone does not tell: the mainland at 2781,2982 and the fire (2789,3047) are
     // west of the rocks too.
     let cairn = false;
-    q.s.onTick(() => { if ((q.st()?.gameMessages ?? []).some((m: any) => m.tick === q.s.tick() && /you fall|fall and hurt/i.test(m.text))) cairn = false; });
-    const onCairn = () => cairn;
+    let cairnFalls = 0;
+    const syncCairnFall = () => {
+        const f = q.msgCount(/you fall|fall and hurt|drag your pitiful frame|nearly drowned/i);
+        if (f > cairnFalls) { cairnFalls = f; cairn = false; }
+        if (q.near(2781, 2982, 2)) cairn = false;
+    };
+    const onCairn = () => { syncCairnFall(); return cairn; };
+    const walkBridge = async (label: string, bx: number, bz: number) => {
+        for (let t = 0; t < 40 && onCairn() && !q.near(bx, bz, 1); t++) {
+            await q.guard(label);
+            syncCairnFall();
+            if (!cairn) break;
+            if (t % 3 === 0 || !q.pos()?.isMoving) {
+                await q.s.direct({ type: 'walkTo', x: bx, z: bz, running: true, reason: 'SDK' });
+            }
+            await q.waitTicks(1);
+            syncCairnFall();
+        }
+    };
     const toCairn = async (to: { x: number; z: number }) => {
-        for (let k = 0; k < 4 && !q.near(to.x, to.z, 2); k++) {
+        for (let k = 0; k < 8 && !q.near(to.x, to.z, 2); k++) {
             if (!onCairn()) {
-                await q.walk('to cairn rocks', [{ x: CLIMB.x + 2, z: CLIMB.z, tol: 0 }]);
+                await q.travel('to cairn rocks', { x: CLIMB.x + 2, z: CLIMB.z, tol: 0 });
                 for (let i = 0; i < 8 && x() > 2791; i++) {
                     await q.guard('cairn climb');
                     const lx = x() > 2794 ? 2794 : 2792;
@@ -210,15 +227,20 @@ try {
                     await q.waitTicks(1);
                 }
                 if (x() > 2791) await q.fail('cairn climb');
+                syncCairnFall();
                 cairn = true;
             }
-            await q.walk('cairn bridge', [{ x: 2770, z: 2979, tol: 1 }, { ...to, tol: 2 }]);
+            await walkBridge('cairn bridge', 2770, 2979);
+            if (!onCairn()) continue;
+            await q.walk('cairn isle', [{ ...to, tol: 2 }]);
         }
         if (!q.near(to.x, to.z, 2)) await q.fail('cairn walk');
     };
     const fromCairn = async () => {
         if (!onCairn()) return;
-        await q.walk('cairn bridge back', [{ x: 2770, z: 2979, tol: 1 }, { x: 2791, z: 2979, tol: 0 }]);
+        await q.walk('to cairn bridge west', [{ x: 2770, z: 2979, tol: 1 }]);
+        await walkBridge('cairn bridge back', 2791, 2979);
+        if (!onCairn()) return;
         for (let i = 0; i < 6 && x() < 2795; i++) {
             await q.guard('cairn climb back');
             if (x() !== 2791 || z() !== 2979) await q.walk('cairn rocks west', [{ x: 2791, z: 2979, tol: 0 }]);

@@ -111,23 +111,26 @@ try {
         }
         if (!q.has(ITEM.bones)) await q.fail('wolf bones');
     };
-    const needArrows = Math.max(6, arrowEquip() >= 6 ? 6 : 14);
+    const needArrows = Math.max(6, arrowEquip() >= 6 ? 6 : 20);
+    const makeOgreArrows = async (need: number) => {
+        let madeOne = false;
+        for (let round = 0; round < 6 && (!madeOne || q.cnt(ITEM.arrow) < need) && !q.stats.died; round++) {
+            if (!q.has(ITEM.shaft) && !q.has(ITEM.headless)) {
+                if (!q.has(ITEM.log)) await chopAcheyLog();
+                await combine('shafts', ITEM.knife, ITEM.log, () => q.has(ITEM.shaft));
+            }
+            if (!q.has(ITEM.tips)) {
+                if (!q.has(ITEM.bones)) await lootWolfBones();
+                await combine('tips', ITEM.chisel, ITEM.bones, () => q.has(ITEM.tips));
+            }
+            if (!q.has(ITEM.headless)) await combine('flights', ITEM.feather, ITEM.shaft, () => q.has(ITEM.headless));
+            const aCur = q.cnt(ITEM.arrow);
+            await combine('ogre arrows', ITEM.tips, ITEM.headless, () => q.cnt(ITEM.arrow) > aCur);
+            madeOne = true;
+        }
+    };
     const a0 = q.cnt(ITEM.arrow);
-    let madeOne = false;
-    for (let round = 0; round < 6 && (!madeOne || q.cnt(ITEM.arrow) < needArrows) && !q.stats.died; round++) {
-        if (!q.has(ITEM.shaft) && !q.has(ITEM.headless)) {
-            if (!q.has(ITEM.log)) await chopAcheyLog();
-            await combine('shafts', ITEM.knife, ITEM.log, () => q.has(ITEM.shaft));
-        }
-        if (!q.has(ITEM.tips)) {
-            if (!q.has(ITEM.bones)) await lootWolfBones();
-            await combine('tips', ITEM.chisel, ITEM.bones, () => q.has(ITEM.tips));
-        }
-        if (!q.has(ITEM.headless)) await combine('flights', ITEM.feather, ITEM.shaft, () => q.has(ITEM.headless));
-        const aCur = q.cnt(ITEM.arrow);
-        await combine('ogre arrows', ITEM.tips, ITEM.headless, () => q.cnt(ITEM.arrow) > aCur);
-        madeOne = true;
-    }
+    await makeOgreArrows(needArrows);
     console.log(`MILESTONE made ${q.cnt(ITEM.arrow) - a0} arrows ${q.T()}`);
     await rantz('rantz arrows', [/how do we make the chompys come/i], () => q.sawText(/fussie eaters/i), true);
     await q.converse([/^ok, thanks/i], () => !q.dialogOpen(), 30);
@@ -215,6 +218,11 @@ try {
             }
             const ga = !worn(ITEM.arrow) && !q.has(ITEM.arrow) ? ground(ITEM.arrow) : undefined;
             if (ga) { await q.s.direct({ type: 'pickupItem', x: ga.x, z: ga.z, itemId: ga.id, reason: 'SDK' }); await q.waitUntil(() => q.has(ITEM.arrow), 6); continue; }
+            if (!worn(ITEM.arrow) && !q.has(ITEM.arrow)) {
+                if (!q.has(ITEM.knife) || !q.has(ITEM.chisel) || !q.has(ITEM.feather)) await q.fail('out of ogre arrows');
+                await makeOgreArrows(12);
+                continue;
+            }
             const dead = deadChompy();
             const g = ground(ITEM.raw);
             if (g) { await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); await q.waitUntil(() => q.has(ITEM.raw), 6); continue; }

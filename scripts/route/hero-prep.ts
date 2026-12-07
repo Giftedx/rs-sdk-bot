@@ -145,11 +145,11 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
             } else {
                 await closeBankChecked(q);
             }
-            for (let round = 0; round < 3; round++) {
+            for (let round = 0; round < 8; round++) {
                 await runGenericCombatSession(q.s as any, {
                     target: 'taverley_druid',
-                    cap: 700,
-                    maximum: 20,
+                    cap: 1800,
+                    maximum: 45,
                     env: { BANK_PACK: '1' },
                 });
                 bank = await openBankChecked(q, 'post druid harralander check', FALADOR_WEST_BANK);

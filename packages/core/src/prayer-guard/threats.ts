@@ -65,14 +65,14 @@ export function protectsActiveThreat(st: any, selfSlot: unknown, worn: number, o
         if (n.targetIndex === me && immediateThreat(n, st, o.protect)) return true;
         const h = o.hunters?.get(n.id);
         const wideMeleeHunt = style === PROTECT_MELEE && !!h && h.range >= 3 && meleeGap(n, st) <= 5;
-        return !!h && n.distance <= Math.min(HUNT_VIEW, h.range + h.wander) && n.distance <= h.range + 1 && (immediateThreat(n, st, o.protect) || wideMeleeHunt);
+        return !!h && n.distance <= Math.min(HUNT_VIEW, h.range + Math.max(1, h.wander)) && n.distance <= h.range + 1 && (immediateThreat(n, st, o.protect) || wideMeleeHunt);
     });
 }
 
 function activeHunterFor(st: any, p: any, n: any, hasGreegree: boolean, wild: boolean, hunters: ReadonlyMap<number, Hunter>, protect?: PrayerGuardOptions['protect']): Hunter | null {
     if (hasGreegree && APE_ATOLL_MONKEY_NPC_IDS.has(n.id)) return null;
     const h = hunters.get(n.id);
-    if (!h || npcDead(n, st) || n.distance > Math.min(HUNT_VIEW, h.range + h.wander)) return null;
+    if (!h || npcDead(n, st) || n.distance > Math.min(HUNT_VIEW, h.range + Math.max(1, h.wander))) return null;
     if (h.tooStrong && !wild && p.combatLevel > h.level * 2) return null;
     if (n.reachable === false && (!protect || protect(n, st) === PROTECT_MELEE)) return null;
     return h;

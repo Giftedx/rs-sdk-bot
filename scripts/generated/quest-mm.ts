@@ -1676,10 +1676,10 @@ try {
             if (inCell()) await knockout('jail child');
             const p = q.pos();
             if (p && level() === 0 && p.worldX >= 2788 && p.worldZ >= 2772) {
-                const templeOutPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
-                try {
-                    if (q.prayerGuardOn()) await q.waitUntil(() => prayOn(PFM), 4);
-                    if (p.worldX >= 2800 && p.worldX <= 2802 && p.worldZ >= 2784 && p.worldZ <= 2788) {
+                if (p.worldX >= 2800 && p.worldX <= 2802 && p.worldZ >= 2784 && p.worldZ <= 2788) {
+                    const templeOutPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
+                    try {
+                        if (q.prayerGuardOn()) await q.waitUntil(() => prayOn(PFM), 4);
                         const gs = templeBlockingGuards<any>(q.st()?.nearbyNpcs ?? []);
                         const hit = (x: number, zz: number) => gs.some(g => x >= g.x && x < g.x + g.size && zz >= g.z && zz < g.z + g.size);
                         const northClear = (p.worldZ >= 2788 || !hit(2801, 2787)) && !hit(2801, 2788);
@@ -1687,11 +1687,11 @@ try {
                             ? [{ x: 2801, z: 2788, tol: 0 }, { x: 2797, z: 2789, tol: 1 }]
                             : [{ x: 2801, z: 2783, tol: 0 }, { x: 2797, z: 2783, tol: 1 }];
                         await walkStop('temple edge out', way, () => inCell() || (q.pos()?.worldX ?? 9999) <= 2798);
+                    } finally {
+                        templeOutPfm?.release();
                     }
-                    await walkStop('temple yard out', [{ x: 2786, z: 2788, tol: 1 }], () => inCell() || (q.pos()?.worldX ?? 9999) <= 2787);
-                } finally {
-                    templeOutPfm?.release();
                 }
+                await walkStop('temple yard out', [{ x: 2786, z: 2788, tol: 1 }], () => inCell() || (q.pos()?.worldX ?? 9999) <= 2787);
                 await walkStop('temple archers out', [{ x: 2760, z: 2793, tol: 2 }], () => inCell() || (q.pos()?.worldX ?? 9999) <= 2762);
             }
             if (!q.near(OUTSIDE.x, OUTSIDE.z, 1) && !meInA()) await walkAtoll('to garden', [{ x: 2749, z: 2800, tol: 1 }, { x: OUTSIDE.x, z: OUTSIDE.z, tol: 0 }]);
