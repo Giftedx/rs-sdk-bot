@@ -2233,32 +2233,31 @@ try {
     // (mm_waydar.rs2:43-60, 120-127).
     const battleOnFoot = async (): Promise<void> => {
         await talk1('garkor leave', /^garkor$/i, [], () => q.sawText(/speak to zooknock/i) && !q.dialogOpen(), 40, undefined, 4, true, 4);
-        await talk1('zooknock leave', /^zooknock$/i, [], () => z() < 6400 && level() === 0, 30, undefined, 4, true, 6, { postWait: 8 });
-        // Back on the atoll the session HP floor stays out, as on the way in (the atoll section above): it walked a run
-        // off the route at Zooknock's drop with the meals gone (hosted run 47460704619 seed 11).
-        q.planLowHp(true);
-        // The atoll prayer and its flick come back from the drop to the landing: with them off, the jungle spiders and
-        // a snake at the drop took 46 HP to 18 and the bot woke in the cell (board-order run 47611007732 seed 7).
-        const offExitWant = q.prayerGuardOn() ? () => {} : addTick(wantTick), offExitFlick = q.prayerGuardOn() ? () => {} : addTick(flickTick);
-        want = 'auto';
+        const dropPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
         try {
-            // A hit blocks the greegree for 10 ticks (mm_greegree.rs2:6-9), and the wildlife at Zooknock's drop kept a
-            // run in combat past wearGreegree's 12 tries (hosted run 47460062804 seed 11): up to 80 ticks here.
-            const exitGreegree = async (ticks: number): Promise<void> => {
-                for (let i = 0; i < ticks && q.has(ITEM.greegree) && !greegree(); i++) {
-                    await q.guard('exit greegree');
-                    if (i % 3 === 0) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.greegree)!, optionIndex: 2, reason: 'SDK' });
-                    await q.waitTicks(1);
-                }
-            };
-            await exitGreegree(80);
-            // A knockout on the way is the cell: walkAtoll picks the lock, and the greegree goes on there, where no
-            // wildlife keeps the player in combat, so the archers and the guards skip the rest of the walk.
-            await walkAtoll('exit to bridge ladder', [{ x: 2803, z: 2735, tol: 1 }], undefined, () => exitGreegree(20));
-            await toLanding('exit');
+            if (q.prayerGuardOn()) await q.waitUntil(() => prayOn(PFM), 4);
+            await talk1('zooknock leave', /^zooknock$/i, [], () => z() < 6400 && level() === 0, 30, undefined, 4, true, 6, { postWait: 8 });
+            q.planLowHp(true);
+            const offExitWant = q.prayerGuardOn() ? () => {} : addTick(wantTick), offExitFlick = q.prayerGuardOn() ? () => {} : addTick(flickTick);
+            want = 'auto';
+            try {
+                const exitGreegree = async (ticks: number): Promise<void> => {
+                    for (let i = 0; i < ticks && q.has(ITEM.greegree) && !greegree(); i++) {
+                        await q.guard('exit greegree');
+                        if (i % 3 === 0) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.greegree)!, optionIndex: 2, reason: 'SDK' });
+                        await q.waitTicks(1);
+                    }
+                };
+                await exitGreegree(80);
+                dropPfm?.release();
+                await walkAtoll('exit to bridge ladder', [{ x: 2803, z: 2735, tol: 1 }], undefined, () => exitGreegree(20));
+                await toLanding('exit');
+            } finally {
+                want = null; offExitWant(); offExitFlick();
+                if (!q.prayerGuardOn()) for (const i of PROTECT) if (prayOn(i)) void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
+            }
         } finally {
-            want = null; offExitWant(); offExitFlick();
-            if (!q.prayerGuardOn()) for (const i of PROTECT) if (prayOn(i)) void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
+            dropPfm?.release();
         }
         if (greegree()) await unwearGreegree();
         q.planLowHp(false);

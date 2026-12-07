@@ -252,7 +252,7 @@ try {
             cast: async (n, component) => { await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(component), reason: 'SDK' }); },
             pickup: async g => { await pickup(g); },
             wait: async () => { await q.guard('jailer'); await q.waitTicks(1); },
-        }, 150);
+        }, 300);
         console.log(`SCORP_JAILER ${JSON.stringify(jailer)}`);
         if (!jailer.ok || !q.has(ITEM.jailKey)) await q.fail(`jail key: ${jailer.detail ?? 'not held'}`);
         q.milestone('jail key');

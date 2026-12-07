@@ -309,7 +309,7 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
 
 export async function runHeroPrep(account?: string, existingSession?: Session): Promise<void> {
     const q = await openQuest({
-        cap: 2400,
+        cap: 4500,
         eatAt: 50,
         ...(account ? { name: account } : {}),
         ...(existingSession ? { session: existingSession } : {}),

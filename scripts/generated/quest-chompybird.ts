@@ -37,7 +37,7 @@ const BUBBLES = { x: 2600, z: 2966 };
 const CLEARING = { x: 2635, z: 2967 };
 const SEASON: Record<string, number> = { potato: ITEM.potato, onion: ITEM.onion, 'equa leaves': ITEM.equa, cabbage: ITEM.cabbage, tomato: ITEM.tomato, 'doogle leaves': ITEM.doogle };
 
-const q = await openQuest({ cap: 5000, burst: true });
+const q = await openQuest({ cap: 7000, burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -95,7 +95,7 @@ try {
         if (!q.has(ITEM.log)) await q.fail('achey logs');
     };
     const lootWolfBones = async (): Promise<void> => {
-        for (let t = 0; t < 120 && !q.has(ITEM.bones) && !q.stats.died; t++) {
+        for (let t = 0; t < 240 && !q.has(ITEM.bones) && !q.stats.died; t++) {
             await q.guard('wolves');
             await closeDlg();
             const drop = ground(ITEM.bones);
@@ -105,7 +105,7 @@ try {
                 continue;
             }
             const wolf = npcs(/^wolf$/i).filter(n => optOf(n, /attack/i) !== undefined).sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
-            if (!wolf) { await q.walk('to wolves', [{ x: WOLVES.x, z: WOLVES.z, tol: 3 }]); await q.waitTicks(2); continue; }
+            if (!wolf) { await q.walk('to wolves', [{ x: WOLVES.x + (t % 2 === 0 ? 0 : 8), z: WOLVES.z, tol: 3 }]); await q.waitTicks(2); continue; }
             if (q.pos()?.targetIndex !== wolf.index) await q.s.direct({ type: 'interactNpc', npcIndex: wolf.index, optionIndex: optOf(wolf, /attack/i)!, reason: 'SDK' });
             await q.waitUntil(() => !!ground(ITEM.bones) || !npcs(/^wolf$/i).some(n => n.index === wolf.index), 6);
         }
