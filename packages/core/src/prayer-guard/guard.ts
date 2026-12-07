@@ -326,7 +326,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         const needed = by && o.protect ? o.protect(by, st) : 14;
                         const reqLevel = needed === 12 ? 37 : needed === 13 ? 40 : 43;
                         const dagMotherSwitch = by !== undefined && by.id >= 1348 && by.id <= 1356 && (worn === 13 || worn === 14) && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 2;
-                        const inFlightFromProtected = (needed !== 14 && worn >= 12 && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 2) || dagMotherSwitch;
+                        const inFlightFromProtected = (needed !== 14 && worn >= 12 && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 4) || dagMotherSwitch;
                         const koscheiForm4Zero = by?.id === 1293 && prayers.prayerPoints === 0;
                         if (!stunned && !koscheiForm4Zero && (prayers.prayerLevel ?? 1) >= reqLevel && worn !== needed && believed !== needed && !protectsNow && !inFlightFromProtected && !/^elvarg\/14$/i.test(key) && !/^unknown\//i.test(key)) {
                             protectableTaken += e.damage;

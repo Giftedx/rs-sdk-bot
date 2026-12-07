@@ -195,8 +195,9 @@ async function acquireLockpickAndMagicGuild(
             ...(needWater > 0 ? [{ id: LEGENDS_ITEMS.water, pattern: /^water rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.water) + needWater }] : []),
             ...(needMind > 0 ? [{ id: LEGENDS_ITEMS.mind, pattern: /^mind rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.mind) + needMind }] : []),
             ...(needEarth > 0 ? [{ id: LEGENDS_ITEMS.earth, pattern: /^earth rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.earth) + needEarth }] : []),
-            ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.law) + needLaw }] : []),
-            ...(needAir > 0 ? [{ id: LEGENDS_ITEMS.air, pattern: /^air rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.air) + needAir }] : []),
+            ...(needLaw > 0 || (needLockpick && q.cnt(LEGENDS_ITEMS.law) < 2) ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: Math.max(q.cnt(LEGENDS_ITEMS.law) + needLaw, needLockpick ? 2 : 0) }] : []),
+            ...(needAir > 0 || (needLockpick && q.cnt(LEGENDS_ITEMS.air) < 6) ? [{ id: LEGENDS_ITEMS.air, pattern: /^air rune$/i, wantTotal: Math.max(q.cnt(LEGENDS_ITEMS.air) + needAir, needLockpick ? 6 : 0) }] : []),
+            ...(needLockpick && q.cnt(LEGENDS_ITEMS.fire) < 2 ? [{ id: LEGENDS_ITEMS.fire, pattern: /^fire rune$/i, wantTotal: 2 }] : []),
         ]);
         await q.walk('guild stairs down', [{ x: 2592, z: 3092, tol: 2 }]);
         for (let i = 0; i < 6 && q.lvl() > 0; i++) {
@@ -272,6 +273,26 @@ async function acquireLockpickAndMagicGuild(
             const st = q.findLoc((l: any) => l.id === 1729 || (/stair/i.test(l.name ?? '') && l.x === 2620 && l.z === 9562));
             if (st) await q.opLoc(st, 1);
             await q.waitUntil(() => z(q) <= 9550, 8);
+        }
+        await q.walk('to monkeybars back', [{ x: 2599, z: 9489, tol: 1 }]);
+        for (let i = 0; i < 6 && z(q) <= 9493; i++) {
+            await q.guard('monkeybars back');
+            const bars = q.findLoc((l: any) => l.id === 2321 && l.z === 9494) ?? q.findLoc((l: any) => /monkeybars/i.test(l.name ?? '') && l.z === 9494);
+            if (bars) await q.opLoc(bars, 1);
+            await q.waitUntil(() => z(q) >= 9494, 10);
+        }
+        await q.walk('to balancing ledge back', [{ x: 2580, z: 9513, tol: 0 }]);
+        for (let i = 0; i < 8 && z(q) < 9520; i++) {
+            await q.guard('balancing ledge back');
+            const ledge = q.findLoc((l: any) => l.id === 2303 || (/balancing ledge/i.test(l.name ?? '') && l.x === 2580 && l.z === 9519));
+            if (ledge) await q.opLoc(ledge, 1);
+            await q.waitUntil(() => z(q) >= 9520, 10);
+        }
+        await q.walk('to yanille exit stairs', [{ x: 2569, z: 9524, tol: 1 }]);
+        for (let i = 0; i < 6 && z(q) > 9000; i++) {
+            const st = q.findLoc((l: any) => l.id === 1734 || (/stair/i.test(l.name ?? '') && l.z === 9522));
+            if (st) await q.opLoc(st, 1);
+            await q.waitUntil(() => z(q) < 9000, 8);
         }
     }
 }
@@ -697,12 +718,15 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         const slashCandidates = [4587, 1333, 1303, 1329, 1359, 946] as const;
         const slashId = miss.needLockpick ? slashCandidates.find((id) => (bank[id] ?? 0) > 0) : undefined;
         const needExitTele = miss.needLockpick;
+        const takeLaw = needExitTele ? Math.min(4, bank[LEGENDS_ITEMS.law] ?? 0) : 0;
+        const takeAir = needExitTele ? Math.min(12, bank[LEGENDS_ITEMS.air] ?? 0) : 0;
+        const takeFire = needExitTele ? Math.min(4, bank[LEGENDS_ITEMS.fire] ?? 0) : 0;
         await withdrawIdsChecked(q, [
             { id: LEGENDS_ITEMS.coins, amount: Math.min(5000, bank[LEGENDS_ITEMS.coins] ?? 0) },
             ...(slashId !== undefined ? [{ id: slashId, amount: 1 }] : []),
-            ...(needExitTele && (bank[LEGENDS_ITEMS.law] ?? 0) > 0 ? [{ id: LEGENDS_ITEMS.law, amount: 1 }] : []),
-            ...(needExitTele && (bank[LEGENDS_ITEMS.air] ?? 0) >= 3 ? [{ id: LEGENDS_ITEMS.air, amount: 3 }] : []),
-            ...(needExitTele && (bank[LEGENDS_ITEMS.fire] ?? 0) > 0 ? [{ id: LEGENDS_ITEMS.fire, amount: 1 }] : []),
+            ...(takeLaw > 0 ? [{ id: LEGENDS_ITEMS.law, amount: takeLaw }] : []),
+            ...(takeAir > 0 ? [{ id: LEGENDS_ITEMS.air, amount: takeAir }] : []),
+            ...(takeFire > 0 ? [{ id: LEGENDS_ITEMS.fire, amount: takeFire }] : []),
         ]);
         await closeBankChecked(q);
         if (slashId !== undefined && slashId !== 946) await equipFirstOwned(q, [slashId]);
@@ -712,8 +736,8 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
             miss.needWater,
             miss.needMind,
             miss.needEarth,
-            miss.needLaw + (needExitTele && (bank[LEGENDS_ITEMS.law] ?? 0) === 0 ? 1 : 0),
-            miss.needAir + (needExitTele && (bank[LEGENDS_ITEMS.air] ?? 0) < 3 ? 3 : 0),
+            miss.needLaw + (needExitTele && takeLaw < 2 ? 2 - takeLaw : 0),
+            miss.needAir + (needExitTele && takeAir < 6 ? 6 - takeAir : 0),
             miss.needLockpick,
             slashId === 946 ? 946 : undefined,
         );
@@ -727,22 +751,9 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
-    if (miss.needVialWater) {
-        await closeBankChecked(q);
-        const gotVial = await pickupGroundItem(q, 'vial spawn', LEGENDS_ITEMS.vial, { x: 2808, z: 3343, tol: 2 }, 1, 60);
-        if (gotVial) {
-            await q.travel('catherby fountain vial', { x: 2802, z: 3440, tol: 2 });
-            for (let f = 0; f < 4 && !q.has(LEGENDS_ITEMS.vialWater); f++) {
-                const water = q.findLoc((l: any) => /fountain|sink|well|pump/i.test(l.name ?? ''));
-                if (water) await q.useOnLoc(LEGENDS_ITEMS.vial, water);
-                await q.waitUntil(() => q.has(LEGENDS_ITEMS.vialWater), 6);
-            }
-        }
-        bank = await openBankChecked(q, 'post vial fill bank');
-        await depositAllExcept(q, new Set());
-        bank = bankCounts(q.s);
-    }
-    if (miss.needPapyrus > 0 || miss.needCharcoal > 0 || miss.needHammer || miss.needChisel || miss.needRope) {
+    bank = await ensurePrayerPots(q, bank, 2);
+    const needVialWaterNow = (bank[LEGENDS_ITEMS.bravery] ?? 0) === 0 && (bank[LEGENDS_ITEMS.vialWater] ?? 0) === 0;
+    if (miss.needPapyrus > 0 || miss.needCharcoal > 0 || miss.needHammer || miss.needChisel || miss.needRope || needVialWaterNow) {
         await withdrawIdsChecked(q, [
             { id: LEGENDS_ITEMS.coins, amount: Math.min(1500, bank[LEGENDS_ITEMS.coins] ?? 0) },
         ]);
@@ -754,13 +765,13 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
             ...(miss.needHammer ? [{ id: LEGENDS_ITEMS.hammer, pattern: /^hammer$/i, wantTotal: 1 }] : []),
             ...(miss.needChisel ? [{ id: LEGENDS_ITEMS.chisel, pattern: /^chisel$/i, wantTotal: 1 }] : []),
             ...(miss.needRope ? [{ id: LEGENDS_ITEMS.rope, pattern: /^rope$/i, wantTotal: 1 }] : []),
+            ...(needVialWaterNow ? [{ id: LEGENDS_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }] : []),
         ]);
         bank = await openBankChecked(q, 'post obli bank', SHILO_BANK);
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
 
-    bank = await ensurePrayerPots(q, bank, 2);
     await equipBestCombatGear(q, bank);
     bank = await openBankChecked(q, 'seg A loadout bank');
     await depositAllExcept(q, new Set());

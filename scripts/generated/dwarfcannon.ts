@@ -427,11 +427,14 @@ try {
     milestone(9);
 
     const travelCtx: DwarfCannonTravelCtx = { s, walk, step, teleport, near, loc: LOC, nulodion: NULODION, lawgof: LAWGOF };
-    // 10. Travel to Nulodion (Falador teleport by default, or caller hook); his talk gives the notes and the mould and sets 10.
+    const magicLvl = (): number => s.sdk.getSkill('Magic')?.baseLevel ?? s.sdk.getSkill('Magic')?.level ?? 1;
+    // 10. Travel to Nulodion (Falador teleport by default, walk fallback when runes are absent, or caller hook); his talk gives the notes and the mould and sets 10.
     if (opts.travelToNulodion) {
         await opts.travelToNulodion(travelCtx);
-    } else {
+    } else if (magicLvl() >= 37 && has(563) && cnt(556) >= 3 && has(555)) {
         await teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
+    } else {
+        await walk('to nulodion walk', [{ x: 3015, z: 3453, tol: 2 }]);
     }
     // Nulodion's room opens only by the quest door, which no planned walk opens: the porch, then the door by hand.
     await walk('to nulodion porch', [{ x: LOC.nulodionDoor.x, z: LOC.nulodionDoor.z, tol: 0 }]);
@@ -439,12 +442,16 @@ try {
     await talk('nulodion', /^nulodion$/i, [], () => has(ITEM.notes) && has(ITEM.mould), 60, NULODION);
     milestone(10);
 
-    // 11. Travel back to commander (Camelot teleport by default, or caller hook); the commander takes both and queues the reward (lawgof2.rs2:177-201).
+    // 11. Travel back to commander (Camelot teleport by default, walk fallback when runes are absent, or caller hook); the commander takes both and queues the reward (lawgof2.rs2:177-201).
     if (opts.travelBackFromNulodion) {
         await opts.travelBackFromNulodion(travelCtx);
-    } else {
+    } else if (magicLvl() >= 45 && has(563) && cnt(556) >= 5) {
         await teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
         await walk('back to commander', [{ x: LAWGOF.x, z: LAWGOF.z + 1, tol: 3 }]);
+    } else {
+        await walk('to nulodion door out', [{ x: LOC.nulodionDoor.x - 1, z: LOC.nulodionDoor.z, tol: 0 }]);
+        await step('nulodion door out', () => opLoc(LOC.nulodionDoor, opIndex(findLoc(l => l.id === LOC.nulodionDoor.id), /open/i)), () => (pos()?.worldX ?? 3014) >= 3015, 10, 4);
+        await walk('back to commander walk', [{ x: LAWGOF.x, z: LAWGOF.z + 1, tol: 3 }]);
     }
     const rewarded = () => xp('Crafting') - craft0 >= 18_750;
     await talk('commander 6', /^dwarf commander$/i, [], () => rewarded() || (!has(ITEM.notes) && !has(ITEM.mould)), 60);
