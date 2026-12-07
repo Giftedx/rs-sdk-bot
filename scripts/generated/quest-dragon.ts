@@ -192,14 +192,16 @@ try {
         for (let i = 0; i < 6 && !done2(); i++) {
             await q.guard('oziach');
             const n = oz();
-            const inside = ((n?.tileZ ?? n?.z) ?? 3517) >= 3515;
-            if (inside) await q.openDoor('oziach door', 3070, 3515);
+            const ozZ = (n?.tileZ ?? n?.z) ?? 3517;
+            const pZ = q.pos()?.worldZ ?? 3514;
+            const sameSide = (pZ >= 3515) === (ozZ >= 3515);
+            if (!sameSide) await q.openDoor('oziach door', 3070, 3515);
             else if (openLeaf()) await q.step('close oziach door', () => { const d = openLeaf(); return d ? q.opLoc(d, q.opIndex(d, /^close$/i)) : undefined; }, () => !openLeaf(), 6, 2);
             const m = oz();
             if (m) await q.talkTo(m);
             await q.waitUntil(() => q.dialogOpen(), 8);
             if (q.dialogOpen()) { let shut = 0; await q.converse([pick], () => { shut = q.dialogOpen() ? 0 : shut + 1; return (done2() && !q.dialogOpen()) || shut >= 3; }, 120); }
-            else console.log(`WARN oziach no dialog: npc ${m?.tileX ?? m?.x},${m?.tileZ ?? m?.z} inside=${inside} leaf=${!!openLeaf()}`);
+            else console.log(`WARN oziach no dialog: npc ${m?.tileX ?? m?.x},${m?.tileZ ?? m?.z} sameSide=${sameSide} leaf=${!!openLeaf()}`);
         }
         if (!done2()) await q.fail('oziach');
         await ms(2);

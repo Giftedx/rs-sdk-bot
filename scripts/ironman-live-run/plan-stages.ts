@@ -151,7 +151,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'dragon-slayer': {
         steps: [
             { text: 'scripts/route/steel-nails.ts 12', quest: 'Dragon Slayer' },
-            { text: 'scripts/route/stall-cakes.ts 10', quest: 'Dragon Slayer' },
+            { text: 'scripts/route/stall-cakes.ts 9', quest: 'Dragon Slayer' },
             strictSweep('dragon', 'Dragon Slayer'),
         ],
         evidence: 'route ironman-plan-stages dragon-slayer (steel-nails, stall-cakes, dragon sweep)',

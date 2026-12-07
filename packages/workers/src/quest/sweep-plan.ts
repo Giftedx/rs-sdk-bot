@@ -654,6 +654,17 @@ export const QUEST_PICKUPS: Record<string, Item[]> = {
         { id: 791, count: 1 },
         { id: 792, count: 1 },
     ],
+    // Biohazard peak: doctor's gown (430, unequipping worn body), mourner's key (423),
+    // Elena's three vials + plague sample (415..418) and chemist's touch paper (419).
+    biohazard: [
+        { id: 430, count: 1 },
+        { id: 423, count: 1 },
+        { id: 415, count: 1 },
+        { id: 416, count: 1 },
+        { id: 417, count: 1 },
+        { id: 418, count: 1 },
+        { id: 419, count: 1 },
+    ],
 };
 export const QUEST_ARROWS: Record<string, number> = { merlin: 40, prince: 30, hazeelcult: 20, scorpion: 40, biohazard: 20 };
 export const QUEST_CASTS: Record<string, number> = { hazeelcult: 12, prince: 15, scorpion: 30, biohazard: 12 };
