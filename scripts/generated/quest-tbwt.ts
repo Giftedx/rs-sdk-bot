@@ -49,7 +49,7 @@ const FIRE_STRIKE = componentId('magic:fire_strike');
 const WIND_BOLT = componentId('magic:wind_bolt');
 const SUPERHEAT = componentId('magic:superheat_item');
 
-const q = await openQuest({ cap: Number(process.env.CAP ?? 12000), burst: true });
+const q = await openQuest({ cap: Number(process.env.CAP ?? 15000), burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the.*tai bwo wannai/i) > 0) questDone = true; });
@@ -371,7 +371,8 @@ try {
         const skipH = new Set<number>();
         let curH = -1, hCasts = 0, hXp = q.xp('Magic'), hLast = -100;
         let hobPfm: { release(): void } | undefined;
-        const spearEnd = q.T() + 5000;
+        const skipReach = new Map<number, number>();
+        const spearEnd = q.T() + 9000;
         try {
             while (q.T() < spearEnd && !heldSpear() && !heldKpSpear()) {
                 await q.guard('hobgoblins');
@@ -396,11 +397,14 @@ try {
                 }
                 if (prayPts() > 2 && await equipMelee()) {
                     hobPfm ??= q.protectPrayer(14);
-                    const tgt = (q.st()?.nearbyNpcs ?? []).filter((n: any) => (n.id === 122 || /^hobgoblin$/i.test(n.name ?? '')) && n.reachable !== false && n.distance <= 20).sort((a: any, b: any) => a.distance - b.distance)[0];
+                    const unarmedHob = (n: any) => (n.id === 122 || (n.id === undefined && /^hobgoblin$/i.test(n.name ?? '') && (n.combatLevel ?? 28) <= 30));
+                    const tgt = (q.st()?.nearbyNpcs ?? []).filter((n: any) => unarmedHob(n) && n.reachable !== false && n.distance <= 20 && (skipReach.get(n.index) ?? 0) <= q.T()).sort((a: any, b: any) => a.distance - b.distance)[0];
                     if (tgt) {
                         if (q.T() - hLast >= 4) {
                             hLast = q.T();
+                            const cr0 = q.msgCount(/can't reach that/i);
                             await q.s.direct({ type: 'interactNpc', npcIndex: tgt.index, optionIndex: 2, reason: 'SDK' });
+                            if (q.msgCount(/can't reach that/i) > cr0) skipReach.set(tgt.index, q.T() + 20);
                         }
                         await q.waitTicks(1);
                     } else {

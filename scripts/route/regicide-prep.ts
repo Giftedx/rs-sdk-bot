@@ -163,37 +163,46 @@ async function obtainKoftikArrows(q: QuestPrepHandle, wantUnlit: number): Promis
     }
 }
 
+async function ensureBankLaws(
+    q: QuestPrepHandle,
+    initialBank: Record<number, number>,
+    want: number,
+    returnBank: { readonly x: number; readonly z: number; readonly level: number },
+): Promise<Record<number, number>> {
+    let bank = initialBank;
+    if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) >= want) return bank;
+    const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
+    for (let round = 0; round < 5 && (bank[REGICIDE_PREP_ITEMS.law] ?? 0) < want; round++) {
+        if (wep && (bank[wep] ?? 0) > 0) {
+            await withdrawIdsChecked(q, [{ id: wep, amount: 1 }]);
+            await closeBankChecked(q);
+            await equipFirstOwned(q, MELEE_WEPS);
+        } else {
+            await closeBankChecked(q);
+        }
+        await runGenericCombatSession(q.s as any, {
+            target: 'taverley_druid',
+            cap: 1200,
+            maximum: 35,
+            env: { BANK_PACK: '1' },
+        });
+        bank = await openBankChecked(q, 'post druid law check', returnBank);
+        await unequipAll(q);
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+    }
+    if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) < want) {
+        await q.fail(`failed gathering ${want} law runes (got ${bank[REGICIDE_PREP_ITEMS.law] ?? 0})`);
+    }
+    return bank;
+}
+
 export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     let bank = await openBankChecked(q, 'regicide-prep initial bank', FALADOR_WEST_BANK);
     await unequipAll(q);
     await depositAllExcept(q, new Set());
     bank = bankCounts(q.s);
-
-    if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) < 5) {
-        const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
-        for (let round = 0; round < 5 && (bank[REGICIDE_PREP_ITEMS.law] ?? 0) < 5; round++) {
-            if (wep && (bank[wep] ?? 0) > 0) {
-                await withdrawIdsChecked(q, [{ id: wep, amount: 1 }]);
-                await closeBankChecked(q);
-                await equipFirstOwned(q, MELEE_WEPS);
-            } else {
-                await closeBankChecked(q);
-            }
-            await runGenericCombatSession(q.s as any, {
-                target: 'taverley_druid',
-                cap: 1200,
-                maximum: 35,
-                env: { BANK_PACK: '1' },
-            });
-            bank = await openBankChecked(q, 'post druid law check', FALADOR_WEST_BANK);
-            await unequipAll(q);
-            await depositAllExcept(q, new Set());
-            bank = bankCounts(q.s);
-        }
-        if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) < 5) {
-            await q.fail(`failed gathering 5 law runes (got ${bank[REGICIDE_PREP_ITEMS.law] ?? 0})`);
-        }
-    }
+    bank = await ensureBankLaws(q, bank, 9, FALADOR_WEST_BANK);
 
     const varp328 = q.st()?.varps?.[328] ?? 0;
     const needSummons = (bank[REGICIDE_PREP_ITEMS.summons] ?? 0) === 0 && varp328 < 1;
@@ -338,6 +347,9 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     await unequipAll(q);
     await depositAllExcept(q, new Set());
     bank = bankCounts(q.s);
+    if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) < 5) {
+        bank = await ensureBankLaws(q, bank, 5, ARDY_SOUTH_BANK);
+    }
     await closeBankChecked(q);
 
     const finalVarp328 = q.st()?.varps?.[328] ?? 0;
@@ -349,6 +361,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         [REGICIDE_PREP_ITEMS.limestone, 1],
         [REGICIDE_PREP_ITEMS.coal, 8],
         [REGICIDE_PREP_ITEMS.rope, 2],
+        [REGICIDE_PREP_ITEMS.law, 5],
     ] as const) {
         if ((bank[id] ?? 0) < want) {
             await q.fail(`regicide-prep short on item ${id}: bank=${bank[id] ?? 0} < ${want}`);

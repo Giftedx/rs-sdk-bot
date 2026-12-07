@@ -471,8 +471,13 @@ try {
         await q.step('quicklime', () => q.useOnLoc(ITEM.limestone, q.findLoc((l: any) => l.id === FURNACE.id) ?? FURNACE), () => q.has(ITEM.quicklime), 12, 3);
         await q.step('grind quicklime', () => q.useOnItem(ITEM.pestle, ITEM.quicklime), () => q.has(ITEM.limeDust), 6, 3);
         await drop('pestle', [ITEM.pestle, ITEM.limestone]);
-        await q.walk('to bank', [{ x: 2946, z: 3368, tol: 1 }]);
-        const o = await q.s.bot.openBank();
+        await q.walk('to bank', [{ x: 2946, z: 3368, tol: 0 }]);
+        let o = await q.s.bot.openBank(2500);
+        for (let k = 0; k < 4 && !o.success; k++) {
+            await q.guard('open bank');
+            await q.waitTicks(2);
+            o = await q.s.bot.openBank(2500);
+        }
         if (!o.success) await q.fail(`openBank ${o.message}`);
         // Meals go in first so the pack has room for 8 coal, the second rope and the cooked rabbit.
         for (const id of [385, 379, 373, 365, 361, 329, 333, 2309, 2003]) {

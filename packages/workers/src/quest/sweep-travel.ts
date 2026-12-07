@@ -944,15 +944,29 @@ export function crossesWilderness(a: { x: number; z: number }, b: { x: number; z
     return false;
 }
 
+function accountWithoutReserve(acct: Account, reserve?: ReadonlyMap<number, number>): Account {
+    if (!reserve?.size) return acct;
+    const counts = { ...(acct.counts ?? {}) };
+    for (const [id, want] of reserve) {
+        if (id === COINS || want <= 0) continue;
+        const name = catalogItem(id)?.debugname;
+        if (!name || counts[name] === undefined) continue;
+        const left = counts[name]! - want;
+        if (left > 0) counts[name] = left;
+        else delete counts[name];
+    }
+    return { ...acct, counts, items: acct.items.filter((n) => (counts[n] ?? 0) > 0) };
+}
+
 export async function walkFar(
     s: Session,
     world: World,
     to: Tile,
     legTimeoutTicks = 150,
-    opts: { signal?: AbortSignal; router?: (to: Tile) => Promise<Walked> } = {},
+    opts: { signal?: AbortSignal; router?: (to: Tile) => Promise<Walked>; reserve?: ReadonlyMap<number, number> } = {},
 ): Promise<Walked> {
     const from = atTile(s);
-    const r = await walkFarLegs(s, world, to, legTimeoutTicks, opts.signal, opts.router);
+    const r = await walkFarLegs(s, world, to, legTimeoutTicks, opts.signal, opts.router, opts.reserve);
     if (!r.ok) console.log(`QUEST_SWEEP_WALK_FAIL ${JSON.stringify({ from, to, at: atTile(s), reason: r.reason, detail: r.detail })}`);
     return r;
 }
@@ -964,11 +978,13 @@ async function walkFarLegs(
     legTimeoutTicks: number,
     signal?: AbortSignal,
     routerOverride?: (to: Tile) => Promise<Walked>,
+    reserve?: ReadonlyMap<number, number>,
 ): Promise<Walked> {
     const stopped = () => signal?.aborted === true;
     if (stopped()) return STOPPED;
+    const acct = accountWithoutReserve(accountOf(s), reserve);
     const go = (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> =>
-        goTo(s, world, t, accountOf(s), { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal, ...(precomputedPlan ? { precomputedPlan } : {}) });
+        goTo(s, world, t, acct, { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal, ...(precomputedPlan ? { precomputedPlan } : {}) });
     const router = async (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> => {
         if (stopped()) return STOPPED;
         if (routerOverride) return routerOverride(t);
@@ -979,14 +995,13 @@ async function walkFarLegs(
         }
         return r;
     };
-    const acct = accountOf(s);
     const curPos = atTile(s);
     const straight = cheb(curPos, to);
     // Before any planned walk: the plan crosses White Wolf Mountain, and goTo refuses it only at the foot of the pass.
     if (!routerOverride && westOfMountain(curPos, to, acct)) {
         const r = await crossWest(s, world, signal);
         if (!r.ok) return r;
-        return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride);
+        return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride, reserve);
     }
     if (curPos.level !== 0 && to.level === 0 && !crossesWilderness(curPos, to)) {
         const plan = await sweepPlan(world, curPos, to, acct);
@@ -1147,6 +1162,7 @@ export async function reachStart(
     walker = () => sessionWalker(s),
     route = walkRoute,
     acct = (): Pick<Account, 'skills'> => accountOf(s),
+    reserve?: ReadonlyMap<number, number>,
 ) {
     const p = s.sdk.getState()?.player;
     const cure = quest === 'scorpion' ? scorpionCureJourney(atTile(s), { id: 175, count: 1, npcId: 560, tile: start }) : null;
@@ -1248,7 +1264,7 @@ export async function reachStart(
     if (quest === 'biohazard' && inElenaHouse(start) && !(p && inElenaHouse({ x: p.worldX, z: p.worldZ, level: p.level }))) {
         const e = await enterElenaHouse(s, {
             approach: async (to) => {
-                const w = await walkFar(s, world, to);
+                const w = await walkFar(s, world, to, 150, { reserve });
                 if (!w.ok) return w;
                 return walkPath(await walker(), [{ x: to.x, z: to.z, tol: 0 }], { maxTicks: 40 });
             },
@@ -1256,7 +1272,7 @@ export async function reachStart(
         if (!e.ok) throw Error(e.detail);
         return;
     }
-    const r = await walkFar(s, world, start);
+    const r = await walkFar(s, world, start, 150, { reserve });
     if (!r.ok) throw Error(`start walk failed to ${JSON.stringify(start)}: ${r.reason} ${r.detail}`);
 }
 
@@ -1293,6 +1309,7 @@ export async function buyFromShops(
     buys: readonly Buy[],
     observeScorpionTravel = false,
     approach = reachStart,
+    reserve?: ReadonlyMap<number, number>,
 ): Promise<string | null> {
     const st = () => s.sdk.getState() as any;
     const held = (id: number) => countItems((st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count })), id);
@@ -1339,7 +1356,7 @@ export async function buyFromShops(
                         await approach(s, world, c.tile, 'scorpion');
                         walked = { ok: true };
                     } else {
-                        walked = await walkFar(s, world, c.tile, 100);
+                        walked = await walkFar(s, world, c.tile, 100, { reserve });
                     }
                     if (!walked.ok) continue;
                     if (observeScorpionTravel && b.id === 175) {
