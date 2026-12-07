@@ -25,6 +25,7 @@ import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fle
 import { HAMMER, runSmithBatch } from '../../packages/workers/src/bank-artisan/smithing';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
 import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, runWcKnifeCycle } from '../../packages/workers/src/gather/knife-reset';
+import { ensureKnife } from './ensure-knife';
 
 export const IRON_ARROW = 884;
 export const IRON_TIP = 40;
@@ -316,9 +317,13 @@ export async function makeArrowsOwn(
     }
     if (held(KNIFE) === 0) {
         const kRow = bankItems().find(i => i.id === KNIFE);
-        if (!kRow) throw Error('arrows-own: no knife in pack or bank');
-        await s.bot.withdrawItem(kRow, 1);
-        await waitUntil(s, () => held(KNIFE) > 0, { timeoutTicks: 5 });
+        if (kRow) {
+            await s.bot.withdrawItem(kRow, 1);
+            await waitUntil(s, () => held(KNIFE) > 0, { timeoutTicks: 5 });
+        } else {
+            await ensureKnife(s, { stop: over, cap: left(), bankFinal: false });
+            await openTargetBank(DRAYNOR_BANK);
+        }
     }
     if (!AXES_DESC.some(owns)) {
         const aRow = AXES_DESC.map(id => bankItems().find(i => i.id === id)).find(Boolean);

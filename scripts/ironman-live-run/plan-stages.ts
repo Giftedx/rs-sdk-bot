@@ -301,7 +301,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         },
     },
     'fletch-banked-willows': {
-        steps: [{ text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_willow_longbow MAX_MAKE=10000 CAP=6000 MEMBERS=1 ORDER_MODE=best-effort ALLOW_EMPTY=1', trains: { skill: 'Fletching', level: 99 } }],
+        steps: [
+            { text: 'scripts/route/ensure-knife.ts' },
+            { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_willow_longbow MAX_MAKE=10000 CAP=6000 MEMBERS=1 ORDER_MODE=best-effort ALLOW_EMPTY=1', trains: { skill: 'Fletching', level: 99 } },
+        ],
         evidence: 'extra:fletch-banked-willows (cuts banked Draynor willow logs into unstrung willow longbows)',
     },
     'fletch-willow': {
