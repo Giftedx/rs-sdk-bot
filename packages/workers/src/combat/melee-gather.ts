@@ -8,6 +8,7 @@ import { npcId, objId } from '../../../core/src/content-facts';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { PLAIN_FOOD } from '../../../core/src/eat-guard';
 import type { Session } from '../../../core/src/inprocess';
+import { protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
 import { defaultEatAt, startQuestSustain } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
@@ -2812,6 +2813,8 @@ export async function runGenericCombatSession(
         stopReason?: () => string | undefined;
         // Replaces the travel to a tile (tests).
         walk?: (x: number, z: number, tol: number, stop: () => boolean) => Promise<boolean>;
+        // Overrides prayer-guard protection only while standing at the combat spot.
+        protectIndex?: number;
     },
 ): Promise<{ ok: boolean; kills: number; itemsLooted: number; bankTrips: number; walkTicks: number; detail: string; untilHeld?: boolean }> {
     const TARGET_KEY = opts.target.toLowerCase();

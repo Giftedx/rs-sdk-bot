@@ -4,6 +4,7 @@
 import { ensureBankOpen } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import { depositPack } from '../../../core/src/deposit';
+import { PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
@@ -378,7 +379,9 @@ async function walkToTile(s: Session, to: { x: number; z: number; level: number 
     if (p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= tol) return;
     const world = await getWorld();
     const acct = accountOf(s);
+    const spansWolfMountain = !!p && ((p.worldX <= 2850 && to.x >= 2870) || (p.worldX >= 2870 && to.x <= 2850));
     const hubs = p && p.level === 0 && to.level === 0 && p.worldZ < 6400 && to.z < 6400
+        && !spansWolfMountain
         && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) > 150
         ? waypointChain({ x: p.worldX, z: p.worldZ }, to, SURFACE_TRAVEL_HUBS, 150)
         : null;
@@ -881,7 +884,8 @@ async function gatherArdyDruidsTrip(
     let lastProgress = s.tick();
     let lastInvCount = s.sdk.getInventory().length;
     const unreachableNpcUntil = new Map<number, number>();
-
+    const meleeProtect = protectSessionPrayer(s.sdk, PROTECT.melee);
+    try {
     while (s.sdk.getInventory().length < 27 && !localStop() && s.tick() - lastProgress < 140) {
         if ((s.sdk.getSkill('Hitpoints')?.level ?? 99) < 20) {
             const food = s.sdk.getInventory().find(i => FOODS.includes(i.id));
@@ -927,6 +931,9 @@ async function gatherArdyDruidsTrip(
             await s.direct({ type: 'walkTo', x: 2562, z: 3356, running: true, reason: 'SDK' });
             await waitTicks(s, 2);
         }
+    }
+    } finally {
+        meleeProtect.release();
     }
 
     const herbs = Math.max(0, DRUID_HERB_IDS.reduce((n, id) => n + held(s, id), 0) - herbsBefore);
@@ -1078,6 +1085,7 @@ export async function runHerbloreDruids(
                     target,
                     cap: Math.min(2200, rem),
                     maximum: 200,
+                    protectIndex: PROTECT.melee,
                     stop,
                 });
                 if (!dRes.ok && dRes.kills === 0) throw Error(`druid trip ${target} failed: ${dRes.detail}`);
