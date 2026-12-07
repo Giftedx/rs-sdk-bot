@@ -17,6 +17,8 @@ export const QUEST_ITEMS_AMONG_FOOD: Record<string, number[]> = {
     magearena: [554, 556],
     tbwt: [554, 556],
     hero: [554, 555, 556, 563],
+    eadgar: [555, 556, 563],
+    trolllove: [554, 563],
 };
 export const OPTIONAL = new Set([2446]);
 export const QUEST_OPTIONAL: Record<string, number[]> = { druidspirit: [2952] };

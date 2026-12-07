@@ -944,13 +944,23 @@ export function crossesWilderness(a: { x: number; z: number }, b: { x: number; z
     return false;
 }
 
-function accountWithoutReserve(acct: Account, reserve?: ReadonlyMap<number, number>): Account {
-    if (!reserve?.size) return acct;
-    const counts = { ...(acct.counts ?? {}) };
+function reserveCountMap(reserve?: ReadonlyMap<number, number>): Record<string, number> | undefined {
+    if (!reserve?.size) return undefined;
+    const out: Record<string, number> = {};
     for (const [id, want] of reserve) {
         if (id === COINS || want <= 0) continue;
         const name = catalogItem(id)?.debugname;
-        if (!name || counts[name] === undefined) continue;
+        if (name) out[name] = (out[name] ?? 0) + want;
+    }
+    return Object.keys(out).length ? out : undefined;
+}
+
+function accountWithoutReserve(acct: Account, reserve?: ReadonlyMap<number, number>): Account {
+    const map = reserveCountMap(reserve);
+    if (!map) return acct;
+    const counts = { ...(acct.counts ?? {}) };
+    for (const [name, want] of Object.entries(map)) {
+        if (counts[name] === undefined) continue;
         const left = counts[name]! - want;
         if (left > 0) counts[name] = left;
         else delete counts[name];
@@ -982,9 +992,10 @@ async function walkFarLegs(
 ): Promise<Walked> {
     const stopped = () => signal?.aborted === true;
     if (stopped()) return STOPPED;
+    const reserveCounts = reserveCountMap(reserve);
     const acct = accountWithoutReserve(accountOf(s), reserve);
     const go = (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> =>
-        goTo(s, world, t, acct, { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal, ...(precomputedPlan ? { precomputedPlan } : {}) });
+        goTo(s, world, t, acct, { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal, ...(reserveCounts ? { reserveCounts } : {}), ...(precomputedPlan ? { precomputedPlan } : {}) });
     const router = async (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> => {
         if (stopped()) return STOPPED;
         if (routerOverride) return routerOverride(t);
@@ -1259,6 +1270,59 @@ export async function reachStart(
             );
         if (!(await waitUntil(s, observed, { timeoutTicks: 10 }))) throw Error('Fishing Contest west dwarf unobserved');
         console.log(`QUEST_SWEEP_DWARF ${JSON.stringify({ at: deps.pos(), observed: true })}`);
+        return;
+    }
+    if (quest === 'trolllove' && (!p || p.worldZ < 9000)) {
+        const w = await walkFar(s, world, { x: 2880, z: 3593, level: 0 }, 150, { reserve });
+        if (!w.ok) throw Error(`Troll Romance approach failed: ${w.reason} ${w.detail}`);
+        const deps = await walker();
+        const st = () => s.sdk.getState() as any;
+        const pos = () => st()?.player as { worldX: number; worldZ: number; level: number } | undefined;
+        const corridor = async (points: readonly Pt[], legTicks = 600) => {
+            const r = await walkQuestCorridor(
+                {
+                    tick: () => s.tick(),
+                    stop: () => st()?.player?.isDead === true,
+                    near: (pt, tol) => {
+                        const q = pos();
+                        return !!q && Math.max(Math.abs(q.worldX - pt.x), Math.abs(q.worldZ - pt.z)) <= tol;
+                    },
+                    walk: (pts, opts) => walkPath(deps, pts, opts),
+                },
+                points.map(([x, z, tol]) => ({ x, z, tol })),
+                s.tick() + legTicks,
+            );
+            if (!r.ok) throw Error(`Troll Romance stronghold corridor failed: ${r.detail}`);
+        };
+        const useLoc = async (label: string, id: number, x: number, z: number, done: () => boolean) => {
+            for (let i = 0; i < 6 && !done(); i++) {
+                const loc = (st()?.nearbyLocs ?? []).find((l: any) => l.id === id && Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1)
+                    ?? (st()?.nearbyLocs ?? []).find((l: any) => Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1);
+                if (loc) await s.bot.interactLoc(loc, 1);
+                if (await waitUntil(s, done, { timeoutTicks: 15 })) return;
+            }
+            if (!done()) throw Error(`Troll Romance stronghold step failed: ${label}`);
+        };
+        const acctNow = accountOf(s);
+        const canPray = (acctNow.baseSkills?.prayer ?? acctNow.skills.prayer ?? 1) >= 40 && (st()?.prayers?.prayerPoints ?? 0) > 0;
+        const scope = canPray && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, 13) : null;
+        try {
+            if (scope) await waitUntil(s, () => st()?.prayers?.activePrayers?.[13] === true, { timeoutTicks: 8 });
+            await useLoc('death rocks up', 3723, 2880, 3594, () => (pos()?.worldZ ?? 0) >= 3596);
+            await corridor([[2856, 3611, 0]]);
+            await useLoc('troll rocks', 3748, 2856, 3612, () => (pos()?.worldZ ?? 0) >= 3613);
+        } finally {
+            scope?.release();
+        }
+        await corridor([[2833, 3627, 0]]);
+        await useLoc('back rocks', 3748, 2833, 3628, () => (pos()?.worldZ ?? 0) >= 3629);
+        await corridor([[2827, 3646, 1]]);
+        await useLoc('secret door', 3762, 2827, 3647, () => (pos()?.worldZ ?? 0) > 10000);
+        await corridor([[2852, 10105, 1]]);
+        await useLoc('l0 stairs', 3788, 2852, 10106, () => pos()?.level === 1);
+        await corridor([[2848, 10107, 0]]);
+        await useLoc('prison door', 3780, 2848, 10107, () => (pos()?.worldX ?? 9999) < 2848);
+        await corridor([[start.x, start.z, 2]]);
         return;
     }
     if (quest === 'biohazard' && inElenaHouse(start) && !(p && inElenaHouse({ x: p.worldX, z: p.worldZ, level: p.level }))) {

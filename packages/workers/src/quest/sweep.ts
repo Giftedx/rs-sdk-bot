@@ -1100,9 +1100,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const manorFood = manorFoodNeed(quest, p.missing);
             const manorPoison = manorPoisonNeed(quest, p.missing);
             const heckelDust = heckelDustNeed(quest, p.missing);
-            const shopNeeds = groundShopNeeds(quest, gather.still).filter((m) => !(manorFood && m.id === MANOR_FOOD.id) && !(manorPoison && m.id === MANOR_POISON.id));
+            const rawStill = coalesceItems(groundShopNeeds(quest, gather.still).filter((m) => !(manorFood && m.id === MANOR_FOOD.id) && !(manorPoison && m.id === MANOR_POISON.id)));
+            const pMissingIds = new Set(p.missing.map((m) => m.id));
+            const subStill = rawStill.filter((m) => !pMissingIds.has(m.id));
+            const stillPlan = subStill.length ? toolPlan(subStill, need, pack(), worn(), rows(), p.withdraw) : { withdraw: [], missing: [] };
+            p.withdraw.push(...stillPlan.withdraw);
+            const shopNeeds = [...rawStill.filter((m) => pMissingIds.has(m.id)), ...stillPlan.missing];
             gather.gathers = leaveToManorTrip(gather.gathers, manorFood, manorPoison);
-            const toolIds = new Set(gather.tools.map((t) => t.id));
+            const toolIds = new Set([...gather.tools, ...subStill].map((t) => t.id));
             let shop = shops([...shopNeeds, ...tools.missing]);
             const instead = pickInstead(shop.buys, here(), preset.position);
             if (instead.picks.length) {
@@ -1245,7 +1250,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const inputs = [
                 ...p.withdraw,
                 ...shop.buys,
-                ...gatherSlotRows(gather.gathers, shop.buys),
+                ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw),
                 ...(manorFood ? [{ id: MANOR_FOOD.id, count: 1 }] : []),
                 ...(manorPoison ? [{ id: MANOR_POISON.id, count: 1 }] : []),
                 ...(heckelDust ? [{ id: 1975, count: 1 }] : []),

@@ -598,8 +598,8 @@ describe('death plateau resume', () => {
 
         expect(deathSpent(100)).toEqual([]);
         expect(deathSpent(500)).toEqual([1905]);
-        expect(deathSpent(550)).toEqual([1905, 2064, 995]);
-        expect(deathSpent(706)).toEqual([1905, 2064, 995, 2351, 2309, 333]);
+        expect(deathSpent(550)).toEqual([1905, 2064, 2028, 995]);
+        expect(deathSpent(706)).toEqual([1905, 2064, 2028, 995, 2351, 2309, 333]);
 
         expect(deathHeld(550)).toEqual([3103]);
         expect(deathHeld(704)).toEqual([3102, 3105, 3107, 3114]);

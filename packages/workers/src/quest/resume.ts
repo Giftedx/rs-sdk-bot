@@ -409,7 +409,7 @@ export function deathFrom(stage: number): number | undefined {
     return stage;
 }
 
-const DEATH_ALE = 1905, DEATH_BLURBERRY = 2064, DEATH_COINS = 995, DEATH_IRON = 2351, DEATH_BREAD = 2309, DEATH_TROUT = 333;
+const DEATH_ALE = 1905, DEATH_BLURBERRY = 2064, DEATH_PREMADE_BLURBERRY = 2028, DEATH_COINS = 995, DEATH_IRON = 2351, DEATH_BREAD = 2309, DEATH_TROUT = 333;
 const DEATH_IOU = 3103, DEATH_COMBO = 3102, DEATH_MAP = 3104, DEATH_BOOTS = 3105, DEATH_SPIKED = 3107, DEATH_CERT = 3114;
 
 export function deathSpent(stage: number): readonly number[] {
@@ -417,7 +417,7 @@ export function deathSpent(stage: number): readonly number[] {
     const map = stage % 10;
     const out: number[] = [];
     if (equip >= 50) out.push(DEATH_ALE);
-    if (equip >= 55) out.push(DEATH_BLURBERRY, DEATH_COINS);
+    if (equip >= 55) out.push(DEATH_BLURBERRY, DEATH_PREMADE_BLURBERRY, DEATH_COINS);
     if (map >= 6) out.push(DEATH_IRON, DEATH_BREAD, DEATH_TROUT);
     return out;
 }

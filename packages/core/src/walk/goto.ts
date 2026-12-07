@@ -143,6 +143,22 @@ export const withoutJewelry = (a: Account): Account => {
     return { ...a, items, counts };
 };
 export const withoutTeleports = (a: Account): Account => withoutJewelry(withoutSpells(a));
+export const withoutReserveCounts = (a: Account, reserve: Readonly<Record<string, number>>): Account => {
+    const counts: Record<string, number> = { ...a.counts };
+    for (const [name, want] of Object.entries(reserve)) {
+        if (want <= 0 || counts[name] === undefined) continue;
+        const left = counts[name]! - want;
+        if (left > 0) counts[name] = left;
+        else delete counts[name];
+    }
+    return { ...a, counts, items: a.items.filter(n => (counts[n] ?? 0) > 0) };
+};
+const applyWalkMask = (a: Account, opts: WalkOptions): Account => {
+    let out = opts.noJewelry ? withoutJewelry(a) : a;
+    if (opts.noSpells) out = withoutSpells(out);
+    if (opts.reserveCounts) out = withoutReserveCounts(out, opts.reserveCounts);
+    return out;
+};
 
 // A route that goes round an unpaid fare in its box (fare-float.ts unpaidFaresNear) is worth a second search with the
 // fare: when that is much cheaper, the walk logs WALK_DETOUR with both costs, and tools/tick-waste.ts counts the
@@ -197,7 +213,7 @@ function walkerServer(s: Walker): string | undefined {
 export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opts: WalkOptions = {}): Promise<Outcome> {
     const started = s.tick();
     const preflight = await preflightGuildEvidence(s, to, acct);
-    acct = preflight.acct;
+    acct = applyWalkMask(preflight.acct, opts);
     const legendsEntry = preflight.legendsEntry;
     // A ferry lands on its ship's deck, level 1, and the walk crosses the gangplank next (travelLeg). A session cut
     // between the two starts its next walk on the deck, and no route leaves a deck (live: an account stood on the
@@ -343,8 +359,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
             for (const q of unread) checked.add(q);
             const prevStages = JSON.stringify(acct.questStages ?? {});
             await refreshGuildEvidence(s as any, unread);
-            acct = refreshAccount(s.sdk, acct);
-            if (opts.noJewelry) acct = withoutJewelry(acct);
+            acct = applyWalkMask(refreshAccount(s.sdk, acct), opts);
             const seen = acct.questStages ?? {};
             if (JSON.stringify(seen) !== prevStages) r = await plan(acct);
             console.log(`WALK_JOURNAL_REPLAN ${JSON.stringify({ quests: unread, stages: Object.fromEntries(unread.map(q => [q, seen[q] ?? null])), ok: !!r })}`);
@@ -358,8 +373,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         if (escaped === 'picked') {
             const after = s.sdk.getState()?.player;
             if (after) from = { x: after.worldX, z: after.worldZ, level: after.level };
-            acct = refreshAccount(s.sdk, acct);
-            if (opts.noJewelry) acct = withoutJewelry(acct);
+            acct = applyWalkMask(refreshAccount(s.sdk, acct), opts);
             r = await plan(acct);
         }
     }
@@ -368,8 +382,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         if (earned === 'earned') {
             const after = s.sdk.getState()?.player;
             if (after) from = { x: after.worldX, z: after.worldZ, level: after.level };
-            acct = refreshAccount(s.sdk, acct);
-            if (opts.noJewelry) acct = withoutJewelry(acct);
+            acct = applyWalkMask(refreshAccount(s.sdk, acct), opts);
             r = await plan(acct);
         }
     }
