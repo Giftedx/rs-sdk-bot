@@ -43,9 +43,10 @@ const APE_ATOLL_MONKEY_NPC_IDS = new Set([1456, 1457, 1458, 1459, 1460, 1461, 14
 export const meleeGap = (n: any, st?: any): number => {
     const p = st?.player;
     const size = n.size ?? 1;
-    if (p && typeof n.x === 'number' && typeof n.z === 'number' && typeof p.worldX === 'number' && typeof p.worldZ === 'number') {
-        const dx = Math.max(0, n.x - p.worldX, p.worldX - (n.x + size - 1));
-        const dz = Math.max(0, n.z - p.worldZ, p.worldZ - (n.z + size - 1));
+    const x = n.tileX ?? n.x, z = n.tileZ ?? n.z;
+    if (p && typeof x === 'number' && typeof z === 'number' && typeof p.worldX === 'number' && typeof p.worldZ === 'number') {
+        const dx = Math.max(0, x - p.worldX, p.worldX - (x + size - 1));
+        const dz = Math.max(0, z - p.worldZ, p.worldZ - (z + size - 1));
         return Math.max(dx, dz);
     }
     return n.distance;
@@ -102,15 +103,17 @@ export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hun
     return best;
 }
 
-function strongestAdjacentMeleeHunter(st: any, p: any, hunters: ReadonlyMap<number, Hunter> | undefined, protect: PrayerGuardOptions['protect'] | undefined, minLevel: number): any | null {
-    if (!hunters || !protect) return null;
+function strongestAdjacentMeleeHunter(st: any, p: any, self: unknown, hunters: ReadonlyMap<number, Hunter> | undefined, protect: PrayerGuardOptions['protect'] | undefined, minLevel: number): any | null {
+    if (!protect) return null;
     const wild = wildernessLevel(p.worldX, p.worldZ) > 0;
     const hasGreegree = wearsMonkeyGreegree(st);
+    const me = Number.isSafeInteger(self) ? 32768 + (self as number) : undefined;
     let best: any | null = null, bestLevel = minLevel;
     for (const n of st.nearbyNpcs ?? []) {
-        const h = activeHunterFor(st, p, n, hasGreegree, wild, hunters, protect);
-        if (!h || protect(n, st) !== PROTECT_MELEE || meleeGap(n, st) > 2) continue;
-        const level = h.level ?? n.combatLevel ?? 0;
+        const h = hunters ? activeHunterFor(st, p, n, hasGreegree, wild, hunters, protect) : null;
+        const attackingMe = me !== undefined && n.targetIndex === me && !npcDead(n, st) && n.reachable !== false && attackableNpc(n);
+        if ((!h && !attackingMe) || protect(n, st) !== PROTECT_MELEE || meleeGap(n, st) > 2) continue;
+        const level = h?.level ?? n.combatLevel ?? 0;
         if (level > bestLevel) { best = n; bestLevel = level; }
     }
     return best;
@@ -146,7 +149,7 @@ export function assessThreat(st: any, p: any, self: unknown, o: Pick<PrayerGuard
     // An adjacent heavy melee hunter beats a distant ranged attacker so Monkey Guards do not hit through Protect from Missiles,
     // even when a weak spider/snake is closer in nearestHunter.
     const adjacentHeavyMelee = !rival && !!attacker && o.protect && o.protect(attacker, st) !== PROTECT_MELEE
-        ? strongestAdjacentMeleeHunter(st, p, o.hunters, o.protect, o.hunters?.get(attacker.id)?.level ?? attacker.combatLevel ?? 0)
+        ? strongestAdjacentMeleeHunter(st, p, self, o.hunters, o.protect, o.hunters?.get(attacker.id)?.level ?? attacker.combatLevel ?? 0)
         : null;
     const hunter = rival ? null : nearestHunter(st, p, o.hunters, o.protect);
     // A player that attacks comes first, then an NPC that attacks, then a player that can attack.

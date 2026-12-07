@@ -2237,27 +2237,26 @@ try {
         try {
             if (q.prayerGuardOn()) await q.waitUntil(() => prayOn(PFM), 4);
             await talk1('zooknock leave', /^zooknock$/i, [], () => z() < 6400 && level() === 0, 30, undefined, 4, true, 6, { postWait: 8 });
-            q.planLowHp(true);
-            const offExitWant = q.prayerGuardOn() ? () => {} : addTick(wantTick), offExitFlick = q.prayerGuardOn() ? () => {} : addTick(flickTick);
-            want = 'auto';
-            try {
-                const exitGreegree = async (ticks: number): Promise<void> => {
-                    for (let i = 0; i < ticks && q.has(ITEM.greegree) && !greegree(); i++) {
-                        await q.guard('exit greegree');
-                        if (i % 3 === 0) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.greegree)!, optionIndex: 2, reason: 'SDK' });
-                        await q.waitTicks(1);
-                    }
-                };
-                await exitGreegree(80);
-                dropPfm?.release();
-                await walkAtoll('exit to bridge ladder', [{ x: 2803, z: 2735, tol: 1 }], undefined, () => exitGreegree(20));
-                await toLanding('exit');
-            } finally {
-                want = null; offExitWant(); offExitFlick();
-                if (!q.prayerGuardOn()) for (const i of PROTECT) if (prayOn(i)) void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
-            }
         } finally {
             dropPfm?.release();
+        }
+        q.planLowHp(true);
+        const offExitWant = q.prayerGuardOn() ? () => {} : addTick(wantTick), offExitFlick = q.prayerGuardOn() ? () => {} : addTick(flickTick);
+        want = 'auto';
+        try {
+            const exitGreegree = async (ticks: number): Promise<void> => {
+                for (let i = 0; i < ticks && q.has(ITEM.greegree) && !greegree(); i++) {
+                    await q.guard('exit greegree');
+                    if (i % 3 === 0) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.greegree)!, optionIndex: 2, reason: 'SDK' });
+                    await q.waitTicks(1);
+                }
+            };
+            await exitGreegree(12);
+            await walkAtoll('exit to bridge ladder', [{ x: 2803, z: 2735, tol: 1 }], undefined, () => exitGreegree(20));
+            await toLanding('exit');
+        } finally {
+            want = null; offExitWant(); offExitFlick();
+            if (!q.prayerGuardOn()) for (const i of PROTECT) if (prayOn(i)) void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
         }
         if (greegree()) await unwearGreegree();
         q.planLowHp(false);

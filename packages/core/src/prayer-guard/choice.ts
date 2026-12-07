@@ -17,7 +17,7 @@ const CHROMATIC_OR_METAL_DRAGON_IDS = new Set([53, 54, 55, 941, 1590, 1591, 1592
 
 function npcInMeleeRange(npc: any, st?: any): boolean {
     const p = st?.player;
-    const hasCoords = !!(p && typeof npc.x === 'number' && typeof npc.z === 'number' && typeof p.worldX === 'number' && typeof p.worldZ === 'number');
+    const hasCoords = !!(p && typeof (npc.tileX ?? npc.x) === 'number' && typeof (npc.tileZ ?? npc.z) === 'number' && typeof p.worldX === 'number' && typeof p.worldZ === 'number');
     return meleeGap(npc, st) <= (hasCoords ? 1 : 1 + Math.floor((npc.size ?? 1) / 2));
 }
 
@@ -34,7 +34,7 @@ export const protectByStyle = (table: ReadonlyMap<number, readonly AttackStyle[]
     const isDragon = styles.includes('melee')
         && styles.includes('magic')
         && (/\bdragon\b/i.test(String(npc.name ?? '')) || CHROMATIC_OR_METAL_DRAGON_IDS.has(npc.id));
-    if (isDragon && (npc.id !== 50 ? (hasDfs || meleeGap(npc, st) <= 3) : (hasDfs && inMeleeRange))) return PROTECT.melee;
+    if (isDragon && (npc.id !== 50 ? (hasDfs || meleeGap(npc, st) <= 6) : (hasDfs && inMeleeRange))) return PROTECT.melee;
     if (styles[0] === 'magic') return PROTECT.magic;
     if (styles.includes('melee') && inMeleeRange) return PROTECT.melee;
     return styles.includes('magic') ? PROTECT.magic : styles.includes('ranged') ? PROTECT.missiles : PROTECT.melee;

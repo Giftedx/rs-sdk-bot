@@ -98,6 +98,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     let resume: number[] = [];
     let pendingResend = false;
     let pointsFirst: number | undefined, pointsLast: number | undefined, taken = 0, protectableTaken = 0, lastEvent = -Infinity;
+    const lastProtectedAt = new Map<number, number>();
     // The fight the game started by auto-retaliate, with no attack input from the script: the attack on that NPC and
     // the tick the state last showed the fight. A prayer button clears the fight like each interaction, and the game
     // starts it again only at the NPC's next hit. The guard sends this attack after its prayer inputs.
@@ -256,7 +257,19 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
 
     const client = s.client as { executeBotAction?: (action: unknown) => unknown } | undefined;
     const original = client?.executeBotAction;
-    const observer = typeof original === 'function' ? function (this: unknown, action: unknown) { note(action); return original.call(this, action); } : undefined;
+    const observer = typeof original === 'function' ? function (this: unknown, action: unknown) {
+        note(action);
+        const noted = pending;
+        const result = original.call(this, action);
+        if (result && typeof result === 'object' && 'success' in result && (result as { success?: unknown }).success === false) {
+            if (pending === noted) pending = { kind: 'none' };
+        } else if (result && typeof (result as Promise<unknown>).then === 'function') {
+            void (result as Promise<{ success?: unknown } | undefined>).then(r => {
+                if (r && r.success === false && pending === noted) pending = { kind: 'none' };
+            }, () => {});
+        }
+        return result;
+    } : undefined;
     if (client && observer) client.executeBotAction = observer;
 
     const off = s.onTick(() => {
@@ -294,6 +307,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
 
         // A hit on the player has the player as its target: a hit of another player on an NPC is `damage_taken` too.
         const selfSlot = (s.client as any)?.selfSlot;
+        const wornNow = activeProtectionIndex(prayers.activePrayers as boolean[]);
+        const protectsNow = protectsActiveThreat(st, selfSlot, wornNow, o);
         let newest = lastEvent, hit = false;
         for (const e of st.combatEvents ?? []) {
             if (e.type === 'damage_taken' && e.targetType === 'player') {
@@ -301,13 +316,15 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 if (e.tick > lastEvent) {
                     taken += e.damage;
                     if (e.damage > 0) {
-                        const worn = activeProtectionIndex(prayers.activePrayers as boolean[]);
+                        const worn = wornNow;
+                        const believed = activeProtectionIndex(believedPrayers(st, intents, now).reduce<boolean[]>((arr, idx) => { arr[idx] = true; return arr; }, []));
                         const by = findDamageSourceNpc(st, selfSlot);
                         const key = `${damageSourceName(st, p, selfSlot)}/${worn < 0 ? 'none' : worn}`;
                         stats.takenFrom[key] = (stats.takenFrom[key] ?? 0) + e.damage;
                         const needed = by && o.protect ? o.protect(by, st) : 14;
                         const reqLevel = needed === 12 ? 37 : needed === 13 ? 40 : 43;
-                        if (!stunned && (prayers.prayerLevel ?? 1) >= reqLevel && worn !== needed && !protectsActiveThreat(st, selfSlot, worn, o) && !/^elvarg\/14$/i.test(key) && !/^unknown\//i.test(key)) {
+                        const inFlightFromProtected = needed !== 14 && worn >= 12 && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 2;
+                        if (!stunned && (prayers.prayerLevel ?? 1) >= reqLevel && worn !== needed && believed !== needed && !protectsNow && !inFlightFromProtected && !/^elvarg\/14$/i.test(key) && !/^unknown\//i.test(key)) {
                             protectableTaken += e.damage;
                         }
                     }
@@ -318,6 +335,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             if (e.type === 'damage_dealt' && e.sourceType === 'player' && e.tick > swingAt) { swingBefore = swingAt; swingAt = e.tick; }
             newest = Math.max(newest, e.tick);
         }
+        if (protectsNow && wornNow >= 12) lastProtectedAt.set(wornNow, now);
         lastEvent = newest;
         const active = believedPrayers(st, intents, now);
         const caught = fish.observeTick(st, now, fishing(st));

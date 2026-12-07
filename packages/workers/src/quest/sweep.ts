@@ -1353,7 +1353,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (unprayed) return fail(unprayed);
         const travelCoins = countItems(pack(), COINS);
         const travelFrom = here();
-        await reachStart(s, world, start, quest, undefined, undefined, undefined, need);
+        const reachReserve = new Map(need);
+        for (const g of questTravelItems(quest, travelFrom, start)) {
+            const left = (reachReserve.get(g.id) ?? 0) - g.count;
+            if (left > 0) reachReserve.set(g.id, left);
+            else reachReserve.delete(g.id);
+        }
+        await reachStart(s, world, start, quest, undefined, undefined, undefined, reachReserve);
         if (quest === 'scorpion') {
             console.log(`QUEST_SWEEP_TRAVEL_COST ${JSON.stringify({ phase: 'start', coinsBefore: travelCoins, coins: countItems(pack(), COINS), from: travelFrom, at: here(), observed: true })}`);
         }

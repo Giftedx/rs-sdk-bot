@@ -1548,3 +1548,45 @@ test('non-attackable Talk-to NPC targeting player is excluded from damageSourceN
     expect(parsed.takenFrom).toEqual({ 'unknown/none': 1 });
     expect(parsed.protectableTaken).toBe(0);
 });
+
+test('cant_reach interactLoc does not hold protection and size-2 tileX/tileZ keeps melee priority over ranged', () => {
+    const hunters = new Map<number, Hunter>([[112, { range: 8, wander: 2, level: 67, tooStrong: false }]]);
+    const stylesMap = new Map<number, readonly AttackStyle[]>([[1556, ['melee', 'ranged']], [112, ['ranged']]]);
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    const inner = client.executeBotAction;
+    client.executeBotAction = (a: any) => a.type === 'interactLoc' ? { success: false, reason: 'cant_reach' } : inner(a);
+    const guard = startPrayerGuard(s, { hunters, protect: protectByStyle(stylesMap) });
+    w.anim = 625;
+    client.executeBotAction({ type: 'interactLoc', x: 3201, z: 3200, locId: 2088, optionIndex: 1 });
+    w.npcs = [
+        { id: 1556, index: 1, name: 'Arrg', size: 2, combatLevel: 113, tileX: 3201, tileZ: 3200, x: 3202, z: 3201, distance: 2, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+        { id: 112, index: 2, name: 'Thrower Troll', size: 1, combatLevel: 67, tileX: 3200, tileZ: 3206, distance: 6, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+    ];
+    advance(3);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    expect(guard.stats().holds).toBe(0);
+    guard.stop();
+});
+
+test('dragon without DFS switches to melee by meleeGap<=6 and in-flight ranged projectile after melee guard is not protectableTaken', () => {
+    const stylesMap = new Map<number, readonly AttackStyle[]>([[55, ['melee', 'magic']], [112, ['ranged']]]);
+    const chooser = protectByStyle(stylesMap);
+    const noDfs = { equipment: [], player: { worldX: 2894, worldZ: 9776 } };
+    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, tileX: 2886, tileZ: 9776, distance: 4 }, noDfs)).toBe(PROTECT.melee);
+    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 7 }, noDfs)).toBe(PROTECT.magic);
+
+    const lines: string[] = [];
+    const { w, s, advance } = world({ level: 45, points: 45, prayers: [PROTECT.melee] });
+    const guard = startPrayerGuard(s, { protect: chooser, log: line => lines.push(line) });
+    w.npcs = [
+        { id: 110, index: 1, name: 'Mountain Troll', distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+        { id: 112, index: 2, name: 'Thrower Troll', distance: 6, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+    ];
+    advance(1);
+    w.npcs = [{ id: 112, index: 2, name: 'Thrower Troll', distance: 6, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    w.events = [{ tick: s.tick(), type: 'damage_taken', targetType: 'player', damage: 5 }];
+    advance(1);
+    guard.stop();
+    const parsed = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
+    expect(parsed.protectableTaken).toBe(0);
+});
