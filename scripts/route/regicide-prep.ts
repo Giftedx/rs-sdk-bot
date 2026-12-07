@@ -172,7 +172,7 @@ async function ensureBankLaws(
     let bank = initialBank;
     if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) >= want) return bank;
     const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
-    for (let round = 0; round < 5 && (bank[REGICIDE_PREP_ITEMS.law] ?? 0) < want; round++) {
+    for (let round = 0; round < 15 && (bank[REGICIDE_PREP_ITEMS.law] ?? 0) < want; round++) {
         if (wep && (bank[wep] ?? 0) > 0) {
             await withdrawIdsChecked(q, [{ id: wep, amount: 1 }]);
             await closeBankChecked(q);
@@ -182,8 +182,8 @@ async function ensureBankLaws(
         }
         await runGenericCombatSession(q.s as any, {
             target: 'taverley_druid',
-            cap: 1200,
-            maximum: 35,
+            cap: 2500,
+            maximum: 80,
             env: { BANK_PACK: '1' },
         });
         bank = await openBankChecked(q, 'post druid law check', returnBank);
@@ -372,7 +372,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
 
 export async function runRegicidePrep(account?: string, existingSession?: Session): Promise<void> {
     const q = await openQuest({
-        cap: 6000,
+        cap: Number(process.env.CAP ?? 20000),
         eatAt: 50,
         food: [...FOOD_TIERS],
         ...(account ? { name: account } : {}),

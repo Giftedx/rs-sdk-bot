@@ -593,6 +593,14 @@ try {
         await q.openDoor('lathas door 2', 2575, 3293);
         await q.talk('lathas 2', /^king lathas$/i, [], () => questDone, LATHAS, 120, true);
         await q.converse([], () => !q.dialogOpen(), 10);
+        if (q.lvl() === 1) {
+            if ((q.pos()?.worldX ?? 0) >= 2575) {
+                await q.walk('to lathas door out', [{ x: 2576, z: 3293, tol: 0 }]);
+                await q.openDoor('lathas door out', 2575, 3293);
+            }
+            await q.walk('to castle stairs down', [{ x: CASTLE_STAIRS.x + 1, z: CASTLE_STAIRS.z, tol: 1 }]);
+            await q.climb('castle stairs down', () => q.findLoc((l: any) => /stair/i.test(l.name) && l.distance <= 12), /climb-down|^climb$|walk-down/i, () => q.lvl() === 0);
+        }
         q.milestone(100);
         off();
         await q.end(questDone, 'qp=3');

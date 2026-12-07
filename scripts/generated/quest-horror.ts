@@ -91,8 +91,26 @@ try {
     // A click sent while the last jump's forcemove still runs is lost (trial 6: 13 idle ticks at 2518,3610 with a 14-tick
     // retry), so the jump and stair steps retry every 6 ticks.
     const jump = async (label: string, list: typeof SOUTH) => {
-        for (const [id, lx, lz, landed] of list) {
-            await q.step(`${label} ${lx},${lz}`, () => q.opLoc(loc({ id, x: lx, z: lz }), 1), () => landed(x(), z()), 6, 8);
+        const sweptBack = (i: number) =>
+            i > 0 && (label === 'rocks north' ? z() <= 3595 : z() >= 3619);
+        for (let i = 0, slips = 0; i < list.length; ) {
+            const [id, lx, lz, landed] = list[i]!;
+            const sweep0 = q.msgCount(/tide sweeps you back/i);
+            for (let k = 0; k < 6 && !landed(x(), z()); k++) {
+                await q.guard(`${label} ${lx},${lz}`);
+                if (q.msgCount(/tide sweeps you back/i) > sweep0 || sweptBack(i)) break;
+                await q.opLoc(loc({ id, x: lx, z: lz }), 1);
+                await q.waitUntil(() => landed(x(), z()) || q.msgCount(/tide sweeps you back/i) > sweep0 || sweptBack(i), 8);
+            }
+            if (landed(x(), z())) {
+                i++;
+                continue;
+            }
+            if ((q.msgCount(/tide sweeps you back/i) > sweep0 || sweptBack(i)) && ++slips <= 8) {
+                i = 0;
+                continue;
+            }
+            await q.fail(`step ${label} ${lx},${lz}`);
         }
     };
     const useOn = async (label: string, item: number, l: { id: number; x: number; z: number }, ok: () => boolean) => {
