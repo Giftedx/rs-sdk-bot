@@ -1072,7 +1072,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     // of any, the bot walks to the same spot instead. Monk's Friend leaves 8 law runes beside 1 air: Lumbridge still
     // needs 3 air, and Magic 31, which UnderMyKilt and TrouserSnake (Magic 1) lack.
     const magic = (): number => s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
-    const canCast = (comp: string): boolean => castable(comp, cnt, s.sdk.getEquipment().map((i: any) => i.id), magic());
+    const canCast = (comp: string): boolean => (comp !== 'magic:ardougne_teleport' || ((s.sdk.getState() as any)?.varps?.[165] ?? 0) >= 30) && castable(comp, cnt, s.sdk.getEquipment().map((i: any) => i.id), magic());
     const teleport = async (label: string, comp: string, x: number, z: number, teleportOpts?: { walkTo?: { x: number; z: number } }): Promise<void> => {
         if (!canCast(comp)) {
             const dest = teleportOpts?.walkTo ?? { x, z };

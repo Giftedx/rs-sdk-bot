@@ -34,7 +34,7 @@ export const protectByStyle = (table: ReadonlyMap<number, readonly AttackStyle[]
     const isDragon = styles.includes('melee')
         && styles.includes('magic')
         && (/\bdragon\b/i.test(String(npc.name ?? '')) || CHROMATIC_OR_METAL_DRAGON_IDS.has(npc.id));
-    if (hasDfs && isDragon && (npc.id !== 50 || inMeleeRange)) return PROTECT.melee;
+    if (isDragon && (npc.id !== 50 ? (hasDfs || meleeGap(npc, st) <= 3) : (hasDfs && inMeleeRange))) return PROTECT.melee;
     if (styles[0] === 'magic') return PROTECT.magic;
     if (styles.includes('melee') && inMeleeRange) return PROTECT.melee;
     return styles.includes('magic') ? PROTECT.magic : styles.includes('ranged') ? PROTECT.missiles : PROTECT.melee;

@@ -195,6 +195,10 @@ try {
     if (edmondOut()) await q.openDoor('inner door 3', 2574, 3333);
     await q.talk('edmond 3', edmond, [], () => questDone, EDMOND, 60, true);
     await q.converse([], () => !q.dialogOpen(), 10);
+    if (q.has(1505)) {
+        await q.step('read ardougne scroll', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(1505)!, optionIndex: 1, reason: 'SDK' }), () => !q.has(1505), 4, 3);
+        await q.converse([], () => !q.dialogOpen(), 10);
+    }
     q.milestone(100);
     off();
     await q.end(questDone, 'qp=1');

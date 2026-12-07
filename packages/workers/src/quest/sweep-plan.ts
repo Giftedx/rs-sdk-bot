@@ -354,6 +354,7 @@ export const fightMeals = (quest: string, maxHp: number): number => {
 export const QUEST_EXIT_RUNES: Record<string, { magic: number; items: readonly Item[] }> = {
     biohazard: { magic: 51, items: [{ id: 563, count: 2 }, { id: 555, count: 2 }] },
     zanaris: { magic: 31, items: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 557, count: 1 }] },
+    regicide: { magic: 51, items: [{ id: 563, count: 5 }, { id: 556, count: 3 }, { id: 555, count: 5 }] },
 };
 // Moves the exit runes from the optional food plan to the required base plan when the Magic level casts the exit. A rune
 // in neither plan (a resume past the exit spent it) stays out.

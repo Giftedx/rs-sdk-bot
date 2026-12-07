@@ -1195,7 +1195,7 @@ try {
             }
             if (inCell()) throw new Jailed(subLabel);
         };
-        for (let k = 0; k < 4 && z() < 6400 && z() > 2727; k++) {
+        for (let k = 0; k < 8 && z() < 6400 && z() > 2727; k++) {
           try {
             if (inCell()) { rejails++; await knockout(`${label} jail`); }
             if (level() !== 2) {
@@ -1225,7 +1225,7 @@ try {
             // A human here takes the ravine archers' arrows (knockout 1 in 20, mm_archer.rs2:51-53): a knockout puts the
             // bot back in the cell (practice seed 8 at t=1770 from 2799,2721), so the crossing starts again from it.
             await walkStop(`${label} to dungeon ladder`, [{ x: 2763, z: 2704, tol: 1 }], inCell);
-            if (inCell() && tries < 2) {
+            if (inCell() && tries < 4) {
                 rejails++;
                 console.log(`NOTE ${label} ladder walk jailed at ${q.T()} try ${tries + 1}`);
                 return toDungeon(label, tries + 1);
@@ -1692,13 +1692,7 @@ try {
                 } finally {
                     templeOutPfm?.release();
                 }
-                const archerGauntlet = !inCell() && q.prayerGuardOn() ? q.protectPrayer(PFMISS) : null;
-                try {
-                    if (archerGauntlet) await q.waitUntil(() => prayOn(PFMISS) || inCell(), 4);
-                    if (!inCell()) await walkStop('temple archers out', [{ x: 2760, z: 2793, tol: 2 }], () => inCell() || (q.pos()?.worldX ?? 9999) <= 2762);
-                } finally {
-                    archerGauntlet?.release();
-                }
+                await walkStop('temple archers out', [{ x: 2760, z: 2793, tol: 2 }], () => inCell() || (q.pos()?.worldX ?? 9999) <= 2762);
             }
             if (!q.near(OUTSIDE.x, OUTSIDE.z, 1) && !meInA()) await walkAtoll('to garden', [{ x: 2749, z: 2800, tol: 1 }, { x: OUTSIDE.x, z: OUTSIDE.z, tol: 0 }]);
         };
@@ -1817,6 +1811,9 @@ try {
         console.log(`NOTE child done auntExits=${auntExits}`);
         q.milestone('talisman');
         if (STOP <= 108) await q.end(true, 'stopped at talisman');
+        if (meals() < 8 && q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport')) {
+            await returnToAtollViaVarrock('zooknock2 restock');
+        }
         await toDungeon('zooknock2');
         await topUp(26);   // an eat inside the cutscene closes its page
         want = PFM;

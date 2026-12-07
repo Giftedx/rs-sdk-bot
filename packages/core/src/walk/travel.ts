@@ -70,13 +70,14 @@ async function travelNpcButtonLeg(
     const { componentId } = await import('../logout');
     try { main = componentId(namespace); component = componentId(button); } catch { return fail('precondition', 'unknown native travel interface/button'); }
     const mapOpen = () => st()?.modalInterface === main || st()?.interface?.isOpen === true && st()?.interface?.interfaceId === main;
+    const otherModalOpen = () => !mapOpen() && ((st()?.modalInterface ?? -1) >= 0 || st()?.interface?.isOpen === true);
     const landed = () => { const p = here(); return !!p && p.level === t.to.level && Math.max(Math.abs(p.x - t.to.x), Math.abs(p.z - t.to.z)) <= 1; };
     if (unsafe()) return fail('aborted', 'original travel input owner/life unavailable');
     try {
         let answered = new Set<string>();
         let npcClicks = 0, lastInteract = -10;
         const norm = (v: string) => v.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
-        for (let i = 0; i < 60 && !mapOpen() && !unsafe(); i++) {
+        for (let i = 0; i < 60 && !mapOpen() && !otherModalOpen() && !unsafe(); i++) {
             const d = b.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) {
                 const key = 'pageId' in d && typeof d.pageId === 'string' ? d.pageId : JSON.stringify(d);

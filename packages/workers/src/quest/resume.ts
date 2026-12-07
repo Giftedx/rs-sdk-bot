@@ -433,6 +433,18 @@ export function deathHeld(stage: number): readonly number[] {
     return out;
 }
 
+// Regicide: %regicide_quest (varp 328, quests/quest_regicide/configs/quest_regicide.constant; complete 15). Stage 1 is set
+// by the King's messenger before talking to King Lathas (regicide_kings_messenger.rs2:24-26), so the quest enters with a
+// started journal and quest-regicide.ts runs from start (RG_FROM=start).
+export function regicideJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 15;
+    if (/King Lathas has asked me to re-enter/i.test(text)) return 2;
+    if (/A courier has given me a message/i.test(text)) return 1;
+    if (/King Lathas will send word/i.test(text) || /I can start this quest by speaking to King Lathas/i.test(text)) return 0;
+    return undefined;
+}
+
 export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
     // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151).
@@ -469,6 +481,11 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         key: 'ball', title: /Witch's House/i, stage: ballJournalStage, complete: 7,
         spent: (stage) => (stage >= 3 ? [BALL_CHEESE] : []),
         held: (stage) => (stage === 2 ? [BALL_MAGNET] : stage === 3 || stage === 5 ? [BALL_SHED_KEY] : []),
+    },
+    regicide: {
+        key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15,
+        from: (stage) => (stage <= 1 ? 1 : undefined),
+        spent: (stage) => (stage >= 1 ? [3206] : []),
     },
 };
 

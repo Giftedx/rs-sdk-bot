@@ -334,7 +334,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/aio-skiller.ts prayer bury TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 } }],
         evidence: 'skiller:prayer:bury with TARGET_LEVEL=99 (the dragon bones the Ranged row banks)',
     },
-    regicide: { steps: [sweep('regicide', 'Regicide')], evidence: 'haggis-boards.json quests-long Regicide' },
+    regicide: {
+        steps: [
+            { text: 'scripts/route/regicide-prep.ts', quest: 'Regicide' },
+            sweep('regicide', 'Regicide'),
+        ],
+        evidence: 'haggis-boards.json quests-long Regicide via regicide-prep.ts and quest-regicide.ts',
+    },
     'qp-troll-chain': {
         steps: [
             sweep('death', 'Death Plateau'), sweep('troll', 'Troll Stronghold'), sweep('eadgar', "Eadgar's Ruse"),

@@ -29,7 +29,8 @@ const FROM = process.env.UP_FROM ?? 'start';
 const STAGES = ['start', 'bridge', 'grid', 'orbs', 'area2', 'paladins', 'main', 'witch', 'demons', 'lower', 'dove', 'temple'];
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 
-const q = await openQuest({ cap: 9000, eatAt: 40, food: [385, 379, 2327, 2293], burst: true });
+const FOOD_IDS = [385, 379, 373, 365, 361, 329, 333, 2327, 2293];
+const q = await openQuest({ cap: 9000, eatAt: 40, food: FOOD_IDS, burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -85,7 +86,7 @@ try {
     // Eats until hp >= hpTo (before the temple's bolts and the big fights).
     const topUp = async (hpTo: number) => {
         for (let i = 0; i < 8 && q.hp() < hpTo; i++) {
-            const f = q.inv().find((e: any) => [385, 379, 2327, 2293].includes(e.id));
+            const f = q.inv().find((e: any) => FOOD_IDS.includes(e.id));
             if (!f) break;
             await q.s.direct({ type: 'useInventoryItem', slot: f.slot, optionIndex: 1, reason: 'SDK' });
             await q.waitTicks(3);
@@ -200,7 +201,14 @@ try {
             if (q.has(FIGHT_BOW)) await wield('fight bow', FIGHT_BOW);
             await wield('arrows', arrows);
             await q.styleOnly('bow', 'Ranged');
-        } else { await wield('scimitar', ITEM.scimitar); await drop('bow', [ITEM.bow, ITEM.arrow]); }
+        } else {
+            if (q.has(ITEM.scimitar)) {
+                await wield('scimitar', ITEM.scimitar);
+            } else if (q.s.sdk.getEquipment().some((e: any) => e?.slot === 3 && e.id === ITEM.bow)) {
+                await q.step('unwield bow', () => q.s.direct({ type: 'useEquipmentItem', slot: 3, optionIndex: 1, reason: 'SDK' } as any), () => !q.s.sdk.getEquipment().some((e: any) => e?.slot === 3 && e.id === ITEM.bow), 4, 3);
+            }
+            await drop('bow', [ITEM.bow, ITEM.arrow]);
+        }
         q.milestone(2);
         // 5. The rope on the hanging rock swings the bot east (upass_obstacles.rs2:94-131), then rockslides north-east
         // round to the spike grid.
