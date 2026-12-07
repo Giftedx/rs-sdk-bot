@@ -340,13 +340,12 @@ try {
                 await op('store door back', STORE_DOOR, () => z() >= STORE_DOOR.z);
             }
             if (!(x() === CRATE.x && z() === CRATE.z + 1)) {
-                // From the door tile a client-routed click does not move the bot (trial u1: 300 ticks; trial st2: 25),
-                // so even tries use the SDK walker and odd tries the click.
-                if (i % 2 === 1) {
+                // From the door tile a client-routed click can stall, so prefer the session walker round the storeroom U-bend and click only on later fallback tries.
+                if (i >= 4 && i % 2 === 1) {
                     await q.s.direct({ type: 'walkTo', x: CRATE.x, z: CRATE.z + 1, running: true, reason: 'SDK' });
                     await q.waitUntil(() => x() === CRATE.x && z() === CRATE.z + 1, 25);
                 } else {
-                    await walkPath(await sessionWalker(q.s as any), [{ x: CRATE.x, z: CRATE.z + 1, tol: 0 }], { maxTicks: 30 }).catch(() => undefined);
+                    await walkPath(await sessionWalker(q.s as any), [{ x: CRATE.x, z: CRATE.z + 1, tol: 0 }], { maxTicks: 80 }).catch(() => undefined);
                 }
             }
             if (x() === CRATE.x && z() === CRATE.z + 1) {

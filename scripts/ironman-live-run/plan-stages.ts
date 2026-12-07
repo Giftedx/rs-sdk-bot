@@ -308,7 +308,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:fletch-banked-willows (cuts banked Draynor willow logs into unstrung willow longbows)',
     },
     'fletch-willow': {
-        steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=draynor WC_TREE=willow WC_BURY=0 WC_FLETCH=longbow WC_FLETCH_BANK=1 FLETCH_USE_BANK_STRINGS=1 FLETCH_TARGET=99 CAP=80000', trains: { skill: 'Fletching', level: 99 } }],
+        steps: [
+            { text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=draynor WC_TREE=willow WC_BURY=0 WC_FLETCH=longbow WC_FLETCH_BANK=1 FLETCH_USE_BANK_STRINGS=1 FLETCH_TARGET=99 CAP=80000', trains: { skill: 'Fletching', level: 99 } },
+            { text: 'scripts/aio-skiller.ts crafting inventory bow-string:willow_longbow MAX_MAKE=10000 CAP=3000 MEMBERS=1 ORDER_MODE=best-effort ALLOW_EMPTY=1 TARGET_LEVEL=99 INPUT_RESERVES={"1777":1}', trains: { skill: 'Fletching', level: 99 } },
+        ],
         evidence: 'extra:fletch-willow-99 (cuts and strings Draynor willow longbows using banked bow strings to Fletching 99)',
     },
     'arrows-own': {

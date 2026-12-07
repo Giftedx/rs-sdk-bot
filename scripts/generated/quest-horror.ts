@@ -223,13 +223,25 @@ try {
             // run 1 left the loop when she was not yet listed and cast nothing. Jossik's talk at 5 calls her again
             // (horror_lighthousekeeper.rs2:3-8); a form change deletes her when the bot is more than 17 tiles away.
             await q.converse([], () => !!npcId(MOTHER) && !q.dialogOpen(), 60);
-            let lastCast = -10, lastKite = -10, casts = 0, absent = 0, recalls = 0;
-            const KITE_PTS = [{ x: 2515, z: 4634 }, { x: 2527, z: 4635 }, { x: 2527, z: 4649 }, { x: 2515, z: 4649 }];
+            let lastCast = -10, lastKite = -10, kiteIdx = -1, casts = 0, absent = 0, recalls = 0;
+            const KITE_PTS = [{ x: 2515, z: 4636 }, { x: 2526, z: 4636 }, { x: 2528, z: 4651 }, { x: 2515, z: 4651 }];
             const motherSpell = (id: number): string | undefined => {
                 const magic = q.s.sdk.getSkill('Magic')?.baseLevel ?? q.s.sdk.getSkill('Magic')?.level ?? 1;
                 const unlimited = new Set((q.st()?.equipment ?? []).map((e: any) => STAFF_RUNES[e?.id]).filter(Boolean));
                 return (MOTHER_SPELLS[id] ?? []).find(s => magic >= s.level && s.runes.every(([r, c]) => unlimited.has(r) || q.cnt(r) >= c))?.comp;
             };
+            const minSegDist = (ax: number, az: number, bx: number, bz: number, px: number, pz: number) => {
+                let best = Infinity;
+                for (let step = 1; step <= 20; step++) {
+                    const t = step / 20;
+                    const sx = ax + (bx - ax) * t;
+                    const sz = az + (bz - az) * t;
+                    const d = Math.max(Math.abs(sx - px), Math.abs(sz - pz));
+                    if (d < best) best = d;
+                }
+                return best;
+            };
+            let kitePickedAt = -10;
             for (let k = 0; k < 900 && !questDone; k++) {
                 await q.guard('mother');
                 if (q.dialogOpen()) { await closeDlg(); continue; }
@@ -247,20 +259,49 @@ try {
                     continue;
                 }
                 absent = 0;
-                const distToMother = Math.max(Math.abs(x() - (n.x + 1)), Math.abs(z() - (n.z + 1)));
-                const spell = motherSpell(n.id);
-                if (distToMother <= 6) {
-                    if (q.T() - lastKite >= 2) {
-                        lastKite = q.T();
-                        const dest = [...KITE_PTS].sort((a, b) =>
-                            Math.max(Math.abs(b.x - (n.x + 1)), Math.abs(b.z - (n.z + 1))) -
-                            Math.max(Math.abs(a.x - (n.x + 1)), Math.abs(a.z - (n.z + 1)))
-                        )[0]!;
-                        await q.s.direct({ type: 'walkTo', x: dest.x, z: dest.z, running: true, reason: 'SDK' });
+                const mx = n.x + 1, mz = n.z + 1;
+                const distToMother = Math.max(Math.abs(x() - mx), Math.abs(z() - mz));
+                const scoreCorner = (idx: number) => {
+                    const pt = KITE_PTS[idx]!;
+                    const dx = pt.x - x(), dz = pt.z - z();
+                    const mxDx = mx - x(), mzDz = mz - z();
+                    const lenP = Math.hypot(dx, dz) || 1;
+                    const lenM = Math.hypot(mxDx, mzDz) || 1;
+                    const cos = (dx * mxDx + dz * mzDz) / (lenP * lenM);
+                    return minSegDist(x(), z(), pt.x, pt.z, mx, mz) - 2 * cos;
+                };
+                const pickBestCorner = (exclude?: number) => {
+                    const candidates = [0, 1, 2, 3].filter(i => i !== exclude && Math.max(Math.abs(KITE_PTS[i]!.x - x()), Math.abs(KITE_PTS[i]!.z - z())) > 2);
+                    const pool = candidates.length > 0 ? candidates : [0, 1, 2, 3].filter(i => i !== exclude);
+                    return pool.sort((a, b) => scoreCorner(b) - scoreCorner(a))[0]!;
+                };
+                if (kiteIdx >= 0) {
+                    const kt = KITE_PTS[kiteIdx]!;
+                    const atCorner = Math.max(Math.abs(x() - kt.x), Math.abs(z() - kt.z)) <= 1;
+                    const cornerThreat = q.T() - kitePickedAt >= 2 && Math.max(Math.abs(kt.x - mx), Math.abs(kt.z - mz)) <= 4;
+                    const segThreat = q.T() - kitePickedAt >= 2 && distToMother <= 6 && minSegDist(x(), z(), kt.x, kt.z, mx, mz) <= 4.2;
+                    if (atCorner || cornerThreat) {
+                        kiteIdx = pickBestCorner(kiteIdx);
+                        kitePickedAt = q.T();
+                    } else if (segThreat) {
+                        const alt = pickBestCorner(kiteIdx);
+                        if (scoreCorner(alt) > scoreCorner(kiteIdx) + 0.5) {
+                            kiteIdx = alt;
+                            kitePickedAt = q.T();
+                        }
                     }
-                } else if (spell && q.T() - lastCast >= 5) {
+                } else {
+                    kiteIdx = pickBestCorner();
+                    kitePickedAt = q.T();
+                }
+                const spell = motherSpell(n.id);
+                if (spell && q.T() - lastCast >= 5 && distToMother >= 7) {
                     lastCast = q.T(); casts++;
                     await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell), reason: 'SDK' });
+                } else if (distToMother <= 11 && q.T() - lastCast >= 1 && (q.T() === kitePickedAt || q.T() - lastCast === 1 || q.T() - lastKite >= 3)) {
+                    lastKite = q.T();
+                    const dest = KITE_PTS[kiteIdx]!;
+                    await q.s.direct({ type: 'walkTo', x: dest.x, z: dest.z, running: true, reason: 'SDK' });
                 }
                 await q.waitTicks(1);
             }

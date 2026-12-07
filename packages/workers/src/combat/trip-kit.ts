@@ -403,8 +403,10 @@ export async function combatTrip(
         }
     };
     const canonical = (id: number) => {
-        const d = (s.client as { objType?: (id: number) => { certtemplate: number; certlink: number } }).objType?.(id);
-        return d && d.certtemplate !== -1 && d.certlink >= 0 ? d.certlink : id;
+        // Unequipping Boots of Lightness converts the worn variant (89) into its carried/banked item (88).
+        const base = id === 89 ? 88 : id;
+        const d = (s.client as { objType?: (id: number) => { certtemplate: number; certlink: number } }).objType?.(base);
+        return d && d.certtemplate !== -1 && d.certlink >= 0 ? d.certlink : base;
     };
     const totals = () => {
         const out: Record<number, number> = {};

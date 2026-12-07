@@ -73,8 +73,13 @@ try {
         const opi = (q.inv().find((i: any) => i.id === id)?.optionsWithIndex ?? []).find((o: any) => /wield|wear|ride/i.test(o.text))?.opIndex ?? 2;
         await q.step(`wield ${id}`, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: opi, reason: 'SDK' }), () => worn(id), 4, 3);
     };
+    let arggProtect: { release(): void } | null = null;
     const pfm = async (on: boolean) => {
-        if (q.prayerGuardOn()) return;
+        if (q.prayerGuardOn()) {
+            if (on) arggProtect ??= q.protectPrayer(PFM);
+            else { arggProtect?.release(); arggProtect = null; }
+            return;
+        }
         const p: any = q.st()?.prayers;
         if (!!p?.activePrayers?.[PFM] === on || (on && (p?.prayerPoints ?? 0) <= 0)) return;
         await q.step(`pfm ${on}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => !!(q.st() as any)?.prayers?.activePrayers?.[PFM] === on, 3, 3);
@@ -253,21 +258,24 @@ try {
         if (z() > 4000) await q.fail('arrg talk');
         await closeDlg();
         await pfm(true);
-        let seen = false, gone = 0;
-        const t1 = q.T();
-        while (gone < 3 && q.T() - t1 < 500) {
-            await q.guard('arrg');
-            if (q.dialogOpen()) { await closeDlg(); continue; }
-            const n = q.npc(/^arrg$/i);
-            if (!n) { if (seen) gone++; await q.waitTicks(1); continue; }
-            seen = true; gone = 0;
-            if (!(n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)) && n.distance > 6) { await q.waitTicks(1); continue; }
-            await q.attack(n);
-            await q.waitUntil(() => !q.npc(/^arrg$/i) || q.dialogOpen(), 6);
+        try {
+            let seen = false, gone = 0;
+            const t1 = q.T();
+            while (gone < 3 && q.T() - t1 < 500) {
+                await q.guard('arrg');
+                if (q.dialogOpen()) { await closeDlg(); continue; }
+                const n = q.npc(/^arrg$/i);
+                if (!n) { if (seen) gone++; await q.waitTicks(1); continue; }
+                seen = true; gone = 0;
+                if (!(n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)) && n.distance > 6) { await q.waitTicks(1); continue; }
+                await q.attack(n);
+                await q.waitUntil(() => !q.npc(/^arrg$/i) || q.dialogOpen(), 6);
+            }
+            if (gone < 3) await q.fail('arrg');
+            q.milestone(40);
+        } finally {
+            await pfm(false);
         }
-        if (gone < 3) await q.fail('arrg');
-        q.milestone(40);
-        await pfm(false);
         // 11. Trollheim teleport; Ug completes the quest.
         await q.waitTicks(2);
         await trollheimTo('stronghold');
