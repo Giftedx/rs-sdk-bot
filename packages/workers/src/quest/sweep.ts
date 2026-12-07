@@ -1074,7 +1074,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             if (quest === 'tbwt') {
                 if (countItems(owned, 3162) === 0) gather.tools.push({ id: 946, count: 1 });
-                if (countItems(owned, 561) === 0) gather.tools.push({ id: 590, count: 1 });
+                if (countItems(owned, 3127) === 0) gather.tools.push({ id: 590, count: 1 });
                 if (countItems(owned, 3125) === 0 || countItems(owned, 1239) === 0) {
                     const weapon = fireMeleeWeapon(owned, skill);
                     if (weapon !== undefined) gather.tools.push({ id: weapon, count: 1 });

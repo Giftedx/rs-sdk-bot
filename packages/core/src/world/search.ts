@@ -1,5 +1,5 @@
 import type { InteractionTarget } from '../../../knowledge/src/transports';
-import { loadTravel, RIVER_LOG_TRAVEL, travelAllowed, WATERFALL_ISLAND_TRAVEL, type Travel } from '../travel';
+import { KARAMJA_STONES_TRAVEL, loadTravel, RIVER_LOG_TRAVEL, travelAllowed, WATERFALL_ISLAND_TRAVEL, type Travel } from '../travel';
 import { doorBlock, doorBlocks, normalizeTransports, transportAllowed } from './filters';
 import { areasDisjoint, buildWorldGraph, lowerBoundX, solveLowerBounds, upperBoundX, type ApproachTransport, type LowerBoundGraph, type WorldGraph } from './graph';
 import { GOAL_TOL, loadKnowledgeJson, MAX_LEG, PORTAL_TOL, routeFares, tileKey, TRANSPORT_COST, type Account, type Door, type Leg, type RouteOptions, type ScopeAreas, type Tile, type Transport, type World, type WorldOptions } from './model';
@@ -745,7 +745,7 @@ export function loadTransports(): readonly Transport[] {
 
 /** Lightweight metadata reader returning transports and travel edges without constructing the 405 MB route graph. */
 export function loadNavigationGraph(): { transports: readonly Transport[]; travel: readonly Travel[] } {
-    return { transports: loadTransports(), travel: [...loadTravel(), ...RIVER_LOG_TRAVEL, ...WATERFALL_ISLAND_TRAVEL] };
+    return { transports: loadTransports(), travel: [...loadTravel(), ...RIVER_LOG_TRAVEL, ...WATERFALL_ISLAND_TRAVEL, ...KARAMJA_STONES_TRAVEL] };
 }
 
 // The route graph (waypoint tables, lower-bound graphs, approach tables: about 405 MB of RSS and 3.19 million objects, with the collision grid that its travel snap makes the SDK build) builds on the

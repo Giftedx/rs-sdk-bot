@@ -519,6 +519,10 @@ try {
             await q.step('superheat jogre bones', () => q.s.direct({ type: 'spellOnItem', slot: q.slot(ITEM.jogre)!, spellComponent: SUPERHEAT, reason: 'SDK' }),
                 () => q.has(ITEM.burntJogre), 6, 4);
         } else {
+            if (Math.max(Math.abs(x() - FIRE.x), Math.abs(z() - FIRE.z)) <= 2) {
+                await q.walk('to open burn tile', [{ x: 2786, z: 3048, tol: 0 }]);
+            }
+            const stepDirs = [[-1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-2, 0]] as const;
             for (let attempt = 0; attempt < 6 && !q.has(ITEM.burntJogre); attempt++) {
                 await q.guard('tinderbox jogre bones');
                 const gBurnt = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.burntJogre && g.distance <= 8);
@@ -537,7 +541,8 @@ try {
                     await q.useOnItem(ITEM.tinderbox, ITEM.jogre);
                     await q.waitUntil(() => q.msgCount(/can't light a fire here/i) > cant0 || q.msgCount(/fire catches and the bones begin to burn/i) > catch0 || !!(q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.burntJogre && g.distance <= 8), 20);
                     if (q.msgCount(/can't light a fire here/i) > cant0) {
-                        await q.walk('step jogre fire', [{ x: bx + 1, z: bz, tol: 0 }]);
+                        const [dx, dz] = stepDirs[attempt % stepDirs.length]!;
+                        await q.walk('step jogre fire', [{ x: bx + dx, z: bz + dz, tol: 0 }]);
                         continue;
                     }
                     await q.waitUntil(() => !!(q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.burntJogre && g.distance <= 8), 70);

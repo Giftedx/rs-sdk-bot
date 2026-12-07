@@ -189,6 +189,33 @@ async function travelLocLeg(
         const damage = Math.floor(hp * t.slipDamage.percent / 100) + t.slipDamage.plus;
         if (hp <= damage) return fail('precondition', `a slip on ${run.loc} deals ${damage} at ${hp} hitpoints`);
     }
+    if (run.loc === 'zqrockjump') {
+        const north = t.to.z > (t.from?.z ?? 2949);
+        const across = () => {
+            const p = here();
+            return (!!p && p.level === 0 && p.x === 2925 && (north ? p.z >= 2951 : p.z <= 2947)) || slipped();
+        };
+        for (let i = 0; i < 16 && !across() && !stop(); i++) {
+            const p = here();
+            if (!p) break;
+            if (p.x !== 2925 || (north ? p.z < 2947 : p.z > 2951)) {
+                await waitUntil(s, () => slipped() || stop(), { timeoutTicks: 10 });
+                if (across() || stop()) break;
+                const bankZ = north ? 2947 : 2951;
+                await b.direct({ type: 'walkTo', x: 2925, z: bankZ, running: true, reason: 'SDK' });
+                await waitUntil(s, () => { const q = here(); return (!!q && q.x === 2925 && q.z === bankZ) || stop(); }, { timeoutTicks: 15 });
+                continue;
+            }
+            const nz = p.z + (north ? 1 : -1);
+            const stLoc = (st()?.nearbyLocs ?? []).find((l: any) => l.id >= 2333 && l.id <= 2335 && l.x === 2925 && l.z === nz);
+            const z0 = p.z;
+            if (stLoc) await b.direct({ type: 'interactLoc', x: stLoc.x, z: stLoc.z, locId: stLoc.id, optionIndex: 1, reason: 'SDK' });
+            else await b.direct({ type: 'walkTo', x: 2925, z: nz, running: false, reason: 'SDK' });
+            await waitUntil(s, () => { const q = here(); return (!!q && q.z !== z0) || stop(); }, { timeoutTicks: 8 });
+            await waitTicks(s, 1);
+        }
+        return across() ? { ok: true, ticks: s.tick() - start } : fail('timeout', `not through ${run.loc} to ${t.to.x},${t.to.z} (at ${JSON.stringify(here())})`);
+    }
     await b.direct({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: run.op, reason: 'SDK' });
     // The river log's slip takes about 12 ticks from the click (shortcuts.rs2:65-89).
     await answerTravelDialog(s, b, choices, short ? landed : () => arrived() || slipped(), stop, t.slips?.length ? 40 : 20);

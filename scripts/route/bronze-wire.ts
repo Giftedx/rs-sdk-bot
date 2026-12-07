@@ -1,0 +1,139 @@
+// Bronze wire (1794) for Shilo Village (planner row shilo-village): no shop sells bronze wire to a strict ironman.
+// Checks bank + pack for 1794; if absent, uses a banked bronze bar (2349) or mines 1 copper + 1 tin at Rimmington,
+// smelts at Falador furnace, smiths 1 bronze wire on Doric's anvil (Smithing 4), and banks at Falador west bank.
+// Usage: bun scripts/route/bronze-wire.ts <account> [count=1]
+import { ensureBankOpen } from '../../packages/core/src/bank-trip';
+import { openBot, settle } from '../../packages/core/src/bot';
+import { depositPack } from '../../packages/core/src/deposit';
+import type { Session } from '../../packages/core/src/inprocess';
+import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
+import { HAMMER, SMITHING_INTERFACE, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
+import { BRONZE_BAR, COPPER_ORE, FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, KNIFE, NORMAL_LOG, PICKAXES, TIN_ORE, mine, smelt, walk } from './smith-unlock';
+import { DORIC_ANVIL, DORIC_ANVIL_STAND } from './steel-nails';
+
+export const BRONZE_WIRE = 1794;
+const WIRE = smithRecipe(BRONZE_WIRE);
+const SMITH_ITEM_TICKS = 3;
+
+const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const banked = (s: Session, id: number) => (s.sdk.getState()?.bank?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+
+async function withdrawOne(s: Session, id: number, what: string) {
+    if (held(s, id) > 0 || s.sdk.getEquipment().some(e => e.id === id)) return;
+    const row = s.sdk.getState()?.bank?.items.find(i => i.id === id);
+    if (!row) throw Error(`no ${what} in the bank`);
+    if (!(await s.bot.withdrawItem(row, 1)).success) throw Error(`${what} withdraw refused`);
+    await waitUntil(s, () => held(s, id) > 0, { timeoutTicks: 4 });
+}
+
+async function smithWire(s: Session, want: number): Promise<number> {
+    const start = held(s, BRONZE_WIRE);
+    const open = () => !!s.sdk.getState()?.interface?.isOpen && s.sdk.getState()!.interface.interfaceId === SMITHING_INTERFACE;
+    let idle = 0;
+    for (let tries = 0; tries < want * 3 + 6 && held(s, BRONZE_BAR) > 0 && held(s, BRONZE_WIRE) - start < want; tries++) {
+        if (!open()) {
+            const bar = s.sdk.getInventory().find(i => i.id === BRONZE_BAR)!;
+            const anvil = s.sdk.findNearbyLoc(/^anvil$/i) ?? DORIC_ANVIL;
+            const r = await s.sdk.sendUseItemOnLoc(bar.slot, anvil.x, anvil.z, anvil.id);
+            if (!r.success) throw Error(`anvil use refused: ${r.message}`);
+            if (!(await waitUntil(s, open, { timeoutTicks: 12 }))) {
+                if (++idle >= 3) throw Error('smithing window did not open in 3 tries');
+                continue;
+            }
+        }
+        const before = held(s, BRONZE_BAR);
+        const left = want - (held(s, BRONZE_WIRE) - start);
+        const click = smithBatchClickOption(left, before);
+        await s.sdk.sendClickComponentWithOption(WIRE.component, click.option, WIRE.slot);
+        const used = await waitUntil(s, () => held(s, BRONZE_BAR) < before, { timeoutTicks: 8 });
+        if (used) await waitTicks(s, SMITH_ITEM_TICKS);
+        idle = used ? 0 : idle + 1;
+        if (idle >= 3) throw Error('3 wire clicks used no bar');
+    }
+    return held(s, BRONZE_WIRE) - start;
+}
+
+export async function ensureBronzeWire(s: Session, want = 1) {
+    const start = s.tick();
+    if (held(s, BRONZE_WIRE) >= want) return { wire: held(s, BRONZE_WIRE), made: 0, alreadyOwned: true, ticks: 0 };
+
+    await walk(s, FALADOR_WEST_BANK, 'Falador bank');
+    if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
+    const totalWire = held(s, BRONZE_WIRE) + banked(s, BRONZE_WIRE);
+    if (totalWire >= want) {
+        await s.bot.closeBank();
+        return { wire: totalWire, made: 0, alreadyOwned: true, ticks: s.tick() - start };
+    }
+
+    await depositPack(s, i => i.id === BRONZE_WIRE || i.id === BRONZE_BAR || i.id === KNIFE || i.id === NORMAL_LOG);
+    if (held(s, NORMAL_LOG) > 1) {
+        const extra = s.sdk.getInventory().find(i => i.id === NORMAL_LOG);
+        if (extra) await s.bot.depositItem(extra, held(s, NORMAL_LOG) - 1);
+    }
+    await withdrawOne(s, HAMMER, 'hammer');
+    const barsLeft = Math.max(0, want - held(s, BRONZE_WIRE) - held(s, BRONZE_BAR));
+    const takeBars = Math.min(barsLeft, banked(s, BRONZE_BAR));
+    for (let i = 0; i < takeBars; i++) await withdrawOne(s, BRONZE_BAR, 'bronze bar');
+
+    const needBars = Math.max(0, want - held(s, BRONZE_WIRE) - held(s, BRONZE_BAR));
+    if (needBars > 0) {
+        if (!s.sdk.getEquipment().some(e => PICKAXES.includes(e.id)) && !PICKAXES.some(id => held(s, id) > 0)) {
+            const row = s.sdk.getState()?.bank?.items.find(i => PICKAXES.includes(i.id));
+            if (!row) throw Error('no pickaxe in the bank');
+            if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('pickaxe withdraw refused');
+        }
+        if (held(s, KNIFE) === 0) {
+            const knifeRow = s.sdk.getState()?.bank?.items.find(i => i.id === KNIFE);
+            if (knifeRow) await s.bot.withdrawItem(knifeRow, 1);
+        }
+        if (held(s, KNIFE) > 0 && held(s, NORMAL_LOG) === 0) {
+            const logRow = s.sdk.getState()?.bank?.items.find(i => i.id === NORMAL_LOG);
+            if (logRow) await s.bot.withdrawItem(logRow, 1);
+        }
+    }
+    await s.bot.closeBank();
+
+    if (needBars > 0) {
+        const needCopper = Math.max(0, needBars - held(s, COPPER_ORE));
+        const needTin = Math.max(0, needBars - held(s, TIN_ORE));
+        const gathers = [
+            ...(needCopper > 0 ? [{ id: COPPER_ORE, count: needCopper, how: 'mine' as const }] : []),
+            ...(needTin > 0 ? [{ id: TIN_ORE, count: needTin, how: 'mine' as const }] : []),
+        ];
+        if (gathers.length) await mine(s, gathers);
+        await walk(s, FALADOR_FURNACE_STAND, 'Falador furnace');
+        await smelt(s, 'bronze', COPPER_ORE, needBars, BRONZE_BAR);
+    }
+
+    const toSmith = Math.max(0, want - held(s, BRONZE_WIRE));
+    if (held(s, BRONZE_BAR) < toSmith) throw Error(`only ${held(s, BRONZE_BAR)} bronze bars for ${toSmith} wire`);
+    await walk(s, DORIC_ANVIL_STAND, "Doric's anvil");
+    const made = await smithWire(s, toSmith);
+    if (held(s, BRONZE_WIRE) < want) throw Error(`made ${held(s, BRONZE_WIRE)} of ${want} bronze wire`);
+
+    await walk(s, FALADOR_WEST_BANK, 'Falador bank deposit');
+    if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
+    await depositPack(s);
+    await s.bot.closeBank();
+    return { wire: want, made, alreadyOwned: false, ticks: s.tick() - start };
+}
+
+if (import.meta.main) {
+    const [name, count = '1'] = process.argv.slice(2);
+    if (!name) {
+        console.error('RESULT fail bronze-wire usage: bronze-wire <account> [count]');
+        process.exit(1);
+    }
+    const s = await openBot(name);
+    try {
+        const receipt = await ensureBronzeWire(s, Number(count));
+        const ok = await settle([s], true, `bronze-wire ${JSON.stringify(receipt)}`);
+        console.log(`RESULT ${ok ? 'ok' : 'fail'} bronze-wire ${JSON.stringify(receipt)}`);
+        if (!ok) process.exitCode = 1;
+    } catch (err) {
+        await settle([s], false, String(err));
+        console.error(`RESULT fail bronze-wire ${String(err)}`);
+        process.exitCode = 1;
+    }
+}

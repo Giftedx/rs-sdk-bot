@@ -50,17 +50,37 @@ try {
     await q.step('stairs down', () => q.opLoc(loc(STAIRS_DOWN), 1), () => z() > 9000, 10, 4);
     q.milestone(13);
 
+    const freeSlot = async () => {
+        if (q.inv().length < 28) return;
+        const foods = [333, 329, 1891, 1893, 1895, 315, 361, 379, 373, 385];
+        const slot = foods.map(id => q.inv().find((i: any) => i.id === id)).find(Boolean);
+        if (slot) {
+            const c0 = q.inv().length;
+            const dropOp = (slot.optionsWithIndex ?? []).find((o: any) => /^drop$/i.test(o.text))?.opIndex ?? 5;
+            await q.s.direct({ type: 'useInventoryItem', slot: slot.slot, optionIndex: dropOp, reason: 'SDK' });
+            await q.waitUntil(() => q.inv().length < c0, 4);
+        }
+    };
+    const searchOrLoot = async (label: string, box: { id: number; x: number; z: number }, itemId: number) => {
+        if (q.has(itemId)) return;
+        const g0 = (q.st()?.groundItems ?? []).find((g: any) => g.id === itemId && g.distance <= 3);
+        if (g0) {
+            await freeSlot();
+            await q.step(`${label} pickup`, () => q.s.direct({ type: 'pickupItem', x: g0.x, z: g0.z, itemId, reason: 'SDK' }), () => q.has(itemId), 8, 3);
+            return;
+        }
+        await freeSlot();
+        await near(`to ${label}`, box);
+        await q.step(label, () => {
+            const g = (q.st()?.groundItems ?? []).find((it: any) => it.id === itemId && it.distance <= 3);
+            return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId, reason: 'SDK' }) : q.opLoc(loc(box), 1);
+        }, () => q.has(itemId), 8, 4);
+    };
+
     // 3. The stone bowl from the box; the right valve, then the left, then the water lever (bit 5).
-    await near('to bowl box', BOX_BOWL);
-    await q.step('bowl box', () => q.opLoc(loc(BOX_BOWL), 1), () => q.has(ITEM.bowl), 8, 4);
-    if (!q.has(ITEM.leather)) {
-        await near('to leather box', BOX_LEATHER);
-        await q.step('leather box', () => q.opLoc(loc(BOX_LEATHER), 1), () => q.has(ITEM.leather), 8, 4);
-    }
-    if (!q.has(ITEM.needle)) {
-        await near('to needle box', BOX_NEEDLE);
-        await q.step('needle box', () => q.opLoc(loc(BOX_NEEDLE), 1), () => q.has(ITEM.needle), 8, 4);
-    }
+    await searchOrLoot('bowl box', BOX_BOWL, ITEM.bowl);
+    await searchOrLoot('leather box', BOX_LEATHER, ITEM.leather);
+    await searchOrLoot('needle box', BOX_NEEDLE, ITEM.needle);
     await near('to right valve', VALVE_R);
     await q.step('right valve', () => q.opLoc(loc(VALVE_R), 1), () => q.msgCount(/you turn the handle/i) >= 1, 8, 4);
     await near('to left valve', VALVE_L);

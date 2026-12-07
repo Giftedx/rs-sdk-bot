@@ -240,7 +240,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         ],
         evidence: 'research/quest-points-board.md (the 7 quests of the row)',
     },
-    'shilo-village': { steps: [sweep('zombiequeen', 'Shilo Village')], evidence: 'haggis-boards.json quests-long Shilo Village' },
+    'shilo-village': {
+        steps: [
+            { text: 'scripts/route/bronze-wire.ts', quest: 'Shilo Village' },
+            sweep('zombiequeen', 'Shilo Village'),
+        ],
+        evidence: 'haggis-boards.json quests-long Shilo Village',
+    },
     'fish-3t-shilo': {
         steps: [{ text: 'scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99', trains: { skill: 'Fishing', level: 99 } }],
         evidence: 'fishing:staged Shilo 3t fly fishing (FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99)',
