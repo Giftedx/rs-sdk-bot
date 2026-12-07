@@ -22,6 +22,9 @@ const NAILS_PER_TRIP = 16;
 
 const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 };
 const VARROCK_EAST_BANK = { x: 3253, z: 3420, level: 0 };
+const AUBURY_SHOP = { x: 3253, z: 3402, level: 0 };
+const DEATH_RUNE = 560;
+const TARGET_DEATH_RUNES = 70;
 const AL_KHARID_FURNACE_STAND = { x: 3274, z: 3186, level: 0 };
 const AL_KHARID_MINE = { x: 3294, z: 3300, level: 0 };
 const DOMMIK_STAND = { x: 3322, z: 3194, level: 0 };
@@ -147,10 +150,51 @@ async function ensureSteelNails(s: Session): Promise<number> {
     return banked;
 }
 
+async function ensureDeathRunes(s: Session): Promise<void> {
+    if ((s.sdk.getSkill('Magic')?.baseLevel ?? 1) < 59) return;
+    await walk(s, VARROCK_EAST_BANK, 'Varrock east bank death rune check');
+    if (!(await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
+        throw Error('Varrock east bank did not open for death runes');
+    }
+    await depositPack(s);
+    const have = bankCount(s, DEATH_RUNE);
+    const coins = bankCount(s, COINS);
+    const need = Math.max(0, TARGET_DEATH_RUNES - have);
+    const spareCoins = Math.max(0, coins - 8500);
+    const buyQty = Math.min(need, Math.floor(spareCoins / 200));
+    if (need === 0 || have + buyQty < 60 || buyQty <= 0) {
+        await s.bot.closeBank();
+        return;
+    }
+    const coinRow = s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
+    if (!coinRow || !(await s.bot.withdrawItem(coinRow, buyQty * 200)).success) {
+        await s.bot.closeBank();
+        return;
+    }
+    await waitUntil(s, () => held(s, COINS) > 0, { timeoutTicks: 4 });
+    await s.bot.closeBank();
+    await walk(s, AUBURY_SHOP, 'Aubury rune shop');
+    for (let t = 0; t < 4 && !s.sdk.getState()?.shop?.isOpen; t++) {
+        await s.bot.openShop(/^aubury$/i);
+        await waitUntil(s, () => !!s.sdk.getState()?.shop?.isOpen, { timeoutTicks: 6 });
+    }
+    if (s.sdk.getState()?.shop?.isOpen) {
+        await s.bot.buyFromShop(/^death rune$/i, buyQty);
+        await waitUntil(s, () => held(s, DEATH_RUNE) > 0, { timeoutTicks: 6 });
+        await s.bot.closeInterface();
+    }
+    await walk(s, VARROCK_EAST_BANK, 'Varrock east bank deposit death runes');
+    if ((await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
+        await depositPack(s);
+        await s.bot.closeBank();
+    }
+}
+
 export async function morytaniaPrep(s: Session) {
     const start = s.tick();
     const craftedSickle = await ensureSilverSickle(s);
     const nails = await ensureSteelNails(s);
+    await ensureDeathRunes(s);
     return { craftedSickle, nails, ticks: s.tick() - start };
 }
 

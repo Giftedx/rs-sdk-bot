@@ -77,9 +77,38 @@ try {
     await q.walk('to bloom spot', [{ x: BLOOM.x, z: BLOOM.z, tol: 0 }]);
     const harvest = () => q.cnt(ITEM.mushroom) + q.cnt(ITEM.stem) + q.cnt(ITEM.pear);
     const grownNear = () => [3513, 3511, 3509].map(id => q.findLoc(l => l.id === id && Math.max(Math.abs(l.x - x()), Math.abs(l.z - z())) <= 1)).find(Boolean);
-    for (let round = 0; round < 8 && pouch() < 10; round++) {
+    const prayerPts = () => (q.st() as any)?.prayers?.prayerPoints ?? q.s.sdk.getSkill('Prayer')?.level ?? 0;
+    const rechargeAtGrotto = async (): Promise<void> => {
+        for (let j = 0; j < 6 && !(x() >= 3434 && x() <= 3448 && z() >= 3330 && z() <= 3344) && z() <= 9000; j++) {
+            await q.walk('to grotto bridge', [{ x: 3440, z: 3328, tol: 1 }]);
+            const b = q.findLoc(l => l.id === 3522 && l.x === 3440 && l.z === 3329) ?? { id: 3522, x: 3440, z: 3329 };
+            await q.opLoc(b, q.opIndex(b, /jump/i));
+            await q.waitUntil(() => z() >= 3331 && z() <= 3344, 12);
+        }
+        await q.step('enter grotto altar', () => { const d = q.locAt(3440, 3337) ?? { id: 3516, x: 3440, z: 3337 }; return q.opLoc(d, q.opIndex(d, /enter/i)); }, () => z() > 9000, 15, 4);
+        const altar = q.findLoc(l => (l.id === 3521 || /altar of nature/i.test(l.name)) && l.distance <= 12);
+        if (altar) {
+            await q.opLoc(altar, Math.max(1, q.opIndex(altar, /pray/i)));
+            await q.waitUntil(() => prayerPts() >= (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1), 6);
+        }
+        await q.step('exit grotto altar', () => {
+            const r = q.findLoc(l => (l.optionsWithIndex ?? []).some((o: any) => /^exit$/i.test(o.text)) && l.distance <= 12)
+                ?? q.findLoc(l => (l.id === 3526 || l.id === 3525) && l.distance <= 12);
+            return r ? q.opLoc(r, q.opIndex(r, /^exit$/i)) : q.waitTicks(1);
+        }, () => z() < 9000, 12, 4);
+        for (let j = 0; j < 6 && z() > 3329; j++) {
+            await q.dash('out grotto bridge', 3440, 3332, 0, 12);
+            const b = q.findLoc(l => l.id === 3522 && l.x === 3440 && l.z === 3331) ?? { id: 3522, x: 3440, z: 3331 };
+            await q.opLoc(b, q.opIndex(b, /jump/i));
+            await q.waitUntil(() => z() <= 3329, 12);
+        }
+        await q.walk('back to bloom spot', [{ x: BLOOM.x, z: BLOOM.z, tol: 0 }]);
+    };
+    if (prayerPts() < 20) await rechargeAtGrotto();
+    for (let round = 0; round < 8 && pouch() < 8; round++) {
         for (let i = 0; i < 12 && harvest() < 3; i++) {
             await q.guard('harvest');
+            if (prayerPts() < 7) await rechargeAtGrotto();
             if (!grownNear()) { await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.blessed)!, optionIndex: 3, reason: 'SDK' }); await q.waitUntil(() => !!grownNear(), 4); }
             const g = grownNear();
             if (!g) continue;
@@ -95,6 +124,7 @@ try {
             await q.waitUntil(() => harvest() < h0, 6);
         }
     }
+    if (prayerPts() < 35) await rechargeAtGrotto();
     if (pouch() < 6) await q.fail(`pouch short: ${pouch()}`);
     console.log(`POUCH ${pouch()} at ${q.T()}`);
     q.milestone('pouch');

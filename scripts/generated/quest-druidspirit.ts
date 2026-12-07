@@ -254,6 +254,16 @@ try {
     await q.step('grotto search 3', search, () => q.dialogOpen() || questDone, 12, 4);
     await q.converse([], () => questDone, 60);
     await q.converse([], () => !q.dialogOpen(), 20);
+    // Pray at the newly created Altar of Nature (3521) before leaving so downstream Morytania quests start topped up.
+    await q.waitUntil(() => q.lvl() === 1 || !!q.findLoc(l => (l.id === 3521 || /altar of nature/i.test(l.name)) && l.distance <= 12), 10);
+    const altar = q.findLoc(l => (l.id === 3521 || /altar of nature/i.test(l.name)) && l.distance <= 12);
+    if (altar) {
+        const prayOp = q.opIndex(altar, /pray/i);
+        if (prayOp >= 1) {
+            await q.opLoc(altar, prayOp);
+            await q.waitUntil(() => ((q.st() as any)?.prayers?.prayerPoints ?? 0) >= (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1), 6);
+        }
+    }
     q.milestone(110);
     off();
     await q.end(questDone, `qp=2 pouch=${q.cnt(ITEM.pouch)}`);

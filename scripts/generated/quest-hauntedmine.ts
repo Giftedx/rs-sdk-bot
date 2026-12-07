@@ -324,10 +324,10 @@ try {
     const exitNorthWest = (mx: number, mz: number): Array<[number, number]> => (mz >= 4462 && mx < 2790 ? [[2780, 4461], [2781, 4461], [2781, 4457]] : exitNe(mx, mz));
     const SPOTS: Spot[] = [
         { name: 'E', x: 2794, z: 4452, cast: [[2794, 4454], [2794, 4453]], route: (mx, mz) => [...exitNorthWest(mx, mz), [2790, 4454], [2791, 4455], [2793, 4455]] },
-        // NE: cross the z=4456 cart track cleanly at walkable x=2794 (x=2795,4455-4456 are blocked machinery).
-        { name: 'NE', x: 2796, z: 4460, cast: [[2796, 4457], [2794, 4457], [2794, 4455]], route: (mx, mz) => [...exitNorthWest(mx, mz), [2790, 4454], [2791, 4455], [2794, 4455], [2794, 4457]] },
+        // NE: cross the z=4456 cart track cleanly at walkable x=2794 (x=2795,4455-4456 are blocked machinery) and end on 2796,4457.
+        { name: 'NE', x: 2796, z: 4460, cast: [[2796, 4457], [2794, 4455]], route: (mx, mz) => [...exitNorthWest(mx, mz), [2790, 4454], [2791, 4455], [2794, 4455], [2794, 4457], [2796, 4457]] },
         { name: 'N', x: 2788, z: 4463, cast: [[NORTH.x, NORTH.z]], route: (mx, mz) => [...exitNe(mx, mz), ...(mz >= 4459 && mz <= 4461 && mx < 2790 ? [] : mz >= 4462 && mx < 2790 ? [[2780, 4461] as [number, number], [2783, 4461] as [number, number]] : [[2781, 4457] as [number, number], [2781, 4461] as [number, number]])] },
-        { name: 'NW', x: 2780, z: 4460, cast: [[2780, 4459], [2779, 4458], [2780, 4460]], route: (mx, mz) => (mz >= 4462 && mx < 2790 ? [[2780, 4461]] : exitNe(mx, mz)) },
+        { name: 'NW', x: 2780, z: 4460, cast: [[2780, 4459], [2779, 4458], [2780, 4460]], route: (mx, mz) => (mz >= 4462 && mx < 2790 ? [[2780, 4461]] : mz >= 4459 && mx < 2790 ? [[2781, 4461], [2780, 4461]] : exitNe(mx, mz)) },
         { name: 'W', x: 2780, z: 4454, cast: [[2782, 4454], [2786, 4454]], route: exitNorthWest },
         { name: 'S', x: 2787, z: 4444, cast: [[2786, 4446], [2786, 4448]], route: (mx, mz) => [...exitNorthWest(mx, mz), ...(mx === 2786 && mz < 4455 ? [] : [[2786, 4454] as [number, number], [2786, 4450] as [number, number]])] },
     ];
@@ -350,9 +350,13 @@ try {
     // key wakes a new ghost.
     let zeroT = -1;
     const exitToCenter = async () => {
-        for (let k = 0; k < 8 && x() >= 2790 && z() >= 4457; k++) { await via([[2794, 4457], [2794, 4455], [2791, 4455]]); if (z() >= 4457) await q.waitTicks(3); }
-        if (x() < 2790 && z() >= 4462) await via([[2780, 4461], [2781, 4461], [2781, 4457]]);
-        else if (x() < 2790 && z() >= 4459) await via([[2781, 4461], [2781, 4457]]);
+        for (let k = 0; k < 8 && (ne(x(), z()) || z() >= 4457); k++) {
+            if (x() >= 2790 && z() >= 4457) await via([[2794, 4457], [2794, 4455], [2791, 4455], [HOME.x, HOME.z]]);
+            else if (x() < 2790 && z() >= 4462) await via([[2780, 4461], [2781, 4461], [2781, 4457], [HOME.x, HOME.z]]);
+            else if (x() < 2790 && z() >= 4457) await via([[2781, 4461], [2781, 4457], [HOME.x, HOME.z]]);
+            if (z() >= 4457) await q.waitTicks(2);
+        }
+        if (z() > 4455) await via([[HOME.x, HOME.z]]);
     };
     const ghostPfm = q.prayerGuardOn() ? q.protectPrayer(PFMISS) : null;
     try {
@@ -438,7 +442,6 @@ try {
                         console.log(`BOSS ${q.T()} move to ${cx},${cz} (${sp.name}) failed at ${q.pos()?.worldX},${q.pos()?.worldZ}`);
                         if (sp.cast.every(([x0, z0]) => bad.has(`${x0},${z0}>${sp.name}`))) for (const [x0, z0] of sp.cast) bad.delete(`${x0},${z0}>${sp.name}`);
                     } else console.log(`BOSS ${q.T()} moved ${here} -> ${cx},${cz} for ${sp.name} ghost ${gx},${gz}`);
-                    await q.waitTicks(1);
                     continue;
                 }
                 spotNow = sp.name;
@@ -455,6 +458,7 @@ try {
         if (stuckGhost && !killed()) {
             console.log(`BOSS ${q.T()} ghost at 0 hp: out past the door zone and back`);
             await exitToCenter();
+            await q.walk('center to boss door', [{ x: 2791, z: 4454, tol: 1 }]);
             await go('boss door out', LOC.bossDoor!, () => x() >= 2799, { x: 2798, z: 4453 });
             await q.walk('past the door zone', [{ x: 2809, z: 4453, tol: 1 }]);
             await q.waitTicks(3);
@@ -483,6 +487,8 @@ try {
 
     // 10. Out of the boss room, down the light stairs, up the west stairs (light now, :36) to the reward door (10,
     // hauntedmine_crystals.rs2:1-29) and a crystal cut with the chisel (complete, :39-56).
+    await exitToCenter();
+    await q.walk('center to boss door', [{ x: 2791, z: 4454, tol: 1 }]);
     await go('boss door out', LOC.bossDoor!, () => x() >= 2799, { x: 2798, z: 4453 });
     await go('light stairs', LOC.lightE!, () => sq() === '42_69', { x: 2811, z: 4453 });
     await go('dark stairs west', LOC.darkW!, () => sq() === '43_69', { x: 2693, z: 4438 });

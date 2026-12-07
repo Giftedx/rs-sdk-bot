@@ -10,7 +10,8 @@
 import { priestPerilJournalStage } from '../../packages/core/src/guild-facts';
 import { openQuest, readQuestJournalStage, type JournalQuestReader } from './quest-lib';
 
-const ROALD = { x: 3218, z: 3475 };                        // he stands west of the throne room wall (spawn 3222,3476)
+const ROALD = { x: 3222, z: 3475 };                        // he spawns in the throne room (3222,3476) east of door 3219,3472
+const ROALD_DOOR = { id: 1536, x: 3219, z: 3472 };
 const TEMPLE_DOOR = { id: 3489, x: 3408, z: 3489 };        // priestperiltempledoorl (r: 3490 at 3408,3488), east edge
 
 // Reports whether tile (x, z, level) lies inside Paterdomus ground floor east of the outer wall and doors.
@@ -142,8 +143,33 @@ try {
         await leaveTemple('resume');
     }
 
+    const reachRoald = async (label: string): Promise<void> => {
+        if (q.cheb(ROALD.x, ROALD.z) > 20) {
+            await q.travel(`${label} to palace`, { x: 3218, z: 3474, tol: 2 });
+        }
+        for (let t = 0; t < 2; t++) {
+            const r = q.npc(roald);
+            const targetX = r?.x ?? ROALD.x;
+            if (r && (targetX >= 3220) === (x() >= 3220) && r.reachable !== false) return;
+            if (q.shutAt(ROALD_DOOR.x, ROALD_DOOR.z)) {
+                await q.walk(`${label} to roald door`, [{ x: x() >= 3220 ? 3220 : 3219, z: 3472, tol: 1 }]);
+                await q.step(`${label} roald door`, () => {
+                    const d = q.locAt(ROALD_DOOR.x, ROALD_DOOR.z) ?? ROALD_DOOR;
+                    return q.opLoc(d, q.opIndex(d, /^open$/i));
+                }, () => !q.shutAt(ROALD_DOOR.x, ROALD_DOOR.z), 8, 4);
+            }
+            const dest = targetX >= 3220 ? { x: 3221, z: 3475, tol: 1 } : { x: 3218, z: 3474, tol: 1 };
+            await q.walk(`${label} to roald`, [dest]);
+            const after = q.npc(roald);
+            if (after && after.reachable === false) {
+                await q.travel(`${label} travel to roald`, { x: after.x, z: after.z, tol: 2 });
+            }
+        }
+    };
+
     // 1. King Roald: "Sure." sets 1 (king_roald.rs2:46-55, priestperil.rs2:1-5).
     if (stage < 1) {
+        await reachRoald('roald 1');
         await q.talk('roald 1', roald, [/^sure\.?$/i], () => q.sawText(/many thanks adventurer/i), ROALD, 60);
         q.milestone(1);
     }
@@ -167,7 +193,7 @@ try {
     if (stage < 4) {
         if (under() && q.canCast('magic:varrock_teleport') !== undefined) await upCellar('roald 2');
         await q.teleport('varrock teleport 1', 'magic:varrock_teleport', 3212, 3424);
-        await q.walk('to roald', [{ x: ROALD.x, z: ROALD.z, tol: 1 }]);
+        await reachRoald('roald 2');
         await q.talk('roald 2', roald, [], () => q.sawText(/see you beheaded for high treason/i), ROALD, 80);
         q.milestone(4);
     }
