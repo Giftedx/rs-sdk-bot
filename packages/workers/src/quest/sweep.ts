@@ -100,6 +100,7 @@ import {
     prestageBankHubItems,
     prestageSharedHubItems,
     questGatherPlan,
+    withOwnedAxe,
     withOwnedPickaxe,
     questSkillTraining,
     questTravelItems,
@@ -613,7 +614,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
         }
         // A Prayer level that covers the fights needs no potion: prayBefore restores drained points at the altar.
-        if (prayerCovers(quest, baseLevel('Prayer'), fireQuestMelee(quest, baseLevel))) for (const id of PRAYER_POTIONS) base.delete(id);
+        if (prayerCovers(quest, baseLevel('Prayer'), fireQuestMelee(quest, baseLevel), process.env.PRAYER_GUARD !== '0')) for (const id of PRAYER_POTIONS) base.delete(id);
         for (const id of [...ANTIPOISONS, ...(QUEST_FINDS[quest] ?? [])]) {
             if (base.has(id)) {
                 food.set(id, (food.get(id) ?? 0) + base.get(id)!);
@@ -988,6 +989,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             for (const i of questTravelItems(quest, here(), preset.position)) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
             const ownedAll = [...pack(), ...rows(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
             base = withOwnedPickaxe(base, ownedAll, baseLevel('Mining'));
+            base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'));
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
             wornKit = wornKitPlan(quest, base, pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
             need = wornKit.need;
@@ -1065,6 +1067,19 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const casts = gather.gathers.filter((g) => g.kit === 'magic').reduce((n, g) => n + castsFor(g.id, g.count, mkit.maxhit), 0) + questCasts;
                 if (mkit.staff !== undefined) gather.tools.push({ id: mkit.staff, count: 1 });
                 for (const [id, n] of Object.entries(mkit.runes)) gather.tools.push({ id: Number(id), count: n * casts });
+            }
+            if (quest === 'scorpion' && !questArrows && !questCasts) {
+                const weapon = fireMeleeWeapon(owned, skill);
+                if (weapon !== undefined) gather.tools.push({ id: weapon, count: 1 });
+            }
+            if (quest === 'tbwt') {
+                if (countItems(owned, 3162) === 0) gather.tools.push({ id: 946, count: 1 });
+                if (countItems(owned, 561) === 0) gather.tools.push({ id: 590, count: 1 });
+                if (countItems(owned, 3125) === 0 || countItems(owned, 1239) === 0) {
+                    const weapon = fireMeleeWeapon(owned, skill);
+                    if (weapon !== undefined) gather.tools.push({ id: weapon, count: 1 });
+                    gather.tools.push({ id: 562, count: 60 }, { id: 558, count: 150 }, { id: 556, count: 400 }, { id: 554, count: 300 });
+                }
             }
             const training = questSkillTraining(quest, skill);
             if (training) gather.tools.push(...training.tools);

@@ -52,6 +52,9 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         // Fight Arena spends coins only on the Khali brew, 5 coins (khazard_barman.rs2:31-36); the preset's 20 left a
         // strict account with 10 coins sent to a coin spawn (hosted run 47478349800).
         ...(quest === 'arena' ? { coins: 5 } : {}),
+        ...(quest === 'chompybird'
+            ? { inventory: [...(p.inventory ?? []).map((i) => (i.id === 314 ? { id: 314, count: 68 } : i)), { id: 1351, count: 1 }] }
+            : {}),
     };
 }
 
@@ -307,14 +310,15 @@ export function scorpionAntipoisonNeeds(
     return need;
 }
 
-export const QUEST_FINDS: Record<string, readonly number[]> = { mm: [3183], druidspirit: [2952], seaslug: [596] };
+export const QUEST_FINDS: Record<string, readonly number[]> = { mm: [3183], druidspirit: [2952], seaslug: [596], elemental: [1733, 1741], chompybird: [2862, 2859, 2866], tbwt: [3142, 3125, 3162, 3159, 1712, 561, 1239] };
 // The prayer points that the fire quests' fights use in melee (fireMelee) under Protect from Melee, the most of seeds
 // 7, 8, 9 at Prayer 47 (hosted runs 47445321395 and 47445870270, extra:ironman-*-melee): Tree Gnome Village 47 to 42,
 // Fight Arena 47 to 35, The Grand Tree 47 to 42. No run drank a prayer potion.
 // Monkey Madness: the most used between the gorilla statue stops (start to the second jail, quest-mm.ts prayAtStatue),
 // with the atoll's protect prayers flicked: 47 to 21 (practice seed 7).
 export const PRAYER_USED_MELEE: Record<string, number> = { tree: 5, grandtree: 5, arena: 12, mm: 26 };
-export const prayerCovers = (quest: string, prayer: number, melee = false) => {
+export const prayerCovers = (quest: string, prayer: number, melee = false, guard = false) => {
+    if (guard && (quest === 'zanaris' || quest === 'tbwt')) return prayer >= 43;
     const used = (melee ? PRAYER_USED_MELEE[quest] : undefined) ?? PRAYER_USED[quest];
     return used !== undefined && prayer >= used + PRAYER_MARGIN;
 };
@@ -503,13 +507,15 @@ export function bareDeposits(
     food: ReadonlyMap<number, number>,
     tradeable: (id: number) => boolean | undefined,
 ): number[] {
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const keep = new Set(QUEST_KEEP[quest] ?? []);
     const seen = new Set<number>();
     const out: number[] = [];
     for (let i = 0; i < pack.length; i++) {
         const id = pack[i]!.id;
         if (seen.has(id)) continue;
         seen.add(id);
-        if (id !== COINS && !need.has(id) && !food.has(id) && !MEAL_SET.has(id) && !keepsItem(quest, id, tradeable)) {
+        if (id !== COINS && !need.has(id) && !food.has(id) && !MEAL_SET.has(id) && (!keepsItem(quest, id, tradeable) || (gearById.has(id) && !keep.has(id)))) {
             out.push(id);
         }
     }
@@ -740,6 +746,10 @@ export function sellersByTravel<S extends { tile: Tile }>(
     dest?: Tile,
     acct?: Pick<Account, 'skills'>,
 ): S[] {
+    const magic = acct?.skills?.magic;
+    const reachable = typeof magic === 'number' && magic < MAGIC_GUILD.magic && !inMagicGuild(at)
+        ? sellers.filter((s) => !inMagicGuild(s.tile))
+        : sellers;
     const boats = (a: Tile, b: Tile) => (eastOfArdougne(a, b, acct) ? 1 : 0);
     // A seller across the Shantay Pass costs a pass that the quest start needs.
     const gate = (t: Tile) => (inKharidDesert(t) !== inKharidDesert(at) ? SEA : 0);
@@ -748,7 +758,7 @@ export function sellersByTravel<S extends { tile: Tile }>(
         (dest
             ? detour([at, dest], t) + SEA * Math.max(0, boats(at, t) + boats(t, dest) - boats(at, dest))
             : travelDistance(at, t) + SEA * boats(at, t));
-    return [...sellers].sort((a, b) => cost(a.tile) - cost(b.tile));
+    return [...reachable].sort((a, b) => cost(a.tile) - cost(b.tile));
 }
 
 export function nearestBank(at: Tile): Tile {
@@ -844,9 +854,10 @@ export const prayerShort = (points: number, level: number, wanted: number) => po
 // margin. The sweep then stages no prayer potion, and the brain preflight (packages/workers/src/quest/bank-needs.ts),
 // which sees only the base level, asks for none. A melee fire quest (fireQuestMelee) uses PRAYER_USED_MELEE, the same
 // budget that removed its potions.
-export const prayerWanted = (quest: string, level: number, melee = false): number | undefined => {
+export const prayerWanted = (quest: string, level: number, melee = false, guard = false): number | undefined => {
     if (PRAYER_QUESTS[quest] !== undefined) return PRAYER_QUESTS[quest];
-    if (!prayerCovers(quest, level, melee)) return undefined;
+    if (!prayerCovers(quest, level, melee, guard)) return undefined;
+    if (guard && (quest === 'zanaris' || quest === 'tbwt')) return 43;
     return ((melee ? PRAYER_USED_MELEE[quest] : undefined) ?? PRAYER_USED[quest])! + PRAYER_MARGIN;
 };
 
@@ -921,7 +932,7 @@ export function scorpionCureJourney(from: Tile, b: Pick<Buy, 'id' | 'count' | 'n
     if (b.id !== 175 || b.count !== 1 || b.npcId !== 560 || b.tile.level !== 0 || b.tile.x !== JIMINUA.x || b.tile.z !== JIMINUA.z || from.level !== 0) {
         return null;
     }
-    if (from.x >= 3150 && from.x <= 3260 && from.z >= 3380 && from.z <= 3500) return 'sarim';
+    if (from.x >= 2950 && from.x <= 3280 && from.z >= 3190 && from.z <= 3500) return 'sarim';
     if (from.x >= 2540 && from.x <= 2630 && from.z >= 3070 && from.z <= 3110) return 'ardougne';
     if (from.x === 2655 && from.z === 3283) return 'ardougne';
     return null;
@@ -1172,21 +1183,26 @@ export const catalogItem = (id: number) => loadItemsById().get(id);
 
 // The Mining level each pickaxe needs (skill_mining configs): bronze, iron, steel, mithril, adamant, rune.
 export const PICKAXE_LEVEL: Record<number, number> = { 1265: 1, 1267: 1, 1269: 6, 1273: 21, 1271: 31, 1275: 41 };
-// A preset pickaxe is only a tool: any pickaxe mines a quest's ore (The Knight's Sword's blurite needs Mining 10, not a
-// rune pickaxe). The account's best owned pickaxe that its Mining level uses takes the preset's place, so the sweep
-// buys no rune pickaxe for 96,000 coins (hosted run 47487572529: "missing 995:96160 to buy 1933,1275" with a bronze
-// pickaxe in the bank). With no usable pickaxe owned, the preset's stays.
-export function withOwnedPickaxe(base: ReadonlyMap<number, number>, owned: readonly Item[], mining: number): Map<number, number> {
+export const AXE_LEVEL: Record<number, number> = { 1351: 1, 1349: 1, 1353: 6, 1361: 11, 1355: 21, 1357: 31, 1359: 41 };
+function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[], skillLevel: number, levels: Record<number, number>): Map<number, number> {
     const out = new Map(base);
-    const wanted = [...out.keys()].find((id) => PICKAXE_LEVEL[id] !== undefined);
+    const wanted = [...out.keys()].find((id) => levels[id] !== undefined);
     if (wanted === undefined || countItems(owned, wanted) > 0) return out;
-    const usable = owned.map((i) => i.id).filter((id) => (PICKAXE_LEVEL[id] ?? Infinity) <= mining);
-    const best = usable.sort((a, b) => PICKAXE_LEVEL[b]! - PICKAXE_LEVEL[a]!)[0];
+    const usable = owned.map((i) => i.id).filter((id) => (levels[id] ?? Infinity) <= skillLevel);
+    const best = usable.sort((a, b) => levels[b]! - levels[a]!)[0];
     if (best === undefined) return out;
     out.delete(wanted);
     out.set(best, 1);
     return out;
 }
+// A preset pickaxe is only a tool: any pickaxe mines a quest's ore (The Knight's Sword's blurite needs Mining 10, not a
+// rune pickaxe). The account's best owned pickaxe that its Mining level uses takes the preset's place, so the sweep
+// buys no rune pickaxe for 96,000 coins (hosted run 47487572529: "missing 995:96160 to buy 1933,1275" with a bronze
+// pickaxe in the bank). With no usable pickaxe owned, the preset's stays.
+export const withOwnedPickaxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], mining: number): Map<number, number> =>
+    withOwnedTool(base, owned, mining, PICKAXE_LEVEL);
+export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], woodcutting: number): Map<number, number> =>
+    withOwnedTool(base, owned, woodcutting, AXE_LEVEL);
 
 // The quest preset's tradeable melee weapon, when the account does not own it, gives way to the best melee weapon that
 // the account owns and can wield (fireMeleeWeapon). A strict account buys no rune scimitar for Holy Grail: hosted run

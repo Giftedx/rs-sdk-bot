@@ -413,7 +413,7 @@ export const DROP_FIGHT_REFUSAL = 'no usable ammunition or strike runes';
 const WEAPON_SLOT = 3, AMMO_SLOT = 13;
 // Melee weapons by object name (content pack/obj.pack), including wieldable tools. Certificates cannot be wielded.
 // A staff hits in melee too, so a worn staff with no runes fights.
-const MELEE_NAME = /(^|_)(scimitar|sword|longsword|2h_sword|dagger|mace|axe|pickaxe|battleaxe|warhammer|spear|halberd|claws|staff|battlestaff)(_|$|p)/;
+const MELEE_NAME = /(^|_)(scimitar|sword|longsword|2h_sword|dagger|mace|axe|pickaxe|battleaxe|warhammer|spear|halberd|claws|staff|battlestaff|silverlight|excalibur)(_|$|p)/;
 const objName = (id: number): string => objPack().get(id) ?? '';
 const isRangedWeapon = (id: number): boolean => bowLevel(id) !== undefined || wornWeaponStyle(id) === 'ranged';
 const isMeleeWeapon = (id: number): boolean => !objName(id).startsWith('cert_') && !isRangedWeapon(id) && MELEE_NAME.test(objName(id));

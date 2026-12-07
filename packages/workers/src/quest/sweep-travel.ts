@@ -918,7 +918,7 @@ export async function walkCorridor(deps: PathDeps, points: readonly Pt[], walk: 
 
 export async function prayBefore(s: Session, world: World, quest: string): Promise<string | null> {
     const level = s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
-    const wanted = prayerWanted(quest, level, fireQuestMelee(quest, (k) => s.sdk.getSkill(k)?.baseLevel ?? 1));
+    const wanted = prayerWanted(quest, level, fireQuestMelee(quest, (k) => s.sdk.getSkill(k)?.baseLevel ?? 1), process.env.PRAYER_GUARD !== '0');
     if (wanted === undefined) return null;
     const points = (): number => (s.sdk.getState() as any)?.prayers?.prayerPoints ?? 0;
     const before = points();

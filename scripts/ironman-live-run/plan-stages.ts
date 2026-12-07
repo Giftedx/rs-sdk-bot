@@ -233,7 +233,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'qp-mid-skilling': {
         steps: [
             sweep('elemental', 'Elemental Workshop'), sweep('chompybird', 'Big Chompy Bird Hunting'), sweep('totem', 'Tribal Totem'),
-            sweep('scorpion', 'Scorpion Catcher'), sweep('zanaris', 'Lost City'), sweep('junglepotion', 'Jungle Potion'),
+            sweep('scorpion', 'Scorpion Catcher'), sweep('zanaris', 'Lost City'),
+            { text: 'scripts/route/tbwt-agility-potion.ts', quest: 'Tai Bwo Wannai Trio' },
+            sweep('junglepotion', 'Jungle Potion'),
             sweep('tbwt', 'Tai Bwo Wannai Trio'),
         ],
         evidence: 'research/quest-points-board.md (the 7 quests of the row)',

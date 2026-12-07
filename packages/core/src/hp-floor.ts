@@ -35,7 +35,7 @@ import { onEntrana, wildernessLevel } from './danger';
 import { PLAIN_FOOD } from './eat-guard';
 import { completedQuestUnlocks } from './guild-facts';
 import { logout } from './logout';
-import { meleeGap } from './prayer-guard/threats';
+import { meleeGap } from './prayer-guard';
 import { allFoodIds, selectQuestFood } from './sustain';
 
 // Named Ape Atoll patrol captains (aa_monkey_guard.rs2:35-36) knock out to jail with zero Hitpoints damage.

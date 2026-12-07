@@ -130,8 +130,9 @@ describe('PvP BiS unlock quest supply staging & reliability', () => {
         const need = new Map([[946, 1]]);
         expect(bareWornDeposits('zanaris', [1079, 1495, 2412, 772, 946], need)).toEqual([1079, 1495, 2412]);
         expect(bareWornDeposits('magearena', [1079, 1495, 2412, 772], need)).toEqual([1079, 1495, 2412, 772]);
-        // Confirm bareDeposits alone still keeps untradeables (like Dramen branch 771) in pack.
-        expect(bareDeposits('zanaris', [{ id: 771, count: 1 }, { id: 1079, count: 1 }], need, new Map(), (id) => id !== 771)).toEqual([1079]);
+        // Confirm bareDeposits alone still keeps non-gear untradeables (like Dramen branch 771) in pack,
+        // while depositing untradeable wearable gear (like Ogre bow 2883) left in the pack.
+        expect(bareDeposits('zanaris', [{ id: 771, count: 1 }, { id: 2883, count: 1 }, { id: 1079, count: 1 }], need, new Map(), (id) => id === 1079)).toEqual([2883, 1079]);
     });
 
     test('Lost City cave monk survival gate admits sturdy maxed PvP accounts with 10+ food and 0 prayer points', () => {

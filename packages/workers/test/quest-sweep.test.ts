@@ -1399,6 +1399,9 @@ test('dropFightMethod keeps ranged first and magic second, then melee for a non-
  expect(dropFightMethod([{id:STAFF,count:1,slot:3}],[{id:SCIMITAR,count:1},...STRIKE_RUNES],1,50)?.kind).toBe('magic');
  // Coins and runes are not melee weapons: a worn bow with no ammunition still refuses.
  expect(dropFightMethod([{...BOW},{id:882,count:0,slot:13}],[{id:995,count:268},{id:563,count:3}],99,1)).toBeNull();
+ // Named quest blades in the pack (Silverlight, Excalibur) replace a worn bow with no arrows.
+ expect(dropFightMethod([{id:2883,count:1,slot:3}],[{id:2402,count:1}],99,1)).toEqual({kind:'melee',wield:{id:2402,count:1}});
+ expect(dropFightMethod([{id:2883,count:1,slot:3}],[{id:35,count:1}],99,1)).toEqual({kind:'melee',wield:{id:35,count:1}});
 });
 
 test('the Jailer dies to a worn rune scimitar and to a pack scimitar wielded first',async()=>{

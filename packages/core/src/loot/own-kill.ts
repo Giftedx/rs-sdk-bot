@@ -635,6 +635,8 @@ export interface AttachOwnKillLootGuardOptions {
 
 const TINDERBOX = 590;
 const ASHES = 592;
+const JOGRE_BONES = 3125;
+const BURNT_JOGRE_BONES = 3127;
 const LOG_IDS = new Set([1511, 1513, 1515, 1517, 1519, 1521, 2862, 3438, 3440, 3442, 3444, 3446, 3448]);
 
 /**
@@ -699,6 +701,14 @@ export function attachOwnKillLootGuard(
                 const pz = st.player.worldZ ?? st.player.z;
                 if (typeof px === 'number' && typeof pz === 'number') {
                     guard.recordSelfTile(px, pz, level, now, ASHES);
+                }
+            }
+            if (src && dst && ((src.id === TINDERBOX && dst.id === JOGRE_BONES) || (dst.id === TINDERBOX && src.id === JOGRE_BONES))) {
+                const px = st.player.worldX ?? st.player.x;
+                const pz = st.player.worldZ ?? st.player.z;
+                if (typeof px === 'number' && typeof pz === 'number') {
+                    guard.recordSelfTile(px, pz, level, now, JOGRE_BONES);
+                    guard.recordSelfTile(px, pz, level, now, BURNT_JOGRE_BONES);
                 }
             }
             return { blocked: false };

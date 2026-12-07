@@ -118,7 +118,7 @@ export function questSweepNeeds(quest: string, level: (skill: string) => number,
     base.delete(COINS);
     if (started) for (const id of spentAtEveryStage(quest)) { base.delete(id); food.delete(id); }
     if (lv('Hitpoints') >= STURDY && lv('Defence') >= STURDY) for (const id of STURDY_OPTIONAL[quest] ?? []) base.delete(id);
-    if (prayerCovers(quest, lv('Prayer'), fireQuestMelee(quest, lv))) for (const id of PRAYER_POTIONS) base.delete(id);
+    if (prayerCovers(quest, lv('Prayer'), fireQuestMelee(quest, lv), process.env.PRAYER_GUARD !== '0')) for (const id of PRAYER_POTIONS) base.delete(id);
     for (const id of [...ANTIPOISONS, ...(QUEST_FINDS[quest] ?? [])]) base.delete(id);
     base = fireQuestPack(quest, base, lv);
     for (const i of buildPack(quest, lv)) base.set(i.id, (base.get(i.id) ?? 0) + i.count);

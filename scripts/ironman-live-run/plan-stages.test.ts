@@ -100,11 +100,10 @@ describe('the optimized-order stage plan', () => {
         }
     });
 
-    test('the gaps are named, and the practice route ends before the first one', () => {
+    test('every planner row is wired into the practice route with zero gaps', () => {
         const gaps = planGaps();
-        expect(gaps.length).toBeGreaterThan(0);
-        const first = planStages().findIndex(s => s.id === gaps[0]!.stage);
-        expect(IRONMAN_PLAN_STAGES.segments.map(s => s.id)).toEqual(rows().slice(0, first));
+        expect(gaps).toEqual([]);
+        expect(IRONMAN_PLAN_STAGES.segments.map(s => s.id)).toEqual(rows());
         expect(IRONMAN_PLAN_STAGES.segments[1]!.args).toEqual(['--script', PLAN_ROW_SCRIPT, '--row', 'fletch-10-unlock']);
     });
 
