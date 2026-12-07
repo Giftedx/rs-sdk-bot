@@ -1535,3 +1535,16 @@ test('ranged attacker takes precedence over non-adjacent melee attacker and simu
     const parsed = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
     expect(parsed.protectableTaken).toBe(0);
 });
+
+test('non-attackable Talk-to NPC targeting player is excluded from damageSourceName and protectableTaken', () => {
+    const lines: string[] = [];
+    const { w, s, advance } = world({ level: 45, points: 45 });
+    const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+    w.npcs = [{ id: 1441, index: 1, name: 'Garkor', distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }];
+    w.events = [{ tick: 1, type: 'damage_taken', targetType: 'player', damage: 1 }];
+    advance(1);
+    guard.stop();
+    const parsed = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
+    expect(parsed.takenFrom).toEqual({ 'unknown/none': 1 });
+    expect(parsed.protectableTaken).toBe(0);
+});

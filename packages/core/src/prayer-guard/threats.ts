@@ -124,9 +124,16 @@ export function assessThreat(st: any, p: any, self: unknown, o: Pick<PrayerGuard
     return { threatNow: Boolean(npc || rival || hit), rival, npc };
 }
 
+const attackableNpc = (n: any): boolean =>
+    !Array.isArray(n?.optionsWithIndex) || n.optionsWithIndex.some((op: any) => /^Attack$/i.test(op.text));
+
+export function findDamageSourceNpc(st: any, selfSlot: unknown): any | undefined {
+    if (!Number.isSafeInteger(selfSlot)) return undefined;
+    const me = 32768 + (selfSlot as number);
+    return (st?.nearbyNpcs ?? []).find((n: any) => n.targetIndex === me && !npcDead(n, st) && attackableNpc(n));
+}
+
 export function damageSourceName(st: any, p: any, selfSlot: unknown): string {
-    const by = Number.isSafeInteger(selfSlot)
-        ? (st.nearbyNpcs ?? []).find((n: any) => n.targetIndex === 32768 + (selfSlot as number))
-        : undefined;
+    const by = findDamageSourceNpc(st, selfSlot);
     return by?.name ?? (wildernessLevel(p.worldX, p.worldZ) > 0 ? 'player' : 'unknown');
 }

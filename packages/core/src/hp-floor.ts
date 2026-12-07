@@ -35,7 +35,11 @@ import { onEntrana, wildernessLevel } from './danger';
 import { PLAIN_FOOD } from './eat-guard';
 import { completedQuestUnlocks } from './guild-facts';
 import { logout } from './logout';
+import { meleeGap } from './prayer-guard/threats';
 import { allFoodIds, selectQuestFood } from './sustain';
+
+// Named Ape Atoll patrol captains (aa_monkey_guard.rs2:35-36) knock out to jail with zero Hitpoints damage.
+const KNOCKOUT_ONLY_GUARDS = new Set([1442, 1443, 1444, 1445, 1446]);
 
 /**
  * An estimate of an NPC's max hit from its combat level, for the flee line (randomevents/combat.ts) and the floor:
@@ -160,16 +164,21 @@ export interface HpFloor {
     stop(): void;
 }
 
+const HP_FLOOR_SYMBOL = Symbol.for('rs-sdk.hpFloor');
 const floors = new WeakMap<object, HpFloor>();
 /** The HP floor of a session, or undefined when none was installed. */
-export const hpFloorOf = (s: object): HpFloor | undefined => floors.get(s);
+export const hpFloorOf = (s: object): HpFloor | undefined =>
+    floors.get(s) ?? (s as Record<symbol, HpFloor | undefined>)[HP_FLOOR_SYMBOL];
 
 /** Installs the HP floor in `s` once; a second call returns the first floor. */
 export function installHpFloor(s: HpFloorSession, cfg: HpFloorConfig = {}): HpFloor {
-    const existing = floors.get(s);
+    const existing = hpFloorOf(s);
     if (existing) { existing.configure(cfg); return existing; }
     const floor = startHpFloor(s, cfg);
     floors.set(s, floor);
+    try {
+        Object.defineProperty(s, HP_FLOOR_SYMBOL, { value: floor, configurable: true, enumerable: false });
+    } catch { /* non-extensible session mock */ }
     return floor;
 }
 
@@ -254,7 +263,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         return n;
     };
     const attackersOf = (st: any) => {
-        const npcs = (st?.nearbyNpcs ?? []).filter((n: any) => n && targetsMe(st, n));
+        const npcs = (st?.nearbyNpcs ?? []).filter((n: any) => n && targetsMe(st, n)
+            && (!Array.isArray(n.optionsWithIndex) || n.optionsWithIndex.some((op: any) => /^Attack$/i.test(op.text))));
         const others = st?.nearbyPlayers ?? [];
         const players = others.filter((q: any) => q && q.combatTargetType === 'player' && typeof q.combatTargetIndex === 'number'
             && q.combatTargetIndex >= 0 && !others.some((o: any) => o?.index === q.combatTargetIndex));
@@ -398,10 +408,13 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         let estimate = 0;
         for (const n of att.npcs) {
             const id = typeof n.id === 'number' ? n.id : undefined;
+            if (id !== undefined && KNOCKOUT_ONLY_GUARDS.has(id)) continue;
             const threat = id !== undefined ? threatsMap?.get(id) : undefined;
             const npcStyles = id !== undefined ? stylesMap?.get(id) : undefined;
             const effectiveStyles: readonly AttackStyle[] | undefined = npcStyles
                 ?? (threat && threat.meleeMaxHit > 0 && threat.rangedMaxHit === 0 && threat.magicMaxHit === 0 ? ['melee'] : undefined);
+            const meleeOnly = !effectiveStyles || (effectiveStyles.length === 1 && effectiveStyles[0] === 'melee');
+            if (meleeOnly && (n.reachable === false || meleeGap(n, st) > 2)) continue;
             if (effectiveStyles?.length === 1 && styleProtected(effectiveStyles[0]!)) continue;
             estimate += threat && threat.maxHit > 0
                 ? threat.maxHit

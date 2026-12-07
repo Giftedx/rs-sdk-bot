@@ -603,3 +603,57 @@ test('plannedLowHp skips eating and escaping while tracking Hitpoints drops and 
     expect(w.eaten).toBe(1);
     floor.stop();
 });
+
+test('unreachable, distant melee-only, knockout-only, and non-attackable NPCs do not bloat HP floor estimate', () => {
+    const { w, s, advance, attacker } = world({ hp: 78, max: 78, inventory: [food(SHARK, 0)] });
+    const { floor } = start(s);
+    // Unreachable melee guard, distant chasing melee guard (>2), named knockout guard, and Talk-to NPC give 0 estimate.
+    w.npcs = [
+        attacker({ index: 1, id: 1455, name: 'Monkey Guard', combatLevel: 149, reachable: false, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }),
+        attacker({ index: 4, id: 1455, name: 'Monkey Guard', combatLevel: 149, x: w.x + 8, z: w.z, distance: 8, reachable: true, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }),
+        attacker({ index: 5, id: 1446, name: 'Uodai', combatLevel: 149, reachable: true, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }),
+        attacker({ index: 2, id: 1441, name: 'Garkor', combatLevel: 0, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }),
+    ];
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 0, maxHit: 0 });
+    expect(w.eaten).toBe(0);
+
+    // Unreachable ranged NPC (Monkey Archer across ravine) IS still counted.
+    w.npcs.push(attacker({ index: 3, id: 1457, name: 'Monkey Archer', combatLevel: 86, reachable: false, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }));
+    advance(1);
+    expect(floor.line().maxHit).toBeGreaterThan(0);
+    floor.stop();
+});
+
+test('hpFloorOf resolves through a Proxy delegating Symbols (borrowed session)', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'hp-floor-proxy-'));
+    class FakeActions { constructor(public sdk: unknown) {} }
+    const fakeStart = async (o: any) => {
+        let done = false, resolveStopped!: (v: unknown) => void;
+        const stopped = new Promise(r => { resolveStopped = r; });
+        const end = (reason: string) => { if (done) return; done = true; o.onEnd({ reason }); resolveStopped({ reason }); };
+        const client: any = { collectBotState: () => ({}), executeBotAction: () => ({ success: true }), setOnGameTickCallback: () => {}, end };
+        o.onClient(client);
+        return { client, stop: () => end('stopped'), stopped };
+    };
+    const prior = process.env.SESSION_HP_FLOOR;
+    try {
+        delete process.env.SESSION_HP_FLOOR;
+        const real = await startInProcessSession({ name: 'FloorProxy', password: 'fixture-only', server: 'localhost:8888' }, {
+            startSession: fakeStart, sdk: new BotSDK({ botUsername: 'FloorProxy', password: 'fixture-only', autoLaunchBrowser: false, autoReconnect: false } as any),
+            Actions: FakeActions as any, cacheDir: base, lifecycle: { root: join(base, 'lifecycle') }, recordOwned: () => {},
+        });
+        const proxy = new Proxy(real as unknown as Record<PropertyKey, unknown>, {
+            get(target, prop) {
+                const v = Reflect.get(target, prop, target);
+                return typeof v === 'function' ? v.bind(target) : v;
+            },
+        });
+        expect(hpFloorOf(proxy)).toBeDefined();
+        expect(hpFloorOf(proxy)).toBe(hpFloorOf(real));
+        (real.client as any).end('logged-out');
+    } finally {
+        if (prior === undefined) delete process.env.SESSION_HP_FLOOR; else process.env.SESSION_HP_FLOOR = prior;
+        rmSync(base, { recursive: true, force: true });
+    }
+});

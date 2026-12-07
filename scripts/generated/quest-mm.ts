@@ -1646,6 +1646,16 @@ try {
         want = 'auto';
         const toOutside = async (): Promise<void> => {
             if (inCell()) await knockout('jail child');
+            const p = q.pos();
+            if (p && level() === 0 && p.worldX >= 2800 && p.worldX <= 2802 && p.worldZ >= 2784 && p.worldZ <= 2788) {
+                const gs = templeBlockingGuards<any>(q.st()?.nearbyNpcs ?? []);
+                const hit = (x: number, zz: number) => gs.some(g => x >= g.x && x < g.x + g.size && zz >= g.z && zz < g.z + g.size);
+                const northClear = (p.worldZ >= 2788 || !hit(2801, 2787)) && !hit(2801, 2788);
+                const way = northClear
+                    ? [{ x: 2801, z: 2788, tol: 0 }, { x: 2797, z: 2789, tol: 1 }]
+                    : [{ x: 2801, z: 2783, tol: 0 }, { x: 2797, z: 2783, tol: 1 }];
+                await walkStop('temple edge out', way, () => inCell() || (q.pos()?.worldX ?? 9999) <= 2798);
+            }
             if (!q.near(OUTSIDE.x, OUTSIDE.z, 1) && !meInA()) await walkAtoll('to garden', [{ x: 2749, z: 2800, tol: 1 }, { x: OUTSIDE.x, z: OUTSIDE.z, tol: 0 }]);
         };
         // mm_monkey_child.rs2:12-58,111-180: burst each sub-stage on its first attempt, falling back to converse1 if the aunt interrupts.

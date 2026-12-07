@@ -27,7 +27,7 @@ import {
     windowOpen,
 } from './interactions';
 import { registerSessionPrayer } from './hold';
-import { assessThreat, attackTarget, autoAttackOf, damageSourceName, npcDead, protectsActiveThreat } from './threats';
+import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, npcDead, protectsActiveThreat } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
 
 // Each input is its own network write, and a server tick can start between two writes: the off and the on of a
@@ -302,9 +302,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                     taken += e.damage;
                     if (e.damage > 0) {
                         const worn = activeProtectionIndex(prayers.activePrayers as boolean[]);
-                        const by = Number.isSafeInteger(selfSlot)
-                            ? (st.nearbyNpcs ?? []).find((n: any) => n.targetIndex === 32768 + (selfSlot as number))
-                            : undefined;
+                        const by = findDamageSourceNpc(st, selfSlot);
                         const key = `${damageSourceName(st, p, selfSlot)}/${worn < 0 ? 'none' : worn}`;
                         stats.takenFrom[key] = (stats.takenFrom[key] ?? 0) + e.damage;
                         const needed = by && o.protect ? o.protect(by, st) : 14;
