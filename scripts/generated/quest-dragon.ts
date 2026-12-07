@@ -18,6 +18,7 @@
 // the maze and the Duke when the pack holds their piece or the shield: the journal reads a banked piece as not found
 // (dragon_journal.rs2:103-125 count inv only). At FROM 15 off Crandor it sails again first.
 import { openQuest } from './quest-lib';
+import { castable } from '../teleport-runes';
 
 const GUILDMASTER = { x: 3191, z: 3362 };                 // guildmaster 198 (maps/m49_52.jm2 0 55 34)
 const OZIACH = { x: 3068, z: 3517 };
@@ -231,7 +232,8 @@ try {
         // The walker counts the magic door shut, so it finds no route out of the chest room (hosted run 47515269055:
         // "no route to 2965,3378,0" from 3056,9841 for the walk a strict account takes with no law rune). Once through,
         // the door opens from either side (magic_door.rs2 else branch), so the step goes back out west.
-        if (!q.has(ITEM.law) && (q.pos()?.worldX ?? 0) >= MAGIC_DOOR.x && (q.pos()?.worldZ ?? 0) > 9000) {
+        const canCastFalador = castable('magic:falador_teleport', q.cnt, q.s.sdk.getEquipment().map((i: any) => i.id), q.s.sdk.getSkill('Magic')?.level ?? 1);
+        if (!canCastFalador && (q.pos()?.worldX ?? 0) >= MAGIC_DOOR.x && (q.pos()?.worldZ ?? 0) > 9000) {
             const door = () => q.findLoc(l => l.id === 2586 || (/door/i.test(l.name) && l.x === MAGIC_DOOR.x && l.z === MAGIC_DOOR.z));
             await q.step('magic door out', () => { const d = door(); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 0) < MAGIC_DOOR.x, 10, 4);
         }
@@ -295,7 +297,8 @@ try {
         // key. The way out: the cellar ladder (loc 1755 at 2939,9657) up to a closed room, its exit door (funexit 2602 at
         // 2938,3252, a west wall; melzars_maze.rs2 [oploc1,funexit]) into the ground floor, and Melzar's key, which the
         // maze door keeps (melzars_maze.rs2:13-17), on the maze door from inside.
-        if (!q.has(ITEM.law) && (q.pos()?.worldZ ?? 0) > 9000) {
+        const canCastLumbridge = castable('magic:lumbridge_teleport', q.cnt, q.s.sdk.getEquipment().map((i: any) => i.id), q.s.sdk.getSkill('Magic')?.level ?? 1);
+        if (!canCastLumbridge && (q.pos()?.worldZ ?? 0) > 9000) {
             await q.dash('to cellar ladder', 2939, 9656, 0, 15);
             await q.climb('cellar ladder up', ladder(/climb-up/i, { x: 2939, z: 9657 }), /climb-up/i, () => (q.pos()?.worldZ ?? 99999) < 9000);
             await q.dash('to maze exit', 2938, 3252, 0, 15);

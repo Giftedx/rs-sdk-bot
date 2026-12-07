@@ -257,7 +257,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'dig-site': { steps: [sweep('dig', 'Digsite Quest')], evidence: 'research/quest-points-board.md Digsite' },
     'heroes-quest': {
-        steps: [quester('hero', "Hero's Quest")], needsAlt: true,
+        steps: [
+            { text: 'scripts/route/hero-prep.ts', quest: "Hero's Quest" },
+            quester('hero', "Hero's Quest"),
+        ], needsAlt: true,
         evidence: 'extra:hero-strict-melee with the co-op Phoenix partner',
     },
     'smith-iron-furnace': {

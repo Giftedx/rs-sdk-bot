@@ -64,21 +64,31 @@ export function protectsActiveThreat(st: any, selfSlot: unknown, worn: number, o
         if (style !== worn) return false;
         if (n.targetIndex === me && immediateThreat(n, st, o.protect)) return true;
         const h = o.hunters?.get(n.id);
-        return !!h && n.distance <= Math.min(HUNT_VIEW, h.range + h.wander) && n.distance <= h.range + 1 && immediateThreat(n, st, o.protect);
+        const wideMeleeHunt = style === PROTECT_MELEE && !!h && h.range >= 3 && meleeGap(n, st) <= 5;
+        return !!h && n.distance <= Math.min(HUNT_VIEW, h.range + h.wander) && n.distance <= h.range + 1 && (immediateThreat(n, st, o.protect) || wideMeleeHunt);
     });
 }
+
+function activeHunterFor(st: any, p: any, n: any, hasGreegree: boolean, wild: boolean, hunters: ReadonlyMap<number, Hunter>, protect?: PrayerGuardOptions['protect']): Hunter | null {
+    if (hasGreegree && APE_ATOLL_MONKEY_NPC_IDS.has(n.id)) return null;
+    const h = hunters.get(n.id);
+    if (!h || npcDead(n, st) || n.distance > Math.min(HUNT_VIEW, h.range + h.wander)) return null;
+    if (h.tooStrong && !wild && p.combatLevel > h.level * 2) return null;
+    if (n.reachable === false && (!protect || protect(n, st) === PROTECT_MELEE)) return null;
+    return h;
+}
+
+const wearsMonkeyGreegree = (st: any): boolean =>
+    (st?.equipment ?? []).some((e: any) => e?.id >= MONKEY_GREEGREE_MIN && e?.id <= MONKEY_GREEGREE_MAX);
 
 export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hunter>, protect?: PrayerGuardOptions['protect']): any | null {
     if (!hunters) return null;
     const wild = wildernessLevel(p.worldX, p.worldZ) > 0;
-    const hasGreegree = (st?.equipment ?? []).some((e: any) => e?.id >= MONKEY_GREEGREE_MIN && e?.id <= MONKEY_GREEGREE_MAX);
+    const hasGreegree = wearsMonkeyGreegree(st);
     let best: any | null = null, bestImmediate = false, bestReaches = false;
     for (const n of st.nearbyNpcs ?? []) {
-        if (hasGreegree && APE_ATOLL_MONKEY_NPC_IDS.has(n.id)) continue;
-        const h = hunters.get(n.id);
-        if (!h || npcDead(n, st) || n.distance > Math.min(HUNT_VIEW, h.range + h.wander)) continue;
-        if (h.tooStrong && !wild && p.combatLevel > h.level * 2) continue;
-        if (n.reachable === false && (!protect || protect(n, st) === PROTECT_MELEE)) continue;
+        const h = activeHunterFor(st, p, n, hasGreegree, wild, hunters, protect);
+        if (!h) continue;
         // A ranged/magic NPC in range or an adjacent melee NPC can hit immediately and takes precedence over a
         // distant melee NPC that must walk first, even when both fall inside the melee NPC's hunt range.
         const reaches = n.distance <= h.range + 1;
@@ -88,6 +98,20 @@ export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hun
             || (immediate === bestImmediate && ((reaches && !bestReaches) || (reaches === bestReaches && n.distance < best.distance)))) {
             best = n; bestImmediate = immediate; bestReaches = reaches;
         }
+    }
+    return best;
+}
+
+function strongestAdjacentMeleeHunter(st: any, p: any, hunters: ReadonlyMap<number, Hunter> | undefined, protect: PrayerGuardOptions['protect'] | undefined, minLevel: number): any | null {
+    if (!hunters || !protect) return null;
+    const wild = wildernessLevel(p.worldX, p.worldZ) > 0;
+    const hasGreegree = wearsMonkeyGreegree(st);
+    let best: any | null = null, bestLevel = minLevel;
+    for (const n of st.nearbyNpcs ?? []) {
+        const h = activeHunterFor(st, p, n, hasGreegree, wild, hunters, protect);
+        if (!h || protect(n, st) !== PROTECT_MELEE || meleeGap(n, st) > 2) continue;
+        const level = h.level ?? n.combatLevel ?? 0;
+        if (level > bestLevel) { best = n; bestLevel = level; }
     }
     return best;
 }
@@ -119,8 +143,14 @@ export function assessThreat(st: any, p: any, self: unknown, o: Pick<PrayerGuard
     const me = Number.isSafeInteger(self) ? 32768 + (self as number) : undefined;
     const rival = rivalPlayer(st, p, self, o.players);
     const attacker = findAttackerNpc(st, me, ignoreNpcIndex, o.protect);
+    // An adjacent heavy melee hunter beats a distant ranged attacker so Monkey Guards do not hit through Protect from Missiles,
+    // even when a weak spider/snake is closer in nearestHunter.
+    const adjacentHeavyMelee = !rival && !!attacker && o.protect && o.protect(attacker, st) !== PROTECT_MELEE
+        ? strongestAdjacentMeleeHunter(st, p, o.hunters, o.protect, o.hunters?.get(attacker.id)?.level ?? attacker.combatLevel ?? 0)
+        : null;
+    const hunter = rival ? null : nearestHunter(st, p, o.hunters, o.protect);
     // A player that attacks comes first, then an NPC that attacks, then a player that can attack.
-    const npc = rival?.attacks ? null : attacker ?? (rival ? null : nearestHunter(st, p, o.hunters, o.protect));
+    const npc = rival?.attacks ? null : (adjacentHeavyMelee ?? attacker ?? hunter);
     return { threatNow: Boolean(npc || rival || hit), rival, npc };
 }
 

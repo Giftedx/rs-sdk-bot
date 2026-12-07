@@ -87,7 +87,7 @@ async function travelNpcButtonLeg(
                     answered.add(key);
                     await b.direct({ type: 'clickDialogOption', optionIndex: option?.index ?? d.options[0]?.index ?? 0, reason: 'SDK' });
                 }
-            } else if (!d?.isOpen && npcClicks < 3 && i - lastInteract >= 8) {
+            } else if (!d?.isOpen && npcClicks < 6 && i - lastInteract >= 7) {
                 lastInteract = i;
                 npcClicks++;
                 answered = new Set<string>();

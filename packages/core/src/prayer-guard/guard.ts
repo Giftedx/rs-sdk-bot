@@ -450,8 +450,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                     stats.repairs++; stats.flicks++; flickAt = now;
                     expect = [...kept, ...missing]; expectAt = now;
                 } else {
-                    let predicted = [...active];
-                    for (const i of missing) { toggle(i); predicted = intendToggle(intents, predicted, i, now); }
+                    for (const i of missing) { toggle(i); intents.set(i, { on: true, at: now }); }
                     stats.repairs++;
                     if (kept.length === 0) flickAt = now;
                     expect = [...missing]; expectAt = now;

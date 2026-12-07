@@ -18,6 +18,7 @@
 //  - Quest doors teleport (doors/scripts/open_and_close_doors.rs2:9-38): on the door tile you go to the far side, from
 //    anywhere else you land on the door tile. So every quest door is used from an exact tile, and blocked for the planner.
 import { openQuest } from './quest-lib';
+import { castable } from '../teleport-runes';
 import { componentId } from '../../packages/core/src/logout';
 
 const MAIN = process.argv[2]!;
@@ -121,15 +122,25 @@ const TELE_LANDING: Readonly<Record<string, Tile>> = {
 const tele = async (q: Q, label: string, comp: string) => {
     if (q.dialogOpen()) await shut(q);
     const land = TELE_LANDING[comp];
-    if (land && q.cnt(563) === 0) {
-        console.log(`NOTE ${label}: no law rune, walk to ${land.x},${land.z}`);
+    const walkToLand = async (why: string) => {
+        if (!land) await q.fail(`${label}: ${why}`);
+        console.log(`NOTE ${label}: ${why}, walk to ${land!.x},${land!.z}`);
         if (under(q)) await leaveTaverley(q, label);
         if (onKaramja(q)) await leaveKaramja(q, label);
-        await q.walk(`${label} (walk)`, [{ ...land, tol: 4 }]);
+        await q.walk(`${label} (walk)`, [{ ...land!, tol: 4 }]);
+    };
+    const wornIds = (q.st()?.equipment ?? []).map((i: any) => i.id);
+    const magic = q.s.sdk.getSkill('Magic')?.level ?? 1;
+    if (land && !castable(comp, q.cnt, wornIds, magic)) {
+        await walkToLand(`cannot cast ${comp}`);
         return;
     }
-    const x0 = x(q), z0 = z(q);
-    await q.step(label, () => q.s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }), () => Math.max(Math.abs(x(q) - x0), Math.abs(z(q) - z0)) > 20, 8, 4);
+    const x0 = x(q), z0 = z(q), unlearnt0 = q.msgCount(/haven't learnt how to cast/i);
+    await q.step(label, () => q.s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }),
+        () => Math.max(Math.abs(x(q) - x0), Math.abs(z(q) - z0)) > 20 || (!!land && q.msgCount(/haven't learnt how to cast/i) > unlearnt0), 8, 4);
+    if (land && Math.max(Math.abs(x(q) - x0), Math.abs(z(q) - z0)) <= 20 && q.msgCount(/haven't learnt how to cast/i) > unlearnt0) {
+        await walkToLand('teleport unlearnt');
+    }
 };
 // Out of Taverley dungeon on foot (a teleport did this before): back through the deep gate with the dusty key when west
 // of it, then the ladder up (ladder_from_cellar 1755 at 2884,9797, quest-druid.ts). The walker cannot climb out itself:
