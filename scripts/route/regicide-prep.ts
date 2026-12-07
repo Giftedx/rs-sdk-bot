@@ -4,6 +4,7 @@
 // Usage: bun scripts/route/regicide-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
+import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import {
     bankCounts,
     buyFromNpcShop,
@@ -36,6 +37,7 @@ export const REGICIDE_PREP_ITEMS = {
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ARDY_SOUTH_BANK = { x: 2655, z: 3283, level: 0 } as const;
 const PICKS = [1275, 1271, 1273, 1269, 1267, 1265] as const;
+const MELEE_WEPS = [4587, 1305, 1434, 1377, 1333, 1303, 1289, 1329, 2402, 35] as const;
 const FOOD_TIERS = [385, 379, 373, 365, 361, 329, 333] as const;
 
 async function drainDialogs(q: QuestPrepHandle): Promise<void> {
@@ -164,6 +166,32 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     await unequipAll(q);
     await depositAllExcept(q, new Set());
     bank = bankCounts(q.s);
+
+    if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) < 5) {
+        const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
+        for (let round = 0; round < 5 && (bank[REGICIDE_PREP_ITEMS.law] ?? 0) < 5; round++) {
+            if (wep && (bank[wep] ?? 0) > 0) {
+                await withdrawIdsChecked(q, [{ id: wep, amount: 1 }]);
+                await closeBankChecked(q);
+                await equipFirstOwned(q, MELEE_WEPS);
+            } else {
+                await closeBankChecked(q);
+            }
+            await runGenericCombatSession(q.s as any, {
+                target: 'taverley_druid',
+                cap: 1200,
+                maximum: 35,
+                env: { BANK_PACK: '1' },
+            });
+            bank = await openBankChecked(q, 'post druid law check', FALADOR_WEST_BANK);
+            await unequipAll(q);
+            await depositAllExcept(q, new Set());
+            bank = bankCounts(q.s);
+        }
+        if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) < 5) {
+            await q.fail(`failed gathering 5 law runes (got ${bank[REGICIDE_PREP_ITEMS.law] ?? 0})`);
+        }
+    }
 
     const varp328 = q.st()?.varps?.[328] ?? 0;
     const needSummons = (bank[REGICIDE_PREP_ITEMS.summons] ?? 0) === 0 && varp328 < 1;

@@ -95,6 +95,13 @@ try {
         if (!q.has(ITEM.log)) await q.fail('achey logs');
     };
     const lootWolfBones = async (): Promise<void> => {
+        if (worn(ITEM.bow)) {
+            const bowEq = (q.st()?.equipment ?? []).find((e: any) => e?.id === ITEM.bow);
+            if (bowEq?.slot !== undefined) {
+                await q.s.sdk.sendUseEquipmentItem(bowEq.slot, 1);
+                await q.waitUntil(() => !worn(ITEM.bow), 6);
+            }
+        }
         for (let t = 0; t < 240 && !q.has(ITEM.bones) && !q.stats.died; t++) {
             await q.guard('wolves');
             await closeDlg();
@@ -104,7 +111,9 @@ try {
                 await q.waitUntil(() => q.has(ITEM.bones), 8);
                 continue;
             }
-            const wolf = npcs(/^wolf$/i).filter(n => optOf(n, /attack/i) !== undefined).sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
+            const wolf = npcs(/^wolf$/i)
+                .filter(n => optOf(n, /attack/i) !== undefined)
+                .sort((a, b) => Number(!!a.inCombat) - Number(!!b.inCombat) || q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
             if (!wolf) { await q.walk('to wolves', [{ x: WOLVES.x + (t % 2 === 0 ? 0 : 8), z: WOLVES.z, tol: 3 }]); await q.waitTicks(2); continue; }
             if (q.pos()?.targetIndex !== wolf.index) await q.s.direct({ type: 'interactNpc', npcIndex: wolf.index, optionIndex: optOf(wolf, /attack/i)!, reason: 'SDK' });
             await q.waitUntil(() => !!ground(ITEM.bones) || !npcs(/^wolf$/i).some(n => n.index === wolf.index), 6);
@@ -213,6 +222,9 @@ try {
         while (!q.has(ITEM.raw)) {
             await q.guard('chompy kill');
             if (q.T() - t2 > 2000) await q.fail('chompy kill: timeout');
+            if (!worn(ITEM.bow) && q.has(ITEM.bow)) {
+                await q.step('rewield bow', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.bow)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.bow), 3, 3);
+            }
             if (!worn(ITEM.arrow) && q.has(ITEM.arrow)) {
                 await q.step('rewield arrows', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.arrow)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.arrow), 3, 3);
             }

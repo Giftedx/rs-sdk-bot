@@ -985,6 +985,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (unlit) return fail(unlit);
             }
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
+            if (quest === 'biohazard' && countItems(pack(), 563) + countItems(rows(), 563) < 2) {
+                base.delete(563);
+                base.delete(555);
+            }
             // The bank can be outside the gate when the account started inside it.
             for (const i of questTravelItems(quest, here(), preset.position)) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
             const ownedAll = [...pack(), ...rows(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
