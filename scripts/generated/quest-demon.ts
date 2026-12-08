@@ -18,7 +18,7 @@ const SINK = { id: 874, x: 3224, z: 3494 };                // sink2 in the palac
 const KEY3_AT = { x: 3225, z: 9897 };                      // obj_add 0_50_154_25_41 (demon_slayer.rs2:44)
 const ITEM = { coin: 995, bones: 526, bucket: 1925, water: 1929, key1: 2399, key2: 2400, key3: 2401, silverlight: 2402 };
 
-const q = await openQuest({ cap: 3000, burst: true });
+const q = await openQuest({ cap: 3000, burst: true, lumbridgeOk: true });
 const delrithGuard: { current: { release(): void } | null } = { current: null };
 try {
     let questDone = false;
@@ -44,6 +44,11 @@ try {
 
     // 3. Traiborn on level 1 of the Wizards' Tower: the key talk sets 3, then the 25 bones (one per p_delay) give key 1.
     await q.openDoor('prysin door out', 3206, 3472);
+    // Use Lumbridge Teleport before the Wizards' Tower walk whenever spare runes remain after reserving Varrock Teleport.
+    const hasAir = worn(1381) || q.cnt(556) >= 6;
+    if (q.cnt(563) >= 2 && q.cnt(557) >= 1 && q.cnt(554) >= 1 && hasAir && (q.s.sdk.getSkill('Magic')?.level ?? 1) >= 31) {
+        await q.teleport('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218);
+    }
     // The tower doors are named by tile: the SDK walker took the bot round the outside of the west wall (trial 1).
     await q.walk('to wizards tower', [{ x: 3109, z: 3168, tol: 1 }]);
     await q.openDoor('tower door', 3109, 3166);
