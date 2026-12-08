@@ -211,7 +211,15 @@ try {
     if (q.cnt(ITEM.crossbow) < 2 || !q.has(ITEM.half1)) await q.fail(`trade: ${give.success ? 'ok' : (give as any).message} crossbows=${q.cnt(ITEM.crossbow)} half1=${q.has(ITEM.half1)}`);
     q.milestone('trade');
 
-    // The helper waits beside the king for the second certificate (runs beside the main's part).
+    await q.openDoor('katrine door 1 back', 3196, 3384);
+    await q.dash('katrine room back', 3191, 3384, 0, 10);
+    await q.openDoor('katrine door 2 back', 3190, 3384);
+    // 4. The crossbows: joined (3).
+    await q.talk('katrine 2', NPC.katrine, [], () => q.cnt(ITEM.crossbow) === 0, AT.katrine);
+    q.milestone(3);
+
+    // Start the helper's walk to King Roald after Katrine finishes (3): starting concurrently at tick 322 raced
+    // main's Katrine door traversal across warm/cold runs.
     const helperTail = (async () => {
         await h.walk('helper to king', [{ x: AT.king.x, z: AT.king.z - 2, tol: 2 }]);
         const r = await h.s.bot.serveTrades({ from: exact(MAIN), maxTrades: 1, timeout: 900_000 });
@@ -220,13 +228,6 @@ try {
         await h.converse([], () => !h.dialogOpen(), 10);
         return 'ok';
     })();
-
-    await q.openDoor('katrine door 1 back', 3196, 3384);
-    await q.dash('katrine room back', 3191, 3384, 0, 10);
-    await q.openDoor('katrine door 2 back', 3190, 3384);
-    // 4. The crossbows: joined (3).
-    await q.talk('katrine 2', NPC.katrine, [], () => q.cnt(ITEM.crossbow) === 0, AT.katrine);
-    q.milestone(3);
     // 5. The HQ door, the stairs, the cupboard (Open, then Search).
     await q.walk('ba door', [{ x: LOC.baDoor.x, z: LOC.baDoor.z - 1, tol: 0 }]);
     await q.step('ba door in', () => q.opLoc(loc(q, LOC.baDoor), 1), () => (q.pos()?.worldZ ?? 0) >= LOC.baDoor.z, 10, 4);

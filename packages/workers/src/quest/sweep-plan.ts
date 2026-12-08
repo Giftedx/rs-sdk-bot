@@ -338,6 +338,25 @@ export function scorpionAntipoisonNeeds(
     return need;
 }
 
+// Scorpion Catcher / Barcrawl teleports are optional: quest-barcrawl.ts and quest-scorpion.ts walk when law runes are
+// absent, and law runes are unsold in shops below 66 Magic.
+export function scorpionLawRuneNeeds(
+    base: ReadonlyMap<number, number>,
+    pack: readonly Item[],
+    bank: readonly Item[],
+    magicLevel: number,
+): Map<number, number> {
+    const need = new Map(base);
+    const want = need.get(563) ?? 0;
+    if (magicLevel >= 66 || want <= 0) return need;
+    const owned = countItems(pack, 563) + countItems(bank, 563);
+    if (owned < want) {
+        if (owned > 0) need.set(563, owned);
+        else need.delete(563);
+    }
+    return need;
+}
+
 // Family Crest needs 2 regular antipoisons (one given to Johnathon, one drunk at Chronozon); superantipoison is refused.
 export function crestAntipoisonNeeds(
     base: ReadonlyMap<number, number>,
