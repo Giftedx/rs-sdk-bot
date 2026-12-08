@@ -3067,3 +3067,10 @@ test('heckelIO masks reserved quest runes from walkFar route planning', async ()
         g.stop();
     }
 });
+
+test('reservedUpcomingExitLaws counts upcoming QUEST_EXIT_RUNES laws for unlocked Magic levels', async () => {
+    const { reservedUpcomingExitLaws } = await import('../src/quest/sweep');
+    expect(reservedUpcomingExitLaws(['tbwt', 'zanaris', 'crest'], 30)).toBe(0);
+    expect(reservedUpcomingExitLaws(['tbwt', 'zanaris', 'crest'], 31)).toBe(1);
+    expect(reservedUpcomingExitLaws(['zanaris', 'biohazard'], 51)).toBe(3);
+});

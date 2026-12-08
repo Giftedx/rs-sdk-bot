@@ -210,6 +210,17 @@ const TELE_LAW_TRIM: Readonly<Record<string, { minLaws: number; deleteOnZero: re
     crest: { minLaws: 6, deleteOnZero: [563] },
 };
 
+/** Count Law runes (563) required by upcoming QUEST_EXIT_RUNES entries so earlier optional teleports never exhaust them. */
+export function reservedUpcomingExitLaws(upcomingQuests: readonly string[], magicLevel: number): number {
+    let laws = 0;
+    for (const q of upcomingQuests) {
+        const exit = QUEST_EXIT_RUNES[q];
+        if (!exit || magicLevel < exit.magic) continue;
+        for (const item of exit.items) if (item.id === 563) laws += item.count;
+    }
+    return laws;
+}
+
 // Trims non-buyable teleport runes when Magic < 66 (before Magic Guild access) while keeping usable owned laws.
 export function trimUnder66TeleRunes(quest: string, magicLevel: number, ownedLaws: number, base: Map<number, number>): void {
     const spec = magicLevel < 66 ? TELE_LAW_TRIM[quest] : undefined;
@@ -1070,9 +1081,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const unlit = await lightAtBank(s, lights, need.has(TINDERBOX));
                 if (unlit) return fail(unlit);
             }
+            const upcomingQuests = (process.env.QUEST_CHAIN_NEXT ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+            const reserveLaws = reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic'));
+            const spendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - reserveLaws);
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
-            trimUnder66TeleRunes(quest, baseLevel('Magic'), countItems(pack(), 563) + countItems(rows(), 563), base);
+            trimUnder66TeleRunes(quest, baseLevel('Magic'), spendableLaws, base);
+            if (reserveLaws > 0 && TELE_LAW_TRIM[quest]?.minLaws === 0 && (base.get(563) ?? 0) > spendableLaws) {
+                if (spendableLaws > 0) base.set(563, spendableLaws);
+                else base.delete(563);
+            }
             // The bank can be outside the gate when the account started inside it.
             for (const i of questTravelItems(quest, here(), preset.position)) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
             const ownedAll = [...pack(), ...rows(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
@@ -1264,7 +1282,6 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 gatherFare +
                 (quest === 'itgronigen' && eastOfPass(here(), sweepAcct) ? BOAT_FARES : 0) +
                 teleportWalkFare(quest, baseLevel('Magic'), countItems(pack(), 563) + countItems(rows(), 563));
-            const upcomingQuests = (process.env.QUEST_CHAIN_NEXT ?? '').split(',').map((x) => x.trim()).filter(Boolean);
             const hubShop = prestageSharedHubItems(
                 quest,
                 upcomingQuests,
@@ -1302,8 +1319,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 console.log(`QUEST_SWEEP_SHOP_PLAN ${JSON.stringify({ buys: shop.buys, coins: shop.coins })}`);
             }
-            const tele = await planTeleportRunes(world, here(), preset.position as Tile, sweepAcct, rows(), (id) => catalogItem(id)?.debugname, itemIdOf);
-            applyTeleRuneAdds(tele, p.withdraw, pack(), rows(), need, food);
+            const bankForTele =
+                reserveLaws > 0
+                    ? rows().map((r) => (r.id === 563 ? { id: 563, count: Math.max(0, r.count - reserveLaws) } : r))
+                    : rows();
+            const tele = await planTeleportRunes(world, here(), preset.position as Tile, sweepAcct, bankForTele, (id) => catalogItem(id)?.debugname, itemIdOf);
+            applyTeleRuneAdds(tele, p.withdraw, pack(), bankForTele, need, food);
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele })}`);
             const tradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
             const hubIds = new Set<number>();

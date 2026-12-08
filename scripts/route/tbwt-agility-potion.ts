@@ -108,6 +108,14 @@ async function closeUi(s: Session) {
     }
 }
 
+async function closeDialog(s: Session) {
+    const st = s.sdk.getState();
+    if (st?.dialog?.isOpen || st?.modalOpen) {
+        await s.direct({ type: 'closeModal', reason: 'SDK' }).catch(() => {});
+        await waitUntil(s, () => !s.sdk.getState()?.dialog?.isOpen && !s.sdk.getState()?.modalOpen, { timeoutTicks: 4 });
+    }
+}
+
 async function walkToTile(s: Session, to: { x: number; z: number; level: number }, label: string, tol = 2) {
     const pos = () => s.sdk.getState()!.player!;
     const near = () => {
@@ -311,17 +319,19 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                 return;
             }
 
+            const pNow = s.sdk.getState()!.player!;
             const allNear = s.sdk.getState()?.nearbyLocs ?? [];
             const minX = Math.min(cx, ncx), maxX = Math.max(cx, ncx);
             const minZ = Math.min(cz, ncz), maxZ = Math.max(cz, ncz);
             const brokenPlankLocs = allNear.filter(l => l.id === 3576 && (dx !== 0 ? l.x > minX && l.x < maxX : l.z > minZ && l.z < maxZ));
             const obs = allNear
                 .filter(l => BRIMHAVEN_ARENA.obstacleIds.has(l.id)
+                    && l.reachable !== false
                     && agilLv >= (BRIMHAVEN_ARENA.obstacleMinLevel.get(l.id) ?? 1)
                     && !brokenPlanks.has(`${l.id}:${l.x},${l.z}`)
                     && !(PLANK_IDS.has(l.id) && brokenPlankLocs.some(b => (dx !== 0 ? b.z === l.z : b.x === l.x)))
                     && (dx !== 0 ? l.x > minX && l.x < maxX && Math.abs(l.z - cz) <= 3 : l.z > minZ && l.z < maxZ && Math.abs(l.x - cx) <= 3))
-                .sort((a, b) => (Math.abs(a.x - cx) + Math.abs(a.z - cz)) - (Math.abs(b.x - cx) + Math.abs(b.z - cz)))[0];
+                .sort((a, b) => (Math.abs(a.x - pNow.worldX) + Math.abs(a.z - pNow.worldZ)) - (Math.abs(b.x - pNow.worldX) + Math.abs(b.z - pNow.worldZ)))[0];
             if (!obs) {
                 await s.direct({ type: 'walkTo', x: cx, z: cz, running: true, reason: 'SDK' });
                 await waitTicks(s, 3);
@@ -342,7 +352,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                 const p = s.sdk.getState()!.player!;
                 const g = toGrid(p.worldX, p.worldZ);
                 return cantReachCount() > cr0 || (g.gx === nx && g.gz === nz && Math.abs(p.worldX - ncx) <= 3 && Math.abs(p.worldZ - ncz) <= 3) || p.level < 3;
-            }, { timeoutTicks: 15 });
+            }, { timeoutTicks: 22 });
             const curG = toGrid();
             if (s.sdk.getState()!.player!.level === 3 && curG.gx === gx && curG.gz === gz) {
                 edgeCooldownUntil.set(curEdge, s.tick() + 45);
@@ -353,7 +363,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
 
         const seenMsgs = new Set<string>();
         const tagRe = /more than one pillar|received an Agility Arena Ticket|only get one ticket at a time/i;
-        const arenaDeadline = s.tick() + 4000;
+        const arenaDeadline = s.tick() + 6500;
         let lastLog = s.tick();
         while (s.tick() < arenaDeadline && held(s, AGILITY_TICKET) < needTickets && !stop()) {
             if (s.tick() - lastLog >= 100) {
@@ -366,7 +376,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                 const food = s.sdk.getInventory().find(i => FOODS.includes(i.id as any));
                 if (food) await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
             }
-            await closeUi(s);
+            await closeDialog(s);
             if (await pitOutIfNeeded()) continue;
             const hx: number | undefined = cAny?.hintType === 2 && Number.isInteger(cAny?.hintTileX) ? cAny.hintTileX : undefined;
             const hz: number | undefined = cAny?.hintType === 2 && Number.isInteger(cAny?.hintTileZ) ? cAny.hintTileZ : undefined;
@@ -402,7 +412,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                             }
                             return cantReachCount() > cr0 || !!s.sdk.getState()?.dialog?.isOpen || cAny?.hintTileX !== hx || cAny?.hintTileZ !== hz;
                         }, { timeoutTicks: 8 });
-                        await closeUi(s);
+                        await closeDialog(s);
                         if (got) {
                             taggedHint = curHint;
                             continue;
@@ -423,7 +433,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
 
         const exitDeadline = s.tick() + 400;
         while (s.tick() < exitDeadline && (inBrimhavenArena(s.sdk.getState()!.player!) || inBrimhavenPit(s.sdk.getState()!.player!))) {
-            await closeUi(s);
+            await closeDialog(s);
             if (await pitOutIfNeeded()) continue;
             const curG = toGrid();
             if (curG.gx === 4 && curG.gz === 4) {
@@ -517,7 +527,7 @@ async function dropUnbankables(s: Session) {
 
 export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; stop?: () => boolean } = {}) {
     const start = s.tick();
-    const cap = opts.cap ?? Number(process.env.CAP ?? 8000);
+    const cap = opts.cap ?? Number(process.env.CAP ?? 11000);
     const stop = () => !!opts.stop?.() || s.tick() - start >= cap;
 
     if (held(s, AGILITY_POT_4) >= 1) {

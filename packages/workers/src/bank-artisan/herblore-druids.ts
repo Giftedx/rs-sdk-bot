@@ -1900,7 +1900,7 @@ async function gatherEdgevilleUnlock34(
     const doneGoal = () => {
         if ((s.sdk.getSkillXp('Herblore') ?? 0) < targetXp) return false;
         if (xpReachedAt === null) xpReachedAt = s.tick();
-        return totalLaws() >= minLaws || s.tick() - xpReachedAt >= 2200;
+        return totalLaws() >= minLaws || s.tick() - xpReachedAt >= 8000;
     };
     const localStop = () => stop() || s.tick() - start >= cap || doneGoal();
     const travel = createEdgevilleTravel(s as any, true);
