@@ -406,7 +406,7 @@ export async function runQuestCookJob(
             throw Error('Cook Urhney route needs bank-first, a started Ghost and no amulet');
         }
         const onion = routeCheckpoint && routeOnion;
-        const freshBinEmpty = routeCheckpoint && entry.quest === 'not started' && entry.cookingXp === 0;
+        const freshBinEmpty = s.lifecycle?.domain === 'practice' && entry.quest === 'not started' && entry.cookingXp === 0;
         const westFirst = routeWestFirst && routeUrhney;
         if (routeWestFirst && !routeUrhney) throw Error('Cook west-first route needs the Urhney route');
         const wearPickaxe = routeWearPickaxe && bankFirst;
