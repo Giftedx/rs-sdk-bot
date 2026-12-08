@@ -105,7 +105,12 @@ describe('the optimized-order stage plan', () => {
         const gaps = planGaps();
         expect(gaps).toEqual([]);
         expect(IRONMAN_PLAN_STAGES.segments.map(s => s.id)).toEqual(rows());
-        expect(IRONMAN_PLAN_STAGES.segments[1]!.args).toEqual(['--script', PLAN_ROW_SCRIPT, '--row', 'fletch-10-unlock']);
+        expect(IRONMAN_PLAN_STAGES.segments[1]!.args).toEqual([
+            '--script',
+            PLAN_ROW_SCRIPT,
+            '--row',
+            loadIronmanSeeds('realistic')[0]![0]!,
+        ]);
     });
 
     test('--plan picks the optimized stage table; run-module finds a plan stage by its --row arguments', () => {

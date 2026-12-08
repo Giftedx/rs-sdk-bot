@@ -140,10 +140,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'witchs-house': { steps: [strictSweep('ball', "Witch's House")], evidence: 'route ironman-board-order 14-witchs-house' },
     'tourist-trap': { steps: [strictSweep('desertrescue', 'The Tourist Trap')], evidence: 'route ironman-board-order 16-tourist-trap' },
     'grand-tree': { steps: [strictSweep('grandtree', 'The Grand Tree')], evidence: 'route ironman-board-order 17-grand-tree' },
-    // The amulet's ball of wool is spun in qp-free-early (Prince Ali Rescue spins 4 balls, leaving 1 in bank).
+    // Monkey Madness precedes qp-free-early in the optimized DAG order, so it spins its own ball of wool first.
     'monkey-madness': {
-        steps: [{ text: `scripts/aio-quester.ts mm ${STRICT_SWEEP_ENV.join(' ')}`, quest: 'Monkey Madness' }],
-        evidence: 'route ironman-board-order 18-monkey-madness',
+        steps: [
+            { text: 'scripts/route/strict-wool.ts 1', quest: 'Monkey Madness' },
+            { text: `scripts/aio-quester.ts mm ${STRICT_SWEEP_ENV.join(' ')}`, quest: 'Monkey Madness' },
+        ],
+        evidence: 'route ironman-board-order 09-monkey-madness-wool + 18-monkey-madness',
     },
     'merlins-crystal': { steps: [strictSweep('merlin', "Merlin's Crystal")], evidence: 'route ironman-board-order 19-merlins-crystal' },
     'holy-grail': { steps: [strictSweep('grail', 'Holy Grail')], evidence: 'route ironman-board-order 20-holy-grail' },
@@ -201,7 +204,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { text: 'scripts/aio-quester.ts arrav', quest: 'Shield of Arrav' },
             sweep('demon', 'Demon Slayer'),
             sweep('haunted', 'Ernest the Chicken'),
-            { text: 'scripts/route/strict-wool.ts 4', quest: 'Prince Ali Rescue' },
+            { text: 'scripts/route/strict-wool.ts 3', quest: 'Prince Ali Rescue' },
             sweep('prince', 'Prince Ali Rescue'),
             sweep('cog', 'Clock Tower'),
         ],
