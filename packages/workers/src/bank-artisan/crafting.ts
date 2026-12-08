@@ -2657,9 +2657,9 @@ export const ENTRANA_SEAWEED_TOUR = [
 ] as const;
 
 const ENTRANA_PIPE_TILE = { x: 2822, z: 3355 };
-const ENTRANA_RANGE_STAND = { x: 2821, z: 3351 };
+const ENTRANA_RANGE_STAND = { x: 2821, z: 3352 };
 const ENTRANA_RANGE_LOC = { id: 2728, x: 2822, z: 3351 };
-const ENTRANA_SANDPIT_STAND = { x: 2815, z: 3341 };
+const ENTRANA_SANDPIT_STAND = { x: 2816, z: 3340 };
 const ENTRANA_SANDPIT_LOC = { id: 2645, x: 2816, z: 3341 };
 const ENTRANA_FURNACE_STAND = { x: 2832, z: 3351 };
 const ENTRANA_FURNACE_LOC = { id: 2781, x: 2833, z: 3351 };
@@ -2813,10 +2813,13 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
             const products = inv().filter(i => ENTRANA_GLASS_PRODUCT_IDS.has(i.id));
             if (!products.length) return;
             if (hasDirectChannel(s)) {
-                const batch = products.slice(0, USER_EVENT_CAP);
+                const moreCycles = !targetReached() && (o.maximum === undefined || made < o.maximum);
+                const cap = moreCycles && products.length <= USER_EVENT_CAP - 1 ? USER_EVENT_CAP - 1 : USER_EVENT_CAP;
+                const batch = products.slice(0, cap);
                 await reserveUserEvents(s, batch.length);
                 const sentTick = s.tick();
                 await Promise.all(batch.map(item => s.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' }).catch(() => undefined)));
+                if (moreCycles && products.length <= cap) return;
                 await wait(() => s.tick() > sentTick, 2);
             } else {
                 const firstProd = products[0]!;
@@ -3049,7 +3052,8 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                             .sort((a, b) => a.distance - b.distance)[0];
                     let ground = spot();
                     if (!ground) {
-                        if (held(401) + held(1781) >= Math.min(wantBatch, 6)) break;
+                        const finishFinalCycle = wantBatch >= 9 && wantBatch <= o.bucketCount && remainingTargetCount() === wantBatch;
+                        if (!finishFinalCycle && held(401) + held(1781) >= Math.min(wantBatch, 6)) break;
                         await wait(() => Boolean(spot()), 115);
                         ground = spot();
                     }
@@ -3086,10 +3090,30 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 }
             }
             const activeBatch = Math.min(wantBatch, held(401) + held(1781));
+            const stepUseOnLoc = async (
+                itemId: number,
+                loc: { id: number; x: number; z: number },
+                outputId: number,
+            ) => {
+                const row = inv().find(i => i.id === itemId);
+                if (!row) return 0;
+                const beforeOut = held(outputId);
+                if (hasDirectChannel(s)) {
+                    await reserveUserEvents(s, 1);
+                    const sentTick = s.tick();
+                    await s.direct({ type: 'useItemOnLoc', itemSlot: row.slot, x: loc.x, z: loc.z, locId: loc.id, reason: 'SDK' }).catch(() => undefined);
+                    await wait(() => held(outputId) > beforeOut || s.tick() > sentTick, 3);
+                } else {
+                    await s.sdk.sendUseItemOnLoc(row.slot, loc.x, loc.z, loc.id);
+                    await wait(() => held(outputId) > beforeOut, 6);
+                }
+                return Math.max(0, held(outputId) - beforeOut);
+            };
             if (held(401) > 0 && !over()) {
-                await walkLocal(ENTRANA_RANGE_STAND, 1);
+                await walkLocal(ENTRANA_RANGE_STAND, 0);
                 while (held(401) > 0 && !over()) {
-                    await closeModals();
+                    const st = s.sdk.getState();
+                    if (st?.bank.isOpen || st?.interface?.isOpen || s.sdk.getDialog()?.isOpen) await closeModals();
                     const weed = inv().find(i => i.id === 401);
                     const range = s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_RANGE_LOC.id && l.x === ENTRANA_RANGE_LOC.x && l.z === ENTRANA_RANGE_LOC.z);
                     if (!weed || !range) throw Error('entrana range or seaweed missing');
@@ -3105,19 +3129,9 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 while (held(1925) > 0 && held(1783) < activeBatch && !over()) {
                     const pit = s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_SANDPIT_LOC.id && l.x === ENTRANA_SANDPIT_LOC.x && l.z === ENTRANA_SANDPIT_LOC.z);
                     if (!pit) throw Error('entrana sandpit missing');
-                    const emptyRow = inv().find(i => i.id === 1925);
-                    if (!emptyRow) break;
-                    const beforeSand = held(1783);
-                    if (hasDirectChannel(s)) {
-                        await reserveUserEvents(s, 1);
-                        const sentTick = s.tick();
-                        await s.direct({ type: 'useItemOnLoc', itemSlot: emptyRow.slot, x: pit.x, z: pit.z, locId: pit.id, reason: 'SDK' }).catch(() => undefined);
-                        await wait(() => held(1783) > beforeSand || s.tick() > sentTick, 3);
-                    } else {
-                        await s.sdk.sendUseItemOnLoc(emptyRow.slot, pit.x, pit.z, pit.id);
-                        await wait(() => held(1783) > beforeSand, 6);
-                    }
-                    filled += Math.max(0, held(1783) - beforeSand);
+                    const delta = await stepUseOnLoc(1925, pit, 1783);
+                    if (delta === 0 && !inv().some(i => i.id === 1925)) break;
+                    filled += delta;
                 }
             }
             if (held(1783) > 0 && held(1781) > 0 && !over()) {
@@ -3125,19 +3139,9 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 while (held(1783) > 0 && held(1781) > 0 && !over()) {
                     const furnace = s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_FURNACE_LOC.id && l.x === ENTRANA_FURNACE_LOC.x && l.z === ENTRANA_FURNACE_LOC.z);
                     if (!furnace) throw Error('entrana furnace missing');
-                    const sandRow = inv().find(i => i.id === 1783);
-                    if (!sandRow) break;
-                    const beforeMolten = held(1775);
-                    if (hasDirectChannel(s)) {
-                        await reserveUserEvents(s, 1);
-                        const sentTick = s.tick();
-                        await s.direct({ type: 'useItemOnLoc', itemSlot: sandRow.slot, x: furnace.x, z: furnace.z, locId: furnace.id, reason: 'SDK' }).catch(() => undefined);
-                        await wait(() => held(1775) > beforeMolten || s.tick() > sentTick, 3);
-                    } else {
-                        await s.sdk.sendUseItemOnLoc(sandRow.slot, furnace.x, furnace.z, furnace.id);
-                        await wait(() => held(1775) > beforeMolten, 6);
-                    }
-                    smelted += Math.max(0, held(1775) - beforeMolten);
+                    const delta = await stepUseOnLoc(1783, furnace, 1775);
+                    if (delta === 0 && !inv().some(i => i.id === 1783)) break;
+                    smelted += delta;
                 }
             }
             await blowHeld();
