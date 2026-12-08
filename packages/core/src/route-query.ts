@@ -69,6 +69,12 @@ type BunWorker = Worker & { ref(): void; unref(): void };
 let worker: BunWorker | null = null, workerNext = 0, workerIdle: ReturnType<typeof setTimeout> | null = null, workerSentAreas = false;
 // An idle worker holds a second pathfinder (about 800 MB per bot process); it closes this long after its last request.
 export const WORKER_IDLE_MS = 30_000;
+
+export function routeWorkerIdleMs(env: Readonly<Record<string, string | undefined>> = process.env): number {
+    const raw = Number(env.ROUTE_WORKER_IDLE_MS);
+    return Number.isFinite(raw) && raw >= 1_000 ? Math.trunc(raw) : WORKER_IDLE_MS;
+}
+
 const workerPending = new Map<number, { started: number; withMeta?: boolean; resolve(v: any): void; reject(e: unknown): void }>();
 
 export function pendingLocalRouteWork(youngerThanMs = Infinity): number {
@@ -102,7 +108,7 @@ function startWorker(): BunWorker {
         else if ('result' in e.data) p.resolve(e.data.result);
         else if (p.withMeta) p.resolve({ plan: e.data.plan ?? null, ...(e.data.reason ? { reason: e.data.reason } : {}) });
         else p.resolve(e.data.plan ?? null);
-        if (!workerPending.size) { w.unref(); workerIdle = setTimeout(() => { if (!workerPending.size) stopWorker(w); }, WORKER_IDLE_MS); (workerIdle as { unref?(): void }).unref?.(); }
+        if (!workerPending.size) { w.unref(); workerIdle = setTimeout(() => { if (!workerPending.size) stopWorker(w); }, routeWorkerIdleMs()); (workerIdle as { unref?(): void }).unref?.(); }
     };
     const failAll = (reason: string) => {
         if (worker !== w) return;

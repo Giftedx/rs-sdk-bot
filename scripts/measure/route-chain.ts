@@ -362,6 +362,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
         FLEE_GUARD: process.env.FLEE_GUARD,
         DEMO_OK: process.env.DEMO_OK,
         SIM_LOCKSTEP: process.env.SIM_LOCKSTEP,
+        ROUTE_WORKER_IDLE_MS: process.env.ROUTE_WORKER_IDLE_MS,
       };
       process.env.RANDOM_EVENTS = '0';
       process.env.LOOT_WATCH = savedEnv.LOOT_WATCH === '1' ? '1' : '0';
@@ -370,6 +371,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
       process.env.FLEE_GUARD = savedEnv.FLEE_GUARD === '1' ? '1' : '0';
       process.env.DEMO_OK = '';
       process.env.SIM_LOCKSTEP = '1';
+      process.env.ROUTE_WORKER_IDLE_MS = savedEnv.ROUTE_WORKER_IDLE_MS ?? '600000';
 
       for (const [path, job] of Object.entries(BENCH_JOB_FILES)) {
         mkdirSync(dirname(path), { recursive: true });

@@ -153,7 +153,7 @@ export function chooseParallelCheckpointSlices(opts: {
 
 /** Chooses dynamic runner slice count for `--plan` in chained or parallel-checkpoints mode. */
 export function planSlicesForMode(opts: {
-  plan: Pick<RouteCachePlan, 'speculated' | 'guessableCount' | 'guessableWallMs'>;
+  plan: Pick<RouteCachePlan, 'speculated' | 'guessableCount' | 'missedWallMs' | 'guessableWallMs'>;
   seedCount: number;
   args: Pick<ParsedRouteArgs, 'noSpeculate' | 'noCache' | 'forceSpeculate'>;
   parallelCheckpoints: boolean;
@@ -172,16 +172,16 @@ export function planSlicesForMode(opts: {
       seedCount: opts.seedCount,
       noSpeculate: opts.args.noSpeculate,
       noCache: opts.args.noCache,
-      missedWallMs: opts.plan.guessableWallMs,
+      missedWallMs: opts.plan.missedWallMs,
       minGuessWallMs: 0,
     });
   }
   return chooseGuessSlices({
-    missedCount: opts.plan.guessableCount,
+    missedCount: opts.plan.speculated,
     seedCount: opts.seedCount,
     noSpeculate: opts.args.noSpeculate,
     noCache: opts.args.noCache,
-    missedWallMs: opts.plan.guessableWallMs,
+    missedWallMs: opts.plan.missedWallMs,
     minGuessWallMs: opts.minGuessWallMs ?? MIN_GUESS_WALL_MS,
   });
 }

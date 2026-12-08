@@ -126,7 +126,7 @@ describe('bench-exec soundness hardening', () => {
     ]) {
       expect(isHashableEnvKey(k)).toBe(true);
     }
-    for (const k of ['SIM_ACK_FILE', 'SIM_PROFILE_DIR', 'ROUTE_ARGS', 'ROUTE_CHAIN_OUT', 'ROUTE_CHAIN_CACHE', 'ROUTE_CHAIN_SPECULATE', 'ROUTE_CHAIN_HYDRATE_FROM', 'GITHUB_RUN_ID', 'PATH']) {
+    for (const k of ['SIM_ACK_FILE', 'SIM_PROFILE_DIR', 'ROUTE_ARGS', 'ROUTE_MODE', 'ROUTE_WORKER_IDLE_MS', 'ROUTE_CHAIN_OUT', 'ROUTE_CHAIN_CACHE', 'ROUTE_CHAIN_SPECULATE', 'ROUTE_CHAIN_HYDRATE_FROM', 'GITHUB_RUN_ID', 'PATH']) {
       expect(isHashableEnvKey(k)).toBe(false);
     }
     expect(isHashableEnvKey('CUSTOM_SET_KEY', ['CUSTOM_SET_KEY'])).toBe(true);
