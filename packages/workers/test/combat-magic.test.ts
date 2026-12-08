@@ -1732,3 +1732,166 @@ test('runOwnRuneCurse keeps allowZaffShop=false when Staff of earth is owned and
         clearInterval(timer);
     }
 });
+
+test('runOwnRuneCurse alchs banked Iron platebodies with Nature runes + Staff of fire before RC and routes Air altar via nearestBankForAltar', async () => {
+    let tick = 0;
+    let magicLevel = 93;
+    let mXp = xpForLevel(93);
+    let rcLevel = 1;
+    let gen = 0;
+    let open = false;
+    const inv: any[] = [];
+    const eq: any[] = [];
+    const bank: any[] = [
+        { id: 1385, name: 'Staff of earth', count: 1, slot: 0 },
+        { id: 1387, name: 'Staff of fire', count: 1, slot: 1 },
+        { id: 1275, name: 'Rune pickaxe', count: 1, slot: 2 },
+        { id: 1438, name: 'Air talisman', count: 1, slot: 3 },
+        { id: 1444, name: 'Water talisman', count: 1, slot: 4 },
+        { id: 1446, name: 'Body talisman', count: 1, slot: 5 },
+        { id: 561, name: 'Nature rune', count: 4, slot: 6 },
+        { id: 1115, name: 'Iron platebody', count: 6, slot: 7 },
+        { id: 1153, name: 'Iron full helm', count: 1, slot: 8 },
+        { id: 1191, name: 'Iron kiteshield', count: 1, slot: 9 },
+        { id: 1067, name: 'Iron platelegs', count: 1, slot: 10 },
+        { id: 2487, name: 'Blue d\'hide vamb', count: 1, slot: 11 },
+    ];
+    let alchCasts = 0;
+    let alchSawNoted = false;
+    const travels: Array<{ x: number; z: number }> = [];
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => { tick++; for (const f of listeners) f(); }, 1);
+    const addInv = (id: number, name: string, count: number) => {
+        const existing = inv.find(i => i.id === id);
+        if (existing) existing.count += count;
+        else inv.push({ id, name, count, slot: inv.length });
+    };
+    const removeBank = (id: number, n: number) => {
+        const row = bank.find(r => r.id === id);
+        if (!row || row.count < n) return null;
+        row.count -= n;
+        if (row.count <= 0) bank.splice(bank.indexOf(row), 1);
+        return row;
+    };
+    const s: any = {
+        name: 'own-curse-alch-mock',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (f: () => void) => { listeners.add(f); return () => listeners.delete(f); },
+        bankObservation: () => (open ? { generation: gen, items: bank } : null),
+        sdk: {
+            getState: () => ({ player: { worldX: 2655, worldZ: 3283, level: 0, lifeId: 1, animId: -1 }, bank: { isOpen: open, items: bank }, inventory: inv, equipment: eq }),
+            getInventory: () => inv,
+            getEquipment: () => eq,
+            getSkill: (n: string) => n === 'Magic'
+                ? { baseLevel: magicLevel, level: magicLevel, experience: mXp }
+                : n === 'Runecraft'
+                    ? { baseLevel: rcLevel, level: rcLevel, experience: 0 }
+                    : { baseLevel: 99, level: 99, experience: 13_034_431 },
+            getSkillXp: (n: string) => n === 'Magic' ? mXp : 0,
+        },
+        direct: async (act: any) => {
+            if (act.type === 'withdrawBankItem' || act.type === 'withdraw') {
+                const row = removeBank(act.id, act.amount);
+                if (row) addInv(row.id, row.name, act.amount);
+                gen++;
+                return { success: true };
+            }
+            if (act.type === 'depositBankItem' || act.type === 'deposit') {
+                const idx = inv.findIndex(i => i.id === act.id);
+                if (idx >= 0) {
+                    const [it] = inv.splice(idx, 1);
+                    const row = bank.find(r => r.id === it.id);
+                    if (row) row.count += it.count;
+                    else bank.push({ id: it.id, name: it.name, count: it.count, slot: bank.length });
+                    gen++;
+                }
+                return { success: true };
+            }
+            if (act.type === 'spellOnItem') {
+                const slotItem = inv.find(i => i.slot === act.slot);
+                const nat = inv.find(i => i.id === 561);
+                if (!slotItem || !nat || nat.count < 1 || !eq.some(e => e.id === 1387)) return { success: false };
+                if (slotItem.id === 1116) alchSawNoted = true;
+                slotItem.count--;
+                if (slotItem.count <= 0) inv.splice(inv.indexOf(slotItem), 1);
+                nat.count--;
+                if (nat.count <= 0) inv.splice(inv.indexOf(nat), 1);
+                addInv(995, 'Coins', 336);
+                mXp += 65 * 25;
+                if (mXp >= xpForLevel(99)) magicLevel = 99;
+                alchCasts++;
+                return { success: true };
+            }
+            return { success: true };
+        },
+        bot: {
+            openBank: async () => { open = true; gen++; return { success: true }; },
+            closeBank: async () => { open = false; return { success: true }; },
+            withdrawItem: async (target: any, n: number, opts?: { asNote?: boolean }) => {
+                const id = typeof target === 'number' ? target : target.id;
+                const row = removeBank(id, n);
+                if (!row) return { success: false };
+                addInv(opts?.asNote && id === 1115 ? 1116 : row.id, row.name, n);
+                gen++;
+                return { success: true };
+            },
+            equipItem: async (item: any) => {
+                const idx = inv.indexOf(item);
+                if (idx >= 0) inv.splice(idx, 1);
+                eq.push({ id: item.id, name: item.name, count: 1, slot: 3 });
+                return { success: true };
+            },
+            unequipItem: async (item: any) => {
+                const idx = eq.indexOf(item);
+                if (idx >= 0) eq.splice(idx, 1);
+                addInv(item.id, item.name, 1);
+                return { success: true };
+            },
+            depositItem: async (item: any) => {
+                const idx = inv.indexOf(item);
+                if (idx >= 0) {
+                    const [it] = inv.splice(idx, 1);
+                    const row = bank.find(r => r.id === it.id);
+                    if (row) row.count += it.count;
+                    else bank.push({ id: it.id, name: it.name, count: it.count, slot: bank.length });
+                    gen++;
+                }
+                return { success: true };
+            },
+        },
+    };
+    try {
+        const res = await runOwnRuneCurse(s, {
+            target: 99,
+            cap: 20000,
+            xpRate: 25,
+            deps: {
+                travel: async (_s, to) => { travels.push({ x: to.x, z: to.z }); return { ok: true }; },
+                gatherEssence: async (_s, o) => {
+                    const m = (o.maxTrips ?? 1) * o.bankAt;
+                    const row = bank.find(r => r.id === 1436);
+                    if (row) row.count += m; else bank.push({ id: 1436, name: 'Rune essence', count: m, slot: bank.length });
+                    return { ok: true, totalMined: m, totalBanked: m, held: 0, trips: o.maxTrips ?? 1, died: false, failure: '' };
+                },
+                craftBank: async (_s, _t, o) => {
+                    return { ok: true, level: rcLevel = 65, consumed: o?.essenceTarget ?? 10, crafted: 100, trips: 1, xp: 1000 };
+                },
+                splash: async () => {
+                    magicLevel = 99;
+                    mXp = xpForLevel(99);
+                    return { ok: true, level: 99, gained: 6, xp: 1000, casts: 10, refused: 0, missed: 0, waited: 0, stop: '', quiet: '', hpMin: 99, ticks: 50 };
+                },
+            },
+        });
+        expect(res.ok).toBe(true);
+        expect(alchCasts).toBe(4);
+        expect(alchSawNoted).toBe(true);
+        expect(bank.find(r => r.id === 1115)?.count).toBe(1);
+        expect(eq.some(r => r.id === 1115)).toBe(true);
+        // Air altar should route via Falador East (3013, 3355) before Water altar routes via Draynor (3092, 3243).
+        expect(travels.find(t => (t.x === 3013 && t.z === 3355) || (t.x === 3092 && t.z === 3243))).toEqual({ x: 3013, z: 3355 });
+    } finally {
+        clearInterval(timer);
+    }
+});
