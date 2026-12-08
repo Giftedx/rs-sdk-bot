@@ -15,7 +15,6 @@ import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import {
     attackNpcNonBlocking,
     createCombatSwingTracker,
-    createPvmPrayerFlicker,
     equipBatchFastOrBot,
     weaveCooldownTick,
 } from '../combat/tick-combat';
@@ -1058,6 +1057,20 @@ export async function gatherWizardsGuildVials(
     }
 }
 
+function createScopedPrayerProtect(sdk: Session['sdk'], prayerIndex: number) {
+    let hold: { release(): void } | null = null;
+    return {
+        set(active: boolean): void {
+            if (active) {
+                if (!hold) hold = protectSessionPrayer(sdk, prayerIndex);
+            } else if (hold) {
+                hold.release();
+                hold = null;
+            }
+        },
+    };
+}
+
 async function gatherGroundSpawns(
     s: Session,
     o: {
@@ -1079,15 +1092,7 @@ async function gatherGroundSpawns(
         return r.ok || (!!p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= Math.max(tol, 3));
     };
     const useMeleeProtect = o.itemId === RED_SPIDERS_EGGS_ID && (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43;
-    const prayerFlicker = useMeleeProtect
-        ? createPvmPrayerFlicker(s as any, {
-            protectIndex: PROTECT.melee,
-            style: 'melee',
-            mode: '4t',
-            includeDefence: false,
-            holdExternalGuard: true,
-        })
-        : undefined;
+    const meleeProtect = useMeleeProtect ? createScopedPrayerProtect(s.sdk, PROTECT.melee) : null;
     try {
         const curPos = s.sdk.getState()?.player;
         const farFromBank = !curPos || Math.max(Math.abs(curPos.worldX - o.bankTile.x), Math.abs(curPos.worldZ - o.bankTile.z)) > 16;
@@ -1116,9 +1121,9 @@ async function gatherGroundSpawns(
         let collected = 0;
         let idx = 0;
         while (collected < o.want && s.sdk.getInventory().length < 28 && !localStop()) {
-            if (prayerFlicker) {
+            if (meleeProtect) {
                 const pos = s.sdk.getState()?.player;
-                await prayerFlicker.tick((pos?.worldZ ?? 0) >= 9945);
+                meleeProtect.set((pos?.worldZ ?? 0) >= 9945);
             }
             const ground = (s.sdk.getState()?.groundItems ?? [])
                 .filter(g => g.id === o.itemId)
@@ -1136,7 +1141,6 @@ async function gatherGroundSpawns(
             await moveGround(next.x, next.z, 2);
             await waitTicks(s, 1);
         }
-        if (prayerFlicker) await prayerFlicker.tick(false);
 
         if (o.travel) {
             await moveGround(targetSpot.x, targetSpot.z, 2);
@@ -1150,13 +1154,14 @@ async function gatherGroundSpawns(
         } else {
             await walkToTile(s, o.bankTile, 'return to bank', () => false, 3);
         }
+        meleeProtect?.set(false);
         await openBankAt(s, o.bankTile, 'ground spawn bank end', () => false);
         await depositPackFastOrBot(s, () => false);
         captureOpenBank(s);
         await s.bot.closeBank();
         return collected;
     } finally {
-        if (prayerFlicker) await prayerFlicker.stop().catch(() => undefined);
+        meleeProtect?.set(false);
         o.travel?.close();
     }
 }
@@ -1541,14 +1546,7 @@ async function runFastDruidRoomLoop(
         s.bot.attack = unwrapGuarded(prevBotAttack) as any;
     }
     const swingTracker = createCombatSwingTracker(s as any);
-    const prayerFlicker = createPvmPrayerFlicker(s as any, {
-        protectIndex: opts.protectIndex,
-        style: 'melee',
-        mode: '1t',
-        includeDefence: false,
-        holdExternalGuard: true,
-        tracker: swingTracker,
-    });
+    const meleeProtect = opts.protectIndex !== undefined ? protectSessionPrayer(s.sdk, opts.protectIndex) : null;
     const failedLootUntil = new Map<string, number>();
     const unreachableNpcUntil = new Map<number, number>();
     const selfSlot = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
@@ -1568,7 +1566,6 @@ async function runFastDruidRoomLoop(
     try {
         while (!localStop() && s.sdk.getInventory().length < 27) {
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 99) < 20) break;
-            await prayerFlicker.tick(false);
             const curUi = s.sdk.getState();
             if (curUi?.dialog?.isOpen || curUi?.modalOpen) {
                 await s.bot.dismissBlockingUI?.().catch(() => undefined);
@@ -1649,7 +1646,6 @@ async function runFastDruidRoomLoop(
                 )
                 .sort((a, b) => a.distance - b.distance)[0];
             if (!druid) {
-                await prayerFlicker.tick(false);
                 const p = s.sdk.getState()?.player;
                 if (p && Math.max(Math.abs(p.worldX - opts.spot.x), Math.abs(p.worldZ - opts.spot.z)) > 4) {
                     await s.direct({ type: 'walkTo', x: opts.spot.x, z: opts.spot.z, running: true, reason: 'SDK' });
@@ -1658,7 +1654,6 @@ async function runFastDruidRoomLoop(
                 continue;
             }
 
-            await prayerFlicker.tick(true);
             let msgCursor = latestMsgCursor();
             const startCbtXp = combatTotalXp(s);
             const atk = await attackNpcNonBlocking(s as any, druid, { xp: () => combatTotalXp(s), stop: localStop });
@@ -1708,7 +1703,6 @@ async function runFastDruidRoomLoop(
                     unreachableNpcUntil.set(druid.index, s.tick() + 5);
                     break;
                 }
-                await prayerFlicker.tick(true, attackRef);
                 await weaveCooldownTick(s as any, {
                     target: attackRef,
                     canReAttack: () => !localStop(),
@@ -1721,7 +1715,7 @@ async function runFastDruidRoomLoop(
             }
         }
     } finally {
-        await prayerFlicker.stop().catch(() => undefined);
+        meleeProtect?.release();
         swingTracker.dispose();
         s.bot.attack = prevBotAttack;
     }
@@ -1892,14 +1886,7 @@ async function gatherEdgevilleUnlock34(
         return r.ok || (!!p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= Math.max(tol, 3));
     };
     const swingTracker = createCombatSwingTracker(s as any);
-    const prayerFlicker = createPvmPrayerFlicker(s as any, {
-        protectIndex: PROTECT.melee,
-        style: 'melee',
-        mode: '4t',
-        includeDefence: false,
-        holdExternalGuard: true,
-        tracker: swingTracker,
-    });
+    const meleeProtect = createScopedPrayerProtect(s.sdk, PROTECT.melee);
     const failedLootUntil = new Map<string, number>();
     const unreachableNpcUntil = new Map<number, number>();
     const selfSlot = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
@@ -1945,7 +1932,7 @@ async function gatherEdgevilleUnlock34(
             const prayerPts = s.sdk.getSkill('Prayer')?.level ?? 0;
             if (curHp < 16 && !hasFood && prayerPts <= 0) break;
             const curPos = s.sdk.getState()?.player;
-            await prayerFlicker.tick((curPos?.worldZ ?? 0) >= 9945);
+            meleeProtect.set((curPos?.worldZ ?? 0) >= 9945);
             const curUi = s.sdk.getState();
             if (curUi?.dialog?.isOpen || curUi?.modalOpen) {
                 await s.bot.dismissBlockingUI?.().catch(() => undefined);
@@ -1970,13 +1957,13 @@ async function gatherEdgevilleUnlock34(
                                     s.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' }),
                                 );
                             }
-                            await prayerFlicker.tick(true);
+                            meleeProtect.set(true);
                             await moveGround(EDGEVILLE_EGG_SPAWNS[0]!.x, EDGEVILLE_EGG_SPAWNS[0]!.z, 2);
                             let idx = 0;
                             const eggStart = s.tick();
                             const southSpawns = EDGEVILLE_EGG_SPAWNS.slice(0, 3);
                             while (held(s, RED_SPIDERS_EGGS_ID) < needPots && s.sdk.getInventory().length < 28 && !localStop() && s.tick() - eggStart < 90) {
-                                await prayerFlicker.tick(true);
+                                meleeProtect.set(true);
                                 await eatSpareFoodIfLow();
                                 const g = (s.sdk.getState()?.groundItems ?? [])
                                     .filter(it => it.id === RED_SPIDERS_EGGS_ID && (idx >= 6 || it.z <= 9953))
@@ -2098,7 +2085,7 @@ async function gatherEdgevilleUnlock34(
                 .sort((a, b) => a.distance - b.distance)[0];
             if (!druid) {
                 const curPos = s.sdk.getState()?.player;
-                await prayerFlicker.tick((curPos?.worldZ ?? 0) >= 9945);
+                meleeProtect.set((curPos?.worldZ ?? 0) >= 9945);
                 if (curPos && Math.max(Math.abs(curPos.worldX - spot.x), Math.abs(curPos.worldZ - spot.z)) > 4) {
                     await s.direct({ type: 'walkTo', x: spot.x, z: spot.z, running: true, reason: 'SDK' });
                 }
@@ -2106,7 +2093,7 @@ async function gatherEdgevilleUnlock34(
                 continue;
             }
 
-            await prayerFlicker.tick(true);
+            meleeProtect.set(true);
             let msgCursor = latestMsgCursor();
             const startCbtXp = combatTotalXp(s);
             const atk = await attackNpcNonBlocking(s as any, druid, { xp: () => combatTotalXp(s), stop: localStop });
@@ -2149,7 +2136,7 @@ async function gatherEdgevilleUnlock34(
                     unreachableNpcUntil.set(druid.index, s.tick() + 5);
                     break;
                 }
-                await prayerFlicker.tick(true, attackRef);
+                meleeProtect.set(true);
                 await weaveCooldownTick(s as any, {
                     target: attackRef,
                     canReAttack: () => !localStop(),
@@ -2161,9 +2148,9 @@ async function gatherEdgevilleUnlock34(
                 await waitTicks(s, 1);
             }
         }
-        await prayerFlicker.tick(false);
         await moveGround(spot.x, spot.z, 2);
         await travel.walk(s as any, 'druid', EDGEVILLE_BANK, moveGround, () => false, 3);
+        meleeProtect.set(false);
         const wornWep = s.sdk.getEquipment().find(e => e.slot === 3);
         if (wornWep && hasDirectChannel(s) && s.sdk.getInventory().length < 28) {
             await s.direct({ type: 'useEquipmentItem', slot: wornWep.slot, optionIndex: 1, reason: 'SDK' });
@@ -2174,7 +2161,7 @@ async function gatherEdgevilleUnlock34(
         captureOpenBank(s);
         await s.bot.closeBank();
     } finally {
-        await prayerFlicker.stop().catch(() => undefined);
+        meleeProtect.set(false);
         swingTracker.dispose();
         travel.close();
     }

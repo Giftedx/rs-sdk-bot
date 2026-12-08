@@ -288,7 +288,12 @@ try {
         await setPfm(true);
         await kill('zombie', NPC.zombie, ITEM.blue);
         await keyDoor('blue door', ITEM.blue, 2931, 9643, { x: 2931, z: 9643 }, () => (q.pos()?.worldX ?? 99999) <= 2930);
-        await kill('melzar', NPC.melzar, ITEM.magenta);
+        const melzarPfm = q.protectPrayer(PFM);
+        try {
+            await kill('melzar', NPC.melzar, ITEM.magenta);
+        } finally {
+            melzarPfm.release();
+        }
         await keyDoor('magenta door', ITEM.magenta, 2929, 9652, { x: 2929, z: 9651 }, () => (q.pos()?.worldZ ?? 0) >= 9652);
         await kill('demon', NPC.demon, ITEM.green);
         await keyDoor('green door', ITEM.green, 2936, 9655, { x: 2936, z: 9655 }, () => (q.pos()?.worldZ ?? 0) >= 9656);
