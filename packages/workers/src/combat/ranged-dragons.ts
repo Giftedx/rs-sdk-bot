@@ -27,7 +27,12 @@ export const AMULET_OF_ACCURACY_ID = 1478;
 export const COIF_ID = 1169;
 export const LEATHER_VAMBRACES_ID = 1063;
 export const COINS_ID = 995;
-export const BLUE_DRAGON_MULTI_SAFE = { x: 2903, z: 9808 } as const;
+export const BLUE_DRAGON_MULTI_SAFE = { x: 2904, z: 9808 } as const;
+// Non-walk-blocking cave stalactites (loc 543, blockwalk=false, blockrange=true) omitted from sdk collision-data.json.
+const TAVERLEY_PROJ_BLOCKER_TILES = [
+    [2890, 9799], [2892, 9796], [2892, 9801], [2896, 9796], [2896, 9804],
+    [2898, 9802], [2905, 9813], [2907, 9794], [2907, 9805], [2907, 9811],
+].map(([x, z], i) => ({ index: -1000 - i, id: 543, hp: 1, x, z, tileX: x, tileZ: z }));
 
 const SEERS_BANK = { x: 2725, z: 3493, level: 0 } as const;
 const HICKTON_SHOP = { x: 2822, z: 3442, level: 0 } as const;
@@ -374,25 +379,46 @@ export async function campBlueDragonKills(
     };
     let foods = await eatSharkIfLow(s, 45);
     await equipBowAndArrows();
+    const pos0 = s.sdk.getState()?.player;
+    if (pos0 && (pos0.worldX !== campProfile.safe.x || pos0.worldZ !== campProfile.safe.z)) {
+        await s.sdk.sendWalk(campProfile.safe.x, campProfile.safe.z);
+        await waitUntil(
+            s,
+            () => (s.sdk.getState()?.player?.worldX === campProfile.safe.x && s.sdk.getState()?.player?.worldZ === campProfile.safe.z) || o.stop(),
+            { timeoutTicks: 10 },
+        );
+    }
     const own = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
-    const baseShootable = campShootable(campProfile, s.sdk.getEquipment().find(i => i.slot === 3)?.id);
-    // Reserve 1 tile below bow max range (6 instead of 7) and skip shots blocked by other NPCs.
-    const shootable = (n: Parameters<typeof baseShootable>[0]) => {
-        if (!baseShootable(n)) return false;
-        const swX = n.tileX ?? n.x;
-        const swZ = n.tileZ ?? n.z;
+    const baseShootable = campShootable(campProfile, s.sdk.getEquipment().find(i => i.slot === 3)?.id, 0x100);
+    // Reserve 1 tile below bow max range (6 instead of 7), check cave locs + stalactites + other NPCs,
+    // and ensure a 1-tile dragon step toward the safespot cannot pull the player behind a cave rock.
+    const shootableTile = (tx: number, tz: number, n: Parameters<typeof baseShootable>[0], npcs: Parameters<typeof campNpcBlocksLos>[3]) => {
+        const probe = { ...n, x: tx, z: tz, tileX: tx, tileZ: tz };
+        if (!baseShootable(probe)) return false;
         const dist = Math.max(
-            Math.max(swX - campProfile.safe.x, campProfile.safe.x - (swX + 3), 0),
-            Math.max(swZ - campProfile.safe.z, campProfile.safe.z - (swZ + 3), 0),
+            Math.max(tx - campProfile.safe.x, campProfile.safe.x - (tx + 3), 0),
+            Math.max(tz - campProfile.safe.z, campProfile.safe.z - (tz + 3), 0),
         );
         if (dist > 6) return false;
         return !campNpcBlocksLos(
             campProfile.safe,
-            n,
+            probe,
             4,
-            s.sdk.getState()?.nearbyNpcs ?? [],
+            npcs,
             id => (id === BLUE_DRAGON.npc ? 4 : id === 52 ? 2 : 1),
         );
+    };
+    const shootable = (n: Parameters<typeof baseShootable>[0]) => {
+        const swX = n.tileX ?? n.x;
+        const swZ = n.tileZ ?? n.z;
+        const npcs = [...(s.sdk.getState()?.nearbyNpcs ?? []), ...TAVERLEY_PROJ_BLOCKER_TILES];
+        if (!shootableTile(swX, swZ, n, npcs)) return false;
+        const sx = swX + 1 < campProfile.safe.x ? 1 : swX + 1 > campProfile.safe.x ? -1 : 0;
+        const sz = swZ + 1 < campProfile.safe.z ? 1 : swZ + 1 > campProfile.safe.z ? -1 : 0;
+        if (sx !== 0 && !shootableTile(swX + sx, swZ, n, npcs)) return false;
+        if (sz !== 0 && !shootableTile(swX, swZ + sz, n, npcs)) return false;
+        if (sx !== 0 && sz !== 0 && !shootableTile(swX + sx, swZ + sz, n, npcs)) return false;
+        return true;
     };
     let kills = 0;
     let misses = 0;
@@ -423,6 +449,7 @@ export async function campBlueDragonKills(
                 recoverAmmo: true,
                 keepRetaliateOff: true,
                 shootable,
+                injuryFloor: 40,
                 ...(skipLootIds ? { skipLootIds } : {}),
             });
             const after = snapshotCarried(s);
