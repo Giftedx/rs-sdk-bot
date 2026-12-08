@@ -69,7 +69,7 @@ try {
 
     // 2. Poison the fish food, pour it into the fountain, search it for the pressure gauge (quest_haunted.rs2:48-93).
     await q.useOnItem(ITEM.poison, ITEM.fishFood);
-    await q.walk('to fountain', [{ x: 3088, z: 3336, tol: 2 }]);
+    if (!q.locAt(L.fountain.x, L.fountain.z)) await q.walk('to fountain', [{ x: 3088, z: 3336, tol: 2 }]);
     if (!q.has(ITEM.poisoned)) await q.step('poison food', () => q.useOnItem(ITEM.poison, ITEM.fishFood), () => q.has(ITEM.poisoned), 3, 4);
     const poured = () => q.msgCount(/then die and float/i) > 0;
     await q.step('pour', () => q.useOnLoc(ITEM.poisoned, L.fountain), poured, 10, 4);
@@ -126,9 +126,9 @@ try {
 
     // 7. The lever out of the secret room, the stairs to level 2, Oddenstein twice (story sets 2; the parts, 3).
     await q.step('lever out', () => q.opLoc(L.leverOut, 1), () => x() >= 3098, 10, 4);
-    await q.walk('to stairs', [{ x: 3108, z: 3362, tol: 1 }]);
+    if (!q.locAt(L.stairs0.x, L.stairs0.z)) await q.walk('to stairs', [{ x: 3108, z: 3362, tol: 1 }]);
     await climb('stairs 0', L.stairs0, lvlIs(1));
-    await q.walk('to spiral stairs', [{ x: 3104, z: 3361, tol: 1 }]);
+    if (!q.locAt(L.stairs1.x, L.stairs1.z)) await q.walk('to spiral stairs', [{ x: 3104, z: 3361, tol: 1 }]);
     await climb('stairs 1', L.stairs1, lvlIs(2));
     // The lab door (loc_1530 at 3108,3364, level 2): shut, the talk click cannot route (3 of 3 failed so).
     await q.openDoor('lab door', 3108, 3364);

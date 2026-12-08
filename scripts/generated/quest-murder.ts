@@ -106,9 +106,13 @@ try {
     const m = murderer!;
     console.log(`MILESTONE murderer ${m.name} ${q.T()}`);
 
-    // 5. Camelot Teleport directly from level 1 when runes permit (no ladder descent), poison salesman, walk back.
-    if (!q.canCast('magic:camelot_teleport')) await toLevel(0);
-    await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
+    // 5. Camelot Teleport directly from level 1 when runes permit (no ladder descent), else walk straight south to poison salesman.
+    if (q.canCast('magic:camelot_teleport')) {
+        await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
+    } else {
+        await toLevel(0);
+        await q.walk('to salesman', [{ x: 2741, z: 3550, tol: 3 }, { x: 2740, z: 3520, tol: 3 }, { x: SALESMAN.x, z: SALESMAN.z, tol: 3 }]);
+    }
     await q.talk('salesman', /^poison salesman$/i, [/who did you sell poison/i], () => q.sawText(/they bought the last of my supplies/i), SALESMAN, 60);
     q.milestone('salesman');
     await q.walk('back to mansion', [{ x: 2740, z: 3520, tol: 3 }, { x: 2741, z: 3550, tol: 2 }, { x: m.home.l === 0 ? m.home.x : 2739, z: m.home.l === 0 ? m.home.z : 3577, tol: 3 }]);

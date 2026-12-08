@@ -49,7 +49,7 @@ try {
         for (let t = 0; t < 150; t++) {
             const g: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /^jail guard$/i.test(n.name) && n.inCombat && n.distance <= 3 && n.reachable !== false);
             if (!g) return;
-            if (t % 3 === 0) await q.attackNpc(g);
+            if (q.pos()?.targetIndex !== g.index || t % 3 === 0) await q.attackNpc(g);
             await q.waitTicks(1);
         }
     };
@@ -129,7 +129,7 @@ try {
                 await protectMelee(true);
                 for (let t = 0; t < 150 && guardInside(); t++) {
                     const g: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /^jail guard$/i.test(n.name ?? '') && inJail(n.x, n.z));
-                    if (g && t % 3 === 0) await q.attackNpc(g);
+                    if (g && (q.pos()?.targetIndex !== g.index || t % 3 === 0)) await q.attackNpc(g);
                     await q.waitTicks(1);
                 }
                 continue;
@@ -160,7 +160,7 @@ try {
     // (3243,3206) after the Lumbridge teleport before each jail visit (27 points ran dry at hosted run 47444408352, seed 7).
     const fillPrayer = async (): Promise<void> => {
         const pts = () => q.st()?.prayers?.prayerPoints ?? 0, max = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
-        if (!hunted() || max < 43 || pts() >= max) return;
+        if (!hunted() || max < 43 || (q.prayerGuardOn() ? pts() >= 5 : pts() >= max)) return;
         await q.walk('to lumbridge altar', [{ x: 3243, z: 3208, tol: 2 }]);
         const altar = q.findLoc((l: any) => /altar/i.test(l.name ?? '') && (l.optionsWithIndex ?? []).some((o: any) => /^pray/i.test(o.text)));
         if (!altar) { console.log('WARN no altar in view at Lumbridge'); return; }
@@ -178,7 +178,7 @@ try {
     q.milestone(20);
 
     // 3. Draynor: Keli shows the key and the soft clay takes its print (lady_keli.rs2:209-311).
-    await lumbridge('lumbridge teleport 1');
+    await lumbridge('lumbridge teleport 1', { x: 3128, z: 3247 });
     await fillPrayer();
     await q.walk('to jail', [{ x: 3128, z: 3247, tol: 1 }]);
     await protectMelee(true);
@@ -202,7 +202,7 @@ try {
     q.milestone('paste');
 
     // 6. Al Kharid: Osman takes the print and the bar; the key is made (osman.rs2:107-126).
-    await lumbridge('lumbridge teleport 2');
+    await lumbridge('lumbridge teleport 2', { x: GATE.x - 1, z: GATE.z });
     await tollGate(false);
     await q.walk('to osman 2', [{ x: OSMAN.x + 1, z: OSMAN.z - 1, tol: 2 }]);
     await q.talk('osman 2', /^osman$/i, [/try to find the other items/i], () => !q.has(ITEM.print), OSMAN, 60);
