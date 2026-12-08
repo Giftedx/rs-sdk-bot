@@ -3736,7 +3736,7 @@ test('runShiloFlyFishing runs 3t knife-reset and banks trout/salmon via Shilo ba
     }
 });
 
-test('runShiloFlyFishing buys missing feathers at Fernahei while preserving Shilo cart reserve', async () => {
+async function runShiloFernaheiCase(opts: { invCoins: number; bankCoins?: number; count?: number; untilLevel?: number }) {
     const listeners = new Set<() => void>();
     const directCalls: any[] = [];
     const opNpcCalls: Array<{ npcIndex: number; opIndex: number }> = [];
@@ -3744,11 +3744,13 @@ test('runShiloFlyFishing buys missing feathers at Fernahei while preserving Shil
     let bankOpen = false;
     let shopOpen = false;
     let bankGen = 0;
-    const bankItems: Array<{ id: number; name: string; count: number }> = [];
+    const bankItems: Array<{ id: number; name: string; count: number }> = opts.bankCoins
+        ? [{ id: 995, name: 'Coins', count: opts.bankCoins }]
+        : [];
     const shopItems = [{ slot: 4, id: 314, name: 'Feather', count: 800, buyPrice: 12 }];
     const inv: Array<{ slot: number; id: number; name: string; count: number }> = [
         { slot: 0, id: 309, name: 'Fly fishing rod', count: 1 },
-        { slot: 1, id: 995, name: 'Coins', count: 380 },
+        ...(opts.invCoins > 0 ? [{ slot: 1, id: 995, name: 'Coins', count: opts.invCoins }] : []),
         { slot: 2, id: 946, name: 'Knife', count: 1 },
         { slot: 3, id: 1511, name: 'Logs', count: 1 },
     ];
@@ -3883,6 +3885,19 @@ test('runShiloFlyFishing buys missing feathers at Fernahei while preserving Shil
                             }
                         }
                         bankGen++;
+                    } else if (sub.type === 'bankWithdraw') {
+                        const row = bankItems.find(b => b.id === sub.itemId);
+                        const qty = Math.min(sub.amount ?? 1, row?.count ?? 0);
+                        if (row && qty > 0) {
+                            row.count -= qty;
+                            const existing = inv.find(i => i.id === sub.itemId);
+                            if (existing) existing.count += qty;
+                            else {
+                                const slot = nextSlot();
+                                if (slot >= 0) inv.push({ slot, id: row.id, name: row.name, count: qty });
+                            }
+                            bankGen++;
+                        }
                     } else if (sub.type === 'closeModal' || sub.type === 'closeInterface') {
                         bankOpen = false;
                     }
@@ -3949,8 +3964,23 @@ test('runShiloFlyFishing buys missing feathers at Fernahei while preserving Shil
             closeShop: async () => { shopOpen = false; return { success: true }; },
             closeInterface: async () => { bankOpen = false; shopOpen = false; return { success: true }; },
             depositItem: async () => ({ success: false }),
+            withdrawItem: async (row: any, amount: number) => {
+                const b = bankItems.find(x => x.id === row.id);
+                const qty = Math.min(amount, b?.count ?? 0);
+                if (!b || qty <= 0) return { success: false };
+                b.count -= qty;
+                const existing = inv.find(i => i.id === b.id);
+                if (existing) existing.count += qty;
+                else {
+                    const slot = nextSlot();
+                    if (slot >= 0) inv.push({ slot, id: b.id, name: b.name, count: qty });
+                }
+                bankGen++;
+                return { success: true };
+            },
         },
     };
+    const count = opts.count ?? 10;
     const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
     try {
         const res = await runShiloFlyFishing(
@@ -3960,9 +3990,9 @@ test('runShiloFlyFishing buys missing feathers at Fernahei while preserving Shil
                 skill: 'fishing',
                 method: 'staged',
                 handling: 'bank',
-                args: ['fly', '10', '200'],
-                env: { FISH_BANK: 'shilo', FISH_KNIFE: '1' },
-                target: { count: 10, capTicks: 200 },
+                args: ['fly', String(count), '200', ...(opts.untilLevel ? [`until=${opts.untilLevel}`] : [])],
+                env: { FISH_BANK: 'shilo', FISH_KNIFE: '1', ...(opts.untilLevel ? { FISHING_TARGET: String(opts.untilLevel) } : {}) },
+                target: { count, capTicks: 200 },
                 deps: {
                     walkTargetPersist: async (_sess: any, to: { x: number; z: number }) => {
                         player.worldX = to.x;
@@ -3974,15 +4004,33 @@ test('runShiloFlyFishing buys missing feathers at Fernahei while preserving Shil
             },
             () => false,
         );
-        expect(res.ok, res.detail).toBe(true);
-        expect(opNpcCalls.some(c => c.npcIndex === fernahei.index)).toBe(true);
-        expect(directCalls.some(c => c.type === 'shopBuy' && c.slot === 4)).toBe(true);
-        expect(bankItems.find(b => b.id === 335)?.count).toBe(10);
-        // 380 - 10 * 12 = 260 >= 250 gp Shilo cart reserve.
         const coinsRemaining = (inv.find(i => i.id === 995)?.count ?? 0) + (bankItems.find(b => b.id === 995)?.count ?? 0);
-        expect(coinsRemaining).toBe(260);
+        const feathersBought = (inv.find(i => i.id === 314)?.count ?? 0) + (bankItems.find(b => b.id === 335)?.count ?? 0);
+        return { res, directCalls, opNpcCalls, bankItems, coinsRemaining, feathersBought };
     } finally {
         clearInterval(timer);
     }
+}
+
+test('runShiloFlyFishing buys missing feathers at Fernahei while preserving Shilo cart reserve', async () => {
+    const { res, directCalls, opNpcCalls, bankItems, coinsRemaining } = await runShiloFernaheiCase({ invCoins: 380 });
+    expect(res.ok, res.detail).toBe(true);
+    expect(opNpcCalls.some(c => c.npcIndex === 13)).toBe(true);
+    expect(directCalls.some(c => c.type === 'shopBuy' && c.slot === 4)).toBe(true);
+    expect(bankItems.find(b => b.id === 335)?.count).toBe(10);
+    // 380 - 10 * 12 = 260 >= 250 gp Shilo cart reserve.
+    expect(coinsRemaining).toBe(260);
+});
+
+test('runShiloFlyFishing caps Fernahei feather spend to preserve >= 21,000 gp downstream route reserve', async () => {
+    const { res, directCalls, coinsRemaining, feathersBought } = await runShiloFernaheiCase({
+        invCoins: 0,
+        bankCoins: 21_120,
+        count: 10,
+    });
+    expect(res.ok, res.detail).toBe(true);
+    expect(directCalls.some(c => c.type === 'shopBuy' && c.slot === 4)).toBe(true);
+    expect(feathersBought).toBe(10);
+    expect(coinsRemaining).toBe(21_000);
 });
 

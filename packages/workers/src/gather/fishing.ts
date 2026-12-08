@@ -4587,9 +4587,10 @@ export async function runShiloFlyFishing(
             }
         };
 
-        const buyFromFernahei = async (buyTool: boolean, targetFeathers: number) => {
+        const buyFromFernahei = async (buyTool: boolean, targetFeathers: number, maxSpendCoins?: number) => {
             if (!buyTool && targetFeathers <= held(profile.bait)) return;
             await openFernaheiShop();
+            const startCoins = held(COINS_ID);
             try {
                 if (buyTool && held(profile.tool) < 1) {
                     const toolRe = method === 'fly' ? /^fly fishing rod$/i : /^fishing rod$/i;
@@ -4600,9 +4601,12 @@ export async function runShiloFlyFishing(
                     const row = (s.sdk.getState()?.shop?.shopItems ?? []).find((i: any) => (i.id === profile.bait || /^feather$/i.test(i.name ?? '')) && i.count > 0);
                     const coins = held(COINS_ID);
                     // Feather shop value scales with shop_delta=20 up to a 5x surcharge (12 gp max at shop.rs2:185);
-                    // keep 250 gp unspent so the Shilo cart fare (max 200 gp) remains available if fallback is needed.
+                    // keep 250 gp unspent so the Shilo cart fare (max 200 gp) remains available, and preserve
+                    // the 21,000 gp downstream coin reserve when entering Shilo above that threshold.
                     const price = Math.max(1, row?.buyPrice ?? 12);
-                    const spendable = Math.max(0, coins - 250);
+                    const cartSpendable = Math.max(0, coins - 250);
+                    const budgetSpendable = maxSpendCoins === undefined ? cartSpendable : Math.max(0, maxSpendCoins - Math.max(0, startCoins - coins));
+                    const spendable = Math.min(cartSpendable, budgetSpendable);
                     const maxUnitPrice = Math.max(price, 12);
                     if (!row || spendable < price || (freeSpace() <= 0 && held(profile.bait) === 0)) break;
                     let want = Math.min(targetFeathers - held(profile.bait), row.count, Math.floor(spendable / maxUnitPrice) || (spendable >= price ? 1 : 0));
@@ -4632,8 +4636,12 @@ export async function runShiloFlyFishing(
 
         if (needMoreFeathers || needTool || needKnife || needLog) {
             const missingFeathers = needMoreFeathers ? Math.max(0, neededFeathers - held(profile.bait)) : 0;
+            const totalCoins = held(COINS_ID) + bankCount(COINS_ID);
+            const routeCoinReserve = totalCoins > 21_000 ? 21_000 : 250;
+            const maxFernaheiSpend = Math.max(0, totalCoins - routeCoinReserve);
             const fernaheiCoinNeed = (needTool ? 50 : 0) + Math.min(800, missingFeathers) * 12 + (missingFeathers > 0 ? 250 : 0);
-            const wantCoins = Math.max(needKnife || needLog ? 300 : 0, fernaheiCoinNeed);
+            const cappedFernaheiNeed = Math.min(fernaheiCoinNeed, maxFernaheiSpend + (missingFeathers > 0 ? 250 : 0));
+            const wantCoins = Math.max(needKnife || needLog ? 300 : 0, cappedFernaheiNeed);
             const extraReqs: { id: number; amount: number }[] = [];
             if (held(COINS_ID) < wantCoins && bankCount(COINS_ID) > 0) {
                 extraReqs.push({ id: COINS_ID, amount: Math.min(wantCoins - held(COINS_ID), bankCount(COINS_ID)) });
@@ -4646,9 +4654,12 @@ export async function runShiloFlyFishing(
             await closeBank();
 
             // Buy tool + up to 800 feathers at Fernahei right inside Shilo before falling back to Lumbridge chickens.
-            const canBuyFeathersAtFernahei = needMoreFeathers && held(COINS_ID) >= (needTool ? 50 : 0) + 260;
+            const canBuyFeathersAtFernahei =
+                needMoreFeathers &&
+                held(COINS_ID) >= (needTool ? 50 : 0) + 260 &&
+                maxFernaheiSpend >= (needTool ? 50 : 0) + 12;
             if ((inShilo() || (!needKnife && !needLog)) && (needTool || canBuyFeathersAtFernahei)) {
-                await buyFromFernahei(needTool, canBuyFeathersAtFernahei ? neededFeathers : 0);
+                await buyFromFernahei(needTool, canBuyFeathersAtFernahei ? neededFeathers : 0, maxFernaheiSpend);
                 needTool = held(profile.tool) < 1;
                 needMoreFeathers = autoFeathers && held(profile.bait) < neededFeathers;
             }
