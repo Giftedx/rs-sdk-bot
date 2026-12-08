@@ -141,8 +141,8 @@ try {
         await q.step('yard fence out', () => q.opLoc(q.locAt(FENCE.x, FENCE.z) ?? FENCE, 1), () => q.lvl() === 0 && (q.pos()?.worldZ ?? FENCE.z) < FENCE.z, 8, 4);
         console.log(`QUEST_FLUFFS_YARD_EXIT ${JSON.stringify({ fence: FENCE, from: from && { x: from.worldX, z: from.worldZ, level: from.level }, at: { x: q.pos()?.worldX, z: q.pos()?.worldZ, level: q.lvl() } })}`);
     }
-    await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
-    await q.walk('to gertrude', [{ x: 3150, z: 3413, tol: 1 }]);
+    await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424, { walkTo: { x: 3150, z: 3413 } });
+    if (!q.near(3150, 3413, 2)) await q.walk('to gertrude', [{ x: 3150, z: 3413, tol: 1 }]);
     await q.openDoor('gertrude door in', 3150, 3412);
     await q.talk('gertrude 2', gert, [], () => questDone, GERTRUDE, 60, true);
     await q.converse([], () => !q.dialogOpen(), 10);
