@@ -112,11 +112,17 @@ try {
     offWitch = q.s.onTick(() => { const w = witch(); if (w) { wLast = w.x; wSeen = q.T(); } });
     const sneak = async (label: string, path: Tile[]): Promise<void> => {
         let at = 0;
+        let sentIdx = -1;
+        let stuck = 0;
         for (let k = 0; k < 400 && at < path.length - 1; k++) {
             await q.guard(label);
-            // The npc list covers about 15 tiles: out of sight, the witch is somewhere her walk since the last sighting
-            // allows (anywhere on the patrol before the first sighting).
-            const w = witch();
+            const cur = q.pos();
+            if (cur) {
+                const idx = path.findIndex(([px, pz], j) => j >= at && px === cur.worldX && pz === cur.worldZ);
+                if (idx >= 0) at = idx;
+                else if (sentIdx >= 0 && Math.max(Math.abs(cur.worldX - path[sentIdx]![0]), Math.abs(cur.worldZ - path[sentIdx]![1])) === 0) at = sentIdx;
+            }
+            if (at >= path.length - 1) break;
             const drift = wLast === undefined ? 99 : q.T() - wSeen;
             const lo = wLast === undefined ? WITCH_X0 : wLast - drift, hi = wLast === undefined ? WITCH_X1 : wLast + drift;
             let go = -1;
@@ -127,11 +133,21 @@ try {
                 if (!ok) break;
                 if (hidden(t) || j === path.length - 1) go = j;
             }
-            if (go < 0) { waited++; await q.waitTicks(1); continue; }
-            const [gx, gz] = path[go]!;
-            if (process.env.Q_TRACE === '1') console.log(`TRACE hop ${label} -> ${gx},${gz} witch ${w?.x ?? '?'} (${lo}-${hi})`);
-            await q.dash(`${label} ${gx},${gz}`, gx, gz, 0, 20);
-            at = go;
+            if (go > sentIdx) {
+                sentIdx = go;
+                stuck = 0;
+                const [gx, gz] = path[sentIdx]!;
+                await q.s.direct({ type: 'walkTo', x: gx, z: gz, running: true, reason: 'SDK' });
+            } else if (sentIdx > at) {
+                if (!cur?.moving && ++stuck >= 2) {
+                    stuck = 0;
+                    const [gx, gz] = path[sentIdx]!;
+                    await q.s.direct({ type: 'walkTo', x: gx, z: gz, running: true, reason: 'SDK' });
+                }
+            } else {
+                waited++;
+            }
+            await q.waitTicks(1);
         }
         if (at < path.length - 1) await q.fail(`sneak ${label}`);
     };
@@ -294,6 +310,7 @@ try {
         await q.step('back door in', () => q.opLoc(BACK, 1), () => z() >= 3466, 8, 4);
         inGarden = false;
         await q.openDoor('porch door 2', 2902, 3468);
+        await q.walk('to front door out', [{ x: 2901, z: 3473, tol: 0 }]);
         await q.step('front door out', () => q.opLoc(FRONT, 1), () => x() <= 2900, 8, 4);
     }
     await q.talk('boy 2', boy, [], () => questDone, BOY, 40, true);
