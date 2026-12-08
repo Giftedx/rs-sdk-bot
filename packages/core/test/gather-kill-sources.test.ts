@@ -23,7 +23,7 @@ test('a kill gather walks past a whole cluster with no route to the next place',
 });
 
 test('clean ranarr weed plans a Taverley Chaos Druid kill (207) and identify (257) at Herblore 25+', async () => {
- const { gatherPlan, MINE_SOURCES, killSpawns, openTiles } = await import('../src/gather');
+ const { MINE_SOURCES, gatherPlan, killSpawns, openTiles } = await import('../src/gather');
  const plan = gatherPlan([{ id: 257, count: 1 }], { x: 2890, z: 3450, level: 0 }, () => [], () => Infinity, killSpawns, 99, 1, () => [], 1, 99, (s) => (s === 'Herblore' ? 40 : 99));
  expect(plan.still).toEqual([]);
  expect(plan.gathers).toEqual([
