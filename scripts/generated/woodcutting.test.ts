@@ -62,3 +62,10 @@ test('choose takes a normal tree first while the knife is held with no normal lo
     // WC_TREE keeps a normal tree in the choice while logs are few.
     expect(choose).toContain("!(fewLogs && t.kind === 'tree')");
 });
+
+test('Step 0 withdraws missing 200 coins from bank when below steel axe to skip Lumbridge thieving', () => {
+    const step0 = source.slice(source.indexOf('// ---- Step 0:'), source.indexOf('// ---- Step 1:'));
+    expect(step0).toContain("queuedAxeTier < tier('steel')");
+    expect(step0).toContain('amount: 200 - coins()');
+    expect(step0).toContain('s.bot.withdrawItem(r.item, r.amount');
+});
