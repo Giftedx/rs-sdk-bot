@@ -292,6 +292,7 @@ export function smeltOwnedSession(raw: Session, stop: () => boolean = () => fals
     const self = client?.selfSlot;
     let ended = false;
     let cleaning = false;
+    let released = false;
     void raw.ended.then(() => { ended = true; });
     const own = () => {
         const now = sdk.getState()?.player;
@@ -316,6 +317,7 @@ export function smeltOwnedSession(raw: Session, stop: () => boolean = () => fals
     };
     const stopped = () => !own() || productionStopRequested(raw.name, stop) || productionStopRequested('smelt-bars', () => false);
     const guard = () => {
+        if (released) return;
         if (!own() || (!cleaning && stopped())) throw Error('smelt original session/input owner/life/stop unavailable');
         inputGuard();
     };
@@ -363,6 +365,9 @@ export function smeltOwnedSession(raw: Session, stop: () => boolean = () => fals
             if (!own()) return false;
             cleaning = true;
             return true;
+        },
+        release: () => {
+            released = true;
         },
     };
 }
@@ -710,9 +715,17 @@ export async function runSmeltBatch(
         }
         if (!io && !shilo && await tryDirectBankOpen(s, targetBank, {
             boundsRadius: 2,
-            rangeRadius: 14,
+            rangeRadius: 24,
             stop: () => ended || died || (!cleanup && over()),
             timeoutTicks: 20,
+        })) {
+            return;
+        }
+        if (!io && shilo && await tryDirectBankOpen(s, targetBank, {
+            boundsRadius: 3,
+            rangeRadius: 6,
+            stop: () => ended || died || (!cleanup && over()),
+            timeoutTicks: 10,
         })) {
             return;
         }
@@ -760,14 +773,17 @@ export async function runSmeltBatch(
     const shiloDoor = () => state()?.nearbyLocs.find(l => l.id === 2266 && l.x === 2856 && l.z === 2963 && l.level === 0 && l.optionsWithIndex.some(o => o.opIndex === 1 && /^open$/i.test(o.text)));
     const leaveShilo = async (cleanup: boolean) => {
         if (!shiloInside) return;
-        if (!await walk(2856, 2964, cleanup)) throw Error('Shilo inside door approach incomplete');
+        const fastAdjacentExit = !io && hasDirectChannel(s) && !!shiloDoor() && near(2856, 2965, 1);
+        if (!fastAdjacentExit && !await walk(2856, 2964, cleanup)) throw Error('Shilo inside door approach incomplete');
         const until = Math.min(bonusDeadline, s.tick() + 8);
         while (!shiloDoor() && s.tick() < until) {
             accessGuard();
             await waitTicks(s, 1);
         }
         accessGuard();
-        if (!shiloDoor() || !near(2856, 2964, 0)) throw Error('Shilo restored inside door unobserved');
+        if (!shiloDoor() || (!near(2856, 2964, 0) && !(fastAdjacentExit && near(2856, 2965, 1)))) {
+            throw Error('Shilo restored inside door unobserved');
+        }
         const before = accessState();
         uncertainBonus = true;
         try {
@@ -987,18 +1003,20 @@ export async function runSmeltBatch(
         if (!io && !route && !shilo && hasDirectChannel(s)) {
             if (!state()?.bank.isOpen || closingBankTick === s.tick()) {
                 if (closingBankTick === s.tick()) await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 });
-                if (!await tryDirectBankOpen(s, bankSite, { boundsRadius: 2, rangeRadius: 14, stop: () => ended || died || (!cleanup && over()), timeoutTicks: 20 })) {
+                if (!await tryDirectBankOpen(s, bankSite, { boundsRadius: 2, rangeRadius: 24, stop: () => ended || died || (!cleanup && over()), timeoutTicks: 20 })) {
                     if (!await walk(bankSite.x, bankSite.z, cleanup, () => !!pickDirectSmithBankLoc(state()?.nearbyLocs, bankSite, state()?.player))) {
                         throw Error('smelt bank route incomplete');
                     }
-                    if (!await tryDirectBankOpen(s, bankSite, { boundsRadius: 2, rangeRadius: 14, stop: () => ended || died || (!cleanup && over()), timeoutTicks: 20 })) {
+                    if (!await tryDirectBankOpen(s, bankSite, { boundsRadius: 2, rangeRadius: 24, stop: () => ended || died || (!cleanup && over()), timeoutTicks: 20 })) {
                         if (!near(bankSite.x, bankSite.z, 2) && !await walk(bankSite.x, bankSite.z, cleanup)) throw Error('smelt bank route incomplete');
                         await observeBank(cleanup);
                     }
                 }
             }
         } else {
-            if (!await walk(bankSite.x, bankSite.z, cleanup)) throw Error('smelt bank route incomplete');
+            if (!await walk(bankSite.x, bankSite.z, cleanup, !io && shilo && hasDirectChannel(s) ? () => near(bankSite.x, bankSite.z, 2) : undefined)) {
+                throw Error('smelt bank route incomplete');
+            }
             if (!state()?.bank.isOpen || closingBankTick === s.tick()) await observeBank(cleanup);
         }
         if (!await waitUntil(s, () => !!state()?.bank.isOpen && !!s.bankObservation?.(), { timeoutTicks: 10 })) throw Error('smelt bank observation unready');
@@ -1015,7 +1033,8 @@ export async function runSmeltBatch(
         const bonusReadyForTurnaround = !bonus
             || (bonus.kind === 'goldsmith' && wear().some(i => i.slot === 9 && i.id === 776))
             || (bonus.kind === 'forging' && ringsUsed > 0 && wear().some(i => i.slot === 12 && i.id === 2568));
-        if (refill && hasDirectChannel(s) && !shilo && !toDeposit.has(995) && toolsReadyForTurnaround && bonusReadyForTurnaround) {
+        const shiloCoinsReady = !shilo || (!io && held(995) >= 20 + (kit.get(995) ?? 0));
+        if (refill && hasDirectChannel(s) && shiloCoinsReady && !toDeposit.has(995) && toolsReadyForTurnaround && bonusReadyForTurnaround) {
             const freedSlots = inv().filter(i => toDeposit.has(i.id)).length;
             const freeAfterDeposit = Math.max(0, 28 - inv().length + freedSlots);
             const batchFast = planSmeltLoad(r, bankRows(), freeAfterDeposit, loadUnits(), reserved).planned;
@@ -1112,7 +1131,8 @@ export async function runSmeltBatch(
             if ((totals().get(995) ?? 0) < remainingFees + Math.max(route!.coinReserve!, kit.get(995) ?? 0)) {
                 throw Error('Shilo owned fare budget/reserve unavailable');
             }
-            const amount = Math.max(0, 20 + (kit.get(995) ?? 0) - held(995));
+            const wantCoins = !io && hasDirectChannel(s) ? remainingFees : 20;
+            const amount = Math.max(0, wantCoins + (kit.get(995) ?? 0) - held(995));
             if (amount) {
                 const row = state()?.bank.items.find(i => i.id === 995);
                 const before = held(995);
@@ -1164,7 +1184,7 @@ export async function runSmeltBatch(
                 }
             }
         }
-        if (hasDirectChannel(s) && !(superheatMode && canSuperheat()) && !shilo) {
+        if (hasDirectChannel(s) && !(superheatMode && canSuperheat()) && (!shilo || !io)) {
             closingBankTick = s.tick();
             await s.direct({ type: 'closeModal', reason: 'SDK' });
         } else if (!(await s.bot.closeBank()).success || !await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 })) {
@@ -1299,9 +1319,26 @@ export async function runSmeltBatch(
                   )
                 : undefined;
             const allowDirectFurnace = !io && !route && !shilo && !cannon && hasDirectChannel(s) && typeof s.sdk.sendUseItemOnLoc === 'function';
-            // Walk all the way to the furnace stand before OpLocU so p_arrivedelay never fires and stalls bar 2 via start_smelt_ore.
-            if (!await walk(furnaceStand.x, furnaceStand.z, false)) {
+            // Walk all the way to the furnace stand before OpLocU, then wait 1t if we just moved so p_arrivedelay
+            // never fires on OpLocU #1 and stalls OpLocU #2 via start_smelt_ore (+2t/trip).
+            const beforeStandPos = state()?.player ? { x: state()!.player!.worldX, z: state()!.player!.worldZ, level: state()!.player!.level } : null;
+            if (!io && shilo && near(furnaceStand.x, furnaceStand.z, 1) && typeof s.sdk.sendWalk === 'function') {
+                if (!near(furnaceStand.x, furnaceStand.z, 0)) {
+                    await s.sdk.sendWalk(furnaceStand.x, furnaceStand.z);
+                    if (!await waitUntil(s, () => ended || died || near(furnaceStand.x, furnaceStand.z, 0), { timeoutTicks: 4 })) {
+                        if (!await walk(furnaceStand.x, furnaceStand.z, false)) throw Error('smelt furnace route incomplete');
+                    }
+                }
+            } else if (!await walk(furnaceStand.x, furnaceStand.z, false)) {
                 throw Error('smelt furnace route incomplete');
+            }
+            const afterStandPos = state()?.player;
+            if (
+                !io &&
+                hasDirectChannel(s) &&
+                (!beforeStandPos || !afterStandPos || afterStandPos.worldX !== beforeStandPos.x || afterStandPos.worldZ !== beforeStandPos.z || afterStandPos.level !== beforeStandPos.level)
+            ) {
+                await waitTicks(s, 1);
             }
             const smeltMenu = SMELT_MENU_COMPONENTS[o.bar];
             const forceMakeX = process.env.SMELT_MAKEX === '1';
@@ -1552,6 +1589,8 @@ export async function runSmeltBatch(
             failure = failure ? failure + '; final bank: ' + String(error) : 'no smelt progress: final bank: ' + String(error);
         }
         off();
+        bonusInputGuard = () => {};
+        owner.release();
     }
     if (travel) travelTicks = s.tick() - start;
     const finalObservation = s.bankObservation?.();
@@ -1912,6 +1951,7 @@ export async function runBronze(
             failure ||= `bronze final bank failed: ${String(e)}`;
         }
         off();
+        owner.release();
     }
     const preserved = [...protectedKit].every(([id, n]) => cnt(inv(), id) === n);
     const xpGain = state().xp - xp0;
@@ -2814,6 +2854,10 @@ const STEEL_PLATEBODY = 1119;
 const ARDOUGNE_SOUTH_BANK = { x: 2655, z: 3283, level: 0 } as const;
 const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
 const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 } as const;
+const SHILO_BANK = { x: 2852, z: 2955, level: 0 } as const;
+const SHILO_FURNACE_LOC = { id: 2781, x: 2856, z: 2966, level: 0 } as const;
+const SHILO_FURNACE_STAND = { x: 2856, z: 2965, level: 0 } as const;
+const WOOD_AXE_IDS = [1359, 1357, 1355, 1353, 1361, 1349, 1351] as const;
 
 export function planSmithFurnaceLoop(input: SmithFurnacePlanInput): SmithFurnacePlan {
     const barType = input.barType ?? 'iron';
@@ -2913,8 +2957,21 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         if (!opened.ok) throw Error(`smith-furnace bank ${target.x},${target.z} failed: ${opened.message ?? 'unknown'}`);
         return target;
     };
-    const inspectTotals = async (fallbackBank: { x: number; z: number; level: number }) => {
+    const inspectTotals = async (fallbackBank: { x: number; z: number; level: number }, depositIds: readonly number[] = []) => {
         await openNearestOrTargetBank(fallbackBank);
+        if (depositIds.length) {
+            const toDep = [...new Set(depositIds.filter(id => held(id) > 0 && id !== 995))];
+            if (toDep.length) {
+                if (hasDirectChannel(s)) {
+                    await depositItemsBatchFast(s, toDep.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 8 });
+                } else {
+                    for (const id of toDep) {
+                        const row = inv().find(i => i.id === id);
+                        if (row) await s.bot.depositItem(row, -1);
+                    }
+                }
+            }
+        }
         const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
         const total = (id: number) => held(id) + bankItems.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
         const snap = {
@@ -2933,7 +2990,8 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     if (!ready) throw Error('smith-furnace state unobserved');
 
     const xp0 = s.sdk.getSkillXp('Smithing') ?? 0;
-    const snap0 = await inspectTotals(ARDOUGNE_SOUTH_BANK);
+    // Bank any woodcutting axe before mining/smelting so every inventory slot carries ore without touching mining.ts.
+    const snap0 = await inspectTotals(ARDOUGNE_SOUTH_BANK, WOOD_AXE_IDS);
     const plan = planSmithFurnaceLoop({
         xpNow: xp0,
         targetLevel,
@@ -2968,7 +3026,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     const mineKeep = tollCoins > 0 ? [995] : [];
     const ironMineTarget =
         barType === 'iron' && plan.ironOresNeeded > 0 && plan.ironBarsToSmelt >= 50
-            ? plan.ironOresNeeded + Math.min(56, Math.ceil(Math.sqrt(plan.ironBarsToSmelt) * 2))
+            ? plan.ironOresNeeded + Math.min(84, Math.ceil(Math.sqrt(plan.ironBarsToSmelt) * 3))
             : plan.ironOresNeeded;
     if (ironMineTarget > 0 && !over()) {
         const mineRes = await runBankedRotationMining(s, {
@@ -3000,8 +3058,27 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         coalMined += coalRes.banked;
     }
 
-    // Walk to Al Kharid bank; split Ardougne -> Draynor -> Al Kharid so single-search pathfinding stays fast.
-    if (!near(AL_KHARID_BANK, 5) && !over()) {
+    const shiloUnlocked =
+        (s.client as { membersAccount?: number }).membersAccount === 1 &&
+        (questFlags(s.client)?.some(q => q.name === 'Shilo Village' && q.state === 'complete') ?? false);
+    const shiloMaxEntries = Math.ceil((Math.max(1, plan.ironBarsToSmelt) * 2 + 120) / 27) + 8;
+    const shiloCoinReserve = 200;
+    const useShiloSmelt =
+        barType === 'iron' &&
+        plan.ironBarsToSmelt >= 100 &&
+        shiloUnlocked &&
+        snap0.coins >= shiloMaxEntries * 20 + 600;
+
+    // Walk to Shilo Village bank (4t from furnace, faster Ardougne->Brimhaven->Cart travel) when unlocked & funded, else Al Kharid bank.
+    if (useShiloSmelt) {
+        if (!near(SHILO_BANK, 2) && !over()) {
+            await walkTo(SHILO_BANK, 'Shilo bank');
+            if (!near(SHILO_BANK, 3) && !over()) {
+                await openNearestOrTargetBank(SHILO_BANK);
+                await s.bot.closeBank().catch(() => undefined);
+            }
+        }
+    } else if (!near(AL_KHARID_BANK, 5) && !over()) {
         const p = s.sdk.getState()?.player;
         if (p && p.worldX < 2900) {
             await walkTo(DRAYNOR_BANK, 'Draynor waypoint');
@@ -3011,7 +3088,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
 
     // Withdraw toll coins only if needed and missing from pack.
     if (tollCoins > 0 && held(995) < tollCoins && !over()) {
-        await openNearestOrTargetBank(AL_KHARID_BANK);
+        await openNearestOrTargetBank(useShiloSmelt ? SHILO_BANK : AL_KHARID_BANK);
         const coinRow = s.sdk.getState()?.bank?.items.find(i => i.id === 995);
         if (coinRow && coinRow.count >= tollCoins - held(995)) {
             await s.bot.withdrawItem(coinRow, tollCoins - held(995));
@@ -3020,12 +3097,13 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         await s.bot.closeBank().catch(() => undefined);
     }
 
-    // Deposit mining tools and hammer before smelting/smithing so Al Kharid takes 28 ores and Varrock anvil makes 5 plates/trip.
-    const smeltDepositClutter = [HAMMER, 946, 1511, 1265, 1267, 1269, 1271, 1273, 1275];
+    // Deposit mining tools, axes, and hammer before smelting/smithing so Al Kharid takes 28 ores and Varrock anvil makes 5 plates/trip.
+    const smeltDepositClutter = [HAMMER, 946, 1511, 1265, 1267, 1269, 1271, 1273, 1275, ...WOOD_AXE_IDS];
     let barsSmelted = 0;
     if (plan.ironBarsToSmelt > 0 && !over()) {
         let smeltGoal = plan.ironBarsToSmelt;
         for (let round = 0; round < 4 && smeltGoal > 0 && !over(); round++) {
+            const shiloRound = useShiloSmelt && round === 0;
             const res = await runSmeltBatch(s, {
                 bar: 'iron',
                 cap: left(),
@@ -3033,6 +3111,18 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
                 reserve: 0,
                 mode: 'best-effort',
                 depositExtraIds: smeltDepositClutter,
+                ...(shiloRound
+                    ? {
+                          route: {
+                              bank: { ...SHILO_BANK },
+                              stand: { ...SHILO_FURNACE_STAND },
+                              furnace: { ...SHILO_FURNACE_LOC },
+                              access: 'shilo-furnace' as const,
+                              maxEntries: shiloMaxEntries,
+                              coinReserve: shiloCoinReserve,
+                          },
+                      }
+                    : {}),
                 stop: over,
             });
             barsSmelted += res.made;
@@ -3080,10 +3170,18 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         const clutter = inv().filter(i => i.id !== HAMMER && i.id !== barId && i.id !== product);
         if (clutter.length > 0 && !over()) {
             await openNearestOrTargetBank(smithBank);
-            for (const item of clutter) {
-                if (held(item.id) > 0) await s.bot.depositItem(item, -1);
+            if (hasDirectChannel(s)) {
+                const clutterIds = [...new Set(clutter.map(i => i.id).filter(id => id !== 995))];
+                if (clutterIds.length) {
+                    await depositItemsBatchFast(s, clutterIds.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 8 });
+                }
+                const coinItem = inv().find(i => i.id === 995);
+                if (coinItem) await s.bot.depositItem(coinItem, -1);
+            } else {
+                for (const item of clutter) {
+                    if (held(item.id) > 0) await s.bot.depositItem(item, -1);
+                }
             }
-            await s.bot.closeBank().catch(() => undefined);
         }
         const barReserve = barType === 'iron' ? reserveIronBars : 0;
         const res = await runSmithBatch(s, {
@@ -3099,7 +3197,17 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         platesSmithed = res.made;
     }
 
-    const finalSnap = await inspectTotals({ ...CATALOG_SMITH_BANK, level: 0 });
+    const cachedObs = platesSmithed > 0 && near({ ...CATALOG_SMITH_BANK, level: 0 }, 5) ? s.bankObservation?.() : null;
+    const finalSnap = cachedObs
+        ? {
+              ironBars: held(IRON_BAR) + cachedObs.items.filter(i => i.id === IRON_BAR).reduce((n, i) => n + i.count, 0),
+              steelBars: held(STEEL_BAR) + cachedObs.items.filter(i => i.id === STEEL_BAR).reduce((n, i) => n + i.count, 0),
+              ironOres: held(IRON_ORE) + cachedObs.items.filter(i => i.id === IRON_ORE).reduce((n, i) => n + i.count, 0),
+              coal: held(COAL_ID) + cachedObs.items.filter(i => i.id === COAL_ID).reduce((n, i) => n + i.count, 0),
+              hammer: held(HAMMER) + cachedObs.items.filter(i => i.id === HAMMER).reduce((n, i) => n + i.count, 0),
+              coins: held(995) + cachedObs.items.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0),
+          }
+        : await inspectTotals({ ...CATALOG_SMITH_BANK, level: 0 });
     const finalLevel = s.sdk.getSkill('Smithing')?.baseLevel ?? 0;
     const finalXp = s.sdk.getSkillXp('Smithing') ?? 0;
     const ok = finalLevel >= targetLevel && finalSnap.ironBars >= reserveIronBars && !over();
