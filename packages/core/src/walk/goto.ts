@@ -364,7 +364,12 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         }
     }
     if (!r && why !== 'unavailable' && why !== 'timeout' && !opts.signal?.aborted && needsKaramjaFareEscape(from, to, acct.coins ?? 0)) {
-        const earned = await earnKaramjaFare(s, to, () => opts.signal?.aborted === true);
+        const earned = await earnKaramjaFare(
+            s,
+            to,
+            () => opts.signal?.aborted === true,
+            async goal => (await goTo(s, world, goal, acct, { legTimeoutTicks: 120, ...(opts.signal ? { signal: opts.signal } : {}) })).ok,
+        );
         if (earned === 'earned') {
             const after = s.sdk.getState()?.player;
             if (after) from = { x: after.worldX, z: after.worldZ, level: after.level };
