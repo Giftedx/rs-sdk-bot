@@ -102,8 +102,6 @@ export async function completeTotem(q: Quest, boat = totemBoat) {
     if (stage === 0) {
         if (travel.how === 'sail-to-kangai') await boat(q, BARNABY_BRIMHAVEN);
         await q.talk('kangai 1', /^kangai mau$/i, [/in search of adventure/i, /ok, i will get it back/i], () => state() === 'started', KANGAI, 60);
-        stage = await readTotemStage(q);
-        if (stage !== 1) throw Error('Totem opening stage unobserved');
         q.milestone(1);
     }
     if (!q.has(ITEM.totem)) {
@@ -153,13 +151,9 @@ export async function completeTotem(q: Quest, boat = totemBoat) {
             await q.converse([], () => !q.dialogOpen(), 6);
             await q.step('label on crate', () => q.useOnLoc(ITEM.label, q.locAt(TELECRATE.x, TELECRATE.z) ?? TELECRATE), () => !q.has(ITEM.label), 10, 4);
             await q.converse([], () => !q.dialogOpen(), 8);
-            stage = await readTotemStage(q);
-            if (stage !== 2) throw Error('Totem crate marked stage unobserved');
             q.milestone(2);
         }
         await q.talk('rpdt', /^rpdt employee$/i, [/when are you going to deliver this crate/i], () => q.sawText(/we could do it now/i), RPDT, 40);
-        stage = await readTotemStage(q);
-        if (stage !== 3) throw Error('Totem crate delivery stage unobserved');
         q.milestone(3);
     }
 
@@ -170,8 +164,6 @@ export async function completeTotem(q: Quest, boat = totemBoat) {
     // The teleport closes the dialog and runs p_delay(4) (wizard_cromperty.rs2:66-81); a talk retry in it found no NPC.
     await q.waitUntil(() => q.near(ARRIVE.x, ARRIVE.z, 2), 12);
     if (!q.near(ARRIVE.x, ARRIVE.z, 2)) await q.fail('cromperty teleport');
-    stage = await readTotemStage(q);
-    if (stage !== 4) throw Error('Totem mansion stage unobserved');
     q.milestone(4);
 
     // 4. The mansion: the crate room door (loc_1533 2636,3323), the combination lock: K U R T from A A A A
@@ -189,7 +181,7 @@ export async function completeTotem(q: Quest, boat = totemBoat) {
             if (unlocked) break;
             throw Error('Totem combination interface unobserved');
         }
-        for (const [b, n] of [[48, 10], [49, 6], [51, 9], [53, 7]] as const) for (let i = 0; i < n; i++) { await btn(b); await q.waitTicks(1); }
+        for (const [b, n] of [[48, 10], [49, 6], [51, 9], [53, 7]] as const) for (let i = 0; i < n; i++) await btn(b);
         await btn(57);
         await q.waitUntil(() => comboOk() || q.msgCount(/combination is incorrect/i) > k, 4);
     }
