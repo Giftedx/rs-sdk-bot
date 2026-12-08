@@ -481,7 +481,8 @@ async function gatherIkovHobgoblins(s: Session, deadlineTick: number): Promise<{
                     .filter(g => {
                         if (g.id !== LIMPWURT && g.id !== LAW_RUNE) return false;
                         if (g.id === LIMPWURT && totalLimps() >= 20) return false;
-                        if (g.reachable === false || g.distance > 12) return false;
+                        if (g.id === LAW_RUNE && totalLaws() >= 8) return false;
+                        if (g.reachable === false || g.distance > 18) return false;
                         const key = `${g.x},${g.z},${g.id}`;
                         if ((failedLootUntil.get(key) ?? 0) > now) return false;
                         if (guard && !guard.canLoot(st, g, now)) return false;
@@ -548,6 +549,11 @@ async function gatherIkovHobgoblins(s: Session, deadlineTick: number): Promise<{
                 const npc = cst?.nearbyNpcs?.find(n => n.index === monster.index);
                 if (npc && ((cst?.player?.combat?.targetType === 'npc' && cst.player.combat.targetIndex === monster.index) || npc.inCombat)) {
                     engaged = true;
+                }
+                if (!npc || npc.hp === 0) {
+                    if (npc?.hp === 0) kills++;
+                    if (totalLimps() >= 19) await waitTicks(s, 3);
+                    break;
                 }
                 const outcome = combatTargetFinished(cst, monster.index, selfSlot, idleTicks, 3);
                 if (outcome.done) {
