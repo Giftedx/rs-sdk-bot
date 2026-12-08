@@ -8,6 +8,7 @@ import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { sharkSpot } from '../../packages/workers/src/gather/fishing';
 import { leaveMorytania } from '../../packages/workers/src/quest/sweep-travel';
 import { FALADOR_WEST_BANK, PICKAXES, smelt, walk } from './smith-unlock';
 import { STEEL_NAILS, steelNails } from './steel-nails';
@@ -23,6 +24,14 @@ const NAILS_PER_TRIP = 16;
 const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 };
 const VARROCK_EAST_BANK = { x: 3253, z: 3420, level: 0 };
 const AUBURY_SHOP = { x: 3253, z: 3402, level: 0 };
+const CATHERBY_BANK = { x: 2809, z: 3441, level: 0 };
+const CATHERBY_SHARKS = { x: 2837, z: 3431, level: 0 };
+const CATHERBY_RANGE = { x: 2816, z: 3443, level: 0 };
+const HARPOON = 311;
+const RAW_SHARK = 383;
+const COOKED_SHARK = 385;
+const HIGH_MEAL_IDS = [385, 373, 379, 365];
+const TARGET_SHARKS = 20;
 const DEATH_RUNE = 560;
 const TARGET_DEATH_RUNES = 70;
 const AL_KHARID_FURNACE_STAND = { x: 3274, z: 3186, level: 0 };
@@ -190,11 +199,93 @@ async function ensureDeathRunes(s: Session): Promise<void> {
     }
 }
 
+async function ensureSharks(s: Session): Promise<void> {
+    if ((s.sdk.getSkill('Fishing')?.baseLevel ?? 1) < 76 || (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) < 80) return;
+    await walk(s, CATHERBY_BANK, 'Catherby bank sharks check');
+    if (!(await ensureBankOpen(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 4 })).ok) {
+        throw Error('Catherby bank did not open for sharks');
+    }
+    await depositPack(s);
+    const highMeals = HIGH_MEAL_IDS.reduce((n, id) => n + bankCount(s, id), 0);
+    if (highMeals >= TARGET_SHARKS) {
+        await s.bot.closeBank();
+        return;
+    }
+    const need = Math.min(26, TARGET_SHARKS - highMeals + 2);
+    const rawRow = s.sdk.getState()?.bank?.items.find(i => i.id === RAW_SHARK && i.count > 0);
+    if (rawRow) {
+        await s.bot.withdrawItem(rawRow, Math.min(rawRow.count, need));
+        await waitUntil(s, () => held(s, RAW_SHARK) > 0, { timeoutTicks: 4 });
+    }
+    if (held(s, RAW_SHARK) < need && held(s, HARPOON) === 0) {
+        const harpoonRow = s.sdk.getState()?.bank?.items.find(i => i.id === HARPOON && i.count > 0);
+        if (!harpoonRow) {
+            await s.bot.closeBank();
+            return;
+        }
+        if (!(await s.bot.withdrawItem(harpoonRow, 1)).success) throw Error('harpoon withdraw refused');
+        await waitUntil(s, () => held(s, HARPOON) > 0, { timeoutTicks: 4 });
+    }
+    await s.bot.closeBank();
+
+    if (held(s, RAW_SHARK) < need) {
+        await walk(s, CATHERBY_SHARKS, 'Catherby shark spots');
+        const fishDeadline = s.tick() + 1200;
+        let activeSpot: { index: number; x: number; z: number } | null = null;
+        while (held(s, RAW_SHARK) < need && s.tick() < fishDeadline) {
+            const dlg = s.sdk.getDialog();
+            if (dlg?.isOpen && !dlg.isWaiting) await s.sdk.sendClickDialog(0).catch(() => undefined);
+            const npcs = s.sdk.getState()?.nearbyNpcs ?? [];
+            const stillSame = activeSpot && npcs.some(n => n.index === activeSpot!.index && n.x === activeSpot!.x && n.z === activeSpot!.z && sharkSpot(n));
+            if (!stillSame) {
+                const spot = npcs.filter(n => sharkSpot(n) && n.reachable !== false).sort((a, b) => a.distance - b.distance)[0]
+                    ?? npcs.filter(sharkSpot).sort((a, b) => a.distance - b.distance)[0];
+                if (!spot) { await waitTicks(s, 2); continue; }
+                activeSpot = { index: spot.index, x: spot.x, z: spot.z };
+                await s.sdk.sendInteractNpc(spot.index, 3);
+                await waitTicks(s, 3);
+            } else {
+                await waitTicks(s, 2);
+            }
+        }
+    }
+
+    if (held(s, RAW_SHARK) > 0) {
+        await walk(s, CATHERBY_RANGE, 'Catherby cooking range');
+        let progress = s.tick();
+        let last = held(s, RAW_SHARK);
+        while (held(s, RAW_SHARK) > 0 && s.tick() - progress < 40) {
+            const st = s.sdk.getState();
+            const range = st?.nearbyLocs.find(l => /^(range|cooking range)$/i.test(l.name) && l.x === 2817 && (l.z === 3443 || l.z === 3444))
+                ?? st?.nearbyLocs.find(l => /^(range|cooking range)$/i.test(l.name) && Math.max(Math.abs(l.x - 2816), Math.abs(l.z - 3443)) <= 2);
+            if (!range) break;
+            const raw = s.sdk.getInventory().find(i => i.id === RAW_SHARK);
+            if (!raw) break;
+            await s.sdk.sendUseItemOnLoc(raw.slot, range.x, range.z, range.id);
+            await waitUntil(s, () => held(s, RAW_SHARK) < last, { timeoutTicks: 10 });
+            if (held(s, RAW_SHARK) < last) {
+                last = held(s, RAW_SHARK);
+                progress = s.tick();
+            }
+        }
+    }
+
+    await walk(s, CATHERBY_BANK, 'Catherby bank deposit sharks');
+    let bankedMeals = 0;
+    if ((await ensureBankOpen(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 4 })).ok) {
+        await depositPack(s);
+        bankedMeals = HIGH_MEAL_IDS.reduce((n, id) => n + bankCount(s, id), 0);
+        await s.bot.closeBank();
+    }
+    if (bankedMeals === 0) throw Error('failed to cook sharks for hauntedmine');
+}
+
 export async function morytaniaPrep(s: Session) {
     const start = s.tick();
     const craftedSickle = await ensureSilverSickle(s);
     const nails = await ensureSteelNails(s);
     await ensureDeathRunes(s);
+    await ensureSharks(s);
     return { craftedSickle, nails, ticks: s.tick() - start };
 }
 

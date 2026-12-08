@@ -19,6 +19,7 @@ const CATHERBY_BANK = { x: 2809, z: 3441, level: 0 };
 const HARRY_SHOP = { x: 2834, z: 3445, level: 0 };
 const CATHERBY_SHARKS = { x: 2837, z: 3431, level: 0 };
 const EDGEVILLE_BANK = { x: 3094, z: 3491, level: 0 };
+const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 };
 const SEERS_BANK = { x: 2727, z: 3492, level: 0 };
 const SEERS_MAPLES = { x: 2724, z: 3500, level: 0 };
 const SEERS_WILLOWS = { x: 2708, z: 3509, level: 0 };
@@ -32,6 +33,7 @@ const AL_KHARID_GOLD = { x: 3294, z: 3287, level: 0 };
 const AL_KHARID_FURNACE = { x: 3274, z: 3186, level: 0 };
 
 const LIT_CANDLE = 33;
+const LAW_RUNE = 563;
 const UNLIT_CANDLE = 36;
 const TINDERBOX = 590;
 const COINS = 995;
@@ -315,11 +317,12 @@ async function fletchAllLogs(s: Session, logId: number, slot: 'a' | 'b', deadlin
     }
 }
 
-async function ensureLitCandle(s: Session) {
+async function ensureLitCandle(s: Session): Promise<number> {
     await openBankAt(s, CATHERBY_BANK, 'Catherby bank candle check');
     if (held(s, LIT_CANDLE) + banked(s, LIT_CANDLE) > 0 || (banked(s, UNLIT_CANDLE) > 0 && banked(s, TINDERBOX) > 0)) {
+        const laws = held(s, LAW_RUNE) + banked(s, LAW_RUNE);
         await s.bot.closeBank();
-        return;
+        return laws;
     }
     await depositPack(s, i => i.id === COINS || i.id === TINDERBOX);
     if (held(s, COINS) < 20) {
@@ -343,7 +346,9 @@ async function ensureLitCandle(s: Session) {
     }
     await openBankAt(s, CATHERBY_BANK, 'Catherby bank candle deposit');
     await depositPack(s, () => false);
+    const laws = held(s, LAW_RUNE) + banked(s, LAW_RUNE);
     await s.bot.closeBank();
+    return laws;
 }
 
 async function prepIkov(s: Session, deadlineTick: number) {
@@ -462,7 +467,23 @@ async function prepIkov(s: Session, deadlineTick: number) {
             await s.bot.closeBank();
         }
     }
-    await ensureLitCandle(s);
+    let laws = await ensureLitCandle(s);
+    while (laws < 1 && s.tick() < deadlineTick) {
+        const rem = Math.max(250, deadlineTick - s.tick());
+        const res = await runGenericCombatSession(s as any, {
+            target: 'druid',
+            cap: rem,
+            maximum: 60,
+            env: { RECONCILE_LOADOUT: '1', BANK_PACK: '1' },
+            stop: () => held(s, LAW_RUNE) + banked(s, LAW_RUNE) >= 1,
+        });
+        await openBankAt(s, FALADOR_WEST_BANK, 'Falador west bank law rune check');
+        await depositPack(s, () => false);
+        laws = held(s, LAW_RUNE) + banked(s, LAW_RUNE);
+        await s.bot.closeBank();
+        if (!res.ok && res.kills === 0 && laws < 1) throw Error(`druid law rune gather failed: ${res.detail}`);
+    }
+    if (laws < 1) throw Error('failed to gather law rune for ikov');
 }
 
 if (import.meta.main) {

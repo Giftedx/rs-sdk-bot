@@ -187,15 +187,46 @@ try {
         console.log(`SHADES remains=${q.cnt(ITEM.remains)} tries=${kills} at ${q.T()}`);
         q.milestone(40);
 
-        await open('razmire 2', 'razmire');
-        await chat([/building store/i], () => !!q.st()?.shop?.isOpen, 60);
+        const clearShade = async () => {
+            for (let k = 0; k < 3; k++) {
+                const on = shadeOn() ?? (q.st()?.nearbyNpcs ?? []).find((n: any) => /^loar shade$/i.test(n.name) && (n.hp ?? 1) > 0 && n.distance <= 2);
+                if (!on) break;
+                await q.guard('clear shade');
+                await q.s.direct({ type: 'interactNpc', npcIndex: on.index, optionIndex: q.opIndex(on, /attack/i), reason: 'SDK' });
+                const idx = on.index;
+                await q.waitUntil(() => !(q.st()?.nearbyNpcs ?? []).some((n: any) => n.index === idx && /loar/i.test(n.name) && (n.hp ?? 1) > 0), 40);
+            }
+        };
+
+        // Kill attacking Loar shades and re-open if one closes Razmire's dialog mid-conversation.
+        for (let t = 0; t < 4 && !q.st()?.shop?.isOpen && q.cnt(ITEM.remains) > 3; t++) {
+            await shut();
+            await clearShade();
+            await open(`razmire 2.${t}`, 'razmire');
+            let closed = 0;
+            await chat([/building store/i], () => {
+                if (q.st()?.shop?.isOpen) return true;
+                closed = q.dialogOpen() ? 0 : closed + 1;
+                return closed >= 3;
+            }, 60);
+        }
         if (q.cnt(ITEM.remains) > 3) await q.fail('razmire kept the remains');
         q.milestone(45);
         await buy('store 1');
 
         // 6. Ulsquire sees a remains (47, ulsquire_shauncy.rs2:73-87).
-        await open('ulsquire 1', 'ulsquire');
-        await chat([], () => q.cnt(ITEM.remains) <= 2 && !q.dialogOpen(), 40);
+        for (let t = 0; t < 4 && q.cnt(ITEM.remains) > 2; t++) {
+            await shut();
+            await clearShade();
+            await open(`ulsquire 1.${t}`, 'ulsquire');
+            let closed = 0;
+            await chat([], () => {
+                if (q.cnt(ITEM.remains) <= 2 && !q.dialogOpen()) return true;
+                closed = q.dialogOpen() ? 0 : closed + 1;
+                return closed >= 3;
+            }, 40);
+        }
+        if (q.cnt(ITEM.remains) > 2) await q.fail('ulsquire kept the remains');
         q.milestone(47);
     } else {
         await buy('store 1');
