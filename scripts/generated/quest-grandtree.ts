@@ -406,9 +406,31 @@ try {
 
     // 100. Varrock Teleport, the young spirit tree, the village tree to the stronghold (inside the gate); Charlie.
     if (FROM < 100) {
-        await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
-        await spiritTree('varrock tree', VARROCK_TREE, [/^yes please/i], { x: 2542, z: 3169 });
-        await spiritTree('village tree 2', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND);
+        if (q.canCast('magic:varrock_teleport')) {
+            await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
+            await spiritTree('varrock tree', VARROCK_TREE, [/^yes please/i], { x: 2542, z: 3169 });
+            await spiritTree('village tree 2', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND);
+        } else if (q.cnt(995) >= 30) {
+            // Without Varrock teleport runes, exit the shipyard gate and sail Brimhaven -> Ardougne -> Village spirit tree.
+            await walk('to shipyard exit', [{ x: SHIP_GATE.x, z: SHIP_GATE.z, tol: 1 }]);
+            await q.step('shipyard exit', () => {
+                const g = q.findLoc(l => /gate/i.test(l.name) && near3(l, SHIP_GATE, 1) && (l.optionsWithIndex ?? []).some((o: any) => /open/i.test(o.text)));
+                return g ? q.opLoc(g, q.opIndex(g, /open/i)) : q.waitTicks(1);
+            }, () => (q.pos()?.worldX ?? 0) < SHIP_GATE.x, 8, 4);
+            await q.travel('to brimhaven dock', { x: 2772, z: 3228, tol: 2 });
+            await q.talk('customs brimhaven', /^customs officer$/i, [/can i journey/i, /search away/i, /^ok/i], () => (q.pos()?.worldX ?? 9999) < 2700 && level() === 1, { x: 2772, z: 3230 }, 80, false);
+            await q.step('ardougne plank', () => {
+                const l = q.findLoc(loc => /gangplank/i.test(loc.name) && q.opIndex(loc, /cross/i) >= 0);
+                return l ? q.opLoc(l, q.opIndex(l, /cross/i)) : q.waitTicks(1);
+            }, () => level() === 0, 10, 4);
+            await q.travel('to village', { x: 2504, z: 3194, tol: 2 });
+            await villageIn();
+            await spiritTree('village tree 2', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND, false);
+        } else {
+            await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
+            await spiritTree('varrock tree', VARROCK_TREE, [/^yes please/i], { x: 2542, z: 3169 });
+            await spiritTree('village tree 2', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND);
+        }
         await treeTo(3);
         await toBars();
         const ok2 = () => q.sawText(/toad swamp|see what i can find/i) && !q.dialogOpen();
@@ -488,6 +510,9 @@ try {
             if (!demon()) await q.fail('no demon');
             q.milestone('demon');
             const runes0 = lastMsg(/do not have enough/i);
+            const tab = q.st()?.combatStyle;
+            const aggr = (tab?.styles ?? []).find((y: any) => /aggressive/i.test(y.type));
+            if (aggr && tab?.currentStyle !== aggr.index) await q.s.sdk.sendSetCombatStyle(aggr.index);
             // A cast every 5 ticks, or melee with no cast runes (quest-lib fireBlow); melee at Attack 99, Strength 83 needs
             // more ticks than a cast (defence 152, magic defence -10), so the loop allows 1,500.
             let casts = 0, blows = 0, gone = 0;
