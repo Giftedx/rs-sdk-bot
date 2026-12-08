@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parsePracticeSave, saveClock, saveFingerprint } from '../packages/core/src/player-save';
-import { findVariant, newestVariant, storeVariant } from '../scripts/measure/dep-cache';
+import { depsMatch, findVariant, newestVariant, storeVariant, type Deps } from '../scripts/measure/dep-cache';
 import { ROUTES, segmentKey, type Route } from '../scripts/measure/route-cases';
 import { cacheKey, hydrateCacheFromManifestDir, speculationPlan } from '../scripts/measure/route-chain';
 import { parseArtifactName } from './route-runs';
@@ -16,8 +16,11 @@ import { parseArtifactName } from './route-runs';
 const root = resolve(import.meta.dir, '..');
 const DEFAULT_CACHE_DIR = join(root, '.practice', 'route-chain', 'cache', 'loaded');
 const DEFAULT_MAX_TOTAL_RUNNERS = 18;
+export const MAX_PARALLEL_CHECKPOINT_RUNNERS = 20;
 const MAX_SLICES_PER_SEED = 16;
 const MIN_MULTI_SEED_CAP = 4;
+export const DEFAULT_MISS_WALL_MS = 60_000;
+export const MIN_GUESS_WALL_MS = 240_000;
 
 export interface ParsedRouteArgs {
   from?: string;
@@ -42,6 +45,10 @@ export interface RouteCachePlan {
   valid: number;
   prefixesValid: boolean;
   speculated: number;
+  guessableCount: number;
+  missedWallMs: number;
+  guessableWallMs: number;
+  hasUpstreamCodeMiss: boolean;
   allCached: boolean;
   needEngine: boolean;
 }
@@ -96,12 +103,56 @@ export function chooseGuessSlices(opts: {
   noSpeculate: boolean;
   noCache: boolean;
   maxTotalRunners?: number;
+  missedWallMs?: number;
+  minGuessWallMs?: number;
 }): number {
   if (opts.noSpeculate || opts.noCache || opts.missedCount <= 1) return 0;
+  if (opts.minGuessWallMs !== undefined && opts.missedWallMs !== undefined && opts.missedWallMs < opts.minGuessWallMs) {
+    return 0;
+  }
   const maxTotal = Math.max(1, Math.trunc(opts.maxTotalRunners ?? DEFAULT_MAX_TOTAL_RUNNERS));
   const seeds = Math.max(1, Math.trunc(opts.seedCount));
   const perSeedCap = Math.max(MIN_MULTI_SEED_CAP, Math.min(MAX_SLICES_PER_SEED, Math.floor(maxTotal / seeds)));
   return Math.min(Math.trunc(opts.missedCount), perSeedCap);
+}
+
+/** Computes runner slices per seed for parallel-checkpoints mode (runs only missed segments across up to 20 runners). */
+export function chooseParallelCheckpointSlices(opts: {
+  missedCount: number;
+  seedCount: number;
+  noCache: boolean;
+  maxTotalRunners?: number;
+}): number {
+  if (opts.noCache || opts.missedCount <= 0) return 0;
+  const maxTotal = Math.max(1, Math.trunc(opts.maxTotalRunners ?? MAX_PARALLEL_CHECKPOINT_RUNNERS));
+  const seeds = Math.max(1, Math.trunc(opts.seedCount));
+  const perSeedCap = Math.max(1, Math.floor(maxTotal / seeds));
+  return Math.min(Math.trunc(opts.missedCount), perSeedCap);
+}
+
+/** Chooses dynamic runner slice count for `--plan` in chained or parallel-checkpoints mode. */
+export function planSlicesForMode(opts: {
+  plan: Pick<RouteCachePlan, 'speculated' | 'guessableCount' | 'guessableWallMs'>;
+  seedCount: number;
+  args: Pick<ParsedRouteArgs, 'noSpeculate' | 'noCache'>;
+  parallelCheckpoints: boolean;
+  minGuessWallMs?: number;
+}): number {
+  if (opts.parallelCheckpoints) {
+    return chooseParallelCheckpointSlices({
+      missedCount: opts.plan.speculated,
+      seedCount: opts.seedCount,
+      noCache: opts.args.noCache,
+    });
+  }
+  return chooseGuessSlices({
+    missedCount: opts.plan.guessableCount,
+    seedCount: opts.seedCount,
+    noSpeculate: opts.args.noSpeculate,
+    noCache: opts.args.noCache,
+    missedWallMs: opts.plan.guessableWallMs,
+    minGuessWallMs: opts.minGuessWallMs ?? MIN_GUESS_WALL_MS,
+  });
 }
 
 /** Expands seeds x slicesPerSeed into a dynamic GitHub Actions strategy.matrix.include array. */
@@ -140,9 +191,62 @@ type IndexedPrevSave = {
   wallMs: number;
   mtimeMs: number;
   row: Record<string, unknown>;
+  depsMatch: boolean;
 };
 
-function indexPreviousSaves(cacheDir: string, hydrateDir?: string): {
+type GuessHintMeta = {
+  prevCaseHash?: string | null;
+  prevDepsMatch?: boolean;
+  exactStartMatch?: boolean;
+};
+
+function readDepsJson(variantDir: string): Deps | null {
+  try {
+    const raw = JSON.parse(readFileSync(join(variantDir, 'deps.json'), 'utf8')) as { deps?: Deps } | Deps;
+    if (raw && typeof raw === 'object' && 'deps' in raw && raw.deps && typeof raw.deps === 'object') return raw.deps;
+    return raw && typeof raw === 'object' ? (raw as Deps) : null;
+  } catch {
+    return null;
+  }
+}
+
+function readWallMsFromVariant(variantDir: string | undefined, fallback = DEFAULT_MISS_WALL_MS): number {
+  if (!variantDir) return fallback;
+  try {
+    const row = JSON.parse(readFileSync(join(variantDir, 'row.json'), 'utf8')) as { wallMs?: number };
+    return typeof row.wallMs === 'number' && Number.isFinite(row.wallMs) ? Math.max(0, row.wallMs) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function readGuessHintMeta(variantDir: string): GuessHintMeta | null {
+  try {
+    const raw = readFileSync(join(variantDir, GUESS_HINT_MARKER), 'utf8').trim();
+    if (!raw.startsWith('{')) return null;
+    return JSON.parse(raw) as GuessHintMeta;
+  } catch {
+    return null;
+  }
+}
+
+function isStepCodeChangeMiss(step: { stale: string | undefined; caseHash: string }, hasSetArgs: boolean): boolean {
+  if (!step.stale) return true;
+  const hintPath = join(step.stale, GUESS_HINT_MARKER);
+  if (!existsSync(hintPath)) {
+    // Non-hint stale variant means caseHash + startFingerprint matched and depsMatch failed (segment code changed).
+    return true;
+  }
+  const meta = readGuessHintMeta(step.stale);
+  if (!meta) return false;
+  if (meta.prevDepsMatch === false) return true;
+  if (!hasSetArgs && typeof meta.prevCaseHash === 'string' && meta.prevCaseHash.length > 0 && meta.prevCaseHash !== step.caseHash) {
+    return true;
+  }
+  return false;
+}
+
+function indexPreviousSaves(cacheDir: string, repoRoot: string, hydrateDir?: string): {
   byKeyFp: Map<string, IndexedPrevSave>;
   byKey: Map<string, IndexedPrevSave>;
 } {
@@ -175,11 +279,14 @@ function indexPreviousSaves(cacheDir: string, hydrateDir?: string): {
           };
           if (!row?.ok || typeof row.key !== 'string') continue;
           const mtimeMs = statSync(rowPath).mtimeMs;
+          const vDeps = readDepsJson(vdir);
+          const vMatch = vDeps ? depsMatch(repoRoot, vDeps) : true;
           record(row.key, typeof row.startFingerprint === 'string' ? row.startFingerprint : undefined, {
             endSave,
             wallMs: typeof row.wallMs === 'number' && Number.isFinite(row.wallMs) ? row.wallMs : 60_000,
             mtimeMs,
             row: row as Record<string, unknown>,
+            depsMatch: vMatch,
           });
         } catch { /* ignore unreadable variant */ }
       }
@@ -191,18 +298,20 @@ function indexPreviousSaves(cacheDir: string, hydrateDir?: string): {
     if (existsSync(reportPath)) {
       try {
         const report = JSON.parse(readFileSync(reportPath, 'utf8')) as {
-          rows?: { i: number; id: string; key: string; ok?: boolean; startFingerprint?: string; wallMs?: number }[];
+          rows?: { i: number; id: string; key: string; ok?: boolean; startFingerprint?: string; wallMs?: number; deps?: Deps }[];
         };
         const mtimeMs = statSync(reportPath).mtimeMs;
         for (const row of report.rows ?? []) {
           if (!row?.ok || typeof row.key !== 'string') continue;
           const endSave = join(hydrateDir, `${String(row.i).padStart(2, '0')}-${row.id}.sav`);
           if (!existsSync(endSave)) continue;
+          const rMatch = row.deps ? depsMatch(repoRoot, row.deps) : true;
           record(row.key, typeof row.startFingerprint === 'string' ? row.startFingerprint : undefined, {
             endSave,
             wallMs: typeof row.wallMs === 'number' && Number.isFinite(row.wallMs) ? row.wallMs : 60_000,
             mtimeMs,
             row: row as Record<string, unknown>,
+            depsMatch: rMatch,
           });
         }
       } catch { /* ignore unreadable report */ }
@@ -247,7 +356,7 @@ export function seedStaleGuessEntries(opts: {
   hashByKey: (key: string) => string | undefined;
   hydrateDir?: string;
 }): number {
-  const { byKeyFp, byKey } = indexPreviousSaves(opts.cacheDir, opts.hydrateDir);
+  const { byKeyFp, byKey } = indexPreviousSaves(opts.cacheDir, opts.repoRoot, opts.hydrateDir);
   if (!byKey.size) return 0;
   let start = opts.emptySave;
   let seeded = 0;
@@ -263,12 +372,18 @@ export function seedStaleGuessEntries(opts: {
       start = join(existing, 'end.sav');
       continue;
     }
-    const prev = byKeyFp.get(`${segKey}\0${fp}`) ?? byKey.get(segKey);
+    const exactMatch = byKeyFp.get(`${segKey}\0${fp}`);
+    const prev = exactMatch ?? byKey.get(segKey);
     if (!prev || !existsSync(prev.endSave)) break;
+    const hintMeta: GuessHintMeta = {
+      prevCaseHash: typeof prev.row.caseHash === 'string' ? prev.row.caseHash : null,
+      prevDepsMatch: prev.depsMatch,
+      exactStartMatch: Boolean(exactMatch),
+    };
     const vdir = storeVariant(entryDir, GUESS_HINT_DEPS, 'loaded', dir => {
       copyFileSync(prev.endSave, join(dir, 'end.sav'));
       writeFileSync(join(dir, 'row.json'), JSON.stringify({ ...prev.row, wallMs: prev.wallMs }, null, 1));
-      writeFileSync(join(dir, GUESS_HINT_MARKER), '1');
+      writeFileSync(join(dir, GUESS_HINT_MARKER), JSON.stringify(hintMeta));
     });
     seeded++;
     start = join(vdir, 'end.sav');
@@ -298,7 +413,21 @@ export async function analyzeRouteCache(opts: {
   const expected = lastIdx - firstIdx + 1;
 
   if (opts.args.noCache) {
-    return { route: opts.routeName, seed: opts.seed, expected, valid: 0, prefixesValid: false, speculated: 0, allCached: false, needEngine: true, seededGuesses: 0 };
+    return {
+      route: opts.routeName,
+      seed: opts.seed,
+      expected,
+      valid: 0,
+      prefixesValid: false,
+      speculated: 0,
+      guessableCount: 0,
+      missedWallMs: 0,
+      guessableWallMs: 0,
+      hasUpstreamCodeMiss: false,
+      allCached: false,
+      needEngine: true,
+      seededGuesses: 0,
+    };
   }
 
   // Apply seed and --set env before computing bench case hashes, matching route-chain.ts chainTools().
@@ -369,7 +498,7 @@ export async function analyzeRouteCache(opts: {
     }
 
     let start = emptySave;
-    const steps: { i: number; valid: string | undefined; stale: string | undefined }[] = [];
+    const steps: { i: number; caseHash: string; valid: string | undefined; stale: string | undefined }[] = [];
     for (let i = 0; i <= lastIdx; i++) {
       const caseHash = hashByKey(segmentKey(route, i));
       if (!caseHash) break;
@@ -377,7 +506,7 @@ export async function analyzeRouteCache(opts: {
       const entryDir = join(cacheDir, key);
       const valid = findVariant(baseRoot, entryDir, ['row.json', 'end.sav']);
       const stale = valid ? undefined : newestVariant(entryDir, ['row.json', 'end.sav']);
-      steps.push({ i, valid, stale });
+      steps.push({ i, caseHash, valid, stale });
       const next = valid ?? stale;
       if (!next) break;
       start = join(next, 'end.sav');
@@ -388,6 +517,23 @@ export async function analyzeRouteCache(opts: {
     const inRange = steps.filter(s => s.i >= firstIdx && s.i <= lastIdx);
     const validCount = inRange.filter(s => Boolean(s.valid)).length;
     const speculatedIndices = speculationPlan(steps).filter(idx => steps[idx]!.i >= firstIdx && steps[idx]!.i <= lastIdx);
+    const hasSetArgs = opts.args.sets.length > 0;
+    let seenCodeMiss = false;
+    let missedWallMs = 0;
+    let guessableCount = 0;
+    let guessableWallMs = 0;
+    for (const idx of speculatedIndices) {
+      const step = steps[idx]!;
+      const wall = readWallMsFromVariant(step.stale);
+      missedWallMs += wall;
+      if (!seenCodeMiss) {
+        guessableCount++;
+        guessableWallMs += wall;
+      }
+      if (isStepCodeChangeMiss(step, hasSetArgs)) {
+        seenCodeMiss = true;
+      }
+    }
     // route-chain.ts runs every segment from --from on again, cached or not, so --from needs the engine like --verify.
     const allCached = !opts.args.verify && !opts.args.from && prefixesValid && validCount === expected && speculatedIndices.length === 0;
     return {
@@ -397,6 +543,10 @@ export async function analyzeRouteCache(opts: {
       valid: validCount,
       prefixesValid,
       speculated: speculatedIndices.length,
+      guessableCount,
+      missedWallMs,
+      guessableWallMs,
+      hasUpstreamCodeMiss: seenCodeMiss,
       allCached,
       needEngine: !allCached,
       seededGuesses,
@@ -488,6 +638,7 @@ if (import.meta.main) {
 
   const emitGh = hasFlag('--github-output');
   const planMode = hasFlag('--plan');
+  const parallelCheckpoints = hasFlag('--parallel-checkpoints');
   const seedGuessesMode = hasFlag('--seed-guesses');
   const checkMode = hasFlag('--check-cached');
   const hydrateMode = hasFlag('--hydrate');
@@ -515,11 +666,11 @@ if (import.meta.main) {
     const seeds = parseSeeds(flagVal('--seeds'));
     const primarySeed = seeds[0]!;
     const plan = await analyzeRouteCache({ routeName, seed: primarySeed, args, hydrateDir, seedGuesses: true });
-    const slices = chooseGuessSlices({
-      missedCount: plan.speculated,
+    const slices = planSlicesForMode({
+      plan,
       seedCount: seeds.length,
-      noSpeculate: args.noSpeculate,
-      noCache: args.noCache,
+      args,
+      parallelCheckpoints,
     });
     const matrix = buildGuessMatrix(seeds, slices);
     writeGhOutputs({
@@ -527,6 +678,11 @@ if (import.meta.main) {
       expected: String(plan.expected),
       valid: String(plan.valid),
       speculated: String(plan.speculated),
+      guessable_count: String(plan.guessableCount),
+      missed_wall_ms: String(plan.missedWallMs),
+      guessable_wall_ms: String(plan.guessableWallMs),
+      has_upstream_code_miss: plan.hasUpstreamCodeMiss ? 'true' : 'false',
+      parallel_checkpoints: parallelCheckpoints ? 'true' : 'false',
       seeded_guesses: String(plan.seededGuesses),
       slices: String(slices),
       has_slices: slices > 0 ? 'true' : 'false',

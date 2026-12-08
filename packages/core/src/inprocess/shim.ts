@@ -172,40 +172,101 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
                     s.chatHistory.record(msgs);
                 }
             }
-            if (st.nearbyPlayers && st.nearbyPlayers.length > 0) {
+            const npDesc = Object.getOwnPropertyDescriptor(st, 'nearbyPlayers');
+            if (npDesc?.get) {
+                const origGet = npDesc.get;
+                Object.defineProperty(st, 'nearbyPlayers', {
+                    enumerable: true,
+                    configurable: true,
+                    get() {
+                        const arr = origGet.call(st);
+                        if (arr && arr.length > 0) {
+                            for (let i = 0; i < arr.length; i++) {
+                                const p = arr[i];
+                                if (p && p.worldX === undefined) { p.worldX = p.x; p.worldZ = p.z; }
+                            }
+                        }
+                        Object.defineProperty(st, 'nearbyPlayers', { value: arr, enumerable: true, writable: true, configurable: true });
+                        return arr;
+                    },
+                    set(v) {
+                        Object.defineProperty(st, 'nearbyPlayers', { value: v, enumerable: true, writable: true, configurable: true });
+                    },
+                });
+            } else if (st.nearbyPlayers && st.nearbyPlayers.length > 0) {
                 for (let i = 0; i < st.nearbyPlayers.length; i++) {
                     const p = st.nearbyPlayers[i];
                     if (p && p.worldX === undefined) { p.worldX = p.x; p.worldZ = p.z; }
                 }
             }
-            if (st.trade) {
-                const myOffer = st.trade.myOffer;
+            const patchTrade = (tr: any) => {
+                if (!tr) return tr;
+                const myOffer = tr.myOffer;
                 if (myOffer && myOffer.length > 0) {
                     for (let i = 0; i < myOffer.length; i++) {
                         const item = myOffer[i];
                         if (item && item.amount === undefined) item.amount = item.count;
                     }
                 }
-                const theirOffer = st.trade.theirOffer;
+                const theirOffer = tr.theirOffer;
                 if (theirOffer && theirOffer.length > 0) {
                     for (let i = 0; i < theirOffer.length; i++) {
                         const item = theirOffer[i];
                         if (item && item.amount === undefined) item.amount = item.count;
                     }
                 }
+                return tr;
+            };
+            const trDesc = Object.getOwnPropertyDescriptor(st, 'trade');
+            if (trDesc?.get) {
+                const origGet = trDesc.get;
+                Object.defineProperty(st, 'trade', {
+                    enumerable: true,
+                    configurable: true,
+                    get() {
+                        const tr = patchTrade(origGet.call(st));
+                        Object.defineProperty(st, 'trade', { value: tr, enumerable: true, writable: true, configurable: true });
+                        return tr;
+                    },
+                    set(v) {
+                        Object.defineProperty(st, 'trade', { value: v, enumerable: true, writable: true, configurable: true });
+                    },
+                });
+            } else if (st.trade) {
+                patchTrade(st.trade);
             }
-            if (st.skills) {
-                if (isStandardSkillArray(st.skills)) {
-                    Object.setPrototypeOf(st.skills, STANDARD_SKILLS_PROTO);
+            const attachSkillsProto = (skillsArr: any) => {
+                if (!skillsArr) return skillsArr;
+                if (isStandardSkillArray(skillsArr)) {
+                    Object.setPrototypeOf(skillsArr, STANDARD_SKILLS_PROTO);
                 } else {
-                    for (let i = 0; i < st.skills.length; i++) {
-                        const skill = st.skills[i];
+                    for (let i = 0; i < skillsArr.length; i++) {
+                        const skill = skillsArr[i];
                         const name = skill?.name;
                         if (name && !isPlaceholderSkillName(name)) {
-                            Object.defineProperty(st.skills, name, { value: skill, enumerable: false, writable: true, configurable: true });
+                            Object.defineProperty(skillsArr, name, { value: skill, enumerable: false, writable: true, configurable: true });
                         }
                     }
                 }
+                return skillsArr;
+            };
+            const skDesc = Object.getOwnPropertyDescriptor(st, 'skills');
+            if (skDesc?.get) {
+                const origGet = skDesc.get;
+                Object.defineProperty(st, 'skills', {
+                    enumerable: true,
+                    configurable: true,
+                    get() {
+                        const sk = attachSkillsProto(origGet.call(st));
+                        Object.defineProperty(st, 'skills', { value: sk, enumerable: true, writable: true, configurable: true });
+                        return sk;
+                    },
+                    set(v) {
+                        Object.defineProperty(st, 'skills', { value: v, enumerable: true, writable: true, configurable: true });
+                    },
+                });
+            } else if (st.skills) {
+                attachSkillsProto(st.skills);
             }
             s.state = st;
             s.stateReceivedAt = msg.stateReceivedAt || Date.now();

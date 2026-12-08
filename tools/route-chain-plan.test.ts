@@ -7,8 +7,9 @@ import { ROUTES, segmentKey } from '../scripts/measure/route-cases';
 import { cacheKey } from '../scripts/measure/route-chain';
 import { buildRouteManifest, ROUTE_MANIFEST_FILE, segmentSignature } from '../scripts/measure/route-manifest';
 import {
-  analyzeRouteCache, buildGuessMatrix, chooseGuessSlices, cleanGuessHints,
-  downloadMasterHydrationArtifact, hasCachedVariants, needsMasterHydration, parseRouteArgs, parseSeeds,
+  analyzeRouteCache, buildGuessMatrix, chooseGuessSlices, chooseParallelCheckpointSlices, cleanGuessHints,
+  downloadMasterHydrationArtifact, hasCachedVariants, MIN_GUESS_WALL_MS, needsMasterHydration,
+  parseRouteArgs, parseSeeds, planSlicesForMode,
 } from './route-chain-plan';
 
 test('chooseGuessSlices skips guess runners on 0/1 misses or --no-speculate/--no-cache and scales dynamically to runner cap', () => {
@@ -69,6 +70,9 @@ test('ci.yml wires route-chain-plan -> conditional dynamic route-chain-guess -> 
   expect(yml).toContain('needs: [route-chain-plan, route-chain-guess]');
   expect(yml).toContain("if: steps.cache-check.outputs.need_engine == 'true'");
   expect(yml).toContain('ROUTE_CHAIN_HYDRATE_FROM: ${{ steps.hydrate.outputs.hydrate_dir }}');
+  expect(yml).toContain('route_mode:');
+  expect(yml).toContain('parallel-checkpoints');
+  expect(yml).toContain("inputs.route_mode != 'parallel-checkpoints'");
 });
 
 test('analyzeRouteCache detects empty cache, valid 100%-hit cache, stale multi-miss speculation, and --verify/--no-cache/--from fail-closed', async () => {
@@ -279,6 +283,116 @@ test('downloadMasterHydrationArtifact and analyzeRouteCache hydrate partial/stal
     expect(needsMasterHydration({ prefixesValid: false, valid: 0, expected: 2 }, parseRouteArgs(`--from ${seg1.id}`))).toBe(true);
     expect(needsMasterHydration({ prefixesValid: true, valid: 0, expected: 2 }, parseRouteArgs(`--from ${seg1.id}`))).toBe(false);
     expect(needsMasterHydration({ prefixesValid: true, valid: 0, expected: 2 }, parseRouteArgs('--no-cache'))).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('planSlicesForMode suppresses guess waves under 4 min or after upstream code misses, and fans out parallel-checkpoints', async () => {
+  expect(chooseGuessSlices({
+    missedCount: 6,
+    seedCount: 1,
+    noSpeculate: false,
+    noCache: false,
+    missedWallMs: MIN_GUESS_WALL_MS - 1,
+    minGuessWallMs: MIN_GUESS_WALL_MS,
+  })).toBe(0);
+  expect(chooseGuessSlices({
+    missedCount: 6,
+    seedCount: 1,
+    noSpeculate: false,
+    noCache: false,
+    missedWallMs: MIN_GUESS_WALL_MS,
+    minGuessWallMs: MIN_GUESS_WALL_MS,
+  })).toBe(6);
+  expect(chooseParallelCheckpointSlices({ missedCount: 1, seedCount: 1, noCache: false })).toBe(1);
+  expect(chooseParallelCheckpointSlices({ missedCount: 25, seedCount: 1, noCache: false })).toBe(20);
+  expect(chooseParallelCheckpointSlices({ missedCount: 25, seedCount: 3, noCache: false })).toBe(6);
+
+  const route = ROUTES['ironman-plan-stages']!;
+  const seg0 = route.segments[0]!, seg1 = route.segments[1]!, seg2 = route.segments[2]!;
+  const toArg = `--to ${seg2.id}`;
+  const dir = mkdtempSync(join(tmpdir(), 'rc-plan-guess-filter-'));
+  const cacheDir = join(dir, 'loaded');
+  mkdirSync(cacheDir, { recursive: true });
+  try {
+    // Seed a 3-segment cached chain with 180s per segment (540s total > 240s threshold).
+    for (const [idx, seg] of [seg0, seg1, seg2].entries()) {
+      const segKey = segmentKey(route, idx);
+      const k = cacheKey(segKey, 'new-account', []);
+      storeVariant(join(cacheDir, k), {}, 'loaded', d => {
+        writeFileSync(join(d, 'row.json'), JSON.stringify({
+          i: idx, id: seg.id, ok: true, key: segKey, caseHash: segKey, startFingerprint: 'new-account', wallMs: 180_000,
+        }));
+        writeFileSync(join(d, 'end.sav'), '');
+      });
+    }
+
+    // Without --set, mutating caseHash across segments is an upstream code miss: downstream segments (seg1, seg2) are not guessed.
+    const codeMissPlan = await analyzeRouteCache({
+      routeName: 'ironman-plan-stages',
+      seed: 7,
+      args: parseRouteArgs(toArg),
+      cacheDir,
+      repoRoot: dir,
+      seedGuesses: true,
+      caseHashOf: key => `new-${key}`,
+    });
+    expect(codeMissPlan.speculated).toBe(3);
+    expect(codeMissPlan.hasUpstreamCodeMiss).toBe(true);
+    expect(codeMissPlan.guessableCount).toBe(1);
+    expect(planSlicesForMode({
+      plan: codeMissPlan,
+      seedCount: 1,
+      args: parseRouteArgs(toArg),
+      parallelCheckpoints: false,
+    })).toBe(0);
+
+    // Parallel-checkpoints mode still fans out across all 3 missed checkpoints directly.
+    expect(planSlicesForMode({
+      plan: codeMissPlan,
+      seedCount: 1,
+      args: parseRouteArgs(toArg),
+      parallelCheckpoints: true,
+    })).toBe(3);
+
+    // With --set (env change, prevDepsMatch=true), all 3 segments stay guessable in chained mode when >= 4 min.
+    const envDir = mkdtempSync(join(tmpdir(), 'rc-plan-env-guess-'));
+    const envCache = join(envDir, 'loaded');
+    mkdirSync(envCache, { recursive: true });
+    try {
+      for (const [idx, seg] of [seg0, seg1, seg2].entries()) {
+        const segKey = segmentKey(route, idx);
+        const k = cacheKey(segKey, 'new-account', []);
+        storeVariant(join(envCache, k), {}, 'loaded', d => {
+          writeFileSync(join(d, 'row.json'), JSON.stringify({
+            i: idx, id: seg.id, ok: true, key: segKey, caseHash: segKey, startFingerprint: 'new-account', wallMs: 180_000,
+          }));
+          writeFileSync(join(d, 'end.sav'), '');
+        });
+      }
+      const envSetArgs = parseRouteArgs(`--set FOO=1 ${toArg}`);
+      const envMissPlan = await analyzeRouteCache({
+        routeName: 'ironman-plan-stages',
+        seed: 7,
+        args: envSetArgs,
+        cacheDir: envCache,
+        repoRoot: envDir,
+        seedGuesses: true,
+        caseHashOf: key => `env-${key}`,
+      });
+      expect(envMissPlan.hasUpstreamCodeMiss).toBe(false);
+      expect(envMissPlan.guessableCount).toBe(3);
+      expect(envMissPlan.guessableWallMs).toBe(540_000);
+      expect(planSlicesForMode({
+        plan: envMissPlan,
+        seedCount: 1,
+        args: envSetArgs,
+        parallelCheckpoints: false,
+      })).toBe(3);
+    } finally {
+      rmSync(envDir, { recursive: true, force: true });
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -156,7 +156,7 @@ export function hydrateCacheFromManifestDir(
   return hydrated;
 }
 
-type ChainOpts = { from?: string; to?: string; cache: boolean; verify: boolean; trace: boolean; sets: string[]; hydrateFrom?: string };
+type ChainOpts = { from?: string; to?: string; cache: boolean; verify: boolean; trace: boolean; sets: string[]; hydrateFrom?: string; parallelCheckpoints?: boolean };
 type BenchResult = { ok: boolean; savedTicks?: number; endPlaytime?: number; endFingerprint?: string; endSettled?: boolean; result: string | null };
 
 // The bench environment of a chain, and the bench modules it reads, loaded once.
@@ -578,7 +578,7 @@ const staleWallMs = (stale: string | undefined, fallback: number): number => {
 
 // Runs pass 1 and returns the variant folders it stored, relative to CACHE_ROOT. With `slice`, it runs only that slice
 // of the missed segments, even one alone, and the chain walk runs in another job.
-async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: number, slice?: Slice): Promise<string[]> {
+async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: number, slice?: Slice): Promise<{ stored: string[]; failed: number }> {
   const tools = await chainTools(seed, opts.sets);
   pruneRouteCache();
   if (opts.hydrateFrom) {
@@ -590,6 +590,7 @@ async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: numb
   const dir = join(OUT_ROOT, route.name, `seed-${seed}`, 'speculate');
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
+  const first = opts.from ? route.segments.findIndex(s => s.id === opts.from) : 0;
   const last = opts.to ? route.segments.findIndex(s => s.id === opts.to) : route.segments.length - 1;
   let start = join(dir, 'start.sav');
   writeFileSync(start, new Uint8Array());
@@ -607,14 +608,14 @@ async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: numb
     if (!next) break;
     start = join(next, 'end.sav');
   }
-  const missed = speculationPlan(steps).map(i => steps[i]!);
+  const missed = speculationPlan(steps).filter(i => steps[i]!.i >= first && steps[i]!.i <= last).map(i => steps[i]!);
   const DEFAULT_WALL_MS = 60_000;
   const plan = slice ? guessSlices(missed.map(s => staleWallMs(s.stale, DEFAULT_WALL_MS)), slice.count)[slice.index - 1]!.map(k => missed[k]!) : missed;
   const stored: string[] = [];
   // One segment to run is the chain walk's own first run: nothing runs beside it.
-  if (!slice && plan.length < 2) return stored;
+  if (!slice && !opts.parallelCheckpoints && plan.length < 2) return { stored, failed: 0 };
   const t0 = Date.now();
-  let next = 0, passed = 0;
+  let next = 0, passed = 0, failed = 0;
   const slotBase = Number(process.env.BENCH_SLOT_BASE ?? 0);
   const workerCount = Math.min(jobs, plan.length);
   const pool = createWarmSegmentPool(seed, {
@@ -647,6 +648,16 @@ async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: numb
           };
           const saved = tools.store(step.entryDir, tools.cases.get(key)!, endSave, run.text, modules, row);
           stored.push(relative(CACHE_ROOT, saved.variantDir).replaceAll('\\', '/'));
+        } else {
+          failed++;
+          if (opts.parallelCheckpoints) {
+            const benchLog = join(dir, `${name}.bench.log`);
+            if (existsSync(benchLog)) {
+              console.log(`ROUTE_CHAIN_FAIL ${name}\n${readFileSync(benchLog, 'utf8').split('\n').filter(l => !/^AIO_BENCH_(COVERAGE|PLANNERS)/.test(l)).slice(-40).join('\n')}`);
+            } else {
+              console.log(`ROUTE_CHAIN_FAIL ${name} ${run.failure ?? 'failed'}`);
+            }
+          }
         }
         console.log(`ROUTE_CHAIN_SPECULATE ${JSON.stringify({ seed, i: step.i, id: seg.id, ok, guessed: !!steps[step.i - 1]?.stale, wallMs: Date.now() - s0 })}`);
       }
@@ -654,8 +665,8 @@ async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: numb
   } finally {
     await pool.stop();
   }
-  console.log(`ROUTE_CHAIN_SPECULATE_DONE ${JSON.stringify({ seed, ran: plan.length, missed: missed.length, ...(slice ? { slice: `${slice.index}/${slice.count}` } : {}), ok: passed, jobs: workerCount, wallMs: Date.now() - t0 })}`);
-  return stored;
+  console.log(`ROUTE_CHAIN_SPECULATE_DONE ${JSON.stringify({ seed, ran: plan.length, missed: missed.length, ...(slice ? { slice: `${slice.index}/${slice.count}` } : {}), ok: passed, failed, jobs: workerCount, wallMs: Date.now() - t0 })}`);
+  return { stored, failed };
 }
 
 // How many segments pass 1 may run at once: ROUTE_CHAIN_SPECULATE, cut to the engines that fit in free memory.
@@ -835,7 +846,7 @@ if (import.meta.main) {
   const seeds = value('--seeds'), seedJobs = Math.max(1, Number(value('--seed-jobs') ?? 1)), seed = Number(value('--seed') ?? 7), guessSlice = value('--guess-slice');
   if (guessSlice && seeds) throw new Error('--guess-slice runs one seed: give --seed');
   const from = value('--from'), to = value('--to'), hydrateFrom = value('--hydrate-from') ?? process.env.ROUTE_CHAIN_HYDRATE_FROM;
-  const trace = has('--trace'), noCache = has('--no-cache'), verify = has('--verify'), noSpeculate = has('--no-speculate');
+  const trace = has('--trace'), noCache = has('--no-cache'), verify = has('--verify'), noSpeculate = has('--no-speculate'), parallelCheckpoints = has('--parallel-checkpoints');
   const name = argv.shift() ?? 'ironman-plan-stages';
   if (argv.length) throw new Error(`unknown arguments: ${argv.join(' ')}`);
   const route = ROUTES[name];
@@ -865,15 +876,20 @@ if (import.meta.main) {
     console.log(`ROUTE_CHAIN_SEEDS ${JSON.stringify({ route: route.name, seeds: list, ticks, failed: reports.map(r => r?.failed ?? null), median: okTicks.length ? okTicks[Math.floor((okTicks.length - 1) / 2)] : null })}`);
     process.exit(ticks.every(t => t !== null) ? 0 : 1);
   }
-  const opts: ChainOpts = { from, to, cache: !noCache, verify, trace, sets, hydrateFrom };
+  const opts: ChainOpts = { from, to, cache: !noCache, verify, trace, sets, hydrateFrom, parallelCheckpoints };
   const guesses = opts.cache && !verify && !from && !trace && !noSpeculate;
+  if (parallelCheckpoints && !guessSlice) {
+    const out = opts.cache && !noCache ? await speculate(route, seed, opts, speculateJobs()) : { stored: [], failed: 0 };
+    process.exit(out.failed > 0 ? 1 : 0);
+  }
   if (guessSlice) {
     // The chain walk runs in its own job: this job only runs its slice and lists what it stored for that job.
     const manifest = join(OUT_ROOT, route.name, `seed-${seed}`, 'guess-stored.txt');
     mkdirSync(join(OUT_ROOT, route.name, `seed-${seed}`), { recursive: true });
-    const stored = guesses ? await speculate(route, seed, opts, 1, parseSlice(guessSlice)) : [];
-    writeFileSync(manifest, stored.map(s => `${s}\n`).join(''));
-    process.exit(0);
+    const runGuesses = parallelCheckpoints ? opts.cache && !noCache : guesses;
+    const res = runGuesses ? await speculate(route, seed, opts, 1, parseSlice(guessSlice)) : { stored: [], failed: 0 };
+    writeFileSync(manifest, res.stored.map(s => `${s}\n`).join(''));
+    process.exit(parallelCheckpoints && res.failed > 0 ? 1 : 0);
   }
   const jobs = guesses ? speculateJobs() : 0;
   if (jobs > 1) await speculate(route, seed, opts, jobs);

@@ -8,7 +8,7 @@ const clients=new WeakMap<object,unknown>();
 export function registerRouteActor(sdk:object,client:unknown):void {if(client&&typeof client==='object')clients.set(unwrapGuarded(sdk),client);}
 export function accountForSdk(sdk:any):Account {
     const raw=unwrapGuarded(sdk);
-    const state=raw.getState(),client=clients.get(raw),actor=accountFromState(state);
+    const state=raw.getState(),client=clients.get(raw),actor=accountFromState(state,{skipVisibleLocs:true});
     if(client&&typeof client==='object'){
         if(!equipmentObserved(client))delete actor.worn;
         if((client as {ingame?:boolean}).ingame!==true)delete actor.doorStates;
@@ -23,8 +23,21 @@ let stateRules:Door[]|undefined;
 // These are current visible loc witnesses, never a remembered opening receipt.
 // Closed at the original anchor wins over an inconsistent/stale open variant.
 export function observedDoorStates(state:any,doors?:readonly Door[]):Record<string,boolean>{
-    const result:Record<string,boolean>={};if(state?.inGame===false||!Array.isArray(state?.nearbyLocs))return result;
+    const result:Record<string,boolean>={};if(state?.inGame===false)return result;
     const rules=doors??(stateRules??=loadDoors().filter(d=>d.kind==='team') as unknown as Door[]);
+    if(!doors){
+        const p=state?.player;
+        const locsDesc=state&&typeof state==='object'?Object.getOwnPropertyDescriptor(state,'nearbyLocs'):undefined;
+        if(locsDesc?.get&&p&&Number.isInteger(p.worldX)&&Number.isInteger(p.worldZ)&&Number.isInteger(p.level)){
+            let anyNear=false;
+            for(const d of rules){
+                if(d.kind!=='team'||!d.open)continue;
+                if((d.level===p.level&&Math.abs(d.x-p.worldX)<=32&&Math.abs(d.z-p.worldZ)<=32)||(d.open.level===p.level&&Math.abs(d.open.x-p.worldX)<=32&&Math.abs(d.open.z-p.worldZ)<=32)){anyNear=true;break;}
+            }
+            if(!anyNear)return result;
+        }
+    }
+    if(!Array.isArray(state?.nearbyLocs))return result;
     for(const d of rules){if(d.kind!=='team'||!d.open)continue;const at=(l:any,t:{id:number;x:number;z:number;level:number})=>l.id===t.id&&l.x===t.x&&l.z===t.z&&l.level===t.level;
         const key=`${d.level},${d.x},${d.z}`;
         if(state.nearbyLocs.some((l:any)=>at(l,d)))result[key]=false;
@@ -36,7 +49,7 @@ export function visibleLocs(state:any):ReadonlyArray<{id:number;x:number;z:numbe
     const p=state?.player;if(state?.inGame===false||!p||!Number.isInteger(p.level)||!Array.isArray(state?.nearbyLocs))return undefined;
     return state.nearbyLocs.filter((l:any)=>l&&[l.id,l.x,l.z,l.level].every(Number.isSafeInteger)&&l.id>=0&&l.x>=0&&l.x<16384&&l.z>=0&&l.z<16384&&l.level===p.level).map((l:any)=>({id:l.id,x:l.x,z:l.z,level:l.level}));
 }
-export function accountFromState(state:any):Account {
+export function accountFromState(state:any,opts?:{skipVisibleLocs?:boolean}):Account {
     const names=itemsById();
     const identify=(i:any)=>Number.isInteger(i?.id)?names.get(i.id)?.debugname:typeof i?.name==='string'?i.name.toLowerCase().replace(/ /g,'_'):undefined;
     const skills:Record<string,number>={},baseSkills:Record<string,number>={};
@@ -52,7 +65,7 @@ export function accountFromState(state:any):Account {
     const doorStates=observedDoorStates(state);
     const coins=held.filter((i:any)=>identify(i)==='coins').reduce((n:number,i:any)=>n+i.count,0);
     const counts:Record<string,number>={};for(const i of held){const n=identify(i);if(typeof n==='string')counts[n]=(counts[n]??0)+i.count;}
-    return {visibleLocs:visibleLocs(state),skills,baseSkills,...(combatLevel!==undefined?{combatLevel}:{}),coins,counts,items:held.map(identify).filter((s:unknown):s is string=>typeof s==='string'),varps:{},...(worn?.every((s:unknown)=>typeof s==='string')?{worn:worn as string[]}:{}),...(Object.keys(doorStates).length?{doorStates}:{})};
+    return {...(opts?.skipVisibleLocs?{}:{visibleLocs:visibleLocs(state)}),skills,baseSkills,...(combatLevel!==undefined?{combatLevel}:{}),coins,counts,items:held.map(identify).filter((s:unknown):s is string=>typeof s==='string'),varps:{},...(worn?.every((s:unknown)=>typeof s==='string')?{worn:worn as string[]}:{}),...(Object.keys(doorStates).length?{doorStates}:{})};
 }
 
 export interface FlagGrid {isFlagged(x:number,z:number,level:number,mask:number):boolean;__set(x:number,z:number,level:number,mask:number):void;changeWall?(x:number,z:number,level:number,angle:number,shape:number,blockrange:boolean,route:boolean,add:boolean):void}

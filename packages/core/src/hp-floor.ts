@@ -382,28 +382,30 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         const att = attackersOf(st);
         let biggest = 0;
         for (const d of drops) biggest = Math.max(biggest, d.damage);
-        const prayers = st?.prayers;
-        const hasPrayerPts = (prayers?.prayerPoints ?? 0) > 0;
-        const activePrayers: readonly boolean[] | undefined = prayers?.activePrayers;
-        const styleProtected = (style: AttackStyle): boolean =>
-            hasPrayerPts && (
-                (style === 'melee' && activePrayers?.[14] === true)
-                || (style === 'ranged' && activePrayers?.[13] === true)
-                || (style === 'magic' && activePrayers?.[12] === true)
-            );
-        const stylesMap = att.npcs.length ? getAttackStyles() : null;
-        const threatsMap = att.npcs.length ? getNpcThreats() : null;
         let estimate = 0;
-        for (const n of att.npcs) {
-            const id = typeof n.id === 'number' ? n.id : undefined;
-            const threat = id !== undefined ? threatsMap?.get(id) : undefined;
-            const npcStyles = id !== undefined ? stylesMap?.get(id) : undefined;
-            const effectiveStyles: readonly AttackStyle[] | undefined = npcStyles
-                ?? (threat && threat.meleeMaxHit > 0 && threat.rangedMaxHit === 0 && threat.magicMaxHit === 0 ? ['melee'] : undefined);
-            if (effectiveStyles?.length === 1 && styleProtected(effectiveStyles[0]!)) continue;
-            estimate += threat && threat.maxHit > 0
-                ? threat.maxHit
-                : npcMaxHitEstimate(typeof n.combatLevel === 'number' ? n.combatLevel : null);
+        if (att.npcs.length > 0) {
+            const prayers = st?.prayers;
+            const hasPrayerPts = (prayers?.prayerPoints ?? 0) > 0;
+            const activePrayers: readonly boolean[] | undefined = prayers?.activePrayers;
+            const styleProtected = (style: AttackStyle): boolean =>
+                hasPrayerPts && (
+                    (style === 'melee' && activePrayers?.[14] === true)
+                    || (style === 'ranged' && activePrayers?.[13] === true)
+                    || (style === 'magic' && activePrayers?.[12] === true)
+                );
+            const stylesMap = getAttackStyles();
+            const threatsMap = getNpcThreats();
+            for (const n of att.npcs) {
+                const id = typeof n.id === 'number' ? n.id : undefined;
+                const threat = id !== undefined ? threatsMap?.get(id) : undefined;
+                const npcStyles = id !== undefined ? stylesMap?.get(id) : undefined;
+                const effectiveStyles: readonly AttackStyle[] | undefined = npcStyles
+                    ?? (threat && threat.meleeMaxHit > 0 && threat.rangedMaxHit === 0 && threat.magicMaxHit === 0 ? ['melee'] : undefined);
+                if (effectiveStyles?.length === 1 && styleProtected(effectiveStyles[0]!)) continue;
+                estimate += threat && threat.maxHit > 0
+                    ? threat.maxHit
+                    : npcMaxHitEstimate(typeof n.combatLevel === 'number' ? n.combatLevel : null);
+            }
         }
         for (const q of att.players) estimate += playerMaxHitEstimate(q.combatLevel);
         curMaxHit = Math.max(biggest, estimate);

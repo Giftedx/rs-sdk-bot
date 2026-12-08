@@ -145,12 +145,16 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
     const animTickMs = Number(process.env.SIM_TICK_MS ?? 300);
     const cyclesPerTick = Math.max(1, Math.round(animTickMs / 20));
     const liteCycle = (client as { tickCycle?: () => void }).tickCycle?.bind(client);
+    const liteCycleN = (client as { tickCycles?: (n: number) => void }).tickCycles?.bind(client);
     let owedCycles = 0, wallSpeed: number | undefined;
     const ageOwed = () => {
-        if (!owedCycles || !liteCycle) return;
+        if (!owedCycles) return;
         const stream = (client as { conn?: { stream?: { available?: number } } }).conn?.stream;
         if (!(Number(stream?.available) > 0)) return;
-        for (let i = 0; i < owedCycles; i++) liteCycle();
+        if (liteCycleN) liteCycleN(owedCycles);
+        else if (liteCycle) {
+            for (let i = 0; i < owedCycles; i++) liteCycle();
+        }
         owedCycles = 0;
     };
 

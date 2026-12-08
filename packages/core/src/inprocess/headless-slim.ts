@@ -5,6 +5,99 @@ import { plugin } from 'bun';
 import { readFileSync } from 'node:fs';
 import { vendor } from './transport';
 
+export function slimClientStreamSource(src: string): string {
+    return replaceOrKeep(src, [
+        [
+            `    async readBytes(dst: Uint8Array, off: number, len: number): Promise<void> {
+        if (this.dummy) {
+            return;
+        }
+
+        await this.wsin.readBytes(dst, off, len);
+    }`,
+            `    readBytesSync(dst: Uint8Array, off: number, len: number): boolean {
+        if (this.dummy) {
+            return true;
+        }
+        return this.wsin.readBytesSync(dst, off, len);
+    }
+
+    async readBytes(dst: Uint8Array, off: number, len: number): Promise<void> {
+        if (this.dummy) {
+            return;
+        }
+
+        await this.wsin.readBytes(dst, off, len);
+    }`,
+        ],
+        [
+            `    async readBytes(dst: Uint8Array, off: number, len: number): Promise<Uint8Array> {
+        let remaining = len;
+        let dstPos = off;
+
+        while (remaining > 0) {
+            let event = this.nextEvent();
+            if (!event) {
+                if (this.closed) {
+                    throw this.socket;
+                }
+
+                event = await this.waitForEvent();
+            }
+
+            const count = event.readBytes(dst, dstPos, remaining);
+            this.total -= count;
+            dstPos += count;
+            remaining -= count;
+        }
+
+        return dst;
+    }`,
+            `    readBytesSync(dst: Uint8Array, off: number, len: number): boolean {
+        if (this.total < len) {
+            return false;
+        }
+        let remaining = len;
+        let dstPos = off;
+        while (remaining > 0) {
+            const event = this.nextEvent();
+            if (!event) {
+                return false;
+            }
+            const count = event.readBytes(dst, dstPos, remaining);
+            this.total -= count;
+            dstPos += count;
+            remaining -= count;
+        }
+        return true;
+    }
+
+    async readBytes(dst: Uint8Array, off: number, len: number): Promise<Uint8Array> {
+        let remaining = len;
+        let dstPos = off;
+
+        while (remaining > 0) {
+            let event = this.nextEvent();
+            if (!event) {
+                if (this.closed) {
+                    throw this.socket;
+                }
+
+                event = await this.waitForEvent();
+            }
+
+            const count = event.readBytes(dst, dstPos, remaining);
+            this.total -= count;
+            dstPos += count;
+            remaining -= count;
+        }
+
+        return dst;
+    }`,
+        ],
+    ], 'ClientStream.ts');
+}
+
 const trimmedIfLists = new WeakSet<object>();
 let slimPluginInstalled = false;
 
@@ -667,8 +760,12 @@ export function slimLiteClientSource(src: string): string {
             'export const MAX_PLAYER_COUNT = 2048;\nconst SHARED_ENTITY_UPDATE_IDS = new Int32Array(MAX_PLAYER_COUNT);\nconst SHARED_ENTITY_REMOVAL_IDS = new Int32Array(MAX_PLAYER_COUNT);',
         ],
         [
+            "import { handlePacket } from './protocol/incoming.js';",
+            "import { handlePacket, handlePacketSync } from './protocol/incoming.js';",
+        ],
+        [
             '    playerIds: Int32Array = new Int32Array(MAX_PLAYER_COUNT);',
-            '    playerIds: Int32Array = new Int32Array(256);',
+            '    playerIds: Int32Array = new Int32Array(256);\n    invVersion = 0;\n    statVersion = 0;\n    varVersion = 0;\n    groundObjVersion = 0;',
         ],
         [
             '    npc: (ClientNpc | null)[] = new TypedArray1d(16384, null);\n    npcIds: Int32Array = new Int32Array(16384);',
@@ -691,7 +788,104 @@ export function slimLiteClientSource(src: string): string {
             '        // Int32Array var/varServ are zero-initialized.',
         ],
         [
-            `        return {
+            `    async pumpPackets(): Promise<void> {
+        let guard = 0;
+        while (!this.loggedOut && (await handlePacket(this))) {
+            if (++guard > 5000) {
+                break;
+            }
+        }
+        this.snapEntities();
+    }`,
+            `    async pumpPackets(): Promise<void> {
+        const stream = this.conn?.stream as { readBytesSync?: (dst: Uint8Array, off: number, len: number) => boolean; available?: number } | undefined;
+        let guard = 0;
+        if (stream && typeof stream.readBytesSync === 'function') {
+            while (!this.loggedOut && (stream.available ?? 0) > 0 && handlePacketSync(this)) {
+                if (++guard > 5000) {
+                    break;
+                }
+            }
+            if (!this.loggedOut && guard <= 5000 && (stream.available ?? 0) > 0) {
+                while (!this.loggedOut && (await handlePacket(this))) {
+                    if (++guard > 5000) {
+                        break;
+                    }
+                }
+            }
+        } else {
+            while (!this.loggedOut && (await handlePacket(this))) {
+                if (++guard > 5000) {
+                    break;
+                }
+            }
+        }
+        if (guard > 0) {
+            this.snapEntities();
+        }
+    }`,
+        ],
+        [
+            `    tickCycle(): void {
+        this.cycle.value++;
+        this.ageAnims();
+    }`,
+            `    tickCycle(): void {
+        this.cycle.value++;
+        this.ageAnims();
+    }
+
+    tickCycles(count: number): void {
+        if (count <= 0) return;
+        let active: ClientEntity[] | null = null;
+        const lp = this.localPlayer;
+        if (lp && (lp.spotanimId !== -1 || lp.primaryAnim !== -1 || lp.primaryAnimDelay > 0)) {
+            (active ??= []).push(lp);
+        }
+        for (let i = 0; i < this.playerCount; i++) {
+            const p = this.players[this.playerIds[i]];
+            if (p && (p.spotanimId !== -1 || p.primaryAnim !== -1 || p.primaryAnimDelay > 0)) {
+                (active ??= []).push(p);
+            }
+        }
+        for (let i = 0; i < this.npcCount; i++) {
+            const n = this.npc[this.npcIds[i]];
+            if (n && (n.spotanimId !== -1 || n.primaryAnim !== -1 || n.primaryAnimDelay > 0)) {
+                (active ??= []).push(n);
+            }
+        }
+        if (!active) {
+            this.cycle.value += count;
+            return;
+        }
+        for (let k = 0; k < count; k++) {
+            this.cycle.value++;
+            for (let i = 0; i < active.length; i++) {
+                this.ageEntityAnim(active[i]!);
+            }
+        }
+    }`,
+        ],
+        [
+            `        const dialogOptions: Array<{ index: number; text: string; componentId?: number; buttonType?: number }> = [];
+        const allDialogComponents: Array<{ id: number; type: number; buttonType: number; option: string; text: string }> = [];
+        if (this.chatModalId !== -1) {
+            for (const opt of this.getDialogOptions()) {
+                dialogOptions.push({ index: opt.index, text: opt.text, componentId: opt.componentId, buttonType: opt.buttonType });
+            }
+            for (const comp of this.debugDialogComponents()) {
+                allDialogComponents.push(comp);
+            }
+        }
+
+        const interfaceOptions: Array<{ index: number; text: string; componentId: number }> = [];
+        if (this.isViewportInterfaceOpen()) {
+            for (const opt of this.getInterfaceOptions()) {
+                interfaceOptions.push({ index: opt.index, text: opt.text, componentId: opt.componentId });
+            }
+        }
+
+        return {
             ...baseState,
             dialog: {
                 ...baseState.dialog,
@@ -710,21 +904,74 @@ export function slimLiteClientSource(src: string): string {
             modalInterface: this.getModalInterface()
         };`,
             `        const out = baseState as BotWorldState;
-        out.dialog = {
-            ...baseState.dialog,
-            isOpen: this.isDialogOpen(),
-            options: dialogOptions,
-            isWaiting: this.isWaitingForDialog(),
-            allComponents: allDialogComponents
-        };
-        out.interface = {
-            isOpen: this.isViewportInterfaceOpen(),
-            interfaceId: this.getViewportInterface(),
-            options: interfaceOptions,
-            debugInfo: this.isViewportInterfaceOpen() ? this.getInterfaceDebugInfo(this.getViewportInterface()) : []
-        };
-        out.modalOpen = this.isModalOpen();
-        out.modalInterface = this.getModalInterface();
+        const modalOpen = this.isModalOpen();
+        const modalInterface = this.getModalInterface();
+        const dialogOpen = this.isDialogOpen();
+        const dialogWaiting = this.isWaitingForDialog();
+        const client = this;
+        const baseDialogDesc = Object.getOwnPropertyDescriptor(baseState, 'dialog');
+        let dialogMaterialized: BotWorldState['dialog'] | null = null;
+        Object.defineProperty(out, 'dialog', {
+            enumerable: true,
+            configurable: true,
+            get() {
+                if (dialogMaterialized !== null) return dialogMaterialized;
+                client.interfaces.activate();
+                const d = baseDialogDesc?.get ? baseDialogDesc.get.call(out) : baseDialogDesc?.value;
+                const dialogOptions: Array<{ index: number; text: string; componentId?: number; buttonType?: number }> = [];
+                const allDialogComponents: Array<{ id: number; type: number; buttonType: number; option: string; text: string }> = [];
+                if (dialogOpen) {
+                    for (const opt of client.getDialogOptions()) {
+                        dialogOptions.push({ index: opt.index, text: opt.text, componentId: opt.componentId, buttonType: opt.buttonType });
+                    }
+                    for (const comp of client.debugDialogComponents()) {
+                        allDialogComponents.push(comp);
+                    }
+                }
+                dialogMaterialized = {
+                    ...d,
+                    isOpen: dialogOpen,
+                    options: dialogOptions,
+                    isWaiting: dialogWaiting,
+                    allComponents: allDialogComponents
+                };
+                Object.defineProperty(out, 'dialog', { value: dialogMaterialized, enumerable: true, writable: true, configurable: true });
+                return dialogMaterialized;
+            },
+            set(value) {
+                dialogMaterialized = value;
+                Object.defineProperty(out, 'dialog', { value, enumerable: true, writable: true, configurable: true });
+            }
+        });
+        let ifaceMaterialized: BotWorldState['interface'] | null = null;
+        Object.defineProperty(out, 'interface', {
+            enumerable: true,
+            configurable: true,
+            get() {
+                if (ifaceMaterialized !== null) return ifaceMaterialized;
+                client.interfaces.activate();
+                const interfaceOptions: Array<{ index: number; text: string; componentId: number }> = [];
+                if (modalOpen) {
+                    for (const opt of client.getInterfaceOptions()) {
+                        interfaceOptions.push({ index: opt.index, text: opt.text, componentId: opt.componentId });
+                    }
+                }
+                ifaceMaterialized = {
+                    isOpen: modalOpen,
+                    interfaceId: modalInterface,
+                    options: interfaceOptions,
+                    debugInfo: modalOpen ? client.getInterfaceDebugInfo(modalInterface) : []
+                };
+                Object.defineProperty(out, 'interface', { value: ifaceMaterialized, enumerable: true, writable: true, configurable: true });
+                return ifaceMaterialized;
+            },
+            set(value) {
+                ifaceMaterialized = value;
+                Object.defineProperty(out, 'interface', { value, enumerable: true, writable: true, configurable: true });
+            }
+        });
+        out.modalOpen = modalOpen;
+        out.modalInterface = modalInterface;
         return out;`,
         ],
     ], 'LiteClient.ts');
@@ -846,19 +1093,19 @@ export function slimZoneSource(src: string): string {
     return replaceOrKeep(src, [
         [
             '            if (inArea) {\n                if (!c.groundObj[level][x][z]) {\n                    c.groundObj[level][x][z] = new LinkList();\n                }\n                c.groundObj[level][x][z]?.push(new ClientObj(type, count));\n            }',
-            '            if (inArea) {\n                const row = (c.groundObj[level][x] ??= new Array(BuildArea.SIZE).fill(null));\n                if (!row[z]) row[z] = new LinkList();\n                row[z]!.push(new ClientObj(type, count));\n            }',
+            '            if (inArea) {\n                const row = (c.groundObj[level][x] ??= new Array(BuildArea.SIZE).fill(null));\n                if (!row[z]) row[z] = new LinkList();\n                row[z]!.push(new ClientObj(type, count));\n                c.groundObjVersion = (c.groundObjVersion ?? 0) + 1;\n            }',
         ],
         [
             '            if (inArea) {\n                const objs = c.groundObj[level][x][z];\n                if (objs) {\n                    for (let obj = objs.head(); obj !== null; obj = objs.next()) {\n                        if (obj.id === (type & 0x7fff)) {\n                            obj.unlink();\n                            break;\n                        }\n                    }\n                    if (objs.head() === null) {\n                        c.groundObj[level][x][z] = null;\n                    }\n                }\n            }',
-            '            if (inArea) {\n                const row = c.groundObj[level][x];\n                const objs = row?.[z];\n                if (objs) {\n                    for (let obj = objs.head(); obj !== null; obj = objs.next()) {\n                        if (obj.id === (type & 0x7fff)) {\n                            obj.unlink();\n                            break;\n                        }\n                    }\n                    if (objs.head() === null) {\n                        row![z] = null;\n                    }\n                }\n            }',
+            '            if (inArea) {\n                const row = c.groundObj[level][x];\n                const objs = row?.[z];\n                if (objs) {\n                    for (let obj = objs.head(); obj !== null; obj = objs.next()) {\n                        if (obj.id === (type & 0x7fff)) {\n                            obj.unlink();\n                            break;\n                        }\n                    }\n                    if (objs.head() === null) {\n                        row![z] = null;\n                    }\n                    c.groundObjVersion = (c.groundObjVersion ?? 0) + 1;\n                }\n            }',
         ],
         [
             '            if (inArea) {\n                const objs = c.groundObj[level][x][z];',
-            '            if (inArea) {\n                const objs = c.groundObj[level][x]?.[z];',
+            '            if (inArea) {\n                c.groundObjVersion = (c.groundObjVersion ?? 0) + 1;\n                const objs = c.groundObj[level][x]?.[z];',
         ],
         [
             '            if (inArea && pid !== c.selfSlot) {\n                if (!c.groundObj[level][x][z]) {\n                    c.groundObj[level][x][z] = new LinkList();\n                }\n                c.groundObj[level][x][z]?.push(new ClientObj(id, count));\n            }',
-            '            if (inArea && pid !== c.selfSlot) {\n                const row = (c.groundObj[level][x] ??= new Array(BuildArea.SIZE).fill(null));\n                if (!row[z]) row[z] = new LinkList();\n                row[z]!.push(new ClientObj(id, count));\n            }',
+            '            if (inArea && pid !== c.selfSlot) {\n                const row = (c.groundObj[level][x] ??= new Array(BuildArea.SIZE).fill(null));\n                if (!row[z]) row[z] = new LinkList();\n                row[z]!.push(new ClientObj(id, count));\n                c.groundObjVersion = (c.groundObjVersion ?? 0) + 1;\n            }',
         ],
     ], 'zone.ts');
 }
@@ -866,8 +1113,268 @@ export function slimZoneSource(src: string): string {
 export function slimIncomingSource(src: string): string {
     return replaceOrKeep(src, [
         [
+            'export async function handlePacket(c: LiteClient): Promise<boolean> {',
+            `export function handlePacketSync(c: LiteClient): boolean {
+    const stream = c.conn.stream as typeof c.conn.stream & { readBytesSync?: (dst: Uint8Array, off: number, len: number) => boolean };
+    if (typeof stream.readBytesSync !== 'function') {
+        return false;
+    }
+    let available = stream.available;
+    if (available === 0) {
+        return false;
+    }
+    if (c.ptype === -1) {
+        if (!stream.readBytesSync(c.conn.in.data, 0, 1)) return false;
+        c.ptype = (c.conn.in.data[0] & 0xff) - c.conn.randomIn.nextInt & 0xff;
+        c.psize = ServerProtSizes[c.ptype];
+        available--;
+    }
+    if (c.psize === -1) {
+        if (available <= 0 || !stream.readBytesSync(c.conn.in.data, 0, 1)) return false;
+        c.psize = c.conn.in.data[0] & 0xff;
+        available--;
+    }
+    if (c.psize === -2) {
+        if (available <= 1 || !stream.readBytesSync(c.conn.in.data, 0, 2)) return false;
+        c.conn.in.pos = 0;
+        c.psize = c.conn.in.g2();
+        available -= 2;
+    }
+    if (available < c.psize) {
+        return false;
+    }
+    const buf = c.conn.in;
+    buf.pos = 0;
+    if (!stream.readBytesSync(buf.data, 0, c.psize)) return false;
+    c.ptype2 = c.ptype1;
+    c.ptype1 = c.ptype0;
+    c.ptype0 = c.ptype;
+    const opcode = c.ptype;
+    const psize = c.psize;
+    c.ptype = -1;
+    c.packetsReceived++;
+    try {
+        dispatch(c, opcode, buf, psize);
+    } catch (err) {
+        c.recordDispatchError(opcode, err);
+    }
+    return true;
+}
+
+export async function handlePacket(c: LiteClient): Promise<boolean> {`,
+        ],
+        [
+            `        case ServerProt.UPDATE_INV_STOP_TRANSMIT: {
+            const inv = c.ifMutable(buf.g2());
+            if (inv?.linkObjType) {
+                for (let i = 0; i < inv.linkObjType.length; i++) {
+                    inv.linkObjType[i] = 0;
+                }
+            }
+            return;
+        }`,
+            `        case ServerProt.UPDATE_INV_STOP_TRANSMIT: {
+            const inv = c.ifMutable(buf.g2());
+            if (inv?.linkObjType) {
+                for (let i = 0; i < inv.linkObjType.length; i++) {
+                    inv.linkObjType[i] = 0;
+                }
+            }
+            c.invVersion = (c.invVersion ?? 0) + 1;
+            return;
+        }`,
+        ],
+        [
+            `        case ServerProt.UPDATE_INV_FULL: {
+            const inv = c.ifMutable(buf.g2());
+            if (!inv?.linkObjType || !inv.linkObjNumber) {
+                return;
+            }
+            const size = buf.g2(); // 289: g1 -> g2 (members bank > 255 slots)
+            for (let i = 0; i < size; i++) {
+                inv.linkObjType[i] = buf.g2();
+                let count = buf.g1();
+                if (count === 255) {
+                    count = buf.g4();
+                }
+                inv.linkObjNumber[i] = count;
+            }
+            for (let i = size; i < inv.linkObjType.length; i++) {
+                inv.linkObjType[i] = 0;
+                inv.linkObjNumber[i] = 0;
+            }
+            return;
+        }`,
+            `        case ServerProt.UPDATE_INV_FULL: {
+            const inv = c.ifMutable(buf.g2());
+            if (!inv?.linkObjType || !inv.linkObjNumber) {
+                return;
+            }
+            const size = buf.g2(); // 289: g1 -> g2 (members bank > 255 slots)
+            for (let i = 0; i < size; i++) {
+                inv.linkObjType[i] = buf.g2();
+                let count = buf.g1();
+                if (count === 255) {
+                    count = buf.g4();
+                }
+                inv.linkObjNumber[i] = count;
+            }
+            for (let i = size; i < inv.linkObjType.length; i++) {
+                inv.linkObjType[i] = 0;
+                inv.linkObjNumber[i] = 0;
+            }
+            c.invVersion = (c.invVersion ?? 0) + 1;
+            return;
+        }`,
+        ],
+        [
+            `        case ServerProt.UPDATE_INV_PARTIAL: {
+            const inv = c.ifMutable(buf.g2());
+            if (!inv?.linkObjType || !inv.linkObjNumber) {
+                return;
+            }
+            while (buf.pos < psize) {
+                const slot = buf.gsmart(); // 289: g1 -> gsmart
+                const id = buf.g2();
+                let count = buf.g1();
+                if (count === 255) {
+                    count = buf.g4();
+                }
+                if (slot >= 0 && slot < inv.linkObjType.length) {
+                    inv.linkObjType[slot] = id;
+                    inv.linkObjNumber[slot] = count;
+                }
+            }
+            return;
+        }`,
+            `        case ServerProt.UPDATE_INV_PARTIAL: {
+            const inv = c.ifMutable(buf.g2());
+            if (!inv?.linkObjType || !inv.linkObjNumber) {
+                return;
+            }
+            while (buf.pos < psize) {
+                const slot = buf.gsmart(); // 289: g1 -> gsmart
+                const id = buf.g2();
+                let count = buf.g1();
+                if (count === 255) {
+                    count = buf.g4();
+                }
+                if (slot >= 0 && slot < inv.linkObjType.length) {
+                    inv.linkObjType[slot] = id;
+                    inv.linkObjNumber[slot] = count;
+                }
+            }
+            c.invVersion = (c.invVersion ?? 0) + 1;
+            return;
+        }`,
+        ],
+        [
+            `            for (let i = 0; i < 98; i++) {
+                if (xp >= LiteClient.levelExperience[i]) {
+                    c.statBaseLevel[stat] = i + 2;
+                }
+            }
+            return;`,
+            `            for (let i = 0; i < 98; i++) {
+                if (xp >= LiteClient.levelExperience[i]) {
+                    c.statBaseLevel[stat] = i + 2;
+                } else {
+                    break;
+                }
+            }
+            c.statVersion = (c.statVersion ?? 0) + 1;
+            return;`,
+        ],
+        [
+            `        case ServerProt.RESET_ANIMS: {
+            for (const p of c.players) {
+                if (p) {
+                    p.primaryAnim = -1;
+                }
+            }
+            for (const n of c.npc) {
+                if (n) {
+                    n.primaryAnim = -1;
+                }
+            }
+            return;
+        }`,
+            `        case ServerProt.RESET_ANIMS: {
+            for (let i = 0, len = c.players.length; i < len; i++) {
+                const p = c.players[i];
+                if (p) {
+                    p.primaryAnim = -1;
+                }
+            }
+            for (let i = 0, len = c.npc.length; i < len; i++) {
+                const n = c.npc[i];
+                if (n) {
+                    n.primaryAnim = -1;
+                }
+            }
+            return;
+        }`,
+        ],
+        [
+            `        case ServerProt.VARP_SMALL: {
+            const varpId = buf.g2();
+            const value = buf.g1b();
+            c.varServ[varpId] = value;
+            c.var[varpId] = value;
+            return;
+        }
+        case ServerProt.VARP_LARGE: {
+            const varpId = buf.g2();
+            const value = buf.g4();
+            c.varServ[varpId] = value;
+            c.var[varpId] = value;
+            return;
+        }
+        case ServerProt.VARP_SYNC: {
+            for (let i = 0; i < c.var.length; i++) {
+                c.var[i] = c.varServ[i];
+            }
+            return;
+        }`,
+            `        case ServerProt.VARP_SMALL: {
+            const varpId = buf.g2();
+            const value = buf.g1b();
+            c.varServ[varpId] = value;
+            c.var[varpId] = value;
+            c.varVersion = (c.varVersion ?? 0) + 1;
+            return;
+        }
+        case ServerProt.VARP_LARGE: {
+            const varpId = buf.g2();
+            const value = buf.g4();
+            c.varServ[varpId] = value;
+            c.var[varpId] = value;
+            c.varVersion = (c.varVersion ?? 0) + 1;
+            return;
+        }
+        case ServerProt.VARP_SYNC: {
+            for (let i = 0; i < c.var.length; i++) {
+                c.var[i] = c.varServ[i];
+            }
+            c.varVersion = (c.varVersion ?? 0) + 1;
+            return;
+        }`,
+        ],
+        [
+            '    for (let i = 0; i < 16384; i++) {\n        const npc: ClientNpc | null = c.npc[i];',
+            '    for (let i = 0, nlen = c.npc.length; i < nlen; i++) {\n        const npc: ClientNpc | null = c.npc[i];',
+        ],
+        [
+            '    for (let i = 0; i < MAX_PLAYER_COUNT; i++) {\n        const player: ClientPlayer | null = c.players[i];',
+            '    for (let i = 0, plen = c.players.length; i < plen; i++) {\n        const player: ClientPlayer | null = c.players[i];',
+        ],
+        [
             '                    if (x >= 0 && z >= 0 && x < BuildArea.SIZE && z < BuildArea.SIZE) {\n                        c.groundObj[c.minusedlevel][x][z] = null;\n                    }',
             '                    if (x >= 0 && z >= 0 && x < BuildArea.SIZE && z < BuildArea.SIZE) {\n                        const row = c.groundObj[c.minusedlevel][x];\n                        if (row) row[z] = null;\n                    }',
+        ],
+        [
+            '            c.world.clearZoneOverlay(c.minusedlevel, c.mapBuildBaseX + c.zoneUpdateX, c.mapBuildBaseZ + c.zoneUpdateZ);\n            return;',
+            '            c.world.clearZoneOverlay(c.minusedlevel, c.mapBuildBaseX + c.zoneUpdateX, c.mapBuildBaseZ + c.zoneUpdateZ);\n            c.groundObjVersion = (c.groundObjVersion ?? 0) + 1;\n            return;',
         ],
         [
             `    for (let x = startTileX; x !== endTileX; x += dirX) {
@@ -902,7 +1409,8 @@ export function slimIncomingSource(src: string): string {
             }
         }
     }
-    c.groundObj = nextGround;`,
+    c.groundObj = nextGround;
+    c.groundObjVersion = (c.groundObjVersion ?? 0) + 1;`,
         ],
     ], 'incoming.ts');
 }
@@ -913,8 +1421,9 @@ export function slimCollisionBuilderSource(src: string): string {
             'export function buildCollision(index: LocIndex, baseX: number, baseZ: number, maps: (CollisionMap | null)[], overlay?: ReadonlyMap<number, number>): void {\n    for (let level = 0; level < BuildArea.LEVELS; level++) {\n        if (!maps[level]) {\n            maps[level] = new CollisionMap();\n        }\n        maps[level]!.reset();\n    }',
             `const LOC_LAYERS = [LocLayer.WALL, LocLayer.WALL_DECOR, LocLayer.GROUND, LocLayer.GROUND_DECOR] as const;
 const STATIC_COLLISION_CACHE = new WeakMap<object, Map<string, CollisionMap[]>>();
-const STATIC_COLLISION_MAX = 6;
+const STATIC_COLLISION_MAX = 24;
 const ALL_LEVELS_MASK = (1 << BuildArea.LEVELS) - 1;
+const FLAGS_SECTION = 4;
 
 function getStaticCollision(index: LocIndex, baseX: number, baseZ: number): CollisionMap[] {
     let byOrigin = STATIC_COLLISION_CACHE.get(index as unknown as object);
@@ -975,6 +1484,112 @@ function buildCollisionInto(index: LocIndex, baseX: number, baseZ: number, maps:
             maps[level] = new CollisionMap();
         }
         maps[level]!.reset();
+    }
+    const getChunkFn = typeof (index as { getChunk?: unknown }).getChunk === 'function'
+        ? (sec: number, lvl: number, cx: number, cz: number) =>
+            (index as { getChunk: (s: number, l: number, cx: number, cz: number) => Int32Array | null }).getChunk(sec, lvl, cx, cz)
+        : null;
+    if (getChunkFn) {
+        const cx0 = (baseX >> 6) & 0xff;
+        const cx1 = ((baseX + BuildArea.SIZE - 1) >> 6) & 0xff;
+        const cz0 = (baseZ >> 6) & 0xff;
+        const cz1 = ((baseZ + BuildArea.SIZE - 1) >> 6) & 0xff;
+        const cxSpan = cx1 - cx0 + 1;
+        const czSpan = cz1 - cz0 + 1;
+        const loadGrid = (sec: number, lvl: number): { grids: (Int32Array | null)[]; any: boolean } => {
+            const grids: (Int32Array | null)[] = new Array(cxSpan * czSpan);
+            let any = false;
+            for (let cx = 0; cx < cxSpan; cx++) {
+                for (let cz = 0; cz < czSpan; cz++) {
+                    const g = getChunkFn(sec, lvl, (cx0 + cx) & 0xff, (cz0 + cz) & 0xff);
+                    grids[cx * czSpan + cz] = g;
+                    if (g) any = true;
+                }
+            }
+            return { grids, any };
+        };
+        const link1 = loadGrid(FLAGS_SECTION, 1);
+        const linkGrids = link1.any ? link1.grids : null;
+        for (let level = 0; level < BuildArea.LEVELS; level++) {
+            if (((levelMask & (1 << level)) === 0) && (level === 0 || (levelMask & (1 << (level - 1))) === 0)) continue;
+            const flagSet = level === 1 ? link1 : loadGrid(FLAGS_SECTION, level);
+            if (!flagSet.any) continue;
+            const fg = flagSet.grids;
+            for (let x = 0; x < BuildArea.SIZE; x++) {
+                const wx = baseX + x;
+                const cxOff = ((wx >> 6) - cx0) * czSpan;
+                const lxShift = (wx & 63) << 6;
+                for (let z = 0; z < BuildArea.SIZE; z++) {
+                    const wz = baseZ + z;
+                    const cIdx = cxOff + ((wz >> 6) - cz0);
+                    const g = fg[cIdx];
+                    if (!g) continue;
+                    const tileIdx = lxShift | (wz & 63);
+                    if ((g[tileIdx]! & MapFlag.Block) === 0) continue;
+                    let trueLevel = level;
+                    if (linkGrids) {
+                        const lg = linkGrids[cIdx];
+                        if (lg && (lg[tileIdx]! & MapFlag.LinkBelow) !== 0) trueLevel--;
+                    }
+                    if (trueLevel >= 0 && (levelMask & (1 << trueLevel)) !== 0) {
+                        maps[trueLevel]?.blockGround(x, z);
+                    }
+                }
+            }
+        }
+        const hasOverlay = Boolean(overlay && overlay.size > 0);
+        for (let level = 0; level < BuildArea.LEVELS; level++) {
+            if (((levelMask & (1 << level)) === 0) && (level === 0 || (levelMask & (1 << (level - 1))) === 0)) continue;
+            const layerGrids: ((Int32Array | null)[] | null)[] = [null, null, null, null];
+            let anyLayer = hasOverlay;
+            for (let li = 0; li < LOC_LAYERS.length; li++) {
+                const loaded = loadGrid(LOC_LAYERS[li]!, level);
+                if (loaded.any) {
+                    layerGrids[li] = loaded.grids;
+                    anyLayer = true;
+                }
+            }
+            if (!anyLayer) continue;
+            for (let li = 0; li < LOC_LAYERS.length; li++) {
+                const layer = LOC_LAYERS[li]!;
+                const lgArr = layerGrids[li];
+                if (!lgArr && !hasOverlay) continue;
+                const layerBase = (layer & 0x3) * 0x40000000 + (level & 0x3) * 0x10000000;
+                for (let x = 1; x < BuildArea.SIZE - 1; x++) {
+                    const wx = baseX + x;
+                    const cxOff = ((wx >> 6) - cx0) * czSpan;
+                    const lxShift = (wx & 63) << 6;
+                    const ovX = layerBase + (wx & 0x3fff) * 0x4000;
+                    for (let z = 1; z < BuildArea.SIZE - 1; z++) {
+                        const wz = baseZ + z;
+                        const cIdx = cxOff + ((wz >> 6) - cz0);
+                        const tileIdx = lxShift | (wz & 63);
+                        let value = 0;
+                        if (hasOverlay) {
+                            const ov = overlay!.get(ovX + (wz & 0x3fff));
+                            if (ov !== undefined) value = ov === -1 ? 0 : ov;
+                            else if (lgArr) {
+                                const g = lgArr[cIdx];
+                                if (g) value = g[tileIdx]!;
+                            }
+                        } else {
+                            const g = lgArr![cIdx];
+                            if (g) value = g[tileIdx]!;
+                        }
+                        if (!value) continue;
+                        let trueLevel = level;
+                        if (linkGrids) {
+                            const linkG = linkGrids[cIdx];
+                            if (linkG && (linkG[tileIdx]! & MapFlag.LinkBelow) !== 0) trueLevel--;
+                        }
+                        if (trueLevel < 0 || (levelMask & (1 << trueLevel)) === 0) continue;
+                        const map = maps[trueLevel];
+                        if (map) applyLoc(map, x, z, valueLocId(value), valueShape(value), valueAngle(value));
+                    }
+                }
+            }
+        }
+        return;
     }`,
         ],
         [
@@ -1175,10 +1790,32 @@ export class BotStateCollector implements ScanProvider {`,
     private _styleTab = -999;
     private _styleWeapon = '';
     private _styleRaw = -999;
-    private _styleCache: CombatStyleState | null = null;`,
+    private _styleCache: CombatStyleState | null = null;
+    private _skillsVer = -1;
+    private _skillsCache: SkillState[] | null = null;
+    private _invVer = -1;
+    private _invCache: InventoryItem[] | null = null;
+    private _equipVer = -1;
+    private _equipCache: InventoryItem[] | null = null;
+    private _prayerVer = -1;
+    private _prayerPts = -1;
+    private _prayerLvl = -1;
+    private _prayerCache: PrayerState | null = null;
+    private _groundVer = -1;
+    private _groundLevel = -1;
+    private _groundTileX = -1;
+    private _groundTileZ = -1;
+    private _groundBaseX = -1;
+    private _groundBaseZ = -1;
+    private _groundProbe = false;
+    private _groundMap: unknown = null;
+    private _groundMapVer: unknown = undefined;
+    private _groundCache: GroundItem[] | null = null;`,
         ],
         [
-            `        return {
+            `        const equipment = this.collectInventory(EQUIPMENT_INTERFACE_ID);
+
+        return {
             tick: currentTick,
             combatTargetTelemetryVersion: 1,
             revision: this.publicationRevision,
@@ -1212,62 +1849,144 @@ export class BotStateCollector implements ScanProvider {`,
             autoRetaliateEnabled: (c.var?.[172] ?? 1) === 0,
             opFeedback: this.collectOpFeedback(currentTick)
         };`,
-            `        const state: BotState = {
+            `        if ((c.chatModalId ?? -1) !== -1 && typeof this.client.captureDialogToHistory === 'function') {
+            this.client.captureDialogToHistory();
+        }
+        const activateIf = () => { (c as { interfaces?: { activate?: () => void } }).interfaces?.activate?.(); };
+        const state: BotState = {
             tick: currentTick,
             combatTargetTelemetryVersion: 1,
             revision: this.publicationRevision,
             player: this.collectPlayerState(currentTick, clientCycle),
-            skills: this.collectSkills(),
-            inventory: this.collectInventory(INVENTORY_INTERFACE_ID),
-            equipment,
-            combatStyle: this.collectCombatStyle(equipment),
-            nearbyNpcs: this.collectNearbyNpcs(clientCycle),
-            nearbyPlayers: this.collectNearbyPlayers(clientCycle),
+            skills: null as unknown as SkillState[],
+            inventory: null as unknown as InventoryItem[],
+            equipment: null as unknown as InventoryItem[],
+            combatStyle: undefined,
+            nearbyNpcs: null as unknown as NearbyNpc[],
+            nearbyPlayers: null as unknown as NearbyPlayer[],
             nearbyLocs: null as unknown as NearbyLoc[],
-            groundItems: this.collectGroundItems(),
+            groundItems: null as unknown as GroundItem[],
             gameMessages: this.collectGameMessages(currentTick, publish),
             recentDialogs: this.collectRecentDialogs(currentTick, publish),
-            menuActions: this.collectMenuActions(),
-            shop: this.collectShopState(),
-            bank: this.collectBankState(),
-            trade: this.collectTradeState(),
-            ge: collectGEState(IfType.list, c.mainModalId ?? -1),
+            menuActions: null as unknown as MenuAction[],
+            shop: null as unknown as ShopState,
+            bank: null as unknown as BankState,
+            trade: undefined,
+            ge: undefined,
             inGame: c.ingame || false,
             combatEvents: [...this.combatEvents],
-            dialog: this.collectDialogState(),
-            interface: this.collectInterfaceState(),
+            dialog: null as unknown as DialogState,
+            interface: null as unknown as InterfaceState,
             modalOpen: (c.mainModalId ?? -1) !== -1,
             modalInterface: c.mainModalId ?? -1,
-            prayers: this.collectPrayerState(),
+            prayers: null as unknown as PrayerState,
             isSkulled: (c.var?.[78] ?? 0) > 0,
             autoRetaliateEnabled: (c.var?.[172] ?? 1) === 0,
             opFeedback: this.collectOpFeedback(currentTick)
         };
-        let locsMaterialized: NearbyLoc[] | null = null;
-        Object.defineProperty(state, 'nearbyLocs', {
-            enumerable: true,
-            configurable: true,
-            get: () => {
-                if (locsMaterialized === null) {
-                    locsMaterialized = this.collectNearbyLocs();
-                    Object.defineProperty(state, 'nearbyLocs', {
-                        value: locsMaterialized,
+        const lazyProp = <K extends keyof BotState>(key: K, compute: () => BotState[K]) => {
+            let materialized: BotState[K] | undefined;
+            let done = false;
+            Object.defineProperty(state, key, {
+                enumerable: true,
+                configurable: true,
+                get: () => {
+                    if (!done) {
+                        materialized = compute();
+                        done = true;
+                        Object.defineProperty(state, key, {
+                            value: materialized,
+                            enumerable: true,
+                            writable: true,
+                            configurable: true,
+                        });
+                    }
+                    return materialized!;
+                },
+                set: (value: BotState[K]) => {
+                    materialized = value;
+                    done = true;
+                    Object.defineProperty(state, key, {
+                        value,
                         enumerable: true,
                         writable: true,
                         configurable: true,
                     });
-                }
-                return locsMaterialized;
-            },
-            set: (value: NearbyLoc[]) => {
-                locsMaterialized = value;
-                Object.defineProperty(state, 'nearbyLocs', {
-                    value,
-                    enumerable: true,
-                    writable: true,
-                    configurable: true,
-                });
-            },
+                },
+            });
+        };
+        lazyProp('skills', () => {
+            const ver = c.statVersion;
+            if (ver !== undefined && this._skillsVer === ver && this._skillsCache) {
+                return this._skillsCache.slice();
+            }
+            const res = this.collectSkills();
+            if (ver !== undefined) {
+                this._skillsVer = ver;
+                this._skillsCache = res;
+                return res.slice();
+            }
+            return res;
+        });
+        lazyProp('inventory', () => {
+            const ver = c.invVersion;
+            if (ver !== undefined && this._invVer === ver && this._invCache) {
+                return this._invCache.slice();
+            }
+            activateIf();
+            const res = this.collectInventory(INVENTORY_INTERFACE_ID);
+            if (ver !== undefined) {
+                this._invVer = ver;
+                this._invCache = res;
+                return res.slice();
+            }
+            return res;
+        });
+        lazyProp('equipment', () => {
+            const ver = c.invVersion;
+            if (ver !== undefined && this._equipVer === ver && this._equipCache) {
+                return this._equipCache.slice();
+            }
+            activateIf();
+            const res = this.collectInventory(EQUIPMENT_INTERFACE_ID);
+            if (ver !== undefined) {
+                this._equipVer = ver;
+                this._equipCache = res;
+                return res.slice();
+            }
+            return res;
+        });
+        lazyProp('combatStyle', () => {
+            activateIf();
+            return this.collectCombatStyle(state.equipment);
+        });
+        lazyProp('nearbyNpcs', () => this.collectNearbyNpcs(clientCycle));
+        lazyProp('nearbyPlayers', () => this.collectNearbyPlayers(clientCycle));
+        lazyProp('nearbyLocs', () => this.collectNearbyLocs());
+        lazyProp('groundItems', () => this.collectGroundItems());
+        lazyProp('menuActions', () => this.collectMenuActions());
+        lazyProp('shop', () => { activateIf(); return this.collectShopState(); });
+        lazyProp('bank', () => { activateIf(); return this.collectBankState(); });
+        lazyProp('trade', () => { activateIf(); return this.collectTradeState(); });
+        lazyProp('ge', () => { activateIf(); return collectGEState(IfType.list, c.mainModalId ?? -1); });
+        lazyProp('dialog', () => { activateIf(); return this.collectDialogState(); });
+        lazyProp('interface', () => { activateIf(); return this.collectInterfaceState(); });
+        lazyProp('prayers', () => {
+            const varVer = c.varVersion;
+            const pts = c.statEffectiveLevel?.[5] ?? 0;
+            const lvl = c.statBaseLevel?.[5] ?? 0;
+            if (varVer !== undefined && this._prayerVer === varVer && this._prayerPts === pts && this._prayerLvl === lvl && this._prayerCache) {
+                return { activePrayers: this._prayerCache.activePrayers.slice(), prayerPoints: pts, prayerLevel: lvl };
+            }
+            activateIf();
+            const res = this.collectPrayerState();
+            if (varVer !== undefined) {
+                this._prayerVer = varVer;
+                this._prayerPts = pts;
+                this._prayerLvl = lvl;
+                this._prayerCache = res;
+            }
+            return res;
         });
         return state;`,
         ],
@@ -1444,7 +2163,133 @@ export class BotStateCollector implements ScanProvider {`,
         ],
         [
             '        const baseZ = c.mapBuildBaseZ || 0;\n        const probeReady = this.reachProbeReady();',
-            '        const baseZ = c.mapBuildBaseZ || 0;\n        const probeReady = npcCount > 0 && this.reachProbeReady();',
+            '        const baseZ = c.mapBuildBaseZ || 0;\n        let probeChecked = false;\n        let probeReady = false;',
+        ],
+        [
+            `            const size = (npcType.size as number | undefined) ?? 1;
+            const reachable = probeReady
+                ? this.reachProbe.canReachEntity(tileSceneX, tileSceneZ, size)
+                : undefined;
+
+            npcs.push({
+                kind: 'npc',
+                id: npcType.id,
+                index: npcIndex,
+                name: npcType.name || 'Unknown',
+                combatLevel: npcType.vislevel || 0,
+                x: npcWorldX,
+                z: npcWorldZ,
+                tileX: baseX + tileSceneX,
+                tileZ: baseZ + tileSceneZ,
+                size,
+                distance,
+                hp,
+                maxHp,
+                healthPercent,
+                targetIndex: targetId,
+                inCombat,
+                lastCombatTick: this.lastNpcCombatTicks.get(npcIndex) ?? null,
+                animId: npc.primaryAnim ?? -1,
+                spotanimId: npc.spotanimId ?? -1,
+                optionsWithIndex,
+                options: optionsWithIndex.map(o => o.text),
+                reachable
+            });`,
+            `            const size = (npcType.size as number | undefined) ?? 1;
+            const entry: NearbyNpc = {
+                kind: 'npc',
+                id: npcType.id,
+                index: npcIndex,
+                name: npcType.name || 'Unknown',
+                combatLevel: npcType.vislevel || 0,
+                x: npcWorldX,
+                z: npcWorldZ,
+                tileX: baseX + tileSceneX,
+                tileZ: baseZ + tileSceneZ,
+                size,
+                distance,
+                hp,
+                maxHp,
+                healthPercent,
+                targetIndex: targetId,
+                inCombat,
+                lastCombatTick: this.lastNpcCombatTicks.get(npcIndex) ?? null,
+                animId: npc.primaryAnim ?? -1,
+                spotanimId: npc.spotanimId ?? -1,
+                optionsWithIndex,
+                options: optionsWithIndex.map(o => o.text),
+                reachable: undefined
+            };
+            Object.defineProperty(entry, 'reachable', {
+                enumerable: true,
+                configurable: true,
+                get: () => {
+                    if (!probeChecked) {
+                        probeChecked = true;
+                        probeReady = this.reachProbeReady();
+                    }
+                    const val = probeReady ? this.reachProbe.canReachEntity(tileSceneX, tileSceneZ, size) : undefined;
+                    Object.defineProperty(entry, 'reachable', { value: val, enumerable: true, writable: true, configurable: true });
+                    return val;
+                },
+                set: (v: boolean | undefined) => {
+                    Object.defineProperty(entry, 'reachable', { value: v, enumerable: true, writable: true, configurable: true });
+                },
+            });
+            npcs.push(entry);`,
+        ],
+        [
+            '        const probeReadyPlayers = this.reachProbeReady();',
+            '        let probeCheckedP = false;\n        let probeReadyPlayers = false;',
+        ],
+        [
+            `            players.push({
+                kind: 'player',
+                index: playerIndex,
+                name: player.name,
+                combatLevel: player.combatLevel || 0,
+                x: playerWorldX,
+                z: playerWorldZ,
+                distance,
+                combatTargetType: target.type,
+                combatTargetIndex: target.index,
+                inCombat: corroborated,
+                reachable: probeReadyPlayers
+                    ? this.reachProbe.canReachEntity(player.routeX?.[0] ?? (player.x || 0) >> 7, player.routeZ?.[0] ?? (player.z || 0) >> 7, 1)
+                    : undefined
+            });`,
+            `            const pRouteX = player.routeX?.[0] ?? (player.x || 0) >> 7;
+            const pRouteZ = player.routeZ?.[0] ?? (player.z || 0) >> 7;
+            const pEntry: NearbyPlayer = {
+                kind: 'player',
+                index: playerIndex,
+                name: player.name,
+                combatLevel: player.combatLevel || 0,
+                x: playerWorldX,
+                z: playerWorldZ,
+                distance,
+                combatTargetType: target.type,
+                combatTargetIndex: target.index,
+                inCombat: corroborated,
+                reachable: undefined
+            };
+            Object.defineProperty(pEntry, 'reachable', {
+                enumerable: true,
+                configurable: true,
+                get: () => {
+                    if (!probeCheckedP) {
+                        probeCheckedP = true;
+                        probeReadyPlayers = this.reachProbeReady();
+                    }
+                    const val = probeReadyPlayers ? this.reachProbe.canReachEntity(pRouteX, pRouteZ, 1) : undefined;
+                    Object.defineProperty(pEntry, 'reachable', { value: val, enumerable: true, writable: true, configurable: true });
+                    return val;
+                },
+                set: (v: boolean | undefined) => {
+                    Object.defineProperty(pEntry, 'reachable', { value: v, enumerable: true, writable: true, configurable: true });
+                },
+            });
+            players.push(pEntry);`,
         ],
         [
             `            const optionsWithIndex: NpcOption[] = [];
@@ -1476,12 +2321,17 @@ export class BotStateCollector implements ScanProvider {`,
     }`,
         ],
         [
+            '        if (!player || !world) return locs;\n\n        const probeReady = this.reachProbeReady();',
+            '        if (!player || !world) return locs;',
+        ],
+        [
             `        // Scan nearby tiles (default 15 tile radius)
         const scanRadius = radius ?? 15;`,
             `        const scanRadius = radius ?? 15;
         const curMap = c.collision?.[currentLevel] ?? null;
         const curMapVer = curMap?.version ?? -1;
-        const canMemo = radius === undefined && typeof world.version === 'number' && (!probeReady || typeof curMap?.version === 'number');
+        const reachWanted = this.reachabilityEnabled;
+        const canMemo = radius === undefined && typeof world.version === 'number' && (!reachWanted || typeof curMap?.version === 'number');
         if (canMemo
             && this._locCache !== null
             && this._locCacheWorld === world
@@ -1491,7 +2341,7 @@ export class BotStateCollector implements ScanProvider {`,
             && this._locCacheLevel === currentLevel
             && this._locCacheTileX === playerTileX
             && this._locCacheTileZ === playerTileZ
-            && this._locCacheProbeReady === probeReady
+            && this._locCacheProbeReady === reachWanted
             && this._locCacheMap === curMap
             && this._locCacheMapVer === curMapVer) {
             return this._locCache.slice();
@@ -1500,7 +2350,45 @@ export class BotStateCollector implements ScanProvider {`,
             const useBuckets = scanRadius <= 32;
             const buckets: NearbyLoc[][] | null = useBuckets ? Array.from({ length: scanRadius + 1 }, () => []) : null;
             const probe: any = this.reachProbe;
-            const hasDirectReach = probeReady && typeof probe.canReachLocShape === 'function';
+            const hasDirectReach = reachWanted && typeof probe.canReachLocShape === 'function';
+            let locProbeChecked = false;
+            let locProbeReady = false;
+            const evalLocReach = (tx: number, tz: number, id: number, shape: number, angle: number): boolean | undefined => {
+                if (!locProbeChecked) {
+                    locProbeChecked = true;
+                    locProbeReady = this.reachProbeReady();
+                }
+                if (!locProbeReady) return undefined;
+                return hasDirectReach
+                    ? probe.canReachLocShape(tx, tz, id, shape, angle)
+                    : (this.reachProbe.canReachLoc(tx, tz, id) ?? undefined);
+            };
+            const pushLazyLoc = (dstArr: NearbyLoc[], locId: number, name: string, x: number, z: number, tx: number, tz: number, distance: number, optionsWithIndex: LocOption[], options: string[], shape: number, angle: number) => {
+                const locObj: NearbyLoc = {
+                    id: locId,
+                    name,
+                    x,
+                    z,
+                    level: currentLevel,
+                    distance,
+                    optionsWithIndex,
+                    options,
+                    reachable: undefined,
+                };
+                Object.defineProperty(locObj, 'reachable', {
+                    enumerable: true,
+                    configurable: true,
+                    get: () => {
+                        const val = evalLocReach(tx, tz, locId, shape, angle);
+                        Object.defineProperty(locObj, 'reachable', { value: val, enumerable: true, writable: true, configurable: true });
+                        return val;
+                    },
+                    set: (v: boolean | undefined) => {
+                        Object.defineProperty(locObj, 'reachable', { value: v, enumerable: true, writable: true, configurable: true });
+                    },
+                });
+                dstArr.push(locObj);
+            };
             const minX = Math.max(0, playerTileX - scanRadius);
             const maxX = Math.min(103, playerTileX + scanRadius);
             const minZ = Math.max(0, playerTileZ - scanRadius);
@@ -1575,22 +2463,7 @@ export class BotStateCollector implements ScanProvider {`,
                                 try {
                                     const meta = getLocMeta(LocType.list(locId), locId);
                                     if (!meta) continue;
-                                    const reachable = probeReady
-                                        ? (hasDirectReach
-                                            ? probe.canReachLocShape(tileX, tileZ, locId, (val >>> 2) & 0x1f, val & 0x3)
-                                            : (this.reachProbe.canReachLoc(tileX, tileZ, locId) ?? undefined))
-                                        : undefined;
-                                    dst.push({
-                                        id: locId,
-                                        name: layer === 2 ? meta.rockName : meta.name,
-                                        x: wx,
-                                        z: wz,
-                                        level: currentLevel,
-                                        distance,
-                                        optionsWithIndex: meta.optionsWithIndex,
-                                        options: meta.options,
-                                        reachable,
-                                    });
+                                    pushLazyLoc(dst, locId, layer === 2 ? meta.rockName : meta.name, wx, wz, tileX, tileZ, distance, meta.optionsWithIndex, meta.options, (val >>> 2) & 0x1f, val & 0x3);
                                 } catch { /* ignore errors */ }
                             }
                         }
@@ -1611,22 +2484,7 @@ export class BotStateCollector implements ScanProvider {`,
                             try {
                                 const meta = getLocMeta(LocType.list(locId), locId);
                                 if (!meta) continue;
-                                const reachable = probeReady
-                                    ? (hasDirectReach
-                                        ? probe.canReachLocShape(tileX, tileZ, locId, (val >>> 2) & 0x1f, val & 0x3)
-                                        : (this.reachProbe.canReachLoc(tileX, tileZ, locId) ?? undefined))
-                                    : undefined;
-                                dst.push({
-                                    id: locId,
-                                    name: layer === 2 ? meta.rockName : meta.name,
-                                    x: baseX + tileX,
-                                    z: baseZ + tileZ,
-                                    level: currentLevel,
-                                    distance,
-                                    optionsWithIndex: meta.optionsWithIndex,
-                                    options: meta.options,
-                                    reachable,
-                                });
+                                pushLazyLoc(dst, locId, layer === 2 ? meta.rockName : meta.name, baseX + tileX, baseZ + tileZ, tileX, tileZ, distance, meta.optionsWithIndex, meta.options, (val >>> 2) & 0x1f, val & 0x3);
                             } catch { /* ignore errors */ }
                         }
                     }
@@ -1648,14 +2506,15 @@ export class BotStateCollector implements ScanProvider {`,
                 this._locCacheLevel = currentLevel;
                 this._locCacheTileX = playerTileX;
                 this._locCacheTileZ = playerTileZ;
-                this._locCacheProbeReady = probeReady;
+                this._locCacheProbeReady = reachWanted;
                 this._locCacheMap = curMap;
                 this._locCacheMapVer = curMapVer;
                 this._locCache = locs;
                 return locs.slice();
             }
             return locs;
-        }`,
+        }
+        const probeReady = this.reachProbeReady();`,
         ],
         [
             `        const probeReady = this.reachProbeReady();
@@ -1695,13 +2554,30 @@ export class BotStateCollector implements ScanProvider {`,
 
                         const distance = Math.max(Math.abs(dx), Math.abs(dz));`,
             `        const currentLevel = c.minusedlevel || 0;
-        const levelRows = objStacks[currentLevel];
-        if (!levelRows || levelRows.length === 0) return items;
-
         const playerTileX = (player.x || 0) >> 7;
         const playerTileZ = (player.z || 0) >> 7;
         const baseX = c.mapBuildBaseX || 0;
         const baseZ = c.mapBuildBaseZ || 0;
+        const gVer = c.groundObjVersion;
+        const curMap = c.collision?.[currentLevel] ?? null;
+        const curMapVer = (curMap as { version?: number } | null)?.version;
+        const canMemoGround = radius === undefined && gVer !== undefined && (!this.reachabilityEnabled || curMapVer !== undefined);
+        if (canMemoGround
+            && this._groundCache !== null
+            && this._groundVer === gVer
+            && this._groundLevel === currentLevel
+            && this._groundTileX === playerTileX
+            && this._groundTileZ === playerTileZ
+            && this._groundBaseX === baseX
+            && this._groundBaseZ === baseZ
+            && this._groundProbe === this.reachabilityEnabled
+            && this._groundMap === curMap
+            && this._groundMapVer === curMapVer) {
+            return this._groundCache.slice();
+        }
+        const levelRows = objStacks[currentLevel];
+        if (!levelRows || levelRows.length === 0) return items;
+
         const scanRadius = radius ?? 15;
         const minX = Math.max(0, playerTileX - scanRadius);
         const maxX = Math.min(levelRows.length - 1, Math.min(103, playerTileX + scanRadius));
@@ -1768,10 +2644,33 @@ export class BotStateCollector implements ScanProvider {`,
         }
         return messages;`,
         ],
+        [
+            `        // Sort by distance
+        items.sort((a, b) => a.distance - b.distance);
+        return items;`,
+            `        items.sort((a, b) => a.distance - b.distance);
+        if (radius === undefined
+            && c.groundObjVersion !== undefined
+            && (!this.reachabilityEnabled || (c.collision?.[c.minusedlevel || 0] as { version?: number } | null)?.version !== undefined)) {
+            this._groundVer = c.groundObjVersion;
+            this._groundLevel = c.minusedlevel || 0;
+            this._groundTileX = (player.x || 0) >> 7;
+            this._groundTileZ = (player.z || 0) >> 7;
+            this._groundBaseX = c.mapBuildBaseX || 0;
+            this._groundBaseZ = c.mapBuildBaseZ || 0;
+            this._groundProbe = this.reachabilityEnabled;
+            this._groundMap = c.collision?.[this._groundLevel] ?? null;
+            this._groundMapVer = (this._groundMap as { version?: number } | null)?.version;
+            this._groundCache = items;
+            return items.slice();
+        }
+        return items;`,
+        ],
     ], 'StateCollector.ts');
 }
 
 export const SLIM_TRANSFORMS: readonly [RegExp, (src: string) => string][] = [
+    [/[\\/]webclient[\\/]src[\\/]io[\\/]ClientStream\.ts(?:\?.*)?$/, slimClientStreamSource],
     [/[\\/]webclient[\\/]src[\\/]datastruct[\\/]LruCache\.ts(?:\?.*)?$/, slimLruCacheSource],
     [/[\\/]webclient[\\/]src[\\/]dash3d[\\/]Model\.ts(?:\?.*)?$/, slimModelSource],
     [/[\\/]webclient[\\/]src[\\/]dash3d[\\/]Pix3D\.ts(?:\?.*)?$/, slimPix3dSource],
