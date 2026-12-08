@@ -2124,7 +2124,7 @@ export function selectCombatLootCandidate<T extends { id: number; name: string; 
     cooldowns: ReadonlyMap<string, number>,
     tick: number,
     telegrab = false,
-    opts: { inventory?: readonly { id: number; count: number }[]; includeGlobalLoot?: boolean } = {},
+    opts: { inventory?: readonly { id: number; count: number }[]; includeGlobalLoot?: boolean; ignoreIds?: ReadonlySet<number> } = {},
 ): T | undefined {
     if (!groundItems?.length) return undefined;
     const includeGlobalLoot = opts.includeGlobalLoot ?? drops.source !== '$^';
@@ -2134,6 +2134,7 @@ export function selectCombatLootCandidate<T extends { id: number; name: string; 
     let bestPriority = 0;
     for (let i = 0; i < groundItems.length; i++) {
         const item = groundItems[i]!;
+        if (opts.ignoreIds?.has(item.id)) continue;
         if (!telegrab && (item.reachable === false || item.distance > LOOT_MAX_MELEE_DIST)) continue;
         if ((cooldowns.get(lootItemKey(item)) ?? 0) > tick) continue;
         const matchesTarget = drops.test(item.name);
@@ -2397,7 +2398,7 @@ export const CONFIGS: Record<
         npc: /^chaos druid$/i,
         spot: { x: 3110, z: 9936 },
         bankSpot: { x: 3094, z: 3491 },
-        drops: /(herb|snape grass|nature rune|law rune|air rune|vial of water|uncut |half of a key)/i,
+        drops: /(herb|snape grass|nature rune|law rune|air rune|^vial$|vial of water|limpwurt root|uncut |half of a key)/i,
         edgeville: true,
     },
     // 7 chaos druids at 2611-2616,9482-9488 under the Yanille town stairs (maps/m40_148.jm2), with no agility
@@ -2406,7 +2407,7 @@ export const CONFIGS: Record<
         npc: /^chaos druid$/i,
         spot: { x: 2613, z: 9485 },
         bankSpot: { x: 2613, z: 3092 },
-        drops: /(herb|snape grass|nature rune|law rune|air rune|vial of water|uncut |half of a key)/i,
+        drops: /(herb|snape grass|nature rune|law rune|air rune|^vial$|vial of water|limpwurt root|uncut |half of a key)/i,
         yanille: true,
     },
     trooper: {
@@ -2705,6 +2706,8 @@ async function engageGenericCombatTarget(
         cooldownState: { lastPotTick: number; lastBuryTick: number };
         allowBury: boolean;
         drops: RegExp;
+        includeGlobalLoot: boolean;
+        ignoreLootIds?: ReadonlySet<number>;
     },
 ): Promise<{ dead: boolean; leaveFight: boolean }> {
     const startXp = combatTotalXp(s);
@@ -2779,7 +2782,9 @@ async function engageGenericCombatTarget(
                 allowBury: ctx.allowBury,
                 allowBoostPotions: !ctx.potions,
                 allowLoot: s.sdk.getInventory().length < 27,
-                lootFilter: g => ctx.drops.test(g.name) || GLOBAL_COMBAT_LOOT_IDS.has(g.id),
+                lootFilter: g =>
+                    !ctx.ignoreLootIds?.has(g.id)
+                    && (ctx.drops.test(g.name) || (ctx.includeGlobalLoot && GLOBAL_COMBAT_LOOT_IDS.has(g.id))),
                 maxLootDistance: 0,
                 cooldownState: ctx.cooldownState,
             });
@@ -2815,6 +2820,8 @@ export async function runGenericCombatSession(
         walk?: (x: number, z: number, tol: number, stop: () => boolean) => Promise<boolean>;
         // Overrides prayer-guard protection only while standing at the combat spot.
         protectIndex?: number;
+        includeGlobalLoot?: boolean;
+        ignoreLootIds?: readonly number[];
     },
 ): Promise<{ ok: boolean; kills: number; itemsLooted: number; bankTrips: number; walkTicks: number; detail: string; untilHeld?: boolean }> {
     const TARGET_KEY = opts.target.toLowerCase();
@@ -2871,6 +2878,8 @@ export async function runGenericCombatSession(
     const foodWant = combatFoodWanted(targetConf);
     // The survival check of each fight (admission.ts). A run that only picks up items, or takes them by Telekinetic
     // Grab, does not fight.
+    const includeGlobalLoot = opts.includeGlobalLoot ?? !targetConf.gatherOnly;
+    const ignoreLootIds = opts.ignoreLootIds?.length ? new Set(opts.ignoreLootIds) : undefined;
     const admissionGuard = targetConf.gatherOnly || effectiveTelegrab ? undefined : createCombatAdmissionGuard(s, TARGET_KEY, genericCombatNpcIds(TARGET_KEY));
     let justBanked = false;
     let combatRecovery: (() => Promise<string | undefined>) | undefined;
@@ -3065,7 +3074,8 @@ export async function runGenericCombatSession(
             if (invSpace > 0) {
                 const candidate = selectCombatLootCandidate(s.sdk.getState()?.groundItems, conf.drops, failedLootUntil, s.tick(), Boolean(effectiveTelegrab), {
                     inventory: s.sdk.getInventory(),
-                    includeGlobalLoot: !targetConf.gatherOnly,
+                    includeGlobalLoot,
+                    ignoreIds: ignoreLootIds,
                 });
                 const r = candidate ? (effectiveTelegrab || alch ? await loot.pickup(candidate) : await s.bot.pickupItem(candidate)) : { success: false };
                 if (r.success) {
@@ -3131,6 +3141,8 @@ export async function runGenericCombatSession(
                 cooldownState,
                 allowBury,
                 drops: conf.drops,
+                includeGlobalLoot,
+                ignoreLootIds,
             });
             if (res.dead) kills++;
             if (res.leaveFight) await bankUntil();
@@ -3388,6 +3400,8 @@ export async function runMeleeGatherCli(
     const foodWant = combatFoodWanted(targetConf);
     // The survival check of each fight (admission.ts). A run that only picks up items, or takes them by Telekinetic
     // Grab, does not fight.
+    const includeGlobalLoot = !targetConf.gatherOnly;
+    const ignoreLootIds: ReadonlySet<number> | undefined = undefined;
     const admissionGuard = targetConf.gatherOnly || effectiveTelegrab ? undefined : createCombatAdmissionGuard(s, TARGET_KEY, genericCombatNpcIds(TARGET_KEY));
     let justBanked = false;
     let combatRecovery: (() => Promise<string | undefined>) | undefined;
@@ -3594,7 +3608,8 @@ export async function runMeleeGatherCli(
             if (invSpace > 0) {
                 const candidate = selectCombatLootCandidate(s.sdk.getState()?.groundItems, conf.drops, failedLootUntil, s.tick(), Boolean(effectiveTelegrab), {
                     inventory: s.sdk.getInventory(),
-                    includeGlobalLoot: !targetConf.gatherOnly,
+                    includeGlobalLoot,
+                    ignoreIds: ignoreLootIds,
                 });
                 const r = candidate ? (effectiveTelegrab || alch ? await loot.pickup(candidate) : await s.bot.pickupItem(candidate)) : { success: false };
                 if (r.success) {
@@ -3661,6 +3676,8 @@ export async function runMeleeGatherCli(
                 cooldownState,
                 allowBury,
                 drops: conf.drops,
+                includeGlobalLoot,
+                ignoreLootIds,
             });
             if (res.dead) kills++;
             if (res.leaveFight) await bankUntil();
