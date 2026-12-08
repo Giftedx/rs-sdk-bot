@@ -226,8 +226,8 @@ try {
     }
     if (from('arrows')) {
         // 6. Ice arrows: one of 6 chests holds 1-5 (random per find; the chest moves after each find,
-        // quest_ikov.rs2:9-17, ikov_dungeon.rs2:112-131). The bot opens and searches round the chests until it has 10.
-        for (let i = 0; i < 60 && q.cnt(ITEM.arrow) < 10; i++) {
+        // quest_ikov.rs2:9-17, ikov_dungeon.rs2:112-131). Target 18 arrows to cover 1/5 break RNG on Fire Warrior.
+        for (let i = 0; i < 90 && q.cnt(ITEM.arrow) < 18; i++) {
             await q.guard('ice arrows');
             const [cx, cz] = CHESTS[i % CHESTS.length]!;
             if (!q.near(cx, cz, 10)) await q.walk(`to chest ${cx},${cz}`, [{ x: cx, z: cz, tol: 2 }]);
@@ -279,7 +279,13 @@ try {
             for (let k = 0; k < 80 && fw(); k++) {
                 await q.guard('fire warrior');
                 if (wornCount(ITEM.arrow) < 2 || !worn(ITEM.arrow)) {
-                    for (let j = 0; j < 4 && ground(ITEM.arrow); j++) { const g = ground(ITEM.arrow); await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: ITEM.arrow, reason: 'SDK' }); await q.waitTicks(3); }
+                    if (!ground(ITEM.arrow) && !worn(ITEM.arrow)) await q.waitUntil(() => !!ground(ITEM.arrow), 3);
+                    for (let j = 0; j < 6 && ground(ITEM.arrow); j++) {
+                        const g = ground(ITEM.arrow);
+                        const before = q.cnt(ITEM.arrow);
+                        await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: ITEM.arrow, reason: 'SDK' });
+                        await q.waitUntil(() => q.cnt(ITEM.arrow) > before || !ground(ITEM.arrow), 4);
+                    }
                     if (q.has(ITEM.arrow)) await wear(ITEM.arrow);
                     if (!worn(ITEM.arrow)) await q.fail('out of ice arrows');
                 }
