@@ -24,7 +24,13 @@ export const isMageArenaCellar = (t: Tile) => t.level === 0 && t.x >= MAGE_ARENA
 export const isLighthouse = (t: Tile) => t.x >= LIGHTHOUSE.minX && t.x <= LIGHTHOUSE.maxX && t.z >= LIGHTHOUSE.minZ && t.z <= LIGHTHOUSE.maxZ;
 export const isApeAtoll = (t: Tile) => t.x >= APE_ATOLL.minX && t.x <= APE_ATOLL.maxX && t.z >= APE_ATOLL.minZ && t.z <= APE_ATOLL.maxZ;
 export const offMap = (t: Tile) => isEntrana(t) || isMageArenaCellar(t) || isLighthouse(t) || isApeAtoll(t);
-type ShopCache = { v: 5; stamps: [string, string][]; entries: [string, ShopSeller[]][] };
+// NPCs that call ~openshop(...) in their script without setting param=owned_shop in .npc.
+const SCRIPT_SHOPS: Readonly<Record<number, { shop: string; title: string }>> = {
+    545: { shop: 'craftingshop2', title: 'Dommiks Crafting Store.' },
+    546: { shop: 'memberstaffshop', title: "Zaff's Superior Staffs!" },
+    585: { shop: 'craftingshop', title: 'Rommiks Crafty Supplies.' },
+};
+type ShopCache = { v: 6; stamps: [string, string][]; entries: [string, ShopSeller[]][] };
 const fileStamp = (file: string): string => {
     try { const st = statSync(file); return `${st.size}:${st.mtimeMs}`; } catch { return 'missing'; }
 };
@@ -36,7 +42,7 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
     if (cacheFile) {
         try {
             const parsed = JSON.parse(readFileSync(cacheFile, 'utf8')) as ShopCache;
-            if (parsed?.v === 5 && Array.isArray(parsed.stamps) && Array.isArray(parsed.entries)
+            if (parsed?.v === 6 && Array.isArray(parsed.stamps) && Array.isArray(parsed.entries)
                 && parsed.stamps.length >= 2 && parsed.stamps[0]![0] === 'shops' && parsed.stamps[0]![1] === shopsStamp
                 && parsed.stamps[1]![0] === 'npcs' && parsed.stamps[1]![1] === npcsStamp) {
                 let fresh = true;
@@ -74,7 +80,15 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
             }
             files.set(rel, lines);
         }
-        if (!lines) continue;
+        if (!lines) {
+            const scriptShop = SCRIPT_SHOPS[n.id];
+            if (scriptShop) {
+                let list = owners.get(scriptShop.shop);
+                if (!list) { list = []; owners.set(scriptShop.shop, list); }
+                list.push({ npc: n.name, npcId: n.id, spawns: n.spawns, title: scriptShop.title });
+            }
+            continue;
+        }
         let shop: string | undefined, title: string | undefined;
         for (let i = lineIdx; i < lines.length; i++) {
             const line = lines[i]!;
@@ -82,6 +96,10 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
             if (line.startsWith('param=shop_title,')) title = line.slice(17).trim();
             if (!line.startsWith('param=owned_shop,')) continue;
             shop = line.slice(17).match(/^[a-z0-9_]+/)?.[0] ?? shop;
+        }
+        if (!shop && SCRIPT_SHOPS[n.id]) {
+            shop = SCRIPT_SHOPS[n.id]!.shop;
+            title ??= SCRIPT_SHOPS[n.id]!.title;
         }
         if (shop) {
             let list = owners.get(shop);
@@ -99,7 +117,7 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
         }
     }
     if (cacheFile) {
-        try { writeAtomicFile(cacheFile, JSON.stringify({ v: 5, stamps, entries: [...built.entries()] }), { ensureDir: true }); }
+        try { writeAtomicFile(cacheFile, JSON.stringify({ v: 6, stamps, entries: [...built.entries()] }), { ensureDir: true }); }
         catch { /* optional cache */ }
     }
     if (isDefault) index = built;

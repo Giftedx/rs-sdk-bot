@@ -4,9 +4,9 @@ import type {Session} from '../src/inprocess';
 
 const CLAY=434,BRONZE_PICKAXE=1265;
 
-// A clay rock that the client cannot path to: in sight from the walk's end, with no route (the Rellekka rocks).
+// A rock that the client cannot path to: in sight from the walk's end, with no route (Rimmington clay rocks).
 function mineSession(rock:{reachable?:boolean},reply:{success:boolean;reason?:string;message?:string}){
- let tick=0,interacts=0,at={x:2676,z:3709};
+ let tick=0,interacts=0,at={x:2982,z:3241};
  const session={
   sdk:{
    getState:()=>({inventory:[{id:BRONZE_PICKAXE,count:1,slot:0}],player:{worldX:at.x,worldZ:at.z,level:0},
@@ -31,10 +31,10 @@ test('a rock with no route is never clicked, and its cluster is left at once',as
  expect(result).toContain('gathered 0 of 1 item 434 (mine)');
  const {interacts,walks}=f.counts();
  expect(interacts).toBe(0);
- // One walk to each cluster, the four Rellekka rocks first, and at most six walks.
+ // One walk to each cluster, the Rimmington rocks first, and at most six walks.
  expect(walks.length).toBeGreaterThan(1);
  expect(walks.length).toBeLessThanOrEqual(6);
- expect(near(walks[0]!,{x:2680,z:3707})).toBe(true);
+ expect(near(walks[0]!,{x:2986,z:3239})).toBe(true);
  walks.forEach((w,i)=>walks.slice(0,i).forEach(v=>expect(near(w,v)).toBe(false)));
 });
 

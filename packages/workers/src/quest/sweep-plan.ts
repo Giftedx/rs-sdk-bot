@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/danger';
-import { ARROWS, BOWS, BUCKET, COMBINE_SOURCES, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, type Gather } from '../../../core/src/gather';
+import { ARROWS, BOWS, BUCKET, COMBINE_SOURCES, IDENTIFY_SOURCES, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, type Gather } from '../../../core/src/gather';
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
 import { readShopSeenFor, SHOP_SEEN_MIN_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, stockChance } from '../../../core/src/shop-seen';
@@ -500,7 +500,8 @@ export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[]
         (g) =>
             g.how !== 'milk' &&
             !(g.how === 'use' && (USE_SOURCES[g.id]?.uses ?? []).some((u) => planned.has(u))) &&
-            !(g.how === 'combine' && (COMBINE_SOURCES[g.id] ?? []).some((u) => planned.has(u))),
+            !(g.how === 'combine' && (COMBINE_SOURCES[g.id] ?? []).some((u) => planned.has(u))) &&
+            !(g.how === 'identify' && IDENTIFY_SOURCES[g.id] && planned.has(IDENTIFY_SOURCES[g.id]!.from)),
     );
 }
 // The shop plan visits the first seller of each item no source covers. Such a shop sells its other items with no detour,
@@ -1045,14 +1046,14 @@ export function shopPlan(
     missing: readonly Item[],
     at: Tile,
     item: (id: number) => { debugname: string; name: string; cost: number } | undefined,
-    seller: (debugname: string, at: Tile) => { npc: string; npcId: number; tile: Tile } | null,
-    alts: (debugname: string, at: Tile) => { npc: string; npcId: number; tile: Tile }[] = () => [],
+    seller: (debugname: string, at: Tile) => { npc: string; npcId: number; tile: Tile; stock?: number } | null,
+    alts: (debugname: string, at: Tile) => { npc: string; npcId: number; tile: Tile; stock?: number }[] = () => [],
 ) {
     const buys: Buy[] = [];
     const unsold: Item[] = [];
-    // `coins` takes three times each item's value and 100 more, for stock that has run down; `floor` is the values
-    // alone, below which a full shop cannot sell the order (shop.rs2 calc_shop_value sells at value or more).
-    let coins = 0, floor = 0;
+    const keyOf = (s: { npcId: number; tile: Tile }) => `${s.npcId}:${s.tile.x}:${s.tile.z}:${s.tile.level}`;
+    type SellerCand = { npc: string; npcId: number; tile: Tile; stock?: number };
+    const entries: { m: Item; it: { debugname: string; name: string; cost: number }; primary: SellerCand; cands: SellerCand[] }[] = [];
     for (const m of missing) {
         const it = item(m.id);
         const s = it && m.id !== COINS ? seller(it.debugname, at) : null;
@@ -1060,15 +1061,55 @@ export function shopPlan(
             unsold.push(m);
             continue;
         }
+        const rawAlts = alts(it.debugname, at).filter((a) => m.count <= 1 || (a.stock !== undefined && a.stock >= m.count));
+        const seen = new Set<string>([keyOf(s)]);
+        const cands: SellerCand[] = [s];
+        for (const a of rawAlts) {
+            const k = keyOf(a);
+            if (seen.has(k)) continue;
+            seen.add(k);
+            cands.push(a);
+        }
+        entries.push({ m, it, primary: s, cands });
+    }
+    const primaryKeys = new Set(entries.map((e) => keyOf(e.primary)));
+    const coverByKey = new Map<string, number[]>();
+    entries.forEach((e, idx) => {
+        for (const c of e.cands) {
+            const k = keyOf(c);
+            const list = coverByKey.get(k);
+            if (list) list.push(idx);
+            else coverByKey.set(k, [idx]);
+        }
+    });
+    // `coins` takes three times each item's value and 100 more, for stock that has run down; `floor` is the values
+    // alone, below which a full shop cannot sell the order (shop.rs2 calc_shop_value sells at value or more).
+    let coins = 0, floor = 0;
+    for (let idx = 0; idx < entries.length; idx++) {
+        const { m, it, primary, cands } = entries[idx]!;
+        let chosen = primary;
+        let bestCount = coverByKey.get(keyOf(primary))?.length ?? 1;
+        for (const c of cands) {
+            const k = keyOf(c);
+            const covered = coverByKey.get(k) ?? [];
+            const isExistingStop = primaryKeys.has(k);
+            const sumPrimaryDist = covered.reduce((sum, j) => sum + travelDistance(at, entries[j]!.primary.tile), 0);
+            if ((isExistingStop || (covered.length > bestCount && travelDistance(at, c.tile) <= sumPrimaryDist)) && covered.length > bestCount) {
+                chosen = c;
+                bestCount = covered.length;
+            }
+        }
+        const chosenKey = keyOf(chosen);
         buys.push({
             id: m.id,
             count: m.count,
             name: it.name,
-            npcId: s.npcId,
-            npc: s.npc,
-            tile: s.tile,
-            alts: alts(it.debugname, at)
-                .filter((a) => a.npcId !== s.npcId || a.tile.x !== s.tile.x || a.tile.z !== s.tile.z)
+            npcId: chosen.npcId,
+            npc: chosen.npc,
+            tile: chosen.tile,
+            alts: cands
+                .filter((a) => keyOf(a) !== chosenKey)
+                .map(({ npc, npcId, tile }) => ({ npc, npcId, tile }))
                 .slice(0, 8),
         });
         coins += 3 * Math.max(1, it.cost) * m.count;

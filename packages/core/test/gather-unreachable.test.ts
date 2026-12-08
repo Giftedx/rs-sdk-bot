@@ -73,3 +73,56 @@ test('a kill source whose matching NPCs are all unreachable skips the cluster wi
     expect(tick).toBeLessThan(10);
     walks.forEach((w, i) => walks.slice(0, i).forEach(v => expect(near(w, v)).toBe(false)));
 });
+
+test('gatherItems climbs down from an upstairs shop before walking to ground chop sources and identifies grimy herbs', async () => {
+    let level = 1, ticks = 0;
+    const inv: { id: number; name: string; count: number; slot: number }[] = [
+        { id: 1351, name: 'Bronze axe', count: 1, slot: 0 },
+        { id: 207, name: 'Herb', count: 1, slot: 1 },
+    ];
+    let climbCalls = 0;
+    const walks: { x: number; z: number; level: number }[] = [];
+    const session = {
+        sdk: {
+            getState: () => ({
+                inventory: inv,
+                player: { worldX: 2595, worldZ: 3087, level },
+                groundItems: [],
+                nearbyLocs: [
+                    ...(level > 0
+                        ? [{ id: 1739, name: 'Staircase', x: 2590, z: 3088, distance: 2, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Climb-down' }] }]
+                        : [{ id: 1307, name: 'Maple tree', x: 2733, z: 3499, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Chop down' }] }]),
+                ],
+                skills: [{ name: 'Woodcutting', level: 50, baseLevel: 50 }],
+            }),
+            getEquipment: () => [],
+            getSkill: (n: string) => ({ level: n === 'Woodcutting' ? 50 : 25, baseLevel: n === 'Woodcutting' ? 50 : 25 }),
+            getDialog: () => ({ isOpen: false }),
+            sendUseItem: async (slot: number) => {
+                const idx = inv.findIndex(r => r.slot === slot);
+                if (idx >= 0 && inv[idx]!.id === 207) inv[idx] = { id: 257, name: 'Ranarr weed', count: 1, slot };
+                return { success: true };
+            },
+        },
+        tick: () => ticks,
+        onTick: (fn: () => void) => { const t = setInterval(() => { ticks++; fn(); }, 1); return () => clearInterval(t); },
+        bot: {
+            interactLoc: async (_loc: any, op: RegExp) => {
+                if (op.test('Climb-down')) { climbCalls++; level = 0; }
+                else inv.push({ id: 1517, name: 'Maple logs', count: 1, slot: inv.length });
+                return { success: true };
+            },
+        },
+    } as unknown as Session;
+    const result = await gatherItems(
+        session,
+        {} as Parameters<typeof gatherItems>[1],
+        [{ id: 1517, count: 1, how: 'chop' }, { id: 257, count: 1, how: 'identify' }],
+        async (to) => { walks.push(to); return { ok: true }; },
+    );
+    expect(result).toBeNull();
+    expect(climbCalls).toBe(1);
+    expect(walks.length).toBeGreaterThanOrEqual(1);
+    expect(inv.some(i => i.id === 1517)).toBe(true);
+    expect(inv.some(i => i.id === 257)).toBe(true);
+});

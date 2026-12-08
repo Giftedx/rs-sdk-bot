@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
-import { LIGHT_SOURCES, lightPlan, questGatherPlan } from '../src/quest/sweep-plan';
+import { LIGHT_SOURCES, gatherSlotRows, lightPlan, questGatherPlan, shopPlan } from '../src/quest/sweep-plan';
 import { lightAtBank } from '../src/quest/sweep-travel';
 
 const ARDOUGNE_NORTH_BANK = { x: 2618, z: 3332, level: 0 };
@@ -94,4 +94,47 @@ test('a tinderbox that the quest needs stays in the pack, and a full pack skips 
     const full = fakeBank(Array.from({ length: 27 }, (_, slot) => ({ id: 225, count: 1, slot })), [{ id: CANDLE, count: 1 }, { id: TINDERBOX, count: 1 }]);
     expect(await lightAtBank(full.s, [{ lit: LIT_CANDLE, unlit: CANDLE, count: 1 }], false)).toBeNull();
     expect(full.calls).toEqual([]);
+});
+
+test('shopPlan consolidates single-item purchases onto a shared shop already in the order', () => {
+    const arhein = { npc: 'Arhein', npcId: 563, tile: { x: 2803, z: 3430, level: 0 }, stock: 10 };
+    const sigmund = { npc: 'Sigmund The Merchant', npcId: 1282, tile: { x: 2641, z: 3680, level: 0 }, stock: 10 };
+    const khazard = { npc: 'Shop keeper', npcId: 526, tile: { x: 2641, z: 3171, level: 0 }, stock: 2 };
+    const item = (id: number) =>
+        id === 1887 ? { debugname: 'cake_tin', name: 'Cake tin', cost: 10 }
+            : id === 954 ? { debugname: 'rope', name: 'Rope', cost: 18 }
+            : id === 1925 ? { debugname: 'bucket_empty', name: 'Bucket', cost: 2 }
+            : undefined;
+    const sellers: Record<string, typeof arhein[]> = {
+        cake_tin: [arhein],
+        rope: [sigmund, arhein],
+        bucket_empty: [khazard, arhein],
+    };
+    const res = shopPlan(
+        [{ id: 1887, count: 1 }, { id: 954, count: 1 }, { id: 1925, count: 1 }],
+        { x: 2947, z: 3368, level: 0 },
+        item,
+        (d) => sellers[d]?.[0] ?? null,
+        (d) => sellers[d] ?? [],
+    );
+    expect(res.buys.map((b) => b.npc)).toEqual(['Arhein', 'Arhein', 'Arhein']);
+});
+
+test('gatherSlotRows treats in-place herb identification as zero extra slots', () => {
+    const rows = gatherSlotRows(
+        [
+            { id: 207, count: 1, how: 'kill' },
+            { id: 257, count: 1, how: 'identify' },
+            { id: 99, count: 1, how: 'combine' },
+        ],
+        [],
+        [{ id: 227, count: 1 }],
+    );
+    expect(rows).toEqual([{ id: 207, count: 1, how: 'kill' }]);
+    const banked = gatherSlotRows(
+        [{ id: 257, count: 1, how: 'identify' }],
+        [],
+        [{ id: 207, count: 1 }],
+    );
+    expect(banked).toEqual([]);
 });

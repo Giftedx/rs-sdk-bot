@@ -1821,7 +1821,7 @@ test('Prince Ali: soft clay is clay on water, clay is mined with a pickaxe, ashe
  expect(plan.still).toEqual([{id:1925,count:1}]); // the empty bucket is bought
  expect(plan.tools).toEqual([{id:BRONZE_PICKAXE,count:1},{id:TINDERBOX,count:1}]);
  expect(COMBINE_SOURCES[1761]).toEqual([434,1929]);
- expect(MINE_SOURCES[434]!.locs).toEqual([2108,2109]);expect(MINE_SOURCES[434]!.tiles.length).toBe(27);
+ expect(MINE_SOURCES[434]!.locs).toEqual([2108,2109]);expect(MINE_SOURCES[434]!.tiles.length).toBe(23);
  expect(MINE_SOURCES[434]!.tiles.some(t=>t.x>=2937&&t.x<=2943&&t.z>=3282&&t.z<=3285)).toBe(false); // the Crafting Guild's
  // Doric's ores from the Falador bank: three mines, one pickaxe; the iron rocks ask Mining 15.
  const doric=gatherPlan([{id:434,count:6},{id:436,count:4},{id:440,count:2}],{x:2946,z:3368,level:0},()=>[],()=>Infinity,()=>[],6,1,()=>[]);

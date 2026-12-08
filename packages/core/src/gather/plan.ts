@@ -8,6 +8,7 @@ import {
     BURN_SOURCES,
     CHOP_SOURCES,
     COMBINE_SOURCES,
+    IDENTIFY_SOURCES,
     KILL_SOURCES,
     LOC_SOURCES,
     MILK,
@@ -119,6 +120,9 @@ export function gatherPlan(
         } else if (COMBINE_SOURCES[m.id] && depth < MAX_DEPTH) {
             for (const id of COMBINE_SOURCES[m.id]!) place({ id, count: m.count }, depth + 1);
             gathers.push({ ...m, how: 'combine' });
+        } else if (IDENTIFY_SOURCES[m.id] && skill('Herblore') >= IDENTIFY_SOURCES[m.id]!.level && depth < MAX_DEPTH) {
+            place({ id: IDENTIFY_SOURCES[m.id]!.from, count: m.count }, depth + 1);
+            gathers.push({ ...m, how: 'identify' });
         } else if (MINE_SOURCES[m.id] && nearest(open(MINE_SOURCES[m.id]!.tiles), at).some(t => d(t) < sold)) {
             gathers.push({ ...m, how: 'mine' });
             if (!tools.some(t => t.id === BRONZE_PICKAXE)) tools.push({ id: BRONZE_PICKAXE, count: 1 });
