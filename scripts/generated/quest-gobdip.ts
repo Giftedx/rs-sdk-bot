@@ -18,19 +18,27 @@ try {
     await q.talk('bartender', /^bartender$/i, [/not very busy/i], () => q.sawText(/knock some sense|full blown war/i), BARTENDER);
     q.milestone(1);
 
-    // 2. Both dyes, one a tick: each turns a plain mail into the dyed one.
-    await q.step('orange dye', () => q.useOnItem(ITEM.orangeDye, ITEM.mail), () => q.has(ITEM.orange), 3, 4);
-    await q.step('blue dye', () => q.useOnItem(ITEM.blueDye, ITEM.mail), () => q.has(ITEM.blue), 3, 4);
+    // 2. Both dyes in one tick: opheldu on distinct plain goblin mail slots has 0 delay (goblin_mail.rs2:8-12).
+    await q.step('dye mails', () => {
+        const mails = q.inv().filter((i: any) => i.id === ITEM.mail);
+        let idx = 0;
+        if (!q.has(ITEM.orange)) {
+            const s = q.slot(ITEM.orangeDye), m = mails[idx++];
+            if (s !== undefined && m) void q.s.direct({ type: 'useItemOnItem', sourceSlot: s, targetSlot: m.slot, reason: 'SDK' });
+        }
+        if (!q.has(ITEM.blue)) {
+            const s = q.slot(ITEM.blueDye), m = mails[idx++];
+            if (s !== undefined && m) return q.s.direct({ type: 'useItemOnItem', sourceSlot: s, targetSlot: m.slot, reason: 'SDK' });
+        }
+        return q.waitTicks(1);
+    }, () => q.has(ITEM.orange) && q.has(ITEM.blue), 3, 4);
     q.milestone('dyed');
 
     // 3. Falador teleport (2965,3378), then the run north to the generals.
     await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
     await q.walk('to generals', [{ x: WARTFACE.x, z: WARTFACE.z - 2, tol: 2 }]);
-    // The generals' hut has a shut double door in its south wall (loc 1516 at 2957,3509 and 1519 at 2958,3509,
-    // maps/m46_54.jm2). Shut, the client cannot route a talk to Wartface and the click does nothing (3 of 3 talks
-    // failed so); the SDK plan treats it as open.
+    // The generals' hut has a shut double door in its south wall (2957,3509 and 2958,3509); opening one leaf admits LoS.
     await q.openDoor('hut door', 2957, 3509);
-    await q.openDoor('hut door r', 2958, 3509);
     q.milestone('village');
 
     // 4. Wartface four times: orange asked (2), orange (3), blue (4), plain mail (5 -> 6, the reward queued).
