@@ -60,7 +60,7 @@ const UNSTRUNG_YEW_SHORTBOW = 68;
 const YEW_SHORTBOW = 857;
 const IKOV_BOWS = [861, 859, 857, 855] as const;
 const IRON_PLATEBODY = 1115;
-const VIKING_MIN_COINS = 5400;
+const VIKING_MIN_COINS = 6500;
 const HOBGOBLIN_UNARMED = 122;
 const HOBGOBLIN_ARMED = 123;
 const HOBGOBLIN_FOOD_IDS = [379, 329, 333] as const;
@@ -142,7 +142,7 @@ async function prepSharks(s: Session, deadlineTick: number) {
     await depositPack(s, i => i.id === COINS || i.id === HARPOON);
     bankedCoins = banked(s, COINS);
     if (needCoins && bankPlates > 10) {
-        const sellCount = Math.min(8, bankPlates - 10);
+        const sellCount = Math.min(12, bankPlates - 10);
         const plateRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === IRON_PLATEBODY);
         if (plateRow) {
             const w = await s.bot.withdrawItem(plateRow, sellCount);
