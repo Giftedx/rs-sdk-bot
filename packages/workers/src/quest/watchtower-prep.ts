@@ -307,7 +307,10 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
             });
             await closeBankChecked(q);
             if ((q.pos()?.worldZ ?? 0) >= 6400) {
-                await q.walk('taverley ladder exit', [{ x: TAVERLEY_ROUTE.LADDER_UP.x, z: TAVERLEY_ROUTE.LADDER_UP.z, tol: 2 }]);
+                const exitWps = (q.pos()?.worldX ?? 0) >= 2905
+                    ? [...TAVERLEY_ROUTE.GATE_CORRIDOR].reverse().map((wp) => ({ x: wp.x, z: wp.z, tol: 4 }))
+                    : [];
+                await q.walk('taverley ladder exit', [...exitWps, { x: TAVERLEY_ROUTE.LADDER_UP.x, z: TAVERLEY_ROUTE.LADDER_UP.z, tol: 2 }]);
                 for (let i = 0; i < 4 && (q.pos()?.worldZ ?? 0) >= 6400; i++) {
                     const ladder = q.findLoc((l: any) => l.id === TAVERLEY_ROUTE.LADDER_UP.id && /ladder/i.test(l.name ?? ''));
                     if (ladder) await q.opLoc(ladder, q.opIndex(ladder, /climb-up/i));
