@@ -5,7 +5,7 @@ import { accountOf, finish, getWorld, openBot, sessionDied, settle } from '../..
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
-import { ownKillLootGuardOf } from '../../packages/core/src/loot/own-kill';
+import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { componentId } from '../../packages/core/src/logout';
 import { defaultEatAt } from '../../packages/core/src/sustain';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
