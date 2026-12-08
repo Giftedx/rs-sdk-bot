@@ -2478,11 +2478,15 @@ export function campOwnershipConflict(n: Pick<NearbyNpc, 'hp' | 'inCombat' | 'ta
     return n.hp !== 0 && n.inCombat && n.targetIndex !== 32768 + selfSlot;
 }
 
-export function campDeathCredit(o: { witness: boolean; foreign: boolean; xp: number; loot: readonly number[] }, p: CampProfile) {
-    return o.witness && !o.foreign && o.xp >= p.hp * 4 && o.loot.length === p.loot.length && o.loot.every(n => n === 1);
+export function campDeathCredit(o: { witness: boolean; foreign: boolean; xp: number; loot: readonly number[] }, p: CampProfile, expectedLootCount = p.loot.length) {
+    return o.witness && !o.foreign && o.xp >= p.hp * 4 && o.loot.length === expectedLootCount && o.loot.every(n => n === 1);
 }
 
-export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean }) {
+export async function runRangedCamp(
+    s: CombatSession,
+    p: CampProfile,
+    o: { cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean; keepRetaliateOff?: boolean; skipLootIds?: readonly number[] },
+) {
     if (!Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 10000) throw Error('invalid camp cap');
     holdSessionEater(s.sdk);
     const st = () => s.sdk.getState();
@@ -2512,6 +2516,8 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
     const hasValidKit = isMsb
         ? activeAmmoId > 0 && (quiverItem?.count ?? 0) >= 100 && (eq().some(i => i.slot === 5 && i.id === p.shield) || held(p.shield) >= 1)
         : wornWeapon === p.weapon && eq().some(i => i.slot === 5 && i.id === p.shield) && countPackItems(eq(), p.ammo) >= 100;
+    const skipLoot = new Set<number>(o.skipLootIds ?? []);
+    const requiredLoot = p.loot.filter(id => !skipLoot.has(id));
     if (
         !p0
         || !near()
@@ -2519,7 +2525,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
         || (s.sdk.getSkill('Ranged')?.level ?? 0) < p.rangeLevel
         || !Number.isInteger(own)
         || !hasValidKit
-        || inv().length > 26
+        || inv().length > 28 - Math.max(1, requiredLoot.length)
     ) {
         throw Error('stage ranged camp position, HP30, level, crossbow/shield/100 bolts and two free slots');
     }
@@ -2545,7 +2551,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
     const initialRetaliate = st()!.autoRetaliateEnabled;
     const start = s.tick();
     const xp0 = xp();
-    const loot0 = p.loot.map(held);
+    const loot0 = requiredLoot.map(held);
     const ammo0 = countPackItems(eq(), activeAmmoId) + held(activeAmmoId);
     const otherPlayers = () => st()?.nearbyPlayers.some(n => n.name.toLowerCase() !== p0.name.toLowerCase()) ?? true;
     const unsafe = () => {
@@ -2649,6 +2655,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
         let lastProgress = s.tick();
         let lastXp = xp();
         let strayAt: number | undefined;
+        let unreachableAt: number | undefined;
         let lastAttack = s.tick();
         let strays = 0;
         let wasOnSafe = player()?.worldX === p.safe.x && player()?.worldZ === p.safe.z;
@@ -2658,6 +2665,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
             if (xp() > lastXp) {
                 lastXp = xp();
                 lastProgress = s.tick();
+                unreachableAt = undefined;
             }
             if (s.tick() - lastProgress > 180) throw Error('camp no ranged damage for180 ticks');
             // A target that walks past the weapon's reach pulls the account after it (player_combat.rs2:10). A walk to
@@ -2671,18 +2679,34 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
                 } else if (!onSafe()) {
                     if (s.tick() - strayAt > 6) throw Error('camp walk back to the safespot missing');
                 } else {
-                    // A fresh dragon in reach replaces a target that stays out of reach.
+                    // A fresh dragon in reach replaces a target that stays out of reach; avoid stalling 180t on a blocked tile.
                     const alt = selectCampTarget(st()?.nearbyNpcs ?? [], p, own, reach);
                     if (alt && alt.index !== targetIndex) {
                         targetIndex = alt.index;
                         attackOp = alt.optionsWithIndex.find(v => /^attack$/i.test(v.text))!.opIndex;
                         await s.sdk.sendInteractNpc(alt.index, attackOp);
                         strayAt = undefined;
+                        unreachableAt = undefined;
                         lastAttack = s.tick();
+                    } else {
+                        unreachableAt ??= s.tick();
+                        if (s.tick() - unreachableAt >= 12 && blocked.size > 0) {
+                            blocked.clear();
+                            unreachableAt = undefined;
+                            const retry = selectCampTarget(st()?.nearbyNpcs ?? [], p, own, shootable);
+                            if (retry) {
+                                targetIndex = retry.index;
+                                attackOp = retry.optionsWithIndex.find(v => /^attack$/i.test(v.text))!.opIndex;
+                                await s.sdk.sendInteractNpc(retry.index, attackOp);
+                                strayAt = undefined;
+                                lastAttack = s.tick();
+                            }
+                        }
                     }
                 }
                 continue;
             }
+            unreachableAt = undefined;
             if (strayAt !== undefined) {
                 if (!onSafe()) {
                     if (s.tick() - strayAt > 6) throw Error('camp walk back to the safespot missing');
@@ -2717,7 +2741,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
             s.sdk.getGroundItems()
                 .filter(i => i.id === id && i.x === death!.x && i.z === death!.z)
                 .reduce((n, i) => n + i.count, 0);
-        if (!(await waitUntil(s, () => p.loot.every(id => countAtDeath(id) > (ground0.get(`${id}:${death!.x}:${death!.z}`) ?? 0)), { timeoutTicks: 12 }))) {
+        if (!(await waitUntil(s, () => requiredLoot.every(id => countAtDeath(id) > (ground0.get(`${id}:${death!.x}:${death!.z}`) ?? 0)), { timeoutTicks: 12 }))) {
             throw Error('camp guaranteed loot missing');
         }
         const allAtDeath = s.sdk.getGroundItems().filter(i => i.x === death!.x && i.z === death!.z && i.id !== activeAmmoId);
@@ -2726,6 +2750,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
         leftover = allAtDeath.some(i => (ground0.get(`${i.id}:${i.x}:${i.z}`) ?? 0) > 0);
         const targetUnits = new Map<number, number>();
         for (const i of allAtDeath) {
+            if (skipLoot.has(i.id)) continue;
             if (o.lootOnly && !p.loot.includes(i.id)) continue;
             if (targetUnits.has(i.id)) continue;
             const prev = ground0.get(`${i.id}:${death!.x}:${death!.z}`) ?? 0;
@@ -2810,7 +2835,7 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
                 if (swappedShield && !eq().some(i => i.slot === 3 && i.id === MSB_ID) && held(MSB_ID) > 0) {
                     await equipBatchFastOrBot(s, [MSB_ID], { timeoutTicks: 4, stop: () => ended || !!player()?.isDead });
                 }
-                if (st()?.autoRetaliateEnabled !== initialRetaliate) {
+                if (!o.keepRetaliateOff && st()?.autoRetaliateEnabled !== initialRetaliate) {
                     await s.direct({ type: 'clickComponent', componentId: initialRetaliate ? 150 : 151, reason: 'restore camp auto-retaliate' });
                     if (!(await waitUntil(s, () => st()?.autoRetaliateEnabled === initialRetaliate, { timeoutTicks: 8 }))) throw Error('retaliate restore missing');
                 }
@@ -2819,9 +2844,9 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
             }
         }
     }
-    const loot = p.loot.map((id, n) => held(id) - loot0[n]!);
+    const loot = requiredLoot.map((id, n) => held(id) - loot0[n]!);
     const gain = xp() - xp0;
-    const credited = campDeathCredit({ witness, foreign, xp: gain, loot }, p);
+    const credited = campDeathCredit({ witness, foreign, xp: gain, loot }, p, requiredLoot.length);
     return {
         ok: !failure && !ended && !injured && !o.stop?.() && (o.returnSafe === false || near()) && player()?.lifeId === p0.lifeId && !player()?.isDead && hp() > 0 && credited,
         profile: p.name,
