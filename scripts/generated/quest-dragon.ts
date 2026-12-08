@@ -43,7 +43,7 @@ const PFM = 14;                                            // protect_from_melee
 
 // Lobsters, or a strict account's stolen cakes and bread (scripts/route/stall-cakes.ts); never the wizard's mind bomb,
 // which the magic door takes.
-const q = await openQuest({ cap: 6000, eatAt: 60, food: [...ITEM.meals, ...ITEM.cakes, ITEM.bread], lumbridgeOk: true });
+const q = await openQuest({ cap: 6000, eatAt: 45, food: [...ITEM.meals, ...ITEM.cakes, ITEM.bread], lumbridgeOk: true, burst: true });
 try {
     const FROM = q.stageFrom('DS_FROM');
     console.log(`DS_FROM ${FROM}`);
@@ -126,7 +126,7 @@ try {
     const npcId = (id: number): any => (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === id).sort((a: any, b: any) => a.distance - b.distance)[0];
     const ground = (id: number): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === id);
     const pickUp = async (label: string, id: number): Promise<void> => {
-        await q.step(label, () => { const g = ground(id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(id), 10, 5);
+        await q.step(label, () => { const g = ground(id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(id), 10, 3);
     };
     // Melee kill of the NPC with this config id; then its drop `drop` is picked up.
     const kill = async (label: string, id: number, drop?: number, ticks = 200): Promise<void> => {
@@ -257,7 +257,7 @@ try {
         await q.step(label, () => { const d = doorAt(x, z)(); return d ? q.useOnLoc(key, d) : q.waitTicks(1); }, through, 8, 4);
     };
     if (FROM < 5 && !holds(ITEM.part1, ITEM.map)) {
-        await tele('falador teleport', 'magic:falador_teleport', 2965, 3378);
+        if (q.canCast('magic:falador_teleport')) await tele('falador teleport', 'magic:falador_teleport', 2965, 3378);
         await q.walk('to maze', [{ x: MAZE_DOOR.x + 1, z: MAZE_DOOR.z, tol: 0 }]);
         await keyDoor('maze door', ITEM.melzarKey, MAZE_DOOR.x, MAZE_DOOR.z, { x: MAZE_DOOR.x + 1, z: MAZE_DOOR.z }, () => (q.pos()?.worldX ?? 99999) <= MAZE_DOOR.x - 1);
         await ms(5);
@@ -323,8 +323,9 @@ try {
         await q.step(label, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 2, reason: 'SDK' }), worn, 3, 3);
     };
     const stairs = (re: RegExp) => () => q.findLoc(l => /stair/i.test(l.name) && Math.max(Math.abs(l.x - 3205), Math.abs(l.z - 3209)) <= 3 && (l.optionsWithIndex ?? []).some((o: any) => re.test(o.text)));
-    if (FROM < 10 && !holds(ITEM.shield)) {
-        await tele('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218);
+    const doDuke = async (): Promise<void> => {
+        if (FROM >= 10 || holds(ITEM.shield)) return;
+        if (q.canCast('magic:lumbridge_teleport')) await tele('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218);
         await q.walk('to castle stairs', [{ x: 3206, z: 3210, tol: 1 }]);
         await q.climb('castle stairs up', stairs(/climb-up/i), /climb-up/i, levelIs(1));
         // The Duke's door: loc 1536 at 3207,3222 level 1, east wall (maps/m50_50.jm2 1 7 22).
@@ -335,54 +336,57 @@ try {
         await wear('wear shield', ITEM.shield, 5);
         await q.climb('castle stairs down', stairs(/climb-down/i), /climb-down/i, levelIs(0));
         await ms(10);
-    }
+    };
 
     // 11-12. Klarense sells the Lady Lumbridge (2,000 coins, stage 3); 3 planks with 4 nails each on the hull hole
     // (stage 7, lady_lumbridge.rs2 add_plank_to_ship_hole), which lifts the player one level.
     const gangplank = () => q.findLoc(l => /gangplank/i.test(l.name) && (l.optionsWithIndex ?? []).length > 0 && l.distance <= 8);
     const board = async (label: string): Promise<void> => {
-        await q.walk(`${label} walk`, [{ x: 3047, z: 3204, tol: 1 }]);
+        await q.walk(`${label} walk`, [{ x: 3047, z: 3204, tol: 0 }]);
         // The deck is level 1: from the dock the way up is the ship's ladder (loc 272 at 3049,3208); the quest's
         // gangplank (2593) is on level 1 (maps/m47_50.jm2 1 39 5) and is not shown from the dock.
         // The SDK loc list does not show it, so the click names the loc by id and tile.
         await q.step(label, () => q.opLoc({ id: 2593, x: 3047, z: 3205 }, 1), () => q.lvl() >= 1, 6, 4);
     };
-    if (FROM < 11) {
-        await q.walk('to klarense', [{ x: KLARENSE.x, z: KLARENSE.z, tol: 2 }]);
-        const c0 = q.cnt(ITEM.coins);
-        await q.talk('klarense', /^klarense$/i, [/could buy it/i, /yep, sounds good/i], () => q.cnt(ITEM.coins) <= c0 - 2000, KLARENSE, 40);
-        await ms(11);
-    }
-    // At FROM 15 off Crandor (the sweep start tile at journal stage 90) the crash has reset %dragonquestvar and
-    // %dragon_ned_hired (dragonslayer_ned.rs2:22-24). Ned sails again when asked (ned.rs2:5-10, 196-213), and the hull
-    // ladder goes to the holed hull until 3 planks are in again, then to Ned's deck (lady_lumbridge.rs2:33-41, 57-91).
     const CRANDOR = { x: 2851, z: 3235 };                     // ^crandor_tele_coord 0_44_50_35_35 (quest_dragon.constant)
     const LAIR = { x: 2855, z: 9637 };                        // Elvarg's zone 0_44_150_31_28..47_46 (quest_dragon.rs2:27)
     const resail = FROM === 15 && !q.near(CRANDOR.x, CRANDOR.z, 40) && !q.near(LAIR.x, LAIR.z, 40);
-    if (resail) {
-        await q.walk('to ned again', [{ x: 3102, z: 3258, tol: 0 }]);
-        await q.openDoor('ned door again', 3101, 3258);
-        await q.dash('into ned house again', 3100, 3258, 1, 10);
-        await q.talk('ned again', /^ned$/i, [/take me to crandor again/i], () => q.sawText(/steer a little better this time/i), NED, 40);
-    }
-    if (FROM < 12 || resail) {
-        await board('board ship');
-        await q.climb('ship ladder down', () => q.findLoc(l => /ladder/i.test(l.name) && l.distance <= 6 && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))), /climb-down/i, () => (q.pos()?.worldZ ?? 0) > 9000);
-        const hole = () => q.findLoc(l => /hole/i.test(l.name) && l.distance <= 6);
-        // A resume at stage 3 can find planks already in (%dragonquestvar 1-2): the third one lifts the player to level 2.
-        for (let i = 0; i < 6 && q.has(ITEM.plank) && q.lvl() !== 2; i++) {
-            const n0 = q.cnt(ITEM.plank);
-            await q.step(`plank ${i}`, () => { const h = hole(); return h ? q.useOnLoc(ITEM.plank, h) : q.waitTicks(1); }, () => q.cnt(ITEM.plank) < n0, 6, 3);
-            await q.converse([], () => !q.dialogOpen(), 4);
+    const doKlarenseAndShip = async (): Promise<void> => {
+        if (FROM < 11) {
+            await q.walk('to klarense', [{ x: KLARENSE.x, z: KLARENSE.z, tol: 2 }]);
+            const c0 = q.cnt(ITEM.coins);
+            await q.talk('klarense', /^klarense$/i, [/could buy it/i, /yep, sounds good/i], () => q.cnt(ITEM.coins) <= c0 - 2000, KLARENSE, 40);
+            await ms(11);
         }
-        await q.waitUntil(() => q.lvl() === 2, 4);
-        await q.climb('hull ladder up', () => q.findLoc(l => /ladder/i.test(l.name) && l.distance <= 6 && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text))), /climb-up/i, () => (q.pos()?.worldZ ?? 0) < 9000);
-        await q.climb('disembark', gangplank, /cross|walk|disembark/i, () => q.lvl() === 0, 4);
-        await ms(12);
-    }
+        // At FROM 15 off Crandor (the sweep start tile at journal stage 90) the crash has reset %dragonquestvar and
+        // %dragon_ned_hired (dragonslayer_ned.rs2:22-24). Ned sails again when asked (ned.rs2:5-10, 196-213), and the hull
+        // ladder goes to the holed hull until 3 planks are in again, then to Ned's deck (lady_lumbridge.rs2:33-41, 57-91).
+        if (resail) {
+            await q.walk('to ned again', [{ x: 3102, z: 3258, tol: 0 }]);
+            await q.openDoor('ned door again', 3101, 3258);
+            await q.dash('into ned house again', 3100, 3258, 1, 10);
+            await q.talk('ned again', /^ned$/i, [/take me to crandor again/i], () => q.sawText(/steer a little better this time/i), NED, 40);
+        }
+        if (FROM < 12 || resail) {
+            await board('board ship');
+            await q.climb('ship ladder down', () => q.findLoc(l => /ladder/i.test(l.name) && l.distance <= 6 && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))), /climb-down/i, () => (q.pos()?.worldZ ?? 0) > 9000);
+            const hole = () => q.findLoc(l => /hole/i.test(l.name) && l.distance <= 6);
+            // A resume at stage 3 can find planks already in (%dragonquestvar 1-2): the third one lifts the player to level 2.
+            for (let i = 0; i < 6 && q.has(ITEM.plank) && q.lvl() !== 2; i++) {
+                const n0 = q.cnt(ITEM.plank);
+                await q.step(`plank ${i}`, () => { const h = hole(); return h ? q.useOnLoc(ITEM.plank, h) : q.waitTicks(1); }, () => q.cnt(ITEM.plank) < n0, 6, 3);
+                await q.converse([], () => !q.dialogOpen(), 4);
+            }
+            await q.waitUntil(() => q.lvl() === 2, 4);
+            await q.climb('hull ladder up', () => q.findLoc(l => /ladder/i.test(l.name) && l.distance <= 6 && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text))), /climb-up/i, () => (q.pos()?.worldZ ?? 0) < 9000);
+            await q.climb('disembark', gangplank, /cross|walk|disembark/i, () => q.lvl() === 0, 4);
+            await ms(12);
+        }
+    };
 
     // 13. Wormbrain in the Port Sarim jail sells piece 2 for 10,000 coins; the three pieces join into the map.
-    if (FROM < 13) {
+    const doWormbrain = async (): Promise<void> => {
+        if (FROM >= 13) return;
         // Wormbrain sells only while piece 2 is not in the pack (wormbrain.rs2:23); a held piece or map skips him.
         if (!holds(ITEM.part2, ITEM.map)) {
             // Jail door: loc 1530 at 3011,3197, south wall (maps/m47_49.jm2 0 3 61); the cells are east of the corridor.
@@ -394,6 +398,16 @@ try {
         await q.step('join map', () => q.useOnItem(ITEM.part1, ITEM.part2), () => q.has(ITEM.map), 4, 4);
         await q.converse([], () => !q.dialogOpen(), 4);
         await ms(13);
+    };
+
+    if (FROM === 0 && STOP >= 15 && !q.canCast('magic:lumbridge_teleport')) {
+        await doWormbrain();
+        await doKlarenseAndShip();
+        await doDuke();
+    } else {
+        await doDuke();
+        await doKlarenseAndShip();
+        await doWormbrain();
     }
 
     // 14. Ned in Draynor: the Crandor talk hires him; the map on him sets stage 8 (ned.rs2 give_map_to_ned).
