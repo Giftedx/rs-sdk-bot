@@ -225,6 +225,22 @@ try {
         if (!npcId([NPC.junior, 1344, 1345, 1346])) { console.log(`NPCS ${JSON.stringify((q.st()?.nearbyNpcs ?? []).map((n: any) => [n.id, n.name, n.x, n.z]))}`); await q.fail('no junior'); }
         // Let prayer-guard choose per-form protection (melee for junior; distance-aware for mother) when active.
         if (!q.prayerGuardOn()) await prayer(true);
+        let motherProt: { release(): void } | null = null;
+        let motherProtIdx = -1;
+        const releaseMotherProt = () => {
+            motherProt?.release();
+            motherProt = null;
+            motherProtIdx = -1;
+        };
+        const setMotherProt = (idx: number) => {
+            if (!q.prayerGuardOn()) return;
+            const prayerLvl = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
+            const picked = idx === 14 && prayerLvl >= 43 ? 14 : prayerLvl >= 40 ? 13 : -1;
+            if (picked < 0 || picked === motherProtIdx) return;
+            releaseMotherProt();
+            motherProt = q.protectPrayer(picked);
+            motherProtIdx = picked;
+        };
         try {
             for (let k = 0; k < 60 && npcId([NPC.junior, 1344, 1345, 1346]); k++) {
                 await q.guard('junior');
@@ -241,6 +257,7 @@ try {
             // run 1 left the loop when she was not yet listed and cast nothing. Jossik's talk at 5 calls her again
             // (horror_lighthousekeeper.rs2:3-8); a form change deletes her when the bot is more than 17 tiles away.
             await q.converse([], () => !!npcId(MOTHER) && !q.dialogOpen(), 60);
+            setMotherProt(13);
             let lastCast = -10, lastKite = -10, kiteIdx = -1, casts = 0, absent = 0, recalls = 0;
             const KITE_PTS = [{ x: 2515, z: 4636 }, { x: 2526, z: 4636 }, { x: 2528, z: 4651 }, { x: 2515, z: 4651 }];
             const motherSpell = (id: number): string | undefined => {
@@ -279,6 +296,7 @@ try {
                 absent = 0;
                 const mx = n.x + 1, mz = n.z + 1;
                 const distToMother = Math.max(Math.abs(x() - mx), Math.abs(z() - mz));
+                setMotherProt(distToMother <= 1 ? 14 : 13);
                 const scoreCorner = (idx: number) => {
                     const pt = KITE_PTS[idx]!;
                     const dx = pt.x - x(), dz = pt.z - z();
@@ -325,6 +343,7 @@ try {
             }
             console.log(`MOTHER casts=${casts} ${q.T()}`);
         } finally {
+            releaseMotherProt();
             // prayer-guard releases on tick when combat ends
         }
         if (!q.prayerGuardOn()) await prayer(false);

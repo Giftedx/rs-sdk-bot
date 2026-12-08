@@ -168,6 +168,26 @@ try {
         await q.walk('to lathas door', [{ x: 2576, z: 3293, tol: 0 }]);
         await q.openDoor('lathas door', 2575, 3293);
         await q.climb('castle stairs', () => q.findLoc((l: any) => /stair/i.test(l.name) && l.distance <= 12), /climb-down|^climb$|walk-down/i, () => q.lvl() === 0);
+        const foodInPack = () => q.inv().reduce((n, i: any) => n + (FOOD_IDS.includes(i.id) ? (i.count ?? 1) : 0), 0);
+        const maxStartSlots = FIGHT_ARROWS.some(id => q.cnt(id) >= RANGED_ARROWS) ? 24 : 26;
+        if (foodInPack() < 14 && q.inv().length < maxStartSlots) {
+            await q.walk('to food bank', [{ x: 2616, z: 3333, tol: 2 }]);
+            if ((await q.s.bot.openBank()).success && (await q.waitUntil(() => !!q.st()?.bank?.isOpen, 10))) {
+                let left = Math.min(14 - foodInPack(), maxStartSlots - q.inv().length);
+                for (const fid of FOOD_IDS) {
+                    if (left <= 0) break;
+                    const row = (q.st()?.bank?.items ?? []).find((b: any) => b.id === fid && b.count > 0);
+                    if (!row) continue;
+                    const take = Math.min(left, row.count);
+                    if ((await q.s.bot.withdrawItem(row, take, { asNote: false })).success) {
+                        left -= take;
+                        await q.waitTicks(1);
+                    }
+                }
+                await q.s.bot.closeBank();
+                await q.waitUntil(() => !q.st()?.bank?.isOpen, 8);
+            }
+        }
         // The West Ardougne doors (ardougnewalldoor 2048/2049 at 2557-2558,3299-3300) open after Biohazard
         // (areas/area_ardougne_west/scripts/doors.rs2:24-40).
         await q.walk('to city doors', [{ x: 2559, z: 3300, tol: 1 }]);
