@@ -265,7 +265,7 @@ if (opts.session) {
 holdSessionEater(s.sdk);
 let off: (() => void) | undefined;
 try {
-    await waitTicks(s, opts.session ? 1 : 5);
+    await waitTicks(s, opts.session ? 0 : 5);
     const st = (): any => s.sdk.getState();
     const pos = (): any => st()?.player;
     const inv = (): any[] => st()?.inventory ?? [];
@@ -662,7 +662,7 @@ try {
                 const roped = findLoc(l => l.id === 1997 && l.x === LOC.rock.x && l.z === LOC.rock.z);
                 if (roped) { await waitTicks(s, 3); return; }
                 await useOnLoc(ITEM.rope, LOC.rock);
-            }, () => near(LOC.rock.x + 1, LOC.rock.z, 0), 15, 5);
+            }, () => near(LOC.rock.x + 1, LOC.rock.z, 0), 18, 5);
             // The rope script ends with two forcemoves to 2513,3468; a click during them can be dropped.
             await waitTicks(s, 1);
             if (!onTreeIsland()) await fail(`${label} not on the tree island after the rope`);
@@ -729,7 +729,8 @@ try {
             }
         };
 
-        if (opts.looseRailing) {
+        const useLooseRailing = opts.looseRailing ?? (!!opts.protectMelee && (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && (st()?.prayers?.prayerPoints ?? 0) > 0);
+        if (useLooseRailing) {
             await walkKhazardDirect('maze in direct', [{ x: 2561, z: 3242, tol: 4 }, { x: 2533, z: 3156, tol: 2 }]);
         } else {
             await walk('maze in entry', [[2502, 3191, 1]]);
@@ -744,11 +745,7 @@ try {
         // The key only opens the gate from its own tile row (check_axis: z 9575), so stand south of it first; the key
         // script is p_delay(3) and a door move, about 5 ticks.
         if (!has(ITEM.golrieKey)) await fail('no Golrie key after the crate');
-        await walk('golrie gate', [[2515, 9574, 0]]);
-        for (let i = 0; i < 4 && !near(2515, 9574, 0); i++) {
-            await s.direct({ type: 'walkTo', x: 2515, z: 9574, running: true, reason: 'SDK' });
-            await waitUntil(s, () => near(2515, 9574, 0) || died, { timeoutTicks: 3 });
-        }
+        await walkMazeLeg('golrie gate', 2515, 9574, 0);
         await step('golrie gate', async () => {
             if (!near(2515, 9574, 0)) await s.direct({ type: 'walkTo', x: 2515, z: 9574, running: true, reason: 'SDK' });
             await useOnLoc(ITEM.golrieKey, LOC.golrieGate);
@@ -771,7 +768,7 @@ try {
 
         // 4. Glarial's tombstone: runes are refused in the tomb (quest_waterfall.rs2:70), so they wait on the ground
         // (300-tick drop timer). The pebble opens the tomb and sets 4.
-        if (opts.looseRailing) {
+        if (useLooseRailing) {
             await walkKhazardDirect('maze out direct', [{ x: 2561, z: 3242, tol: 4 }, { x: 2557, z: 3444, tol: 2 }]);
         } else {
             await walkMazeLeg('maze out exit', 2502, 3191, 1);
@@ -916,13 +913,11 @@ try {
     for (const [px, pz] of PILLARS) {
         for (const id of RUNES) {
             const before = cnt(id);
+            const puff0 = msgCount(/disappears in a puff/i);
             const seen0 = msgCount(/remember putting that type/i);
             await step(`pillar ${px},${pz} rune ${id}`, () => useOnLoc(id, { id: LOC.pillar, x: px, z: pz }),
-                () => cnt(id) < before || msgCount(/remember putting that type/i) > seen0, 4, 6);
+                () => (cnt(id) < before && msgCount(/disappears in a puff/i) > puff0) || msgCount(/remember putting that type/i) > seen0, 5, 6);
             placed.set(id, placed.get(id)! + 1);
-            // The placement holds the player for one tick (p_delay(0), waterfall_pillars.rs2:17). A rune sent in that
-            // tick is refused with no message, and the step then waited its whole bound: 16 ticks for each rune.
-            await waitTicks(s, 1);
             if (TRACE) console.log(`TRACE pillar ${px},${pz} rune ${id} at ${T()} pos=${pos()?.worldX},${pos()?.worldZ}`);
         }
     }
@@ -937,10 +932,11 @@ try {
 
     // 10. Urn on the chalice (never op1: that floods the cavern). The reward queue sets 10 and grants the XP.
     // The reward needs 5 free slots. The danger is over here, so spare lobsters go first.
-    for (let i = 0; !MIGHTY && i < 6 && inv().length > 23 && has(FOOD.id); i++) {
-        const l = inv().find(x => x.id === FOOD.id);
-        if (l) await s.direct({ type: 'dropItem', slot: l.slot, reason: 'SDK' });
-        await waitTicks(s, 1);
+    if (!MIGHTY && inv().length > 23 && has(FOOD.id)) {
+        const dropCount = inv().length - 23;
+        const foods = inv().filter(x => x.id === FOOD.id).slice(0, dropCount);
+        for (const l of foods) void s.direct({ type: 'dropItem', slot: l.slot, reason: 'SDK' });
+        await waitUntil(s, () => inv().length <= 23 || died, { timeoutTicks: 3 });
     }
     if (inv().length > 23) await fail(`needs 5 free slots, has ${28 - inv().length}`);
     await step('chalice', () => useOnLoc(ITEM.urn, LOC.chalice), () => atkXp() > atk0, 15, 3);
@@ -956,8 +952,7 @@ try {
     if (shouldExit && !died) {
         // quest_waterfall.rs2:392 returns the raised chamber to the original room;
         // door2000:287 exits to the ledge, barrel:291 washes safely to2527,3413.
-        await walk('raised room exit', [[2604,9901,1]]);
-        await step('raised room key exit', () => useOnLoc(ITEM.baxKey, { id: 2002, x: 2604, z: 9900 }), () => inBox(2562,9894,2572,9901), 15, 4);
+        await step('raised room key exit', () => useOnLoc(ITEM.baxKey, { id: 2002, x: 2604, z: 9900 }), () => inBox(2562,9894,2572,9901), 20, 4);
         await step('south key door return', () => useOnLoc(ITEM.baxKey, LOC.giantDoor), () => !findLoc(l => l.id === 2002 && l.x === LOC.giantDoor.x && l.z === LOC.giantDoor.z), 12, 4);
         await dash('return through giant room', [[2568,9891],[2565,9883]]);
         await step('return double door', async () => { const d = findLoc(l => [1516,1519].includes(l.id) && l.z === 9881); if (d) await opLoc(d, opIndex(d,/^open$/i)); }, () => !doorShut(), 8, 4);
