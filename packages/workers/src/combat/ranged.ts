@@ -2468,6 +2468,70 @@ export type CampProfile = {
 const CAMP_WEAPON_RANGE: Readonly<Record<number, number>> = { 861: 7, 837: 10 };
 let campPathfinding: typeof import('../../../../vendor/rs-sdk/sdk/pathfinding') | undefined;
 let campRsmod: typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') | undefined;
+/** Matches server LineValidator rayCastLine step check for NPCs (`BLOCK_NPC_AND_PLAYERS`) blocking LoS before target tile. */
+export function campNpcBlocksLos(
+    from: { x: number; z: number },
+    target: Pick<NearbyNpc, 'x' | 'z' | 'tileX' | 'tileZ'> & { index?: number },
+    targetSize: number,
+    npcs: readonly Pick<NearbyNpc, 'index' | 'id' | 'hp' | 'x' | 'z' | 'tileX' | 'tileZ'>[],
+    npcSize: (id: number) => number,
+): boolean {
+    const swX = target.tileX ?? target.x;
+    const swZ = target.tileZ ?? target.z;
+    const coord = (a: number, b: number, size: number) => (a >= b ? a : a + size - 1 <= b ? a + size - 1 : b);
+    const startX = from.x;
+    const startZ = from.z;
+    const endX = coord(swX, startX, targetSize);
+    const endZ = coord(swZ, startZ, targetSize);
+    if (startX === endX && startZ === endZ) return false;
+    const boxes: Array<{ x0: number; z0: number; x1: number; z1: number }> = [];
+    for (const n of npcs) {
+        if ((target.index !== undefined && n.index === target.index) || n.hp === 0) continue;
+        const sz = npcSize(n.id);
+        const nx = n.tileX ?? n.x;
+        const nz = n.tileZ ?? n.z;
+        boxes.push({ x0: nx, z0: nz, x1: nx + sz - 1, z1: nz + sz - 1 });
+    }
+    if (boxes.length === 0) return false;
+    const hitsOther = (cx: number, cz: number) =>
+        !(cx === endX && cz === endZ) && boxes.some(b => cx >= b.x0 && cx <= b.x1 && cz >= b.z0 && cz <= b.z1);
+    const dx = endX - startX;
+    const dz = endZ - startZ;
+    const adx = Math.abs(dx);
+    const adz = Math.abs(dz);
+    const HALF = 32768;
+    if (adx > adz) {
+        const offX = dx >= 0 ? 1 : -1;
+        const offZ = dz >= 0 ? 0 : -1;
+        let scaledZ = (startZ << 16) + HALF + offZ;
+        const tangent = ((dz << 16) / adx) | 0;
+        let cx = startX;
+        while (cx !== endX) {
+            cx += offX;
+            const cz = scaledZ >> 16;
+            if (hitsOther(cx, cz)) return true;
+            scaledZ += tangent;
+            const nz = scaledZ >> 16;
+            if (nz !== cz && hitsOther(cx, nz)) return true;
+        }
+    } else {
+        const offX = dx >= 0 ? 0 : -1;
+        const offZ = dz >= 0 ? 1 : -1;
+        let scaledX = (startX << 16) + HALF + offX;
+        const tangent = ((dx << 16) / adz) | 0;
+        let cz = startZ;
+        while (cz !== endZ) {
+            cz += offZ;
+            const cx = scaledX >> 16;
+            if (hitsOther(cx, cz)) return true;
+            scaledX += tangent;
+            const nx = scaledX >> 16;
+            if (nx !== cx && hitsOther(nx, cz)) return true;
+        }
+    }
+    return false;
+}
+
 /** A target the worn weapon reaches from the camp's safespot without a step. */
 export function campShootable(p: CampProfile, weapon: number | undefined) {
     const range = CAMP_WEAPON_RANGE[weapon ?? -1] ?? 10;
@@ -2523,7 +2587,7 @@ export function campDeathCredit(o: { witness: boolean; foreign: boolean; xp: num
 export async function runRangedCamp(
     s: CombatSession,
     p: CampProfile,
-    o: { cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean; keepRetaliateOff?: boolean; skipLootIds?: readonly number[] },
+    o: { cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean; keepRetaliateOff?: boolean; skipLootIds?: readonly number[]; shootable?: (n: NearbyNpc) => boolean },
 ) {
     if (!Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 10000) throw Error('invalid camp cap');
     holdSessionEater(s.sdk);
@@ -2545,7 +2609,7 @@ export async function runRangedCamp(
     const ARROW_SET = new Set<number>(ARROWS.map(a => a.id));
     const wornWeapon = eq().find(i => i.slot === 3)?.id;
     const isMsb = wornWeapon === MSB_ID;
-    const shootable = campShootable(p, wornWeapon);
+    const shootable = o.shootable ?? campShootable(p, wornWeapon);
     const tileOf = (n: NearbyNpc) => `${n.tileX ?? n.x},${n.tileZ ?? n.z}`;
     const blocked = new Map<number, string>();
     const reach = (n: NearbyNpc) => shootable(n) && blocked.get(n.index) !== tileOf(n);
@@ -2750,7 +2814,12 @@ export async function runRangedCamp(
                     if (s.tick() - strayAt > 6) throw Error('camp walk back to the safespot missing');
                     continue;
                 }
-                if (cur) await s.sdk.sendInteractNpc(cur.index, attackOp);
+                const next = cur && reach(cur) ? cur : selectCampTarget(st()?.nearbyNpcs ?? [], p, own, reach);
+                if (next) {
+                    targetIndex = next.index;
+                    attackOp = next.optionsWithIndex.find(v => /^attack$/i.test(v.text))!.opIndex;
+                    await s.sdk.sendInteractNpc(next.index, attackOp);
+                }
                 strayAt = undefined;
                 lastAttack = s.tick();
             }
@@ -2871,7 +2940,12 @@ export async function runRangedCamp(
                     if (!result.ok || !near()) throw Error('safespot return failed');
                 }
                 if (swappedShield && !eq().some(i => i.slot === 3 && i.id === MSB_ID) && held(MSB_ID) > 0) {
-                    await equipBatchFastOrBot(s, [MSB_ID], { timeoutTicks: 4, stop: () => ended || !!player()?.isDead });
+                    const reEquip = [MSB_ID, ...(o.recoverAmmo && activeAmmoId > 0 && held(activeAmmoId) > 0 ? [activeAmmoId] : [])];
+                    await equipBatchFastOrBot(s, reEquip, {
+                        timeoutTicks: 4,
+                        stop: () => ended || !!player()?.isDead,
+                        ...(activeAmmoId > 0 ? { stackIds: new Set([activeAmmoId]) } : {}),
+                    });
                 }
                 if (!o.keepRetaliateOff && st()?.autoRetaliateEnabled !== initialRetaliate) {
                     await s.direct({ type: 'clickComponent', componentId: initialRetaliate ? 150 : 151, reason: 'restore camp auto-retaliate' });

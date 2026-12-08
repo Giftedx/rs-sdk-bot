@@ -33,9 +33,9 @@ function ensureNativeItems(): { byName: ReadonlyMap<string, number>; ids: Set<nu
 function tierRequirements(): Map<string, { skill: string; level: number }> {
     if (cachedTierRequirements) return cachedTierRequirements;
     const map = new Map<string, { skill: string; level: number }>();
-    for (const f of ['tier1.rs2', 'tier40.rs2', 'tier50.rs2']) {
+    for (const f of ['tier1.rs2', 'tier20.rs2', 'tier40.rs2', 'tier50.rs2']) {
         const text = readFileSync(resolve(CONTENT, 'scripts/levelrequire/scripts', f), 'utf8');
-        for (const m of text.matchAll(/\[opheld2,([^\]]+)\]\s*@levelrequire_(attack|defence|ranged)\((\d+),/g)) {
+        for (const m of text.matchAll(/\[opheld2,([^\]]+)\]\s*@levelrequire_(attack|defence|ranged)(?:_lower|_and_defence)?\((\d+),/g)) {
             const name = m[1]!;
             if (!map.has(name)) {
                 const rawSkill = m[2]!;
@@ -123,7 +123,7 @@ export function validateCombatKit(kit: readonly CombatKit[]) {
         if (!ids.has(i.id) || (i.native && byName.get(i.native) !== i.id) || !Number.isSafeInteger(i.count) || i.count < 1) {
             throw Error('invalid native combat kit item ' + i.id);
         }
-        if (i.slot === undefined || i.slot === 13 || i.native === 'antidragonbreathshield') continue;
+        if (i.slot === undefined || i.slot === 13 || i.native === 'antidragonbreathshield' || i.native === 'amulet_of_accuracy') continue;
         if (!i.native) throw Error('native equipped item name required ' + i.id);
         const req = tiers.get(i.native);
         if (!req) throw Error('native kit wield handler unsupported ' + i.native);
@@ -195,6 +195,7 @@ export async function blueDungeonEntry(io: {
     interact: (id: number, x: number, z: number, arrived: () => boolean, key?: number) => Promise<void>;
     position: () => { worldX: number; worldZ: number; level: number } | null | undefined;
     settle: () => Promise<void>;
+    safe?: { x: number; z: number };
 }) {
     const near = (x: number, z: number) => {
         const p = io.position();
@@ -219,7 +220,7 @@ export async function blueDungeonEntry(io: {
     );
     await io.settle();
     await io.walk(2904, 9803);
-    await io.walk(2895, 9792);
+    await io.walk(io.safe?.x ?? 2895, io.safe?.z ?? 9792);
 }
 
 /** The blue dragon entry in reverse, from the safespot to the Taverley ladder top (2884,3397). From the inside the
@@ -293,7 +294,7 @@ export async function combatTrip(
     s: CombatSession,
     kind: 'blue' | 'kbd' | 'black',
     fight: (stopped: () => boolean) => Promise<{ ok: boolean; failure: string }>,
-    o: { cap: number; stop: () => boolean; kit?: readonly CombatKit[]; home?: TripHome; returnBy?: 'teleport' | 'walk' },
+    o: { cap: number; stop: () => boolean; kit?: readonly CombatKit[]; home?: TripHome; returnBy?: 'teleport' | 'walk'; safe?: { x: number; z: number } },
 ) {
     const home = TRIP_HOMES[o.home ?? 'varrock'];
     // returnBy 'walk': the blue trip walks back out (blueDungeonExit) and reads no teleport runes, for an account that
@@ -494,7 +495,7 @@ export async function combatTrip(
             if (!over() && (state()?.prayers.prayerLevel ?? 0) >= 10) {
                 await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: over, label: 'blue-dragon-trip' });
             }
-            await blueDungeonEntry({ walk, interact, position: () => state()?.player, settle: () => waitTicks(s, 3) });
+            await blueDungeonEntry({ walk, interact, position: () => state()?.player, settle: () => waitTicks(s, 3), ...(o.safe ? { safe: o.safe } : {}) });
         } else if (kind === 'black') {
             const points = () => state()?.prayers.prayerPoints ?? 0;
             const level = () => state()?.prayers.prayerLevel ?? 0;
