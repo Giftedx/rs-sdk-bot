@@ -13,7 +13,7 @@ const ROCKS_OUT = { id: 2585, x: 2830, z: 9522 };          // jp_caverocksout, j
 const HERBS: Array<[string, number, { x: number; z: number }, number, number]> = [
     ['snake weed', 2575, { x: 2760, z: 3014 }, 1525, 1526],   // marshy jungle vine (maps/m43_47.jm2)
     ['ardrigal', 2577, { x: 2870, z: 3115 }, 1527, 1528],     // palm tree (m44_48)
-    ['sito foil', 2579, { x: 2789, z: 3047 }, 1529, 1530],    // scorched earth (m43_47)
+    ['sito foil', 2579, { x: 2784, z: 3067 }, 1529, 1530],    // scorched earth (m43_47.jm2:5284, closer north spawn)
     ['volencia moss', 2581, { x: 2851, z: 3035 }, 1531, 1532], // rock (m44_47)
     ['rogues purse', 2583, { x: 2869, z: 9517 }, 1533, 1534], // fungus covered cavern wall (m44_148)
 ];
@@ -50,8 +50,6 @@ try {
         if (cave) {
             await q.walk('to cave exit', [{ x: ROCKS_OUT.x + 1, z: ROCKS_OUT.z, tol: 1 }]);
             await q.step('leave cave', () => q.opLoc(ROCKS_OUT, 1), () => z() < 9000, 10, 4);
-        } else {
-            await q.walk(`from ${label}`, [{ x: TRUFITUS.x, z: TRUFITUS.z, tol: 4 }]);
         }
         if (!q.has(clean)) await q.step(`identify ${label}`, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(unid)!, optionIndex: 1, reason: 'SDK' }), () => q.has(clean), 4, 4);
         q.milestone(2 * i + 2);

@@ -287,11 +287,17 @@ try {
         q.milestone('wilderness');
     }
     if (z() > 3520 && z() < 9000 && x() >= 3200) {
-        await q.walk('wilderness south', [{ x: 3250, z: 3676, tol: 2 }]);
-        await q.teleport('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218);
+        if (q.canCast('magic:lumbridge_teleport')) {
+            await q.walk('wilderness south', [{ x: 3250, z: 3672, tol: 2 }]);
+            await q.teleport('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218);
+            await q.walk('to shed', [{ x: SHED_DOOR.x - 1, z: SHED_DOOR.z, tol: 0 }]);
+        } else {
+            await q.travel('to shed', { x: SHED_DOOR.x - 1, z: SHED_DOOR.z, tol: 0 });
+        }
+    } else {
+        // The SDK route goes round the castle's north side and in by the west of the swamp (96-118 ticks).
+        await q.walk('to shed', [{ x: SHED_DOOR.x - 1, z: SHED_DOOR.z, tol: 0 }]);
     }
-    // The SDK route goes round the castle's north side and in by the west of the swamp (96-118 ticks).
-    await q.walk('to shed', [{ x: SHED_DOOR.x - 1, z: SHED_DOOR.z, tol: 0 }]);
     await q.step('shed door', () => q.opLoc(SHED_DOOR, 1), () => questDone, 10, 4);
     await shut();
     q.milestone(6);

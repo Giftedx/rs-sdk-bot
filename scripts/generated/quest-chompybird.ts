@@ -34,7 +34,8 @@ const FYCIE = { x: 2650, z: 9393 };
 const BUBBLES = { x: 2600, z: 2966 };
 // The clearing (bloated_toad.rs2:49, zone 0_41_46_7_18 .. 0_41_46_15_27 = 2631-2639, 2962-2971); within 20 tiles of
 // Rantz, so he shoots (chompy_bird.rs2:221-224).
-const CLEARING = { x: 2635, z: 2967 };
+const CLEARING = { x: 2634, z: 2968 };
+const CLEARING_SPOTS = [{ x: 2634, z: 2968 }, { x: 2636, z: 2968 }, { x: 2634, z: 2966 }];
 const SEASON: Record<string, number> = { potato: ITEM.potato, onion: ITEM.onion, 'equa leaves': ITEM.equa, cabbage: ITEM.cabbage, tomato: ITEM.tomato, 'doogle leaves': ITEM.doogle };
 
 const q = await openQuest({ cap: 7000, burst: true });
@@ -63,12 +64,12 @@ try {
     };
     const toCave = async () => {
         if (inCave()) return;
-        await q.walk('to cave', [{ x: CAVE_IN.x, z: CAVE_IN.z - 1, tol: 1 }]);
+        if (!q.locAt(CAVE_IN.x, CAVE_IN.z)) await q.walk('to cave', [{ x: CAVE_IN.x, z: CAVE_IN.z - 1, tol: 1 }]);
         await q.climb('cave in', () => q.locAt(CAVE_IN.x, CAVE_IN.z) ?? CAVE_IN, /enter/i, () => inCave());
     };
     const outCave = async () => {
         if (!inCave()) return;
-        await q.walk('to cave exit', [{ x: CAVE_ARRIVE.x, z: CAVE_ARRIVE.z, tol: 1 }]);
+        if (!q.locAt(CAVE_OUT.x, CAVE_OUT.z)) await q.walk('to cave exit', [{ x: CAVE_ARRIVE.x, z: CAVE_ARRIVE.z, tol: 1 }]);
         await q.climb('cave out', () => q.locAt(CAVE_OUT.x, CAVE_OUT.z) ?? q.findLoc(l => /cave exit/i.test(l.name)) ?? CAVE_OUT, /walk through/i, () => !inCave());
     };
     const rantz = async (label: string, pats: RegExp[], ok: () => boolean, stopOpen = false) => {
@@ -94,52 +95,82 @@ try {
         }
         if (!q.has(ITEM.log)) await q.fail('achey logs');
     };
-    const lootWolfBones = async (): Promise<void> => {
-        if (worn(ITEM.bow)) {
-            const bowEq = (q.st()?.equipment ?? []).find((e: any) => e?.id === ITEM.bow);
-            if (bowEq?.slot !== undefined) {
-                await q.s.sdk.sendUseEquipmentItem(bowEq.slot, 1);
-                await q.waitUntil(() => !worn(ITEM.bow), 6);
-            }
-        }
-        for (let t = 0; t < 240 && !q.has(ITEM.bones) && !q.stats.died; t++) {
-            await q.guard('wolves');
-            await closeDlg();
-            const drop = ground(ITEM.bones);
-            if (drop) {
-                await q.s.direct({ type: 'pickupItem', x: drop.x, z: drop.z, itemId: drop.id, reason: 'SDK' });
-                await q.waitUntil(() => q.has(ITEM.bones), 8);
-                continue;
-            }
-            const wolf = npcs(/^wolf$/i)
-                .filter(n => optOf(n, /attack/i) !== undefined)
-                .sort((a, b) => Number(!!a.inCombat) - Number(!!b.inCombat) || q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
-            if (!wolf) { await q.walk('to wolves', [{ x: WOLVES.x + (t % 2 === 0 ? 0 : 8), z: WOLVES.z, tol: 3 }]); await q.waitTicks(2); continue; }
-            if (q.pos()?.targetIndex !== wolf.index) await q.s.direct({ type: 'interactNpc', npcIndex: wolf.index, optionIndex: optOf(wolf, /attack/i)!, reason: 'SDK' });
-            await q.waitUntil(() => !!ground(ITEM.bones) || !npcs(/^wolf$/i).some(n => n.index === wolf.index), 6);
-        }
-        if (!q.has(ITEM.bones)) await q.fail('wolf bones');
-    };
-    const needArrows = Math.max(6, arrowEquip() >= 6 ? 6 : 20);
+    const needArrows = Math.max(6, arrowEquip() >= 6 ? 6 : 9);
     const makeOgreArrows = async (need: number) => {
         let madeOne = false;
+        const prepShafts = async (targetShafts: number) => {
+            while (q.cnt(ITEM.shaft) + q.cnt(ITEM.headless) < targetShafts && !q.stats.died) {
+                if (!q.has(ITEM.log)) await chopAcheyLog();
+                const s0 = q.cnt(ITEM.shaft);
+                await combine('shafts', ITEM.knife, ITEM.log, () => q.cnt(ITEM.shaft) > s0);
+            }
+            while (q.has(ITEM.shaft) && q.cnt(ITEM.feather) >= 4 && q.cnt(ITEM.headless) < targetShafts) {
+                const h0 = q.cnt(ITEM.headless);
+                await combine('flights', ITEM.feather, ITEM.shaft, () => q.cnt(ITEM.headless) > h0);
+            }
+        };
+        const prepTips = async (targetTips: number) => {
+            if (q.has(ITEM.bones)) {
+                const t0 = q.cnt(ITEM.tips);
+                await combine('tips', ITEM.chisel, ITEM.bones, () => q.cnt(ITEM.tips) > t0);
+            }
+            if (q.cnt(ITEM.tips) >= targetTips) return;
+            // Wield a melee weapon in pack (bronze axe) on Strength style before wolf combat if unarmed.
+            if (worn(ITEM.bow)) {
+                const bowEq = (q.st()?.equipment ?? []).find((e: any) => e?.id === ITEM.bow);
+                if (bowEq?.slot !== undefined) {
+                    await q.s.sdk.sendUseEquipmentItem(bowEq.slot, 1);
+                    await q.waitUntil(() => !worn(ITEM.bow), 6);
+                }
+            }
+            const rhand = () => (q.st()?.equipment ?? []).find((e: any) => e?.slot === 3);
+            if (!rhand() && q.has(1351)) {
+                const axeSlot = q.slot(1351);
+                if (axeSlot !== undefined) {
+                    await q.s.direct({ type: 'useInventoryItem', slot: axeSlot, optionIndex: 2, reason: 'SDK' });
+                    await q.waitUntil(() => !!rhand(), 4);
+                }
+            }
+            await q.strengthStyle('wolves');
+            for (let t = 0; t < 240 && q.cnt(ITEM.tips) < targetTips && !q.stats.died; t++) {
+                await q.guard('wolves');
+                await closeDlg();
+                const drop = ground(ITEM.bones);
+                if (drop) {
+                    await q.s.direct({ type: 'pickupItem', x: drop.x, z: drop.z, itemId: drop.id, reason: 'SDK' });
+                    await q.waitUntil(() => q.has(ITEM.bones), 6);
+                    if (q.has(ITEM.bones)) {
+                        const t0 = q.cnt(ITEM.tips);
+                        await combine('tips', ITEM.chisel, ITEM.bones, () => q.cnt(ITEM.tips) > t0);
+                    }
+                    continue;
+                }
+                const wolf = npcs(/^wolf$/i)
+                    .filter(n => optOf(n, /attack/i) !== undefined)
+                    .sort((a, b) => Number(!!a.inCombat) - Number(!!b.inCombat) || q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
+                if (!wolf) { await q.walk('to wolves', [{ x: WOLVES.x + (t % 2 === 0 ? 0 : 8), z: WOLVES.z, tol: 3 }]); await q.waitTicks(2); continue; }
+                if (q.pos()?.targetIndex !== wolf.index) await q.s.direct({ type: 'interactNpc', npcIndex: wolf.index, optionIndex: optOf(wolf, /attack/i)!, reason: 'SDK' });
+                await q.waitUntil(() => !!ground(ITEM.bones) || !npcs(/^wolf$/i).some(n => n.index === wolf.index), 4);
+            }
+            if (q.cnt(ITEM.tips) < targetTips && !q.has(ITEM.tips)) await q.fail('wolf bones');
+        };
         for (let round = 0; round < 6 && (!madeOne || q.cnt(ITEM.arrow) < need) && !q.stats.died; round++) {
-            if (!q.has(ITEM.headless) && !q.has(ITEM.feather)) {
+            const rem = Math.max(1, need - q.cnt(ITEM.arrow));
+            if (q.cnt(ITEM.headless) < rem && !q.has(ITEM.feather)) {
                 if (q.has(ITEM.arrow)) break;
                 await q.fail('flights: missing 314');
             }
-            if (!q.has(ITEM.shaft) && !q.has(ITEM.headless)) {
-                if (!q.has(ITEM.log)) await chopAcheyLog();
-                await combine('shafts', ITEM.knife, ITEM.log, () => q.has(ITEM.shaft));
+            await prepShafts(rem);
+            if (q.cnt(ITEM.tips) < rem) await prepTips(rem);
+            while (q.has(ITEM.shaft) && q.cnt(ITEM.feather) >= 4 && q.cnt(ITEM.headless) < rem) {
+                const h0 = q.cnt(ITEM.headless);
+                await combine('flights', ITEM.feather, ITEM.shaft, () => q.cnt(ITEM.headless) > h0);
             }
-            if (!q.has(ITEM.tips)) {
-                if (!q.has(ITEM.bones)) await lootWolfBones();
-                await combine('tips', ITEM.chisel, ITEM.bones, () => q.has(ITEM.tips));
+            while (q.has(ITEM.tips) && q.has(ITEM.headless) && (!madeOne || q.cnt(ITEM.arrow) < need)) {
+                const aCur = q.cnt(ITEM.arrow);
+                await combine('ogre arrows', ITEM.tips, ITEM.headless, () => q.cnt(ITEM.arrow) > aCur);
+                madeOne = true;
             }
-            if (!q.has(ITEM.headless)) await combine('flights', ITEM.feather, ITEM.shaft, () => q.has(ITEM.headless));
-            const aCur = q.cnt(ITEM.arrow);
-            await combine('ogre arrows', ITEM.tips, ITEM.headless, () => q.cnt(ITEM.arrow) > aCur);
-            madeOne = true;
         }
     };
     const a0 = q.cnt(ITEM.arrow);
@@ -190,21 +221,34 @@ try {
     await rantz('rantz toad', [], () => q.sawText(/put da toadies over der/i));
     q.milestone(25);
 
-    // 6. Toads in the clearing until a chompy comes; at stage 30-35 Rantz shoots it and misses (40).
+    // 6. Drop up to 3 bloated toads across distinct clearing tiles so all 3 roll independently (3x spawn rate).
     const bait = async (label: string, done: () => boolean, maxTicks: number) => {
         const t1 = q.T();
+        const inClearing = () => { const px = q.pos()?.worldX ?? 0, pz = q.pos()?.worldZ ?? 0; return px >= 2631 && px <= 2639 && pz >= 2962 && pz <= 2971; };
+        const toadOnTile = () => npcs(/^bloated toad$/i).some(n => n.x === q.pos()?.worldX && n.z === q.pos()?.worldZ);
         while (!done()) {
             await q.guard(label);
             if (q.T() - t1 > maxTicks) await q.fail(`${label}: no chompy`);
-            if (!liveChompy() && !placedToad()) {
+            if (!liveChompy() && (q.has(ITEM.toad) ? npcs(/^bloated toad$/i).length < 3 : !placedToad())) {
                 if (!q.has(ITEM.toad)) { await fillToads(); q.milestone(`refill ${q.T()}`); }
-                if (!q.near(CLEARING.x, CLEARING.z, 2)) await q.walk('to clearing', [{ x: CLEARING.x, z: CLEARING.z, tol: 1 }]);
+                if (!inClearing()) {
+                    await q.walk('to clearing', [{ x: CLEARING.x, z: CLEARING.z, tol: 2 }]);
+                } else if (toadOnTile()) {
+                    const spot = CLEARING_SPOTS.find(s => !npcs(/^bloated toad$/i).some(n => n.x === s.x && n.z === s.z)) ?? CLEARING;
+                    await q.dash('step clearing spot', spot.x, spot.z, 0, 8);
+                }
+                if (done()) break;
                 await closeDlg();
                 const c0 = q.cnt(ITEM.toad);
                 await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.toad)!, optionIndex: 1, reason: 'SDK' });
-                await q.waitUntil(() => q.cnt(ITEM.toad) < c0, 5);
+                await q.waitUntil(() => q.cnt(ITEM.toad) < c0, 4);
                 if (q.cnt(ITEM.toad) < c0) console.log(`MILESTONE toad placed ${q.T()}`);
-                else { await q.walk('toad spot', [{ x: CLEARING.x + 2, z: CLEARING.z + 1, tol: 0 }]); continue; }
+                else {
+                    const spot = CLEARING_SPOTS.find(s => !npcs(/^bloated toad$/i).some(n => n.x === s.x && n.z === s.z)) ?? CLEARING;
+                    await q.dash('toad spot', spot.x, spot.z, 1, 8);
+                    continue;
+                }
+                continue;
             }
             await q.waitTicks(1);
         }
@@ -219,6 +263,10 @@ try {
     if (!worn(ITEM.arrow) && q.has(ITEM.arrow)) {
         await q.step('wield arrows', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.arrow)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.arrow), 3, 3);
     }
+    await q.waitUntil(() => q.st()?.combatStyle?.known && /ogre/i.test(q.st()?.combatStyle?.weaponName ?? ''), 6);
+    const rapid = q.st()?.combatStyle?.styles?.find((st: any) => /rapid/i.test(st.name));
+    if (rapid && q.st()?.combatStyle?.currentStyle !== rapid.index) await q.s.sdk.sendSetCombatStyle(rapid.index);
+    else await q.styleOnly('chompy', 'Ranged');
 
     // 8. The bot's own chompy: bait, shoot (op5), pluck (op4), pick up the raw chompy (50).
     const huntRawChompy = async () => {
@@ -241,7 +289,7 @@ try {
             }
             if (!worn(ITEM.arrow) && !q.has(ITEM.arrow)) {
                 if (!q.has(ITEM.knife) || !q.has(ITEM.chisel) || (!q.has(ITEM.feather) && !q.has(ITEM.headless))) await q.fail('out of ogre arrows');
-                await makeOgreArrows(12);
+                await makeOgreArrows(4);
                 continue;
             }
             const dead = deadChompy();

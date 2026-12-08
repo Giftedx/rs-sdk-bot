@@ -201,8 +201,16 @@ try {
     };
     // A: Falador Teleport, the Taverley dungeon ladder, the dusty key, the secret wall.
     if (FROM < 3) {
-        await q.teleport('falador teleport 1', 'magic:falador_teleport', 2965, 3378);
-        await q.walk('to taverley ladder', [{ x: TAV_LADDER.x, z: TAV_LADDER.z + 1, tol: 1 }]);
+        if (q.canCast('magic:falador_teleport')) {
+            await q.teleport('falador teleport 1', 'magic:falador_teleport', 2965, 3378);
+            await q.walk('to taverley ladder', [{ x: TAV_LADDER.x, z: TAV_LADDER.z + 1, tol: 1 }]);
+        } else {
+            await q.walk('to taverley ladder direct', [
+                { x: 2690, z: 3493, tol: 5 },
+                { x: 2805, z: 3440, tol: 5 },
+                { x: TAV_LADDER.x, z: TAV_LADDER.z + 1, tol: 1 },
+            ]);
+        }
     }
     // Protect before the descent or, for SC_FROM=3, before leaving the dungeon landing.
     await poison.protect();
@@ -279,8 +287,8 @@ try {
         // Back out the way in: the router holds the dusty gate shut (q.blockDoor), so a Magic 1 account's walk to Falador
         // starts above ground. The gate's west side is the leaving side and opens without the key (door_procs.rs2:77-88).
         await q.step('secret wall back', () => q.opLoc(WALL, 1), () => (q.pos()?.worldZ ?? 0) >= WALL.z, 10, 4);
-        await q.dash('to wall corridor back', 2877, 9788, 2, 24);
-        await q.dash('to south cave back', 2894, 9776, 2, 34);
+        await q.dash('to wall corridor back', 2877, 9788, 4, 24);
+        await q.dash('to south cave back', 2894, 9776, 4, 34);
         await q.walk('to dusty gate inside', [{ x: GATE.x - 1, z: GATE.z, tol: 1 }]);
         await q.step('dusty gate out', () => q.opLoc(GATE, 1), () => !pastGate(), 15, 4);
         // The way back to the ladder is the way in from it, leg by leg: the room west of the east corridor (x 2922-2934,
@@ -301,8 +309,12 @@ try {
     await setPfm(false);
 
     // C: Falador Teleport, the Monastery; the ladder asks to join the order, then climbs.
-    await q.teleport('falador teleport 2', 'magic:falador_teleport', 2965, 3378);
-    await q.walk('to monastery', [{ x: MON_LADDER.x, z: MON_LADDER.z + 1, tol: 1 }]);
+    if (q.canCast('magic:falador_teleport')) {
+        await q.teleport('falador teleport 2', 'magic:falador_teleport', 2965, 3378);
+        await q.walk('to monastery', [{ x: MON_LADDER.x, z: MON_LADDER.z + 1, tol: 1 }]);
+    } else {
+        await q.walk('to monastery direct', [{ x: 2980, z: 3440, tol: 5 }, { x: MON_LADDER.x, z: MON_LADDER.z + 1, tol: 1 }]);
+    }
     for (let i = 0; i < 3 && q.lvl() !== 1; i++) {
         await q.guard('monastery ladder');
         const l = ladderAt(MON_LADDER, /climb-up/i)();
@@ -318,8 +330,19 @@ try {
     if (!q.has(CAGE.full)) await q.fail('cage not full');
 
     // Camelot Teleport, up the tower, Thormac.
-    await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
-    await q.walk('to tower', [{ x: TOWER[0]!.x, z: TOWER[0]!.z - 1, tol: 1 }]);
+    if (q.canCast('magic:camelot_teleport')) {
+        await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
+        await q.walk('to tower', [{ x: TOWER[0]!.x, z: TOWER[0]!.z - 1, tol: 1 }]);
+    } else {
+        await q.walk('monastery ladder down prep', [{ x: MON_LADDER.x, z: MON_LADDER.z + 1, tol: 1 }]);
+        await q.climb('monastery ladder down', ladderAt(MON_LADDER, /climb-down/i), /climb-down/i, () => q.lvl() === 0);
+        await q.walk('to tower direct', [
+            { x: 2965, z: 3440, tol: 5 },
+            { x: 2885, z: 3440, tol: 5 },
+            { x: 2805, z: 3440, tol: 5 },
+            { x: TOWER[0]!.x, z: TOWER[0]!.z - 1, tol: 1 },
+        ]);
+    }
     for (let lv = 0; lv <= 2; lv++) {
         const at = TOWER[lv]!;
         if (lv > 0) await q.walk(`tower ${lv}`, [{ x: at.x, z: at.z, tol: 1 }]);
