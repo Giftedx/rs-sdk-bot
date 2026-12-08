@@ -12,11 +12,16 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { componentId } from '../../packages/core/src/logout';
 
 export const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 };
+export const VARROCK_EAST_BANK = { x: 3253, z: 3420, level: 0 };
+export const AUBURY_TILE = { x: 3253, z: 3402, level: 0 };
+export const FALADOR_TELEPORT_TILE = { x: 2965, z: 3378, level: 0 };
 // nativeSmeltStands({ id: 2781, x: 2975, z: 3368, level: 0 }): the west side of the Falador furnace.
 export const FALADOR_FURNACE_STAND = { x: 2974, z: 3369, level: 0 };
 export const COPPER_ORE = 436, TIN_ORE = 438, IRON_ORE = 440, BRONZE_BAR = 2349, IRON_BAR = 2351, KNIFE = 946, NORMAL_LOG = 1511;
+const AIR_RUNE = 556, WATER_RUNE = 555, LAW_RUNE = 563, COINS = 995;
 export const PICKAXES = [1275, 1271, 1273, 1269, 1267, 1265];
 export const BRONZE_BAR_XP = 155;
 export const IRON_BARS = 2;
@@ -66,8 +71,15 @@ export async function mine(s: Session, gathers: Gather[]) {
 
 export async function smithUnlock(s: Session) {
     const start = s.tick();
-    await walk(s, FALADOR_WEST_BANK, 'Falador bank');
-    if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
+    const pos = () => s.sdk.getState()?.player;
+    const near = (to: { x: number; z: number; level: number }, tol: number) => {
+        const p = pos();
+        return !!p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= tol;
+    };
+    const startAtVarrock = near(VARROCK_EAST_BANK, 30);
+    const startBank = startAtVarrock ? VARROCK_EAST_BANK : FALADOR_WEST_BANK;
+    await walk(s, startBank, startAtVarrock ? 'Varrock east bank' : 'Falador bank');
+    if (!(await ensureBankOpen(s as any, { targetBank: startBank, boundsRadius: 6 })).ok) throw Error('start bank did not open');
     await depositPack(s, i => i.id === KNIFE || i.id === NORMAL_LOG);
     if (held(s, NORMAL_LOG) > 1) {
         const extra = s.sdk.getInventory().find(i => i.id === NORMAL_LOG);
@@ -87,7 +99,48 @@ export async function smithUnlock(s: Session) {
         const logRow = s.sdk.getState()?.bank?.items.find(i => i.id === NORMAL_LOG);
         if (logRow) await s.bot.withdrawItem(logRow, 1);
     }
+    if (startAtVarrock) {
+        const bankItems = s.sdk.getState()?.bank?.items ?? [];
+        const bankCount = (id: number) => bankItems.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const ironRow = bankItems.find(i => i.id === IRON_ORE);
+        if (ironRow && freeSlots(s) >= 20) await s.bot.withdrawItem(ironRow, 1);
+        const magic = s.sdk.getSkill('Magic')?.baseLevel ?? 1;
+        const canSupplyTele = magic >= 37
+            && bankCount(LAW_RUNE) + held(s, LAW_RUNE) >= 1
+            && bankCount(AIR_RUNE) + held(s, AIR_RUNE) >= 3
+            && (bankCount(WATER_RUNE) + held(s, WATER_RUNE) >= 1 || bankCount(COINS) + held(s, COINS) >= 20);
+        if (canSupplyTele) {
+            for (const [id, want] of [[LAW_RUNE, 1], [AIR_RUNE, 3], [WATER_RUNE, 1]] as const) {
+                const need = want - held(s, id);
+                if (need > 0 && bankCount(id) >= need) {
+                    const row = bankItems.find(i => i.id === id);
+                    if (row) await s.bot.withdrawItem(row, need);
+                }
+            }
+            if (held(s, WATER_RUNE) < 1 && held(s, COINS) < 20 && bankCount(COINS) >= 20) {
+                const coinRow = bankItems.find(i => i.id === COINS);
+                if (coinRow) await s.bot.withdrawItem(coinRow, 20);
+            }
+        }
+    }
     await s.bot.closeBank();
+
+    if (startAtVarrock && held(s, LAW_RUNE) >= 1 && held(s, AIR_RUNE) >= 3) {
+        if (held(s, WATER_RUNE) < 1 && held(s, COINS) >= 10) {
+            await walk(s, AUBURY_TILE, 'Aubury rune shop');
+            const sh = await s.bot.openShop(/^aubury$/i);
+            if (sh.success) {
+                await s.bot.buyFromShop(/^water rune$/i, 1);
+                await waitUntil(s, () => held(s, WATER_RUNE) >= 1, { timeoutTicks: 5 });
+                await s.bot.closeShop();
+            }
+        }
+        if (held(s, WATER_RUNE) >= 1) {
+            await s.direct({ type: 'clickComponent', componentId: componentId('magic:falador_teleport'), reason: 'SDK' });
+            await waitUntil(s, () => near(FALADOR_TELEPORT_TILE, 8), { timeoutTicks: 10 });
+        }
+    }
+    if (!near(FALADOR_WEST_BANK, 60)) await walk(s, FALADOR_WEST_BANK, 'Falador bank');
 
     const bronze = bronzeBarsFor(s.sdk.getSkillXp('Smithing') ?? 0);
     let bronzeMade = 0;
