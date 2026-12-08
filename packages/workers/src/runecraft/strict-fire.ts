@@ -90,6 +90,341 @@ function nearestKnownBank(p: { worldX: number; worldZ: number; level: number } |
     return best;
 }
 
+export const AL_KHARID_BANK_TILE: Tile = { x: 3269, z: 3167, level: 0 };
+
+const AIR_RUNE = 556;
+const WATER_RUNE = 555;
+const EARTH_RUNE = 557;
+const COSMIC_RUNE = 564;
+const LAW_RUNE = 563;
+const CHISEL_ID = 1755;
+const COINS_ID = 995;
+const RING_MOULD_ID = 1592;
+const UNCUT_EMERALD_ID = 1621;
+const CUT_EMERALD_ID = 1605;
+const GOLD_ORE_ID = 444;
+const GOLD_BAR_ID = 2357;
+const EMERALD_RING_ID = 1639;
+const RING_OF_DUELING_8_ID = 2552;
+const AL_KHARID_GOLD_MINE: Tile = { x: 3294, z: 3286, level: 0 };
+const RIMMINGTON_GOLD_MINE: Tile = { x: 2976, z: 3234, level: 0 };
+const AL_KHARID_FURNACE: Tile = { x: 3275, z: 3186, level: 0 };
+const FALADOR_TELE_AT: Tile = { x: 2965, z: 3379, level: 0 };
+const LUMBRIDGE_TELE_AT: Tile = { x: 3222, z: 3218, level: 0 };
+const CASTLE_WARS_TELE_AT: Tile = { x: 2440, z: 3090, level: 0 };
+const EMERALD_RING_MENU_SLOT = 2; // crafting_make_rings slot 2 (jewellery.rs2:42)
+
+/** Craft Ring(s) of Dueling(8) from Al Kharid Bank supplies and teleport to Castle Wars Arena. */
+export async function craftAlKharidDuelingToCastleWars(
+    s: Session,
+    opts: {
+        stop: () => boolean;
+        travel: (sess: Session, to: Tile) => Promise<{ ok: boolean; detail?: string }>;
+        maxRings?: number;
+        allowGoldMine?: boolean;
+        storeExtrasAtCastleWars?: boolean;
+        bankItems?: readonly { id: number; count: number }[];
+    },
+): Promise<boolean> {
+    const { stop, travel } = opts;
+    if (stop() || process.env.FIRE_DUELING === '0') return false;
+    const pos = () => s.sdk.getState()?.player;
+    const magicLevel = () => s.sdk.getSkill('Magic')?.baseLevel ?? 1;
+    const craftLevel = () => s.sdk.getSkill('Crafting')?.baseLevel ?? 1;
+    const invCount = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const curBankItems = () => s.bankObservation?.()?.items ?? opts.bankItems ?? [];
+    const bankCount = (id: number) => curBankItems().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    if (RING_OF_DUELING_IDS.some(id => bankCount(id) > 0 || invCount(id) > 0)) return false;
+    if (magicLevel() < 27 || craftLevel() < 27) return false;
+    if (
+        typeof s.sdk.sendUseItemOnItem !== 'function'
+        || typeof s.sdk.sendUseItemOnLoc !== 'function'
+        || typeof s.sdk.sendClickComponentWithOption !== 'function'
+        || typeof s.sdk.clickDialogByText !== 'function'
+        || (typeof s.direct !== 'function' && typeof s.sdk.sendSpellOnItem !== 'function')
+    ) {
+        return false;
+    }
+
+    const openBankChecked = async (stage: string) => {
+        if (stop()) throw Error(`stopped at ${stage}`);
+        const gen = s.bankObservation?.()?.generation ?? 0;
+        const r = await s.bot.openBank();
+        if (!r.success || !(await waitUntil(s, () => stop() || (!!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen), { timeoutTicks: 15 }))) {
+            throw Error(`bank observation unavailable at ${stage}`);
+        }
+    };
+    const depositAll = async (stage: string) => {
+        if (!s.sdk.getInventory().length) return;
+        await openBankChecked(stage);
+        for (const item of [...s.sdk.getInventory()]) {
+            if (!s.sdk.getInventory().some(i => i.id === item.id)) continue;
+            await depositObserved(s, item);
+            if (stop()) return;
+        }
+    };
+    const withdrawExactItems = async (reqs: readonly { id: number; amount: number }[]): Promise<boolean> => {
+        if (!reqs.length) return true;
+        if (hasFastBankDirect(s)) {
+            const res = await withdrawBatchFast(
+                s,
+                reqs,
+                (pred, timeout) => waitUntil(s, () => stop() || pred(), { timeoutTicks: timeout }),
+                { timeoutTicks: 12 },
+            );
+            return res.ok;
+        }
+        if (typeof s.bot.withdrawItem !== 'function') return false;
+        const bankRows = s.sdk.getState()?.bank?.items ?? [];
+        for (const r of reqs) {
+            const row = bankRows.find(i => i.id === r.id && i.count >= r.amount);
+            if (!row) return false;
+            const heldBefore = invCount(r.id);
+            const res = await s.bot.withdrawItem(row, r.amount);
+            if (!res?.success) return false;
+            if (!await waitUntil(s, () => stop() || invCount(r.id) >= heldBefore + r.amount, { timeoutTicks: 8 })) return false;
+        }
+        return true;
+    };
+    const clickSpellComponent = async (name: string): Promise<boolean> => {
+        const comp = componentId(name);
+        if (typeof s.direct === 'function') {
+            const res = (await s.direct({ type: 'clickComponent', componentId: comp, reason: 'SDK' })) as { success?: boolean } | undefined;
+            return res?.success !== false;
+        }
+        if (typeof s.sdk.sendClickComponent === 'function') {
+            const res = await s.sdk.sendClickComponent(comp);
+            return res.success;
+        }
+        return false;
+    };
+
+    if (!s.bankObservation?.()) await openBankChecked('dueling-prep-load');
+    const goldBars = bankCount(GOLD_BAR_ID);
+    const goldOresBank = opts.allowGoldMine !== false ? bankCount(GOLD_ORE_ID) : 0;
+    const cutEmeralds = bankCount(CUT_EMERALD_ID);
+    const uncutEmeralds = bankCount(CHISEL_ID) >= 1 ? bankCount(UNCUT_EMERALD_ID) : 0;
+    const totalEmeralds = cutEmeralds + uncutEmeralds;
+    const cosmics = bankCount(COSMIC_RUNE);
+    const airs = bankCount(AIR_RUNE);
+    const ringMoulds = bankCount(RING_MOULD_ID);
+    if (ringMoulds < 1 || cosmics < 1 || totalEmeralds < 1 || airs < 3) return false;
+
+    const miningLvl = s.sdk.getSkill('Mining')?.baseLevel ?? 1;
+    const pickaxeId = MINING_PICKAXES_DESC.find(id => bankCount(id) >= 1 && (id !== 1275 || miningLvl >= 41) && (id !== 1273 || miningLvl >= 31) && (id !== 1271 || miningLvl >= 21));
+    const canMineGold = opts.allowGoldMine !== false && miningLvl >= 40 && pickaxeId !== undefined && typeof s.sdk.sendInteractLoc === 'function';
+    const canRimmingtonDetour = canMineGold
+        && magicLevel() >= 37
+        && bankCount(LAW_RUNE) >= 2
+        && bankCount(WATER_RUNE) >= 1
+        && bankCount(EARTH_RUNE) >= 1
+        && bankCount(COINS_ID) >= 10
+        && (typeof s.direct === 'function' || typeof s.sdk.sendClickComponent === 'function');
+    const maxGold = goldBars + goldOresBank + (canMineGold ? 2 : 0) + (canRimmingtonDetour ? 2 : 0);
+    if (maxGold < 1) return false;
+
+    let targetRings = Math.min(opts.maxRings ?? 5, 5, cosmics, totalEmeralds, maxGold);
+    const needMineOres0 = Math.max(0, targetRings - goldBars - goldOresBank);
+    const usesRimmington0 = needMineOres0 > 2;
+    const airAvailForEnchant = airs - (usesRimmington0 ? 6 : 0);
+    targetRings = Math.min(targetRings, Math.floor(airAvailForEnchant / 3));
+    if (targetRings < 1) return false;
+
+    const oresNeededToMine = Math.max(0, targetRings - goldBars - goldOresBank);
+    const usesRimmington = oresNeededToMine > 2 && canRimmingtonDetour;
+    const takeGoldBars = Math.min(goldBars, targetRings);
+    const takeGoldOres = Math.min(goldOresBank, targetRings - takeGoldBars);
+    const takeCutEmeralds = Math.min(cutEmeralds, targetRings);
+    const takeUncutEmeralds = targetRings - takeCutEmeralds;
+
+    if (s.sdk.getInventory().length > 0) await depositAll('dueling-prep-clean');
+    if (!s.sdk.getState()?.bank?.isOpen) await openBankChecked('dueling-prep-bank');
+    const reqs: { id: number; amount: number }[] = [
+        ...(takeGoldBars > 0 ? [{ id: GOLD_BAR_ID, amount: takeGoldBars }] : []),
+        ...(takeGoldOres > 0 ? [{ id: GOLD_ORE_ID, amount: takeGoldOres }] : []),
+        { id: RING_MOULD_ID, amount: 1 },
+        ...(takeCutEmeralds > 0 ? [{ id: CUT_EMERALD_ID, amount: takeCutEmeralds }] : []),
+        ...(takeUncutEmeralds > 0 ? [{ id: UNCUT_EMERALD_ID, amount: takeUncutEmeralds }, { id: CHISEL_ID, amount: 1 }] : []),
+        { id: COSMIC_RUNE, amount: targetRings },
+        { id: AIR_RUNE, amount: targetRings * 3 + (usesRimmington ? 6 : 0) },
+        ...(oresNeededToMine > 0 && pickaxeId ? [{ id: pickaxeId, amount: 1 }] : []),
+        ...(usesRimmington ? [{ id: LAW_RUNE, amount: 2 }, { id: WATER_RUNE, amount: 1 }, { id: EARTH_RUNE, amount: 1 }, { id: COINS_ID, amount: 10 }] : []),
+    ];
+    const liveBank = s.sdk.getState()?.bank?.items ?? [];
+    const ready = reqs.every(r => liveBank.some(i => i.id === r.id && i.count >= r.amount)) && s.sdk.getInventory().length === 0;
+    if (!ready) {
+        await s.bot.closeBank();
+        return false;
+    }
+    const withdrew = await withdrawExactItems(reqs);
+    await s.bot.closeBank();
+    await waitUntil(s, () => stop() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 6 });
+    if (!withdrew || stop()) return false;
+
+    const mineGoldAt = async (site: Tile, desiredOres: number) => {
+        if (desiredOres <= 0 || stop()) return;
+        const tr = await travel(s, site);
+        if (!tr.ok || stop()) return;
+        const startOres = invCount(GOLD_ORE_ID);
+        let failRocks = 0;
+        while (invCount(GOLD_ORE_ID) - startOres < desiredOres && !stop() && failRocks < 4) {
+            const rock = (s.sdk.getState()?.nearbyLocs ?? [])
+                .filter(l => (l.id === 2098 || l.id === 2099) && l.reachable !== false && l.distance <= 8)
+                .sort((a, b) => a.distance - b.distance)[0];
+            if (!rock) {
+                failRocks++;
+                await waitTicks(s, 1);
+                continue;
+            }
+            const beforeOre = invCount(GOLD_ORE_ID);
+            const reply = await s.sdk.sendInteractLoc!(rock.x, rock.z, rock.id, 1);
+            if (!reply.success) {
+                failRocks++;
+                continue;
+            }
+            const mined = await waitUntil(
+                s,
+                () => stop()
+                    || invCount(GOLD_ORE_ID) > beforeOre
+                    || !(s.sdk.getState()?.nearbyLocs ?? []).some(l => l.x === rock.x && l.z === rock.z && (l.id === 2098 || l.id === 2099)),
+                { timeoutTicks: 48 },
+            );
+            if (!mined || invCount(GOLD_ORE_ID) === beforeOre) failRocks++;
+            else failRocks = 0;
+        }
+    };
+
+    if (oresNeededToMine > 0) {
+        await mineGoldAt(AL_KHARID_GOLD_MINE, Math.min(2, oresNeededToMine));
+        const stillNeed = oresNeededToMine - (invCount(GOLD_ORE_ID) - takeGoldOres);
+        if (usesRimmington && stillNeed > 0 && !stop()) {
+            const falClicked = await clickSpellComponent('magic:falador_teleport');
+            const atFal = falClicked && await waitUntil(
+                s,
+                () => stop() || (!!pos() && pos()!.level === 0 && Math.max(Math.abs(pos()!.worldX - FALADOR_TELE_AT.x), Math.abs(pos()!.worldZ - FALADOR_TELE_AT.z)) <= 10),
+                { timeoutTicks: 10 },
+            );
+            if (atFal && !stop()) {
+                await mineGoldAt(RIMMINGTON_GOLD_MINE, stillNeed);
+                const lumClicked = await clickSpellComponent('magic:lumbridge_teleport');
+                await waitUntil(
+                    s,
+                    () => stop() || (!!pos() && pos()!.level === 0 && Math.max(Math.abs(pos()!.worldX - LUMBRIDGE_TELE_AT.x), Math.abs(pos()!.worldZ - LUMBRIDGE_TELE_AT.z)) <= 10),
+                    { timeoutTicks: 10 },
+                );
+                if (!lumClicked && !stop()) return false;
+            }
+        }
+    }
+
+    while (invCount(UNCUT_EMERALD_ID) > 0 && !stop()) {
+        const chisel = s.sdk.getInventory().find(i => i.id === CHISEL_ID);
+        const uncut = s.sdk.getInventory().find(i => i.id === UNCUT_EMERALD_ID);
+        if (!chisel || !uncut) break;
+        const beforeCut = invCount(CUT_EMERALD_ID);
+        await s.sdk.sendUseItemOnItem(chisel.slot, uncut.slot);
+        if (!await waitUntil(s, () => stop() || invCount(CUT_EMERALD_ID) > beforeCut, { timeoutTicks: 8 })) break;
+    }
+
+    const trFurnace = await travel(s, AL_KHARID_FURNACE);
+    if (!trFurnace.ok || stop()) return false;
+    const findFurnace = () => s.sdk.getState()?.nearbyLocs?.find(l => /^furnace$/i.test(l.name) && l.reachable !== false);
+
+    if (invCount(GOLD_ORE_ID) > 0 && !stop()) {
+        const furnace = findFurnace();
+        let smeltStalls = 0;
+        // Rev 289 [oplocu,_smithing_furnace] smelts 1 ore per use in 3 ticks (smelt_ore_single), faster than Make-5.
+        while (invCount(GOLD_ORE_ID) > 0 && smeltStalls < 4 && !stop()) {
+            const goldOre = s.sdk.getInventory().find(i => i.id === GOLD_ORE_ID);
+            if (!furnace || !goldOre) break;
+            const beforeOres = invCount(GOLD_ORE_ID);
+            const smeltRes = await s.sdk.sendUseItemOnLoc(goldOre.slot, furnace.x, furnace.z, furnace.id);
+            if (!smeltRes.success || !await waitUntil(s, () => stop() || invCount(GOLD_ORE_ID) < beforeOres, { timeoutTicks: 12 })) {
+                smeltStalls++;
+            } else {
+                smeltStalls = 0;
+            }
+        }
+        if (s.sdk.getState()?.dialog?.isOpen) await s.bot.dismissBlockingUI();
+    }
+
+    const craftPairs = Math.min(invCount(GOLD_BAR_ID), invCount(CUT_EMERALD_ID));
+    if (craftPairs < 1 || stop()) return false;
+    const furnace = findFurnace();
+    const goldBar = s.sdk.getInventory().find(i => i.id === GOLD_BAR_ID);
+    if (!furnace || !goldBar) return false;
+    const usedFurnace = await s.sdk.sendUseItemOnLoc(goldBar.slot, furnace.x, furnace.z, furnace.id);
+    if (!usedFurnace.success || !await waitUntil(s, () => stop() || !!s.sdk.getState()?.interface?.isOpen, { timeoutTicks: 8 })) {
+        return false;
+    }
+    const optMake = craftPairs >= 2 ? 2 : 1; // option 2 (Make 5) stops cleanly when gold bars run out
+    const madeClick = await s.sdk.sendClickComponentWithOption(componentId('crafting_jewelry:rings_inv'), optMake, EMERALD_RING_MENU_SLOT);
+    if (!madeClick.success || !await waitUntil(s, () => stop() || invCount(EMERALD_RING_ID) >= craftPairs, { timeoutTicks: Math.max(16, craftPairs * 5 + 16) })) {
+        if (invCount(EMERALD_RING_ID) < 1) return false;
+    }
+    if (s.sdk.getState()?.dialog?.isOpen) await s.bot.dismissBlockingUI();
+
+    const enchantComp = componentId('magic:enchant_lvl2');
+    while (invCount(EMERALD_RING_ID) > 0 && invCount(COSMIC_RUNE) >= 1 && invCount(AIR_RUNE) >= 3 && !stop()) {
+        const emeraldRing = s.sdk.getInventory().find(i => i.id === EMERALD_RING_ID);
+        if (!emeraldRing) break;
+        const beforeRings = invCount(RING_OF_DUELING_8_ID);
+        const castRes = typeof s.direct === 'function'
+            ? (await s.direct({ type: 'spellOnItem', slot: emeraldRing.slot, spellComponent: enchantComp, reason: 'SDK' })) as { success?: boolean }
+            : await s.sdk.sendSpellOnItem(emeraldRing.slot, enchantComp);
+        if (castRes?.success === false) break;
+        const enchanted = await waitUntil(s, () => stop() || invCount(RING_OF_DUELING_8_ID) > beforeRings, { timeoutTicks: 8 });
+        if (!enchanted) break;
+        // enchant.rs2:53 ends with p_delay(1); wait 2 ticks before next spell/rub.
+        await waitTicks(s, 2);
+    }
+    if (invCount(RING_OF_DUELING_8_ID) < 1) return false;
+
+    const cwTele = () => {
+        const p = pos();
+        return !!p && p.level === CASTLE_WARS_TELE_AT.level && Math.max(Math.abs(p.worldX - CASTLE_WARS_TELE_AT.x), Math.abs(p.worldZ - CASTLE_WARS_TELE_AT.z)) <= 12;
+    };
+    for (let attempt = 0; attempt < 2 && !cwTele() && !stop(); attempt++) {
+        const ring = s.sdk.getInventory().find(i => i.id === RING_OF_DUELING_8_ID);
+        if (!ring) break;
+        if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.interface?.isOpen || s.sdk.getState()?.modalOpen) {
+            await s.bot.dismissBlockingUI();
+        }
+        const rubOp = ring.optionsWithIndex?.find(o => /rub/i.test(o.text))?.opIndex ?? 4;
+        if (typeof s.direct === 'function') {
+            await s.direct({ type: 'useInventoryItem', slot: ring.slot, optionIndex: rubOp, reason: 'SDK' });
+        } else if (typeof s.sdk.sendUseItem === 'function') {
+            await s.sdk.sendUseItem(ring.slot, rubOp);
+        } else {
+            break;
+        }
+        const ready = await waitUntil(
+            s,
+            () => stop() || (!!s.sdk.getState()?.dialog?.isOpen && !s.sdk.getState()?.dialog?.isWaiting && s.sdk.getState()!.dialog.options.some(o => /Castle Wars Arena/i.test(o.text))),
+            { timeoutTicks: 6 },
+        );
+        if (!ready || stop()) continue;
+        await s.sdk.clickDialogByText(/^Castle Wars Arena\.?$/i);
+        await waitUntil(s, () => stop() || cwTele(), { timeoutTicks: 10 });
+    }
+    if (!cwTele()) return false;
+
+    if (opts.storeExtrasAtCastleWars !== false && invCount(RING_OF_DUELING_8_ID) > 0 && hasFastBankDirect(s)) {
+        await openBankChecked('dueling-cw-store-extras');
+        const toDeposit = [...new Set(s.sdk.getInventory().map(i => i.id))].filter(id => id !== 2554);
+        if (toDeposit.length > 0) {
+            await depositBatchFast(
+                s,
+                toDeposit.map(id => ({ id })),
+                (pred, timeout) => waitUntil(s, () => stop() || pred(), { timeoutTicks: timeout }),
+                { timeoutTicks: 12 },
+            );
+        }
+        if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
+    }
+    return true;
+}
+
 export async function runStrictFireRunecraft(
     s: Session,
     target = 99,
@@ -174,28 +509,6 @@ export async function runStrictFireRunecraft(
         }
     };
 
-    const AIR_RUNE = 556;
-    const WATER_RUNE = 555;
-    const EARTH_RUNE = 557;
-    const COSMIC_RUNE = 564;
-    const LAW_RUNE = 563;
-    const CHISEL_ID = 1755;
-    const COINS_ID = 995;
-    const RING_MOULD_ID = 1592;
-    const UNCUT_EMERALD_ID = 1621;
-    const CUT_EMERALD_ID = 1605;
-    const GOLD_ORE_ID = 444;
-    const GOLD_BAR_ID = 2357;
-    const EMERALD_RING_ID = 1639;
-    const RING_OF_DUELING_8_ID = 2552;
-    const AL_KHARID_GOLD_MINE: Tile = { x: 3294, z: 3286, level: 0 };
-    const RIMMINGTON_GOLD_MINE: Tile = { x: 2976, z: 3234, level: 0 };
-    const AL_KHARID_FURNACE: Tile = { x: 3275, z: 3186, level: 0 };
-    const FALADOR_TELE_AT: Tile = { x: 2965, z: 3379, level: 0 };
-    const LUMBRIDGE_TELE_AT: Tile = { x: 3222, z: 3218, level: 0 };
-    const CASTLE_WARS_TELE_AT: Tile = { x: 2440, z: 3090, level: 0 };
-    const EMERALD_RING_MENU_SLOT = 2; // crafting_make_rings slot 2 (jewellery.rs2:42)
-
     const clickSpellComponent = async (name: string): Promise<boolean> => {
         const comp = componentId(name);
         if (typeof s.direct === 'function') {
@@ -276,246 +589,17 @@ export async function runStrictFireRunecraft(
     };
 
     const tryCraftInitialDuelingRing = async (fireBank: Tile): Promise<boolean> => {
-        if (stop() || process.env.FIRE_DUELING === '0') return false;
-        if (RING_OF_DUELING_IDS.some(id => bankCount(id) > 0 || invCount(id) > 0)) return false;
-        if (magicLevel() < 27 || (s.sdk.getSkill('Crafting')?.baseLevel ?? 1) < 27) return false;
-        if (xpForLevel(targetLevel) - rcXp() < 756 || remainingCap() <= 300) return false;
-        if (
-            typeof s.sdk.sendUseItemOnItem !== 'function'
-            || typeof s.sdk.sendUseItemOnLoc !== 'function'
-            || typeof s.sdk.sendClickComponentWithOption !== 'function'
-            || typeof s.sdk.clickDialogByText !== 'function'
-            || (typeof s.direct !== 'function' && typeof s.sdk.sendSpellOnItem !== 'function')
-        ) {
-            return false;
-        }
+        if (stop() || xpForLevel(targetLevel) - rcXp() < 756 || remainingCap() <= 300) return false;
         if (!pos() || cheb(pos()!, fireBank) > 20) return false;
-        const goldBars = bankCount(GOLD_BAR_ID);
-        const goldOresBank = bankCount(GOLD_ORE_ID);
-        const cutEmeralds = bankCount(CUT_EMERALD_ID);
-        const uncutEmeralds = bankCount(CHISEL_ID) >= 1 ? bankCount(UNCUT_EMERALD_ID) : 0;
-        const totalEmeralds = cutEmeralds + uncutEmeralds;
-        const cosmics = bankCount(COSMIC_RUNE);
-        const airs = bankCount(AIR_RUNE);
-        const ringMoulds = bankCount(RING_MOULD_ID);
-        if (ringMoulds < 1 || cosmics < 1 || totalEmeralds < 1 || airs < 3) return false;
-
-        const miningLvl = s.sdk.getSkill('Mining')?.baseLevel ?? 1;
-        const pickaxeId = MINING_PICKAXES_DESC.find(id => bankCount(id) >= 1 && (id !== 1275 || miningLvl >= 41) && (id !== 1273 || miningLvl >= 31) && (id !== 1271 || miningLvl >= 21));
-        const canMineGold = miningLvl >= 40 && pickaxeId !== undefined && typeof s.sdk.sendInteractLoc === 'function';
-        const canRimmingtonDetour = canMineGold
-            && magicLevel() >= 37
-            && bankCount(LAW_RUNE) >= 2
-            && bankCount(WATER_RUNE) >= 1
-            && bankCount(EARTH_RUNE) >= 1
-            && bankCount(COINS_ID) >= 10
-            && (typeof s.direct === 'function' || typeof s.sdk.sendClickComponent === 'function');
-        const maxGold = goldBars + goldOresBank + (canMineGold ? 2 : 0) + (canRimmingtonDetour ? 2 : 0);
-        if (maxGold < 1) return false;
-
         const maxRingsByXp = Math.max(1, Math.floor((xpForLevel(targetLevel) - rcXp()) / (26 * 7 * (options.xpRate ?? RUNE_BANK_XP_RATE) * 4)));
-        let targetRings = Math.min(5, cosmics, totalEmeralds, maxGold, maxRingsByXp);
-        // Reserve 6 Air runes for Falador + Lumbridge teleports if doing the Rimmington 2-ore detour.
-        const needMineOres0 = Math.max(0, targetRings - goldBars - goldOresBank);
-        const usesRimmington0 = needMineOres0 > 2;
-        const airAvailForEnchant = airs - (usesRimmington0 ? 6 : 0);
-        targetRings = Math.min(targetRings, Math.floor(airAvailForEnchant / 3));
-        if (targetRings < 1) return false;
-
-        const oresNeededToMine = Math.max(0, targetRings - goldBars - goldOresBank);
-        const usesRimmington = oresNeededToMine > 2 && canRimmingtonDetour;
-        const takeGoldBars = Math.min(goldBars, targetRings);
-        const takeGoldOres = Math.min(goldOresBank, targetRings - takeGoldBars);
-        const takeCutEmeralds = Math.min(cutEmeralds, targetRings);
-        const takeUncutEmeralds = targetRings - takeCutEmeralds;
-
-        if (s.sdk.getInventory().length > 0) await depositAll('dueling-prep-clean');
-        if (!s.sdk.getState()?.bank?.isOpen) await openBankChecked('dueling-prep-bank');
-        const reqs: { id: number; amount: number }[] = [
-            ...(takeGoldBars > 0 ? [{ id: GOLD_BAR_ID, amount: takeGoldBars }] : []),
-            ...(takeGoldOres > 0 ? [{ id: GOLD_ORE_ID, amount: takeGoldOres }] : []),
-            { id: RING_MOULD_ID, amount: 1 },
-            ...(takeCutEmeralds > 0 ? [{ id: CUT_EMERALD_ID, amount: takeCutEmeralds }] : []),
-            ...(takeUncutEmeralds > 0 ? [{ id: UNCUT_EMERALD_ID, amount: takeUncutEmeralds }, { id: CHISEL_ID, amount: 1 }] : []),
-            { id: COSMIC_RUNE, amount: targetRings },
-            { id: AIR_RUNE, amount: targetRings * 3 + (usesRimmington ? 6 : 0) },
-            ...(oresNeededToMine > 0 && pickaxeId ? [{ id: pickaxeId, amount: 1 }] : []),
-            ...(usesRimmington ? [{ id: LAW_RUNE, amount: 2 }, { id: WATER_RUNE, amount: 1 }, { id: EARTH_RUNE, amount: 1 }, { id: COINS_ID, amount: 10 }] : []),
-        ];
-        const liveBank = s.sdk.getState()?.bank?.items ?? [];
-        const ready = reqs.every(r => liveBank.some(i => i.id === r.id && i.count >= r.amount)) && s.sdk.getInventory().length === 0;
-        if (!ready) {
-            await s.bot.closeBank();
-            return false;
-        }
-        const withdrew = await withdrawExactItems(reqs);
-        await s.bot.closeBank();
-        await waitUntil(s, () => stop() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 6 });
-        if (!withdrew || stop()) return false;
-
-        const mineGoldAt = async (site: Tile, desiredOres: number) => {
-            if (desiredOres <= 0 || stop()) return;
-            const tr = await travel(s, site);
-            if (!tr.ok || stop()) return;
-            const startOres = invCount(GOLD_ORE_ID);
-            let failRocks = 0;
-            while (invCount(GOLD_ORE_ID) - startOres < desiredOres && !stop() && failRocks < 4) {
-                const rock = (s.sdk.getState()?.nearbyLocs ?? [])
-                    .filter(l => (l.id === 2098 || l.id === 2099) && l.reachable !== false && l.distance <= 8)
-                    .sort((a, b) => a.distance - b.distance)[0];
-                if (!rock) {
-                    failRocks++;
-                    await waitTicks(s, 1);
-                    continue;
-                }
-                const beforeOre = invCount(GOLD_ORE_ID);
-                const reply = await s.sdk.sendInteractLoc!(rock.x, rock.z, rock.id, 1);
-                if (!reply.success) {
-                    failRocks++;
-                    continue;
-                }
-                const mined = await waitUntil(
-                    s,
-                    () => stop()
-                        || invCount(GOLD_ORE_ID) > beforeOre
-                        || !(s.sdk.getState()?.nearbyLocs ?? []).some(l => l.x === rock.x && l.z === rock.z && (l.id === 2098 || l.id === 2099)),
-                    { timeoutTicks: 48 },
-                );
-                if (!mined || invCount(GOLD_ORE_ID) === beforeOre) failRocks++;
-                else failRocks = 0;
-            }
-        };
-
-        if (oresNeededToMine > 0) {
-            await mineGoldAt(AL_KHARID_GOLD_MINE, Math.min(2, oresNeededToMine));
-            const stillNeed = oresNeededToMine - (invCount(GOLD_ORE_ID) - takeGoldOres);
-            if (usesRimmington && stillNeed > 0 && !stop()) {
-                const falClicked = await clickSpellComponent('magic:falador_teleport');
-                const atFal = falClicked && await waitUntil(
-                    s,
-                    () => stop() || (!!pos() && pos()!.level === 0 && Math.max(Math.abs(pos()!.worldX - FALADOR_TELE_AT.x), Math.abs(pos()!.worldZ - FALADOR_TELE_AT.z)) <= 10),
-                    { timeoutTicks: 10 },
-                );
-                if (atFal && !stop()) {
-                    await mineGoldAt(RIMMINGTON_GOLD_MINE, stillNeed);
-                    const lumClicked = await clickSpellComponent('magic:lumbridge_teleport');
-                    await waitUntil(
-                        s,
-                        () => stop() || (!!pos() && pos()!.level === 0 && Math.max(Math.abs(pos()!.worldX - LUMBRIDGE_TELE_AT.x), Math.abs(pos()!.worldZ - LUMBRIDGE_TELE_AT.z)) <= 10),
-                        { timeoutTicks: 10 },
-                    );
-                    if (!lumClicked && !stop()) return false;
-                }
-            }
-        }
-
-        while (invCount(UNCUT_EMERALD_ID) > 0 && !stop()) {
-            const chisel = s.sdk.getInventory().find(i => i.id === CHISEL_ID);
-            const uncut = s.sdk.getInventory().find(i => i.id === UNCUT_EMERALD_ID);
-            if (!chisel || !uncut) break;
-            const beforeCut = invCount(CUT_EMERALD_ID);
-            await s.sdk.sendUseItemOnItem(chisel.slot, uncut.slot);
-            if (!await waitUntil(s, () => stop() || invCount(CUT_EMERALD_ID) > beforeCut, { timeoutTicks: 8 })) break;
-        }
-
-        const trFurnace = await travel(s, AL_KHARID_FURNACE);
-        if (!trFurnace.ok || stop()) return false;
-        const findFurnace = () => s.sdk.getState()?.nearbyLocs?.find(l => /^furnace$/i.test(l.name) && l.reachable !== false);
-
-        if (invCount(GOLD_ORE_ID) > 0 && !stop()) {
-            const furnace = findFurnace();
-            let smeltStalls = 0;
-            // Rev 289 [oplocu,_smithing_furnace] smelts 1 ore per use in 3 ticks (smelt_ore_single), faster than Make-5.
-            while (invCount(GOLD_ORE_ID) > 0 && smeltStalls < 4 && !stop()) {
-                const goldOre = s.sdk.getInventory().find(i => i.id === GOLD_ORE_ID);
-                if (!furnace || !goldOre) break;
-                const beforeOres = invCount(GOLD_ORE_ID);
-                const smeltRes = await s.sdk.sendUseItemOnLoc(goldOre.slot, furnace.x, furnace.z, furnace.id);
-                if (!smeltRes.success || !await waitUntil(s, () => stop() || invCount(GOLD_ORE_ID) < beforeOres, { timeoutTicks: 12 })) {
-                    smeltStalls++;
-                } else {
-                    smeltStalls = 0;
-                }
-            }
-            if (s.sdk.getState()?.dialog?.isOpen) await s.bot.dismissBlockingUI();
-        }
-
-        const craftPairs = Math.min(invCount(GOLD_BAR_ID), invCount(CUT_EMERALD_ID));
-        if (craftPairs < 1 || stop()) return false;
-        const furnace = findFurnace();
-        const goldBar = s.sdk.getInventory().find(i => i.id === GOLD_BAR_ID);
-        if (!furnace || !goldBar) return false;
-        const usedFurnace = await s.sdk.sendUseItemOnLoc(goldBar.slot, furnace.x, furnace.z, furnace.id);
-        if (!usedFurnace.success || !await waitUntil(s, () => stop() || !!s.sdk.getState()?.interface?.isOpen, { timeoutTicks: 8 })) {
-            return false;
-        }
-        const optMake = craftPairs >= 2 ? 2 : 1; // option 2 (Make 5) stops cleanly when gold bars run out
-        const madeClick = await s.sdk.sendClickComponentWithOption(componentId('crafting_jewelry:rings_inv'), optMake, EMERALD_RING_MENU_SLOT);
-        if (!madeClick.success || !await waitUntil(s, () => stop() || invCount(EMERALD_RING_ID) >= craftPairs, { timeoutTicks: Math.max(16, craftPairs * 5 + 16) })) {
-            if (invCount(EMERALD_RING_ID) < 1) return false;
-        }
-        if (s.sdk.getState()?.dialog?.isOpen) await s.bot.dismissBlockingUI();
-
-        const enchantComp = componentId('magic:enchant_lvl2');
-        while (invCount(EMERALD_RING_ID) > 0 && invCount(COSMIC_RUNE) >= 1 && invCount(AIR_RUNE) >= 3 && !stop()) {
-            const emeraldRing = s.sdk.getInventory().find(i => i.id === EMERALD_RING_ID);
-            if (!emeraldRing) break;
-            const beforeRings = invCount(RING_OF_DUELING_8_ID);
-            const castRes = typeof s.direct === 'function'
-                ? (await s.direct({ type: 'spellOnItem', slot: emeraldRing.slot, spellComponent: enchantComp, reason: 'SDK' })) as { success?: boolean }
-                : await s.sdk.sendSpellOnItem(emeraldRing.slot, enchantComp);
-            if (castRes?.success === false) break;
-            const enchanted = await waitUntil(s, () => stop() || invCount(RING_OF_DUELING_8_ID) > beforeRings, { timeoutTicks: 8 });
-            if (!enchanted) break;
-            // enchant.rs2:53 ends with p_delay(1); wait 2 ticks before next spell/rub.
-            await waitTicks(s, 2);
-        }
-        if (invCount(RING_OF_DUELING_8_ID) < 1) return false;
-
-        const cwTele = () => {
-            const p = pos();
-            return !!p && p.level === CASTLE_WARS_TELE_AT.level && Math.max(Math.abs(p.worldX - CASTLE_WARS_TELE_AT.x), Math.abs(p.worldZ - CASTLE_WARS_TELE_AT.z)) <= 12;
-        };
-        for (let attempt = 0; attempt < 2 && !cwTele() && !stop(); attempt++) {
-            const ring = s.sdk.getInventory().find(i => i.id === RING_OF_DUELING_8_ID);
-            if (!ring) break;
-            if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.interface?.isOpen || s.sdk.getState()?.modalOpen) {
-                await s.bot.dismissBlockingUI();
-            }
-            const rubOp = ring.optionsWithIndex?.find(o => /rub/i.test(o.text))?.opIndex ?? 4;
-            if (typeof s.direct === 'function') {
-                await s.direct({ type: 'useInventoryItem', slot: ring.slot, optionIndex: rubOp, reason: 'SDK' });
-            } else if (typeof s.sdk.sendUseItem === 'function') {
-                await s.sdk.sendUseItem(ring.slot, rubOp);
-            } else {
-                break;
-            }
-            const ready = await waitUntil(
-                s,
-                () => stop() || (!!s.sdk.getState()?.dialog?.isOpen && !s.sdk.getState()?.dialog?.isWaiting && s.sdk.getState()!.dialog.options.some(o => /Castle Wars Arena/i.test(o.text))),
-                { timeoutTicks: 6 },
-            );
-            if (!ready || stop()) continue;
-            await s.sdk.clickDialogByText(/^Castle Wars Arena\.?$/i);
-            await waitUntil(s, () => stop() || cwTele(), { timeoutTicks: 10 });
-        }
-        if (!cwTele()) return false;
-
-        // If >1 ring was crafted, deposit extra Ring(8)s & tools at Castle Wars chest so Trip 1 keeps only Ring(7).
-        if (invCount(RING_OF_DUELING_8_ID) > 0 && hasFastBankDirect(s)) {
-            await openBankChecked('dueling-cw-store-extras');
-            const toDeposit = [...new Set(s.sdk.getInventory().map(i => i.id))].filter(id => id !== 2554);
-            if (toDeposit.length > 0) {
-                await depositBatchFast(
-                    s,
-                    toDeposit.map(id => ({ id })),
-                    (pred, timeout) => waitUntil(s, () => stop() || pred(), { timeoutTicks: timeout }),
-                    { timeoutTicks: 12 },
-                );
-            }
-            if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
-        }
-        return true;
+        return craftAlKharidDuelingToCastleWars(s, {
+            stop,
+            travel,
+            maxRings: maxRingsByXp,
+            allowGoldMine: true,
+            storeExtrasAtCastleWars: true,
+            bankItems: bankItemsNow(),
+        });
     };
 
     if (rcLevel() >= targetLevel) {

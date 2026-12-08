@@ -2717,3 +2717,129 @@ test('bankLoad checks Bronze pickaxe tier once instead of reopening bank on ever
         f.done();
     }
 });
+
+test('distentor session exits and enters Wizards Guild East door (2597, 3088) directly via sendInteractLoc without goTo', async () => {
+    let tick = 0;
+    let gen = 1;
+    let open = false;
+    let inv: any[] = Array.from({ length: 28 }, (_, slot) => ({ id: 1436, name: 'Rune essence', count: 1, slot }));
+    const bank: any[] = [{ id: 1436, name: 'Rune essence', count: 0, slot: 0 }];
+    const doorLoc = { id: 1601, name: 'Magic guild door', x: 2597, z: 3088, level: 0, distance: 8, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Open' }] };
+    const boothLoc = { id: 2213, name: 'Bank booth', x: 2613, z: 3091, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 2, text: 'Use-quickly' }] };
+    const distentorNpc = { index: 42, id: 462, name: 'Distentor', x: 2594, z: 3089, tileX: 2594, tileZ: 3089, distance: 2, reachable: true, optionsWithIndex: [{ opIndex: 3, text: 'Teleport' }] };
+    const state: any = {
+        player: { worldX: 2589, worldZ: 3088, level: 0, lifeId: 1, isDead: false },
+        bank: { isOpen: false, items: bank },
+        inventory: inv,
+        dialog: { isOpen: false, options: [] },
+        interface: { isOpen: false },
+        modalOpen: false,
+        nearbyLocs: [doorLoc],
+        nearbyNpcs: [],
+        gameMessages: [],
+    };
+    const locCalls: { x: number; z: number; id: number; op: number }[] = [];
+    let teleportCalls = 0;
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => { tick++; for (const cb of listeners) cb(); }, 1);
+    const s: any = {
+        name: 'distentor-east-door',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        bankObservation: () => (open ? { generation: gen, items: bank } : null),
+        direct: async (act: any) => {
+            if (act.type === 'bankDeposit') {
+                const it = inv.find(x => x.slot === act.slot);
+                if (it) {
+                    inv = inv.filter(x => x !== it);
+                    state.inventory = inv;
+                    bank[0].count += it.count;
+                    gen++;
+                }
+            } else if (act.type === 'closeModal') {
+                open = false;
+                state.bank.isOpen = false;
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => state,
+            getInventory: () => inv,
+            getEquipment: () => [{ id: 1275, name: 'Rune pickaxe', slot: 3, count: 1 }],
+            getSkill: (n: string) => n === 'Magic'
+                ? { baseLevel: 66, level: 66 }
+                : n === 'Mining'
+                    ? { baseLevel: 70, level: 70, experience: 800000 }
+                    : { baseLevel: 40, level: 40 },
+            getSkillXp: () => 800000,
+            findNearbyLoc: () => undefined,
+            sendInteractLoc: async (x: number, z: number, id: number, op: number) => {
+                locCalls.push({ x, z, id, op });
+                if (id === 1601 && x === 2597 && z === 3088) {
+                    if (state.player.worldX <= 2596) {
+                        state.player = { ...state.player, worldX: 2597, worldZ: 3088 };
+                        state.nearbyLocs = [doorLoc, boothLoc];
+                    } else {
+                        state.player = { ...state.player, worldX: 2596, worldZ: 3088 };
+                        state.nearbyNpcs = [distentorNpc];
+                    }
+                    return { success: true, data: { routed: true } };
+                }
+                if (id === 2213) {
+                    state.player = { ...state.player, worldX: 2613, worldZ: 3092 };
+                    open = true;
+                    state.bank.isOpen = true;
+                    gen++;
+                    return { success: true, data: { routed: true } };
+                }
+                return { success: false };
+            },
+            sendInteractNpc: async (_idx: number, op: number) => {
+                if (op === 3) {
+                    teleportCalls++;
+                    state.player = { ...state.player, worldX: 2920, worldZ: 4820 };
+                    return { success: true, data: { routed: true } };
+                }
+                return { success: false };
+            },
+        },
+        bot: {
+            openBank: async () => ({ success: false }),
+            closeBank: async () => { open = false; state.bank.isOpen = false; return { success: true }; },
+            dismissBlockingUI: async () => ({ success: true }),
+            depositItem: async (item: any, amt?: number) => {
+                const n = !amt || amt < 0
+                    ? inv.filter(x => x.id === item.id).reduce((sum, x) => sum + x.count, 0)
+                    : item.count;
+                inv = inv.filter(x => x.id !== item.id);
+                state.inventory = inv;
+                bank[0].count += n;
+                gen++;
+                return { success: true };
+            },
+        },
+    };
+    const walkPathSpy = spyOn(walking, 'walkPath').mockImplementation(async (_w: any, pts: any[]) => {
+        const g = pts[pts.length - 1]!;
+        state.player = { ...state.player, worldX: g.x, worldZ: g.z };
+        if (g.x === 2598) state.nearbyLocs = [doorLoc];
+        if (g.x >= 2611) state.nearbyLocs = [doorLoc, boothLoc];
+        return { ok: true } as any;
+    });
+    const goToSpy = spyOn(walking, 'goTo').mockImplementation(async () => {
+        throw new Error('goTo should not run for Distentor East Guild door exit/entry');
+    });
+    const walkerSpy = spyOn(walking, 'sessionWalker').mockResolvedValue({} as any);
+    try {
+        await runEssenceGatherer(s, { cap: 200, bankAt: 28, site: 'distentor', stop: () => teleportCalls > 0 });
+        expect(goToSpy).not.toHaveBeenCalled();
+        expect(locCalls.filter(c => c.id === 1601 && c.x === 2597 && c.z === 3088).length).toBe(2);
+        expect(teleportCalls).toBe(1);
+    } finally {
+        clearInterval(timer);
+        walkPathSpy.mockRestore();
+        goToSpy.mockRestore();
+        walkerSpy.mockRestore();
+    }
+});

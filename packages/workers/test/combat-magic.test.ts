@@ -1895,3 +1895,184 @@ test('runOwnRuneCurse alchs banked Iron platebodies with Nature runes + Staff of
         clearInterval(timer);
     }
 });
+
+test('runOwnRuneCurse crafts Al Kharid Ring of dueling(8) to teleport to Castle Wars and banks Ring(7) with splash armor', async () => {
+    let tick = 0;
+    let gen = 0;
+    let open = false;
+    let magicLevel = 93;
+    let mXp = xpForLevel(93);
+    let inv: any[] = [];
+    const eq: any[] = [];
+    const bank: any[] = [
+        { id: 1385, name: 'Staff of earth', count: 1 },
+        { id: 1153, name: 'Iron full helm', count: 1 },
+        { id: 1191, name: 'Iron kiteshield', count: 1 },
+        { id: 1067, name: 'Iron platelegs', count: 1 },
+        { id: 1115, name: 'Iron platebody', count: 1 },
+        { id: 1751, name: 'Blue dragonhide', count: 1 },
+        { id: 995, name: 'Coins', count: 1000 },
+        { id: 555, name: 'Water rune', count: 1000 },
+        { id: 559, name: 'Body rune', count: 500 },
+        { id: 2357, name: 'Gold bar', count: 1 },
+        { id: 1592, name: 'Ring mould', count: 1 },
+        { id: 1621, name: 'Uncut emerald', count: 1 },
+        { id: 1755, name: 'Chisel', count: 1 },
+        { id: 564, name: 'Cosmic rune', count: 1 },
+        { id: 556, name: 'Air rune', count: 10 },
+    ].map((row, slot) => ({ ...row, slot }));
+    const player = { worldX: 3185, worldZ: 3436, level: 0, lifeId: 1 };
+    const dialog: any = { isOpen: false, isWaiting: false, options: [] };
+    const iface: any = { isOpen: false };
+    const state = {
+        player,
+        bank: { isOpen: false, items: bank },
+        dialog,
+        interface: iface,
+        modalOpen: false,
+        nearbyLocs: [{ id: 2643, name: 'Furnace', x: 3275, z: 3186, level: 0, distance: 1, reachable: true }],
+        inventory: inv,
+        equipment: eq,
+    };
+    const reindexInv = () => inv.forEach((it, idx) => { it.slot = idx; });
+    const addInv = (id: number, name: string, count = 1) => {
+        const stackable = id === 556 || id === 564 || id === 995 || id === 555 || id === 559;
+        if (stackable) {
+            const ex = inv.find(i => i.id === id);
+            if (ex) { ex.count += count; return; }
+        }
+        for (let k = 0; k < (stackable ? 1 : count); k++) inv.push({ id, name, count: stackable ? count : 1, slot: inv.length, optionsWithIndex: id === 2552 ? [{ text: 'Rub', opIndex: 4 }] : [] });
+        reindexInv();
+    };
+    const consumeInv = (id: number, count = 1) => {
+        const it = inv.find(i => i.id === id);
+        if (!it) return;
+        it.count -= count;
+        if (it.count <= 0) inv = inv.filter(x => x !== it);
+        state.inventory = inv;
+        reindexInv();
+    };
+    const addBank = (id: number, name: string, count = 1) => {
+        const row = bank.find(r => r.id === id);
+        if (row) row.count += count; else bank.push({ id, name, count, slot: bank.length });
+    };
+    const travels: { x: number; z: number }[] = [];
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => { tick++; for (const f of listeners) f(); }, 1);
+    const s: any = {
+        name: 'own-curse-dueling-mock',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (f: () => void) => { listeners.add(f); return () => listeners.delete(f); },
+        bankObservation: () => (open ? { generation: gen, items: bank } : null),
+        direct: async (act: any) => {
+            if (act.type === 'bankDeposit') {
+                const it = inv.find(i => i.slot === act.slot);
+                if (it) {
+                    const n = act.amount === -1 ? it.count : Math.min(it.count, act.amount);
+                    consumeInv(it.id, n);
+                    addBank(it.id, it.name, n);
+                    gen++;
+                }
+            } else if (act.type === 'bankWithdraw') {
+                const row = bank.find(r => r.slot === act.slot) ?? bank[act.slot];
+                const amt = row ? (act.amount === -1 ? row.count : act.amount) : 0;
+                if (row && amt > 0 && row.count >= amt) {
+                    row.count -= amt;
+                    addInv(row.id, row.name, amt);
+                    gen++;
+                }
+            } else if (act.type === 'bankClose' || act.type === 'closeModal') {
+                open = false;
+                state.bank.isOpen = false;
+            } else if (act.type === 'equipItem') {
+                const it = inv.find(i => i.slot === act.slot);
+                if (it) {
+                    consumeInv(it.id, 1);
+                    eq.push({ id: it.id, name: it.name, slot: eq.length, count: 1 });
+                }
+            } else if (act.type === 'spellOnItem') {
+                consumeInv(1639, 1);
+                consumeInv(564, 1);
+                consumeInv(556, 3);
+                addInv(2552, 'Ring of dueling(8)', 1);
+            } else if (act.type === 'useInventoryItem') {
+                dialog.isOpen = true;
+                dialog.isWaiting = false;
+                dialog.options = [{ index: 1, text: 'Castle Wars Arena' }];
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => state,
+            getInventory: () => inv,
+            getEquipment: () => eq,
+            getSkill: (n: string) => n === 'Magic'
+                ? { baseLevel: magicLevel, level: magicLevel, experience: mXp }
+                : n === 'Crafting'
+                    ? { baseLevel: 99, level: 99, experience: 1013000 }
+                    : { baseLevel: 65, level: 65, experience: 100000 },
+            getSkillXp: (n: string) => n === 'Magic' ? mXp : 100000,
+            sendUseItemOnItem: async () => { consumeInv(1621, 1); addInv(1605, 'Emerald', 1); return { success: true }; },
+            sendUseItemOnLoc: async () => { iface.isOpen = true; return { success: true }; },
+            sendClickComponentWithOption: async () => { iface.isOpen = false; consumeInv(2357, 1); consumeInv(1605, 1); addInv(1639, 'Emerald ring', 1); return { success: true }; },
+            clickDialogByText: async () => {
+                dialog.isOpen = false;
+                consumeInv(2552, 1);
+                addInv(2554, 'Ring of dueling(7)', 1);
+                player.worldX = 2440;
+                player.worldZ = 3090;
+                return { success: true };
+            },
+        },
+        bot: {
+            openBank: async () => { open = true; state.bank.isOpen = true; gen++; return { success: true }; },
+            closeBank: async () => { open = false; state.bank.isOpen = false; return { success: true }; },
+            dismissBlockingUI: async () => { dialog.isOpen = false; iface.isOpen = false; return { success: true }; },
+            withdrawItem: async (item: any, count: number) => {
+                const row = bank.find(r => r.id === (typeof item === 'number' ? item : item.id));
+                if (row && row.count >= count) { row.count -= count; addInv(row.id, row.name, count); gen++; }
+                return { success: true };
+            },
+            depositItem: async (item: any) => {
+                consumeInv(item.id, item.count);
+                addBank(item.id, item.name, item.count);
+                gen++;
+                return { success: true };
+            },
+            equipItem: async (item: any) => { consumeInv(item.id, 1); eq.push({ id: item.id, name: item.name, slot: eq.length, count: 1 }); return { success: true }; },
+        },
+    };
+    try {
+        const res = await runOwnRuneCurse(s, {
+            target: 99,
+            cap: 5000,
+            xpRate: 25,
+            deps: {
+                travel: async (_s, to) => { travels.push({ x: to.x, z: to.z }); player.worldX = to.x; player.worldZ = to.z; return { ok: true }; },
+                craftDhide: async () => {
+                    player.worldX = 3269;
+                    player.worldZ = 3167;
+                    addBank(2487, 'Dragon vambraces', 1);
+                    return { ok: true, produced: 1, ticks: 20, summary: 'made 1' };
+                },
+                splash: async () => {
+                    magicLevel = 99;
+                    mXp = xpForLevel(99);
+                    return { ok: true, level: 99, gained: 6, xp: 300000, casts: 400, refused: 0, missed: 0, waited: 0, stop: '', quiet: '', hpMin: 99, ticks: 200 };
+                },
+            },
+        });
+        expect(res.ok).toBe(true);
+        // Should craft Ring of dueling at Al Kharid Furnace, teleport to Castle Wars Arena (2440, 3090),
+        // and withdraw splash armor + bank Ring(7) at Castle Wars chest without visiting Draynor (3092, 3243).
+        expect(travels).toContainEqual({ x: 3275, z: 3186 });
+        expect(travels).not.toContainEqual({ x: 3092, z: 3243 });
+        expect(player.worldX).toBe(2440);
+        expect(player.worldZ).toBe(3090);
+        expect(bank.find(r => r.id === 2554)?.count).toBe(1);
+        expect(eq.some(r => r.id === 2487)).toBe(true);
+    } finally {
+        clearInterval(timer);
+    }
+});
