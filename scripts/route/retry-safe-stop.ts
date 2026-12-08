@@ -23,10 +23,11 @@ if (import.meta.main) {
     }
     const ok = /^RESULT ok(?: |$)/.test(result);
     if (ok && text.includes('TARGET_COINS=35000')) {
-        const [{ ensureBankOpen }, { accountOf, getWorld, openBot, settle }, { depositPack }, { goTo }] = await Promise.all([
+        const [{ ensureBankOpen, withdrawBatchFast }, { accountOf, getWorld, openBot, settle }, { depositPack }, { waitUntil }, { goTo }] = await Promise.all([
             import('../../packages/core/src/bank-trip'),
             import('../../packages/core/src/bot'),
             import('../../packages/core/src/deposit'),
+            import('../../packages/core/src/ticks'),
             import('../../packages/core/src/walk'),
         ]);
         const s = await openBot(account);
@@ -34,9 +35,26 @@ if (import.meta.main) {
             const bank = { x: 2655, z: 3283, level: 0 };
             const walked = await goTo(s, await getWorld(), bank, accountOf(s), { legTimeoutTicks: 120 });
             if (!walked.ok) throw Error(`clear-pack walk: ${walked.detail ?? walked.reason}`);
-            const opened = await ensureBankOpen(s as any, { targetBank: bank, boundsRadius: 4 });
+            const opened = await ensureBankOpen(s as any, { targetBank: bank, boundsRadius: 4, requireObservation: true });
             if (!opened.ok) throw Error(`clear-pack bank: ${opened.message ?? 'did not open'}`);
-            await depositPack(s, i => i.id === 995);
+            const KEEP = new Set([995, 563, 556, 555, 554]);
+            await depositPack(s, i => KEEP.has(i.id));
+            const invCount = (id: number) => (s.sdk.getInventory() ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+            const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
+            const bankCount = (id: number) => bankItems.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+            const reqs: { id: number; amount: number }[] = [];
+            const needCoins = bankCount(995);
+            if (needCoins > 0) reqs.push({ id: 995, amount: needCoins });
+            const magic = s.sdk.getSkill('Magic')?.baseLevel ?? 1;
+            if (magic >= 37 && bankCount(563) + invCount(563) >= 2 && bankCount(556) + invCount(556) >= 6 && bankCount(555) + invCount(555) >= 1 && bankCount(554) + invCount(554) >= 1) {
+                if (invCount(563) < 2) reqs.push({ id: 563, amount: 2 - invCount(563) });
+                if (invCount(556) < 6) reqs.push({ id: 556, amount: 6 - invCount(556) });
+                if (invCount(555) < 1) reqs.push({ id: 555, amount: 1 - invCount(555) });
+                if (invCount(554) < 1) reqs.push({ id: 554, amount: 1 - invCount(554) });
+            }
+            if (reqs.length > 0) {
+                await withdrawBatchFast(s as any, reqs, (pred, timeoutTicks) => waitUntil(s, pred, { timeoutTicks }));
+            }
             await s.bot.closeBank();
             await settle([s], true, 'clear-pack-after-knights');
         } catch (err) {
