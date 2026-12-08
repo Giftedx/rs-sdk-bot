@@ -324,8 +324,8 @@ try {
     const exitNorthWest = (mx: number, mz: number): Array<[number, number]> => (mz >= 4462 && mx < 2790 ? [[2780, 4461], [2781, 4461], [2781, 4457]] : exitNe(mx, mz));
     const SPOTS: Spot[] = [
         { name: 'E', x: 2794, z: 4452, cast: [[2794, 4454], [2794, 4453]], route: (mx, mz) => [...exitNorthWest(mx, mz), [2790, 4454], [2791, 4455], [2793, 4455]] },
-        // NE: cross the z=4456 cart track cleanly at walkable x=2794 (x=2795,4455-4456 are blocked machinery) and end on 2796,4457.
-        { name: 'NE', x: 2796, z: 4460, cast: [[2796, 4457], [2794, 4455]], route: (mx, mz) => [...exitNorthWest(mx, mz), [2790, 4454], [2791, 4455], [2794, 4455], [2794, 4457], [2796, 4457]] },
+        // NE: cross the z=4456 cart track cleanly at walkable x=2794 (x=2795,4455-4456 are blocked machinery) and end on 2796,4457 (never 2794,4455 which pulls onto track).
+        { name: 'NE', x: 2796, z: 4460, cast: [[2796, 4457]], route: (mx, mz) => [...exitNorthWest(mx, mz), [2790, 4454], [2791, 4455], [2794, 4455], [2794, 4457], [2796, 4457]] },
         { name: 'N', x: 2788, z: 4463, cast: [[NORTH.x, NORTH.z]], route: (mx, mz) => [...exitNe(mx, mz), ...(mz >= 4459 && mz <= 4461 && mx < 2790 ? [] : mz >= 4462 && mx < 2790 ? [[2780, 4461] as [number, number], [2783, 4461] as [number, number]] : [[2781, 4457] as [number, number], [2781, 4461] as [number, number]])] },
         { name: 'NW', x: 2780, z: 4460, cast: [[2780, 4459], [2779, 4458], [2780, 4460]], route: (mx, mz) => (mz >= 4462 && mx < 2790 ? [[2780, 4461]] : mz >= 4459 && mx < 2790 ? [[2781, 4461], [2780, 4461]] : exitNe(mx, mz)) },
         { name: 'W', x: 2780, z: 4454, cast: [[2782, 4454], [2786, 4454]], route: exitNorthWest },
@@ -372,10 +372,15 @@ try {
             // The ghost drops out of the NPC list from some tiles (2781,4459, 2786,4461, 2787,4445 in the proofs) while
             // it lives, so only an empty list from home counts; from elsewhere the bot walks home first.
             const gh: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /treus dayth|^ghost$/i.test(n.name));
-            if (gh?.hp === 0) { if (zeroT < 0) zeroT = q.T(); else if (q.T() - zeroT >= 8) { stuckGhost = true; break; } } else if (gh?.hp > 0) zeroT = -1;
+            if (gh?.hp === 0) { if (zeroT < 0) zeroT = q.T(); else if (q.T() - zeroT >= 4) { stuckGhost = true; break; } } else if (gh?.hp > 0) zeroT = -1;
             if (gh) seenT = q.T();
-            else if (q.T() - seenT >= 20 && casts > 0 && q.near(HOME.x, HOME.z, 0)) break;
-            else if (q.T() - seenT >= 6 && !q.near(HOME.x, HOME.z, 0) && !onTrack(mx, mz) && !ne(mx, mz)) {
+            else if (q.T() - seenT >= 15 && casts > 0 && q.near(HOME.x, HOME.z, 0)) break;
+            else if (q.T() - seenT >= 5 && !q.near(HOME.x, HOME.z, 0) && !onTrack(mx, mz) && !ne(mx, mz)) {
+                await via(mx >= 2790 && mz >= 4455 ? exitNe(mx, mz) : mz >= 4462 && mx < 2790 ? [[2780, 4461], [2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : mz >= 4459 ? [[2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : [[HOME.x, HOME.z]]);
+                continue;
+            }
+            // Pre-position toward HOME while the boss is faded at a distant corner.
+            if (gh && !boss() && Math.max(Math.abs(mx - HOME.x), Math.abs(mz - HOME.z)) >= 6 && !onTrack(mx, mz) && !ne(mx, mz) && !(castAt && q.T() - lastCast < 4)) {
                 await via(mx >= 2790 && mz >= 4455 ? exitNe(mx, mz) : mz >= 4462 && mx < 2790 ? [[2780, 4461], [2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : mz >= 4459 ? [[2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : [[HOME.x, HOME.z]]);
                 continue;
             }
@@ -401,11 +406,17 @@ try {
                 else await via([[HOME.x, HOME.z]]);
                 continue;
             }
-            // A cast with no Magic XP after 4 ticks (a splash still gives XP) never fired: that tile does not work
-            // for that ghost tile either.
+            // A cast with no Magic XP after 4 ticks (a splash still gives XP) never fired: only blacklist tiles not already proven to hit.
             if (castAt && q.T() - lastCast >= 4) {
-                if (q.xp('Magic') === mxp && boss()) { hitFrom.delete(`${castAt.split('>')[0]}>${castSpot}`); hitFrom.delete(`${mx},${mz}>${castSpot}`); bad.add(`${castAt.split('>')[0]}>${castSpot}`); console.log(`BOSS ${q.T()} dry cast ${castAt} (${castSpot})`); }
-                else if (q.xp('Magic') > mxp) { hitFrom.add(`${castAt.split('>')[0]}>${castSpot}`); hitFrom.add(`${mx},${mz}>${castSpot}`); console.log(`BOSS ${q.T()} hit ${castAt} (${castSpot})`); }
+                const pair = `${castAt.split('>')[0]}>${castSpot}`;
+                if (q.xp('Magic') === mxp && boss()) {
+                    if (!hitFrom.has(pair)) bad.add(pair);
+                    console.log(`BOSS ${q.T()} dry cast ${castAt} (${castSpot})`);
+                } else if (q.xp('Magic') > mxp) {
+                    hitFrom.add(pair);
+                    hitFrom.add(`${mx},${mz}>${castSpot}`);
+                    console.log(`BOSS ${q.T()} hit ${castAt} (${castSpot})`);
+                }
                 castAt = '';
             }
             const b = boss();
@@ -463,11 +474,11 @@ try {
             await exitToCenter();
             await q.walk('center to boss door', [{ x: 2791, z: 4454, tol: 1 }]);
             await go('boss door out', LOC.bossDoor!, () => x() >= 2799, { x: 2798, z: 4453 });
-            await q.walk('past the door zone', [{ x: 2809, z: 4453, tol: 1 }]);
-            await q.waitTicks(3);
+            await q.walk('past the door zone', [{ x: 2808, z: 4453, tol: 1 }]);
+            await q.waitTicks(1);
             await go('boss door in', LOC.bossDoor!, () => x() < 2799, { x: 2800, z: 4453 });
         }
-        await q.waitUntil(() => killed(), stuckGhost ? 1 : 40);
+        await q.waitUntil(() => killed(), stuckGhost ? 1 : (boss() ? 40 : 10));
         if (!killed()) console.log(`WARN round ${round}: no kill page at ${q.T()}`);
         await shut();
         await exitToCenter();
