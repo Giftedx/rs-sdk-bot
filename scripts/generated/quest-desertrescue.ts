@@ -295,6 +295,36 @@ try {
         // waits for the tip or the waste message: a click sent while the forge runs burns another bar.
         // The waste message counts only after this try's bar is gone (inv_del comes first): the last try's message lands on
         // the tick the next try starts, which ended tries 2-5 with no click (hosted run 47490625856 seed 9).
+        const passLoc = () => q.findLoc((l: any) => /shantay pass/i.test(l.name ?? '')) ?? { id: 2693, x: 3304, z: 3116 };
+        const shantayRestock = async (itemId: number, want: number, shopPat?: RegExp, gatherNorth?: () => Promise<void>) => {
+            await q.step('tent out restock', () => q.opLoc(loc(TENT_DOOR), 1), () => z() <= 3045, 10, 4);
+            await q.walk('to shantay pass north', [{ x: 3304, z: 3115, tol: 1 }]);
+            await q.step('pass north', () => q.opLoc(passLoc(), 1), () => z() >= 3118, 12, 4);
+            await q.walk('to shantay restock', [{ x: 3306, z: 3121, tol: 2 }]);
+            if ((await q.s.bot.openBank()).success && (await q.waitUntil(() => !!q.st()?.bank?.isOpen, 8))) {
+                const row = (q.st()?.bank?.items ?? []).find((b: any) => b.id === itemId && b.count > 0);
+                if (row) {
+                    await q.s.bot.withdrawItem(row, Math.min(want, row.count), { asNote: false });
+                    await q.waitTicks(2);
+                }
+                await q.s.bot.closeBank();
+                await q.waitUntil(() => !q.st()?.bank?.isOpen, 8);
+            }
+            if ((shopPat && q.cnt(itemId) < want) || !q.has(1854)) {
+                const shopRes = await q.s.bot.openShop(/^shantay$/i);
+                if (shopRes.success) {
+                    if (shopPat && q.cnt(itemId) < want) await q.s.bot.buyFromShop(shopPat, want - q.cnt(itemId));
+                    if (!q.has(1854)) await q.s.bot.buyFromShop(/^shantay pass$/i, 1);
+                    await q.s.bot.closeShop();
+                }
+            }
+            if (gatherNorth && q.cnt(itemId) < want) await gatherNorth();
+            if (q.cnt(itemId) === 0) return;
+            await q.walk('to shantay pass south', [{ x: 3304, z: 3119, tol: 1 }]);
+            await locTalk('pass south', () => q.opLoc(passLoc(), 1), [/that poster doesn't scare me/i], () => z() <= 3115, 4, 25);
+            await q.walk('to tent restock', [{ x: 3169, z: 3045, tol: 0 }]);
+            await q.step('tent in restock', () => q.opLoc(loc(TENT_DOOR), 1), () => z() >= 3046, 10, 4);
+        };
         const forgeTip = async () => {
             for (let i = 0; i < 12 && !q.has(ITEM.tip) && q.has(ITEM.bar); i++) {
                 const t0 = q.s.tick(), bars0 = q.cnt(ITEM.bar);
@@ -309,46 +339,47 @@ try {
         };
         await forgeTip();
         for (let trip = 0; trip < 2 && !q.has(ITEM.tip) && !q.has(ITEM.bar); trip++) {
-            // Re-supply bars from Shantay Chest/Shop if all initial bars failed at the anvil roll.
-            await q.step('tent out bar', () => q.opLoc(loc(TENT_DOOR), 1), () => z() <= 3045, 10, 4);
-            await q.walk('to shantay pass north', [{ x: 3304, z: 3115, tol: 1 }]);
-            const passLoc = () => q.findLoc((l: any) => /shantay pass/i.test(l.name ?? '')) ?? { id: 2693, x: 3304, z: 3116 };
-            await q.step('pass north', () => q.opLoc(passLoc(), 1), () => z() >= 3118, 12, 4);
-            await q.walk('to shantay restock', [{ x: 3306, z: 3121, tol: 2 }]);
-            if ((await q.s.bot.openBank()).success && (await q.waitUntil(() => !!q.st()?.bank?.isOpen, 8))) {
-                const row = (q.st()?.bank?.items ?? []).find((b: any) => b.id === ITEM.bar && b.count > 0);
-                if (row) {
-                    await q.s.bot.withdrawItem(row, Math.min(5, row.count), { asNote: false });
-                    await q.waitTicks(2);
-                }
-                await q.s.bot.closeBank();
-                await q.waitUntil(() => !q.st()?.bank?.isOpen, 8);
-            }
-            if (!q.has(ITEM.bar) || !q.has(1854)) {
-                const shopRes = await q.s.bot.openShop(/^shantay$/i);
-                if (shopRes.success) {
-                    if (!q.has(ITEM.bar)) await q.s.bot.buyFromShop(/^bronze bar$/i, 5);
-                    if (!q.has(1854)) await q.s.bot.buyFromShop(/^shantay pass$/i, 1);
-                    await q.s.bot.closeShop();
-                }
-            }
+            await shantayRestock(ITEM.bar, 5, /^bronze bar$/i);
             if (!q.has(ITEM.bar)) break;
-            await q.walk('to shantay pass south', [{ x: 3304, z: 3119, tol: 1 }]);
-            await locTalk('pass south', () => q.opLoc(passLoc(), 1), [/that poster doesn't scare me/i], () => z() <= 3115, 4, 25);
-            await q.walk('to tent bar', [{ x: 3169, z: 3045, tol: 0 }]);
-            await q.step('tent in bar', () => q.opLoc(loc(TENT_DOOR), 1), () => z() >= 3046, 10, 4);
             await forgeTip();
         }
         if (!q.has(ITEM.tip)) await q.fail('no dart tip');
         q.milestone(14);
         // [opheldu,thprotodarttip] triggers on tip-on-feather first (quest_desertrescue.rs2:643-673); OpHeldUHandler clears L633.
-        for (let i = 0; i < 8 && !q.has(ITEM.dart); i++) {
-            await q.guard('feathers');
-            const f0 = q.cnt(ITEM.feather);
-            await (i % 2 === 0 ? q.useOnItem(ITEM.tip, ITEM.feather) : q.useOnItem(ITEM.feather, ITEM.tip));
-            await q.waitUntil(() => q.dialogOpen() || q.has(ITEM.dart), 6);
-            if (q.dialogOpen()) await q.converse([], () => q.has(ITEM.dart) || q.cnt(ITEM.feather) < f0 || !q.dialogOpen(), 20, true, ['R', 'R', 'R']);
-            await q.waitUntil(() => q.has(ITEM.dart) || q.cnt(ITEM.feather) < f0, 5);
+        const fletchDart = async () => {
+            for (let i = 0; i < 25 && !q.has(ITEM.dart) && q.cnt(ITEM.feather) >= 10; i++) {
+                await q.guard('feathers');
+                const f0 = q.cnt(ITEM.feather);
+                await (i % 2 === 0 ? q.useOnItem(ITEM.tip, ITEM.feather) : q.useOnItem(ITEM.feather, ITEM.tip));
+                await q.waitUntil(() => q.dialogOpen() || q.has(ITEM.dart), 6);
+                if (q.dialogOpen()) await q.converse([], () => q.has(ITEM.dart) || q.cnt(ITEM.feather) < f0 || !q.dialogOpen(), 20, true, ['R', 'R', 'R']);
+                await q.waitUntil(() => q.has(ITEM.dart) || q.cnt(ITEM.feather) < f0, 5);
+                console.log(`NOTE fletch try ${i + 1}: dart=${q.has(ITEM.dart)} feathers=${q.cnt(ITEM.feather)}`);
+            }
+        };
+        const gatherLumbridgeFeathers = async () => {
+            await q.walk('to lumbridge chickens', [{ x: 3231, z: 3295, tol: 3 }]);
+            for (let k = 0; k < 20 && q.cnt(ITEM.feather) < 60; k++) {
+                await q.guard('chicken feathers');
+                const ground = (q.st()?.groundItems ?? []).filter((g: any) => g.id === ITEM.feather && g.distance <= 8)
+                    .sort((a: any, b: any) => (a.distance ?? 0) - (b.distance ?? 0))[0];
+                if (ground) {
+                    const before = q.cnt(ITEM.feather);
+                    await q.s.direct({ type: 'pickupItem', x: ground.x, z: ground.z, itemId: ground.id, reason: 'SDK' });
+                    await q.waitUntil(() => q.cnt(ITEM.feather) > before, 6);
+                    continue;
+                }
+                const ch = q.npc(/^chicken$/i);
+                if (!ch) { await q.waitTicks(2); continue; }
+                await q.attack(ch);
+                await q.waitUntil(() => !(q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === ch.index) || (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.feather && g.distance <= 6), 10);
+            }
+        };
+        await fletchDart();
+        for (let trip = 0; trip < 2 && !q.has(ITEM.dart) && q.cnt(ITEM.feather) < 10; trip++) {
+            await shantayRestock(ITEM.feather, 100, undefined, gatherLumbridgeFeathers);
+            if (q.cnt(ITEM.feather) < 10) break;
+            await fletchDart();
         }
         if (!q.has(ITEM.dart)) await q.fail('no dart');
         q.milestone(15);
