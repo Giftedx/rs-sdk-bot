@@ -36,8 +36,10 @@ export const CREST_PREP_ITEMS = {
     neckMould: 1597,
     law: 563,
     air: 556,
+    water: 555,
     earth: 557,
     fire: 554,
+    death: 560,
 } as const;
 
 const CREST_ANTI_IDS = [2446, 175, 177, 179] as const;
@@ -327,9 +329,23 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     const haveNeckMould = q.cnt(CREST_PREP_ITEMS.neckMould) + (bank[CREST_PREP_ITEMS.neckMould] ?? 0);
     const magicLevel = q.s.sdk.getSkill?.('Magic')?.baseLevel ?? q.s.sdk.getState?.()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
     const haveLaw = q.cnt(CREST_PREP_ITEMS.law) + (bank[CREST_PREP_ITEMS.law] ?? 0);
-    const needLawRunes = haveLaw < 10 && magicLevel >= 66;
+    const haveAir = q.cnt(CREST_PREP_ITEMS.air) + (bank[CREST_PREP_ITEMS.air] ?? 0);
+    const haveWater = q.cnt(CREST_PREP_ITEMS.water) + (bank[CREST_PREP_ITEMS.water] ?? 0);
+    const haveEarth = q.cnt(CREST_PREP_ITEMS.earth) + (bank[CREST_PREP_ITEMS.earth] ?? 0);
+    const haveFire = q.cnt(CREST_PREP_ITEMS.fire) + (bank[CREST_PREP_ITEMS.fire] ?? 0);
+    const haveDeath = q.cnt(CREST_PREP_ITEMS.death) + (bank[CREST_PREP_ITEMS.death] ?? 0);
+    // Target quest_crest preset rune counts plus 1 Law / 3 Air / 1 Earth for the Lumbridge Teleport to Al Kharid Bank.
+    const needLawRunes = Math.max(0, 10 - haveLaw);
+    const needAirRunes = Math.max(0, 105 - haveAir);
+    const needWaterRunes = Math.max(0, 12 - haveWater);
+    const needEarthRunes = Math.max(0, 16 - haveEarth);
+    const needFireRunes = Math.max(0, 80 - haveFire);
+    const needDeathRunes = Math.max(0, 24 - haveDeath);
+    const needGuildRunes = magicLevel >= 66 && (
+        needLawRunes > 0 || needAirRunes > 0 || needWaterRunes > 0 || needEarthRunes > 0 || needFireRunes > 0 || needDeathRunes > 0
+    );
     const buyFishAtAlfonse = haveAnti < 2 && (haveTuna < 1 || haveSwordfish < 1);
-    if (haveShrimp >= 1 && haveBass >= 1 && haveTuna >= 1 && haveSwordfish >= 1 && haveBars >= 2 && haveAnti >= 2 && needCutRubies <= 0) {
+    if (haveShrimp >= 1 && haveBass >= 1 && haveTuna >= 1 && haveSwordfish >= 1 && haveBars >= 2 && haveAnti >= 2 && needCutRubies <= 0 && !needGuildRunes) {
         await depositAllExcept(q, new Set());
         await closeBankChecked(q);
         return;
@@ -355,15 +371,20 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         CREST_PREP_ITEMS.neckMould,
         CREST_PREP_ITEMS.law,
         CREST_PREP_ITEMS.air,
+        CREST_PREP_ITEMS.water,
         CREST_PREP_ITEMS.earth,
         CREST_PREP_ITEMS.fire,
+        CREST_PREP_ITEMS.death,
         ...CREST_ANTI_IDS,
         ...PICKS,
     ]));
     bank = bankCounts(q.s);
 
     const reqs: Array<{ id: number; amount: number }> = [];
-    const wantCoins = (haveAnti < 2 ? 2500 : 500) + (needLawRunes ? 1400 : 0);
+    const runeCoins = needGuildRunes
+        ? needLawRunes * 350 + needDeathRunes * 200 + (needAirRunes + needWaterRunes + needEarthRunes + needFireRunes) * 25
+        : 0;
+    const wantCoins = (haveAnti < 2 ? 2500 : 500) + runeCoins;
     const needCoins = Math.max(0, wantCoins - q.cnt(CREST_PREP_ITEMS.coins));
     if (needCoins > 0 && (bank[CREST_PREP_ITEMS.coins] ?? 0) > 0) {
         reqs.push({ id: CREST_PREP_ITEMS.coins, amount: Math.min(needCoins, bank[CREST_PREP_ITEMS.coins]!) });
@@ -392,6 +413,12 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         }
         const food = FOOD_TIERS.find((id) => (bank[id] ?? 0) >= 6) ?? FOOD_TIERS.find((id) => (bank[id] ?? 0) > 0);
         if (food) reqs.push({ id: food, amount: Math.min(6, bank[food]!) });
+    }
+    if (magicLevel >= 31 && haveLaw >= 1 && haveAir >= 3 && haveEarth >= 1) {
+        for (const [id, want] of [[CREST_PREP_ITEMS.law, 1], [CREST_PREP_ITEMS.air, 3], [CREST_PREP_ITEMS.earth, 1]] as const) {
+            const needInv = Math.max(0, want - q.cnt(id));
+            if (needInv > 0 && (bank[id] ?? 0) >= needInv) reqs.push({ id, amount: needInv });
+        }
     }
     await withdrawIdsChecked(q, reqs);
     await closeBankChecked(q);
@@ -486,13 +513,15 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         if (q.cnt(CREST_PREP_ITEMS.antipoison3) < needBuy) await q.fail('crest-prep failed to buy antipoison from Jiminua');
     }
 
-    if (needLawRunes) {
+    if (needGuildRunes) {
         await enterYanilleMagicGuild(q);
         await buyFromNpcShop(q, /^magic store owner$/i, [
-            { id: CREST_PREP_ITEMS.law, pattern: /^law rune$/i, wantTotal: Math.max(q.cnt(CREST_PREP_ITEMS.law), 10) },
-            { id: CREST_PREP_ITEMS.air, pattern: /^air rune$/i, wantTotal: Math.max(q.cnt(CREST_PREP_ITEMS.air), 5) },
-            { id: CREST_PREP_ITEMS.earth, pattern: /^earth rune$/i, wantTotal: Math.max(q.cnt(CREST_PREP_ITEMS.earth), 5) },
-            { id: CREST_PREP_ITEMS.fire, pattern: /^fire rune$/i, wantTotal: Math.max(q.cnt(CREST_PREP_ITEMS.fire), 5) },
+            ...(needLawRunes > 0 ? [{ id: CREST_PREP_ITEMS.law, pattern: /^law rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.law) + needLawRunes }] : []),
+            ...(needAirRunes > 0 ? [{ id: CREST_PREP_ITEMS.air, pattern: /^air rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.air) + needAirRunes }] : []),
+            ...(needWaterRunes > 0 ? [{ id: CREST_PREP_ITEMS.water, pattern: /^water rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.water) + needWaterRunes }] : []),
+            ...(needEarthRunes > 0 ? [{ id: CREST_PREP_ITEMS.earth, pattern: /^earth rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.earth) + needEarthRunes }] : []),
+            ...(needFireRunes > 0 ? [{ id: CREST_PREP_ITEMS.fire, pattern: /^fire rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.fire) + needFireRunes }] : []),
+            ...(needDeathRunes > 0 ? [{ id: CREST_PREP_ITEMS.death, pattern: /^death rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.death) + needDeathRunes }] : []),
         ]);
     }
 
