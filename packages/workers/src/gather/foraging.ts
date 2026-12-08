@@ -1059,6 +1059,9 @@ export async function runFeathers(
     }
     console.log(`MILESTONE pen t=${s.tick() - start} at=${st()?.player?.worldX},${st()?.player?.worldZ},${st()?.player?.level ?? 0}`);
     const skipLoot = new Map<string, number>();
+    let nextAttackTick = 0;
+    const weaponId = s.sdk.getEquipment?.().find((e: any) => e.slot === 3)?.id;
+    const atkTicks = !weaponId || weaponId === 1333 || weaponId === 4587 || weaponId === 3097 || weaponId === 2952 ? 4 : 5;
     while (!over()) {
         if (randomEventsOf(s)?.busy()) {
             await waitTicks(s, 1);
@@ -1066,27 +1069,42 @@ export async function runFeathers(
         }
         const groundItems: any[] = st()?.groundItems ?? [];
         const tickNow = s.tick();
-        let loot: any;
+        const piles: any[] = [];
+        let groundFeathers = 0;
         for (let i = 0; i < groundItems.length; i++) {
             const g = groundItems[i]!;
             const key = `${g.x},${g.z},${g.id}`;
             if ((skipLoot.get(key) ?? 0) > tickNow) continue;
-            if (g.distance <= 8 && g.reachable !== false && FEATHER.test(g.name) && Math.abs(g.x - PEN.x) <= 7 && Math.abs(g.z - PEN.z) <= 7 && (!loot || g.distance < loot.distance)) {
-                loot = g;
+            if (g.distance <= 8 && g.reachable !== false && FEATHER.test(g.name) && Math.abs(g.x - PEN.x) <= 7 && Math.abs(g.z - PEN.z) <= 7) {
+                piles.push(g);
+                groundFeathers += g.count ?? 1;
             }
         }
-        if (loot) {
-            const n0 = countItems(s, FEATHER);
-            await s.direct({ type: 'pickupItem', x: loot.x, z: loot.z, itemId: loot.id, reason: 'SDK' });
-            await waitUntil(s, () => countItems(s, FEATHER) > n0, { timeoutTicks: Math.min(12, loot.distance + 3) });
-            if (countItems(s, FEATHER) <= n0) {
-                skipLoot.set(`${loot.x},${loot.z},${loot.id}`, s.tick() + 50);
-            }
-            continue;
-        }
+        piles.sort((a, b) => a.distance - b.distance);
         const npcs: FeatherChickenNpc[] = st()?.nearbyNpcs ?? [];
         const c = selectFeatherChicken(npcs, PEN);
         const op = c?.optionsWithIndex?.find(o => /^attack$/i.test(o.text))?.opIndex;
+        const enoughGround = countItems(s, FEATHER) + groundFeathers >= TARGET;
+        const sweepLoot =
+            piles.length > 0
+            && (enoughGround
+                || !c
+                || (c.distance > 2 && piles.length >= 1)
+                || piles.length >= 4);
+        if (sweepLoot) {
+            const loot = piles[0]!;
+            const n0 = countItems(s, FEATHER);
+            await s.direct({ type: 'pickupItem', x: loot.x, z: loot.z, itemId: loot.id, reason: 'SDK' });
+            await waitUntil(s, () => countItems(s, FEATHER) > n0, { timeoutTicks: Math.min(16, loot.distance + 6) });
+            if (countItems(s, FEATHER) <= n0) {
+                skipLoot.set(`${loot.x},${loot.z},${loot.id}`, s.tick() + 6);
+            }
+            continue;
+        }
+        if (s.tick() < nextAttackTick) {
+            await waitTicks(s, 1);
+            continue;
+        }
         if (!c || c.index === undefined || op === undefined) {
             idle++;
             dryIdle++;
@@ -1101,15 +1119,18 @@ export async function runFeathers(
             continue;
         }
         dryIdle = 0;
+        const attackTick = s.tick();
         await s.direct({ type: 'interactNpc', npcIndex: c.index, optionIndex: op, reason: 'SDK' });
-        if (await waitUntil(s, x => !(x?.nearbyNpcs ?? []).some((n: any) => n.index === c.index && (n.hp ?? 1) > 0), { timeoutTicks: 20 })) {
-            await waitUntil(s, x => (x?.groundItems ?? []).some((g: any) => g.distance <= 8 && g.reachable !== false && FEATHER.test(g.name)), { timeoutTicks: 2 });
+        if (await waitUntil(s, x => !(x?.nearbyNpcs ?? []).some((n: any) => n.index === c.index && (n.hp ?? 1) > 0), { timeoutTicks: 16 })) {
+            nextAttackTick = Math.max(s.tick() + 1, attackTick + atkTicks);
             if (++kills % 25 === 0) {
                 console.log(`FEATHERS kills=${kills} feathers=${countItems(s, FEATHER)} idle=${idle} t=${s.tick() - start}`);
             }
         }
     }
-    await waitUntil(s, x => x?.player?.combat?.inCombat === false, { timeoutTicks: 30 });
+    if (!opts.pen) {
+        await waitUntil(s, x => x?.player?.combat?.inCombat === false, { timeoutTicks: 30 });
+    }
     const held = countItems(s, FEATHER);
     const got = held - f0;
     const ok = featherRunOk(got, held, TARGET);
