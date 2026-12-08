@@ -255,3 +255,94 @@ test('executeRuneMysteries Duke checkpoint uses @multi2 plan and skips redundant
     expect(directCalls).toContainEqual({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
     expect(talkCalls).toEqual([{ label: 'duke', plan: DUKE_PLAN_MULTI2 }]);
 });
+
+test('executeRuneMysteries skips varrock bank finish by default and uses q.travel at combatLevel >= 20 without teleports', async () => {
+    const rmId = questDefinitions().find(q => q.name === 'Rune Mysteries Quest')!.id;
+    const dragonId = questDefinitions().find(q => q.name === 'Dragon Slayer')!.id;
+    let rmColour = 0xf80000;
+    let pos = { worldX: 2572, worldZ: 3462, level: 0, combatLevel: 99, runEnergy: 100 };
+    const inv = new Map<number, number>();
+    let dialogOpen = false;
+    const travels: Array<{ label: string; x: number; z: number }> = [];
+    const walks: string[] = [];
+
+    const fakeQ: any = {
+        s: {
+            tick: () => 0,
+            onTick: () => () => {},
+            client: {
+                ingame: true,
+                var: { 173: 1 },
+                ifType: (id: number) => ({ colour: id === rmId ? rmColour : id === dragonId ? 0x00f800 : 0xf80000 }),
+            },
+            sdk: { getState: () => ({ player: pos, skills: [{ name: 'Magic', level: 78 }], equipment: [], inventory: [] }) },
+            direct: async () => ({ success: true }),
+        },
+        st: () => ({ equipment: [] }),
+        pos: () => pos,
+        lvl: () => pos.level,
+        inv: () => [...inv].filter(([, c]) => c > 0).map(([id, count]) => ({ id, count })),
+        cnt: (id: number) => inv.get(id) ?? 0,
+        has: (id: number) => (inv.get(id) ?? 0) > 0,
+        near: (x: number, z: number, r: number) => Math.max(Math.abs(pos.worldX - x), Math.abs(pos.worldZ - z)) <= r,
+        dialogOpen: () => dialogOpen,
+        sawText: () => false,
+        stats: { eats: 0, died: false },
+        milestone: () => {},
+        detail: () => '',
+        dispose: async () => {},
+        shutAt: () => undefined,
+        locAt: () => ({ id: 2147, x: 3104, z: 3162 }),
+        findLoc: (pred: (l: any) => boolean) => {
+            const stair = {
+                id: pos.level === 0 ? 1738 : 1739,
+                name: 'Staircase',
+                x: 3204,
+                z: 3207,
+                optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }, { text: 'Climb-down', opIndex: 3 }],
+            };
+            return pred(stair) ? stair : undefined;
+        },
+        npc: () => undefined,
+        talkTo: async () => ({ success: true }),
+        walk: async (label: string, pts: { x: number; z: number }[]) => {
+            walks.push(label);
+            pos = { ...pos, worldX: pts[0]!.x, worldZ: pts[0]!.z };
+        },
+        travel: async (label: string, to: { x: number; z: number }) => {
+            travels.push({ label, x: to.x, z: to.z });
+            pos = { ...pos, worldX: to.x, worldZ: to.z, level: 0 };
+        },
+        dash: async (_label: string, x: number, z: number) => {
+            pos = { ...pos, worldX: x, worldZ: z };
+        },
+        openDoor: async () => {},
+        climb: async (label: string) => {
+            if (label.includes('stairs up')) pos = { ...pos, worldX: 3205, worldZ: 3209, level: 1 };
+            if (label.includes('stairs down')) pos = { ...pos, worldX: 3205, worldZ: 3209, level: 0 };
+            if (label.includes('ladder down')) pos = { ...pos, worldX: 3104, worldZ: 9576, level: 0 };
+            if (label.includes('ladder up')) pos = { ...pos, worldX: 3104, worldZ: 3162, level: 0 };
+        },
+        teleport: async () => { throw Error('unexpected teleport without runes'); },
+        waitUntil: async (pred: () => boolean) => pred(),
+        converse: async (_pats: RegExp[], ok: () => boolean) => { dialogOpen = false; return ok(); },
+        talk: async (label: string, _re: RegExp, _pats: RegExp[], ok: () => boolean) => {
+            if (label === 'duke') { rmColour = 0xf8f800; inv.set(1438, 1); }
+            else if (label === 'sedridor 1') { inv.delete(1438); inv.set(290, 1); }
+            else if (label === 'aubury 1') { inv.delete(290); dialogOpen = false; }
+            else if (label === 'aubury 2') { inv.set(291, 1); }
+            else if (label === 'sedridor 2') { inv.delete(291); inv.set(1438, 1); rmColour = 0x00f800; }
+            expect(ok()).toBe(true);
+        },
+    };
+
+    const res = await executeRuneMysteries(fakeQ);
+    expect(res.ok).toBe(true);
+    expect(travels.map(t => `${t.label}@${t.x},${t.z}`)).toEqual([
+        'to castle stairs up@3205,3209',
+        'sed 1 tower@3109,3167',
+        'walk fallback varrock teleport@3253,3398',
+        'walk fallback lumbridge teleport@3109,3167',
+    ]);
+    expect(walks).not.toContain('varrock bank finish');
+});

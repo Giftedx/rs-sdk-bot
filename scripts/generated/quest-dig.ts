@@ -302,11 +302,14 @@ try {
             if (!soil) { console.log(`WARN no soil near ${x()},${z()}`); await q.walk('to soil', [{ x: 3353, z: 3406, tol: 1 }]); continue; }
             digs++;
             if (digs % 20 === 0) console.log(`DIGS ${digs} t=${q.T()} inv=${q.inv().map(i => i.id).join(',')} FINDS ${tally(/^you find|strange talisman/i)}`);
-            // The next dig is sent the tick the find shows; a level-up page there is clicked by the tick hook. A dig that
-            // gets no "You dig through the earth..." in 3 ticks was dropped (trial d2: 4 ticks lost a level-up) and is sent again.
+            // The next dig is sent the tick the find shows; a level-up page there is clicked by the tick hook. Stand next to the
+            // selected soil tile first so useOnLoc does not lose 3+ ticks walking up and trigger a redundant retry.
+            if (Math.max(Math.abs(x() - soil.x), Math.abs(z() - soil.z)) > 1) {
+                await q.walk('to soil tile', [{ x: soil.x, z: soil.z, tol: 1 }]);
+            }
             const t0 = q.T();
             await q.useOnLoc(ITEM.trowel, soil);
-            await q.waitUntil(() => msgSince(/you dig through the earth/i, t0), 3);
+            await q.waitUntil(() => msgSince(/you dig through the earth/i, t0), 5);
             if (!msgSince(/you dig through the earth/i, t0)) {
                 q.stats.retries++;
                 const d: any = q.s.sdk.getDialog();
@@ -385,7 +388,7 @@ try {
     }
     const prayBase = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
     const prayPts = () => q.st()?.prayers?.prayerPoints ?? q.s.sdk.getSkill('Prayer')?.level ?? prayBase;
-    if (questDone && prayBase > 1 && prayPts() < prayBase) {
+    if (questDone && prayBase > 1 && prayPts() <= Math.min(30, Math.floor(prayBase / 2))) {
         await q.walk('duel arena altar', [{ x: 3376, z: 3284, tol: 2 }]);
         for (let i = 0; i < 3 && prayPts() < prayBase; i++) {
             const altar = q.findLoc((l: any) => /altar/i.test(l.name) && Math.abs(l.x - 3376) <= 3 && Math.abs(l.z - 3285) <= 3);

@@ -37,7 +37,7 @@ export function dukeTalkPlan(dragonState: QuestFlag['state'], hasShield: boolean
 export type RuneMysteriesQuest = Awaited<ReturnType<typeof openQuest>>;
 export type RuneMysteriesResult = { ok: boolean; alreadyComplete: boolean; reward: boolean; eats: number; failure?: string; detail?: string };
 
-export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { dukeCheckpoint?: boolean } = {}): Promise<RuneMysteriesResult> {
+export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { dukeCheckpoint?: boolean; finishAtBank?: boolean } = {}): Promise<RuneMysteriesResult> {
     q.planLowHp?.(true);
     const flagState = (name: string): QuestFlag['state'] => questFlags((q.s as any).client)?.find(f => f.name === name)?.state ?? 'unknown';
     const questState = () => flagState('Rune Mysteries Quest');
@@ -86,13 +86,24 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
 
     const magicLevel = () => q.s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
     const canTeleport = (comp: string) => castable(comp, q.cnt, (q.st()?.equipment ?? []).map((i: any) => i.id), magicLevel());
-    const tryTeleport = async (label: string, comp: string, x: number, z: number) => {
+    const walkOrTravel = async (label: string, to: { x: number; z: number; tol?: number }) => {
+        const tol = to.tol ?? 2;
+        if (q.near(to.x, to.z, tol)) return;
+        const p = q.pos();
+        const dist = p ? Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) : 0;
+        if ((p?.combatLevel ?? 0) >= 20 && dist > 40 && typeof q.travel === 'function') {
+            await q.travel(label, { x: to.x, z: to.z, tol });
+            return;
+        }
+        await walkRuneMysteries(p, { x: to.x, z: to.z, tol }, point => q.walk(label, [point]));
+    };
+    const tryTeleport = async (label: string, comp: string, x: number, z: number, walkFallback?: { x: number; z: number; tol?: number }) => {
         if (canTeleport(comp)) {
             await q.teleport(label, comp, x, z);
             return;
         }
         await leaveSedridor(label);
-        await walkRuneMysteries(q.pos(), { x, z, tol: 2 }, point => q.walk(`walk fallback ${label}`, [point]));
+        await walkOrTravel(`walk fallback ${label}`, walkFallback ?? { x, z, tol: 2 });
     };
 
     if (decision === 'complete') {
@@ -107,7 +118,7 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
             await q.openDoor(`${label} resumed basement door`, 3108, 9570);
             return;
         }
-        await walkRuneMysteries(q.pos(), { x: 3109, z: 3167, tol: 1 }, point => q.walk(`${label} tower`, [point]));
+        await walkOrTravel(`${label} tower`, { x: 3109, z: 3167, tol: 1 });
         await q.openDoor(`${label} north door`, 3109, 3166);
         await q.dash(`${label} hall`, 3108, 3164, 1);
         await q.openDoor(`${label} inner door`, 3107, 3162);
@@ -175,12 +186,12 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
                 }
                 await q.openDoor('castle south door', 3215, 3211);
             } else if (!inSouthWing) {
-                await walkRuneMysteries(p, { x: 3205, z: 3209, tol: 2 }, point => q.walk('to castle stairs up', [point]));
+                await walkOrTravel('to castle stairs up', { x: 3205, z: 3209, tol: 2 });
             } else {
                 await ensureRunOn();
             }
             if (!stairsUp()) {
-                await walkRuneMysteries(q.pos(), { x: 3205, z: 3209, tol: 2 }, point => q.walk('to castle stairs up', [point]));
+                await walkOrTravel('to castle stairs up', { x: 3205, z: 3209, tol: 2 });
             }
             await q.climb('castle stairs up', stairsUp, /climb-up|climb/i, levelIs(1));
         }
@@ -220,8 +231,8 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
 
     if (q.has(ITEM.pack) || toAubury) {
         // 5. Aubury's shop in Varrock
-        await tryTeleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
-        await q.walk('to aubury', [{ x: 3253, z: 3398, tol: 1 }]);
+        await tryTeleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424, { x: 3253, z: 3398, tol: 1 });
+        if (!q.near(3253, 3398, 2)) await q.walk('to aubury', [{ x: 3253, z: 3398, tol: 1 }]);
         await q.openDoor('aubury door', 3253, 3399);
         if (q.has(ITEM.pack)) {
             await q.talk('aubury 1', /^aubury$/i, [/sent here with a package/i], () => !q.has(ITEM.pack), AUBURY, 60, true, AUBURY_1_PLAN);
@@ -242,7 +253,7 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
     if (q.has(ITEM.notes)) {
         // 6. Lumbridge teleport/walk, the tower again, Sedridor takes the notes and queues completion.
         if (q.lvl() === 0 && q.near(AUBURY.x, AUBURY.z, 10) && !canTeleport('magic:lumbridge_teleport')) await q.openDoor('aubury door exit', 3253, 3399);
-        await tryTeleport('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218);
+        await tryTeleport('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218, { x: 3109, z: 3167, tol: 1 });
         await toSedridor('sed 2');
         await q.talk('sedridor 2', sed, [], questDone, SEDRIDOR, 200, true, SEDRIDOR_2_PLAN);
         await q.converse([], () => !q.dialogOpen(), 10);
@@ -250,20 +261,22 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
     }
 
     if (!await waitUntil(q.s, questDone, { timeoutTicks: 15 })) throw Error('Rune Mysteries completion unobserved; talisman is not completion proof');
-    // Leave the basement and head to Varrock East Bank so Shaftsinker is ready for essence mining
+    // Leave the basement; callers such as supply.ts can request Varrock East Bank staging explicitly.
     await leaveSedridor('finish');
-    await tryTeleport('varrock finish', 'magic:varrock_teleport', 3212, 3424);
-    await q.walk('varrock bank finish', [{ x: 3253, z: 3420, tol: 2 }]);
+    if (options.finishAtBank) {
+        await tryTeleport('varrock finish', 'magic:varrock_teleport', 3212, 3424, { x: 3253, z: 3420, tol: 2 });
+        if (!q.near(3253, 3420, 3)) await q.walk('varrock bank finish', [{ x: 3253, z: 3420, tol: 2 }]);
+    }
 
     if (!q.has(ITEM.talisman)) throw Error('Rune Mysteries reward missing: recover earned air talisman from Sedridor');
     return { ok: questDone() && !q.stats.died, alreadyComplete: false, reward: q.has(ITEM.talisman), eats: q.stats.eats };
 }
 
-export async function runRuneMysteries(s: Session, options: { cap?: number; stop?: () => boolean; food?: number[]; eatAt?: number; dukeCheckpoint?: boolean } = {}): Promise<RuneMysteriesResult> {
+export async function runRuneMysteries(s: Session, options: { cap?: number; stop?: () => boolean; food?: number[]; eatAt?: number; dukeCheckpoint?: boolean; finishAtBank?: boolean } = {}): Promise<RuneMysteriesResult> {
     if (options.dukeCheckpoint && s.lifecycle?.domain !== 'practice') throw Error('Duke checkpoint needs a practice session');
     const q = await openQuest({ session: s, cap: options.cap ?? 4000, stop: options.stop, ...(options.food ? { food: options.food } : {}), eatAt: options.eatAt ?? 8, lumbridgeOk: true, burst: true, preserveAutoRetaliate: options.dukeCheckpoint });
     try {
-        return await executeRuneMysteries(q, { dukeCheckpoint: options.dukeCheckpoint });
+        return await executeRuneMysteries(q, { dukeCheckpoint: options.dukeCheckpoint, finishAtBank: options.finishAtBank });
     } catch (error) {
         return { ok: false, alreadyComplete: false, reward: q.has(ITEM.talisman), eats: q.stats.eats, failure: String(error), detail: q.detail() };
     } finally { await q.dispose(); }

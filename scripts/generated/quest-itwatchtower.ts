@@ -449,18 +449,28 @@ try {
     // Dalgroth (op 2, crystal 4), out. Blue dragons share the cave: the anti-dragon shield is worn.
     await toGround();
     await enclaveIn();
+    const usedShamans = new Map<number, number>();
     for (let k = 0; k < 40 && !q.has(O.c3); k++) {
         await q.guard('shamans');
-        let sh = npcOf(N.shaman);
+        const tickNow = q.T();
+        const shamans = (q.st()?.nearbyNpcs ?? [])
+            .filter((n: any) => n.id === N.shaman && n.reachable !== false && (usedShamans.get(n.index) ?? -999) + 12 <= tickNow)
+            .sort((a: any, b: any) => a.distance - b.distance);
+        let sh = shamans[0] ?? npcOf(N.shaman);
         if (!sh) { await go('shamans', 2592, 9439, 4); sh = npcOf(N.shaman); }
         if (!sh) { await q.waitTicks(5); continue; }
+        if ((sh.distance ?? 0) > 8 && typeof sh.x === 'number' && typeof sh.z === 'number') {
+            await go('approach shaman', sh.x, sh.z, 4);
+        }
         // The 6th shaman takes the potion and gives the crystal in one script: the pack can show the first change alone.
         if (!q.has(O.magicPotion)) { if (await q.waitUntil(() => q.has(O.c3), 6)) break; await q.fail('shamans: no magic ogre potion'); }
         const m0 = mark();
         if (!q.dialogOpen()) await q.useOnNpc(O.magicPotion, sh);
         await q.waitUntil(() => seen(/dissolves/i, m0) || q.has(O.c3), 15);
         await q.converse([], () => !q.dialogOpen(), 15);
-        console.log(`NOTE shaman try ${k + 1}: ${seen(/dissolves/i, m0) ? 'dissolved' : 'missed'}`);
+        const hit = seen(/dissolves/i, m0) || q.has(O.c3);
+        if (hit) usedShamans.set(sh.index, q.T());
+        console.log(`NOTE shaman try ${k + 1}: ${hit ? 'dissolved' : 'missed'}`);
     }
     if (!q.has(O.c3)) await q.fail('crystal 3 (6 shamans)');
     await go('rock of dalgroth', 2590, 9448, 2);
