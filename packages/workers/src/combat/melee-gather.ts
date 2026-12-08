@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
+import { hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { BOARD_PLANK_IDS, DISEMBARK_PLANK_IDS, disembark, type BoatSession } from '../../../core/src/boat';
 import { accountOf, countItems, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
 import { finishCombat, RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/combat-end';
@@ -8,6 +9,7 @@ import { npcId, objId } from '../../../core/src/content-facts';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { PLAIN_FOOD } from '../../../core/src/eat-guard';
 import type { Session } from '../../../core/src/inprocess';
+import { componentId } from '../../../core/src/logout';
 import { protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
 import { defaultEatAt, startQuestSustain } from '../../../core/src/sustain';
@@ -417,13 +419,21 @@ function nearestUntilBankSpot(pos: { worldX: number; worldZ: number } | null | u
     return best;
 }
 
+const COMBAT_BANK_TELEPORTS = [
+    { spell: 'magic:falador_teleport', minMagic: 37, land: { x: 2965, z: 3379 }, runes: [{ id: 563, amount: 1 }, { id: 555, amount: 1 }, { id: 556, amount: 3 }] },
+    { spell: 'magic:camelot_teleport', minMagic: 45, land: { x: 2757, z: 3478 }, runes: [{ id: 563, amount: 1 }, { id: 556, amount: 5 }] },
+    { spell: 'magic:lumbridge_teleport', minMagic: 31, land: { x: 3222, z: 3218 }, runes: [{ id: 563, amount: 1 }, { id: 557, amount: 1 }, { id: 556, amount: 3 }] },
+    { spell: 'magic:varrock_teleport', minMagic: 25, land: { x: 3213, z: 3424 }, runes: [{ id: 563, amount: 1 }, { id: 554, amount: 1 }, { id: 556, amount: 3 }] },
+] as const;
+
 // Observe banked stock before walking to a fight spot so UNTIL_ITEM finishes in 0 kills when already banked.
-async function checkUntilBankedBeforeFight(
+export async function checkUntilBankedBeforeFight(
     s: CombatSession,
     bankSpot: { x: number; z: number },
     walk: (x: number, z: number, tol: number) => Promise<boolean>,
     until: ReturnType<typeof createUntilTracker>,
     onCapped: () => void,
+    teleportToBank?: { bankSpot: { x: number; z: number }; stop: () => boolean },
 ): Promise<boolean> {
     if (!(await walk(bankSpot.x, bankSpot.z, 4))) {
         onCapped();
@@ -442,6 +452,73 @@ async function checkUntilBankedBeforeFight(
         return false;
     }
     until.syncBank();
+    if (!until.allHeldInBank() && teleportToBank) {
+        const cheb = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+        const curDist = cheb(bankSpot, teleportToBank.bankSpot);
+        const directFn = (s as { direct?: (cmd: unknown) => Promise<{ success?: boolean } | undefined> }).direct;
+        const clickSpellFn = (s.sdk as { sendClickComponent?: (comp: number) => Promise<{ success?: boolean }> }).sendClickComponent;
+        const withdrawFn = (s.bot as { withdrawItem?: (row: { id: number; name: string; count: number; slot?: number }, n: number) => Promise<{ success?: boolean }> }).withdrawItem;
+        if (curDist > 80 && (typeof directFn === 'function' || typeof clickSpellFn === 'function')) {
+            const magicLvl = s.sdk.getSkill('Magic')?.baseLevel ?? 1;
+            const invItems = s.sdk.getInventory();
+            const bankItems = s.sdk.getState()?.bank?.items ?? s.bankObservation?.()?.items ?? [];
+            const bankAmt = (id: number) => bankItems.filter((i: { id: number; count: number }) => i.id === id).reduce((n: number, i: { count: number }) => n + i.count, 0);
+            const invAmt = (id: number) => invItems.filter((i: { id: number; count: number }) => i.id === id).reduce((n: number, i: { count: number }) => n + i.count, 0);
+            const chosenTele = [...COMBAT_BANK_TELEPORTS]
+                .filter(t => magicLvl >= t.minMagic && cheb(t.land, teleportToBank.bankSpot) + 60 < curDist)
+                .filter(t => {
+                    const needed = t.runes.map(r => ({ id: r.id, amount: Math.max(0, r.amount - invAmt(r.id)) })).filter(r => r.amount > 0);
+                    return 28 - invItems.length >= needed.length && needed.every(r => bankAmt(r.id) >= r.amount);
+                })
+                .sort((a, b) => cheb(a.land, teleportToBank.bankSpot) - cheb(b.land, teleportToBank.bankSpot))[0];
+            if (chosenTele) {
+                const needed = chosenTele.runes
+                    .map(r => ({ id: r.id, amount: Math.max(0, r.amount - invAmt(r.id)) }))
+                    .filter(r => r.amount > 0);
+                let withdrew = needed.length === 0;
+                if (!withdrew && hasFastBankDirect(s as Session)) {
+                    const res = await withdrawBatchFast(
+                        s as Session,
+                        needed,
+                        (pred, timeout) => waitUntil(s, () => teleportToBank.stop() || pred(), { timeoutTicks: timeout }),
+                        { timeoutTicks: 12 },
+                    );
+                    withdrew = res.ok;
+                } else if (!withdrew && typeof withdrawFn === 'function') {
+                    withdrew = true;
+                    for (const r of needed) {
+                        const row = bankItems.find((i: { id: number; count: number }) => i.id === r.id && i.count >= r.amount);
+                        const before = invAmt(r.id);
+                        if (!row || !(await withdrawFn(row, r.amount))?.success
+                            || !(await waitUntil(s, () => teleportToBank.stop() || invAmt(r.id) >= before + r.amount, { timeoutTicks: 8 }))) {
+                            withdrew = false;
+                            break;
+                        }
+                    }
+                }
+                await s.bot.closeInterface();
+                await waitUntil(s, () => teleportToBank.stop() || !isOpen(), { timeoutTicks: 6 });
+                if (withdrew && !teleportToBank.stop()) {
+                    const comp = componentId(chosenTele.spell);
+                    const cast = typeof directFn === 'function'
+                        ? (await directFn({ type: 'clickComponent', componentId: comp, reason: 'SDK' }))?.success !== false
+                        : (await clickSpellFn!(comp))?.success !== false;
+                    if (cast) {
+                        await waitUntil(
+                            s,
+                            () => {
+                                if (teleportToBank.stop()) return true;
+                                const p = s.sdk.getState()?.player;
+                                return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - chosenTele.land.x), Math.abs(p.worldZ - chosenTele.land.z)) <= 12;
+                            },
+                            { timeoutTicks: 10 },
+                        );
+                    }
+                }
+                return until.allHeldInBank();
+            }
+        }
+    }
     await s.bot.closeInterface();
     if (s.sdk.getState()?.bank?.isOpen) await waitTicks(s, 1);
     return until.allHeldInBank();
@@ -2937,7 +3014,8 @@ export async function runGenericCombatSession(
     const foodWant = combatFoodWanted(targetConf);
     // The survival check of each fight (admission.ts). A run that only picks up items, or takes them by Telekinetic
     // Grab, does not fight.
-    const includeGlobalLoot = opts.includeGlobalLoot ?? !targetConf.gatherOnly;
+    const includeGlobalLoot = opts.includeGlobalLoot ?? (!targetConf.gatherOnly && !untilTargets);
+    const lootDrops = untilTargets ? untilTargets.pattern : conf.drops;
     const ignoreLootIds = opts.ignoreLootIds?.length ? new Set(opts.ignoreLootIds) : undefined;
     const admissionGuard = targetConf.gatherOnly || effectiveTelegrab ? undefined : createCombatAdmissionGuard(s, TARGET_KEY, genericCombatNpcIds(TARGET_KEY));
     let justBanked = false;
@@ -3151,7 +3229,7 @@ export async function runGenericCombatSession(
                 continue;
             }
             if (invSpace > 0) {
-                const candidate = selectCombatLootCandidate(s.sdk.getState()?.groundItems, conf.drops, failedLootUntil, s.tick(), Boolean(effectiveTelegrab), {
+                const candidate = selectCombatLootCandidate(s.sdk.getState()?.groundItems, lootDrops, failedLootUntil, s.tick(), Boolean(effectiveTelegrab), {
                     inventory: s.sdk.getInventory(),
                     includeGlobalLoot,
                     ignoreIds: ignoreLootIds,
@@ -3219,7 +3297,7 @@ export async function runGenericCombatSession(
                 prayerFlicker,
                 cooldownState,
                 allowBury,
-                drops: conf.drops,
+                drops: lootDrops,
                 includeGlobalLoot,
                 ignoreLootIds,
             });
@@ -3479,7 +3557,8 @@ export async function runMeleeGatherCli(
     const foodWant = combatFoodWanted(targetConf);
     // The survival check of each fight (admission.ts). A run that only picks up items, or takes them by Telekinetic
     // Grab, does not fight.
-    const includeGlobalLoot = !targetConf.gatherOnly;
+    const includeGlobalLoot = !targetConf.gatherOnly && (!untilTargets || Boolean(alch) || Boolean(effectiveTelegrab));
+    const lootDrops = untilTargets && !alch && !effectiveTelegrab ? untilTargets.pattern : conf.drops;
     const ignoreLootIds: ReadonlySet<number> | undefined = undefined;
     const admissionGuard = targetConf.gatherOnly || effectiveTelegrab ? undefined : createCombatAdmissionGuard(s, TARGET_KEY, genericCombatNpcIds(TARGET_KEY));
     let justBanked = false;
@@ -3614,6 +3693,7 @@ export async function runMeleeGatherCli(
         const nearestBank = nearestUntilBankSpot(pos(), conf.bankSpot);
         const startPos = pos();
         const muchCloserBank = !!startPos
+            && Math.max(Math.abs(startPos.worldX - nearestBank.x), Math.abs(startPos.worldZ - nearestBank.z)) <= 64
             && Math.max(Math.abs(startPos.worldX - nearestBank.x), Math.abs(startPos.worldZ - nearestBank.z)) + 25
                 < Math.max(Math.abs(startPos.worldX - conf.bankSpot.x), Math.abs(startPos.worldZ - conf.bankSpot.z));
         if (untilTargets && !until.allSatisfied() && bankTrips === 0 && (!needInitialBank || muchCloserBank) && !cowStop.stop() && !lifeDied()) {
@@ -3625,6 +3705,7 @@ export async function runMeleeGatherCli(
                 () => {
                     capped = true;
                 },
+                { bankSpot: conf.bankSpot, stop: travelStop },
             );
         }
         let alreadyUntilHeld = !!untilTargets && until.allHeldInBank();
@@ -3706,7 +3787,7 @@ export async function runMeleeGatherCli(
                 continue;
             }
             if (invSpace > 0) {
-                const candidate = selectCombatLootCandidate(s.sdk.getState()?.groundItems, conf.drops, failedLootUntil, s.tick(), Boolean(effectiveTelegrab), {
+                const candidate = selectCombatLootCandidate(s.sdk.getState()?.groundItems, lootDrops, failedLootUntil, s.tick(), Boolean(effectiveTelegrab), {
                     inventory: s.sdk.getInventory(),
                     includeGlobalLoot,
                     ignoreIds: ignoreLootIds,
@@ -3775,7 +3856,7 @@ export async function runMeleeGatherCli(
                 prayerFlicker,
                 cooldownState,
                 allowBury,
-                drops: conf.drops,
+                drops: lootDrops,
                 includeGlobalLoot,
                 ignoreLootIds,
             });
