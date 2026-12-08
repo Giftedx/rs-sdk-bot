@@ -109,6 +109,7 @@ export async function earnKaramjaFare(
     s: Walker,
     to: Tile,
     stop: () => boolean = () => false,
+    walkViaGoTo?: (goal: Tile) => Promise<boolean>,
 ): Promise<'none' | 'earned' | 'stuck'> {
     const sess = s as KaramjaSession;
     const pos = (): Pos | null => {
@@ -134,15 +135,13 @@ export async function earnKaramjaFare(
         if (sess.client) {
             // From the south Karamja shipyard (2912,3118) the route to Luthas costs 423 tiles: a single-waypoint
             // walkPath gave up within 34 ticks and the fallback walkTo stopped short, so the fare job never started.
-            // The planned walker (goto.ts, imported here at call time: goto.ts imports this file) walks the whole
-            // route on Karamja; the goal is on the island, so it does not ask for the fare again.
-            try {
-                const [{ goTo }, { getWorld, accountOf }] = await Promise.all([import('./goto'), import('../bot/open')]);
-                const session = sess as unknown as Parameters<typeof accountOf>[0];
-                const r = await goTo(sess, await getWorld(), goal, accountOf(session), { legTimeoutTicks: 120 });
-                if (r.ok) return true;
-            } catch {
-                // The planned walker needs the route tables; the walkPath below still tries.
+            // Callers inside goTo pass a planned-walk callback so this leaf module never imports goto.ts cyclically.
+            if (walkViaGoTo) {
+                try {
+                    if (await walkViaGoTo(goal)) return true;
+                } catch {
+                    // The planned walker needs the route tables; the walkPath below still tries.
+                }
             }
             try {
                 const deps = await sessionWalker(sess as unknown as Parameters<typeof sessionWalker>[0], { noFareFloat: true });
