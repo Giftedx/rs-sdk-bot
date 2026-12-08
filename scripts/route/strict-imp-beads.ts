@@ -65,20 +65,54 @@ if (import.meta.main) {
         const fromCampAt = (t: { x: number; z: number }) => Math.max(Math.abs(t.x - campAt!.x), Math.abs(t.z - campAt!.z));
         const camp = campAt ? [...mainland].sort((a, b) => fromCampAt(a) - fromCampAt(b))[0]! : mainland.filter(t => dist(t) <= CAMP_REACH).sort((a, b) => mainland.filter(t => near(t, b)).length - mainland.filter(t => near(t, a)).length || dist(a) - dist(b))[0]!;
         const campSpawns = mainland.filter(t => near(t, camp));
-        // Loop mode walks the LOOP_SIZE spawns nearest STRICT_IMP_CAMP when it is given, else those nearest the start.
-        const loop = MODE === 'camp' ? [camp] : [...mainland].sort((a, b) => (campAt ? fromCampAt(a) - fromCampAt(b) : dist(a) - dist(b))).slice(0, LOOP_SIZE);
+        // Order every camp spawn in nearest-neighbor tour order so loop mode sweeps the full cluster without skipping outer spawns.
+        const orderSpawns = (pts: typeof campSpawns) => {
+            const rem = [...pts].sort((a, b) => (campAt ? fromCampAt(a) - fromCampAt(b) : dist(a) - dist(b)));
+            const out: typeof campSpawns = [];
+            let cur = rem.shift();
+            while (cur) {
+                out.push(cur);
+                if (!rem.length) break;
+                rem.sort((a, b) => Math.max(Math.abs(a.x - cur!.x), Math.abs(a.z - cur!.z)) - Math.max(Math.abs(b.x - cur!.x), Math.abs(b.z - cur!.z)));
+                cur = rem.shift();
+            }
+            return out;
+        };
+        const pool = campSpawns.length >= LOOP_SIZE ? orderSpawns(campSpawns) : [...mainland].sort((a, b) => (campAt ? fromCampAt(a) - fromCampAt(b) : dist(a) - dist(b))).slice(0, LOOP_SIZE);
+        const loop = MODE === 'camp' ? [camp] : pool;
         console.log(`STRICT_IMP_LOOP ${JSON.stringify({ mode: MODE, stops: loop.map(t => [t.x, t.z]), campSpawns: campSpawns.map(t => [t.x, t.z]) })}`);
         const hp = () => s.sdk.getSkill('Hitpoints');
-        let kills = 0, fights = 0, walks = 0, stop = 0;
-        const lyingBead = () => (st()?.groundItems ?? []).filter((i: any) => need().includes(i.id) && i.distance <= 12).sort((a: any, b: any) => a.distance - b.distance)[0];
-        const freeImp = () => (st()?.nearbyNpcs ?? []).filter((n: any) => n.id === IMP && !n.inCombat && n.distance <= SEE).sort((a: any, b: any) => a.distance - b.distance)[0];
+        let kills = 0, fights = 0, walks = 0, stop = 0, justKilled = false;
+        const skipNpc = new Map<number, number>();
+        const skipGround = new Map<string, number>();
+        const groundKey = (i: { id: number; x: number; z: number }) => `${i.id}@${i.x},${i.z}`;
+        const lyingBead = () => {
+            const items = (st()?.groundItems ?? []).filter((i: any) => need().includes(i.id) && i.distance <= 12 && i.reachable !== false);
+            return (items.filter((i: any) => (skipGround.get(groundKey(i)) ?? 0) <= s.tick())[0] ?? items[0]);
+        };
+        const freeImp = () => (st()?.nearbyNpcs ?? [])
+            .filter((n: any) => n.id === IMP && !n.inCombat && n.reachable !== false && n.distance <= SEE && (skipNpc.get(n.index) ?? 0) <= s.tick())
+            .sort((a: any, b: any) => a.distance - b.distance)[0];
         const attackLeft = () => (s.sdk.getSkill('Attack')?.baseLevel ?? ATTACK_TARGET) < ATTACK_TARGET;
+        let aggressive = false;
+        const ensureStrengthStyle = async () => {
+            if (aggressive || attackLeft() || !worn().includes(1277)) return;
+            aggressive = true;
+            await s.sdk.sendSetCombatStyle(1);
+        };
+        await ensureStrengthStyle();
         while ((need().length || attackLeft()) && s.tick() - t0 < cap) {
+            await ensureStrengthStyle();
             const bead = lyingBead();
             if (bead) {
+                justKilled = false;
                 const was = need().length;
-                await s.bot.pickupItem(bead);
-                await waitUntil(s, () => need().length < was, { timeoutTicks: 15 });
+                const pr: any = await s.bot.pickupItem(bead);
+                if (pr?.success === false && pr.reason === 'cant_reach') {
+                    skipGround.set(groundKey(bead), s.tick() + 12);
+                    continue;
+                }
+                if (need().length >= was) await waitUntil(s, () => need().length < was, { timeoutTicks: 8 });
                 continue;
             }
             const h = hp();
@@ -88,26 +122,61 @@ if (import.meta.main) {
             }
             const imp = freeImp();
             if (!imp) {
+                if (justKilled) {
+                    justKilled = false;
+                    await waitTicks(s, 1);
+                    continue;
+                }
                 // No free imp in sight. At the camp, wait for a respawn near its centre; on a loop, go to the next spawn.
                 if (MODE === 'camp' && Math.max(Math.abs(here().x - camp.x), Math.abs(here().z - camp.z)) <= CAMP_RADIUS / 2) {
                     await waitUntil(s, () => !!freeImp() || !!lyingBead(), { timeoutTicks: 15 });
                     continue;
                 }
-                const to = loop[stop++ % loop.length]!;
-                const r = await goTo(s, world, to, accountOf(s), { legTimeoutTicks: 100 });
+                let to = loop[stop++ % loop.length]!;
+                for (let tries = 0; tries < loop.length && Math.max(Math.abs(here().x - to.x), Math.abs(here().z - to.z)) <= 4; tries++) {
+                    to = loop[stop++ % loop.length]!;
+                }
+                const ac = new AbortController();
+                const nearCamp = () => Math.max(Math.abs(here().x - camp.x), Math.abs(here().z - camp.z)) <= 35;
+                const off = s.onTick(() => {
+                    if (lyingBead() || (nearCamp() && freeImp())) ac.abort('target');
+                });
+                const startTick = s.tick();
+                let r: { ok: boolean; detail?: string; reason?: string };
+                try {
+                    r = await goTo(s, world, to, accountOf(s), { legTimeoutTicks: 100, signal: ac.signal });
+                } finally {
+                    off();
+                }
                 walks++;
-                if (!r.ok) console.log(`STRICT_IMP_WALK ${JSON.stringify({ to: [to.x, to.z], detail: r.detail ?? r.reason })}`);
-                if (!freeImp()) await waitUntil(s, () => !!freeImp(), { timeoutTicks: 10 });
+                if (!r.ok && !ac.signal.aborted) console.log(`STRICT_IMP_WALK ${JSON.stringify({ to: [to.x, to.z], detail: r.detail ?? r.reason })}`);
+                if (s.tick() === startTick && !freeImp() && !lyingBead()) await waitTicks(s, 1);
                 continue;
             }
+            justKilled = false;
             const r: any = await s.bot.attack(imp);
-            if (!r?.success) { await waitTicks(s, 2); continue; }
+            if (!r?.success) {
+                skipNpc.set(imp.index, s.tick() + 12);
+                if (r?.reason !== 'cant_reach') await waitTicks(s, 1);
+                continue;
+            }
             fights++;
             const gone = () => !(st()?.nearbyNpcs ?? []).some((n: any) => n.index === imp.index);
-            await waitUntil(s, () => gone(), { timeoutTicks: 120 });
-            if (gone()) kills++;
-            // The drop lands as the imp dies.
-            await waitUntil(s, () => !!lyingBead(), { timeoutTicks: 2 });
+            let brokenIdle = 0;
+            for (let ft = 0; ft < 45; ft++) {
+                await waitTicks(s, 1);
+                const cur = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === imp.index);
+                if (!cur) {
+                    kills++;
+                    justKilled = true;
+                    break;
+                }
+                if (ft >= 2 && (cur.reachable === false || (!cur.inCombat && st()?.player?.targetIndex !== imp.index && cur.distance > 2))) {
+                    if (++brokenIdle >= 2) break;
+                } else {
+                    brokenIdle = 0;
+                }
+            }
         }
         const have = BEADS.map(held);
         const skills = COMBAT.map((k, i) => `${k}=${s.sdk.getSkill(k)?.baseLevel ?? '?'}(+${Math.round((s.sdk.getSkill(k)?.experience ?? 0) - xp0[i]!)}xp)`).join(',');

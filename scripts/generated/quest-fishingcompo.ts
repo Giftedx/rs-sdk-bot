@@ -18,7 +18,7 @@ const PIPE = { id: 41, x: 2638, z: 3446 };                 // garlicpipe (2636-2
 const SPOT = { x: 2637, z: 3444 };                         // 0_41_53_sinisterfishspot
 const ITEM = { pass: 27, trophy: 26, worm: 25, garlic: 1550, carp: 338 };
 
-const q = await openQuest({ cap: 2000 });
+const q = await openQuest({ cap: 2000, burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -37,7 +37,7 @@ try {
     const inWood = () => (q.pos()?.worldX ?? 0) >= RAILING.x;
     await q.step('railing in', () => q.opLoc(q.locAt(RAILING.x, RAILING.z) ?? RAILING, 1), inWood, 8, 4);
     await q.walk('to vine', [{ x: 2667, z: 3485, tol: 2 }, { x: 2650, z: 3488, tol: 2 }, { x: VINE.x + 1, z: VINE.z, tol: 1 }]);
-    await q.step('dig worm', () => q.opLoc(q.findLoc(l => [58, 2989, 2990].includes(l.id) && l.distance <= 6) ?? VINE, 1), () => q.has(ITEM.worm), 8, 4);
+    await q.step('dig worm', () => q.opLoc(q.findLoc(l => [58, 2989, 2990].includes(l.id) && l.distance <= 6 && l.reachable !== false) ?? q.findLoc(l => [58, 2989, 2990].includes(l.id) && l.distance <= 6) ?? VINE, 1), () => q.has(ITEM.worm), 8, 4);
     q.milestone('worm');
     await q.walk('back to railing', [{ x: 2650, z: 3488, tol: 2 }, { x: 2667, z: 3485, tol: 2 }, { x: RAILING.x, z: RAILING.z, tol: 0 }]);
     await q.step('railing out', () => q.opLoc(q.locAt(RAILING.x, RAILING.z) ?? RAILING, 1), () => !inWood(), 8, 4);
