@@ -488,7 +488,7 @@ jobs:
           SLICE: ${{ matrix.slice }}
           SLICE_COUNT: ${{ matrix.count }}
           ROUTE_CHAIN_HYDRATE_FROM: ${{ steps.hydrate.outputs.hydrate_dir }}
-          ROUTE_CHAIN_GUESS_JOBS: '2'
+          ROUTE_CHAIN_GUESS_JOBS: '4'
           BENCH_SKIP_PLANNERS: '1'
       - name: Pack the stored results
         if: ${{ !cancelled() }}
@@ -591,7 +591,7 @@ jobs:
           ROUTE_ARGS: ${{ inputs.route_args }}
           SEED: ${{ matrix.seed }}
           ROUTE_CHAIN_HYDRATE_FROM: ${{ steps.hydrate.outputs.hydrate_dir }}
-          ROUTE_CHAIN_GUESS_JOBS: '2'
+          ROUTE_CHAIN_GUESS_JOBS: '4'
           BENCH_SKIP_PLANNERS: '1'
       # Only save when at least one new segment variant was written; a 100% cache-hit run skips upload.
       - name: Check whether segment cache changed
@@ -728,25 +728,15 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          submodules: recursive
+          submodules: false
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
-      - name: Restore Bun install cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.bun/install/cache
-          key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/rs-sdk/bun.lock', 'vendor/rs-sdk/server/engine/bun.lock', 'vendor/rs-sdk/server/webclient/bun.lock') }}
-          restore-keys: |
-            bun-cache-${{ runner.os }}-
-      - name: Apply checked-in SDK setup patch
-        run: git -C vendor/rs-sdk apply ../../patches/rs-sdk-working.patch
-      - name: Install dependencies from the lockfiles
-        run: |
-          bun install --frozen-lockfile
-          (cd vendor/rs-sdk && bun install --frozen-lockfile --production)
-          (cd vendor/rs-sdk/server/webclient && bun install --frozen-lockfile)
+      # Sparse SDK checkout skips client-only binary media folders, applies the SDK patch, and runs all 3
+      # frozen-lockfile installs concurrently in one step without Bun cache tar extraction.
+      - name: Checkout vendor/rs-sdk (sparse), apply patch, and install dependencies
+        run: bun tools/checkout-sdk.ts --sparse --apply-patch --install
       - name: Restore incremental tsc buildinfo
         id: tsc-cache
         if: matrix.role == 'typecheck'

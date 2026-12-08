@@ -8,6 +8,7 @@
 import { spawnSync } from 'node:child_process';
 
 type Segment = { seed: number; i: number; id: string; ok: boolean; cached: boolean; ticks: number | null; ledger: { move: number; idle: number; dialog: number; anim: number } | null; result: string | null };
+export type SpeculateSegment = { seed: number; i: number; id: string; ok: boolean; guessed: boolean; ticks?: number | null; wallMs: number };
 type Result = { seed: number; ok: boolean; ticks: number | null; partialTicks: number; segments: number; of: number; cached: number; failed: string | null };
 
 function gh(args: string[]): string {
@@ -200,6 +201,74 @@ export function pickDispatchedRun(
   return mine.length ? String(mine[0]!.id) : undefined;
 }
 
+export function parseSpeculateLog(log: string): SpeculateSegment[] {
+  const rows: SpeculateSegment[] = [];
+  for (const line of log.split('\n')) {
+    const m = /ROUTE_CHAIN_SPECULATE (\{.*\})\s*$/.exec(line);
+    if (!m) continue;
+    try {
+      const v = JSON.parse(m[1]!) as Partial<SpeculateSegment>;
+      if (typeof v.seed === 'number' && typeof v.i === 'number' && typeof v.id === 'string' && typeof v.ok === 'boolean') {
+        rows.push({
+          seed: v.seed,
+          i: v.i,
+          id: v.id,
+          ok: v.ok,
+          guessed: Boolean(v.guessed),
+          ticks: typeof v.ticks === 'number' ? v.ticks : null,
+          wallMs: typeof v.wallMs === 'number' ? v.wallMs : 0,
+        });
+      }
+    } catch { /* a cut line */ }
+  }
+  return rows;
+}
+
+export async function readSpeculateLogAsync(
+  repo: string,
+  run: string,
+  job: number,
+  runGh: (args: string[]) => Promise<string> = ghAsync,
+): Promise<SpeculateSegment[]> {
+  return parseSpeculateLog(await runGh(['run', 'view', run, '--repo', repo, '--job', String(job), '--log']));
+}
+
+export function formatParallelSegments(segments: readonly SpeculateSegment[], seeds?: readonly number[]): string {
+  const seedList = (seeds?.length ? [...new Set(seeds)] : [...new Set(segments.map(s => s.seed))]).sort((a, b) => a - b);
+  const segKeys = new Map<number, string>();
+  for (const s of segments) segKeys.set(s.i, `${String(s.i).padStart(2, '0')}-${s.id}`);
+  const ordered = [...segKeys.entries()].sort((a, b) => a[0] - b[0]);
+  const bySeedIdx = new Map<string, SpeculateSegment>();
+  for (const s of segments) bySeedIdx.set(`${s.seed}:${s.i}`, s);
+  const head = ['segment', ...seedList.map(seed => `seed ${seed}`)];
+  const body = ordered.map(([i, label]) => [
+    label,
+    ...seedList.map(seed => {
+      const s = bySeedIdx.get(`${seed}:${i}`);
+      if (!s) return '-';
+      const wall = `${(s.wallMs / 1000).toFixed(1)}s`;
+      return s.ok ? `${s.ticks != null ? `${s.ticks}t` : 'ok'} (${wall})` : `FAIL (${wall})`;
+    }),
+  ]);
+  body.push([
+    'passed',
+    ...seedList.map(seed => {
+      const list = segments.filter(s => s.seed === seed);
+      return `${list.filter(s => s.ok).length}/${list.length}`;
+    }),
+  ]);
+  body.push([
+    'wall',
+    ...seedList.map(seed => {
+      const ms = segments.filter(s => s.seed === seed).reduce((sum, s) => sum + s.wallMs, 0);
+      return `${(ms / 1000).toFixed(1)}s`;
+    }),
+  ]);
+  const w = head.map((h, i) => Math.max(h.length, ...body.map(b => b[i]!.length)));
+  const line = (c: string[]) => c.map((x, i) => (i === 0 ? x.padEnd(w[i]!) : x.padStart(w[i]!))).join('  ');
+  return [line(head), line(w.map(n => '-'.repeat(n))), ...body.map(line)].join('\n');
+}
+
 export function formatSeeds(rows: { seed: number; segments: Segment[]; result?: Result; conclusion: string }[]): string {
   const ids = [...new Set(rows.flatMap(r => r.segments.map(s => `${String(s.i).padStart(2, '0')}-${s.id}`)))].sort();
   const head = ['segment', ...rows.map(r => `seed ${r.seed}`)];
@@ -263,11 +332,28 @@ if (import.meta.main) {
         const g = routeGuessJobSeed(job.name, route);
         return g ? [{ ...job, ...g }] : [];
       });
-    if (parallelCheckpoints && guessJobs.length) {
+    if (guessJobs.length) {
       console.log(formatGuessSlices(guessJobs));
-      const ok = guessJobs.every(j => j.conclusion === 'success');
-      console.log(`HOSTED_ROUTE_PARALLEL ${JSON.stringify({ run, route, slices: guessJobs.length, ok })}`);
+      const logs = await Promise.all(guessJobs.map(async j => {
+        try { return await readSpeculateLogAsync(repo, run, j.id); }
+        catch (e) {
+          console.error(`hosted-route: could not read ${j.name}: ${String(e)}`);
+          return [] as SpeculateSegment[];
+        }
+      }));
+      const segments = logs.flat();
+      const seedsFound = [...new Set(guessJobs.map(j => j.seed))].sort((a, b) => a - b);
+      if (segments.length) console.log(formatParallelSegments(segments, seedsFound));
+      const failed = segments.filter(s => !s.ok).length;
+      const passed = segments.filter(s => s.ok).length;
+      const ok = guessJobs.every(j => j.conclusion === 'success') && failed === 0;
+      console.log(`HOSTED_ROUTE_PARALLEL ${JSON.stringify({ run, route, seeds: seedsFound, slices: guessJobs.length, segments: segments.length, passed, failed, ok })}`);
       process.exit(ok ? 0 : 1);
+    }
+    const planJob = allJobs.find(j => j.name === 'route-chain-plan');
+    if (parallelCheckpoints && planJob?.conclusion === 'success') {
+      console.log(`HOSTED_ROUTE_PARALLEL ${JSON.stringify({ run, route, seeds: [], slices: 0, segments: 0, passed: 0, failed: 0, ok: true })}`);
+      process.exit(0);
     }
     throw new Error(`run ${run} has no jobs for route ${route}`);
   }

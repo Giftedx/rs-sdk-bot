@@ -292,7 +292,7 @@ test('downloadMasterHydrationArtifact and analyzeRouteCache hydrate partial/stal
   }
 });
 
-test('planSlicesForMode fans out speculated misses >= 4 min even on upstream code misses, skips < 4 min unless forced, and fans out parallel-checkpoints', async () => {
+test('planSlicesForMode uses guessableCount/guessableWallMs in chained mode, skipping upstream code misses unless forced or parallel-checkpoints', async () => {
   expect(chooseGuessSlices({
     missedCount: 6,
     seedCount: 1,
@@ -332,7 +332,7 @@ test('planSlicesForMode fans out speculated misses >= 4 min even on upstream cod
       });
     }
 
-    // Upstream code miss still fans out across all speculated segments when missedWallMs >= 4 min (otherwise sequential runs take 50+ min).
+    // Upstream code miss at seg0 has guessableCount === 1 (post-miss segments start from stale saves), so chained mode skips guess runners (0).
     const codeMissPlan = await analyzeRouteCache({
       routeName: 'ironman-plan-stages',
       seed: 7,
@@ -345,16 +345,24 @@ test('planSlicesForMode fans out speculated misses >= 4 min even on upstream cod
     expect(codeMissPlan.speculated).toBe(3);
     expect(codeMissPlan.hasUpstreamCodeMiss).toBe(true);
     expect(codeMissPlan.guessableCount).toBe(1);
+    expect(codeMissPlan.guessableWallMs).toBe(180_000);
     expect(codeMissPlan.missedWallMs).toBe(540_000);
     expect(planSlicesForMode({
       plan: codeMissPlan,
       seedCount: 1,
       args: parseRouteArgs(toArg),
       parallelCheckpoints: false,
-    })).toBe(3);
-    // Small misses (< 4 min) still skip guess runners unless --force-speculate is passed.
+    })).toBe(0);
+    // If >= 2 pre-miss guessable segments remain (>= 4 min wall), chained mode fans out across those guessable segments only.
     expect(planSlicesForMode({
-      plan: { ...codeMissPlan, missedWallMs: MIN_GUESS_WALL_MS - 1 },
+      plan: { ...codeMissPlan, guessableCount: 2, guessableWallMs: 360_000 },
+      seedCount: 1,
+      args: parseRouteArgs(toArg),
+      parallelCheckpoints: false,
+    })).toBe(2);
+    // Small guessable misses (< 4 min) skip guess runners even when total missedWallMs >= 4 min.
+    expect(planSlicesForMode({
+      plan: { ...codeMissPlan, guessableCount: 2, guessableWallMs: MIN_GUESS_WALL_MS - 1 },
       seedCount: 1,
       args: parseRouteArgs(toArg),
       parallelCheckpoints: false,

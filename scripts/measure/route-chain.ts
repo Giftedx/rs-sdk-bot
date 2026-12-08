@@ -678,7 +678,7 @@ async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: numb
             }
           }
         }
-        console.log(`ROUTE_CHAIN_SPECULATE ${JSON.stringify({ seed, i: step.i, id: seg.id, ok, guessed: !!steps[step.i - 1]?.stale, wallMs: Date.now() - s0 })}`);
+        console.log(`ROUTE_CHAIN_SPECULATE ${JSON.stringify({ seed, i: step.i, id: seg.id, ok, guessed: !!steps[step.i - 1]?.stale, ticks: run.r?.savedTicks ?? null, wallMs: Date.now() - s0 })}`);
       }
     }));
   } finally {
