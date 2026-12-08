@@ -12,6 +12,7 @@ import { protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
 import { defaultEatAt, startQuestSustain } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { knownBanks } from '../../../core/src/trip';
 import { goTo, sessionWalker, walkPath, type PathDeps, type PathPoint, type PathTile } from '../../../core/src/walk';
 import { COW_BEAR_BOXES, guardCowWalker } from '../logistics/walk-helpers';
 import {
@@ -372,13 +373,26 @@ function parseUntilTargets(raw: string | undefined): { names: string[]; ids: num
 
 function createUntilTracker(s: CombatSession, targets: { ids: number[] } | undefined) {
     const depositedIds = new Set<number>();
+    const observedBankIds = new Set<number>();
     const inPack = (id: number) => s.sdk.getInventory().some(i => i.id === id);
-    const inBank = (id: number) => (s.bankObservation?.()?.items ?? []).some((i: { id: number; count: number }) => i.id === id && i.count > 0);
+    const syncBank = () => {
+        const items = s.bankObservation?.()?.items;
+        if (!items) return;
+        observedBankIds.clear();
+        for (const item of items) {
+            if (item.count > 0) observedBankIds.add(item.id);
+        }
+    };
+    const inBank = (id: number) => {
+        syncBank();
+        return observedBankIds.has(id);
+    };
     return {
         anyInPack: () => !!targets?.ids.some(inPack),
         allSatisfied: () => !!targets?.ids.every(id => depositedIds.has(id) || inPack(id) || inBank(id)),
         allHeldInBank: () => !!targets?.ids.every(id => depositedIds.has(id) || inBank(id)),
         packIds: () => (targets ? targets.ids.filter(inPack) : []),
+        syncBank,
         markDeposited: (ids: readonly number[]) => {
             for (const id of ids) depositedIds.add(id);
         },
@@ -386,6 +400,51 @@ function createUntilTracker(s: CombatSession, targets: { ids: number[] } | undef
             for (const id of ids) if (!inPack(id)) depositedIds.add(id);
         },
     };
+}
+
+function nearestUntilBankSpot(pos: { worldX: number; worldZ: number } | null | undefined, fallback: { x: number; z: number }): { x: number; z: number } {
+    if (!pos) return fallback;
+    let best = fallback;
+    let bestDist = Math.max(Math.abs(pos.worldX - fallback.x), Math.abs(pos.worldZ - fallback.z));
+    for (const b of knownBanks()) {
+        if (b.level !== 0) continue;
+        const d = Math.max(Math.abs(pos.worldX - b.x), Math.abs(pos.worldZ - b.z));
+        if (d < bestDist) {
+            bestDist = d;
+            best = { x: b.x, z: b.z };
+        }
+    }
+    return best;
+}
+
+// Observe banked stock before walking to a fight spot so UNTIL_ITEM finishes in 0 kills when already banked.
+async function checkUntilBankedBeforeFight(
+    s: CombatSession,
+    bankSpot: { x: number; z: number },
+    walk: (x: number, z: number, tol: number) => Promise<boolean>,
+    until: ReturnType<typeof createUntilTracker>,
+    onCapped: () => void,
+): Promise<boolean> {
+    if (!(await walk(bankSpot.x, bankSpot.z, 4))) {
+        onCapped();
+        return false;
+    }
+    const isOpen = () => !!s.sdk.getState()?.bank?.isOpen || !!s.sdk.getState()?.interface?.isOpen;
+    if (isOpen()) {
+        await s.sdk.sendCloseModal();
+        if (!(await waitUntil(s, () => !isOpen(), { timeoutTicks: 8 }))) return false;
+    }
+    const gen = s.bankObservation?.()?.generation ?? -1;
+    if (
+        !(await s.bot.openBank()).success
+        || !(await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? -1) > gen, { timeoutTicks: 12 }))
+    ) {
+        return false;
+    }
+    until.syncBank();
+    await s.bot.closeInterface();
+    if (s.sdk.getState()?.bank?.isOpen) await waitTicks(s, 1);
+    return until.allHeldInBank();
 }
 
 // The Edgeville dungeon giants of a finite giant job. giant.rs2's body talisman is no rare-table drop, so it drops here too.
@@ -2940,6 +2999,7 @@ export async function runGenericCombatSession(
         });
         const cooldownState = { lastPotTick: -10, lastBuryTick: -10 };
         const allowBury = env.BURY_BONES === '1' || !conf.drops.test('Big bones');
+        const until = createUntilTracker(s, untilTargets);
         // False when the tick cap stopped the walk to the bank (combatBankWalk): the loot stays in the pack.
         const bank = async (): Promise<boolean> => {
             await prayerFlicker.tick(false);
@@ -2968,12 +3028,13 @@ export async function runGenericCombatSession(
             const fed = foodWant === 0 || recoveringPotions || (await withdrawCombatFood(s, admissionGuard ? admissionGuard.foodWant(foodWant) : foodWant)) > 0;
             bankTrips++;
             justBanked = true;
+            until.syncBank();
             await s.bot.closeInterface();
             if (s.sdk.getState()?.bank?.isOpen) await waitTicks(s, 1);
             if (extras.equipShield) {
                 await equipBatchFastOrBot(s, [TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID], { timeoutTicks: 6, stop: travelStop });
             }
-            if (!fed) throw Error(combatPackFull(s.sdk.getInventory()) ?? combatNoFood(TARGET_KEY, foodWant));
+            if (!fed && !(untilTargets && until.allHeldInBank())) throw Error(combatPackFull(s.sdk.getInventory()) ?? combatNoFood(TARGET_KEY, foodWant));
             if (!recoveringPotions && !opts.walk && (targetConf.prayer || (s.sdk.getState()?.prayers?.prayerLevel ?? 0) >= 10)) {
                 await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY });
             }
@@ -2996,13 +3057,32 @@ export async function runGenericCombatSession(
             });
             needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon;
         }
-        if (needsBankPrep() || needInitLoadoutBank || (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) < foodWant && !stopCheck() && !lifeDied())) {
+        const needInitialBank = needsBankPrep() || needInitLoadoutBank || (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) < foodWant);
+        const nearestBank = nearestUntilBankSpot(pos(), conf.bankSpot);
+        const startPos = pos();
+        const muchCloserBank = !!startPos
+            && Math.max(Math.abs(startPos.worldX - nearestBank.x), Math.abs(startPos.worldZ - nearestBank.z)) + 25
+                < Math.max(Math.abs(startPos.worldX - conf.bankSpot.x), Math.abs(startPos.worldZ - conf.bankSpot.z));
+        if (untilTargets && !until.allSatisfied() && bankTrips === 0 && (!needInitialBank || muchCloserBank) && !stopCheck() && !lifeDied()) {
+            await checkUntilBankedBeforeFight(
+                s,
+                nearestBank,
+                walk,
+                until,
+                () => {
+                    capped = true;
+                },
+            );
+        }
+        let alreadyUntilHeld = !!untilTargets && until.allHeldInBank();
+        if (!alreadyUntilHeld && needInitialBank && !stopCheck() && !lifeDied()) {
             await bank();
+            alreadyUntilHeld = !!untilTargets && until.allHeldInBank();
         }
         // A target that the account cannot survive at any food: refuse before the first walk.
-        const unsafe0 = admissionGuard?.entry();
+        const unsafe0 = alreadyUntilHeld ? undefined : admissionGuard?.entry();
         if (unsafe0) throw Error(`${unsafe0} ticks=0`);
-        const far0 = pos() && Math.max(Math.abs(pos()!.worldX - conf.spot.x), Math.abs(pos()!.worldZ - conf.spot.z)) > 15;
+        const far0 = !alreadyUntilHeld && pos() && Math.max(Math.abs(pos()!.worldX - conf.spot.x), Math.abs(pos()!.worldZ - conf.spot.z)) > 15;
         const noPrayer0 = far0 ? combatPrayerShort(TARGET_KEY, prayer(), targetConf.prayer, 'enter') : undefined;
         if (noPrayer0) throw Error(noPrayer0);
         if (cleanupScope) {
@@ -3016,7 +3096,6 @@ export async function runGenericCombatSession(
                 stopEnd,
             );
         }
-        const until = createUntilTracker(s, untilTargets);
         const bankUntil = async () => {
             const heldIds = until.packIds();
             if (await bank()) until.markDeposited(heldIds);
@@ -3025,7 +3104,7 @@ export async function runGenericCombatSession(
         const failedLootUntil = new Map<string, number>();
         const approachUntil = new Map<number, number>();
         try {
-            while (!over() && !lifeDied() && (!cleanupScope || !stopCheck())) {
+            while (!alreadyUntilHeld && !over() && !lifeDied() && (!cleanupScope || !stopCheck())) {
             if (until.allSatisfied()) break;
             if (potions) await potions.poll();
             const invSpace = 28 - s.sdk.getInventory().length;
@@ -3152,7 +3231,7 @@ export async function runGenericCombatSession(
             swingTracker.dispose();
         }
         const preRecoveryIds = until.packIds();
-        if (combatRecovery && (!targetConf.gatherOnly || potions || alch || s.sdk.getInventory().some(i => conf.drops.test(i.name)))) await combatRecovery();
+        if (!alreadyUntilHeld && combatRecovery && (!targetConf.gatherOnly || potions || alch || s.sdk.getInventory().some(i => conf.drops.test(i.name)))) await combatRecovery();
         until.markDepositedIfMissingFromPack(preRecoveryIds);
         const end = runEnd();
         if (end) {
@@ -3167,7 +3246,7 @@ export async function runGenericCombatSession(
         const total = kills + itemsLooted;
         const perK = ((total * 1000) / Math.max(1, used())).toFixed(2);
         const targetMet = untilItem ? !!untilHeld : maximum === undefined || ((targetConf.gatherOnly ? itemsLooted === maximum : kills === maximum) && !stopCheck());
-        const ok = total > 0 && targetMet;
+        const ok = (total > 0 || !!untilHeld) && targetMet;
         return {
             ok,
             kills,
@@ -3471,6 +3550,7 @@ export async function runMeleeGatherCli(
         });
         const cooldownState = { lastPotTick: -10, lastBuryTick: -10 };
         const allowBury = env.BURY_BONES === '1' || !conf.drops.test('Big bones');
+        const until = createUntilTracker(s, untilTargets);
 
         // False when the tick cap stopped the walk to the bank (combatBankWalk): the loot stays in the pack.
         const bank = async (): Promise<boolean> => {
@@ -3502,9 +3582,10 @@ export async function runMeleeGatherCli(
 
             bankTrips++;
             justBanked = true;
+            until.syncBank();
             await s.bot.closeInterface();
             if (s.sdk.getState()?.bank?.isOpen) await waitTicks(s, 1);
-            if (!fed) throw Error(combatPackFull(s.sdk.getInventory()) ?? combatNoFood(TARGET_KEY, foodWant));
+            if (!fed && !(untilTargets && until.allHeldInBank())) throw Error(combatPackFull(s.sdk.getInventory()) ?? combatNoFood(TARGET_KEY, foodWant));
             if (!recoveringPotions && (targetConf.prayer || (s.sdk.getState()?.prayers?.prayerLevel ?? 0) >= 10)) {
                 await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY });
             }
@@ -3529,12 +3610,32 @@ export async function runMeleeGatherCli(
             needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon;
         }
         console.log(`START combat gatherer ${botName} target=${TARGET_KEY} at=${pos()?.worldX},${pos()?.worldZ}`);
-        if (needsBankPrep() || needInitLoadoutBank) await bank();
-        else if (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) < foodWant && !cowStop.stop() && !lifeDied()) await bank();
+        const needInitialBank = needsBankPrep() || needInitLoadoutBank || (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) < foodWant);
+        const nearestBank = nearestUntilBankSpot(pos(), conf.bankSpot);
+        const startPos = pos();
+        const muchCloserBank = !!startPos
+            && Math.max(Math.abs(startPos.worldX - nearestBank.x), Math.abs(startPos.worldZ - nearestBank.z)) + 25
+                < Math.max(Math.abs(startPos.worldX - conf.bankSpot.x), Math.abs(startPos.worldZ - conf.bankSpot.z));
+        if (untilTargets && !until.allSatisfied() && bankTrips === 0 && (!needInitialBank || muchCloserBank) && !cowStop.stop() && !lifeDied()) {
+            await checkUntilBankedBeforeFight(
+                s,
+                nearestBank,
+                walk,
+                until,
+                () => {
+                    capped = true;
+                },
+            );
+        }
+        let alreadyUntilHeld = !!untilTargets && until.allHeldInBank();
+        if (!alreadyUntilHeld && needInitialBank && !cowStop.stop() && !lifeDied()) {
+            await bank();
+            alreadyUntilHeld = !!untilTargets && until.allHeldInBank();
+        }
         // A target that the account cannot survive at any food: refuse before the first walk.
-        const unsafe0 = admissionGuard?.entry();
+        const unsafe0 = alreadyUntilHeld ? undefined : admissionGuard?.entry();
         if (unsafe0) throw Error(`${unsafe0} ticks=0`);
-        const far0 = pos() && Math.max(Math.abs(pos()!.worldX - conf.spot.x), Math.abs(pos()!.worldZ - conf.spot.z)) > 15;
+        const far0 = !alreadyUntilHeld && pos() && Math.max(Math.abs(pos()!.worldX - conf.spot.x), Math.abs(pos()!.worldZ - conf.spot.z)) > 15;
         const noPrayer0 = far0 ? combatPrayerShort(TARGET_KEY, prayer(), targetConf.prayer, 'enter') : undefined;
         if (noPrayer0) throw Error(noPrayer0);
         if (cleanupScope) {
@@ -3549,7 +3650,6 @@ export async function runMeleeGatherCli(
             );
         }
 
-        const until = createUntilTracker(s, untilTargets);
         const bankUntil = async () => {
             const heldIds = until.packIds();
             if (await bank()) until.markDeposited(heldIds);
@@ -3559,7 +3659,7 @@ export async function runMeleeGatherCli(
         const failedLootUntil = new Map<string, number>();
         const approachUntil = new Map<number, number>();
         try {
-            while (!over() && !lifeDied() && (!cleanupScope || !cowStop.stop())) {
+            while (!alreadyUntilHeld && !over() && !lifeDied() && (!cleanupScope || !cowStop.stop())) {
             if (until.allSatisfied()) break;
             if (potions) await potions.poll();
             const invSpace = 28 - s.sdk.getInventory().length;
@@ -3687,7 +3787,7 @@ export async function runMeleeGatherCli(
             swingTracker.dispose();
         }
         const preRecoveryIds = until.packIds();
-        if (combatRecovery && (!targetConf.gatherOnly || potions || alch || s.sdk.getInventory().some(i => conf.drops.test(i.name)))) await combatRecovery();
+        if (!alreadyUntilHeld && combatRecovery && (!targetConf.gatherOnly || potions || alch || s.sdk.getInventory().some(i => conf.drops.test(i.name)))) await combatRecovery();
         until.markDepositedIfMissingFromPack(preRecoveryIds);
         if (potions) {
             console.log('COMBAT_POTIONS_RESULT ' + JSON.stringify({ doses: potions.doses, delta: potions.delta, receipts: potions.receipts, blocked: potions.blocked, resumes: potions.resumes }));
@@ -3726,7 +3826,7 @@ export async function runMeleeGatherCli(
         const targetMet = untilItem
             ? !!untilHeld
             : maximum === undefined || ((targetConf.gatherOnly ? itemsLooted === maximum : kills === maximum) && !cowStop.stop());
-        const ok = total > 0 && targetMet;
+        const ok = (total > 0 || !!untilHeld) && targetMet;
         await finishCombat(
             ownedSession,
             ok,
