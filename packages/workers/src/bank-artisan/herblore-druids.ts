@@ -1894,7 +1894,7 @@ async function gatherEdgevilleUnlock34(
 ): Promise<{ identified: number; brewed: number; eggs: number }> {
     const start = s.tick();
     const startLaws = currentStock(s)[563] ?? 0;
-    const minLaws = Math.max(12, startLaws + 4);
+    const minLaws = Math.max(18, startLaws + 8);
     const totalLaws = () => (CACHED_BANK_BY_SESSION.get(s.sdk)?.[563] ?? 0) + held(s, 563);
     let xpReachedAt: number | null = null;
     const doneGoal = () => {
