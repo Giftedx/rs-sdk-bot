@@ -1,9 +1,15 @@
 import { describe, expect, test } from 'bun:test';
+import { campNpcBlocksLos } from '../src/combat/ranged';
+import { validateCombatKit } from '../src/combat/trip-kit';
 import {
+    AMULET_OF_ACCURACY_ID,
     ANTIDRAGON_SHIELD_ID,
+    BLUE_DRAGON_MULTI_SAFE,
     DUSTY_KEY_ID,
     MAGIC_SHORTBOW_ID,
     SHARK_ID,
+    STUDDED_BODY_ID,
+    STUDDED_CHAPS_ID,
     buildBlueDragonTripKit,
     combineStock,
     computeTripArrowWithdraw,
@@ -71,5 +77,38 @@ describe('ranged-dragons helpers', () => {
         });
         expect(() => parseRangedDragonsOptions(['40'], {})).toThrow();
         expect(() => parseRangedDragonsOptions(['99'], { TRIP_CAP: '15000' })).toThrow();
+    });
+
+    test('buildBlueDragonTripKit includes studded ranged armor and amulet_of_accuracy that pass tier20/amulet kit validation', () => {
+        const kit = buildBlueDragonTripKit({
+            arrow: { id: 884, name: 'iron_arrow' },
+            arrows: 1000,
+            sharks: 1,
+            home: 'falador',
+            teleportRunes: false,
+            extraWorn: [
+                { id: AMULET_OF_ACCURACY_ID, count: 1, slot: 2, native: 'amulet_of_accuracy' },
+                { id: STUDDED_BODY_ID, count: 1, slot: 4, native: 'studded_body' },
+                { id: STUDDED_CHAPS_ID, count: 1, slot: 7, native: 'studded_chaps' },
+            ],
+        });
+        expect(kit.find(k => k.id === AMULET_OF_ACCURACY_ID)).toEqual({ id: 1478, count: 1, slot: 2, native: 'amulet_of_accuracy' });
+        expect(kit.find(k => k.id === STUDDED_BODY_ID)).toEqual({ id: 1133, count: 1, slot: 4, native: 'studded_body' });
+        expect(kit.find(k => k.id === STUDDED_CHAPS_ID)).toEqual({ id: 1097, count: 1, slot: 7, native: 'studded_chaps' });
+        const requirements = validateCombatKit(kit);
+        expect(requirements).toContainEqual({ skill: 'Ranged', level: 20 });
+        expect(BLUE_DRAGON_MULTI_SAFE).toEqual({ x: 2903, z: 9808 });
+    });
+
+    test('campNpcBlocksLos flags intervening baby/adult dragons while ignoring the target itself and dead NPCs', () => {
+        const safe = { x: 2903, z: 9808 };
+        const target = { index: 10, id: 55, hp: 105, x: 2899, z: 9799, tileX: 2897, tileZ: 9797 };
+        const babyBlocking = { index: 20, id: 52, hp: 50, x: 2901, z: 9803, tileX: 2901, tileZ: 9803 };
+        const babyDead = { ...babyBlocking, hp: 0 };
+        const babyAside = { index: 21, id: 52, hp: 50, x: 2908, z: 9805, tileX: 2908, tileZ: 9805 };
+        const sizeOf = (id: number) => (id === 55 ? 4 : id === 52 ? 2 : 1);
+        expect(campNpcBlocksLos(safe, target, 4, [target, babyAside], sizeOf)).toBe(false);
+        expect(campNpcBlocksLos(safe, target, 4, [target, babyBlocking], sizeOf)).toBe(true);
+        expect(campNpcBlocksLos(safe, target, 4, [target, babyDead], sizeOf)).toBe(false);
     });
 });
