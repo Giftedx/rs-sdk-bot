@@ -12,6 +12,9 @@ import { HAMMER, SMITHING_INTERFACE, smithBatchClickOption } from '../../package
 import { BRONZE_BAR, COPPER_ORE, FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, KNIFE, NORMAL_LOG, PICKAXES, TIN_ORE, mine, smelt, walk } from './smith-unlock';
 import { DORIC_ANVIL, DORIC_ANVIL_STAND } from './steel-nails';
 
+const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
+const VARROCK_ANVIL_STAND = { x: 3187, z: 3426, level: 0 } as const;
+
 export const BRONZE_WIRE = 1794;
 const WIRE = smithRecipe(BRONZE_WIRE);
 const SMITH_ITEM_TICKS = 3;
@@ -58,8 +61,10 @@ export async function ensureBronzeWire(s: Session, want = 1) {
     const start = s.tick();
     if (held(s, BRONZE_WIRE) >= want) return { wire: held(s, BRONZE_WIRE), made: 0, alreadyOwned: true, ticks: 0 };
 
-    await walk(s, FALADOR_WEST_BANK, 'Falador bank');
-    if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
+    const startBank = VARROCK_WEST_BANK;
+    const startBankName = 'Varrock bank';
+    await walk(s, startBank, startBankName);
+    if (!(await ensureBankOpen(s as any, { targetBank: startBank, boundsRadius: 4 })).ok) throw Error(`${startBankName} did not open`);
     const totalWire = held(s, BRONZE_WIRE) + banked(s, BRONZE_WIRE);
     if (totalWire >= want) {
         await s.bot.closeBank();
@@ -94,7 +99,9 @@ export async function ensureBronzeWire(s: Session, want = 1) {
     }
     await s.bot.closeBank();
 
+    let usedFaladorFurnace = false;
     if (needBars > 0) {
+        usedFaladorFurnace = true;
         const needCopper = Math.max(0, needBars - held(s, COPPER_ORE));
         const needTin = Math.max(0, needBars - held(s, TIN_ORE));
         const gathers = [
@@ -108,12 +115,16 @@ export async function ensureBronzeWire(s: Session, want = 1) {
 
     const toSmith = Math.max(0, want - held(s, BRONZE_WIRE));
     if (held(s, BRONZE_BAR) < toSmith) throw Error(`only ${held(s, BRONZE_BAR)} bronze bars for ${toSmith} wire`);
-    await walk(s, DORIC_ANVIL_STAND, "Doric's anvil");
+    const anvilStand = usedFaladorFurnace ? DORIC_ANVIL_STAND : VARROCK_ANVIL_STAND;
+    const anvilName = usedFaladorFurnace ? "Doric's anvil" : 'Varrock anvil';
+    await walk(s, anvilStand, anvilName);
     const made = await smithWire(s, toSmith);
     if (held(s, BRONZE_WIRE) < want) throw Error(`made ${held(s, BRONZE_WIRE)} of ${want} bronze wire`);
 
-    await walk(s, FALADOR_WEST_BANK, 'Falador bank deposit');
-    if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
+    const endBank = usedFaladorFurnace ? FALADOR_WEST_BANK : startBank;
+    const endBankName = usedFaladorFurnace ? 'Falador bank' : startBankName;
+    await walk(s, endBank, `${endBankName} deposit`);
+    if (!(await ensureBankOpen(s as any, { targetBank: endBank, boundsRadius: 4 })).ok) throw Error(`${endBankName} did not open`);
     await depositPack(s);
     await s.bot.closeBank();
     return { wire: want, made, alreadyOwned: false, ticks: s.tick() - start };

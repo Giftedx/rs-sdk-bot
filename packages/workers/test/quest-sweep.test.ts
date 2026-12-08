@@ -2591,6 +2591,9 @@ test('an account that cannot cast The Grand Tree\'s Varrock Teleport takes the K
  expect(teleportWalkFare('grandtree',44,0)).toBe(BOAT_FARES);
  expect(teleportWalkFare('grandtree',24,5)).toBe(BOAT_FARES);
  expect(teleportWalkFare('grandtree',44,1)).toBe(0);
+ expect(teleportWalkFare('grail',66,3)).toBe(BOAT_FARES*2);
+ expect(teleportWalkFare('grail',44,10)).toBe(BOAT_FARES*2);
+ expect(teleportWalkFare('grail',66,8)).toBe(0);
  expect(teleportWalkFare('tree',44,0)).toBe(0);
 });
 // Bigchopper.log:8873-8878: bound for the Magic Store owner (2595,3087,1), the far walk stopped at 2590,3094 outside the
