@@ -176,9 +176,11 @@ try {
             await q.guard('weeding');
             if (q.dialogOpen()) { await closeDlg(); continue; }
             if (weeded !== lastCount) { lastCount = weeded; target = -1; idle = 0; }
-            const herb = q.findLoc((l: any) => HERBS.includes(l.id) && l.distance <= 12 && l.reachable !== false);
+            const herb = (q.st()?.nearbyLocs ?? [])
+                .filter((l: any) => HERBS.includes(l.id) && l.distance <= 12 && l.reachable !== false)
+                .sort((a: any, b: any) => a.distance - b.distance)[0];
             if (!herb) { await q.walk('herbs', [{ x: 2527, z: 3851, tol: 2 }]); continue; }
-            if (target === -1 || ++idle > 12) {
+            if (target === -1 || ++idle > 14) {
                 idle = 0;
                 target = herb.id;
                 sent++;

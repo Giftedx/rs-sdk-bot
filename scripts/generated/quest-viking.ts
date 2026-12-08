@@ -318,8 +318,18 @@ try {
         await q.strengthStyle('draugen');
         const dr = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.id === DRAUGEN);
         const draugenT0 = q.T();
+        const DRAUGEN_BOXES = [
+            { minX: 2668, maxX: 2708, minZ: 3552, maxZ: 3592 }, // SE/north of Seers forest (0_42_55_0_52 ± 20)
+            { minX: 2700, maxX: 2740, minZ: 3596, maxZ: 3636 }, // SE Rellekka forest (0_42_56_32_32 ± 20)
+            { minX: 2636, maxX: 2676, minZ: 3596, maxZ: 3636 }, // SW Rellekka forest (0_41_56_32_32 ± 20)
+            { minX: 2700, maxX: 2740, minZ: 3660, maxZ: 3700 }, // NE/E Rellekka forest (0_42_57_32_32 ± 20)
+        ];
         let seen = false, stuck = 0, locateSteps = 0, spawns = 0, minX = 2610, maxX = 2760, minZ = 3530, maxZ = 3730, lastGoal = '', prevAt = '';
-        const resetBounds = () => { minX = 2610; maxX = 2760; minZ = 3530; maxZ = 3730; lastGoal = ''; };
+        let candBoxes = DRAUGEN_BOXES.map(b => ({ ...b }));
+        const resetBounds = () => {
+            minX = 2610; maxX = 2760; minZ = 3530; maxZ = 3730; lastGoal = '';
+            candBoxes = DRAUGEN_BOXES.map(b => ({ ...b }));
+        };
         while (!q.has(ITEM.talisman) && locateSteps < VIKING_LOCATE_STEPS && spawns < VIKING_DRAUGEN_SPAWNS && q.T() - draugenT0 < VIKING_DRAUGEN_PHASE_TICKS) {
             await q.guard('draugen');
             const d = dr();
@@ -365,7 +375,22 @@ try {
             if (v[1] > 0) { minZ = Math.max(minZ, cz + 1); if (minZ > maxZ) maxZ = cz + 12; }
             else if (v[1] < 0) { maxZ = Math.min(maxZ, cz - 1); if (maxZ < minZ) minZ = cz - 12; }
             else { minZ = Math.max(minZ, cz - 2); maxZ = Math.min(maxZ, cz + 2); if (minZ > maxZ) { minZ = cz - 2; maxZ = cz + 2; } }
-            const bx = Math.round((minX + maxX) / 2), bz = Math.round((minZ + maxZ) / 2);
+            for (const b of candBoxes) {
+                if (v[0] > 0) b.minX = Math.max(b.minX, cx + 1);
+                else if (v[0] < 0) b.maxX = Math.min(b.maxX, cx - 1);
+                else { b.minX = Math.max(b.minX, cx - 2); b.maxX = Math.min(b.maxX, cx + 2); }
+                if (v[1] > 0) b.minZ = Math.max(b.minZ, cz + 1);
+                else if (v[1] < 0) b.maxZ = Math.min(b.maxZ, cz - 1);
+                else { b.minZ = Math.max(b.minZ, cz - 2); b.maxZ = Math.min(b.maxZ, cz + 2); }
+            }
+            candBoxes = candBoxes.filter(b => b.minX <= b.maxX && b.minZ <= b.maxZ);
+            const activeBox = candBoxes.sort((a, b) => {
+                const acx = (a.minX + a.maxX) / 2, acz = (a.minZ + a.maxZ) / 2;
+                const bcx = (b.minX + b.maxX) / 2, bcz = (b.minZ + b.maxZ) / 2;
+                return (Math.abs(acx - cx) + Math.abs(acz - cz)) - (Math.abs(bcx - cx) + Math.abs(bcz - cz));
+            })[0];
+            const bx = activeBox ? Math.round((activeBox.minX + activeBox.maxX) / 2) : Math.round((minX + maxX) / 2);
+            const bz = activeBox ? Math.round((activeBox.minZ + activeBox.maxZ) / 2) : Math.round((minZ + maxZ) / 2);
             const dx = bx - cx, dz = bz - cz, span = Math.max(Math.abs(dx), Math.abs(dz));
             const scale = span > 18 ? 18 / span : 1;
             let tx = Math.round(cx + dx * scale), tz = Math.round(cz + dz * scale);
@@ -373,19 +398,15 @@ try {
             const atNow = `${cx},${cz}`;
             stuck = atNow === prevAt ? stuck + 1 : 0;
             prevAt = atNow;
-            if (stuck >= 4 && !dr()) {
+            if (stuck >= 3 && !dr()) {
                 await q.walk('draugen open ground', [{ x: 2688, z: 3630, tol: 4 }]);
                 stuck = 0; prevAt = ''; resetBounds(); continue;
             }
-            if (stuck === 1) {
-                tx = cx + (v[0] !== 0 ? v[0] * 12 : 8);
-                tz = cz;
-            } else if (stuck === 2) {
-                tx = cx;
-                tz = cz + (v[1] !== 0 ? v[1] * 12 : 8);
-            } else if (stuck >= 3) {
-                tx = cx + (v[0] !== 0 ? v[0] * 10 : 8);
-                tz = cz + (v[1] !== 0 ? v[1] * 10 : -8);
+            if (stuck >= 1 || (cx < 2680 && cz >= 3592 && cz <= 3608 && tz < 3594)) {
+                console.log(`DRAUGEN_WALK ${q.T()} ${atNow} -> ${bx},${bz} ${m}`);
+                await q.walk('draugen step', [{ x: bx, z: bz, tol: 1 }]);
+                stuck = 0; prevAt = '';
+                continue;
             }
             console.log(`DRAUGEN ${q.T()} ${atNow} box=[${minX}..${maxX},${minZ}..${maxZ}]->${tx},${tz} ${m}`);
             const goal = `${tx},${tz}`;

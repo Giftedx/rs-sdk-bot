@@ -332,7 +332,7 @@ try {
                     kitePickedAt = q.T();
                 }
                 const spell = motherSpell(n.id);
-                if (spell && q.T() - lastCast >= 5 && distToMother >= 7) {
+                if (spell && q.T() - lastCast >= 5 && distToMother >= 2) {
                     lastCast = q.T(); casts++;
                     await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell), reason: 'SDK' });
                 } else if (distToMother <= 11 && q.T() - lastCast >= 1 && (q.T() === kitePickedAt || q.T() - lastCast === 1 || q.T() - lastKite >= 3)) {
