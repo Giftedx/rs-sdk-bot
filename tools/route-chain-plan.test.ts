@@ -21,12 +21,12 @@ test('chooseGuessSlices skips guess runners on 0/1 misses or --no-speculate/--no
   expect(chooseGuessSlices({ missedCount: 20, seedCount: 1, noSpeculate: true, noCache: false })).toBe(0);
   expect(chooseGuessSlices({ missedCount: 20, seedCount: 1, noSpeculate: false, noCache: true })).toBe(0);
 
-  // Single seed fans out up to 16 parallel runners for 20-28 missed segments; exact missed count for small misses.
+  // Single seed fans out up to 20 parallel runners for 20-28 missed segments; exact missed count for small misses.
   expect(chooseGuessSlices({ missedCount: 2, seedCount: 1, noSpeculate: false, noCache: false })).toBe(2);
   expect(chooseGuessSlices({ missedCount: 12, seedCount: 1, noSpeculate: false, noCache: false })).toBe(12);
-  expect(chooseGuessSlices({ missedCount: 28, seedCount: 1, noSpeculate: false, noCache: false })).toBe(16);
+  expect(chooseGuessSlices({ missedCount: 28, seedCount: 1, noSpeculate: false, noCache: false })).toBe(20);
 
-  // Three seeds stay inside one 18-runner concurrent wave (6 x 3 = 18).
+  // Three seeds stay inside one 20-runner concurrent wave (6 x 3 = 18 runners, leaving headroom for PR checks).
   expect(chooseGuessSlices({ missedCount: 20, seedCount: 3, noSpeculate: false, noCache: false })).toBe(6);
   expect(chooseGuessSlices({ missedCount: 3, seedCount: 3, noSpeculate: false, noCache: false })).toBe(3);
   expect(buildGuessMatrix([7, 8, 9], 6)).toHaveLength(18);
@@ -527,7 +527,7 @@ test('analyzeRouteCache seedGuesses writes exact caseHash matching route-chain-g
     writeFileSync(join(hydrateDir, `01-${seg1.id}.sav`), '');
     writeFileSync(join(hydrateDir, 'report.json'), JSON.stringify({
       rows: [
-        { i: 0, id: seg0.id, key: segmentKey(route, 0), ok: true, startFingerprint: 'new-account', wallMs: 5_000, caseHash: 'stale0' },
+        { i: 0, id: seg0.id, key: segmentKey(route, 0), ok: true, startFingerprint: 'new-account', wallMs: 1, ticks: 10_000, caseHash: 'stale0' },
         { i: 1, id: seg1.id, key: segmentKey(route, 1), ok: true, startFingerprint: 'new-account', wallMs: 6_000, caseHash: 'stale1' },
       ],
     }));
@@ -546,6 +546,8 @@ test('analyzeRouteCache seedGuesses writes exact caseHash matching route-chain-g
       });
       expect(plan.seededGuesses).toBe(2);
       expect(plan.speculated).toBe(2);
+      // Cached row (wallMs=1, ticks=10000) receives tick-scaled weight (80_000) + row 1's 6_000 = 86_000.
+      expect(plan.missedWallMs).toBe(86_000);
 
       // Simulate route-chain-guess environment (ROUTE=..., ROUTE_MODE=chained, BENCH_SKIP_PLANNERS=1, etc.)
       const guessEnv: Record<string, string | undefined> = {

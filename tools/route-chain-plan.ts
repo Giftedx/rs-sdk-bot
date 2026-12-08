@@ -10,14 +10,14 @@ import { join, resolve } from 'node:path';
 import { parsePracticeSave, saveClock, saveFingerprint } from '../packages/core/src/player-save';
 import { depsMatch, findVariant, newestVariant, storeVariant, type Deps } from '../scripts/measure/dep-cache';
 import { ROUTES, segmentKey, type Route } from '../scripts/measure/route-cases';
-import { cacheKey, hydrateCacheFromManifestDir, speculationPlan } from '../scripts/measure/route-chain';
+import { cacheKey, hydrateCacheFromManifestDir, segmentWeightMs, speculationPlan } from '../scripts/measure/route-chain';
 import { parseArtifactName } from './route-runs';
 
 const root = resolve(import.meta.dir, '..');
 const DEFAULT_CACHE_DIR = join(root, '.practice', 'route-chain', 'cache', 'loaded');
-const DEFAULT_MAX_TOTAL_RUNNERS = 18;
+const DEFAULT_MAX_TOTAL_RUNNERS = 20;
 export const MAX_PARALLEL_CHECKPOINT_RUNNERS = 20;
-const MAX_SLICES_PER_SEED = 16;
+const MAX_SLICES_PER_SEED = 20;
 const MIN_MULTI_SEED_CAP = 4;
 export const DEFAULT_MISS_WALL_MS = 60_000;
 export const MIN_GUESS_WALL_MS = 240_000;
@@ -244,8 +244,8 @@ function readDepsJson(variantDir: string): Deps | null {
 function readWallMsFromVariant(variantDir: string | undefined, fallback = DEFAULT_MISS_WALL_MS): number {
   if (!variantDir) return fallback;
   try {
-    const row = JSON.parse(readFileSync(join(variantDir, 'row.json'), 'utf8')) as { wallMs?: number };
-    return typeof row.wallMs === 'number' && Number.isFinite(row.wallMs) ? Math.max(0, row.wallMs) : fallback;
+    const row = JSON.parse(readFileSync(join(variantDir, 'row.json'), 'utf8')) as { wallMs?: number; ticks?: number };
+    return segmentWeightMs(row, fallback);
   } catch {
     return fallback;
   }
@@ -306,7 +306,7 @@ function indexPreviousSaves(cacheDir: string, repoRoot: string, hydrateDir?: str
         if (!existsSync(rowPath) || !existsSync(endSave)) continue;
         try {
           const row = JSON.parse(readFileSync(rowPath, 'utf8')) as {
-            ok?: boolean; key?: string; startFingerprint?: string; wallMs?: number;
+            ok?: boolean; key?: string; startFingerprint?: string; wallMs?: number; ticks?: number;
           };
           if (!row?.ok || typeof row.key !== 'string') continue;
           const mtimeMs = statSync(rowPath).mtimeMs;
@@ -314,7 +314,7 @@ function indexPreviousSaves(cacheDir: string, repoRoot: string, hydrateDir?: str
           const vMatch = vDeps ? depsMatch(repoRoot, vDeps) : true;
           record(row.key, typeof row.startFingerprint === 'string' ? row.startFingerprint : undefined, {
             endSave,
-            wallMs: typeof row.wallMs === 'number' && Number.isFinite(row.wallMs) ? row.wallMs : 60_000,
+            wallMs: segmentWeightMs(row, DEFAULT_MISS_WALL_MS),
             mtimeMs,
             row: row as Record<string, unknown>,
             depsMatch: vMatch,
@@ -329,7 +329,7 @@ function indexPreviousSaves(cacheDir: string, repoRoot: string, hydrateDir?: str
     if (existsSync(reportPath)) {
       try {
         const report = JSON.parse(readFileSync(reportPath, 'utf8')) as {
-          rows?: { i: number; id: string; key: string; ok?: boolean; startFingerprint?: string; wallMs?: number; deps?: Deps }[];
+          rows?: { i: number; id: string; key: string; ok?: boolean; startFingerprint?: string; wallMs?: number; ticks?: number; deps?: Deps }[];
         };
         const mtimeMs = statSync(reportPath).mtimeMs;
         for (const row of report.rows ?? []) {
@@ -339,7 +339,7 @@ function indexPreviousSaves(cacheDir: string, repoRoot: string, hydrateDir?: str
           const rMatch = row.deps ? depsMatch(repoRoot, row.deps) : true;
           record(row.key, typeof row.startFingerprint === 'string' ? row.startFingerprint : undefined, {
             endSave,
-            wallMs: typeof row.wallMs === 'number' && Number.isFinite(row.wallMs) ? row.wallMs : 60_000,
+            wallMs: segmentWeightMs(row, DEFAULT_MISS_WALL_MS),
             mtimeMs,
             row: row as Record<string, unknown>,
             depsMatch: rMatch,

@@ -117,7 +117,6 @@ import {
     scorpionAntipoisonNeeds,
     scorpionBarcrawlNeeds,
     scorpionEntryRefusal,
-    scorpionLawRuneNeeds,
     sellersByTravel,
     shopCoinTake,
     shopPlan,
@@ -1030,10 +1029,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const unlit = await lightAtBank(s, lights, need.has(TINDERBOX));
                 if (unlit) return fail(unlit);
             }
-            if (quest === 'scorpion') {
-                base = scorpionAntipoisonNeeds(base, pack(), rows());
-                base = scorpionLawRuneNeeds(base, pack(), rows(), baseLevel('Magic'));
-            }
+            if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
             if (quest === 'biohazard' && countItems(pack(), 563) + countItems(rows(), 563) < 2) {
                 base.delete(563);

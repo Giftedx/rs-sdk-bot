@@ -1886,16 +1886,6 @@ test('Scorpion stages an owned antipoison or one shop bottle and confirms each p
  expect(empty.failure()).toContain('missing usable antipoison');await empty.stop();
 });
 
-test('Scorpion omits or caps optional law runes below 66 Magic while keeping them at >= 66 Magic',async()=>{
- const {scorpionLawRuneNeeds}=await import('../src/quest/sweep');
- const base=scorpionBarcrawlNeeds(needs(presetFor('scorpion'),false,'scorpion'),0);
- expect(base.get(563)).toBe(3);
- expect(scorpionLawRuneNeeds(base,[],[],50).has(563)).toBe(false);
- expect(scorpionLawRuneNeeds(base,[],[{id:563,count:2}],50).get(563)).toBe(2);
- expect(scorpionLawRuneNeeds(base,[],[{id:563,count:5}],50).get(563)).toBe(3);
- expect(scorpionLawRuneNeeds(base,[],[],66).get(563)).toBe(3);
-});
-
 test('Scorpion entry protection observes one dose in its original slot without a poisoning message',async()=>{
  const {watchScorpionPoison}=await import('../../../scripts/generated/quest-scorpion');
  let callback=()=>{},held=175,tick=0;
