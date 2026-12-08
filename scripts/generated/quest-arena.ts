@@ -293,7 +293,8 @@ try {
         // Off on the same tick as Hengrad's talk (guard's page is closed above so player.protect is clear).
         if (!q.prayerGuardOn() && pfmOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
         if (inCells()) {
-            await q.talk('hengrad', /^hengrad$/i, [], () => inArena(), HENGRAD, 80, true);
+            await q.talk('hengrad', /^hengrad$/i, [], () => inArena() || q.sawText(/good luck friend/i), HENGRAD, 80, true);
+            if (!inArena()) await q.waitUntil(() => inArena(), 45);
             await q.waitUntil(() => q.dialogOpen() || !!target(/^khazard scorpion$/i), 15);
             if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 15, true, ['R']);
         }

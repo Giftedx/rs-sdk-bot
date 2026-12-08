@@ -422,6 +422,12 @@ export function withExitRunes(base: ReadonlyMap<number, number>, food: ReadonlyM
         if (left > 0) f.set(i.id, left);
         else f.delete(i.id);
     }
+    if (quest === 'regicide' && magic >= 50) {
+        if ((f.get(385) ?? 0) > 8) f.set(385, 8);
+        for (const [id, count] of [[1409, 1], [560, 15], [554, 75]] as const) {
+            if (!b.has(id) && !f.has(id)) f.set(id, count);
+        }
+    }
     return { base: b, food: f };
 }
 // The food plan with the fight's meals: the preset's meal raised to fightMeals, or lobsters for a preset with none
@@ -1015,10 +1021,13 @@ export function scorpionCureJourney(from: Tile, b: Pick<Buy, 'id' | 'count' | 'n
 // The walk takes the Karamja boat to Port Sarim, so the sweep withdraws a fare. A strict account has no law runes
 // (other bot farms empty the rune shops); with 0 coins the walk found no route (hosted run 47445321395, seeds 7, 8, 9:
 // WALK_KARAMJA_FARE ... coins=0, then WALK_NO_ROUTE from 2938,3106).
-export const QUEST_TELEPORT_WALKS: Record<string, { magic: number; law: number }> = { grandtree: { magic: 25, law: 1 } };
+export const QUEST_TELEPORT_WALKS: Record<string, { magic: number; law: number; walks?: number }> = {
+    grandtree: { magic: 25, law: 1 },
+    grail: { magic: 45, law: 8, walks: 2 },
+};
 export const teleportWalkFare = (quest: string, magic: number, laws: number): number => {
     const t = QUEST_TELEPORT_WALKS[quest];
-    return t && (magic < t.magic || laws < t.law) ? BOAT_FARES : 0;
+    return t && (magic < t.magic || laws < t.law) ? BOAT_FARES * (t.walks ?? 1) : 0;
 };
 
 export const fares = (from: Tile, targets: readonly Tile[], acct?: Pick<Account, 'skills'>, scorpionBuys: readonly Buy[] = []) =>

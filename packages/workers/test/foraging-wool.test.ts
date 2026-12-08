@@ -564,3 +564,79 @@ test('runWool with dukeTalisman talks to Duke on L1, descends North stairs (3204
     }
 });
 
+test('runWool with returnToFred=false descends South stairs and skips the return walk to Fred', async () => {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    const walks: Array<{ x: number; z: number }> = [];
+    const state: any = {
+        player: { worldX: 3197, worldZ: 3274, level: 0, lifeId: 0, respawnCount: 0, runEnergy: 100 },
+        inventory: [{ id: 1735, name: 'Shears', count: 1, slot: 0 }],
+        nearbyNpcs: [{ id: 43, index: 5, name: 'Sheep', x: 3200, z: 3266, distance: 1, reachable: true }],
+        nearbyLocs: [
+            { id: 1738, x: 3204, z: 3207, level: 0, distance: 2, reachable: true, name: 'Staircase', optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }] },
+            { id: 2644, x: 3209, z: 3212, level: 1, distance: 1, reachable: true, name: 'Spinning wheel', optionsWithIndex: [{ text: 'Spin', opIndex: 2 }] },
+            { id: 1739, x: 3204, z: 3207, level: 1, distance: 3, reachable: true, name: 'Staircase', optionsWithIndex: [{ text: 'Climb-down', opIndex: 3 }] },
+        ],
+        gameMessages: [],
+    };
+    let pumping = false;
+    const pump = () => {
+        if (pumping || listeners.size === 0) return;
+        pumping = true;
+        queueMicrotask(() => {
+            pumping = false;
+            if (listeners.size === 0) return;
+            tick++;
+            for (const cb of [...listeners]) cb();
+            if (listeners.size > 0) pump();
+        });
+    };
+    const s: any = {
+        name: 'aiob1',
+        client: { chatModalId: -1, var: { 173: 1 } },
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); pump(); return () => listeners.delete(cb); },
+        ended: new Promise(() => {}),
+        direct: async () => ({ success: true }),
+        sdk: {
+            getState: () => state,
+            getInventory: () => state.inventory,
+            getSkill: () => undefined,
+            getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+            findNearbyLoc: (re: RegExp) => state.nearbyLocs.find((l: any) => re.test(l.name) && l.level === state.player.level) ?? null,
+            sendUseItemOnNpc: async () => { state.inventory.push({ id: 1737, name: 'Wool', count: 1, slot: 1 }); return { success: true }; },
+            sendUseItemOnLoc: async (slot: number) => { state.inventory = state.inventory.map((i: any) => (i.slot === slot ? { id: 1759, name: 'Ball of wool', count: 1, slot } : i)); return { success: true }; },
+            sendInteractLoc: async (x: number, _z: number, id: number) => {
+                if (id === 1738 && x === 3204) Object.assign(state.player, { worldX: 3205, worldZ: 3209, level: 1 });
+                else if (id === 1739 && x === 3204) Object.assign(state.player, { worldX: 3205, worldZ: 3209, level: 0 });
+                return { success: true };
+            },
+        },
+        bot: { interactLoc: async () => ({ success: true }) },
+    };
+    const walker = spyOn(walking, 'sessionWalker').mockResolvedValue({} as any);
+    const walk = spyOn(walking, 'walkPath').mockImplementation(async (_w, pts: any) => {
+        const to = pts.at(-1);
+        walks.push({ x: to.x, z: to.z });
+        Object.assign(state.player, { worldX: to.x, worldZ: to.z });
+        return { ok: true, ticks: 1, detail: 'arrived' } as any;
+    });
+    const go = spyOn(walking, 'goTo').mockImplementation(async (_s, _w, to: any) => {
+        walks.push({ x: to.x, z: to.z });
+        Object.assign(state.player, { worldX: to.x, worldZ: to.z, level: to.level });
+        return { ok: true, ticks: 1, detail: 'arrived' } as any;
+    });
+    try {
+        const res = await runWool(s, { cap: 200, questBalls: 1, returnToFred: false });
+        expect(res.ok).toBe(true);
+        expect(state.player.level).toBe(0);
+        expect(walks.some((p) => p.x === 3190 && p.z === 3272)).toBe(false);
+        expect(walks.some((p) => p.x === 3197 && p.z === 3275)).toBe(false);
+    } finally {
+        listeners.clear();
+        walker.mockRestore();
+        walk.mockRestore();
+        go.mockRestore();
+    }
+});
+

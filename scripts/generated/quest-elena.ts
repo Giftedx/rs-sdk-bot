@@ -33,6 +33,21 @@ const MANHOLE = { x: 2529, z: 3303 };                      // plaguemanholeclose
 const MUD_PILE = { id: 2533, x: 2561, z: 9738 };           // back to the garden 0_40_52_6_3
 const ITEM = { berries: 2126, water: 1929, spade: 952, rope: 954, dust: 1975, milk: 1927, snape: 231, choc: 1977, cure: 1504,
     mask: 1506, picture: 1510, book: 1509, note: 1508, warrant: 1503, key: 1507 };
+const EDMOND1_PLAN = ['R', 'R', 'R', 'R', 2461, 'R', 'R', 'R', 'R', 2472, 'R', 'R', 'R', 'R', 'R'] as const;
+const ALRENA_PLAN = ['R', 'R', 'R', 'R'] as const;
+const EDMOND2_PLAN = ['R', 'R', 'R'] as const;
+const EDMOND_PULL_PLAN = ['R', 'R', 'R', 'R'] as const;
+const JETHICK_PLAN = ['R', 2461, 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
+const REHNISON_DOOR_PLAN = ['R', 'R', 'R'] as const;
+const TED_PLAN = ['R', 'R', 'R'] as const;
+const MILLI_PLAN = ['R', 'R', 'R', 'R'] as const;
+const PLAGUE_DOOR1_PLAN = ['R', 'R', 2472, 'R', 'R', 'R', 'R', 'R'] as const;
+const CLERK_PLAN = ['R', 2471, 'R', 'R', 2473, 'R', 'R'] as const;
+const BRAVEK1_PLAN = ['R', 2471, 'R', 'R', 2473, 'R', 'R'] as const;
+const BRAVEK2_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 2473, 'R', 'R', 'R', 'R'] as const;
+const PLAGUE_DOOR2_PLAN = ['R', 'R', 'R'] as const;
+const ELENA_PLAN = ['R', 'R', 'R', 'R'] as const;
+const EDMOND3_PLAN = ['R', 'R'] as const;
 
 const q = await openQuest({ cap: 3000, burst: true });
 try {
@@ -45,44 +60,42 @@ try {
     // Edmond wanders between the garden and the house (door loc_1530 at 2570,3333): with the door shut the talk is
     // rejected (opRejectedCount), so the door is opened before each Edmond talk.
     await q.openDoor('house door 0', 2570, 3333);
-    await q.talk('edmond 1', edmond, [/what's happened to her/i, /can i help find her/i], () => q.sawText(/mcgrubor's wood to the north/i), EDMOND, 60);
+    await q.talk('edmond 1', edmond, [/what's happened to her/i, /can i help find her/i], () => q.sawText(/mcgrubor's wood to the north/i), EDMOND, 60, true, EDMOND1_PLAN);
     q.milestone(1);
     // The picture on the table (obj 1510) in the house east of the garden, behind the door loc_1530 at 2570,3333
     // and the inner door loc_1530 at 2574,3333 (maps/m40_52.jm2): with a door shut the pickup gets "I can't reach that!".
     await q.openDoor('house door', 2570, 3333);
     await q.walk('to inner door', [{ x: 2573, z: 3333, tol: 0 }]);
     await q.openDoor('inner door', 2574, 3333);
-    for (let i = 0; i < 12 && !q.has(ITEM.picture); i++) {
+    await q.step('picture', () => {
         const g = (q.st()?.groundItems ?? []).find((x: any) => x.id === ITEM.picture);
-        if (g && i % 3 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
-        await q.waitTicks(1);
-    }
-    if (!q.has(ITEM.picture)) await q.fail('no picture');
+        return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1);
+    }, () => q.has(ITEM.picture), 10, 4);
     // 2. Alrena makes the gas mask from the dwellberries: 2 (alrena.rs2:9-29).
-    await q.talk('alrena', /^alrena$/i, [], () => q.has(ITEM.mask), ALRENA, 60);
+    await q.talk('alrena', /^alrena$/i, [], () => q.has(ITEM.mask), ALRENA, 60, true, ALRENA_PLAN);
     q.milestone(2);
     // 3. Edmond: 3 (edmond.rs2:18-22).
     await q.openDoor('inner door out', 2574, 3333);
     await q.openDoor('house door out', 2570, 3333);
-    await q.talk('edmond 2', edmond, [], () => q.sawText(/pour on some buckets of water/i), EDMOND, 40);
+    await q.talk('edmond 2', edmond, [], () => q.sawText(/pour on some buckets of water/i), EDMOND, 40, true, EDMOND2_PLAN);
     // 4. Four buckets on the mud patch (4-7), the spade: into the sewer (8) (mud_patch.rs2:1-46).
     for (let i = 0; i < 16 && q.has(ITEM.water); i++) {
         await q.guard('buckets');
-        if (q.dialogOpen()) { await q.converse([], () => !q.dialogOpen(), 4); continue; }
+        if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
         const n = q.cnt(ITEM.water);
         await q.useOnLoc(ITEM.water, q.findLoc(l => (l.id === 2531 || l.id === 2532) && l.distance <= 10) ?? MUD);
-        await q.waitUntil(() => q.cnt(ITEM.water) < n, 8);
+        await q.waitUntil(() => q.cnt(ITEM.water) < n, 4);
     }
-    await q.converse([], () => !q.dialogOpen(), 6);
+    if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
     q.milestone(7);
     await q.step('dig', () => q.useOnLoc(ITEM.spade, q.findLoc(l => (l.id === 2531 || l.id === 2532) && l.distance <= 10) ?? MUD), inSewer, 10, 4);
-    await q.converse([], () => !q.dialogOpen(), 10);
+    if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
     q.milestone(8);
     // 5. The rope on the grill (9), Edmond pulls (10) (sewerpipe.rs2:24-34, edmond.rs2:26-32).
     await q.walk('to pipe', [{ x: PIPE.x, z: PIPE.z + 2, tol: 1 }]);
     await q.step('rope', () => q.useOnLoc(ITEM.rope, q.locAt(PIPE.x, PIPE.z) ?? PIPE), () => !q.has(ITEM.rope), 10, 4);
-    await q.converse([], () => !q.dialogOpen(), 6);
-    await q.talk('edmond pull', edmond, [], () => q.sawText(/that's done the job/i), SEWER_EDMOND, 40);
+    if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+    await q.talk('edmond pull', edmond, [], () => q.sawText(/always wear the gasmask/i) && !q.dialogOpen(), SEWER_EDMOND, 40, true, EDMOND_PULL_PLAN);
     q.milestone(10);
     // 6. The gas mask worn, through the pipe to West Ardougne (sewerpipe.rs2:1-12,36-48).
     const e = await q.s.bot.equipItem(/^gas mask$/i);
@@ -90,7 +103,7 @@ try {
     await q.step('pipe', () => q.opLoc(q.locAt(PIPE.x, PIPE.z) ?? PIPE, 1), () => !inSewer(), 15, 4);
     q.milestone('west');
     // 7. Jethick: the picture gives the book (20) (jethick.rs2:1-25).
-    await q.talk('jethick', /^jethick$/i, [/looking for a woman from east ardougne/i], () => q.has(ITEM.book), JETHICK, 60);
+    await q.talk('jethick', /^jethick$/i, [/looking for a woman from east ardougne/i], () => q.has(ITEM.book), JETHICK, 60, true, JETHICK_PLAN);
     q.milestone(20);
     // 8. The Rehnison door with Ted inside takes the book (21, doors.rs2:97-117); Ted (22); Milli upstairs (23)
     // (rehnisons.rs2).
@@ -102,14 +115,13 @@ try {
         if (i > 0) q.stats.retries++;
         await q.opLoc(q.findLoc(l => l.x === REHNISON_DOOR.x && l.z === REHNISON_DOOR.z && /door/i.test(l.name)) ?? { id: 2537, ...REHNISON_DOOR }, 1);
         await q.waitUntil(() => q.dialogOpen() || !q.has(ITEM.book), 6);
-        await q.converse([], () => !q.dialogOpen(), 30);
-        if (q.has(ITEM.book)) await q.waitTicks(3);
+        await q.converse([], () => !q.has(ITEM.book) || !q.dialogOpen(), 30, true, REHNISON_DOOR_PLAN);
+        if (q.has(ITEM.book)) await q.waitTicks(2);
     }
     if (q.has(ITEM.book)) await q.fail('rehnison door');
-    await q.converse([], () => !q.dialogOpen(), 6);
-    await q.talk('ted', /^(ted|martha) rehnison$/i, [], () => q.sawText(/milli is upstairs/i) && !q.dialogOpen(), TED, 60);
+    await q.talk('ted', /^(ted|martha) rehnison$/i, [], () => q.sawText(/milli is upstairs/i), TED, 60, true, TED_PLAN);
     await q.climb('stairs up', () => q.locAt(STAIRS.x, STAIRS.z), /walk-up|climb|up/i, () => q.lvl() === 1);
-    await q.talk('milli', /^milli rehnison$/i, [], () => q.sawText(/mossy windowless building/i) && !q.dialogOpen(), MILLI, 60);
+    await q.talk('milli', /^milli rehnison$/i, [], () => q.sawText(/which building|mossy windowless/i), MILLI, 60, true, MILLI_PLAN);
     q.milestone(23);
     await q.climb('stairs down', () => q.findLoc(l => /stair/i.test(l.name) && l.distance <= 5), /walk-down|climb|down/i, () => q.lvl() === 0);
     // The door shuts behind the bot; from the book stage on it opens for anyone (doors.rs2:97-100).
@@ -119,35 +131,37 @@ try {
     // 9. The plague house door with a mourner near: "I fear not a mere plague." (24, doors.rs2:11-19,51-67).
     await q.walk('to plague house', [{ x: PLAGUE_DOOR.x, z: PLAGUE_DOOR.z + 1, tol: 1 }]);
     await q.step('plague door 1', () => q.opLoc(q.locAt(PLAGUE_DOOR.x, PLAGUE_DOOR.z) ?? PLAGUE_DOOR, 1), () => q.dialogOpen(), 10, 4);
-    await q.converse([/i fear not a mere plague/i], () => !q.dialogOpen() && q.sawText(/clearance|bravek|warrant/i), 40);
-    await q.converse([], () => !q.dialogOpen(), 10);
+    await q.converse([/i fear not a mere plague/i], () => q.sawText(/get your hopes up/i), 40, true, PLAGUE_DOOR1_PLAN);
     q.milestone(24);
+    // Mix the hangover cure beforehand (make_hangover_cure has no quest-varp check) so Bravek 1 -> 2 runs straight.
+    if (q.has(ITEM.dust) && q.has(ITEM.milk) && !q.has(ITEM.choc) && !q.has(ITEM.cure)) {
+        await q.step('choc milk', () => q.useOnItem(ITEM.dust, ITEM.milk), () => q.has(ITEM.choc), 6, 3);
+    }
+    if (q.has(ITEM.snape) && q.has(ITEM.choc) && !q.has(ITEM.cure)) {
+        await q.step('cure', () => q.useOnItem(ITEM.snape, ITEM.choc), () => q.has(ITEM.cure), 6, 3);
+    }
     // 10. The clerk: "I need permission to enter a plague house.", "This is urgent though!" (25, clerk.rs2:1-60);
     // Bravek: "This is really important though!", "Do you know what is in the cure?" (26, bravek.rs2).
     // Bravek must be within 7 tiles of the player when the clerk's "really needs to" page is continued (clerk.rs2:48-55).
-    // He wanders x 2531-2541 behind the wall, so the bot stands at the east end of the office (2529,3317), answers
-    // "This is urgent though!", and holds that page until he is within 6 tiles (rs-stun-toolkit `q-plague-city.ts`, MIT,
-    // research/stun-toolkit-LICENSE.txt).
     const bravekNear = () => { const b = q.npc(/^bravek$/i); return !!b && q.cheb(b.x, b.z) <= 6; };
     const callPage = () => { const d: any = q.s.sdk.getDialog(); return !!d?.isOpen && /really needs to/i.test([d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].join(' ')); };
     for (let tryN = 0; tryN < 4 && !q.sawText(/if they keep it short/i); tryN++) {
         await q.walk('clerk stand', [{ x: 2529, z: 3317, tol: 0 }]);
-        await q.talk('clerk', /^clerk$/i, [/need permission to enter a plague house/i, /this is urgent though/i], callPage, CLERK, 60, true);
+        await q.talk('clerk', /^clerk$/i, [/need permission to enter a plague house/i, /this is urgent though/i], callPage, CLERK, 60, true, CLERK_PLAN);
         await q.waitUntil(bravekNear, 150);
-        await q.converse([/i'll try asking them then/i], () => !q.dialogOpen(), 20);
+        await q.converse([], () => q.sawText(/if they keep it short/i), 20, true, ['R']);
     }
     if (!q.sawText(/if they keep it short/i)) await q.fail('clerk');
     q.milestone(25);
     await q.openDoor('bravek door', BRAVEK_DOOR.x, BRAVEK_DOOR.z);
-    await q.talk('bravek 1', /^bravek$/i, [/this is really important though/i, /do you know what is in the cure/i], () => q.has(ITEM.note), BRAVEK, 60);
+    await q.talk('bravek 1', /^bravek$/i, [/this is really important though/i, /do you know what is in the cure/i], () => q.has(ITEM.note), BRAVEK, 60, true, BRAVEK1_PLAN);
     q.milestone(26);
-    // 11. The hangover cure: chocolate dust into the milk, snape grass into the chocolaty milk; Bravek drinks it (27)
-    // and "They won't listen to me!" gives the warrant (bravek.rs2).
-    await q.step('choc milk', () => q.useOnItem(ITEM.dust, ITEM.milk), () => q.has(ITEM.choc), 6, 3);
-    await q.converse([], () => !q.dialogOpen(), 4);
-    await q.step('cure', () => q.useOnItem(ITEM.snape, ITEM.choc), () => q.has(ITEM.cure), 6, 3);
-    await q.converse([], () => !q.dialogOpen(), 4);
-    await q.talk('bravek 2', /^bravek$/i, [/they won't listen to me/i], () => q.has(ITEM.warrant), BRAVEK, 80);
+    // 11. Give the pre-mixed hangover cure to Bravek (27) for the warrant (bravek.rs2).
+    if (!q.has(ITEM.cure)) {
+        if (!q.has(ITEM.choc)) await q.step('choc milk', () => q.useOnItem(ITEM.dust, ITEM.milk), () => q.has(ITEM.choc), 6, 3);
+        await q.step('cure', () => q.useOnItem(ITEM.snape, ITEM.choc), () => q.has(ITEM.cure), 6, 3);
+    }
+    await q.talk('bravek 2', /^bravek$/i, [/they won't listen to me/i], () => q.has(ITEM.warrant), BRAVEK, 80, true, BRAVEK2_PLAN);
     q.milestone(27);
     // 12. The warrant opens the plague house door; the barrel gives the key; the stairs down; the key opens Elena's
     // door; Elena (28) (plaguehouse.rs2, elena.rs2).
@@ -159,24 +173,20 @@ try {
         await q.guard('plague door 2');
         await q.opLoc(q.locAt(PLAGUE_DOOR.x, PLAGUE_DOOR.z) ?? PLAGUE_DOOR, 1);
         await q.waitUntil(() => q.dialogOpen() || inHouse(), 8);
-        await q.converse([], inHouse, 30);
+        await q.converse([], inHouse, 30, true, PLAGUE_DOOR2_PLAN);
     }
     if (!inHouse()) await q.fail('plague door 2');
-    await q.converse([], () => !q.dialogOpen(), 6);
     await q.step('barrel', () => q.opLoc(q.locAt(BARREL.x, BARREL.z) ?? BARREL, 1), () => q.has(ITEM.key), 10, 4);
-    await q.converse([], () => !q.dialogOpen(), 6);
     await q.step('cellar', () => q.opLoc(q.locAt(DOWN.x, DOWN.z) ?? DOWN, 1), inSewer, 10, 4);
     await q.step('elena gate', () => q.opLoc(q.locAt(GATE.x, GATE.z) ?? GATE, 1), () => (q.pos()?.worldX ?? 0) > GATE.x, 10, 4);
-    await q.converse([], () => !q.dialogOpen(), 6);
     // Elena's last page comes after the progress set (elena.rs2:8-9). Any text matched sooner: the seen pages keep
     // Bravek's, so the step returned without a talk and Edmond never queued the completion (route run 47667446078).
-    await q.talk('elena', /^elena$/i, [], () => q.sawText(/go and see my father/i), ELENA, 60);
+    await q.talk('elena', /^elena$/i, [], () => q.sawText(/go and see my father/i), ELENA, 60, true, ELENA_PLAN);
     q.milestone(28);
     // 13. Back: the gate, the stairs up, the manhole into the sewer, the mud pile to the garden, Edmond queues the
     // completion (edmond.rs2:37-40, manhole.rs2:1-22, mud_pile.rs2:1-5).
     await q.step('elena gate out', () => q.opLoc(q.locAt(GATE.x, GATE.z) ?? GATE, 1), () => (q.pos()?.worldX ?? 9999) <= GATE.x, 10, 4);
-    await q.walk('to up stairs', [{ x: UP.x, z: UP.z, tol: 2 }]);
-    await q.climb('stairs up 2', () => q.findLoc(l => /stair/i.test(l.name) && l.distance <= 6), /walk-up|climb|up/i, () => !inSewer());
+    await q.climb('stairs up 2', () => q.findLoc(l => /stair/i.test(l.name) && l.distance <= 8), /walk-up|climb|up/i, () => !inSewer());
     await q.step('plague door out', () => q.opLoc(q.locAt(PLAGUE_DOOR.x, PLAGUE_DOOR.z) ?? PLAGUE_DOOR, 1), () => !inHouse(), 10, 4);
     await q.walk('to manhole', [{ x: MANHOLE.x, z: MANHOLE.z + 1, tol: 1 }]);
     for (let i = 0; i < 6 && !inSewer(); i++) {
@@ -186,18 +196,16 @@ try {
         await q.waitUntil(inSewer, 6);
     }
     if (!inSewer()) await q.fail('manhole');
-    await q.walk('to mud pile', [{ x: MUD_PILE.x - 1, z: MUD_PILE.z, tol: 1 }]);
     await q.step('mud pile', () => q.opLoc(q.locAt(MUD_PILE.x, MUD_PILE.z) ?? MUD_PILE, 1), () => !inSewer(), 10, 4);
     // A door opens only while Edmond is out of reach: a shut that came back after Edmond was in reach failed the step
     // with the talk still open to the bot (hosted run 47668336829 seed 9, "step inner door 3").
     const edmondOut = () => !q.npc(edmond) || q.npc(edmond).reachable === false;
     if (edmondOut()) await q.openDoor('house door 3', 2570, 3333);
     if (edmondOut()) await q.openDoor('inner door 3', 2574, 3333);
-    await q.talk('edmond 3', edmond, [], () => questDone, EDMOND, 60, true);
-    await q.converse([], () => !q.dialogOpen(), 10);
+    await q.talk('edmond 3', edmond, [], () => questDone, EDMOND, 60, true, EDMOND3_PLAN);
     if (q.has(1505)) {
         await q.step('read ardougne scroll', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(1505)!, optionIndex: 1, reason: 'SDK' }), () => !q.has(1505), 4, 3);
-        await q.converse([], () => !q.dialogOpen(), 10);
+        if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
     }
     q.milestone(100);
     off();

@@ -69,3 +69,9 @@ test('Step 0 withdraws missing 200 coins from bank when below steel axe to skip 
     expect(step0).toContain('amount: 200 - coins()');
     expect(step0).toContain('s.bot.withdrawItem(r.item, r.amount');
 });
+
+test('restock pre-approaches the next willow tree for WC_FLETCH_BANK=1 only while more logs are needed', () => {
+    const restock = source.slice(source.indexOf('const restock = async'), source.indexOf('const buryOn ='));
+    expect(restock).toContain('needsMoreBowsAfterDeposit');
+    expect(restock).toContain('BANK_LOGS > 0 || (FLETCH_BANK && needsMoreBowsAfterDeposit)');
+});

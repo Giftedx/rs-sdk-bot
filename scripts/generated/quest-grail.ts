@@ -52,7 +52,17 @@ try {
     let questDone = false;
     const offDone = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the\s+holy grail/i) > 0) questDone = true; });
     const ms = async (k: number): Promise<void> => { q.milestone(k); if (k >= STOP) await q.end(true, `stopped at ${k}`); };
-    const tele = (label: string, comp: string, x: number, z: number) => q.teleport(label, comp, x, z);
+    const tele = async (label: string, comp: string, x: number, z: number): Promise<void> => {
+        if (q.canCast(comp)) await q.teleport(label, comp, x, z);
+    };
+    const teleOrTravel = async (label: string, comp: string, tx: number, tz: number, dest: { x: number; z: number; tol?: number }): Promise<void> => {
+        if (q.canCast(comp)) {
+            await q.teleport(label, comp, tx, tz);
+            await q.walk(`${label} dest`, [{ x: dest.x, z: dest.z, tol: dest.tol ?? 2 }]);
+        } else {
+            await q.travel(`${label} dest`, { x: dest.x, z: dest.z, tol: dest.tol ?? 2 });
+        }
+    };
     // Protect from Melee 14, Ultimate Strength 10, Incredible Reflexes 11 (skill_prayer/configs/prayers.dbrow order).
     const prayOn = (i: number): boolean => !!q.st()?.prayers?.activePrayers?.[i];
     const setPrayer = async (i: number, on: boolean): Promise<void> => {
@@ -91,8 +101,17 @@ try {
     };
     const inRealm = () => (q.pos()?.worldZ ?? 0) > 4600;
     const toRealm = async (label: string): Promise<void> => {
-        await tele(`${label} camelot teleport`, 'magic:camelot_teleport', 2757, 3478);
-        await q.walk(`${label} to barnaby`, [{ x: BARNABY.x, z: BARNABY.z + 1, tol: 2 }]);
+        if (q.canCast('magic:ardougne_teleport')) {
+            await q.teleport(`${label} ardougne teleport`, 'magic:ardougne_teleport', 2661, 3300);
+            await q.walk(`${label} to barnaby`, [{ x: BARNABY.x, z: BARNABY.z + 1, tol: 2 }]);
+        } else if (q.canCast('magic:camelot_teleport')) {
+            await q.teleport(`${label} camelot teleport`, 'magic:camelot_teleport', 2757, 3478);
+            await q.walk(`${label} to barnaby`, [{ x: BARNABY.x, z: BARNABY.z + 1, tol: 2 }]);
+        } else {
+            // East of White Wolf Mountain (Draynor Manor / Goblin Village): hop Varrock NE spirit tree -> Khazard -> Barnaby.
+            if ((q.pos()?.worldX ?? 0) >= 2900) await q.travel(`${label} varrock tree`, { x: 3179, z: 3507, tol: 4 });
+            await q.travel(`${label} to barnaby`, { x: BARNABY.x, z: BARNABY.z + 1, tol: 2 });
+        }
         await sail(`${label} barnaby`, /^captain barnaby$/i, [/^yes please/i], BARNABY, { x: 2775, z: 3234 });
         await q.walk(`${label} to crossing`, [{ x: CROSSING.x, z: CROSSING.z, tol: 0 }]);
         await blow(`${label} whistle`, inRealm);
@@ -101,7 +120,17 @@ try {
     // than two (quest_grail.rs2:30-35); the pick-ups stop at `want`.
     const manorWhistles = async (want: number): Promise<void> => {
         // Stop south of the Draynor Manor dead-tree avoid corridor, then click directly up the path to the front door.
-        await q.walk('to manor gate', [{ x: MANOR_DOOR.x, z: 3326, tol: 2 }]);
+        if (q.cheb(MANOR_DOOR.x, 3326) > 55) {
+            // Route via Varrock NE spirit tree (3179,3507) from Galahad when out of Falador teleports, avoiding the slow Al Kharid glider.
+            if (q.pos() && q.pos()!.worldX < 2700 && q.pos()!.worldZ > 3400) {
+                await q.travel('to varrock spirit tree', { x: 3179, z: 3507, tol: 4 });
+                await q.walk('to manor gate', [{ x: MANOR_DOOR.x, z: 3326, tol: 2 }]);
+            } else {
+                await q.travel('to manor gate', { x: MANOR_DOOR.x, z: 3326, tol: 2 });
+            }
+        } else {
+            await q.walk('to manor gate', [{ x: MANOR_DOOR.x, z: 3326, tol: 2 }]);
+        }
         await q.dash('to manor door', MANOR_DOOR.x, MANOR_DOOR.z - 1, 0, 35);
         const front = () => q.findLoc(l => l.id === 134 && l.x === MANOR_DOOR.x && l.z === MANOR_DOOR.z) ?? { id: 134, x: MANOR_DOOR.x, z: MANOR_DOOR.z };
         await q.step('manor door', () => q.opLoc(front(), 1), () => (q.pos()?.worldZ ?? 0) > MANOR_DOOR.z, 6, 4);
@@ -119,8 +148,7 @@ try {
     const whistlesFor = async (want: number): Promise<void> => {
         if (q.cnt(ITEM.whistle) >= want) return;
         if (!q.has(ITEM.napkin)) {
-            await tele('camelot teleport napkin', 'magic:camelot_teleport', 2757, 3478);
-            await q.walk('to galahad napkin', [{ x: GALAHAD.x + 1, z: GALAHAD.z, tol: 2 }]);
+            await teleOrTravel('camelot teleport napkin', 'magic:camelot_teleport', 2757, 3478, { x: GALAHAD.x + 1, z: GALAHAD.z, tol: 2 });
             await q.talk('galahad napkin', /^galahad$/i, [/quest to find the holy grail/i, /why did you leave/i], () => q.has(ITEM.napkin), GALAHAD, 60);
         }
         await tele('falador teleport whistles', 'magic:falador_teleport', 2965, 3378);
@@ -153,8 +181,8 @@ try {
     // (%grail 4).
     if (FROM < 3) {
         // A resume at %grail 3 starts beside King Arthur; the debug preset quest_grail_s2 stands on the Port Sarim dock.
-        if (FROM < 2 || !q.near(SARIM_MONK.x, SARIM_MONK.z, 30)) await tele('falador teleport', 'magic:falador_teleport', 2965, 3378);
-        await q.walk('to sarim monks', [{ x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 }]);
+        if (FROM < 2 || !q.near(SARIM_MONK.x, SARIM_MONK.z, 30)) await teleOrTravel('falador teleport', 'magic:falador_teleport', 2965, 3378, { x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 });
+        else await q.walk('to sarim monks', [{ x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 }]);
         const dropAt = { x: q.pos()!.worldX, z: q.pos()!.worldZ };
         const dropped: number[] = [];
         for (const id of [ITEM.excalibur, ITEM.scimitar]) {
@@ -179,8 +207,7 @@ try {
     // 4. Galahad, west of McGrubor's Wood: the holy table napkin. At %grail 7 he gives another only when the pack and
     // the bank have none, with no tea (brother_galahad.rs2:9-24).
     if (FROM < 4 && !q.has(ITEM.napkin)) {
-        await tele('camelot teleport 1', 'magic:camelot_teleport', 2757, 3478);
-        await q.walk('to galahad', [{ x: GALAHAD.x + 1, z: GALAHAD.z, tol: 2 }]);
+        await teleOrTravel('camelot teleport 1', 'magic:camelot_teleport', 2757, 3478, { x: GALAHAD.x + 1, z: GALAHAD.z, tol: 2 });
         await q.talk('galahad', /^galahad$/i, [/item from the realm of the fisher king/i, /lost the holy table napkin/i], () => q.has(ITEM.napkin) && (q.sawText(/cup of tea/i) || q.sawText(/try not to lose this one/i)), GALAHAD, 60);
         await ms(4);
     }
@@ -195,8 +222,7 @@ try {
     // (lady_of_the_lake.rs2:4-35); the two Brimhaven trips take 30 coins each (sailors.rs2:24-30).
     if (FROM < 6 && !q.has(ITEM.excalibur) && !worn(ITEM.excalibur)) {
         if (q.cnt(ITEM.coins) < 560) await q.fail(`excalibur lost: the Lady of the Lake takes 500 coins and the ships 60, the pack holds ${q.cnt(ITEM.coins)}`);
-        await tele('falador teleport excalibur', 'magic:falador_teleport', 2965, 3378);
-        await q.walk('to lady', [{ x: LADY.x, z: LADY.z - 1, tol: 2 }]);
+        await teleOrTravel('falador teleport excalibur', 'magic:falador_teleport', 2965, 3378, { x: LADY.x, z: LADY.z - 1, tol: 2 });
         await q.talk('lady', /^(the )?lady of the lake$/i, [/seek the sword excalibur/i], () => q.has(ITEM.excalibur), LADY, 40);
         q.milestone('excalibur again');
     }
@@ -259,7 +285,11 @@ try {
     // 7. The Goblin Village sacks: Sir Percival takes a whistle (%grail 9); the restored realm needs the other.
     if (FROM < 8) {
         await whistlesFor(2);
-        await tele('falador teleport 3', 'magic:falador_teleport', 2965, 3378);
+        if (q.canCast('magic:falador_teleport')) {
+            await q.teleport('falador teleport 3', 'magic:falador_teleport', 2965, 3378);
+        } else if ((q.pos()?.worldZ ?? 3500) < 3260) {
+            await q.travel('to port sarim sacks', { x: 3029, z: 3217, tol: 4 });
+        }
         await q.walk('to sacks', [{ x: SACKS.x - 1, z: SACKS.z, tol: 0 }]);
         const sacks = () => q.findLoc(l => l.id === 23) ?? { id: 23, x: SACKS.x, z: SACKS.z };
         const w0 = q.cnt(ITEM.whistle);
@@ -282,7 +312,7 @@ try {
     }
     // 9. King Arthur.
     if (FROM < 10) {
-        await tele('camelot teleport 9', 'magic:camelot_teleport', 2757, 3478);
+        await teleOrTravel('camelot teleport 9', 'magic:camelot_teleport', 2757, 3478, { x: ARTHUR.x, z: ARTHUR.z, tol: 4 });
         await q.talk('arthur 2', /^king arthur$/i, [], () => questDone, ARTHUR, 40);
         await ms(9);
     }

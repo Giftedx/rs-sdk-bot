@@ -46,6 +46,11 @@ try {
         q.milestone('blurite');
     };
 
+    const exitCellar = async (): Promise<void> => {
+        await q.walk('to cellar ladder', [{ x: 3030, z: 9560, tol: 3 }, { x: CELLAR_DOWN.x + 1, z: CELLAR_DOWN.z + 6400, tol: 1 }]);
+        await q.climb('cellar up', () => q.findLoc(l => /ladder/i.test(l.name) && l.distance <= 4), /climb-up|climb up/i, () => (q.pos()?.worldZ ?? 9999) < 9000);
+    };
+
     // 1. The squire: "Ok, I'll give it a go." sets 1 (quest_squire.rs2:1-60).
     if (FROM < 1) {
         await q.talk('squire 1', squire, [/how is life as a squire/i, /i can make a new sword/i, /would these dwarves make another/i, /i'll give it a go/i], () => q.sawText(/best place to start should be with reldo/i), SQUIRE, 60);
@@ -54,7 +59,7 @@ try {
 
     // 2. Varrock teleport, Reldo in the palace library: 2 (reldo.rs2:6-9, quest_squire.rs2:113-123).
     if (FROM < 2) {
-        await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
+        if (q.canCast('magic:varrock_teleport')) await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
         await q.walk('to reldo', [{ x: 3211, z: 3470, tol: 2 }, { x: RELDO.x + 1, z: RELDO.z, tol: 2 }]);
         await q.talk('reldo', /^reldo$/i, [/imcando dwarves/i], () => q.sawText(/really like redberry pie/i), RELDO, 60);
         q.milestone(2);
@@ -64,13 +69,14 @@ try {
     // (thurgo.rs2:1-6, quest_squire.rs2:125-161). The blurite on this visit; a Falador teleport from the rock: the
     // walk back from the cellar to the castle took about 200 ticks.
     if (FROM < 4) {
-        await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
+        if (q.canCast('magic:falador_teleport')) await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
         await q.walk('to thurgo', TO_THURGO);
         if (FROM < 3) await q.talk('thurgo pie', thurgo, [/would you like (a|some) redberry pie/i], () => !q.has(ITEM.pie) && q.sawText(/that was good pie/i), THURGO, 40);
         await q.talk('thurgo sword', thurgo, [], () => q.sawText(/bring me a picture or something/i), THURGO, 40);
         q.milestone(4);
         if (!q.has(ITEM.blurite)) await mineBlurite();
-        await q.teleport('falador teleport back', 'magic:falador_teleport', 2965, 3378);
+        if (q.canCast('magic:falador_teleport')) await q.teleport('falador teleport back', 'magic:falador_teleport', 2965, 3378);
+        else await exitCellar();
     }
 
     // 5. Back to the squire: the portrait is in Vyvin's cupboard (5, quest_squire.rs2:75-78).
@@ -90,15 +96,15 @@ try {
         // Vyvin's room is south of the stairs behind the door loc_1530 at 2982,3337 (maps/m46_52.jm2); shut, the search gets
         // "I can't reach that!".
         await q.openDoor('vyvin door', 2982, 3337);
-        // Sir Vyvin wanders; a search waits while he stands within 2 tiles, so the bound is wide.
+        // Sir Vyvin wanders; searching checks distance <= 1 (cupboards.rs2:25), while opening the shut cupboard never checks Vyvin.
         for (let i = 0; i < 200 && !q.has(ITEM.portrait); i++) {
             await q.guard('cupboard');
             if (q.dialogOpen()) { await q.converse([], () => !q.dialogOpen(), 6); continue; }
-            const v = q.npc(/^sir vyvin$/i);
-            if (v && q.cheb(v.x, v.z) <= 2) { await q.waitTicks(1); continue; }
             const c = q.findLoc(l => l.x === CUPBOARD.x && l.z === CUPBOARD.z && /cupboard/i.test(l.name));
             if (!c) { await q.waitTicks(1); continue; }
             const search = (c.optionsWithIndex ?? []).some((o: any) => /search/i.test(o.text));
+            const v = q.npc(/^sir vyvin$/i);
+            if (search && v && q.cheb(v.x, v.z) <= 1) { await q.waitTicks(1); continue; }
             await q.opLoc(c, q.opIndex(c, search ? /search/i : /open/i));
             await q.waitUntil(() => q.has(ITEM.portrait) || q.dialogOpen(), 6);
         }
@@ -120,13 +126,12 @@ try {
             await mineBlurite();
             // Out of the dungeon by the cellar ladder: the cellar down lands at 3009,9550, and q.walk plans only on the
             // floor it stands on once a walk of the run has arrived (quest-lib.ts restartStart).
-            await q.walk('to cellar ladder', [{ x: 3030, z: 9560, tol: 3 }, { x: CELLAR_DOWN.x + 1, z: CELLAR_DOWN.z + 6400, tol: 1 }]);
-            await q.climb('cellar up', () => q.findLoc(l => /ladder/i.test(l.name) && l.distance <= 4), /climb-up|climb up/i, () => (q.pos()?.worldZ ?? 9999) < 9000);
+            await exitCellar();
             await q.walk('to thurgo 3', TO_THURGO.slice(-1));
         }
         await q.talk('thurgo make', thurgo, [], () => q.has(ITEM.sword), THURGO, 40);
         q.milestone(6);
-        await q.teleport('falador teleport 2', 'magic:falador_teleport', 2965, 3378);
+        if (q.canCast('magic:falador_teleport')) await q.teleport('falador teleport 2', 'magic:falador_teleport', 2965, 3378);
     }
 
     // 8. The sword to the squire queues the completion (quest_squire.rs2:94-104).

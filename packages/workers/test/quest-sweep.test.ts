@@ -2591,6 +2591,9 @@ test('an account that cannot cast The Grand Tree\'s Varrock Teleport takes the K
  expect(teleportWalkFare('grandtree',44,0)).toBe(BOAT_FARES);
  expect(teleportWalkFare('grandtree',24,5)).toBe(BOAT_FARES);
  expect(teleportWalkFare('grandtree',44,1)).toBe(0);
+ expect(teleportWalkFare('grail',66,3)).toBe(BOAT_FARES*2);
+ expect(teleportWalkFare('grail',44,10)).toBe(BOAT_FARES*2);
+ expect(teleportWalkFare('grail',66,8)).toBe(0);
  expect(teleportWalkFare('tree',44,0)).toBe(0);
 });
 // Bigchopper.log:8873-8878: bound for the Magic Store owner (2595,3087,1), the far walk stopped at 2590,3094 outside the
@@ -3073,4 +3076,15 @@ test('reservedUpcomingExitLaws counts upcoming QUEST_EXIT_RUNES laws for unlocke
     expect(reservedUpcomingExitLaws(['tbwt', 'zanaris', 'crest'], 30)).toBe(0);
     expect(reservedUpcomingExitLaws(['tbwt', 'zanaris', 'crest'], 31)).toBe(1);
     expect(reservedUpcomingExitLaws(['zanaris', 'biohazard'], 51)).toBe(3);
+});
+
+test('withExitRunes stages optional Iban Blast kit for Regicide at Magic >= 50 while trimming sharks to fit 28 slots', () => {
+    const food = sweepNeeds(sweepPreset('regicide'), true, 'regicide');
+    const base = sweepNeeds(sweepPreset('regicide'), false, 'regicide');
+    const out = withExitRunes(base, food, 'regicide', 51);
+    expect(out.base.get(563)).toBe(5);
+    expect(out.food.get(1409)).toBe(1);
+    expect(out.food.get(560)).toBe(15);
+    expect(out.food.get(554)).toBe(75);
+    expect(out.food.get(385)).toBe(8);
 });

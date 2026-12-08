@@ -19,6 +19,7 @@
 // bound) and 9 for 6 (Merlin free: King Arthur only). %arthur 4 covers milestones 4-7, so at MC_FROM 4 a held candle
 // skips the candle maker, a held Excalibur skips the Lady, and the journal's chaos altar line skips the altar.
 import { openQuest, readQuestJournalStage } from './quest-lib';
+import { questFlags } from '../../packages/core/src/quest-status';
 
 const ARTHUR = { x: 2764, z: 3515 };
 const GAWAIN = { x: 2763, z: 3506 };
@@ -134,7 +135,7 @@ try {
         for (let t = 0; t < 200 && !q.dialogOpen(); t++) {
             await q.guard('mordred');
             const n = mordred();
-            if (n && t % 4 === 0) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+            if (n && t % 4 === 0 && q.pos()?.targetIndex !== n.index) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
             await q.waitTicks(1);
         }
         await q.converse([/tell me how to untrap merlin/i, /ok i will go do all that/i], () => q.sawText(/morgan le faye vanishes/i) && !q.dialogOpen(), 60);
@@ -170,10 +171,12 @@ try {
     // the beggar's talk; she offers the test at %arthur 4 and 5 only when no Excalibur is in the pack, bank or worn
     // (lady_of_the_lake.rs2:4,20; inv_procs.rs2:233-235), so a resume at FROM 8 without it gets it again here.
     if (FROM < 9 && !q.has(ITEM.excalibur)) {
-        await tele('falador teleport', 'magic:falador_teleport', 2965, 3378);
+        if (q.canCast('magic:falador_teleport')) await tele('falador teleport', 'magic:falador_teleport', 2965, 3378);
+        else await q.travel('to lady travel', { x: LADY.x, z: LADY.z - 1, level: 0, tol: 2 });
         await q.walk('to lady', [{ x: LADY.x, z: LADY.z - 1, tol: 2 }]);
         await q.talk('lady', /^(the )?lady of the lake$/i, [/seek the sword excalibur/i], () => q.sawText(/that seems easy enough/i), LADY, 40);
-        await tele('falador teleport 2', 'magic:falador_teleport', 2965, 3378);
+        if (q.canCast('magic:falador_teleport')) await tele('falador teleport 2', 'magic:falador_teleport', 2965, 3378);
+        else await q.travel('to jeweller travel', { x: JEWELLER_DOOR.x, z: JEWELLER_DOOR.z - 1, level: 0, tol: 1 });
         await q.walk('to jeweller', [{ x: JEWELLER_DOOR.x, z: JEWELLER_DOOR.z - 1, tol: 0 }]);
         const door = () => q.findLoc(l => l.id === 59 && l.x === JEWELLER_DOOR.x && l.z === JEWELLER_DOOR.z) ?? { id: 59, x: JEWELLER_DOOR.x, z: JEWELLER_DOOR.z };
         await q.opLoc(door(), 1);
@@ -187,8 +190,13 @@ try {
 
     // 7. The chaos altar north of Varrock: op 2 gives the words (bit 0).
     if (FROM < 7 && !altarWords) {
-        await tele('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
-        await setPfm(true);
+        if (q.canCast('magic:varrock_teleport')) {
+            await tele('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
+            await setPfm(true);
+        } else {
+            await setPfm(true);
+            await q.travel('to chaos altar travel', { x: ALTAR.x, z: ALTAR.z - 2, level: 0, tol: 2 });
+        }
         await q.walk('to chaos altar', [{ x: ALTAR.x, z: ALTAR.z - 2, tol: 2 }]);
         const altar = () => q.findLoc(l => l.id === 61) ?? { id: 61, x: ALTAR.x, z: ALTAR.z };
         await q.step('chaos altar', () => { const a: any = altar(); return q.opLoc(a, a.optionsWithIndex ? q.opIndex(a, /check/i) : 2); }, () => q.dialogOpen() || q.sawText(/snarthon/i), 10, 3);
@@ -199,9 +207,27 @@ try {
         await ms(7);
     }
 
-    // 8. Camelot teleport; bat bones dropped on the magic symbol with the lit candle summon Thrantax.
+    // 8. Camelot teleport (or GE Spirit Tree -> Gnome Stronghold when out of teleport runes); bat bones on the symbol.
     if (FROM < 8) {
-        await tele('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
+        if (q.canCast('magic:camelot_teleport')) {
+            await tele('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
+        } else {
+            const treeUnlocked = questFlags((q.s as any).client)?.some(f => /^tree gnome village$/i.test(f.name) && f.state === 'complete') === true;
+            if (treeUnlocked) {
+                await q.travel('to ge spirit tree', { x: 3184, z: 3508, level: 0, tol: 3 });
+                const geTree = () => q.findLoc(l => l.id === 1317 && l.distance <= 12);
+                if (geTree()) {
+                    await q.step('ge tree', () => { const tr = geTree(); return tr ? q.opLoc(tr, 1) : q.waitTicks(1); }, () => q.dialogOpen() || q.near(2542, 3169, 8), 10, 3);
+                    await q.converse([/^yes please\.?$/i], () => q.near(2542, 3169, 8) && !q.dialogOpen(), 20);
+                }
+                if (q.near(2542, 3169, 10)) {
+                    const vilTree = () => q.findLoc(l => /spirit tree/i.test(l.name) && l.distance <= 12);
+                    await q.step('village tree', () => { const tr = vilTree(); return tr ? q.opLoc(tr, 1) : q.waitTicks(1); }, () => q.dialogOpen() || q.near(2461, 3499, 8), 10, 3);
+                    await q.converse([/where can i go/i, /gnome stronghold/i], () => q.near(2461, 3499, 8) && !q.dialogOpen(), 20);
+                }
+            }
+            await q.travel('to symbol travel', { x: SYMBOL.x, z: SYMBOL.z, level: 0, tol: 1 });
+        }
         await q.walk('to symbol', [{ x: SYMBOL.x, z: SYMBOL.z, tol: 0 }]);
         await q.step('drop bat bones', () => q.s.sdk.sendDropItem(q.slot(ITEM.bones)!), () => q.dialogOpen() || !q.has(ITEM.bones), 6, 3);
         await q.converse([/^snarthon candtrick termanto$/i], () => q.sawText(/the deed is done/i) && !q.dialogOpen(), 60);
@@ -212,9 +238,8 @@ try {
     // 9. Excalibur on the crystal (level 2), then King Arthur. At FROM 9 (%arthur 6) the crystal only says Merlin is
     // free (quest_arthur.rs2:244-247), and King Arthur alone queues the completion (king_arthur.rs2:42,48-51).
     if (FROM < 9) {
-        await q.walk('to crystal tower', [{ x: CRYSTAL.x, z: CRYSTAL.z + 3, tol: 4 }]);
         // Tower door 1533 at 2766,3495 (seen in the loc list), then the ladders.
-        await q.dash('to tower door', 2766, 3496, 0, 15);
+        await q.walk('to tower door', [{ x: 2766, z: 3496, tol: 0 }]);
         await q.openDoor('tower door', 2766, 3495);
         if (!stairs(/climb-up/i, CRYSTAL, 10)()) console.log(`WARN no tower stairs: ${listLocs(10)}`);
         await q.climb('tower up 1', stairs(/climb-up/i, CRYSTAL, 10), /climb-up/i, levelIs(1));

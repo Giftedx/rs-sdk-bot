@@ -25,7 +25,7 @@ import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
     sulphurDust: 3215, barrel: 3216, lid: 3218, fused: 3219, tar: 3220, naphtha: 3221, mixS: 3222, mixQ: 3223, cloth: 3224,
     rabbit: 3228, rawRabbit: 3226, book: 3230, pestle: 233, pot: 1931, wool: 1759, coal: 453, bow: 841, unlit: 2532, lit: 2533,
-    tinderbox: 590, rope: 954, spade: 952, scimitar: 1333, shark: 385, arrow: 884 };
+    tinderbox: 590, rope: 954, spade: 952, scimitar: 1333, shark: 385, arrow: 884, iban: 1409, fire: 554, death: 560 };
 // A stack of RANGED_ARROWS rune or iron arrows in the pack makes the bow the weapon of the quest (quest-upass.ts).
 const RANGED_ARROWS = 50, FIGHT_ARROWS = [892, 884], FIGHT_BOW = 861;
 const LATHAS = { x: 2578, z: 3293 };                        // level 1
@@ -109,7 +109,7 @@ const FROM = process.env.RG_FROM ?? 'start';
 const STAGES = ['start', 'tir1', 't8', 'falador', 'up2', 'tir2', 'home'];
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 
-const q = await openQuest({ cap: 12000, eatAt: 50, food: [385, 379, 373, 365, 361, 329, 333, 2309, 2003], resend: false, burst: true });
+const q = await openQuest({ cap: 12000, eatAt: 45, food: [385, 379, 373, 365, 361, 329, 333, 2309, 2003], burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete|you have completed the/i) > 0) questDone = true; });
@@ -117,9 +117,11 @@ try {
     const z = () => q.pos()?.worldZ ?? 0;
     const at = (tx: number, tz: number) => x() === tx && z() === tz;
     const use = (id: number, op: number) => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: op, reason: 'SDK' });
+    const equipped = (id: number) => (q.s.sdk.getEquipment?.() ?? []).some((e: any) => e?.id === id);
     const wield = async (label: string, id: number) => {
+        if (equipped(id)) return;
         const op = (q.inv().find((i: any) => i.id === id)?.optionsWithIndex ?? []).find((o: any) => /wield|wear/i.test(o.text))?.opIndex ?? 2;
-        await q.step(label, () => use(id, op), () => !q.has(id), 4, 3);
+        await q.step(label, () => use(id, op), () => equipped(id), 4, 3);
     };
     const msgSince = (re: RegExp, t: number) => (q.st()?.gameMessages ?? []).some((m: any) => m.type === 0 && m.tick >= t && re.test(m.text));
     const drop = async (label: string, ids: number[]) => {
@@ -144,35 +146,44 @@ try {
     const slide = async (label: string, lx: number, lz: number) => {
         const t0 = q.s.tick();
         await q.step(label, () => q.opLoc(q.locAt(lx, lz) ?? { id: 3309, x: lx, z: lz }, 1), () => msgSince(/step down the other side/i, t0), 20, 4);
-        await q.waitTicks(3);
+        await q.waitTicks(2);
     };
     const cross = async (label: string, lx: number, lz: number, id: number, op: RegExp, done: () => boolean, ticks = 15) => {
         await q.step(label, () => { const l = q.locAt(lx, lz) ?? q.findLoc((k: any) => k.id === id && Math.abs(k.x - lx) <= 1 && Math.abs(k.z - lz) <= 1) ?? { id, x: lx, z: lz }; return q.opLoc(l, q.opIndex(l, op)); }, done, ticks, 4);
-        await q.waitTicks(1);
     };
     const bridge = async (label: string, lx: number, lz: number, ax: number, az: number) => {
         await q.walk(`${label} approach`, [{ x: ax, z: az, tol: 0 }]);
         const t0 = q.s.tick();
         await cross(label, lx, lz, 3255, /cross/i, () => msgSince(/manage to cross safely/i, t0), 25);
-        await q.waitTicks(2);
     };
-    const kill = async (label: string, pick: () => any) => {
+    const kill = async (label: string, pick: () => any, useIban = false) => {
         const regWalker = await sessionWalker(q.s as any);
+        const ibanComp = componentId('magic:iban_blast');
+        let lastCastTick = -10;
         for (let i = 0; i < 6; i++) {
             await q.guard(label);
             const n = pick();
             if (!n) { await q.waitTicks(2); continue; }
-            if (n.distance > 2) await walkPath(regWalker, [{ x: n.x, z: n.z, tol: 2 }], { maxTicks: 12 });
+            const canCastIban = () => useIban && equipped(ITEM.iban) && q.cnt(ITEM.fire) >= 5 && q.cnt(ITEM.death) >= 1;
+            if (!canCastIban() && n.distance > 2) await walkPath(regWalker, [{ x: n.x, z: n.z, tol: 2 }], { maxTicks: 12 });
             const alive = () => (q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === n.index);
-            for (let k = 0; k < 25 && alive(); k++) {
+            for (let k = 0; k < 45 && alive(); k++) {
                 await q.guard(label);
                 const cur = (q.st()?.nearbyNpcs ?? []).find((m: any) => m.index === n.index) ?? n;
+                if (canCastIban()) {
+                    if (q.s.tick() - lastCastTick >= 5) {
+                        await q.s.direct({ type: 'spellOnNpc', npcIndex: cur.index, spellComponent: ibanComp, reason: 'SDK' });
+                        lastCastTick = q.s.tick();
+                    }
+                    await q.waitUntil(() => !alive(), 2);
+                    continue;
+                }
                 const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === cur.index;
                 if (!engaged) {
                     if (cur.distance > 2 && cur.reachable !== true) await walkPath(regWalker, [{ x: cur.x, z: cur.z, tol: 2 }], { maxTicks: 12 });
                     await q.attack(cur);
                 }
-                await q.waitUntil(() => !alive(), 6);
+                await q.waitUntil(() => !alive(), 2);
             }
             if (!alive()) return;
         }
@@ -189,26 +200,36 @@ try {
             await q.waitTicks(1);
         }
     };
-    const goTo = async (label: string, tx: number, tz: number, running = true) => {
-        for (let k = 0; k < 4 && !at(tx, tz); k++) {
+    const goTo = async (label: string, tx: number, tz: number, running = true, tol = 0) => {
+        const nearTarget = () => tol === 0 ? at(tx, tz) : Math.max(Math.abs(x() - tx), Math.abs(z() - tz)) <= tol;
+        const rejected = () => (q.st() as any)?.opFeedback?.opRejectedCount ?? 0;
+        for (let k = 0; k < 5 && !nearTarget(); k++) {
             await q.guard(label);
             await dialogs();
             if (k > 0) q.stats.retries++;
+            const r0 = rejected();
             await q.s.direct({ type: 'walkTo', x: tx, z: tz, running, reason: 'SDK' });
             let still = 0, p0 = '';
-            for (let w = 0; w < 30 && !at(tx, tz) && still < 4; w++) {
+            for (let w = 0; w < 30 && !nearTarget() && still < 2; w++) {
                 await q.waitTicks(1);
-                if (q.dialogOpen() || idrisWait()) break;
+                if (q.dialogOpen() || idrisWait() || rejected() > r0) break;
                 const p = `${x()},${z()}`; still = p === p0 ? still + 1 : 0; p0 = p;
             }
         }
-        if (!at(tx, tz)) await q.fail(`walk ${label} to ${tx},${tz}`);
+        if (!nearTarget()) await q.fail(`walk ${label} to ${tx},${tz}`);
     };
     const tw = async (label: string, leg: string) => {
         const t1 = q.T();
-        for (const tok of leg.split(' ')) {
+        const toks = leg.split(' ');
+        for (let i = 0; i < toks.length; i++) {
+            const tok = toks[i]!;
             const m = tok.match(/^([CLJPW]):(\d+),(\d+):(\d+),(\d+)>(\d+),(\d+)$/);
-            if (!m) { const [tx, tz] = tok.split(',').map(Number); await goTo(label, tx!, tz!); continue; }
+            if (!m) {
+                const [tx, tz] = tok.split(',').map(Number);
+                const nextIsWalk = i + 1 < toks.length && !/^[CLJPW]:/.test(toks[i + 1]!);
+                await goTo(label, tx!, tz!, true, nextIsWalk ? 1 : 0);
+                continue;
+            }
             const [k, lx, lz, fx, fz, dx, dz] = [m[1]!, ...m.slice(2).map(Number)] as [string, number, number, number, number, number, number];
             await goTo(label, fx, fz);
             if (k === 'W') { await goTo(`${label} wire`, dx, dz, false); continue; }
@@ -219,8 +240,7 @@ try {
                 return q.opLoc(l, 1);
             // The woodspring trap rolls stat_random(agility, 30, 155) on 256 (quest_regicide.rs2:32): 46 in 100 at
             // Agility 69 and 60 in 100 at 99, so four tries fail 1 run in 12. A failed try leaves the bot on its tile.
-            }, () => at(dx, dz), 14, k === 'P' ? 12 : 4);
-            await q.waitTicks(1);
+            }, () => at(dx, dz), k === 'P' ? 5 : 14, k === 'P' ? 12 : 4);
         }
         q.stats.walkTicks += q.T() - t1;
     };
@@ -246,12 +266,16 @@ try {
         // An account that brings RANGED_ARROWS arrows keeps a bow for the fights of the quest, in the style that trains
         // only Ranged (quest-upass.ts has the same rule).
         const arrows = FIGHT_ARROWS.find(id => q.cnt(id) >= RANGED_ARROWS);
-        if (arrows !== undefined) {
+        const magicLvl = q.s.sdk.getSkill('Magic')?.baseLevel ?? q.s.sdk.getSkill('Magic')?.level ?? 1;
+        const canIban = n === 1 && (q.has(ITEM.iban) || equipped(ITEM.iban)) && q.cnt(ITEM.fire) >= 25 && q.cnt(ITEM.death) >= 5 && magicLvl >= 50;
+        if (canIban) {
+            await wield(`iban staff ${n}`, ITEM.iban);
+        } else if (arrows !== undefined) {
             if (q.has(FIGHT_BOW)) await wield(`fight bow ${n}`, FIGHT_BOW);
             await wield(`arrows ${n}`, arrows);
             await q.styleOnly(`bow ${n}`, 'Ranged');
         } else {
-            const meleeWep = [1305, 4587, 1333, 35, 1329, 1303].find(id => q.has(id));
+            const meleeWep = [1305, 4587, 1333, 35, 1329, 1303].find(id => q.has(id) || equipped(id));
             if (meleeWep !== undefined) {
                 await wield(`melee ${n}`, meleeWep);
             } else {
@@ -275,18 +299,18 @@ try {
             await q.step('hand holds', () => q.opLoc(q.findLoc((l: any) => l.id === HOLDS.id) ?? HOLDS, 1), () => z() > 9600, 10, 4);
             await q.waitTicks(1);
         };
-        const tread = async (tiles: Array<[number, number]>): Promise<boolean> => {
+        const tread = async (tiles: Array<[number, number]>, fast = false, running = false): Promise<boolean> => {
             for (const [tx, tz] of tiles) {
                 await q.guard('grid');
                 for (let k = 0; k < 6 && !at(tx, tz) && !fell(); k++) {
-                    await q.s.direct({ type: 'walkTo', x: tx, z: tz, running: false, reason: 'SDK' });
+                    await q.s.direct({ type: 'walkTo', x: tx, z: tz, running, reason: 'SDK' });
                     await q.waitUntil(() => at(tx, tz) || fell(), 4);
                 }
-                await q.waitTicks(1);
+                if (!fast) await q.waitTicks(1);
                 if (fell()) return true;
                 if (!at(tx, tz)) await q.fail(`grid step ${tx},${tz}`);
             }
-            await q.waitTicks(2);
+            if (!fast) await q.waitTicks(2);
             return fell();
         };
         const east = async (zz: number) => {
@@ -297,7 +321,7 @@ try {
         let path: number[] = [];
         if (savedGridPath && savedGridPath.length === 3) {
             await east(band(savedGridPath[0]!));
-            if (!await tread(buildSpikeGridReplayTiles(savedGridPath))) {
+            if (!await tread(buildSpikeGridReplayTiles(savedGridPath), true, false)) {
                 path = [...savedGridPath];
             } else {
                 console.log(`GRID replay ${savedGridPath.join(',')} fell; falling back to trial`);
@@ -313,7 +337,7 @@ try {
                     await east(band(path[0] ?? r));
                     let replay: Array<[number, number]> = [];
                     for (let c = 0; c < path.length; c++) replay = replay.concat(seg(c, path[c]!, path[c - 1]));
-                    if (replay.length && await tread(replay)) await q.fail('grid replay fell');
+                    if (replay.length && await tread(replay, true, false)) await q.fail('grid replay fell');
                 }
                 if (await tread(seg(col, r, prev))) { console.log(`GRID col ${col + 1} band ${r} fell`); continue; }
                 found = r;
@@ -323,9 +347,7 @@ try {
         }
         savedGridPath = [...path];
         const r3 = band(path[2]!);
-        const out: Array<[number, number]> = [[2466, r3]];
-        for (let zz = r3 - 1; zz >= 9673; zz--) out.push([2466, zz]);
-        if (await tread(out)) await q.fail('grid exit fell');
+        if (await tread([[2466, r3], [2466, 9673]], true, true)) await q.fail('grid exit fell');
         await q.step(`lever ${n}`, () => q.opLoc(q.locAt(LEVER.x, LEVER.z) ?? LEVER, 1), () => x() <= 2464, 15, 3);
         q.milestone(`grid${n}`);
         // The well takes the bot down while all 4 orb bits are set (quest_upass.rs2:119-131).
@@ -425,7 +447,7 @@ try {
         // its death sets 9 (tyras_guard.rs2:36-42).
         await tw('to old camp crossing', LEG.TAR_G);
         await q.waitUntil(() => !!q.npc(/^tyras guard$/i), 6);
-        await kill('old camp guard', () => q.npc(/^tyras guard$/i));
+        await kill('old camp guard', () => q.npc(/^tyras guard$/i), true);
         q.milestone(9);
         await q.waitTicks(2);
         // 5. Through the tripwire and 3 crossings north to the Tyras camp; its crossing sets 10 (:467-471); back out.
@@ -471,6 +493,9 @@ try {
         await q.step('quicklime', () => q.useOnLoc(ITEM.limestone, q.findLoc((l: any) => l.id === FURNACE.id) ?? FURNACE), () => q.has(ITEM.quicklime), 12, 3);
         await q.step('grind quicklime', () => q.useOnItem(ITEM.pestle, ITEM.quicklime), () => q.has(ITEM.limeDust), 6, 3);
         await drop('pestle', [ITEM.pestle, ITEM.limestone]);
+        if (q.inv().length < 28 && (q.s.sdk.getEquipment?.() ?? []).some((e: any) => e?.slot === 3)) {
+            await q.s.direct({ type: 'useEquipmentItem', slot: 3, optionIndex: 1, reason: 'SDK' });
+        }
         await q.walk('to bank', [{ x: 2946, z: 3368, tol: 0 }]);
         let o = await q.s.bot.openBank(2500);
         for (let k = 0; k < 4 && !o.success; k++) {
@@ -479,22 +504,23 @@ try {
             o = await q.s.bot.openBank(2500);
         }
         if (!o.success) await q.fail(`openBank ${o.message}`);
-        // Meals go in first so the pack has room for 8 coal, the second rope and the cooked rabbit.
-        for (const id of [385, 379, 373, 365, 361, 329, 333, 2309, 2003]) {
+        // Meals and finished combat kit go in first so the pack has room for 8 coal, the second rope, rabbit and food.
+        for (const id of [385, 379, 373, 365, 361, 329, 333, 2309, 2003, ITEM.iban, ITEM.fire, ITEM.death, 35, 1305, 4587, 1333]) {
             const it = q.inv().find((e: any) => e.id === id);
-            if (it) { await q.s.bot.depositItem(it, -1); await q.waitTicks(1); }
+            if (it) await q.s.bot.depositItem(it, -1);
         }
-        for (const [re, n] of [[/^rope$/i, 1], [/^cooked rabbit$/i, 1], [/^coal$/i, 8]] as Array<[RegExp, number]>) {
+        const needBankReqs: Array<[RegExp, number]> = [[/^rope$/i, 1], ...(q.has(ITEM.rawRabbit) ? [] : [[/^cooked rabbit$/i, 1] as [RegExp, number]]), [/^coal$/i, 8]];
+        for (const [re, n] of needBankReqs) {
             const w = await q.s.bot.withdrawItem(re, n);
             if (!w.success) console.log(`WARN withdraw ${re}: ${w.message}`);
-            await q.waitTicks(1);
         }
+        const bankSet = new Set((q.st()?.bank?.items ?? []).filter((b: any) => b.count > 0).map((b: any) => (b.name ?? '').toLowerCase()));
         const free = () => 28 - q.inv().length;
-        for (const re of [/^shark$/i, /^lobster$/i, /^swordfish$/i, /^bass$/i, /^tuna$/i, /^salmon$/i, /^trout$/i]) {
+        for (const [name, re] of [['shark', /^shark$/i], ['lobster', /^lobster$/i], ['swordfish', /^swordfish$/i], ['bass', /^bass$/i], ['tuna', /^tuna$/i], ['salmon', /^salmon$/i], ['trout', /^trout$/i]] as const) {
+            if (!bankSet.has(name)) continue;
             const n = free();
             if (n <= 0) break;
             await q.s.bot.withdrawItem(re, n).catch(() => {});
-            await q.waitTicks(1);
         }
         await q.s.bot.closeBank();
         await q.waitTicks(1);
@@ -520,16 +546,14 @@ try {
             await q.step(`still ${attempt}`, () => q.useOnLoc(ITEM.tar, q.findLoc((l: any) => l.id === STILL.id) ?? STILL), () => msgSince(/add the coal tar to the still/i, t0), 12, 3);
             await q.waitTicks(1);
             await click(130);                // pressure valve to the middle (-2)
-            await q.waitTicks(1);
             await click(132);                // tar regulator half open
-            await q.waitTicks(1);
             await click(132);                // fully open (+2)
-            await q.waitTicks(2);
+            await q.waitTicks(1);
             for (const c of COAL_PLAN) {
                 if (c === '1') await click(120);
                 await q.waitTicks(2);
             }
-            await q.waitTicks(12);
+            await q.waitTicks(4);
             await q.s.sdk.sendCloseModal();
             await q.waitUntil(() => q.has(ITEM.naphtha), 4);
             console.log(`STILL attempt ${attempt} naphtha=${q.has(ITEM.naphtha)} coal=${q.cnt(ITEM.coal)}`);
@@ -563,8 +587,9 @@ try {
         }, () => !q.has(ITEM.rabbit), 4, 4);
         await q.converse([], () => !q.dialogOpen(), 20);
         await q.step('catapult', () => q.useOnLoc(ITEM.fused, q.findLoc((l: any) => l.id === CATAPULT.id) ?? CATAPULT), () => !q.has(ITEM.fused), 15, 3);
-        await q.waitUntil(() => at(2183, 3185), 30);
-        await q.waitTicks(4);
+        await q.waitUntil(() => x() >= 2300, 12);
+        await q.waitUntil(() => at(2183, 3185), 25);
+        await q.waitTicks(3);
         q.milestone(12);
     }
     if (from('home')) {
@@ -579,8 +604,11 @@ try {
             if (k > 0 && !q.npc(/^arianwyn$/i)) await goTo('out of arianwyn zone', 2595, 3297);
             await q.walk('to arianwyn zone', [{ x: 2589 - k, z: 3297, tol: 0 }]);
             for (let i = 0; i < 50 && !q.sawText(/deliver your message, act normal/i); i++) {
-                if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 1);
-                else if (i > 12 && !q.npc(/^arianwyn$/i)) break;
+                if (q.dialogOpen()) {
+                    await q.converse([], () => !q.dialogOpen() || q.sawText(/deliver your message, act normal/i), 40);
+                    continue;
+                }
+                if (i > 12 && !q.npc(/^arianwyn$/i)) break;
                 await q.waitTicks(1);
             }
         }

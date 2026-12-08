@@ -32,7 +32,7 @@ try {
     const z = () => q.pos()?.worldZ ?? 0;
     const msg = (re: RegExp) => q.msgCount(re) > 0;
     const loc = (l: { id: number; x: number; z: number }) => q.locAt(l.x, l.z) ?? l;
-    const near = async (label: string, l: { x: number; z: number }) => { if (!q.near(l.x, l.z, 2)) await q.walk(label, [{ x: l.x, z: l.z, tol: 2 }]); };
+    const near = async (label: string, l: { x: number; z: number }) => { if (!q.locAt(l.x, l.z) || q.cheb(l.x, l.z) > 16) await q.walk(label, [{ x: l.x, z: l.z, tol: 2 }]); };
 
     // 1. The bookcase gives the book; read it (bit 1), close it; the knife on the book gives the key (bit 2).
     await q.step('bookcase', () => q.opLoc(loc(BOOKCASE), 1), () => q.has(ITEM.book), 10, 4);
@@ -114,15 +114,17 @@ try {
     let mine: number | undefined;
     const pfm = q.prayerGuardOn() ? q.protectPrayer(14) : null;
     try {
+        let pickedTick = -10;
+        let attackedTick = -10;
         for (let t = 0; t < 240 && !q.has(ITEM.ore); t++) {
             await q.guard('ore');
             const g = ground();
             const e = mine !== undefined ? elems().find(n => n.index === mine) : undefined;
-            if (g) { if (t % 3 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); }
-            else if (e) { if (t % 4 === 0) await attack(e); }
+            if (g) { if (t - pickedTick >= 3) { pickedTick = t; await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); } }
+            else if (e) { if (q.pos()?.targetIndex !== e.index || t - attackedTick >= 4) { attackedTick = t; await attack(e); } }
             else {
                 const fresh = elems().find(n => !seen.has(n.index) && n.distance <= 2);
-                if (fresh) { mine = fresh.index; console.log(`MILESTONE spawn ${q.T()}`); await attack(fresh); }
+                if (fresh) { mine = fresh.index; attackedTick = t; console.log(`MILESTONE spawn ${q.T()}`); await attack(fresh); }
                 else if (t % 5 === 0) { seen = new Set(elems().map(n => n.index)); mine = undefined; await q.opLoc(q.findLoc(l => l.id === ROCK.id) ?? ROCK, 1); }
             }
             await q.waitTicks(1);

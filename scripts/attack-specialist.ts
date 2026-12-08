@@ -724,7 +724,7 @@ async function finishVampireSlayer(s: Session, stop: StopFn): Promise<void> {
     const draynorFlicker = createPvmPrayerFlicker(s as any, {
         protectIndex: PROTECT_MELEE_INDEX,
         style: 'melee',
-        mode: '4t',
+        mode: '1t',
         includeDefence: true,
         holdExternalGuard: true,
         allowWhenGuardDisabled: true,
@@ -750,13 +750,13 @@ async function finishVampireSlayer(s: Session, stop: StopFn): Promise<void> {
             } else {
                 await setProtectMelee(s, true, stop);
             }
-            if (canFireBolt && s.tick() - lastAttackTick >= 5) {
+            if (canFireBolt && s.tick() - lastAttackTick >= 5 && draynorBudget.consume(1)) {
                 lastAttackTick = s.tick();
                 await s.direct({ type: 'spellOnNpc', npcIndex: count.index, spellComponent: SPELLS.fireBolt, reason: 'SDK' });
-            } else if (!canFireBolt && s.tick() - lastAttackTick >= 4) {
+            } else if (!canFireBolt && s.tick() - lastAttackTick >= 4 && draynorBudget.consume(1)) {
                 lastAttackTick = s.tick();
                 await s.direct({ type: 'interactNpc', npcIndex: count.index, optionIndex: atkOp, reason: 'SDK' });
-            } else {
+            } else if (draynorBudget.remaining() > 0) {
                 await weaveCooldownTick(s as any, {
                     target: atkRef,
                     budget: draynorBudget,

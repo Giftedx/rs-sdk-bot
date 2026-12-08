@@ -10,7 +10,7 @@
 // the island) puts a lit torch out (holgart_ardougne.rs2:152-167), so the torch is lit after the island.
 // Paths below are under vendor/rs-sdk/server/content/scripts/.
 import type { Session } from '../../packages/core/src/inprocess';
-import { openQuest } from './quest-lib';
+import { openQuest, type PlanToken } from './quest-lib';
 import { fixBridgedLocChanges } from '../../packages/core/src/bridgefix';
 
 const CAROLINE = { x: 2716, z: 3302 };
@@ -25,6 +25,17 @@ const CRANE = { x: 2768, z: 3286 };                        // fishingcrane (2520
 const STICKS = { x: 2784, z: 3289 };                       // damp sticks (1467) spawn
 const GLASS_DOOR = { x: 2765, z: 3287 };                  // loc_1533 east wall; broken glass (1469) at 2765,3289
 const ITEM = { paste: 1941, torch: 596, lit: 594, damp: 1467, glass: 1469, dry: 1468, food: 379 };
+const CAROLINE1_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R'] as const;
+const HOLGART2_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 2462, 'R'] as const;
+const SHOUT1_PLAN = ['R', 'R', 'R', 'R', 'R', 'R'] as const;
+const SHOUT2_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
+const SHOUT3_PLAN = ['R', 'R', 'R', 'R', 'R', 'R'] as const;
+const HOLGART_PLATFORM_PLAN = ['R', 'R', 'R', 'R'] as const;
+const KENT_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
+const HOLGART_ISLAND_PLAN = ['R', 'R'] as const;
+const BAILEY_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
+const HOLGART_HOME_PLAN = ['R', 'R', 'R'] as const;
+const CAROLINE2_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
 
 type TorchQuest = Pick<Awaited<ReturnType<typeof openQuest>>,
     'has' | 'talk' | 'converse' | 'dialogOpen' | 'guard' | 'fail' | 's' | 'slot' | 'waitUntil' | 'msgCount'>;
@@ -34,8 +45,8 @@ type TorchQuest = Pick<Awaited<ReturnType<typeof openQuest>>,
 export async function lightSeaSlugTorch(q: TorchQuest): Promise<void> {
     await q.guard('torch entry');
     if (!q.has(ITEM.torch) && !q.has(ITEM.lit)) {
-        await q.talk('bailey torch', /^bailey$/i, [], () => q.has(ITEM.torch), { x: 2763, z: 3276 }, 60);
-        await q.converse([], () => !q.dialogOpen(), 10);
+        await q.talk('bailey torch', /^bailey$/i, [], () => q.has(ITEM.torch), { x: 2763, z: 3276 }, 60, true, BAILEY_PLAN);
+        await q.converse([], () => !q.dialogOpen(), 10, true, ['R', 'R']);
         await q.guard('bailey torch receipt');
         if (!q.has(ITEM.torch)) await q.fail('Bailey torch not received');
     }
@@ -112,24 +123,24 @@ try {
             return q.opLoc(l, 1);
         }, ok, ticks, 4);
     };
-    const shout = async (label: string, ok: () => boolean): Promise<void> => {
+    const shout = async (label: string, ok: () => boolean, plan?: readonly PlanToken[]): Promise<void> => {
         // South of the wall (Kennith is 2 tiles north, quest_seaslug.rs2:119-122), in the room behind door loc_1530
         // (2764,3285, a bridged tile: fixBridgedLocChanges).
         await q.walk(`to wall ${label}`, [{ x: WALL.x, z: WALL.z - 1, tol: 0 }]);
         await locOp(`shout ${label}`, 2519, WALL, () => q.dialogOpen() || ok(), 10);
-        await q.converse([], () => ok() && !q.dialogOpen(), 30);
+        await q.converse([], () => ok() && !q.dialogOpen(), 30, true, plan);
         if (!ok()) await q.fail(`shout ${label}`);
     };
 
     await takeSeaSlugPaste(q);
 
     // 1-3. Caroline; Holgart twice (the paste); the row boat to the platform.
-    await q.talk('caroline 1', /^caroline$/i, [/i suppose so/i], () => q.sawText(/i'll reward you for your time/i), CAROLINE, 40);
+    await q.talk('caroline 1', /^caroline$/i, [/i suppose so/i], () => q.sawText(/i'll reward you for your time/i), CAROLINE, 40, true, CAROLINE1_PLAN);
     q.milestone(1);
     await q.talk('holgart 1', /^holgart$/i, [], () => q.sawText(/i'll give you a ride in my boat/i), HOLGART_LAND, 40);
     q.milestone(2);
-    await q.talk('holgart 2', /^holgart$/i, [/okay, lets do it/i], () => q.near(PLATFORM.x, PLATFORM.z, 6), HOLGART_LAND, 40);
-    await q.converse([], () => !q.dialogOpen(), 10);
+    await q.talk('holgart 2', /^holgart$/i, [/okay, lets do it/i], () => q.near(PLATFORM.x, PLATFORM.z, 6), HOLGART_LAND, 40, true, HOLGART2_PLAN);
+    if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
     q.milestone(3);
 
     // The damp sticks and the broken glass on the platform; dried at once (no stage check, quest_seaslug.rs2:29-40).
@@ -148,22 +159,21 @@ try {
     // 4. Up the ladder (free before stage 6), shout across to Kennith, down again.
     await q.walk('to ladder', [{ x: LADDER.x, z: LADDER.z - 1, tol: 1 }]);
     await q.climb('ladder up 1', ladder(/climb-up/i), /climb-up/i, () => q.lvl() === 1);
-    await shout('1', () => q.sawText(/try and find your father/i));
+    await shout('1', () => q.sawText(/try and find your father/i), SHOUT1_PLAN);
     q.milestone(4);
     await q.walk('to ladder top 1', [{ x: LADDER.x - 3, z: LADDER.z, tol: 3 }]); // the top is 2784,3286,1 (loc 1746)
     await q.climb('ladder down 1', ladder(/climb-down/i), /climb-down/i, () => q.lvl() === 0);
 
     // 5-6. Holgart to the island; Kent; Holgart back.
-    await q.talk('holgart platform', /^holgart$/i, [], () => q.near(ISLAND.x, ISLAND.z, 8), PLATFORM, 40);
-    await q.converse([], () => !q.dialogOpen(), 10);
+    await q.talk('holgart platform', /^holgart$/i, [], () => q.near(ISLAND.x, ISLAND.z, 8), PLATFORM, 40, true, HOLGART_PLATFORM_PLAN);
+    if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
     q.milestone(5);
     // Kent sets stage 6 after "get my boy", then closes the talk (if_close, p_delay) before the slug part (kent.rs2:14-17).
-    const kentDone = () => q.sawText(/thanks kent/i) || q.sawText(/please go back and get my boy/i);
-    await q.talk('kent', /^kent$/i, [], kentDone, { x: 2793, z: 3321 }, 60);
-    await q.converse([], () => q.sawText(/thanks kent/i) && !q.dialogOpen(), 20);
+    await q.talk('kent', /^kent$/i, [], () => q.sawText(/thanks kent|please go back and get my boy/i), { x: 2793, z: 3321 }, 60, true, KENT_PLAN);
+    await q.converse([], () => q.sawText(/thanks kent/i) && !q.dialogOpen(), 20, true, ['R', 'R', 'R']);
     q.milestone(6);
-    await q.talk('holgart island', /^holgart$/i, [], () => q.near(PLATFORM.x, PLATFORM.z, 6), ISLAND, 40);
-    await q.converse([], () => !q.dialogOpen(), 10);
+    await q.talk('holgart island', /^holgart$/i, [], () => q.near(PLATFORM.x, PLATFORM.z, 6), ISLAND, 40, true, HOLGART_ISLAND_PLAN);
+    if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
 
     // 7. The free Bailey torch also supports normal prepared entry at Firemaking 30.
     await lightSeaSlugTorch(q);
@@ -172,12 +182,12 @@ try {
     // 8-11. Upstairs: Kennith, the panel, Kennith, the crane.
     await q.walk('to ladder 2', [{ x: LADDER.x, z: LADDER.z - 1, tol: 1 }]);
     await q.climb('ladder up 2', ladder(/climb-up/i), /climb-up/i, () => q.lvl() === 1);
-    await shout('2', () => q.sawText(/figure another way to get you out/i));
+    await shout('2', () => q.sawText(/figure another way to get you out/i), SHOUT2_PLAN);
     q.milestone(8);
     await q.walk('to panel', [{ x: PANEL.x + 1, z: PANEL.z, tol: 1 }]);
     await locOp('kick panel', 2518, PANEL, () => q.msgCount(/crumbles away/i) > 0, 12);
     q.milestone(9);
-    await shout('3', () => q.sawText(/when you have i'll come out/i));
+    await shout('3', () => q.sawText(/when you have i'll come out/i), SHOUT3_PLAN);
     q.milestone(10);
     await q.walk('to crane', [{ x: CRANE.x + 1, z: CRANE.z + 3, tol: 1 }]);
     await locOp('crane', 2520, CRANE, () => q.msgCount(/lower kennith to the row boat/i) > 0, 15);
@@ -186,9 +196,9 @@ try {
     await q.climb('ladder down 2', ladder(/climb-down/i), /climb-down/i, () => q.lvl() === 0);
 
     // Holgart to the shore; Caroline.
-    await q.talk('holgart home', /^holgart$/i, [], () => q.near(SHORE.x, SHORE.z, 6), PLATFORM, 40);
-    await q.converse([], () => !q.dialogOpen(), 10);
-    await q.talk('caroline 2', /^caroline$/i, [], () => questDone, CAROLINE, 60);
+    await q.talk('holgart home', /^holgart$/i, [], () => q.near(SHORE.x, SHORE.z, 6), PLATFORM, 40, true, HOLGART_HOME_PLAN);
+    if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+    await q.talk('caroline 2', /^caroline$/i, [], () => questDone, CAROLINE, 60, true, CAROLINE2_PLAN);
     await q.waitUntil(() => questDone, 10);
     q.milestone('complete');
     offDone();

@@ -109,7 +109,7 @@ try {
 
     // 2. The 5 sewer valves (sewervalve3 left, rest right): walking/clicking next loc closes the valve ~mesbox automatically.
     for (const [i, v] of VALVES.entries()) {
-        await q.walk(`to valve ${i}`, [{ x: v.x, z: v.z, tol: 2 }]);
+        await q.walk(`to valve ${i}`, [{ x: v.x, z: v.z, tol: 4 }]);
         await q.step(`valve ${i}`, () => q.opLoc(loc(v), v.op), () => /large metal valve/i.test(dlg()), 10, 4);
     }
     q.milestone('valves');
@@ -144,7 +144,9 @@ try {
         await q.step('raft back', () => q.opLoc(loc(RAFT_END), 1), () => q.near(2567, 9680, 3), 12, 4);
         await q.step('cave stairs', () => q.opLoc(loc(CAVE_STAIRS), 1), () => z() < 9000, 10, 4);
     }
-    await q.walk('to house', [{ x: 2577, z: 3231, tol: 2 }, { x: 2565, z: 3233, tol: 2 }, { x: 2560, z: 3248, tol: 2 }, { x: 2559, z: 3261, tol: 2 }, { x: 2559, z: 3278, tol: 2 }, { x: 2569, z: 3278, tol: 1 }, { x: HOUSE_STAIRS.x, z: HOUSE_STAIRS.z + 1, tol: 1 }]);
+    await q.walk('to house', [{ x: 2577, z: 3231, tol: 4 }, { x: 2565, z: 3233, tol: 4 }, { x: 2565, z: 3271, tol: 1 }]);
+    await q.openDoor('Ceril south door re-entry', 2565, 3272);
+    await q.walk('to house stairs', [{ x: HOUSE_STAIRS.x, z: HOUSE_STAIRS.z + 1, tol: 2 }]);
     const stairs = () => q.findLoc(l => l.x === HOUSE_STAIRS.x && l.z === HOUSE_STAIRS.z && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text)));
     await q.climb('house stairs', stairs, /climb-up/i, () => lv() === 1);
     await q.openDoor('upstairs door', 2572, 3268);

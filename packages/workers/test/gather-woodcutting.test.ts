@@ -2257,3 +2257,46 @@ test('runEdgevilleWoodcut sends at most one OPLOC1 per tick when a chatbox level
         walkSpy.mockRestore();
     }
 });
+
+test('openBankBoothDirect prefers northernmost Draynor booth near the north entrance when approaching from the west trees', async () => {
+    let clickedZ = -1;
+    let tick = 0;
+    let bankOpen = false;
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    const booths = [
+        { id: 2213, name: 'Bank booth', x: 3091, z: 3242, level: 0, distance: 6, reachable: true, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
+        { id: 2213, name: 'Bank booth', x: 3091, z: 3245, level: 0, distance: 8, reachable: true, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
+    ];
+    const s: any = {
+        tick: () => tick,
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        sdk: {
+            getState: () => ({
+                player: { worldX: 3085, worldZ: 3237, level: 0 },
+                bank: { isOpen: bankOpen, items: [] },
+                nearbyLocs: booths,
+                nearbyNpcs: [],
+                gameMessages: [],
+            }),
+            sendInteractLoc: async (_x: number, z: number) => {
+                clickedZ = z;
+                bankOpen = true;
+                return { success: true };
+            },
+        },
+    };
+    try {
+        const ok = await openBankBoothDirect(s, { bankTile: { x: 3092, z: 3243, level: 0 }, maxDist: 14, timeoutTicks: 5 });
+        expect(ok).toBe(true);
+        expect(clickedZ).toBe(3245);
+    } finally {
+        clearInterval(timer);
+    }
+});
