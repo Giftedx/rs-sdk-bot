@@ -661,6 +661,16 @@ async function ensurePrayerPots(
         bank = bankCounts(q.s);
     }
 
+    if ((bank[227] ?? 0) < wantNew) {
+        await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(200, bank[LEGENDS_ITEMS.coins] ?? 0) }]);
+        await closeBankChecked(q);
+        await q.travel('to aemad vials', { x: 2613, z: 3294, tol: 1 });
+        await buyFromNpcShop(q, /^aemad$/i, [{ id: 227, pattern: /^vial of water$/i, wantTotal: wantNew }]);
+        bank = await openBankChecked(q, 'post vial water bank', { x: 2616, z: 3333 });
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+    }
+
     if ((bank[257] ?? 0) >= wantNew && (bank[227] ?? 0) >= wantNew && (bank[231] ?? 0) >= wantNew) {
         await withdrawIdsChecked(q, [
             { id: 257, amount: wantNew },

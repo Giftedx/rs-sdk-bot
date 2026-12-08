@@ -220,11 +220,6 @@ try {
         // 8. Jossik's talk at 4 ends by calling a junior Dagannoth (horror_lighthousekeeper.rs2:1-18, 258-301); its death
         // sets 5 and calls the mother (horror_dagannoth.rs2:15-36, 230-256).
         const npcId = (ids: number[]) => (q.st()?.nearbyNpcs ?? []).find((n: any) => ids.includes(n.id));
-        await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/back any minute now/i), JOSSIK, 80);
-        await q.waitUntil(() => !!npcId([NPC.junior, 1344, 1345, 1346]), 12);
-        if (!npcId([NPC.junior, 1344, 1345, 1346])) { console.log(`NPCS ${JSON.stringify((q.st()?.nearbyNpcs ?? []).map((n: any) => [n.id, n.name, n.x, n.z]))}`); await q.fail('no junior'); }
-        // Let prayer-guard choose per-form protection (melee for junior; distance-aware for mother) when active.
-        if (!q.prayerGuardOn()) await prayer(true);
         let motherProt: { release(): void } | null = null;
         let motherProtIdx = -1;
         const releaseMotherProt = () => {
@@ -242,6 +237,12 @@ try {
             motherProtIdx = picked;
         };
         try {
+            setMotherProt(14);
+            await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/back any minute now/i), JOSSIK, 80);
+            await q.waitUntil(() => !!npcId([NPC.junior, 1344, 1345, 1346]), 12);
+            if (!npcId([NPC.junior, 1344, 1345, 1346])) { console.log(`NPCS ${JSON.stringify((q.st()?.nearbyNpcs ?? []).map((n: any) => [n.id, n.name, n.x, n.z]))}`); await q.fail('no junior'); }
+            // Let prayer-guard choose per-form protection (melee for junior; distance-aware for mother) when active.
+            if (!q.prayerGuardOn()) await prayer(true);
             for (let k = 0; k < 60 && npcId([NPC.junior, 1344, 1345, 1346]); k++) {
                 await q.guard('junior');
                 const n = npcId([NPC.junior]);

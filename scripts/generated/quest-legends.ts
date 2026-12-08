@@ -197,28 +197,33 @@ try {
     };
     // Melee until done(): nearest of ids, or one locked instance; Protect from Melee, prayer and boost upkeep.
     const fight = async (label: string, ids: number[], done: () => boolean, ticks: number, o: { home?: Tile; boost?: boolean } = {}) => {
-        let target = -1, last = -100, sip = -100;
-        for (let t = 0; t < ticks && !done(); t++) {
-            await q.guard(label);
-            const d: any = q.s.sdk.getDialog();
-            if (d?.isOpen && !d.isWaiting) { await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
-            if (prayer() < 20 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
-            if (process.env.PRAYER_GUARD === '0' && !pfmOn() && prayer() > 0) await pfm(true);
-            if (o.boost && tick() - sip >= 3) {
-                const boost = (k: string, pots2: number[]) => { const s: any = q.s.sdk.getSkill(k); return s && s.level - s.baseLevel < 8 ? pots2.find(id => q.has(id)) : undefined; };
-                const b = boost('Attack', SUPER_ATT) ?? boost('Strength', SUPER_STR);
-                if (b) { sip = tick(); await held1(b); }
+        const fightPfm = q.prayerGuardOn() && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 ? q.protectPrayer(PFM) : null;
+        try {
+            let target = -1, last = -100, sip = -100;
+            for (let t = 0; t < ticks && !done(); t++) {
+                await q.guard(label);
+                const d: any = q.s.sdk.getDialog();
+                if (d?.isOpen && !d.isWaiting) { await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
+                if (prayer() < 25 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
+                if (process.env.PRAYER_GUARD === '0' && !pfmOn() && prayer() > 0) await pfm(true);
+                if (o.boost && tick() - sip >= 3) {
+                    const boost = (k: string, pots2: number[]) => { const s: any = q.s.sdk.getSkill(k); return s && s.level - s.baseLevel < 8 ? pots2.find(id => q.has(id)) : undefined; };
+                    const b = boost('Attack', SUPER_ATT) ?? boost('Strength', SUPER_STR);
+                    if (b) { sip = tick(); await held1(b); }
+                }
+                const all = npcsOf(ids);
+                let n = all.find(k => k.index === target);
+                if (!n) { n = all[0]; if (n) { target = n.index; last = -100; } }
+                if (!n) { if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
+                const alreadyEngaged = Boolean((q.st() as any)?.player?.combat?.inCombat) && n.distance <= 1;
+                if (tick() - last >= (n.distance > 1 ? 4 : alreadyEngaged ? 25 : 10)) { last = tick(); await attack(n); }
+                await q.waitTicks(1);
             }
-            const all = npcsOf(ids);
-            let n = all.find(k => k.index === target);
-            if (!n) { n = all[0]; if (n) { target = n.index; last = -100; } }
-            if (!n) { if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
-            const alreadyEngaged = Boolean((q.st() as any)?.player?.combat?.inCombat) && n.distance <= 1;
-            if (tick() - last >= (n.distance > 1 ? 4 : alreadyEngaged ? 25 : 10)) { last = tick(); await attack(n); }
-            await q.waitTicks(1);
+            await pfm(false);
+            if (!done()) await q.fail(`${label}: fight not done`);
+        } finally {
+            fightPfm?.release();
         }
-        await pfm(false);
-        if (!done()) await q.fail(`${label}: fight not done`);
     };
 
     // ---- Jungle ----
@@ -493,7 +498,7 @@ try {
         await trialsBack();
         await walk('fire wall 2', { x: 2787, z: 9326 }, 0);
         await useUntil('octagram', ITEM.bowlPure, LOC.fireWall, () => x() >= 2789, [], 30);
-        await topUp(0.85, 0);
+        await topUp(0.85, 0.75);
         const m4 = mark();
         await must('summon', drive('summon', [], () => npcsOf([NPC.nez]).length > 0 && !open(), 60, () => { const n = npcsOf([NPC.ungadulu])[0]; return n ? q.useOnNpc(ITEM.book, n) : undefined; }, 5));
         await fight('nezikchened', [NPC.nez], () => seen(/pile of ashes/i, m4), 600);
