@@ -291,3 +291,30 @@ test('createIsolatedProofStack passes engineEnv without process.env mutation, de
     expect(existsSync(botDir)).toBe(false);
     expect(existsSync(savFile)).toBe(false);
 });
+
+test('stopStack cleans up multiple isolated sqlite DBs (GE + DB_SQLITE_PATH) recorded in db sidecar', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stack-multi-db-clean-'));
+    const instance = `test-multidb-${process.pid}`;
+    const geDb = join(dir, `market-${instance}.sqlite`);
+    const appDb = join(dir, `db-${instance}.sqlite`);
+    const sidecar = join(practiceDir(), `db-${instance}.txt`);
+    const pidFile = pidsFile(instance);
+    mkdirSync(practiceDir(), { recursive: true });
+    writeFileSync(pidFile, JSON.stringify({}));
+    writeFileSync(sidecar, `${geDb}\n${appDb}`);
+    for (const base of [geDb, appDb]) {
+        for (const ext of ['', '-wal', '-shm']) writeFileSync(`${base}${ext}`, 'x');
+    }
+    try {
+        await stopStack(instance);
+        for (const base of [geDb, appDb]) {
+            for (const ext of ['', '-wal', '-shm']) expect(existsSync(`${base}${ext}`)).toBe(false);
+        }
+        expect(existsSync(sidecar)).toBe(false);
+        expect(existsSync(pidFile)).toBe(false);
+    } finally {
+        rmSync(sidecar, { force: true });
+        rmSync(pidFile, { force: true });
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

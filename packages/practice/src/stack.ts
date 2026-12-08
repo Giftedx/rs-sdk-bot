@@ -1,6 +1,7 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { Subprocess } from 'bun';
+import { Database } from 'bun:sqlite';
 import { practiceDir, rsSdkRoot } from './paths';
 import { canBind, portInUse } from './ports';
 import { killTree, safeKill } from '../../core/src/proc';
@@ -174,12 +175,45 @@ function isolatedDbSidecar(instance?: string): string {
 
 export function cleanupMarketDb(dbPath?: string): void {
     if (!dbPath || dbPath === ':memory:') return;
-    for (const ext of ['', '-wal', '-shm']) rmSync(`${dbPath}${ext}`, { force: true });
+    for (const ext of ['', '-wal', '-shm']) {
+        try {
+            rmSync(`${dbPath}${ext}`, { force: true, maxRetries: 5, retryDelay: 25 });
+        } catch (err) {
+            const code = (err as { code?: string } | null)?.code;
+            if (code !== 'EBUSY' && code !== 'EPERM') throw err;
+        }
+    }
 }
 
 function resolveIsolatedGeDb(engineCwd: string, rawDb: string | undefined, instance: string | undefined): string | undefined {
     if (!instance || !rawDb || rawDb === ':memory:' || rawDb === 'data/market.sqlite') return undefined;
     return resolve(engineCwd, rawDb);
+}
+
+function resolveIsolatedAppDb(engineCwd: string, rawDb: string | undefined, instance: string | undefined): string | undefined {
+    if (!instance) return undefined;
+    if (rawDb) return rawDb === ':memory:' || rawDb === 'db.sqlite' ? undefined : resolve(engineCwd, rawDb);
+    return join(practiceDir(), 'db', `db-${instance}.sqlite`);
+}
+
+function prepareIsolatedAppDb(engineCwd: string, dbPath: string): void {
+    cleanupMarketDb(dbPath);
+    mkdirSync(dirname(dbPath), { recursive: true });
+    const migrations = join(engineCwd, 'prisma', 'singleworld', 'migrations');
+    if (existsSync(migrations)) {
+        const db = new Database(dbPath);
+        try {
+            for (const name of readdirSync(migrations).sort()) {
+                const sqlFile = join(migrations, name, 'migration.sql');
+                if (existsSync(sqlFile)) db.exec(readFileSync(sqlFile, 'utf8'));
+            }
+        } finally {
+            db.close();
+        }
+        return;
+    }
+    const seed = join(engineCwd, 'db.sqlite');
+    if (existsSync(seed)) copyFileSync(seed, dbPath);
 }
 
 // Starts a child with stdout and stderr both going to a fresh `log` through one append descriptor, so the two
@@ -218,10 +252,17 @@ export async function startStack(opts: StackOptions = {}): Promise<Stack> {
     const engineCwd = join(root, 'server', 'engine');
     const launch = engineCommand(opts, ports.engine);
     const isolatedDb = resolveIsolatedGeDb(engineCwd, launch.env.GE_DATABASE ?? process.env.GE_DATABASE, opts.instance);
+    const explicitAppDb = launch.env.DB_SQLITE_PATH ?? process.env.DB_SQLITE_PATH;
+    const isolatedAppDb = resolveIsolatedAppDb(engineCwd, explicitAppDb, opts.instance);
+    if (isolatedAppDb) {
+        launch.env.DB_SQLITE_PATH = isolatedAppDb;
+        if (!opts.preserveDb || !existsSync(isolatedAppDb)) prepareIsolatedAppDb(engineCwd, isolatedAppDb);
+    }
+    const sidecarPaths = [isolatedDb, isolatedAppDb].filter((p): p is string => Boolean(p));
     const dbSidecar = isolatedDbSidecar(opts.instance);
-    if (isolatedDb && !opts.preserveDb) {
+    if (sidecarPaths.length > 0 && !opts.preserveDb) {
         mkdirSync(dirname(dbSidecar), { recursive: true });
-        writeFileSync(dbSidecar, isolatedDb);
+        writeFileSync(dbSidecar, sidecarPaths.join('\n'));
     } else if (existsSync(dbSidecar)) {
         rmSync(dbSidecar, { force: true });
     }
@@ -238,7 +279,7 @@ export async function startStack(opts: StackOptions = {}): Promise<Stack> {
         await killTree(engine.pid);
         rmSync(pidFile, { force: true });
         rmSync(dbSidecar, { force: true });
-        cleanupMarketDb(isolatedDb);
+        for (const p of sidecarPaths) cleanupMarketDb(p);
         throw e;
     }
 
@@ -260,7 +301,7 @@ export async function startStack(opts: StackOptions = {}): Promise<Stack> {
         await killTree(engine.pid);
         rmSync(pidFile, { force: true });
         rmSync(dbSidecar, { force: true });
-        cleanupMarketDb(isolatedDb);
+        for (const p of sidecarPaths) cleanupMarketDb(p);
         throw e;
     }
 
@@ -270,7 +311,7 @@ export async function startStack(opts: StackOptions = {}): Promise<Stack> {
 export async function stopStack(instance?: string): Promise<void> {
     const file = pidsFile(instance);
     const dbSidecar = isolatedDbSidecar(instance);
-    const isolatedDb = existsSync(dbSidecar) ? readFileSync(dbSidecar, 'utf8').trim() : undefined;
+    const isolatedDbs = existsSync(dbSidecar) ? readFileSync(dbSidecar, 'utf8').split(/\r?\n/).map(s => s.trim()).filter(Boolean) : [];
     if (existsSync(file)) {
         const saved = JSON.parse(readFileSync(file, 'utf8')) as Saved;
         await Promise.all(Object.entries(saved).map(async ([name, p]) => {
@@ -279,5 +320,5 @@ export async function stopStack(instance?: string): Promise<void> {
         rmSync(file, { force: true });
     }
     if (existsSync(dbSidecar)) rmSync(dbSidecar, { force: true });
-    cleanupMarketDb(isolatedDb);
+    for (const dbPath of isolatedDbs) cleanupMarketDb(dbPath);
 }

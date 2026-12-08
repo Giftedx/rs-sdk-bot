@@ -2,7 +2,7 @@
 // seed's segments and totals from the job logs (the ROUTE_CHAIN_* lines), so no artifact download is needed.
 //
 // Usage: bun tools/hosted-route.ts [route] [--seeds 7,8,9] [--ref <branch|sha>] [--args "<route-chain args>"]
-//          [--run <id>] [--no-wait]
+//          [--fast-sim] [--run <id>] [--no-wait]
 //   --ref   the code the runners check out and the branch the workflow runs from (default: the current branch)
 //   --run   collect an earlier run instead of starting one
 import { spawnSync } from 'node:child_process';
@@ -218,7 +218,8 @@ if (import.meta.main) {
   const value = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
   const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
   const seeds = value('--seeds') ?? '7', args = value('--args') ?? '', runArg = value('--run'), noWait = has('--no-wait');
-  const parallelCheckpoints = has('--parallel-checkpoints');
+  const parallelCheckpoints = has('--parallel-checkpoints'), fastSim = has('--fast-sim');
+  const effectiveArgs = [args.trim(), fastSim && !/\bSIM_NPC_NEAR=/.test(args) ? '--set SIM_NPC_NEAR=96' : ''].filter(Boolean).join(' ');
   const ref = value('--ref') ?? spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
   const route = argv.shift() ?? 'ironman-plan-stages';
   const repo = repoSlug(spawnSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' }).stdout);
@@ -234,12 +235,12 @@ if (import.meta.main) {
       }
     }
     const since = Date.now() - 5_000;
-    const dispatchArgs = ['api', '-X', 'POST', `repos/${repo}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${route}`, '-f', `inputs[bench_seeds]=${seeds}`, '-f', `inputs[route_args]=${args}`];
+    const dispatchArgs = ['api', '-X', 'POST', `repos/${repo}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${route}`, '-f', `inputs[bench_seeds]=${seeds}`, '-f', `inputs[route_args]=${effectiveArgs}`];
     if (parallelCheckpoints) dispatchArgs.push('-f', 'inputs[route_mode]=parallel-checkpoints');
     gh(dispatchArgs);
     // Another dispatch on the same branch (a CI run) can start in the same seconds: the run is the newest one whose
     // title (ci.yml run-name) names this route, these seeds and these arguments.
-    const title = routeRunTitle(route, seeds, args).trim();
+    const title = routeRunTitle(route, seeds, effectiveArgs).trim();
     const discoverDelays = [1_500, 1_500, 2_000, 3_000];
     for (let i = 0; !run && i < 20; i++) {
       await Bun.sleep(discoverDelays[Math.min(i, discoverDelays.length - 1)]!);

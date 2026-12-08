@@ -282,15 +282,36 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
             startTick,
             e => `${e.interfaceId ?? ''}|${Array.isArray(e.text) ? e.text.join('\u0000') : ''}`,
         );
+        // Preserve lazy property getters (nearbyLocs/Npcs/Players, bank, shop, trade) on sdk_state
+        // instead of eager `{ ...st }` object spread, which forces StateCollector to scan the full scene on every readSnap() tick.
+        let cachedRaw: Record<string, unknown> | null = null;
+        let cachedMsgs: unknown;
+        let cachedDlgs: unknown;
+        let cachedView: Record<string, unknown> | null = null;
         const wrappedGetState = function (this: unknown, ...args: unknown[]) {
             const raw = (origGetState as (...a: unknown[]) => unknown).apply(sdk, args);
             if (!raw || typeof raw !== 'object' || (!('gameMessages' in raw) && !('recentDialogs' in raw))) return raw;
             const st = raw as Record<string, unknown>;
-            return {
-                ...st,
-                ...('gameMessages' in st ? { gameMessages: filterMsgs(st.gameMessages) } : {}),
-                ...('recentDialogs' in st ? { recentDialogs: filterDialogs(st.recentDialogs) } : {}),
-            };
+            const rawMsgs = st.gameMessages;
+            const rawDlgs = st.recentDialogs;
+            if (cachedRaw === st && cachedMsgs === rawMsgs && cachedDlgs === rawDlgs && cachedView) {
+                return cachedView;
+            }
+            const descs = Object.getOwnPropertyDescriptors(st);
+            if ('gameMessages' in descs) {
+                const filteredMsgs = filterMsgs(rawMsgs);
+                descs.gameMessages = { value: filteredMsgs, writable: true, enumerable: true, configurable: true };
+            }
+            if ('recentDialogs' in descs) {
+                const filteredDlgs = filterDialogs(rawDlgs);
+                descs.recentDialogs = { value: filteredDlgs, writable: true, enumerable: true, configurable: true };
+            }
+            const view = Object.defineProperties({}, descs);
+            cachedRaw = st;
+            cachedMsgs = rawMsgs;
+            cachedDlgs = rawDlgs;
+            cachedView = view;
+            return view;
         };
         try {
             // Keep real.sdk identity intact so WeakMap-keyed registries (e.g. prayer-guard hold via unwrapGuarded) still match.

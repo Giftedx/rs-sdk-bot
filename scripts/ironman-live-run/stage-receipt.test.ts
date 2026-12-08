@@ -7,6 +7,7 @@ import {
     EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, sourceRevision,
     stageForScript, stateFileFor, type KeyedState, type StageDef,
 } from './stage-receipt';
+import { borrowSession } from './plan-row-live';
 
 const TEST_STAGES: readonly StageDef[] = [
     { id: 'plan-00-start', kind: 'module', script: 'scripts/ironman-live-run/plan-row-live.ts', args: ['--row', 'start'], outputs: { qpAtLeast: 0 } },
@@ -132,5 +133,43 @@ describe('stage receipts', () => {
         };
         expect(sourceRevision('/r', fake)).toEqual({ sha: 'b'.repeat(40), dirty: ['scripts/ironman-live-run/plan-row-live.ts'] });
         expect(calls[1]).toEqual(['status', '--porcelain', '--untracked-files=no', '--', 'scripts', 'packages', 'knowledge', 'vendor']);
+    });
+
+    test('borrowSession wrapped sdk.getState preserves lazy getters and filters stale history without evaluating nearbyLocs', () => {
+        let locGets = 0;
+        const makeState = (tick: number, msgs: { tick: number; text: string }[]) => {
+            const st: Record<string, unknown> = { tick, gameMessages: msgs, recentDialogs: [] };
+            Object.defineProperty(st, 'nearbyLocs', {
+                enumerable: true,
+                configurable: true,
+                get() {
+                    locGets++;
+                    return [{ id: 1, x: 3200, z: 3200 }];
+                },
+            });
+            return st;
+        };
+        let current = makeState(10, [{ tick: 9, text: 'stale' }]);
+        const real = {
+            tick: () => 10,
+            onTick: () => () => {},
+            ended: new Promise(() => {}),
+            sdk: { getState: () => current },
+        } as unknown as Parameters<typeof borrowSession>[0];
+        const borrowed = borrowSession(real, { logoutComponentId: 182 });
+        try {
+            current = makeState(11, [{ tick: 9, text: 'stale' }, { tick: 11, text: 'fresh' }]);
+            const wrappedSdk = borrowed.session.sdk as unknown as { getState(): Record<string, unknown> };
+            const st1 = wrappedSdk.getState();
+            const st2 = wrappedSdk.getState();
+            expect(st1).toBe(st2);
+            expect(st1.tick).toBe(11);
+            expect(st1.gameMessages).toEqual([{ tick: 11, text: 'fresh' }]);
+            expect(locGets).toBe(0);
+            expect(st1.nearbyLocs).toEqual([{ id: 1, x: 3200, z: 3200 }]);
+            expect(locGets).toBe(1);
+        } finally {
+            borrowed.cleanup();
+        }
     });
 });
