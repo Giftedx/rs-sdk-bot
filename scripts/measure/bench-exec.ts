@@ -217,13 +217,16 @@ function addDispatcherTargets(script: string, args: readonly string[], out: Set<
   }
 }
 
-function addStepTarget(raw: string, out: Set<string>): void {
+function addStepTarget(raw: string, out: Set<string>, directDispatch = false): void {
   try {
     const step = parseStep(raw);
-    if (codeFile.test(step.script) && kind(root, posix(step.script)) === 'file') {
+    const targets = new Set<string>();
+    addDispatcherTargets(step.script, step.args, targets);
+    for (const t of targets) out.add(t);
+    // plan-row-live runs direct dispatcher targets (e.g. aio-quester.ts <quest>) in-process without loading the dispatcher.
+    if ((!directDispatch || targets.size === 0) && codeFile.test(step.script) && kind(root, posix(step.script)) === 'file') {
       out.add(posix(step.script));
     }
-    addDispatcherTargets(step.script, step.args, out);
   } catch { /* ignore non-step args */ }
 }
 
@@ -249,8 +252,9 @@ export function resolveCaseEntries(c: Pick<BenchCase, 'script' | 'scriptArgs'>):
     if (rowId) {
       try {
         const spec = lazy<typeof import('../ironman-live-run/plan-stages')>('../ironman-live-run/plan-stages').PLAN_ROWS[rowId];
+        const directDispatch = posix(targetScript ?? '') === 'scripts/ironman-live-run/plan-row-live.ts';
         if (spec && 'steps' in spec) {
-          for (const step of spec.steps) addStepTarget(step.text, entries);
+          for (const step of spec.steps) addStepTarget(step.text, entries, directDispatch);
         }
       } catch { /* unknown or unreadable row spec */ }
     }
