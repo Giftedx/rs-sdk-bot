@@ -2568,8 +2568,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const knightRefuge: Tile | null = refugeMatch ? { x: Number(refugeMatch[1]), z: Number(refugeMatch[2]) } : null;
     const FOOD_ONLY_TRADE = resolveSetting(cfg, 'FOOD_ONLY_TRADE') === '1';
     const TICKS = cfg.target?.capTicks ?? Number(resolveSetting(cfg, 'TICKS') ?? resolveSetting(cfg, 'CAP') ?? 9000);
+    const explicitBankAt = resolveSetting(cfg, 'BANK_AT');
     const TARGET_LEVEL = parseGoldfarmTargetLevel(cfg);
-    const BANK_AT = Number(resolveSetting(cfg, 'BANK_AT') ?? 25000);
     const FOOD_FROM = resolveSetting(cfg, 'FOOD_FROM')?.trim() || '';
     const STALL_FILL = Number(resolveSetting(cfg, 'STALL_FILL') ?? 10);
     const STALL_SIGHT = resolveSetting(cfg, 'STALL_SIGHT') !== '0';
@@ -2582,6 +2582,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const TARGET_COINS = Number(resolveSetting(cfg, 'TARGET_COINS') ?? 0);
     if (!Number.isSafeInteger(TARGET_COINS) || TARGET_COINS < 0) throw Error('TARGET_COINS must be a whole number of coins');
     const packCoins = () => s.sdk.getInventory().filter(i => i.id === THIEVING_COINS_ID).reduce((n, i) => n + i.count, 0);
+    const BANK_AT = Number(explicitBankAt ?? (TARGET_COINS > 0 ? Math.max(25000, TARGET_COINS + packCoins() + 1000) : 25000));
     let lastPackCoins = packCoins();
     let pickedCoins = 0;
     const coinTargetReached = () => {
@@ -2596,6 +2597,47 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     await waitUntil(s, () => !!s.sdk.getState()?.player && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0, { timeoutTicks: 5 });
     const p0 = s.sdk.getState()?.player;
     if (!p0 || p0.level !== 0 || Math.max(Math.abs(p0.worldX - 2655), Math.abs(p0.worldZ - 3300)) > 60) {
+        if (p0 && p0.level === 0) {
+            const st0 = s.sdk.getState();
+            const pack0 = s.sdk.getInventory();
+            const cnt0 = (id: number) => pack0.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+            const nearBank = (st0?.nearbyLocs ?? []).some((l: any) => /bank/i.test(l.name) && (l.distance ?? 99) <= 8)
+                || (st0?.nearbyNpcs ?? []).some((n: any) => /banker/i.test(n.name) && (n.distance ?? 99) <= 8);
+            if (
+                nearBank
+                && (s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 51
+                && pack0.length < 28
+                && (cnt0(563) < 2 || cnt0(555) < 2)
+            ) {
+                const openStart = typeof s.direct === 'function'
+                    ? await ensureBankOpen(s as any, { boundsRadius: 8, requireObservation: true, timeoutTicks: 8, stop })
+                    : await s.bot.openBank().then(r => ({ ok: r.success }));
+                if (openStart.ok) {
+                    const bankItems = s.sdk.getState()?.bank?.items ?? [];
+                    const needLaw = Math.max(0, 2 - cnt0(563));
+                    const needWater = Math.max(0, 2 - cnt0(555));
+                    const hasLaw = bankItems.filter(i => i.id === 563).reduce((n, i) => n + i.count, 0);
+                    const hasWater = bankItems.filter(i => i.id === 555).reduce((n, i) => n + i.count, 0);
+                    if (hasLaw >= needLaw && hasWater >= needWater) {
+                        const reqs: { id: number; amount: number }[] = [];
+                        if (needLaw > 0) reqs.push({ id: 563, amount: needLaw });
+                        if (needWater > 0) reqs.push({ id: 555, amount: needWater });
+                        if (reqs.length > 0) {
+                            const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
+                            if (typeof s.direct === 'function') {
+                                await withdrawBatchFast(s as any, reqs, waitBank);
+                            } else {
+                                for (const r of reqs) {
+                                    const row = bankItems.find(i => i.id === r.id);
+                                    if (row) await s.bot.withdrawItem(row, r.amount);
+                                }
+                            }
+                        }
+                    }
+                    await s.bot.closeBank().catch(() => undefined);
+                }
+            }
+        }
         const there = await defaultWalkTargetPersist(s, { x: 2654, z: 3283, level: 0 }, 4, cfg.deps);
         if (!there.ok) throw Error(`travel to Ardougne from ${p0?.worldX},${p0?.worldZ},${p0?.level ?? 0} failed: ${there.reason} ${there.detail}`);
     }

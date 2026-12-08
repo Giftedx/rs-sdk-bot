@@ -2210,26 +2210,50 @@ export async function runEssenceGatherer(
         if (!allowShop || over()) return;
         const tierNow = tierBoundaryOf(miningLevel(), [1, 6, 21, 31, 41]);
         if (!shouldAttemptShopUpgrade(shopGate, tierNow, s.tick())) return;
-        if (hasFastBank && !st()?.bank?.isOpen && !readyForDirectVarrockBank()) {
-            await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2, readyForDirectVarrockBank);
-        } else if (!hasFastBank && !(await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2))) {
+        const hasBestPick = [...inv(), ...eq()].some(i => i.id === BEST_PICKAXE);
+        if (hasBestPick) {
+            recordShopAttempt(shopGate, tierNow, s.tick(), true);
             return;
         }
-        if (over()) return;
-        await openBank();
-        if (!(await waitUntil(s, () => over() || !!s.bankObservation?.(), { timeoutTicks: 10 })) || over()) {
-            throw Error('essence shop check bank observation absent');
+        const curPos = pos();
+        const directShopWithPackCoins = !hasBestPick
+            && miningLevel() >= 41
+            && count(995) >= 32000
+            && inv().length < 28
+            && !!curPos
+            && dist(ESSENCE_BANK_SPOT, curPos) > 60;
+        let bankItems: readonly { id: number; name: string; count: number; slot?: number }[] = [];
+        let plan: ReturnType<typeof planToolShopUpgrade> | undefined;
+        if (directShopWithPackCoins) {
+            plan = planToolShopUpgrade(
+                'mining-pickaxe',
+                [...inv(), ...eq().filter(e => e.slot === 3)],
+                count(995),
+                { mining: miningLevel(), attack: s.sdk.getSkill('Attack')?.baseLevel ?? 1 },
+                { allowedShops: ['pickaxeshop'], onlyWhenStarterOrMissing: true, priceBufferRatio: 1 },
+            );
+        } else {
+            if (hasFastBank && !st()?.bank?.isOpen && !readyForDirectVarrockBank()) {
+                await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2, readyForDirectVarrockBank);
+            } else if (!hasFastBank && !(await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2))) {
+                return;
+            }
+            if (over()) return;
+            await openBank();
+            if (!(await waitUntil(s, () => over() || !!s.bankObservation?.(), { timeoutTicks: 10 })) || over()) {
+                throw Error('essence shop check bank observation absent');
+            }
+            bankItems = s.bankObservation!()!.items;
+            const stock = [...inv(), ...eq().filter(e => e.slot === 3), ...bankItems];
+            const totalCoins = stock.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+            plan = planToolShopUpgrade(
+                'mining-pickaxe',
+                stock,
+                totalCoins,
+                { mining: miningLevel(), attack: s.sdk.getSkill('Attack')?.baseLevel ?? 1 },
+                { allowedShops: ['pickaxeshop'], onlyWhenStarterOrMissing: true },
+            );
         }
-        const bankItems = s.bankObservation!()!.items;
-        const stock = [...inv(), ...eq().filter(e => e.slot === 3), ...bankItems];
-        const totalCoins = stock.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
-        const plan = planToolShopUpgrade(
-            'mining-pickaxe',
-            stock,
-            totalCoins,
-            { mining: miningLevel(), attack: s.sdk.getSkill('Attack')?.baseLevel ?? 1 },
-            { allowedShops: ['pickaxeshop'], onlyWhenStarterOrMissing: true },
-        );
         if (plan) {
             const res = await executeShopToolPurchase(
                 sessionToolHooks(s, {
@@ -2251,12 +2275,15 @@ export async function runEssenceGatherer(
                     targetId: plan.target.id,
                     shop: 'pickaxeshop',
                     maxBudget: plan.coinBudgetNeeded,
-                    returnBankSpot: ESSENCE_BANK_SPOT,
+                    returnBankSpot: directShopWithPackCoins ? undefined : ESSENCE_BANK_SPOT,
                 },
             );
             recordShopAttempt(shopGate, tierNow, s.tick(), res.bought);
             if (res.bought) {
                 console.log(`ESSENCE_SHOP_PICKAXE ${JSON.stringify(res)}`);
+                if (hasFastBank && !st()?.bank?.isOpen && !readyForDirectVarrockBank()) {
+                    await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2, readyForDirectVarrockBank);
+                }
                 await openBank();
                 const spareCoins = inv().find(i => i.id === 995);
                 if (spareCoins && !over()) await depositObserved(s, spareCoins);
@@ -2265,9 +2292,11 @@ export async function runEssenceGatherer(
         } else {
             recordShopAttempt(shopGate, tierNow, s.tick(), true);
         }
-        if (hasFastBank && !plan && keepOpenForPickCheck && !over() && st()?.bank?.isOpen) return;
-        await action('close-shop-bank', () => s.bot.closeBank());
-        await waitUntil(s, () => over() || !st()?.bank.isOpen, { timeoutTicks: 5 });
+        if (hasFastBank && keepOpenForPickCheck && !over() && st()?.bank?.isOpen) return;
+        if (st()?.bank?.isOpen) {
+            await action('close-shop-bank', () => s.bot.closeBank());
+            await waitUntil(s, () => over() || !st()?.bank.isOpen, { timeoutTicks: 5 });
+        }
     };
 
     const checkPickaxe = async () => {
