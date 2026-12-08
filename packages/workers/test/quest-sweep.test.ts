@@ -3077,3 +3077,14 @@ test('reservedUpcomingExitLaws counts upcoming QUEST_EXIT_RUNES laws for unlocke
     expect(reservedUpcomingExitLaws(['tbwt', 'zanaris', 'crest'], 31)).toBe(1);
     expect(reservedUpcomingExitLaws(['zanaris', 'biohazard'], 51)).toBe(3);
 });
+
+test('withExitRunes stages optional Iban Blast kit for Regicide at Magic >= 50 while trimming sharks to fit 28 slots', () => {
+    const food = sweepNeeds(sweepPreset('regicide'), true, 'regicide');
+    const base = sweepNeeds(sweepPreset('regicide'), false, 'regicide');
+    const out = withExitRunes(base, food, 'regicide', 51);
+    expect(out.base.get(563)).toBe(5);
+    expect(out.food.get(1409)).toBe(1);
+    expect(out.food.get(560)).toBe(15);
+    expect(out.food.get(554)).toBe(75);
+    expect(out.food.get(385)).toBe(8);
+});
