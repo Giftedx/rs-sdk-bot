@@ -124,7 +124,7 @@ export async function fmUnlock(s: Session, level = 30, cap = 2000) {
         const want = logsFor(fmXp(s), level);
         await prepare(s, want);
         await chop(s, want);
-        const o = firemakingOptions({ TARGET_LEVEL: String(level), LOG: 'normal', TOOL_BUDGET: '0', CAP: String(cap) });
+        const o = firemakingOptions({ TARGET_LEVEL: String(level), LOG: 'normal', TOOL_BUDGET: '0', PACK_ONLY: '1', CAP: String(cap) });
         const r = await runFiremaking(s, o, DRAYNOR_SITE);
         burnt += r.logsBurnt ?? 0;
         console.log(`FM_UNLOCK_BURN ${JSON.stringify({ round, want, ok: r.ok, stop: r.stop, level: r.level, logs: r.logsBurnt, failure: r.failure, refused: r.refused })}`);

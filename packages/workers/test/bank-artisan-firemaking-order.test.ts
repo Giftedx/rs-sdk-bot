@@ -567,3 +567,84 @@ test('direct runFiremaking batches tinderbox + logs in one tick, skips walk-clos
         for (const spy of spies) spy.mockRestore();
     }
 });
+
+test('PACK_ONLY=1 skips entry bank open when tinderbox and logs are already in the pack', async () => {
+    expect(firemakingOptions({ TARGET_LEVEL: '30', PACK_ONLY: '1' })).toMatchObject({ packOnly: true });
+    let tick = 0;
+    const player = { worldX: 3085, worldZ: 3244, level: 0, lifeId: 1, respawnCount: 0, isDead: false };
+    const skill = { name: 'Firemaking', level: 1, baseLevel: 1, experience: 0 };
+    const health = { name: 'Hitpoints', level: 10, baseLevel: 10, experience: 1154 };
+    const inv: any[] = [
+        { id: TINDERBOX, count: 1, slot: 0, name: 'Tinderbox' },
+        { id: LOGS.normal.id, count: 1, slot: 1, name: 'Logs' },
+    ];
+    let pending = false;
+    const s: any = {
+        name: 'packonlyfixture',
+        client: { executeBotAction: async () => {}, membersAccount: false },
+        tick: () => tick,
+        onTick: () => () => {},
+        ended: new Promise(() => {}),
+        bankObservation: () => null,
+        sdk: {
+            getState: () => ({
+                player,
+                inventory: inv,
+                equipment: [],
+                skills: [skill, health],
+                gameMessages: [],
+                nearbyLocs: [],
+                bank: { isOpen: false, items: [] },
+                dialog: { isOpen: false },
+                interface: { isOpen: false },
+            }),
+            getInventory: () => inv,
+            getSkill: (n: string) => (n === 'Firemaking' ? skill : health),
+            getSkillXp: (n: string) => (n === 'Firemaking' ? skill.experience : health.experience),
+            sendUseItemOnItem: async (_a: number, b: number) => {
+                const idx = inv.findIndex(i => i.slot === b);
+                if (idx < 0) return { success: false };
+                inv.splice(idx, 1);
+                pending = true;
+                return { success: true };
+            },
+        },
+        bot: {
+            openBank: async () => { throw Error('unexpected openBank'); },
+            closeBank: async () => ({ success: true }),
+            withdrawItem: async () => { throw Error('unexpected withdrawItem'); },
+        },
+    };
+    const advance = () => {
+        tick++;
+        if (pending) {
+            skill.experience += 1000;
+            skill.baseLevel = skill.level = 10;
+            pending = false;
+        }
+    };
+    const spies = [
+        spyOn(BotActions.prototype, 'openBank').mockImplementation(s.bot.openBank),
+        spyOn(ticks, 'waitTicks').mockImplementation(async () => { advance(); }),
+        spyOn(ticks, 'waitUntil').mockImplementation(async (_s, pred) => {
+            for (let i = 0; i < 4; i++) {
+                if (pred(undefined)) return true;
+                advance();
+            }
+            return false;
+        }),
+        spyOn(walking, 'sessionWalker').mockResolvedValue({} as any),
+        spyOn(walking, 'walkPath').mockImplementation(async (_d, points) => {
+            const p = points.at(-1)!;
+            player.worldX = p.x;
+            player.worldZ = p.z;
+            return { ok: true, ticks: 1 } as any;
+        }),
+    ];
+    try {
+        const r = await runFiremaking(s, firemakingOptions({ TARGET_LEVEL: '10', LOG: 'normal', TOOL_BUDGET: '0', PACK_ONLY: '1' }), DRAYNOR_SITE);
+        expect(r).toMatchObject({ ok: true, stop: 'target', logsBurnt: 1, bankTrips: 0, tinderbox: { source: 'pack', spent: 0 } });
+    } finally {
+        for (const spy of spies) spy.mockRestore();
+    }
+});
