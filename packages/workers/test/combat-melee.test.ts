@@ -15,6 +15,7 @@ import {
     ammoPiles,
     anothersFight,
     bankCombatLoot,
+    checkUntilBankedBeforeFight,
     chickenCombatUnlockMode,
     chickenCombatUnlockPlan,
     chickenCombatUnlockStyle,
@@ -2130,6 +2131,206 @@ test('ardougne_guard UNTIL_ITEM observes already-banked body talisman and finish
         expect(walkedTo.length).toBe(1);
         expect(Math.max(Math.abs(walkedTo[0]!.x - 2613), Math.abs(walkedTo[0]!.z - 3092))).toBeLessThanOrEqual(3);
         expect(res.detail).toContain('held=true');
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('UNTIL_ITEM runs skip global junk loot and unrelated drops so pack slots stay free', async () => {
+    let tick = 0;
+    let generation = 0;
+    let open = false;
+    let kills = 0;
+    let attackXp = 273742;
+    const inv: any[] = Array.from({ length: 16 }, (_, slot) => ({ id: 379, name: 'Lobster', count: 1, slot }));
+    const bank: any[] = [{ id: 379, name: 'Lobster', count: 20 }];
+    const eq: any[] = [{ id: 1333, name: 'Rune scimitar', count: 1, slot: 3 }];
+    let ground: any[] = [];
+    const makeWizard = (index: number) => ({
+        index, id: 172, name: 'Dark wizard', x: 2908, z: 3334, distance: 2, reachable: true,
+        inCombat: false, targetIndex: -1, hp: 20, maxHp: 20, optionsWithIndex: [{ text: 'Attack', opIndex: 1 }],
+    });
+    let npc: any = makeWizard(4);
+    const player: any = { worldX: 2908, worldZ: 3334, level: 0, lifeId: 1, respawnCount: 0, isDead: false, combat: { inCombat: false, targetType: 'none', targetIndex: -1 } };
+    const pickedIds: number[] = [];
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const f of listeners) f();
+    }, 1);
+    const s: any = {
+        name: 'dw-skip-junk',
+        client: { selfSlot: 1, executeBotAction: () => ({ success: true }), npc: {} },
+        ended: new Promise(() => {}),
+        tick: () => tick,
+        onTick: (f: () => void) => {
+            listeners.add(f);
+            return () => listeners.delete(f);
+        },
+        bankObservation: () => (open ? { generation, items: bank } : null),
+        sdk: {
+            getState: () => ({
+                player,
+                inventory: inv,
+                equipment: eq,
+                groundItems: ground,
+                nearbyNpcs: npc ? [npc] : [],
+                nearbyLocs: [],
+                bank: { isOpen: open, items: bank },
+                interface: { isOpen: false },
+            }),
+            getInventory: () => inv,
+            getEquipment: () => eq,
+            getSkill: (name: string) => ({
+                level: name === 'Prayer' ? 1 : 60,
+                baseLevel: name === 'Prayer' ? 1 : 60,
+                experience: name === 'Attack' ? attackXp : 273742,
+            }),
+            getStateAge: () => 0,
+            sendCloseModal: async () => { open = false; },
+        },
+        bot: {
+            openBank: async () => { open = true; generation++; return { success: true }; },
+            closeInterface: async () => { open = false; return { success: true }; },
+            closeBank: async () => { open = false; return { success: true }; },
+            depositItem: async (item: any) => {
+                const idx = inv.indexOf(item);
+                if (idx >= 0) {
+                    const row = bank.find(r => r.id === item.id);
+                    if (row) row.count += item.count;
+                    else bank.push({ id: item.id, name: item.name, count: item.count });
+                    inv.splice(idx, 1);
+                    generation++;
+                }
+                return { success: true };
+            },
+            withdrawItem: async (item: any, n: number) => {
+                const row = bank.find(r => r.id === item.id);
+                if (!row || row.count < n) return { success: false };
+                row.count -= n;
+                for (let k = 0; k < n; k++) inv.push({ id: item.id, name: item.name, count: 1, slot: inv.length });
+                generation++;
+                return { success: true };
+            },
+            attack: async () => {
+                kills++;
+                attackXp += 1500;
+                npc = null;
+                ground = kills === 1
+                    ? [
+                        { id: 995, name: 'Coins', count: 29, x: 2908, z: 3334, distance: 1, reachable: true },
+                        { id: 1444, name: 'Water talisman', count: 1, x: 2908, z: 3334, distance: 1, reachable: true },
+                    ]
+                    : [{ id: 1442, name: 'Fire talisman', count: 1, x: 2908, z: 3334, distance: 1, reachable: true }];
+                if (kills === 1) npc = makeWizard(5);
+                return { success: true };
+            },
+            pickupItem: async (item: any) => {
+                pickedIds.push(item.id);
+                ground = ground.filter(g => g !== item);
+                inv.push({ id: item.id, name: item.name, count: item.count, slot: inv.length });
+                return { success: true };
+            },
+        },
+    };
+    try {
+        const res = await runGenericCombatSession(s, {
+            target: 'dark_wizard',
+            cap: 500,
+            untilItemName: 'fire talisman',
+            walk: async () => true,
+        });
+        expect(res.ok).toBe(true);
+        expect(res.untilHeld).toBe(true);
+        expect(pickedIds).toEqual([1442]);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('checkUntilBankedBeforeFight withdraws teleport runes and casts Camelot Teleport when >80 tiles from bankSpot', async () => {
+    let tick = 0;
+    let generation = 0;
+    let open = false;
+    const inv: any[] = [];
+    const bank: any[] = [
+        { id: 563, name: 'Law rune', count: 10, slot: 0 },
+        { id: 556, name: 'Air rune', count: 50, slot: 1 },
+    ];
+    const player: any = { worldX: 2613, worldZ: 3091, level: 0 };
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => { tick++; for (const f of listeners) f(); }, 1);
+    const { componentId } = await import('../../core/src/logout');
+    const camelotComp = componentId('magic:camelot_teleport');
+    let castCamelot = false;
+    const reindex = () => inv.forEach((it, idx) => { it.slot = idx; });
+    const s: any = {
+        name: 'until-tele-check',
+        ended: new Promise(() => {}),
+        tick: () => tick,
+        onTick: (f: () => void) => { listeners.add(f); return () => listeners.delete(f); },
+        bankObservation: () => ({ generation, items: bank }),
+        direct: async (cmd: any) => {
+            if (cmd.type === 'bankWithdraw') {
+                const row = bank.find(b => b.slot === cmd.slot);
+                if (!row || row.count < cmd.amount) return { success: false };
+                row.count -= cmd.amount;
+                const ex = inv.find(i => i.id === row.id);
+                if (ex) ex.count += cmd.amount;
+                else inv.push({ id: row.id, name: row.name, count: cmd.amount, slot: inv.length });
+                reindex();
+                generation++;
+                return { success: true };
+            }
+            if (cmd.type === 'clickComponent' && cmd.componentId === camelotComp) {
+                castCamelot = true;
+                inv.length = 0;
+                player.worldX = 2757;
+                player.worldZ = 3478;
+                return { success: true };
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player,
+                inventory: inv,
+                equipment: [],
+                bank: { isOpen: open, items: bank },
+                interface: { isOpen: false },
+            }),
+            getInventory: () => inv,
+            getSkill: (name: string) => name === 'Magic' ? { level: 99, baseLevel: 99 } : { level: 60, baseLevel: 60 },
+            sendCloseModal: async () => { open = false; },
+        },
+        bot: {
+            openBank: async () => { open = true; generation++; return { success: true }; },
+            closeInterface: async () => { open = false; return { success: true }; },
+        },
+    };
+    const untilStub = {
+        anyInPack: () => false,
+        allSatisfied: () => false,
+        allHeldInBank: () => false,
+        packIds: () => [],
+        syncBank: () => {},
+        markDeposited: () => {},
+        markDepositedIfMissingFromPack: () => {},
+    };
+    try {
+        const held = await checkUntilBankedBeforeFight(
+            s,
+            { x: 2613, z: 3092 },
+            async (x, z) => { player.worldX = x; player.worldZ = z; return true; },
+            untilStub,
+            () => {},
+            { bankSpot: { x: 2946, z: 3368 }, stop: () => false },
+        );
+        expect(held).toBe(false);
+        expect(castCamelot).toBe(true);
+        expect(player.worldX).toBe(2757);
+        expect(player.worldZ).toBe(3478);
+        expect(inv.length).toBe(0);
     } finally {
         clearInterval(timer);
     }
