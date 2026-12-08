@@ -381,6 +381,14 @@ try {
                 reqs.push({ id: a.id, amount: 1, item: a });
                 break;
             }
+            const queuedAxeTier = reqs.reduce((best, r) => {
+                const m = /^(\w+) axe$/i.exec(r.item.name);
+                return m && AXES.includes(m[1]!.toLowerCase() as Axe) ? Math.max(best, tier(m[1]!.toLowerCase() as Axe)) : best;
+            }, tier(axeHeld()));
+            if (queuedAxeTier < tier('steel') && (lvl() < TARGET || !axeHeld()) && coins() < 200) {
+                const bankCoins = items().find(i => i.id === 995 && i.count >= 200 - coins());
+                if (bankCoins) reqs.push({ id: bankCoins.id, amount: 200 - coins(), item: bankCoins });
+            }
             if (reqs.length > 0) {
                 const fastOk = hasFastBankDirect(s)
                     && (await withdrawBatchFast(s, reqs.map(r => ({ id: r.id, amount: r.amount })), fastBankWaitUntil(s), {
@@ -389,8 +397,8 @@ try {
                     })).ok;
                 if (!fastOk) {
                     for (const r of reqs) {
-                        if (has(new RegExp(`^${r.item.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'))) continue;
-                        const w = await s.bot.withdrawItem(r.item, 1, { asNote: false });
+                        if (r.id !== 995 && has(new RegExp(`^${r.item.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'))) continue;
+                        const w = await s.bot.withdrawItem(r.item, r.amount, { asNote: false });
                         if (!w.success) lastFail = `withdraw ${r.item.name}: ${w.message}`;
                     }
                 }
