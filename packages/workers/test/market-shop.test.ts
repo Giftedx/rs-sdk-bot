@@ -23,6 +23,7 @@ import {
     nativeMerchant,
     observeMerchantQuote,
     openEarthBankObserved,
+    pickStartupShopBank,
     planShopPurchases,
     profileRefusal,
     resolveShopProfile,
@@ -884,3 +885,15 @@ test('a static plan that stops at the ranging guild wall is short of the bow sho
     expect(planShortOf({ x: 0, z: 0 }, { x: 10, z: 10 }, [{ x: 5, z: 5 }, { x: 9, z: 8 }], 2)).toBeUndefined();
     expect(planShortOf({ x: 10, z: 9 }, { x: 10, z: 10 }, [], 2)).toBeUndefined();
 }, 60_000);
+
+test('pickStartupShopBank stages at nearby open bank when start is >40 tiles from conf.bankSpot', () => {
+    const zaffBank = PROFILES.zaff!.bankSpot;
+    // Seers bank start (2724,3493) uses Seers bank instead of walking to Varrock west first.
+    const seers = pickStartupShopBank({ worldX: 2724, worldZ: 3493, level: 0 }, zaffBank, false, false);
+    expect(seers).toBeDefined();
+    expect(Math.max(Math.abs(seers!.x - 2724), Math.abs(seers!.z - 3493))).toBeLessThanOrEqual(24);
+    // Within 40 tiles of conf.bankSpot, in a realm, or preFundedStackable skips nearStartBank.
+    expect(pickStartupShopBank({ worldX: 3190, worldZ: 3436, level: 0 }, zaffBank, false, false)).toBeUndefined();
+    expect(pickStartupShopBank({ worldX: 2724, worldZ: 3493, level: 0 }, zaffBank, true, false)).toBeUndefined();
+    expect(pickStartupShopBank({ worldX: 2724, worldZ: 3493, level: 0 }, zaffBank, false, true)).toBeUndefined();
+});

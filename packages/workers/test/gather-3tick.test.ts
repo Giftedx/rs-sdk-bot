@@ -5,11 +5,15 @@ import { Spells } from '../../../vendor/rs-sdk/sdk/spells';
 import {
     KNIFE,
     NORMAL_LOGS,
+    OAK_LOGS,
     USER_EVENT_CAP,
+    WILLOW_LOGS,
     dropSlotsBurst,
     droppableSlotsWithProtectedLog,
+    findKnifeResetLog,
     hasKnifeAndLogs,
     knifeCut,
+    pickKnifeResetLog,
     protectedLogSlot,
     runWcKnifeCycle,
     type KnifeAction,
@@ -1112,4 +1116,104 @@ test('pickFishingApproachTile picks shortest expanded-step cardinal tile and rea
         steps: 2,
         runOn: false,
     });
+});
+
+test('findKnifeResetLog and runMiningSession support willow/oak reset logs when Fletching level allows', async () => {
+    expect(pickKnifeResetLog([{ id: WILLOW_LOGS, count: 5 }], 34)).toBeUndefined();
+    expect(pickKnifeResetLog([{ id: OAK_LOGS, count: 2 }, { id: WILLOW_LOGS, count: 5 }], 35)).toEqual({
+        id: OAK_LOGS,
+        fletchLevel: 20,
+        menu: 'skill_multi2:make1_a',
+    });
+    expect(findKnifeResetLog([item(KNIFE, 1), item(WILLOW_LOGS, 2)], 35)).toEqual({
+        id: WILLOW_LOGS,
+        fletchLevel: 35,
+        menu: 'skill_multi2:make1_a',
+    });
+    expect(findKnifeResetLog([item(KNIFE, 1), item(WILLOW_LOGS, 2), item(NORMAL_LOGS, 3)], 99)).toEqual({
+        id: NORMAL_LOGS,
+        fletchLevel: 1,
+        menu: 'skill_multi3:make1_a',
+    });
+
+    const profile = miningProfiles().find(p => p.name === 'iron_rock_table')!;
+    const zooRocks = siteRocks(profile, { x: 2602, z: 3232, level: 0 }, 8);
+    let tick = 0;
+    let xp = 0;
+    let rollAt = -1;
+    let delay = -10;
+    const inv = [item(1275, 0, 'Rune pickaxe'), item(KNIFE, 1, 'Knife'), item(WILLOW_LOGS, 2, 'Willow logs')];
+    const directs: any[] = [];
+    const s: any = {
+        name: 'MineWillow',
+        ended: new Promise(() => {}),
+        tick: () => tick,
+        direct: async (a: any) => {
+            directs.push(a);
+            if (a.type === 'clickComponent') delay = Math.max(delay, tick + 1 + 2);
+            if (a.type === 'interactLoc') rollAt = Math.max(delay, tick + 1);
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player: { worldX: zooRocks[0]!.x, worldZ: zooRocks[0]!.z - 1, level: 0, hp: 10, lifeId: 1 },
+                skills: [
+                    { name: 'Mining', level: 50, baseLevel: 50, experience: xp },
+                    { name: 'Fletching', level: 35, baseLevel: 35, experience: 22406 },
+                    { name: 'Hitpoints', level: 10, baseLevel: 10, experience: 1154 },
+                ],
+                inventory: inv.map(i => ({ ...i })),
+                equipment: [{ slot: 3, id: 1275, name: 'Rune pickaxe' }],
+                nearbyPlayers: [],
+                nearbyLocs: zooRocks.slice(0, 3).map(r => ({
+                    id: profile.rocks[0]!,
+                    name: 'Rocks',
+                    x: r.x,
+                    z: r.z,
+                    level: 0,
+                    reachable: true,
+                    distance: 1,
+                    optionsWithIndex: [{ text: 'Mine', opIndex: 1 }],
+                })),
+            }),
+            getInventory: () => inv.map(i => ({ ...i })),
+            getEquipment: () => [{ slot: 3, id: 1275, name: 'Rune pickaxe' }],
+            getSkill: (name: string) =>
+                name === 'Mining'
+                    ? { name: 'Mining', level: 50, baseLevel: 50, experience: xp }
+                    : name === 'Fletching'
+                      ? { name: 'Fletching', level: 35, baseLevel: 35, experience: 22406 }
+                      : undefined,
+            getSkillXp: () => xp,
+            sendInteractLoc: async () => ({ success: true }),
+            sendDropItem: async () => ({ success: true }),
+            sendCloseModal: async () => ({ success: true }),
+        },
+        onTick: (fn: () => void) => {
+            const id = setInterval(() => {
+                tick++;
+                if (tick === rollAt) {
+                    inv.push(item(440, 10 + inv.length, 'Iron ore'));
+                    xp += 350;
+                    rollAt = -1;
+                }
+                fn();
+            }, 1);
+            return () => clearInterval(id);
+        },
+        bot: { closeBank: async () => undefined },
+    };
+    const res = await runMiningSession(
+        s,
+        {
+            skill: 'mining',
+            method: 'at-site',
+            args: ['iron_rock_table', '1', '20'],
+            env: { MINING_ROTATE: '1', MINING_DROP: '0', MINING_KNIFE: '1', IDLE_TICKS: '10' },
+        },
+        () => false,
+    );
+    expect(res.ok).toBe(true);
+    expect(directs.some(a => a.type === 'useItemOnItem' && a.sourceSlot === 1 && a.targetSlot === 2)).toBe(true);
+    expect(directs.some(a => a.type === 'clickComponent' && a.componentId === componentId('skill_multi2:make1_a'))).toBe(true);
 });

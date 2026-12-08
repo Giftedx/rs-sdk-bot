@@ -35,12 +35,17 @@ export const HERO_PREP_ITEMS = {
 } as const;
 
 const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
+const VARROCK_GEN_STORE = { x: 3217, z: 3415, level: 0 } as const;
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
-const VARROCK_FOUNTAIN = { x: 3190, z: 3468, level: 0 } as const;
+const FALADOR_WATERPUMP = { x: 2949, z: 3381, level: 0 } as const;
 const ACHIETTIES_SPOT = { x: 2904, z: 3510, level: 0 } as const;
 const FOOD_TIERS = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
-const MELEE_WEPS = [4587, 1305, 1434, 1377, 1333, 1303, 1289, 1329, 2402, 35] as const;
+const MELEE_WEPS = [4587, 1305, 1434, 1377, 1333, 1303, 1289, 1329, 35, 2402] as const;
 const AXES = [1359, 1357, 1355, 1353, 1351] as const;
+const DRUID_IGNORE_NON_HARRA_IDS = [
+    199, 201, 209, 211, 213, 215, 217, 219, // ignore low/unneeded non-harralander herbs (keep 203 tarromin & 207 ranarr)
+    231, 1617, 1619, 1621, 1623, 985, 987, // snape grass, uncuts, key halves
+] as const;
 
 async function closeAnyDialog(q: QuestPrepHandle): Promise<void> {
     for (let i = 0; i < 6 && q.dialogOpen(); i++) {
@@ -98,7 +103,7 @@ async function fillVialAtFountain(q: QuestPrepHandle, fountainSpot: { x: number;
     for (let k = 0; k < 5 && !q.has(HERO_PREP_ITEMS.vialWater); k++) {
         await q.guard('fill vial');
         const water = (q.st()?.nearbyLocs ?? [])
-            .filter((l: any) => l.id === 879 || l.id === 874 || /^fountain$|^sink$/i.test(l.name ?? ''))
+            .filter((l: any) => l.id === 879 || l.id === 874 || /fountain|sink|pump|well/i.test(l.name ?? ''))
             .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999))[0];
         if (water) await q.useOnLoc(HERO_PREP_ITEMS.vialEmpty, water);
         await q.waitUntil(() => q.has(HERO_PREP_ITEMS.vialWater), 8);
@@ -116,12 +121,18 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
     const needBody = (bank[HERO_PREP_ITEMS.blackBody] ?? 0) === 0;
     const needHelm = (bank[HERO_PREP_ITEMS.blackHelm] ?? 0) === 0;
     const needLegs = (bank[HERO_PREP_ITEMS.blackLegs] ?? 0) === 0;
-    if (needBody || needHelm || needLegs) {
+    let needTinder = (bank[HERO_PREP_ITEMS.tinderbox] ?? 0) === 0;
+    if (needBody || needHelm || needLegs || needTinder) {
         await withdrawIdsChecked(q, [{ id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 10_000) }]);
         await closeBankChecked(q);
         if (needBody) {
             await q.travel('to horvik', { x: 3229, z: 3438, tol: 2 });
             await buyFromNpcShop(q, /^horvik$/i, [{ id: HERO_PREP_ITEMS.blackBody, pattern: /^black platebody$/i, wantTotal: 1 }]);
+        }
+        if (needTinder) {
+            await q.travel('to varrock general store', { x: VARROCK_GEN_STORE.x, z: VARROCK_GEN_STORE.z, tol: 2 });
+            await buyFromNpcShop(q, /shop keeper|shop assistant/i, [{ id: HERO_PREP_ITEMS.tinderbox, pattern: /^tinderbox$/i, wantTotal: 1 }]);
+            needTinder = false;
         }
         if (needHelm || needLegs) {
             await buyValaineBlackArmour(q, needHelm, needLegs);
@@ -135,28 +146,25 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
         bank = bankCounts(q.s);
     }
 
+    const needDruidsForHerb =
+        (bank[HERO_PREP_ITEMS.harralanderUnf] ?? 0) === 0 &&
+        (bank[HERO_PREP_ITEMS.harralander] ?? 0) === 0 &&
+        (bank[HERO_PREP_ITEMS.grimyHarralander] ?? 0) === 0;
+    const needVialFill =
+        (bank[HERO_PREP_ITEMS.harralanderUnf] ?? 0) === 0 &&
+        (bank[HERO_PREP_ITEMS.vialWater] ?? 0) === 0;
+
     if ((bank[HERO_PREP_ITEMS.harralanderUnf] ?? 0) === 0) {
-        if ((bank[HERO_PREP_ITEMS.harralander] ?? 0) === 0 && (bank[HERO_PREP_ITEMS.grimyHarralander] ?? 0) === 0) {
+        if (needDruidsForHerb) {
+            bank = await openBankChecked(q, 'falador druid prep bank', FALADOR_WEST_BANK);
+            await depositAllExcept(q, new Set());
+            bank = bankCounts(q.s);
             const wep = MELEE_WEPS.find(id => (bank[id] ?? 0) > 0);
-            if (wep) {
-                await withdrawIdsChecked(q, [{ id: wep, amount: 1 }]);
-                await closeBankChecked(q);
-                await equipFirstOwned(q, MELEE_WEPS);
-            } else {
-                await closeBankChecked(q);
-            }
-            for (let round = 0; round < 8; round++) {
-                await runGenericCombatSession(q.s as any, {
-                    target: 'taverley_druid',
-                    cap: 1800,
-                    maximum: 45,
-                    env: { BANK_PACK: '1' },
-                });
-                bank = await openBankChecked(q, 'post druid harralander check', FALADOR_WEST_BANK);
-                await unequipAll(q);
-                await depositAllExcept(q, new Set());
-                bank = bankCounts(q.s);
-                if ((bank[HERO_PREP_ITEMS.harralander] ?? 0) > 0 || (bank[HERO_PREP_ITEMS.grimyHarralander] ?? 0) > 0) break;
+            const hasVialWater = (bank[HERO_PREP_ITEMS.vialWater] ?? 0) > 0;
+            const ignoreIds = hasVialWater
+                ? [...DRUID_IGNORE_NON_HARRA_IDS, HERO_PREP_ITEMS.vialWater]
+                : DRUID_IGNORE_NON_HARRA_IDS;
+            for (let round = 0; round < 5; round++) {
                 if (wep && (bank[wep] ?? 0) > 0) {
                     await withdrawIdsChecked(q, [{ id: wep, amount: 1 }]);
                     await closeBankChecked(q);
@@ -164,6 +172,20 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
                 } else {
                     await closeBankChecked(q);
                 }
+                await runGenericCombatSession(q.s as any, {
+                    target: 'taverley_druid',
+                    cap: 1800,
+                    maximum: 150,
+                    includeGlobalLoot: false,
+                    ignoreLootIds: ignoreIds,
+                    stop: () => q.has(HERO_PREP_ITEMS.harralander) || q.has(HERO_PREP_ITEMS.grimyHarralander),
+                    env: { BANK_PACK: '1' },
+                });
+                bank = await openBankChecked(q, 'post druid harralander check', FALADOR_WEST_BANK);
+                await unequipAll(q);
+                await depositAllExcept(q, new Set());
+                bank = bankCounts(q.s);
+                if ((bank[HERO_PREP_ITEMS.harralander] ?? 0) > 0 || (bank[HERO_PREP_ITEMS.grimyHarralander] ?? 0) > 0) break;
             }
         }
 
@@ -200,7 +222,7 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
                 await buyFromNpcShop(q, /^jatix$/i, [{ id: HERO_PREP_ITEMS.vialEmpty, pattern: /^vial$/i, wantTotal: 1 }]);
                 if (!q.has(HERO_PREP_ITEMS.vialEmpty)) await q.fail('failed to buy vial from Jatix');
             }
-            await fillVialAtFountain(q, VARROCK_FOUNTAIN);
+            await fillVialAtFountain(q, FALADOR_WATERPUMP);
         }
 
         for (let k = 0; k < 3 && !q.has(HERO_PREP_ITEMS.harralanderUnf); k++) {
@@ -209,7 +231,7 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
         }
         if (!q.has(HERO_PREP_ITEMS.harralanderUnf)) await q.fail('failed to brew harralander potion (unf)');
 
-        bank = await openBankChecked(q, 'post harralander unf bank', FALADOR_WEST_BANK);
+        bank = await openBankChecked(q, 'post harralander unf bank', needVialFill || needDruidsForHerb ? FALADOR_WEST_BANK : VARROCK_WEST_BANK);
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
@@ -217,7 +239,7 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
     const needRod = (bank[HERO_PREP_ITEMS.rod] ?? 0) === 0;
     const needBait = (bank[HERO_PREP_ITEMS.bait] ?? 0) < 15;
     const needPick = (bank[HERO_PREP_ITEMS.pickaxe] ?? 0) === 0;
-    const needTinder = (bank[HERO_PREP_ITEMS.tinderbox] ?? 0) === 0;
+    needTinder = (bank[HERO_PREP_ITEMS.tinderbox] ?? 0) === 0;
     const needLogs = (bank[HERO_PREP_ITEMS.logs] ?? 0) === 0;
     if (needRod || needBait || needPick || needTinder || needLogs) {
         const axe = needLogs ? AXES.find(id => (bank[id] ?? 0) > 0) : undefined;
@@ -226,16 +248,16 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
             ...(axe ? [{ id: axe, amount: 1 }] : []),
         ]);
         await closeBankChecked(q);
+        if (needPick) {
+            await q.travel('to bob pickaxe', { x: 3230, z: 3203, tol: 2 });
+            await buyFromNpcShop(q, /^bob$/i, [{ id: HERO_PREP_ITEMS.pickaxe, pattern: /^bronze pickaxe$/i, wantTotal: 1 }]);
+        }
         if (needRod || needBait) {
             await q.travel('to gerrant', { x: 3013, z: 3225, tol: 2 });
             await buyFromNpcShop(q, /^gerrant$/i, [
                 ...(needRod ? [{ id: HERO_PREP_ITEMS.rod, pattern: /^fishing rod$/i, wantTotal: 1 }] : []),
                 ...(needBait ? [{ id: HERO_PREP_ITEMS.bait, pattern: /^fishing bait$/i, wantTotal: 25 }] : []),
             ]);
-        }
-        if (needPick) {
-            await q.travel('to bob pickaxe', { x: 3230, z: 3203, tol: 2 });
-            await buyFromNpcShop(q, /^bob$/i, [{ id: HERO_PREP_ITEMS.pickaxe, pattern: /^bronze pickaxe$/i, wantTotal: 1 }]);
         }
         if (needTinder) {
             await q.travel('to falador general store', { x: 2958, z: 3388, tol: 2 });

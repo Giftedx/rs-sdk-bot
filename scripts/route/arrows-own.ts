@@ -38,13 +38,16 @@ export const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
 export const LUMBRIDGE_CHICKENS = { x: 3229, z: 3298, level: 0 } as const;
 export const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
 export const DRAYNOR_TREES_SPOTS = [
-    { x: 3088, z: 3238, level: 0 },
-    { x: 3072, z: 3254, level: 0 },
-    { x: 3080, z: 3266, level: 0 },
+    { x: 3079, z: 3268, level: 0 },
+    { x: 3090, z: 3282, level: 0 },
+    { x: 3069, z: 3255, level: 0 },
 ] as const;
 export const DRAYNOR_JAIL_GUARD = { x: 3109, z: 3237, r: 12 } as const;
-export const DRAYNOR_BOX = { x0: 3060, x1: 3110, z0: 3224, z1: 3274 } as const;
+export const DRAYNOR_BOX = { x0: 3060, x1: 3110, z0: 3224, z1: 3288 } as const;
 export const AXES_DESC = [1359, 1357, 1355, 1353, 1361, 1349, 1351] as const;
+const STEEL_CLAWS = 3097;
+const WOLFBANE = 2952;
+const FAST_MELEE_DESC = [STEEL_CLAWS, WOLFBANE] as const;
 const AXE_ATTACK_REQ: Readonly<Record<number, number>> = {
     1359: 40,
     1357: 30,
@@ -262,7 +265,7 @@ export async function makeArrowsOwn(
               .filter(b => b.level === p0.level)
               .sort((a, b) => Math.max(Math.abs(a.x - p0.worldX), Math.abs(a.z - p0.worldZ)) - Math.max(Math.abs(b.x - p0.worldX), Math.abs(b.z - p0.worldZ)))[0]
         : undefined;
-    const inspectBank = nearestBank && p0 && Math.max(Math.abs(nearestBank.x - p0.worldX), Math.abs(nearestBank.z - p0.worldZ)) <= 80
+    const inspectBank = nearestBank && p0 && Math.max(Math.abs(nearestBank.x - p0.worldX), Math.abs(nearestBank.z - p0.worldZ)) <= 20
         ? nearestBank
         : VARROCK_WEST_BANK;
     await openTargetBank(inspectBank);
@@ -305,46 +308,56 @@ export async function makeArrowsOwn(
     const bankItems = () => s.sdk.getState()?.bank?.items ?? [];
     await depositPack(s, i => [IRON_ARROW, IRON_TIP, HEADLESS, FEATHER, SHAFT, KNIFE, ...AXES_DESC].includes(i.id));
     if (held(HAMMER) > 0) {
-        const h = inv().find(i => i.id === HAMMER);
-        if (h) await s.bot.depositItem(h, -1);
+        if (hasDirectChannel(s)) {
+            await depositItemsBatchFast(s, [{ id: HAMMER, amount: -1 }], { stop: over, timeoutTicks: 6 });
+        } else {
+            const h = inv().find(i => i.id === HAMMER);
+            if (h) await s.bot.depositItem(h, -1);
+        }
     }
+    const batchWithdraws: { id: number; amount: number; name?: string }[] = [];
     for (const id of [IRON_ARROW, IRON_TIP, HEADLESS, FEATHER, SHAFT]) {
         const bRow = bankItems().find(i => i.id === id);
-        if (bRow && bRow.count > 0) {
-            if (hasDirectChannel(s)) await withdrawItemsBatchFast(s, [{ id, amount: bRow.count, name: bRow.name }], { stop: over, timeoutTicks: 6 });
-            else await s.bot.withdrawItem(bRow, bRow.count);
-        }
+        if (bRow && bRow.count > 0) batchWithdraws.push({ id, amount: bRow.count, name: bRow.name });
     }
+    let needShopKnife = false;
     if (held(KNIFE) === 0) {
         const kRow = bankItems().find(i => i.id === KNIFE);
-        if (kRow) {
-            await s.bot.withdrawItem(kRow, 1);
-            await waitUntil(s, () => held(KNIFE) > 0, { timeoutTicks: 5 });
-        } else {
-            await ensureKnife(s, { stop: over, cap: left(), bankFinal: false });
-            await openTargetBank(DRAYNOR_BANK);
-        }
+        if (kRow && kRow.count > 0) batchWithdraws.push({ id: KNIFE, amount: 1, name: kRow.name });
+        else needShopKnife = true;
     }
     if (!AXES_DESC.some(owns)) {
         const aRow = AXES_DESC.map(id => bankItems().find(i => i.id === id)).find(Boolean);
         if (!aRow) throw Error('arrows-own: no woodcutting axe in pack, worn, or bank');
-        await s.bot.withdrawItem(aRow, 1);
-        await waitUntil(s, () => owns(aRow.id), { timeoutTicks: 5 });
+        batchWithdraws.push({ id: aRow.id, amount: 1, name: aRow.name });
     }
-    // Equip owned axe when Attack level permits so an extra pack slot stays free for logs.
-    const atk = s.sdk.getSkill('Attack')?.baseLevel ?? 1;
-    for (const axeId of AXES_DESC) {
-        if (held(axeId) > 0 && atk >= (AXE_ATTACK_REQ[axeId] ?? 99)) {
-            const axeItem = inv().find(i => i.id === axeId);
-            if (axeItem) {
-                await s.bot.closeBank().catch(() => undefined);
-                await s.bot.equipItem(axeItem);
-                await waitUntil(s, () => eq().some(e => e.id === axeId), { timeoutTicks: 4 });
-            }
-            break;
+    let fastMeleeId: number | undefined;
+    if (plan.feathersTotalTarget > held(FEATHER) + held(HEADLESS) + held(IRON_ARROW)) {
+        const wRow = FAST_MELEE_DESC.map(id => bankItems().find(i => i.id === id && i.count > 0)).find(Boolean);
+        if (wRow) {
+            batchWithdraws.push({ id: wRow.id, amount: 1, name: wRow.name });
+            fastMeleeId = wRow.id;
         }
     }
+    if (batchWithdraws.length) {
+        if (hasDirectChannel(s)) {
+            await withdrawItemsBatchFast(s, batchWithdraws, { stop: over, timeoutTicks: 6 });
+        } else {
+            for (const w of batchWithdraws) await s.bot.withdrawItem(w.name ?? String(w.id), w.amount);
+        }
+    }
+    if (needShopKnife && held(KNIFE) === 0) {
+        await ensureKnife(s, { stop: over, cap: left(), bankFinal: false });
+        await openTargetBank(DRAYNOR_BANK);
+    }
     await s.bot.closeBank().catch(() => undefined);
+    if (fastMeleeId) {
+        const wItem = inv().find(i => i.id === fastMeleeId);
+        if (wItem) {
+            if (hasDirectChannel(s)) await s.direct({ type: 'useInventoryItem', slot: wItem.slot, optionIndex: 2, reason: 'SDK' }).catch(() => undefined);
+            else await s.bot.equipItem(wItem);
+        }
+    }
 
     // Step 4: Assemble any already-held shafts/headless first, then gather chicken feathers at Lumbridge.
     await burstAssemble();
@@ -364,11 +377,22 @@ export async function makeArrowsOwn(
         }
     }
 
-    // Step 5: Walk to Draynor safe normal trees, chop logs with 3t knife reset, cut Make-X shafts, walk-weave 5/t bursts.
+    // Step 5: Equip axe (kept unequipped during chickens for 4t unarmed punches), chop Draynor normal logs with 3t knife reset, cut Make-X shafts, walk-weave 5/t bursts.
     if (held(IRON_ARROW) < plan.targetTotalArrows && !over()) {
+        const atk = s.sdk.getSkill('Attack')?.baseLevel ?? 1;
+        for (const axeId of AXES_DESC) {
+            if (held(axeId) > 0 && atk >= (AXE_ATTACK_REQ[axeId] ?? 99)) {
+                const axeItem = inv().find(i => i.id === axeId);
+                if (axeItem) {
+                    if (hasDirectChannel(s)) await s.direct({ type: 'useInventoryItem', slot: axeItem.slot, optionIndex: 2, reason: 'SDK' }).catch(() => undefined);
+                    else await s.bot.equipItem(axeItem);
+                }
+                break;
+            }
+        }
         await burstAssemble();
-        if (!near(DRAYNOR_TREES_SPOTS[0], 20)) {
-            await walkTo(DRAYNOR_TREES_SPOTS[0], 'Draynor normal trees');
+        if (!near(DRAYNOR_TREES_SPOTS[0], 15)) {
+            await walkWeaveTo(DRAYNOR_TREES_SPOTS[0], 3);
         }
         // If Draynor bank holds normal logs, grab up to free slots on first pass if nearby; otherwise chop directly.
         const make1 = componentId('skill_multi3:make1_a');
@@ -442,7 +466,7 @@ export async function makeArrowsOwn(
             }
             const locs = s.sdk.getState()?.nearbyLocs ?? [];
             const tree = locs
-                .filter(l => isSafeDraynorTree(l))
+                .filter(l => isSafeDraynorTree(l) && !(l.x >= 3100 && l.z >= 3250))
                 .sort((a, b) => a.distance - b.distance)[0];
             if (!tree) {
                 spotIdx = (spotIdx + 1) % DRAYNOR_TREES_SPOTS.length;

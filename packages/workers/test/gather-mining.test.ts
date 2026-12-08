@@ -2688,3 +2688,32 @@ test('direct essence startup reuses open Varrock bank from shop check into picka
         walkerSpy.mockRestore();
     }
 });
+
+test('bankLoad checks Bronze pickaxe tier once instead of reopening bank on every subsequent trip', async () => {
+    const f = pickCheckBankModel({ wornId: 1265, mining: 77, attack: 40, bankPicks: [], ess: 28 });
+    try {
+        let trip = 0;
+        const walker = spyOn(walking, 'sessionWalker').mockResolvedValue({} as any);
+        const origClose = f.s.bot.closeBank;
+        f.s.bot.closeBank = async () => {
+            const out = await origClose();
+            if (f.closeCalls() === 2) {
+                // Simulate arriving back with a 2nd full essence load on trip 2.
+                for (let i = 0; i < 28; i++) f.s.sdk.getInventory().push({ id: 1436, name: 'Rune essence', count: 1, slot: i });
+                f.s.sdk.getState().player = { ...f.s.sdk.getState().player, worldX: 3253, worldZ: 3420 };
+                trip++;
+            }
+            return out;
+        };
+        try {
+            const r = await runEssenceGatherer(f.s, { cap: 100, bankAt: 28, maxTrips: 3, stop: () => trip > 0 && f.closeCalls() >= 3 });
+            expect(r.totalBanked).toBe(56);
+            // Trip 1 deposit open + 1 initial checkPickaxe open + trip 2 deposit open = 3 opens (never 4).
+            expect(f.openCalls()).toBe(3);
+        } finally {
+            walker.mockRestore();
+        }
+    } finally {
+        f.done();
+    }
+});

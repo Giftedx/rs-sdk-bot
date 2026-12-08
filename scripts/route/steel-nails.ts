@@ -104,24 +104,55 @@ export async function steelNails(s: Session, nails = 12) {
         const logRow = s.sdk.getState()?.bank?.items.find(i => i.id === NORMAL_LOG);
         if (logRow) await s.bot.withdrawItem(logRow, 1);
     }
+    const barNeed = Math.max(0, bars - held(s, STEEL_BAR));
+    const barRow = barNeed > 0 ? s.sdk.getState()?.bank?.items.find(i => i.id === STEEL_BAR) : undefined;
+    if (barRow && barRow.count > 0) {
+        const take = Math.min(barNeed, barRow.count, 28 - s.sdk.getInventory().length);
+        if (take > 0) {
+            await s.bot.withdrawItem(barRow, take);
+            await waitUntil(s, () => held(s, STEEL_BAR) > 0, { timeoutTicks: 4 });
+        }
+    }
+    const need = Math.max(0, bars - held(s, STEEL_BAR));
+    if (need > 0) {
+        const ironWant = Math.max(0, need - held(s, IRON_ORE));
+        const ironRow = ironWant > 0 ? s.sdk.getState()?.bank?.items.find(i => i.id === IRON_ORE) : undefined;
+        if (ironRow && ironRow.count > 0) {
+            const take = Math.min(ironWant, ironRow.count, 28 - s.sdk.getInventory().length);
+            if (take > 0) {
+                await s.bot.withdrawItem(ironRow, take);
+                await waitUntil(s, () => held(s, IRON_ORE) >= take, { timeoutTicks: 4 });
+            }
+        }
+        const coalWant = Math.max(0, need * 2 - held(s, COAL));
+        const coalRow = coalWant > 0 ? s.sdk.getState()?.bank?.items.find(i => i.id === COAL) : undefined;
+        if (coalRow && coalRow.count > 0) {
+            const take = Math.min(coalWant, coalRow.count, 28 - s.sdk.getInventory().length);
+            if (take > 0) {
+                await s.bot.withdrawItem(coalRow, take);
+                await waitUntil(s, () => held(s, COAL) >= take, { timeoutTicks: 4 });
+            }
+        }
+    }
     await s.bot.closeBank();
 
-    const need = bars - held(s, STEEL_BAR);
     if (need > 0) {
-        await walk(s, DWARVEN_MINE_IRON, 'dwarven mine');
-        for (const [id, want] of [[IRON_ORE, need], [COAL, need * 2]] as const) {
-            const goal = held(s, id) + want;
-            let last = '';
-            for (let round = 0; round < MINE_ROUNDS && held(s, id) < goal; round++) {
-                try {
-                    await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }]);
-                } catch (err) {
-                    last = String(err);
-                    console.log(`STEEL_NAILS_MINE ${JSON.stringify({ id, round, held: held(s, id), goal, err: last })}`);
-                    await walk(s, DWARVEN_MINE_IRON, 'dwarven mine');
+        if (held(s, IRON_ORE) < need || held(s, COAL) < need * 2) {
+            await walk(s, DWARVEN_MINE_IRON, 'dwarven mine');
+            for (const [id, goal] of [[IRON_ORE, need], [COAL, need * 2]] as const) {
+                if (held(s, id) >= goal) continue;
+                let last = '';
+                for (let round = 0; round < MINE_ROUNDS && held(s, id) < goal; round++) {
+                    try {
+                        await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }]);
+                    } catch (err) {
+                        last = String(err);
+                        console.log(`STEEL_NAILS_MINE ${JSON.stringify({ id, round, held: held(s, id), goal, err: last })}`);
+                        await walk(s, DWARVEN_MINE_IRON, 'dwarven mine');
+                    }
                 }
+                if (held(s, id) < goal) throw Error(`mined ${held(s, id)} of ${goal} item ${id}: ${last}`);
             }
-            if (held(s, id) < goal) throw Error(`mined ${held(s, id)} of ${goal} item ${id}: ${last}`);
         }
         await walk(s, FALADOR_FURNACE_STAND, 'Falador furnace');
         await smelt(s, 'steel', COAL, need, STEEL_BAR);

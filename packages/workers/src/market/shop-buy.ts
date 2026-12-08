@@ -37,6 +37,20 @@ const SHOP_TOOL_LIMIT_RE = /axe|pickaxe|tinderbox|hammer|chisel|mould|knife|pest
 const SHOP_STACKABLE_RE = /arrow|rune|feather|thread|fishing bait/i;
 const EMPTY_SHELF_EXIT_TICKS = 3;
 
+export function pickStartupShopBank(
+    start: { worldX: number; worldZ: number; level?: number } | null | undefined,
+    bankSpot: { x: number; z: number },
+    hasRealm: boolean,
+    preFundedStackable: boolean,
+): { x: number; z: number; level: number } | undefined {
+    if (hasRealm || preFundedStackable || !start) return undefined;
+    const level = start.level ?? 0;
+    if (Math.max(Math.abs(start.worldX - bankSpot.x), Math.abs(start.worldZ - bankSpot.z)) <= 40) return undefined;
+    return knownBanks()
+        .filter(b => b.level === level && Math.max(Math.abs(b.x - start.worldX), Math.abs(b.z - start.worldZ)) <= 24)
+        .sort((a, b) => Math.max(Math.abs(a.x - start.worldX), Math.abs(a.z - start.worldZ)) - Math.max(Math.abs(b.x - start.worldX), Math.abs(b.z - start.worldZ)))[0];
+}
+
 export function planShopPurchases(
     targets: ShopPurchaseTarget[],
     shop: ShopStock[],
@@ -640,14 +654,14 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
         }
     };
 
-    const bank = async (loadFloat = true) => {
+    const bank = async (loadFloat = true, opts?: { targetSpot?: { x: number; z: number; level?: number }; clearPack?: boolean }) => {
         if (over()) return;
         await blindSettle();
         if (over()) return;
         if (s.sdk.getState()?.shop?.isOpen) await s.bot.closeInterface();
         await passDoor(false);
         if (over()) return;
-        const spot = conf.realm && !conf.realm.inside(pos() ?? { worldX: 0, worldZ: 0 }) ? conf.realm.outBank : conf.bankSpot;
+        const spot = opts?.targetSpot ?? (conf.realm && !conf.realm.inside(pos() ?? { worldX: 0, worldZ: 0 }) ? conf.realm.outBank : conf.bankSpot);
         const arrived = await walk(spot.x, spot.z, 2);
         if (over()) return;
         const pBank = pos();
@@ -660,6 +674,9 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
             console.log(`WARN openBank: ${b.message}`);
             if (!over() && !isRandomEventBlocked(b as { message?: string })) await waitTicks(s, 1);
             return;
+        }
+        if (opts?.clearPack) {
+            await depositPack(s, i => /^coins$/i.test(i.name) || conf.items.some(t => t.re.test(i.name)));
         }
         const desiredFloat = Math.min(FLOAT, COIN_RESERVE + MAX_SPEND - spentTotal);
         if (loadFloat && (guarded ? coins() < desiredFloat : coins() < 1000) && desiredFloat > coins()) {
@@ -804,7 +821,9 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
         && (!STOP_AT_TARGET || Number.isFinite(MAX_ITEMS))
         && (28 - s.sdk.getInventory().length) >= Math.max(1, conf.items.length);
     const start = pos();
-    if (conf.fare && coins() < conf.fare && start && approachLegs(conf.via, { x: start.worldX, z: start.worldZ }, conf.bankSpot).length) {
+    const needsPackClear = BANK_PACK && initialNonCoins.length > 0 && initialNonCoins.some(i => !conf.items.some(t => t.re.test(i.name)));
+    const nearStartBank = pickStartupShopBank(start, conf.bankSpot, !!conf.realm, preFundedStackable);
+    if (!nearStartBank && conf.fare && coins() < conf.fare && start && approachLegs(conf.via, { x: start.worldX, z: start.worldZ }, conf.bankSpot).length) {
         const b = await s.bot.openBank();
         if (b.success) {
             const float = Math.min(FLOAT, COIN_RESERVE + MAX_SPEND);
@@ -814,14 +833,9 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
         if (coins() < conf.fare) console.log(`WARN far trip fares: ${conf.fare} coins needed, ${coins()} in pack${b.success ? '' : `; openBank: ${b.message}`}`);
     }
     await enterRealm();
-    if (BANK_PACK && initialNonCoins.length > 0 && initialNonCoins.some(i => !conf.items.some(t => t.re.test(i.name)))) {
-        await walk(conf.bankSpot.x, conf.bankSpot.z, 2);
-        if ((await s.bot.openBank()).success) {
-            await depositPack(s, i => /^coins$/i.test(i.name));
-            await s.bot.closeInterface();
-        }
+    if (!preFundedStackable || needsPackClear) {
+        await bank(true, { targetSpot: nearStartBank, clearPack: needsPackClear });
     }
-    if (!preFundedStackable) await bank();
 
     let approachFails = 0;
     let effectiveNoBuyLimit = NO_BUY_TICKS;

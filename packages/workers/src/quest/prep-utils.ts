@@ -148,6 +148,10 @@ export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, spe
     if (!pending.length) return;
     for (let attempt = 0; attempt < 4 && !q.st()?.shop?.isOpen; attempt++) {
         await q.guard('open shop');
+        if (attempt > 0) {
+            await q.s.bot.openShop(npcPattern).catch(() => undefined);
+            if (q.st()?.shop?.isOpen) break;
+        }
         const keeper = findNearestNpc(q, (n: any) => npcPattern.test(n.name ?? ''));
         if (!keeper) { await q.waitTicks(2); continue; }
         const tradeOp = q.opIndex(keeper, /^trade$/i);

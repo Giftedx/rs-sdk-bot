@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import { HAMMER } from '../../packages/workers/src/bank-artisan/smithing';
+import { KNIFE, WILLOW_LOGS, findKnifeResetLog, knifeCut, pickKnifeResetLog } from '../../packages/workers/src/gather/knife-reset';
 import { RUNE_AXE_ORES_SLOTS, RUNE_PICKAXE, runeAxeKitMissing } from './rune-axe';
+import { componentId } from '../../packages/core/src/logout';
 
 test('runeAxeKitMissing skips bank trip only when pickaxe, hammer, and 9 ore slots are ready', () => {
     const ready = runeAxeKitMissing(id => id === RUNE_PICKAXE || id === HAMMER, 2);
@@ -14,4 +16,16 @@ test('runeAxeKitMissing skips bank trip only when pickaxe, hammer, and 9 ore slo
 
     const crowded = runeAxeKitMissing(id => id === RUNE_PICKAXE || id === HAMMER, 28 - RUNE_AXE_ORES_SLOTS + 1);
     expect(crowded.needBank).toBe(true);
+});
+
+test('rune-axe 3-tick knife fallback accepts willow logs at Fletching 35+ with skill_multi2:make1_a', () => {
+    const bank = [{ id: 1265, count: 1 }, { id: KNIFE, count: 1 }, { id: WILLOW_LOGS, count: 145 }];
+    expect(pickKnifeResetLog(bank, 35)?.id).toBe(WILLOW_LOGS);
+    const inv = [{ id: KNIFE, slot: 2 }, { id: WILLOW_LOGS, slot: 3 }];
+    const spec = findKnifeResetLog(inv, 35)!;
+    expect(spec.menu).toBe('skill_multi2:make1_a');
+    expect(knifeCut(inv, componentId(spec.menu), spec.id)).toEqual([
+        { type: 'useItemOnItem', sourceSlot: 2, targetSlot: 3 },
+        { type: 'clickComponent', componentId: componentId('skill_multi2:make1_a') },
+    ]);
 });

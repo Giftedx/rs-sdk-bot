@@ -1,5 +1,6 @@
 // Strict Watch Tower item-acquisition & bank-staging helpers (pure planners + live runner).
 import type { Session } from '../../../core/src/inprocess';
+import { runGenericCombatSession, TAVERLEY_ROUTE } from '../combat/melee-gather';
 import { resolveOpenQuest } from './runtime';
 import {
     bankCounts,
@@ -195,22 +196,14 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
         bank = bankCounts(q.s);
     }
 
-    const needAemad = miss.needRopes > 0 || miss.needPickaxe;
-    if (miss.needVialWater) {
-        await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(200, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
-        await closeBankChecked(q);
-        await q.travel('to jiminua vial', { x: 2775, z: 3108, tol: 3 });
-        await buyFromNpcShop(q, /^jiminua$/i, [{ id: WATCHTOWER_PREP_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }]);
-        bank = await openBankChecked(q, 'post vial fill bank', { x: 2655, z: 3283 });
-        await depositAllExcept(q, new Set());
-        bank = bankCounts(q.s);
-    }
+    const needAemad = miss.needVialWater || miss.needRopes > 0 || miss.needPickaxe;
     if (needAemad || miss.foodCount < 10) {
         await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(2000, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
         await closeBankChecked(q);
         if (needAemad) {
             await q.travel('to ardy aemad', { x: 2613, z: 3294, tol: 2 });
-            await buyFromNpcShop(q, /^aemad$/i, [
+            await buyFromNpcShop(q, /^(aemad|kortan)$/i, [
+                ...(miss.needVialWater ? [{ id: WATCHTOWER_PREP_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }] : []),
                 ...(miss.needRopes > 0 ? [{ id: WATCHTOWER_PREP_ITEMS.rope, pattern: /^rope$/i, wantTotal: miss.needRopes }] : []),
                 ...(miss.needPickaxe ? [{ id: 1265, pattern: /bronze pickaxe/i, wantTotal: 1 }] : []),
             ]);
@@ -252,8 +245,8 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
         await closeBankChecked(q);
         if (wep) await equipFirstOwned(q, MELEE_WEPS);
         if (!q.has(WATCHTOWER_PREP_ITEMS.pestle)) {
-            await q.travel('to jiminua pestle', { x: 2775, z: 3108, tol: 3 });
-            await buyFromNpcShop(q, /^jiminua$/i, [{ id: WATCHTOWER_PREP_ITEMS.pestle, pattern: /pestle and mortar/i, wantTotal: 1 }]);
+            await q.travel('to jatix pestle', { x: 2899, z: 3427, tol: 2 });
+            await buyFromNpcShop(q, /^jatix$/i, [{ id: WATCHTOWER_PREP_ITEMS.pestle, pattern: /pestle and mortar/i, wantTotal: 1 }]);
         }
         if (!q.has(WATCHTOWER_PREP_ITEMS.batBones)) {
             await killAndLootUntil(q, 'coal trucks giant bats', /giant bat/i, WATCHTOWER_PREP_ITEMS.batBones, { x: 2588, z: 3490, tol: 3 }, 1, 240);
@@ -285,14 +278,60 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
     }
 
     if ((bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0) {
-        const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
-        await withdrawIdsChecked(q, [...(wep ? [{ id: wep, amount: 1 }] : [])]);
-        await closeBankChecked(q);
-        if (wep) await equipFirstOwned(q, MELEE_WEPS);
-        await killAndLootUntil(q, 'yanille chaos druids guam', /^chaos druid$/i, WATCHTOWER_PREP_ITEMS.guam, { x: 2615, z: 9578, tol: 3 }, 1, 500);
-        bank = await openBankChecked(q, 'post guam bank', { x: 2655, z: 3283 });
-        await depositAllExcept(q, new Set());
-        bank = bankCounts(q.s);
+        const deadline = q.s.tick() + 900;
+        while ((bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0 && q.s.tick() < deadline) {
+            if ((bank[WATCHTOWER_PREP_ITEMS.grimyGuam] ?? 0) > 0) {
+                await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.grimyGuam, amount: 1 }]);
+                await closeBankChecked(q);
+                const gSlot = q.slot(WATCHTOWER_PREP_ITEMS.grimyGuam);
+                if (gSlot !== undefined) {
+                    await q.s.direct({ type: 'useInventoryItem', slot: gSlot, optionIndex: 1, reason: 'clean guam' });
+                    await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.guam), 6);
+                }
+                bank = await openBankChecked(q, 'post guam clean bank', { x: 2655, z: 3283 });
+                await depositAllExcept(q, new Set());
+                bank = bankCounts(q.s);
+                break;
+            }
+            await closeBankChecked(q);
+            await runGenericCombatSession(q.s as any, {
+                target: 'druid',
+                cap: Math.max(250, deadline - q.s.tick()),
+                maximum: 60,
+                env: { RECONCILE_LOADOUT: '1', BANK_PACK: '1' },
+                stop: () =>
+                    q.has(WATCHTOWER_PREP_ITEMS.guam)
+                    || q.has(WATCHTOWER_PREP_ITEMS.grimyGuam)
+                    || (q.st()?.bank?.items ?? []).some((b: any) =>
+                        (b.id === WATCHTOWER_PREP_ITEMS.guam || b.id === WATCHTOWER_PREP_ITEMS.grimyGuam) && b.count > 0),
+            });
+            await closeBankChecked(q);
+            if ((q.pos()?.worldZ ?? 0) >= 6400) {
+                const exitWps = (q.pos()?.worldX ?? 0) >= 2905
+                    ? [...TAVERLEY_ROUTE.GATE_CORRIDOR].reverse().map((wp) => ({ x: wp.x, z: wp.z, tol: 4 }))
+                    : [];
+                await q.walk('taverley ladder exit', [...exitWps, { x: TAVERLEY_ROUTE.LADDER_UP.x, z: TAVERLEY_ROUTE.LADDER_UP.z, tol: 2 }]);
+                for (let i = 0; i < 4 && (q.pos()?.worldZ ?? 0) >= 6400; i++) {
+                    const ladder = q.findLoc((l: any) => l.id === TAVERLEY_ROUTE.LADDER_UP.id && /ladder/i.test(l.name ?? ''));
+                    if (ladder) await q.opLoc(ladder, q.opIndex(ladder, /climb-up/i));
+                    await q.waitUntil(() => (q.pos()?.worldZ ?? 0) < 6400, 10);
+                }
+            }
+            if (q.has(WATCHTOWER_PREP_ITEMS.grimyGuam)) {
+                const gSlot = q.slot(WATCHTOWER_PREP_ITEMS.grimyGuam);
+                if (gSlot !== undefined) {
+                    await q.s.direct({ type: 'useInventoryItem', slot: gSlot, optionIndex: 1, reason: 'clean guam' });
+                    await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.guam), 6);
+                }
+            }
+            bank = await openBankChecked(q, 'post guam bank', { x: 2655, z: 3283 });
+            await unequipAll(q);
+            await depositAllExcept(q, new Set());
+            bank = bankCounts(q.s);
+        }
+        if ((bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0) {
+            await q.fail('watchtower-prep failed to acquire clean guam');
+        }
     }
 
     // Equip best gear (including mandatory Anti-dragon shield 1540) and stage Watchtower start pack.

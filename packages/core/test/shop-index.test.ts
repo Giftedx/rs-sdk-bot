@@ -20,6 +20,9 @@ test('Entrana, Mage Arena cellar, Lighthouse, and Ape Atoll sellers are off the 
     expect((shopSellers().get('lawrune') ?? []).map(s => s.npc)).not.toContain('Lundail');
     expect((shopSellers().get('lobster_pot') ?? []).map(s => s.npc)).not.toContain('Jossik');
     expect((shopSellers().get('lawrune') ?? []).map(s => s.npc)).not.toContain('Tutab');
+    expect((shopSellers().get('staff_of_air') ?? []).map(s => s.npc)).toContain('Zaff');
+    expect((shopSellers().get('ring_mould') ?? []).map(s => s.npc)).toContain('Rommik');
+    expect((shopSellers().get('ring_mould') ?? []).map(s => s.npc)).toContain('Dommik');
 });
 
 test('shopSellers caches built sellers and invalidates when source files change', async () => {
@@ -40,7 +43,7 @@ test('shopSellers caches built sellers and invalidates when source files change'
         expect(first.get('hammer')?.[0]?.shop).toBe('general_store');
         // The window title keys the shop's open record (shop-seen.ts), whichever line of the block holds it.
         expect(first.get('hammer')?.[0]?.title).toBe('Keeper General Store');
-        expect(JSON.parse(readFileSync(cacheFile, 'utf8')).v).toBe(5);
+        expect(JSON.parse(readFileSync(cacheFile, 'utf8')).v).toBe(6);
 
         const hit = shopSellers(cacheFile, shopsFile, npcsFile, contentDir);
         expect(hit.get('hammer')?.[0]?.npc).toBe('Keeper');

@@ -3470,3 +3470,664 @@ test('runStrictFireRunecraft orchestrates Distentor full+short essence batches -
         clearInterval(timer);
     }
 });
+
+test('runStrictFireRunecraft uses Watchtower + Lumbridge teleports and crafts Ring of dueling(8) before Fire Altar', async () => {
+    let tick = 0;
+    let rcXp = 325_000;
+    let rcLevel = 62;
+    let gen = 0;
+    let bankOpen = false;
+    const bank: { id: number; name: string; count: number; slot?: number }[] = [
+        { id: 1275, name: 'Rune pickaxe', count: 1 },
+        { id: 1442, name: 'Fire talisman', count: 1 },
+        { id: 563, name: 'Law rune', count: 10 },
+        { id: 557, name: 'Earth rune', count: 20 },
+        { id: 556, name: 'Air rune', count: 20 },
+        { id: 2357, name: 'Gold bar', count: 1 },
+        { id: 1621, name: 'Uncut emerald', count: 1 },
+        { id: 1755, name: 'Chisel', count: 1 },
+        { id: 1592, name: 'Ring mould', count: 1 },
+        { id: 564, name: 'Cosmic rune', count: 5 },
+    ];
+    const player = { worldX: 3254, worldZ: 3420, level: 0, lifeId: 1 };
+    const eq: { id: number; name: string; count: number; slot: number }[] = [];
+    const inv: { id: number; name: string; count: number; slot: number }[] = [{ id: 1275, name: 'Rune pickaxe', count: 1, slot: 0 }];
+    const dialog: { isOpen: boolean; isWaiting: boolean; options: { index: number; text: string }[] } = { isOpen: false, isWaiting: false, options: [] };
+    const iface = { isOpen: false, interfaceId: -1 };
+    const events: string[] = [];
+    const resyncSlots = () => {
+        inv.forEach((item, i) => { item.slot = i; });
+        bank.forEach((item, i) => { item.slot = i; });
+    };
+    resyncSlots();
+    const consumeInv = (id: number, n: number) => {
+        const idx = inv.findIndex(i => i.id === id && i.count >= n);
+        if (idx < 0) return false;
+        inv[idx]!.count -= n;
+        if (inv[idx]!.count <= 0) inv.splice(idx, 1);
+        resyncSlots();
+        return true;
+    };
+    const addInv = (id: number, name: string, count: number) => {
+        const stackable = id === 563 || id === 557 || id === 556 || id === 564;
+        if (stackable) {
+            const row = inv.find(i => i.id === id);
+            if (row) { row.count += count; return; }
+        }
+        inv.push({ id, name, count, slot: inv.length });
+        resyncSlots();
+    };
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const f of listeners) f();
+    }, 1);
+    const { componentId } = await import('../../core/src/logout');
+    const watchtowerComp = componentId('magic:watchtower_teleport');
+    const lumbridgeComp = componentId('magic:lumbridge_teleport');
+    const ringsInvComp = componentId('crafting_jewelry:rings_inv');
+    const enchant2Comp = componentId('magic:enchant_lvl2');
+    const s: any = {
+        name: 'strict-fire-tele-duel-mock',
+        client: { ingame: true, ifType: () => ({ colour: 0x00f800 }) },
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (f: () => void) => { listeners.add(f); return () => listeners.delete(f); },
+        bankObservation: () => (bankOpen ? { generation: gen, items: bank } : null),
+        sdk: {
+            getState: () => ({
+                player,
+                bank: { isOpen: bankOpen, items: bank },
+                inventory: inv,
+                equipment: eq,
+                dialog,
+                interface: iface,
+                modalOpen: dialog.isOpen || iface.isOpen,
+                nearbyLocs: Math.max(Math.abs(player.worldX - 3275), Math.abs(player.worldZ - 3186)) <= 5
+                    ? [{ id: 2781, name: 'Furnace', x: 3274, z: 3186, level: 0, distance: 1, reachable: true }]
+                    : [],
+            }),
+            getInventory: () => inv,
+            getEquipment: () => eq,
+            getSkill: (n: string) => n === 'Runecraft'
+                ? { baseLevel: rcLevel, level: rcLevel, experience: rcXp }
+                : { baseLevel: 99, level: 99, experience: 13_034_431 },
+            getSkillXp: (n: string) => (n === 'Runecraft' ? rcXp : 0),
+            sendClickComponent: async (comp: number) => {
+                if (comp === watchtowerComp && consumeInv(563, 2) && consumeInv(557, 2)) {
+                    events.push('tele:watchtower');
+                    player.worldX = 2933; player.worldZ = 4713; player.level = 2;
+                    return { success: true };
+                }
+                if (comp === lumbridgeComp && consumeInv(563, 1) && consumeInv(557, 1) && consumeInv(556, 3)) {
+                    events.push('tele:lumbridge');
+                    player.worldX = 3222; player.worldZ = 3218; player.level = 0;
+                    return { success: true };
+                }
+                return { success: false };
+            },
+            sendUseItemOnItem: async (srcSlot: number, dstSlot: number) => {
+                const a = inv.find(i => i.slot === srcSlot);
+                const b = inv.find(i => i.slot === dstSlot);
+                if (a?.id === 1755 && b?.id === 1621 && consumeInv(1621, 1)) {
+                    addInv(1605, 'Emerald', 1);
+                    events.push('cut:emerald');
+                    return { success: true };
+                }
+                return { success: false };
+            },
+            sendUseItemOnLoc: async (slot: number) => {
+                if (inv.find(i => i.slot === slot)?.id === 2357) {
+                    iface.isOpen = true; iface.interfaceId = 4161;
+                    return { success: true };
+                }
+                return { success: false };
+            },
+            sendClickComponentWithOption: async (comp: number, op: number, slot: number) => {
+                if (comp === ringsInvComp && op === 1 && slot === 2 && consumeInv(2357, 1) && consumeInv(1605, 1)) {
+                    iface.isOpen = false;
+                    addInv(1639, 'Emerald ring', 1);
+                    events.push('smelt:emerald_ring');
+                    return { success: true };
+                }
+                return { success: false };
+            },
+            sendSpellOnItem: async (slot: number, comp: number) => {
+                if (comp === enchant2Comp && inv.find(i => i.slot === slot)?.id === 1639 && consumeInv(1639, 1) && consumeInv(564, 1) && consumeInv(556, 3)) {
+                    addInv(2552, 'Ring of dueling(8)', 1);
+                    events.push('enchant:dueling8');
+                    return { success: true };
+                }
+                return { success: false };
+            },
+            sendUseItem: async (slot: number) => {
+                if (inv.find(i => i.slot === slot)?.id === 2552) {
+                    dialog.isOpen = true;
+                    dialog.options = [{ index: 1, text: 'Al Kharid Duel Arena.' }, { index: 2, text: 'Castle Wars Arena.' }];
+                    return { success: true };
+                }
+                return { success: false };
+            },
+            clickDialogByText: async (pat: RegExp) => {
+                if (pat.test('Castle Wars Arena.') && consumeInv(2552, 1)) {
+                    addInv(2554, 'Ring of dueling(7)', 1);
+                    dialog.isOpen = false; dialog.options = [];
+                    player.worldX = 2440; player.worldZ = 3090; player.level = 0;
+                    events.push('rub:castle_wars');
+                    return { success: true };
+                }
+                return { success: false };
+            },
+        },
+        bot: {
+            openBank: async () => { bankOpen = true; gen++; resyncSlots(); return { success: true }; },
+            closeBank: async () => { bankOpen = false; return { success: true }; },
+            withdrawItem: async (item: any, n: number) => {
+                const row = bank.find(r => r.id === item.id && r.count >= n);
+                if (!row) return { success: false };
+                row.count -= n;
+                addInv(row.id, row.name, n);
+                gen++;
+                return { success: true };
+            },
+            depositItem: async (item: any) => {
+                const idx = inv.findIndex(i => i.id === item.id);
+                if (idx >= 0) {
+                    const row = bank.find(r => r.id === item.id);
+                    if (row) row.count += inv[idx]!.count;
+                    else bank.push({ id: item.id, name: item.name, count: inv[idx]!.count });
+                    inv.splice(idx, 1);
+                    resyncSlots();
+                    gen++;
+                }
+                return { success: true };
+            },
+            dismissBlockingUI: async () => { dialog.isOpen = false; iface.isOpen = false; },
+            unequipItem: async () => ({ success: true }),
+        },
+    };
+    try {
+        const res = await runStrictFireRunecraft(s, 99, {
+            cap: 5000,
+            deps: {
+                travel: async (_s, to) => {
+                    events.push(`travel:${player.worldX},${player.worldZ},${player.level}->${to.x},${to.z},${to.level}`);
+                    player.worldX = to.x; player.worldZ = to.z; player.level = to.level;
+                    return { ok: true };
+                },
+                gatherEssence: async () => {
+                    const row = bank.find(r => r.id === 1436);
+                    if (row) row.count += 5000; else bank.push({ id: 1436, name: 'Rune essence', count: 5000 });
+                    return { ok: true, totalMined: 5000, totalBanked: 5000, held: 0, trips: 179, died: false, failure: '' };
+                },
+                craftBank: async () => {
+                    events.push(`craftFireAt:${player.worldX},${player.worldZ}`);
+                    rcXp = 13_034_431; rcLevel = 99;
+                    return { ok: true, level: 99, consumed: 5000, crafted: 10_000, trips: 186, xp: 12_709_431 };
+                },
+            },
+        });
+        expect(res.ok).toBe(true);
+        expect(events).toContain('tele:watchtower');
+        expect(events).toContain('travel:2933,4713,2->2613,3092,0');
+        expect(events).toContain('tele:lumbridge');
+        expect(events).toContain('travel:3222,3218,0->3269,3167,0');
+        expect(events).toContain('cut:emerald');
+        expect(events).toContain('smelt:emerald_ring');
+        expect(events).toContain('enchant:dueling8');
+        expect(events).toContain('rub:castle_wars');
+        expect(events).toContain('craftFireAt:2440,3090');
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('runRuneBankCraft exits Fire portal to Al Kharid instead of stranding at CW on final Ring(1) charge when trips remain', async () => {
+    let tick = 0;
+    let generation = 1;
+    let open = false;
+    let rcXp = 998_458;
+    const player = { worldX: 2576, worldZ: 4848, level: 0 };
+    const bank: { id: number; name: string; count: number; slot?: number }[] = [
+        { id: 1436, name: 'Rune essence', count: 3, slot: 0 },
+        { id: 554, name: 'Fire rune', count: 0, slot: 1 },
+    ];
+    const inv: { id: number; name: string; count: number; slot: number }[] = [
+        { id: 1442, name: 'Fire talisman', count: 1, slot: 0 },
+        { id: 2566, name: 'Ring of dueling(1)', count: 1, slot: 1 },
+        { id: 1436, name: 'Rune essence', count: 1, slot: 2 },
+        { id: 1436, name: 'Rune essence', count: 1, slot: 3 },
+        { id: 1436, name: 'Rune essence', count: 1, slot: 4 },
+    ];
+    const dialog: { isOpen: boolean; isWaiting: boolean; options: { index: number; text: string }[] } = { isOpen: false, isWaiting: false, options: [] };
+    const events: string[] = [];
+    const reindex = () => inv.forEach((item, idx) => { item.slot = idx; });
+    const addInv = (id: number, name: string, count: number) => {
+        if (id === 554) {
+            const ex = inv.find(i => i.id === 554);
+            if (ex) { ex.count += count; return; }
+        }
+        for (let k = 0; k < (id === 554 ? 1 : count); k++) {
+            inv.push({ id, name, count: id === 554 ? count : 1, slot: inv.length });
+        }
+        reindex();
+    };
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const f of listeners) f();
+    }, 1);
+    const fakeWorld = { getTileFlags: () => 0, isLoaded: () => true } as any;
+    const goSpy = spyOn(walking, 'goTo').mockImplementation(async (_sess, _w, to) => {
+        player.worldX = to.x;
+        player.worldZ = to.z;
+        return { ok: true } as any;
+    });
+    const walkSpy = spyOn(walking, 'walkPath').mockImplementation(async (_sess, pts) => {
+        const last = pts[pts.length - 1]!;
+        player.worldX = last.x;
+        player.worldZ = last.z;
+        return { ok: true } as any;
+    });
+    try {
+        const s: any = {
+            name: 'bank-craft-last-charge-mock',
+            client: { ingame: true, ifType: () => ({ colour: 0x00f800 }) },
+            ended: new Promise(() => {}),
+            tick: () => tick,
+            onTick: (f: () => void) => { listeners.add(f); return () => listeners.delete(f); },
+            bankObservation: () => ({ generation, items: bank }),
+            sdk: {
+                getState: () => ({
+                    player,
+                    inventory: inv,
+                    equipment: [],
+                    bank: { isOpen: open, items: bank },
+                    dialog,
+                    shop: { isOpen: false },
+                    interface: { isOpen: false },
+                    nearbyLocs: player.worldX === 2576
+                        ? [
+                            { id: 2482, name: 'Altar', x: 2583, z: 4838, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Craft-rune' }] },
+                            { id: 2469, name: 'Portal', x: 2584, z: 4840, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }] },
+                        ]
+                        : [
+                            { id: 2456, name: 'Mysterious ruins', x: 3312, z: 3254, level: 0, distance: 1, reachable: true },
+                        ],
+                    modalOpen: false,
+                    gameMessages: [],
+                }),
+                getInventory: () => inv,
+                getEquipment: () => [],
+                getSkill: (n: string) => n === 'Runecraft' ? { baseLevel: 73, level: 73, experience: rcXp } : { baseLevel: 1, level: 1, experience: 0 },
+                getSkillXp: (n: string) => (n === 'Runecraft' ? rcXp : 0),
+                findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
+                findNearbyLoc: (re: RegExp) => re.test('Altar') && player.worldX === 2576
+                    ? { id: 2482, name: 'Altar', x: 2583, z: 4838, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Craft-rune' }] }
+                    : re.test('Portal') && player.worldX === 2576
+                        ? { id: 2469, name: 'Portal', x: 2584, z: 4840, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }] }
+                        : re.test('Mysterious ruins') && player.worldX !== 2576
+                            ? { id: 2456, name: 'Mysterious ruins', x: 3312, z: 3254, level: 0, distance: 1, reachable: true }
+                            : undefined,
+                sendInteractLoc: async (x: number, z: number, id: number) => {
+                    if (id === 2482) {
+                        const ess = inv.filter(i => i.id === 1436).length;
+                        for (let i = inv.length - 1; i >= 0; i--) if (inv[i]!.id === 1436) inv.splice(i, 1);
+                        reindex();
+                        addInv(554, 'Fire rune', ess * 3);
+                        rcXp += ess * 7 * 25;
+                        events.push(`craft:${ess}`);
+                        return { success: true };
+                    }
+                    if (id === 2469) {
+                        player.worldX = 3310;
+                        player.worldZ = 3252;
+                        events.push('exit-fire');
+                        return { success: true };
+                    }
+                    if (x === 3312 && z === 3254) {
+                        player.worldX = 2576;
+                        player.worldZ = 4848;
+                        return { success: true };
+                    }
+                    return { success: true };
+                },
+                sendUseItemOnLoc: async (slot: number, x: number, z: number, id: number) => {
+                    if (id === 2456 && inv.find(i => i.slot === slot)?.id === 1442) {
+                        player.worldX = 2576;
+                        player.worldZ = 4848;
+                        events.push('enter-fire');
+                        return { success: true };
+                    }
+                    return { success: true };
+                },
+                sendUseItem: async (slot: number) => {
+                    if (inv.find(i => i.slot === slot)?.id === 2566) {
+                        dialog.isOpen = true;
+                        dialog.isWaiting = false;
+                        dialog.options = [
+                            { index: 1, text: 'Al Kharid Duel Arena.' },
+                            { index: 2, text: 'Castle Wars Arena.' },
+                        ];
+                    }
+                    return { success: true };
+                },
+                clickDialogByText: async (re: RegExp) => {
+                    dialog.isOpen = false;
+                    dialog.options = [];
+                    const idx = inv.findIndex(i => i.id === 2566);
+                    if (idx >= 0) inv.splice(idx, 1);
+                    reindex();
+                    if (re.source.includes('Castle')) {
+                        player.worldX = 2440;
+                        player.worldZ = 3090;
+                        events.push('tele:cw');
+                    } else {
+                        player.worldX = 3316;
+                        player.worldZ = 3234;
+                        events.push('tele:duel');
+                    }
+                    return { success: true };
+                },
+                sendCloseModal: async () => { open = false; dialog.isOpen = false; },
+            },
+            bot: {
+                walkTo: async (x: number, z: number) => { player.worldX = x; player.worldZ = z; return { success: true }; },
+                interactLoc: async (loc: any) => {
+                    if (loc.id === 2482) {
+                        const ess = inv.filter(i => i.id === 1436).length;
+                        for (let i = inv.length - 1; i >= 0; i--) if (inv[i]!.id === 1436) inv.splice(i, 1);
+                        reindex();
+                        addInv(554, 'Fire rune', ess * 3);
+                        rcXp += ess * 7 * 25;
+                        events.push(`craft:${ess}`);
+                    }
+                    return { success: true };
+                },
+                openBank: async () => { open = true; generation++; events.push(`bank:${player.worldX},${player.worldZ}`); return { success: true }; },
+                closeBank: async () => { open = false; return { success: true }; },
+                closeInterface: async () => { open = false; return { success: true }; },
+                depositItem: async (row: any) => {
+                    const idx = inv.findIndex(i => i.id === row.id);
+                    if (idx >= 0) {
+                        const [removed] = inv.splice(idx, 1);
+                        const b = bank.find(r => r.id === row.id);
+                        if (b) b.count += removed!.count;
+                        else bank.push({ id: row.id, name: row.name, count: removed!.count, slot: bank.length });
+                        reindex();
+                        generation++;
+                    }
+                    return { success: true };
+                },
+                withdrawItem: async (row: any, n: number) => {
+                    const b = bank.find(i => i.id === row.id);
+                    if (!b || b.count < n) return { success: false };
+                    b.count -= n;
+                    addInv(b.id, b.name, n);
+                    generation++;
+                    return { success: true };
+                },
+                dismissBlockingUI: async () => { dialog.isOpen = false; },
+            },
+        };
+        const res = await runRuneBankCraft(s, 99, {
+            altar: 'fire',
+            deps: {
+                getWorld: async () => fakeWorld,
+                accountOf: () => ({} as any),
+            },
+        });
+        expect(res).toMatchObject({ ok: true, consumed: 6, crafted: 18, trips: 1 });
+        expect(res.tripResults).toHaveLength(2);
+        expect(events).not.toContain('tele:cw');
+        expect(events).toEqual([
+            'craft:3',
+            'exit-fire',
+            'bank:3269,3167',
+            'tele:duel',
+            'enter-fire',
+            'craft:3',
+            'exit-fire',
+            'bank:3269,3167',
+        ]);
+    } finally {
+        walkSpy.mockRestore();
+        goSpy.mockRestore();
+        clearInterval(timer);
+    }
+});
+
+test('runStrictFireRunecraft mines gold ores, smelts via single-ore oplocu, and banks extra Ring of dueling(8) at CW', async () => {
+    let tick = 0;
+    let generation = 1;
+    let open = false;
+    let rcLevel = 62;
+    let rcXp = 80_000;
+    const player = { worldX: 3269, worldZ: 3167, level: 0 };
+    const bank: { id: number; name: string; count: number; slot: number }[] = [
+        { id: 1436, name: 'Rune essence', count: 5249, slot: 0 },
+        { id: 1442, name: 'Fire talisman', count: 1, slot: 1 },
+        { id: 1275, name: 'Rune pickaxe', count: 1, slot: 2 },
+        { id: 2357, name: 'Gold bar', count: 1, slot: 3 },
+        { id: 1621, name: 'Uncut emerald', count: 3, slot: 4 },
+        { id: 1755, name: 'Chisel', count: 1, slot: 5 },
+        { id: 1592, name: 'Ring mould', count: 1, slot: 6 },
+        { id: 564, name: 'Cosmic rune', count: 3, slot: 7 },
+        { id: 556, name: 'Air rune', count: 10, slot: 8 },
+    ];
+    const inv: { id: number; name: string; count: number; slot: number }[] = [];
+    const dialog: { isOpen: boolean; isWaiting: boolean; options: { index: number; text: string }[] } = { isOpen: false, isWaiting: false, options: [] };
+    const iface = { isOpen: false };
+    const events: string[] = [];
+    const reindex = () => inv.forEach((item, idx) => { item.slot = idx; });
+    const STACK = new Set([556, 564]);
+    const addInv = (id: number, name: string, count: number) => {
+        if (STACK.has(id)) {
+            const ex = inv.find(i => i.id === id);
+            if (ex) { ex.count += count; return; }
+            inv.push({ id, name, count, slot: inv.length });
+        } else {
+            for (let k = 0; k < count; k++) inv.push({ id, name, count: 1, slot: inv.length });
+        }
+        reindex();
+    };
+    const consumeInv = (id: number, n: number) => {
+        let rem = n;
+        for (let i = inv.length - 1; i >= 0 && rem > 0; i--) {
+            if (inv[i]!.id !== id) continue;
+            const take = Math.min(rem, inv[i]!.count);
+            inv[i]!.count -= take;
+            rem -= take;
+            if (inv[i]!.count <= 0) inv.splice(i, 1);
+        }
+        reindex();
+        return rem === 0;
+    };
+    const { componentId } = await import('../../core/src/logout');
+    const ringsInvComp = componentId('crafting_jewelry:rings_inv');
+    const enchantComp = componentId('magic:enchant_lvl2');
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const f of listeners) f();
+    }, 1);
+    try {
+        const s: any = {
+            name: 'strict-fire-multi-ring-mock',
+            client: { ingame: true, ifType: () => ({ colour: 0x00f800 }) },
+            ended: new Promise(() => {}),
+            tick: () => tick,
+            onTick: (f: () => void) => { listeners.add(f); return () => listeners.delete(f); },
+            bankObservation: () => ({ generation, items: bank }),
+            direct: async (cmd: any) => {
+                if (cmd.type === 'bankWithdraw') {
+                    const row = bank.find(r => r.slot === cmd.slot);
+                    if (!row || row.count <= 0) return { success: false };
+                    const n = cmd.amount === -1 ? row.count : Math.min(row.count, cmd.amount);
+                    row.count -= n;
+                    addInv(row.id, row.name, n);
+                    generation++;
+                    return { success: true };
+                }
+                if (cmd.type === 'bankDeposit') {
+                    const it = inv.find(i => i.slot === cmd.slot);
+                    if (!it) return { success: false };
+                    const targetId = it.id;
+                    let total = 0;
+                    if (cmd.amount === -1) {
+                        for (let i = inv.length - 1; i >= 0; i--) {
+                            if (inv[i]!.id === targetId) {
+                                total += inv[i]!.count;
+                                inv.splice(i, 1);
+                            }
+                        }
+                    } else {
+                        total = Math.min(it.count, cmd.amount);
+                        it.count -= total;
+                        if (it.count <= 0) inv.splice(inv.indexOf(it), 1);
+                    }
+                    reindex();
+                    const row = bank.find(r => r.id === targetId);
+                    if (row) row.count += total;
+                    else bank.push({ id: targetId, name: it.name, count: total, slot: bank.length });
+                    generation++;
+                    return { success: true };
+                }
+                if (cmd.type === 'closeModal') {
+                    open = false;
+                    generation++;
+                    return { success: true };
+                }
+                if (cmd.type === 'spellOnItem' && cmd.spellComponent === enchantComp) {
+                    if (inv.find(i => i.slot === cmd.slot)?.id === 1639 && consumeInv(1639, 1) && consumeInv(564, 1) && consumeInv(556, 3)) {
+                        addInv(2552, 'Ring of dueling(8)', 1);
+                        events.push('enchant:dueling8');
+                    }
+                    return { success: true };
+                }
+                if (cmd.type === 'useInventoryItem') {
+                    dialog.isOpen = true;
+                    dialog.isWaiting = false;
+                    dialog.options = [{ index: 1, text: 'Duel Arena' }, { index: 2, text: 'Castle Wars Arena' }];
+                }
+                return { success: true };
+            },
+            sdk: {
+                getState: () => ({
+                    player,
+                    inventory: inv,
+                    equipment: [],
+                    bank: { isOpen: open, items: bank },
+                    dialog,
+                    interface: iface,
+                    nearbyLocs: [
+                        { id: 2098, name: 'Rocks', x: 3294, z: 3287, level: 0, distance: 1, reachable: true },
+                        { id: 2781, name: 'Furnace', x: 3275, z: 3186, level: 0, distance: 1, reachable: true },
+                    ],
+                }),
+                getInventory: () => inv,
+                getSkill: (n: string) =>
+                    n === 'Runecraft'
+                        ? { baseLevel: rcLevel, level: rcLevel, experience: rcXp }
+                        : n === 'Mining' || n === 'Crafting' || n === 'Magic'
+                            ? { baseLevel: 66, level: 66, experience: 500_000 }
+                            : { baseLevel: 1, level: 1, experience: 0 },
+                getSkillXp: (n: string) => (n === 'Runecraft' ? rcXp : 0),
+                sendInteractLoc: async (_x: number, _z: number, id: number) => {
+                    if (id === 2098) {
+                        addInv(444, 'Gold ore', 1);
+                        events.push('mine:gold_ore');
+                    }
+                    return { success: true };
+                },
+                sendUseItemOnItem: async (slot1: number, slot2: number) => {
+                    if (inv.find(i => i.slot === slot1)?.id === 1755 && inv.find(i => i.slot === slot2)?.id === 1621 && consumeInv(1621, 1)) {
+                        addInv(1605, 'Emerald', 1);
+                        events.push('cut:emerald');
+                    }
+                    return { success: true };
+                },
+                sendUseItemOnLoc: async (slot: number) => {
+                    const id = inv.find(i => i.slot === slot)?.id;
+                    if (id === 444 && consumeInv(444, 1)) {
+                        addInv(2357, 'Gold bar', 1);
+                        events.push('smelt:gold_ore_oplocu');
+                    } else if (id === 2357) {
+                        iface.isOpen = true;
+                    }
+                    return { success: true };
+                },
+                sendClickComponentWithOption: async (comp: number, op: number, slot: number) => {
+                    iface.isOpen = false;
+                    if (comp === ringsInvComp && op === 2 && slot === 2) {
+                        let crafted = 0;
+                        while (crafted < 5 && consumeInv(2357, 1) && consumeInv(1605, 1)) {
+                            addInv(1639, 'Emerald ring', 1);
+                            crafted++;
+                        }
+                        events.push(`craft:emerald_ring:${crafted}`);
+                    }
+                    return { success: true };
+                },
+                clickDialogByText: async () => {
+                    dialog.isOpen = false;
+                    dialog.options = [];
+                    if (consumeInv(2552, 1)) {
+                        addInv(2554, 'Ring of dueling(7)', 1);
+                        player.worldX = 2440;
+                        player.worldZ = 3090;
+                        events.push('rub:castle_wars');
+                    }
+                    return { success: true };
+                },
+            },
+            bot: {
+                openBank: async () => { open = true; generation++; return { success: true }; },
+                closeBank: async () => { open = false; return { success: true }; },
+                closeInterface: async () => { open = false; return { success: true }; },
+                depositItem: async (row: any) => {
+                    const idx = inv.findIndex(i => i.id === row.id);
+                    if (idx >= 0) {
+                        const [removed] = inv.splice(idx, 1);
+                        const b = bank.find(r => r.id === row.id);
+                    if (b) b.count += removed!.count;
+                    else bank.push({ id: row.id, name: row.name, count: removed!.count, slot: bank.length });
+                        reindex();
+                        generation++;
+                    }
+                    return { success: true };
+                },
+                withdrawItem: async (row: any, n: number) => {
+                    const b = bank.find(i => i.id === row.id);
+                    if (!b || b.count < n) return { success: false };
+                    b.count -= n;
+                    addInv(b.id, b.name, n);
+                    generation++;
+                    return { success: true };
+                },
+                dismissBlockingUI: async () => { dialog.isOpen = false; iface.isOpen = false; },
+            },
+        };
+        const res = await runStrictFireRunecraft(s, 99, {
+            deps: {
+                travel: async (_sess, to) => { player.worldX = to.x; player.worldZ = to.z; return { ok: true }; },
+                craftBank: async () => {
+                    events.push(`cwBank2552:${bank.find(b => b.id === 2552)?.count ?? 0}`);
+                    rcLevel = 99;
+                    rcXp = 1_000_000;
+                    return { ok: true, level: 99, consumed: 500, crafted: 1000, trips: 20 };
+                },
+            },
+        });
+        expect(res.ok).toBe(true);
+        expect(events.filter(e => e === 'mine:gold_ore')).toHaveLength(2);
+        expect(events.filter(e => e === 'smelt:gold_ore_oplocu')).toHaveLength(2);
+        expect(events).toContain('craft:emerald_ring:3');
+        expect(events.filter(e => e === 'enchant:dueling8')).toHaveLength(3);
+        expect(events).toContain('rub:castle_wars');
+        expect(events).toContain('cwBank2552:2');
+        expect(inv.filter(i => i.id === 2554)).toHaveLength(1);
+    } finally {
+        clearInterval(timer);
+    }
+});

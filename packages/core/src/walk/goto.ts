@@ -5,7 +5,7 @@ import { canStepLocal } from '../reach';
 import { waitTicks } from '../ticks';
 import type { TripPlan } from '../trip';
 import { topUpFareFloat, unpaidFaresNear } from './fare-float';
-import type { WalkOptions, Walker } from '../walk-leg';
+import { withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
 import { blockedDoorsNear, installDoorPolicy, ROUTE_BUDGET_MS, type Account, type Tile, type World } from '../world';
 import { eatBeforeWalk, routeDangerText, routeHarm, stageFood } from './harm';
 import { leaveIkovArmadyl, needsIkovShinyKeyExit } from './ikov-exit';
@@ -143,16 +143,7 @@ export const withoutJewelry = (a: Account): Account => {
     return { ...a, items, counts };
 };
 export const withoutTeleports = (a: Account): Account => withoutJewelry(withoutSpells(a));
-export const withoutReserveCounts = (a: Account, reserve: Readonly<Record<string, number>>): Account => {
-    const counts: Record<string, number> = { ...a.counts };
-    for (const [name, want] of Object.entries(reserve)) {
-        if (want <= 0 || counts[name] === undefined) continue;
-        const left = counts[name]! - want;
-        if (left > 0) counts[name] = left;
-        else delete counts[name];
-    }
-    return { ...a, counts, items: a.items.filter(n => (counts[n] ?? 0) > 0) };
-};
+export { withoutReserveCounts };
 const applyWalkMask = (a: Account, opts: WalkOptions): Account => {
     let out = opts.noJewelry ? withoutJewelry(a) : a;
     if (opts.noSpells) out = withoutSpells(out);

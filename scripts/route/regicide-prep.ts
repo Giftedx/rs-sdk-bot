@@ -37,8 +37,14 @@ export const REGICIDE_PREP_ITEMS = {
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ARDY_SOUTH_BANK = { x: 2655, z: 3283, level: 0 } as const;
 const PICKS = [1275, 1271, 1273, 1269, 1267, 1265] as const;
-const MELEE_WEPS = [4587, 1305, 1434, 1377, 1333, 1303, 1289, 1329, 2402, 35] as const;
+const MELEE_WEPS = [4587, 1305, 1434, 1377, 1333, 1303, 1289, 1329, 35, 2402] as const;
 const FOOD_TIERS = [385, 379, 373, 365, 361, 329, 333] as const;
+const DRUID_IGNORE_LOOT_IDS = [
+    199, 201, 203, 205, 207, 209, 211, 213, 215, 217, 219, // grimy herbs
+    227, 231, // vial of water, snape grass
+    1617, 1619, 1621, 1623, // uncut gems
+    985, 987, // crystal key halves
+] as const;
 
 async function drainDialogs(q: QuestPrepHandle): Promise<void> {
     for (let i = 0; i < 12 && q.dialogOpen(); i++) {
@@ -80,7 +86,11 @@ async function slideUpass(q: QuestPrepHandle, label: string, lx: number, lz: num
     await q.fail(`${label} failed`);
 }
 
-async function obtainKoftikArrows(q: QuestPrepHandle, wantUnlit: number): Promise<void> {
+async function obtainKoftikArrows(
+    q: QuestPrepHandle,
+    wantUnlit: number,
+    exitPref: 'varrock' | 'falador' | 'ardougne' = 'ardougne',
+): Promise<void> {
     if (q.cnt(REGICIDE_PREP_ITEMS.unlitArrow) >= wantUnlit) return;
     await q.travel('to west ardougne doors', { x: 2559, z: 3300, tol: 1 });
     for (let i = 0; i < 5 && (q.pos()?.worldX ?? 9999) > 2556; i++) {
@@ -130,7 +140,7 @@ async function obtainKoftikArrows(q: QuestPrepHandle, wantUnlit: number): Promis
         await q.fail(`failed making ${wantUnlit} unlit arrows (got ${q.cnt(REGICIDE_PREP_ITEMS.unlitArrow)})`);
     }
 
-    // Leave Underground Pass via teleport (Ardougne if unlocked, else Falador/Varrock/Camelot)
+    // Leave Underground Pass via preferred teleport when castable, else walk back out
     const magicLvl = q.st()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
     const castTele = async (spell: string, label: string) => {
         for (let k = 0; k < 3 && (q.pos()?.worldZ ?? 0) > 9000; k++) {
@@ -138,7 +148,13 @@ async function obtainKoftikArrows(q: QuestPrepHandle, wantUnlit: number): Promis
             await q.waitUntil(() => (q.pos()?.worldZ ?? 0) < 9000, 10);
         }
     };
-    if (magicLvl >= 51 && q.cnt(REGICIDE_PREP_ITEMS.law) >= 2 && q.cnt(REGICIDE_PREP_ITEMS.water) >= 2) {
+    if (exitPref === 'varrock' && magicLvl >= 25 && q.cnt(REGICIDE_PREP_ITEMS.law) >= 1 && q.cnt(REGICIDE_PREP_ITEMS.air) >= 3 && q.cnt(REGICIDE_PREP_ITEMS.fire) >= 1) {
+        await castTele('magic:varrock_teleport', 'regicide-prep varrock exit');
+    }
+    if ((q.pos()?.worldZ ?? 0) > 9000 && exitPref !== 'ardougne' && magicLvl >= 37 && q.cnt(REGICIDE_PREP_ITEMS.law) >= 1 && q.cnt(REGICIDE_PREP_ITEMS.air) >= 3 && q.cnt(REGICIDE_PREP_ITEMS.water) >= 1) {
+        await castTele('magic:falador_teleport', 'regicide-prep fally exit');
+    }
+    if ((q.pos()?.worldZ ?? 0) > 9000 && magicLvl >= 51 && q.cnt(REGICIDE_PREP_ITEMS.law) >= 2 && q.cnt(REGICIDE_PREP_ITEMS.water) >= 2) {
         await castTele('magic:ardougne_teleport', 'regicide-prep ardy exit');
     }
     if ((q.pos()?.worldZ ?? 0) > 9000 && magicLvl >= 37 && q.cnt(REGICIDE_PREP_ITEMS.law) >= 1 && q.cnt(REGICIDE_PREP_ITEMS.air) >= 3 && q.cnt(REGICIDE_PREP_ITEMS.water) >= 1) {
@@ -172,7 +188,8 @@ async function ensureBankLaws(
     let bank = initialBank;
     if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) >= want) return bank;
     const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
-    for (let round = 0; round < 15 && (bank[REGICIDE_PREP_ITEMS.law] ?? 0) < want; round++) {
+    for (let round = 0; round < 5 && (bank[REGICIDE_PREP_ITEMS.law] ?? 0) < want; round++) {
+        const startLaws = bank[REGICIDE_PREP_ITEMS.law] ?? 0;
         if (wep && (bank[wep] ?? 0) > 0) {
             await withdrawIdsChecked(q, [{ id: wep, amount: 1 }]);
             await closeBankChecked(q);
@@ -183,7 +200,10 @@ async function ensureBankLaws(
         await runGenericCombatSession(q.s as any, {
             target: 'taverley_druid',
             cap: 2500,
-            maximum: 80,
+            maximum: 180,
+            includeGlobalLoot: false,
+            ignoreLootIds: DRUID_IGNORE_LOOT_IDS,
+            stop: () => startLaws + q.cnt(REGICIDE_PREP_ITEMS.law) >= want,
             env: { BANK_PACK: '1' },
         });
         bank = await openBankChecked(q, 'post druid law check', returnBank);
@@ -197,39 +217,66 @@ async function ensureBankLaws(
     return bank;
 }
 
-export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
-    let bank = await openBankChecked(q, 'regicide-prep initial bank', FALADOR_WEST_BANK);
-    await unequipAll(q);
-    await depositAllExcept(q, new Set());
-    bank = bankCounts(q.s);
-    bank = await ensureBankLaws(q, bank, 9, FALADOR_WEST_BANK);
-
-    const varp328 = q.st()?.varps?.[328] ?? 0;
-    const needSummons = (bank[REGICIDE_PREP_ITEMS.summons] ?? 0) === 0 && varp328 < 1;
-    const needUnlit = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.unlitArrow] ?? 0));
-    const needLimestone = (bank[REGICIDE_PREP_ITEMS.limestone] ?? 0) === 0;
-    const needCoal = Math.max(0, 8 - (bank[REGICIDE_PREP_ITEMS.coal] ?? 0));
-    const needRopes = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.rope] ?? 0));
-
-    if (!needSummons && needUnlit === 0 && !needLimestone && needCoal === 0 && needRopes === 0) {
-        await closeBankChecked(q);
-        q.milestone('regicide-prep already satisfied');
-        return;
+async function mineLimestone(q: QuestPrepHandle): Promise<void> {
+    await q.travel('to limestone rocks', { x: 3369, z: 3499, tol: 3 });
+    for (let i = 0; i < 40 && !q.has(REGICIDE_PREP_ITEMS.limestone); i++) {
+        await q.guard('mine limestone');
+        await drainDialogs(q);
+        const rocks = (q.st()?.nearbyLocs ?? [])
+            .filter((l: any) => (l.id === 4027 || l.id === 4028 || l.id === 4029) && (l.optionsWithIndex ?? []).some((o: any) => /mine/i.test(o.text ?? '')))
+            .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999));
+        const rock = rocks[i % Math.max(1, rocks.length)];
+        if (rock) {
+            await q.opLoc(rock, q.opIndex(rock, /mine/i));
+            await q.waitUntil(() => q.has(REGICIDE_PREP_ITEMS.limestone) || q.dialogOpen(), 12);
+        } else {
+            await q.waitTicks(2);
+        }
     }
+    if (!q.has(REGICIDE_PREP_ITEMS.limestone)) await q.fail('failed to mine limestone');
+}
 
-    const pickId = PICKS.find((id) => (bank[id] ?? 0) > 0);
-    const requests: Array<{ id: number; amount: number }> = [
-        { id: REGICIDE_PREP_ITEMS.coins, amount: Math.min(bank[REGICIDE_PREP_ITEMS.coins] ?? 0, 3000) },
-        ...(pickId && (needLimestone || needCoal > 0) ? [{ id: pickId, amount: 1 }] : []),
-        ...(needUnlit > 0 && (bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0) > 0
-            ? [{ id: REGICIDE_PREP_ITEMS.ironArrow, amount: Math.min(bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0, needUnlit) }]
-            : []),
-        ...((bank[REGICIDE_PREP_ITEMS.law] ?? 0) > 0 ? [{ id: REGICIDE_PREP_ITEMS.law, amount: Math.min(bank[REGICIDE_PREP_ITEMS.law] ?? 0, 15) }] : []),
+async function mineCoal(q: QuestPrepHandle, needCoal: number): Promise<void> {
+    await q.travel('to dwarven mine ladder', { x: 3019, z: 3451, tol: 1 });
+    await climbLadder(q, 'dwarven mine down', 'down', () => (q.pos()?.worldZ ?? 0) > 9000);
+    await q.walk('to dwarven coal', [{ x: 3038, z: 9801, tol: 3 }]);
+    let miss = 0;
+    for (let i = 0; i < 150 && q.cnt(REGICIDE_PREP_ITEMS.coal) < needCoal; i++) {
+        await q.guard('mine coal');
+        await drainDialogs(q);
+        const before = q.cnt(REGICIDE_PREP_ITEMS.coal);
+        const rocks = (q.st()?.nearbyLocs ?? [])
+            .filter((l: any) => [2096, 2097, 4985, 4986].includes(l.id) && l.x >= 3025 && l.x <= 3052 && l.z >= 9790 && l.z <= 9815 && l.reachable !== false && (l.optionsWithIndex ?? []).some((o: any) => /mine/i.test(o.text ?? '')))
+            .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999));
+        const rock = rocks[miss % Math.max(1, Math.min(4, rocks.length))];
+        if (rock) {
+            await q.opLoc(rock, q.opIndex(rock, /mine/i));
+            const got = await q.waitUntil(() => q.cnt(REGICIDE_PREP_ITEMS.coal) > before || q.dialogOpen(), 14);
+            if (got && q.cnt(REGICIDE_PREP_ITEMS.coal) > before) miss = 0;
+            else miss++;
+        } else {
+            await q.waitTicks(2);
+        }
+    }
+    if (q.cnt(REGICIDE_PREP_ITEMS.coal) < needCoal) await q.fail(`failed to mine ${needCoal} coal`);
+    await q.walk('to dwarven mine exit ladder', [{ x: 3019, z: 9850, tol: 2 }]);
+    await climbLadder(q, 'dwarven mine up', 'up', () => (q.pos()?.worldZ ?? 9999) < 9000);
+}
+
+function buildTravelRuneRequests(bank: Record<number, number>, maxExtraLaws: number): Array<{ id: number; amount: number }> {
+    const spareLaws = Math.max(0, (bank[REGICIDE_PREP_ITEMS.law] ?? 0) - 5);
+    const takeLaws = Math.min(spareLaws, maxExtraLaws);
+    if (takeLaws <= 0) return [];
+    return [
+        { id: REGICIDE_PREP_ITEMS.law, amount: takeLaws },
         ...((bank[REGICIDE_PREP_ITEMS.air] ?? 0) > 0 ? [{ id: REGICIDE_PREP_ITEMS.air, amount: Math.min(bank[REGICIDE_PREP_ITEMS.air] ?? 0, 60) }] : []),
         ...((bank[REGICIDE_PREP_ITEMS.water] ?? 0) > 0 ? [{ id: REGICIDE_PREP_ITEMS.water, amount: Math.min(bank[REGICIDE_PREP_ITEMS.water] ?? 0, 20) }] : []),
         ...((bank[REGICIDE_PREP_ITEMS.fire] ?? 0) > 0 ? [{ id: REGICIDE_PREP_ITEMS.fire, amount: Math.min(bank[REGICIDE_PREP_ITEMS.fire] ?? 0, 20) }] : []),
     ];
-    let foodNeed = 4;
+}
+
+function appendFoodRequests(requests: Array<{ id: number; amount: number }>, bank: Record<number, number>, want: number): void {
+    let foodNeed = want;
     for (const fid of FOOD_TIERS) {
         if (foodNeed <= 0) break;
         const avail = bank[fid] ?? 0;
@@ -239,67 +286,103 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
             foodNeed -= take;
         }
     }
-    await withdrawIdsChecked(q, requests);
-    await closeBankChecked(q);
+}
 
-    if ((needLimestone || needCoal > 0) && !PICKS.some((id) => q.has(id))) {
-        await q.travel('to bob pickaxe', { x: 3230, z: 3203, tol: 2 });
-        await buyFromNpcShop(q, /^bob$/i, [{ id: REGICIDE_PREP_ITEMS.bronzePick, pattern: /^bronze pickaxe$/i, wantTotal: 1 }]);
-    }
-    if (needUnlit > 0 && q.cnt(REGICIDE_PREP_ITEMS.ironArrow) < needUnlit) {
-        await q.travel('to lowe iron arrows', { x: 3232, z: 3424, tol: 2 });
-        await buyFromNpcShop(q, /^lowe$/i, [{ id: REGICIDE_PREP_ITEMS.ironArrow, pattern: /^iron arrow$/i, wantTotal: needUnlit }]);
+export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
+    let bank = await openBankChecked(q, 'regicide-prep initial bank', ARDY_SOUTH_BANK);
+    await unequipAll(q);
+    await depositAllExcept(q, new Set());
+    bank = bankCounts(q.s);
+
+    const varp328 = q.st()?.varps?.[328] ?? 0;
+    const needSummons = (bank[REGICIDE_PREP_ITEMS.summons] ?? 0) === 0 && varp328 < 1;
+    const needUnlit = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.unlitArrow] ?? 0));
+    const needLimestone = (bank[REGICIDE_PREP_ITEMS.limestone] ?? 0) === 0;
+    const needCoal = Math.max(0, 8 - (bank[REGICIDE_PREP_ITEMS.coal] ?? 0));
+    const needRopes = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.rope] ?? 0));
+    const needDruidLaws = (bank[REGICIDE_PREP_ITEMS.law] ?? 0) < (needLimestone || needCoal > 0 ? 7 : 5);
+
+    if (!needSummons && needUnlit === 0 && !needLimestone && needCoal === 0 && needRopes === 0 && !needDruidLaws) {
+        await closeBankChecked(q);
+        q.milestone('regicide-prep already satisfied');
+        return;
     }
 
-    if (needLimestone) {
-        await q.travel('to limestone rocks', { x: 3369, z: 3499, tol: 3 });
-        for (let i = 0; i < 40 && !q.has(REGICIDE_PREP_ITEMS.limestone); i++) {
-            await q.guard('mine limestone');
-            await drainDialogs(q);
-            const rocks = (q.st()?.nearbyLocs ?? [])
-                .filter((l: any) => (l.id === 4027 || l.id === 4028 || l.id === 4029) && (l.optionsWithIndex ?? []).some((o: any) => /mine/i.test(o.text ?? '')))
-                .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999));
-            const rock = rocks[i % Math.max(1, rocks.length)];
-            if (rock) {
-                await q.opLoc(rock, q.opIndex(rock, /mine/i));
-                await q.waitUntil(() => q.has(REGICIDE_PREP_ITEMS.limestone) || q.dialogOpen(), 12);
-            } else {
-                await q.waitTicks(2);
-            }
+    const pickId = PICKS.find((id) => (bank[id] ?? 0) > 0);
+    const haveArrows = needUnlit === 0 || (bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0) >= needUnlit;
+    const ardyFirst = !needDruidLaws || (haveArrows && (needRopes > 0 || needUnlit > 0));
+
+    if (ardyFirst) {
+        const requests: Array<{ id: number; amount: number }> = [
+            { id: REGICIDE_PREP_ITEMS.coins, amount: Math.min(bank[REGICIDE_PREP_ITEMS.coins] ?? 0, 3000) },
+            ...(pickId && !needDruidLaws && (needLimestone || needCoal > 0) ? [{ id: pickId, amount: 1 }] : []),
+            ...(needUnlit > 0 && (bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0) > 0
+                ? [{ id: REGICIDE_PREP_ITEMS.ironArrow, amount: Math.min(bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0, needUnlit) }]
+                : []),
+            ...(!needDruidLaws ? buildTravelRuneRequests(bank, 6) : []),
+        ];
+        appendFoodRequests(requests, bank, 4);
+        await withdrawIdsChecked(q, requests);
+        await closeBankChecked(q);
+
+        if (needRopes > 0) {
+            await q.travel('to aemad ropes', { x: 2613, z: 3294, tol: 2 });
+            await buyFromNpcShop(q, /^aemad$/i, [{ id: REGICIDE_PREP_ITEMS.rope, pattern: /^rope$/i, wantTotal: q.cnt(REGICIDE_PREP_ITEMS.rope) + needRopes }]);
         }
-        if (!q.has(REGICIDE_PREP_ITEMS.limestone)) await q.fail('failed to mine limestone');
-    }
-
-    if (needCoal > 0) {
-        await q.travel('to dwarven mine ladder', { x: 3019, z: 3451, tol: 1 });
-        await climbLadder(q, 'dwarven mine down', 'down', () => (q.pos()?.worldZ ?? 0) > 9000);
-        await q.walk('to dwarven coal', [{ x: 3038, z: 9801, tol: 3 }]);
-        let miss = 0;
-        for (let i = 0; i < 150 && q.cnt(REGICIDE_PREP_ITEMS.coal) < needCoal; i++) {
-            await q.guard('mine coal');
-            await drainDialogs(q);
-            const before = q.cnt(REGICIDE_PREP_ITEMS.coal);
-            const rocks = (q.st()?.nearbyLocs ?? [])
-                .filter((l: any) => [2096, 2097, 4985, 4986].includes(l.id) && l.x >= 3025 && l.x <= 3052 && l.z >= 9790 && l.z <= 9815 && l.reachable !== false && (l.optionsWithIndex ?? []).some((o: any) => /mine/i.test(o.text ?? '')))
-                .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999));
-            const rock = rocks[miss % Math.max(1, Math.min(4, rocks.length))];
-            if (rock) {
-                await q.opLoc(rock, q.opIndex(rock, /mine/i));
-                const got = await q.waitUntil(() => q.cnt(REGICIDE_PREP_ITEMS.coal) > before || q.dialogOpen(), 12);
-                if (got && q.cnt(REGICIDE_PREP_ITEMS.coal) > before) miss = 0;
-                else miss++;
-            } else {
-                await q.waitTicks(2);
-            }
+        if (needUnlit > 0 && haveArrows) {
+            const exitPref = needDruidLaws ? 'ardougne' : needLimestone ? 'varrock' : needCoal > 0 ? 'falador' : 'ardougne';
+            await obtainKoftikArrows(q, needUnlit, exitPref);
         }
-        if (q.cnt(REGICIDE_PREP_ITEMS.coal) < needCoal) await q.fail(`failed to mine ${needCoal} coal`);
-        await q.walk('to dwarven mine exit ladder', [{ x: 3019, z: 9850, tol: 2 }]);
-        await climbLadder(q, 'dwarven mine up', 'up', () => (q.pos()?.worldZ ?? 9999) < 9000);
+    } else {
+        await closeBankChecked(q);
     }
 
-    if (needRopes > 0) {
-        await q.travel('to aemad ropes', { x: 2613, z: 3294, tol: 2 });
-        await buyFromNpcShop(q, /^aemad$/i, [{ id: REGICIDE_PREP_ITEMS.rope, pattern: /^rope$/i, wantTotal: q.cnt(REGICIDE_PREP_ITEMS.rope) + needRopes }]);
+    if (needDruidLaws) {
+        bank = await openBankChecked(q, 'regicide-prep falador bank', FALADOR_WEST_BANK);
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+        // Reserve 5 laws in bank for quest-regicide plus 1 for Varrock teleport (Limestone) when needed.
+        const wantLaws = needLimestone ? 6 : 5;
+        bank = await ensureBankLaws(q, bank, wantLaws, FALADOR_WEST_BANK);
+
+        const falPickId = PICKS.find((id) => (bank[id] ?? 0) > 0);
+        const remUnlit = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.unlitArrow] ?? 0) - q.cnt(REGICIDE_PREP_ITEMS.unlitArrow));
+        const requests: Array<{ id: number; amount: number }> = [
+            { id: REGICIDE_PREP_ITEMS.coins, amount: Math.min(bank[REGICIDE_PREP_ITEMS.coins] ?? 0, 3000) },
+            ...(falPickId && (needLimestone || needCoal > 0) ? [{ id: falPickId, amount: 1 }] : []),
+            ...(remUnlit > 0 && (bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0) > 0
+                ? [{ id: REGICIDE_PREP_ITEMS.ironArrow, amount: Math.min(bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0, remUnlit) }]
+                : []),
+            // Keep 5 laws banked for quest-regicide unless we already dropped extra spare laws (2+ for Ardy tele).
+            ...buildTravelRuneRequests(bank, (bank[REGICIDE_PREP_ITEMS.law] ?? 0) >= 8 ? 4 : 1),
+        ];
+        appendFoodRequests(requests, bank, 4);
+        await withdrawIdsChecked(q, requests);
+        await closeBankChecked(q);
+
+        if ((needLimestone || needCoal > 0) && !PICKS.some((id) => q.has(id))) {
+            await q.travel('to bob pickaxe', { x: 3230, z: 3203, tol: 2 });
+            await buyFromNpcShop(q, /^bob$/i, [{ id: REGICIDE_PREP_ITEMS.bronzePick, pattern: /^bronze pickaxe$/i, wantTotal: 1 }]);
+        }
+        if (remUnlit > 0 && q.cnt(REGICIDE_PREP_ITEMS.ironArrow) < remUnlit) {
+            await q.travel('to lowe iron arrows', { x: 3232, z: 3424, tol: 2 });
+            await buyFromNpcShop(q, /^lowe$/i, [{ id: REGICIDE_PREP_ITEMS.ironArrow, pattern: /^iron arrow$/i, wantTotal: remUnlit }]);
+        }
+        // Adjacent Dwarven Mine coal first (0 laws), then Varrock teleport for limestone, then Spirit Tree / Ardy tele home.
+        if (needCoal > 0) await mineCoal(q, needCoal);
+        if (needLimestone) await mineLimestone(q);
+    } else {
+        if ((needLimestone || needCoal > 0) && !PICKS.some((id) => q.has(id))) {
+            await q.travel('to bob pickaxe', { x: 3230, z: 3203, tol: 2 });
+            await buyFromNpcShop(q, /^bob$/i, [{ id: REGICIDE_PREP_ITEMS.bronzePick, pattern: /^bronze pickaxe$/i, wantTotal: 1 }]);
+        }
+        if (needUnlit > 0 && !haveArrows && q.cnt(REGICIDE_PREP_ITEMS.ironArrow) < needUnlit) {
+            await q.travel('to lowe iron arrows', { x: 3232, z: 3424, tol: 2 });
+            await buyFromNpcShop(q, /^lowe$/i, [{ id: REGICIDE_PREP_ITEMS.ironArrow, pattern: /^iron arrow$/i, wantTotal: needUnlit }]);
+        }
+        // Varrock/Limestone first (already near Varrock after Koftik Varrock tele), then Falador/Coal, then Spirit Tree home.
+        if (needLimestone) await mineLimestone(q);
+        if (needCoal > 0) await mineCoal(q, needCoal);
     }
 
     // Bank heavy prep items at East Ardougne South Bank before Koftik / messenger wait
@@ -315,10 +398,17 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         REGICIDE_PREP_ITEMS.fire,
         ...FOOD_TIERS,
     ]));
+    bank = bankCounts(q.s);
     await closeBankChecked(q);
 
-    if (needUnlit > 0) {
-        await obtainKoftikArrows(q, needUnlit);
+    const stillNeedRopes = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.rope] ?? 0) - q.cnt(REGICIDE_PREP_ITEMS.rope));
+    if (stillNeedRopes > 0) {
+        await q.travel('to aemad ropes', { x: 2613, z: 3294, tol: 2 });
+        await buyFromNpcShop(q, /^aemad$/i, [{ id: REGICIDE_PREP_ITEMS.rope, pattern: /^rope$/i, wantTotal: q.cnt(REGICIDE_PREP_ITEMS.rope) + stillNeedRopes }]);
+    }
+    const stillNeedUnlit = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.unlitArrow] ?? 0) - q.cnt(REGICIDE_PREP_ITEMS.unlitArrow));
+    if (stillNeedUnlit > 0) {
+        await obtainKoftikArrows(q, stillNeedUnlit, 'ardougne');
     }
 
     // Wait outdoors for King's messenger if Regicide not yet started (varp 328 === 0)

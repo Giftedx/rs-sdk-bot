@@ -63,7 +63,13 @@ export function registerDefaultJewelleryBankJobRunner(fn: (s: Session, j: any, s
 
 const SEERS_BANK = { x: 2727, z: 3492, level: 0 };
 const WHEEL_HOUSE = { x: 2715, z: 3471, level: 0 };
-const SEERS_FLAX = { x: 2744, z: 3445, level: 0 };
+const SEERS_FLAX = { x: 2740, z: 3447, level: 0 };
+const GNOME_BANK = { x: 2445, z: 3425, level: 1 };
+const GNOME_BANK_STAIRS_UP = { x: 2444, z: 3414, level: 0 };
+const GNOME_BANK_STAIRS_DOWN = { x: 2445, z: 3415, level: 1 };
+const GNOME_WHEEL_HOUSE = { x: 2475, z: 3400, level: 0 };
+const GNOME_WHEEL_STAIRS_DOWN = { x: 2475, z: 3400, level: 1 };
+const GNOME_FLAX = { x: 2470, z: 3404, level: 0 };
 
 export function spinLimits(maximum: number, reserve: number, cap: number, trips: number) {
     if (![maximum, reserve, cap, trips].every(Number.isSafeInteger) || maximum < 1 || reserve < 0 || cap < 1 || trips < 1) {
@@ -354,42 +360,81 @@ export async function runSpinBowstrings(
             }
             return Math.max(0, need);
         };
-        const walk = async (x: number, z: number, tol = 2): Promise<boolean> => {
+        let useGnome: boolean | undefined;
+        const chooseGnomeSite = async () => {
+            if (useGnome !== undefined) return useGnome;
+            const forced = String(env.SPIN_SITE ?? '').trim().toLowerCase();
+            if (forced === 'gnome') return (useGnome = true);
+            if (forced === 'seers' || !PICK_FLAX) return (useGnome = false);
+            const p = pos();
+            if (!p || (p.level === SEERS_BANK.level && Math.max(Math.abs(p.worldX - SEERS_BANK.x), Math.abs(p.worldZ - SEERS_BANK.z)) <= 60)) {
+                return (useGnome = false);
+            }
+            try {
+                const world = await getWorld();
+                const acct = accountOf(s);
+                const from = { x: p.worldX, z: p.worldZ, level: p.level };
+                const gnomeRoute = world.route(from, GNOME_BANK, acct);
+                const seersRoute = world.route(from, SEERS_BANK, acct);
+                useGnome = gnomeRoute.ok && (!seersRoute.ok || gnomeRoute.cost < seersRoute.cost);
+            } catch {
+                useGnome = false;
+            }
+            return useGnome;
+        };
+        const walk = async (x: number, z: number, tol = 2, level = 0): Promise<boolean> => {
             const a = s.tick();
-            const walker = await (cachedWalker ??= sessionWalker(s));
             const curPos = pos();
-            if (curPos && (curPos.level !== 0 || Math.max(Math.abs(curPos.worldX - x), Math.abs(curPos.worldZ - z)) > 48)) {
+            if (curPos && (curPos.level !== level || Math.max(Math.abs(curPos.worldX - x), Math.abs(curPos.worldZ - z)) > 48)) {
                 const acFar = new AbortController();
                 const offFar = s.onTick(() => { if (over()) acFar.abort(); });
                 try {
-                    const far = await goTo(s, await getWorld(), { x, z, level: 0 }, accountOf(s), { signal: acFar.signal });
+                    const far = await goTo(s, await getWorld(), { x, z, level }, accountOf(s), { signal: acFar.signal });
                     if (!far.ok) console.log(`WALK goTo fail ${far.detail} ticks=${far.ticks}`);
                 } finally {
                     offFar();
                 }
             }
-            for (let i = 0; i < 3 && !over(); i++) {
-                const p = pos();
-                if (p && p.level === 0 && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol) break;
-                const r = await walkPath(walker, [{ x, z, tol }], { stop: over });
-                if (!r.ok) {
-                    console.log(`WALK fail ${r.detail} ticks=${r.ticks}`);
-                    await waitTicks(s, 1);
+            if (level === 0) {
+                const walker = await (cachedWalker ??= sessionWalker(s));
+                for (let i = 0; i < 3 && !over(); i++) {
+                    const p = pos();
+                    if (p && p.level === 0 && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol) break;
+                    const r = await walkPath(walker, [{ x, z, tol }], { stop: over });
+                    if (!r.ok) {
+                        console.log(`WALK fail ${r.detail} ticks=${r.ticks}`);
+                        await waitTicks(s, 1);
+                    }
                 }
             }
             walkTicks += s.tick() - a;
             const p = pos();
-            return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol;
+            return !!p && p.level === level && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol;
         };
-        const climbLadder = async (direction: 'up' | 'down'): Promise<boolean> => {
-            const targetLevel = direction === 'up' ? 1 : 0;
-            const opName = direction === 'up' ? 'Climb-up' : 'Climb-down';
-            for (let attempt = 0; attempt < 3 && !over(); attempt++) {
+        const climbNear = async (
+            targetLevel: number,
+            locRe: RegExp,
+            opName: string,
+            nearTile?: { x: number; z: number },
+        ): Promise<boolean> => {
+            for (let attempt = 0; attempt < 4 && !over(); attempt++) {
                 if (pos()?.level === targetLevel) return true;
-                const ladder = s.sdk.findNearbyLoc(/^ladder$/i);
-                if (ladder) {
-                    await s.bot.interactLoc(ladder, opName);
-                    if (await waitUntil(s, () => over() || pos()?.level === targetLevel, { timeoutTicks: 3 })) {
+                const locs = (s.sdk.getState()?.nearbyLocs ?? [])
+                    .filter((l: any) => locRe.test(l.name) && l.reachable !== false && (!nearTile || Math.max(Math.abs(l.x - nearTile.x), Math.abs(l.z - nearTile.z)) <= 6))
+                    .sort((a: any, b: any) => (nearTile
+                        ? Math.max(Math.abs(a.x - nearTile.x), Math.abs(a.z - nearTile.z)) - Math.max(Math.abs(b.x - nearTile.x), Math.abs(b.z - nearTile.z))
+                        : 0) || a.distance - b.distance);
+                const loc = locs[0];
+                if (loc) {
+                    const op = (loc.optionsWithIndex ?? []).find((o: any) => new RegExp(`^${opName}$`, 'i').test(o.text));
+                    if (hasDirectChannel(s) && op) {
+                        await reserveUserEvents(s, 1);
+                        await s.sdk.sendInteractLoc(loc.x, loc.z, loc.id, op.opIndex);
+                    } else {
+                        await s.bot.interactLoc(loc, opName);
+                    }
+                    const waitT = Math.min(8, Math.max(3, (loc.distance ?? 1) + 2));
+                    if (await waitUntil(s, () => over() || pos()?.level === targetLevel, { timeoutTicks: waitT })) {
                         if (pos()?.level === targetLevel) return true;
                     }
                 } else {
@@ -399,11 +444,32 @@ export async function runSpinBowstrings(
             return pos()?.level === targetLevel;
         };
         const bank = async (withdraw = true) => {
-            if (pos()?.level === 1 && Math.max(Math.abs(pos()!.worldX - WHEEL_HOUSE.x), Math.abs(pos()!.worldZ - WHEEL_HOUSE.z)) <= 12) {
-                if (!await climbLadder('down')) throw Error('spinning bank ladder descent unconfirmed');
-            }
-            if (!await walk(SEERS_BANK.x, SEERS_BANK.z, 2) || pos()?.level !== 0 || Math.max(Math.abs(pos()!.worldX - SEERS_BANK.x), Math.abs(pos()!.worldZ - SEERS_BANK.z)) > 2) {
-                throw Error('spinning bank arrival unconfirmed');
+            const gnome = await chooseGnomeSite();
+            if (gnome) {
+                const p0 = pos();
+                if (p0?.level === 1 && Math.max(Math.abs(p0.worldX - GNOME_WHEEL_HOUSE.x), Math.abs(p0.worldZ - GNOME_WHEEL_HOUSE.z)) <= 12) {
+                    if (!await climbNear(0, /^staircase$/i, 'Climb-down', GNOME_WHEEL_STAIRS_DOWN)) {
+                        throw Error('spinning gnome wheel stairs descent unconfirmed');
+                    }
+                }
+                const p1 = pos();
+                if (p1?.level === 0 && Math.max(Math.abs(p1.worldX - GNOME_BANK_STAIRS_UP.x), Math.abs(p1.worldZ - GNOME_BANK_STAIRS_UP.z)) <= 45) {
+                    await walk(GNOME_BANK_STAIRS_UP.x, GNOME_BANK_STAIRS_UP.z, 3, 0);
+                    if (!await climbNear(1, /^staircase$/i, 'Climb-up', GNOME_BANK_STAIRS_UP)) {
+                        throw Error('spinning gnome bank stairs ascent unconfirmed');
+                    }
+                }
+                const p2 = pos();
+                if (!p2 || p2.level !== 1 || Math.max(Math.abs(p2.worldX - GNOME_BANK.x), Math.abs(p2.worldZ - GNOME_BANK.z)) > 12) {
+                    if (!await walk(GNOME_BANK.x, GNOME_BANK.z, 3, 1)) throw Error('spinning gnome bank arrival unconfirmed');
+                }
+            } else {
+                if (pos()?.level === 1 && Math.max(Math.abs(pos()!.worldX - WHEEL_HOUSE.x), Math.abs(pos()!.worldZ - WHEEL_HOUSE.z)) <= 12) {
+                    if (!await climbNear(0, /^ladder$/i, 'Climb-down', WHEEL_HOUSE)) throw Error('spinning bank ladder descent unconfirmed');
+                }
+                if (!await walk(SEERS_BANK.x, SEERS_BANK.z, 2, 0) || pos()?.level !== 0 || Math.max(Math.abs(pos()!.worldX - SEERS_BANK.x), Math.abs(pos()!.worldZ - SEERS_BANK.z)) > 2) {
+                    throw Error('spinning bank arrival unconfirmed');
+                }
             }
             await freshBank();
             initialStock ??= bankSnapshot();
@@ -472,7 +538,7 @@ export async function runSpinBowstrings(
                     await waitUntil(s, () => flaxCount() >= have0 + take || over(), { timeoutTicks: 4 });
                 }
             }
-            if (!hasDirectChannel(s) || !withdraw || take <= 0) {
+            if (!hasDirectChannel(s) || !withdraw) {
                 await s.bot.closeInterface();
             }
             bankTrips++;
@@ -485,9 +551,21 @@ export async function runSpinBowstrings(
             await bank(false);
         };
         const spin = async () => {
+            const gnome = await chooseGnomeSite();
             if (pos()?.level === 0) {
-                await walk(WHEEL_HOUSE.x, WHEEL_HOUSE.z, 1);
-                await climbLadder('up');
+                if (gnome) {
+                    const cur = pos();
+                    if (!cur || Math.max(Math.abs(cur.worldX - GNOME_WHEEL_HOUSE.x), Math.abs(cur.worldZ - GNOME_WHEEL_HOUSE.z)) > 6) {
+                        await walk(GNOME_WHEEL_HOUSE.x, GNOME_WHEEL_HOUSE.z, 4, 0);
+                    }
+                    await climbNear(1, /^staircase$/i, 'Climb-up', GNOME_WHEEL_HOUSE);
+                } else {
+                    const cur = pos();
+                    if (!cur || Math.max(Math.abs(cur.worldX - WHEEL_HOUSE.x), Math.abs(cur.worldZ - WHEEL_HOUSE.z)) > 4) {
+                        await walk(WHEEL_HOUSE.x, WHEEL_HOUSE.z, 2, 0);
+                    }
+                    await climbNear(1, /^ladder$/i, 'Climb-up', WHEEL_HOUSE);
+                }
             }
             const wheel = s.sdk.findNearbyLoc(/^spinning wheel$/i);
             if (!wheel) {
@@ -522,21 +600,64 @@ export async function runSpinBowstrings(
                 throw new Error('level-up dialog did not clear');
             };
             let missed = 0;
+            let fastSpin = hasDirectChannel(s) && canSendCountNow(s.client);
+            let onApproachTile = false;
             while (flaxCount() > 0 && made < MAX_MAKE && !over()) {
-                if (s.sdk.getDialog()?.isOpen) await clearLevelup();
-                await s.bot.interactLoc(wheel, 'Spin');
-                const menu = await waitUntil(s, () => s.sdk.getDialog()?.options.some(o => o.componentId === 8875) ?? false, { timeoutTicks: 8 });
-                const d = s.sdk.getDialog();
-                console.log('SPIN_MENU ' + JSON.stringify(d));
-                const makeX = d?.options.find(o => o.componentId === 8875);
-                const flax = d?.options.find(o => o.componentId === 8878 && /flax/i.test(o.text));
-                if (!menu || !makeX || !flax) throw new Error('fresh flax MakeX menu not observed');
+                const liveWheel = s.sdk.findNearbyLoc(/^spinning wheel$/i) ?? wheel;
+                const spinOpt = (liveWheel.optionsWithIndex ?? []).find((o: any) => /spin/i.test(o.text));
                 const amount = Math.min(flaxCount(), MAX_MAKE - made);
                 const before = flaxCount();
                 let observed = snapshot();
                 let lastProgress = s.tick();
-                await s.sdk.sendClickDialog(makeX.index);
-                await s.sdk.sendCountDialog(amount);
+                let startedFast = false;
+                if (fastSpin && spinOpt && onApproachTile && (liveWheel.distance ?? 99) <= 1) {
+                    const btnId = amount === 1 ? 8878 : 8875;
+                    await reserveUserEvents(s, amount > 1 ? 3 : 2);
+                    await s.sdk.sendInteractLoc(liveWheel.x, liveWheel.z, liveWheel.id, spinOpt.opIndex);
+                    await s.direct({ type: 'clickComponent', componentId: btnId, reason: 'SDK' });
+                    if (amount > 1) sendCountNow(s.client, amount);
+                    const began = await waitUntil(
+                        s,
+                        () => over() || flaxCount() < before || (!!s.sdk.getDialog()?.isOpen && !s.sdk.getDialog()?.options.some(o => o.componentId === 8875)),
+                        { timeoutTicks: 4 },
+                    );
+                    if (!began) {
+                        if (amount > 1) clearCountFlag(s.client);
+                        fastSpin = false;
+                    } else {
+                        if (amount > 1) clearCountFlag(s.client);
+                        startedFast = true;
+                    }
+                }
+                if (!startedFast && !over()) {
+                    const preDlg = s.sdk.getDialog();
+                    if (preDlg?.isOpen && !preDlg.options.some(o => o.componentId === 8875)) {
+                        await clearLevelup();
+                    }
+                    if (!(s.sdk.getDialog()?.options.some(o => o.componentId === 8875))) {
+                        if (hasDirectChannel(s) && spinOpt) {
+                            await reserveUserEvents(s, 1);
+                            await s.sdk.sendInteractLoc(liveWheel.x, liveWheel.z, liveWheel.id, spinOpt.opIndex);
+                        } else {
+                            await s.bot.interactLoc(liveWheel, 'Spin');
+                        }
+                    }
+                    const menu = await waitUntil(s, () => s.sdk.getDialog()?.options.some(o => o.componentId === 8875) ?? false, { timeoutTicks: 8 });
+                    const d = s.sdk.getDialog();
+                    console.log('SPIN_MENU ' + JSON.stringify(d));
+                    const makeX = d?.options.find(o => o.componentId === 8875);
+                    const flax = d?.options.find(o => o.componentId === 8878 && /flax/i.test(o.text));
+                    if (!menu || !makeX || !flax) throw new Error('fresh flax MakeX menu not observed');
+                    onApproachTile = true;
+                    if (fastSpin) {
+                        await reserveUserEvents(s, amount > 1 ? 2 : 1);
+                        await s.direct({ type: 'clickComponent', componentId: amount === 1 ? 8878 : 8875, reason: 'SDK' });
+                        if (amount > 1) sendCountNow(s.client, amount);
+                    } else {
+                        await s.sdk.sendClickDialog(makeX.index);
+                        await s.sdk.sendCountDialog(amount);
+                    }
+                }
                 while (!over()) {
                     const next = snapshot();
                     const n = flaxCount();
@@ -550,7 +671,7 @@ export async function runSpinBowstrings(
                     if (n <= before - amount) break;
                     const dialog = s.sdk.getDialog();
                     if (dialog?.isOpen && dialog.options.length === 1 && /continue/i.test(dialog.options[0]!.text)) {
-                        await clearLevelup();
+                        if (!fastSpin) await clearLevelup();
                         break;
                     }
                     if (s.tick() - lastProgress >= 8) {
@@ -563,12 +684,19 @@ export async function runSpinBowstrings(
         };
         const pickFlaxBatch = async (wantTotal: number) => {
             if (wantTotal <= flaxCount() || over()) return;
-            if (!await walk(SEERS_FLAX.x, SEERS_FLAX.z, 4)) throw Error('spinning flax field arrival unconfirmed');
+            const gnome = await chooseGnomeSite();
+            const flaxSite = gnome ? GNOME_FLAX : SEERS_FLAX;
+            if (gnome && pos()?.level === 1 && Math.max(Math.abs(pos()!.worldX - GNOME_BANK.x), Math.abs(pos()!.worldZ - GNOME_BANK.z)) <= 15) {
+                if (!await climbNear(0, /^staircase$/i, 'Climb-down', GNOME_BANK_STAIRS_DOWN)) {
+                    throw Error('spinning gnome bank stairs descent unconfirmed');
+                }
+            }
+            if (!await walk(flaxSite.x, flaxSite.z, 4, 0)) throw Error('spinning flax field arrival unconfirmed');
             let idle = 0;
             while (flaxCount() < wantTotal && s.sdk.getInventory().length < 28 && !over()) {
                 const p = pos();
-                if (!p || Math.max(Math.abs(p.worldX - SEERS_FLAX.x), Math.abs(p.worldZ - SEERS_FLAX.z)) > 15) {
-                    await walk(SEERS_FLAX.x, SEERS_FLAX.z, 4);
+                if (!p || p.level !== 0 || Math.max(Math.abs(p.worldX - flaxSite.x), Math.abs(p.worldZ - flaxSite.z)) > 15) {
+                    await walk(flaxSite.x, flaxSite.z, 4, 0);
                     continue;
                 }
                 const locs = (s.sdk.getState()?.nearbyLocs ?? [])
@@ -583,7 +711,7 @@ export async function runSpinBowstrings(
                 idle = 0;
                 const before = flaxCount();
                 const pickOpt = (loc.optionsWithIndex ?? []).find((o: any) => /pick/i.test(o.text));
-                if (hasDirectChannel(s) && loc.distance <= 1 && pickOpt) {
+                if (hasDirectChannel(s) && pickOpt) {
                     await reserveUserEvents(s, 1);
                     await s.sdk.sendInteractLoc(loc.x, loc.z, loc.id, pickOpt.opIndex);
                 } else {
@@ -595,7 +723,7 @@ export async function runSpinBowstrings(
                         over()
                         || flaxCount() > before
                         || !(st?.nearbyLocs ?? []).some((l: any) => l.id === loc.id && l.x === loc.x && l.z === loc.z),
-                    { timeoutTicks: 6 },
+                    { timeoutTicks: Math.min(8, (loc.distance ?? 1) + 4) },
                 );
                 const delta = Math.max(0, flaxCount() - before);
                 if (delta > 0) pickedFlax += delta;
@@ -2541,6 +2669,11 @@ const CATHERBY_ARHEIN = { x: 2804, z: 3430 };
 const PORT_SARIM_BUCKETS = [{ x: 3026, z: 3289 }, { x: 3020, z: 3291 }] as const;
 const ENTRANA_GLASS_PRODUCT_IDS = new Set([1919, 229, 567]);
 const ENTRANA_KEEP_IDS = new Set([1925, 1783, 1785, 401, 1781, 1775, 1919, 229, 567, 995]);
+const ENTRANA_SHORE_STANDS = new Map<string, { x: number; z: number }>([
+    ['2809,3388', { x: 2809, z: 3387 }],
+    ['2807,3386', { x: 2807, z: 3385 }],
+    ['2805,3384', { x: 2806, z: 3384 }],
+]);
 
 export type EntranaGlassOptions = {
     maximum?: number;
@@ -2901,7 +3034,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
             const wantBatch = Math.min(o.bucketCount, remainingTargetCount());
             if (wantBatch <= 0) break;
             if (held(401) + held(1781) < wantBatch) {
-                await walkLocal(ENTRANA_SEAWEED_TOUR[0]!, 3);
+                await walkLocal(ENTRANA_SEAWEED_TOUR[7]!, 3);
                 const skipTiles = new Set<string>();
                 while (held(401) + held(1781) < wantBatch && !over()) {
                     const spot = () =>
@@ -2909,25 +3042,47 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                             .filter(
                                 i =>
                                     i.id === 401
-                                    && (i as { reachable?: boolean }).reachable !== false
+                                    && ((i as { reachable?: boolean }).reachable !== false || ENTRANA_SHORE_STANDS.has(`${i.x},${i.z}`))
                                     && !skipTiles.has(`${i.x},${i.z}`)
                                     && ENTRANA_SEAWEED_TOUR.some(t => Math.max(Math.abs(i.x - t.x), Math.abs(i.z - t.z)) <= 2),
                             )
                             .sort((a, b) => a.distance - b.distance)[0];
                     let ground = spot();
                     if (!ground) {
+                        if (held(401) + held(1781) >= Math.min(wantBatch, 6)) break;
                         await wait(() => Boolean(spot()), 115);
                         ground = spot();
                     }
                     if (!ground) throw Error('entrana seaweed ground spawn timeout');
-                    const beforeWeed = held(401);
-                    const pickRes = await s.bot.pickupItem(ground);
-                    if (!pickRes.success) {
-                        skipTiles.add(`${ground.x},${ground.z}`);
-                        continue;
+                    const key = `${ground.x},${ground.z}`;
+                    if ((ground as { reachable?: boolean }).reachable === false) {
+                        const stand = ENTRANA_SHORE_STANDS.get(key);
+                        if (!stand) {
+                            skipTiles.add(key);
+                            continue;
+                        }
+                        const p = s.sdk.getState()?.player;
+                        if (!p || p.level !== 0 || Math.abs(p.worldX - ground.x) + Math.abs(p.worldZ - ground.z) !== 1) {
+                            await walkLocal(stand, 0);
+                        }
                     }
-                    await wait(() => held(401) > beforeWeed, 8);
-                    gatheredSeaweed += Math.max(0, held(401) - beforeWeed);
+                    const beforeWeed = held(401);
+                    if (hasDirectChannel(s)) {
+                        await reserveUserEvents(s, 1);
+                        await s.direct({ type: 'pickupItem', x: ground.x, z: ground.z, itemId: 401, reason: 'SDK' }).catch(() => undefined);
+                        const timeout = Math.max(4, Math.min(18, Math.ceil((ground.distance ?? 2) / 2) + 3));
+                        const picked = await wait(() => held(401) > beforeWeed, timeout);
+                        if (!picked || held(401) <= beforeWeed) skipTiles.add(key);
+                        else gatheredSeaweed += Math.max(0, held(401) - beforeWeed);
+                    } else {
+                        const pickRes = await s.bot.pickupItem(ground);
+                        if (!pickRes.success) {
+                            skipTiles.add(key);
+                            continue;
+                        }
+                        await wait(() => held(401) > beforeWeed, 8);
+                        gatheredSeaweed += Math.max(0, held(401) - beforeWeed);
+                    }
                 }
             }
             const activeBatch = Math.min(wantBatch, held(401) + held(1781));
@@ -2946,46 +3101,40 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 }
             }
             if (held(1925) > 0 && held(1783) < activeBatch && !over()) {
-                await walkLocal(ENTRANA_SANDPIT_STAND, 1);
+                await walkLocal(ENTRANA_SANDPIT_STAND, 0);
                 while (held(1925) > 0 && held(1783) < activeBatch && !over()) {
                     const pit = s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_SANDPIT_LOC.id && l.x === ENTRANA_SANDPIT_LOC.x && l.z === ENTRANA_SANDPIT_LOC.z);
                     if (!pit) throw Error('entrana sandpit missing');
-                    const needFill = Math.min(held(1925), activeBatch - held(1783));
-                    const emptyRows = inv().filter(i => i.id === 1925).slice(0, Math.min(USER_EVENT_CAP, needFill));
-                    if (!emptyRows.length) break;
+                    const emptyRow = inv().find(i => i.id === 1925);
+                    if (!emptyRow) break;
                     const beforeSand = held(1783);
                     if (hasDirectChannel(s)) {
-                        await reserveUserEvents(s, emptyRows.length);
+                        await reserveUserEvents(s, 1);
                         const sentTick = s.tick();
-                        await Promise.all(
-                            emptyRows.map(b => s.direct({ type: 'useItemOnLoc', itemSlot: b.slot, x: pit.x, z: pit.z, locId: pit.id, reason: 'SDK' }).catch(() => undefined)),
-                        );
-                        await wait(() => held(1783) >= beforeSand + emptyRows.length || s.tick() > sentTick, 3);
+                        await s.direct({ type: 'useItemOnLoc', itemSlot: emptyRow.slot, x: pit.x, z: pit.z, locId: pit.id, reason: 'SDK' }).catch(() => undefined);
+                        await wait(() => held(1783) > beforeSand || s.tick() > sentTick, 3);
                     } else {
-                        await s.sdk.sendUseItemOnLoc(emptyRows[0]!.slot, pit.x, pit.z, pit.id);
+                        await s.sdk.sendUseItemOnLoc(emptyRow.slot, pit.x, pit.z, pit.id);
                         await wait(() => held(1783) > beforeSand, 6);
                     }
                     filled += Math.max(0, held(1783) - beforeSand);
                 }
             }
             if (held(1783) > 0 && held(1781) > 0 && !over()) {
-                await walkLocal(ENTRANA_FURNACE_STAND, 1);
+                await walkLocal(ENTRANA_FURNACE_STAND, 0);
                 while (held(1783) > 0 && held(1781) > 0 && !over()) {
                     const furnace = s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_FURNACE_LOC.id && l.x === ENTRANA_FURNACE_LOC.x && l.z === ENTRANA_FURNACE_LOC.z);
                     if (!furnace) throw Error('entrana furnace missing');
-                    const maxBatch = Math.min(USER_EVENT_CAP, held(1783), held(1781));
-                    const sandRows = inv().filter(i => i.id === 1783).slice(0, maxBatch);
-                    if (!sandRows.length) break;
+                    const sandRow = inv().find(i => i.id === 1783);
+                    if (!sandRow) break;
                     const beforeMolten = held(1775);
                     if (hasDirectChannel(s)) {
-                        await reserveUserEvents(s, sandRows.length);
+                        await reserveUserEvents(s, 1);
                         const sentTick = s.tick();
-                        await Promise.all(
-                            sandRows.map(sand => s.direct({ type: 'useItemOnLoc', itemSlot: sand.slot, x: furnace.x, z: furnace.z, locId: furnace.id, reason: 'SDK' }).catch(() => undefined)),
-                        );
-                        await wait(() => held(1775) >= beforeMolten + sandRows.length || s.tick() > sentTick, 3);
+                        await s.direct({ type: 'useItemOnLoc', itemSlot: sandRow.slot, x: furnace.x, z: furnace.z, locId: furnace.id, reason: 'SDK' }).catch(() => undefined);
+                        await wait(() => held(1775) > beforeMolten || s.tick() > sentTick, 3);
                     } else {
-                        await s.sdk.sendUseItemOnLoc(sandRows[0]!.slot, furnace.x, furnace.z, furnace.id);
+                        await s.sdk.sendUseItemOnLoc(sandRow.slot, furnace.x, furnace.z, furnace.id);
                         await wait(() => held(1775) > beforeMolten, 6);
                     }
                     smelted += Math.max(0, held(1775) - beforeMolten);

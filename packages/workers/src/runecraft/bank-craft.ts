@@ -838,26 +838,38 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         await travel(runeAltarStaging(a));
         await enter(a);
     };
-    const returnFromAltar = async (a: RuneAltar, justCrafted: boolean) => {
-        const delayLeft = justCrafted ? (lastCraftTick >= 0 ? Math.max(0, lastCraftTick + 4 - s.tick()) : 4) : 0;
-        let waitedDelay = false;
-        if (a.name === 'fire' && fireDuelingEnabled && (forced === undefined || forced === 'fire')) {
-            // The craft receipt precedes the RuneScript p_delay(3). A ring rub inside that delay is ignored.
-            if (delayLeft > 0 && countAny(RING_OF_DUELING_IDS) > 0) {
+        let bankEssence = NaN;
+        const returnFromAltar = async (a: RuneAltar, justCrafted: boolean) => {
+            const delayLeft = justCrafted ? (lastCraftTick >= 0 ? Math.max(0, lastCraftTick + 4 - s.tick()) : 4) : 0;
+            let waitedDelay = false;
+            if (a.name === 'fire' && fireDuelingEnabled && (forced === undefined || forced === 'fire')) {
+                const lastConsumed = justCrafted ? (tripResults[tripResults.length - 1]?.consumed ?? 0) : 0;
+                const availBankEssence = Number.isNaN(bankEssence) ? bankCount(ESSENCE) : Math.max(0, bankEssence - lastConsumed);
+                const hasBackupRingInBank = RING_OF_DUELING_IDS.some(id => bankCount(id) > 0);
+                const holdingOnlyLastCharge = countAny(RING_OF_DUELING_IDS) === 1 && count(2566) === 1;
+                const moreTripsRemain = essenceTarget !== undefined
+                    ? consumed < essenceTarget
+                    : level() < target && availBankEssence > 0;
+                if (holdingOnlyLastCharge && !hasBackupRingInBank && moreTripsRemain) {
+                    fireDueling = false;
+                } else {
+                    // The craft receipt precedes the RuneScript p_delay(3). A ring rub inside that delay is ignored.
+                    if (delayLeft > 0 && countAny(RING_OF_DUELING_IDS) > 0) {
+                        await waitTicks(s, delayLeft);
+                        waitedDelay = true;
+                        check();
+                    }
+                    fireDueling = await rubDuelingRing(2, CASTLE_WARS_TELE);
+                    if (fireDueling) return;
+                    if (state()?.dialog?.isOpen) await s.bot.dismissBlockingUI();
+                }
+            }
+            if (hasFastBank && delayLeft > 0 && !waitedDelay) {
                 await waitTicks(s, delayLeft);
-                waitedDelay = true;
                 check();
             }
-            fireDueling = await rubDuelingRing(2, CASTLE_WARS_TELE);
-            if (fireDueling) return;
-            if (state()?.dialog?.isOpen) await s.bot.dismissBlockingUI();
-        }
-        if (hasFastBank && delayLeft > 0 && !waitedDelay) {
-            await waitTicks(s, delayLeft);
-            check();
-        }
-        await exit(a);
-    };
+            await exit(a);
+        };
     const xpBalanced = () => {
         let expected = 0;
         for (let i = 0; i < tripResults.length; i++) {
@@ -959,23 +971,24 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             check();
             if (!inZanarisCosmic(pos())) throw Error('cosmic zanaris entry: shed door 2406 did not enter Zanaris');
         }
-        let bankEssence = NaN;
         let finalBankSnapshot: { essence: number; air: number; runes: Record<number, number> } | undefined;
         let bankClosedOnFinal = false;
         while (true) {
             check();
             stage = 'bank';
             let entryBank: Tile | undefined;
+            const here = pos();
+            const nearBank = !!here && here.level === 0 && Math.max(Math.abs(here.worldX - CASTLE_WARS_BANK.x), Math.abs(here.worldZ - CASTLE_WARS_BANK.z)) <= 25;
             if (!resumed && trips === 0 && forced === 'fire' && fireDuelingEnabled) {
-                const here = pos();
                 if (here?.level === 0) {
                     entryBank = knownBanks().find(bank => bank.level === 0
                         && Math.max(Math.abs(here.worldX - bank.x), Math.abs(here.worldZ - bank.z)) <= 2);
                 }
-                const nearBank = here?.level === 0 && Math.max(Math.abs(here.worldX - CASTLE_WARS_BANK.x), Math.abs(here.worldZ - CASTLE_WARS_BANK.z)) <= 25;
                 fireDueling = nearBank || (!entryBank && await rubDuelingRing(2, CASTLE_WARS_TELE));
             }
-            const routeBank = bankSpot();
+            const routeBank = fireDueling && countAny(RING_OF_DUELING_IDS) === 0 && !nearBank
+                ? nearestBankForAltar(forced ?? chosen?.name ?? 'air')
+                : bankSpot();
             try {
                 await openBankAt(entryBank ?? routeBank);
             } catch (error) {

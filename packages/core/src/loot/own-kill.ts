@@ -60,6 +60,12 @@ export const EXPLICIT_GROUND_SPAWNS: readonly FixedGroundSpawn[] = [
     { id: 281, playerPrivate: true, label: 'sheepherder_sheep_bones_2' },
     { id: 282, playerPrivate: true, label: 'sheepherder_sheep_bones_3' },
     { id: 283, playerPrivate: true, label: 'sheepherder_sheep_bones_4' },
+    { id: 1488, playerPrivate: true, label: 'upass_paladin_badge_1' },
+    { id: 1489, playerPrivate: true, label: 'upass_paladin_badge_2' },
+    { id: 1490, playerPrivate: true, label: 'upass_paladin_badge_3' },
+    { id: 1497, playerPrivate: true, label: 'upass_othainian_amulet' },
+    { id: 1498, playerPrivate: true, label: 'upass_doomion_amulet' },
+    { id: 1499, playerPrivate: true, label: 'upass_holthion_amulet' },
 ];
 
 let cachedJm2Spawns: Map<number, Array<{ x: number; z: number; level: number }>> | null = null;
@@ -143,6 +149,10 @@ export interface TrackedNpcEngagement {
     id: number;
     x: number;
     z: number;
+    minX?: number;
+    maxX?: number;
+    minZ?: number;
+    maxZ?: number;
     size: number;
     level: number;
     lastSeenTick: number;
@@ -155,10 +165,37 @@ export interface OwnKillSpot {
     npcId: number;
     x: number;
     z: number;
+    minX?: number;
+    maxX?: number;
+    minZ?: number;
+    maxZ?: number;
     size: number;
     level: number;
     killedAtTick: number;
     seenGroundCountsBefore: Map<string, number>;
+}
+
+function inNpcFootprint(item: { x: number; z: number }, k: { x: number; z: number; minX?: number; maxX?: number; minZ?: number; maxZ?: number; size: number }): boolean {
+    const x0 = k.minX ?? k.x;
+    const x1 = k.maxX ?? k.x;
+    const z0 = k.minZ ?? k.z;
+    const z1 = k.maxZ ?? k.z;
+    return item.x >= x0 - 1 && item.x <= x1 + k.size && item.z >= z0 - 1 && item.z <= z1 + k.size;
+}
+
+function npcBounds(n: any): { gx: number; gz: number; minX: number; maxX: number; minZ: number; maxZ: number } {
+    const gx = n.tileX ?? n.x;
+    const gz = n.tileZ ?? n.z;
+    const rx = typeof n.x === 'number' ? n.x : gx;
+    const rz = typeof n.z === 'number' ? n.z : gz;
+    return {
+        gx,
+        gz,
+        minX: Math.min(gx, rx),
+        maxX: Math.max(gx, rx),
+        minZ: Math.min(gz, rz),
+        maxZ: Math.max(gz, rz),
+    };
 }
 
 export interface SelfCreatedTile {
@@ -350,14 +387,17 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 const n = npcByIndex.get(combat.targetIndex);
                 if (n) {
                     const prev = engaged.get(n.index);
-                    const gx = n.tileX ?? n.x;
-                    const gz = n.tileZ ?? n.z;
+                    const b = npcBounds(n);
                     const size = n.size ?? 1;
                     const contested = (prev?.contestedByOther ?? false) || otherTargets.has(n.index);
                     let rec: TrackedNpcEngagement;
                     if (prev) {
-                        prev.x = gx;
-                        prev.z = gz;
+                        prev.x = b.gx;
+                        prev.z = b.gz;
+                        prev.minX = b.minX;
+                        prev.maxX = b.maxX;
+                        prev.minZ = b.minZ;
+                        prev.maxZ = b.maxZ;
                         prev.size = size;
                         prev.level = level;
                         prev.lastSeenTick = nowTick;
@@ -367,8 +407,12 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                         rec = {
                             index: n.index,
                             id: n.id,
-                            x: gx,
-                            z: gz,
+                            x: b.gx,
+                            z: b.gz,
+                            minX: b.minX,
+                            maxX: b.maxX,
+                            minZ: b.minZ,
+                            maxZ: b.maxZ,
                             size,
                             level,
                             lastSeenTick: nowTick,
@@ -395,8 +439,13 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 }
                 const cur = npcByIndex.get(idx);
                 if (cur) {
-                    rec.x = cur.tileX ?? cur.x;
-                    rec.z = cur.tileZ ?? cur.z;
+                    const b = npcBounds(cur);
+                    rec.x = b.gx;
+                    rec.z = b.gz;
+                    rec.minX = b.minX;
+                    rec.maxX = b.maxX;
+                    rec.minZ = b.minZ;
+                    rec.maxZ = b.maxZ;
                     rec.size = cur.size ?? rec.size;
                     if (cur.hp === 0) {
                         if (!rec.contestedByOther) {
@@ -405,6 +454,10 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                                 npcId: rec.id,
                                 x: rec.x,
                                 z: rec.z,
+                                minX: rec.minX,
+                                maxX: rec.maxX,
+                                minZ: rec.minZ,
+                                maxZ: rec.maxZ,
                                 size: rec.size,
                                 level: rec.level,
                                 killedAtTick: nowTick,
@@ -412,7 +465,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                             });
                         }
                         engaged.delete(idx);
-                    } else if (nowTick - rec.lastSeenTick > 40) {
+                    } else if (nowTick - rec.lastSeenTick > defaultMaxKillAge) {
                         engaged.delete(idx);
                     }
                 } else {
@@ -424,6 +477,10 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                             npcId: rec.id,
                             x: rec.x,
                             z: rec.z,
+                            minX: rec.minX,
+                            maxX: rec.maxX,
+                            minZ: rec.minZ,
+                            maxZ: rec.maxZ,
                             size: rec.size,
                             level: rec.level,
                             killedAtTick: nowTick,
@@ -438,13 +495,16 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
         noteAttacked(st: any, npc: any, nowTick: number): void {
             if (!st?.player || !npc || typeof npc.index !== 'number' || npc.hp === 0) return;
             const level = st.player.level ?? 0;
-            const gx = npc.tileX ?? npc.x;
-            const gz = npc.tileZ ?? npc.z;
+            const b = npcBounds(npc);
             const size = npc.size ?? 1;
             const prev = engaged.get(npc.index);
             if (prev) {
-                prev.x = gx;
-                prev.z = gz;
+                prev.x = b.gx;
+                prev.z = b.gz;
+                prev.minX = b.minX;
+                prev.maxX = b.maxX;
+                prev.minZ = b.minZ;
+                prev.maxZ = b.maxZ;
                 prev.size = size;
                 prev.level = level;
                 prev.lastSeenTick = nowTick;
@@ -452,8 +512,12 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 engaged.set(npc.index, {
                     index: npc.index,
                     id: npc.id ?? -1,
-                    x: gx,
-                    z: gz,
+                    x: b.gx,
+                    z: b.gz,
+                    minX: b.minX,
+                    maxX: b.maxX,
+                    minZ: b.minZ,
+                    maxZ: b.maxZ,
                     size,
                     level,
                     lastSeenTick: nowTick,
@@ -500,9 +564,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 if (nowTick - k.killedAtTick > maxAge) continue;
                 const beforeCount = k.seenGroundCountsBefore.get(key) ?? 0;
                 if (nowCount <= beforeCount) continue;
-                // Drops spawn on SW tile (tileX, tileZ), or within 1-tile tolerance if render coords were used
-                const inFootprint = item.x >= k.x - 1 && item.x <= k.x + k.size && item.z >= k.z - 1 && item.z <= k.z + k.size;
-                if (inFootprint) return true;
+                if (inNpcFootprint(item, k)) return true;
             }
             for (const spot of firedAmmoSpots) {
                 if (spot.level !== level) continue;
@@ -528,8 +590,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 if (age < 0 || age > defaultMaxKillAge) continue;
                 const beforeCount = k.seenGroundCountsBefore.get(key) ?? 0;
                 if (nowCount <= beforeCount) continue;
-                const inFootprint = item.x >= k.x - 1 && item.x <= k.x + k.size && item.z >= k.z - 1 && item.z <= k.z + k.size;
-                if (inFootprint && age > oldest) oldest = age;
+                if (inNpcFootprint(item, k) && age > oldest) oldest = age;
             }
             return oldest;
         },

@@ -1075,21 +1075,25 @@ try {
             const l = q.findLoc(k => k.x === at.x && k.z === at.z && re.test(k.name)) ?? q.findLoc(k => Math.max(Math.abs(k.x - at.x), Math.abs(k.z - at.z)) <= 2 && re.test(k.name) && (k.optionsWithIndex ?? []).some((o: any) => op.test(o.text)));
             if (!l) { console.log(`WARN ${label}: no loc at ${at.x},${at.z} near=${q.locs().filter((k: any) => Math.max(Math.abs(k.x - at.x), Math.abs(k.z - at.z)) <= 4).map((k: any) => `${k.name}@${k.x},${k.z}[${(k.optionsWithIndex ?? []).map((o: any) => o.text).join("/")}]`).join(" ")}`); await walkStop(`${label} approach`, [{ x: at.x, z: at.z, tol: 3 }], inCell); if (inCell()) throw new Jailed(label); continue; }
             await q.opLoc(l, q.opIndex(l, op));
-            await q.waitUntil(() => q.dialogOpen() || ok(), 15);
+            await q.waitUntil(() => q.dialogOpen() || ok() || inCell(), 15);
+            if (inCell()) throw new Jailed(label);
             if (ok()) break;
             if (i === 0 && q.dialogOpen()) {
                 const planned = plan === null ? undefined : (plan ?? q.planFor(label));
                 if (planned?.length) {
                     await q.converse([], ok, 0, true, planned);
+                    if (inCell()) throw new Jailed(label);
                     if (ok()) break;
                     if (!q.dialogOpen()) {
-                        await q.waitUntil(() => ok() || q.dialogOpen(), 8);
+                        await q.waitUntil(() => ok() || q.dialogOpen() || inCell(), 8);
+                        if (inCell()) throw new Jailed(label);
                         if (ok()) break;
                     }
                 }
             }
             let shut = 0;
-            await converse1(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= 4; }, ticks);
+            await converse1(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || inCell() || shut >= 4; }, ticks);
+            if (inCell()) throw new Jailed(label);
         }
         if (!ok()) await q.fail(`loc ${label}`);
         if (!stopOpen) await shutDialog();
@@ -1876,14 +1880,39 @@ try {
         await locOp(`${label} gate`, { x: 2719, z: 2766 }, /bamboo gate/i, /open/i, [], () => z() >= 2768 && !q.dialogOpen(), 20, 6, false, false, ['R']);
     };
     // The village to the landing by the one-way bridge (quest_mm.rs2:1022-1043).
-    const toLanding = async (label: string): Promise<void> => {
-        if (z() < 6400 && z() > 2727) {
-            await walk(`${label} to bridge ladder`, [{ x: 2803, z: 2735, tol: 1 }]);
-            await locOp(`${label} bridge ladder`, { x: 2803, z: 2734 }, /ladder/i, /climb/i, [], () => level() === 2, 10);
-            await walk(`${label} bridge`, [{ x: 2803, z: 2728, tol: 0 }]);
-            if (greegree()) await unwearGreegree();   // "You do not want to do that as a monkey" (quest_mm.rs2:1036-1040)
-            await locOp(`${label} jump`, { x: 2803, z: 2727 }, /end of bridge/i, /jump/i, [], () => level() === 0 && z() <= 2725, 10);
+    const toLanding = async (label: string, freed?: () => Promise<void>): Promise<void> => {
+        for (let k = 0; k < 8 && z() < 6400 && z() > 2727; k++) {
+            try {
+                if (inCell()) { rejails++; await knockout(`${label} jail`); await freed?.(); }
+                if (level() !== 2) {
+                    if (freed && q.has(ITEM.greegree) && !greegree()) await freed();
+                    if (greegree()) {
+                        await walkAtoll(`${label} to bridge ladder`, [{ x: 2803, z: 2735, tol: 1 }], undefined, freed);
+                    } else {
+                        const p = q.pos() ?? { worldX: 2764, worldZ: 2763 };
+                        const pts = bridgeStagingWaypoints({ x: p.worldX, z: p.worldZ });
+                        if (pts.length > 0) {
+                            await walkAtoll(`${label} to bridge staging`, pts, undefined, freed);
+                            if (freed && q.has(ITEM.greegree) && !greegree()) await freed();
+                        }
+                        if (!greegree()) {
+                            await walkStop(`${label} to bridge ladder`, [{ x: 2803, z: 2735, tol: 0 }], inCell);
+                            if (inCell()) throw new Jailed(`${label} to bridge ladder`);
+                        } else {
+                            await walkAtoll(`${label} to bridge ladder`, [{ x: 2803, z: 2735, tol: 1 }], undefined, freed);
+                        }
+                    }
+                    await locOp(`${label} bridge ladder`, { x: 2803, z: 2734 }, /ladder/i, /climb/i, [], () => level() === 2, 10);
+                }
+                await walkStop(`${label} bridge`, [{ x: 2803, z: 2728, tol: 0 }], inCell);
+                if (inCell()) throw new Jailed(`${label} bridge`);
+                if (greegree()) await unwearGreegree();   // "You do not want to do that as a monkey" (quest_mm.rs2:1036-1040)
+                await locOp(`${label} jump`, { x: 2803, z: 2727 }, /end of bridge/i, /jump/i, [], () => level() === 0 && z() <= 2725, 10);
+            } catch (e) {
+                if (!(e instanceof Jailed)) throw e;
+            }
         }
+        if (z() > 2727 && z() < 6400) await q.fail(`${label}: bridge`);
     };
     const ELDER = { x: 2801, z: 2757 };
     // mm_elder_guard_2 (2801,2757) talks; mm_elder_guard_1 (2798,2760) only growls. Both are "Elder Guard".
@@ -2251,9 +2280,12 @@ try {
                     await q.waitTicks(1);
                 }
             };
-            await exitGreegree(12);
-            await walkAtoll('exit to bridge ladder', [{ x: 2803, z: 2735, tol: 1 }], undefined, () => exitGreegree(20));
-            await toLanding('exit');
+            await exitGreegree(14);
+            if (!greegree() && q.has(ITEM.greegree)) {
+                await walkAtoll('exit to bridge staging', [{ x: 2791, z: 2747, tol: 2 }], undefined, () => exitGreegree(16));
+                await exitGreegree(16);
+            }
+            await toLanding('exit', () => exitGreegree(16));
         } finally {
             want = null; offExitWant(); offExitFlick();
             if (!q.prayerGuardOn()) for (const i of PROTECT) if (prayOn(i)) void q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });

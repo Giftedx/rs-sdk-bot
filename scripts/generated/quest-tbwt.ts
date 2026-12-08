@@ -366,90 +366,80 @@ try {
     }
 
     if (!heldSpear() && !heldKpSpear()) {
-        await q.walk('to holy lake hobgoblins', [{ x: 2791, z: 3013, tol: 2 }]);
+        // Crafting Guild Peninsula (2908,3290) holds 9 hobgoblin_unarmed spawns vs 3 at Holy Lake.
+        const usePeninsula = q.cnt(ITEM.coins) >= 60;
+        const hobSpot = usePeninsula ? { x: 2908, z: 3290 } : { x: 2791, z: 3013 };
+        if (usePeninsula) await q.travel('to crafting guild peninsula hobgoblins', { ...hobSpot, tol: 3 });
+        else await q.walk('to holy lake hobgoblins', [{ ...hobSpot, tol: 2 }]);
         const loggedDrops = new Set<string>();
         const skipH = new Set<number>();
         let curH = -1, hCasts = 0, hXp = q.xp('Magic'), hLast = -100;
-        let hobPfm: { release(): void } | undefined;
         const skipReach = new Map<number, number>();
         const spearEnd = q.T() + 9000;
-        try {
-            while (q.T() < spearEnd && !heldSpear() && !heldKpSpear()) {
-                await q.guard('hobgoblins');
-                for (const g of q.st()?.groundItems ?? []) {
-                    if (g.id === 1237 || SPEARS.includes(g.id)) {
-                        const dk = `${g.id}:${g.x},${g.z}`;
-                        if (!loggedDrops.has(dk)) {
-                            loggedDrops.add(dk);
-                            console.log(`[TBWT_DROP] id=${g.id} at=${g.x},${g.z} tick=${q.T()}`);
-                        }
+        while (q.T() < spearEnd && !heldSpear() && !heldKpSpear()) {
+            await q.guard('hobgoblins');
+            for (const g of q.st()?.groundItems ?? []) {
+                if (g.id === 1237 || SPEARS.includes(g.id)) {
+                    const dk = `${g.id}:${g.x},${g.z}`;
+                    if (!loggedDrops.has(dk)) {
+                        loggedDrops.add(dk);
+                        console.log(`[TBWT_DROP] id=${g.id} at=${g.x},${g.z} tick=${q.T()}`);
                     }
                 }
-                const gSpear = SPEARS.map(id => (q.st()?.groundItems ?? []).find((g: any) => g.id === id && g.distance <= 25)).find(Boolean);
-                if (gSpear) {
-                    const pfm = hobPfm ?? q.protectPrayer(14);
-                    try {
-                        await q.step('take hob spear', () => q.s.direct({ type: 'pickupItem', x: gSpear.x, z: gSpear.z, itemId: gSpear.id, reason: 'SDK' }), () => !!heldSpear(), 14, 3);
-                    } finally {
-                        if (!hobPfm) pfm.release();
-                    }
-                    break;
-                }
-                if (prayPts() > 2 && await equipMelee()) {
-                    hobPfm ??= q.protectPrayer(14);
-                    const unarmedHob = (n: any) => (n.id === 122 || (n.id === undefined && /^hobgoblin$/i.test(n.name ?? '') && (n.combatLevel ?? 28) <= 30));
-                    const tgt = (q.st()?.nearbyNpcs ?? []).filter((n: any) => unarmedHob(n) && n.reachable !== false && n.distance <= 20 && (skipReach.get(n.index) ?? 0) <= q.T()).sort((a: any, b: any) => a.distance - b.distance)[0];
-                    if (tgt) {
-                        if (q.T() - hLast >= 4) {
-                            hLast = q.T();
-                            const cr0 = q.msgCount(/can't reach that/i);
-                            await q.s.direct({ type: 'interactNpc', npcIndex: tgt.index, optionIndex: 2, reason: 'SDK' });
-                            if (q.msgCount(/can't reach that/i) > cr0) skipReach.set(tgt.index, q.T() + 20);
-                        }
-                        await q.waitTicks(1);
-                    } else {
-                        await q.walk('recenter hobgoblin', [{ x: 2791, z: 3013, tol: 2 }]);
-                        await q.waitTicks(2);
-                    }
-                    continue;
-                }
-                if (hobPfm) {
-                    hobPfm.release();
-                    hobPfm = undefined;
-                }
-                const spComp = q.cnt(ITEM.air) >= 2 && q.has(562)
-                    ? WIND_BOLT
-                    : q.cnt(ITEM.air) >= 2 && hasFire() && q.cnt(ITEM.mind) > 15
-                        ? FIRE_STRIKE
-                        : q.cnt(ITEM.air) >= 1 && q.cnt(ITEM.mind) > 15
-                            ? WIND_STRIKE
-                            : undefined;
-                if (!spComp) { await q.fail(`hobgoblins: low runes mind=${q.cnt(ITEM.mind)} air=${q.cnt(ITEM.air)} fire=${q.cnt(ITEM.fire)} chaos=${q.cnt(562)}`); throw new Error('low runes'); }
-                const allH = (q.st()?.nearbyNpcs ?? []).filter((n: any) => (n.id === 122 || /^hobgoblin$/i.test(n.name ?? '')) && n.distance <= 15);
-                let h = allH.find((k: any) => k.index === curH);
-                if (!h && curH >= 0) { curH = -1; await q.waitTicks(1); continue; }
-                if (!h) {
-                    h = allH.filter((k: any) => !skipH.has(k.index)).sort((a: any, b: any) => a.distance - b.distance)[0];
-                    if (h) { curH = h.index; hCasts = 0; hXp = q.xp('Magic'); }
-                }
-                if (!h) {
-                    skipH.clear();
-                    await q.walk('recenter hobgoblin magic', [{ x: 2791, z: 3013, tol: 2 }]);
-                    await q.waitTicks(2);
-                    continue;
-                }
-                if (hCasts >= 3 && q.xp('Magic') === hXp) { skipH.add(curH); curH = -1; await q.waitTicks(1); continue; }
-                if (q.T() - hLast >= 5) {
-                    hLast = q.T();
-                    hCasts++;
-                    await q.s.direct({ type: 'spellOnNpc', npcIndex: h.index, spellComponent: spComp, reason: 'SDK' });
-                }
-                await q.waitTicks(1);
             }
-        } finally {
-            hobPfm?.release();
+            const gSpear = SPEARS.map(id => (q.st()?.groundItems ?? []).find((g: any) => g.id === id && g.distance <= 25)).find(Boolean);
+            if (gSpear) {
+                await q.step('take hob spear', () => q.s.direct({ type: 'pickupItem', x: gSpear.x, z: gSpear.z, itemId: gSpear.id, reason: 'SDK' }), () => !!heldSpear(), 14, 3);
+                break;
+            }
+            if (prayPts() > 2 && await equipMelee()) {
+                const unarmedHob = (n: any) => (n.id === 122 || (n.id === undefined && /^hobgoblin$/i.test(n.name ?? '') && (n.combatLevel ?? 28) <= 30));
+                const tgt = (q.st()?.nearbyNpcs ?? []).filter((n: any) => unarmedHob(n) && n.reachable !== false && n.distance <= 20 && (skipReach.get(n.index) ?? 0) <= q.T()).sort((a: any, b: any) => a.distance - b.distance)[0];
+                if (tgt) {
+                    if (q.T() - hLast >= 4) {
+                        hLast = q.T();
+                        const cr0 = q.msgCount(/can't reach that/i);
+                        await q.s.direct({ type: 'interactNpc', npcIndex: tgt.index, optionIndex: 2, reason: 'SDK' });
+                        if (q.msgCount(/can't reach that/i) > cr0) skipReach.set(tgt.index, q.T() + 20);
+                    }
+                    await q.waitTicks(1);
+                } else {
+                    await q.walk('recenter hobgoblin', [{ ...hobSpot, tol: 2 }]);
+                    await q.waitTicks(2);
+                }
+                continue;
+            }
+            const spComp = q.cnt(ITEM.air) >= 2 && q.has(562)
+                ? WIND_BOLT
+                : q.cnt(ITEM.air) >= 2 && hasFire() && q.cnt(ITEM.mind) > 15
+                    ? FIRE_STRIKE
+                    : q.cnt(ITEM.air) >= 1 && q.cnt(ITEM.mind) > 15
+                        ? WIND_STRIKE
+                        : undefined;
+            if (!spComp) { await q.fail(`hobgoblins: low runes mind=${q.cnt(ITEM.mind)} air=${q.cnt(ITEM.air)} fire=${q.cnt(ITEM.fire)} chaos=${q.cnt(562)}`); throw new Error('low runes'); }
+            const allH = (q.st()?.nearbyNpcs ?? []).filter((n: any) => (n.id === 122 || /^hobgoblin$/i.test(n.name ?? '')) && n.distance <= 15);
+            let h = allH.find((k: any) => k.index === curH);
+            if (!h && curH >= 0) { curH = -1; await q.waitTicks(1); continue; }
+            if (!h) {
+                h = allH.filter((k: any) => !skipH.has(k.index)).sort((a: any, b: any) => a.distance - b.distance)[0];
+                if (h) { curH = h.index; hCasts = 0; hXp = q.xp('Magic'); }
+            }
+            if (!h) {
+                skipH.clear();
+                await q.walk('recenter hobgoblin magic', [{ ...hobSpot, tol: 2 }]);
+                await q.waitTicks(2);
+                continue;
+            }
+            if (hCasts >= 3 && q.xp('Magic') === hXp) { skipH.add(curH); curH = -1; await q.waitTicks(1); continue; }
+            if (q.T() - hLast >= 5) {
+                hLast = q.T();
+                hCasts++;
+                await q.s.direct({ type: 'spellOnNpc', npcIndex: h.index, spellComponent: spComp, reason: 'SDK' });
+            }
+            await q.waitTicks(1);
         }
         if (!heldSpear()) await q.fail('hobgoblins missing non-bronze spear');
+        if (usePeninsula) await q.travel('return to karamja banana', { ...T.banana, tol: 3 });
     }
 
     // 1c. Banana + Zambo rum if not pre-staged.

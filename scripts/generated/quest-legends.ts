@@ -201,6 +201,9 @@ try {
     };
     // Melee until done(): nearest of ids, or one locked instance; Protect from Melee, prayer and boost upkeep.
     const fight = async (label: string, ids: number[], done: () => boolean, ticks: number, o: { home?: Tile; boost?: boolean } = {}) => withPfm(async () => {
+            if (q.st()?.combatStyle?.currentStyle !== 1 && typeof q.s.sdk.sendSetCombatStyle === 'function') {
+                await q.s.sdk.sendSetCombatStyle(1);
+            }
             let target = -1, last = -100, sip = -100;
             for (let t = 0; t < ticks && !done(); t++) {
                 await q.guard(label);
@@ -429,7 +432,14 @@ try {
             for (let k = 0; k < 4 && !q.has(ITEM.bowl); k++) {
                 const m2 = mark();
                 await drive('bowl', [/^Yes$/], () => q.has(ITEM.bowl) || (!open() && seen(/make a mistake/i, m2)), 40, () => useL(ITEM.bar, LOC.anvil), 6);
-                if (!q.has(ITEM.bowl) && q.cnt(ITEM.bar) < 2) await q.fail('out of gold bars');
+                if (!q.has(ITEM.bowl) && q.cnt(ITEM.bar) < 2) {
+                    if (SOLO) {
+                        await (await loadPrep()).soloRefillBowlBars(q as any);
+                        await walk('anvil', { x: 2790, z: 3100 }, 1);
+                    } else {
+                        await q.fail('out of gold bars');
+                    }
+                }
             }
             if (!q.has(ITEM.bowl)) await q.fail('no golden bowl');
             await shut();
@@ -682,7 +692,11 @@ try {
         await traverse(toCave, 'C');
         await walk('barrier south', { x: 2421, z: 4691 }, 0);
         await opUntil('barrier south', LOC.barrier, 1, () => !north(), [], 30, 6);
-        await walk('push stand', pushStand, 0);
+        const goPushStand = async (label: string) => {
+            if (q.cheb(pushStand.x, pushStand.z) <= 12) await q.dash(label, pushStand.x, pushStand.z, 0, 12);
+            if (q.cheb(pushStand.x, pushStand.z) > 0) await walk(label, pushStand, 0);
+        };
+        await goPushStand('push stand');
         await topUp(0.7, 0.5);
         const m = mark();
         const pushBoulder = () => { const b = npcsOf([NPC.boulder]).filter(n => q.cheb(n.x, n.z) <= 4)[0]; return b ? q.s.direct({ type: 'interactNpc', npcIndex: b.index, optionIndex: 1, reason: 'SDK' }) : undefined; };
@@ -694,7 +708,8 @@ try {
         q.milestone('nez water');
         for (let k = 0; k < 6 && !q.has(ITEM.bowlPure); k++) {
             await q.guard('sacred water');
-            await walk('push stand 2', pushStand, 0);
+            if (q.cheb(pushStand.x, pushStand.z) <= 12) await q.dash('push stand 2', pushStand.x, pushStand.z, 0, 12);
+            if (q.cheb(pushStand.x, pushStand.z) > 0 && x() < pushStand.x) await walk('push stand 2', pushStand, 0);
             const m2 = mark();
             await drive('push', [], () => seen(/^(#\d+:)?You push the boulder|already/i, m2), 16, pushBoulder, 6);
             await shut();
@@ -748,7 +763,7 @@ try {
                 return it ? q.s.bot.equipItem(it) : undefined;
             }, 3));
         }
-        if (SOLO && (LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 10 || !pots() || prayer() < 35)) {
+        if (SOLO && (LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 4 || (!pots() && prayer() < 35))) {
             await beltNorth('out final');
             await (await loadPrep()).soloRestockE(q as any);
             await beltSouth('in final');
