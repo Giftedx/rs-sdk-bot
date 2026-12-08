@@ -565,6 +565,29 @@ describe('tick-combat efficiency', () => {
             }
             expect(hasOpenBotPrayerGuard(child)).toBe(false);
         });
+
+        test('detects openBot prayer guard through plan-row-live RAW_TARGET session and sdk proxies', async () => {
+            const { s } = makeDirectHarness({ prayerPoints: 43, prayerLevel: 43 });
+            const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
+            const guard = startPrayerGuard(s as any, { offence: false, melee: () => true });
+            const sdkProxy = new Proxy(s.sdk, {
+                get(target, prop) {
+                    return prop === RAW_TARGET ? target : Reflect.get(target, prop, target);
+                },
+            });
+            const sessionProxy = new Proxy(s, {
+                get(target, prop) {
+                    if (prop === RAW_TARGET) return target;
+                    if (prop === 'sdk') return sdkProxy;
+                    return Reflect.get(target, prop, target);
+                },
+            });
+            try {
+                expect(hasOpenBotPrayerGuard(sessionProxy)).toBe(true);
+            } finally {
+                await guard.release();
+            }
+        });
     });
 
     describe('Attack-cooldown tick weaving', () => {
@@ -794,6 +817,43 @@ describe('tick-combat efficiency', () => {
             expect(d.ok).toBe(true);
             expect(botDepositCalls).toBe(1);
             expect(directActions.length).toBe(0);
+        });
+
+        test('withdrawFastOrBot preserves amount: -1 (withdraw-all) on both fast and fallback paths', async () => {
+            const fast = makeDirectHarness({
+                bankOpen: true,
+                bankItems: [
+                    { id: 385, name: 'Shark', count: 13, slot: 0 },
+                    { id: 329, name: 'Salmon', count: 20, slot: 1 },
+                ],
+            });
+            const fwPromise = withdrawFastOrBot(fast.s, [
+                { id: 385, amount: -1 },
+                { id: 329, amount: 3 },
+            ]);
+            await Promise.resolve();
+            fast.advanceTick(1);
+            const fw = await fwPromise;
+            expect(fw.ok).toBe(true);
+            expect(fast.state.inventory.filter((i: any) => i.id === 385).reduce((n: number, i: any) => n + i.count, 0)).toBe(13);
+            expect(fast.state.inventory.filter((i: any) => i.id === 329).reduce((n: number, i: any) => n + i.count, 0)).toBe(3);
+
+            const legacy = makeDirectHarness({
+                bankOpen: true,
+                bankItems: [{ id: 385, name: 'Shark', count: 4, slot: 0 }],
+            });
+            let took = 0;
+            (legacy.s.bot as any).withdrawItem = async (row: any, amount: number) => {
+                took = amount;
+                legacy.state.inventory.push({ id: row.id, name: row.name, count: amount, slot: 0 });
+                return { success: true };
+            };
+            const lwPromise = withdrawFastOrBot(legacy.s, [{ id: 385, amount: -1 }]);
+            await Promise.resolve();
+            legacy.advanceTick(1);
+            const lw = await lwPromise;
+            expect(lw.ok).toBe(true);
+            expect(took).toBe(4);
         });
     });
 

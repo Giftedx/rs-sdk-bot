@@ -117,7 +117,7 @@ try {
     if (FROM < 6) {
         await intoAlKharid();
         await q.walk('to avan', [{ x: AVAN.x, z: AVAN.z - 2, tol: 2 }]);
-        await q.talk('avan 1', avan, [/looking for a man named avan/i], () => q.sawText(/must first do something for me|perfect gold/i), AVAN, 60);
+        await q.talk('avan 1', avan, [/looking for a man named avan/i], () => q.sawText(/see what i can do|which i cannot find/i) && !q.dialogOpen(), AVAN, 60);
         q.milestone(6);
     }
 

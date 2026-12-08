@@ -13,16 +13,18 @@ export const DEFAULT_SHOP_CACHE = join(repoRoot, '.practice', 'cache', 'shop-sel
 // `title` is the shop window's title (npc param shop_title), the key of the shop's open record (shop-seen.ts).
 export type ShopSeller = { shop: string; npc: string; npcId: number; spawns: Tile[]; stock: number; title?: string };
 
-// Entrana's sellers (Frincos's herblore shop, 2808,3342), Mage Arena cellar sellers (Lundail, 2534,4714), and Lighthouse
-// sellers (Jossik, 2509,3639,1) sit off ordinary surface routing and AcquireItem's offMap check excludes them.
+// Entrana's sellers (Frincos's herblore shop, 2808,3342), Mage Arena cellar sellers (Lundail, 2534,4714), Lighthouse
+// sellers (Jossik, 2509,3639,1), and Ape Atoll sellers (Tutab, 2757,2770) sit off ordinary surface routing and AcquireItem's offMap check excludes them.
 export const ENTRANA = { minX: 2798, maxX: 2878, minZ: 3326, maxZ: 3394 };
 export const MAGE_ARENA_CELLAR = { minX: 2500, maxX: 2580, minZ: 4650, maxZ: 4780 };
 export const LIGHTHOUSE = { minX: 2500, maxX: 2520, minZ: 3625, maxZ: 3650 };
+export const APE_ATOLL = { minX: 2685, maxX: 2820, minZ: 2685, maxZ: 2820 };
 export const isEntrana = (t: Tile) => t.level === 0 && t.x >= ENTRANA.minX && t.x <= ENTRANA.maxX && t.z >= ENTRANA.minZ && t.z <= ENTRANA.maxZ;
 export const isMageArenaCellar = (t: Tile) => t.level === 0 && t.x >= MAGE_ARENA_CELLAR.minX && t.x <= MAGE_ARENA_CELLAR.maxX && t.z >= MAGE_ARENA_CELLAR.minZ && t.z <= MAGE_ARENA_CELLAR.maxZ;
 export const isLighthouse = (t: Tile) => t.x >= LIGHTHOUSE.minX && t.x <= LIGHTHOUSE.maxX && t.z >= LIGHTHOUSE.minZ && t.z <= LIGHTHOUSE.maxZ;
-export const offMap = (t: Tile) => isEntrana(t) || isMageArenaCellar(t) || isLighthouse(t);
-type ShopCache = { v: 4; stamps: [string, string][]; entries: [string, ShopSeller[]][] };
+export const isApeAtoll = (t: Tile) => t.x >= APE_ATOLL.minX && t.x <= APE_ATOLL.maxX && t.z >= APE_ATOLL.minZ && t.z <= APE_ATOLL.maxZ;
+export const offMap = (t: Tile) => isEntrana(t) || isMageArenaCellar(t) || isLighthouse(t) || isApeAtoll(t);
+type ShopCache = { v: 5; stamps: [string, string][]; entries: [string, ShopSeller[]][] };
 const fileStamp = (file: string): string => {
     try { const st = statSync(file); return `${st.size}:${st.mtimeMs}`; } catch { return 'missing'; }
 };
@@ -34,7 +36,7 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
     if (cacheFile) {
         try {
             const parsed = JSON.parse(readFileSync(cacheFile, 'utf8')) as ShopCache;
-            if (parsed?.v === 4 && Array.isArray(parsed.stamps) && Array.isArray(parsed.entries)
+            if (parsed?.v === 5 && Array.isArray(parsed.stamps) && Array.isArray(parsed.entries)
                 && parsed.stamps.length >= 2 && parsed.stamps[0]![0] === 'shops' && parsed.stamps[0]![1] === shopsStamp
                 && parsed.stamps[1]![0] === 'npcs' && parsed.stamps[1]![1] === npcsStamp) {
                 let fresh = true;
@@ -97,7 +99,7 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
         }
     }
     if (cacheFile) {
-        try { writeAtomicFile(cacheFile, JSON.stringify({ v: 4, stamps, entries: [...built.entries()] }), { ensureDir: true }); }
+        try { writeAtomicFile(cacheFile, JSON.stringify({ v: 5, stamps, entries: [...built.entries()] }), { ensureDir: true }); }
         catch { /* optional cache */ }
     }
     if (isDefault) index = built;

@@ -2,9 +2,11 @@
 import { locsByDistance, spawnsByDistance } from '../spawn-index';
 import { canKill, killStyle } from './combat';
 import {
+    BRONZE_AXE,
     BRONZE_PICKAXE,
     BUCKET,
     BURN_SOURCES,
+    CHOP_SOURCES,
     COMBINE_SOURCES,
     KILL_SOURCES,
     LOC_SOURCES,
@@ -120,6 +122,9 @@ export function gatherPlan(
         } else if (MINE_SOURCES[m.id] && nearest(open(MINE_SOURCES[m.id]!.tiles), at).some(t => d(t) < sold)) {
             gathers.push({ ...m, how: 'mine' });
             if (!tools.some(t => t.id === BRONZE_PICKAXE)) tools.push({ id: BRONZE_PICKAXE, count: 1 });
+        } else if (CHOP_SOURCES[m.id] && skill('Woodcutting') >= CHOP_SOURCES[m.id]!.level && nearest(open(CHOP_SOURCES[m.id]!.tiles), at).some(t => d(t) < sold)) {
+            gathers.push({ ...m, how: 'chop' });
+            if (!tools.some(t => t.id === BRONZE_AXE)) tools.push({ id: BRONZE_AXE, count: 1 });
         } else if (BURN_SOURCES[m.id] && depth < MAX_DEPTH) {
             const b = BURN_SOURCES[m.id]!;
             place({ id: b.logs, count: m.count }, depth + 1);

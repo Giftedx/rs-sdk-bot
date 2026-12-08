@@ -202,8 +202,18 @@ try {
     await jump('out 2', false);
     await q.walk('to bloom 2', [{ x: BLOOM.x, z: BLOOM.z, tol: 0 }]);
     const harvest = () => q.cnt(ITEM.mushroom) + q.cnt(ITEM.stem) + q.cnt(ITEM.pear);
+    const ensureHarvestSpace = async () => {
+        for (let k = 0; k < 6 && 28 - q.inv().length < Math.max(1, 3 - harvest()); k++) {
+            const drop = q.inv().find((it: any) => it.id === 2959 || it.id === ITEM.journal || it.id === ITEM.usedSpell)
+                ?? q.inv().find((it: any) => /rotten food|trout|salmon|lobster|cake|bread|swordfish|shark|tuna|bass/i.test(it.name ?? ''));
+            if (!drop) break;
+            await q.s.direct({ type: 'dropItem', slot: drop.slot, reason: 'SDK' });
+            await q.waitTicks(1);
+        }
+    };
     for (let i = 0; i < 12 && harvest() < 3; i++) {
         await q.guard('harvest');
+        await ensureHarvestSpace();
         if (!grown()) { await useItem(ITEM.blessed, 3); await q.waitUntil(() => !!grown(), 4); }
         // A pear (3 charges, quest_druidspirit.rs2:302-305) before a stem (2) or a fungus (1): In Search of the Myreque
         // needs a pouch with 5 charges or more (quests/quest_routequest/scripts/routequest_morton.rs2:191-200).
@@ -244,6 +254,16 @@ try {
     await q.step('grotto search 3', search, () => q.dialogOpen() || questDone, 12, 4);
     await q.converse([], () => questDone, 60);
     await q.converse([], () => !q.dialogOpen(), 20);
+    // Pray at the newly created Altar of Nature (3521) before leaving so downstream Morytania quests start topped up.
+    await q.waitUntil(() => q.lvl() === 1 || !!q.findLoc(l => (l.id === 3521 || /altar of nature/i.test(l.name)) && l.distance <= 12), 10);
+    const altar = q.findLoc(l => (l.id === 3521 || /altar of nature/i.test(l.name)) && l.distance <= 12);
+    if (altar) {
+        const prayOp = q.opIndex(altar, /pray/i);
+        if (prayOp >= 1) {
+            await q.opLoc(altar, prayOp);
+            await q.waitUntil(() => ((q.st() as any)?.prayers?.prayerPoints ?? 0) >= (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1), 6);
+        }
+    }
     q.milestone(110);
     off();
     await q.end(questDone, `qp=2 pouch=${q.cnt(ITEM.pouch)}`);

@@ -113,7 +113,23 @@ export async function completeTotem(q: Quest, boat = totemBoat) {
         const refusal = teleportRefusal('magic:ardougne_teleport', magic, law) ?? 'Ardougne teleport requirements not met';
         console.log('TOTEM_TELEPORT_REFUSED '+refusal);
         await boat(q, 'npc:customs_officer:ardougne@2772,3231');
-    } else if (travel.how === 'teleport') await q.teleport('ardougne teleport', 'magic:ardougne_teleport', 2661, 3301);
+    } else if (travel.how === 'teleport') {
+        if (q.has(1505)) {
+            await q.step('read ardougne scroll', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(1505)!, optionIndex: 1, reason: 'SDK' }), () => !q.has(1505), 8, 3);
+            await q.converse([], () => !q.dialogOpen(), 4);
+        }
+        const unlearnt0 = q.msgCount(/haven't learnt how to cast/i);
+        await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:ardougne_teleport'), reason: 'SDK' });
+        await q.waitUntil(() => q.near(2661, 3301, 6) || q.msgCount(/haven't learnt how to cast/i) > unlearnt0, 8);
+        if (!q.near(2661, 3301, 6)) {
+            if (q.msgCount(/haven't learnt how to cast/i) > unlearnt0) {
+                console.log('TOTEM_TELEPORT_REFUSED Plague City scroll unread');
+                await boat(q, 'npc:customs_officer:ardougne@2772,3231');
+            } else {
+                await q.teleport('ardougne teleport', 'magic:ardougne_teleport', 2661, 3301);
+            }
+        }
+    }
     // The label and the totem each need a free slot: a full pack drops them under the bot (InvOps INV_ADD overflow). Bank
     // the surplus first at the nearest bank (the Ardougne south bank from the depot), then take anything already dropped.
     const surplus = () => surplusForSlots(q.inv().filter((i: any) => i.count > 0).map((i: any) => ({ id: i.id, count: i.count })), 2, new Set([ITEM.label, ITEM.totem]));

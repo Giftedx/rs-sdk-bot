@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { PLAN_ROWS, START_ROW, STRICT_SWEEP_ENV } from '../ironman-live-run/plan-stages';
+import { PLAN_ROWS, START_ROW, STRICT_SWEEP_ENV, planGaps, planStages } from '../ironman-live-run/plan-stages';
 import { planRouteSegments } from './ironman-plan-route';
 import { IRONMAN_PLAN_STAGES, ROUTES } from './route-cases';
 
@@ -113,5 +113,16 @@ describe('canonical Ironman route anti-duplication checks', () => {
     const dragon = checkOf('dragon-slayer');
     expect(() => dragon(makeSave(), makeSave({ z: 3200 }), '')).not.toThrow();
     expect(() => dragon(makeSave(), makeSave({ z: 6400 }), '')).toThrow(/underground/);
+  });
+
+  test('every planner row is wired into ironman-plan-stages with 0 GAP rows', () => {
+    expect(planGaps()).toEqual([]);
+    expect(IRONMAN_PLAN_STAGES.segments.length).toBe(planStages().length);
+  });
+
+  test('retired --plan guide sweep and loop files are deleted from scripts/ironman-live-run', () => {
+    const dir = join(ROOT, 'scripts/ironman-live-run');
+    const retired = readdirSync(dir).filter(f => /^(?:sweep.*-live|loop-.*-live)\.ts$/.test(f));
+    expect(retired).toEqual([]);
   });
 });

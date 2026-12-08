@@ -38,6 +38,7 @@ import {
     fireQuestMelee,
     fireQuestPack,
     gatherSlotRows,
+    ikovWornKit,
     visitedShopSeller,
     withOwnedWeapon,
     rollQuestPack,
@@ -50,6 +51,7 @@ import {
     PRAYER_POTIONS,
     QUEST_ARROWS,
     QUEST_CASTS,
+    QUEST_ALT_PACK,
     QUEST_FINDS,
     QUEST_KEEP,
     QUEST_PICKUPS,
@@ -100,6 +102,8 @@ import {
     prestageBankHubItems,
     prestageSharedHubItems,
     questGatherPlan,
+    withOwnedAxe,
+    withOwnedIkovBow,
     withOwnedPickaxe,
     questSkillTraining,
     questTravelItems,
@@ -109,6 +113,7 @@ import {
     keepsFightMeal,
     withExitRunes,
     QUEST_EXIT_RUNES,
+    crestAntipoisonNeeds,
     scorpionAntipoisonNeeds,
     scorpionBarcrawlNeeds,
     scorpionEntryRefusal,
@@ -134,7 +139,10 @@ import {
     leaveFortress,
     leaveHazeelCave,
     leaveKeepLeFaye,
+    leaveLighthouse,
+    leaveMorytania,
     leaveStronghold,
+    leaveTrollStronghold,
     lightAtBank,
     leaveWestArdougne,
     manorIO,
@@ -153,6 +161,8 @@ export * from './sweep-travel';
 export type { SweepApiOptions };
 
 type Item = { id: number; count: number };
+// Fremennik market NPCs refuse trade until The Fremennik Trials is complete (viking.npc / shops).
+const VIKING_LOCKED_SHOPS = new Set([1282, 1300, 1301, 1303, 1315, 1316]);
 
 export type ApiSweepDeps = {
     open: typeof openBot;
@@ -165,6 +175,30 @@ export type ApiSweepDeps = {
     stop: () => boolean;
     transit: (s: Session, j: { protectMelee?: boolean }, alive: () => boolean) => ShiloTransitLike;
 };
+
+// Adds bank-backed travel teleport runes without spending quest need/food reserves or overdrawing duplicate withdraw rows.
+export function applyTeleRuneAdds(
+    tele: readonly Item[],
+    withdraw: Item[],
+    pack: readonly Item[],
+    bank: readonly Item[],
+    need: ReadonlyMap<number, number>,
+    food: ReadonlyMap<number, number>,
+): void {
+    const adds = tele.map((r) => {
+        const planned = countItems(withdraw, r.id);
+        const excess = Math.max(0, countItems(pack, r.id) + planned - ((need.get(r.id) ?? 0) + (food.get(r.id) ?? 0)));
+        const want = Math.max(0, r.count - excess);
+        return { id: r.id, planned, want };
+    });
+    if (!adds.every((t) => t.want === 0 || countItems(bank, t.id) >= t.planned + t.want)) return;
+    for (const { id, want } of adds) {
+        if (want <= 0) continue;
+        const w = withdraw.find((x) => x.id === id);
+        if (w) w.count += want;
+        else withdraw.push({ id, count: want });
+    }
+}
 
 export function apiOptions(quest: string, value: unknown): SweepApiOptions {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('quest sweep API requires explicit bounded options');
@@ -613,19 +647,24 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
         }
         // A Prayer level that covers the fights needs no potion: prayBefore restores drained points at the altar.
-        if (prayerCovers(quest, baseLevel('Prayer'), fireQuestMelee(quest, baseLevel))) for (const id of PRAYER_POTIONS) base.delete(id);
+        if (prayerCovers(quest, baseLevel('Prayer'), fireQuestMelee(quest, baseLevel), process.env.PRAYER_GUARD !== '0')) for (const id of PRAYER_POTIONS) base.delete(id);
         for (const id of [...ANTIPOISONS, ...(QUEST_FINDS[quest] ?? [])]) {
             if (base.has(id)) {
                 food.set(id, (food.get(id) ?? 0) + base.get(id)!);
                 base.delete(id);
             }
         }
+        for (const i of QUEST_ALT_PACK[quest] ?? []) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
         base = fireQuestPack(quest, base, baseLevel);
         base = rollQuestPack(quest, base, baseLevel);
         // A melee fire quest wears the best melee weapon owned (fireMeleeWeapon), chosen again once the bank is open.
+        // Temple of Ikov accepts any owned yew or magic bow when Magic shortbow (861) is not owned yet.
         const melee = fireQuestMelee(quest, baseLevel);
-        const fireKit = (bank: readonly { id: number; count: number }[]) =>
-            questWornKit(quest, melee, melee ? fireMeleeWeapon([...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()], baseLevel) : undefined);
+        const fireKit = (bank: readonly { id: number; count: number }[]) => {
+            const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];
+            if (quest === 'ikov') return ikovWornKit(owned, baseLevel('Ranged'));
+            return questWornKit(quest, melee, melee ? fireMeleeWeapon(owned, baseLevel) : undefined);
+        };
         if (melee) console.log(`QUEST_SWEEP_FIRE_MELEE ${JSON.stringify({ quest, strength: baseLevel('Strength'), magic: baseLevel('Magic'), kit: fireKit([]) })}`);
         const build = buildPack(quest, baseLevel);
         for (const i of build) base.set(i.id, (base.get(i.id) ?? 0) + i.count);
@@ -652,6 +691,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             for (const [id, n] of exit.food) food.set(id, n);
         }
         if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, st()?.inventory ?? [], []);
+        if (quest === 'crest') base = crestAntipoisonNeeds(base, st()?.inventory ?? [], []);
         let wornKit = wornKitPlan(quest, base, st()?.inventory ?? [], [], s.sdk.getEquipment(), fireKit([]));
         let need = wornKit.need;
         const maxHp = () => st()?.skills?.find((k: any) => k.name === 'Hitpoints')?.baseLevel ?? 10;
@@ -791,6 +831,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (!cave.ok) return fail(cave.detail!);
         const westArdougne = await leaveWestArdougne(s);
         if (!westArdougne.ok) return fail(westArdougne.detail!);
+        const lighthouse = await leaveLighthouse(s);
+        if (!lighthouse.ok) return fail(lighthouse.detail!);
+        const trollStronghold = await leaveTrollStronghold(s);
+        if (!trollStronghold.ok) return fail(trollStronghold.detail!);
+        const morytania = await leaveMorytania(s);
+        if (!morytania.ok) return fail(morytania.detail!);
         const { goTo } = await import('../../../core/src/walk');
         const { wayDown: wd, downward: dn, SWEEP_PLAN_BUDGET_MS: spb } = await import('./sweep-plan');
         const transports = world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports());
@@ -984,11 +1030,65 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (unlit) return fail(unlit);
             }
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
+            if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
+            if (quest === 'biohazard' && countItems(pack(), 563) + countItems(rows(), 563) < 2) {
+                base.delete(563);
+                base.delete(555);
+            }
+            if (quest === 'eadgar' && baseLevel('Magic') < 66) {
+                const laws = countItems(pack(), 563) + countItems(rows(), 563);
+                if (laws < 3) {
+                    if (laws > 0) base.set(563, laws);
+                    else {
+                        base.delete(563);
+                        base.delete(555);
+                        base.delete(556);
+                    }
+                }
+            }
+            if (quest === 'trolllove' && baseLevel('Magic') < 66) {
+                const laws = countItems(pack(), 563) + countItems(rows(), 563);
+                if (laws < 6) {
+                    const casts = Math.floor(laws / 2);
+                    if (casts > 0) {
+                        base.set(563, casts * 2);
+                        base.set(554, Math.min(base.get(554) ?? 6, casts * 2));
+                    } else {
+                        base.delete(563);
+                        base.delete(554);
+                    }
+                }
+            }
+            if (quest === 'crest' && baseLevel('Magic') < 66) {
+                const laws = countItems(pack(), 563) + countItems(rows(), 563);
+                if (laws < 6) {
+                    if (laws > 0) base.set(563, laws);
+                    else base.delete(563);
+                }
+            }
             // The bank can be outside the gate when the account started inside it.
             for (const i of questTravelItems(quest, here(), preset.position)) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
             const ownedAll = [...pack(), ...rows(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
             base = withOwnedPickaxe(base, ownedAll, baseLevel('Mining'));
+            base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'));
+            if (quest === 'ikov') base = withOwnedIkovBow(base, ownedAll, baseLevel('Ranged'));
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
+            if (quest === 'hauntedmine' && base.has(565)) {
+                const n = base.get(565)!;
+                const magic = baseLevel('Magic');
+                const coins = countItems(pack(), COINS) + countItems(rows(), COINS);
+                const rune = magic >= 75 && (countItems(ownedAll, 565) >= 60 || coins >= 30000) ? 565
+                    : magic >= 59 && (countItems(ownedAll, 560) >= 60 || coins >= 13500) ? 560
+                    : magic >= 35 ? 562 : 558;
+                const castNeed = rune === 558 ? 100 : rune === 562 ? 75 : Math.max(60, n);
+                if (rune !== 565) {
+                    base.delete(565);
+                    base.set(rune, (base.get(rune) ?? 0) + castNeed);
+                } else if (castNeed > n) {
+                    base.set(565, castNeed);
+                }
+                base.set(556, Math.max(base.get(556) ?? 0, 240));
+            }
             wornKit = wornKitPlan(quest, base, pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
             need = wornKit.need;
             const p = plan(need, pack(), rows());
@@ -1000,15 +1100,25 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 await s.bot.closeBank();
                 return fail(`food short: ${fight} meals for the fight, ${fightShort} short`);
             }
-            for (const id of QUEST_KEEP[quest] ?? []) if (countItems(pack(), id) === 0 && countItems(rows(), id) > 0) p.withdraw.push({ id, count: 1 });
+            for (const id of QUEST_KEEP[quest] ?? []) {
+                if (id === 2957 && (countItems(pack(), 2958) > 0 || countItems(rows(), 2958) > 0)) continue;
+                if (countItems(pack(), id) === 0 && countItems(rows(), id) > 0 && !p.withdraw.some((w) => w.id === id)) {
+                    p.withdraw.push({ id, count: 1 });
+                }
+            }
             for (const id of heldMissing()) {
                 if (countItems(rows(), id) > 0 && !p.withdraw.some((w) => w.id === id)) p.withdraw.push({ id, count: 1 });
             }
             if (held.length) console.log(`QUEST_SWEEP_HELD ${JSON.stringify({ held, missing: heldMissing(), banked: heldMissing().filter((id) => countItems(rows(), id) > 0) })}`);
             if (seekGhostSkull && retainedGhostBankSkull(ghostState(), pack(), s.sdk.getEquipment(), rows())) p.withdraw.push({ id: 553, count: 1 });
             const empty = emptyShopIds();
+            const vikingComplete = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES.viking)?.state === 'complete';
             const ranked = (d: string, at: Tile) =>
-                empty.has(itemIdOf(d) ?? -1) ? [] : sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s)).map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile, title: n.title }));
+                empty.has(itemIdOf(d) ?? -1)
+                    ? []
+                    : sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s))
+                          .filter((n) => vikingComplete || !VIKING_LOCKED_SHOPS.has(n.npcId))
+                          .map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile, title: n.title }));
             const shops = (items: readonly Item[]) => shopPlan(items, here(), catalogItem, (d, at) => ranked(d, at)[0] ?? null, ranked);
             const sellerAt = (id: number) => {
                 const it = catalogItem(id);
@@ -1066,6 +1176,19 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (mkit.staff !== undefined) gather.tools.push({ id: mkit.staff, count: 1 });
                 for (const [id, n] of Object.entries(mkit.runes)) gather.tools.push({ id: Number(id), count: n * casts });
             }
+            if (quest === 'scorpion' && !questArrows && !questCasts) {
+                const weapon = fireMeleeWeapon(owned, skill);
+                if (weapon !== undefined) gather.tools.push({ id: weapon, count: 1 });
+            }
+            if (quest === 'tbwt') {
+                if (countItems(owned, 3162) === 0) gather.tools.push({ id: 946, count: 1 });
+                if (countItems(owned, 3127) === 0) gather.tools.push({ id: 590, count: 1 });
+                if (countItems(owned, 3125) === 0 || countItems(owned, 1239) === 0) {
+                    const weapon = fireMeleeWeapon(owned, skill);
+                    if (weapon !== undefined) gather.tools.push({ id: weapon, count: 1 });
+                    gather.tools.push({ id: 562, count: 60 }, { id: 558, count: 150 }, { id: 556, count: 400 }, { id: 554, count: 300 });
+                }
+            }
             const training = questSkillTraining(quest, skill);
             if (training) gather.tools.push(...training.tools);
             // Bring owned knife + 1 normal log for 3-tick mining reset when pack space permits.
@@ -1081,9 +1204,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const manorFood = manorFoodNeed(quest, p.missing);
             const manorPoison = manorPoisonNeed(quest, p.missing);
             const heckelDust = heckelDustNeed(quest, p.missing);
-            const shopNeeds = groundShopNeeds(quest, gather.still).filter((m) => !(manorFood && m.id === MANOR_FOOD.id) && !(manorPoison && m.id === MANOR_POISON.id));
+            const rawStill = coalesceItems(groundShopNeeds(quest, gather.still).filter((m) => !(manorFood && m.id === MANOR_FOOD.id) && !(manorPoison && m.id === MANOR_POISON.id)));
+            const pMissingIds = new Set(p.missing.map((m) => m.id));
+            const subStill = rawStill.filter((m) => !pMissingIds.has(m.id));
+            const stillPlan = subStill.length ? toolPlan(subStill, need, pack(), worn(), rows(), p.withdraw) : { withdraw: [], missing: [] };
+            p.withdraw.push(...stillPlan.withdraw);
+            const shopNeeds = [...rawStill.filter((m) => pMissingIds.has(m.id)), ...stillPlan.missing];
             gather.gathers = leaveToManorTrip(gather.gathers, manorFood, manorPoison);
-            const toolIds = new Set(gather.tools.map((t) => t.id));
+            const toolIds = new Set([...gather.tools, ...subStill].map((t) => t.id));
             let shop = shops([...shopNeeds, ...tools.missing]);
             const instead = pickInstead(shop.buys, here(), preset.position);
             if (instead.picks.length) {
@@ -1100,6 +1228,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const sweepAcct = accountOf(s);
             const shopMargin = shop.coins - shop.floor;
+            const gatherFare = gather.gathers.length > 0 ? BOAT_FARES : 0;
             shop.coins +=
                 gather.coins +
                 (heckelDust ? HECKEL_DUST.coins : 0) +
@@ -1109,6 +1238,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     sweepAcct,
                     quest === 'scorpion' ? shop.buys : [],
                 ) +
+                gatherFare +
                 (quest === 'itgronigen' && eastOfPass(here(), sweepAcct) ? BOAT_FARES : 0) +
                 teleportWalkFare(quest, baseLevel('Magic'), countItems(pack(), 563) + countItems(rows(), 563));
             const upcomingQuests = (process.env.QUEST_CHAIN_NEXT ?? '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -1130,7 +1260,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 // Short of the margin but not of the items' values, the sweep takes every coin it owns: a strict account
                 // with 748 coins held 98 short of the margin for Prince Ali's 45 fire runes (hosted run 47440606696, seed 9),
                 // and a full shop sells at the value or a little above it.
-                const floorTake = shopCoinTake(shop.coins - shopMargin, countItems(pack(), COINS), plannedCoins, need.get(COINS) ?? 0);
+                const floorTake = shopCoinTake(shop.coins - shopMargin - gatherFare, countItems(pack(), COINS), plannedCoins, need.get(COINS) ?? 0);
                 if (countItems(rows(), COINS) < take + plannedCoins && countItems(rows(), COINS) >= floorTake + plannedCoins) take = countItems(rows(), COINS) - plannedCoins;
                 if (countItems(rows(), COINS) < take + plannedCoins) {
                     console.log(`QUEST_SWEEP_SHOP_SHORT ${JSON.stringify({ buys: shop.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc, tile: b.tile })), coins: shop.coins, gatherCoins: gather.coins, hubExtra: hubShop.extraCoins })}`);
@@ -1150,14 +1280,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_SHOP_PLAN ${JSON.stringify({ buys: shop.buys, coins: shop.coins })}`);
             }
             const tele = await planTeleportRunes(world, here(), preset.position as Tile, sweepAcct, rows(), (id) => catalogItem(id)?.debugname, itemIdOf);
-            for (const r of tele) {
-                const have = countItems(pack(), r.id) + (p.withdraw.find((w) => w.id === r.id)?.count ?? 0);
-                const want = r.count - have;
-                if (want <= 0 || countItems(rows(), r.id) < want) continue;
-                const w = p.withdraw.find((x) => x.id === r.id);
-                if (w) w.count += want;
-                else p.withdraw.push({ id: r.id, count: want });
-            }
+            applyTeleRuneAdds(tele, p.withdraw, pack(), rows(), need, food);
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele })}`);
             const tradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
             const hubIds = new Set<number>();
@@ -1174,7 +1297,30 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 ...(QUEST_PICKUPS[quest] ?? []),
                 ...(training?.pickups ?? []),
             ];
-            const curSlots = slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays);
+            let curSlots = slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays);
+            if (quest === 'upass' && 28 - stays - curSlots > 0) {
+                const highMeals = [385, 373, 379, 365].reduce((n, id) => n + countItems(pack(), id) + countItems(rows(), id), 0);
+                if (highMeals < 14) {
+                    let wantExtra = Math.min(6, 28 - stays - curSlots);
+                    for (const mid of [329, 333, 361, 1891, 2309]) {
+                        if (wantExtra <= 0) break;
+                        const planned = p.withdraw.find((w) => w.id === mid)?.count ?? 0;
+                        const avail = countItems(rows(), mid) - planned;
+                        if (avail <= 0) continue;
+                        const take = Math.min(wantExtra, avail);
+                        const w = p.withdraw.find((x) => x.id === mid);
+                        if (w) w.count += take;
+                        else p.withdraw.push({ id: mid, count: take });
+                        wantExtra -= take;
+                    }
+                    curSlots = slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays);
+                }
+            }
+            if (quest === 'chompybird') {
+                const fw = p.withdraw.find((w) => w.id === 314);
+                const fExtra = countItems(rows(), 314) - (fw?.count ?? 0);
+                if (fw && fExtra > 0) fw.count += Math.min(fExtra, 200 - fw.count);
+            }
             const hubBank = prestageBankHubItems(quest, upcomingQuests, here(), pack(), rows(), p.withdraw, 28 - stays - curSlots);
             if (hubBank.length) {
                 for (const item of hubBank) hubIds.add(item.id);
@@ -1201,7 +1347,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const inputs = [
                 ...p.withdraw,
                 ...shop.buys,
-                ...gatherSlotRows(gather.gathers, shop.buys),
+                ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw),
                 ...(manorFood ? [{ id: MANOR_FOOD.id, count: 1 }] : []),
                 ...(manorPoison ? [{ id: MANOR_POISON.id, count: 1 }] : []),
                 ...(heckelDust ? [{ id: 1975, count: 1 }] : []),
@@ -1259,7 +1405,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             await s.bot.closeBank();
             console.log(`QUEST_SWEEP_BANK_DONE ${JSON.stringify({ at: here(), buys: shop.buys.map((b) => b.id), gathers: gather.gathers.map((g) => g.id) })}`);
             if (shop.buys.length) {
-                const why = await buyFromShops(s, world, shop.buys, quest === 'scorpion');
+                const why = await buyFromShops(s, world, shop.buys, quest === 'scorpion', undefined, need);
                 if (why) return fail(why);
             }
             if (heckelDust) {
@@ -1271,7 +1417,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (!food.ok) return fail(food.detail!);
             }
             if (gather.gathers.length) {
-                let why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100));
+                let why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }));
                 // One replan of the items still short, with melee kills: a pie that burns on its try and on its spare
                 // (about 1 in 23 at Cooking 30, pies.rs2 successchance) used up its ingredients, and they are gathered
                 // again. A shop buy in the replan is paid from the pack's coins only.
@@ -1281,8 +1427,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     const reshop = again ? shops(groundShopNeeds(quest, again.still)) : undefined;
                     console.log(`QUEST_SWEEP_GATHER_REPLAN ${JSON.stringify({ why, short, gathers: again?.gathers ?? [], buys: reshop?.buys.map((b) => ({ id: b.id, count: b.count })) ?? [], unsold: reshop?.unsold ?? [] })}`);
                     if (again && reshop && !reshop.unsold.length && reshop.coins <= countItems(pack(), COINS) && (again.gathers.length || reshop.buys.length)) {
-                        const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys) : null;
-                        why = unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100)) : null);
+                        const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys, false, undefined, need) : null;
+                        why = unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100, { reserve: need })) : null);
                     }
                 }
                 if (why) return fail(why);
@@ -1304,7 +1450,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (unprayed) return fail(unprayed);
         const travelCoins = countItems(pack(), COINS);
         const travelFrom = here();
-        await reachStart(s, world, start, quest);
+        const reachReserve = new Map(need);
+        for (const g of questTravelItems(quest, travelFrom, start)) {
+            const left = (reachReserve.get(g.id) ?? 0) - g.count;
+            if (left > 0) reachReserve.set(g.id, left);
+            else reachReserve.delete(g.id);
+        }
+        await reachStart(s, world, start, quest, undefined, undefined, undefined, reachReserve);
         if (quest === 'scorpion') {
             console.log(`QUEST_SWEEP_TRAVEL_COST ${JSON.stringify({ phase: 'start', coinsBefore: travelCoins, coins: countItems(pack(), COINS), from: travelFrom, at: here(), observed: true })}`);
         }

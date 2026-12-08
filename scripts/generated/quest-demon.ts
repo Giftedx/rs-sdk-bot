@@ -109,8 +109,9 @@ try {
     await q.openDoor('prysin door 2', 3206, 3472);
     await q.talk('prysin 2', /^sir prysin$/i, [], () => q.has(ITEM.silverlight), PRYSIN, 60);
     q.milestone(29);
-    await q.step('wield silverlight', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.silverlight)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.silverlight), 3, 3);
+    await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.silverlight)!, optionIndex: 2, reason: 'SDK' });
     await q.openDoor('prysin door out 2', 3206, 3472);
+    if (!worn(ITEM.silverlight)) await q.step('wield silverlight', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.silverlight)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.silverlight), 3, 3);
 
     // 8. Delrith in the stone circle south of Varrock: at 0 HP he weakens (delrith.rs2:4-15) and the incantation
     // choice opens; option 4 sends him back and queues the completion.

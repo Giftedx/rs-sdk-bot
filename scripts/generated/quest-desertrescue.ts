@@ -383,7 +383,8 @@ try {
         await q.step('cave west', () => q.opLoc(loc(CAVE_E), 1), () => x() <= 3279, 12, 4);
         await mineOut();
         await q.walk('to winch', [{ x: 3280, z: 3018, tol: 0 }]);
-        await locTalk('winch', () => { const w = loc(WINCH); return q.opLoc(w, q.opIndex(w, /operate|pull|use/i) === 1 ? 2 : q.opIndex(w, /operate|pull|use/i)); }, [], () => q.sawText(/get me out of here/i));
+        const winchStone0 = q.msgCount(/heavy barrel filled with stone/i);
+        await locTalk('winch', () => { const w = loc(WINCH); return q.opLoc(w, q.opIndex(w, /operate|pull|use/i) === 1 ? 2 : q.opIndex(w, /operate|pull|use/i)); }, [], () => q.sawText(/get me out of here|barrel seems quite heavy/i) || q.msgCount(/heavy barrel filled with stone/i) > winchStone0);
         await locTalk('up barrel', () => { const b = loc(UP_BARREL); return q.opLoc(b, q.opIndex(b, /search/i) === 1 ? 2 : q.opIndex(b, /search/i)); }, [], () => q.has(ITEM.ana));
         q.milestone(24);
         // 19. Ana on the cart (25, inv_del runs before L397 mesbox); the driver's riot story; the ride out (26).
@@ -400,16 +401,12 @@ try {
         if (irenaNpc && q.has(ITEM.ana)) {
             await q.talkTo(irenaNpc);
             await q.waitUntil(() => q.dialogOpen() || questDone, 15);
-            if (q.dialogOpen()) await q.converse([], () => !q.has(ITEM.ana), 10, true, ['R', 'R']);
-            await q.waitUntil(() => (!q.has(ITEM.ana) && q.dialogOpen()) || questDone, 15);
             if (!questDone && q.dialogOpen()) {
-                const anaPlan: readonly PlanToken[] = q.has(ITEM.goodKey) ? ['R'] : ['R', 'R', 'R'];
-                await q.converse([], () => !q.dialogOpen() || questDone, 10, true, anaPlan);
+                await q.converse([/^agility/i], () => !q.dialogOpen() || questDone, 25);
             }
-            await q.waitUntil(() => !q.dialogOpen() || questDone, 5);
             await q.waitUntil(() => q.dialogOpen() || questDone, 15);
             if (!questDone && q.dialogOpen()) {
-                await q.converse([/^agility/i], () => questDone, 25, true, ['R', 'R', 2483, 'R', 2483, 'R']);
+                await q.converse([/^agility/i], () => questDone, 25);
             }
         }
         if (!questDone) {

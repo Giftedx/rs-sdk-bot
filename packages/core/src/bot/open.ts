@@ -312,13 +312,17 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     // The session's HP floor (packages/core/src/hp-floor.ts) was installed when the session opened; here it gets this
     // run's log, stop and quest reserve. Its stop prints `RESULT fail stop=hp-floor ...`. While the flee guard's job
     // moves the player the floor lets it walk; to walk itself it stops the watcher and that job.
-    hpFloorOf(s)?.configure({
-        log,
-        stop: reason => { if (stopping || settling.has(s)) return false; stopping = true; stop(reason); return true; },
-        reserved: () => (s as { questReserved?: Record<number, number> }).questReserved ?? {},
-        fleeActive: () => randomEvents.get(s)?.busy() ?? false,
-        takeOver: () => randomEvents.get(s)?.stop(),
-    });
+    const floor = hpFloorOf(s);
+    if (floor) {
+        floor.configure({
+            log,
+            stop: reason => { if (stopping || settling.has(s)) return false; stopping = true; stop(reason); return true; },
+            reserved: () => (s as { questReserved?: Record<number, number> }).questReserved ?? {},
+            fleeActive: () => randomEvents.get(s)?.busy() ?? false,
+            takeOver: () => randomEvents.get(s)?.stop(),
+        });
+        floor.reattach();
+    }
     // A live death also goes to .practice/alerts.jsonl (death-recovery.ts deathAlert), so it alerts with no monitor running.
     const logDeath = () => {
         const line = `${deathLine(lastAlive, lastHpText(), damage.cause(), scriptFile)} bot=${name}`;

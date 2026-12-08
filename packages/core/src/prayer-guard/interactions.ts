@@ -25,7 +25,7 @@ export const held = (st: any, id: number): number => (st?.inventory ?? []).reduc
 // 400 and 392 against 333, 356 and 314 with a bronze pickaxe at Mining 15. Willows with a bronze axe under dark wizards
 // (`extra:guard-chop-wizard`, 12 logs): 409, 473 and over 500 ticks against 454, 450 and 362. Net fishing beside a scorpion
 // (`extra:guard-fish-scorpion`, 12 fish): 95, 110 and 100 ticks against 100, 106 and 103.
-const REPEATABLE = /^(mine|chop down|chop)$/i, FISHING_SPOT = /^fishing spot$/i;
+const REPEATABLE = /^(mine|chop[- ]down|chop|hack)$/i, FISHING_SPOT = /^fishing spot$/i;
 
 // A click on a fishing spot is different: it does something on three ticks of the timer only. With the timer in the
 // past it starts the timer at 4 ticks and goes on; one tick later (timer at 3) it casts and hands over to the hidden

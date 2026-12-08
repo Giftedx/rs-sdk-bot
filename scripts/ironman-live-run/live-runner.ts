@@ -13,10 +13,10 @@ import {
 } from '../../packages/core/src/route-service';
 import { assertLiveWorkerReleaseAsync, launchRevision } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, type LiveWatchSnapshot } from './live-watch';
-import { PLAN_ROWS, PLAN_ROW_SCRIPT, parseStagePlan, planGaps, planRowInfo, stageTable } from './plan-stages';
+import { PLAN_ROWS, PLAN_ROW_SCRIPT, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
 import { runStageModule } from './run-module';
 import {
-    EXIT_TRANSIENT, STAGES, buildReceipt, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
+    EXIT_TRANSIENT, buildReceipt, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
     type StageDef, type StageReceipt,
 } from './stage-receipt';
 
@@ -355,7 +355,7 @@ async function waitForChildOutput(proc: ReturnType<typeof Bun.spawn>, logPath: s
     return { code, text: chunks.join('') };
 }
 
-function selectStages(args: readonly string[], state: RunnerState, stages: readonly StageDef[] = STAGES): StageDef[] {
+function selectStages(args: readonly string[], state: RunnerState, stages: readonly StageDef[] = planStages()): StageDef[] {
     const single = flagValue(args, '--stage');
     if (single) {
         const found = stages.find(s => s.id === single);
@@ -505,12 +505,11 @@ async function runInProcessStage(
 
 async function main(): Promise<void> {
     const args = process.argv.slice(2);
-    // --plan guide: the Master Guide stages (STAGES); --plan optimized: one stage for each row of the planner's
-    // optimized order (plan-stages.ts). Both keep their receipts in the account's one state file, under their own ids.
+    // --plan optimized (default): one stage for each row of the planner's optimized order (plan-stages.ts).
     const stagePlan = parseStagePlan(args);
     const stages = stageTable(stagePlan);
     if (args.includes('--help') || args.includes('-h')) {
-        console.log('Usage: bun scripts/ironman-live-run/live-runner.ts [--account IrnBru] [--alt Mightyrod] [--plan guide|optimized] [--stage <id> | --from <id> --to <id> | --resume] [--accept-legacy-state]');
+        console.log('Usage: bun scripts/ironman-live-run/live-runner.ts [--account IrnBru] [--alt Mightyrod] [--plan optimized] [--stage <id> | --from <id> --to <id> | --resume] [--accept-legacy-state]');
         console.log('Stages:', stages.map(s => s.id).join(', '));
         return;
     }
@@ -527,7 +526,7 @@ async function main(): Promise<void> {
     await ensureLiveRouteServiceAndPrewarm({ root: ROOT, logsDir: LOGS_DIR });
 
     console.log(`[live-runner] Account=${account} Alt=${alt} Plan=${stagePlan} Stages=${plan.map(s => s.id).join(' -> ')}`);
-    const gaps = new Map(stagePlan === 'optimized' ? planGaps().map(g => [g.stage, g.reason]) : []);
+    const gaps = new Map(planGaps().map(g => [g.stage, g.reason]));
 
     let carriedSession: Session | null = null;
     let sessionUsedQuest = false;
@@ -539,11 +538,11 @@ async function main(): Promise<void> {
         const s = carriedSession;
         carriedSession = null;
         sessionUsedQuest = false;
-        const { safeSettleSessions } = await import('./live-safety');
+        const { safeSettleSessions } = await import('./session-safety');
         await safeSettleSessions([s], ok, detail).catch(() => {});
     };
 
-    const { installSafeProcessHooks } = await import('./live-safety');
+    const { installSafeProcessHooks } = await import('./session-safety');
     installSafeProcessHooks(() => (carriedSession ? [carriedSession] : []));
 
     try {

@@ -409,7 +409,7 @@ export function deathFrom(stage: number): number | undefined {
     return stage;
 }
 
-const DEATH_ALE = 1905, DEATH_BLURBERRY = 2064, DEATH_COINS = 995, DEATH_IRON = 2351, DEATH_BREAD = 2309, DEATH_TROUT = 333;
+const DEATH_ALE = 1905, DEATH_BLURBERRY = 2064, DEATH_PREMADE_BLURBERRY = 2028, DEATH_COINS = 995, DEATH_IRON = 2351, DEATH_BREAD = 2309, DEATH_TROUT = 333;
 const DEATH_IOU = 3103, DEATH_COMBO = 3102, DEATH_MAP = 3104, DEATH_BOOTS = 3105, DEATH_SPIKED = 3107, DEATH_CERT = 3114;
 
 export function deathSpent(stage: number): readonly number[] {
@@ -417,7 +417,7 @@ export function deathSpent(stage: number): readonly number[] {
     const map = stage % 10;
     const out: number[] = [];
     if (equip >= 50) out.push(DEATH_ALE);
-    if (equip >= 55) out.push(DEATH_BLURBERRY, DEATH_COINS);
+    if (equip >= 55) out.push(DEATH_BLURBERRY, DEATH_PREMADE_BLURBERRY, DEATH_COINS);
     if (map >= 6) out.push(DEATH_IRON, DEATH_BREAD, DEATH_TROUT);
     return out;
 }
@@ -431,6 +431,18 @@ export function deathHeld(stage: number): readonly number[] {
     if (map >= 2 && map <= 5) out.push(DEATH_BOOTS, DEATH_SPIKED, DEATH_CERT);
     if (map >= 7) out.push(DEATH_MAP);
     return out;
+}
+
+// Regicide: %regicide_quest (varp 328, quests/quest_regicide/configs/quest_regicide.constant; complete 15). Stage 1 is set
+// by the King's messenger before talking to King Lathas (regicide_kings_messenger.rs2:24-26), so the quest enters with a
+// started journal and quest-regicide.ts runs from start (RG_FROM=start).
+export function regicideJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 15;
+    if (/King Lathas has asked me to re-enter/i.test(text)) return 2;
+    if (/A courier has given me a message/i.test(text)) return 1;
+    if (/King Lathas will send word/i.test(text) || /I can start this quest by speaking to King Lathas/i.test(text)) return 0;
+    return undefined;
 }
 
 export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
@@ -469,6 +481,11 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         key: 'ball', title: /Witch's House/i, stage: ballJournalStage, complete: 7,
         spent: (stage) => (stage >= 3 ? [BALL_CHEESE] : []),
         held: (stage) => (stage === 2 ? [BALL_MAGNET] : stage === 3 || stage === 5 ? [BALL_SHED_KEY] : []),
+    },
+    regicide: {
+        key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15,
+        from: (stage) => (stage <= 1 ? 1 : undefined),
+        spent: (stage) => (stage >= 1 ? [3206] : []),
     },
 };
 

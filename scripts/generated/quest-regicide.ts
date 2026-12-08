@@ -24,7 +24,7 @@ import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
     sulphurDust: 3215, barrel: 3216, lid: 3218, fused: 3219, tar: 3220, naphtha: 3221, mixS: 3222, mixQ: 3223, cloth: 3224,
-    rabbit: 3228, book: 3230, pestle: 233, pot: 1931, wool: 1759, coal: 453, bow: 841, unlit: 2532, lit: 2533,
+    rabbit: 3228, rawRabbit: 3226, book: 3230, pestle: 233, pot: 1931, wool: 1759, coal: 453, bow: 841, unlit: 2532, lit: 2533,
     tinderbox: 590, rope: 954, spade: 952, scimitar: 1333, shark: 385, arrow: 884 };
 // A stack of RANGED_ARROWS rune or iron arrows in the pack makes the bow the weapon of the quest (quest-upass.ts).
 const RANGED_ARROWS = 50, FIGHT_ARROWS = [892, 884], FIGHT_BOW = 861;
@@ -109,7 +109,7 @@ const FROM = process.env.RG_FROM ?? 'start';
 const STAGES = ['start', 'tir1', 't8', 'falador', 'up2', 'tir2', 'home'];
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 
-const q = await openQuest({ cap: 12000, eatAt: 50, food: [385, 379, 2309, 2003], resend: false, burst: true });
+const q = await openQuest({ cap: 12000, eatAt: 50, food: [385, 379, 373, 365, 361, 329, 333, 2309, 2003], resend: false, burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete|you have completed the/i) > 0) questDone = true; });
@@ -250,7 +250,17 @@ try {
             if (q.has(FIGHT_BOW)) await wield(`fight bow ${n}`, FIGHT_BOW);
             await wield(`arrows ${n}`, arrows);
             await q.styleOnly(`bow ${n}`, 'Ranged');
-        } else await wield(`scimitar ${n}`, ITEM.scimitar);
+        } else {
+            const meleeWep = [1305, 4587, 1333, 35, 1329, 1303].find(id => q.has(id));
+            if (meleeWep !== undefined) {
+                await wield(`melee ${n}`, meleeWep);
+            } else {
+                const eqBow = (q.s.sdk.getEquipment?.() ?? []).find((e: any) => e?.slot === 3 && e?.id === ITEM.bow);
+                if (eqBow) {
+                    await q.step(`unequip bow ${n}`, () => q.s.direct({ type: 'useEquipmentItem', slot: 3, optionIndex: 1, reason: 'SDK' }), () => !((q.s.sdk.getEquipment?.() ?? []).some((e: any) => e?.slot === 3)), 4, 3);
+                }
+            }
+        }
         q.milestone(`bridge${n}`);
         await q.walk(`to swing ${n}`, [{ x: 2462, z: 9699, tol: 1 }]);
         await q.step(`swing ${n}`, () => q.useOnLoc(ITEM.rope, q.locAt(SWING.x, SWING.z) ?? SWING), () => x() >= 2465, 15, 3);
@@ -428,6 +438,30 @@ try {
         await q.talk('iorwerth 3', /^lord iorwerth$/i, [], () => q.has(ITEM.book), IORWERTH, 60);
         q.milestone(11);
         await drop('book', [ITEM.book]);
+        if (!q.has(ITEM.rabbit) && !q.has(ITEM.rawRabbit)) {
+            await tw('to rabbit clearing', '2196,3246 2196,3237 L:2197,3237:2196,3237>2202,3237 2208,3217');
+            await q.walk('to rabbit spawns', [{ x: 2189, z: 3223, tol: 2 }]);
+            for (let attempt = 0; attempt < 25 && !q.has(ITEM.rawRabbit); attempt++) {
+                await q.guard('hunt rabbit');
+                const rab = (q.st()?.nearbyNpcs ?? [])
+                    .filter((n: any) => /^rabbit$/i.test(n.name ?? '') && n.z >= 3205)
+                    .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999))[0];
+                if (!rab) { await q.waitTicks(2); continue; }
+                let rx = rab.x, rz = rab.z;
+                const idx = rab.index;
+                await q.attack(rab);
+                for (let w = 0; w < 20; w++) {
+                    await q.guard('kill rabbit');
+                    const cur = (q.st()?.nearbyNpcs ?? []).find((m: any) => m.index === idx);
+                    if (!cur) break;
+                    rx = cur.x; rz = cur.z;
+                    await q.waitTicks(1);
+                }
+                await q.waitTicks(1);
+                await pickup('raw rabbit', ITEM.rawRabbit, rx, rz, 1);
+            }
+            if (!q.has(ITEM.rawRabbit)) await q.fail('no raw rabbit in tirannwn');
+        }
     }
     if (from('falador')) {
         // 6. Falador: the furnace makes the quicklime at stage 11 (quest_regicide.rs2:649-670; 8 damage without gloves),
@@ -437,23 +471,46 @@ try {
         await q.step('quicklime', () => q.useOnLoc(ITEM.limestone, q.findLoc((l: any) => l.id === FURNACE.id) ?? FURNACE), () => q.has(ITEM.quicklime), 12, 3);
         await q.step('grind quicklime', () => q.useOnItem(ITEM.pestle, ITEM.quicklime), () => q.has(ITEM.limeDust), 6, 3);
         await drop('pestle', [ITEM.pestle, ITEM.limestone]);
-        await q.walk('to bank', [{ x: 2946, z: 3368, tol: 1 }]);
-        const o = await q.s.bot.openBank();
+        await q.walk('to bank', [{ x: 2946, z: 3368, tol: 0 }]);
+        let o = await q.s.bot.openBank(2500);
+        for (let k = 0; k < 4 && !o.success; k++) {
+            await q.guard('open bank');
+            await q.waitTicks(2);
+            o = await q.s.bot.openBank(2500);
+        }
         if (!o.success) await q.fail(`openBank ${o.message}`);
-        // The sharks go in first: the pack is near full (8 coal, the rope and the rabbit come out).
-        if (q.has(ITEM.shark)) { await q.s.bot.depositItem(/^shark$/i, -1); await q.waitTicks(1); }
+        // Meals go in first so the pack has room for 8 coal, the second rope and the cooked rabbit.
+        for (const id of [385, 379, 373, 365, 361, 329, 333, 2309, 2003]) {
+            const it = q.inv().find((e: any) => e.id === id);
+            if (it) { await q.s.bot.depositItem(it, -1); await q.waitTicks(1); }
+        }
         for (const [re, n] of [[/^rope$/i, 1], [/^cooked rabbit$/i, 1], [/^coal$/i, 8]] as Array<[RegExp, number]>) {
             const w = await q.s.bot.withdrawItem(re, n);
             if (!w.success) console.log(`WARN withdraw ${re}: ${w.message}`);
             await q.waitTicks(1);
         }
         const free = () => 28 - q.inv().length;
-        if (free() > 0) { await q.s.bot.withdrawItem(/^shark$/i, free()); await q.waitTicks(1); }
+        for (const re of [/^shark$/i, /^lobster$/i, /^swordfish$/i, /^bass$/i, /^tuna$/i, /^salmon$/i, /^trout$/i]) {
+            const n = free();
+            if (n <= 0) break;
+            await q.s.bot.withdrawItem(re, n).catch(() => {});
+            await q.waitTicks(1);
+        }
         await q.s.bot.closeBank();
         await q.waitTicks(1);
-        if (q.cnt(ITEM.coal) < 7 || !q.has(ITEM.rope) || !q.has(ITEM.rabbit)) await q.fail(`bank items coal=${q.cnt(ITEM.coal)}`);
+        if (q.cnt(ITEM.coal) < 7 || !q.has(ITEM.rope) || (!q.has(ITEM.rabbit) && !q.has(ITEM.rawRabbit))) await q.fail(`bank items coal=${q.cnt(ITEM.coal)}`);
         q.milestone('bank');
-        // 7. The still in the chemist's house (door loc_1533 at 2932,3213, inner door 2928,3209).
+        // 7. Cook raw rabbit at Rimmington range if Falador bank had no cooked rabbit, then the chemist's still.
+        if (q.has(ITEM.rabbit)) {
+            await drop('raw rabbit', [ITEM.rawRabbit]);
+        } else if (q.has(ITEM.rawRabbit)) {
+            await q.walk('to rimmington range', [{ x: 2969, z: 3209, tol: 1 }]);
+            await q.step('cook rabbit', () => {
+                const range = q.findLoc((l: any) => /^range$/i.test(l.name ?? '') && l.distance <= 5);
+                return range ? q.useOnLoc(ITEM.rawRabbit, range) : q.waitTicks(1);
+            }, () => q.has(ITEM.rabbit) || !q.has(ITEM.rawRabbit), 12, 3);
+            if (!q.has(ITEM.rabbit)) await q.fail('failed to cook rabbit');
+        }
         await q.walk('to rimmington', [{ x: 2932, z: 3214, tol: 1 }]);
         await q.openDoor('chemist door', 2932, 3213);
         await q.walk('to still', [{ x: 2927, z: 3211, tol: 1 }]);
@@ -536,6 +593,14 @@ try {
         await q.openDoor('lathas door 2', 2575, 3293);
         await q.talk('lathas 2', /^king lathas$/i, [], () => questDone, LATHAS, 120, true);
         await q.converse([], () => !q.dialogOpen(), 10);
+        if (q.lvl() === 1) {
+            if ((q.pos()?.worldX ?? 0) >= 2575) {
+                await q.walk('to lathas door out', [{ x: 2576, z: 3293, tol: 0 }]);
+                await q.openDoor('lathas door out', 2575, 3293);
+            }
+            await q.walk('to castle stairs down', [{ x: CASTLE_STAIRS.x + 1, z: CASTLE_STAIRS.z, tol: 1 }]);
+            await q.climb('castle stairs down', () => q.findLoc((l: any) => /stair/i.test(l.name) && l.distance <= 12), /climb-down|^climb$|walk-down/i, () => q.lvl() === 0);
+        }
         q.milestone(100);
         off();
         await q.end(questDone, 'qp=3');

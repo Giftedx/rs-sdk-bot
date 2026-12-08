@@ -4,8 +4,8 @@
 // A stage that failed before play started (live-runner exit EXIT_TRANSIENT: a claim or network error) is retried with
 // --resume, at most MAX_TRIES times per stage. Any other failure ends the chain: trace it and prove the repair on
 // practice before the next live start.
-// The next stage is the first one without a passing receipt for the account (stage-receipt.ts) in the stage table that
-// --plan names (plan-stages.ts: guide, the default, or optimized). --account and --alt name the pair (default IrnBru and
+// The next stage is the first one without a passing receipt for the account (stage-receipt.ts) in the planner's
+// stage table (plan-stages.ts: optimized, the default). --account and --alt name the pair (default IrnBru and
 // Mightyrod). Other arguments, such as --accept-legacy-state and --plan, go to live-runner.ts.
 import { appendFileSync, existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

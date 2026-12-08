@@ -30,10 +30,10 @@ const SHILO_CART = { id: 2216, x: 2877, z: 2951 };
 const TAI_BWO_ANVIL = { id: 2783, x: 2790, z: 3101 };
 const SMITHING_INTERFACE = 994;
 
-const MELEE_WEPS = [1305, 1434, 1377, 3204, 1333, 1303, 1289, 1329] as const;
+const MELEE_WEPS = [1305, 1434, 1377, 3204, 1333, 1303, 1289, 1329, 1359] as const;
 const HELMS = [3751, 1163, 1151, 1147] as const;
 const AMULETS = [1712, 1731, 1725, 1727, 1704] as const;
-const BODIES = [1127, 1113, 1125] as const;
+const BODIES = [1127, 1113, 1125, 1115] as const;
 const LEGS = [1079, 1093, 1073] as const;
 const SHIELDS = [1201, 1540, 1185] as const;
 const PICK_TIERS = [1275, 1273, 1271, 1269, 1267, 1265] as const;
@@ -167,14 +167,14 @@ async function acquireLockpickAndMagicGuild(
     q: QuestPrepHandle,
     needSoul: number,
     needWater: number,
-    needCosmic: number,
     needMind: number,
     needEarth: number,
     needLaw: number,
     needAir: number,
     needLockpick: boolean,
+    knifeId?: number,
 ): Promise<void> {
-    const needRunes = needSoul > 0 || needWater > 0 || needCosmic > 0 || needMind > 0 || needEarth > 0 || needLaw > 0 || needAir > 0;
+    const needRunes = needSoul > 0 || needWater > 0 || needMind > 0 || needEarth > 0 || needLaw > 0 || needAir > 0;
     if (!needRunes && !needLockpick) return;
     await q.travel('to yanille magic guild', { x: 2599, z: 3088, tol: 2 });
     if (needRunes) {
@@ -193,11 +193,11 @@ async function acquireLockpickAndMagicGuild(
         await buyFromNpcShop(q, /magic store owner/i, [
             ...(needSoul > 0 ? [{ id: LEGENDS_ITEMS.soul, pattern: /^soul rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.soul) + needSoul }] : []),
             ...(needWater > 0 ? [{ id: LEGENDS_ITEMS.water, pattern: /^water rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.water) + needWater }] : []),
-            ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + needCosmic }] : []),
             ...(needMind > 0 ? [{ id: LEGENDS_ITEMS.mind, pattern: /^mind rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.mind) + needMind }] : []),
             ...(needEarth > 0 ? [{ id: LEGENDS_ITEMS.earth, pattern: /^earth rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.earth) + needEarth }] : []),
-            ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.law) + needLaw }] : []),
-            ...(needAir > 0 ? [{ id: LEGENDS_ITEMS.air, pattern: /^air rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.air) + needAir }] : []),
+            ...(needLaw > 0 || (needLockpick && q.cnt(LEGENDS_ITEMS.law) < 2) ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: Math.max(q.cnt(LEGENDS_ITEMS.law) + needLaw, needLockpick ? 2 : 0) }] : []),
+            ...(needAir > 0 || (needLockpick && q.cnt(LEGENDS_ITEMS.air) < 6) ? [{ id: LEGENDS_ITEMS.air, pattern: /^air rune$/i, wantTotal: Math.max(q.cnt(LEGENDS_ITEMS.air) + needAir, needLockpick ? 6 : 0) }] : []),
+            ...(needLockpick && q.cnt(LEGENDS_ITEMS.fire) < 2 ? [{ id: LEGENDS_ITEMS.fire, pattern: /^fire rune$/i, wantTotal: 2 }] : []),
         ]);
         await q.walk('guild stairs down', [{ x: 2592, z: 3092, tol: 2 }]);
         for (let i = 0; i < 6 && q.lvl() > 0; i++) {
@@ -213,21 +213,24 @@ async function acquireLockpickAndMagicGuild(
     }
     if (!needLockpick) return;
     await q.walk('to yanille web', [{ x: 2569, z: 3117, tol: 1 }]);
-    for (let w = 0; w < 8 && z(q) < 3119; w++) {
+    for (let w = 0; w < 16 && z(q) < 3119; w++) {
         const web = q.findLoc((l: any) => l.id === 733 && Math.abs(l.x - 2569) <= 1 && l.z === 3118);
         if (web) {
-            await q.opLoc(web, 1);
+            if (knifeId !== undefined && q.has(knifeId)) await q.useOnLoc(knifeId, web);
+            else await q.opLoc(web, 1);
             await q.waitTicks(2);
             continue;
         }
         await q.s.direct({ type: 'walkTo', x: 2569, z: 3121, running: true, reason: 'SDK' });
         await q.waitUntil(() => z(q) >= 3119, 6);
     }
+    if (z(q) < 3119) await q.fail('failed slashing Yanille Dungeon web');
     for (let i = 0; i < 6 && z(q) < 9000; i++) {
         const st = q.findLoc((l: any) => l.id === 1733 || (/stair/i.test(l.name ?? '') && l.z === 3122));
         if (st) await q.opLoc(st, 1);
         await q.waitUntil(() => z(q) > 9000, 8);
     }
+    if (z(q) < 9000) await q.fail('failed descending Yanille Dungeon stairs');
     await q.walk('to balancing ledge', [{ x: 2580, z: 9520, tol: 0 }]);
     for (let i = 0; i < 8 && z(q) >= 9518; i++) {
         await q.guard('balancing ledge');
@@ -257,6 +260,138 @@ async function acquireLockpickAndMagicGuild(
     }
     const picked = await pickupGroundItem(q, 'lockpick spawn', LEGENDS_ITEMS.lockpick, { x: 2615, z: 9571, tol: 1 }, 1, 180);
     if (!picked) await q.fail('failed to pick up lockpick in Yanille Dungeon');
+    if (q.cnt(LEGENDS_ITEMS.law) >= 1 && q.cnt(LEGENDS_ITEMS.air) >= 3 && q.cnt(LEGENDS_ITEMS.fire) >= 1) {
+        await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:varrock_teleport'), reason: 'legends-prep exit yanille dungeon' });
+        await q.waitUntil(() => z(q) < 9000, 10);
+    } else if (q.cnt(LEGENDS_ITEMS.law) >= 2 && q.cnt(LEGENDS_ITEMS.water) >= 2) {
+        await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:ardougne_teleport'), reason: 'legends-prep exit yanille dungeon' });
+        await q.waitUntil(() => z(q) < 9000, 10);
+    }
+    if (z(q) > 9000) {
+        await q.walk('to yanille dungeon stairs up', [{ x: 2620, z: 9564, tol: 1 }]);
+        for (let i = 0; i < 6 && z(q) > 9550; i++) {
+            const st = q.findLoc((l: any) => l.id === 1729 || (/stair/i.test(l.name ?? '') && l.x === 2620 && l.z === 9562));
+            if (st) await q.opLoc(st, 1);
+            await q.waitUntil(() => z(q) <= 9550, 8);
+        }
+        await q.walk('to monkeybars back', [{ x: 2599, z: 9489, tol: 1 }]);
+        for (let i = 0; i < 6 && z(q) <= 9493; i++) {
+            await q.guard('monkeybars back');
+            const bars = q.findLoc((l: any) => l.id === 2321 && l.z === 9494) ?? q.findLoc((l: any) => /monkeybars/i.test(l.name ?? '') && l.z === 9494);
+            if (bars) await q.opLoc(bars, 1);
+            await q.waitUntil(() => z(q) >= 9494, 10);
+        }
+        await q.walk('to balancing ledge back', [{ x: 2580, z: 9513, tol: 0 }]);
+        for (let i = 0; i < 8 && z(q) < 9520; i++) {
+            await q.guard('balancing ledge back');
+            const ledge = q.findLoc((l: any) => l.id === 2303 || (/balancing ledge/i.test(l.name ?? '') && l.x === 2580 && l.z === 9519));
+            if (ledge) await q.opLoc(ledge, 1);
+            await q.waitUntil(() => z(q) >= 9520, 10);
+        }
+        await q.walk('to yanille exit stairs', [{ x: 2569, z: 9524, tol: 1 }]);
+        for (let i = 0; i < 6 && z(q) > 9000; i++) {
+            const st = q.findLoc((l: any) => l.id === 1734 || (/stair/i.test(l.name ?? '') && l.z === 9522));
+            if (st) await q.opLoc(st, 1);
+            await q.waitUntil(() => z(q) < 9000, 8);
+        }
+    }
+}
+
+async function acquireCosmicRunes(
+    q: QuestPrepHandle,
+    bank: Readonly<Record<number, number>>,
+    needCosmic: number,
+): Promise<void> {
+    if (needCosmic <= 0) return;
+    const slashCandidates = [4587, 1333, 1303, 1329, 1359, 946] as const;
+    const slashId = slashCandidates.find((id) => (bank[id] ?? 0) > 0);
+    if (slashId === undefined) await q.fail('acquireCosmicRunes: no slash weapon or knife in bank');
+    const wantFood: Array<{ id: number; amount: number }> = [];
+    let remFood = 4;
+    for (const fid of LEGENDS_FOOD_PRIORITY) {
+        if (remFood <= 0) break;
+        const avail = bank[fid] ?? 0;
+        if (avail > 0) {
+            const take = Math.min(avail, remFood);
+            wantFood.push({ id: fid, amount: take });
+            remFood -= take;
+        }
+    }
+    const useArdyTele = (bank[LEGENDS_ITEMS.law] ?? 0) >= 2 && (bank[LEGENDS_ITEMS.water] ?? 0) >= 2;
+    await withdrawIdsChecked(q, [
+        { id: LEGENDS_ITEMS.coins, amount: Math.min(1500, bank[LEGENDS_ITEMS.coins] ?? 0) },
+        { id: slashId!, amount: 1 },
+        ...wantFood,
+        ...(useArdyTele ? [{ id: LEGENDS_ITEMS.law, amount: 2 }, { id: LEGENDS_ITEMS.water, amount: 2 }] : []),
+    ]);
+    await closeBankChecked(q);
+    if (slashId !== 946) await equipFirstOwned(q, [slashId!]);
+
+    if ((q.st()?.prayers?.prayerPoints ?? 0) < 35) {
+        await q.travel('to ardy altar cosmic', { x: 2617, z: 3308, tol: 2 });
+        const basePray = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 43;
+        for (let i = 0; i < 6 && (q.st()?.prayers?.prayerPoints ?? 0) < Math.min(basePray, 40); i++) {
+            await q.guard('pray ardy altar');
+            const altar = q.findLoc((l: any) => l.id === 409 || /altar/i.test(l.name ?? ''));
+            if (altar) await q.opLoc(altar, 1);
+            await q.waitUntil(() => (q.st()?.prayers?.prayerPoints ?? 0) >= Math.min(basePray, 40), 8);
+        }
+        await q.walk('to ardy lever', [{ x: 2561, z: 3311, tol: 1 }]);
+    } else {
+        await q.travel('to ardy lever', { x: 2561, z: 3311, tol: 1 });
+    }
+
+    for (let t = 0; t < 45 && z(q) <= 3800; t++) {
+        await q.guard('pull ardy lever');
+        if (q.dialogOpen()) {
+            const dlg = q.st()?.dialog;
+            if (dlg && !dlg.isWaiting) {
+                const yes = (dlg.options ?? []).find((o: any) => /yes please|yes i'm brave/i.test(o.text ?? ''));
+                await q.s.sdk.sendClickDialog(yes?.index ?? 0);
+            } else {
+                await q.s.sdk.sendClickDialog(0);
+            }
+        } else if (t % 3 === 0) {
+            await q.opLoc(q.findLoc((l: any) => l.id === 1814 && l.x === 2561 && l.z === 3311) ?? { id: 1814, x: 2561, z: 3311 }, 1);
+        }
+        await q.waitTicks(1);
+    }
+    if (z(q) <= 3800) await q.fail(`pull ardy lever failed at ${x(q)},${z(q)}`);
+
+    const slashWeb = async (label: string, wx: number, wz: number, tx: number, tz: number, done: () => boolean): Promise<void> => {
+        for (let i = 0; i < 24 && !done(); i++) {
+            await q.guard(label);
+            const web = q.findLoc((l: any) => /web/i.test(l.name ?? '') && Math.abs(l.x - wx) <= 1 && Math.abs(l.z - wz) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /slash/i.test(o.text ?? '')));
+            if (web) {
+                if (slashId === 946 && q.has(946)) await q.useOnLoc(946, web);
+                else await q.opLoc(web, 1);
+                await q.waitUntil(() => !q.findLoc((l: any) => l.id === web.id && l.x === web.x && l.z === web.z), 6);
+            } else {
+                await q.s.direct({ type: 'walkTo', x: tx, z: tz, running: true, reason: 'SDK' });
+                await q.waitUntil(done, 8);
+            }
+        }
+        if (!done()) await q.fail(`${label} failed at ${x(q)},${z(q)}`);
+    };
+
+    await q.walk('to wildy web 1 lundail', [{ x: 3158, z: 3950, tol: 1 }]);
+    await slashWeb('lundail web 1 in', 3158, 3951, 3158, 3952, () => z(q) >= 3952);
+    await q.walk('to mage bank hut lundail', [{ x: 3129, z: 3957, tol: 2 }, { x: 3111, z: 3955, tol: 2 }, { x: 3096, z: 3957, tol: 1 }]);
+    await slashWeb('lundail web 2 in', 3095, 3957, 3094, 3957, () => x(q) <= 3094);
+    await slashWeb('lundail web 3 in', 3093, 3957, 3092, 3957, () => x(q) <= 3092);
+    await opUntilLoc(q, 'lundail ladder down', { id: 2871, x: 3091, z: 3957 }, 1, () => z(q) > 4600);
+    await q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]);
+    await buyFromNpcShop(q, /^lundail$/i, [
+        { id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) },
+    ]);
+    await q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]);
+    await opUntilLoc(q, 'lundail ladder up', { id: 2872, x: 2542, z: 4713 }, 1, () => z(q) < 4600);
+    await slashWeb('lundail web 3 out', 3093, 3957, 3094, 3957, () => x(q) >= 3094);
+    await slashWeb('lundail web 2 out', 3095, 3957, 3096, 3957, () => x(q) >= 3096);
+    await q.walk('to wildy web 1 out', [{ x: 3111, z: 3955, tol: 2 }, { x: 3129, z: 3957, tol: 2 }, { x: 3158, z: 3952, tol: 1 }]);
+    await slashWeb('lundail web 1 out', 3158, 3951, 3158, 3950, () => z(q) <= 3950);
+    await q.walk('to wildoutlever lundail', [{ x: 3154, z: 3924, tol: 1 }]);
+    await opUntilLoc(q, 'pull wildoutlever lundail', { id: 1815, x: 3153, z: 3923 }, 1, () => z(q) < 3500);
 }
 
 async function acquireRuneAxe(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<void> {
@@ -342,25 +477,65 @@ async function acquireGoldBars(q: QuestPrepHandle, bank: Readonly<Record<number,
     }
 }
 
+async function ensureGlassPipeHeld(q: QuestPrepHandle): Promise<void> {
+    if (q.has(LEGENDS_ITEMS.glassPipe)) return;
+    await q.travel('to glass pipe cottage', { x: 2649, z: 3448, tol: 1 });
+    for (let i = 0; i < 4 && (q.pos()?.worldZ ?? 0) < 3450; i++) {
+        const door = q.findLoc((l: any) => l.x === 2649 && l.z === 3449 && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)));
+        if (!door) break;
+        await q.opLoc(door, q.opIndex(door, /^open$/i));
+        await q.waitTicks(2);
+    }
+    await q.walk('inside glass pipe cottage', [{ x: 2651, z: 3454, tol: 1 }]);
+    const deadline = q.s.tick() + 80;
+    while (!q.has(LEGENDS_ITEMS.glassPipe) && q.s.tick() < deadline) {
+        await q.guard('pickup glassblowing pipe');
+        const g = (q.st()?.groundItems ?? []).find((it: any) => it.id === LEGENDS_ITEMS.glassPipe);
+        if (g) {
+            await q.s.bot.pickupItem(g);
+            await q.waitUntil(() => q.has(LEGENDS_ITEMS.glassPipe), 8);
+        } else {
+            await q.waitTicks(2);
+        }
+    }
+    for (let i = 0; i < 4 && (q.pos()?.worldZ ?? 0) >= 3450; i++) {
+        const door = q.findLoc((l: any) => l.x === 2649 && l.z === 3449 && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)));
+        if (door) {
+            await q.opLoc(door, q.opIndex(door, /^open$/i));
+            await q.waitTicks(2);
+        }
+        await q.walk('exit glass pipe cottage', [{ x: 2649, z: 3448, tol: 1 }]).catch(() => undefined);
+    }
+    if (!q.has(LEGENDS_ITEMS.glassPipe)) await q.fail('failed acquiring Glassblowing pipe');
+}
+
 async function acquireUnpoweredOrb(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<void> {
     if ((bank[LEGENDS_ITEMS.moltenGlass] ?? 0) > 0) {
         await withdrawIdsChecked(q, [
-            { id: LEGENDS_ITEMS.glassPipe, amount: 1 },
+            ...(bank[LEGENDS_ITEMS.glassPipe] ? [{ id: LEGENDS_ITEMS.glassPipe, amount: 1 }] : []),
             { id: LEGENDS_ITEMS.moltenGlass, amount: 1 },
         ]);
         await closeBankChecked(q);
+        await ensureGlassPipeHeld(q);
     } else {
         await withdrawIdsChecked(q, [
-            { id: LEGENDS_ITEMS.glassPipe, amount: 1 },
+            ...(bank[LEGENDS_ITEMS.glassPipe] ? [{ id: LEGENDS_ITEMS.glassPipe, amount: 1 }] : []),
             ...(bank[LEGENDS_ITEMS.sodaAsh] ? [{ id: LEGENDS_ITEMS.sodaAsh, amount: 1 }] : []),
             ...(bank[LEGENDS_ITEMS.bucketSand]
                 ? [{ id: LEGENDS_ITEMS.bucketSand, amount: 1 }]
                 : bank[LEGENDS_ITEMS.bucket]
                     ? [{ id: LEGENDS_ITEMS.bucket, amount: 1 }]
-                    : []),
+                    : bank[LEGENDS_ITEMS.coins]
+                        ? [{ id: LEGENDS_ITEMS.coins, amount: Math.min(50, bank[LEGENDS_ITEMS.coins]!) }]
+                        : []),
         ]);
         await closeBankChecked(q);
+        await ensureGlassPipeHeld(q);
         if (!q.has(LEGENDS_ITEMS.bucketSand)) {
+            if (!q.has(LEGENDS_ITEMS.bucket)) {
+                await q.travel('to arhein bucket', { x: 2803, z: 3430, tol: 2 });
+                await buyFromNpcShop(q, /^arhein$/i, [{ id: LEGENDS_ITEMS.bucket, pattern: /^bucket$/i, wantTotal: 1 }]);
+            }
             await q.travel('to yanille sandpit', { x: 2543, z: 3104, tol: 2 });
             for (let k = 0; k < 6 && !q.has(LEGENDS_ITEMS.bucketSand); k++) {
                 const pit = q.findLoc((l: any) => /sand\s*pit/i.test(l.name ?? ''));
@@ -440,6 +615,86 @@ export async function mineAndCutShiloGems(
     }
 }
 
+const SNAPE_SPAWNS = [
+    { x: 2906, z: 3297 },
+    { x: 2907, z: 3295 },
+    { x: 2917, z: 3274 },
+] as const;
+
+async function ensurePrayerPots(
+    q: QuestPrepHandle,
+    bank0: Readonly<Record<number, number>>,
+    wantPots = 2,
+): Promise<Readonly<Record<number, number>>> {
+    let bank = bank0;
+    const havePots = (bank[2434] ?? 0) + (bank[139] ?? 0);
+    if (havePots >= wantPots) return bank;
+    const availRanarr = (bank[257] ?? 0) + (bank[207] ?? 0);
+    const wantNew = Math.min(wantPots - havePots, availRanarr);
+    if (wantNew <= 0) return bank;
+
+    if ((bank[257] ?? 0) < wantNew && (bank[207] ?? 0) > 0) {
+        const needId = Math.min(wantNew - (bank[257] ?? 0), bank[207]!);
+        await withdrawIdsChecked(q, [{ id: 207, amount: needId }]);
+        await closeBankChecked(q);
+        for (let i = 0; i < needId * 3 && q.has(207); i++) {
+            const slot = q.slot(207);
+            if (slot === undefined) break;
+            const before = q.cnt(207);
+            await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'identify ranarr' });
+            await q.waitUntil(() => q.cnt(207) < before, 6);
+        }
+        bank = await openBankChecked(q, 'post identify ranarr bank');
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+    }
+
+    if ((bank[231] ?? 0) < wantNew) {
+        const needSnape = wantNew - (bank[231] ?? 0);
+        await closeBankChecked(q);
+        for (let idx = 0; q.cnt(231) < needSnape && idx < needSnape * 4; idx++) {
+            const spot = SNAPE_SPAWNS[idx % SNAPE_SPAWNS.length]!;
+            await pickupGroundItem(q, 'rimmington snape grass', 231, { x: spot.x, z: spot.z, tol: 2 }, q.cnt(231) + 1, 80);
+        }
+        bank = await openBankChecked(q, 'post snape grass bank');
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+    }
+
+    if ((bank[227] ?? 0) < wantNew) {
+        await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(200, bank[LEGENDS_ITEMS.coins] ?? 0) }]);
+        await closeBankChecked(q);
+        await q.travel('to aemad vials', { x: 2613, z: 3294, tol: 1 });
+        await buyFromNpcShop(q, /^aemad$/i, [{ id: 227, pattern: /^vial of water$/i, wantTotal: wantNew }]);
+        bank = await openBankChecked(q, 'post vial water bank', { x: 2616, z: 3333 });
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+    }
+
+    if ((bank[257] ?? 0) >= wantNew && (bank[227] ?? 0) >= wantNew && (bank[231] ?? 0) >= wantNew) {
+        await withdrawIdsChecked(q, [
+            { id: 257, amount: wantNew },
+            { id: 227, amount: wantNew },
+            { id: 231, amount: wantNew },
+        ]);
+        await closeBankChecked(q);
+        for (let i = 0; i < wantNew * 2 && q.has(257) && q.has(227); i++) {
+            const before = q.cnt(99);
+            await q.useOnItem(257, 227);
+            await q.waitUntil(() => q.cnt(99) > before, 6);
+        }
+        for (let i = 0; i < wantNew * 2 && q.has(99) && q.has(231); i++) {
+            const before = q.cnt(139);
+            await q.useOnItem(231, 99);
+            await q.waitUntil(() => q.cnt(139) > before, 6);
+        }
+        bank = await openBankChecked(q, 'post prayer pot bank');
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+    }
+    return bank;
+}
+
 export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     let bank = await openBankChecked(q, 'legends solo start bank');
     await unequipAll(q);
@@ -468,54 +723,59 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
-    const needYanille = miss.needLockpick || miss.needSoul > 0 || miss.needWater > 0 || miss.needCosmic > 0 || miss.needMind > 0 || miss.needEarth > 0 || miss.needLaw > 0 || miss.needAir > 0;
+    const needYanille = miss.needLockpick || miss.needSoul > 0 || miss.needWater > 0 || miss.needMind > 0 || miss.needEarth > 0 || miss.needLaw > 0 || miss.needAir > 0;
     if (needYanille) {
+        const slashCandidates = [4587, 1333, 1303, 1329, 1359, 946] as const;
+        const slashId = miss.needLockpick ? slashCandidates.find((id) => (bank[id] ?? 0) > 0) : undefined;
+        const needExitTele = miss.needLockpick;
+        const takeLaw = needExitTele ? Math.min(4, bank[LEGENDS_ITEMS.law] ?? 0) : 0;
+        const takeAir = needExitTele ? Math.min(12, bank[LEGENDS_ITEMS.air] ?? 0) : 0;
+        const takeFire = needExitTele ? Math.min(4, bank[LEGENDS_ITEMS.fire] ?? 0) : 0;
         await withdrawIdsChecked(q, [
             { id: LEGENDS_ITEMS.coins, amount: Math.min(5000, bank[LEGENDS_ITEMS.coins] ?? 0) },
+            ...(slashId !== undefined ? [{ id: slashId, amount: 1 }] : []),
+            ...(takeLaw > 0 ? [{ id: LEGENDS_ITEMS.law, amount: takeLaw }] : []),
+            ...(takeAir > 0 ? [{ id: LEGENDS_ITEMS.air, amount: takeAir }] : []),
+            ...(takeFire > 0 ? [{ id: LEGENDS_ITEMS.fire, amount: takeFire }] : []),
         ]);
         await closeBankChecked(q);
+        if (slashId !== undefined && slashId !== 946) await equipFirstOwned(q, [slashId]);
         await acquireLockpickAndMagicGuild(
             q,
             miss.needSoul,
             miss.needWater,
-            miss.needCosmic,
             miss.needMind,
             miss.needEarth,
-            miss.needLaw,
-            miss.needAir,
+            miss.needLaw + (needExitTele && takeLaw < 2 ? 2 - takeLaw : 0),
+            miss.needAir + (needExitTele && takeAir < 6 ? 6 - takeAir : 0),
             miss.needLockpick,
+            slashId === 946 ? 946 : undefined,
         );
         bank = await openBankChecked(q, 'post yanille bank');
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
-    if (miss.needVialWater) {
-        await closeBankChecked(q);
-        const gotVial = await pickupGroundItem(q, 'vial spawn', LEGENDS_ITEMS.vial, { x: 2808, z: 3343, tol: 2 }, 1, 60);
-        if (gotVial) {
-            await q.travel('catherby fountain vial', { x: 2802, z: 3440, tol: 2 });
-            for (let f = 0; f < 4 && !q.has(LEGENDS_ITEMS.vialWater); f++) {
-                const water = q.findLoc((l: any) => /fountain|sink|well|pump/i.test(l.name ?? ''));
-                if (water) await q.useOnLoc(LEGENDS_ITEMS.vial, water);
-                await q.waitUntil(() => q.has(LEGENDS_ITEMS.vialWater), 6);
-            }
-        }
-        bank = await openBankChecked(q, 'post vial fill bank');
+    if (miss.needCosmic > 0) {
+        await acquireCosmicRunes(q, bank, miss.needCosmic);
+        bank = await openBankChecked(q, 'post cosmic bank');
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
-    if (miss.needPapyrus > 0 || miss.needCharcoal > 0 || miss.needHammer || miss.needChisel || miss.needRope) {
+    bank = await ensurePrayerPots(q, bank, 3);
+    const needVialWaterNow = (bank[LEGENDS_ITEMS.bravery] ?? 0) === 0 && (bank[LEGENDS_ITEMS.vialWater] ?? 0) === 0;
+    if (miss.needPapyrus > 0 || miss.needCharcoal > 0 || miss.needHammer || miss.needChisel || miss.needRope || needVialWaterNow) {
         await withdrawIdsChecked(q, [
-            { id: LEGENDS_ITEMS.coins, amount: Math.min(1000, bank[LEGENDS_ITEMS.coins] ?? 0) },
+            { id: LEGENDS_ITEMS.coins, amount: Math.min(1500, bank[LEGENDS_ITEMS.coins] ?? 0) },
         ]);
         await closeBankChecked(q);
-        await q.travel('to obli shilo store', { x: 2857, z: 2962, tol: 3 });
+        await q.travel('to obli shilo store', { x: 2824, z: 2959, tol: 1 });
         await buyFromNpcShop(q, /^obli$/i, [
             ...(miss.needPapyrus > 0 ? [{ id: LEGENDS_ITEMS.papyrus, pattern: /^papyrus$/i, wantTotal: miss.needPapyrus }] : []),
             ...(miss.needCharcoal > 0 ? [{ id: LEGENDS_ITEMS.charcoal, pattern: /^charcoal$/i, wantTotal: miss.needCharcoal }] : []),
             ...(miss.needHammer ? [{ id: LEGENDS_ITEMS.hammer, pattern: /^hammer$/i, wantTotal: 1 }] : []),
             ...(miss.needChisel ? [{ id: LEGENDS_ITEMS.chisel, pattern: /^chisel$/i, wantTotal: 1 }] : []),
             ...(miss.needRope ? [{ id: LEGENDS_ITEMS.rope, pattern: /^rope$/i, wantTotal: 1 }] : []),
+            ...(needVialWaterNow ? [{ id: LEGENDS_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }] : []),
         ]);
         bank = await openBankChecked(q, 'post obli bank', SHILO_BANK);
         await depositAllExcept(q, new Set());
@@ -602,13 +862,20 @@ export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
 
 export async function soloRestockE(q: QuestPrepHandle): Promise<void> {
     const foodHave = LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0);
-    if (foodHave >= 6) return;
+    const hasPot = LEGENDS_PRAYER_POTS.some((id) => q.has(id));
+    const prayPts = q.st()?.prayers?.prayerPoints ?? 0;
+    if (foodHave >= 10 && hasPot && prayPts >= 35) return;
     await enterShiloVillage(q);
     let bank = await openBankChecked(q, 'shilo bank seg E', SHILO_BANK);
     await depositAllExcept(q, new Set([]));
     bank = bankCounts(q.s);
     await withdrawIdsChecked(q, shiloSwapLoadout('E', bank));
     await closeBankChecked(q);
+    await equipFirstOwned(q, MELEE_WEPS);
+    if (!LEGENDS_PRAYER_POTS.some((id) => q.has(id)) && (q.st()?.prayers?.prayerPoints ?? 0) < 35) {
+        await rechargePrayerForBlessing(q);
+        return;
+    }
     await exitShiloVillage(q);
 }
 

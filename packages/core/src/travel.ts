@@ -67,6 +67,20 @@ export const RIVER_LOG_TRAVEL: readonly Travel[] = [
     riverLog(ground(2906, 3049), ground(2907, 3049), ground(2910, 3049), ground(2909, 3059)),
 ];
 
+// The Shilo river stepping stones (zqrockjump1..3 2333..2335 at 2925,2948..2950, shortcuts.rs2:228-271) cross one tile
+// per Cross; shortcuts.json encodes each stone separately with mid-river tiles that graph.ts snap() shifts onto the wrong
+// shore (2924,2951 -> 2924,2947). Replace the three broken stone rows with two bank-to-bank edges that travelLocLeg steps
+// across in order, matching the river log's slip handling.
+const karamjaStone = (from: Tile, at: Tile, to: Tile, slip: Tile): Travel => ({
+    id: `loc:zqrockjump@${at.x},${at.z},${at.level}>${to.x},${to.z}`, kind: 'shortcut', name: 'zqrockjump op1',
+    from, to, slips: [slip], slipDamage: { percent: 20, plus: 1 }, coins: 0, needs: [], runes: [],
+    run: { how: 'loc', loc: 'zqrockjump', op: 1, option: null, id: 2333, at, unlisted: true }, cost: 16,
+});
+export const KARAMJA_STONES_TRAVEL: readonly Travel[] = [
+    karamjaStone(ground(2925, 2951), ground(2925, 2950), ground(2925, 2947), ground(2931, 2945)),
+    karamjaStone(ground(2925, 2947), ground(2925, 2948), ground(2925, 2951), ground(2931, 2953)),
+];
+
 // The Waterfall Quest raft lands the player on Hudon's island; the rope route goes on to the dead-tree island and the
 // ledge. No walkable tile or knowledge row leaves these three pockets, so an account there needs a scripted exit to
 // reach any target. Each one ends at ^waterfall_fail_coord
@@ -354,8 +368,9 @@ export function shortcutTravel(edges: ShortcutRecord[]): Travel[] {
         const rolled = e.kind === 'quest' ? ROLLED_QUEST_PASSAGES[e.locName] : undefined;
         const failureAllowed = !!rolled || e.kind === 'shortcut';
         if ((e.kind !== 'shortcut' && e.kind !== 'passage' && !(e.kind === 'quest' && (UNGATED_QUEST_PASSAGES.has(e.locName) || rolled))) || e.via || (e.failure && !failureAllowed) || e.requires?.useItem) continue;
-        // RIVER_LOG_TRAVEL owns zq_logbalance (unlisted bridge tile + exact far-bank wash landing).
+        // RIVER_LOG_TRAVEL owns zq_logbalance; KARAMJA_STONES_TRAVEL owns the 3-stone chain zqrockjump1..3.
         if (e.locName === 'zq_logbalance' && e.failure) continue;
+        if (e.locName === 'zqrockjump1' || e.locName === 'zqrockjump2' || e.locName === 'zqrockjump3') continue;
         const itemNeeds = parseShortcutItems(e.locName, e.requires?.items, e.conditions);
         if (!itemNeeds) continue;
         const fall = e.failure;
@@ -469,9 +484,10 @@ export function loadTravel(cacheFile = TRAVEL_CACHE_FILE): Travel[] {
                     if (fileStamp(join(content, rel)) !== stamp) { fresh = false; break; }
                 }
                 if (fresh) {
+                    const clean = parsed.travel.filter(t => !/^loc:zqrockjump[123]@/.test(t.id));
                     staffs = parsed.staffs;
-                    if (isDefault) all = parsed.travel;
-                    return parsed.travel;
+                    if (isDefault) all = clean;
+                    return clean;
                 }
             }
         } catch { /* cache miss */ }

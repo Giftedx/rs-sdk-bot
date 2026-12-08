@@ -9,8 +9,8 @@ import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/
 import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, stepResultOk, type AccountView } from './plan-row-live';
-import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, STRICT_SWEEP_ENV, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
-import { STAGES, XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
+import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, STRICT_SWEEP_ENV, allStageTables, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
+import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 const rows = () => planStages().map(s => s.args![1]!);
@@ -65,13 +65,14 @@ describe('the optimized-order stage plan', () => {
                 }
             }
         }
-        // Thieving trains only in knight-coins, which stops at a coin target, and thieve-knights, which stops at 99.
+        // Thieving runs only in coin-target knight stints (knight-coins, rune-pickaxe) and thieve-knights (99).
         const thieving = planStages().filter(s => {
             const spec = planRowInfo(s.id)!.spec;
             return 'steps' in spec && spec.steps.some(st => /thieving/.test(st.text));
         }).map(s => s.args![1]);
-        expect(thieving).toEqual(['knight-coins', 'thieve-knights']);
+        expect(thieving).toEqual(['knight-coins', 'thieve-knights', 'rune-pickaxe']);
         expect((PLAN_ROWS['knight-coins'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_COINS=');
+        expect((PLAN_ROWS['rune-pickaxe'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_COINS=');
         expect((PLAN_ROWS['thieve-knights'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_LEVEL=99');
     });
 
@@ -100,25 +101,23 @@ describe('the optimized-order stage plan', () => {
         }
     });
 
-    test('the gaps are named, and the practice route ends before the first one', () => {
+    test('every planner row is wired into the practice route with zero gaps', () => {
         const gaps = planGaps();
-        expect(gaps.length).toBeGreaterThan(0);
-        const first = planStages().findIndex(s => s.id === gaps[0]!.stage);
-        expect(IRONMAN_PLAN_STAGES.segments.map(s => s.id)).toEqual(rows().slice(0, first));
+        expect(gaps).toEqual([]);
+        expect(IRONMAN_PLAN_STAGES.segments.map(s => s.id)).toEqual(rows());
         expect(IRONMAN_PLAN_STAGES.segments[1]!.args).toEqual(['--script', PLAN_ROW_SCRIPT, '--row', 'fletch-10-unlock']);
     });
 
-    test('--plan picks the stage table; run-module finds a plan stage by its --row arguments', () => {
-        expect(parseStagePlan([])).toBe('guide');
+    test('--plan picks the optimized stage table; run-module finds a plan stage by its --row arguments', () => {
+        expect(parseStagePlan([])).toBe('optimized');
         expect(parseStagePlan(['--plan', 'optimized'])).toBe('optimized');
-        expect(() => parseStagePlan(['--plan', 'other'])).toThrow(/guide or optimized/);
-        expect(stageTable('guide')).toBe(STAGES);
-        const tables = [STAGES, planStages()];
+        expect(() => parseStagePlan(['--plan', 'guide'])).toThrow(/optimized/);
+        expect(() => parseStagePlan(['--plan', 'other'])).toThrow(/optimized/);
+        expect(stageTable('optimized')).toBe(planStages());
+        const tables = allStageTables();
         const argv = ['--script', PLAN_ROW_SCRIPT, '--account', 'A', '--row', 'restless-ghost'];
         expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, argv, tables)?.id).toMatch(/^plan-\d{2}-restless-ghost$/);
         expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, ['--row', 'nope'], tables)).toBeUndefined();
-        expect(stageForScript(ROOT, 'scripts/ironman-live-run/loop-c-live.ts', { LOOP_C_PART: '2' }, [], tables)?.id).toBe('loop-c2');
-        expect(stageForScript(ROOT, 'scripts/ironman-live-run/loop-d-live.ts', {}, [], tables)?.id).toBe('loop-d');
     });
 });
 

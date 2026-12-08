@@ -26,8 +26,8 @@ import {
     targetDistance,
     windowOpen,
 } from './interactions';
-import { registerSessionPrayer } from './hold';
-import { assessThreat, attackTarget, autoAttackOf, damageSourceName, npcDead } from './threats';
+import { registerSessionPrayer, unregisterSessionPrayer } from './hold';
+import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, npcDead, protectsActiveThreat } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
 
 // Each input is its own network write, and a server tick can start between two writes: the off and the on of a
@@ -98,6 +98,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     let resume: number[] = [];
     let pendingResend = false;
     let pointsFirst: number | undefined, pointsLast: number | undefined, taken = 0, protectableTaken = 0, lastEvent = -Infinity;
+    const lastProtectedAt = new Map<number, number>();
     // The fight the game started by auto-retaliate, with no attack input from the script: the attack on that NPC and
     // the tick the state last showed the fight. A prayer button clears the fight like each interaction, and the game
     // starts it again only at the NPC's next hit. The guard sends this attack after its prayer inputs.
@@ -256,7 +257,19 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
 
     const client = s.client as { executeBotAction?: (action: unknown) => unknown } | undefined;
     const original = client?.executeBotAction;
-    const observer = typeof original === 'function' ? function (this: unknown, action: unknown) { note(action); return original.call(this, action); } : undefined;
+    const observer = typeof original === 'function' ? function (this: unknown, action: unknown) {
+        note(action);
+        const noted = pending;
+        const result = original.call(this, action);
+        if (result && typeof result === 'object' && 'success' in result && (result as { success?: unknown }).success === false) {
+            if (pending === noted) pending = { kind: 'none' };
+        } else if (result && typeof (result as Promise<unknown>).then === 'function') {
+            void (result as Promise<{ success?: unknown } | undefined>).then(r => {
+                if (r && r.success === false && pending === noted) pending = { kind: 'none' };
+            }, () => {});
+        }
+        return result;
+    } : undefined;
     if (client && observer) client.executeBotAction = observer;
 
     const off = s.onTick(() => {
@@ -287,13 +300,17 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             const drop = pointsLast - prayers.prayerPoints;
             const spiderCut = spiderDrainTick === now || spiderDrainTick === now - 1 ? Math.min(drop, Math.floor(pointsLast / 2)) : 0;
             if (spiderCut > 0) spiderDrainTick = -Infinity;
-            stats.spent += drop - spiderCut;
+            // Koschei's 4th form (viking_enemy4 = 1293) drains all prayer to 0 on spawn (viking_thorvald.rs2:298).
+            const koscheiForm4 = prayers.prayerPoints === 0 && (st.nearbyNpcs ?? []).some((n: any) => n.id === 1293);
+            if (!koscheiForm4) stats.spent += drop - spiderCut;
         }
         pointsFirst ??= prayers.prayerPoints; pointsLast = prayers.prayerPoints;
         traceTick(st, p, now, pending, lastEvent);
 
         // A hit on the player has the player as its target: a hit of another player on an NPC is `damage_taken` too.
         const selfSlot = (s.client as any)?.selfSlot;
+        const wornNow = activeProtectionIndex(prayers.activePrayers as boolean[]);
+        const protectsNow = protectsActiveThreat(st, selfSlot, wornNow, o);
         let newest = lastEvent, hit = false;
         for (const e of st.combatEvents ?? []) {
             if (e.type === 'damage_taken' && e.targetType === 'player') {
@@ -301,15 +318,18 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 if (e.tick > lastEvent) {
                     taken += e.damage;
                     if (e.damage > 0) {
-                        const worn = activeProtectionIndex(prayers.activePrayers as boolean[]);
-                        const by = Number.isSafeInteger(selfSlot)
-                            ? (st.nearbyNpcs ?? []).find((n: any) => n.targetIndex === 32768 + (selfSlot as number))
-                            : undefined;
+                        const worn = wornNow;
+                        const believed = activeProtectionIndex(believedPrayers(st, intents, now).reduce<boolean[]>((arr, idx) => { arr[idx] = true; return arr; }, []));
+                        const by = findDamageSourceNpc(st, selfSlot);
                         const key = `${damageSourceName(st, p, selfSlot)}/${worn < 0 ? 'none' : worn}`;
                         stats.takenFrom[key] = (stats.takenFrom[key] ?? 0) + e.damage;
-                        const needed = by && o.protect ? o.protect(by, st) : 14;
+                        const forced = forcedProtects.length ? forcedProtects[forcedProtects.length - 1] : undefined;
+                        const needed = forced ?? (by && o.protect ? o.protect(by, st) : 14);
                         const reqLevel = needed === 12 ? 37 : needed === 13 ? 40 : 43;
-                        if (!stunned && (prayers.prayerLevel ?? 1) >= reqLevel && !/^elvarg\/14$/i.test(key) && !/^unknown\//i.test(key)) {
+                        const dagMotherSwitch = by !== undefined && by.id >= 1348 && by.id <= 1356 && (worn === 13 || worn === 14) && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 2;
+                        const inFlightFromProtected = (needed !== 14 && worn >= 12 && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 4) || dagMotherSwitch;
+                        const koscheiForm4Zero = by?.id === 1293 && prayers.prayerPoints === 0;
+                        if (!stunned && !koscheiForm4Zero && (prayers.prayerLevel ?? 1) >= reqLevel && worn !== needed && believed !== needed && !protectsNow && !inFlightFromProtected && !/^elvarg\/14$/i.test(key) && !/^unknown\//i.test(key)) {
                             protectableTaken += e.damage;
                         }
                     }
@@ -320,6 +340,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             if (e.type === 'damage_dealt' && e.sourceType === 'player' && e.tick > swingAt) { swingBefore = swingAt; swingAt = e.tick; }
             newest = Math.max(newest, e.tick);
         }
+        if (protectsNow && wornNow >= 12) lastProtectedAt.set(wornNow, now);
         lastEvent = newest;
         const active = believedPrayers(st, intents, now);
         const caught = fish.observeTick(st, now, fishing(st));
@@ -406,7 +427,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const windows = windowOpen(st, dialogOpenedAt, client);
         const forcedMissing = forcedProtects.length > 0 && !forcedProtects.every(i => active.includes(i));
         const protectMissing = wanted.some(i => i >= 12 && !active.includes(i));
-        if (!windows && (forcedMissing || ((p.animId ?? -1) === -1 && protectMissing)) && pending.kind === 'other' && pending.type !== 'pickupItem') pending = { kind: 'none' };
+        if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && (forcedMissing || (((p.animId ?? -1) === -1 || pending.type === 'useInventoryItem') && protectMissing))) pending = { kind: 'none' };
         const safe = !windows && pending.kind !== 'other';
 
         // The second tick of a flick of three or four prayers.
@@ -441,7 +462,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             const kept = expect.filter(i => !missing.includes(i) && shown[i]);
             if (missing.length && !safe && now - expectAt < 10) return;
             expect = null;
-            if (missing.length && safe) {
+            if (missing.length && safe && missing.every(i => wanted.includes(i))) {
                 why = 'repair';
                 const usedRepair = (inputTick === now ? inputs : 0) + (sentAt === now ? sent : 0);
                 const rCostRepair = fights(now) ? (gameFight(now) && retaliate ? actionInputCost(retaliate.action, st) : pending.kind === 'attack' ? actionInputCost(pending.action, st) : 1) : 0;
@@ -455,6 +476,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                     for (const i of missing) { toggle(i); intents.set(i, { on: true, at: now }); }
                     stats.repairs++;
                     if (kept.length === 0) flickAt = now;
+                    expect = [...missing]; expectAt = now;
                 }
                 resend(st);
                 return;
@@ -518,6 +540,15 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         }
 
         if (!active.length) return;
+        const dropped = active.filter(i => !prayers.activePrayers[i] && now - (intents.get(i)?.at ?? -Infinity) >= STATE_LAG);
+        if (dropped.length) {
+            for (const i of dropped) { toggle(i); intents.set(i, { on: true, at: now }); }
+            stats.repairs++;
+            flickAt = now;
+            if ((sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0) + resendSlots <= TICK_INPUTS) resend(st);
+            else if (fights(now)) pendingResend = true;
+            return;
+        }
         if (regenOn(active)) { hold('regen'); return; }
         if (active.length > MAX_FLICKED) { hold('five'); return; }
         const attack = fights(now) ? 1 : 0;
@@ -559,6 +590,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (stopped) return;
         stopped = true;
         off();
+        unregisterSessionPrayer(s.sdk);
         o.log?.(`PRAYER_GUARD ${JSON.stringify({ ...stats, points: [pointsFirst, pointsLast], taken, protectableTaken })}`);
         if (client && observer && client.executeBotAction === observer) client.executeBotAction = original;
     };

@@ -70,13 +70,14 @@ async function travelNpcButtonLeg(
     const { componentId } = await import('../logout');
     try { main = componentId(namespace); component = componentId(button); } catch { return fail('precondition', 'unknown native travel interface/button'); }
     const mapOpen = () => st()?.modalInterface === main || st()?.interface?.isOpen === true && st()?.interface?.interfaceId === main;
+    const otherModalOpen = () => !mapOpen() && ((st()?.modalInterface ?? -1) >= 0 || st()?.interface?.isOpen === true);
     const landed = () => { const p = here(); return !!p && p.level === t.to.level && Math.max(Math.abs(p.x - t.to.x), Math.abs(p.z - t.to.z)) <= 1; };
     if (unsafe()) return fail('aborted', 'original travel input owner/life unavailable');
     try {
-        await b.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex: run.op, reason: 'SDK' });
-        const answered = new Set<string>();
+        let answered = new Set<string>();
+        let npcClicks = 0, lastInteract = -10;
         const norm = (v: string) => v.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
-        for (let i = 0; i < 60 && !mapOpen() && !unsafe(); i++) {
+        for (let i = 0; i < 60 && !mapOpen() && !otherModalOpen() && !unsafe(); i++) {
             const d = b.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) {
                 const key = 'pageId' in d && typeof d.pageId === 'string' ? d.pageId : JSON.stringify(d);
@@ -87,6 +88,11 @@ async function travelNpcButtonLeg(
                     answered.add(key);
                     await b.direct({ type: 'clickDialogOption', optionIndex: option?.index ?? d.options[0]?.index ?? 0, reason: 'SDK' });
                 }
+            } else if (!d?.isOpen && npcClicks < 6 && i - lastInteract >= 7) {
+                lastInteract = i;
+                npcClicks++;
+                answered = new Set<string>();
+                await b.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex: run.op, reason: 'SDK' });
             }
             if (unsafe()) return fail('aborted', 'travel owner changed after dialogue');
             await waitTicks(s, 1);
@@ -188,6 +194,33 @@ async function travelLocLeg(
         if (typeof hp !== 'number') return fail('precondition', `hitpoints not observed before ${run.loc}`);
         const damage = Math.floor(hp * t.slipDamage.percent / 100) + t.slipDamage.plus;
         if (hp <= damage) return fail('precondition', `a slip on ${run.loc} deals ${damage} at ${hp} hitpoints`);
+    }
+    if (run.loc === 'zqrockjump') {
+        const north = t.to.z > (t.from?.z ?? 2949);
+        const across = () => {
+            const p = here();
+            return (!!p && p.level === 0 && p.x === 2925 && (north ? p.z >= 2951 : p.z <= 2947)) || slipped();
+        };
+        for (let i = 0; i < 16 && !across() && !stop(); i++) {
+            const p = here();
+            if (!p) break;
+            if (p.x !== 2925 || (north ? p.z < 2947 : p.z > 2951)) {
+                await waitUntil(s, () => slipped() || stop(), { timeoutTicks: 10 });
+                if (across() || stop()) break;
+                const bankZ = north ? 2947 : 2951;
+                await b.direct({ type: 'walkTo', x: 2925, z: bankZ, running: true, reason: 'SDK' });
+                await waitUntil(s, () => { const q = here(); return (!!q && q.x === 2925 && q.z === bankZ) || stop(); }, { timeoutTicks: 15 });
+                continue;
+            }
+            const nz = p.z + (north ? 1 : -1);
+            const stLoc = (st()?.nearbyLocs ?? []).find((l: any) => l.id >= 2333 && l.id <= 2335 && l.x === 2925 && l.z === nz);
+            const z0 = p.z;
+            if (stLoc) await b.direct({ type: 'interactLoc', x: stLoc.x, z: stLoc.z, locId: stLoc.id, optionIndex: 1, reason: 'SDK' });
+            else await b.direct({ type: 'walkTo', x: 2925, z: nz, running: false, reason: 'SDK' });
+            await waitUntil(s, () => { const q = here(); return (!!q && q.z !== z0) || stop(); }, { timeoutTicks: 8 });
+            await waitTicks(s, 1);
+        }
+        return across() ? { ok: true, ticks: s.tick() - start } : fail('timeout', `not through ${run.loc} to ${t.to.x},${t.to.z} (at ${JSON.stringify(here())})`);
     }
     await b.direct({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: run.op, reason: 'SDK' });
     // The river log's slip takes about 12 ticks from the click (shortcuts.rs2:65-89).

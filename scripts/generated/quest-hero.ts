@@ -18,6 +18,7 @@
 //  - Quest doors teleport (doors/scripts/open_and_close_doors.rs2:9-38): on the door tile you go to the far side, from
 //    anywhere else you land on the door tile. So every quest door is used from an exact tile, and blocked for the planner.
 import { openQuest } from './quest-lib';
+import { castable } from '../teleport-runes';
 import { componentId } from '../../packages/core/src/logout';
 
 const MAIN = process.argv[2]!;
@@ -121,15 +122,25 @@ const TELE_LANDING: Readonly<Record<string, Tile>> = {
 const tele = async (q: Q, label: string, comp: string) => {
     if (q.dialogOpen()) await shut(q);
     const land = TELE_LANDING[comp];
-    if (land && q.cnt(563) === 0) {
-        console.log(`NOTE ${label}: no law rune, walk to ${land.x},${land.z}`);
+    const walkToLand = async (why: string) => {
+        if (!land) await q.fail(`${label}: ${why}`);
+        console.log(`NOTE ${label}: ${why}, walk to ${land!.x},${land!.z}`);
         if (under(q)) await leaveTaverley(q, label);
         if (onKaramja(q)) await leaveKaramja(q, label);
-        await q.walk(`${label} (walk)`, [{ ...land, tol: 4 }]);
+        await q.walk(`${label} (walk)`, [{ ...land!, tol: 4 }]);
+    };
+    const wornIds = (q.st()?.equipment ?? []).map((i: any) => i.id);
+    const magic = q.s.sdk.getSkill('Magic')?.level ?? 1;
+    if (land && !castable(comp, q.cnt, wornIds, magic)) {
+        await walkToLand(`cannot cast ${comp}`);
         return;
     }
-    const x0 = x(q), z0 = z(q);
-    await q.step(label, () => q.s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }), () => Math.max(Math.abs(x(q) - x0), Math.abs(z(q) - z0)) > 20, 8, 4);
+    const x0 = x(q), z0 = z(q), unlearnt0 = q.msgCount(/haven't learnt how to cast/i);
+    await q.step(label, () => q.s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }),
+        () => Math.max(Math.abs(x(q) - x0), Math.abs(z(q) - z0)) > 20 || (!!land && q.msgCount(/haven't learnt how to cast/i) > unlearnt0), 8, 4);
+    if (land && Math.max(Math.abs(x(q) - x0), Math.abs(z(q) - z0)) <= 20 && q.msgCount(/haven't learnt how to cast/i) > unlearnt0) {
+        await walkToLand('teleport unlearnt');
+    }
 };
 // Out of Taverley dungeon on foot (a teleport did this before): back through the deep gate with the dusty key when west
 // of it, then the ladder up (ladder_from_cellar 1755 at 2884,9797, quest-druid.ts). The walker cannot climb out itself:
@@ -201,7 +212,7 @@ const doorFrom = async (q: Q, door: Door, stand: Tile, through: () => boolean, l
 const COMBAT_SKILLS = ['Magic', 'Attack', 'Strength', 'Defence', 'Hitpoints'] as const;
 const combatXp = (q: Q) => COMBAT_SKILLS.reduce((n, k) => n + q.xp(k), 0);
 const blastRunes = (q: Q) => q.cnt(554) >= 5 && q.cnt(556) >= 4 && q.cnt(560) >= 1;
-async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: { ticks: number; anchor?: Tile; adds?: number[]; every?: number; away?: Tile }): Promise<void> {
+async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: { ticks: number; anchor?: Tile; adds?: number[]; every?: number; away?: Tile; pick?: (n: any) => boolean }): Promise<void> {
     const every = o.every ?? 5;
     const melee = !blastRunes(q);
     if (melee) console.log(`NOTE ${label}: no Fire Blast runes, melee`);
@@ -214,7 +225,7 @@ async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: 
         const c = q.msgCount(/already under attack/i);
         if (o.adds && c !== busy) { busy = c; add = npcsOf(q, o.adds).filter(n => n.distance <= 8)[0]?.index ?? -1; }
         let n = add >= 0 ? npcsOf(q, o.adds ?? []).find(k => k.index === add) : undefined;
-        if (!n) { add = -1; n = npcsOf(q, ids)[0]; }
+        if (!n) { add = -1; n = npcsOf(q, ids).find(k => !o.pick || o.pick(k)); }
         if (combatXp(q) !== xp0) { xp0 = combatXp(q); xpAt = q.T(); }
         if (!n) {
             if (o.anchor && !q.near(o.anchor.x, o.anchor.z, 5) && t % 10 === 0) await q.walk(`${label} anchor`, [{ ...o.anchor, tol: 3 }]);
@@ -342,10 +353,12 @@ async function eel(q: Q): Promise<void> {
     while (!q.has(ITEM.rawEel)) {
         await q.guard('eel');
         await keepPrayer(q);
-        if (q.T() - t0 > 1200) await q.fail('no eel');
-        const near = () => npcsOf(q, [NPC.baby]).filter(n => n.distance <= 3);
-        if (near().length) {
-            await cast(q, 'baby blue dragon', [NPC.baby], () => !near().length, { ticks: 120 });
+        if (q.T() - t0 > 1800) await q.fail('no eel');
+        const nearLava = (n: any) => Math.max(Math.abs(n.x - AT.lava.x), Math.abs(n.z - AT.lava.z)) <= 3 && n.reachable !== false && (n.hp === undefined || n.hp > 0);
+        const blocker = npcsOf(q, [NPC.baby]).find(n => nearLava(n) && n.distance <= 3);
+        if (blocker) {
+            const targetIdx = blocker.index;
+            await cast(q, 'baby blue dragon', [NPC.baby], () => !npcsOf(q, [NPC.baby]).some(n => n.index === targetIdx && nearLava(n)), { ticks: 120, anchor: AT.lava, pick: n => n.index === targetIdx || nearLava(n) });
             await q.walk('lava back', [{ ...AT.lava, tol: 1 }]);
             last = -100;
             continue;

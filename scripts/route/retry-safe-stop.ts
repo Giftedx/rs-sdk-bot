@@ -22,6 +22,29 @@ if (import.meta.main) {
         if (!safeStop(result)) break;
     }
     const ok = /^RESULT ok(?: |$)/.test(result);
+    if (ok && text.includes('TARGET_COINS=35000')) {
+        const [{ ensureBankOpen }, { accountOf, getWorld, openBot, settle }, { depositPack }, { goTo }] = await Promise.all([
+            import('../../packages/core/src/bank-trip'),
+            import('../../packages/core/src/bot'),
+            import('../../packages/core/src/deposit'),
+            import('../../packages/core/src/walk'),
+        ]);
+        const s = await openBot(account);
+        try {
+            const bank = { x: 2655, z: 3283, level: 0 };
+            const walked = await goTo(s, await getWorld(), bank, accountOf(s), { legTimeoutTicks: 120 });
+            if (!walked.ok) throw Error(`clear-pack walk: ${walked.detail ?? walked.reason}`);
+            const opened = await ensureBankOpen(s as any, { targetBank: bank, boundsRadius: 4 });
+            if (!opened.ok) throw Error(`clear-pack bank: ${opened.message ?? 'did not open'}`);
+            await depositPack(s, i => i.id === 995);
+            await s.bot.closeBank();
+            await settle([s], true, 'clear-pack-after-knights');
+        } catch (err) {
+            await settle([s], false, String(err));
+            console.log(`RESULT fail retry-safe-stop ${String(err)}`);
+            process.exit(1);
+        }
+    }
     console.log(ok ? `RESULT ok retry-safe-stop ${result.slice('RESULT ok'.length).trim()}` : result);
     process.exit(ok ? 0 : 1);
 }

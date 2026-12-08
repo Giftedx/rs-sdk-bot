@@ -330,7 +330,14 @@ export async function campBlueDragonKills(
     const startXp = s.sdk.getSkillXp('Ranged') ?? 0;
     const quiver0 = () => s.sdk.getEquipment().find(e => e.slot === 13);
     const arrowId = quiver0()?.id ?? 884;
-    const ammo0 = quiver0()?.count ?? 0;
+    const ammo0 = (quiver0()?.count ?? 0) + heldCount(s, arrowId);
+    const reequipArrows = async () => {
+        const invArrows = s.sdk.getInventory().find(i => i.id === arrowId);
+        if (invArrows) {
+            await s.bot.equipItem(invArrows).catch(() => undefined);
+            await waitUntil(s, () => heldCount(s, arrowId) === 0 || o.stop(), { timeoutTicks: 6 });
+        }
+    };
     let foods = await eatSharkIfLow(s, 45);
     await equipItemFromPack(s, MAGIC_SHORTBOW_ID, 3);
     const shootable = campShootable(BLUE_DRAGON, s.sdk.getEquipment().find(i => i.slot === 3)?.id);
@@ -344,6 +351,7 @@ export async function campBlueDragonKills(
         while (kills < o.kills && !o.stop()) {
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 35) foods += await eatSharkIfLow(s, 45);
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 30) break;
+            await reequipArrows();
             if ((quiver0()?.count ?? 0) < 100) break;
             if (s.sdk.getInventory().length > 25) break;
 
@@ -354,7 +362,7 @@ export async function campBlueDragonKills(
             }
 
             const before = snapshotCarried(s);
-            const res = await runRangedCamp(s, BLUE_DRAGON, { cap: o.perKillCap, stop: o.stop });
+            const res = await runRangedCamp(s, BLUE_DRAGON, { cap: o.perKillCap, stop: o.stop, lootOnly: true, recoverAmmo: true });
             const after = snapshotCarried(s);
             for (const [id, n] of after) {
                 if (id === arrowId || id === SHARK_ID || id === MAGIC_SHORTBOW_ID || id === ANTIDRAGON_SHIELD_ID || id === DUSTY_KEY_ID) continue;
@@ -376,13 +384,14 @@ export async function campBlueDragonKills(
             kills += 1;
         }
     } finally {
+        await reequipArrows();
         // Re-equip the Anti-dragon shield before walking past the dragons on dungeon exit.
         if (heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
             await equipItemFromPack(s, ANTIDRAGON_SHIELD_ID, 5).catch(() => undefined);
         }
     }
 
-    const ammoAfter = s.sdk.getEquipment().find(e => e.slot === 13 && e.id === arrowId)?.count ?? 0;
+    const ammoAfter = (s.sdk.getEquipment().find(e => e.slot === 13 && e.id === arrowId)?.count ?? 0) + heldCount(s, arrowId);
     return {
         ok: !failure,
         failure,

@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/danger';
-import { ARROWS, BOWS, BUCKET, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, type Gather } from '../../../core/src/gather';
+import { ARROWS, BOWS, BUCKET, COMBINE_SOURCES, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, type Gather } from '../../../core/src/gather';
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
 import { readShopSeenFor, SHOP_SEEN_MIN_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, stockChance } from '../../../core/src/shop-seen';
@@ -52,6 +52,16 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         // Fight Arena spends coins only on the Khali brew, 5 coins (khazard_barman.rs2:31-36); the preset's 20 left a
         // strict account with 10 coins sent to a coin spawn (hosted run 47478349800).
         ...(quest === 'arena' ? { coins: 5 } : {}),
+        // Shades of Mort'ton buys ~8 temple sets (~200 gp each) and olive oil (~20 gp); the preset's 30,000 coins
+        // exhausts a strict account's bank before adding shop buy coins for vials/tinderbox.
+        ...(quest === 'mortton' ? { coins: 4000 } : {}),
+        ...(quest === 'chompybird'
+            ? { inventory: [...(p.inventory ?? []).map((i) => (i.id === 314 ? { id: 314, count: 68 } : i)), { id: 1351, count: 1 }] }
+            : {}),
+        // Death Plateau accepts both homemade (2064, unsold) and premade Blurberry Special (2028, Blurberry Bar).
+        ...(quest === 'death'
+            ? { inventory: (p.inventory ?? []).map((i) => (i.id === 2064 ? { ...i, id: 2028 } : i)) }
+            : {}),
     };
 }
 
@@ -104,6 +114,7 @@ export const WORN_KIT: Record<string, readonly { id: number; required: boolean }
     hauntedmine: [{ id: 1387, required: true }],
     arena: [{ id: 1387, required: false }],
     chompybird: [{ id: 2866, required: false }],
+    misc: [{ id: 3899, required: true }],
 };
 
 export type WornKit = readonly { id: number; required: boolean }[];
@@ -114,7 +125,7 @@ export type WornKit = readonly { id: number; required: boolean }[];
 // (strength bonus + 64) x (best melee attack bonus + 64) per attack tick (the max hit and the hit chance grow with
 // each, knowledge/gear.json). Undefined when it owns none.
 let gearById: Map<number, Gear> | undefined;
-const MELEE_SKIP = /bow|dart|knife|javelin|thrown|\b(?:staff|battlestaff)\b/i;
+const MELEE_SKIP = /bow|dart|knife|javelin|thrown|\b(?:staff|battlestaff|flowers)\b/i;
 export function fireMeleeWeapon(owned: readonly Item[], level: (skill: string) => number): number | undefined {
     gearById ??= new Map(loadGear().map((g) => [g.id, g]));
     const levels = { attack: level('Attack'), strength: level('Strength'), defence: level('Defence'), ranged: level('Ranged'), magic: level('Magic') };
@@ -129,6 +140,24 @@ export function fireMeleeWeapon(owned: readonly Item[], level: (skill: string) =
     }
     return best?.id;
 }
+
+export const IKOV_BOWS = [861, 859, 857, 855] as const;
+const IKOV_BOW_LEVEL: Record<number, number> = { 861: 50, 859: 50, 857: 40, 855: 40 };
+export function ikovBowFor(owned: readonly Item[], ranged: number): number | undefined {
+    return IKOV_BOWS.find((id) => ranged >= (IKOV_BOW_LEVEL[id] ?? 40) && countItems(owned, id) > 0);
+}
+export function withOwnedIkovBow(base: ReadonlyMap<number, number>, owned: readonly Item[], ranged: number): Map<number, number> {
+    const out = new Map(base);
+    if (!out.has(861) || countItems(owned, 861) > 0) return out;
+    const bow = ikovBowFor(owned, ranged);
+    if (bow === undefined) return out;
+    out.delete(861);
+    out.set(bow, 1);
+    return out;
+}
+
+export const ikovWornKit = (owned: readonly Item[], ranged: number): WornKit =>
+    [{ id: ikovBowFor(owned, ranged) ?? 861, required: true }];
 
 export function questWornKit(quest: string, melee: boolean, weapon?: number): WornKit {
     if (!melee || !FIRE_QUESTS.has(quest)) return WORN_KIT[quest] ?? [];
@@ -165,7 +194,7 @@ export function plan(need: ReadonlyMap<number, number>, pack: readonly Item[], b
     return { withdraw, missing };
 }
 
-export const MEALS = [385, 373, 379, 365, 361, 333, 329, 1891, 1893, 1895, 2309];
+export const MEALS = [385, 373, 379, 365, 361, 329, 333, 1891, 1893, 1895, 2309];
 const MEAL_SET = new Set(MEALS);
 
 export function mealPlan(
@@ -283,6 +312,7 @@ export const QUEST_KEEP: Record<string, number[]> = {
     sheepherder: [278, 279, 284, 285, 280, 281, 282, 283],
     hunt: [431, 432, 433],
     druidspirit: [2952],
+    routequest: [2957, 2958],
     zanaris: [771, 772],
 };
 
@@ -293,6 +323,7 @@ export const PRAYER_USED: Record<string, number> = { tree: 64, grandtree: 47, ar
 export const PRAYER_MARGIN = 15;
 export const PRAYER_POTIONS = [2434, 139, 141, 143];
 export const ANTIPOISONS = [2448, 181, 183, 185, 175, 177, 179];
+export const CREST_ANTIPOISONS = [2446, 175, 177, 179] as const;
 
 export function scorpionAntipoisonNeeds(
     base: ReadonlyMap<number, number>,
@@ -307,14 +338,37 @@ export function scorpionAntipoisonNeeds(
     return need;
 }
 
-export const QUEST_FINDS: Record<string, readonly number[]> = { mm: [3183], druidspirit: [2952] };
+// Family Crest needs 2 regular antipoisons (one given to Johnathon, one drunk at Chronozon); superantipoison is refused.
+export function crestAntipoisonNeeds(
+    base: ReadonlyMap<number, number>,
+    pack: readonly Item[],
+    bank: readonly Item[],
+): Map<number, number> {
+    const need = new Map(base);
+    for (const id of CREST_ANTIPOISONS) need.delete(id);
+    let left = 2;
+    for (const id of CREST_ANTIPOISONS) {
+        if (left <= 0) break;
+        const owned = countItems(pack, id) + countItems(bank, id);
+        const take = Math.min(left, owned);
+        if (take > 0) {
+            need.set(id, (need.get(id) ?? 0) + take);
+            left -= take;
+        }
+    }
+    if (left > 0) need.set(175, (need.get(175) ?? 0) + left);
+    return need;
+}
+
+export const QUEST_FINDS: Record<string, readonly number[]> = { dig: [1609, 973], mm: [3183], druidspirit: [2952], mortton: [3410], routequest: [2958], seaslug: [596], elemental: [1733, 1741], chompybird: [2862, 2859, 2866], tbwt: [3142, 3125, 3162, 3159, 1712, 561, 1239] };
 // The prayer points that the fire quests' fights use in melee (fireMelee) under Protect from Melee, the most of seeds
 // 7, 8, 9 at Prayer 47 (hosted runs 47445321395 and 47445870270, extra:ironman-*-melee): Tree Gnome Village 47 to 42,
 // Fight Arena 47 to 35, The Grand Tree 47 to 42. No run drank a prayer potion.
 // Monkey Madness: the most used between the gorilla statue stops (start to the second jail, quest-mm.ts prayAtStatue),
 // with the atoll's protect prayers flicked: 47 to 21 (practice seed 7).
 export const PRAYER_USED_MELEE: Record<string, number> = { tree: 5, grandtree: 5, arena: 12, mm: 26 };
-export const prayerCovers = (quest: string, prayer: number, melee = false) => {
+export const prayerCovers = (quest: string, prayer: number, melee = false, guard = false) => {
+    if (guard && (quest === 'zanaris' || quest === 'tbwt')) return prayer >= 43;
     const used = (melee ? PRAYER_USED_MELEE[quest] : undefined) ?? PRAYER_USED[quest];
     return used !== undefined && prayer >= used + PRAYER_MARGIN;
 };
@@ -350,6 +404,7 @@ export const fightMeals = (quest: string, maxHp: number): number => {
 export const QUEST_EXIT_RUNES: Record<string, { magic: number; items: readonly Item[] }> = {
     biohazard: { magic: 51, items: [{ id: 563, count: 2 }, { id: 555, count: 2 }] },
     zanaris: { magic: 31, items: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 557, count: 1 }] },
+    regicide: { magic: 51, items: [{ id: 563, count: 5 }, { id: 556, count: 3 }, { id: 555, count: 5 }] },
 };
 // Moves the exit runes from the optional food plan to the required base plan when the Magic level casts the exit. A rune
 // in neither plan (a resume past the exit spent it) stays out.
@@ -404,6 +459,7 @@ export const FIRE_MELEE_COINS: Readonly<Record<string, number>> = { mm: 2000 };
 // A fire quest's pack: no cast runes (and FIRE_MELEE_COINS) for a melee fight, else the cast runes moved to the strongest
 // spell the Magic level casts (fireRunesFor). Other quests' packs are unchanged.
 export function fireQuestPack(quest: string, base: ReadonlyMap<number, number>, level: (skill: string) => number): Map<number, number> {
+    if (quest === 'horror') return fireRunesFor(base, level('Magic'));
     if (!FIRE_QUESTS.has(quest)) return new Map(base);
     if (!fireQuestMelee(quest, level)) return fireRunesFor(base, level('Magic'));
     const out = withoutFireRunes(base);
@@ -435,13 +491,17 @@ export function rollQuestPack(quest: string, base: ReadonlyMap<number, number>, 
     }
     return out;
 }
-// The gather rows that take pack slots. Milk goes into a carried bucket. A use row turns its ingredient into the
-// product in the same slot (a bucket filled at a sink, a pie baked on a range): when the ingredient is a planned gather
-// or buy, its row holds the slot and the product adds none (hosted run 47502486730: Prince Ali Rescue's two buckets of
-// water counted four slots with their buckets, and the sweep stopped "input capacity short: free 24, required 25").
-export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[]): Gather[] {
-    const planned = new Set([...gathers, ...buys].map((g) => g.id));
-    return gathers.filter((g) => g.how !== 'milk' && !(g.how === 'use' && (USE_SOURCES[g.id]?.uses ?? []).some((u) => planned.has(u))));
+// The gather rows that take pack slots. Milk goes into a carried bucket. A use or combine row turns an ingredient into the
+// product in the same slot (a bucket filled at a sink, a pie baked on a range, a ranarr vial or pineapple chunks): when an
+// ingredient is a planned gather, buy, or bank withdraw, its row holds the slot and the product adds none.
+export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[], withdraw: readonly Item[] = []): Gather[] {
+    const planned = new Set([...gathers, ...buys, ...withdraw].map((g) => g.id));
+    return gathers.filter(
+        (g) =>
+            g.how !== 'milk' &&
+            !(g.how === 'use' && (USE_SOURCES[g.id]?.uses ?? []).some((u) => planned.has(u))) &&
+            !(g.how === 'combine' && (COMBINE_SOURCES[g.id] ?? []).some((u) => planned.has(u))),
+    );
 }
 // The shop plan visits the first seller of each item no source covers. Such a shop sells its other items with no detour,
 // so they cost nothing to reach. Prince Ali Rescue buys its bronze bar from Shantay, and its two buckets of water come
@@ -451,6 +511,10 @@ export function visitedShopSeller(still: readonly Item[], shops: (id: number) =>
     const visited = new Set(still.map((i) => shops(i.id)[0]).filter((t): t is string => !!t));
     return (id) => (shops(id).some((t) => visited.has(t)) ? 0 : seller(id));
 }
+export const QUEST_ALT_PACK: Readonly<Record<string, readonly Item[]>> = {
+    dig: [{ id: 1755, count: 1 }],
+    mortton: [{ id: 253, count: 2 }, { id: 227, count: 2 }, { id: 592, count: 2 }],
+};
 export const BUILD_PACK: Record<string, Item[]> = {
     upass: [
         { id: 861, count: 1 },
@@ -503,13 +567,15 @@ export function bareDeposits(
     food: ReadonlyMap<number, number>,
     tradeable: (id: number) => boolean | undefined,
 ): number[] {
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const keep = new Set(QUEST_KEEP[quest] ?? []);
     const seen = new Set<number>();
     const out: number[] = [];
     for (let i = 0; i < pack.length; i++) {
         const id = pack[i]!.id;
         if (seen.has(id)) continue;
         seen.add(id);
-        if (id !== COINS && !need.has(id) && !food.has(id) && !MEAL_SET.has(id) && !keepsItem(quest, id, tradeable)) {
+        if (id !== COINS && !need.has(id) && !food.has(id) && !MEAL_SET.has(id) && (!keepsItem(quest, id, tradeable) || (gearById.has(id) && !keep.has(id)))) {
             out.push(id);
         }
     }
@@ -587,6 +653,17 @@ export const QUEST_PICKUPS: Record<string, Item[]> = {
         { id: 790, count: 1 },
         { id: 791, count: 1 },
         { id: 792, count: 1 },
+    ],
+    // Biohazard peak: doctor's gown (430, unequipping worn body), mourner's key (423),
+    // Elena's three vials + plague sample (415..418) and chemist's touch paper (419).
+    biohazard: [
+        { id: 430, count: 1 },
+        { id: 423, count: 1 },
+        { id: 415, count: 1 },
+        { id: 416, count: 1 },
+        { id: 417, count: 1 },
+        { id: 418, count: 1 },
+        { id: 419, count: 1 },
     ],
 };
 export const QUEST_ARROWS: Record<string, number> = { merlin: 40, prince: 30, hazeelcult: 20, scorpion: 40, biohazard: 20 };
@@ -740,6 +817,10 @@ export function sellersByTravel<S extends { tile: Tile }>(
     dest?: Tile,
     acct?: Pick<Account, 'skills'>,
 ): S[] {
+    const magic = acct?.skills?.magic;
+    const reachable = typeof magic === 'number' && magic < MAGIC_GUILD.magic && !inMagicGuild(at)
+        ? sellers.filter((s) => !inMagicGuild(s.tile))
+        : sellers;
     const boats = (a: Tile, b: Tile) => (eastOfArdougne(a, b, acct) ? 1 : 0);
     // A seller across the Shantay Pass costs a pass that the quest start needs.
     const gate = (t: Tile) => (inKharidDesert(t) !== inKharidDesert(at) ? SEA : 0);
@@ -748,7 +829,7 @@ export function sellersByTravel<S extends { tile: Tile }>(
         (dest
             ? detour([at, dest], t) + SEA * Math.max(0, boats(at, t) + boats(t, dest) - boats(at, dest))
             : travelDistance(at, t) + SEA * boats(at, t));
-    return [...sellers].sort((a, b) => cost(a.tile) - cost(b.tile));
+    return [...reachable].sort((a, b) => cost(a.tile) - cost(b.tile));
 }
 
 export function nearestBank(at: Tile): Tile {
@@ -844,9 +925,10 @@ export const prayerShort = (points: number, level: number, wanted: number) => po
 // margin. The sweep then stages no prayer potion, and the brain preflight (packages/workers/src/quest/bank-needs.ts),
 // which sees only the base level, asks for none. A melee fire quest (fireQuestMelee) uses PRAYER_USED_MELEE, the same
 // budget that removed its potions.
-export const prayerWanted = (quest: string, level: number, melee = false): number | undefined => {
+export const prayerWanted = (quest: string, level: number, melee = false, guard = false): number | undefined => {
     if (PRAYER_QUESTS[quest] !== undefined) return PRAYER_QUESTS[quest];
-    if (!prayerCovers(quest, level, melee)) return undefined;
+    if (!prayerCovers(quest, level, melee, guard)) return undefined;
+    if (guard && (quest === 'zanaris' || quest === 'tbwt')) return 43;
     return ((melee ? PRAYER_USED_MELEE[quest] : undefined) ?? PRAYER_USED[quest])! + PRAYER_MARGIN;
 };
 
@@ -921,7 +1003,7 @@ export function scorpionCureJourney(from: Tile, b: Pick<Buy, 'id' | 'count' | 'n
     if (b.id !== 175 || b.count !== 1 || b.npcId !== 560 || b.tile.level !== 0 || b.tile.x !== JIMINUA.x || b.tile.z !== JIMINUA.z || from.level !== 0) {
         return null;
     }
-    if (from.x >= 3150 && from.x <= 3260 && from.z >= 3380 && from.z <= 3500) return 'sarim';
+    if (from.x >= 2950 && from.x <= 3280 && from.z >= 3190 && from.z <= 3500) return 'sarim';
     if (from.x >= 2540 && from.x <= 2630 && from.z >= 3070 && from.z <= 3110) return 'ardougne';
     if (from.x === 2655 && from.z === 3283) return 'ardougne';
     return null;
@@ -1172,21 +1254,26 @@ export const catalogItem = (id: number) => loadItemsById().get(id);
 
 // The Mining level each pickaxe needs (skill_mining configs): bronze, iron, steel, mithril, adamant, rune.
 export const PICKAXE_LEVEL: Record<number, number> = { 1265: 1, 1267: 1, 1269: 6, 1273: 21, 1271: 31, 1275: 41 };
-// A preset pickaxe is only a tool: any pickaxe mines a quest's ore (The Knight's Sword's blurite needs Mining 10, not a
-// rune pickaxe). The account's best owned pickaxe that its Mining level uses takes the preset's place, so the sweep
-// buys no rune pickaxe for 96,000 coins (hosted run 47487572529: "missing 995:96160 to buy 1933,1275" with a bronze
-// pickaxe in the bank). With no usable pickaxe owned, the preset's stays.
-export function withOwnedPickaxe(base: ReadonlyMap<number, number>, owned: readonly Item[], mining: number): Map<number, number> {
+export const AXE_LEVEL: Record<number, number> = { 1351: 1, 1349: 1, 1353: 6, 1361: 11, 1355: 21, 1357: 31, 1359: 41 };
+function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[], skillLevel: number, levels: Record<number, number>): Map<number, number> {
     const out = new Map(base);
-    const wanted = [...out.keys()].find((id) => PICKAXE_LEVEL[id] !== undefined);
+    const wanted = [...out.keys()].find((id) => levels[id] !== undefined);
     if (wanted === undefined || countItems(owned, wanted) > 0) return out;
-    const usable = owned.map((i) => i.id).filter((id) => (PICKAXE_LEVEL[id] ?? Infinity) <= mining);
-    const best = usable.sort((a, b) => PICKAXE_LEVEL[b]! - PICKAXE_LEVEL[a]!)[0];
+    const usable = owned.map((i) => i.id).filter((id) => (levels[id] ?? Infinity) <= skillLevel);
+    const best = usable.sort((a, b) => levels[b]! - levels[a]!)[0];
     if (best === undefined) return out;
     out.delete(wanted);
     out.set(best, 1);
     return out;
 }
+// A preset pickaxe is only a tool: any pickaxe mines a quest's ore (The Knight's Sword's blurite needs Mining 10, not a
+// rune pickaxe). The account's best owned pickaxe that its Mining level uses takes the preset's place, so the sweep
+// buys no rune pickaxe for 96,000 coins (hosted run 47487572529: "missing 995:96160 to buy 1933,1275" with a bronze
+// pickaxe in the bank). With no usable pickaxe owned, the preset's stays.
+export const withOwnedPickaxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], mining: number): Map<number, number> =>
+    withOwnedTool(base, owned, mining, PICKAXE_LEVEL);
+export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], woodcutting: number): Map<number, number> =>
+    withOwnedTool(base, owned, woodcutting, AXE_LEVEL);
 
 // The quest preset's tradeable melee weapon, when the account does not own it, gives way to the best melee weapon that
 // the account owns and can wield (fireMeleeWeapon). A strict account buys no rune scimitar for Holy Grail: hosted run
@@ -1195,8 +1282,8 @@ export function withOwnedPickaxe(base: ReadonlyMap<number, number>, owned: reado
 // bronze axe chops Shamus's tree (quest-zanaris.ts). A quest in QUEST_WEAPON_CHOICES takes only a listed weapon: Holy
 // Grail's Entrana step drops and picks up Excalibur and the rune scimitar only (quest-grail.ts), and the monk refuses
 // passage to an account that carries a weapon.
-const WEAPON_TOOL = /\b(?:axe|pickaxe|harpoon)\b/i;
-export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [35] };
+const WEAPON_TOOL = /\b(?:axe|pickaxe|harpoon|sickle)\b/i;
+export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [35], routequest: [] };
 export function withOwnedWeapon(
     base: ReadonlyMap<number, number>,
     owned: readonly Item[],

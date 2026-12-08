@@ -40,14 +40,44 @@ const WALL_OPEN = { id: 4545, x: 2516, z: 4627 };
 const LADDER2 = { id: 4485, x: 2515, z: 4630 };
 const JOSSIK = { x: 2518, z: 4633 };
 const NPC = { junior: 1347, air: 1351, water: 1352, fire: 1353, earth: 1354, ranged: 1355, melee: 1356 };
-const WAVE: Record<number, string> = { [NPC.air]: 'magic:wind_wave', [NPC.water]: 'magic:water_wave', [NPC.earth]: 'magic:earth_wave', [NPC.fire]: 'magic:fire_wave' };
+const MOTHER_SPELLS: Record<number, readonly { comp: string; level: number; runes: readonly [number, number][] }[]> = {
+    [NPC.air]: [
+        { comp: 'magic:wind_wave', level: 62, runes: [[565, 1], [556, 5]] },
+        { comp: 'magic:wind_blast', level: 41, runes: [[560, 1], [556, 3]] },
+        { comp: 'magic:wind_bolt', level: 17, runes: [[562, 1], [556, 2]] },
+        { comp: 'magic:wind_strike', level: 1, runes: [[558, 1], [556, 1]] },
+    ],
+    [NPC.water]: [
+        { comp: 'magic:water_wave', level: 65, runes: [[565, 1], [555, 7], [556, 5]] },
+        { comp: 'magic:water_blast', level: 47, runes: [[560, 1], [555, 3], [556, 3]] },
+        { comp: 'magic:water_bolt', level: 23, runes: [[562, 1], [555, 2], [556, 2]] },
+        { comp: 'magic:water_strike', level: 5, runes: [[558, 1], [555, 1], [556, 1]] },
+    ],
+    [NPC.earth]: [
+        { comp: 'magic:earth_wave', level: 70, runes: [[565, 1], [557, 7], [556, 5]] },
+        { comp: 'magic:earth_blast', level: 53, runes: [[560, 1], [557, 4], [556, 3]] },
+        { comp: 'magic:earth_bolt', level: 29, runes: [[562, 1], [557, 3], [556, 2]] },
+        { comp: 'magic:earth_strike', level: 9, runes: [[558, 1], [557, 2], [556, 1]] },
+    ],
+    [NPC.fire]: [
+        { comp: 'magic:fire_wave', level: 75, runes: [[565, 1], [554, 7], [556, 5]] },
+        { comp: 'magic:fire_blast', level: 59, runes: [[560, 1], [554, 5], [556, 4]] },
+        { comp: 'magic:fire_bolt', level: 35, runes: [[562, 1], [554, 4], [556, 3]] },
+        { comp: 'magic:fire_strike', level: 13, runes: [[558, 1], [554, 3], [556, 2]] },
+    ],
+};
+const STAFF_RUNES: Record<number, number> = {
+    1381: 556, 1383: 555, 1385: 557, 1387: 554,
+    1393: 554, 1395: 555, 1397: 556, 1399: 557,
+    1401: 554, 1403: 555, 1405: 556, 1407: 557,
+};
 const PROTECT_MISSILES = 13;
 
 const FROM = process.env.HD_FROM ?? 'start';
 const STAGES = ['start', 'in', 'cave', 'fight'];
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 
-const q = await openQuest({ cap: 6000, eatAt: 50, food: [385], burst: true });
+const q = await openQuest({ cap: 6000, eatAt: 50, food: [385, 373, 379, 365, 361, 329, 333], burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -61,8 +91,26 @@ try {
     // A click sent while the last jump's forcemove still runs is lost (trial 6: 13 idle ticks at 2518,3610 with a 14-tick
     // retry), so the jump and stair steps retry every 6 ticks.
     const jump = async (label: string, list: typeof SOUTH) => {
-        for (const [id, lx, lz, landed] of list) {
-            await q.step(`${label} ${lx},${lz}`, () => q.opLoc(loc({ id, x: lx, z: lz }), 1), () => landed(x(), z()), 6, 8);
+        const sweptBack = (i: number) =>
+            i > 0 && (label === 'rocks north' ? z() <= 3595 : z() >= 3619);
+        for (let i = 0, slips = 0; i < list.length; ) {
+            const [id, lx, lz, landed] = list[i]!;
+            const sweep0 = q.msgCount(/tide sweeps you back/i);
+            for (let k = 0; k < 6 && !landed(x(), z()); k++) {
+                await q.guard(`${label} ${lx},${lz}`);
+                if (q.msgCount(/tide sweeps you back/i) > sweep0 || sweptBack(i)) break;
+                await q.opLoc(loc({ id, x: lx, z: lz }), 1);
+                await q.waitUntil(() => landed(x(), z()) || q.msgCount(/tide sweeps you back/i) > sweep0 || sweptBack(i), 8);
+            }
+            if (landed(x(), z())) {
+                i++;
+                continue;
+            }
+            if ((q.msgCount(/tide sweeps you back/i) > sweep0 || sweptBack(i)) && ++slips <= 8) {
+                i = 0;
+                continue;
+            }
+            await q.fail(`step ${label} ${lx},${lz}`);
         }
     };
     const useOn = async (label: string, item: number, l: { id: number; x: number; z: number }, ok: () => boolean) => {
@@ -96,6 +144,17 @@ try {
         await gate('gate out', () => (q.pos()?.worldX ?? 0) >= 2546);
         await q.dash('pipe stand', PIPE.x, PIPE.z + 2, 0, 16);
         await q.step('pipe in', () => q.opLoc(loc(PIPE), 1), () => z() <= PIPE.z - 1, 14, 4);
+        if (!q.has(ITEM.key) && q.inv().length >= 28) {
+            if (q.has(1925)) {
+                await q.step('drop bucket', () => {
+                    const b = q.inv().find((i: any) => i.id === 1925);
+                    return b ? q.s.direct({ type: 'dropItem', slot: b.slot, reason: 'SDK' }) : Promise.resolve();
+                }, () => !q.has(1925) || q.inv().length < 28, 4, 4);
+            }
+            if (q.inv().length >= 28) {
+                await q.step('free slot', () => q.s.bot.eatFood(), () => q.inv().length < 28, 5, 4);
+            }
+        }
         await q.talk('gunnjorn', /^gunnjorn$/i, [], () => q.has(ITEM.key), GUNNJORN, 40);
         await q.walk('to pipe back', [{ x: PIPE.x, z: PIPE.z - 1, tol: 1 }]);
         await q.step('pipe out', () => q.opLoc(loc(PIPE), 1), () => z() >= PIPE.z + 2, 14, 4);
@@ -109,7 +168,7 @@ try {
         // halves fixed Cross walks back over it (quest_horror.rs2:62-167).
         await q.walk('to bridge', [{ x: BRIDGE_L.x - 1, z: BRIDGE_L.z, tol: 0 }]);
         await useOn('plank west', ITEM.plank, BRIDGE_L, () => q.cnt(ITEM.plank) === 1 || q.sawText(/half a makeshift walkway/i));
-        await q.step('cross gap', () => q.opLoc(loc(BRIDGE_L), 1), () => x() >= 2599, 14, 3);
+        await q.step('cross gap', () => q.opLoc(loc(BRIDGE_L), 1), () => x() >= 2598, 14, 3);
         await q.waitTicks(1);
         await useOn('plank east', ITEM.plank, BRIDGE_R, () => !q.has(ITEM.plank) || q.sawText(/now made a makeshift walkway/i));
         await q.step('bridge back', () => q.opLoc(loc(BRIDGE_R), 1), () => x() <= 2595, 14, 3);
@@ -161,12 +220,29 @@ try {
         // 8. Jossik's talk at 4 ends by calling a junior Dagannoth (horror_lighthousekeeper.rs2:1-18, 258-301); its death
         // sets 5 and calls the mother (horror_dagannoth.rs2:15-36, 230-256).
         const npcId = (ids: number[]) => (q.st()?.nearbyNpcs ?? []).find((n: any) => ids.includes(n.id));
-        await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/back any minute now/i), JOSSIK, 80);
-        await q.waitUntil(() => !!npcId([NPC.junior, 1344, 1345, 1346]), 12);
-        if (!npcId([NPC.junior, 1344, 1345, 1346])) { console.log(`NPCS ${JSON.stringify((q.st()?.nearbyNpcs ?? []).map((n: any) => [n.id, n.name, n.x, n.z]))}`); await q.fail('no junior'); }
-        await prayer(true);
-        const motherPfm = q.prayerGuardOn() ? q.protectPrayer(PROTECT_MISSILES) : null;
+        let motherProt: { release(): void } | null = null;
+        let motherProtIdx = -1;
+        const releaseMotherProt = () => {
+            motherProt?.release();
+            motherProt = null;
+            motherProtIdx = -1;
+        };
+        const setMotherProt = (idx: number) => {
+            if (!q.prayerGuardOn()) return;
+            const prayerLvl = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
+            const picked = idx === 14 && prayerLvl >= 43 ? 14 : prayerLvl >= 40 ? 13 : -1;
+            if (picked < 0 || picked === motherProtIdx) return;
+            releaseMotherProt();
+            motherProt = q.protectPrayer(picked);
+            motherProtIdx = picked;
+        };
         try {
+            setMotherProt(14);
+            await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/back any minute now/i), JOSSIK, 80);
+            await q.waitUntil(() => !!npcId([NPC.junior, 1344, 1345, 1346]), 12);
+            if (!npcId([NPC.junior, 1344, 1345, 1346])) { console.log(`NPCS ${JSON.stringify((q.st()?.nearbyNpcs ?? []).map((n: any) => [n.id, n.name, n.x, n.z]))}`); await q.fail('no junior'); }
+            // Let prayer-guard choose per-form protection (melee for junior; distance-aware for mother) when active.
+            if (!q.prayerGuardOn()) await prayer(true);
             for (let k = 0; k < 60 && npcId([NPC.junior, 1344, 1345, 1346]); k++) {
                 await q.guard('junior');
                 const n = npcId([NPC.junior]);
@@ -176,14 +252,32 @@ try {
             if (npcId([NPC.junior])) await q.fail('junior alive');
             q.milestone(5);
             // 9. The mother changes form every 30 ticks (air, water, melee, earth, fire, ranged); each form takes only its
-            // own style (npc_combat.rs2:402-437). The bot casts the matching wave on the 4 element forms and uses the
-            // scimitar on the melee form. Protect from Missiles stops her spines; she then closes to melee.
+            // own style (npc_combat.rs2:402-437). Wait for her emergence from the SW spawn to finish before kiting.
             const MOTHER = [NPC.air, NPC.water, NPC.fire, NPC.earth, NPC.ranged, NPC.melee, 1348, 1349, 1350];
             // She arrives a few ticks after the junior's death dialog (spawn_dagmother: p_delay 0, 1, 1, 1). Proof attempt 1
             // run 1 left the loop when she was not yet listed and cast nothing. Jossik's talk at 5 calls her again
             // (horror_lighthousekeeper.rs2:3-8); a form change deletes her when the bot is more than 17 tiles away.
             await q.converse([], () => !!npcId(MOTHER) && !q.dialogOpen(), 60);
-            let lastCast = -10, meleeOn = -1, lastMeleeAt = -10, casts = 0, absent = 0, recalls = 0;
+            setMotherProt(13);
+            let lastCast = -10, lastKite = -10, kiteIdx = -1, casts = 0, absent = 0, recalls = 0;
+            const KITE_PTS = [{ x: 2515, z: 4636 }, { x: 2526, z: 4636 }, { x: 2528, z: 4651 }, { x: 2515, z: 4651 }];
+            const motherSpell = (id: number): string | undefined => {
+                const magic = q.s.sdk.getSkill('Magic')?.baseLevel ?? q.s.sdk.getSkill('Magic')?.level ?? 1;
+                const unlimited = new Set((q.st()?.equipment ?? []).map((e: any) => STAFF_RUNES[e?.id]).filter(Boolean));
+                return (MOTHER_SPELLS[id] ?? []).find(s => magic >= s.level && s.runes.every(([r, c]) => unlimited.has(r) || q.cnt(r) >= c))?.comp;
+            };
+            const minSegDist = (ax: number, az: number, bx: number, bz: number, px: number, pz: number) => {
+                let best = Infinity;
+                for (let step = 1; step <= 20; step++) {
+                    const t = step / 20;
+                    const sx = ax + (bx - ax) * t;
+                    const sz = az + (bz - az) * t;
+                    const d = Math.max(Math.abs(sx - px), Math.abs(sz - pz));
+                    if (d < best) best = d;
+                }
+                return best;
+            };
+            let kitePickedAt = -10;
             for (let k = 0; k < 900 && !questDone; k++) {
                 await q.guard('mother');
                 if (q.dialogOpen()) { await closeDlg(); continue; }
@@ -201,25 +295,59 @@ try {
                     continue;
                 }
                 absent = 0;
-                const spell = WAVE[n.id];
-                if (spell && q.T() - lastCast >= 5) {
-                    lastCast = q.T(); casts++; meleeOn = -1;
-                    await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell), reason: 'SDK' });
-                } else if (n.id === NPC.melee) {
-                    const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
-                    if (meleeOn !== n.index || (!engaged && q.T() - lastMeleeAt >= 4)) {
-                        meleeOn = n.index;
-                        lastMeleeAt = q.T();
-                        await q.attack(n);
+                const mx = n.x + 1, mz = n.z + 1;
+                const distToMother = Math.max(Math.abs(x() - mx), Math.abs(z() - mz));
+                setMotherProt(distToMother <= 1 ? 14 : 13);
+                const scoreCorner = (idx: number) => {
+                    const pt = KITE_PTS[idx]!;
+                    const dx = pt.x - x(), dz = pt.z - z();
+                    const mxDx = mx - x(), mzDz = mz - z();
+                    const lenP = Math.hypot(dx, dz) || 1;
+                    const lenM = Math.hypot(mxDx, mzDz) || 1;
+                    const cos = (dx * mxDx + dz * mzDz) / (lenP * lenM);
+                    return minSegDist(x(), z(), pt.x, pt.z, mx, mz) - 2 * cos;
+                };
+                const pickBestCorner = (exclude?: number) => {
+                    const candidates = [0, 1, 2, 3].filter(i => i !== exclude && Math.max(Math.abs(KITE_PTS[i]!.x - x()), Math.abs(KITE_PTS[i]!.z - z())) > 2);
+                    const pool = candidates.length > 0 ? candidates : [0, 1, 2, 3].filter(i => i !== exclude);
+                    return pool.sort((a, b) => scoreCorner(b) - scoreCorner(a))[0]!;
+                };
+                if (kiteIdx >= 0) {
+                    const kt = KITE_PTS[kiteIdx]!;
+                    const atCorner = Math.max(Math.abs(x() - kt.x), Math.abs(z() - kt.z)) <= 1;
+                    const cornerThreat = q.T() - kitePickedAt >= 2 && Math.max(Math.abs(kt.x - mx), Math.abs(kt.z - mz)) <= 4;
+                    const segThreat = q.T() - kitePickedAt >= 2 && distToMother <= 6 && minSegDist(x(), z(), kt.x, kt.z, mx, mz) <= 4.2;
+                    if (atCorner || cornerThreat) {
+                        kiteIdx = pickBestCorner(kiteIdx);
+                        kitePickedAt = q.T();
+                    } else if (segThreat) {
+                        const alt = pickBestCorner(kiteIdx);
+                        if (scoreCorner(alt) > scoreCorner(kiteIdx) + 0.5) {
+                            kiteIdx = alt;
+                            kitePickedAt = q.T();
+                        }
                     }
+                } else {
+                    kiteIdx = pickBestCorner();
+                    kitePickedAt = q.T();
+                }
+                const spell = motherSpell(n.id);
+                if (spell && q.T() - lastCast >= 5 && distToMother >= 7) {
+                    lastCast = q.T(); casts++;
+                    await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell), reason: 'SDK' });
+                } else if (distToMother <= 11 && q.T() - lastCast >= 1 && (q.T() === kitePickedAt || q.T() - lastCast === 1 || q.T() - lastKite >= 3)) {
+                    lastKite = q.T();
+                    const dest = KITE_PTS[kiteIdx]!;
+                    await q.s.direct({ type: 'walkTo', x: dest.x, z: dest.z, running: true, reason: 'SDK' });
                 }
                 await q.waitTicks(1);
             }
             console.log(`MOTHER casts=${casts} ${q.T()}`);
         } finally {
-            motherPfm?.release();
+            releaseMotherProt();
+            // prayer-guard releases on tick when combat ends
         }
-        await prayer(false);
+        if (!q.prayerGuardOn()) await prayer(false);
         await q.converse([], () => questDone, 20);
     }
     await q.waitUntil(() => questDone, 10);

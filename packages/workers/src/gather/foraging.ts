@@ -981,6 +981,7 @@ export async function runFeathers(
     const f0 = countItems(s, FEATHER);
     let kills = 0;
     let idle = 0;
+    let dryIdle = 0;
 
     const gerrantVisit = opportunisticShopDecision({
         account: s.name,
@@ -1057,16 +1058,20 @@ export async function runFeathers(
         throw Error(`travel to chickens ${PEN.x},${PEN.z} failed: ${fault}`);
     }
     console.log(`MILESTONE pen t=${s.tick() - start} at=${st()?.player?.worldX},${st()?.player?.worldZ},${st()?.player?.level ?? 0}`);
+    const skipLoot = new Map<string, number>();
     while (!over()) {
         if (randomEventsOf(s)?.busy()) {
             await waitTicks(s, 1);
             continue;
         }
         const groundItems: any[] = st()?.groundItems ?? [];
+        const tickNow = s.tick();
         let loot: any;
         for (let i = 0; i < groundItems.length; i++) {
             const g = groundItems[i]!;
-            if (g.distance <= 8 && g.reachable !== false && FEATHER.test(g.name) && (!loot || g.distance < loot.distance)) {
+            const key = `${g.x},${g.z},${g.id}`;
+            if ((skipLoot.get(key) ?? 0) > tickNow) continue;
+            if (g.distance <= 8 && g.reachable !== false && FEATHER.test(g.name) && Math.abs(g.x - PEN.x) <= 7 && Math.abs(g.z - PEN.z) <= 7 && (!loot || g.distance < loot.distance)) {
                 loot = g;
             }
         }
@@ -1074,6 +1079,9 @@ export async function runFeathers(
             const n0 = countItems(s, FEATHER);
             await s.direct({ type: 'pickupItem', x: loot.x, z: loot.z, itemId: loot.id, reason: 'SDK' });
             await waitUntil(s, () => countItems(s, FEATHER) > n0, { timeoutTicks: Math.min(12, loot.distance + 3) });
+            if (countItems(s, FEATHER) <= n0) {
+                skipLoot.set(`${loot.x},${loot.z},${loot.id}`, s.tick() + 50);
+            }
             continue;
         }
         const npcs: FeatherChickenNpc[] = st()?.nearbyNpcs ?? [];
@@ -1081,9 +1089,18 @@ export async function runFeathers(
         const op = c?.optionsWithIndex?.find(o => /^attack$/i.test(o.text))?.opIndex;
         if (!c || c.index === undefined || op === undefined) {
             idle++;
-            await waitTicks(s, 1);
+            dryIdle++;
+            if (dryIdle >= 15) {
+                dryIdle = 0;
+                await enterPen(s, PEN, [...penTiles(PEN, spawns).slice(0, 4), PEN], to =>
+                    defaultApproach(s, to, () => !!opts.stop?.(), opts.deps),
+                );
+            } else {
+                await waitTicks(s, 1);
+            }
             continue;
         }
+        dryIdle = 0;
         await s.direct({ type: 'interactNpc', npcIndex: c.index, optionIndex: op, reason: 'SDK' });
         if (await waitUntil(s, x => !(x?.nearbyNpcs ?? []).some((n: any) => n.index === c.index && (n.hp ?? 1) > 0), { timeoutTicks: 20 })) {
             await waitUntil(s, x => (x?.groundItems ?? []).some((g: any) => g.distance <= 8 && g.reachable !== false && FEATHER.test(g.name)), { timeoutTicks: 2 });

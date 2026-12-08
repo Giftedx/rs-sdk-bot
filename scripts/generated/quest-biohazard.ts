@@ -39,13 +39,18 @@ const ITEM = { gown: 426, robe: 428, doctor: 430, feed: 422, pigeons: 424, apple
 
 // A teleport destroys the plague sample (skill_magic/scripts/spells/teleport.rs2:94-97), so a retreat with the sample
 // walks; before it, the Ardougne teleport (the quest's own exit from the HQ) comes first.
-const q = await openQuest({ cap: 5000, burst: true, retreatTeleports: (): readonly string[] => retreatTeleportsFor('magic:ardougne_teleport', q.has(ITEM.sample)) });
+let ardyScrollLocked = false;
+const q = await openQuest({ cap: 5000, burst: true, retreatTeleports: (): readonly string[] => retreatTeleportsFor('magic:ardougne_teleport', q.has(ITEM.sample) || ardyScrollLocked) });
 try {
     let questDone = false;
-    const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
+    const off = q.s.onTick(() => {
+        if (q.msgCount(/quest complete/i) > 0) questDone = true;
+        if (q.msgCount(/haven't learnt how to cast/i) > 0) ardyScrollLocked = true;
+    });
     const x = () => q.pos()?.worldX ?? 0;
     const z = () => q.pos()?.worldZ ?? 0;
     const sawMsg = (re: RegExp) => q.msgCount(re) > 0;
+    const canArdougneTele = (): boolean => !ardyScrollLocked && q.canCast('magic:ardougne_teleport');
     const cross = async (label: string, l: { id: number; x: number; z: number }, op: RegExp, through: () => boolean): Promise<void> => {
         await q.step(label, () => { const k = q.locAt(l.x, l.z) ?? l; return q.opLoc(k, q.opIndex(k, op)); }, through, 12, 5);
         await q.converse([], () => !q.dialogOpen(), 6);
@@ -212,8 +217,8 @@ try {
     };
     // West Ardougne is west of the wall at x 2558. An account east of it is out already.
     if (x() <= 2557) {
-        if (q.canCast('magic:ardougne_teleport')) await q.teleport('ardougne teleport 1', 'magic:ardougne_teleport', 2661, 3301);
-        else await outByKilron();
+        if (canArdougneTele()) await q.teleport('ardougne teleport 1', 'magic:ardougne_teleport', 2661, 3301, { noWalkFallback: true });
+        if (x() <= 2557) await outByKilron();
     }
     // 8. Elena: the distillator gives three vials and the sample (10) (elena.rs2:61-99).
     await intoElena('elena door in');
@@ -295,7 +300,16 @@ try {
     q.milestone(14);
     // 11. Ardougne teleport; Elena (15, elena.rs2:18-28); King Lathas: "I don't understand..." queues the completion
     // (king_lathas.rs2:41-68).
-    await q.teleport('ardougne teleport 2', 'magic:ardougne_teleport', 2661, 3301);
+    if (canArdougneTele()) {
+        await q.teleport('ardougne teleport 2', 'magic:ardougne_teleport', 2661, 3301, { noWalkFallback: true });
+    }
+    if (!q.near(2661, 3301, 20)) {
+        if (x() > GUIDOR_DOOR.x) {
+            await q.walk('to guidor door out', [{ x: GUIDOR_DOOR.x + 1, z: GUIDOR_DOOR.z, tol: 0 }]);
+            await cross('guidor door out', GUIDOR_DOOR, /^open$/i, () => x() <= GUIDOR_DOOR.x);
+        }
+        await q.travel('ardougne travel 2', { x: 2592, z: 3338, level: 0, tol: 4 });
+    }
     await intoElena('elena door in 2');
     await q.talk('elena 3', /^elena$/i, [], () => q.sawText(/see the king of east ardougne/i), ELENA, 60);
     await outOfElena('elena door out 2');

@@ -62,8 +62,10 @@ export function validateEntranaDungeonEntry(input: {
     windBolt: boolean;
     hitpointsBase?: number;
     defenceBase?: number;
+    prayerGuard?: boolean;
 }): string | null {
-    if (input.foodCount < ZANARIS_MIN_FOOD) {
+    const guardedPrayer = !!input.prayerGuard && input.prayerBase >= ZANARIS_PRAYER_MIN && input.prayerPoints >= ZANARIS_PRAYER_MIN;
+    if (!guardedPrayer && input.foodCount < ZANARIS_MIN_FOOD) {
         return `Lost City entry unsafe before cave monk: need >= ${ZANARIS_MIN_FOOD} sharks/lobsters/swordfish, held ${input.foodCount}`;
     }
     const sturdyMelee = (input.hitpointsBase ?? 0) >= 90 && (input.defenceBase ?? 0) >= 90 && input.foodCount >= 10;
@@ -185,6 +187,7 @@ try {
                 windBolt: !!windBolt,
                 hitpointsBase: q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0,
                 defenceBase: q.s.sdk.getSkill('Defence')?.baseLevel ?? 0,
+                prayerGuard: q.prayerGuardOn(),
             });
             if (unsafe) await q.fail(unsafe);
             await q.talk('cave monk', /^cave monk$/i, [/well that is a risk i will have to take/i], () => z() > 9000, CAVE_MONK, 60, true);

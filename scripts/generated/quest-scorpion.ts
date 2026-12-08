@@ -112,7 +112,7 @@ export async function catchScorpion(q: CatchQuest, k: 'a' | 'b' | 'c', at: { x: 
 if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION) {
 // The eater handles wounds. Antipoison cures the dungeon's poison, which Protect from Melee cannot prevent.
 let poison:ReturnType<typeof watchScorpionPoison>|undefined;
-const q = await openQuest({ cap: Number(process.env.CAP ?? 2500), eatAt: 50, lumbridgeOk: false, stop:()=>!!poison?.failure(), burst: true });
+const q = await openQuest({ cap: Number(process.env.CAP ?? 4500), eatAt: 50, lumbridgeOk: false, stop:()=>!!poison?.failure(), burst: true });
 poison=watchScorpionPoison({
     onTick:cb=>q.s.onTick(cb),poisoned:()=>q.msgCount(/you have been poisoned/i),inventory:()=>q.st()?.inventory??[],
     use:slot=>q.s.direct({type:'useInventoryItem',slot,optionIndex:1,reason:'SDK'}),
@@ -252,7 +252,7 @@ try {
             cast: async (n, component) => { await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(component), reason: 'SDK' }); },
             pickup: async g => { await pickup(g); },
             wait: async () => { await q.guard('jailer'); await q.waitTicks(1); },
-        }, 150);
+        }, 300);
         console.log(`SCORP_JAILER ${JSON.stringify(jailer)}`);
         if (!jailer.ok || !q.has(ITEM.jailKey)) await q.fail(`jail key: ${jailer.detail ?? 'not held'}`);
         q.milestone('jail key');

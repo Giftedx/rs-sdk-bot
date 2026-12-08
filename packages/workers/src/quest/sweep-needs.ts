@@ -7,7 +7,8 @@ export const COINS = 995;
 // herogloves-owned: the fire and air runes are the Fire Blasts at the Ice Queen, and the law rune with 5 air is the Camelot
 // Teleport out of the lair. death: Tenzing requires 10 bread and 10 trout. crest: Caleb requires the cooked fish and Chronozon
 // plus teleports require the blast and teleport runes. magearena/tbwt/hero: combat and teleport runes required by the scripts.
-// waterfall: one air, earth and water rune on each of the six pillars (waterfall_pillars.rs2).
+// waterfall: one air, earth and water rune on each of the six pillars (waterfall_pillars.rs2). ikov: Varrock Teleport runes
+// out of the Armadyl dungeon (quest-ikov.ts).
 export const QUEST_ITEMS_AMONG_FOOD: Record<string, number[]> = {
     merlin: [2309],
     waterfall: [555, 556, 557],
@@ -17,6 +18,11 @@ export const QUEST_ITEMS_AMONG_FOOD: Record<string, number[]> = {
     magearena: [554, 556],
     tbwt: [554, 556],
     hero: [554, 555, 556, 563],
+    eadgar: [555, 556, 563],
+    trolllove: [554, 563],
+    horror: [554, 555, 556, 557],
+    ikov: [554, 556, 563],
+    hauntedmine: [556],
 };
 export const OPTIONAL = new Set([2446]);
 export const QUEST_OPTIONAL: Record<string, number[]> = { druidspirit: [2952] };

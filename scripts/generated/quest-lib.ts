@@ -413,7 +413,7 @@ export const DROP_FIGHT_REFUSAL = 'no usable ammunition or strike runes';
 const WEAPON_SLOT = 3, AMMO_SLOT = 13;
 // Melee weapons by object name (content pack/obj.pack), including wieldable tools. Certificates cannot be wielded.
 // A staff hits in melee too, so a worn staff with no runes fights.
-const MELEE_NAME = /(^|_)(scimitar|sword|longsword|2h_sword|dagger|mace|axe|pickaxe|battleaxe|warhammer|spear|halberd|claws|staff|battlestaff)(_|$|p)/;
+const MELEE_NAME = /(^|_)(scimitar|sword|longsword|2h_sword|dagger|mace|axe|pickaxe|battleaxe|warhammer|spear|halberd|claws|staff|battlestaff|silverlight|excalibur)(_|$|p)/;
 const objName = (id: number): string => objPack().get(id) ?? '';
 const isRangedWeapon = (id: number): boolean => bowLevel(id) !== undefined || wornWeaponStyle(id) === 'ranged';
 const isMeleeWeapon = (id: number): boolean => !objName(id).startsWith('cert_') && !isRangedWeapon(id) && MELEE_NAME.test(objName(id));
@@ -1072,9 +1072,11 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     // of any, the bot walks to the same spot instead. Monk's Friend leaves 8 law runes beside 1 air: Lumbridge still
     // needs 3 air, and Magic 31, which UnderMyKilt and TrouserSnake (Magic 1) lack.
     const magic = (): number => s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
-    const canCast = (comp: string): boolean => castable(comp, cnt, s.sdk.getEquipment().map((i: any) => i.id), magic());
-    const teleport = async (label: string, comp: string, x: number, z: number, teleportOpts?: { walkTo?: { x: number; z: number } }): Promise<void> => {
-        if (!canCast(comp)) {
+    let ardyScrollLocked = false;
+    const canCast = (comp: string): boolean => (comp !== 'magic:ardougne_teleport' || !ardyScrollLocked) && castable(comp, cnt, s.sdk.getEquipment().map((i: any) => i.id), magic());
+    const teleport = async (label: string, comp: string, x: number, z: number, teleportOpts?: { walkTo?: { x: number; z: number }; noWalkFallback?: boolean }): Promise<void> => {
+        const walkFallback = async (reason?: string): Promise<void> => {
+            if (teleportOpts?.noWalkFallback) return;
             const dest = teleportOpts?.walkTo ?? { x, z };
             // The sweep's far walk first: hub to hub by the known banks, the Ardougne boats for a target east of the
             // mountain, and the world router for the last leg, which knows the ladders and doors between an upstairs end
@@ -1102,11 +1104,25 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
                 await s.bot.interactLoc(down, down.optionsWithIndex.find((o: any) => /climb-down/i.test(o.text)).opIndex);
                 await waitUntil(s, () => lvl() < from, { timeoutTicks: 30 });
             }
-            const refusal = teleportRefusal(comp, magic(), cnt(563)) ?? 'short of a rune';
-            await walk(`${label} (walk, ${refusal})`, [{ x: dest.x, z: dest.z, tol: 4 }]); return;
+            const refusal = reason ?? teleportRefusal(comp, magic(), cnt(563)) ?? 'short of a rune';
+            await walk(`${label} (walk, ${refusal})`, [{ x: dest.x, z: dest.z, tol: 4 }]);
+        };
+        if (!canCast(comp)) {
+            await walkFallback();
+            return;
         }
         const xp0 = s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.experience ?? 0;
-        await step(label, () => { lastCastAt = T(); return s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }); }, () => near(x, z, 6), 8, 3);
+        const unlearnt0 = comp === 'magic:ardougne_teleport' ? msgCount(/haven't learnt how to cast/i) : 0;
+        if (comp === 'magic:ardougne_teleport') {
+            await step(label, () => { lastCastAt = T(); return s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }); }, () => near(x, z, 6) || msgCount(/haven't learnt how to cast/i) > unlearnt0, 8, 3);
+            if (!near(x, z, 6) && msgCount(/haven't learnt how to cast/i) > unlearnt0) {
+                ardyScrollLocked = true;
+                await walkFallback('Plague City scroll unread');
+                return;
+            }
+        } else {
+            await step(label, () => { lastCastAt = T(); return s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }); }, () => near(x, z, 6), 8, 3);
+        }
         // The landing names the spell the click cast: a Magic XP gain with the player elsewhere is another teleport's.
         const xp1 = s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.experience ?? 0;
         console.log(`QUEST_TELEPORT ${JSON.stringify({ label, comp, component: componentId(comp), to: { x, z }, at: pos() && { x: pos()!.worldX, z: pos()!.worldZ, level: pos()!.level }, magicXp: xp1 - xp0 })}`);

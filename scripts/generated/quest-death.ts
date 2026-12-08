@@ -30,7 +30,7 @@ const TENZING_BACK = { id: 3746, x: 2820, z: 3557 };
 const STILE = { id: 3730, x: 2817, z: 3562 };
 const DUNSTAN = { x: 2919, z: 3574 };
 const SCOUT = { x: 2864, z: 3609 };             // in zone 0_44_56_48_24 (2864-2871,3608-3615)
-const ITEM = { ale: 1905, blurberry: 2064, coins: 995, iou: 3103, combo: 3102, map: 3104, boots: 3105, spiked: 3107, cert: 3114, iron: 2351 };
+const ITEM = { ale: 1905, blurberry: 2064, premadeBlurberry: 2028, coins: 995, iou: 3103, combo: 3102, map: 3104, boots: 3105, spiked: 3107, cert: 3114, iron: 2351 };
 // Ball, its ground spawn (x 2893) and its mechanism tile: Blue W of Yellow, Red N of Blue, Purple E of Red, Green N of
 // Purple (quest_death.rs2:37-44,92-93).
 const BALLS = [
@@ -144,8 +144,9 @@ try {
     const needHarold = equip < 55 || (equip < 60 && !q.has(ITEM.iou) && !q.has(ITEM.combo)) || (equip >= 60 && !q.has(ITEM.combo));
     if (needHarold) {
         await toHarold();
-        if (equip < 50 || (equip === 50 && q.has(ITEM.blurberry))) {
-            await npcTalk('harold ale', /^harold$/i, [/can i buy you a drink/i], () => (!q.has(ITEM.blurberry) && q.sawText(/now that hit the spot/i)) || q.sawText(/i fink i've had enough/i), HAROLD, 120);
+        const hasBlurberry = () => q.has(ITEM.blurberry) || q.has(ITEM.premadeBlurberry);
+        if (equip < 50 || (equip === 50 && hasBlurberry())) {
+            await npcTalk('harold ale', /^harold$/i, [/can i buy you a drink/i], () => (!hasBlurberry() && q.sawText(/now that hit the spot/i)) || q.sawText(/i fink i've had enough/i), HAROLD, 120);
             q.milestone(50);
         }
         if (equip < 55 && !q.has(ITEM.iou) && !q.has(ITEM.combo)) {
@@ -201,8 +202,6 @@ try {
         await q.walk('to balls', [{ x: 2898, z: 3547, tol: 2 }, { x: 2896, z: 3561, tol: 2 }, { x: 2893, z: 3561, tol: 1 }]);
         for (const b of BALLS) {
             await q.step(`take ball ${b.id}`, () => { const g = ground(b.id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(b.id), 8, 4);
-        }
-        for (const b of BALLS) {
             await q.step(`place ball ${b.id}`, () => q.useOnLoc(b.id, loc(b.to)), () => !q.has(b.id), 8, 4);
         }
         await q.waitUntil(() => q.msgCount(/equipment room door has unlocked/i) > 0, 4);

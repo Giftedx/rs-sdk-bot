@@ -34,52 +34,18 @@ export interface StageDef {
     outputs: StageOutputs;
 }
 
-const RUN = 'scripts/ironman-live-run';
-// Sweep quest points are the CHECKPOINT_S<n> values of the live run and .practice chain-verify. Loop skills are the
-// skills each loop checks against XP_99 (loop-a-live.ts, loop-b-live.ts, loop-c-live.ts parts 1 and 2, loop-d-live.ts).
-export const STAGES: readonly StageDef[] = [
-    { id: 'sweep1', kind: 'standalone', script: `${RUN}/sweep1-live.ts`, outputs: { qpAtLeast: 3 } },
-    { id: 'sweep2', kind: 'standalone', script: `${RUN}/sweep2-live.ts`, needsAlt: true, outputs: { qpAtLeast: 14 } },
-    { id: 'sweep3', kind: 'standalone', script: `${RUN}/sweep3-live.ts`, outputs: { qpAtLeast: 21 } },
-    { id: 'sweep4', kind: 'standalone', script: `${RUN}/sweep4-live.ts`, outputs: { qpAtLeast: 34 } },
-    { id: 'sweep5', kind: 'standalone', script: `${RUN}/sweep5-live.ts`, outputs: { qpAtLeast: 57 } },
-    { id: 'sweep6', kind: 'module', script: `${RUN}/sweep6-live.ts`, outputs: { qpAtLeast: 73 } },
-    { id: 'sweep7', kind: 'module', script: `${RUN}/sweep7-live.ts`, outputs: { qpAtLeast: 85 } },
-    { id: 'sweep8', kind: 'module', script: `${RUN}/sweep8-live.ts`, needsAlt: true, outputs: { qpAtLeast: 106 } },
-    { id: 'sweep9', kind: 'module', script: `${RUN}/sweep9-live.ts`, outputs: { qpAtLeast: 114 } },
-    { id: 'sweep10', kind: 'module', script: `${RUN}/sweep10-live.ts`, outputs: { qpAtLeast: 124 } },
-    { id: 'sweep11', kind: 'module', script: `${RUN}/sweep11-live.ts`, outputs: { qpAtLeast: 128 } },
-    { id: 'sweep12', kind: 'module', script: `${RUN}/sweep12-live.ts`, outputs: { qpAtLeast: 135 } },
-    { id: 'sweep13', kind: 'module', script: `${RUN}/sweep13-live.ts`, outputs: { qpAtLeast: 138 } },
-    { id: 'sweep14', kind: 'module', script: `${RUN}/sweep14-live.ts`, outputs: { qpAtLeast: 141 } },
-    { id: 'sweep15', kind: 'module', script: `${RUN}/sweep15-live.ts`, outputs: { qpAtLeast: 145 } },
-    { id: 'loop-a', kind: 'module', script: `${RUN}/loop-a-live.ts`, isLoop: true, outputs: { skillsAt99: ['Mining', 'Smithing', 'Magic'] } },
-    {
-        id: 'loop-c1', kind: 'module', script: `${RUN}/loop-c-live.ts`, isLoop: true, extraEnv: { LOOP_C_PART: '1' },
-        outputs: { skillsAt99: ['Woodcutting', 'Firemaking'] },
-    },
-    // Shortest-finish first: each board's clock stops at its 99, so the quick boards go first.
-    // loop-c2 finishes Prayer (~145t), Crafting tail, Cooking (~700t), Fletching (~10k t); loop-b Herblore (~17k t); loop-d Runecraft (~52k t).
-    {
-        id: 'loop-c2', kind: 'module', script: `${RUN}/loop-c-live.ts`, isLoop: true, extraEnv: { LOOP_C_PART: '2' },
-        outputs: { skillsAt99: ['Prayer', 'Crafting', 'Cooking', 'Fletching', 'Fishing', 'Thieving'] },
-    },
-    { id: 'loop-b', kind: 'module', script: `${RUN}/loop-b-live.ts`, isLoop: true, outputs: { skillsAt99: ['Ranged', 'Herblore', 'Crafting'] } },
-    { id: 'loop-d', kind: 'module', script: `${RUN}/loop-d-live.ts`, isLoop: true, outputs: { skillsAt99: ['Runecraft'] } },
-];
-
 /** True when `args` holds `want` as one run of consecutive tokens. */
 const holdsRun = (args: readonly string[], want: readonly string[]) =>
     want.length === 0 || args.some((_, i) => want.every((w, k) => args[i + k] === w));
 
 /**
- * The stage a module script runs. loop-c-live.ts is two stages, split by LOOP_C_PART; plan-row-live.ts is one stage for
- * each planner row (plan-stages.ts), split by its `--row <id>` arguments. With several stages for one script, the
- * stage is the one whose extraEnv entries are all in `env` and whose args are in `argv`.
+ * The stage a module script runs. plan-row-live.ts is one stage for each planner row (plan-stages.ts), split by its
+ * `--row <id>` arguments. With several stages for one script, the stage is the one whose extraEnv entries are all in
+ * `env` and whose args are in `argv`.
  */
 export function stageForScript(
     root: string, script: string, env: Readonly<Record<string, string | undefined>>, argv: readonly string[] = [],
-    tables: readonly (readonly StageDef[])[] = [STAGES],
+    tables: readonly (readonly StageDef[])[] = [],
 ): StageDef | undefined {
     const rel = relative(root, resolve(root, script)).replace(/\\/g, '/');
     const matches = tables.flat().filter(s => s.script === rel);
@@ -284,17 +250,16 @@ export function loadKeyedState(liveDir: string, account: string, alt: string, ac
  * A receipt for a stage that a legacy state file marked passed. It records that the evidence is the legacy flag, not
  * the stage's saved output, and it passes only because the operator accepted the legacy state explicitly.
  */
-function legacyReceipt(stageId: string, account: string, alt: string): StageReceipt {
-    const stage = STAGES.find(s => s.id === stageId);
+function legacyReceipt(stageId: string, account: string, _alt: string): StageReceipt {
     return {
         stage: stageId,
         account,
-        alt: stage?.needsAlt ? alt : null,
+        alt: null,
         source: { sha: 'legacy', dirty: [] },
         exitCode: 0,
         finishedAt: new Date(0).toISOString(),
         state: null,
-        outputs: stage?.outputs ?? {},
+        outputs: {},
         evaluation: { pass: true, missing: ['legacy state.json flag accepted with --accept-legacy-state; no saved output'] },
         pass: true,
     };

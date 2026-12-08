@@ -16,7 +16,7 @@
 import { openQuest } from './quest-lib';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 
-const ITEM = { candle: 33, knife: 946, root: 225, bow: 861, pendantL: 86, pendantA: 87, boots: 88, bootsWorn: 89, lever: 83, arrow: 78 };
+const ITEM = { candle: 33, knife: 946, root: 225, bow: 861, bows: [861, 859, 857, 855] as readonly number[], pendantL: 86, pendantA: 87, boots: 88, bootsWorn: 89, lever: 83, arrow: 78 };
 const LUCIEN1 = { x: 2573, z: 3321 };
 const CELLAR = { id: 1754, x: 2677, z: 3405 };           // ladder_cellar, Hemenster -> 2677,9805
 const DARK_DOWN = { id: 98, x: 2651, z: 9808 };           // with a lit light -> 2641,9764
@@ -39,7 +39,7 @@ const PROTECT_MAGIC = 12;
 const LIGHTS = [32, 33, 594];                             // lit_black_candle, lit_candle, torch_lit: light_source_lit
 const STAGES = ['start', 'low', 'arrows', 'warrior', 'winelda', 'teleport', 'lucien'] as const;
 
-const q = await openQuest({ cap: 7000, eatAt: 40, food: [385], resend: false, burst: true });
+const q = await openQuest({ cap: 7000, eatAt: 40, food: [385, 373, 379, 365, 361, 329, 333], resend: false, burst: true });
 try {
     const FROM = q.stageName('IK_FROM', STAGES);
     console.log(`IK_FROM ${FROM}`);
@@ -181,7 +181,7 @@ try {
         const ensureLightWeight = async (label: string) => {
             const weight = () => (q.pos() as { runWeight?: number } | undefined)?.runWeight;
             if (typeof weight() !== 'number' || (weight() ?? -1) < 0) return;
-            const keepWorn = new Set([ITEM.pendantL, ITEM.bootsWorn, ITEM.bow]);
+            const keepWorn = new Set([ITEM.pendantL, ITEM.bootsWorn, ...ITEM.bows]);
             for (const eq of [...q.s.sdk.getEquipment()]) {
                 if (!keepWorn.has(eq.id)) {
                     await q.s.bot.unequipItem(eq);
@@ -329,7 +329,7 @@ try {
     await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
     await wear(ITEM.pendantA);
     // The ice arrows are spent on the Fire Warrior; Lucien (level 14) dies to fists (trial 6: "no ammo left").
-    await remove(ITEM.bow);
+    for (const id of ITEM.bows) await remove(id);
     await q.walk('to lucien', [{ x: LUCIEN2.x, z: LUCIEN2.z - 2, tol: 3 }]);
     // His house has walls round x 3171-3182, z 3473-3481 and one door, ikov_luciendoor (102) in the north wall at
     // 3176,3481 (maps/m49_54.jm2 0 40 25), which opens from %ikov 10 (quest_ikov.rs2:1-5). The walk above can end

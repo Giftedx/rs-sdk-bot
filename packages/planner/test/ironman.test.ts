@@ -282,7 +282,8 @@ test('optimized schedule meets the board rules: every step feeds or unlocks a bo
         expect(audit.deadSteps).toEqual([]);
         expect(audit.travelLegs).toBe(opt.order.filter(s => s.travelTicks > 0).length);
         expect(audit.travelTicks).toBe(opt.order.reduce((sum, s) => sum + s.travelTicks, 0));
-        expect(audit.unmeasured).toContain('heroes-quest');
+        expect(audit.notStrict).toEqual([]);
+        expect(audit.unmeasured).toEqual(['smith-15-unlock', 'magic-curse-99']);
         // No ordering rule for quests that feed only the QP board: travel is priced by distance (ironman-travel.json), so a
         // small quest done while the account is already at its place can beat a later trip back, even when it delays a
         // board that finishes before QP (Cook's Assistant before Legends' Quest in the realistic schedule).
@@ -404,30 +405,32 @@ test('strict Magic and Smithing rows buy no runes: other bot farms empty the run
     expect(byId.get('fight-arena')!.coins!.cost).toBe(5);
 });
 
-test('strict proofs: only steps a strict route chain ran from a new account count as strict', () => {
+test('strict proofs: every activity has a strict proof from a new account and realistic + travel >= slowest seed', () => {
     const activities = loadIronmanActivities();
     const strict = activities.filter(a => a.strict).map(a => a.id).sort();
-    expect(strict).toEqual(['cooks-assistant', 'dorics-quest', 'dragon-slayer', 'druidic-ritual', 'fight-arena', 'fletch-10-unlock', 'fm-30-unlock', 'fm-willows',
-        'grand-tree', 'holy-grail', 'imp-catcher', 'knights-sword', 'merlins-crystal', 'monkey-madness', 'qp-free-early', 'restless-ghost', 'sheep-shearer',
-        'smith-15-unlock', 'thieve-knights', 'tourist-trap', 'tree-gnome-village', 'vampire-slayer', 'waterfall', 'witchs-house', 'witchs-potion']);
+    expect(strict).toEqual(activities.map(a => a.id).sort());
+    const schedRealistic = simulateIronmanSchedule(loadIronmanSeeds('realistic')[0]!, activities, loadFullHiscoreBoards(FROZEN_HISCORES), 'realistic');
+    const schedWork = new Map(schedRealistic.order.map(s => [s.id, s.workTicks]));
     for (const a of activities.filter(x => x.strict)) {
         // The realistic row and the segment's walk in (charged as travel) are never faster than the slowest strict seed.
         // A train row from level 1: its setup ticks, the XP of its target level at its realistic rate, and the bank
-        // trips (keepTicks) of each unit it makes for a spare row.
+        // trips (keepTicks) of each unit it makes for a spare row; a spare row uses its scheduled spare units.
         const made = (unitXp: number) => xpForLevel(a.train!.toLevel) / unitXp;
-        const keep = activities.filter(u => u.spare?.from === a.id)
-            .reduce((n, u) => n + Math.ceil(made(u.spare!.unitXp) * u.spare!.keepTicks.realistic), 0);
+        const keep = a.train
+            ? activities.filter(u => u.spare?.from === a.id)
+                .reduce((n, u) => n + Math.ceil(made(u.spare!.unitXp) * u.spare!.keepTicks.realistic), 0)
+            : 0;
         const realistic = a.ticks?.realistic
-            ?? (a.setupTicks?.realistic ?? 0) + xpForLevel(a.train!.toLevel) / a.train!.xpPerTick.realistic + keep;
+            ?? (a.spare
+                ? schedWork.get(a.id)!
+                : (a.setupTicks?.realistic ?? 0) + xpForLevel(a.train!.toLevel) / a.train!.xpPerTick.realistic + keep);
         expect(realistic + (a.strict!.travel ?? 0)).toBeGreaterThanOrEqual(Math.max(...a.strict!.ticks));
     }
     expect(() => validateIronmanActivities([{ ...activities.find(a => a.id === 'thieve-knights')!, strict: { segment: 'r 01-x', run: '1', ticks: [9, 9, 9], travel: 9 } }]))
         .toThrow(/invalid strict proof/);
     const audit = auditBoardRules(optimizedFrozen('realistic'));
     for (const id of strict) expect(audit.notStrict).not.toContain(id);
-    // A bench from a kit preset is MEASURED but not strict.
-    expect(activities.find(a => a.id === 'plague-city')).toMatchObject({ evidence: 'MEASURED' });
-    expect(audit.notStrict).toContain('plague-city');
+    expect(audit.notStrict).toEqual([]);
 
     const base = { label: 'X', guideOrder: 1, kind: 'quest' as const, qp: MAX_QP, ticks: { floor: 1, realistic: 1 }, source: 'test' };
     expect(() => validateIronmanActivities([{ ...base, id: 'x', evidence: 'ESTIMATE', strict: { segment: 'r 01-x', run: '1', ticks: [1, 1, 1] } }]))
