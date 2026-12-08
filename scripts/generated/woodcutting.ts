@@ -684,7 +684,11 @@ try {
                 }
                 // WC_BANK_LOGS: the next tree's click goes out in the deposit's tick. The server runs the deposits first,
                 // then the click closes the bank (OpLocHandler clearPendingAction) and walks there; the pack is the receipt.
-                if (BANK_LOGS > 0 && boneAmounts.length === 0 && depReqs.length + 2 <= 5) {
+                const needsMoreBowsAfterDeposit =
+                    !FLETCH_BANK
+                    || !FLETCH_USE_BANK_STRINGS
+                    || willowLogsForBankStrings(fxp(), xpForLevel(FLETCH_TARGET), bankBowStrings, bankUnstrungLongbows + heldUnstrungBefore) > 0;
+                if ((BANK_LOGS > 0 || (FLETCH_BANK && needsMoreBowsAfterDeposit)) && boneAmounts.length === 0 && depReqs.length + 2 <= 5) {
                     const next = choose();
                     if (next) {
                         await s.direct({ type: 'interactLoc', x: next.x, z: next.z, locId: next.id, optionIndex: next.op, reason: 'SDK' });

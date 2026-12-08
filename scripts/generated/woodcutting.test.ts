@@ -62,3 +62,9 @@ test('choose takes a normal tree first while the knife is held with no normal lo
     // WC_TREE keeps a normal tree in the choice while logs are few.
     expect(choose).toContain("!(fewLogs && t.kind === 'tree')");
 });
+
+test('restock pre-approaches the next willow tree for WC_FLETCH_BANK=1 only while more logs are needed', () => {
+    const restock = source.slice(source.indexOf('const restock = async'), source.indexOf('const buryOn ='));
+    expect(restock).toContain('needsMoreBowsAfterDeposit');
+    expect(restock).toContain('BANK_LOGS > 0 || (FLETCH_BANK && needsMoreBowsAfterDeposit)');
+});

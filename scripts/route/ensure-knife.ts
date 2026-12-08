@@ -7,10 +7,12 @@ import { ledgerPhaseOf, setLedgerPhase } from '../../packages/core/src/ledger';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { knownBanks } from '../../packages/core/src/trip';
 import { goTo } from '../../packages/core/src/walk';
-import { dismissDialogs, ensureFreshBankOpen, hasDirectChannel } from '../../packages/workers/src/bank-artisan/burst';
+import { depositItemsBatchFast, dismissDialogs, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/burst';
 import { KNIFE } from '../../packages/workers/src/gather/knife-reset';
 
 export const LUMBRIDGE_KNIFE = { x: 3224, z: 3202, level: 0 } as const;
+export const SEERS_KNIFE = { x: 2704, z: 3475, level: 0 } as const;
+export const SEERS_BANK = { x: 2725, z: 3493, level: 0 } as const;
 export const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
 const KNIFE_RESPAWN_WAIT_TICKS = 50;
 
@@ -73,6 +75,102 @@ export async function ensureKnife(
         await s.bot.closeBank().catch(() => undefined);
         return { ok: true, source: 'bank', ticks: s.tick() - start };
     }
+    const CAMELOT_TELE_RUNES: readonly { id: number; min: number }[] = [
+        { id: 563, min: 1 },
+        { id: 556, min: 5 },
+    ];
+    const LUMBRIDGE_TELE_RUNES: readonly { id: number; min: number }[] = [
+        { id: 563, min: 1 },
+        { id: 556, min: 3 },
+        { id: 557, min: 1 },
+    ];
+    const LUMBRIDGE_TELE_COMPONENT = 1167;
+    const LUMBRIDGE_SPAWN = { x: 3222, z: 3218, level: 0 } as const;
+    const useSeersKnife =
+        near(SEERS_BANK, 30)
+        || ((s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 45
+            && !near(DRAYNOR_BANK, 60)
+            && !near(LUMBRIDGE_KNIFE, 60));
+    const knifeTarget = useSeersKnife ? SEERS_KNIFE : LUMBRIDGE_KNIFE;
+    const teleToSeers = useSeersKnife && !near(knifeTarget, 60) && (s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 45;
+    const teleBackToLumbridge = useSeersKnife && opts.bankFinal !== false && (s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 31;
+    const teleRunes: readonly { id: number; min: number }[] = [
+        ...(teleToSeers ? CAMELOT_TELE_RUNES : []),
+        ...(teleBackToLumbridge ? LUMBRIDGE_TELE_RUNES : []),
+    ];
+    // Merge minimum counts for overlapping rune IDs (e.g. Law/Air) when pulling both teleports in one bank visit.
+    const mergedTeleRunes: { id: number; min: number }[] = [];
+    for (const r of teleRunes) {
+        const cur = mergedTeleRunes.find(x => x.id === r.id);
+        if (cur) cur.min += r.min;
+        else mergedTeleRunes.push({ id: r.id, min: r.min });
+    }
+    const pulledIds = new Set<number>();
+    let canLumbridgeAfterKnife = false;
+    if (mergedTeleRunes.length > 0) {
+        const bankItems = (s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? []) as { id: number; count: number }[];
+        const curInv = inv();
+        const cntInv = (id: number) => curInv.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const cntBank = (id: number) => bankItems.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const pull = (reqsSpec: readonly { id: number; min: number }[]) => {
+            const reqs = reqsSpec.flatMap(r => {
+                const need = Math.max(0, r.min - cntInv(r.id) - (pulledIds.has(r.id) ? 0 : 0));
+                return need > 0 && cntBank(r.id) >= need ? [{ id: r.id, amount: need }] : [];
+            });
+            return reqs;
+        };
+        const toPull = pull(mergedTeleRunes);
+        const newSlots = toPull.filter(r => cntInv(r.id) === 0).length;
+        if (toPull.length > 0 && curInv.length + newSlots <= 27) {
+            if (hasDirectChannel(s)) {
+                await withdrawItemsBatchFast(s, toPull, { stop: over, timeoutTicks: 5 });
+            } else {
+                for (const r of toPull) {
+                    const row = bankItems.find(i => i.id === r.id);
+                    if (row) await s.bot.withdrawItem(r.id, r.amount);
+                }
+            }
+            for (const r of toPull) pulledIds.add(r.id);
+            canLumbridgeAfterKnife = teleBackToLumbridge && LUMBRIDGE_TELE_RUNES.every(r => inv().some(i => i.id === r.id && i.count >= r.min));
+        } else if (!teleToSeers && teleBackToLumbridge) {
+            const lumReqs = pull(LUMBRIDGE_TELE_RUNES);
+            const lumSlots = lumReqs.filter(r => cntInv(r.id) === 0).length;
+            if (lumReqs.length > 0 && curInv.length + lumSlots <= 27) {
+                if (hasDirectChannel(s)) {
+                    await withdrawItemsBatchFast(s, lumReqs, { stop: over, timeoutTicks: 5 });
+                } else {
+                    for (const r of lumReqs) {
+                        const row = bankItems.find(i => i.id === r.id);
+                        if (row) await s.bot.withdrawItem(r.id, r.amount);
+                    }
+                }
+                for (const r of lumReqs) pulledIds.add(r.id);
+                canLumbridgeAfterKnife = LUMBRIDGE_TELE_RUNES.every(r => inv().some(i => i.id === r.id && i.count >= r.min));
+            }
+        }
+    }
+    if (!teleBackToLumbridge && !useSeersKnife && !near(knifeTarget, 60) && (s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 31) {
+        const bankItems = (s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? []) as { id: number; count: number }[];
+        const curInv = inv();
+        const cntInv = (id: number) => curInv.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const cntBank = (id: number) => bankItems.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const lumReqs = LUMBRIDGE_TELE_RUNES.flatMap(r => {
+            const need = Math.max(0, r.min - cntInv(r.id));
+            return need > 0 && cntBank(r.id) >= need ? [{ id: r.id, amount: need }] : [];
+        });
+        const newSlots = lumReqs.filter(r => cntInv(r.id) === 0).length;
+        if (lumReqs.length > 0 && curInv.length + newSlots <= 27) {
+            if (hasDirectChannel(s)) {
+                await withdrawItemsBatchFast(s, lumReqs, { stop: over, timeoutTicks: 5 });
+            } else {
+                for (const r of lumReqs) {
+                    const row = bankItems.find(i => i.id === r.id);
+                    if (row) await s.bot.withdrawItem(r.id, r.amount);
+                }
+            }
+            for (const r of lumReqs) pulledIds.add(r.id);
+        }
+    }
     if (inv().length >= 28) {
         const spare = inv().find(i => i.id !== KNIFE);
         if (spare) {
@@ -82,7 +180,7 @@ export async function ensureKnife(
     }
     await s.bot.closeBank().catch(() => undefined);
 
-    await walkTo(LUMBRIDGE_KNIFE, 'Lumbridge knife');
+    await walkTo(knifeTarget, useSeersKnife ? 'Seers knife' : 'Lumbridge knife');
     let picked = held() > 0;
     for (let i = 0; i < KNIFE_RESPAWN_WAIT_TICKS && !picked && !over(); i++) {
         const ground = s.sdk.findGroundItem(/^knife$/i);
@@ -96,12 +194,29 @@ export async function ensureKnife(
     }
     if (held() < 1) throw Error('ensure-knife could not pick up Lumbridge knife');
 
+    let finalBankTarget: { x: number; z: number; level: number } = useSeersKnife ? SEERS_BANK : DRAYNOR_BANK;
+    if (canLumbridgeAfterKnife && !near(DRAYNOR_BANK, 80)) {
+        if (typeof s.direct === 'function') {
+            await s.direct({ type: 'clickComponent', componentId: LUMBRIDGE_TELE_COMPONENT, reason: 'SDK' });
+            await waitUntil(s, () => near(LUMBRIDGE_SPAWN, 8) || over(), { timeoutTicks: 8 });
+        }
+        if (near(LUMBRIDGE_SPAWN, 16)) {
+            finalBankTarget = DRAYNOR_BANK;
+        }
+    }
+
     if (opts.bankFinal !== false) {
-        await openBankAt(DRAYNOR_BANK);
-        const kRow = inv().find(i => i.id === KNIFE);
-        if (kRow) {
-            await s.bot.depositItem(kRow, -1);
-            await waitUntil(s, () => bankCount() > 0 || over(), { timeoutTicks: 5 });
+        await openBankAt(finalBankTarget);
+        const depIds = pulledIds.size > 0 ? [KNIFE, ...pulledIds] : [KNIFE];
+        const present = depIds.filter(id => inv().some(i => i.id === id));
+        if (present.length > 0 && hasDirectChannel(s)) {
+            await depositItemsBatchFast(s, present.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 5 });
+        } else {
+            const kRow = inv().find(i => i.id === KNIFE);
+            if (kRow) {
+                await s.bot.depositItem(kRow, -1);
+                await waitUntil(s, () => bankCount() > 0 || over(), { timeoutTicks: 5 });
+            }
         }
         await s.bot.closeBank().catch(() => undefined);
     }
