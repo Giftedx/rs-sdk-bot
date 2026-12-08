@@ -1424,14 +1424,26 @@ export async function reachStart(
             [4556, 2514, 3613, (_x, z) => z >= 3616],
             [4558, 2514, 3617, (_x, z) => z >= 3620],
         ];
-        for (const [id, x, z, landed] of rocks) {
-            for (let i = 0; i < 8 && !(pos() && landed(pos()!.worldX, pos()!.worldZ)); i++) {
+        const tideCount = () => (st()?.gameMessages ?? []).filter((m: any) => /tide sweeps you back/i.test(m.text ?? '')).length;
+        for (let i = 0, slips = 0; i < rocks.length; ) {
+            const [id, x, z, landed] = rocks[i]!;
+            const sweep0 = tideCount();
+            const swept = () => i > 0 && ((pos()?.worldZ ?? 9999) <= 3596 || tideCount() > sweep0);
+            for (let k = 0; k < 8 && !(pos() && landed(pos()!.worldX, pos()!.worldZ)) && !swept(); k++) {
                 const loc = (st()?.nearbyLocs ?? []).find((l: any) => l.id === id && Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1);
                 if (loc) await s.bot.interactLoc(loc, 1);
                 else await s.direct({ type: 'interactLoc', locId: id, x, z, optionIndex: 1, reason: 'SDK' });
-                await waitUntil(s, () => !!pos() && landed(pos()!.worldX, pos()!.worldZ), { timeoutTicks: 10 });
+                await waitUntil(s, () => (!!pos() && landed(pos()!.worldX, pos()!.worldZ)) || swept(), { timeoutTicks: 10 });
             }
-            if (!(pos() && landed(pos()!.worldX, pos()!.worldZ))) throw Error(`Horror basalt rock jump failed at ${x},${z}`);
+            if (pos() && landed(pos()!.worldX, pos()!.worldZ)) {
+                i++;
+                continue;
+            }
+            if (swept() && ++slips <= 8) {
+                i = 0;
+                continue;
+            }
+            throw Error(`Horror basalt rock jump failed at ${x},${z}`);
         }
         const r = await walkPath(deps, [{ x: start.x, z: start.z, tol: 2 }], { maxTicks: 80 });
         if (!r.ok) throw Error(`Horror lighthouse approach failed: ${r.detail}`);

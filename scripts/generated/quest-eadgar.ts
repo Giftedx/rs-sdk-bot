@@ -103,16 +103,17 @@ try {
             await q.walk('to back rocks', [{ x: ROCKS_BACK.x, z: ROCKS_BACK.z + 1, tol: 0 }]);
             await op('back rocks', ROCKS_BACK, () => z() <= 3627);
         }
-        if (z() >= 3613) {
-            await missiles(true);
-            await q.walk('to troll rocks top', [{ x: ROCKS_S.x, z: ROCKS_S.z + 1, tol: 0 }]);
-            await op('troll rocks down', ROCKS_S, () => z() <= 3611);
-        }
         if (z() >= 3596) {
-            await missiles(true);
-            await q.walk('to death rocks top', [{ x: DEATH_ROCKS_TOP.x, z: DEATH_ROCKS_TOP.z + 1, tol: 0 }]);
-            await op('death rocks down', DEATH_ROCKS_TOP, () => z() <= 3593);
-            await missiles(false);
+            await withMissiles(async () => {
+                if (z() >= 3613) {
+                    await q.walk('to troll rocks top', [{ x: ROCKS_S.x, z: ROCKS_S.z + 1, tol: 0 }]);
+                    await op('troll rocks down', ROCKS_S, () => z() <= 3611);
+                }
+                if (z() >= 3596) {
+                    await q.walk('to death rocks top', [{ x: DEATH_ROCKS_TOP.x, z: DEATH_ROCKS_TOP.z + 1, tol: 0 }]);
+                    await op('death rocks down', DEATH_ROCKS_TOP, () => z() <= 3593);
+                }
+            });
         }
         await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
     };
@@ -129,14 +130,30 @@ try {
         if ((q.s.sdk.getSkill('Prayer')?.level ?? 0) < 40 || !!p?.activePrayers?.[MISSILES] === on || (on && (p?.prayerPoints ?? 0) <= 0)) return;
         await q.step(`missiles ${on}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: MISSILES, reason: 'SDK' }), () => !!(q.st() as any)?.prayers?.activePrayers?.[MISSILES] === on, 3, 3);
     };
+    const withMissiles = async (fn: () => Promise<void>) => {
+        const p: any = q.st()?.prayers;
+        const can = (q.s.sdk.getSkill('Prayer')?.level ?? 0) >= 40 && (p?.prayerPoints ?? 0) > 0;
+        if (q.prayerGuardOn() && can) {
+            const pm = q.protectPrayer(MISSILES);
+            try {
+                await q.waitUntil(() => !!(q.st() as any)?.prayers?.activePrayers?.[MISSILES], 4);
+                await fn();
+            } finally {
+                pm.release();
+            }
+            return;
+        }
+        await missiles(true);
+        try { await fn(); } finally { await missiles(false); }
+    };
     const toStronghold = async () => {
         // On before the walk to the rocks: the throwers reach the last tiles of that walk.
-        await missiles(true);
-        await q.walk('to death rocks', [{ x: DEATH_ROCKS_BOTTOM.x, z: DEATH_ROCKS_BOTTOM.z - 1, tol: 0 }]);
-        await op('death rocks up', DEATH_ROCKS_BOTTOM, () => z() >= 3596);
-        await q.walk('to troll rocks', [{ x: ROCKS_S.x, z: ROCKS_S.z - 1, tol: 0 }]);
-        await op('troll rocks', ROCKS_S, () => z() >= 3613);
-        await missiles(false);
+        await withMissiles(async () => {
+            await q.walk('to death rocks', [{ x: DEATH_ROCKS_BOTTOM.x, z: DEATH_ROCKS_BOTTOM.z - 1, tol: 0 }]);
+            await op('death rocks up', DEATH_ROCKS_BOTTOM, () => z() >= 3596);
+            await q.walk('to troll rocks', [{ x: ROCKS_S.x, z: ROCKS_S.z - 1, tol: 0 }]);
+            await op('troll rocks', ROCKS_S, () => z() >= 3613);
+        });
         await q.walk('to back rocks', [{ x: ROCKS_BACK.x, z: ROCKS_BACK.z - 1, tol: 0 }]);
         await op('back rocks', ROCKS_BACK, () => z() >= 3629);
         await q.walk('to secret door', [{ x: SECRET.x, z: SECRET.z - 1, tol: 1 }]);
