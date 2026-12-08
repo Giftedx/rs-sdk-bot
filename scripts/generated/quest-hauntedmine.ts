@@ -388,7 +388,10 @@ try {
             const meleeDist = bCur ? Math.max(Math.abs(mx - bgx), Math.abs(mz - bgz)) : 99;
             const meleeInNe = !hasWavePre && !!bCur && ne(bgx, bgz) && ne(mx, mz);
             const meleeAdjacent = !hasWavePre && !!bCur && meleeDist <= 1;
-            if ((onTrack(mx, mz) && !meleeAdjacent) || (ne(mx, mz) && !meleeInNe) || (mz >= 4462 && mx < 2790 && !meleeAdjacent)) {
+            // Casting at an NE ghost from 2796,4457 can make the server step north to 2796,4459 for LOS;
+            // allow the 3-tick cast window on the east edge (x >= 2795, z <= 4460) before exiting the pocket.
+            const castingInNe = !!castAt && castSpot === 'NE' && q.T() - lastCast < 4 && mx >= 2795 && mz <= 4460;
+            if ((onTrack(mx, mz) && !meleeAdjacent) || (ne(mx, mz) && !meleeInNe && !castingInNe) || (mz >= 4462 && mx < 2790 && !meleeAdjacent)) {
                 pushes++;
                 console.log(`BOSS ${q.T()} pushed to ${mx},${mz}`);
                 // Out of the pocket by its east side (2796,4457-4461); off the west half of the z 4462 track to row 4461.

@@ -9,6 +9,7 @@ import { blockedDoorsNear, doorBlock, doorBlocks, getKnownDoorFacts } from './fi
 import { npcBlockTiles, withNpcBlocks } from './npc-blocks';
 import { HINT_MOD, NO_CHANGES, WAYPOINT_LIMIT, changeBuilder, legKey, tileTable, windowKey, withHint, type ChangeTable } from './leg-key';
 import { cheb, tileKey, worldRepoRoot, type DoorBlock, type PathLength, type Tile } from './model';
+import { canTravelDirect, DIRECT_COLLISION_MASKS, resolveDirectCollisionGrid } from '../wasm-grid';
 import { unwrapGuarded } from '../worker-execution';
 
 let rsPath: { findLongPath: Function; getDoorAt: Function } | null = null;
@@ -156,9 +157,14 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     const getPf = () => pfMod ?? (pfMod = ensureRsPathSync());
     const getGrid = () => gridMod ?? (gridMod = ensureRsGridSync());
     const owner = {};
+    const resolvedCache = new WeakMap<DoorBlock[], DoorBlock[]>();
     const resolved = (blocked: DoorBlock[]): DoorBlock[] => {
+        let out = resolvedCache.get(blocked);
+        if (out) return out;
         const pf = getPf();
-        return blocked.map(b => b.whenAxis === undefined ? { ...b, ...pf.getDoorAt(b.level, b.x, b.z) } : b);
+        out = blocked.map(b => b.whenAxis === undefined ? { ...b, ...pf.getDoorAt(b.level, b.x, b.z) } : b);
+        resolvedCache.set(blocked, out);
+        return out;
     };
     const scoped = <T>(blocked: DoorBlock[], query: () => T): T => {
         if (activePathPolicy?.owner === owner && activePathPolicy.blocked === blocked) return query();
@@ -209,15 +215,21 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         // eitherWay: a one-way door of the policy joins its two sides, so a walk out through it is never refused.
         const walkable = (l: number, x: number, z: number): boolean => (pf as any).isTileWalkable(l, x, z);
         const oneWay = new Set(directionalMasks(blocked).map(m => pack(m.level, m.x, m.z)));
-        const labels = scoped(blocked, () => labelAreas(areaZones(areasOf().zones.keys()), walkable,
-            eitherWay(walkable, (l, x, z, dx, dz) => grid.canTravel(l, x, z, dx, dz, 1, 0, grid.CollisionType.NORMAL),
-                (l, x, z) => oneWay.has(pack(l, x, z))), { shared: false }));
+        const labels = scoped(blocked, () => {
+            const direct = resolveDirectCollisionGrid(grid);
+            return labelAreas(areaZones(areasOf().zones.keys()), walkable,
+                eitherWay(walkable, (l, x, z, dx, dz) => direct
+                    ? canTravelDirect(direct, l, x, z, dx, dz)
+                    : grid.canTravel(l, x, z, dx, dz, 1, 0, grid.CollisionType.NORMAL),
+                    (l, x, z) => oneWay.has(pack(l, x, z))), { shared: false });
+        });
         if (scopeLabels.size >= SCOPE_LABEL_KEEP) scopeLabels.delete(scopeLabels.keys().next().value!);
         scopeLabels.set(prefix, labels);
     };
     let lastBlocked: DoorBlock[] | undefined, lastShut = '', lastDanger: object | null | undefined, lastDk = '-';
     let interactionAreasScope = '';
     const interactionAreasCache = new Map<string, number[] | null>();
+    const reachedTilesCache = new Map<string, Int32Array>();
     const scopePrefix = (blocked: DoorBlock[]): string => {
         const d = activeDanger();
         let changed = false;
@@ -240,6 +252,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         if (changed) {
             interactionAreasScope = `kept:${lastShut}${lastDk}`;
             interactionAreasCache.clear();
+            reachedTilesCache.clear();
         }
         return interactionAreasScope || (interactionAreasScope = `kept:${lastShut}${lastDk}`);
     };
@@ -341,10 +354,34 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     // 113,368 tiles in 25 ms, where one findLongPath leg of 150 to 300 tiles costs 3.75 ms; its distances equalled the
     // findLongPath lengths on 4,773 of 4,773 walks of a search. It keeps only the distances to the route graph's tiles
     // (addTargets), so a few hundred floods stay in memory. A start gets its flood on its second measured walk.
-    const FLOOD_R = 340, FLOOD_SIDE = 2 * FLOOD_R + 1, FLOOD_KEEP = 64, FLOOD_AFTER = 2;
+    const FLOOD_R = 420, FLOOD_SIDE = 2 * FLOOD_R + 1, FLOOD_KEEP = 512, FLOOD_AFTER = 2;
     type Flood = { keys: Int32Array; dists: Uint16Array; complete: boolean; targets: number };
     const floods = new Map<string, Flood>(), floodMisses = new Map<string, number>();
+    const revFloods = new Map<string, Flood>(), revFloodMisses = new Map<string, number>();
     let floodsBuilt = 0;
+    const reachedTilesOf = (to: Tile, blocked: DoorBlock[], q: InteractionTarget): Int32Array => {
+        scopePrefix(blocked);
+        const k = `${to.level},${to.x},${to.z}:${interactionKey(q)}`;
+        let hit = reachedTilesCache.get(k);
+        if (hit) return hit;
+        const grid = getGrid();
+        const span = Math.max(q.width, q.height);
+        const list: number[] = [];
+        scoped(blocked, () => {
+            for (let ex = to.x - 1; ex <= to.x + span; ex++) {
+                if (ex < 0 || ex >= 16384) continue;
+                for (let ez = to.z - 1; ez <= to.z + span; ez++) {
+                    if (ez < 0 || ez >= 16384) continue;
+                    if (grid.reached(to.level, ex, ez, to.x, to.z, q.width, q.height, 1, q.angle, q.shape, q.blockAccessFlags)) {
+                        list.push(pack(to.level, ex, ez));
+                    }
+                }
+            }
+        });
+        hit = Int32Array.from(list);
+        reachedTilesCache.set(k, hit);
+        return hit;
+    };
     const scopeIds = new WeakMap<object, number>(), noDanger = {};
     let nextScopeId = 0;
     const idOf = (o: object) => { let id = scopeIds.get(o); if (id === undefined) scopeIds.set(o, id = ++nextScopeId); return id; };
@@ -378,26 +415,98 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         return undefined;
     };
     let seen: Uint16Array | null = null, qx: Uint16Array | null = null, qz: Uint16Array | null = null;
+    const { BLOCK_WEST, BLOCK_EAST, BLOCK_SOUTH, BLOCK_NORTH, BLOCK_SOUTH_WEST, BLOCK_SOUTH_EAST, BLOCK_NORTH_WEST, BLOCK_NORTH_EAST } = DIRECT_COLLISION_MASKS;
     const floodFrom = (from: Tile): Flood => {
         const grid = getGrid();
+        const direct = resolveDirectCollisionGrid(grid);
         const sBuf = seen ??= new Uint16Array(FLOOD_SIDE * FLOOD_SIDE);
         const xBuf = qx ??= new Uint16Array(FLOOD_SIDE * FLOOD_SIDE);
         const zBuf = qz ??= new Uint16Array(FLOOD_SIDE * FLOOD_SIDE);
         const x0 = from.x - FLOOD_R, z0 = from.z - FLOOD_R, lvl = from.level;
         let head = 0, tail = 0, complete = true;
         xBuf[tail] = FLOOD_R; zBuf[tail++] = FLOOD_R; sBuf[FLOOD_R * FLOOD_SIDE + FLOOD_R] = 1;
-        while (head < tail) {
-            const rx = xBuf[head]!, rz = zBuf[head++]!;
-            const x = x0 + rx, z = z0 + rz, d = sBuf[rx * FLOOD_SIDE + rz]! + 1;
-            for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-                if (!dx && !dz) continue;
-                const nrx = rx + dx, nrz = rz + dz;
-                if (nrx < 0 || nrz < 0 || nrx >= FLOOD_SIDE || nrz >= FLOOD_SIDE) { if (complete && grid.canTravel(lvl, x, z, dx, dz, 1, 0, grid.CollisionType.NORMAL)) complete = false; continue; }
-                const i = nrx * FLOOD_SIDE + nrz;
-                if (sBuf[i] || !grid.canTravel(lvl, x, z, dx, dz, 1, 0, grid.CollisionType.NORMAL)) continue;
-                sBuf[i] = d; xBuf[tail] = nrx; zBuf[tail++] = nrz;
+        if (direct) {
+            const mem = direct.mem(), validLvl = lvl >= 0 && lvl <= 3, lvlBase = direct.baseWord + (lvl << 22);
+            const rf = (x: number, z: number): number => {
+                if (!validLvl || (x | z) < 0 || x >= 16384 || z >= 16384) return -1;
+                const zp = mem[lvlBase + ((z >> 3) << 11) + (x >> 3)]!;
+                return zp ? (mem[(zp >>> 2) + ((x & 7) | ((z & 7) << 3))]! | 0) : -1;
+            };
+            while (head < tail) {
+                const rx = xBuf[head]!, rz = zBuf[head++]!;
+                const si = rx * FLOOD_SIDE + rz, d = sBuf[si]! + 1;
+                const x = x0 + rx, z = z0 + rz;
+                const wOk = (rf(x - 1, z) & BLOCK_WEST) === 0;
+                const eOk = (rf(x + 1, z) & BLOCK_EAST) === 0;
+                const sOk = (rf(x, z - 1) & BLOCK_SOUTH) === 0;
+                const nOk = (rf(x, z + 1) & BLOCK_NORTH) === 0;
+                if (rx > 0 && rx < FLOOD_SIDE - 1 && rz > 0 && rz < FLOOD_SIDE - 1) {
+                    if (wOk) {
+                        const i = si - FLOOD_SIDE;
+                        if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz; }
+                        if (sOk && !sBuf[i - 1] && (rf(x - 1, z - 1) & BLOCK_SOUTH_WEST) === 0) { sBuf[i - 1] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz - 1; }
+                        if (nOk && !sBuf[i + 1] && (rf(x - 1, z + 1) & BLOCK_NORTH_WEST) === 0) { sBuf[i + 1] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz + 1; }
+                    }
+                    if (eOk) {
+                        const i = si + FLOOD_SIDE;
+                        if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz; }
+                        if (sOk && !sBuf[i - 1] && (rf(x + 1, z - 1) & BLOCK_SOUTH_EAST) === 0) { sBuf[i - 1] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz - 1; }
+                        if (nOk && !sBuf[i + 1] && (rf(x + 1, z + 1) & BLOCK_NORTH_EAST) === 0) { sBuf[i + 1] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz + 1; }
+                    }
+                    if (sOk && !sBuf[si - 1]) { sBuf[si - 1] = d; xBuf[tail] = rx; zBuf[tail++] = rz - 1; }
+                    if (nOk && !sBuf[si + 1]) { sBuf[si + 1] = d; xBuf[tail] = rx; zBuf[tail++] = rz + 1; }
+                } else {
+                    if (wOk) {
+                        if (rx === 0) { complete = false; }
+                        else { const i = si - FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz; } }
+                        if (sOk && (rf(x - 1, z - 1) & BLOCK_SOUTH_WEST) === 0) {
+                            if (rx === 0 || rz === 0) { complete = false; }
+                            else { const i2 = si - FLOOD_SIDE - 1; if (!sBuf[i2]) { sBuf[i2] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz - 1; } }
+                        }
+                        if (nOk && (rf(x - 1, z + 1) & BLOCK_NORTH_WEST) === 0) {
+                            if (rx === 0 || rz === FLOOD_SIDE - 1) { complete = false; }
+                            else { const i2 = si - FLOOD_SIDE + 1; if (!sBuf[i2]) { sBuf[i2] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz + 1; } }
+                        }
+                    }
+                    if (eOk) {
+                        if (rx === FLOOD_SIDE - 1) { complete = false; }
+                        else { const i = si + FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz; } }
+                        if (sOk && (rf(x + 1, z - 1) & BLOCK_SOUTH_EAST) === 0) {
+                            if (rx === FLOOD_SIDE - 1 || rz === 0) { complete = false; }
+                            else { const i2 = si + FLOOD_SIDE - 1; if (!sBuf[i2]) { sBuf[i2] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz - 1; } }
+                        }
+                        if (nOk && (rf(x + 1, z + 1) & BLOCK_NORTH_EAST) === 0) {
+                            if (rx === FLOOD_SIDE - 1 || rz === FLOOD_SIDE - 1) { complete = false; }
+                            else { const i2 = si + FLOOD_SIDE + 1; if (!sBuf[i2]) { sBuf[i2] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz + 1; } }
+                        }
+                    }
+                    if (sOk) {
+                        if (rz === 0) { complete = false; }
+                        else { const i = si - 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx; zBuf[tail++] = rz - 1; } }
+                    }
+                    if (nOk) {
+                        if (rz === FLOOD_SIDE - 1) { complete = false; }
+                        else { const i = si + 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx; zBuf[tail++] = rz + 1; } }
+                    }
+                }
+            }
+        } else {
+            while (head < tail) {
+                const rx = xBuf[head]!, rz = zBuf[head++]!;
+                const x = x0 + rx, z = z0 + rz, d = sBuf[rx * FLOOD_SIDE + rz]! + 1;
+                for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+                    if (!dx && !dz) continue;
+                    const nrx = rx + dx, nrz = rz + dz;
+                    if (nrx < 0 || nrz < 0 || nrx >= FLOOD_SIDE || nrz >= FLOOD_SIDE) { if (complete && grid.canTravel(lvl, x, z, dx, dz, 1, 0, grid.CollisionType.NORMAL)) complete = false; continue; }
+                    const i = nrx * FLOOD_SIDE + nrz;
+                    if (sBuf[i] || !grid.canTravel(lvl, x, z, dx, dz, 1, 0, grid.CollisionType.NORMAL)) continue;
+                    sBuf[i] = d; xBuf[tail] = nrx; zBuf[tail++] = nrz;
+                }
             }
         }
+        return extractFlood(x0, z0, lvl, sBuf, xBuf, zBuf, tail, complete);
+    };
+    const extractFlood = (x0: number, z0: number, lvl: number, sBuf: Uint16Array, xBuf: Uint16Array, zBuf: Uint16Array, tail: number, complete: boolean): Flood => {
         const pairs: [number, number][] = [];
         for (let bx = x0 >> 6; bx <= (x0 + FLOOD_SIDE - 1) >> 6; bx++) for (let bz = z0 >> 6; bz <= (z0 + FLOOD_SIDE - 1) >> 6; bz++) {
             for (const k of targetBuckets.get(bucketOf(lvl, bx << 6, bz << 6)) ?? []) {
@@ -417,41 +526,252 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         }
         return { keys, dists, complete, targets: targetSet.size };
     };
-    // The length of a walk read from the flood of its start, null when the walk has no path, or undefined when the
-    // flood does not decide it (the walk then goes to findLongPath). A path that leaves the box is at least
-    // 2 * (FLOOD_R + 1) - cheb(start, goal) long, so a shorter distance inside the box is the shortest path.
+    const reverseFloodFrom = (center: Tile, seeds: readonly [number, number][]): Flood => {
+        const grid = getGrid();
+        const direct = resolveDirectCollisionGrid(grid);
+        const sBuf = seen ??= new Uint16Array(FLOOD_SIDE * FLOOD_SIDE);
+        const xBuf = qx ??= new Uint16Array(FLOOD_SIDE * FLOOD_SIDE);
+        const zBuf = qz ??= new Uint16Array(FLOOD_SIDE * FLOOD_SIDE);
+        const x0 = center.x - FLOOD_R, z0 = center.z - FLOOD_R, lvl = center.level;
+        let head = 0, tail = 0, complete = true;
+        for (let i = 0; i < seeds.length; i++) {
+            const [sx, sz] = seeds[i]!;
+            if (sx < 0 || sz < 0 || sx >= 16384 || sz >= 16384) continue;
+            const rx = sx - x0, rz = sz - z0;
+            if (rx < 0 || rz < 0 || rx >= FLOOD_SIDE || rz >= FLOOD_SIDE) continue;
+            const si = rx * FLOOD_SIDE + rz;
+            if (sBuf[si]) continue;
+            sBuf[si] = 1;
+            xBuf[tail] = rx;
+            zBuf[tail++] = rz;
+        }
+        if (direct) {
+            const mem = direct.mem(), validLvl = lvl >= 0 && lvl <= 3, lvlBase = direct.baseWord + (lvl << 22);
+            const rf = (x: number, z: number): number => {
+                if (!validLvl || (x | z) < 0 || x >= 16384 || z >= 16384) return -1;
+                const zp = mem[lvlBase + ((z >> 3) << 11) + (x >> 3)]!;
+                return zp ? (mem[(zp >>> 2) + ((x & 7) | ((z & 7) << 3))]! | 0) : -1;
+            };
+            while (head < tail) {
+                const rx = xBuf[head]!, rz = zBuf[head++]!;
+                const si = rx * FLOOD_SIDE + rz, d = sBuf[si]! + 1;
+                const x = x0 + rx, z = z0 + rz;
+                const cur = rf(x, z);
+                const fromWOk = (cur & BLOCK_EAST) === 0;
+                const fromEOk = (cur & BLOCK_WEST) === 0;
+                const fromSOk = (cur & BLOCK_NORTH) === 0;
+                const fromNOk = (cur & BLOCK_SOUTH) === 0;
+                if (rx > 0 && rx < FLOOD_SIDE - 1 && rz > 0 && rz < FLOOD_SIDE - 1 && x > 0 && x < 16383 && z > 0 && z < 16383) {
+                    if (fromWOk && !sBuf[si - FLOOD_SIDE]) { sBuf[si - FLOOD_SIDE] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz; }
+                    if (fromEOk && !sBuf[si + FLOOD_SIDE]) { sBuf[si + FLOOD_SIDE] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz; }
+                    if (fromSOk && !sBuf[si - 1]) { sBuf[si - 1] = d; xBuf[tail] = rx; zBuf[tail++] = rz - 1; }
+                    if (fromNOk && !sBuf[si + 1]) { sBuf[si + 1] = d; xBuf[tail] = rx; zBuf[tail++] = rz + 1; }
+                    if ((cur & BLOCK_NORTH_EAST) === 0 && !sBuf[si - FLOOD_SIDE - 1] && (rf(x, z - 1) & BLOCK_EAST) === 0 && (rf(x - 1, z) & BLOCK_NORTH) === 0) {
+                        sBuf[si - FLOOD_SIDE - 1] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz - 1;
+                    }
+                    if ((cur & BLOCK_NORTH_WEST) === 0 && !sBuf[si + FLOOD_SIDE - 1] && (rf(x, z - 1) & BLOCK_WEST) === 0 && (rf(x + 1, z) & BLOCK_NORTH) === 0) {
+                        sBuf[si + FLOOD_SIDE - 1] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz - 1;
+                    }
+                    if ((cur & BLOCK_SOUTH_EAST) === 0 && !sBuf[si - FLOOD_SIDE + 1] && (rf(x, z + 1) & BLOCK_EAST) === 0 && (rf(x - 1, z) & BLOCK_SOUTH) === 0) {
+                        sBuf[si - FLOOD_SIDE + 1] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz + 1;
+                    }
+                    if ((cur & BLOCK_SOUTH_WEST) === 0 && !sBuf[si + FLOOD_SIDE + 1] && (rf(x, z + 1) & BLOCK_WEST) === 0 && (rf(x + 1, z) & BLOCK_SOUTH) === 0) {
+                        sBuf[si + FLOOD_SIDE + 1] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz + 1;
+                    }
+                } else {
+                    if (x > 0 && fromWOk) {
+                        if (rx === 0) { complete = false; }
+                        else { const i = si - FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz; } }
+                    }
+                    if (x < 16383 && fromEOk) {
+                        if (rx === FLOOD_SIDE - 1) { complete = false; }
+                        else { const i = si + FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz; } }
+                    }
+                    if (z > 0 && fromSOk) {
+                        if (rz === 0) { complete = false; }
+                        else { const i = si - 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx; zBuf[tail++] = rz - 1; } }
+                    }
+                    if (z < 16383 && fromNOk) {
+                        if (rz === FLOOD_SIDE - 1) { complete = false; }
+                        else { const i = si + 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx; zBuf[tail++] = rz + 1; } }
+                    }
+                    if (x > 0 && z > 0 && (cur & BLOCK_NORTH_EAST) === 0 && (rf(x, z - 1) & BLOCK_EAST) === 0 && (rf(x - 1, z) & BLOCK_NORTH) === 0) {
+                        if (rx === 0 || rz === 0) { complete = false; }
+                        else { const i = si - FLOOD_SIDE - 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz - 1; } }
+                    }
+                    if (x < 16383 && z > 0 && (cur & BLOCK_NORTH_WEST) === 0 && (rf(x, z - 1) & BLOCK_WEST) === 0 && (rf(x + 1, z) & BLOCK_NORTH) === 0) {
+                        if (rx === FLOOD_SIDE - 1 || rz === 0) { complete = false; }
+                        else { const i = si + FLOOD_SIDE - 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz - 1; } }
+                    }
+                    if (x > 0 && z < 16383 && (cur & BLOCK_SOUTH_EAST) === 0 && (rf(x, z + 1) & BLOCK_EAST) === 0 && (rf(x - 1, z) & BLOCK_SOUTH) === 0) {
+                        if (rx === 0 || rz === FLOOD_SIDE - 1) { complete = false; }
+                        else { const i = si - FLOOD_SIDE + 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz + 1; } }
+                    }
+                    if (x < 16383 && z < 16383 && (cur & BLOCK_SOUTH_WEST) === 0 && (rf(x, z + 1) & BLOCK_WEST) === 0 && (rf(x + 1, z) & BLOCK_SOUTH) === 0) {
+                        if (rx === FLOOD_SIDE - 1 || rz === FLOOD_SIDE - 1) { complete = false; }
+                        else { const i = si + FLOOD_SIDE + 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz + 1; } }
+                    }
+                }
+            }
+        } else {
+            while (head < tail) {
+                const rx = xBuf[head]!, rz = zBuf[head++]!;
+                const x = x0 + rx, z = z0 + rz, d = sBuf[rx * FLOOD_SIDE + rz]! + 1;
+                for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+                    if (!dx && !dz) continue;
+                    const nx = x + dx, nz = z + dz;
+                    if (nx < 0 || nz < 0 || nx >= 16384 || nz >= 16384) continue;
+                    const nrx = rx + dx, nrz = rz + dz;
+                    if (nrx < 0 || nrz < 0 || nrx >= FLOOD_SIDE || nrz >= FLOOD_SIDE) {
+                        if (complete && grid.canTravel(lvl, nx, nz, -dx, -dz, 1, 0, grid.CollisionType.NORMAL)) complete = false;
+                        continue;
+                    }
+                    const i = nrx * FLOOD_SIDE + nrz;
+                    if (sBuf[i] || !grid.canTravel(lvl, nx, nz, -dx, -dz, 1, 0, grid.CollisionType.NORMAL)) continue;
+                    sBuf[i] = d; xBuf[tail] = nrx; zBuf[tail++] = nrz;
+                }
+            }
+        }
+        return extractFlood(x0, z0, lvl, sBuf, xBuf, zBuf, tail, complete);
+    };
+    // The length of a walk read from the flood of its start (or reverse flood of its goal), null when the walk has no
+    // path, or undefined when the flood does not decide it (the walk then goes to findLongPath). A path that leaves the
+    // box is at least 2 * (FLOOD_R + 1) - cheb(start, goal) long, so a shorter distance inside the box is the shortest path.
+    const cacheFloodPut = (map: Map<string, Flood>, key: string, f: Flood) => {
+        if (map.size >= FLOOD_KEEP) map.delete(map.keys().next().value!);
+        map.set(key, f);
+    };
+    const cacheFloodHit = (map: Map<string, Flood>, key: string, f: Flood) => {
+        map.delete(key);
+        map.set(key, f);
+    };
+    const noteMiss = (map: Map<string, number>, key: string): boolean => {
+        const n = (map.get(key) ?? 0) + 1;
+        if (n < FLOOD_AFTER) {
+            if (map.size >= 2048) map.delete(map.keys().next().value!);
+            map.set(key, n);
+            return false;
+        }
+        map.delete(key);
+        return true;
+    };
     const floodLength = (from: Tile, to: Tile, blocked: DoorBlock[], tol: number): number | null | undefined => {
         if (from.level !== to.level) return undefined;
-        const c = cheb(from, to), goal = pack(to.level, to.x, to.z);
-        if (c > FLOOD_R || !targetSet.has(goal)) return undefined;
-        const key = `${blocked.length ? idOf(blocked) : 0}:${idOf(activeDanger() ?? noDanger)}:${from.level},${from.x},${from.z}`;
-        let f = floods.get(key);
-        if (!f) {
-            const n = (floodMisses.get(key) ?? 0) + 1;
-            if (n < FLOOD_AFTER) {
-                if (floodMisses.size >= 2048) floodMisses.delete(floodMisses.keys().next().value!);
-                floodMisses.set(key, n);
-                return undefined;
-            }
-            floodMisses.delete(key);
-            f = scoped(blocked, () => floodFrom(from));
-            floodsBuilt++;
-            if (floods.size >= FLOOD_KEEP) floods.delete(floods.keys().next().value!);
-            floods.set(key, f);
+        const c = cheb(from, to);
+        if (c > FLOOD_R) return undefined;
+        const goal = pack(to.level, to.x, to.z), startKey = pack(from.level, from.x, from.z);
+        const goalTid = targetSet.get(goal), startTid = tol === 0 ? targetSet.get(startKey) : undefined;
+        if (goalTid === undefined && startTid === undefined) return undefined;
+        const scopeId = `${blocked.length ? idOf(blocked) : 0}:${idOf(activeDanger() ?? noDanger)}`;
+        const fKey = `${scopeId}:${from.level},${from.x},${from.z}`;
+        const rKey = `${scopeId}:0:${to.level},${to.x},${to.z}`;
+        const readFwd = (f: Flood): number | null | undefined => {
+            if (goalTid === undefined || goalTid >= f.targets) return undefined;
+            const d = lookupFloodDist(f, goal);
+            if (d !== undefined) return d <= 2 * (FLOOD_R + 1) - c ? d : undefined;
+            return tol === 0 && f.complete ? null : undefined;
+        };
+        const readRev = (rf: Flood): number | null | undefined => {
+            if (startTid === undefined || startTid >= rf.targets) return undefined;
+            const d = lookupFloodDist(rf, startKey);
+            if (d !== undefined) return d <= 2 * (FLOOD_R + 1) - c ? d : undefined;
+            return rf.complete ? null : undefined;
+        };
+        if (goalTid !== undefined) {
+            const f = floods.get(fKey);
+            if (f && goalTid < f.targets) { cacheFloodHit(floods, fKey, f); return readFwd(f); }
         }
-        // A tile added after the flood was taken is not in it.
-        if (targetSet.get(goal)! >= f.targets) return undefined;
-        const d = lookupFloodDist(f, goal);
-        if (d !== undefined) return d <= 2 * (FLOOD_R + 1) - c ? d : undefined;
-        // A goal the complete flood did not reach has no path. With a tolerance, findLongPath walks to the nearest
-        // tile it reaches, which the flood does not choose.
-        return tol === 0 && f.complete ? null : undefined;
+        if (tol === 0 && startTid !== undefined) {
+            const rf = revFloods.get(rKey);
+            if (rf && startTid < rf.targets) { cacheFloodHit(revFloods, rKey, rf); return readRev(rf); }
+        }
+        if (goalTid !== undefined && noteMiss(floodMisses, fKey)) {
+            const f = scoped(blocked, () => floodFrom(from));
+            floodsBuilt++;
+            cacheFloodPut(floods, fKey, f);
+            return readFwd(f);
+        }
+        if (tol === 0 && startTid !== undefined && noteMiss(revFloodMisses, rKey)) {
+            const rf = scoped(blocked, () => reverseFloodFrom(to, [[to.x, to.z]]));
+            floodsBuilt++;
+            cacheFloodPut(revFloods, rKey, rf);
+            return readRev(rf);
+        }
+        return undefined;
+    };
+    const floodInteractionLength = (from: Tile, to: Tile, blocked: DoorBlock[], q: InteractionTarget): number | null | undefined => {
+        if (from.level !== to.level) return undefined;
+        const span = Math.max(q.width, q.height);
+        if (span < 1 || span > 8) return undefined;
+        const maxC = cheb(from, to) + span + 1;
+        if (maxC > FLOOD_R) return undefined;
+        const reached = reachedTilesOf(to, blocked, q);
+        if (reached.length === 0) return null;
+        const startKey = pack(from.level, from.x, from.z);
+        if (cheb(from, to) <= span && reached.includes(startKey)) return 0;
+        const startTid = targetSet.get(startKey);
+        const scopeId = `${blocked.length ? idOf(blocked) : 0}:${idOf(activeDanger() ?? noDanger)}`;
+        const fKey = `${scopeId}:${from.level},${from.x},${from.z}`;
+        const rKey = `${scopeId}:1:${to.level},${to.x},${to.z}:${interactionKey(q)}`;
+        const readFwd = (f: Flood): number | null | undefined => {
+            let minD = Infinity;
+            for (let i = 0; i < reached.length; i++) {
+                const gk = reached[i]!;
+                const tid = targetSet.get(gk);
+                if (tid === undefined || tid >= f.targets) return undefined;
+                const d = lookupFloodDist(f, gk);
+                if (d !== undefined && d < minD) minD = d;
+            }
+            if (minD < Infinity) return minD <= 2 * (FLOOD_R + 1) - maxC && minD < WAYPOINT_LIMIT ? minD : undefined;
+            return f.complete ? null : undefined;
+        };
+        const readRev = (rf: Flood): number | null | undefined => {
+            if (startTid === undefined || startTid >= rf.targets) return undefined;
+            const d = lookupFloodDist(rf, startKey);
+            if (d !== undefined) return d <= 2 * (FLOOD_R + 1) - maxC && d < WAYPOINT_LIMIT ? d : undefined;
+            return rf.complete ? null : undefined;
+        };
+        if (startTid !== undefined) {
+            const rf = revFloods.get(rKey);
+            if (rf && startTid < rf.targets) { cacheFloodHit(revFloods, rKey, rf); return readRev(rf); }
+        }
+        const f = floods.get(fKey);
+        if (f) {
+            const v = readFwd(f);
+            if (v !== undefined) { cacheFloodHit(floods, fKey, f); return v; }
+        }
+        if (startTid !== undefined && noteMiss(revFloodMisses, rKey)) {
+            const seeds: [number, number][] = new Array(reached.length);
+            for (let i = 0; i < reached.length; i++) {
+                const k = reached[i]!;
+                seeds[i] = [(k >>> 14) & 0x3fff, k & 0x3fff];
+            }
+            const rf = scoped(blocked, () => reverseFloodFrom(to, seeds));
+            floodsBuilt++;
+            cacheFloodPut(revFloods, rKey, rf);
+            return readRev(rf);
+        }
+        let allReachedTargeted = true;
+        for (let i = 0; i < reached.length; i++) {
+            if (!targetSet.has(reached[i]!)) { allReachedTargeted = false; break; }
+        }
+        if (allReachedTargeted && noteMiss(floodMisses, fKey)) {
+            const f = scoped(blocked, () => floodFrom(from));
+            floodsBuilt++;
+            cacheFloodPut(floods, fKey, f);
+            return readFwd(f);
+        }
+        return undefined;
     };
     const measureNow = (from: Tile, to: Tile, blocked: DoorBlock[], tol: number, interaction?: InteractionTarget): number | null => {
         reachedGoal = false;
         const same = from.x === to.x && from.z === to.z;
         if (!interaction && !same && process.env.ROUTE_FLOOD !== '0') {
             const v = floodLength(from, to, blocked, tol);
+            if (v !== undefined) { reachedGoal = v !== null; return v; }
+        }
+        if (interaction && process.env.ROUTE_FLOOD !== '0') {
+            const v = floodInteractionLength(from, to, blocked, interaction);
             if (v !== undefined) { reachedGoal = v !== null; return v; }
         }
         if (!interaction) {
@@ -630,6 +950,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
             return guardRoute(getGrid(), acct, [from, to], query);
         } finally {
             interactionAreasCache.clear();
+            reachedTilesCache.clear();
             cache?.save();
             if (--dangerDepth === 0) {
                 lastBlocked = undefined;
