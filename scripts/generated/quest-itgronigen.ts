@@ -29,12 +29,12 @@ try {
     const prof = (label: string, pats: RegExp[], ok: () => boolean, stopOpen = false, plan?: readonly PlanToken[]) =>
         q.talk(label, /^observatory professor$/i, pats, ok, PROF, 80, stopOpen, plan);
     const up = async (label: string, l: { id: number; x: number; z: number }) => {
-        await q.walk(`to ${label}`, [{ x: l.x, z: l.z + 1, tol: 1 }]);
+        if (!q.near(l.x, l.z, 4)) await q.walk(`to ${label}`, [{ x: l.x, z: l.z + 1, tol: 3 }]);
         await q.step(label, () => q.opLoc(loc(l), 1), () => z() < 9000, 10, 4);
     };
     // Ladder down triggers two warning chat pages before if_close + p_delay(1) + telejump (quest_itgronigen.rs2:5-11).
     const climbDownReception = async (label: string) => {
-        await q.walk(`to ${label}`, [{ x: LADDER_RECEPTION.x, z: LADDER_RECEPTION.z + 1, tol: 1 }]);
+        if (!q.near(LADDER_RECEPTION.x, LADDER_RECEPTION.z, 4)) await q.walk(`to ${label}`, [{ x: LADDER_RECEPTION.x, z: LADDER_RECEPTION.z + 1, tol: 3 }]);
         for (let i = 0; i < 4 && z() <= 9000; i++) {
             await q.guard(label);
             await q.opLoc(loc(LADDER_RECEPTION), 1);
@@ -56,10 +56,10 @@ try {
     // 2. Down into the cavern; shortest rsmod-verified path to the chest, keep gate, and mould under the sack.
     await climbDownReception('reception ladder');
     await q.walk('to key chest', [
-        { x: 2426, z: 9464, tol: 2 }, { x: 2400, z: 9456, tol: 2 }, { x: 2388, z: 9466, tol: 2 },
-        { x: 2386, z: 9453, tol: 2 }, { x: 2397, z: 9446, tol: 2 }, { x: 2387, z: 9442, tol: 2 },
-        { x: 2371, z: 9443, tol: 2 }, { x: 2372, z: 9429, tol: 2 }, { x: 2400, z: 9421, tol: 2 },
-        { x: 2409, z: 9413, tol: 2 }, { x: KEY_CHEST.x - 1, z: KEY_CHEST.z, tol: 1 },
+        { x: 2426, z: 9464, tol: 3 }, { x: 2400, z: 9456, tol: 3 }, { x: 2388, z: 9466, tol: 3 },
+        { x: 2386, z: 9453, tol: 3 }, { x: 2397, z: 9446, tol: 3 }, { x: 2387, z: 9442, tol: 3 },
+        { x: 2371, z: 9443, tol: 3 }, { x: 2372, z: 9429, tol: 3 }, { x: 2400, z: 9421, tol: 3 },
+        { x: 2409, z: 9413, tol: 3 }, { x: KEY_CHEST.x - 1, z: KEY_CHEST.z, tol: 3 },
     ]);
     const chest = () => q.findLoc(l => l.x === KEY_CHEST.x && l.z === KEY_CHEST.z);
     await q.step('open chest', () => { const c = chest(); return c ? q.opLoc(c, 1) : q.waitTicks(1); }, () => chest()?.id === 2198, 8, 4);
@@ -68,14 +68,13 @@ try {
     q.milestone('key');
 
     await q.walk('to keep gate', [
-        { x: 2418, z: 9412, tol: 2 }, { x: 2395, z: 9425, tol: 2 }, { x: 2371, z: 9434, tol: 2 },
-        { x: 2371, z: 9448, tol: 2 }, { x: 2391, z: 9441, tol: 2 }, { x: 2386, z: 9458, tol: 2 },
-        { x: GATE.x, z: GATE.z + 1, tol: 0 },
+        { x: 2418, z: 9412, tol: 3 }, { x: 2395, z: 9425, tol: 3 }, { x: 2371, z: 9434, tol: 3 },
+        { x: 2371, z: 9448, tol: 3 }, { x: 2391, z: 9441, tol: 3 }, { x: 2386, z: 9458, tol: 3 },
+        { x: GATE.x, z: GATE.z + 1, tol: 1 },
     ]);
     // Gate unlocks + p_teleports across (z <= 9457) before chatplayer; close it before walking to sack.
     await q.step('keep gate', () => q.useOnLoc(ITEM.key, loc(GATE)), () => z() <= GATE.z, 8, 5);
     if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 4, true, ['R']);
-    await q.walk('to sack', [{ x: SACK.x + 1, z: SACK.z + 1, tol: 1 }]);
     await q.step('sack', () => q.opLoc(loc(SACK), 1), () => q.has(ITEM.mould), 8, 4);
     q.milestone('mould');
 
@@ -85,7 +84,7 @@ try {
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 4, true, ['R']);
         await q.opLoc(loc(GATE), 1);
     }, () => z() > GATE.z && !q.dialogOpen(), 8, 5);
-    await q.walk('to reception area', [{ x: 2404, z: 9455, tol: 2 }, { x: 2417, z: 9466, tol: 2 }]);
+    await q.walk('to reception area', [{ x: 2404, z: 9455, tol: 3 }, { x: 2417, z: 9466, tol: 3 }]);
     await up('reception up', UP_RECEPTION);
     await prof('mould', [], () => q.has(ITEM.glass), true);
     await q.step('lens', () => q.useOnItem(ITEM.glass, ITEM.mould), () => q.has(ITEM.lens), 6, 4);
@@ -95,13 +94,12 @@ try {
     // 4. Down again, through the cavern to the observatory ladder, then the telescope.
     await climbDownReception('reception ladder 2');
     await q.walk('to observatory ladder', [
-        { x: 2426, z: 9464, tol: 2 }, { x: 2400, z: 9456, tol: 2 }, { x: 2388, z: 9466, tol: 2 },
-        { x: 2386, z: 9453, tol: 2 }, { x: 2397, z: 9446, tol: 2 }, { x: 2387, z: 9442, tol: 2 },
-        { x: 2371, z: 9443, tol: 2 }, { x: 2372, z: 9429, tol: 2 }, { x: 2400, z: 9421, tol: 2 },
-        { x: 2411, z: 9429, tol: 2 }, { x: UP_OBSERVATORY.x + 1, z: UP_OBSERVATORY.z - 1, tol: 1 },
+        { x: 2426, z: 9464, tol: 3 }, { x: 2400, z: 9456, tol: 3 }, { x: 2388, z: 9466, tol: 3 },
+        { x: 2386, z: 9453, tol: 3 }, { x: 2397, z: 9446, tol: 3 }, { x: 2387, z: 9442, tol: 3 },
+        { x: 2371, z: 9443, tol: 3 }, { x: 2372, z: 9429, tol: 3 }, { x: 2400, z: 9421, tol: 3 },
+        { x: 2411, z: 9429, tol: 3 }, { x: UP_OBSERVATORY.x + 1, z: UP_OBSERVATORY.z - 1, tol: 3 },
     ]);
     await q.step('observatory ladder', () => q.opLoc(loc(UP_OBSERVATORY), 1), () => z() < 9000, 10, 4);
-    await q.walk('to telescope', [{ x: TELESCOPE.x, z: TELESCOPE.z + 1, tol: 1 }]);
     await q.step('telescope', () => q.opLoc(loc(TELESCOPE), 1), () => q.dialogOpen() || questDone || q.msgCount(/look through the telescope/i) > 0, 10, 4);
     if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen() || q.msgCount(/look through the telescope/i) > 0 || questDone, 6, true, ['R']);
     if (!questDone && q.msgCount(/look through the telescope/i) === 0) await q.waitUntil(() => q.msgCount(/look through the telescope/i) > 0 || questDone, 6);

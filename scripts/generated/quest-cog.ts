@@ -68,7 +68,7 @@ try {
 
     // 2. Tower ladder down; the black cog: water on it, take it, the black spindle beside the ladder.
     await q.climb('tower ladder down', ladderAt(LADDER_TOWER.x, LADDER_TOWER.z, /climb-down/i), /climb-down/i, () => z() > 9000);
-    await q.walk('to black cog', [{ x: 2578, z: 9642, tol: 2 }, { x: 2594, z: 9645, tol: 2 }, { x: 2609, z: 9638, tol: 2 }, { x: COG_AT.black.x - 1, z: COG_AT.black.z, tol: 1 }]);
+    await q.walk('to black cog', [{ x: 2578, z: 9642, tol: 3 }, { x: 2594, z: 9645, tol: 3 }, { x: 2609, z: 9638, tol: 3 }, { x: COG_AT.black.x - 1, z: COG_AT.black.z, tol: 3 }]);
     const c: any = (q.s as any).client;
     // The pour is seen as one bucket of water fewer: a strict pack may already hold an empty bucket.
     const water0 = q.cnt(ITEM.water);
@@ -82,37 +82,35 @@ try {
     }, () => q.cnt(ITEM.water) < water0 || q.sawText(/pour water over the cog/i), 8, 4);
     if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 6);
     await pickup('black cog', ITEM.black);
-    await q.walk('black back', [{ x: 2601, z: 9638, tol: 2 }, { x: 2594, z: 9645, tol: 2 }, { x: 2578, z: 9642, tol: 2 }, { x: 2571, z: 9643, tol: 1 }]);
+    await q.walk('black back', [{ x: 2601, z: 9638, tol: 3 }, { x: 2594, z: 9645, tol: 3 }, { x: 2578, z: 9642, tol: 3 }, { x: 2571, z: 9643, tol: 3 }]);
     await place('black spindle', ITEM.black, SPINDLE.black);
     q.milestone('black');
 
     // 3. The red cog far south, then up the ladder to the red spindle on level 0.
-    await q.walk('to red cog', [{ x: 2578, z: 9646, tol: 2 }, { x: 2584, z: 9640, tol: 2 }, { x: 2584, z: 9625, tol: 2 }, { x: 2593, z: 9617, tol: 2 }, { x: 2590, z: 9609, tol: 2 }, { x: 2584, z: 9612, tol: 1 }]);
+    await q.walk('to red cog', [{ x: 2578, z: 9646, tol: 3 }, { x: 2584, z: 9640, tol: 3 }, { x: 2584, z: 9625, tol: 3 }, { x: 2593, z: 9617, tol: 3 }, { x: 2590, z: 9609, tol: 3 }, { x: 2584, z: 9612, tol: 3 }]);
     await pickup('red cog', ITEM.red);
-    await q.walk('red back', [{ x: 2590, z: 9609, tol: 2 }, { x: 2593, z: 9617, tol: 2 }, { x: 2584, z: 9625, tol: 2 }, { x: 2584, z: 9640, tol: 2 }, { x: 2578, z: 9646, tol: 2 }, { x: 2567, z: 9643, tol: 1 }]);
+    await q.walk('red back', [{ x: 2590, z: 9609, tol: 3 }, { x: 2593, z: 9617, tol: 3 }, { x: 2584, z: 9625, tol: 3 }, { x: 2584, z: 9640, tol: 3 }, { x: 2578, z: 9646, tol: 3 }, { x: 2567, z: 9643, tol: 3 }]);
     await q.climb('ladder up red', ladderAt(LADDER_TOWER.x, LADDER_TOWER.z + 6400, /climb-up/i), /climb-up/i, () => z() < 9000);
     await place('red spindle', ITEM.red, SPINDLE.red);
     q.milestone('red');
 
     // 4. Down again: rat poison, the lever, poison on the trough, the gate, the white cog, the north ladder out.
     await q.climb('tower ladder down 2', ladderAt(LADDER_TOWER.x, LADDER_TOWER.z, /climb-down/i), /climb-down/i, () => z() > 9000);
-    await q.walk('to poison', [{ x: 2578, z: 9648, tol: 2 }, { x: 2573, z: 9651, tol: 2 }, { x: 2565, z: 9653, tol: 2 }, { x: 2562, z: 9659, tol: 2 }, { x: POISON_AT.x, z: POISON_AT.z, tol: 1 }]);
+    await q.walk('to poison', [{ x: 2578, z: 9648, tol: 3 }, { x: 2573, z: 9651, tol: 3 }, { x: 2565, z: 9653, tol: 3 }, { x: 2562, z: 9659, tol: 3 }, { x: POISON_AT.x, z: POISON_AT.z, tol: 3 }]);
     await pickup('poison', ITEM.poison);
-    await q.walk('to lever', [{ x: 2566, z: 9659, tol: 2 }, { x: 2577, z: 9659, tol: 2 }, { x: LEVER.x, z: LEVER.z, tol: 1 }]);
+    await q.walk('to lever', [{ x: 2566, z: 9659, tol: 3 }, { x: 2577, z: 9659, tol: 3 }, { x: LEVER.x, z: LEVER.z, tol: 3 }]);
     await q.step('lever', () => q.opLoc(loc(LEVER), 1), () => !!q.findLoc(l => l.x === LEVER.x && l.z === LEVER.z && l.id === 35), 8, 4);
     // The lever opens gate 37 (2595,9657) for 500 ticks (quest_cog_gates_and_levers.rs2:38-42), but the door table keeps it
     // blocked (kind unknown), so the planned walk ends at the cage bars. One client-routed click goes through the open gate.
     await q.dash('to trough', 2588, 9656, 1, 40);
     await q.step('poison trough', () => q.useOnLoc(ITEM.poison, loc(TROUGH)), () => !q.has(ITEM.poison), 10, 4);
     q.milestone('trough');
-    await near('to rat gate', { x: GATE_C.x, z: GATE_C.z }, 0);
     await q.step('rat gate', async () => { if (q.dialogOpen()) return q.converse([], () => !q.dialogOpen(), 4); return q.opLoc(loc(GATE_C), 1); }, () => x() <= GATE_C.x - 1, 8, 6);
     if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 6);
     await pickup('white cog', ITEM.white);
     await q.climb('north ladder up', ladderAt(2575, 9655, /climb-up/i), /climb-up/i, () => z() < 9000);
-    await q.walk('to tower', [{ x: 2575, z: 3251, tol: 1 }]);
     await inTower('white');
-    await q.walk('to stairs', [{ x: 2570, z: 3243, tol: 1 }, { x: 2571, z: 3241, tol: 1 }]);
+    await q.walk('to stairs', [{ x: 2570, z: 3243, tol: 2 }, { x: 2571, z: 3241, tol: 2 }]);
     await q.climb('stairs 0-1', stairs(/climb-up/i), /climb-up/i, () => lv() === 1);
     await q.climb('stairs 1-2', stairs(/climb-up/i), /climb-up/i, () => lv() === 2);
     await place('white spindle', ITEM.white, SPINDLE.white);
@@ -122,16 +120,16 @@ try {
     await q.climb('stairs 2-1', stairs(/climb-down/i), /climb-down/i, () => lv() === 1);
     await q.climb('stairs 1-0', stairs(/climb-down/i), /climb-down/i, () => lv() === 0);
     await outTower('blue');
-    await q.walk('to east ladder', [{ x: 2576, z: 3250, tol: 1 }, { x: 2587, z: 3249, tol: 2 }, { x: 2600, z: 3247, tol: 2 }, { x: 2611, z: 3256, tol: 2 }, { x: 2621, z: 3257, tol: 2 }, { x: LADDER_EAST.x, z: LADDER_EAST.z - 1, tol: 1 }]);
+    await q.walk('to east ladder', [{ x: 2576, z: 3250, tol: 3 }, { x: 2587, z: 3249, tol: 3 }, { x: 2600, z: 3247, tol: 3 }, { x: 2611, z: 3256, tol: 3 }, { x: 2621, z: 3257, tol: 3 }, { x: LADDER_EAST.x, z: LADDER_EAST.z - 1, tol: 3 }]);
     await q.climb('east ladder down', ladderAt(LADDER_EAST.x, LADDER_EAST.z, /climb-down/i), /climb-down/i, () => z() > 9000);
-    await q.walk('blue tunnel', [{ x: 2613, z: 9655, tol: 2 }, { x: 2616, z: 9640, tol: 2 }, { x: 2610, z: 9631, tol: 2 }, { x: 2608, z: 9618, tol: 2 }, { x: 2606, z: 9609, tol: 2 },
-        { x: 2600, z: 9606, tol: 2 }, { x: 2590, z: 9601, tol: 2 }, { x: 2580, z: 9601, tol: 2 }, { x: 2580, z: 9615, tol: 2 }, { x: 2580, z: 9628, tol: 2 }, { x: 2576, z: 9631, tol: 0 }]);
+    await q.walk('blue tunnel', [{ x: 2613, z: 9655, tol: 3 }, { x: 2616, z: 9640, tol: 3 }, { x: 2610, z: 9631, tol: 3 }, { x: 2608, z: 9618, tol: 3 }, { x: 2606, z: 9609, tol: 3 },
+        { x: 2600, z: 9606, tol: 3 }, { x: 2590, z: 9601, tol: 3 }, { x: 2580, z: 9601, tol: 3 }, { x: 2580, z: 9615, tol: 3 }, { x: 2580, z: 9628, tol: 3 }, { x: 2576, z: 9631, tol: 0 }]);
     await q.step('push wall', () => q.opLoc(loc(SECRET), q.opIndex(q.locAt(SECRET.x, SECRET.z), /push/i)), () => x() <= SECRET.x, 8, 5);
     await pickup('blue cog', ITEM.blue);
     await q.climb('blue ladder up', ladderAt(2572, 9631, /climb-up/i), /climb-up/i, () => z() < 9000);
-    await q.walk('to tower 2', [{ x: 2577, z: 3231, tol: 1 }, { x: 2577, z: 3248, tol: 1 }, { x: 2575, z: 3250, tol: 0 }]);
+    await q.walk('to tower 2', [{ x: 2577, z: 3231, tol: 3 }, { x: 2577, z: 3248, tol: 3 }]);
     await inTower('blue');
-    await q.walk('to stairs 2', [{ x: 2570, z: 3243, tol: 1 }, { x: 2571, z: 3241, tol: 1 }]);
+    await q.walk('to stairs 2', [{ x: 2570, z: 3243, tol: 2 }, { x: 2571, z: 3241, tol: 2 }]);
     await q.climb('stairs 0-1 b', stairs(/climb-up/i), /climb-up/i, () => lv() === 1);
     await place('blue spindle', ITEM.blue, SPINDLE.blue);
     q.milestone('blue');

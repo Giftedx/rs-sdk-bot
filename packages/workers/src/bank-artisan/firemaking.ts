@@ -95,6 +95,7 @@ export interface FiremakingOptions {
     batch?: number;
     burnOnly?: boolean;
     clearPack?: boolean;
+    packOnly?: boolean;
     returnToBank?: boolean;
     stop?: () => boolean;
 }
@@ -122,6 +123,7 @@ export function firemakingOptions(env: Record<string, string | undefined> = proc
             ? { progressive: true, batch: int('BATCH', 27, 1, 27), ...(env.PROGRESSIVE === 'stock' ? { stock: true } : {}) }
             : {}),
         ...(env.CLEAR_PACK === '1' ? { clearPack: true } : {}),
+        ...(env.PACK_ONLY === '1' ? { packOnly: true } : {}),
     };
 }
 
@@ -774,7 +776,11 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
         if (guarded) continuation();
         const pre = firemakingPreflight(o.progressive ? { ...o, log: progressiveFiremakingLog(startLevel) } : o, { plane: pos().level, baseLevel: startLevel, level: s.sdk.getSkill(FIREMAKING)!.level });
         if (pre) throw new Refusal(pre);
-        await openBank();
+        const skipEntryBank = Boolean(
+            o.packOnly && !o.clearPack && !o.progressive && !o.returnToBank
+            && held(L.id) > 0 && (held(TINDERBOX) + worn(TINDERBOX)) > 0,
+        );
+        if (!skipEntryBank) await openBank();
         const pick = () => {
             const k = o.stock ? progressiveStockLog(base(), id => held(id) + banked(id)) : progressiveFiremakingLog(base());
             if (k) L = LOGS[k];

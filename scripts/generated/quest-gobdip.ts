@@ -34,9 +34,9 @@ try {
     }, () => q.has(ITEM.orange) && q.has(ITEM.blue), 3, 4);
     q.milestone('dyed');
 
-    // 3. Falador teleport (2965,3378), then the run north to the generals.
-    await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
-    await q.walk('to generals', [{ x: WARTFACE.x, z: WARTFACE.z - 2, tol: 2 }]);
+    // 3. Falador teleport (2965,3378), then the run north to the generals (direct when runes are missing).
+    await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378, { walkTo: { x: WARTFACE.x, z: WARTFACE.z - 2 } });
+    if (!q.near(WARTFACE.x, WARTFACE.z - 2, 3)) await q.walk('to generals', [{ x: WARTFACE.x, z: WARTFACE.z - 2, tol: 2 }]);
     // The generals' hut has a shut double door in its south wall (2957,3509 and 2958,3509); opening one leaf admits LoS.
     await q.openDoor('hut door', 2957, 3509);
     q.milestone('village');
