@@ -3,7 +3,40 @@
 // (cut_logs.rs2). OpLoc/OpNpc/OpHeld clear that pending cut before execution while keeping %action_delay.
 export const KNIFE = 946;
 export const NORMAL_LOGS = 1511;
+export const OAK_LOGS = 1521;
+export const WILLOW_LOGS = 1519;
 export const USER_EVENT_CAP = 5;
+
+export interface KnifeResetLogSpec {
+    readonly id: number;
+    readonly fletchLevel: number;
+    readonly menu: 'skill_multi3:make1_a' | 'skill_multi2:make1_a';
+}
+
+export const RESET_LOG_SPECS: readonly KnifeResetLogSpec[] = [
+    { id: NORMAL_LOGS, fletchLevel: 1, menu: 'skill_multi3:make1_a' },
+    { id: OAK_LOGS, fletchLevel: 20, menu: 'skill_multi2:make1_a' },
+    { id: WILLOW_LOGS, fletchLevel: 35, menu: 'skill_multi2:make1_a' },
+];
+
+/** Pick the preferred fletchable log in `items` eligible at `fletchLevel` (normal logs first). */
+export function pickKnifeResetLog(
+    items: readonly { id: number; count?: number }[],
+    fletchLevel = 1,
+): KnifeResetLogSpec | undefined {
+    return RESET_LOG_SPECS.find(
+        spec => fletchLevel >= spec.fletchLevel && items.some(i => i.id === spec.id && (i.count ?? 1) > 0),
+    );
+}
+
+/** Return the matching knife-reset log spec when `inventory` holds both a knife and an eligible log. */
+export function findKnifeResetLog(
+    inventory: readonly { id: number; count?: number }[],
+    fletchLevel = 1,
+): KnifeResetLogSpec | undefined {
+    if (!inventory.some(i => i.id === KNIFE && (i.count ?? 1) > 0)) return undefined;
+    return pickKnifeResetLog(inventory, fletchLevel);
+}
 
 export type KnifeAction =
     | { type: 'useItemOnItem'; sourceSlot: number; targetSlot: number; reason?: string }
@@ -77,13 +110,14 @@ export async function dropSlotsBurst(
     return dropped;
 }
 
-/** Build the knife-on-logs + Make 1 action pair, or undefined when knife or normal logs are missing. */
+/** Build the knife-on-logs + Make 1 action pair, or undefined when knife or target log is missing. */
 export function knifeCut(
     inventory: readonly { id: number; slot: number }[],
     make1: number,
+    logId = NORMAL_LOGS,
 ): KnifeAction[] | undefined {
     const knife = inventory.find(i => i.id === KNIFE)?.slot;
-    const log = inventory.find(i => i.id === NORMAL_LOGS)?.slot;
+    const log = inventory.find(i => i.id === logId)?.slot;
     if (knife === undefined || log === undefined) return undefined;
     return [
         { type: 'useItemOnItem', sourceSlot: knife, targetSlot: log },
