@@ -439,7 +439,7 @@ export async function runWool(
     s: Session,
     // heldWool: a finite order may start with raw wool an earlier route segment sheared; it counts as gathered.
     // dukeTalisman: collects Duke Horacio's Air talisman on castle L1 after spinning and descends North stairs.
-    opts: { cap?: number; maxTrips?: number; stop?: () => boolean; deps?: GatherExternalDeps; questBalls?: number; heldWool?: boolean; dukeTalisman?: boolean } = {},
+    opts: { cap?: number; maxTrips?: number; stop?: () => boolean; deps?: GatherExternalDeps; questBalls?: number; heldWool?: boolean; dukeTalisman?: boolean; returnToFred?: boolean } = {},
 ) {
     const CAP = opts.cap ?? 15000;
     const MAX_TRIPS = opts.maxTrips ?? Infinity;
@@ -826,7 +826,7 @@ export async function runWool(
             } else {
                 await climbLumbridgeSouthStairs(0);
             }
-            await returnToFred();
+            if (opts.returnToFred !== false) await returnToFred();
             return { ok: !over(), ...stock() };
         }
         if (!inv().some(i => /^shears$/i.test(i.name))) {

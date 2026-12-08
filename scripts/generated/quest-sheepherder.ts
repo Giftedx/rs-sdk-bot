@@ -113,8 +113,24 @@ try {
     const pick = (n: number): any => copies(n).map((m: any) => ({ m, p: planFrom(m.index)({ x: m.x, z: m.z }, null) }))
         .filter(c => c.p).sort((a, b) => (a.p!.length * 2 + q.cheb(a.m.x, a.m.z) / 2) - (b.p!.length * 2 + q.cheb(b.m.x, b.m.z) / 2))[0]?.m;
     const left = new Set(questDone ? [] : [1, 2, 3, 4]);
+    const inPenQueue: Array<{ n: number; jumpedAt: number }> = [];
+    const feedPending = async () => {
+        if (!inPenQueue.length) return;
+        await gateIn();
+        while (inPenQueue.length) {
+            const item = inPenQueue.shift()!;
+            const bones = BONES[item.n]!;
+            await q.step(`feed ${item.n}`, () => { const k = (q.st()?.nearbyNpcs ?? []).filter((o: any) => o.name === `Diseased sheep ${item.n}` && inPen(o.x, o.z))[0]; return k ? q.useOnNpc(ITEM.feed, k) : q.waitTicks(1); }, () => q.dialogOpen() || !!ground(bones), 10, 4);
+            await q.converse([], () => !q.dialogOpen(), 6);
+            await q.waitUntil(() => !!ground(bones), 6);
+            await pickup(`bones ${item.n}`, bones);
+            q.milestone(`fed${item.n}`);
+        }
+        if (left.size) await gateOut();
+    };
+    const ORDER = [1, 2, 3, 4];
     while (left.size) {
-        const n = [...left].sort((a, b) => q.cheb(SPAWN[a]!.x, SPAWN[a]!.z) - q.cheb(SPAWN[b]!.x, SPAWN[b]!.z))[0]!;
+        const n = ORDER.find(k => left.has(k))!;
         // Its bones in the pack (a resume): the server refuses the prod, and the furnace pass below burns them.
         if (q.has(BONES[n]!)) { left.delete(n); continue; }
         // Sheep 1 grazes south of the pen; the walk round the pen's east side is given as waypoints.
@@ -152,11 +168,19 @@ try {
             const own = ownMove(lastTick, lastSeen, sheepAt, pending), wandering = own && ownBefore;
             ownBefore = own;
             lastSeen = sheepAt;
-            // A copy that gets no closer to the gate zone in 60 ticks is boxed in (a pocket, or other NPCs): the next copy.
+            // A copy that gets no closer to the gate zone in 28 ticks is boxed in (a pocket, or other NPCs): the next copy.
             const left2 = planFrom(cur.index)(sheepAt, null)?.length ?? Infinity;
             if (left2 < bestAt) { bestAt = left2; bestTick = q.T(); }
-            else if (q.T() - bestTick > 60) {
-                console.log(`NOTE sheep ${n} copy ${cur.index} made no progress at ${sheepAt.x},${sheepAt.z} for 60 ticks; next copy`);
+            // If a previously jumped sheep nears the 150-tick pen despawn timer, pause to feed it safely.
+            if (inPenQueue.length > 0 && q.T() - inPenQueue[0]!.jumpedAt >= 115) {
+                await feedPending();
+                bestTick = q.T();
+                walkTo = '';
+                pending = null;
+                continue;
+            }
+            if (q.T() - bestTick > 28) {
+                console.log(`NOTE sheep ${n} copy ${cur.index} made no progress at ${sheepAt.x},${sheepAt.z} for 28 ticks; next copy`);
                 banned.add(cur.index); m = null; bestAt = Infinity; bestTick = q.T();
                 continue;
             }
@@ -183,17 +207,13 @@ try {
         console.log(`NOTE sheep ${n} in the pen after ${prods} prods (${walks} walk ticks, ${waits} waits, ${missed} missed, ${stops} wander stops) in ${q.T() - t0} ticks at ${q.T()}`);
         left.delete(n);
         q.milestone(`sheep${n}`);
-        // The jumped sheep is a new NPC that lasts 150 ticks (npc_add(..., 150), diseased_sheep.rs2:95), so it is
-        // fed at once: in, the feed (it drops its bones, :139-164), the bones picked up, out.
-        await gateIn();
-        const bones = BONES[n]!;
-        await q.step(`feed ${n}`, () => { const k = (q.st()?.nearbyNpcs ?? []).filter((o: any) => o.name === `Diseased sheep ${n}` && inPen(o.x, o.z))[0]; return k ? q.useOnNpc(ITEM.feed, k) : q.waitTicks(1); }, () => q.dialogOpen() || !!ground(bones), 10, 4);
-        await q.converse([], () => !q.dialogOpen(), 6);
-        await q.waitUntil(() => !!ground(bones), 6);
-        await pickup(`bones ${n}`, bones);
-        q.milestone(`fed${n}`);
-        if (left.size) await gateOut();
+        // Pen sheep persist 150 ticks (diseased_sheep.rs2:95): batch sheep 1+2 in one gateIn/gateOut when sheep 2 follows immediately.
+        inPenQueue.push({ n, jumpedAt: q.T() });
+        if (!(n === 1 && left.has(2))) {
+            await feedPending();
+        }
     }
+    await feedPending();
 
     // 6. The bones of all four into the furnace in one trip: Halgrive checks only that all four are burned
     // (councillor_halgrive.rs2:61), and one sheep's bones stop only the prod of that same sheep (diseased_sheep.rs2:69).
