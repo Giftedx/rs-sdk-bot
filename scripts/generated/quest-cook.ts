@@ -44,9 +44,9 @@ export async function completeCook(q: CookIO): Promise<{ ok: true; detail: strin
         // m50_50: north wall z=3217, door loc_1536 at x=3207. The old tol=5 NPC
         // approach stopped at 3209,3218 outside this wall (consumer.log).
         // quest-lib.walk/openDoor -> this consumer: reuse, then require interior arrival.
-        await q.walk('cook kitchen door approach', [{ x: 3207, z: 3218, tol: 1 }]);
+        await q.walk('cook kitchen door approach', [{ x: 3207, z: 3218, tol: 0 }]);
         await q.openDoor('cook kitchen north door', 3207, 3217);
-        await q.walk('cook kitchen entry', [{ x: 3208, z: 3214, tol: 1 }]);
+        await q.walk('cook kitchen entry', [{ x: 3207, z: 3216, tol: 0 }, { x: 3208, z: 3214, tol: 0 }]);
         if (!inside() || !q.near(3208, 3214, 1)) throw Error('Cook kitchen arrival unobserved');
     }
 
