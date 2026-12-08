@@ -1,4 +1,5 @@
 // Solo strict item acquisition, Shilo Village banking swaps, and Shilo gem-rock mining for Legends' Quest.
+import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
 import { smithRecipe } from '../bank-artisan/recipes';
 import {
@@ -192,10 +193,10 @@ async function acquireLockpickAndMagicGuild(
         await q.walk('to magic store owner', [{ x: 2595, z: 3087, tol: 2 }]);
         await buyFromNpcShop(q, /magic store owner/i, [
             ...(needSoul > 0 ? [{ id: LEGENDS_ITEMS.soul, pattern: /^soul rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.soul) + needSoul }] : []),
-            ...(needWater > 0 ? [{ id: LEGENDS_ITEMS.water, pattern: /^water rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.water) + needWater }] : []),
+            ...(needLaw > 0 || (needLockpick && q.cnt(LEGENDS_ITEMS.law) < 2) ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: Math.max(q.cnt(LEGENDS_ITEMS.law) + needLaw, needLockpick ? 2 : 0) }] : []),
+            ...(needWater > 0 || (needLockpick && q.cnt(LEGENDS_ITEMS.water) < 2) ? [{ id: LEGENDS_ITEMS.water, pattern: /^water rune$/i, wantTotal: Math.max(q.cnt(LEGENDS_ITEMS.water) + needWater, needLockpick ? 2 : 0) }] : []),
             ...(needMind > 0 ? [{ id: LEGENDS_ITEMS.mind, pattern: /^mind rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.mind) + needMind }] : []),
             ...(needEarth > 0 ? [{ id: LEGENDS_ITEMS.earth, pattern: /^earth rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.earth) + needEarth }] : []),
-            ...(needLaw > 0 || (needLockpick && q.cnt(LEGENDS_ITEMS.law) < 2) ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: Math.max(q.cnt(LEGENDS_ITEMS.law) + needLaw, needLockpick ? 2 : 0) }] : []),
             ...(needAir > 0 || (needLockpick && q.cnt(LEGENDS_ITEMS.air) < 6) ? [{ id: LEGENDS_ITEMS.air, pattern: /^air rune$/i, wantTotal: Math.max(q.cnt(LEGENDS_ITEMS.air) + needAir, needLockpick ? 6 : 0) }] : []),
             ...(needLockpick && q.cnt(LEGENDS_ITEMS.fire) < 2 ? [{ id: LEGENDS_ITEMS.fire, pattern: /^fire rune$/i, wantTotal: 2 }] : []),
         ]);
@@ -260,11 +261,12 @@ async function acquireLockpickAndMagicGuild(
     }
     const picked = await pickupGroundItem(q, 'lockpick spawn', LEGENDS_ITEMS.lockpick, { x: 2615, z: 9571, tol: 1 }, 1, 180);
     if (!picked) await q.fail('failed to pick up lockpick in Yanille Dungeon');
-    if (q.cnt(LEGENDS_ITEMS.law) >= 1 && q.cnt(LEGENDS_ITEMS.air) >= 3 && q.cnt(LEGENDS_ITEMS.fire) >= 1) {
-        await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:varrock_teleport'), reason: 'legends-prep exit yanille dungeon' });
-        await q.waitUntil(() => z(q) < 9000, 10);
-    } else if (q.cnt(LEGENDS_ITEMS.law) >= 2 && q.cnt(LEGENDS_ITEMS.water) >= 2) {
+    if (q.cnt(LEGENDS_ITEMS.law) >= 2 && q.cnt(LEGENDS_ITEMS.water) >= 2 && (q.s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 51) {
         await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:ardougne_teleport'), reason: 'legends-prep exit yanille dungeon' });
+        await q.waitUntil(() => z(q) < 9000, 10);
+    }
+    if (z(q) > 9000 && q.cnt(LEGENDS_ITEMS.law) >= 1 && q.cnt(LEGENDS_ITEMS.air) >= 3 && q.cnt(LEGENDS_ITEMS.fire) >= 1) {
+        await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:varrock_teleport'), reason: 'legends-prep exit yanille dungeon' });
         await q.waitUntil(() => z(q) < 9000, 10);
     }
     if (z(q) > 9000) {
@@ -525,32 +527,75 @@ async function acquireUnpoweredOrb(q: QuestPrepHandle, bank: Readonly<Record<num
                 ? [{ id: LEGENDS_ITEMS.bucketSand, amount: 1 }]
                 : bank[LEGENDS_ITEMS.bucket]
                     ? [{ id: LEGENDS_ITEMS.bucket, amount: 1 }]
-                    : bank[LEGENDS_ITEMS.coins]
-                        ? [{ id: LEGENDS_ITEMS.coins, amount: Math.min(50, bank[LEGENDS_ITEMS.coins]!) }]
-                        : []),
+                    : []),
+            ...(bank[LEGENDS_ITEMS.coins] ? [{ id: LEGENDS_ITEMS.coins, amount: Math.min(100, bank[LEGENDS_ITEMS.coins]!) }] : []),
         ]);
         await closeBankChecked(q);
-        await ensureGlassPipeHeld(q);
-        if (!q.has(LEGENDS_ITEMS.bucketSand)) {
-            if (!q.has(LEGENDS_ITEMS.bucket)) {
-                await q.travel('to arhein bucket', { x: 2803, z: 3430, tol: 2 });
-                await buyFromNpcShop(q, /^arhein$/i, [{ id: LEGENDS_ITEMS.bucket, pattern: /^bucket$/i, wantTotal: 1 }]);
+        if ((q.st()?.equipment ?? []).length > 0) await unequipAll(q);
+        if (!q.has(LEGENDS_ITEMS.bucketSand) || !q.has(LEGENDS_ITEMS.sodaAsh) || !q.has(LEGENDS_ITEMS.glassPipe)) {
+            if (!q.has(LEGENDS_ITEMS.bucketSand) && !q.has(LEGENDS_ITEMS.bucket)) {
+                await q.travel('to lumbridge bucket', { x: 3212, z: 3246, tol: 2 });
+                await buyFromNpcShop(q, /^shop keeper$/i, [{ id: LEGENDS_ITEMS.bucket, pattern: /^bucket$/i, wantTotal: 1 }]);
             }
-            await q.travel('to yanille sandpit', { x: 2543, z: 3104, tol: 2 });
-            for (let k = 0; k < 6 && !q.has(LEGENDS_ITEMS.bucketSand); k++) {
-                const pit = q.findLoc((l: any) => /sand\s*pit/i.test(l.name ?? ''));
-                if (pit) await q.useOnLoc(LEGENDS_ITEMS.bucket, pit);
-                await q.waitUntil(() => q.has(LEGENDS_ITEMS.bucketSand), 8);
+            // Entrana holds sandpit, seaweed spawns, range, and a glassblowing pipe spawn in one small loop.
+            if (x(q) >= 3240 && z(q) >= 3140 && z(q) <= 3210) {
+                // Direct Al Kharid -> Lumbridge -> Draynor -> Port Sarim walk avoids the Kar-Hewo glider detour.
+                await q.walk('to port sarim monk', [
+                    { x: 3259, z: 3228, tol: 3 },
+                    { x: 3233, z: 3228, tol: 3 },
+                    { x: 3180, z: 3244, tol: 3 },
+                    { x: 3106, z: 3250, tol: 3 },
+                    { x: 3046, z: 3236, tol: 1 },
+                ]);
+            } else {
+                await q.travel('to port sarim monk', { x: 3046, z: 3236, tol: 1 });
             }
-        }
-        if (!q.has(LEGENDS_ITEMS.sodaAsh)) {
-            await pickupGroundItem(q, 'rellekka seaweed', LEGENDS_ITEMS.seaweed, { x: 2721, z: 3731, tol: 2 }, 1, 60);
-            await q.travel('to catherby range', { x: 2817, z: 3444, tol: 2 });
-            for (let k = 0; k < 6 && !q.has(LEGENDS_ITEMS.sodaAsh); k++) {
-                const rng = q.findLoc((l: any) => /range/i.test(l.name ?? ''));
-                if (rng) await q.useOnLoc(LEGENDS_ITEMS.seaweed, rng);
-                await q.waitUntil(() => q.has(LEGENDS_ITEMS.sodaAsh), 8);
+            const outSail = await sail(q.s, {
+                npc: /^monk of entrana$/i,
+                choices: [/^yes, okay/i],
+                deck: { x: 2834, z: 3331 },
+                attempts: 2,
+                converseTicks: 80,
+                deadline: q.s.tick() + 200,
+            });
+            if (!outSail.ok) await q.fail(`entrana outward sail failed: ${outSail.detail ?? 'unknown'}`);
+            const outLand = await disembark(q.s, { deadline: q.s.tick() + 80 });
+            if (!outLand.ok) await q.fail(`entrana outward disembark failed: ${outLand.detail ?? 'unknown'}`);
+            if (!q.has(LEGENDS_ITEMS.bucketSand)) {
+                await q.walk('to entrana sandpit', [{ x: 2815, z: 3341, tol: 1 }]);
+                for (let k = 0; k < 6 && !q.has(LEGENDS_ITEMS.bucketSand); k++) {
+                    const pit = q.findLoc((l: any) => l.id === 2645 || /sand\s*pit/i.test(l.name ?? ''));
+                    if (pit) await q.useOnLoc(LEGENDS_ITEMS.bucket, pit);
+                    await q.waitUntil(() => q.has(LEGENDS_ITEMS.bucketSand), 8);
+                }
             }
+            for (let attempt = 0; attempt < 2 && !q.has(LEGENDS_ITEMS.sodaAsh); attempt++) {
+                await pickupGroundItem(q, 'entrana seaweed', LEGENDS_ITEMS.seaweed, { x: 2810, z: 3386, tol: 3 }, 1, 140);
+                if (!q.has(LEGENDS_ITEMS.glassPipe)) {
+                    await pickupGroundItem(q, 'entrana glass pipe', LEGENDS_ITEMS.glassPipe, { x: 2822, z: 3355, tol: 2 }, 1, 100);
+                }
+                await q.walk('to entrana range', [{ x: 2821, z: 3351, tol: 1 }]);
+                for (let k = 0; k < 6 && !q.has(LEGENDS_ITEMS.sodaAsh) && q.has(LEGENDS_ITEMS.seaweed); k++) {
+                    const rng = q.findLoc((l: any) => l.id === 2728 || /range/i.test(l.name ?? ''));
+                    if (rng) await q.useOnLoc(LEGENDS_ITEMS.seaweed, rng);
+                    await q.waitUntil(() => q.has(LEGENDS_ITEMS.sodaAsh) || !q.has(LEGENDS_ITEMS.seaweed), 8);
+                }
+            }
+            if (!q.has(LEGENDS_ITEMS.glassPipe)) {
+                await pickupGroundItem(q, 'entrana glass pipe', LEGENDS_ITEMS.glassPipe, { x: 2822, z: 3355, tol: 2 }, 1, 100);
+            }
+            await q.walk('to entrana return monk', [{ x: 2830, z: 3335, tol: 1 }]);
+            const retSail = await sail(q.s, {
+                npc: /^monk of entrana$/i,
+                choices: [/^yes, i'm ready/i],
+                deck: { x: 3048, z: 3231 },
+                attempts: 2,
+                converseTicks: 80,
+                deadline: q.s.tick() + 200,
+            });
+            if (!retSail.ok) await q.fail(`entrana return sail failed: ${retSail.detail ?? 'unknown'}`);
+            const retLand = await disembark(q.s, { deadline: q.s.tick() + 80 });
+            if (!retLand.ok) await q.fail(`entrana return disembark failed: ${retLand.detail ?? 'unknown'}`);
         }
         await q.travel('to falador furnace', { x: 2974, z: 3369, tol: 2 });
         for (let k = 0; k < 6 && !q.has(LEGENDS_ITEMS.moltenGlass); k++) {
@@ -604,11 +649,13 @@ export async function mineAndCutShiloGems(
                 await q.waitTicks(1);
             }
         }
-        const r = q.findLoc((l: any) => l.id === 2111);
+        const r = (q.st()?.nearbyLocs ?? [])
+            .filter((l: any) => l.id === 2111)
+            .sort((a: any, b: any) => Number(b.reachable !== false) - Number(a.reachable !== false) || (a.distance ?? 99) - (b.distance ?? 99))[0];
         if (r) {
             const before = q.inv().length;
             await q.opLoc(r, 1);
-            await q.waitUntil(() => q.inv().length > before || q.dialogOpen(), 10);
+            await q.waitUntil(() => q.inv().length > before || q.dialogOpen() || !q.findLoc((l: any) => l.id === 2111 && l.x === r.x && l.z === r.z), 24);
         } else {
             await q.waitTicks(2);
         }
@@ -729,12 +776,14 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         const slashId = miss.needLockpick ? slashCandidates.find((id) => (bank[id] ?? 0) > 0) : undefined;
         const needExitTele = miss.needLockpick;
         const takeLaw = needExitTele ? Math.min(4, bank[LEGENDS_ITEMS.law] ?? 0) : 0;
+        const takeWater = needExitTele ? Math.min(4, bank[LEGENDS_ITEMS.water] ?? 0) : 0;
         const takeAir = needExitTele ? Math.min(12, bank[LEGENDS_ITEMS.air] ?? 0) : 0;
         const takeFire = needExitTele ? Math.min(4, bank[LEGENDS_ITEMS.fire] ?? 0) : 0;
         await withdrawIdsChecked(q, [
             { id: LEGENDS_ITEMS.coins, amount: Math.min(5000, bank[LEGENDS_ITEMS.coins] ?? 0) },
             ...(slashId !== undefined ? [{ id: slashId, amount: 1 }] : []),
             ...(takeLaw > 0 ? [{ id: LEGENDS_ITEMS.law, amount: takeLaw }] : []),
+            ...(takeWater > 0 ? [{ id: LEGENDS_ITEMS.water, amount: takeWater }] : []),
             ...(takeAir > 0 ? [{ id: LEGENDS_ITEMS.air, amount: takeAir }] : []),
             ...(takeFire > 0 ? [{ id: LEGENDS_ITEMS.fire, amount: takeFire }] : []),
         ]);
@@ -743,7 +792,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         await acquireLockpickAndMagicGuild(
             q,
             miss.needSoul,
-            miss.needWater,
+            miss.needWater + (needExitTele && takeWater < 2 ? 2 - takeWater : 0),
             miss.needMind,
             miss.needEarth,
             miss.needLaw + (needExitTele && takeLaw < 2 ? 2 - takeLaw : 0),
@@ -799,33 +848,6 @@ export async function soloSwapB(q: QuestPrepHandle): Promise<void> {
 
     const hasBowl = q.has(LEGENDS_ITEMS.bowl) || q.has(LEGENDS_ITEMS.bowlBless) || q.has(LEGENDS_ITEMS.bowlPure)
         || (bank[LEGENDS_ITEMS.bowl] ?? 0) > 0 || (bank[LEGENDS_ITEMS.bowlBless] ?? 0) > 0 || (bank[LEGENDS_ITEMS.bowlPure] ?? 0) > 0;
-    if (!hasBowl) {
-        await withdrawIdsChecked(q, shiloSwapLoadout('B_BOWL', bank));
-        await closeBankChecked(q);
-        await exitShiloVillage(q);
-        await q.walk('tai bwo anvil', [{ x: 2790, z: 3100, tol: 1 }]);
-        for (let k = 0; k < 4 && !q.has(LEGENDS_ITEMS.bowl); k++) {
-            const anvil = q.findLoc((l: any) => l.id === TAI_BWO_ANVIL.id && l.x === TAI_BWO_ANVIL.x && l.z === TAI_BWO_ANVIL.z) ?? TAI_BWO_ANVIL;
-            await q.useOnLoc(LEGENDS_ITEMS.bar, anvil);
-            await q.waitUntil(() => q.dialogOpen() || q.has(LEGENDS_ITEMS.bowl), 8);
-            for (let d = 0; d < 4 && q.dialogOpen(); d++) {
-                const yes = (q.st()?.dialog?.options ?? []).find((o: any) => /^yes$/i.test(o.text ?? ''));
-                if (yes) await q.s.sdk.sendClickDialog(yes.index);
-                else await q.s.sdk.sendClickDialog(0);
-                await q.waitTicks(2);
-            }
-            if (q.has(LEGENDS_ITEMS.bowl)) break;
-        }
-        if (!q.has(LEGENDS_ITEMS.bowl)) await q.fail('failed forging Gold bowl solo');
-        await shutDialog(q);
-        await enterShiloVillage(q);
-        bank = await openBankChecked(q, 'shilo bank post bowl', SHILO_BANK);
-        await depositAllExcept(q, new Set([]));
-        bank = bankCounts(q.s);
-    } else {
-        await depositAllExcept(q, new Set([]));
-        bank = bankCounts(q.s);
-    }
 
     const missingGems = LEGENDS_GEM_PAIRS.filter(([cutId]) => (bank[cutId] ?? 0) === 0).map(([cutId]) => cutId);
     if (missingGems.length > 0) {
@@ -841,11 +863,24 @@ export async function soloSwapB(q: QuestPrepHandle): Promise<void> {
         await closeBankChecked(q);
         await mineAndCutShiloGems(q, missingGems, pickId);
         bank = await openBankChecked(q, 'shilo bank post gems', SHILO_BANK);
-        await depositAllExcept(q, new Set([]));
-        bank = bankCounts(q.s);
     }
+    await depositAllExcept(q, new Set([]));
+    bank = bankCounts(q.s);
 
-    await withdrawIdsChecked(q, shiloSwapLoadout('B', bank));
+    await withdrawIdsChecked(q, shiloSwapLoadout(hasBowl ? 'B' : 'B_SOLO', bank));
+    await closeBankChecked(q);
+    await exitShiloVillage(q);
+}
+
+export async function soloRefillBowlBars(q: QuestPrepHandle): Promise<void> {
+    await enterShiloVillage(q);
+    const bank = await openBankChecked(q, 'shilo bank refill bars', SHILO_BANK);
+    if ((bank[LEGENDS_ITEMS.bar] ?? 0) < 2) await q.fail('out of gold bars in Shilo bank');
+    const needHammer = !q.has(LEGENDS_ITEMS.hammer) ? [{ id: LEGENDS_ITEMS.hammer, amount: 1 }] : [];
+    await withdrawIdsChecked(q, [
+        ...needHammer,
+        { id: LEGENDS_ITEMS.bar, amount: Math.min(4, bank[LEGENDS_ITEMS.bar]!) },
+    ]);
     await closeBankChecked(q);
     await exitShiloVillage(q);
 }

@@ -147,6 +147,7 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
 
         expect(slotsUsed(shiloSwapLoadout('A', fullBank))).toBeLessThanOrEqual(26);
         expect(slotsUsed(shiloSwapLoadout('B', fullBank))).toBeLessThanOrEqual(27);
+        expect(slotsUsed(shiloSwapLoadout('B_SOLO', fullBank))).toBeLessThanOrEqual(27);
         expect(slotsUsed(shiloSwapLoadout('C', fullBank))).toBeLessThanOrEqual(27);
         expect(slotsUsed(shiloSwapLoadout('E', fullBank))).toBeLessThanOrEqual(26);
     });

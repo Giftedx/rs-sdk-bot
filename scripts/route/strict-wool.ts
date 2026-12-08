@@ -11,7 +11,8 @@ if (import.meta.main) {
     if (!account) { console.log('RESULT fail usage: bun scripts/route/strict-wool.ts <account> [balls]'); process.exit(2); }
     const s = await openBot(account);
     try {
-        const r = await runWool(s, { cap: Number(process.env.CAP ?? 2200), questBalls: Number(balls) });
+        // 20 balls (Sheep Shearer) stages back at Fred so sweep('sheep') banks at Draynor instead of paying the Al Kharid toll; 4 balls (Prince Ali) skips Fred.
+        const r = await runWool(s, { cap: Number(process.env.CAP ?? 2200), questBalls: Number(balls), returnToFred: Number(balls) >= 20 });
         await finish([s], r.ok, `strict-wool ${JSON.stringify(r)}`);
     } catch (e) { await finish([s], false, `strict-wool ${String(e)}`); }
 }
