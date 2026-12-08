@@ -10,7 +10,7 @@ const SECTION_COUNT = LAYER_COUNT + 1;
 const FLAGS_SECTION = LAYER_COUNT;
 const PAGE_ENTRIES = 1024;
 const CHUNK_PAGES = 16;
-const MAX_CACHED_PAGES = 64;
+const MAX_CACHED_PAGES = 512;
 const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 
 interface PagedSection {
@@ -45,21 +45,16 @@ function readExact(fd: number, dst: Uint8Array, length: number, position: number
     return true;
 }
 
-function readPage(path: string, sec: PagedSection, pageIdx: number): PageData {
+function readPageFromFd(fd: number, sec: PagedSection, pageIdx: number): PageData {
     const startEntry = pageIdx * PAGE_ENTRIES;
     const entryCount = Math.min(PAGE_ENTRIES, sec.count - startEntry);
     const byteLen = entryCount * 4;
     const ab = new ArrayBuffer(byteLen * 2);
     const keysBytes = new Uint8Array(ab, 0, byteLen);
     const valuesBytes = new Uint8Array(ab, byteLen, byteLen);
-    const fd = openSync(path, 'r');
-    try {
-        if (!readExact(fd, keysBytes, byteLen, sec.keysOffset + startEntry * 4)
-            || !readExact(fd, valuesBytes, byteLen, sec.valuesOffset + startEntry * 4)) {
-            throw new Error(`locindex short read at page ${pageIdx}`);
-        }
-    } finally {
-        closeSync(fd);
+    if (!readExact(fd, keysBytes, byteLen, sec.keysOffset + startEntry * 4)
+        || !readExact(fd, valuesBytes, byteLen, sec.valuesOffset + startEntry * 4)) {
+        throw new Error(`locindex short read at page ${pageIdx}`);
     }
     if (IS_LITTLE_ENDIAN) {
         return {
@@ -75,6 +70,15 @@ function readPage(path: string, sec: PagedSection, pageIdx: number): PageData {
         values[i] = view.getInt32(byteLen + i * 4, true);
     }
     return { keys, values };
+}
+
+function readPage(path: string, sec: PagedSection, pageIdx: number): PageData {
+    const fd = openSync(path, 'r');
+    try {
+        return readPageFromFd(fd, sec, pageIdx);
+    } finally {
+        closeSync(fd);
+    }
 }
 
 /**
@@ -145,14 +149,14 @@ export function openPagedLocIndex(path: string, proto?: object, maxPages = MAX_C
         const hotLastIdx = new Int32Array(secCount);
         hotLastIdx.fill(-1);
 
-        const getSlot = (section: number, sec: PagedSection, pageIdx: number): number => {
+        const getSlot = (section: number, sec: PagedSection, pageIdx: number, openBatchFd?: () => number): number => {
             const cacheKey = (section << 20) | pageIdx;
             const existing = keyToSlot.get(cacheKey);
             if (existing !== undefined) {
                 slotRef[existing] = 1;
                 return existing;
             }
-            const loaded = readPage(path, sec, pageIdx);
+            const loaded = openBatchFd ? readPageFromFd(openBatchFd(), sec, pageIdx) : readPage(path, sec, pageIdx);
             if (slotCount < pageCap) {
                 const slot = slotCount++;
                 slotKeys[slot] = cacheKey;
@@ -268,7 +272,7 @@ export function openPagedLocIndex(path: string, proto?: object, maxPages = MAX_C
             return 0;
         };
 
-        const CHUNK_CACHE_MAX = 32;
+        const CHUNK_CACHE_MAX = 256;
         const chunkCache = new Map<number, Int32Array | null>();
         const getChunk = (layer: number, level: number, cx: number, cz: number): Int32Array | null => {
             const sec = sections[layer];
@@ -278,7 +282,11 @@ export function openPagedLocIndex(path: string, proto?: object, maxPages = MAX_C
             const czi = cz & 0xff;
             const ck = (layer << 18) | (l << 16) | (cxi << 8) | czi;
             const cached = chunkCache.get(ck);
-            if (cached !== undefined) return cached;
+            if (cached !== undefined) {
+                chunkCache.delete(ck);
+                chunkCache.set(ck, cached);
+                return cached;
+            }
 
             const firstKeys = sec.firstKeys;
             const pageCount = firstKeys.length;
@@ -288,71 +296,80 @@ export function openPagedLocIndex(path: string, proto?: object, maxPages = MAX_C
             const chunkMin = levelBits | (xBase << 14) | zStart;
             const chunkMax = levelBits | ((xBase | 63) << 14) | (zStart + 63);
             let grid: Int32Array | null = null;
+            let batchFd: number | null = null;
+            const ensureBatchFd = () => {
+                if (batchFd === null) batchFd = openSync(path, 'r');
+                return batchFd;
+            };
 
-            if (chunkMax >= firstKeys[0]!) {
-                let pageIdx = 0;
-                if (chunkMin >= firstKeys[0]!) {
-                    let lo = 0;
-                    let hi = pageCount - 1;
-                    while (lo < hi) {
-                        const mid = (lo + hi + 1) >>> 1;
-                        if (firstKeys[mid]! <= chunkMin) lo = mid;
-                        else hi = mid - 1;
-                    }
-                    pageIdx = lo;
-                }
-                let page = slotPages[getSlot(layer, sec, pageIdx)]!;
-                let idx = 0;
-                for (let lx = 0; lx < 64 && pageIdx < pageCount; lx++) {
-                    const xShift = levelBits | ((xBase | lx) << 14);
-                    const kMin = xShift | zStart;
-                    const kMax = xShift | (zStart + 63);
-                    if (kMax < firstKeys[pageIdx]!) continue;
-                    if (pageIdx + 1 < pageCount && firstKeys[pageIdx + 1]! <= kMin) {
-                        let lo = pageIdx + 1;
+            try {
+                if (chunkMax >= firstKeys[0]!) {
+                    let pageIdx = 0;
+                    if (chunkMin >= firstKeys[0]!) {
+                        let lo = 0;
                         let hi = pageCount - 1;
                         while (lo < hi) {
                             const mid = (lo + hi + 1) >>> 1;
-                            if (firstKeys[mid]! <= kMin) lo = mid;
+                            if (firstKeys[mid]! <= chunkMin) lo = mid;
                             else hi = mid - 1;
                         }
                         pageIdx = lo;
-                        page = slotPages[getSlot(layer, sec, pageIdx)]!;
-                        idx = 0;
                     }
-                    let keys = page.keys;
-                    let vals = page.values;
-                    let n = keys.length;
-                    if (idx < n && keys[idx]! < kMin) {
-                        let a = idx;
-                        let b = n - 1;
-                        while (a <= b) {
-                            const m = (a + b) >>> 1;
-                            if (keys[m]! < kMin) a = m + 1;
-                            else b = m - 1;
-                        }
-                        idx = a;
-                    }
-                    while (pageIdx < pageCount) {
-                        if (idx >= n) {
-                            if (pageIdx + 1 >= pageCount || firstKeys[pageIdx + 1]! > kMax) break;
-                            pageIdx++;
-                            page = slotPages[getSlot(layer, sec, pageIdx)]!;
-                            keys = page.keys;
-                            vals = page.values;
-                            n = keys.length;
+                    let page = slotPages[getSlot(layer, sec, pageIdx, ensureBatchFd)]!;
+                    let idx = 0;
+                    for (let lx = 0; lx < 64 && pageIdx < pageCount; lx++) {
+                        const xShift = levelBits | ((xBase | lx) << 14);
+                        const kMin = xShift | zStart;
+                        const kMax = xShift | (zStart + 63);
+                        if (kMax < firstKeys[pageIdx]!) continue;
+                        if (pageIdx + 1 < pageCount && firstKeys[pageIdx + 1]! <= kMin) {
+                            let lo = pageIdx + 1;
+                            let hi = pageCount - 1;
+                            while (lo < hi) {
+                                const mid = (lo + hi + 1) >>> 1;
+                                if (firstKeys[mid]! <= kMin) lo = mid;
+                                else hi = mid - 1;
+                            }
+                            pageIdx = lo;
+                            page = slotPages[getSlot(layer, sec, pageIdx, ensureBatchFd)]!;
                             idx = 0;
-                            continue;
                         }
-                        const k = keys[idx]!;
-                        if (k > kMax) break;
-                        if (k >= kMin) {
-                            grid ??= new Int32Array(4096);
-                            grid[(lx << 6) | (k & 63)] = vals[idx]!;
+                        let keys = page.keys;
+                        let vals = page.values;
+                        let n = keys.length;
+                        if (idx < n && keys[idx]! < kMin) {
+                            let a = idx;
+                            let b = n - 1;
+                            while (a <= b) {
+                                const m = (a + b) >>> 1;
+                                if (keys[m]! < kMin) a = m + 1;
+                                else b = m - 1;
+                            }
+                            idx = a;
                         }
-                        idx++;
+                        while (pageIdx < pageCount) {
+                            if (idx >= n) {
+                                if (pageIdx + 1 >= pageCount || firstKeys[pageIdx + 1]! > kMax) break;
+                                pageIdx++;
+                                page = slotPages[getSlot(layer, sec, pageIdx, ensureBatchFd)]!;
+                                keys = page.keys;
+                                vals = page.values;
+                                n = keys.length;
+                                idx = 0;
+                                continue;
+                            }
+                            const k = keys[idx]!;
+                            if (k > kMax) break;
+                            if (k >= kMin) {
+                                grid ??= new Int32Array(4096);
+                                grid[(lx << 6) | (k & 63)] = vals[idx]!;
+                            }
+                            idx++;
+                        }
                     }
                 }
+            } finally {
+                if (batchFd !== null) closeSync(batchFd);
             }
 
             if (chunkCache.size >= CHUNK_CACHE_MAX) {

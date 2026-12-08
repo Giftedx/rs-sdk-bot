@@ -527,6 +527,7 @@ export async function runBenchCase(
             cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
             env: {
               ...process.env,
+              TICK_RECORD: process.env.TICK_RECORD ?? '0',
               ...(opts.ackFile ? { SIM_ACK_FILE: opts.ackFile } : {}),
               ...(modulesOut ? { BENCH_MODULES_OUT: modulesOut, BUN_OPTIONS: recorderOptions(process.env.BUN_OPTIONS) } : {}),
             },

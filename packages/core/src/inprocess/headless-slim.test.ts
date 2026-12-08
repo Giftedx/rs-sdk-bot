@@ -5,6 +5,7 @@ import {
     installHeadlessClientSlim,
     releaseSessionClient,
     slimCacheSource,
+    slimClientStreamSource,
     slimCollisionBuilderSource,
     slimIfTypeSource,
     slimIncomingSource,
@@ -28,6 +29,7 @@ const readVendor = (rel: string) => readFileSync(vendor(rel), 'utf8').replace(/\
 
 test('every headless-slim transform matches its pinned vendor source and falls back cleanly on unknown source', () => {
     const cases: [string, (s: string) => string][] = [
+        ['server/webclient/src/io/ClientStream.ts', slimClientStreamSource],
         ['server/webclient/src/datastruct/LruCache.ts', slimLruCacheSource],
         ['server/webclient/src/dash3d/Model.ts', slimModelSource],
         ['server/webclient/src/dash3d/Pix3D.ts', slimPix3dSource],
@@ -153,6 +155,22 @@ test('slimmed CollisionBuilder shares static base maps and copy-on-writes when o
     expect(bridgeB[1]).toBe(bridgeA[1]);
     expect(bridgeB[2]).toBe(bridgeA[2]);
     expect(bridgeB[3]).toBe(bridgeA[3]);
+
+    // Switching origins across REBUILD_NORMAL with a dirty overlay must allocate a fresh map rather than
+    // mutating the previous origin's shared static CollisionMap in place.
+    const crossIndex = {
+        size: 0,
+        lookup: () => 0,
+        mapFlags: (_l: number, x: number, z: number) => (x === 3097 && z === 3209 ? 1 : 0),
+    };
+    const crossMaps: any[] = [null, null, null, null];
+    buildCollision(crossIndex, 3136, 3200, crossMaps, new Map());
+    expect(crossMaps[0].flags[1 * 104 + 1]).toBe(0);
+    const doorOverlay = new Map<number, number>([[((0) * 0x40000000) + ((0) * 0x10000000) + ((3128) * 0x4000) + 3246, -1]]);
+    buildCollision(crossIndex, 3096, 3208, crossMaps, doorOverlay);
+    expect(crossMaps[0].flags[1 * 104 + 1]).not.toBe(0);
+    buildCollision(crossIndex, 3136, 3200, crossMaps, new Map());
+    expect(crossMaps[0].flags[1 * 104 + 1]).toBe(0);
 });
 
 test('createShim delivers state and action results directly to BotSDK without JSON.stringify round-trip', async () => {
@@ -669,6 +687,112 @@ test('createShim skips redundant post-action collectBotState for wait/scan actio
         client._cb();
         await waitP;
         expect(collects).toBe(2); // 1 for the tick publish only, 0 redundant post-wait pushState
+    } finally {
+        shim.stop('stopped');
+    }
+});
+
+test('slimmed ClientStream sync reader and tickCycles match async/per-cycle behaviour', async () => {
+    installHeadlessClientSlim();
+    const ClientStream = (await import(`${vendor('server/webclient/src/io/ClientStream.ts')}?syncstream=1`)).default as any;
+    const sock: any = { url: 'ws://127.0.0.1:8888' };
+    const stream = new ClientStream(sock);
+    const msg = sock.onmessage;
+    msg({ data: new Uint8Array([1, 2, 3, 4]).buffer });
+    msg({ data: new Uint8Array([5, 6]).buffer });
+    expect(stream.available).toBe(6);
+    const out = new Uint8Array(5);
+    expect(stream.readBytesSync(out, 0, 5)).toBe(true);
+    expect(Array.from(out)).toEqual([1, 2, 3, 4, 5]);
+    expect(stream.available).toBe(1);
+    expect(stream.readBytesSync(out, 0, 2)).toBe(false);
+    expect(stream.available).toBe(1);
+    const tail = new Uint8Array(1);
+    expect(stream.readBytesSync(tail, 0, 1)).toBe(true);
+    expect(tail[0]).toBe(6);
+
+    const SeqType = (await import(vendor('server/webclient/src/config/SeqType.ts'))).default as any;
+    const { LiteClient } = await import(`${vendor('server/webclient/src/lite/LiteClient.ts')}?synclite=1`);
+    const origSeqList = SeqType.list;
+    SeqType.list = [{ numFrames: 2, loops: -1, maxloops: 1, getDelay: () => 2 }];
+    try {
+        const makeClient = () => {
+            const c = Object.create(LiteClient.prototype) as any;
+            c.cycle = { value: 0 };
+            c.tickSpeedMultiplier = 1;
+            c.playerCount = 0;
+            c.playerIds = new Int32Array(4);
+            c.players = [];
+            c.npcCount = 1;
+            c.npcIds = new Int32Array([3]);
+            c.npc = [];
+            c.npc[3] = { spotanimId: -1, spotanimLastCycle: 0, spotanimFrame: 0, spotanimCycle: 0, primaryAnim: 0, primaryAnimDelay: 2, primaryAnimFrame: 0, primaryAnimCycle: 0, primaryAnimLoop: 0 };
+            c.localPlayer = { spotanimId: -1, spotanimLastCycle: 0, spotanimFrame: 0, spotanimCycle: 0, primaryAnim: -1, primaryAnimDelay: 0, primaryAnimFrame: 0, primaryAnimCycle: 0, primaryAnimLoop: 0 };
+            c.interfaces = { activate: () => {} };
+            return c;
+        };
+        const a = makeClient();
+        const b = makeClient();
+        for (let i = 0; i < 15; i++) a.tickCycle();
+        b.tickCycles(15);
+        expect(b.cycle.value).toBe(a.cycle.value);
+        expect(b.npc[3].primaryAnim).toBe(a.npc[3].primaryAnim);
+        expect(b.npc[3].primaryAnimDelay).toBe(a.npc[3].primaryAnimDelay);
+        expect(b.npc[3].primaryAnimFrame).toBe(a.npc[3].primaryAnimFrame);
+        expect(b.npc[3].primaryAnimCycle).toBe(a.npc[3].primaryAnimCycle);
+    } finally {
+        SeqType.list = origSeqList;
+    }
+});
+
+test('createShim preserves lazy getters on nearbyPlayers/trade/skills and lazy BotState skips unused collectors', async () => {
+    installHeadlessClientSlim();
+    const { BotSDK } = await import(vendor('sdk/index.ts'));
+    const sdk = new BotSDK({ botUsername: 'lazy', password: 'pw', autoLaunchBrowser: false, autoReconnect: false, showChat: false });
+    let npReads = 0, trReads = 0, skReads = 0;
+    const client: any = {
+        collectBotState: (tick: number) => {
+            const st: any = {
+                tick, inGame: true,
+                player: { name: 'lazy', worldX: 3200, worldZ: 3200, level: 0 },
+                inventory: [], equipment: [], nearbyNpcs: [], nearbyLocs: [], groundItems: [], gameMessages: [],
+            };
+            Object.defineProperty(st, 'nearbyPlayers', {
+                enumerable: true, configurable: true,
+                get: () => { npReads++; return [{ name: 'p1', combatLevel: 3, x: 3201, z: 3202, index: 1 }]; },
+            });
+            Object.defineProperty(st, 'trade', {
+                enumerable: true, configurable: true,
+                get: () => { trReads++; return { isOpen: true, screen: 'main', partner: 'p1', myOffer: [{ id: 995, name: 'Coins', count: 5, slot: 0 }], theirOffer: [], myAccepted: false, partnerAccepted: false }; },
+            });
+            Object.defineProperty(st, 'skills', {
+                enumerable: true, configurable: true,
+                get: () => { skReads++; return [{ name: 'Attack', level: 1, baseLevel: 1, experience: 0 }]; },
+            });
+            return st;
+        },
+        executeBotAction: () => ({ success: true, data: [] }),
+        setOnGameTickCallback(cb: (() => void) | null) { this._cb = cb; },
+        getMaxMessageLength: () => 400,
+    };
+    const shim = createShim(client, sdk);
+    shim.start();
+    try {
+        client._cb();
+        expect(npReads).toBe(0);
+        expect(trReads).toBe(0);
+        expect(skReads).toBe(0);
+        const st: any = sdk.getState();
+        expect(st.nearbyPlayers[0].worldX).toBe(3201);
+        expect(st.nearbyPlayers[0].worldZ).toBe(3202);
+        expect(st.trade.myOffer[0].amount).toBe(5);
+        expect(st.skills.Attack.level).toBe(1);
+        expect(npReads).toBe(1);
+        expect(trReads).toBe(1);
+        expect(skReads).toBe(1);
+        // Memoized on st after first read
+        expect(st.nearbyPlayers[0].worldX).toBe(3201);
+        expect(npReads).toBe(1);
     } finally {
         shim.stop('stopped');
     }

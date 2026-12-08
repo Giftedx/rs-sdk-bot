@@ -61,6 +61,14 @@ on:
         type: string
         required: false
         default: ''
+      route_mode:
+        description: Route-chain mode (chained = full sequential verification; parallel-checkpoints = fast parallel dev verification of missed segments from master checkpoints)
+        type: choice
+        required: false
+        default: chained
+        options:
+          - chained
+          - parallel-checkpoints
       measure_script:
         description: A script of scripts/measure/ to run alone on one clean runner, for numbers that the PC cannot give beside live bots (empty runs none)
         type: string
@@ -416,7 +424,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - name: Plan dynamic route-chain guess slices
         id: plan
-        run: bun tools/route-chain-plan.ts --plan "${{ inputs.route_chain }}" --seeds "${{ inputs.bench_seeds || '7' }}" --args "${{ inputs.route_args }}" --hydrate-dir "${{ steps.hydrate.outputs.hydrate_dir }}" --github-output
+        run: |
+          extra=""
+          if [ "${{ inputs.route_mode }}" = "parallel-checkpoints" ]; then
+            extra="--parallel-checkpoints"
+          fi
+          bun tools/route-chain-plan.ts --plan "${{ inputs.route_chain }}" --seeds "${{ inputs.bench_seeds || '7' }}" --args "${{ inputs.route_args }}" --hydrate-dir "${{ steps.hydrate.outputs.hydrate_dir }}" $extra --github-output
   # The segments the cache misses, run before the chain walk on N dynamic runners at once, each from the start state
   # the cache guesses for it (route-chain.ts --guess-slice). One engine a runner: engines side by side on one runner
   # can change a result. Skipped completely when <= 1 segment can be speculated or --no-speculate is passed.
@@ -461,19 +474,16 @@ jobs:
           bun -e '
             const route = (process.env.ROUTE ?? "").trim();
             if (!/^[a-z0-9-]+$/.test(route)) throw new Error(`route_chain must match ^[a-z0-9-]+$, got: ${route}`);
-            const args = (process.env.ROUTE_ARGS ?? "").split(/\s+/).filter(Boolean);
-            for (let i = 0; i < args.length; i++) {
-              const a = args[i];
-              if (a === "--from" || a === "--to") { if (!/^[a-z0-9-]+$/.test(args[++i] ?? "")) throw new Error(`invalid ${a}`); }
-              else if (a === "--set") { if (!/^[A-Z][A-Z0-9_]*=[\w.,:+@\/-]*$/.test(args[++i] ?? "")) throw new Error("invalid --set"); }
-              else if (!["--verify", "--trace", "--no-cache", "--no-speculate"].includes(a)) throw new Error(`argument not allowed: ${a}`);
-            }
-            const p = Bun.spawnSync(["bun", "scripts/measure/route-chain.ts", route, "--seed", process.env.SEED, ...args, "--guess-slice", `${process.env.SLICE}/${process.env.SLICE_COUNT}`], { stdio: ["inherit", "inherit", "inherit"] });
+            const { forwardRouteArgs } = await import("./tools/route-chain-plan.ts");
+            const forward = forwardRouteArgs(process.env.ROUTE_ARGS);
+            const extra = process.env.ROUTE_MODE === "parallel-checkpoints" ? ["--parallel-checkpoints"] : [];
+            const p = Bun.spawnSync(["bun", "scripts/measure/route-chain.ts", route, "--seed", process.env.SEED, ...forward, ...extra, "--guess-slice", `${process.env.SLICE}/${process.env.SLICE_COUNT}`], { stdio: ["inherit", "inherit", "inherit"] });
             process.exit(p.exitCode ?? 1);
           '
         env:
           ROUTE: ${{ inputs.route_chain }}
           ROUTE_ARGS: ${{ inputs.route_args }}
+          ROUTE_MODE: ${{ inputs.route_mode || 'chained' }}
           SEED: ${{ matrix.seed }}
           SLICE: ${{ matrix.slice }}
           SLICE_COUNT: ${{ matrix.count }}
@@ -497,7 +507,8 @@ jobs:
   route-chain:
     needs: [route-chain-plan, route-chain-guess]
     # Runs whether route-chain-guess succeeded, was skipped (<= 1 miss), or failed (a failed guess only costs its results).
-    if: ${{ always() && !cancelled() && needs.route-chain-plan.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.route_chain != '' }}
+    # Skipped in parallel-checkpoints mode (all missed segments already ran directly from master checkpoints in parallel).
+    if: ${{ always() && !cancelled() && needs.route-chain-plan.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.route_chain != '' && inputs.route_mode != 'parallel-checkpoints' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
@@ -569,14 +580,9 @@ jobs:
           bun -e '
             const route = (process.env.ROUTE ?? "").trim();
             if (!/^[a-z0-9-]+$/.test(route)) throw new Error(`route_chain must match ^[a-z0-9-]+$, got: ${route}`);
-            const args = (process.env.ROUTE_ARGS ?? "").split(/\s+/).filter(Boolean);
-            for (let i = 0; i < args.length; i++) {
-              const a = args[i];
-              if (a === "--from" || a === "--to") { if (!/^[a-z0-9-]+$/.test(args[++i] ?? "")) throw new Error(`invalid ${a}`); }
-              else if (a === "--set") { if (!/^[A-Z][A-Z0-9_]*=[\w.,:+@\/-]*$/.test(args[++i] ?? "")) throw new Error("invalid --set"); }
-              else if (!["--verify", "--trace", "--no-cache", "--no-speculate"].includes(a)) throw new Error(`argument not allowed: ${a}`);
-            }
-            const p = Bun.spawnSync(["bun", "scripts/measure/route-chain.ts", route, "--seed", process.env.SEED, ...args], { stdio: ["inherit", "inherit", "inherit"] });
+            const { forwardRouteArgs } = await import("./tools/route-chain-plan.ts");
+            const forward = forwardRouteArgs(process.env.ROUTE_ARGS);
+            const p = Bun.spawnSync(["bun", "scripts/measure/route-chain.ts", route, "--seed", process.env.SEED, ...forward], { stdio: ["inherit", "inherit", "inherit"] });
             process.exit(p.exitCode ?? 1);
           '
         env:

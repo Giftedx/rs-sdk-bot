@@ -7,8 +7,9 @@ import { ROUTES, segmentKey } from '../scripts/measure/route-cases';
 import { cacheKey } from '../scripts/measure/route-chain';
 import { buildRouteManifest, ROUTE_MANIFEST_FILE, segmentSignature } from '../scripts/measure/route-manifest';
 import {
-  analyzeRouteCache, buildGuessMatrix, chooseGuessSlices, cleanGuessHints,
-  downloadMasterHydrationArtifact, hasCachedVariants, needsMasterHydration, parseRouteArgs, parseSeeds,
+  analyzeRouteCache, buildGuessMatrix, chooseGuessSlices, chooseParallelCheckpointSlices, cleanGuessHints,
+  downloadMasterHydrationArtifact, forwardRouteArgs, hasCachedVariants, MIN_GUESS_WALL_MS, needsMasterHydration,
+  parseRouteArgs, parseSeeds, planSlicesForMode,
 } from './route-chain-plan';
 
 test('chooseGuessSlices skips guess runners on 0/1 misses or --no-speculate/--no-cache and scales dynamically to runner cap', () => {
@@ -42,6 +43,7 @@ test('parseSeeds and parseRouteArgs enforce strict allowlists', () => {
     trace: true,
     noCache: false,
     noSpeculate: true,
+    forceSpeculate: false,
   });
   expect(() => parseRouteArgs('--bad-flag')).toThrow(/argument not allowed/);
   expect(() => parseRouteArgs('--from BAD_ID')).toThrow(/invalid --from/);
@@ -69,6 +71,9 @@ test('ci.yml wires route-chain-plan -> conditional dynamic route-chain-guess -> 
   expect(yml).toContain('needs: [route-chain-plan, route-chain-guess]');
   expect(yml).toContain("if: steps.cache-check.outputs.need_engine == 'true'");
   expect(yml).toContain('ROUTE_CHAIN_HYDRATE_FROM: ${{ steps.hydrate.outputs.hydrate_dir }}');
+  expect(yml).toContain('route_mode:');
+  expect(yml).toContain('parallel-checkpoints');
+  expect(yml).toContain("inputs.route_mode != 'parallel-checkpoints'");
 });
 
 test('analyzeRouteCache detects empty cache, valid 100%-hit cache, stale multi-miss speculation, and --verify/--no-cache/--from fail-closed', async () => {
@@ -279,6 +284,210 @@ test('downloadMasterHydrationArtifact and analyzeRouteCache hydrate partial/stal
     expect(needsMasterHydration({ prefixesValid: false, valid: 0, expected: 2 }, parseRouteArgs(`--from ${seg1.id}`))).toBe(true);
     expect(needsMasterHydration({ prefixesValid: true, valid: 0, expected: 2 }, parseRouteArgs(`--from ${seg1.id}`))).toBe(false);
     expect(needsMasterHydration({ prefixesValid: true, valid: 0, expected: 2 }, parseRouteArgs('--no-cache'))).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('planSlicesForMode suppresses guess waves under 4 min or after upstream code misses, and fans out parallel-checkpoints', async () => {
+  expect(chooseGuessSlices({
+    missedCount: 6,
+    seedCount: 1,
+    noSpeculate: false,
+    noCache: false,
+    missedWallMs: MIN_GUESS_WALL_MS - 1,
+    minGuessWallMs: MIN_GUESS_WALL_MS,
+  })).toBe(0);
+  expect(chooseGuessSlices({
+    missedCount: 6,
+    seedCount: 1,
+    noSpeculate: false,
+    noCache: false,
+    missedWallMs: MIN_GUESS_WALL_MS,
+    minGuessWallMs: MIN_GUESS_WALL_MS,
+  })).toBe(6);
+  expect(chooseParallelCheckpointSlices({ missedCount: 1, seedCount: 1, noCache: false })).toBe(1);
+  expect(chooseParallelCheckpointSlices({ missedCount: 25, seedCount: 1, noCache: false })).toBe(20);
+  expect(chooseParallelCheckpointSlices({ missedCount: 25, seedCount: 3, noCache: false })).toBe(6);
+
+  const route = ROUTES['ironman-plan-stages']!;
+  const seg0 = route.segments[0]!, seg1 = route.segments[1]!, seg2 = route.segments[2]!;
+  const toArg = `--to ${seg2.id}`;
+  const dir = mkdtempSync(join(tmpdir(), 'rc-plan-guess-filter-'));
+  const cacheDir = join(dir, 'loaded');
+  mkdirSync(cacheDir, { recursive: true });
+  try {
+    // Seed a 3-segment cached chain with 180s per segment (540s total > 240s threshold).
+    for (const [idx, seg] of [seg0, seg1, seg2].entries()) {
+      const segKey = segmentKey(route, idx);
+      const k = cacheKey(segKey, 'new-account', []);
+      storeVariant(join(cacheDir, k), {}, 'loaded', d => {
+        writeFileSync(join(d, 'row.json'), JSON.stringify({
+          i: idx, id: seg.id, ok: true, key: segKey, caseHash: segKey, startFingerprint: 'new-account', wallMs: 180_000,
+        }));
+        writeFileSync(join(d, 'end.sav'), '');
+      });
+    }
+
+    // Without --set, mutating caseHash across segments is an upstream code miss: downstream segments (seg1, seg2) are not guessed.
+    const codeMissPlan = await analyzeRouteCache({
+      routeName: 'ironman-plan-stages',
+      seed: 7,
+      args: parseRouteArgs(toArg),
+      cacheDir,
+      repoRoot: dir,
+      seedGuesses: true,
+      caseHashOf: key => `new-${key}`,
+    });
+    expect(codeMissPlan.speculated).toBe(3);
+    expect(codeMissPlan.hasUpstreamCodeMiss).toBe(true);
+    expect(codeMissPlan.guessableCount).toBe(1);
+    expect(planSlicesForMode({
+      plan: codeMissPlan,
+      seedCount: 1,
+      args: parseRouteArgs(toArg),
+      parallelCheckpoints: false,
+    })).toBe(0);
+
+    // Parallel-checkpoints mode still fans out across all 3 missed checkpoints directly.
+    expect(planSlicesForMode({
+      plan: codeMissPlan,
+      seedCount: 1,
+      args: parseRouteArgs(toArg),
+      parallelCheckpoints: true,
+    })).toBe(3);
+
+    // With --set (env change, prevDepsMatch=true), all 3 segments stay guessable in chained mode when >= 4 min.
+    const envDir = mkdtempSync(join(tmpdir(), 'rc-plan-env-guess-'));
+    const envCache = join(envDir, 'loaded');
+    mkdirSync(envCache, { recursive: true });
+    try {
+      for (const [idx, seg] of [seg0, seg1, seg2].entries()) {
+        const segKey = segmentKey(route, idx);
+        const k = cacheKey(segKey, 'new-account', []);
+        storeVariant(join(envCache, k), {}, 'loaded', d => {
+          writeFileSync(join(d, 'row.json'), JSON.stringify({
+            i: idx, id: seg.id, ok: true, key: segKey, caseHash: segKey, startFingerprint: 'new-account', wallMs: 180_000,
+          }));
+          writeFileSync(join(d, 'end.sav'), '');
+        });
+      }
+      const envSetArgs = parseRouteArgs(`--set FOO=1 ${toArg}`);
+      const envMissPlan = await analyzeRouteCache({
+        routeName: 'ironman-plan-stages',
+        seed: 7,
+        args: envSetArgs,
+        cacheDir: envCache,
+        repoRoot: envDir,
+        seedGuesses: true,
+        caseHashOf: key => `env-${key}`,
+      });
+      expect(envMissPlan.hasUpstreamCodeMiss).toBe(false);
+      expect(envMissPlan.guessableCount).toBe(3);
+      expect(envMissPlan.guessableWallMs).toBe(540_000);
+      expect(planSlicesForMode({
+        plan: envMissPlan,
+        seedCount: 1,
+        args: envSetArgs,
+        parallelCheckpoints: false,
+      })).toBe(3);
+    } finally {
+      rmSync(envDir, { recursive: true, force: true });
+    }
+
+    // --force-speculate restores full speculative fan-out across all missed segments even with upstream code-change misses.
+    const forcedArgs = parseRouteArgs(`--force-speculate --hydrate-run 48004685467 ${toArg}`);
+    expect(forcedArgs.forceSpeculate).toBe(true);
+    expect(forcedArgs.hydrateRun).toBe('48004685467');
+    expect(forwardRouteArgs(`--from 01-cook --set FOO=1 --force-speculate --hydrate-run 48004685467 --trace`)).toEqual([
+      '--from', '01-cook', '--set', 'FOO=1', '--trace',
+    ]);
+    expect(() => parseRouteArgs('--hydrate-run not-digits')).toThrow(/invalid --hydrate-run/);
+    expect(planSlicesForMode({
+      plan: codeMissPlan,
+      seedCount: 1,
+      args: forcedArgs,
+      parallelCheckpoints: false,
+    })).toBe(3);
+    expect(planSlicesForMode({
+      plan: codeMissPlan,
+      seedCount: 1,
+      args: parseRouteArgs(`--force-speculate --no-speculate ${toArg}`),
+      parallelCheckpoints: false,
+    })).toBe(0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('downloadMasterHydrationArtifact supports explicit runId and cross-branch fallback', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rc-plan-hydrate-'));
+  try {
+    // 1) Explicit runId bypasses workflow run listing and downloads directly from that run.
+    const out1 = join(dir, 'explicit');
+    const calls1: string[][] = [];
+    const res1 = downloadMasterHydrationArtifact({
+      route: 'ironman-plan-stages',
+      seed: 9,
+      outDir: out1,
+      runId: '48004685467',
+      repo: 'Giftedx/rs-sdk-bot',
+      gh: args => {
+        calls1.push(args);
+        if (args[0] === 'api' && args[1]?.includes('/runs/48004685467/artifacts')) {
+          return {
+            status: 0,
+            stdout: JSON.stringify({
+              artifacts: [{ name: `route-chain-ironman-plan-stages-s9-${'a'.repeat(40)}`, expired: false }],
+            }),
+          };
+        }
+        if (args[0] === 'run' && args[1] === 'download') {
+          mkdirSync(join(out1, 'seed-9'), { recursive: true });
+          return { status: 0, stdout: '' };
+        }
+        return { status: 1, stdout: '' };
+      },
+    });
+    expect(res1).toBe(join(out1, 'seed-9'));
+    expect(calls1.some(c => c[1]?.includes('/workflows/ci.yml/runs'))).toBe(false);
+
+    // 2) Cross-branch fallback when master has no passing dispatch runs for the route.
+    const out2 = join(dir, 'fallback');
+    const res2 = downloadMasterHydrationArtifact({
+      route: 'ironman-plan-stages',
+      seed: 8,
+      outDir: out2,
+      branch: 'master',
+      repo: 'Giftedx/rs-sdk-bot',
+      gh: args => {
+        if (args[0] === 'api' && args[1]?.includes('branch=master')) {
+          return { status: 0, stdout: JSON.stringify({ workflow_runs: [] }) };
+        }
+        if (args[0] === 'api' && args[1]?.includes('/workflows/ci.yml/runs?event=workflow_dispatch&status=success')) {
+          return {
+            status: 0,
+            stdout: JSON.stringify({
+              workflow_runs: [{ id: 48004685467, display_title: 'CI route=ironman-plan-stages seeds=7,8,9 args=--no-speculate ref=' }],
+            }),
+          };
+        }
+        if (args[0] === 'api' && args[1]?.includes('/runs/48004685467/artifacts')) {
+          return {
+            status: 0,
+            stdout: JSON.stringify({
+              artifacts: [{ name: `route-chain-ironman-plan-stages-s8-${'b'.repeat(40)}`, expired: false }],
+            }),
+          };
+        }
+        if (args[0] === 'run' && args[1] === 'download') {
+          mkdirSync(join(out2, 'seed-8'), { recursive: true });
+          return { status: 0, stdout: '' };
+        }
+        return { status: 1, stdout: '' };
+      },
+    });
+    expect(res2).toBe(join(out2, 'seed-8'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
