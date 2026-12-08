@@ -1054,7 +1054,7 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
             return true;
         };
         const dragonSwing = createCombatSwingTracker(s);
-        const dragonPrayer = createPvmPrayerFlicker(s, { style: 'melee', mode: '4t' });
+        const dragonPrayer = createPvmPrayerFlicker(s, { style: 'melee', mode: '1t' });
         const dragonCooldown = { lastPotTick: -10, lastBuryTick: -10 };
         try {
             if (!o.staged) {
