@@ -14,7 +14,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
-import { KNIFE, NORMAL_LOGS, hasKnifeAndLogs, knifeCut } from '../../packages/workers/src/gather/knife-reset';
+import { KNIFE, NORMAL_LOGS, findKnifeResetLog, knifeCut, pickKnifeResetLog } from '../../packages/workers/src/gather/knife-reset';
 import { HEROES_RUNITE_ROCKS, mineRock, runMiningSession, selectAvailableRuniteRock } from '../../packages/workers/src/gather/mining';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 import { PICKAXES } from './smith-unlock';
@@ -98,6 +98,7 @@ export async function makeRuneAxe(
         }
     };
 
+    const fletchLv = () => s.sdk.getSkill('Fletching')?.baseLevel ?? s.sdk.getSkill('Fletching')?.level ?? 1;
     const kitState = runeAxeKitMissing(owns, inv().length);
     if (kitState.needBank) {
         await go(FALADOR_WEST_BANK, 'walk to Falador west bank');
@@ -108,10 +109,14 @@ export async function makeRuneAxe(
             await s.bot.closeBank().catch(() => undefined);
             return { ok: true, ticks: s.tick() - start, axe: 1, alreadyOwned: true, legs };
         }
-        await depositPack(s, i => PICKAXES.includes(i.id) || i.id === HAMMER || i.id === KNIFE || i.id === NORMAL_LOGS);
-        if (held(NORMAL_LOGS) > 1) {
-            const extraLog = inv().find(i => i.id === NORMAL_LOGS);
-            if (extraLog) await s.bot.depositItem(extraLog, held(NORMAL_LOGS) - 1);
+        const flv = fletchLv();
+        const resetLogId = !owns(RUNE_PICKAXE)
+            ? (pickKnifeResetLog(inv(), flv)?.id ?? pickKnifeResetLog(bankRows(), flv)?.id)
+            : undefined;
+        await depositPack(s, i => PICKAXES.includes(i.id) || i.id === HAMMER || i.id === KNIFE || (resetLogId !== undefined && i.id === resetLogId));
+        if (resetLogId !== undefined && held(resetLogId) > 1) {
+            const extraLog = inv().find(i => i.id === resetLogId);
+            if (extraLog) await s.bot.depositItem(extraLog, held(resetLogId) - 1);
         }
         if (!PICKAXES.some(owns)) {
             const pickRow = PICKAXES.map(id => bankRows().find(i => i.id === id)).find(Boolean);
@@ -133,11 +138,11 @@ export async function makeRuneAxe(
                     await waitUntil(s, () => held(KNIFE) > 0, { timeoutTicks: 5 });
                 }
             }
-            if (held(KNIFE) > 0 && held(NORMAL_LOGS) === 0) {
-                const logRow = bankRows().find(i => i.id === NORMAL_LOGS);
+            if (held(KNIFE) > 0 && resetLogId !== undefined && held(resetLogId) === 0) {
+                const logRow = bankRows().find(i => i.id === resetLogId);
                 if (logRow) {
                     await s.bot.withdrawItem(logRow, 1);
-                    await waitUntil(s, () => held(NORMAL_LOGS) > 0, { timeoutTicks: 5 });
+                    await waitUntil(s, () => held(resetLogId) > 0, { timeoutTicks: 5 });
                 }
             }
         }
@@ -146,7 +151,7 @@ export async function makeRuneAxe(
     }
 
     const mine = async (profile: string, ore: number, want: number) => {
-        const useKnife = !owns(RUNE_PICKAXE) && hasKnifeAndLogs(inv());
+        const useKnife = !owns(RUNE_PICKAXE) && !!findKnifeResetLog(inv(), fletchLv());
         const r = await runMiningSession(s, normalizeGatherConfig({
             skill: 'mining',
             method: 'at-site',
@@ -167,9 +172,12 @@ export async function makeRuneAxe(
             throw Error(`${label}: no product`);
         }
     };
-    const mineRuniteWithKnife = async (rock: NonNullable<ReturnType<typeof selectAvailableRuniteRock>>) => {
+    const mineRuniteWithKnife = async (
+        rock: NonNullable<ReturnType<typeof selectAvailableRuniteRock>>,
+        spec: NonNullable<ReturnType<typeof findKnifeResetLog>>,
+    ) => {
         const opt = rock.optionsWithIndex.find(o => /^mine$/i.test(o.text))?.opIndex ?? 1;
-        const make1 = componentId('skill_multi3:make1_a');
+        const make1 = componentId(spec.menu);
         const cursor0 = Math.max(-1, ...(s.sdk.getState()?.gameMessages ?? []).map(m => m.observationId ?? m.tick));
         const refusal = () =>
             s.sdk.getState()?.gameMessages.find(
@@ -178,7 +186,7 @@ export async function makeRuneAxe(
         const rockUp = () => locs().some(l => l.x === rock.x && l.z === rock.z && l.id === rock.id && l.optionsWithIndex.some(o => /^mine$/i.test(o.text)));
         const t0 = s.tick();
         while (held(RUNITE_ORE) < 1 && !halt() && rockUp() && !refusal()) {
-            const cut = knifeCut(inv(), make1);
+            const cut = knifeCut(inv(), make1, spec.id);
             if (!cut || typeof s.direct !== 'function') break;
             const actions: { type: string; [k: string]: unknown }[] = [];
             if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
@@ -204,7 +212,9 @@ export async function makeRuneAxe(
     leg('walkToCoal');
     await mine('coal_rock_table', COAL, 8);
     leg('mineCoal');
-    await go(RUNITE_STAND, 'walk to the guild runite');
+    if (!selectAvailableRuniteRock(locs(), HEROES_RUNITE_ROCKS, [], new Set())) {
+        await go(RUNITE_STAND, 'walk to the guild runite');
+    }
     let unreachable: { x: number; z: number } | undefined;
     console.log(`RUNITE_AT ${pos().worldX},${pos().worldZ},${pos().level}`);
     while (held(RUNITE_ORE) < 1 && !halt()) {
@@ -213,9 +223,9 @@ export async function makeRuneAxe(
             await waitTicks(s, 1);
             continue;
         }
-        const useKnifeRunite = !owns(RUNE_PICKAXE) && hasKnifeAndLogs(inv());
-        const m = useKnifeRunite
-            ? await mineRuniteWithKnife(rock)
+        const resetSpec = !owns(RUNE_PICKAXE) ? findKnifeResetLog(inv(), fletchLv()) : undefined;
+        const m = resetSpec
+            ? await mineRuniteWithKnife(rock, resetSpec)
             : await mineRock(s, rock, halt, Math.max(1, left()), /^runite ore$/i);
         console.log(`RUNITE ${rock.x},${rock.z} ${m.reason} ticks=${m.ticks}`);
         if (/reach/i.test(m.reason)) {

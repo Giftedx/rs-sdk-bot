@@ -281,6 +281,7 @@ export interface RotationOptions {
     drop: boolean;
     keep?: readonly number[];
     make1: number;
+    logId?: number;
     players?: number;
     rocks?: readonly Tile[];
     pick?: 'roll' | 'nearest';
@@ -324,7 +325,8 @@ export async function runRotationMining(
     if (!initial?.player) throw Error('mining state unknown');
     const start = d.tick();
     const me = initial.player;
-    const keep = new Set([...(o.keep ?? []), KNIFE, NORMAL_LOGS]);
+    const resetLogId = o.logId ?? NORMAL_LOGS;
+    const keep = new Set([...(o.keep ?? []), KNIFE, resetLogId]);
     const near3 = o.rocks ?? siteRocks(p, { x: me.worldX, z: me.worldZ, level: me.level }, 3);
     const rocks = (o.rocks ?? (near3.length >= 5 ? near3 : siteRocks(p, { x: me.worldX, z: me.worldZ, level: me.level }, 6))).filter(r => r.level === me.level);
     if (!rocks.length) throw Error('no ' + p.name + ' rocks at this site in the map files');
@@ -428,7 +430,7 @@ export async function runRotationMining(
         const xp = xpOf(s);
         const inv = stockOf(s);
         const delta = (id: number) => (inv[id] ?? 0) - (prevInv[id] ?? 0);
-        if (delta(NORMAL_LOGS) < 0) fletches -= delta(NORMAL_LOGS);
+        if (delta(resetLogId) < 0) fletches -= delta(resetLogId);
         let oreId: number | undefined;
         if (xp > prevXp) {
             oreId = p.products.find(id => delta(id) === 1) ?? p.products.find(id => delta(id) <= 1 && 1 - delta(id) <= pendingOf(id));
@@ -483,7 +485,7 @@ export async function runRotationMining(
         };
         const ticksTo = (r: Tile) => (beside(pos, r) ? 0 : Math.ceil(stepsTo(r) / 2));
         const slot = (id: number) => s.inventory.find(i => i.id === id)?.slot;
-        const knifeSlots = o.knife ? { k: slot(KNIFE), l: slot(NORMAL_LOGS) } : undefined;
+        const knifeSlots = o.knife ? { k: slot(KNIFE), l: slot(resetLogId) } : undefined;
         const canCut = !!knifeSlots && knifeSlots.k !== undefined && knifeSlots.l !== undefined;
         const cut = () => {
             actions.push(
@@ -590,7 +592,7 @@ export async function runRotationMining(
         }
         if (process.env.MINING_DEBUG === '1') {
             console.log(
-                `MDBG n=${n} logs=${inv[NORMAL_LOGS] ?? 0} pos=${pos.x},${pos.z} made=${made} delay=${delay} active=${
+                `MDBG n=${n} logs=${inv[resetLogId] ?? 0} pos=${pos.x},${pos.z} made=${made} delay=${delay} active=${
                     active ? `${active.rock.x},${active.rock.z} a=${active.arrival} r=${active.roll}` : '-'
                 } up=${rocks.map(r => (locAt(r) ? 1 : 0)).join('')} locs=${s.nearbyLocs.length} dlg=${!!s.dialog?.isOpen}/${!!s.interface?.isOpen}/${!!(s as any).modalOpen} acts=${actions.map(a => a.type).join(',')}`,
             );

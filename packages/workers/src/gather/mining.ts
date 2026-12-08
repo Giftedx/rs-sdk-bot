@@ -21,7 +21,7 @@ import { type PathDeps, goTo, sessionWalker, walkPath } from '../../../core/src/
 import { gameDialAddress } from '../../../core/src/websocket-proxy';
 import { parseConfigs } from '../../../knowledge/src/config';
 import type { BotWorldState, NearbyLoc } from '../../../../vendor/rs-sdk/sdk/types';
-import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, knifeCut, protectedLogSlot, type KnifeAction } from './knife-reset';
+import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, findKnifeResetLog, hasKnifeAndLogs, knifeCut, protectedLogSlot, type KnifeAction } from './knife-reset';
 import { runVisibleGroundLoot } from './loot';
 import { MINING_SITES, oreLag, runRotationMining, siteRocks, siteTiles } from './mining-rotation';
 import { defaultApproach, defaultWalkTargetPersist } from './runtime';
@@ -3701,8 +3701,10 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
             const eqNow = typeof s.sdk.getEquipment === 'function' ? (s.sdk.getEquipment() ?? []) : [];
             const miningLv = s.sdk.getSkill('Mining')?.baseLevel ?? s.sdk.getSkill('Mining')?.level ?? 1;
             const activePickId = bestMiningPickaxe([...invNow, ...eqNow.filter(e => e.slot === 3)], { mining: miningLv, attack: 1 }).current?.item.id;
+            const fletchLv = s.sdk.getSkill('Fletching')?.baseLevel ?? s.sdk.getSkill('Fletching')?.level ?? 1;
+            const resetSpec = findKnifeResetLog(invNow, fletchLv);
             const runePickFast = activePickId === 1275 && oreLag(profile) === 0;
-            const hasKit = hasKnifeAndLogs(invNow);
+            const hasKit = !!resetSpec;
             const useKnife = knifeSetting === '1' || (knifeSetting !== '0' && hasKit && !runePickFast);
             const rotate = rotateSetting === '1' || knifeSetting === '1' || (rotateSetting !== '0' && (useKnife || runePickFast));
             const pickRaw = resolveSetting(cfg, 'MINING_PICK');
@@ -3719,7 +3721,8 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
                 ? {
                       knife: useKnife,
                       drop: resolveSetting(cfg, 'MINING_DROP') === '1' || (knifeSetting !== '1' && resolveSetting(cfg, 'MINING_DROP') !== '0' && (useKnife || runePickFast)),
-                      make1: componentId('skill_multi3:make1_a'),
+                      make1: componentId(resetSpec?.menu ?? 'skill_multi3:make1_a'),
+                      logId: resetSpec?.id,
                       players: Number(resolveSetting(cfg, 'MINING_PLAYERS') ?? 1),
                       rocks,
                       keep: keepIds,
