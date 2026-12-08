@@ -31,7 +31,7 @@ const HARPOON = 311;
 const RAW_SHARK = 383;
 const COOKED_SHARK = 385;
 const HIGH_MEAL_IDS = [385, 373, 379, 365];
-const TARGET_SHARKS = 20;
+const TARGET_SHARKS = 16;
 const DEATH_RUNE = 560;
 const TARGET_DEATH_RUNES = 70;
 const GRIMY_TARROMIN = 203;
@@ -143,22 +143,34 @@ async function ensureSteelNails(s: Session): Promise<number> {
     if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) {
         throw Error('Falador bank did not open');
     }
-    await depositPack(s);
-    let banked = bankCount(s, STEEL_NAILS);
+    await depositPack(s, i => i.id === STEEL_NAILS);
+    const bankedNails = bankCount(s, STEEL_NAILS);
+    if (bankedNails > 0 && held(s, STEEL_NAILS) < TARGET_NAILS) {
+        const row = s.sdk.getState()?.bank?.items.find(i => i.id === STEEL_NAILS);
+        if (row) {
+            const take = Math.min(bankedNails, TARGET_NAILS - held(s, STEEL_NAILS));
+            await s.bot.withdrawItem(row, take);
+            await waitUntil(s, () => held(s, STEEL_NAILS) >= take, { timeoutTicks: 4 });
+        }
+    }
     await s.bot.closeBank();
-    for (let round = 0; round < 3 && banked < TARGET_NAILS; round++) {
-        const batch = Math.min(NAILS_PER_TRIP, TARGET_NAILS - banked);
-        await steelNails(s, batch);
+    for (let round = 0; round < 3 && held(s, STEEL_NAILS) < TARGET_NAILS; round++) {
+        const batch = held(s, STEEL_NAILS) > 0 ? 14 : NAILS_PER_TRIP;
+        const goal = Math.min(TARGET_NAILS, held(s, STEEL_NAILS) + batch);
+        await steelNails(s, goal);
+    }
+    if (held(s, STEEL_NAILS) < TARGET_NAILS) throw Error(`steel nails short: ${held(s, STEEL_NAILS)} < ${TARGET_NAILS}`);
+    const needBankDepositHere = (s.sdk.getSkill('Magic')?.baseLevel ?? 1) < 59
+        && ((s.sdk.getSkill('Fishing')?.baseLevel ?? 1) < 76 || (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) < 80);
+    if (needBankDepositHere) {
         await walk(s, FALADOR_WEST_BANK, 'Falador bank deposit nails');
         if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) {
             throw Error('Falador bank did not open after nails');
         }
         await depositPack(s);
-        banked = bankCount(s, STEEL_NAILS);
         await s.bot.closeBank();
     }
-    if (banked < TARGET_NAILS) throw Error(`steel nails short: ${banked} < ${TARGET_NAILS}`);
-    return banked;
+    return held(s, STEEL_NAILS);
 }
 
 async function ensureDeathRunes(s: Session): Promise<void> {

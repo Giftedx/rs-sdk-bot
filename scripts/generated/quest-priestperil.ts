@@ -7,6 +7,7 @@
 // Server truth: areas/area_varrock/scripts/king_roald.rs2:39-81, quests/quest_priestperil/scripts/temple_doors.rs2,
 // trapped_drezel.rs2, evil_monks.rs2:52-56 (the golden key drop), vampire_coffin.rs2, areas/area_mausoleum/scripts/
 // temple_guardian.rs2, gates.rs2, monuments.rs2, well.rs2, drezel.rs2.
+import { depositPack } from '../../packages/core/src/deposit';
 import { priestPerilJournalStage } from '../../packages/core/src/guild-facts';
 import { openQuest, readQuestJournalStage, type JournalQuestReader } from './quest-lib';
 
@@ -312,6 +313,11 @@ try {
         }
         if (x() > CELL.x) await cross('cell door out', CELL, /^open$/i, () => x() <= CELL.x);
         await q.step('coffin', () => q.useOnLoc(ITEM.blessed, q.locAt(COFFIN.x, COFFIN.z) ?? COFFIN), () => !q.has(ITEM.blessed), 12, 4);
+        const bucketSlot = q.slot(ITEM.bucket);
+        if (bucketSlot !== undefined) {
+            await q.s.direct({ type: 'dropItem', slot: bucketSlot, reason: 'SDK' });
+            await q.waitTicks(1);
+        }
         q.milestone(7);
     }
     if (stage < 8) {
@@ -372,7 +378,9 @@ try {
         const o = await q.s.bot.openBank();
         if (!o.success) await q.fail(`openBank ${o.message}`);
         await q.waitTicks(1);
-        const w = await q.s.bot.withdrawItem(/^rune essence$/i, 27);
+        const keepHpFood = (q.s.sdk.getSkill('Hitpoints')?.level ?? 99) < 40;
+        await depositPack(q.s, i => i.id === ITEM.ess || (keepHpFood && i.id === 385));
+        const w = await q.s.bot.withdrawItem(/^rune essence$/i, 28);
         if (!w.success) console.log(`WARN withdraw ${w.message}`);
         await q.s.bot.closeBank();
         if (!q.has(ITEM.ess)) await q.fail('no essence from bank');
