@@ -29,7 +29,7 @@ const NPC = { reldo: /^reldo$/i, baraek: /^baraek$/i, straven: /^straven$/i, jon
 const AT = {
     reldo: { x: 3209, z: 3495 }, baraek: { x: 3218, z: 3435 }, straven: { x: 3246, z: 9780 }, jonny: { x: 3223, z: 3395 },
     tramp: { x: 3208, z: 3391 }, katrine: { x: 3186, z: 3385 }, curator: { x: 3255, z: 3445 }, king: { x: 3222, z: 3476 },
-    meet: { x: 3208, z: 3390 },
+    meet: { x: 3208, z: 3390 }, baMeet: { x: 3197, z: 3384 },
 };
 const LOC = {
     bookcase: { id: 2402, x: 3212, z: 3493 },          // questbookcase op2 Check (quest_blackarmgang.rs2:1-12)
@@ -61,17 +61,18 @@ export const ARRAV_SPOTS = [
 type Q = Awaited<ReturnType<typeof openQuest>>;
 export async function runQuestArrav(): Promise<void> {
 let m: Q | undefined;
-const h: Q = await openQuest({ name: HELPER, cap: 6000, others: () => m ? [m.s] : [] });
+const h: Q = await openQuest({ name: HELPER, cap: 6000, others: () => m ? [m.s] : [], burst: true });
 const done = (q: Q) => { let d = false; q.s.onTick(() => { if (!d && q.msgCount(/quest complete/i) > 0) d = true; }); return () => d; };
 const attackOp = (n: any) => n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
 const ground = (q: Q, id: number): any[] => (q.st()?.groundItems ?? []).filter((g: any) => g.id === id).sort((a: any, b: any) => a.distance - b.distance);
 const loc = (q: Q, l: { id: number; x: number; z: number }, re?: RegExp) => q.locAt(l.x, l.z, re) ?? l;
 // Kill an NPC with melee, then pick up `drops` (item ids) from the floor.
 async function killAndLoot(q: Q, label: string, re: RegExp, home: { x: number; z: number }, want: () => boolean, drop: number, maxTicks = 150): Promise<void> {
+    let lootAt = -10;
     for (let t = 0; t < maxTicks && !want(); t++) {
         await q.guard(label);
         const g = ground(q, drop)[0];
-        if (g) { if (t % 3 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); }
+        if (g) { if (t - lootAt >= 2) { lootAt = t; await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); } }
         else {
             const n = q.npc(re);
             if (!n) { if (t % 10 === 0) await q.dash(`${label} approach`, home.x, home.z, 3); }
@@ -110,7 +111,7 @@ async function helperPart(q: Q): Promise<void> {
     if (!q.has(ITEM.book)) await q.fail('no book');
     // Reading sets %phoenixgang 2 before the book opens (arrav_book.rs2:1-11).
     await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.book)!, optionIndex: 1, reason: 'SDK' });
-    await q.waitTicks(2);
+    await q.waitTicks(1);
     await q.s.direct({ type: 'closeModal', reason: 'SDK' });
     await q.talk('reldo 2', NPC.reldo, [], () => q.sawText(/baraek, the fur trader/i), AT.reldo);
     q.milestone('h-book');
@@ -148,11 +149,12 @@ async function helperPart(q: Q): Promise<void> {
     await q.walk('store door', [{ x: LOC.storeDoor.x, z: LOC.storeDoor.z + 1, tol: 0 }]);
     await q.step('store door in', () => q.useOnLoc(ITEM.key, loc(q, LOC.storeDoor)), () => (q.pos()?.worldZ ?? 9999) <= LOC.storeDoor.z, 10, 4);
     await q.climb('store up', () => loc(q, LOC.storeLadder, /ladder/i), /climb-up/i, () => q.lvl() === 1);
+    let pickedAt = -10;
     for (let i = 0; i < 100 && q.cnt(ITEM.crossbow) < 2; i++) {
         await q.guard('crossbows');
         const w = q.npc(NPC.weaponsmaster);
         if (w) { if (q.pos()?.targetIndex !== w.index) await q.s.direct({ type: 'interactNpc', npcIndex: w.index, optionIndex: attackOp(w), reason: 'SDK' }); }
-        else { const g = ground(q, ITEM.crossbow)[0]; if (g && i % 2 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); }
+        else { const g = ground(q, ITEM.crossbow)[0]; if (g && i - pickedAt >= 1) { pickedAt = i; await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); } }
         await q.waitTicks(1);
     }
     if (q.cnt(ITEM.crossbow) < 2) await q.fail(`crossbows ${q.cnt(ITEM.crossbow)}`);
@@ -160,26 +162,49 @@ async function helperPart(q: Q): Promise<void> {
     await q.climb('store down', () => q.findLoc(l => l.x === LOC.storeLadder.x && l.z === LOC.storeLadder.z && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))) ?? { ...LOC.storeLadder, id: 1746 }, /climb-down/i, () => q.lvl() === 0);
     await q.walk('store door out', [{ x: LOC.storeDoor.x, z: LOC.storeDoor.z, tol: 0 }]);
     await q.step('store door out', () => q.opLoc(loc(q, LOC.storeDoor), 1), () => (q.pos()?.worldZ ?? 0) > LOC.storeDoor.z, 10, 4);
-    await q.walk('to meet', [{ x: AT.meet.x, z: AT.meet.z, tol: 0 }]);
+    await q.walk('to meet', [{ x: AT.baMeet.x, z: AT.baMeet.z, tol: 1 }]);
     q.milestone('h-ready');
 }
 
 try {
-    if (!READY) await helperPart(h);
-    const helperPrep = h.T();
-    if (!h.has(ITEM.half1) || h.cnt(ITEM.crossbow) < 2) await h.fail('helper not ready');
-    console.log(`MILESTONE helper-ready ${helperPrep}`);
-
-    // ---- The pair: the main logs in beside the tramp ----
-    m = await openQuest({ name: MAIN, cap: 1500, others: () => [h.s] });
+    // Run the main's early Black Arm steps (tramp -> katrine 1 -> baMeet) concurrently while the helper finishes Phoenix.
+    m = await openQuest({ name: MAIN, cap: 1500, others: () => [h.s], burst: true });
     const q = m;
     const mainDone = done(q), helperDone = done(h);
     let mainTicks = -1;
     const sees = (a: Q, name: string) => (a.st()?.nearbyPlayers ?? []).some((p: any) => p.name.toLowerCase() === name.toLowerCase());
-    // A route account logs in where its last segment ended (Romeo & Juliet ends in Varrock Square, 36 tiles north).
-    if (q.cheb(AT.meet.x, AT.meet.z) > 8) await q.walk('main to meet', [{ x: AT.meet.x, z: AT.meet.z + 1, tol: 2 }]);
+
+    const mainPrep = async () => {
+        if (q.cheb(AT.tramp.x, AT.tramp.z) > 8) await q.walk('main to tramp', [{ x: AT.tramp.x, z: AT.tramp.z + 1, tol: 2 }]);
+        // 1. The tramp: "Is there anything down this alleyway?", "Do you think they would let me join?" sets 1.
+        await q.talk('tramp', NPC.tramp, [/anything down this alleyway/i, /would let me join/i], () => q.sawText(/lady down there called katrine/i), AT.tramp);
+        q.milestone(1);
+        // 2. Katrine: her room is reached from the east through two shut doors (loc_1530 at 3196,3384 and 3190,3384,
+        // maps/m49_52.jm2); the HQ door 3185,3388 stays shut until joined. "Ok, no problem." sets 2.
+        (q.s.sdk as any).blockDoorTemporarily?.(0, LOC.baDoor.x, LOC.baDoor.z, 120_000);
+        await q.walk('to katrine', [{ x: 3197, z: 3384, tol: 0 }]);
+        await q.openDoor('katrine door 1', 3196, 3384);
+        await q.dash('katrine room', 3191, 3384, 0, 10);
+        await q.openDoor('katrine door 2', 3190, 3384);
+        await q.talk('katrine 1', NPC.katrine, [/heard you're the black arm gang/i, /rather not reveal my sources/i, /become a member of your gang/i, /give me a try/i, /ok, no problem/i],
+            () => q.sawText(/weapon stash just next to a temple/i), { x: 3190, z: 3384 });
+        q.milestone(2);
+        await q.openDoor('katrine door 2 out', 3190, 3384);
+        await q.walk('to katrine door 1 out', [{ x: 3195, z: 3384, tol: 0 }]);
+        await q.openDoor('katrine door 1 out', 3196, 3384);
+        await q.walk('to ba meet', [{ x: AT.baMeet.x, z: AT.baMeet.z, tol: 1 }]);
+    };
+
+    await Promise.all([
+        !READY ? helperPart(h) : h.walk('helper ready to ba meet', [{ x: AT.baMeet.x, z: AT.baMeet.z, tol: 1 }]),
+        mainPrep(),
+    ]);
+    const helperPrep = h.T();
+    if (!h.has(ITEM.half1) || h.cnt(ITEM.crossbow) < 2) await h.fail('helper not ready');
+    console.log(`MILESTONE helper-ready ${helperPrep}`);
+
     if (!(await h.waitUntil(() => sees(h, MAIN), 30))) await q.fail('helper does not see the main');
-    // 1. The trade: 2 crossbows and the Phoenix half.
+    // 3. The trade: 2 crossbows and the Phoenix half.
     const serve = q.s.bot.serveTrades({ from: exact(HELPER), maxTrades: 1, timeout: 60_000 });
     const give = await h.s.bot.trade(exact(MAIN), { give: [{ item: /^phoenix crossbow$/i, amount: -1 }, { item: /^broken shield$/i, amount: -1 }], timeout: 60_000 });
     await serve;
@@ -196,19 +221,9 @@ try {
         return 'ok';
     })();
 
-    // 2. The tramp: "Is there anything down this alleyway?", "Do you think they would let me join?" sets 1.
-    await q.talk('tramp', NPC.tramp, [/anything down this alleyway/i, /would let me join/i], () => q.sawText(/lady down there called katrine/i), AT.tramp);
-    q.milestone(1);
-    // 3. Katrine: her room is reached from the east through two shut doors (loc_1530 at 3196,3384 and 3190,3384,
-    // maps/m49_52.jm2); the HQ door 3185,3388 stays shut until joined. "Ok, no problem." sets 2.
-    (q.s.sdk as any).blockDoorTemporarily?.(0, LOC.baDoor.x, LOC.baDoor.z, 120_000);
-    await q.walk('to katrine', [{ x: 3197, z: 3384, tol: 0 }]);
-    await q.openDoor('katrine door 1', 3196, 3384);
-    await q.dash('katrine room', 3191, 3384, 0, 10);
-    await q.openDoor('katrine door 2', 3190, 3384);
-    await q.talk('katrine 1', NPC.katrine, [/heard you're the black arm gang/i, /rather not reveal my sources/i, /become a member of your gang/i, /give me a try/i, /ok, no problem/i],
-        () => q.sawText(/weapon stash just next to a temple/i), { x: 3190, z: 3384 });
-    q.milestone(2);
+    await q.openDoor('katrine door 1 back', 3196, 3384);
+    await q.dash('katrine room back', 3191, 3384, 0, 10);
+    await q.openDoor('katrine door 2 back', 3190, 3384);
     // 4. The crossbows: joined (3).
     await q.talk('katrine 2', NPC.katrine, [], () => q.cnt(ITEM.crossbow) === 0, AT.katrine);
     q.milestone(3);
@@ -223,7 +238,7 @@ try {
         await q.climb('ba stairs down', () => q.findLoc((l: any) => l.x === LOC.baStairsTop.x && l.z === LOC.baStairsTop.z && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))) ?? LOC.baStairsTop, /climb-down/i, () => q.lvl() === 0);
         await q.walk('ba door out walk', [{ x: LOC.baDoor.x, z: LOC.baDoor.z, tol: 0 }]);
         await q.step('ba door out', () => q.opLoc(loc(q, LOC.baDoor), 1), () => (q.pos()?.worldZ ?? 9999) < LOC.baDoor.z, 10, 4);
-        await q.waitTicks(4);
+        await q.waitTicks(1);
     }
     // Varrock teleport from the cupboard (3212,3424, 43 tiles from the museum): the walk from the HQ door was 56 ticks.
     await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
