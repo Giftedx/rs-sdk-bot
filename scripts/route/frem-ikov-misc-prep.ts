@@ -1,25 +1,31 @@
 // Strict prep for the qp-frem-ikov-misc row: raw shark (The Fremennik Trials), gold ring fallback (Throne of
 // Miscellania), and 20 limpwurt roots + Fletching 65 Yew shortbow (Temple of Ikov).
 // Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov> [CAP=<ticks>]
-import { accountOf, finish, getWorld, openBot, settle } from '../../packages/core/src/bot';
+import { accountOf, finish, getWorld, openBot, sessionDied, settle } from '../../packages/core/src/bot';
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
+import { ownKillLootGuardOf } from '../../packages/core/src/loot/own-kill';
 import { componentId } from '../../packages/core/src/logout';
+import { defaultEatAt } from '../../packages/core/src/sustain';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
 import { dismissDialogs } from '../../packages/workers/src/bank-artisan/burst';
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
-import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
+import { reconcileCombatLoadout } from '../../packages/workers/src/combat/gear';
+import { combatTargetFinished, runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
+import { attackNpcNonBlocking, isNpcTargetingMe, isNpcTargetingOtherPlayer, pickupFastOrBot, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
 import { sharkSpot } from '../../packages/workers/src/gather/fishing';
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
 import { leaveLighthouse } from '../../packages/workers/src/quest/sweep-travel';
 
 const CATHERBY_BANK = { x: 2809, z: 3441, level: 0 };
+const ARHEIN_SHOP = { x: 2804, z: 3430, level: 0 };
 const HARRY_SHOP = { x: 2834, z: 3445, level: 0 };
 const CATHERBY_SHARKS = { x: 2837, z: 3431, level: 0 };
 const EDGEVILLE_BANK = { x: 3094, z: 3491, level: 0 };
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 };
+const CRAFTING_PENINSULA_HOBGOBLINS = { x: 2910, z: 3285, level: 0 };
 const SEERS_BANK = { x: 2727, z: 3492, level: 0 };
 const SEERS_MAPLES = { x: 2724, z: 3500, level: 0 };
 const SEERS_WILLOWS = { x: 2708, z: 3509, level: 0 };
@@ -53,6 +59,11 @@ const YEW_LOGS = 1515;
 const UNSTRUNG_YEW_SHORTBOW = 68;
 const YEW_SHORTBOW = 857;
 const IKOV_BOWS = [861, 859, 857, 855] as const;
+const IRON_PLATEBODY = 1115;
+const VIKING_MIN_COINS = 5400;
+const HOBGOBLIN_UNARMED = 122;
+const HOBGOBLIN_ARMED = 123;
+const HOBGOBLIN_FOOD_IDS = [379, 329, 333] as const;
 const AXES = [1359, 1357, 1355, 1361, 1353, 1349, 1351] as const;
 const PICKAXES = [1275, 1271, 1273, 1269, 1267, 1265] as const;
 const UNSTRUNG_DROPS = new Set([58, 60, 62, 64]);
@@ -93,8 +104,8 @@ async function withdrawOneOf(s: Session, ids: readonly number[], what: string): 
     throw Error(`no ${what} in bank or pack`);
 }
 
-async function buyFromShopNpc(s: Session, npcRe: RegExp, itemId: number, count: number, what: string) {
-    for (let i = 0; i < 4 && !s.sdk.getState()?.shop?.isOpen; i++) {
+async function openShopNpc(s: Session, npcRe: RegExp, what: string) {
+    for (let i = 0; i < 6 && !s.sdk.getState()?.shop?.isOpen; i++) {
         const npc = s.sdk.findNearbyNpc(npcRe);
         if (!npc) {
             await waitTicks(s, 1);
@@ -105,6 +116,10 @@ async function buyFromShopNpc(s: Session, npcRe: RegExp, itemId: number, count: 
         await waitUntil(s, () => !!s.sdk.getState()?.shop?.isOpen, { timeoutTicks: 8 });
     }
     if (!s.sdk.getState()?.shop?.isOpen) throw Error(`${what} shop did not open`);
+}
+
+async function buyFromShopNpc(s: Session, npcRe: RegExp, itemId: number, count: number, what: string) {
+    await openShopNpc(s, npcRe, what);
     const item = s.sdk.getState()?.shop?.shopItems?.find((i: any) => i.id === itemId && i.count > 0);
     if (!item) throw Error(`${what} out of stock`);
     const before = held(s, itemId);
@@ -116,49 +131,79 @@ async function buyFromShopNpc(s: Session, npcRe: RegExp, itemId: number, count: 
 
 async function prepSharks(s: Session, deadlineTick: number) {
     await openBankAt(s, CATHERBY_BANK, 'Catherby bank');
-    if (held(s, RAW_SHARK) + banked(s, RAW_SHARK) >= 1) {
+    const hasShark = held(s, RAW_SHARK) + banked(s, RAW_SHARK) >= 1;
+    let bankedCoins = banked(s, COINS);
+    const needCoins = held(s, COINS) + bankedCoins < VIKING_MIN_COINS;
+    const bankPlates = banked(s, IRON_PLATEBODY);
+    if (hasShark && (!needCoins || bankPlates <= 10)) {
         await s.bot.closeBank();
         return;
     }
     await depositPack(s, i => i.id === COINS || i.id === HARPOON);
-    const hasHarpoon = held(s, HARPOON) > 0 || banked(s, HARPOON) > 0;
-    if (hasHarpoon && held(s, HARPOON) === 0) {
-        const row = s.sdk.getState()!.bank!.items.find((i: any) => i.id === HARPOON)!;
-        if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('harpoon withdraw refused');
-        await waitUntil(s, () => held(s, HARPOON) > 0, { timeoutTicks: 4 });
-    } else if (!hasHarpoon && held(s, COINS) < 50) {
-        const coinRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === COINS);
-        if (!coinRow || coinRow.count < 50) throw Error('missing coins for harpoon');
-        if (!(await s.bot.withdrawItem(coinRow, 50 - held(s, COINS))).success) throw Error('coins withdraw refused');
-        await waitUntil(s, () => held(s, COINS) >= 50, { timeoutTicks: 4 });
+    bankedCoins = banked(s, COINS);
+    if (needCoins && bankPlates > 10) {
+        const sellCount = Math.min(8, bankPlates - 10);
+        const plateRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === IRON_PLATEBODY);
+        if (plateRow) {
+            const w = await s.bot.withdrawItem(plateRow, sellCount);
+            if (w.success) await waitUntil(s, () => held(s, IRON_PLATEBODY) > 0, { timeoutTicks: 4 });
+        }
+    }
+    if (!hasShark) {
+        const hasHarpoon = held(s, HARPOON) > 0 || banked(s, HARPOON) > 0;
+        if (hasHarpoon && held(s, HARPOON) === 0) {
+            const row = s.sdk.getState()!.bank!.items.find((i: any) => i.id === HARPOON)!;
+            if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('harpoon withdraw refused');
+            await waitUntil(s, () => held(s, HARPOON) > 0, { timeoutTicks: 4 });
+        } else if (!hasHarpoon && held(s, COINS) < 50 && held(s, IRON_PLATEBODY) === 0) {
+            const coinRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === COINS);
+            if (!coinRow || coinRow.count < 50) throw Error('missing coins for harpoon');
+            if (!(await s.bot.withdrawItem(coinRow, 50 - held(s, COINS))).success) throw Error('coins withdraw refused');
+            await waitUntil(s, () => held(s, COINS) >= 50, { timeoutTicks: 4 });
+        }
     }
     await s.bot.closeBank();
 
-    if (held(s, HARPOON) === 0) {
-        await walk(s, HARRY_SHOP, 'Harry fishing shop');
-        await buyFromShopNpc(s, /^harry$/i, HARPOON, 1, 'harpoon');
-    }
-    await walk(s, CATHERBY_SHARKS, 'Catherby sharks');
-    let activeSpot: { index: number; x: number; z: number } | null = null;
-    while (held(s, RAW_SHARK) < 1 && s.tick() < deadlineTick) {
-        await clearDialog(s);
-        const npcs = s.sdk.getState()?.nearbyNpcs ?? [];
-        const stillSame = activeSpot && npcs.some(n => n.index === activeSpot!.index && n.x === activeSpot!.x && n.z === activeSpot!.z && sharkSpot(n));
-        if (!stillSame) {
-            const spots = npcs.filter(n => sharkSpot(n) && n.reachable !== false).sort((a, b) => a.distance - b.distance);
-            const spot = spots[0] ?? npcs.filter(sharkSpot).sort((a, b) => a.distance - b.distance)[0];
-            if (!spot) {
-                await waitTicks(s, 2);
-                continue;
-            }
-            activeSpot = { index: spot.index, x: spot.x, z: spot.z };
-            await s.sdk.sendInteractNpc(spot.index, 3);
-            await waitTicks(s, 3);
-        } else {
-            await waitTicks(s, 2);
+    if (held(s, IRON_PLATEBODY) > 0) {
+        await walk(s, ARHEIN_SHOP, 'Arhein store');
+        await openShopNpc(s, /^arhein$/i, 'Arhein');
+        while (held(s, IRON_PLATEBODY) > 0 && held(s, COINS) + bankedCoins < VIKING_MIN_COINS) {
+            const plate = inv(s).find(i => i.id === IRON_PLATEBODY);
+            if (!plate) break;
+            const r = await s.bot.sellToShop(plate, 1);
+            if (!r.success) break;
         }
+        await s.bot.closeInterface();
+        console.log(`NOTE sharks-topup-coins coinsNow=${held(s, COINS) + bankedCoins} platesLeft=${held(s, IRON_PLATEBODY)}`);
     }
-    if (held(s, RAW_SHARK) < 1) throw Error('failed to catch raw shark');
+
+    if (!hasShark) {
+        if (held(s, HARPOON) === 0) {
+            await walk(s, HARRY_SHOP, 'Harry fishing shop');
+            await buyFromShopNpc(s, /^harry$/i, HARPOON, 1, 'harpoon');
+        }
+        await walk(s, CATHERBY_SHARKS, 'Catherby sharks');
+        let activeSpot: { index: number; x: number; z: number } | null = null;
+        while (held(s, RAW_SHARK) < 1 && s.tick() < deadlineTick) {
+            await clearDialog(s);
+            const npcs = s.sdk.getState()?.nearbyNpcs ?? [];
+            const stillSame = activeSpot && npcs.some(n => n.index === activeSpot!.index && n.x === activeSpot!.x && n.z === activeSpot!.z && sharkSpot(n));
+            if (!stillSame) {
+                const spots = npcs.filter(n => sharkSpot(n) && n.reachable !== false).sort((a, b) => a.distance - b.distance);
+                const spot = spots[0] ?? npcs.filter(sharkSpot).sort((a, b) => a.distance - b.distance)[0];
+                if (!spot) {
+                    await waitTicks(s, 2);
+                    continue;
+                }
+                activeSpot = { index: spot.index, x: spot.x, z: spot.z };
+                await s.sdk.sendInteractNpc(spot.index, 3);
+                await waitTicks(s, 3);
+            } else {
+                await waitTicks(s, 2);
+            }
+        }
+        if (held(s, RAW_SHARK) < 1) throw Error('failed to catch raw shark');
+    }
     await openBankAt(s, CATHERBY_BANK, 'Catherby bank return');
     await depositPack(s, () => false);
     await s.bot.closeBank();
@@ -309,12 +354,12 @@ async function fletchAllLogs(s: Session, logId: number, slot: 'a' | 'b', deadlin
             misses = 0;
         }
     }
-    for (const item of [...inv(s)]) {
-        if (UNSTRUNG_DROPS.has(item.id)) {
-            await s.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' });
-            await waitTicks(s, 1);
-        }
+    const drops = inv(s).filter(item => UNSTRUNG_DROPS.has(item.id));
+    for (let i = 0; i < drops.length; i++) {
+        await s.direct({ type: 'dropItem', slot: drops[i]!.slot, reason: 'SDK' });
+        if ((i + 1) % 5 === 0 && i + 1 < drops.length) await waitTicks(s, 1);
     }
+    if (drops.length > 0) await waitTicks(s, 1);
 }
 
 async function ensureLitCandle(s: Session): Promise<number> {
@@ -351,14 +396,194 @@ async function ensureLitCandle(s: Session): Promise<number> {
     return laws;
 }
 
-async function prepIkov(s: Session, deadlineTick: number) {
-    // 1. Ensure 20 limpwurt roots from Edgeville Dungeon Hill Giants.
-    await openBankAt(s, EDGEVILLE_BANK, 'Edgeville bank');
-    let limps = held(s, LIMPWURT) + banked(s, LIMPWURT);
+function totalCombatXp(s: Session): number {
+    let total = 0;
+    for (const name of ['Hitpoints', 'Attack', 'Strength', 'Defence']) {
+        total += s.sdk.getSkill(name)?.experience ?? 0;
+    }
+    return total;
+}
+
+async function gatherIkovHobgoblins(s: Session, deadlineTick: number): Promise<{ limps: number; laws: number; bowReady: boolean }> {
+    await openBankAt(s, FALADOR_WEST_BANK, 'Falador west bank');
+    let bankedLimps = banked(s, LIMPWURT);
+    let bankedLaws = banked(s, LAW_RUNE);
     const hasBow = () => IKOV_BOWS.some(id => held(s, id) + banked(s, id) > 0 || equipped(s, id));
     let bowReady = hasBow();
-    await s.bot.closeBank();
 
+    while ((bankedLimps < 20 || bankedLaws < 2) && s.tick() < deadlineTick) {
+        await depositPack(s, () => false);
+        bankedLimps = banked(s, LIMPWURT);
+        bankedLaws = banked(s, LAW_RUNE);
+        bowReady = hasBow();
+        if (bankedLimps >= 20 && bankedLaws >= 2) {
+            await s.bot.closeBank();
+            break;
+        }
+        await reconcileCombatLoadout(s, {
+            style: 'melee',
+            trainSkill: 'all-melee',
+            bankOpen: true,
+            leaveBankOpen: true,
+            strict: false,
+            label: 'ikov hobgoblins loadout',
+        });
+        const needLimps = Math.max(0, 20 - bankedLimps);
+        const foodBudget = Math.min(3, Math.max(0, 26 - needLimps));
+        let foodPicked = 0;
+        for (const fid of HOBGOBLIN_FOOD_IDS) {
+            if (foodPicked >= foodBudget) break;
+            const row = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === fid && i.count > 0);
+            if (!row) continue;
+            const take = Math.min(foodBudget - foodPicked, row.count);
+            if ((await s.bot.withdrawItem(row, take)).success) {
+                foodPicked += take;
+            }
+        }
+        await s.bot.closeBank();
+
+        const p0 = s.sdk.getState()?.player;
+        const born = p0 ? { lifeId: p0.lifeId, respawnCount: p0.respawnCount } : undefined;
+        const died = () => (born ? sessionDied(born, s.sdk.getState()?.player) : s.sdk.getState()?.player?.isDead === true);
+        const totalLimps = () => bankedLimps + held(s, LIMPWURT);
+        const totalLaws = () => bankedLaws + held(s, LAW_RUNE);
+        const goalMet = () => totalLimps() >= 20 && totalLaws() >= 2;
+        const freeFoodSlot = async (): Promise<boolean> => {
+            const food = inv(s).find(i => HOBGOBLIN_FOOD_IDS.includes(i.id as any));
+            if (!food) return false;
+            await s.direct({ type: 'dropItem', slot: food.slot, reason: 'SDK' });
+            await waitTicks(s, 1);
+            return inv(s).length < 28;
+        };
+
+        await walk(s, CRAFTING_PENINSULA_HOBGOBLINS, 'Crafting peninsula hobgoblins');
+        const guard = ownKillLootGuardOf(s);
+        const failedLootUntil = new Map<string, number>();
+        const startTick = s.tick();
+        let kills = 0;
+
+        while (!goalMet() && !died() && s.tick() < deadlineTick) {
+            const hp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
+            const maxHp = s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99;
+            if (hp <= defaultEatAt(maxHp)) {
+                const food = inv(s).find(i => HOBGOBLIN_FOOD_IDS.includes(i.id as any));
+                if (!food) break;
+                await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
+                await waitTicks(s, 2);
+                continue;
+            }
+            const st = s.sdk.getState();
+            const now = s.tick();
+            if (st?.groundItems?.length) {
+                const lootCand = st.groundItems
+                    .filter(g => {
+                        if (g.id !== LIMPWURT && g.id !== LAW_RUNE) return false;
+                        if (g.id === LIMPWURT && totalLimps() >= 20) return false;
+                        if (g.reachable === false || g.distance > 12) return false;
+                        const key = `${g.x},${g.z},${g.id}`;
+                        if ((failedLootUntil.get(key) ?? 0) > now) return false;
+                        if (guard && !guard.canLoot(st, g, now)) return false;
+                        return true;
+                    })
+                    .sort((a, b) => (a.id === LIMPWURT ? 0 : 1) - (b.id === LIMPWURT ? 0 : 1) || a.distance - b.distance)[0];
+                if (lootCand) {
+                    if (inv(s).length >= 28 && (lootCand.id === LIMPWURT || held(s, LAW_RUNE) === 0)) {
+                        if (!(await freeFoodSlot())) break;
+                    }
+                    const r = await pickupFastOrBot(s as any, lootCand, {
+                        timeoutTicks: Math.min(12, Math.max(4, lootCand.distance + 4)),
+                        stop: () => s.tick() >= deadlineTick || died() || goalMet(),
+                    });
+                    if (!r.success) {
+                        failedLootUntil.set(`${lootCand.x},${lootCand.z},${lootCand.id}`, s.tick() + 60);
+                    }
+                    continue;
+                }
+            }
+            if (inv(s).length >= 28 && !(await freeFoodSlot())) break;
+
+            const p = st?.player;
+            if (p && Math.max(Math.abs(p.worldX - CRAFTING_PENINSULA_HOBGOBLINS.x), Math.abs(p.worldZ - CRAFTING_PENINSULA_HOBGOBLINS.z)) > 18) {
+                await walk(s, CRAFTING_PENINSULA_HOBGOBLINS, 'Crafting peninsula return');
+                continue;
+            }
+
+            const selfSlot = resolveSelfSlot(st, s.client);
+            const monster = (st?.nearbyNpcs ?? [])
+                .filter(
+                    n =>
+                        (n.id === HOBGOBLIN_UNARMED || n.id === HOBGOBLIN_ARMED)
+                        && n.reachable !== false
+                        && n.hp !== 0
+                        && !isNpcTargetingOtherPlayer(st, n, selfSlot)
+                        && n.distance <= 15
+                        && Math.max(Math.abs(n.x - CRAFTING_PENINSULA_HOBGOBLINS.x), Math.abs(n.z - CRAFTING_PENINSULA_HOBGOBLINS.z)) <= 22,
+                )
+                .sort(
+                    (a, b) =>
+                        Number(isNpcTargetingMe(st, b, selfSlot)) - Number(isNpcTargetingMe(st, a, selfSlot))
+                        || Number(a.id !== HOBGOBLIN_UNARMED) - Number(b.id !== HOBGOBLIN_UNARMED)
+                        || a.distance - b.distance,
+                )[0];
+            if (!monster) {
+                await waitTicks(s, 1);
+                continue;
+            }
+
+            const atk = await attackNpcNonBlocking(s as any, monster, {
+                xp: () => totalCombatXp(s),
+                stop: () => s.tick() >= deadlineTick || died() || goalMet(),
+            });
+            if (!atk.success) {
+                await waitTicks(s, 1);
+                continue;
+            }
+            const began = s.tick();
+            let engaged = atk.engaged;
+            let idleTicks = 0;
+            while (!goalMet() && !died() && s.tick() < deadlineTick && s.tick() - began < 60) {
+                const cst = s.sdk.getState();
+                const npc = cst?.nearbyNpcs?.find(n => n.index === monster.index);
+                if (npc && ((cst?.player?.combat?.targetType === 'npc' && cst.player.combat.targetIndex === monster.index) || npc.inCombat)) {
+                    engaged = true;
+                }
+                const outcome = combatTargetFinished(cst, monster.index, selfSlot, idleTicks, 3);
+                if (outcome.done) {
+                    if (outcome.dead) kills++;
+                    break;
+                }
+                const active = !!cst?.player?.combat?.inCombat || !!npc?.inCombat;
+                if (active) idleTicks = 0;
+                else if (engaged || ((npc?.distance ?? 99) <= 2 && s.tick() - began >= 2) || s.tick() - began >= 12) idleTicks++;
+                const curHp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
+                if (curHp <= defaultEatAt(maxHp)) {
+                    const food = inv(s).find(i => HOBGOBLIN_FOOD_IDS.includes(i.id as any));
+                    if (!food) break;
+                    await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
+                }
+                await waitTicks(s, 1);
+            }
+        }
+
+        console.log(`NOTE ikov-hobgoblins kills=${kills} limps=${totalLimps()} laws=${totalLaws()} ticks=${s.tick() - startTick}`);
+        await openBankAt(s, FALADOR_WEST_BANK, 'Falador west bank deposit');
+        await depositPack(s, () => false);
+        bankedLimps = banked(s, LIMPWURT);
+        bankedLaws = banked(s, LAW_RUNE);
+        bowReady = hasBow();
+        if (bankedLimps >= 20 && bankedLaws >= 2) {
+            await s.bot.closeBank();
+            break;
+        }
+        if (kills === 0 && totalLimps() < 20) break;
+    }
+    if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
+    return { limps: bankedLimps, laws: bankedLaws, bowReady };
+}
+
+async function prepIkov(s: Session, deadlineTick: number) {
+    // 1. Ensure 20 limpwurt roots (+ >= 2 law runes) from Crafting Guild peninsula hobgoblins (2x giant drop rate, 29 HP, 1 bank trip).
+    let { limps, laws, bowReady } = await gatherIkovHobgoblins(s, deadlineTick);
     while (limps < 20 && s.tick() < deadlineTick) {
         const rem = Math.max(250, deadlineTick - s.tick());
         const res = await runGenericCombatSession(s as any, {
@@ -370,6 +595,7 @@ async function prepIkov(s: Session, deadlineTick: number) {
         });
         await openBankAt(s, EDGEVILLE_BANK, 'Edgeville bank check');
         limps = held(s, LIMPWURT) + banked(s, LIMPWURT);
+        laws = held(s, LAW_RUNE) + banked(s, LAW_RUNE);
         await s.bot.closeBank();
         if (!res.ok && res.kills === 0 && limps < 20) throw Error(`giant limpwurt gather failed: ${res.detail}`);
     }
@@ -378,7 +604,7 @@ async function prepIkov(s: Session, deadlineTick: number) {
     // 2. Ensure a Yew or Magic bow (Fletching 65 for Yew shortbow), then bank a lit candle so sweep ikov fits in 28 slots.
     if (!bowReady) {
         await openBankAt(s, SEERS_BANK, 'Seers bank');
-        bowReady = hasBow();
+        bowReady = IKOV_BOWS.some(id => held(s, id) + banked(s, id) > 0 || equipped(s, id));
         if (bowReady) {
             await s.bot.closeBank();
         } else {
@@ -467,23 +693,23 @@ async function prepIkov(s: Session, deadlineTick: number) {
             await s.bot.closeBank();
         }
     }
-    let laws = await ensureLitCandle(s);
-    while (laws < 1 && s.tick() < deadlineTick) {
+    laws = await ensureLitCandle(s);
+    while (laws < 2 && s.tick() < deadlineTick) {
         const rem = Math.max(250, deadlineTick - s.tick());
         const res = await runGenericCombatSession(s as any, {
             target: 'druid',
             cap: rem,
             maximum: 60,
             env: { RECONCILE_LOADOUT: '1', BANK_PACK: '1' },
-            stop: () => held(s, LAW_RUNE) + banked(s, LAW_RUNE) >= 1,
+            stop: () => held(s, LAW_RUNE) + banked(s, LAW_RUNE) >= 2,
         });
         await openBankAt(s, FALADOR_WEST_BANK, 'Falador west bank law rune check');
         await depositPack(s, () => false);
         laws = held(s, LAW_RUNE) + banked(s, LAW_RUNE);
         await s.bot.closeBank();
-        if (!res.ok && res.kills === 0 && laws < 1) throw Error(`druid law rune gather failed: ${res.detail}`);
+        if (!res.ok && res.kills === 0 && laws < 2) throw Error(`druid law rune gather failed: ${res.detail}`);
     }
-    if (laws < 1) throw Error('failed to gather law rune for ikov');
+    if (laws < 2) throw Error(`failed to gather 2 law runes for ikov (got ${laws})`);
 }
 
 if (import.meta.main) {
