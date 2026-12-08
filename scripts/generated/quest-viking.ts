@@ -398,15 +398,19 @@ try {
             const atNow = `${cx},${cz}`;
             stuck = atNow === prevAt ? stuck + 1 : 0;
             prevAt = atNow;
-            if (stuck >= 3 && !dr()) {
+            if (stuck >= 4 && !dr()) {
                 await q.walk('draugen open ground', [{ x: 2688, z: 3630, tol: 4 }]);
                 stuck = 0; prevAt = ''; resetBounds(); continue;
             }
-            if (stuck >= 1 || (cx < 2680 && cz >= 3592 && cz <= 3608 && tz < 3594)) {
-                console.log(`DRAUGEN_WALK ${q.T()} ${atNow} -> ${bx},${bz} ${m}`);
-                await q.walk('draugen step', [{ x: bx, z: bz, tol: 1 }]);
-                stuck = 0; prevAt = '';
-                continue;
+            if (stuck === 1) {
+                tx = cx + (v[0] !== 0 ? v[0] * 12 : 8);
+                tz = cz;
+            } else if (stuck === 2) {
+                tx = cx;
+                tz = cz + (v[1] !== 0 ? v[1] * 12 : 8);
+            } else if (stuck >= 3) {
+                tx = cx + (v[0] !== 0 ? v[0] * 10 : 8);
+                tz = cz + (v[1] !== 0 ? v[1] * 10 : -8);
             }
             console.log(`DRAUGEN ${q.T()} ${atNow} box=[${minX}..${maxX},${minZ}..${maxZ}]->${tx},${tz} ${m}`);
             const goal = `${tx},${tz}`;
