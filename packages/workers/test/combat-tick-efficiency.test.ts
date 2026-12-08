@@ -940,4 +940,46 @@ describe('tick-combat efficiency', () => {
             expect(listeners).toBe(0);
         });
     });
+
+    describe('Wave 2 1t melee prayer eligibility & zero-drain cadence', () => {
+        test('selectEligiblePvmPrayers picks Ultimate Strength below Protect Melee (33/39) and pairs Protect+Ultimate at 43', () => {
+            expect(selectEligiblePvmPrayers({ prayerLevel: 33, prayerPoints: 33 }, { protectIndex: 14, style: 'melee' })).toEqual([10, 5]);
+            expect(selectEligiblePvmPrayers({ prayerLevel: 39, prayerPoints: 39 }, { protectIndex: 14, style: 'melee' })).toEqual([10, 11]);
+            expect(selectEligiblePvmPrayers({ prayerLevel: 43, prayerPoints: 43 }, { protectIndex: 14, style: 'melee' })).toEqual([14, 10]);
+        });
+
+        test('createPvmPrayerFlicker in mode 1t resets active prayers every tick within 5/t cap', async () => {
+            const { s, state, directActions, advanceTick } = makeDirectHarness({
+                tick: 80,
+                prayerLevel: 39,
+                prayerPoints: 39,
+                activePrayers: Array(15).fill(false),
+            });
+            const flicker = createPvmPrayerFlicker(s, {
+                protectIndex: 14,
+                style: 'melee',
+                mode: '1t',
+                holdExternalGuard: true,
+                allowWhenGuardDisabled: true,
+            });
+            await flicker.tick(true);
+            expect(state.prayers.activePrayers[10]).toBe(true);
+            expect(state.prayers.activePrayers[11]).toBe(true);
+            expect(directActions.filter(a => a.tick === 80).length).toBe(2);
+
+            advanceTick(1);
+            await flicker.tick(true);
+            const tick81 = directActions.filter(a => a.tick === 81 && a.type === 'togglePrayer');
+            expect(tick81.length).toBe(4);
+            expect(tick81.length).toBeLessThanOrEqual(USER_EVENT_CAP);
+            expect(state.prayers.activePrayers[10]).toBe(true);
+            expect(state.prayers.activePrayers[11]).toBe(true);
+            expect(flicker.flickCount()).toBe(1);
+
+            advanceTick(1);
+            await flicker.stop();
+            expect(state.prayers.activePrayers[10]).toBe(false);
+            expect(state.prayers.activePrayers[11]).toBe(false);
+        });
+    });
 });
