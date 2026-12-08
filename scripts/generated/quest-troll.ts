@@ -49,7 +49,6 @@ try {
     const closeDlg = async () => { if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 12); };
     const op = async (label: string, l: { id: number; x: number; z: number }, done: () => boolean, ticks = 15, tries = 5) => {
         await q.step(label, async () => { if (q.dialogOpen()) await closeDlg(); return q.opLoc(loc(l), 1); }, done, ticks, tries);
-        await q.waitTicks(1);
     };
     const PFM = 14;
     const pfm = async (on: boolean) => {
@@ -62,7 +61,7 @@ try {
         for (let i = 0; i < 20 && !q.has(id); i++) {
             await q.guard(label);
             const g = (q.st()?.groundItems ?? []).filter((o: any) => o.id === id).sort((a: any, b: any) => a.distance - b.distance)[0];
-            if (g && i % 3 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: id, reason: 'SDK' });
+            if (g && i % 2 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: id, reason: 'SDK' });
             await q.waitTicks(1);
         }
         if (!q.has(id)) await q.fail(`pickup ${label}`);
@@ -148,6 +147,7 @@ try {
         await q.walk('to prison door', [{ x: PRISON_DOOR.x - 1, z: PRISON_DOOR.z, tol: 0 }]);
         await op('prison door', PRISON_DOOR, () => x() >= PRISON_DOOR.x + 1 || x() === PRISON_DOOR.x);
         q.milestone(30);
+        await q.walk('to stairs l1', [{ x: 2852, z: 10109, tol: 0 }]);
         await op('stairs l1', STAIRS_L1, () => q.lvl() === 0);
         // 6. Twig and Berry hold the cell keys (troll_stronghold_camp_guard.rs2:41-75); Godric's cell (40), Eadgar's.
         await q.walk('to cells', [{ x: 2833, z: 10080, tol: 2 }]);

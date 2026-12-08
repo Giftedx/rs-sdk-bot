@@ -62,7 +62,6 @@ try {
     const closeDlg = async () => { if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 20); };
     const op = async (label: string, l: { id: number; x: number; z: number }, done: () => boolean, ticks = 15, tries = 5) => {
         await q.step(label, async () => { if (q.dialogOpen()) await closeDlg(); return q.opLoc(loc(l), 1); }, done, ticks, tries);
-        await q.waitTicks(1);
     };
     const useItem = async (label: string, a: number, b: number, done: () => boolean) => {
         await q.step(label, async () => { if (q.dialogOpen()) await closeDlg(); return q.useOnItem(a, b); }, done, 8, 4);
@@ -72,6 +71,23 @@ try {
         if (worn(id) || !q.has(id)) return;
         const opi = (q.inv().find((i: any) => i.id === id)?.optionsWithIndex ?? []).find((o: any) => /wield|wear|ride/i.test(o.text))?.opIndex ?? 2;
         await q.step(`wield ${id}`, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: opi, reason: 'SDK' }), () => worn(id), 4, 3);
+    };
+    const wieldPair = async (a: number, b: number) => {
+        const slotOf = (id: number) => q.inv().find((i: any) => i.id === id);
+        const needA = !worn(a) && q.has(a);
+        const needB = !worn(b) && q.has(b);
+        if (!needA && !needB) return;
+        if (needA && needB) {
+            const opA = (slotOf(a)?.optionsWithIndex ?? []).find((o: any) => /wield|wear|ride/i.test(o.text))?.opIndex ?? 2;
+            const opB = (slotOf(b)?.optionsWithIndex ?? []).find((o: any) => /wield|wear|ride/i.test(o.text))?.opIndex ?? 2;
+            await q.step(`wield ${a}+${b}`, async () => {
+                if (!worn(a) && q.has(a)) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(a)!, optionIndex: opA, reason: 'SDK' });
+                if (!worn(b) && q.has(b)) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(b)!, optionIndex: opB, reason: 'SDK' });
+            }, () => worn(a) && worn(b), 4, 3);
+            return;
+        }
+        await wield(a);
+        await wield(b);
     };
     let arggProtect: { release(): void } | null = null;
     const pfm = async (on: boolean) => {
@@ -152,6 +168,7 @@ try {
         // door (quest-troll.ts, quest-death.ts).
         await q.walk('to prison door', [{ x: PRISON_DOOR.x - 1, z: PRISON_DOOR.z, tol: 0 }]);
         await op('prison door', PRISON_DOOR, () => x() >= PRISON_DOOR.x);
+        await q.walk('to l1 stairs down', [{ x: 2852, z: 10109, tol: 0 }]);
         await op('l1 stairs down', L1_STAIRS, () => lv() === 0);
         await q.walk('to back exit', [{ x: BACK_EXIT.x + 1, z: BACK_EXIT.z + 1, tol: 1 }]);
         await op('back exit', BACK_EXIT, () => z() < 4000);
@@ -224,8 +241,7 @@ try {
         await q.waitUntil(() => q.near(2794, 3719, 0), 30);
         q.milestone('ride2');
         // 9. Weapon and shield back on; Trollheim teleport; Ug takes the Trollweiss (35).
-        await wield(ITEM.scimitar);
-        await wield(ITEM.shield);
+        await wieldPair(ITEM.scimitar, ITEM.shield);
         await trollheimTo('stronghold');
         await ug('ug flower', [], () => !q.has(ITEM.flower) && q.sawText(/ok i'll do it/i));
         q.milestone(35);
@@ -233,35 +249,34 @@ try {
     if (from('arrg')) {
         // 10. Arrg: "I am here to kill you!" moves the bot to 2914,3611 with an attackable Arrg 4 tiles west
         // (arrg.rs2:69-81); Arrg (level 113, 140 hp, melee and thrown rocks) dead (40).
-        await wield(ITEM.scimitar);
-        await wield(ITEM.shield);
+        await wieldPair(ITEM.scimitar, ITEM.shield);
         // The server can hold the page after the option for 4 ticks (proof trial 3: 848-851), and q.talk() takes 3
-        // shut ticks as the end and clicks Arrg again, which cancels the teleport. So this loop waits 10 shut ticks.
+        // shut ticks as the end and clicks Arrg again, which cancels the teleport. So this loop waits 6 shut ticks.
         // The stronghold trolls around Arrg (maps/m44_157.jm2: 7 within 10 tiles) attack, and a hit closes the dialog
         // (proof trials: the page after "Whaaaaaaaat?" or the option shut at once), so the bot kills an attacker first.
         const attacker = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.inCombat && n.distance <= 3 && !/^(arrg|ug|aga)$/i.test(n.name) && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)));
-        for (let i = 0; i < 8 && z() > 4000; i++) {
-            await q.guard('arrg talk');
-            for (let k = 0; k < 10 && attacker(); k++) {
-                const a = attacker();
-                console.log(`WARN arrg talk: attacker ${a.name} at ${a.x},${a.z}`);
-                await q.attack(a);
-                await q.waitUntil(() => !attacker(), 6);
-            }
-            const n = q.npc(/^arrg$/i);
-            if (!n) { await q.walk('to arrg', [{ x: ARRG.x, z: ARRG.z - 1, tol: 2 }]); continue; }
-            await q.talkTo(n);
-            await q.waitUntil(() => q.dialogOpen(), 20);
-            let shut = 0;
-            await q.converse([/i am here to kill you/i], () => { shut = q.dialogOpen() ? 0 : shut + 1; return z() < 4000 || shut >= 10; }, 80);
-        }
-        if (z() > 4000) await q.fail('arrg talk');
-        await closeDlg();
         await pfm(true);
         try {
+            for (let i = 0; i < 8 && z() > 4000; i++) {
+                await q.guard('arrg talk');
+                for (let k = 0; k < 10 && attacker(); k++) {
+                    const a = attacker();
+                    console.log(`WARN arrg talk: attacker ${a.name} at ${a.x},${a.z}`);
+                    await q.attack(a);
+                    await q.waitUntil(() => !attacker(), 6);
+                }
+                const n = q.npc(/^arrg$/i);
+                if (!n) { await q.walk('to arrg', [{ x: ARRG.x, z: ARRG.z - 1, tol: 2 }]); continue; }
+                await q.talkTo(n);
+                await q.waitUntil(() => q.dialogOpen(), 20);
+                let shut = 0;
+                await q.converse([/i am here to kill you/i], () => { shut = q.dialogOpen() ? 0 : shut + 1; return z() < 4000 || shut >= 6; }, 80);
+            }
+            if (z() > 4000) await q.fail('arrg talk');
+            await closeDlg();
             let seen = false, gone = 0;
             const t1 = q.T();
-            while (gone < 3 && q.T() - t1 < 500) {
+            while (gone < 1 && q.T() - t1 < 500) {
                 await q.guard('arrg');
                 if (q.dialogOpen()) { await closeDlg(); continue; }
                 const n = q.npc(/^arrg$/i);
@@ -271,13 +286,13 @@ try {
                 await q.attack(n);
                 await q.waitUntil(() => !q.npc(/^arrg$/i) || q.dialogOpen(), 6);
             }
-            if (gone < 3) await q.fail('arrg');
+            if (gone < 1) await q.fail('arrg');
             q.milestone(40);
         } finally {
             await pfm(false);
         }
         // 11. Trollheim teleport; Ug completes the quest.
-        await q.waitTicks(2);
+        await q.waitTicks(1);
         await trollheimTo('stronghold');
         await ug('ug end', [], () => questDone);
         await q.waitUntil(() => questDone, 10);
