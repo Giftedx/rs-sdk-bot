@@ -3021,3 +3021,14 @@ test('applyTeleRuneAdds counts all duplicate withdraw entries and preserves ques
     applyTeleRuneAdds([{ id: 563, count: 1 }], ikovWithdraw, [], [{ id: 563, count: 5 }], new Map(), new Map([[563, 1]]));
     expect(ikovWithdraw.find((w) => w.id === 563)?.count).toBe(2);
 });
+
+test('withExitRunes stages optional Iban Blast kit for Regicide at Magic >= 50 while trimming sharks to fit 28 slots', () => {
+    const food = sweepNeeds(sweepPreset('regicide'), true, 'regicide');
+    const base = sweepNeeds(sweepPreset('regicide'), false, 'regicide');
+    const out = withExitRunes(base, food, 'regicide', 51);
+    expect(out.base.get(563)).toBe(5);
+    expect(out.food.get(1409)).toBe(1);
+    expect(out.food.get(560)).toBe(15);
+    expect(out.food.get(554)).toBe(75);
+    expect(out.food.get(385)).toBe(8);
+});

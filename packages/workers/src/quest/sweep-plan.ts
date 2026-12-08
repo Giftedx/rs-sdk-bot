@@ -422,6 +422,12 @@ export function withExitRunes(base: ReadonlyMap<number, number>, food: ReadonlyM
         if (left > 0) f.set(i.id, left);
         else f.delete(i.id);
     }
+    if (quest === 'regicide' && magic >= 50) {
+        if ((f.get(385) ?? 0) > 8) f.set(385, 8);
+        for (const [id, count] of [[1409, 1], [560, 15], [554, 75]] as const) {
+            if (!b.has(id) && !f.has(id)) f.set(id, count);
+        }
+    }
     return { base: b, food: f };
 }
 // The food plan with the fight's meals: the preset's meal raised to fightMeals, or lobsters for a preset with none
