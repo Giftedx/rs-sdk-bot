@@ -2037,11 +2037,99 @@ test('dark_wizard multi-item UNTIL_ITEM waits until both water and fire talisman
             walk: async () => true,
         });
         expect(res.detail).toContain('held=true');
-        expect(res.ok).toBe(true);
+        expect({ ok: res.ok, detail: res.detail }).toMatchObject({ ok: true });
         expect(res.untilHeld).toBe(true);
         expect(res.kills).toBe(2);
         expect(bank.some(b => b.id === 1444 && b.count >= 1)).toBe(true);
         expect(bank.some(b => b.id === 1442 && b.count >= 1)).toBe(true);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('ardougne_guard UNTIL_ITEM observes already-banked body talisman and finishes with 0 kills', async () => {
+    let tick = 0;
+    let generation = 0;
+    let open = false;
+    let kills = 0;
+    const walkedTo: Array<{ x: number; z: number }> = [];
+    const inv: any[] = [];
+    const bank: any[] = [{ id: 1446, name: 'Body talisman', count: 1 }];
+    const eq: any[] = [{ id: 1333, name: 'Rune scimitar', count: 1, slot: 3 }];
+    const player: any = { worldX: 2549, worldZ: 3121, level: 0, lifeId: 1, respawnCount: 0, isDead: false, combat: { inCombat: false, targetType: 'none', targetIndex: -1 } };
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const f of listeners) f();
+    }, 1);
+    const s: any = {
+        name: 'guard-until-banked',
+        client: { selfSlot: 1, executeBotAction: () => ({ success: true }), npc: {} },
+        ended: new Promise(() => {}),
+        tick: () => tick,
+        onTick: (f: () => void) => {
+            listeners.add(f);
+            return () => listeners.delete(f);
+        },
+        bankObservation: () => (open ? { generation, items: bank } : null),
+        sdk: {
+            getState: () => ({
+                player,
+                inventory: inv,
+                equipment: eq,
+                groundItems: [],
+                nearbyNpcs: [],
+                nearbyLocs: [],
+                bank: { isOpen: open, items: bank },
+                interface: { isOpen: false },
+            }),
+            getInventory: () => inv,
+            getEquipment: () => eq,
+            getSkill: (name: string) => ({
+                level: name === 'Prayer' ? 1 : 60,
+                baseLevel: name === 'Prayer' ? 1 : 60,
+                experience: 273742,
+            }),
+            getStateAge: () => 0,
+            sendCloseModal: async () => { open = false; },
+        },
+        bot: {
+            openBank: async () => {
+                open = true;
+                generation++;
+                return { success: true };
+            },
+            closeInterface: async () => {
+                open = false;
+                return { success: true };
+            },
+            closeBank: async () => {
+                open = false;
+                return { success: true };
+            },
+            attack: async () => {
+                kills++;
+                return { success: true };
+            },
+        },
+    };
+    try {
+        const res = await runGenericCombatSession(s, {
+            target: 'ardougne_guard',
+            cap: 500,
+            untilItemName: 'body talisman',
+            walk: async (x, z) => {
+                walkedTo.push({ x, z });
+                return true;
+            },
+        });
+        expect(res.ok).toBe(true);
+        expect(res.untilHeld).toBe(true);
+        expect(res.kills).toBe(0);
+        expect(kills).toBe(0);
+        expect(walkedTo.length).toBe(1);
+        expect(Math.max(Math.abs(walkedTo[0]!.x - 2613), Math.abs(walkedTo[0]!.z - 3092))).toBeLessThanOrEqual(3);
+        expect(res.detail).toContain('held=true');
     } finally {
         clearInterval(timer);
     }
