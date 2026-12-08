@@ -39,7 +39,14 @@ const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 const q = await openQuest({ cap: 9000, eatAt: 45, food: FOOD, burst: true });
 try {
     let questDone = false;
-    const off = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the shilo village/i) > 0) questDone = true; });
+    let fallsFellAt = -Infinity;
+    const off = q.s.onTick(() => {
+        if (q.msgCount(/quest complete|completed the shilo village/i) > 0) questDone = true;
+        if (fallsFellAt >= 0 && q.T() - fallsFellAt > 305) {
+            fallsFellAt = -Infinity;
+            q.planLowHp(false);
+        }
+    });
     const x = () => q.pos()?.worldX ?? 0;
     const z = () => q.pos()?.worldZ ?? 0;
     // A game message of type 0 at or after tick t (the buffer is capped, so counts can stay flat).
@@ -55,16 +62,24 @@ try {
     const loc = (l: { id: number; x: number; z: number }) => q.locAt(l.x, l.z) ?? q.findLoc((k: any) => k.id === l.id && Math.abs(k.x - l.x) <= 2 && Math.abs(k.z - l.z) <= 2) ?? l;
     // One dialog page per tick; pats in priority order (the first pattern that matches any option wins: Mosol's
     // menus offer "What can we do?" again beside the next step, mosol_rei.rs2:57).
-    const answer = async (pats: RegExp[], ok: () => boolean, maxTicks: number) => {
-        for (let i = 0; i < maxTicks && !q.stats.died; i++) {
+    const answer = async (pats: RegExp[], ok: () => boolean, maxTicks: number, onChoice?: () => void) => {
+        if (!pats.length) return q.converse([], ok, maxTicks);
+        const deadline = q.T() + maxTicks;
+        while (q.T() < deadline && !q.stats.died) {
             if (ok()) return true;
             const d: any = q.s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) {
                 const opts: any[] = d.options ?? [];
+                const isChoice = opts.some((o: any) => !/^\s*(click here to )?continue\s*$/i.test(o.text ?? ''));
+                if (!isChoice) {
+                    await q.converse([], () => ok() || !q.dialogOpen() || ((q.s.sdk.getDialog() as any)?.options ?? []).some((o: any) => !/^\s*(click here to )?continue\s*$/i.test(o.text ?? '')), Math.max(1, deadline - q.T()));
+                    continue;
+                }
                 let opt: any;
                 for (const re of pats) { opt = opts.find((o: any) => re.test(o.text)); if (opt) break; }
-                if (opts.some((o: any) => !/click here to continue/i.test(o.text)) && !opt) console.log(`WARN no option match: ${opts.map((o: any) => o.text).join(' | ')}`);
-                void q.s.sdk.sendClickDialog(opt ? opt.index : 0);
+                if (!opt) console.log(`WARN no option match: ${opts.map((o: any) => o.text).join(' | ')}`);
+                await q.s.sdk.sendClickDialog(opt ? opt.index : 0);
+                if (opt) onChoice?.();
             }
             await q.waitTicks(1);
         }
@@ -81,26 +96,26 @@ try {
                 await q.attack(n);
                 await q.waitUntil(() => !(q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === n.index), 6);
             }
-            await q.waitTicks(1);
         }
     };
     // Sends an action, then answers its dialog with pats until ok(); retried.
-    const act = async (label: string, send: () => unknown, pats: RegExp[], ok: () => boolean, ticks = 25, tries = 5) => {
+    const NO_UNDEAD_ACT = new Set(['sacks', 'ivory beads', 'dead beads', 'bone key', 'gate', 'rocks down', 'rocks up', 'gate out', 'exit', 'remains on dolmen']);
+    const act = async (label: string, send: () => unknown, pats: RegExp[], ok: () => boolean, ticks = 25, tries = 5, onChoice?: () => void) => {
         for (let i = 0; i < tries && !ok(); i++) {
             await q.guard(label);
-            if (z() > 9000) await clearUndead(label);
+            if (z() > 9000 && !NO_UNDEAD_ACT.has(label)) await clearUndead(label);
             if (i > 0) q.stats.retries++;
             await send();
-            await answer(pats, ok, ticks);
+            await answer(pats, ok, ticks, onChoice);
         }
-        await answer([], () => !q.dialogOpen(), 8);
+        if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 8);
         if (!ok()) await q.fail(label);
     };
     const drop = async (label: string, ids: number[]) => {
-        for (let i = 0; i < 6 && ids.some(id => q.has(id)); i++) {
-            const it = q.inv().find((e: any) => ids.includes(e.id));
-            if (it) await q.s.direct({ type: 'dropItem', slot: it.slot, reason: 'SDK' });
-            await q.waitTicks(1);
+        const slots = q.inv().filter((e: any) => ids.includes(e.id));
+        if (slots.length) {
+            for (const it of slots) void q.s.direct({ type: 'dropItem', slot: it.slot, reason: 'SDK' });
+            await q.waitUntil(() => !ids.some(id => q.has(id)), 4);
         }
         if (ids.some(id => q.has(id))) console.log(`WARN drop ${label}`);
     };
@@ -143,7 +158,6 @@ try {
             if (st) await q.opLoc(st, 1);
             else await q.s.direct({ type: 'walkTo', x: 2925, z: nz, running: false, reason: 'SDK' });
             await q.waitUntil(() => z() !== z0 && !q.pos()?.isMoving, 8);
-            await q.waitTicks(1);
         }
         if (!done()) await q.fail('stones');
     };
@@ -177,7 +191,6 @@ try {
                 const r = q.findLoc((l: any) => l.id === CLIMB.id && l.x === lx && l.z === z()) ?? q.findLoc((l: any) => l.id === CLIMB.id && l.x === lx) ?? { id: CLIMB.id, x: lx, z: CLIMB.z };
                 await q.opLoc(r, 1);
                 await q.waitUntil(() => x() <= lx - 1 || msgSince(/fall and hurt/i, t0), 12);
-                await q.waitTicks(1);
             }
             if (x() > 2791) await q.fail('cairn climb');
             crossed = await crossBridge(2770, 2979, 1);
@@ -205,7 +218,6 @@ try {
             const r = q.findLoc((l: any) => l.id === CLIMB.id && l.x === 2792 && l.z === 2979) ?? { id: CLIMB.id, x: 2792, z: 2979 };
             await q.opLoc(r, 1);
             await q.waitUntil(() => x() >= 2795, 12);
-            await q.waitTicks(1);
         }
         if (x() < 2795) await q.fail('cairn climb back');
     };
@@ -247,28 +259,38 @@ try {
         // 4. Ah Za Rhoon: the rubble (2887,9373) to the lower cave; the hidden bookcase gives the tattered scroll, the
         // sacks the crumpled scroll, the gallows Zadimus' remains; both scrolls read (bits 5 and 6); the rubble back
         // up; the waterfall path out to the jungle (8 on leaving, :1057-1064).
-        await q.walk('to rubble', [{ x: RUBBLE_UP.x + 2, z: RUBBLE_UP.z, tol: 0 }]);
+        await q.walk('to rubble', [{ x: RUBBLE_UP.x + 2, z: RUBBLE_UP.z, tol: 1 }]);
         const rubble = () => q.findLoc((l: any) => l.id === 2220) ?? { id: 2220, ...RUBBLE_UP };
         await act('rubble down', () => { const r = rubble(); console.log(`DBG rubble ${JSON.stringify({ x: r.x, z: r.z, ops: r.optionsWithIndex })} fb=${JSON.stringify(q.st()?.opFeedback ?? {})}`); return q.opLoc(r, q.opIndex(r, /search/i)); }, [/wriggle through/i], () => z() < 9300, 20, 4);
         await q.walk('to book', [{ x: BOOK.x + 1, z: BOOK.z, tol: 1 }]);
         await act('book', () => q.opLoc(loc(BOOK), 2), [/quite sure/i], () => q.has(ITEM.tattered), 25, 6);
-        await act('read tattered', () => invOp(ITEM.tattered, /read/i), [/yes please/i], () => q.sawText(/bervirius/i) && !q.dialogOpen(), 15, 3);
+        let tatteredYes = false;
+        await act('read tattered', () => invOp(ITEM.tattered, /read/i), [/yes please/i], () => tatteredYes && !q.dialogOpen(), 15, 3, () => { tatteredYes = true; });
         await q.s.direct({ type: 'closeModal', reason: 'SDK' });
         await q.walk('to gallows', [{ x: GALLOWS.x - 1, z: GALLOWS.z, tol: 2 }]);
         await act('gallows', () => q.opLoc(loc(GALLOWS), 2), [/yes, i may find something/i], () => q.has(ITEM.zbones), 25, 4);
         await q.walk('to sacks', [{ x: SACKS.x - 1, z: SACKS.z, tol: 2 }]);
         await act('sacks', () => q.opLoc(loc(SACKS), 2), [], () => q.has(ITEM.crumpled), 15, 4);
-        await act('read crumpled', () => invOp(ITEM.crumpled, /read/i), [/yes please/i], () => !q.dialogOpen() && q.sawText(/scroll about rashiliyia/i), 15, 3);
+        let crumpledYes = false;
+        await act('read crumpled', () => invOp(ITEM.crumpled, /read/i), [/yes please/i], () => crumpledYes && !q.dialogOpen(), 15, 3, () => { crumpledYes = true; });
         await q.s.direct({ type: 'closeModal', reason: 'SDK' });
         q.milestone('scrolls');
         await q.walk('to rubble up', [{ x: RUBBLE_DN.x + 1, z: RUBBLE_DN.z, tol: 1 }]);
         await act('rubble up', () => { const r = rubble(); return q.opLoc(r, q.opIndex(r, /search/i)); }, [/wriggle through/i], () => z() > 9340, 20, 4);
         await q.walk('to falls', [{ x: FALLS.x - 2, z: FALLS.z, tol: 2 }]);
-        await act('falls', () => q.opLoc(loc(FALLS), 2), [/follow the path/i], () => z() < 4000, 25, 4);
-        // A fall from this ledge throws the bot to 2928,2950, and the water carries it to the north bank at 2932,2953
-        // (quest_zombiequeen.rs2 oploc2 zqwaterfallrocks), which no walk leaves for Cairn Isle except the stones.
-        if (z() > 2947) await q.waitTicks(8);
-        if (z() >= 2951) await stones(false);
+        q.planLowHp(true);
+        try {
+            await act('falls', () => q.opLoc(loc(FALLS), 2), [/follow the path/i], () => z() < 4000, 25, 4);
+            // A fall from this ledge throws the bot to 2928,2950, and the water carries it to the north bank at 2932,2953
+            // (quest_zombiequeen.rs2 oploc2 zqwaterfallrocks), which no walk leaves for Cairn Isle except the stones.
+            if (z() > 2947) {
+                fallsFellAt = q.T();
+                await q.waitTicks(8);
+            }
+            if (z() >= 2951) await stones(false);
+        } finally {
+            if (fallsFellAt < 0) q.planLowHp(false);
+        }
         q.milestone(8);
     }
     if (from('cairn')) {
@@ -313,7 +335,7 @@ try {
         // (2928,9512) down; the 3 bones in the tomb door (2892,9480) open it (12, :1399-1447); the dolmen (2892,9487)
         // raises Nazastarool 3 times (level 91, 68, 93, :1526-1577); the remains appear on the dolmen.
         if (!worn(ITEM.dbeads) && q.has(ITEM.dbeads)) await wield('beads', ITEM.dbeads);
-        const gate = () => q.findLoc((l: any) => (l.id === 2255 || l.id === 2256) && l.z === 9516);
+        const gate = () => (q.st()?.nearbyLocs ?? []).filter((l: any) => (l.id === 2255 || l.id === 2256) && l.z === 9516 && l.reachable !== false).sort((a: any, b: any) => (a.x === x() ? 0 : 1) - (b.x === x() ? 0 : 1) || a.distance - b.distance)[0] ?? q.findLoc((l: any) => (l.id === 2255 || l.id === 2256) && l.z === 9516);
         await q.walk('to gate', [{ x: 2929, z: 9518, tol: 1 }]);
         await act('gate', () => { const g = gate(); return g ? q.opLoc(g, 1) : q.waitTicks(1); }, [], () => z() <= 9515, 12, 4);
         await act('rocks down', () => { const r = q.findLoc((l: any) => l.id === 2257); return r ? q.opLoc(r, 1) : q.waitTicks(1); }, [], () => z() <= 9511, 12, 4);
@@ -333,7 +355,9 @@ try {
         }
         if (z() <= 9480) await q.fail('tomb door');
         q.milestone(12);
-        await topUp(90);
+        fallsFellAt = -Infinity;
+        q.planLowHp(false);
+        await topUp(60);
         await pfm(true);
         const dol = () => q.findLoc((l: any) => l.id === 2258 && l.z === 9487) ?? { id: 2258, x: 2892, z: 9487 };
         const appeared = () => q.sawText(/something appear on the dolmen/i) || msgSince(/something appear on the dolmen/i, 0);
