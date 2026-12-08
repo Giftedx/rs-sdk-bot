@@ -421,8 +421,12 @@ export async function runCookFood(
         const bankReady = () =>
             !!s.sdk.getState()?.bank?.isOpen && (!s.bankObservation || (s.bankObservation()?.generation ?? -1) > genBefore);
 
-        // Prefer Catherby banker NPC (`apnpc3`, range 2 across counter) to skip booth 0-step delay.
-        const banker = pickCatherbyBankerNpc(s);
+        // Prefer Catherby banker NPC (`apnpc3`, range 2 across counter) only when already at Catherby bank
+        // (or in boothless unit sessions without sendInteractLoc); calling from the range stalls waitTicksCap.
+        const pBank = pos();
+        const nearCatherbyBank =
+            !!pBank && pBank.level === 0 && Math.max(Math.abs(pBank.worldX - CATHERBY_BANK.x), Math.abs(pBank.worldZ - CATHERBY_BANK.z)) <= 3;
+        const banker = nearCatherbyBank || typeof s.sdk.sendInteractLoc !== 'function' ? pickCatherbyBankerNpc(s) : undefined;
         if (banker && (typeof s.direct === 'function' || typeof s.sdk.sendInteractNpc === 'function')) {
             const reply = typeof s.direct === 'function'
                 ? ((await s.direct({ type: 'interactNpc', npcIndex: banker.npc.index, optionIndex: banker.op.opIndex, reason: 'SDK' }).catch(() => undefined)) as { success?: boolean } | undefined)
@@ -585,21 +589,30 @@ export async function runCookFood(
         // If starting near another bank (e.g. Shilo Village after fish-3t-shilo), grab travel fare coins before goTo.
         if (typeof s.sdk.sendInteractNpc === 'function' || typeof s.direct === 'function') {
             if (await tryOpenBankerNpc(s as any, { boundsRadius: 6, maxDistance: 4, requireObservation: !!s.bankObservation, timeoutTicks: 4, stop: over })) {
-                const bankCoins = (s.sdk.getState()?.bank?.items ?? []).find((i: { id: number; count: number }) => i.id === 995 && i.count > 0);
+                const bankItems = (s.sdk.getState()?.bank?.items ?? []) as { slot: number; id: number; name: string; count: number }[];
+                const bankCoins = bankItems.find(i => i.id === 995 && i.count > 0);
                 const heldCoins = s.sdk.getInventory().filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
-                if (bankCoins && heldCoins < 300) {
-                    const take = Math.min(400 - heldCoins, bankCoins.count);
+                const needCoins = bankCoins && heldCoins < 300 ? Math.min(400 - heldCoins, bankCoins.count) : 0;
+                const freeAfterCoins = Math.max(0, 28 - s.sdk.getInventory().length - (needCoins > 0 && heldCoins === 0 ? 1 : 0));
+                const fishReqs = rawCount() === 0 && freeAfterCoins > 0 ? planBankWithdrawals(bankItems, freeAfterCoins) : [];
+                if (needCoins > 0 || fishReqs.length > 0) {
                     if (hasDirectChannel(s)) {
-                        await withdrawItemsBatchFast(s, [{ id: 995, amount: take }], { stop: over, timeoutTicks: 6 });
+                        const reqs = [
+                            ...(needCoins > 0 ? [{ id: 995, amount: needCoins }] : []),
+                            ...fishReqs.map(r => ({ id: r.id, amount: r.amount, fillAllIfFreeSlotsMatch: r.fillAllIfFreeSlotsMatch })),
+                        ];
+                        await withdrawItemsBatchFast(s, reqs, { stop: over, timeoutTicks: 6 });
                     } else {
-                        await s.bot.withdrawItem(bankCoins, take);
+                        if (needCoins > 0 && bankCoins) await s.bot.withdrawItem(bankCoins.id, needCoins);
+                        for (const req of fishReqs) await s.bot.withdrawItem(req.name, req.amount);
                     }
                 }
                 await s.bot.closeInterface().catch(() => undefined);
             }
         }
         const world = await getWorld();
-        const res = await goTo(s, world, { ...CATHERBY_BANK, level: 0 }, accountOf(s));
+        const travelDest = rawCount() > 0 ? { ...CATHERBY_RANGE, level: 0 } : { ...CATHERBY_BANK, level: 0 };
+        const res = await goTo(s, world, travelDest, accountOf(s));
         if (!res.ok) throw Error(`cook-catherby travel failed: ${res.detail ?? 'unreachable'}`);
     };
 
