@@ -49,4 +49,38 @@ describe('watchtower-prep planners', () => {
         expect(totalSlots).toBeLessThanOrEqual(22);
         expect(pack.some((it) => it.id === WATCHTOWER_PREP_ITEMS.groundBatBones && it.amount === 1)).toBe(true);
     });
+
+    test('accepts lit torch or lit black candle as Watch Tower light source', () => {
+        for (const lightId of [WATCHTOWER_PREP_ITEMS.litTorch, WATCHTOWER_PREP_ITEMS.litBlackCandle]) {
+            const miss = missingWatchtowerSupplies({
+                [WATCHTOWER_PREP_ITEMS.goldBar]: 1,
+                [WATCHTOWER_PREP_ITEMS.dragonBones]: 1,
+                [WATCHTOWER_PREP_ITEMS.guam]: 1,
+                [WATCHTOWER_PREP_ITEMS.vialWater]: 1,
+                [WATCHTOWER_PREP_ITEMS.groundBatBones]: 1,
+                [WATCHTOWER_PREP_ITEMS.deathRune]: 1,
+                [WATCHTOWER_PREP_ITEMS.rope]: 2,
+                [lightId]: 1,
+                1265: 1,
+                [WATCHTOWER_PREP_ITEMS.antiDragonShield]: 1,
+                329: 10,
+            });
+            expect(miss.needCandle).toBe(false);
+            const pack = watchtowerPackRequest({
+                [WATCHTOWER_PREP_ITEMS.coins]: 500,
+                [WATCHTOWER_PREP_ITEMS.rope]: 2,
+                [WATCHTOWER_PREP_ITEMS.dragonBones]: 1,
+                [WATCHTOWER_PREP_ITEMS.goldBar]: 1,
+                [WATCHTOWER_PREP_ITEMS.deathRune]: 1,
+                [WATCHTOWER_PREP_ITEMS.guam]: 1,
+                [WATCHTOWER_PREP_ITEMS.vialWater]: 1,
+                [WATCHTOWER_PREP_ITEMS.groundBatBones]: 1,
+                [lightId]: 1,
+                1265: 1,
+                329: 10,
+            });
+            expect(pack.some((it) => it.id === lightId && it.amount === 1)).toBe(true);
+            expect(pack.some((it) => it.id === WATCHTOWER_PREP_ITEMS.unlitCandle)).toBe(false);
+        }
+    });
 });

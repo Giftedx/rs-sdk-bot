@@ -30,10 +30,14 @@ export const WATCHTOWER_PREP_ITEMS = {
     deathRune: 560,
     rope: 954,
     litCandle: 33,
+    litBlackCandle: 32,
+    litTorch: 594,
     unlitCandle: 36,
     tinderbox: 590,
     antiDragonShield: 1540,
 } as const;
+
+export const WATCHTOWER_LIT_LIGHTS = [WATCHTOWER_PREP_ITEMS.litCandle, WATCHTOWER_PREP_ITEMS.litTorch, WATCHTOWER_PREP_ITEMS.litBlackCandle] as const;
 
 const PICK_TIERS = [1275, 1273, 1271, 1269, 1267, 1265] as const;
 const FOOD_TIERS = [385, 373, 379, 1891, 1901, 329, 361, 333] as const;
@@ -67,7 +71,7 @@ export function missingWatchtowerSupplies(owned: Readonly<Record<number, number>
     const hasBatBones = cnt(WATCHTOWER_PREP_ITEMS.batBones) > 0;
     const hasGuam = cnt(WATCHTOWER_PREP_ITEMS.guam) > 0;
     const hasGrimyGuam = cnt(WATCHTOWER_PREP_ITEMS.grimyGuam) > 0;
-    const hasCandle = cnt(WATCHTOWER_PREP_ITEMS.litCandle) > 0 || (cnt(WATCHTOWER_PREP_ITEMS.unlitCandle) > 0 && cnt(WATCHTOWER_PREP_ITEMS.tinderbox) > 0);
+    const hasCandle = WATCHTOWER_LIT_LIGHTS.some((id) => cnt(id) > 0) || (cnt(WATCHTOWER_PREP_ITEMS.unlitCandle) > 0 && cnt(WATCHTOWER_PREP_ITEMS.tinderbox) > 0);
     return {
         needGoldBar: cnt(WATCHTOWER_PREP_ITEMS.goldBar) === 0,
         needDragonBones: cnt(WATCHTOWER_PREP_ITEMS.dragonBones) === 0,
@@ -103,8 +107,9 @@ export function watchtowerPackRequest(bank: Readonly<Record<number, number>>): A
     add(WATCHTOWER_PREP_ITEMS.guam, 1);
     add(WATCHTOWER_PREP_ITEMS.vialWater, 1);
     add(WATCHTOWER_PREP_ITEMS.groundBatBones, 1);
-    if ((bank[WATCHTOWER_PREP_ITEMS.litCandle] ?? 0) > 0) {
-        add(WATCHTOWER_PREP_ITEMS.litCandle, 1);
+    const litLightId = WATCHTOWER_LIT_LIGHTS.find((id) => (bank[id] ?? 0) > 0);
+    if (litLightId !== undefined) {
+        add(litLightId, 1);
     } else {
         add(WATCHTOWER_PREP_ITEMS.tinderbox, 1);
         add(WATCHTOWER_PREP_ITEMS.unlitCandle, 1);
@@ -169,46 +174,46 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
     for (const it of q.inv()) owned[it.id] = (owned[it.id] ?? 0) + it.count;
     const miss = missingWatchtowerSupplies(owned);
 
-    if (miss.hasGrimyGuam) {
-        await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.grimyGuam, amount: 1 }]);
-        await closeBankChecked(q);
-        const slot = q.slot(WATCHTOWER_PREP_ITEMS.grimyGuam);
-        if (slot !== undefined) {
-            await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'clean guam' });
-            await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.guam), 6);
+    const gearIds: number[] = ([MELEE_WEPS, HELMS, AMULETS, BODIES, LEGS] as ReadonlyArray<readonly number[]>)
+        .map((tier) => tier.find((id) => (bank[id] ?? 0) > 0))
+        .filter((id): id is number => id !== undefined);
+    if ((bank[WATCHTOWER_PREP_ITEMS.antiDragonShield] ?? 0) > 0) gearIds.push(WATCHTOWER_PREP_ITEMS.antiDragonShield);
+
+    const fastLocalOnly = !miss.needVialWater && !miss.needGroundBatBones && !miss.needGoldBar && !miss.needGuam && !miss.needCandle;
+    if (fastLocalOnly) {
+        const localReqs: Array<{ id: number; amount: number }> = [];
+        for (const gid of gearIds) localReqs.push({ id: gid, amount: 1 });
+        if (miss.hasGrimyGuam) localReqs.push({ id: WATCHTOWER_PREP_ITEMS.grimyGuam, amount: 1 });
+        if (miss.hasBatBones && !miss.needPestle && (bank[WATCHTOWER_PREP_ITEMS.groundBatBones] ?? 0) === 0) {
+            localReqs.push({ id: WATCHTOWER_PREP_ITEMS.batBones, amount: 1 }, { id: WATCHTOWER_PREP_ITEMS.pestle, amount: 1 });
         }
-        bank = await openBankChecked(q, 'post clean guam bank', { x: 2655, z: 3283 });
+        if (localReqs.length) await withdrawIdsChecked(q, localReqs);
+        await closeBankChecked(q);
+        if (miss.hasGrimyGuam && q.has(WATCHTOWER_PREP_ITEMS.grimyGuam)) {
+            const slot = q.slot(WATCHTOWER_PREP_ITEMS.grimyGuam);
+            if (slot !== undefined) {
+                await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'clean guam' });
+                await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.guam), 6);
+            }
+        }
+        if (q.has(WATCHTOWER_PREP_ITEMS.batBones) && q.has(WATCHTOWER_PREP_ITEMS.pestle)) {
+            await q.useOnItem(WATCHTOWER_PREP_ITEMS.pestle, WATCHTOWER_PREP_ITEMS.batBones);
+            await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.groundBatBones), 6);
+        }
+        for (const tier of [MELEE_WEPS, HELMS, AMULETS, BODIES, LEGS, [WATCHTOWER_PREP_ITEMS.antiDragonShield]]) {
+            await equipFirstOwned(q, tier);
+        }
+        bank = await openBankChecked(q, 'watchtower final pack bank', { x: 2655, z: 3283 });
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
-    }
-
-    if (miss.hasBatBones && !miss.needPestle && (bank[WATCHTOWER_PREP_ITEMS.groundBatBones] ?? 0) === 0) {
-        await withdrawIdsChecked(q, [
-            { id: WATCHTOWER_PREP_ITEMS.batBones, amount: 1 },
-            { id: WATCHTOWER_PREP_ITEMS.pestle, amount: 1 },
-        ]);
+        await withdrawIdsChecked(q, watchtowerPackRequest(bank));
+        const needShopBuy = miss.needRopes > 0 || miss.needPickaxe || miss.foodCount < 10;
+        if (needShopBuy && (bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) > q.cnt(WATCHTOWER_PREP_ITEMS.coins)) {
+            const extraCoins = Math.min(2000 - q.cnt(WATCHTOWER_PREP_ITEMS.coins), (bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) - q.cnt(WATCHTOWER_PREP_ITEMS.coins));
+            if (extraCoins > 0) await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: extraCoins }]);
+        }
         await closeBankChecked(q);
-        await q.useOnItem(WATCHTOWER_PREP_ITEMS.pestle, WATCHTOWER_PREP_ITEMS.batBones);
-        await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.groundBatBones), 6);
-        bank = await openBankChecked(q, 'post grind bat bones bank', { x: 2655, z: 3283 });
-        await depositAllExcept(q, new Set());
-        bank = bankCounts(q.s);
-    }
-
-    const needAemad = miss.needRopes > 0 || miss.needPickaxe;
-    if (miss.needVialWater) {
-        await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(200, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
-        await closeBankChecked(q);
-        await q.travel('to jiminua vial', { x: 2775, z: 3108, tol: 3 });
-        await buyFromNpcShop(q, /^jiminua$/i, [{ id: WATCHTOWER_PREP_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }]);
-        bank = await openBankChecked(q, 'post vial fill bank', { x: 2655, z: 3283 });
-        await depositAllExcept(q, new Set());
-        bank = bankCounts(q.s);
-    }
-    if (needAemad || miss.foodCount < 10) {
-        await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(2000, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
-        await closeBankChecked(q);
-        if (needAemad) {
+        if (miss.needRopes > 0 || miss.needPickaxe) {
             await q.travel('to ardy aemad', { x: 2613, z: 3294, tol: 2 });
             await buyFromNpcShop(q, /^aemad$/i, [
                 ...(miss.needRopes > 0 ? [{ id: WATCHTOWER_PREP_ITEMS.rope, pattern: /^rope$/i, wantTotal: miss.needRopes }] : []),
@@ -217,112 +222,164 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
         }
         if (miss.foodCount < 10) {
             await q.travel('to ardy baker', { x: 2655, z: 3311, tol: 2 });
-            await buyFromNpcShop(q, /^baker$/i, [
-                { id: 1891, pattern: /^cake$/i, wantTotal: 8 },
+            await buyFromNpcShop(q, /^baker$/i, [{ id: 1891, pattern: /^cake$/i, wantTotal: 8 }]);
+        }
+    } else {
+        if (miss.hasGrimyGuam) {
+            await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.grimyGuam, amount: 1 }]);
+            await closeBankChecked(q);
+            const slot = q.slot(WATCHTOWER_PREP_ITEMS.grimyGuam);
+            if (slot !== undefined) {
+                await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'clean guam' });
+                await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.guam), 6);
+            }
+            bank = await openBankChecked(q, 'post clean guam bank', { x: 2655, z: 3283 });
+            await depositAllExcept(q, new Set());
+            bank = bankCounts(q.s);
+        }
+
+        if (miss.hasBatBones && !miss.needPestle && (bank[WATCHTOWER_PREP_ITEMS.groundBatBones] ?? 0) === 0) {
+            await withdrawIdsChecked(q, [
+                { id: WATCHTOWER_PREP_ITEMS.batBones, amount: 1 },
+                { id: WATCHTOWER_PREP_ITEMS.pestle, amount: 1 },
             ]);
+            await closeBankChecked(q);
+            await q.useOnItem(WATCHTOWER_PREP_ITEMS.pestle, WATCHTOWER_PREP_ITEMS.batBones);
+            await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.groundBatBones), 6);
+            bank = await openBankChecked(q, 'post grind bat bones bank', { x: 2655, z: 3283 });
+            await depositAllExcept(q, new Set());
+            bank = bankCounts(q.s);
         }
-        bank = await openBankChecked(q, 'post ardy shops bank', { x: 2655, z: 3283 });
-        await depositAllExcept(q, new Set());
-        bank = bankCounts(q.s);
-    }
 
-    if ((bank[WATCHTOWER_PREP_ITEMS.litCandle] ?? 0) === 0 && !((bank[WATCHTOWER_PREP_ITEMS.unlitCandle] ?? 0) > 0 && (bank[WATCHTOWER_PREP_ITEMS.tinderbox] ?? 0) > 0)) {
-        await closeBankChecked(q);
-        await pickupGroundItem(q, 'monastery lit candle', WATCHTOWER_PREP_ITEMS.litCandle, { x: 2598, z: 3211, tol: 2 }, 1, 60);
-        bank = await openBankChecked(q, 'post candle bank', { x: 2655, z: 3283 });
-        await depositAllExcept(q, new Set());
-        bank = bankCounts(q.s);
-    }
-
-    if ((bank[WATCHTOWER_PREP_ITEMS.deathRune] ?? 0) === 0) {
-        await closeBankChecked(q);
-        await pickupGroundItem(q, 'swamp death rune', WATCHTOWER_PREP_ITEMS.deathRune, { x: 2500, z: 2967, tol: 2 }, 1, 60);
-        bank = await openBankChecked(q, 'post death rune bank', { x: 2655, z: 3283 });
-        await depositAllExcept(q, new Set());
-        bank = bankCounts(q.s);
-    }
-
-    if ((bank[WATCHTOWER_PREP_ITEMS.groundBatBones] ?? 0) === 0) {
-        const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
-        await withdrawIdsChecked(q, [
-            ...(wep ? [{ id: wep, amount: 1 }] : []),
-            ...(bank[WATCHTOWER_PREP_ITEMS.pestle] ? [{ id: WATCHTOWER_PREP_ITEMS.pestle, amount: 1 }] : []),
-            ...(bank[WATCHTOWER_PREP_ITEMS.batBones] ? [{ id: WATCHTOWER_PREP_ITEMS.batBones, amount: 1 }] : []),
-        ]);
-        await closeBankChecked(q);
-        if (wep) await equipFirstOwned(q, MELEE_WEPS);
-        if (!q.has(WATCHTOWER_PREP_ITEMS.pestle)) {
-            await q.travel('to jiminua pestle', { x: 2775, z: 3108, tol: 3 });
-            await buyFromNpcShop(q, /^jiminua$/i, [{ id: WATCHTOWER_PREP_ITEMS.pestle, pattern: /pestle and mortar/i, wantTotal: 1 }]);
+        const needAemad = miss.needRopes > 0 || miss.needPickaxe;
+        if (miss.needVialWater) {
+            await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(200, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
+            await closeBankChecked(q);
+            await q.travel('to jiminua vial', { x: 2775, z: 3108, tol: 3 });
+            await buyFromNpcShop(q, /^jiminua$/i, [{ id: WATCHTOWER_PREP_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }]);
+            bank = await openBankChecked(q, 'post vial fill bank', { x: 2655, z: 3283 });
+            await depositAllExcept(q, new Set());
+            bank = bankCounts(q.s);
         }
-        if (!q.has(WATCHTOWER_PREP_ITEMS.batBones)) {
-            await killAndLootUntil(q, 'coal trucks giant bats', /giant bat/i, WATCHTOWER_PREP_ITEMS.batBones, { x: 2588, z: 3490, tol: 3 }, 1, 240);
+        if (needAemad || miss.foodCount < 10) {
+            await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(2000, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
+            await closeBankChecked(q);
+            if (needAemad) {
+                await q.travel('to ardy aemad', { x: 2613, z: 3294, tol: 2 });
+                await buyFromNpcShop(q, /^aemad$/i, [
+                    ...(miss.needRopes > 0 ? [{ id: WATCHTOWER_PREP_ITEMS.rope, pattern: /^rope$/i, wantTotal: miss.needRopes }] : []),
+                    ...(miss.needPickaxe ? [{ id: 1265, pattern: /bronze pickaxe/i, wantTotal: 1 }] : []),
+                ]);
+            }
+            if (miss.foodCount < 10) {
+                await q.travel('to ardy baker', { x: 2655, z: 3311, tol: 2 });
+                await buyFromNpcShop(q, /^baker$/i, [
+                    { id: 1891, pattern: /^cake$/i, wantTotal: 8 },
+                ]);
+            }
+            bank = await openBankChecked(q, 'post ardy shops bank', { x: 2655, z: 3283 });
+            await depositAllExcept(q, new Set());
+            bank = bankCounts(q.s);
         }
-        await q.useOnItem(WATCHTOWER_PREP_ITEMS.pestle, WATCHTOWER_PREP_ITEMS.batBones);
-        await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.groundBatBones), 6);
-        bank = await openBankChecked(q, 'post bat bones bank', { x: 2655, z: 3283 });
-        await depositAllExcept(q, new Set());
-        bank = bankCounts(q.s);
-    }
 
-    if ((bank[WATCHTOWER_PREP_ITEMS.goldBar] ?? 0) === 0) {
-        const pickId = PICK_TIERS.find((id) => (bank[id] ?? 0) > 0) ?? 1265;
-        await withdrawIdsChecked(q, [{ id: pickId, amount: 1 }]);
-        await closeBankChecked(q);
-        await q.travel('to al kharid gold wt', { x: 3294, z: 3287, tol: 3 });
-        while (!q.has(WATCHTOWER_PREP_ITEMS.goldOre)) {
-            const rock = q.findLoc((l: any) => (l.id === 2098 || l.id === 2099) && l.reachable !== false);
-            if (rock) await q.opLoc(rock, 1);
-            await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.goldOre), 12);
+        if (WATCHTOWER_LIT_LIGHTS.every((id) => (bank[id] ?? 0) === 0) && !((bank[WATCHTOWER_PREP_ITEMS.unlitCandle] ?? 0) > 0 && (bank[WATCHTOWER_PREP_ITEMS.tinderbox] ?? 0) > 0)) {
+            await closeBankChecked(q);
+            await pickupGroundItem(q, 'monastery lit candle', WATCHTOWER_PREP_ITEMS.litCandle, { x: 2598, z: 3211, tol: 2 }, 1, 60);
+            bank = await openBankChecked(q, 'post candle bank', { x: 2655, z: 3283 });
+            await depositAllExcept(q, new Set());
+            bank = bankCounts(q.s);
         }
-        await q.walk('to al kharid furnace wt', [{ x: 3274, z: 3186, tol: 2 }]);
-        const fur = q.findLoc((l: any) => /furnace/i.test(l.name ?? '')) ?? { id: 11666, x: 3276, z: 3186 };
-        await q.useOnLoc(WATCHTOWER_PREP_ITEMS.goldOre, fur);
-        await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.goldBar), 10);
-        bank = await openBankChecked(q, 'post wt gold bar bank', { x: 2655, z: 3283 });
-        await depositAllExcept(q, new Set());
-        bank = bankCounts(q.s);
-    }
 
-    if ((bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0) {
-        const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
-        await withdrawIdsChecked(q, [...(wep ? [{ id: wep, amount: 1 }] : [])]);
+        if ((bank[WATCHTOWER_PREP_ITEMS.deathRune] ?? 0) === 0) {
+            await closeBankChecked(q);
+            await pickupGroundItem(q, 'swamp death rune', WATCHTOWER_PREP_ITEMS.deathRune, { x: 2500, z: 2967, tol: 2 }, 1, 60);
+            bank = await openBankChecked(q, 'post death rune bank', { x: 2655, z: 3283 });
+            await depositAllExcept(q, new Set());
+            bank = bankCounts(q.s);
+        }
+
+        if ((bank[WATCHTOWER_PREP_ITEMS.groundBatBones] ?? 0) === 0) {
+            const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
+            await withdrawIdsChecked(q, [
+                ...(wep ? [{ id: wep, amount: 1 }] : []),
+                ...(bank[WATCHTOWER_PREP_ITEMS.pestle] ? [{ id: WATCHTOWER_PREP_ITEMS.pestle, amount: 1 }] : []),
+                ...(bank[WATCHTOWER_PREP_ITEMS.batBones] ? [{ id: WATCHTOWER_PREP_ITEMS.batBones, amount: 1 }] : []),
+            ]);
+            await closeBankChecked(q);
+            if (wep) await equipFirstOwned(q, MELEE_WEPS);
+            if (!q.has(WATCHTOWER_PREP_ITEMS.pestle)) {
+                await q.travel('to jiminua pestle', { x: 2775, z: 3108, tol: 3 });
+                await buyFromNpcShop(q, /^jiminua$/i, [{ id: WATCHTOWER_PREP_ITEMS.pestle, pattern: /pestle and mortar/i, wantTotal: 1 }]);
+            }
+            if (!q.has(WATCHTOWER_PREP_ITEMS.batBones)) {
+                await killAndLootUntil(q, 'coal trucks giant bats', /giant bat/i, WATCHTOWER_PREP_ITEMS.batBones, { x: 2588, z: 3490, tol: 3 }, 1, 240);
+            }
+            await q.useOnItem(WATCHTOWER_PREP_ITEMS.pestle, WATCHTOWER_PREP_ITEMS.batBones);
+            await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.groundBatBones), 6);
+            bank = await openBankChecked(q, 'post bat bones bank', { x: 2655, z: 3283 });
+            await depositAllExcept(q, new Set());
+            bank = bankCounts(q.s);
+        }
+
+        if ((bank[WATCHTOWER_PREP_ITEMS.goldBar] ?? 0) === 0) {
+            const pickId = PICK_TIERS.find((id) => (bank[id] ?? 0) > 0) ?? 1265;
+            await withdrawIdsChecked(q, [{ id: pickId, amount: 1 }]);
+            await closeBankChecked(q);
+            await q.travel('to al kharid gold wt', { x: 3294, z: 3287, tol: 3 });
+            while (!q.has(WATCHTOWER_PREP_ITEMS.goldOre)) {
+                const rock = q.findLoc((l: any) => (l.id === 2098 || l.id === 2099) && l.reachable !== false);
+                if (rock) await q.opLoc(rock, 1);
+                await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.goldOre), 12);
+            }
+            await q.walk('to al kharid furnace wt', [{ x: 3274, z: 3186, tol: 2 }]);
+            const fur = q.findLoc((l: any) => /furnace/i.test(l.name ?? '')) ?? { id: 11666, x: 3276, z: 3186 };
+            await q.useOnLoc(WATCHTOWER_PREP_ITEMS.goldOre, fur);
+            await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.goldBar), 10);
+            bank = await openBankChecked(q, 'post wt gold bar bank', { x: 2655, z: 3283 });
+            await depositAllExcept(q, new Set());
+            bank = bankCounts(q.s);
+        }
+
+        if ((bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0) {
+            const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
+            await withdrawIdsChecked(q, [...(wep ? [{ id: wep, amount: 1 }] : [])]);
+            await closeBankChecked(q);
+            if (wep) await equipFirstOwned(q, MELEE_WEPS);
+            await killAndLootUntil(q, 'yanille chaos druids guam', /^chaos druid$/i, WATCHTOWER_PREP_ITEMS.guam, { x: 2615, z: 9578, tol: 3 }, 1, 500);
+            bank = await openBankChecked(q, 'post guam bank', { x: 2655, z: 3283 });
+            await depositAllExcept(q, new Set());
+            bank = bankCounts(q.s);
+        }
+
+        // Equip best gear (including mandatory Anti-dragon shield 1540) and stage Watchtower start pack.
+        await withdrawIdsChecked(q, gearIds.map((id) => ({ id, amount: 1 })));
         await closeBankChecked(q);
-        if (wep) await equipFirstOwned(q, MELEE_WEPS);
-        await killAndLootUntil(q, 'yanille chaos druids guam', /^chaos druid$/i, WATCHTOWER_PREP_ITEMS.guam, { x: 2615, z: 9578, tol: 3 }, 1, 500);
-        bank = await openBankChecked(q, 'post guam bank', { x: 2655, z: 3283 });
+        for (const tier of [MELEE_WEPS, HELMS, AMULETS, BODIES, LEGS, [WATCHTOWER_PREP_ITEMS.antiDragonShield]]) {
+            await equipFirstOwned(q, tier);
+        }
+
+        bank = await openBankChecked(q, 'watchtower final pack bank', { x: 2655, z: 3283 });
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
+        await withdrawIdsChecked(q, watchtowerPackRequest(bank));
+        await closeBankChecked(q);
     }
-
-    // Equip best gear (including mandatory Anti-dragon shield 1540) and stage Watchtower start pack.
-    const gearIds: number[] = ([MELEE_WEPS, HELMS, AMULETS, BODIES, LEGS] as ReadonlyArray<readonly number[]>)
-        .map((tier) => tier.find((id) => (bank[id] ?? 0) > 0))
-        .filter((id): id is number => id !== undefined);
-    if ((bank[WATCHTOWER_PREP_ITEMS.antiDragonShield] ?? 0) > 0) gearIds.push(WATCHTOWER_PREP_ITEMS.antiDragonShield);
-    await withdrawIdsChecked(q, gearIds.map((id) => ({ id, amount: 1 })));
-    await closeBankChecked(q);
-    for (const tier of [MELEE_WEPS, HELMS, AMULETS, BODIES, LEGS, [WATCHTOWER_PREP_ITEMS.antiDragonShield]]) {
-        await equipFirstOwned(q, tier);
-    }
-
-    bank = await openBankChecked(q, 'watchtower final pack bank', { x: 2655, z: 3283 });
-    await depositAllExcept(q, new Set());
-    bank = bankCounts(q.s);
-    await withdrawIdsChecked(q, watchtowerPackRequest(bank));
-    await closeBankChecked(q);
 
     // Light unlit candle if that is what the bank held.
-    if (!q.has(WATCHTOWER_PREP_ITEMS.litCandle) && q.has(WATCHTOWER_PREP_ITEMS.unlitCandle) && q.has(WATCHTOWER_PREP_ITEMS.tinderbox)) {
+    if (WATCHTOWER_LIT_LIGHTS.every((id) => !q.has(id)) && q.has(WATCHTOWER_PREP_ITEMS.unlitCandle) && q.has(WATCHTOWER_PREP_ITEMS.tinderbox)) {
         await q.useOnItem(WATCHTOWER_PREP_ITEMS.tinderbox, WATCHTOWER_PREP_ITEMS.unlitCandle);
         await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.litCandle), 6);
     }
 
-    await q.travel('monastery prayer recharge', { x: 2604, z: 3208, tol: 2 });
-    const altar = q.findLoc((l: any) => /altar/i.test(l.name ?? ''));
-    if (altar) {
-        await q.opLoc(altar, 1);
-        await q.waitTicks(2);
+    const prayBase = q.s.sdk.getSkill?.('Prayer')?.baseLevel ?? 1;
+    const prayPts = q.st()?.prayers?.prayerPoints ?? q.s.sdk.getSkill?.('Prayer')?.level ?? prayBase;
+    if (prayBase >= 43 && prayPts <= Math.min(43, Math.floor(prayBase * 0.6))) {
+        await q.travel('monastery prayer recharge', { x: 2604, z: 3208, tol: 2 });
+        const altar = q.findLoc((l: any) => /altar/i.test(l.name ?? ''));
+        if (altar) {
+            await q.opLoc(altar, 1);
+            await q.waitTicks(2);
+        }
     }
     await q.travel('to watchtower start', { x: 2549, z: 3120, tol: 2 });
 }
