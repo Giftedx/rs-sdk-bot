@@ -1,4 +1,5 @@
 import {test,expect,spyOn} from 'bun:test';
+import {selectRangedTarget} from '../packages/workers/src/combat/ranged';
 import {bestBow,usableArrows,chooseArrow,buyChunk,arrowAccount,rangedTrainOptions,runRangedTrain,rangedEntry,preparationFunds,needsRangedRecovery,recoveryBank,recoveryWalker,recoverRangedStart,openShopWithDoor,runAdaptiveRanged,rangedComparisonMethod} from './ranged-train';
 import * as combat from '../packages/workers/src/combat/melee-gather';
 import * as walking from '../packages/core/src/walk';
@@ -709,5 +710,81 @@ test('Dargaud shop matches Bow and Arrow salesman, cross-region travelSpent reco
     }finally{
         clearInterval(ticker);world.mockRestore();go.mockRestore();buy.mockRestore();paths.mockRestore();ge.mockRestore();
         rmSync(dir,{recursive:true,force:true});
+    }
+});
+
+test('Asgarnia starts use Falador West bank and coop bounds without shifting Varrock, Ardougne, or Catherby',()=>{
+    expect(recoveryBank({worldX:2927,worldZ:3456,level:0})).toEqual({x:2946,z:3368});
+    expect(rangedEntry({worldX:2946,worldZ:3368,level:0})).toEqual({x:2946,z:3368});
+    expect(recoveryBank({worldX:3185,worldZ:3436,level:0})).toEqual({x:3253,z:3421});
+    expect(recoveryBank({worldX:2614,worldZ:3296,level:0})).toEqual({x:2619,z:3332});
+    expect(rangedEntry({worldX:2807,worldZ:3441,level:0})).toEqual({x:2809,z:3441});
+    const faladorBounds={minX:3013,maxX:3022,minZ:3281,maxZ:3298};
+    const outside=selectRangedTarget([{index:1,id:41,name:'Chicken',x:3233,z:3297,distance:1,reachable:true,inCombat:false,hp:3,maxHp:3} as any],0,faladorBounds);
+    const inside=selectRangedTarget([{index:2,id:41,name:'Chicken',x:3017,z:3290,distance:2,reachable:true,inCombat:false,hp:3,maxHp:3} as any],0,faladorBounds);
+    expect(outside).toBeUndefined();
+    expect(inside?.index).toBe(2);
+});
+
+test('comparison chickens collapses multi-band splits and skips Wydin food detour when HP >= 25',async()=>{
+    let tick=0,generation=0,rangedLvl=1,rangedXp=0;
+    const item=(id:number,count:number)=>({id,name:id===995?'Coins':id===841?'Shortbow':id===882?'Bronze arrow':id===526?'Bones':id===2138?'Raw chicken':String(id),count});
+    const bank=[item(841,1),item(882,25)];
+    let pack=[item(995,5000)];
+    let equipment:{id:number;name:string;count:number}[]=[];
+    const state:any={player:{worldX:2946,worldZ:3368,level:0},autoRetaliateEnabled:false,bank:{isOpen:false,items:bank},nearbyNpcs:[],groundItems:[]};
+    const listeners=new Set<()=>void>();
+    const add=(items:{id:number;name:string;count:number}[],id:number,n:number)=>{const found=items.find(i=>i.id===id);if(found)found.count+=n;else items.push(item(id,n));};
+    const ticker=setInterval(()=>{tick++;for(const cb of [...listeners])cb();},1);
+    let shopOpened=0;
+    const s={
+        name:'ChickenSingle',client:{},tick:()=>tick,ended:new Promise(()=>{}),onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
+        bankObservation:()=>({generation,items:bank}),
+        sdk:{
+            getState:()=>({...state,inventory:pack}),
+            getInventory:()=>pack,
+            getEquipment:()=>equipment,
+            getSkill:(name:string)=>name==='Ranged'?{baseLevel:rangedLvl,level:rangedLvl}:{baseLevel:76,level:76},
+            getSkills:()=>[{name:'Ranged',baseLevel:rangedLvl,level:rangedLvl},{name:'Hitpoints',baseLevel:76,level:76}],
+            getSkillXp:(name:string)=>name==='Ranged'?rangedXp:1400000,
+            sendSetCombatStyle:async()=>{state.combatStyle={known:true,currentStyle:1,styles:[{index:1,trainsSkills:['Ranged']}]};},
+        },
+        bot:{
+            openBank:async()=>{state.bank.isOpen=true;generation++;return{success:true};},
+            closeBank:async()=>{state.bank.isOpen=false;},
+            openShop:async()=>{shopOpened++;return{success:false};},
+            closeShop:async()=>{return{success:true};},
+            withdrawItem:async(i:any,n:number)=>{i.count-=n;add(pack,i.id,n);generation++;},
+            depositItem:async(i:any)=>{add(bank,i.id,i.count);pack=pack.filter(p=>p.id!==i.id);generation++;return{success:true};},
+            equipItem:async(i:any)=>{equipment.push({...i});pack=pack.filter(p=>p.id!==i.id);},
+            unequipItem:async(i:any)=>{add(pack,i.id,i.count);equipment=equipment.filter(e=>e.id!==i.id);},
+            attack:async()=>{
+                rangedXp+=7400;rangedLvl=30;state.nearbyNpcs=[];
+                state.groundItems=[{id:526,name:'Bones',count:1,x:3017,z:3290,distance:0},{id:2138,name:'Raw chicken',count:1,x:3017,z:3290,distance:0}];
+                return{success:true};
+            },
+            pickupItem:async()=>({success:true}),
+        },
+        direct:async()=>({success:true}),
+    } as unknown as Session;
+    setEquipmentObserved(s.client as object,true);
+    const world=spyOn(bot,'getWorld').mockImplementation(async()=>({} as any));
+    const actor=spyOn(bot,'accountOf').mockImplementation(()=>({skills:{Ranged:{level:rangedLvl},Hitpoints:{level:76},magic:0},items:[],counts:{},worn:[],coins:5000} as any));
+    const planner=spyOn(trips,'planTripOffThread').mockImplementation(async(from,to)=>({bank:null,legs:[{kind:'walk',from,to}]} as any));
+    const route=spyOn(walking,'walkRoute').mockImplementation(async(_s,legs)=>{
+        const to=(legs.at(-1) as any).to;
+        state.player.worldX=to.x;state.player.worldZ=to.z;
+        if(to.x===3017&&to.z===3290)state.nearbyNpcs=[{index:1,id:41,name:'Chicken',x:3017,z:3290,tileX:3017,tileZ:3290,distance:1,reachable:true,inCombat:false,hp:3,maxHp:3}];
+        else state.nearbyNpcs=[];
+        return{ok:true} as any;
+    });
+    try{
+        const r=await runAdaptiveRanged(s,{...rangedTrainOptions({RANGED_LOOT:'0',BUY_ARROWS:'0',MIN_ARROWS:'25',FOOD:'2',FOOD_ID:'333',KILLS_PER_TRIP:'100',MAX_TRIPS:'5'},['bun','s','ChickenSingle','30','3000']),coinReserve:0},{comparison:'chickens'});
+        expect(r).toMatchObject({ok:true,finalLevel:30,coinsSpent:0,shopVisits:0,accounting:true});
+        expect(r.segments).toHaveLength(1);
+        expect(r.segments[0]?.target).toBe(30);
+        expect(shopOpened).toBe(0);
+    }finally{
+        clearInterval(ticker);world.mockRestore();actor.mockRestore();planner.mockRestore();route.mockRestore();
     }
 });
