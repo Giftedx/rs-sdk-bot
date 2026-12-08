@@ -380,8 +380,19 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     const free = (n: any) => ids.includes(n.id) && !n.inCombat && n.distance <= 15 && n.reachable !== false;
     const npc = (st()?.nearbyNpcs ?? []).filter(free).sort((a: any, b: any) => a.distance - b.distance)[0];
     // A source that has given a kill is worth its respawn (goblins return within about 50 ticks); one that shows no free
-    // animal at all is left after 30.
+    // animal at all is left after 30. When matching targets stand behind a locked barrier (Champions' Guild coop) with no
+    // reachable animal after opening any adjacent door, skip the cluster immediately instead of idling across every spawn.
     if (!npc) {
+        const blocked = (st()?.nearbyNpcs ?? []).filter((n: any) => ids.includes(n.id) && !n.inCombat && n.distance <= 15);
+        const anyReachable = (st()?.nearbyNpcs ?? []).some((n: any) => ids.includes(n.id) && n.distance <= 15 && n.reachable !== false);
+        if (tally.fights === 0 && tally.kills === 0 && blocked.length > 0 && !anyReachable) {
+            await openDoorTo(ctx, blocked[0], () => (st()?.nearbyNpcs ?? []).some(free));
+            if (!(st()?.nearbyNpcs ?? []).some(free)) {
+                console.log(`QUEST_SWEEP_KILL_UNREACHABLE ${JSON.stringify({ item: g.id, count: blocked.length })}`);
+                return 'unreachable';
+            }
+            return 'continue';
+        }
         const t0 = s.tick(), found = await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some(free), { timeoutTicks: tally.kills ? 100 : 30 });
         tally.idle += s.tick() - t0;
         if (!found) return 'break';
@@ -501,7 +512,11 @@ async function stepSpawn(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
     // An item on a table indoors behind a shut door (the cheese at 3084,3261 in Draynor, door 3088,3258) has no route:
     // the pickup went out unrouted and the cheese stayed (hosted run 47488492631). The door opens first.
     if (item.reachable === false) await openDoorTo(ctx, item, () => false);
-    await s.bot.pickupItem(item);
+    const r: any = await s.bot.pickupItem(item);
+    if (r && r.success === false && r.reason === 'cant_reach') {
+        console.log(`QUEST_SWEEP_SPAWN ${JSON.stringify({ item: g.id, at: { x: item.x, z: item.z, level: item.level }, message: r.message })}`);
+        return 'unreachable';
+    }
     return 'wait';
 }
 

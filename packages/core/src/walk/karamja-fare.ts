@@ -22,6 +22,8 @@ export const KARAMJA_BANANA_ID = 1963;
 export const KARAMJA_CRATE = { id: 2072, x: 2943, z: 3151, level: 0 } as const;
 export const KARAMJA_LUTHAS_TILE: Tile = { x: 2939, z: 3154, level: 0 };
 export const KARAMJA_GROVE_TILE: Tile = { x: 2925, z: 3156, level: 0 };
+// The longest walk of the fare job: anywhere on Karamja to Luthas, the grove or the crate (walk.ts ground walks use 600).
+export const KARAMJA_FARE_WALK_TICKS = 600;
 export const KARAMJA_JIMINUA_TILE: Tile = { x: 2767, z: 3122, level: 0 };
 export const KARAMJA_MAX_DISPENSABLE_COST = 50;
 export const KARAMJA_MAX_DISPENSABLE_VALUE = 250;
@@ -130,9 +132,21 @@ export async function earnKaramjaFare(
         if (!p || p.level !== goal.level) return false;
         if (Math.max(Math.abs(p.x - goal.x), Math.abs(p.z - goal.z)) <= tol) return true;
         if (sess.client) {
+            // From the south Karamja shipyard (2912,3118) the route to Luthas costs 423 tiles: a single-waypoint
+            // walkPath gave up within 34 ticks and the fallback walkTo stopped short, so the fare job never started.
+            // The planned walker (goto.ts, imported here at call time: goto.ts imports this file) walks the whole
+            // route on Karamja; the goal is on the island, so it does not ask for the fare again.
+            try {
+                const [{ goTo }, { getWorld, accountOf }] = await Promise.all([import('./goto'), import('../bot/open')]);
+                const session = sess as unknown as Parameters<typeof accountOf>[0];
+                const r = await goTo(sess, await getWorld(), goal, accountOf(session), { legTimeoutTicks: 120 });
+                if (r.ok) return true;
+            } catch {
+                // The planned walker needs the route tables; the walkPath below still tries.
+            }
             try {
                 const deps = await sessionWalker(sess as unknown as Parameters<typeof sessionWalker>[0], { noFareFloat: true });
-                const r = await walkPath(deps, [{ x: goal.x, z: goal.z, tol }], { maxTicks: 240, stop });
+                const r = await walkPath(deps, [{ x: goal.x, z: goal.z, tol }], { maxTicks: KARAMJA_FARE_WALK_TICKS, stop });
                 if (r.ok) return true;
             } catch {
                 // Fall back to direct walkTo when route-worker/pathfinder adapter is unavailable.
