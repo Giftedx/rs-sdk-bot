@@ -1408,7 +1408,7 @@ try {
     const hangarToAtoll = async (): Promise<void> => {
         await enterTree();
         await treeTo(1);
-        if (meals() < 8) {
+        if (meals() < (q.has(ITEM.greegree) ? (q.hp() < 20 ? 1 : 0) : 8)) {
             if (q.cnt(995) < MEAL_COINS) {
                 await walk('to grand tree bank', [{ x: KIT_BANK.x, z: KIT_BANK.z, tol: 3 }]);
                 const o = await q.s.bot.openBank();
@@ -2260,9 +2260,14 @@ try {
         }
         if (greegree()) await unwearGreegree();
         q.planLowHp(false);
-        await talk1('lumdo exit', /^lumdo$/i, [], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 20, { x: 2803, z: 2709 }, 4, true, 6, { postWait: 8 });
-        await crashClear();
-        await talk1('waydar exit', /^waydar$/i, [/return to your kingdom/i], () => q.near(2393, 3466, 10), 30, { x: 2896, z: 2726 }, 4, true, 6, { postWait: 8 });
+        const crashPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
+        try {
+            await talk1('lumdo exit', /^lumdo$/i, [], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 20, { x: 2803, z: 2709 }, 4, true, 6, { postWait: 8 });
+            await crashClear();
+            await talk1('waydar exit', /^waydar$/i, [/return to your kingdom/i], () => q.near(2393, 3466, 10), 30, { x: 2896, z: 2726 }, 4, true, 6, { postWait: 8 });
+        } finally {
+            crashPfm?.release();
+        }
         console.log(`NOTE battle zone left on foot at ${q.T()}`);
     };
     if (FROM < 150) {
