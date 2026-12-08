@@ -908,3 +908,11 @@ test('sessionWalker planAsync and dangerAsync delegate when plan or danger is ov
     deps.danger = undefined;
     expect((await deps.dangerAsync!(0, [{ x: 3222, z: 3218 }])).verdict).toBe('clear');
 });
+
+test('routeWorkerIdleMs reads valid ROUTE_WORKER_IDLE_MS overrides and falls back to WORKER_IDLE_MS', async () => {
+    const { WORKER_IDLE_MS, routeWorkerIdleMs } = await import('../src/route-query');
+    expect(routeWorkerIdleMs({})).toBe(WORKER_IDLE_MS);
+    expect(routeWorkerIdleMs({ ROUTE_WORKER_IDLE_MS: '600000' })).toBe(600_000);
+    expect(routeWorkerIdleMs({ ROUTE_WORKER_IDLE_MS: '999' })).toBe(WORKER_IDLE_MS);
+    expect(routeWorkerIdleMs({ ROUTE_WORKER_IDLE_MS: 'bogus' })).toBe(WORKER_IDLE_MS);
+});

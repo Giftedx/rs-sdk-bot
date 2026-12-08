@@ -362,6 +362,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
         FLEE_GUARD: process.env.FLEE_GUARD,
         DEMO_OK: process.env.DEMO_OK,
         SIM_LOCKSTEP: process.env.SIM_LOCKSTEP,
+        ROUTE_WORKER_IDLE_MS: process.env.ROUTE_WORKER_IDLE_MS,
       };
       process.env.RANDOM_EVENTS = '0';
       process.env.LOOT_WATCH = savedEnv.LOOT_WATCH === '1' ? '1' : '0';
@@ -370,6 +371,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
       process.env.FLEE_GUARD = savedEnv.FLEE_GUARD === '1' ? '1' : '0';
       process.env.DEMO_OK = '';
       process.env.SIM_LOCKSTEP = '1';
+      process.env.ROUTE_WORKER_IDLE_MS = savedEnv.ROUTE_WORKER_IDLE_MS ?? '600000';
 
       for (const [path, job] of Object.entries(BENCH_JOB_FILES)) {
         mkdirSync(dirname(path), { recursive: true });
@@ -571,9 +573,26 @@ export function parseSlice(text: string): Slice {
   return { index, count };
 }
 
+// The last wall time of a segment's baseline row, falling back to tick-scaled time when cached (wallMs < 500ms).
+export function segmentWeightMs(row: { wallMs?: number | null; ticks?: number | null } | null | undefined, fallback = 60_000): number {
+  if (row && typeof row.wallMs === 'number' && Number.isFinite(row.wallMs) && row.wallMs >= 500) {
+    return row.wallMs;
+  }
+  if (row && typeof row.ticks === 'number' && Number.isFinite(row.ticks) && row.ticks > 0) {
+    return Math.max(2_000, Math.round(row.ticks * 8));
+  }
+  return fallback;
+}
+
+// Worker concurrency inside one `--guess-slice` job, clamped to 1..4 isolated engines per runner.
+export function guessSliceJobs(env: Readonly<Record<string, string | undefined>> = process.env): number {
+  const raw = Number(env.ROUTE_CHAIN_GUESS_JOBS);
+  return Number.isFinite(raw) && raw >= 1 ? Math.min(4, Math.max(1, Math.trunc(raw))) : 1;
+}
+
 // The last wall time of a step's stale entry, or `fallback` without one.
 const staleWallMs = (stale: string | undefined, fallback: number): number => {
-  try { return stale ? (JSON.parse(readFileSync(join(stale, 'row.json'), 'utf8')) as SegmentRow).wallMs ?? fallback : fallback; } catch { return fallback; }
+  try { return stale ? segmentWeightMs(JSON.parse(readFileSync(join(stale, 'row.json'), 'utf8')) as SegmentRow, fallback) : fallback; } catch { return fallback; }
 };
 
 // Runs pass 1 and returns the variant folders it stored, relative to CACHE_ROOT. With `slice`, it runs only that slice
@@ -887,7 +906,7 @@ if (import.meta.main) {
     const manifest = join(OUT_ROOT, route.name, `seed-${seed}`, 'guess-stored.txt');
     mkdirSync(join(OUT_ROOT, route.name, `seed-${seed}`), { recursive: true });
     const runGuesses = parallelCheckpoints ? opts.cache && !noCache : guesses;
-    const res = runGuesses ? await speculate(route, seed, opts, 1, parseSlice(guessSlice)) : { stored: [], failed: 0 };
+    const res = runGuesses ? await speculate(route, seed, opts, guessSliceJobs(), parseSlice(guessSlice)) : { stored: [], failed: 0 };
     writeFileSync(manifest, res.stored.map(s => `${s}\n`).join(''));
     process.exit(parallelCheckpoints && res.failed > 0 ? 1 : 0);
   }

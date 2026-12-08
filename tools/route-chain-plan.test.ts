@@ -2,9 +2,12 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { findVariant, storeVariant } from '../scripts/measure/dep-cache';
+import { findVariant, newestVariant, storeVariant } from '../scripts/measure/dep-cache';
+import { benchCases, BENCH_JOB_FILES } from '../scripts/measure/aio-bench-cases';
+import { computeCaseHashWith, isHashableEnvKey } from '../scripts/measure/bench-exec';
+import { PRESETS } from '../packages/practice/src/presets';
 import { ROUTES, segmentKey } from '../scripts/measure/route-cases';
-import { cacheKey } from '../scripts/measure/route-chain';
+import { cacheKey, speculationPlan } from '../scripts/measure/route-chain';
 import { buildRouteManifest, ROUTE_MANIFEST_FILE, segmentSignature } from '../scripts/measure/route-manifest';
 import {
   analyzeRouteCache, buildGuessMatrix, chooseGuessSlices, chooseParallelCheckpointSlices, cleanGuessHints,
@@ -18,12 +21,12 @@ test('chooseGuessSlices skips guess runners on 0/1 misses or --no-speculate/--no
   expect(chooseGuessSlices({ missedCount: 20, seedCount: 1, noSpeculate: true, noCache: false })).toBe(0);
   expect(chooseGuessSlices({ missedCount: 20, seedCount: 1, noSpeculate: false, noCache: true })).toBe(0);
 
-  // Single seed fans out up to 16 parallel runners for 20-28 missed segments; exact missed count for small misses.
+  // Single seed fans out up to 20 parallel runners for 20-28 missed segments; exact missed count for small misses.
   expect(chooseGuessSlices({ missedCount: 2, seedCount: 1, noSpeculate: false, noCache: false })).toBe(2);
   expect(chooseGuessSlices({ missedCount: 12, seedCount: 1, noSpeculate: false, noCache: false })).toBe(12);
-  expect(chooseGuessSlices({ missedCount: 28, seedCount: 1, noSpeculate: false, noCache: false })).toBe(16);
+  expect(chooseGuessSlices({ missedCount: 28, seedCount: 1, noSpeculate: false, noCache: false })).toBe(20);
 
-  // Three seeds stay inside one 18-runner concurrent wave (6 x 3 = 18).
+  // Three seeds stay inside one 20-runner concurrent wave (6 x 3 = 18 runners, leaving headroom for PR checks).
   expect(chooseGuessSlices({ missedCount: 20, seedCount: 3, noSpeculate: false, noCache: false })).toBe(6);
   expect(chooseGuessSlices({ missedCount: 3, seedCount: 3, noSpeculate: false, noCache: false })).toBe(3);
   expect(buildGuessMatrix([7, 8, 9], 6)).toHaveLength(18);
@@ -289,7 +292,7 @@ test('downloadMasterHydrationArtifact and analyzeRouteCache hydrate partial/stal
   }
 });
 
-test('planSlicesForMode suppresses guess waves under 4 min or after upstream code misses, and fans out parallel-checkpoints', async () => {
+test('planSlicesForMode fans out speculated misses >= 4 min even on upstream code misses, skips < 4 min unless forced, and fans out parallel-checkpoints', async () => {
   expect(chooseGuessSlices({
     missedCount: 6,
     seedCount: 1,
@@ -329,7 +332,7 @@ test('planSlicesForMode suppresses guess waves under 4 min or after upstream cod
       });
     }
 
-    // Without --set, mutating caseHash across segments is an upstream code miss: downstream segments (seg1, seg2) are not guessed.
+    // Upstream code miss still fans out across all speculated segments when missedWallMs >= 4 min (otherwise sequential runs take 50+ min).
     const codeMissPlan = await analyzeRouteCache({
       routeName: 'ironman-plan-stages',
       seed: 7,
@@ -342,8 +345,16 @@ test('planSlicesForMode suppresses guess waves under 4 min or after upstream cod
     expect(codeMissPlan.speculated).toBe(3);
     expect(codeMissPlan.hasUpstreamCodeMiss).toBe(true);
     expect(codeMissPlan.guessableCount).toBe(1);
+    expect(codeMissPlan.missedWallMs).toBe(540_000);
     expect(planSlicesForMode({
       plan: codeMissPlan,
+      seedCount: 1,
+      args: parseRouteArgs(toArg),
+      parallelCheckpoints: false,
+    })).toBe(3);
+    // Small misses (< 4 min) still skip guess runners unless --force-speculate is passed.
+    expect(planSlicesForMode({
+      plan: { ...codeMissPlan, missedWallMs: MIN_GUESS_WALL_MS - 1 },
       seedCount: 1,
       args: parseRouteArgs(toArg),
       parallelCheckpoints: false,
@@ -489,6 +500,102 @@ test('downloadMasterHydrationArtifact supports explicit runId and cross-branch f
     });
     expect(res2).toBe(join(out2, 'seed-8'));
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('analyzeRouteCache seedGuesses writes exact caseHash matching route-chain-guess even with ROUTE_MODE, ROUTE_WORKER_IDLE_MS, and --set', async () => {
+  expect(isHashableEnvKey('ROUTE_MODE')).toBe(false);
+  expect(isHashableEnvKey('ROUTE_WORKER_IDLE_MS')).toBe(false);
+  const route = ROUTES['ironman-plan-stages']!;
+  const seg0 = route.segments[0]!, seg1 = route.segments[1]!;
+  const case0 = benchCases().find(c => c.key === segmentKey(route, 0))!;
+  const case1 = benchCases().find(c => c.key === segmentKey(route, 1))!;
+  const dir = mkdtempSync(join(tmpdir(), 'rc-plan-hash-parity-'));
+  const prev = {
+    BENCH_SEED: process.env.BENCH_SEED,
+    BENCH_LOCKSTEP: process.env.BENCH_LOCKSTEP,
+    BENCH_ALL: process.env.BENCH_ALL,
+    ROUTE_MODE: process.env.ROUTE_MODE,
+    ROUTE_WORKER_IDLE_MS: process.env.ROUTE_WORKER_IDLE_MS,
+    FOO_BAR: process.env.FOO_BAR,
+  };
+  try {
+    const hydrateDir = join(dir, 'hydrate');
+    mkdirSync(hydrateDir, { recursive: true });
+    writeFileSync(join(hydrateDir, `00-${seg0.id}.sav`), '');
+    writeFileSync(join(hydrateDir, `01-${seg1.id}.sav`), '');
+    writeFileSync(join(hydrateDir, 'report.json'), JSON.stringify({
+      rows: [
+        { i: 0, id: seg0.id, key: segmentKey(route, 0), ok: true, startFingerprint: 'new-account', wallMs: 1, ticks: 10_000, caseHash: 'stale0' },
+        { i: 1, id: seg1.id, key: segmentKey(route, 1), ok: true, startFingerprint: 'new-account', wallMs: 6_000, caseHash: 'stale1' },
+      ],
+    }));
+
+    for (const extraArgs of [`--to ${seg1.id}`, `--set FOO_BAR=1 --to ${seg1.id}`]) {
+      const parsed = parseRouteArgs(extraArgs);
+      const cacheDir = join(dir, parsed.sets.length ? 'with-set' : 'plain', 'loaded');
+      mkdirSync(cacheDir, { recursive: true });
+      const plan = await analyzeRouteCache({
+        routeName: route.name,
+        seed: 7,
+        args: parsed,
+        cacheDir,
+        hydrateDir,
+        seedGuesses: true,
+      });
+      expect(plan.seededGuesses).toBe(2);
+      expect(plan.speculated).toBe(2);
+      // Cached row (wallMs=1, ticks=10000) receives tick-scaled weight (80_000) + row 1's 6_000 = 86_000.
+      expect(plan.missedWallMs).toBe(86_000);
+
+      // Simulate route-chain-guess environment (ROUTE=..., ROUTE_MODE=chained, BENCH_SKIP_PLANNERS=1, etc.)
+      const guessEnv: Record<string, string | undefined> = {
+        ...process.env,
+        BENCH_SEED: '7',
+        BENCH_LOCKSTEP: '1',
+        BENCH_ALL: '1',
+        ROUTE: route.name,
+        ROUTE_ARGS: extraArgs,
+        ROUTE_MODE: 'chained',
+        ROUTE_WORKER_IDLE_MS: '600000',
+        ROUTE_CHAIN_HYDRATE_FROM: hydrateDir,
+        BENCH_SKIP_PLANNERS: '1',
+      };
+      for (const kv of parsed.sets) {
+        const eq = kv.indexOf('=');
+        guessEnv[kv.slice(0, eq)] = kv.slice(eq + 1);
+      }
+      // Temporarily reflect the same process env + SET_KEYS behavior used by computeCaseHash in route-chain.ts.
+      const prevEnvSnapshot = new Map<string, string | undefined>();
+      for (const [k, v] of Object.entries(guessEnv)) {
+        prevEnvSnapshot.set(k, process.env[k]);
+        if (v !== undefined) process.env[k] = v;
+      }
+      try {
+        const ctx = { seed: 7, runs: 1, timeout: 600_000, setKeys: [] as string[], presets: PRESETS, sharedJobFiles: BENCH_JOB_FILES, env: guessEnv };
+        const hash0 = computeCaseHashWith(case0, ctx, { closure: false });
+        const hash1 = computeCaseHashWith(case1, ctx, { closure: false });
+        const step0Stale = newestVariant(join(cacheDir, cacheKey(hash0, 'new-account', parsed.sets)), ['row.json', 'end.sav']);
+        const step1Stale = newestVariant(join(cacheDir, cacheKey(hash1, 'new-account', parsed.sets)), ['row.json', 'end.sav']);
+        expect(step0Stale).toBeDefined();
+        expect(step1Stale).toBeDefined();
+        expect(speculationPlan([
+          { valid: undefined, stale: step0Stale },
+          { valid: undefined, stale: step1Stale },
+        ])).toEqual([0, 1]);
+      } finally {
+        for (const [k, v] of prevEnvSnapshot) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      }
+    }
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
     rmSync(dir, { recursive: true, force: true });
   }
 });

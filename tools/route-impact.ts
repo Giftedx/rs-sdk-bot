@@ -1092,7 +1092,7 @@ export function parseDispatchedRunId(stdout: string): string | undefined {
   return /\/actions\/runs\/(\d+)/.exec(stdout)?.[1] ?? /hosted-route: run (\d+)/.exec(stdout)?.[1];
 }
 
-export type DispatchRequest = { route: string; ref: string; seeds: string };
+export type DispatchRequest = { route: string; ref: string; seeds: string; args?: string };
 export type DispatchedRunRow = { id: number; display_title: string; head_branch?: string; created_at: string };
 
 const DISPATCH_POLL_MS = [1500, 1500, 2000, 3000, 3000, 4000, 5000, 5000, 5000, 5000, 5000, 5000] as const;
@@ -1127,10 +1127,12 @@ export async function dispatchBatch(
     while (next < items.length) {
       const i = next++;
       const item = items[i]!;
-      const out = await callGh([
+      const args = [
         'workflow', 'run', 'ci.yml', '--repo', slug, '--ref', item.ref,
         '-f', `route_chain=${item.route}`, '-f', `bench_seeds=${item.seeds}`,
-      ]);
+      ];
+      if (item.args) args.push('-f', `route_args=${item.args}`);
+      const out = await callGh(args);
       const parsed = parseDispatchedRunId(out);
       if (parsed) {
         ids[i] = parsed;
@@ -1154,7 +1156,7 @@ export async function dispatchBatch(
         .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
       for (const i of [...remaining]) {
         const item = items[i]!;
-        const wantTitle = routeRunTitle(item.route, item.seeds).trim();
+        const wantTitle = routeRunTitle(item.route, item.seeds, item.args ?? '').trim();
         const hit = rows.find(r =>
           !claimed.has(String(r.id))
           && r.display_title.trim() === wantTitle
@@ -1319,7 +1321,12 @@ if (import.meta.main) {
   const dispatches: { idx: number; side: 'base' | 'head'; req: DispatchRequest }[] = [];
   planned.forEach((p, idx) => {
     if (!p.baseMatch) dispatches.push({ idx, side: 'base', req: { route: p.route, ref: baseBranch, seeds } });
-    if (!p.headMatch) dispatches.push({ idx, side: 'head', req: { route: p.route, ref: branch, seeds } });
+    if (!p.headMatch) {
+      const baseCompleted = p.baseMatch
+        && recentRuns.find(r => String(r.id) === p.baseMatch!.id)?.status === 'completed';
+      const headArgs = baseCompleted ? `--hydrate-run ${p.baseMatch!.id}` : undefined;
+      dispatches.push({ idx, side: 'head', req: { route: p.route, ref: branch, seeds, ...(headArgs ? { args: headArgs } : {}) } });
+    }
   });
   const preExistingRunIds = new Set(recentRuns.map(r => String(r.id)));
   const dispatchedIds = await dispatchBatch(dispatches.map(d => d.req), { slug, excludeIds: preExistingRunIds });

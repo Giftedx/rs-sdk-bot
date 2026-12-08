@@ -487,6 +487,33 @@ test('dispatchBatch launches in parallel, parses inline run URLs without polling
   expect(listCalls).toBe(1);
 });
 
+test('dispatchBatch forwards route_args and matches title including args', async () => {
+  const sentArgs: string[][] = [];
+  const ids = await dispatchBatch(
+    [{ route: 'ironman-plan-stages', ref: 'feat/b', seeds: '7,8,9', args: '--hydrate-run 48024350164' }],
+    {
+      slug: 'o/r',
+      concurrency: 1,
+      now: () => 1_700_000_000_000,
+      sleep: async () => {},
+      runGh: async args => {
+        sentArgs.push(args);
+        return '';
+      },
+      listRuns: async () => [
+        {
+          id: 9012,
+          display_title: routeRunTitle('ironman-plan-stages', '7,8,9', '--hydrate-run 48024350164'),
+          head_branch: 'feat/b',
+          created_at: new Date(1_700_000_001_000).toISOString(),
+        },
+      ],
+    },
+  );
+  expect(ids).toEqual(['9012']);
+  expect(sentArgs[0]).toContain('route_args=--hydrate-run 48024350164');
+});
+
 test('findModuleRunsAsync uses per_page=1 cache hit when latest run and total_count match and refreshes on out-of-order completions', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'mod-runs-idx-'));
   try {

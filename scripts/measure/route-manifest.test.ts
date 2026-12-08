@@ -8,6 +8,7 @@ import {
   benchHarnessFiles, isHashableEnvKey, resolveCaseEntries, vendorWorkingTreeDigest,
 } from './bench-exec';
 import { DEP_CACHE_VERSION, digestFiles } from './dep-cache';
+import { guessSliceJobs, segmentWeightMs } from './route-chain';
 import { buildRouteManifest, canHydrateSegment, manifestMatches } from './route-manifest';
 
 describe('route-manifest content-addressed verification', () => {
@@ -126,10 +127,24 @@ describe('bench-exec soundness hardening', () => {
     ]) {
       expect(isHashableEnvKey(k)).toBe(true);
     }
-    for (const k of ['SIM_ACK_FILE', 'SIM_PROFILE_DIR', 'ROUTE_ARGS', 'ROUTE_CHAIN_OUT', 'ROUTE_CHAIN_CACHE', 'ROUTE_CHAIN_SPECULATE', 'ROUTE_CHAIN_HYDRATE_FROM', 'GITHUB_RUN_ID', 'PATH']) {
+    for (const k of ['SIM_ACK_FILE', 'SIM_PROFILE_DIR', 'ROUTE_ARGS', 'ROUTE_MODE', 'ROUTE_WORKER_IDLE_MS', 'ROUTE_CHAIN_GUESS_JOBS', 'ROUTE_CHAIN_OUT', 'ROUTE_CHAIN_CACHE', 'ROUTE_CHAIN_SPECULATE', 'ROUTE_CHAIN_HYDRATE_FROM', 'GITHUB_RUN_ID', 'PATH']) {
       expect(isHashableEnvKey(k)).toBe(false);
     }
     expect(isHashableEnvKey('CUSTOM_SET_KEY', ['CUSTOM_SET_KEY'])).toBe(true);
+  });
+
+  test('segmentWeightMs and guessSliceJobs handle cached baseline weights and runner job concurrency bounds', () => {
+    expect(segmentWeightMs({ wallMs: 42_000, ticks: 5000 })).toBe(42_000);
+    expect(segmentWeightMs({ wallMs: 1, ticks: 10_000 })).toBe(80_000);
+    expect(segmentWeightMs({ wallMs: 0, ticks: 50 })).toBe(2_000);
+    expect(segmentWeightMs({ wallMs: 0, ticks: 0 }, 60_000)).toBe(60_000);
+    expect(segmentWeightMs(null, 55_000)).toBe(55_000);
+
+    expect(guessSliceJobs({})).toBe(1);
+    expect(guessSliceJobs({ ROUTE_CHAIN_GUESS_JOBS: '2' })).toBe(2);
+    expect(guessSliceJobs({ ROUTE_CHAIN_GUESS_JOBS: '9' })).toBe(4);
+    expect(guessSliceJobs({ ROUTE_CHAIN_GUESS_JOBS: 'abc' })).toBe(1);
+    expect(guessSliceJobs({ ROUTE_CHAIN_GUESS_JOBS: '0' })).toBe(1);
   });
 
   test('benchHarnessFiles includes transitive harness modules and bunfig.toml while excluding cache plumbing and presets', () => {

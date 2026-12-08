@@ -431,8 +431,8 @@ jobs:
           fi
           bun tools/route-chain-plan.ts --plan "${{ inputs.route_chain }}" --seeds "${{ inputs.bench_seeds || '7' }}" --args "${{ inputs.route_args }}" --hydrate-dir "${{ steps.hydrate.outputs.hydrate_dir }}" $extra --github-output
   # The segments the cache misses, run before the chain walk on N dynamic runners at once, each from the start state
-  # the cache guesses for it (route-chain.ts --guess-slice). One engine a runner: engines side by side on one runner
-  # can change a result. Skipped completely when <= 1 segment can be speculated or --no-speculate is passed.
+  # the cache guesses for it (route-chain.ts --guess-slice). Each 4-vCPU runner runs 2 isolated warm lockstep engines
+  # on disjoint ports and market DBs. Skipped completely when <= 1 segment can be speculated or --no-speculate is passed.
   route-chain-guess:
     needs: route-chain-plan
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.route_chain != '' && needs.route-chain-plan.outputs.has_slices == 'true' }}
@@ -488,6 +488,7 @@ jobs:
           SLICE: ${{ matrix.slice }}
           SLICE_COUNT: ${{ matrix.count }}
           ROUTE_CHAIN_HYDRATE_FROM: ${{ steps.hydrate.outputs.hydrate_dir }}
+          ROUTE_CHAIN_GUESS_JOBS: '2'
           BENCH_SKIP_PLANNERS: '1'
       - name: Pack the stored results
         if: ${{ !cancelled() }}
@@ -590,6 +591,7 @@ jobs:
           ROUTE_ARGS: ${{ inputs.route_args }}
           SEED: ${{ matrix.seed }}
           ROUTE_CHAIN_HYDRATE_FROM: ${{ steps.hydrate.outputs.hydrate_dir }}
+          ROUTE_CHAIN_GUESS_JOBS: '2'
           BENCH_SKIP_PLANNERS: '1'
       # Only save when at least one new segment variant was written; a 100% cache-hit run skips upload.
       - name: Check whether segment cache changed

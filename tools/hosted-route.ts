@@ -76,6 +76,22 @@ function routeJobSeed(name: string, route: string): number | undefined {
   return /^\d+$/.test(seed) ? Number(seed) : undefined;
 }
 
+export function routeGuessJobSeed(name: string, route: string): { seed: number; slice: string } | undefined {
+  const prefix = `route-chain-guess ${route} s`;
+  if (!name.startsWith(prefix)) return undefined;
+  const m = /^(\d+) (\d+\/\d+)$/.exec(name.slice(prefix.length));
+  return m ? { seed: Number(m[1]), slice: m[2]! } : undefined;
+}
+
+export function formatGuessSlices(rows: readonly { name: string; seed: number; slice: string; conclusion: string | null }[]): string {
+  const head = ['seed', 'slice', 'conclusion'];
+  const sorted = [...rows].sort((a, b) => a.seed - b.seed || a.slice.localeCompare(b.slice, undefined, { numeric: true }));
+  const body = sorted.map(r => [String(r.seed), r.slice, r.conclusion ?? '?']);
+  const w = head.map((h, i) => Math.max(h.length, ...body.map(b => b[i]!.length)));
+  const line = (c: string[]) => c.map((x, i) => (i === 0 ? x.padStart(w[i]!) : x.padEnd(w[i]!))).join('  ');
+  return [line(head), line(w.map(n => '-'.repeat(n))), ...body.map(line)].join('\n');
+}
+
 // With seeds, the run's route-chain jobs are exactly those seeds: route chain runs do not cancel each other (ci.yml
 // concurrency), so another session's run of the same route on the same ref can start in the same seconds.
 export function isRouteRun(jobNames: string[], route: string, seeds?: readonly number[]): boolean {
@@ -202,6 +218,7 @@ if (import.meta.main) {
   const value = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
   const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
   const seeds = value('--seeds') ?? '7', args = value('--args') ?? '', runArg = value('--run'), noWait = has('--no-wait');
+  const parallelCheckpoints = has('--parallel-checkpoints');
   const ref = value('--ref') ?? spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
   const route = argv.shift() ?? 'ironman-plan-stages';
   const repo = repoSlug(spawnSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' }).stdout);
@@ -217,7 +234,9 @@ if (import.meta.main) {
       }
     }
     const since = Date.now() - 5_000;
-    gh(['api', '-X', 'POST', `repos/${repo}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${route}`, '-f', `inputs[bench_seeds]=${seeds}`, '-f', `inputs[route_args]=${args}`]);
+    const dispatchArgs = ['api', '-X', 'POST', `repos/${repo}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${route}`, '-f', `inputs[bench_seeds]=${seeds}`, '-f', `inputs[route_args]=${args}`];
+    if (parallelCheckpoints) dispatchArgs.push('-f', 'inputs[route_mode]=parallel-checkpoints');
+    gh(dispatchArgs);
     // Another dispatch on the same branch (a CI run) can start in the same seconds: the run is the newest one whose
     // title (ci.yml run-name) names this route, these seeds and these arguments.
     const title = routeRunTitle(route, seeds, args).trim();
@@ -232,12 +251,26 @@ if (import.meta.main) {
     if (noWait) process.exit(0);
   }
   await waitForRuns([run], ghRunWaits(repo));
-  const jobs = (JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run}/jobs?per_page=100`])) as { jobs: { id: number; name: string; conclusion: string | null }[] }).jobs
+  const allJobs = (JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run}/jobs?per_page=100`])) as { jobs: { id: number; name: string; conclusion: string | null }[] }).jobs;
+  const jobs = allJobs
     .flatMap(job => {
       const seed = routeJobSeed(job.name, route);
       return seed === undefined ? [] : [{ ...job, seed }];
     });
-  if (!jobs.length) throw new Error(`run ${run} has no jobs for route ${route}`);
+  if (!jobs.length) {
+    const guessJobs = allJobs
+      .flatMap(job => {
+        const g = routeGuessJobSeed(job.name, route);
+        return g ? [{ ...job, ...g }] : [];
+      });
+    if (parallelCheckpoints && guessJobs.length) {
+      console.log(formatGuessSlices(guessJobs));
+      const ok = guessJobs.every(j => j.conclusion === 'success');
+      console.log(`HOSTED_ROUTE_PARALLEL ${JSON.stringify({ run, route, slices: guessJobs.length, ok })}`);
+      process.exit(ok ? 0 : 1);
+    }
+    throw new Error(`run ${run} has no jobs for route ${route}`);
+  }
   const rows = (await Promise.all(jobs.map(async j => {
     const row = { seed: j.seed, conclusion: j.conclusion ?? '?' };
     try { return { ...row, ...(await readRouteLogAsync(repo, run, j.id)) }; }

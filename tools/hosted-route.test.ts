@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { formatSeeds, isRouteRun, parseRouteLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, refCommit, repoSlug, routeArgsError, routeRunTitle, waitForRuns } from './hosted-route';
+import { formatGuessSlices, formatSeeds, isRouteRun, parseRouteLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, refCommit, repoSlug, routeArgsError, routeGuessJobSeed, routeRunTitle, waitForRuns } from './hosted-route';
 import { ROUTES } from '../scripts/measure/route-cases';
 
 describe('hosted route', () => {
@@ -138,5 +138,17 @@ describe('waitForRuns', () => {
       return log;
     });
     expect(res.result?.ticks).toBe(42);
+  });
+
+  test('routeGuessJobSeed and formatGuessSlices parse and format parallel-checkpoints guess jobs', () => {
+    expect(routeGuessJobSeed('route-chain-guess ironman-plan-stages s7 2/6', 'ironman-plan-stages')).toEqual({ seed: 7, slice: '2/6' });
+    expect(routeGuessJobSeed('route-chain ironman-plan-stages s7', 'ironman-plan-stages')).toBeUndefined();
+    expect(routeGuessJobSeed('route-chain-guess other s7 1/2', 'ironman-plan-stages')).toBeUndefined();
+    const table = formatGuessSlices([
+      { name: 'a', seed: 8, slice: '2/6', conclusion: 'success' },
+      { name: 'b', seed: 7, slice: '1/6', conclusion: 'failure' },
+    ]);
+    expect(table).toContain('7  1/6    failure');
+    expect(table).toContain('8  2/6    success');
   });
 });
