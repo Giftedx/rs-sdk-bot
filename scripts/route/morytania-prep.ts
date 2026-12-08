@@ -34,6 +34,8 @@ const HIGH_MEAL_IDS = [385, 373, 379, 365];
 const TARGET_SHARKS = 20;
 const DEATH_RUNE = 560;
 const TARGET_DEATH_RUNES = 70;
+const GRIMY_TARROMIN = 203;
+const CLEAN_TARROMIN = 253;
 const AL_KHARID_FURNACE_STAND = { x: 3274, z: 3186, level: 0 };
 const AL_KHARID_MINE = { x: 3294, z: 3300, level: 0 };
 const DOMMIK_STAND = { x: 3322, z: 3194, level: 0 };
@@ -199,6 +201,32 @@ async function ensureDeathRunes(s: Session): Promise<void> {
     }
 }
 
+async function ensureCleanTarrominAtOpenBank(s: Session): Promise<void> {
+    const clean = bankCount(s, CLEAN_TARROMIN);
+    const dirty = bankCount(s, GRIMY_TARROMIN);
+    if (clean >= 2 || dirty <= 0 || (s.sdk.getSkill('Herblore')?.baseLevel ?? 1) < 11) return;
+    const take = Math.min(2 - clean, dirty);
+    const row = s.sdk.getState()?.bank?.items.find(i => i.id === GRIMY_TARROMIN && i.count > 0);
+    if (!row) return;
+    if (!(await s.bot.withdrawItem(row, take)).success) throw Error('tarromin withdraw refused');
+    if (!(await waitUntil(s, () => held(s, GRIMY_TARROMIN) >= take, { timeoutTicks: 6 }))) {
+        throw Error('tarromin withdraw unobserved');
+    }
+    await s.bot.closeBank();
+    await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 5 });
+    for (let i = 0; i < take; i++) {
+        const item = s.sdk.getInventory().find(it => it.id === GRIMY_TARROMIN);
+        if (!item) break;
+        const before = held(s, CLEAN_TARROMIN);
+        await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' });
+        await waitUntil(s, () => held(s, CLEAN_TARROMIN) > before, { timeoutTicks: 5 });
+    }
+    if (!(await ensureBankOpen(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 4 })).ok) {
+        throw Error('Catherby bank did not reopen after cleaning tarromin');
+    }
+    await depositPack(s);
+}
+
 async function ensureSharks(s: Session): Promise<void> {
     if ((s.sdk.getSkill('Fishing')?.baseLevel ?? 1) < 76 || (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) < 80) return;
     await walk(s, CATHERBY_BANK, 'Catherby bank sharks check');
@@ -208,6 +236,7 @@ async function ensureSharks(s: Session): Promise<void> {
     await depositPack(s);
     const highMeals = HIGH_MEAL_IDS.reduce((n, id) => n + bankCount(s, id), 0);
     if (highMeals >= TARGET_SHARKS) {
+        await ensureCleanTarrominAtOpenBank(s);
         await s.bot.closeBank();
         return;
     }
@@ -275,6 +304,7 @@ async function ensureSharks(s: Session): Promise<void> {
     if ((await ensureBankOpen(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 4 })).ok) {
         await depositPack(s);
         bankedMeals = HIGH_MEAL_IDS.reduce((n, id) => n + bankCount(s, id), 0);
+        await ensureCleanTarrominAtOpenBank(s);
         await s.bot.closeBank();
     }
     if (bankedMeals === 0) throw Error('failed to cook sharks for hauntedmine');

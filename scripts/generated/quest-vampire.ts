@@ -76,16 +76,23 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
 
         // 4. The coffin spawns the Count after p_delay(4) (quest_vampire.rs2:9-31). Garlic in the pack weakens him on his
         // first hit (count_draynor.rs2:6-17); at 0 HP the stake and hammer finish him (:57-80).
-        await q.step('coffin', () => { const c = q.findLoc(l => l.x === COFFIN.x && l.z === COFFIN.z); return c ? q.opLoc(c, 1) : q.opLoc(COFFIN, 1); }, () => !!q.npc(/^count draynor$/i), 10, 4);
-        q.milestone('count');
         const done = () => state() === 'complete';
-        const attack = (n: any) => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
-        for (let t = 0; t < 200 && !done(); t++) {
-            await q.guard('count');
-            const n = q.npc(/^count draynor$/i);
-            if (n && q.has(ITEM.stake) && t % 4 === 0) await attack(n);
-            if (!n && q.has(ITEM.stake) && t % 10 === 9) await q.opLoc(COFFIN, 1);
-            await q.waitTicks(1);
+        const pPray = (q.s.sdk.getSkill('Prayer')?.level ?? 0) >= 43 && ((q.st() as any)?.prayers?.prayerPoints ?? 0) > 0;
+        const pm = pPray ? q.protectPrayer(14) : { release() {} };
+        try {
+            if (pPray) await q.waitUntil(() => !!(q.st() as any)?.prayers?.activePrayers?.[14], 4);
+            await q.step('coffin', () => { const c = q.findLoc(l => l.x === COFFIN.x && l.z === COFFIN.z); return c ? q.opLoc(c, 1) : q.opLoc(COFFIN, 1); }, () => !!q.npc(/^count draynor$/i), 10, 4);
+            q.milestone('count');
+            const attack = (n: any) => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+            for (let t = 0; t < 200 && !done(); t++) {
+                await q.guard('count');
+                const n = q.npc(/^count draynor$/i);
+                if (n && q.has(ITEM.stake) && t % 4 === 0) await attack(n);
+                if (!n && q.has(ITEM.stake) && t % 10 === 9) await q.opLoc(COFFIN, 1);
+                await q.waitTicks(1);
+            }
+        } finally {
+            pm.release();
         }
         // The stake is debited before the completion queue (count_draynor.rs2:73-80).
         if (!done() || q.has(ITEM.stake)) throw Error(`Vampire completion unobserved: state=${state()} stake=${q.cnt(ITEM.stake)}`);
