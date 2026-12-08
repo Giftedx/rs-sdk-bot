@@ -17,6 +17,7 @@ import {
     parseHerbloreDruidsOptions,
     pickBestMeleeWeapon,
     planStrictHerbloreAction,
+    shouldLootEdgevilleUnlockItem,
 } from '../src/bank-artisan/herblore-druids';
 import { waypointChain } from '../src/bank-artisan/herblore';
 import { BREW_XP_25X, PESTLE_AND_MORTAR, RECIPES, selectStrictBrewCandidate } from '../src/bank-artisan/herblore-recipes';
@@ -181,5 +182,27 @@ describe('herblore-druids planner & site selection', () => {
         expect(cleanDropJunkItems(inv, 0).map(i => [i.id, i.slot])).toEqual([[249, 0], [251, 1], [253, 4]]);
         expect(cleanDropJunkItems(inv, 2).map(i => [i.id, i.slot])).toEqual([[249, 0], [251, 1], [253, 2], [253, 3], [253, 4]]);
         expect(cleanDropJunkItems([{ id: 203, slot: 0 }, { id: 253, slot: 1 }, { id: 253, slot: 2 }], 0).map(i => [i.id, i.slot])).toEqual([[253, 2]]);
+    });
+
+    test('shouldLootEdgevilleUnlockItem blocks dropped and un-cleanable high-level herbs while keeping ranarr, laws, and cleanable herbs', () => {
+        const droppedLootIds = new Set([203]);
+        const opts = {
+            herbloreLevel: 28,
+            xpDone: false,
+            totalTarromin: 2,
+            droppedLootIds,
+        };
+        expect(shouldLootEdgevilleUnlockItem(203, opts)).toBe(false);
+        expect(shouldLootEdgevilleUnlockItem(209, opts)).toBe(false);
+        expect(shouldLootEdgevilleUnlockItem(211, opts)).toBe(false);
+        expect(shouldLootEdgevilleUnlockItem(213, opts)).toBe(false);
+        expect(shouldLootEdgevilleUnlockItem(215, opts)).toBe(false);
+        expect(shouldLootEdgevilleUnlockItem(217, opts)).toBe(false);
+        expect(shouldLootEdgevilleUnlockItem(207, opts)).toBe(true);
+        expect(shouldLootEdgevilleUnlockItem(563, opts)).toBe(true);
+        expect(shouldLootEdgevilleUnlockItem(205, opts)).toBe(true);
+        expect(shouldLootEdgevilleUnlockItem(209, { ...opts, herbloreLevel: 40 })).toBe(true);
+        expect(shouldLootEdgevilleUnlockItem(205, { ...opts, xpDone: true })).toBe(false);
+        expect(shouldLootEdgevilleUnlockItem(203, { ...opts, xpDone: true, totalTarromin: 1, droppedLootIds: new Set() })).toBe(true);
     });
 });

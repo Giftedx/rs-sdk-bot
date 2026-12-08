@@ -147,6 +147,31 @@ export function cleanDropJunkItems<T extends { id: number }>(
 const UNLOCK_SPARE_FOODS = [1985, 2309, 1895, 333, 329, 1891, 379];
 const UNLOCK_KEEP_IDS = new Set([205, 255, 207, 257, VIAL_WATER_ID, 97, RED_SPIDERS_EGGS_ID]);
 const RANARR_KEEP_IDS = new Set([207, 257]);
+const UNLOCK_LOOT_IDS = new Set([...DRUID_HERB_IDS, VIAL_WATER_ID, 563, 561, 556]);
+const UNLOCK_LAW_ONLY_IDS = new Set([563, 207, 257]);
+
+/** Filter Edgeville 34-unlock ground loot so dropped or un-cleanable high-level herbs never cause a drop/pickup loop. */
+export function shouldLootEdgevilleUnlockItem(
+    id: number,
+    opts: {
+        herbloreLevel: number;
+        xpDone: boolean;
+        totalTarromin: number;
+        droppedLootIds: ReadonlySet<number>;
+    },
+): boolean {
+    if (opts.droppedLootIds.has(id) && id !== 563 && !RANARR_KEEP_IDS.has(id)) return false;
+    if (opts.xpDone) {
+        if (UNLOCK_LAW_ONLY_IDS.has(id)) return true;
+        return opts.totalTarromin < TARROMIN_RESERVE_MIN && id === TARROMIN_DIRTY_ID;
+    }
+    if (!UNLOCK_LOOT_IDS.has(id)) return false;
+    const cleanSpec = HERB_CLEAN_BY_DIRTY.get(id);
+    if (cleanSpec && cleanSpec.level > opts.herbloreLevel && !RANARR_KEEP_IDS.has(id)) {
+        return false;
+    }
+    return true;
+}
 const FOODS = [385, 373, 379, 329, 333, 1891];
 export const TELEPORT_RUNES = {
     watchtower: [
@@ -1908,8 +1933,7 @@ async function gatherEdgevilleUnlock34(
         await walkToTile(s, EDGEVILLE_BANK, 'Edgeville bank start', localStop, 3);
         const spot = { x: 3110, z: 9936, level: 0 };
         await travel.walk(s as any, 'druid', spot, moveGround, localStop, 2);
-        const unlockLootIds = new Set([...DRUID_HERB_IDS, VIAL_WATER_ID, 563, 561, 556]);
-        const lawOnlyLootIds = new Set([563, 207, 257]);
+        const droppedLootIds = new Set<number>();
 
         const eatSpareFoodIfLow = async (): Promise<boolean> => {
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 99) > 35) return false;
@@ -1952,8 +1976,9 @@ async function gatherEdgevilleUnlock34(
                             if (28 - s.sdk.getInventory().length < needPots && hasDirectChannel(s)) {
                                 const dropCands = s.sdk.getInventory().filter(i =>
                                     !UNLOCK_KEEP_IDS.has(i.id) && !DRUID_STACK_IDS.has(i.id) && !UNLOCK_SPARE_FOODS.includes(i.id),
-                                );
-                                await batchSend5PerTick(s, dropCands.slice(0, needPots), localStop, item =>
+                                ).slice(0, needPots);
+                                for (const item of dropCands) droppedLootIds.add(item.id);
+                                await batchSend5PerTick(s, dropCands, localStop, item =>
                                     s.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' }),
                                 );
                             }
@@ -2030,6 +2055,7 @@ async function gatherEdgevilleUnlock34(
                     );
                     const dropCands = (prefDrop.length > 0 ? prefDrop : inv.filter(i => !DRUID_STACK_IDS.has(i.id) && !RANARR_KEEP_IDS.has(i.id))).slice(0, 6);
                     if (dropCands.length > 0) {
+                        for (const item of dropCands) droppedLootIds.add(item.id);
                         await batchSend5PerTick(s, dropCands, localStop, item => s.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' }));
                     } else break;
                 } else break;
@@ -2038,12 +2064,16 @@ async function gatherEdgevilleUnlock34(
             const now = s.tick();
             const cachedBankNow = CACHED_BANK_BY_SESSION.get(s.sdk);
             const totalTarromin = (cachedBankNow?.[TARROMIN_CLEAN_ID] ?? 0) + (cachedBankNow?.[TARROMIN_DIRTY_ID] ?? 0) + held(s, TARROMIN_CLEAN_ID) + held(s, TARROMIN_DIRTY_ID);
-            const wantedIds = (s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp
-                ? (totalTarromin < TARROMIN_RESERVE_MIN ? new Set([563, 207, 257, TARROMIN_DIRTY_ID]) : lawOnlyLootIds)
-                : unlockLootIds;
+            const curHerbXp = s.sdk.getSkillXp('Herblore') ?? 0;
+            const unlockFilterOpts = {
+                herbloreLevel: levelForXp(curHerbXp),
+                xpDone: curHerbXp >= targetXp,
+                totalTarromin,
+                droppedLootIds,
+            };
             const loot = (s.sdk.getState()?.groundItems ?? [])
                 .filter(g =>
-                    wantedIds.has(g.id)
+                    shouldLootEdgevilleUnlockItem(g.id, unlockFilterOpts)
                     && (g.id !== 556 || g.distance <= 1)
                     && g.reachable !== false
                     && g.distance <= 10
