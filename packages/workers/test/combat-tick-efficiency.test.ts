@@ -818,6 +818,43 @@ describe('tick-combat efficiency', () => {
             expect(botDepositCalls).toBe(1);
             expect(directActions.length).toBe(0);
         });
+
+        test('withdrawFastOrBot preserves amount: -1 (withdraw-all) on both fast and fallback paths', async () => {
+            const fast = makeDirectHarness({
+                bankOpen: true,
+                bankItems: [
+                    { id: 385, name: 'Shark', count: 13, slot: 0 },
+                    { id: 329, name: 'Salmon', count: 20, slot: 1 },
+                ],
+            });
+            const fwPromise = withdrawFastOrBot(fast.s, [
+                { id: 385, amount: -1 },
+                { id: 329, amount: 3 },
+            ]);
+            await Promise.resolve();
+            fast.advanceTick(1);
+            const fw = await fwPromise;
+            expect(fw.ok).toBe(true);
+            expect(fast.state.inventory.filter((i: any) => i.id === 385).reduce((n: number, i: any) => n + i.count, 0)).toBe(13);
+            expect(fast.state.inventory.filter((i: any) => i.id === 329).reduce((n: number, i: any) => n + i.count, 0)).toBe(3);
+
+            const legacy = makeDirectHarness({
+                bankOpen: true,
+                bankItems: [{ id: 385, name: 'Shark', count: 4, slot: 0 }],
+            });
+            let took = 0;
+            (legacy.s.bot as any).withdrawItem = async (row: any, amount: number) => {
+                took = amount;
+                legacy.state.inventory.push({ id: row.id, name: row.name, count: amount, slot: 0 });
+                return { success: true };
+            };
+            const lwPromise = withdrawFastOrBot(legacy.s, [{ id: 385, amount: -1 }]);
+            await Promise.resolve();
+            legacy.advanceTick(1);
+            const lw = await lwPromise;
+            expect(lw.ok).toBe(true);
+            expect(took).toBe(4);
+        });
     });
 
     describe('Wave 2B OPT-020 holdExternalGuard, Defence/swing-sync prayers, NPC targeting & global loot', () => {

@@ -383,6 +383,17 @@ try {
         await closeDialog();
         q.milestone(9);
     }
+    const prayBase = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
+    const prayPts = () => q.st()?.prayers?.prayerPoints ?? q.s.sdk.getSkill('Prayer')?.level ?? prayBase;
+    if (questDone && prayBase > 1 && prayPts() < prayBase) {
+        await q.walk('duel arena altar', [{ x: 3376, z: 3284, tol: 2 }]);
+        for (let i = 0; i < 3 && prayPts() < prayBase; i++) {
+            const altar = q.findLoc((l: any) => /altar/i.test(l.name) && Math.abs(l.x - 3376) <= 3 && Math.abs(l.z - 3285) <= 3);
+            if (!altar) { await q.waitTicks(1); continue; }
+            await q.opLoc(altar, q.opIndex(altar, /pray/i));
+            await q.waitUntil(() => prayPts() >= prayBase, 10);
+        }
+    }
     off();
     await q.end(questDone, 'qp=2');
 } catch (e) { await q.fail(String(e)); }
