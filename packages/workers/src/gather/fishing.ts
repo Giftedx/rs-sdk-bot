@@ -4632,8 +4632,22 @@ export async function runShiloFlyFishing(
             }
             await closeBank();
             await travel(SHILO_ROD_SHOP, 'Fernahei fishing shop');
-            const sh = await s.bot.openShop(/^fernahei$/i);
-            if (!sh.success) throw Error(`shilo ${method}: Fernahei shop refused (${sh.message})`);
+            let shopOpen = !!s.sdk.getState()?.shop?.isOpen;
+            for (let attempt = 0; attempt < 4 && !shopOpen; attempt++) {
+                const npc = (s.sdk.getState()?.nearbyNpcs ?? []).find((n: any) => /^fernahei$/i.test(n.name ?? ''));
+                const tradeOpt = npc?.optionsWithIndex?.find((o: any) => /trade/i.test(o.text ?? ''));
+                if (npc && tradeOpt) {
+                    if (npc.distance > 2) await travel({ x: npc.x, z: npc.z, level: 0 }, 'Fernahei');
+                    await s.sdk.sendInteractNpc(npc.index, tradeOpt.opIndex);
+                    await waitUntil(s, () => !!s.sdk.getState()?.shop?.isOpen, { timeoutTicks: 15 });
+                    shopOpen = !!s.sdk.getState()?.shop?.isOpen;
+                    if (shopOpen) break;
+                }
+                const sh = await s.bot.openShop(/^fernahei$/i);
+                shopOpen = sh.success || !!s.sdk.getState()?.shop?.isOpen;
+                if (!shopOpen && attempt === 3) throw Error(`shilo ${method}: Fernahei shop refused (${sh.message})`);
+                if (!shopOpen) await waitTicks(s, 2);
+            }
             const toolRe = method === 'fly' ? /^fly fishing rod$/i : /^fishing rod$/i;
             await s.bot.buyFromShop(toolRe, 1);
             await s.bot.closeShop().catch(() => undefined);

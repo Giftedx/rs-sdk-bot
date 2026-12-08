@@ -1514,3 +1514,148 @@ test('beforeInput does not early-flick during STATE_LAG before repeated attack i
     expect(w.drains).toBe(0);
     guard.stop();
 });
+
+test('ranged attacker takes precedence over non-adjacent melee attacker and simultaneous ranged+melee excludes forced off-style hit from protectableTaken', () => {
+    const lines: string[] = [];
+    const hunters = new Map<number, Hunter>([[1458, { range: 6, wander: 0, level: 86, tooStrong: false }], [1477, { range: 1, wander: 5, level: 38, tooStrong: false }]]);
+    const stylesMap = new Map<number, readonly AttackStyle[]>([[1458, ['ranged']], [1477, ['melee']]]);
+    const { w, s, advance } = world({ level: 45, points: 45 });
+    const guard = startPrayerGuard(s, { hunters, protect: protectByStyle(stylesMap), log: line => lines.push(line) });
+    // Distant melee spider/scorpion targeting the player must not mask a shooting archer.
+    w.npcs = [
+        { id: 1477, index: 1, name: 'Scorpion', distance: 4, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+        { id: 1458, index: 2, name: 'Monkey Archer', distance: 6, targetIndex: 32768 + 7, reachable: false, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+    ];
+    advance(3);
+    expect(on(w)).toEqual([PROTECT.missiles]);
+    // Simultaneous Scorpion melee hit while Protect from Missiles guards the active archer is not protectableTaken.
+    w.events = [{ tick: s.tick(), type: 'damage_taken', targetType: 'player', damage: 9 }];
+    advance(1);
+    guard.stop();
+    const parsed = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
+    expect(parsed.protectableTaken).toBe(0);
+});
+
+test('non-attackable Talk-to NPC targeting player is excluded from damageSourceName and protectableTaken', () => {
+    const lines: string[] = [];
+    const { w, s, advance } = world({ level: 45, points: 45 });
+    const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+    w.npcs = [{ id: 1441, index: 1, name: 'Garkor', distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }];
+    w.events = [{ tick: 1, type: 'damage_taken', targetType: 'player', damage: 1 }];
+    advance(1);
+    guard.stop();
+    const parsed = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
+    expect(parsed.takenFrom).toEqual({ 'unknown/none': 1 });
+    expect(parsed.protectableTaken).toBe(0);
+});
+
+test('cant_reach interactLoc does not hold protection and size-2 tileX/tileZ keeps melee priority over ranged', () => {
+    const hunters = new Map<number, Hunter>([[112, { range: 8, wander: 2, level: 67, tooStrong: false }]]);
+    const stylesMap = new Map<number, readonly AttackStyle[]>([[1556, ['melee', 'ranged']], [112, ['ranged']]]);
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    const inner = client.executeBotAction;
+    client.executeBotAction = (a: any) => a.type === 'interactLoc' ? { success: false, reason: 'cant_reach' } : inner(a);
+    const guard = startPrayerGuard(s, { hunters, protect: protectByStyle(stylesMap) });
+    w.anim = 625;
+    client.executeBotAction({ type: 'interactLoc', x: 3201, z: 3200, locId: 2088, optionIndex: 1 });
+    w.npcs = [
+        { id: 1556, index: 1, name: 'Arrg', size: 2, combatLevel: 113, tileX: 3201, tileZ: 3200, x: 3202, z: 3201, distance: 2, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+        { id: 112, index: 2, name: 'Thrower Troll', size: 1, combatLevel: 67, tileX: 3200, tileZ: 3206, distance: 6, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+    ];
+    advance(3);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    expect(guard.stats().holds).toBe(0);
+    guard.stop();
+});
+
+test('dragon without DFS switches to melee by meleeGap<=6 and in-flight ranged projectile after melee guard is not protectableTaken', () => {
+    const stylesMap = new Map<number, readonly AttackStyle[]>([[55, ['melee', 'magic']], [112, ['ranged']]]);
+    const chooser = protectByStyle(stylesMap);
+    const noDfs = { equipment: [], player: { worldX: 2894, worldZ: 9776 } };
+    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, tileX: 2886, tileZ: 9776, distance: 4 }, noDfs)).toBe(PROTECT.melee);
+    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 7 }, noDfs)).toBe(PROTECT.magic);
+
+    const lines: string[] = [];
+    const { w, s, advance } = world({ level: 45, points: 45, prayers: [PROTECT.melee] });
+    const guard = startPrayerGuard(s, { protect: chooser, log: line => lines.push(line) });
+    w.npcs = [
+        { id: 110, index: 1, name: 'Mountain Troll', distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+        { id: 112, index: 2, name: 'Thrower Troll', distance: 6, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+    ];
+    advance(1);
+    w.npcs = [{ id: 112, index: 2, name: 'Thrower Troll', distance: 6, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    w.events = [{ tick: s.tick(), type: 'damage_taken', targetType: 'player', damage: 5 }];
+    advance(1);
+    guard.stop();
+    const parsed = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
+    expect(parsed.protectableTaken).toBe(0);
+});
+
+test('Koschei form 4 (1293) draining prayer to 0 is excluded from spent and protectableTaken', () => {
+    const lines: string[] = [];
+    const { w, s, advance } = world({ level: 45, points: 0 });
+    const guard = startPrayerGuard(s, { protect: protectByStyle(new Map([[1293, ['melee']]])), log: line => lines.push(line) });
+    w.npcs = [{ id: 1293, index: 1, name: 'Koschei the deathless', distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    w.events = [{ tick: 1, type: 'damage_taken', targetType: 'player', damage: 4 }];
+    advance(1);
+    expect(guard.stats().spent).toBe(0);
+    guard.stop();
+    const parsed = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
+    expect(parsed.protectableTaken).toBe(0);
+    expect(parsed.spent).toBe(0);
+
+    const chargedLines: string[] = [];
+    const charged = world({ level: 45, points: 10 });
+    const chargedGuard = startPrayerGuard(charged.s, { protect: protectByStyle(new Map([[1293, ['melee']]])), log: line => chargedLines.push(line) });
+    charged.w.npcs = [{ id: 1293, index: 1, name: 'Koschei the deathless', distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    charged.w.events = [{ tick: 1, type: 'damage_taken', targetType: 'player', damage: 4 }];
+    charged.advance(1);
+    chargedGuard.stop();
+    const chargedParsed = JSON.parse(chargedLines.pop()!.replace(/^PRAYER_GUARD /, ''));
+    expect(chargedParsed.protectableTaken).toBe(4);
+});
+
+test('Koschei transform forms (1291, 1292) keep Protect from Melee active even while hp=0 on transition', () => {
+    const { w, s, advance } = world({ level: 45, points: 40, prayers: [PROTECT.melee] });
+    const guard = startPrayerGuard(s, { protect: protectByStyle(new Map([[1291, ['melee']], [1292, ['melee']]])) });
+    w.npcs = [{ id: 1291, index: 1, name: 'Koschei the deathless', hp: 0, lastCombatTick: s.tick(), distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    advance(2);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    w.npcs = [{ id: 1292, index: 1, name: 'Koschei the deathless', hp: 0, lastCombatTick: s.tick(), distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    advance(2);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    guard.stop();
+});
+
+test('dropped non-flick activation repairs with a single toggle instead of double-toggling off', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45 });
+    const origExec = client.executeBotAction;
+    let dropNextToggle = true;
+    client.executeBotAction = (a: any) => {
+        if (dropNextToggle && a?.type === 'togglePrayer') { dropNextToggle = false; return { success: false }; }
+        return origExec.call(client, a);
+    };
+    const guard = startPrayerGuard(s, { every: 2, protect: protectByStyle(new Map([[62, ['melee']]])) });
+    w.npcs = [{ id: 62, index: 1, name: 'Jungle spider', distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    advance(2);
+    // The initial activation was dropped; 2 ticks later at every=2, guard repairs with 1 toggle (leaving prayer ON), not 2 toggles.
+    advance(2);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    expect(guard.stats().repairs).toBeGreaterThanOrEqual(1);
+    guard.stop();
+});
+
+test('Dagannoth mother melee counter-switch while Protect from Missiles was just active is not protectableTaken', () => {
+    const lines: string[] = [];
+    const chooser = protectByStyle(new Map([[1355, ['melee', 'ranged']]]));
+    const { w, s, advance } = world({ level: 45, points: 45, prayers: [PROTECT.missiles] });
+    const guard = startPrayerGuard(s, { protect: chooser, log: line => lines.push(line) });
+    w.npcs = [{ id: 1355, index: 1, name: 'Dagannoth mother', size: 3, distance: 4, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    advance(1);
+    w.npcs = [{ id: 1355, index: 1, name: 'Dagannoth mother', size: 3, distance: 1, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    w.events = [{ tick: s.tick(), type: 'damage_taken', targetType: 'player', damage: 7 }];
+    advance(1);
+    guard.stop();
+    const parsed = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
+    expect(parsed.protectableTaken).toBe(0);
+});

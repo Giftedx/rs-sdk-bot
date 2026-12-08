@@ -228,13 +228,16 @@ try {
         q.milestone('swensen');
     }
     if (from('olaf1')) {
-        // 5. Olaf's trial: "Yes" (viking_olaf.rs2:52-61). Thorvald's trial: "Yes" (viking_thorvald.rs2:56-66).
-        await talk('olaf start', 'olaf', [YES], () => q.sawText(/i'll have your vote in no time/i));
+        // 5. Thorvald's trial: "Yes" (viking_thorvald.rs2:56-66); Olaf's trial: "Yes" (viking_olaf.rs2:52-61).
         await talk('thorvald start', 'thorvald', [YES], () => q.sawText(/what combat's all about/i));
-        // 6. The musical tree (axe, Woodcutting 40): a branch; the knife on it: the unstrung lyre (Crafting 40).
+        await talk('olaf start', 'olaf', [YES], () => q.sawText(/i'll have your vote in no time/i));
+        // 6. The musical tree (axe, Woodcutting 40): a branch; carve into unstrung lyre while walking to Lalli.
         await q.walk('to tree', [{ x: LOC.tree.x, z: LOC.tree.z - 1, tol: 2 }]);
         await op('tree', LOC.tree, /cut/i, got(ITEM.branch), 12);
-        await useItem('lyre', ITEM.knife, ITEM.branch, got(ITEM.lyreUnstrung));
+        await q.s.direct({ type: 'walkTo', x: NPC.lalli.at.x, z: NPC.lalli.at.z, running: true, reason: 'SDK' });
+        await q.useOnItem(ITEM.knife, ITEM.branch);
+        await q.walk('to lalli', [{ x: NPC.lalli.at.x, z: NPC.lalli.at.z, tol: 4 }]);
+        if (!q.has(ITEM.lyreUnstrung)) await useItem('lyre', ITEM.knife, ITEM.branch, got(ITEM.lyreUnstrung));
         // 7. Lalli: "Other human?" (olaf 2, viking_troll.rs2:62-70).
         await talk('lalli 1', 'lalli', [/other human/i], () => q.sawText(/human call itself askeladden/i));
         // 8. Askeladden: the pet rock (olaf 3, viking_askelapen.rs2:31-58).
@@ -286,11 +289,13 @@ try {
         await enter('wheel house', { out: { x: 2717, z: 3472 }, x: 2716, z: 3472, in: { x: 2715, z: 3471 } });
         await op('wheel ladder', { id: 1747, x: 2715, z: 3470 }, /climb-up/i, () => lv() === 1, 10);
         await useLoc('spin', ITEM.fleece, LOC.wheel, got(ITEM.wool), 12);
-        await useItem('string lyre', ITEM.wool, ITEM.lyreUnstrung, got(ITEM.lyreStrung));
-        // 14. Down and north: the council workman takes the beer for the firecracker; the raw shark on Fossegrimen's
-        // altar enchants the lyre (the strung lyre's Play only says a line, viking_olaf.rs2:212-214).
+        // 14. Down and north: weave stringing the lyre into the walk north to the council workman.
         await op('wheel ladder down', { id: 1746, x: 2715, z: 3470 }, /climb-down/i, () => lv() === 0, 10);
         await q.openDoor('wheel house door', 2716, 3472);
+        await q.s.direct({ type: 'walkTo', x: NPC.workman.at.x, z: NPC.workman.at.z + 1, running: true, reason: 'SDK' });
+        await q.useOnItem(ITEM.wool, ITEM.lyreUnstrung);
+        await q.walk('to workman', [{ x: NPC.workman.at.x, z: NPC.workman.at.z + 1, tol: 3 }]);
+        if (!q.has(ITEM.lyreStrung)) await useItem('string lyre', ITEM.wool, ITEM.lyreUnstrung, got(ITEM.lyreStrung));
         await q.step('workman', async () => {
             const n = q.npc(NPC.workman.re);
             if (!n) return q.walk('to workman', [{ x: NPC.workman.at.x, z: NPC.workman.at.z + 1, tol: 3 }]);
@@ -313,7 +318,8 @@ try {
         await q.strengthStyle('draugen');
         const dr = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.id === DRAUGEN);
         const draugenT0 = q.T();
-        let seen = false, hop = [14, 14], prev: [number, number] | undefined, stuck = 0, locateSteps = 0, spawns = 0;
+        let seen = false, stuck = 0, locateSteps = 0, spawns = 0, minX = 2610, maxX = 2760, minZ = 3530, maxZ = 3730, lastGoal = '', prevAt = '';
+        const resetBounds = () => { minX = 2610; maxX = 2760; minZ = 3530; maxZ = 3730; lastGoal = ''; };
         while (!q.has(ITEM.talisman) && locateSteps < VIKING_LOCATE_STEPS && spawns < VIKING_DRAUGEN_SPAWNS && q.T() - draugenT0 < VIKING_DRAUGEN_PHASE_TICKS) {
             await q.guard('draugen');
             const d = dr();
@@ -336,8 +342,8 @@ try {
                 }
                 if (!q.has(ITEM.talisman)) await q.waitUntil(() => q.has(ITEM.talisman) || !!dr(), 4);
                 if (!q.has(ITEM.talisman) && !dr()) {
-                    // The 1,000-tick Draugen timer expired: reset binary search state for the next butterfly.
-                    hop = [14, 14]; prev = undefined; stuck = 0;
+                    // The 1,000-tick Draugen timer expired: reset bounding box for the next butterfly.
+                    resetBounds(); stuck = 0;
                 }
                 continue;
             }
@@ -345,26 +351,51 @@ try {
             const moved0 = msgs(/moved elsewhere/i);
             const m0 = msgs(/talisman guides you|draugen is here|moved elsewhere/i);
             await invOp(ITEM.talismanUn, /locate/i);
-            await q.waitUntil(() => msgs(/talisman guides you|draugen is here|moved elsewhere/i) > m0 || !!dr(), 4);
-            await q.waitTicks(1);
+            await q.waitUntil(() => msgs(/talisman guides you|draugen is here|moved elsewhere/i) > m0 || !!dr(), 2);
             const m = (q.st()?.gameMessages ?? []).filter((g: any) => g.type === 0).map((g: any) => g.text).reverse().find((t: string) => /talisman guides you|draugen is here/i.test(t)) ?? '';
-            console.log(`DRAUGEN ${q.T()} ${x()},${z()} hop=${hop.join('/')} ${m}`);
             if (/draugen is here/i.test(m) || dr()) { await q.waitUntil(() => !!dr(), 5); continue; }
-            if (msgs(/moved elsewhere/i) > moved0) { hop = [14, 14]; prev = undefined; }
+            if (msgs(/moved elsewhere/i) > moved0) resetBounds();
             const g = m.match(/guides you ([a-z-]+)/i)?.[1]?.toLowerCase();
             const v = g ? DIRS[g] : undefined;
-            if (!v) { await q.waitTicks(2); continue; }
-            hop = hop.map((h, a) => { const s = (prev?.[a] ?? 0) * v[a]!; return v[a] === 0 ? 2 : s < 0 ? Math.max(2, h >> 1) : s > 0 ? Math.min(14, h * 2) : h; });
-            prev = v;
-            // The client routes round water and trees (no fail on a blocked goal).
-            const hx = x() + v[0] * hop[0]!, hz = z() + v[1] * hop[1]!, from0 = `${x()},${z()}`;
-            await q.s.direct({ type: 'walkTo', x: hx, z: hz, running: true, reason: 'SDK' });
-            let still = 0, at0 = '';
-            await q.waitUntil(() => { const at = `${x()},${z()}`; still = at === at0 ? still + 1 : 0; at0 = at; return q.near(hx, hz, 1) || still >= 3 || !!dr(); }, 30);
-            // A click into the cliffs ends where it began (proof run: 100 hunts in the pocket at 2642,3586), so the bot
-            // walks a planned route to open ground.
-            stuck = `${x()},${z()}` === from0 ? stuck + 1 : 0;
-            if (stuck >= 2 && !dr()) { await q.walk('draugen open ground', [{ x: 2660, z: 3620, tol: 4 }]); stuck = 0; hop = [14, 14]; prev = undefined; }
+            if (!v) { await q.waitTicks(1); continue; }
+            const cx = x(), cz = z();
+            if (v[0] > 0) { minX = Math.max(minX, cx + 1); if (minX > maxX) maxX = cx + 12; }
+            else if (v[0] < 0) { maxX = Math.min(maxX, cx - 1); if (maxX < minX) minX = cx - 12; }
+            else { minX = Math.max(minX, cx - 2); maxX = Math.min(maxX, cx + 2); if (minX > maxX) { minX = cx - 2; maxX = cx + 2; } }
+            if (v[1] > 0) { minZ = Math.max(minZ, cz + 1); if (minZ > maxZ) maxZ = cz + 12; }
+            else if (v[1] < 0) { maxZ = Math.min(maxZ, cz - 1); if (maxZ < minZ) minZ = cz - 12; }
+            else { minZ = Math.max(minZ, cz - 2); maxZ = Math.min(maxZ, cz + 2); if (minZ > maxZ) { minZ = cz - 2; maxZ = cz + 2; } }
+            const bx = Math.round((minX + maxX) / 2), bz = Math.round((minZ + maxZ) / 2);
+            const dx = bx - cx, dz = bz - cz, span = Math.max(Math.abs(dx), Math.abs(dz));
+            const scale = span > 18 ? 18 / span : 1;
+            let tx = Math.round(cx + dx * scale), tz = Math.round(cz + dz * scale);
+            if (tx === cx && tz === cz) { tx = cx + v[0] * 3; tz = cz + v[1] * 3; }
+            const atNow = `${cx},${cz}`;
+            stuck = atNow === prevAt ? stuck + 1 : 0;
+            prevAt = atNow;
+            if (stuck >= 4 && !dr()) {
+                await q.walk('draugen open ground', [{ x: 2688, z: 3630, tol: 4 }]);
+                stuck = 0; prevAt = ''; resetBounds(); continue;
+            }
+            if (stuck === 1) {
+                tx = cx + (v[0] !== 0 ? v[0] * 12 : 8);
+                tz = cz;
+            } else if (stuck === 2) {
+                tx = cx;
+                tz = cz + (v[1] !== 0 ? v[1] * 12 : 8);
+            } else if (stuck >= 3) {
+                tx = cx + (v[0] !== 0 ? v[0] * 10 : 8);
+                tz = cz + (v[1] !== 0 ? v[1] * 10 : -8);
+            }
+            console.log(`DRAUGEN ${q.T()} ${atNow} box=[${minX}..${maxX},${minZ}..${maxZ}]->${tx},${tz} ${m}`);
+            const goal = `${tx},${tz}`;
+            if (goal !== lastGoal || stuck > 0 || locateSteps % 2 === 0) {
+                lastGoal = goal;
+                await q.s.direct({ type: 'walkTo', x: tx, z: tz, running: true, reason: 'SDK' });
+            }
+            const dist = Math.max(Math.abs(tx - cx), Math.abs(tz - cz));
+            const waitRun = Math.min(4, Math.max(2, Math.ceil(dist / 4)));
+            await q.waitUntil(() => q.near(tx, tz, 1) || !!dr(), waitRun);
         }
         if (!q.has(ITEM.talisman)) await q.fail(`draugen seen=${seen} spawns=${spawns} locateSteps=${locateSteps}`);
         q.milestone('draugen');
@@ -372,10 +403,11 @@ try {
         q.milestone('sigli');
     }
     if (from('manni')) {
-        // 17. The firecracker lit (tinderbox) and put in the longhall pipe (viking_reveller.rs2:240-290); the table's
-        // keg (2660,3676) emptied for the low-alcohol keg (:205-238); Manni's contest: "Yes" (:52-64,163-185).
+        // 17. Light firecracker while walking to the longhall pipe (viking_reveller.rs2:240-290).
+        await q.s.direct({ type: 'walkTo', x: LOC.pipe.x + 1, z: LOC.pipe.z, running: true, reason: 'SDK' });
+        await q.useOnItem(ITEM.tinderbox, ITEM.cracker);
         await q.walk('to pipe', [{ x: LOC.pipe.x + 1, z: LOC.pipe.z, tol: 1 }]);
-        await useItem('light cracker', ITEM.tinderbox, ITEM.cracker, got(ITEM.crackerLit));
+        if (!q.has(ITEM.crackerLit)) await useItem('light cracker', ITEM.tinderbox, ITEM.cracker, got(ITEM.crackerLit));
         await op('pipe', LOC.pipe, /put/i, () => !q.has(ITEM.crackerLit), 12);
         await closeDlg();
         await q.walk('to keg', [{ x: 2660, z: 3675, tol: 1 }]);
@@ -426,11 +458,16 @@ try {
             await q.waitTicks(2);
             const r = RIDDLES.find(([re]) => q.sawText(re));
             if (!r) { console.log('WARN riddle text not seen'); continue; }
+            let clicks = 0;
             for (let lock = 0; lock < 4; lock++) {
                 const t = r[1][lock]!;
                 const up = t <= 13;
-                for (let i = 0; i < (up ? t : 26 - t); i++) { await btn(47 + lock * 2 + (up ? 1 : 0)); await q.waitTicks(1); }
+                for (let i = 0; i < (up ? t : 26 - t); i++) {
+                    await btn(47 + lock * 2 + (up ? 1 : 0));
+                    if (++clicks % 4 === 0) await q.waitTicks(1);
+                }
             }
+            if (clicks % 4 !== 0) await q.waitTicks(1);
             await btn(57);
             await q.waitUntil(() => msgs(/solved the riddle|failed to solve/i) > 0, 4);
         }

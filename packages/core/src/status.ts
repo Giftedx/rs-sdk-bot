@@ -369,18 +369,18 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         trackInGameEquipment(s.sdk.getState()?.equipment);
         if (++n % questEvery === 0 || !quests) observeQuests();
         const hpNow = (s.sdk.getState()?.skills ?? []).find((k: any) => k.name === 'Hitpoints')?.level as number | undefined;
-        const delta = !localServer && (
+        const bankChanged = bankAt !== lastWrittenBankAt;
+        const delta = bankChanged || (!localServer && (
             lines.line !== lastWrittenPhase
             || lines.result !== lastWrittenResult
-            || bankAt !== lastWrittenBankAt
             || (hpNow !== undefined && lastWrittenHp !== undefined && hpNow < lastWrittenHp)
-        );
+        ));
         if (n % every === 0 || delta) {
             lastWrittenPhase = lines.line;
             lastWrittenResult = lines.result;
             lastWrittenBankAt = bankAt;
             lastWrittenHp = hpNow;
-            write(false);
+            write(bankChanged);
         }
     });
     // The row is also written on the clock, for the session's whole life: a session whose tick stream has frozen (a

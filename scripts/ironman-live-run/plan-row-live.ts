@@ -28,6 +28,9 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { componentId } from '../../packages/core/src/logout';
 import { liveStopFile, resolveBotEnvPath, simStopFile, statusDirForServer } from '../../packages/core/src/practice-paths';
+import { unwrapGuarded } from '../../packages/core/src/worker-execution';
+
+const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
 import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
 import { WORLD_TICK_MS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
@@ -347,6 +350,7 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
 
     const proxy = new Proxy(real as unknown as Record<PropertyKey, unknown>, {
         get(target, prop, receiver) {
+            if (prop === RAW_TARGET) return target;
             if (localOverrides.has(prop)) return localOverrides.get(prop);
             const v = Reflect.get(target, prop, target);
             return typeof v === 'function' ? v.bind(target) : v;
@@ -670,6 +674,7 @@ export async function runStepInProcess(opts: {
                 ) as unknown as F;
                 const wrapAsyncObj = <T extends object>(obj: T): T => new Proxy(obj, {
                     get(target, prop) {
+                        if (prop === RAW_TARGET) return unwrapGuarded(target);
                         const v = Reflect.get(target, prop, target);
                         if (typeof v !== 'function') return v;
                         return (...args: unknown[]) =>

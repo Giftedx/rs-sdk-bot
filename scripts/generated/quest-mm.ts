@@ -753,13 +753,22 @@ try {
         praying = true;
         try {
             const p0 = pts(), until = q.T() + 60;
-            await walkStop('to the gorilla statue', [{ x: STATUE.x, z: STATUE.z - 1, tol: 1 }], () => inCell() || q.T() > until);
-            for (let i = 0; i < 3 && pts() < base && !inCell() && q.near(STATUE.x, STATUE.z, 3); i++) {
-                await q.guard('gorilla statue');
-                const l = q.findLoc(k => k.x === STATUE.x && k.z === STATUE.z && /gorilla statue/i.test(k.name));
-                if (!l) break;
-                await q.opLoc(l, q.opIndex(l, /pray/i));
-                await q.waitUntil(() => pts() >= base || inCell(), 10);
+            if ((q.pos()?.worldX ?? 9999) < 2785) {
+                await walkStop('to gorilla statue approach', [{ x: 2785, z: 2792, tol: 1 }], () => inCell() || q.T() > until);
+            }
+            const statuePfm = q.prayerGuardOn() && !inCell() ? q.protectPrayer(PFM) : null;
+            try {
+                if (statuePfm) await q.waitUntil(() => prayOn(PFM) || inCell(), 4);
+                await walkStop('to the gorilla statue', [{ x: STATUE.x, z: STATUE.z - 1, tol: 1 }], () => inCell() || q.T() > until);
+                for (let i = 0; i < 3 && pts() < base && !inCell() && q.near(STATUE.x, STATUE.z, 3); i++) {
+                    await q.guard('gorilla statue');
+                    const l = q.findLoc(k => k.x === STATUE.x && k.z === STATUE.z && /gorilla statue/i.test(k.name));
+                    if (!l) break;
+                    await q.opLoc(l, q.opIndex(l, /pray/i));
+                    await q.waitUntil(() => pts() >= base || inCell(), 10);
+                }
+            } finally {
+                statuePfm?.release();
             }
             console.log(`NOTE gorilla statue prayer ${p0} -> ${pts()}`);
         } finally { praying = false; }
@@ -1186,7 +1195,7 @@ try {
             }
             if (inCell()) throw new Jailed(subLabel);
         };
-        for (let k = 0; k < 4 && z() < 6400 && z() > 2727; k++) {
+        for (let k = 0; k < 8 && z() < 6400 && z() > 2727; k++) {
           try {
             if (inCell()) { rejails++; await knockout(`${label} jail`); }
             if (level() !== 2) {
@@ -1216,7 +1225,7 @@ try {
             // A human here takes the ravine archers' arrows (knockout 1 in 20, mm_archer.rs2:51-53): a knockout puts the
             // bot back in the cell (practice seed 8 at t=1770 from 2799,2721), so the crossing starts again from it.
             await walkStop(`${label} to dungeon ladder`, [{ x: 2763, z: 2704, tol: 1 }], inCell);
-            if (inCell() && tries < 2) {
+            if (inCell() && tries < 4) {
                 rejails++;
                 console.log(`NOTE ${label} ladder walk jailed at ${q.T()} try ${tries + 1}`);
                 return toDungeon(label, tries + 1);
@@ -1399,6 +1408,19 @@ try {
     const hangarToAtoll = async (): Promise<void> => {
         await enterTree();
         await treeTo(1);
+        if (meals() < 8) {
+            if (q.cnt(995) < MEAL_COINS) {
+                await walk('to grand tree bank', [{ x: KIT_BANK.x, z: KIT_BANK.z, tol: 3 }]);
+                const o = await q.s.bot.openBank();
+                if (o.success) {
+                    await q.waitTicks(1);
+                    await q.s.bot.withdrawItem(/^coins$/i, MEAL_COINS - q.cnt(995));
+                    await q.waitTicks(1);
+                    await q.s.bot.closeBank();
+                }
+            }
+            if (q.cnt(995) >= 212) await buyMeals();
+        }
         await talk1('daero return', /^daero$/i, [/^yes/i], () => z() > 4400 && level() === 0, 40, DAERO, 4, true, 6, { postWait: 10 });
         await q.waitTicks(5);   // mm_daero.rs2:237-238: fade_in p_delay(4) before if_openoverlay(null)
         await talk1('waydar back', /^waydar$/i, [/^yes/i], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 40, undefined, 4, true, 6, { postWait: 8 });
@@ -1432,7 +1454,13 @@ try {
         await knockout('jail2');
         want = 'auto';
         await prayAtStatue();
-        await walkAtoll('to temple ladder', [{ x: 2794, z: 2772, tol: 0 }]);
+        const templeInPfm = q.prayerGuardOn() && (q.pos()?.worldX ?? 0) >= 2785 ? q.protectPrayer(PFM) : null;
+        try {
+            if (templeInPfm) await q.waitUntil(() => prayOn(PFM) || inCell(), 4);
+            await walkAtoll('to temple ladder', [{ x: 2794, z: 2772, tol: 0 }]);
+        } finally {
+            templeInPfm?.release();
+        }
         // The temple and the fire room: the religious guards (level 167) and the zombie guards hit 10-12 through a late
         // toggle, so Protect from Melee stays on and the bot eats up to 30 first.
         await topUp(30);
@@ -1646,6 +1674,26 @@ try {
         want = 'auto';
         const toOutside = async (): Promise<void> => {
             if (inCell()) await knockout('jail child');
+            const p = q.pos();
+            if (p && level() === 0 && p.worldX >= 2788 && p.worldZ >= 2772) {
+                if (p.worldX >= 2800 && p.worldX <= 2802 && p.worldZ >= 2784 && p.worldZ <= 2788) {
+                    const templeOutPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
+                    try {
+                        if (q.prayerGuardOn()) await q.waitUntil(() => prayOn(PFM), 4);
+                        const gs = templeBlockingGuards<any>(q.st()?.nearbyNpcs ?? []);
+                        const hit = (x: number, zz: number) => gs.some(g => x >= g.x && x < g.x + g.size && zz >= g.z && zz < g.z + g.size);
+                        const northClear = (p.worldZ >= 2788 || !hit(2801, 2787)) && !hit(2801, 2788);
+                        const way = northClear
+                            ? [{ x: 2801, z: 2788, tol: 0 }, { x: 2797, z: 2789, tol: 1 }]
+                            : [{ x: 2801, z: 2783, tol: 0 }, { x: 2797, z: 2783, tol: 1 }];
+                        await walkStop('temple edge out', way, () => inCell() || (q.pos()?.worldX ?? 9999) <= 2798);
+                    } finally {
+                        templeOutPfm?.release();
+                    }
+                }
+                await walkStop('temple yard out', [{ x: 2786, z: 2788, tol: 1 }], () => inCell() || (q.pos()?.worldX ?? 9999) <= 2787);
+                await walkStop('temple archers out', [{ x: 2760, z: 2793, tol: 2 }], () => inCell() || (q.pos()?.worldX ?? 9999) <= 2762);
+            }
             if (!q.near(OUTSIDE.x, OUTSIDE.z, 1) && !meInA()) await walkAtoll('to garden', [{ x: 2749, z: 2800, tol: 1 }, { x: OUTSIDE.x, z: OUTSIDE.z, tol: 0 }]);
         };
         // mm_monkey_child.rs2:12-58,111-180: burst each sub-stage on its first attempt, falling back to converse1 if the aunt interrupts.
@@ -1763,6 +1811,9 @@ try {
         console.log(`NOTE child done auntExits=${auntExits}`);
         q.milestone('talisman');
         if (STOP <= 108) await q.end(true, 'stopped at talisman');
+        if (meals() < 8 && q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport')) {
+            await returnToAtollViaVarrock('zooknock2 restock');
+        }
         await toDungeon('zooknock2');
         await topUp(26);   // an eat inside the cutscene closes its page
         want = PFM;
@@ -2082,26 +2133,34 @@ try {
         // teleport_mm_sigil if unequipped before mm_demon.rs2:17 fires.
         // An open page (Garkor's objbox) stops the sigil's normal timer (Player.ts processTimers, canAccess).
         if (q.dialogOpen()) await shutDialog();
-        await q.step('wear sigil', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.sigil)!, optionIndex: 2, reason: 'SDK' }), () => inBattle(), 40, 2);
-        q.milestone('battle');
-        const demon = () => q.npc(/^jungle demon$/i);
-        // The staff, then the start weapon, go into the weapon slot here and not at Garkor (the greegree kept the bot
-        // a monkey beside the elder guards). OpHeld is refused while delayed (OpHeldHandler.ts), so each op repeats,
-        // one every 2 ticks, until the item leaves the pack; the amulet goes on after them.
-        const wield = [1387, weapon0].filter((id): id is number => id !== undefined && q.has(id));
-        console.log(`NOTE battle wield ${wield.join(',') || 'none'} at ${q.T()}`);
-        let lastWield = -9;
-        const wieldNext = (): boolean => {
-            while (wield.length && !q.has(wield[0]!)) wield.shift();
-            const id = wield.length ? wield[0]! : (q.has(1727) ? 1727 : undefined);
-            if (id === undefined) return true;
-            if (q.T() - lastWield >= 2) { lastWield = q.T(); void q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 2, reason: 'SDK' }); }
-            return false;
-        };
-        // Garkor's "Ready yourself" page comes first (garkor_final_battle, :146-152); the demon queue runs after it.
-        // Toggle Protect from Magic and swap amulet of magic (1727, +10 magic attack) in parallel once p_delay(15) clears.
+        const maxHp = q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99;
+        for (let e = 0; e < 8 && q.hp() < maxHp - 8; e++) {
+            const c = selectQuestFood(q.st(), { food: MEALS, eatAt: maxHp - 1 });
+            if (!c) break;
+            await q.s.direct({ type: 'useInventoryItem', slot: c.item.slot, optionIndex: c.opIndex, reason: 'SDK' });
+            await q.waitTicks(3);
+        }
         const junglePfm = q.prayerGuardOn() ? q.protectPrayer(PFMAGIC) : null;
         try {
+            if (q.prayerGuardOn()) await q.waitUntil(() => pmOn(), 5);
+            await q.step('wear sigil', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.sigil)!, optionIndex: 2, reason: 'SDK' }), () => inBattle(), 40, 2);
+            q.milestone('battle');
+            const demon = () => q.npc(/^jungle demon$/i);
+            // The staff, then the start weapon, go into the weapon slot here and not at Garkor (the greegree kept the bot
+            // a monkey beside the elder guards). OpHeld is refused while delayed (OpHeldHandler.ts), so each op repeats,
+            // one every 2 ticks, until the item leaves the pack; the amulet goes on after them.
+            const wield = [1387, weapon0].filter((id): id is number => id !== undefined && q.has(id));
+            console.log(`NOTE battle wield ${wield.join(',') || 'none'} at ${q.T()}`);
+            let lastWield = -9;
+            const wieldNext = (): boolean => {
+                while (wield.length && !q.has(wield[0]!)) wield.shift();
+                const id = wield.length ? wield[0]! : (q.has(1727) ? 1727 : undefined);
+                if (id === undefined) return true;
+                if (q.T() - lastWield >= 2) { lastWield = q.T(); void q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 2, reason: 'SDK' }); }
+                return false;
+            };
+            // Garkor's "Ready yourself" page comes first (garkor_final_battle, :146-152); the demon queue runs after it.
+            // Toggle Protect from Magic and swap amulet of magic (1727, +10 magic attack) in parallel once p_delay(15) clears.
             await q.converse([], () => {
                 if (!q.prayerGuardOn() && !pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
                 const worn = wieldNext();
@@ -2174,17 +2233,17 @@ try {
     // (mm_waydar.rs2:43-60, 120-127).
     const battleOnFoot = async (): Promise<void> => {
         await talk1('garkor leave', /^garkor$/i, [], () => q.sawText(/speak to zooknock/i) && !q.dialogOpen(), 40, undefined, 4, true, 4);
-        await talk1('zooknock leave', /^zooknock$/i, [], () => z() < 6400 && level() === 0, 30, undefined, 4, true, 6, { postWait: 8 });
-        // Back on the atoll the session HP floor stays out, as on the way in (the atoll section above): it walked a run
-        // off the route at Zooknock's drop with the meals gone (hosted run 47460704619 seed 11).
+        const dropPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
+        try {
+            if (q.prayerGuardOn()) await q.waitUntil(() => prayOn(PFM), 4);
+            await talk1('zooknock leave', /^zooknock$/i, [], () => z() < 6400 && level() === 0, 30, undefined, 4, true, 6, { postWait: 8 });
+        } finally {
+            dropPfm?.release();
+        }
         q.planLowHp(true);
-        // The atoll prayer and its flick come back from the drop to the landing: with them off, the jungle spiders and
-        // a snake at the drop took 46 HP to 18 and the bot woke in the cell (board-order run 47611007732 seed 7).
         const offExitWant = q.prayerGuardOn() ? () => {} : addTick(wantTick), offExitFlick = q.prayerGuardOn() ? () => {} : addTick(flickTick);
         want = 'auto';
         try {
-            // A hit blocks the greegree for 10 ticks (mm_greegree.rs2:6-9), and the wildlife at Zooknock's drop kept a
-            // run in combat past wearGreegree's 12 tries (hosted run 47460062804 seed 11): up to 80 ticks here.
             const exitGreegree = async (ticks: number): Promise<void> => {
                 for (let i = 0; i < ticks && q.has(ITEM.greegree) && !greegree(); i++) {
                     await q.guard('exit greegree');
@@ -2192,9 +2251,7 @@ try {
                     await q.waitTicks(1);
                 }
             };
-            await exitGreegree(80);
-            // A knockout on the way is the cell: walkAtoll picks the lock, and the greegree goes on there, where no
-            // wildlife keeps the player in combat, so the archers and the guards skip the rest of the walk.
+            await exitGreegree(12);
             await walkAtoll('exit to bridge ladder', [{ x: 2803, z: 2735, tol: 1 }], undefined, () => exitGreegree(20));
             await toLanding('exit');
         } finally {

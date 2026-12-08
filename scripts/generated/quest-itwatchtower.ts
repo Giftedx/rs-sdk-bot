@@ -217,7 +217,7 @@ try {
         if (q.lvl() === 1) await q.climb('ladder up', () => locOf(L.ladderUp1), /climb-up/i, () => q.lvl() === 2);
     };
     const toGround = async () => {
-        if (q.lvl() === 2) await q.climb('ladder down', () => locOf(L.ladderDown2), /climb-down/i, () => q.lvl() === 1);
+        if (q.lvl() === 2) await q.climb('ladder down', () => q.findLoc((k: any) => (k.distance ?? 0) <= 20 && (k.optionsWithIndex ?? []).some((o: any) => /^climb-?down$/i.test(o.text))) ?? locOf(L.ladderDown2), /climb-down/i, () => q.lvl() === 1);
         if (q.lvl() === 1) await q.climb('ladder top', () => locOf(L.ladderTop1), /climb-down/i, () => q.lvl() === 0);
         if (inBox(2538, 3105, 2556, 3118)) await q.walk('tower door', [{ x: 2549, z: 3121, tol: 1 }]);
     };
@@ -256,6 +256,10 @@ try {
     m = mark();
     await go('grew', 2513, 3085, 3);
     await talk('grew 1', N.grew, [/don't eat me/i], () => seen(/knock one of his teeth out/i, m));
+    if (!q.has(O.berries)) {
+        await q.waitUntil(() => (q.st()?.groundItems ?? []).some((i: any) => i.id === O.berries), 20);
+        if ((q.st()?.groundItems ?? []).some((i: any) => i.id === O.berries)) await pickup('island berries', O.berries);
+    }
     await islandOut();
     q.milestone('grew asks');
 
@@ -299,6 +303,10 @@ try {
     await islandIn();
     await go('grew 2', 2513, 3085, 3);
     await talk('grew tooth', N.grew, [], () => q.has(O.part2) && q.has(O.c1));
+    if (!q.has(O.berries)) {
+        await q.waitUntil(() => (q.st()?.groundItems ?? []).some((i: any) => i.id === O.berries), 30);
+        await pickup('island berries', O.berries);
+    }
     await islandOut();
     // 9. The three parts on the wizard -> the ogre relic (=3).
     await toTop();
@@ -491,6 +499,7 @@ try {
         await clearUi();
     }
     q.milestone(14);
+    await toGround();
     await q.end(questDone, 'qp=4');
 } catch (e) {
     await q.fail(`error ${(e as Error).message}`);

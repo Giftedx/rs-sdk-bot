@@ -121,13 +121,15 @@ export function hettyTravelChecks(debits: readonly HettyTravelDebit[]) {
 }
 
 function hettyRouteAllowed(legs: readonly Leg[]) {
-    const boats = legs.filter((l) => l.kind === 'travel');
+    const boats = legs.filter((l): l is Extract<Leg, { kind: 'travel' }> => l.kind === 'travel' && l.travel.kind === 'boat');
+    const isAllowedBoat = (l: Leg) =>
+        l.kind === 'travel' && l.travel.coins === 30 && l.travel.kind === 'boat' && l.travel.run.how === 'npc' && l.travel.run.deck === true;
+    const isFreeGroundShortcut = (l: Leg) =>
+        l.kind === 'travel' && l.travel.coins === 0 && l.travel.kind === 'shortcut' && l.travel.needs.length === 0 && l.travel.run.how === 'loc';
+    const hasUnexpectedTravel = legs.some((l) => l.kind === 'travel' && !isAllowedBoat(l) && !isFreeGroundShortcut(l));
     return (
-        legs.every(
-            (l) =>
-                l.to.level === 0 &&
-                (l.kind === 'walk' || (l.kind === 'travel' && l.travel.coins === 30 && l.travel.kind === 'boat' && l.travel.run.how === 'npc' && l.travel.run.deck === true)),
-        ) &&
+        !hasUnexpectedTravel &&
+        legs.every((l) => l.to.level === 0) &&
         (boats.length === 0 || (boats.length === 2 && boats[0]!.travel.id === barnaby && customs.includes(boats[1]!.travel.id)))
     );
 }

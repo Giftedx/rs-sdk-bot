@@ -18,6 +18,7 @@
 // the maze and the Duke when the pack holds their piece or the shield: the journal reads a banked piece as not found
 // (dragon_journal.rs2:103-125 count inv only). At FROM 15 off Crandor it sails again first.
 import { openQuest } from './quest-lib';
+import { castable } from '../teleport-runes';
 
 const GUILDMASTER = { x: 3191, z: 3362 };                 // guildmaster 198 (maps/m49_52.jm2 0 55 34)
 const OZIACH = { x: 3068, z: 3517 };
@@ -35,14 +36,14 @@ const ELVARG_GATE = { x: 2847, z: 9636 };                 // elvarg_gate_right 2
 const ITEM = {
     melzarKey: 1542, red: 1543, orange: 1544, yellow: 1545, blue: 1546, magenta: 1547, green: 1548,
     part1: 1535, part2: 1536, part3: 1537, map: 1538, shield: 1540, plank: 960, nails: 1539, hammer: 2347,
-    bomb: 1907, bowl: 1791, pot: 301, silk: 950, coins: 995, food: 379, cakes: [1891, 1893, 1895], bread: 2309, law: 563,
+    bomb: 1907, bowl: 1791, pot: 301, silk: 950, coins: 995, food: 379, meals: [385, 373, 379, 365, 361, 329, 333], cakes: [1891, 1893, 1895, 1897, 1899, 1901], bread: 2309, law: 563,
 };
 const NPC = { rat: 748, ghost: 749, skeleton: 750, zombie: 751, demon: 752, melzar: 753, elvarg: 742 };
 const PFM = 14;                                            // protect_from_melee (sdk PRAYER_INDICES)
 
 // Lobsters, or a strict account's stolen cakes and bread (scripts/route/stall-cakes.ts); never the wizard's mind bomb,
 // which the magic door takes.
-const q = await openQuest({ cap: 6000, eatAt: 60, food: [ITEM.food, ...ITEM.cakes, ITEM.bread], lumbridgeOk: true });
+const q = await openQuest({ cap: 6000, eatAt: 60, food: [...ITEM.meals, ...ITEM.cakes, ITEM.bread], lumbridgeOk: true });
 try {
     const FROM = q.stageFrom('DS_FROM');
     console.log(`DS_FROM ${FROM}`);
@@ -191,14 +192,16 @@ try {
         for (let i = 0; i < 6 && !done2(); i++) {
             await q.guard('oziach');
             const n = oz();
-            const inside = ((n?.tileZ ?? n?.z) ?? 3517) >= 3515;
-            if (inside) await q.openDoor('oziach door', 3070, 3515);
+            const ozZ = (n?.tileZ ?? n?.z) ?? 3517;
+            const pZ = q.pos()?.worldZ ?? 3514;
+            const sameSide = (pZ >= 3515) === (ozZ >= 3515);
+            if (!sameSide) await q.openDoor('oziach door', 3070, 3515);
             else if (openLeaf()) await q.step('close oziach door', () => { const d = openLeaf(); return d ? q.opLoc(d, q.opIndex(d, /^close$/i)) : undefined; }, () => !openLeaf(), 6, 2);
             const m = oz();
             if (m) await q.talkTo(m);
             await q.waitUntil(() => q.dialogOpen(), 8);
             if (q.dialogOpen()) { let shut = 0; await q.converse([pick], () => { shut = q.dialogOpen() ? 0 : shut + 1; return (done2() && !q.dialogOpen()) || shut >= 3; }, 120); }
-            else console.log(`WARN oziach no dialog: npc ${m?.tileX ?? m?.x},${m?.tileZ ?? m?.z} inside=${inside} leaf=${!!openLeaf()}`);
+            else console.log(`WARN oziach no dialog: npc ${m?.tileX ?? m?.x},${m?.tileZ ?? m?.z} sameSide=${sameSide} leaf=${!!openLeaf()}`);
         }
         if (!done2()) await q.fail('oziach');
         await ms(2);
@@ -231,7 +234,8 @@ try {
         // The walker counts the magic door shut, so it finds no route out of the chest room (hosted run 47515269055:
         // "no route to 2965,3378,0" from 3056,9841 for the walk a strict account takes with no law rune). Once through,
         // the door opens from either side (magic_door.rs2 else branch), so the step goes back out west.
-        if (!q.has(ITEM.law) && (q.pos()?.worldX ?? 0) >= MAGIC_DOOR.x && (q.pos()?.worldZ ?? 0) > 9000) {
+        const canCastFalador = castable('magic:falador_teleport', q.cnt, q.s.sdk.getEquipment().map((i: any) => i.id), q.s.sdk.getSkill('Magic')?.level ?? 1);
+        if (!canCastFalador && (q.pos()?.worldX ?? 0) >= MAGIC_DOOR.x && (q.pos()?.worldZ ?? 0) > 9000) {
             const door = () => q.findLoc(l => l.id === 2586 || (/door/i.test(l.name) && l.x === MAGIC_DOOR.x && l.z === MAGIC_DOOR.z));
             await q.step('magic door out', () => { const d = door(); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 0) < MAGIC_DOOR.x, 10, 4);
         }
@@ -295,7 +299,8 @@ try {
         // key. The way out: the cellar ladder (loc 1755 at 2939,9657) up to a closed room, its exit door (funexit 2602 at
         // 2938,3252, a west wall; melzars_maze.rs2 [oploc1,funexit]) into the ground floor, and Melzar's key, which the
         // maze door keeps (melzars_maze.rs2:13-17), on the maze door from inside.
-        if (!q.has(ITEM.law) && (q.pos()?.worldZ ?? 0) > 9000) {
+        const canCastLumbridge = castable('magic:lumbridge_teleport', q.cnt, q.s.sdk.getEquipment().map((i: any) => i.id), q.s.sdk.getSkill('Magic')?.level ?? 1);
+        if (!canCastLumbridge && (q.pos()?.worldZ ?? 0) > 9000) {
             await q.dash('to cellar ladder', 2939, 9656, 0, 15);
             await q.climb('cellar ladder up', ladder(/climb-up/i, { x: 2939, z: 9657 }), /climb-up/i, () => (q.pos()?.worldZ ?? 99999) < 9000);
             await q.dash('to maze exit', 2938, 3252, 0, 15);

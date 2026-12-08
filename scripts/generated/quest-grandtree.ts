@@ -371,27 +371,33 @@ try {
         await treeTo(3);
         await walk('to pilot', [{ x: PILOT.x + 1, z: PILOT.z - 1, tol: 1 }]);
         // A jogre hit the bot for 6 (10 -> 4 HP) on the landing tile in a test run: the prayer goes on before the flight.
-        await setPfm(true);
-        // Burst pre-takeoff (8 tokens -> p_teleport(CRASH) + p_delay(4)), wait for post-crash page L101 so p_delay(4)
-        // finishes cleanly, then walk immediately to skip all 9 post-crash chatter pages (gnome_glider.rs2:87-110).
-        await talkOnce('pilot', /^gnome pilot/i, [/take me to karamja/i], () => q.near(CRASH.x, CRASH.z, 10), 80, [['R', 'R', 'R', 'R', 'R', 2461, 'R', 'R']]);
-        await q.waitUntil(() => q.dialogOpen(), 8);
-        if (!pfmOn() && q.dialogOpen()) await (q.s.sdk as any).sendCloseModal?.();
-        q.milestone('karamja');
-        // Jogres and jungle spiders stand by the way to the gate (research/route-danger.ts): melee, so the prayer is on.
-        await keepPrayer();
-        await usePrayerWalk('to shipyard gate', [{ x: SHIP_GATE.x - 2, z: SHIP_GATE.z, tol: 1 }]);
-        for (let i = 0; i < 3 && (q.pos()?.worldX ?? 0) < SHIP_GATE.x; i++) {
-            await q.guard('shipyard gate');
-            const g = q.findLoc(l => /gate/i.test(l.name) && near3(l, SHIP_GATE, 1));
-            if (!g) { await q.waitTicks(1); continue; }
-            await q.opLoc(g, q.opIndex(g, /open/i));
-            await q.waitUntil(() => q.dialogOpen(), 10);
-            const planned = i === 0 ? q.planFor('shipyard gate') : undefined;
-            await q.converse([/glough sent me/i, /^ka\.$/i, /^lu\.$/i, /^min\.$/i], () => (q.pos()?.worldX ?? 0) >= SHIP_GATE.x, 60, true, planned);
+        const karamjaPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
+        try {
+            if (q.prayerGuardOn()) await q.waitUntil(() => pfmOn(), 5);
+            await setPfm(true);
+            // Burst pre-takeoff (8 tokens -> p_teleport(CRASH) + p_delay(4)), wait for post-crash page L101 so p_delay(4)
+            // finishes cleanly, then walk immediately to skip all 9 post-crash chatter pages (gnome_glider.rs2:87-110).
+            await talkOnce('pilot', /^gnome pilot/i, [/take me to karamja/i], () => q.near(CRASH.x, CRASH.z, 10), 80, [['R', 'R', 'R', 'R', 'R', 2461, 'R', 'R']]);
+            await q.waitUntil(() => q.dialogOpen(), 8);
+            if (!pfmOn() && q.dialogOpen()) await (q.s.sdk as any).sendCloseModal?.();
+            q.milestone('karamja');
+            // Jogres and jungle spiders stand by the way to the gate (research/route-danger.ts): melee, so the prayer is on.
+            await keepPrayer();
+            await usePrayerWalk('to shipyard gate', [{ x: SHIP_GATE.x - 2, z: SHIP_GATE.z, tol: 1 }]);
+            for (let i = 0; i < 3 && (q.pos()?.worldX ?? 0) < SHIP_GATE.x; i++) {
+                await q.guard('shipyard gate');
+                const g = q.findLoc(l => /gate/i.test(l.name) && near3(l, SHIP_GATE, 1));
+                if (!g) { await q.waitTicks(1); continue; }
+                await q.opLoc(g, q.opIndex(g, /open/i));
+                await q.waitUntil(() => q.dialogOpen(), 10);
+                const planned = i === 0 ? q.planFor('shipyard gate') : undefined;
+                await q.converse([/glough sent me/i, /^ka\.$/i, /^lu\.$/i, /^min\.$/i], () => (q.pos()?.worldX ?? 0) >= SHIP_GATE.x, 60, true, planned);
+            }
+            if ((q.pos()?.worldX ?? 0) < SHIP_GATE.x) await q.fail('shipyard gate');
+            await setPfm(false);
+        } finally {
+            karamjaPfm?.release();
         }
-        if ((q.pos()?.worldX ?? 0) < SHIP_GATE.x) await q.fail('shipyard gate');
-        await setPfm(false);
         await walk('to foreman', [{ x: FOREMAN.x - 2, z: FOREMAN.z, tol: 3 }]);
         const foremanPhases: readonly (readonly PlanToken[])[] = (q.pos()?.worldX ?? 9999) < 2975 ? [FOREMAN_IN] : [R(7), FOREMAN_IN];
         await talkOnce('foreman', /^foreman/i, [/no longer with us/i, /worm holes/i, /^anita\.$/i], () => q.has(ITEM.order) && !q.dialogOpen(), 120, foremanPhases);

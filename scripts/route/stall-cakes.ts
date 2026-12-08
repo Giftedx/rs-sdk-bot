@@ -8,27 +8,41 @@
 // Usage: bun scripts/route/stall-cakes.ts <account> [cakes=6]   Env: CAP (default 1200 ticks).
 import { openBot, settle } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
+import { waitTicks } from '../../packages/core/src/ticks';
 import { TROOPER_FOODS } from '../../packages/workers/src/combat/melee-gather';
 import { STALL_SPOT, stealStallFood } from '../trooper-food';
 import { walk } from './smith-unlock';
 
 export const CAKE = 1891;
 const CAKES = [1891, 1893, 1895];
+const STALL_EXTRAS = new Set([2309, 1901]);
 const cakes = (s: Session) => s.sdk.getInventory().filter(i => CAKES.includes(i.id)).reduce((n, i) => n + i.count, 0);
 const foods = (s: Session, ids: readonly number[]) => s.sdk.getInventory().filter(i => ids.includes(i.id)).reduce((n, i) => n + i.count, 0);
 
+async function dropStallExtras(s: Session, deadline: number): Promise<void> {
+    for (const item of [...s.sdk.getInventory()]) {
+        if (!STALL_EXTRAS.has(item.id) || s.tick() >= deadline) continue;
+        await s.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' });
+        await waitTicks(s, 1);
+    }
+}
+
 export async function stallCakes(s: Session, want = 6, cap = 1200) {
     const start = s.tick();
+    const deadline = start + cap;
     if (cakes(s) >= want) return { cakes: cakes(s), stolen: 0, refused: 0, ticks: 0 };
     const stall = { ...STALL_SPOT, level: 0 };
     const go = async (x: number, z: number) => { await walk(s, { x, z, level: 0 }, "baker's stalls"); return true; };
     await go(stall.x, stall.z);
     let stolen = 0, refused = 0;
     // stealStallFood counts every trooper food; each round asks for the cakes still short on top of what the pack holds.
-    for (let round = 0; round < 6 && cakes(s) < want && s.tick() - start < cap && s.sdk.getInventory().length < 28; round++) {
-        const r = await stealStallFood(s, { walk: go, fill: foods(s, TROOPER_FOODS) + want - cakes(s), cap: cap - (s.tick() - start) });
+    for (let round = 0; round < 8 && cakes(s) < want && s.tick() < deadline; round++) {
+        await dropStallExtras(s, deadline);
+        if (s.sdk.getInventory().length >= 28) break;
+        const r = await stealStallFood(s, { walk: go, fill: foods(s, TROOPER_FOODS) + want - cakes(s), cap: deadline - s.tick() });
         stolen += r.stolen;
         refused += r.refused;
+        await dropStallExtras(s, deadline);
         if (r.stolen === 0) break;
     }
     if (cakes(s) < want) throw Error(`${cakes(s)} cakes of ${want} (stolen ${stolen}, refused ${refused})`);

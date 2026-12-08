@@ -1,4 +1,4 @@
-import { attackTarget } from './threats';
+import { attackTarget, meleeGap } from './threats';
 import type { AttackStyle, Pending, PrayerGuardOptions, PrayerIntent, ThreatAssessment } from './types';
 
 export const PROTECT = { magic: 12, missiles: 13, melee: 14 } as const;
@@ -17,13 +17,8 @@ const CHROMATIC_OR_METAL_DRAGON_IDS = new Set([53, 54, 55, 941, 1590, 1591, 1592
 
 function npcInMeleeRange(npc: any, st?: any): boolean {
     const p = st?.player;
-    const size = npc.size ?? 1;
-    if (p && typeof npc.x === 'number' && typeof npc.z === 'number' && typeof p.worldX === 'number' && typeof p.worldZ === 'number') {
-        const dx = Math.max(0, npc.x - p.worldX, p.worldX - (npc.x + size - 1));
-        const dz = Math.max(0, npc.z - p.worldZ, p.worldZ - (npc.z + size - 1));
-        return Math.max(dx, dz) <= 1;
-    }
-    return npc.distance <= 1 + Math.floor(size / 2);
+    const hasCoords = !!(p && typeof (npc.tileX ?? npc.x) === 'number' && typeof (npc.tileZ ?? npc.z) === 'number' && typeof p.worldX === 'number' && typeof p.worldZ === 'number');
+    return meleeGap(npc, st) <= (hasCoords ? 1 : 1 + Math.floor((npc.size ?? 1) / 2));
 }
 
 // The protection prayer for one NPC, from a table of the styles its attack script can use
@@ -39,7 +34,7 @@ export const protectByStyle = (table: ReadonlyMap<number, readonly AttackStyle[]
     const isDragon = styles.includes('melee')
         && styles.includes('magic')
         && (/\bdragon\b/i.test(String(npc.name ?? '')) || CHROMATIC_OR_METAL_DRAGON_IDS.has(npc.id));
-    if (hasDfs && isDragon && (npc.id !== 50 || inMeleeRange)) return PROTECT.melee;
+    if (isDragon && (npc.id !== 50 ? (hasDfs || meleeGap(npc, st) <= 6) : (hasDfs && inMeleeRange))) return PROTECT.melee;
     if (styles[0] === 'magic') return PROTECT.magic;
     if (styles.includes('melee') && inMeleeRange) return PROTECT.melee;
     return styles.includes('magic') ? PROTECT.magic : styles.includes('ranged') ? PROTECT.missiles : PROTECT.melee;
@@ -81,28 +76,34 @@ export function believedPrayers(st: any, intents: Map<number, PrayerIntent>, now
         for (let i = 0; i < active.length; i++) if (active[i]) out.push(i);
         return out;
     }
-    const out: number[] = [];
+    const raw: number[] = [];
     const len = active.length;
     for (let i = 0; i < len; i++) {
         const intent = intents.get(i);
         if (intent) {
             if (now - intent.at > STATE_LAG) {
                 intents.delete(i);
-                if (active[i]) out.push(i);
+                if (active[i]) raw.push(i);
             } else if (intent.on) {
-                out.push(i);
+                raw.push(i);
             }
         } else if (active[i]) {
-            out.push(i);
+            raw.push(i);
         }
     }
     let appended = false;
     for (const [i, v] of intents) {
         if (now - v.at > STATE_LAG) { intents.delete(i); continue; }
-        if (i >= len && v.on) { out.push(i); appended = true; }
+        if (i >= len && v.on) { raw.push(i); appended = true; }
     }
-    if (appended) out.sort((a, b) => a - b);
-    return out;
+    if (appended) raw.sort((a, b) => a - b);
+    // An active on-intent suppresses any older or state-only prayer in the same exclusive group (prayer_deactivate_conflicting).
+    return raw.filter(i => !raw.some(other => other !== i && areExclusivePrayers(i, other)
+        && (() => {
+            const io = intents.get(other);
+            const ii = intents.get(i);
+            return !!io?.on && (!ii?.on || io.at > ii.at);
+        })()));
 }
 
 export function intendToggle(intents: Map<number, PrayerIntent>, before: readonly number[], prayer: number, now: number): number[] {

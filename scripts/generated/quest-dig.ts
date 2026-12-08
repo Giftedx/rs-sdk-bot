@@ -12,7 +12,7 @@
 import { openQuest, type Loc } from './quest-lib';
 
 const ITEM = {
-    tea: 1978, opal: 1609, rope: 954, vial: 229, charcoal: 973, pestle: 233, tinderbox: 590,
+    tea: 1978, opal: 1609, uncutOpal: 1625, chisel: 1755, rope: 954, vial: 229, charcoal: 973, pestle: 233, tinderbox: 590,
     letter: 682, stamped: 683, jar: 669, brush: 670, s1: 671, s2: 672, s3: 673, trowel: 676, tray: 677, trayMud: 679,
     talisman: 681, cert1: 691, cert2: 692, cert3: 693, invite: 696, tablet: 699, powder: 700, nitrate: 701, liquid: 702,
     nitro: 703, ground: 704, mix1: 705, mix2: 706, compound: 707, root: 708, key: 709,
@@ -46,7 +46,7 @@ const PAN = [{ x: 3376, z: 3372 }, { x: 3378, z: 3374 }, { x: 3378, z: 3375 }, {
 // Level 3 site west: zone 0_52_53_22_12 .. 0_52_53_29_20 (area_digsite.rs2:172).
 const L3 = { x0: 3350, x1: 3357, z0: 3404, z1: 3412 };
 // Items kept; everything else found by panning, pickpocketing or digging is dropped when space runs low.
-const KEEP = new Set<number>([ITEM.tea, ITEM.opal, ITEM.rope, ITEM.vial, ITEM.charcoal, ITEM.pestle, ITEM.tinderbox, ITEM.letter,
+const KEEP = new Set<number>([ITEM.tea, ITEM.opal, ITEM.uncutOpal, ITEM.chisel, ITEM.rope, ITEM.vial, ITEM.charcoal, ITEM.pestle, ITEM.tinderbox, ITEM.letter,
     ITEM.stamped, ITEM.jar, ITEM.brush, ITEM.s1, ITEM.s2, ITEM.s3, ITEM.trowel, ITEM.tray, ITEM.trayMud, ITEM.talisman,
     ITEM.invite, ITEM.tablet, ITEM.powder, ITEM.nitrate, ITEM.liquid, ITEM.nitro, ITEM.ground, ITEM.mix1, ITEM.mix2,
     ITEM.compound, ITEM.root, ITEM.key, ITEM.law, ITEM.air, ITEM.fire, ITEM.lobster, 995]);
@@ -189,7 +189,7 @@ try {
         let pans = 0, dropped = 0;
         // The panning point's only op is op1 "Look" (all.loc), which runs [oploc1,panning_point].
         const pan = () => q.findLoc(l => PAN.some(t => t.x === l.x && t.z === l.z) && /panning point/i.test(l.name)) ?? q.findLoc(l => /panning point/i.test(l.name));
-        for (let i = 0; i < 400 && !q.has(ITEM.s2); i++) {
+        for (let i = 0; i < 400 && !(q.has(ITEM.s2) && (q.has(ITEM.opal) || q.has(ITEM.uncutOpal))); i++) {
             await q.guard('panning');
             await dropJunk(3);
             if (q.has(ITEM.trayMud)) {
@@ -206,6 +206,7 @@ try {
             if (!q.has(ITEM.trayMud)) { dropped++; await closeDialog(); }
         }
         if (!q.has(ITEM.s2)) await q.fail('rock sample 2');
+        if (!q.has(ITEM.opal) && !q.has(ITEM.uncutOpal)) await q.fail('opal');
         console.log(`PANS ${pans} dropped=${dropped} FINDS ${tally(/within the mud|rock sample|plain mud/i)}`);
         q.milestone('s2');
         // Pickpocket a workman until rock sample 1 and a specimen brush (digsite_workman.rs2:48-116).
@@ -259,6 +260,11 @@ try {
 
     // 4. Exam 3: student 2 wants an opal (student2.rs2:253-283).
     if (at('e3')) {
+        if (!q.has(ITEM.opal) && q.has(ITEM.uncutOpal)) {
+            if (!q.has(ITEM.chisel)) await q.fail('no chisel for uncut opal');
+            await q.step('cut opal', () => q.useOnItem(ITEM.chisel, ITEM.uncutOpal), () => q.has(ITEM.opal), 6, 4);
+            await closeDialog();
+        }
         await talkId('student 2 opal ask', NPC.s2, [], () => (q.sawText(/turn up for you/i) || q.sawText(/did you bring me the opal/i)) && !q.dialogOpen());
         await talkId('student 2 opal', NPC.s2, [], () => !q.has(ITEM.opal) && q.sawText(/samples cleaned and carried only in specimen jars/i));
         await talkId('student 1 tip 3', NPC.s1, [], () => q.sawText(/specimen brush use:/i));
@@ -269,8 +275,24 @@ try {
         q.milestone(5);
     }
 
+    const ensureCharcoal = async () => {
+        if (q.has(ITEM.charcoal) || q.has(ITEM.ground)) return;
+        await q.walk('to specimen tray', [{ x: 3367, z: 3386, tol: 1 }]);
+        for (let i = 0; i < 120 && !q.has(ITEM.charcoal); i++) {
+            await q.guard('charcoal');
+            await dropJunk(2);
+            const tr = q.findLoc(l => l.id === 2375 && l.distance <= 8) ?? { id: 2375, x: 3367, z: 3387 };
+            const t0 = q.T();
+            await q.opLoc(tr, q.opIndex(tr, /search/i) || 2);
+            await q.waitUntil(() => msgSince(/you sift through/i, t0) || q.has(ITEM.charcoal), 4);
+            await q.waitUntil(() => msgSince(/you find/i, t0) || q.has(ITEM.charcoal), 8);
+        }
+        if (!q.has(ITEM.charcoal)) await q.fail('charcoal');
+    };
+
     // 5. The talisman: a trowel on level 3 soil, with the jar and the brush; 1 in 20 a dig (area_digsite.rs2:400-454).
     if (at('talisman')) {
+        await ensureCharcoal();
         await q.walk('to level 3 site', [{ x: 3354, z: 3403, tol: 1 }]);
         let digs = 0;
         for (let i = 0; i < 300 && !q.has(ITEM.talisman); i++) {
@@ -327,7 +349,10 @@ try {
         if (!q.has(ITEM.nitro) && q.has(ITEM.liquid)) await useOnId('expert liquid', ITEM.liquid, NPC.expert, () => q.has(ITEM.nitro), EXPERT);
         await useOnId('expert powder', ITEM.powder, NPC.expert, () => q.has(ITEM.nitrate), EXPERT);
         // The compound (itexam_chemistry.rs2): nitroglycerin into the nitrate, ground charcoal, the root.
-        if (!q.has(ITEM.ground)) await q.step('grind charcoal', () => q.useOnItem(ITEM.pestle, ITEM.charcoal), () => q.has(ITEM.ground), 4, 4);
+        if (!q.has(ITEM.ground)) {
+            await ensureCharcoal();
+            await q.step('grind charcoal', () => q.useOnItem(ITEM.pestle, ITEM.charcoal), () => q.has(ITEM.ground), 4, 4);
+        }
         await q.step('mix 1', () => q.useOnItem(ITEM.nitro, ITEM.nitrate), () => q.has(ITEM.mix1), 4, 4);
         await q.step('mix 2', () => q.useOnItem(ITEM.ground, ITEM.mix1), () => q.has(ITEM.mix2), 4, 4);
         if (!q.has(ITEM.root)) await q.fail('no arcenia root');
@@ -357,6 +382,17 @@ try {
         await q.waitUntil(() => questDone, 10);
         await closeDialog();
         q.milestone(9);
+    }
+    const prayBase = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
+    const prayPts = () => q.st()?.prayers?.prayerPoints ?? q.s.sdk.getSkill('Prayer')?.level ?? prayBase;
+    if (questDone && prayBase > 1 && prayPts() < prayBase) {
+        await q.walk('duel arena altar', [{ x: 3376, z: 3284, tol: 2 }]);
+        for (let i = 0; i < 3 && prayPts() < prayBase; i++) {
+            const altar = q.findLoc((l: any) => /altar/i.test(l.name) && Math.abs(l.x - 3376) <= 3 && Math.abs(l.z - 3285) <= 3);
+            if (!altar) { await q.waitTicks(1); continue; }
+            await q.opLoc(altar, q.opIndex(altar, /pray/i));
+            await q.waitUntil(() => prayPts() >= prayBase, 10);
+        }
     }
     off();
     await q.end(questDone, 'qp=2');

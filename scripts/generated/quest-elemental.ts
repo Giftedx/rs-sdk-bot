@@ -10,7 +10,10 @@ import { openQuest } from './quest-lib';
 const BOOKCASE = { id: 3389, x: 2716, z: 3481 };
 const ODDWALL = { id: 3391, x: 2709, z: 3495 };            // the left half; the battered key opens the double door
 const STAIRS_DOWN = { id: 3415, x: 2710, z: 3497 };        // -> 0_42_154_28_32 = 2716,9888
+const STAIRS_UP = { id: 3416, x: 2714, z: 9887 };          // -> 0_42_54_21_41 = 2709,3497
 const BOX_BOWL = { id: 3394, x: 2717, z: 9894 };
+const BOX_NEEDLE = { id: 3395, x: 2700, z: 9887 };
+const BOX_LEATHER = { id: 3397, x: 2724, z: 9894 };
 const VALVE_R = { id: 3404, x: 2726, z: 9908 };            // valve 1 sets the right bit only while the left is off
 const VALVE_L = { id: 3405, x: 2713, z: 9908 };
 const WATER_LEVER = { id: 3406, x: 2722, z: 9906 };
@@ -20,7 +23,7 @@ const TROUGH = { id: 3414, x: 2714, z: 9871 };
 const FURNACE = { id: 3413, x: 2724, z: 9874 };
 const ROCK = { id: 3403, x: 2708, z: 9905 };
 const BENCH = { id: 3402, x: 2717, z: 9887 };
-const ITEM = { book: 2886, key: 2887, bowl: 2888, lava: 2889, shield: 2890, ore: 2892, bar: 2893, knife: 946, thread: 1734, leather: 1741, coal: 453 };
+const ITEM = { book: 2886, key: 2887, bowl: 2888, lava: 2889, shield: 2890, ore: 2892, bar: 2893, knife: 946, needle: 1733, thread: 1734, leather: 1741, coal: 453 };
 
 const q = await openQuest({ cap: 2000 });
 try {
@@ -47,9 +50,37 @@ try {
     await q.step('stairs down', () => q.opLoc(loc(STAIRS_DOWN), 1), () => z() > 9000, 10, 4);
     q.milestone(13);
 
+    const freeSlot = async () => {
+        if (q.inv().length < 28) return;
+        const foods = [333, 329, 1891, 1893, 1895, 315, 361, 379, 373, 385];
+        const slot = foods.map(id => q.inv().find((i: any) => i.id === id)).find(Boolean);
+        if (slot) {
+            const c0 = q.inv().length;
+            const dropOp = (slot.optionsWithIndex ?? []).find((o: any) => /^drop$/i.test(o.text))?.opIndex ?? 5;
+            await q.s.direct({ type: 'useInventoryItem', slot: slot.slot, optionIndex: dropOp, reason: 'SDK' });
+            await q.waitUntil(() => q.inv().length < c0, 4);
+        }
+    };
+    const searchOrLoot = async (label: string, box: { id: number; x: number; z: number }, itemId: number) => {
+        if (q.has(itemId)) return;
+        const g0 = (q.st()?.groundItems ?? []).find((g: any) => g.id === itemId && g.distance <= 3);
+        if (g0) {
+            await freeSlot();
+            await q.step(`${label} pickup`, () => q.s.direct({ type: 'pickupItem', x: g0.x, z: g0.z, itemId, reason: 'SDK' }), () => q.has(itemId), 8, 3);
+            return;
+        }
+        await freeSlot();
+        await near(`to ${label}`, box);
+        await q.step(label, () => {
+            const g = (q.st()?.groundItems ?? []).find((it: any) => it.id === itemId && it.distance <= 3);
+            return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId, reason: 'SDK' }) : q.opLoc(loc(box), 1);
+        }, () => q.has(itemId), 8, 4);
+    };
+
     // 3. The stone bowl from the box; the right valve, then the left, then the water lever (bit 5).
-    await near('to bowl box', BOX_BOWL);
-    await q.step('bowl box', () => q.opLoc(loc(BOX_BOWL), 1), () => q.has(ITEM.bowl), 8, 4);
+    await searchOrLoot('bowl box', BOX_BOWL, ITEM.bowl);
+    await searchOrLoot('leather box', BOX_LEATHER, ITEM.leather);
+    await searchOrLoot('needle box', BOX_NEEDLE, ITEM.needle);
     await near('to right valve', VALVE_R);
     await q.step('right valve', () => q.opLoc(loc(VALVE_R), 1), () => q.msgCount(/you turn the handle/i) >= 1, 8, 4);
     await near('to left valve', VALVE_L);
@@ -81,18 +112,23 @@ try {
     const ground = (): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.ore);
     let seen = new Set<number>(elems().map(n => n.index));
     let mine: number | undefined;
-    for (let t = 0; t < 240 && !q.has(ITEM.ore); t++) {
-        await q.guard('ore');
-        const g = ground();
-        const e = mine !== undefined ? elems().find(n => n.index === mine) : undefined;
-        if (g) { if (t % 3 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); }
-        else if (e) { if (t % 4 === 0) await attack(e); }
-        else {
-            const fresh = elems().find(n => !seen.has(n.index) && n.distance <= 2);
-            if (fresh) { mine = fresh.index; console.log(`MILESTONE spawn ${q.T()}`); await attack(fresh); }
-            else if (t % 5 === 0) { seen = new Set(elems().map(n => n.index)); mine = undefined; await q.opLoc(q.findLoc(l => l.id === ROCK.id) ?? ROCK, 1); }
+    const pfm = q.prayerGuardOn() ? q.protectPrayer(14) : null;
+    try {
+        for (let t = 0; t < 240 && !q.has(ITEM.ore); t++) {
+            await q.guard('ore');
+            const g = ground();
+            const e = mine !== undefined ? elems().find(n => n.index === mine) : undefined;
+            if (g) { if (t % 3 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); }
+            else if (e) { if (t % 4 === 0) await attack(e); }
+            else {
+                const fresh = elems().find(n => !seen.has(n.index) && n.distance <= 2);
+                if (fresh) { mine = fresh.index; console.log(`MILESTONE spawn ${q.T()}`); await attack(fresh); }
+                else if (t % 5 === 0) { seen = new Set(elems().map(n => n.index)); mine = undefined; await q.opLoc(q.findLoc(l => l.id === ROCK.id) ?? ROCK, 1); }
+            }
+            await q.waitTicks(1);
         }
-        await q.waitTicks(1);
+    } finally {
+        pfm?.release();
     }
     if (!q.has(ITEM.ore)) await q.fail('no elemental ore');
     q.milestone('ore');
@@ -104,6 +140,10 @@ try {
     await q.step('shield', () => q.useOnLoc(ITEM.bar, loc(BENCH)), () => q.has(ITEM.shield), 10, 4);
     await q.waitUntil(() => questDone, 10);
     q.milestone(100);
+    await near('to stairs up', STAIRS_UP);
+    await q.step('stairs up', () => q.opLoc(loc(STAIRS_UP), 1), () => z() < 9000, 10, 4);
+    await q.walk('to odd wall exit', [{ x: 2709, z: 3496, tol: 0 }]);
+    await q.step('push odd wall', () => q.opLoc(loc(ODDWALL), 1), () => z() <= 3495, 8, 5);
     off();
     await q.end(questDone, 'qp=1');
 } catch (e) { await q.fail(String(e)); }

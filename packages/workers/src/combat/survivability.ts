@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
+import { unwrapGuarded } from '../../../core/src/worker-execution';
 import { resolve } from 'node:path';
 import { itemsByDebugname, itemsById } from '../../../knowledge/src/runtime-catalog';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
@@ -697,20 +698,33 @@ export function combatPotionSession(s: CombatSession, stop: () => boolean, cap: 
     });
     const check = () => {
         const p = s.sdk.getState()?.player;
-        if (
-            ended
-            || s.client !== client
-            || client.executeBotAction !== owner
-            || !Number.isSafeInteger(life)
-            || !p
-            || p.isDead
-            || p.lifeId !== life
-            || (p.respawnCount ?? 0) !== respawns
-            || (s.sdk.getSkill('Hitpoints')?.level ?? 0) <= 0
-            || s.sdk.getStateAge() > 5000
-            || s.tick() >= deadline
-            || (!cleanup && productionStopRequested(s.name, stop))
-        ) {
+        const why = ended
+            ? 'ended'
+            : s.client !== client
+              ? 'client'
+              : client.executeBotAction !== owner
+                ? 'owner'
+                : !Number.isSafeInteger(life)
+                  ? 'no-life'
+                  : !p
+                    ? 'no-player'
+                    : p.isDead
+                      ? 'dead'
+                      : p.lifeId !== life
+                        ? `life(${life}->${p.lifeId})`
+                        : (p.respawnCount ?? 0) !== respawns
+                          ? `respawn(${respawns}->${p.respawnCount ?? 0})`
+                          : (s.sdk.getSkill('Hitpoints')?.level ?? 0) <= 0
+                            ? 'hp0'
+                            : s.sdk.getStateAge() > 5000
+                              ? `stale(${s.sdk.getStateAge()})`
+                              : s.tick() >= deadline
+                                ? `deadline(${s.tick()}>=${deadline})`
+                                : !cleanup && productionStopRequested(s.name, stop)
+                                  ? 'stop'
+                                  : '';
+        if (why) {
+            console.log(`COMBAT_POTION_GUARD_FAIL tick=${s.tick()} cleanup=${cleanup} why=${why}`);
             throw Error('combat potion consumer original owner/life/stop');
         }
     };
@@ -764,8 +778,10 @@ export function combatPotionSession(s: CombatSession, stop: () => boolean, cap: 
             );
         }
     };
+    const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
     const sdk = new Proxy(s.sdk, {
         get(target, key, receiver) {
+            if (key === RAW_TARGET) return unwrapGuarded(target);
             const value = Reflect.get(target, key, receiver);
             return typeof value === 'function'
                 ? function (...args: unknown[]) {
@@ -783,6 +799,7 @@ export function combatPotionSession(s: CombatSession, stop: () => boolean, cap: 
     });
     const view = Object.create(s) as CombatSession & { withCombatPotionCleanup: (task: () => Promise<void>) => Promise<void>; lifeEnded: () => boolean };
     Object.defineProperties(view, {
+        [RAW_TARGET]: { value: unwrapGuarded(s) },
         // True after a death: check() refuses every input of the new life.
         lifeEnded: { value: () => sessionDied({ lifeId: life, respawnCount: respawns }, s.sdk.getState()?.player) },
         sdk: { value: sdk },

@@ -38,6 +38,7 @@ export type RuneMysteriesQuest = Awaited<ReturnType<typeof openQuest>>;
 export type RuneMysteriesResult = { ok: boolean; alreadyComplete: boolean; reward: boolean; eats: number; failure?: string; detail?: string };
 
 export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { dukeCheckpoint?: boolean } = {}): Promise<RuneMysteriesResult> {
+    q.planLowHp?.(true);
     const flagState = (name: string): QuestFlag['state'] => questFlags((q.s as any).client)?.find(f => f.name === name)?.state ?? 'unknown';
     const questState = () => flagState('Rune Mysteries Quest');
     const dragonState = () => flagState('Dragon Slayer');
@@ -260,7 +261,7 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
 
 export async function runRuneMysteries(s: Session, options: { cap?: number; stop?: () => boolean; food?: number[]; eatAt?: number; dukeCheckpoint?: boolean } = {}): Promise<RuneMysteriesResult> {
     if (options.dukeCheckpoint && s.lifecycle?.domain !== 'practice') throw Error('Duke checkpoint needs a practice session');
-    const q = await openQuest({ session: s, cap: options.cap ?? 4000, stop: options.stop, food: options.food ?? [379], eatAt: options.eatAt ?? 40, lumbridgeOk: true, burst: true, preserveAutoRetaliate: options.dukeCheckpoint });
+    const q = await openQuest({ session: s, cap: options.cap ?? 4000, stop: options.stop, ...(options.food ? { food: options.food } : {}), eatAt: options.eatAt ?? 8, lumbridgeOk: true, burst: true, preserveAutoRetaliate: options.dukeCheckpoint });
     try {
         return await executeRuneMysteries(q, { dukeCheckpoint: options.dukeCheckpoint });
     } catch (error) {

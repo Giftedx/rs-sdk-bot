@@ -26,9 +26,14 @@ import { componentId } from '../../packages/core/src/logout';
 const ITEM = {
     rawK: 3142, poorK: 3146, burntK: 3148, pPaste: 3153, pestle: 233, spear: 1239, kpSpear: 3171, agility: 3032, net: 303,
     jogre: 3125, burntJogre: 3127, jogrePaste: 3128, marinade: 3130, kji: 3150, kjiPaste: 3155, shrimp: 317,
-    corpse: 3166, skin: 3167, seaweed: 401, sandwich: 3168, banana: 3162, rum: 431, bananaRum: 3164,
+    corpse: 3166, skin: 3167, seaweed: 401, sandwich: 3168, bananaRaw: 1963, banana: 3162, rum: 431, bananaRum: 3164,
     loaded: 3159, vessel: 3157, manual: 3161, coins: 995, mind: 558, fire: 554, air: 556, nature: 561,
+    knife: 946, tinderbox: 590, staffFire: 1387,
 };
+const SPEARS = [1239, 1241, 1243, 1245, 1247];
+const KP_SPEARS = [3171, 3172, 3173, 3174, 3175, 3176];
+const POTHOLE = { id: 2584, x: 2824, z: 3118 };
+const ROCKS_OUT = { id: 2585, x: 2830, z: 9522 };
 const GLORY = [1712, 1710, 1708, 1706];
 const LADDER = { id: 1747, x: 2782, z: 3087 };
 const LADDER_TOP = { id: 1746, x: 2782, z: 3087 };
@@ -36,13 +41,15 @@ const FIRE = { id: 2732, x: 2789, z: 3048 };
 const T = {
     ladder: { x: 2782, z: 3086 }, fire: { x: 2789, z: 3047 }, monkeys: { x: 2833, z: 3030 }, tamayu: { x: 2844, z: 3042 },
     lake: { x: 2797, z: 3012 }, tiadeche: { x: 2905, z: 3115 }, zambo: { x: 2925, z: 3143 }, lubufu: { x: 2770, z: 3170 },
-    tinsay: { x: 2765, z: 2977 },
+    banana: { x: 2918, z: 3161 }, tinsay: { x: 2765, z: 2977 },
 };
 const CLIMB = { id: 2231, x: 2794, z: 2979 };            // zqclimbingrocks (quest_zombiequeen.rs2:519-559)
+const WIND_STRIKE = componentId('magic:wind_strike');
 const FIRE_STRIKE = componentId('magic:fire_strike');
+const WIND_BOLT = componentId('magic:wind_bolt');
 const SUPERHEAT = componentId('magic:superheat_item');
 
-const q = await openQuest({ cap: 4000, burst: true });
+const q = await openQuest({ cap: Number(process.env.CAP ?? 15000), burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the.*tai bwo wannai/i) > 0) questDone = true; });
@@ -111,22 +118,24 @@ try {
         }
         if (!ok()) await q.fail(`give ${label}`);
     };
-    const gloryKaramja = async (label: string) => {
-        const g = glory();
-        if (!g) await q.fail(`${label}: no glory`);
-        const op = (g.optionsWithIndex ?? []).find((o: any) => /rub/i.test(o.text))?.opIndex ?? 4;
-        const x0 = x(), z0 = z();
-        await q.step(label, async () => {
-            const h = glory();
-            if (h) await q.s.direct({ type: 'useInventoryItem', slot: h.slot, optionIndex: op, reason: 'SDK' });
-            await q.converse([/^karamja/i], () => Math.max(Math.abs(x() - x0), Math.abs(z() - z0)) > 8, 8);
-        }, () => Math.max(Math.abs(x() - x0), Math.abs(z() - z0)) > 8 && q.near(2918, 3176, 6), 10, 3);
+    const heldSpear = () => SPEARS.find(id => q.has(id));
+    const heldKpSpear = () => KP_SPEARS.find(id => q.has(id));
+    const hasWorn = (id: number) => (q.s.sdk.getEquipment?.() ?? []).some((e: any) => e.id === id);
+    const hasFire = () => hasWorn(ITEM.staffFire) || q.cnt(ITEM.fire) >= 3;
+    const ensureFireStaff = async () => {
+        if (!hasWorn(ITEM.staffFire) && q.has(ITEM.staffFire)) {
+            const stf = q.inv().find((i: any) => i.id === ITEM.staffFire);
+            if (stf) {
+                await q.s.bot.equipItem(stf);
+                await q.waitUntil(() => hasWorn(ITEM.staffFire), 5);
+            }
+        }
     };
+    const onTiadecheSide = () => (z() >= 2951 && z() <= 2960 && x() >= 2918 && x() <= 2936) || (q.cheb(T.tiadeche.x, T.tiadeche.z) <= 65 && z() > 2960);
     // Stepping stones south bank (2925,2947) -> north bank (z >= 2951), one stone per Cross (shortcuts.rs2:228-271).
     const stonesNorth = async () => {
-        const across = () => z() >= 2951 && z() <= 2960 && x() >= 2918 && x() <= 2936;
-        // Already in Tiadeche's part: within 40 tiles of him and north of the river (the Holy Lake is north too, but not his part).
-        if (across() || (q.cheb(T.tiadeche.x, T.tiadeche.z) <= 40 && z() > 2960)) return;
+        const across = () => (z() >= 2951 && z() <= 2960 && x() >= 2918 && x() <= 2936) || (q.cheb(T.tiadeche.x, T.tiadeche.z) <= 40 && z() > 2960);
+        if (across()) return;
         await q.walk('to stones', [{ x: 2925, z: 2947, tol: 0 }]);
         for (let i = 0; i < 16 && !across(); i++) {
             await q.guard('stones');
@@ -146,17 +155,69 @@ try {
         }
         if (!across()) await q.fail('stones');
     };
+    const stonesSouth = async () => {
+        if (!onTiadecheSide()) return;
+        await q.walk('to stones south', [{ x: 2925, z: 2951, tol: 0 }]);
+        for (let i = 0; i < 16 && z() > 2947; i++) {
+            await q.guard('stones south');
+            if (x() !== 2925 || z() > 2951) {
+                await q.waitTicks(8);
+                if (z() <= 2947) break;
+                await q.walk('stones south bank', [{ x: 2925, z: 2951, tol: 0 }]);
+                continue;
+            }
+            const nz = z() - 1;
+            const st = q.findLoc((l: any) => l.id >= 2333 && l.id <= 2335 && l.x === 2925 && l.z === nz);
+            const z0 = z();
+            if (st) await q.opLoc(st, 1);
+            else await q.s.direct({ type: 'walkTo', x: 2925, z: nz, running: false, reason: 'SDK' });
+            await q.waitUntil(() => z() !== z0 && !q.pos()?.isMoving, 8);
+            await q.waitTicks(1);
+        }
+        if (z() > 2947) await q.fail('stones south');
+    };
+    const gloryKaramja = async (label: string) => {
+        const g = glory();
+        if (!g) {
+            await stonesSouth();
+            return;
+        }
+        const op = (g.optionsWithIndex ?? []).find((o: any) => /rub/i.test(o.text))?.opIndex ?? 4;
+        const x0 = x(), z0 = z();
+        await q.step(label, async () => {
+            const h = glory();
+            if (h) await q.s.direct({ type: 'useInventoryItem', slot: h.slot, optionIndex: op, reason: 'SDK' });
+            await q.converse([/^karamja/i], () => Math.max(Math.abs(x() - x0), Math.abs(z() - z0)) > 8, 8);
+        }, () => Math.max(Math.abs(x() - x0), Math.abs(z() - z0)) > 8 && q.near(2918, 3176, 6), 10, 3);
+    };
     // Cairn Isle: the climbing rocks from the east, the log bridge west (an Agility roll can drop the bot on the shore).
     // On Cairn Isle: set by the climb west, cleared by the climb back or a fall off the log bridge (the fall washes the
     // bot onto the main shore). Position alone does not tell: the mainland at 2781,2982 and the fire (2789,3047) are
     // west of the rocks too.
     let cairn = false;
-    q.s.onTick(() => { if ((q.st()?.gameMessages ?? []).some((m: any) => m.tick === q.s.tick() && /you fall|fall and hurt/i.test(m.text))) cairn = false; });
-    const onCairn = () => cairn;
+    let cairnFalls = 0;
+    const syncCairnFall = () => {
+        const f = q.msgCount(/you fall|fall and hurt|drag your pitiful frame|nearly drowned/i);
+        if (f > cairnFalls) { cairnFalls = f; cairn = false; }
+        if (q.near(2781, 2982, 2)) cairn = false;
+    };
+    const onCairn = () => { syncCairnFall(); return cairn; };
+    const walkBridge = async (label: string, bx: number, bz: number) => {
+        for (let t = 0; t < 40 && onCairn() && !q.near(bx, bz, 1); t++) {
+            await q.guard(label);
+            syncCairnFall();
+            if (!cairn) break;
+            if (t % 3 === 0 || !q.pos()?.isMoving) {
+                await q.s.direct({ type: 'walkTo', x: bx, z: bz, running: true, reason: 'SDK' });
+            }
+            await q.waitTicks(1);
+            syncCairnFall();
+        }
+    };
     const toCairn = async (to: { x: number; z: number }) => {
-        for (let k = 0; k < 4 && !q.near(to.x, to.z, 2); k++) {
+        for (let k = 0; k < 8 && !q.near(to.x, to.z, 2); k++) {
             if (!onCairn()) {
-                await q.walk('to cairn rocks', [{ x: CLIMB.x + 2, z: CLIMB.z, tol: 0 }]);
+                await q.travel('to cairn rocks', { x: CLIMB.x + 2, z: CLIMB.z, tol: 0 });
                 for (let i = 0; i < 8 && x() > 2791; i++) {
                     await q.guard('cairn climb');
                     const lx = x() > 2794 ? 2794 : 2792;
@@ -166,15 +227,20 @@ try {
                     await q.waitTicks(1);
                 }
                 if (x() > 2791) await q.fail('cairn climb');
+                syncCairnFall();
                 cairn = true;
             }
-            await q.walk('cairn bridge', [{ x: 2770, z: 2979, tol: 1 }, { ...to, tol: 2 }]);
+            await walkBridge('cairn bridge', 2770, 2979);
+            if (!onCairn()) continue;
+            await q.walk('cairn isle', [{ ...to, tol: 2 }]);
         }
         if (!q.near(to.x, to.z, 2)) await q.fail('cairn walk');
     };
     const fromCairn = async () => {
         if (!onCairn()) return;
-        await q.walk('cairn bridge back', [{ x: 2770, z: 2979, tol: 1 }, { x: 2791, z: 2979, tol: 0 }]);
+        await q.walk('to cairn bridge west', [{ x: 2770, z: 2979, tol: 1 }]);
+        await walkBridge('cairn bridge back', 2791, 2979);
+        if (!onCairn()) return;
         for (let i = 0; i < 6 && x() < 2795; i++) {
             await q.guard('cairn climb back');
             if (x() !== 2791 || z() !== 2979) await q.walk('cairn rocks west', [{ x: 2791, z: 2979, tol: 0 }]);
@@ -202,21 +268,320 @@ try {
     await q.climb('ladder down', () => q.locAt(LADDER_TOP.x, LADDER_TOP.z) ?? LADDER_TOP, /climb-down/i, () => q.lvl() === 0);
     q.milestone(3);
 
-    // 2. Village fire: a poorly cooked karambwan, poisonous paste, the kp spear; Superheat Item on the jogre bones.
+    const lub = /^lubufu$/i;
+    const fishKji = async (targetCount: number) => {
+        await q.walk('to holy lake gather', [{ ...T.lake, tol: 3 }]);
+        let lastSend = -100, lastCount = q.cnt(ITEM.kji), lastGain = q.T();
+        for (let t = 0; t < 400 && q.cnt(ITEM.kji) < targetCount && q.inv().length < 27; t++) {
+            await q.guard('karambwanji gather');
+            if (q.has(ITEM.shrimp)) await dropIds('shrimp gather', [ITEM.shrimp]);
+            if (q.cnt(ITEM.kji) > lastCount) { lastCount = q.cnt(ITEM.kji); lastGain = q.T(); }
+            if (q.T() - lastSend >= 30 || (q.T() - lastGain >= 8 && q.T() - lastSend >= 8)) {
+                const sp = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === 1174 && n.distance <= 14).sort((a: any, b: any) => a.distance - b.distance)[0];
+                if (sp) { lastSend = q.T(); await q.s.direct({ type: 'interactNpc', npcIndex: sp.index, optionIndex: 1, reason: 'SDK' }); }
+            }
+            await q.waitTicks(1);
+        }
+        if (q.cnt(ITEM.kji) < 1) await q.fail(`karambwanji gather ${q.cnt(ITEM.kji)}/${targetCount}`);
+    };
+    const buyRumAndSlice = async () => {
+        if (!q.has(ITEM.banana) && !q.has(ITEM.bananaRum)) {
+            await q.walk('to banana tree', [{ ...T.banana, tol: 3 }]);
+            await q.step('pick banana', () => {
+                const tr = q.findLoc((l: any) => /banana tree/i.test(l.name ?? ''));
+                return tr ? q.opLoc(tr, 1) : q.waitTicks(1);
+            }, () => q.has(ITEM.bananaRaw), 10, 4);
+            await q.step('slice banana', () => q.useOnItem(ITEM.knife, ITEM.bananaRaw), () => q.has(ITEM.banana), 6, 3);
+            await dropIds('drop knife', [ITEM.knife]);
+        }
+        if (!q.has(ITEM.bananaRum)) {
+            await q.walk('to zambo', [{ x: T.zambo.x + 1, z: T.zambo.z, tol: 2 }]);
+            for (let i = 0; i < 3 && !q.has(ITEM.rum); i++) {
+                await q.guard('rum');
+                const o = await q.s.bot.openShop(/^zambo$/i);
+                if (!o.success) { await q.waitTicks(2); continue; }
+                await q.s.bot.buyFromShop(/karamjan? rum/i, 1);
+            }
+            await q.s.bot.closeShop();
+            if (!q.has(ITEM.rum)) await q.fail('no rum');
+            await q.step('banana rum', () => q.useOnItem(ITEM.rum, ITEM.banana), () => q.has(ITEM.bananaRum), 6, 3);
+        }
+    };
+
+    const MELEE_IDS = [4587, 1305, 1434, 1333, 1303, 1215, 35, 1329, 1325, 2402, 1353, 1323, 1321];
+    const equipMelee = async () => {
+        if (MELEE_IDS.some(id => hasWorn(id))) return true;
+        const w = MELEE_IDS.map(id => q.inv().find((i: any) => i.id === id)).find(Boolean);
+        if (!w) return false;
+        await q.s.bot.equipItem(w);
+        await q.waitUntil(() => hasWorn(w.id), 5);
+        return hasWorn(w.id);
+    };
+    const prayPts = () => q.st()?.prayers?.prayerPoints ?? 0;
+
+    // 1b. Live strict prep: 1x Jogre bones (3125) from Pothole Dungeon (100% drop), then non-bronze spear (1239/1241) from Holy Lake Hobgoblins (2791,3013).
+    if (!q.has(ITEM.jogre) && !q.has(ITEM.burntJogre)) {
+        await q.walk('to tbwt pothole', [{ x: POTHOLE.x, z: POTHOLE.z + 2, tol: 2 }]);
+        await q.step('enter tbwt cave', () => q.opLoc(POTHOLE, 2), () => q.dialogOpen() || z() > 9000, 8, 4);
+        await q.converse([/yes, i'll enter/i], () => z() > 9000, 20);
+        await q.walk('to jogre spawn', [{ x: 2834, z: 9513, tol: 2 }]);
+        let jLast = -100;
+        const pfm = q.protectPrayer(14);
+        try {
+            const bonesEnd = q.T() + 600;
+            while (q.T() < bonesEnd && !q.has(ITEM.jogre)) {
+                await q.guard('jogre bones');
+                const gSpear = SPEARS.map(id => (q.st()?.groundItems ?? []).find((g: any) => g.id === id && g.distance <= 30)).find(Boolean);
+                if (!heldSpear() && gSpear) {
+                    await q.step('take jogre spear', () => q.s.direct({ type: 'pickupItem', x: gSpear.x, z: gSpear.z, itemId: gSpear.id, reason: 'SDK' }), () => !!heldSpear(), 16, 3);
+                    continue;
+                }
+                const gBones = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.jogre && g.distance <= 30);
+                if (gBones) {
+                    await q.step('take jogre bones', () => q.s.direct({ type: 'pickupItem', x: gBones.x, z: gBones.z, itemId: ITEM.jogre, reason: 'SDK' }), () => q.has(ITEM.jogre), 16, 3);
+                    break;
+                }
+                if (await equipMelee()) {
+                    const tgt = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === 113 && n.reachable !== false && n.distance <= 30).sort((a: any, b: any) => a.distance - b.distance)[0];
+                    if (tgt) {
+                        if (q.T() - jLast >= 4) {
+                            jLast = q.T();
+                            await q.s.direct({ type: 'interactNpc', npcIndex: tgt.index, optionIndex: 2, reason: 'SDK' });
+                        }
+                        await q.waitTicks(1);
+                    } else {
+                        await q.walk('recenter jogre spawn', [{ x: 2834, z: 9513, tol: 2 }]);
+                        await q.waitTicks(2);
+                    }
+                } else {
+                    await q.waitTicks(2);
+                }
+            }
+            if (!q.has(ITEM.jogre)) await q.fail('missing jogre bones');
+            await q.walk('to tbwt cave out', [{ x: 2831, z: 9522, tol: 1 }]);
+            await q.step('leave tbwt cave', () => q.opLoc(ROCKS_OUT, 1), () => z() < 9000, 10, 4);
+        } finally {
+            pfm.release();
+        }
+    }
+
+    if (!heldSpear() && !heldKpSpear()) {
+        await q.walk('to holy lake hobgoblins', [{ x: 2791, z: 3013, tol: 2 }]);
+        const loggedDrops = new Set<string>();
+        const skipH = new Set<number>();
+        let curH = -1, hCasts = 0, hXp = q.xp('Magic'), hLast = -100;
+        let hobPfm: { release(): void } | undefined;
+        const skipReach = new Map<number, number>();
+        const spearEnd = q.T() + 9000;
+        try {
+            while (q.T() < spearEnd && !heldSpear() && !heldKpSpear()) {
+                await q.guard('hobgoblins');
+                for (const g of q.st()?.groundItems ?? []) {
+                    if (g.id === 1237 || SPEARS.includes(g.id)) {
+                        const dk = `${g.id}:${g.x},${g.z}`;
+                        if (!loggedDrops.has(dk)) {
+                            loggedDrops.add(dk);
+                            console.log(`[TBWT_DROP] id=${g.id} at=${g.x},${g.z} tick=${q.T()}`);
+                        }
+                    }
+                }
+                const gSpear = SPEARS.map(id => (q.st()?.groundItems ?? []).find((g: any) => g.id === id && g.distance <= 25)).find(Boolean);
+                if (gSpear) {
+                    const pfm = hobPfm ?? q.protectPrayer(14);
+                    try {
+                        await q.step('take hob spear', () => q.s.direct({ type: 'pickupItem', x: gSpear.x, z: gSpear.z, itemId: gSpear.id, reason: 'SDK' }), () => !!heldSpear(), 14, 3);
+                    } finally {
+                        if (!hobPfm) pfm.release();
+                    }
+                    break;
+                }
+                if (prayPts() > 2 && await equipMelee()) {
+                    hobPfm ??= q.protectPrayer(14);
+                    const unarmedHob = (n: any) => (n.id === 122 || (n.id === undefined && /^hobgoblin$/i.test(n.name ?? '') && (n.combatLevel ?? 28) <= 30));
+                    const tgt = (q.st()?.nearbyNpcs ?? []).filter((n: any) => unarmedHob(n) && n.reachable !== false && n.distance <= 20 && (skipReach.get(n.index) ?? 0) <= q.T()).sort((a: any, b: any) => a.distance - b.distance)[0];
+                    if (tgt) {
+                        if (q.T() - hLast >= 4) {
+                            hLast = q.T();
+                            const cr0 = q.msgCount(/can't reach that/i);
+                            await q.s.direct({ type: 'interactNpc', npcIndex: tgt.index, optionIndex: 2, reason: 'SDK' });
+                            if (q.msgCount(/can't reach that/i) > cr0) skipReach.set(tgt.index, q.T() + 20);
+                        }
+                        await q.waitTicks(1);
+                    } else {
+                        await q.walk('recenter hobgoblin', [{ x: 2791, z: 3013, tol: 2 }]);
+                        await q.waitTicks(2);
+                    }
+                    continue;
+                }
+                if (hobPfm) {
+                    hobPfm.release();
+                    hobPfm = undefined;
+                }
+                const spComp = q.cnt(ITEM.air) >= 2 && q.has(562)
+                    ? WIND_BOLT
+                    : q.cnt(ITEM.air) >= 2 && hasFire() && q.cnt(ITEM.mind) > 15
+                        ? FIRE_STRIKE
+                        : q.cnt(ITEM.air) >= 1 && q.cnt(ITEM.mind) > 15
+                            ? WIND_STRIKE
+                            : undefined;
+                if (!spComp) { await q.fail(`hobgoblins: low runes mind=${q.cnt(ITEM.mind)} air=${q.cnt(ITEM.air)} fire=${q.cnt(ITEM.fire)} chaos=${q.cnt(562)}`); throw new Error('low runes'); }
+                const allH = (q.st()?.nearbyNpcs ?? []).filter((n: any) => (n.id === 122 || /^hobgoblin$/i.test(n.name ?? '')) && n.distance <= 15);
+                let h = allH.find((k: any) => k.index === curH);
+                if (!h && curH >= 0) { curH = -1; await q.waitTicks(1); continue; }
+                if (!h) {
+                    h = allH.filter((k: any) => !skipH.has(k.index)).sort((a: any, b: any) => a.distance - b.distance)[0];
+                    if (h) { curH = h.index; hCasts = 0; hXp = q.xp('Magic'); }
+                }
+                if (!h) {
+                    skipH.clear();
+                    await q.walk('recenter hobgoblin magic', [{ x: 2791, z: 3013, tol: 2 }]);
+                    await q.waitTicks(2);
+                    continue;
+                }
+                if (hCasts >= 3 && q.xp('Magic') === hXp) { skipH.add(curH); curH = -1; await q.waitTicks(1); continue; }
+                if (q.T() - hLast >= 5) {
+                    hLast = q.T();
+                    hCasts++;
+                    await q.s.direct({ type: 'spellOnNpc', npcIndex: h.index, spellComponent: spComp, reason: 'SDK' });
+                }
+                await q.waitTicks(1);
+            }
+        } finally {
+            hobPfm?.release();
+        }
+        if (!heldSpear()) await q.fail('hobgoblins missing non-bronze spear');
+    }
+
+    // 1c. Banana + Zambo rum if not pre-staged.
+    if ((!q.has(ITEM.banana) && !q.has(ITEM.bananaRum)) || !q.has(ITEM.bananaRum)) {
+        await buyRumAndSlice();
+    }
+
+    // 1d. Lubufu vessels + Raw karambwan if not pre-staged.
+    if (!q.has(ITEM.loaded) || (!q.has(ITEM.rawK) && !q.has(ITEM.poorK) && !q.has(ITEM.pPaste) && !heldKpSpear())) {
+        const keepKji = new Set([
+            ITEM.rawK, ITEM.poorK, ITEM.pPaste, ITEM.pestle, ...KP_SPEARS, ...SPEARS, ITEM.agility, ITEM.net,
+            ITEM.jogre, ITEM.burntJogre, ITEM.jogrePaste, ITEM.seaweed, ITEM.banana, ITEM.bananaRum,
+            ITEM.loaded, ITEM.vessel, ITEM.coins, ITEM.mind, ITEM.fire, ITEM.air, ITEM.tinderbox,
+        ]);
+        await drop('pre-lubufu trim', keepKji);
+        await fishKji(20);
+        await q.walk('to lubufu early', [{ ...T.lubufu, tol: 3 }]);
+        m = mark();
+        await q.talk('lubufu 1', lub, [/i wasn't going anywhere/i], () => seen(/well then go away from here|now leave/i, m) && !q.dialogOpen(), T.lubufu, 40);
+        m = mark();
+        await q.talk('lubufu 2', lub, [/^talk about him/i, /^how old are you/i, /i could help collect the bait/i, /you sound like you could do with the help/i],
+            () => seen(/return here as soon as you have caught 20 karambwanji/i, m) && !q.dialogOpen(), T.lubufu, 80);
+        const mGiveAll = mark();
+        for (let trip = 0; trip < 4 && !seen(/tide me over for the next month/i, mGiveAll); trip++) {
+            if (q.cnt(ITEM.kji) < 1) {
+                await fishKji(20);
+                await q.walk(`to lubufu hand ${trip + 1}`, [{ ...T.lubufu, tol: 3 }]);
+            }
+            const kBefore = q.cnt(ITEM.kji);
+            await q.talk(`lubufu kji ${trip + 1}`, lub, [/what is a karambwan/i], () => q.cnt(ITEM.kji) < kBefore && !q.dialogOpen(), T.lubufu, 60);
+        }
+        if (!seen(/tide me over for the next month/i, mGiveAll)) await q.fail('lubufu: did not finish 20 karambwanji');
+        for (let n = 0; n < 3 && !q.has(ITEM.vessel); n++) {
+            m = mark();
+            const ok = n < 2 ? () => seen(/octopus/i, m) && !q.dialogOpen()
+                : () => (seen(/practise on my/i, m) || seen(/hands you a karambwan vessel/i, m) || q.has(ITEM.vessel)) && !q.dialogOpen();
+            await q.talk(`lubufu q${n + 1}`, lub, [/what do you use to catch karambwan/i, /^yes!?$/i], ok, T.lubufu, 80);
+        }
+        if (!q.has(ITEM.vessel)) await q.fail('lubufu: no vessel');
+        // Reclaim a 2nd vessel so Tiadeche (loaded) and Tinsay (empty) each get one without crossing back.
+        await dropIds('drop 1st vessel', [ITEM.vessel]);
+        await q.talk('lubufu reclaim', lub, [/lost my karambwan vessel/i, /shark ate it/i], () => q.has(ITEM.vessel) && !q.dialogOpen(), T.lubufu, 60);
+        const droppedVessel = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.vessel && g.distance <= 6);
+        if (droppedVessel) {
+            const vBefore = q.cnt(ITEM.vessel);
+            await q.step('pickup 1st vessel', () => q.s.direct({ type: 'pickupItem', x: droppedVessel.x, z: droppedVessel.z, itemId: ITEM.vessel, reason: 'SDK' }), () => q.cnt(ITEM.vessel) > vBefore, 10, 3);
+        }
+        if (q.cnt(ITEM.vessel) < 2 && !q.has(ITEM.loaded)) await q.fail(`vessel count ${q.cnt(ITEM.vessel)}`);
+
+        if (!q.has(ITEM.rawK) && !q.has(ITEM.poorK) && !q.has(ITEM.pPaste) && !heldKpSpear()) {
+            for (let round = 0; round < 3 && q.cnt(ITEM.rawK) < 4; round++) {
+                if (!q.has(ITEM.kji) && !q.has(ITEM.loaded)) await fishKji(10);
+                await q.walk('to lubufu karambwan spot', [{ x: 2768, z: 3168, tol: 3 }]);
+                for (let f = 0; f < 30 && (q.has(ITEM.kji) || q.has(ITEM.loaded)) && q.cnt(ITEM.rawK) < 4; f++) {
+                    await q.guard('fish karambwan');
+                    if (!q.has(ITEM.loaded) && q.has(ITEM.kji)) {
+                        await q.step('reload vessel', () => q.useOnItem(ITEM.kji, ITEM.vessel), () => q.has(ITEM.loaded), 6, 3);
+                    }
+                    const rk0 = q.cnt(ITEM.rawK);
+                    const spot = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === 1178).sort((a: any, b: any) => a.distance - b.distance)[0];
+                    if (spot) {
+                        await q.s.direct({ type: 'interactNpc', npcIndex: spot.index, optionIndex: 1, reason: 'SDK' });
+                        await q.waitUntil(() => q.cnt(ITEM.rawK) > rk0 || !q.has(ITEM.loaded), 12);
+                    } else await q.waitTicks(1);
+                }
+            }
+            if (q.cnt(ITEM.rawK) < 2) await q.fail(`raw karambwan ${q.cnt(ITEM.rawK)}`);
+        }
+        if (!q.has(ITEM.loaded)) {
+            if (!q.has(ITEM.kji)) await fishKji(2);
+            await q.step('load vessel for tiadeche', () => q.useOnItem(ITEM.kji, ITEM.vessel), () => q.has(ITEM.loaded), 6, 3);
+        }
+        await dropIds('extra kji after fish', [ITEM.kji]);
+    }
+
+    // 2. Village fire: a poorly cooked karambwan, poisonous paste, the kp spear; Superheat or Tinderbox on the jogre bones.
     await q.walk('to fire', [{ ...T.fire, tol: 2 }]);
-    for (let i = 0; i < 6 && !q.has(ITEM.poorK) && !q.has(ITEM.pPaste) && !q.has(ITEM.kpSpear); i++) {
+    for (let i = 0; i < 6 && !q.has(ITEM.poorK) && !q.has(ITEM.pPaste) && !heldKpSpear(); i++) {
         if (!q.has(ITEM.rawK)) await q.fail('every raw karambwan burnt');
         const r0 = q.cnt(ITEM.rawK);
         await q.step('cook karambwan', () => q.useOnLoc(ITEM.rawK, q.locAt(FIRE.x, FIRE.z) ?? FIRE), () => q.cnt(ITEM.rawK) < r0, 12, 4);
         await q.waitUntil(() => q.has(ITEM.poorK) || q.has(ITEM.burntK), 6);
         await q.converse([], () => !q.dialogOpen(), 4);
     }
-    if (!q.has(ITEM.kpSpear)) {
+    if (!heldKpSpear()) {
+        const spId = heldSpear();
+        if (!spId) { await q.fail('no spear for kp'); throw new Error('no spear for kp'); }
         if (!q.has(ITEM.pPaste)) await q.step('poison paste', () => q.useOnItem(ITEM.poorK, ITEM.pestle), () => q.has(ITEM.pPaste), 6, 3);
-        await q.step('kp spear', () => q.useOnItem(ITEM.pPaste, ITEM.spear), () => q.has(ITEM.kpSpear), 6, 3);
+        await q.step('kp spear', () => q.useOnItem(ITEM.pPaste, spId), () => !!heldKpSpear(), 6, 3);
     }
-    await q.step('superheat jogre bones', () => q.s.direct({ type: 'spellOnItem', slot: q.slot(ITEM.jogre)!, spellComponent: SUPERHEAT, reason: 'SDK' }),
-        () => q.has(ITEM.burntJogre), 6, 4);
+    if (!q.has(ITEM.burntJogre)) {
+        if (q.has(ITEM.nature) && (hasWorn(ITEM.staffFire) || q.cnt(ITEM.fire) >= 4)) {
+            await q.step('superheat jogre bones', () => q.s.direct({ type: 'spellOnItem', slot: q.slot(ITEM.jogre)!, spellComponent: SUPERHEAT, reason: 'SDK' }),
+                () => q.has(ITEM.burntJogre), 6, 4);
+        } else {
+            if (Math.max(Math.abs(x() - FIRE.x), Math.abs(z() - FIRE.z)) <= 2) {
+                await q.walk('to open burn tile', [{ x: 2786, z: 3048, tol: 0 }]);
+            }
+            const stepDirs = [[-1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-2, 0]] as const;
+            for (let attempt = 0; attempt < 6 && !q.has(ITEM.burntJogre); attempt++) {
+                await q.guard('tinderbox jogre bones');
+                const gBurnt = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.burntJogre && g.distance <= 8);
+                if (gBurnt) {
+                    await q.step('pickup burnt jogre', () => q.s.direct({ type: 'pickupItem', x: gBurnt.x, z: gBurnt.z, itemId: ITEM.burntJogre, reason: 'SDK' }), () => q.has(ITEM.burntJogre), 10, 3);
+                    break;
+                }
+                const gRaw = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.jogre && g.distance <= 8);
+                if (!q.has(ITEM.jogre) && gRaw) {
+                    await q.step('pickup raw jogre', () => q.s.direct({ type: 'pickupItem', x: gRaw.x, z: gRaw.z, itemId: ITEM.jogre, reason: 'SDK' }), () => q.has(ITEM.jogre), 8, 3);
+                }
+                if (q.has(ITEM.jogre) && q.has(ITEM.tinderbox)) {
+                    const cant0 = q.msgCount(/can't light a fire here/i);
+                    const catch0 = q.msgCount(/fire catches and the bones begin to burn/i);
+                    const bx = x(), bz = z();
+                    await q.useOnItem(ITEM.tinderbox, ITEM.jogre);
+                    await q.waitUntil(() => q.msgCount(/can't light a fire here/i) > cant0 || q.msgCount(/fire catches and the bones begin to burn/i) > catch0 || !!(q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.burntJogre && g.distance <= 8), 20);
+                    if (q.msgCount(/can't light a fire here/i) > cant0) {
+                        const [dx, dz] = stepDirs[attempt % stepDirs.length]!;
+                        await q.walk('step jogre fire', [{ x: bx + dx, z: bz + dz, tol: 0 }]);
+                        continue;
+                    }
+                    await q.waitUntil(() => !!(q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.burntJogre && g.distance <= 8), 70);
+                    const gDone = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.burntJogre && g.distance <= 8);
+                    if (gDone) await q.step('pickup burnt jogre 2', () => q.s.direct({ type: 'pickupItem', x: gDone.x, z: gDone.z, itemId: ITEM.burntJogre, reason: 'SDK' }), () => q.has(ITEM.burntJogre), 10, 3);
+                } else {
+                    await q.waitTicks(4);
+                }
+            }
+            if (!q.has(ITEM.burntJogre)) await q.fail('missing burnt jogre bones');
+        }
+        await dropIds('drop tinderbox', [ITEM.tinderbox]);
+    }
     q.milestone('kit');
 
     // 3. A monkey corpse with Fire Strike: one locked target; 3 casts with no Magic XP = no line of sight, next monkey.
@@ -235,7 +600,12 @@ try {
             if (!n) { n = all.filter((k: any) => k.distance <= 10 && !skip.has(k.index)).sort((a: any, b: any) => a.distance - b.distance)[0]; if (n) { target = n.index; tCasts = 0; tXp = q.xp('Magic'); } }
             if (!n) { if (skip.size) skip.clear(); await q.waitTicks(2); continue; }
             if (tCasts >= 3 && q.xp('Magic') === tXp) { console.log(`NOTE monkey ${target}: ${tCasts} casts, no xp`); skip.add(target); target = -1; continue; }
-            if (q.T() - last >= 5) { last = q.T(); tCasts++; await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: FIRE_STRIKE, reason: 'SDK' }); }
+            if (q.T() - last >= 5) {
+                last = q.T();
+                tCasts++;
+                const mSp = hasFire() && q.cnt(ITEM.air) >= 2 ? FIRE_STRIKE : WIND_STRIKE;
+                await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: mSp, reason: 'SDK' });
+            }
             await q.waitTicks(1);
         }
         if (!q.has(ITEM.corpse)) await q.fail('no monkey corpse');
@@ -252,7 +622,9 @@ try {
     q.milestone('hunt watched');
     m = mark();
     await give('tamayu potion', ITEM.agility, tam, T.tamayu, [], () => !q.has(ITEM.agility) && seen(/not sure whether i can match|agile enough to finally match/i, m), 40);
-    await give('tamayu spear', ITEM.kpSpear, tam, T.tamayu, [], () => !q.has(ITEM.kpSpear), 30);
+    const kpId = heldKpSpear();
+    if (!kpId) { await q.fail('missing kp spear for tamayu'); throw new Error('missing kp spear for tamayu'); }
+    await give('tamayu spear', kpId, tam, T.tamayu, [], () => !heldKpSpear(), 30);
     away = false;
     await q.talk('tamayu 3', tam, [/take me on your next hunt/i], () => { if (z() > 4000) away = true; return away && z() < 4000 && !q.dialogOpen(); }, T.tamayu, 120);
     q.milestone('tamayu');
@@ -261,20 +633,22 @@ try {
 
     // 5. Holy Lake: 21 karambwanji (one becomes paste on the burnt bones at once, so the pack holds the other 20).
     await q.walk('to holy lake', [{ ...T.lake, tol: 3 }]);
-    await drop('before fishing', new Set([ITEM.net, ITEM.pestle, ITEM.kji, ITEM.kjiPaste, ITEM.burntJogre, ITEM.jogrePaste, ITEM.sandwich, ITEM.banana,
-        ITEM.loaded, ITEM.coins, ...GLORY]));
+    await drop('before fishing', new Set([ITEM.net, ITEM.pestle, ITEM.kji, ITEM.kjiPaste, ITEM.burntJogre, ITEM.jogrePaste, ITEM.sandwich, ITEM.banana, ITEM.bananaRum,
+        ITEM.loaded, ITEM.vessel, ITEM.coins, ...GLORY]));
     {
         const pasted = () => q.has(ITEM.jogrePaste);
+        const needKji = pasted() ? 0 : q.has(ITEM.vessel) ? 1 : 21;
         let lastSend = -100, lastCount = 0, lastGain = q.T();
-        while (q.cnt(ITEM.kji) < 20 + (pasted() ? 0 : 1)) {
+        while (q.cnt(ITEM.kji) + (pasted() ? 0 : 0) < needKji || !pasted()) {
             await q.guard('karambwanji');
-            if (q.T() > 3500) await q.fail(`karambwanji ${q.cnt(ITEM.kji)}`);
+            if (q.T() > 6500) await q.fail(`karambwanji ${q.cnt(ITEM.kji)}`);
             if (q.has(ITEM.shrimp)) await dropIds('shrimp', [ITEM.shrimp]);
             if (q.has(ITEM.kji) && !pasted()) {
                 if (!q.has(ITEM.kjiPaste)) await q.step('kji paste', () => q.useOnItem(ITEM.kji, ITEM.pestle), () => q.has(ITEM.kjiPaste), 6, 3);
                 await q.step('paste on bones', () => q.useOnItem(ITEM.kjiPaste, ITEM.burntJogre), () => q.has(ITEM.jogrePaste), 6, 3);
                 await dropIds('pestle', [ITEM.pestle]);
                 lastSend = -100;
+                if (q.has(ITEM.vessel)) break;
                 continue;
             }
             if (q.cnt(ITEM.kji) > lastCount) { lastCount = q.cnt(ITEM.kji); lastGain = q.T(); }
@@ -284,7 +658,7 @@ try {
             }
             await q.waitTicks(1);
         }
-        await dropIds('net', [ITEM.net, ITEM.shrimp, ITEM.pestle]);
+        await dropIds('net', [ITEM.net, ITEM.shrimp, ITEM.pestle, ...(q.has(ITEM.vessel) ? [ITEM.kji] : [])]);
     }
     q.milestone('karambwanji');
 
@@ -300,40 +674,44 @@ try {
     q.milestone('tiadeche asks');
 
     // 7. Glory to Karamja; Zambo's rum with the sliced banana in it.
-    await gloryKaramja('glory 1');
-    await q.walk('to zambo', [{ x: T.zambo.x + 1, z: T.zambo.z, tol: 2 }]);
-    for (let i = 0; i < 3 && !q.has(ITEM.rum); i++) {
-        await q.guard('rum');
-        const o = await q.s.bot.openShop(/^zambo$/i);
-        if (!o.success) { console.log(`WARN openShop ${o.message}`); await q.waitTicks(2); continue; }
-        const b = await q.s.bot.buyFromShop(/karamjan? rum/i, 1);
-        if (!b.success) console.log(`WARN buy rum ${b.message}`);
+    if (!q.has(ITEM.bananaRum)) {
+        await gloryKaramja('glory 1');
+        await q.walk('to zambo', [{ x: T.zambo.x + 1, z: T.zambo.z, tol: 2 }]);
+        for (let i = 0; i < 3 && !q.has(ITEM.rum); i++) {
+            await q.guard('rum');
+            const o = await q.s.bot.openShop(/^zambo$/i);
+            if (!o.success) { console.log(`WARN openShop ${o.message}`); await q.waitTicks(2); continue; }
+            const b = await q.s.bot.buyFromShop(/karamjan? rum/i, 1);
+            if (!b.success) console.log(`WARN buy rum ${b.message}`);
+        }
+        await q.s.bot.closeShop();
+        if (!q.has(ITEM.rum)) await q.fail('no rum');
+        await q.step('banana rum', () => q.useOnItem(ITEM.rum, ITEM.banana), () => q.has(ITEM.bananaRum), 6, 3);
+        q.milestone('rum');
     }
-    await q.s.bot.closeShop();
-    if (!q.has(ITEM.rum)) await q.fail('no rum');
-    await q.step('banana rum', () => q.useOnItem(ITEM.rum, ITEM.banana), () => q.has(ITEM.bananaRum), 6, 3);
-    q.milestone('rum');
 
     // 8. Lubufu: two talks (the second asks for 20 karambwanji), the hand-over, three questions, the apprenticeship.
-    const lub = /^lubufu$/i;
-    m = mark();
-    await q.talk('lubufu 1', lub, [/i wasn't going anywhere/i], () => seen(/well then go away from here|now leave/i, m) && !q.dialogOpen(), T.lubufu, 40);
-    m = mark();
-    await q.talk('lubufu 2', lub, [/^talk about him/i, /^how old are you/i, /i could help collect the bait/i, /you sound like you could do with the help/i],
-        () => seen(/return here as soon as you have caught 20 karambwanji/i, m) && !q.dialogOpen(), T.lubufu, 80);
-    const k0 = q.cnt(ITEM.kji);
-    await q.talk('lubufu karambwanji', lub, [], () => q.cnt(ITEM.kji) <= k0 - 20 && !q.dialogOpen(), T.lubufu, 60);
-    for (let n = 0; n < 3 && !q.has(ITEM.vessel); n++) {
+    if (!q.has(ITEM.vessel)) {
         m = mark();
-        const ok = n < 2 ? () => seen(/octopus/i, m) && !q.dialogOpen()
-            : () => (seen(/practise on my/i, m) || seen(/hands you a karambwan vessel/i, m) || q.has(ITEM.vessel)) && !q.dialogOpen();
-        await q.talk(`lubufu q${n + 1}`, lub, [/what do you use to catch karambwan/i, /^yes!?$/i], ok, T.lubufu, 80);
+        await q.talk('lubufu 1', lub, [/i wasn't going anywhere/i], () => seen(/well then go away from here|now leave/i, m) && !q.dialogOpen(), T.lubufu, 40);
+        m = mark();
+        await q.talk('lubufu 2', lub, [/^talk about him/i, /^how old are you/i, /i could help collect the bait/i, /you sound like you could do with the help/i],
+            () => seen(/return here as soon as you have caught 20 karambwanji/i, m) && !q.dialogOpen(), T.lubufu, 80);
+        const k0 = q.cnt(ITEM.kji);
+        await q.talk('lubufu karambwanji', lub, [], () => q.cnt(ITEM.kji) <= k0 - 20 && !q.dialogOpen(), T.lubufu, 60);
+        for (let n = 0; n < 3 && !q.has(ITEM.vessel); n++) {
+            m = mark();
+            const ok = n < 2 ? () => seen(/octopus/i, m) && !q.dialogOpen()
+                : () => (seen(/practise on my/i, m) || seen(/hands you a karambwan vessel/i, m) || q.has(ITEM.vessel)) && !q.dialogOpen();
+            await q.talk(`lubufu q${n + 1}`, lub, [/what do you use to catch karambwan/i, /^yes!?$/i], ok, T.lubufu, 80);
+        }
+        if (!q.has(ITEM.vessel)) await q.fail('lubufu: no vessel');
+        await dropIds('karambwanji', [ITEM.kji]);
+        q.milestone('lubufu');
     }
-    if (!q.has(ITEM.vessel)) await q.fail('lubufu: no vessel');
-    await dropIds('karambwanji', [ITEM.kji]);
-    q.milestone('lubufu');
 
     // 9. Village fire: marinate the pasted burnt bones.
+    await stonesSouth();
     await q.walk('to fire 2', [{ ...T.fire, tol: 2 }]);
     await q.step('marinate', () => q.useOnLoc(ITEM.jogrePaste, q.locAt(FIRE.x, FIRE.z) ?? FIRE), () => q.has(ITEM.marinade), 12, 4);
     await q.converse([], () => !q.dialogOpen(), 4);

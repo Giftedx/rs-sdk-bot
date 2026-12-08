@@ -21,6 +21,8 @@ const ITEM = {
     potato: 1942, onion: 1957, equa: 2128, cabbage: 1965, tomato: 1982, doogle: 1573,
 };
 const RANTZ = { x: 2630, z: 2981 };
+const ACHEY = { x: 2626, z: 2974 };
+const WOLVES = { x: 2608, z: 2962 };
 const SPIT = { id: 3375, x: 2630, z: 2990 };
 const CAVE_IN = { id: 3379, x: 2629, z: 2998 };
 const CAVE_ARRIVE = { x: 2647, z: 9379 };
@@ -35,7 +37,7 @@ const BUBBLES = { x: 2600, z: 2966 };
 const CLEARING = { x: 2635, z: 2967 };
 const SEASON: Record<string, number> = { potato: ITEM.potato, onion: ITEM.onion, 'equa leaves': ITEM.equa, cabbage: ITEM.cabbage, tomato: ITEM.tomato, 'doogle leaves': ITEM.doogle };
 
-const q = await openQuest({ cap: 4000, burst: true });
+const q = await openQuest({ cap: 7000, burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -79,11 +81,69 @@ try {
     q.milestone(5);
 
     // 2. Ogre arrows made by the bot set the made_arrows bit; Rantz takes 6 (10). His first question sets 15.
-    await combine('shafts', ITEM.knife, ITEM.log, () => q.has(ITEM.shaft));
-    await combine('tips', ITEM.chisel, ITEM.bones, () => q.has(ITEM.tips));
-    await combine('flights', ITEM.feather, ITEM.shaft, () => q.has(ITEM.headless));
+    const arrowEquip = (): number => (q.st()?.equipment ?? []).find((e: any) => e?.id === ITEM.arrow)?.count ?? 0;
+    const chopAcheyLog = async (): Promise<void> => {
+        for (let t = 0; t < 80 && !q.has(ITEM.log) && !q.stats.died; t++) {
+            await q.guard('achey');
+            await closeDlg();
+            const tree = q.locs().filter((l: any) => /achey tree/i.test(l.name) && (l.optionsWithIndex ?? []).some((o: any) => /chop/i.test(o.text)))
+                .sort((a: any, b: any) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
+            if (!tree) { await q.walk('to achey', [{ x: ACHEY.x, z: ACHEY.z, tol: 2 }]); await q.waitTicks(2); continue; }
+            await q.opLoc(tree, q.opIndex(tree, /chop/i));
+            await q.waitUntil(() => q.has(ITEM.log) || !q.locAt(tree.x, tree.z), 16);
+        }
+        if (!q.has(ITEM.log)) await q.fail('achey logs');
+    };
+    const lootWolfBones = async (): Promise<void> => {
+        if (worn(ITEM.bow)) {
+            const bowEq = (q.st()?.equipment ?? []).find((e: any) => e?.id === ITEM.bow);
+            if (bowEq?.slot !== undefined) {
+                await q.s.sdk.sendUseEquipmentItem(bowEq.slot, 1);
+                await q.waitUntil(() => !worn(ITEM.bow), 6);
+            }
+        }
+        for (let t = 0; t < 240 && !q.has(ITEM.bones) && !q.stats.died; t++) {
+            await q.guard('wolves');
+            await closeDlg();
+            const drop = ground(ITEM.bones);
+            if (drop) {
+                await q.s.direct({ type: 'pickupItem', x: drop.x, z: drop.z, itemId: drop.id, reason: 'SDK' });
+                await q.waitUntil(() => q.has(ITEM.bones), 8);
+                continue;
+            }
+            const wolf = npcs(/^wolf$/i)
+                .filter(n => optOf(n, /attack/i) !== undefined)
+                .sort((a, b) => Number(!!a.inCombat) - Number(!!b.inCombat) || q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
+            if (!wolf) { await q.walk('to wolves', [{ x: WOLVES.x + (t % 2 === 0 ? 0 : 8), z: WOLVES.z, tol: 3 }]); await q.waitTicks(2); continue; }
+            if (q.pos()?.targetIndex !== wolf.index) await q.s.direct({ type: 'interactNpc', npcIndex: wolf.index, optionIndex: optOf(wolf, /attack/i)!, reason: 'SDK' });
+            await q.waitUntil(() => !!ground(ITEM.bones) || !npcs(/^wolf$/i).some(n => n.index === wolf.index), 6);
+        }
+        if (!q.has(ITEM.bones)) await q.fail('wolf bones');
+    };
+    const needArrows = Math.max(6, arrowEquip() >= 6 ? 6 : 20);
+    const makeOgreArrows = async (need: number) => {
+        let madeOne = false;
+        for (let round = 0; round < 6 && (!madeOne || q.cnt(ITEM.arrow) < need) && !q.stats.died; round++) {
+            if (!q.has(ITEM.headless) && !q.has(ITEM.feather)) {
+                if (q.has(ITEM.arrow)) break;
+                await q.fail('flights: missing 314');
+            }
+            if (!q.has(ITEM.shaft) && !q.has(ITEM.headless)) {
+                if (!q.has(ITEM.log)) await chopAcheyLog();
+                await combine('shafts', ITEM.knife, ITEM.log, () => q.has(ITEM.shaft));
+            }
+            if (!q.has(ITEM.tips)) {
+                if (!q.has(ITEM.bones)) await lootWolfBones();
+                await combine('tips', ITEM.chisel, ITEM.bones, () => q.has(ITEM.tips));
+            }
+            if (!q.has(ITEM.headless)) await combine('flights', ITEM.feather, ITEM.shaft, () => q.has(ITEM.headless));
+            const aCur = q.cnt(ITEM.arrow);
+            await combine('ogre arrows', ITEM.tips, ITEM.headless, () => q.cnt(ITEM.arrow) > aCur);
+            madeOne = true;
+        }
+    };
     const a0 = q.cnt(ITEM.arrow);
-    await combine('ogre arrows', ITEM.tips, ITEM.headless, () => q.cnt(ITEM.arrow) > a0);
+    await makeOgreArrows(needArrows);
     console.log(`MILESTONE made ${q.cnt(ITEM.arrow) - a0} arrows ${q.T()}`);
     await rantz('rantz arrows', [/how do we make the chompys come/i], () => q.sawText(/fussie eaters/i), true);
     await q.converse([/^ok, thanks/i], () => !q.dialogOpen(), 30);
@@ -156,24 +216,48 @@ try {
     await rantz('rantz bow', [/come on, let me have a go/i, /i'm actually quite strong/i], () => q.has(ITEM.bow) || worn(ITEM.bow));
     q.milestone(45);
     await q.step('wield bow', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.bow)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.bow), 3, 3);
+    if (!worn(ITEM.arrow) && q.has(ITEM.arrow)) {
+        await q.step('wield arrows', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.arrow)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.arrow), 3, 3);
+    }
 
     // 8. The bot's own chompy: bait, shoot (op5), pluck (op4), pick up the raw chompy (50).
-    const t2 = q.T();
-    while (!q.has(ITEM.raw)) {
-        await q.guard('chompy kill');
-        if (q.T() - t2 > 1200) await q.fail('chompy kill: timeout');
-        const dead = deadChompy();
-        const g = ground(ITEM.raw);
-        if (g) { await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); await q.waitUntil(() => q.has(ITEM.raw), 6); continue; }
-        if (dead) { await q.s.direct({ type: 'interactNpc', npcIndex: dead.index, optionIndex: optOf(dead, /pluck/i)!, reason: 'SDK' }); await q.waitUntil(() => !!ground(ITEM.raw), 8); continue; }
-        const c = liveChompy();
-        if (c) {
-            if (q.pos()?.targetIndex !== c.index) await q.s.direct({ type: 'interactNpc', npcIndex: c.index, optionIndex: optOf(c, /attack/i)!, reason: 'SDK' });
-            await q.waitTicks(2);
-            continue;
+    const huntRawChompy = async () => {
+        const t2 = q.T();
+        while (!q.has(ITEM.raw)) {
+            await q.guard('chompy kill');
+            if (q.T() - t2 > 2000) await q.fail('chompy kill: timeout');
+            if (!worn(ITEM.bow) && q.has(ITEM.bow)) {
+                await q.step('rewield bow', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.bow)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.bow), 3, 3);
+            }
+            if (!worn(ITEM.arrow) && q.has(ITEM.arrow)) {
+                await q.step('rewield arrows', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.arrow)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.arrow), 3, 3);
+            }
+            const ga = (!worn(ITEM.arrow) && !q.has(ITEM.arrow)) || (!liveChompy() && !deadChompy() && !ground(ITEM.raw)) ? ground(ITEM.arrow) : undefined;
+            if (ga) {
+                const aBefore = q.cnt(ITEM.arrow) + arrowEquip();
+                await q.s.direct({ type: 'pickupItem', x: ga.x, z: ga.z, itemId: ga.id, reason: 'SDK' });
+                await q.waitUntil(() => q.cnt(ITEM.arrow) + arrowEquip() > aBefore || !ground(ITEM.arrow), 6);
+                continue;
+            }
+            if (!worn(ITEM.arrow) && !q.has(ITEM.arrow)) {
+                if (!q.has(ITEM.knife) || !q.has(ITEM.chisel) || (!q.has(ITEM.feather) && !q.has(ITEM.headless))) await q.fail('out of ogre arrows');
+                await makeOgreArrows(12);
+                continue;
+            }
+            const dead = deadChompy();
+            const g = ground(ITEM.raw);
+            if (g) { await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); await q.waitUntil(() => q.has(ITEM.raw), 6); continue; }
+            if (dead) { await q.s.direct({ type: 'interactNpc', npcIndex: dead.index, optionIndex: optOf(dead, /pluck/i)!, reason: 'SDK' }); await q.waitUntil(() => !!ground(ITEM.raw), 8); continue; }
+            const c = liveChompy();
+            if (c) {
+                if (q.pos()?.targetIndex !== c.index) await q.s.direct({ type: 'interactNpc', npcIndex: c.index, optionIndex: optOf(c, /attack/i)!, reason: 'SDK' });
+                await q.waitTicks(2);
+                continue;
+            }
+            await bait('chompy bait', () => !!liveChompy() || !!deadChompy(), 900);
         }
-        await bait('chompy bait', () => !!liveChompy() || !!deadChompy(), 900);
-    }
+    };
+    await huntRawChompy();
     q.milestone(50);
 
     // 9. Rantz sees the chompy (55) and names his seasoning; Bugs and Fycie name theirs.
@@ -197,17 +281,67 @@ try {
     want.push(seasoning('Fycie', ['tomato', 'doogle leaves'], fyciePat));
     for (const w of want) if (!q.has(SEASON[w] ?? -1)) await q.fail(`no seasoning ${w}`);
 
+    const restockSeasonings = async () => {
+        const missingHudo = want.filter(w => w !== 'doogle leaves' && !q.has(SEASON[w]!));
+        if (missingHudo.length) {
+            await q.travel('to grand tree ladder', { x: 2465, z: 3495, tol: 2 });
+            for (let k = 0; k < 4 && q.lvl() === 0; k++) {
+                const l = q.findLoc((o: any) => /ladder/i.test(o.name ?? '') && (o.optionsWithIndex ?? []).some((op: any) => /climb-up|^climb$/i.test(op.text ?? '')));
+                if (l) await q.opLoc(l, q.opIndex(l, /climb-up|^climb$/i));
+                await q.waitUntil(() => q.lvl() === 1, 10);
+            }
+            await q.walk('to hudo', [{ x: 2448, z: 3509, tol: 2 }]);
+            let sh = await q.s.bot.openShop(/^hudo$/i);
+            if (!sh.success) { await q.waitTicks(2); sh = await q.s.bot.openShop(/^hudo$/i); }
+            if (sh.success) {
+                for (const w of missingHudo) {
+                    await q.s.bot.buyFromShop(new RegExp(`^${w}$`, 'i'), 1);
+                    await q.waitUntil(() => q.has(SEASON[w]!), 6);
+                }
+                await q.s.bot.closeShop();
+                await q.waitUntil(() => !q.st()?.shop?.isOpen, 6);
+            }
+            await q.walk('to grand tree down', [{ x: 2465, z: 3495, tol: 2 }]);
+            for (let k = 0; k < 4 && q.lvl() === 1; k++) {
+                const l = q.findLoc((o: any) => /ladder/i.test(o.name ?? '') && (o.optionsWithIndex ?? []).some((op: any) => /climb-down|^climb$/i.test(op.text ?? '')));
+                if (l) await q.opLoc(l, q.opIndex(l, /climb-down|^climb$/i));
+                await q.waitUntil(() => q.lvl() === 0, 10);
+            }
+        }
+        if (want.includes('doogle leaves') && !q.has(ITEM.doogle)) {
+            await q.travel('to doogle leaves', { x: 3152, z: 3399, tol: 2 });
+            for (let t = 0; t < 20 && !q.has(ITEM.doogle); t++) {
+                await q.guard('doogle leaves');
+                const g = ground(ITEM.doogle);
+                if (g) {
+                    await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: ITEM.doogle, reason: 'SDK' });
+                    await q.waitUntil(() => q.has(ITEM.doogle), 8);
+                } else await q.waitTicks(2);
+            }
+        }
+    };
+
     // 10. The spit roast (60); Rantz within 10 tiles takes the chompy and the queue completes the quest.
+    // On a burn at moderate Cooking, restock consumed seasonings, hunt another chompy, and retry.
     await outCave();
-    await q.walk('to spit', [{ x: SPIT.x, z: SPIT.z - 1, tol: 1 }]);
-    const before = Object.fromEntries(Object.entries(SEASON).map(([k, id]) => [k, q.cnt(id)]));
-    await q.step('spit roast', () => q.useOnLoc(ITEM.raw, q.locAt(SPIT.x, SPIT.z) ?? SPIT), () => q.has(ITEM.cooked) || !q.has(ITEM.raw), 12, 3);
-    await q.converse([], () => questDone, 40);
-    const used = Object.entries(SEASON).filter(([k, id]) => q.cnt(id) < before[k]!).map(([k]) => k);
-    console.log(`MILESTONE cooked with ${used.join(', ')} (asked ${want.join(', ')}) ${q.T()}`);
-    if (used.sort().join() !== [...want].sort().join()) await q.fail(`seasonings used ${used} asked ${want}`);
-    if (!questDone && q.has(ITEM.cooked)) await rantz('rantz cooked', [], () => questDone);
-    await q.waitUntil(() => questDone, 10);
+    for (let roast = 0; roast < 4 && !questDone; roast++) {
+        if (roast > 0) {
+            const ruined = q.inv().find((i: any) => i.id === 2880);
+            if (ruined) { await q.s.direct({ type: 'dropItem', slot: ruined.slot, reason: 'SDK' }); await q.waitTicks(1); }
+            await restockSeasonings();
+            if (!q.near(CLEARING.x, CLEARING.z, 20)) await q.travel('back to chompy clearing', { x: CLEARING.x, z: CLEARING.z, tol: 2 });
+            await huntRawChompy();
+        }
+        await q.walk('to spit', [{ x: SPIT.x, z: SPIT.z - 1, tol: 1 }]);
+        const before = Object.fromEntries(Object.entries(SEASON).map(([k, id]) => [k, q.cnt(id)]));
+        await q.step('spit roast', () => q.useOnLoc(ITEM.raw, q.locAt(SPIT.x, SPIT.z) ?? SPIT), () => q.has(ITEM.cooked) || q.has(2880), 16, 3);
+        await q.converse([], () => questDone || !q.dialogOpen(), 40);
+        const used = Object.entries(SEASON).filter(([k, id]) => q.cnt(id) < before[k]!).map(([k]) => k);
+        console.log(`MILESTONE cooked with ${used.join(', ')} (asked ${want.join(', ')}) ${q.T()}`);
+        if (used.sort().join() !== [...want].sort().join()) await q.fail(`seasonings used ${used} asked ${want}`);
+        if (!questDone && q.has(ITEM.cooked)) await rantz('rantz cooked', [], () => questDone);
+        await q.waitUntil(() => questDone, 10);
+    }
     q.milestone(100);
     off();
     await q.end(questDone, 'qp=2');

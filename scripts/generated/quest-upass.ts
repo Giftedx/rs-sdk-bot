@@ -29,7 +29,8 @@ const FROM = process.env.UP_FROM ?? 'start';
 const STAGES = ['start', 'bridge', 'grid', 'orbs', 'area2', 'paladins', 'main', 'witch', 'demons', 'lower', 'dove', 'temple'];
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 
-const q = await openQuest({ cap: 9000, eatAt: 40, food: [385, 379, 2327, 2293], burst: true });
+const FOOD_IDS = [385, 379, 373, 365, 361, 329, 333, 2327, 2293];
+const q = await openQuest({ cap: 9000, eatAt: 40, food: FOOD_IDS, burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -85,7 +86,7 @@ try {
     // Eats until hp >= hpTo (before the temple's bolts and the big fights).
     const topUp = async (hpTo: number) => {
         for (let i = 0; i < 8 && q.hp() < hpTo; i++) {
-            const f = q.inv().find((e: any) => [385, 379, 2327, 2293].includes(e.id));
+            const f = q.inv().find((e: any) => FOOD_IDS.includes(e.id));
             if (!f) break;
             await q.s.direct({ type: 'useInventoryItem', slot: f.slot, optionIndex: 1, reason: 'SDK' });
             await q.waitTicks(3);
@@ -167,6 +168,26 @@ try {
         await q.walk('to lathas door', [{ x: 2576, z: 3293, tol: 0 }]);
         await q.openDoor('lathas door', 2575, 3293);
         await q.climb('castle stairs', () => q.findLoc((l: any) => /stair/i.test(l.name) && l.distance <= 12), /climb-down|^climb$|walk-down/i, () => q.lvl() === 0);
+        const foodInPack = () => q.inv().reduce((n, i: any) => n + (FOOD_IDS.includes(i.id) ? (i.count ?? 1) : 0), 0);
+        const maxStartSlots = FIGHT_ARROWS.some(id => q.cnt(id) >= RANGED_ARROWS) ? 24 : 26;
+        if (foodInPack() < 14 && q.inv().length < maxStartSlots) {
+            await q.walk('to food bank', [{ x: 2616, z: 3333, tol: 2 }]);
+            if ((await q.s.bot.openBank()).success && (await q.waitUntil(() => !!q.st()?.bank?.isOpen, 10))) {
+                let left = Math.min(14 - foodInPack(), maxStartSlots - q.inv().length);
+                for (const fid of FOOD_IDS) {
+                    if (left <= 0) break;
+                    const row = (q.st()?.bank?.items ?? []).find((b: any) => b.id === fid && b.count > 0);
+                    if (!row) continue;
+                    const take = Math.min(left, row.count);
+                    if ((await q.s.bot.withdrawItem(row, take, { asNote: false })).success) {
+                        left -= take;
+                        await q.waitTicks(1);
+                    }
+                }
+                await q.s.bot.closeBank();
+                await q.waitUntil(() => !q.st()?.bank?.isOpen, 8);
+            }
+        }
         // The West Ardougne doors (ardougnewalldoor 2048/2049 at 2557-2558,3299-3300) open after Biohazard
         // (areas/area_ardougne_west/scripts/doors.rs2:24-40).
         await q.walk('to city doors', [{ x: 2559, z: 3300, tol: 1 }]);
@@ -200,7 +221,14 @@ try {
             if (q.has(FIGHT_BOW)) await wield('fight bow', FIGHT_BOW);
             await wield('arrows', arrows);
             await q.styleOnly('bow', 'Ranged');
-        } else { await wield('scimitar', ITEM.scimitar); await drop('bow', [ITEM.bow, ITEM.arrow]); }
+        } else {
+            if (q.has(ITEM.scimitar)) {
+                await wield('scimitar', ITEM.scimitar);
+            } else if (q.s.sdk.getEquipment().some((e: any) => e?.slot === 3 && e.id === ITEM.bow)) {
+                await q.step('unwield bow', () => q.s.direct({ type: 'useEquipmentItem', slot: 3, optionIndex: 1, reason: 'SDK' } as any), () => !q.s.sdk.getEquipment().some((e: any) => e?.slot === 3 && e.id === ITEM.bow), 4, 3);
+            }
+            await drop('bow', [ITEM.bow, ITEM.arrow]);
+        }
         q.milestone(2);
         // 5. The rope on the hanging rock swings the bot east (upass_obstacles.rs2:94-131), then rockslides north-east
         // round to the spike grid.

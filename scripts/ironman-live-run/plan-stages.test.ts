@@ -65,13 +65,14 @@ describe('the optimized-order stage plan', () => {
                 }
             }
         }
-        // Thieving trains only in knight-coins, which stops at a coin target, and thieve-knights, which stops at 99.
+        // Thieving runs only in coin-target knight stints (knight-coins, rune-pickaxe) and thieve-knights (99).
         const thieving = planStages().filter(s => {
             const spec = planRowInfo(s.id)!.spec;
             return 'steps' in spec && spec.steps.some(st => /thieving/.test(st.text));
         }).map(s => s.args![1]);
-        expect(thieving).toEqual(['knight-coins', 'thieve-knights']);
+        expect(thieving).toEqual(['knight-coins', 'thieve-knights', 'rune-pickaxe']);
         expect((PLAN_ROWS['knight-coins'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_COINS=');
+        expect((PLAN_ROWS['rune-pickaxe'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_COINS=');
         expect((PLAN_ROWS['thieve-knights'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_LEVEL=99');
     });
 
@@ -100,11 +101,10 @@ describe('the optimized-order stage plan', () => {
         }
     });
 
-    test('the gaps are named, and the practice route ends before the first one', () => {
+    test('every planner row is wired into the practice route with zero gaps', () => {
         const gaps = planGaps();
-        expect(gaps.length).toBeGreaterThan(0);
-        const first = planStages().findIndex(s => s.id === gaps[0]!.stage);
-        expect(IRONMAN_PLAN_STAGES.segments.map(s => s.id)).toEqual(rows().slice(0, first));
+        expect(gaps).toEqual([]);
+        expect(IRONMAN_PLAN_STAGES.segments.map(s => s.id)).toEqual(rows());
         expect(IRONMAN_PLAN_STAGES.segments[1]!.args).toEqual(['--script', PLAN_ROW_SCRIPT, '--row', 'fletch-10-unlock']);
     });
 

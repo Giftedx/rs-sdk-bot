@@ -1399,6 +1399,9 @@ test('dropFightMethod keeps ranged first and magic second, then melee for a non-
  expect(dropFightMethod([{id:STAFF,count:1,slot:3}],[{id:SCIMITAR,count:1},...STRIKE_RUNES],1,50)?.kind).toBe('magic');
  // Coins and runes are not melee weapons: a worn bow with no ammunition still refuses.
  expect(dropFightMethod([{...BOW},{id:882,count:0,slot:13}],[{id:995,count:268},{id:563,count:3}],99,1)).toBeNull();
+ // Named quest blades in the pack (Silverlight, Excalibur) replace a worn bow with no arrows.
+ expect(dropFightMethod([{id:2883,count:1,slot:3}],[{id:2402,count:1}],99,1)).toEqual({kind:'melee',wield:{id:2402,count:1}});
+ expect(dropFightMethod([{id:2883,count:1,slot:3}],[{id:35,count:1}],99,1)).toEqual({kind:'melee',wield:{id:35,count:1}});
 });
 
 test('the Jailer dies to a worn rune scimitar and to a pack scimitar wielded first',async()=>{
@@ -1833,6 +1836,14 @@ test('Prince Ali: soft clay is clay on water, clay is mined with a pickaxe, ashe
  expect(hetty.tools).toEqual([{id:TINDERBOX,count:1}]);
  // A clay seller nearer than any rock keeps clay in the shop plan.
  expect(gatherPlan([{id:434,count:1}],draynor,()=>[],()=>50).still).toEqual([{id:434,count:1}]);
+});
+
+test('Family Crest substitutes regular 3-dose antipoison when 4-dose bottles are unbanked',async()=>{
+ const {crestAntipoisonNeeds}=await import('../src/quest/sweep');
+ const base=needs(presetFor('crest'),false,'crest');
+ expect(plan(crestAntipoisonNeeds(base,[],[]),[],[]).missing).toContainEqual({id:175,count:2});
+ expect(plan(crestAntipoisonNeeds(base,[],[{id:2446,count:2}]),[],[{id:2446,count:2}]).withdraw).toContainEqual({id:2446,count:2});
+ expect(plan(crestAntipoisonNeeds(base,[],[{id:175,count:1}]),[],[{id:175,count:1}]).missing).toContainEqual({id:175,count:1});
 });
 
 test('Scorpion stages an owned antipoison or one shop bottle and confirms each poison cure before the next sting',async()=>{
@@ -2995,4 +3006,18 @@ test('a shop the sweep visits anyway sells its other items with no detour: Princ
     expect(second.still.filter((i) => i.id === 1929).reduce((n, i) => n + i.count, 0)).toBe(2);
     // No unsourced item: the seller is unchanged.
     expect(visitedShopSeller([], shops, seller)(1929)).toBe(400);
+});
+
+test('applyTeleRuneAdds counts all duplicate withdraw entries and preserves quest food rune reserves', async () => {
+    const { applyTeleRuneAdds } = await import('../src/quest/sweep');
+    // tbwt s7 regression: bank holds 67 air runes (556), split across need (18) and combat tool (49) withdraw rows;
+    // must sum both rows (67) instead of adding +3 on top of the first row and overdrawing 70 from 67.
+    const tbwtWithdraw = [{ id: 556, count: 18 }, { id: 556, count: 49 }];
+    applyTeleRuneAdds([{ id: 556, count: 3 }, { id: 563, count: 1 }], tbwtWithdraw, [], [{ id: 556, count: 67 }, { id: 563, count: 5 }], new Map([[556, 18]]), new Map());
+    expect(tbwtWithdraw.filter((w) => w.id === 556).reduce((n, w) => n + w.count, 0)).toBe(67);
+    expect(tbwtWithdraw.find((w) => w.id === 563)?.count).toBe(1);
+    // ikov s8 regression: 563:1 in food (Varrock Teleport) must stay reserved when Camelot travel also wants 563:1.
+    const ikovWithdraw = [{ id: 563, count: 1 }];
+    applyTeleRuneAdds([{ id: 563, count: 1 }], ikovWithdraw, [], [{ id: 563, count: 5 }], new Map(), new Map([[563, 1]]));
+    expect(ikovWithdraw.find((w) => w.id === 563)?.count).toBe(2);
 });

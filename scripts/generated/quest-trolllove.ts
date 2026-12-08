@@ -20,9 +20,19 @@ const TENZING = { x: 2820, z: 3556 };
 const DUNSTAN = { x: 2919, z: 3574 };
 const PRISON_DOOR = { id: 3780, x: 2848, z: 10107 };        // level 1, west wall
 const L1_STAIRS = { id: 3789, x: 2852, z: 10107 };          // level 1 -> 2852,10105 level 0
+const L0_STAIRS = { id: 3788, x: 2852, z: 10106 };          // level 0 -> 2852,10109 level 1
+const L1_STAIRS_S = { id: 3788, x: 2842, z: 10051 };        // level 1 -> 2845,10051 level 2
+const TOP_EXIT = { id: 3774, x: 2838, z: 10090 };           // level 2 -> 2840,3690
 const BACK_EXIT = { id: 3761, x: 2823, z: 10048 };          // level 0 -> 2827,3646
+const SECRET = { id: 3762, x: 2827, z: 3647 };              // -> 2823,10050 level 0
 const ROCKS_BACK = { id: 3748, x: 2833, z: 3628 };          // 3629 -> 3627
 const ROCKS_S = { id: 3748, x: 2856, z: 3612 };             // 3613 -> 3611
+const DEATH_ROCKS_BOTTOM = { id: 3723, x: 2880, z: 3594 };  // 3593 -> 3596
+const EXIT_TUNNEL_EXIT = { id: 5012, x: 2795, z: 3717 };    // -> 2799,10134
+const EXIT_TUNNEL_BOTTOM = { id: 5014, x: 2771, z: 10161 }; // -> 2730,3713
+const ARENA_OUT = { id: 3785, x: 2916, z: 3629 };
+const PASS_IN = { id: 3757, x: 2903, z: 3644 };
+const PASS_OUT = { id: 3758, x: 2906, z: 10036 };
 const STILE = { id: 3730, x: 2817, z: 3562 };
 const TENZING_BACK = { id: 3746, x: 2820, z: 3557 };
 const TENZING_DOOR = { id: 3745, x: 2822, z: 3555 };
@@ -40,7 +50,7 @@ const FROM = process.env.TR_FROM ?? 'start';
 const STAGES = ['start', 'cave', 'arrg'];
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 
-const q = await openQuest({ cap: 4000, eatAt: 50, food: [385], burst: true });
+const q = await openQuest({ cap: 5500, eatAt: 50, food: [385, 373, 379, 365, 361, 329, 333], burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -63,15 +73,60 @@ try {
         const opi = (q.inv().find((i: any) => i.id === id)?.optionsWithIndex ?? []).find((o: any) => /wield|wear|ride/i.test(o.text))?.opIndex ?? 2;
         await q.step(`wield ${id}`, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: opi, reason: 'SDK' }), () => worn(id), 4, 3);
     };
+    let arggProtect: { release(): void } | null = null;
     const pfm = async (on: boolean) => {
-        if (q.prayerGuardOn()) return;
+        if (q.prayerGuardOn()) {
+            if (on) arggProtect ??= q.protectPrayer(PFM);
+            else { arggProtect?.release(); arggProtect = null; }
+            return;
+        }
         const p: any = q.st()?.prayers;
         if (!!p?.activePrayers?.[PFM] === on || (on && (p?.prayerPoints ?? 0) <= 0)) return;
         await q.step(`pfm ${on}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => !!(q.st() as any)?.prayers?.activePrayers?.[PFM] === on, 3, 3);
     };
-    const trollheim = async () => {
+    const trollheimTo = async (dest: 'cave' | 'stronghold') => {
         await closeDlg();
-        await q.teleport('trollheim teleport', 'magic:trollheim_teleport', TROLLHEIM.x, TROLLHEIM.z);
+        if (q.cnt(563) >= 2 && q.cnt(554) >= 2 && (q.s.sdk.getSkill('Magic')?.level ?? 0) >= 61) {
+            await q.teleport('trollheim teleport', 'magic:trollheim_teleport', TROLLHEIM.x, TROLLHEIM.z);
+            if (dest === 'stronghold') await toLevel1();
+            return;
+        }
+        if (q.near(2794, 3719, 15)) {
+            await q.walk('to exit tunnel', [{ x: EXIT_TUNNEL_EXIT.x, z: EXIT_TUNNEL_EXIT.z + 1, tol: 1 }]);
+            await op('exit tunnel', EXIT_TUNNEL_EXIT, () => z() > 10000);
+            await q.walk('to cave exit', [{ x: EXIT_TUNNEL_BOTTOM.x + 1, z: EXIT_TUNNEL_BOTTOM.z + 1, tol: 1 }]);
+            await op('cave exit', EXIT_TUNNEL_BOTTOM, () => z() < 4000);
+        } else if (z() < 3628 && x() >= 2905 && z() >= 3600) {
+            await q.walk('to arena exit', [{ x: ARENA_OUT.x, z: ARENA_OUT.z - 1, tol: 0 }]);
+            await op('arena exit', ARENA_OUT, () => z() >= ARENA_OUT.z);
+            await q.walk('to pass', [{ x: PASS_IN.x, z: PASS_IN.z - 1, tol: 1 }]);
+            await op('pass in', PASS_IN, () => z() > 9000);
+            await q.walk('through pass', [{ x: PASS_OUT.x, z: PASS_OUT.z - 1, tol: 1 }]);
+            await op('pass out', PASS_OUT, () => z() > 3600 && z() < 4000);
+            if (dest === 'stronghold') await toLevel1();
+            return;
+        }
+        if (q.cheb(DEATH_ROCKS_BOTTOM.x, DEATH_ROCKS_BOTTOM.z - 1) > 40) {
+            await q.travel('to death plateau', { x: DEATH_ROCKS_BOTTOM.x, z: DEATH_ROCKS_BOTTOM.z - 1, tol: 2 });
+        }
+        await q.walk('to death rocks', [{ x: DEATH_ROCKS_BOTTOM.x, z: DEATH_ROCKS_BOTTOM.z - 1, tol: 0 }]);
+        await op('death rocks up', DEATH_ROCKS_BOTTOM, () => z() >= 3596);
+        await q.walk('to troll rocks', [{ x: ROCKS_S.x, z: ROCKS_S.z - 1, tol: 0 }]);
+        await op('troll rocks', ROCKS_S, () => z() >= 3613);
+        await q.walk('to back rocks', [{ x: ROCKS_BACK.x, z: ROCKS_BACK.z - 1, tol: 0 }]);
+        await op('back rocks', ROCKS_BACK, () => z() >= 3629);
+        await q.walk('to secret door', [{ x: SECRET.x, z: SECRET.z - 1, tol: 1 }]);
+        await op('secret door', SECRET, () => z() > 10000);
+        await q.walk('to l0 stairs', [{ x: L0_STAIRS.x, z: L0_STAIRS.z - 1, tol: 1 }]);
+        await op('l0 stairs', L0_STAIRS, () => lv() === 1);
+        await q.walk('to prison door in', [{ x: PRISON_DOOR.x, z: PRISON_DOOR.z, tol: 0 }]);
+        await op('prison door out', PRISON_DOOR, () => x() < PRISON_DOOR.x);
+        if (dest === 'cave') {
+            await q.walk('to l1 stairs', [{ x: L1_STAIRS_S.x - 1, z: L1_STAIRS_S.z, tol: 1 }]);
+            await op('l1 stairs up', L1_STAIRS_S, () => lv() === 2);
+            await q.walk('to top exit', [{ x: TOP_EXIT.x - 1, z: TOP_EXIT.z, tol: 0 }]);
+            await op('top exit', TOP_EXIT, () => z() < 4000);
+        }
     };
     // Trollheim to level 1 of the stronghold by the front door (2837,10090 level 2) and the north stairs.
     const toLevel1 = async () => {
@@ -131,7 +186,7 @@ try {
     }
     if (from('cave')) {
         // 7. Trollheim teleport; the ice-troll cave; the crevasse to the top of the slope.
-        await trollheim();
+        await trollheimTo('cave');
         await q.walk('to ice cave', [{ x: CAVE_IN.x + 2, z: CAVE_IN.z, tol: 1 }]);
         await op('ice cave', CAVE_IN, () => z() > 10000);
         await q.walk('to crevasse', [{ x: CREVASSE.x, z: CREVASSE.z - 1, tol: 1 }]);
@@ -171,8 +226,7 @@ try {
         // 9. Weapon and shield back on; Trollheim teleport; Ug takes the Trollweiss (35).
         await wield(ITEM.scimitar);
         await wield(ITEM.shield);
-        await trollheim();
-        await toLevel1();
+        await trollheimTo('stronghold');
         await ug('ug flower', [], () => !q.has(ITEM.flower) && q.sawText(/ok i'll do it/i));
         q.milestone(35);
     }
@@ -204,25 +258,27 @@ try {
         if (z() > 4000) await q.fail('arrg talk');
         await closeDlg();
         await pfm(true);
-        let seen = false, gone = 0;
-        const t1 = q.T();
-        while (gone < 3 && q.T() - t1 < 500) {
-            await q.guard('arrg');
-            if (q.dialogOpen()) { await closeDlg(); continue; }
-            const n = q.npc(/^arrg$/i);
-            if (!n) { if (seen) gone++; await q.waitTicks(1); continue; }
-            seen = true; gone = 0;
-            if (!(n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)) && n.distance > 6) { await q.waitTicks(1); continue; }
-            await q.attack(n);
-            await q.waitUntil(() => !q.npc(/^arrg$/i) || q.dialogOpen(), 6);
+        try {
+            let seen = false, gone = 0;
+            const t1 = q.T();
+            while (gone < 3 && q.T() - t1 < 500) {
+                await q.guard('arrg');
+                if (q.dialogOpen()) { await closeDlg(); continue; }
+                const n = q.npc(/^arrg$/i);
+                if (!n) { if (seen) gone++; await q.waitTicks(1); continue; }
+                seen = true; gone = 0;
+                if (!(n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)) && n.distance > 6) { await q.waitTicks(1); continue; }
+                await q.attack(n);
+                await q.waitUntil(() => !q.npc(/^arrg$/i) || q.dialogOpen(), 6);
+            }
+            if (gone < 3) await q.fail('arrg');
+            q.milestone(40);
+        } finally {
+            await pfm(false);
         }
-        if (gone < 3) await q.fail('arrg');
-        q.milestone(40);
-        await pfm(false);
         // 11. Trollheim teleport; Ug completes the quest.
         await q.waitTicks(2);
-        await trollheim();
-        await toLevel1();
+        await trollheimTo('stronghold');
         await ug('ug end', [], () => questDone);
         await q.waitUntil(() => questDone, 10);
     }

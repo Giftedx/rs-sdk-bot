@@ -2482,7 +2482,7 @@ export function campDeathCredit(o: { witness: boolean; foreign: boolean; xp: num
     return o.witness && !o.foreign && o.xp >= p.hp * 4 && o.loot.length === p.loot.length && o.loot.every(n => n === 1);
 }
 
-export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: number; stop?: () => boolean; returnSafe?: boolean }) {
+export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean }) {
     if (!Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 10000) throw Error('invalid camp cap');
     holdSessionEater(s.sdk);
     const st = () => s.sdk.getState();
@@ -2713,15 +2713,28 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
             if (countPackItems(eq(), activeAmmoId) + held(activeAmmoId) < 1) throw Error('camp ammo depleted');
         }
         if (over() || !witness || !death) throw Error('camp death not observed inside budget');
-        if (!(await waitUntil(s, () => p.loot.every(id => s.sdk.getGroundItems().some(i => i.id === id && i.x === death!.x && i.z === death!.z)), { timeoutTicks: 12 }))) {
+        const countAtDeath = (id: number) =>
+            s.sdk.getGroundItems()
+                .filter(i => i.id === id && i.x === death!.x && i.z === death!.z)
+                .reduce((n, i) => n + i.count, 0);
+        if (!(await waitUntil(s, () => p.loot.every(id => countAtDeath(id) > (ground0.get(`${id}:${death!.x}:${death!.z}`) ?? 0)), { timeoutTicks: 12 }))) {
             throw Error('camp guaranteed loot missing');
         }
-        const fresh = s.sdk.getGroundItems().filter(i => i.x === death!.x && i.z === death!.z && i.id !== activeAmmoId);
-        // A pile left by an earlier kill on this tile (a loot walk cut short by a hit, or a full pack) goes up with this
-        // kill's drop: the kill is then not credited (loot counts above 1), but the next kill here starts clean.
-        // Another player near the camp ends it before this (otherPlayers), so the pile is the camp's own.
-        leftover = fresh.some(i => (ground0.get(`${i.id}:${i.x}:${i.z}`) ?? 0) > 0);
-        const ids = [...new Set(fresh.map(i => i.id))];
+        const allAtDeath = s.sdk.getGroundItems().filter(i => i.x === death!.x && i.z === death!.z && i.id !== activeAmmoId);
+        // A pile left by an earlier kill on this tile (a loot walk cut short by a hit, or a full pack) is in ground0
+        // and OwnKillLootGuard's pre-kill snapshot, so only loot the new count delta from this kill.
+        leftover = allAtDeath.some(i => (ground0.get(`${i.id}:${i.x}:${i.z}`) ?? 0) > 0);
+        const targetUnits = new Map<number, number>();
+        for (const i of allAtDeath) {
+            if (o.lootOnly && !p.loot.includes(i.id)) continue;
+            if (targetUnits.has(i.id)) continue;
+            const prev = ground0.get(`${i.id}:${death!.x}:${death!.z}`) ?? 0;
+            const delta = countAtDeath(i.id) - prev;
+            if (delta > 0) targetUnits.set(i.id, delta);
+        }
+        const invLoot0 = new Map<number, number>(
+            [...targetUnits.keys()].map(id => [id, held(id)]),
+        );
         // When armed with 2H MSB, 1t swap Anti-dragon shield (1540) on before leaving safespot to loot.
         if (isMsb && !eq().some(i => i.slot === 5 && i.id === p.shield) && held(p.shield) > 0) {
             const swap = await equipBatchFastOrBot(s, [p.shield], { timeoutTicks: 4, stop: over });
@@ -2729,24 +2742,60 @@ export async function runRangedCamp(s: CombatSession, p: CampProfile, o: { cap: 
             swappedShield = true;
         }
         const client = s.client as { objType: (id: number) => { cost: number; stackable: boolean } };
-        const picked = await runVisibleGroundLoot(
-            {
-                state: () => {
-                    const v = st();
-                    return v && { ...v, groundItems: v.groundItems.filter(i => i.x === death!.x && i.z === death!.z && ids.includes(i.id)) };
+        const maxUnits = [...targetUnits.values()].reduce((n, c) => n + c, 0);
+        const picked = maxUnits > 0
+            ? await runVisibleGroundLoot(
+                {
+                    state: () => {
+                        const v = st();
+                        if (!v) return v;
+                        const remainingById = new Map<number, number>();
+                        for (const [id, want] of targetUnits) {
+                            const gained = held(id) - (invLoot0.get(id) ?? 0);
+                            if (want - gained > 0) remainingById.set(id, want - gained);
+                        }
+                        return {
+                            ...v,
+                            groundItems: v.groundItems.filter(i => {
+                                if (i.x !== death!.x || i.z !== death!.z) return false;
+                                const rem = remainingById.get(i.id) ?? 0;
+                                if (rem <= 0) return false;
+                                const def = client.objType(i.id);
+                                return !def?.stackable || i.count <= rem;
+                            }),
+                        };
+                    },
+                    tick: () => s.tick(),
+                    stop: over,
+                    definition: id => client.objType(id),
+                    pickup: async i => (await s.sdk.sendPickup(i.x, i.z, i.id)).success,
+                    wait: (test, ticks) => waitUntil(s, test, { timeoutTicks: ticks }),
+                    step: () => waitTicks(s, 1),
+                    clearModal: async () => {
+                        await s.sdk.sendCloseModal();
+                    },
                 },
-                tick: () => s.tick(),
-                stop: over,
-                definition: id => client.objType(id),
-                pickup: async i => (await s.sdk.sendPickup(i.x, i.z, i.id)).success,
-                wait: (test, ticks) => waitUntil(s, test, { timeoutTicks: ticks }),
-                step: () => waitTicks(s, 1),
-                clearModal: async () => {
-                    await s.sdk.sendCloseModal();
-                },
-            },
-            { mode: 'list', ids, names: [], minimumValue: 0, maximumValue: 2147483647, radius: 12, maximumUnits: fresh.reduce((n, i) => n + i.count, 0), cap: 40, idleTicks: 12 },
-        );
+                { mode: 'list', ids: [...targetUnits.keys()], names: [], minimumValue: 0, maximumValue: 2147483647, radius: 12, maximumUnits: maxUnits, cap: 40, idleTicks: 12 },
+            )
+            : { acquired: {} as Record<number, number> };
+        if (
+            o.recoverAmmo
+            && !over()
+            && !unsafe()
+            && (ground0.get(`${activeAmmoId}:${death!.x}:${death!.z}`) ?? 0) === 0
+            && (inv().length < 28 || held(activeAmmoId) > 0)
+        ) {
+            const ammoPiles = s.sdk.getGroundItems()
+                .filter(i => i.x === death!.x && i.z === death!.z && i.id === activeAmmoId && i.reachable !== false)
+                .sort((a, b) => b.count - a.count);
+            for (const pile of ammoPiles.slice(0, 2)) {
+                if (over() || unsafe()) break;
+                const beforeAmmo = held(activeAmmoId);
+                const r = await s.sdk.sendPickup(pile.x, pile.z, pile.id);
+                if (!r.success) break;
+                await waitUntil(s, () => over() || unsafe() || held(activeAmmoId) > beforeAmmo, { timeoutTicks: 6 });
+            }
+        }
         drops = Object.fromEntries(Object.entries(picked.acquired).filter(([id]) => Number(id) !== activeAmmoId));
     } catch (e) {
         failure = String(e);

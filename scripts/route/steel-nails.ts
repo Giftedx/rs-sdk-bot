@@ -13,6 +13,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { SMITHING_INTERFACE, HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
+import { leaveTrollStronghold } from '../../packages/workers/src/quest/sweep-travel';
 import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
 
 export const COAL = 453, STEEL_BAR = 2353, STEEL_NAILS = 1539;
@@ -80,6 +81,8 @@ export async function steelNails(s: Session, nails = 12) {
     const start = s.tick();
     const bars = steelBarsFor(nails, held(s, STEEL_NAILS));
     if (bars === 0) return { nails: held(s, STEEL_NAILS), bars: 0, ticks: 0 };
+    const exit = await leaveTrollStronghold(s);
+    if (!exit.ok) throw Error(exit.detail ?? 'Troll Stronghold exit failed');
     await walk(s, FALADOR_WEST_BANK, 'Falador bank');
     if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
     await depositPack(s, i => i.id === STEEL_NAILS || i.id === STEEL_BAR || i.id === KNIFE || i.id === NORMAL_LOG);

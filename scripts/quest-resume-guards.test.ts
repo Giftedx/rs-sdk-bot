@@ -150,4 +150,8 @@ test('validateEntranaDungeonEntry blocks low food or drained Prayer >= 43 with n
     expect(validateEntranaDungeonEntry({
         foodCount: 10, prayerBase: 94, prayerPoints: 1, prayerPotCount: 0, windBolt: false,
     })).toContain(`>= ${ZANARIS_PRAYER_MIN}`);
+
+    expect(validateEntranaDungeonEntry({
+        foodCount: 5, prayerBase: 47, prayerPoints: 47, prayerPotCount: 0, windBolt: false, prayerGuard: true,
+    })).toBeNull();
 });

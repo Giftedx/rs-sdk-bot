@@ -10,7 +10,7 @@ import { getWorld, randomEventsOf } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { sharedLootTables, unitValue, pileValue, type LootTables } from '../../../core/src/loot';
 import { potionCareRecipe } from '../../../core/src/native-potion';
-import { holdSessionPrayer } from '../../../core/src/prayer-guard';
+import { hasSessionPrayerGuard, holdSessionPrayer } from '../../../core/src/prayer-guard';
 import {
     BONE_BURY_INPUT_DELAY,
     COOKED_KARAMBWAN_ID,
@@ -472,6 +472,7 @@ export function hasOpenBotPrayerGuard(s: unknown): boolean {
         const unwrapped = unwrapGuarded(cur);
         for (const candidate of [cur, unwrapped]) {
             if (randomEventsOf(candidate as Session)) return true;
+            if (hasSessionPrayerGuard((candidate as { sdk?: object } | null | undefined)?.sdk)) return true;
             const exec = (candidate as { client?: { executeBotAction?: { name?: string } } } | null | undefined)?.client
                 ?.executeBotAction;
             if (typeof exec === 'function' && exec.name !== 'executeBotAction' && !exec.name) {
@@ -1050,14 +1051,14 @@ export async function withdrawFastOrBot(
     requests: readonly { id: number; amount: number }[],
     options: { timeoutTicks?: number } = {},
 ): Promise<{ ok: boolean; withdrawn: Record<number, number>; ticks: number; missing?: number }> {
-    const valid = requests.filter(r => r.amount > 0);
+    const valid = requests.filter(r => r.amount === -1 || r.amount > 0);
     if (!valid.length) return { ok: true, withdrawn: {}, ticks: 0 };
 
     if (canUseFastBankDirect(s)) {
         const bankRows: { id: number; count: number }[] = s.sdk?.getState?.()?.bank?.items ?? [];
         const normalized = valid.map(req => {
             const row = bankRows.find(b => b.id === req.id && b.count > 0);
-            return row && req.amount >= row.count ? { id: req.id, amount: -1 } : req;
+            return row && (req.amount === -1 || req.amount >= row.count) ? { id: req.id, amount: -1 } : req;
         });
         return withdrawBatchFast(
             s as unknown as FastBankSession,
@@ -1077,7 +1078,7 @@ export async function withdrawFastOrBot(
         const row = rows.find((i: any) => i.id === req.id && i.count > 0);
         if (!row) return { ok: false, withdrawn, ticks: nowTick() - start, missing: req.id };
         const before = countInv(req.id);
-        const take = Math.min(req.amount, row.count);
+        const take = req.amount === -1 ? row.count : Math.min(req.amount, row.count);
         const r = await s.bot.withdrawItem(row as any, take, { asNote: false });
         if (r && r.success === false) return { ok: false, withdrawn, ticks: nowTick() - start };
         if (hasTick && countInv(req.id) < before + take) {

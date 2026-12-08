@@ -110,6 +110,7 @@ try {
         await closeDlg();
     };
     const give = async (label: string, item: number, reply: RegExp) => {
+        if (!q.has(item)) await q.fail(`missing ${label} item ${item}`);
         await q.step(label, async () => { await closeDlg(); const n = q.npc(/princess astrid/i); return n ? q.useOnNpc(item, n) : q.walk('astrid', [{ ...ASTRID, tol: 2 }]); },
             () => q.dialogOpen() || !q.has(item), 10, 4);
         await q.converse([/^yes$/i], () => !q.has(item) && q.sawText(reply) && !q.dialogOpen(), 30);
@@ -117,8 +118,9 @@ try {
         await closeDlg();
     };
     // One Astrid talk per call; stops on the reply that shows the answer counted (or the set's end).
+    // @multi4miscrand shuffles options per seed, so talk uses empty patterns and lets regex matching pick the answer.
     const astrid = async (label: string, pats: RegExp[], ok: () => boolean) => {
-        await q.talk(label, /princess astrid/i, pats, ok, ASTRID, 80);
+        await q.talk(label, /princess astrid/i, pats, ok, ASTRID, 80, false, []);
         await closeDlg();
     };
     const astridSet = async (n: number, pats: RegExp[], replies: RegExp[], end?: RegExp) => {

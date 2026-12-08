@@ -10,6 +10,7 @@
 // Server truth: quests/quest_zombiequeen/scripts/*.rs2, areas/area_karamja/scripts/trufitus.rs2.
 // ZQ_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
+import { enterShiloVillage } from '../../packages/workers/src/quest/legends-prep';
 
 const ITEM = { belt: 625, spade: 952, candle: 33, rope: 954, chisel: 1755, wire: 1794, bones: 526, zbones: 610,
     shard: 604, key: 605, tattered: 607, crumpled: 608, pommel: 623, crystal: 611, notes: 624, ibeads: 618,
@@ -184,6 +185,15 @@ try {
         await q.walk('to stacked rocks', [{ x: 2762, z: 2989, tol: 1 }]);
         await act('crawl', () => q.opLoc(loc(CAIRN), 2), [/yes please/i], () => z() > 9000, 25, 6);
     };
+    const exitBerviriusTomb = async () => {
+        await q.walk('to holds', [{ x: HOLDS.x - 1, z: HOLDS.z, tol: 1 }]);
+        for (let i = 0; i < 6 && z() > 9000; i++) {
+            await q.guard('holds');
+            await q.opLoc(loc(HOLDS), 1);
+            await q.waitUntil(() => z() < 9000, 12);
+        }
+        if (z() > 9000) await q.fail('holds');
+    };
 
     // Off Cairn Isle: the bridge east, then the climbing rocks from the west side jump 4 tiles east (:544-558).
     const fromCairn = async () => {
@@ -273,13 +283,7 @@ try {
         await act('dead beads', () => q.useOnItem(ITEM.wire, ITEM.ibeads), [], () => q.has(ITEM.dbeads), 10, 3);
         await drop('tomb leftovers', [ITEM.notes]);
         q.milestone('beads');
-        await q.walk('to holds', [{ x: HOLDS.x - 1, z: HOLDS.z, tol: 1 }]);
-        for (let i = 0; i < 6 && z() > 9000; i++) {
-            await q.guard('holds');
-            await q.opLoc(loc(HOLDS), 1);
-            await q.waitUntil(() => z() < 9000, 12);
-        }
-        if (z() > 9000) await q.fail('holds');
+        await exitBerviriusTomb();
     }
     if (from('bury')) {
         // 6. Zadimus' remains buried in Tai Bwo Wannai (2794-2798, 3087-3090) give the bone shard (:948-972).
@@ -402,6 +406,10 @@ try {
         await act('remains on dolmen', () => q.useOnLoc(ITEM.corpse, loc(DOLMEN)), [], () => questDone, 25, 4);
         await q.converse([], () => !q.dialogOpen(), 10);
         q.milestone(15);
+        await exitBerviriusTomb();
+        await fromCairn();
+        await enterShiloVillage(q as any);
+        await q.walk('to shilo bank', [{ x: 2852, z: 2955, tol: 1 }]);
         off();
         await q.end(questDone, 'qp=2');
     }

@@ -108,7 +108,7 @@ try {
         }
     };
     const pots = () => PRAYER_POT.filter(id => q.has(id)).length;
-    const drinkPrayer = async () => { const p = PRAYER_POT.find(id => q.has(id)); if (p) { await held1(p); await q.waitTicks(2); } };
+    const drinkPrayer = async () => { const p = PRAYER_POT.find(id => q.has(id)); if (p) { const before = prayer(); await held1(p); await q.waitUntil(() => prayer() > before, 5); } };
     const pfm = async (on: boolean) => {
         if (process.env.PRAYER_GUARD !== '0') return;
         if (pfmOn() !== on && (!on || prayer() > 0)) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
@@ -129,7 +129,7 @@ try {
         for (let k = 0; k < 10; k++) {
             const fid = LEGENDS_FOOD_PRIORITY.find(id => q.has(id));
             if (q.hp() < hpMax() * hpFrac && fid !== undefined) await held1(fid);
-            else if (process.env.PRAYER_GUARD === '0' && prayer() < prMax() * prFrac && pots()) await drinkPrayer();
+            else if (prayer() < prMax() * prFrac && pots()) await drinkPrayer();
             else return;
             await q.waitTicks(3);
         }
@@ -177,7 +177,11 @@ try {
     const useItems = (label: string, a: number, b: number, ok: () => boolean, ticks = 20) => must(label, drive(label, [], ok, ticks, () => q.useOnItem(a, b), 4));
 
     // ---- Survival ----
-    const attackers = () => npcsOf(ANIMALS).filter(n => n.distance <= 1 && !ignored.has(n.index) && (n.targetIndex !== -1 || tick() - lastHit < 6));
+    const selfTarget = () => {
+        const slot = (q.s as any).client?.selfSlot;
+        return Number.isSafeInteger(slot) ? 32768 + (slot as number) : -1;
+    };
+    const attackers = () => npcsOf(ANIMALS).filter(n => !ignored.has(n.index) && ((n.targetIndex === selfTarget() && n.distance <= 3) || (n.distance <= 1 && (n.targetIndex !== -1 || tick() - lastHit < 6))));
     const ignored = new Set<number>();
     const fightOff = async (label: string) => {
         let last = -100, xp0 = q.xp('Hitpoints'), progress = tick();
@@ -191,32 +195,35 @@ try {
             await q.waitTicks(1);
         }
     };
-    // Melee until done(): nearest of ids, or one locked instance; Protect from Melee, prayer and boost upkeep.
-    const fight = async (label: string, ids: number[], done: () => boolean, ticks: number, o: { home?: Tile; boost?: boolean } = {}) => {
-        let target = -1, last = -100, sip = -100;
-        for (let t = 0; t < ticks && !done(); t++) {
-            await q.guard(label);
-            const d: any = q.s.sdk.getDialog();
-            if (d?.isOpen && !d.isWaiting) { await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
-            if (process.env.PRAYER_GUARD === '0') {
-                if (prayer() < 20 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
-                if (!pfmOn() && prayer() > 0) await pfm(true);
-            }
-            if (o.boost && tick() - sip >= 3) {
-                const boost = (k: string, pots2: number[]) => { const s: any = q.s.sdk.getSkill(k); return s && s.level - s.baseLevel < 8 ? pots2.find(id => q.has(id)) : undefined; };
-                const b = boost('Attack', SUPER_ATT) ?? boost('Strength', SUPER_STR);
-                if (b) { sip = tick(); await held1(b); }
-            }
-            const all = npcsOf(ids);
-            let n = all.find(k => k.index === target);
-            if (!n) { n = all[0]; if (n) { target = n.index; last = -100; } }
-            if (!n) { if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
-            if (tick() - last >= (n.distance > 1 ? 4 : 10)) { last = tick(); await attack(n); }
-            await q.waitTicks(1);
-        }
-        await pfm(false);
-        if (!done()) await q.fail(`${label}: fight not done`);
+    const withPfm = async <T>(fn: () => Promise<T>): Promise<T> => {
+        const h = q.prayerGuardOn() && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 ? q.protectPrayer(PFM) : null;
+        try { return await fn(); } finally { h?.release(); }
     };
+    // Melee until done(): nearest of ids, or one locked instance; Protect from Melee, prayer and boost upkeep.
+    const fight = async (label: string, ids: number[], done: () => boolean, ticks: number, o: { home?: Tile; boost?: boolean } = {}) => withPfm(async () => {
+            let target = -1, last = -100, sip = -100;
+            for (let t = 0; t < ticks && !done(); t++) {
+                await q.guard(label);
+                const d: any = q.s.sdk.getDialog();
+                if (prayer() < 15 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
+                if (d?.isOpen && !d.isWaiting) { await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
+                if (process.env.PRAYER_GUARD === '0' && !pfmOn() && prayer() > 0) await pfm(true);
+                if (o.boost && tick() - sip >= 3) {
+                    const boost = (k: string, pots2: number[]) => { const s: any = q.s.sdk.getSkill(k); return s && s.level - s.baseLevel < 8 ? pots2.find(id => q.has(id)) : undefined; };
+                    const b = boost('Attack', SUPER_ATT) ?? boost('Strength', SUPER_STR);
+                    if (b) { sip = tick(); await held1(b); }
+                }
+                const all = npcsOf(ids);
+                let n = all.find(k => k.index === target);
+                if (!n) { n = all[0]; if (n) { target = n.index; last = -100; } }
+                if (!n) { if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
+                const alreadyEngaged = Boolean((q.st() as any)?.player?.combat?.inCombat) && n.distance <= 1;
+                if (tick() - last >= (n.distance > 1 ? 4 : alreadyEngaged ? 25 : 10)) { last = tick(); await attack(n); }
+                await q.waitTicks(1);
+            }
+            await pfm(false);
+            if (!done()) await q.fail(`${label}: fight not done`);
+    });
 
     // ---- Jungle ----
     const jungleAt = (cx: number, cz: number) => q.findLoc((l: any) => JUNGLE.includes(l.id) && l.x === cx && l.z === cz);
@@ -447,14 +454,12 @@ try {
         }
         for (let k = 0; k < 20 && !q.has(ITEM.bowlBless); k++) {
             await q.guard('bless');
-            if (prayer() < 42) {
-                if (pots()) await drinkPrayer();
-                else if (SOLO) {
-                    await beltNorth('bless recharge');
-                    await (await loadPrep()).rechargePrayerForBlessing(q as any);
-                    await beltSouth('bless retry in');
-                    await walk('bless spot', GUJUO_SPOT, 1);
-                }
+            while (prayer() < 42 && pots()) await drinkPrayer();
+            if (prayer() < 42 && SOLO) {
+                await beltNorth('bless recharge');
+                await (await loadPrep()).rechargePrayerForBlessing(q as any);
+                await beltSouth('bless retry in');
+                await walk('bless spot', GUJUO_SPOT, 1);
             }
             if (prayer() < 42) await q.fail('prayer below 42 and no potion for the blessing');
             await gujuo('bless', GUJUO_SPOT, [/^Yes, I'd like (you )?to bless my gold bowl\.$/, /^Ok thanks for your help\.$/, /^Ok, thanks\.\.\. Goodbye\.$/], () => (q.has(ITEM.bowlBless) && !open()) || (prayer() < 42 && !open()), 300);
@@ -490,30 +495,37 @@ try {
         await trialsBack();
         await walk('fire wall 2', { x: 2787, z: 9326 }, 0);
         await useUntil('octagram', ITEM.bowlPure, LOC.fireWall, () => x() >= 2789, [], 30);
-        await topUp(0.85, 0);
+        await topUp(0.85, 0.1);
         const m4 = mark();
-        await must('summon', drive('summon', [], () => npcsOf([NPC.nez]).length > 0 && !open(), 60, () => { const n = npcsOf([NPC.ungadulu])[0]; return n ? q.useOnNpc(ITEM.book, n) : undefined; }, 5));
-        await fight('nezikchened', [NPC.nez], () => seen(/pile of ashes/i, m4), 600);
+        await withPfm(async () => {
+            await must('summon', drive('summon', [], () => npcsOf([NPC.nez]).length > 0 && !open(), 60, () => { const n = npcsOf([NPC.ungadulu])[0]; return n ? q.useOnNpc(ITEM.book, n) : undefined; }, 5));
+            await fight('nezikchened', [NPC.nez], () => seen(/pile of ashes/i, m4), 600);
+        });
         await shut();
         await topUp(0.8, 0);
         q.milestone('B');
     };
     const trialsBack = async () => {
         // A death wing hit closes every gate page, and each leaf answers only from its own tile.
+        const me = () => {
+            const slot = (q.s as any).client?.selfSlot;
+            return Number.isSafeInteger(slot) ? 32768 + (slot as number) : -1;
+        };
         const wings = () => npcsOf([NPC.deathwing]).filter(w => w.distance <= 5 && w.z < 9314);
+        const gateWings = () => wings().filter(w => w.targetIndex === me() || w.distance <= 2);
         for (let k = 0; k < 14 && z() < 9314; k++) {
             await q.guard('str gate back');
-            // Every wing hit, even a 0, closes the page chain (7 pages), so a wing that hits the bot dies first.
+            // Every wing hit, even a 0, closes the page chain (7 pages), so any engaging/adjacent wing dies first.
             let wing = -1;
-            for (let t = 0; t < 120 && wings().length && tick() - lastHit < 10; t++) {
+            for (let t = 0; t < 120 && (gateWings().length > 0 || (wings().length > 0 && tick() - lastHit < 10)); t++) {
                 await q.guard('death wing');
-                const w = wings().find(k2 => k2.index === wing) ?? wings()[0]!;
+                const w = (gateWings().find(k2 => k2.index === wing) ?? gateWings()[0] ?? wings().find(k2 => k2.index === wing) ?? wings()[0])!;
                 if (w.index !== wing || t % 4 === 0) { wing = w.index; await attack(w); }
                 await q.waitTicks(1);
             }
             const [leaf, tile] = k % 2 ? [LOC.strGate, { x: 2809, z: 9313 }] : [LOC.strGateL, { x: 2810, z: 9313 }];
             if (q.cheb(tile.x, tile.z) > 0) await q.dash('str gate tile', tile.x, tile.z, 1, 15);
-            await drive('str gate back', [/^Yes, I'm very strong, I'll force them open\.$/], () => (z() >= 9314 && !open()) || (tick() - lastHit < 2 && wings().length > 0), 40, () => opL(leaf, 1), 8);
+            await drive('str gate back', [/^Yes, I'm very strong, I'll force them open\.$/], () => (z() >= 9314 && !open()) || (gateWings().length > 0 && !open()), 40, () => opL(leaf, 1), 8);
         }
         if (z() < 9314) await q.fail('str gate back');
         for (const [b, zz] of [[LOC.boulder3, 9321], [LOC.boulder2, 9325], [LOC.boulder1, 9329]] as Array<[L, number]>) await opUntil('boulder back', b, 1, () => z() >= zz, [/^Yes, I'll try to climb out\.$/], 60, 6);
@@ -523,12 +535,37 @@ try {
         await opUntil('crevice', LOC.crevice, 2, () => x() <= 2798, [/^Yes please!$/], 60, 6);
     };
 
-    // ---- C: seeds, dried pool, potion, winch, heroes, heart, dagger ----
-    const chain = async (obstacles: Array<[L, Tile | undefined, () => boolean]>) => {
-        for (const [l, stand, ok] of obstacles) {
-            if (stand) await walk(`to ${l.id}`, stand, 0);
-            await opUntil(`obstacle ${l.id}`, l, 1, ok, [/nothing more exciting/i, /want to climb over/i], 60, 8);
+    const pocket = (): string => {
+        const px = x(), pz = z();
+        if (px < 2368 || px > 2431 || pz < 4702 || pz > 4740) return 'C';
+        if ((px >= 2377 && px <= 2380 && pz >= 4711 && pz <= 4716) || (px >= 2378 && px <= 2380 && pz === 4717)) return 'A';
+        if (px >= 2375 && px <= 2377 && pz >= 4717 && pz <= 4727) return 'K';
+        if ((px === 2378 && pz >= 4728 && pz <= 4730) || (px >= 2379 && px <= 2382 && pz >= 4729 && pz <= 4730)) return 'E';
+        if ((px >= 2382 && px <= 2384 && pz === 4728) || (px >= 2384 && px <= 2387 && pz >= 4726 && pz <= 4727)) return 'F';
+        if (px >= 2388 && px <= 2391 && pz >= 4725 && pz <= 4730) return 'H';
+        if (px >= 2390 && px <= 2391 && pz >= 4719 && pz <= 4723) return 'I';
+        return 'C';
+    };
+    const toLanding: Record<string, [L, Tile, string]> = {
+        C: [loc(2964, 2390, 4718), { x: 2390, z: 4717 }, 'I'], I: [loc(2963, 2390, 4724), { x: 2390, z: 4723 }, 'H'], H: [loc(2962, 2387, 4728), { x: 2388, z: 4728 }, 'F'],
+        F: [loc(2961, 2382, 4729), { x: 2382, z: 4728 }, 'E'], E: [loc(2960, 2377, 4728), { x: 2378, z: 4728 }, 'K'], K: [loc(2959, 2377, 4717), { x: 2376, z: 4717 }, 'A'],
+    };
+    const toCave: Record<string, [L, Tile, string]> = {
+        A: [loc(2959, 2377, 4717), { x: 2378, z: 4717 }, 'K'], K: [loc(2960, 2377, 4728), { x: 2377, z: 4727 }, 'E'], E: [loc(2961, 2382, 4729), { x: 2382, z: 4730 }, 'F'],
+        F: [loc(2962, 2387, 4728), { x: 2387, z: 4727 }, 'H'], H: [loc(2963, 2390, 4724), { x: 2390, z: 4725 }, 'I'], I: [loc(2964, 2390, 4718), { x: 2390, z: 4719 }, 'C'],
+    };
+    const traverse = async (table: Record<string, [L, Tile, string]>, goal: string) => {
+        for (let k = 0; k < 16 && pocket() !== goal; k++) {
+            const from = pocket(), step = table[from];
+            if (!step) await q.fail(`no way from pocket ${from}`);
+            const [l, stand, next] = step!;
+            await walk(`pocket ${from}`, stand, 0);
+            // A fall lands in the main cave; a tile on the climb itself reads as no pocket, so only a still bot counts.
+            let at = '', still = 0;
+            const arrived = () => { const here = `${x()},${z()}`; still = here === at ? still + 1 : 0; at = here; return !open() && (pocket() === next || (pocket() !== from && still >= 4)); };
+            await opUntil(`pocket ${from} to ${next}`, l, 1, arrived, [/nothing more exciting/i, /want to climb over/i], 90, 10);
         }
+        if (pocket() !== goal) await q.fail(`pocket ${pocket()}, wanted ${goal}`);
     };
     const segC = async () => {
         if (process.env.LEG_C2 !== '1') {
@@ -584,21 +621,14 @@ try {
             // The SDK has no spell-on-loc action: OPLOCT is x, z, loc id, spell component (Client.ts TGT_LOC).
             const c: any = (q.s as any).client, g = LOC.magicGate;
             c.writeOpcode(ClientProt.OPLOCT); c.out.p2(g.x); c.out.p2(g.z); c.out.p2(g.id); c.out.p2(componentId('magic:water_orb')); c.flush?.();
-        }, 6));
+        }, 12));
         q.milestone('magic gate');
         await walk('winch', { x: 2760, z: 9328 }, 2);
         await useUntil('rope', ITEM.rope, LOC.winch, () => !q.has(ITEM.rope), [], 20, 4);
         await opUntil('winch', LOC.winchRope, 1, () => x() < 2500, [/shimmy down/i], 40, 8, [2934, 2935]);
         await shut();
         q.milestone('caves');
-        await chain([
-            [loc(2959, 2377, 4717), undefined, () => x() <= 2376],
-            [loc(2960, 2377, 4728), { x: 2377, z: 4727 }, () => x() >= 2378 && z() >= 4728],
-            [loc(2961, 2382, 4729), { x: 2382, z: 4730 }, () => z() <= 4728 && x() >= 2382],
-            [loc(2962, 2387, 4728), undefined, () => x() >= 2388],
-            [loc(2963, 2390, 4724), undefined, () => z() <= 4723],
-            [loc(2964, 2390, 4718), undefined, () => z() <= 4717],
-        ]);
+        await traverse(toCave, 'C');
         for (const [id, crystal, home] of [[NPC.san, ITEM.crystalA, { x: 2386, z: 4707 }], [NPC.irvig, ITEM.crystalB, { x: 2402, z: 4706 }], [NPC.ranalph, ITEM.crystalC, { x: 2409, z: 4699 }]] as Array<[number, number, Tile]>) {
             await room(1);
             await topUp(0.8, 0.6);
@@ -626,38 +656,6 @@ try {
     };
 
     // ---- D: Viyeldi, water, tree, totem, final fight ----
-    const pocket = (): string => {
-        const px = x(), pz = z();
-        if (px < 2368 || px > 2431 || pz < 4702 || pz > 4740) return 'C';
-        if (px >= 2378 && px <= 2380 && pz >= 4711 && pz <= 4717) return 'A';
-        if (px >= 2375 && px <= 2377 && pz >= 4717 && pz <= 4727) return 'K';
-        if ((px === 2378 && pz >= 4728 && pz <= 4730) || (px >= 2379 && px <= 2382 && pz >= 4729 && pz <= 4730)) return 'E';
-        if ((px >= 2382 && px <= 2384 && pz === 4728) || (px >= 2384 && px <= 2387 && pz >= 4726 && pz <= 4727)) return 'F';
-        if (px >= 2388 && px <= 2391 && pz >= 4725 && pz <= 4730) return 'H';
-        if (px >= 2390 && px <= 2391 && pz >= 4719 && pz <= 4723) return 'I';
-        return 'C';
-    };
-    const toLanding: Record<string, [L, Tile, string]> = {
-        C: [loc(2964, 2390, 4718), { x: 2390, z: 4717 }, 'I'], I: [loc(2963, 2390, 4724), { x: 2390, z: 4723 }, 'H'], H: [loc(2962, 2387, 4728), { x: 2388, z: 4728 }, 'F'],
-        F: [loc(2961, 2382, 4729), { x: 2382, z: 4728 }, 'E'], E: [loc(2960, 2377, 4728), { x: 2378, z: 4728 }, 'K'], K: [loc(2959, 2377, 4717), { x: 2376, z: 4717 }, 'A'],
-    };
-    const toCave: Record<string, [L, Tile, string]> = {
-        A: [loc(2959, 2377, 4717), { x: 2378, z: 4717 }, 'K'], K: [loc(2960, 2377, 4728), { x: 2377, z: 4727 }, 'E'], E: [loc(2961, 2382, 4729), { x: 2382, z: 4730 }, 'F'],
-        F: [loc(2962, 2387, 4728), { x: 2387, z: 4727 }, 'H'], H: [loc(2963, 2390, 4724), { x: 2390, z: 4725 }, 'I'], I: [loc(2964, 2390, 4718), { x: 2390, z: 4719 }, 'C'],
-    };
-    const traverse = async (table: Record<string, [L, Tile, string]>, goal: string) => {
-        for (let k = 0; k < 10 && pocket() !== goal; k++) {
-            const from = pocket(), step = table[from];
-            if (!step) await q.fail(`no way from pocket ${from}`);
-            const [l, stand, next] = step!;
-            await walk(`pocket ${from}`, stand, 0);
-            // A fall lands in the main cave; a tile on the climb itself reads as no pocket, so only a still bot counts.
-            let at = '', still = 0;
-            const arrived = () => { const here = `${x()},${z()}`; still = here === at ? still + 1 : 0; at = here; return !open() && (pocket() === next || (pocket() !== from && still >= 4)); };
-            await opUntil(`pocket ${from} to ${next}`, l, 1, arrived, [/nothing more exciting/i, /want to climb over/i], 60, 10);
-        }
-        if (pocket() !== goal) await q.fail(`pocket ${pocket()}, wanted ${goal}`);
-    };
     const north = () => z() >= 4691;                          // north of the barrier, in the caves
     const toRope = async () => {
         if (!north()) { await walk('barrier', { x: 2421, z: 4690 }, 0); await opUntil('barrier north', LOC.barrier, 1, north, [], 30, 6); }
@@ -688,8 +686,10 @@ try {
         await topUp(0.7, 0.5);
         const m = mark();
         const pushBoulder = () => { const b = npcsOf([NPC.boulder]).filter(n => q.cheb(n.x, n.z) <= 4)[0]; return b ? q.s.direct({ type: 'interactNpc', npcIndex: b.index, optionIndex: 1, reason: 'SDK' }) : undefined; };
-        await must('reveal', drive('reveal', [], () => npcsOf([NPC.nez]).length > 0, 60, pushBoulder, 8));
-        await fight('nezikchened water', [NPC.nez], () => seen(/falls to the floor in a pile of ashes/i, m), 900, { boost: true });
+        await withPfm(async () => {
+            await must('reveal', drive('reveal', [], () => npcsOf([NPC.nez]).length > 0, 60, pushBoulder, 8));
+            await fight('nezikchened water', [NPC.nez], () => seen(/falls to the floor in a pile of ashes/i, m), 900, { boost: true });
+        });
         await shut();
         q.milestone('nez water');
         for (let k = 0; k < 6 && !q.has(ITEM.bowlPure); k++) {
@@ -728,6 +728,10 @@ try {
             await shut();
         }
         if (!planted) await q.fail('not planted');
+        if (!q.has(ITEM.axe) && worn(ITEM.axe)) {
+            if (!free()) await dropIds([ITEM.seedsGerm]);
+            await must('unequip axe', drive('unequip axe', [], () => q.has(ITEM.axe), 20, () => q.s.sdk.sendUseEquipmentItem(3, 1), 3));
+        }
         for (const [id, item, a, b] of [[2946, ITEM.bowlPure, /water the Yommi tree/i, /tall enough now/i], [2948, ITEM.axe, /prepare to chop/i, /chop the Yommi tree down/i], [2950, ITEM.axe, /professionally wield/i, /trim the branches/i], [2952, ITEM.axe, /professionally wield/i, /carve a wonderful totem pole/i]] as Array<[number, number, RegExp, RegExp]>) {
             const m4 = mark();
             await drive(`tree ${id}`, [], () => seen(a, m4), 40, () => { const l = q.findLoc((k: any) => k.id === id); return l ? q.useOnLoc(item, l) : undefined; }, 8);
@@ -738,7 +742,13 @@ try {
         if (!free()) await dropIds([ITEM.seedsGerm]);
         await must('totem', drive('totem', [], () => q.has(ITEM.totem), 40, () => { const l = q.findLoc((k: any) => k.id === 2954); return l ? q.opLoc(l, 1) : undefined; }, 5));
         q.milestone('totem');
-        if (SOLO && LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 6) {
+        if (![1305, 1434, 1377, 3204, 1333, 1303, 1289, 1329, 1359].some(id => worn(id)) && q.has(ITEM.axe)) {
+            await must('equip axe', drive('equip axe', [], () => worn(ITEM.axe), 12, () => {
+                const it = q.inv().find((e: any) => e.id === ITEM.axe);
+                return it ? q.s.bot.equipItem(it) : undefined;
+            }, 3));
+        }
+        if (SOLO && (LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 10 || !pots() || prayer() < 35)) {
             await beltNorth('out final');
             await (await loadPrep()).soloRestockE(q as any);
             await beltSouth('in final');
@@ -746,8 +756,10 @@ try {
         await topUp(0.8, 0.7);
         await walk('pole', { x: 2792, z: 2909 }, 2);
         const m5 = mark();
-        await useUntil('evil pole', ITEM.totem, LOC.pole, () => seen(/defile my sanctuary/i, m5), [], 120, 8);
-        await fight('final', [NPC.nez, NPC.san, NPC.irvig, NPC.ranalph], () => seen(/Heard it all before|final killing blow/i, m5), 1500, { boost: true });
+        await withPfm(async () => {
+            await useUntil('evil pole', ITEM.totem, LOC.pole, () => seen(/defile my sanctuary/i, m5), [], 120, 8);
+            await fight('final', [NPC.nez, NPC.san, NPC.irvig, NPC.ranalph], () => seen(/Heard it all before|final killing blow/i, m5), 1500, { boost: true });
+        });
         await q.waitTicks(8);
         await useUntil('pole', ITEM.totem, LOC.pole, () => !q.has(ITEM.totem), [], 40, 8);
         await must('gift', drive('gift', [], () => q.has(ITEM.gift), 150, () => { const n = npcsOf([NPC.gujuo])[0]; return n ? talkTo(n) : undefined; }, 10));
