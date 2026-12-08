@@ -8,16 +8,21 @@ import {
     RED_SPIDERS_EGGS_ID,
     SNAPE_GRASS_ID,
     SURFACE_TRAVEL_HUBS,
+    UNICORN_HORN_ID,
     VIAL_WATER_ID,
     WIZARDS_GUILD_VIALS,
+    capSecondaryBatchToTargetXp,
     chooseDruidSite,
     chooseTeleportSpellForLeg,
     cleanDropJunkItems,
     cleanableDirtyIds,
+    faladorChainedSecondary,
     parseHerbloreDruidsOptions,
     pickBestMeleeWeapon,
     planStrictHerbloreAction,
+    readyStockBrewXp,
     shouldLootEdgevilleUnlockItem,
+    vialsNeededForTargetXp,
 } from '../src/bank-artisan/herblore-druids';
 import { waypointChain } from '../src/bank-artisan/herblore';
 import { BREW_XP_25X, PESTLE_AND_MORTAR, RECIPES, selectStrictBrewCandidate } from '../src/bank-artisan/herblore-recipes';
@@ -204,5 +209,66 @@ describe('herblore-druids planner & site selection', () => {
         expect(shouldLootEdgevilleUnlockItem(209, { ...opts, herbloreLevel: 40 })).toBe(true);
         expect(shouldLootEdgevilleUnlockItem(205, { ...opts, xpDone: true })).toBe(false);
         expect(shouldLootEdgevilleUnlockItem(203, { ...opts, xpDone: true, totalTarromin: 1, droppedLootIds: new Set() })).toBe(true);
+    });
+});
+
+describe('faladorChainedSecondary', () => {
+    test('after snape, takes scales when kwuarm + lantadyme lack at least 6 dust (raw scales count with a pestle)', () => {
+        const stock = { 263: 10, 2481: 4, 241: 3, [BLUE_DRAGON_SCALE_ID]: 2, [PESTLE_AND_MORTAR]: 1 };
+        expect(faladorChainedSecondary('snape', 94, stock)).toEqual({ method: 'scales', want: 9 });
+        expect(faladorChainedSecondary('snape', 94, { ...stock, [PESTLE_AND_MORTAR]: 0 })).toBeNull();
+        expect(faladorChainedSecondary('snape', 59, stock)).toBeNull();
+    });
+
+    test('after scales, sums ranarr and avantoe demand on one snape pile', () => {
+        expect(faladorChainedSecondary('scales', 94, { 257: 4, 105: 0, 261: 3, [SNAPE_GRASS_ID]: 1 })).toEqual({ method: 'snape', want: 6 });
+        expect(faladorChainedSecondary('scales', 94, { 257: 4, 261: 3, [SNAPE_GRASS_ID]: 2 })).toBeNull();
+        expect(faladorChainedSecondary('scales', 94, { 99: 30 })).toEqual({ method: 'snape', want: 27 });
+    });
+
+    test('never chains from a non-Falador source', () => {
+        expect(faladorChainedSecondary('eggs', 94, { 257: 20 })).toBeNull();
+        expect(faladorChainedSecondary('unicorn', 94, { 257: 20 })).toBeNull();
+    });
+
+    test('skips chaining when ready stock already satisfies remaining targetXp and caps finishing batches', () => {
+        const finishingStock = {
+            257: 4, // ranarr
+            261: 4, // avantoe
+            263: 6, // kwuarm
+            [SNAPE_GRASS_ID]: 4,
+            [VIAL_WATER_ID]: 8,
+            [PESTLE_AND_MORTAR]: 1,
+        };
+        // 4 avantoe + snape = 11,250 XP > 8,346 remaining XP -> no chained scales trip needed.
+        expect(readyStockBrewXp(98, finishingStock)).toBe(11_250);
+        expect(faladorChainedSecondary('snape', 98, finishingStock, 8_346)).toBeNull();
+        // When remXp still exceeds ready stock and vials + items >= 3, cap chained scales cleanly.
+        expect(faladorChainedSecondary('snape', 98, finishingStock, 19_000)).toEqual({ method: 'scales', want: 3 });
+        // Do not chain when 0 vials remain after `done` or when capped want < 3.
+        expect(faladorChainedSecondary('scales', 98, { 263: 3, [BLUE_DRAGON_SCALE_ID]: 3, [PESTLE_AND_MORTAR]: 1, [VIAL_WATER_ID]: 3, 257: 12 }, 16_000)).toBeNull();
+        expect(capSecondaryBatchToTargetXp('scales', 6, 8_346, 0)).toBe(3);
+        expect(vialsNeededForTargetXp(98, { 263: 5, 2481: 2, [BLUE_DRAGON_SCALE_ID]: 7, [PESTLE_AND_MORTAR]: 1 }, 10_000)).toBe(3);
+    });
+
+    test('chooseTeleportSpellForLeg allows Staff of earth for Watchtower teleport', () => {
+        expect(chooseTeleportSpellForLeg({ to: { x: 2612, z: 3093, level: 0 }, magic: 66, stock: { 1385: 1, 563: 2 }, itwatchtower: 14 })).toBe('watchtower');
+    });
+
+    test('skips unicorn horns and limpwurt roots at high Herblore when faster Yanille/Falador methods apply', () => {
+        const base = {
+            level: 98,
+            xp: 986_265,
+            targetXp: 1_002_648,
+            magic: 99,
+            agility: 60,
+            thieving: 99,
+            hasLockpick: true,
+            useWizardsVials: true,
+            reserveHighHerbsFor34: false,
+            stock: { 259: 3, [VIAL_WATER_ID]: 3, [PESTLE_AND_MORTAR]: 1, [LOCKPICK_ID]: 1 },
+        };
+        expect(planStrictHerbloreAction(base)).toEqual({ kind: 'gather_druids', site: 'yanille' });
+        expect(planStrictHerbloreAction({ ...base, stock: { 263: 5, [VIAL_WATER_ID]: 5, [LOCKPICK_ID]: 1 } })).toEqual({ kind: 'gather_druids', site: 'yanille' });
     });
 });

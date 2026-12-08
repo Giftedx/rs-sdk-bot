@@ -3113,7 +3113,7 @@ export async function runGenericCombatSession(
                 await equipBatchFastOrBot(s, [TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID], { timeoutTicks: 6, stop: travelStop });
             }
             if (!fed && !(untilTargets && until.allHeldInBank())) throw Error(combatPackFull(s.sdk.getInventory()) ?? combatNoFood(TARGET_KEY, foodWant));
-            if (!recoveringPotions && !opts.walk && (targetConf.prayer || (s.sdk.getState()?.prayers?.prayerLevel ?? 0) >= 10)) {
+            if (!recoveringPotions && !opts.walk && (!targetConf.gatherOnly || targetConf.prayer || opts.protectIndex !== undefined) && (targetConf.prayer || (s.sdk.getState()?.prayers?.prayerLevel ?? 0) >= 10)) {
                 await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY });
             }
             if (recoveringPotions && !(await walk(conf.bankSpot.x, conf.bankSpot.z, 2))) throw Error('combat final bank position unavailable');
@@ -3665,7 +3665,7 @@ export async function runMeleeGatherCli(
             await s.bot.closeInterface();
             if (s.sdk.getState()?.bank?.isOpen) await waitTicks(s, 1);
             if (!fed && !(untilTargets && until.allHeldInBank())) throw Error(combatPackFull(s.sdk.getInventory()) ?? combatNoFood(TARGET_KEY, foodWant));
-            if (!recoveringPotions && (targetConf.prayer || (s.sdk.getState()?.prayers?.prayerLevel ?? 0) >= 10)) {
+            if (!recoveringPotions && (!targetConf.gatherOnly || targetConf.prayer) && (targetConf.prayer || (s.sdk.getState()?.prayers?.prayerLevel ?? 0) >= 10)) {
                 await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY });
             }
             if (recoveringPotions && !(await walk(conf.bankSpot.x, conf.bankSpot.z, 2))) throw Error('combat final bank position unavailable');
