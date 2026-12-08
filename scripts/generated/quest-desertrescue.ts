@@ -295,15 +295,49 @@ try {
         // waits for the tip or the waste message: a click sent while the forge runs burns another bar.
         // The waste message counts only after this try's bar is gone (inv_del comes first): the last try's message lands on
         // the tick the next try starts, which ended tries 2-5 with no click (hosted run 47490625856 seed 9).
-        for (let i = 0; i < 5 && !q.has(ITEM.tip) && q.has(ITEM.bar); i++) {
-            const t0 = q.s.tick(), bars0 = q.cnt(ITEM.bar);
-            const rolled = () => q.has(ITEM.tip) || (q.cnt(ITEM.bar) < bars0 && msgSince(/waste the bronze bar/i, t0));
-            await q.guard('anvil');
-            await q.useOnLoc(ITEM.bar, loc(ANVIL));
-            await q.waitUntil(() => q.dialogOpen() || rolled(), 15);
-            if (q.dialogOpen()) await q.converse([/yes, i'd like to try/i], () => !q.dialogOpen(), 20, true, ['R', 2461]);
-            await q.waitUntil(rolled, 16);
-            console.log(`NOTE anvil try ${i + 1}: tip=${q.has(ITEM.tip)} bars=${q.cnt(ITEM.bar)}`);
+        const forgeTip = async () => {
+            for (let i = 0; i < 12 && !q.has(ITEM.tip) && q.has(ITEM.bar); i++) {
+                const t0 = q.s.tick(), bars0 = q.cnt(ITEM.bar);
+                const rolled = () => q.has(ITEM.tip) || (q.cnt(ITEM.bar) < bars0 && msgSince(/waste the bronze bar/i, t0));
+                await q.guard('anvil');
+                await q.useOnLoc(ITEM.bar, loc(ANVIL));
+                await q.waitUntil(() => q.dialogOpen() || rolled(), 15);
+                if (q.dialogOpen()) await q.converse([/yes, i'd like to try/i], () => !q.dialogOpen(), 20, true, ['R', 2461]);
+                await q.waitUntil(rolled, 16);
+                console.log(`NOTE anvil try ${i + 1}: tip=${q.has(ITEM.tip)} bars=${q.cnt(ITEM.bar)}`);
+            }
+        };
+        await forgeTip();
+        for (let trip = 0; trip < 2 && !q.has(ITEM.tip) && !q.has(ITEM.bar); trip++) {
+            // Re-supply bars from Shantay Chest/Shop if all initial bars failed at the anvil roll.
+            await q.step('tent out bar', () => q.opLoc(loc(TENT_DOOR), 1), () => z() <= 3045, 10, 4);
+            await q.walk('to shantay pass north', [{ x: 3304, z: 3115, tol: 1 }]);
+            const passLoc = () => q.findLoc((l: any) => /shantay pass/i.test(l.name ?? '')) ?? { id: 2693, x: 3304, z: 3116 };
+            await q.step('pass north', () => q.opLoc(passLoc(), 1), () => z() >= 3118, 12, 4);
+            await q.walk('to shantay restock', [{ x: 3306, z: 3121, tol: 2 }]);
+            if ((await q.s.bot.openBank()).success && (await q.waitUntil(() => !!q.st()?.bank?.isOpen, 8))) {
+                const row = (q.st()?.bank?.items ?? []).find((b: any) => b.id === ITEM.bar && b.count > 0);
+                if (row) {
+                    await q.s.bot.withdrawItem(row, Math.min(5, row.count), { asNote: false });
+                    await q.waitTicks(2);
+                }
+                await q.s.bot.closeBank();
+                await q.waitUntil(() => !q.st()?.bank?.isOpen, 8);
+            }
+            if (!q.has(ITEM.bar) || !q.has(1854)) {
+                const shopRes = await q.s.bot.openShop(/^shantay$/i);
+                if (shopRes.success) {
+                    if (!q.has(ITEM.bar)) await q.s.bot.buyFromShop(/^bronze bar$/i, 5);
+                    if (!q.has(1854)) await q.s.bot.buyFromShop(/^shantay pass$/i, 1);
+                    await q.s.bot.closeShop();
+                }
+            }
+            if (!q.has(ITEM.bar)) break;
+            await q.walk('to shantay pass south', [{ x: 3304, z: 3119, tol: 1 }]);
+            await locTalk('pass south', () => q.opLoc(passLoc(), 1), [/that poster doesn't scare me/i], () => z() <= 3115, 4, 25);
+            await q.walk('to tent bar', [{ x: 3169, z: 3045, tol: 0 }]);
+            await q.step('tent in bar', () => q.opLoc(loc(TENT_DOOR), 1), () => z() >= 3046, 10, 4);
+            await forgeTip();
         }
         if (!q.has(ITEM.tip)) await q.fail('no dart tip');
         q.milestone(14);
