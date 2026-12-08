@@ -534,8 +534,19 @@ try {
         await cross('temple door', 2143, 4647, 3334, /open/i, () => x() <= 2142, 12);
         q.milestone(8);
         // Iban's bolts hit 5-10 and push the bot 1 tile east (lord_iban.rs2:1-40); a hit or a meal cancels the walk to
-        // the altar ("I can't reach that!" 4 times in trial c1), so the bot sends the use again until it lands.
-        await q.step('doll on altar', () => q.useOnLoc(ITEM.doll, q.findLoc((l: any) => l.id === 3359) ?? { id: 3359, x: 2136, z: 4647 }), () => q.lvl() === 0, 6, 15);
+        // the altar, so resend immediately on knockback or every 3 ticks until it lands.
+        let prevX = x(), lastSend = -9;
+        for (let t = 0; t < 75 && q.lvl() !== 0; t++) {
+            await q.guard('doll on altar');
+            const curX = x();
+            if (curX > prevX || t - lastSend >= 3) {
+                lastSend = t;
+                await q.useOnLoc(ITEM.doll, q.findLoc((l: any) => l.id === 3359) ?? { id: 3359, x: 2136, z: 4647 });
+            }
+            prevX = curX;
+            await q.waitTicks(1);
+        }
+        if (q.lvl() !== 0) await q.fail('doll on altar');
         q.milestone(9);
         // 16. Koftik (caveguide5, 2443,9607) leads the bot back to the entrance (koftik.rs2:131-145); the exit
         // (2496,9713) to West Ardougne; King Lathas queues the completion (king_lathas.rs2:81-87).

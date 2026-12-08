@@ -1321,10 +1321,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 ...(training?.pickups ?? []),
             ];
             let curSlots = slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays);
+            let upassLowFood = false;
             if (quest === 'upass' && 28 - stays - curSlots > 0) {
                 const highMeals = [385, 373, 379, 365].reduce((n, id) => n + countItems(pack(), id) + countItems(rows(), id), 0);
                 if (highMeals < 14) {
-                    let wantExtra = Math.min(6, 28 - stays - curSlots);
+                    upassLowFood = true;
+                    let wantExtra = Math.min(10, Math.max(0, 28 - stays - curSlots - 1));
                     for (const mid of [329, 333, 361, 1891, 2309]) {
                         if (wantExtra <= 0) break;
                         const planned = p.withdraw.find((w) => w.id === mid)?.count ?? 0;
@@ -1344,7 +1346,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const fExtra = countItems(rows(), 314) - (fw?.count ?? 0);
                 if (fw && fExtra > 0) fw.count += Math.min(fExtra, 200 - fw.count);
             }
-            const hubBank = prestageBankHubItems(quest, upcomingQuests, here(), pack(), rows(), p.withdraw, 28 - stays - curSlots);
+            const hubBank = upassLowFood ? [] : prestageBankHubItems(quest, upcomingQuests, here(), pack(), rows(), p.withdraw, 28 - stays - curSlots);
             if (hubBank.length) {
                 for (const item of hubBank) hubIds.add(item.id);
                 p.withdraw.push(...hubBank);

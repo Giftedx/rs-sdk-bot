@@ -240,4 +240,16 @@ describe('OwnKillLootGuard in core loot', () => {
         guard.observe(stDead, 2657);
         expect(guard.canLoot(stDead, { id: 1499, x: 2134, z: 4555, reachable: true }, 2658)).toBe(true);
     });
+
+    test('permits player-private Underground Pass amulets and paladin badges', () => {
+        const guard = createOwnKillLootGuard();
+        const st: any = {
+            tick: 2488,
+            player: { name: 'Tester', worldX: 2133, worldZ: 4555, level: 1 },
+            inventory: [],
+        };
+        for (const id of [1488, 1489, 1490, 1497, 1498, 1499]) {
+            expect(guard.canLoot(st, { id, x: 2133, z: 4555, reachable: true }, 2488)).toBe(true);
+        }
+    });
 });

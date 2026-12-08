@@ -60,6 +60,12 @@ export const EXPLICIT_GROUND_SPAWNS: readonly FixedGroundSpawn[] = [
     { id: 281, playerPrivate: true, label: 'sheepherder_sheep_bones_2' },
     { id: 282, playerPrivate: true, label: 'sheepherder_sheep_bones_3' },
     { id: 283, playerPrivate: true, label: 'sheepherder_sheep_bones_4' },
+    { id: 1488, playerPrivate: true, label: 'upass_paladin_badge_1' },
+    { id: 1489, playerPrivate: true, label: 'upass_paladin_badge_2' },
+    { id: 1490, playerPrivate: true, label: 'upass_paladin_badge_3' },
+    { id: 1497, playerPrivate: true, label: 'upass_othainian_amulet' },
+    { id: 1498, playerPrivate: true, label: 'upass_doomion_amulet' },
+    { id: 1499, playerPrivate: true, label: 'upass_holthion_amulet' },
 ];
 
 let cachedJm2Spawns: Map<number, Array<{ x: number; z: number; level: number }>> | null = null;
