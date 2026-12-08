@@ -44,13 +44,17 @@ try {
         // Search the nearest full loc (the picked one turns empty for 100 ticks, :67-72).
         const full = () => q.findLoc(l => l.id === locId);
         await q.step(`search ${label}`, () => { const l = full(); return l ? q.opLoc(l, 2) : q.waitTicks(1); }, () => q.has(unid), 12, 5);
-        await q.converse([], () => !q.dialogOpen(), 4);
-        await q.step(`identify ${label}`, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(unid)!, optionIndex: 1, reason: 'SDK' }), () => q.has(clean), 4, 4);
-        q.milestone(2 * i + 2);
+        if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 4);
+        const unidSlot = q.slot(unid);
+        if (unidSlot !== undefined) await q.s.direct({ type: 'useInventoryItem', slot: unidSlot, optionIndex: 1, reason: 'SDK' });
         if (cave) {
             await q.walk('to cave exit', [{ x: ROCKS_OUT.x + 1, z: ROCKS_OUT.z, tol: 1 }]);
             await q.step('leave cave', () => q.opLoc(ROCKS_OUT, 1), () => z() < 9000, 10, 4);
+        } else {
+            await q.walk(`from ${label}`, [{ x: TRUFITUS.x, z: TRUFITUS.z, tol: 4 }]);
         }
+        if (!q.has(clean)) await q.step(`identify ${label}`, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(unid)!, optionIndex: 1, reason: 'SDK' }), () => q.has(clean), 4, 4);
+        q.milestone(2 * i + 2);
         // Trufitus: "Of course!" takes the clean herb and names the next one (trufitus.rs2:311-397).
         await q.talk(`give ${label}`, truf, [/^of course/i], () => !q.has(clean), TRUFITUS, 80);
         q.milestone(2 * i + 3);
