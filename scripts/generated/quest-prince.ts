@@ -24,12 +24,13 @@ try {
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     const x = (): number => q.pos()?.worldX ?? 0;
     const z = (): number => q.pos()?.worldZ ?? 0;
-    const lumbridge = (label: string) => q.teleport(label, 'magic:lumbridge_teleport', 3221, 3218);
+    const near = (tx: number, tz: number, tol: number): boolean => typeof q.near === 'function' ? q.near(tx, tz, tol) : Math.max(Math.abs(x() - tx), Math.abs(z() - tz)) <= tol;
+    const lumbridge = (label: string, walkTo?: { x: number; z: number }) => q.teleport(label, 'magic:lumbridge_teleport', 3221, 3218, walkTo ? { walkTo } : undefined);
     // The toll gate from the Lumbridge side: the guard's talk; "Yes, ok." pays 10 coins, free once the prince is out.
     const tollGate = async (free = false): Promise<void> => {
         if (x() >= GATE.x) return;
         const plan: readonly PlanToken[] = free ? ['R', 'R'] : ['R', 'R', 2473, 'R'];
-        await q.walk('to toll gate', [{ x: GATE.x - 1, z: GATE.z, tol: 1 }]);
+        if (!near(GATE.x - 1, GATE.z, 1)) await q.walk('to toll gate', [{ x: GATE.x - 1, z: GATE.z, tol: 1 }]);
         for (let i = 0; i < 4 && x() < GATE.x; i++) {
             await q.guard('toll gate');
             const g = q.findLoc(l => /gate/i.test(l.name) && l.x === GATE.x && Math.abs(l.z - GATE.z) <= 1);
@@ -113,11 +114,17 @@ try {
     // leads and Protect from Melee ran dry at hosted run 47444408352, seed 7.
     const shutJail = async (need: readonly RegExp[]): Promise<void> => {
         if (!hunted()) return;
-        let leads = 0;
+        const canClearFast = (q.s.sdk.getSkill('Attack')?.baseLevel ?? 1) >= 40;
+        let leads = canClearFast ? 2 : 0, waitNeed = 0;
         for (let i = 0; i < 12; i++) {
             const inside = inJail(x(), z());
             if (inside && !jailDoorOpen() && !guardInside() && allInside(need)) return;
-            if (inside && !jailDoorOpen() && !allInside(need)) { await jailDoor(); await q.waitUntil(() => allInside(need), 15); continue; }
+            if (inside && !jailDoorOpen() && !allInside(need)) {
+                if (waitNeed++ >= 2) return;
+                await jailDoor();
+                await q.waitUntil(() => allInside(need), 10);
+                continue;
+            }
             if (inside && !jailDoorOpen()) {
                 await protectMelee(true);
                 for (let t = 0; t < 150 && guardInside(); t++) {
@@ -127,16 +134,18 @@ try {
                 }
                 continue;
             }
-            if (guardInside() && leads++ < 2) {
-                if (inside) {
-                    await q.walk('jail door step', [{ x: 3128, z: 3246, tol: 0 }]);
-                    await jailDoor();
-                    await q.walk('lure guard out', [{ x: 3128, z: 3252, tol: 1 }]);
-                }
+            if (inside && guardInside() && leads++ < 2) {
+                await q.walk('jail door step', [{ x: 3128, z: 3246, tol: 0 }]);
+                await jailDoor();
+                await q.walk('lure guard out', [{ x: 3128, z: 3252, tol: 1 }]);
                 await q.waitUntil(() => !guardInside(), 10);
                 continue;
             }
-            if (!guardInside() && !allInside(need)) { await q.waitUntil(() => allInside(need), 10); if (!allInside(need)) continue; }
+            if (!guardInside() && !allInside(need)) {
+                if (waitNeed++ >= 2) break;
+                await q.waitUntil(() => allInside(need), 10);
+                if (!allInside(need)) continue;
+            }
             if (!inside) {
                 await jailDoor();
                 await q.walk('into jail', [{ x: 3128, z: 3245, tol: 0 }]);
@@ -183,10 +192,11 @@ try {
     await q.walk('to ned', [{ x: NED.x + 1, z: NED.z - 1, tol: 1 }]);
     await q.openDoor('ned door', 3101, 3258);
     await q.talk('ned', /^ned$/i, [/other things from wool/i, /some sort of wig/i, /please, make me a wig/i], () => q.has(ITEM.wig), NED, 60);
-    await q.step('dye wig', () => q.useOnItem(ITEM.dye, ITEM.wig), () => q.has(ITEM.blond), 3, 4);
-    q.milestone('wig');
+    await q.useOnItem(ITEM.dye, ITEM.wig);
     // 5. Aggie mixes the skin paste (aggie.rs2:25-33, 140-154).
     await q.walk('to aggie', [{ x: AGGIE.x + 1, z: AGGIE.z - 1, tol: 1 }]);
+    if (!q.has(ITEM.blond)) await q.step('dye wig', () => q.useOnItem(ITEM.dye, ITEM.wig), () => q.has(ITEM.blond), 3, 4);
+    q.milestone('wig');
     await q.openDoor('aggie door', 3088, 3258);
     await q.talk('aggie', /^aggie$/i, [/make skin paste/i, /mix me some skin paste/i], () => q.has(ITEM.paste), AGGIE, 60);
     q.milestone('paste');
@@ -199,9 +209,9 @@ try {
     q.milestone('keymade');
 
     // 7. Draynor: Leela gives the key and, with the disguise in the pack, sets 30 (leela.rs2:10-37).
-    await lumbridge('lumbridge teleport 3');
+    await lumbridge('lumbridge teleport 3', { x: LEELA.x + 1, z: LEELA.z - 1 });
     await fillPrayer();
-    await q.walk('to leela', [{ x: LEELA.x + 1, z: LEELA.z - 1, tol: 2 }]);
+    if (!near(LEELA.x + 1, LEELA.z - 1, 2)) await q.walk('to leela', [{ x: LEELA.x + 1, z: LEELA.z - 1, tol: 2 }]);
     await talkWait('leela', /^leela$/i, [], () => q.has(ITEM.key) && q.sawText(/deal with the guard on the door/i) && !q.dialogOpen(), LEELA, 40);
     q.milestone(30);
     // 8. Joe takes 3 beers via [opnpcu,joe] (40, joe_guard.rs2:9-43, skipping post-varp pages); the rope on Keli (50,
@@ -250,7 +260,7 @@ try {
     }
 
     // 9. Al Kharid: Hassan queues the completion (hassan.rs2:24-26). The toll gate is free after saving the prince.
-    await lumbridge('lumbridge teleport 4');
+    await lumbridge('lumbridge teleport 4', { x: GATE.x - 1, z: GATE.z });
     await tollGate(true);
     await q.walk('to hassan', [{ x: HASSAN.x - 1, z: HASSAN.z, tol: 1 }]);
     await q.talk('hassan 2', /^hassan$/i, [], () => questDone, HASSAN, 40, true);

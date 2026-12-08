@@ -68,8 +68,9 @@ try {
     q.milestone(1);
 
     // 2. Poison the fish food, pour it into the fountain, search it for the pressure gauge (quest_haunted.rs2:48-93).
-    await q.step('poison food', () => q.useOnItem(ITEM.poison, ITEM.fishFood), () => q.has(ITEM.poisoned), 3, 4);
+    await q.useOnItem(ITEM.poison, ITEM.fishFood);
     await q.walk('to fountain', [{ x: 3088, z: 3336, tol: 2 }]);
+    if (!q.has(ITEM.poisoned)) await q.step('poison food', () => q.useOnItem(ITEM.poison, ITEM.fishFood), () => q.has(ITEM.poisoned), 3, 4);
     const poured = () => q.msgCount(/then die and float/i) > 0;
     await q.step('pour', () => q.useOnLoc(ITEM.poisoned, L.fountain), poured, 10, 4);
     // The gauge is added after the two chatplayer pages (:56-60), so the pages are clicked through.
