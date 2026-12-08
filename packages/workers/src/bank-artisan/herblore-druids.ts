@@ -11,6 +11,7 @@ import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import { runGenericCombatSession } from '../combat/melee-gather';
 import { createEdgevilleTravel } from '../combat/survivability';
 import { pickpocketProfiles, runPickpockets } from '../gather/thieving';
+import { depositItemsBatchFast, hasDirectChannel, tryDirectBankOpen, trySingleTickBankTurnaround, withdrawItemsBatchFast } from './burst';
 import { waypointChain } from './herblore';
 import {
     BREW_XP_25X,
@@ -167,6 +168,14 @@ export function cleanableDirtyIds(level: number, stock: Stock): number[] {
         .map(h => h.dirty);
 }
 
+// Estimated ticks per secondary item from route telemetry: snape/eggs/limpwurt/scales (~25-45t) far outperform Edgeville unicorns (~113t).
+const SECONDARY_TICKS_EST: Readonly<Record<SecondarySourceKind, number>> = {
+    eggs: 25,
+    snape: 28,
+    scales: 40,
+    limpwurt: 100,
+    unicorn: 115,
+};
 const SECONDARY_GATHER_PREFS: readonly {
     recipeKey: string;
     secId: number;
@@ -235,9 +244,13 @@ export function planStrictHerbloreAction(ctx: {
                 && rec.level <= ctx.level
                 && !exclude?.has(rec.key)
                 && (!ctx.reserveHighHerbsFor34 || pref.method === 'eggs')
+                && (ctx.targetXp - ctx.xp < 150_000 || (pref.method !== 'unicorn' && pref.method !== 'limpwurt'))
                 && (!pref.requiresPestle || hasPestle),
             )
-            .sort((a, b) => (BREW_XP_25X[b.rec.key] ?? 0) - (BREW_XP_25X[a.rec.key] ?? 0));
+            .sort((a, b) =>
+                ((BREW_XP_25X[b.rec.key] ?? 0) / SECONDARY_TICKS_EST[b.pref.method])
+                - ((BREW_XP_25X[a.rec.key] ?? 0) / SECONDARY_TICKS_EST[a.pref.method]),
+            );
         for (const { pref, rec } of candidates) {
             const availBase = (ctx.stock[rec.unf] ?? 0) + Math.min(ctx.stock[rec.clean] ?? 0, vials);
             const availSec = effectiveSecondaryCount(rec.sec, ctx.stock);
@@ -262,6 +275,37 @@ export function planStrictHerbloreAction(ctx: {
             .reduce((sum, r) => sum + Math.min(ctx.stock[r.clean] ?? 0, effectiveSecondaryCount(r.sec, ctx.stock)), 0);
         if (herbsReadyWithSec >= 6) {
             return { kind: 'gather_vials', want: Math.min(28, herbsReadyWithSec) };
+        }
+    }
+
+    if (ctx.useWizardsVials && ctx.magic >= 66 && ctx.targetXp - ctx.xp >= 150_000) {
+        const candidates = SECONDARY_GATHER_PREFS
+            .map(p => ({ pref: p, rec: RECIPES[p.recipeKey]! }))
+            .filter(({ pref, rec }) =>
+                rec
+                && rec.level <= ctx.level
+                && !exclude?.has(rec.key)
+                && (BREW_XP_25X[rec.key] ?? 0) >= 1562
+                && pref.method !== 'unicorn'
+                && pref.method !== 'limpwurt'
+                && (!pref.requiresPestle || hasPestle),
+            )
+            .sort((a, b) =>
+                ((BREW_XP_25X[b.rec.key] ?? 0) / SECONDARY_TICKS_EST[b.pref.method])
+                - ((BREW_XP_25X[a.rec.key] ?? 0) / SECONDARY_TICKS_EST[a.pref.method]),
+            );
+        for (const { pref, rec } of candidates) {
+            const availClean = (ctx.stock[rec.unf] ?? 0) + (ctx.stock[rec.clean] ?? 0);
+            const availSec = effectiveSecondaryCount(rec.sec, ctx.stock);
+            const shortfall = availClean - availSec;
+            if (shortfall >= 6) {
+                return {
+                    kind: 'gather_secondary',
+                    secId: pref.method === 'scales' ? BLUE_DRAGON_SCALE_ID : pref.method === 'unicorn' ? UNICORN_HORN_ID : pref.secId,
+                    method: pref.method,
+                    want: Math.min(27, shortfall),
+                };
+            }
         }
     }
 
@@ -404,9 +448,20 @@ async function walkToTile(s: Session, to: { x: number; z: number; level: number 
 }
 
 async function openBankAt(s: Session, bankTile: { x: number; z: number; level: number }, label: string, stop: () => boolean) {
+    if (await tryDirectBankOpen(s, bankTile, { boundsRadius: 4, rangeRadius: 14, requireObservation: true, stop, timeoutTicks: 15 })) return;
     await walkToTile(s, bankTile, label, stop, 3);
+    if (await tryDirectBankOpen(s, bankTile, { boundsRadius: 4, rangeRadius: 14, requireObservation: true, stop, timeoutTicks: 15 })) return;
     const res = await ensureBankOpen(s as any, { targetBank: bankTile, boundsRadius: 4, requireObservation: true });
     if (!res.ok) throw Error(`failed to open bank at ${label}`);
+}
+
+async function depositPackFastOrBot(s: Session, stop: () => boolean): Promise<void> {
+    const invIds = [...new Set(s.sdk.getInventory().filter(i => i.id !== 995).map(i => i.id))];
+    if (invIds.length > 0 && hasDirectChannel(s)) {
+        const res = await depositItemsBatchFast(s, invIds.map(id => ({ id, amount: -1 })), { stop, timeoutTicks: 8 });
+        if (res.ok && s.sdk.getInventory().every(i => i.id === 995)) return;
+    }
+    await depositPack(s);
 }
 
 async function batchSend5PerTick<T>(
@@ -430,29 +485,63 @@ async function identifyAtBank5PerTick(
     stop: () => boolean,
 ): Promise<number> {
     let cleaned = 0;
-    for (const dirtyId of dirtyIds) {
-        while (!stop() && (s.sdk.getSkillXp('Herblore') ?? 0) < targetXp) {
-            await openBankAt(s, bankTile, 'identify bank', stop);
-            await depositPack(s);
-            const row = s.sdk.getState()?.bank.items.find(i => i.id === dirtyId);
-            if (!row || row.count <= 0) break;
-            const take = Math.min(28, row.count);
-            if (!(await s.bot.withdrawItem(row, take)).success) break;
-            if (!(await waitUntil(s, () => held(s, dirtyId) > 0 || stop(), { timeoutTicks: 8 }))) break;
-            await s.bot.closeBank();
-            const herbs = s.sdk.getInventory().filter(i => i.id === dirtyId);
-            const before = held(s, dirtyId);
-            await batchSend5PerTick(s, herbs, stop, item => {
-                if ((s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp) return Promise.resolve();
-                return s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' });
-            });
-            await waitTicks(s, 1);
-            cleaned += Math.max(0, before - held(s, dirtyId));
-            if (held(s, dirtyId) === before) break;
+    const dirtySet = new Set(dirtyIds);
+    while (!stop() && (s.sdk.getSkillXp('Herblore') ?? 0) < targetXp) {
+        await openBankAt(s, bankTile, 'identify bank', stop);
+        const bankRows = s.sdk.getState()?.bank.items ?? [];
+        const plan: { id: number; amount: number; name: string }[] = [];
+        let remSlots = 28;
+        for (const dirtyId of dirtyIds) {
+            if (remSlots <= 0) break;
+            const row = bankRows.find(i => i.id === dirtyId);
+            if (!row || row.count <= 0) continue;
+            const take = Math.min(remSlots, row.count);
+            plan.push({ id: dirtyId, amount: take, name: row.name });
+            remSlots -= take;
         }
+        if (plan.length === 0) break;
+        const prevInvIds = [...new Set(s.sdk.getInventory().map(i => i.id))];
+        const turnOk = hasDirectChannel(s)
+            ? await trySingleTickBankTurnaround(s, {
+                  depositIds: prevInvIds,
+                  withdraws: plan.map((p, idx) => ({
+                      id: p.id,
+                      amount: p.amount,
+                      fillAllIfFreeSlotsMatch: idx === plan.length - 1 && remSlots === 0,
+                  })),
+                  closeBank: true,
+                  stop,
+                  timeoutTicks: 8,
+              })
+            : 'fallback';
+        if (turnOk !== 'ok') {
+            await depositPackFastOrBot(s, stop);
+            if (hasDirectChannel(s)) {
+                const res = await withdrawItemsBatchFast(s, plan, { stop, timeoutTicks: 8 });
+                if (!res.ok) break;
+            } else {
+                for (const p of plan) {
+                    const row = s.sdk.getState()?.bank.items.find(i => i.id === p.id);
+                    if (!row || !(await s.bot.withdrawItem(row, p.amount)).success) break;
+                }
+                if (!(await waitUntil(s, () => plan.every(p => held(s, p.id) >= p.amount) || stop(), { timeoutTicks: 8 }))) break;
+            }
+            await s.bot.closeBank();
+        }
+        const herbs = s.sdk.getInventory().filter(i => dirtySet.has(i.id));
+        if (herbs.length === 0) break;
+        const before = herbs.length;
+        await batchSend5PerTick(s, herbs, stop, item => {
+            if ((s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp) return Promise.resolve();
+            return s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' });
+        });
+        await waitTicks(s, 1);
+        const after = s.sdk.getInventory().filter(i => dirtySet.has(i.id)).length;
+        cleaned += Math.max(0, before - after);
+        if (after === before) break;
     }
     await openBankAt(s, bankTile, 'identify deposit', stop);
-    await depositPack(s);
+    await depositPackFastOrBot(s, stop);
     captureOpenBank(s);
     await s.bot.closeBank();
     return cleaned;
@@ -519,10 +608,34 @@ async function brewAtBank5PerTick(
             const uRow = s.sdk.getState()?.bank.items.find(i => i.id === recipe.unf);
             const sRow = s.sdk.getState()?.bank.items.find(i => i.id === recipe.sec);
             if (!uRow || !sRow) break;
-            if (!(await s.bot.withdrawItem(uRow, batch)).success) break;
-            if (!(await s.bot.withdrawItem(sRow, batch)).success) break;
-            if (!(await waitUntil(s, () => held(s, recipe.unf) >= batch && held(s, recipe.sec) >= batch || stop(), { timeoutTicks: 8 }))) break;
-            await s.bot.closeBank();
+            const depIds = [...new Set(s.sdk.getInventory().map(i => i.id))];
+            const turn = hasDirectChannel(s)
+                ? await trySingleTickBankTurnaround(s, {
+                      depositIds: depIds,
+                      withdraws: [
+                          { id: recipe.unf, amount: batch },
+                          { id: recipe.sec, amount: batch },
+                      ],
+                      closeBank: true,
+                      stop,
+                      timeoutTicks: 8,
+                  })
+                : 'fallback';
+            if (turn !== 'ok') {
+                await depositPackFastOrBot(s, stop);
+                if (hasDirectChannel(s)) {
+                    const res = await withdrawItemsBatchFast(s, [
+                        { id: recipe.unf, amount: batch, name: uRow.name },
+                        { id: recipe.sec, amount: batch, name: sRow.name },
+                    ], { stop, timeoutTicks: 8 });
+                    if (!res.ok) break;
+                } else {
+                    if (!(await s.bot.withdrawItem(uRow, batch)).success) break;
+                    if (!(await s.bot.withdrawItem(sRow, batch)).success) break;
+                    if (!(await waitUntil(s, () => held(s, recipe.unf) >= batch && held(s, recipe.sec) >= batch || stop(), { timeoutTicks: 8 }))) break;
+                }
+                await s.bot.closeBank();
+            }
             const unfs = s.sdk.getInventory().filter(i => i.id === recipe.unf);
             const secs = s.sdk.getInventory().filter(i => i.id === recipe.sec);
             const pairs = unfs.slice(0, Math.min(unfs.length, secs.length)).map((u, idx) => ({ u, s: secs[idx]! }));
@@ -545,11 +658,37 @@ async function brewAtBank5PerTick(
         const vRow = s.sdk.getState()?.bank.items.find(i => i.id === VIAL_WATER_ID);
         const sRow = s.sdk.getState()?.bank.items.find(i => i.id === recipe.sec);
         if (!cRow || !vRow || !sRow) break;
-        if (!(await s.bot.withdrawItem(cRow, batch)).success) break;
-        if (!(await s.bot.withdrawItem(vRow, batch)).success) break;
-        if (!(await s.bot.withdrawItem(sRow, batch)).success) break;
-        if (!(await waitUntil(s, () => held(s, recipe.clean) >= batch && held(s, VIAL_WATER_ID) >= batch && held(s, recipe.sec) >= batch || stop(), { timeoutTicks: 8 }))) break;
-        await s.bot.closeBank();
+        const depIds = [...new Set(s.sdk.getInventory().map(i => i.id))];
+        const turn3 = hasDirectChannel(s)
+            ? await trySingleTickBankTurnaround(s, {
+                  depositIds: depIds,
+                  withdraws: [
+                      { id: recipe.clean, amount: batch },
+                      { id: VIAL_WATER_ID, amount: batch },
+                      { id: recipe.sec, amount: batch },
+                  ],
+                  closeBank: true,
+                  stop,
+                  timeoutTicks: 8,
+              })
+            : 'fallback';
+        if (turn3 !== 'ok') {
+            await depositPackFastOrBot(s, stop);
+            if (hasDirectChannel(s)) {
+                const res = await withdrawItemsBatchFast(s, [
+                    { id: recipe.clean, amount: batch, name: cRow.name },
+                    { id: VIAL_WATER_ID, amount: batch, name: vRow.name },
+                    { id: recipe.sec, amount: batch, name: sRow.name },
+                ], { stop, timeoutTicks: 8 });
+                if (!res.ok) break;
+            } else {
+                if (!(await s.bot.withdrawItem(cRow, batch)).success) break;
+                if (!(await s.bot.withdrawItem(vRow, batch)).success) break;
+                if (!(await s.bot.withdrawItem(sRow, batch)).success) break;
+                if (!(await waitUntil(s, () => held(s, recipe.clean) >= batch && held(s, VIAL_WATER_ID) >= batch && held(s, recipe.sec) >= batch || stop(), { timeoutTicks: 8 }))) break;
+            }
+            await s.bot.closeBank();
+        }
 
         const cleans = s.sdk.getInventory().filter(i => i.id === recipe.clean);
         const vials = s.sdk.getInventory().filter(i => i.id === VIAL_WATER_ID);
@@ -643,44 +782,56 @@ export async function gatherWizardsGuildVials(
     let banked = 0;
     try {
         await openBankAt(s, YANILLE_BANK, 'Yanille bank vials start', stop);
-        await depositPack(s);
-        await s.bot.closeBank();
-
-        while (held(s, VIAL_EMPTY_ID) + held(s, VIAL_WATER_ID) < targetVials && s.sdk.getInventory().length < 28 && !stop()) {
-            const cur = s.sdk.getState()?.player;
-            if (!cur || cur.level === 0) {
-                await walkToTile(s, WIZARDS_GUILD_VIALS.eastApproach, 'Wizards Guild east door', stop, 2);
-                await openWizardsGuildDoor(s, true, stop);
-                await climbGuildStairs(s, WIZARDS_GUILD_VIALS.stairsUp0.id, WIZARDS_GUILD_VIALS.stairsUp0.x, WIZARDS_GUILD_VIALS.stairsUp0.z, 0, 1, /climb-up/i, stop);
-                await climbGuildStairs(s, WIZARDS_GUILD_VIALS.stairsUp1.id, WIZARDS_GUILD_VIALS.stairsUp1.x, WIZARDS_GUILD_VIALS.stairsUp1.z, 1, 2, /climb-up/i, stop);
-            } else if (cur.level === 1) {
-                await climbGuildStairs(s, WIZARDS_GUILD_VIALS.stairsUp1.id, WIZARDS_GUILD_VIALS.stairsUp1.x, WIZARDS_GUILD_VIALS.stairsUp1.z, 1, 2, /climb-up/i, stop);
-            }
-
-            const spawn = (s.sdk.getState()?.groundItems ?? []).find(g =>
-                g.id === VIAL_EMPTY_ID && WIZARDS_GUILD_VIALS.spawns.some(sp => Math.max(Math.abs(g.x - sp.x), Math.abs(g.z - sp.z)) <= 1),
-            );
-            if (spawn) {
-                const before = held(s, VIAL_EMPTY_ID);
-                await s.bot.pickupItem(spawn);
-                if (await waitUntil(s, () => held(s, VIAL_EMPTY_ID) > before || stop(), { timeoutTicks: 8 })) {
-                    picked += held(s, VIAL_EMPTY_ID) - before;
-                    continue;
-                }
+        await depositPackFastOrBot(s, stop);
+        const emptyRow = s.sdk.getState()?.bank.items.find(i => i.id === VIAL_EMPTY_ID && i.count > 0);
+        if (emptyRow) {
+            const wantEmpty = Math.min(28, Math.max(targetVials, Math.min(28, emptyRow.count)), emptyRow.count);
+            if (hasDirectChannel(s)) {
+                await withdrawItemsBatchFast(s, [{ id: VIAL_EMPTY_ID, amount: wantEmpty, name: emptyRow.name, fillAllIfFreeSlotsMatch: wantEmpty === 28 }], { stop, timeoutTicks: 8 });
             } else {
-                const spot = WIZARDS_GUILD_VIALS.spawns[0];
-                await walkToTile(s, spot, 'vial spawn wait', stop, 1);
-                await waitUntil(s, () =>
-                    stop() || (s.sdk.getState()?.groundItems ?? []).some(g => g.id === VIAL_EMPTY_ID && Math.abs(g.x - 2587) <= 2 && Math.abs(g.z - 3090) <= 2),
-                { timeoutTicks: Math.min(110, Math.max(1, cap - (s.tick() - start))) });
+                await s.bot.withdrawItem(emptyRow, wantEmpty);
+                await waitUntil(s, () => held(s, VIAL_EMPTY_ID) >= wantEmpty || stop(), { timeoutTicks: 8 });
             }
         }
+        await s.bot.closeBank();
 
-        // Descend from floor 2 -> 0, exit west door directly toward Yanille sink 874, fill vials, bank at Yanille.
-        await climbGuildStairs(s, WIZARDS_GUILD_VIALS.stairsDown2.id, WIZARDS_GUILD_VIALS.stairsDown2.x, WIZARDS_GUILD_VIALS.stairsDown2.z, 2, 1, /climb-down/i, stop);
-        await climbGuildStairs(s, WIZARDS_GUILD_VIALS.stairsDown1.id, WIZARDS_GUILD_VIALS.stairsDown1.x, WIZARDS_GUILD_VIALS.stairsDown1.z, 1, 0, /climb-down/i, stop);
-        await walkToTile(s, WIZARDS_GUILD_VIALS.insideWest, 'Wizards Guild west exit', stop, 1);
-        await openWizardsGuildDoor(s, false, stop);
+        if (held(s, VIAL_EMPTY_ID) < Math.min(targetVials, 6) && held(s, VIAL_EMPTY_ID) + held(s, VIAL_WATER_ID) < targetVials && s.sdk.getInventory().length < 28 && !stop()) {
+            while (held(s, VIAL_EMPTY_ID) + held(s, VIAL_WATER_ID) < targetVials && s.sdk.getInventory().length < 28 && !stop()) {
+                const cur = s.sdk.getState()?.player;
+                if (!cur || cur.level === 0) {
+                    await walkToTile(s, WIZARDS_GUILD_VIALS.eastApproach, 'Wizards Guild east door', stop, 2);
+                    await openWizardsGuildDoor(s, true, stop);
+                    await climbGuildStairs(s, WIZARDS_GUILD_VIALS.stairsUp0.id, WIZARDS_GUILD_VIALS.stairsUp0.x, WIZARDS_GUILD_VIALS.stairsUp0.z, 0, 1, /climb-up/i, stop);
+                    await climbGuildStairs(s, WIZARDS_GUILD_VIALS.stairsUp1.id, WIZARDS_GUILD_VIALS.stairsUp1.x, WIZARDS_GUILD_VIALS.stairsUp1.z, 1, 2, /climb-up/i, stop);
+                } else if (cur.level === 1) {
+                    await climbGuildStairs(s, WIZARDS_GUILD_VIALS.stairsUp1.id, WIZARDS_GUILD_VIALS.stairsUp1.x, WIZARDS_GUILD_VIALS.stairsUp1.z, 1, 2, /climb-up/i, stop);
+                }
+
+                const spawn = (s.sdk.getState()?.groundItems ?? []).find(g =>
+                    g.id === VIAL_EMPTY_ID && WIZARDS_GUILD_VIALS.spawns.some(sp => Math.max(Math.abs(g.x - sp.x), Math.abs(g.z - sp.z)) <= 1),
+                );
+                if (spawn) {
+                    const before = held(s, VIAL_EMPTY_ID);
+                    await s.bot.pickupItem(spawn);
+                    if (await waitUntil(s, () => held(s, VIAL_EMPTY_ID) > before || stop(), { timeoutTicks: 8 })) {
+                        picked += held(s, VIAL_EMPTY_ID) - before;
+                        continue;
+                    }
+                } else {
+                    const spot = WIZARDS_GUILD_VIALS.spawns[0];
+                    await walkToTile(s, spot, 'vial spawn wait', stop, 1);
+                    await waitUntil(s, () =>
+                        stop() || (s.sdk.getState()?.groundItems ?? []).some(g => g.id === VIAL_EMPTY_ID && Math.abs(g.x - 2587) <= 2 && Math.abs(g.z - 3090) <= 2),
+                    { timeoutTicks: Math.min(110, Math.max(1, cap - (s.tick() - start))) });
+                }
+            }
+
+            // Descend from floor 2 -> 0, exit west door directly toward Yanille sink 874, fill vials, bank at Yanille.
+            await climbGuildStairs(s, WIZARDS_GUILD_VIALS.stairsDown2.id, WIZARDS_GUILD_VIALS.stairsDown2.x, WIZARDS_GUILD_VIALS.stairsDown2.z, 2, 1, /climb-down/i, stop);
+            await climbGuildStairs(s, WIZARDS_GUILD_VIALS.stairsDown1.id, WIZARDS_GUILD_VIALS.stairsDown1.x, WIZARDS_GUILD_VIALS.stairsDown1.z, 1, 0, /climb-down/i, stop);
+            await walkToTile(s, WIZARDS_GUILD_VIALS.insideWest, 'Wizards Guild west exit', stop, 1);
+            await openWizardsGuildDoor(s, false, stop);
+        }
 
         if (held(s, VIAL_EMPTY_ID) > 0 && !stop()) {
             await walkToTile(s, WIZARDS_GUILD_VIALS.sinkStand, 'Yanille sink', stop, 0);
@@ -745,11 +896,18 @@ async function gatherGroundSpawns(
     try {
         await openBankAt(s, o.bankTile, 'ground spawn bank start', localStop);
         await depositPack(s);
+        captureOpenBank(s);
         await s.bot.closeBank();
 
         const targetSpot = { x: o.spawns[0]!.x, z: o.spawns[0]!.z, level: 0 };
         if (o.travel) {
             await o.travel.walk(s as any, 'druid', targetSpot, moveGround, localStop, 2);
+        } else if (o.itemId === SNAPE_GRASS_ID) {
+            await walkPath(walker, [{ x: 3007, z: 3320, tol: 2 }, { x: targetSpot.x, z: targetSpot.z, tol: 2 }], { maxTicks: 180, stop: localStop });
+            const p = s.sdk.getState()?.player;
+            if (!p || Math.max(Math.abs(p.worldX - targetSpot.x), Math.abs(p.worldZ - targetSpot.z)) > 5) {
+                await walkToTile(s, targetSpot, `spawn ${o.itemId}`, localStop, 2);
+            }
         } else {
             await walkToTile(s, targetSpot, `spawn ${o.itemId}`, localStop, 2);
         }
@@ -777,6 +935,12 @@ async function gatherGroundSpawns(
         if (o.travel) {
             await moveGround(targetSpot.x, targetSpot.z, 2);
             await o.travel.walk(s as any, 'druid', o.bankTile, moveGround, () => false, 3);
+        } else if (o.itemId === SNAPE_GRASS_ID) {
+            await walkPath(walker, [{ x: 3007, z: 3320, tol: 2 }, { x: o.bankTile.x, z: o.bankTile.z, tol: 3 }], { maxTicks: 180 });
+            const p = s.sdk.getState()?.player;
+            if (!p || Math.max(Math.abs(p.worldX - o.bankTile.x), Math.abs(p.worldZ - o.bankTile.z)) > 5) {
+                await walkToTile(s, o.bankTile, 'return to bank', () => false, 3);
+            }
         } else {
             await walkToTile(s, o.bankTile, 'return to bank', () => false, 3);
         }
@@ -1047,10 +1211,13 @@ export async function runHerbloreDruids(
                     });
                 } else {
                     const combatTarget = action.method === 'limpwurt' ? 'giant' : action.method === 'scales' ? 'taverley_scales' : 'unicorn';
+                    const combatBank = action.method === 'scales' ? FALADOR_WEST_BANK : EDGEVILLE_BANK;
+                    await walkToTile(s, combatBank, `secondary ${combatTarget} bank`, stop, 4);
                     const gRes = await runGenericCombatSession(s as any, {
                         target: combatTarget,
                         cap: Math.min(2500, rem),
                         maximum: Math.max(1, wantBatch * 2),
+                        includeGlobalLoot: false,
                         stop,
                     });
                     if (!gRes.ok && gRes.kills === 0) throw Error(`secondary gather ${combatTarget} failed: ${gRes.detail}`);
@@ -1078,6 +1245,8 @@ export async function runHerbloreDruids(
                     target,
                     cap: Math.min(2200, rem),
                     maximum: 200,
+                    includeGlobalLoot: false,
+                    ignoreLootIds: (opts.dropGuams || targetXp - currentXp() >= 150_000) ? [199] : undefined,
                     stop,
                 });
                 if (!dRes.ok && dRes.kills === 0) throw Error(`druid trip ${target} failed: ${dRes.detail}`);
