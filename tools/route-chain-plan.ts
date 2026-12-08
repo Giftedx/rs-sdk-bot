@@ -177,11 +177,11 @@ export function planSlicesForMode(opts: {
     });
   }
   return chooseGuessSlices({
-    missedCount: opts.plan.speculated,
+    missedCount: opts.plan.guessableCount,
     seedCount: opts.seedCount,
     noSpeculate: opts.args.noSpeculate,
     noCache: opts.args.noCache,
-    missedWallMs: opts.plan.missedWallMs,
+    missedWallMs: opts.plan.guessableWallMs,
     minGuessWallMs: opts.minGuessWallMs ?? MIN_GUESS_WALL_MS,
   });
 }
