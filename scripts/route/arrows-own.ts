@@ -35,6 +35,7 @@ export const SHAFT = 52;
 export const IRON_BAR = 2351;
 export const DEFAULT_ARROWS_TARGET = 1578;
 export const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
+export const VARROCK_SW_TREES = { x: 3143, z: 3400, level: 0 } as const;
 export const LUMBRIDGE_CHICKENS = { x: 3229, z: 3298, level: 0 } as const;
 export const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
 export const DRAYNOR_TREES_SPOTS = [
@@ -258,14 +259,14 @@ export async function makeArrowsOwn(
         await burstAssemble();
     };
 
-    // Step 1: Inspect bank (nearest bank within 80 tiles, else Varrock West bank) to compute exact needs.
+    // Step 1: Inspect bank (nearest bank within 60 tiles so Port Sarim uses Draynor bank, else Varrock West bank).
     const p0 = s.sdk.getState()?.player;
     const nearestBank = p0
         ? knownBanks()
               .filter(b => b.level === p0.level)
               .sort((a, b) => Math.max(Math.abs(a.x - p0.worldX), Math.abs(a.z - p0.worldZ)) - Math.max(Math.abs(b.x - p0.worldX), Math.abs(b.z - p0.worldZ)))[0]
         : undefined;
-    const inspectBank = nearestBank && p0 && Math.max(Math.abs(nearestBank.x - p0.worldX), Math.abs(nearestBank.z - p0.worldZ)) <= 20
+    const inspectBank = nearestBank && p0 && Math.max(Math.abs(nearestBank.x - p0.worldX), Math.abs(nearestBank.z - p0.worldZ)) <= 60
         ? nearestBank
         : VARROCK_WEST_BANK;
     await openTargetBank(inspectBank);
@@ -286,10 +287,10 @@ export async function makeArrowsOwn(
         await s.bot.closeBank().catch(() => undefined);
         return { ok: true, ironArrows: total(IRON_ARROW), made: 0, xpGain: 0, ticks: s.tick() - start };
     }
-    await s.bot.closeBank().catch(() => undefined);
 
-    // Step 2: Smith iron arrowtips (id 40) from own iron bars at Varrock West anvil.
-    if (plan.barsToSmith > 0 && !over()) {
+    const varrockFirst = inspectBank.x === VARROCK_WEST_BANK.x && inspectBank.z === VARROCK_WEST_BANK.z;
+    const smithArrowtips = async () => {
+        if (plan.barsToSmith <= 0 || over()) return;
         const res = await runSmithBatch(s, {
             product: IRON_TIP,
             cap: left(),
@@ -300,21 +301,26 @@ export async function makeArrowsOwn(
         if (!res.ok || res.made < plan.barsToSmith) {
             throw Error(`arrows-own arrowtips smith failed: ${res.made}/${plan.barsToSmith} (${res.failure})`);
         }
-    }
+    };
 
-    // Step 3: Stage kit & existing stackable supplies from bank (Varrock West if smithing ran, else inspectBank).
-    const stageBank = plan.barsToSmith > 0 ? VARROCK_WEST_BANK : inspectBank;
-    await openTargetBank(stageBank);
-    const bankItems = () => s.sdk.getState()?.bank?.items ?? [];
-    await depositPack(s, i => [IRON_ARROW, IRON_TIP, HEADLESS, FEATHER, SHAFT, KNIFE, ...AXES_DESC].includes(i.id));
-    if (held(HAMMER) > 0) {
-        if (hasDirectChannel(s)) {
-            await depositItemsBatchFast(s, [{ id: HAMMER, amount: -1 }], { stop: over, timeoutTicks: 6 });
-        } else {
-            const h = inv().find(i => i.id === HAMMER);
-            if (h) await s.bot.depositItem(h, -1);
+    // Deposit unrelated pack clutter (e.g. Entrana buckets/pipe) immediately so smithing gets full 27 bar slots.
+    await depositPack(s, i => [IRON_ARROW, IRON_TIP, HEADLESS, FEATHER, SHAFT, KNIFE, ...AXES_DESC, ...FAST_MELEE_DESC].includes(i.id));
+    if (varrockFirst && plan.barsToSmith > 0) {
+        await s.bot.closeBank().catch(() => undefined);
+        await smithArrowtips();
+        await openTargetBank(VARROCK_WEST_BANK);
+        await depositPack(s, i => [IRON_ARROW, IRON_TIP, HEADLESS, FEATHER, SHAFT, KNIFE, ...AXES_DESC].includes(i.id));
+        if (held(HAMMER) > 0) {
+            if (hasDirectChannel(s)) {
+                await depositItemsBatchFast(s, [{ id: HAMMER, amount: -1 }], { stop: over, timeoutTicks: 6 });
+            } else {
+                const h = inv().find(i => i.id === HAMMER);
+                if (h) await s.bot.depositItem(h, -1);
+            }
         }
     }
+
+    const bankItems = () => s.sdk.getState()?.bank?.items ?? [];
     const batchWithdraws: { id: number; amount: number; name?: string }[] = [];
     for (const id of [IRON_ARROW, IRON_TIP, HEADLESS, FEATHER, SHAFT]) {
         const bRow = bankItems().find(i => i.id === id);
@@ -348,37 +354,37 @@ export async function makeArrowsOwn(
     }
     if (needShopKnife && held(KNIFE) === 0) {
         await ensureKnife(s, { stop: over, cap: left(), bankFinal: false });
-        await openTargetBank(DRAYNOR_BANK);
+        await openTargetBank(inspectBank);
     }
     await s.bot.closeBank().catch(() => undefined);
-    if (fastMeleeId) {
-        const wItem = inv().find(i => i.id === fastMeleeId);
-        if (wItem) {
-            if (hasDirectChannel(s)) await s.direct({ type: 'useInventoryItem', slot: wItem.slot, optionIndex: 2, reason: 'SDK' }).catch(() => undefined);
-            else await s.bot.equipItem(wItem);
-        }
-    }
 
-    // Step 4: Assemble any already-held shafts/headless first, then gather chicken feathers at Lumbridge.
-    await burstAssemble();
-    const stillNeedHeadless = Math.max(0, plan.targetTotalArrows - held(IRON_ARROW) - held(HEADLESS));
-    const stillNeedFeathers = Math.max(0, stillNeedHeadless - held(SHAFT) + Math.max(0, held(SHAFT) - held(FEATHER)));
-    const featherGoal = Math.max(held(FEATHER), stillNeedHeadless);
-    if (held(FEATHER) < featherGoal && !over()) {
-        await walkTo(LUMBRIDGE_CHICKENS, 'Lumbridge chicken pen');
-        const fRes = await runFeathers(s, {
-            pen: `${LUMBRIDGE_CHICKENS.x},${LUMBRIDGE_CHICKENS.z}`,
-            target: featherGoal,
-            ticks: left(),
-            stop: over,
-        });
-        if (!fRes.ok || held(FEATHER) < featherGoal) {
-            throw Error(`arrows-own feathers failed: ${held(FEATHER)}/${featherGoal} (${fRes.ticks}t)`);
+    const gatherFeathers = async () => {
+        await burstAssemble();
+        if (fastMeleeId) {
+            const wItem = inv().find(i => i.id === fastMeleeId);
+            if (wItem) {
+                if (hasDirectChannel(s)) await s.direct({ type: 'useInventoryItem', slot: wItem.slot, optionIndex: 2, reason: 'SDK' }).catch(() => undefined);
+                else await s.bot.equipItem(wItem);
+            }
         }
-    }
+        const stillNeedHeadless = Math.max(0, plan.targetTotalArrows - held(IRON_ARROW) - held(HEADLESS));
+        const featherGoal = Math.max(held(FEATHER), stillNeedHeadless);
+        if (held(FEATHER) < featherGoal && !over()) {
+            await walkTo(LUMBRIDGE_CHICKENS, 'Lumbridge chicken pen');
+            const fRes = await runFeathers(s, {
+                pen: `${LUMBRIDGE_CHICKENS.x},${LUMBRIDGE_CHICKENS.z}`,
+                target: featherGoal,
+                ticks: left(),
+                stop: over,
+            });
+            if (!fRes.ok || held(FEATHER) < featherGoal) {
+                throw Error(`arrows-own feathers failed: ${held(FEATHER)}/${featherGoal} (${fRes.ticks}t)`);
+            }
+        }
+    };
 
-    // Step 5: Equip axe (kept unequipped during chickens for 4t unarmed punches), chop Draynor normal logs with 3t knife reset, cut Make-X shafts, walk-weave 5/t bursts.
-    if (held(IRON_ARROW) < plan.targetTotalArrows && !over()) {
+    const chopAndCutShafts = async (walkWhileFletchDest?: { x: number; z: number; level: number }, destLabel?: string) => {
+        if (held(IRON_ARROW) >= plan.targetTotalArrows || over()) return;
         const atk = s.sdk.getSkill('Attack')?.baseLevel ?? 1;
         for (const axeId of AXES_DESC) {
             if (held(axeId) > 0 && atk >= (AXE_ATTACK_REQ[axeId] ?? 99)) {
@@ -390,50 +396,54 @@ export async function makeArrowsOwn(
                 break;
             }
         }
-        await burstAssemble();
-        if (!near(DRAYNOR_TREES_SPOTS[0], 15)) {
-            await walkWeaveTo(DRAYNOR_TREES_SPOTS[0], 3);
+        if (!near(VARROCK_SW_TREES, 12)) {
+            await walkWeaveTo(VARROCK_SW_TREES, 3);
         }
-        // If Draynor bank holds normal logs, grab up to free slots on first pass if nearby; otherwise chop directly.
         const make1 = componentId('skill_multi3:make1_a');
         const normalHeld = () => inv().filter(i => i.id === NORMAL_LOGS).length;
-        const shaftsPossible = () => held(IRON_ARROW) + Math.min(held(IRON_TIP), held(HEADLESS) + Math.min(held(FEATHER), held(SHAFT)));
+        const shaftsPossible = () => held(IRON_ARROW) + Math.min(plan.targetTotalArrows - held(IRON_ARROW), held(HEADLESS) + Math.min(held(FEATHER), held(SHAFT)));
         const logsStillNeeded = () => Math.max(0, Math.ceil((plan.targetTotalArrows - shaftsPossible()) / 15));
 
+        const startFletchShafts = async (want: number) => {
+            if (want <= 0) return false;
+            const knifeRow = inv().find(i => i.id === KNIFE);
+            const logRow = inv().find(i => i.id === NORMAL_LOGS);
+            if (!knifeRow || !logRow) return false;
+            const opt = fletchLogMenuOption('skill_multi3', 'a', want, normalHeld());
+            const fast = hasDirectChannel(s) && (want === 1 || canSendCountNow(s.client));
+            if (fast) {
+                await reserveUserEvents(s, opt.makeX ? 3 : 2);
+                await s.direct({ type: 'useItemOnItem', sourceSlot: knifeRow.slot, targetSlot: logRow.slot, reason: 'SDK' });
+                await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
+                if (opt.makeX) sendCountNow(s.client, opt.count);
+                clearCountFlag(s.client);
+            } else {
+                await closeUi();
+                const hadDlg = Boolean(s.sdk.getDialog()?.isOpen);
+                const openTick = s.tick();
+                await s.sdk.sendUseItemOnItem(knifeRow.slot, logRow.slot);
+                await waitUntil(
+                    s,
+                    () => over() || Boolean((s.sdk.getDialog()?.isOpen && (!hadDlg || s.tick() > openTick)) || s.sdk.getState()?.interface?.isOpen),
+                    { timeoutTicks: 5 },
+                );
+                await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
+                if (opt.makeX) {
+                    const c = s.client as { isChatBackInputOpen?: () => boolean } | undefined;
+                    if (typeof c?.isChatBackInputOpen === 'function') {
+                        await waitUntil(s, () => over() || Boolean(c.isChatBackInputOpen?.()), { timeoutTicks: 4 });
+                    }
+                    if (typeof s.sdk.sendCountDialog === 'function') await s.sdk.sendCountDialog(opt.count);
+                    else await s.direct({ type: 'submitCountDialog', value: opt.count, reason: 'SDK' });
+                }
+            }
+            return true;
+        };
         const cutAllShafts = async (keepOneKnifeLog: boolean) => {
             const keep = keepOneKnifeLog ? 1 : 0;
             for (let pass = 0; pass < 8 && normalHeld() > keep && !over(); pass++) {
                 const want = normalHeld() - keep;
-                const knifeRow = inv().find(i => i.id === KNIFE);
-                const logRow = inv().find(i => i.id === NORMAL_LOGS);
-                if (!knifeRow || !logRow) break;
-                const opt = fletchLogMenuOption('skill_multi3', 'a', want, normalHeld());
-                const fast = hasDirectChannel(s) && (want === 1 || canSendCountNow(s.client));
-                if (fast) {
-                    await reserveUserEvents(s, opt.makeX ? 3 : 2);
-                    await s.direct({ type: 'useItemOnItem', sourceSlot: knifeRow.slot, targetSlot: logRow.slot, reason: 'SDK' });
-                    await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
-                    if (opt.makeX) sendCountNow(s.client, opt.count);
-                } else {
-                    await closeUi();
-                    const hadDlg = Boolean(s.sdk.getDialog()?.isOpen);
-                    const openTick = s.tick();
-                    await s.sdk.sendUseItemOnItem(knifeRow.slot, logRow.slot);
-                    await waitUntil(
-                        s,
-                        () => over() || Boolean((s.sdk.getDialog()?.isOpen && (!hadDlg || s.tick() > openTick)) || s.sdk.getState()?.interface?.isOpen),
-                        { timeoutTicks: 5 },
-                    );
-                    await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
-                    if (opt.makeX) {
-                        const c = s.client as { isChatBackInputOpen?: () => boolean } | undefined;
-                        if (typeof c?.isChatBackInputOpen === 'function') {
-                            await waitUntil(s, () => over() || Boolean(c.isChatBackInputOpen?.()), { timeoutTicks: 4 });
-                        }
-                        if (typeof s.sdk.sendCountDialog === 'function') await s.sdk.sendCountDialog(opt.count);
-                        else await s.direct({ type: 'submitCountDialog', value: opt.count, reason: 'SDK' });
-                    }
-                }
+                if (!(await startFletchShafts(want))) break;
                 let prev = normalHeld();
                 let idle = 0;
                 while (normalHeld() > keep && idle < 4 && !over()) {
@@ -447,11 +457,9 @@ export async function makeArrowsOwn(
                     }
                     if (s.sdk.getDialog()?.isOpen) break;
                 }
-                if (fast) clearCountFlag(s.client);
             }
         };
 
-        let spotIdx = 0;
         let lastLvl = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 1;
         let moved = false;
         while (logsStillNeeded() > 0 && !over()) {
@@ -460,22 +468,37 @@ export async function makeArrowsOwn(
             const heldNormal = normalHeld();
             if (invFree === 0 || heldNormal >= needLogs) {
                 const keepKnife = heldNormal < needLogs;
+                const beforeN = normalHeld();
                 await cutAllShafts(keepKnife);
                 if (logsStillNeeded() === 0) break;
+                if (normalHeld() >= beforeN) await waitTicks(s, 1);
                 continue;
             }
             const locs = s.sdk.getState()?.nearbyLocs ?? [];
             const tree = locs
-                .filter(l => isSafeDraynorTree(l) && !(l.x >= 3100 && l.z >= 3250))
+                .filter(
+                    l =>
+                        /^tree$/i.test(l.name ?? '')
+                        && l.reachable !== false
+                        && l.optionsWithIndex?.some(o => /^chop down$/i.test(o.text))
+                        && Math.max(Math.abs(l.x - VARROCK_SW_TREES.x), Math.abs(l.z - VARROCK_SW_TREES.z)) <= 22,
+                )
                 .sort((a, b) => a.distance - b.distance)[0];
             if (!tree) {
-                spotIdx = (spotIdx + 1) % DRAYNOR_TREES_SPOTS.length;
-                await walkWeaveTo(DRAYNOR_TREES_SPOTS[spotIdx]!);
-                moved = true;
+                if (!near(VARROCK_SW_TREES, 4)) {
+                    await walkTo(VARROCK_SW_TREES, 'Varrock SW trees');
+                    moved = true;
+                } else if (normalHeld() > 1) {
+                    await cutAllShafts(true);
+                } else {
+                    await waitTicks(s, 1);
+                }
                 continue;
             }
-            if (tree.distance > 1) {
-                await walkWeaveTo({ x: tree.x, z: tree.z, level: 0 }, 1);
+            if (tree.distance > 4) {
+                await walkTo({ x: tree.x, z: tree.z, level: 0 }, 'tree');
+                moved = true;
+            } else if (tree.distance > 1) {
                 moved = true;
             }
             const op = tree.optionsWithIndex.find(o => /^chop down$/i.test(o.text))!.opIndex;
@@ -514,15 +537,46 @@ export async function makeArrowsOwn(
                 moved = false;
             }
         }
-        // Final shaft cut (consuming the knife log too if still needed), then walk-weave back to Draynor bank.
         if (normalHeld() > 0 && logsStillNeeded() > 0) {
             await cutAllShafts(false);
         }
+    };
+
+    if (varrockFirst) {
+        // Started at Varrock West Bank: arrowtips already smithed; chop SW of Varrock -> Chickens -> walk-weave back to Varrock West Bank.
+        await chopAndCutShafts();
+        await gatherFeathers();
+    } else {
+        // Started near Port Sarim / Draynor: gather feathers -> chop SW of Varrock -> walk-weave headless into Varrock West Bank -> smith tips -> assemble.
+        await gatherFeathers();
+        await chopAndCutShafts();
+        if (plan.barsToSmith > 0 && !over()) {
+            await walkWeaveTo(VARROCK_WEST_BANK);
+            await openTargetBank(VARROCK_WEST_BANK);
+            await depositPack(s);
+            await s.bot.closeBank().catch(() => undefined);
+            await smithArrowtips();
+            await openTargetBank(VARROCK_WEST_BANK);
+            const bankNow = () => s.sdk.getState()?.bank?.items ?? [];
+            const withdrawFinal: { id: number; amount: number; name?: string }[] = [];
+            for (const id of [IRON_ARROW, IRON_TIP, HEADLESS, FEATHER, SHAFT]) {
+                const row = bankNow().find(i => i.id === id && i.count > 0);
+                if (row) withdrawFinal.push({ id, amount: row.count, name: row.name });
+            }
+            if (withdrawFinal.length) {
+                if (hasDirectChannel(s)) {
+                    await withdrawItemsBatchFast(s, withdrawFinal, { stop: over, timeoutTicks: 6 });
+                } else {
+                    for (const w of withdrawFinal) await s.bot.withdrawItem(w.name ?? String(w.id), w.amount);
+                }
+            }
+            await s.bot.closeBank().catch(() => undefined);
+        }
     }
 
-    await walkWeaveTo(DRAYNOR_BANK);
+    await walkWeaveTo(VARROCK_WEST_BANK);
     await burstAssemble();
-    await openTargetBank(DRAYNOR_BANK);
+    await openTargetBank(VARROCK_WEST_BANK);
     const genBeforeDep = s.bankObservation?.()?.generation ?? 0;
     // Deposit pack clutter while banking iron arrows cleanly so STAGE_STATE sees >= targetArrows.
     if (hasDirectChannel(s)) {
