@@ -12,19 +12,19 @@
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { loadIronmanActivities, loadIronmanSeeds, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
-import { STAGES, type StageDef } from './stage-receipt';
+import type { StageDef } from './stage-receipt';
 
-/** The stage tables live-runner.ts --plan selects: the Master Guide stages (STAGES) or the planner's optimized order. */
-export const STAGE_PLANS = ['guide', 'optimized'] as const;
+/** The stage table live-runner.ts --plan selects: the planner's optimized order. */
+export const STAGE_PLANS = ['optimized'] as const;
 export type StagePlan = (typeof STAGE_PLANS)[number];
-export const stageTable = (plan: StagePlan): readonly StageDef[] => (plan === 'guide' ? STAGES : planStages());
+export const stageTable = (_plan?: StagePlan): readonly StageDef[] => planStages();
 /** Every stage table, for run-module.ts to find the stage of the script it runs. */
-export const allStageTables = (): readonly (readonly StageDef[])[] => [STAGES, planStages()];
+export const allStageTables = (): readonly (readonly StageDef[])[] => [planStages()];
 export function parseStagePlan(args: readonly string[]): StagePlan {
     const i = args.indexOf('--plan');
-    if (i < 0) return 'guide';
+    if (i < 0) return 'optimized';
     const v = args[i + 1];
-    if (v !== 'guide' && v !== 'optimized') throw new Error(`--plan needs guide or optimized, not ${v ?? 'nothing'}`);
+    if (v !== 'optimized') throw new Error(`--plan needs optimized, not ${v ?? 'nothing'}`);
     return v;
 }
 

@@ -2,15 +2,18 @@
 // OwnKillLootGuard, and prints STAGE_STATE and STAGE_RECEIPT right before logout.
 
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
-import type { OpenQuestOpts, QuestCtx, RunnerContext } from '../ironman-live-test/runner';
+import { questFlags, questJournalNames } from '../../packages/core/src/quest-status';
 import { statusFileFor, type PlanRowRunResult } from './plan-row-live';
 import { allStageTables } from './plan-stages';
+import type { OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 import { buildReceipt, sourceRevision, stageForScript, type StageReceipt, type StageState } from './stage-receipt';
+
+export type { OpenQuestFn, OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 
 const SKILL_NAMES = [
     'Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching',
@@ -19,7 +22,7 @@ const SKILL_NAMES = [
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 const ABORT_FLAG_PATH = resolve(ROOT, '.practice', 'ironman-live-run', 'graceful-abort.flag');
-// Same path as live-safety.ts PLANNED_LOW_HP_FLAG: live-runner.ts skips HP_EMERGENCY while this file exists.
+// Same path as session-safety.ts GRACEFUL_ABORT_FLAG / live-runner.ts PLANNED_LOW_HP_PATH: live-runner.ts skips HP_EMERGENCY while this file exists.
 const PLANNED_LOW_HP_PATH = resolve(ROOT, '.practice', 'ironman-live-run', 'planned-low-hp.flag');
 
 function flagValue(args: readonly string[], flag: string): string | undefined {
@@ -28,6 +31,23 @@ function flagValue(args: readonly string[], flag: string): string | undefined {
     const val = args[idx + 1];
     if (!val || val.startsWith('--')) throw new Error(`Missing value for ${flag}`);
     return val;
+}
+
+function sumQp(q: Pick<QuestCtx, 's'>): { qp: number; completed: string[]; started: string[] } {
+    const flags = questFlags(q.s.client) ?? [];
+    const completed = flags.filter(f => f.state === 'complete').map(f => f.name);
+    const started = flags.filter(f => f.state === 'started').map(f => f.name);
+    const questsJson = JSON.parse(readFileSync(join(ROOT, 'knowledge', 'quests.json'), 'utf8')) as Array<{ folder: string; questPoints: number }>;
+    const folderToQp = new Map(questsJson.map(e => [e.folder, e.questPoints]));
+    const journalMap = questJournalNames(ROOT);
+    const nameToQp = new Map<string, number>();
+    for (const [folder, jName] of journalMap.entries()) {
+        const val = folderToQp.get(folder);
+        if (typeof val === 'number') nameToQp.set(jName.toLowerCase(), val);
+    }
+    let qp = 0;
+    for (const name of completed) qp += nameToQp.get(name.toLowerCase()) ?? 0;
+    return { qp, completed, started };
 }
 
 /**
@@ -86,7 +106,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     const scriptPath = resolve(ROOT, scriptArg);
     if (!existsSync(scriptPath)) throw new Error(`Script not found: ${scriptPath}`);
 
-    // Ensure loop modules never touch local practice .sav files or presetUtil.
+    // Ensure stage modules never touch local practice .sav files.
     if (!process.argv.includes('--resume-save')) process.argv.push('--resume-save');
     // A live run never steps in lockstep. The practice bench (positional account) does, so it keeps both variables.
     if (!positionalAccount) {
@@ -98,13 +118,11 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         { openBot: rawOpenBot },
         { openQuest: rawOpenQuest },
         { safeSettleSessions, installSafeProcessHooks, toggleSessionHpFloor },
-        helpers,
         scriptMod,
     ] = await Promise.all([
         import('../../packages/core/src/bot'),
         import('../../scripts/generated/quest-lib'),
-        import('./live-safety'),
-        import('../ironman-live-test/audit-helpers'),
+        import('./session-safety'),
         import(pathToFileURL(scriptPath).href),
     ]);
 
@@ -268,7 +286,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     const emitStageReceipt = (preferredSession?: Session | null): StageReceipt | undefined => {
         const stage = stageForScript(ROOT, scriptArg, process.env, args, allStageTables());
         if (!stage) {
-            emit(`STAGE_RECEIPT_SKIPPED ${JSON.stringify({ script: scriptArg, reason: 'not a stage in stage-receipt.ts STAGES or plan-stages.ts' })}`);
+            emit(`STAGE_RECEIPT_SKIPPED ${JSON.stringify({ script: scriptArg, reason: 'not a stage in plan-stages.ts' })}`);
             return undefined;
         }
         const q = mainQuest;
@@ -279,7 +297,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             for (const name of SKILL_NAMES) skills[name] = session.sdk.getSkillXp(name) ?? 0;
             // sumQp reads only the session's quest journal, so a stage that opened no quest (all its quests done) still
             // reports its quest points.
-            const quests = helpers.sumQp(q ?? ({ s: session } as QuestCtx));
+            const quests = sumQp(q ?? { s: session });
             const items = heldItems(session);
             state = { qp: quests.qp, completedQuests: quests.completed.length, skills, source: 'STAGE_STATE', quests: quests.completed, items };
             emit(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, qp: state.qp, completedQuests: state.completedQuests, skills, quests: quests.completed, items })}`);
@@ -292,7 +310,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         return receipt;
     };
 
-    const forbiddenPresetUtil = new Proxy({} as RunnerContext['presetUtil'], {
+    const forbiddenPresetUtil = new Proxy({}, {
         get(_, prop) {
             throw new Error(`presetUtil.${String(prop)} is disabled in live run-module`);
         },
@@ -307,7 +325,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         instance: 'live',
         discrepanciesFile: process.env.DISCREPANCIES_FILE || resolve(ROOT, '.practice', 'ironman-live-run', 'discrepancies-live.jsonl'),
         root: ROOT,
-        stack: undefined as unknown as RunnerContext['stack'],
+        stack: undefined,
         startStack: async () => { throw new Error('startStack is disabled on live'); },
         stopStack: async () => {},
         openBot: trackedOpenBot,
@@ -334,7 +352,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
                 reserved: () => (s as { questReserved?: Record<number, number> }).questReserved ?? {},
             }));
         },
-        helpers,
+        helpers: { sumQp },
         presetUtil: forbiddenPresetUtil,
     };
 

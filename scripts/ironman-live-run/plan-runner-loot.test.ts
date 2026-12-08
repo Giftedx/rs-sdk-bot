@@ -16,7 +16,7 @@ import {
     statusFileFor,
 } from './plan-row-live';
 import { planStageForRow } from './plan-stages';
-import type { RunnerContext } from '../ironman-live-test/runner';
+import type { RunnerContext } from './session-safety';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 
