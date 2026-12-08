@@ -8,6 +8,7 @@ import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import { runDustyKey } from '../quest/helpers';
 import { BLUE_DRAGON, campShootable, runRangedCamp, selectCampTarget } from './ranged';
 import { DRAGON_BONES_ID } from './survivability';
+import { equipBatchFastOrBot } from './tick-combat';
 import { BLACK_ARROWS, TRIP_HOMES, combatTrip, type CombatKit, type TripHome } from './trip-kit';
 import type { CombatSession } from './types';
 
@@ -50,6 +51,9 @@ export type RangedDragonsOptions = {
     minArrows: number;
     arrow?: BlueArrowName;
     makeMsbIfMissing: boolean;
+    explicitKillsPerTrip?: boolean;
+    explicitSharks?: boolean;
+    keepAllHides?: boolean;
     stop?: () => boolean;
 };
 
@@ -165,6 +169,9 @@ export function parseRangedDragonsOptions(
     const tripCap = Number(env.TRIP_CAP ?? 6000);
     const home = (env.HOME_BANK ?? 'falador') as TripHome;
     const returnBy = (env.RETURN_BY ?? 'walk') as 'walk' | 'teleport';
+    const explicitSharks = env.SHARKS !== undefined;
+    const explicitKillsPerTrip = env.KILLS_PER_TRIP !== undefined;
+    const keepAllHides = env.KEEP_ALL_HIDES === '1';
     const sharks = Number(env.SHARKS ?? 2);
     const maxTrips = Number(env.MAX_TRIPS ?? 100);
     const killsPerTrip = Number(env.KILLS_PER_TRIP ?? 13);
@@ -179,7 +186,7 @@ export function parseRangedDragonsOptions(
         || (returnBy !== 'walk' && returnBy !== 'teleport')
         || !Number.isSafeInteger(sharks) || sharks < 0 || sharks > 10
         || !Number.isSafeInteger(maxTrips) || maxTrips < 1
-        || !Number.isSafeInteger(killsPerTrip) || killsPerTrip < 1 || killsPerTrip > 20
+        || !Number.isSafeInteger(killsPerTrip) || killsPerTrip < 1 || killsPerTrip > 26
         || !Number.isSafeInteger(minArrows) || minArrows < 100
         || (rawArrow && !(BLACK_ARROWS as readonly string[]).includes(rawArrow))
     ) {
@@ -197,6 +204,9 @@ export function parseRangedDragonsOptions(
         minArrows,
         ...(rawArrow ? { arrow: rawArrow } : {}),
         makeMsbIfMissing,
+        ...(explicitKillsPerTrip ? { explicitKillsPerTrip: true } : {}),
+        ...(explicitSharks ? { explicitSharks: true } : {}),
+        ...(keepAllHides ? { keepAllHides: true } : {}),
     };
 }
 
@@ -316,7 +326,7 @@ function snapshotCarried(s: CombatSession): Map<number, number> {
 
 export async function campBlueDragonKills(
     s: CombatSession,
-    o: { kills: number; perKillCap: number; stop: () => boolean },
+    o: { kills: number; perKillCap: number; stop: () => boolean; hidesNeeded?: number },
 ): Promise<{
     ok: boolean;
     failure: string;
@@ -331,15 +341,26 @@ export async function campBlueDragonKills(
     const quiver0 = () => s.sdk.getEquipment().find(e => e.slot === 13);
     const arrowId = quiver0()?.id ?? 884;
     const ammo0 = (quiver0()?.count ?? 0) + heldCount(s, arrowId);
-    const reequipArrows = async () => {
-        const invArrows = s.sdk.getInventory().find(i => i.id === arrowId);
-        if (invArrows) {
-            await s.bot.equipItem(invArrows).catch(() => undefined);
-            await waitUntil(s, () => heldCount(s, arrowId) === 0 || o.stop(), { timeoutTicks: 6 });
+    const initialRetaliate = s.sdk.getState()?.autoRetaliateEnabled;
+    const equipBowAndArrows = async () => {
+        const want: number[] = [];
+        if (!s.sdk.getEquipment().some(e => e.id === MAGIC_SHORTBOW_ID && e.slot === 3) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
+            want.push(MAGIC_SHORTBOW_ID);
+        }
+        if (heldCount(s, arrowId) > 0) want.push(arrowId);
+        if (want.length === 0) return;
+        const fast = await equipBatchFastOrBot(s, want, { timeoutTicks: 4, stop: o.stop });
+        if (!fast.ok) {
+            if (want.includes(MAGIC_SHORTBOW_ID)) await equipItemFromPack(s, MAGIC_SHORTBOW_ID, 3);
+            const invArrows = s.sdk.getInventory().find(i => i.id === arrowId);
+            if (invArrows) {
+                await s.bot.equipItem(invArrows).catch(() => undefined);
+                await waitUntil(s, () => heldCount(s, arrowId) === 0 || o.stop(), { timeoutTicks: 6 });
+            }
         }
     };
     let foods = await eatSharkIfLow(s, 45);
-    await equipItemFromPack(s, MAGIC_SHORTBOW_ID, 3);
+    await equipBowAndArrows();
     const shootable = campShootable(BLUE_DRAGON, s.sdk.getEquipment().find(i => i.slot === 3)?.id);
     const own = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
     let kills = 0;
@@ -351,9 +372,10 @@ export async function campBlueDragonKills(
         while (kills < o.kills && !o.stop()) {
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 35) foods += await eatSharkIfLow(s, 45);
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 30) break;
-            await reequipArrows();
+            await equipBowAndArrows();
             if ((quiver0()?.count ?? 0) < 100) break;
-            if (s.sdk.getInventory().length > 25) break;
+            const hidingDone = o.hidesNeeded !== undefined && (drops[BLUE_DRAGONHIDE_ID] ?? 0) >= o.hidesNeeded;
+            if (s.sdk.getInventory().length > (hidingDone ? 27 : 26)) break;
 
             const ready = () => !!selectCampTarget(s.sdk.getState()?.nearbyNpcs ?? [], BLUE_DRAGON, own, shootable);
             if (!(await waitUntil(s, () => o.stop() || ready(), { timeoutTicks: 200 })) || !ready()) {
@@ -362,7 +384,15 @@ export async function campBlueDragonKills(
             }
 
             const before = snapshotCarried(s);
-            const res = await runRangedCamp(s, BLUE_DRAGON, { cap: o.perKillCap, stop: o.stop, lootOnly: true, recoverAmmo: true });
+            const skipLootIds = hidingDone ? [BLUE_DRAGONHIDE_ID] : undefined;
+            const res = await runRangedCamp(s, BLUE_DRAGON, {
+                cap: o.perKillCap,
+                stop: o.stop,
+                lootOnly: true,
+                recoverAmmo: true,
+                keepRetaliateOff: true,
+                ...(skipLootIds ? { skipLootIds } : {}),
+            });
             const after = snapshotCarried(s);
             for (const [id, n] of after) {
                 if (id === arrowId || id === SHARK_ID || id === MAGIC_SHORTBOW_ID || id === ANTIDRAGON_SHIELD_ID || id === DUSTY_KEY_ID) continue;
@@ -384,10 +414,20 @@ export async function campBlueDragonKills(
             kills += 1;
         }
     } finally {
-        await reequipArrows();
-        // Re-equip the Anti-dragon shield before walking past the dragons on dungeon exit.
-        if (heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
-            await equipItemFromPack(s, ANTIDRAGON_SHIELD_ID, 5).catch(() => undefined);
+        if (typeof initialRetaliate === 'boolean' && s.sdk.getState()?.autoRetaliateEnabled !== initialRetaliate) {
+            await s.direct({ type: 'clickComponent', componentId: initialRetaliate ? 150 : 151, reason: 'restore camp trip auto-retaliate' }).catch(() => undefined);
+            await waitUntil(s, () => s.sdk.getState()?.autoRetaliateEnabled === initialRetaliate, { timeoutTicks: 8 }).catch(() => undefined);
+        }
+        // Re-equip arrows and the Anti-dragon shield in one step before walking past dragons on dungeon exit.
+        const exitEquip = [
+            ...(heldCount(s, arrowId) > 0 ? [arrowId] : []),
+            ...(heldCount(s, ANTIDRAGON_SHIELD_ID) > 0 ? [ANTIDRAGON_SHIELD_ID] : []),
+        ];
+        if (exitEquip.length > 0) {
+            const fastExit = await equipBatchFastOrBot(s, exitEquip, { timeoutTicks: 4 }).catch(() => ({ ok: false }));
+            if (!fastExit.ok && heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
+                await equipItemFromPack(s, ANTIDRAGON_SHIELD_ID, 5).catch(() => undefined);
+            }
         }
     }
 
@@ -499,7 +539,14 @@ export async function runRangedDragons(
             break;
         }
         const arrowCount = computeTripArrowWithdraw(arrow.count, opts.minArrows, 2000);
-        const sharkCount = Math.min(opts.sharks, stock[SHARK_ID] ?? 0);
+        const sharkLimit = !opts.explicitSharks && !opts.keepAllHides ? Math.min(1, opts.sharks) : opts.sharks;
+        const sharkCount = Math.min(sharkLimit, stock[SHARK_ID] ?? 0);
+        const hidesNeeded = opts.keepAllHides || opts.explicitKillsPerTrip
+            ? undefined
+            : Math.max(0, 1 - (stock[BLUE_DRAGONHIDE_ID] ?? 0));
+        const tripKillsCap = !opts.explicitKillsPerTrip && !opts.keepAllHides
+            ? Math.max(opts.killsPerTrip, 25)
+            : opts.killsPerTrip;
         const canTele = opts.returnBy === 'teleport'
             && (stock[563] ?? 0) >= 1
             && (stock[556] ?? 0) >= 3
@@ -521,9 +568,10 @@ export async function runRangedDragons(
             'blue',
             async tripStop => {
                 campRes = await campBlueDragonKills(s, {
-                    kills: opts.killsPerTrip,
+                    kills: tripKillsCap,
                     perKillCap: Math.min(2500, Math.max(400, opts.tripCap - 350)),
                     stop: () => tripStop() || stop() || currentXp() >= targetXp,
+                    ...(hidesNeeded !== undefined ? { hidesNeeded } : {}),
                 });
                 return campRes;
             },
