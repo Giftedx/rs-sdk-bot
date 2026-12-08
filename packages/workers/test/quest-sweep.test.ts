@@ -3021,3 +3021,49 @@ test('applyTeleRuneAdds counts all duplicate withdraw entries and preserves ques
     applyTeleRuneAdds([{ id: 563, count: 1 }], ikovWithdraw, [], [{ id: 563, count: 5 }], new Map(), new Map([[563, 1]]));
     expect(ikovWithdraw.find((w) => w.id === 563)?.count).toBe(2);
 });
+
+test('trimUnder66TeleRunes trims optional laws for scorpion and caps eadgar Air/Water reserves', async () => {
+    const { trimUnder66TeleRunes } = await import('../src/quest/sweep');
+    const scorpTwo = new Map([[563, 5], [556, 20], [555, 4]]);
+    trimUnder66TeleRunes('scorpion', 64, 2, scorpTwo);
+    expect(scorpTwo.get(563)).toBe(2);
+    expect(scorpTwo.get(556)).toBe(20);
+    const scorpZero = new Map([[563, 5], [556, 20], [555, 4]]);
+    trimUnder66TeleRunes('scorpion', 64, 0, scorpZero);
+    expect([...scorpZero]).toEqual([]);
+    const scorp66 = new Map([[563, 5], [556, 20], [555, 4]]);
+    trimUnder66TeleRunes('scorpion', 66, 2, scorp66);
+    expect(scorp66.get(563)).toBe(5);
+    const eadgarOne = new Map([[563, 3], [556, 9], [555, 3]]);
+    trimUnder66TeleRunes('eadgar', 64, 1, eadgarOne);
+    expect(Object.fromEntries(eadgarOne)).toEqual({ 563: 1, 556: 3, 555: 1 });
+    const trollThree = new Map([[563, 6], [554, 6]]);
+    trimUnder66TeleRunes('trolllove', 64, 3, trollThree);
+    expect(Object.fromEntries(trollThree)).toEqual({ 563: 2, 554: 2 });
+});
+
+test('heckelIO masks reserved quest runes from walkFar route planning', async () => {
+    const { fakeGame } = await import('../../core/test/fakegame');
+    const g = fakeGame({ x: 2493, z: 3478, level: 0 });
+    g.state.nearbyNpcs = [];
+    g.state.inventory = [{ id: 563, count: 1, slot: 0 }, { id: 556, count: 9, slot: 1 }];
+    const seenAir: number[] = [];
+    const seenLaw: number[] = [];
+    const world = {
+        blockedDoors: () => [],
+        route: (_from: Tile, to: Tile, acct: { counts?: Record<string, number> }) => {
+            seenAir.push(acct.counts?.airrune ?? 0);
+            seenLaw.push(acct.counts?.lawrune ?? 0);
+            return { ok: true as const, cost: 1, legs: [{ kind: 'walk' as const, to, tolerance: 2 }] };
+        },
+    };
+    try {
+        const reserve = new Map([[563, 1], [556, 9]]);
+        await heckelIO(g as unknown as Session, world, reserve).travel({ x: 2493, z: 3488, level: 0 });
+        expect(seenAir.length).toBeGreaterThan(0);
+        expect(seenAir.every((n) => n === 0)).toBe(true);
+        expect(seenLaw.every((n) => n === 0)).toBe(true);
+    } finally {
+        g.stop();
+    }
+});

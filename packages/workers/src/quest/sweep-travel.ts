@@ -870,7 +870,7 @@ export async function fetchManorFishFood(
     return { ok: true };
 }
 
-export function manorIO(s: Session, world: World): ManorIO {
+export function manorIO(s: Session, world: World, reserve?: ReadonlyMap<number, number>): ManorIO {
     const st = () => s.sdk.getState() as any;
     return {
         pos: () => {
@@ -883,7 +883,7 @@ export function manorIO(s: Session, world: World): ManorIO {
                 ? (st()?.groundItems ?? []).find((g: any) => g.id === item.id && g.x === item.x && g.z === item.z)
                 : undefined,
         travel: async (to) => {
-            const r = await goTo(s, world, to, accountOf(s), { legTimeoutTicks: 150 });
+            const r = await goToReserved(s, world, to, { legTimeoutTicks: 150 }, reserve);
             return r.ok ? { ok: true } : { ok: false, detail: `${r.reason} ${r.detail}` };
         },
         walk: async (to) => walkPath(await sessionWalker(s), to.map((t) => ({ x: t.x, z: t.z, tol: 0 })), { maxTicks: 150 }),
@@ -976,7 +976,7 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
     return { ok: true };
 }
 
-export function heckelIO(s: Session, world: World): HeckelIO {
+export function heckelIO(s: Session, world: World, reserve?: ReadonlyMap<number, number>): HeckelIO {
     const st = () => s.sdk.getState();
     const held = (id: number) => countItems(st()?.inventory ?? [], id);
     const walk = async (to: Tile) => walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol: 0 }], { maxTicks: 150 });
@@ -1008,7 +1008,7 @@ export function heckelIO(s: Session, world: World): HeckelIO {
         held: () => held(1975),
         coins: () => held(COINS),
         travel: async (to) => {
-            const r = await walkFar(s, world, to, 150);
+            const r = await walkFar(s, world, to, 150, reserve ? { reserve } : {});
             if (!r.ok) return { ok: false, detail: `${r.reason} ${r.detail}` };
             const ground = HECKEL_DUST.ground;
             const p = st()?.player;
@@ -1107,6 +1107,18 @@ function accountWithoutReserve(acct: Account, reserve?: ReadonlyMap<number, numb
     return { ...acct, counts, items: acct.items.filter((n) => (counts[n] ?? 0) > 0) };
 }
 
+function goToReserved(
+    s: Session,
+    world: World,
+    to: Tile,
+    opts: Parameters<typeof goTo>[4],
+    reserve?: ReadonlyMap<number, number>,
+) {
+    const reserveCounts = reserveCountMap(reserve);
+    const acct = accountWithoutReserve(accountOf(s), reserve);
+    return goTo(s, world, to, acct, { ...opts, ...(reserveCounts ? { reserveCounts } : {}) });
+}
+
 export async function walkFar(
     s: Session,
     world: World,
@@ -1131,16 +1143,15 @@ async function walkFarLegs(
 ): Promise<Walked> {
     const stopped = () => signal?.aborted === true;
     if (stopped()) return STOPPED;
-    const reserveCounts = reserveCountMap(reserve);
     const acct = accountWithoutReserve(accountOf(s), reserve);
     const go = (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> =>
-        goTo(s, world, t, acct, { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal, ...(reserveCounts ? { reserveCounts } : {}), ...(precomputedPlan ? { precomputedPlan } : {}) });
+        goToReserved(s, world, t, { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal, ...(precomputedPlan ? { precomputedPlan } : {}) }, reserve);
     const router = async (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> => {
         if (stopped()) return STOPPED;
         if (routerOverride) return routerOverride(t);
         let r = await go(t, precomputedPlan);
         for (let i = 0; i < 3 && !r.ok && !stopped(); i++) {
-            if (!(await prayPastRefusal(s, world, r, signal))) break;
+            if (!(await prayPastRefusal(s, world, r, signal, reserve))) break;
             r = await go(t);
         }
         return r;
@@ -1149,7 +1160,7 @@ async function walkFarLegs(
     const straight = cheb(curPos, to);
     // Before any planned walk: the plan crosses White Wolf Mountain, and goTo refuses it only at the foot of the pass.
     if (!routerOverride && westOfMountain(curPos, to, acct)) {
-        const r = await crossWest(s, world, signal);
+        const r = await crossWest(s, world, signal, reserve);
         if (!r.ok) return r;
         return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride, reserve);
     }
@@ -1180,7 +1191,7 @@ async function walkFarLegs(
     const under = to.z >= UNDERGROUND;
     const beneath = approachOf(transports, to);
     if (eastOfArdougne(atTile(s), under ? beneath : to, acct)) {
-        const r = await crossEast(s, world, under ? beneath : to, signal);
+        const r = await crossEast(s, world, under ? beneath : to, signal, reserve);
         if (!r.ok) return r;
     }
     for (const hop of atTile(s).level === 0 && atTile(s).z < UNDERGROUND ? hopsTo(atTile(s), beneath) : []) {
@@ -1200,7 +1211,7 @@ async function walkFarLegs(
 // turn it off. The prayer drains a point every few ticks (prayer.rs2 prayer_drain timer, 5 ticks), so it stays on only
 // for that leg. A 10-Hitpoints account is refused near the East Ardougne guard dogs with no amount of food (walkVerdict:
 // maximum Hitpoints at or under the floor line; hosted run 47476860291). True when the account reached the waypoint.
-async function prayPastRefusal(s: Session, world: World, refused: Walked, signal?: AbortSignal): Promise<boolean> {
+async function prayPastRefusal(s: Session, world: World, refused: Walked, signal?: AbortSignal, reserve?: ReadonlyMap<number, number>): Promise<boolean> {
     const leg = refused.ok ? null : dangerRefusedLeg(refused.detail);
     const acct = accountOf(s);
     const prayers = s.sdk.getState()?.prayers;
@@ -1210,7 +1221,7 @@ async function prayPastRefusal(s: Session, world: World, refused: Walked, signal
         const scope = protectSessionPrayer(s.sdk, PROTECT_MELEE.index);
         try {
             if (!(await waitUntil(s, on, { timeoutTicks: 8 }))) return false;
-            const r = await goTo(s, world, leg, accountOf(s), { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal });
+            const r = await goToReserved(s, world, leg, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
             console.log(`QUEST_SWEEP_PRAYED_LEG ${JSON.stringify({ to: leg, ok: r.ok, points: s.sdk.getState()?.prayers?.prayerPoints ?? 0, ...(r.ok ? {} : { detail: r.detail }) })}`);
             return r.ok;
         } finally {
@@ -1224,7 +1235,7 @@ async function prayPastRefusal(s: Session, world: World, refused: Walked, signal
     };
     if (!(await protect(true))) return false;
     try {
-        const r = await goTo(s, world, leg, accountOf(s), { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal });
+        const r = await goToReserved(s, world, leg, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
         console.log(`QUEST_SWEEP_PRAYED_LEG ${JSON.stringify({ to: leg, ok: r.ok, points: s.sdk.getState()?.prayers?.prayerPoints ?? 0, ...(r.ok ? {} : { detail: r.detail }) })}`);
         return r.ok;
     } finally {
@@ -1232,12 +1243,12 @@ async function prayPastRefusal(s: Session, world: World, refused: Walked, signal
     }
 }
 
-async function crossEast(s: Session, world: World, to: Tile, signal?: AbortSignal): Promise<Walked> {
+async function crossEast(s: Session, world: World, to: Tile, signal?: AbortSignal, reserve?: ReadonlyMap<number, number>): Promise<Walked> {
     if (countItems(s.sdk.getState()?.inventory ?? [], COINS) < BOAT_FARES) {
         return { ok: false, reason: 'precondition', detail: `missing 995:${BOAT_FARES} for safe boat route` };
     }
     const walk = async (to: Tile): Promise<Walked> =>
-        signal?.aborted ? STOPPED : goTo(s, world, to, accountOf(s), { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal });
+        signal?.aborted ? STOPPED : goToReserved(s, world, to, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
     const corridor = async (points: readonly Pt[]): Promise<Walked> => {
         if (signal?.aborted) return STOPPED;
         const r = await walkCorridor(await sessionWalker(s), points, (d, pts) => walkPath(d, pts, { signal }));
@@ -1269,12 +1280,12 @@ async function crossEast(s: Session, world: World, to: Tile, signal?: AbortSigna
 
 // The mirror of crossEast (westOfMountain): Port Sarim to Musa Point, across Karamja on foot, Brimhaven to Ardougne. The
 // Clock Tower entry takes the same boats (reachStart).
-async function crossWest(s: Session, world: World, signal?: AbortSignal): Promise<Walked> {
+async function crossWest(s: Session, world: World, signal?: AbortSignal, reserve?: ReadonlyMap<number, number>): Promise<Walked> {
     if (countItems(s.sdk.getState()?.inventory ?? [], COINS) < BOAT_FARES) {
         return { ok: false, reason: 'precondition', detail: `missing 995:${BOAT_FARES} for safe boat route` };
     }
     const walk = async (to: Tile): Promise<Walked> =>
-        signal?.aborted ? STOPPED : goTo(s, world, to, accountOf(s), { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal });
+        signal?.aborted ? STOPPED : goToReserved(s, world, to, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
     const corridor = async (points: readonly Pt[]): Promise<Walked> => {
         if (signal?.aborted) return STOPPED;
         const r = await walkCorridor(await sessionWalker(s), points, (d, pts) => walkPath(d, pts, { signal }));
@@ -1909,7 +1920,7 @@ export async function buyFromShops(
                     if (!(await opened())) {
                         const door = (await s.bot.openDoor(/door/i)).success;
                         const shopTile = typeof npc.x === 'number' && typeof npc.z === 'number' ? { x: npc.x, z: npc.z, level: here().level } : c.tile;
-                        await goTo(s, world, shopTile, accountOf(s), { legTimeoutTicks: 40, planBudgetMs: SWEEP_PLAN_BUDGET_MS }).catch(() => {});
+                        await goToReserved(s, world, shopTile, { legTimeoutTicks: 40, planBudgetMs: SWEEP_PLAN_BUDGET_MS }, reserve).catch(() => {});
                         console.log(`QUEST_SWEEP_SHOP_DOOR ${JSON.stringify({ npc: c.npc, at: here(), door })}`);
                         if (!(await opened())) {
                             if (k + 1 < sellers.length) continue;

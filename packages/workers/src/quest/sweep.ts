@@ -200,6 +200,45 @@ export function applyTeleRuneAdds(
     }
 }
 
+const TELE_LAW_TRIM: Readonly<Record<string, { minLaws: number; deleteOnZero: readonly number[]; airPerLaw?: number; waterPerLaw?: number }>> = {
+    biohazard: { minLaws: 2, deleteOnZero: [563, 555] },
+    scorpion: { minLaws: 0, deleteOnZero: [563, 555, 556] },
+    eadgar: { minLaws: 3, deleteOnZero: [563, 555, 556], airPerLaw: 3, waterPerLaw: 1 },
+    trolllove: { minLaws: 6, deleteOnZero: [563, 554] },
+    crest: { minLaws: 6, deleteOnZero: [563] },
+};
+
+// Trims non-buyable teleport runes when Magic < 66 (before Magic Guild access) while keeping usable owned laws.
+export function trimUnder66TeleRunes(quest: string, magicLevel: number, ownedLaws: number, base: Map<number, number>): void {
+    const spec = magicLevel < 66 ? TELE_LAW_TRIM[quest] : undefined;
+    if (!spec) return;
+    if (quest === 'biohazard') {
+        if (ownedLaws < spec.minLaws) for (const id of spec.deleteOnZero) base.delete(id);
+        return;
+    }
+    if (quest === 'trolllove') {
+        if (ownedLaws < spec.minLaws) {
+            const casts = Math.floor(ownedLaws / 2);
+            if (casts > 0) {
+                base.set(563, casts * 2);
+                base.set(554, Math.min(base.get(554) ?? 6, casts * 2));
+            } else {
+                for (const id of spec.deleteOnZero) base.delete(id);
+            }
+        }
+        return;
+    }
+    const targetLaws = spec.minLaws > 0 ? spec.minLaws : (base.get(563) ?? 0);
+    if (ownedLaws >= targetLaws) return;
+    if (ownedLaws > 0) {
+        base.set(563, ownedLaws);
+        if (spec.airPerLaw !== undefined && base.has(556)) base.set(556, Math.min(base.get(556)!, ownedLaws * spec.airPerLaw));
+        if (spec.waterPerLaw !== undefined && base.has(555)) base.set(555, Math.min(base.get(555)!, ownedLaws * spec.waterPerLaw));
+    } else {
+        for (const id of spec.deleteOnZero) base.delete(id);
+    }
+}
+
 export function apiOptions(quest: string, value: unknown): SweepApiOptions {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('quest sweep API requires explicit bounded options');
     const o = value as SweepApiOptions;
@@ -1031,41 +1070,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
-            if (quest === 'biohazard' && countItems(pack(), 563) + countItems(rows(), 563) < 2) {
-                base.delete(563);
-                base.delete(555);
-            }
-            if (quest === 'eadgar' && baseLevel('Magic') < 66) {
-                const laws = countItems(pack(), 563) + countItems(rows(), 563);
-                if (laws < 3) {
-                    if (laws > 0) base.set(563, laws);
-                    else {
-                        base.delete(563);
-                        base.delete(555);
-                        base.delete(556);
-                    }
-                }
-            }
-            if (quest === 'trolllove' && baseLevel('Magic') < 66) {
-                const laws = countItems(pack(), 563) + countItems(rows(), 563);
-                if (laws < 6) {
-                    const casts = Math.floor(laws / 2);
-                    if (casts > 0) {
-                        base.set(563, casts * 2);
-                        base.set(554, Math.min(base.get(554) ?? 6, casts * 2));
-                    } else {
-                        base.delete(563);
-                        base.delete(554);
-                    }
-                }
-            }
-            if (quest === 'crest' && baseLevel('Magic') < 66) {
-                const laws = countItems(pack(), 563) + countItems(rows(), 563);
-                if (laws < 6) {
-                    if (laws > 0) base.set(563, laws);
-                    else base.delete(563);
-                }
-            }
+            trimUnder66TeleRunes(quest, baseLevel('Magic'), countItems(pack(), 563) + countItems(rows(), 563), base);
             // The bank can be outside the gate when the account started inside it.
             for (const i of questTravelItems(quest, here(), preset.position)) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
             const ownedAll = [...pack(), ...rows(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
@@ -1409,11 +1414,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (why) return fail(why);
             }
             if (heckelDust) {
-                const dust = await fetchHeckelDust(heckelIO(s, world));
+                const dust = await fetchHeckelDust(heckelIO(s, world, need));
                 if (!dust.ok) return fail(dust.detail!);
             }
             if (manorFood || manorPoison) {
-                const food = await fetchManorFishFood(manorIO(s, world), preset.position, { food: manorFood, poison: manorPoison });
+                const food = await fetchManorFishFood(manorIO(s, world, need), preset.position, { food: manorFood, poison: manorPoison });
                 if (!food.ok) return fail(food.detail!);
             }
             if (gather.gathers.length) {
