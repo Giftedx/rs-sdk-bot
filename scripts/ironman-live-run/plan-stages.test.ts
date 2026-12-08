@@ -9,8 +9,8 @@ import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/
 import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, stepResultOk, type AccountView } from './plan-row-live';
-import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, STRICT_SWEEP_ENV, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
-import { STAGES, XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
+import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, STRICT_SWEEP_ENV, allStageTables, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
+import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 const rows = () => planStages().map(s => s.args![1]!);
@@ -108,17 +108,16 @@ describe('the optimized-order stage plan', () => {
         expect(IRONMAN_PLAN_STAGES.segments[1]!.args).toEqual(['--script', PLAN_ROW_SCRIPT, '--row', 'fletch-10-unlock']);
     });
 
-    test('--plan picks the stage table; run-module finds a plan stage by its --row arguments', () => {
-        expect(parseStagePlan([])).toBe('guide');
+    test('--plan picks the optimized stage table; run-module finds a plan stage by its --row arguments', () => {
+        expect(parseStagePlan([])).toBe('optimized');
         expect(parseStagePlan(['--plan', 'optimized'])).toBe('optimized');
-        expect(() => parseStagePlan(['--plan', 'other'])).toThrow(/guide or optimized/);
-        expect(stageTable('guide')).toBe(STAGES);
-        const tables = [STAGES, planStages()];
+        expect(() => parseStagePlan(['--plan', 'guide'])).toThrow(/optimized/);
+        expect(() => parseStagePlan(['--plan', 'other'])).toThrow(/optimized/);
+        expect(stageTable('optimized')).toBe(planStages());
+        const tables = allStageTables();
         const argv = ['--script', PLAN_ROW_SCRIPT, '--account', 'A', '--row', 'restless-ghost'];
         expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, argv, tables)?.id).toMatch(/^plan-\d{2}-restless-ghost$/);
         expect(stageForScript(ROOT, PLAN_ROW_SCRIPT, {}, ['--row', 'nope'], tables)).toBeUndefined();
-        expect(stageForScript(ROOT, 'scripts/ironman-live-run/loop-c-live.ts', { LOOP_C_PART: '2' }, [], tables)?.id).toBe('loop-c2');
-        expect(stageForScript(ROOT, 'scripts/ironman-live-run/loop-d-live.ts', {}, [], tables)?.id).toBe('loop-d');
     });
 });
 

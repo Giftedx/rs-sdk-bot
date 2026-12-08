@@ -36,7 +36,7 @@ import { lastResult } from '../../packages/core/src/run-child';
 import { WORLD_TICK_MS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import type { RunnerContext } from '../ironman-live-test/runner';
+import type { RunnerContext } from './session-safety';
 import { planRowInfo, planStageForRow, type RowStep } from './plan-stages';
 import { XP_99 } from './stage-receipt';
 

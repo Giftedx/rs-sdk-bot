@@ -5,7 +5,6 @@ import type { BenchCase } from './bench-case-types';
 import { FISHING_BENCH_CASES } from './fishing-bench-cases';
 import { OVERALL_PVP_CASES } from './overall-pvp-cases';
 import { PROGRESSION_BENCH_CASES } from './progression-bench-cases';
-import { ironmanStageCases } from './ironman-stage-cases';
 import { routeCases } from './route-cases';
 import {
   BUILD_BRACKETS, BUILD_BRACKETS_2, BUILD_CASE_PAIRS, BUILD_PAIRS, BUILD_PAIRS_2, GANG_EDGE, GANG_STACK,
@@ -111,7 +110,6 @@ export function benchCases(): BenchCase[] {
       ...OVERALL_PVP_CASES,
       ...SPECIALIST_AGILITY_CASES,
       ...routeCases(),
-      ...ironmanStageCases(),
     ];
     cachedEnvSig = sig;
   }
