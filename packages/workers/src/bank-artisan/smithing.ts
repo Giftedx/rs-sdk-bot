@@ -1299,7 +1299,8 @@ export async function runSmeltBatch(
                   )
                 : undefined;
             const allowDirectFurnace = !io && !route && !shilo && !cannon && hasDirectChannel(s) && typeof s.sdk.sendUseItemOnLoc === 'function';
-            if (!await walk(furnaceStand.x, furnaceStand.z, false, allowDirectFurnace ? () => !!visibleAlKharidFurnace() : undefined)) {
+            // Walk all the way to the furnace stand before OpLocU so p_arrivedelay never fires and stalls bar 2 via start_smelt_ore.
+            if (!await walk(furnaceStand.x, furnaceStand.z, false)) {
                 throw Error('smelt furnace route incomplete');
             }
             const smeltMenu = SMELT_MENU_COMPONENTS[o.bar];
@@ -2964,16 +2965,21 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     const princeAliDone = () => questFlags(s.client)?.some(q => q.name === 'Prince Ali Rescue' && q.state === 'complete') ?? false;
     const tollCoins = princeAliDone() ? 0 : 10;
 
-    if (plan.ironOresNeeded > 0 && !over()) {
+    const mineKeep = tollCoins > 0 ? [995] : [];
+    const ironMineTarget =
+        barType === 'iron' && plan.ironOresNeeded > 0 && plan.ironBarsToSmelt >= 50
+            ? plan.ironOresNeeded + Math.min(56, Math.ceil(Math.sqrt(plan.ironBarsToSmelt) * 2))
+            : plan.ironOresNeeded;
+    if (ironMineTarget > 0 && !over()) {
         const mineRes = await runBankedRotationMining(s, {
             siteKey: 'ardougne-zoo-iron',
-            targetOres: plan.ironOresNeeded,
+            targetOres: ironMineTarget,
             cap: left(),
             stop: over,
-            keep: [HAMMER, 995],
+            keep: mineKeep,
             coinReserve: tollCoins,
         });
-        if (!mineRes.ok) throw Error(`smith-furnace zoo iron failed: banked ${mineRes.banked}/${plan.ironOresNeeded}`);
+        if (!mineRes.ok) throw Error(`smith-furnace zoo iron failed: banked ${mineRes.banked}/${ironMineTarget}`);
         oresMined += mineRes.banked;
     }
 
@@ -2987,7 +2993,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             targetOres: plan.coalNeeded,
             cap: left(),
             stop: over,
-            keep: [HAMMER, 995],
+            keep: mineKeep,
             coinReserve: tollCoins,
         });
         if (!coalRes.ok) throw Error(`smith-furnace guild coal failed: banked ${coalRes.banked}/${plan.coalNeeded}`);
@@ -3014,6 +3020,8 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         await s.bot.closeBank().catch(() => undefined);
     }
 
+    // Deposit mining tools and hammer before smelting/smithing so Al Kharid takes 28 ores and Varrock anvil makes 5 plates/trip.
+    const smeltDepositClutter = [HAMMER, 946, 1511, 1265, 1267, 1269, 1271, 1273, 1275];
     let barsSmelted = 0;
     if (plan.ironBarsToSmelt > 0 && !over()) {
         let smeltGoal = plan.ironBarsToSmelt;
@@ -3024,18 +3032,19 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
                 maximum: smeltGoal,
                 reserve: 0,
                 mode: 'best-effort',
+                depositExtraIds: smeltDepositClutter,
                 stop: over,
             });
             barsSmelted += res.made;
             smeltGoal = Math.max(0, smeltGoal - res.made);
             if (smeltGoal > 0 && !over()) {
-                const topUpOres = smeltGoal * 2 + 6;
+                const topUpOres = smeltGoal * 2 + Math.max(12, Math.ceil(Math.sqrt(smeltGoal) * 3));
                 const topUp = await runBankedRotationMining(s, {
                     siteKey: 'varrock-east-iron',
                     targetOres: topUpOres,
                     cap: left(),
                     stop: over,
-                    keep: [HAMMER, 995],
+                    keep: mineKeep,
                 });
                 oresMined += topUp.banked;
                 if (topUp.banked === 0) break;
@@ -3052,6 +3061,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             maximum: plan.steelBarsToSmelt,
             reserve: 0,
             mode: 'exact',
+            depositExtraIds: smeltDepositClutter,
             stop: over,
         });
         if (!res.ok || res.made < plan.steelBarsToSmelt) {
@@ -3063,8 +3073,18 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     let platesSmithed = 0;
     if (plan.platesToSmith > 0 && !over()) {
         // Walk directly to Varrock West bank before calling runSmithBatch so Prince Ali free-toll accounts avoid the toll guard dialog.
-        await walkTo(CATALOG_SMITH_BANK ? { ...CATALOG_SMITH_BANK, level: 0 } : { x: 3185, z: 3436, level: 0 }, 'Varrock West bank');
+        const smithBank = CATALOG_SMITH_BANK ? { ...CATALOG_SMITH_BANK, level: 0 } : { x: 3185, z: 3436, level: 0 };
+        await walkTo(smithBank, 'Varrock West bank');
         const product = barType === 'iron' ? IRON_PLATEBODY : STEEL_PLATEBODY;
+        const barId = barType === 'iron' ? IRON_BAR : STEEL_BAR;
+        const clutter = inv().filter(i => i.id !== HAMMER && i.id !== barId && i.id !== product);
+        if (clutter.length > 0 && !over()) {
+            await openNearestOrTargetBank(smithBank);
+            for (const item of clutter) {
+                if (held(item.id) > 0) await s.bot.depositItem(item, -1);
+            }
+            await s.bot.closeBank().catch(() => undefined);
+        }
         const barReserve = barType === 'iron' ? reserveIronBars : 0;
         const res = await runSmithBatch(s, {
             product,
