@@ -78,7 +78,7 @@ try {
     const harvest = () => q.cnt(ITEM.mushroom) + q.cnt(ITEM.stem) + q.cnt(ITEM.pear);
     const grownNear = () => [3513, 3511, 3509].map(id => q.findLoc(l => l.id === id && Math.max(Math.abs(l.x - x()), Math.abs(l.z - z())) <= 1)).find(Boolean);
     const prayerPts = () => (q.st() as any)?.prayers?.prayerPoints ?? q.s.sdk.getSkill('Prayer')?.level ?? 0;
-    const rechargeAtGrotto = async (): Promise<void> => {
+    const rechargeAtGrotto = async (returnToBloom = true): Promise<void> => {
         for (let j = 0; j < 6 && !(x() >= 3434 && x() <= 3448 && z() >= 3330 && z() <= 3344) && z() <= 9000; j++) {
             await q.walk('to grotto bridge', [{ x: 3440, z: 3328, tol: 1 }]);
             const b = q.findLoc(l => l.id === 3522 && l.x === 3440 && l.z === 3329) ?? { id: 3522, x: 3440, z: 3329 };
@@ -102,13 +102,13 @@ try {
             await q.opLoc(b, q.opIndex(b, /jump/i));
             await q.waitUntil(() => z() <= 3329, 12);
         }
-        await q.walk('back to bloom spot', [{ x: BLOOM.x, z: BLOOM.z, tol: 0 }]);
+        if (returnToBloom) await q.walk('back to bloom spot', [{ x: BLOOM.x, z: BLOOM.z, tol: 0 }]);
     };
-    if (prayerPts() < 20) await rechargeAtGrotto();
-    for (let round = 0; round < 8 && pouch() < 8; round++) {
+    if (prayerPts() < 12) await rechargeAtGrotto(true);
+    for (let round = 0; round < 8 && pouch() < 6; round++) {
         for (let i = 0; i < 12 && harvest() < 3; i++) {
             await q.guard('harvest');
-            if (prayerPts() < 7) await rechargeAtGrotto();
+            if (prayerPts() < 7) await rechargeAtGrotto(true);
             if (!grownNear()) { await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.blessed)!, optionIndex: 3, reason: 'SDK' }); await q.waitUntil(() => !!grownNear(), 4); }
             const g = grownNear();
             if (!g) continue;
@@ -124,7 +124,7 @@ try {
             await q.waitUntil(() => harvest() < h0, 6);
         }
     }
-    if (prayerPts() < 35) await rechargeAtGrotto();
+    if (prayerPts() < 15) await rechargeAtGrotto(false);
     if (pouch() < 6) await q.fail(`pouch short: ${pouch()}`);
     console.log(`POUCH ${pouch()} at ${q.T()}`);
     q.milestone('pouch');

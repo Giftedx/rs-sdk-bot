@@ -1,51 +1,127 @@
-// Prepare Morytania chain quest inputs not stocked by shops: 1x Silver sickle (2961, Nature Spirit) crafted
-// at Al Kharid (Dommik's sickle mould + mined silver ore -> bar -> silver sickle) and 30x Steel nails (1539,
-// In Search of the Myreque) smithed in bounded <=16-nail trips via scripts/route/steel-nails.ts.
-// Usage: bun scripts/route/morytania-prep.ts <account>
+// Prepare Morytania chain quest inputs: Silver sickle (2961, Nature Spirit), 30x Steel nails (1539, Myreque),
+// Death/Air runes + Haunted Mine / Mort'ton / Myreque shop supplies stocked along the Varrock -> Al Kharid -> Falador
+// loop, and fallback Catherby sharks only when banked meals are low.
+// Usage: bun scripts/route/morytania-prep.ts <account> [exit]
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
-import { openBot, settle } from '../../packages/core/src/bot';
+import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
+import { accountForSdk } from '../../packages/core/src/door-policy';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { goTo, walkRoute, withoutSpells } from '../../packages/core/src/walk';
+import { installDoorPolicy } from '../../packages/core/src/world';
 import { sharkSpot } from '../../packages/workers/src/gather/fishing';
 import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
+import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
+import { SMITHING_INTERFACE, HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
 import { leaveMorytania } from '../../packages/workers/src/quest/sweep-travel';
-import { FALADOR_WEST_BANK, PICKAXES, smelt, walk } from './smith-unlock';
-import { STEEL_NAILS, steelNails } from './steel-nails';
+import { DRAYNOR_BANK, TREE_STAND } from './fm-unlock';
+import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
+import { COAL, DORIC_ANVIL, DORIC_ANVIL_STAND, DWARVEN_MINE_IRON, STEEL_BAR, STEEL_NAILS } from './steel-nails';
 
 const COINS = 995;
+const AXES = [1359, 1357, 1355, 1353, 1351, 1349, 1361];
+const NAILS_RECIPE = smithRecipe(STEEL_NAILS);
 const SILVER_ORE = 442;
 const SILVER_BAR = 2355;
 const SILVER_SICKLE = 2961;
 const SICKLE_MOULD = 2976;
 const TARGET_NAILS = 30;
-const NAILS_PER_TRIP = 16;
+const TARGET_AIR_RUNES = 260;
+const TARGET_DEATH_RUNES = 70;
+const MIN_DEATH_RESERVE = 60;
+
+const TINDERBOX = 590;
+const CHISEL = 1755;
+const STAFF_OF_FIRE = 1387;
+const STEEL_LONGSWORD = 1295;
+const STEEL_SWORD = 1281;
+const STEEL_DAGGER = 1207;
+const STEEL_MACE = 1424;
 
 const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 };
 const VARROCK_EAST_BANK = { x: 3253, z: 3420, level: 0 };
 const AUBURY_SHOP = { x: 3253, z: 3402, level: 0 };
+const VARROCK_GENERAL_STORE = { x: 3218, z: 3415, level: 0 };
+const VARROCK_SWORDSHOP = { x: 3205, z: 3399, level: 0 };
+const ZAFF_SHOP = { x: 3203, z: 3433, level: 0 };
+const FLYNN_SHOP = { x: 2950, z: 3387, level: 0 };
 const CATHERBY_BANK = { x: 2809, z: 3441, level: 0 };
 const CATHERBY_SHARKS = { x: 2837, z: 3431, level: 0 };
 const CATHERBY_RANGE = { x: 2816, z: 3443, level: 0 };
 const HARPOON = 311;
 const RAW_SHARK = 383;
-const COOKED_SHARK = 385;
 const HIGH_MEAL_IDS = [385, 373, 379, 365];
+const QUEST_MEAL_IDS = [385, 373, 379, 365, 361, 329];
 const TARGET_SHARKS = 16;
+const TARGET_DECENT_MEALS = 40;
+const AIR_RUNE = 556;
 const DEATH_RUNE = 560;
-const TARGET_DEATH_RUNES = 70;
 const EDGEVILLE_BANK = { x: 3094, z: 3491, level: 0 };
 const GRIMY_TARROMIN = 203;
 const CLEAN_TARROMIN = 253;
 const TARGET_TARROMIN = 2;
-const AL_KHARID_FURNACE_STAND = { x: 3274, z: 3186, level: 0 };
 const AL_KHARID_MINE = { x: 3294, z: 3300, level: 0 };
 const DOMMIK_STAND = { x: 3322, z: 3194, level: 0 };
+const AL_KHARID_FURNACE_STAND = { x: 3274, z: 3186, level: 0 };
 const SILVER_ROCK_IDS = new Set([2100, 2101]);
 
 const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
 const bankCount = (s: Session, id: number) => (s.sdk.getState()?.bank?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const wornHas = (s: Session, ids: readonly number[]) => s.sdk.getEquipment().some(e => ids.includes(e.id));
+
+async function walkNoSpells(s: Session, to: { x: number; z: number; level: number }, what: string) {
+    // Full-ore/bar/shark legs have 0 free slots so plan on foot without goTo's bank-stock teleport stop.
+    const p = s.sdk.getState()?.player;
+    const world = await getWorld();
+    if (p) {
+        await installDoorPolicy(s.sdk, s.client);
+        const from = { x: p.worldX, z: p.worldZ, level: p.level };
+        const d = world.route(from, to, withoutSpells(accountForSdk(s.sdk)), { deadline: performance.now() + 5000 });
+        if (d.ok) {
+            const res = await walkRoute(s as any, d.legs, { legTimeoutTicks: 120, noSpells: true });
+            if (res.ok) return;
+            throw Error(`${what} walk: ${res.detail ?? res.reason}`);
+        }
+    }
+    const r = await goTo(s as any, world, to, accountOf(s), { legTimeoutTicks: 120, noSpells: true });
+    if (!r.ok) throw Error(`${what} walk: ${r.detail ?? r.reason}`);
+}
+
+async function openNearestShop(s: Session, npcPattern: RegExp, maxDist = 10, filter?: (n: { x: number; z: number }) => boolean): Promise<boolean> {
+    for (let t = 0; t < 4 && !s.sdk.getState()?.shop?.isOpen; t++) {
+        const npc = (s.sdk.getState()?.nearbyNpcs ?? [])
+            .filter(n => npcPattern.test(n.name) && n.distance <= maxDist && (!filter || filter(n)) && n.optionsWithIndex.some(o => /trade/i.test(o.text)))
+            .sort((a, b) => a.distance - b.distance)[0];
+        if (npc) await s.bot.openShop(npc);
+        else await s.bot.openShop(npcPattern);
+        await waitUntil(s, () => !!s.sdk.getState()?.shop?.isOpen, { timeoutTicks: 6 });
+    }
+    return !!s.sdk.getState()?.shop?.isOpen;
+}
+
+async function buyExact(s: Session, itemPattern: RegExp, itemId: number, targetTotal: number): Promise<void> {
+    for (let tries = 0; tries < 4 && held(s, itemId) < targetTotal; tries++) {
+        const left = targetTotal - held(s, itemId);
+        const r = await s.bot.buyFromShop(itemPattern, left);
+        await waitTicks(s, 1);
+        if (!r.success) break;
+    }
+}
+
+async function ensurePickaxeEquippedOrHeld(s: Session): Promise<void> {
+    if (wornHas(s, PICKAXES) || PICKAXES.some(id => held(s, id) > 0)) return;
+    const row = s.sdk.getState()?.bank?.items.find(i => PICKAXES.includes(i.id));
+    if (!row) throw Error('no pickaxe in the bank');
+    if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('pickaxe withdraw refused');
+    await waitUntil(s, () => PICKAXES.some(id => held(s, id) > 0), { timeoutTicks: 4 });
+    const invPick = s.sdk.getInventory().find(i => PICKAXES.includes(i.id));
+    if (invPick) {
+        await s.bot.equipItem(invPick).catch(() => undefined);
+        await waitTicks(s, 1);
+    }
+}
 
 async function mineOneSilver(s: Session): Promise<void> {
     await walk(s, AL_KHARID_MINE, 'Al Kharid silver mine');
@@ -63,57 +139,17 @@ async function mineOneSilver(s: Session): Promise<void> {
     if (held(s, SILVER_ORE) === 0) throw Error('failed to mine silver ore');
 }
 
-async function ensureSilverSickle(s: Session): Promise<boolean> {
-    await walk(s, AL_KHARID_BANK, 'Al Kharid bank');
-    if (!(await ensureBankOpen(s as any, { targetBank: AL_KHARID_BANK, boundsRadius: 4 })).ok) {
-        throw Error('Al Kharid bank did not open');
+async function craftSilverSickleFromHeldOrRoad(s: Session, opts: { needMould: boolean; haveBar: boolean; haveOre: boolean }): Promise<void> {
+    if (!opts.haveBar && !opts.haveOre && held(s, SILVER_BAR) === 0 && held(s, SILVER_ORE) === 0) {
+        await mineOneSilver(s);
     }
-    if (bankCount(s, SILVER_SICKLE) > 0 || held(s, SILVER_SICKLE) > 0) {
-        await depositPack(s);
-        await s.bot.closeBank();
-        return false;
-    }
-    await depositPack(s);
-    const needMould = bankCount(s, SICKLE_MOULD) === 0 && held(s, SICKLE_MOULD) === 0;
-    const haveBar = bankCount(s, SILVER_BAR) > 0;
-    const haveOre = bankCount(s, SILVER_ORE) > 0;
-    if (needMould) {
-        const coinRow = s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
-        if (!coinRow || coinRow.count < 50) throw Error('insufficient coins for sickle mould');
-        if (!(await s.bot.withdrawItem(coinRow, 50)).success) throw Error('coins withdraw refused');
-        await waitUntil(s, () => held(s, COINS) > 0, { timeoutTicks: 4 });
-    } else {
-        const mouldRow = s.sdk.getState()?.bank?.items.find(i => i.id === SICKLE_MOULD);
-        if (mouldRow && !(await s.bot.withdrawItem(mouldRow, 1)).success) throw Error('mould withdraw refused');
-    }
-    if (haveBar) {
-        const row = s.sdk.getState()?.bank?.items.find(i => i.id === SILVER_BAR)!;
-        await s.bot.withdrawItem(row, 1);
-    } else if (haveOre) {
-        const row = s.sdk.getState()?.bank?.items.find(i => i.id === SILVER_ORE)!;
-        await s.bot.withdrawItem(row, 1);
-    } else if (!s.sdk.getEquipment().some(e => PICKAXES.includes(e.id))) {
-        const row = s.sdk.getState()?.bank?.items.find(i => PICKAXES.includes(i.id));
-        if (!row) throw Error('no pickaxe in the bank');
-        if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('pickaxe withdraw refused');
-        await waitUntil(s, () => PICKAXES.some(id => held(s, id) > 0), { timeoutTicks: 4 });
-    }
-    await s.bot.closeBank();
-
-    if (held(s, SICKLE_MOULD) === 0) {
+    if (opts.needMould && held(s, SICKLE_MOULD) === 0) {
         await walk(s, DOMMIK_STAND, 'Dommik crafting store');
-        for (let t = 0; t < 4 && !s.sdk.getState()?.shop?.isOpen; t++) {
-            await s.bot.openShop(/^dommik$/i);
-            await waitUntil(s, () => !!s.sdk.getState()?.shop?.isOpen, { timeoutTicks: 6 });
-        }
-        if (!s.sdk.getState()?.shop?.isOpen) throw Error('Dommik shop did not open');
-        const b = await s.bot.buyFromShop(/^sickle mould$/i, 1);
-        if (!b.success) throw Error(`sickle mould buy refused: ${b.message}`);
-        await waitUntil(s, () => held(s, SICKLE_MOULD) > 0, { timeoutTicks: 6 });
+        if (!(await openNearestShop(s, /^dommik$/i, 12))) throw Error('Dommik shop did not open');
+        await buyExact(s, /^sickle mould$/i, SICKLE_MOULD, 1);
+        if (held(s, SICKLE_MOULD) === 0) throw Error('sickle mould buy failed');
         await s.bot.closeInterface();
     }
-    if (held(s, SILVER_BAR) === 0 && held(s, SILVER_ORE) === 0) await mineOneSilver(s);
-
     await walk(s, AL_KHARID_FURNACE_STAND, 'Al Kharid furnace');
     if (held(s, SILVER_BAR) === 0) await smelt(s, 'silver', SILVER_ORE, 1, SILVER_BAR);
     if (held(s, SILVER_BAR) === 0) throw Error('failed to smelt silver bar');
@@ -131,97 +167,9 @@ async function ensureSilverSickle(s: Session): Promise<boolean> {
         }
     }
     if (held(s, SILVER_SICKLE) === 0) throw Error('failed to craft silver sickle');
-
-    await walk(s, AL_KHARID_BANK, 'Al Kharid bank deposit');
-    if (!(await ensureBankOpen(s as any, { targetBank: AL_KHARID_BANK, boundsRadius: 4 })).ok) {
-        throw Error('Al Kharid bank did not open for deposit');
-    }
-    await depositPack(s);
-    await s.bot.closeBank();
-    return true;
 }
 
-async function ensureSteelNails(s: Session): Promise<{ nails: number; tarrominReady: boolean }> {
-    await walk(s, FALADOR_WEST_BANK, 'Falador bank nails check');
-    if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) {
-        throw Error('Falador bank did not open');
-    }
-    await depositPack(s, i => i.id === STEEL_NAILS);
-    let tarrominReady = await ensureCleanTarrominAtOpenBank(s, FALADOR_WEST_BANK);
-    const bankedNails = bankCount(s, STEEL_NAILS);
-    if (bankedNails > 0 && held(s, STEEL_NAILS) < TARGET_NAILS) {
-        const row = s.sdk.getState()?.bank?.items.find(i => i.id === STEEL_NAILS);
-        if (row) {
-            const take = Math.min(bankedNails, TARGET_NAILS - held(s, STEEL_NAILS));
-            await s.bot.withdrawItem(row, take);
-            await waitUntil(s, () => held(s, STEEL_NAILS) >= take, { timeoutTicks: 4 });
-        }
-    }
-    await s.bot.closeBank();
-    for (let round = 0; round < 3 && held(s, STEEL_NAILS) < TARGET_NAILS; round++) {
-        const batch = held(s, STEEL_NAILS) > 0 ? 14 : NAILS_PER_TRIP;
-        const goal = Math.min(TARGET_NAILS, held(s, STEEL_NAILS) + batch);
-        await steelNails(s, goal);
-    }
-    if (held(s, STEEL_NAILS) < TARGET_NAILS) throw Error(`steel nails short: ${held(s, STEEL_NAILS)} < ${TARGET_NAILS}`);
-    const needBankDepositHere = (s.sdk.getSkill('Magic')?.baseLevel ?? 1) < 59
-        && ((s.sdk.getSkill('Fishing')?.baseLevel ?? 1) < 76 || (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) < 80);
-    if (needBankDepositHere) {
-        await walk(s, FALADOR_WEST_BANK, 'Falador bank deposit nails');
-        if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) {
-            throw Error('Falador bank did not open after nails');
-        }
-        await depositPack(s);
-        if (!tarrominReady) tarrominReady = await ensureCleanTarrominAtOpenBank(s, FALADOR_WEST_BANK);
-        await s.bot.closeBank();
-    }
-    return { nails: held(s, STEEL_NAILS), tarrominReady };
-}
-
-async function ensureDeathRunes(s: Session): Promise<void> {
-    if ((s.sdk.getSkill('Magic')?.baseLevel ?? 1) < 59) return;
-    await walk(s, VARROCK_EAST_BANK, 'Varrock east bank death rune check');
-    if (!(await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
-        throw Error('Varrock east bank did not open for death runes');
-    }
-    await depositPack(s);
-    const have = bankCount(s, DEATH_RUNE);
-    const coins = bankCount(s, COINS);
-    const need = Math.max(0, TARGET_DEATH_RUNES - have);
-    const spareCoins = Math.max(0, coins - 8500);
-    const buyQty = Math.min(need, Math.floor(spareCoins / 200));
-    if (need === 0 || have + buyQty < 60 || buyQty <= 0) {
-        await s.bot.closeBank();
-        return;
-    }
-    const coinRow = s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
-    if (!coinRow || !(await s.bot.withdrawItem(coinRow, buyQty * 200)).success) {
-        await s.bot.closeBank();
-        return;
-    }
-    await waitUntil(s, () => held(s, COINS) > 0, { timeoutTicks: 4 });
-    await s.bot.closeBank();
-    await walk(s, AUBURY_SHOP, 'Aubury rune shop');
-    for (let t = 0; t < 4 && !s.sdk.getState()?.shop?.isOpen; t++) {
-        await s.bot.openShop(/^aubury$/i);
-        await waitUntil(s, () => !!s.sdk.getState()?.shop?.isOpen, { timeoutTicks: 6 });
-    }
-    if (s.sdk.getState()?.shop?.isOpen) {
-        await s.bot.buyFromShop(/^death rune$/i, buyQty);
-        await waitUntil(s, () => held(s, DEATH_RUNE) > 0, { timeoutTicks: 6 });
-        await s.bot.closeInterface();
-    }
-    await walk(s, VARROCK_EAST_BANK, 'Varrock east bank deposit death runes');
-    if ((await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
-        await depositPack(s);
-        await s.bot.closeBank();
-    }
-}
-
-async function ensureCleanTarrominAtOpenBank(
-    s: Session,
-    bankTile: { x: number; z: number; level: number },
-): Promise<boolean> {
+async function ensureCleanTarrominAtOpenBank(s: Session, reopenBank: { x: number; z: number; level: number }): Promise<boolean> {
     const clean = bankCount(s, CLEAN_TARROMIN);
     if (clean >= TARGET_TARROMIN) return true;
     const dirty = bankCount(s, GRIMY_TARROMIN);
@@ -242,7 +190,7 @@ async function ensureCleanTarrominAtOpenBank(
         await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' });
         await waitUntil(s, () => held(s, CLEAN_TARROMIN) > before, { timeoutTicks: 5 });
     }
-    if (!(await ensureBankOpen(s as any, { targetBank: bankTile, boundsRadius: 4 })).ok) {
+    if (!(await ensureBankOpen(s as any, { targetBank: reopenBank, boundsRadius: 4 })).ok) {
         throw Error('bank did not reopen after cleaning tarromin');
     }
     await depositPack(s);
@@ -287,6 +235,193 @@ async function ensureTarromin(s: Session, alreadyReady: boolean): Promise<void> 
     if (!ready) throw Error(`tarromin short after fallback (${bankedTarromin} < ${TARGET_TARROMIN})`);
 }
 
+async function chopNormalLogsNearby(s: Session, want: number): Promise<void> {
+    let misses = 0;
+    while (held(s, NORMAL_LOG) < want && misses < 8) {
+        if (s.sdk.getState()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+        const tree = (s.sdk.getState()?.nearbyLocs ?? [])
+            .filter(l => /^tree$/i.test(l.name) && l.distance <= 14 && (l as any).reachable !== false && l.optionsWithIndex.some(o => /chop/i.test(o.text)))
+            .sort((a, b) => a.distance - b.distance)[0];
+        if (!tree) {
+            misses++;
+            await waitTicks(s, 3);
+            continue;
+        }
+        const op = tree.optionsWithIndex.find(o => /chop/i.test(o.text))!.opIndex;
+        const before = held(s, NORMAL_LOG);
+        const hadDlg = Boolean(s.sdk.getDialog()?.isOpen);
+        const sendTick = s.tick();
+        const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op);
+        if (!sent.success) break;
+        const got = await waitUntil(s, st => held(s, NORMAL_LOG) > before || (Boolean(st.dialog?.isOpen) && (!hadDlg || s.tick() > sendTick)), { timeoutTicks: 35 });
+        if (!got || held(s, NORMAL_LOG) <= before) misses++;
+        else misses = 0;
+    }
+    const dlg = s.sdk.getDialog();
+    if (dlg?.isOpen && !dlg.isWaiting) await s.direct({ type: 'closeModal', reason: 'SDK' });
+}
+
+async function smithAllNails(s: Session, bars: number): Promise<number> {
+    const start = held(s, STEEL_NAILS);
+    const open = () => !!s.sdk.getState()?.interface?.isOpen && s.sdk.getState()!.interface.interfaceId === SMITHING_INTERFACE;
+    let idle = 0;
+    for (let tries = 0; tries < bars * 3 + 6 && held(s, STEEL_BAR) > 0 && held(s, STEEL_NAILS) - start < bars * NAILS_RECIPE.amount; tries++) {
+        if (!open()) {
+            const bar = s.sdk.getInventory().find(i => i.id === STEEL_BAR)!;
+            const anvil = s.sdk.findNearbyLoc(/^anvil$/i) ?? DORIC_ANVIL;
+            const r = await s.sdk.sendUseItemOnLoc(bar.slot, anvil.x, anvil.z, anvil.id);
+            if (!r.success) throw Error(`anvil use refused: ${r.message}`);
+            if (!(await waitUntil(s, open, { timeoutTicks: 12 }))) {
+                if (++idle >= 3) throw Error('the smithing window did not open in 3 tries');
+                continue;
+            }
+        }
+        const before = held(s, STEEL_BAR);
+        const left = bars - Math.floor((held(s, STEEL_NAILS) - start) / NAILS_RECIPE.amount);
+        const click = smithBatchClickOption(left, before);
+        await s.sdk.sendClickComponentWithOption(NAILS_RECIPE.component, click.option, NAILS_RECIPE.slot);
+        const goal = before - click.count;
+        const used = await waitUntil(s, () => held(s, STEEL_BAR) < before, { timeoutTicks: 8 });
+        if (used) {
+            await waitUntil(s, () => held(s, STEEL_BAR) <= goal, { timeoutTicks: 3 * click.count + 4 });
+            await waitTicks(s, 3);
+        }
+        idle = used ? 0 : idle + 1;
+        console.log(`STEEL_NAILS_SMITH ${JSON.stringify({ tries, option: click.option, used, bars: held(s, STEEL_BAR), nails: held(s, STEEL_NAILS) })}`);
+        if (idle >= 3) throw Error('3 nail clicks used no bar');
+    }
+    return held(s, STEEL_NAILS) - start;
+}
+
+async function smeltAndSmithAllNails(s: Session, targetNails: number): Promise<number> {
+    await walk(s, FALADOR_WEST_BANK, 'Falador bank nails setup');
+    if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) {
+        throw Error('Falador bank did not open');
+    }
+    await depositPack(s, i => i.id === STEEL_NAILS || i.id === STEEL_BAR || i.id === KNIFE || i.id === NORMAL_LOG);
+    if (held(s, NORMAL_LOG) > 1) {
+        const extra = s.sdk.getInventory().find(i => i.id === NORMAL_LOG);
+        if (extra) await s.bot.depositItem(extra, held(s, NORMAL_LOG) - 1);
+    }
+    const bankedNails = bankCount(s, STEEL_NAILS);
+    const totalNails = bankedNails + held(s, STEEL_NAILS);
+    if (totalNails >= targetNails) {
+        await depositPack(s);
+        await s.bot.closeBank();
+        return totalNails;
+    }
+    const needNails = targetNails - bankedNails;
+    const needBarsTotal = Math.max(0, Math.ceil((needNails - held(s, STEEL_NAILS)) / 2));
+    await ensurePickaxeEquippedOrHeld(s);
+    if (held(s, HAMMER) === 0) {
+        const hRow = s.sdk.getState()?.bank?.items.find(i => i.id === HAMMER);
+        if (!hRow || !(await s.bot.withdrawItem(hRow, 1)).success) throw Error('no hammer in bank');
+        await waitUntil(s, () => held(s, HAMMER) > 0, { timeoutTicks: 4 });
+    }
+    if (held(s, KNIFE) === 0) {
+        const kRow = s.sdk.getState()?.bank?.items.find(i => i.id === KNIFE);
+        if (kRow) {
+            await s.bot.withdrawItem(kRow, 1);
+            await waitUntil(s, () => held(s, KNIFE) > 0, { timeoutTicks: 4 });
+        }
+    }
+    if (held(s, KNIFE) > 0 && held(s, NORMAL_LOG) === 0) {
+        const lRow = s.sdk.getState()?.bank?.items.find(i => i.id === NORMAL_LOG);
+        if (lRow) {
+            await s.bot.withdrawItem(lRow, 1);
+            await waitUntil(s, () => held(s, NORMAL_LOG) > 0, { timeoutTicks: 4 });
+        }
+    }
+
+    let bankedBars = bankCount(s, STEEL_BAR);
+    while (bankedBars + held(s, STEEL_BAR) < needBarsTotal) {
+        const stillNeedBars = needBarsTotal - bankedBars - held(s, STEEL_BAR);
+        const freeSlots = 28 - s.sdk.getInventory().length;
+        const batchBars = Math.min(stillNeedBars, Math.floor(freeSlots / 3));
+        if (batchBars <= 0) {
+            // Deposit currently held bars so the next Dwarven Mine trip has full ore capacity.
+            const heldBar = s.sdk.getInventory().find(i => i.id === STEEL_BAR);
+            if (!heldBar) throw Error('no space for ores during steel nails prep');
+            await s.bot.depositItem(heldBar, held(s, STEEL_BAR));
+            await waitTicks(s, 1);
+            bankedBars = bankCount(s, STEEL_BAR);
+            continue;
+        }
+        const ironBankRow = s.sdk.getState()?.bank?.items.find(i => i.id === IRON_ORE && i.count > 0);
+        if (ironBankRow) {
+            const takeIron = Math.min(ironBankRow.count, batchBars);
+            await s.bot.withdrawItem(ironBankRow, takeIron);
+            await waitUntil(s, () => held(s, IRON_ORE) >= takeIron, { timeoutTicks: 4 });
+        }
+        await s.bot.closeBank();
+
+        const needIronMine = Math.max(0, batchBars - held(s, IRON_ORE));
+        await walkNoSpells(s, DWARVEN_MINE_IRON, 'dwarven mine');
+        for (const [id, want] of [[IRON_ORE, needIronMine], [COAL, batchBars * 2]] as const) {
+            if (want <= 0) continue;
+            const goal = held(s, id) + want;
+            for (let round = 0; round < 4 && held(s, id) < goal; round++) {
+                try {
+                    await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }]);
+                } catch {
+                    if (held(s, id) < goal) await walkNoSpells(s, DWARVEN_MINE_IRON, 'dwarven mine retry');
+                }
+            }
+            if (held(s, id) < goal) throw Error(`mined ${held(s, id)} of ${goal} item ${id}`);
+        }
+
+        await walkNoSpells(s, FALADOR_FURNACE_STAND, 'Falador furnace');
+        await smelt(s, 'steel', COAL, batchBars, STEEL_BAR);
+
+        if (bankedBars + held(s, STEEL_BAR) < needBarsTotal || bankedBars > 0) {
+            await walkNoSpells(s, FALADOR_WEST_BANK, 'Falador bank steel bars');
+            if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) {
+                throw Error('Falador bank did not reopen for steel bars');
+            }
+            bankedBars = bankCount(s, STEEL_BAR);
+            if (bankedBars + held(s, STEEL_BAR) >= needBarsTotal) {
+                if (bankedBars > 0) {
+                    const barRow = s.sdk.getState()?.bank?.items.find(i => i.id === STEEL_BAR)!;
+                    await s.bot.withdrawItem(barRow, Math.min(bankedBars, needBarsTotal - held(s, STEEL_BAR)));
+                    await waitUntil(s, () => held(s, STEEL_BAR) >= needBarsTotal, { timeoutTicks: 4 });
+                }
+                await s.bot.closeBank();
+                break;
+            }
+            const heldBar = s.sdk.getInventory().find(i => i.id === STEEL_BAR);
+            if (heldBar) await s.bot.depositItem(heldBar, held(s, STEEL_BAR));
+            await waitTicks(s, 1);
+            bankedBars = bankCount(s, STEEL_BAR);
+        } else {
+            break;
+        }
+    }
+
+    if (s.sdk.getState()?.bank?.isOpen) {
+        if (bankedBars > 0 && held(s, STEEL_BAR) < needBarsTotal) {
+            const barRow = s.sdk.getState()?.bank?.items.find(i => i.id === STEEL_BAR)!;
+            await s.bot.withdrawItem(barRow, Math.min(bankedBars, needBarsTotal - held(s, STEEL_BAR)));
+            await waitUntil(s, () => held(s, STEEL_BAR) >= needBarsTotal, { timeoutTicks: 4 });
+        }
+        await s.bot.closeBank();
+    }
+
+    if (held(s, STEEL_BAR) > 0) {
+        await walkNoSpells(s, DORIC_ANVIL_STAND, "Doric's anvil");
+        await smithAllNails(s, held(s, STEEL_BAR));
+    }
+
+    await walk(s, VARROCK_EAST_BANK, 'Varrock east bank deposit nails');
+    if (!(await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
+        throw Error('Varrock east bank did not open after nails');
+    }
+    await depositPack(s);
+    const finalNails = bankCount(s, STEEL_NAILS);
+    await s.bot.closeBank();
+    if (finalNails < targetNails) throw Error(`steel nails short: ${finalNails} < ${targetNails}`);
+    return finalNails;
+}
+
 async function ensureSharks(s: Session): Promise<boolean> {
     if ((s.sdk.getSkill('Fishing')?.baseLevel ?? 1) < 76 || (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) < 80) return false;
     await walk(s, CATHERBY_BANK, 'Catherby bank sharks check');
@@ -294,7 +429,7 @@ async function ensureSharks(s: Session): Promise<boolean> {
         throw Error('Catherby bank did not open for sharks');
     }
     await depositPack(s);
-    let tarrominReady = await ensureCleanTarrominAtOpenBank(s, CATHERBY_BANK);
+    const tarrominReady = await ensureCleanTarrominAtOpenBank(s, CATHERBY_BANK);
     const highMeals = HIGH_MEAL_IDS.reduce((n, id) => n + bankCount(s, id), 0);
     if (highMeals >= TARGET_SHARKS) {
         await s.bot.closeBank();
@@ -340,7 +475,7 @@ async function ensureSharks(s: Session): Promise<boolean> {
     }
 
     if (held(s, RAW_SHARK) > 0) {
-        await walk(s, CATHERBY_RANGE, 'Catherby cooking range');
+        await walkNoSpells(s, CATHERBY_RANGE, 'Catherby cooking range');
         let progress = s.tick();
         let last = held(s, RAW_SHARK);
         while (held(s, RAW_SHARK) > 0 && s.tick() - progress < 40) {
@@ -359,27 +494,217 @@ async function ensureSharks(s: Session): Promise<boolean> {
         }
     }
 
-    await walk(s, CATHERBY_BANK, 'Catherby bank deposit sharks');
+    await walkNoSpells(s, CATHERBY_BANK, 'Catherby bank deposit sharks');
     let bankedMeals = 0;
-    let tarrominAfter = false;
+    let tarrominAfter = tarrominReady;
     if ((await ensureBankOpen(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 4 })).ok) {
         await depositPack(s);
         bankedMeals = HIGH_MEAL_IDS.reduce((n, id) => n + bankCount(s, id), 0);
-        tarrominAfter = await ensureCleanTarrominAtOpenBank(s, CATHERBY_BANK);
+        if (!tarrominAfter) tarrominAfter = await ensureCleanTarrominAtOpenBank(s, CATHERBY_BANK);
         await s.bot.closeBank();
     }
     if (bankedMeals === 0) throw Error('failed to cook sharks for hauntedmine');
     return tarrominAfter;
 }
 
+export interface MorytaniaPrepPlan {
+    coins: number;
+    haveSickle: boolean;
+    needSickleMould: boolean;
+    sickleHaveBar: boolean;
+    sickleHaveOre: boolean;
+    needNails: boolean;
+    needFireStaff: boolean;
+    needChisel: boolean;
+    needTinder: number;
+    needLongsword: boolean;
+    needSwords: number;
+    needDagger: boolean;
+    needMace: boolean;
+    needAir: number;
+    deathBuyQty: number;
+    varrockWithdrawCoins: number;
+    roadCoins: number;
+    logsToChop: number;
+    needFallbackSharks: boolean;
+}
+
+/** Computes Varrock/Falador shopping, coin reserve, log chop, and fallback shark requirements from bank counts. */
+export function planMorytaniaPrep(countOf: (id: number) => number, magicLevel: number): MorytaniaPrepPlan {
+    const coins = countOf(COINS);
+    const haveSickle = countOf(SILVER_SICKLE) > 0;
+    const needSickleMould = !haveSickle && countOf(SICKLE_MOULD) === 0;
+    const sickleHaveBar = countOf(SILVER_BAR) > 0;
+    const sickleHaveOre = countOf(SILVER_ORE) > 0;
+    const needNails = countOf(STEEL_NAILS) < TARGET_NAILS;
+
+    const needFireStaff = countOf(STAFF_OF_FIRE) === 0;
+    const needChisel = countOf(CHISEL) === 0;
+    const wantTinder = countOf(592) >= 2 ? 1 : 2;
+    const needTinder = Math.max(0, wantTinder - countOf(TINDERBOX));
+    const needLongsword = countOf(STEEL_LONGSWORD) === 0;
+    const needSwords = Math.max(0, 2 - countOf(STEEL_SWORD));
+    const needDagger = countOf(STEEL_DAGGER) === 0;
+    const needMace = countOf(STEEL_MACE) === 0;
+    const needAir = Math.max(0, TARGET_AIR_RUNES - countOf(AIR_RUNE));
+    const haveDeath = countOf(DEATH_RUNE);
+    const needDeath = magicLevel >= 59 ? Math.max(0, TARGET_DEATH_RUNES - haveDeath) : 0;
+
+    // Reserve coins for Mort'ton temple sets (4,000), Rellekka Steel warhammer + boat (~1,000), and Haunted Mine.
+    const postVarrockReserve = 5800 + (needMace ? 250 : 0) + (needSickleMould ? 50 : 0);
+    const fixedVarrockCost = (needFireStaff ? 1500 : 0) + (needChisel ? 5 : 0) + needTinder * 5
+        + (needLongsword ? 500 : 0) + needSwords * 330 + (needDagger ? 130 : 0) + needAir * 6;
+    const spareForDeath = Math.max(0, coins - postVarrockReserve - fixedVarrockCost);
+    const rawDeathQty = Math.min(needDeath, Math.floor(spareForDeath / 200));
+    const deathBuyQty = haveDeath + rawDeathQty >= MIN_DEATH_RESERVE ? rawDeathQty : 0;
+    const varrockWithdrawCoins = Math.min(coins, fixedVarrockCost + deathBuyQty * 200 + 300);
+    const roadCoins = (needSickleMould ? 50 : 0) + (needMace ? 300 : 0);
+
+    const bankLogs = countOf(NORMAL_LOG);
+    const extraMorttonLogs = countOf(592) >= 2 ? Math.max(0, 1 - bankLogs) : Math.max(0, 3 - bankLogs);
+    const needKnifeLog = (needNails && countOf(KNIFE) > 0 && bankLogs === 0) ? 1 : 0;
+    const logsToChop = needKnifeLog + extraMorttonLogs;
+
+    const decentMeals = QUEST_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
+    const highMeals = HIGH_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
+    const needFallbackSharks = decentMeals < TARGET_DECENT_MEALS && highMeals < TARGET_SHARKS;
+
+    return {
+        coins, haveSickle, needSickleMould, sickleHaveBar, sickleHaveOre, needNails,
+        needFireStaff, needChisel, needTinder, needLongsword, needSwords, needDagger, needMace,
+        needAir, deathBuyQty, varrockWithdrawCoins, roadCoins, logsToChop, needFallbackSharks,
+    };
+}
+
 export async function morytaniaPrep(s: Session) {
     const start = s.tick();
-    const craftedSickle = await ensureSilverSickle(s);
-    const { nails, tarrominReady: nailsTarromin } = await ensureSteelNails(s);
-    await ensureDeathRunes(s);
-    const sharkTarromin = await ensureSharks(s);
-    await ensureTarromin(s, nailsTarromin || sharkTarromin);
-    return { craftedSickle, nails, ticks: s.tick() - start };
+    await walk(s, VARROCK_EAST_BANK, 'Varrock east bank entry');
+    if (!(await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
+        throw Error('Varrock east bank did not open');
+    }
+    await depositPack(s);
+    let tarrominReady = await ensureCleanTarrominAtOpenBank(s, VARROCK_EAST_BANK);
+
+    const plan = planMorytaniaPrep(id => bankCount(s, id), s.sdk.getSkill('Magic')?.baseLevel ?? 1);
+    const {
+        haveSickle, needSickleMould, sickleHaveBar, sickleHaveOre, needNails,
+        needFireStaff, needChisel, needTinder, needLongsword, needSwords, needDagger, needMace,
+        needAir, deathBuyQty, varrockWithdrawCoins, roadCoins, logsToChop, needFallbackSharks,
+    } = plan;
+
+    if (varrockWithdrawCoins > 0) {
+        const cRow = s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
+        if (cRow && (await s.bot.withdrawItem(cRow, varrockWithdrawCoins)).success) {
+            await waitUntil(s, () => held(s, COINS) > 0, { timeoutTicks: 4 });
+        }
+    }
+    await s.bot.closeBank();
+
+    // 1. Varrock shops on-foot pass (Aubury + General Store + Sword Shop + Zaff), saving sweep detours later.
+    if (deathBuyQty > 0 || needAir > 0) {
+        await walk(s, AUBURY_SHOP, 'Aubury rune shop');
+        if (await openNearestShop(s, /^aubury$/i, 12)) {
+            if (deathBuyQty > 0) await buyExact(s, /^death rune$/i, DEATH_RUNE, deathBuyQty);
+            if (needAir > 0) await buyExact(s, /^air rune$/i, AIR_RUNE, needAir);
+            await s.bot.closeShop();
+        }
+    }
+    if (needChisel || needTinder > 0) {
+        await walk(s, VARROCK_GENERAL_STORE, 'Varrock general store');
+        if (await openNearestShop(s, /^shop\s*(?:keeper|assistant)$/i, 10, n => n.z >= 3408)) {
+            if (needChisel) await buyExact(s, /^chisel$/i, CHISEL, 1);
+            if (needTinder > 0) await buyExact(s, /^tinderbox$/i, TINDERBOX, needTinder);
+            await s.bot.closeShop();
+        }
+    }
+    if (needLongsword || needSwords > 0 || needDagger) {
+        await walk(s, VARROCK_SWORDSHOP, 'Varrock sword shop');
+        if (await openNearestShop(s, /^shop\s*(?:keeper|assistant)$/i, 10, n => n.z <= 3406)) {
+            if (needLongsword) await buyExact(s, /^steel longsword$/i, STEEL_LONGSWORD, 1);
+            if (needSwords > 0) await buyExact(s, /^steel sword$/i, STEEL_SWORD, needSwords);
+            if (needDagger) await buyExact(s, /^steel dagger$/i, STEEL_DAGGER, 1);
+            await s.bot.closeShop();
+        }
+    }
+    if (needFireStaff) {
+        await walk(s, ZAFF_SHOP, 'Zaff staff shop');
+        if (await openNearestShop(s, /^zaff$/i, 12)) {
+            await buyExact(s, /^staff of fire$/i, STAFF_OF_FIRE, 1);
+            await s.bot.closeShop();
+        }
+    }
+
+    // Return to Varrock East Bank, deposit bought sweep items, and prepare the Al Kharid -> Falador loop.
+    await walk(s, VARROCK_EAST_BANK, 'Varrock east bank deposit buys');
+    if (!(await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
+        throw Error('Varrock east bank did not reopen');
+    }
+    await depositPack(s);
+
+    if (roadCoins > 0) {
+        const cRow = s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
+        if (cRow && cRow.count >= roadCoins && (await s.bot.withdrawItem(cRow, roadCoins)).success) {
+            await waitUntil(s, () => held(s, COINS) > 0, { timeoutTicks: 4 });
+        }
+    }
+    if (!haveSickle) {
+        if (!needSickleMould) {
+            const mRow = s.sdk.getState()?.bank?.items.find(i => i.id === SICKLE_MOULD);
+            if (mRow && !(await s.bot.withdrawItem(mRow, 1)).success) throw Error('mould withdraw refused');
+        }
+        if (sickleHaveBar) {
+            const bRow = s.sdk.getState()?.bank?.items.find(i => i.id === SILVER_BAR)!;
+            await s.bot.withdrawItem(bRow, 1);
+        } else if (sickleHaveOre) {
+            const oRow = s.sdk.getState()?.bank?.items.find(i => i.id === SILVER_ORE)!;
+            await s.bot.withdrawItem(oRow, 1);
+        }
+    }
+    if (!haveSickle || needNails) await ensurePickaxeEquippedOrHeld(s);
+    const axeId = logsToChop > 0 ? AXES.find(id => bankCount(s, id) > 0) : undefined;
+    if (axeId !== undefined) {
+        const axeRow = s.sdk.getState()?.bank?.items.find(i => i.id === axeId)!;
+        await s.bot.withdrawItem(axeRow, 1);
+        await waitUntil(s, () => held(s, axeId) > 0, { timeoutTicks: 4 });
+    }
+    await s.bot.closeBank();
+
+    // 2. Al Kharid silver sickle (no Al Kharid Bank trips: mine on road south -> Dommik -> furnace -> straight west).
+    if (!haveSickle) {
+        await craftSilverSickleFromHeldOrRoad(s, { needMould: needSickleMould, haveBar: sickleHaveBar, haveOre: sickleHaveOre });
+    }
+
+    // 3. Chop normal logs at Draynor (1 for 3t Dwarven mining + up to 3 for Mort'ton fuel/ashes without spawn waits).
+    if (axeId !== undefined && logsToChop > 0 && held(s, NORMAL_LOG) < logsToChop) {
+        await walk(s, !haveSickle ? TREE_STAND : DRAYNOR_BANK, 'Draynor normal tree');
+        await chopNormalLogsNearby(s, logsToChop);
+    }
+
+    // 4. Flynn's Steel mace in Falador before smelting/smithing nails.
+    if (needMace && held(s, COINS) >= 225) {
+        await walk(s, FLYNN_SHOP, 'Flynn mace shop');
+        if (await openNearestShop(s, /^flynn$/i, 12)) {
+            await buyExact(s, /^steel mace$/i, STEEL_MACE, 1);
+            await s.bot.closeShop();
+        }
+    }
+
+    // 5. Steel nails in Falador -> Doric's anvil (single trip!) -> deposit at Varrock East Bank.
+    let nails = 0;
+    if (needNails) {
+        nails = await smeltAndSmithAllNails(s, TARGET_NAILS);
+    } else {
+        await walk(s, VARROCK_EAST_BANK, 'Varrock east bank deposit sickle');
+        if ((await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
+            await depositPack(s);
+            nails = bankCount(s, STEEL_NAILS);
+            await s.bot.closeBank();
+        }
+    }
+
+    if (needFallbackSharks) tarrominReady = (await ensureSharks(s)) || tarrominReady;
+    await ensureTarromin(s, tarrominReady);
+    return { craftedSickle: !haveSickle, nails, ticks: s.tick() - start };
 }
 
 export async function morytaniaExit(s: Session) {

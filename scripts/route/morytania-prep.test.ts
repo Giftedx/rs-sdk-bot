@@ -1,0 +1,42 @@
+import { expect, test } from 'bun:test';
+import { planMorytaniaPrep } from './morytania-prep';
+
+test('planMorytaniaPrep plans Varrock/Falador shop pre-buys, 4 logs for knife+Mortton, and skips sharks with banked salmon', () => {
+    const bank = new Map<number, number>([
+        [995, 16164],
+        [560, 41],
+        [556, 416],
+        [590, 1],
+        [946, 1],
+        [329, 158],
+    ]);
+    const p = planMorytaniaPrep(id => bank.get(id) ?? 0, 79);
+    expect(p.haveSickle).toBe(false);
+    expect(p.needSickleMould).toBe(true);
+    expect(p.needNails).toBe(true);
+    expect(p.needFireStaff).toBe(true);
+    expect(p.needChisel).toBe(true);
+    expect(p.needTinder).toBe(1);
+    expect(p.needLongsword).toBe(true);
+    expect(p.needSwords).toBe(2);
+    expect(p.needDagger).toBe(true);
+    expect(p.needMace).toBe(true);
+    expect(p.needAir).toBe(0);
+    expect(p.deathBuyQty).toBe(29);
+    expect(p.roadCoins).toBe(350);
+    expect(p.logsToChop).toBe(4);
+    expect(p.needFallbackSharks).toBe(false);
+    // Downstream reserve (5800 + 250 + 50 = 6100) stays unwithdrawn in the bank.
+    expect(p.coins - p.varrockWithdrawCoins).toBeGreaterThanOrEqual(1000);
+});
+
+test('planMorytaniaPrep requests fallback sharks only when both decent meals and high meals are low', () => {
+    const lowFood = new Map<number, number>([[995, 10000], [560, 70], [556, 300], [592, 2], [1511, 2], [590, 1]]);
+    const pLow = planMorytaniaPrep(id => lowFood.get(id) ?? 0, 79);
+    expect(pLow.needFallbackSharks).toBe(true);
+    expect(pLow.needTinder).toBe(0);
+    expect(pLow.logsToChop).toBe(0);
+
+    const sharkFood = new Map<number, number>([...lowFood, [385, 20]]);
+    expect(planMorytaniaPrep(id => sharkFood.get(id) ?? 0, 79).needFallbackSharks).toBe(false);
+});
