@@ -14,7 +14,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 
 const BOLREN = { x: 2542, z: 3169 };
 // From the loose railing (2515,3161) to the king by the west side of the village (SDK path, maps/m39_49.jm2).
-const TO_BOLREN = [{ x: 2529, z: 3165, tol: 2 }, { x: 2542, z: 3171, tol: 2 }];
+const TO_BOLREN = [{ x: 2529, z: 3165, tol: 3 }, { x: 2542, z: 3171, tol: 3 }];
 const ELKOY_OUT = { x: 2504, z: 3191 };                    // elkoy, outside the maze (elkoy_entrance_coord 2504,3192)
 const MONTAI = { x: 2523, z: 3211 };
 const WALL = { x: 2509, z: 3253 };                         // khazzacklowwall, climbed from the south side
@@ -143,8 +143,10 @@ try {
         if ((q.pos()?.worldZ ?? 0) <= WALL.z) await q.fail('climb wall');
         q.milestone('wall');
         // The wall room (x 2507-2512) opens west by a diagonal door (loc 1530 at 2505,3256, m39_50.jm2) to the ladder room.
-        await q.walk('to inner door', [{ x: 2507, z: 3256, tol: 1 }]);
-        await q.openDoor('inner door', 2505, 3256);
+        if (q.shutAt(2505, 3256)) {
+            await q.walk('to inner door', [{ x: 2507, z: 3256, tol: 1 }]);
+            await q.openDoor('inner door', 2505, 3256);
+        }
         await q.climb('ladder up', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - LADDER.x), Math.abs(l.z - LADDER.z)) <= 2), /climb-up/i, () => q.lvl() === 1);
         strongholdPfm = q.protectPrayer(PFM);
         const chest = () => named(/chest/i, CHEST, 2);
@@ -159,7 +161,7 @@ try {
         q.milestone(6);
         await q.climb('ladder down', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - LADDER.x), Math.abs(l.z - LADDER.z)) <= 3), /climb-down/i, () => q.lvl() === 0);
         const door = () => q.findLoc(l => l.x === DOOR.x && l.z === DOOR.z && (l.optionsWithIndex ?? []).some((o: any) => /open/i.test(o.text)));
-        await q.walk('to door', [{ x: DOOR.x, z: DOOR.z + 1, tol: 0 }]);
+        await q.walk('to door', [{ x: DOOR.x, z: DOOR.z + 1, tol: 1 }]);
         await q.step('door out', () => { const d = door(); return d ? q.opLoc(d, q.opIndex(d, /open/i)) : q.waitTicks(1); }, () => (q.pos()?.worldZ ?? 9999) <= DOOR.z && q.lvl() === 0, 10, 4);
         } finally {
             strongholdPfm.release();
@@ -168,7 +170,7 @@ try {
 
     // 7. Back to Bolren through the maze with Elkoy; he keeps the orb and Elkoy takes the player out again.
     const elkoyIn = async (label: string): Promise<void> => {
-        await q.walk(`to elkoy ${label}`, [{ x: ELKOY_OUT.x, z: ELKOY_OUT.z + 1, tol: 2 }]);
+        await q.walk(`to elkoy ${label}`, [{ x: ELKOY_OUT.x, z: ELKOY_OUT.z + 1, tol: 3 }]);
         if (!q.prayerGuardOn() && pfmOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
         await q.talk(`elkoy ${label}`, /^elkoy$/i, [/^yes please/i], () => q.cheb(2515, 3159) <= 4, ELKOY_OUT, 40, true);
         // Elkoy drops the player at 2515,3159 south of the village fence; squeezing loc 2186 (2515,3161) closes his
@@ -193,8 +195,11 @@ try {
         // The walk planner closes the battlefield for this account (deadly hunters, packages/core/src/danger.ts) and went
         // round by the north of West Ardougne to 2458,3325. Under the prayer the way is open: client-routed hops, as the
         // raw pathfinder runs it (corners 2492,3254 and 2483,3263).
-        for (const [hx, hz] of BATTLEFIELD) await q.dash(`battlefield ${hx},${hz}`, hx, hz, 2, 30);
-        await q.dash('to warlord', WARLORD.x + 1, WARLORD.z - 6, 2, 30);
+        await q.walk('to warlord', [
+            { x: BATTLEFIELD[0]![0], z: BATTLEFIELD[0]![1], tol: 3 },
+            { x: BATTLEFIELD[1]![0], z: BATTLEFIELD[1]![1], tol: 3 },
+            { x: WARLORD.x + 1, z: WARLORD.z - 6, tol: 3 },
+        ]);
         const wl = () => q.npc(/^khazard warlord$/i);
         if (!wl()) await q.waitUntil(() => !!wl(), 20);
         if (!wl()) await q.fail('no warlord');
@@ -217,8 +222,11 @@ try {
         if (!q.has(ITEM.orbs)) await q.fail('warlord: no orbs');
         console.log(`NOTE warlord down at ${q.T()} casts=${casts} melee=${blows} prayer=${points()} potions=${potions}`);
         q.milestone(8);
-        for (const [hx, hz] of [...BATTLEFIELD].reverse()) await q.dash(`back ${hx},${hz}`, hx, hz, 2, 30);
-        await q.dash('back to battlefield edge', 2504, 3226, 3, 20);
+        await q.walk('back to battlefield edge', [
+            { x: BATTLEFIELD[1]![0], z: BATTLEFIELD[1]![1], tol: 3 },
+            { x: BATTLEFIELD[0]![0], z: BATTLEFIELD[0]![1], tol: 3 },
+            { x: 2504, z: 3226, tol: 3 },
+        ]);
         if (!q.prayerGuardOn() && pfmOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
         } finally {
             battlePfm.release();
