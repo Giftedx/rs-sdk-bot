@@ -59,7 +59,7 @@ try {
 
     const toCastleUp = async () => {
         if (lv() === 1) return;
-        await q.walk('to castle stairs', [{ x: 2898, z: 3547, tol: 2 }, { x: 2898, z: 3563, tol: 2 }, { x: CASTLE_STAIRS.x, z: CASTLE_STAIRS.z - 1, tol: 1 }]);
+        await q.walk('to castle stairs', [{ x: 2898, z: 3547, tol: 2 }, { x: CASTLE_STAIRS.x, z: CASTLE_STAIRS.z - 1, tol: 1 }]);
         await q.climb('castle stairs up', climbNear(CASTLE_STAIRS.x, CASTLE_STAIRS.z, /climb-up/i), /climb-up/i, () => lv() === 1);
     };
     const castleDown = async () => { if (lv() === 0) return; await q.walk('to castle stairs top', [{ x: 2897, z: 3568, tol: 2 }]); await q.climb('castle stairs down', climbNear(2897, 3567, /climb-down/i), /climb-down/i, () => lv() === 0); };
@@ -159,16 +159,13 @@ try {
                 // "Right...er...here goes..." (a chat page), then harold_roll opens the dice and rolls for 6 ticks (:70-100).
                 await q.waitUntil(() => q.dialogOpen(), 4);
                 await q.converse([], () => !q.dialogOpen() && q.sawText(/here goes|i'll roll first/i), 8);
-                // harold_roll holds the player in 3 p_delay(2) for about 9 ticks; a click inside them gets no protected access
-                // (Player.ts runScript), so trial 2 lost its roll at 7 ticks.
+                // harold_roll holds the player in 3 p_delay(2) plus p_delay(0)s (~11 ticks); wait 12 for protected access.
                 await q.waitTicks(12);
                 // One roll click: a second one would start player_roll again. The win sets harold_lostall (:134-138); the
                 // pause button closes the dice and the queued haroldgamble_end writes the IOU (:148-185).
                 await q.s.direct({ type: 'clickComponent', componentId: DICE_ROLL, reason: 'SDK' });
                 await q.waitTicks(6);
                 if (c?.writeOpcode) { c.writeOpcode(RESUME_PAUSEBUTTON); c.out.p2(DICE_PAUSE); }
-                // The resume alone left the dice open in trial 7, and the normal queue waits for a closed modal (Player.ts
-                // processQueue, canAccess), so the IOU only came when the next talk closed it. Close it here.
                 await q.waitTicks(1);
                 await q.s.direct({ type: 'closeModal', reason: 'SDK' });
                 await q.waitUntil(() => q.has(ITEM.iou) || q.dialogOpen(), 8);
@@ -199,10 +196,21 @@ try {
     // 4. The stone balls from the ground at x 2893 onto the mechanism (70).
     await innDown();
     if (equip < 70) {
-        await q.walk('to balls', [{ x: 2898, z: 3547, tol: 2 }, { x: 2896, z: 3561, tol: 2 }, { x: 2893, z: 3561, tol: 1 }]);
-        for (const b of BALLS) {
-            await q.step(`take ball ${b.id}`, () => { const g = ground(b.id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(b.id), 8, 4);
-            await q.step(`place ball ${b.id}`, () => q.useOnLoc(b.id, loc(b.to)), () => !q.has(b.id), 8, 4);
+        await q.walk('to balls', [{ x: 2909, z: 3550, tol: 2 }, { x: 2893, z: 3561, tol: 0 }]);
+        if (q.inv().length <= 23) {
+            const takeOrder = [...BALLS].sort((a, b) => a.from - b.from);
+            for (const b of takeOrder) {
+                await q.step(`take ball ${b.id}`, () => { const g = ground(b.id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(b.id), 8, 4);
+            }
+            const placeOrder = [BALLS[2]!, BALLS[4]!, BALLS[3]!, BALLS[1]!, BALLS[0]!];
+            for (const b of placeOrder) {
+                await q.step(`place ball ${b.id}`, () => q.useOnLoc(b.id, loc(b.to)), () => !q.has(b.id), 8, 4);
+            }
+        } else {
+            for (const b of BALLS) {
+                await q.step(`take ball ${b.id}`, () => { const g = ground(b.id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(b.id), 8, 4);
+                await q.step(`place ball ${b.id}`, () => q.useOnLoc(b.id, loc(b.to)), () => !q.has(b.id), 8, 4);
+            }
         }
         await q.waitUntil(() => q.msgCount(/equipment room door has unlocked/i) > 0, 4);
         if (q.msgCount(/equipment room door has unlocked/i) === 0) await q.fail('door not unlocked');
