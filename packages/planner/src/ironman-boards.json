@@ -23,12 +23,25 @@
       "kind": "quest",
       "place": "lumbridge",
       "qp": 1,
-      "xp": { "cooking": 7500 },
+      "xp": {
+        "cooking": 7500
+      },
       "lump": true,
-      "ticks": { "floor": 470, "realistic": 471 },
+      "ticks": {
+        "floor": 470,
+        "realistic": 471
+      },
       "evidence": "MEASURED",
       "source": "ironman-board-order 08-cooks-assistant hosted lockstep run 47522800480 (471/470/471t, seeds 7/8/9) from a new account in plan order: the bucket and pot from the bank (Doric's sweep banked them), Cooking 30 at the Lumbridge range. Earlier price: ironman-strict 01-cook hosted lockstep run 47055962928 (396/401/394t) & ironman-three-quest-opening (381/383/379t)",
-      "strict": { "segment": "ironman-board-order 08-cooks-assistant", "run": "47522800480", "ticks": [471, 470, 471] }
+      "strict": {
+        "segment": "ironman-board-order 08-cooks-assistant",
+        "run": "47522800480",
+        "ticks": [
+          471,
+          470,
+          471
+        ]
+      }
     },
     {
       "id": "sheep-shearer",
@@ -37,13 +50,29 @@
       "kind": "quest",
       "place": "lumbridge",
       "qp": 1,
-      "xp": { "crafting": 3750 },
+      "xp": {
+        "crafting": 3750
+      },
       "lump": true,
-      "ticks": { "floor": 584, "realistic": 585 },
+      "ticks": {
+        "floor": 584,
+        "realistic": 585
+      },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 01-sheep-shearer", "run": "47479759822", "ticks": [584, 585, 584] },
+      "strict": {
+        "segment": "ironman-board-order 01-sheep-shearer",
+        "run": "47479759822",
+        "ticks": [
+          584,
+          585,
+          584
+        ]
+      },
       "source": "ironman-board-order 01-sheep-shearer hosted lockstep run 47479759822 (584/585/584t, seeds 7/8/9) from a new account in plan order: the starter kit banked at Draynor first, four balls kept for later quests",
-      "coins": { "gain": 60, "source": "server quest scripts inv_add(inv, coins, N): quest_sheep 60" }
+      "coins": {
+        "gain": 60,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_sheep 60"
+      }
     },
     {
       "id": "restless-ghost",
@@ -52,11 +81,24 @@
       "kind": "quest",
       "place": "lumbridge",
       "qp": 1,
-      "xp": { "prayer": 28125 },
+      "xp": {
+        "prayer": 28125
+      },
       "lump": true,
-      "ticks": { "floor": 523, "realistic": 532 },
+      "ticks": {
+        "floor": 523,
+        "realistic": 532
+      },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 01-restless-ghost", "run": "47522800480", "ticks": [523, 523, 532] },
+      "strict": {
+        "segment": "ironman-board-order 01-restless-ghost",
+        "run": "47522800480",
+        "ticks": [
+          523,
+          523,
+          532
+        ]
+      },
       "source": "ironman-board-order 01-restless-ghost hosted lockstep run 47522800480 (523/523/532t, seeds 7/8/9) from a new account in plan order"
     },
     {
@@ -67,9 +109,21 @@
       "place": "lumbridge",
       "qp": 1,
       "lump": true,
-      "ticks": { "floor": 432, "realistic": 449 },
+      "ticks": {
+        "floor": 2745,
+        "realistic": 2755
+      },
       "evidence": "MEASURED",
-      "source": "research/quest-points-board.md quest-runemysteries.ts 432/441/449t"
+      "source": "ironman-plan-stages 46-rune-mysteries hosted lockstep run 48004685467 (2750/2755/2745t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 46-rune-mysteries",
+        "run": "48004685467",
+        "ticks": [
+          2750,
+          2755,
+          2745
+        ]
+      }
     },
     {
       "id": "qp-free-early",
@@ -79,11 +133,25 @@
       "place": "varrock",
       "qp": 17,
       "lump": true,
-      "ticks": { "floor": 7427, "realistic": 7586 },
+      "ticks": {
+        "floor": 7427,
+        "realistic": 7586
+      },
       "evidence": "MEASURED",
       "source": "ironman-qp-free-early hosted lockstep run 47456100719 from a new account after The Restless Ghost and Witch's Potion (research/quest-strict.md): Romeo & Juliet 472/470/469t, Shield of Arrav 230/230/228t (the Phoenix half from a co-op partner), Demon Slayer 2197/2120/2050t (25 bones from chickens, Fire Strike on Delrith), Ernest 677/677/676t, Prince Ali 2915/3138/3040t (wool shorn and spun, the jail shut on its guards), Clock Tower 948/951/964t; seeds 7, 8, 9 sum 7439/7586/7427t",
-      "strict": { "segment": "ironman-qp-free-early 03-rj..08-cog", "run": "47456100719", "ticks": [7439, 7586, 7427] },
-      "coins": { "gain": 2100, "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600, quest_haunted 300, quest_prince 700, quest_cog 500" }
+      "strict": {
+        "segment": "ironman-qp-free-early 03-rj..08-cog",
+        "run": "47456100719",
+        "ticks": [
+          7439,
+          7586,
+          7427
+        ]
+      },
+      "coins": {
+        "gain": 2100,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600, quest_haunted 300, quest_prince 700, quest_cog 500"
+      }
     },
     {
       "id": "witchs-potion",
@@ -92,12 +160,25 @@
       "kind": "quest",
       "place": "falador",
       "qp": 1,
-      "xp": { "magic": 8125 },
+      "xp": {
+        "magic": 8125
+      },
       "lump": true,
-      "ticks": { "floor": 196, "realistic": 198 },
+      "ticks": {
+        "floor": 196,
+        "realistic": 198
+      },
       "evidence": "MEASURED",
       "source": "ironman-strict 02-hetty hosted lockstep run 47055962928 (198/198/196t)",
-      "strict": { "segment": "ironman-strict 02-hetty", "run": "47055962928", "ticks": [198, 198, 196] }
+      "strict": {
+        "segment": "ironman-strict 02-hetty",
+        "run": "47055962928",
+        "ticks": [
+          198,
+          198,
+          196
+        ]
+      }
     },
     {
       "id": "dorics-quest",
@@ -106,13 +187,29 @@
       "kind": "quest",
       "place": "falador",
       "qp": 1,
-      "xp": { "mining": 32500 },
+      "xp": {
+        "mining": 32500
+      },
       "lump": true,
-      "ticks": { "floor": 553, "realistic": 593 },
+      "ticks": {
+        "floor": 553,
+        "realistic": 593
+      },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 02-dorics-quest", "run": "47522800480", "ticks": [570, 593, 553] },
+      "strict": {
+        "segment": "ironman-board-order 02-dorics-quest",
+        "run": "47522800480",
+        "ticks": [
+          570,
+          593,
+          553
+        ]
+      },
       "source": "ironman-board-order 02-dorics-quest hosted lockstep run 47522800480 (570/593/553t, seeds 7/8/9) from a new account in plan order: the clay, copper and iron gathered by the sweep. Earlier price: strict route chain ironman-strict, hosted run 47430541620: 03-rimmington mines 6 clay, 4 copper and 4 iron in 311/247/231t, then 04-doric walks north to Doric and hands them in in 233/232/233t; the row is the sum per seed, 544/479/464t (floor the best seed, realistic the worst)",
-      "coins": { "gain": 180, "source": "server quest scripts inv_add(inv, coins, N): quest_doric 180" }
+      "coins": {
+        "gain": 180,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_doric 180"
+      }
     },
     {
       "id": "druidic-ritual",
@@ -121,12 +218,25 @@
       "kind": "quest",
       "place": "falador",
       "qp": 4,
-      "xp": { "herblore": 6250 },
+      "xp": {
+        "herblore": 6250
+      },
       "lump": true,
-      "ticks": { "floor": 798, "realistic": 857 },
+      "ticks": {
+        "floor": 798,
+        "realistic": 857
+      },
       "evidence": "MEASURED",
       "source": "ironman-board-order 22-druidic-ritual hosted run 47606208101 (798/809/857t, seeds 7/8/9) from the Draynor burn line: the solo raw meat gather (at most 6 walks to the nearest reachable spawn clusters) takes most of the row, then quest-druid.ts in 187 worker ticks (147 walk ticks).",
-      "strict": { "segment": "ironman-board-order 22-druidic-ritual", "run": "47606208101", "ticks": [798, 809, 857] }
+      "strict": {
+        "segment": "ironman-board-order 22-druidic-ritual",
+        "run": "47606208101",
+        "ticks": [
+          798,
+          809,
+          857
+        ]
+      }
     },
     {
       "id": "imp-catcher",
@@ -135,11 +245,29 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 1,
-      "minLevel": { "attack": 83, "strength": 83 },
-      "xp": { "magic": 21875, "attack": 59800, "hitpoints": 19720 },
-      "ticks": { "floor": 2384, "realistic": 3410 },
+      "minLevel": {
+        "attack": 83,
+        "strength": 83
+      },
+      "xp": {
+        "magic": 21875,
+        "attack": 59800,
+        "hitpoints": 19720
+      },
+      "ticks": {
+        "floor": 2384,
+        "realistic": 3410
+      },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 08-imp-catcher", "run": "47664972518", "ticks": [2384, 3410, 3150] },
+      "strict": {
+        "segment": "ironman-board-order 08-imp-catcher",
+        "run": "47664972518",
+        "ticks": [
+          2384,
+          3410,
+          3150
+        ]
+      },
       "source": "ironman-board-order 08-imp-catcher hosted lockstep run 47664972518 (2,384/3,410/3,150t, seeds 7/8/9) from the Fight Arena in plan order at Strength 83: the four beads from the loop of the 4 spawns nearest 2625,3217 (1,965/2,986/2,722t in 86/129/103 kills, 23-26 ticks a kill), then the quest sweep's boats east to Wizard Mizgog (60 coins). The drops are random (5/128 a colour a kill: about 53 kills expected), so the kill count sets the row. The kills give Attack XP all through the step (59,800/96,900/77,900), so the row is not a lump: Attack 99 comes 24,883 XP into the step (973,575 after Fight Arena), and STRICT_IMP_ATTACK=99 keeps the kills going to Attack 99 when the beads come first. Attack and Hitpoints XP are the lowest seed's. Bench at the camp, Strength 99 (extra:imp-catcher-ardougne-east, hosted run 47664001249): 1,397/1,726/1,124t in 37/53/37 kills. Loop-mode camp cases (hosted runs 47662817994 and 47663269250): Ardougne east 23 ticks a kill, Ardougne south 26, the three imps south-west of Falador 74. Earlier price: ironman-board-order 06-imp-catcher hosted run 47522800480 (3,826/1,857/3,829t) at the Falador camp, 41 ticks a kill. A non-lethal hit teleports an imp one time in ten (npc/scripts/imp.rs2:10-12), so at Strength 1 the same quest took 21,658/13,588/9,522t (strict chain ironman-board-order 02-imp, run 47184380896). Measured reject: the camp mode at the 7-spawn camp south of the Fight Arena (STRICT_IMP_CAMP=2606,3126, strict run 47510138257) took 8,870/1,647/2,487t for the beads alone (174/63/94 kills, imps behind the Khazard doors), and the hand-in walk east failed on all 3 seeds at the Big Wolf danger check."
     },
     {
@@ -149,12 +277,29 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 1,
-      "xp": { "mining": 60625 },
+      "xp": {
+        "mining": 60625
+      },
       "lump": true,
-      "ticks": { "floor": 749, "realistic": 784 },
-      "coins": { "cost": 374, "source": "ironman-plan-stages 03-plague-city route run 47666795723 seed 7: QUEST_SWEEP_SHOP_SHORT coins 374 (4 buckets and a rope from Arhein in Catherby, the dwellberries and the bucket of milk from Heckel Funch); with 195 coins held it stopped \"missing 995:179\"" },
+      "ticks": {
+        "floor": 2366,
+        "realistic": 2410
+      },
+      "coins": {
+        "cost": 374,
+        "source": "ironman-plan-stages 03-plague-city route run 47666795723 seed 7: QUEST_SWEEP_SHOP_SHORT coins 374 (4 buckets and a rope from Arhein in Catherby, the dwellberries and the bucket of milk from Heckel Funch); with 195 coins held it stopped \"missing 995:179\""
+      },
       "evidence": "MEASURED",
-      "source": "research/quest-points-board.md quests-medium Plague City 749-784t"
+      "source": "ironman-plan-stages 06-plague-city hosted lockstep run 48004685467 (2366/2410/2385t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 06-plague-city",
+        "run": "48004685467",
+        "ticks": [
+          2366,
+          2410,
+          2385
+        ]
+      }
     },
     {
       "id": "waterfall",
@@ -163,12 +308,28 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 1,
-      "minLevel": { "prayer": 43 },
-      "xp": { "attack": 343750, "strength": 343750 },
+      "minLevel": {
+        "prayer": 43
+      },
+      "xp": {
+        "attack": 343750,
+        "strength": 343750
+      },
       "lump": true,
-      "ticks": { "floor": 2100, "realistic": 2114 },
+      "ticks": {
+        "floor": 2100,
+        "realistic": 2114
+      },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 03-waterfall", "run": "47522800480", "ticks": [2114, 2100, 2103] },
+      "strict": {
+        "segment": "ironman-board-order 03-waterfall",
+        "run": "47522800480",
+        "ticks": [
+          2114,
+          2100,
+          2103
+        ]
+      },
       "source": "ironman-board-order 03-waterfall hosted lockstep run 47522800480 (2114/2100/2103t, seeds 7/8/9) from a new account in plan order: one rope from Ned, earth runes from the 3195,3515 spawn, the Port Sarim-Karamja-Brimhaven-Ardougne boats (White Wolf Mountain refuses a 10 HP account), Protect from Melee past the East Ardougne guard dogs, every tomb-banned item dropped at Glarial's tombstone. Earlier price: The kit bench (haggis-boards.json waterfall) takes 1003/1018/1039t. Prayer 43 for Protect from Melee in the dungeon (Master Guide Sweep 4 step 7; the live IrnBru run cleared it at Prayer 47, scripts/ironman-live-run/sweep4-live.ts runWaterfall)"
     },
     {
@@ -178,14 +339,37 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 2,
-      "xp": { "attack": 326275, "hitpoints": 7237, "thieving": 54375 },
+      "xp": {
+        "attack": 326275,
+        "hitpoints": 7237,
+        "thieving": 54375
+      },
       "lump": true,
-      "minLevel": { "prayer": 43, "attack": 83, "strength": 83 },
-      "ticks": { "floor": 796, "realistic": 960 },
+      "minLevel": {
+        "prayer": 43,
+        "attack": 83,
+        "strength": 83
+      },
+      "ticks": {
+        "floor": 796,
+        "realistic": 960
+      },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 05-fight-arena", "run": "47522800480", "ticks": [796, 864, 960] },
+      "strict": {
+        "segment": "ironman-board-order 05-fight-arena",
+        "run": "47522800480",
+        "ticks": [
+          796,
+          864,
+          960
+        ]
+      },
       "source": "ironman-board-order 05-fight-arena hosted lockstep run 47522800480 (796/864/960t, seeds 7/8/9) from a new account in plan order: the 5-coin Khali brew from the 10 coins left after the boats. Attack and Hitpoints XP are the lowest seed's: the 304,375 quest reward and the melee kills (326,275/326,475/326,375 Attack). Earlier price: extra:ironman-arena-melee hosted runs 47447924508 and 47454391820 (aio-quester sweep arena from the Ardougne south bank at the gates' lowest state: Attack 83, Strength 83, Prayer 47, Hitpoints 10, Magic 1, the starter bronze sword worn, 60 coins, no runes, no prayer potions, no food): quest 628/754/667 ticks at seeds 7, 8, 9 in both. The ogre, scorpion and Bouncer in melee under Protect from Melee: 256-372 fight ticks, 0 prayer potions, prayer 47 to 36-40, no damage taken. At Attack 95 and Hitpoints 30 the same sweep took 628/621/550 (runs 47445321395, 47446776800)",
-      "coins": { "cost": 5, "gain": 1000, "source": "server quest scripts inv_add(inv, coins, N): quest_arena 1,000 (quest_arena.rs2:269). Cost: the Khali brew, 5 coins (khazard_barman.rs2:31-37); the fights are melee, so no runes" }
+      "coins": {
+        "cost": 5,
+        "gain": 1000,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_arena 1,000 (quest_arena.rs2:269). Cost: the Khali brew, 5 coins (khazard_barman.rs2:31-37); the fights are melee, so no runes"
+      }
     },
     {
       "id": "tree-gnome-village",
@@ -194,12 +378,30 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 2,
-      "xp": { "attack": 303450, "hitpoints": 5690 },
+      "xp": {
+        "attack": 303450,
+        "hitpoints": 5690
+      },
       "lump": true,
-      "minLevel": { "prayer": 43, "attack": 83, "strength": 83 },
-      "ticks": { "floor": 1222, "realistic": 1307 },
+      "minLevel": {
+        "prayer": 43,
+        "attack": 83,
+        "strength": 83
+      },
+      "ticks": {
+        "floor": 1222,
+        "realistic": 1307
+      },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 04-tree-gnome-village", "run": "47522800480", "ticks": [1254, 1307, 1222] },
+      "strict": {
+        "segment": "ironman-board-order 04-tree-gnome-village",
+        "run": "47522800480",
+        "ticks": [
+          1254,
+          1307,
+          1222
+        ]
+      },
       "source": "ironman-board-order 04-tree-gnome-village hosted lockstep run 47522800480 (1254/1307/1222t, seeds 7/8/9) from a new account in plan order. Attack and Hitpoints XP are the lowest seed's: the 286,250 quest reward and the melee kills (303,550/303,550/303,450 Attack). Earlier price: extra:ironman-tree-melee hosted runs 47447924508 and 47454391820 (aio-quester sweep tree from the Ardougne south bank at the gates' lowest state: Attack 83, Strength 83, Prayer 47, Hitpoints 10, Magic 1, the starter bronze sword worn, own logs, 60 coins, no runes, no prayer potions, no food): quest 628/705/653 and 628/704/651 ticks at seeds 7, 8, 9. The Khazard warlord in melee under Protect from Melee: 51-64 attack clicks, 0 prayer potions, prayer 47 to 42-43, no damage taken. At Attack 88 and Hitpoints 30 it took 628/705/647 (runs 47445321395, 47446776800). Measured reject: 3 of the 6 logs chopped with the banked bronze axe beside the 3 log spawns, in place of the 76-tick respawn wait, took 1353/1334/1345t (run 47535012406): the chops at Woodcutting 1 cost as much as the wait"
     },
     {
@@ -210,13 +412,36 @@
       "place": "ardougne",
       "qp": 22,
       "minQp": 12,
-      "requires": ["qp-free-early"],
-      "xp": { "crafting": 96400, "thieving": 37500, "woodcutting": 50000, "cooking": 38125 },
+      "requires": [
+        "qp-free-early"
+      ],
+      "xp": {
+        "crafting": 96400,
+        "thieving": 37500,
+        "woodcutting": 50000,
+        "cooking": 38125
+      },
       "lump": true,
-      "ticks": { "floor": 2511, "realistic": 2703 },
-      "evidence": "ESTIMATE",
-      "source": "quest benches from presets with every skill 99 (a lower bound for strict), hosted run 47447197255 on master, seeds 7/8/9: GobDip 89-90t, Hazeel 225-235t, Monk 202-206t, Sheep Herder 684-784t, Gertrude's Cat 215-257t, Pirate's Treasure 285-294t, Murder 168-181t, Observatory 392-398t, Black Knights' Fortress 251-258t; sum 2,511 best / 2,703 worst. The walks between the 9 quests and strict item gathering are not measured.",
-      "coins": { "cost": 100, "gain": 10085, "source": "server quest scripts inv_add(inv, coins, N): quest_hazeelcult 2,000 + 5, quest_sheepherder 3,100 (Dr Orbon's 100-coin fee first), quest_hunt 30 + 450, quest_murder 2,000, quest_blackknight 2,500" }
+      "ticks": {
+        "floor": 10416,
+        "realistic": 11222
+      },
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 15-qp-early-xp hosted lockstep run 48004685467 (11222/10416/10971t, seeds 7/8/9) from a new account in plan order",
+      "coins": {
+        "cost": 100,
+        "gain": 10085,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_hazeelcult 2,000 + 5, quest_sheepherder 3,100 (Dr Orbon's 100-coin fee first), quest_hunt 30 + 450, quest_murder 2,000, quest_blackknight 2,500"
+      },
+      "strict": {
+        "segment": "ironman-plan-stages 15-qp-early-xp",
+        "run": "48004685467",
+        "ticks": [
+          11222,
+          10416,
+          10971
+        ]
+      }
     },
     {
       "id": "smith-15-unlock",
@@ -225,16 +450,36 @@
       "kind": "prep",
       "place": "falador",
       "qp": 0,
-      "minLevel": { "mining": 15 },
+      "minLevel": {
+        "mining": 15
+      },
       "train": {
         "skill": "smithing",
         "toLevel": 15,
-        "xpPerTick": { "floor": 25, "realistic": 14, "evidence": "ESTIMATE", "source": "12 bronze bars at 155 XP each (smelting.struct smelting_bronze_bar productexp 62, 25x): a copper and a tin ore mined at Mining 15+ and one 5-tick smelt a bar, 6-11 ticks a bar" }
+        "xpPerTick": {
+          "floor": 25,
+          "realistic": 14,
+          "evidence": "ESTIMATE",
+          "source": "12 bronze bars at 155 XP each (smelting.struct smelting_bronze_bar productexp 62, 25x): a copper and a tin ore mined at Mining 15+ and one 5-tick smelt a bar, 6-11 ticks a bar"
+        }
       },
-      "setupTicks": { "floor": 914, "realistic": 957, "evidence": "MEASURED", "source": "The rest of the strict segment ironman-board-order 11-smith-15-unlock (1047/1034/1031t, hosted run 47522800480) beyond the train ticks at the row's rate: copper and tin mined at Rimmington, 12 bronze bars smelted at Falador (an ore used on the furnace), then iron ore until two iron bars hold (half the iron smelts fail), banked in Falador" },
+      "setupTicks": {
+        "floor": 914,
+        "realistic": 957,
+        "evidence": "MEASURED",
+        "source": "The rest of the strict segment ironman-board-order 11-smith-15-unlock (1047/1034/1031t, hosted run 47522800480) beyond the train ticks at the row's rate: copper and tin mined at Rimmington, 12 bronze bars smelted at Falador (an ore used on the furnace), then iron ore until two iron bars hold (half the iron smelts fail), banked in Falador"
+      },
       "evidence": "MEASURED",
       "source": "ironman-board-order 11-smith-15-unlock hosted lockstep run 47522800480 (1047/1034/1031t, seeds 7/8/9) from a new account in plan order: copper and tin mined at Rimmington, 12 bronze bars smelted at Falador (an ore used on the furnace), then iron ore until two iron bars hold (half the iron smelts fail), banked in Falador",
-      "strict": { "segment": "ironman-board-order 11-smith-15-unlock", "run": "47522800480", "ticks": [1047, 1034, 1031] }
+      "strict": {
+        "segment": "ironman-board-order 11-smith-15-unlock",
+        "run": "47522800480",
+        "ticks": [
+          1047,
+          1034,
+          1031
+        ]
+      }
     },
     {
       "id": "knights-sword",
@@ -243,14 +488,33 @@
       "kind": "quest",
       "place": "falador",
       "qp": 1,
-      "minLevel": { "mining": 10, "cooking": 10, "smithing": 15 },
-      "requires": ["dorics-quest"],
-      "xp": { "smithing": 318125 },
+      "minLevel": {
+        "mining": 10,
+        "cooking": 10,
+        "smithing": 15
+      },
+      "requires": [
+        "dorics-quest"
+      ],
+      "xp": {
+        "smithing": 318125
+      },
       "lump": true,
-      "ticks": { "floor": 2321, "realistic": 2327 },
+      "ticks": {
+        "floor": 2321,
+        "realistic": 2327
+      },
       "evidence": "MEASURED",
       "source": "ironman-board-order 12-knights-sword hosted lockstep run 47537068967 (2327/2326/2321t, seeds 7/8/9) from a new account in plan order: the redberry pie baked solo (flour from Wydin, the bucket, sink, one pie dish from the palace spawn, redberries and the palace range), with spare pastry dough and redberries for a burn (a burnt pie empties to a pie dish, pies.rs2), the two iron bars from smith-15-unlock. Two pie dishes waited 98 ticks for the palace dish spawn: 2454/2444/2443t on master run 47535288430. Earlier price: research/quest-points-board.md quest-squire.ts 887-922t",
-      "strict": { "segment": "ironman-board-order 12-knights-sword", "run": "47537068967", "ticks": [2327, 2326, 2321] }
+      "strict": {
+        "segment": "ironman-board-order 12-knights-sword",
+        "run": "47537068967",
+        "ticks": [
+          2327,
+          2326,
+          2321
+        ]
+      }
     },
     {
       "id": "vampire-slayer",
@@ -259,12 +523,28 @@
       "kind": "quest",
       "place": "lumbridge",
       "qp": 3,
-      "minLevel": { "prayer": 43, "magic": 35 },
-      "xp": { "attack": 120625 },
+      "minLevel": {
+        "prayer": 43,
+        "magic": 35
+      },
+      "xp": {
+        "attack": 120625
+      },
       "lump": true,
-      "ticks": { "floor": 981, "realistic": 996 },
+      "ticks": {
+        "floor": 981,
+        "realistic": 996
+      },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 07-vampire-slayer", "run": "47522800480", "ticks": [996, 988, 981] },
+      "strict": {
+        "segment": "ironman-board-order 07-vampire-slayer",
+        "run": "47522800480",
+        "ticks": [
+          996,
+          988,
+          981
+        ]
+      },
       "source": "ironman-board-order 07-vampire-slayer hosted lockstep run 47522800480 (996/988/981t, seeds 7/8/9) from a new account in plan order. Earlier price: haggis-boards.json vampire 310-338t"
     },
     {
@@ -277,11 +557,29 @@
       "train": {
         "skill": "fletching",
         "toLevel": 10,
-        "xpPerTick": { "floor": 120, "realistic": 75, "evidence": "MEASURED", "source": "Master Guide Sweep 1-3 & haggis-boards.json fletch-10 + shafts" }
+        "xpPerTick": {
+          "floor": 120,
+          "realistic": 75,
+          "evidence": "MEASURED",
+          "source": "Master Guide Sweep 1-3 & haggis-boards.json fletch-10 + shafts"
+        }
       },
-      "setupTicks": { "floor": 578, "realistic": 747, "evidence": "MEASURED", "source": "The rest of the strict segment ironman-board-order 15-fletch-10-unlock (587/760/703t, hosted run 47522800480) beyond the train ticks at the row's rate: the axe from the Draynor bank, the knife from its spawn south of Lumbridge castle, normal logs cut at Draynor and fletched into arrow shafts until Fletching 10" },
+      "setupTicks": {
+        "floor": 578,
+        "realistic": 747,
+        "evidence": "MEASURED",
+        "source": "The rest of the strict segment ironman-board-order 15-fletch-10-unlock (587/760/703t, hosted run 47522800480) beyond the train ticks at the row's rate: the axe from the Draynor bank, the knife from its spawn south of Lumbridge castle, normal logs cut at Draynor and fletched into arrow shafts until Fletching 10"
+      },
       "evidence": "MEASURED",
-      "strict": { "segment": "ironman-board-order 15-fletch-10-unlock", "run": "47522800480", "ticks": [587, 760, 703] },
+      "strict": {
+        "segment": "ironman-board-order 15-fletch-10-unlock",
+        "run": "47522800480",
+        "ticks": [
+          587,
+          760,
+          703
+        ]
+      },
       "source": "ironman-board-order 15-fletch-10-unlock hosted lockstep run 47522800480 (587/760/703t, seeds 7/8/9) from a new account in plan order: the axe from the Draynor bank, the knife from its spawn south of Lumbridge castle, normal logs cut at Draynor and fletched into arrow shafts until Fletching 10"
     },
     {
@@ -291,14 +589,36 @@
       "kind": "quest",
       "place": "al-kharid",
       "qp": 2,
-      "requires": ["knights-sword", "fletch-10-unlock"],
-      "minLevel": { "fletching": 10, "smithing": 20, "prayer": 43, "magic": 35 },
-      "xp": { "agility": 116250, "smithing": 116250 },
+      "requires": [
+        "knights-sword",
+        "fletch-10-unlock"
+      ],
+      "minLevel": {
+        "fletching": 10,
+        "smithing": 20,
+        "prayer": 43,
+        "magic": 35
+      },
+      "xp": {
+        "agility": 116250,
+        "smithing": 116250
+      },
       "lump": true,
-      "ticks": { "floor": 1779, "realistic": 1847 },
+      "ticks": {
+        "floor": 1779,
+        "realistic": 1847
+      },
       "evidence": "MEASURED",
       "source": "ironman-board-order 16-tourist-trap hosted lockstep run 47522800480 (1847/1779/1802t, seeds 7/8/9) from a new account in plan order: 40 feathers from chickens, 5 bronze bars from smith-15-unlock, the desert robes and waterskins from Shantay, bare past the mercenaries. Earlier price: Master Guide L566 & haggis-boards.json quests-long Tourist Trap 1604-1624t / 1151t post",
-      "strict": { "segment": "ironman-board-order 16-tourist-trap", "run": "47522800480", "ticks": [1847, 1779, 1802] },
+      "strict": {
+        "segment": "ironman-board-order 16-tourist-trap",
+        "run": "47522800480",
+        "ticks": [
+          1847,
+          1779,
+          1802
+        ]
+      },
       "coins": {
         "cost": 595,
         "source": "ironman-board-order 17-tourist-trap route run 47649465693 seed 7: QUEST_SWEEP_SHOP_PLAN coins 595 (2 waterskins, the Shantay pass, desert shirt, robe and boots from Shantay)"
@@ -311,13 +631,29 @@
       "kind": "quest",
       "place": "falador",
       "qp": 4,
-      "minLevel": { "prayer": 43, "magic": 35 },
-      "xp": { "hitpoints": 158125 },
+      "minLevel": {
+        "prayer": 43,
+        "magic": 35
+      },
+      "xp": {
+        "hitpoints": 158125
+      },
       "lump": true,
-      "ticks": { "floor": 1002, "realistic": 1054 },
+      "ticks": {
+        "floor": 1002,
+        "realistic": 1054
+      },
       "evidence": "MEASURED",
       "source": "ironman-board-order 14-witchs-house hosted lockstep run 47522800480 (1002/1054/1005t, seeds 7/8/9) from a new account in plan order: the cheese and leather gloves from ground spawns (Draynor, the Lumbridge swamp). Earlier price: haggis-boards.json witch 432t + solo cheese/gloves",
-      "strict": { "segment": "ironman-board-order 14-witchs-house", "run": "47522800480", "ticks": [1002, 1054, 1005] }
+      "strict": {
+        "segment": "ironman-board-order 14-witchs-house",
+        "run": "47522800480",
+        "ticks": [
+          1002,
+          1054,
+          1005
+        ]
+      }
     },
     {
       "id": "fm-30-unlock",
@@ -329,11 +665,25 @@
       "train": {
         "skill": "firemaking",
         "toLevel": 30,
-        "xpPerTick": { "floor": 32.1, "realistic": 24.7, "evidence": "MEASURED", "source": "ironman-board-order 15-fm-30-unlock hosted run 47606208101: Firemaking 1 -> 31 (8 normal logs, 8,000 XP; 7 logs are 7,000 XP, short of the 7,345 XP of level 30) in 390/389/457 segment ticks (seeds 7/8/9) from the Taverley start of the segment (START 2927 3458). The walk to Draynor is in those ticks: the first idle at the first tree is at segment tick 166 at 3086,3245 (route run 47649465693 seed 7, route-ledger longest idle), and the planner adds the region walk itself, so the row leaves out about 160 walk ticks. The first burn is at worker tick 354 on seed 7. 7,345 / (389 - 160) = 32.1 floor, / (457 - 160) = 24.7 realistic. No row banks normal logs (wc-3t-draynor banks willows, and willows need Firemaking 30)." }
+        "xpPerTick": {
+          "floor": 32.1,
+          "realistic": 24.7,
+          "evidence": "MEASURED",
+          "source": "ironman-board-order 15-fm-30-unlock hosted run 47606208101: Firemaking 1 -> 31 (8 normal logs, 8,000 XP; 7 logs are 7,000 XP, short of the 7,345 XP of level 30) in 390/389/457 segment ticks (seeds 7/8/9) from the Taverley start of the segment (START 2927 3458). The walk to Draynor is in those ticks: the first idle at the first tree is at segment tick 166 at 3086,3245 (route run 47649465693 seed 7, route-ledger longest idle), and the planner adds the region walk itself, so the row leaves out about 160 walk ticks. The first burn is at worker tick 354 on seed 7. 7,345 / (389 - 160) = 32.1 floor, / (457 - 160) = 24.7 realistic. No row banks normal logs (wc-3t-draynor banks willows, and willows need Firemaking 30)."
+        }
       },
       "evidence": "MEASURED",
       "source": "ironman-board-order 15-fm-30-unlock hosted run 47606208101; the logs come from the row's own chopping (no other row supplies normal or oak logs)",
-      "strict": { "segment": "ironman-board-order 15-fm-30-unlock", "run": "47606208101", "ticks": [390, 389, 457], "travel": 160 }
+      "strict": {
+        "segment": "ironman-board-order 15-fm-30-unlock",
+        "run": "47606208101",
+        "ticks": [
+          390,
+          389,
+          457
+        ],
+        "travel": 160
+      }
     },
     {
       "id": "sea-slug",
@@ -342,12 +692,28 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 1,
-      "minLevel": { "firemaking": 30 },
-      "xp": { "fishing": 179375 },
+      "minLevel": {
+        "firemaking": 30
+      },
+      "xp": {
+        "fishing": 179375
+      },
       "lump": true,
-      "ticks": { "floor": 311, "realistic": 350 },
+      "ticks": {
+        "floor": 777,
+        "realistic": 783
+      },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json rival-seaslug 311-313t"
+      "source": "ironman-plan-stages 25-sea-slug hosted lockstep run 48004685467 (782/777/783t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 25-sea-slug",
+        "run": "48004685467",
+        "ticks": [
+          782,
+          777,
+          783
+        ]
+      }
     },
     {
       "id": "fishing-contest",
@@ -356,13 +722,31 @@
       "kind": "quest",
       "place": "catherby",
       "qp": 1,
-      "requires": ["sea-slug"],
-      "minLevel": { "fishing": 10 },
-      "xp": { "fishing": 60925 },
+      "requires": [
+        "sea-slug"
+      ],
+      "minLevel": {
+        "fishing": 10
+      },
+      "xp": {
+        "fishing": 60925
+      },
       "lump": true,
-      "ticks": { "floor": 415, "realistic": 435 },
+      "ticks": {
+        "floor": 806,
+        "realistic": 817
+      },
       "evidence": "MEASURED",
-      "source": "research/quest-points-board.md quest-fishingcompo.ts 415t"
+      "source": "ironman-plan-stages 62-fishing-contest hosted lockstep run 48004685467 (817/806/815t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 62-fishing-contest",
+        "run": "48004685467",
+        "ticks": [
+          817,
+          806,
+          815
+        ]
+      }
     },
     {
       "id": "dwarf-cannon",
@@ -371,11 +755,25 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 1,
-      "xp": { "crafting": 18750 },
+      "xp": {
+        "crafting": 18750
+      },
       "lump": true,
-      "ticks": { "floor": 760, "realistic": 820 },
+      "ticks": {
+        "floor": 1388,
+        "realistic": 1531
+      },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json cannon 760t"
+      "source": "ironman-plan-stages 45-dwarf-cannon hosted lockstep run 48004685467 (1388/1531/1437t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 45-dwarf-cannon",
+        "run": "48004685467",
+        "ticks": [
+          1388,
+          1531,
+          1437
+        ]
+      }
     },
     {
       "id": "grand-tree",
@@ -384,14 +782,38 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 5,
-      "requires": ["tree-gnome-village", "tourist-trap"],
-      "minLevel": { "agility": 25, "prayer": 43, "attack": 83, "strength": 83, "hitpoints": 37 },
-      "xp": { "agility": 197500, "attack": 460000, "magic": 53750 },
+      "requires": [
+        "tree-gnome-village",
+        "tourist-trap"
+      ],
+      "minLevel": {
+        "agility": 25,
+        "prayer": 43,
+        "attack": 83,
+        "strength": 83,
+        "hitpoints": 37
+      },
+      "xp": {
+        "agility": 197500,
+        "attack": 460000,
+        "magic": 53750
+      },
       "lump": true,
-      "ticks": { "floor": 2508, "realistic": 2583 },
+      "ticks": {
+        "floor": 2508,
+        "realistic": 2583
+      },
       "evidence": "MEASURED",
       "source": "ironman-board-order 18-grand-tree hosted lockstep run 47606208101 (2508/2547/2583t, seeds 7/8/9) from a new account in plan order, with Talk-to sent again when no page opens (PR #1897): the sweep gathers and fights in melee under Protect from Melee, with no law rune for the Varrock Teleport (walked). Earlier price: extra:ironman-grandtree-melee hosted run 47454391820 (aio-quester sweep grandtree from the Ardougne south bank at the gates' lowest state: Attack 92, Strength 83, Prayer 47, Hitpoints 37, Agility 68, Magic 1, the starter bronze sword banked, 60 coins, no runes, no prayer potions, no food): quest 2,370/2,291/2,459 ticks at seeds 7, 8, 9. The black demon in melee under Protect from Melee: 314-423 ticks, prayer 47 to 41-42, Hitpoints 37 to 28-35. With no law rune the stage 100 Varrock Teleport is walked from the Karamja shipyard on a 60-coin boat fare: 584-591 ticks from stage 90 to 100. Hitpoints 37: at 30 with no food the walker refused that route (The Shaikahan, expected damage 20.4; run 47447924508)",
-      "strict": { "segment": "ironman-board-order 18-grand-tree", "run": "47606208101", "ticks": [2508, 2547, 2583] }
+      "strict": {
+        "segment": "ironman-board-order 18-grand-tree",
+        "run": "47606208101",
+        "ticks": [
+          2508,
+          2547,
+          2583
+        ]
+      }
     },
     {
       "id": "watchtower",
@@ -400,14 +822,45 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 4,
-      "requires": ["druidic-ritual", "dorics-quest", "plague-city", "fight-arena", "tourist-trap", "dragon-slayer", "ranged-dragons"],
-      "minLevel": { "magic": 14, "mining": 40, "herblore": 14, "thieving": 15, "agility": 25 },
-      "xp": { "magic": 382500 },
+      "requires": [
+        "druidic-ritual",
+        "dorics-quest",
+        "plague-city",
+        "fight-arena",
+        "tourist-trap",
+        "dragon-slayer",
+        "ranged-dragons"
+      ],
+      "minLevel": {
+        "magic": 14,
+        "mining": 40,
+        "herblore": 14,
+        "thieving": 15,
+        "agility": 25
+      },
+      "xp": {
+        "magic": 382500
+      },
       "lump": true,
-      "ticks": { "floor": 2561, "realistic": 2805 },
-      "evidence": "ESTIMATE",
-      "source": "Gated on Dragon Slayer: at the planner's earlier step (Defence 1, no armour, cakes at Fishing 1) the ogres around Gu'Tanoth, which attack any account up to combat 106, took all the food or killed the account at every seed in 4 script variants (extra:watchtower-strict-levels, hosted runs 47459490547, 47459815738, 47460121264, 47460491579). After Dragon Slayer (Defence 99, anti-dragon shield, mithril scimitar, cakes) the quest takes 1,935/1,978/1,999t from the kit (extra:watchtower-strict-after-dragon, run 47460749769). Kit, sources from the live strict run (.practice/ironman-live-run/sweep7-live.ts): the dusty key and a blue dragon bone come from ranged-dragons, whose setup already fetches the key (342/371/347t, quester:mode:dusty-key) and whose kills bank the bones, so this row runs after it and leaves out its own key leg (342/363/347t, run 47461021279); a guam leaf from the Taverley chaos druids about 356t (a guam in 35/128 x 32/128 of kills, randomherb in shared_droptables.rs2; 81-85 kills in about 2,000t, extra:druid-herbs-taverley, run 47461021279); the gold bar is Goblin Diplomacy's reward. ESTIMATE, not measured: the blue dragon kill and the giant bats for the bat bones (150-250t) and the shop legs, Aemad's 2 ropes, candle and tinderbox in East Ardougne, a vial of water and a death rune (120-200t; the live run found the vial and death rune shops empty, research/quest-strict.md shop coin floor)",
-      "coins": { "gain": 5000, "source": "server quest scripts inv_add(inv, coins, N): quest_itwatchtower 5,000" }
+      "ticks": {
+        "floor": 2441,
+        "realistic": 2484
+      },
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 63-watchtower hosted lockstep run 48004685467 (2484/2441/2472t, seeds 7/8/9) from a new account in plan order",
+      "coins": {
+        "gain": 5000,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_itwatchtower 5,000"
+      },
+      "strict": {
+        "segment": "ironman-plan-stages 63-watchtower",
+        "run": "48004685467",
+        "ticks": [
+          2484,
+          2441,
+          2472
+        ]
+      }
     },
     {
       "id": "biohazard",
@@ -416,12 +869,28 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 3,
-      "requires": ["plague-city"],
-      "xp": { "thieving": 31250 },
+      "requires": [
+        "plague-city"
+      ],
+      "xp": {
+        "thieving": 31250
+      },
       "lump": true,
-      "ticks": { "floor": 1655, "realistic": 1672 },
+      "ticks": {
+        "floor": 1875,
+        "realistic": 2021
+      },
       "evidence": "MEASURED",
-      "source": "research/quest-points-board.md quests-medium Biohazard 1655-1672t"
+      "source": "ironman-plan-stages 42-biohazard hosted lockstep run 48004685467 (2021/1875/2018t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 42-biohazard",
+        "run": "48004685467",
+        "ticks": [
+          2021,
+          1875,
+          2018
+        ]
+      }
     },
     {
       "id": "merlins-crystal",
@@ -430,12 +899,25 @@
       "kind": "quest",
       "place": "catherby",
       "qp": 6,
-      "minLevel": { "prayer": 43 },
+      "minLevel": {
+        "prayer": 43
+      },
       "lump": true,
-      "ticks": { "floor": 1985, "realistic": 2161 },
+      "ticks": {
+        "floor": 1985,
+        "realistic": 2161
+      },
       "evidence": "MEASURED",
       "source": "ironman-board-order 19-merlins-crystal hosted lockstep run 47522800480 (2070/2161/1985t, seeds 7/8/9) from a new account in plan order. Earlier price: haggis-boards.json merlin 703t / research/quest-points-board.md 868-897t",
-      "strict": { "segment": "ironman-board-order 19-merlins-crystal", "run": "47522800480", "ticks": [2070, 2161, 1985] }
+      "strict": {
+        "segment": "ironman-board-order 19-merlins-crystal",
+        "run": "47522800480",
+        "ticks": [
+          2070,
+          2161,
+          1985
+        ]
+      }
     },
     {
       "id": "holy-grail",
@@ -444,14 +926,33 @@
       "kind": "quest",
       "place": "catherby",
       "qp": 2,
-      "requires": ["merlins-crystal"],
-      "minLevel": { "attack": 20, "prayer": 43 },
-      "xp": { "prayer": 275000, "defence": 382500 },
+      "requires": [
+        "merlins-crystal"
+      ],
+      "minLevel": {
+        "attack": 20,
+        "prayer": 43
+      },
+      "xp": {
+        "prayer": 275000,
+        "defence": 382500
+      },
       "lump": true,
-      "ticks": { "floor": 3358, "realistic": 3437 },
+      "ticks": {
+        "floor": 3358,
+        "realistic": 3437
+      },
       "evidence": "MEASURED",
       "source": "ironman-board-order 20-holy-grail hosted lockstep run 47522800480 (3358/3437/3425t, seeds 7/8/9) from a new account in plan order: the preset's rune scimitar replaced by the best owned melee weapon (withOwnedWeapon). Earlier price: haggis-boards.json grail 1272t / research/quest-points-board.md 1451-1479t",
-      "strict": { "segment": "ironman-board-order 20-holy-grail", "run": "47522800480", "ticks": [3358, 3437, 3425] }
+      "strict": {
+        "segment": "ironman-board-order 20-holy-grail",
+        "run": "47522800480",
+        "ticks": [
+          3358,
+          3437,
+          3425
+        ]
+      }
     },
     {
       "id": "wc-36-unlock",
@@ -463,10 +964,25 @@
       "train": {
         "skill": "woodcutting",
         "toLevel": 36,
-        "xpPerTick": { "floor": 180, "realistic": 130, "evidence": "ESTIMATE", "source": "Master Guide Sweeps 1-7 Draynor oaks -> 36 WC (11,704 XP)" }
+        "xpPerTick": {
+          "floor": 180,
+          "realistic": 130,
+          "evidence": "ESTIMATE",
+          "source": "Master Guide Sweeps 1-7 Draynor oaks -> 36 WC (11,704 XP)"
+        }
       },
-      "evidence": "ESTIMATE",
-      "source": "Master Guide L589"
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 16-wc-36-unlock hosted lockstep run 48004685467 (150/151/150t, seeds 7/8/9); Master Guide L589",
+      "strict": {
+        "segment": "ironman-plan-stages 16-wc-36-unlock",
+        "run": "48004685467",
+        "ticks": [
+          150,
+          151,
+          150
+        ],
+        "travel": 61
+      }
     },
     {
       "id": "ranged-30-unlock",
@@ -478,10 +994,25 @@
       "train": {
         "skill": "ranged",
         "toLevel": 30,
-        "xpPerTick": { "floor": 9.7, "realistic": 9.3, "evidence": "MEASURED", "source": "extra:ranged-30-strict hosted run 47431230044: Ranged 1 -> 30 with the starter shortbow (rune-starter.ts kit) on the Lumbridge coop chickens from the Varrock East bank, RANGED_LOOT=0 (no bone or chicken pickup, one trip): 7,600/7,600/7,400 XP in 818/784/763t (9.3/9.7/9.7 XP a tick); 6-16 bronze arrows lost, so the 25 starter arrows cover it" }
+        "xpPerTick": {
+          "floor": 9.7,
+          "realistic": 9.3,
+          "evidence": "MEASURED",
+          "source": "extra:ranged-30-strict hosted run 47431230044: Ranged 1 -> 30 with the starter shortbow (rune-starter.ts kit) on the Lumbridge coop chickens from the Varrock East bank, RANGED_LOOT=0 (no bone or chicken pickup, one trip): 7,600/7,600/7,400 XP in 818/784/763t (9.3/9.7/9.7 XP a tick); 6-16 bronze arrows lost, so the 25 starter arrows cover it"
+        }
       },
       "evidence": "MEASURED",
-      "source": "extra:ranged-30-strict (hosted run 47431230044). The worker's own pick at Hitpoints 40 with food, the Ardougne troopers, retreats to the bank after each kill and ended its band below 30 in hosted run 47430338366; with loot pickup the chickens took 1,745t locally"
+      "source": "ironman-plan-stages 18-ranged-30-unlock hosted lockstep run 48004685467 (2253/2212/2285t, seeds 7/8/9); extra:ranged-30-strict (hosted run 47431230044). The worker's own pick at Hitpoints 40 with food, the Ardougne troopers, retreats to the bank after each kill and ended its band below 30 in hosted run 47430338366; with loot pickup the chickens took 1,745t locally",
+      "strict": {
+        "segment": "ironman-plan-stages 18-ranged-30-unlock",
+        "run": "48004685467",
+        "ticks": [
+          2253,
+          2212,
+          2285
+        ],
+        "travel": 1496
+      }
     },
     {
       "id": "herb-34-unlock",
@@ -490,14 +1021,30 @@
       "kind": "prep",
       "place": "falador",
       "qp": 0,
-      "requires": ["druidic-ritual"],
+      "requires": [
+        "druidic-ritual"
+      ],
       "train": {
         "skill": "herblore",
         "toLevel": 34,
-        "xpPerTick": { "floor": 65, "realistic": 45, "evidence": "CODE-READ", "source": "levelup_unlocks_herblore.rs2:13 & tbwt_tamayu.rs2:58-95 Agility potion (4) req" }
+        "xpPerTick": {
+          "floor": 1.47,
+          "realistic": 0.75,
+          "evidence": "MEASURED",
+          "source": "ironman-plan-stages 23-herb-34-unlock hosted lockstep run 48004685467 (3724/5013/2573t, seeds 7/8/9): 3,797 Herblore XP from Druidic Ritual (6,250 XP) to level 34 (10,047 XP) at Yanille chaos druids with strict secondaries (3797/2573 = 1.48 XP/t floor, 3797/5013 = 0.76 XP/t realistic, rounded to 1.47 / 0.75); tbwt_tamayu.rs2:58-95 Agility potion (4) req"
+        }
       },
-      "evidence": "CODE-READ",
-      "source": "tbwt_tamayu.rs2:58-95. The rate has no supply route: the potions need herbs, vials and secondaries, the live world's vial and eye of newt shelves are empty (Aemad and Jatix stock 0 in the live run, loop-b.log), and the herb-druids supply comes much later in the order."
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 23-herb-34-unlock hosted lockstep run 48004685467 (3724/5013/2573t, seeds 7/8/9); tbwt_tamayu.rs2:58-95. The rate includes the full strict herb, vial, secondary and brew trips (live vial and eye of newt shelves are empty in loop-b.log).",
+      "strict": {
+        "segment": "ironman-plan-stages 23-herb-34-unlock",
+        "run": "48004685467",
+        "ticks": [
+          3724,
+          5013,
+          2573
+        ]
+      }
     },
     {
       "id": "qp-mid-skilling",
@@ -506,13 +1053,59 @@
       "kind": "quest",
       "place": "karamja",
       "qp": 11,
-      "requires": ["druidic-ritual", "sea-slug", "fm-30-unlock", "fletch-10-unlock", "wc-36-unlock", "ranged-30-unlock", "herb-34-unlock", "qp-early-xp", "knights-sword", "fight-arena"],
-      "minLevel": { "fishing": 10, "firemaking": 30, "woodcutting": 36, "crafting": 31, "fletching": 5, "cooking": 30, "ranged": 30, "mining": 20, "smithing": 20, "thieving": 21, "prayer": 43, "agility": 15, "herblore": 34 },
-      "xp": { "crafting": 125000, "smithing": 125000, "fletching": 6550, "cooking": 36750, "ranged": 18375, "thieving": 44375, "strength": 165625, "herblore": 19375 },
+      "requires": [
+        "druidic-ritual",
+        "sea-slug",
+        "fm-30-unlock",
+        "fletch-10-unlock",
+        "wc-36-unlock",
+        "ranged-30-unlock",
+        "herb-34-unlock",
+        "qp-early-xp",
+        "knights-sword",
+        "fight-arena"
+      ],
+      "minLevel": {
+        "fishing": 10,
+        "firemaking": 30,
+        "woodcutting": 36,
+        "crafting": 31,
+        "fletching": 5,
+        "cooking": 30,
+        "ranged": 30,
+        "mining": 20,
+        "smithing": 20,
+        "thieving": 21,
+        "prayer": 43,
+        "agility": 15,
+        "herblore": 34
+      },
+      "xp": {
+        "crafting": 125000,
+        "smithing": 125000,
+        "fletching": 6550,
+        "cooking": 36750,
+        "ranged": 18375,
+        "thieving": 44375,
+        "strength": 165625,
+        "herblore": 19375
+      },
       "lump": true,
-      "ticks": { "floor": 6078, "realistic": 6700 },
-      "evidence": "ESTIMATE",
-      "source": "Kit bench sum: Elemental Workshop 194t, Big Chompy Bird Hunting 407t, Tribal Totem 345t, Lost City 669t, Jungle Potion 650t (research/quest-points-board.md), Scorpion Catcher 1,061t (.practice/aio-bench/output/quester_quest_scorpion.log), Tai Bwo Wannai Trio 1,346t (quester_mode_tbwt-owned.log) and Alfred Grimhand's Barcrawl 1,406t (quester_quest_barcrawl.log), which Scorpion Catcher's sweep does (packages/workers/src/quest/sweep-plan.ts SCORPION_BARCRAWL) and Horror from the Deep needs = 6,078t (floor). Realistic adds about 620t for the walks between the quests (ESTIMATE). A strict run takes more than a kit run, so this is a lower bound. The Barcrawl's 268 coins, 3 law, 11 air, 1 water and 1 fire rune are not in this row."
+      "ticks": {
+        "floor": 19537,
+        "realistic": 21203
+      },
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 28-qp-mid-skilling hosted lockstep run 48004685467 (20570/19537/21203t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 28-qp-mid-skilling",
+        "run": "48004685467",
+        "ticks": [
+          20570,
+          19537,
+          21203
+        ]
+      }
     },
     {
       "id": "shilo-village",
@@ -521,13 +1114,33 @@
       "kind": "quest",
       "place": "karamja",
       "qp": 2,
-      "requires": ["qp-mid-skilling"],
-      "minLevel": { "agility": 32, "crafting": 20, "prayer": 43 },
-      "xp": { "crafting": 96875 },
+      "requires": [
+        "qp-mid-skilling"
+      ],
+      "minLevel": {
+        "agility": 32,
+        "crafting": 20,
+        "prayer": 43
+      },
+      "xp": {
+        "crafting": 96875
+      },
       "lump": true,
-      "ticks": { "floor": 1800, "realistic": 2133 },
+      "ticks": {
+        "floor": 3081,
+        "realistic": 3368
+      },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json quests-long Shilo Village 1800-1965t / 2133t"
+      "source": "ironman-plan-stages 29-shilo-village hosted lockstep run 48004685467 (3081/3368/3301t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 29-shilo-village",
+        "run": "48004685467",
+        "ticks": [
+          3081,
+          3368,
+          3301
+        ]
+      }
     },
     {
       "id": "dragon-slayer",
@@ -537,13 +1150,29 @@
       "place": "lumbridge",
       "qp": 2,
       "minQp": 32,
-      "minLevel": { "prayer": 43 },
-      "xp": { "strength": 466250, "defence": 466250 },
+      "minLevel": {
+        "prayer": 43
+      },
+      "xp": {
+        "strength": 466250,
+        "defence": 466250
+      },
       "lump": true,
-      "ticks": { "floor": 5233, "realistic": 5681 },
+      "ticks": {
+        "floor": 5233,
+        "realistic": 5681
+      },
       "evidence": "MEASURED",
       "source": "ironman-board-order 13-dragon-slayer-nails (797/847/958t), 21-dragon-slayer-food (280/780/443t) and 22-dragon-slayer (4156/4054/4041t) hosted lockstep run 47522800480, seeds 7/8/9, from a new account in plan order: 12 steel nails smithed from dwarven mine ore on Doric's anvil (scripts/route/steel-nails.ts), 6 cakes stolen at the Ardougne baker's stalls (scripts/route/stall-cakes.ts), the lobster pot bought from Harry (the guild spawn needs Fishing 68), and with no law rune the magic door and the maze's cellar ladder walked out. Earlier price: haggis-boards.json dragon 1355t / research/quest-points-board.md 1488-1577t",
-      "strict": { "segment": "ironman-board-order 22-dragon-slayer", "run": "47522800480", "ticks": [5233, 5681, 5442] }
+      "strict": {
+        "segment": "ironman-board-order 22-dragon-slayer",
+        "run": "47522800480",
+        "ticks": [
+          5233,
+          5681,
+          5442
+        ]
+      }
     },
     {
       "id": "heroes-quest",
@@ -553,14 +1182,52 @@
       "place": "falador",
       "qp": 1,
       "minQp": 55,
-      "requires": ["qp-free-early", "qp-mid-skilling", "merlins-crystal", "dragon-slayer"],
-      "minLevel": { "fishing": 53, "cooking": 53, "mining": 50, "herblore": 25 },
-      "xp": { "attack": 76875, "defence": 76875, "strength": 76875, "hitpoints": 76875, "ranged": 51875, "fishing": 68125, "cooking": 70625, "woodcutting": 39375, "firemaking": 39375, "smithing": 56875, "mining": 64375, "herblore": 33125 },
+      "requires": [
+        "qp-free-early",
+        "qp-mid-skilling",
+        "merlins-crystal",
+        "dragon-slayer"
+      ],
+      "minLevel": {
+        "fishing": 53,
+        "cooking": 53,
+        "mining": 50,
+        "herblore": 25
+      },
+      "xp": {
+        "attack": 76875,
+        "defence": 76875,
+        "strength": 76875,
+        "hitpoints": 76875,
+        "ranged": 51875,
+        "fishing": 68125,
+        "cooking": 70625,
+        "woodcutting": 39375,
+        "firemaking": 39375,
+        "smithing": 56875,
+        "mining": 64375,
+        "herblore": 33125
+      },
       "lump": true,
-      "ticks": { "floor": 4603, "realistic": 4917 },
-      "evidence": "ESTIMATE",
-      "source": "Quest with no runes, glory or prayer potions at the planner's levels for this step, with the co-op Phoenix partner (extra:hero-strict-melee, hosted run 47467690283 on the merged head): 3,768/3,633/3,847t (run 47466775136 before the merge: 3,768/3,681/3,975t). The strict plan buys no shop runes and has no own runes before rc-fire-yanille, so the Ice Queen, the firebird and the baby blue dragons are fought in melee and every teleport and glory is walked (out of Taverley dungeon by the deep gate, off Karamja on the Brimhaven customs ship, out of the mansion by Garv's door; quest-hero.ts). The kit bench with Fire Blasts and teleports took 1,571/1,530/1,567t (quester:quest:hero, run 47463375407). Kit legs, sources from the live strict run (.practice/ironman-live-run/sweep8-live.ts): a harralander for the oily rod from the Taverley chaos druids, about 820t (one in 35/128 x 14/128 of kills, randomherb in shared_droptables.rs2, at the measured 24.5t a kill of extra:druid-herbs-taverley, run 47461021279). ESTIMATE, not measured: one Varrock trip for the black armour (Horvik's platebody, Valaine's helm and platelegs in the Champions' Guild; the live run found the helm out of stock, sweep8.log:580), 150-250t; the vial of water from chaos druid loot, since the strict plan buys no shop vials",
-      "coins": { "cost": 6850, "source": "the black armour at base cost (black_full_helm 1,056, black_platebody 3,840, black_platelegs 1,920; stock 1 each, so the first unit) and the 30-coin Brimhaven ship fare" }
+      "ticks": {
+        "floor": 4340,
+        "realistic": 5860
+      },
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 34-heroes-quest hosted lockstep run 48004685467 (4340/5860/4512t, seeds 7/8/9) from a new account in plan order",
+      "coins": {
+        "cost": 6850,
+        "source": "the black armour at base cost (black_full_helm 1,056, black_platebody 3,840, black_platelegs 1,920; stock 1 each, so the first unit) and the 30-coin Brimhaven ship fare"
+      },
+      "strict": {
+        "segment": "ironman-plan-stages 34-heroes-quest",
+        "run": "48004685467",
+        "ticks": [
+          4340,
+          5860,
+          4512
+        ]
+      }
     },
     {
       "id": "rune-axe",
@@ -569,11 +1236,33 @@
       "kind": "prep",
       "place": "falador",
       "qp": 0,
-      "requires": ["heroes-quest", "dorics-quest"],
-      "minLevel": { "mining": 85, "smithing": 86, "attack": 99, "strength": 99, "defence": 98, "hitpoints": 82 },
-      "ticks": { "floor": 528, "realistic": 552 },
+      "requires": [
+        "heroes-quest",
+        "dorics-quest"
+      ],
+      "minLevel": {
+        "mining": 85,
+        "smithing": 86,
+        "attack": 99,
+        "strength": 99,
+        "defence": 98,
+        "hitpoints": 82
+      },
+      "ticks": {
+        "floor": 685,
+        "realistic": 788
+      },
       "evidence": "MEASURED",
-      "source": "No shop sells a rune axe; smithing.dbrow rune_axe asks Smithing 86 and one rune bar. extra:rune-axe-make (scripts/measure/rune-axe-make.ts), hosted run 47446704489, seeds 7-9 (realistic the mean, floor the best seed): 534/593/528 ticks in one trip from the Falador west bank and back, at the gate levels (the static order's melee after heroes-quest, Mining 85, runite's minimum, and Smithing 86). The Heroes' Guild basement holds both ores: 8 coal at the rocks round 2936,9894 (88-118 ticks) and one runite ore at 2937,9882 with the rune pickaxe (15-114 ticks; the rock at 2941,9884 answers \"I can't reach that!\" from the west side). The ore smelts at the Falador furnace with one use (smelting.rs2 use_furnace: an ore goes to smelt_ore_single; 5 ticks) and the bar becomes the axe at Doric's anvil (smithing.rs2 after Doric's Quest; 5 ticks). Walks: bank to the basement 133-148, basement to the furnace 128-153, furnace to the anvil 42, anvil to the bank 48. The walker refuses the basement past its blue dragon at melee 70 (extra:mine-runite-heroes-1-melee70, run 47438986403). Leg by leg (extra:mine-runite-heroes-1-route, extra:mine-coal-8-falador from the Mining Guild, extra:smelt-runite-1-falador, extra:smith-rune-axe-doric, runs 47441988889 and 47446113823) it takes 736/793; with the bar at Al Kharid and the axe at Varrock, 724/838 plus the walks between the towns."
+      "source": "ironman-plan-stages 35-rune-axe hosted lockstep run 48004685467 (788/685/746t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 35-rune-axe",
+        "run": "48004685467",
+        "ticks": [
+          788,
+          685,
+          746
+        ]
+      }
     },
     {
       "id": "dig-site",
@@ -582,13 +1271,34 @@
       "kind": "quest",
       "place": "varrock",
       "qp": 2,
-      "requires": ["druidic-ritual"],
-      "minLevel": { "agility": 10, "herblore": 10, "thieving": 25 },
-      "xp": { "mining": 382500, "herblore": 50000 },
+      "requires": [
+        "druidic-ritual"
+      ],
+      "minLevel": {
+        "agility": 10,
+        "herblore": 10,
+        "thieving": 25
+      },
+      "xp": {
+        "mining": 382500,
+        "herblore": 50000
+      },
       "lump": true,
-      "ticks": { "floor": 1535, "realistic": 1851 },
+      "ticks": {
+        "floor": 2651,
+        "realistic": 2776
+      },
       "evidence": "MEASURED",
-      "source": "research/quest-points-board.md L76 1535-1851t"
+      "source": "ironman-plan-stages 58-dig-site hosted lockstep run 48004685467 (2776/2716/2651t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 58-dig-site",
+        "run": "48004685467",
+        "ticks": [
+          2776,
+          2716,
+          2651
+        ]
+      }
     },
     {
       "id": "family-crest",
@@ -597,11 +1307,29 @@
       "kind": "quest",
       "place": "varrock",
       "qp": 1,
-      "minLevel": { "mining": 40, "crafting": 40, "smithing": 40, "magic": 59, "prayer": 43 },
+      "minLevel": {
+        "mining": 40,
+        "crafting": 40,
+        "smithing": 40,
+        "magic": 59,
+        "prayer": 43
+      },
       "lump": true,
-      "ticks": { "floor": 1075, "realistic": 1199 },
+      "ticks": {
+        "floor": 2617,
+        "realistic": 2847
+      },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json crest 1075t / research/quest-points-board.md 1179-1199t"
+      "source": "ironman-plan-stages 53-family-crest hosted lockstep run 48004685467 (2847/2617/2677t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 53-family-crest",
+        "run": "48004685467",
+        "ticks": [
+          2847,
+          2617,
+          2677
+        ]
+      }
     },
     {
       "id": "underground-pass",
@@ -610,13 +1338,33 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 5,
-      "requires": ["biohazard"],
-      "minLevel": { "ranged": 25, "thieving": 50 },
-      "xp": { "agility": 75000, "attack": 75000 },
+      "requires": [
+        "biohazard"
+      ],
+      "minLevel": {
+        "ranged": 25,
+        "thieving": 50
+      },
+      "xp": {
+        "agility": 75000,
+        "attack": 75000
+      },
       "lump": true,
-      "ticks": { "floor": 2614, "realistic": 2789 },
+      "ticks": {
+        "floor": 3146,
+        "realistic": 3217
+      },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json quests-long Underground Pass 2614/2745/2789t"
+      "source": "ironman-plan-stages 43-underground-pass hosted lockstep run 48004685467 (3189/3146/3217t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 43-underground-pass",
+        "run": "48004685467",
+        "ticks": [
+          3189,
+          3146,
+          3217
+        ]
+      }
     },
     {
       "id": "qp-morytania-chain",
@@ -625,13 +1373,43 @@
       "kind": "quest",
       "place": "morytania",
       "qp": 10,
-      "requires": ["restless-ghost", "druidic-ritual", "rune-mysteries"],
-      "minLevel": { "agility": 25, "crafting": 35, "herblore": 15, "firemaking": 5, "prayer": 43 },
-      "xp": { "prayer": 35150, "crafting": 140000, "hitpoints": 65000, "defence": 65000, "herblore": 50000, "attack": 15000, "strength": 565000 },
+      "requires": [
+        "restless-ghost",
+        "druidic-ritual",
+        "rune-mysteries"
+      ],
+      "minLevel": {
+        "agility": 25,
+        "crafting": 35,
+        "herblore": 15,
+        "firemaking": 5,
+        "prayer": 43
+      },
+      "xp": {
+        "prayer": 35150,
+        "crafting": 140000,
+        "hitpoints": 65000,
+        "defence": 65000,
+        "herblore": 50000,
+        "attack": 15000,
+        "strength": 565000
+      },
       "lump": true,
-      "ticks": { "floor": 4700, "realistic": 5350 },
+      "ticks": {
+        "floor": 13635,
+        "realistic": 14511
+      },
       "evidence": "MEASURED",
-      "source": "research/quest-points-board.md (PriestPeril 1000t, NatureSpirit 810t, Shades 880t, Myreque 835t, HauntedMine 1200t)"
+      "source": "ironman-plan-stages 47-qp-morytania-chain hosted lockstep run 48004685467 (13635/14511/14475t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 47-qp-morytania-chain",
+        "run": "48004685467",
+        "ticks": [
+          13635,
+          14511,
+          14475
+        ]
+      }
     },
     {
       "id": "qp-troll-chain",
@@ -640,13 +1418,37 @@
       "kind": "quest",
       "place": "fremennik",
       "qp": 5,
-      "requires": ["druidic-ritual"],
-      "minLevel": { "agility": 28, "thieving": 30, "herblore": 31, "prayer": 43 },
-      "xp": { "attack": 75000, "herblore": 275000, "strength": 100000, "agility": 200000 },
+      "requires": [
+        "druidic-ritual"
+      ],
+      "minLevel": {
+        "agility": 28,
+        "thieving": 30,
+        "herblore": 31,
+        "prayer": 43
+      },
+      "xp": {
+        "attack": 75000,
+        "herblore": 275000,
+        "strength": 100000,
+        "agility": 200000
+      },
       "lump": true,
-      "ticks": { "floor": 4700, "realistic": 5000 },
+      "ticks": {
+        "floor": 8305,
+        "realistic": 8957
+      },
       "evidence": "MEASURED",
-      "source": "research/quest-points-board.md (DeathPlateau 845t, TrollStronghold 824t, Eadgar 2150t, TrollRomance 961t)"
+      "source": "ironman-plan-stages 41-qp-troll-chain hosted lockstep run 48004685467 (8305/8399/8957t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 41-qp-troll-chain",
+        "run": "48004685467",
+        "ticks": [
+          8305,
+          8399,
+          8957
+        ]
+      }
     },
     {
       "id": "qp-frem-ikov-misc",
@@ -655,13 +1457,49 @@
       "kind": "quest",
       "place": "fremennik",
       "qp": 7,
-      "requires": ["heroes-quest"],
-      "minLevel": { "woodcutting": 45, "crafting": 40, "fletching": 25, "agility": 35, "thieving": 42, "ranged": 40, "prayer": 40, "herblore": 35 },
-      "xp": { "attack": 70310, "defence": 70310, "strength": 186860, "hitpoints": 70310, "woodcutting": 70310, "fletching": 270310, "fishing": 70310, "crafting": 70310, "agility": 70310, "thieving": 70310, "magic": 116550, "ranged": 379050 },
+      "requires": [
+        "heroes-quest"
+      ],
+      "minLevel": {
+        "woodcutting": 45,
+        "crafting": 40,
+        "fletching": 25,
+        "agility": 35,
+        "thieving": 42,
+        "ranged": 40,
+        "prayer": 40,
+        "herblore": 35
+      },
+      "xp": {
+        "attack": 70310,
+        "defence": 70310,
+        "strength": 186860,
+        "hitpoints": 70310,
+        "woodcutting": 70310,
+        "fletching": 270310,
+        "fishing": 70310,
+        "crafting": 70310,
+        "agility": 70310,
+        "thieving": 70310,
+        "magic": 116550,
+        "ranged": 379050
+      },
       "lump": true,
-      "ticks": { "floor": 5774, "realistic": 6350 },
-      "evidence": "ESTIMATE",
-      "source": "Kit bench sum (one local run each, .practice/aio-bench/output/quester_quest_{horror,ikov,viking,misc}.log): Horror from the Deep 655t, Temple of Ikov 984t, The Fremennik Trials 2,784t, Throne of Miscellania 1,351t = 5,774t (floor). Realistic adds about 576t for the three walks between Rellekka, Miscellania and Ardougne (ESTIMATE). A strict run takes 1.3-2.5x a kit run on other quests (vampire-slayer 330 -> 996, merlins-crystal 868 -> 2,161), so this is a lower bound. Horror from the Deep needs Alfred Grimhand's Barcrawl, which qp-mid-skilling's Scorpion Catcher sweep does."
+      "ticks": {
+        "floor": 36585,
+        "realistic": 63117
+      },
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 37-qp-frem-ikov-misc hosted lockstep run 48004685467 (63117/37130/36585t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 37-qp-frem-ikov-misc",
+        "run": "48004685467",
+        "ticks": [
+          63117,
+          37130,
+          36585
+        ]
+      }
     },
     {
       "id": "regicide",
@@ -670,14 +1508,37 @@
       "kind": "quest",
       "place": "ardougne",
       "qp": 3,
-      "requires": ["underground-pass"],
-      "minLevel": { "agility": 56, "crafting": 10, "magic": 51 },
-      "xp": { "agility": 343750 },
+      "requires": [
+        "underground-pass"
+      ],
+      "minLevel": {
+        "agility": 56,
+        "crafting": 10,
+        "magic": 51
+      },
+      "xp": {
+        "agility": 343750
+      },
       "lump": true,
-      "ticks": { "floor": 3183, "realistic": 3525 },
+      "ticks": {
+        "floor": 7457,
+        "realistic": 9721
+      },
       "evidence": "MEASURED",
-      "source": "haggis-boards.json quests-long Regicide 3183-3205t / PR #1708, from a kit. The quest script casts a Falador and two Ardougne teleports (scripts/generated/quest-regicide.ts:435, :488, :518; Magic 51), so it needs 3 law runes, which the strict account has no source for at this step; a strict run walks those legs instead (not measured).",
-      "coins": { "gain": 15000, "source": "server quest scripts inv_add(inv, coins, N): quest_regicide 15,000" }
+      "source": "ironman-plan-stages 44-regicide hosted lockstep run 48004685467 (9575/7457/9721t, seeds 7/8/9) from a new account in plan order",
+      "coins": {
+        "gain": 15000,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_regicide 15,000"
+      },
+      "strict": {
+        "segment": "ironman-plan-stages 44-regicide",
+        "run": "48004685467",
+        "ticks": [
+          9575,
+          7457,
+          9721
+        ]
+      }
     },
     {
       "id": "monkey-madness",
@@ -686,15 +1547,44 @@
       "kind": "quest",
       "place": "karamja",
       "qp": 3,
-      "requires": ["tree-gnome-village", "grand-tree"],
-      "minLevel": { "prayer": 43, "attack": 83, "strength": 83, "thieving": 57, "agility": 30 },
-      "xp": { "strength": 875000, "hitpoints": 875000, "attack": 500000, "defence": 500000 },
+      "requires": [
+        "tree-gnome-village",
+        "grand-tree"
+      ],
+      "minLevel": {
+        "prayer": 43,
+        "attack": 83,
+        "strength": 83,
+        "thieving": 57,
+        "agility": 30
+      },
+      "xp": {
+        "strength": 875000,
+        "hitpoints": 875000,
+        "attack": 500000,
+        "defence": 500000
+      },
       "lump": true,
-      "ticks": { "floor": 4455, "realistic": 4760 },
+      "ticks": {
+        "floor": 4455,
+        "realistic": 4760
+      },
       "evidence": "MEASURED",
       "source": "ironman-board-order 09-monkey-madness-wool (218/220/221t) and 18-monkey-madness (4494/4235/4539t) hosted lockstep run 47522800480, seeds 7/8/9, from a new account in plan order: one ball of wool from Fred's sheep and the Lumbridge wheel (scripts/route/strict-wool.ts), the gold bar from the Waterfall reward; quest-mm.ts takes them from the Grand Tree bank and buys the gnome meals. Earlier price: extra:ironman-mm-direct hosted runs 47460062804 and 47460704619 (quest-mm.ts from preset quest_mm's start beside Narnode, at the lowest state the row's gates allow: Attack 99, Strength 83, Prayer 47, Hitpoints 37, Magic 61, Agility 82, Thieving 57, the starter bronze sword, 2,000 coins, no runes, no prayer potions, no food, no antipoison): quest 4,059/3,985/4,159/4,413/4,178 and 3,985/4,113/4,155/4,178 ticks at the passing seeds (9 of 12 runs; open gap: a temple landing boxed by the trapdoor guards). The jungle demon in melee, kited out of its melee range with Protect from Magic flicked: 259-383 fight ticks, 0 damage; the atoll's protect prayers flicked, two gorilla statue prayers, 16 gnome battas and crunchies; the battle left by Zooknock, Lumdo and Waydar (no law rune). Sweep from the Ardougne south bank (extra:ironman-mm-melee, run 47460704619): 4,112-4,820 ticks, 4 of 6. minLevel Thieving 57 (Fight Arena) for the jail lock (mm_jail.rs2:4)",
-      "strict": { "segment": "ironman-board-order 18-monkey-madness", "run": "47522800480", "ticks": [4712, 4455, 4760] },
-      "coins": { "cost": 1900, "gain": 10000, "source": "server quest scripts inv_add(inv, coins, N): quest_mm 10,000. Cost: 16 gnome battas and crunchies from the Gnome Waiter (Gianne's Restaurant, the Grand Tree) for the atoll, 1,900 coins in hosted runs; no runes" }
+      "strict": {
+        "segment": "ironman-board-order 18-monkey-madness",
+        "run": "47522800480",
+        "ticks": [
+          4712,
+          4455,
+          4760
+        ]
+      },
+      "coins": {
+        "cost": 1900,
+        "gain": 10000,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_mm 10,000. Cost: 16 gnome battas and crunchies from the Gnome Waiter (Gianne's Restaurant, the Grand Tree) for the atoll, 1,900 coins in hosted runs; no runes"
+      }
     },
     {
       "id": "legends-quest",
@@ -704,25 +1594,75 @@
       "place": "ardougne",
       "qp": 4,
       "minQp": 107,
-      "requires": ["family-crest", "heroes-quest", "underground-pass", "shilo-village", "waterfall", "qp-frem-ikov-misc"],
-      "minLevel": { "magic": 56, "mining": 52, "agility": 50, "crafting": 50, "smithing": 50, "strength": 50, "thieving": 50, "woodcutting": 50, "herblore": 45, "prayer": 42 },
-      "xp": { "prayer": 573750, "herblore": 191250 },
+      "requires": [
+        "family-crest",
+        "heroes-quest",
+        "underground-pass",
+        "shilo-village",
+        "waterfall",
+        "qp-frem-ikov-misc"
+      ],
+      "minLevel": {
+        "magic": 56,
+        "mining": 52,
+        "agility": 50,
+        "crafting": 50,
+        "smithing": 50,
+        "strength": 50,
+        "thieving": 50,
+        "woodcutting": 50,
+        "herblore": 45,
+        "prayer": 42
+      },
+      "xp": {
+        "prayer": 573750,
+        "herblore": 191250
+      },
       "lump": true,
-      "ticks": { "floor": 4085, "realistic": 4528 },
-      "evidence": "ESTIMATE",
-      "source": "kit bench quester:quest:legends 4528/4122/4085t (hosted runs 44865391541, 44865699954; haggis-boards.json; helper kits B and C, every skill 99): a lower bound for strict, which gathers its own kit (not measured)"
+      "ticks": {
+        "floor": 7173,
+        "realistic": 8525
+      },
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 54-legends-quest hosted lockstep run 48004685467 (7173/7746/8525t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 54-legends-quest",
+        "run": "48004685467",
+        "ticks": [
+          7173,
+          7746,
+          8525
+        ]
+      }
     },
     {
       "id": "water-talisman",
       "label": "Wizards' Tower Wizards until a Water Talisman Drops (Own Water Runes)",
-      "guideOrder": 47.0,
+      "guideOrder": 47,
       "kind": "prep",
       "place": "draynor",
       "qp": 0,
-      "minLevel": { "attack": 60, "strength": 60, "defence": 60, "hitpoints": 60 },
-      "ticks": { "floor": 943, "realistic": 1033 },
+      "minLevel": {
+        "attack": 60,
+        "strength": 60,
+        "defence": 60,
+        "hitpoints": 60
+      },
+      "ticks": {
+        "floor": 316,
+        "realistic": 1343
+      },
       "evidence": "MEASURED",
-      "source": "fighter:wizard hosted run 47455728979 (aio-fighter wizard UNTIL_ITEM=water talisman, Attack, Strength, Defence and Hitpoints 60, rune scimitar, chainbody and legs, 20 lobsters a trip, the talisman banked at Draynor; the loop walks through the tower doors to the wizards inside): 38 kills in 920 ticks, 165 in 3,648 and 85 in 1,935 at seeds 7, 8, 9 (22.11-24.21 ticks a kill, the bank trips included). wizard.rs2 drops the water talisman on 3 of 128 kills: 42.67 kills expected, 943-1,033 ticks. Shops sell no talisman (knowledge/shops.json). The dark wizards of fire-talisman also drop it (dark_wizard.rs2, 2 of 128 bearded, 1 of 128 young), not counted."
+      "source": "ironman-plan-stages 59-water-talisman hosted lockstep run 48004685467 (1343/316/865t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 59-water-talisman",
+        "run": "48004685467",
+        "ticks": [
+          1343,
+          316,
+          865
+        ]
+      }
     },
     {
       "id": "body-talisman",
@@ -731,10 +1671,27 @@
       "kind": "prep",
       "place": "ardougne",
       "qp": 0,
-      "minLevel": { "attack": 60, "strength": 60, "defence": 60, "hitpoints": 60 },
-      "ticks": { "floor": 991, "realistic": 1166 },
+      "minLevel": {
+        "attack": 60,
+        "strength": 60,
+        "defence": 60,
+        "hitpoints": 60
+      },
+      "ticks": {
+        "floor": 1294,
+        "realistic": 3385
+      },
       "evidence": "MEASURED",
-      "source": "fighter:ardougne_guard hosted run 47449909718 (aio-fighter ardougne_guard MAX_KILLS=300 UNTIL_ITEM=body talisman: the 7 East Ardougne market guards, 22 HP, respawnrate 100, by the Ardougne south bank; Attack, Strength, Defence and Hitpoints 60, rune scimitar, chainbody and legs): the talisman at kill 52 (1,415 ticks), 12 (338) and 8 (203) at seeds 7, 8, 9, each with one 20-21 tick bank walk: 26.83, 26.42 and 22.75 ticks a kill. guard.rs2 drops the body talisman on 3 of 128 kills: 128 / 3 x 22.75 + 20 = 991 floor, 128 / 3 x 26.83 + 21 = 1,166 realistic. The Edgeville dungeon giants (giant.rs2 1 of 64) take 4,668-4,679 ticks (extra:giant-body-talisman, hosted run 47430501476: 52.36-52.53 ticks a kill after a 1,317-tick start)."
+      "source": "ironman-plan-stages 64-body-talisman hosted lockstep run 48004685467 (1516/1294/3385t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 64-body-talisman",
+        "run": "48004685467",
+        "ticks": [
+          1516,
+          1294,
+          3385
+        ]
+      }
     },
     {
       "id": "curse-kit",
@@ -743,11 +1700,29 @@
       "kind": "prep",
       "place": "varrock",
       "qp": 0,
-      "requires": ["rune-mysteries"],
-      "ticks": { "floor": 245, "realistic": 246 },
-      "coins": { "cost": 1500, "source": "A staff of earth from Zaff (varrock.inv staffshop stock 2, restock 1,000 ticks; staves.obj 1,500), worn in place of the 3 earth runes a Curse. No rune is bought: other bot farms empty the rune shops. extra:zaff-staff-earth paid 1,500." },
+      "requires": [
+        "rune-mysteries"
+      ],
+      "ticks": {
+        "floor": 245,
+        "realistic": 246
+      },
+      "coins": {
+        "cost": 1500,
+        "source": "A staff of earth from Zaff (varrock.inv staffshop stock 2, restock 1,000 ticks; staves.obj 1,500), worn in place of the 3 earth runes a Curse. No rune is bought: other bot farms empty the rune shops. extra:zaff-staff-earth paid 1,500."
+      },
       "evidence": "MEASURED",
-      "source": "The staff of earth from Zaff, 43 ticks from the Varrock west bank and back at each seed (extra:zaff-staff-earth, hosted run 47431418378, aio-market shop-buy zaff); one air trip from Falador bank for Runecraft 5, which the water altar asks (air talisman from rune-mysteries; extra:air-supply-higher-altar run 47429402611, 186 ticks at each seed); its 3 essence from Aubury (5.46-5.59 ticks each, extra:essence-28-trip). A row of its own, so a Curse row pays it even when the Magic quests leave magic-66-curse no XP to train."
+      "source": "ironman-plan-stages 57-curse-kit hosted lockstep run 48004685467 (275/278/276t, seeds 7/8/9); The staff of earth from Zaff, 43 ticks from the Varrock west bank and back at each seed (extra:zaff-staff-earth, hosted run 47431418378, aio-market shop-buy zaff); one air trip from Falador bank for Runecraft 5, which the water altar asks (air talisman from rune-mysteries; extra:air-supply-higher-altar run 47429402611, 186 ticks at each seed); its 3 essence from Aubury (5.46-5.59 ticks each, extra:essence-28-trip). A row of its own, so a Curse row pays it even when the Magic quests leave magic-66-curse no XP to train.",
+      "strict": {
+        "segment": "ironman-plan-stages 57-curse-kit",
+        "run": "48004685467",
+        "ticks": [
+          275,
+          278,
+          276
+        ],
+        "travel": 32
+      }
     },
     {
       "id": "magic-66-curse",
@@ -756,16 +1731,38 @@
       "kind": "prep",
       "place": "ardougne",
       "qp": 0,
-      "requires": ["curse-kit", "water-talisman", "body-talisman"],
-      "minLevel": { "magic": 19 },
+      "requires": [
+        "curse-kit",
+        "water-talisman",
+        "body-talisman"
+      ],
+      "minLevel": {
+        "magic": 19
+      },
       "train": {
         "skill": "magic",
         "toLevel": 66,
-        "xpPerTick": { "floor": 25.08, "realistic": 21.11, "evidence": "MEASURED", "source": "bun tools/measure/ironman-own-runes.ts, Magic 31 to 66 with the runes crafted as the casts need them and Runecraft rising from 5 to 52-53. The casts: extra:magic-curse-staff-earth hosted run 47429402611 (aio-skiller magic splash from the Ardougne north bank, staff of earth worn, Magic 61, 70 body and 210 water runes banked): 25,025 XP in 469 ticks (37 casts), 22,375 in 312 (35) and 24,825 in 428 (37) at seeds 7, 8, 9: 53.4-71.7 XP a tick, the bank and the walks to the fence included; Curse takes 1 body and 2 water runes, Weaken on a cow that Curse closed 1 body and 3 water (magic_spells.dbrow), 1 body rune each 639-676 XP and 1 water rune each 263-302 XP. The runes: essence from Aubury (extra:essence-28-trip, 5.46-5.59 ticks an essence), water at Draynor (extra:rc-water-draynor run 47429402611, 280/282/284 ticks for 54, 150 XP an essence) and body at Edgeville (extra:rc-body-edgeville run 47396546945, 269-273 ticks for 54, 187.5 XP an essence); runes an essence floor(level / 19) + 1 for water and floor(level / 46) + 1 for body (runecraft altars.ts). 228-247 essence for 92,823 Magic XP." },
-        "side": { "runecraft": 0.44237 }
+        "xpPerTick": {
+          "floor": 25.08,
+          "realistic": 21.11,
+          "evidence": "MEASURED",
+          "source": "bun tools/measure/ironman-own-runes.ts, Magic 31 to 66 with the runes crafted as the casts need them and Runecraft rising from 5 to 52-53. The casts: extra:magic-curse-staff-earth hosted run 47429402611 (aio-skiller magic splash from the Ardougne north bank, staff of earth worn, Magic 61, 70 body and 210 water runes banked): 25,025 XP in 469 ticks (37 casts), 22,375 in 312 (35) and 24,825 in 428 (37) at seeds 7, 8, 9: 53.4-71.7 XP a tick, the bank and the walks to the fence included; Curse takes 1 body and 2 water runes, Weaken on a cow that Curse closed 1 body and 3 water (magic_spells.dbrow), 1 body rune each 639-676 XP and 1 water rune each 263-302 XP. The runes: essence from Aubury (extra:essence-28-trip, 5.46-5.59 ticks an essence), water at Draynor (extra:rc-water-draynor run 47429402611, 280/282/284 ticks for 54, 150 XP an essence) and body at Edgeville (extra:rc-body-edgeville run 47396546945, 269-273 ticks for 54, 187.5 XP an essence); runes an essence floor(level / 19) + 1 for water and floor(level / 46) + 1 for body (runecraft altars.ts). 228-247 essence for 92,823 Magic XP."
+        },
+        "side": {
+          "runecraft": 0.44237
+        }
       },
       "evidence": "MEASURED",
-      "source": "Magic 66 opens the Wizards' Guild door (magic_guild.rs2:11) for Distentor's essence (rc-fire-yanille, magic-curse-99). A stat-lowering spell gives its XP hit or miss (player_magic.rs2 pvm_spell_cast before the hit roll). Curse needs body runes, so the body and water talismans; Superheat, High Alchemy and Bones to Bananas need nature runes, whose strict talisman costs about 41,700 ticks (research/smith-magic-strict.md 'Without shop runes'); teleports need law runes (the law talisman of qp-troll-chain and an Entrana route the walker lacks). Watch Tower (382,500 Magic XP) cuts the XP this row trains when the schedule puts it first."
+      "source": "ironman-plan-stages 65-magic-66-curse hosted lockstep run 48004685467 (16/16/16t, seeds 7/8/9); Magic 66 opens the Wizards' Guild door (magic_guild.rs2:11) for Distentor's essence (rc-fire-yanille, magic-curse-99). A stat-lowering spell gives its XP hit or miss (player_magic.rs2 pvm_spell_cast before the hit roll). Curse needs body runes, so the body and water talismans; Superheat, High Alchemy and Bones to Bananas need nature runes, whose strict talisman costs about 41,700 ticks (research/smith-magic-strict.md 'Without shop runes'); teleports need law runes (the law talisman of qp-troll-chain and an Entrana route the walker lacks). Watch Tower (382,500 Magic XP) cuts the XP this row trains when the schedule puts it first.",
+      "strict": {
+        "segment": "ironman-plan-stages 65-magic-66-curse",
+        "run": "48004685467",
+        "ticks": [
+          16,
+          16,
+          16
+        ]
+      }
     },
     {
       "id": "smith-iron-furnace",
@@ -775,17 +1772,44 @@
       "place": "ardougne",
       "qp": 0,
       "requires": [],
-      "minLevel": { "mining": 49, "smithing": 33 },
+      "minLevel": {
+        "mining": 49,
+        "smithing": 33
+      },
       "train": {
         "skill": "smithing",
         "toLevel": 99,
-        "xpPerTick": { "floor": 37.38, "realistic": 36.96, "evidence": "MEASURED", "source": "bun tools/measure/ironman-own-runes.ts, three banked legs measured apart (hosted, seeds 7, 8, 9). The ore: extra:zoo-iron-ore-long (scripts/measure/zoo-superheat-bank.ts mode ore, run 47427058325): adamant pickaxe, Mining 49, knife reset, 10 trips of zoo iron walked to the Ardougne south bank with no cast, 249 ores in 1,588/1,589/1,585 ticks (6.365-6.382 ticks an ore). The furnace: extra:smelt-iron-40 (run 47447375187): banked ore at the Al Kharid furnace, each load twice the bars left (smeltLoadUnits), 40 bars from 75, 69 and 74 ores in 398, 375 and 396 ticks (5.307-5.435 ticks a smelt). The anvil: extra:smith-iron-platebody-banked (run 47416023462): 125 bars into 25 iron platebodies at the Varrock west anvil in 217 ticks at each seed (1.736 ticks a bar). An iron smelt refines half the time with no ring of forging (smelting.rs2), so a bar is 2 ores mined and smelted: 2 x (6.365 + 5.307) + 1.736 = 25.08 ticks floor, 2 x (6.382 + 5.435) + 1.736 = 25.37 realistic, for 937.5 Smithing XP (smelting.struct iron 12.5 and smithing.rs2 25 a bar, 25x) and 1,750 Mining XP." },
-        "side": { "mining": 1.86667 }
+        "xpPerTick": {
+          "floor": 37.38,
+          "realistic": 36.96,
+          "evidence": "MEASURED",
+          "source": "bun tools/measure/ironman-own-runes.ts, three banked legs measured apart (hosted, seeds 7, 8, 9). The ore: extra:zoo-iron-ore-long (scripts/measure/zoo-superheat-bank.ts mode ore, run 47427058325): adamant pickaxe, Mining 49, knife reset, 10 trips of zoo iron walked to the Ardougne south bank with no cast, 249 ores in 1,588/1,589/1,585 ticks (6.365-6.382 ticks an ore). The furnace: extra:smelt-iron-40 (run 47447375187): banked ore at the Al Kharid furnace, each load twice the bars left (smeltLoadUnits), 40 bars from 75, 69 and 74 ores in 398, 375 and 396 ticks (5.307-5.435 ticks a smelt). The anvil: extra:smith-iron-platebody-banked (run 47416023462): 125 bars into 25 iron platebodies at the Varrock west anvil in 217 ticks at each seed (1.736 ticks a bar). An iron smelt refines half the time with no ring of forging (smelting.rs2), so a bar is 2 ores mined and smelted: 2 x (6.365 + 5.307) + 1.736 = 25.08 ticks floor, 2 x (6.382 + 5.435) + 1.736 = 25.37 realistic, for 937.5 Smithing XP (smelting.struct iron 12.5 and smithing.rs2 25 a bar, 25x) and 1,750 Mining XP."
+        },
+        "side": {
+          "mining": 1.86667
+        }
       },
-      "setupTicks": { "floor": 514, "realistic": 590, "evidence": "MEASURED", "source": "The two walks between the legs, hosted runs 47430501476 and 47429402611 (aio-logistics walk-to, Agility 75, 100 coins for the toll gate): the Ardougne south bank to Draynor bank 232/234/233 ticks (extra:walk-ardougne-draynor) and on to Al Kharid bank 139/132/204 (extra:walk-draynor-alkharid), Al Kharid bank to the Varrock west bank 150/151/152 (extra:walk-alkharid-varrock-west). One walk-to from Ardougne to Al Kharid finds no route inside its 15-second search. Banks are shared, so the ore waits in the bank between the legs." },
-      "coins": { "cost": 10, "source": "The Al Kharid toll gate (10 coins). No pickaxe is bought: with the knife reset the bronze starter mines the zoo iron as fast as adamant (extra:mining-zoo-knife-bronze, hosted run 47657537329). No rune, staff or bar is bought: no Superheat, so no nature runes, which other bot farms empty from the Magic Guild shelf." },
+      "setupTicks": {
+        "floor": 514,
+        "realistic": 590,
+        "evidence": "MEASURED",
+        "source": "The two walks between the legs, hosted runs 47430501476 and 47429402611 (aio-logistics walk-to, Agility 75, 100 coins for the toll gate): the Ardougne south bank to Draynor bank 232/234/233 ticks (extra:walk-ardougne-draynor) and on to Al Kharid bank 139/132/204 (extra:walk-draynor-alkharid), Al Kharid bank to the Varrock west bank 150/151/152 (extra:walk-alkharid-varrock-west). One walk-to from Ardougne to Al Kharid finds no route inside its 15-second search. Banks are shared, so the ore waits in the bank between the legs."
+      },
+      "coins": {
+        "cost": 10,
+        "source": "The Al Kharid toll gate (10 coins). No pickaxe is bought: with the knife reset the bronze starter mines the zoo iron as fast as adamant (extra:mining-zoo-knife-bronze, hosted run 47657537329). No rune, staff or bar is bought: no Superheat, so no nature runes, which other bot farms empty from the Magic Guild shelf."
+      },
       "evidence": "MEASURED",
-      "source": "Strict Smithing methods priced end to end in research/smith-magic-strict.md: this furnace loop 36.96-37.38 Smithing XP a tick with 1.867 Mining XP for each Smithing XP; the same loop with Superheat 93.7-94.2 needs a nature rune an ore, and a strict nature talisman (1 in 1,024 kills of a surface monster, shared_droptables.rs2 randomjewel) costs about 41,700 ticks; gold with Goldsmith gauntlets 12.9-13.7 XP a tick (PR #1731, 2 rocks at a 200-tick respawn); a ring of forging needs Enchant Lvl-2's cosmic rune (no strict cosmic talisman: knowledge/item-sources.json gives only a fishing casket); steel needs 2 coal a bar on top of the iron."
+      "source": "ironman-plan-stages 36-smith-iron-furnace hosted lockstep run 48004685467 (16724/16185/17496t, seeds 7/8/9); Strict Smithing methods priced end to end in research/smith-magic-strict.md: this furnace loop 36.96-37.38 Smithing XP a tick with 1.867 Mining XP for each Smithing XP; the same loop with Superheat 93.7-94.2 needs a nature rune an ore, and a strict nature talisman (1 in 1,024 kills of a surface monster, shared_droptables.rs2 randomjewel) costs about 41,700 ticks; gold with Goldsmith gauntlets 12.9-13.7 XP a tick (PR #1731, 2 rocks at a 200-tick respawn); a ring of forging needs Enchant Lvl-2's cosmic rune (no strict cosmic talisman: knowledge/item-sources.json gives only a fishing casket); steel needs 2 coal a bar on top of the iron.",
+      "strict": {
+        "segment": "ironman-plan-stages 36-smith-iron-furnace",
+        "run": "48004685467",
+        "ticks": [
+          16724,
+          16185,
+          17496
+        ]
+      }
     },
     {
       "id": "rune-pickaxe",
@@ -795,11 +1819,28 @@
       "place": "falador",
       "qp": 0,
       "requires": [],
-      "minLevel": { "mining": 41 },
-      "ticks": { "floor": 480, "realistic": 488 },
-      "coins": { "cost": 32000, "source": "extra:rune-pickaxe-nurmof spent 32,000 coins on all 3 seeds (pickaxes.obj rune_pickaxe cost 32000; dwarven_mine pickaxeshop stock 1)" },
+      "minLevel": {
+        "mining": 41
+      },
+      "ticks": {
+        "floor": 2752,
+        "realistic": 2864
+      },
+      "coins": {
+        "cost": 32000,
+        "source": "extra:rune-pickaxe-nurmof spent 32,000 coins on all 3 seeds (pickaxes.obj rune_pickaxe cost 32000; dwarven_mine pickaxeshop stock 1)"
+      },
       "evidence": "MEASURED",
-      "source": "extra:rune-pickaxe-nurmof (hosted run 47409762475): from Varrock east bank with the bronze starter, to Nurmof, buy, back, then one 28-essence trip: 637/641t at seeds 7/8, less one trip of extra:essence-28-trip (153-157t) = 480-488t. Seed 9 bought the pickaxe, then stopped at 'Aubury not found in shop'."
+      "source": "ironman-plan-stages 69-rune-pickaxe hosted lockstep run 48004685467 (2815/2752/2864t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 69-rune-pickaxe",
+        "run": "48004685467",
+        "ticks": [
+          2815,
+          2752,
+          2864
+        ]
+      }
     },
     {
       "id": "mine-zoo-iron",
@@ -808,15 +1849,33 @@
       "kind": "skill",
       "place": "ardougne",
       "qp": 0,
-      "requires": ["fletch-10-unlock"],
-      "minLevel": { "mining": 64 },
+      "requires": [
+        "fletch-10-unlock"
+      ],
+      "minLevel": {
+        "mining": 64
+      },
       "train": {
         "skill": "mining",
         "toLevel": 99,
-        "xpPerTick": { "floor": 276, "realistic": 275.5, "evidence": "MEASURED", "source": "research/aio-bench.md 'The knife reset on the Ardougne zoo iron': extra:mining-zoo-knife-99 (Mining 64-99, 1,041 ores, 910,836 XP) 3,300/3,300/3,306t at seeds 7/8/9 = 276.0/276.0/275.5 XP/t, the six-rock respawn limit. Shilo gem rocks lose: extra:mining-shilo-gem-99 549-558t and extra:mining-shilo-gem-70 558-596t for 21 gems (27.1-29.5 t/gem, 55-62 XP/t; 7 rocks at rock_respawnrate 200; hosted run 47409105971)." }
+        "xpPerTick": {
+          "floor": 276,
+          "realistic": 275.5,
+          "evidence": "MEASURED",
+          "source": "research/aio-bench.md 'The knife reset on the Ardougne zoo iron': extra:mining-zoo-knife-99 (Mining 64-99, 1,041 ores, 910,836 XP) 3,300/3,300/3,306t at seeds 7/8/9 = 276.0/276.0/275.5 XP/t, the six-rock respawn limit. Shilo gem rocks lose: extra:mining-shilo-gem-99 549-558t and extra:mining-shilo-gem-70 558-596t for 21 gems (27.1-29.5 t/gem, 55-62 XP/t; 7 rocks at rock_respawnrate 200; hosted run 47409105971)."
+        }
       },
       "evidence": "MEASURED",
-      "source": "research/aio-bench.md (zoo iron) and hosted run 47409105971 (Shilo gems). The knife reset sets the swing delay before the pickaxe rate is read (mining.rs2:76-79,200-204), so a bronze pickaxe mines as fast as rune here: extra:mining-zoo-knife-bronze 240/243/243t against extra:mining-zoo-knife (rune) 241/239/239t for 75 ore (hosted run 47657537329, branch claude/bronze-knife-mining). No steel pickaxe row: the knife rows need none, and the rune pickaxe stays for essence, where the knife and log cost 2 pack slots (4.885 against 4.619 ticks an essence a trip, same run)."
+      "source": "ironman-plan-stages 07-mine-zoo-iron hosted lockstep run 48004685467 (3368/3367/3365t, seeds 7/8/9); research/aio-bench.md (zoo iron) and hosted run 47409105971 (Shilo gems). The knife reset sets the swing delay before the pickaxe rate is read (mining.rs2:76-79,200-204), so a bronze pickaxe mines as fast as rune here: extra:mining-zoo-knife-bronze 240/243/243t against extra:mining-zoo-knife (rune) 241/239/239t for 75 ore (hosted run 47657537329, branch claude/bronze-knife-mining). No steel pickaxe row: the knife rows need none, and the rune pickaxe stays for essence, where the knife and log cost 2 pack slots (4.885 against 4.619 ticks an essence a trip, same run).",
+      "strict": {
+        "segment": "ironman-plan-stages 07-mine-zoo-iron",
+        "run": "48004685467",
+        "ticks": [
+          3368,
+          3367,
+          3365
+        ]
+      }
     },
     {
       "id": "wc-3t-draynor",
@@ -839,7 +1898,7 @@
         }
       },
       "evidence": "MEASURED",
-      "source": "scripts/generated/woodcutting.ts WC_BURN_TARGET=99 WC_BANK_LOGS=145: a full pack of willows burns on the line beside the trees (packages/workers/src/gather/wc-burn.ts) until Firemaking 99 (441 willows at 2,250 XP from Firemaking 30), then 145 are banked for fletch-banked-willows. The side XP is the burn's 992,250 Firemaking XP for the 989,500 Woodcutting XP of the row. The steel axe: extra:woodcut-steel-strict hosted run 47183644805; the 200-coin axe comes from Fight Arena's 1,000-coin reward (quest_arena.rs2). A smithed adamant axe chops 1.44-1.59x faster (run 47658371883) and needs no rune (Falador furnace, Doric's anvil: 517-553 ticks, run 47657777378), but its Mining 70 and Smithing 71 gates move this row from tick 19,849 to 35,970 in the realistic order: 2,302,086 board ticks against 2,297,394 (floor: 2,072,143 against 2,095,737; snapshot 2026-12-06 pass, the same rank sum either way).",
+      "source": "ironman-plan-stages 13-wc-3t-draynor hosted lockstep run 48004685467 (7349/7418/7579t, seeds 7/8/9); scripts/generated/woodcutting.ts WC_BURN_TARGET=99 WC_BANK_LOGS=145: a full pack of willows burns on the line beside the trees (packages/workers/src/gather/wc-burn.ts) until Firemaking 99 (441 willows at 2,250 XP from Firemaking 30), then 145 are banked for fletch-banked-willows. The side XP is the burn's 992,250 Firemaking XP for the 989,500 Woodcutting XP of the row. The steel axe: extra:woodcut-steel-strict hosted run 47183644805; the 200-coin axe comes from Fight Arena's 1,000-coin reward (quest_arena.rs2). A smithed adamant axe chops 1.44-1.59x faster (run 47658371883) and needs no rune (Falador furnace, Doric's anvil: 517-553 ticks, run 47657777378), but its Mining 70 and Smithing 71 gates move this row from tick 19,849 to 35,970 in the realistic order: 2,302,086 board ticks against 2,297,394 (floor: 2,072,143 against 2,095,737; snapshot 2026-12-06 pass, the same rank sum either way).",
       "requires": [
         "fight-arena"
       ],
@@ -849,6 +1908,15 @@
       "coins": {
         "cost": 200,
         "source": "steel axe, axes.obj cost 200 (Bob's axeshop)"
+      },
+      "strict": {
+        "segment": "ironman-plan-stages 13-wc-3t-draynor",
+        "run": "48004685467",
+        "ticks": [
+          7349,
+          7418,
+          7579
+        ]
       }
     },
     {
@@ -858,16 +1926,33 @@
       "kind": "skill",
       "place": "draynor",
       "qp": 0,
-      "requires": ["wc-3t-draynor"],
-      "minLevel": { "firemaking": 30 },
+      "requires": [
+        "wc-3t-draynor"
+      ],
+      "minLevel": {
+        "firemaking": 30
+      },
       "train": {
         "skill": "firemaking",
         "toLevel": 99,
-        "xpPerTick": { "floor": 438.7, "realistic": 417.6, "evidence": "MEASURED", "source": "ironman-board-order 21-fm-willows hosted run 47606208101: Firemaking 31 -> 99, 441 banked willow logs, 992,250 XP in 2,262/2,376/2,281 segment ticks (seeds 7/8/9): / 2,262 = 438.7 floor, / 2,376 = 417.6 realistic. The 27-log bench, extra:firemaking-willows-banked hosted run 47418543518: Firemaking 43 -> 79 at the Draynor bank, 108 banked willow logs (2,250 XP each) in 4 loads of 27, withdrawn, walked to a line and burned, every bank trip counted: 243,000 XP in 493/493/493t. 104 of 107 burn gaps are the 4-tick floor (firemaking.rs2 %action_delay, stat_random 64-512 succeeds at level 43). A load ends 13-20 tiles from the booths: one booth click from there walks and opens the bank, and the walk to the next line (or the row start while every line still burns) starts in the withdraw's tick; the walk back runs 2 tiles a tick, 13-19 tiles; the first light of a load is 5 ticks from arrival, the floor (the drop sets %action_delay 3 ticks on)." }
+        "xpPerTick": {
+          "floor": 438.7,
+          "realistic": 417.6,
+          "evidence": "MEASURED",
+          "source": "ironman-board-order 21-fm-willows hosted run 47606208101: Firemaking 31 -> 99, 441 banked willow logs, 992,250 XP in 2,262/2,376/2,281 segment ticks (seeds 7/8/9): / 2,262 = 438.7 floor, / 2,376 = 417.6 realistic. The 27-log bench, extra:firemaking-willows-banked hosted run 47418543518: Firemaking 43 -> 79 at the Draynor bank, 108 banked willow logs (2,250 XP each) in 4 loads of 27, withdrawn, walked to a line and burned, every bank trip counted: 243,000 XP in 493/493/493t. 104 of 107 burn gaps are the 4-tick floor (firemaking.rs2 %action_delay, stat_random 64-512 succeeds at level 43). A load ends 13-20 tiles from the booths: one booth click from there walks and opens the bank, and the walk to the next line (or the row start while every line still burns) starts in the withdraw's tick; the walk back runs 2 tiles a tick, 13-19 tiles; the first light of a load is 5 ticks from arrival, the floor (the drop sets %action_delay 3 ticks on)."
+        }
       },
       "evidence": "MEASURED",
       "source": "ironman-board-order 21-fm-willows hosted run 47606208101; the logs are the ones wc-3t-draynor banks at Draynor (its keepTicks pay the deposits)",
-      "strict": { "segment": "ironman-board-order 21-fm-willows", "run": "47606208101", "ticks": [2262, 2376, 2281] }
+      "strict": {
+        "segment": "ironman-board-order 21-fm-willows",
+        "run": "47606208101",
+        "ticks": [
+          2262,
+          2376,
+          2281
+        ]
+      }
     },
     {
       "id": "knight-coins",
@@ -882,19 +1967,30 @@
       "requires": [
         "fight-arena"
       ],
-      "xp": { "thieving": 55000 },
+      "xp": {
+        "thieving": 55000
+      },
       "lump": true,
       "ticks": {
-        "floor": 300,
-        "realistic": 345
+        "floor": 495,
+        "realistic": 595
       },
       "coins": {
         "perTick": 5.5,
         "farm": true,
         "source": "ESTIMATE: Monkey Madness costs 1,900 coins (its sweep withdraws 2,000) and the plan holds about 580 after Fight Arena's 1,000 and Tourist Trap's 595, so the stint takes about 1,320 coins from the West Ardougne knight. A pick gives 50 coins and 2,107.5 Thieving XP and succeeds with success_chance 50-240 of 256 (pickpocket.dbrow:85-90), about 61% at Thieving 55; a fail stuns for about 11 ticks (thieving.rs2), so a success costs about 2 + 0.39 / 0.61 x 11 = 9 ticks, 5.5 coins a tick. 1,320 coins = 26.4 picks = 238 ticks plus the 105-tick setup of thieve-knights = 345 (realistic); 55,000 Thieving XP from the 26 picks"
       },
-      "evidence": "ESTIMATE",
-      "source": "The knight worker of thieve-knights (scripts/aio-skiller.ts thieving knights) with a coin target, so Thieving 99 can run after Monkey Madness and Hitpoints 99 comes about 2,200 ticks earlier. ESTIMATE until the ironman-board-order knight-coins segment runs"
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 10-knight-coins hosted lockstep run 48004685467 (582/495/595t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 10-knight-coins",
+        "run": "48004685467",
+        "ticks": [
+          582,
+          495,
+          595
+        ]
+      }
     },
     {
       "id": "thieve-knights",
@@ -903,19 +1999,52 @@
       "kind": "skill",
       "place": "ardougne",
       "qp": 0,
-      "minLevel": { "thieving": 55 },
-      "requires": ["fight-arena", "knight-coins"],
+      "minLevel": {
+        "thieving": 55
+      },
+      "requires": [
+        "fight-arena",
+        "knight-coins"
+      ],
       "train": {
         "skill": "thieving",
         "toLevel": 99,
-        "xpPerTick": { "floor": 448, "realistic": 426, "evidence": "MEASURED", "source": "ironman-board-order 10-thieve-knights hosted run 47522800480: Thieving 54375 XP to 99 (944160 XP gained) in 2128/2215/2105 worker ticks (seeds 7/8/9), with the baker's food and stalls of a strict account" }
+        "xpPerTick": {
+          "floor": 448,
+          "realistic": 426,
+          "evidence": "MEASURED",
+          "source": "ironman-board-order 10-thieve-knights hosted run 47522800480: Thieving 54375 XP to 99 (944160 XP gained) in 2128/2215/2105 worker ticks (seeds 7/8/9), with the baker's food and stalls of a strict account"
+        }
       },
-      "deadTicks": { "floor": 900, "realistic": 1200, "evidence": "CODE-READ", "source": "thieving.rs2 8-tick stun windows usable for 2t Prayer; Fletching has no guest here: a log cut waits for the stun (cut_logs.rs2 weakqueue) and arrows need normal-log shafts at 2.9 ticks an arrow (extra:fletch-shafts-draynor)" },
+      "deadTicks": {
+        "floor": 900,
+        "realistic": 1200,
+        "evidence": "CODE-READ",
+        "source": "thieving.rs2 8-tick stun windows usable for 2t Prayer; Fletching has no guest here: a log cut waits for the stun (cut_logs.rs2 weakqueue) and arrows need normal-log shafts at 2.9 ticks an arrow (extra:fletch-shafts-draynor)"
+      },
       "evidence": "MEASURED",
       "source": "ironman-board-order 10-thieve-knights hosted lockstep run 47522800480 (2422/2508/2398t, seeds 7/8/9) from a new account in plan order. Earlier price: PR #1757 cold bench 722 XP/t at Thieving 99, 550 realistic",
-      "coins": { "perTick": 11.95, "farm": true, "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here" },
-      "setupTicks": { "floor": 104, "realistic": 105, "evidence": "MEASURED", "source": "The segment ticks beyond the worker's (294/293/293t), less the planner's 189-tick walk from Lumbridge (strict.travel)" },
-      "strict": { "segment": "ironman-board-order 10-thieve-knights", "run": "47522800480", "ticks": [2422, 2508, 2398], "travel": 189 }
+      "coins": {
+        "perTick": 11.95,
+        "farm": true,
+        "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here"
+      },
+      "setupTicks": {
+        "floor": 104,
+        "realistic": 105,
+        "evidence": "MEASURED",
+        "source": "The segment ticks beyond the worker's (294/293/293t), less the planner's 189-tick walk from Lumbridge (strict.travel)"
+      },
+      "strict": {
+        "segment": "ironman-board-order 10-thieve-knights",
+        "run": "47522800480",
+        "ticks": [
+          2422,
+          2508,
+          2398
+        ],
+        "travel": 189
+      }
     },
     {
       "id": "fletch-banked-willows",
@@ -924,18 +2053,48 @@
       "kind": "skill",
       "place": "draynor",
       "qp": 0,
-      "requires": ["wc-3t-draynor", "flax-bowstrings"],
-      "minLevel": { "fletching": 40 },
+      "requires": [
+        "wc-3t-draynor",
+        "flax-bowstrings"
+      ],
+      "minLevel": {
+        "fletching": 40
+      },
       "spare": {
         "from": "wc-3t-draynor",
         "unitXp": 1687.5,
-        "reserve": { "id": "fm-willows", "unitXp": 2250 },
-        "keepTicks": { "floor": 0.86, "realistic": 0.887, "evidence": "MEASURED", "source": "extra:woodcut-willow-bank hosted run 47422357449: 169 willow logs at Woodcutting 99 with the steel axe worn (the freed pack slot holds 25 logs a trip, not 24) banked at the Draynor bank, 6 full trips of 25 logs, from the bank click to the next knife cycle, 0.860/0.867/0.887 ticks a log; the next tree's click goes out in the deposit's tick (master with the axe in the pack: 0.935/0.976/0.988, run 47420510373). A trip runs about 20 tiles each way round the bank's north door at 2 tiles a tick. A dropped log rides in the 3-tick cycle at no cost." },
-        "useTicks": { "floor": 3.57, "realistic": 3.57, "evidence": "MEASURED", "source": "Cut 3.0 + string 0.571 t a log. Stringing: extra:string-willow-longbow-56 (hosted run 47415430184): 56 willow longbows strung in 32/32/32t at the Draynor bank (0.571 t a bow, no delay in bows.rs2, 1,037.5 XP each, bows.dbrow 415 x 25), with the bow strings from flax-bowstrings. Cutting: extra:fletch-longbow-banked hosted run 47412704018: 169 banked willow logs cut into unstrung willow longbows at the Draynor bank, Fletching 75, 507/507/507t, the 3-tick cut rate itself. Each Make X starts in one tick (use, click and count together), and a refill opens the bank, then deposits the bows, withdraws the logs and starts the next Make X in one tick, so neither a level-up nor a refill breaks the 3-tick rhythm." },
-        "xp": { "fletching": 2075 }
+        "reserve": {
+          "id": "fm-willows",
+          "unitXp": 2250
+        },
+        "keepTicks": {
+          "floor": 0.86,
+          "realistic": 0.887,
+          "evidence": "MEASURED",
+          "source": "extra:woodcut-willow-bank hosted run 47422357449: 169 willow logs at Woodcutting 99 with the steel axe worn (the freed pack slot holds 25 logs a trip, not 24) banked at the Draynor bank, 6 full trips of 25 logs, from the bank click to the next knife cycle, 0.860/0.867/0.887 ticks a log; the next tree's click goes out in the deposit's tick (master with the axe in the pack: 0.935/0.976/0.988, run 47420510373). A trip runs about 20 tiles each way round the bank's north door at 2 tiles a tick. A dropped log rides in the 3-tick cycle at no cost."
+        },
+        "useTicks": {
+          "floor": 3.57,
+          "realistic": 3.57,
+          "evidence": "MEASURED",
+          "source": "Cut 3.0 + string 0.571 t a log. Stringing: extra:string-willow-longbow-56 (hosted run 47415430184): 56 willow longbows strung in 32/32/32t at the Draynor bank (0.571 t a bow, no delay in bows.rs2, 1,037.5 XP each, bows.dbrow 415 x 25), with the bow strings from flax-bowstrings. Cutting: extra:fletch-longbow-banked hosted run 47412704018: 169 banked willow logs cut into unstrung willow longbows at the Draynor bank, Fletching 75, 507/507/507t, the 3-tick cut rate itself. Each Make X starts in one tick (use, click and count together), and a refill opens the bank, then deposits the bows, withdraws the logs and starts the next Make X in one tick, so neither a level-up nor a refill breaks the 3-tick rhythm."
+        },
+        "xp": {
+          "fletching": 2075
+        }
       },
       "evidence": "MEASURED",
-      "source": "The willow logs wc-3t-draynor chops (1,687.5 XP each, trees.dbrow) less the logs fm-willows still needs (2,250 XP each) are banked, not dropped, and cut here at 1,037.5 Fletching XP a log (cut_logs.dbrow 415 x 25). The optimized schedule gets 562 less 444 = 118 logs. wc-3t-draynor pays 0.94-0.99 bank-trip ticks for every log it keeps, the 444 that fm-willows burns and the 118 spare ones (its rate comes from a drop-only bench). A spare log then costs 3 ticks here; fletch-willow pays 10.5-11.4 ticks a log to chop and cut it."
+      "source": "ironman-plan-stages 39-fletch-banked-willows hosted lockstep run 48004685467 (594/594/586t, seeds 7/8/9); The willow logs wc-3t-draynor chops (1,687.5 XP each, trees.dbrow) less the logs fm-willows still needs (2,250 XP each) are banked, not dropped, and cut here at 1,037.5 Fletching XP a log (cut_logs.dbrow 415 x 25). The optimized schedule gets 562 less 444 = 118 logs. wc-3t-draynor pays 0.94-0.99 bank-trip ticks for every log it keeps, the 444 that fm-willows burns and the 118 spare ones (its rate comes from a drop-only bench). A spare log then costs 3 ticks here; fletch-willow pays 10.5-11.4 ticks a log to chop and cut it.",
+      "strict": {
+        "segment": "ironman-plan-stages 39-fletch-banked-willows",
+        "run": "48004685467",
+        "ticks": [
+          594,
+          594,
+          586
+        ],
+        "travel": 54
+      }
     },
     {
       "id": "fletch-willow",
@@ -944,15 +2103,36 @@
       "kind": "skill",
       "place": "draynor",
       "qp": 0,
-      "requires": ["wc-3t-draynor", "fletch-banked-willows", "flax-bowstrings", "rune-axe"],
-      "minLevel": { "fletching": 40 },
+      "requires": [
+        "wc-3t-draynor",
+        "fletch-banked-willows",
+        "flax-bowstrings",
+        "rune-axe"
+      ],
+      "minLevel": {
+        "fletching": 40
+      },
       "train": {
         "skill": "fletching",
         "toLevel": 99,
-        "xpPerTick": { "floor": 228.0, "realistic": 225.6, "evidence": "MEASURED", "source": "extra:fletch-longbow-draynor-banked-rune hosted run 47437867349 (WC_FLETCH_BANK=1): Woodcutting 99 with the account's own rune axe (rune-axe), Fletching 75 -> 85, 192 willow logs chopped, cut into unstrung willow longbows and the bows banked at the Draynor bank in 1,654/1,638/1,677t (8.53-8.73 t a log; the steel axe in the same run took 2,479/2,313/2,359t), plus the string at the bank (0.571 t a bow, extra:string-willow-longbow-56 run 47415430184): 2,075 XP a log (cut and string, 415 x 25 each) / 9.102 = 228.0, / 9.198 (the mean) = 225.6." }
+        "xpPerTick": {
+          "floor": 228,
+          "realistic": 225.6,
+          "evidence": "MEASURED",
+          "source": "extra:fletch-longbow-draynor-banked-rune hosted run 47437867349 (WC_FLETCH_BANK=1): Woodcutting 99 with the account's own rune axe (rune-axe), Fletching 75 -> 85, 192 willow logs chopped, cut into unstrung willow longbows and the bows banked at the Draynor bank in 1,654/1,638/1,677t (8.53-8.73 t a log; the steel axe in the same run took 2,479/2,313/2,359t), plus the string at the bank (0.571 t a bow, extra:string-willow-longbow-56 run 47415430184): 2,075 XP a log (cut and string, 415 x 25 each) / 9.102 = 228.0, / 9.198 (the mean) = 225.6."
+        }
       },
       "evidence": "MEASURED",
-      "source": "Hosted run 47391667000 against the other strict candidates, 3 seeds each: shop arrows with shafts cut from normal logs (extra:fletch-shafts-draynor) 94,500 XP in 2,717/2,717/2,723t = 34.8 XP/t before the coins for feathers and arrowheads (a normal tree falls on every log, so the walk between trees is most of the time; all shop arrowhead stock to 99 is about 436,000 coins on the shopUnit curve); the account's own iron bars as arrowheads (extra:smith-iron-arrowtips-27, seed 7 in run 47392065625) 163/163/163t for 27 bars against 45/45/45t for 25 bars as platebodies (extra:smith-iron-platebody-25), 4.2 more ticks a bar with the same shafts and feathers still to find. Fletching 40 comes from qp-mid-skilling (6,550 XP) and qp-frem-ikov-misc (270,310 XP)."
+      "source": "ironman-plan-stages 40-fletch-willow hosted lockstep run 48004685467 (1752/1775/1813t, seeds 7/8/9); Hosted run 47391667000 against the other strict candidates, 3 seeds each: shop arrows with shafts cut from normal logs (extra:fletch-shafts-draynor) 94,500 XP in 2,717/2,717/2,723t = 34.8 XP/t before the coins for feathers and arrowheads (a normal tree falls on every log, so the walk between trees is most of the time; all shop arrowhead stock to 99 is about 436,000 coins on the shopUnit curve); the account's own iron bars as arrowheads (extra:smith-iron-arrowtips-27, seed 7 in run 47392065625) 163/163/163t for 27 bars against 45/45/45t for 25 bars as platebodies (extra:smith-iron-platebody-25), 4.2 more ticks a bar with the same shafts and feathers still to find. Fletching 40 comes from qp-mid-skilling (6,550 XP) and qp-frem-ikov-misc (270,310 XP).",
+      "strict": {
+        "segment": "ironman-plan-stages 40-fletch-willow",
+        "run": "48004685467",
+        "ticks": [
+          1752,
+          1775,
+          1813
+        ]
+      }
     },
     {
       "id": "arrows-own",
@@ -961,12 +2141,36 @@
       "kind": "prep",
       "place": "draynor",
       "qp": 0,
-      "requires": ["wc-3t-draynor", "smith-iron-furnace"],
-      "minLevel": { "fletching": 15, "woodcutting": 99, "attack": 70, "strength": 70, "defence": 70, "hitpoints": 70 },
-      "xp": { "fletching": 157800 },
-      "ticks": { "floor": 7324, "realistic": 7669 },
+      "requires": [
+        "wc-3t-draynor",
+        "smith-iron-furnace"
+      ],
+      "minLevel": {
+        "fletching": 15,
+        "woodcutting": 99,
+        "attack": 70,
+        "strength": 70,
+        "defence": 70,
+        "hitpoints": 70
+      },
+      "xp": {
+        "fletching": 157800
+      },
+      "ticks": {
+        "floor": 4142,
+        "realistic": 4582
+      },
       "evidence": "MEASURED",
-      "source": "bun tools/measure/ironman-own-arrows.ts: other bot farms empty the arrow and feather shops, so ranged-dragons shoots 1,578 iron arrows the account makes (343 Ranged XP a shot, extra:blue-dragon-msb-iron-trip run 47429854098). Shafts cut from normal logs with the steel axe at Woodcutting 99, headless arrows and tips attached: extra:fletch-shafts-draynor run 47391667000, 945 arrows a seed in 2,717/2,717/2,723 ticks (4,540 ticks); only normal logs make shafts (cut_logs.dbrow fletching_normal shafts 15). Feathers from the Lumbridge chickens: extra:feathers-strict-300 run 47422963182, 915 feathers in 1,556 ticks over seeds 7-9 (2,683 ticks). Tips from 106 of smith-iron-furnace's own iron bars: extra:smith-iron-arrowtips-27 163 ticks for 27 bars against extra:smith-iron-platebody-25 45 ticks for 25 bars in the same run, the same Smithing XP a bar (smithing.rs2), 4.24 more ticks a bar (446 ticks, spent at the anvil). Fletching XP 100 an arrow (shafts 0.5, headless 1, iron 2.5 base XP; cut_logs.rs2, arrows.dbrow; 25x). The chicken kills' melee and Hitpoints XP and the normal logs' Woodcutting XP are not counted."
+      "source": "ironman-plan-stages 50-arrows-own hosted lockstep run 48004685467 (4384/4582/4142t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 50-arrows-own",
+        "run": "48004685467",
+        "ticks": [
+          4384,
+          4582,
+          4142
+        ]
+      }
     },
     {
       "id": "ranged-dragons",
@@ -975,17 +2179,52 @@
       "kind": "skill",
       "place": "falador",
       "qp": 0,
-      "requires": ["dragon-slayer", "wc-3t-draynor", "arrows-own", "rune-axe"],
+      "requires": [
+        "dragon-slayer",
+        "wc-3t-draynor",
+        "arrows-own",
+        "rune-axe"
+      ],
       "train": {
         "skill": "ranged",
         "toLevel": 99,
-        "xpPerTick": { "floor": 60.2, "realistic": 58.4, "evidence": "MEASURED", "source": "extra:blue-dragon-msb-iron-trip hosted run 47429854098 (scripts/measure/blue-dragon-bow.ts TRIP=1 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow: magic shortbow, anti-dragon shield carried, Ranged 93, iron arrows from arrows-own; one combatTrip a seed from the Falador west bank: the kit, the walk in through the dusty key gate, camp kills until the pack is full, the walk back out through the gate and up the ladder, and the bank; no teleport, since the account has no law runes of its own before the law talisman): 28 kills, 355,500 Ranged XP in 6,088 ticks bank to bank over seeds 7-9 (60.2/56.2/58.9 XP a tick; floor from the best seed), 1,035 iron arrows (2.91 per 1,000 XP). Bronze arrows on the same trip give 56.0 a tick (extra:blue-dragon-msb-bronze-trip, the same run); staged on the safespot with no trip bronze gives 77.1 and rune 106.5 (run 47413812104), under the Master Guide's 135." },
-        "side": { "hitpoints": 0.331 }
+        "xpPerTick": {
+          "floor": 60.2,
+          "realistic": 58.4,
+          "evidence": "MEASURED",
+          "source": "extra:blue-dragon-msb-iron-trip hosted run 47429854098 (scripts/measure/blue-dragon-bow.ts TRIP=1 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow: magic shortbow, anti-dragon shield carried, Ranged 93, iron arrows from arrows-own; one combatTrip a seed from the Falador west bank: the kit, the walk in through the dusty key gate, camp kills until the pack is full, the walk back out through the gate and up the ladder, and the bank; no teleport, since the account has no law runes of its own before the law talisman): 28 kills, 355,500 Ranged XP in 6,088 ticks bank to bank over seeds 7-9 (60.2/56.2/58.9 XP a tick; floor from the best seed), 1,035 iron arrows (2.91 per 1,000 XP). Bronze arrows on the same trip give 56.0 a tick (extra:blue-dragon-msb-bronze-trip, the same run); staged on the safespot with no trip bronze gives 77.1 and rune 106.5 (run 47413812104), under the Master Guide's 135."
+        },
+        "side": {
+          "hitpoints": 0.331
+        }
       },
       "evidence": "MEASURED",
-      "source": "extra:blue-dragon-msb-iron-trip hosted run 47429854098: the iron-arrow walk-home trip measured whole; side XP from the same runs, 117,582 Hitpoints XP for 355,500 Ranged XP (0.331), and no Prayer or Crafting XP: the camp buries no bone and works no hide (the bones and hides go to pray-finish and craft-finish). The arrows are the account's own (arrows-own): other bot farms empty the arrow, feather and rune shops.",
-      "setupTicks": { "floor": 604, "realistic": 682, "evidence": "MEASURED", "source": "One-time kit, hosted at seeds 7-9 (realistic the mean, floor the best seed): the magic shortbow, which no shop sells: one magic log at the Seers' grove with the account's own rune axe (rune-axe), Woodcutting 99 (extra:wc-magic-log-1-rune, run 47435941221: 204/98/94 ticks with the bank walk; the steel axe gives 204/150/126, extra:wc-magic-log-1), cut at Fletching 80 (extra:fletch-magic-shortbow-cut, 8 ticks) and strung (extra:fletch-magic-shortbow-string, 7 ticks; run 47435283391); its bow string from own flax: one flax picked at Seers and banked (extra:flax-1-trip, run 47435480310: 311 ticks for 5, each with its own bank walk, 62.2) and spun at the Seers wheel (extra:spin-seers-1, run 47435797022: 55 ticks); the dusty key from the Taverley ladder top and back (quester:mode:dusty-key, run 47435283391: 342/371/347 ticks), which the walk in to the dragons passes; two region legs to Seers and back at the planner's 18/32 ticks." },
-      "minLevel": { "ranged": 50, "fletching": 80, "woodcutting": 75, "crafting": 10, "attack": 99, "strength": 99, "defence": 99, "hitpoints": 99 }
+      "source": "ironman-plan-stages 51-ranged-dragons hosted lockstep run 48004685467 (11378/10928/10858t, seeds 7/8/9); extra:blue-dragon-msb-iron-trip hosted run 47429854098: the iron-arrow walk-home trip measured whole; side XP from the same runs, 117,582 Hitpoints XP for 355,500 Ranged XP (0.331), and no Prayer or Crafting XP: the camp buries no bone and works no hide (the bones and hides go to pray-finish and craft-finish). The arrows are the account's own (arrows-own): other bot farms empty the arrow, feather and rune shops.",
+      "setupTicks": {
+        "floor": 604,
+        "realistic": 682,
+        "evidence": "MEASURED",
+        "source": "One-time kit, hosted at seeds 7-9 (realistic the mean, floor the best seed): the magic shortbow, which no shop sells: one magic log at the Seers' grove with the account's own rune axe (rune-axe), Woodcutting 99 (extra:wc-magic-log-1-rune, run 47435941221: 204/98/94 ticks with the bank walk; the steel axe gives 204/150/126, extra:wc-magic-log-1), cut at Fletching 80 (extra:fletch-magic-shortbow-cut, 8 ticks) and strung (extra:fletch-magic-shortbow-string, 7 ticks; run 47435283391); its bow string from own flax: one flax picked at Seers and banked (extra:flax-1-trip, run 47435480310: 311 ticks for 5, each with its own bank walk, 62.2) and spun at the Seers wheel (extra:spin-seers-1, run 47435797022: 55 ticks); the dusty key from the Taverley ladder top and back (quester:mode:dusty-key, run 47435283391: 342/371/347 ticks), which the walk in to the dragons passes; two region legs to Seers and back at the planner's 18/32 ticks."
+      },
+      "minLevel": {
+        "ranged": 50,
+        "fletching": 80,
+        "woodcutting": 75,
+        "crafting": 10,
+        "attack": 99,
+        "strength": 99,
+        "defence": 99,
+        "hitpoints": 99
+      },
+      "strict": {
+        "segment": "ironman-plan-stages 51-ranged-dragons",
+        "run": "48004685467",
+        "ticks": [
+          11378,
+          10928,
+          10858
+        ]
+      }
     },
     {
       "id": "flax-bowstrings",
@@ -994,11 +2233,27 @@
       "kind": "prep",
       "place": "catherby",
       "qp": 0,
-      "minLevel": { "crafting": 10 },
-      "xp": { "crafting": 130500 },
-      "ticks": { "floor": 3115, "realistic": 3254 },
+      "minLevel": {
+        "crafting": 10
+      },
+      "xp": {
+        "crafting": 130500
+      },
+      "ticks": {
+        "floor": 3016,
+        "realistic": 3022
+      },
       "evidence": "MEASURED",
-      "source": "One bow string for each of the 348 willow longbows the two Fletching rows cut (122,425 + 598,193 XP at 2,075 a strung bow). Legs (hosted, seeds 7, 8, 9): skiller:foraging:flax at Seers 364/1,523t, 336 banked/1,540t (seed 8 then failed at 'final bank unconfirmed') and 345/1,531t = 4.18-4.58 t/flax (run 47414895209); extra:spin-seers-56 267/267/267t for 56 = 4.77 t/flax; 375 Crafting XP a flax (spinning.rs2 15 x 25). 348 x 8.95-9.35 t."
+      "source": "ironman-plan-stages 38-flax-bowstrings hosted lockstep run 48004685467 (3016/3017/3022t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 38-flax-bowstrings",
+        "run": "48004685467",
+        "ticks": [
+          3016,
+          3017,
+          3022
+        ]
+      }
     },
     {
       "id": "craft-flax",
@@ -1007,14 +2262,30 @@
       "kind": "skill",
       "place": "catherby",
       "qp": 0,
-      "requires": ["flax-bowstrings"],
+      "requires": [
+        "flax-bowstrings"
+      ],
       "train": {
         "skill": "crafting",
         "toLevel": 99,
-        "xpPerTick": { "floor": 41.9, "realistic": 40.1, "evidence": "MEASURED", "source": "skiller:foraging:flax (4.18-4.58 t/flax, run 47414895209) + extra:spin-seers-56 (4.77 t/flax): 375/8.95 = 41.9, 375/9.35 = 40.1 Crafting XP/t. Blue d'hide bodies lose: the Ranged row's 47 blue dragon kills give 47 hides, and each further hide is a 164-tick kill (extra:blue-dragon-msb-bronze), about 10 XP/t. Cowhide hard leather loses: extra:cow-hides-99 banked 5 hides in 290-309t (the cow worker loots hide, bones and beef and stops at MAX_KILLS 5), about 22-25 XP/t before the Al Kharid tanner; hard leather bodies themselves are 27 in 16 ticks (extra:craft-hard-body-27, run 47414363090). No shop sells sand, soda ash or molten glass (knowledge/shops.json)." }
+        "xpPerTick": {
+          "floor": 41.9,
+          "realistic": 40.1,
+          "evidence": "MEASURED",
+          "source": "skiller:foraging:flax (4.18-4.58 t/flax, run 47414895209) + extra:spin-seers-56 (4.77 t/flax): 375/8.95 = 41.9, 375/9.35 = 40.1 Crafting XP/t. Blue d'hide bodies lose: the Ranged row's 47 blue dragon kills give 47 hides, and each further hide is a 164-tick kill (extra:blue-dragon-msb-bronze), about 10 XP/t. Cowhide hard leather loses: extra:cow-hides-99 banked 5 hides in 290-309t (the cow worker loots hide, bones and beef and stops at MAX_KILLS 5), about 22-25 XP/t before the Al Kharid tanner; hard leather bodies themselves are 27 in 16 ticks (extra:craft-hard-body-27, run 47414363090). No shop sells sand, soda ash or molten glass (knowledge/shops.json)."
+        }
       },
       "evidence": "MEASURED",
-      "source": "hosted runs 47414895209 (flax) and 47414363090 (leather)"
+      "source": "ironman-plan-stages 49-craft-flax hosted lockstep run 48004685467 (5256/5291/5254t, seeds 7/8/9); hosted runs 47414895209 (flax) and 47414363090 (leather)",
+      "strict": {
+        "segment": "ironman-plan-stages 49-craft-flax",
+        "run": "48004685467",
+        "ticks": [
+          5256,
+          5291,
+          5254
+        ]
+      }
     },
     {
       "id": "herb-druids",
@@ -1023,17 +2294,46 @@
       "kind": "skill",
       "place": "yanille",
       "qp": 0,
-      "requires": ["druidic-ritual", "ranged-dragons", "thieve-knights"],
-      "minLevel": { "thieving": 82 },
-      "setupTicks": { "floor": 699, "realistic": 972, "evidence": "MEASURED", "source": "The lockpick for the Yanille room door (locked_door.dbrow loc_2559: Thieving 82, tool lockpick, not used up) from the Wilderness rogues: extra:lockpick-trip (scripts/measure/lockpick-trip.ts, hosted run 47441160412, seeds 7/8/9) 972 / 865 / 699 t from the Edgeville bank and back. No shop supply: the live shelves read 0 vials of water at Aemad (adventurershop) and 0 eyes of newt at Jatix (herbloreshop) (.practice/live/shop-shelves), so the row buys nothing." },
+      "requires": [
+        "druidic-ritual",
+        "ranged-dragons",
+        "thieve-knights"
+      ],
+      "minLevel": {
+        "thieving": 82
+      },
+      "setupTicks": {
+        "floor": 699,
+        "realistic": 972,
+        "evidence": "MEASURED",
+        "source": "The lockpick for the Yanille room door (locked_door.dbrow loc_2559: Thieving 82, tool lockpick, not used up) from the Wilderness rogues: extra:lockpick-trip (scripts/measure/lockpick-trip.ts, hosted run 47441160412, seeds 7/8/9) 972 / 865 / 699 t from the Edgeville bank and back. No shop supply: the live shelves read 0 vials of water at Aemad (adventurershop) and 0 eyes of newt at Jatix (herbloreshop) (.practice/live/shop-shelves), so the row buys nothing."
+      },
       "train": {
         "skill": "herblore",
         "toLevel": 99,
-        "xpPerTick": { "floor": 14.8, "realistic": 14.4, "evidence": "MEASURED", "source": "Hosted lockstep seeds 7/8/9. Herbs: extra:druid-herbs-yanille (run 47433729220) 118/115/114 kills in 2,002 t from the Yanille bank, the room door picked each trip = 17.0-17.6 t a kill, 0.445 herbs a kill (chaos_druid.rs2) = 38.1-39.5 t a herb. With a second account at the site the two make 192-201 kills in 2,000 t (extra:druid-contest-yanille, run 47434170262), against 140-143 at Taverley. Vials of water come only from the same kills: 10 of 128 kills (chaos_druid.rs2) = 0.176 vials a herb; the bot-only live world empties the vial and eye of newt shelves (live shelf records: Aemad 0 vials, Jatix 0 eyes), so no potion uses eye of newt and no vial is bought. The vials go to the potions with the most XP a vial: lantadyme and kwuarm with blue dragon scales (Antifire 1,575, Weapon poison 1,375), avantoe and ranarr with snape grass (Fishing 1,125, Prayer 875; the vials cover 77% of the ranarr); every other herb is identified only. Mixing, bank trips included: snape grass potions 54 in 68 t = 1.26 t (extra:brew-prayer-snape, run 47446736103), weapon poison with the scales ground 27 in 43 t = 1.59 t (extra:brew-weapon-poison-scales, run 47446061229), identify-only herbs charged 1.22 t (extra:brew-attack-grimy, run 47421882423). Secondaries: snape grass 27 in 609 t = 22.6 t a unit (extra:snape-spawns-27, run 47423361914); blue dragon scales 20 in 613-629 t = 30.7-31.5 t a unit (extra:taverley-scales-20, same run). 649.6 XP a herb (brew_potion.struct, herbs.obj, randomherb shares) / 43.8-45.2 t a herb = 14.8 / 14.4 Herblore XP/t; 570 herbs for 369,661 XP. research/combat-measure.md 'Strict Herblore 99'." }
+        "xpPerTick": {
+          "floor": 14.8,
+          "realistic": 14.4,
+          "evidence": "MEASURED",
+          "source": "Hosted lockstep seeds 7/8/9. Herbs: extra:druid-herbs-yanille (run 47433729220) 118/115/114 kills in 2,002 t from the Yanille bank, the room door picked each trip = 17.0-17.6 t a kill, 0.445 herbs a kill (chaos_druid.rs2) = 38.1-39.5 t a herb. With a second account at the site the two make 192-201 kills in 2,000 t (extra:druid-contest-yanille, run 47434170262), against 140-143 at Taverley. Vials of water come only from the same kills: 10 of 128 kills (chaos_druid.rs2) = 0.176 vials a herb; the bot-only live world empties the vial and eye of newt shelves (live shelf records: Aemad 0 vials, Jatix 0 eyes), so no potion uses eye of newt and no vial is bought. The vials go to the potions with the most XP a vial: lantadyme and kwuarm with blue dragon scales (Antifire 1,575, Weapon poison 1,375), avantoe and ranarr with snape grass (Fishing 1,125, Prayer 875; the vials cover 77% of the ranarr); every other herb is identified only. Mixing, bank trips included: snape grass potions 54 in 68 t = 1.26 t (extra:brew-prayer-snape, run 47446736103), weapon poison with the scales ground 27 in 43 t = 1.59 t (extra:brew-weapon-poison-scales, run 47446061229), identify-only herbs charged 1.22 t (extra:brew-attack-grimy, run 47421882423). Secondaries: snape grass 27 in 609 t = 22.6 t a unit (extra:snape-spawns-27, run 47423361914); blue dragon scales 20 in 613-629 t = 30.7-31.5 t a unit (extra:taverley-scales-20, same run). 649.6 XP a herb (brew_potion.struct, herbs.obj, randomherb shares) / 43.8-45.2 t a herb = 14.8 / 14.4 Herblore XP/t; 570 herbs for 369,661 XP. research/combat-measure.md 'Strict Herblore 99'."
+        }
       },
-      "lawRunes": { "count": 140, "evidence": "CODE-READ", "source": "570 herbs / 0.445 herbs a kill = 1,281 kills; chaos_druid.rs2:12 drops 2 law runes on 7 of 128 kills = 140.1 law runes, and 9 earth runes on 2 of 128 (180) and 36 air runes on 3 of 128 (1,081), the elementals of a Watchtower, Lumbridge or Camelot cast. The druid worker loots and banks them (melee-gather.ts lootFilter, tick-combat.ts GLOBAL_COMBAT_STACKABLE_IDS). Gap: no druid bench reports its law count." },
+      "lawRunes": {
+        "count": 140,
+        "evidence": "CODE-READ",
+        "source": "570 herbs / 0.445 herbs a kill = 1,281 kills; chaos_druid.rs2:12 drops 2 law runes on 7 of 128 kills = 140.1 law runes, and 9 earth runes on 2 of 128 (180) and 36 air runes on 3 of 128 (1,081), the elementals of a Watchtower, Lumbridge or Camelot cast. The druid worker loots and banks them (melee-gather.ts lootFilter, tick-combat.ts GLOBAL_COMBAT_STACKABLE_IDS). Gap: no druid bench reports its law count."
+      },
       "evidence": "MEASURED",
-      "source": "hosted runs 47433729220, 47434170262, 47441160412, 47446061229, 47446736103, 47421882423 and 47423361914, the server drop and XP tables, and the live shop shelf records"
+      "source": "ironman-plan-stages 67-herb-druids hosted lockstep run 48004685467 (31088/29548/32050t, seeds 7/8/9); hosted runs 47433729220, 47434170262, 47441160412, 47446061229, 47446736103, 47421882423 and 47423361914, the server drop and XP tables, and the live shop shelf records",
+      "strict": {
+        "segment": "ironman-plan-stages 67-herb-druids",
+        "run": "48004685467",
+        "ticks": [
+          31088,
+          29548,
+          32050
+        ]
+      }
     },
     {
       "id": "pray-finish",
@@ -1042,14 +2342,33 @@
       "kind": "skill",
       "place": "edgeville",
       "qp": 0,
-      "requires": ["legends-quest", "ranged-dragons", "holy-grail", "qp-morytania-chain"],
+      "requires": [
+        "legends-quest",
+        "ranged-dragons",
+        "holy-grail",
+        "qp-morytania-chain"
+      ],
       "train": {
         "skill": "prayer",
         "toLevel": 99,
-        "xpPerTick": { "floor": 900, "realistic": 820, "evidence": "MEASURED", "source": "floor-prayer.ts 1800 XP per 2 ticks + bank withdraw" }
+        "xpPerTick": {
+          "floor": 900,
+          "realistic": 820,
+          "evidence": "MEASURED",
+          "source": "floor-prayer.ts 1800 XP per 2 ticks + bank withdraw"
+        }
       },
       "evidence": "MEASURED",
-      "source": "Master Guide L615"
+      "source": "ironman-plan-stages 56-pray-finish hosted lockstep run 48004685467 (185/185/193t, seeds 7/8/9); Master Guide L615",
+      "strict": {
+        "segment": "ironman-plan-stages 56-pray-finish",
+        "run": "48004685467",
+        "ticks": [
+          185,
+          185,
+          193
+        ]
+      }
     },
     {
       "id": "fish-3t-shilo",
@@ -1058,15 +2377,35 @@
       "kind": "skill",
       "place": "shilo",
       "qp": 0,
-      "minLevel": { "fishing": 20 },
-      "requires": ["sea-slug", "shilo-village"],
+      "minLevel": {
+        "fishing": 20
+      },
+      "requires": [
+        "sea-slug",
+        "shilo-village"
+      ],
       "train": {
         "skill": "fishing",
         "toLevel": 99,
-        "xpPerTick": { "floor": 235.86, "realistic": 227.47, "evidence": "MEASURED", "source": "The fishing and its feathers, both proportional to the Fishing XP still to gain. Fishing: PR #1766 cold bench extra:fishing-lumbridge-fly-74-99 (374.5 XP/t drop floor, skiller:fishing:specialist 372.1 XP/t); 310 XP/t banked Shilo. Both modes use the banked rate: cook-catherby cooks this catch (Cooking 99 is 998,458 XP at 1,750-2,250 XP a fish, about 500 of the 562-566 catches), so the drop rate cannot apply. Feathers: each catch uses one, 562-566 catches for 822,421 XP (research/gathering-tricks.md, the same bench); other bot farms empty the feather shops (Shantay had none in the live run, sweep1.log), so they come from the Lumbridge chickens: extra:feathers-strict-300 run 47422963182, 915 feathers in 1,556 ticks over seeds 7-9, best 310 in 460 (tools/measure/ironman-own-arrows.ts). floor 1 / (1/310 + 1.484 x 562/822,421) = 235.86, realistic 1 / (1/310 + 1.701 x 566/822,421) = 227.47. The walk to the Lumbridge coop and the chickens' melee XP are not counted." }
+        "xpPerTick": {
+          "floor": 235.86,
+          "realistic": 227.47,
+          "evidence": "MEASURED",
+          "source": "The fishing and its feathers, both proportional to the Fishing XP still to gain. Fishing: PR #1766 cold bench extra:fishing-lumbridge-fly-74-99 (374.5 XP/t drop floor, skiller:fishing:specialist 372.1 XP/t); 310 XP/t banked Shilo. Both modes use the banked rate: cook-catherby cooks this catch (Cooking 99 is 998,458 XP at 1,750-2,250 XP a fish, about 500 of the 562-566 catches), so the drop rate cannot apply. Feathers: each catch uses one, 562-566 catches for 822,421 XP (research/gathering-tricks.md, the same bench); other bot farms empty the feather shops (Shantay had none in the live run, sweep1.log), so they come from the Lumbridge chickens: extra:feathers-strict-300 run 47422963182, 915 feathers in 1,556 ticks over seeds 7-9, best 310 in 460 (tools/measure/ironman-own-arrows.ts). floor 1 / (1/310 + 1.484 x 562/822,421) = 235.86, realistic 1 / (1/310 + 1.701 x 566/822,421) = 227.47. The walk to the Lumbridge coop and the chickens' melee XP are not counted."
+        }
       },
       "evidence": "MEASURED",
-      "source": "PR #1766 cold bench (fishing) and extra:feathers-strict-300 (feathers)"
+      "source": "ironman-plan-stages 30-fish-3t-shilo hosted lockstep run 48004685467 (4306/4442/4521t, seeds 7/8/9); PR #1766 cold bench (fishing) and extra:feathers-strict-300 (feathers)",
+      "strict": {
+        "segment": "ironman-plan-stages 30-fish-3t-shilo",
+        "run": "48004685467",
+        "ticks": [
+          4306,
+          4442,
+          4521
+        ],
+        "travel": 132
+      }
     },
     {
       "id": "cook-catherby",
@@ -1075,14 +2414,31 @@
       "kind": "skill",
       "place": "catherby",
       "qp": 0,
-      "requires": ["fish-3t-shilo"],
+      "requires": [
+        "fish-3t-shilo"
+      ],
       "train": {
         "skill": "cooking",
         "toLevel": 99,
-        "xpPerTick": { "floor": 667, "realistic": 550, "evidence": "MEASURED", "source": "cooking_generic.dbrow Trout 1,750 XP / Salmon 2,250 XP (25x); PR #1769 extra:same-cook-bankjob 321t/84 trout (3.00t/fish + 14t bank = 3.50t/fish steady -> 667 XP/t 50/50 floor, 550 XP/t realistic)" }
+        "xpPerTick": {
+          "floor": 667,
+          "realistic": 550,
+          "evidence": "MEASURED",
+          "source": "cooking_generic.dbrow Trout 1,750 XP / Salmon 2,250 XP (25x); PR #1769 extra:same-cook-bankjob 321t/84 trout (3.00t/fish + 14t bank = 3.50t/fish steady -> 667 XP/t 50/50 floor, 550 XP/t realistic)"
+        }
       },
       "evidence": "MEASURED",
-      "source": "cooking_generic.dbrow + PR #1769 cold bench"
+      "source": "ironman-plan-stages 31-cook-catherby hosted lockstep run 48004685467 (2265/2269/2256t, seeds 7/8/9); cooking_generic.dbrow + PR #1769 cold bench",
+      "strict": {
+        "segment": "ironman-plan-stages 31-cook-catherby",
+        "run": "48004685467",
+        "ticks": [
+          2265,
+          2269,
+          2256
+        ],
+        "travel": 454
+      }
     },
     {
       "id": "magic-curse-99",
@@ -1091,18 +2447,50 @@
       "kind": "skill",
       "place": "ardougne",
       "qp": 0,
-      "requires": ["magic-66-curse", "smith-iron-furnace", "ranged-dragons"],
-      "minLevel": { "magic": 66, "ranged": 50, "crafting": 66 },
+      "requires": [
+        "magic-66-curse",
+        "smith-iron-furnace",
+        "ranged-dragons"
+      ],
+      "minLevel": {
+        "magic": 66,
+        "ranged": 50,
+        "crafting": 66
+      },
       "train": {
         "skill": "magic",
         "toLevel": 99,
-        "xpPerTick": { "floor": 42.31, "realistic": 41.35, "evidence": "MEASURED", "source": "bun tools/measure/ironman-own-runes.ts 'splash 66-99', Magic 66 to 99 with Runecraft rising from 5 to 77 (the Magic quests can reach Magic 66 before any Curse, so magic-66-curse's Runecraft is not counted on): every cast a splashed Curse, 1 body and 2 water runes each 725 XP. The casts: extra:magic-curse-splash-iron-staff-vambs hosted run 47488986635 (iron full helm, platebody, platelegs and kiteshield, staff of earth and blue d'hide vambraces worn: magic attack -65, so no cast hits and no cow closes; Magic 61 to 66 from the Ardougne north bank): 30,450 XP in 288/281/281 ticks at seeds 7, 8, 9 (105.7, 108.4 and 108.4 XP a tick), 0 casts refused, a Curse every 5 ticks: the worker casts again on a cow that a splash left open (packages/workers/src/combat/magic.ts runSplash). With the staff and no vambraces (-55) 20-26 casts were refused (run 47437113184). The water and body crafts and the Distentor essence (Magic 66; extra:essence-28-distentor run 47399519795, 4.71-4.86 ticks an essence) are magic-66-curse's: 1,320 essence for 897,683 Magic XP." },
-        "side": { "runecraft": 0.24797 }
+        "xpPerTick": {
+          "floor": 42.31,
+          "realistic": 41.35,
+          "evidence": "MEASURED",
+          "source": "bun tools/measure/ironman-own-runes.ts 'splash 66-99', Magic 66 to 99 with Runecraft rising from 5 to 77 (the Magic quests can reach Magic 66 before any Curse, so magic-66-curse's Runecraft is not counted on): every cast a splashed Curse, 1 body and 2 water runes each 725 XP. The casts: extra:magic-curse-splash-iron-staff-vambs hosted run 47488986635 (iron full helm, platebody, platelegs and kiteshield, staff of earth and blue d'hide vambraces worn: magic attack -65, so no cast hits and no cow closes; Magic 61 to 66 from the Ardougne north bank): 30,450 XP in 288/281/281 ticks at seeds 7, 8, 9 (105.7, 108.4 and 108.4 XP a tick), 0 casts refused, a Curse every 5 ticks: the worker casts again on a cow that a splash left open (packages/workers/src/combat/magic.ts runSplash). With the staff and no vambraces (-55) 20-26 casts were refused (run 47437113184). The water and body crafts and the Distentor essence (Magic 66; extra:essence-28-distentor run 47399519795, 4.71-4.86 ticks an essence) are magic-66-curse's: 1,320 essence for 897,683 Magic XP."
+        },
+        "side": {
+          "runecraft": 0.24797
+        }
       },
-      "setupTicks": { "floor": 733, "realistic": 881, "evidence": "ESTIMATE", "source": "The vambraces: one blue dragonhide kept from ranged-dragons, tanned by Ellis in Al Kharid (tanner.if: 20 coins a dragonhide) and crafted there with a needle and thread (leather.dbrow craft_dragonhide_vamb_blue, Crafting 66): from the Ardougne fence to Al Kharid and back, the measured legs extra:walk-ardougne-draynor (232-234 ticks) and extra:walk-draynor-alkharid (132-204 ticks) each way, and 5 ticks for the tan and the craft (not measured). The iron set is 13 of smith-iron-furnace's bars (smithing.dbrow: full helm 2, platebody 5, platelegs 3, kiteshield 3); the anvil gives the same Smithing XP a bar for any iron item (smithing.rs2), so the set costs no tick." },
-      "coins": { "cost": 20, "source": "Tanning the blue dragonhide (tanner.if: 20 coins a dragonhide). No rune is bought." },
+      "setupTicks": {
+        "floor": 733,
+        "realistic": 881,
+        "evidence": "ESTIMATE",
+        "source": "The vambraces: one blue dragonhide kept from ranged-dragons, tanned by Ellis in Al Kharid (tanner.if: 20 coins a dragonhide) and crafted there with a needle and thread (leather.dbrow craft_dragonhide_vamb_blue, Crafting 66): from the Ardougne fence to Al Kharid and back, the measured legs extra:walk-ardougne-draynor (232-234 ticks) and extra:walk-draynor-alkharid (132-204 ticks) each way, and 5 ticks for the tan and the craft (not measured). The iron set is 13 of smith-iron-furnace's bars (smithing.dbrow: full helm 2, platebody 5, platelegs 3, kiteshield 3); the anvil gives the same Smithing XP a bar for any iron item (smithing.rs2), so the set costs no tick."
+      },
+      "coins": {
+        "cost": 20,
+        "source": "Tanning the blue dragonhide (tanner.if: 20 coins a dragonhide). No rune is bought."
+      },
       "evidence": "MEASURED",
-      "source": "The method and its limits are magic-66-curse's (research/smith-magic-strict.md 'Without shop runes'), with the iron set and the vambraces worn so every Curse splashes (research/smith-magic-strict.md, the splash claim). Ranged 50 wears the vambraces (levelrequire tier50.rs2). The Magic quests (Watch Tower 382,500, Fremennik and Ikov rows 116,550, The Grand Tree 53,750) cut the XP this row trains when the schedule puts them first."
+      "source": "ironman-plan-stages 66-magic-curse-99 hosted lockstep run 48004685467 (10849/11276/11012t, seeds 7/8/9); The method and its limits are magic-66-curse's (research/smith-magic-strict.md 'Without shop runes'), with the iron set and the vambraces worn so every Curse splashes (research/smith-magic-strict.md, the splash claim). Ranged 50 wears the vambraces (levelrequire tier50.rs2). The Magic quests (Watch Tower 382,500, Fremennik and Ikov rows 116,550, The Grand Tree 53,750) cut the XP this row trains when the schedule puts them first.",
+      "strict": {
+        "segment": "ironman-plan-stages 66-magic-curse-99",
+        "run": "48004685467",
+        "ticks": [
+          10849,
+          11276,
+          11012
+        ]
+      }
     },
     {
       "id": "fire-talisman",
@@ -1111,10 +2499,26 @@
       "kind": "prep",
       "place": "falador",
       "qp": 0,
-      "minLevel": { "attack": 99, "strength": 99, "defence": 99 },
-      "ticks": { "floor": 1146, "realistic": 1171 },
+      "minLevel": {
+        "attack": 99,
+        "strength": 99,
+        "defence": 99
+      },
+      "ticks": {
+        "floor": 587,
+        "realistic": 3949
+      },
       "evidence": "MEASURED",
-      "source": "Practice lockstep seeds 1, 2, 3, 800 ticks each at the tower (2908,3334) with a dragon mace at Attack, Strength and Defence 99: 18.2, 18.3 and 17.9 ticks a kill (44, 44 and 45 kills). dark_wizard.rs2 drops fire_talisman on 2 of 128 rolls for the bearded and young wizard, so 64 kills are expected: 64 x 17.9 = 1,146 and 64 x 18.3 = 1,171 ticks. A fresh ironman owns no fire talisman, and the fire row below needs one."
+      "source": "ironman-plan-stages 68-fire-talisman hosted lockstep run 48004685467 (3949/587/2444t, seeds 7/8/9) from a new account in plan order",
+      "strict": {
+        "segment": "ironman-plan-stages 68-fire-talisman",
+        "run": "48004685467",
+        "ticks": [
+          3949,
+          587,
+          2444
+        ]
+      }
     },
     {
       "id": "rc-fire-yanille",
@@ -1123,15 +2527,35 @@
       "kind": "skill",
       "place": "yanille",
       "qp": 0,
-      "requires": ["rune-mysteries", "rune-pickaxe", "fire-talisman"],
-      "minLevel": { "magic": 66 },
+      "requires": [
+        "rune-mysteries",
+        "rune-pickaxe",
+        "fire-talisman"
+      ],
+      "minLevel": {
+        "magic": 66
+      },
       "train": {
         "skill": "runecraft",
         "toLevel": 99,
-        "xpPerTick": { "floor": 19.8, "realistic": 19.4, "evidence": "MEASURED", "source": "Two banked legs, measured apart (seeds 7, 8, 9): extra:essence-28-distentor 272/268/264t for 56 essence (4.71-4.86 t/essence, hosted run 47399519795) and extra:rc-fire-walk 224/224/224t for 54 (4.15 t/essence, run 47402426994), 175 XP per essence: best 175/8.86 = 19.8 XP/t, worst 175/9.01 = 19.4 XP/t. A ring of dueling (1.75-1.79 t/essence) saves about 248 ticks a ring, but its emerald costs about 700 ticks of Shilo gem mining (27.1-29.5 t/gem, uncut_emerald 5/128), so no ring pays. Earth (19.0), body (19.3), cosmic (18.3) and nature (14.7 XP/t) lose; law has no route. A one-trip loop that carries Yanille essence to the fire altar and casts Watchtower Teleport back (2 law, 2 earth from the druid row) loses: hosted run 47486777492, seeds 7, 8, 9: extra:walk-yanille-bank-to-fire-altar 210/210/210 t, extra:watchtower-tele-to-yanille-bank 57/57/57 t (cast 4 + walk 53 from the Watchtower top), so a 28-essence trip costs at least 132 - 12 + 210 + 57 = 387 t against 248-252 t for the two banked legs, and 330 t even with a free return; research/runecraft-ladder.md 'Strict solo'." }
+        "xpPerTick": {
+          "floor": 19.8,
+          "realistic": 19.4,
+          "evidence": "MEASURED",
+          "source": "Two banked legs, measured apart (seeds 7, 8, 9): extra:essence-28-distentor 272/268/264t for 56 essence (4.71-4.86 t/essence, hosted run 47399519795) and extra:rc-fire-walk 224/224/224t for 54 (4.15 t/essence, run 47402426994), 175 XP per essence: best 175/8.86 = 19.8 XP/t, worst 175/9.01 = 19.4 XP/t. A ring of dueling (1.75-1.79 t/essence) saves about 248 ticks a ring, but its emerald costs about 700 ticks of Shilo gem mining (27.1-29.5 t/gem, uncut_emerald 5/128), so no ring pays. Earth (19.0), body (19.3), cosmic (18.3) and nature (14.7 XP/t) lose; law has no route. A one-trip loop that carries Yanille essence to the fire altar and casts Watchtower Teleport back (2 law, 2 earth from the druid row) loses: hosted run 47486777492, seeds 7, 8, 9: extra:walk-yanille-bank-to-fire-altar 210/210/210 t, extra:watchtower-tele-to-yanille-bank 57/57/57 t (cast 4 + walk 53 from the Watchtower top), so a 28-essence trip costs at least 132 - 12 + 210 + 57 = 387 t against 248-252 t for the two banked legs, and 330 t even with a free return; research/runecraft-ladder.md 'Strict solo'."
+        }
       },
       "evidence": "MEASURED",
-      "source": "hosted runs 47399519795 and 47402426994 (preset Mining 99, Runecraft 99, Magic 99, rune pickaxe)"
+      "source": "ironman-plan-stages 70-rc-fire-yanille hosted lockstep run 48004685467 (46291/46245/46323t, seeds 7/8/9); hosted runs 47399519795 and 47402426994 (preset Mining 99, Runecraft 99, Magic 99, rune pickaxe)",
+      "strict": {
+        "segment": "ironman-plan-stages 70-rc-fire-yanille",
+        "run": "48004685467",
+        "ticks": [
+          46291,
+          46245,
+          46323
+        ]
+      }
     }
   ]
 }
