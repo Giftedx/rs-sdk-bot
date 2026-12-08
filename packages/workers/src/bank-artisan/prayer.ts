@@ -293,13 +293,15 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
                 }
                 if (xp() !== initialXp + Math.floor(XP * buried + phase)) throw new Error('no prayer progress: unexpected bone XP rate');
             }
-            await open();
-            await deposit();
+            if (held() > 0 || (buried < planned && !goalReached() && !over())) {
+                await open();
+                await deposit();
+            }
         }
         stop = stopped() ? 'stop-file' : goalReached() ? 'target-level' : over() ? (unsafe ? 'unsafe' : 'cap') : buried === o.maximum ? 'max-bury' : 'input-insufficient';
         if (goalReached() && !over()) {
             if (!await waitUntil(s, () => level() >= goal, { timeoutTicks: 5 })) throw new Error('no prayer progress: goal level unobserved');
-            await close();
+            if (state()?.bank?.isOpen) await close();
             await s.bot.dismissBlockingUI();
             if (prayerOn() === undefined) throw new Error('no prayer progress: protection state unknown');
             if (!prayerOn()) await s.direct({ type: 'togglePrayer', prayerIndex: PRAYER, reason: 'verify Protect from Melee' });

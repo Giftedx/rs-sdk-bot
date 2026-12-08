@@ -80,7 +80,6 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
             await q.openDoor(`${label} door up 1`, 3156, 3431);
             await q.climb(`${label} stairs down`, () => q.locAt(STAIRS.x, STAIRS.z), /climb-down/i, () => q.lvl() === 0);
             await q.openDoor(`${label} north door`, 3160, 3440);
-            await q.dash(`${label} out`, 3161, 3441, 1);
         };
 
         // 1. Juliet: "I guess I could find him." gives her message (0 -> 20).
@@ -124,6 +123,7 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
         }
 
         // 6. Varrock teleport to the square (3212,3424), Romeo: the completion is queued (60 -> 100).
+        if (!q.canCast('magic:varrock_teleport') && q.lvl() === 1) await downstairs('romeo 2');
         await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
         await q.talk('romeo 2', /^romeo$/i, [], questDone, ROMEO, 40, true);
         await q.waitUntil(questDone, 5);

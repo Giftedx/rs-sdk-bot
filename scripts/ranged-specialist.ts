@@ -955,7 +955,7 @@ async function runSpiderGrind(
     const spiderFlicker = createPvmPrayerFlicker(s, {
         protectIndex: PROTECT_MELEE,
         style: 'ranged',
-        mode: '4t',
+        mode: '1t',
         includeDefence: true,
         holdExternalGuard: true,
         tracker: spiderSwing,

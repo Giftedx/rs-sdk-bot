@@ -176,6 +176,11 @@ export async function openBankBoothDirect(
     }
     const canSendLoc = typeof s.sdk?.sendInteractLoc === 'function' || typeof s.direct === 'function';
     if (p && canSendLoc && !stop()) {
+        const isDraynorNorthEntry =
+            options.bankTile?.x === 3092
+            && options.bankTile?.z === 3243
+            && plane === 0
+            && p.worldX <= 3092;
         const booth = (st()?.nearbyLocs ?? [])
             .filter(
                 l =>
@@ -186,7 +191,7 @@ export async function openBankBoothDirect(
                     && (!options.bankTile || Math.max(Math.abs(l.x - options.bankTile.x), Math.abs(l.z - options.bankTile.z)) <= 10)
                     && pickWoodcutBankOption(l) !== undefined,
             )
-            .sort((a, b) => a.distance - b.distance)[0];
+            .sort((a, b) => (isDraynorNorthEntry ? b.z - a.z : a.distance - b.distance))[0];
         const op = booth ? pickWoodcutBankOption(booth) : undefined;
         if (booth && op) {
             const genBefore = requireObs ? (s.bankObservation?.()?.generation ?? 0) : -1;

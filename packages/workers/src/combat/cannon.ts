@@ -575,7 +575,7 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
     const cannonFlicker = createPvmPrayerFlicker(s, {
         protectIndex: prayerIndex >= 0 ? prayerIndex : undefined,
         style: /bow|knife|dart/i.test(weapon()?.name ?? '') ? 'ranged' : 'melee',
-        mode: '4t',
+        mode: '1t',
         includeDefence: prayerIndex >= 0,
         holdExternalGuard: true,
         tracker: cannonSwing,

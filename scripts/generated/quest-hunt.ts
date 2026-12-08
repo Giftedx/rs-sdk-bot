@@ -134,9 +134,11 @@ try {
                 const t = trees()[0];
                 if (!t) { if (empty.size) { empty.clear(); await q.waitTicks(20); } else await q.walk('to trees', [{ x: 2925, z: 3160, tol: 3 }]); continue; }
                 const n = q.cnt(ITEM.banana);
+                const emptyMsg0 = q.msgCount(/no bananas left/i);
                 if ((q.st()?.inventory?.length ?? 0) >= 28) await q.fail(`bananas: pack full at ${n} of 10`);
                 await q.opLoc(t, 1);
-                if (!await q.waitUntil(() => q.cnt(ITEM.banana) > n, 6)) empty.add(`${t.x},${t.z}`);
+                const got = await q.waitUntil(() => q.cnt(ITEM.banana) > n || q.msgCount(/no bananas left/i) > emptyMsg0, 6);
+                if (!got || q.cnt(ITEM.banana) <= n) empty.add(`${t.x},${t.z}`);
             }
         } finally {
             karamjaProtect.release();
@@ -158,7 +160,6 @@ try {
         // luthas.rs2:18-26 pays + sets %crate_rum = 2 before p_delay(3) and @multi4; walk away once p_delay finishes.
         const payMsg0 = q.msgCount(/luthas hands you 30 coins/i);
         await q.talk('luthas paid', /^luthas$/i, [/i'll be on my way/i], () => q.msgCount(/luthas hands you 30 coins/i) > payMsg0, LUTHAS, 40, true);
-        await q.waitTicks(4);
         q.milestone('shipped');
 
         // 4. Customs officer -> Port Sarim -> Wydin job (1 visit beside back door!) -> back room rum.
@@ -183,8 +184,8 @@ try {
 
     if (stage !== 'dig') {
         // 6. Varrock teleport, Blue Moon Inn upstairs, Hector's chest -> read message (3).
-        await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
-        await q.walk('to inn stairs', [{ x: INN_STAIRS.x, z: INN_STAIRS.z + 2, tol: 1 }]);
+        await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424, { walkTo: { x: INN_STAIRS.x, z: INN_STAIRS.z + 2 } });
+        if (!q.near(INN_STAIRS.x, INN_STAIRS.z + 2, 1)) await q.walk('to inn stairs', [{ x: INN_STAIRS.x, z: INN_STAIRS.z + 2, tol: 1 }]);
         await q.climb('inn stairs', () => q.findLoc(l => l.x === INN_STAIRS.x && l.z === INN_STAIRS.z), /climb-up|climb up/i, () => q.lvl() === 1);
         await q.openDoor('chest door', CHEST_DOOR.x, CHEST_DOOR.z);
         await q.step('key on chest', () => q.useOnLoc(ITEM.key, q.locAt(CHEST.x, CHEST.z) ?? CHEST), () => q.has(ITEM.message), 20, 3);
@@ -194,8 +195,8 @@ try {
     if (stage === 'dig') await readMessage();
 
     // 7. Falador park dig: dig.rs2:7 checks npc_find(coord, falador_gardener, 10, 0), not inCombat; kill gardener if <= 10t of DIG.
-    await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
-    await q.walk('to park', [{ x: DIG.x, z: DIG.z, tol: 0 }]);
+    await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378, { walkTo: DIG });
+    if (!q.near(DIG.x, DIG.z, 0)) await q.walk('to park', [{ x: DIG.x, z: DIG.z, tol: 0 }]);
     const nearDig = (g: any) => Math.max(Math.abs(g.x - DIG.x), Math.abs(g.z - DIG.z)) <= 10;
     for (let i = 0; i < 12 && !questDone; i++) {
         await q.guard('dig');

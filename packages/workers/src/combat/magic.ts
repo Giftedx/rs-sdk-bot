@@ -9,6 +9,7 @@ let cachedPathfinding: typeof import('../../../../vendor/rs-sdk/sdk/pathfinding'
 let cachedRsmod: typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') | undefined;
 const loadPathfinding = () => (cachedPathfinding ??= require('../../../../vendor/rs-sdk/sdk/pathfinding') as typeof import('../../../../vendor/rs-sdk/sdk/pathfinding'));
 const loadRsmod = () => (cachedRsmod ??= require('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') as typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder'));
+import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, withdrawBatchFast, type FastBankSession } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot, randomEventsOf } from '../../../core/src/bot';
 import { awaitLogoutQuiet, LOGOUT_QUIET_TICKS, logoutQuiet } from '../../../core/src/combat-end';
 import { equipmentObserved } from '../../../core/src/container-observation';
@@ -30,6 +31,7 @@ import {
 import { LUMBRIDGE_TO_DRAYNOR, NORTH_BANK } from '../logistics/trade-helpers';
 import { buyWithBudget, maximumUnitCost, PROFILES } from '../market/shop-buy';
 import { chickenTrainingProfile } from './chickens';
+import { canUseFastBankDirect } from './tick-combat';
 import {
     bestElementalStaffForRunes,
     ELEMENTAL_STAFF_RUNES,
@@ -721,6 +723,15 @@ export async function runSplash(
     const observe = s.bankObservation?.bind(s);
     if (!observe) throw Error('splash: fresh bank observation unavailable');
     const openBank = async () => {
+        if (canUseFastBankDirect(s)) {
+            const res = await ensureBankOpen(s as FastBankSession, {
+                requireObservation: true,
+                timeoutTicks: 20,
+                stop: () => ended,
+                targetBank: site.bank ? NORTH_BANK : null,
+            });
+            if (res.ok) return;
+        }
         const generation = observe()?.generation ?? 0;
         if (!(await s.bot.openBank()).success || !(await waitUntil(s, () => !!st()?.bank?.isOpen && (observe()?.generation ?? 0) > generation, { timeoutTicks: 20 }))) {
             throw Error('splash: bank did not open');
@@ -729,14 +740,48 @@ export async function runSplash(
     const closeBank = async () => {
         await s.bot.closeBank();
         if (!(await waitUntil(s, () => !st()?.bank?.isOpen, { timeoutTicks: 10 }))) throw Error('splash: bank did not close');
-        await waitTicks(s, 2);
     };
     const depositAll = async (keep: ReadonlySet<number>) => {
-        for (const id of new Set(inv().map(i => i.id))) {
+        const ids = [...new Set(inv().map(i => i.id))].filter(id => !keep.has(id));
+        if (!ids.length) return;
+        if (canUseFastBankDirect(s)) {
+            const res = await depositBatchFast(
+                s as FastBankSession,
+                ids.map(id => ({ id, amount: -1 })),
+                fastBankWaitUntil(s as FastBankSession),
+                { timeoutTicks: 10, requireObservation: true },
+            );
+            if (res.ok) return;
+        }
+        for (const id of ids) {
             const row = inv().find(i => i.id === id);
-            if (keep.has(id) || !row) continue;
+            if (!row) continue;
             if (!(await s.bot.depositItem(row, countItems(inv(), id))).success || !(await waitUntil(s, () => countItems(inv(), id) === 0, { timeoutTicks: 10 }))) {
                 throw Error(`splash: deposit ${id} failed`);
+            }
+        }
+    };
+    const withdrawRunes = async (reqs: readonly { id: number; amount: number }[]) => {
+        if (!reqs.length) return;
+        if (canUseFastBankDirect(s)) {
+            const bankItems = observe()?.items ?? st()?.bank?.items ?? [];
+            const normalized = reqs.map(r => {
+                const bankTotal = countItems(bankItems, r.id);
+                return r.amount >= bankTotal ? { id: r.id, amount: -1 } : r;
+            });
+            const res = await withdrawBatchFast(
+                s as FastBankSession,
+                normalized,
+                fastBankWaitUntil(s as FastBankSession),
+                { timeoutTicks: 10, requireObservation: true, asNote: false },
+            );
+            if (res.ok) return;
+        }
+        for (const { id, amount } of reqs) {
+            const before = countItems(inv(), id);
+            const row = (st()?.bank?.items ?? []).find(i => i.id === id);
+            if (!row || !(await s.bot.withdrawItem(row, amount, { asNote: false })).success || !(await waitUntil(s, () => countItems(inv(), id) >= before + amount, { timeoutTicks: 10 }))) {
+                throw Error(`splash: withdraw ${amount}x${id} failed`);
             }
         }
     };
@@ -792,15 +837,12 @@ export async function runSplash(
             stop: () => ended || !!o.stop?.() || s.tick() - start >= o.cap,
         });
         const plan = splashPlan(xp(), o.target, staffRes.freeRunes);
+        const reqs: { id: number; amount: number }[] = [];
         for (const id of runeIds) {
             const want = Math.min(Math.max(0, plan.runes[id]! - countItems(inv(), id)), countItems(observe()?.items ?? [], id));
-            const before = countItems(inv(), id);
-            if (want < 1) continue;
-            const row = (st()?.bank?.items ?? []).find(i => i.id === id);
-            if (!row || !(await s.bot.withdrawItem(row, want, { asNote: false })).success || !(await waitUntil(s, () => countItems(inv(), id) >= before + want, { timeoutTicks: 10 }))) {
-                throw Error(`splash: withdraw ${want}x${id} failed`);
-            }
+            if (want >= 1) reqs.push({ id, amount: want });
         }
+        await withdrawRunes(reqs);
         await closeBank();
     } else if (typeof s.bot?.equipItem === 'function') {
         await reconcileCombatLoadout(s, {
@@ -822,16 +864,13 @@ export async function runSplash(
                 const free = activeFreeRunes();
                 const plan = splashPlan(xp(), o.target, free);
                 const strike = SPLASH_SPELLS[SPLASH_SPELLS.length - 1]!.runes as Readonly<Record<number, number>>;
+                const reqs: { id: number; amount: number }[] = [];
                 for (const id of runeIds) {
                     const wanted = free.has(id) ? 0 : Math.max(plan.runes[id] ?? 0, plan.casts * (strike[id] ?? 0));
                     const want = Math.min(Math.max(0, wanted - countItems(inv(), id)), countItems(observe()?.items ?? [], id));
-                    const before = countItems(inv(), id);
-                    if (want < 1) continue;
-                    const row = (st()?.bank?.items ?? []).find(i => i.id === id);
-                    if (!row || !(await s.bot.withdrawItem(row, want, { asNote: false })).success || !(await waitUntil(s, () => countItems(inv(), id) >= before + want, { timeoutTicks: 10 }))) {
-                        throw Error(`splash: withdraw ${want}x${id} failed`);
-                    }
+                    if (want >= 1) reqs.push({ id, amount: want });
                 }
+                await withdrawRunes(reqs);
             } finally {
                 await closeBank();
             }

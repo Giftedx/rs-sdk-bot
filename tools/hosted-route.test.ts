@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { formatGuessSlices, formatSeeds, isRouteRun, parseRouteLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, refCommit, repoSlug, routeArgsError, routeGuessJobSeed, routeRunTitle, waitForRuns } from './hosted-route';
+import { formatGuessSlices, formatParallelSegments, formatSeeds, isRouteRun, parseRouteLog, parseSpeculateLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, readSpeculateLogAsync, refCommit, repoSlug, routeArgsError, routeGuessJobSeed, routeRunTitle, waitForRuns } from './hosted-route';
 import { ROUTES } from '../scripts/measure/route-cases';
 
 describe('hosted route', () => {
@@ -150,5 +150,26 @@ describe('waitForRuns', () => {
     ]);
     expect(table).toContain('7  1/6    failure');
     expect(table).toContain('8  2/6    success');
+  });
+
+  test('parseSpeculateLog, readSpeculateLogAsync, and formatParallelSegments format 3-seed parallel-checkpoints tables cleanly', async () => {
+    const log = [
+      'route-chain-guess ironman-plan-stages s7 1/2\t2026-12-08T23:00:00Z ROUTE_CHAIN_SPECULATE {"seed":7,"i":37,"id":"qp-frem-ikov-misc","ok":true,"guessed":false,"ticks":16079,"wallMs":48200}',
+      'route-chain-guess ironman-plan-stages s8 1/2\t2026-12-08T23:00:01Z ROUTE_CHAIN_SPECULATE {"seed":8,"i":37,"id":"qp-frem-ikov-misc","ok":true,"guessed":true,"ticks":15330,"wallMs":45100}',
+      'route-chain-guess ironman-plan-stages s9 1/2\t2026-12-08T23:00:02Z ROUTE_CHAIN_SPECULATE {"seed":9,"i":37,"id":"qp-frem-ikov-misc","ok":false,"guessed":false,"ticks":null,"wallMs":12300}',
+      'route-chain-guess ironman-plan-stages s7 1/2\t2026-12-08T23:00:03Z ROUTE_CHAIN_SPECULATE {"cut":true',
+    ].join('\n');
+    const parsed = parseSpeculateLog(log);
+    expect(parsed).toHaveLength(3);
+    expect(parsed[0]).toMatchObject({ seed: 7, i: 37, id: 'qp-frem-ikov-misc', ok: true, ticks: 16079, wallMs: 48200 });
+    const asyncParsed = await readSpeculateLogAsync('Giftedx/rs-sdk-bot', '123', 456, async () => log);
+    expect(asyncParsed).toEqual(parsed);
+    const summary = formatParallelSegments(parsed, [7, 8, 9]);
+    expect(summary).toContain('37-qp-frem-ikov-misc');
+    expect(summary).toContain('16079t (48.2s)');
+    expect(summary).toContain('15330t (45.1s)');
+    expect(summary).toContain('FAIL (12.3s)');
+    expect(summary).toContain('1/1');
+    expect(summary).toContain('0/1');
   });
 });

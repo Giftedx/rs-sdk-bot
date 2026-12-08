@@ -1,0 +1,409 @@
+import { expect, test } from 'bun:test';
+import { CREST_PREP_ITEMS, ensureCrestPrep, type CrestPrepHandle } from './crest-prep';
+
+test('ensureCrestPrep buys Dommik moulds, defers tuna/swordfish to Alfonse, buys Law runes upstairs, and teleports to Al Kharid Bank', async () => {
+    let pos = { worldX: 3092, worldZ: 3242, level: 0 };
+    const inv = new Map<number, number>();
+    const bank = new Map<number, number>([
+        [CREST_PREP_ITEMS.coins, 9950],
+        [CREST_PREP_ITEMS.uncutRuby, 2],
+        [CREST_PREP_ITEMS.chisel, 1],
+        [CREST_PREP_ITEMS.smallNet, 1],
+        [CREST_PREP_ITEMS.bigNet, 1],
+        [CREST_PREP_ITEMS.harpoon, 1],
+        [1265, 1],
+        [CREST_PREP_ITEMS.antipoison3, 1],
+        [329, 10],
+    ]);
+    let bankOpen = false;
+    let shopOpen = false;
+    let currentShop = '';
+    const travels: string[] = [];
+    const shopItemsByKeeper: Record<string, Array<{ id: number; name: string; count: number; slot: number }>> = {
+        Dommik: [
+            { id: CREST_PREP_ITEMS.ringMould, name: 'Ring mould', count: 4, slot: 0 },
+            { id: CREST_PREP_ITEMS.neckMould, name: 'Necklace mould', count: 2, slot: 1 },
+        ],
+        'Alfonse the waiter': [
+            { id: CREST_PREP_ITEMS.tuna, name: 'Tuna', count: 5, slot: 0 },
+            { id: CREST_PREP_ITEMS.swordfish, name: 'Swordfish', count: 2, slot: 1 },
+        ],
+        Jiminua: [{ id: CREST_PREP_ITEMS.antipoison3, name: 'Antipoison(3)', count: 10, slot: 0 }],
+        Harry: [
+            { id: CREST_PREP_ITEMS.smallNet, name: 'Small fishing net', count: 5, slot: 0 },
+            { id: CREST_PREP_ITEMS.bigNet, name: 'Big fishing net', count: 5, slot: 1 },
+        ],
+        'Magic Store owner': [
+            { id: CREST_PREP_ITEMS.law, name: 'Law rune', count: 1000, slot: 0 },
+            { id: CREST_PREP_ITEMS.air, name: 'Air rune', count: 3000, slot: 1 },
+            { id: CREST_PREP_ITEMS.water, name: 'Water rune', count: 3000, slot: 2 },
+            { id: CREST_PREP_ITEMS.earth, name: 'Earth rune', count: 3000, slot: 3 },
+            { id: CREST_PREP_ITEMS.fire, name: 'Fire rune', count: 3000, slot: 4 },
+            { id: CREST_PREP_ITEMS.death, name: 'Death rune', count: 1000, slot: 5 },
+        ],
+    };
+
+    let ticks = 0;
+    const invList = () => [...inv].filter(([, c]) => c > 0).map(([id, count], slot) => ({ id, name: String(id), count, slot }));
+    const bankList = () => [...bank].filter(([, c]) => c > 0).map(([id, count], slot) => ({ id, name: String(id), count, slot }));
+    let inDungeon = false;
+    let barCount = 0;
+    let bankGen = 1;
+    const gameMessages: Array<{ type: number; text: string }> = [];
+
+    const fakeQ: CrestPrepHandle = {
+        s: {
+            tick: () => ticks++,
+            onTick: (fn: () => void) => {
+                const id = setInterval(fn, 1);
+                return () => clearInterval(id);
+            },
+            bankObservation: () => ({ generation: bankGen, isOpen: bankOpen, items: bankList() }),
+            direct: async (act: any) => {
+                if (act?.type === 'depositBankItem') {
+                    const row = invList().find(r => r.slot === act.slot);
+                    if (row) {
+                        const put = Math.min(row.count, act.amount ?? row.count);
+                        inv.set(row.id, (inv.get(row.id) ?? 0) - put);
+                        bank.set(row.id, (bank.get(row.id) ?? 0) + put);
+                    }
+                }
+                if (act?.type === 'closeModal') { bankOpen = false; shopOpen = false; }
+                if (act?.type === 'interactNpc') {
+                    if (act.npcIndex === 2) inv.set(CREST_PREP_ITEMS.rawShrimp, 1);
+                    else if (act.npcIndex === 3) inv.set(CREST_PREP_ITEMS.rawBass, 1);
+                    else if (currentShop) shopOpen = true;
+                }
+                return { success: true };
+            },
+            bot: {
+                openBank: async () => { bankOpen = true; return { success: true }; },
+                withdrawItem: async (row: any, amt: number) => {
+                    const avail = bank.get(row.id) ?? 0;
+                    const take = amt < 0 ? avail : Math.min(avail, amt);
+                    if (take > 0) {
+                        bank.set(row.id, avail - take);
+                        inv.set(row.id, (inv.get(row.id) ?? 0) + take);
+                        bankGen++;
+                    }
+                    return { success: true };
+                },
+                depositItem: async (it: any, amt: number) => {
+                    const have = inv.get(it.id) ?? 0;
+                    const put = amt < 0 ? have : Math.min(have, amt);
+                    if (put > 0) {
+                        inv.set(it.id, have - put);
+                        bank.set(it.id, (bank.get(it.id) ?? 0) + put);
+                        bankGen++;
+                    }
+                    return { success: true };
+                },
+                buyFromShop: async (item: any, amt: number) => {
+                    const list = shopItemsByKeeper[currentShop] ?? [];
+                    const found = item instanceof RegExp ? list.find(i => item.test(i.name)) : item;
+                    if (found) inv.set(found.id, (inv.get(found.id) ?? 0) + amt);
+                    return { success: true };
+                },
+                closeShop: async () => { shopOpen = false; return { success: true }; },
+                dropItem: async () => ({ success: true }),
+                equipItem: async () => ({ success: true }),
+            },
+            sdk: {
+                getState: () => ({
+                    player: { ...pos, anim: -1 },
+                    skills: [{ name: 'Magic', level: 80, baseLevel: 80, xp: 0 }, { name: 'Fishing', level: 99, baseLevel: 99, xp: 13_000_000 }],
+                    equipment: [],
+                    inventory: invList(),
+                    bank: { isOpen: bankOpen, items: bankList() },
+                    shop: { isOpen: shopOpen, shopItems: shopItemsByKeeper[currentShop] ?? [] },
+                    nearbyLocs: [
+                        { id: 1754, name: 'Ladder', x: 2696, z: 3282, distance: 1, optionsWithIndex: [{ text: 'Climb-down', opIndex: 1 }] },
+                        { id: 1755, name: 'Ladder', x: 2696, z: 9682, distance: 1, optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }] },
+                        { id: 2099, name: 'Rocks', x: 2737, z: 9686, distance: 1, optionsWithIndex: [{ text: 'Mine', opIndex: 1 }] },
+                        { id: 11666, name: 'Furnace', x: 2600, z: 3310, distance: 1 },
+                        { id: 2728, name: 'Range', x: 2817, z: 3444, distance: 1 },
+                        { id: 1600, name: 'Magic guild door', x: 2584, z: 3087, distance: 1, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] },
+                        { id: 1722, name: 'Staircase', x: 2590, z: 3089, distance: 1, optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }] },
+                    ],
+                    nearbyNpcs: [
+                        ...(currentShop ? [{ index: 1, name: currentShop, distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }] : []),
+                        { index: 2, name: 'Fishing spot', distance: 1, optionsWithIndex: [{ text: 'Net', opIndex: 1 }, { text: 'Bait', opIndex: 2 }] },
+                        { index: 3, name: 'Fishing spot', distance: 1, optionsWithIndex: [{ text: 'Net', opIndex: 1 }, { text: 'Harpoon', opIndex: 2 }] },
+                    ],
+                    gameMessages,
+                }),
+                getSkill: () => ({ level: 80, baseLevel: 80, xp: 0 }),
+                getEquipment: () => [],
+                getInventory: invList,
+                sendUseInventoryItem: async () => ({ success: true }),
+                sendUseEquipmentItem: async () => ({ success: true }),
+                sendBankWithdraw: async (slot: number, amt: number) => {
+                    const row = bankList()[slot];
+                    if (row) {
+                        const take = Math.min(row.count, amt);
+                        bank.set(row.id, (bank.get(row.id) ?? 0) - take);
+                        inv.set(row.id, (inv.get(row.id) ?? 0) + take);
+                    }
+                    return { success: true };
+                },
+                sendBankDeposit: async (slot: number, amt: number) => {
+                    const row = invList().find(r => r.slot === slot) ?? invList()[slot];
+                    if (row) {
+                        const put = Math.min(row.count, amt);
+                        inv.set(row.id, (inv.get(row.id) ?? 0) - put);
+                        bank.set(row.id, (bank.get(row.id) ?? 0) + put);
+                    }
+                    return { success: true };
+                },
+            },
+        } as any,
+        st: () => fakeQ.s.sdk.getState(),
+        pos: () => pos,
+        inv: invList,
+        hp: () => 99,
+        xp: () => 13_000_000,
+        cnt: (id: number) => inv.get(id) ?? 0,
+        has: (id: number) => (inv.get(id) ?? 0) > 0,
+        slot: (id: number) => invList().find(r => r.id === id)?.slot,
+        cheb: (x: number, z: number) => Math.max(Math.abs(pos.worldX - x), Math.abs(pos.worldZ - z)),
+        near: (x: number, z: number, tol = 2) => Math.max(Math.abs(pos.worldX - x), Math.abs(pos.worldZ - z)) <= tol,
+        lvl: () => pos.level,
+        dialogOpen: () => false,
+        milestone: () => {},
+        guard: async () => {},
+        walk: async (label: string, pts: Array<{ x: number; z: number }>) => {
+            const to = pts[pts.length - 1]!;
+            pos = { ...pos, worldX: to.x, worldZ: to.z };
+            if (label === 'to leverg UP' || label.includes('lever')) void 0;
+            if (pos.worldX === 2722 && pos.worldZ === 9672) pos = { ...pos, worldZ: 9671 };
+            if (pos.worldX === 2719 && pos.worldZ === 9671) pos = { ...pos, worldZ: 9672 };
+            if (pos.worldX === 2723 && pos.worldZ === 9710) pos = { ...pos, worldZ: 9711 };
+            if (pos.worldX === 2723 && pos.worldZ === 9711) pos = { ...pos, worldZ: 9710 };
+            if (pos.worldX === 2727 && pos.worldZ === 9690) pos = { ...pos, worldX: 2728 };
+            if (pos.worldX === 2728 && pos.worldZ === 9690) pos = { ...pos, worldX: 2727 };
+        },
+        travel: async (label: string, to: { x: number; z: number; level?: number }) => {
+            travels.push(label);
+            pos = { worldX: to.x, worldZ: to.z, level: to.level ?? 0 };
+            if (label.includes('dommik')) currentShop = 'Dommik';
+            else if (label.includes('harry')) currentShop = 'Harry';
+            else if (label.includes('alfonse')) currentShop = 'Alfonse the waiter';
+            else if (label.includes('jiminua')) currentShop = 'Jiminua';
+            else currentShop = '';
+        },
+        opLoc: async (loc: any) => {
+            if (loc?.id === 1754) { inDungeon = true; pos = { worldX: 2696, worldZ: 9683, level: 0 }; }
+            if (loc?.id === 1755) { inDungeon = false; pos = { worldX: 2696, worldZ: 3283, level: 0 }; }
+            if (loc?.id === 2099) inv.set(CREST_PREP_ITEMS.perfectOre, (inv.get(CREST_PREP_ITEMS.perfectOre) ?? 0) + 1);
+            if (loc?.id === 1600) { pos = { ...pos, worldX: 2585, worldZ: 3087 }; currentShop = 'Magic Store owner'; }
+            if (loc?.id === 1722) { pos = { ...pos, level: 1 }; currentShop = 'Magic Store owner'; }
+            if (loc?.x === 2722 && loc?.z === 9710) gameMessages.push({ type: 0, text: gameMessages.filter(m => m.text.includes('now up')).length % 2 === 0 ? 'The lever is now up.' : 'The lever is now down.' });
+            if (loc?.x === 2724 && loc?.z === 9669) gameMessages.push({ type: 0, text: 'The lever is now up.' }, { type: 0, text: 'The lever is now down.' });
+            if (loc?.x === 2722 && loc?.z === 9718) gameMessages.push({ type: 0, text: 'The lever is now up.' });
+            if (loc?.x === 2722 && loc?.z === 9671) pos = { ...pos, worldZ: pos.worldZ <= 9671 ? 9672 : 9671 };
+            if (loc?.x === 2719 && loc?.z === 9671) pos = { ...pos, worldZ: pos.worldZ <= 9671 ? 9672 : 9671 };
+            if (loc?.x === 2723 && loc?.z === 9711) pos = { ...pos, worldZ: pos.worldZ >= 9711 ? 9710 : 9711 };
+            if (loc?.x === 2727 && loc?.z === 9690) pos = { ...pos, worldX: pos.worldX >= 2728 ? 2727 : 2728 };
+        },
+        findLoc: (pred: (l: any) => boolean) => fakeQ.st().nearbyLocs.find(pred),
+        talkTo: async () => ({ success: true }),
+        opIndex: () => 1,
+        useOnLoc: async (itemId: number, loc: any) => {
+            if (loc?.id === 11666) {
+                inv.set(CREST_PREP_ITEMS.perfectOre, Math.max(0, (inv.get(CREST_PREP_ITEMS.perfectOre) ?? 0) - 1));
+                barCount++;
+                inv.set(CREST_PREP_ITEMS.perfectBar, (inv.get(CREST_PREP_ITEMS.perfectBar) ?? 0) + 1);
+            }
+            if (itemId === CREST_PREP_ITEMS.rawShrimp) { inv.delete(itemId); inv.set(CREST_PREP_ITEMS.shrimp, 1); }
+            if (itemId === CREST_PREP_ITEMS.rawBass) { inv.delete(itemId); inv.set(CREST_PREP_ITEMS.bass, 1); }
+        },
+        useOnItem: async (_a: number, b: number) => {
+            if (b === CREST_PREP_ITEMS.uncutRuby) {
+                inv.set(b, (inv.get(b) ?? 0) - 1);
+                inv.set(CREST_PREP_ITEMS.ruby, (inv.get(CREST_PREP_ITEMS.ruby) ?? 0) + 1);
+            }
+        },
+        attackNpc: async () => {},
+        waitTicks: async () => {},
+        waitUntil: async (pred: () => boolean) => {
+            if (pos.worldX === 2837 && pos.worldZ === 3431) inv.set(CREST_PREP_ITEMS.rawShrimp, 1);
+            if (pos.worldX === 2845 && pos.worldZ === 3431) inv.set(CREST_PREP_ITEMS.rawBass, 1);
+            return pred();
+        },
+        fail: async (msg: string) => { throw Error(msg); },
+        canCast: () => (inv.get(CREST_PREP_ITEMS.law) ?? 0) >= 1 && (inv.get(CREST_PREP_ITEMS.air) ?? 0) >= 3 && (inv.get(CREST_PREP_ITEMS.earth) ?? 0) >= 1,
+        teleport: async (_label: string, _comp: string, x: number, z: number) => {
+            pos = { worldX: x, worldZ: z, level: 0 };
+        },
+    };
+
+    await ensureCrestPrep(fakeQ);
+    expect(travels).toContain('to al kharid dommik');
+    expect(travels).toContain('to brimhaven alfonse');
+    expect(travels).not.toContain('to harpoon spot');
+    expect(travels).toContain('travel crest-prep final bank');
+    expect(pos).toMatchObject({ worldX: 3269, worldZ: 3167, level: 0 });
+    expect(bank.get(CREST_PREP_ITEMS.law)).toBeGreaterThanOrEqual(9);
+    expect(bank.get(CREST_PREP_ITEMS.air)).toBeGreaterThanOrEqual(100);
+    expect(bank.get(CREST_PREP_ITEMS.water)).toBeGreaterThanOrEqual(12);
+    expect(bank.get(CREST_PREP_ITEMS.earth)).toBeGreaterThanOrEqual(15);
+    expect(bank.get(CREST_PREP_ITEMS.fire)).toBeGreaterThanOrEqual(70);
+    expect(bank.get(CREST_PREP_ITEMS.death)).toBeGreaterThanOrEqual(24);
+    expect(bank.get(CREST_PREP_ITEMS.ringMould)).toBe(1);
+    expect(bank.get(CREST_PREP_ITEMS.neckMould)).toBe(1);
+    expect(bank.get(CREST_PREP_ITEMS.swordfish)).toBe(1);
+});
+
+test('ensureCrestPrep tops up missing Fire runes at Magic Guild even when Law runes >= 10', async () => {
+    let pos = { worldX: 3092, worldZ: 3242, level: 0 };
+    const inv = new Map<number, number>();
+    const bank = new Map<number, number>([
+        [CREST_PREP_ITEMS.coins, 5000],
+        [CREST_PREP_ITEMS.shrimp, 1],
+        [CREST_PREP_ITEMS.bass, 1],
+        [CREST_PREP_ITEMS.tuna, 1],
+        [CREST_PREP_ITEMS.swordfish, 1],
+        [CREST_PREP_ITEMS.perfectBar, 2],
+        [CREST_PREP_ITEMS.antipoison3, 2],
+        [CREST_PREP_ITEMS.ruby, 2],
+        [CREST_PREP_ITEMS.ringMould, 1],
+        [CREST_PREP_ITEMS.neckMould, 1],
+        [CREST_PREP_ITEMS.law, 15],
+        [CREST_PREP_ITEMS.air, 200],
+        [CREST_PREP_ITEMS.water, 30],
+        [CREST_PREP_ITEMS.earth, 40],
+        [CREST_PREP_ITEMS.fire, 56],
+        [CREST_PREP_ITEMS.death, 30],
+    ]);
+    let bankOpen = false;
+    let shopOpen = false;
+    let currentShop = '';
+    let bankGen = 1;
+    const invList = () => [...inv].filter(([, c]) => c > 0).map(([id, count], slot) => ({ id, name: String(id), count, slot }));
+    const bankList = () => [...bank].filter(([, c]) => c > 0).map(([id, count], slot) => ({ id, name: String(id), count, slot }));
+    const storeStock = [
+        { id: CREST_PREP_ITEMS.law, name: 'Law rune', count: 1000, slot: 0 },
+        { id: CREST_PREP_ITEMS.air, name: 'Air rune', count: 3000, slot: 1 },
+        { id: CREST_PREP_ITEMS.water, name: 'Water rune', count: 3000, slot: 2 },
+        { id: CREST_PREP_ITEMS.earth, name: 'Earth rune', count: 3000, slot: 3 },
+        { id: CREST_PREP_ITEMS.fire, name: 'Fire rune', count: 3000, slot: 4 },
+        { id: CREST_PREP_ITEMS.death, name: 'Death rune', count: 1000, slot: 5 },
+    ];
+    const fakeQ: CrestPrepHandle = {
+        s: {
+            tick: () => 0,
+            onTick: () => () => {},
+            bankObservation: () => ({ generation: bankGen, isOpen: bankOpen, items: bankList() }),
+            direct: async (act: any) => {
+                if (act?.type === 'bankWithdraw') {
+                    const row = bankList().find(r => r.slot === act.slot);
+                    if (row) {
+                        const take = Math.min(row.count, act.amount < 0 ? row.count : act.amount);
+                        bank.set(row.id, (bank.get(row.id) ?? 0) - take);
+                        inv.set(row.id, (inv.get(row.id) ?? 0) + take);
+                        bankGen++;
+                    }
+                }
+                if (act?.type === 'depositBankItem') {
+                    const row = invList().find(r => r.slot === act.slot);
+                    if (row) {
+                        const put = Math.min(row.count, act.amount ?? row.count);
+                        inv.set(row.id, (inv.get(row.id) ?? 0) - put);
+                        bank.set(row.id, (bank.get(row.id) ?? 0) + put);
+                        bankGen++;
+                    }
+                }
+                if (act?.type === 'closeModal') { bankOpen = false; shopOpen = false; }
+                if (act?.type === 'interactNpc' && currentShop) shopOpen = true;
+                return { success: true };
+            },
+            bot: {
+                openBank: async () => { bankOpen = true; return { success: true }; },
+                withdrawItem: async (row: any, amt: number) => {
+                    const avail = bank.get(row.id) ?? 0;
+                    const take = amt < 0 ? avail : Math.min(avail, amt);
+                    if (take > 0) {
+                        bank.set(row.id, avail - take);
+                        inv.set(row.id, (inv.get(row.id) ?? 0) + take);
+                        bankGen++;
+                    }
+                    return { success: true };
+                },
+                depositItem: async (it: any, amt: number) => {
+                    const have = inv.get(it.id) ?? 0;
+                    const put = amt < 0 ? have : Math.min(have, amt);
+                    if (put > 0) {
+                        inv.set(it.id, have - put);
+                        bank.set(it.id, (bank.get(it.id) ?? 0) + put);
+                        bankGen++;
+                    }
+                    return { success: true };
+                },
+                buyFromShop: async (item: any, amt: number) => {
+                    const found = item instanceof RegExp ? storeStock.find(i => item.test(i.name)) : item;
+                    if (found) inv.set(found.id, (inv.get(found.id) ?? 0) + amt);
+                    return { success: true };
+                },
+                closeShop: async () => { shopOpen = false; return { success: true }; },
+            },
+            sdk: {
+                getState: () => ({
+                    player: { ...pos, anim: -1 },
+                    skills: [{ name: 'Magic', level: 80, baseLevel: 80, xp: 0 }],
+                    equipment: [],
+                    inventory: invList(),
+                    bank: { isOpen: bankOpen, items: bankList() },
+                    shop: { isOpen: shopOpen, shopItems: storeStock },
+                    nearbyLocs: [
+                        { id: 1600, name: 'Magic guild door', x: 2584, z: 3087, distance: 1, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] },
+                        { id: 1722, name: 'Staircase', x: 2590, z: 3089, distance: 1, optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }] },
+                    ],
+                    nearbyNpcs: currentShop ? [{ index: 1, name: currentShop, distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }] : [],
+                    gameMessages: [],
+                }),
+                getSkill: () => ({ level: 80, baseLevel: 80, xp: 0 }),
+                getEquipment: () => [],
+                getInventory: invList,
+            },
+        } as any,
+        st: () => fakeQ.s.sdk.getState(),
+        pos: () => pos,
+        inv: invList,
+        hp: () => 99,
+        xp: () => 13_000_000,
+        cnt: (id: number) => inv.get(id) ?? 0,
+        has: (id: number) => (inv.get(id) ?? 0) > 0,
+        slot: (id: number) => invList().find(r => r.id === id)?.slot,
+        cheb: (x: number, z: number) => Math.max(Math.abs(pos.worldX - x), Math.abs(pos.worldZ - z)),
+        near: (x: number, z: number, tol = 2) => Math.max(Math.abs(pos.worldX - x), Math.abs(pos.worldZ - z)) <= tol,
+        lvl: () => pos.level,
+        dialogOpen: () => false,
+        milestone: () => {},
+        guard: async () => {},
+        walk: async (_l: string, pts: Array<{ x: number; z: number }>) => { const to = pts[pts.length - 1]!; pos = { ...pos, worldX: to.x, worldZ: to.z }; },
+        travel: async (_l: string, to: { x: number; z: number; level?: number }) => { pos = { worldX: to.x, worldZ: to.z, level: to.level ?? 0 }; currentShop = ''; },
+        opLoc: async (loc: any) => {
+            if (loc?.id === 1600) { pos = { ...pos, worldX: 2585, worldZ: 3087 }; currentShop = 'Magic Store owner'; }
+            if (loc?.id === 1722) { pos = { ...pos, level: 1 }; currentShop = 'Magic Store owner'; }
+        },
+        findLoc: (pred: (l: any) => boolean) => fakeQ.st().nearbyLocs.find(pred),
+        talkTo: async () => ({ success: true }),
+        opIndex: () => 1,
+        useOnLoc: async () => {},
+        useOnItem: async () => {},
+        attackNpc: async () => {},
+        waitTicks: async () => {},
+        waitUntil: async (pred: () => boolean) => pred(),
+        fail: async (msg: string) => { throw Error(msg); },
+        canCast: () => (inv.get(CREST_PREP_ITEMS.law) ?? 0) >= 1 && (inv.get(CREST_PREP_ITEMS.air) ?? 0) >= 3 && (inv.get(CREST_PREP_ITEMS.earth) ?? 0) >= 1,
+        teleport: async (_l: string, _c: string, x: number, z: number) => {
+            inv.set(CREST_PREP_ITEMS.law, (inv.get(CREST_PREP_ITEMS.law) ?? 0) - 1);
+            inv.set(CREST_PREP_ITEMS.air, (inv.get(CREST_PREP_ITEMS.air) ?? 0) - 3);
+            inv.set(CREST_PREP_ITEMS.earth, (inv.get(CREST_PREP_ITEMS.earth) ?? 0) - 1);
+            pos = { worldX: x, worldZ: z, level: 0 };
+        },
+    };
+    await ensureCrestPrep(fakeQ);
+    expect(pos).toMatchObject({ worldX: 3269, worldZ: 3167, level: 0 });
+    expect(bank.get(CREST_PREP_ITEMS.fire)).toBe(80);
+});

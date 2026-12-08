@@ -60,8 +60,8 @@ try {
             await q.guard(label);
             // The next pile on each try: in a proof run the nearest pigeon cage got "I can't reach that!" twice.
             const gs = (q.st()?.groundItems ?? []).filter((x: any) => x.id === id).sort((a: any, b: any) => a.distance - b.distance);
-            const g = gs[Math.floor(i / 3) % Math.max(1, gs.length)];
-            if (g && i % 3 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
+            const g = gs[Math.floor(i / 2) % Math.max(1, gs.length)];
+            if (g && i % 2 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
             await q.waitTicks(1);
         }
         if (!q.has(id)) await q.fail(`pickup ${label}`);
@@ -131,12 +131,12 @@ try {
         // opens the gate; the crate gives the distillator (7) (quest_biohazard.rs2:92-128).
         // The hut door (loc_1530 at 2519,3275, west edge, maps/m39_51.jm2); from a diagonal tile the cupboard gets
         // "I can't reach that!".
-        await q.walk('to nurse hut', [{ x: 2520, z: 3275, tol: 1 }]);
+        await q.walk('to nurse hut', [{ x: 2520, z: 3275, tol: 0 }]);
         await q.openDoor('nurse door', 2519, 3275);
         for (let i = 0; i < 4 && !q.near(2518, 3275, 0); i++) {
-            await q.openDoor(`nurse door ${i}`, 2519, 3275);
+            if (i > 0) await q.openDoor(`nurse door ${i}`, 2519, 3275);
             await q.s.direct({ type: 'walkTo', x: 2518, z: 3275, running: true, reason: 'SDK' });
-            await q.waitUntil(() => q.near(2518, 3275, 0), 6);
+            await q.waitUntil(() => q.near(2518, 3275, 0), 4);
         }
         await search('nurse cupboard', NURSE_CUPBOARD, () => q.has(ITEM.doctor));
         await wear('doctor gown', ITEM.doctor);
@@ -153,14 +153,21 @@ try {
         // Magic-over-Attack account (QUEST_CASTS biohazard), or the bow and arrows for a Ranged one. A Strength 1 melee
         // account hit for about 1 and took 54 damage over 280 ticks to its death. A cast does not repeat, so the loop
         // calls again every 5 ticks.
+        const preferMelee = (q.s.sdk.getSkill('Strength')?.baseLevel ?? 1) >= 40 && !q.s.sdk.getEquipment().some((e: any) => /bow/i.test(e.name ?? ''));
         for (let i = 0; i < 6 && !q.has(ITEM.key); i++) {
             await q.fightReady('sick mourner');
             const m = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^mourner$/i.test(n.name) && n.combatLevel === 13).sort((a: any, b: any) => a.distance - b.distance)[0];
             if (!m) { await q.waitTicks(2); continue; }
             const here = (): any => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.index === m.index);
             for (let k = 0; k < 12 && !q.has(ITEM.key) && here(); k++) {
-                await q.attackNpc(here());
-                await q.waitUntil(() => q.has(ITEM.key) || !here(), 5);
+                if (preferMelee) {
+                    const cur = here();
+                    if (cur && q.pos()?.targetIndex !== cur.index) await q.attack(cur);
+                    await q.waitUntil(() => q.has(ITEM.key) || !here(), 4);
+                } else {
+                    await q.attackNpc(here());
+                    await q.waitUntil(() => q.has(ITEM.key) || !here(), 5);
+                }
             }
             await q.waitUntil(() => q.has(ITEM.key), 4);
         }
@@ -226,8 +233,8 @@ try {
     // that gap cancels it (a trial handed the distillator twice), so the bot clicks once and waits.
     await q.step('elena 2', () => { const e = q.npc(/^elena$/i); return e ? q.talkTo(e) : q.waitTicks(1); }, () => q.dialogOpen(), 15, 4);
     for (let i = 0; i < 80 && !(q.has(ITEM.sample) && !q.dialogOpen()); i++) {
-        await q.converse([], () => !q.dialogOpen(), 1);
-        await q.waitTicks(1);
+        if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10);
+        else await q.waitTicks(1);
     }
     if (!q.has(ITEM.sample)) await q.fail('elena: no sample');
     q.milestone(10);

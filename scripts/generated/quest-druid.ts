@@ -21,7 +21,12 @@ const CAULDRON = { id: 2142, x: 2893, z: 9831 };             // cauldron_of_thun
 const RAW = [2132, 2134, 2136, 2138];                        // beef, rat, bear, chicken
 const ENCH = [522, 523, 524, 525];
 
-const q = await openQuest({ cap: 1500 });
+const KAQEMEEX_1_PLAN = ['R', 'R', 2472, 'R', 'R', 'R', 'R', 2471, 'R', 'R', 'R'] as const;
+const SANFEW_1_PLAN = ['R', 2461, 'R', 'R', 'R', 2462, 'R', 'R'] as const;
+const SANFEW_2_PLAN = ['R', 'R', 'R', 'R', 'R'] as const;
+const KAQEMEEX_2_PLAN = ['R', 'R'] as const;
+
+const q = await openQuest({ cap: 1500, burst: true });
 try {
     const herb0 = q.xp('Herblore');
     const inDungeon = () => (q.pos()?.worldZ ?? 0) > 9000;
@@ -46,15 +51,15 @@ try {
 
     // 1. Kaqemeex: "I'm in search of a quest.", "Ok, I will try and help." sets 1 (kaqemeex.rs2 druid_agree_to_help).
     if (FROM < 1) {
-        await q.talk('kaqemeex 1', /^kaqemeex$/i, [/search of a quest/i, /will try and help/i], () => q.sawText(/speak to my fellow sanfew|go to the village south/i), KAQEMEEX);
+        await q.talk('kaqemeex 1', /^kaqemeex$/i, [/search of a quest/i, /will try and help/i], () => q.sawText(/speak to my fellow sanfew|go to the village south/i), KAQEMEEX, 60, false, KAQEMEEX_1_PLAN);
         q.milestone(1);
     }
 
     // 2. Sanfew upstairs: "I've been sent to help purify...", "Ok, I'll do that then." sets 2 (sanfew.rs2).
     if (FROM < 2) {
-        await q.walk('to sanfew stairs', [{ x: STAIRS.x, z: STAIRS.z - 1, tol: 1 }]);
+        await q.walk('to sanfew stairs', [{ x: STAIRS.x, z: STAIRS.z - 1, tol: 4 }]);
         await q.climb('stairs up', () => q.locAt(STAIRS.x, STAIRS.z), /climb-up/i, () => q.lvl() === 1);
-        await q.talk('sanfew 1', /^sanfew$/i, [/sent to help purify/i, /i'll do that then/i], () => q.sawText(/well thank you very much|ok, i'll do that then/i), SANFEW);
+        await q.talk('sanfew 1', /^sanfew$/i, [/sent to help purify/i, /i'll do that then/i], () => q.sawText(/well thank you very much|ok, i'll do that then/i), SANFEW, 60, false, SANFEW_1_PLAN);
         q.milestone(2);
     }
 
@@ -64,11 +69,11 @@ try {
     if (FROM < 3) {
         if (q.lvl() === 1) await q.climb('stairs down', () => q.locAt(STAIRS_TOP.x, STAIRS_TOP.z), /climb-down/i, () => q.lvl() === 0);
         if (!inDungeon()) {
-            await q.walk('to dungeon ladder', [{ x: LADDER_DOWN.x + 1, z: LADDER_DOWN.z + 1, tol: 1 }]);
+            await q.walk('to dungeon ladder', [{ x: LADDER_DOWN.x + 1, z: LADDER_DOWN.z + 1, tol: 4 }]);
             await q.climb('ladder down', () => q.locAt(LADDER_DOWN.x, LADDER_DOWN.z), /climb-down/i, inDungeon);
         }
         q.milestone('dungeon');
-        if (!inside()) await q.walk('to prison door', [{ x: DOOR.x - 1, z: DOOR.z, tol: 0 }]);
+        if (!inside()) await q.walk('to prison door', [{ x: DOOR.x - 1, z: DOOR.z, tol: 3 }]);
         for (let i = 0; i < 12 && !inside(); i++) {
             await q.guard('prison door');
             const wakes0 = q.msgCount(/comes to life/i);
@@ -92,19 +97,19 @@ try {
             await q.waitUntil(() => !inside(), 6);
         }
         if (inside()) await q.fail('door out');
-        await q.walk('to ladder up', [{ x: LADDER_UP.x, z: LADDER_UP.z + 1, tol: 1 }]);
+        await q.walk('to ladder up', [{ x: LADDER_UP.x, z: LADDER_UP.z + 1, tol: 4 }]);
         await q.climb('ladder up', () => q.locAt(LADDER_UP.x, LADDER_UP.z), /climb-up/i, () => !inDungeon());
-        await q.walk('back to sanfew stairs', [{ x: STAIRS.x, z: STAIRS.z - 1, tol: 1 }]);
+        await q.walk('back to sanfew stairs', [{ x: STAIRS.x, z: STAIRS.z - 1, tol: 4 }]);
         await q.climb('stairs up 2', () => q.locAt(STAIRS.x, STAIRS.z), /climb-up/i, () => q.lvl() === 1);
-        await q.talk('sanfew 2', /^sanfew$/i, [], () => ENCH.every(id => !q.has(id)), SANFEW);
+        await q.talk('sanfew 2', /^sanfew$/i, [], () => ENCH.every(id => !q.has(id)), SANFEW, 60, false, SANFEW_2_PLAN);
         q.milestone(3);
         await q.climb('stairs down 2', () => q.locAt(STAIRS_TOP.x, STAIRS_TOP.z), /climb-down/i, () => q.lvl() === 0);
     }
 
     // 5. Kaqemeex: the completion is queued (kaqemeex.rs2 druid_completion, quest_druid.rs2).
-    await q.walk('back to kaqemeex', [{ x: KAQEMEEX.x, z: KAQEMEEX.z - 1, tol: 3 }]);
+    await q.walk('back to kaqemeex', [{ x: KAQEMEEX.x, z: KAQEMEEX.z - 1, tol: 2 }]);
     const rewarded = () => q.xp('Herblore') - herb0 >= 6_250;
-    await q.talk('kaqemeex 2', /^kaqemeex$/i, [], () => rewarded(), KAQEMEEX, 30, true);
+    await q.talk('kaqemeex 2', /^kaqemeex$/i, [], () => rewarded(), KAQEMEEX, 30, true, KAQEMEEX_2_PLAN);
     q.milestone(4);
     // The queued 14-page Herblore lesson is not needed: close it so the next quest starts clean.
     await q.s.direct({ type: 'closeModal', reason: 'SDK' });

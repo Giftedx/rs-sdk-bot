@@ -270,10 +270,22 @@ try {
 
     const walker = await sessionWalker(s as any);
 
+    const magicLvl = (): number => s.sdk.getSkill('Magic')?.baseLevel ?? s.sdk.getSkill('Magic')?.level ?? 1;
     // FROM=8 resumes after the cannon repair: the SDK state has no varps, so the caller names the last milestone the
     // account passed (a MILESTONE line of the run that stopped). Only 0 and 8 are resume points.
     if (FROM !== 0 && FROM !== 8) await fail(`FROM=${FROM}: only 0 and 8 are resume points`);
     if (FROM < 8) {
+    if (FROM === 0 && !opts.travelToNulodion && !opts.travelBackFromNulodion && magicLvl() >= 45
+        && (!has(563) || cnt(556) < 8 || !has(555)) && cheb(LAWGOF.x, LAWGOF.z) > 60 && near(2615, 3332, 80)) {
+        await walk('to ardougne bank', [{ x: 2615, z: 3332, tol: 2 }]);
+        const o = await s.bot.openBank();
+        if (o.success) {
+            const need: [RegExp, number][] = [[/^law rune$/i, 2 - cnt(563)], [/^air rune$/i, 8 - cnt(556)], [/^water rune$/i, 1 - cnt(555)]];
+            for (const [re, want] of need) if (want > 0) await s.bot.withdrawItem(re, want);
+            await waitTicks(s, 1);
+            await s.bot.closeBank();
+        }
+    }
     // 1. Commander: "Yeah, I'd love to help." sets 1 and gives six railings (lawgof2.rs2:30-41).
     await talk('commander 1', /^dwarf commander$/i, [/love to help/i], () => cnt(ITEM.railing) >= 6);
     milestone(1);
@@ -427,7 +439,6 @@ try {
     milestone(9);
 
     const travelCtx: DwarfCannonTravelCtx = { s, walk, step, teleport, near, loc: LOC, nulodion: NULODION, lawgof: LAWGOF };
-    const magicLvl = (): number => s.sdk.getSkill('Magic')?.baseLevel ?? s.sdk.getSkill('Magic')?.level ?? 1;
     // 10. Travel to Nulodion (Falador teleport by default, walk fallback when runes are absent, or caller hook); his talk gives the notes and the mould and sets 10.
     if (opts.travelToNulodion) {
         await opts.travelToNulodion(travelCtx);

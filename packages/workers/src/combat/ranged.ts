@@ -54,6 +54,7 @@ import {
     sustainCombatTick,
     weaveCooldownTick,
 } from './tick-combat';
+import { depositItemsBatchFast, hasDirectChannel } from '../bank-artisan/burst';
 import { stageAtBank } from '../shared/bank-staging';
 import type { CombatSession } from './types';
 import { countPackItems } from './xp';
@@ -78,9 +79,13 @@ const BONES = 526;
 const CHICKEN = 2138;
 const FEATHER = 314;
 const BANK = { x: 3253, z: 3421 };
+const FALADOR_BANK = { x: 2946, z: 3368 };
 const LOWE = { x: 3232, z: 3423 };
 const WYDIN = { x: 3015, z: 3206 };
 const PEN = { x: 3233, z: 3297 };
+const FALADOR_PEN = { x: 3017, z: 3290 };
+const LUMBRIDGE_BOUNDS = { minX: 3220, maxX: 3248, minZ: 3280, maxZ: 3310 };
+const FALADOR_BOUNDS = { minX: 3013, maxX: 3022, minZ: 3281, maxZ: 3298 };
 const LOOT_WINDOW = 12;
 
 const ARROW_IDS: number[] = ARROWS.map(a => a.id);
@@ -138,16 +143,20 @@ export function rangedAmmo(pack: readonly Item[] | undefined, equipment: readonl
 export const rangedCredit = (gone: boolean, xp: number, bones: number, chicken: number, elapsed = 0) =>
     gone && Number.isFinite(xp) && xp >= 300 && xp <= 500 && xp % 100 === 0 && elapsed >= 0 && elapsed <= 180 && bones >= 1 && chicken >= 1;
 
-export function selectRangedTarget(npcs: readonly NearbyNpc[], plane: number | undefined) {
+export function selectRangedTarget(
+    npcs: readonly NearbyNpc[],
+    plane: number | undefined,
+    bounds: { minX: number; maxX: number; minZ: number; maxZ: number } = LUMBRIDGE_BOUNDS,
+) {
     if (plane !== 0) return;
     return npcs
         .filter(
             n =>
                 [41, 1017].includes(n.id)
-                && n.x >= 3220
-                && n.x <= 3248
-                && n.z >= 3280
-                && n.z <= 3310
+                && n.x >= bounds.minX
+                && n.x <= bounds.maxX
+                && n.z >= bounds.minZ
+                && n.z <= bounds.maxZ
                 && n.reachable !== false
                 && !n.inCombat
                 && (n.hp == null || n.maxHp == null || n.hp >= n.maxHp),
@@ -653,7 +662,7 @@ export async function runRanged(
 export function rangedEntry(p: { worldX: number; worldZ: number; level: number } | null | undefined) {
     if (!p || p.level !== 0) return null;
     if (p.worldX === 3113 && p.worldZ === 9555) return BANK;
-    for (const bank of [BANK, { x: 2809, z: 3441 }, { x: 2619, z: 3332 }]) {
+    for (const bank of [BANK, FALADOR_BANK, { x: 2809, z: 3441 }, { x: 2619, z: 3332 }]) {
         if (Math.max(Math.abs(p.worldX - bank.x), Math.abs(p.worldZ - bank.z)) <= 6) return bank;
     }
     return null;
@@ -862,8 +871,16 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
         capture();
     };
     const deposit = async (ids: readonly number[]) => {
-        for (const id of new Set(inv().filter(i => ids.includes(i.id) && i.count > 0).map(i => i.id))) {
-            await depositObserved(sess, inv().find(i => i.id === id)!);
+        const uniq = [...new Set(inv().filter(i => ids.includes(i.id) && i.count > 0).map(i => i.id))];
+        if (!uniq.length) return;
+        if (uniq.length > 1 && hasDirectChannel(s)) {
+            await depositItemsBatchFast(s, uniq.map(id => ({ id, amount: -1 })), { timeoutTicks: 10, stop: over });
+            for (const id of uniq) {
+                const item = inv().find(i => i.id === id);
+                if (item) await depositObserved(sess, item);
+            }
+        } else {
+            for (const id of uniq) await depositObserved(sess, inv().find(i => i.id === id)!);
         }
         capture();
     };
@@ -950,6 +967,10 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
     };
     type Stop = { x: number; z: number };
     const same = (a: Stop, b: Stop) => a.x === b.x && a.z === b.z;
+    const faladorSite = entry.x === FALADOR_BANK.x && entry.z === FALADOR_BANK.z;
+    const siteBank = faladorSite ? FALADOR_BANK : BANK;
+    const sitePen = faladorSite ? FALADOR_PEN : PEN;
+    const penBounds = faladorSite ? FALADOR_BOUNDS : LUMBRIDGE_BOUNDS;
     const mainlandFood = entry.x === BANK.x && entry.z === BANK.z;
     const foodRoute = (from: Stop, to: Stop) => mainlandFood && ((same(from, BANK) && same(to, WYDIN)) || (same(from, WYDIN) && same(to, BANK)));
     const tripAccount = () => {
@@ -1011,12 +1032,14 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
         await withdraw(COINS, Math.min(stored(COINS), Math.max(0, amount - coins())));
         coinsWithdrawn++;
     };
+    const wantFood = () => ([o.foodId, 333, 329, 1985].some(id => countPackItems(owned(), id) >= o.food) || hp() < 25 ? o.food : 0);
     const stageFood = async () => {
         const available = [o.foodId, 333, 329, 1985].find(id => countPackItems(owned(), id) >= o.food);
         if (available) {
             foodId = available;
             return;
         }
+        if (hp() >= 25) return;
         foodId = 1985;
         const need = Math.max(0, o.food - countPackItems(owned(), foodId));
         await fund();
@@ -1036,7 +1059,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
         if (r.bought !== need || r.spent <= 0) throw Error('ranged-train food purchase unobserved');
         await s.bot.closeShop();
         if (!(await waitUntil(s, () => !st()?.shop?.isOpen, { timeoutTicks: 5 }))) throw Error('ranged-train food shop close unobserved');
-        await travel(BANK);
+        await travel(siteBank);
         await open();
         await deposit([foodId, COINS]);
         bankReady = true;
@@ -1054,7 +1077,8 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
         coinsWithdrawn += coins() - before;
         await close();
         shopVisits++;
-        await walk([{ ...LOWE, tol: 2 }]);
+        if (faladorSite) await travel(LOWE);
+        else await walk([{ ...LOWE, tol: 2 }]);
         if (!(await openShopWithDoor(s.bot, /^lowe$/i, () => waitUntil(s, () => !!st()?.shop?.isOpen, { timeoutTicks: 10 })))) {
             throw Error('ranged-train Lowe shop unavailable');
         }
@@ -1079,21 +1103,22 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
         await s.bot.closeShop();
         if (!(await waitUntil(s, () => !st()?.shop?.isOpen, { timeoutTicks: 5 }))) throw Error('ranged-train shop close unobserved');
         console.log('RANGED_TRAIN_BUY ' + JSON.stringify({ id: arrow.id, bought: got, coinsSpent, coins: coins(), tick: s.tick() }));
-        await walk([{ ...BANK, tol: 1 }]);
+        if (faladorSite) await travel(siteBank);
+        else await walk([{ ...siteBank, tol: 1 }]);
         await open();
         await deposit([arrow.id, ...(coinsWithdrawn > 0 ? [COINS] : [])]);
     };
     try {
-        if (!near(entry, 6)) await travel(entry, [[entry, WYDIN], [WYDIN, BANK]]);
+        if (!near(entry, 6)) await travel(entry, [[entry, WYDIN], [WYDIN, siteBank]]);
         await open();
         initial = [...snapshot, ...entryItems];
         await deposit(inv().map(i => i.id));
         if (sumCounts(owned(), [COINS]) < o.coinReserve) throw Error('ranged-train prerequisite: coin reserve short');
         await stageFood();
-        if (!near(BANK, 4)) {
+        if (!near(siteBank, 4)) {
             await fund();
             await close();
-            await travel(BANK);
+            await travel(siteBank);
             await open();
             await deposit([COINS]);
         }
@@ -1111,8 +1136,9 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                 }
                 bow = { id: thrownDef.id, req: thrownDef.req };
                 arrow = { id: thrownDef.id, count: countPackItems(owned(), thrownDef.id) };
-                if (countPackItems(owned(), foodId) < o.food) await stageFood();
-                const food = Math.max(0, o.food - held(foodId));
+                const foodTarget = wantFood();
+                if (foodTarget > 0 && countPackItems(owned(), foodId) < foodTarget) await stageFood();
+                const food = Math.max(0, foodTarget - held(foodId));
                 if (stored(foodId) < food) throw Error('ranged-train prerequisite: stage unnoted food ' + foodId);
                 if (28 - inv().length < (o.loot === false ? 0 : 2 * o.killsPerTrip) + 5 + food) throw Error('ranged-train prerequisite: pack needs loot and unequipped-kit slots');
                 await withdraw(thrownDef.id, Math.min(o.ammo, stored(thrownDef.id)));
@@ -1145,7 +1171,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                     lastAmmo = a;
                 });
                 console.log('RANGED_TRAIN_TRIP ' + JSON.stringify({ trip: trips, bow: thrownDef.id, arrow: 0, ammo: lastAmmo, level: level(), tick: s.tick() }));
-                await walk(OUT);
+                await (faladorSite ? travel(sitePen, [[sitePen, siteBank]]) : walk(OUT));
             } else {
                 const chosenBow = o.kit ? BOWS.find(b => b.id === o.kit!.bow && b.req <= level() && countPackItems(owned(), b.id) > 0) : bestBow(owned(), level());
                 if (!chosenBow) throw Error('ranged-train prerequisite: no owned bow usable at Ranged ' + level());
@@ -1161,8 +1187,9 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                 }
                 bow = chosenBow;
                 arrow = chosenArrow;
-                if (countPackItems(owned(), foodId) < o.food) await stageFood();
-                const food = Math.max(0, o.food - held(foodId));
+                const foodTarget = wantFood();
+                if (foodTarget > 0 && countPackItems(owned(), foodId) < foodTarget) await stageFood();
+                const food = Math.max(0, foodTarget - held(foodId));
                 if (stored(foodId) < food) throw Error('ranged-train prerequisite: stage unnoted food ' + foodId);
                 if (28 - inv().length < (o.loot === false ? 0 : 2 * o.killsPerTrip) + 5 + food) throw Error('ranged-train prerequisite: pack needs loot and unequipped-kit slots');
                 if (!countPackItems(eq(), bow.id) && !held(bow.id)) await withdraw(bow.id, 1);
@@ -1197,9 +1224,9 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                     lastAmmo = a;
                 });
                 console.log('RANGED_TRAIN_TRIP ' + JSON.stringify({ trip: trips, bow: bow.id, arrow: arrow.id, ammo: lastAmmo, level: level(), tick: s.tick() }));
-                await walk(OUT);
+                await (faladorSite ? travel(sitePen, [[sitePen, siteBank]]) : walk(OUT));
             }
-            if (!near(PEN, 0)) throw Error('ranged-train coop entry unobserved');
+            if (!near(sitePen, faladorSite ? 2 : 0)) throw Error('ranged-train coop entry unobserved');
             const trainSwingTracker = createCombatSwingTracker(s);
             const trainPrayerFlicker = createPvmPrayerFlicker(s, { style: 'ranged', mode: '4t', includeDefence: false });
             const trainCooldown = { lastPotTick: -10, lastBuryTick: -10 };
@@ -1213,19 +1240,19 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                 await heal();
                 if ((kitThrown ? countPackItems(inv(), arrow.id) + countPackItems(eq(), arrow.id) : sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS)) < 3) break;
                 if (held(arrow.id) > 0) await equip(arrow.id);
-                const target = selectRangedTarget(st()?.nearbyNpcs ?? [], st()?.player?.level);
+                const target = selectRangedTarget(st()?.nearbyNpcs ?? [], st()?.player?.level, penBounds);
                 if (!target) {
                     await trainPrayerFlicker.tick(false);
                     if (s.tick() - lastProgress > 120) throw Error('ranged-train no target progress');
-                    if (!penReturn && !near(PEN, 0)) {
+                    if (!penReturn && !near(sitePen, faladorSite ? 2 : 0)) {
                         penReturn = true;
-                        await walk([{ ...PEN, tol: 0 }]);
+                        await walk([{ ...sitePen, tol: faladorSite ? 2 : 0 }]);
                         continue;
                     }
                     await waitTicks(s, 1);
                     continue;
                 }
-                if (target.distance > 5) await walk([{ x: target.tileX ?? target.x, z: target.tileZ ?? target.z, tol: 3 }]);
+                if (target.distance > 7) await walk([{ x: target.tileX ?? target.x, z: target.tileZ ?? target.z, tol: 3 }]);
                 const fresh = st()?.nearbyNpcs.find(n => n.index === target.index && n.id === target.id);
                 if (!fresh || fresh.inCombat) continue;
                 const stacks = () => {
@@ -1358,8 +1385,8 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                 tripKills++;
                 lastProgress = s.tick();
                 penReturn = false;
-                if (ground().some(i => i.id === FEATHER && i.x === x && i.z === z)) await pickup(FEATHER, x, z, false);
-                for (const item of ground().filter(i => i.id === arrow.id && i.distance <= 7 && i.x >= 3220 && i.x <= 3248 && i.z >= 3280 && i.z <= 3310).slice(0, 4)) {
+                if (o.loot !== false && ground().some(i => i.id === FEATHER && i.x === x && i.z === z)) await pickup(FEATHER, x, z, false);
+                for (const item of ground().filter(i => i.id === arrow.id && i.distance <= 7 && i.x >= penBounds.minX && i.x <= penBounds.maxX && i.z >= penBounds.minZ && i.z <= penBounds.maxZ).slice(0, 4)) {
                     picked += await pickup(item.id, item.x, item.z, false);
                 }
                 console.log('RANGED_TRAIN_KILL ' + JSON.stringify({ kills, level: level(), xp: xp() - startXp, ammo: sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS), picked, hp: hp(), tick: s.tick() }));
@@ -1373,8 +1400,9 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
             }
             stopAmmo();
             if (over()) break;
-            await walk(BACK);
-            if (!near(BANK, 4)) throw Error('ranged-train bank return unobserved');
+            if (faladorSite) await travel(siteBank);
+            else await walk(BACK);
+            if (!near(siteBank, 4)) throw Error('ranged-train bank return unobserved');
             await open();
         }
         if (level() >= o.target) stop = 'target-level';
@@ -1391,10 +1419,11 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
             try {
                 if (st()?.shop?.isOpen) await s.bot.closeShop();
                 if (st()?.bank?.isOpen) await close();
-                if (!near(BANK, 4)) {
+                if (!near(siteBank, 4)) {
                     if (!bankReady) await travel(entry);
+                    else if (faladorSite) await travel(siteBank);
                     else if ((st()?.player?.worldZ ?? 0) < 3380) await walk(BACK);
-                    else await walk([{ ...BANK, tol: 1 }]);
+                    else await walk([{ ...siteBank, tol: 1 }]);
                 }
                 await unequip([...ARROW_IDS, ...BOW_IDS]);
                 for (const id of originalEquipment) if (!eq().some(i => i.id === id)) await equip(id);
@@ -1470,7 +1499,9 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
 }
 
 export function recoveryBank(p: { worldX: number; worldZ: number; level: number }) {
-    return p.worldX < 2850 ? { x: 2619, z: 3332 } : BANK;
+    if (p.worldX < 2850) return { x: 2619, z: 3332 };
+    if (p.worldX >= 2880 && p.worldX <= 3050 && p.worldZ >= 3250 && p.worldZ <= 3550) return FALADOR_BANK;
+    return BANK;
 }
 
 export function needsRangedRecovery(p: { worldX: number; worldZ: number; level: number }, worn: readonly number[]) {
@@ -2113,7 +2144,14 @@ async function runAdaptiveRangedBand(
     const policyStep = decision.path[0]?.step ?? decision.step;
     const declaredTarget = Number(policyStep?.env.TARGET_LEVEL ?? policyStep?.args[0] ?? o.target);
     if (!Number.isSafeInteger(declaredTarget) || declaredTarget < 1 || declaredTarget > 99) throw Error('adaptive Ranged policy target unknown');
-    const bandTarget = Math.min(options.rangedBandTarget ? options.rangedBandTarget(account, o.target) : rangedBandTarget(account, o.target), declaredTarget);
+    const bandTarget = Math.min(
+        options.comparison === 'chickens'
+            ? o.target
+            : options.rangedBandTarget
+                ? options.rangedBandTarget(account, o.target)
+                : rangedBandTarget(account, o.target),
+        declaredTarget,
+    );
     if (method === 'ranged/chickens' || method === 'ranged/chickens-oak') {
         const r = await runRangedTrain(s, { ...o, target: bandTarget, cap: remaining, kit });
         return { ...r, ticks: s.tick() - start, method, decision, bandTarget };
@@ -2430,8 +2468,72 @@ export type CampProfile = {
 const CAMP_WEAPON_RANGE: Readonly<Record<number, number>> = { 861: 7, 837: 10 };
 let campPathfinding: typeof import('../../../../vendor/rs-sdk/sdk/pathfinding') | undefined;
 let campRsmod: typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') | undefined;
+/** Matches server LineValidator rayCastLine step check for NPCs (`BLOCK_NPC_AND_PLAYERS`) blocking LoS before target tile. */
+export function campNpcBlocksLos(
+    from: { x: number; z: number },
+    target: Pick<NearbyNpc, 'x' | 'z' | 'tileX' | 'tileZ'> & { index?: number },
+    targetSize: number,
+    npcs: readonly Pick<NearbyNpc, 'index' | 'id' | 'hp' | 'x' | 'z' | 'tileX' | 'tileZ'>[],
+    npcSize: (id: number) => number,
+): boolean {
+    const swX = target.tileX ?? target.x;
+    const swZ = target.tileZ ?? target.z;
+    const coord = (a: number, b: number, size: number) => (a >= b ? a : a + size - 1 <= b ? a + size - 1 : b);
+    const startX = from.x;
+    const startZ = from.z;
+    const endX = coord(swX, startX, targetSize);
+    const endZ = coord(swZ, startZ, targetSize);
+    if (startX === endX && startZ === endZ) return false;
+    const boxes: Array<{ x0: number; z0: number; x1: number; z1: number }> = [];
+    for (const n of npcs) {
+        if ((target.index !== undefined && n.index === target.index) || n.hp === 0) continue;
+        const sz = npcSize(n.id);
+        const nx = n.tileX ?? n.x;
+        const nz = n.tileZ ?? n.z;
+        boxes.push({ x0: nx, z0: nz, x1: nx + sz - 1, z1: nz + sz - 1 });
+    }
+    if (boxes.length === 0) return false;
+    const hitsOther = (cx: number, cz: number) =>
+        !(cx === endX && cz === endZ) && boxes.some(b => cx >= b.x0 && cx <= b.x1 && cz >= b.z0 && cz <= b.z1);
+    const dx = endX - startX;
+    const dz = endZ - startZ;
+    const adx = Math.abs(dx);
+    const adz = Math.abs(dz);
+    const HALF = 32768;
+    if (adx > adz) {
+        const offX = dx >= 0 ? 1 : -1;
+        const offZ = dz >= 0 ? 0 : -1;
+        let scaledZ = (startZ << 16) + HALF + offZ;
+        const tangent = ((dz << 16) / adx) | 0;
+        let cx = startX;
+        while (cx !== endX) {
+            cx += offX;
+            const cz = scaledZ >> 16;
+            if (hitsOther(cx, cz)) return true;
+            scaledZ += tangent;
+            const nz = scaledZ >> 16;
+            if (nz !== cz && hitsOther(cx, nz)) return true;
+        }
+    } else {
+        const offX = dx >= 0 ? 0 : -1;
+        const offZ = dz >= 0 ? 1 : -1;
+        let scaledX = (startX << 16) + HALF + offX;
+        const tangent = ((dx << 16) / adz) | 0;
+        let cz = startZ;
+        while (cz !== endZ) {
+            cz += offZ;
+            const cx = scaledX >> 16;
+            if (hitsOther(cx, cz)) return true;
+            scaledX += tangent;
+            const nx = scaledX >> 16;
+            if (nx !== cx && hitsOther(nx, cz)) return true;
+        }
+    }
+    return false;
+}
+
 /** A target the worn weapon reaches from the camp's safespot without a step. */
-export function campShootable(p: CampProfile, weapon: number | undefined) {
+export function campShootable(p: CampProfile, weapon: number | undefined, extraFlag = 0) {
     const range = CAMP_WEAPON_RANGE[weapon ?? -1] ?? 10;
     const size = p.size ?? 1;
     return (n: Pick<NearbyNpc, 'x' | 'z' | 'tileX' | 'tileZ'>): boolean => {
@@ -2440,7 +2542,7 @@ export function campShootable(p: CampProfile, weapon: number | undefined) {
         if (dist > range) return false;
         (campPathfinding ??= require('../../../../vendor/rs-sdk/sdk/pathfinding') as typeof import('../../../../vendor/rs-sdk/sdk/pathfinding')).initPathfinding();
         campRsmod ??= require('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') as typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
-        return campRsmod.hasLineOfSight(0, p.safe.x, p.safe.z, sw.x, sw.z, 1, 1, size, size, 0);
+        return campRsmod.hasLineOfSight(0, p.safe.x, p.safe.z, sw.x, sw.z, 1, 1, size, size, extraFlag);
     };
 }
 
@@ -2485,7 +2587,7 @@ export function campDeathCredit(o: { witness: boolean; foreign: boolean; xp: num
 export async function runRangedCamp(
     s: CombatSession,
     p: CampProfile,
-    o: { cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean; keepRetaliateOff?: boolean; skipLootIds?: readonly number[] },
+    o: { cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean; keepRetaliateOff?: boolean; skipLootIds?: readonly number[]; shootable?: (n: NearbyNpc) => boolean; injuryFloor?: number },
 ) {
     if (!Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 10000) throw Error('invalid camp cap');
     holdSessionEater(s.sdk);
@@ -2498,6 +2600,9 @@ export async function runRangedCamp(
     const held = (id: number) => countPackItems(inv(), id);
     const p0 = player();
     const hp0 = hp();
+    // Default: any damage ends the camp. A caller whose safespot can take a stray step (sight differs from the
+    // client's view by a tick) passes a lower floor so a single chip hit does not abort a kill.
+    const injuryFloor = o.injuryFloor === undefined ? hp0 : Math.min(hp0, o.injuryFloor);
     const near = () => {
         const q = player();
         return !!q && q.level === 0 && Math.max(Math.abs(q.worldX - p.safe.x), Math.abs(q.worldZ - p.safe.z)) <= 1;
@@ -2507,7 +2612,7 @@ export async function runRangedCamp(
     const ARROW_SET = new Set<number>(ARROWS.map(a => a.id));
     const wornWeapon = eq().find(i => i.slot === 3)?.id;
     const isMsb = wornWeapon === MSB_ID;
-    const shootable = campShootable(p, wornWeapon);
+    const shootable = o.shootable ?? campShootable(p, wornWeapon);
     const tileOf = (n: NearbyNpc) => `${n.tileX ?? n.x},${n.tileZ ?? n.z}`;
     const blocked = new Map<number, string>();
     const reach = (n: NearbyNpc) => shootable(n) && blocked.get(n.index) !== tileOf(n);
@@ -2556,7 +2661,7 @@ export async function runRangedCamp(
     const otherPlayers = () => st()?.nearbyPlayers.some(n => n.name.toLowerCase() !== p0.name.toLowerCase()) ?? true;
     const unsafe = () => {
         const q = player();
-        return !q || q.isDead || q.lifeId !== p0.lifeId || q.level !== 0 || hp() < hp0;
+        return !q || q.isDead || q.lifeId !== p0.lifeId || q.level !== 0 || hp() < injuryFloor;
     };
     const over = () => ended || unsafe() || foreign || !!o.stop?.() || s.tick() - start >= o.cap;
     let specAt = -99;
@@ -2613,11 +2718,31 @@ export async function runRangedCamp(
             await waitUntil(s, () => over() || st()?.combatStyle?.currentStyle === 1, { timeoutTicks: 6 });
         }
         if (over()) throw Error('camp stopped before attack');
+        const onSafe = () => player()?.worldX === p.safe.x && player()?.worldZ === p.safe.z;
+        // A walk back can be swallowed by a hit or a target re-path on the same tick: send it again every 3 ticks.
+        const STRAY_LIMIT = 30;
+        const returnSafe = async () => {
+            const until = s.tick() + STRAY_LIMIT;
+            while (!onSafe() && !over() && s.tick() < until) {
+                await s.sdk.sendWalk(p.safe.x, p.safe.z);
+                await waitUntil(s, () => over() || onSafe(), { timeoutTicks: 3 });
+            }
+            if (!onSafe() && !over()) throw Error('camp walk back to the safespot missing');
+        };
+        const resendWalk = (since: number) => {
+            const age = s.tick() - since;
+            if (age > STRAY_LIMIT) throw Error('camp walk back to the safespot missing');
+            if (age > 0 && age % 3 === 0) void s.sdk.sendWalk(p.safe.x, p.safe.z);
+        };
         let acknowledged = false;
         let sawTarget = false;
         let attackOp = 2;
         let admissionDeadline = s.tick() + 24;
         for (let attempt = 0; attempt < 16 && s.tick() <= admissionDeadline && !over(); attempt++) {
+            if (!onSafe()) {
+                await returnSafe();
+                if (over()) break;
+            }
             if (aggressor()) {
                 await clearAggressor();
                 admissionDeadline = Math.max(admissionDeadline, s.tick() + 24);
@@ -2625,7 +2750,7 @@ export async function runRangedCamp(
             const before = st()!;
             const revision = Math.max(0, ...before.gameMessages.map(m => m.observationId ?? 0));
             const tick = s.tick();
-            const target = selectCampTarget(before.nearbyNpcs, p, own, shootable);
+            const target = selectCampTarget(before.nearbyNpcs, p, own, reach);
             if (!target) {
                 // A dragon in reach can walk out of it between the caller's check and this tick: wait inside the window.
                 await waitTicks(s, 1);
@@ -2639,17 +2764,24 @@ export async function runRangedCamp(
             if (!(await s.sdk.sendInteractNpc(target.index, option.opIndex)).success) throw Error('camp attack refused');
             await waitUntil(
                 s,
-                () => over() || xp() > xp0 || countPackItems(eq(), activeAmmoId) + held(activeAmmoId) < ammo0 || campCombatRefusal(st()?.gameMessages ?? [], revision, tick),
+                () => over() || !onSafe() || xp() > xp0 || countPackItems(eq(), activeAmmoId) + held(activeAmmoId) < ammo0 || campCombatRefusal(st()?.gameMessages ?? [], revision, tick),
                 { timeoutTicks: 12 },
             );
+            if (!onSafe()) {
+                blocked.set(target.index, tileOf(target));
+                await returnSafe();
+            }
             if (xp() > xp0 || countPackItems(eq(), activeAmmoId) + held(activeAmmoId) < ammo0) {
                 acknowledged = true;
                 break;
             }
-            if (!campCombatRefusal(st()?.gameMessages ?? [], revision, tick)) throw Error('camp attack had no observed ammo or damage effect');
-            // player_combat.rs2:118 locks single-way combat for 8 ticks (add(%lastcombat, 8) > map_clock);
-            // retry across the window so admission settles on the earliest legal tick without a blind 8t stall.
-            await waitTicks(s, 1);
+            if (campCombatRefusal(st()?.gameMessages ?? [], revision, tick)) {
+                // player_combat.rs2:118 locks single-way combat for 8 ticks (add(%lastcombat, 8) > map_clock);
+                // retry across the window so admission settles on the earliest legal tick without a blind 8t stall.
+                await waitTicks(s, 1);
+                continue;
+            }
+            if (!blocked.has(target.index)) throw Error('camp attack had no observed ammo or damage effect');
         }
         if (!acknowledged) throw Error(sawTarget ? 'camp single-combat admission did not settle' : 'fresh or undamaged native camp target missing');
         let lastProgress = s.tick();
@@ -2671,13 +2803,12 @@ export async function runRangedCamp(
             // A target that walks past the weapon's reach pulls the account after it (player_combat.rs2:10). A walk to
             // the safespot ends the attack; the camp attacks again from the safespot once the target is back in reach.
             const cur = st()?.nearbyNpcs.find(n => n.index === targetIndex && n.id === p.npc);
-            const onSafe = () => player()?.worldX === p.safe.x && player()?.worldZ === p.safe.z;
             if (cur && cur.hp !== 0 && cur.animId !== p.deathAnim && !reach(cur)) {
                 if (strayAt === undefined) {
                     strayAt = s.tick();
                     await s.sdk.sendWalk(p.safe.x, p.safe.z);
                 } else if (!onSafe()) {
-                    if (s.tick() - strayAt > 6) throw Error('camp walk back to the safespot missing');
+                    resendWalk(strayAt);
                 } else {
                     // A fresh dragon in reach replaces a target that stays out of reach; avoid stalling 180t on a blocked tile.
                     const alt = selectCampTarget(st()?.nearbyNpcs ?? [], p, own, reach);
@@ -2709,10 +2840,15 @@ export async function runRangedCamp(
             unreachableAt = undefined;
             if (strayAt !== undefined) {
                 if (!onSafe()) {
-                    if (s.tick() - strayAt > 6) throw Error('camp walk back to the safespot missing');
+                    resendWalk(strayAt);
                     continue;
                 }
-                if (cur) await s.sdk.sendInteractNpc(cur.index, attackOp);
+                const next = cur && reach(cur) ? cur : selectCampTarget(st()?.nearbyNpcs ?? [], p, own, reach);
+                if (next) {
+                    targetIndex = next.index;
+                    attackOp = next.optionsWithIndex.find(v => /^attack$/i.test(v.text))!.opIndex;
+                    await s.sdk.sendInteractNpc(next.index, attackOp);
+                }
                 strayAt = undefined;
                 lastAttack = s.tick();
             }
@@ -2730,7 +2866,7 @@ export async function runRangedCamp(
             wasOnSafe = true;
             // An attack the single-combat lock refused (player_combat.rs2:118, 8 ticks) or that ended goes again
             // after 6 ticks without damage, as the black dragon camp does (REATTACK).
-            if (cur && onSafe() && s.tick() - Math.max(lastProgress, lastAttack) >= 6) {
+            if (cur && reach(cur) && onSafe() && s.tick() - Math.max(lastProgress, lastAttack) >= 6) {
                 await s.sdk.sendInteractNpc(cur.index, attackOp);
                 lastAttack = s.tick();
             }
@@ -2833,7 +2969,12 @@ export async function runRangedCamp(
                     if (!result.ok || !near()) throw Error('safespot return failed');
                 }
                 if (swappedShield && !eq().some(i => i.slot === 3 && i.id === MSB_ID) && held(MSB_ID) > 0) {
-                    await equipBatchFastOrBot(s, [MSB_ID], { timeoutTicks: 4, stop: () => ended || !!player()?.isDead });
+                    const reEquip = [MSB_ID, ...(o.recoverAmmo && activeAmmoId > 0 && held(activeAmmoId) > 0 ? [activeAmmoId] : [])];
+                    await equipBatchFastOrBot(s, reEquip, {
+                        timeoutTicks: 4,
+                        stop: () => ended || !!player()?.isDead,
+                        ...(activeAmmoId > 0 ? { stackIds: new Set([activeAmmoId]) } : {}),
+                    });
                 }
                 if (!o.keepRetaliateOff && st()?.autoRetaliateEnabled !== initialRetaliate) {
                     await s.direct({ type: 'clickComponent', componentId: initialRetaliate ? 150 : 151, reason: 'restore camp auto-retaliate' });

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
-import { cacheKey, guessSlices, parseLedgers, parseSlice, speculationPlan, verifyLine } from './route-chain';
+import { cacheKey, guessSlices, orderSpeculationPlan, parseLedgers, parseSlice, speculationPlan, verifyLine } from './route-chain';
 import { PLAN_ROWS } from '../ironman-live-run/plan-stages';
 import { ROUTES, routeCases, segmentKey, type Route } from './route-cases';
 import { firstDifference, normalizeNames } from './trace-diff';
@@ -44,6 +44,30 @@ describe('route chain', () => {
     expect(parseSlice('2/4')).toEqual({ index: 2, count: 4 });
     expect(() => parseSlice('5/4')).toThrow();
     expect(() => parseSlice('0/4')).toThrow();
+  });
+
+  test('orderSpeculationPlan orders multi-job runners longest-first while preserving chain order on single-job runners', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'rc-lpt-'));
+    try {
+      const makeEntry = (name: string, wallMs: number) => {
+        const dir = join(tmp, name);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, 'row.json'), JSON.stringify({ wallMs }));
+        return dir;
+      };
+      const items = [
+        { i: 0, stale: makeEntry('s0', 20_000) },
+        { i: 1, stale: makeEntry('s1', 120_000) },
+        { i: 2, stale: makeEntry('s2', 80_000) },
+        { i: 3, stale: undefined },
+      ];
+      expect(orderSpeculationPlan(items, 1).map(x => x.i)).toEqual([0, 1, 2, 3]);
+      expect(orderSpeculationPlan(items, 2, 60_000).map(x => x.i)).toEqual([1, 2, 3, 0]);
+      const src = readFileSync(new URL('./route-chain.ts', import.meta.url), 'utf8');
+      expect(src).toContain('orderSpeculationPlan(rawPlan, jobs, DEFAULT_WALL_MS)');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   test('sums the LEDGER lines of every session of a worker log', () => {

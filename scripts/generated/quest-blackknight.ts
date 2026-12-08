@@ -64,9 +64,10 @@ try {
         q.milestone(1);
 
         // 2. Falador teleport (2965,3378), batch-wear the uniform, walk north to the fortress door.
-        await q.teleport('falador teleport 1', 'magic:falador_teleport', 2965, 3378);
+        // When lacking teleport runes, wear the uniform and walk directly to the fortress instead of detouring via 2965,3378.
         await wearUniform();
-        await q.walk('to fortress', [{ x: 3016, z: 3512, tol: 1 }]);
+        await q.teleport('falador teleport 1', 'magic:falador_teleport', 2965, 3378, { walkTo: { x: 3016, z: 3512 } });
+        if (!q.near(3016, 3512, 2)) await q.walk('to fortress', [{ x: 3016, z: 3512, tol: 1 }]);
         q.milestone('fortress');
     }
 
@@ -137,8 +138,8 @@ try {
     } finally {
         fortressProtect.release();
     }
-    await q.teleport('falador teleport 2', 'magic:falador_teleport', 2965, 3378);
-    await q.walk('to castle stairs', [{ x: 2955, z: 3337, tol: 1 }]);
+    await q.teleport('falador teleport 2', 'magic:falador_teleport', 2965, 3378, { walkTo: { x: 2955, z: 3337 } });
+    if (!q.near(2955, 3337, 2)) await q.walk('to castle stairs', [{ x: 2955, z: 3337, tol: 1 }]);
     await climb('castle stairs 0', L.stairs0, lvlIs(1));
     await q.walk('castle level 1', [{ x: 2959, z: 3338, tol: 1 }]);
     await climb('castle stairs 1', L.stairs1, lvlIs(2));

@@ -66,11 +66,11 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
         // trials). The way to the crypt stairs (maps/m48_52.jm2): hall door loc_1530 at 3109,3358, the north room, door
         // loc_1530 at 3106,3368, the north corridor, the east rooms (3114-3118,3362-3367), the 3118-3119 passage south.
         await q.openDoor('hall door', 3109, 3358);
-        await q.dash('north room', 3106, 3367, 0);
+        await q.dash('north room', 3106, 3367, 2);
         await q.openDoor('corridor door', 3106, 3368);
-        await q.dash('corridor', 3114, 3370, 0);
-        await q.dash('east room', 3118, 3362, 1);
-        await q.dash('to crypt stairs', STAIRS.x, STAIRS.z - 1, 0);
+        await q.dash('corridor', 3114, 3370, 2);
+        await q.dash('east room', 3118, 3362, 2);
+        if (!q.locAt(STAIRS.x, STAIRS.z)) await q.dash('to crypt stairs', STAIRS.x, STAIRS.z - 1, 1);
         await q.climb('crypt stairs', () => q.locAt(STAIRS.x, STAIRS.z) ?? STAIRS, /walk-down|climb-down|go-down/i, () => (q.pos()?.worldZ ?? 0) > 9000);
         q.milestone('crypt');
 
@@ -84,10 +84,11 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
             await q.step('coffin', () => { const c = q.findLoc(l => l.x === COFFIN.x && l.z === COFFIN.z); return c ? q.opLoc(c, 1) : q.opLoc(COFFIN, 1); }, () => !!q.npc(/^count draynor$/i), 10, 4);
             q.milestone('count');
             const attack = (n: any) => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+            let attackedAt = -10;
             for (let t = 0; t < 200 && !done(); t++) {
                 await q.guard('count');
                 const n = q.npc(/^count draynor$/i);
-                if (n && q.has(ITEM.stake) && t % 4 === 0) await attack(n);
+                if (n && q.has(ITEM.stake) && (q.pos()?.targetIndex !== n.index || t - attackedAt >= 4)) { attackedAt = t; await attack(n); }
                 if (!n && q.has(ITEM.stake) && t % 10 === 9) await q.opLoc(COFFIN, 1);
                 await q.waitTicks(1);
             }

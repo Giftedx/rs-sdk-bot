@@ -597,6 +597,15 @@ const staleWallMs = (stale: string | undefined, fallback: number): number => {
 
 // Runs pass 1 and returns the variant folders it stored, relative to CACHE_ROOT. With `slice`, it runs only that slice
 // of the missed segments, even one alone, and the chain walk runs in another job.
+export function orderSpeculationPlan<T extends { i: number; stale: string | undefined }>(
+  plan: readonly T[],
+  jobs: number,
+  defaultWallMs = 60_000,
+): T[] {
+  if (jobs <= 1 || plan.length < 2) return [...plan];
+  return [...plan].sort((a, b) => staleWallMs(b.stale, defaultWallMs) - staleWallMs(a.stale, defaultWallMs) || a.i - b.i);
+}
+
 async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: number, slice?: Slice): Promise<{ stored: string[]; failed: number }> {
   const tools = await chainTools(seed, opts.sets);
   pruneRouteCache();
@@ -629,7 +638,8 @@ async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: numb
   }
   const missed = speculationPlan(steps).filter(i => steps[i]!.i >= first && steps[i]!.i <= last).map(i => steps[i]!);
   const DEFAULT_WALL_MS = 60_000;
-  const plan = slice ? guessSlices(missed.map(s => staleWallMs(s.stale, DEFAULT_WALL_MS)), slice.count)[slice.index - 1]!.map(k => missed[k]!) : missed;
+  const rawPlan = slice ? guessSlices(missed.map(s => staleWallMs(s.stale, DEFAULT_WALL_MS)), slice.count)[slice.index - 1]!.map(k => missed[k]!) : missed;
+  const plan = orderSpeculationPlan(rawPlan, jobs, DEFAULT_WALL_MS);
   const stored: string[] = [];
   // One segment to run is the chain walk's own first run: nothing runs beside it.
   if (!slice && !opts.parallelCheckpoints && plan.length < 2) return { stored, failed: 0 };
@@ -678,7 +688,7 @@ async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: numb
             }
           }
         }
-        console.log(`ROUTE_CHAIN_SPECULATE ${JSON.stringify({ seed, i: step.i, id: seg.id, ok, guessed: !!steps[step.i - 1]?.stale, wallMs: Date.now() - s0 })}`);
+        console.log(`ROUTE_CHAIN_SPECULATE ${JSON.stringify({ seed, i: step.i, id: seg.id, ok, guessed: !!steps[step.i - 1]?.stale, ticks: run.r?.savedTicks ?? null, wallMs: Date.now() - s0 })}`);
       }
     }));
   } finally {

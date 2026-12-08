@@ -68,10 +68,17 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
         // The drink is paid before the p_delays and the signature (e.g. bartender.rs2 deadman_barcrawl): a talk that
         // waits for the signature alone re-opens the bartender's menu, now without the Barcrawl option (test run t2).
         const buys = q.msgCount(BUY);
-        await q.talk(name, b.re, [/alfred grimhand/i], () => q.msgCount(SIGN) > before || q.msgCount(BUY) > buys, b.at, 40);
+        const targetNpc = () => q.npc(b.re);
+        if (!targetNpc()) await q.walk(`to ${name}`, [{ x: b.at.x, z: b.at.z, tol: 4 }]);
+        await q.step(`${name} card`, async () => {
+            if (q.dialogOpen()) return q.converse([/alfred grimhand/i], () => q.msgCount(SIGN) > before || q.msgCount(BUY) > buys, 10);
+            const n = targetNpc();
+            return n ? q.useOnNpc(CARD, n) : q.waitTicks(1);
+        }, () => q.msgCount(SIGN) > before || q.msgCount(BUY) > buys || q.dialogOpen(), 12, 4);
+        if (q.dialogOpen()) await q.converse([/alfred grimhand/i], () => q.msgCount(SIGN) > before || q.msgCount(BUY) > buys || !q.dialogOpen(), 12);
         await q.waitUntil(() => q.msgCount(SIGN) > before, 15);
         if (q.msgCount(SIGN) <= before) await q.fail(`${name}: no signature`);
-        await q.waitUntil(() => !q.dialogOpen(), 6);
+        if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 6);
         signed++;
         q.milestone(`${signed} ${name}`);
     };
@@ -110,12 +117,15 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
     await q.walk('to blurberry ladder', [{ x: BLUR_LADDER.x, z: BLUR_LADDER.z - 1, tol: 1 }]);
     await q.climb('blurberry ladder', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - BLUR_LADDER.x), Math.abs(l.z - BLUR_LADDER.z)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text))), /climb-up/i, levelIs(1));
     await bar('blurberry');
-    await q.walk('to ladder top', [{ x: BLUR_LADDER.x + 1, z: BLUR_LADDER.z - 1, tol: 2 }]);
-    await q.climb('blurberry ladder down', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - BLUR_LADDER.x), Math.abs(l.z - BLUR_LADDER.z)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))), /climb-down/i, levelIs(0));
-    await treeDoor('tree door out', false);
-    await gate('gnome gate out', false);
-
-    await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
+    if (q.canCast('magic:falador_teleport')) {
+        await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
+    } else {
+        await q.walk('to ladder top', [{ x: BLUR_LADDER.x + 1, z: BLUR_LADDER.z - 1, tol: 2 }]);
+        await q.climb('blurberry ladder down', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - BLUR_LADDER.x), Math.abs(l.z - BLUR_LADDER.z)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))), /climb-down/i, levelIs(0));
+        await treeDoor('tree door out', false);
+        await gate('gnome gate out', false);
+        await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
+    }
     await bar('risingsun');
     await bar('rustyanchor');
     await sail('to karamja', /^(seaman lorris|seaman thresnor|captain tobias)$/i, [/^yes please/i], SARIM_SAILOR, MUSA_DECK);
