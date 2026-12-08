@@ -108,7 +108,7 @@ try {
         }
     };
     const pots = () => PRAYER_POT.filter(id => q.has(id)).length;
-    const drinkPrayer = async () => { const p = PRAYER_POT.find(id => q.has(id)); if (p) { await held1(p); await q.waitTicks(2); } };
+    const drinkPrayer = async () => { const p = PRAYER_POT.find(id => q.has(id)); if (p) { const before = prayer(); await held1(p); await q.waitUntil(() => prayer() > before, 5); } };
     const pfm = async (on: boolean) => {
         if (process.env.PRAYER_GUARD !== '0') return;
         if (pfmOn() !== on && (!on || prayer() > 0)) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
@@ -195,16 +195,18 @@ try {
             await q.waitTicks(1);
         }
     };
+    const withPfm = async <T>(fn: () => Promise<T>): Promise<T> => {
+        const h = q.prayerGuardOn() && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 ? q.protectPrayer(PFM) : null;
+        try { return await fn(); } finally { h?.release(); }
+    };
     // Melee until done(): nearest of ids, or one locked instance; Protect from Melee, prayer and boost upkeep.
-    const fight = async (label: string, ids: number[], done: () => boolean, ticks: number, o: { home?: Tile; boost?: boolean } = {}) => {
-        const fightPfm = q.prayerGuardOn() && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 ? q.protectPrayer(PFM) : null;
-        try {
+    const fight = async (label: string, ids: number[], done: () => boolean, ticks: number, o: { home?: Tile; boost?: boolean } = {}) => withPfm(async () => {
             let target = -1, last = -100, sip = -100;
             for (let t = 0; t < ticks && !done(); t++) {
                 await q.guard(label);
                 const d: any = q.s.sdk.getDialog();
+                if (prayer() < 15 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
                 if (d?.isOpen && !d.isWaiting) { await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
-                if (prayer() < 25 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
                 if (process.env.PRAYER_GUARD === '0' && !pfmOn() && prayer() > 0) await pfm(true);
                 if (o.boost && tick() - sip >= 3) {
                     const boost = (k: string, pots2: number[]) => { const s: any = q.s.sdk.getSkill(k); return s && s.level - s.baseLevel < 8 ? pots2.find(id => q.has(id)) : undefined; };
@@ -221,10 +223,7 @@ try {
             }
             await pfm(false);
             if (!done()) await q.fail(`${label}: fight not done`);
-        } finally {
-            fightPfm?.release();
-        }
-    };
+    });
 
     // ---- Jungle ----
     const jungleAt = (cx: number, cz: number) => q.findLoc((l: any) => JUNGLE.includes(l.id) && l.x === cx && l.z === cz);
@@ -455,14 +454,12 @@ try {
         }
         for (let k = 0; k < 20 && !q.has(ITEM.bowlBless); k++) {
             await q.guard('bless');
-            if (prayer() < 42) {
-                if (pots()) await drinkPrayer();
-                else if (SOLO) {
-                    await beltNorth('bless recharge');
-                    await (await loadPrep()).rechargePrayerForBlessing(q as any);
-                    await beltSouth('bless retry in');
-                    await walk('bless spot', GUJUO_SPOT, 1);
-                }
+            while (prayer() < 42 && pots()) await drinkPrayer();
+            if (prayer() < 42 && SOLO) {
+                await beltNorth('bless recharge');
+                await (await loadPrep()).rechargePrayerForBlessing(q as any);
+                await beltSouth('bless retry in');
+                await walk('bless spot', GUJUO_SPOT, 1);
             }
             if (prayer() < 42) await q.fail('prayer below 42 and no potion for the blessing');
             await gujuo('bless', GUJUO_SPOT, [/^Yes, I'd like (you )?to bless my gold bowl\.$/, /^Ok thanks for your help\.$/, /^Ok, thanks\.\.\. Goodbye\.$/], () => (q.has(ITEM.bowlBless) && !open()) || (prayer() < 42 && !open()), 300);
@@ -498,10 +495,12 @@ try {
         await trialsBack();
         await walk('fire wall 2', { x: 2787, z: 9326 }, 0);
         await useUntil('octagram', ITEM.bowlPure, LOC.fireWall, () => x() >= 2789, [], 30);
-        await topUp(0.85, 0.75);
+        await topUp(0.85, 0.1);
         const m4 = mark();
-        await must('summon', drive('summon', [], () => npcsOf([NPC.nez]).length > 0 && !open(), 60, () => { const n = npcsOf([NPC.ungadulu])[0]; return n ? q.useOnNpc(ITEM.book, n) : undefined; }, 5));
-        await fight('nezikchened', [NPC.nez], () => seen(/pile of ashes/i, m4), 600);
+        await withPfm(async () => {
+            await must('summon', drive('summon', [], () => npcsOf([NPC.nez]).length > 0 && !open(), 60, () => { const n = npcsOf([NPC.ungadulu])[0]; return n ? q.useOnNpc(ITEM.book, n) : undefined; }, 5));
+            await fight('nezikchened', [NPC.nez], () => seen(/pile of ashes/i, m4), 600);
+        });
         await shut();
         await topUp(0.8, 0);
         q.milestone('B');
@@ -687,8 +686,10 @@ try {
         await topUp(0.7, 0.5);
         const m = mark();
         const pushBoulder = () => { const b = npcsOf([NPC.boulder]).filter(n => q.cheb(n.x, n.z) <= 4)[0]; return b ? q.s.direct({ type: 'interactNpc', npcIndex: b.index, optionIndex: 1, reason: 'SDK' }) : undefined; };
-        await must('reveal', drive('reveal', [], () => npcsOf([NPC.nez]).length > 0, 60, pushBoulder, 8));
-        await fight('nezikchened water', [NPC.nez], () => seen(/falls to the floor in a pile of ashes/i, m), 900, { boost: true });
+        await withPfm(async () => {
+            await must('reveal', drive('reveal', [], () => npcsOf([NPC.nez]).length > 0, 60, pushBoulder, 8));
+            await fight('nezikchened water', [NPC.nez], () => seen(/falls to the floor in a pile of ashes/i, m), 900, { boost: true });
+        });
         await shut();
         q.milestone('nez water');
         for (let k = 0; k < 6 && !q.has(ITEM.bowlPure); k++) {
@@ -747,7 +748,7 @@ try {
                 return it ? q.s.bot.equipItem(it) : undefined;
             }, 3));
         }
-        if (SOLO && (LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 10 || (prayer() < 35 && !pots()))) {
+        if (SOLO && (LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 10 || !pots() || prayer() < 35)) {
             await beltNorth('out final');
             await (await loadPrep()).soloRestockE(q as any);
             await beltSouth('in final');
@@ -755,8 +756,10 @@ try {
         await topUp(0.8, 0.7);
         await walk('pole', { x: 2792, z: 2909 }, 2);
         const m5 = mark();
-        await useUntil('evil pole', ITEM.totem, LOC.pole, () => seen(/defile my sanctuary/i, m5), [], 120, 8);
-        await fight('final', [NPC.nez, NPC.san, NPC.irvig, NPC.ranalph], () => seen(/Heard it all before|final killing blow/i, m5), 1500, { boost: true });
+        await withPfm(async () => {
+            await useUntil('evil pole', ITEM.totem, LOC.pole, () => seen(/defile my sanctuary/i, m5), [], 120, 8);
+            await fight('final', [NPC.nez, NPC.san, NPC.irvig, NPC.ranalph], () => seen(/Heard it all before|final killing blow/i, m5), 1500, { boost: true });
+        });
         await q.waitTicks(8);
         await useUntil('pole', ITEM.totem, LOC.pole, () => !q.has(ITEM.totem), [], 40, 8);
         await must('gift', drive('gift', [], () => q.has(ITEM.gift), 150, () => { const n = npcsOf([NPC.gujuo])[0]; return n ? talkTo(n) : undefined; }, 10));

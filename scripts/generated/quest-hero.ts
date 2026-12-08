@@ -212,7 +212,7 @@ const doorFrom = async (q: Q, door: Door, stand: Tile, through: () => boolean, l
 const COMBAT_SKILLS = ['Magic', 'Attack', 'Strength', 'Defence', 'Hitpoints'] as const;
 const combatXp = (q: Q) => COMBAT_SKILLS.reduce((n, k) => n + q.xp(k), 0);
 const blastRunes = (q: Q) => q.cnt(554) >= 5 && q.cnt(556) >= 4 && q.cnt(560) >= 1;
-async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: { ticks: number; anchor?: Tile; adds?: number[]; every?: number; away?: Tile }): Promise<void> {
+async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: { ticks: number; anchor?: Tile; adds?: number[]; every?: number; away?: Tile; pick?: (n: any) => boolean }): Promise<void> {
     const every = o.every ?? 5;
     const melee = !blastRunes(q);
     if (melee) console.log(`NOTE ${label}: no Fire Blast runes, melee`);
@@ -225,7 +225,7 @@ async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: 
         const c = q.msgCount(/already under attack/i);
         if (o.adds && c !== busy) { busy = c; add = npcsOf(q, o.adds).filter(n => n.distance <= 8)[0]?.index ?? -1; }
         let n = add >= 0 ? npcsOf(q, o.adds ?? []).find(k => k.index === add) : undefined;
-        if (!n) { add = -1; n = npcsOf(q, ids)[0]; }
+        if (!n) { add = -1; n = npcsOf(q, ids).find(k => !o.pick || o.pick(k)); }
         if (combatXp(q) !== xp0) { xp0 = combatXp(q); xpAt = q.T(); }
         if (!n) {
             if (o.anchor && !q.near(o.anchor.x, o.anchor.z, 5) && t % 10 === 0) await q.walk(`${label} anchor`, [{ ...o.anchor, tol: 3 }]);
@@ -354,9 +354,11 @@ async function eel(q: Q): Promise<void> {
         await q.guard('eel');
         await keepPrayer(q);
         if (q.T() - t0 > 1800) await q.fail('no eel');
-        const near = () => npcsOf(q, [NPC.baby]).filter(n => n.distance <= 3);
-        if (near().length) {
-            await cast(q, 'baby blue dragon', [NPC.baby], () => !near().length, { ticks: 250 });
+        const nearLava = (n: any) => Math.max(Math.abs(n.x - AT.lava.x), Math.abs(n.z - AT.lava.z)) <= 3 && n.reachable !== false && (n.hp === undefined || n.hp > 0);
+        const blocker = npcsOf(q, [NPC.baby]).find(n => nearLava(n) && n.distance <= 3);
+        if (blocker) {
+            const targetIdx = blocker.index;
+            await cast(q, 'baby blue dragon', [NPC.baby], () => !npcsOf(q, [NPC.baby]).some(n => n.index === targetIdx && nearLava(n)), { ticks: 120, anchor: AT.lava, pick: n => n.index === targetIdx || nearLava(n) });
             await q.walk('lava back', [{ ...AT.lava, tol: 1 }]);
             last = -100;
             continue;

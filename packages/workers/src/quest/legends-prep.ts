@@ -761,7 +761,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
-    bank = await ensurePrayerPots(q, bank, 2);
+    bank = await ensurePrayerPots(q, bank, 3);
     const needVialWaterNow = (bank[LEGENDS_ITEMS.bravery] ?? 0) === 0 && (bank[LEGENDS_ITEMS.vialWater] ?? 0) === 0;
     if (miss.needPapyrus > 0 || miss.needCharcoal > 0 || miss.needHammer || miss.needChisel || miss.needRope || needVialWaterNow) {
         await withdrawIdsChecked(q, [
@@ -864,7 +864,7 @@ export async function soloRestockE(q: QuestPrepHandle): Promise<void> {
     const foodHave = LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0);
     const hasPot = LEGENDS_PRAYER_POTS.some((id) => q.has(id));
     const prayPts = q.st()?.prayers?.prayerPoints ?? 0;
-    if (foodHave >= 10 && (hasPot || prayPts >= 35)) return;
+    if (foodHave >= 10 && hasPot && prayPts >= 35) return;
     await enterShiloVillage(q);
     let bank = await openBankChecked(q, 'shilo bank seg E', SHILO_BANK);
     await depositAllExcept(q, new Set([]));

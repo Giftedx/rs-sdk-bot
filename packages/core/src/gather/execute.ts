@@ -10,14 +10,11 @@ import { resolveInterfaceOption, resolveSkillDialogProduct } from '../../../../v
 import { castsPerKill, killAttempts, magicKit, sharedDrops, type MagicKit } from './combat';
 import {
     ARROWS,
-    AXES,
     BOWS,
     BUCKET,
     BURN_SOURCES,
-    CHOP_SOURCES,
     CLUSTER,
     COMBINE_CHOICE,
-    COMBINE_COMPONENT,
     COMBINE_SOURCES,
     COW,
     FIRE_TICKS,
@@ -68,7 +65,6 @@ function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): 
             : g.how === 'npc' ? [NPC_SOURCES[g.id]!.tile]
             : g.how === 'use' ? nearest(USE_SOURCES[g.id]!.tiles, here)
             : g.how === 'mine' ? nearest(MINE_SOURCES[g.id]!.tiles, here)
-            : g.how === 'chop' ? nearest(CHOP_SOURCES[g.id]!.tiles, here)
             : spawnsByDistance(g.id, here),
         skill,
     ).slice(0, SOURCE_CANDIDATES);
@@ -76,27 +72,6 @@ function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): 
 
 const KNIFE = 946;
 const NORMAL_LOGS = 1511;
-
-async function stepChop(ctx: GatherCtx, g: Gather, at: Tile, before: number): Promise<StepOutcome> {
-    const { s, st, held } = ctx;
-    const src = CHOP_SOURCES[g.id]!, inv = st()?.inventory ?? [];
-    if (!AXES.some(id => inv.some((i: any) => i.id === id) || s.sdk.getEquipment().some((i: any) => i.id === id))) {
-        return { error: `${src.name} needs an axe in the pack` };
-    }
-    const wc = s.sdk.getSkill('Woodcutting')?.level ?? 1;
-    if (wc < src.level) return { error: `${src.name} needs Woodcutting ${src.level}, have ${wc}` };
-    const all = (st()?.nearbyLocs ?? [])
-        .filter((l: any) => src.locs.includes(l.id) && (l.optionsWithIndex ?? []).some((o: any) => /^chop/i.test(o.text)));
-    const tree = all.filter((l: any) => l.reachable !== false).sort((a: any, b: any) => a.distance - b.distance)[0];
-    if (!tree && all.length) return 'unreachable';
-    if (!tree) {
-        if (!await waitUntil(s, () => (st()?.nearbyLocs ?? []).some((l: any) => src.locs.includes(l.id)), { timeoutTicks: 60 })) return 'break';
-        return 'continue';
-    }
-    await s.bot.interactLoc(tree, /^chop/i);
-    await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 25 });
-    return held(g.id) > before ? 'wait' : 'continue';
-}
 
 async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number): Promise<StepOutcome> {
     const { s, st, held } = ctx;
@@ -333,16 +308,13 @@ async function stepCombine(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
     // item over only once the box is continued; the dyes hand theirs over at once. A recipe with a menu (the four doughs)
     // takes its own option.
     const choice = COMBINE_CHOICE[g.id];
-    const comp = COMBINE_COMPONENT[g.id];
     for (let t = 0; t < 12 && held(g.id) <= before; t++) {
         await waitTicks(s, 1);
         const dlg: any = s.sdk.getDialog();
         const option = choice ? (dlg?.options ?? []).find((o: any) => choice.test(o.text)) : undefined;
-        if (dlg?.isOpen && comp) await s.sdk.sendClickComponent(componentId(comp));
-        else if (dlg?.isOpen && option) await s.sdk.sendClickDialog(option.index);
+        if (dlg?.isOpen && option) await s.sdk.sendClickDialog(option.index);
         else if (dlg?.isOpen && !dlg.isWaiting) await s.sdk.sendClickDialog(0);
     }
-    if (s.sdk.getDialog()?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
     return 'wait';
 }
 
@@ -408,8 +380,19 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     const free = (n: any) => ids.includes(n.id) && !n.inCombat && n.distance <= 15 && n.reachable !== false;
     const npc = (st()?.nearbyNpcs ?? []).filter(free).sort((a: any, b: any) => a.distance - b.distance)[0];
     // A source that has given a kill is worth its respawn (goblins return within about 50 ticks); one that shows no free
-    // animal at all is left after 30.
+    // animal at all is left after 30. When matching targets stand behind a locked barrier (Champions' Guild coop) with no
+    // reachable animal after opening any adjacent door, skip the cluster immediately instead of idling across every spawn.
     if (!npc) {
+        const blocked = (st()?.nearbyNpcs ?? []).filter((n: any) => ids.includes(n.id) && !n.inCombat && n.distance <= 15);
+        const anyReachable = (st()?.nearbyNpcs ?? []).some((n: any) => ids.includes(n.id) && n.distance <= 15 && n.reachable !== false);
+        if (tally.fights === 0 && tally.kills === 0 && blocked.length > 0 && !anyReachable) {
+            await openDoorTo(ctx, blocked[0], () => (st()?.nearbyNpcs ?? []).some(free));
+            if (!(st()?.nearbyNpcs ?? []).some(free)) {
+                console.log(`QUEST_SWEEP_KILL_UNREACHABLE ${JSON.stringify({ item: g.id, count: blocked.length })}`);
+                return 'unreachable';
+            }
+            return 'continue';
+        }
         const t0 = s.tick(), found = await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some(free), { timeoutTicks: tally.kills ? 100 : 30 });
         tally.idle += s.tick() - t0;
         if (!found) return 'break';
@@ -529,7 +512,11 @@ async function stepSpawn(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
     // An item on a table indoors behind a shut door (the cheese at 3084,3261 in Draynor, door 3088,3258) has no route:
     // the pickup went out unrouted and the cheese stayed (hosted run 47488492631). The door opens first.
     if (item.reachable === false) await openDoorTo(ctx, item, () => false);
-    await s.bot.pickupItem(item);
+    const r: any = await s.bot.pickupItem(item);
+    if (r && r.success === false && r.reason === 'cant_reach') {
+        console.log(`QUEST_SWEEP_SPAWN ${JSON.stringify({ item: g.id, at: { x: item.x, z: item.z, level: item.level }, message: r.message })}`);
+        return 'unreachable';
+    }
     return 'wait';
 }
 
@@ -570,11 +557,10 @@ export async function gatherItems(
             // A kill's attempt budget counts fights begun, not waits for a free animal or refused clicks; 400 rounds bound the rest.
             const tally = { kills: 0, drops: 0, idle: 0, fights: 0, start: s.tick() };
             // A swing at a rock misses as often as it hits at Mining 1, so a mine has four tries an ore.
-            for (let tries = 0; tries < 400 && (g.how === 'kill' ? tally.fights < killAttempts(g.id, g.count) : tries < (g.how === 'mine' || g.how === 'chop' ? 4 * g.count : g.count) + 3) && held(g.id) < target; tries++) {
+            for (let tries = 0; tries < 400 && (g.how === 'kill' ? tally.fights < killAttempts(g.id, g.count) : tries < (g.how === 'mine' ? 4 * g.count : g.count) + 3) && held(g.id) < target; tries++) {
                 const before = held(g.id);
                 const outcome: StepOutcome =
                     g.how === 'mine' ? await stepMine(ctx, g, at, before)
-                        : g.how === 'chop' ? await stepChop(ctx, g, at, before)
                         : g.how === 'burn' ? await stepBurn(ctx, g, before)
                         : g.how === 'use' ? await stepUse(ctx, g, at, before)
                         : g.how === 'combine' ? await stepCombine(ctx, g)
