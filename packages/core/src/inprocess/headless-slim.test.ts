@@ -155,6 +155,22 @@ test('slimmed CollisionBuilder shares static base maps and copy-on-writes when o
     expect(bridgeB[1]).toBe(bridgeA[1]);
     expect(bridgeB[2]).toBe(bridgeA[2]);
     expect(bridgeB[3]).toBe(bridgeA[3]);
+
+    // Switching origins across REBUILD_NORMAL with a dirty overlay must allocate a fresh map rather than
+    // mutating the previous origin's shared static CollisionMap in place.
+    const crossIndex = {
+        size: 0,
+        lookup: () => 0,
+        mapFlags: (_l: number, x: number, z: number) => (x === 3097 && z === 3209 ? 1 : 0),
+    };
+    const crossMaps: any[] = [null, null, null, null];
+    buildCollision(crossIndex, 3136, 3200, crossMaps, new Map());
+    expect(crossMaps[0].flags[1 * 104 + 1]).toBe(0);
+    const doorOverlay = new Map<number, number>([[((0) * 0x40000000) + ((0) * 0x10000000) + ((3128) * 0x4000) + 3246, -1]]);
+    buildCollision(crossIndex, 3096, 3208, crossMaps, doorOverlay);
+    expect(crossMaps[0].flags[1 * 104 + 1]).not.toBe(0);
+    buildCollision(crossIndex, 3136, 3200, crossMaps, new Map());
+    expect(crossMaps[0].flags[1 * 104 + 1]).toBe(0);
 });
 
 test('createShim delivers state and action results directly to BotSDK without JSON.stringify round-trip', async () => {

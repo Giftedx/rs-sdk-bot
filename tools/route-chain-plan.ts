@@ -30,6 +30,8 @@ export interface ParsedRouteArgs {
   trace: boolean;
   noCache: boolean;
   noSpeculate: boolean;
+  forceSpeculate: boolean;
+  hydrateRun?: string;
 }
 
 export interface GuessMatrixRow {
@@ -70,7 +72,7 @@ export function parseSeeds(raw: string | undefined): number[] {
 /** Validates CI route_args using the same strict allowlist enforced by ci.yml. */
 export function parseRouteArgs(raw: string | undefined): ParsedRouteArgs {
   const tokens = (raw ?? '').trim().split(/\s+/).filter(Boolean);
-  const out: ParsedRouteArgs = { sets: [], verify: false, trace: false, noCache: false, noSpeculate: false };
+  const out: ParsedRouteArgs = { sets: [], verify: false, trace: false, noCache: false, noSpeculate: false, forceSpeculate: false };
   for (let i = 0; i < tokens.length; i++) {
     const a = tokens[i]!;
     if (a === '--from' || a === '--to') {
@@ -82,12 +84,31 @@ export function parseRouteArgs(raw: string | undefined): ParsedRouteArgs {
       const kv = tokens[++i] ?? '';
       if (!/^[A-Z][A-Z0-9_]*=[\w.,:+@/-]*$/.test(kv)) throw new Error('invalid --set');
       out.sets.push(kv);
+    } else if (a === '--hydrate-run') {
+      const val = tokens[++i] ?? '';
+      if (!/^\d{1,12}$/.test(val)) throw new Error('invalid --hydrate-run');
+      out.hydrateRun = val;
     } else if (a === '--verify') out.verify = true;
     else if (a === '--trace') out.trace = true;
     else if (a === '--no-cache') out.noCache = true;
     else if (a === '--no-speculate') out.noSpeculate = true;
+    else if (a === '--force-speculate') out.forceSpeculate = true;
     else throw new Error(`argument not allowed: ${a}`);
   }
+  return out;
+}
+
+/** Filters planner-only flags (`--force-speculate`, `--hydrate-run <id>`) out of `route_args` for `route-chain.ts`. */
+export function forwardRouteArgs(raw: string | undefined): string[] {
+  const parsed = parseRouteArgs(raw);
+  const out: string[] = [];
+  if (parsed.from) out.push('--from', parsed.from);
+  if (parsed.to) out.push('--to', parsed.to);
+  for (const s of parsed.sets) out.push('--set', s);
+  if (parsed.verify) out.push('--verify');
+  if (parsed.trace) out.push('--trace');
+  if (parsed.noCache) out.push('--no-cache');
+  if (parsed.noSpeculate) out.push('--no-speculate');
   return out;
 }
 
@@ -134,7 +155,7 @@ export function chooseParallelCheckpointSlices(opts: {
 export function planSlicesForMode(opts: {
   plan: Pick<RouteCachePlan, 'speculated' | 'guessableCount' | 'guessableWallMs'>;
   seedCount: number;
-  args: Pick<ParsedRouteArgs, 'noSpeculate' | 'noCache'>;
+  args: Pick<ParsedRouteArgs, 'noSpeculate' | 'noCache' | 'forceSpeculate'>;
   parallelCheckpoints: boolean;
   minGuessWallMs?: number;
 }): number {
@@ -143,6 +164,16 @@ export function planSlicesForMode(opts: {
       missedCount: opts.plan.speculated,
       seedCount: opts.seedCount,
       noCache: opts.args.noCache,
+    });
+  }
+  if (opts.args.forceSpeculate) {
+    return chooseGuessSlices({
+      missedCount: opts.plan.speculated,
+      seedCount: opts.seedCount,
+      noSpeculate: opts.args.noSpeculate,
+      noCache: opts.args.noCache,
+      missedWallMs: opts.plan.guessableWallMs,
+      minGuessWallMs: 0,
     });
   }
   return chooseGuessSlices({
@@ -571,12 +602,59 @@ export function needsMasterHydration(
   return !args.from && plan.valid < plan.expected;
 }
 
-/** Downloads the latest passing master artifact for `(route, seed)` so missing or stale segments can hydrate (best-effort). */
+function tryDownloadRunArtifact(opts: {
+  slug: string;
+  runId: number | string;
+  route: string;
+  seed: number;
+  outDir: string;
+  gh: GhRunner;
+}): string | null {
+  const artRes = opts.gh(['api', `repos/${opts.slug}/actions/runs/${opts.runId}/artifacts?per_page=100`]);
+  if (artRes.status !== 0) return null;
+  let artifacts: { name: string; expired: boolean }[];
+  try {
+    artifacts = (JSON.parse(artRes.stdout) as { artifacts: { name: string; expired: boolean }[] }).artifacts ?? [];
+  } catch {
+    return null;
+  }
+  const match = artifacts.find(a => {
+    if (a.expired) return false;
+    const parsed = parseArtifactName(a.name);
+    return parsed !== null && parsed.route === opts.route && parsed.seed === opts.seed;
+  });
+  if (!match) return null;
+  rmSync(opts.outDir, { recursive: true, force: true });
+  mkdirSync(opts.outDir, { recursive: true });
+  const dl = opts.gh(['run', 'download', String(opts.runId), '--repo', opts.slug, '--name', match.name, '--dir', opts.outDir]);
+  if (dl.status !== 0) {
+    rmSync(opts.outDir, { recursive: true, force: true });
+    return null;
+  }
+  const seedDir = join(opts.outDir, `seed-${opts.seed}`);
+  return existsSync(seedDir) ? seedDir : opts.outDir;
+}
+
+function queryPassingDispatchRuns(slug: string, gh: GhRunner, branch?: string): { id: number; display_title: string }[] {
+  const query = branch
+    ? `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&status=success&per_page=40`
+    : `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&status=success&per_page=40`;
+  const runsRes = gh(['api', query]);
+  if (runsRes.status !== 0) return [];
+  try {
+    return (JSON.parse(runsRes.stdout) as { workflow_runs: { id: number; display_title: string }[] }).workflow_runs ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** Downloads an explicit `--hydrate-run` or the latest passing `master` (or any-branch fallback) artifact for `(route, seed)`. */
 export function downloadMasterHydrationArtifact(opts: {
   route: string;
   seed: number;
   outDir: string;
   branch?: string;
+  runId?: string;
   repo?: string;
   cacheDir?: string;
   gh?: GhRunner;
@@ -585,40 +663,19 @@ export function downloadMasterHydrationArtifact(opts: {
   if (!slug || (!opts.gh && !process.env.GH_TOKEN && !process.env.GITHUB_TOKEN)) return null;
   const branch = opts.branch ?? 'master';
   const gh: GhRunner = opts.gh ?? (args => spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, windowsHide: true }));
-  const runsRes = gh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&status=success&per_page=40`]);
-  if (runsRes.status !== 0) return null;
-  let runs: { id: number; display_title: string }[];
-  try {
-    runs = (JSON.parse(runsRes.stdout) as { workflow_runs: { id: number; display_title: string }[] }).workflow_runs ?? [];
-  } catch {
-    return null;
+  if (opts.runId) {
+    return tryDownloadRunArtifact({ slug, runId: opts.runId, route: opts.route, seed: opts.seed, outDir: opts.outDir, gh });
   }
   const titlePrefix = `CI route=${opts.route} `;
-  for (const run of runs) {
-    if (!run.display_title?.startsWith(titlePrefix)) continue;
-    const artRes = gh(['api', `repos/${slug}/actions/runs/${run.id}/artifacts?per_page=100`]);
-    if (artRes.status !== 0) continue;
-    let artifacts: { name: string; expired: boolean }[];
-    try {
-      artifacts = (JSON.parse(artRes.stdout) as { artifacts: { name: string; expired: boolean }[] }).artifacts ?? [];
-    } catch {
-      continue;
+  const checked = new Set<number>();
+  for (const runs of [queryPassingDispatchRuns(slug, gh, branch), queryPassingDispatchRuns(slug, gh)]) {
+    for (const run of runs) {
+      if (checked.has(run.id)) continue;
+      checked.add(run.id);
+      if (!run.display_title?.startsWith(titlePrefix)) continue;
+      const downloaded = tryDownloadRunArtifact({ slug, runId: run.id, route: opts.route, seed: opts.seed, outDir: opts.outDir, gh });
+      if (downloaded) return downloaded;
     }
-    const match = artifacts.find(a => {
-      if (a.expired) return false;
-      const parsed = parseArtifactName(a.name);
-      return parsed !== null && parsed.route === opts.route && parsed.seed === opts.seed;
-    });
-    if (!match) continue;
-    rmSync(opts.outDir, { recursive: true, force: true });
-    mkdirSync(opts.outDir, { recursive: true });
-    const dl = gh(['run', 'download', String(run.id), '--repo', slug, '--name', match.name, '--dir', opts.outDir]);
-    if (dl.status !== 0) {
-      rmSync(opts.outDir, { recursive: true, force: true });
-      return null;
-    }
-    const seedDir = join(opts.outDir, `seed-${opts.seed}`);
-    return existsSync(seedDir) ? seedDir : opts.outDir;
   }
   return null;
 }
@@ -653,7 +710,7 @@ if (import.meta.main) {
     const args = parseRouteArgs(rawArgs);
     const plan = args.noCache ? null : await analyzeRouteCache({ routeName, seed, args, seedGuesses: false });
     const hydrated = plan && needsMasterHydration(plan, args)
-      ? downloadMasterHydrationArtifact({ route: routeName, seed, outDir, branch })
+      ? downloadMasterHydrationArtifact({ route: routeName, seed, outDir, branch, runId: args.hydrateRun })
       : null;
     writeGhOutputs({ hydrate_dir: hydrated ?? '' }, emitGh);
     process.exit(0);

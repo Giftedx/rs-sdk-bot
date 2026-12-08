@@ -1421,6 +1421,7 @@ export function slimCollisionBuilderSource(src: string): string {
             'export function buildCollision(index: LocIndex, baseX: number, baseZ: number, maps: (CollisionMap | null)[], overlay?: ReadonlyMap<number, number>): void {\n    for (let level = 0; level < BuildArea.LEVELS; level++) {\n        if (!maps[level]) {\n            maps[level] = new CollisionMap();\n        }\n        maps[level]!.reset();\n    }',
             `const LOC_LAYERS = [LocLayer.WALL, LocLayer.WALL_DECOR, LocLayer.GROUND, LocLayer.GROUND_DECOR] as const;
 const STATIC_COLLISION_CACHE = new WeakMap<object, Map<string, CollisionMap[]>>();
+const SHARED_STATIC_MAPS = new WeakSet<CollisionMap>();
 const STATIC_COLLISION_MAX = 24;
 const ALL_LEVELS_MASK = (1 << BuildArea.LEVELS) - 1;
 const FLAGS_SECTION = 4;
@@ -1440,6 +1441,9 @@ function getStaticCollision(index: LocIndex, baseX: number, baseZ: number): Coll
     }
     const built: CollisionMap[] = [];
     buildCollisionInto(index, baseX, baseZ, built, undefined, ALL_LEVELS_MASK);
+    for (let level = 0; level < BuildArea.LEVELS; level++) {
+        if (built[level]) SHARED_STATIC_MAPS.add(built[level]!);
+    }
     byOrigin.set(key, built);
     if (byOrigin.size > STATIC_COLLISION_MAX) {
         const oldest = byOrigin.keys().next().value;
@@ -1470,7 +1474,7 @@ export function buildCollision(index: LocIndex, baseX: number, baseZ: number, ma
     for (let level = 0; level < BuildArea.LEVELS; level++) {
         if ((dirtyMask & (1 << level)) === 0) {
             maps[level] = shared[level]!;
-        } else if (!maps[level] || maps[level] === shared[level]) {
+        } else if (!maps[level] || SHARED_STATIC_MAPS.has(maps[level]!)) {
             maps[level] = new CollisionMap();
         }
     }

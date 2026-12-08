@@ -474,15 +474,10 @@ jobs:
           bun -e '
             const route = (process.env.ROUTE ?? "").trim();
             if (!/^[a-z0-9-]+$/.test(route)) throw new Error(`route_chain must match ^[a-z0-9-]+$, got: ${route}`);
-            const args = (process.env.ROUTE_ARGS ?? "").split(/\s+/).filter(Boolean);
-            for (let i = 0; i < args.length; i++) {
-              const a = args[i];
-              if (a === "--from" || a === "--to") { if (!/^[a-z0-9-]+$/.test(args[++i] ?? "")) throw new Error(`invalid ${a}`); }
-              else if (a === "--set") { if (!/^[A-Z][A-Z0-9_]*=[\w.,:+@\/-]*$/.test(args[++i] ?? "")) throw new Error("invalid --set"); }
-              else if (!["--verify", "--trace", "--no-cache", "--no-speculate"].includes(a)) throw new Error(`argument not allowed: ${a}`);
-            }
+            const { forwardRouteArgs } = await import("./tools/route-chain-plan.ts");
+            const forward = forwardRouteArgs(process.env.ROUTE_ARGS);
             const extra = process.env.ROUTE_MODE === "parallel-checkpoints" ? ["--parallel-checkpoints"] : [];
-            const p = Bun.spawnSync(["bun", "scripts/measure/route-chain.ts", route, "--seed", process.env.SEED, ...args, ...extra, "--guess-slice", `${process.env.SLICE}/${process.env.SLICE_COUNT}`], { stdio: ["inherit", "inherit", "inherit"] });
+            const p = Bun.spawnSync(["bun", "scripts/measure/route-chain.ts", route, "--seed", process.env.SEED, ...forward, ...extra, "--guess-slice", `${process.env.SLICE}/${process.env.SLICE_COUNT}`], { stdio: ["inherit", "inherit", "inherit"] });
             process.exit(p.exitCode ?? 1);
           '
         env:
@@ -585,14 +580,9 @@ jobs:
           bun -e '
             const route = (process.env.ROUTE ?? "").trim();
             if (!/^[a-z0-9-]+$/.test(route)) throw new Error(`route_chain must match ^[a-z0-9-]+$, got: ${route}`);
-            const args = (process.env.ROUTE_ARGS ?? "").split(/\s+/).filter(Boolean);
-            for (let i = 0; i < args.length; i++) {
-              const a = args[i];
-              if (a === "--from" || a === "--to") { if (!/^[a-z0-9-]+$/.test(args[++i] ?? "")) throw new Error(`invalid ${a}`); }
-              else if (a === "--set") { if (!/^[A-Z][A-Z0-9_]*=[\w.,:+@\/-]*$/.test(args[++i] ?? "")) throw new Error("invalid --set"); }
-              else if (!["--verify", "--trace", "--no-cache", "--no-speculate"].includes(a)) throw new Error(`argument not allowed: ${a}`);
-            }
-            const p = Bun.spawnSync(["bun", "scripts/measure/route-chain.ts", route, "--seed", process.env.SEED, ...args], { stdio: ["inherit", "inherit", "inherit"] });
+            const { forwardRouteArgs } = await import("./tools/route-chain-plan.ts");
+            const forward = forwardRouteArgs(process.env.ROUTE_ARGS);
+            const p = Bun.spawnSync(["bun", "scripts/measure/route-chain.ts", route, "--seed", process.env.SEED, ...forward], { stdio: ["inherit", "inherit", "inherit"] });
             process.exit(p.exitCode ?? 1);
           '
         env:

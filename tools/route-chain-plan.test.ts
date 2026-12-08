@@ -8,7 +8,7 @@ import { cacheKey } from '../scripts/measure/route-chain';
 import { buildRouteManifest, ROUTE_MANIFEST_FILE, segmentSignature } from '../scripts/measure/route-manifest';
 import {
   analyzeRouteCache, buildGuessMatrix, chooseGuessSlices, chooseParallelCheckpointSlices, cleanGuessHints,
-  downloadMasterHydrationArtifact, hasCachedVariants, MIN_GUESS_WALL_MS, needsMasterHydration,
+  downloadMasterHydrationArtifact, forwardRouteArgs, hasCachedVariants, MIN_GUESS_WALL_MS, needsMasterHydration,
   parseRouteArgs, parseSeeds, planSlicesForMode,
 } from './route-chain-plan';
 
@@ -43,6 +43,7 @@ test('parseSeeds and parseRouteArgs enforce strict allowlists', () => {
     trace: true,
     noCache: false,
     noSpeculate: true,
+    forceSpeculate: false,
   });
   expect(() => parseRouteArgs('--bad-flag')).toThrow(/argument not allowed/);
   expect(() => parseRouteArgs('--from BAD_ID')).toThrow(/invalid --from/);
@@ -393,6 +394,100 @@ test('planSlicesForMode suppresses guess waves under 4 min or after upstream cod
     } finally {
       rmSync(envDir, { recursive: true, force: true });
     }
+
+    // --force-speculate restores full speculative fan-out across all missed segments even with upstream code-change misses.
+    const forcedArgs = parseRouteArgs(`--force-speculate --hydrate-run 48004685467 ${toArg}`);
+    expect(forcedArgs.forceSpeculate).toBe(true);
+    expect(forcedArgs.hydrateRun).toBe('48004685467');
+    expect(forwardRouteArgs(`--from 01-cook --set FOO=1 --force-speculate --hydrate-run 48004685467 --trace`)).toEqual([
+      '--from', '01-cook', '--set', 'FOO=1', '--trace',
+    ]);
+    expect(() => parseRouteArgs('--hydrate-run not-digits')).toThrow(/invalid --hydrate-run/);
+    expect(planSlicesForMode({
+      plan: codeMissPlan,
+      seedCount: 1,
+      args: forcedArgs,
+      parallelCheckpoints: false,
+    })).toBe(3);
+    expect(planSlicesForMode({
+      plan: codeMissPlan,
+      seedCount: 1,
+      args: parseRouteArgs(`--force-speculate --no-speculate ${toArg}`),
+      parallelCheckpoints: false,
+    })).toBe(0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('downloadMasterHydrationArtifact supports explicit runId and cross-branch fallback', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rc-plan-hydrate-'));
+  try {
+    // 1) Explicit runId bypasses workflow run listing and downloads directly from that run.
+    const out1 = join(dir, 'explicit');
+    const calls1: string[][] = [];
+    const res1 = downloadMasterHydrationArtifact({
+      route: 'ironman-plan-stages',
+      seed: 9,
+      outDir: out1,
+      runId: '48004685467',
+      repo: 'Giftedx/rs-sdk-bot',
+      gh: args => {
+        calls1.push(args);
+        if (args[0] === 'api' && args[1]?.includes('/runs/48004685467/artifacts')) {
+          return {
+            status: 0,
+            stdout: JSON.stringify({
+              artifacts: [{ name: `route-chain-ironman-plan-stages-s9-${'a'.repeat(40)}`, expired: false }],
+            }),
+          };
+        }
+        if (args[0] === 'run' && args[1] === 'download') {
+          mkdirSync(join(out1, 'seed-9'), { recursive: true });
+          return { status: 0, stdout: '' };
+        }
+        return { status: 1, stdout: '' };
+      },
+    });
+    expect(res1).toBe(join(out1, 'seed-9'));
+    expect(calls1.some(c => c[1]?.includes('/workflows/ci.yml/runs'))).toBe(false);
+
+    // 2) Cross-branch fallback when master has no passing dispatch runs for the route.
+    const out2 = join(dir, 'fallback');
+    const res2 = downloadMasterHydrationArtifact({
+      route: 'ironman-plan-stages',
+      seed: 8,
+      outDir: out2,
+      branch: 'master',
+      repo: 'Giftedx/rs-sdk-bot',
+      gh: args => {
+        if (args[0] === 'api' && args[1]?.includes('branch=master')) {
+          return { status: 0, stdout: JSON.stringify({ workflow_runs: [] }) };
+        }
+        if (args[0] === 'api' && args[1]?.includes('/workflows/ci.yml/runs?event=workflow_dispatch&status=success')) {
+          return {
+            status: 0,
+            stdout: JSON.stringify({
+              workflow_runs: [{ id: 48004685467, display_title: 'CI route=ironman-plan-stages seeds=7,8,9 args=--no-speculate ref=' }],
+            }),
+          };
+        }
+        if (args[0] === 'api' && args[1]?.includes('/runs/48004685467/artifacts')) {
+          return {
+            status: 0,
+            stdout: JSON.stringify({
+              artifacts: [{ name: `route-chain-ironman-plan-stages-s8-${'b'.repeat(40)}`, expired: false }],
+            }),
+          };
+        }
+        if (args[0] === 'run' && args[1] === 'download') {
+          mkdirSync(join(out2, 'seed-8'), { recursive: true });
+          return { status: 0, stdout: '' };
+        }
+        return { status: 1, stdout: '' };
+      },
+    });
+    expect(res2).toBe(join(out2, 'seed-8'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
