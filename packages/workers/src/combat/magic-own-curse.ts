@@ -2,16 +2,18 @@
 import { accountOf as defaultAccountOf, finish, getWorld as defaultGetWorld, openBot, sessionDied } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
+import { componentId } from '../../../core/src/logout';
 import { waitUntil } from '../../../core/src/ticks';
 import { knownBanks } from '../../../core/src/trip';
 import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
 import { runBlackDhideSetsSession } from '../bank-artisan/crafting-production';
 import { runSmeltBatch, runSmithBatch } from '../bank-artisan/smithing';
+import { KNIFE, NORMAL_LOGS } from '../gather/knife-reset';
 import { ESSENCE_SITES, type EssenceSite, runEssenceGatherer } from '../gather/mining';
-import { MINING_PICKAXES_DESC } from '../gather/tools';
+import { MINING_PICKAXES_DESC, WOODCUTTING_AXES_DESC } from '../gather/tools';
 import { NORTH_BANK } from '../logistics/trade-helpers';
-import { DRAYNOR_BANK, ESSENCE, nearestBankForAltar } from '../runecraft/altars';
+import { ESSENCE, nearestBankForAltar } from '../runecraft/altars';
 import { RUNE_BANK_XP_RATE, runRuneBankCraft } from '../runecraft/bank-craft';
 import { isStopFilePresent } from '../stop';
 import { AIR, BODY, COINS, EARTH, MIND, SPLASH_SITES, WATER, runSplash, splashPlan } from './magic';
@@ -20,6 +22,11 @@ import type { CombatSession } from './types';
 import { levelForXp, xpForLevel } from './xp';
 
 export const SPLASH_STAFF_IDS = [1385, 1399, 1407] as const;
+export const STAFF_OF_FIRE_ID = 1387;
+export const FIRE_RUNE_ID = 554;
+export const NATURE_RUNE_ID = 561;
+export const IRON_PLATEBODY_ID = 1115;
+export const IRON_PLATEBODY_NOTE_ID = 1116;
 export const IRON_BAR_ID = 2351;
 export const IRON_ORE_ID = 440;
 export const BLUE_DHIDE_ID = 1751;
@@ -273,6 +280,10 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
 
     const openBankChecked = async (stage: string) => {
         check(stage);
+        if (s.sdk.getState()?.bank?.isOpen && s.bankObservation?.()) {
+            bankItemsNow();
+            return;
+        }
         const gen = s.bankObservation?.()?.generation ?? 0;
         const r = await s.bot.openBank();
         if (!r.success || !(await waitUntil(s, () => stop() || (!!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen), { timeoutTicks: 15 }))) {
@@ -330,6 +341,82 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
         await s.bot.closeBank();
     }
 
+    // Consume owned Nature runes on surplus banked Iron platebodies (325 XP/t vs 145 XP/t Curse + RC overhead).
+    if (magicLevel() >= 55 && magicLevel() < targetLevel && typeof s.direct === 'function' && !stop()) {
+        const xpRate = options.xpRate ?? RUNE_BANK_XP_RATE;
+        const maxByXp = Math.ceil((xpForLevel(targetLevel) - magicXp()) / (65 * xpRate));
+        const naturesAvail = bankCount(NATURE_RUNE_ID) + invCount(NATURE_RUNE_ID);
+        const plateAvail = Math.max(0, bankCount(IRON_PLATEBODY_ID) - 1);
+        const hasFireStaff = totalOwned(STAFF_OF_FIRE_ID) > 0;
+        const maxByFire = hasFireStaff ? Infinity : Math.floor(totalOwned(FIRE_RUNE_ID) / 5);
+        const alchTarget = Math.min(naturesAvail, plateAvail, maxByXp, maxByFire);
+        if (alchTarget >= 1) {
+            const near = nearestKnownBank(pos());
+            if (near && pos() && cheb(pos()!, near) > 12) {
+                const tr = await travel(s, near);
+                if (!tr.ok) throw Error(`route refusal pre-alch bank: ${tr.detail ?? 'walk failed'}`);
+            }
+            if (hasFireStaff && eqCount(STAFF_OF_FIRE_ID) < 1 && eq().length > 0) {
+                await unequipAll('pre-alch-unequip');
+            }
+            if (inv().length > 0) await depositAll('pre-alch-deposit');
+            await openBankChecked('pre-alch-withdraw');
+            if (hasFireStaff && eqCount(STAFF_OF_FIRE_ID) < 1 && invCount(STAFF_OF_FIRE_ID) < 1) {
+                await withdrawFastOrBot(s, [{ id: STAFF_OF_FIRE_ID, amount: 1 }], { timeoutTicks: 8 });
+            } else if (!hasFireStaff && invCount(FIRE_RUNE_ID) < alchTarget * 5) {
+                const needFire = Math.min(bankCount(FIRE_RUNE_ID), alchTarget * 5 - invCount(FIRE_RUNE_ID));
+                if (needFire > 0) await withdrawFastOrBot(s, [{ id: FIRE_RUNE_ID, amount: needFire }], { timeoutTicks: 8 });
+            }
+            if (invCount(NATURE_RUNE_ID) < alchTarget) {
+                const needNat = Math.min(bankCount(NATURE_RUNE_ID), alchTarget - invCount(NATURE_RUNE_ID));
+                if (needNat > 0) await withdrawFastOrBot(s, [{ id: NATURE_RUNE_ID, amount: needNat }], { timeoutTicks: 8 });
+            }
+            const plateRow = (s.sdk.getState()?.bank?.items ?? []).find(i => i.id === IRON_PLATEBODY_ID) ?? (bankCount(IRON_PLATEBODY_ID) > 0 ? IRON_PLATEBODY_ID : undefined);
+            if (plateRow !== undefined) {
+                const wd = await s.bot.withdrawItem(plateRow, alchTarget, { asNote: true });
+                if (wd.success) {
+                    await waitUntil(s, () => stop() || invCount(IRON_PLATEBODY_NOTE_ID) > 0 || invCount(IRON_PLATEBODY_ID) > 0, { timeoutTicks: 10 });
+                }
+            }
+            await s.bot.closeBank();
+            if (invCount(STAFF_OF_FIRE_ID) > 0 && eqCount(STAFF_OF_FIRE_ID) < 1) {
+                await equipBatchFastOrBot(s, [STAFF_OF_FIRE_ID], { timeoutTicks: 8, stop });
+            }
+            const highAlchComp = componentId('magic:highlvl_alchemy');
+            for (let i = 0; i < alchTarget && magicLevel() < targetLevel && !stop(); i++) {
+                const alchItem = inv().find(x => x.id === IRON_PLATEBODY_NOTE_ID || x.id === IRON_PLATEBODY_ID);
+                if (!alchItem || invCount(NATURE_RUNE_ID) < 1 || (eqCount(STAFF_OF_FIRE_ID) < 1 && invCount(FIRE_RUNE_ID) < 5)) break;
+                if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) {
+                    await s.direct({ type: 'closeModal', reason: 'SDK' });
+                }
+                const castTick = s.tick();
+                const xpBefore = magicXp();
+                const natBefore = invCount(NATURE_RUNE_ID);
+                const reply = (await s.direct({ type: 'spellOnItem', slot: alchItem.slot, spellComponent: highAlchComp, reason: 'SDK' })) as { success?: boolean } | undefined;
+                if (reply?.success === false) break;
+                // highlvl_alchemy sets p_delay(3), clearing 5 ticks after cast; animId can revert earlier.
+                await waitUntil(
+                    s,
+                    () =>
+                        stop()
+                        || ((magicXp() > xpBefore || invCount(NATURE_RUNE_ID) < natBefore)
+                            && s.tick() - castTick >= 5
+                            && (pos()?.animId ?? -1) === -1),
+                    { timeoutTicks: 10 },
+                );
+                if (magicXp() > xpBefore) totalCasts++;
+                else break;
+            }
+            await unequipAll('post-alch-unequip');
+            if (inv().length > 0) {
+                await depositAll('post-alch-deposit');
+                await s.bot.closeBank();
+            } else if (s.sdk.getState()?.bank?.isOpen) {
+                await s.bot.closeBank();
+            }
+        }
+    }
+
     for (let round = 0; round < 3 && magicLevel() < targetLevel && !stop(); round++) {
         const missingIronBarsNeeded = SPLASH_IRON_ARMOR
             .filter(p => totalOwned(p.id) < 1)
@@ -380,13 +467,21 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
                 if (!tr.ok) throw Error(`route refusal essence bank (${plan.site}): ${tr.detail ?? 'walk failed'}`);
             }
 
+            const bestOwnedPick = (MINING_PICKAXES_DESC as readonly number[]).find(id => totalOwned(id) > 0);
+            const useKnifeCap =
+                typeof s.direct === 'function' &&
+                bestOwnedPick !== undefined &&
+                bestOwnedPick !== MINING_PICKAXES_DESC[0] &&
+                totalOwned(KNIFE) > 0 &&
+                (totalOwned(NORMAL_LOGS) > 0 || (WOODCUTTING_AXES_DESC as readonly number[]).some(id => totalOwned(id) > 0));
+            const perTrip = useKnifeCap ? 26 : 28;
             let essBanked = 0;
             let failStreak = 0;
             while (essBanked < plan.mineNeeded && !stop()) {
                 const rem = plan.mineNeeded - essBanked;
-                const fullTrips = Math.floor(rem / 28);
+                const fullTrips = Math.floor(rem / perTrip);
                 const maxTrips = Math.max(1, fullTrips);
-                const bankAt = fullTrips > 0 ? 28 : rem;
+                const bankAt = fullTrips > 0 ? perTrip : rem;
                 const res = await gather(s as Session, {
                     cap: Math.min(remainingCap(), maxTrips * 400 + 1000),
                     bankAt,
@@ -422,7 +517,7 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
         for (const phase of plan.phases) {
             if (stop()) break;
             if (phase.altar === 'air' && phase.targetLevel && rcLevel() >= phase.targetLevel) continue;
-            const bankTile = phase.altar === 'air' ? DRAYNOR_BANK : nearestBankForAltar(phase.altar);
+            const bankTile = nearestBankForAltar(phase.altar);
             if (pos() && cheb(pos()!, bankTile) > 80) {
                 const tr = await travel(s, bankTile);
                 if (!tr.ok) throw Error(`route refusal ${phase.altar} bank: ${tr.detail ?? 'walk failed'}`);

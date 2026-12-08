@@ -21,14 +21,16 @@ import { type PathDeps, goTo, sessionWalker, walkPath } from '../../../core/src/
 import { gameDialAddress } from '../../../core/src/websocket-proxy';
 import { parseConfigs } from '../../../knowledge/src/config';
 import type { BotWorldState, NearbyLoc } from '../../../../vendor/rs-sdk/sdk/types';
-import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, protectedLogSlot } from './knife-reset';
+import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, knifeCut, protectedLogSlot, type KnifeAction } from './knife-reset';
 import { runVisibleGroundLoot } from './loot';
 import { MINING_SITES, oreLag, runRotationMining, siteRocks, siteTiles } from './mining-rotation';
 import { defaultApproach, defaultWalkTargetPersist } from './runtime';
 import {
     MINING_PICKAXES_DESC,
+    WOODCUTTING_AXES_DESC,
     type ShopRetryGate,
     bestMiningPickaxe,
+    bestWoodcuttingAxe,
     crossedTierBoundary,
     executeShopToolPurchase,
     gearById,
@@ -1839,14 +1841,41 @@ export function findVarrockBankBooth(
 
 export async function mineEssenceBatch(
     s: Session,
-    o: { count: () => number; full: () => boolean; stop: () => boolean; busy: () => boolean; click: () => Promise<unknown>; gain: (n: number) => void; skipInitialClick?: boolean },
+    o: {
+        count: () => number;
+        full: () => boolean;
+        stop: () => boolean;
+        busy: () => boolean;
+        click: () => Promise<unknown>;
+        gain: (n: number) => void;
+        skipInitialClick?: boolean;
+        knife?: {
+            cut: () => KnifeAction[] | undefined;
+            loc: { x: number; z: number; id: number; opIndex: number };
+            direct: (action: KnifeAction) => Promise<unknown>;
+        };
+    },
 ) {
     let held = o.count();
     let lastOutput = s.tick();
     let lastClick = s.tick();
     let prevX = s.sdk?.getState?.()?.player?.worldX;
     let prevZ = s.sdk?.getState?.()?.player?.worldZ;
-    if (!o.skipInitialClick) await o.click();
+    const sendKnifeCycle = async (): Promise<boolean> => {
+        if (!o.knife) return false;
+        const cut = o.knife.cut();
+        if (!cut) return false;
+        const actions: KnifeAction[] = [
+            ...cut,
+            { type: 'interactLoc', x: o.knife.loc.x, z: o.knife.loc.z, locId: o.knife.loc.id, optionIndex: o.knife.loc.opIndex, reason: 'SDK' },
+        ];
+        await Promise.all(actions.map(a => o.knife!.direct(a)));
+        lastClick = s.tick();
+        return true;
+    };
+    if (!o.skipInitialClick) {
+        if (!(await sendKnifeCycle())) await o.click();
+    }
     while (!o.stop() && !o.full()) {
         await waitTicks(s, 1);
         const curPlayer = s.sdk?.getState?.()?.player;
@@ -1856,7 +1885,8 @@ export async function mineEssenceBatch(
             lastClick = s.tick();
         }
         const current = o.count();
-        if (current > held) {
+        const gained = current > held;
+        if (gained) {
             o.gain(current - held);
             lastOutput = s.tick();
         }
@@ -1867,8 +1897,15 @@ export async function mineEssenceBatch(
         const st = s.sdk?.getState?.();
         if (st?.dialog?.isOpen || st?.modalOpen) {
             await s.direct?.({ type: 'closeModal', reason: 'SDK' });
-            await o.click();
+            if (!(await sendKnifeCycle())) await o.click();
             lastClick = s.tick();
+            continue;
+        }
+        if (o.knife) {
+            if (gained || s.tick() - Math.max(lastOutput, lastClick) >= 7) {
+                if (!(await sendKnifeCycle())) await o.click();
+                lastClick = s.tick();
+            }
             continue;
         }
         if (s.tick() - Math.max(lastOutput, lastClick) > 10) {
@@ -2026,10 +2063,26 @@ export async function runEssenceGatherer(
     };
     const shopGate: ShopRetryGate = {};
     const BEST_PICKAXE = PICKAXES[0]!;
+    const hasBestPick = () => eq().some(i => i.slot === 3 && i.id === BEST_PICKAXE);
+    const hasKnife = () => inv().some(i => i.id === KNIFE);
+    const hasNormalLog = () => inv().some(i => i.id === NORMAL_LOGS);
+    const currentPickSignature = () => {
+        const wornId = eq().find(i => i.slot === 3)?.id ?? 0;
+        const tier = tierBoundaryOf(miningLevel(), [1, 6, 21, 31, 41]);
+        return `${tier}:${wornId}`;
+    };
+    let pickCheckedSignature = '';
+    let knifeEligible = true;
+    let lastBankItems: readonly { id: number; count: number }[] | undefined;
+    const captureBankItems = () => {
+        const items = s.bankObservation?.()?.items;
+        if (items) lastBankItems = items;
+        return items;
+    };
     const needsPickCheck = () =>
-        miningLevel() < 41 ||
-        !eq().some(i => i.slot === 3 && i.id === BEST_PICKAXE) ||
-        inv().some(i => PICKAXES.includes(i.id));
+        inv().some(i => PICKAXES.includes(i.id)) ||
+        (pickCheckedSignature !== currentPickSignature() &&
+            (miningLevel() < 41 || !hasBestPick()));
     let closingBankTick = -1;
     const openDoorIfNeeded = async () => {
         const door = (st()?.nearbyLocs ?? []).find(
@@ -2103,6 +2156,10 @@ export async function runEssenceGatherer(
             const booth = () => pickNearestDirectBankLoc(st()?.nearbyLocs, { x: site.bank.x, z: site.bank.z, level: 0 }, pos(), { boundsRadius: 6 });
             if (!booth()) await walk(site.bank.x, site.bank.z, 2, () => !!booth(), true);
             active();
+            if (await tryOpenBankerNpc(s as any, { targetBank: { x: site.bank.x, z: site.bank.z, level: 0 }, boundsRadius: 6, maxDistance: 2, requireObservation: true, timeoutTicks: 4, stop: over })) {
+                active();
+                return;
+            }
             const b = booth();
             if (hasFastBank && b && typeof s.sdk.sendInteractLoc === 'function') {
                 await dismissModalIfOpen();
@@ -2151,10 +2208,21 @@ export async function runEssenceGatherer(
         if (!(await waitUntil(s, () => over() || !!s.bankObservation?.(), { timeoutTicks: 10 }))) {
             throw new Error('no essence progress: deposit bank observation unavailable');
         }
+        captureBankItems();
         active();
         const beforeBank = s.bankObservation!()!.items.filter(i => isEssence(i.id)).reduce((n, i) => n + i.count, 0);
         const held = essenceCount();
-        const ids = new Set(inv().filter(i => !PICKAXES.includes(i.id)).map(i => i.id));
+        const keepKnifeForMoreTrips =
+            hasFastBank &&
+            knifeEligible &&
+            !hasBestPick() &&
+            hasKnife() &&
+            hasNormalLog() &&
+            !over() &&
+            s.tick() - start < o.cap &&
+            (o.maxTrips === undefined || trips + (held > 0 ? 1 : 0) < o.maxTrips);
+        const keepSet = keepKnifeForMoreTrips ? new Set<number>([...PICKAXES, KNIFE, NORMAL_LOGS]) : new Set<number>(PICKAXES);
+        const ids = new Set(inv().filter(i => !keepSet.has(i.id)).map(i => i.id));
         for (const id of ids) {
             active();
             const item = inv().find(i => i.id === id);
@@ -2273,7 +2341,13 @@ export async function runEssenceGatherer(
     const checkPickaxe = async () => {
         active();
         await upgradeOwnedEssencePick(s, { openBank, stop: over });
+        captureBankItems();
+        pickCheckedSignature = currentPickSignature();
         active();
+        if (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips)) {
+            await ensureKnifeAndLogs();
+            if (!st()?.bank?.isOpen) return;
+        }
         if (canNonBlockingBankClose()) {
             closingBankTick = s.tick();
             await action('close-upgrade-bank', () => s.direct!({ type: 'closeModal', reason: 'SDK' }));
@@ -2282,6 +2356,91 @@ export async function runEssenceGatherer(
         await action('close-upgrade-bank', () => s.bot.closeBank());
         if (!(await waitUntil(s, () => over() || !st()?.bank.isOpen, { timeoutTicks: 5 })) || over() || st()?.bank.isOpen) {
             throw Error('essence pick bank close unobserved');
+        }
+    };
+    const ensureKnifeAndLogs = async () => {
+        if (!hasFastBank || !knifeEligible || hasBestPick() || (hasKnife() && hasNormalLog())) return;
+        const singleTinyTrip = o.maxTrips !== undefined && o.maxTrips <= 1 && o.bankAt <= 5;
+        const canPrepareFrom = (items: readonly { id: number; count: number }[]) => {
+            const knifeOk = hasKnife() || items.some(i => i.id === KNIFE && i.count > 0);
+            const logOk = hasNormalLog() || items.some(i => i.id === NORMAL_LOGS && i.count > 0);
+            const wcLevel = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 1;
+            const axeOk = !!bestWoodcuttingAxe([...inv(), ...eq(), ...items], { woodcutting: wcLevel }, { enforceAxeLevel: true }).bestUsable;
+            return knifeOk && (logOk || (!singleTinyTrip && axeOk));
+        };
+        if (lastBankItems && !canPrepareFrom(lastBankItems)) {
+            knifeEligible = false;
+            return;
+        }
+        await openBank();
+        if (!(await waitUntil(s, () => over() || !!s.bankObservation?.(), { timeoutTicks: 10 })) || over()) return;
+        const bankItems = captureBankItems() ?? s.bankObservation!()!.items;
+        const knifeAvailable = hasKnife() || bankItems.some(i => i.id === KNIFE && i.count > 0);
+        const logInBank = bankItems.some(i => i.id === NORMAL_LOGS && i.count > 0);
+        const wcLevel = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 1;
+        const axePlan = bestWoodcuttingAxe([...inv(), ...eq(), ...bankItems], { woodcutting: wcLevel }, { enforceAxeLevel: true });
+        if (!knifeAvailable || (!hasNormalLog() && !logInBank && (singleTinyTrip || !axePlan.bestUsable))) {
+            knifeEligible = false;
+            return;
+        }
+        const findBankRow = (id: number) => (st()?.bank?.items ?? []).find(i => i.id === id) ?? id;
+        if (!hasKnife()) {
+            if (bankItems.some(i => i.id === KNIFE && i.count > 0)) {
+                await s.bot.withdrawItem(findBankRow(KNIFE), 1);
+                await waitUntil(s, () => over() || hasKnife(), { timeoutTicks: 8 });
+            }
+        }
+        if (!hasNormalLog() && logInBank) {
+            if ((s.bankObservation?.()?.items ?? bankItems).some(i => i.id === NORMAL_LOGS && i.count > 0)) {
+                await s.bot.withdrawItem(findBankRow(NORMAL_LOGS), 1);
+                await waitUntil(s, () => over() || hasNormalLog(), { timeoutTicks: 8 });
+            }
+        }
+        if (!hasNormalLog() && axePlan.bestUsable && !singleTinyTrip) {
+            const axeId = axePlan.bestUsable.item.id;
+            const hasAxeReady = inv().some(i => i.id === axeId) || eq().some(i => i.id === axeId);
+            if (!hasAxeReady) {
+                if ((s.bankObservation?.()?.items ?? bankItems).some(i => i.id === axeId && i.count > 0)) {
+                    await s.bot.withdrawItem(findBankRow(axeId), 1);
+                    await waitUntil(s, () => over() || inv().some(i => i.id === axeId), { timeoutTicks: 8 });
+                }
+            }
+            if (st()?.bank?.isOpen) {
+                await action('close-knife-bank', () => s.bot.closeBank());
+                await waitUntil(s, () => over() || !st()?.bank.isOpen, { timeoutTicks: 5 });
+            }
+            const findNormalTree = () =>
+                (st()?.nearbyLocs ?? [])
+                    .filter(l => /^tree$/i.test(l.name) && l.reachable !== false && l.optionsWithIndex.some(op => /^chop down$/i.test(op.text)))
+                    .sort((a, b) => dist(a, pos() ?? a) - dist(b, pos() ?? b))[0];
+            let tree = findNormalTree();
+            if (!tree) {
+                const fallbackTreeTile = yanille ? { x: 2620, z: 3101 } : { x: 3261, z: 3430 };
+                await walk(fallbackTreeTile.x, fallbackTreeTile.z, 4, () => !!findNormalTree(), true);
+                tree = findNormalTree();
+            }
+            if (tree) {
+                const op = tree.optionsWithIndex.find(x => /^chop down$/i.test(x.text))!;
+                await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op.opIndex);
+                await waitUntil(s, () => over() || hasNormalLog(), { timeoutTicks: 30 });
+            }
+            await openBank();
+            if (await waitUntil(s, () => over() || !!s.bankObservation?.(), { timeoutTicks: 10 })) {
+                for (const id of new Set(inv().filter(i => !PICKAXES.includes(i.id) && i.id !== KNIFE && i.id !== NORMAL_LOGS).map(i => i.id))) {
+                    const row = inv().find(i => i.id === id);
+                    if (row) await depositObserved(s, row).catch(() => undefined);
+                }
+            }
+        }
+        if (!hasKnife() || !hasNormalLog()) knifeEligible = false;
+        if (st()?.bank?.isOpen) {
+            if (canNonBlockingBankClose()) {
+                closingBankTick = s.tick();
+                await action('close-knife-bank', () => s.direct!({ type: 'closeModal', reason: 'SDK' }));
+            } else {
+                await action('close-knife-bank', () => s.bot.closeBank());
+                await waitUntil(s, () => over() || !st()?.bank.isOpen, { timeoutTicks: 5 });
+            }
         }
     };
     const teleportToMine = async () => {
@@ -2448,16 +2607,17 @@ export async function runEssenceGatherer(
             (st()?.nearbyLocs ?? []).find(
                 l => (l.id === 2491 || /blankrunestone|rune essence/i.test(l.name)) && dist(targetRock, l) <= 6 && l.reachable !== false,
             );
+        const useKnife = hasFastBank && !hasBestPick() && hasKnifeAndLogs(inv());
         let rockLoc = findRock();
         let preClicked = false;
-        if (hasFastBank && !rockLoc && typeof s.sdk.sendInteractLoc === 'function') {
+        if (hasFastBank && !useKnife && !rockLoc && typeof s.sdk.sendInteractLoc === 'function') {
             const directReply = await s.sdk.sendInteractLoc(targetRock.x, targetRock.z, 2491, 1);
             if (directReply?.success && directLocRouted(directReply)) {
                 preClicked = true;
             }
         }
         if (!preClicked && !rockLoc) {
-            await walk(targetRock.x, targetRock.z, 8, hasFastBank ? () => !!findRock() : undefined);
+            await walk(targetRock.x, targetRock.z, 8, hasFastBank && !useKnife ? () => !!findRock() : undefined);
             rockLoc = findRock();
         } else if (!hasFastBank && dist(targetRock, pos() ?? targetRock) > 10) {
             await walk(targetRock.x, targetRock.z, 8);
@@ -2470,6 +2630,10 @@ export async function runEssenceGatherer(
             );
         }
         if (!preClicked && !rockLoc) throw new Error('Rune essence rock not found in range');
+        if (useKnife && pos() && essenceRockFootprintDist(targetRock, pos()!) > 1) {
+            await walk(targetRock.x, targetRock.z, 1, () => !!pos() && essenceRockFootprintDist(targetRock, pos()!) <= 1);
+            rockLoc = findRock() ?? rockLoc;
+        }
         const clickLoc = preClicked
             ? { x: targetRock.x, z: targetRock.z, id: 2491, opIndex: 1 }
             : {
@@ -2488,6 +2652,15 @@ export async function runEssenceGatherer(
                 totalMined += n;
             },
             skipInitialClick: preClicked,
+            ...(useKnife && typeof s.direct === 'function'
+                ? {
+                    knife: {
+                        cut: () => knifeCut(inv(), componentId('skill_multi3:make1_a')),
+                        loc: clickLoc,
+                        direct: (act: KnifeAction) => s.direct!({ ...act, reason: act.reason ?? 'SDK' }),
+                    },
+                }
+                : {}),
         });
     };
     const bankLoad = async () => {
@@ -2517,6 +2690,9 @@ export async function runEssenceGatherer(
             if (over() || essenceCount() > 0) throw Error('no essence progress: final load not banked');
             if (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips) && needsPickCheck()) {
                 await action('check-pickaxe', checkPickaxe);
+            }
+            if (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips)) {
+                await ensureKnifeAndLogs();
             }
             active();
         } finally {
