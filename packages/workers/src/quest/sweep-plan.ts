@@ -1015,10 +1015,13 @@ export function scorpionCureJourney(from: Tile, b: Pick<Buy, 'id' | 'count' | 'n
 // The walk takes the Karamja boat to Port Sarim, so the sweep withdraws a fare. A strict account has no law runes
 // (other bot farms empty the rune shops); with 0 coins the walk found no route (hosted run 47445321395, seeds 7, 8, 9:
 // WALK_KARAMJA_FARE ... coins=0, then WALK_NO_ROUTE from 2938,3106).
-export const QUEST_TELEPORT_WALKS: Record<string, { magic: number; law: number }> = { grandtree: { magic: 25, law: 1 } };
+export const QUEST_TELEPORT_WALKS: Record<string, { magic: number; law: number; walks?: number }> = {
+    grandtree: { magic: 25, law: 1 },
+    grail: { magic: 45, law: 8, walks: 2 },
+};
 export const teleportWalkFare = (quest: string, magic: number, laws: number): number => {
     const t = QUEST_TELEPORT_WALKS[quest];
-    return t && (magic < t.magic || laws < t.law) ? BOAT_FARES : 0;
+    return t && (magic < t.magic || laws < t.law) ? BOAT_FARES * (t.walks ?? 1) : 0;
 };
 
 export const fares = (from: Tile, targets: readonly Tile[], acct?: Pick<Account, 'skills'>, scorpionBuys: readonly Buy[] = []) =>
