@@ -21,6 +21,7 @@ import {
     COMBINE_SOURCES,
     COW,
     FIRE_TICKS,
+    IDENTIFY_SOURCES,
     KILL_SOURCES,
     LOC_SOURCES,
     MILK,
@@ -59,7 +60,7 @@ type GatherCtx = {
 const SOURCE_WALKS = 6;
 const SOURCE_CANDIDATES = 24;
 function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): Tile[] {
-    if (g.how === 'combine' || g.how === 'burn') return [here];
+    if (g.how === 'combine' || g.how === 'burn' || g.how === 'identify') return [here];
     return openTiles(
         g.how === 'milk' ? nearest(cows(), here)
             : g.how === 'loc' ? [LOC_SOURCES[g.id]!.tile]
@@ -346,6 +347,28 @@ async function stepCombine(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
     return 'wait';
 }
 
+async function stepIdentify(ctx: GatherCtx, g: Gather, before: number): Promise<StepOutcome> {
+    const { s, st, held } = ctx;
+    const src = IDENTIFY_SOURCES[g.id]!;
+    const herb = (st()?.inventory ?? []).find((i: any) => i.id === src.from);
+    if (!herb) return { error: `identifying ${g.id} needs ${src.from} in the pack` };
+    await s.sdk.sendUseItem(herb.slot, 1);
+    await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 6 });
+    return held(g.id) > before ? 'wait' : 'continue';
+}
+
+async function climbDownToGround(s: Session, st: () => any, here: () => Tile): Promise<void> {
+    for (let i = 0; i < 3 && here().level > 0; i++) {
+        const lvl = here().level;
+        const down = (st()?.nearbyLocs ?? [])
+            .filter((l: any) => (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text)))
+            .sort((a: any, b: any) => a.distance - b.distance)[0];
+        if (!down) break;
+        await s.bot.interactLoc(down, /climb-down/i);
+        await waitUntil(s, () => here().level < lvl, { timeoutTicks: 30 });
+    }
+}
+
 async function stepPick(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
     const { s, st } = ctx;
     const src = PICK_SOURCES[g.id]!, plant = (st()?.nearbyLocs ?? []).filter((l: any) => l.id === src.loc && (l.optionsWithIndex ?? []).some((o: any) => src.option.test(o.text))).sort((a: any, b: any) => a.distance - b.distance)[0];
@@ -568,7 +591,13 @@ export async function gatherItems(
     const ctx: GatherCtx = { s, st, held, here, walk, gathers, targets };
 
     for (const [i, g] of gathers.entries()) {
-        const target = goals[i]!, sources = gatherSources(g, here(), skillLevel);
+        const target = goals[i]!;
+        let sources = gatherSources(g, here(), skillLevel);
+        // An upstairs shop buy (e.g. Magic Store owner on level 1) leaves here().level > 0; descend first when ground sources exist.
+        if (!sources.length && here().level > 0) {
+            await climbDownToGround(s, st, here);
+            sources = gatherSources(g, here(), skillLevel);
+        }
         // Spawns lie in clusters (three egg spawns within 4 tiles beyond White Wolf Mountain): one with no route rules out
         // the rest of its cluster, so the walk moves on to the next place rather than searching the same ground again.
         const unreachable: Tile[] = [];
@@ -593,6 +622,7 @@ export async function gatherItems(
                         : g.how === 'burn' ? await stepBurn(ctx, g, before)
                         : g.how === 'use' ? await stepUse(ctx, g, at, before)
                         : g.how === 'combine' ? await stepCombine(ctx, g)
+                        : g.how === 'identify' ? await stepIdentify(ctx, g, before)
                         : g.how === 'pick' ? await stepPick(ctx, g)
                         : g.how === 'npc' ? await stepNpc(ctx, g, before)
                         : g.how === 'kill' ? await stepKill(ctx, g, tally)
@@ -608,12 +638,7 @@ export async function gatherItems(
             if (g.how === 'kill') console.log(`QUEST_SWEEP_KILLS ${JSON.stringify({ item: g.id, at, fights: tally.fights, kills: tally.kills, drops: tally.drops, idle: tally.idle, ticks: s.tick() - tally.start, held: held(g.id), target })}`);
         }
         // The route search plans from the ground floor: come down from an upstairs source.
-        for (let i = 0; i < 3 && here().level > 0; i++) {
-            const lvl = here().level, down = (st()?.nearbyLocs ?? []).filter((l: any) => (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))).sort((a: any, b: any) => a.distance - b.distance)[0];
-            if (!down) break;
-            await s.bot.interactLoc(down, /climb-down/i);
-            await waitUntil(s, () => here().level < lvl, { timeoutTicks: 30 });
-        }
+        await climbDownToGround(s, st, here);
         console.log(`QUEST_SWEEP_GATHER ${JSON.stringify({ item: g.id, how: g.how, count: g.count, held: held(g.id), target })}`);
         if (held(g.id) < target) return `gathered ${g.count - (target - held(g.id))} of ${g.count} item ${g.id} (${g.how})`;
     }

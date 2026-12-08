@@ -163,6 +163,8 @@ export type { SweepApiOptions };
 type Item = { id: number; count: number };
 // Fremennik market NPCs refuse trade until The Fremennik Trials is complete (viking.npc / shops).
 const VIKING_LOCKED_SHOPS = new Set([1282, 1300, 1301, 1303, 1315, 1316]);
+// Gu'Tanoth ogre shops require Watchtower completion to pass the city gate (ogre.npc / watchtower).
+const WATCHTOWER_LOCKED_SHOPS = new Set([873, 874]);
 
 export type ApiSweepDeps = {
     open: typeof openBot;
@@ -1112,13 +1114,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (held.length) console.log(`QUEST_SWEEP_HELD ${JSON.stringify({ held, missing: heldMissing(), banked: heldMissing().filter((id) => countItems(rows(), id) > 0) })}`);
             if (seekGhostSkull && retainedGhostBankSkull(ghostState(), pack(), s.sdk.getEquipment(), rows())) p.withdraw.push({ id: 553, count: 1 });
             const empty = emptyShopIds();
-            const vikingComplete = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES.viking)?.state === 'complete';
+            const flags = questFlags(s.client);
+            const vikingComplete = flags?.find((f) => f.name === QUEST_NAMES.viking)?.state === 'complete';
+            const watchtowerComplete = flags?.find((f) => f.name === QUEST_NAMES.watchtower)?.state === 'complete';
             const ranked = (d: string, at: Tile) =>
                 empty.has(itemIdOf(d) ?? -1)
                     ? []
                     : sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s))
-                          .filter((n) => vikingComplete || !VIKING_LOCKED_SHOPS.has(n.npcId))
-                          .map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile, title: n.title }));
+                          .filter((n) => (vikingComplete || !VIKING_LOCKED_SHOPS.has(n.npcId)) && (watchtowerComplete || !WATCHTOWER_LOCKED_SHOPS.has(n.npcId)))
+                          .map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile, title: n.title, stock: n.stock }));
             const shops = (items: readonly Item[]) => shopPlan(items, here(), catalogItem, (d, at) => ranked(d, at)[0] ?? null, ranked);
             const sellerAt = (id: number) => {
                 const it = catalogItem(id);
@@ -1142,8 +1146,22 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 return it && id !== COINS ? ranked(it.debugname, here()).flatMap((n) => (n.title ? [n.title] : [])) : [];
             };
             const gatherWith = (magic: number, missing: readonly Item[] = p.missing) => {
-                const plan = (sell: (id: number) => number) =>
-                    questGatherPlan(quest, missing, here(), gatherSeller(sell, process.env, stockAt), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'), skill);
+                const plan = (sell: (id: number) => number) => {
+                    const g = questGatherPlan(quest, missing, here(), gatherSeller(sell, process.env, stockAt), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'), skill);
+                    const need257 = g.gathers.find((step) => step.id === 257 && step.how === 'identify');
+                    if (need257) {
+                        const owned257 = countItems(pack(), 257) + countItems(rows(), 257);
+                        const owned207 = countItems(pack(), 207) + countItems(rows(), 207);
+                        if (owned257 >= need257.count) {
+                            g.gathers = g.gathers.filter((step) => step.id !== 257 && step.id !== 207);
+                            g.still.push({ id: 257, count: need257.count });
+                        } else if (owned207 > 0) {
+                            g.gathers = g.gathers.filter((step) => !(step.id === 207 && step.how === 'kill'));
+                            if (!g.tools.some((t) => t.id === 207)) g.tools.push({ id: 207, count: Math.min(need257.count, owned207) });
+                        }
+                    }
+                    return g;
+                };
                 return plan(visitedShopSeller(plan(sellerAt).still, titles, sellerAt));
             };
             let gather = gatherWith(mkit ? skill('Magic') : 1);
