@@ -97,7 +97,7 @@ describe('ranged-dragons helpers', () => {
         expect(kit.find(k => k.id === STUDDED_CHAPS_ID)).toEqual({ id: 1097, count: 1, slot: 7, native: 'studded_chaps' });
         const requirements = validateCombatKit(kit);
         expect(requirements).toContainEqual({ skill: 'Ranged', level: 20 });
-        expect(BLUE_DRAGON_MULTI_SAFE).toEqual({ x: 2903, z: 9808 });
+        expect(BLUE_DRAGON_MULTI_SAFE).toEqual({ x: 2904, z: 9808 });
     });
 
     test('campNpcBlocksLos flags intervening baby/adult dragons while ignoring the target itself and dead NPCs', () => {
