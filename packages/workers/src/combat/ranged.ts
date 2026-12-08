@@ -2468,8 +2468,72 @@ export type CampProfile = {
 const CAMP_WEAPON_RANGE: Readonly<Record<number, number>> = { 861: 7, 837: 10 };
 let campPathfinding: typeof import('../../../../vendor/rs-sdk/sdk/pathfinding') | undefined;
 let campRsmod: typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') | undefined;
+/** Matches server LineValidator rayCastLine step check for NPCs (`BLOCK_NPC_AND_PLAYERS`) blocking LoS before target tile. */
+export function campNpcBlocksLos(
+    from: { x: number; z: number },
+    target: Pick<NearbyNpc, 'x' | 'z' | 'tileX' | 'tileZ'> & { index?: number },
+    targetSize: number,
+    npcs: readonly Pick<NearbyNpc, 'index' | 'id' | 'hp' | 'x' | 'z' | 'tileX' | 'tileZ'>[],
+    npcSize: (id: number) => number,
+): boolean {
+    const swX = target.tileX ?? target.x;
+    const swZ = target.tileZ ?? target.z;
+    const coord = (a: number, b: number, size: number) => (a >= b ? a : a + size - 1 <= b ? a + size - 1 : b);
+    const startX = from.x;
+    const startZ = from.z;
+    const endX = coord(swX, startX, targetSize);
+    const endZ = coord(swZ, startZ, targetSize);
+    if (startX === endX && startZ === endZ) return false;
+    const boxes: Array<{ x0: number; z0: number; x1: number; z1: number }> = [];
+    for (const n of npcs) {
+        if ((target.index !== undefined && n.index === target.index) || n.hp === 0) continue;
+        const sz = npcSize(n.id);
+        const nx = n.tileX ?? n.x;
+        const nz = n.tileZ ?? n.z;
+        boxes.push({ x0: nx, z0: nz, x1: nx + sz - 1, z1: nz + sz - 1 });
+    }
+    if (boxes.length === 0) return false;
+    const hitsOther = (cx: number, cz: number) =>
+        !(cx === endX && cz === endZ) && boxes.some(b => cx >= b.x0 && cx <= b.x1 && cz >= b.z0 && cz <= b.z1);
+    const dx = endX - startX;
+    const dz = endZ - startZ;
+    const adx = Math.abs(dx);
+    const adz = Math.abs(dz);
+    const HALF = 32768;
+    if (adx > adz) {
+        const offX = dx >= 0 ? 1 : -1;
+        const offZ = dz >= 0 ? 0 : -1;
+        let scaledZ = (startZ << 16) + HALF + offZ;
+        const tangent = ((dz << 16) / adx) | 0;
+        let cx = startX;
+        while (cx !== endX) {
+            cx += offX;
+            const cz = scaledZ >> 16;
+            if (hitsOther(cx, cz)) return true;
+            scaledZ += tangent;
+            const nz = scaledZ >> 16;
+            if (nz !== cz && hitsOther(cx, nz)) return true;
+        }
+    } else {
+        const offX = dx >= 0 ? 0 : -1;
+        const offZ = dz >= 0 ? 1 : -1;
+        let scaledX = (startX << 16) + HALF + offX;
+        const tangent = ((dx << 16) / adz) | 0;
+        let cz = startZ;
+        while (cz !== endZ) {
+            cz += offZ;
+            const cx = scaledX >> 16;
+            if (hitsOther(cx, cz)) return true;
+            scaledX += tangent;
+            const nx = scaledX >> 16;
+            if (nx !== cx && hitsOther(nx, cz)) return true;
+        }
+    }
+    return false;
+}
+
 /** A target the worn weapon reaches from the camp's safespot without a step. */
-export function campShootable(p: CampProfile, weapon: number | undefined) {
+export function campShootable(p: CampProfile, weapon: number | undefined, extraFlag = 0) {
     const range = CAMP_WEAPON_RANGE[weapon ?? -1] ?? 10;
     const size = p.size ?? 1;
     return (n: Pick<NearbyNpc, 'x' | 'z' | 'tileX' | 'tileZ'>): boolean => {
@@ -2478,7 +2542,7 @@ export function campShootable(p: CampProfile, weapon: number | undefined) {
         if (dist > range) return false;
         (campPathfinding ??= require('../../../../vendor/rs-sdk/sdk/pathfinding') as typeof import('../../../../vendor/rs-sdk/sdk/pathfinding')).initPathfinding();
         campRsmod ??= require('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') as typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
-        return campRsmod.hasLineOfSight(0, p.safe.x, p.safe.z, sw.x, sw.z, 1, 1, size, size, 0);
+        return campRsmod.hasLineOfSight(0, p.safe.x, p.safe.z, sw.x, sw.z, 1, 1, size, size, extraFlag);
     };
 }
 
@@ -2523,7 +2587,7 @@ export function campDeathCredit(o: { witness: boolean; foreign: boolean; xp: num
 export async function runRangedCamp(
     s: CombatSession,
     p: CampProfile,
-    o: { cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean; keepRetaliateOff?: boolean; skipLootIds?: readonly number[] },
+    o: { cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean; keepRetaliateOff?: boolean; skipLootIds?: readonly number[]; shootable?: (n: NearbyNpc) => boolean; injuryFloor?: number },
 ) {
     if (!Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 10000) throw Error('invalid camp cap');
     holdSessionEater(s.sdk);
@@ -2536,6 +2600,9 @@ export async function runRangedCamp(
     const held = (id: number) => countPackItems(inv(), id);
     const p0 = player();
     const hp0 = hp();
+    // Default: any damage ends the camp. A caller whose safespot can take a stray step (sight differs from the
+    // client's view by a tick) passes a lower floor so a single chip hit does not abort a kill.
+    const injuryFloor = o.injuryFloor === undefined ? hp0 : Math.min(hp0, o.injuryFloor);
     const near = () => {
         const q = player();
         return !!q && q.level === 0 && Math.max(Math.abs(q.worldX - p.safe.x), Math.abs(q.worldZ - p.safe.z)) <= 1;
@@ -2545,7 +2612,7 @@ export async function runRangedCamp(
     const ARROW_SET = new Set<number>(ARROWS.map(a => a.id));
     const wornWeapon = eq().find(i => i.slot === 3)?.id;
     const isMsb = wornWeapon === MSB_ID;
-    const shootable = campShootable(p, wornWeapon);
+    const shootable = o.shootable ?? campShootable(p, wornWeapon);
     const tileOf = (n: NearbyNpc) => `${n.tileX ?? n.x},${n.tileZ ?? n.z}`;
     const blocked = new Map<number, string>();
     const reach = (n: NearbyNpc) => shootable(n) && blocked.get(n.index) !== tileOf(n);
@@ -2594,7 +2661,7 @@ export async function runRangedCamp(
     const otherPlayers = () => st()?.nearbyPlayers.some(n => n.name.toLowerCase() !== p0.name.toLowerCase()) ?? true;
     const unsafe = () => {
         const q = player();
-        return !q || q.isDead || q.lifeId !== p0.lifeId || q.level !== 0 || hp() < hp0;
+        return !q || q.isDead || q.lifeId !== p0.lifeId || q.level !== 0 || hp() < injuryFloor;
     };
     const over = () => ended || unsafe() || foreign || !!o.stop?.() || s.tick() - start >= o.cap;
     let specAt = -99;
@@ -2651,11 +2718,31 @@ export async function runRangedCamp(
             await waitUntil(s, () => over() || st()?.combatStyle?.currentStyle === 1, { timeoutTicks: 6 });
         }
         if (over()) throw Error('camp stopped before attack');
+        const onSafe = () => player()?.worldX === p.safe.x && player()?.worldZ === p.safe.z;
+        // A walk back can be swallowed by a hit or a target re-path on the same tick: send it again every 3 ticks.
+        const STRAY_LIMIT = 30;
+        const returnSafe = async () => {
+            const until = s.tick() + STRAY_LIMIT;
+            while (!onSafe() && !over() && s.tick() < until) {
+                await s.sdk.sendWalk(p.safe.x, p.safe.z);
+                await waitUntil(s, () => over() || onSafe(), { timeoutTicks: 3 });
+            }
+            if (!onSafe() && !over()) throw Error('camp walk back to the safespot missing');
+        };
+        const resendWalk = (since: number) => {
+            const age = s.tick() - since;
+            if (age > STRAY_LIMIT) throw Error('camp walk back to the safespot missing');
+            if (age > 0 && age % 3 === 0) void s.sdk.sendWalk(p.safe.x, p.safe.z);
+        };
         let acknowledged = false;
         let sawTarget = false;
         let attackOp = 2;
         let admissionDeadline = s.tick() + 24;
         for (let attempt = 0; attempt < 16 && s.tick() <= admissionDeadline && !over(); attempt++) {
+            if (!onSafe()) {
+                await returnSafe();
+                if (over()) break;
+            }
             if (aggressor()) {
                 await clearAggressor();
                 admissionDeadline = Math.max(admissionDeadline, s.tick() + 24);
@@ -2663,7 +2750,7 @@ export async function runRangedCamp(
             const before = st()!;
             const revision = Math.max(0, ...before.gameMessages.map(m => m.observationId ?? 0));
             const tick = s.tick();
-            const target = selectCampTarget(before.nearbyNpcs, p, own, shootable);
+            const target = selectCampTarget(before.nearbyNpcs, p, own, reach);
             if (!target) {
                 // A dragon in reach can walk out of it between the caller's check and this tick: wait inside the window.
                 await waitTicks(s, 1);
@@ -2677,17 +2764,24 @@ export async function runRangedCamp(
             if (!(await s.sdk.sendInteractNpc(target.index, option.opIndex)).success) throw Error('camp attack refused');
             await waitUntil(
                 s,
-                () => over() || xp() > xp0 || countPackItems(eq(), activeAmmoId) + held(activeAmmoId) < ammo0 || campCombatRefusal(st()?.gameMessages ?? [], revision, tick),
+                () => over() || !onSafe() || xp() > xp0 || countPackItems(eq(), activeAmmoId) + held(activeAmmoId) < ammo0 || campCombatRefusal(st()?.gameMessages ?? [], revision, tick),
                 { timeoutTicks: 12 },
             );
+            if (!onSafe()) {
+                blocked.set(target.index, tileOf(target));
+                await returnSafe();
+            }
             if (xp() > xp0 || countPackItems(eq(), activeAmmoId) + held(activeAmmoId) < ammo0) {
                 acknowledged = true;
                 break;
             }
-            if (!campCombatRefusal(st()?.gameMessages ?? [], revision, tick)) throw Error('camp attack had no observed ammo or damage effect');
-            // player_combat.rs2:118 locks single-way combat for 8 ticks (add(%lastcombat, 8) > map_clock);
-            // retry across the window so admission settles on the earliest legal tick without a blind 8t stall.
-            await waitTicks(s, 1);
+            if (campCombatRefusal(st()?.gameMessages ?? [], revision, tick)) {
+                // player_combat.rs2:118 locks single-way combat for 8 ticks (add(%lastcombat, 8) > map_clock);
+                // retry across the window so admission settles on the earliest legal tick without a blind 8t stall.
+                await waitTicks(s, 1);
+                continue;
+            }
+            if (!blocked.has(target.index)) throw Error('camp attack had no observed ammo or damage effect');
         }
         if (!acknowledged) throw Error(sawTarget ? 'camp single-combat admission did not settle' : 'fresh or undamaged native camp target missing');
         let lastProgress = s.tick();
@@ -2709,13 +2803,12 @@ export async function runRangedCamp(
             // A target that walks past the weapon's reach pulls the account after it (player_combat.rs2:10). A walk to
             // the safespot ends the attack; the camp attacks again from the safespot once the target is back in reach.
             const cur = st()?.nearbyNpcs.find(n => n.index === targetIndex && n.id === p.npc);
-            const onSafe = () => player()?.worldX === p.safe.x && player()?.worldZ === p.safe.z;
             if (cur && cur.hp !== 0 && cur.animId !== p.deathAnim && !reach(cur)) {
                 if (strayAt === undefined) {
                     strayAt = s.tick();
                     await s.sdk.sendWalk(p.safe.x, p.safe.z);
                 } else if (!onSafe()) {
-                    if (s.tick() - strayAt > 6) throw Error('camp walk back to the safespot missing');
+                    resendWalk(strayAt);
                 } else {
                     // A fresh dragon in reach replaces a target that stays out of reach; avoid stalling 180t on a blocked tile.
                     const alt = selectCampTarget(st()?.nearbyNpcs ?? [], p, own, reach);
@@ -2747,10 +2840,15 @@ export async function runRangedCamp(
             unreachableAt = undefined;
             if (strayAt !== undefined) {
                 if (!onSafe()) {
-                    if (s.tick() - strayAt > 6) throw Error('camp walk back to the safespot missing');
+                    resendWalk(strayAt);
                     continue;
                 }
-                if (cur) await s.sdk.sendInteractNpc(cur.index, attackOp);
+                const next = cur && reach(cur) ? cur : selectCampTarget(st()?.nearbyNpcs ?? [], p, own, reach);
+                if (next) {
+                    targetIndex = next.index;
+                    attackOp = next.optionsWithIndex.find(v => /^attack$/i.test(v.text))!.opIndex;
+                    await s.sdk.sendInteractNpc(next.index, attackOp);
+                }
                 strayAt = undefined;
                 lastAttack = s.tick();
             }
@@ -2768,7 +2866,7 @@ export async function runRangedCamp(
             wasOnSafe = true;
             // An attack the single-combat lock refused (player_combat.rs2:118, 8 ticks) or that ended goes again
             // after 6 ticks without damage, as the black dragon camp does (REATTACK).
-            if (cur && onSafe() && s.tick() - Math.max(lastProgress, lastAttack) >= 6) {
+            if (cur && reach(cur) && onSafe() && s.tick() - Math.max(lastProgress, lastAttack) >= 6) {
                 await s.sdk.sendInteractNpc(cur.index, attackOp);
                 lastAttack = s.tick();
             }
@@ -2871,7 +2969,12 @@ export async function runRangedCamp(
                     if (!result.ok || !near()) throw Error('safespot return failed');
                 }
                 if (swappedShield && !eq().some(i => i.slot === 3 && i.id === MSB_ID) && held(MSB_ID) > 0) {
-                    await equipBatchFastOrBot(s, [MSB_ID], { timeoutTicks: 4, stop: () => ended || !!player()?.isDead });
+                    const reEquip = [MSB_ID, ...(o.recoverAmmo && activeAmmoId > 0 && held(activeAmmoId) > 0 ? [activeAmmoId] : [])];
+                    await equipBatchFastOrBot(s, reEquip, {
+                        timeoutTicks: 4,
+                        stop: () => ended || !!player()?.isDead,
+                        ...(activeAmmoId > 0 ? { stackIds: new Set([activeAmmoId]) } : {}),
+                    });
                 }
                 if (!o.keepRetaliateOff && st()?.autoRetaliateEnabled !== initialRetaliate) {
                     await s.direct({ type: 'clickComponent', componentId: initialRetaliate ? 150 : 151, reason: 'restore camp auto-retaliate' });

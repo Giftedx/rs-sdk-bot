@@ -26,7 +26,7 @@ const WALLS: Array<[number, number]> = [[3504, 3314], [3504, 3315], [3504, 3316]
     [3507, 3314], [3507, 3318], [3508, 3314], [3508, 3315], [3508, 3316], [3508, 3317], [3508, 3318]];
 const wallLevel = (id: number): number => (id >= 4068 && id <= 4078 ? id - 4068 : id >= 4079 && id <= 4089 ? id - 4079 : -1);
 
-const q = await openQuest({ cap: 5000 });
+const q = await openQuest({ cap: 5000, burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/completed a quest|quest complete/i) > 0) questDone = true; });
@@ -97,26 +97,49 @@ try {
         // From stage 55 Razmire's talk menu has "Can you open a store for me?" before the store menu (razmire_keelgan.rs2:205-208).
         if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /building store/i], () => !!q.st()?.shop?.isOpen, 40);
         if (!q.st()?.shop?.isOpen) await q.fail(`${label}: store not open`);
+        while (q.cnt(ITEM.logs) > 1) {
+            const extraLog = q.inv().find((it: any) => it.id === ITEM.logs);
+            if (!extraLog) break;
+            await q.s.direct({ type: 'dropItem', slot: extraLog.slot, reason: 'SDK' });
+            await q.waitTicks(1);
+        }
+        if (label === 'store 2' && q.cnt(ITEM.remains) > 1) {
+            const extraRemains = q.inv().find((it: any) => it.id === ITEM.remains);
+            if (extraRemains) {
+                await q.s.direct({ type: 'dropItem', slot: extraRemains.slot, reason: 'SDK' });
+                await q.waitTicks(1);
+            }
+        }
         const free = 28 - q.inv().length;
-        // Swamp paste stacks, so a set takes two slots and the paste one more. Seven sets rebuild the whole temple
-        // (six ran out just before the end), so one trip buys eight when the pack has room.
-        const sets = Math.max(1, Math.min(8, Math.floor((free - 1) / 2)));
+        // Buy olive oil on store 2 (after Ulsquire takes 1 remains) or store 1 when an odd slot wouldn't hold another set.
+        const wantOliveNow = !first(ITEM.olive) && (label === 'store 2' || (free >= 2 && free % 2 === 0));
+        if (wantOliveNow) {
+            await q.s.bot.closeShop();
+            await q.waitTicks(1);
+            await open(`${label} general`, 'razmire', visible('razmire') ? 3 : 1);
+            if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /general store/i], () => !!q.st()?.shop?.isOpen, 40);
+            await q.s.bot.buyFromShop(/olive oil/i, 1);
+            await q.waitUntil(() => !!first(ITEM.olive), 4);
+            await q.s.bot.closeShop();
+            await q.waitTicks(1);
+            await open(label, 'razmire', visible('razmire') ? 4 : 1);
+            if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /building store/i], () => !!q.st()?.shop?.isOpen, 40);
+        }
+        const freeNow = 28 - q.inv().length;
+        // Swamp paste stacks, so a set takes two slots and the paste one more.
+        const sets = Math.max(1, Math.min(8, Math.floor((freeNow - 1) / 2)));
         for (const [re, id, n] of [[/^plank$/i, ITEM.plank, sets], [/limestone brick/i, ITEM.brick, sets], [/swamp paste/i, ITEM.paste, 5 * sets]] as Array<[RegExp, number, number]>) {
             for (let k = 0; k < 4 && q.cnt(id) < n; k++) {
+                if (!q.st()?.shop?.isOpen) {
+                    await open(label, 'razmire', visible('razmire') ? 4 : 1);
+                    if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /building store/i], () => !!q.st()?.shop?.isOpen, 40);
+                }
                 const r: any = await q.s.bot.buyFromShop(re, n - q.cnt(id));
                 if (!r.success) console.log(`WARN buy ${re}: ${r.message}`);
             }
         }
         await q.s.bot.closeShop();
         await q.waitTicks(1);
-        if (label === 'store 1' && !first(ITEM.olive)) {
-            // Olive oil for the sacred oil from the general store on the same visit (razmire_keelgan.rs2:192-193).
-            await open(`${label} general`, 'razmire', 1);
-            await chat([/open a store for me/i, /general store/i], () => !!q.st()?.shop?.isOpen, 40);
-            await q.s.bot.buyFromShop(/olive oil/i, 1);
-            await q.s.bot.closeShop();
-            await q.waitTicks(1);
-        }
         console.log(`BUY ${label} olive=${first(ITEM.olive) ?? 0} planks=${q.cnt(ITEM.plank)} bricks=${q.cnt(ITEM.brick)} paste=${q.cnt(ITEM.paste)} coins=${q.cnt(ITEM.coins)} at ${q.T()}`);
     };
     // MT_FROM=ulsquire (debug preset quest_mortton_ulsquire): the state after Ulsquire sees a remains (47).
@@ -157,13 +180,16 @@ try {
         let kills = 0, patrol = 0;
         // The shadows wander 30 tiles from their spawns (mortton_shades.npc) and drift to the temple (proof logs).
         const PATROL = [{ x: 3488, z: 3285 }, { x: 3487, z: 3274 }, { x: 3480, z: 3280 }, { x: 3484, z: 3297 }, { x: 3497, z: 3292 }, { x: 3499, z: 3306 }, { x: 3500, z: 3316 }, { x: 3496, z: 3279 }];
+        const badLoot = new Set<string>();
         for (let i = 0; i < 80 && q.cnt(ITEM.remains) < 5; i++) {
             await q.guard('shades');
-            const ground = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.remains && g.distance <= 8);
+            const ground = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.remains && g.distance <= 8 && !badLoot.has(`${g.x},${g.z}`));
             if (ground) {
                 const r0 = q.cnt(ITEM.remains);
-                await q.s.bot.pickupItem(ground);
-                await q.waitUntil(() => q.cnt(ITEM.remains) > r0, 6);
+                const pr = await q.s.bot.pickupItem(ground);
+                if (!pr.success || !(await q.waitUntil(() => q.cnt(ITEM.remains) > r0, 5))) {
+                    badLoot.add(`${ground.x},${ground.z}`);
+                }
                 continue;
             }
             const t = shadeOn() ?? shadow();
@@ -177,10 +203,11 @@ try {
             }
             await q.s.direct({ type: 'interactNpc', npcIndex: t.index, optionIndex: q.opIndex(t, /attack/i), reason: 'SDK' });
             const idx = t.index;
-            await q.waitUntil(() => !(q.st()?.nearbyNpcs ?? []).some((n: any) => n.index === idx && /loar/i.test(n.name) && (n.hp ?? 1) > 0) || (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.remains && g.distance <= 3), 40);
+            const lootReady = (dist: number) => (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.remains && g.distance <= dist && !badLoot.has(`${g.x},${g.z}`));
+            await q.waitUntil(() => !(q.st()?.nearbyNpcs ?? []).some((n: any) => n.index === idx && /loar/i.test(n.name) && (n.hp ?? 1) > 0) || lootReady(3), 40);
             kills++;
             // The remains drop after the death animation (obj_add after npc_death, mortton_shades.rs2:7-13).
-            await q.waitUntil(() => (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.remains && g.distance <= 4), 6);
+            await q.waitUntil(() => lootReady(4), 6);
             if (kills <= 12) console.log(`SHADE ${q.T()} t=${t.name}@${t.x},${t.z} reach=${t.reachable} after=${JSON.stringify((q.st()?.nearbyNpcs ?? []).filter((n: any) => n.index === idx).map((n: any) => [n.name, n.hp, n.maxHp]))} ground=${JSON.stringify((q.st()?.groundItems ?? []).filter((g: any) => g.distance <= 6).map((g: any) => [g.id, g.name]))} msg=${(q.st()?.gameMessages ?? []).slice(-1)[0]?.text}`);
         }
         if (q.cnt(ITEM.remains) < 5) await q.fail(`remains ${q.cnt(ITEM.remains)}`);
@@ -255,8 +282,9 @@ try {
     // Done when the overlay counts all 15 walls (temple_repaired_p 100, :236-252), a build saw it and moved the stage
     // to 60 (the message, :80-84), and the sanctity holds the 10% that the altar and the oil need (:176,290) after the
     // drain of 30 a 100 ticks (:160-164). A temple that another player built still needs that build.
+    // Lighting the altar and sanctifying olive oil only require 10% sanctity (flamtaer_temple.rs2:178,287).
     const allowed = () => q.msgCount(/allowed to light the holy fire/i) > 0;
-    for (let i = 0; i < 400 && !(repairedP() >= 100 && allowed() && sanctityP() >= 40); i++) {
+    for (let i = 0; i < 400 && !(repairedP() >= 100 && allowed() && sanctityP() >= 15); i++) {
         await q.guard('temple');
         if (!hasSet() && resourcesP() < 1) {
             // Out of resources: the next trip to the builders' store.
@@ -286,7 +314,7 @@ try {
         }
         await q.opLoc(w, q.opIndex(w, /repair/i));
         ops++;
-        await q.waitUntil(() => (l0 !== 10 && wallLevel(wallAt(wx, wz)?.id ?? -1) === 10) || q.dialogOpen() || (repairedP() >= 100 && allowed() && sanctityP() >= 40) || (!hasSet() && resourcesP() < 1), l0 === 10 ? 6 : 60);
+        await q.waitUntil(() => (l0 !== 10 && wallLevel(wallAt(wx, wz)?.id ?? -1) === 10) || q.dialogOpen() || (repairedP() >= 100 && allowed() && sanctityP() >= 15) || (!hasSet() && resourcesP() < 1), l0 === 10 ? 6 : 60);
         if (i % 10 === 0) console.log(`TEMPLE ${q.T()} levels=${levels().join(',')} repaired=${repairedP()} resources=${resourcesP()} sanctity=${sanctityP()} sets=${q.cnt(ITEM.plank)}`);
     }
     if (repairedP() < 100 || !allowed()) await q.fail(`temple ${repairedP()} allowed=${allowed()}`);

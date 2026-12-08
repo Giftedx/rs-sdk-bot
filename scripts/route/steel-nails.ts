@@ -17,8 +17,12 @@ import { leaveTrollStronghold } from '../../packages/workers/src/quest/sweep-tra
 import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
 
 export const COAL = 453, STEEL_BAR = 2353, STEEL_NAILS = 1539;
+const COINS = 995, IRON_PLATEBODY = 1115;
 export const DORIC_ANVIL = { id: 2782, x: 2950, z: 3451 };
 export const DORIC_ANVIL_STAND = { x: 2951, z: 3451, level: 0 };
+const FALADOR_GENERAL_STORE = { x: 2956, z: 3387, level: 0 };
+const COIN_TOPUP_THRESHOLD = 6_500;
+const MIN_BANK_PLATES_KEEP = 10;
 // The dwarven mine under Falador: five iron rocks (3036-3045, 9769-9777) beside eleven coal rocks outside the Mining
 // Guild (Mining 60; the account has 56). The gather takes the six rocks nearest the place it starts, so it starts at an
 // iron rock there. The two coal rocks west of Falador gave 4 coal and the gather then walked off to a rock with no route
@@ -30,6 +34,51 @@ const NAILS = smithRecipe(STEEL_NAILS);
 export const steelBarsFor = (nails: number, held = 0) => Math.max(0, Math.ceil((nails - held) / NAILS.amount));
 
 const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const bankCount = (s: Session, id: number) =>
+    (s.sdk.getState()?.bank?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+
+async function openFaladorGeneralStore(s: Session) {
+    for (let i = 0; i < 6 && !s.sdk.getState()?.shop?.isOpen; i++) {
+        const npc = s.sdk.findNearbyNpc(/^shop (keeper|assistant)$/i);
+        if (npc) {
+            const op = npc.optionsWithIndex?.find(o => /trade/i.test(o.text))?.opIndex ?? 3;
+            await s.sdk.sendInteractNpc(npc.index, op);
+            if (await waitUntil(s, () => !!s.sdk.getState()?.shop?.isOpen, { timeoutTicks: 8 })) break;
+        }
+        const sh = await s.bot.openShop(/^shop (keeper|assistant)$/i);
+        if (sh.success || s.sdk.getState()?.shop?.isOpen) break;
+        await waitTicks(s, 1);
+    }
+    if (!s.sdk.getState()?.shop?.isOpen) throw Error('Falador General Store did not open');
+}
+
+async function topUpCoinsFromBankPlates(s: Session) {
+    for (let trip = 0; trip < 4; trip++) {
+        const totalCoins = held(s, COINS) + bankCount(s, COINS);
+        const bankPlates = bankCount(s, IRON_PLATEBODY);
+        if (totalCoins >= COIN_TOPUP_THRESHOLD || bankPlates < MIN_BANK_PLATES_KEEP * 2) return;
+        const freeSlots = 28 - s.sdk.getInventory().length;
+        const sellCount = Math.min(freeSlots, bankPlates - MIN_BANK_PLATES_KEEP);
+        if (sellCount <= 0) return;
+        const plateRow = s.sdk.getState()?.bank?.items.find(i => i.id === IRON_PLATEBODY && i.count > 0);
+        if (!plateRow) return;
+        if (!(await s.bot.withdrawItem(plateRow, sellCount)).success) throw Error('iron platebody withdraw refused');
+        await waitUntil(s, () => held(s, IRON_PLATEBODY) > 0, { timeoutTicks: 4 });
+        await s.bot.closeBank();
+
+        await walk(s, FALADOR_GENERAL_STORE, 'Falador general store');
+        await openFaladorGeneralStore(s);
+        const plate = s.sdk.getInventory().find(i => i.id === IRON_PLATEBODY);
+        if (plate) await s.bot.sellToShop(plate, held(s, IRON_PLATEBODY));
+        await s.bot.closeInterface();
+
+        await walk(s, FALADOR_WEST_BANK, 'Falador bank');
+        if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) {
+            throw Error('Falador bank did not reopen after platebody sale');
+        }
+        await depositPack(s, i => i.id === STEEL_NAILS || i.id === STEEL_BAR || i.id === KNIFE || i.id === NORMAL_LOG);
+    }
+}
 
 async function withdraw(s: Session, id: number, what: string) {
     if (held(s, id) > 0 || s.sdk.getEquipment().some(e => e.id === id)) return;
@@ -90,6 +139,7 @@ export async function steelNails(s: Session, nails = 12) {
         const extra = s.sdk.getInventory().find(i => i.id === NORMAL_LOG);
         if (extra) await s.bot.depositItem(extra, held(s, NORMAL_LOG) - 1);
     }
+    await topUpCoinsFromBankPlates(s);
     await withdraw(s, HAMMER, 'hammer');
     if (!s.sdk.getEquipment().some(e => PICKAXES.includes(e.id)) && !PICKAXES.some(id => held(s, id) > 0)) {
         const row = s.sdk.getState()?.bank?.items.find(i => PICKAXES.includes(i.id));
