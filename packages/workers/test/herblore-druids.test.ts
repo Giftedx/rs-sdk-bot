@@ -11,8 +11,10 @@ import {
     VIAL_WATER_ID,
     WIZARDS_GUILD_VIALS,
     chooseDruidSite,
+    chooseTeleportSpellForLeg,
     cleanableDirtyIds,
     parseHerbloreDruidsOptions,
+    pickBestMeleeWeapon,
     planStrictHerbloreAction,
 } from '../src/bank-artisan/herblore-druids';
 import { waypointChain } from '../src/bank-artisan/herblore';
@@ -121,5 +123,48 @@ describe('herblore-druids planner & site selection', () => {
         expect(toEdge && toEdge.length > 2).toBe(true);
         const toArdy = waypointChain(EDGEVILLE_BANK, ARDY_NORTH_BANK, SURFACE_TRAVEL_HUBS, 150);
         expect(toArdy && toArdy.length > 2).toBe(true);
+    });
+
+    test('pickBestMeleeWeapon prefers 1-handed Excalibur/Adamant sword over 2-handed Steel claws', () => {
+        expect(pickBestMeleeWeapon({ 3097: 1, 35: 1 })).toBe(35);
+        expect(pickBestMeleeWeapon({ 3097: 1, 1287: 1, 1359: 1 })).toBe(1287);
+        expect(pickBestMeleeWeapon({ 3097: 1 })).toBe(3097);
+    });
+
+    test('chooseTeleportSpellForLeg gates Watchtower and supports Staff of water for Falador', () => {
+        const yanille = { x: 2612, z: 3093, level: 0 };
+        const falador = { x: 2946, z: 3368, level: 0 };
+        expect(
+            chooseTeleportSpellForLeg({
+                to: yanille,
+                magic: 59,
+                itwatchtower: 1,
+                stock: { 557: 10, 563: 10, 556: 10, 554: 10 },
+            }),
+        ).toBe('varrock');
+        expect(
+            chooseTeleportSpellForLeg({
+                to: yanille,
+                magic: 59,
+                itwatchtower: 13,
+                stock: { 557: 10, 563: 10, 556: 10, 554: 10 },
+            }),
+        ).toBe('watchtower');
+        expect(
+            chooseTeleportSpellForLeg({
+                to: falador,
+                magic: 66,
+                itwatchtower: 13,
+                stock: { 556: 10, 563: 10, 1383: 1 },
+            }),
+        ).toBe('falador');
+        expect(
+            chooseTeleportSpellForLeg({
+                to: falador,
+                magic: 66,
+                itwatchtower: 13,
+                stock: { 556: 10, 563: 10 },
+            }),
+        ).toBe('camelot');
     });
 });
