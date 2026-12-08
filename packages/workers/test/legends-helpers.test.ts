@@ -7,6 +7,7 @@ import {
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
+import { ensurePrayerPots } from '../src/quest/legends-prep';
 
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
@@ -147,7 +148,197 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
 
         expect(slotsUsed(shiloSwapLoadout('A', fullBank))).toBeLessThanOrEqual(26);
         expect(slotsUsed(shiloSwapLoadout('B', fullBank))).toBeLessThanOrEqual(27);
+        expect(slotsUsed(shiloSwapLoadout('B_SOLO', fullBank))).toBeLessThanOrEqual(27);
         expect(slotsUsed(shiloSwapLoadout('C', fullBank))).toBeLessThanOrEqual(27);
         expect(slotsUsed(shiloSwapLoadout('E', fullBank))).toBeLessThanOrEqual(26);
+    });
+});
+
+describe('ensurePrayerPots', () => {
+    test('returns immediately when bank already has wantPots and farms Ardy druids when Ranarrs are missing', async () => {
+        const fast = await ensurePrayerPots({} as any, { 2434: 1, 139: 1 }, 2);
+        expect(fast).toEqual({ 2434: 1, 139: 1 });
+
+        let tick = 0;
+        const moves: Array<{ label: string; x: number; z: number }> = [];
+        let bankItems: Array<{ id: number; name: string; count: number; slot: number }> = [
+            { id: 1523, name: 'Lockpick', count: 1, slot: 0 },
+            { id: 385, name: 'Shark', count: 10, slot: 1 },
+            { id: 1333, name: 'Rune scimitar', count: 1, slot: 2 },
+            { id: 227, name: 'Vial of water', count: 2, slot: 3 },
+            { id: 231, name: 'Snape grass', count: 2, slot: 4 },
+        ];
+        const state: any = {
+            player: { worldX: 2616, worldZ: 3333, level: 0, combat: { inCombat: false } },
+            inventory: [] as Array<{ id: number; name: string; count: number; slot: number }>,
+            equipment: [] as Array<{ id: number; name: string; slot: number }>,
+            bank: { isOpen: true, items: bankItems },
+            nearbyLocs: [
+                { id: 2213, name: 'Bank booth', x: 2616, z: 3332, distance: 1, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
+                { id: 2554, name: 'Door', x: 2565, z: 3356, distance: 1, optionsWithIndex: [{ text: 'Open', opIndex: 1 }, { text: 'Picklock', opIndex: 2 }] },
+            ],
+            nearbyNpcs: [
+                { index: 11, id: 181, name: 'Chaos druid', x: 2562, z: 3356, distance: 1, inCombat: false, reachable: true },
+            ],
+            groundItems: [] as Array<{ id: number; name: string; x: number; z: number; distance: number; count: number }>,
+        };
+        const reindex = () => {
+            state.inventory = state.inventory.map((it: any, idx: number) => ({ ...it, slot: idx }));
+            state.bank.items = bankItems.filter((b) => b.count > 0);
+        };
+        const addInv = (id: number, count: number, name = `Item ${id}`) => {
+            const ex = state.inventory.find((i: any) => i.id === id);
+            if (ex && (id === 995)) ex.count += count;
+            else {
+                for (let k = 0; k < count; k++) state.inventory.push({ id, name, count: 1, slot: state.inventory.length });
+            }
+            reindex();
+        };
+        const rmInv = (id: number, count: number) => {
+            let rem = count;
+            state.inventory = state.inventory.filter((it: any) => {
+                if (it.id !== id || rem <= 0) return true;
+                rem--;
+                return false;
+            });
+            reindex();
+        };
+        const addBank = (id: number, count: number, name = `Item ${id}`) => {
+            const ex = bankItems.find((b) => b.id === id);
+            if (ex) ex.count += count;
+            else bankItems.push({ id, name, count, slot: bankItems.length });
+            reindex();
+        };
+        const listeners = new Set<() => void>();
+        let pumping = false;
+        const pump = () => {
+            if (pumping || listeners.size === 0) return;
+            pumping = true;
+            queueMicrotask(() => {
+                pumping = false;
+                if (listeners.size === 0) return;
+                tick++;
+                for (const cb of [...listeners]) cb();
+                if (listeners.size > 0) pump();
+            });
+        };
+        const q: any = {
+            s: {
+                tick: () => tick,
+                onTick: (cb: () => void) => { listeners.add(cb); pump(); return () => listeners.delete(cb); },
+                ended: new Promise(() => {}),
+                bankObservation: () => (state.bank.isOpen ? { items: state.bank.items, generation: tick } : undefined),
+                sdk: {
+                    getState: () => state,
+                    getInventory: () => state.inventory,
+                    getEquipment: () => state.equipment,
+                    getNearbyLocs: () => state.nearbyLocs,
+                    sendUseEquipmentItem: async (slot: number) => {
+                        const eq = state.equipment.find((e: any) => e.slot === slot);
+                        if (eq) {
+                            state.equipment = state.equipment.filter((e: any) => e.slot !== slot);
+                            addInv(eq.id, 1, eq.name);
+                        }
+                        return { success: true };
+                    },
+                },
+                bot: {
+                    openBank: async () => { state.bank.isOpen = true; return { success: true }; },
+                    equipItem: async (item: any) => {
+                        rmInv(item.id, 1);
+                        state.equipment.push({ id: item.id, name: item.name, slot: 3 });
+                        return { success: true };
+                    },
+                    depositItem: async (item: any) => {
+                        const cnt = state.inventory.filter((i: any) => i.id === item.id).length;
+                        rmInv(item.id, cnt);
+                        addBank(item.id, cnt, item.name);
+                        return { success: true };
+                    },
+                    pickupItem: async (g: any) => {
+                        state.groundItems = state.groundItems.filter((it: any) => it !== g);
+                        addInv(g.id, 1, g.name);
+                        return { success: true };
+                    },
+                },
+                direct: async (cmd: any) => {
+                    if (cmd.type === 'closeModal') state.bank.isOpen = false;
+                    else if (cmd.type === 'bankWithdraw') {
+                        const b = bankItems.find((x: any) => x.slot === cmd.slot);
+                        if (b) {
+                            const take = cmd.amount === -1 ? b.count : Math.min(b.count, cmd.amount);
+                            b.count -= take;
+                            addInv(b.id, take, b.name);
+                        }
+                    } else if (cmd.type === 'bankDeposit') {
+                        const c = state.inventory.find((x: any) => x.slot === cmd.slot);
+                        if (c) {
+                            rmInv(c.id, 1);
+                            addBank(c.id, 1, c.name);
+                        }
+                    } else if (cmd.type === 'useInventoryItem') {
+                        const it = state.inventory.find((x: any) => x.slot === cmd.slot);
+                        if (it?.id === 207) {
+                            rmInv(207, 1);
+                            addInv(257, 1, 'Ranarr weed');
+                        }
+                    } else if (cmd.type === 'walkTo') {
+                        state.player.worldX = cmd.x;
+                        state.player.worldZ = cmd.z;
+                    }
+                    return { success: true };
+                },
+            },
+            st: () => state,
+            pos: () => ({ worldX: state.player.worldX, worldZ: state.player.worldZ, level: 0 }),
+            inv: () => state.inventory,
+            cnt: (id: number) => state.inventory.filter((i: any) => i.id === id).length,
+            has: (id: number) => state.inventory.some((i: any) => i.id === id),
+            slot: (id: number) => state.inventory.find((i: any) => i.id === id)?.slot,
+            near: (tx: number, tz: number, tol = 0) => Math.max(Math.abs(state.player.worldX - tx), Math.abs(state.player.worldZ - tz)) <= tol,
+            cheb: (tx: number, tz: number) => Math.max(Math.abs(state.player.worldX - tx), Math.abs(state.player.worldZ - tz)),
+            lvl: () => 0,
+            dialogOpen: () => false,
+            guard: async () => undefined,
+            travel: async (label: string, to: { x: number; z: number }) => {
+                moves.push({ label, x: to.x, z: to.z });
+                state.player.worldX = to.x;
+                state.player.worldZ = to.z;
+            },
+            walk: async (label: string, pts: Array<{ x: number; z: number }>) => {
+                const to = pts.at(-1)!;
+                moves.push({ label, x: to.x, z: to.z });
+                state.player.worldX = to.x;
+                state.player.worldZ = to.z;
+            },
+            findLoc: (pred: (l: any) => boolean) => state.nearbyLocs.find(pred),
+            opIndex: (target: any, re: RegExp) => target.optionsWithIndex?.find((o: any) => re.test(o.text))?.opIndex ?? 0,
+            opLoc: async (loc: any, op: number) => {
+                if (loc.id === 2554 && op === 2) state.player.worldX = 2564;
+                else if (loc.id === 2554 && op === 1) state.player.worldX = 2565;
+            },
+            attackNpc: async () => {
+                state.groundItems.push({ id: 207, name: 'Herb', x: 2562, z: 3356, distance: 1, count: 1 });
+                return { success: true };
+            },
+            useOnItem: async (a: number, b: number) => {
+                if ((a === 257 && b === 227) || (a === 227 && b === 257)) {
+                    rmInv(257, 1); rmInv(227, 1); addInv(99, 1, 'Ranarr potion (unf)');
+                } else if ((a === 231 && b === 99) || (a === 99 && b === 231)) {
+                    rmInv(231, 1); rmInv(99, 1); addInv(139, 1, 'Prayer potion(3)');
+                }
+            },
+            waitTicks: async (n = 1) => { tick += n; },
+            waitUntil: async (pred: () => boolean, n = 4) => { tick++; return pred() || n < 0; },
+            fail: async (msg: string) => { throw new Error(msg); },
+        };
+
+        try {
+            const outBank = await ensurePrayerPots(q, { 1523: 1, 385: 10, 1333: 1, 227: 2, 231: 2 }, 3);
+            expect(moves.some((m) => m.x === 2566 && m.z === 3356)).toBe(true);
+            expect(outBank[139]).toBe(2);
+        } finally {
+            listeners.clear();
+        }
     });
 });

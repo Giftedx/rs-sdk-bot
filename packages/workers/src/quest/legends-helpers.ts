@@ -351,7 +351,7 @@ function addPrayerPot(out: ItemAmount[], counts: Readonly<Record<number, number>
 
 /** Picks the solo Shilo/pre-quest bank withdrawal loadout for a Legends segment so total slots stay within 28. */
 export function shiloSwapLoadout(
-    seg: 'A' | 'B' | 'B_BOWL' | 'C' | 'E',
+    seg: 'A' | 'B' | 'B_BOWL' | 'B_SOLO' | 'C' | 'E',
     bank: Readonly<Record<number, number>>,
 ): ItemAmount[] {
     const out: ItemAmount[] = [];
@@ -372,17 +372,22 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.bar, 5);
         return out;
     }
-    if (seg === 'B') {
-        const bowlId = (bank[LEGENDS_ITEMS.bowlPure] ?? 0) > 0
-            ? LEGENDS_ITEMS.bowlPure
-            : (bank[LEGENDS_ITEMS.bowlBless] ?? 0) > 0
-                ? LEGENDS_ITEMS.bowlBless
-                : LEGENDS_ITEMS.bowl;
+    if (seg === 'B' || seg === 'B_SOLO') {
+        if (seg === 'B') {
+            const bowlId = (bank[LEGENDS_ITEMS.bowlPure] ?? 0) > 0
+                ? LEGENDS_ITEMS.bowlPure
+                : (bank[LEGENDS_ITEMS.bowlBless] ?? 0) > 0
+                    ? LEGENDS_ITEMS.bowlBless
+                    : LEGENDS_ITEMS.bowl;
+            addIfAvail(out, bank, bowlId, 1);
+        } else {
+            addIfAvail(out, bank, LEGENDS_ITEMS.hammer, 1);
+            addIfAvail(out, bank, LEGENDS_ITEMS.bar, 4);
+        }
         addIfAvail(out, bank, LEGENDS_ITEMS.comp, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.bull, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.axe, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
-        addIfAvail(out, bank, bowlId, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.lockpick, 1);
         addIfAvail(out, bank, pickId, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.orb, 1);
@@ -393,7 +398,7 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.air, 25);
         addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
         for (const [cutId] of LEGENDS_GEM_PAIRS) addIfAvail(out, bank, cutId, 1);
-        addPrayerPot(out, bank, 2);
+        addPrayerPot(out, bank, seg === 'B_SOLO' ? 1 : 2);
         const used = out.reduce((sum, it) => sum + (it.id === LEGENDS_ITEMS.coins || it.id === LEGENDS_ITEMS.law || it.id === LEGENDS_ITEMS.air ? 1 : it.amount), 0);
         addFood(out, bank, Math.min(6, Math.max(0, 27 - used)));
         return out;
@@ -416,7 +421,7 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.law, 15);
         addIfAvail(out, bank, LEGENDS_ITEMS.air, 45);
         addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
-        addPrayerPot(out, bank, 1);
+        addPrayerPot(out, bank, 2);
         addFood(out, bank, 8);
         return out;
     }
