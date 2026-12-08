@@ -121,7 +121,30 @@ const MELEE_GEAR_BONUSES: readonly { slot: number; ids: readonly number[] }[] = 
     { slot: 2, ids: [1478, 589] }, // Amulet of accuracy / Gnome amulet
 ];
 const HERB_CLEAN_BY_DIRTY = new Map(HERB_CLEAN_SPECS.map(h => [h.dirty, h]));
-const HERB_CLEAN_DROP_JUNK = new Set([249, 251, 253]);
+const HERB_CLEAN_DROP_JUNK = new Set([249, 251]);
+const TARROMIN_CLEAN_ID = 253;
+const TARROMIN_DIRTY_ID = 203;
+const TARROMIN_RESERVE_MIN = 2;
+
+/** Select junk clean herbs to drop while keeping up to `keepTarget` Tarromin (`253`/`203`) across bank + pack for mortton. */
+export function cleanDropJunkItems<T extends { id: number }>(
+    inv: readonly T[],
+    bankedTarromin = 0,
+    keepTarget = TARROMIN_RESERVE_MIN,
+): T[] {
+    const heldDirty = inv.filter(i => i.id === TARROMIN_DIRTY_ID).length;
+    let keepClean = Math.max(0, keepTarget - bankedTarromin - heldDirty);
+    const out: T[] = [];
+    for (const item of inv) {
+        if (HERB_CLEAN_DROP_JUNK.has(item.id)) {
+            out.push(item);
+        } else if (item.id === TARROMIN_CLEAN_ID) {
+            if (keepClean > 0) keepClean--;
+            else out.push(item);
+        }
+    }
+    return out;
+}
 const UNLOCK_SPARE_FOODS = [1985, 2309, 1895, 333, 329, 1891, 379];
 const UNLOCK_KEEP_IDS = new Set([205, 255, 207, 257, VIAL_WATER_ID, 97, RED_SPIDERS_EGGS_ID]);
 const RANARR_KEEP_IDS = new Set([207, 257]);
@@ -1832,7 +1855,9 @@ async function cleanAndManagePackHerbs(
         if (delta === 0) break;
     }
     if (opts.dropJunk && s.sdk.getInventory().length >= 20 && hasDirectChannel(s)) {
-        const junk = s.sdk.getInventory().filter(i => HERB_CLEAN_DROP_JUNK.has(i.id));
+        const cachedBank = CACHED_BANK_BY_SESSION.get(s.sdk);
+        const bankedTarromin = (cachedBank?.[TARROMIN_CLEAN_ID] ?? 0) + (cachedBank?.[TARROMIN_DIRTY_ID] ?? 0);
+        const junk = cleanDropJunkItems(s.sdk.getInventory(), bankedTarromin);
         if (junk.length > 0) {
             await batchSend5PerTick(s, junk, opts.stop, item =>
                 s.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' }),
@@ -2003,8 +2028,18 @@ async function gatherEdgevilleUnlock34(
             if (s.sdk.getInventory().length >= 27) {
                 if (!doneGoal() && hasDirectChannel(s)) {
                     const inv = s.sdk.getInventory();
+                    const cachedBank = CACHED_BANK_BY_SESSION.get(s.sdk);
+                    const bankedTarromin = (cachedBank?.[TARROMIN_CLEAN_ID] ?? 0) + (cachedBank?.[TARROMIN_DIRTY_ID] ?? 0);
+                    let tarrominToKeep = Math.max(0, TARROMIN_RESERVE_MIN - bankedTarromin);
+                    const isReservedTarromin = (id: number) => {
+                        if ((id === TARROMIN_CLEAN_ID || id === TARROMIN_DIRTY_ID) && tarrominToKeep > 0) {
+                            tarrominToKeep--;
+                            return true;
+                        }
+                        return false;
+                    };
                     const prefDrop = inv.filter(i =>
-                        !DRUID_STACK_IDS.has(i.id) && !RANARR_KEEP_IDS.has(i.id) && !UNLOCK_SPARE_FOODS.includes(i.id) && !(!xpDone && UNLOCK_KEEP_IDS.has(i.id)),
+                        !DRUID_STACK_IDS.has(i.id) && !RANARR_KEEP_IDS.has(i.id) && !UNLOCK_SPARE_FOODS.includes(i.id) && !(!xpDone && UNLOCK_KEEP_IDS.has(i.id)) && !isReservedTarromin(i.id),
                     );
                     const dropCands = (prefDrop.length > 0 ? prefDrop : inv.filter(i => !DRUID_STACK_IDS.has(i.id) && !RANARR_KEEP_IDS.has(i.id))).slice(0, 6);
                     if (dropCands.length > 0) {
@@ -2014,7 +2049,11 @@ async function gatherEdgevilleUnlock34(
             }
 
             const now = s.tick();
-            const wantedIds = (s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp ? lawOnlyLootIds : unlockLootIds;
+            const cachedBankNow = CACHED_BANK_BY_SESSION.get(s.sdk);
+            const totalTarromin = (cachedBankNow?.[TARROMIN_CLEAN_ID] ?? 0) + (cachedBankNow?.[TARROMIN_DIRTY_ID] ?? 0) + held(s, TARROMIN_CLEAN_ID) + held(s, TARROMIN_DIRTY_ID);
+            const wantedIds = (s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp
+                ? (totalTarromin < TARROMIN_RESERVE_MIN ? new Set([563, 207, 257, TARROMIN_DIRTY_ID]) : lawOnlyLootIds)
+                : unlockLootIds;
             const loot = (s.sdk.getState()?.groundItems ?? [])
                 .filter(g =>
                     wantedIds.has(g.id)

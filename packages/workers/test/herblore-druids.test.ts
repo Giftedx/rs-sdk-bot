@@ -12,6 +12,7 @@ import {
     WIZARDS_GUILD_VIALS,
     chooseDruidSite,
     chooseTeleportSpellForLeg,
+    cleanDropJunkItems,
     cleanableDirtyIds,
     parseHerbloreDruidsOptions,
     pickBestMeleeWeapon,
@@ -166,5 +167,19 @@ describe('herblore-druids planner & site selection', () => {
                 stock: { 556: 10, 563: 10 },
             }),
         ).toBe('camelot');
+    });
+
+    test('cleanDropJunkItems reserves up to 2 Tarromin across bank and pack while dropping Guam/Marrentill and surplus', () => {
+        const inv = [
+            { id: 249, slot: 0 },
+            { id: 251, slot: 1 },
+            { id: 253, slot: 2 },
+            { id: 253, slot: 3 },
+            { id: 253, slot: 4 },
+            { id: 255, slot: 5 },
+        ];
+        expect(cleanDropJunkItems(inv, 0).map(i => [i.id, i.slot])).toEqual([[249, 0], [251, 1], [253, 4]]);
+        expect(cleanDropJunkItems(inv, 2).map(i => [i.id, i.slot])).toEqual([[249, 0], [251, 1], [253, 2], [253, 3], [253, 4]]);
+        expect(cleanDropJunkItems([{ id: 203, slot: 0 }, { id: 253, slot: 1 }, { id: 253, slot: 2 }], 0).map(i => [i.id, i.slot])).toEqual([[253, 2]]);
     });
 });

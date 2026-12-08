@@ -9,6 +9,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { sharkSpot } from '../../packages/workers/src/gather/fishing';
+import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { leaveMorytania } from '../../packages/workers/src/quest/sweep-travel';
 import { FALADOR_WEST_BANK, PICKAXES, smelt, walk } from './smith-unlock';
 import { STEEL_NAILS, steelNails } from './steel-nails';
@@ -34,8 +35,10 @@ const HIGH_MEAL_IDS = [385, 373, 379, 365];
 const TARGET_SHARKS = 16;
 const DEATH_RUNE = 560;
 const TARGET_DEATH_RUNES = 70;
+const EDGEVILLE_BANK = { x: 3094, z: 3491, level: 0 };
 const GRIMY_TARROMIN = 203;
 const CLEAN_TARROMIN = 253;
+const TARGET_TARROMIN = 2;
 const AL_KHARID_FURNACE_STAND = { x: 3274, z: 3186, level: 0 };
 const AL_KHARID_MINE = { x: 3294, z: 3300, level: 0 };
 const DOMMIK_STAND = { x: 3322, z: 3194, level: 0 };
@@ -138,12 +141,13 @@ async function ensureSilverSickle(s: Session): Promise<boolean> {
     return true;
 }
 
-async function ensureSteelNails(s: Session): Promise<number> {
+async function ensureSteelNails(s: Session): Promise<{ nails: number; tarrominReady: boolean }> {
     await walk(s, FALADOR_WEST_BANK, 'Falador bank nails check');
     if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) {
         throw Error('Falador bank did not open');
     }
     await depositPack(s, i => i.id === STEEL_NAILS);
+    let tarrominReady = await ensureCleanTarrominAtOpenBank(s, FALADOR_WEST_BANK);
     const bankedNails = bankCount(s, STEEL_NAILS);
     if (bankedNails > 0 && held(s, STEEL_NAILS) < TARGET_NAILS) {
         const row = s.sdk.getState()?.bank?.items.find(i => i.id === STEEL_NAILS);
@@ -168,9 +172,10 @@ async function ensureSteelNails(s: Session): Promise<number> {
             throw Error('Falador bank did not open after nails');
         }
         await depositPack(s);
+        if (!tarrominReady) tarrominReady = await ensureCleanTarrominAtOpenBank(s, FALADOR_WEST_BANK);
         await s.bot.closeBank();
     }
-    return held(s, STEEL_NAILS);
+    return { nails: held(s, STEEL_NAILS), tarrominReady };
 }
 
 async function ensureDeathRunes(s: Session): Promise<void> {
@@ -213,13 +218,17 @@ async function ensureDeathRunes(s: Session): Promise<void> {
     }
 }
 
-async function ensureCleanTarrominAtOpenBank(s: Session): Promise<void> {
+async function ensureCleanTarrominAtOpenBank(
+    s: Session,
+    bankTile: { x: number; z: number; level: number },
+): Promise<boolean> {
     const clean = bankCount(s, CLEAN_TARROMIN);
+    if (clean >= TARGET_TARROMIN) return true;
     const dirty = bankCount(s, GRIMY_TARROMIN);
-    if (clean >= 2 || dirty <= 0 || (s.sdk.getSkill('Herblore')?.baseLevel ?? 1) < 11) return;
-    const take = Math.min(2 - clean, dirty);
+    if (dirty <= 0 || (s.sdk.getSkill('Herblore')?.baseLevel ?? 1) < 11) return false;
+    const take = Math.min(TARGET_TARROMIN - clean, dirty);
     const row = s.sdk.getState()?.bank?.items.find(i => i.id === GRIMY_TARROMIN && i.count > 0);
-    if (!row) return;
+    if (!row) return false;
     if (!(await s.bot.withdrawItem(row, take)).success) throw Error('tarromin withdraw refused');
     if (!(await waitUntil(s, () => held(s, GRIMY_TARROMIN) >= take, { timeoutTicks: 6 }))) {
         throw Error('tarromin withdraw unobserved');
@@ -233,24 +242,63 @@ async function ensureCleanTarrominAtOpenBank(s: Session): Promise<void> {
         await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' });
         await waitUntil(s, () => held(s, CLEAN_TARROMIN) > before, { timeoutTicks: 5 });
     }
-    if (!(await ensureBankOpen(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 4 })).ok) {
-        throw Error('Catherby bank did not reopen after cleaning tarromin');
+    if (!(await ensureBankOpen(s as any, { targetBank: bankTile, boundsRadius: 4 })).ok) {
+        throw Error('bank did not reopen after cleaning tarromin');
     }
     await depositPack(s);
+    return bankCount(s, CLEAN_TARROMIN) >= TARGET_TARROMIN;
 }
 
-async function ensureSharks(s: Session): Promise<void> {
-    if ((s.sdk.getSkill('Fishing')?.baseLevel ?? 1) < 76 || (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) < 80) return;
+async function ensureTarromin(s: Session, alreadyReady: boolean): Promise<void> {
+    if (alreadyReady) return;
+    await walk(s, EDGEVILLE_BANK, 'Edgeville bank tarromin check');
+    if (!(await ensureBankOpen(s as any, { targetBank: EDGEVILLE_BANK, boundsRadius: 4 })).ok) {
+        throw Error('Edgeville bank did not open for tarromin check');
+    }
+    await depositPack(s);
+    let ready = await ensureCleanTarrominAtOpenBank(s, EDGEVILLE_BANK);
+    let bankedTarromin = bankCount(s, CLEAN_TARROMIN) + bankCount(s, GRIMY_TARROMIN);
+    await s.bot.closeBank();
+    if (ready) return;
+
+    const deadlineTick = s.tick() + 1800;
+    while (!ready && s.tick() < deadlineTick) {
+        const rem = Math.max(250, deadlineTick - s.tick());
+        const baseTarromin = bankedTarromin;
+        const res = await runGenericCombatSession(s as any, {
+            target: 'edgeville_druid',
+            cap: rem,
+            maximum: 80,
+            env: { ALLOW_WILDERNESS: '1', RECONCILE_LOADOUT: '1', BANK_PACK: '1' },
+            stop: () => baseTarromin + held(s, CLEAN_TARROMIN) + held(s, GRIMY_TARROMIN) >= TARGET_TARROMIN,
+        });
+        await walk(s, EDGEVILLE_BANK, 'Edgeville bank deposit tarromin');
+        if (!(await ensureBankOpen(s as any, { targetBank: EDGEVILLE_BANK, boundsRadius: 4 })).ok) {
+            throw Error('Edgeville bank did not open after tarromin druids');
+        }
+        await depositPack(s);
+        ready = await ensureCleanTarrominAtOpenBank(s, EDGEVILLE_BANK);
+        bankedTarromin = bankCount(s, CLEAN_TARROMIN) + bankCount(s, GRIMY_TARROMIN);
+        await s.bot.closeBank();
+        if (!res.ok && res.kills === 0 && !ready) {
+            throw Error(`tarromin druid gather failed: ${res.detail}`);
+        }
+    }
+    if (!ready) throw Error(`tarromin short after fallback (${bankedTarromin} < ${TARGET_TARROMIN})`);
+}
+
+async function ensureSharks(s: Session): Promise<boolean> {
+    if ((s.sdk.getSkill('Fishing')?.baseLevel ?? 1) < 76 || (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) < 80) return false;
     await walk(s, CATHERBY_BANK, 'Catherby bank sharks check');
     if (!(await ensureBankOpen(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 4 })).ok) {
         throw Error('Catherby bank did not open for sharks');
     }
     await depositPack(s);
+    let tarrominReady = await ensureCleanTarrominAtOpenBank(s, CATHERBY_BANK);
     const highMeals = HIGH_MEAL_IDS.reduce((n, id) => n + bankCount(s, id), 0);
     if (highMeals >= TARGET_SHARKS) {
-        await ensureCleanTarrominAtOpenBank(s);
         await s.bot.closeBank();
-        return;
+        return tarrominReady;
     }
     const need = Math.min(26, TARGET_SHARKS - highMeals + 2);
     const rawRow = s.sdk.getState()?.bank?.items.find(i => i.id === RAW_SHARK && i.count > 0);
@@ -262,7 +310,7 @@ async function ensureSharks(s: Session): Promise<void> {
         const harpoonRow = s.sdk.getState()?.bank?.items.find(i => i.id === HARPOON && i.count > 0);
         if (!harpoonRow) {
             await s.bot.closeBank();
-            return;
+            return tarrominReady;
         }
         if (!(await s.bot.withdrawItem(harpoonRow, 1)).success) throw Error('harpoon withdraw refused');
         await waitUntil(s, () => held(s, HARPOON) > 0, { timeoutTicks: 4 });
@@ -313,21 +361,24 @@ async function ensureSharks(s: Session): Promise<void> {
 
     await walk(s, CATHERBY_BANK, 'Catherby bank deposit sharks');
     let bankedMeals = 0;
+    let tarrominAfter = false;
     if ((await ensureBankOpen(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 4 })).ok) {
         await depositPack(s);
         bankedMeals = HIGH_MEAL_IDS.reduce((n, id) => n + bankCount(s, id), 0);
-        await ensureCleanTarrominAtOpenBank(s);
+        tarrominAfter = await ensureCleanTarrominAtOpenBank(s, CATHERBY_BANK);
         await s.bot.closeBank();
     }
     if (bankedMeals === 0) throw Error('failed to cook sharks for hauntedmine');
+    return tarrominAfter;
 }
 
 export async function morytaniaPrep(s: Session) {
     const start = s.tick();
     const craftedSickle = await ensureSilverSickle(s);
-    const nails = await ensureSteelNails(s);
+    const { nails, tarrominReady: nailsTarromin } = await ensureSteelNails(s);
     await ensureDeathRunes(s);
-    await ensureSharks(s);
+    const sharkTarromin = await ensureSharks(s);
+    await ensureTarromin(s, nailsTarromin || sharkTarromin);
     return { craftedSickle, nails, ticks: s.tick() - start };
 }
 

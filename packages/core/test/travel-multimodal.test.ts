@@ -150,3 +150,69 @@ test('travelAllowed requires a single staff covering all missing runes and prese
         worn: ['ring_of_dueling_1'],
     })).toBe(false);
 });
+
+test('travelLeg equips covering staff when reserveCounts reserves spell runes and refuses without clicking if equip fails', async () => {
+    const travelList = loadTravel('');
+    const camelot = travelList.find(t => t.id.startsWith('spell:camelot_teleport'))!;
+    const runWithStaffEquip = async (allowEquip: boolean) => {
+        const actions: any[] = [];
+        const listeners = new Set<() => void>();
+        let pos = { worldX: 2947, worldZ: 3368, level: 0 };
+        let inv = [
+            { id: 563, slot: 0, count: 4 },
+            { id: 556, slot: 1, count: 9 },
+            { id: 1381, slot: 2, count: 1, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] },
+        ];
+        let worn: any[] = [{ id: 1333, slot: 3, count: 1 }];
+        const walker: any = {
+            tick: () => 0,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            direct: async (a: any) => {
+                actions.push(a);
+                if (a.type === 'useInventoryItem' && allowEquip) {
+                    if (a.slot === 2) {
+                        inv = inv.filter(i => i.slot !== 2).concat([{ id: 1333, slot: 2, count: 1, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] }]);
+                        worn = [{ id: 1381, slot: 3, count: 1 }];
+                    } else if (a.slot === 2 && inv.some(i => i.id === 1333)) {
+                        worn = [{ id: 1333, slot: 3, count: 1 }];
+                    }
+                }
+                if (a.type === 'clickComponent') {
+                    pos = { worldX: camelot.to.x, worldZ: camelot.to.z, level: camelot.to.level };
+                }
+                return { success: true };
+            },
+            sdk: {
+                getState: () => ({
+                    inGame: true,
+                    player: pos,
+                    inventory: inv,
+                    equipment: worn,
+                    skills: [{ name: 'Magic', level: 45, baseLevel: 45 }],
+                }),
+                getDialog: () => null,
+            },
+            bot: {},
+        };
+        const timer = setInterval(() => { for (const l of [...listeners]) l(); }, 5);
+        try {
+            const res = await travelLeg(
+                walker,
+                { kind: 'travel', travel: camelot, at: pos as any, to: camelot.to },
+                { reserveCounts: { airrune: 9, lawrune: 3 } },
+            );
+            return { res, actions };
+        } finally {
+            clearInterval(timer);
+        }
+    };
+
+    const okRun = await runWithStaffEquip(true);
+    expect(okRun.res.ok).toBe(true);
+    expect(okRun.actions.some(a => a.type === 'useInventoryItem' && a.slot === 2)).toBe(true);
+    expect(okRun.actions.some(a => a.type === 'clickComponent')).toBe(true);
+
+    const failRun = await runWithStaffEquip(false);
+    expect(failRun.res.ok).toBe(false);
+    expect(failRun.actions.some(a => a.type === 'clickComponent')).toBe(false);
+});

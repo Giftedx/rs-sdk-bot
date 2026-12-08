@@ -2,7 +2,19 @@ import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
 import { atTile, checked, type Outcome } from './act';
 import type { TickSource } from './ticks';
 import type { TripPlan } from './trip';
-import type { Tile } from './world-types';
+import type { Account, Tile } from './world-types';
+
+/** Subtract reserved item counts from a routing Account snapshot so planning/travel ignore reserved stock. */
+export function withoutReserveCounts(a: Account, reserve: Readonly<Record<string, number>>): Account {
+    const counts: Record<string, number> = { ...a.counts };
+    for (const [name, want] of Object.entries(reserve)) {
+        if (want <= 0 || counts[name] === undefined) continue;
+        const left = counts[name]! - want;
+        if (left > 0) counts[name] = left;
+        else delete counts[name];
+    }
+    return { ...a, counts, items: a.items.filter(n => (counts[n] ?? 0) > 0) };
+}
 
 /** Session surface needed to walk or interact along a single route leg. */
 export interface Walker extends TickSource {

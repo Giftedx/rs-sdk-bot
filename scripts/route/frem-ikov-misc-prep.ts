@@ -62,7 +62,7 @@ const UNSTRUNG_YEW_SHORTBOW = 68;
 const YEW_SHORTBOW = 857;
 const IKOV_BOWS = [861, 859, 857, 855] as const;
 const IRON_PLATEBODY = 1115;
-const VIKING_MIN_COINS = 6500;
+const VIKING_MIN_COINS = 10000;
 const HOBGOBLIN_UNARMED = 122;
 const HOBGOBLIN_ARMED = 123;
 const HOBGOBLIN_FOOD_IDS = [379, 329, 333] as const;
@@ -143,30 +143,15 @@ async function prepSharks(s: Session, deadlineTick: number) {
     }
     await depositPack(s, i => i.id === COINS || i.id === HARPOON);
     bankedCoins = banked(s, COINS);
-    if (needCoins && bankPlates > 10) {
-        const sellCount = Math.min(18, bankPlates - 10);
+    for (let trip = 0; trip < 3 && held(s, COINS) + bankedCoins < VIKING_MIN_COINS && banked(s, IRON_PLATEBODY) > 10 && s.tick() < deadlineTick; trip++) {
+        const sellCount = Math.min(26, banked(s, IRON_PLATEBODY) - 10);
         const plateRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === IRON_PLATEBODY);
-        if (plateRow) {
-            const w = await s.bot.withdrawItem(plateRow, sellCount);
-            if (w.success) await waitUntil(s, () => held(s, IRON_PLATEBODY) > 0, { timeoutTicks: 4 });
-        }
-    }
-    if (!hasShark) {
-        const hasHarpoon = held(s, HARPOON) > 0 || banked(s, HARPOON) > 0;
-        if (hasHarpoon && held(s, HARPOON) === 0) {
-            const row = s.sdk.getState()!.bank!.items.find((i: any) => i.id === HARPOON)!;
-            if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('harpoon withdraw refused');
-            await waitUntil(s, () => held(s, HARPOON) > 0, { timeoutTicks: 4 });
-        } else if (!hasHarpoon && held(s, COINS) < 50 && held(s, IRON_PLATEBODY) === 0) {
-            const coinRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === COINS);
-            if (!coinRow || coinRow.count < 50) throw Error('missing coins for harpoon');
-            if (!(await s.bot.withdrawItem(coinRow, 50 - held(s, COINS))).success) throw Error('coins withdraw refused');
-            await waitUntil(s, () => held(s, COINS) >= 50, { timeoutTicks: 4 });
-        }
-    }
-    await s.bot.closeBank();
+        if (!plateRow || sellCount <= 0) break;
+        const w = await s.bot.withdrawItem(plateRow, sellCount);
+        if (!w.success) break;
+        await waitUntil(s, () => held(s, IRON_PLATEBODY) > 0, { timeoutTicks: 4 });
+        await s.bot.closeBank();
 
-    if (held(s, IRON_PLATEBODY) > 0) {
         await walk(s, ARHEIN_SHOP, 'Arhein store');
         await openShopNpc(s, /^arhein$/i, 'Arhein');
         while (held(s, IRON_PLATEBODY) > 0 && held(s, COINS) + bankedCoins < VIKING_MIN_COINS) {
@@ -176,8 +161,27 @@ async function prepSharks(s: Session, deadlineTick: number) {
             if (!r.success) break;
         }
         await s.bot.closeInterface();
-        console.log(`NOTE sharks-topup-coins coinsNow=${held(s, COINS) + bankedCoins} platesLeft=${held(s, IRON_PLATEBODY)}`);
+        console.log(`NOTE sharks-topup-coins trip=${trip + 1} coinsNow=${held(s, COINS) + bankedCoins} platesLeft=${held(s, IRON_PLATEBODY)}`);
+        if (hasShark && held(s, COINS) + bankedCoins >= VIKING_MIN_COINS && held(s, IRON_PLATEBODY) === 0) break;
+        await openBankAt(s, CATHERBY_BANK, 'Catherby bank restock');
+        await depositPack(s, i => i.id === COINS || i.id === HARPOON);
+        bankedCoins = banked(s, COINS);
     }
+    if (!hasShark) {
+        if (!s.sdk.getState()?.bank?.isOpen) await openBankAt(s, CATHERBY_BANK, 'Catherby bank harpoon');
+        const hasHarpoon = held(s, HARPOON) > 0 || banked(s, HARPOON) > 0;
+        if (hasHarpoon && held(s, HARPOON) === 0) {
+            const row = s.sdk.getState()!.bank!.items.find((i: any) => i.id === HARPOON)!;
+            if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('harpoon withdraw refused');
+            await waitUntil(s, () => held(s, HARPOON) > 0, { timeoutTicks: 4 });
+        } else if (!hasHarpoon && held(s, COINS) < 50) {
+            const coinRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === COINS);
+            if (!coinRow || coinRow.count < 50) throw Error('missing coins for harpoon');
+            if (!(await s.bot.withdrawItem(coinRow, 50 - held(s, COINS))).success) throw Error('coins withdraw refused');
+            await waitUntil(s, () => held(s, COINS) >= 50, { timeoutTicks: 4 });
+        }
+    }
+    if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
 
     if (!hasShark) {
         if (held(s, HARPOON) === 0) {

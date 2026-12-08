@@ -4,7 +4,7 @@ import type { BoatSession } from '../boat';
 import { onEntrana } from '../danger';
 import { accountForSdk } from '../door-policy';
 import { waitTicks, waitUntil } from '../ticks';
-import { cheb, type WalkOptions, type Walker } from '../walk-leg';
+import { cheb, withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
 import type { Leg } from '../world';
 
 type TravelLeg = Extract<Leg, { kind: 'travel' }>;
@@ -319,7 +319,8 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
             import('../logout'),
             import('../trip'),
         ]);
-        const acctNow = accountForSdk(s.sdk);
+        const acctRaw = accountForSdk(s.sdk);
+        const acctNow = opts.reserveCounts ? withoutReserveCounts(acctRaw, opts.reserveCounts) : acctRaw;
         if (!travelAllowed(t, acctNow)) return fail('precondition', `cannot cast now (needs ${t.runes.map(r => `${r.count} ${r.item}`).join(', ')})`);
         const equipId = async (item: { id: number; slot: number; optionsWithIndex?: { text: string; opIndex: number }[] }) => {
             const op = item.optionsWithIndex?.find(o => /wield|wear/i.test(o.text))?.opIndex ?? 2;
@@ -339,10 +340,14 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
                 .map(r => staffsForRune(r.item).map(itemIdOf).filter((id): id is number => id !== undefined));
             const swapItem = inv.find((i: any) => staffCandidates.every(ids => ids.includes(i.id)))
                 ?? inv.find((i: any) => staffCandidates.some(ids => ids.includes(i.id)));
-            if (swapItem) {
-                const prevWeapon = (st()?.equipment ?? []).find((e: any) => e.slot === 3);
-                if (prevWeapon && prevWeapon.id !== swapItem.id) swappedPrevWeaponId = prevWeapon.id;
-                await equipId(swapItem);
+            if (!swapItem) {
+                return fail('precondition', `missing staff to protect reserved runes (${missingElemRunes.map(r => r.item).join(', ')})`);
+            }
+            const prevWeapon = (st()?.equipment ?? []).find((e: any) => e.slot === 3);
+            if (prevWeapon && prevWeapon.id !== swapItem.id) swappedPrevWeaponId = prevWeapon.id;
+            await equipId(swapItem);
+            if (!(st()?.equipment ?? []).some((e: any) => e.id === swapItem.id)) {
+                return fail('precondition', `failed to equip ${swapItem.name ?? swapItem.id} to protect reserved runes`);
             }
         }
         try {
