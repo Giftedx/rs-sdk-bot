@@ -109,7 +109,7 @@ try {
     const kill = async (label: string, re: RegExp, drop?: number, home?: { x: number; z: number }, dead?: () => boolean) => {
         // A target that is not in view yet does not use up a try: a spider that attacks on the way stops the walk to
         // `home`.
-        for (let i = 0, unseen = 0; i < (dead ? 18 : 6) && !dead?.(); i++) {
+        for (let i = 0, unseen = 0; i < (dead ? 18 : 10) && !dead?.(); i++) {
             await q.guard(label);
             let n = q.npc(re);
             if (!n && home) { await q.walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]); n = q.npc(re); }
@@ -117,7 +117,7 @@ try {
             // Auto retaliate is off (quest-lib) and a meal stops the attack, so the attack is sent again every 6 ticks
             // (trial f4: Holthion took 260 ticks with one click).
             const alive = () => (q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === n.index);
-            let cleared = 0;
+            let cleared = 0, alreadyUnderAttackAt = -1;
             for (let k = 0; k < 20 && alive(); k++) {
                 await q.guard(label);
                 await sip();
@@ -125,7 +125,13 @@ try {
                 // the target then cannot be attacked. Several spiders can have the bot for their target, and only the
                 // one in the fight can be hit: the bot tries each for one attack and stays on the one that gives XP.
                 const self = (q.s as any).client?.selfSlot, me = Number.isSafeInteger(self) ? 32768 + self : undefined;
-                const others: any[] = (q.st()?.nearbyNpcs ?? []).filter((m: any) => me !== undefined && m.targetIndex === me && m.index !== n.index && m.hp !== 0 && (m.optionsWithIndex ?? []).some((o: any) => /^attack$/i.test(o.text)));
+                const attackable = (m: any) => m.index !== n.index && m.hp !== 0 && (m.optionsWithIndex ?? []).some((o: any) => /^attack$/i.test(o.text));
+                const targetedOthers: any[] = (q.st()?.nearbyNpcs ?? []).filter((m: any) => me !== undefined && m.targetIndex === me && attackable(m));
+                const others = targetedOthers.length
+                    ? targetedOthers
+                    : alreadyUnderAttackAt >= 0 && msgSince(/already under attack/i, alreadyUnderAttackAt)
+                        ? (q.st()?.nearbyNpcs ?? []).filter((m: any) => attackable(m) && (m.inCombat || m.distance <= 2)).sort((a: any, b: any) => a.distance - b.distance)
+                        : [];
                 if (others.length && ++cleared <= 40) {
                     const fightXp = () => ['Attack', 'Strength', 'Defence', 'Ranged', 'Magic'].reduce((sum, k) => sum + q.xp(k), 0);
                     const here = (m: any) => (q.st()?.nearbyNpcs ?? []).some((o: any) => o.index === m.index);
@@ -137,11 +143,13 @@ try {
                         for (let j = 0; j < 20 && here(other); j++) { await q.guard(label); await sip(); await q.attack(other); await q.waitUntil(() => !here(other), 6); }
                         break;
                     }
+                    alreadyUnderAttackAt = -1;
                     k--;
                     continue;
                 }
+                alreadyUnderAttackAt = q.s.tick();
                 await q.attack(n);
-                await q.waitUntil(() => !alive(), 6);
+                await q.waitUntil(() => !alive() || msgSince(/already under attack/i, alreadyUnderAttackAt), 6);
             }
             // An NPC can drop off the list for a tick while it lives (proof run: Holthion left at 34 of 87 damage, no amulet
             // on the floor), so a kill with a drop ends on the drop and the bot attacks again otherwise.

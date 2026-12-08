@@ -212,4 +212,32 @@ describe('OwnKillLootGuard in core loot', () => {
         };
         expect(guard.canLoot(st, { id: 282, x: 2597, z: 3360, reachable: true }, 100)).toBe(true);
     });
+
+    test('permits multi-tile NPC drop when tileX/tileZ and x/z diverge and across >40t interruption', () => {
+        const guard = createOwnKillLootGuard();
+        const st0: any = {
+            player: { name: 'IrnBru', worldX: 2135, worldZ: 4558, level: 1, combat: { targetType: 'none', targetIndex: -1 } },
+            nearbyPlayers: [],
+            nearbyNpcs: [{ index: 42, id: 917, x: 2134, z: 4555, tileX: 2131, tileZ: 4554, size: 3, hp: 87 }],
+            groundItems: [],
+        };
+        guard.observe(st0, 2600);
+        guard.noteAttacked(st0, st0.nearbyNpcs[0], 2600);
+
+        // Simulate 55 ticks clearing another monster while Holthion stays visible in scene
+        const stMid: any = {
+            ...st0,
+            player: { name: 'IrnBru', worldX: 2135, worldZ: 4558, level: 1, combat: { targetType: 'none', targetIndex: -1 } },
+            nearbyNpcs: [{ index: 42, id: 917, x: 2134, z: 4555, tileX: 2131, tileZ: 4554, size: 3, hp: 50 }],
+        };
+        guard.observe(stMid, 2655);
+
+        const stDead: any = {
+            ...stMid,
+            nearbyNpcs: [{ index: 42, id: 917, x: 2134, z: 4555, tileX: 2131, tileZ: 4554, size: 3, hp: 0 }],
+            groundItems: [{ id: 1499, x: 2134, z: 4555, count: 1, reachable: true }],
+        };
+        guard.observe(stDead, 2657);
+        expect(guard.canLoot(stDead, { id: 1499, x: 2134, z: 4555, reachable: true }, 2658)).toBe(true);
+    });
 });
