@@ -50,6 +50,8 @@ const GOLD_ORE = 444;
 const GOLD_BAR = 2357;
 const RING_MOULD = 1592;
 const LIMPWURT = 225;
+const BIG_BONES = 532;
+const MIN_BIG_BONES = 35;
 const KNIFE = 946;
 const FLAX = 1779;
 const BOW_STRING = 1777;
@@ -142,7 +144,7 @@ async function prepSharks(s: Session, deadlineTick: number) {
     await depositPack(s, i => i.id === COINS || i.id === HARPOON);
     bankedCoins = banked(s, COINS);
     if (needCoins && bankPlates > 10) {
-        const sellCount = Math.min(12, bankPlates - 10);
+        const sellCount = Math.min(18, bankPlates - 10);
         const plateRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === IRON_PLATEBODY);
         if (plateRow) {
             const w = await s.bot.withdrawItem(plateRow, sellCount);
@@ -582,7 +584,30 @@ async function gatherIkovHobgoblins(s: Session, deadlineTick: number): Promise<{
 }
 
 async function prepIkov(s: Session, deadlineTick: number) {
-    // 1. Ensure 20 limpwurt roots (+ >= 2 law runes) from Crafting Guild peninsula hobgoblins (2x giant drop rate, 29 HP, 1 bank trip).
+    // 1. Bank >= 35 Big bones (532) from Edgeville Dungeon Hill Giants for downstream 56-pray-finish while keeping any Limpwurts/Iron arrows.
+    await openBankAt(s, EDGEVILLE_BANK, 'Edgeville bank for giants');
+    if (banked(s, BIG_BONES) + held(s, BIG_BONES) < MIN_BIG_BONES) {
+        await depositPack(s, i => i.id === BIG_BONES || i.id === LIMPWURT || i.id === LAW_RUNE);
+        await s.bot.closeBank();
+        const remBig = Math.max(250, deadlineTick - s.tick());
+        const bigRes = await runGenericCombatSession(s as any, {
+            target: 'giant',
+            cap: remBig,
+            maximum: 38,
+            includeGlobalLoot: false,
+            ignoreLootIds: [561, 1442],
+            stop: () => banked(s, BIG_BONES) >= MIN_BIG_BONES,
+            env: { RECONCILE_LOADOUT: '1', BANK_PACK: '1' },
+        });
+        await openBankAt(s, EDGEVILLE_BANK, 'Edgeville bank deposit giants');
+        await depositPack(s, () => false);
+        await s.bot.closeBank();
+        console.log(`NOTE ikov-giants kills=${bigRes.kills} bigBonesBank=${banked(s, BIG_BONES)} limpsBank=${banked(s, LIMPWURT)} detail="${bigRes.detail}"`);
+    } else {
+        await s.bot.closeBank();
+    }
+
+    // 2. Finish 20 limpwurt roots (+ >= 2 law runes) from Crafting Guild peninsula hobgoblins (2x giant drop rate, 29 HP, 1 bank trip).
     let { limps, laws, bowReady } = await gatherIkovHobgoblins(s, deadlineTick);
     while (limps < 20 && s.tick() < deadlineTick) {
         const rem = Math.max(250, deadlineTick - s.tick());
