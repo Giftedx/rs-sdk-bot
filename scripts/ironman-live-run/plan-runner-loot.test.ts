@@ -8,6 +8,7 @@ import { openHooks } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
 import { canShareLiveSession, ensureLiveRouteServiceAndPrewarm, restoreInProcessEnv } from './live-runner';
+import { analyzeLiveStatus } from './live-watch';
 import {
     borrowSession,
     resolveInProcessStep,
@@ -494,6 +495,7 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
                     routeServiceRev: () => 'rev1',
                     pathfindingDataKey: () => 'key1',
                     launchService: () => { launchCount++; return true; },
+                    healthCheck: async () => true,
                     checkoutRev: () => 'head1',
                     freeGB: () => 16,
                     sleep: async () => {},
@@ -538,5 +540,64 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         restoreInProcessEnv(target, prev, false);
         expect('WORKER_RELEASE' in target).toBe(false);
         expect(target.WORKER_ENTRY).toBe('scripts/old.ts');
+    });
+
+    test('ensureLiveRouteServiceAndPrewarm relaunches when existing record fails /health', async () => {
+        const tmpRoot = mkdtempSync(join(tmpdir(), 'track2b-health-'));
+        let launched = 0;
+        let currentPort = 54048;
+        try {
+            const res = await ensureLiveRouteServiceAndPrewarm({
+                root: tmpRoot,
+                env: { ROUTE_PREWARM: '0' },
+                waitServiceMs: 500,
+                log: () => {},
+                deps: {
+                    readServiceInfo: () => ({ pid: 29368, port: currentPort, rev: 'rev1', dataKey: 'key1', workers: 3, started: 1 }),
+                    usableService: info => info,
+                    routeServiceRev: () => 'rev1',
+                    pathfindingDataKey: () => 'key1',
+                    launchService: () => { launched++; currentPort = 63391; },
+                    healthCheck: async port => port === 63391,
+                    sleep: async () => {},
+                },
+            });
+            expect(launched).toBe(1);
+            expect(res.serviceReady).toBe(true);
+        } finally {
+            rmSync(tmpRoot, { recursive: true, force: true });
+        }
+    });
+
+    test('analyzeLiveStatus scales HP_EMERGENCY to hpMax and never fires at full HP', () => {
+        const base = (tick: number, now: number, max: number) => ({
+            tick,
+            pos: { x: 3222, z: 3222, level: 0 },
+            hp: { now, max },
+            skills: [],
+            inventory: [],
+            quests: [],
+            inputs: { strip: '1', combos: [] },
+            ledger: { ticks: tick, idle: 0 },
+        });
+        const rFull10 = analyzeLiveStatus(base(25, 10, 10), null);
+        expect(rFull10.ok).toBe(true);
+
+        const rDrop7 = analyzeLiveStatus(base(30, 7, 10), rFull10.snapshot);
+        expect(rDrop7.ok).toBe(true);
+
+        const rDrop4 = analyzeLiveStatus(base(35, 4, 10), rDrop7.snapshot);
+        expect(rDrop4.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
+
+        const rCrit2 = analyzeLiveStatus(base(40, 2, 10), null);
+        expect(rCrit2.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
+
+        expect(analyzeLiveStatus(base(25, 24, 24), null).ok).toBe(true);
+        expect(analyzeLiveStatus(base(25, 12, 99), null).anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
+
+        const rHigh30 = analyzeLiveStatus(base(25, 30, 99), null);
+        const rHigh25Drop = analyzeLiveStatus(base(30, 25, 99), rHigh30.snapshot);
+        expect(rHigh25Drop.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
+        expect(analyzeLiveStatus(base(30, 25, 99), null).ok).toBe(true);
     });
 });
