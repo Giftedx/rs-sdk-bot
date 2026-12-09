@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildHeroPrepPackRequests, HERO_PREP_ITEMS } from './hero-prep';
+import { buildHeroPrepPackRequests, HERO_PREP_ITEMS, planHeroArmourCoins } from './hero-prep';
 
 test('buildHeroPrepPackRequests keeps <=23 inventory slots while staging dusty key, runes, and 8 food', () => {
     const bank: Record<number, number> = {
@@ -55,4 +55,24 @@ test('buildHeroPrepPackRequests omits absent dusty key and runes while capping r
     expect(byId.has(HERO_PREP_ITEMS.waterRune)).toBe(false);
     expect(byId.get(385)).toBe(5);
     expect(byId.get(329)).toBe(3);
+});
+
+test('planHeroArmourCoins sells Horvik armour for the seed-9 Black platelegs shortfall and drops optional teleport runes', () => {
+    // 40-heroes-quest s9 (hosted run 48216282627): 5,792 coins bought body + helm + runes, then had 235 for 1,920 legs.
+    const need = { body: true, helm: true, legs: true, tinder: false, teleRunes: true };
+    const p = planHeroArmourCoins({ [HERO_PREP_ITEMS.coins]: 5792, 1115: 135, 1101: 1 }, need);
+    expect(p.buyTeleRunes).toBe(false);
+    expect(p.estimatedCost).toBe(Math.ceil((3840 + 1056 + 1920) * 1.12));
+    expect(p.shortfall).toBe(p.estimatedCost - 5792);
+    expect(p.sell).toEqual([{ id: 1115, amount: Math.ceil(p.shortfall / 150) }]);
+    expect(p.sell.reduce((n, s) => n + s.amount, 0)).toBeLessThanOrEqual(19);
+
+    const rich = planHeroArmourCoins({ [HERO_PREP_ITEMS.coins]: 11_534, 1115: 135 }, need);
+    expect(rich.buyTeleRunes).toBe(true);
+    expect(rich.shortfall).toBe(0);
+    expect(rich.sell).toEqual([]);
+
+    const nothingToSell = planHeroArmourCoins({ [HERO_PREP_ITEMS.coins]: 1000 }, need);
+    expect(nothingToSell.shortfall).toBeGreaterThan(0);
+    expect(nothingToSell.sell).toEqual([]);
 });

@@ -91,6 +91,84 @@ export function buildHeroPrepPackRequests(bank: Record<number, number>): Array<{
     }
     return packRequests;
 }
+// Shop base costs (knowledge/items.json `cost`); the observed sell prices ran about 6.5% above base (seed 9 spent 5,557
+// coins on body + helm + 80 runes, base 5,216), so the budget carries a 12% margin.
+const ARMOUR_BASE_COST: Readonly<Record<number, number>> = {
+    [HERO_PREP_ITEMS.blackBody]: 3840,
+    [HERO_PREP_ITEMS.blackHelm]: 1056,
+    [HERO_PREP_ITEMS.blackLegs]: 1920,
+};
+const TINDERBOX_COST = 1;
+const TELE_RUNE_COST = 4 * (50 + 15 + 15);
+const ARMOUR_PRICE_MARGIN = 1.12;
+// Armour Horvik stocks, so he buys it back (SHOP_SEEN horviks-armour-shop). A conservative coin yield per piece sizes
+// the withdrawal; the sale loop stops on live coins.
+export const HORVIK_SELLABLE = [1115, 1101, 1067, 1119, 1105, 1117, 1103] as const;
+const SELL_YIELD_ESTIMATE = 150;
+// Pack slots kept free for the buys (coins, body, tinderbox, 3 rune stacks, helm, legs) plus one spare.
+const ARMOUR_BUY_SLOTS = 9;
+
+export interface HeroArmourCoinPlan {
+    estimatedCost: number;
+    shortfall: number;
+    buyTeleRunes: boolean;
+    sell: Array<{ id: number; amount: number }>;
+}
+
+/** Budgets the Black armour, tinderbox and optional teleport runes against banked coins; plans Horvik sales for a shortfall. */
+export function planHeroArmourCoins(
+    bank: Record<number, number>,
+    need: { body: boolean; helm: boolean; legs: boolean; tinder: boolean; teleRunes: boolean },
+): HeroArmourCoinPlan {
+    const coins = bank[HERO_PREP_ITEMS.coins] ?? 0;
+    const armour = (need.body ? ARMOUR_BASE_COST[HERO_PREP_ITEMS.blackBody]! : 0)
+        + (need.helm ? ARMOUR_BASE_COST[HERO_PREP_ITEMS.blackHelm]! : 0)
+        + (need.legs ? ARMOUR_BASE_COST[HERO_PREP_ITEMS.blackLegs]! : 0)
+        + (need.tinder ? TINDERBOX_COST : 0);
+    const required = Math.ceil(armour * ARMOUR_PRICE_MARGIN);
+    const withRunes = Math.ceil((armour + (need.teleRunes ? TELE_RUNE_COST : 0)) * ARMOUR_PRICE_MARGIN);
+    // Teleport runes are optional: drop them before selling armour to pay for them.
+    const buyTeleRunes = need.teleRunes && coins >= withRunes;
+    const estimatedCost = buyTeleRunes ? withRunes : required;
+    const shortfall = Math.max(0, estimatedCost - coins);
+    const sell: Array<{ id: number; amount: number }> = [];
+    let pieces = Math.ceil(shortfall / SELL_YIELD_ESTIMATE);
+    let slots = 28 - ARMOUR_BUY_SLOTS;
+    for (const id of HORVIK_SELLABLE) {
+        if (pieces <= 0 || slots <= 0) break;
+        const take = Math.min(pieces, slots, bank[id] ?? 0);
+        if (take > 0) {
+            sell.push({ id, amount: take });
+            pieces -= take;
+            slots -= take;
+        }
+    }
+    return { estimatedCost, shortfall, buyTeleRunes, sell };
+}
+
+async function sellArmourToHorvik(q: QuestPrepHandle, targetCoins: number): Promise<void> {
+    const sellable = () => q.inv().filter((i: any) => (HORVIK_SELLABLE as readonly number[]).includes(i.id));
+    if (q.cnt(HERO_PREP_ITEMS.coins) >= targetCoins || !sellable().length) return;
+    for (let attempt = 0; attempt < 4 && !q.st()?.shop?.isOpen; attempt++) {
+        await q.guard('open horvik to sell');
+        await q.s.bot.openShop(/^horvik$/i).catch(() => undefined);
+        await q.waitUntil(() => Boolean(q.st()?.shop?.isOpen), 8);
+    }
+    if (!q.st()?.shop?.isOpen) await q.fail('failed opening Horvik to sell armour for coins');
+    let sold = 0;
+    for (let k = 0; k < 28 && q.cnt(HERO_PREP_ITEMS.coins) < targetCoins; k++) {
+        const item = sellable()[0];
+        if (!item) break;
+        const before = q.cnt(HERO_PREP_ITEMS.coins);
+        const exactName = new RegExp(`^${String(item.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+        const res = await q.s.bot.sellToShop(exactName, 1).catch(() => ({ success: false }));
+        await q.waitUntil(() => q.cnt(HERO_PREP_ITEMS.coins) > before, 4);
+        if (!res?.success && q.cnt(HERO_PREP_ITEMS.coins) <= before) break;
+        sold++;
+    }
+    console.log(`HERO_PREP_SELL ${JSON.stringify({ sold, coins: q.cnt(HERO_PREP_ITEMS.coins), target: targetCoins })}`);
+}
+
 const DRUID_IGNORE_NON_HARRA_IDS = [
     199, 201, 209, 211, 213, 215, 217, 219, // ignore low/unneeded non-harralander herbs (keep 203 tarromin & 207 ranarr)
     231, 1617, 1619, 1621, 1623, 985, 987, // snape grass, uncuts, key halves
@@ -185,13 +263,20 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
     const needAirRunes = (bank[HERO_PREP_ITEMS.airRune] ?? 0) < 40;
     const needWaterRunes = (bank[HERO_PREP_ITEMS.waterRune] ?? 0) < 15;
     const needFireRunes = (bank[HERO_PREP_ITEMS.fireRune] ?? 0) < 15;
-    const needTeleRunes = (bank[HERO_PREP_ITEMS.lawRune] ?? 0) > 0 && (needAirRunes || needWaterRunes || needFireRunes);
+    const wantTeleRunes = (bank[HERO_PREP_ITEMS.lawRune] ?? 0) > 0 && (needAirRunes || needWaterRunes || needFireRunes);
+    const coinPlan = planHeroArmourCoins(bank, { body: needBody, helm: needHelm, legs: needLegs, tinder: needTinder, teleRunes: wantTeleRunes });
+    const needTeleRunes = coinPlan.buyTeleRunes;
     if (needBody || needHelm || needLegs || needTinder || needTeleRunes) {
-        await withdrawIdsChecked(q, [{ id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 10_000) }]);
+        console.log(`HERO_PREP_COINS ${JSON.stringify({ coins: bank[HERO_PREP_ITEMS.coins] ?? 0, ...coinPlan })}`);
+        await withdrawIdsChecked(q, [
+            { id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 10_000) },
+            ...coinPlan.sell,
+        ]);
         await closeBankChecked(q);
-        if (needBody) {
+        if (needBody || coinPlan.sell.length) {
             await q.travel('to horvik', { x: 3229, z: 3438, tol: 2 });
-            await buyFromNpcShop(q, /^horvik$/i, [{ id: HERO_PREP_ITEMS.blackBody, pattern: /^black platebody$/i, wantTotal: 1 }]);
+            await sellArmourToHorvik(q, coinPlan.estimatedCost);
+            if (needBody) await buyFromNpcShop(q, /^horvik$/i, [{ id: HERO_PREP_ITEMS.blackBody, pattern: /^black platebody$/i, wantTotal: 1 }]);
         }
         if (needTinder) {
             await q.travel('to varrock general store', { x: VARROCK_GEN_STORE.x, z: VARROCK_GEN_STORE.z, tol: 2 });
