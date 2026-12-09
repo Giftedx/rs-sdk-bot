@@ -640,3 +640,86 @@ test('runWool with returnToFred=false descends South stairs and skips the return
     }
 });
 
+test('runWool starting underground routes via goTo instead of raw walkPath', async () => {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    const goTargets: Array<{ x: number; z: number; level: number }> = [];
+    const walkPathTargets: Array<{ x: number; z: number }> = [];
+    const state: any = {
+        player: { worldX: 2464, worldZ: 9897, level: 0, lifeId: 0, respawnCount: 0, runEnergy: 100 },
+        inventory: [],
+        groundItems: [{ id: 1735, x: 3152, z: 3306 }],
+        nearbyNpcs: [{ id: 43, index: 5, name: 'Sheep', x: 3200, z: 3266, distance: 1, reachable: true }],
+        nearbyLocs: [
+            { id: 1738, x: 3204, z: 3207, level: 0, distance: 2, reachable: true, name: 'Staircase', optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }] },
+            { id: 2644, x: 3209, z: 3212, level: 1, distance: 1, reachable: true, name: 'Spinning wheel', optionsWithIndex: [{ text: 'Spin', opIndex: 2 }] },
+            { id: 1739, x: 3204, z: 3207, level: 1, distance: 3, reachable: true, name: 'Staircase', optionsWithIndex: [{ text: 'Climb-down', opIndex: 3 }] },
+        ],
+        gameMessages: [],
+    };
+    let pumping = false;
+    const pump = () => {
+        if (pumping || listeners.size === 0) return;
+        pumping = true;
+        queueMicrotask(() => {
+            pumping = false;
+            if (listeners.size === 0) return;
+            tick++;
+            for (const cb of [...listeners]) cb();
+            if (listeners.size > 0) pump();
+        });
+    };
+    const s: any = {
+        name: 'aiob1',
+        client: { chatModalId: -1, var: { 173: 1 } },
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); pump(); return () => listeners.delete(cb); },
+        ended: new Promise(() => {}),
+        direct: async (cmd: any) => {
+            if (cmd?.type === 'pickupItem' && cmd.itemId === 1735) {
+                state.inventory.push({ id: 1735, name: 'Shears', count: 1, slot: 0 });
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => state,
+            getInventory: () => state.inventory,
+            getSkill: () => undefined,
+            getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+            findNearbyLoc: (re: RegExp) => state.nearbyLocs.find((l: any) => re.test(l.name) && l.level === state.player.level) ?? null,
+            sendUseItemOnNpc: async () => { state.inventory.push({ id: 1737, name: 'Wool', count: 1, slot: 1 }); return { success: true }; },
+            sendUseItemOnLoc: async (slot: number) => { state.inventory = state.inventory.map((i: any) => (i.slot === slot ? { id: 1759, name: 'Ball of wool', count: 1, slot } : i)); return { success: true }; },
+            sendInteractLoc: async (x: number, _z: number, id: number) => {
+                if (id === 1738 && x === 3204) Object.assign(state.player, { worldX: 3205, worldZ: 3209, level: 1 });
+                else if (id === 1739 && x === 3204) Object.assign(state.player, { worldX: 3205, worldZ: 3209, level: 0 });
+                return { success: true };
+            },
+        },
+        bot: { interactLoc: async () => ({ success: true }) },
+    };
+    const walker = spyOn(walking, 'sessionWalker').mockResolvedValue({} as any);
+    const walk = spyOn(walking, 'walkPath').mockImplementation(async (_w, pts: any) => {
+        const to = pts.at(-1);
+        walkPathTargets.push({ x: to.x, z: to.z });
+        if ((state.player.worldZ ?? 0) >= 6400) throw new Error('walkPath cannot exit underground');
+        Object.assign(state.player, { worldX: to.x, worldZ: to.z });
+        return { ok: true, ticks: 1, detail: 'arrived' } as any;
+    });
+    const go = spyOn(walking, 'goTo').mockImplementation(async (_s, _w, to: any) => {
+        goTargets.push({ x: to.x, z: to.z, level: to.level });
+        Object.assign(state.player, { worldX: to.x, worldZ: to.z, level: to.level });
+        return { ok: true, ticks: 1, detail: 'arrived' } as any;
+    });
+    try {
+        const res = await runWool(s, { cap: 200, questBalls: 1, returnToFred: false });
+        expect(res.ok).toBe(true);
+        expect(goTargets[0]).toEqual({ x: 3152, z: 3306, level: 0 });
+        expect(walkPathTargets.some((p) => p.x === 3152 && p.z === 3306)).toBe(false);
+    } finally {
+        listeners.clear();
+        walker.mockRestore();
+        walk.mockRestore();
+        go.mockRestore();
+    }
+});
+
