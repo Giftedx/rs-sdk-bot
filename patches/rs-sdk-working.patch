@@ -188,10 +188,10 @@ index 7ab79b1..20134d2 100644
      }
  }
 diff --git a/server/engine/src/db/query.ts b/server/engine/src/db/query.ts
-index 6a52ee1..41b8b5a 100644
+index 6a52ee1..70bfb57 100644
 --- a/server/engine/src/db/query.ts
 +++ b/server/engine/src/db/query.ts
-@@ -14,7 +14,7 @@ let dialect: Dialect;
+@@ -14,15 +14,16 @@ let dialect: Dialect;
  // telemetry compaction during a post-deploy reconnect storm) starves login queries and
  // players see "login server offline". WAL adds db.sqlite-wal/-shm files; file-copy
  // backups must checkpoint first (sqlite3 db.sqlite ".backup out.db").
@@ -199,7 +199,26 @@ index 6a52ee1..41b8b5a 100644
 +const SQLITE_PRAGMAS = "PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;";
  
  if (Environment.db.backend === 'sqlite') {
++    const dbPath = process.env.DB_SQLITE_PATH?.trim() || 'db.sqlite';
      // rs-sdk: Bun has no node:sqlite — pick the dialect for the active runtime.
+     if (typeof Bun !== 'undefined') {
+         const { BunSqliteDialect } = await import('#/db/dialect/BunSqliteDialect.js');
+         const { Database } = await import('bun:sqlite');
+ 
+-        const database = new Database('db.sqlite');
++        const database = new Database(dbPath);
+         database.exec(SQLITE_PRAGMAS);
+         dialect = new BunSqliteDialect({
+             database
+@@ -31,7 +32,7 @@ if (Environment.db.backend === 'sqlite') {
+         const { NodeSqliteDialect } = await import('#/db/dialect/NodeSqliteDialect.js');
+         const { DatabaseSync } = await import('node:sqlite');
+ 
+-        const database = new DatabaseSync('db.sqlite');
++        const database = new DatabaseSync(dbPath);
+         database.exec(SQLITE_PRAGMAS);
+         dialect = new NodeSqliteDialect({
+             database
 diff --git a/server/engine/src/engine/GameMap.ts b/server/engine/src/engine/GameMap.ts
 index 4e241b7..8879943 100644
 --- a/server/engine/src/engine/GameMap.ts
@@ -3771,6 +3790,23 @@ index be465bf..9742a12 100644
      });
      if (offThread) await startWebTransport({
          port: Environment.WEB_PORT,
+diff --git a/server/engine/src/web/pages/RankedHiscoresWorker.ts b/server/engine/src/web/pages/RankedHiscoresWorker.ts
+index e2f5a01..2313f1a 100644
+--- a/server/engine/src/web/pages/RankedHiscoresWorker.ts
++++ b/server/engine/src/web/pages/RankedHiscoresWorker.ts
+@@ -7,9 +7,10 @@ startMemoryDiagnostics('rankings');
+ 
+ // The general SQLite adapter logs errors and returns empty rows. Rankings must
+ // propagate failures instead, so an unavailable DB cannot erase a good snapshot.
++const dbPath = process.env.DB_SQLITE_PATH?.trim() || 'db.sqlite';
+ const sqlite = Environment.db.backend !== 'sqlite' ? null : typeof Bun !== 'undefined'
+-    ? new (await import('bun:sqlite')).Database('db.sqlite', { readonly: true })
+-    : new (await import('node:sqlite')).DatabaseSync('db.sqlite', { readOnly: true });
++    ? new (await import('bun:sqlite')).Database(dbPath, { readonly: true })
++    : new (await import('node:sqlite')).DatabaseSync(dbPath, { readOnly: true });
+ sqlite?.exec('PRAGMA busy_timeout = 5000');
+ 
+ parentPort!.on('message', async ({ id, profile, category }) => {
 diff --git a/server/engine/tools/pack/config/PackShared.ts b/server/engine/tools/pack/config/PackShared.ts
 index 2812a3e..519b1df 100644
 --- a/server/engine/tools/pack/config/PackShared.ts

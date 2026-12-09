@@ -404,7 +404,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
 if (import.meta.main) {
     try {
         const res = await runStageModule({ args: process.argv.slice(2) });
-        if (!res.ok) process.exit(1);
+        process.exit(res.ok ? 0 : 1);
     } catch (err) {
         console.error('[run-module] Stage failed:', err);
         process.exit(1);

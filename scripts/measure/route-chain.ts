@@ -10,7 +10,7 @@
 // the cached state.
 //
 // Usage: bun scripts/measure/route-chain.ts [route] [--seed n | --seeds 7,8,9 [--seed-jobs n]] [--from <id>] [--to <id>]
-//          [--no-cache] [--verify] [--trace] [--no-speculate] [--guess-slice i/n] [--set KEY=value]...
+//          [--no-cache] [--verify] [--trace] [--no-speculate] [--fast-sim] [--guess-slice i/n] [--set KEY=value]...
 // --from reruns from that segment on and takes the segments before it from the cache (they must be there); --trace
 // keeps the engine's per-tick world hash and action log of each segment it runs (trace-diff.ts compares two).
 // Prints ROUTE_CHAIN_SEGMENT and ROUTE_CHAIN_RESULT lines, which hosted job logs keep, and writes
@@ -875,7 +875,8 @@ if (import.meta.main) {
   const seeds = value('--seeds'), seedJobs = Math.max(1, Number(value('--seed-jobs') ?? 1)), seed = Number(value('--seed') ?? 7), guessSlice = value('--guess-slice');
   if (guessSlice && seeds) throw new Error('--guess-slice runs one seed: give --seed');
   const from = value('--from'), to = value('--to'), hydrateFrom = value('--hydrate-from') ?? process.env.ROUTE_CHAIN_HYDRATE_FROM;
-  const trace = has('--trace'), noCache = has('--no-cache'), verify = has('--verify'), noSpeculate = has('--no-speculate'), parallelCheckpoints = has('--parallel-checkpoints');
+  const trace = has('--trace'), noCache = has('--no-cache'), verify = has('--verify'), noSpeculate = has('--no-speculate'), parallelCheckpoints = has('--parallel-checkpoints'), fastSim = has('--fast-sim');
+  if (fastSim && !sets.some(s => s.startsWith('SIM_NPC_NEAR='))) sets.push('SIM_NPC_NEAR=96');
   const name = argv.shift() ?? 'ironman-plan-stages';
   if (argv.length) throw new Error(`unknown arguments: ${argv.join(' ')}`);
   const route = ROUTES[name];

@@ -256,7 +256,11 @@ try {
     if (!(await q.waitUntil(() => sees(q, HELPER), 200))) await q.fail('helper not at the king');
     const g2 = await q.s.bot.trade(exact(HELPER), { give: [{ item: /^certificate$/i, amount: 1 }], timeout: 60_000 });
     if (!g2.success) console.log(`WARN certificate trade ${(g2 as any).message}`);
-    const tail = await Promise.race([helperTail, new Promise<string>(r => setTimeout(() => r('helper timeout'), 120_000))]);
+    let tailTimer: ReturnType<typeof setTimeout> | undefined;
+    const tail = await Promise.race([
+        helperTail,
+        new Promise<string>(r => { tailTimer = setTimeout(() => r('helper timeout'), 120_000); (tailTimer as { unref?(): void }).unref?.(); }),
+    ]).finally(() => { if (tailTimer) clearTimeout(tailTimer); });
     await q.end(mainDone() && tail === 'ok' && helperDone(), `qp=1 mainTicks=${mainTicks} helperPrep=${READY ? 'preset' : helperPrep} helper=${tail} helperDone=${helperDone()} helperTicks=${h.T()}`);
 } catch (e) { await (m ?? h).fail(String(e)); }
 }

@@ -303,4 +303,9 @@ describe('warm multi-segment engine reuse', () => {
     });
     expect(exhausted).toEqual({ ok: false, attempts: 3 });
   });
+
+  test('fast-sim SIM_NPC_NEAR=96 separates cache keys from exact default runs', async () => {
+    const { cacheKey } = await import('./route-chain');
+    expect(cacheKey('hash-a', 'fp-1', [])).not.toBe(cacheKey('hash-a', 'fp-1', ['SIM_NPC_NEAR=96']));
+  });
 });
