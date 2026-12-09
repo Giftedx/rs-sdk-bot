@@ -618,8 +618,8 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         }
     });
 
-    test('analyzeLiveStatus scales HP_EMERGENCY to hpMax and never fires at full HP', () => {
-        const base = (tick: number, now: number, max: number) => ({
+    test('analyzeLiveStatus scales HP_EMERGENCY to hpMax and triggers only on drop, combat, or hurt increase', () => {
+        const base = (tick: number, now: number, max: number, extra: Record<string, unknown> = {}) => ({
             tick,
             pos: { x: 3222, z: 3222, level: 0 },
             hp: { now, max },
@@ -628,6 +628,7 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
             quests: [],
             inputs: { strip: '1', combos: [] },
             ledger: { ticks: tick, idle: 0 },
+            ...extra,
         });
         const rFull10 = analyzeLiveStatus(base(25, 10, 10), null);
         expect(rFull10.ok).toBe(true);
@@ -638,10 +639,26 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         const rDrop4 = analyzeLiveStatus(base(35, 4, 10), rDrop7.snapshot);
         expect(rDrop4.ok).toBe(true);
 
-        const rCrit2 = analyzeLiveStatus(base(40, 2, 10), null);
-        expect(rCrit2.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
-        expect(shouldAbortForAnomalies(rCrit2, 1)).toBe(false);
-        expect(shouldAbortForAnomalies(rCrit2, 2)).toBe(true);
+        // Steady or regenerating critical HP out of combat does NOT trigger HP_EMERGENCY.
+        const rSteady2 = analyzeLiveStatus(base(40, 2, 10), null);
+        expect(rSteady2.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(false);
+        const rRegen2 = analyzeLiveStatus(base(45, 2, 10), rSteady2.snapshot);
+        expect(rRegen2.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(false);
+
+        // Dropping into critical HP fires HP_EMERGENCY.
+        const rCrit2Drop = analyzeLiveStatus(base(40, 2, 10), rDrop4.snapshot);
+        expect(rCrit2Drop.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
+        expect(shouldAbortForAnomalies(rCrit2Drop, 1)).toBe(false);
+        expect(shouldAbortForAnomalies(rCrit2Drop, 2)).toBe(true);
+
+        // In combat at critical HP fires HP_EMERGENCY even on first snapshot.
+        const rCritCombat = analyzeLiveStatus(base(40, 2, 10, { player: { combat: { inCombat: true } } }), null);
+        expect(rCritCombat.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
+
+        // Hurt count increasing at critical HP fires HP_EMERGENCY.
+        const rBeforeHurt = analyzeLiveStatus(base(35, 12, 99, { tickStats: { idleBy: { hurt: 1 } } }), null);
+        const rAfterHurt = analyzeLiveStatus(base(40, 12, 99, { tickStats: { idleBy: { hurt: 2 } } }), rBeforeHurt.snapshot);
+        expect(rAfterHurt.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
 
         expect(analyzeLiveStatus(base(25, 24, 24), null).ok).toBe(true);
 
@@ -651,20 +668,20 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         expect(rHigh25Drop.ok).toBe(true);
         expect(rHigh20Drop.ok).toBe(true);
 
-        const rHigh12 = analyzeLiveStatus(base(40, 12, 99), null);
+        const rHigh12 = analyzeLiveStatus(base(40, 12, 99), rHigh20Drop.snapshot);
         expect(rHigh12.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
         expect(shouldAbortForAnomalies(rHigh12, 1)).toBe(false);
         expect(shouldAbortForAnomalies(rHigh12, 2)).toBe(true);
     });
 
-    test('liveStageEnv defaults FLEE_GUARD=0 and leaves STALL_TICKS unset on needsAlt stages', () => {
+    test('liveStageEnv defaults FLEE_GUARD=1 unless explicitly 0 and leaves STALL_TICKS unset on needsAlt stages', () => {
         const normalEnv = liveStageEnv({ needsAlt: false }, { FLEE_GUARD: undefined, STALL_TICKS: undefined }, 'rel-1', 'disc.jsonl');
-        expect(normalEnv.FLEE_GUARD).toBe('0');
+        expect(normalEnv.FLEE_GUARD).toBe('1');
         expect(normalEnv.STALL_TICKS).toBe('1200');
 
-        const overrideFlee = liveStageEnv({ needsAlt: false }, { FLEE_GUARD: '1', STALL_TICKS: '1800' }, 'rel-1', 'disc.jsonl');
-        expect(overrideFlee.FLEE_GUARD).toBe('1');
-        expect(overrideFlee.STALL_TICKS).toBe('1800');
+        const overrideFleeOff = liveStageEnv({ needsAlt: false }, { FLEE_GUARD: '0', STALL_TICKS: '1800' }, 'rel-1', 'disc.jsonl');
+        expect(overrideFleeOff.FLEE_GUARD).toBe('0');
+        expect(overrideFleeOff.STALL_TICKS).toBe('1800');
 
         const altEnv = liveStageEnv({ needsAlt: true }, { STALL_TICKS: '1200' }, 'rel-1', 'disc.jsonl');
         expect(altEnv.STALL_TICKS).toBeUndefined();

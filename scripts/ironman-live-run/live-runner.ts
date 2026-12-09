@@ -6,6 +6,7 @@ import { appendFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, 
 import { freemem } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Session } from '../../packages/core/src/inprocess';
+import { warmStaticBotTables } from '../../packages/core/src/bot';
 import { FREE_FLOOR_GB } from '../../packages/core/src/memory';
 import { pathfindingDataKey } from '../../packages/core/src/pathcache';
 import {
@@ -87,7 +88,7 @@ export function liveStageEnv(
         PRAYER_GUARD: '1',
         EAT_GUARD: '1',
         DEATH_RECOVERY: '1',
-        FLEE_GUARD: baseEnv.FLEE_GUARD === '1' ? '1' : '0',
+        FLEE_GUARD: baseEnv.FLEE_GUARD === '0' ? '0' : '1',
         VALUE_GUARD: '0',
         STALL_TICKS: stage.needsAlt ? undefined : (baseEnv.STALL_TICKS ?? '1200'),
         LIVE_SHOP_WAIT: '1',
@@ -594,6 +595,7 @@ async function main(): Promise<void> {
     const plan = selectStages(args, state, stages);
     if (plan.length === 0) return;
 
+    await warmStaticBotTables();
     await ensureLiveRouteServiceAndPrewarm({ root: ROOT, logsDir: LOGS_DIR });
 
     console.log(`[live-runner] Account=${account} Alt=${alt} Plan=${stagePlan} Stages=${plan.map(s => s.id).join(' -> ')}`);

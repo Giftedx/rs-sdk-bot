@@ -657,3 +657,55 @@ test('hpFloorOf resolves through a Proxy delegating Symbols (borrowed session)',
         rmSync(base, { recursive: true, force: true });
     }
 });
+
+test('targetsMe uses exact selfSlot when player.index is known and melee prayer clears active attacker calm/attacked state', () => {
+    let tick = 0, hp = 99, prayerPoints = 50;
+    let activePrayers = Array(15).fill(false);
+    let npcs: any[] = [];
+    const listeners = new Set<() => void>();
+    const s: any = {
+        name: 'SelfSlotFloor',
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        sdk: {
+            getState: () => ({
+                tick,
+                player: { index: SELF, worldX: 3200, worldZ: 3200, level: 0, isDead: false, hp, maxHp: 99 },
+                skills: [{ name: 'Hitpoints', level: hp, baseLevel: 99 }, { name: 'Prayer', level: prayerPoints, baseLevel: 99 }],
+                prayers: { activePrayers, prayerPoints },
+                inventory: [food(SHARK, 0)],
+                equipment: [],
+                nearbyNpcs: npcs,
+                nearbyPlayers: [],
+            }),
+        },
+        direct: async () => ({ success: true }),
+    };
+    // Take an earlier hit (floor=20), then drop HP to 15 while plannedLowHp holds actions; after ATTACK_TICKS
+    // elapse with Protect from Melee active, the protected melee NPC does not trigger attacked eats.
+    let lowPlanned = false;
+    const eaten: string[] = [];
+    const floor = startHpFloor(s, { log: l => eaten.push(l), stop: () => {}, plannedLowHp: () => lowPlanned });
+    const step = () => { tick++; for (const cb of [...listeners]) cb(); };
+
+    // NPC targeting another player slot (99) not in nearbyPlayers is ignored when player.index === SELF.
+    npcs = [{ index: 1, id: 1471, name: 'Skeleton', combatLevel: 142, x: 3201, z: 3200, targetIndex: 32768 + 99 }];
+    step();
+    expect(floor.line()).toEqual({ floor: 0, maxHit: 0 });
+
+    activePrayers = Array.from({ length: 15 }, (_, i) => i === 14);
+    npcs = [{ index: 1, id: 1471, name: 'Skeleton', combatLevel: 142, x: 3201, z: 3200, targetIndex: 32768 + SELF }];
+    lowPlanned = true;
+    hp = 89;
+    step();
+    hp = 15;
+    for (let i = 0; i < 18; i++) step();
+    lowPlanned = false;
+    step();
+    expect(eaten.some(l => l.startsWith('HP_FLOOR eat '))).toBe(false);
+    // Dropping Protect from Melee immediately exposes the active attacker and triggers the eat.
+    activePrayers = Array(15).fill(false);
+    step();
+    expect(eaten.some(l => l.startsWith('HP_FLOOR eat '))).toBe(true);
+    floor.stop();
+});

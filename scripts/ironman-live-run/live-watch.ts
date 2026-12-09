@@ -23,6 +23,7 @@ export interface LiveWatchSnapshot {
     pos?: { x: number; z: number; level: number };
     hpNow?: number;
     hpMax?: number;
+    hurtCount?: number;
     xpSig: string;
     invSig: string;
     questSig: string;
@@ -104,6 +105,17 @@ function questSignature(raw: any): string {
         .join(',');
 }
 
+function readHurtCount(raw: any): number {
+    const tickStatsHurt = Number(raw?.tickStats?.idleBy?.hurt ?? 0);
+    const ledgerHurt = Number(raw?.ledger?.idleBy?.hurt ?? raw?.ledger?.hurt ?? 0);
+    const directHurt = typeof raw?.hurt === 'number' ? raw.hurt : (raw?.hurt === true ? 1 : 0);
+    return Math.max(
+        Number.isFinite(tickStatsHurt) ? tickStatsHurt : 0,
+        Number.isFinite(ledgerHurt) ? ledgerHurt : 0,
+        Number.isFinite(directHurt) ? directHurt : 0,
+    );
+}
+
 export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): LiveWatchReport {
     const tick = Number(cur?.tick ?? 0);
     const pos = cur?.pos && typeof cur.pos.x === 'number'
@@ -111,6 +123,7 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
         : undefined;
     const hpNow = typeof cur?.hp?.now === 'number' ? cur.hp.now : undefined;
     const hpMax = typeof cur?.hp?.max === 'number' ? cur.hp.max : undefined;
+    const hurtCount = readHurtCount(cur);
     const combos = parseCombos(cur);
     const bankCombosTotal = (combos.bankDeposit ?? 0) + (combos.bankWithdraw ?? 0);
     const xpSig = totalXpSignature(cur);
@@ -152,6 +165,7 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
         pos,
         hpNow,
         hpMax,
+        hurtCount,
         xpSig,
         invSig,
         questSig,
@@ -288,13 +302,18 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
         });
     }
 
-    // 6. HP_EMERGENCY (never at full HP; scales for low-HP accounts, keeping <=12 critical at high HP)
+    // 6. HP_EMERGENCY (never at full HP; scales for low-HP accounts, keeping <=12 critical at high HP;
+    // fires only when HP is dropping, in combat, or hurt increased so steady/regenerating overland walks are not aborted)
     const criticalHp = hpMax !== undefined ? Math.min(12, Math.max(2, Math.floor(hpMax * 0.25))) : 12;
     const hpBelowMax = hpMax === undefined || hpNow === undefined || hpNow < hpMax;
+    const hpDropping = Boolean(prev && !sameTickProgressReset && prev.hpNow !== undefined && hpNow !== undefined && hpNow < prev.hpNow);
+    const inCombatNow = cur?.player?.combat?.inCombat === true;
+    const hurtIncreased = Boolean(prev && !sameTickProgressReset && hurtCount > (prev.hurtCount ?? 0));
     if (
         hpNow !== undefined &&
         hpBelowMax &&
-        hpNow <= criticalHp
+        hpNow <= criticalHp &&
+        (hpDropping || inCombatNow || hurtIncreased)
     ) {
         anomalies.push({
             code: 'HP_EMERGENCY',

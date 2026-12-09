@@ -199,8 +199,14 @@ export const countOf = (pack: readonly any[], id: number) => pack.reduce((n, i) 
 export const optIndex = (opts: any[] | undefined, re: RegExp, dflt: number) => opts?.find((o: any) => re.test(o.text))?.opIndex ?? dflt;
 
 export const otherNear = (st: any, t: Tile, r: number) => (st?.nearbyPlayers ?? []).some((p: any) => cheb(p, t) <= r);
-export const targetsMe = (st: any, n: any) =>
-    n.targetIndex >= 32768 && !(st?.nearbyPlayers ?? []).some((p: any) => p.index === n.targetIndex - 32768);
+export const targetsMe = (st: any, n: any) => {
+    if (typeof n?.targetIndex !== 'number' || n.targetIndex < 32768) return false;
+    const slot = n.targetIndex - 32768;
+    const selfSlot = st?.player?.index;
+    return typeof selfSlot === 'number' && selfSlot >= 0
+        ? slot === selfSlot
+        : !(st?.nearbyPlayers ?? []).some((p: any) => p.index === slot);
+};
 // An NPC can hit the player only if it has an Attack option. A talk partner faces (targets) the player too: Captain
 // Barnaby (npc 381, op1 Talk-to only) made the flee guard run a 10-Hitpoints account away from the Brimhaven ferry
 // (HalfInch, "fled at low hitpoints: flee_guard id=381"). An NPC whose options are unknown still counts.
