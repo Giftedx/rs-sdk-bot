@@ -1,6 +1,6 @@
 import {test,expect,spyOn} from 'bun:test';
 import {selectRangedTarget} from '../packages/workers/src/combat/ranged';
-import {bestBow,usableArrows,chooseArrow,buyChunk,arrowAccount,rangedTrainOptions,runRangedTrain,rangedEntry,preparationFunds,needsRangedRecovery,recoveryBank,recoveryWalker,recoverRangedStart,openShopWithDoor,runAdaptiveRanged,rangedComparisonMethod} from './ranged-train';
+import {bestBow,usableArrows,chooseArrow,buyChunk,arrowAccount,rangedTrainOptions,runRangedTrain,rangedEntry,preparationFunds,needsRangedRecovery,recoveryBank,recoveryWalker,recoverRangedStart,openShopWithDoor,runAdaptiveRanged,rangedComparisonMethod,rangedSiteOverride} from './ranged-train';
 import * as combat from '../packages/workers/src/combat/melee-gather';
 import * as walking from '../packages/core/src/walk';
 import * as bot from '../packages/core/src/bot';
@@ -51,6 +51,9 @@ test('adaptive Ranged reads a fresh bank, selects the existing trooper worker an
 test('a public live ranged invocation cannot force the comparison chicken method',()=>{
  expect(()=>rangedComparisonMethod('chickens','rs-sdk-demo.fly.dev')).toThrow('local practice server');
  expect(rangedComparisonMethod('chickens','127.0.0.1:8888')).toBe('chickens');
+ expect(rangedSiteOverride(undefined)).toBeUndefined();
+ expect(rangedSiteOverride('chickens')).toBe('chickens');
+ expect(()=>rangedSiteOverride('troopers')).toThrow('Unknown Ranged site override');
 });
 
 test('adaptive Ranged finishes an owned gear unlock band then reobserves before the next band',async()=>{

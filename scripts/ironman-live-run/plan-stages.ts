@@ -193,7 +193,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'ranged-30-unlock': {
         steps: [{
-            text: 'scripts/aio-fighter.ts ranged 30 3000 RANGED_COMPARE_METHOD=chickens RANGED_LOOT=0 MIN_ARROWS=30 BUY_ARROWS=0 AMMO=100 FOOD=2 FOOD_ID=333 KILLS_PER_TRIP=100 MAX_TRIPS=5',
+            text: 'scripts/aio-fighter.ts ranged 30 3000 RANGED_SITE=chickens RANGED_LOOT=0 MIN_ARROWS=15 BUY_ARROWS=60 MAX_SPEND=200 AMMO=100 FOOD=2 FOOD_ID=333 KILLS_PER_TRIP=100 MAX_TRIPS=5',
             trains: { skill: 'Ranged', level: 30 },
         }],
         evidence: 'extra:ranged-30-strict',

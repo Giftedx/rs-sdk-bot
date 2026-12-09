@@ -16,7 +16,7 @@ import {
     runStepInProcess,
     statusFileFor,
 } from './plan-row-live';
-import { planStageForRow } from './plan-stages';
+import { planRowInfo, planStageForRow, planStages } from './plan-stages';
 import type { RunnerContext } from './session-safety';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -730,5 +730,18 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
             summaryLine: '[LIVE_ANOMALY] COMBAT_STAGNATION',
         };
         expect(shouldAbortForAnomalies(combatReport, 20)).toBe(false);
+    });
+
+    test('ranged-30-unlock uses RANGED_SITE=chickens without local-only RANGED_COMPARE_METHOD', () => {
+        const rangedStage = planStageForRow('ranged-30-unlock')!;
+        const info = planRowInfo(rangedStage.id)!;
+        const stepText = 'steps' in info.spec ? info.spec.steps.map(s => s.text).join('\n') : '';
+        expect(stepText).toContain('RANGED_SITE=chickens');
+        expect(stepText).toContain('MIN_ARROWS=15');
+        for (const st of planStages()) {
+            const spec = planRowInfo(st.id)?.spec;
+            const text = spec && 'steps' in spec ? spec.steps.map(s => s.text).join('\n') : '';
+            expect(text).not.toContain('RANGED_COMPARE_METHOD=');
+        }
     });
 });
