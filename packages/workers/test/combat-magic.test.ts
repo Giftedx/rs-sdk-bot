@@ -2076,3 +2076,153 @@ test('runOwnRuneCurse crafts Al Kharid Ring of dueling(8) to teleport to Castle 
         clearInterval(timer);
     }
 });
+
+test('runOwnRuneCurse smiths multiple Iron splash pieces in a single Varrock West anvil trip via direct packets', async () => {
+    let tick = 0;
+    let gen = 1;
+    let magicLevel = 99;
+    let mXp = xpForLevel(99);
+    const inv: any[] = [];
+    const eq: any[] = [];
+    const bank: any[] = [
+        { id: 2347, name: 'Hammer', count: 1, slot: 0 },
+        { id: 2351, name: 'Iron bar', count: 8, slot: 1 },
+        { id: 2487, name: 'Blue d\'hide vamb', count: 1, slot: 2 },
+        { id: 1385, name: 'Staff of earth', count: 1, slot: 3 },
+        { id: 559, name: 'Body rune', count: 200, slot: 4 },
+        { id: 555, name: 'Water rune', count: 600, slot: 5 },
+    ];
+    const state = {
+        player: { worldX: 3185, worldZ: 3436, level: 0, lifeId: 1, respawnCount: 0 },
+        bank: { isOpen: false, items: bank },
+        dialog: { isOpen: false, isWaiting: false, options: [] },
+        interface: { isOpen: false, interfaceId: -1 },
+        modalOpen: false,
+        nearbyNpcs: [{ index: 1, id: 494, name: 'Banker', x: 3186, z: 3436, tileX: 3186, tileZ: 3436, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Bank', opIndex: 3 }] }],
+        nearbyLocs: [{ id: 2783, name: 'Anvil', x: 3188, z: 3426, level: 0, distance: 10, reachable: true }],
+    };
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => { tick++; for (const f of listeners) f(); }, 1);
+    const addInv = (id: number, name: string, count: number) => {
+        const ex = inv.find(i => i.id === id);
+        if (ex) ex.count += count;
+        else inv.push({ id, name, count, slot: inv.length });
+    };
+    const removeInv = (id: number, count: number) => {
+        const ex = inv.find(i => i.id === id);
+        if (!ex) return;
+        ex.count -= count;
+        if (ex.count <= 0) inv.splice(inv.indexOf(ex), 1);
+    };
+    let bankOpens = 0;
+    let anvilUses = 0;
+    let smithClicks = 0;
+    const smithCostBySlot = new Map<number, { id: number; bars: number; name: string }>([
+        [0, { id: 1153, bars: 2, name: 'Iron full helm' }],
+        [1, { id: 1191, bars: 3, name: 'Iron kiteshield' }],
+        [2, { id: 1067, bars: 3, name: 'Iron platelegs' }],
+    ]);
+    const s: any = {
+        name: 'own-curse-single-smith-mock',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (f: () => void) => { listeners.add(f); return () => listeners.delete(f); },
+        bankObservation: () => (state.bank.isOpen ? { generation: gen, items: bank } : null),
+        direct: async (act: { type: string; slot?: number; amount?: number }) => {
+            if (act.type === 'interactNpc') {
+                bankOpens++;
+                state.bank.isOpen = true;
+                gen++;
+                return { success: true };
+            }
+            if (act.type === 'bankWithdraw') {
+                const row = bank.find(r => r.slot === act.slot);
+                const n = Math.min(row?.count ?? 0, act.amount === -1 ? (row?.count ?? 0) : (act.amount ?? 1));
+                if (row && n > 0) {
+                    row.count -= n;
+                    addInv(row.id, row.name, n);
+                    gen++;
+                }
+                return { success: true };
+            }
+            if (act.type === 'bankDeposit') {
+                const it = inv.find(r => r.slot === act.slot);
+                if (it) {
+                    const n = act.amount === -1 ? it.count : (act.amount ?? it.count);
+                    removeInv(it.id, n);
+                    const b = bank.find(r => r.id === it.id);
+                    if (b) b.count += n; else bank.push({ id: it.id, name: it.name, count: n, slot: bank.length });
+                    gen++;
+                }
+                return { success: true };
+            }
+            if (act.type === 'closeModal') {
+                state.interface.isOpen = false;
+                state.dialog.isOpen = false;
+                state.bank.isOpen = false;
+                return { success: true };
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => state,
+            getInventory: () => inv,
+            getEquipment: () => eq,
+            getDialog: () => state.dialog,
+            findNearbyLoc: () => state.nearbyLocs[0],
+            getSkill: (n: string) => n === 'Magic'
+                ? { baseLevel: magicLevel, level: magicLevel, experience: mXp }
+                : n === 'Smithing'
+                    ? { baseLevel: 32, level: 32, experience: 18000 }
+                    : { baseLevel: 65, level: 65, experience: 450000 },
+            getSkillXp: (n: string) => n === 'Magic' ? mXp : 450000,
+            sendUseItemOnLoc: async () => {
+                anvilUses++;
+                state.interface = { isOpen: true, interfaceId: 994 };
+                return { success: true, data: { routed: true } };
+            },
+            sendClickComponentWithOption: async (_comp: number, _opt: number, slot: number) => {
+                smithClicks++;
+                // Recipes resolve slot by smithing dbrow; match whichever missing piece needs 2 or 3 bars cleanly via inv bars check.
+                const next = [1153, 1191, 1067].find(id => !inv.some(i => i.id === id) && !eq.some(e => e.id === id));
+                const spec = next === 1153 ? smithCostBySlot.get(0)! : next === 1191 ? smithCostBySlot.get(1)! : smithCostBySlot.get(2)!;
+                removeInv(2351, spec.bars);
+                addInv(spec.id, spec.name, 1);
+                state.interface = { isOpen: false, interfaceId: -1 };
+                return { success: true, slot };
+            },
+        },
+        bot: {
+            openBank: async () => { bankOpens++; state.bank.isOpen = true; gen++; return { success: true }; },
+            closeBank: async () => { state.bank.isOpen = false; return { success: true }; },
+            equipItem: async (item: any) => { removeInv(item.id, 1); eq.push({ id: item.id, name: item.name, count: 1, slot: item.id === 1385 ? 3 : eq.length }); return { success: true }; },
+            unequipItem: async (item: any) => { const idx = eq.indexOf(item); if (idx >= 0) eq.splice(idx, 1); addInv(item.id, item.name, 1); return { success: true }; },
+        },
+    };
+    try {
+        magicLevel = 98;
+        mXp = xpForLevel(98);
+        const res = await runOwnRuneCurse(s, {
+            target: 99,
+            cap: 5000,
+            deps: {
+                travel: async (_s, to) => { state.player.worldX = to.x; state.player.worldZ = to.z; return { ok: true }; },
+                gatherEssence: async () => ({ ok: true, totalMined: 0, totalBanked: 0, held: 0, trips: 0, died: false, failure: '' }),
+                craftBank: async () => ({ ok: true, level: 65, consumed: 0, crafted: 0, trips: 0, xp: 0 }),
+                splash: async () => {
+                    magicLevel = 99;
+                    mXp = xpForLevel(99);
+                    return { ok: true, level: 99, gained: 1, xp: 500000, casts: 100, refused: 0, missed: 0, waited: 0, stop: '', quiet: '', hpMin: 50, ticks: 500 };
+                },
+            },
+        });
+        expect(res.ok).toBe(true);
+        expect(anvilUses).toBe(3);
+        expect(smithClicks).toBe(3);
+        // initial-observe + 1 smith-single-trip + 1 splash-armor-withdraw = 3 (not 5 with per-piece smith trips).
+        expect(bankOpens).toBe(3);
+        expect(eq.map(i => i.id)).toEqual(expect.arrayContaining([1153, 1191, 1067, 2487]));
+    } finally {
+        clearInterval(timer);
+    }
+});

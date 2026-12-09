@@ -1,5 +1,5 @@
 // Strict own-rune Curse training: gather essence -> Air (<5) -> Water / Body Runecraft -> -65 splash armor -> Ardougne Curse splash.
-import { depositBatchFast, hasFastBankDirect } from '../../../core/src/bank-trip';
+import { depositBatchFast, directLocRouted, ensureBankOpen, hasFastBankDirect, type FastBankSession } from '../../../core/src/bank-trip';
 import { accountOf as defaultAccountOf, finish, getWorld as defaultGetWorld, openBot, sessionDied } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -8,8 +8,18 @@ import { waitUntil } from '../../../core/src/ticks';
 import { knownBanks } from '../../../core/src/trip';
 import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
+import { SMITH_BANK } from '../bank-artisan/catalog';
 import { runBlackDhideSetsSession } from '../bank-artisan/crafting-production';
-import { runSmeltBatch, runSmithBatch } from '../bank-artisan/smithing';
+import {
+    HAMMER,
+    SMITHING_INTERFACE,
+    VARROCK_WEST_NORTH_ANVIL,
+    VARROCK_WEST_NORTH_ANVIL_STAND,
+    pickNearestAnvilLoc,
+    runSmeltBatch,
+    runSmithBatch,
+    smithRecipe,
+} from '../bank-artisan/smithing';
 import { KNIFE, NORMAL_LOGS } from '../gather/knife-reset';
 import { ESSENCE_SITES, type EssenceSite, runEssenceGatherer } from '../gather/mining';
 import { MINING_PICKAXES_DESC, WOODCUTTING_AXES_DESC } from '../gather/tools';
@@ -18,7 +28,8 @@ import { ESSENCE, nearestBankForAltar } from '../runecraft/altars';
 import { RUNE_BANK_XP_RATE, runRuneBankCraft } from '../runecraft/bank-craft';
 import { AL_KHARID_BANK_TILE, craftAlKharidDuelingToCastleWars } from '../runecraft/strict-fire';
 import { isStopFilePresent } from '../stop';
-import { AIR, BODY, COINS, EARTH, MIND, SPLASH_SITES, WATER, runSplash, splashPlan } from './magic';
+import { ELEMENTAL_STAFF_RUNES, bestElementalStaffForRunes, readSkillLevels } from './gear';
+import { AIR, BODY, COINS, EARTH, MIND, SPLASH_SITES, WATER, runSplash, selectSplashPriorityRunes, splashPlan } from './magic';
 import { equipBatchFastOrBot, withdrawFastOrBot } from './tick-combat';
 import type { CombatSession } from './types';
 import { levelForXp, xpForLevel } from './xp';
@@ -554,8 +565,110 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
                 }).catch(() => undefined);
             }
         }
+        const smithMissingIronSingleTrip = async (pieces: readonly (typeof SPLASH_IRON_ARMOR)[number][]): Promise<boolean> => {
+            if (pieces.length < 2 || deps.smithBatch || !hasFastBankDirect(s as Session)) return false;
+            const sess = s as Session;
+            if (typeof sess.sdk.sendUseItemOnLoc !== 'function' || typeof sess.sdk.sendClickComponentWithOption !== 'function' || typeof s.direct !== 'function') {
+                return false;
+            }
+            const totalBars = pieces.reduce((n, p) => n + p.bars, 0);
+            if (totalOwned(HAMMER) < 1 || totalBars < 1 || totalBars > 27) return false;
+            const varrockWest = { x: SMITH_BANK.x, z: SMITH_BANK.z, level: 0 };
+            if (!pos() || cheb(pos()!, varrockWest) > 8) {
+                const tr = await travel(s, varrockWest);
+                if (!tr.ok || stop()) return false;
+            }
+            const opened = await ensureBankOpen(s as FastBankSession, {
+                requireObservation: true,
+                timeoutTicks: 15,
+                stop,
+                targetBank: varrockWest,
+            });
+            if (!opened.ok) await openBankChecked('smith-single-trip');
+            const keepForSmith = new Set<number>([HAMMER, IRON_BAR_ID, ...SPLASH_ARMOR_IDS]);
+            const extraIds = [...new Set(inv().filter(i => !keepForSmith.has(i.id)).map(i => i.id))];
+            if (extraIds.length > 0) {
+                await depositBatchFast(
+                    sess,
+                    extraIds.map(id => ({ id })),
+                    (pred, timeout) => waitUntil(s, () => stop() || pred(), { timeoutTicks: timeout }),
+                    { timeoutTicks: 10 },
+                );
+            }
+            const needHammer = invCount(HAMMER) < 1;
+            const needBars = Math.max(0, totalBars - invCount(IRON_BAR_ID));
+            if ((needHammer && bankCount(HAMMER) < 1) || bankCount(IRON_BAR_ID) < needBars) {
+                await s.bot.closeBank();
+                return false;
+            }
+            const smithWithdraws = [
+                ...(needHammer ? [{ id: HAMMER, amount: 1 }] : []),
+                ...(needBars > 0 ? [{ id: IRON_BAR_ID, amount: needBars }] : []),
+            ];
+            if (smithWithdraws.length > 0) {
+                await withdrawFastOrBot(s, smithWithdraws, { timeoutTicks: 8 });
+            }
+            await s.bot.closeBank();
+            await waitUntil(s, () => stop() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 6 });
+
+            const ifaceOpen = () => !!sess.sdk.getState()?.interface?.isOpen && sess.sdk.getState()!.interface.interfaceId === SMITHING_INTERFACE;
+            let smithDelayUntil = 0;
+            for (const piece of pieces) {
+                if (stop() || invCount(IRON_BAR_ID) < piece.bars || invCount(HAMMER) < 1) break;
+                if (smithDelayUntil > s.tick()) {
+                    await waitUntil(s, () => stop() || s.tick() >= smithDelayUntil, { timeoutTicks: 6 });
+                }
+                const dlg = sess.sdk.getDialog?.();
+                if (dlg?.isOpen && !ifaceOpen() && typeof sess.sdk.sendClickDialog === 'function') {
+                    const cont = dlg.options?.findIndex(v => /continue/i.test(v.text)) ?? -1;
+                    if (cont >= 0) await sess.sdk.sendClickDialog(cont);
+                }
+                if (!ifaceOpen()) {
+                    const anvil = pickNearestAnvilLoc(sess.sdk.getState()?.nearbyLocs, pos())
+                        ?? sess.sdk.findNearbyLoc?.(/^anvil$/i)
+                        ?? { id: 2783, x: VARROCK_WEST_NORTH_ANVIL.x, z: VARROCK_WEST_NORTH_ANVIL.z };
+                    const bar = inv().find(i => i.id === IRON_BAR_ID);
+                    if (!bar) break;
+                    const hadDialog = Boolean(sess.sdk.getDialog?.()?.isOpen);
+                    const sent = await sess.sdk.sendUseItemOnLoc(bar.slot, anvil.x, anvil.z, anvil.id);
+                    if (sent?.success && directLocRouted(sent)) {
+                        await waitUntil(s, () => stop() || ifaceOpen() || (!hadDialog && !!sess.sdk.getDialog?.()?.isOpen), { timeoutTicks: 20 });
+                    }
+                    if (!ifaceOpen() && !stop()) {
+                        await travel(s, VARROCK_WEST_NORTH_ANVIL_STAND);
+                        const bar2 = inv().find(i => i.id === IRON_BAR_ID);
+                        const anvil2 = pickNearestAnvilLoc(sess.sdk.getState()?.nearbyLocs, pos()) ?? anvil;
+                        if (bar2 && !stop()) {
+                            await sess.sdk.sendUseItemOnLoc(bar2.slot, anvil2.x, anvil2.z, anvil2.id);
+                            await waitUntil(s, () => stop() || ifaceOpen(), { timeoutTicks: 12 });
+                        }
+                    }
+                    if (!ifaceOpen()) break;
+                }
+                const recipe = smithRecipe(piece.id);
+                const beforeCount = invCount(piece.id);
+                await sess.sdk.sendClickComponentWithOption(recipe.component, 1, recipe.slot);
+                await waitUntil(s, () => stop() || invCount(piece.id) > beforeCount, { timeoutTicks: 8 });
+                if (invCount(piece.id) > beforeCount) smithDelayUntil = s.tick() + 3;
+            }
+            if (sess.sdk.getDialog?.()?.isOpen || ifaceOpen()) {
+                await s.direct({ type: 'closeModal', reason: 'SDK' }).catch(() => undefined);
+            }
+            return true;
+        };
+
+        const affordableIron: (typeof SPLASH_IRON_ARMOR)[number][] = [];
+        let availBars = totalOwned(IRON_BAR_ID);
+        for (const piece of missingIron) {
+            if (availBars >= piece.bars) {
+                affordableIron.push(piece);
+                availBars -= piece.bars;
+            }
+        }
+        await smithMissingIronSingleTrip(affordableIron).catch(() => false);
         for (const piece of missingIron) {
             if (stop()) break;
+            if (totalOwned(piece.id) >= 1) continue;
             if (totalOwned(IRON_BAR_ID) < piece.bars) break;
             await doSmith(s as Session, {
                 product: piece.id,
@@ -582,9 +695,36 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
             }).catch(() => false);
         }
 
-        const keepSplashIds = new Set<number>(SPLASH_ARMOR_IDS);
-        // Always inspect the live bank for splash armor when any slot is not worn (sub-workers close the bank after crafting).
-        if ((SPLASH_ARMOR_IDS.some(id => eqCount(id) < 1 && invCount(id) < 1) || inv().some(i => !keepSplashIds.has(i.id))) && !stop()) {
+        const preloadStaffAndRunes = !deps.splash;
+        const ownedStaffRec = preloadStaffAndRunes
+            ? bestElementalStaffForRunes(
+                [...inv(), ...eq().filter(e => e.slot === 3), ...bankItemsNow()],
+                readSkillLevels(n => s.sdk.getSkill(n)),
+                [],
+                selectSplashPriorityRunes(magicXp(), targetLevel),
+            )
+            : null;
+        const preloadStaffId = ownedStaffRec?.id ?? eq().find(e => e.slot === 3)?.id;
+        const preloadFreeRunes = preloadStaffId ? new Set<number>(ELEMENTAL_STAFF_RUNES[preloadStaffId] ?? []) : new Set<number>();
+        const preloadPlan = preloadStaffAndRunes && preloadStaffId !== undefined
+            ? splashPlan(magicXp(), targetLevel, preloadFreeRunes)
+            : null;
+        const preloadRuneIds = preloadPlan
+            ? Object.entries(preloadPlan.runes).filter(([, n]) => n > 0).map(([id]) => Number(id))
+            : [];
+        const keepSplashIds = new Set<number>([
+            ...SPLASH_ARMOR_IDS,
+            ...(preloadStaffId !== undefined ? [preloadStaffId] : []),
+            ...preloadRuneIds,
+        ]);
+        const needsPreloadBank = Boolean(
+            preloadPlan && (
+                (preloadStaffId !== undefined && eqCount(preloadStaffId) < 1 && invCount(preloadStaffId) < 1 && bankCount(preloadStaffId) > 0)
+                || preloadRuneIds.some(id => invCount(id) < preloadPlan.runes[id]! && bankCount(id) > 0)
+            ),
+        );
+        // Always inspect the live bank for splash armor/staff/runes when any slot is not worn (sub-workers close the bank after crafting).
+        if ((SPLASH_ARMOR_IDS.some(id => eqCount(id) < 1 && invCount(id) < 1) || needsPreloadBank || inv().some(i => !keepSplashIds.has(i.id))) && !stop()) {
             const near = nearestKnownBank(pos()) ?? { x: NORTH_BANK.x, z: NORTH_BANK.z, level: 0 };
             if (pos() && cheb(pos()!, near) > 12) {
                 const tr = await travel(s, near);
@@ -607,14 +747,40 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
                 }
             }
             const armorToWithdraw = SPLASH_ARMOR_IDS.filter(id => eqCount(id) < 1 && invCount(id) < 1 && bankCount(id) > 0);
-            if (armorToWithdraw.length > 0) {
-                await withdrawFastOrBot(s, armorToWithdraw.map(id => ({ id, amount: 1 })), { timeoutTicks: 8 });
+            const liveStaffRec = preloadStaffAndRunes
+                ? bestElementalStaffForRunes(
+                    [...inv(), ...eq().filter(e => e.slot === 3), ...bankItemsNow()],
+                    readSkillLevels(n => s.sdk.getSkill(n)),
+                    [],
+                    selectSplashPriorityRunes(magicXp(), targetLevel),
+                )
+                : null;
+            const liveStaffId = liveStaffRec?.id ?? eq().find(e => e.slot === 3)?.id;
+            const livePlan = preloadStaffAndRunes && liveStaffId !== undefined
+                ? splashPlan(magicXp(), targetLevel, new Set<number>(ELEMENTAL_STAFF_RUNES[liveStaffId] ?? []))
+                : null;
+            const splashWithdrawReqs: { id: number; amount: number }[] = armorToWithdraw.map(id => ({ id, amount: 1 }));
+            if (liveStaffId !== undefined && eqCount(liveStaffId) < 1 && invCount(liveStaffId) < 1 && bankCount(liveStaffId) > 0) {
+                splashWithdrawReqs.push({ id: liveStaffId, amount: 1 });
+            }
+            if (livePlan) {
+                for (const [idStr, need] of Object.entries(livePlan.runes)) {
+                    const id = Number(idStr);
+                    const want = Math.min(Math.max(0, need - invCount(id)), bankCount(id));
+                    if (want > 0) splashWithdrawReqs.push({ id, amount: want });
+                }
+            }
+            if (splashWithdrawReqs.length > 0) {
+                await withdrawFastOrBot(s, splashWithdrawReqs, { timeoutTicks: 8 });
             }
             await s.bot.closeBank();
         }
-        const armorToEquip = SPLASH_ARMOR_IDS.filter(id => eqCount(id) < 1 && invCount(id) > 0);
-        if (armorToEquip.length > 0 && !stop()) {
-            await equipBatchFastOrBot(s, armorToEquip, { timeoutTicks: 10, stop });
+        const gearToEquip = [
+            ...SPLASH_ARMOR_IDS.filter(id => eqCount(id) < 1 && invCount(id) > 0),
+            ...(preloadStaffAndRunes ? SPLASH_STAFF_IDS.filter(id => eqCount(id) < 1 && invCount(id) > 0).slice(0, 1) : []),
+        ];
+        if (gearToEquip.length > 0 && !stop()) {
+            await equipBatchFastOrBot(s, gearToEquip, { timeoutTicks: 10, stop });
         }
 
         const staffOwned = SPLASH_STAFF_IDS.some(id => totalOwned(id) > 0);

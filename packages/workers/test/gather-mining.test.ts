@@ -2504,6 +2504,52 @@ test('mineEssenceBatch supports skipInitialClick and suppresses mid-run re-click
     }
 });
 
+test('mineEssenceBatch delays knife cut until knife.ready() is true while walking via click()', async () => {
+    let tick = 0;
+    let held = 0;
+    let clicks = 0;
+    const knifeActs: string[] = [];
+    let worldX = 2935;
+    const listeners = new Set<() => void>();
+    const s: any = {
+        tick: () => tick,
+        onTick: (cb: () => void) => {
+            listeners.add(cb);
+            return () => listeners.delete(cb);
+        },
+        sdk: { getState: () => ({ player: { worldX, worldZ: 4847, level: 0 }, dialog: { isOpen: false }, modalOpen: false }) },
+    };
+    const timer = setInterval(() => {
+        tick++;
+        if (tick <= 3) worldX -= 2;
+        if (tick === 5) held = 1;
+        for (const cb of [...listeners]) cb();
+    }, 1);
+    try {
+        await mineEssenceBatch(s, {
+            count: () => held,
+            full: () => held >= 1,
+            stop: () => false,
+            busy: () => false,
+            click: async () => {
+                clicks++;
+                return { success: true };
+            },
+            gain: () => {},
+            knife: {
+                cut: () => [{ type: 'useItemOnItem', sourceSlot: 0, targetSlot: 1 }],
+                loc: { x: 2925, z: 4848, id: 2491, opIndex: 1 },
+                direct: async a => { knifeActs.push(`${tick}:${a.type}`); },
+                ready: () => worldX <= 2929,
+            },
+        });
+        expect(clicks).toBe(1);
+        expect(knifeActs).toEqual(['3:useItemOnItem', '3:interactLoc']);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
 test('direct essence session directly exits portal, opens Varrock booth cardinally, and avoids s.bot.openBank', async () => {
     let tick = 0;
     let generation = 1;
