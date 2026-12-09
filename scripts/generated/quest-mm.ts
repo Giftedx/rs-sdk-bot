@@ -229,11 +229,10 @@ try {
                 const tr: any = await q.talkTo(live);
                 if (tr?.success === false) {
                     console.log(`WARN talk ${label}: ${tr.reason ?? ''} ${tr.message ?? ''}`);
-                    if (home && /target_not_found|cant_reach/i.test(String(tr.reason ?? ''))) {
+                    if (home && /target_not_found|cant_reach/i.test(String(tr.reason ?? '')) && !q.near(home.x, home.z, 4)) {
                         await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]);
-                    } else {
-                        await q.waitTicks(2);
                     }
+                    await q.waitTicks(2);
                     continue;
                 }
                 await q.waitUntil(() => q.dialogOpen() || ok(), 20);
