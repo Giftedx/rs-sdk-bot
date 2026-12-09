@@ -243,13 +243,36 @@ try {
             if (!npcId([NPC.junior, 1344, 1345, 1346])) { console.log(`NPCS ${JSON.stringify((q.st()?.nearbyNpcs ?? []).map((n: any) => [n.id, n.name, n.x, n.z]))}`); await q.fail('no junior'); }
             // Let prayer-guard choose per-form protection (melee for junior; distance-aware for mother) when active.
             if (!q.prayerGuardOn()) await prayer(true);
-            for (let k = 0; k < 60 && npcId([NPC.junior, 1344, 1345, 1346]); k++) {
+            const JR_IDS = [NPC.junior, 1344, 1345, 1346];
+            const magicLvl = q.s.sdk.getSkill('Magic')?.baseLevel ?? q.s.sdk.getSkill('Magic')?.level ?? 1;
+            const unlimited = new Set((q.st()?.equipment ?? []).map((e: any) => STAFF_RUNES[e?.id]).filter(Boolean));
+            const jrSpell = () => {
+                if (magicLvl >= 59 && (q.cnt(560) > 20) && (unlimited.has(554) || q.cnt(554) >= 5) && (unlimited.has(556) || q.cnt(556) >= 4)) {
+                    return 'magic:fire_blast';
+                }
+                if (magicLvl >= 35 && q.cnt(562) > 0 && (unlimited.has(554) || q.cnt(554) >= 4) && (unlimited.has(556) || q.cnt(556) >= 3)) {
+                    return 'magic:fire_bolt';
+                }
+                return undefined;
+            };
+            let jrAtkAt = -10;
+            for (let k = 0; k < 360 && npcId(JR_IDS); k++) {
                 await q.guard('junior');
-                const n = npcId([NPC.junior]);
-                if (n && !q.dialogOpen()) await q.attack(n);
-                await q.waitUntil(() => !npcId([NPC.junior, 1344, 1345, 1346]), 6);
+                const n = npcId(JR_IDS);
+                if (n && !q.dialogOpen()) {
+                    const spell = jrSpell();
+                    const inCombat = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
+                    if (spell && q.T() - jrAtkAt >= 5) {
+                        jrAtkAt = q.T();
+                        await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell), reason: 'SDK' });
+                    } else if (!spell && (!inCombat || q.T() - jrAtkAt >= 5)) {
+                        jrAtkAt = q.T();
+                        await q.attack(n);
+                    }
+                }
+                await q.waitTicks(1);
             }
-            if (npcId([NPC.junior])) await q.fail('junior alive');
+            if (npcId(JR_IDS)) await q.fail('junior alive');
             q.milestone(5);
             // 9. The mother changes form every 30 ticks (air, water, melee, earth, fire, ranged); each form takes only its
             // own style (npc_combat.rs2:402-437). Wait for her emergence from the SW spawn to finish before kiting.
@@ -335,6 +358,9 @@ try {
                 if (spell && q.T() - lastCast >= 5 && distToMother >= 2) {
                     lastCast = q.T(); casts++;
                     await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell), reason: 'SDK' });
+                } else if (n.id === NPC.melee && q.T() - lastCast >= 4 && !q.dialogOpen()) {
+                    lastCast = q.T();
+                    await q.attack(n);
                 } else if (distToMother <= 11 && q.T() - lastCast >= 1 && (q.T() === kitePickedAt || q.T() - lastCast === 1 || q.T() - lastKite >= 3)) {
                     lastKite = q.T();
                     const dest = KITE_PTS[kiteIdx]!;
