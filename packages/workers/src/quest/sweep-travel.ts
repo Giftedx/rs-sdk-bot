@@ -1837,9 +1837,6 @@ export async function enterMagicGuild(
     return { ok: true };
 }
 
-export const sellerInRange = (from: Tile, seller: Tile, dest?: Tile): boolean =>
-    travelDistance(from, seller) <= FAR_SELLER || (!!dest && travelDistance(seller, dest) <= FAR_SELLER);
-
 export async function buyFromShops(
     s: Session,
     world: World,
@@ -1847,7 +1844,6 @@ export async function buyFromShops(
     observeScorpionTravel = false,
     approach = reachStart,
     reserve?: ReadonlyMap<number, number>,
-    dest?: Tile,
 ): Promise<string | null> {
     const st = () => s.sdk.getState() as any;
     const held = (id: number) => countItems((st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count })), id);
@@ -1878,7 +1874,7 @@ export async function buyFromShops(
                         openNpcId = null;
                     }
                     const cure = observeScorpionTravel && scorpionCureJourney(here(), { ...b, ...c });
-                    if (!cure && !sellerInRange(here(), c.tile, dest)) {
+                    if (!cure && travelDistance(here(), c.tile) > FAR_SELLER) {
                         console.log(`QUEST_SWEEP_SELLER_FAR ${JSON.stringify({ npc: c.npc, tile: c.tile, from: here() })}`);
                         continue;
                     }
@@ -1941,7 +1937,7 @@ export async function buyFromShops(
                 tried++;
                 const magicLv = s.sdk.getSkill('Magic')?.level ?? 1;
                 const hasNextSeller = sellers.slice(k + 1).some((alt) =>
-                    sellerInRange(here(), alt.tile, dest) && !magicGuildApproach(alt.tile, here(), magicLv).refused);
+                    travelDistance(here(), alt.tile) <= FAR_SELLER && !magicGuildApproach(alt.tile, here(), magicLv).refused);
                 const had0 = held(b.id);
                 // The last seller in reach buys until the count is held: a shop that keeps 1 and restocks 1 each 100
                 // ticks (port_sarim.inv wydinstore redberries,1,100) needs a buy and a restock wait for each unit. A
