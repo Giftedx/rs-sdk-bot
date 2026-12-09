@@ -1,7 +1,7 @@
 // Strict Agility potion(4) (3032) maker for Tai Bwo Wannai Trio (planner row qp-mid-skilling).
-// Earns 6 Brimhaven Agility Arena tickets -> buys 2x Toadflax (2998) -> gathers 2x Vial of water (227) from Taverley
-// Chaos Druids if missing -> collects 2x Swamp toad (2150) at Gnome Stronghold -> brews 2x Agility potion(3) (3034)
-// and decants them into Agility potion(4) (3032) -> banks at Ardougne North Bank.
+// Earns 6 Brimhaven Agility Arena tickets -> buys 2x Toadflax (2998) -> gathers 2x Vial of water (227) from Ardougne
+// Chaos Druid Tower (Thieving >= 46) or Taverley Chaos Druids -> collects 2x Swamp toad (2150) at Gnome Stronghold ->
+// brews 2x Agility potion(3) (3034) and decants them into Agility potion(4) (3032) -> banks at Ardougne North Bank.
 // Usage: bun scripts/route/tbwt-agility-potion.ts <account>
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
@@ -9,7 +9,7 @@ import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../packages/core/src/ledger';
 import { componentId } from '../../packages/core/src/logout';
-import { PROTECT } from '../../packages/core/src/prayer-guard';
+import { PROTECT, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
 import { BRIMHAVEN_ARENA, inBrimhavenArena, inBrimhavenPit } from '../../packages/workers/src/agility/courses';
@@ -26,8 +26,10 @@ export const AGILITY_POT_4 = 3032;
 export const AGILITY_POT_3 = 3034;
 export const AGILITY_POT_2 = 3036;
 
+const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ARDY_NORTH_BANK = { x: 2616, z: 3332, level: 0 } as const;
+const ARDY_AEMAD = { x: 2613, z: 3294, level: 0 } as const;
 const ARDY_PORT = { x: 2683, z: 3275, level: 0 } as const;
 const BRIMHAVEN_PORT = { x: 2772, z: 3234, level: 0 } as const;
 const GNOME_GATE_SOUTH = { x: 2461, z: 3381, level: 0 } as const;
@@ -37,16 +39,43 @@ const GNOME_SWAMP = { x: 2421, z: 3510, level: 0 } as const;
 const MELEE_WEAPONS = [4587, 1305, 1434, 1333, 1303, 1215, 35, 1329, 1325, 2402, 1353, 1323, 1321] as const;
 const FOODS = [385, 373, 379, 329, 333, 1891, 315, 361] as const;
 
-const PLAIN_EDGES = new Set<string>();
-const TRAP_EDGES = new Set([
-    '0,3-0,4', '2,0-2,1', '2,3-3,3', // spinning blades
-    '0,2-0,3', '1,0-1,1', '3,2-4,2',
-    '1,3-1,4', '3,1-4,1', '3,3-4,3',
-    '1,1-2,1', '1,3-2,3', '2,2-2,3',
-    '1,2-2,2', '2,1-3,1', '3,2-3,3',
-]);
-const BLOCKED_EDGES = new Set(['0,2-1,2', '4,3-4,4']);
+const TIMED_BLADE_EDGES = new Set(['0,3-0,4', '2,0-2,1', '2,3-3,3']);
+// Handholds fail ~21% at Agility 61 (drops to level 0 pit, ~15t climb-out); rope/log/ledge/plank/lowwall/monkeybars/pillar_top pass ~99-100%.
+const HANDHOLDS_EDGES = new Set(['0,1-0,2', '2,0-3,0', '2,4-3,4']);
+const TRAP_EDGE_COST: Record<string, number> = {
+    // Floor spikes (~70% pass at lv61; fail is a ~3t knockback, no pit fall)
+    '0,2-0,3': 1.8, '1,0-1,1': 1.8, '3,2-4,2': 1.8,
+    // Pressure pads (~62% pass at lv61; fail is a ~3t knockback, no pit fall)
+    '1,3-1,4': 2.2, '3,1-4,1': 2.2, '3,3-4,3': 2.2,
+    // Spinning sawblades (~55% pass at lv61; fail is a ~4t knockback, no pit fall)
+    '1,1-2,1': 2.8, '1,3-2,3': 2.8, '2,2-2,3': 2.8,
+    // Poison darts (~50% pass + 6t cutscene + -2 Agility drain)
+    '1,2-2,2': 5.0, '2,1-3,1': 5.0, '3,2-3,3': 5.0,
+};
+// Near-side trigger tile right before inviswall_serverside for each trap edge.
+function getTrapTrigger(gx: number, gz: number, nx: number, nz: number): { x: number; z: number; cost: number } | undefined {
+    const k = edgeKey(gx, gz, nx, nz);
+    const cost = TRAP_EDGE_COST[k];
+    if (cost === undefined) return undefined;
+    switch (k) {
+        case '0,2-0,3': return gz < nz ? { x: 2761, z: 9573, cost } : { x: 2761, z: 9574, cost };
+        case '1,0-1,1': return gz < nz ? { x: 2772, z: 9551, cost } : { x: 2772, z: 9552, cost };
+        case '3,2-4,2': return gx < nx ? { x: 2799, z: 9568, cost } : { x: 2800, z: 9568, cost };
+        case '1,3-1,4': return gz < nz ? { x: 2772, z: 9584, cost } : { x: 2772, z: 9585, cost };
+        case '3,1-4,1': return gx < nx ? { x: 2799, z: 9557, cost } : { x: 2800, z: 9557, cost };
+        case '3,3-4,3': return gx < nx ? { x: 2799, z: 9579, cost } : { x: 2800, z: 9579, cost };
+        case '1,1-2,1': return gx < nx ? { x: 2777, z: 9557, cost } : { x: 2778, z: 9557, cost };
+        case '1,3-2,3': return gx < nx ? { x: 2777, z: 9579, cost } : { x: 2778, z: 9579, cost };
+        case '2,2-2,3': return gz < nz ? { x: 2783, z: 9573, cost } : { x: 2783, z: 9574, cost };
+        case '1,2-2,2': return gx < nx ? { x: 2777, z: 9568, cost } : { x: 2778, z: 9568, cost };
+        case '2,1-3,1': return gx < nx ? { x: 2788, z: 9557, cost } : { x: 2789, z: 9557, cost };
+        case '3,2-3,3': return gz < nz ? { x: 2794, z: 9573, cost } : { x: 2794, z: 9574, cost };
+    }
+    return undefined;
+}
+const BLOCKED_EDGES = new Set(['0,2-1,2']);
 const PLANK_IDS = new Set([3570, 3571, 3572]);
+const ARDY_DRUID_WANT_LOOT = new Set([VIAL_WATER, 563, 203, 205, 207, 209, 211, 213, 215, 217, 219, 2485]);
 const DRUID_IGNORE_LOOT_IDS = [
     199, 201, 205, 209, 211, 213, 215, 217, 219, // herbs (keep 203 tarromin for 47 mortton, 207 ranarr for 41 eadgar)
     231, 1617, 1619, 1621, 1623, 985, 987, // snape grass, uncuts, key halves
@@ -58,26 +87,33 @@ function edgeKey(ax: number, az: number, bx: number, bz: number): string {
 
 function bfsNextPlatform(sx: number, sz: number, tx: number, tz: number, blocked?: ReadonlySet<string>): { nx: number; nz: number } | undefined {
     if (sx === tx && sz === tz) return undefined;
+    const dist = new Map<string, number>([[`${sx},${sz}`, 0]]);
     const prev = new Map<string, string>();
-    const seen = new Set<string>([`${sx},${sz}`]);
-    const queue: Array<[number, number]> = [[sx, sz]];
+    const settled = new Set<string>();
     const dirs: Array<[number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    while (queue.length > 0) {
-        const [cx, cz] = queue.shift()!;
-        if (cx === tx && cz === tz) break;
-        const nbrs = dirs
-            .map(([dx, dz]) => [cx + dx, cz + dz] as [number, number])
-            .filter(([nx, nz]) => nx >= 0 && nx <= 4 && nz >= 0 && nz <= 4 && !BLOCKED_EDGES.has(edgeKey(cx, cz, nx, nz)))
-            .sort(([ax, az], [bx, bz]) => (blocked?.has(edgeKey(cx, cz, ax, az)) ? 1 : 0) - (blocked?.has(edgeKey(cx, cz, bx, bz)) ? 1 : 0));
-        for (const [nx, nz] of nbrs) {
+    while (dist.size > settled.size) {
+        let curKey = '';
+        let bestD = Infinity;
+        for (const [k, d] of dist) {
+            if (!settled.has(k) && d < bestD) { bestD = d; curKey = k; }
+        }
+        if (!curKey) break;
+        if (curKey === `${tx},${tz}`) break;
+        settled.add(curKey);
+        const [cx, cz] = curKey.split(',').map(Number) as [number, number];
+        for (const [dx, dz] of dirs) {
+            const nx = cx + dx, nz = cz + dz;
+            if (nx < 0 || nx > 4 || nz < 0 || nz > 4) continue;
+            const ek = edgeKey(cx, cz, nx, nz);
+            if (BLOCKED_EDGES.has(ek)) continue;
+            const trapCost = TRAP_EDGE_COST[ek];
+            const w = (TIMED_BLADE_EDGES.has(ek) ? 1.0 : HANDHOLDS_EDGES.has(ek) ? 2.5 : trapCost !== undefined ? trapCost : 1.1) + (blocked?.has(ek) ? 18.0 : 0);
             const nk = `${nx},${nz}`;
-            if (seen.has(nk)) continue;
-            if (blocked?.has(edgeKey(cx, cz, nx, nz)) && nbrs.some(([ox, oz]) => !seen.has(`${ox},${oz}`) && !blocked.has(edgeKey(cx, cz, ox, oz)))) {
-                continue;
+            const nd = bestD + w;
+            if (nd < (dist.get(nk) ?? Infinity)) {
+                dist.set(nk, nd);
+                prev.set(nk, curKey);
             }
-            seen.add(nk);
-            prev.set(nk, `${cx},${cz}`);
-            queue.push([nx, nz]);
         }
     }
     const targetKey = `${tx},${tz}`;
@@ -170,7 +206,8 @@ async function charterShip(s: Session, npcRe: RegExp, fromPort: { x: number; z: 
 
 async function ensureMainland(s: Session) {
     const p = s.sdk.getState()!.player!;
-    if (p.worldX >= 2700 && p.worldZ >= 2900 && p.worldZ <= 3260 && p.level === 0) {
+    // Karamja/Brimhaven sits at x=2700..2965 (Lumbridge Swamp shed is at x=3201,z=3169 — never confuse them).
+    if (p.worldX >= 2700 && p.worldX <= 2965 && p.worldZ >= 2880 && p.worldZ <= 3260 && p.level === 0) {
         await charterShip(
             s,
             /^customs officer$/i,
@@ -182,13 +219,16 @@ async function ensureMainland(s: Session) {
 }
 
 async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () => boolean) {
-    await charterShip(
-        s,
-        /^captain barnaby$/i,
-        ARDY_PORT,
-        [/^yes please/i],
-        () => (s.sdk.getState()?.player?.worldX ?? 0) >= 2750,
-    );
+    const pEnter = s.sdk.getState()!.player!;
+    if (pEnter.worldX < 2740) {
+        await charterShip(
+            s,
+            /^captain barnaby$/i,
+            ARDY_PORT,
+            [/^yes please/i],
+            () => (s.sdk.getState()?.player?.worldX ?? 0) >= 2750,
+        );
+    }
     await walkToTile(s, BRIMHAVEN_ARENA.clerkTile, 'agility arena entrance', 2);
     const arenaPaid = () => (((s.client as any)?.varServ?.[BRIMHAVEN_ARENA.varpId] ?? 0) & BRIMHAVEN_ARENA.paidBitMask) !== 0;
     if (!arenaPaid()) {
@@ -230,9 +270,20 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
             }
             return { gx, gz, cx: xs[gx]!, cz: zs[gz]! };
         };
+        const onPlatform = (wx: number, wz: number, gx: number, gz: number) =>
+            Math.abs(wx - xs[gx]!) <= 2 && Math.abs(wz - zs[gz]!) <= 2;
+        const reachedDest = (p: { worldX: number; worldZ: number; animId?: number }, nx: number, nz: number, dx: number, dz: number) => {
+            if (p.animId !== -1) return false;
+            const ncx = xs[nx]!, ncz = zs[nz]!;
+            if (onPlatform(p.worldX, p.worldZ, nx, nz)) return true;
+            const g = toGrid(p.worldX, p.worldZ);
+            return g.gx === nx && g.gz === nz && (dx !== 0
+                ? Math.abs(p.worldX - ncx) <= 4 && Math.abs(p.worldZ - ncz) <= 2
+                : Math.abs(p.worldZ - ncz) <= 4 && Math.abs(p.worldX - ncx) <= 2);
+        };
         const getEdgeKind = (ax: number, az: number, bx: number, bz: number) => {
             const k = edgeKey(ax, az, bx, bz);
-            return PLAIN_EDGES.has(k) ? 'plain' : TRAP_EDGES.has(k) ? 'trap' : 'obs';
+            return TIMED_BLADE_EDGES.has(k) ? 'plain' : TRAP_EDGE_COST[k] !== undefined ? 'trap' : 'obs';
         };
         const brokenPlanks = new Set<string>();
         const agilLv = s.sdk.getSkill('Agility')?.baseLevel ?? 1;
@@ -288,33 +339,92 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
             const curEdge = edgeKey(gx, gz, nx, nz);
 
             if (kind === 'plain') {
-                await s.direct({ type: 'walkTo', x: ncx, z: ncz, running: true, reason: 'SDK' });
+                // Step to near-side bridge edge before checking active blade (3567) so timedblade2 walkTo never trips on stale mid-bridge collision.
+                const midX = (cx + ncx) >> 1;
+                const midZ = (cz + ncz) >> 1;
+                const nearX = cx + dx * 2;
+                const nearZ = cz + dz * 2;
+                const entryX = ncx - dx * 2;
+                const entryZ = ncz - dz * 2;
+                const bladeUp = () => (s.sdk.getState()?.nearbyLocs ?? []).some(
+                    l => l.id === 3567 && Math.abs(l.x - midX) <= 1 && Math.abs(l.z - midZ) <= 1,
+                );
+                const pStart = s.sdk.getState()!.player!;
+                if (Math.abs(pStart.worldX - nearX) + Math.abs(pStart.worldZ - nearZ) > 1) {
+                    await s.direct({ type: 'walkTo', x: nearX, z: nearZ, running: true, reason: 'SDK' });
+                    const pWait0 = s.tick() + 2;
+                    await waitUntil(s, () => {
+                        const p = s.sdk.getState()!.player!;
+                        return Math.abs(p.worldX - nearX) + Math.abs(p.worldZ - nearZ) <= 1 || (s.tick() >= pWait0 && p.worldX === pStart.worldX && p.worldZ === pStart.worldZ && p.animId === -1) || p.level < 3;
+                    }, { timeoutTicks: 6 });
+                }
+                for (let b = 0; b < 4 && bladeUp(); b++) await waitTicks(s, 1);
+                const pCross0 = s.sdk.getState()!.player!;
+                await s.direct({ type: 'walkTo', x: entryX, z: entryZ, running: true, reason: 'SDK' });
+                let retried = false;
+                const tCross0 = s.tick();
                 await waitUntil(s, () => {
                     const p = s.sdk.getState()!.player!;
-                    const g = toGrid(p.worldX, p.worldZ);
-                    return (g.gx === nx && g.gz === nz && Math.abs(p.worldX - ncx) <= 2 && Math.abs(p.worldZ - ncz) <= 2) || p.level < 3;
-                }, { timeoutTicks: 12 });
-                const curG = toGrid();
-                if (s.sdk.getState()!.player!.level === 3 && curG.gx === gx && curG.gz === gz) edgeCooldownUntil.set(curEdge, s.tick() + 45);
-                else edgeCooldownUntil.delete(curEdge);
+                    if (!retried && s.tick() - tCross0 >= 2 && p.worldX === pCross0.worldX && p.worldZ === pCross0.worldZ && p.animId === -1) return true;
+                    return reachedDest(p, nx, nz, dx, dz) || p.level < 3;
+                }, { timeoutTicks: 10 });
+                const pMid = s.sdk.getState()!.player!;
+                if (pMid.level === 3 && !reachedDest(pMid, nx, nz, dx, dz) && pMid.worldX === pCross0.worldX && pMid.worldZ === pCross0.worldZ && pMid.animId === -1) {
+                    for (let b = 0; b < 3 && bladeUp(); b++) await waitTicks(s, 1);
+                    await s.direct({ type: 'walkTo', x: entryX, z: entryZ, running: true, reason: 'SDK' });
+                    await waitUntil(s, () => reachedDest(s.sdk.getState()!.player!, nx, nz, dx, dz) || s.sdk.getState()!.player!.level < 3, { timeoutTicks: 8 });
+                }
+                const pEnd = s.sdk.getState()!.player!;
+                if (pEnd.level === 3 && !reachedDest(pEnd, nx, nz, dx, dz)) {
+                    edgeCooldownUntil.set(curEdge, s.tick() + 30);
+                } else {
+                    edgeCooldownUntil.delete(curEdge);
+                }
                 return;
             }
             if (kind === 'trap') {
-                const p0 = s.sdk.getState()!.player!;
-                if (Math.abs(p0.worldX - cx) > 2 || Math.abs(p0.worldZ - cz) > 2) {
-                    await s.direct({ type: 'walkTo', x: cx, z: cz, running: true, reason: 'SDK' });
-                    await waitTicks(s, 3);
-                }
-                await s.direct({ type: 'walkTo', x: ncx, z: ncz, running: true, reason: 'SDK' });
-                const crossed = await waitUntil(s, () => {
+                const trig = getTrapTrigger(gx, gz, nx, nz);
+                const walkTargetX = trig ? trig.x : ncx - dx * 2;
+                const walkTargetZ = trig ? trig.z : ncz - dz * 2;
+                const pTrap0 = s.sdk.getState()!.player!;
+                await s.direct({ type: 'walkTo', x: walkTargetX, z: walkTargetZ, running: true, reason: 'SDK' });
+                const tTrap0 = s.tick();
+                let trapMovedTick = tTrap0;
+                let trapRetried = false;
+                let crossed = false;
+                const trapWaitEnd = tTrap0 + 16;
+                while (s.tick() < trapWaitEnd) {
+                    const hit = await waitUntil(s, () => {
+                        const p = s.sdk.getState()!.player!;
+                        if (p.worldX !== pTrap0.worldX || p.worldZ !== pTrap0.worldZ || p.animId !== -1) trapMovedTick = s.tick();
+                        if (reachedDest(p, nx, nz, dx, dz)) { crossed = true; return true; }
+                        if (p.level < 3) return true;
+                        return !trapRetried && s.tick() - trapMovedTick >= 2 && p.worldX === pTrap0.worldX && p.worldZ === pTrap0.worldZ && p.animId === -1;
+                    }, { timeoutTicks: Math.max(1, trapWaitEnd - s.tick()) });
                     const p = s.sdk.getState()!.player!;
-                    const g = toGrid(p.worldX, p.worldZ);
-                    return (g.gx === nx && g.gz === nz && Math.abs(p.worldX - ncx) <= 2 && Math.abs(p.worldZ - ncz) <= 2) || p.level < 3;
-                }, { timeoutTicks: 14 });
-                if (crossed && s.sdk.getState()!.player!.level === 3) {
+                    if (crossed || p.level < 3) break;
+                    if (!trapRetried && s.tick() - trapMovedTick >= 2 && p.worldX === pTrap0.worldX && p.worldZ === pTrap0.worldZ && p.animId === -1) {
+                        trapRetried = true;
+                        await s.direct({ type: 'walkTo', x: walkTargetX, z: walkTargetZ, running: true, reason: 'SDK' });
+                        continue;
+                    }
+                    if (!hit) break;
+                }
+                const pAfter = s.sdk.getState()!.player!;
+                if (crossed && pAfter.level === 3) {
                     edgeCooldownUntil.delete(curEdge);
-                } else if (s.sdk.getState()!.player!.level === 3) {
-                    edgeCooldownUntil.set(curEdge, s.tick() + 45);
+                } else if (pAfter.level === 3) {
+                    if (pAfter.animId !== -1) {
+                        await waitUntil(s, () => {
+                            const p = s.sdk.getState()!.player!;
+                            return p.animId === -1 || p.level < 3;
+                        }, { timeoutTicks: 8 });
+                    }
+                    if (reachedDest(s.sdk.getState()!.player!, nx, nz, dx, dz)) {
+                        edgeCooldownUntil.delete(curEdge);
+                    } else {
+                        edgeCooldownUntil.set(curEdge, s.tick() + 35);
+                    }
                 }
                 return;
             }
@@ -330,32 +440,80 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                     && agilLv >= (BRIMHAVEN_ARENA.obstacleMinLevel.get(l.id) ?? 1)
                     && !brokenPlanks.has(`${l.id}:${l.x},${l.z}`)
                     && !(PLANK_IDS.has(l.id) && brokenPlankLocs.some(b => (dx !== 0 ? b.z === l.z : b.x === l.x)))
-                    && (dx !== 0 ? l.x > minX && l.x < maxX && Math.abs(l.z - cz) <= 3 : l.z > minZ && l.z < maxZ && Math.abs(l.x - cx) <= 3))
+                    // Exclude endpoints belonging to perpendicular edges (e.g. monkeybars 2793 vs pillar_top 2786..2791).
+                    && (dx !== 0
+                        ? l.x >= minX + 2 && l.x <= maxX - 2 && Math.abs(l.z - cz) <= 2
+                        : l.z >= minZ + 2 && l.z <= maxZ - 2 && Math.abs(l.x - cx) <= 2))
                 .sort((a, b) => (Math.abs(a.x - pNow.worldX) + Math.abs(a.z - pNow.worldZ)) - (Math.abs(b.x - pNow.worldX) + Math.abs(b.z - pNow.worldZ)))[0];
             if (!obs) {
-                await s.direct({ type: 'walkTo', x: cx, z: cz, running: true, reason: 'SDK' });
+                const fallbackX = Math.max(cx - 2, Math.min(cx + 2, cx + dx * 2));
+                const fallbackZ = Math.max(cz - 2, Math.min(cz + 2, cz + dz * 2));
+                await s.direct({ type: 'walkTo', x: fallbackX, z: fallbackZ, running: true, reason: 'SDK' });
                 await waitTicks(s, 3);
-                edgeCooldownUntil.set(curEdge, s.tick() + 45);
+                edgeCooldownUntil.set(curEdge, s.tick() + 35);
                 return;
+            }
+            // Step cardinal-adjacent to the obstacle first if on top of it (dObs===0) or >2 tiles away (or >1 for lowwall 3565).
+            const dObs = Math.abs(pNow.worldX - obs.x) + Math.abs(pNow.worldZ - obs.z);
+            const needStep = dObs === 0 || dObs > (obs.id === 3565 ? 1 : 2);
+            if (needStep) {
+                const ax = obs.x - dx;
+                const az = obs.z - dz;
+                await s.direct({ type: 'walkTo', x: ax, z: az, running: true, reason: 'SDK' });
+                await waitUntil(s, () => {
+                    const p = s.sdk.getState()!.player!;
+                    const d = Math.abs(p.worldX - obs.x) + Math.abs(p.worldZ - obs.z);
+                    return (d >= 1 && d <= (obs.id === 3565 ? 1 : 2)) || p.level < 3;
+                }, { timeoutTicks: 6 });
             }
             lastObsKey = `${obs.id}:${obs.x},${obs.z}`;
             lastObsId = obs.id;
             const cr0 = cantReachCount();
-            const res = (await s.direct({ type: 'interactLoc', x: obs.x, z: obs.z, locId: obs.id, optionIndex: 1, reason: 'SDK' })) as { success?: boolean } | undefined;
-            if (!res?.success || cantReachCount() > cr0) {
-                await s.direct({ type: 'walkTo', x: cx, z: cz, running: true, reason: 'SDK' });
-                await waitTicks(s, 3);
-                edgeCooldownUntil.set(curEdge, s.tick() + 45);
+            const clickObs = () => s.direct({ type: 'interactLoc', x: obs.x, z: obs.z, locId: obs.id, optionIndex: 1, reason: 'SDK' }) as Promise<{ success?: boolean; data?: { routed?: boolean } } | undefined>;
+            const res = await clickObs();
+            if (!res?.success || res?.data?.routed === false || cantReachCount() > cr0) {
+                edgeCooldownUntil.set(curEdge, s.tick() + 35);
+                await waitTicks(s, 1);
                 return;
             }
-            await waitUntil(s, () => {
+            const pClick = s.sdk.getState()!.player!;
+            const arrivedDest = (p: { worldX: number; worldZ: number; animId?: number }) => {
+                if (onPlatform(p.worldX, p.worldZ, nx, nz) && p.animId === -1) return true;
+                // Low wall (3565) and rope swing (3566) land on the destination bridge stub (<= 4 tiles from ncx,ncz).
+                if ((obs.id === 3565 || obs.id === 3566) && p.animId === -1) {
+                    const g = toGrid(p.worldX, p.worldZ);
+                    return g.gx === nx && g.gz === nz && Math.abs(p.worldX - ncx) <= 4 && Math.abs(p.worldZ - ncz) <= 4;
+                }
+                return false;
+            };
+            // Retry once after 2 idle ticks in case OpLocHandler dropped the click during a trailing 1t server p_delay.
+            const isStuckIdle = (p: { worldX: number; worldZ: number; animId?: number }) =>
+                p.worldX === pClick.worldX && p.worldZ === pClick.worldZ && p.animId === -1;
+            const waitEnd = s.tick() + 20;
+            let movedTick = s.tick();
+            let retriedClick = false;
+            while (s.tick() < waitEnd) {
+                const done = await waitUntil(s, () => {
+                    const p = s.sdk.getState()!.player!;
+                    if (!isStuckIdle(p)) movedTick = s.tick();
+                    return cantReachCount() > cr0
+                        || arrivedDest(p)
+                        || p.level < 3
+                        || (!retriedClick && s.tick() - movedTick >= 2 && isStuckIdle(p))
+                        || (s.tick() - movedTick >= 6 && isStuckIdle(p));
+                }, { timeoutTicks: Math.max(1, waitEnd - s.tick()) });
                 const p = s.sdk.getState()!.player!;
-                const g = toGrid(p.worldX, p.worldZ);
-                return cantReachCount() > cr0 || (g.gx === nx && g.gz === nz && Math.abs(p.worldX - ncx) <= 3 && Math.abs(p.worldZ - ncz) <= 3) || p.level < 3;
-            }, { timeoutTicks: 22 });
-            const curG = toGrid();
-            if (s.sdk.getState()!.player!.level === 3 && curG.gx === gx && curG.gz === gz) {
-                edgeCooldownUntil.set(curEdge, s.tick() + 45);
+                if (cantReachCount() > cr0 || arrivedDest(p) || p.level < 3 || (retriedClick && isStuckIdle(p))) break;
+                if (!retriedClick && s.tick() - movedTick >= 2 && isStuckIdle(p)) {
+                    retriedClick = true;
+                    await clickObs();
+                    continue;
+                }
+                if (!done) break;
+            }
+            const curP = s.sdk.getState()!.player!;
+            if (curP.level === 3 && !arrivedDest(curP)) {
+                edgeCooldownUntil.set(curEdge, s.tick() + 35);
             } else {
                 edgeCooldownUntil.delete(curEdge);
             }
@@ -383,12 +541,13 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
             const curHint = hx !== undefined && hz !== undefined ? `${hx},${hz}` : '';
             if (curHint && curHint !== taggedHint) {
                 const tg = toGrid(hx!, hz!);
-                const curG = toGrid();
-                if (curG.gx === tg.gx && curG.gz === tg.gz) {
-                    const pillar = (s.sdk.getState()?.nearbyLocs ?? [])
-                        .filter(l => BRIMHAVEN_ARENA.pillarLocIds.includes(l.id) && Math.abs(l.x - hx!) <= 1 && Math.abs(l.z - hz!) <= 1)
-                        .sort((a, b) => (a.reachable === false ? 1 : 0) - (b.reachable === false ? 1 : 0))[0];
-                    if (pillar) {
+                const pCur = s.sdk.getState()!.player!;
+                const curG = toGrid(pCur.worldX, pCur.worldZ);
+                const pillar = (s.sdk.getState()?.nearbyLocs ?? [])
+                    .filter(l => BRIMHAVEN_ARENA.pillarLocIds.includes(l.id) && Math.abs(l.x - hx!) <= 1 && Math.abs(l.z - hz!) <= 1)
+                    .sort((a, b) => (a.reachable === false ? 1 : 0) - (b.reachable === false ? 1 : 0))[0];
+                if (curG.gx === tg.gx && curG.gz === tg.gz && (onPlatform(pCur.worldX, pCur.worldZ, tg.gx, tg.gz) || pillar?.reachable !== false)) {
+                    if (pillar && pillar.reachable !== false) {
                         const beforeTix = held(s, AGILITY_TICKET);
                         const cr0 = cantReachCount();
                         const hadTag = () => {
@@ -418,12 +577,25 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                             continue;
                         }
                     }
-                    await s.direct({ type: 'walkTo', x: tg.cx, z: tg.cz, running: true, reason: 'SDK' });
+                    await s.direct({ type: 'walkTo', x: tg.cx, z: Math.max(9545, tg.cz - 1), running: true, reason: 'SDK' });
                     await waitTicks(s, 2);
                     continue;
                 }
                 await stepToward(hx!, hz!);
             } else {
+                // Idle between hints: step closer to central platform (2, 2) only via 99-100% safe non-handhold edges.
+                const pIdle = s.sdk.getState()!.player!;
+                const gIdle = toGrid(pIdle.worldX, pIdle.worldZ);
+                if (Math.abs(gIdle.gx - 2) + Math.abs(gIdle.gz - 2) >= 2 && pIdle.animId === -1) {
+                    const nxt = bfsNextPlatform(gIdle.gx, gIdle.gz, 2, 2, activeBlockedEdges());
+                    if (nxt) {
+                        const idleEk = edgeKey(gIdle.gx, gIdle.gz, nxt.nx, nxt.nz);
+                        if (TRAP_EDGE_COST[idleEk] === undefined && !HANDHOLDS_EDGES.has(idleEk)) {
+                            await stepToward(xs[nxt.nx]!, zs[nxt.nz]!);
+                            continue;
+                        }
+                    }
+                }
                 await waitTicks(s, 2);
             }
         }
@@ -435,8 +607,9 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
         while (s.tick() < exitDeadline && (inBrimhavenArena(s.sdk.getState()!.player!) || inBrimhavenPit(s.sdk.getState()!.player!))) {
             await closeDialog(s);
             if (await pitOutIfNeeded()) continue;
-            const curG = toGrid();
-            if (curG.gx === 4 && curG.gz === 4) {
+            const pExit = s.sdk.getState()!.player!;
+            const curG = toGrid(pExit.worldX, pExit.worldZ);
+            if (curG.gx === 4 && curG.gz === 4 && onPlatform(pExit.worldX, pExit.worldZ, 4, 4)) {
                 const up = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === BRIMHAVEN_ARENA.ladderUp.id);
                 if (up && up.reachable !== false) {
                     await s.direct({ type: 'interactLoc', x: up.x, z: up.z, locId: up.id, optionIndex: 1, reason: 'SDK' });
@@ -525,6 +698,151 @@ async function dropUnbankables(s: Session) {
     }
 }
 
+async function buyArdyAemadVials(s: Session, wantVials: number): Promise<void> {
+    if (held(s, VIAL_WATER) >= wantVials) return;
+    await walkToTile(s, ARDY_AEMAD, 'Aemad Adventuring Supplies', 2);
+    for (let attempt = 0; attempt < 4 && !s.sdk.getState()?.shop?.isOpen; attempt++) {
+        await closeUi(s);
+        const keeper = (s.sdk.getState()?.nearbyNpcs ?? [])
+            .filter(n => /^(aemad|kortan)$/i.test(n.name))
+            .sort((a, b) => a.distance - b.distance)[0];
+        if (!keeper) {
+            await waitTicks(s, 2);
+            continue;
+        }
+        const tradeOp = keeper.optionsWithIndex?.find(o => /^trade$/i.test(o.text))?.opIndex;
+        if (tradeOp !== undefined) {
+            await s.direct({ type: 'interactNpc', npcIndex: keeper.index, optionIndex: tradeOp, reason: 'SDK' });
+        } else {
+            await s.bot.openShop(/^(aemad|kortan)$/i).catch(() => {});
+        }
+        await waitUntil(s, () => !!s.sdk.getState()?.shop?.isOpen || !!s.sdk.getState()?.dialog?.isOpen, { timeoutTicks: 8 });
+    }
+    if (!s.sdk.getState()?.shop?.isOpen) return;
+    try {
+        const shopItems = s.sdk.getState()?.shop?.shopItems ?? [];
+        const match = shopItems.find(si => si.id === VIAL_WATER || /^vial of water$/i.test(si.name ?? ''));
+        const need = Math.max(0, wantVials - held(s, VIAL_WATER));
+        if (match && match.count > 0 && need > 0) {
+            const before = held(s, VIAL_WATER);
+            await s.bot.buyFromShop(/^vial of water$/i, Math.min(need, match.count));
+            await waitUntil(s, () => held(s, VIAL_WATER) >= before + Math.min(need, match.count), { timeoutTicks: 6 });
+        }
+    } finally {
+        if (s.sdk.getState()?.shop?.isOpen) {
+            await s.bot.closeShop().catch(() => {});
+            await waitUntil(s, () => !s.sdk.getState()?.shop?.isOpen, { timeoutTicks: 6 });
+        }
+    }
+}
+
+async function gatherArdyDruidsVials(s: Session, wantVials: number, stop: () => boolean) {
+    await walkToTile(s, { x: 2566, z: 3356, level: 0 }, 'Ardy druid door', 1);
+    for (let i = 0; i < 16 && (s.sdk.getState()?.player?.worldX ?? 9999) > 2564 && !stop(); i++) {
+        const door = s.sdk.getState()?.nearbyLocs.find(l => l.id === 2554 || (/door/i.test(l.name) && l.x === 2565 && l.z === 3356));
+        if (door) {
+            const pickOpt = door.optionsWithIndex?.find(o => /pick[- ]?lock/i.test(o.text))?.opIndex ?? 2;
+            await s.sdk.sendInteractLoc(door.x, door.z, door.id, pickOpt);
+        } else {
+            await s.direct({ type: 'walkTo', x: 2563, z: 3356, running: true, reason: 'SDK' });
+        }
+        await waitUntil(s, () => (s.sdk.getState()?.player?.worldX ?? 9999) <= 2564 || stop(), { timeoutTicks: 5 });
+    }
+    if ((s.sdk.getState()?.player?.worldX ?? 9999) > 2564) throw Error('Ardy druid tower door stayed shut');
+
+    await s.direct({ type: 'walkTo', x: 2562, z: 3356, running: true, reason: 'SDK' });
+    await waitTicks(s, 2);
+
+    const meleeProtect = protectSessionPrayer(s.sdk, PROTECT.melee);
+    const failedLootUntil = new Map<string, number>();
+    const unreachableNpcUntil = new Map<number, number>();
+    const deadline = s.tick() + 1800;
+    try {
+        while (held(s, VIAL_WATER) < wantVials && s.tick() < deadline && !stop()) {
+            await closeDialog(s);
+            if ((s.sdk.getSkill('Hitpoints')?.level ?? 99) < 18) {
+                const food = s.sdk.getInventory().find(i => FOODS.includes(i.id as any));
+                if (food) {
+                    await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
+                    await waitTicks(s, 1);
+                } else {
+                    break;
+                }
+            }
+            const inv = s.sdk.getInventory();
+            const now = s.tick();
+            const vialLoot = (s.sdk.getState()?.groundItems ?? [])
+                .filter(g => g.id === VIAL_WATER && g.reachable !== false && g.distance <= 8 && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= now)
+                .sort((a, b) => a.distance - b.distance)[0];
+            if (vialLoot) {
+                if (inv.length >= 27) {
+                    const drop = inv.find(i => i.id !== COINS && i.id !== VIAL_WATER && i.id !== TOADFLAX && i.id !== TOADFLAX_UNF && i.id !== AGILITY_POT_3 && i.id !== 563);
+                    if (drop) await s.direct({ type: 'dropItem', slot: drop.slot, reason: 'SDK' });
+                }
+                const before = held(s, VIAL_WATER);
+                const r = await s.bot.pickupItem(vialLoot);
+                if (!r.success && held(s, VIAL_WATER) === before) {
+                    failedLootUntil.set(`${vialLoot.id}:${vialLoot.x}:${vialLoot.z}`, now + (/OwnKillLootGuard|own_kill_loot_guard/i.test(`${r.reason} ${r.message}`) ? 250 : 8));
+                }
+                continue;
+            }
+            const bonusLoot = inv.length < 22
+                ? (s.sdk.getState()?.groundItems ?? [])
+                    .filter(g => ARDY_DRUID_WANT_LOOT.has(g.id) && g.reachable !== false && g.distance <= 4 && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= now)
+                    .sort((a, b) => a.distance - b.distance)[0]
+                : undefined;
+            if (bonusLoot) {
+                const before = held(s, bonusLoot.id);
+                const r = await s.bot.pickupItem(bonusLoot);
+                if (!r.success && held(s, bonusLoot.id) === before) {
+                    failedLootUntil.set(`${bonusLoot.id}:${bonusLoot.x}:${bonusLoot.z}`, now + (/OwnKillLootGuard|own_kill_loot_guard/i.test(`${r.reason} ${r.message}`) ? 250 : 8));
+                }
+                continue;
+            }
+            const player = s.sdk.getState()?.player;
+            if (player?.combat?.inCombat) {
+                await waitTicks(s, 1);
+                continue;
+            }
+            const druid = (s.sdk.getState()?.nearbyNpcs ?? [])
+                .filter(n => /^chaos druid$/i.test(n.name)
+                    && !n.inCombat
+                    && n.reachable !== false
+                    && (unreachableNpcUntil.get(n.index) ?? 0) <= now
+                    && n.x >= 2560 && n.x <= 2564 && n.z >= 3354 && n.z <= 3359)
+                .sort((a, b) => a.distance - b.distance)[0];
+            if (druid) {
+                const atk = await s.bot.attack(druid);
+                if (!atk.success) unreachableNpcUntil.set(druid.index, now + 15);
+                await waitTicks(s, 2);
+            } else {
+                if (player && (player.worldX !== 2562 || player.worldZ !== 3356)) {
+                    await s.direct({ type: 'walkTo', x: 2562, z: 3356, running: true, reason: 'SDK' });
+                }
+                await waitTicks(s, 2);
+            }
+        }
+    } finally {
+        meleeProtect.release();
+    }
+
+    if ((s.sdk.getState()?.player?.worldX ?? 9999) <= 2564) {
+        await s.direct({ type: 'walkTo', x: 2564, z: 3356, running: true, reason: 'SDK' });
+        await waitUntil(s, () => (s.sdk.getState()?.player?.worldX ?? 0) >= 2564 && (s.sdk.getState()?.player?.worldZ ?? 0) === 3356, { timeoutTicks: 6 });
+        for (let i = 0; i < 16 && (s.sdk.getState()?.player?.worldX ?? 0) < 2565; i++) {
+            const door = s.sdk.getState()?.nearbyLocs.find(l => (l.id === 2554 || l.id === 1532 || /door/i.test(l.name)) && l.x === 2565 && l.z === 3356);
+            if (door) {
+                const openOpt = door.optionsWithIndex?.find(opt => /^open$/i.test(opt.text))?.opIndex ?? 1;
+                await s.sdk.sendInteractLoc(door.x, door.z, door.id, openOpt);
+            } else {
+                await s.direct({ type: 'walkTo', x: 2566, z: 3356, running: true, reason: 'SDK' });
+            }
+            await waitUntil(s, () => (s.sdk.getState()?.player?.worldX ?? 0) >= 2565, { timeoutTicks: 5 });
+        }
+        if ((s.sdk.getState()?.player?.worldX ?? 0) < 2565) throw Error('Ardy druid tower exit door stayed shut');
+    }
+}
+
 export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; stop?: () => boolean } = {}) {
     const start = s.tick();
     const cap = opts.cap ?? Number(process.env.CAP ?? 11000);
@@ -537,7 +855,8 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
     await dropUnbankables(s);
     await ensureMainland(s);
     const p0 = s.sdk.getState()!.player!;
-    const initBank = p0.worldX >= 2850 ? FALADOR_WEST_BANK : ARDY_NORTH_BANK;
+    const initBank = [DRAYNOR_BANK, FALADOR_WEST_BANK, ARDY_NORTH_BANK]
+        .sort((a, b) => (Math.abs(a.x - p0.worldX) + Math.abs(a.z - p0.worldZ)) - (Math.abs(b.x - p0.worldX) + Math.abs(b.z - p0.worldZ)))[0]!;
     await walkToTile(s, initBank, 'initial bank', 3);
     const opened0 = await ensureBankOpen(s as any, { targetBank: initBank, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop });
     if (!opened0.ok) throw Error(`failed to open bank: ${opened0.message ?? 'unknown'}`);
@@ -551,8 +870,11 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
     const totalUnf = owned(s, TOADFLAX_UNF);
     const needPots = Math.max(0, 2 - total3);
     const wantVials = Math.max(0, needPots - totalUnf);
+    let bankVials = banked(s, VIAL_WATER);
     console.log(`[TBWT_POT] initBank=${initBank.x},${initBank.z} vials=${owned(s, VIAL_WATER)}/${wantVials} unf=${totalUnf} pot3=${total3}`);
-    if (owned(s, VIAL_WATER) < wantVials) {
+
+    const useArdyTower = (s.sdk.getSkill('Thieving')?.baseLevel ?? 1) >= 46;
+    if (!useArdyTower && owned(s, VIAL_WATER) < wantVials) {
         await depositPack(s, i => i.id === 2528 || i.id === 2875);
         const wornWep = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
         const bankItems = s.sdk.getState()?.bank?.items ?? [];
@@ -566,9 +888,9 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
             if (invWep) await s.bot.equipItem(invWep);
         }
 
-        for (let trip = 0; trip < 3 && owned(s, VIAL_WATER) < wantVials && !stop(); trip++) {
-            const tripBankVials = banked(s, VIAL_WATER);
-            console.log(`[TBWT_POT] druid trip=${trip + 1} ownedVials=${owned(s, VIAL_WATER)}/${wantVials}`);
+        for (let trip = 0; trip < 3 && bankVials + held(s, VIAL_WATER) < wantVials && !stop(); trip++) {
+            const tripBankVials = bankVials;
+            console.log(`[TBWT_POT] druid trip=${trip + 1} ownedVials=${tripBankVials + held(s, VIAL_WATER)}/${wantVials}`);
             await runGenericCombatSession(s as any, {
                 target: 'taverley_druid',
                 cap: Math.min(1800, cap - (s.tick() - start)),
@@ -593,19 +915,23 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
             await walkToTile(s, FALADOR_WEST_BANK, 'Falador bank after druids', 3);
             const rBank = await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop });
             if (!rBank.ok) throw Error('failed to open Falador bank after druids');
+            bankVials = banked(s, VIAL_WATER);
             if (owned(s, VIAL_WATER) >= wantVials) break;
             await depositPack(s, i => i.id === 2528 || i.id === 2875 || FOODS.includes(i.id as any) || i.id === VIAL_WATER);
+            bankVials = banked(s, VIAL_WATER);
             await s.bot.closeBank();
         }
     }
 
-    if (owned(s, VIAL_WATER) + owned(s, TOADFLAX_UNF) + owned(s, AGILITY_POT_3) < 2) {
+    if (!useArdyTower && owned(s, VIAL_WATER) + owned(s, TOADFLAX_UNF) + owned(s, AGILITY_POT_3) < 2) {
         throw Error(`insufficient Vials of water (227): ${owned(s, VIAL_WATER)}/${wantVials}`);
     }
 
-    // Withdraw exact potion supplies + coins for Brimhaven Agility Arena.
+    // Withdraw exact potion supplies + coins (+ weapon if Ardy druid tower runs after Brimhaven).
     await depositPack(s, i => i.id === 2528 || i.id === 2875);
     const bankItems = s.sdk.getState()?.bank?.items ?? [];
+    const wornWep = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
+    const wep = wornWep ? undefined : MELEE_WEAPONS.map(id => bankItems.find(i => i.id === id)).find(Boolean);
     const takeUpTo = async (id: number, count: number) => {
         if (count <= 0) return;
         const row = (s.sdk.getState()?.bank?.items ?? []).find(i => i.id === id);
@@ -622,6 +948,7 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
     await takeUpTo(TOADS_LEGS, 2);
     await takeUpTo(AGILITY_POT_3, 2);
     await takeUpTo(AGILITY_TICKET, 6);
+    if (wep && held(s, VIAL_WATER) < wantVials) await takeUpTo(wep.id, 1);
     for (const fid of FOODS) {
         if (held(s, fid) > 0) break;
         const row = bankItems.find(i => i.id === fid);
@@ -631,11 +958,26 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
         }
     }
     await s.bot.closeBank();
+    if (wep && held(s, wep.id) > 0) {
+        const invWep = s.sdk.getInventory().find(i => i.id === wep.id);
+        if (invWep) await s.bot.equipItem(invWep);
+    }
 
     const wantToadflaxTotal = Math.max(0, 2 - held(s, TOADFLAX_UNF) - held(s, AGILITY_POT_3));
-    console.log(`[TBWT_POT] need toadflax=${wantToadflaxTotal} legsNeeded=${Math.max(0, 2 - held(s, AGILITY_POT_3))} coins=${held(s, COINS)}`);
+    console.log(`[TBWT_POT] need toadflax=${wantToadflaxTotal} vialsNeeded=${Math.max(0, wantVials - held(s, VIAL_WATER))} legsNeeded=${Math.max(0, 2 - held(s, AGILITY_POT_3))} coins=${held(s, COINS)}`);
     if (held(s, TOADFLAX) < wantToadflaxTotal) {
         await earnBrimhavenToadflax(s, wantToadflaxTotal, stop);
+    }
+
+    if (held(s, VIAL_WATER) < wantVials) {
+        await buyArdyAemadVials(s, wantVials);
+    }
+    if (useArdyTower && held(s, VIAL_WATER) < wantVials) {
+        console.log(`[TBWT_POT] ardy druid tower vials=${held(s, VIAL_WATER)}/${wantVials}`);
+        await gatherArdyDruidsVials(s, wantVials, stop);
+    }
+    if (held(s, VIAL_WATER) + held(s, TOADFLAX_UNF) + held(s, AGILITY_POT_3) < 2) {
+        throw Error(`insufficient Vials of water (227): ${held(s, VIAL_WATER)}/${wantVials}`);
     }
 
     const wantLegsTotal = Math.max(0, 2 - held(s, AGILITY_POT_3));
