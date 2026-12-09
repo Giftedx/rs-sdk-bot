@@ -8,8 +8,8 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
-import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, stepResultOk, type AccountView } from './plan-row-live';
-import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, STRICT_SWEEP_ENV, allStageTables, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
+import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, stepResultOk, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, STRICT_SWEEP_ENV, allStageTables, parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -225,5 +225,14 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(500, view({ coins: 100 }))).toEqual({ error: 'row needs 400 more coins and Thieving is below 99' });
         const farm = coinFarmStep(6850, view({ coins: 850, skills: { Thieving: XP_99 } }));
         expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TICKS=${Math.ceil(6000 / KNIGHT_COINS_PER_TICK)}` });
+    });
+
+    test('upcomingChainSweeps forwards trailing sweep quests within a multi-quest row', () => {
+        const spec = planRowInfo(planStageForRow('qp-troll-chain')!.id)!.spec;
+        expect('steps' in spec).toBe(true);
+        if (!('steps' in spec)) return;
+        expect(upcomingChainSweeps(spec.steps, 0)).toEqual(['troll', 'eadgar', 'trolllove']);
+        expect(upcomingChainSweeps(spec.steps, 2)).toEqual(['trolllove']);
+        expect(upcomingChainSweeps(spec.steps, 3)).toEqual([]);
     });
 });
