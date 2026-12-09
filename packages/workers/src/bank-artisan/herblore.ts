@@ -1,13 +1,14 @@
 // Unified herblore worker combining brew-potions and druid-meats.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { sellersByDistance } from '../../../core/src/shop-index';
 import { opportunisticShopDecision } from '../../../core/src/shop-seen';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { goTo } from '../../../core/src/walk';
+import { goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
 import { abortable, executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import {
@@ -376,9 +377,13 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
         check();
         await dismissDialogs(s);
         if (s.sdk.isBankOpen()) return;
-        if (!(await s.bot.openBank()).success) {
+        const tryOpen = async () =>
+            hasFastBankDirect(s)
+                ? await ensureBankOpen(s, { targetBank: nearestBank(here()), boundsRadius: 6 })
+                : await s.bot.openBank().then(r => ({ ok: r.success, message: r.message }));
+        if (!(await tryOpen()).ok) {
             await move(nearestBank(here()));
-            if (!(await s.bot.openBank()).success) throw Error('bank unavailable');
+            if (!(await tryOpen()).ok) throw Error('bank unavailable');
         }
         await observed(() => s.sdk.isBankOpen(), 'bank');
     };
@@ -1097,9 +1102,18 @@ export async function runDruidMeats(
         for (const hop of chain) if (!near(hop.x, hop.z)) await leg(hop.x, hop.z);
     };
     const bankCount = (id: number) => countList(s.bankObservation?.()?.items ?? [], id);
+    let cachedWalker: Promise<PathDeps> | null = null;
     const open = async () => {
         check();
         if (state()?.bank?.isOpen && s.bankObservation?.()) return;
+        if (hasFastBankDirect(s)) {
+            const res = await ensureBankOpen(s, { requireObservation: true, timeoutTicks: 25 });
+            check();
+            if (!res.ok || !state()?.bank?.isOpen || !s.bankObservation?.()) {
+                throw Error(res.message === 'bank observation unavailable' ? 'bank-observation-unavailable' : 'bank-observation-timeout');
+            }
+            return;
+        }
         const gen = s.bankObservation?.()?.generation ?? 0;
         await s.bot.openBank();
         if (!await waitUntil(s, () => (!!state()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen) || !!failure, { timeoutTicks: 25 })) {
@@ -1114,6 +1128,10 @@ export async function runDruidMeats(
         await travel(b.x, b.z);
         await open();
         bankTrips++;
+        const meatIds = [...new Set(MEATS.map(m => m.item).filter(id => inv().some(i => i.id === id)))];
+        if (meatIds.length > 0 && hasFastBankDirect(s)) {
+            await depositBatchFast(s, meatIds.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s), { timeoutTicks: 10, requireObservation: true });
+        }
         for (const m of MEATS) {
             check();
             const item = inv().find(i => i.id === m.item);
@@ -1148,13 +1166,21 @@ export async function runDruidMeats(
                     return q.level === level && cheb(q, stand) <= 1;
                 };
                 for (let attempt = 0; attempt < 2 && !at(); attempt++) {
-                    const r = await s.bot.walkTo(stand.x, stand.z, 1, { timeout: 60000 });
+                    let walkMsg = '';
+                    if (typeof s.direct === 'function' && typeof s.onTick === 'function') {
+                        const walker = await (cachedWalker ??= sessionWalker(s, { noFareFloat: true }));
+                        const wr = await walkPath(walker, [{ x: stand.x, z: stand.z, tol: 1 }]);
+                        walkMsg = wr.detail ?? '';
+                    } else {
+                        const r = await s.bot.walkTo(stand.x, stand.z, 1, { timeout: 60000 });
+                        walkMsg = r.message ?? '';
+                    }
                     check();
                     if (at()) break;
                     const door = state()!
                         .nearbyLocs.filter(l => l.reachable !== false && l.optionsWithIndex.some(o => /^open$/i.test(o.text)) && cheb(cur(), l) <= 1)
                         .sort((a, b) => cheb(cur(), a) - cheb(cur(), b))[0];
-                    if (!door || attempt > 0) throw fail(`stand ${stand.x},${stand.z} unreached: ${r.message}`);
+                    if (!door || attempt > 0) throw fail(`stand ${stand.x},${stand.z} unreached: ${walkMsg}`);
                     await s.bot.openDoor(door);
                     check();
                 }

@@ -1,7 +1,7 @@
 // Stationed hub banking, banker payouts/receipts, supply holder staging, and wine-stock preservation.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { countItems, serverFromEnv } from '../../../core/src/bot';
 import { exactItem } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
@@ -56,7 +56,11 @@ export async function runBanker(
     if (!p || p.level !== 0 || Math.max(Math.abs(p.worldX - BANK_SPOT.x), Math.abs(p.worldZ - BANK_SPOT.z)) > 80) {
         return { ok: false, summary: `not near configured bank (${BANK_SPOT.x},${BANK_SPOT.z}): ${p?.worldX},${p?.worldZ},${p?.level}`, trades: 0 };
     }
-    await s.bot.walkTo(BANK_SPOT.x, BANK_SPOT.z, 2);
+    if (typeof s.direct === 'function' && typeof s.onTick === 'function') {
+        await walkPath(await sessionWalker(s), [{ x: BANK_SPOT.x, z: BANK_SPOT.z, tol: 2 }]);
+    } else {
+        await s.bot.walkTo(BANK_SPOT.x, BANK_SPOT.z, 2);
+    }
     console.log('MILESTONE banking');
     mkdirSync(join(rootDir, '.practice'), { recursive: true });
     const stopFile = join(rootDir, '.practice', `stop-${s.name}`);
@@ -222,17 +226,20 @@ export async function runGiveToBanker(
     if (!p || Math.max(Math.abs(p.worldX - BANK_SPOT.x), Math.abs(p.worldZ - 3300)) > 80) {
         return { ok: false, summary: `not in Ardougne (${p?.worldX},${p?.worldZ})` };
     }
+    const directWalk = typeof s.direct === 'function' && typeof s.onTick === 'function';
+    const walker = directWalk ? await sessionWalker(s) : null;
     for (let i = 0; i < 3; i++) {
         const q = s.sdk.getState()?.player;
         if (q && Math.max(Math.abs(q.worldX - BANK_SPOT.x), Math.abs(q.worldZ - BANK_SPOT.z)) <= 3) break;
-        await s.bot.walkTo(BANK_SPOT.x, BANK_SPOT.z, 2);
+        if (walker) await walkPath(walker, [{ x: BANK_SPOT.x, z: BANK_SPOT.z, tol: 2 }]);
+        else await s.bot.walkTo(BANK_SPOT.x, BANK_SPOT.z, 2);
     }
     const wantCoins = only?.find(g => /^coins$/i.test(g.name))?.count ?? 0;
     if (only && wantCoins > 0 && countItems(s, /^coins$/i) < wantCoins) {
         const opened = hasFastBankDirect(s) ? await ensureBankOpen(s) : { ok: (await s.bot.openBank()).success, message: undefined };
         if (opened.ok) {
             const need = wantCoins - countItems(s, /^coins$/i);
-            if (hasFastBankDirect(s) && isInstantBankAmount(need)) {
+            if (hasFastBankDirect(s)) {
                 await withdrawBatchFast(s, [{ id: 995, amount: need }], fastBankWaitUntil(s), { timeoutTicks: 10, asNote: false });
             } else {
                 await s.bot.withdrawItem(/^coins$/i, need);
@@ -300,7 +307,11 @@ export async function runTakeFromBanker(
         const requested = Date.now();
         writeFileSync(file, JSON.stringify({ items }));
         await waitTicks(s, 2);
-        await s.bot.walkTo(BANK_SPOT.x, BANK_SPOT.z, 2);
+        if (typeof s.direct === 'function' && typeof s.onTick === 'function') {
+            await walkPath(await sessionWalker(s), [{ x: BANK_SPOT.x, z: BANK_SPOT.z, tol: 2 }]);
+        } else {
+            await s.bot.walkTo(BANK_SPOT.x, BANK_SPOT.z, 2);
+        }
         if (!await waitUntil(s, st => st.nearbyPlayers.some((p: { name: string }) => p.name.toLowerCase() === banker.toLowerCase()), { timeoutTicks: 150 })) {
             throw new Error('owned banker did not arrive within150ticks');
         }
@@ -335,7 +346,10 @@ export async function runTakeFromBanker(
         }
         const got = items.map((it, k) => `${countItems(s, exactItem(it.name)) - before[k]!} ${it.name}`).join(', ');
         if (order && ok) {
-            if (!(await s.bot.openBank()).success) throw Error('payout prerequisite: receiver bank unavailable');
+            const opened = hasFastBankDirect(s)
+                ? await ensureBankOpen(s)
+                : { ok: (await s.bot.openBank()).success };
+            if (!opened.ok) throw Error('payout prerequisite: receiver bank unavailable');
             const item = s.sdk.getInventory().find(i => i.id === order.id);
             if (!item || await depositObserved(s, item) !== beforeExact + items[0]!.count) throw Error('payout prerequisite: receiver bank credit unproved');
             await s.bot.closeBank();
@@ -396,7 +410,7 @@ export async function runSupplyHolder(
         const withdrawCount = BATCH_SIZE - unnotedCount;
         if (withdrawCount > 0) {
             const bankRow = (s.sdk.getState()?.bank?.items ?? []).find((i: any) => supplyPattern.test(i.name));
-            if (bankRow && hasFastBankDirect(s) && isInstantBankAmount(withdrawCount)) {
+            if (bankRow && hasFastBankDirect(s)) {
                 await withdrawBatchFast(s, [{ id: bankRow.id, amount: withdrawCount }], fastBankWaitUntil(s), { timeoutTicks: 10, asNote: false });
             } else {
                 await s.bot.withdrawItem(supplyPattern, withdrawCount);

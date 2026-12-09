@@ -853,6 +853,8 @@ export function selectRock(
     return candidates.sort((a, b) => a.pressure - b.pressure || a.priority - b.priority || a.rock.distance - b.rock.distance)[0]?.rock;
 }
 
+const mineRockWalkers = new WeakMap<object, Promise<PathDeps>>();
+
 export async function mineRock(s: Session, rock: NearbyLoc, over: () => boolean, timeoutTicks = 60, product = /ore$/i) {
     const ores = () => s.sdk.getInventory().filter(i => product.test(i.name)).reduce((n, i) => n + i.count, 0);
     const before = ores();
@@ -889,8 +891,17 @@ export async function mineRock(s: Session, rock: NearbyLoc, over: () => boolean,
     let sent: { success: boolean; reason?: string; message?: string } = { success: true };
     if (useKnifeReset) {
         let targetRock = rock;
-        if (targetRock.distance > 2 && typeof s.bot?.walkTo === 'function') {
-            await s.bot.walkTo(targetRock.x, targetRock.z, 2);
+        if (targetRock.distance > 2) {
+            if (typeof s.direct === 'function' && typeof s.onTick === 'function') {
+                let wp = mineRockWalkers.get(s);
+                if (!wp) {
+                    wp = sessionWalker(s, { noFareFloat: true });
+                    mineRockWalkers.set(s, wp);
+                }
+                await walkPath(await wp, [{ x: targetRock.x, z: targetRock.z, tol: 2 }], { stop: over });
+            } else if (typeof s.bot?.walkTo === 'function') {
+                await s.bot.walkTo(targetRock.x, targetRock.z, 2);
+            }
             const refreshed = (s.sdk.getState()?.nearbyLocs ?? [])
                 .filter(l => l.id === targetRock.id && l.level === targetRock.level && l.reachable !== false && l.optionsWithIndex.some(o => /^mine$/i.test(o.text)))
                 .sort((a, b) => a.distance - b.distance)[0];
@@ -1342,12 +1353,22 @@ async function runOreGathererSession(
                 return;
             }
             if (n > 0 || hasGem) {
-                const depositIds = new Set(
-                    s.sdk
-                        .getInventory()
-                        .filter(i => ORE.test(i.name) || (isExtendedProfile && incidentalMiningGems.includes(i.id)))
-                        .map(i => i.id),
-                );
+                const depositIds = [
+                    ...new Set(
+                        s.sdk
+                            .getInventory()
+                            .filter(i => ORE.test(i.name) || (isExtendedProfile && incidentalMiningGems.includes(i.id)))
+                            .map(i => i.id),
+                    ),
+                ];
+                if (depositIds.length > 0 && hasFastBankDirect(s)) {
+                    await depositBatchFast(
+                        s as any,
+                        depositIds.map(id => ({ id, amount: -1 })),
+                        fastBankWaitUntil(s as any),
+                        { timeoutTicks: 8 },
+                    );
+                }
                 for (const id of depositIds) {
                     const item = s.sdk.getInventory().find(i => i.id === id);
                     if (item) await s.bot.depositItem(item, -1);

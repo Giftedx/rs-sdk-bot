@@ -6,6 +6,8 @@ import { accountOf, finish, getWorld, openBot, randomEventsOf, serverFromEnv, se
 import {
     depositBatchFast,
     ensureBankOpen,
+    fastBankWaitUntil,
+    hasFastBankDirect,
     validateBankRouteJob,
     withdrawBatchFast,
     type BankProfile,
@@ -570,14 +572,27 @@ export async function runPickpocketTrips(
             throw Error('pickpocket bank closure unobserved');
         }
         if (cleanupStop() || !atBank()) throw Error('pickpocket bank owner lost during closure');
-        await s.bot.openBank();
-        if (
-            !(await waitUntil(s, () => cleanupStop() || (!!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? -1) > bankGeneration), { timeoutTicks: 12 })) ||
-            cleanupStop() ||
-            !state()?.bank.isOpen ||
-            !s.bankObservation?.()
-        ) {
-            throw Error('pickpocket fresh bank unobserved');
+        if (hasFastBankDirect(s)) {
+            const opened = await ensureBankOpen(s as any, {
+                targetBank: j.bank,
+                boundsRadius: 4,
+                requireObservation: true,
+                timeoutTicks: 12,
+                stop: cleanupStop,
+            });
+            if (!opened.ok || cleanupStop() || !state()?.bank.isOpen || !s.bankObservation?.()) {
+                throw Error('pickpocket fresh bank unobserved');
+            }
+        } else {
+            await s.bot.openBank();
+            if (
+                !(await waitUntil(s, () => cleanupStop() || (!!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? -1) > bankGeneration), { timeoutTicks: 12 })) ||
+                cleanupStop() ||
+                !state()?.bank.isOpen ||
+                !s.bankObservation?.()
+            ) {
+                throw Error('pickpocket fresh bank unobserved');
+            }
         }
         bankGeneration = s.bankObservation!()!.generation;
     };
@@ -1604,16 +1619,32 @@ export async function runBloodChestSession(
     const pack = (id: number) => (s.sdk.getState()?.inventory ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
     const restock = async () => {
         await waitUntil(s, () => (s.sdk.getState()?.bank?.items.length ?? 0) > 0, { timeoutTicks: 10 });
-        let taken = 0;
+        let remRoom = Math.max(0, PACK_SLOTS - 2 - (s.sdk.getState()?.inventory.length ?? PACK_SLOTS));
+        const items = s.sdk.getState()?.bank?.items ?? [];
+        const plan: { id: number; name: string; amount: number; before: number }[] = [];
         for (const name of BANK_FOOD) {
-            const room = PACK_SLOTS - 2 - (s.sdk.getState()?.inventory.length ?? PACK_SLOTS);
-            const row = s.sdk.getState()?.bank?.items.find(i => i.name === name);
-            const n = Math.min(room, row?.count ?? 0);
+            const row = items.find(i => i.name === name);
+            const n = Math.min(remRoom, row?.count ?? 0);
             if (!row || n <= 0) continue;
-            const before = pack(row.id);
-            await s.bot.withdrawItem(row, n);
-            if (!(await waitUntil(s, () => pack(row.id) >= before + n, { timeoutTicks: 8 }))) throw Error(`blood chest food withdraw unobserved: ${name}`);
-            taken += n;
+            plan.push({ id: row.id, name, amount: n, before: pack(row.id) });
+            remRoom -= n;
+        }
+        if (!plan.length) return 0;
+        if (hasFastBankDirect(s)) {
+            const wRes = await withdrawBatchFast(s as any, plan.map(p => ({ id: p.id, amount: p.amount })), fastBankWaitUntil(s as any), { timeoutTicks: 8, asNote: false });
+            if (!wRes.ok) {
+                const missing = plan.find(p => pack(p.id) < p.before + p.amount);
+                if (missing) throw Error(`blood chest food withdraw unobserved: ${missing.name}`);
+            }
+            return plan.reduce((sum, p) => sum + Math.max(0, pack(p.id) - p.before), 0);
+        }
+        let taken = 0;
+        for (const req of plan) {
+            const row = s.sdk.getState()?.bank?.items.find(i => i.id === req.id);
+            if (!row) continue;
+            await s.bot.withdrawItem(row, req.amount);
+            if (!(await waitUntil(s, () => pack(req.id) >= req.before + req.amount, { timeoutTicks: 8 }))) throw Error(`blood chest food withdraw unobserved: ${req.name}`);
+            taken += req.amount;
         }
         return taken;
     };
@@ -1647,8 +1678,10 @@ export async function runBloodChestSession(
             wait: (test, ticks) => waitUntil(s, test, { timeoutTicks: ticks }),
             step: () => waitTicks(s, 1),
             bank: async food => {
-                const open = await s.bot.openBank();
-                if (!open.success) throw Error(`blood chest bank: ${open.message}`);
+                const opened = hasFastBankDirect(s)
+                    ? await ensureBankOpen(s as any, { timeoutTicks: 12, stop: () => ended || stop() })
+                    : await s.bot.openBank().then(r => ({ ok: r.success, message: r.message }));
+                if (!opened.ok) throw Error(`blood chest bank: ${opened.message ?? 'open failed'}`);
                 const runes = await deposit(BLOOD_RUNE);
                 const coins = await deposit(THIEVING_COINS_ID);
                 const taken = food ? await restock() : 0;
@@ -2779,8 +2812,10 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         return r.success;
     };
 
+    let cachedWalker: Promise<PathDeps> | null = null;
     const walk = async (t: Tile, tol: number) => {
         const w0 = s.tick();
+        const directWalk = typeof s.direct === 'function' && typeof s.onTick === 'function';
         for (let i = 0; i < 3 && !died && !ended && !stop(); i++) {
             if (randomEventsOf(s)?.busy()) break;
             const p = pos();
@@ -2790,6 +2825,17 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 if (!routeRes.ok) {
                     lastFail = `walkRoute:${routeRes.reason ?? ''} ${routeRes.detail ?? ''}`.trim();
                     if (routeRes.reason === 'random_event' || /random[_ ]event/i.test(routeRes.detail ?? '')) break;
+                }
+                continue;
+            }
+            if (directWalk) {
+                const walker = await (cachedWalker ??= sessionWalker(s, { noFareFloat: true }));
+                const r = await walkPath(walker, [{ x: t.x, z: t.z, tol }], {
+                    stop: () => died || ended !== '' || stop() || !!randomEventsOf(s)?.busy(),
+                });
+                if (!r.ok) {
+                    lastFail = `walk:${r.detail ?? ''}`;
+                    if (/random[_ ]event/i.test(r.detail ?? '')) break;
                 }
                 continue;
             }
@@ -3217,7 +3263,14 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 opts.sort((a, b) => a.score - b.score);
                 const best = opts[0]!;
                 if (d(best.tile, here) > 0) {
-                    await s.bot.walkTo(best.tile.x, best.tile.z, 0, { timeout: 8000 });
+                    if (typeof s.direct === 'function' && typeof s.onTick === 'function') {
+                        const walker = await (cachedWalker ??= sessionWalker(s, { noFareFloat: true }));
+                        await walkPath(walker, [{ x: best.tile.x, z: best.tile.z, tol: 0 }], {
+                            stop: () => died || ended !== '' || stop() || !!randomEventsOf(s)?.busy(),
+                        });
+                    } else {
+                        await s.bot.walkTo(best.tile.x, best.tile.z, 0, { timeout: 8000 });
+                    }
                     const p = pos();
                     if (!p || p.worldX !== best.tile.x || p.worldZ !== best.tile.z) badUntil.set(key(best.tile), s.tick() + 30);
                     continue;

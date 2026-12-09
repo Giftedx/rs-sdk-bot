@@ -27,7 +27,7 @@ import { appendFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { BASE_PROCESS_ENV, baseProcessEnv, stripSensitiveEnv } from './base-env';
-import { bindHostedScope, currentHostedScope, openBot, settle } from './bot';
+import { bindHostedScope, currentHostedScope, openBot, settle, warmStaticBotTables } from './bot';
 import { parseStep, runChainSteps, type Step } from './chain-step';
 import {
     BOT_CURRENT, BOT_LOAD_FILTER, BOT_MODULE, BOT_Q, botWrapper, hostedCallableSource,
@@ -100,6 +100,12 @@ interface Instance {
 
 let installed = false;
 let envProxyInstalled = false;
+let staticTablesWarm: Promise<void> | null = null;
+function ensureStaticTablesWarmed(): Promise<void> {
+    return (staticTablesWarm ??= warmStaticBotTables().catch(() => {
+        staticTablesWarm = null;
+    }));
+}
 const registry = new Map<string, Instance>();
 const instByLog = new WeakMap<(...args: any[]) => unknown, Instance>();
 
@@ -434,7 +440,7 @@ export async function runHostedBot(bot: HostedBot, opts: RunHostedBotOpts = {}):
         writeFileSync(logFile, '');
     }
     install(out, opts.guard ?? true);
-    await shareLocIndex();
+    await Promise.all([shareLocIndex(), ensureStaticTablesWarmed()]);
     const open = opts.open ?? openBot;
     const { sink: baseSink, close: closeLog } = botSink(bot.name, logFile, out, opts.prefix ?? true);
     const started = Date.now();
@@ -517,7 +523,7 @@ export async function runHost(bots: HostedBot[], opts: { staggerMs?: number; out
     const logDir = opts.logDir ?? join(repoRoot, '.practice', 'logs');
     mkdirSync(logDir, { recursive: true });
     install(out, opts.guard ?? true);
-    await shareLocIndex();
+    await Promise.all([shareLocIndex(), ensureStaticTablesWarmed()]);
     const names = new Set<string>();
     for (const b of bots) {
         if (names.has(b.name)) throw new Error(`bot ${b.name} listed twice`);
