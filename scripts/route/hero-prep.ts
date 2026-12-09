@@ -101,6 +101,10 @@ const ARMOUR_BASE_COST: Readonly<Record<number, number>> = {
 const TINDERBOX_COST = 1;
 const TELE_RUNE_COST = 4 * (50 + 15 + 15);
 const ARMOUR_PRICE_MARGIN = 1.12;
+// Coins that must stay after the armour: Gerrant's rod and bait, a Jatix vial, and quest-hero's two 30-coin ships
+// (Captain Barnaby to Brimhaven, the Brimhaven customs officer back to Ardougne). Seed 7 (hosted run 48219508467)
+// left 62 coins after the armour, ran short at Gerrant ("You don't have enough coins.") and failed at Barnaby.
+export const HERO_COIN_RESERVE = 300;
 // Armour Horvik stocks, so he buys it back (SHOP_SEEN horviks-armour-shop). A conservative coin yield per piece sizes
 // the withdrawal; the sale loop stops on live coins.
 export const HORVIK_SELLABLE = [1115, 1101, 1067, 1119, 1105, 1117, 1103] as const;
@@ -125,8 +129,8 @@ export function planHeroArmourCoins(
         + (need.helm ? ARMOUR_BASE_COST[HERO_PREP_ITEMS.blackHelm]! : 0)
         + (need.legs ? ARMOUR_BASE_COST[HERO_PREP_ITEMS.blackLegs]! : 0)
         + (need.tinder ? TINDERBOX_COST : 0);
-    const required = Math.ceil(armour * ARMOUR_PRICE_MARGIN);
-    const withRunes = Math.ceil((armour + (need.teleRunes ? TELE_RUNE_COST : 0)) * ARMOUR_PRICE_MARGIN);
+    const required = Math.ceil(armour * ARMOUR_PRICE_MARGIN) + HERO_COIN_RESERVE;
+    const withRunes = Math.ceil((armour + (need.teleRunes ? TELE_RUNE_COST : 0)) * ARMOUR_PRICE_MARGIN) + HERO_COIN_RESERVE;
     // Teleport runes are optional: drop them before selling armour to pay for them.
     const buyTeleRunes = need.teleRunes && coins >= withRunes;
     const estimatedCost = buyTeleRunes ? withRunes : required;
