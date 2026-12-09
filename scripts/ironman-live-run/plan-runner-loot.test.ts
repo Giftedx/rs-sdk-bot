@@ -636,20 +636,25 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         expect(rDrop7.ok).toBe(true);
 
         const rDrop4 = analyzeLiveStatus(base(35, 4, 10), rDrop7.snapshot);
-        expect(rDrop4.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
+        expect(rDrop4.ok).toBe(true);
 
         const rCrit2 = analyzeLiveStatus(base(40, 2, 10), null);
         expect(rCrit2.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
+        expect(shouldAbortForAnomalies(rCrit2, 1)).toBe(false);
+        expect(shouldAbortForAnomalies(rCrit2, 2)).toBe(true);
 
         expect(analyzeLiveStatus(base(25, 24, 24), null).ok).toBe(true);
-        expect(analyzeLiveStatus(base(25, 12, 99), null).anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
 
         const rHigh30 = analyzeLiveStatus(base(25, 30, 99), null);
         const rHigh25Drop = analyzeLiveStatus(base(30, 25, 99), rHigh30.snapshot);
-        expect(rHigh25Drop.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
-        expect(analyzeLiveStatus(base(30, 25, 99), null).ok).toBe(true);
-        expect(shouldAbortForAnomalies(rHigh25Drop, 1)).toBe(false);
-        expect(shouldAbortForAnomalies(rHigh25Drop, 2)).toBe(true);
+        const rHigh20Drop = analyzeLiveStatus(base(35, 20, 99), rHigh25Drop.snapshot);
+        expect(rHigh25Drop.ok).toBe(true);
+        expect(rHigh20Drop.ok).toBe(true);
+
+        const rHigh12 = analyzeLiveStatus(base(40, 12, 99), null);
+        expect(rHigh12.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
+        expect(shouldAbortForAnomalies(rHigh12, 1)).toBe(false);
+        expect(shouldAbortForAnomalies(rHigh12, 2)).toBe(true);
     });
 
     test('liveStageEnv defaults FLEE_GUARD=0 and leaves STALL_TICKS unset on needsAlt stages', () => {
