@@ -172,7 +172,7 @@ try {
             }
             if (q.findLoc((k: any) => k.id === WEB.id && k.x === WEB.x && k.z === WEB.z)) await q.fail('web');
             await pickup('boots', ITEM.boots, BOOTS.x, BOOTS.z);
-            await drop([ITEM.knife, ITEM.candle]);
+            await drop([ITEM.candle]);
             await wear(ITEM.boots, ITEM.bootsWorn);
             await door('dark stairs up', DARK_UP, () => z() > 9790);
         } else if (q.has(ITEM.boots)) await wear(ITEM.boots, ITEM.bootsWorn);

@@ -67,7 +67,8 @@ const WILLOW_LOGS = 1519;
 const YEW_LOGS = 1515;
 const UNSTRUNG_YEW_SHORTBOW = 68;
 const YEW_SHORTBOW = 857;
-const IKOV_BOWS = [861, 859, 857, 855] as const;
+const MAGIC_SHORTBOW = 861;
+const IKOV_BOWS = [MAGIC_SHORTBOW, 859, YEW_SHORTBOW, 855] as const;
 const IRON_PLATEBODY = 1115;
 // 5,300 viking + 90 misc + 20 candle + 2,080 adamant sword = 7,490 gp (+ safety buffer), satisfied in 1 Arhein trip.
 const VIKING_MIN_COINS = 8000;
@@ -843,6 +844,11 @@ async function gatherIkovHobgoblins(s: Session, deadlineTick: number): Promise<{
     return { limps, laws, bowReady };
 }
 
+/** Reserves 1 Bow string in bank when Magic shortbow (861) is not yet owned (for downstream ranged-dragons). */
+export function ikovBowStringReserve(magicShortbowOwned: number): number {
+    return magicShortbowOwned === 0 ? 1 : 0;
+}
+
 async function prepIkov(s: Session, deadlineTick: number) {
     // 0. Arrive from Miscellania via Rellekka straight to Seers Bank first: fletch banked Willows -> 65 & Yew shortbow,
     // then Varrock Teleport (saving ~350t vs walking Miscellania -> Varrock -> Seers -> Varrock).
@@ -855,7 +861,8 @@ async function prepIkov(s: Session, deadlineTick: number) {
         const axeId = await withdrawOneOf(s, AXES, 'axe');
         // Withdraw knife & bowstring before closing bank/equipping axe (equipBatchFastOrBot closes the bank modal).
         await withdrawOneOf(s, [KNIFE], 'knife');
-        const bankBowStr = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === BOW_STRING && i.count > 0);
+        const bowStringReserve = ikovBowStringReserve(held(s, MAGIC_SHORTBOW) + banked(s, MAGIC_SHORTBOW) + (equipped(s, MAGIC_SHORTBOW) ? 1 : 0));
+        const bankBowStr = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === BOW_STRING && i.count > bowStringReserve);
         if (bankBowStr && held(s, BOW_STRING) === 0) {
             await s.bot.withdrawItem(bankBowStr, 1);
             await waitUntil(s, () => held(s, BOW_STRING) > 0, { timeoutTicks: 4 });
