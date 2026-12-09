@@ -9,6 +9,7 @@ import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../packages/core/src/ledger';
 import { componentId } from '../../packages/core/src/logout';
+import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { PROTECT, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
@@ -772,7 +773,7 @@ async function gatherArdyDruidsVials(s: Session, wantVials: number, stop: () => 
             const inv = s.sdk.getInventory();
             const now = s.tick();
             const vialLoot = (s.sdk.getState()?.groundItems ?? [])
-                .filter(g => g.id === VIAL_WATER && g.reachable !== false && g.distance <= 8 && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= now)
+                .filter(g => g.id === VIAL_WATER && g.reachable !== false && g.distance <= 8 && canSessionLootGroundItem(s, g) && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= now)
                 .sort((a, b) => a.distance - b.distance)[0];
             if (vialLoot) {
                 if (inv.length >= 27) {
@@ -788,7 +789,7 @@ async function gatherArdyDruidsVials(s: Session, wantVials: number, stop: () => 
             }
             const bonusLoot = inv.length < 22
                 ? (s.sdk.getState()?.groundItems ?? [])
-                    .filter(g => ARDY_DRUID_WANT_LOOT.has(g.id) && g.reachable !== false && g.distance <= 4 && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= now)
+                    .filter(g => ARDY_DRUID_WANT_LOOT.has(g.id) && g.reachable !== false && g.distance <= 4 && canSessionLootGroundItem(s, g) && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= now)
                     .sort((a, b) => a.distance - b.distance)[0]
                 : undefined;
             if (bonusLoot) {

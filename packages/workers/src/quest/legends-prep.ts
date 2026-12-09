@@ -1,6 +1,7 @@
 // Solo strict item acquisition, Shilo Village banking swaps, and Shilo gem-rock mining for Legends' Quest.
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
+import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { smithRecipe } from '../bank-artisan/recipes';
 import {
     LEGENDS_ANTIPOS,
@@ -712,13 +713,20 @@ async function acquireArdyDruidRanarrs(
     if (x(q) > 2564) await q.fail('failed entering Ardy chaos druid tower for ranarrs');
 
     const deadline = q.s.tick() + 1800;
+    const failedLootUntil = new Map<string, number>();
     const unreachable = new Map<number, number>();
     while (q.cnt(207) + q.cnt(257) < needRanarr && q.s.tick() < deadline) {
         await q.guard('ranarr druid');
         if (q.dialogOpen()) await shutDialog(q);
         const before = q.cnt(207) + q.cnt(257);
+        const curTick = q.s.tick();
         const drop = (q.st()?.groundItems ?? [])
-            .filter((g: any) => (g.id === 207 || g.id === 257) && g.x >= 2559 && g.x <= 2565 && g.z >= 3353 && g.z <= 3360)
+            .filter((g: any) =>
+                (g.id === 207 || g.id === 257)
+                && g.x >= 2559 && g.x <= 2565 && g.z >= 3353 && g.z <= 3360
+                && canSessionLootGroundItem(q.s, g)
+                && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= curTick,
+            )
             .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
         if (drop) {
             if (q.inv().length >= 28) {
@@ -731,8 +739,10 @@ async function acquireArdyDruidRanarrs(
                     }
                 }
             }
-            await q.s.bot.pickupItem(drop);
-            await q.waitUntil(() => q.cnt(207) + q.cnt(257) > before, 8);
+            const r: any = await q.s.bot.pickupItem(drop);
+            if (!r?.success || !(await q.waitUntil(() => q.cnt(207) + q.cnt(257) > before, 8))) {
+                failedLootUntil.set(`${drop.id}:${drop.x}:${drop.z}`, q.s.tick() + (isOwnKillLootBlockedResult(r) ? 300 : 12));
+            }
             continue;
         }
         const now = q.s.tick();

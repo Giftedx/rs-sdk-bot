@@ -2,6 +2,7 @@
 import { accountOf } from '../bot';
 import type { Session } from '../inprocess';
 import { componentId } from '../logout';
+import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../loot/own-kill';
 import { locsByDistance, spawnsByDistance } from '../spawn-index';
 import { waitTicks, waitUntil } from '../ticks';
 import { goTo } from '../walk';
@@ -52,6 +53,8 @@ type GatherCtx = {
     walk: (to: Tile) => Promise<{ ok: boolean; reason?: string; detail?: string }>;
     gathers: readonly Gather[];
     targets: ReadonlyMap<number, number>;
+    blockedGround: Set<string>;
+    groundKey: (item: { id: number; x: number; z: number }) => string;
 };
 
 // A gather walks to at most SOURCE_WALKS sources, nearest first, from the SOURCE_CANDIDATES nearest tiles. The tiles of
@@ -224,12 +227,14 @@ async function stepBurn(ctx: GatherCtx, g: Gather, before: number): Promise<Step
         console.log(`QUEST_SWEEP_BURN ${JSON.stringify({ item: g.id, at: fireAt, lit: true, used: src.uses, ok: r?.success, held: held(g.id), target })}`);
         return 'continue';
     }
-    const ashes = () => (st()?.groundItems ?? []).filter((i: any) => i.id === g.id && i.distance <= 4).sort((a: any, b: any) => a.distance - b.distance)[0];
+    const ashes = () => (st()?.groundItems ?? []).filter((i: any) => i.id === g.id && i.distance <= 4 && canSessionLootGroundItem(s, i)).sort((a: any, b: any) => a.distance - b.distance)[0];
     if (!await waitUntil(s, () => !!ashes(), { timeoutTicks: FIRE_TICKS + 20 })) {
         console.log(`QUEST_SWEEP_BURN ${JSON.stringify({ item: g.id, at: fireAt, lit: true, ashes: false, ticks: s.tick() - lit })}`);
         return 'continue';
     }
-    await s.bot.pickupItem(ashes());
+    const targetAshes = ashes();
+    const pr: any = targetAshes ? await s.bot.pickupItem(targetAshes) : undefined;
+    if (pr && pr.success === false) return 'continue';
     await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 15 });
     console.log(`QUEST_SWEEP_BURN ${JSON.stringify({ item: g.id, at: fireAt, lit: true, ashes: true, ticks: s.tick() - lit, held: held(g.id), target })}`);
     return 'wait';
@@ -414,16 +419,23 @@ async function stepNpc(ctx: GatherCtx, g: Gather, before: number): Promise<StepO
 }
 
 async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops: number; idle: number; fights: number }): Promise<StepOutcome> {
-    const { s, st, held, here, gathers, targets } = ctx;
+    const { s, st, held, here, gathers, targets, blockedGround, groundKey } = ctx;
     // The nearest free one in sight; its drop lands on its tile when it dies, and another player's kill drops nothing for us.
     const ids = KILL_SOURCES[g.id]!.npcs, wanted = sharedDrops(gathers, g, held, targets), heldAll = () => wanted.reduce((n, id) => n + held(id), 0);
-    const lying = () => (st()?.groundItems ?? []).filter((i: any) => wanted.includes(i.id) && i.distance <= 12).sort((a: any, b: any) => a.distance - b.distance);
-    // A drop already on the ground (an earlier kill, another player's) is taken before the next fight, so the fight's
-    // own wait ends only on a drop that was not there when it began.
-    if (lying()[0]) {
+    const allLying = () => (st()?.groundItems ?? []).filter((i: any) => wanted.includes(i.id) && i.distance <= 12).sort((a: any, b: any) => a.distance - b.distance);
+    const lying = () => allLying().filter((i: any) => canSessionLootGroundItem(s, i) && !blockedGround.has(groundKey(i)));
+    // A drop already on the ground (an earlier own kill) is taken before the next fight, while unowned or blocked
+    // drops are skipped immediately so the fight proceeds without spinning on pickupItem.
+    const pick = lying()[0];
+    if (pick) {
         const was = heldAll();
-        await s.bot.pickupItem(lying()[0]);
+        const r: any = await s.bot.pickupItem(pick);
+        if (r && r.success === false && (isOwnKillLootBlockedResult(r) || r.reason === 'cant_reach' || r.reason === 'item_not_found')) {
+            if (r.reason !== 'item_not_found') blockedGround.add(groundKey(pick));
+            return 'continue';
+        }
         await waitUntil(s, () => heldAll() > was, { timeoutTicks: 15 });
+        if (heldAll() <= was) blockedGround.add(groundKey(pick));
         return 'continue';
     }
     // An animal behind a fence has no route (`reachable` false): the attack is never sent and the fight waits it out
@@ -475,7 +487,7 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
         }
     }
     const seen = new Map<string, number>();
-    for (const i of lying()) seen.set(`${i.x},${i.z}`, (seen.get(`${i.x},${i.z}`) ?? 0) + 1);
+    for (const i of allLying()) seen.set(`${i.x},${i.z}`, (seen.get(`${i.x},${i.z}`) ?? 0) + 1);
     const cast = () => s.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: componentId(spell!.component), reason: 'SDK' });
     const r: any = spell ? await cast() : await s.bot.attack(npc);
     if (!r?.success) { await waitTicks(s, 2); return 'continue'; }
@@ -483,8 +495,8 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     const gone = () => !(st()?.nearbyNpcs ?? []).some((n: any) => n.index === npc.index);
     const drop = () => {
         const now = new Map<string, number>();
-        for (const i of lying()) now.set(`${i.x},${i.z}`, (now.get(`${i.x},${i.z}`) ?? 0) + 1);
-        return lying().find((i: any) => (now.get(`${i.x},${i.z}`) ?? 0) > (seen.get(`${i.x},${i.z}`) ?? 0));
+        for (const i of allLying()) now.set(`${i.x},${i.z}`, (now.get(`${i.x},${i.z}`) ?? 0) + 1);
+        return allLying().find((i: any) => (now.get(`${i.x},${i.z}`) ?? 0) > (seen.get(`${i.x},${i.z}`) ?? 0) && canSessionLootGroundItem(s, i));
     };
     // A fight that reaches the hitpoint floor is abandoned: the bot walks away and the sweep fails short of the item.
     const hp = () => st()?.skills?.find((k: any) => k.name === 'Hitpoints'), floor = Math.max(5, Math.ceil((hp()?.baseLevel ?? 10) * 0.25)), low = () => (hp()?.level ?? 99) <= floor;
@@ -507,7 +519,11 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     if (!await waitUntil(s, () => !!drop(), { timeoutTicks: 3 })) return 'continue';
     tally.drops++;
     const got = drop();
-    await s.bot.pickupItem(got);
+    const pr: any = got ? await s.bot.pickupItem(got) : undefined;
+    if (got && pr && pr.success === false && (isOwnKillLootBlockedResult(pr) || pr.reason === 'cant_reach')) {
+        blockedGround.add(groundKey(got));
+        return 'continue';
+    }
     console.log(`QUEST_SWEEP_KILL ${JSON.stringify({ item: g.id, drop: got.id, npc: npc.name, at: { x: npc.x, z: npc.z }, held: held(g.id) })}`);
     return 'wait';
 }
@@ -556,14 +572,20 @@ async function openDoorTo(ctx: GatherCtx, target: { x: number; z: number }, open
 }
 
 async function stepSpawn(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
-    const { s, st } = ctx;
+    const { s, st, blockedGround, groundKey } = ctx;
+    const candidate = (i: any) => i.id === g.id && canSessionLootGroundItem(s, i) && !blockedGround.has(groundKey(i));
     // A taken item respawns at its tile; wait for it there.
-    if (!await waitUntil(s, () => (st()?.groundItems ?? []).some((i: any) => i.id === g.id && i.distance <= 10), { timeoutTicks: 100 })) return 'break';
-    const item = (st()?.groundItems ?? []).filter((i: any) => i.id === g.id).sort((a: any, b: any) => a.distance - b.distance)[0];
+    if (!await waitUntil(s, () => (st()?.groundItems ?? []).some((i: any) => candidate(i) && i.distance <= 10), { timeoutTicks: 100 })) return 'break';
+    const item = (st()?.groundItems ?? []).filter(candidate).sort((a: any, b: any) => a.distance - b.distance)[0];
+    if (!item) return 'continue';
     // An item on a table indoors behind a shut door (the cheese at 3084,3261 in Draynor, door 3088,3258) has no route:
     // the pickup went out unrouted and the cheese stayed (hosted run 47488492631). The door opens first.
     if (item.reachable === false) await openDoorTo(ctx, item, () => false);
     const r: any = await s.bot.pickupItem(item);
+    if (r && r.success === false && isOwnKillLootBlockedResult(r)) {
+        blockedGround.add(groundKey(item));
+        return 'continue';
+    }
     if (r && r.success === false && r.reason === 'cant_reach') {
         console.log(`QUEST_SWEEP_SPAWN ${JSON.stringify({ item: g.id, at: { x: item.x, z: item.z, level: item.level }, message: r.message })}`);
         return 'unreachable';
@@ -588,7 +610,12 @@ export async function gatherItems(
     // plus the counts of that id up to and including it, and the map holds the sum of all of them.
     const targets = new Map<number, number>();
     const goals = gathers.map(g => { const t = (targets.get(g.id) ?? held(g.id)) + g.count; targets.set(g.id, t); return t; });
-    const ctx: GatherCtx = { s, st, held, here, walk, gathers, targets };
+    const blockedGround = new Set<string>();
+    const groundKey = (item: { id: number; x: number; z: number }) => {
+        const countOnTile = (st()?.groundItems ?? []).filter((i: any) => i.id === item.id && i.x === item.x && i.z === item.z).length;
+        return `${item.id}:${item.x},${item.z}:${countOnTile}`;
+    };
+    const ctx: GatherCtx = { s, st, held, here, walk, gathers, targets, blockedGround, groundKey };
 
     for (const [i, g] of gathers.entries()) {
         const target = goals[i]!;

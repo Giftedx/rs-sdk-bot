@@ -5,6 +5,7 @@ import { ensureBankOpen } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import { depositPack } from '../../../core/src/deposit';
 import { componentId } from '../../../core/src/logout';
+import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { nativeTeleport } from '../../../core/src/magic-data';
 import { PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
@@ -1326,12 +1327,12 @@ async function gatherGroundSpawns(
                 meleeProtect.set((pos?.worldZ ?? 0) >= 9945);
             }
             const ground = (s.sdk.getState()?.groundItems ?? [])
-                .filter(g => g.id === o.itemId)
+                .filter(g => g.id === o.itemId && canSessionLootGroundItem(s, g))
                 .sort((a, b) => a.distance - b.distance)[0];
             if (ground) {
                 const before = held(s, o.itemId);
-                await s.bot.pickupItem(ground);
-                if (await waitUntil(s, () => held(s, o.itemId) > before || localStop(), { timeoutTicks: 8 })) {
+                const r = await s.bot.pickupItem(ground);
+                if (r.success && await waitUntil(s, () => held(s, o.itemId) > before || localStop(), { timeoutTicks: 8 })) {
                     collected += held(s, o.itemId) - before;
                     continue;
                 }
@@ -1456,6 +1457,7 @@ async function gatherArdyDruidsTrip(
     const vialsBefore = held(s, VIAL_WATER_ID);
     let lastProgress = s.tick();
     let lastInvCount = s.sdk.getInventory().length;
+    const failedLootUntil = new Map<string, number>();
     const unreachableNpcUntil = new Map<number, number>();
     const meleeProtect = protectSessionPrayer(s.sdk, PROTECT.melee);
     try {
@@ -1473,12 +1475,22 @@ async function gatherArdyDruidsTrip(
             lastInvCount = s.sdk.getInventory().length;
             lastProgress = s.tick();
         }
+        const curTick = s.tick();
         const loot = (s.sdk.getState()?.groundItems ?? [])
-            .filter(g => DRUID_LOOT_IDS.has(g.id) && (!o.dropGuams || g.id !== 199) && g.distance <= 6)
+            .filter(g =>
+                DRUID_LOOT_IDS.has(g.id)
+                && (!o.dropGuams || g.id !== 199)
+                && g.distance <= 6
+                && canSessionLootGroundItem(s, g)
+                && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= curTick,
+            )
             .sort((a, b) => a.distance - b.distance)[0];
         if (loot) {
-            await s.bot.pickupItem(loot);
-            await waitTicks(s, 2);
+            const beforeCount = held(s, loot.id);
+            const r = await s.bot.pickupItem(loot);
+            if (!r.success || !(await waitUntil(s, () => held(s, loot.id) > beforeCount || localStop(), { timeoutTicks: 4 }))) {
+                failedLootUntil.set(`${loot.id}:${loot.x}:${loot.z}`, s.tick() + (isOwnKillLootBlockedResult(r) ? 300 : 12));
+            }
             continue;
         }
         const player = s.sdk.getState()?.player;
@@ -1785,7 +1797,7 @@ async function runFastDruidRoomLoop(
 
             const now = s.tick();
             const loot = (s.sdk.getState()?.groundItems ?? [])
-                .filter(g => g.distance <= 10 && isWantedLoot(g, now))
+                .filter(g => g.distance <= 10 && isWantedLoot(g, now) && canSessionLootGroundItem(s, g))
                 .sort((a, b) => a.distance - b.distance)[0];
             if (loot) {
                 const beforeLen = s.sdk.getInventory().length;
@@ -2285,6 +2297,7 @@ async function gatherEdgevilleUnlock34(
                     && (g.id !== 556 || g.distance <= 1)
                     && g.reachable !== false
                     && g.distance <= 10
+                    && canSessionLootGroundItem(s, g)
                     && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= now,
                 )
                 .sort((a, b) => a.distance - b.distance)[0];

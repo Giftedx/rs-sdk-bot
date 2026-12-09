@@ -1,5 +1,6 @@
 // Strict Watch Tower item-acquisition & bank-staging helpers (pure planners + live runner).
 import type { Session } from '../../../core/src/inprocess';
+import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { runGenericCombatSession, TAVERLEY_ROUTE } from '../combat/melee-gather';
 import { resolveOpenQuest } from './runtime';
 import {
@@ -140,21 +141,35 @@ async function killAndLootUntil(
     if (q.cnt(dropId) >= wantTotal) return true;
     await q.travel(label, { x: area.x, z: area.z, tol: area.tol ?? 3 });
     const deadline = q.s.tick() + maxTicks;
+    const failedLootUntil = new Map<string, number>();
     while (q.cnt(dropId) < wantTotal && q.s.tick() < deadline) {
         await q.guard(label);
+        const curTick = q.s.tick();
         const ground = (q.st()?.groundItems ?? [])
-            .filter((g: any) => g.id === dropId && Math.max(Math.abs(g.x - area.x), Math.abs(g.z - area.z)) <= 12)[0];
+            .filter((g: any) =>
+                g.id === dropId
+                && Math.max(Math.abs(g.x - area.x), Math.abs(g.z - area.z)) <= 12
+                && canSessionLootGroundItem(q.s, g)
+                && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= curTick,
+            )[0];
         if (ground) {
             const before = q.cnt(dropId);
-            await q.s.bot.pickupItem(ground);
-            await q.waitUntil(() => q.cnt(dropId) > before, 10);
+            const r: any = await q.s.bot.pickupItem(ground);
+            if (!r?.success || !(await q.waitUntil(() => q.cnt(dropId) > before, 10))) {
+                failedLootUntil.set(`${ground.id}:${ground.x}:${ground.z}`, q.s.tick() + (isOwnKillLootBlockedResult(r) ? 300 : 12));
+            }
             continue;
         }
         const target = findNearestNpc(q, (n: any) => npcNameRe.test(n.name ?? ''));
         if (target) {
             await q.attackNpc(target);
             await q.waitUntil(
-                () => (q.st()?.groundItems ?? []).some((g: any) => g.id === dropId && Math.max(Math.abs(g.x - area.x), Math.abs(g.z - area.z)) <= 12) || q.hp() < 30,
+                () => (q.st()?.groundItems ?? []).some((g: any) =>
+                    g.id === dropId
+                    && Math.max(Math.abs(g.x - area.x), Math.abs(g.z - area.z)) <= 12
+                    && canSessionLootGroundItem(q.s, g)
+                    && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= q.s.tick(),
+                ) || q.hp() < 30,
                 16,
             );
         } else {
