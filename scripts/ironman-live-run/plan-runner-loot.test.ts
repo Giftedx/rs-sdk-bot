@@ -7,7 +7,7 @@ import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src
 import { openHooks } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
-import { canShareLiveSession, ensureLiveRouteServiceAndPrewarm } from './live-runner';
+import { canShareLiveSession, ensureLiveRouteServiceAndPrewarm, restoreInProcessEnv } from './live-runner';
 import {
     borrowSession,
     resolveInProcessStep,
@@ -514,5 +514,29 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         } finally {
             rmSync(tmpRoot, { recursive: true, force: true });
         }
+    });
+
+    test('restoreInProcessEnv keeps WORKER_RELEASE/WORKER_ENTRY across carried sessions and restores them on close', () => {
+        const target: Record<string, string | undefined> = {
+            WORKER_RELEASE: 'rel-new',
+            STALL_TICKS: '1200',
+            Q_BURST: '1',
+        };
+        const prev = new Map<string, string | undefined>([
+            ['WORKER_RELEASE', undefined],
+            ['WORKER_ENTRY', 'scripts/old.ts'],
+            ['STALL_TICKS', '900'],
+            ['Q_BURST', undefined],
+        ]);
+
+        restoreInProcessEnv(target, prev, true);
+        expect(target.WORKER_RELEASE).toBe('rel-new');
+        expect('WORKER_ENTRY' in target).toBe(false);
+        expect(target.STALL_TICKS).toBe('900');
+        expect('Q_BURST' in target).toBe(false);
+
+        restoreInProcessEnv(target, prev, false);
+        expect('WORKER_RELEASE' in target).toBe(false);
+        expect(target.WORKER_ENTRY).toBe('scripts/old.ts');
     });
 });

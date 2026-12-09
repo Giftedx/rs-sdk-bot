@@ -11,7 +11,7 @@ import { pathfindingDataKey } from '../../packages/core/src/pathcache';
 import {
     checkoutRev, launchService, readServiceInfo, routeServiceEnv, routeServiceRev, usableService,
 } from '../../packages/core/src/route-service';
-import { assertLiveWorkerReleaseAsync, launchRevision } from '../../packages/core/src/worker-release';
+import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, type LiveWatchSnapshot } from './live-watch';
 import { PLAN_ROWS, PLAN_ROW_SCRIPT, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
 import { runStageModule } from './run-module';
@@ -446,6 +446,19 @@ function startAnomalyWatch(
     }, 20_000);
 }
 
+/** Restores stage env overrides; keeps WORKER_RELEASE/WORKER_ENTRY intact while a carried session stays open. */
+export function restoreInProcessEnv(
+    target: Record<string, string | undefined>,
+    prevEnv: ReadonlyMap<string, string | undefined>,
+    keepSessionOpen: boolean,
+): void {
+    for (const [k, v] of prevEnv) {
+        if (keepSessionOpen && (k === 'WORKER_RELEASE' || k === 'WORKER_ENTRY')) continue;
+        if (v === undefined) delete target[k];
+        else target[k] = v;
+    }
+}
+
 async function runInProcessStage(
     stage: StageDef,
     account: string,
@@ -494,10 +507,7 @@ async function runInProcessStage(
         const msg = `[run-module] Stage failed: ${err instanceof Error ? err.message : String(err)}`;
         onLine(msg);
     } finally {
-        for (const [k, v] of prevEnv) {
-            if (v === undefined) delete process.env[k];
-            else process.env[k] = v;
-        }
+        restoreInProcessEnv(process.env, prevEnv, nextSession !== null);
         await new Promise<void>(r => stream.end(r));
     }
     return { code, text: lines.join('\n'), session: nextSession, usedQuest };
@@ -532,14 +542,30 @@ async function main(): Promise<void> {
     let sessionUsedQuest = false;
     let initialRelease: string | null = null;
     let prevStage: StageDef | null = null;
+    const origWorkerRelease = process.env.WORKER_RELEASE;
+    const origWorkerEntry = process.env.WORKER_ENTRY;
+    const restoreReleaseEnv = () => {
+        if (origWorkerRelease === undefined) delete process.env.WORKER_RELEASE;
+        else process.env.WORKER_RELEASE = origWorkerRelease;
+        if (origWorkerEntry === undefined) delete process.env.WORKER_ENTRY;
+        else process.env.WORKER_ENTRY = origWorkerEntry;
+    };
 
     const settleCarried = async (ok: boolean, detail: string) => {
-        if (!carriedSession) return;
+        if (!carriedSession) {
+            restoreReleaseEnv();
+            return;
+        }
         const s = carriedSession;
         carriedSession = null;
         sessionUsedQuest = false;
+        initialRelease = null;
         const { safeSettleSessions } = await import('./session-safety');
-        await safeSettleSessions([s], ok, detail).catch(() => {});
+        try {
+            await safeSettleSessions([s], ok, detail).catch(() => {});
+        } finally {
+            restoreReleaseEnv();
+        }
     };
 
     const { installSafeProcessHooks } = await import('./session-safety');
@@ -567,9 +593,12 @@ async function main(): Promise<void> {
                 throw new Error(`Aborted before ${stage.id}: free RAM ${freeGB.toFixed(2)} GiB < ${requiredGB.toFixed(2)} GiB`);
             }
 
-            let release = launchRevision(ROOT);
+            let release = await cachedReleaseForAsync([], ROOT);
+            if (carriedSession && initialRelease && release !== initialRelease) {
+                await settleCarried(true, `release changed before ${stage.id}`);
+            }
             for (let attempt = 1; ; attempt++) {
-                release = launchRevision(ROOT);
+                release = await cachedReleaseForAsync([], ROOT);
                 try {
                     await assertLiveWorkerReleaseAsync('rs-sdk-demo.fly.dev', {
                         ...process.env,
@@ -626,10 +655,10 @@ async function main(): Promise<void> {
                 LIVE_SHOP_WAIT: '1',
                 DISCREPANCIES_FILE: DISCREPANCIES_PATH,
                 ...stage.extraEnv,
+                SIM_LOCKSTEP: undefined,
+                SIM_DET: undefined,
+                WORKER_ENTRY: undefined,
             };
-            delete env.SIM_LOCKSTEP;
-            delete env.SIM_DET;
-            delete env.WORKER_ENTRY;
 
             const nextStage = idx + 1 < plan.length ? plan[idx + 1] : undefined;
             const nextStop = nextStage ? checkStopFiles(account, nextStage.needsAlt ? alt : undefined) : null;
