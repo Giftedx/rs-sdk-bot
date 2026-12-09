@@ -341,6 +341,75 @@ function snapshotCarried(s: CombatSession): Map<number, number> {
     return out;
 }
 
+export function findRecoverableDragonLoot<T extends { id: number; x: number; z: number; count: number; reachable?: boolean }>(
+    groundItems: readonly T[],
+    safe: { x: number; z: number },
+    wantedIds: readonly number[],
+    maxDist = 12,
+): T[] {
+    const want = new Set(wantedIds);
+    return groundItems
+        .filter(i => want.has(i.id) && i.reachable !== false && Math.max(Math.abs(i.x - safe.x), Math.abs(i.z - safe.z)) <= maxDist)
+        .sort((a, b) => Math.max(Math.abs(a.x - safe.x), Math.abs(a.z - safe.z)) - Math.max(Math.abs(b.x - safe.x), Math.abs(b.z - safe.z)));
+}
+
+// When runRangedCamp aborts its loot walk (e.g. a 1 HP regen or chip hit trips runVisibleGroundLoot's HP-change
+// guard), its dropped bones/hide stay on the tile and enter the next kill's ground0 snapshot. If that fight
+// exceeds the 200t drop despawn, the fresh drop matches ground0 and trips "camp guaranteed loot missing".
+// Shielded pickup clears the tile and restores the safespot + MSB before the next kill snapshots ground0.
+async function recoverDroppedDragonLoot(
+    s: CombatSession,
+    safe: { x: number; z: number },
+    arrowId: number,
+    wantedIds: readonly number[],
+    stop: () => boolean,
+): Promise<boolean> {
+    const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
+    const danger = () => stop() || hp() < 35 || !!s.sdk.getState()?.player?.isDead;
+    if (hp() < 40 || s.sdk.getInventory().length >= 28) return false;
+    const targets = findRecoverableDragonLoot(s.sdk.getGroundItems(), safe, wantedIds);
+    if (targets.length === 0) return false;
+    const shieldWorn = () => s.sdk.getEquipment().some(i => i.slot === 5 && i.id === ANTIDRAGON_SHIELD_ID);
+    if (!shieldWorn() && heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
+        const swap = await equipBatchFastOrBot(s, [ANTIDRAGON_SHIELD_ID], { timeoutTicks: 4, stop: danger }).catch(() => ({ ok: false }));
+        if (!swap.ok || !shieldWorn()) return false;
+    }
+    if (!shieldWorn()) return false;
+    let recovered = false;
+    try {
+        for (const target of targets.slice(0, wantedIds.length)) {
+            if (danger() || s.sdk.getInventory().length >= 28) break;
+            const beforeCount = heldCount(s, target.id);
+            const res = await s.sdk.sendPickup(target.x, target.z, target.id);
+            if (!res.success) break;
+            await waitUntil(
+                s,
+                () => danger() || heldCount(s, target.id) > beforeCount,
+                { timeoutTicks: 18 },
+            );
+            if (heldCount(s, target.id) > beforeCount) recovered = true;
+        }
+    } finally {
+        const onSafe = () => {
+            const p = s.sdk.getState()?.player;
+            return !!p && p.worldX === safe.x && p.worldZ === safe.z;
+        };
+        const returnStop = () => stop() || !!s.sdk.getState()?.player?.isDead;
+        for (let i = 0; i < 10 && !onSafe() && !returnStop(); i++) {
+            await s.sdk.sendWalk(safe.x, safe.z);
+            await waitUntil(s, () => onSafe() || returnStop(), { timeoutTicks: 3 });
+        }
+        if (!s.sdk.getEquipment().some(i => i.slot === 3 && i.id === MAGIC_SHORTBOW_ID) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
+            const reEquip = [MAGIC_SHORTBOW_ID, ...(heldCount(s, arrowId) > 0 ? [arrowId] : [])];
+            const eq = await equipBatchFastOrBot(s, reEquip, { timeoutTicks: 4, stop: returnStop, stackIds: new Set([arrowId]) }).catch(() => ({ ok: false }));
+            if (!eq.ok && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
+                await equipItemFromPack(s, MAGIC_SHORTBOW_ID, 3).catch(() => undefined);
+            }
+        }
+    }
+    return recovered;
+}
+
 export async function campBlueDragonKills(
     s: CombatSession,
     o: { kills: number; perKillCap: number; stop: () => boolean; hidesNeeded?: number; safe?: { x: number; z: number } },
@@ -422,6 +491,7 @@ export async function campBlueDragonKills(
     };
     let kills = 0;
     let misses = 0;
+    let lootRecoveries = 0;
     let failure = '';
     const drops: Record<number, number> = {};
 
@@ -452,14 +522,31 @@ export async function campBlueDragonKills(
                 injuryFloor: 40,
                 ...(skipLootIds ? { skipLootIds } : {}),
             });
+            if (!res.ok) {
+                if (res.witness && !res.injured && !res.foreign && !o.stop() && (res.loot[0] ?? 0) === 0) {
+                    const wanted = !hidingDone && s.sdk.getInventory().length <= 26
+                        ? [DRAGON_BONES_ID, BLUE_DRAGONHIDE_ID]
+                        : [DRAGON_BONES_ID];
+                    await recoverDroppedDragonLoot(s, campProfile.safe, arrowId, wanted, o.stop);
+                }
+            }
             const after = snapshotCarried(s);
+            let gainedBones = 0;
             for (const [id, n] of after) {
                 if (id === arrowId || id === SHARK_ID || id === MAGIC_SHORTBOW_ID || id === ANTIDRAGON_SHIELD_ID || id === DUSTY_KEY_ID) continue;
                 const gain = n - (before.get(id) ?? 0);
-                if (gain > 0) drops[id] = (drops[id] ?? 0) + gain;
+                if (gain > 0) {
+                    drops[id] = (drops[id] ?? 0) + gain;
+                    if (id === DRAGON_BONES_ID) gainedBones += gain;
+                }
             }
             if (!res.ok) {
                 const p = s.sdk.getState()?.player;
+                const lootRecovered = !res.injured && !res.foreign && res.witness && res.rangedXp >= BLUE_DRAGON.hp * 4 && gainedBones > 0;
+                if (lootRecovered && ++lootRecoveries <= 8 && !o.stop() && p && !p.isDead) {
+                    kills += 1;
+                    continue;
+                }
                 if (res.injured || !p || p.isDead || o.stop() || ++misses > 4) {
                     if (!o.stop()) failure = res.failure || 'camp kill not credited';
                     break;

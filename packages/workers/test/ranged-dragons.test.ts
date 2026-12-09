@@ -13,6 +13,7 @@ import {
     buildBlueDragonTripKit,
     combineStock,
     computeTripArrowWithdraw,
+    findRecoverableDragonLoot,
     parseRangedDragonsOptions,
     selectBlueArrow,
 } from '../src/combat/ranged-dragons';
@@ -110,5 +111,22 @@ describe('ranged-dragons helpers', () => {
         expect(campNpcBlocksLos(safe, target, 4, [target, babyAside], sizeOf)).toBe(false);
         expect(campNpcBlocksLos(safe, target, 4, [target, babyBlocking], sizeOf)).toBe(true);
         expect(campNpcBlocksLos(safe, target, 4, [target, babyDead], sizeOf)).toBe(false);
+    });
+
+    test('findRecoverableDragonLoot returns reachable bones/hides within camp radius sorted by distance from safespot', () => {
+        const items = [
+            { id: 536, x: 2890, z: 9800, count: 1, reachable: true },  // dist 14 > 12 (excluded)
+            { id: 536, x: 2901, z: 9805, count: 1, reachable: false }, // unreachable (excluded)
+            { id: 1751, x: 2899, z: 9804, count: 1, reachable: true }, // hide dist 5
+            { id: 536, x: 2899, z: 9804, count: 1, reachable: true },  // bone dist 5 (2899,9804 failure tile)
+            { id: 884, x: 2899, z: 9804, count: 5, reachable: true },  // non-loot arrow (excluded)
+        ];
+        expect(findRecoverableDragonLoot(items, BLUE_DRAGON_MULTI_SAFE, [536])).toEqual([
+            { id: 536, x: 2899, z: 9804, count: 1, reachable: true },
+        ]);
+        expect(findRecoverableDragonLoot(items, BLUE_DRAGON_MULTI_SAFE, [536, 1751])).toEqual([
+            { id: 1751, x: 2899, z: 9804, count: 1, reachable: true },
+            { id: 536, x: 2899, z: 9804, count: 1, reachable: true },
+        ]);
     });
 });
