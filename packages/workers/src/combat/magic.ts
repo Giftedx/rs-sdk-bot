@@ -799,6 +799,7 @@ export async function runSplash(
     const reach = (n: { tileX?: number; tileZ?: number; x: number; z: number }) =>
         castReaches(TILE, { x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, CAST_RANGE, site.size);
     const refusals = () => Math.max(-1, ...(st()?.gameMessages ?? []).filter(m => /already been (weakened|lowered)/i.test(m.text)).map(m => m.tick));
+    let skippedBank = false;
     if (site.bank) {
         const initEq = eq();
         const initWeapon = initEq.find(e => e.slot === 3);
@@ -812,6 +813,7 @@ export async function runSplash(
         const alreadyArmedAndRuned = initHasStaff
             && inv().every(i => runeIds.has(i.id))
             && Object.entries(initPlan.runes).every(([id, need]) => countItems(inv(), Number(id)) >= need);
+        skippedBank = alreadyArmedAndRuned;
         if (!alreadyArmedAndRuned) {
             if (allowZaffFromStart && startX >= 3040) {
                 const nearVarrock = () => {
@@ -906,9 +908,14 @@ export async function runSplash(
         return result();
     }
     const p0 = st()?.player;
-    if (!site.bank && p0 && Math.max(Math.abs(p0.worldX - TILE.x), Math.abs(p0.worldZ - TILE.z)) > 10) {
-        const there = await walkTargetPersist(s as never, { ...TILE, level: 0 });
-        if (!there.ok) throw Error(`splash: walk to ${TILE.x},${TILE.z} failed: ${there.reason ?? ''} ${there.detail ?? ''}`);
+    if (p0 && Math.max(Math.abs(p0.worldX - TILE.x), Math.abs(p0.worldZ - TILE.z)) > 10) {
+        if (skippedBank && o.walkTo) {
+            const okWalk = await o.walkTo({ ...TILE, level: 0 });
+            if (!okWalk) throw Error(`splash: walk to ${TILE.x},${TILE.z} failed`);
+        } else if (!site.bank || skippedBank) {
+            const there = await walkTargetPersist(s as never, { ...TILE, level: 0 });
+            if (!there.ok) throw Error(`splash: walk to ${TILE.x},${TILE.z} failed: ${there.reason ?? ''} ${there.detail ?? ''}`);
+        }
     }
     try {
         const rest = new Map<string, number>();

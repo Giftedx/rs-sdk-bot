@@ -164,7 +164,7 @@ test('runSplash skips Ardougne north bank when player already wears covering sta
         tick++;
         for (const fn of [...listeners]) fn();
     }, 1);
-    const player = { worldX: 2664, worldZ: 3339, level: 0, lifeId: 1, respawnCount: 0 };
+    const player = { worldX: 2443, worldZ: 3083, level: 0, lifeId: 1, respawnCount: 0 };
     let bankOpen = false;
     let gen = 1;
     const s: any = {
@@ -207,7 +207,7 @@ test('runSplash skips Ardougne north bank when player already wears covering sta
         },
     };
     let polls = 0;
-    let setupWalks = 0;
+    let setupWalks: { x: number; z: number }[] = [];
     let setupDirects: string[] = [];
     try {
         const res = await runSplash(s as CombatSession, {
@@ -222,7 +222,7 @@ test('runSplash skips Ardougne north bank when player already wears covering sta
             },
             stop: () => {
                 if (++polls === 1) {
-                    setupWalks = walks.length;
+                    setupWalks = [...walks];
                     setupDirects = [...directTypes];
                     return true;
                 }
@@ -230,7 +230,7 @@ test('runSplash skips Ardougne north bank when player already wears covering sta
             },
         });
         expect(res.stop).toBe('stopped');
-        expect(setupWalks).toBe(0);
+        expect(setupWalks).toEqual([{ x: 2664, z: 3339 }]);
         expect(setupDirects).not.toContain('interactNpc');
         expect(setupDirects).not.toContain('bankDeposit');
         expect(setupDirects).not.toContain('bankWithdraw');
