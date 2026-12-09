@@ -18,6 +18,7 @@ import {
     rangedComparisonMethod,
     rangedEntry,
     rangedKit,
+    rangedSiteOverride,
     rangedTrainOptions as combatRangedTrainOptions,
     recoverRangedStart,
     recoveryBank,
@@ -89,6 +90,7 @@ export {
     rangedComparisonMethod,
     rangedEntry,
     rangedKit,
+    rangedSiteOverride,
     recoverRangedStart,
     recoveryBank,
     recoveryWalker,
@@ -108,7 +110,17 @@ if (import.meta.main) {
             process.env.RANGED_COMPARE_METHOD,
             s.lifecycle?.server ?? new URL(s.sdk.config.browserLaunchUrl).host,
         );
-        const r = await runAdaptiveRanged(s, { ...rangedTrainOptions(process.env, process.argv), stop: () => stopped }, { comparison });
+        const site = rangedSiteOverride(process.env.RANGED_SITE);
+        if (site && comparison) throw Error('RANGED_SITE cannot be combined with RANGED_COMPARE_METHOD');
+        const opts = { ...rangedTrainOptions(process.env, process.argv), stop: () => stopped };
+        let r: { ok: boolean; stop?: string } & Record<string, unknown>;
+        if (site === 'chickens') {
+            const recovery = await recoverRangedStart(s, () => stopped);
+            if (recovery?.stopped) throw Error('stop file during Ranged entry recovery');
+            r = { ...(await runRangedTrain(s, opts)), method: 'ranged/chickens' };
+        } else {
+            r = await runAdaptiveRanged(s, opts, { comparison });
+        }
         console.log('RANGED_TRAIN_RESULT ' + JSON.stringify(r));
         await finish(
             [s],

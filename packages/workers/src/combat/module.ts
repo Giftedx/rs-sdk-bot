@@ -68,7 +68,9 @@ import { COMBAT_SITES, combatPreflight } from './preflight';
 import type {
     BLUE_DRAGON,
     rangedComparisonMethod,
+    rangedSiteOverride,
     rangedTrainOptions,
+    recoverRangedStart,
     runAdaptiveRanged,
     runRanged,
     runRangedCamp,
@@ -76,6 +78,7 @@ import type {
     runRangedGatherCli,
     runRangedStarter,
     runRangedStarterCli,
+    runRangedTrain,
     RangedAdaptiveDeps,
 } from './ranged';
 import type {
@@ -904,7 +907,7 @@ export async function runCombatModeCli(
             await (await import('./special-mobs')).runChompyCli([account, ...positional]);
             return;
         case 'ranged': {
-            const { rangedComparisonMethod, rangedTrainOptions, runAdaptiveRanged } = await import('./ranged');
+            const { rangedComparisonMethod, rangedSiteOverride, rangedTrainOptions, recoverRangedStart, runAdaptiveRanged, runRangedTrain } = await import('./ranged');
             let stopped = false;
             const s = await openBot(account, {
                 onStop: async () => {
@@ -916,8 +919,18 @@ export async function runCombatModeCli(
                     env.RANGED_COMPARE_METHOD,
                     s.lifecycle?.server ?? new URL(s.sdk.config.browserLaunchUrl).host,
                 );
+                const site = rangedSiteOverride(env.RANGED_SITE);
+                if (site && comparison) throw Error('RANGED_SITE cannot be combined with RANGED_COMPARE_METHOD');
                 const argv = ['bun', 'aio-fighter.ts', account, ...positional];
-                const r = await runAdaptiveRanged(s, { ...rangedTrainOptions(env, argv), stop: () => stopped }, { ...hooks, comparison });
+                const opts = { ...rangedTrainOptions(env, argv), stop: () => stopped };
+                let r: { ok: boolean; stop?: string } & Record<string, unknown>;
+                if (site === 'chickens') {
+                    const recovery = await recoverRangedStart(s, () => stopped);
+                    if (recovery?.stopped) throw Error('stop file during Ranged entry recovery');
+                    r = { ...(await runRangedTrain(s, opts)), method: 'ranged/chickens' };
+                } else {
+                    r = await runAdaptiveRanged(s, opts, { ...hooks, comparison });
+                }
                 console.log('RANGED_TRAIN_RESULT ' + JSON.stringify(r));
                 await finish(
                     [s],

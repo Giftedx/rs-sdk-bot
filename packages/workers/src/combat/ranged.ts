@@ -8,6 +8,7 @@ import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
 import { componentId } from '../../../core/src/logout';
+import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { questFlags } from '../../../core/src/quest-status';
 import { planTripOffThread } from '../../../core/src/route-plan';
@@ -534,7 +535,7 @@ export async function runRanged(
                             allowBoostPotions: !potions,
                             allowBury: false,
                             allowLoot: inv().length < 27,
-                            lootFilter: g => g.id === AMMO,
+                            lootFilter: g => g.id === AMMO && canSessionLootGroundItem(s, g),
                             maxLootDistance: 1,
                             cooldownState,
                         });
@@ -551,7 +552,7 @@ export async function runRanged(
             kills++;
             lastProgress = s.tick();
             if (ground().some(i => i.id === FEATHER && i.x === x && i.z === z)) await pickup(FEATHER, x, z);
-            for (const item of ground().filter(i => i.id === AMMO && i.distance <= 7 && i.x >= 3220 && i.x <= 3248 && i.z >= 3280 && i.z <= 3310).slice(0, 4)) {
+            for (const item of ground().filter(i => i.id === AMMO && i.distance <= 7 && i.x >= 3220 && i.x <= 3248 && i.z >= 3280 && i.z <= 3310 && canSessionLootGroundItem(s, i)).slice(0, 4)) {
                 pickedAmmo += await pickup(AMMO, item.x, item.z);
             }
             console.log('RANGED_KILL ' + JSON.stringify({ kills, xp: xp() - initialXp, ammo: rangedAmmo(inv(), eq()), pickedAmmo, hp: hp(), tick: s.tick() }));
@@ -1389,7 +1390,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                                 allowBoostPotions: true,
                                 allowBury: false,
                                 allowLoot: inv().length < 27,
-                                lootFilter: g => g.id === arrow.id,
+                                lootFilter: g => g.id === arrow.id && canSessionLootGroundItem(s, g),
                                 maxLootDistance: 1,
                                 cooldownState: trainCooldown,
                             });
@@ -1413,7 +1414,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                 lastProgress = s.tick();
                 penReturn = false;
                 if (o.loot !== false && ground().some(i => i.id === FEATHER && i.x === x && i.z === z)) await pickup(FEATHER, x, z, false);
-                for (const item of ground().filter(i => i.id === arrow.id && i.distance <= 7 && i.x >= penBounds.minX && i.x <= penBounds.maxX && i.z >= penBounds.minZ && i.z <= penBounds.maxZ).slice(0, 4)) {
+                for (const item of ground().filter(i => i.id === arrow.id && i.distance <= 7 && i.x >= penBounds.minX && i.x <= penBounds.maxX && i.z >= penBounds.minZ && i.z <= penBounds.maxZ && canSessionLootGroundItem(s, i)).slice(0, 4)) {
                     picked += await pickup(item.id, item.x, item.z, false);
                 }
                 console.log('RANGED_TRAIN_KILL ' + JSON.stringify({ kills, level: level(), xp: xp() - startXp, ammo: sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS), picked, hp: hp(), tick: s.tick() }));
@@ -1582,6 +1583,13 @@ export function rangedComparisonMethod(value: string | undefined, server: string
     if (!isLocalServer(server)) throw Error('Ranged comparison override requires the local practice server');
     if (value !== 'chickens' && value !== 'troopers') throw Error('Unknown Ranged comparison method');
     return value;
+}
+
+/** Live-safe explicit site selector for strict route stages (e.g. `RANGED_SITE=chickens`). */
+export function rangedSiteOverride(value: string | undefined): 'chickens' | undefined {
+    if (!value) return;
+    if (value === 'chickens') return value;
+    throw Error('Unknown Ranged site override: ' + value);
 }
 
 export type RangedObservedAccount = {
