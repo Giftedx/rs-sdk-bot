@@ -65,12 +65,18 @@ export const DESERTED_KEEP = { x: 3154, z: 3924, level: 0 } as const;
 export const KEEP_SPECIALIST_POST = { x: 3155, z: 3924, level: 0 } as const;
 export const KEEP_LEVER_TILE = { x: 3153, z: 3923, level: 0 } as const;
 
+/**
+ * Default guard overrides for timed PvP/Waterfall specialist loops when not explicitly overridden:
+ * - FLEE_GUARD: specialists fight tanks/relog at low HP with minimal food instead of fleeing.
+ * - EAT_GUARD / PRAYER_GUARD: specialists manage exact prayer flicks/toggles and low-HP food slots themselves.
+ * - VALUE_GUARD / LOOT_WATCH / RANDOM_EVENTS: avoid off-route pickups/events during timed runs.
+ * DEATH_RECOVERY is left enabled by default (`openBot` already disables it for `recordRun` and bench harnesses set it).
+ */
 export function configureSpecialistGuardEnv(): void {
-    process.env.FLEE_GUARD = '0';
-    process.env.EAT_GUARD = '0';
-    process.env.PRAYER_GUARD = '0';
-    process.env.DEATH_RECOVERY = '0';
-    process.env.VALUE_GUARD = '0';
+    process.env.FLEE_GUARD ??= '0';
+    process.env.EAT_GUARD ??= '0';
+    process.env.PRAYER_GUARD ??= '0';
+    process.env.VALUE_GUARD ??= '0';
     process.env.LOOT_WATCH ??= '0';
     process.env.RANDOM_EVENTS ??= '0';
 }

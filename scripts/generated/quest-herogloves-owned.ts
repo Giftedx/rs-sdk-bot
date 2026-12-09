@@ -20,7 +20,7 @@ const CAMELOT = { x: 2757, z: 3477 };
 const SEERS_BANK = { x: 2726, z: 3492 };
 type Tile = { x: number; z: number };
 
-const q = await openQuest({ cap: Number(process.env.HEROGLOVES_CAP ?? 2500) });
+const q = await openQuest({ cap: Number(process.env.HEROGLOVES_CAP ?? 2500), burst: true });
 const x = () => q.pos()?.worldX ?? 0;
 const z = () => q.pos()?.worldZ ?? 0;
 const under = () => z() > 6400;

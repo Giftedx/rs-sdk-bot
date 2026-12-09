@@ -25,7 +25,7 @@ const ROCK = { id: 3403, x: 2708, z: 9905 };
 const BENCH = { id: 3402, x: 2717, z: 9887 };
 const ITEM = { book: 2886, key: 2887, bowl: 2888, lava: 2889, shield: 2890, ore: 2892, bar: 2893, knife: 946, needle: 1733, thread: 1734, leather: 1741, coal: 453 };
 
-const q = await openQuest({ cap: 2000 });
+const q = await openQuest({ cap: 2000, burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });

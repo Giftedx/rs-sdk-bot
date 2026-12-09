@@ -926,3 +926,173 @@ test('planFor returns talk-plans.json entries for active QUEST_SCRIPT_ID and res
  }
 });
 
+test('resolveQuestFood prefers listed foods with fallback unless strictFood or empty, while honoring reserves', async () => {
+ const { openQuest, resolveQuestFood } = await import('./quest-lib');
+ const fallback = resolveQuestFood([379]);
+ expect(fallback[0]).toBe(379);
+ expect(fallback).toContain(333);
+ expect(fallback).toContain(1891);
+ expect(fallback).toContain(3144);
+ expect(new Set(fallback).size).toBe(fallback.length);
+ expect(resolveQuestFood([379], true)).toEqual([379]);
+ expect(resolveQuestFood([])).toEqual([]);
+
+ const eat = (id: number, slot: number) => ({ id, slot, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] });
+ const runSustain = async (opts: { strictFood?: boolean; inventory: any[]; reservedFood?: Record<number, number>; questReserved?: Record<number, number> }) => {
+  let tick = 1;
+  const callbacks = new Set<() => void>();
+  let inv = opts.inventory.map(i => ({ ...i }));
+  let hp = 40;
+  const eaten: number[] = [];
+  const session: any = {
+   name: 'FoodFallback',
+   questReserved: opts.questReserved,
+   tick: () => tick,
+   ended: new Promise(() => {}),
+   onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+   sdk: {
+    getState: () => ({
+     player: { lifeId: 1, respawnCount: 0, worldX: 3200, worldZ: 3200, level: 0 },
+     skills: [{ name: 'Hitpoints', level: hp, baseLevel: 80 }],
+     inventory: inv.map(i => ({ ...i })),
+     recentDialogs: [],
+     gameMessages: [],
+    }),
+    getInventory: () => inv.map(i => ({ ...i })),
+    getEquipment: () => [],
+    getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+    getSkill: (n: string) => n === 'Hitpoints' ? { level: hp, baseLevel: 80 } : { level: 99, baseLevel: 99 },
+    getSkillXp: () => 0,
+   },
+   direct: async (a: any) => {
+    if (a.type === 'useInventoryItem') {
+     const item = inv.find(i => i.slot === a.slot);
+     if (item) {
+      eaten.push(item.id);
+      inv = inv.filter(i => i.slot !== a.slot);
+      hp += 7;
+     }
+    }
+    return { success: true };
+   },
+  };
+  const q = await openQuest({
+   session,
+   food: [379],
+   strictFood: opts.strictFood,
+   eatAt: 60,
+   reservedFood: opts.reservedFood,
+   burst: false,
+   preserveAutoRetaliate: true,
+  });
+  const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+  try {
+   await q.waitTicks(4);
+   await q.dispose();
+  } finally {
+   clearInterval(timer);
+  }
+  return eaten;
+ };
+
+ // Ironman carrying bread (reserved), trout (questReserved) and salmon (unreserved) eats only salmon.
+ const eatenFallback = await runSustain({
+  inventory: [eat(2309, 0), eat(333, 1), eat(329, 2)],
+  reservedFood: { 2309: 1 },
+  questReserved: { 333: 1 },
+ });
+ expect(eatenFallback).toEqual([329]);
+
+ // strictFood keeps exact-only [379] behavior and leaves non-379 food untouched.
+ const eatenStrict = await runSustain({
+  strictFood: true,
+  inventory: [eat(333, 0), eat(329, 1)],
+ });
+ expect(eatenStrict).toEqual([]);
+});
+
+test('wildernessThreat triggers protective prayer and escape for approaching attackable non-fleet players', async () => {
+ const { openQuest, createWildernessThreatWatch } = await import('./quest-lib');
+ let tick = 1;
+ const callbacks = new Set<() => void>();
+ const actions: any[] = [];
+ let player = { lifeId: 1, respawnCount: 0, worldX: 3239, worldZ: 3605, level: 0, combatLevel: 60, index: 1 };
+ let nearbyPlayers: any[] = [];
+ let activePrayers = Array(18).fill(false);
+ const client: any = {
+  selfSlot: 1,
+  localPlayer: {},
+  playerIds: [1, 2],
+  playerCount: 2,
+  players: [
+   null,
+   { name: 'QuestBot', combatLevel: 60 },
+   { name: 'RivalPker', combatLevel: 62, headicons: 0, appearance: [0, 0, 0, 0x200 + 1387] },
+  ],
+ };
+ const session: any = {
+  name: 'QuestBot',
+  client,
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: {
+   getState: () => ({
+    tick,
+    player,
+    skills: [{ name: 'Hitpoints', level: 60, baseLevel: 60 }, { name: 'Prayer', level: 43, baseLevel: 43 }],
+    prayers: { prayerPoints: 40, activePrayers },
+    inventory: [{ id: 379, slot: 0, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }],
+    nearbyPlayers,
+    nearbyNpcs: [],
+    recentDialogs: [],
+    gameMessages: [],
+   }),
+   getInventory: () => [{ id: 379, slot: 0, count: 1 }],
+   getEquipment: () => [],
+   getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+   getSkill: (n: string) => n === 'Prayer' ? { level: 43, baseLevel: 43 } : { level: 60, baseLevel: 60 },
+   getSkillXp: () => 0,
+  },
+  direct: async (a: any) => {
+   actions.push(a);
+   if (a.type === 'togglePrayer') activePrayers[a.prayerIndex] = !activePrayers[a.prayerIndex];
+   if (a.type === 'walkTo') player = { ...player, worldX: a.x, worldZ: a.z };
+   return { success: true };
+  },
+ };
+
+ // Fleet friend and out-of-combat-bracket players do not trigger threat.
+ const watch = createWildernessThreatWatch(session, { friends: new Set(['fleetpal']) });
+ nearbyPlayers = [
+  { index: 2, name: 'FleetPal', combatLevel: 60, x: 3239, z: 3607, combatTargetType: 'player', combatTargetIndex: 1 },
+  { index: 3, name: 'Level3', combatLevel: 3, x: 3239, z: 3607, combatTargetType: 'none', combatTargetIndex: -1 },
+ ];
+ expect(watch.check()).toEqual([]);
+
+ // Attackable non-fleet player approaching/targeting in Wildy 11 triggers prayer (Protect from Magic 12 for staff of fire 1387) and immediate retreat.
+ nearbyPlayers = [{ index: 2, name: 'RivalPker', combatLevel: 62, x: 3239, z: 3608, combatTargetType: 'player', combatTargetIndex: 1 }];
+ const prevPrayerEnv = process.env.PRAYER_GUARD;
+ process.env.PRAYER_GUARD = '0';
+ try {
+  const q = await openQuest({
+   session,
+   burst: false,
+   preserveAutoRetaliate: true,
+   wildernessThreat: true,
+   threatFriends: new Set(['fleetpal']),
+  });
+  const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+  try {
+   await expect(q.waitTicks(4)).rejects.toThrow(/wilderness threat RivalPker/);
+   expect(actions.some(a => a.type === 'togglePrayer' && a.prayerIndex === 12)).toBe(true);
+   expect(actions.some(a => a.type === 'walkTo')).toBe(true);
+  } finally {
+   clearInterval(timer);
+   await q.dispose();
+  }
+ } finally {
+  if (prevPrayerEnv === undefined) delete process.env.PRAYER_GUARD; else process.env.PRAYER_GUARD = prevPrayerEnv;
+ }
+});
+
