@@ -430,7 +430,7 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
         }
     }
 
-    for (let round = 0; round < 3 && magicLevel() < targetLevel && !stop(); round++) {
+    for (let round = 0; round < 6 && magicLevel() < targetLevel && !stop(); round++) {
         const missingIronBarsNeeded = SPLASH_IRON_ARMOR
             .filter(p => totalOwned(p.id) < 1)
             .reduce((n, p) => (smithLevel() >= p.smithLevel ? n + p.bars : Infinity), 0);
@@ -717,10 +717,11 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
             ...(preloadStaffId !== undefined ? [preloadStaffId] : []),
             ...preloadRuneIds,
         ]);
+        const runeTarget = (need: number) => (hasFullSplashArmor ? need : Math.ceil(need * 1.4));
         const needsPreloadBank = Boolean(
             preloadPlan && (
                 (preloadStaffId !== undefined && eqCount(preloadStaffId) < 1 && invCount(preloadStaffId) < 1 && bankCount(preloadStaffId) > 0)
-                || preloadRuneIds.some(id => invCount(id) < preloadPlan.runes[id]! && bankCount(id) > 0)
+                || preloadRuneIds.some(id => invCount(id) < runeTarget(preloadPlan.runes[id]!) && bankCount(id) > 0)
             ),
         );
         // Always inspect the live bank for splash armor/staff/runes when any slot is not worn (sub-workers close the bank after crafting).
@@ -766,7 +767,7 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
             if (livePlan) {
                 for (const [idStr, need] of Object.entries(livePlan.runes)) {
                     const id = Number(idStr);
-                    const want = Math.min(Math.max(0, need - invCount(id)), bankCount(id));
+                    const want = Math.min(Math.max(0, runeTarget(need) - invCount(id)), bankCount(id));
                     if (want > 0) splashWithdrawReqs.push({ id, amount: want });
                 }
             }
