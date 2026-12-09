@@ -40,7 +40,17 @@ const ITEM = {
 // (7-8 HP) (consume_normal.dbrow; gnome.inv [giannerestaurant]).
 const BOMBS = [2229, 2231], BOWLS = [2233, 2235];
 const BATTAS = [2219, 2221, 2223, 2225, 2227], CRUNCHIES = [2237, 2239, 2241, 2243];
-const MEALS = [ITEM.food, ...BOMBS, ...BOWLS, ...BATTAS, ...CRUNCHIES];
+const BANK_FOODS: readonly { id: number; re: RegExp; hp: number }[] = [
+    { id: 385, re: /^shark$/i, hp: 20 },
+    { id: 373, re: /^swordfish$/i, hp: 14 },
+    { id: 365, re: /^bass$/i, hp: 13 },
+    { id: 379, re: /^lobster$/i, hp: 12 },
+    { id: 1891, re: /^cake$/i, hp: 12 },
+    { id: 361, re: /^tuna$/i, hp: 10 },
+    { id: 329, re: /^salmon$/i, hp: 9 },
+    { id: 333, re: /^trout$/i, hp: 7 },
+];
+const MEALS = [ITEM.food, 373, 379, 365, ...BOMBS, ...BOWLS, 1891, 1893, 1895, 361, 329, ...BATTAS, ...CRUNCHIES, 333];
 const WAITER = { x: 2449, z: 3502 };                   // gnome_waiter 2448,3503 and 2450,3503, Grand Tree l1
 const NARNODE = { x: 2466, z: 3497 };                  // grandtree_narnode, Grand Tree l0
 const TALK_PAGE_TICKS = 200;                           // a talkChoose try sends Talk-to for up to this many ticks
@@ -399,10 +409,11 @@ try {
         for (const ids of [BOMBS, BOWLS, BATTAS, CRUNCHIES]) {
             for (const item of shelf) {
                 if (!ids.includes(item.id) || item.count <= 0) continue;
-                // The price rises with each one bought (shop_delta 10), so a margin of 10%.
-                let n = Math.min(item.count, free, left, Math.floor(money / Math.max(1, Math.ceil(item.buyPrice * 1.1))));
+                // Only repeated purchases of the same slot increase by shop_delta; estimate total spend per item cleanly.
+                const avgPrice = item.buyPrice * 1.05;
+                let n = Math.min(item.count, free, left, Math.floor(money / Math.max(1, Math.ceil(avgPrice))));
                 if (n <= 0) continue;
-                free -= n; left -= n; money -= n * Math.ceil(item.buyPrice * 1.1);
+                free -= n; left -= n; money -= Math.ceil(n * (n === 1 ? item.buyPrice : avgPrice));
                 while (n > 0) {
                     const chunk = n >= 5 ? 5 : 1;
                     await q.s.direct({ type: 'shopBuy', slot: item.slot, amount: chunk, reason: 'SDK' });
@@ -444,8 +455,21 @@ try {
         }
         if (coins) await q.s.bot.withdrawItem(/^coins$/i, coins);
         await q.waitTicks(1);
+        // Reuse banked food (e.g. Cake = 12 HP free) before spending limited coins at Gianne's restaurant.
+        const bankRows: Array<{ id: number; count: number }> = (q.st()?.bank?.items ?? []) as Array<{ id: number; count: number }>;
+        let foodFree = Math.max(0, Math.min(MEAL_TARGET - meals(), 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS));
+        for (const bf of BANK_FOODS) {
+            const capSlots = bf.hp >= 12 ? foodFree : Math.max(0, foodFree - Math.ceil(q.cnt(995) / 140));
+            if (capSlots <= 0) continue;
+            const avail = bankRows.filter(r => r.id === bf.id).reduce((s, r) => s + r.count, 0);
+            const take = Math.min(avail, capSlots);
+            if (take <= 0) continue;
+            const w = await q.s.bot.withdrawItem(bf.re, take);
+            if (w.success) foodFree -= take;
+        }
+        await q.waitTicks(1);
         await q.s.bot.closeBank();
-        console.log(`NOTE kit from bank: goldBar=${q.cnt(ITEM.goldBar)} wool=${q.cnt(ITEM.wool)} coins=${q.cnt(995)} pack=${q.inv()?.length ?? 0}`);
+        console.log(`NOTE kit from bank: goldBar=${q.cnt(ITEM.goldBar)} wool=${q.cnt(ITEM.wool)} coins=${q.cnt(995)} meals=${meals()} pack=${q.inv()?.length ?? 0}`);
     };
 
     // 10. Narnode: "Yes" to "Start Monkey Madness?" (mm_narnode.rs2:70-137): inv_add(seal) runs before L132 objbox + ch1.
@@ -910,10 +934,19 @@ try {
     const knockout = async (label: string): Promise<void> => {
         want = 'auto';   // the archers win in auto; jungle spiders and snakes on the way get Protect from Melee
         if (!inCell()) {
+            const p0 = q.pos();
+            if (p0 && p0.worldX > 2736 && p0.worldZ < 2755) {
+                await walkStop(`${label} to jungle edge`, [{ x: 2735, z: 2732, tol: 2 }], inCell);
+            }
             await walkStop(`${label} to ravine`, [{ x: 2721, z: 2753, tol: 2 }], inCell);
-            for (let t = 0; t < 400 && !inCell(); t++) {
-                await q.guard(label);
-                await q.waitTicks(1);
+            const ravinePfm = q.prayerGuardOn() ? q.protectPrayer(PFMISS) : null;
+            try {
+                for (let t = 0; t < 400 && !inCell(); t++) {
+                    await q.guard(label);
+                    await q.waitTicks(1);
+                }
+            } finally {
+                ravinePfm?.release();
             }
             if (!inCell()) await q.fail(`${label}: no knockout`);
         }
@@ -1159,6 +1192,7 @@ try {
             await q.waitUntil(() => z() < 6400, 10);
         }
         if (z() > 6400) await q.fail('east rope');
+        await walkStop('to warehouse exit', [{ x: 2764, z: 2765, tol: 1 }], inCell);
         for (let i = 0; i < 6 && z() >= 2764 && !inCell(); i++) {
             await q.guard('warehouse exit');
             const d = q.findLoc(l => l.x === 2764 && l.z === 2764 && /door/i.test(l.name)) ?? { id: 4710, x: 2764, z: 2764 };
