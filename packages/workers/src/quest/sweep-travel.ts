@@ -1055,7 +1055,7 @@ export async function walkCorridor(deps: PathDeps, points: readonly Pt[], walk: 
     return { ok: near(), at: at() };
 }
 
-export async function prayBefore(s: Session, world: World, quest: string): Promise<string | null> {
+export async function prayBefore(s: Session, world: World, quest: string, reserve?: ReadonlyMap<number, number>): Promise<string | null> {
     const level = s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
     const wanted = prayerWanted(quest, level, fireQuestMelee(quest, (k) => s.sdk.getSkill(k)?.baseLevel ?? 1), process.env.PRAYER_GUARD !== '0');
     if (wanted === undefined) return null;
@@ -1064,7 +1064,12 @@ export async function prayBefore(s: Session, world: World, quest: string): Promi
     if (!prayerShort(before, level, wanted)) return null;
     // A search that finds no altar goes once more with twice the budget: from 2458,3191 the search sits at its budget,
     // found Ardougne Monastery in hosted run 47492403410 and none in 47493553715 at all three seeds.
-    const recharge = (budgetMs: number) => rechargePrayerNearest(s as any, world, { legTimeoutTicks: 150, routeOpts: { deadline: performance.now() + budgetMs } });
+    const reserveCounts = reserveCountMap(reserve);
+    const recharge = (budgetMs: number) => rechargePrayerNearest(s as any, world, {
+        legTimeoutTicks: 150,
+        ...(reserveCounts ? { reserveCounts } : {}),
+        routeOpts: { deadline: performance.now() + budgetMs },
+    });
     let res = await recharge(SWEEP_PLAN_BUDGET_MS);
     if (!res.ok && /no reachable safe prayer altar/.test(res.detail ?? '')) res = await recharge(2 * SWEEP_PLAN_BUDGET_MS);
     if (!res.ok) return `nearest prayer altar recharge failed: ${res.detail ?? `${res.after}/${res.base}`}`;

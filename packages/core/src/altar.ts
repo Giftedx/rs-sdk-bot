@@ -3,6 +3,7 @@ import { accountForSdk } from './door-policy';
 import { waitUntil } from './ticks';
 import { takeItems, type BankStock } from './trip';
 import { goTo, walkRoute, type WalkOptions, type Walker } from './walk';
+import { withoutReserveCounts } from './walk-leg';
 import type { Account, RouteOptions, World } from './world';
 
 export * from './altar-catalog';
@@ -56,7 +57,8 @@ export async function rechargePrayerNearest(
         return { ok: false, before, after: before, base, ticks: 0, detail: 'no player state' };
     }
     const from = { x: p.worldX, z: p.worldZ, level: p.level };
-    const acct: Account = accountForSdk(s.sdk);
+    const rawAcct: Account = accountForSdk(s.sdk);
+    const acct: Account = opts.reserveCounts ? withoutReserveCounts(rawAcct, opts.reserveCounts) : rawAcct;
     const routeOpts: RouteOptions = {
         ...opts.routeOpts,
         deadline: opts.routeOpts?.deadline ?? performance.now() + 10_000,

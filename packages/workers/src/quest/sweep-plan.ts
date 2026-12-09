@@ -87,6 +87,44 @@ export function scorpionBarcrawlNeeds(base: ReadonlyMap<number, number>, barcraw
     return staged;
 }
 
+/**
+ * Stages optional teleport runes for quests that already teleport when runes are held (Scorpion Catcher post-barcrawl
+ * Falador/Camelot legs, Gertrude's Cat, Pirate's Treasure, Murder Mystery, Black Knights' Fortress), bounded by
+ * spendable Law runes (563) and available coins so zero-Law or low-coin runs never stall.
+ */
+export function stageQuestTeleRunes(
+    quest: string,
+    magicLevel: number,
+    spendableLaws: number,
+    coinsOwned: number,
+    base: Map<number, number>,
+): void {
+    if (spendableLaws <= 0 || coinsOwned < 500) return;
+    const add = (entries: readonly [number, number][]) => {
+        for (const [id, n] of entries) base.set(id, (base.get(id) ?? 0) + n);
+    };
+    const haveLaws = base.get(563) ?? 0;
+    const extraLaws = Math.max(0, spendableLaws - haveLaws);
+
+    if (quest === 'scorpion') {
+        if (magicLevel >= 45 && extraLaws >= 3) add([[563, 3], [556, 11], [555, 2]]);
+        else if (magicLevel >= 37 && extraLaws >= 2) add([[563, 2], [556, 6], [555, 2]]);
+        else if (magicLevel >= 37 && extraLaws >= 1) add([[563, 1], [556, 3], [555, 1]]);
+        return;
+    }
+    if (quest === 'fluffs' && magicLevel >= 25 && extraLaws >= 1) {
+        add([[563, 1], [556, 3], [554, 1]]);
+    } else if (quest === 'hunt') {
+        if (magicLevel >= 37 && extraLaws >= 2) add([[563, 2], [556, 6], [554, 1], [555, 1]]);
+        else if (magicLevel >= 25 && extraLaws >= 1) add([[563, 1], [556, 3], [554, 1]]);
+    } else if (quest === 'murder' && magicLevel >= 45 && extraLaws >= 1) {
+        add([[563, 1], [556, 5]]);
+    } else if (quest === 'blackknight' && magicLevel >= 37 && extraLaws >= 1) {
+        const casts = Math.min(2, extraLaws);
+        add([[563, casts], [556, casts * 3], [555, casts]]);
+    }
+}
+
 export function scorpionEntryRefusal(journal: string, clientVarp: unknown): string | null {
     if (journal === 'complete' || clientVarp === 6) return 'invalid entry: Scorpion Catcher is complete';
     if (journal === 'unknown') return 'invalid entry: Scorpion Catcher journal state unavailable';

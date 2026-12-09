@@ -391,3 +391,51 @@ test('an altar whose search spends its share gives way to the next altar', () =>
     // The first search had a third of the 15 s, not all of it.
     expect(deadlines[0]!).toBeLessThan(5_100);
 });
+
+test('rechargePrayerNearest withholds reserveCounts runes so reserved quest exit teleports are not spent', async () => {
+    loadTravel('');
+    const seenItems: Array<{ x: number; z: number; items: readonly string[] }> = [];
+    const lumbridge = PRAYER_ALTARS.find(a => a.name === 'Lumbridge Church Altar')!;
+    const monastery = PRAYER_ALTARS.find(a => a.name === 'Ardougne Monastery West Altar')!;
+    const world = {
+        route: (_from: Tile, to: Tile, acct: { items?: readonly string[] }) => {
+            seenItems.push({ x: to.x, z: to.z, items: acct.items ?? [] });
+            return { ok: true as const, cost: 100, legs: [] };
+        },
+    };
+    let points = 30;
+    const listeners = new Set<() => void>();
+    const session: any = {
+        tick: () => 0,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async () => { points = 47; return { success: true }; },
+        bot: {},
+        sdk: {
+            getState: () => ({
+                inGame: true,
+                player: { worldX: monastery.stand.x, worldZ: monastery.stand.z, level: 0, combat: { inCombat: false } },
+                skills: [{ name: 'Prayer', level: points, baseLevel: 47 }, { name: 'Magic', level: 40, baseLevel: 40 }],
+                prayers: { prayerPoints: points },
+                nearbyLocs: [{ id: monastery.id, x: monastery.x, z: monastery.z, level: 0, optionsWithIndex: [{ text: 'Pray-at', opIndex: 1 }] }],
+                inventory: [
+                    { id: 563, name: 'Law rune', count: 1 },
+                    { id: 556, name: 'Air rune', count: 3 },
+                    { id: 557, name: 'Earth rune', count: 1 },
+                ],
+                equipment: [],
+            }),
+        },
+    };
+    const timer = setInterval(() => { for (const l of [...listeners]) l(); }, 5);
+    try {
+        const res = await rechargePrayerNearest(session, world as any, {
+            altars: [lumbridge, monastery],
+            reserveCounts: { lawrune: 1, airrune: 3, earthrune: 1 },
+        });
+        expect(res.ok).toBe(true);
+        expect(seenItems.length).toBeGreaterThan(0);
+        for (const call of seenItems) expect(call.items).toEqual([]);
+    } finally {
+        clearInterval(timer);
+    }
+});

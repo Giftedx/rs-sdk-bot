@@ -117,6 +117,7 @@ import {
     scorpionAntipoisonNeeds,
     scorpionBarcrawlNeeds,
     scorpionEntryRefusal,
+    stageQuestTeleRunes,
     sellersByTravel,
     shopCoinTake,
     shopPlan,
@@ -1086,6 +1087,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const spendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - reserveLaws);
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
+            stageQuestTeleRunes(quest, baseLevel('Magic'), spendableLaws, countItems(pack(), COINS) + countItems(rows(), COINS), base);
             trimUnder66TeleRunes(quest, baseLevel('Magic'), spendableLaws, base);
             if (reserveLaws > 0 && TELE_LAW_TRIM[quest]?.minLaws === 0 && (base.get(563) ?? 0) > spendableLaws) {
                 if (spendableLaws > 0) base.set(563, spendableLaws);
@@ -1492,7 +1494,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const start = preset.position;
         const exit = await leaveStronghold(s);
         if (!exit.ok) return fail(exit.detail!);
-        const unprayed = await prayBefore(s, world, quest);
+        const unprayed = await prayBefore(s, world, quest, need);
         if (unprayed) return fail(unprayed);
         const travelCoins = countItems(pack(), COINS);
         const travelFrom = here();
