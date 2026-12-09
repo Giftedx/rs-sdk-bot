@@ -217,6 +217,7 @@ try {
     const toCairn = async (to: { x: number; z: number }) => {
         for (let k = 0; k < 8 && !q.near(to.x, to.z, 2); k++) {
             if (!onCairn()) {
+                if (x() < 2792) await q.waitUntil(() => x() >= 2780 || !q.pos()?.isMoving, 6);
                 await q.travel('to cairn rocks', { x: CLIMB.x + 2, z: CLIMB.z, tol: 0 });
                 for (let i = 0; i < 8 && x() > 2791; i++) {
                     await q.guard('cairn climb');

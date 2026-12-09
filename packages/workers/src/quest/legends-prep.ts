@@ -25,6 +25,12 @@ import {
 } from './prep-utils';
 
 const SHILO_BANK = { x: 2852, z: 2955 };
+const FALADOR_WEST_BANK = { x: 2946, z: 3368 };
+const FALADOR_GENERAL_STORE = { x: 2956, z: 3387 };
+const LEGENDS_COIN_SELLABLES = [
+    { id: 847, reserve: 1 }, // Willow longbow
+    { id: 58, reserve: 0 },  // Willow longbow (u)
+] as const;
 const SHILO_WOOD = { id: 2262, x: 2867, z: 2952 };
 const SHILO_METAL = { id: 2259, x: 2875, z: 2952 };
 const SHILO_CART = { id: 2216, x: 2877, z: 2951 };
@@ -843,6 +849,102 @@ export async function ensurePrayerPots(
     return bank;
 }
 
+export function planLegendsCoinBudget(miss: {
+    needSoul: number;
+    needLaw: number;
+    needWater: number;
+    needMind: number;
+    needEarth: number;
+    needAir: number;
+    needCosmic: number;
+    needLockpick: boolean;
+    needPapyrus: number;
+    needCharcoal: number;
+    needHammer: boolean;
+    needChisel: boolean;
+    needRope: boolean;
+    needVialWater: boolean;
+}): number {
+    const guild =
+        miss.needSoul * 1500 +
+        (miss.needLaw + (miss.needLockpick ? 2 : 0)) * 250 +
+        (miss.needWater + (miss.needLockpick ? 2 : 0)) * 20 +
+        (miss.needAir + (miss.needLockpick ? 6 : 0)) * 20 +
+        miss.needMind * 20 +
+        miss.needEarth * 20 +
+        (miss.needLockpick ? 40 : 0);
+    const cosmic = miss.needCosmic * 120;
+    const obli =
+        miss.needPapyrus * 30 +
+        miss.needCharcoal * 60 +
+        (miss.needHammer ? 30 : 0) +
+        (miss.needChisel ? 20 : 0) +
+        (miss.needRope ? 30 : 0) +
+        (miss.needVialWater ? 20 : 0);
+    return Math.max(1500, guild + cosmic + obli + 1200);
+}
+
+async function topUpLegendsCoins(
+    q: QuestPrepHandle,
+    bank0: Readonly<Record<number, number>>,
+    targetCoins: number,
+): Promise<Readonly<Record<number, number>>> {
+    let bank = bank0;
+    if ((bank[LEGENDS_ITEMS.coins] ?? 0) >= targetCoins) return bank;
+    const hasSellables = LEGENDS_COIN_SELLABLES.some((s) => (bank[s.id] ?? 0) > s.reserve);
+    if (!hasSellables) return bank;
+    await closeBankChecked(q);
+    bank = await openBankChecked(q, 'legends coin prep bank', FALADOR_WEST_BANK);
+    for (let trip = 0; trip < 6 && q.cnt(LEGENDS_ITEMS.coins) + (bank[LEGENDS_ITEMS.coins] ?? 0) < targetCoins; trip++) {
+        const freeSlots = Math.max(0, 27 - q.inv().filter((i: any) => i.id !== LEGENDS_ITEMS.coins).length);
+        const toSell: Array<{ id: number; amount: number }> = [];
+        let slots = freeSlots;
+        for (const spec of LEGENDS_COIN_SELLABLES) {
+            if (slots <= 0) break;
+            const avail = Math.max(0, (bank[spec.id] ?? 0) - spec.reserve);
+            const take = Math.min(slots, avail);
+            if (take > 0) {
+                toSell.push({ id: spec.id, amount: take });
+                slots -= take;
+            }
+        }
+        if (!toSell.length) break;
+        await withdrawIdsChecked(q, toSell);
+        await closeBankChecked(q);
+        await q.travel('to falador general store', { x: FALADOR_GENERAL_STORE.x, z: FALADOR_GENERAL_STORE.z, tol: 2 });
+        for (let attempt = 0; attempt < 4 && !q.st()?.shop?.isOpen; attempt++) {
+            await q.guard('open falador general store');
+            await q.s.bot.openShop(/^shop\s*(?:keeper|assistant)$/i).catch(() => undefined);
+            await q.waitUntil(() => Boolean(q.st()?.shop?.isOpen), 8);
+        }
+        if (!q.st()?.shop?.isOpen) await q.fail('legends-prep failed opening Falador General Store');
+        for (const { id } of toSell) {
+            const count = q.cnt(id);
+            const item = q.inv().find((i: any) => i.id === id);
+            if (item && count > 0) {
+                const pat = new RegExp(`^${String(item.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+                await q.s.bot.sellToShop(pat, count).catch(() => undefined);
+                await q.waitTicks(1);
+            }
+        }
+        if (q.st()?.shop?.isOpen) {
+            await q.s.bot.closeShop().catch(() => undefined);
+            await q.waitUntil(() => !q.st()?.shop?.isOpen, 6);
+        }
+        bank = await openBankChecked(q, 'legends bank after coin sale', FALADOR_WEST_BANK);
+        await depositAllExcept(q, new Set([LEGENDS_ITEMS.coins]));
+        bank = bankCounts(q.s);
+        console.log('LEGENDS_PREP_COINS_TOPUP', JSON.stringify({
+            trip: trip + 1,
+            held: q.cnt(LEGENDS_ITEMS.coins),
+            bank: bank[LEGENDS_ITEMS.coins] ?? 0,
+            target: targetCoins,
+        }));
+    }
+    await depositAllExcept(q, new Set());
+    return bankCounts(q.s);
+}
+
 export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     let bank = await openBankChecked(q, 'legends solo start bank');
     await unequipAll(q);
@@ -852,6 +954,10 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     const owned: Record<number, number> = { ...bank };
     for (const it of q.inv()) owned[it.id] = (owned[it.id] ?? 0) + it.count;
     const miss = missingLegendsSupplies(owned);
+    const wantCoins = planLegendsCoinBudget(miss);
+    if ((bank[LEGENDS_ITEMS.coins] ?? 0) < wantCoins) {
+        bank = await topUpLegendsCoins(q, bank, wantCoins);
+    }
 
     if (miss.needRuneAxe) {
         await acquireRuneAxe(q, bank);
@@ -904,6 +1010,9 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         bank = await openBankChecked(q, 'post yanille bank');
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
+        if (miss.needSoul > 0 && (bank[LEGENDS_ITEMS.soul] ?? 0) < 1) {
+            await q.fail('legends-prep missing Soul rune after Magic Guild');
+        }
     }
     if (miss.needCosmic > 0) {
         await acquireCosmicRunes(q, bank, miss.needCosmic);

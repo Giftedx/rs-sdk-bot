@@ -47,19 +47,115 @@ const CREST_ANTI_IDS = [2446, 175, 177, 179] as const;
 const PICKS = [1275, 1271, 1273, 1269, 1267, 1265] as const;
 const FOOD_TIERS = [385, 379, 373, 365, 361, 329, 333] as const;
 const JUNK_NET_DROPS = new Set([321, 353, 341, 401, 405, 407, 1059, 1061, 685]);
+const SHILO_GEM_JUNK = new Set([1625, 1627, 1629, 1623, 1621, 1617]);
 
 const CATHERBY_BANK = { x: 2809, z: 3441, level: 0 } as const;
+const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
+const FALADOR_GENERAL_STORE = { x: 2956, z: 3387, level: 0 } as const;
 const ARDY_NORTH_BANK = { x: 2616, z: 3333, level: 0 } as const;
 const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 } as const;
 const ARDY_FURNACE = { x: 2601, z: 3310, level: 0 } as const;
 const DOMMIK_CRAFTING = { x: 3322, z: 3193, level: 0 } as const;
 const BRIMHAVEN_ALFONSE = { x: 2793, z: 3188, level: 0 } as const;
+const BRIMHAVEN_HAJEDY = { x: 2779, z: 3211, level: 0 } as const;
+const SHILO_VIGROY = { x: 2834, z: 2954, level: 0 } as const;
+const SHILO_GEM_ROCKS = { x: 2823, z: 3001, level: 0 } as const;
 const YANILLE_MAGIC_DOOR = { x: 2584, z: 3087, level: 0 } as const;
 
 export type CrestPrepHandle = QuestPrepHandle & {
     teleport?: (label: string, comp: string, x: number, z: number) => Promise<void>;
     canCast?: (comp: string) => boolean;
 };
+
+export const CREST_COIN_SELLABLES = [
+    { id: 1115, reserve: 2 }, // Iron platebody (keep 2 for downstream magic splash)
+    { id: 847, reserve: 1 },  // Willow longbow
+    { id: 58, reserve: 0 },   // Willow longbow (u)
+] as const;
+
+export interface CrestCoinBudgetInput {
+    haveShrimp: boolean;
+    haveBass: boolean;
+    haveTuna: boolean;
+    haveSwordfish: boolean;
+    haveAnti: number;
+    buyFishAtAlfonse: boolean;
+    needGuildRunes: boolean;
+    needLaw: number;
+    needDeath: number;
+    needElemental: number;
+    needMineRuby?: boolean;
+}
+
+/** Computes coins required across Harry, Brimhaven ship/Alfonse/Jiminua, Magic Guild runes, Shilo carts, and quest-crest tolls. */
+export function planCrestCoinBudget(input: CrestCoinBudgetInput): number {
+    const harry = (input.haveShrimp ? 0 : 10) + (input.haveBass ? 0 : 25) + (!input.buyFishAtAlfonse && (!input.haveTuna || !input.haveSwordfish) ? 10 : 0);
+    const karamja = input.haveAnti < 2 ? 30 + (2 - input.haveAnti) * 200 + (input.buyFishAtAlfonse ? 100 : 0) : 0;
+    const guild = input.needGuildRunes ? input.needLaw * 300 + input.needDeath * 220 + input.needElemental * 8 : 0;
+    const shilo = input.needMineRuby ? 400 : 0;
+    return Math.max(500, harry + karamja + guild + shilo + 350);
+}
+
+async function closeAnyDialog(q: QuestPrepHandle): Promise<void> {
+    for (let i = 0; i < 6 && q.dialogOpen(); i++) {
+        await q.s.direct({ type: 'closeModal', reason: 'crest-prep close dialog' });
+        await q.waitTicks(1);
+    }
+}
+
+async function topUpCoinsAtFaladorStore(
+    q: CrestPrepHandle,
+    targetCoins: number,
+    entryBank: { x: number; z: number; level: number } | undefined,
+    bank: Record<number, number>,
+): Promise<Record<number, number>> {
+    const sellBank = entryBank ?? FALADOR_WEST_BANK;
+    let curBank = bank;
+    for (let trip = 0; trip < 4 && q.cnt(CREST_PREP_ITEMS.coins) + (curBank[CREST_PREP_ITEMS.coins] ?? 0) < targetCoins; trip++) {
+        const freeSlots = Math.max(0, 27 - q.inv().filter((i: any) => i.id !== CREST_PREP_ITEMS.coins).length);
+        const toSell: Array<{ id: number; amount: number }> = [];
+        let slots = freeSlots;
+        for (const spec of CREST_COIN_SELLABLES) {
+            if (slots <= 0) break;
+            const avail = Math.max(0, (curBank[spec.id] ?? 0) - spec.reserve);
+            const take = Math.min(slots, avail);
+            if (take > 0) {
+                toSell.push({ id: spec.id, amount: take });
+                slots -= take;
+            }
+        }
+        if (!toSell.length) break;
+        await withdrawIdsChecked(q, toSell);
+        await closeBankChecked(q);
+
+        await q.travel('to falador general store', { x: FALADOR_GENERAL_STORE.x, z: FALADOR_GENERAL_STORE.z, tol: 2 });
+        for (let attempt = 0; attempt < 4 && !q.st()?.shop?.isOpen; attempt++) {
+            await q.guard('open falador general store');
+            await q.s.bot.openShop(/^shop\s*(?:keeper|assistant)$/i).catch(() => undefined);
+            await q.waitUntil(() => Boolean(q.st()?.shop?.isOpen), 8);
+        }
+        if (!q.st()?.shop?.isOpen) await q.fail('crest-prep failed opening Falador General Store');
+        for (const { id } of toSell) {
+            const count = q.cnt(id);
+            const item = q.inv().find((i: any) => i.id === id);
+            if (item && count > 0) {
+                const pat = new RegExp(`^${String(item.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+                await q.s.bot.sellToShop(pat, count).catch(() => undefined);
+                await q.waitTicks(1);
+            }
+        }
+        if (q.st()?.shop?.isOpen) {
+            await q.s.bot.closeShop();
+            await q.waitUntil(() => !q.st()?.shop?.isOpen, 6);
+        }
+
+        curBank = await openBankChecked(q, 'crest-prep bank after coin sale', sellBank);
+        await depositAllExcept(q, new Set([CREST_PREP_ITEMS.coins]));
+        curBank = bankCounts(q.s);
+        console.log(`CREST_PREP_COINS_TOPUP ${JSON.stringify({ trip: trip + 1, held: q.cnt(CREST_PREP_ITEMS.coins), bank: curBank[CREST_PREP_ITEMS.coins] ?? 0, target: targetCoins })}`);
+    }
+    return curBank;
+}
 
 async function enterYanilleMagicGuild(q: QuestPrepHandle): Promise<void> {
     if (q.lvl() === 0) {
@@ -114,6 +210,7 @@ async function fishAtSpot(
     let lastXp = q.xp('Fishing');
     while (q.cnt(rawId) < wantCount && q.s.tick() < deadline) {
         await q.guard(`fish ${rawId}`);
+        await closeAnyDialog(q);
         await dropJunk(q);
         const curXp = q.xp('Fishing');
         if (curXp > lastXp) {
@@ -141,7 +238,7 @@ async function fishAtSpot(
         const op = (spot.optionsWithIndex ?? []).find((o: any) => spotOp.test(o.text))?.opIndex ?? 1;
         lastCastTick = q.s.tick();
         await q.s.direct({ type: 'interactNpc', npcIndex: spot.index, optionIndex: op, reason: `crest-prep fish ${rawId}` });
-        await q.waitUntil(() => q.cnt(rawId) >= wantCount || q.xp('Fishing') > curXp, 16);
+        await q.waitUntil(() => q.cnt(rawId) >= wantCount || q.xp('Fishing') > curXp || q.dialogOpen(), 16);
     }
     if (q.cnt(rawId) < wantCount) await q.fail(`crest-prep failed to catch raw ${rawId}`);
 }
@@ -157,6 +254,7 @@ async function fishHarpoonCatherby(q: QuestPrepHandle, needTuna: boolean, needSw
     let lastXp = q.xp('Fishing');
     while (!done() && q.s.tick() < deadline) {
         await q.guard('fish harpoon');
+        await closeAnyDialog(q);
         await dropJunk(q);
         const curXp = q.xp('Fishing');
         if (curXp > lastXp) {
@@ -182,7 +280,7 @@ async function fishHarpoonCatherby(q: QuestPrepHandle, needTuna: boolean, needSw
         const op = (spot.optionsWithIndex ?? []).find((o: any) => /^harpoon$/i.test(o.text))?.opIndex ?? 2;
         lastCastTick = q.s.tick();
         await q.s.direct({ type: 'interactNpc', npcIndex: spot.index, optionIndex: op, reason: 'crest-prep harpoon' });
-        await q.waitUntil(() => done() || q.xp('Fishing') > curXp, 16);
+        await q.waitUntil(() => done() || q.xp('Fishing') > curXp || q.dialogOpen(), 16);
     }
     if (!done()) await q.fail('crest-prep failed to harpoon tuna/swordfish');
 }
@@ -203,6 +301,7 @@ async function cookAtCatherby(q: QuestPrepHandle, pairs: ReadonlyArray<{ rawId: 
     for (const { rawId, cookedId } of todo) {
         while (q.cnt(rawId) > 0 && q.cnt(cookedId) < 1) {
             await q.guard(`cook ${rawId}`);
+            await closeAnyDialog(q);
             const before = q.cnt(rawId);
             const r = range();
             if (!r) {
@@ -314,6 +413,94 @@ async function acquirePerfectBars(q: QuestPrepHandle, needBars: number): Promise
     if (q.cnt(CREST_PREP_ITEMS.perfectBar) < needBars) await q.fail('crest-prep failed to smelt 2 perfect gold bars');
 }
 
+async function talkChoiceUntil(
+    q: QuestPrepHandle,
+    label: string,
+    npcId: number,
+    pats: readonly RegExp[],
+    done: () => boolean,
+    maxTicks = 80,
+): Promise<void> {
+    const deadline = q.s.tick() + maxTicks;
+    let lastTalk = -99;
+    while (!done() && q.s.tick() < deadline) {
+        await q.guard(label);
+        if (q.dialogOpen()) {
+            const dlg = q.st()?.dialog;
+            if (dlg && !dlg.isWaiting) {
+                const opts = (dlg.options ?? []).filter((o: any) => !/click here to continue/i.test(o.text ?? ''));
+                if (opts.length) {
+                    const match = pats.map((re) => opts.find((o: any) => re.test(o.text ?? ''))).find(Boolean);
+                    await q.s.sdk.sendClickDialog(match ? match.index : 0);
+                } else {
+                    await q.s.sdk.sendClickDialog(0);
+                }
+            }
+        } else if (q.s.tick() - lastTalk >= 6) {
+            const target = (q.st()?.nearbyNpcs ?? [])
+                .filter((n: any) => n.id === npcId)
+                .sort((a: any, b: any) => a.distance - b.distance)[0];
+            if (target) {
+                lastTalk = q.s.tick();
+                await q.talkTo(target);
+            }
+        }
+        await q.waitTicks(1);
+    }
+    if (!done()) await q.fail(`crest-prep ${label} failed`);
+}
+
+async function acquireShiloRuby(q: QuestPrepHandle): Promise<void> {
+    if (q.cnt(CREST_PREP_ITEMS.ruby) >= 1) return;
+    const inShilo = () => {
+        const p = q.pos();
+        return Boolean(p && p.worldX >= 2815 && p.worldX <= 2875 && p.worldZ <= 3015);
+    };
+    if (!inShilo()) {
+        await q.travel('to brimhaven hajedy', { x: BRIMHAVEN_HAJEDY.x, z: BRIMHAVEN_HAJEDY.z, tol: 3 });
+        await talkChoiceUntil(q, 'hajedy to shilo', 510, [/^Yes please, I'd like to go to Shilo Village\.$/i], () => q.near(2834, 2951, 6), 80);
+        await closeAnyDialog(q);
+    }
+    await q.walk('to shilo gem rocks', [{ x: SHILO_GEM_ROCKS.x, z: SHILO_GEM_ROCKS.z, tol: 2 }]);
+    const deadline = q.s.tick() + 3600;
+    let miss = 0;
+    while (!q.has(CREST_PREP_ITEMS.uncutRuby) && q.cnt(CREST_PREP_ITEMS.ruby) < 1 && q.s.tick() < deadline) {
+        await q.guard('mine shilo gem rock');
+        await closeAnyDialog(q);
+        for (const it of q.inv()) {
+            if (SHILO_GEM_JUNK.has(it.id)) {
+                await q.s.bot.dropItem(it as any).catch(() => undefined);
+                await q.waitTicks(1);
+            }
+        }
+        const rocks = (q.st()?.nearbyLocs ?? [])
+            .filter((l: any) => l.id === 2111 && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)))
+            .sort((a: any, b: any) => a.distance - b.distance);
+        const rock = rocks[miss % Math.max(1, rocks.length)];
+        if (!rock) {
+            await q.waitTicks(2);
+            continue;
+        }
+        const xp0 = q.xp('Mining');
+        await q.opLoc(rock, q.opIndex(rock, /^mine$/i));
+        const got = await q.waitUntil(() => q.has(CREST_PREP_ITEMS.uncutRuby) || q.xp('Mining') > xp0 || q.dialogOpen(), 16);
+        miss = got ? 0 : miss + 1;
+    }
+    if (!q.has(CREST_PREP_ITEMS.uncutRuby) && q.cnt(CREST_PREP_ITEMS.ruby) < 1) {
+        await q.fail('crest-prep failed to mine uncut ruby at Shilo gem rocks');
+    }
+    for (let i = 0; i < 6 && q.has(CREST_PREP_ITEMS.uncutRuby) && q.cnt(CREST_PREP_ITEMS.ruby) < 1; i++) {
+        await q.guard('cut shilo ruby');
+        const before = q.cnt(CREST_PREP_ITEMS.ruby);
+        await q.useOnItem(CREST_PREP_ITEMS.chisel, CREST_PREP_ITEMS.uncutRuby);
+        await q.waitUntil(() => q.cnt(CREST_PREP_ITEMS.ruby) > before, 6);
+    }
+    if (q.cnt(CREST_PREP_ITEMS.ruby) < 1) await q.fail('crest-prep failed to cut Shilo uncut ruby');
+    await q.walk('to shilo vigroy', [{ x: SHILO_VIGROY.x, z: SHILO_VIGROY.z, tol: 3 }]);
+    await talkChoiceUntil(q, 'vigroy to brimhaven', 511, [/^Yes please, I'd like to go to Brimhaven\.$/i], () => q.near(2776, 3214, 8), 80);
+    await closeAnyDialog(q);
+}
+
 export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     const firstBank = q.cheb(CATHERBY_BANK.x, CATHERBY_BANK.z) <= 10 ? CATHERBY_BANK : undefined;
     let bank = await openBankChecked(q, 'crest-prep entry bank', firstBank);
@@ -325,6 +512,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     const haveRubies = q.cnt(CREST_PREP_ITEMS.ruby) + (bank[CREST_PREP_ITEMS.ruby] ?? 0);
     const haveAnti = CREST_ANTI_IDS.reduce((n, id) => n + q.cnt(id) + (bank[id] ?? 0), 0);
     const needCutRubies = Math.min(Math.max(0, 2 - haveRubies), q.cnt(CREST_PREP_ITEMS.uncutRuby) + (bank[CREST_PREP_ITEMS.uncutRuby] ?? 0));
+    const needMineRuby = haveRubies + needCutRubies < 1;
     const haveRingMould = q.cnt(CREST_PREP_ITEMS.ringMould) + (bank[CREST_PREP_ITEMS.ringMould] ?? 0);
     const haveNeckMould = q.cnt(CREST_PREP_ITEMS.neckMould) + (bank[CREST_PREP_ITEMS.neckMould] ?? 0);
     const magicLevel = q.s.sdk.getSkill?.('Magic')?.baseLevel ?? q.s.sdk.getState?.()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
@@ -345,7 +533,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         needLawRunes > 0 || needAirRunes > 0 || needWaterRunes > 0 || needEarthRunes > 0 || needFireRunes > 0 || needDeathRunes > 0
     );
     const buyFishAtAlfonse = haveAnti < 2 && (haveTuna < 1 || haveSwordfish < 1);
-    if (haveShrimp >= 1 && haveBass >= 1 && haveTuna >= 1 && haveSwordfish >= 1 && haveBars >= 2 && haveAnti >= 2 && needCutRubies <= 0 && !needGuildRunes) {
+    if (haveShrimp >= 1 && haveBass >= 1 && haveTuna >= 1 && haveSwordfish >= 1 && haveBars >= 2 && haveAnti >= 2 && needCutRubies <= 0 && !needMineRuby && !needGuildRunes) {
         await depositAllExcept(q, new Set());
         await closeBankChecked(q);
         return;
@@ -380,11 +568,24 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     ]));
     bank = bankCounts(q.s);
 
+    const wantCoins = planCrestCoinBudget({
+        haveShrimp: haveShrimp >= 1,
+        haveBass: haveBass >= 1,
+        haveTuna: haveTuna >= 1,
+        haveSwordfish: haveSwordfish >= 1,
+        haveAnti,
+        buyFishAtAlfonse,
+        needGuildRunes,
+        needLaw: needLawRunes,
+        needDeath: needDeathRunes,
+        needElemental: needAirRunes + needWaterRunes + needEarthRunes + needFireRunes,
+        needMineRuby,
+    });
+    if (q.cnt(CREST_PREP_ITEMS.coins) + (bank[CREST_PREP_ITEMS.coins] ?? 0) < wantCoins) {
+        bank = await topUpCoinsAtFaladorStore(q, wantCoins, firstBank, bank);
+    }
+
     const reqs: Array<{ id: number; amount: number }> = [];
-    const runeCoins = needGuildRunes
-        ? needLawRunes * 350 + needDeathRunes * 200 + (needAirRunes + needWaterRunes + needEarthRunes + needFireRunes) * 25
-        : 0;
-    const wantCoins = (haveAnti < 2 ? 2500 : 500) + runeCoins;
     const needCoins = Math.max(0, wantCoins - q.cnt(CREST_PREP_ITEMS.coins));
     if (needCoins > 0 && (bank[CREST_PREP_ITEMS.coins] ?? 0) > 0) {
         reqs.push({ id: CREST_PREP_ITEMS.coins, amount: Math.min(needCoins, bank[CREST_PREP_ITEMS.coins]!) });
@@ -400,10 +601,10 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     }
     const needUncut = Math.max(0, needCutRubies - q.cnt(CREST_PREP_ITEMS.uncutRuby));
     if (needUncut > 0) reqs.push({ id: CREST_PREP_ITEMS.uncutRuby, amount: needUncut });
-    if (needCutRubies > 0 && !q.has(CREST_PREP_ITEMS.chisel) && (bank[CREST_PREP_ITEMS.chisel] ?? 0) > 0) {
+    if ((needCutRubies > 0 || needMineRuby) && !q.has(CREST_PREP_ITEMS.chisel) && (bank[CREST_PREP_ITEMS.chisel] ?? 0) > 0) {
         reqs.push({ id: CREST_PREP_ITEMS.chisel, amount: 1 });
     }
-    if (haveBars < 2) {
+    if (haveBars < 2 || needMineRuby) {
         const wornIds = new Set<number>((q.st()?.equipment ?? []).map((e: any) => e?.id).filter((id: unknown) => typeof id === 'number'));
         const holdingPick = PICKS.some((id) => q.has(id) || wornIds.has(id));
         if (!holdingPick) {
@@ -411,8 +612,10 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             if (!pick) await q.fail('crest-prep missing pickaxe in bank');
             reqs.push({ id: pick!, amount: 1 });
         }
-        const food = FOOD_TIERS.find((id) => (bank[id] ?? 0) >= 6) ?? FOOD_TIERS.find((id) => (bank[id] ?? 0) > 0);
-        if (food) reqs.push({ id: food, amount: Math.min(6, bank[food]!) });
+        if (haveBars < 2) {
+            const food = FOOD_TIERS.find((id) => (bank[id] ?? 0) >= 6) ?? FOOD_TIERS.find((id) => (bank[id] ?? 0) > 0);
+            if (food) reqs.push({ id: food, amount: Math.min(6, bank[food]!) });
+        }
     }
     if (magicLevel >= 31 && haveLaw >= 1 && haveAir >= 3 && haveEarth >= 1) {
         for (const [id, want] of [[CREST_PREP_ITEMS.law, 1], [CREST_PREP_ITEMS.air, 3], [CREST_PREP_ITEMS.earth, 1]] as const) {
@@ -432,11 +635,11 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         ]);
     }
 
+    if ((needMineRuby || (needCutRubies > 0 && q.has(CREST_PREP_ITEMS.uncutRuby))) && !q.has(CREST_PREP_ITEMS.chisel)) {
+        await q.travel('to catherby arhein chisel', { x: 2803, z: 3430, tol: 2 });
+        await buyFromNpcShop(q, /^arhein$/i, [{ id: CREST_PREP_ITEMS.chisel, pattern: /^chisel$/i, wantTotal: 1 }]);
+    }
     if (needCutRubies > 0 && q.has(CREST_PREP_ITEMS.uncutRuby)) {
-        if (!q.has(CREST_PREP_ITEMS.chisel)) {
-            await q.travel('to catherby arhein chisel', { x: 2803, z: 3430, tol: 2 });
-            await buyFromNpcShop(q, /^arhein$/i, [{ id: CREST_PREP_ITEMS.chisel, pattern: /^chisel$/i, wantTotal: 1 }]);
-        }
         for (let i = 0; i < 6 && q.has(CREST_PREP_ITEMS.uncutRuby) && q.cnt(CREST_PREP_ITEMS.ruby) < needCutRubies; i++) {
             await q.guard('cut ruby');
             const before = q.cnt(CREST_PREP_ITEMS.ruby);
@@ -460,6 +663,9 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             buySpecs.push({ id: CREST_PREP_ITEMS.harpoon, pattern: /^harpoon$/i, wantTotal: 1 });
         }
         if (buySpecs.length) await buyFromNpcShop(q, /^harry$/i, buySpecs);
+        if (haveShrimp < 1 && !q.has(CREST_PREP_ITEMS.smallNet)) await q.fail('crest-prep failed to buy small fishing net from Harry');
+        if (haveBass < 1 && !q.has(CREST_PREP_ITEMS.bigNet)) await q.fail('crest-prep failed to buy big fishing net from Harry');
+        if ((needCatherbyTuna || needCatherbySwordfish) && !q.has(CREST_PREP_ITEMS.harpoon)) await q.fail('crest-prep failed to buy harpoon from Harry');
 
         for (
             let round = 0;
@@ -513,6 +719,10 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         if (q.cnt(CREST_PREP_ITEMS.antipoison3) < needBuy) await q.fail('crest-prep failed to buy antipoison from Jiminua');
     }
 
+    if (needMineRuby && q.cnt(CREST_PREP_ITEMS.ruby) < 1) {
+        await acquireShiloRuby(q);
+    }
+
     if (needGuildRunes) {
         await enterYanilleMagicGuild(q);
         await buyFromNpcShop(q, /^magic store owner$/i, [
@@ -550,7 +760,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
 
 export async function runCrestPrep(account?: string, existingSession?: Session): Promise<void> {
     const q = await openQuest({
-        cap: 6000,
+        cap: 7000,
         eatAt: 50,
         food: [...FOOD_TIERS],
         lumbridgeOk: true,

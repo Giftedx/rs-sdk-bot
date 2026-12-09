@@ -27,7 +27,8 @@ const FEAR = { id: 94, x: 2662, z: 9815 };                // ikov_dooroffearl (2
 const LEVER_PIECE = { x: 2637, z: 9819 };
 const BRACKET = { id: 86, x: 2671, z: 9804 };
 const GATE_S = { id: 89, x: 2662, z: 9803 };              // ikov_mendedleverdoorl
-const CHESTS: Array<[number, number]> = [[2710, 9850], [2729, 9850], [2747, 9848], [2738, 9835], [2745, 9821], [2719, 9838]];
+// Uniform 6-chest cycle starting at [2719,9838] (closest to south gate) so no chest gets half frequency.
+const CHESTS: Array<[number, number]> = [[2719, 9838], [2710, 9850], [2729, 9850], [2747, 9848], [2738, 9835], [2745, 9821]];
 const TRAP_LEVER = { id: 91, x: 2665, z: 9855 };
 const TRAP_DOOR = { id: 92, x: 2648, z: 9857 };
 const FW_DOOR = { id: 93, x: 2646, z: 9870 };
@@ -89,7 +90,6 @@ try {
     // A door op that moves the bot: retried until arrived().
     const door = async (label: string, l: { id: number; x: number; z: number }, arrived: () => boolean) => {
         await q.step(label, () => q.opLoc(loc(l), 1), arrived, 12, 4);
-        await q.waitTicks(1);
         await closeDlg();
     };
     // Drops what the quest no longer needs (pack room for the ice arrows).
@@ -164,14 +164,15 @@ try {
             // The boots lie in a closet behind a slashable web (bigweb_slashable 2654,9766); the knife cuts it 1 time in
             // 2 (general_use/scripts/web.rs2:10-30). Trial 1: the pickup without this was "I can't reach that!".
             await q.walk('to web', [{ x: WEB.x, z: WEB.z - 1, tol: 0 }]);
-            for (let i = 0; i < 12 && q.findLoc((k: any) => k.id === WEB.id && k.x === WEB.x && k.z === WEB.z); i++) {
+            for (let i = 0; i < 16 && q.findLoc((k: any) => k.id === WEB.id && k.x === WEB.x && k.z === WEB.z); i++) {
                 await q.guard('web');
+                const fail0 = q.msgCount(/fail to cut through/i);
                 await q.useOnLoc(ITEM.knife, loc(WEB));
-                await q.waitTicks(4);
+                await q.waitUntil(() => !q.findLoc((k: any) => k.id === WEB.id && k.x === WEB.x && k.z === WEB.z) || q.msgCount(/fail to cut through/i) > fail0, 4);
             }
             if (q.findLoc((k: any) => k.id === WEB.id && k.x === WEB.x && k.z === WEB.z)) await q.fail('web');
             await pickup('boots', ITEM.boots, BOOTS.x, BOOTS.z);
-            await drop([ITEM.knife, ITEM.candle]);
+            await drop([ITEM.candle]);
             await wear(ITEM.boots, ITEM.bootsWorn);
             await door('dark stairs up', DARK_UP, () => z() > 9790);
         } else if (q.has(ITEM.boots)) await wear(ITEM.boots, ITEM.bootsWorn);
@@ -226,18 +227,18 @@ try {
     }
     if (from('arrows')) {
         // 6. Ice arrows: one of 6 chests holds 1-5 (random per find; the chest moves after each find,
-        // quest_ikov.rs2:9-17, ikov_dungeon.rs2:112-131). Target 18 arrows to cover 1/5 break RNG on Fire Warrior.
-        for (let i = 0; i < 90 && q.cnt(ITEM.arrow) < 18; i++) {
+        // quest_ikov.rs2:9-17, ikov_dungeon.rs2:112-131). Fire Warrior has 59 HP; 10+ arrows covers 1/5 break RNG with pickup.
+        for (let i = 0; i < 100 && q.cnt(ITEM.arrow) < 10; i++) {
             await q.guard('ice arrows');
             const [cx, cz] = CHESTS[i % CHESTS.length]!;
-            if (!q.near(cx, cz, 10)) await q.walk(`to chest ${cx},${cz}`, [{ x: cx, z: cz, tol: 2 }]);
+            if (!q.near(cx, cz, 12)) await q.walk(`to chest ${cx},${cz}`, [{ x: cx, z: cz, tol: 3 }]);
             const shut = () => q.findLoc((k: any) => k.id === 103 && k.x === cx && k.z === cz);
             const open = () => q.findLoc((k: any) => k.id === 104 && k.x === cx && k.z === cz);
             if (!open()) await q.step(`open chest ${cx},${cz}`, () => q.opLoc(shut() ?? { id: 103, x: cx, z: cz }, 1), () => !!open(), 10, 3);
             const a0 = q.cnt(ITEM.arrow), t0 = q.s.tick();
             await q.opLoc(open() ?? { id: 104, x: cx, z: cz }, 1);
             await q.waitUntil(() => q.cnt(ITEM.arrow) > a0 || (q.st()?.gameMessages ?? []).some((m: any) => m.tick >= t0 && /find nothing/i.test(m.text)), 10);
-            await closeDlg();
+            if (q.dialogOpen()) await closeDlg();
             if (q.cnt(ITEM.arrow) > a0) console.log(`MILESTONE arrows ${q.cnt(ITEM.arrow)} at chest ${cx},${cz} ${q.T()}`);
         }
         if (q.cnt(ITEM.arrow) < 10) await q.fail(`ice arrows ${q.cnt(ITEM.arrow)}`);
@@ -336,13 +337,9 @@ try {
     await wear(ITEM.pendantA);
     // The ice arrows are spent on the Fire Warrior; Lucien (level 14) dies to fists (trial 6: "no ammo left").
     for (const id of ITEM.bows) await remove(id);
-    await q.walk('to lucien', [{ x: LUCIEN2.x, z: LUCIEN2.z - 2, tol: 3 }]);
-    // His house has walls round x 3171-3182, z 3473-3481 and one door, ikov_luciendoor (102) in the north wall at
-    // 3176,3481 (maps/m49_54.jm2 0 40 25), which opens from %ikov 10 (quest_ikov.rs2:1-5). The walk above can end
-    // outside the south wall, where he has no route (hosted bench extra:sweep-ikov-resume-s10 seed 8: "I can't reach
-    // that!" for 30 tries; seed 7 idled 124 ticks there).
+    await q.strengthStyle('lucien');
     const inHouse = () => x() >= 3172 && x() <= 3181 && z() >= 3474 && z() <= 3480;
-    if (!inHouse() && q.npc(/^lucien$/i)?.reachable !== true) {
+    if (!inHouse()) {
         await q.walk('to lucien door', [{ x: LUCIEN_DOOR.x, z: LUCIEN_DOOR.z + 1, tol: 0 }]);
         await q.step('lucien door', () => q.opLoc(q.findLoc((l: any) => l.id === LUCIEN_DOOR.id && l.x === LUCIEN_DOOR.x && l.z === LUCIEN_DOOR.z) ?? LUCIEN_DOOR, 1), () => inHouse(), 8, 4);
     }

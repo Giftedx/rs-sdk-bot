@@ -297,6 +297,11 @@ try {
     await q.walk('to avan 3', [{ x: AVAN.x, z: AVAN.z - 2, tol: 2 }]);
     await q.talk('avan 3', avan, [/improve them for me/i], () => q.has(ITEM.gold), AVAN, 60);
     q.milestone('gauntlets');
+    if (q.canCast('magic:camelot_teleport')) {
+        await tele('crest end camelot', 'magic:camelot_teleport', 2757, 3478);
+    } else {
+        await q.travel('to ardougne bank', { x: 2616, z: 3333, tol: 2 });
+    }
     offDone();
     await q.end(q.has(ITEM.gold) && questDone, `qp=1 gauntlets=${q.has(ITEM.gold)} questMsg=${questDone}`);
 

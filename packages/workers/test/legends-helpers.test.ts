@@ -7,7 +7,7 @@ import {
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
-import { ensurePrayerPots } from '../src/quest/legends-prep';
+import { ensurePrayerPots, planLegendsCoinBudget } from '../src/quest/legends-prep';
 
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
@@ -340,5 +340,31 @@ describe('ensurePrayerPots', () => {
         } finally {
             listeners.clear();
         }
+    });
+
+    test('planLegendsCoinBudget covers Soul rune, Yanille exit runes, Cosmic, and Obli store', () => {
+        const budget = planLegendsCoinBudget({
+            needSoul: 1,
+            needLaw: 6,
+            needWater: 2,
+            needMind: 1,
+            needEarth: 0,
+            needAir: 12,
+            needCosmic: 3,
+            needLockpick: true,
+            needPapyrus: 5,
+            needCharcoal: 5,
+            needHammer: true,
+            needChisel: false,
+            needRope: true,
+            needVialWater: true,
+        });
+        expect(budget).toBeGreaterThanOrEqual(4500);
+        const minimal = planLegendsCoinBudget({
+            needSoul: 0, needLaw: 0, needWater: 0, needMind: 0, needEarth: 0, needAir: 0,
+            needCosmic: 0, needLockpick: false, needPapyrus: 0, needCharcoal: 0,
+            needHammer: false, needChisel: false, needRope: false, needVialWater: false,
+        });
+        expect(minimal).toBe(1500);
     });
 });

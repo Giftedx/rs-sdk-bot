@@ -168,6 +168,7 @@ async function leaveTaverley(q: Q, label: string): Promise<void> {
 // (boatardy.ts leg 2; the deck at 2683,3268). The walker does not cross the sea: hosted run 47465386715 stopped at the
 // mansion (2772,3197) on "quest corridor exhausted" at every seed.
 const onKaramja = (q: Q) => !under(q) && q.lvl() === 0 && x(q) >= 2740 && x(q) <= 2970 && z(q) >= 2870 && z(q) <= 3240;
+const onEntrana = (q: Q) => !under(q) && q.lvl() === 0 && x(q) >= 2795 && x(q) <= 2880 && z(q) >= 3325 && z(q) <= 3405;
 async function leaveKaramja(q: Q, label: string): Promise<void> {
     const onDeck = () => q.lvl() === 1 && q.near(2683, 3268, 8);
     // Out of Scarface's mansion first: its quest doors are blocked for the walker (blockQuestDoors), so the Black Arm
@@ -301,7 +302,7 @@ async function disembark(q: Q, label: string): Promise<void> {
     if (q.lvl() !== 0) await q.fail(label);
 }
 
-async function entrana(q: Q): Promise<void> {
+async function entrana(q: Q, skipLeave?: () => boolean): Promise<void> {
     for (const id of BLACK) {
         const e = (q.st()?.equipment ?? []).find((k: any) => k?.id === id);
         if (e) await q.step(`remove ${id}`, () => q.s.direct({ type: 'useEquipmentItem', slot: e.slot, optionIndex: 1, reason: 'SDK' }), () => !worn(q, id), 4, 3);
@@ -316,13 +317,18 @@ async function entrana(q: Q): Promise<void> {
     await cast(q, 'firebird', [NPC.firebird], () => !!ground(q, ITEM.feather) || q.has(ITEM.feather), { ticks: 900, anchor: AT.firebird, away: { x: 2834, z: 3338 } });
     if (!q.has(ITEM.feather)) await pickup(q, 'feather', ITEM.feather);
     q.milestone('feather');
-    await q.walk('entrana monk', [{ ...AT.entranaMonk, tol: 3 }]);
-    await q.talk('leave entrana', /^monk of entrana$/i, [/yes,? i'm ready to go/i], () => q.lvl() === 1 && q.near(3048, 3231, 6), AT.entranaMonk, 60, true);
-    await disembark(q, 'sarim gangplank');
+    if (!skipLeave?.()) {
+        await q.walk('entrana monk', [{ ...AT.entranaMonk, tol: 3 }]);
+        await q.talk('leave entrana', /^monk of entrana$/i, [/yes,? i'm ready to go/i], () => q.lvl() === 1 && q.near(3048, 3231, 6), AT.entranaMonk, 60, true);
+        await disembark(q, 'sarim gangplank');
+    }
 }
 
 async function gerrant(q: Q): Promise<void> {
     await gloryDraynor(q, 'glory gerrant');
+    if (under(q) || q.cheb(AT.gerrant.x, AT.gerrant.z) > 200) {
+        await teleIfCastable(q, 'falador teleport (gerrant)', 'magic:falador_teleport');
+    }
     await q.walk('to gerrant', [{ x: AT.gerrant.x + 1, z: AT.gerrant.z, tol: 2 }]);
     await q.talk('gerrant', /^gerrant$/i, [/how to catch a lava eel/i], () => q.has(ITEM.slime) && !q.dialogOpen(), AT.gerrant, 60);
     await q.step('blamish oil', () => q.useOnItem(ITEM.slime, ITEM.harra), () => q.has(ITEM.oil), 6, 3);
@@ -334,20 +340,24 @@ async function gerrant(q: Q): Promise<void> {
 // Taverley dungeon as in quest-scorpion.ts: the Jailer's key, Velrak's cell, the dusty key, the deep gate; then the lava
 // spot. Baby blue dragons at the spot restart the fishing roll with every hit (lavafish.rs2:46-67), so they die first.
 async function eel(q: Q): Promise<void> {
-    await teleIfCastable(q, 'falador teleport', 'magic:falador_teleport');
+    if (onEntrana(q) || (!under(q) && (q.cheb(LOC.tavLadder.x, LOC.tavLadder.z) > 190 || q.cnt(563) >= 2))) {
+        await teleIfCastable(q, 'falador teleport', 'magic:falador_teleport');
+    }
     await q.walk('taverley ladder', [{ x: LOC.tavLadder.x, z: LOC.tavLadder.z + 1, tol: 1 }]);
     await q.climb('taverley ladder', () => liveLoc(q, LOC.tavLadder), /climb-down/i, () => under(q));
     q.blockDoor(0, LOC.gate.x, LOC.gate.z);
     await pfm(q, true);
-    await q.walk('to jailer', [{ ...AT.jailer, tol: 3 }]);
-    await cast(q, 'jailer', [NPC.jailer], () => !!ground(q, ITEM.jailKey) || q.has(ITEM.jailKey), { ticks: 200, anchor: AT.jailer });
-    if (!q.has(ITEM.jailKey)) await pickup(q, 'jail key', ITEM.jailKey);
-    const inCell = () => z(q) < LOC.jail.z;
-    await q.walk('cell door', [{ x: LOC.jail.x, z: LOC.jail.z, tol: 1 }]);
-    await q.step('cell door', () => q.useOnLoc(ITEM.jailKey, LOC.jail), inCell, 15, 4);
-    await q.talk('velrak', /^velrak/i, [/know anywhere good to explore/i, /yes please/i], () => q.has(ITEM.dusty) && !q.dialogOpen(), AT.velrak, 40);
-    await q.step('leave cell', () => q.opLoc(LOC.jail, 1), () => !inCell(), 15, 4);
-    q.milestone('dusty key');
+    if (!q.has(ITEM.dusty)) {
+        await q.walk('to jailer', [{ ...AT.jailer, tol: 3 }]);
+        await cast(q, 'jailer', [NPC.jailer], () => !!ground(q, ITEM.jailKey) || q.has(ITEM.jailKey), { ticks: 200, anchor: AT.jailer });
+        if (!q.has(ITEM.jailKey)) await pickup(q, 'jail key', ITEM.jailKey);
+        const inCell = () => z(q) < LOC.jail.z;
+        await q.walk('cell door', [{ x: LOC.jail.x, z: LOC.jail.z, tol: 1 }]);
+        await q.step('cell door', () => q.useOnLoc(ITEM.jailKey, LOC.jail), inCell, 15, 4);
+        await q.talk('velrak', /^velrak/i, [/know anywhere good to explore/i, /yes please/i], () => q.has(ITEM.dusty) && !q.dialogOpen(), AT.velrak, 40);
+        await q.step('leave cell', () => q.opLoc(LOC.jail, 1), () => !inCell(), 15, 4);
+        q.milestone('dusty key');
+    }
     const pastGate = () => x(q) < LOC.gate.x && Math.abs(z(q) - LOC.gate.z) < 40;
     await q.walk('deep gate', [{ x: LOC.gate.x + 1, z: LOC.gate.z, tol: 1 }]);
     await q.step('deep gate', () => q.useOnLoc(ITEM.dusty, LOC.gate), pastGate, 15, 4);
@@ -398,7 +408,11 @@ async function eel(q: Q): Promise<void> {
 }
 
 async function toBrimhaven(q: Q): Promise<void> {
-    await teleIfCastable(q, 'ardougne teleport', 'magic:ardougne_teleport');
+    if (!(await teleIfCastable(q, 'ardougne teleport', 'magic:ardougne_teleport'))
+        && q.cnt(563) >= 5
+        && q.cheb(AT.barnaby.x, AT.barnaby.z) > 300) {
+        await teleIfCastable(q, 'camelot teleport (brimhaven)', 'magic:camelot_teleport');
+    }
     await q.walk('to barnaby', [{ ...AT.barnaby, tol: 3 }]);
     await q.talk('barnaby', /^captain barnaby$/i, [/^yes please/i], () => q.lvl() === 1 && q.near(2775, 3234, 8), AT.barnaby, 40, true);
     await disembark(q, 'brimhaven gangplank');
@@ -443,7 +457,7 @@ async function phoenix(q: Q, done: () => boolean): Promise<void> {
     await downCellar(q, 'straven');
     await q.talk('straven', /^straven$/i, [], () => q.sawText(/secret word 'gherkin'/i) && !q.dialogOpen(), AT.straven, 60);
     q.milestone('straven');
-    await entrana(q);
+    await entrana(q, () => canTele(q, 'magic:ardougne_teleport'));
     await toBrimhaven(q);
     await q.walk('to alfonse', [{ x: AT.alfonse.x, z: AT.alfonse.z - 1, tol: 2 }]);
     await q.talk('alfonse', /^alfonse/i, [/sell gherkins/i], () => q.sawText(/alfonse winks at you/i) && !q.dialogOpen(), AT.alfonse, 40);
@@ -507,6 +521,8 @@ async function blackarm(q: Q, done: () => boolean): Promise<void> {
     await toKatrine('katrine');
     await q.talk('katrine', /^katrine$/i, [/rank of master thief/i], () => q.sawText(/four leafed clover/i) && !q.dialogOpen(), { x: 3190, z: 3384 }, 60);
     q.milestone('katrine');
+    await teleIfCastable(q, 'camelot teleport', 'magic:camelot_teleport');
+    await iceQueen(q);
     await toBrimhaven(q);
     // Grubor's door: the HQ is east of it. Before the password the op talks to Grubor through it.
     const inHq = () => (x(q) >= 2811 && x(q) <= 2815 && z(q) >= 3167 && z(q) <= 3178) || (x(q) >= 2805 && x(q) <= 2810 && z(q) >= 3171 && z(q) <= 3178);
@@ -570,10 +586,8 @@ async function blackarm(q: Q, done: () => boolean): Promise<void> {
     await toKatrine('katrine armband');
     await q.talk('katrine armband', /^katrine$/i, [/i have a candlestick now/i], () => q.has(ITEM.armband) && !q.dialogOpen(), { x: 3190, z: 3384 }, 60);
     q.milestone('armband');
-    await teleIfCastable(q, 'camelot teleport', 'magic:camelot_teleport');
-    await iceQueen(q);
     await gerrant(q);
-    await entrana(q);
+    await entrana(q, () => canTele(q, 'magic:falador_teleport'));
     await eel(q);
     await finish(q, done);
 }

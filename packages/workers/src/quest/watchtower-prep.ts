@@ -334,8 +334,8 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
         }
 
         if ((bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0) {
-            const deadline = q.s.tick() + 900;
-            while ((bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0 && q.s.tick() < deadline) {
+            const deadline = q.s.tick() + 2200;
+            while ((bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0 && ((bank[WATCHTOWER_PREP_ITEMS.grimyGuam] ?? 0) > 0 || q.s.tick() < deadline)) {
                 if ((bank[WATCHTOWER_PREP_ITEMS.grimyGuam] ?? 0) > 0) {
                     await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.grimyGuam, amount: 1 }]);
                     await closeBankChecked(q);
@@ -352,8 +352,8 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
                 await closeBankChecked(q);
                 await runGenericCombatSession(q.s as any, {
                     target: 'druid',
-                    cap: Math.max(250, deadline - q.s.tick()),
-                    maximum: 60,
+                    cap: Math.max(400, deadline - q.s.tick()),
+                    maximum: 200,
                     env: { RECONCILE_LOADOUT: '1', BANK_PACK: '1' },
                     stop: () =>
                         q.has(WATCHTOWER_PREP_ITEMS.guam)

@@ -1054,6 +1054,14 @@ export function scorpionCureJourney(from: Tile, b: Pick<Buy, 'id' | 'count' | 'n
     return null;
 }
 
+// The Jiminua corridor walks one floor. A shop pass that buys runes from the Magic Store owner (2595,3087,1) first
+// leaves the account upstairs in the guild, where no cure journey starts (route run 48216282627 seed 7:
+// QUEST_SWEEP_SELLER_FAR from 2595,3088,1). The ground tile outside the east door is in the Yanille entry box.
+export const MAGIC_GUILD_EAST_OUTSIDE: Tile = { x: 2598, z: 3087, level: 0 };
+export function scorpionCureExit(from: Tile): Tile | null {
+    return inMagicGuild(from) && from.level !== 0 ? MAGIC_GUILD_EAST_OUTSIDE : null;
+}
+
 // A teleport that a quest script casts mid-quest, walked by an account that cannot cast it (quest-lib teleport): The
 // Grand Tree's Varrock Teleport (Magic 25, 1 law rune) from the Karamja shipyard at stage 100 (quest-grandtree.ts).
 // The walk takes the Karamja boat to Port Sarim, so the sweep withdraws a fare. A strict account has no law runes

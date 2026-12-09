@@ -12,7 +12,7 @@ import { questFlags } from '../../packages/core/src/quest-status';
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
-import { surplusForSlots } from '../tribal-totem-route';
+import { surplusForSlots, TOTEM_PACK_SLOTS } from '../tribal-totem-route';
 import { nearestBankTile } from '../../packages/workers/src/runecraft';
 import travelData from '../../packages/planner/src/haggis-travel.json';
 
@@ -128,9 +128,10 @@ export async function completeTotem(q: Quest, boat = totemBoat) {
             }
         }
     }
-    // The label and the totem each need a free slot: a full pack drops them under the bot (InvOps INV_ADD overflow). Bank
-    // the surplus first at the nearest bank (the Ardougne south bank from the depot), then take anything already dropped.
-    const surplus = () => surplusForSlots(q.inv().filter((i: any) => i.count > 0).map((i: any) => ({ id: i.id, count: i.count })), 2, new Set([ITEM.label, ITEM.totem]));
+    // The label, the totem and Kangai's 5 swordfish need free slots (TOTEM_PACK_SLOTS): a full pack drops the overflow
+    // under the bot (route run 48216282627 seed 8 held 25 of 28 slots and failed the swordfish reward check). Bank the
+    // surplus first at the nearest bank (the Ardougne south bank from the depot), then take anything already dropped.
+    const surplus = () => surplusForSlots(q.inv().filter((i: any) => i.count > 0).map((i: any) => ({ id: i.id, count: i.count })), TOTEM_PACK_SLOTS, new Set([ITEM.label, ITEM.totem]));
     await q.waitUntil(() => q.inv().length > 0, 10);
     console.log(`NOTE tribal totem pack ${q.inv().length} of 28 slots, banking ${surplus().length} for the label and totem`);
     if (surplus().length) {
