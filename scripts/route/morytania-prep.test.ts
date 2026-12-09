@@ -21,9 +21,12 @@ test('planMorytaniaPrep plans Varrock/Falador shop pre-buys, 4 logs for knife+Mo
     expect(p.needSwords).toBe(2);
     expect(p.needDagger).toBe(true);
     expect(p.needMace).toBe(true);
+    expect(p.needWarhammer).toBe(true);
+    expect(p.smithWarhammer).toBe(true);
+    expect(p.needVials).toBe(2);
     expect(p.needAir).toBe(0);
     expect(p.deathBuyQty).toBe(29);
-    expect(p.roadCoins).toBe(350);
+    expect(p.roadCoins).toBe(370);
     expect(p.logsToChop).toBe(4);
     expect(p.needFallbackSharks).toBe(false);
     // Downstream reserve (5800 + 250 + 50 = 6100) stays unwithdrawn in the bank.
@@ -39,4 +42,8 @@ test('planMorytaniaPrep requests fallback sharks only when both decent meals and
 
     const sharkFood = new Map<number, number>([...lowFood, [385, 20]]);
     expect(planMorytaniaPrep(id => sharkFood.get(id) ?? 0, 79).needFallbackSharks).toBe(false);
+
+    const lowSmith = planMorytaniaPrep(id => lowFood.get(id) ?? 0, 79, 30);
+    expect(lowSmith.needWarhammer).toBe(true);
+    expect(lowSmith.smithWarhammer).toBe(false);
 });

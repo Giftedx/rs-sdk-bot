@@ -39,6 +39,13 @@ const STEEL_LONGSWORD = 1295;
 const STEEL_SWORD = 1281;
 const STEEL_DAGGER = 1207;
 const STEEL_MACE = 1424;
+const STEEL_WARHAMMER = 1339;
+const WARHAMMER_RECIPE = smithRecipe(STEEL_WARHAMMER);
+const VIAL_WATER = 227;
+const VIAL_EMPTY = 229;
+const TARGET_VIALS = 2;
+const JATIX_SHOP = { x: 2899, z: 3427, level: 0 };
+const FALADOR_WATERPUMP = { x: 2949, z: 3381, level: 0 };
 
 const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 };
 const VARROCK_EAST_BANK = { x: 3253, z: 3420, level: 0 };
@@ -293,7 +300,47 @@ async function smithAllNails(s: Session, bars: number): Promise<number> {
     return held(s, STEEL_NAILS) - start;
 }
 
-async function smeltAndSmithAllNails(s: Session, targetNails: number): Promise<number> {
+async function smithOneWarhammer(s: Session): Promise<void> {
+    if (held(s, STEEL_WARHAMMER) > 0 || held(s, STEEL_BAR) < WARHAMMER_RECIPE.bars) return;
+    const open = () => !!s.sdk.getState()?.interface?.isOpen && s.sdk.getState()!.interface.interfaceId === SMITHING_INTERFACE;
+    for (let tries = 0; tries < 4 && held(s, STEEL_WARHAMMER) === 0; tries++) {
+        if (!open()) {
+            const bar = s.sdk.getInventory().find(i => i.id === STEEL_BAR)!;
+            const anvil = s.sdk.findNearbyLoc(/^anvil$/i) ?? DORIC_ANVIL;
+            const r = await s.sdk.sendUseItemOnLoc(bar.slot, anvil.x, anvil.z, anvil.id);
+            if (!r.success) throw Error(`anvil warhammer use refused: ${r.message}`);
+            if (!(await waitUntil(s, open, { timeoutTicks: 12 }))) continue;
+        }
+        await s.sdk.sendClickComponentWithOption(WARHAMMER_RECIPE.component, 1, WARHAMMER_RECIPE.slot);
+        await waitUntil(s, () => held(s, STEEL_WARHAMMER) > 0, { timeoutTicks: 8 });
+    }
+    if (held(s, STEEL_WARHAMMER) === 0) throw Error('failed to smith steel warhammer at Doric anvil');
+}
+
+async function ensureVialsOfWater(s: Session, wantTotal: number): Promise<void> {
+    if (wantTotal <= 0) return;
+    if (held(s, VIAL_EMPTY) < wantTotal) {
+        await walk(s, JATIX_SHOP, 'Jatix vials');
+        if (!(await openNearestShop(s, /^jatix$/i, 12))) throw Error('Jatix shop did not open for vials');
+        await buyExact(s, /^vial$/i, VIAL_EMPTY, wantTotal);
+        await s.bot.closeShop();
+        if (held(s, VIAL_EMPTY) < wantTotal) throw Error(`vials buy short: ${held(s, VIAL_EMPTY)} < ${wantTotal}`);
+    }
+    await walk(s, FALADOR_WATERPUMP, 'Falador waterpump');
+    for (let tries = 0; tries < 8 && held(s, VIAL_WATER) < wantTotal && held(s, VIAL_EMPTY) > 0; tries++) {
+        const empty = s.sdk.getInventory().find(i => i.id === VIAL_EMPTY);
+        const pump = (s.sdk.getState()?.nearbyLocs ?? [])
+            .filter(l => l.id === 879 || l.id === 874 || /waterpump|pump|fountain|well|sink/i.test(l.name ?? ''))
+            .sort((a, b) => a.distance - b.distance)[0];
+        if (!empty || !pump) { await waitTicks(s, 2); continue; }
+        const before = held(s, VIAL_WATER);
+        await s.sdk.sendUseItemOnLoc(empty.slot, pump.x, pump.z, pump.id);
+        await waitUntil(s, () => held(s, VIAL_WATER) > before, { timeoutTicks: 8 });
+    }
+    if (held(s, VIAL_WATER) < wantTotal) throw Error(`failed to fill ${wantTotal} vials of water (got ${held(s, VIAL_WATER)})`);
+}
+
+async function smeltAndSmithAllNails(s: Session, targetNails: number, alsoWarhammer: boolean, needVials: number): Promise<number> {
     await walk(s, FALADOR_WEST_BANK, 'Falador bank nails setup');
     if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) {
         throw Error('Falador bank did not open');
@@ -305,13 +352,15 @@ async function smeltAndSmithAllNails(s: Session, targetNails: number): Promise<n
     }
     const bankedNails = bankCount(s, STEEL_NAILS);
     const totalNails = bankedNails + held(s, STEEL_NAILS);
-    if (totalNails >= targetNails) {
+    const needWarhammer = alsoWarhammer && bankCount(s, STEEL_WARHAMMER) === 0 && held(s, STEEL_WARHAMMER) === 0;
+    if (totalNails >= targetNails && !needWarhammer && needVials <= 0) {
         await depositPack(s);
         await s.bot.closeBank();
         return totalNails;
     }
-    const needNails = targetNails - bankedNails;
-    const needBarsTotal = Math.max(0, Math.ceil((needNails - held(s, STEEL_NAILS)) / 2));
+    const needNails = Math.max(0, targetNails - bankedNails);
+    const nailBars = Math.max(0, Math.ceil((needNails - held(s, STEEL_NAILS)) / 2));
+    const needBarsTotal = nailBars + (needWarhammer ? WARHAMMER_RECIPE.bars : 0);
     await ensurePickaxeEquippedOrHeld(s);
     if (held(s, HAMMER) === 0) {
         const hRow = s.sdk.getState()?.bank?.items.find(i => i.id === HAMMER);
@@ -332,6 +381,15 @@ async function smeltAndSmithAllNails(s: Session, targetNails: number): Promise<n
             await waitUntil(s, () => held(s, NORMAL_LOG) > 0, { timeoutTicks: 4 });
         }
     }
+
+    const withdrawVialCoinsAtOpenBank = async () => {
+        if (needVials <= 0 || held(s, COINS) >= needVials * 10) return;
+        const coinRow = s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
+        const needCoins = needVials * 10 - held(s, COINS);
+        if (coinRow && coinRow.count >= needCoins && (await s.bot.withdrawItem(coinRow, needCoins)).success) {
+            await waitUntil(s, () => held(s, COINS) >= needVials * 10, { timeoutTicks: 4 });
+        }
+    };
 
     let bankedBars = bankCount(s, STEEL_BAR);
     while (bankedBars + held(s, STEEL_BAR) < needBarsTotal) {
@@ -385,6 +443,7 @@ async function smeltAndSmithAllNails(s: Session, targetNails: number): Promise<n
                     await s.bot.withdrawItem(barRow, Math.min(bankedBars, needBarsTotal - held(s, STEEL_BAR)));
                     await waitUntil(s, () => held(s, STEEL_BAR) >= needBarsTotal, { timeoutTicks: 4 });
                 }
+                await withdrawVialCoinsAtOpenBank();
                 await s.bot.closeBank();
                 break;
             }
@@ -403,12 +462,30 @@ async function smeltAndSmithAllNails(s: Session, targetNails: number): Promise<n
             await s.bot.withdrawItem(barRow, Math.min(bankedBars, needBarsTotal - held(s, STEEL_BAR)));
             await waitUntil(s, () => held(s, STEEL_BAR) >= needBarsTotal, { timeoutTicks: 4 });
         }
+        await withdrawVialCoinsAtOpenBank();
+        await s.bot.closeBank();
+    }
+    if (needVials > 0 && held(s, COINS) < needVials * 10) {
+        await walk(s, FALADOR_WEST_BANK, 'Falador bank vial coins');
+        if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) {
+            throw Error('Falador bank did not open for vial coins');
+        }
+        await withdrawVialCoinsAtOpenBank();
         await s.bot.closeBank();
     }
 
     if (held(s, STEEL_BAR) > 0) {
         await walkNoSpells(s, DORIC_ANVIL_STAND, "Doric's anvil");
-        await smithAllNails(s, held(s, STEEL_BAR));
+        const nailsBarsAvailable = needWarhammer ? Math.max(0, held(s, STEEL_BAR) - WARHAMMER_RECIPE.bars) : held(s, STEEL_BAR);
+        if (nailsBarsAvailable > 0 && totalNails < targetNails) {
+            await smithAllNails(s, nailsBarsAvailable);
+        }
+        if (needWarhammer && (s.sdk.getSkill('Smithing')?.baseLevel ?? 1) >= WARHAMMER_RECIPE.level) {
+            await smithOneWarhammer(s);
+        }
+    }
+    if (needVials > 0) {
+        await ensureVialsOfWater(s, needVials);
     }
 
     await walk(s, VARROCK_EAST_BANK, 'Varrock east bank deposit nails');
@@ -521,6 +598,9 @@ export interface MorytaniaPrepPlan {
     needSwords: number;
     needDagger: boolean;
     needMace: boolean;
+    needWarhammer: boolean;
+    smithWarhammer: boolean;
+    needVials: number;
     needAir: number;
     deathBuyQty: number;
     varrockWithdrawCoins: number;
@@ -530,7 +610,7 @@ export interface MorytaniaPrepPlan {
 }
 
 /** Computes Varrock/Falador shopping, coin reserve, log chop, and fallback shark requirements from bank counts. */
-export function planMorytaniaPrep(countOf: (id: number) => number, magicLevel: number): MorytaniaPrepPlan {
+export function planMorytaniaPrep(countOf: (id: number) => number, magicLevel: number, smithingLevel = 39): MorytaniaPrepPlan {
     const coins = countOf(COINS);
     const haveSickle = countOf(SILVER_SICKLE) > 0;
     const needSickleMould = !haveSickle && countOf(SICKLE_MOULD) === 0;
@@ -546,19 +626,22 @@ export function planMorytaniaPrep(countOf: (id: number) => number, magicLevel: n
     const needSwords = Math.max(0, 2 - countOf(STEEL_SWORD));
     const needDagger = countOf(STEEL_DAGGER) === 0;
     const needMace = countOf(STEEL_MACE) === 0;
+    const needWarhammer = countOf(STEEL_WARHAMMER) === 0;
+    const smithWarhammer = needWarhammer && smithingLevel >= 36;
+    const needVials = Math.max(0, TARGET_VIALS - countOf(VIAL_WATER));
     const needAir = Math.max(0, TARGET_AIR_RUNES - countOf(AIR_RUNE));
     const haveDeath = countOf(DEATH_RUNE);
     const needDeath = magicLevel >= 59 ? Math.max(0, TARGET_DEATH_RUNES - haveDeath) : 0;
 
-    // Reserve coins for Mort'ton temple sets (4,000), Rellekka Steel warhammer + boat (~1,000), and Haunted Mine.
-    const postVarrockReserve = 5800 + (needMace ? 250 : 0) + (needSickleMould ? 50 : 0);
+    // Reserve coins for Mort'ton temple sets (4,000), optional Rellekka Steel warhammer + boat (~1,000), and Haunted Mine.
+    const postVarrockReserve = 4800 + (needWarhammer && !smithWarhammer ? 1000 : 0) + (needMace ? 250 : 0) + (needSickleMould ? 50 : 0);
     const fixedVarrockCost = (needFireStaff ? 1500 : 0) + (needChisel ? 5 : 0) + needTinder * 5
         + (needLongsword ? 500 : 0) + needSwords * 330 + (needDagger ? 130 : 0) + needAir * 6;
     const spareForDeath = Math.max(0, coins - postVarrockReserve - fixedVarrockCost);
     const rawDeathQty = Math.min(needDeath, Math.floor(spareForDeath / 200));
     const deathBuyQty = haveDeath + rawDeathQty >= MIN_DEATH_RESERVE ? rawDeathQty : 0;
     const varrockWithdrawCoins = Math.min(coins, fixedVarrockCost + deathBuyQty * 200 + 300);
-    const roadCoins = (needSickleMould ? 50 : 0) + (needMace ? 300 : 0);
+    const roadCoins = (needSickleMould ? 50 : 0) + (needMace ? 300 : 0) + (needVials > 0 ? needVials * 10 : 0);
 
     const bankLogs = countOf(NORMAL_LOG);
     const extraMorttonLogs = countOf(592) >= 2 ? Math.max(0, 1 - bankLogs) : Math.max(0, 3 - bankLogs);
@@ -572,6 +655,7 @@ export function planMorytaniaPrep(countOf: (id: number) => number, magicLevel: n
     return {
         coins, haveSickle, needSickleMould, sickleHaveBar, sickleHaveOre, needNails,
         needFireStaff, needChisel, needTinder, needLongsword, needSwords, needDagger, needMace,
+        needWarhammer, smithWarhammer, needVials,
         needAir, deathBuyQty, varrockWithdrawCoins, roadCoins, logsToChop, needFallbackSharks,
     };
 }
@@ -585,10 +669,15 @@ export async function morytaniaPrep(s: Session) {
     await depositPack(s);
     let tarrominReady = await ensureCleanTarrominAtOpenBank(s, VARROCK_EAST_BANK);
 
-    const plan = planMorytaniaPrep(id => bankCount(s, id), s.sdk.getSkill('Magic')?.baseLevel ?? 1);
+    const plan = planMorytaniaPrep(
+        id => bankCount(s, id),
+        s.sdk.getSkill('Magic')?.baseLevel ?? 1,
+        s.sdk.getSkill('Smithing')?.baseLevel ?? 1,
+    );
     const {
         haveSickle, needSickleMould, sickleHaveBar, sickleHaveOre, needNails,
         needFireStaff, needChisel, needTinder, needLongsword, needSwords, needDagger, needMace,
+        smithWarhammer, needVials,
         needAir, deathBuyQty, varrockWithdrawCoins, roadCoins, logsToChop, needFallbackSharks,
     } = plan;
 
@@ -660,7 +749,7 @@ export async function morytaniaPrep(s: Session) {
             await s.bot.withdrawItem(oRow, 1);
         }
     }
-    if (!haveSickle || needNails) await ensurePickaxeEquippedOrHeld(s);
+    if (!haveSickle || needNails || smithWarhammer) await ensurePickaxeEquippedOrHeld(s);
     const axeId = logsToChop > 0 ? AXES.find(id => bankCount(s, id) > 0) : undefined;
     if (axeId !== undefined) {
         const axeRow = s.sdk.getState()?.bank?.items.find(i => i.id === axeId)!;
@@ -689,10 +778,10 @@ export async function morytaniaPrep(s: Session) {
         }
     }
 
-    // 5. Steel nails in Falador -> Doric's anvil (single trip!) -> deposit at Varrock East Bank.
+    // 5. Steel nails + Steel warhammer in Falador -> Doric's anvil -> Jatix vials + waterpump -> Varrock East Bank.
     let nails = 0;
-    if (needNails) {
-        nails = await smeltAndSmithAllNails(s, TARGET_NAILS);
+    if (needNails || smithWarhammer || needVials > 0) {
+        nails = await smeltAndSmithAllNails(s, TARGET_NAILS, smithWarhammer, needVials);
     } else {
         await walk(s, VARROCK_EAST_BANK, 'Varrock east bank deposit sickle');
         if ((await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
