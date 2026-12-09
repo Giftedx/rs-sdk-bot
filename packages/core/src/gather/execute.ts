@@ -2,7 +2,7 @@
 import { accountOf } from '../bot';
 import type { Session } from '../inprocess';
 import { componentId } from '../logout';
-import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../loot/own-kill';
+import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../loot';
 import { locsByDistance, spawnsByDistance } from '../spawn-index';
 import { waitTicks, waitUntil } from '../ticks';
 import { goTo } from '../walk';
