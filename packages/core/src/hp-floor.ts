@@ -52,12 +52,12 @@ export function npcMaxHitEstimate(combatLevel: number | null | undefined): numbe
 
 // The same rules as randomevents/model.ts targetsMe and tileOf: prefer exact selfSlot when present, falling back to
 // checking that no other nearby player holds the target slot.
-const targetsMe = (st: any, n: any) => {
+const targetsMe = (st: any, n: any, selfSlot?: unknown) => {
     if (typeof n?.targetIndex !== 'number' || n.targetIndex < 32768) return false;
     const slot = n.targetIndex - 32768;
-    const selfSlot = st?.player?.index;
-    return typeof selfSlot === 'number' && selfSlot >= 0
-        ? slot === selfSlot
+    const resolved = typeof selfSlot === 'number' && selfSlot >= 0 ? selfSlot : st?.player?.index;
+    return typeof resolved === 'number' && resolved >= 0
+        ? slot === resolved
         : !(st?.nearbyPlayers ?? []).some((p: any) => p.index === slot);
 };
 const tileOf = (n: any): { x: number; z: number } => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
@@ -236,7 +236,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         catch { return Promise.resolve({ success: false }); }
     };
 
-    const client = s.client as { executeBotAction?: (action: unknown) => unknown } | undefined;
+    const client = s.client as { executeBotAction?: (action: unknown) => unknown; selfSlot?: unknown } | undefined;
     const original = client?.executeBotAction;
     const blocker = typeof original === 'function' ? function (this: unknown, action: unknown) {
         const a = action as Action | null;
@@ -269,10 +269,11 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         return n;
     };
     const attackersOf = (st: any) => {
-        const npcs = (st?.nearbyNpcs ?? []).filter((n: any) => n && targetsMe(st, n)
+        const clientSlot = client?.selfSlot;
+        const selfSlot = typeof clientSlot === 'number' && clientSlot >= 0 ? clientSlot : st?.player?.index;
+        const npcs = (st?.nearbyNpcs ?? []).filter((n: any) => n && targetsMe(st, n, selfSlot)
             && (!Array.isArray(n.optionsWithIndex) || n.optionsWithIndex.some((op: any) => /^Attack$/i.test(op.text))));
         const others = st?.nearbyPlayers ?? [];
-        const selfSlot = st?.player?.index;
         const players = others.filter((q: any) => q && q.combatTargetType === 'player' && typeof q.combatTargetIndex === 'number'
             && q.combatTargetIndex >= 0
             && (typeof selfSlot === 'number' && selfSlot >= 0 ? q.combatTargetIndex === selfSlot : !others.some((o: any) => o?.index === q.combatTargetIndex)));

@@ -199,12 +199,12 @@ export const countOf = (pack: readonly any[], id: number) => pack.reduce((n, i) 
 export const optIndex = (opts: any[] | undefined, re: RegExp, dflt: number) => opts?.find((o: any) => re.test(o.text))?.opIndex ?? dflt;
 
 export const otherNear = (st: any, t: Tile, r: number) => (st?.nearbyPlayers ?? []).some((p: any) => cheb(p, t) <= r);
-export const targetsMe = (st: any, n: any) => {
+export const targetsMe = (st: any, n: any, selfSlot?: unknown) => {
     if (typeof n?.targetIndex !== 'number' || n.targetIndex < 32768) return false;
     const slot = n.targetIndex - 32768;
-    const selfSlot = st?.player?.index;
-    return typeof selfSlot === 'number' && selfSlot >= 0
-        ? slot === selfSlot
+    const resolved = typeof selfSlot === 'number' && selfSlot >= 0 ? selfSlot : st?.player?.index;
+    return typeof resolved === 'number' && resolved >= 0
+        ? slot === resolved
         : !(st?.nearbyPlayers ?? []).some((p: any) => p.index === slot);
 };
 // An NPC can hit the player only if it has an Attack option. A talk partner faces (targets) the player too: Captain

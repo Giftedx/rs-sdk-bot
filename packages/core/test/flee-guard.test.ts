@@ -230,3 +230,37 @@ test('flee guard skips local pathfinder WASM inside hosted pools (RS_HOST_POOL=1
         else process.env.RS_HOST_POOL = prevPool;
     }
 });
+
+test('flee guard uses client.selfSlot and ignores NPCs fighting out-of-view players when player.index is absent', async () => {
+    let t = 0;
+    const listeners = new Set<() => void>(), sent: any[] = [];
+    const st: any = {
+        player: { worldX: 2664, worldZ: 3280, level: 0, hp: 4, maxHp: 99, animId: -1 },
+        inventory: [],
+        nearbyNpcs: [{ ...wizard(23, 46), name: 'Knight of Ardougne', x: 2665, z: 3280, tileX: 2665, tileZ: 3280, distance: 1, targetIndex: 32768 + 99 }],
+        nearbyPlayers: [],
+        groundItems: [],
+    };
+    const s: any = {
+        name: 'x', bot: {}, tick: () => t,
+        client: { selfSlot: 42 },
+        sdk: { getState: () => ({ ...st, tick: t }), send: () => {}, handleMessage: () => {} },
+        onTick(cb: () => void) { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async (a: any) => { sent.push(a); return { success: true }; },
+        ended: new Promise(() => {}),
+    };
+    const w = watchRandomEvents(s, { pf: null, ifReader: null, danger: new Map(), events: false, log: () => {}, flee: { hp: 0.3, onSafe: () => {} } });
+    try {
+        t++;
+        for (const l of [...listeners]) l();
+        await new Promise(r => setTimeout(r, 0));
+        expect(sent).toHaveLength(0);
+        st.nearbyNpcs[0].targetIndex = 32768 + 42;
+        t++;
+        for (const l of [...listeners]) l();
+        await new Promise(r => setTimeout(r, 0));
+        expect(sent.some(a => a.type === 'walkTo')).toBe(true);
+    } finally {
+        w.stop();
+    }
+});

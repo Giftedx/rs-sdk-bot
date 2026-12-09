@@ -105,3 +105,23 @@ test('settle leaves combat with guards active before logout, and retries leaveCo
         else process.env.SIM_LOCKSTEP = prevLockstep;
     }
 });
+
+test('settle uses client.selfSlot so NPCs targeting out-of-view players do not trigger combat leave', async () => {
+    const lines: string[] = [];
+    const s = {
+        name: 'calmClientSlotBot',
+        client: { selfSlot: 42 },
+        sdk: {
+            getState: () => ({
+                tick: 10,
+                player: { worldX: 2664, worldZ: 3280, level: 0, combat: { inCombat: false, lastDamageTick: -100 } },
+                nearbyPlayers: [],
+                nearbyNpcs: [{ index: 23, hp: 50, targetIndex: 32768 + 99 }],
+            }),
+        },
+        ended: Promise.resolve({ reason: 'logged-out' }),
+        close: async () => {},
+    } as unknown as Session;
+    expect(await settle([s], true, 'done', { log: l => lines.push(l) })).toBe(true);
+    expect(lines.some(l => l.startsWith('SETTLE_LEAVE'))).toBe(false);
+});

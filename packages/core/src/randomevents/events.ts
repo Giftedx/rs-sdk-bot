@@ -205,12 +205,13 @@ export function createEventScanner(ctx: WatcherContext) {
                     ctx.say(h.name, 'seen', `at=${m.spawn.x},${m.spawn.z} d=${cheb(m.spawn, p)}`);
                 }
                 m.lastSeen = now;
-                if (n.targetIndex >= 32768) m.ours = targetsMe(st, n);
+                const selfSlot = (ctx.session.client as { selfSlot?: unknown } | undefined)?.selfSlot;
+                if (n.targetIndex >= 32768) m.ours = targetsMe(st, n, selfSlot);
                 else if (m.ours === null && now - m.seen <= 1) {
                     const t = tileOf(n);
                     if (cheb(t, p) <= 2 && !otherNear(st, t, 3)) { m.ours = true; m.pre = true; }
                 }
-                const engaged = targetsMe(st, n) || (m.pre && now - m.seen < 6);
+                const engaged = targetsMe(st, n, selfSlot) || (m.pre && now - m.seen < 6);
                 if (m.ours && engaged && !outOfReach(p, m.spawn, m.range) && !ctx.jobs.has(`flee:${n.index}`)) {
                     m.done = false;
                     ctx.jobs.set(`flee:${n.index}`, { ...createFleeJob(ctx, n.index), started: now });
@@ -223,7 +224,8 @@ export function createEventScanner(ctx: WatcherContext) {
                 let f = ctx.friends.get(n.index);
                 if (!f || f.id !== n.id) { f = { name: fname, id: n.id, seen: now, lastSeen: now, ours: null }; ctx.friends.set(n.index, f); ctx.say(fname, 'seen'); }
                 f.lastSeen = now;
-                if (n.targetIndex >= 32768) f.ours = targetsMe(st, n);
+                const selfSlot = (ctx.session.client as { selfSlot?: unknown } | undefined)?.selfSlot;
+                if (n.targetIndex >= 32768) f.ours = targetsMe(st, n, selfSlot);
                 else if (f.ours === null) {
                     const t = tileOf(n);
                     if (cheb(t, p) <= 2 && !otherNear(st, t, 3)) f.ours = true;

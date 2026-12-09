@@ -709,3 +709,16 @@ test('targetsMe uses exact selfSlot when player.index is known and melee prayer 
     expect(eaten.some(l => l.startsWith('HP_FLOOR eat '))).toBe(true);
     floor.stop();
 });
+
+test('hp-floor uses client.selfSlot when player.index is absent', () => {
+    const { w, s, client, advance, attacker } = world({ hp: 4, max: 99 });
+    (client as any).selfSlot = SELF;
+    const { floor } = start(s);
+    w.npcs = [attacker({ targetIndex: 32768 + 99 })];
+    advance(2);
+    expect(floor.line()).toEqual({ floor: 0, maxHit: 0 });
+    w.npcs = [attacker({ targetIndex: 32768 + SELF })];
+    advance(1);
+    expect(floor.line().floor).toBeGreaterThan(0);
+    floor.stop();
+});

@@ -143,6 +143,10 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
     let lastChatHead: unknown = null;
     let lastChatTail: unknown = null;
     const deliver = (msg: { type: string; state?: any; stateReceivedAt?: number; actionId?: string; result?: unknown; maxMessageLength?: number }) => {
+        if (msg.type === 'sdk_state' && msg.state?.player && msg.state.player.index === undefined) {
+            const slot = (client as { selfSlot?: unknown }).selfSlot;
+            if (typeof slot === 'number' && slot >= 0) msg.state.player.index = slot;
+        }
         if (!canDeliverDirect) {
             s.handleMessage(JSON.stringify(msg));
             return;

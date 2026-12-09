@@ -156,7 +156,8 @@ export function createFleeJob(ctx: WatcherContext, idx: number, onSafe?: (detail
             if (me?.isDead || (typeof me?.hp === 'number' && me.hp <= 0)) { ctx.say(h.name, 'dead', `ticks=${now - begin}`); h.done = true; return true; }
             const npc = (st?.nearbyNpcs ?? []).find((n: any) => n.index === idx);
             const away = outOfReach(p, h.spawn, h.range);
-            const engaged = npc ? targetsMe(st, npc) : false;
+            const selfSlot = (ctx.session.client as { selfSlot?: unknown } | undefined)?.selfSlot;
+            const engaged = npc ? targetsMe(st, npc, selfSlot) : false;
             const fail = (why: string) => {
                 if (!onSafe || safeSaid) return;
                 safeSaid = true;
@@ -255,7 +256,8 @@ export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSa
         if (!p || fleeing) return;
         const max = p.maxHp ?? 0, hp = p.hp ?? 0;
         if (max <= 0 || hp <= 0) return;
-        const attackers = (st?.nearbyNpcs ?? []).filter((x: any) => targetsMe(st, x) && canAttack(x));
+        const selfSlot = (ctx.session.client as { selfSlot?: unknown } | undefined)?.selfSlot;
+        const attackers = (st?.nearbyNpcs ?? []).filter((x: any) => targetsMe(st, x, selfSlot) && canAttack(x));
         if (attackers.length === 0) return;
         // The line holds FLEE_HITS hits of the hardest hitter, so a 10-13 Hitpoints account runs before one hit kills it.
         const strongest = Math.max(...attackers.map((x: any) => (typeof x.combatLevel === 'number' ? x.combatLevel : -1)));

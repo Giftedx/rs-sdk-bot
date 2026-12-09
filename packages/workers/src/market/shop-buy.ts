@@ -438,12 +438,12 @@ export type ShopBuyRunResult = {
     summary: string;
 };
 
-function isShopCombatBlocked(st: any): boolean {
+function isShopCombatBlocked(st: any, selfSlot?: unknown): boolean {
     if (!st?.player) return false;
     if (st.player.combat?.inCombat === true) return true;
     for (const n of st.nearbyNpcs ?? []) {
         if (!n || n.hp === 0) continue;
-        if (!targetsMe(st, n)) continue;
+        if (!targetsMe(st, n, selfSlot)) continue;
         const ops = n.optionsWithIndex;
         if (Array.isArray(ops) && !ops.some((op: any) => /^Attack$/i.test(op?.text ?? ''))) continue;
         return true;
@@ -962,7 +962,8 @@ export async function runShopBuy(
                 }
                 if (!s.sdk.getState()?.shop?.isOpen) {
                     const ui = s.sdk.getState();
-                    const combatBlocked = isShopCombatBlocked(ui);
+                    const selfSlot = (s.client as { selfSlot?: unknown } | undefined)?.selfSlot;
+                    const combatBlocked = isShopCombatBlocked(ui, selfSlot);
                     console.log(`WARN openShop failed: ${shopRes.message ?? 'shop not open'}${combatBlocked ? ' (combat-blocked)' : ''}`);
                     if (ui?.dialog?.isOpen || ui?.modalOpen) await s.bot.dismissBlockingUI?.();
                     openShopFails++;
