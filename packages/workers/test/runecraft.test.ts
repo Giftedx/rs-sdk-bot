@@ -3349,6 +3349,17 @@ test('turnaroundDepartureTile adds the altar walk to the bank burst only where i
     expect(turnaroundDepartureTile({ ...base, closesForTeleport: true })).toBeUndefined();
     expect(turnaroundDepartureTile({ ...base, packetCount: 5 })).toBeUndefined();
     expect(turnaroundDepartureTile({ ...base, pathReaches: () => false })).toBeUndefined();
+    const midway = turnaroundDepartureTile({
+        hasFastBank: true,
+        closesForTeleport: false,
+        packetCount: 2,
+        fromBank: { x: 3269, z: 3167, level: 0 },
+        approach: { x: 3312, z: 3255, level: 0 },
+        pathReaches: to => Math.max(Math.abs(to.x - 3269), Math.abs(to.z - 3167)) <= 40,
+    });
+    expect(midway).toBeDefined();
+    expect(midway!.z).toBeGreaterThan(3167);
+    expect(midway!.z).toBeLessThan(3255);
 });
 
 test('strict fire-yanille planner stages air<14, fire>=14, and distentor site at Magic 66+', () => {

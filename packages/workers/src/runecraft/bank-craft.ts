@@ -267,10 +267,33 @@ export function turnaroundDepartureTile(params: {
     closesForTeleport: boolean;
     packetCount: number;
     approach: Tile;
+    fromBank?: { worldX: number; worldZ: number; level?: number } | Tile | null;
     pathReaches: (to: Tile) => boolean;
 }): Tile | undefined {
     if (!params.hasFastBank || params.closesForTeleport || params.packetCount + 1 > 5) return undefined;
-    return params.pathReaches(params.approach) ? params.approach : undefined;
+    if (params.pathReaches(params.approach)) return params.approach;
+    const fx = params.fromBank ? ('worldX' in params.fromBank ? params.fromBank.worldX : params.fromBank.x) : undefined;
+    const fz = params.fromBank ? ('worldZ' in params.fromBank ? params.fromBank.worldZ : params.fromBank.z) : undefined;
+    const fl = params.fromBank?.level ?? params.approach.level;
+    if (fx === undefined || fz === undefined || fl !== params.approach.level) return undefined;
+    const dx = params.approach.x - fx;
+    const dz = params.approach.z - fz;
+    const distMax = Math.max(Math.abs(dx), Math.abs(dz));
+    if (distMax <= 1) return undefined;
+    // Long routes like Al Kharid -> Fire Altar (~88 tiles) exceed the 48-tile client pathfinder: depart toward a reachable midway step.
+    for (const stepDist of [36, 28, 20, 12]) {
+        if (stepDist >= distMax) continue;
+        const scale = stepDist / distMax;
+        const cx = Math.round(fx + dx * scale);
+        const cz = Math.round(fz + dz * scale);
+        for (const ox of [0, -2, 2, -4, 4]) {
+            for (const oz of [0, -2, 2, -4, 4]) {
+                const cand = { x: cx + ox, z: cz + oz, level: fl };
+                if (params.pathReaches(cand)) return cand;
+            }
+        }
+    }
+    return undefined;
 }
 
 /** Pick the nearest perimeter tile adjacent to a ruin footprint (keeping Air fixed north-east staging). */
@@ -508,36 +531,36 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             await s.bot.dismissBlockingUI();
             check();
         }
+        const picked = typeof s.sdk.sendInteractLoc === 'function'
+            ? pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos())
+            : undefined;
+        if (picked) {
+            const generation = s.bankObservation?.()?.generation ?? 0;
+            const openedDirect = await action('open-bank', async () => {
+                const reply = await s.sdk.sendInteractLoc(picked.loc.x, picked.loc.z, picked.loc.id, picked.op.opIndex);
+                if (!reply.success || !directLocRouted(reply)) return false;
+                await waitUntil(
+                    s,
+                    () => stop() || !!state()?.dialog?.isOpen || (!!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation),
+                    { timeoutTicks: 18 },
+                );
+                return !!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation;
+            });
+            check();
+            if (openedDirect) return true;
+        }
         const bankerOpen = await action('open-bank', () =>
             tryOpenBankerNpc(s as any, { targetBank, boundsRadius: 6, maxDistance: 2, requireObservation: true, timeoutTicks: 3, stop }),
         );
         check();
-        if (bankerOpen) return true;
-        if (typeof s.sdk.sendInteractLoc !== 'function') return false;
-        const picked = pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos());
-        if (!picked) return false;
-        const generation = s.bankObservation?.()?.generation ?? 0;
-        const openedDirect = await action('open-bank', async () => {
-            const reply = await s.sdk.sendInteractLoc(picked.loc.x, picked.loc.z, picked.loc.id, picked.op.opIndex);
-            if (!reply.success || !directLocRouted(reply)) return false;
-            await waitUntil(
-                s,
-                () => stop() || !!state()?.dialog?.isOpen || (!!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation),
-                { timeoutTicks: 18 },
-            );
-            return !!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation;
-        });
-        check();
-        return openedDirect;
+        return bankerOpen;
     };
     const openBankAt = async (targetBank: Tile) => {
         check();
         if (await tryDirectOpenBank(targetBank)) return;
         const bankerReady = () => !!pickNearestDirectBankerNpc(state()?.nearbyNpcs, targetBank, pos(), { boundsRadius: 6, maxDistance: 2 });
-        const hasBankerAtTarget = () => !!pickNearestDirectBankerNpc(state()?.nearbyNpcs, targetBank, pos(), { boundsRadius: 6, maxDistance: 15 });
-        const directTargetReady = () =>
-            bankerReady()
-            || (!hasBankerAtTarget() && !!pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos()));
+        const boothReady = () => typeof s.sdk.sendInteractLoc === 'function' && !!pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos(), { rangeRadius: 10 });
+        const directTargetReady = () => boothReady() || bankerReady();
         if (hasFastBank && typeof s.sdk.sendInteractLoc === 'function') {
             if (!directTargetReady()) {
                 const walked = await walkAbortUntil(
@@ -1133,6 +1156,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                                 closesForTeleport: needsCloseForTeleport,
                                 packetCount: acts.length,
                                 approach: selectRuinApproachTile(chosenAltar, pos()),
+                                fromBank: pos(),
                                 pathReaches: to => {
                                     if (typeof s.sdk.findPath !== 'function') return false;
                                     const p = s.sdk.findPath(to.x, to.z);

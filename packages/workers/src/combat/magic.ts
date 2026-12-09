@@ -799,51 +799,67 @@ export async function runSplash(
     const reach = (n: { tileX?: number; tileZ?: number; x: number; z: number }) =>
         castReaches(TILE, { x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, CAST_RANGE, site.size);
     const refusals = () => Math.max(-1, ...(st()?.gameMessages ?? []).filter(m => /already been (weakened|lowered)/i.test(m.text)).map(m => m.tick));
+    let skippedBank = false;
     if (site.bank) {
-        if (allowZaffFromStart && startX >= 3040) {
-            const nearVarrock = () => {
-                const p = st()?.player;
-                return !!p && Math.max(Math.abs(p.worldX - VARROCK_WEST_BANK.x), Math.abs(p.worldZ - VARROCK_WEST_BANK.z)) <= 4;
-            };
-            const alreadyCovered = bestElementalStaffForRunes(
-                [...inv(), ...eq().filter(e => e.slot === 3)],
-                readSkillLevels(n => s.sdk.getSkill(n)),
-                [],
-                selectSplashPriorityRunes(xp(), o.target),
-            );
-            if (!alreadyCovered && (nearVarrock() || (await walkToSpot(VARROCK_WEST_BANK)))) {
-                await openBank();
-                await depositAll(runeIds);
-                await prepareSplashStaffAtBank(s, {
-                    xp: xp(),
-                    target: o.target,
-                    bankSpot: VARROCK_WEST_BANK,
-                    allowZaffShop: true,
-                    walkTo: o.walkTo,
-                    stop: () => ended || !!o.stop?.() || s.tick() - start >= o.cap,
-                });
-                if (st()?.bank?.isOpen) await closeBank();
+        const initEq = eq();
+        const initWeapon = initEq.find(e => e.slot === 3);
+        const initPlan = splashPlan(xp(), o.target, activeFreeRunes());
+        const initHasStaff = !!bestElementalStaffForRunes(
+            initWeapon ? [initWeapon] : [],
+            readSkillLevels(n => s.sdk.getSkill(n)),
+            [],
+            selectSplashPriorityRunes(xp(), o.target),
+        );
+        const alreadyArmedAndRuned = initHasStaff
+            && inv().every(i => runeIds.has(i.id))
+            && Object.entries(initPlan.runes).every(([id, need]) => countItems(inv(), Number(id)) >= need);
+        skippedBank = alreadyArmedAndRuned;
+        if (!alreadyArmedAndRuned) {
+            if (allowZaffFromStart && startX >= 3040) {
+                const nearVarrock = () => {
+                    const p = st()?.player;
+                    return !!p && Math.max(Math.abs(p.worldX - VARROCK_WEST_BANK.x), Math.abs(p.worldZ - VARROCK_WEST_BANK.z)) <= 4;
+                };
+                const alreadyCovered = bestElementalStaffForRunes(
+                    [...inv(), ...eq().filter(e => e.slot === 3)],
+                    readSkillLevels(n => s.sdk.getSkill(n)),
+                    [],
+                    selectSplashPriorityRunes(xp(), o.target),
+                );
+                if (!alreadyCovered && (nearVarrock() || (await walkToSpot(VARROCK_WEST_BANK)))) {
+                    await openBank();
+                    await depositAll(runeIds);
+                    await prepareSplashStaffAtBank(s, {
+                        xp: xp(),
+                        target: o.target,
+                        bankSpot: VARROCK_WEST_BANK,
+                        allowZaffShop: true,
+                        walkTo: o.walkTo,
+                        stop: () => ended || !!o.stop?.() || s.tick() - start >= o.cap,
+                    });
+                    if (st()?.bank?.isOpen) await closeBank();
+                }
             }
+            await toBank();
+            await openBank();
+            await depositAll(runeIds);
+            const staffRes = await prepareSplashStaffAtBank(s, {
+                xp: xp(),
+                target: o.target,
+                bankSpot: NORTH_BANK,
+                allowZaffShop: allowZaffFromStart && startX < 3040,
+                walkTo: o.walkTo,
+                stop: () => ended || !!o.stop?.() || s.tick() - start >= o.cap,
+            });
+            const plan = splashPlan(xp(), o.target, staffRes.freeRunes);
+            const reqs: { id: number; amount: number }[] = [];
+            for (const id of runeIds) {
+                const want = Math.min(Math.max(0, plan.runes[id]! - countItems(inv(), id)), countItems(observe()?.items ?? [], id));
+                if (want >= 1) reqs.push({ id, amount: want });
+            }
+            await withdrawRunes(reqs);
+            await closeBank();
         }
-        await toBank();
-        await openBank();
-        await depositAll(runeIds);
-        const staffRes = await prepareSplashStaffAtBank(s, {
-            xp: xp(),
-            target: o.target,
-            bankSpot: NORTH_BANK,
-            allowZaffShop: allowZaffFromStart && startX < 3040,
-            walkTo: o.walkTo,
-            stop: () => ended || !!o.stop?.() || s.tick() - start >= o.cap,
-        });
-        const plan = splashPlan(xp(), o.target, staffRes.freeRunes);
-        const reqs: { id: number; amount: number }[] = [];
-        for (const id of runeIds) {
-            const want = Math.min(Math.max(0, plan.runes[id]! - countItems(inv(), id)), countItems(observe()?.items ?? [], id));
-            if (want >= 1) reqs.push({ id, amount: want });
-        }
-        await withdrawRunes(reqs);
-        await closeBank();
     } else if (typeof s.bot?.equipItem === 'function') {
         await reconcileCombatLoadout(s, {
             style: 'magic',
@@ -892,9 +908,14 @@ export async function runSplash(
         return result();
     }
     const p0 = st()?.player;
-    if (!site.bank && p0 && Math.max(Math.abs(p0.worldX - TILE.x), Math.abs(p0.worldZ - TILE.z)) > 10) {
-        const there = await walkTargetPersist(s as never, { ...TILE, level: 0 });
-        if (!there.ok) throw Error(`splash: walk to ${TILE.x},${TILE.z} failed: ${there.reason ?? ''} ${there.detail ?? ''}`);
+    if (p0 && Math.max(Math.abs(p0.worldX - TILE.x), Math.abs(p0.worldZ - TILE.z)) > 10) {
+        if (skippedBank && o.walkTo) {
+            const okWalk = await o.walkTo({ ...TILE, level: 0 });
+            if (!okWalk) throw Error(`splash: walk to ${TILE.x},${TILE.z} failed`);
+        } else if (!site.bank || skippedBank) {
+            const there = await walkTargetPersist(s as never, { ...TILE, level: 0 });
+            if (!there.ok) throw Error(`splash: walk to ${TILE.x},${TILE.z} failed: ${there.reason ?? ''} ${there.detail ?? ''}`);
+        }
     }
     try {
         const rest = new Map<string, number>();

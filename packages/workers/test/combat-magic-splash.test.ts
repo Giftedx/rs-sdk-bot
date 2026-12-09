@@ -144,3 +144,97 @@ test('runSplash uses fast banker open, batched deposit/withdraw, and zero post-c
         clearInterval(timer);
     }
 });
+
+test('runSplash skips Ardougne north bank when player already wears covering staff and holds full rune plan', async () => {
+    let tick = 0;
+    const directTypes: string[] = [];
+    const walks: { x: number; z: number }[] = [];
+    const listeners = new Set<() => void>();
+    const need = (() => {
+        const xp61 = xpForLevel(61);
+        const casts = Math.ceil((xpForLevel(66) - xp61) / 29);
+        return { water: casts * 3, body: casts };
+    })();
+    const inv = [
+        { id: BODY, name: 'Body rune', count: need.body, slot: 0 },
+        { id: WATER, name: 'Water rune', count: need.water, slot: 1 },
+    ];
+    const eq = [{ id: 1385, name: 'Staff of earth', count: 1, slot: 3 }];
+    const timer = setInterval(() => {
+        tick++;
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    const player = { worldX: 2443, worldZ: 3083, level: 0, lifeId: 1, respawnCount: 0 };
+    let bankOpen = false;
+    let gen = 1;
+    const s: any = {
+        tick: () => tick,
+        ended: new Promise<void>(() => {}),
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        bankObservation: () => (bankOpen ? { generation: gen, items: [] } : null),
+        direct: async (action: { type: string }) => {
+            directTypes.push(action.type);
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                tick,
+                player,
+                inventory: inv,
+                equipment: eq,
+                bank: { isOpen: bankOpen, items: [] },
+                nearbyNpcs: [],
+                nearbyLocs: [],
+                nearbyPlayers: [],
+                gameMessages: [],
+            }),
+            getInventory: () => inv,
+            getEquipment: () => eq,
+            getSkill: (n: string) => ({ level: n === 'Magic' ? 61 : 50, baseLevel: n === 'Magic' ? 61 : 50 }),
+            getSkillXp: (n: string) => (n === 'Magic' ? xpForLevel(61) : 10000),
+        },
+        bot: {
+            openBank: async () => { bankOpen = true; gen++; return { success: true }; },
+            closeBank: async () => { bankOpen = false; return { success: true }; },
+            depositItem: async (item: any) => {
+                const idx = inv.indexOf(item);
+                if (idx >= 0) inv.splice(idx, 1);
+                return { success: true };
+            },
+        },
+    };
+    let polls = 0;
+    let setupWalks: { x: number; z: number }[] = [];
+    let setupDirects: string[] = [];
+    try {
+        const res = await runSplash(s as CombatSession, {
+            target: 66,
+            cap: 500,
+            allowZaffShop: false,
+            walkTo: async spot => {
+                walks.push({ x: spot.x, z: spot.z });
+                player.worldX = spot.x;
+                player.worldZ = spot.z;
+                return true;
+            },
+            stop: () => {
+                if (++polls === 1) {
+                    setupWalks = [...walks];
+                    setupDirects = [...directTypes];
+                    return true;
+                }
+                return true;
+            },
+        });
+        expect(res.stop).toBe('stopped');
+        expect(setupWalks).toEqual([{ x: 2664, z: 3339 }]);
+        expect(setupDirects).not.toContain('interactNpc');
+        expect(setupDirects).not.toContain('bankDeposit');
+        expect(setupDirects).not.toContain('bankWithdraw');
+    } finally {
+        clearInterval(timer);
+    }
+});
