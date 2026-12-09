@@ -58,7 +58,6 @@ try {
     const stairs = (l: { id: number; x: number; z: number }) => q.findLoc((k: any) => Math.abs(k.x - l.x) <= 1 && Math.abs(k.z - l.z) <= 1 && /stair/i.test(k.name)) ?? l;
     const climb = async (label: string, l: { id: number; x: number; z: number }, re: RegExp, toLevel: number) => {
         await q.climb(label, () => stairs(l), re, () => lv() === toLevel, 5);
-        await q.waitTicks(1);
     };
     // Miscellania castle: level 1 <-> level 0 by the north stairs.
     const down = async () => { if (lv() === 0) return; await leave(true); await q.walk('to stairs n', [{ x: STAIRS_N.x - 1, z: STAIRS_N.z, tol: 1 }]); await climb('stairs down', STAIRS_N, /climb-down/i, 0); };
@@ -91,21 +90,26 @@ try {
     };
     const sigrid = async (label: string, pats: RegExp[], ok: () => boolean) => {
         await down();
-        await q.walk('to etceteria', [{ x: 2560, z: 3870, tol: 3 }, { x: 2590, z: 3878, tol: 3 }, { x: SIG_STAIRS.x - 1, z: SIG_STAIRS.z, tol: 1 }]);
+        await q.walk('to etceteria', [{ x: SIG_STAIRS.x - 1, z: SIG_STAIRS.z, tol: 1 }]);
         await climb('sigrid stairs up', SIG_STAIRS, /climb-up/i, 1);
-        // Her room's south door (loc 1512, north wall of 2615,3870) is shut on a fresh server and the planner treats it as open.
-        await q.walk('sigrid door', [{ ...SIG_DOOR, tol: 0 }]);
-        await q.openDoor('sigrid door', SIG_DOOR.x, SIG_DOOR.z);
-        await q.walk('sigrid room', [{ x: SIG_DOOR.x, z: SIG_DOOR.z + 1, tol: 0 }]);
+        // Her room's south door (loc 1512, north wall of 2615,3870) is shut on a fresh server and stays open once opened.
+        if (!q.locAt(SIG_DOOR.x, SIG_DOOR.z) || q.shutAt(SIG_DOOR.x, SIG_DOOR.z)) {
+            await q.walk('sigrid door', [{ ...SIG_DOOR, tol: 0 }]);
+            await q.openDoor('sigrid door', SIG_DOOR.x, SIG_DOOR.z);
+            await q.walk('sigrid room', [{ x: SIG_DOOR.x, z: SIG_DOOR.z + 1, tol: 0 }]);
+        }
         await q.talk(label, /queen sigrid/i, pats, ok, SIGRID, 120);
         await closeDlg();
-        await q.walk('sigrid door out', [{ x: SIG_DOOR.x, z: SIG_DOOR.z + 1, tol: 0 }]);
-        await q.openDoor('sigrid door out', SIG_DOOR.x, SIG_DOOR.z);
-        await q.walk('sigrid landing', [{ ...SIG_DOOR, tol: 0 }]);
+        if (!q.locAt(SIG_DOOR.x, SIG_DOOR.z) || q.shutAt(SIG_DOOR.x, SIG_DOOR.z)) {
+            await q.walk('sigrid door out', [{ x: SIG_DOOR.x, z: SIG_DOOR.z + 1, tol: 0 }]);
+            await q.openDoor('sigrid door out', SIG_DOOR.x, SIG_DOOR.z);
+            await q.walk('sigrid landing', [{ ...SIG_DOOR, tol: 0 }]);
+        }
+        await q.walk('sigrid stairs top', [{ x: 2614, z: 3868, tol: 1 }]);
         await climb('sigrid stairs down', { id: 1740, x: 2614, z: 3867 }, /climb-down/i, 0);
     };
     const emote = async (label: string, comp: string, reply: RegExp) => {
-        await q.walk(`${label} spot`, [{ x: 2501, z: 3868, tol: 1 }]);
+        if (!q.near(ASTRID.x, ASTRID.z, 8)) await q.walk(`${label} spot`, [{ ...ASTRID, tol: 3 }]);
         await q.step(label, async () => { await closeDlg(); return q.s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }); }, () => q.sawText(reply), 6, 4);
         await closeDlg();
     };
@@ -171,18 +175,28 @@ try {
         // refused click costs about a minute. The way in is the fence's north-east corner (2530,3855).
         await q.walk('to herbs', [{ x: 2527, z: 3852, tol: 1 }]);
         const t1 = q.T();
-        let target = -1, sent = 0, lastCount = weeded, idle = 0;
+        let target: { id: number; x: number; z: number } | null = null;
+        let sent = 0, lastCount = weeded, idle = 0;
         while (weeded < NEED && q.T() - t1 < 1200) {
             await q.guard('weeding');
             if (q.dialogOpen()) { await closeDlg(); continue; }
-            if (weeded !== lastCount) { lastCount = weeded; target = -1; idle = 0; }
-            const herb = (q.st()?.nearbyLocs ?? [])
+            if (weeded !== lastCount) { lastCount = weeded; target = null; idle = 0; }
+            const locs = q.st()?.nearbyLocs ?? [];
+            const prevTarget: { id: number; x: number; z: number } | null = target;
+            const active: any = prevTarget && locs.find((l: any) => l.id === prevTarget.id && l.x === prevTarget.x && l.z === prevTarget.z && HERBS.includes(l.id));
+            const herb: any = active ?? locs
                 .filter((l: any) => HERBS.includes(l.id) && l.distance <= 12 && l.reachable !== false)
-                .sort((a: any, b: any) => a.distance - b.distance)[0];
+                .sort((a: any, b: any) => {
+                    const da = Math.max(Math.abs(a.x - x()), Math.abs(a.z - z()));
+                    const db = Math.max(Math.abs(b.x - x()), Math.abs(b.z - z()));
+                    const ca = Math.abs(a.x - 2527) + Math.abs(a.z - 3851);
+                    const cb = Math.abs(b.x - 2527) + Math.abs(b.z - 3851);
+                    return da - db || ca - cb;
+                })[0];
             if (!herb) { await q.walk('herbs', [{ x: 2527, z: 3851, tol: 2 }]); continue; }
-            if (target === -1 || ++idle > 14) {
+            if (!active || ++idle > 10) {
                 idle = 0;
-                target = herb.id;
+                target = { id: herb.id, x: herb.x, z: herb.z };
                 sent++;
                 await q.opLoc(herb, q.opIndex(herb, /weed|clear|pick/i));
             }
@@ -204,16 +218,24 @@ try {
         await q.walk('to stairs s', [{ x: STAIRS_S.x - 1, z: STAIRS_S.z, tol: 1 }]);
         await climb('stairs s up', STAIRS_S, /climb-up/i, 1);
         // Two shut doors the planner treats as open: the landing's north door (2506,3851) and Brand's east door (2504,3853).
-        await q.walk('brand landing', [{ x: 2506, z: 3851, tol: 0 }]);
-        await q.openDoor('brand landing door', 2506, 3851);
-        await q.walk('brand corridor', [{ x: 2505, z: 3853, tol: 0 }]);
-        await q.openDoor('brand door', 2504, 3853);
-        await q.walk('brand room', [{ x: 2504, z: 3853, tol: 0 }]);
+        if (q.shutAt(2506, 3851)) {
+            await q.walk('brand landing', [{ x: 2506, z: 3851, tol: 0 }]);
+            await q.openDoor('brand landing door', 2506, 3851);
+        }
+        if (q.shutAt(2504, 3853)) {
+            await q.walk('brand corridor', [{ x: 2505, z: 3853, tol: 0 }]);
+            await q.openDoor('brand door', 2504, 3853);
+        }
         await q.talk('brand', /prince brand/i, [], () => q.has(ITEM.anthemBad) && q.sawText(/don't mention it/i), BRAND, 120);
         await closeDlg();
-        await q.walk('brand door out', [{ x: 2504, z: 3853, tol: 0 }]);
-        await q.openDoor('brand door out', 2504, 3853);
-        await q.walk('brand corridor out', [{ x: 2505, z: 3853, tol: 0 }]);
+        if (q.shutAt(2504, 3853)) {
+            await q.walk('brand door out', [{ x: 2504, z: 3853, tol: 0 }]);
+            await q.openDoor('brand door out', 2504, 3853);
+        }
+        if (q.shutAt(2506, 3851)) {
+            await q.walk('brand corridor out', [{ x: 2505, z: 3853, tol: 0 }]);
+            await q.openDoor('brand landing door out', 2506, 3851);
+        }
         q.milestone(50);
         await throne();
         await q.talk('ghrim', /advisor ghrim/i, [/what am i meant to be doing/i], () => q.has(ITEM.anthemGood) && q.sawText(/negotiating peace/i), GHRIM, 120);
