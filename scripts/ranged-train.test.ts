@@ -469,6 +469,49 @@ test('a selected kit stays on its field trip while a different legacy tier unloc
  }finally{f.close();}
 });
 
+test('a depleted thrown dart kit falls back mid-loop to owned bow and arrows cleanly',async()=>{
+ const bank=[{id:806,name:'806',count:6},{id:841,name:'841',count:1},{id:882,name:'882',count:60},{id:329,name:'329',count:3}];
+ let tick=0,xp=0,level=1,generation=0,pack:any[]=[],equipment:any[]=[],trip=0;
+ const attacks:{trip:number;kit:number[]}[]=[],listeners=new Set<()=>void>();
+ const add=(items:any[],id:number,n:number)=>{const found=items.find(i=>i.id===id);if(found)found.count+=n;else items.push({id,name:String(id),count:n});};
+ const state:any={player:{worldX:3253,worldZ:3421,level:0},autoRetaliateEnabled:false,bank:{isOpen:false,items:bank},nearbyNpcs:[],groundItems:[]};
+ const timer=setInterval(()=>{tick++;for(const cb of [...listeners])cb();},1);
+ const s={
+  name:'dartFallback',client:{},tick:()=>tick,ended:new Promise(()=>{}),onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
+  bankObservation:()=>({generation,items:bank}),
+  sdk:{getState:()=>({...state,inventory:pack}),getInventory:()=>pack,getEquipment:()=>equipment,getSkill:(name:string)=>name==='Ranged'?{baseLevel:level,level}:{level:40},getSkillXp:()=>xp,
+   sendSetCombatStyle:async()=>{state.combatStyle={known:true,currentStyle:1,styles:[{index:1,trainsSkills:['Ranged']}]};}},
+  bot:{
+   openBank:async()=>{state.bank.isOpen=true;generation++;return{success:true};},closeBank:async()=>{state.bank.isOpen=false;},
+   withdrawItem:async(i:any,n:number)=>{i.count-=n;add(pack,i.id,n);generation++;},
+   depositItem:async(i:any)=>{add(bank,i.id,i.count);pack=pack.filter(p=>p.id!==i.id);generation++;return{success:true};},
+   equipItem:async(i:any)=>{const bows=[841,806],arrows=[882],group=bows.includes(i.id)?bows:arrows;for(const old of equipment.filter(e=>group.includes(e.id)))add(pack,old.id,old.count);equipment=equipment.filter(e=>!group.includes(e.id));equipment.push({...i});pack=pack.filter(p=>p.id!==i.id);},
+   unequipItem:async(i:any)=>{add(pack,i.id,i.count);equipment=equipment.filter(e=>!equipment||e.id!==i.id);},
+   attack:async()=>{
+    attacks.push({trip,kit:equipment.map(i=>i.id)});
+    const darts=equipment.find(i=>i.id===806);
+    if(darts){darts.count=Math.max(0,darts.count-4);if(darts.count===0)equipment=equipment.filter(i=>i.id!==806);xp+=300;level=4;}
+    else{xp=13363;level=30;}
+    state.nearbyNpcs=[];state.groundItems=[];
+    return{success:true};
+   },
+   pickupItem:async()=>({success:true}),
+  },direct:async()=>({success:true}),
+ } as unknown as Session;
+ const walker=spyOn(walking,'sessionWalker').mockImplementation(async()=>({} as any));
+ const route=spyOn(walking,'walkPath').mockImplementation(async(_deps,points)=>{
+  const p=points.at(-1)!;state.player.worldX=p.x;state.player.worldZ=p.z;
+  if(p.z===3297){trip++;state.nearbyNpcs=[{index:1,id:41,x:3233,z:3297,tileX:3233,tileZ:3297,distance:1,reachable:true,inCombat:false,hp:3,maxHp:3}];}
+  else state.nearbyNpcs=[];
+  return{ok:true,ticks:0,still:0,clicks:0,repaths:0,doors:0,next:points.length};
+ });
+ try{
+  const r=await runRangedTrain(s,{...rangedTrainOptions({RANGED_LOOT:'0'},['bun','s','dartFallback','30','3000']),buyArrows:0,kit:{bow:806,arrow:0,thrown:true}});
+  expect(r).toMatchObject({ok:true,targetMet:true,stop:'target-level',trips:2,bow:841,arrow:882,preserved:true,accounting:true,equipmentRestored:true});
+  expect(attacks.map(a=>a.kit.sort((x,y)=>x-y))).toEqual([[806],[841,882]]);
+ }finally{clearInterval(timer);route.mockRestore();walker.mockRestore();}
+});
+
 test('a stronger arrow stack too small for a trip gives way to a usable weaker stack',()=>{
  const owned=[{id:884,count:2},{id:882,count:500}] as any;
  expect(chooseArrow(owned,1,1)?.id).toBe(882);
