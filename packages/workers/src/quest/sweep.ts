@@ -1229,7 +1229,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (countItems(owned, 3125) === 0 || countItems(owned, 1239) === 0) {
                     const weapon = fireMeleeWeapon(owned, skill);
                     if (weapon !== undefined) gather.tools.push({ id: weapon, count: 1 });
-                    gather.tools.push({ id: 562, count: 60 }, { id: 558, count: 150 }, { id: 556, count: 400 }, { id: 554, count: 300 });
+                    if (weapon !== undefined && baseLevel('Prayer') >= 20) {
+                        gather.tools.push({ id: 558, count: 15 }, { id: 556, count: 30 }, { id: 554, count: 45 });
+                    } else {
+                        gather.tools.push({ id: 562, count: 60 }, { id: 558, count: 150 }, { id: 556, count: 400 }, { id: 554, count: 300 });
+                    }
                 }
             }
             const training = questSkillTraining(quest, skill);
@@ -1453,7 +1457,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             await s.bot.closeBank();
             console.log(`QUEST_SWEEP_BANK_DONE ${JSON.stringify({ at: here(), buys: shop.buys.map((b) => b.id), gathers: gather.gathers.map((g) => g.id) })}`);
             if (shop.buys.length) {
-                const why = await buyFromShops(s, world, shop.buys, quest === 'scorpion', undefined, need);
+                const why = await buyFromShops(s, world, shop.buys, quest === 'scorpion', undefined, need, preset.position as Tile);
                 if (why) return fail(why);
             }
             if (heckelDust) {

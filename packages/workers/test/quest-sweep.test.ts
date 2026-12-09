@@ -3111,3 +3111,14 @@ test('stageQuestTeleRunes stages Scorpion Catcher and early-XP teleport runes on
     stageQuestTeleRunes('blackknight', 45, 0, 1000, blackknightZeroLaw);
     expect(blackknightZeroLaw.size).toBe(0);
 });
+
+test('sellerInRange allows a destination-side seller across sea instead of falling back to a mainland alt', async () => {
+    const { sellerInRange } = await import('../src/quest/sweep-travel');
+    const betty = { x: 3012, z: 3260, level: 0 };
+    const jiminua = { x: 2767, z: 3122, level: 0 };
+    const timfraku = { x: 2782, z: 3086, level: 0 };
+    const yanilleBank = { x: 2613, z: 3092, level: 0 };
+    expect(sellerInRange(betty, jiminua)).toBe(false);
+    expect(sellerInRange(betty, jiminua, yanilleBank)).toBe(false);
+    expect(sellerInRange(betty, jiminua, timfraku)).toBe(true);
+});
