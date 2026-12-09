@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
-import { readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, rmSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { startStatus, noteStatusLine, clearStatusLine, activeStatusPhase, resultCounters } from '../src/status';
 import {equipmentObserved,setEquipmentObserved} from '../src/container-observation';
 import {beginSessionAttempt,accountDir} from '../src/session-lifecycle';
@@ -279,5 +280,46 @@ test('savedEquipmentReady caches confirmed logout proof per attemptId across rep
         rmSync(file, { force: true });
         rmSync(file + '.tmp', { force: true });
         rmSync(accountDir(name, server), { recursive: true, force: true });
+    }
+});
+
+test('live startStatus keeps updating after a mid-session bankChanged event and flushes on stop', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'status-live-bank-'));
+    const name = `LiveBank${process.pid}`;
+    const file = join(dir, `${name}.json`);
+    const callbacks: (() => void)[] = [];
+    let currentTick = 1;
+    let observed: { generation: number; at: number; items: { id: number; name: string; count: number }[] } | null = null;
+    const session: any = {
+        name,
+        sdk: { getState: () => ({ skills: [], inventory: [] }) },
+        tick: () => currentTick,
+        bankObservation: () => observed,
+        onTick: (cb: () => void) => { callbacks.push(cb); return () => {}; },
+    };
+    const status = startStatus(session, 'rs-sdk-demo.fly.dev', undefined, undefined, { dir });
+    try {
+        currentTick = 2;
+        observed = { generation: 1, at: Date.now(), items: [{ id: 995, name: 'Coins', count: 5 }] };
+        callbacks.forEach(cb => cb());
+
+        currentTick = 24;
+        for (let i = 0; i < 12; i++) callbacks.forEach(cb => cb());
+        await Bun.sleep(50);
+
+        const mid = JSON.parse(readFileSync(file, 'utf8'));
+        expect(mid.bank).toEqual([{ id: 995, baseId: 995, name: 'Coins', count: 5 }]);
+        expect(mid.tick).toBeGreaterThanOrEqual(24);
+
+        currentTick = 36;
+        noteStatusLine(name, 'RESULT ok done');
+        status.stop();
+        const afterStop = JSON.parse(readFileSync(file, 'utf8'));
+        expect(afterStop.tick).toBe(36);
+        expect(afterStop.result).toBe('ok done');
+    } finally {
+        status.stop();
+        clearStatusLine(name);
+        rmSync(dir, { recursive: true, force: true });
     }
 });

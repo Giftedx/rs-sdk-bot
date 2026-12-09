@@ -213,7 +213,7 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
     const slowGatherGrace =
         /fish|shark|harpoon|lobster|swordfish|monkfish|woodcut|yew|magic|chop|min(e|ing)|coal|mithril|adamant|runite|runecraft|smelt|cook/i.test(skillContextText) &&
         ticksSinceProgress < 240;
-    const runiteRespawnWait = /runite/i.test(skillContextText) && ticksSinceProgress < 2600;
+    const longWaitGrace = /runite|rune-axe|quest-hero|quest-arrav/i.test(skillContextText) && ticksSinceProgress < 2600;
     const hpRecoveryGrace =
         hpNow !== undefined &&
         hpMax !== undefined &&
@@ -227,17 +227,23 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
     const oscMatch = /(21){4,}|(12){4,}|(20){6,}/.exec(stripTail);
     const boxSpan = Math.max(maxX - minX, maxZ - minZ);
     const activelyGatheringStill =
-        (activeAnim || animChars >= 2 || slowGatherGrace || runiteRespawnWait) &&
+        (activeAnim || animChars >= 2 || slowGatherGrace || longWaitGrace) &&
         moveChars < 12;
+    const oscAnomaly =
+        Boolean(oscMatch) &&
+        !activelyGatheringStill &&
+        !sameTickProgressReset &&
+        ticksSinceProgress >= 40 &&
+        boxSpan <= 8;
     const smallOscBox =
         Boolean(pos) &&
         !sameTickProgressReset &&
         !activelyGatheringStill &&
-        ticksSinceProgress >= 40 &&
+        ticksSinceProgress >= 120 &&
         boxSpan <= 4 &&
         boxSpan > 0 &&
         bankCombosTotal === prev.bankCombosTotal;
-    if (oscMatch || smallOscBox) {
+    if (oscAnomaly || smallOscBox) {
         anomalies.push({
             code: 'RUBBER_BAND',
             detail: oscMatch
@@ -247,7 +253,7 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
     }
 
     // 3. STALL_HIGH_IDLE (never fire while actively animating or within slow resource gathering grace)
-    if (tlTail.length >= 60 && !bankingActive && !activeAnim && !slowGatherGrace && !runiteRespawnWait && !hpRecoveryGrace) {
+    if (tlTail.length >= 60 && ticksSinceProgress >= 180 && !bankingActive && !activeAnim && !slowGatherGrace && !longWaitGrace && !hpRecoveryGrace) {
         const noProgressDelta = sameTickProgressReset || (xpSig === prev.xpSig && invSig === prev.invSig && questSig === prev.questSig);
         if (idleChars >= 48 && xpChars === 0 && animChars === 0 && noProgressDelta) {
             anomalies.push({
@@ -259,11 +265,11 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
 
     // 4. ZERO_PROGRESS_LOOP (exclude active overland travel where boxSpan > 8 unless stuck >= 480t)
     const boxSpanNow = Math.max(maxX - minX, maxZ - minZ);
-    const stuckLocalNoProgress = ticksSinceProgress >= 220 && (!pos || boxSpanNow <= 8);
+    const stuckLocalNoProgress = ticksSinceProgress >= 400 && (!pos || boxSpanNow <= 8);
     // Long overland supply trips (e.g. a shop sweep Taverly -> Port Sarim) move across a wide box with no XP or
     // inventory change; allow them longer before aborting. Live: a run aborted at 550t, box=166, 5 tiles from the shop.
     const stuckLongNoProgress = ticksSinceProgress >= (boxSpanNow > 40 ? 1200 : 480);
-    if (!sameTickProgressReset && prev && !runiteRespawnWait && (stuckLocalNoProgress || stuckLongNoProgress)) {
+    if (!sameTickProgressReset && prev && !longWaitGrace && (stuckLocalNoProgress || stuckLongNoProgress)) {
         anomalies.push({
             code: 'ZERO_PROGRESS_LOOP',
             detail: `no_xp_inv_quest_for=${ticksSinceProgress}t box=${boxSpanNow}`,
@@ -294,7 +300,6 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
     ) {
         anomalies.push({
             code: 'HP_EMERGENCY',
-            immediate: true,
             detail: `hp=${hpNow}/${hpMax ?? '?'}`,
         });
     }
@@ -324,9 +329,9 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
 
 /**
  * Decides whether the runner should write `graceful-abort.flag` on an unhealthy
- * poll report: grants up to 15 consecutive polls when the sole anomaly is
- * `COMBAT_STAGNATION` while combat/skill XP is still actively advancing. While the stage plans low HP
- * (run-module.ts holds planned-low-hp.flag for q.planLowHp, such as the Koschei fake death), HP_EMERGENCY is skipped.
+ * poll report: allows `COMBAT_STAGNATION` while combat/skill XP is still actively advancing.
+ * While the stage plans low HP (run-module.ts holds planned-low-hp.flag for q.planLowHp,
+ * such as the Koschei fake death), HP_EMERGENCY is skipped.
  */
 export function shouldAbortForAnomalies(
     report: LiveWatchReport, consecutiveAnomalies: number, opts: { plannedLowHp?: boolean } = {},
@@ -337,7 +342,7 @@ export function shouldAbortForAnomalies(
     const onlyCombatStagnation = report.anomalies.every(a => a.code === 'COMBAT_STAGNATION');
     const activeXpProgress = report.snapshot.tick - report.snapshot.progressTick < 60;
     if (onlyCombatStagnation && activeXpProgress) {
-        return consecutiveAnomalies >= 15;
+        return false;
     }
     return consecutiveAnomalies >= 2;
 }

@@ -334,13 +334,13 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         };
         return JSON.stringify(doc);
     };
-    const write = (sync = false) => {
+    const write = (sync = false, final = false) => {
         const payload = buildPayload();
         if (payload === null) return;
         // Live periodic heartbeats coalesce asynchronously without blocking the pool event loop on Atomics.wait.
-        // Initial and final writes remain synchronous so peers and live acceptance always see durable status rows.
+        // Final shutdown writes flush synchronously so peers and live acceptance always see durable status rows.
         try {
-            if (asyncWriter && !sync) asyncWriter.schedule(payload);
+            if (asyncWriter && !final) asyncWriter.schedule(payload);
             else if (asyncWriter) asyncWriter.flushSync(payload, 4);
             else writeAtomicFile(file, payload, { maxRetries: sync ? 4 : 0 });
         } catch { /* the dashboard is optional */ }
@@ -401,7 +401,7 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         stop: () => {
             clearInterval(beat);
             unwatch();
-            write(true);
+            write(true, true);
             off();
             inputs.stop();
             for (const restore of restoredBotMethods) restore();

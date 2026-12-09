@@ -7,8 +7,8 @@ import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src
 import { openHooks } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
-import { canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, restoreInProcessEnv } from './live-runner';
-import { analyzeLiveStatus } from './live-watch';
+import { canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, restoreInProcessEnv } from './live-runner';
+import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
 import {
     borrowSession,
     resolveInProcessStep,
@@ -648,5 +648,65 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         const rHigh25Drop = analyzeLiveStatus(base(30, 25, 99), rHigh30.snapshot);
         expect(rHigh25Drop.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
         expect(analyzeLiveStatus(base(30, 25, 99), null).ok).toBe(true);
+        expect(shouldAbortForAnomalies(rHigh25Drop, 1)).toBe(false);
+        expect(shouldAbortForAnomalies(rHigh25Drop, 2)).toBe(true);
+    });
+
+    test('liveStageEnv defaults FLEE_GUARD=0 and leaves STALL_TICKS unset on needsAlt stages', () => {
+        const normalEnv = liveStageEnv({ needsAlt: false }, { FLEE_GUARD: undefined, STALL_TICKS: undefined }, 'rel-1', 'disc.jsonl');
+        expect(normalEnv.FLEE_GUARD).toBe('0');
+        expect(normalEnv.STALL_TICKS).toBe('1200');
+
+        const overrideFlee = liveStageEnv({ needsAlt: false }, { FLEE_GUARD: '1', STALL_TICKS: '1800' }, 'rel-1', 'disc.jsonl');
+        expect(overrideFlee.FLEE_GUARD).toBe('1');
+        expect(overrideFlee.STALL_TICKS).toBe('1800');
+
+        const altEnv = liveStageEnv({ needsAlt: true }, { STALL_TICKS: '1200' }, 'rel-1', 'disc.jsonl');
+        expect(altEnv.STALL_TICKS).toBeUndefined();
+    });
+
+    test('canShareLiveSession breaks before child-spawning stages and quest-to-non-quest transitions', () => {
+        const knightsCoins = planStageForRow('knight-coins')!;
+        const thieveKnights = planStageForRow('thieve-knights')!;
+        const fm30 = planStageForRow('fm-30-unlock')!;
+        const runePickaxe = planStageForRow('rune-pickaxe')!;
+        const seaSlug = planStageForRow('sea-slug')!;
+        const fireTalisman = planStageForRow('fire-talisman')!;
+        const herbDruids = planStageForRow('herb-druids')!;
+
+        expect(canShareLiveSession(knightsCoins, thieveKnights, { releaseMatches: true, sessionUsedQuest: false })).toBe(false);
+        expect(canShareLiveSession(fm30, runePickaxe, { releaseMatches: true, sessionUsedQuest: false })).toBe(false);
+        expect(canShareLiveSession(seaSlug, fireTalisman, { releaseMatches: true, sessionUsedQuest: true })).toBe(false);
+        expect(canShareLiveSession(seaSlug, herbDruids, { releaseMatches: true, sessionUsedQuest: true })).toBe(false);
+    });
+
+    test('live-watch ignores active 3t strips and combat stagnation while XP advances', () => {
+        const s1 = {
+            tick: 100,
+            pos: { x: 3222, z: 3222, level: 0 },
+            hp: { now: 50, max: 50 },
+            skills: [{ name: 'Attack', xp: 1000 }],
+            inventory: [],
+            quests: [],
+            inputs: { strip: '212121212121', combos: [{ k: 'interactNpc', n: 10 }] },
+            ledger: { ticks: 100, idle: 0 },
+        };
+        const r1 = analyzeLiveStatus(s1, null);
+        const s2 = {
+            ...s1,
+            tick: 120,
+            skills: [{ name: 'Attack', xp: 1200 }],
+            inputs: { strip: '2121212121212121', combos: [{ k: 'interactNpc', n: 12 }] },
+        };
+        const r2 = analyzeLiveStatus(s2, r1.snapshot);
+        expect(r2.anomalies.some(a => a.code === 'RUBBER_BAND')).toBe(false);
+
+        const combatReport = {
+            ok: false,
+            anomalies: [{ code: 'COMBAT_STAGNATION' as const, detail: 'no_inv_or_quest_for=700t box=10' }],
+            snapshot: { ...r2.snapshot, tick: 700, progressTick: 690 },
+            summaryLine: '[LIVE_ANOMALY] COMBAT_STAGNATION',
+        };
+        expect(shouldAbortForAnomalies(combatReport, 20)).toBe(false);
     });
 });

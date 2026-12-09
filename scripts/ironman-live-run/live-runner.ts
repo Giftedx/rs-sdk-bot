@@ -34,8 +34,6 @@ class StageFailure extends Error {
     constructor(message: string, readonly transient: boolean) { super(message); }
 }
 
-const EAT_GUARD_ROWS = new Set(['knight-coins', 'thieve-knights', 'ranged-30-unlock', 'water-talisman', 'body-talisman']);
-
 function stageUsesQuest(stage: StageDef): boolean {
     if (stage.script !== PLAN_ROW_SCRIPT) return false;
     const info = planRowInfo(stage.id);
@@ -44,14 +42,17 @@ function stageUsesQuest(stage: StageDef): boolean {
         s.quest !== undefined || s.text.includes('aio-quester.ts') || /quest-|dwarfcannon\.ts|waterfall\.ts/.test(s.text));
 }
 
-function stageNeedsEatGuard(stage: StageDef): boolean {
-    const row = stage.args?.[1];
-    return !!row && EAT_GUARD_ROWS.has(row);
+function stageSpawnsChild(stage: StageDef): boolean {
+    if (stage.script !== PLAN_ROW_SCRIPT) return false;
+    const info = planRowInfo(stage.id);
+    if (!info || !('steps' in info.spec)) return false;
+    return info.spec.steps.some(s => s.text.includes('scripts/route/retry-safe-stop.ts'));
 }
 
 /**
  * True when consecutive stages can safely reuse one continuous in-process session without logging out between them.
- * Quest-to-combat boundaries break the session so `openQuest`'s `holdSessionEater` never disables `eatGuard`.
+ * Quest-to-non-quest boundaries and child-spawning stages break the session so `openQuest`'s `holdSessionEater`
+ * never disables `eatGuard` and subprocess steps never collide with an open parent login.
  */
 export function canShareLiveSession(
     prevStage: StageDef,
@@ -62,9 +63,40 @@ export function canShareLiveSession(
     if (prevStage.kind !== 'module' || nextStage.kind !== 'module') return false;
     if (prevStage.script !== PLAN_ROW_SCRIPT || nextStage.script !== PLAN_ROW_SCRIPT) return false;
     if (prevStage.needsAlt || nextStage.needsAlt) return false;
+    if (stageSpawnsChild(nextStage)) return false;
     if (JSON.stringify(prevStage.extraEnv ?? {}) !== JSON.stringify(nextStage.extraEnv ?? {})) return false;
-    if (opts.sessionUsedQuest && stageNeedsEatGuard(nextStage)) return false;
+    if (opts.sessionUsedQuest && !stageUsesQuest(nextStage)) return false;
     return true;
+}
+
+export function liveStageEnv(
+    stage: Pick<StageDef, 'needsAlt' | 'extraEnv'>,
+    baseEnv: Readonly<Record<string, string | undefined>>,
+    release: string,
+    discrepanciesPath: string = DISCREPANCIES_PATH,
+): Record<string, string | undefined> {
+    return {
+        ...baseEnv,
+        DEMO_OK: '1',
+        FLEET_SIDE: 'local',
+        WORKER_RELEASE: release,
+        ROUTE_SERVICE: baseEnv.ROUTE_SERVICE === '0' ? '0' : '1',
+        Q_BURST: '1',
+        RANDOM_EVENTS: '1',
+        LOOT_WATCH: '0',
+        PRAYER_GUARD: '1',
+        EAT_GUARD: '1',
+        DEATH_RECOVERY: '1',
+        FLEE_GUARD: baseEnv.FLEE_GUARD === '1' ? '1' : '0',
+        VALUE_GUARD: '0',
+        STALL_TICKS: stage.needsAlt ? undefined : (baseEnv.STALL_TICKS ?? '1200'),
+        LIVE_SHOP_WAIT: '1',
+        DISCREPANCIES_FILE: discrepanciesPath,
+        ...stage.extraEnv,
+        SIM_LOCKSTEP: undefined,
+        SIM_DET: undefined,
+        WORKER_ENTRY: undefined,
+    };
 }
 
 function hasAnyLogFile(dir: string): boolean {
@@ -419,7 +451,7 @@ function startAnomalyWatch(
             if (!report.ok) {
                 consecutiveAnomalies++;
                 const line = `[live-runner][${stageId}] ${report.summaryLine}`;
-                console.log(line);
+                process.stdout.write(line + '\n');
                 appendFileSync(logPath, line + '\n');
                 if (abortEnabled && !abortWritten && shouldAbortForAnomalies(report, consecutiveAnomalies, { plannedLowHp: existsSync(PLANNED_LOW_HP_PATH) })) {
                     abortWritten = true;
@@ -432,18 +464,18 @@ function startAnomalyWatch(
                         .join(' ');
                     const anomaliesStr = report.anomalies.map(a => `${a.code}(${a.detail})`).join(' | ');
                     const detailLine = `[live-runner][${stageId}] ANOMALY_ABORT_SUMMARY anomalies=[${anomaliesStr}] tick=${snap.tick} hp=${hpStr} pos=${posStr} progressTick=${snap.progressTick} combos=[${combosStr}]`;
-                    console.log(detailLine);
+                    process.stdout.write(detailLine + '\n');
                     appendFileSync(logPath, detailLine + '\n');
                     writeFileSync(ABORT_FLAG_PATH, report.summaryLine + '\n');
                     const msg = `[live-runner][${stageId}] Wrote graceful-abort.flag: ${report.summaryLine}`;
-                    console.log(msg);
+                    process.stdout.write(msg + '\n');
                     appendFileSync(logPath, msg + '\n');
                 }
             } else {
                 consecutiveAnomalies = 0;
                 if (pollCount % 3 === 0) {
                     const line = `[live-runner][${stageId}] ${report.summaryLine}`;
-                    console.log(line);
+                    process.stdout.write(line + '\n');
                     appendFileSync(logPath, line + '\n');
                 }
             }
@@ -666,28 +698,7 @@ async function main(): Promise<void> {
             };
             saveState(state);
 
-            const env: Record<string, string | undefined> = {
-                ...process.env,
-                DEMO_OK: '1',
-                FLEET_SIDE: 'local',
-                WORKER_RELEASE: release,
-                ROUTE_SERVICE: process.env.ROUTE_SERVICE === '0' ? '0' : '1',
-                Q_BURST: '1',
-                RANDOM_EVENTS: '1',
-                LOOT_WATCH: '0',
-                PRAYER_GUARD: '1',
-                EAT_GUARD: '1',
-                DEATH_RECOVERY: '1',
-                FLEE_GUARD: '1',
-                VALUE_GUARD: '0',
-                STALL_TICKS: '1200',
-                LIVE_SHOP_WAIT: '1',
-                DISCREPANCIES_FILE: DISCREPANCIES_PATH,
-                ...stage.extraEnv,
-                SIM_LOCKSTEP: undefined,
-                SIM_DET: undefined,
-                WORKER_ENTRY: undefined,
-            };
+            const env = liveStageEnv(stage, process.env, release, DISCREPANCIES_PATH);
 
             const nextStage = idx + 1 < plan.length ? plan[idx + 1] : undefined;
             const nextStop = nextStage ? checkStopFiles(account, nextStage.needsAlt ? alt : undefined) : null;
