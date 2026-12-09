@@ -1,5 +1,7 @@
 // Lightweight HTTP query, discovery state, and shared off-thread route-worker transport for this checkout.
 // Kept free of world/trip/danger/route-worker imports so world/pathfinding.ts and walk/* stay acyclic.
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
 import type { ServiceInfo } from './route-service-client';
 
@@ -12,9 +14,62 @@ export type SdkFindPathResult = {
 
 export type RouteQueryBody = { kind: string; [key: string]: unknown };
 
-// A live swarm worker (SWARM_LEASE_HOLDER) uses the host route service unless ROUTE_SERVICE=0; ROUTE_SERVICE=1 uses it anywhere.
-export const serviceWanted = (env: Record<string, string | undefined> = process.env): boolean =>
+const DEFAULT_SERVICE_FILE = join(resolve(import.meta.dir, '..', '..', '..'), '.practice', 'cache', 'route-service.json');
+
+export type LiveRouteServiceCheckDeps = {
+    serviceFile?: string;
+    exists?: (file: string) => boolean;
+    readInfo?: (file?: string) => ServiceInfo | null;
+    rev?: () => string;
+    dataKey?: () => string;
+    usable?: (info: ServiceInfo | null, rev: string, dataKey: string) => ServiceInfo | null;
+    now?: () => number;
+};
+
+export const explicitServiceWanted = (env: Record<string, string | undefined> = process.env): boolean =>
     env.ROUTE_SERVICE === '1' || (env.ROUTE_SERVICE !== '0' && !!env.SWARM_LEASE_HOLDER);
+
+const isLocalTestOrSimMode = (env: Record<string, string | undefined> = process.env): boolean => {
+    if (env.SIM_LOCKSTEP === '1' || env.SIM_DET === '1' || Boolean(env.SIM_STAT_FILE)) return true;
+    const nodeEnv = 'NODE_ENV' in env ? env.NODE_ENV : process.env.NODE_ENV;
+    const bunEnv = 'BUN_ENV' in env ? env.BUN_ENV : process.env.BUN_ENV;
+    return nodeEnv === 'test' || bunEnv === 'test';
+};
+
+// Detects an already-running, compatible, healthy route-service for standalone CLI processes outside test/sim modes.
+export function hasLiveUsableRouteService(
+    env: Record<string, string | undefined> = process.env,
+    deps: LiveRouteServiceCheckDeps = {},
+): boolean {
+    if (env.ROUTE_SERVICE === '0' || isLocalTestOrSimMode(env)) return false;
+    const now = deps.now?.() ?? performance.now();
+    if (now < serviceDownUntil) return false;
+    try {
+        const svc = deps.readInfo && deps.rev && deps.usable && deps.serviceFile
+            ? null
+            : (require('./route-service-client') as Partial<typeof import('./route-service-client')>);
+        const file = deps.serviceFile ?? svc?.SERVICE_FILE ?? DEFAULT_SERVICE_FILE;
+        const exists = deps.exists ?? existsSync;
+        if (!exists(file)) return false;
+        const info = (deps.readInfo ?? svc?.readServiceInfo)?.(file) ?? null;
+        if (!info || serviceId(info) === failedService) return false;
+        const rev = (deps.rev ?? (() => svc?.routeServiceRev ? svc.routeServiceRev() : svc?.checkoutRev?.() ?? ''))();
+        if (!rev) return false;
+        const key = (deps.dataKey ?? (() => (require('./pathcache') as typeof import('./pathcache')).pathfindingDataKey()))();
+        if (!key) return false;
+        if (deps.usable) return deps.usable(info, rev, key) !== null;
+        return svc?.usableService ? svc.usableService(info, rev, key, svc.pidAlive) !== null : false;
+    } catch {
+        return false;
+    }
+}
+
+// A live swarm worker (SWARM_LEASE_HOLDER) uses the host route service unless ROUTE_SERVICE=0; ROUTE_SERVICE=1 uses it
+// anywhere; standalone CLI runs automatically reuse a live healthy route-service outside test/sim modes.
+export const serviceWanted = (
+    env: Record<string, string | undefined> = process.env,
+    deps?: LiveRouteServiceCheckDeps,
+): boolean => explicitServiceWanted(env) || hasLiveUsableRouteService(env, deps);
 
 const hasActiveHost = (): boolean => {
     const reg = (globalThis as { __rsBotHost?: unknown }).__rsBotHost;
@@ -28,8 +83,10 @@ export const isHostedPool = (env: Record<string, string | undefined> = process.e
     || env.HOST_POOL === '1'
     || Boolean(executionContext.getStore()?.log);
 
-export const offThreadRouteWanted = (env: Record<string, string | undefined> = process.env): boolean =>
-    serviceWanted(env) || isHostedPool(env);
+export const offThreadRouteWanted = (
+    env: Record<string, string | undefined> = process.env,
+    deps?: LiveRouteServiceCheckDeps,
+): boolean => serviceWanted(env, deps) || isHostedPool(env);
 
 export const SERVICE_RETRY_MS = 4_000;
 const SERVICE_START_WAIT_MS = 5_000, QUERY_TIMEOUT_MS = 15_000, POOL_NO_WASM_LOG_COOLDOWN_MS = 30_000;
@@ -174,7 +231,7 @@ export function pendingRemoteRouteWork(youngerThanMs = Infinity): number {
     return count;
 }
 
-export async function discoverRouteService(): Promise<ServiceInfo | null> {
+export async function discoverRouteService(opts: { launch?: boolean } = {}): Promise<ServiceInfo | null> {
     if (performance.now() < serviceDownUntil) return null;
     if (failedService) failedService = '';
     const [svc, { pathfindingDataKey }] = await Promise.all([import('./route-service-client'), import('./pathcache')]);
@@ -200,6 +257,7 @@ export async function discoverRouteService(): Promise<ServiceInfo | null> {
     }
     const latestOther = svc.readServiceInfo();
     if (latestOther && serviceId(latestOther) !== failedService && (latestOther.rev !== rev || latestOther.dataKey !== key) && svc.pidAlive(latestOther.pid)) return null;
+    if (!(opts.launch ?? explicitServiceWanted())) return null;
     if (performance.now() - lastLaunch < SERVICE_RETRY_MS) return null;
     lastLaunch = performance.now();
     svc.launchService();

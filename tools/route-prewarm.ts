@@ -2,12 +2,13 @@
 // (packages/core/src/leg-cache.ts) before a bot walks them. A cold plan costs a live walk 10 to 92 s (56 WALK_NO_ROUTE
 // lines over 10 s in one day, 16 over 45 s); the same trip planned again in a new process with the store from the
 // first takes 7.4 s against 107 s.
-// Usage: bun tools/route-prewarm.ts [--logs <dir>] [--hours 24] [--min-ms 5000] [--budget-ms 1200000] [--store <file>] [--root <checkout for status rows>] [--force] [--dry]
+// Usage: bun tools/route-prewarm.ts [--logs <dir>] [--hours 24] [--min-ms 5000] [--budget-ms 1200000] [--store <file>] [--root <checkout for status rows>] [--ironman] [--force] [--dry]
 // live-update (packages/fleet/src/live-update/reload.ts) starts it after an update that changes route code.
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { freemem, setPriority } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import type { Tile } from '../packages/core/src/world';
+import type { Account, Tile } from '../packages/core/src/world';
+import { PLACE_HUBS } from './ironman-travel';
 
 const root = resolve(import.meta.dir, '..');
 export const PREWARM_FREE_GB = 7; // FREE_FLOOR_GB (4) plus one route world (about 2.5 GB) and a margin
@@ -80,6 +81,119 @@ export function slowWalks(text: string, bot: string, minMs: number): SlowWalk[] 
     return [...best.values()].sort((a, b) => b.ms - a.ms);
 }
 
+export const IRONMAN_SEED_BOT = 'ironman-seed';
+export const IRONMAN_EXTRA_HUBS: Readonly<Record<string, Tile>> = {
+    'wizards-tower': { x: 3109, z: 3167, level: 0 },
+    'gnome-stronghold': { x: 2461, z: 3382, level: 0 },
+};
+export const IRONMAN_SEED_HUBS: Readonly<Record<string, Tile>> = {
+    ...PLACE_HUBS,
+    ...IRONMAN_EXTRA_HUBS,
+};
+export const IRONMAN_SEED_LEGS: ReadonlyArray<readonly [string, string]> = [
+    ['ardougne', 'falador'],
+    ['falador', 'ardougne'],
+    ['falador', 'lumbridge'],
+    ['lumbridge', 'falador'],
+    ['wizards-tower', 'ardougne'],
+    ['ardougne', 'wizards-tower'],
+    ['gnome-stronghold', 'ardougne'],
+    ['ardougne', 'gnome-stronghold'],
+    ['draynor', 'varrock'],
+    ['varrock', 'draynor'],
+    ['draynor', 'falador'],
+    ['falador', 'draynor'],
+    ['draynor', 'catherby'],
+    ['catherby', 'draynor'],
+    ['lumbridge', 'draynor'],
+    ['draynor', 'lumbridge'],
+    ['lumbridge', 'varrock'],
+    ['varrock', 'lumbridge'],
+    ['lumbridge', 'al-kharid'],
+    ['al-kharid', 'lumbridge'],
+    ['lumbridge', 'wizards-tower'],
+    ['wizards-tower', 'lumbridge'],
+    ['varrock', 'edgeville'],
+    ['edgeville', 'varrock'],
+    ['varrock', 'falador'],
+    ['falador', 'varrock'],
+    ['falador', 'catherby'],
+    ['catherby', 'falador'],
+    ['catherby', 'ardougne'],
+    ['ardougne', 'catherby'],
+    ['ardougne', 'yanille'],
+    ['yanille', 'ardougne'],
+    ['ardougne', 'fremennik'],
+    ['fremennik', 'ardougne'],
+    ['ardougne', 'karamja'],
+    ['karamja', 'ardougne'],
+    ['karamja', 'shilo'],
+    ['shilo', 'karamja'],
+];
+
+const walkKey = (from: Tile, to: Tile): string => `${from.level},${from.x},${from.z}>${to.level},${to.x},${to.z}`;
+
+/** Builds deduped Ironman hub and slow-leg seed walks so cold leg stores never start empty. */
+export function ironmanSeedWalks(bot = IRONMAN_SEED_BOT): SlowWalk[] {
+    const seen = new Set<string>();
+    const out: SlowWalk[] = [];
+    for (const [fromHub, toHub] of IRONMAN_SEED_LEGS) {
+        const from = IRONMAN_SEED_HUBS[fromHub];
+        const to = IRONMAN_SEED_HUBS[toHub];
+        if (!from || !to) continue;
+        const key = walkKey(from, to);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ bot, from, to, ms: 0 });
+    }
+    return out;
+}
+
+/** Collects slow walks from recent logs, seeding Ironman hub legs when `--ironman` is set or logs have none. */
+export function collectPrewarmWalks(opts: {
+    logsDir: string;
+    hours: number;
+    minMs: number;
+    ironman?: boolean;
+    nowMs?: number;
+}): SlowWalk[] {
+    const since = (opts.nowMs ?? Date.now()) - opts.hours * 3_600_000;
+    const best = new Map<string, SlowWalk>();
+    if (existsSync(opts.logsDir)) {
+        for (const f of readdirSync(opts.logsDir)) {
+            if (!f.endsWith('.log') || f.startsWith('host-')) continue;
+            const p = join(opts.logsDir, f);
+            if (statSync(p).mtimeMs < since) continue;
+            for (const w of slowWalks(readFileSync(p, 'utf8'), basename(f, '.log'), opts.minMs)) {
+                const key = walkKey(w.from, w.to);
+                const old = best.get(key);
+                if (!old || old.ms < w.ms) best.set(key, w);
+            }
+        }
+    }
+    if (opts.ironman || best.size === 0) {
+        for (const seed of ironmanSeedWalks()) {
+            const key = walkKey(seed.from, seed.to);
+            if (!best.has(key)) best.set(key, seed);
+        }
+    }
+    return [...best.values()].sort((a, b) => b.ms - a.ms);
+}
+
+/** Fallback Account profile for Ironman seed walks when no live status snapshot exists yet. */
+export function defaultIronmanSeedAccount(): Account {
+    return {
+        skills: {},
+        baseSkills: {},
+        combatLevel: 3,
+        varps: {},
+        items: [],
+        coins: 1000,
+        unlocks: [],
+        questStages: {},
+    };
+}
+
 // An account for the route search from a bot's status row: its levels and pack (door-policy.ts accountFromState).
 export async function statusAccount(bot: string, dirs: readonly string[]) {
     const { accountFromState } = await import('../packages/core/src/door-policy');
@@ -96,9 +210,18 @@ export async function statusAccount(bot: string, dirs: readonly string[]) {
     return null;
 }
 
+export async function resolvePrewarmAccount(bot: string, dirs: readonly string[]): Promise<Account | null> {
+    const direct = await statusAccount(bot, dirs);
+    if (direct) return direct;
+    if (bot === IRONMAN_SEED_BOT) {
+        return (await statusAccount('IronHaggis', dirs)) ?? defaultIronmanSeedAccount();
+    }
+    return null;
+}
+
 if (import.meta.main) {
     if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
-        console.log('Usage: bun tools/route-prewarm.ts [--logs <dir>] [--hours 24] [--min-ms 5000] [--budget-ms 1200000] [--walk-budget-ms 25000] [--pace-ms 500] [--store <file>] [--root <checkout>] [--force] [--dry]');
+        console.log('Usage: bun tools/route-prewarm.ts [--logs <dir>] [--hours 24] [--min-ms 5000] [--budget-ms 1200000] [--walk-budget-ms 25000] [--pace-ms 500] [--store <file>] [--root <checkout>] [--ironman] [--force] [--dry]');
         process.exit(0);
     }
     const arg = (name: string, d: string) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] ?? d : d; };
@@ -106,7 +229,7 @@ if (import.meta.main) {
     const minMs = Number(arg('--min-ms', '5000')), budgetMs = Number(arg('--budget-ms', '1200000'));
     const walkBudgetMs = Math.max(1_000, Number(arg('--walk-budget-ms', String(DEFAULT_PREWARM_WALK_BUDGET_MS))));
     const paceMs = Math.max(0, Number(arg('--pace-ms', String(DEFAULT_PREWARM_PACE_MS))));
-    const dry = process.argv.includes('--dry'), force = process.argv.includes('--force');
+    const dry = process.argv.includes('--dry'), force = process.argv.includes('--force'), ironman = process.argv.includes('--ironman');
     const useService = !process.argv.includes('--store');
     const base = resolve(arg('--root', root)), statusDirs = [join(base, '.practice', 'live', 'status'), join(base, '.practice', 'status')];
     const stampDir = join(root, '.practice', 'route-prewarm'), stamp = join(stampDir, 'last.json');
@@ -115,18 +238,10 @@ if (import.meta.main) {
     const freeGB = freemem() / 2 ** 30;
     if (freeGB < PREWARM_FREE_GB) { console.log(`PREWARM skip: ${freeGB.toFixed(1)} GB free, under ${PREWARM_FREE_GB} GB`); process.exit(0); }
     try { setPriority(process.pid, 19); } catch { /* lowest priority is a courtesy */ }
-    const since = Date.now() - hours * 3_600_000, walks: SlowWalk[] = [];
-    for (const f of readdirSync(logs)) {
-        if (!f.endsWith('.log') || f.startsWith('host-')) continue;
-        const p = join(logs, f);
-        if (statSync(p).mtimeMs < since) continue;
-        walks.push(...slowWalks(readFileSync(p, 'utf8'), basename(f, '.log'), minMs));
-    }
-    walks.sort((a, b) => b.ms - a.ms);
-    console.log(`PREWARM walks=${walks.length} minMs=${minMs} budgetMs=${budgetMs} walkBudgetMs=${walkBudgetMs} paceMs=${paceMs}${dry ? ' dry' : ''}`);
+    const walks = collectPrewarmWalks({ logsDir: logs, hours, minMs, ironman });
+    console.log(`PREWARM walks=${walks.length} minMs=${minMs} budgetMs=${budgetMs} walkBudgetMs=${walkBudgetMs} paceMs=${paceMs}${ironman ? ' ironman' : ''}${dry ? ' dry' : ''}`);
     if (dry) { for (const w of walks) console.log(`PREWARM walk ${w.bot} ${JSON.stringify(w.from)} -> ${JSON.stringify(w.to)} ${w.ms} ms`); process.exit(0); }
     const { bankStock } = await import('../packages/core/src/trip');
-    type Acct = NonNullable<Awaited<ReturnType<typeof statusAccount>>>;
     const readServiceHealth = useService ? await (async () => {
         const { discoverRouteService } = await import('../packages/core/src/route-query');
         return async (): Promise<RouteHealthSample | null> => {
@@ -144,14 +259,14 @@ if (import.meta.main) {
         if (useService) {
             process.env.ROUTE_SERVICE = '1';
             const { planTripOffThread } = await import('../packages/core/src/route-plan');
-            return (w: SlowWalk, acct: Acct, ms: number) => planTripOffThread(w.from, w.to, acct, bankStock(w.bot, { base }), ms, 0, { priority: 'low' });
+            return (w: SlowWalk, acct: Account, ms: number) => planTripOffThread(w.from, w.to, acct, bankStock(w.bot, { base }), ms, 0, { priority: 'low' });
         }
         const [{ loadPathfinding }, { createWorld, rsPathLength }, { planTrip }, { legCache }] = await Promise.all([
             import('../packages/core/src/pathcache'), import('../packages/core/src/world'), import('../packages/core/src/trip'), import('../packages/core/src/leg-cache'),
         ]);
         await loadPathfinding();
         const world = createWorld({ pathLength: await rsPathLength({ legs: legCache(resolve(arg('--store', ''))) }) });
-        return async (w: SlowWalk, acct: Acct, ms: number) => planTrip(world, w.from, w.to, acct, bankStock(w.bot, { base }), undefined, undefined, { deadline: performance.now() + ms });
+        return async (w: SlowWalk, acct: Account, ms: number) => planTrip(world, w.from, w.to, acct, bankStock(w.bot, { base }), undefined, undefined, { deadline: performance.now() + ms });
     })();
     const end = Date.now() + budgetMs;
     let done = 0;
@@ -170,7 +285,7 @@ if (import.meta.main) {
         }
         const left = end - Date.now();
         if (left <= 0) break;
-        const acct = await statusAccount(w.bot, statusDirs);
+        const acct = await resolvePrewarmAccount(w.bot, statusDirs);
         if (!acct) continue;
         const t0 = performance.now(), plan = await planWalk(w, acct, Math.min(left, walkBudgetMs));
         done++;

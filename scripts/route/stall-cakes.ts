@@ -8,6 +8,7 @@
 import { openBot, settle } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks } from '../../packages/core/src/ticks';
+import { sessionWalker, walkPath, type PathDeps } from '../../packages/core/src/walk';
 import { stallRecipes, type StallRecipe, type StallSight } from '../../packages/workers/src/gather';
 import { STALL_SPOT } from '../trooper-food';
 import { walk } from './smith-unlock';
@@ -132,6 +133,7 @@ export async function stallCakes(s: Session, want = 6, cap = 1200) {
     }
 
     const badUntil = new Map<string, number>();
+    let walkerPromise: Promise<PathDeps> | null = null;
     let stolen = 0, refused = 0;
     const floor = Math.ceil((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) / 2);
     while (cakes(s) < want && s.tick() < deadline) {
@@ -168,7 +170,14 @@ export async function stallCakes(s: Session, want = 6, cap = 1200) {
             continue;
         }
         if (cheb(choice.tile, here) > 0) {
-            await s.bot.walkTo(choice.tile.x, choice.tile.z, 0, { timeout: 8000 });
+            if (typeof s.direct === 'function' && typeof s.onTick === 'function' && Boolean(s.client)) {
+                const walker = await (walkerPromise ??= sessionWalker(s, { noFareFloat: true }));
+                await walkPath(walker, [{ x: choice.tile.x, z: choice.tile.z, tol: 0 }], {
+                    stop: () => s.tick() >= deadline,
+                });
+            } else {
+                await s.bot.walkTo(choice.tile.x, choice.tile.z, 0, { timeout: 8000 });
+            }
             const p = hereNow();
             if (!p || p.x !== choice.tile.x || p.z !== choice.tile.z) {
                 badUntil.set(`${choice.tile.x},${choice.tile.z}`, s.tick() + 200);

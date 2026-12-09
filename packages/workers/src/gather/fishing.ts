@@ -13,7 +13,7 @@ import {
     sessionDied,
     settle,
 } from '../../../core/src/bot';
-import { depositBatchFast, fastBankWaitUntil, hasFastBankDirect, tryOpenBankerNpc, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, tryOpenBankerNpc, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
@@ -1475,8 +1475,10 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
             }
         }
         if (!s.sdk.getState()?.bank?.isOpen) {
-            const b = await s.bot.openBank();
-            if (!b.success) {
+            const b = hasFastBankDirect(s)
+                ? await ensureBankOpen(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 6, timeoutTicks: 12, stop: over })
+                : await s.bot.openBank().then(r => ({ ok: r.success, message: r.message }));
+            if (!b.ok) {
                 console.log(`WARN openBank failed: ${b.message}`);
                 if (++consecutiveBankFails >= 3) throw Error(`gather-fish openBank failed: ${b.message}`);
                 await waitTicks(s, 1);
@@ -1537,7 +1539,13 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
                 maxCost: 50,
                 bankSpot: CATHERBY_BANK,
                 walkTo: async spot => walk(spot.x, spot.z, 2),
-                openBank: () => s.bot.openBank(),
+                openBank: () =>
+                    hasFastBankDirect(s)
+                        ? ensureBankOpen(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 6, timeoutTicks: 12, stop: over }).then(r => ({
+                              success: r.ok,
+                              message: r.message,
+                          }))
+                        : s.bot.openBank(),
                 stop: over,
             });
             if (!ensured.ok || !inv().some(i => requiredTool.test(i.name))) {
@@ -3870,14 +3878,24 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
             if (invLen() >= 28) {
                 activeNet = undefined;
                 await go(NET_TO_BANK, 'to Draynor bank');
-                const ob = await s.bot.openBank();
-                if (FINITE && !ob.success) end(false, 'finite net deposit bank unavailable');
-                if (ob.success) {
+                const ob = fastDirect
+                    ? await ensureBankOpen(s as any, { targetBank: FC_BANK, boundsRadius: 6, timeoutTicks: 12, stop: over })
+                    : await s.bot.openBank().then(r => ({ ok: r.success }));
+                if (FINITE && !ob.ok) end(false, 'finite net deposit bank unavailable');
+                if (ob.ok) {
+                    const shrimpIds = [...new Set(inv().filter(i => /^raw (shrimps|anchovies)$/i.test(i.name)).map(i => i.id))];
+                    if (shrimpIds.length > 0 && fastDirect) {
+                        await depositBatchFast(s as any, shrimpIds.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s as any), { timeoutTicks: 6 });
+                    }
                     for (const name of ['Raw shrimps', 'Raw anchovies']) {
                         const cnt = countItems(s, new RegExp(`^${name}$`, 'i'));
                         if (cnt > 0) await s.bot.depositItem(new RegExp(`^${name}$`, 'i'), -1);
                     }
-                    await s.bot.closeBank();
+                    if (fastDirect) {
+                        await s.direct({ type: 'closeModal', reason: 'SDK' });
+                        await waitUntil(s, () => over() || !st()?.bank?.isOpen, { timeoutTicks: 2 });
+                    }
+                    if (st()?.bank?.isOpen) await s.bot.closeBank();
                 }
                 if (fish() >= 20) break;
                 await go(BANK_TO_NET, 'to Draynor net spot');

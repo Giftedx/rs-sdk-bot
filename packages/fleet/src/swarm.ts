@@ -11,6 +11,7 @@ import { spawn as spawnChild } from 'node:child_process';
 import { freemem, hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defaultActivityCatalog, createRateStore, OutcomeClassifier, type AccountActiveJob, type AccountPlan, type PlannedStep } from '../../brain/src/index';
+import { warmStaticBotTables } from '../../core/src/bot';
 import { DEFAULT_MARKET_COOLDOWN_MS, isClaimHeldResult, shopRestockCooldownMs, shopStockWaitText } from '../../brain/src/outcome-classifier';
 import { fencedInAt, isStrandedPosition } from '../../brain/src/snapshot';
 import { noOpRunsFile, NoOpRunGuard, statusFingerprint, type RunFingerprint } from '../../core/src/noop-runs';
@@ -1980,6 +1981,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
     process.on('exit', cleanupOwner);
 
     const knowledgeRoot = existsSync(join(root, 'knowledge', 'items.json')) ? root : repoRoot;
+    void warmStaticBotTables().catch(() => {});
     const catalog = defaultActivityCatalog(knowledgeRoot);
     const getCatalog = () => catalog;
     const rateStore = createRateStore({ catalog, root, persist: true });

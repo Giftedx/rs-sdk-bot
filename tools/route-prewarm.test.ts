@@ -1,8 +1,20 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { shouldYieldToLiveTraffic, slowWalks, statusAccount, waitForRouteServiceIdle } from './route-prewarm';
+import { join, resolve } from 'node:path';
+import { PLACE_HUBS } from './ironman-travel';
+import {
+    IRONMAN_SEED_BOT,
+    IRONMAN_SEED_HUBS,
+    collectPrewarmWalks,
+    defaultIronmanSeedAccount,
+    ironmanSeedWalks,
+    resolvePrewarmAccount,
+    shouldYieldToLiveTraffic,
+    slowWalks,
+    statusAccount,
+    waitForRouteServiceIdle,
+} from './route-prewarm';
 
 test('the account of a status row keeps its levels, pack, quest stages, varps and unlocks', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'route-prewarm-'));
@@ -74,4 +86,75 @@ test('shouldYieldToLiveTraffic and waitForRouteServiceIdle back off while live b
     );
     expect(expired).toEqual({ ready: false, yields: 2 });
     expect(sleeps2).toEqual([100, 150]);
+});
+
+test('ironmanSeedWalks derives hub and slow-leg seed walks from PLACE_HUBS and landmarks', () => {
+    const seeds = ironmanSeedWalks();
+    expect(seeds.length).toBeGreaterThan(20);
+    const keys = new Set(seeds.map(w => `${w.from.x},${w.from.z}>${w.to.x},${w.to.z}`));
+    expect(keys.size).toBe(seeds.length);
+    const pair = (a: string, b: string) =>
+        `${IRONMAN_SEED_HUBS[a]!.x},${IRONMAN_SEED_HUBS[a]!.z}>${IRONMAN_SEED_HUBS[b]!.x},${IRONMAN_SEED_HUBS[b]!.z}`;
+
+    expect(IRONMAN_SEED_HUBS.ardougne).toEqual(PLACE_HUBS.ardougne!);
+    expect(IRONMAN_SEED_HUBS.falador).toEqual(PLACE_HUBS.falador!);
+    expect(keys.has(pair('ardougne', 'falador'))).toBe(true);
+    expect(keys.has(pair('falador', 'ardougne'))).toBe(true);
+    expect(keys.has(pair('falador', 'lumbridge'))).toBe(true);
+    expect(keys.has(pair('wizards-tower', 'ardougne'))).toBe(true);
+    expect(keys.has(pair('gnome-stronghold', 'ardougne'))).toBe(true);
+    expect(keys.has(pair('draynor', 'varrock'))).toBe(true);
+    expect(keys.has(pair('draynor', 'falador'))).toBe(true);
+    expect(keys.has(pair('draynor', 'catherby'))).toBe(true);
+});
+
+test('collectPrewarmWalks seeds Ironman legs on empty/missing logs and with --ironman, without duplicating log walks', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'route-prewarm-seed-'));
+    try {
+        const missingLogs = join(dir, 'missing');
+        const emptySeed = collectPrewarmWalks({ logsDir: missingLogs, hours: 24, minMs: 5000 });
+        expect(emptySeed.length).toBe(ironmanSeedWalks().length);
+
+        const logsDir = join(dir, 'logs');
+        const ard = PLACE_HUBS.ardougne!;
+        const fal = PLACE_HUBS.falador!;
+        mkdirSync(logsDir, { recursive: true });
+        writeFileSync(join(logsDir, 'sample.log'), [
+            `WALK_PLAN_SLOW ${JSON.stringify({ from: ard, to: fal, ms: 22_000 })}`,
+            'WALK_NO_ROUTE {"from":{"x":3222,"z":3218,"level":0},"to":{"x":3225,"z":3218,"level":0},"ms":100}',
+        ].join('\n'));
+
+        const withoutFlag = collectPrewarmWalks({ logsDir, hours: 24, minMs: 5000, ironman: false });
+        expect(withoutFlag).toEqual([{ bot: 'sample', from: ard, to: fal, ms: 22_000 }]);
+
+        const withFlag = collectPrewarmWalks({ logsDir, hours: 24, minMs: 5000, ironman: true });
+        expect(withFlag[0]).toEqual({ bot: 'sample', from: ard, to: fal, ms: 22_000 });
+        expect(withFlag.length).toBe(ironmanSeedWalks().length);
+
+        const fallbackAcct = await resolvePrewarmAccount(IRONMAN_SEED_BOT, [join(dir, 'no-status')]);
+        expect(fallbackAcct).toEqual(defaultIronmanSeedAccount());
+        expect(await resolvePrewarmAccount('MissingBot', [join(dir, 'no-status')])).toBeNull();
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('route-prewarm CLI --dry --ironman with empty logs never emits PREWARM walks=0', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'route-prewarm-cli-'));
+    try {
+        const proc = Bun.spawn(
+            [process.execPath, 'tools/route-prewarm.ts', '--logs', dir, '--ironman', '--force', '--dry'],
+            { cwd: resolve(import.meta.dir, '..'), stdout: 'pipe', stderr: 'pipe', windowsHide: true },
+        );
+        const [code, stdout, stderr] = await Promise.all([
+            proc.exited,
+            new Response(proc.stdout).text(),
+            new Response(proc.stderr).text(),
+        ]);
+        expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
+        expect(stdout).not.toContain('PREWARM walks=0');
+        expect(stdout).toMatch(/PREWARM walks=\d+/);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
 });
