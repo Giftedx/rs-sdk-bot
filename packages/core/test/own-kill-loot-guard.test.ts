@@ -3,8 +3,10 @@ import {
     EXPLICIT_GROUND_SPAWNS,
     attachOwnKillLootGuard,
     canFitGroundItem,
+    canSessionLootGroundItem,
     createOwnKillLootGuard,
     isAllowlistedGroundSpawn,
+    isOwnKillLootBlockedResult,
     ownKillLootGuardOf,
     pickupSafeGroundItem,
 } from '../src/loot';
@@ -274,5 +276,42 @@ describe('OwnKillLootGuard in core loot', () => {
         const blocked = await session.direct({ type: 'pickupItem', x: 2557, z: 3445, itemId: 556 });
         expect(blocked.success).toBe(false);
         expect(blocked.reason).toContain('own_kill_loot_guard');
+    });
+
+    test('canSessionLootGroundItem and isOwnKillLootBlockedResult classify unowned, allowlisted, and own-kill piles', async () => {
+        const st: any = {
+            tick: 100,
+            player: { name: 'Tester', worldX: 3232, worldZ: 3298, level: 0, combat: { targetType: 'none', targetIndex: -1 } },
+            nearbyPlayers: [],
+            nearbyNpcs: [{ index: 9, id: 41, x: 3234, z: 3298, size: 1, hp: 3 }],
+            inventory: [],
+            groundItems: [{ id: 2138, x: 3231, z: 3300, count: 1, reachable: true }],
+        };
+        const session = makeMockSession(st);
+
+        // Unguarded session permits querying without error
+        expect(canSessionLootGroundItem(session, { id: 2138, x: 3231, z: 3300, reachable: true })).toBe(true);
+
+        const handle = attachOwnKillLootGuard(session);
+        // Unowned drop is false; allowlisted Varrock thread spawn is true
+        expect(canSessionLootGroundItem(session, { id: 2138, x: 3231, z: 3300, reachable: true })).toBe(false);
+        expect(canSessionLootGroundItem(session, { id: 1734, x: 3286, z: 3491, reachable: true })).toBe(true);
+
+        // Own kill drop becomes allowed
+        await session.direct({ type: 'interactNpc', npcIndex: 9, optionIndex: 2, reason: 'SDK' });
+        st.nearbyNpcs[0].hp = 0;
+        st.groundItems.push({ id: 2138, x: 3234, z: 3298, count: 1, reachable: true });
+        session.stepTick(101);
+        expect(canSessionLootGroundItem(session, { id: 2138, x: 3234, z: 3298, reachable: true })).toBe(true);
+
+        // Stopping guard restores unguarded behavior
+        handle.stop();
+        expect(canSessionLootGroundItem(session, { id: 2138, x: 3231, z: 3300, reachable: true })).toBe(true);
+
+        // Matches both reason-tagged direct replies and message-only bot.pickupItem replies
+        expect(isOwnKillLootBlockedResult({ success: false, reason: 'own_kill_loot_guard', message: 'blocked' })).toBe(true);
+        expect(isOwnKillLootBlockedResult({ success: false, message: 'OwnKillLootGuard blocked non-own-kill ground item 2138 at 3231,3300,0' })).toBe(true);
+        expect(isOwnKillLootBlockedResult({ success: false, reason: 'cant_reach', message: 'no route' })).toBe(false);
+        expect(isOwnKillLootBlockedResult({ success: true })).toBe(false);
     });
 });

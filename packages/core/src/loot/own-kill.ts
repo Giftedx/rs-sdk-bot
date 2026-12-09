@@ -711,8 +711,42 @@ export async function pickupSafeGroundItem(
 }
 
 const sessionGuards = new WeakMap<object, OwnKillLootGuard>();
+const sessionGuardExtraAllowlist = new WeakMap<object, readonly FixedGroundSpawn[] | undefined>();
 
 export const ownKillLootGuardOf = (s: object): OwnKillLootGuard | undefined => sessionGuards.get(s);
+
+/**
+ * Queries the active session's `OwnKillLootGuard` (if attached) before issuing a ground `pickupItem`
+ * so gather/loot loops skip unowned drops at zero tick cost instead of hitting blocked retries.
+ */
+export function canSessionLootGroundItem(
+    s: object,
+    item: { id: number; x: number; z: number; reachable?: boolean },
+    opts: { allowUnreachable?: boolean } = {},
+): boolean {
+    const guard = sessionGuards.get(s);
+    if (!guard) return true;
+    const sess = s as Partial<Pick<Session, 'sdk' | 'tick'>>;
+    const st = sess.sdk?.getState?.();
+    if (!st?.player) return true;
+    const now = typeof sess.tick === 'function' ? sess.tick() : (st.tick ?? 0);
+    const level = st.player.level ?? 0;
+    const extraAllowlist = sessionGuardExtraAllowlist.get(s);
+    guard.observe(st, now);
+    const allowUnreachable = Boolean(opts.allowUnreachable) || isAllowlistedGroundSpawn(item, level, extraAllowlist);
+    return guard.canLoot(st, item, now, { allowUnreachable, extraAllowlist });
+}
+
+/**
+ * Matches a failed pickup result caused by `OwnKillLootGuard`, including via `bot.pickupItem` where
+ * the SDK drops `result.reason` and preserves only the guard's message text.
+ */
+export function isOwnKillLootBlockedResult(res: unknown): boolean {
+    if (!res || typeof res !== 'object') return false;
+    const r = res as { success?: boolean; reason?: unknown; message?: unknown };
+    if (r.success !== false) return false;
+    return r.reason === 'own_kill_loot_guard' || /OwnKillLootGuard|own_kill_loot_guard/i.test(String(r.message ?? ''));
+}
 
 export interface AttachOwnKillLootGuardOptions {
     guard?: OwnKillLootGuard;
@@ -747,6 +781,7 @@ export function attachOwnKillLootGuard(
         maxFiredAmmoAgeTicks: opts.maxFiredAmmoAgeTicks,
     });
     sessionGuards.set(s, guard);
+    sessionGuardExtraAllowlist.set(s, opts.extraAllowlist);
     const log = opts.log ?? ((line: string) => console.log(line));
     let stopped = false;
 
@@ -871,7 +906,10 @@ export function attachOwnKillLootGuard(
         if (directWrapper && s.direct === directWrapper) {
             (s as { direct: Session['direct'] }).direct = origDirect!;
         }
-        if (sessionGuards.get(s) === guard) sessionGuards.delete(s);
+        if (sessionGuards.get(s) === guard) {
+            sessionGuards.delete(s);
+            sessionGuardExtraAllowlist.delete(s);
+        }
     };
 
     void s.ended?.then(stop, stop);

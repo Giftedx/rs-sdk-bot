@@ -2,6 +2,7 @@
 import { ensureBankOpen, withdrawBatchFast, type BankTargetPoint } from '../../../core/src/bank-trip';
 import { depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
+import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 
 export interface QuestPrepHandle {
     s: Session;
@@ -195,15 +196,24 @@ export async function pickupGroundItem(
     if (q.cnt(itemId) >= wantTotal) return true;
     await q.travel(label, { x: area.x, z: area.z, tol: area.tol ?? 2 });
     const deadline = q.s.tick() + maxWaitTicks;
+    const failedLootUntil = new Map<string, number>();
     while (q.cnt(itemId) < wantTotal && q.s.tick() < deadline) {
         await q.guard(label);
+        const curTick = q.s.tick();
         const g = (q.st()?.groundItems ?? [])
-            .filter((it: any) => it.id === itemId && Math.max(Math.abs(it.x - area.x), Math.abs(it.z - area.z)) <= 10)
+            .filter((it: any) =>
+                it.id === itemId
+                && Math.max(Math.abs(it.x - area.x), Math.abs(it.z - area.z)) <= 10
+                && canSessionLootGroundItem(q.s, it)
+                && (failedLootUntil.get(`${it.id}:${it.x}:${it.z}`) ?? 0) <= curTick,
+            )
             .sort((a: any, b: any) => Math.max(Math.abs(a.x - (q.pos()?.worldX ?? 0)), Math.abs(a.z - (q.pos()?.worldZ ?? 0))) - Math.max(Math.abs(b.x - (q.pos()?.worldX ?? 0)), Math.abs(b.z - (q.pos()?.worldZ ?? 0))))[0];
         if (g) {
             const before = q.cnt(itemId);
-            await q.s.bot.pickupItem(g);
-            await q.waitUntil(() => q.cnt(itemId) > before, 10);
+            const r: any = await q.s.bot.pickupItem(g);
+            if (!r?.success || !(await q.waitUntil(() => q.cnt(itemId) > before, 10))) {
+                failedLootUntil.set(`${g.id}:${g.x}:${g.z}`, q.s.tick() + (isOwnKillLootBlockedResult(r) ? 300 : 12));
+            }
         } else {
             await q.waitTicks(2);
         }

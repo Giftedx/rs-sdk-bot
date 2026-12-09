@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { gatherItems } from '../src/gather';
 import type { Session } from '../src/inprocess';
+import { attachOwnKillLootGuard } from '../src/loot';
 
 const COINS = 995, BONES = 526;
 
@@ -125,4 +126,155 @@ test('gatherItems climbs down from an upstairs shop before walking to ground cho
     expect(walks.length).toBeGreaterThanOrEqual(1);
     expect(inv.some(i => i.id === 1517)).toBe(true);
     expect(inv.some(i => i.id === 257)).toBe(true);
+});
+
+test('kill gather with active OwnKillLootGuard skips pre-existing unowned drops and kills for own drop', async () => {
+    const RAW_CHICKEN = 2138;
+    const CHICKEN_TILE = { x: 3235, z: 3298 };
+    let tick = 100;
+    const inv: { id: number; name: string; count: number; slot: number }[] = [];
+    const ground: { id: number; x: number; z: number; distance: number; reachable: boolean }[] = [
+        { id: RAW_CHICKEN, x: 3231, z: 3300, distance: 2, reachable: true },
+    ];
+    let npcAlive = true;
+    let npcHp = 3;
+    const pickupCalls: { x: number; z: number; id: number }[] = [];
+    let attacks = 0;
+    const listeners = new Set<() => void>();
+    let endResolve!: (v: { reason: string }) => void;
+    const ended = new Promise<{ reason: string }>(r => { endResolve = r; });
+
+    const client: any = {
+        executeBotAction(action: any) {
+            if (action?.type === 'pickupItem') {
+                pickupCalls.push({ x: action.x, z: action.z, id: action.itemId });
+                inv.push({ id: action.itemId, name: 'Raw chicken', count: 1, slot: inv.length });
+                const idx = ground.findIndex(g => g.id === action.itemId && g.x === action.x && g.z === action.z);
+                if (idx >= 0) ground.splice(idx, 1);
+            }
+            return { success: true, phase: 'dispatch' };
+        },
+    };
+    const stFn = () => ({
+        tick,
+        inventory: inv,
+        player: { name: 'Tester', worldX: CHICKEN_TILE.x, worldZ: CHICKEN_TILE.z, level: 0, combat: { targetType: 'none', targetIndex: -1 } },
+        groundItems: ground,
+        nearbyLocs: [],
+        nearbyPlayers: [],
+        nearbyNpcs: npcAlive ? [{ id: 41, index: 1, name: 'Chicken', x: CHICKEN_TILE.x, z: CHICKEN_TILE.z, distance: 1, inCombat: false, reachable: true, hp: npcHp }] : [],
+        skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }],
+    });
+    const session = {
+        sdk: {
+            getState: stFn,
+            getEquipment: () => [],
+            getSkill: () => ({ level: 99, baseLevel: 99 }),
+        },
+        client,
+        direct: (a: any) => Promise.resolve(client.executeBotAction(a)),
+        ended,
+        tick: () => tick,
+        onTick: (fn: () => void) => {
+            const timer = setInterval(() => { tick++; listeners.forEach(cb => cb()); fn(); }, 1);
+            return () => clearInterval(timer);
+        },
+        bot: {
+            attack: async (npc: any) => {
+                attacks++;
+                const r = client.executeBotAction({ type: 'interactNpc', npcIndex: npc.index, optionIndex: 2, reason: 'SDK' });
+                if (r?.success !== false) {
+                    npcHp = 0;
+                    tick++;
+                    listeners.forEach(cb => cb());
+                    npcAlive = false;
+                    ground.push({ id: RAW_CHICKEN, x: CHICKEN_TILE.x, z: CHICKEN_TILE.z, distance: 1, reachable: true });
+                }
+                return { success: true };
+            },
+            pickupItem: async (item: any) => client.executeBotAction({ type: 'pickupItem', x: item.x, z: item.z, itemId: item.id, reason: 'SDK' }),
+        },
+    } as unknown as Session;
+    // Register tick listener helper before attachOwnKillLootGuard
+    const origOnTick = session.onTick;
+    session.onTick = (cb: () => void) => {
+        if (listeners.size === 0) {
+            const stopTimer = origOnTick(() => {});
+            void ended.then(stopTimer, stopTimer);
+        }
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+    };
+    const guardHandle = attachOwnKillLootGuard(session, { log: () => {} });
+    try {
+        const result = await gatherItems(
+            session,
+            {} as Parameters<typeof gatherItems>[1],
+            [{ id: RAW_CHICKEN, count: 1, how: 'kill' }],
+            async () => ({ ok: true }),
+        );
+        expect(result).toBeNull();
+        expect(attacks).toBe(1);
+        expect(pickupCalls).toEqual([{ x: CHICKEN_TILE.x, z: CHICKEN_TILE.z, id: RAW_CHICKEN }]);
+        expect(inv.some(i => i.id === RAW_CHICKEN)).toBe(true);
+    } finally {
+        guardHandle.stop();
+        endResolve({ reason: 'done' });
+    }
+});
+
+test('kill gather backs off immediately when bot.pickupItem returns a message-only OwnKillLootGuard block', async () => {
+    const RAW_CHICKEN = 2138;
+    const CHICKEN_TILE = { x: 3235, z: 3298 };
+    let tick = 100;
+    const inv: { id: number; name: string; count: number; slot: number }[] = [];
+    const ground: { id: number; x: number; z: number; distance: number; reachable: boolean }[] = [
+        { id: RAW_CHICKEN, x: 3231, z: 3300, distance: 2, reachable: true },
+    ];
+    let npcAlive = true;
+    const blockedAttempts: { x: number; z: number }[] = [];
+    let attacks = 0;
+    const session = {
+        sdk: {
+            getState: () => ({
+                tick,
+                inventory: inv,
+                player: { worldX: CHICKEN_TILE.x, worldZ: CHICKEN_TILE.z, level: 0 },
+                groundItems: ground,
+                nearbyLocs: [],
+                nearbyNpcs: npcAlive ? [{ id: 41, index: 1, name: 'Chicken', x: CHICKEN_TILE.x, z: CHICKEN_TILE.z, distance: 1, inCombat: false, reachable: true }] : [],
+                skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }],
+            }),
+            getEquipment: () => [],
+            getSkill: () => ({ level: 99, baseLevel: 99 }),
+        },
+        tick: () => tick,
+        onTick: (fn: () => void) => { const timer = setInterval(() => { tick++; fn(); }, 1); return () => clearInterval(timer); },
+        bot: {
+            attack: async () => {
+                attacks++;
+                npcAlive = false;
+                ground.push({ id: RAW_CHICKEN, x: CHICKEN_TILE.x, z: CHICKEN_TILE.z, distance: 1, reachable: true });
+                return { success: true };
+            },
+            pickupItem: async (item: any) => {
+                if (item.x === 3231 && item.z === 3300) {
+                    blockedAttempts.push({ x: item.x, z: item.z });
+                    return { success: false, message: 'OwnKillLootGuard blocked non-own-kill ground item 2138 at 3231,3300,0' };
+                }
+                inv.push({ id: item.id, name: 'Raw chicken', count: 1, slot: inv.length });
+                return { success: true };
+            },
+        },
+    } as unknown as Session;
+    const result = await gatherItems(
+        session,
+        {} as Parameters<typeof gatherItems>[1],
+        [{ id: RAW_CHICKEN, count: 1, how: 'kill' }],
+        async () => ({ ok: true }),
+    );
+    expect(result).toBeNull();
+    expect(blockedAttempts).toHaveLength(1);
+    expect(attacks).toBe(1);
+    expect(tick).toBeLessThan(120);
 });
