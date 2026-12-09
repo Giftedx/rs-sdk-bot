@@ -6,7 +6,7 @@ import { openQuest } from './quest-lib';
 
 const DORIC = { x: 2952, z: 3451 };
 
-const q = await openQuest({ cap: 400 });
+const q = await openQuest({ cap: 400, burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });

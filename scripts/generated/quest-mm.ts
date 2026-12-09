@@ -212,18 +212,28 @@ try {
                 await onRetry?.();
             }
             let n = q.npc(re);
-            if (!n && home) { await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]); n = q.npc(re); }
+            if (home && (!n || n.distance > 12)) { await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]); n = q.npc(re); }
             if (!n) { await q.waitTicks(2); continue; }
             // The client sends nothing for an NPC with no route (cant_reach), and a wandering NPC (King Narnode) can
             // stand out of reach for a while: Talk-to goes again every 2 ticks after a refused send and every 20 ticks
-            // with no page, for up to TALK_PAGE_TICKS a try.
+            // with no page, for up to TALK_PAGE_TICKS a try. Re-approach home on target_not_found / cant_reach rather
+            // than spinning on a stale NPC reference.
             const until = q.T() + TALK_PAGE_TICKS;
             while (!q.dialogOpen() && !ok() && q.T() < until) {
-                const m = q.npc(re) ?? n;
-                const tr: any = await q.talkTo(m);
+                const live = q.npc(re);
+                if (!live) {
+                    if (home) await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]);
+                    if (!q.npc(re)) break;
+                    continue;
+                }
+                const tr: any = await q.talkTo(live);
                 if (tr?.success === false) {
                     console.log(`WARN talk ${label}: ${tr.reason ?? ''} ${tr.message ?? ''}`);
-                    await q.waitTicks(2);
+                    if (home && /target_not_found|cant_reach/i.test(String(tr.reason ?? ''))) {
+                        await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]);
+                    } else {
+                        await q.waitTicks(2);
+                    }
                     continue;
                 }
                 await q.waitUntil(() => q.dialogOpen() || ok(), 20);

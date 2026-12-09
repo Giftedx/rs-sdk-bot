@@ -569,4 +569,34 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(src).toContain('if (opts.skipGuardWalk) walker.danger = undefined;');
         expect(src).toContain('p.worldZ <= 3270 || p.worldZ >= 3380');
     });
+
+    test('configureSpecialistGuardEnv preserves DEATH_RECOVERY and explicit caller overrides', async () => {
+        const { configureSpecialistGuardEnv } = await import('./combat-quest-specialists');
+        const keys = ['FLEE_GUARD', 'EAT_GUARD', 'PRAYER_GUARD', 'DEATH_RECOVERY', 'VALUE_GUARD', 'LOOT_WATCH', 'RANDOM_EVENTS'] as const;
+        const saved = Object.fromEntries(keys.map(k => [k, process.env[k]]));
+        try {
+            for (const k of keys) delete process.env[k];
+            configureSpecialistGuardEnv();
+            expect(process.env.DEATH_RECOVERY).toBeUndefined();
+            expect(process.env.FLEE_GUARD).toBe('0');
+            expect(process.env.EAT_GUARD).toBe('0');
+            expect(process.env.PRAYER_GUARD).toBe('0');
+            expect(process.env.VALUE_GUARD).toBe('0');
+            expect(process.env.LOOT_WATCH).toBe('0');
+            expect(process.env.RANDOM_EVENTS).toBe('0');
+
+            process.env.DEATH_RECOVERY = '1';
+            process.env.PRAYER_GUARD = '1';
+            process.env.EAT_GUARD = '1';
+            configureSpecialistGuardEnv();
+            expect(process.env.DEATH_RECOVERY).toBe('1');
+            expect(process.env.PRAYER_GUARD).toBe('1');
+            expect(process.env.EAT_GUARD).toBe('1');
+        } finally {
+            for (const k of keys) {
+                if (saved[k] === undefined) delete process.env[k];
+                else process.env[k] = saved[k];
+            }
+        }
+    });
 });

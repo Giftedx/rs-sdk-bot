@@ -147,7 +147,7 @@ export async function runTaiBwoWannaiTrio(raw:Session,o:TrioOrder,requestStop:()
  const over=()=>fatal()||requestStop()||raw.tick()-start>=o.cap;
  const guard=()=>{if(over()||gear(raw)!==kit||raw.sdk.getState()?.nearbyPlayers.length)throw Error('Trio stopped, original life/kit/owner/isolated area changed at '+phase);targetGuard();};
  const s=trioOwnedActions(raw,guard);
- const q=await openQuest({session:s,cap:o.cap,stop:over,reservedFood:{379:1},food:[379],eatAt:35});
+ const q=await openQuest({session:s,cap:o.cap,stop:over,reservedFood:{379:1},food:[379],strictFood:true,eatAt:35});
  const {default:ClientLocType}=await import(resolve(import.meta.dir,'../../vendor/rs-sdk/server/webclient/src/config/LocType.ts'));guard();
  const logCrossings:Awaited<ReturnType<typeof trioLogCrossing>>[]=[];
  const progress=(id:320|321):number=>client.var?.[id];

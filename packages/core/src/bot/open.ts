@@ -39,7 +39,8 @@ import { finish } from './settle';
 import { currentHostedScope } from './host-scope';
 import { appendShopSeen, shopSeenWatcher } from '../shop-seen';
 
-const NO_GUARD_SCRIPT_RE = /quest|microbot/i;
+const NO_GUARD_SCRIPT_RE = /^quest|microbot/i;
+export const isNoGuardOpenScript = (scriptFile: string): boolean => NO_GUARD_SCRIPT_RE.test(basename(scriptFile));
 const LIVE_GC_INTERVAL_MS = 10 * 60 * 1000;
 let liveGcTimer: ReturnType<typeof setInterval> | null = null;
 let cachedProtectByStyle: ReturnType<typeof import('../prayer-guard').protectByStyle> | null = null;
@@ -158,7 +159,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     const trade = opts.trade;
     const scriptFile = opts.record?.script ?? process.argv[1] ?? '';
     const prayerGuardOn = process.env.PRAYER_GUARD !== '0';
-    const eatGuardOn = process.env.EAT_GUARD !== '0' && !NO_GUARD_SCRIPT_RE.test(basename(scriptFile));
+    const eatGuardOn = process.env.EAT_GUARD !== '0' && !isNoGuardOpenScript(scriptFile);
     const [
         { connectInProcess },
         { ledgerScriptId, startLedger, stalled },
@@ -289,8 +290,10 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         }));
     }
     // Eats plain food in a fight when Hitpoints are low and damage arrives (packages/core/src/eat-guard.ts);
-    // EAT_GUARD=0 turns the guard off. A script with `quest` or `microbot` in its file name gets no guard
-    // (noGuardScript): a fish can be a quest item there, or the script counts each piece of their food.
+    // EAT_GUARD=0 turns the guard off. A script whose basename starts with `quest` or contains `microbot` gets no
+    // guard at login: a fish can be a quest item there, or the script counts each piece of its food.
+    // `aio-quester.ts` keeps the guard active during quest-sweep travel/gathering (it respects `questReserved`) and
+    // hands off cleanly when `sweepPreset` / `openQuest` calls `holdSessionEater(s.sdk)`.
     // It starts after the prayer guard: its tick callback then counts the prayer inputs of the tick before it sends.
     // quest-sweep marks the edible quest items on the session (questReserved); the guard never eats those.
     if (eatGuardMod) {

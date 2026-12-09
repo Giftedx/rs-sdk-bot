@@ -7,7 +7,7 @@ import { openQuest } from './quest-lib';
 const MIZGOG = { x: 3103, z: 3163 };
 const BEADS = [1470, 1472, 1474, 1476];
 
-const q = await openQuest({ cap: 400 });
+const q = await openQuest({ cap: 400, burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });

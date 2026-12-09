@@ -146,3 +146,12 @@ test('closeWithin and settle clear timeout timers so worker processes exit witho
     expect(parsed.closeMs).toBeLessThan(50);
     expect(elapsedMs).toBeLessThan(5000);
 });
+
+test('isNoGuardOpenScript keeps aio-quester guarded while disabling eat-guard on quest-* and microbot* scripts', async () => {
+    const { isNoGuardOpenScript } = await import('../src/bot/open');
+    expect(isNoGuardOpenScript('scripts/aio-quester.ts')).toBe(false);
+    expect(isNoGuardOpenScript('F:\\repo\\scripts\\aio-quester.ts')).toBe(false);
+    for (const s of ['scripts/quest-sweep.ts', 'scripts/generated/quest-crest.ts', 'scripts/Quest-order.ts', 'scripts/microbot-c-clue-guardian.ts']) {
+        expect(isNoGuardOpenScript(s)).toBe(true);
+    }
+});

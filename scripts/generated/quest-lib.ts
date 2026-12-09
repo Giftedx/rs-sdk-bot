@@ -2,7 +2,7 @@
 // walkPath first (it opens doors; SDK collision treats doors as open), clicks sent again when the server drops them
 // inside a p_delay, one dialog page per tick, MILESTONE / WARN lines, and death detection.
 import { openBot, finish, getWorld, accountOf } from '../../packages/core/src/bot';
-import { holdSessionPrayer, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
+import { hasSessionPrayerGuard, holdSessionPrayer, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { startQuestSustain, selectQuestFood, questFoodDefinitions, defaultEatAt } from '../quest-sustain';
@@ -18,10 +18,12 @@ import { basename, join } from 'node:path';
 import { castable } from '../teleport-runes';
 import { fireCast } from '../fire-spells';
 import { needs, reservedEdible } from '../../packages/workers/src/quest/sweep-needs';
-import { inWilderness } from '../../packages/core/src/danger';
+import { inWilderness, isMulti, wildernessLevel } from '../../packages/core/src/danger';
+import { loadOwners } from '../../packages/core/src/fleet';
 import { magicKit, type MagicKit } from '../../packages/core/src/magic-kit';
 import { GIANT_BOWS, GIANT_ARROWS, selectGiantArrows } from '../../packages/core/src/ranged-tiers';
-import { wornWeaponStyle } from '../../packages/core/src/opponent';
+import { readOpponents, wornWeaponStyle, type CombatStyle } from '../../packages/core/src/opponent';
+import { ThreatBook, classifyThreat, PROTECT_LEVELS, type Member, type Sighting, type ThreatClass } from '../../packages/core/src/pvp-threat';
 import { objPack } from '../../packages/core/src/obj-pack';
 
 let sweepTravelMod: Promise<typeof import('../../packages/workers/src/quest/sweep-travel')> | undefined;
@@ -473,18 +475,118 @@ export async function fightForDrop(io: DropFightIO, ticks: number): Promise<Drop
     return ok ? { ok, methods, ticks: io.tick() - t0 } : { ok, detail: `no drop in ${ticks} ticks`, methods, ticks: io.tick() - t0 };
 }
 
+/** Build the quest food list: preferred IDs first with remaining edible foods as fallback unless strictFood or empty. */
+export function resolveQuestFood(food?: readonly number[], strictFood = false): number[] {
+    const all = [...questFoodDefinitions().keys()];
+    if (food === undefined) return all;
+    if (strictFood || food.length === 0) return [...food];
+    const preferred = new Set(food);
+    return [...food, ...all.filter(id => !preferred.has(id))];
+}
+
+function defaultFleetFriends(): ReadonlySet<string> {
+    try {
+        return new Set(loadOwners().keys());
+    } catch {
+        return new Set<string>();
+    }
+}
+
+export function wildCanAttack(me: { x: number; z: number; combat: number }, them: { x: number; z: number; combatLevel: number }): boolean {
+    const a = wildernessLevel(me.x, me.z);
+    const b = wildernessLevel(them.x, them.z);
+    return a > 0 && b > 0 && Math.abs(me.combat - them.combatLevel) <= Math.min(a, b);
+}
+
+export function chooseWildernessProtectIndex(style: CombatStyle | null, prayerLevel: number): number | undefined {
+    const order: readonly CombatStyle[] = style
+        ? [style, ...(['melee', 'magic', 'ranged'] as const).filter(s => s !== style)]
+        : ['melee', 'magic', 'ranged'];
+    for (const candidate of order) {
+        if (prayerLevel >= PROTECT_LEVELS[candidate]) {
+            return candidate === 'ranged' ? PROTECT.missiles : candidate === 'magic' ? PROTECT.magic : PROTECT.melee;
+        }
+    }
+    return undefined;
+}
+
+export interface WildernessThreatWatchOptions {
+    friends?: ReadonlySet<string>;
+    range?: number;
+    attackStyle?: (anim: number, spot: number) => CombatStyle | null;
+}
+
+/** Tracks non-fleet Wilderness players via ThreatBook/classifyThreat and returns active dangerous threats. */
+export function createWildernessThreatWatch(s: Session, opts: WildernessThreatWatchOptions = {}) {
+    const friends = opts.friends ?? defaultFleetFriends();
+    const book = new ThreatBook({
+        friends,
+        weaponStyle: id => wornWeaponStyle(id),
+        attackStyle: opts.attackStyle ?? (() => null),
+        multiAt: (x, z) => isMulti(0, x, z),
+        wildAt: (x, z) => wildernessLevel(x, z),
+    });
+
+    const check = (): ThreatClass[] => {
+        const st = s.sdk.getState();
+        const p = st?.player;
+        if (!p || p.isDead || wildernessLevel(p.worldX, p.worldZ) <= 0) return [];
+        const opps = readOpponents(s.client);
+        const oppByIndex = new Map(opps.map(o => [o.index, o]));
+        const selfSlot = (s.client as { selfSlot?: number } | undefined)?.selfSlot ?? (p as { index?: number }).index;
+        const member: Member = {
+            name: s.name,
+            x: p.worldX,
+            z: p.worldZ,
+            combat: p.combatLevel ?? 3,
+            prayer: st?.prayers?.prayerPoints ?? 0,
+            prayerLevel: s.sdk.getSkill('Prayer')?.level ?? 1,
+            hp: p.hp,
+        };
+        const sightings: Sighting[] = [];
+        for (const q of st?.nearbyPlayers ?? []) {
+            if (!q?.name || q.name.toLowerCase() === s.name.toLowerCase()) continue;
+            const opp = oppByIndex.get(q.index);
+            const targeting = q.combatTargetType === 'player' && selfSlot !== undefined && q.combatTargetIndex === selfSlot ? s.name : null;
+            sightings.push({
+                name: q.name,
+                combat: q.combatLevel ?? opp?.combatLevel ?? 3,
+                x: q.x ?? q.worldX,
+                z: q.z ?? q.worldZ,
+                inView: true,
+                worn: opp ? { weapon: opp.worn.rhand, torso: opp.worn.torso, legs: opp.worn.legs, back: opp.worn.back, hat: opp.worn.hat } : undefined,
+                protect: opp?.protect,
+                skulled: opp?.skulled,
+                targeting,
+            });
+        }
+        const records = book.observe(s.tick(), [member], sightings);
+        return records
+            .map(r => classifyThreat(r, [member], { canAttack: wildCanAttack, range: opts.range }))
+            .filter(c => c.dangerous)
+            .sort((a, b) => Number(b.record.targeting !== null) - Number(a.record.targeting !== null) || a.record.nearest.dist - b.record.nearest.dist);
+    };
+
+    return {
+        inWilderness: () => {
+            const p = s.sdk.getState()?.player;
+            return !!p && wildernessLevel(p.worldX, p.worldZ) > 0;
+        },
+        check,
+    };
+}
+
 // lumbridgeOk: the script teleports to Lumbridge, so a jump there is not a death (respawn and life id still count).
 // name: the account (default process.argv[2]). others: more sessions of a two-account quest (quest-arrav.ts); fail()
 // and end() log them out too.
-export async function openQuest(opts: { session?: Session; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean } = {}) {
+export async function openQuest(opts: { session?: Session; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
     const CAP = opts.cap ?? 3000;
     const BURST = process.env.Q_BURST !== '0' && (opts.burst ?? process.env.Q_BURST === '1');
     if (BURST) noteBursts();
     const EAT_AT = opts.eatAt ?? defaultEatAt;
-    // Without a list of its own a quest eats anything that heals: a live account carries swordfish, cake slices or
-    // trout, not the lobsters a preset does. quest-sweep marks the preset's edible ingredients on the session
-    // (questReserved), and a script's reservedFood adds its own; neither is eaten.
-    const FOOD = opts.food ?? [...questFoodDefinitions().keys()];
+    // Preferred food IDs come first; remaining edible foods act as fallback unless strictFood is set or food is empty.
+    // quest-sweep marks the preset's edible ingredients on the session (questReserved), and reservedFood adds script reserves.
+    const FOOD = resolveQuestFood(opts.food, opts.strictFood);
     const TRACE = opts.trace ?? process.env.Q_TRACE === '1';
     // quest-sweep.ts stages items and travel in its own login, then hands that session over here.
     const handoff = globalThis as { QUEST_SESSION?: Session; QUEST_SESSION_TAKEN?: () => void };
@@ -612,6 +714,11 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     // An eat that the game dropped is sent again, twice at most (sustain.ts dropRetries).
     }},{food:FOOD,eatAt:EAT_AT,reserved:()=>reservedNow(),dropRetries:2,onConsumed:()=>{stats.eats++;}});
     let lastHp = hp();
+    const wildyWatch = opts.wildernessThreat ? createWildernessThreatWatch(s, { friends: opts.threatFriends }) : null;
+    let wildyThreat: ThreatClass | null = null;
+    let wildyProtect: { release(): void } | null = null;
+    let wildyProtectIdx: number | undefined;
+    let wildyToggleTick = -10;
     const off = s.onTick(() => {
         tally.pull();
         const p = pos();
@@ -623,6 +730,31 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         if (h > 0 && h < lastHp) lastHitAt = T();
         lastHp = h;
         if (h > 0 && h <= RETREAT_AT && !retreating && !lowHpPlanned && !foodLeft()) { retreating = true; console.log(`WARN retreat: hp ${h} of ${maxHp()}, no food, at ${T()}`); }
+        if (wildyWatch && p && !p.isDead && !retreating) {
+            const threats = wildyWatch.check();
+            if (threats.length > 0) {
+                const top = threats[0]!;
+                wildyThreat = top;
+                retreating = true;
+                const prayers = st()?.prayers;
+                const prayPts = prayers?.prayerPoints ?? 0;
+                const prayLvl = s.sdk.getSkill('Prayer')?.level ?? 1;
+                const prayIdx = prayPts > 0 ? chooseWildernessProtectIndex(top.cover, prayLvl) : undefined;
+                if (prayIdx !== undefined) {
+                    if (hasSessionPrayerGuard(s.sdk) && process.env.PRAYER_GUARD !== '0') {
+                        if (wildyProtectIdx !== prayIdx) {
+                            wildyProtect?.release();
+                            wildyProtect = protectSessionPrayer(s.sdk, prayIdx);
+                            wildyProtectIdx = prayIdx;
+                        }
+                    } else if (!prayers?.activePrayers?.[prayIdx] && s.tick() - wildyToggleTick >= 3) {
+                        wildyToggleTick = s.tick();
+                        void s.direct({ type: 'togglePrayer', prayerIndex: prayIdx, reason: 'SDK' }).catch(() => undefined);
+                    }
+                }
+                console.log(`WARN wildy threat: ${top.record.name} cb=${top.record.combat} d=${top.record.nearest.dist} wild=${top.record.wild} style=${top.style} targeting=${top.record.targeting ?? '-'} at ${T()}`);
+            }
+        }
         if (p?.isDead || (p && p.respawnCount > respawn0) || (p && life0 !== undefined && p.lifeId !== life0)) stats.died = true;
         if (p && last && Math.max(Math.abs(p.worldX - last.worldX), Math.abs(p.worldZ - last.worldZ)) > 20) {
             jumps.push(`${T()}:${last.worldX},${last.worldZ}->${p.worldX},${p.worldZ},${p.level}`);
@@ -647,7 +779,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     };
     const gains = (): string => SKILLS.map(k => [k, xp(k) - xp0[k]!] as const).filter(([, g]) => g > 0).map(([k, g]) => `${k.toLowerCase()}=${g}`).join(',');
     const all = (): Session[] => [s, ...(opts.others?.() ?? []).filter(o => o !== s)];
-    const dispose = async () => { lowHpPlanned = false; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
+    const dispose = async () => { lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
     const fail = async (why: string): Promise<never> => { await dispose(); const message=`${why} ${sustain.failure()??''} xp=${gains()} ${detail()}`; if(opts.session||opts.keepAlive)throw Error(message); return finish(all(), false, message); };
     // A fight the account cannot win ends the quest before it ends the account: at the hitpoint floor (a quarter of the
     // base level, at least 5) with no food left to eat, the bot teleports out or walks up to RETREAT_TILES away from
@@ -684,11 +816,20 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         const p = pos(), npcs: any[] = st()?.nearbyNpcs ?? [];
         const hostile = npcs.filter(n => n.combatTargetType === 'player' || n.inCombat).sort((a, b) => a.distance - b.distance)[0];
         const foe = hostile ?? npcs.sort((a, b) => a.distance - b.distance)[0];
+        const foeTile = wildyThreat ? { x: wildyThreat.record.x, z: wildyThreat.record.z } : foe && { x: foe.x, z: foe.z };
         const hpAtStart = hp();
-        console.log(`RETREAT hp ${hpAtStart} of ${maxHp()} at ${T()} ${p.worldX},${p.worldZ},${p.level} foe=${foe ? `${foe.name}@${foe.x},${foe.z}` : '-'}`);
+        const threatTag = wildyThreat ? `wilderness threat ${wildyThreat.record.name}(wild=${wildyThreat.record.wild},style=${wildyThreat.style})` : null;
+        console.log(`RETREAT hp ${hpAtStart} of ${maxHp()} at ${T()} ${p.worldX},${p.worldZ},${p.level} foe=${wildyThreat ? `${wildyThreat.record.name}@${wildyThreat.record.x},${wildyThreat.record.z}` : foe ? `${foe.name}@${foe.x},${foe.z}` : '-'}`);
+        const finishRetreat = (how: string): Promise<never> => fail(threatTag
+            ? (stats.died ? `died during ${label} (${threatTag}, hp ${hpAtStart} of ${maxHp()}, ${how})` : `${threatTag} during ${label}: hp ${hpAtStart} of ${maxHp()}, ${how}`)
+            : retreatFailure(label, stats.died, hpAtStart, maxHp(), how));
         const safe = () => stats.died || (!pos()?.combat?.inCombat && T() - lastHitAt > COMBAT_LOGOUT_TICKS);
         let how = 'no teleport, no walk, no foe';
-        const tele = retreatTeleport(opts.retreatTeleports?.() ?? RETREAT_TELEPORTS, canCast);
+        if (wildyThreat && opts.escapeThreat && !stats.died) {
+            const escaped = await opts.escapeThreat(wildyThreat, s).catch(() => undefined);
+            if (escaped?.handled) return finishRetreat(escaped.how);
+        }
+        const tele = wildernessLevel(p.worldX, p.worldZ) <= 20 ? retreatTeleport(opts.retreatTeleports?.() ?? RETREAT_TELEPORTS, canCast) : undefined;
         if (tele && !stats.died) {
             const at0 = pos();
             const jumped = (): boolean => { const q = pos(); return !!q && !!at0 && (q.level !== at0.level || Math.max(Math.abs(q.worldX - at0.worldX), Math.abs(q.worldZ - at0.worldZ)) > 20); };
@@ -697,11 +838,11 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             await waitUntil(s, () => stats.died || jumped(), { timeoutTicks: 8 });
             lastCastAt = T();
             console.log(`RETREAT_TELEPORT ${JSON.stringify({ label, comp: tele, jumped: jumped(), died: stats.died, at: pos() && { x: pos()!.worldX, z: pos()!.worldZ, level: pos()!.level } })}`);
-            if (jumped() && !stats.died) return fail(retreatFailure(label, false, hpAtStart, maxHp(), `teleported by ${tele}`));
+            if (jumped() && !stats.died) return finishRetreat(`teleported by ${tele}`);
             how = `${tele} gave no jump`;
         }
         let to: { x: number; z: number } | undefined;
-        for (const t of retreatTiles({ x: p.worldX, z: p.worldZ }, foe && { x: foe.x, z: foe.z }, RETREAT_TILES)) {
+        for (const t of retreatTiles({ x: p.worldX, z: p.worldZ }, foeTile, RETREAT_TILES)) {
             if (stats.died) break;
             const r: any = await s.direct({ type: 'walkTo', x: t.x, z: t.z, running: true, reason: 'SDK' });
             if (r && r.success === false) continue;
@@ -714,7 +855,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
                 if (i > 0) await s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
                 if (await waitUntil(s, safe, { timeoutTicks: 40 })) break;
             }
-        } else if (hostile && !stats.died) {
+        } else if (!wildyThreat && hostile && !stats.died) {
             // Only an NPC in combat: the nearest bystander (a banker, a quest NPC) is never attacked.
             how = 'no walk tile accepted, fought back';
             const present = (): any => (st()?.nearbyNpcs ?? []).find((n: any) => n.index === hostile.index);
@@ -724,7 +865,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             }
             if (!stats.died) await waitUntil(s, safe, { timeoutTicks: 40 });
         }
-        return fail(retreatFailure(label, stats.died, hpAtStart, maxHp(), how));
+        return finishRetreat(how);
     };
     // Before a fight the quest script starts: a fight under half the base hitpoints with no food fails the run here,
     // before the first blow, not at the retreat floor in the fight.

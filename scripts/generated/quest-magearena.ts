@@ -35,6 +35,8 @@
 import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import type { Session } from '../../packages/core/src/inprocess';
+import { waitUntil } from '../../packages/core/src/ticks';
+import { questFoodDefinitions } from '../quest-sustain';
 import { GOD_LOADOUTS, type GodName } from '../pk-kits';
 
 const POOL_CELLAR = { id: 2878, x: 2541, z: 4719 }, POOL_CHAMBER = { id: 2879, x: 2508, z: 4686 };
@@ -54,6 +56,7 @@ export interface MageArenaOptions {
     stopOutside?: boolean;
     stopAtStaff?: boolean;
     keepAlive?: boolean;
+    burst?: boolean;
 }
 
 export async function runQuestMageArena(opts: MageArenaOptions = {}): Promise<void> {
@@ -84,6 +87,32 @@ const q = await openQuest({
     cap: opts.cap ?? 3000,
     eatAt: 45,
     food: [ITEM.food],
+    burst: opts.burst ?? true,
+    wildernessThreat: true,
+    escapeThreat: async (_threat, s) => {
+        const p = () => s.sdk.getState()?.player;
+        const inCellarNow = () => (p()?.worldZ ?? 0) > 4600;
+        if (inCellarNow()) return { handled: true, how: 'already in cellar' };
+        const dist = (t: { x: number; z: number }) => {
+            const cur = p();
+            return cur ? Math.max(Math.abs(cur.worldX - t.x), Math.abs(cur.worldZ - t.z)) : 999;
+        };
+        const inArenaNow = () => {
+            const cur = p();
+            return !!cur && ZONE.some(([x0, z0, x1, z1]) => cur.worldX >= x0 && cur.worldX <= x1 && cur.worldZ >= z0 && cur.worldZ <= z1);
+        };
+        if (inArenaNow() && dist(PORTAL) <= 12) {
+            await s.direct({ type: 'interactLoc', x: PORTAL.x, z: PORTAL.z, locId: PORTAL.id, optionIndex: 1, reason: 'SDK' });
+            await waitUntil(s, () => !inArenaNow(), { timeoutTicks: 8 });
+            if (!inArenaNow()) return { handled: true, how: 'exited mage arena portal' };
+        }
+        if (!inArenaNow() && dist(LADDER_DOWN) <= 6) {
+            await s.direct({ type: 'interactLoc', x: LADDER_DOWN.x, z: LADDER_DOWN.z, locId: LADDER_DOWN.id, optionIndex: 1, reason: 'SDK' });
+            await waitUntil(s, inCellarNow, { timeoutTicks: 8 });
+            if (inCellarNow()) return { handled: true, how: 'climbed down mage bank ladder' };
+        }
+        return { handled: false, how: '' };
+    },
     ...(opts.keepAlive === undefined ? {} : { keepAlive: opts.keepAlive }),
 });
 try {
@@ -307,7 +336,8 @@ try {
     // gap, and its reach ends past the end of the ring. An account with no prayer takes the hits and eats; with
     // FOOD_FLOOR pieces or fewer left it goes out, and a later run goes on from the count that the god cast varp holds.
     let mage = -1;
-    const foodLow = (): boolean => MODE !== 'pray' && q.cnt(ITEM.food) <= FOOD_FLOOR;
+    const edibleIds = questFoodDefinitions();
+    const foodLow = (): boolean => MODE !== 'pray' && q.inv().filter(i => edibleIds.has(i.id)).reduce((n, i) => n + i.count, 0) <= FOOD_FLOOR;
     if (opts.defensive) {
         await q.waitUntil(() => !!q.st()?.combatStyle?.known, 8);
         if (q.st()?.combatStyle?.currentStyle !== 2) {

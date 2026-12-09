@@ -71,7 +71,7 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
     // CAP is a game-tick budget. Account argv and server selection remain owned by openQuest/openBot.
     const cap = Number(process.env.CAP ?? 600);
     if (!Number.isSafeInteger(cap) || cap < 1) throw Error('Cook CAP must be a positive integer');
-    const q = await openQuest({ cap });
+    const q = await openQuest({ cap, burst: true });
     try {
         const result = await completeCook({ ...q,
             questState: () => questFlags(q.s.client)?.find(f => f.name === "Cook's Assistant")?.state ?? 'unknown',
