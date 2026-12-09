@@ -7,7 +7,9 @@ import {
     directLocRouted,
     hasFastBankDirect,
     pickDirectBankOption,
+    pickNearestDirectBankerNpc,
     pickNearestDirectBankLoc,
+    tryOpenBankerNpc,
     withdrawBatchFast,
 } from '../../../core/src/bank-trip';
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
@@ -501,13 +503,19 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         }
     };
     const tryDirectOpenBank = async (targetBank: Tile): Promise<boolean> => {
-        if (!hasFastBank || typeof s.sdk.sendInteractLoc !== 'function') return false;
-        const picked = pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos());
-        if (!picked) return false;
+        if (!hasFastBank) return false;
         if (state()?.dialog?.isOpen || state()?.interface?.isOpen || state()?.modalOpen) {
             await s.bot.dismissBlockingUI();
             check();
         }
+        const bankerOpen = await action('open-bank', () =>
+            tryOpenBankerNpc(s as any, { targetBank, boundsRadius: 6, maxDistance: 2, requireObservation: true, timeoutTicks: 3, stop }),
+        );
+        check();
+        if (bankerOpen) return true;
+        if (typeof s.sdk.sendInteractLoc !== 'function') return false;
+        const picked = pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos());
+        if (!picked) return false;
         const generation = s.bankObservation?.()?.generation ?? 0;
         const openedDirect = await action('open-bank', async () => {
             const reply = await s.sdk.sendInteractLoc(picked.loc.x, picked.loc.z, picked.loc.id, picked.op.opIndex);
@@ -525,11 +533,16 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
     const openBankAt = async (targetBank: Tile) => {
         check();
         if (await tryDirectOpenBank(targetBank)) return;
+        const bankerReady = () => !!pickNearestDirectBankerNpc(state()?.nearbyNpcs, targetBank, pos(), { boundsRadius: 6, maxDistance: 2 });
+        const hasBankerAtTarget = () => !!pickNearestDirectBankerNpc(state()?.nearbyNpcs, targetBank, pos(), { boundsRadius: 6, maxDistance: 15 });
+        const directTargetReady = () =>
+            bankerReady()
+            || (!hasBankerAtTarget() && !!pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos()));
         if (hasFastBank && typeof s.sdk.sendInteractLoc === 'function') {
-            if (!pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos())) {
+            if (!directTargetReady()) {
                 const walked = await walkAbortUntil(
                     targetBank,
-                    () => !!pickNearestDirectBankLoc(state()?.nearbyLocs, targetBank, pos()),
+                    directTargetReady,
                 );
                 check();
                 if (await tryDirectOpenBank(targetBank)) return;

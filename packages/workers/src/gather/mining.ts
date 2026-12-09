@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
-import { depositBatchFast, directLocRouted, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, pickNearestDirectBankLoc, tryOpenBankerNpc, validateBankRouteJob } from '../../../core/src/bank-trip';
+import { depositBatchFast, directLocRouted, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, pickNearestDirectBankerNpc, pickNearestDirectBankLoc, tryOpenBankerNpc, validateBankRouteJob } from '../../../core/src/bank-trip';
 import { bankCargo } from '../../../core/src/cargo';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -2139,6 +2139,11 @@ export async function runEssenceGatherer(
         active();
         return opened;
     };
+    const GUILD_DOOR_IDS = [1600, 1601];
+    const findEastGuildDoor = () => (st()?.nearbyLocs ?? []).find(
+        l => l.x === 2597 && (l.z === 3087 || l.z === 3088) && GUILD_DOOR_IDS.includes(l.id) && l.optionsWithIndex.some(o => /^open$/i.test(o.text)),
+    );
+    const inWizardsGuild = (p = pos()) => !!p && (p.level ?? 0) === 0 && p.worldX >= 2585 && p.worldX <= 2596 && p.worldZ >= 3085 && p.worldZ <= 3094;
     const openBank = async () => {
         active();
         if (closingBankTick === s.tick()) {
@@ -2149,12 +2154,34 @@ export async function runEssenceGatherer(
             return;
         }
         if (yanille) {
+            const bankerReady = () => !!pickNearestDirectBankerNpc(st()?.nearbyNpcs, { x: site.bank.x, z: site.bank.z, level: 0 }, pos(), { boundsRadius: 6, maxDistance: 2 });
             if (await tryOpenBankerNpc(s as any, { targetBank: { x: site.bank.x, z: site.bank.z, level: 0 }, boundsRadius: 6, maxDistance: 2, requireObservation: true, timeoutTicks: 4, stop: over })) {
                 active();
                 return;
             }
+            if (inWizardsGuild() && !over()) {
+                if (hasFastBank && typeof s.sdk.sendInteractLoc === 'function') {
+                    const door = findEastGuildDoor();
+                    const openOp = door?.optionsWithIndex.find(o => /^open$/i.test(o.text));
+                    if (door && openOp) {
+                        const reply = await s.sdk.sendInteractLoc(door.x, door.z, door.id, openOp.opIndex);
+                        if (reply.success && directLocRouted(reply)) {
+                            await waitUntil(s, () => over() || !inWizardsGuild(), { timeoutTicks: 20 });
+                        }
+                    }
+                }
+                if (inWizardsGuild() && !over()) {
+                    await walk(2598, 3088, 1, () => !inWizardsGuild(), false);
+                }
+            }
             const booth = () => pickNearestDirectBankLoc(st()?.nearbyLocs, { x: site.bank.x, z: site.bank.z, level: 0 }, pos(), { boundsRadius: 6 });
-            if (!booth()) await walk(site.bank.x, site.bank.z, 2, () => !!booth(), true);
+            if (!bankerReady() && !over()) {
+                const p = pos();
+                if (p && (p.level ?? 0) === 0 && dist({ x: site.bank.x, z: site.bank.z }, p) <= 30) {
+                    await walk(site.bank.x, site.bank.z, 2, bankerReady, false);
+                }
+                if (!bankerReady() && !booth() && !over()) await walk(site.bank.x, site.bank.z, 2, () => bankerReady() || !!booth(), true);
+            }
             active();
             if (await tryOpenBankerNpc(s as any, { targetBank: { x: site.bank.x, z: site.bank.z, level: 0 }, boundsRadius: 6, maxDistance: 2, requireObservation: true, timeoutTicks: 4, stop: over })) {
                 active();
@@ -2506,7 +2533,28 @@ export async function runEssenceGatherer(
             return 'timeout';
         };
         if (yanille) {
-            if (!reachableAubury()) await walk(site.wizardTile.x, site.wizardTile.z, 2, () => !!reachableAubury(), true);
+            if (!reachableAubury() && !over()) {
+                if (hasFastBank && typeof s.sdk.sendInteractLoc === 'function') {
+                    const p = pos();
+                    if (p && (p.level ?? 0) === 0 && !inWizardsGuild(p) && dist({ x: 2598, z: 3088 }, p) <= 30 && !findEastGuildDoor()) {
+                        await walk(2598, 3088, 1, () => !!reachableAubury() || inWizardsGuild() || !!findEastGuildDoor(), false);
+                    }
+                    const door = findEastGuildDoor();
+                    const openOp = door?.optionsWithIndex.find(o => /^open$/i.test(o.text));
+                    if (!reachableAubury() && !inWizardsGuild() && door && openOp && !over()) {
+                        const reply = await s.sdk.sendInteractLoc(door.x, door.z, door.id, openOp.opIndex);
+                        if (reply.success && directLocRouted(reply)) {
+                            await waitUntil(s, () => over() || !!reachableAubury() || inWizardsGuild(), { timeoutTicks: 22 });
+                        }
+                    }
+                }
+                if (!reachableAubury() && !inWizardsGuild() && !over()) {
+                    await walk(site.wizardTile.x, site.wizardTile.z, 2, () => !!reachableAubury(), true);
+                }
+                if (!reachableAubury() && !over()) {
+                    await waitUntil(s, () => over() || !!reachableAubury() || !!findAubury(), { timeoutTicks: 6 });
+                }
+            }
             if (over()) return;
             const wizard = reachableAubury() ?? findAubury();
             if (!wizard) throw new Error('Distentor not found in the guild');

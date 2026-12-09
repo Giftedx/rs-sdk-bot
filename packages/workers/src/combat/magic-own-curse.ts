@@ -1,4 +1,5 @@
 // Strict own-rune Curse training: gather essence -> Air (<5) -> Water / Body Runecraft -> -65 splash armor -> Ardougne Curse splash.
+import { depositBatchFast, hasFastBankDirect } from '../../../core/src/bank-trip';
 import { accountOf as defaultAccountOf, finish, getWorld as defaultGetWorld, openBot, sessionDied } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -15,6 +16,7 @@ import { MINING_PICKAXES_DESC, WOODCUTTING_AXES_DESC } from '../gather/tools';
 import { NORTH_BANK } from '../logistics/trade-helpers';
 import { ESSENCE, nearestBankForAltar } from '../runecraft/altars';
 import { RUNE_BANK_XP_RATE, runRuneBankCraft } from '../runecraft/bank-craft';
+import { AL_KHARID_BANK_TILE, craftAlKharidDuelingToCastleWars } from '../runecraft/strict-fire';
 import { isStopFilePresent } from '../stop';
 import { AIR, BODY, COINS, EARTH, MIND, SPLASH_SITES, WATER, runSplash, splashPlan } from './magic';
 import { equipBatchFastOrBot, withdrawFastOrBot } from './tick-combat';
@@ -567,14 +569,43 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
             await doDhide(s as Session, ['TIER=blue', 'PIECE=vambraces', 'SETS=1'], {}, undefined, stop).catch(() => undefined);
         }
 
+        // When already in Al Kharid, craft our Ring of dueling(8) & teleport to Castle Wars so we skip the long walk to Ardougne
+        // and leave Ring of dueling(7) in bank for 70-rc-fire-yanille.
+        if (pos() && cheb(pos()!, AL_KHARID_BANK_TILE) <= 20 && !stop()) {
+            await craftAlKharidDuelingToCastleWars(s as Session, {
+                stop,
+                travel: (sess, to) => travel(sess as CombatSession, to),
+                maxRings: 1,
+                allowGoldMine: false,
+                storeExtrasAtCastleWars: false,
+                bankItems: bankItemsNow(),
+            }).catch(() => false);
+        }
+
+        const keepSplashIds = new Set<number>(SPLASH_ARMOR_IDS);
         // Always inspect the live bank for splash armor when any slot is not worn (sub-workers close the bank after crafting).
-        if (SPLASH_ARMOR_IDS.some(id => eqCount(id) < 1 && invCount(id) < 1) && !stop()) {
+        if ((SPLASH_ARMOR_IDS.some(id => eqCount(id) < 1 && invCount(id) < 1) || inv().some(i => !keepSplashIds.has(i.id))) && !stop()) {
             const near = nearestKnownBank(pos()) ?? { x: NORTH_BANK.x, z: NORTH_BANK.z, level: 0 };
             if (pos() && cheb(pos()!, near) > 12) {
                 const tr = await travel(s, near);
                 if (!tr.ok) throw Error(`route refusal splash armor bank: ${tr.detail ?? 'walk failed'}`);
             }
             await openBankChecked('splash-armor-withdraw');
+            const extraIds = [...new Set(inv().filter(i => !keepSplashIds.has(i.id)).map(i => i.id))];
+            if (extraIds.length > 0) {
+                if (hasFastBankDirect(s as Session)) {
+                    await depositBatchFast(
+                        s as Session,
+                        extraIds.map(id => ({ id })),
+                        (pred, timeout) => waitUntil(s, () => stop() || pred(), { timeoutTicks: timeout }),
+                        { timeoutTicks: 10 },
+                    );
+                } else {
+                    for (const item of [...inv()]) {
+                        if (!keepSplashIds.has(item.id)) await depositObserved(s as Session, item);
+                    }
+                }
+            }
             const armorToWithdraw = SPLASH_ARMOR_IDS.filter(id => eqCount(id) < 1 && invCount(id) < 1 && bankCount(id) > 0);
             if (armorToWithdraw.length > 0) {
                 await withdrawFastOrBot(s, armorToWithdraw.map(id => ({ id, amount: 1 })), { timeoutTicks: 8 });
