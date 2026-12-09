@@ -356,6 +356,54 @@ describe('Track 2B: runStepInProcess', () => {
             expect(r7.result).toBe('RESULT ok sweep-done');
             expect(r7.code).toBe(0);
             expect(r7.output).not.toContain('WARN finish inside a bot host');
+
+            // Unrewritten helper module reading process.argv (e.g. quest-lib.ts) must see inst.argv, not outer --account argv.
+            const argvRoot = mkdtempSync(join(tmpdir(), 'track2b-argv-'));
+            writeFileSync(join(argvRoot, 'helper-argv.ts'), [
+                "import { openBot } from " + JSON.stringify(join(ROOT, 'packages', 'core', 'src', 'bot.ts')) + ";",
+                "export async function runHelper() {",
+                "  const seen = { isArray: Array.isArray(process.argv), a1: process.argv[1], a2: process.argv[2], a3: process.argv[3] };",
+                "  await openBot(process.argv[2]!);",
+                "  return seen;",
+                "}",
+            ].join('\n'));
+            writeFileSync(join(argvRoot, 'step-uses-helper.ts'), [
+                "import { runHelper } from " + JSON.stringify(join(argvRoot, 'helper-argv.ts')) + ";",
+                "import { finish } from " + JSON.stringify(join(ROOT, 'packages', 'core', 'src', 'bot.ts')) + ";",
+                "const seen = await runHelper();",
+                "console.log('HELPER_SEEN ' + JSON.stringify(seen));",
+                "await finish([], true, 'helper-argv');",
+            ].join('\n'));
+            const prevOuterArgv = process.argv;
+            process.argv = [prevOuterArgv[0]!, 'live-runner.ts', '--account', 'IronHaggis', '--resume'];
+            let openedName = '';
+            try {
+                const lines: string[] = [];
+                const r8 = await runStepInProcess({
+                    account: 'IronHaggis',
+                    step: { script: 'step-uses-helper.ts', args: ['--onion-first'], env: {} },
+                    open: (async (name: string) => {
+                        openedName = name;
+                        return makeFakeSession({ questJournalReady: true }).session;
+                    }) as never,
+                    out: line => lines.push(line),
+                    root: argvRoot,
+                });
+                expect(r8.code).toBe(0);
+                expect(openedName).toBe('IronHaggis');
+                const seenLine = lines.find(l => l.startsWith('HELPER_SEEN '))!;
+                expect(JSON.parse(seenLine.slice('HELPER_SEEN '.length))).toEqual({
+                    isArray: true,
+                    a1: join(argvRoot, 'step-uses-helper.ts'),
+                    a2: 'IronHaggis',
+                    a3: '--onion-first',
+                });
+                expect(process.argv[1]).toBe('live-runner.ts');
+                expect(process.argv[2]).toBe('--account');
+            } finally {
+                process.argv = prevOuterArgv;
+                rmSync(argvRoot, { recursive: true, force: true });
+            }
         } finally {
             rmSync(tmpRoot, { recursive: true, force: true });
         }
