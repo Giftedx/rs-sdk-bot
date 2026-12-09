@@ -19,6 +19,7 @@ const JETHICK = { x: 2540, z: 3305 };
 const REHNISON_DOOR = { x: 2531, z: 3328 };                // rehnisondoorshut 2537, north edge
 const TED = { x: 2531, z: 3331 };
 const STAIRS = { id: 2539, x: 2527, z: 3332 };             // rehnisonstairs -> 1_39_52_31_3
+const STAIRS_TOP = { id: 2540, x: 2527, z: 3332 };         // rehnisonstairstop (m39_52 1 31 4) -> 0_39_52_31_3
 const MILLI = { x: 2531, z: 3330 };
 const PLAGUE_DOOR = { id: 2535, x: 2533, z: 3272 };        // loc_2535, south edge; the mourners stand north
 const CLERK = { x: 2528, z: 3317 };
@@ -123,7 +124,9 @@ try {
     await q.climb('stairs up', () => q.locAt(STAIRS.x, STAIRS.z), /walk-up|climb|up/i, () => q.lvl() === 1);
     await q.talk('milli', /^milli rehnison$/i, [], () => q.sawText(/which building|mossy windowless/i), MILLI, 60, true, MILLI_PLAN);
     q.milestone(23);
-    await q.climb('stairs down', () => q.findLoc(l => /stair/i.test(l.name) && l.distance <= 5), /walk-down|climb|down/i, () => q.lvl() === 0);
+    // Milli can wander to the east end of the upper room (up to ~6 tiles from STAIRS_TOP); match the top staircase
+    // directly within room range rather than stopping at distance <= 5.
+    await q.climb('stairs down', () => q.locAt(STAIRS_TOP.x, STAIRS_TOP.z) ?? q.findLoc(l => l.id === STAIRS_TOP.id || (/stair/i.test(l.name) && l.distance <= 12)), /walk-down|climb|down/i, () => q.lvl() === 0);
     // The door shuts behind the bot; from the book stage on it opens for anyone (doors.rs2:97-100).
     await q.walk('to rehnison door', [{ x: REHNISON_DOOR.x, z: REHNISON_DOOR.z + 1, tol: 0 }]);
     await q.step('rehnison door out', () => q.opLoc(q.findLoc(l => l.x === REHNISON_DOOR.x && l.z === REHNISON_DOOR.z && /door/i.test(l.name)) ?? { id: 2537, ...REHNISON_DOOR }, 1),
