@@ -467,8 +467,9 @@ export async function runWool(
     const walk = async (x: number, z: number, level = 0, useRouter = false) => {
         if (over()) throw new Error('worker ended or cap');
         const p = s.sdk.getState()?.player;
-        if (useRouter || p?.level !== level) {
-            const r = await goTo(s, await getWorld(), { x, z, level }, accountOf(s), { legTimeoutTicks: 100 });
+        const farOrCrossZone = !p || p.level !== level || (p.worldZ >= 6400) !== (z >= 6400) || Math.abs(p.worldX - x) + Math.abs(p.worldZ - z) > 80;
+        if (useRouter || farOrCrossZone) {
+            const r = await goTo(s, await getWorld(), { x, z, level }, accountOf(s), farOrCrossZone ? undefined : { legTimeoutTicks: 100 });
             if (!r.ok) throw new Error(`route ${x},${z},${level}: ${r.detail}`);
         } else {
             const r = await walkPath(await sessionWalker(s), [{ x, z, tol: 2 }], { stop: over });
@@ -501,10 +502,15 @@ export async function runWool(
     const shornAt = new Map<number, number>();
     const escapedAt = new Map<number, number>();
     const shear = async (target: number) => {
-        if ((s.sdk.getState()?.player?.worldX ?? 0) < 3150) {
+        const ps = s.sdk.getState()?.player;
+        const px = ps?.worldX ?? 0;
+        const pz = ps?.worldZ ?? 0;
+        if (ps && ps.level === 0 && px >= 3070 && px < 3150 && pz >= 3235 && pz <= 3285) {
             for (const [x, z] of [[3092, 3250], [3089, 3266], [3100, 3270], [3140, 3270], [3180, 3258]]) {
                 await walk(x!, z!);
             }
+        } else if (!ps || ps.level !== 0 || px < 3150 || px > 3220 || pz < 3250 || pz > 3320) {
+            await walk(SHEEP_PEN_GATE_ENTRY.x, SHEEP_PEN_GATE_ENTRY.z, 0, true);
         }
         await enterPenOverStile();
         if (!inSheepPen(s.sdk.getState()?.player)) await walk(SHEEP_PEN_GATE_ENTRY.x, SHEEP_PEN_GATE_ENTRY.z, 0);
