@@ -13,13 +13,20 @@
 //    region; the west city, the east pocket, the jump pocket, the city-guard ledge, Toban's plateau and Grew's island are
 //    closed pockets reached only by their scripted crossings. The two Gu'Tanoth gates are walls for the walk planner.
 import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest } from './quest-lib';
+import {
+    buyFromNpcShop,
+    closeBankChecked,
+    openBankChecked,
+    withdrawIdsChecked,
+    type QuestPrepHandle,
+} from '../../packages/workers/src/quest/prep-utils';
 import * as pf from '../../vendor/rs-sdk/sdk/pathfinding';
 
 const N = { wizard: 872, og: 853, grew: 854, toban: 855, gorad: 856, guard1: 858, guard2: 859, guard4: 861, cityGuard: 862,
     scared: 863, mad: 864, talker1: 865, talker2: 866, talker3: 867, talker4: 868, enclaveGuard: 870, shaman: 871, trader2: 875, ogre: 115 };
 const O = { nails: 2384, key: 2378, gold: 2393, tooth: 2377, part1: 2373, part2: 2374, part3: 2375, relic: 2372, cake: 2379,
     map: 2376, nightshade: 2398, c1: 2380, c2: 2381, c3: 2382, c4: 2383, guamvial: 91, guamjanger: 2390, potion: 2394, magicPotion: 2395,
-    scroll: 2396, rope: 954, bones: 536, goldBar: 2357, death: 560, guam: 249, water: 227, batBones: 2391, berries: 247 };
+    scroll: 2396, rope: 954, bones: 536, goldBar: 2357, death: 560, guam: 249, water: 227, batBones: 2391, rawBatBones: 530, pestle: 233, berries: 247 };
 const LIGHTS = [33, 594, 32];
 type L = { id: number; x: number; z: number };
 const L = {
@@ -441,6 +448,68 @@ try {
     await talk('wizard potion', N.wizard, [], () => seen(/brushing up herblore and magic/i, m));
     await q.step('guam vial', () => q.useOnItem(O.guam, O.water), () => q.has(O.guamvial), 6, 3);
     await q.step('janger vial', () => q.useOnItem(O.berries, O.guamvial), () => q.has(O.guamjanger), 6, 3);
+    // Recover ground bat bones if prep finished without depositing them (e.g. coal trucks bat drop out of radius).
+    if (!q.has(O.batBones)) {
+        const qp = q as unknown as QuestPrepHandle;
+        if (!(q.has(O.rawBatBones) && q.has(O.pestle))) {
+            await toGround();
+            const bank = await openBankChecked(qp, 'yanille bank bat bones', { x: 2613, z: 3092 });
+            if ((bank[O.batBones] ?? 0) > 0) {
+                await withdrawIdsChecked(qp, [{ id: O.batBones, amount: 1 }]);
+            } else {
+                const reqs: Array<{ id: number; amount: number }> = [];
+                if (!q.has(O.pestle) && (bank[O.pestle] ?? 0) > 0) reqs.push({ id: O.pestle, amount: 1 });
+                if (!q.has(O.rawBatBones) && (bank[O.rawBatBones] ?? 0) > 0) reqs.push({ id: O.rawBatBones, amount: 1 });
+                if (reqs.length) await withdrawIdsChecked(qp, reqs);
+            }
+            await closeBankChecked(qp);
+            if (!q.has(O.batBones) && !q.has(O.pestle)) {
+                await q.travel('jatix pestle watchtower', { x: 2899, z: 3427, tol: 2 });
+                await buyFromNpcShop(qp, /^jatix$/i, [{ id: O.pestle, pattern: /pestle and mortar/i, wantTotal: 1 }]);
+            }
+            if (!q.has(O.batBones) && !q.has(O.rawBatBones)) {
+                await q.travel('coal trucks giant bats fallback', { x: 2582, z: 3476, tol: 3 });
+                const deadline = q.T() + 360;
+                while (!q.has(O.rawBatBones) && q.T() < deadline) {
+                    await q.guard('giant bat fallback');
+                    const drop = (q.st()?.groundItems ?? [])
+                        .filter((g: any) => g.id === O.rawBatBones && g.reachable !== false)
+                        .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
+                    if (drop) {
+                        const n0 = q.cnt(O.rawBatBones);
+                        await q.s.direct({ type: 'pickupItem', x: drop.x, z: drop.z, itemId: O.rawBatBones, reason: 'SDK' });
+                        await q.waitUntil(() => q.cnt(O.rawBatBones) > n0, 12);
+                        continue;
+                    }
+                    const bat = (q.st()?.nearbyNpcs ?? [])
+                        .filter((n: any) => (n.id === 78 || /giant bat/i.test(n.name ?? '')) && n.reachable !== false)
+                        .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
+                    if (!bat) {
+                        await go('coal trucks bats center', 2582, 3476, 3);
+                        await q.waitTicks(3);
+                        continue;
+                    }
+                    if ((bat.distance ?? 0) > 10 && typeof bat.x === 'number' && typeof bat.z === 'number') {
+                        await go('approach giant bat', bat.x, bat.z, 4);
+                    }
+                    const c = (q.pos() as any)?.combat;
+                    if (!(c?.inCombat && c.targetIndex === bat.index)) await q.attackNpc(bat);
+                    await q.waitUntil(
+                        () => q.has(O.rawBatBones) || (q.st()?.groundItems ?? []).some((g: any) => g.id === O.rawBatBones && g.reachable !== false),
+                        4,
+                    );
+                }
+                if (!q.has(O.rawBatBones)) await q.fail('fallback giant bat bones');
+            }
+            if (!q.has(O.batBones)) {
+                await q.step('grind bat bones', () => q.useOnItem(O.pestle, O.rawBatBones), () => q.has(O.batBones), 8, 3);
+            }
+            await q.travel('return watchtower', { x: 2549, z: 3121, tol: 3 });
+            await toTop();
+        } else {
+            await q.step('grind bat bones', () => q.useOnItem(O.pestle, O.rawBatBones), () => q.has(O.batBones), 8, 3);
+        }
+    }
     await q.step('ogre potion', () => q.useOnItem(O.batBones, O.guamjanger), () => q.has(O.potion), 6, 3);
     await give('potion on wizard', O.potion, N.wizard, () => q.has(O.magicPotion));
     q.milestone(10);
