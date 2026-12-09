@@ -3111,3 +3111,27 @@ test('stageQuestTeleRunes stages Scorpion Catcher and early-XP teleport runes on
     stageQuestTeleRunes('blackknight', 45, 0, 1000, blackknightZeroLaw);
     expect(blackknightZeroLaw.size).toBe(0);
 });
+
+test('shopPlan does not consolidate closer primary shops onto a farther non-primary seller', () => {
+    const { shopPlan } = require('../src/quest/sweep');
+    const catherby = { x: 2807, z: 3441, level: 0 };
+    const jatix = { npc: 'Jatix', npcId: 587, tile: { x: 2899, z: 3427, level: 0 }, stock: 3 };
+    const kortan = { npc: 'Kortan', npcId: 591, tile: { x: 2615, z: 3292, level: 0 }, stock: 500 };
+    const sigmund = { npc: 'Sigmund The Merchant', npcId: 1282, tile: { x: 2641, z: 3680, level: 0 }, stock: 10 };
+    const item = (id: number) =>
+        id === 233 ? { debugname: 'pestle_and_mortar', name: 'Pestle and mortar', cost: 4 }
+            : id === 227 ? { debugname: 'vial_water', name: 'Vial of water', cost: 2 }
+                : undefined;
+    const sellers: Record<string, typeof jatix[]> = {
+        pestle_and_mortar: [jatix, sigmund],
+        vial_water: [kortan, sigmund],
+    };
+    const res = shopPlan(
+        [{ id: 233, count: 1 }, { id: 227, count: 1 }],
+        catherby,
+        item,
+        (d: string) => sellers[d]?.[0] ?? null,
+        (d: string) => sellers[d] ?? [],
+    );
+    expect(res.buys.map((b: any) => b.npc)).toEqual(['Jatix', 'Kortan']);
+});

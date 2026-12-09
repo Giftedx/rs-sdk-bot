@@ -1140,8 +1140,8 @@ export function shopPlan(
             const k = keyOf(c);
             const covered = coverByKey.get(k) ?? [];
             const isExistingStop = primaryKeys.has(k);
-            const sumPrimaryDist = covered.reduce((sum, j) => sum + travelDistance(at, entries[j]!.primary.tile), 0);
-            if ((isExistingStop || (covered.length > bestCount && travelDistance(at, c.tile) <= sumPrimaryDist)) && covered.length > bestCount) {
+            const maxPrimaryDist = Math.max(...covered.map((j) => travelDistance(at, entries[j]!.primary.tile)));
+            if ((isExistingStop || (covered.length > bestCount && travelDistance(at, c.tile) <= maxPrimaryDist)) && covered.length > bestCount) {
                 chosen = c;
                 bestCount = covered.length;
             }
