@@ -94,6 +94,7 @@ const FLETCH = process.env.WC_FLETCH ?? '';
 // WC_FLETCH_BANK=1 with WC_FLETCH=longbow banks the bows at the site bank, for stringing later, instead of dropping them.
 const FLETCH_BANK = process.env.WC_FLETCH_BANK === '1';
 const FLETCH_USE_BANK_STRINGS = process.env.FLETCH_USE_BANK_STRINGS === '1';
+const FLETCH_STRING_RESERVE = Math.max(0, Number(process.env.FLETCH_STRING_RESERVE ?? 1));
 const BOWS = /longbow$/i;
 const FLETCH_TARGET = Number(process.env.FLETCH_TARGET ?? 99);
 const BANK_LOGS = Number(process.env.WC_BANK_LOGS ?? 0);
@@ -346,7 +347,7 @@ try {
     const heldUnstrungLongbows = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => i.id === 58).length;
     const readFletchBankCounts = (itemsList: readonly any[], depositedUnstrung = 0) => {
         if (!FLETCH_USE_BANK_STRINGS) return;
-        const strings = itemsList.filter(i => i.id === 1777).reduce((n, i) => n + i.count, 0);
+        const strings = Math.max(0, itemsList.filter(i => i.id === 1777).reduce((n, i) => n + i.count, 0) - FLETCH_STRING_RESERVE);
         const unstrung = itemsList.filter(i => i.id === 58).reduce((n, i) => n + i.count, 0);
         if (itemsList.length > 0 || bankBowStrings === 0) bankBowStrings = strings;
         bankUnstrungLongbows = Math.max(unstrung, bankUnstrungLongbows + depositedUnstrung);
