@@ -252,4 +252,27 @@ describe('OwnKillLootGuard in core loot', () => {
             expect(guard.canLoot(st, { id, x: 2133, z: 4555, reachable: true }, 2488)).toBe(true);
         }
     });
+
+    test('records dropped item settled tile when player steps onto next tile before drop executes', async () => {
+        const st: any = {
+            tick: 10,
+            player: { name: 'Tester', worldX: 2557, worldZ: 3443, level: 0 },
+            inventory: [{ slot: 0, id: 556, count: 6 }],
+            groundItems: [],
+        };
+        const session = makeMockSession(st);
+        attachOwnKillLootGuard(session);
+
+        await session.direct({ type: 'dropItem', slot: 0 });
+        st.player.worldZ = 3444;
+        st.inventory = [];
+        st.groundItems = [{ id: 556, x: 2557, z: 3444, count: 6, reachable: true }];
+        session.stepTick(11);
+
+        const ok = await session.direct({ type: 'pickupItem', x: 2557, z: 3444, itemId: 556 });
+        expect(ok.blocked).toBeFalsy();
+        const blocked = await session.direct({ type: 'pickupItem', x: 2557, z: 3445, itemId: 556 });
+        expect(blocked.success).toBe(false);
+        expect(blocked.reason).toContain('own_kill_loot_guard');
+    });
 });
