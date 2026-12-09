@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {totemStartsAtKangai,totemTravel,onKaramja,TOTEM_FARE,surplusForSlots} from './tribal-totem-route';
+import {totemStartsAtKangai,totemTravel,onKaramja,TOTEM_FARE,surplusForSlots,TOTEM_PACK_SLOTS} from './tribal-totem-route';
 
 test('Kangai Mau is skipped once the quest is started; an unread journal still tries him',()=>{
     expect(totemStartsAtKangai('not started')).toBe(true);
@@ -47,4 +47,16 @@ test('a full pack banks other items first, then food beyond eight, never coins o
     expect(surplusForSlots(sharks.slice(0,26),2,keep)).toEqual([]);
     // Food is kept down to eight: a pack of coins and 27 food frees at most 19 slots.
     expect(surplusForSlots(sharks,25,keep).length).toBe(19);
+});
+
+test('the pack keeps room for the 5 swordfish reward as well as the label and totem',()=>{
+    // quest_totem.rs2 adds 5 unstackable swordfish after the totem leaves; overflow drops under the bot.
+    expect(TOTEM_PACK_SLOTS).toBe(5);
+    const keep=new Set([1858,1857]);
+    // Route run 48216282627 seed 8: 25 of 28 slots held, so 2 of them must go to the bank.
+    const s8=[{id:995,count:122},...Array.from({length:10},()=>({id:385,count:1})),...Array.from({length:14},(_,i)=>({id:1200+i,count:1}))];
+    expect(s8.length).toBe(25);
+    expect(surplusForSlots(s8,TOTEM_PACK_SLOTS,keep)).toEqual([{id:1200,count:1},{id:1201,count:1}]);
+    // Seed 9 held 23 of 28 slots: 5 free, so nothing is banked.
+    expect(surplusForSlots(s8.slice(0,23),TOTEM_PACK_SLOTS,keep)).toEqual([]);
 });
