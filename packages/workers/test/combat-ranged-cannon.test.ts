@@ -561,3 +561,26 @@ test('OPT-019/020: shouldCoDispatchReload prefers cooldown ticks at 24 balls and
     expect(resolveCannonBoostMargin({ pots: false })).toBeUndefined();
     expect(resolveCannonBoostMargin({ pots: true, boostMargin: 5 })).toBe(5);
 });
+
+test('rangedKit prefers sustainable bow+arrow stack over tiny leftover bronze dart stack', () => {
+    const base = {
+        account: 'r',
+        at: 0,
+        skills: { Ranged: { level: 1, xp: 0 }, Hitpoints: { level: 40, xp: 0 } },
+        inventory: { at: 0, value: {} },
+        equipment: { at: 0, value: {} },
+    };
+    // 6 leftover bronze darts (806) vs Shortbow (841) + 25 bronze arrows (882) -> pick sustainable bow+arrows.
+    const withArrows = rangedKit({
+        ...base,
+        bank: { at: 0, value: { 806: 6, 841: 1, 882: 25 }, generation: 1 },
+    } as any);
+    expect(withArrows).toMatchObject({ bow: 841, arrow: 882, thrown: false });
+
+    // Only 6 bronze darts (no sustainable alternative) -> falls back to >= MIN_TRIP_ARROWS option.
+    const dartsOnly = rangedKit({
+        ...base,
+        bank: { at: 0, value: { 806: 6 }, generation: 1 },
+    } as any);
+    expect(dartsOnly).toMatchObject({ bow: 806, arrow: 0, thrown: true });
+});

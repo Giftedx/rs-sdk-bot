@@ -90,6 +90,9 @@ const LOOT_WINDOW = 12;
 
 const ARROW_IDS: number[] = ARROWS.map(a => a.id);
 const BOW_IDS: number[] = BOWS.map(b => b.id);
+const THROWN_IDS: number[] = THROWN_WEAPONS.map(t => t.id);
+const ALL_AMMO_IDS: number[] = [...ARROW_IDS, ...THROWN_IDS];
+const MIN_SUSTAINABLE_KIT_AMMO = 25;
 
 const OUT: PathPoint[] = [
     { x: 3280, z: 3429, tol: 2 },
@@ -709,7 +712,7 @@ export type RangedTrainOptions = {
     /** false (RANGED_LOOT=0): the chicken method leaves bones and raw chicken on the ground, so a trip needs no loot
      *  slots and can hold up to 500 kills; feathers (one stack) are still picked. */
     loot?: boolean;
-    kit?: { bow: number; arrow: number };
+    kit?: { bow: number; arrow: number; thrown?: boolean };
     stop?: () => boolean;
 };
 
@@ -1123,14 +1126,34 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
             await deposit([COINS]);
         }
         bankReady = true;
+        let activeKit: { bow: number; arrow: number; thrown?: boolean } | undefined = o.kit ? { ...o.kit } : undefined;
+        let switchCleanup = false;
+        const ownedCounts = (): Record<number, number> => {
+            const counts: Record<number, number> = {};
+            for (const item of owned()) counts[item.id] = (counts[item.id] ?? 0) + item.count;
+            return counts;
+        };
+        const switchToFallbackKit = () => {
+            const next = selectRangedKitFromStock(ownedCounts(), eq().map(i => i.id), level());
+            if (!next || (activeKit && next.bow === activeKit.bow && next.arrow === activeKit.arrow)) return false;
+            activeKit = { bow: next.bow, arrow: next.arrow, thrown: next.thrown };
+            switchCleanup = true;
+            return true;
+        };
         for (trips = 0; trips < o.maxTrips && level() < o.target && !over(); ) {
-            const kitThrown = !!o.kit && ((o.kit as { thrown?: boolean }).thrown || o.kit.arrow === 0);
-            await deposit([BONES, CHICKEN, FEATHER, ...ARROW_IDS, ...(kitThrown && o.kit ? [o.kit.bow] : [])]);
+            const deposWeapons = switchCleanup;
+            if (switchCleanup) {
+                await unequip([...ALL_AMMO_IDS, ...BOW_IDS]);
+                switchCleanup = false;
+            }
+            const kitThrown = !!activeKit && (!!activeKit.thrown || activeKit.arrow === 0);
+            await deposit([BONES, CHICKEN, FEATHER, ...ALL_AMMO_IDS, ...(kitThrown && activeKit ? [activeKit.bow] : []), ...(deposWeapons ? BOW_IDS : [])]);
             let bow: { id: number; req: number };
             let arrow: { id: number; count: number };
-            if (kitThrown && o.kit) {
-                const thrownDef = THROWN_WEAPONS.find(t => t.id === o.kit!.bow && t.req <= level());
+            if (kitThrown && activeKit) {
+                const thrownDef = THROWN_WEAPONS.find(t => t.id === activeKit!.bow && t.req <= level());
                 if (!thrownDef || countPackItems(owned(), thrownDef.id) < MIN_TRIP_ARROWS) {
+                    if (switchToFallbackKit()) continue;
                     stop = 'ammo-short';
                     break;
                 }
@@ -1173,15 +1196,19 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                 console.log('RANGED_TRAIN_TRIP ' + JSON.stringify({ trip: trips, bow: thrownDef.id, arrow: 0, ammo: lastAmmo, level: level(), tick: s.tick() }));
                 await (faladorSite ? travel(sitePen, [[sitePen, siteBank]]) : walk(OUT));
             } else {
-                const chosenBow = o.kit ? BOWS.find(b => b.id === o.kit!.bow && b.req <= level() && countPackItems(owned(), b.id) > 0) : bestBow(owned(), level());
-                if (!chosenBow) throw Error('ranged-train prerequisite: no owned bow usable at Ranged ' + level());
+                const chosenBow = activeKit ? BOWS.find(b => b.id === activeKit!.bow && b.req <= level() && countPackItems(owned(), b.id) > 0) : bestBow(owned(), level());
+                if (!chosenBow) {
+                    if (activeKit && switchToFallbackKit()) continue;
+                    throw Error('ranged-train prerequisite: no owned bow usable at Ranged ' + level());
+                }
                 if (sumCounts(owned(), usableArrows(chosenBow.req, level())) < o.minArrows) await restock(chosenBow.req);
-                const chosenArrow = o.kit
-                    ? usableArrows(chosenBow.req, level()).includes(o.kit.arrow) && countPackItems(owned(), o.kit.arrow) >= MIN_TRIP_ARROWS
-                        ? { id: o.kit.arrow, count: countPackItems(owned(), o.kit.arrow) }
+                const chosenArrow = activeKit
+                    ? usableArrows(chosenBow.req, level()).includes(activeKit.arrow) && countPackItems(owned(), activeKit.arrow) >= MIN_TRIP_ARROWS
+                        ? { id: activeKit.arrow, count: countPackItems(owned(), activeKit.arrow) }
                         : undefined
                     : chooseArrow(owned(), chosenBow.req, level());
                 if (!chosenArrow) {
+                    if (activeKit && switchToFallbackKit()) continue;
                     stop = 'ammo-short';
                     break;
                 }
@@ -1390,7 +1417,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                     picked += await pickup(item.id, item.x, item.z, false);
                 }
                 console.log('RANGED_TRAIN_KILL ' + JSON.stringify({ kills, level: level(), xp: xp() - startXp, ammo: sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS), picked, hp: hp(), tick: s.tick() }));
-                if (o.kit ? countPackItems(owned(), kitThrown ? o.kit.bow : o.kit.arrow) < MIN_TRIP_ARROWS : bestBow(owned(), level())?.id !== bow.id || chooseArrow(owned(), bow.req, level())?.id !== arrow.id) {
+                if (activeKit ? countPackItems(owned(), kitThrown ? activeKit.bow : activeKit.arrow) < MIN_TRIP_ARROWS : bestBow(owned(), level())?.id !== bow.id || chooseArrow(owned(), bow.req, level())?.id !== arrow.id) {
                     break;
                 }
             }
@@ -1425,10 +1452,10 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                     else if ((st()?.player?.worldZ ?? 0) < 3380) await walk(BACK);
                     else await walk([{ ...siteBank, tol: 1 }]);
                 }
-                await unequip([...ARROW_IDS, ...BOW_IDS]);
+                await unequip([...ALL_AMMO_IDS, ...BOW_IDS]);
                 for (const id of originalEquipment) if (!eq().some(i => i.id === id)) await equip(id);
                 await open();
-                await deposit([...BOW_IDS, ...ARROW_IDS, foodId, BONES, CHICKEN, FEATHER, ...(coinsWithdrawn > 0 ? [COINS] : [])]);
+                await deposit([...BOW_IDS, ...ALL_AMMO_IDS, foodId, BONES, CHICKEN, FEATHER, ...(coinsWithdrawn > 0 ? [COINS] : [])]);
                 await close();
                 if (st()?.autoRetaliateEnabled !== originalRetaliate) {
                     await s.direct({ type: 'clickComponent', componentId: originalRetaliate ? 150 : 151, reason: 'restore original auto-retaliate' });
@@ -1444,9 +1471,9 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
     }
     const final = owned();
     const total = (items: readonly Item[] | undefined, id: number) => countPackItems(items ?? [], id);
-    const arrows = arrowAccount(sumCounts(initial ?? [], ARROW_IDS), bought, sumCounts(final, ARROW_IDS), shots);
+    const arrows = arrowAccount(sumCounts(initial ?? [], ALL_AMMO_IDS), bought, sumCounts(final, ALL_AMMO_IDS), shots);
     const coinDebit = total(initial, COINS) - total(final, COINS);
-    const loot = new Set([BONES, CHICKEN, FEATHER, 329, 333, 1985, COINS, ...ARROW_IDS]);
+    const loot = new Set([BONES, CHICKEN, FEATHER, 329, 333, 1985, COINS, ...ALL_AMMO_IDS]);
     const preserved = !!initial && [...new Set([...initial.map(i => i.id), ...final.map(i => i.id)])].every(id => loot.has(id) || total(initial, id) === total(final, id));
     const equipmentRestored = JSON.stringify(eq().map(i => i.id).sort()) === JSON.stringify([...originalEquipment].sort());
     const accounting =
@@ -1954,12 +1981,8 @@ function rangedModelRate(
     return (hp * 100) / (shots[hp]! * kit.interval + extraTicks);
 }
 
-export function rangedKit(a: RangedObservedAccount) {
-    if (!a.bank || !a.inventory || !a.equipment) return null;
-    const owned = rangedStock(a);
-    const level = rangedLevel(a);
-    const equippedGear = Object.keys(a.equipment.value)
-        .map(Number)
+export function selectRangedKitFromStock(owned: Record<number, number>, equippedIds: readonly number[], level: number) {
+    const equippedGear = equippedIds
         .map(id => gearById(id))
         .filter((g): g is NonNullable<ReturnType<typeof gearById>> => !!g);
     const armour = equippedGear.filter(g => !['righthand', 'lefthand', 'quiver'].includes(g.slot));
@@ -1969,7 +1992,7 @@ export function rangedKit(a: RangedObservedAccount) {
     const shieldAtk = shieldGear?.bonuses.rangeAttack ?? 0;
     const shieldStr = shieldGear?.bonuses.rangeStrength ?? 0;
     const bowOptions = BOWS.filter(b => b.req <= level && (owned[b.id] ?? 0) > 0).flatMap(b =>
-        ARROWS.filter(q => q.req <= b.req && q.req <= level && (owned[q.id] ?? 0) >= 3).map(q => ({
+        ARROWS.filter(q => q.req <= b.req && q.req <= level && (owned[q.id] ?? 0) >= MIN_TRIP_ARROWS).map(q => ({
             bow: b.id,
             arrow: q.id,
             thrown: false,
@@ -1980,7 +2003,7 @@ export function rangedKit(a: RangedObservedAccount) {
             interval: Math.max(1, (gearById(b.id)?.attackRate ?? 4) - 1),
         })),
     );
-    const thrownOptions = THROWN_WEAPONS.filter(t => t.req <= level && (owned[t.id] ?? 0) >= 3).map(t => ({
+    const thrownOptions = THROWN_WEAPONS.filter(t => t.req <= level && (owned[t.id] ?? 0) >= MIN_TRIP_ARROWS).map(t => ({
         bow: t.id,
         arrow: 0,
         thrown: true,
@@ -1991,8 +2014,12 @@ export function rangedKit(a: RangedObservedAccount) {
         // Rapid drops thrown rate by 1t (2t for knives/darts).
         interval: Math.max(1, t.attackRate - 1),
     }));
+    const allOptions = [...bowOptions, ...thrownOptions];
+    // Prefer sustainable stacks (>= 25) over tiny quest leftovers (e.g. 6-10 bronze darts from Tourist Trap).
+    const sustainable = allOptions.filter(opt => opt.arrows >= MIN_SUSTAINABLE_KIT_AMMO);
+    const pool = sustainable.length > 0 ? sustainable : allOptions;
     return (
-        [...bowOptions, ...thrownOptions].sort(
+        pool.sort(
             (x, y) =>
                 rangedModelRate(level, y, 22, 12) - rangedModelRate(level, x, 22, 12)
                 || y.strength - x.strength
@@ -2000,6 +2027,11 @@ export function rangedKit(a: RangedObservedAccount) {
                 || x.arrow - y.arrow,
         )[0] ?? null
     );
+}
+
+export function rangedKit(a: RangedObservedAccount) {
+    if (!a.bank || !a.inventory || !a.equipment) return null;
+    return selectRangedKitFromStock(rangedStock(a), Object.keys(a.equipment.value).map(Number), rangedLevel(a));
 }
 
 export function rangedBandTarget(a: RangedObservedAccount, target: number) {
