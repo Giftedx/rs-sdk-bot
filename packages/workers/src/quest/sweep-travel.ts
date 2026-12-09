@@ -58,6 +58,7 @@ import {
     sameArea,
     SARIM_LANDING,
     SARIM_NORTH,
+    scorpionCureExit,
     scorpionCureJourney,
     SEERS_ALTAR,
     SHOP_TALK,
@@ -1873,7 +1874,13 @@ export async function buyFromShops(
                         if (st()?.shop?.isOpen) await s.bot.closeShop();
                         openNpcId = null;
                     }
-                    const cure = observeScorpionTravel && scorpionCureJourney(here(), { ...b, ...c });
+                    let cure = observeScorpionTravel && scorpionCureJourney(here(), { ...b, ...c });
+                    const exit = observeScorpionTravel && !cure ? scorpionCureExit(here()) : null;
+                    if (exit && scorpionCureJourney(exit, { ...b, ...c })) {
+                        const out = await walkFar(s, world, exit, 100, { reserve });
+                        cure = out.ok && scorpionCureJourney(here(), { ...b, ...c });
+                        console.log(`QUEST_SWEEP_CURE_EXIT ${JSON.stringify({ to: exit, at: here(), ok: out.ok, cure })}`);
+                    }
                     if (!cure && travelDistance(here(), c.tile) > FAR_SELLER) {
                         console.log(`QUEST_SWEEP_SELLER_FAR ${JSON.stringify({ npc: c.npc, tile: c.tile, from: here() })}`);
                         continue;

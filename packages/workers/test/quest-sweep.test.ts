@@ -1970,6 +1970,22 @@ test('Scorpion buys its missing Jiminua cure from Varrock, Yanille or Ardougne s
  }
 },30000);
 
+test('Scorpion leaves the Magic Guild upper floor for the Yanille entry before the Jiminua cure journey',async()=>{
+  const {scorpionCureExit,scorpionCureJourney,MAGIC_GUILD_EAST_OUTSIDE,inMagicGuild}=await import('../src/quest/sweep-plan');
+  const cure={id:175,count:1,npcId:560,tile:{x:2767,z:3122,level:0}};
+  // Route run 48216282627 seed 7: runes from the Magic Store owner left the account at 2595,3088,1.
+  const upstairs={x:2595,z:3088,level:1};
+  expect(scorpionCureJourney(upstairs,cure)).toBeNull();
+  expect(scorpionCureExit(upstairs)).toEqual(MAGIC_GUILD_EAST_OUTSIDE);
+  expect(inMagicGuild(MAGIC_GUILD_EAST_OUTSIDE)).toBe(false);
+  expect(scorpionCureJourney(scorpionCureExit(upstairs)!,cure)).toBe('ardougne');
+  expect(scorpionCureExit({x:2590,z:3088,level:2})).toEqual(MAGIC_GUILD_EAST_OUTSIDE);
+  // The guild ground floor and every other tile already start (or never start) the journey without an exit walk.
+  expect(scorpionCureExit({x:2590,z:3088,level:0})).toBeNull();
+  expect(scorpionCureExit({x:2655,z:3283,level:0})).toBeNull();
+  expect(scorpionCureExit({x:2655,z:3283,level:1})).toBeNull();
+});
+
 test("Gertrude's seasoned sardine is doogle leaves from the spawn by her house on a sardine bought from Gerrant",()=>{
  const gertrude={x:3150,z:3410,level:0};
  const spawns=(id:number)=>id===1573?[{x:3152,z:3401,level:0}]:[];
