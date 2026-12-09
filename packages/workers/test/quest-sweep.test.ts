@@ -3088,3 +3088,26 @@ test('withExitRunes stages optional Iban Blast kit for Regicide at Magic >= 50 w
     expect(out.food.get(554)).toBe(75);
     expect(out.food.get(385)).toBe(8);
 });
+
+test('stageQuestTeleRunes stages Scorpion Catcher and early-XP teleport runes only when spendable laws and coins cover them', async () => {
+    const { stageQuestTeleRunes } = await import('../src/quest/sweep');
+    const scorp = new Map([[995, 268], [563, 3], [556, 11], [555, 1], [554, 1]]);
+    stageQuestTeleRunes('scorpion', 45, 7, 1000, scorp);
+    expect(Object.fromEntries(scorp)).toEqual({ 995: 268, 563: 6, 556: 22, 555: 3, 554: 1 });
+
+    const scorpTight = new Map([[995, 268], [563, 3], [556, 11], [555, 1], [554, 1]]);
+    stageQuestTeleRunes('scorpion', 45, 3, 1000, scorpTight);
+    expect(scorpTight.get(563)).toBe(3);
+
+    const hunt = new Map<number, number>();
+    stageQuestTeleRunes('hunt', 45, 5, 1000, hunt);
+    expect(Object.fromEntries(hunt)).toEqual({ 563: 2, 556: 6, 554: 1, 555: 1 });
+
+    const murderLowMagic = new Map<number, number>();
+    stageQuestTeleRunes('murder', 40, 5, 1000, murderLowMagic);
+    expect(murderLowMagic.size).toBe(0);
+
+    const blackknightZeroLaw = new Map<number, number>();
+    stageQuestTeleRunes('blackknight', 45, 0, 1000, blackknightZeroLaw);
+    expect(blackknightZeroLaw.size).toBe(0);
+});
