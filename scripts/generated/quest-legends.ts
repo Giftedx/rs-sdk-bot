@@ -481,6 +481,7 @@ try {
         await enterCave('cave 2');
         await walk('bookcase', { x: 2795, z: 9338 }, 2);
         await trialsIn();
+        await walk('rune door', { x: 2780, z: 9305 }, 2);
         const m3 = mark();
         for (const r of [ITEM.soul, ITEM.mind, ITEM.earth, ITEM.law, ITEM.law]) {
             const n0 = q.cnt(r);
@@ -554,6 +555,7 @@ try {
         if ((px >= 2382 && px <= 2384 && pz === 4728) || (px >= 2384 && px <= 2387 && pz >= 4726 && pz <= 4727)) return 'F';
         if (px >= 2388 && px <= 2391 && pz >= 4725 && pz <= 4730) return 'H';
         if (px >= 2390 && px <= 2391 && pz >= 4719 && pz <= 4723) return 'I';
+        if (px === 2378 && pz === 4727) return 'HANG';
         return 'C';
     };
     const toLanding: Record<string, [L, Tile, string]> = {
@@ -570,10 +572,16 @@ try {
             if (!step) await q.fail(`no way from pocket ${from}`);
             const [l, stand, next] = step!;
             await walk(`pocket ${from}`, stand, 0);
-            // A fall lands in the main cave; a tile on the climb itself reads as no pocket, so only a still bot counts.
+            // A fall on rock ledges F/H/I lands in the main cave C; a hang on rocky_ledge1 (2378,4727) climbs to E after p_delay(5).
             let at = '', still = 0;
-            const arrived = () => { const here = `${x()},${z()}`; still = here === at ? still + 1 : 0; at = here; return !open() && (pocket() === next || (pocket() !== from && still >= 4)); };
-            await opUntil(`pocket ${from} to ${next}`, l, 1, arrived, [/nothing more exciting/i, /want to climb over/i], 90, 10);
+            const arrived = () => {
+                const here = `${x()},${z()}`;
+                still = here === at ? still + 1 : 0;
+                at = here;
+                const p = pocket();
+                return !open() && (p === next || (p === 'C' && !['C', 'A', 'K', 'E', 'HANG'].includes(from) && still >= 4));
+            };
+            await opUntil(`pocket ${from} to ${next}`, l, 1, arrived, [/nothing more exciting/i, /want to climb over/i], 90, 12);
         }
         if (pocket() !== goal) await q.fail(`pocket ${pocket()}, wanted ${goal}`);
     };
