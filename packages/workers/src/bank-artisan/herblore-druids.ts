@@ -16,6 +16,7 @@ import {
     attackNpcNonBlocking,
     createCombatSwingTracker,
     equipBatchFastOrBot,
+    isInputDelayed,
     weaveCooldownTick,
 } from '../combat/tick-combat';
 import { createYanilleTravel, runGenericCombatSession } from '../combat/melee-gather';
@@ -111,6 +112,7 @@ const GOOD_MELEE_WEAPONS = new Set([4587, 1305, 1333, 1434, 1215, 1289, 1287, 13
 const YANILLE_LOW_HERB_IDS = new Set([201, 203]);
 const TWO_HANDED_WEAPONS = new Set([3097]);
 const STAFF_OF_WATER_ID = 1383;
+const STAFF_OF_EARTH_ID = 1385;
 const ADAMANT_SWORD_ID = 1287;
 const SPLASH_OR_NON_WEAPONS = new Set([278, 1381, 1383, 1385, 1387, 1391, 1393, 1395, 1397, 1399, 1401, 1403, 1405, 1407, 1409]);
 const SPLASH_ARMOUR_IDS = new Set([1153, 1115, 1067, 1191]);
@@ -356,6 +358,7 @@ export function planStrictHerbloreAction(ctx: {
             const shortfall = availBase - availSec;
             if (shortfall > 0 && availBase > 0) {
                 const brewGain = shortfall * (BREW_XP_25X[rec.key] ?? 0);
+                if ((pref.method === 'unicorn' || pref.method === 'limpwurt') && ctx.level >= 50) continue;
                 if (shortfall >= 3 || ctx.xp + brewGain >= ctx.targetXp) {
                     return {
                         kind: 'gather_secondary',
@@ -424,6 +427,171 @@ export function planStrictHerbloreAction(ctx: {
             preferred: ctx.preferredSite,
         }),
     };
+}
+
+const SECONDARY_EST_XP: Readonly<Record<SecondarySourceKind, number>> = {
+    scales: 3437.5,
+    snape: 2187.5,
+    eggs: 1562.5,
+    limpwurt: 1250,
+    unicorn: 937.5,
+};
+
+/**
+ * Compute ready Herblore XP already craftable from current bank + inventory stock (cleanable herbs + existing
+ * clean/unfinished potions paired with available vials and secondaries, highest-XP recipes first).
+ */
+export function readyStockBrewXp(level: number, stock: Stock, excludeKeys?: ReadonlySet<string>): number {
+    const cleanPool: Record<number, number> = {};
+    let total = 0;
+    for (const h of HERB_CLEAN_SPECS) {
+        const cleanQty = stock[h.clean] ?? 0;
+        let dirtyQty = 0;
+        if (h.level <= level) {
+            dirtyQty = stock[h.dirty] ?? 0;
+            total += dirtyQty * h.xp25;
+        }
+        cleanPool[h.clean] = cleanQty + dirtyQty;
+    }
+    let vials = stock[VIAL_WATER_ID] ?? 0;
+    const secLeft = new Map<number, number>();
+    const recipes = Object.values(RECIPES)
+        .filter(r => r.level <= level && !excludeKeys?.has(r.key))
+        .sort((a, b) => (BREW_XP_25X[b.key] ?? 0) - (BREW_XP_25X[a.key] ?? 0));
+    for (const r of recipes) {
+        if (!secLeft.has(r.sec)) secLeft.set(r.sec, effectiveSecondaryCount(r.sec, stock));
+        const secAvail = secLeft.get(r.sec)!;
+        if (secAvail <= 0) continue;
+        const fromUnf = Math.min(stock[r.unf] ?? 0, secAvail);
+        const remSecAfterUnf = secAvail - fromUnf;
+        const cleanAvail = cleanPool[r.clean] ?? 0;
+        const fromClean = Math.min(cleanAvail, vials, remSecAfterUnf);
+        const brewed = fromUnf + fromClean;
+        if (brewed <= 0) continue;
+        total += brewed * (BREW_XP_25X[r.key] ?? 0);
+        vials -= fromClean;
+        cleanPool[r.clean] = cleanAvail - fromClean;
+        secLeft.set(r.sec, remSecAfterUnf - fromClean);
+    }
+    return total;
+}
+
+/**
+ * Cap a secondary or vial batch so finishing segments (< 40k XP remaining) never over-gather past targetXp.
+ */
+export function capSecondaryBatchToTargetXp(
+    method: SecondarySourceKind,
+    want: number,
+    remXp: number,
+    readyXp: number,
+): number {
+    const maxCap = method === 'scales' ? 21 : 27;
+    if (remXp >= 40_000) return maxCap;
+    const needXp = Math.max(0, remXp - readyXp);
+    if (needXp <= 0) return Math.min(maxCap, Math.max(1, want));
+    const maxForGoal = Math.max(1, Math.ceil(needXp / SECONDARY_EST_XP[method]));
+    if (remXp < 15_000) return Math.min(maxCap, maxForGoal, Math.max(1, want));
+    const floorMin = method === 'scales' ? 14 : 6;
+    return Math.min(maxCap, maxForGoal, Math.max(want, Math.min(floorMin, maxForGoal)));
+}
+
+/**
+ * Return the minimum water vials to gather in Wizards' Guild to reach `remXp` from owned clean herbs + secondaries.
+ */
+export function vialsNeededForTargetXp(level: number, stock: Stock, remXp: number, excludeKeys?: ReadonlySet<string>): number {
+    if (remXp >= 40_000) return 28;
+    const secLeft = new Map<number, number>();
+    const cleanPool: Record<number, number> = {};
+    for (const h of HERB_CLEAN_SPECS) cleanPool[h.clean] = stock[h.clean] ?? 0;
+    const recipes = Object.values(RECIPES)
+        .filter(r => r.level <= level && !excludeKeys?.has(r.key))
+        .sort((a, b) => (BREW_XP_25X[b.key] ?? 0) - (BREW_XP_25X[a.key] ?? 0));
+    let leftXp = remXp;
+    let vials = 0;
+    for (const r of recipes) {
+        if (leftXp <= 0) break;
+        if (!secLeft.has(r.sec)) secLeft.set(r.sec, effectiveSecondaryCount(r.sec, stock));
+        const secAvail = secLeft.get(r.sec)!;
+        const cleanAvail = cleanPool[r.clean] ?? 0;
+        const canPair = Math.min(cleanAvail, secAvail);
+        if (canPair <= 0) continue;
+        const xpEach = BREW_XP_25X[r.key] ?? 0;
+        const take = xpEach > 0 ? Math.min(canPair, Math.ceil(leftXp / xpEach)) : 0;
+        vials += take;
+        leftXp -= take * xpEach;
+        cleanPool[r.clean] = cleanAvail - take;
+        secLeft.set(r.sec, secAvail - take);
+    }
+    if (leftXp > 0) vials += Math.ceil(leftXp / 2000);
+    return Math.min(28, Math.max(1, vials));
+}
+
+/**
+ * After a snape-grass or blue-dragon-scale gather (both bank at Falador west), return the other one when owned herbs
+ * already lack at least 6 of it (the planner's vial-independent threshold), unless ready stock already covers `remXp`.
+ */
+export function faladorChainedSecondary(
+    done: SecondarySourceKind,
+    level: number,
+    stock: Stock,
+    remXp?: number,
+): { method: SecondarySourceKind; want: number } | null {
+    const other: SecondarySourceKind | null = done === 'snape' ? 'scales' : done === 'scales' ? 'snape' : null;
+    if (!other) return null;
+    if (remXp !== undefined && readyStockBrewXp(level, stock) >= remXp) return null;
+    const hasPestle = (stock[PESTLE_AND_MORTAR] ?? 0) > 0;
+    // Recipes that share a secondary (ranarr and avantoe both take snape grass) draw on one pile.
+    const demand = new Map<number, number>();
+    for (const pref of SECONDARY_GATHER_PREFS) {
+        if (pref.method !== other || (pref.requiresPestle && !hasPestle)) continue;
+        const rec = RECIPES[pref.recipeKey];
+        if (!rec || rec.level > level) continue;
+        demand.set(rec.sec, (demand.get(rec.sec) ?? 0) + (stock[rec.unf] ?? 0) + (stock[rec.clean] ?? 0));
+    }
+    let best = 0;
+    let usableHerbsWithVials = 0;
+    const vialsAfterDone = (() => {
+        if (remXp === undefined || remXp >= 40_000) return Infinity;
+        let vialsLeft = stock[VIAL_WATER_ID] ?? 0;
+        const secLeft = new Map<number, number>();
+        const donePrefs = SECONDARY_GATHER_PREFS
+            .filter(pref => pref.method === done && (!pref.requiresPestle || hasPestle))
+            .map(pref => RECIPES[pref.recipeKey])
+            .filter((rec): rec is BrewRecipe => !!rec && rec.level <= level)
+            .sort((a, b) => (BREW_XP_25X[b.key] ?? 0) - (BREW_XP_25X[a.key] ?? 0));
+        for (const rec of donePrefs) {
+            if (!secLeft.has(rec.sec)) secLeft.set(rec.sec, effectiveSecondaryCount(rec.sec, stock));
+            const availSec = secLeft.get(rec.sec)!;
+            const fromUnf = Math.min(stock[rec.unf] ?? 0, availSec);
+            const fromClean = Math.min(stock[rec.clean] ?? 0, vialsLeft, availSec - fromUnf);
+            vialsLeft -= fromClean;
+            secLeft.set(rec.sec, availSec - fromUnf - fromClean);
+        }
+        return vialsLeft;
+    })();
+    for (const [sec, herbs] of demand) best = Math.max(best, herbs - effectiveSecondaryCount(sec, stock));
+    if (best < 6) return null;
+    if (remXp !== undefined) {
+        if (remXp < 40_000) {
+            let cleanForOther = 0;
+            let unfForOther = 0;
+            for (const pref of SECONDARY_GATHER_PREFS) {
+                if (pref.method !== other || (pref.requiresPestle && !hasPestle)) continue;
+                const rec = RECIPES[pref.recipeKey];
+                if (!rec || rec.level > level) continue;
+                cleanForOther += stock[rec.clean] ?? 0;
+                unfForOther += stock[rec.unf] ?? 0;
+            }
+            usableHerbsWithVials = unfForOther + Math.min(cleanForOther, vialsAfterDone);
+            if (usableHerbsWithVials < 3) return null;
+        }
+        const needXp = Math.max(0, remXp - readyStockBrewXp(level, stock));
+        const maxForGoal = Math.max(1, Math.ceil(needXp / SECONDARY_EST_XP[other]));
+        const capped = remXp < 40_000 ? Math.min(27, best, maxForGoal, usableHerbsWithVials) : Math.min(27, best, maxForGoal);
+        if (remXp < 40_000 && capped < 3) return null;
+        return { method: other, want: capped };
+    }
+    return { method: other, want: Math.min(27, best) };
 }
 
 export function parseHerbloreDruidsOptions(
@@ -505,7 +673,7 @@ async function refreshBankStock(
     stop: () => boolean,
 ): Promise<Stock> {
     await openBankAt(s, bankTile, 'refresh bank', stop);
-    await depositPack(s);
+    await depositPackFastOrBot(s, stop);
     captureOpenBank(s);
     await s.bot.closeBank();
     return currentStock(s);
@@ -533,8 +701,9 @@ export function chooseTeleportSpellForLeg(args: {
     const { to, magic, stock, itwatchtower } = args;
     const watchtowerAllowed = (itwatchtower === 0 && magic >= 58) || itwatchtower >= 13;
     const hasWater = (stock[555] ?? 0) >= 1 || (stock[STAFF_OF_WATER_ID] ?? 0) >= 1;
+    const hasEarth = (stock[557] ?? 0) >= 2 || (stock[STAFF_OF_EARTH_ID] ?? 0) >= 1;
     if (to.x <= 2640 && to.z <= 3120) {
-        if (magic >= 58 && watchtowerAllowed && (stock[557] ?? 0) >= 2 && (stock[563] ?? 0) >= 2) {
+        if (magic >= 58 && watchtowerAllowed && hasEarth && (stock[563] ?? 0) >= 2) {
             return 'watchtower';
         }
         if (magic >= 25 && (stock[556] ?? 0) >= 3 && (stock[554] ?? 0) >= 1 && (stock[563] ?? 0) >= 1) {
@@ -558,7 +727,7 @@ async function teleportRunesForLeg(
     from: { x: number; z: number; level: number },
     to: { x: number; z: number; level: number },
     stop: () => boolean,
-): Promise<{ spell: TeleSpellKey; equipStaffOfWater: boolean } | null> {
+): Promise<{ spell: TeleSpellKey; equipStaffId?: number } | null> {
     if (from.level !== 0 || to.level !== 0) return null;
     if (Math.max(Math.abs(from.x - to.x), Math.abs(from.z - to.z)) <= 120) return null;
     const nearBank = HERBLORE_BANKS.find(b => Math.max(Math.abs(b.x - from.x), Math.abs(b.z - from.z)) <= 14);
@@ -572,16 +741,22 @@ async function teleportRunesForLeg(
     );
     const spell = chooseTeleportSpellForLeg({ to, magic, stock, itwatchtower });
     if (!spell) return null;
-    const useWaterStaff = spell === 'falador' && (stock[555] ?? 0) < 1 && (stock[STAFF_OF_WATER_ID] ?? 0) >= 1;
-    const need: readonly { id: number; count: number }[] = useWaterStaff
+    const equipStaffId = spell === 'falador' && (stock[555] ?? 0) < 1 && (stock[STAFF_OF_WATER_ID] ?? 0) >= 1
+        ? STAFF_OF_WATER_ID
+        : spell === 'watchtower' && (stock[557] ?? 0) < 2 && (stock[STAFF_OF_EARTH_ID] ?? 0) >= 1
+            ? STAFF_OF_EARTH_ID
+            : undefined;
+    const need: readonly { id: number; count: number }[] = equipStaffId === STAFF_OF_WATER_ID
         ? [{ id: 556, count: 3 }, { id: 563, count: 1 }, { id: STAFF_OF_WATER_ID, count: 1 }]
-        : TELEPORT_RUNES[spell];
+        : equipStaffId === STAFF_OF_EARTH_ID
+            ? [{ id: 563, count: 2 }, { id: STAFF_OF_EARTH_ID, count: 1 }]
+            : TELEPORT_RUNES[spell];
     const haveCount = (id: number) =>
-        id === STAFF_OF_WATER_ID
+        id === STAFF_OF_WATER_ID || id === STAFF_OF_EARTH_ID
             ? held(s, id) + (s.sdk.getEquipment().some(e => e.id === id) ? 1 : 0)
             : held(s, id);
     const missing = need.filter(r => haveCount(r.id) < r.count).map(r => ({ id: r.id, amount: r.count - haveCount(r.id) }));
-    if (missing.length === 0) return { spell, equipStaffOfWater: useWaterStaff };
+    if (missing.length === 0) return { spell, equipStaffId };
     if (28 - s.sdk.getInventory().length < missing.length) return null;
     await openBankAt(s, nearBank!, 'teleport runes', stop);
     const bankRows = s.sdk.getState()?.bank.items ?? [];
@@ -599,7 +774,7 @@ async function teleportRunesForLeg(
     }
     captureOpenBank(s);
     await s.bot.closeBank();
-    return need.every(r => haveCount(r.id) >= r.count) ? { spell, equipStaffOfWater: useWaterStaff } : null;
+    return need.every(r => haveCount(r.id) >= r.count) ? { spell, equipStaffId } : null;
 }
 
 async function walkToTile(s: Session, to: { x: number; z: number; level: number }, label: string, stop: () => boolean, tol = 2) {
@@ -608,8 +783,8 @@ async function walkToTile(s: Session, to: { x: number; z: number; level: number 
     const telePlan = p ? await teleportRunesForLeg(s, { x: p.worldX, z: p.worldZ, level: p.level }, to, stop) : null;
     if (telePlan && hasDirectChannel(s)) {
         const prevWep = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
-        if (telePlan.equipStaffOfWater && prevWep !== STAFF_OF_WATER_ID && held(s, STAFF_OF_WATER_ID) > 0) {
-            await equipBatchFastOrBot(s as any, [STAFF_OF_WATER_ID], { stop, timeoutTicks: 6 });
+        if (telePlan.equipStaffId && prevWep !== telePlan.equipStaffId && held(s, telePlan.equipStaffId) > 0) {
+            await equipBatchFastOrBot(s as any, [telePlan.equipStaffId], { stop, timeoutTicks: 6 });
         }
         const tele = nativeTeleport(telePlan.spell);
         const beforeX = p?.worldX ?? 0;
@@ -623,7 +798,7 @@ async function walkToTile(s: Session, to: { x: number; z: number; level: number 
             },
             { timeoutTicks: 7 },
         );
-        if (telePlan.equipStaffOfWater && prevWep && prevWep !== STAFF_OF_WATER_ID && held(s, prevWep) > 0) {
+        if (telePlan.equipStaffId && prevWep && prevWep !== telePlan.equipStaffId && held(s, prevWep) > 0) {
             await equipBatchFastOrBot(s as any, [prevWep], { stop, timeoutTicks: 6 });
         }
     }
@@ -962,7 +1137,7 @@ async function climbGuildStairs(
 ): Promise<void> {
     const p = () => s.sdk.getState()?.player;
     if (p()?.level === toLevel) return;
-    await walkToTile(s, { x: 2590, z: 3087, level: fromLevel }, `stairs ${locId}@${x},${z},${fromLevel}`, stop, 3);
+    await walkToTile(s, { x, z, level: fromLevel }, `stairs ${locId}@${x},${z},${fromLevel}`, stop, 2);
     for (let i = 0; i < 6 && p()?.level !== toLevel && !stop(); i++) {
         const stairs = s.sdk.getState()?.nearbyLocs.find(l =>
             l.id === locId && l.level === fromLevel && Math.max(Math.abs(l.x - x), Math.abs(l.z - z)) <= 2,
@@ -1059,7 +1234,7 @@ export async function gatherWizardsGuildVials(
         const waterNow = held(s, VIAL_WATER_ID);
         if (o.bankResult !== false && waterNow > 0 && !stop()) {
             await openBankAt(s, YANILLE_BANK, 'Yanille bank vials deposit', stop);
-            await depositPack(s);
+            await depositPackFastOrBot(s, stop);
             captureOpenBank(s);
             await s.bot.closeBank();
             banked = waterNow;
@@ -1588,6 +1763,13 @@ async function runFastDruidRoomLoop(
         return best;
     };
 
+    const isWantedLoot = (g: { id: number; x: number; z: number; distance: number; reachable?: boolean }, nowTick: number) =>
+        opts.lootIds.has(g.id)
+        && !(typeof opts.ignoreIds === 'function' ? opts.ignoreIds(g.id) : opts.ignoreIds?.has(g.id))
+        && (!opts.closeOnlyIds?.has(g.id) || g.distance <= 2)
+        && g.reachable !== false
+        && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= nowTick;
+
     try {
         while (!localStop() && s.sdk.getInventory().length < 27) {
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 99) < 20) break;
@@ -1595,21 +1777,15 @@ async function runFastDruidRoomLoop(
             if (curUi?.dialog?.isOpen || curUi?.modalOpen) {
                 await s.bot.dismissBlockingUI?.().catch(() => undefined);
             }
-            identified += await cleanAndManagePackHerbs(s, opts.targetXp, { dropJunk: opts.dropJunk, stop: localStop });
+            const cleanBatch = (s.sdk.getSkill('Herblore')?.baseLevel ?? 1) >= 75 ? 4 : 1;
+            identified += await cleanAndManagePackHerbs(s, opts.targetXp, { dropJunk: opts.dropJunk, minBatch: cleanBatch, stop: localStop });
             if (localStop()) break;
             if (opts.onCycle && (await opts.onCycle()) === 'done') break;
             if (localStop() || s.sdk.getInventory().length >= 27) break;
 
             const now = s.tick();
             const loot = (s.sdk.getState()?.groundItems ?? [])
-                .filter(g =>
-                    opts.lootIds.has(g.id)
-                    && !(typeof opts.ignoreIds === 'function' ? opts.ignoreIds(g.id) : opts.ignoreIds?.has(g.id))
-                    && (!opts.closeOnlyIds?.has(g.id) || g.distance <= 2)
-                    && g.reachable !== false
-                    && g.distance <= 10
-                    && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= now,
-                )
+                .filter(g => g.distance <= 10 && isWantedLoot(g, now))
                 .sort((a, b) => a.distance - b.distance)[0];
             if (loot) {
                 const beforeLen = s.sdk.getInventory().length;
@@ -1642,7 +1818,7 @@ async function runFastDruidRoomLoop(
                     const blockedOwn = /OwnKillLootGuard|own_kill_loot_guard/i.test(msg);
                     failedLootUntil.set(`${loot.id}:${loot.x}:${loot.z}`, s.tick() + (blockedOwn ? 300 : 10));
                 } else {
-                    identified += await cleanAndManagePackHerbs(s, opts.targetXp, { dropJunk: opts.dropJunk, stop: localStop });
+                    identified += await cleanAndManagePackHerbs(s, opts.targetXp, { dropJunk: opts.dropJunk, minBatch: cleanBatch, stop: localStop });
                 }
                 continue;
             }
@@ -1724,19 +1900,45 @@ async function runFastDruidRoomLoop(
                 const druidTargetingUs = myTargetRef >= 0 && npc.targetIndex === myTargetRef;
                 const active = targetingDruid || druidTargetingUs;
                 if (active) idle = 0;
-                else if (++idle >= 3 && s.tick() - began >= 6) {
-                    unreachableNpcUntil.set(druid.index, s.tick() + 5);
-                    break;
-                }
-                await weaveCooldownTick(s as any, {
+                const woven = await weaveCooldownTick(s as any, {
                     target: attackRef,
                     canReAttack: () => !localStop(),
                     tracker: swingTracker,
                     allowBury: false,
                     allowBoostPotions: false,
-                    allowLoot: false,
+                    allowLoot: true,
+                    maxLootDistance: 2,
+                    lootFilter: g => isWantedLoot(g, s.tick()),
                 });
+                if (woven.acted && woven.kind === 'loot') idle = 0;
+                else if (!active && ++idle >= 3 && s.tick() - began >= 6) {
+                    unreachableNpcUntil.set(druid.index, s.tick() + 5);
+                    break;
+                }
+                // Identify up to 4 dirty herbs synchronously on the combat tick when not looting/delayed (`attempt_identify_herb` has no p_delay).
+                let inlineCleanBefore = 0;
+                if (!woven.acted && hasDirectChannel(s) && !isInputDelayed(s, s.tick())) {
+                    const curLvl = levelForXp(s.sdk.getSkillXp('Herblore') ?? 0);
+                    const dirty = (s.sdk.getInventory() ?? []).filter(i => {
+                        const spec = HERB_CLEAN_BY_DIRTY.get(i.id);
+                        return !!spec && spec.level <= curLvl;
+                    });
+                    if (dirty.length > 0 && (s.sdk.getSkillXp('Herblore') ?? 0) < opts.targetXp) {
+                        inlineCleanBefore = dirty.length;
+                        await Promise.allSettled(
+                            dirty.slice(0, 4).map(item => s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' })),
+                        );
+                    }
+                }
                 await waitTicks(s, 1);
+                if (inlineCleanBefore > 0) {
+                    const curLvlAfter = levelForXp(s.sdk.getSkillXp('Herblore') ?? 0);
+                    const remainingDirty = (s.sdk.getInventory() ?? []).filter(i => {
+                        const spec = HERB_CLEAN_BY_DIRTY.get(i.id);
+                        return !!spec && spec.level <= curLvlAfter;
+                    }).length;
+                    identified += Math.max(0, inlineCleanBefore - remainingDirty);
+                }
             }
         }
     } finally {
@@ -1845,16 +2047,22 @@ async function prepareUnlockCombatGear(
 async function cleanAndManagePackHerbs(
     s: Session,
     targetXp: number,
-    opts: { dropJunk: boolean; stop: () => boolean },
+    opts: { dropJunk: boolean; minBatch?: number; stop: () => boolean },
 ): Promise<number> {
     let cleaned = 0;
+    const minBatch = opts.minBatch ?? 1;
     while (!opts.stop() && (s.sdk.getSkillXp('Herblore') ?? 0) < targetXp) {
-        const curLvl = levelForXp(s.sdk.getSkillXp('Herblore') ?? 0);
+        const curXp = s.sdk.getSkillXp('Herblore') ?? 0;
+        const curLvl = levelForXp(curXp);
         const dirty = s.sdk.getInventory().filter(i => {
             const spec = HERB_CLEAN_BY_DIRTY.get(i.id);
             return !!spec && spec.level <= curLvl;
         });
         if (dirty.length === 0) break;
+        const cleanXpReady = dirty.reduce((sum, item) => sum + (HERB_CLEAN_BY_DIRTY.get(item.id)?.xp25 ?? 0), 0);
+        if (minBatch > 1 && dirty.length < minBatch && s.sdk.getInventory().length < 22 && curXp + cleanXpReady < targetXp) {
+            break;
+        }
         const before = dirty.length;
         if (hasDirectChannel(s)) {
             await batchSend5PerTick(s, dirty, opts.stop, item => {
@@ -2242,11 +2450,21 @@ async function gatherYanilleDruidsFast(
             if (id === 557) return ((CACHED_BANK_BY_SESSION.get(s.sdk)?.[557] ?? 0) + held(s, 557)) >= 100;
             return false;
         },
-        closeOnlyIds: YANILLE_LOW_HERB_IDS,
+        closeOnlyIds: opts.ignoreGuams ? YANILLE_LOW_HERB_IDS : undefined,
         targetXp: opts.targetXp,
         cap: Math.max(200, opts.cap - (s.tick() - start)),
         dropJunk: true,
         stop: localStop,
+        onCycle: async () => {
+            const curXp = s.sdk.getSkillXp('Herblore') ?? 0;
+            if (opts.targetXp - curXp >= 45_000) return 'continue';
+            const bank = CACHED_BANK_BY_SESSION.get(s.sdk) ?? {};
+            const combined: Stock = { ...bank };
+            for (const item of s.sdk.getInventory()) {
+                if (item.count > 0) combined[item.id] = (combined[item.id] ?? 0) + item.count;
+            }
+            return curXp + readyStockBrewXp(levelForXp(curXp), combined) >= opts.targetXp ? 'done' : 'continue';
+        },
     });
     await travel.walk(s as any, 'yanille_druid', YANILLE_BANK, moveGround, () => false, 3);
     await openBankAt(s, YANILLE_BANK, 'Yanille bank druid deposit', () => false);
@@ -2296,6 +2514,63 @@ export async function runHerbloreDruids(
             await prepareHerbloreCombatGear(s, hubBank, stop);
         }
 
+        const reserveExclude = opts.reserveHighHerbsFor34
+            ? new Set<string>(['prayer', 'super_attack', 'super_antipoison', 'fishing', 'super_str', 'weapon_poison', 'super_def', 'antifire', 'ranging', 'magic'])
+            : undefined;
+
+        const runSecondaryGather = async (method: SecondarySourceKind, want: number): Promise<void> => {
+            const rem = Math.max(200, opts.cap - (s.tick() - start));
+            const remXp = Math.max(0, targetXp - currentXp());
+            const readyXp = readyStockBrewXp(currentLevel(), currentStock(s), reserveExclude);
+            const wantBatch = capSecondaryBatchToTargetXp(method, want, remXp, readyXp);
+            if (method === 'eggs') {
+                secondariesGathered += await gatherGroundSpawns(s, {
+                    itemId: RED_SPIDERS_EGGS_ID,
+                    bankTile: EDGEVILLE_BANK,
+                    spawns: EDGEVILLE_EGG_SPAWNS,
+                    want: wantBatch,
+                    cap: Math.min(1800, rem),
+                    stop,
+                    travel: createEdgevilleTravel(s as any, true),
+                });
+            } else if (method === 'snape') {
+                secondariesGathered += await gatherGroundSpawns(s, {
+                    itemId: SNAPE_GRASS_ID,
+                    bankTile: FALADOR_WEST_BANK,
+                    spawns: RIMMINGTON_SNAPE_SPAWNS,
+                    want: wantBatch,
+                    cap: Math.min(1800, rem),
+                    stop,
+                });
+            } else {
+                const combatTarget = method === 'limpwurt' ? 'giant' : method === 'scales' ? 'taverley_scales' : 'unicorn';
+                const combatBank = method === 'scales' ? FALADOR_WEST_BANK : EDGEVILLE_BANK;
+                await walkToTile(s, combatBank, `secondary ${combatTarget} bank`, stop, 4);
+                if (held(s, STAFF_OF_WATER_ID) > 0) {
+                    await openBankAt(s, combatBank, 'deposit water staff', stop);
+                    await depositPackFastOrBot(s, stop);
+                    captureOpenBank(s);
+                    await s.bot.closeBank();
+                }
+                const prevBotAttack = s.bot.attack;
+                let gRes: Awaited<ReturnType<typeof runGenericCombatSession>>;
+                try {
+                    gRes = await runGenericCombatSession(s as any, {
+                        target: combatTarget,
+                        cap: Math.min(2500, rem),
+                        maximum: method === 'scales' ? wantBatch : Math.max(1, wantBatch * 2),
+                        includeGlobalLoot: false,
+                        stop,
+                    });
+                } finally {
+                    s.bot.attack = prevBotAttack;
+                }
+                if (!gRes.ok && gRes.kills === 0) throw Error(`secondary gather ${combatTarget} failed: ${gRes.detail}`);
+                await refreshBankStock(s, nearestHerbloreBank(s, hubBank), stop);
+                secondariesGathered += Math.max(1, want);
+            }
+        };
+
         while (currentXp() < targetXp && !stop()) {
             const stock = currentStock(s);
             const activeBank = nearestHerbloreBank(s, hubBank);
@@ -2328,66 +2603,22 @@ export async function runHerbloreDruids(
                 continue;
             }
             if (action.kind === 'gather_vials') {
-                const remXp = targetXp - currentXp();
-                const targetVials = remXp >= 40_000 ? 28 : Math.min(28, Math.max(action.want, Math.ceil(remXp / 2000)));
+                const remXp = Math.max(0, targetXp - currentXp());
+                const targetVials = vialsNeededForTargetXp(currentLevel(), currentStock(s), remXp, reserveExclude);
                 const vRes = await gatherWizardsGuildVials(s, { targetVials, cap: Math.min(3500, opts.cap - (s.tick() - start)), stop });
                 vialsPicked += vRes.vialsEmptyPicked;
                 vialsFilled += vRes.vialsWaterBanked;
                 continue;
             }
             if (action.kind === 'gather_secondary') {
-                const rem = Math.max(200, opts.cap - (s.tick() - start));
-                const remXp = targetXp - currentXp();
-                const wantBatch = action.method === 'scales'
-                    ? (remXp >= 40_000 ? 21 : Math.min(21, Math.max(action.want, 14)))
-                    : remXp >= 40_000
-                        ? 27
-                        : Math.min(27, Math.max(action.want, 6));
-                if (action.method === 'eggs') {
-                    secondariesGathered += await gatherGroundSpawns(s, {
-                        itemId: RED_SPIDERS_EGGS_ID,
-                        bankTile: EDGEVILLE_BANK,
-                        spawns: EDGEVILLE_EGG_SPAWNS,
-                        want: wantBatch,
-                        cap: Math.min(1800, rem),
-                        stop,
-                        travel: createEdgevilleTravel(s as any, true),
-                    });
-                } else if (action.method === 'snape') {
-                    secondariesGathered += await gatherGroundSpawns(s, {
-                        itemId: SNAPE_GRASS_ID,
-                        bankTile: FALADOR_WEST_BANK,
-                        spawns: RIMMINGTON_SNAPE_SPAWNS,
-                        want: wantBatch,
-                        cap: Math.min(1800, rem),
-                        stop,
-                    });
-                } else {
-                    const combatTarget = action.method === 'limpwurt' ? 'giant' : action.method === 'scales' ? 'taverley_scales' : 'unicorn';
-                    const combatBank = action.method === 'scales' ? FALADOR_WEST_BANK : EDGEVILLE_BANK;
-                    await walkToTile(s, combatBank, `secondary ${combatTarget} bank`, stop, 4);
-                    if (held(s, STAFF_OF_WATER_ID) > 0) {
-                        await openBankAt(s, combatBank, 'deposit water staff', stop);
-                        await depositPackFastOrBot(s, stop);
-                        captureOpenBank(s);
-                        await s.bot.closeBank();
-                    }
-                    const prevBotAttack = s.bot.attack;
-                    let gRes: Awaited<ReturnType<typeof runGenericCombatSession>>;
-                    try {
-                        gRes = await runGenericCombatSession(s as any, {
-                            target: combatTarget,
-                            cap: Math.min(2500, rem),
-                            maximum: action.method === 'scales' ? wantBatch : Math.max(1, wantBatch * 2),
-                            includeGlobalLoot: false,
-                            stop,
-                        });
-                    } finally {
-                        s.bot.attack = prevBotAttack;
-                    }
-                    if (!gRes.ok && gRes.kills === 0) throw Error(`secondary gather ${combatTarget} failed: ${gRes.detail}`);
-                    await refreshBankStock(s, nearestHerbloreBank(s, hubBank), stop);
-                    secondariesGathered += Math.max(1, action.want);
+                await runSecondaryGather(action.method, action.want);
+                // Snape grass and blue dragon scales both bank at Falador west: take the other one while there
+                // instead of a second Yanille-Falador round trip later.
+                const remXpAfter = Math.max(0, targetXp - currentXp());
+                const chained = opts.reserveHighHerbsFor34 ? null : faladorChainedSecondary(action.method, currentLevel(), currentStock(s), remXpAfter);
+                if (chained && currentXp() < targetXp && !stop()) {
+                    console.log('HERBLORE_DRUIDS_CHAIN ' + JSON.stringify({ after: action.method, method: chained.method, want: chained.want, tick: s.tick() }));
+                    await runSecondaryGather(chained.method, chained.want);
                 }
                 continue;
             }
@@ -2413,7 +2644,7 @@ export async function runHerbloreDruids(
                 const yRes = await gatherYanilleDruidsFast(s, {
                     cap: Math.min(3500, rem),
                     targetXp,
-                    ignoreGuams: true,
+                    ignoreGuams: (targetXp - currentXp()) >= 15_000,
                     stop,
                 });
                 identified += yRes.identified;
