@@ -217,7 +217,7 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
     const hpRecoveryGrace =
         hpNow !== undefined &&
         hpMax !== undefined &&
-        hpNow < 40 &&
+        hpNow < Math.min(40, hpMax) &&
         (!prev || sameTickProgressReset || prev.hpNow === undefined || hpNow >= prev.hpNow) &&
         ticksSinceProgress < 160;
 
@@ -282,11 +282,15 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
         });
     }
 
-    // 6. HP_EMERGENCY (critical <=12 always aborts; 13..25 aborts only when HP actively dropped)
+    // 6. HP_EMERGENCY (never at full HP; scales for low-HP accounts, keeping <=12 critical / <=25 drop at high HP)
+    const criticalHp = hpMax !== undefined ? Math.min(12, Math.max(2, Math.floor(hpMax * 0.25))) : 12;
+    const dropHp = hpMax !== undefined ? Math.min(25, Math.max(criticalHp, Math.floor(hpMax * 0.5))) : 25;
+    const hpBelowMax = hpMax === undefined || hpNow === undefined || hpNow < hpMax;
     if (
         hpNow !== undefined &&
-        hpNow <= 25 &&
-        (hpNow <= 12 || Boolean(prev && !sameTickProgressReset && prev.hpNow !== undefined && hpNow < prev.hpNow))
+        hpBelowMax &&
+        hpNow <= dropHp &&
+        (hpNow <= criticalHp || Boolean(prev && !sameTickProgressReset && prev.hpNow !== undefined && hpNow < prev.hpNow))
     ) {
         anomalies.push({
             code: 'HP_EMERGENCY',

@@ -90,6 +90,7 @@ export interface RoutePrewarmStartupOptions {
         routeServiceRev?: typeof routeServiceRev;
         pathfindingDataKey?: typeof pathfindingDataKey;
         launchService?: typeof launchService;
+        healthCheck?: (port: number) => Promise<boolean>;
         checkoutRev?: typeof checkoutRev;
         freeGB?: () => number;
         sleep?: (ms: number) => Promise<void>;
@@ -115,19 +116,25 @@ export async function ensureLiveRouteServiceAndPrewarm(
     const svcRev = d.routeServiceRev ?? routeServiceRev;
     const dataKey = d.pathfindingDataKey ?? pathfindingDataKey;
     const launch = d.launchService ?? launchService;
+    const healthCheck = d.healthCheck ?? (async (port: number) =>
+        fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1_500) }).then(r => r.ok, () => false));
     const headRev = d.checkoutRev ?? checkoutRev;
     const freeGB = d.freeGB ?? (() => freemem() / 2 ** 30);
     const sleep = d.sleep ?? (ms => Bun.sleep(ms));
 
     const rev = svcRev(root);
     const key = dataKey();
-    let info = usable(readInfo(), rev, key);
+    const usableHealthy = async () => {
+        const cand = usable(readInfo(), rev, key);
+        return cand && (await healthCheck(cand.port)) ? cand : null;
+    };
+    let info = await usableHealthy();
     if (!info) {
         launch(root);
-        const deadline = Date.now() + (opts.waitServiceMs ?? 5_000);
+        const deadline = Date.now() + (opts.waitServiceMs ?? 10_000);
         while (!info && Date.now() < deadline) {
             await sleep(200);
-            info = usable(readInfo(), rev, key);
+            info = await usableHealthy();
         }
         log(`[live-runner] route-service ready=${!!info}${info ? ` port=${info.port}` : ''}`);
     }
