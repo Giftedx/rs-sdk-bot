@@ -2815,7 +2815,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     let cachedWalker: Promise<PathDeps> | null = null;
     const walk = async (t: Tile, tol: number) => {
         const w0 = s.tick();
-        const directWalk = typeof s.direct === 'function' && typeof s.onTick === 'function';
+        const directWalk = typeof s.direct === 'function' && typeof s.onTick === 'function' && Boolean(s.client);
         for (let i = 0; i < 3 && !died && !ended && !stop(); i++) {
             if (randomEventsOf(s)?.busy()) break;
             const p = pos();
@@ -3263,7 +3263,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 opts.sort((a, b) => a.score - b.score);
                 const best = opts[0]!;
                 if (d(best.tile, here) > 0) {
-                    if (typeof s.direct === 'function' && typeof s.onTick === 'function') {
+                    if (typeof s.direct === 'function' && typeof s.onTick === 'function' && Boolean(s.client)) {
                         const walker = await (cachedWalker ??= sessionWalker(s, { noFareFloat: true }));
                         await walkPath(walker, [{ x: best.tile.x, z: best.tile.z, tol: 0 }], {
                             stop: () => died || ended !== '' || stop() || !!randomEventsOf(s)?.busy(),

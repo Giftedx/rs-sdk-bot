@@ -170,7 +170,7 @@ export async function stallCakes(s: Session, want = 6, cap = 1200) {
             continue;
         }
         if (cheb(choice.tile, here) > 0) {
-            if (typeof s.direct === 'function' && typeof s.onTick === 'function') {
+            if (typeof s.direct === 'function' && typeof s.onTick === 'function' && Boolean(s.client)) {
                 const walker = await (walkerPromise ??= sessionWalker(s, { noFareFloat: true }));
                 await walkPath(walker, [{ x: choice.tile.x, z: choice.tile.z, tol: 0 }], {
                     stop: () => s.tick() >= deadline,

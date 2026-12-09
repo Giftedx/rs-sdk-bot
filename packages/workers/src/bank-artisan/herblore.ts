@@ -1167,7 +1167,7 @@ export async function runDruidMeats(
                 };
                 for (let attempt = 0; attempt < 2 && !at(); attempt++) {
                     let walkMsg = '';
-                    if (typeof s.direct === 'function' && typeof s.onTick === 'function') {
+                    if (typeof s.direct === 'function' && typeof s.onTick === 'function' && Boolean(s.client)) {
                         const walker = await (cachedWalker ??= sessionWalker(s, { noFareFloat: true }));
                         const wr = await walkPath(walker, [{ x: stand.x, z: stand.z, tol: 1 }]);
                         walkMsg = wr.detail ?? '';

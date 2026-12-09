@@ -56,7 +56,7 @@ export async function runBanker(
     if (!p || p.level !== 0 || Math.max(Math.abs(p.worldX - BANK_SPOT.x), Math.abs(p.worldZ - BANK_SPOT.z)) > 80) {
         return { ok: false, summary: `not near configured bank (${BANK_SPOT.x},${BANK_SPOT.z}): ${p?.worldX},${p?.worldZ},${p?.level}`, trades: 0 };
     }
-    if (typeof s.direct === 'function' && typeof s.onTick === 'function') {
+    if (typeof s.direct === 'function' && typeof s.onTick === 'function' && Boolean(s.client)) {
         await walkPath(await sessionWalker(s), [{ x: BANK_SPOT.x, z: BANK_SPOT.z, tol: 2 }]);
     } else {
         await s.bot.walkTo(BANK_SPOT.x, BANK_SPOT.z, 2);
@@ -226,7 +226,7 @@ export async function runGiveToBanker(
     if (!p || Math.max(Math.abs(p.worldX - BANK_SPOT.x), Math.abs(p.worldZ - 3300)) > 80) {
         return { ok: false, summary: `not in Ardougne (${p?.worldX},${p?.worldZ})` };
     }
-    const directWalk = typeof s.direct === 'function' && typeof s.onTick === 'function';
+    const directWalk = typeof s.direct === 'function' && typeof s.onTick === 'function' && Boolean(s.client);
     const walker = directWalk ? await sessionWalker(s) : null;
     for (let i = 0; i < 3; i++) {
         const q = s.sdk.getState()?.player;
@@ -307,7 +307,7 @@ export async function runTakeFromBanker(
         const requested = Date.now();
         writeFileSync(file, JSON.stringify({ items }));
         await waitTicks(s, 2);
-        if (typeof s.direct === 'function' && typeof s.onTick === 'function') {
+        if (typeof s.direct === 'function' && typeof s.onTick === 'function' && Boolean(s.client)) {
             await walkPath(await sessionWalker(s), [{ x: BANK_SPOT.x, z: BANK_SPOT.z, tol: 2 }]);
         } else {
             await s.bot.walkTo(BANK_SPOT.x, BANK_SPOT.z, 2);

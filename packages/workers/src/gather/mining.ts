@@ -892,7 +892,7 @@ export async function mineRock(s: Session, rock: NearbyLoc, over: () => boolean,
     if (useKnifeReset) {
         let targetRock = rock;
         if (targetRock.distance > 2) {
-            if (typeof s.direct === 'function' && typeof s.onTick === 'function') {
+            if (typeof s.direct === 'function' && typeof s.onTick === 'function' && Boolean(s.client)) {
                 let wp = mineRockWalkers.get(s);
                 if (!wp) {
                     wp = sessionWalker(s, { noFareFloat: true });
