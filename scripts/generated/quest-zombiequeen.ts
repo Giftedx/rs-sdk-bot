@@ -11,11 +11,12 @@
 // ZQ_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
 import { enterShiloVillage } from '../../packages/workers/src/quest/legends-prep';
+import { ZQ_FOOD } from '../route/zombiequeen-food';
 
 const ITEM = { belt: 625, spade: 952, candle: 33, rope: 954, chisel: 1755, wire: 1794, bones: 526, zbones: 610,
     shard: 604, key: 605, tattered: 607, crumpled: 608, pommel: 623, crystal: 611, notes: 624, ibeads: 618,
     dbeads: 616, corpse: 609 };
-const FOOD = [385, 379];
+const FOOD: number[] = [...ZQ_FOOD];
 const MOSOL = { x: 2883, z: 2951 };
 const TRUFITUS = { x: 2809, z: 3086 };
 const MOUND = { x: 2921, z: 2999 };                     // ahzarhoon_entrance 2217 (maps/m45_46.jm2)
