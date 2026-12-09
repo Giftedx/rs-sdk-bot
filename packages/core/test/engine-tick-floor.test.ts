@@ -10,12 +10,10 @@ test('engine web/index.ts disables perMessageDeflate under SIM_LOCKSTEP=1 to avo
     expect(webIndex).toContain("perMessageDeflate: (offThread || process.env.SIM_LOCKSTEP === '1') ? false : true");
 });
 
-test('engine World.ts uses flat active NPC or dirtyNpcs loops for processNpcs/processInfo/processCleanup and skips clean world shops', () => {
+test('engine World.ts uses flat active NPC loops for processWorld/processInfo/processCleanup and skips clean world shops', () => {
     const worldSrc = engineSrc('engine/World.ts');
     expect(worldSrc).toContain('if (!inv.needsRestock)');
-    expect(worldSrc.match(/this\.npcs\.prepareActiveCache\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(1);
-    expect(worldSrc).toContain('const dirty = this.dirtyNpcs;');
-    expect(worldSrc).toContain('const dirtyNpcs = this.dirtyNpcs;');
+    expect(worldSrc.match(/this\.npcs\.prepareActiveCache\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
 
     const invSrc = engineSrc('engine/Inventory.ts');
     expect(invSrc).toContain('needsRestock = true;');
@@ -153,8 +151,7 @@ test('GameMap.ts caches warm maps-server.zip entries behind PRACTICE_SAVE_PORT a
 test('World.processWorld scans only rsbuf.getObservedNpcIds() and Npc.turn includes stationary-idle fast-path', () => {
     const worldSrc = engineSrc('engine/World.ts');
     expect(worldSrc).toContain('const observed = rsbuf.getObservedNpcIds();');
-    expect(worldSrc.match(/this\.npcs\.prepareActiveCache\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(1);
-    expect(worldSrc).toContain('this.dirtyNpcs');
+    expect(worldSrc.match(/this\.npcs\.prepareActiveCache\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
 
     const npcSrc = engineSrc('engine/entity/Npc.ts');
     expect(npcSrc).toContain('Fast-path for stationary/idle NPCs');
