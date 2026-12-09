@@ -502,7 +502,6 @@ interface StepHostInstance {
 
 const fmtStep = (args: unknown[]) => args.map(a => (typeof a === 'string' ? a : inspect(a, { depth: 4 }))).join(' ');
 const RAW_PROCESS_ENV = process.env;
-let rawProcessArgv = process.argv;
 const RAW_CONSOLE = {
     log: console.log.bind(console),
     info: console.info.bind(console),
@@ -583,21 +582,6 @@ function installStepHost(): Map<string, StepHostInstance> {
         });
         Object.defineProperty(process, 'env', { value: proxy, configurable: true, writable: true, enumerable: true });
     }
-    const argvSym = Symbol.for('rsbot.stepArgvGetter');
-    if (!(globalThis as Record<symbol, unknown>)[argvSym]) {
-        (globalThis as Record<symbol, unknown>)[argvSym] = true;
-        Object.defineProperty(process, 'argv', {
-            get() {
-                const inst = currentStepHostInstance();
-                return inst && inst.argv.length > 0 ? inst.argv : rawProcessArgv;
-            },
-            set(v: string[]) {
-                rawProcessArgv = v;
-            },
-            configurable: true,
-            enumerable: true,
-        });
-    }
 
     Bun.plugin({
         name: 'rs-plan-step-host',
@@ -657,7 +641,7 @@ export async function runStepInProcess(opts: {
     const inst: StepHostInstance & { __execLog: typeof execLog } = {
         id,
         name: opts.account,
-        argv: [rawProcessArgv[0]!, scriptAbs, opts.account, ...opts.step.args],
+        argv: [process.argv[0]!, scriptAbs, opts.account, ...opts.step.args],
         env,
         __execLog: execLog,
         console: {

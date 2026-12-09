@@ -453,6 +453,27 @@ function startAnomalyWatch(
     }, 20_000);
 }
 
+let rawLiveArgv = process.argv;
+
+/** Scopes process.argv to the active plan-row-live step host so unrewritten helpers see the step argv. */
+export function installLiveStepArgvGetter(): void {
+    const sym = Symbol.for('rsbot.liveStepArgvGetter');
+    if ((globalThis as Record<symbol, unknown>)[sym]) return;
+    (globalThis as Record<symbol, unknown>)[sym] = true;
+    rawLiveArgv = process.argv;
+    Object.defineProperty(process, 'argv', {
+        get() {
+            const cur = (globalThis as { __rsBotHostCurrent?: () => { argv?: string[] } | undefined }).__rsBotHostCurrent?.();
+            return cur?.argv && cur.argv.length > 0 ? cur.argv : rawLiveArgv;
+        },
+        set(v: string[]) {
+            rawLiveArgv = v;
+        },
+        configurable: true,
+        enumerable: true,
+    });
+}
+
 /** Restores stage env overrides; keeps WORKER_RELEASE/WORKER_ENTRY intact while a carried session stays open. */
 export function restoreInProcessEnv(
     target: Record<string, string | undefined>,
@@ -475,6 +496,7 @@ async function runInProcessStage(
     carriedSession: Session | null,
     keepSessionOpen: boolean,
 ): Promise<{ code: number; text: string; session: Session | null; usedQuest: boolean }> {
+    installLiveStepArgvGetter();
     const stream = createWriteStream(logPath, { flags: 'a' });
     const lines: string[] = [];
     const onLine = (line: string) => {

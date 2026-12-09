@@ -7,7 +7,7 @@ import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src
 import { openHooks } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
-import { canShareLiveSession, ensureLiveRouteServiceAndPrewarm, restoreInProcessEnv } from './live-runner';
+import { canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, restoreInProcessEnv } from './live-runner';
 import { analyzeLiveStatus } from './live-watch';
 import {
     borrowSession,
@@ -374,6 +374,7 @@ describe('Track 2B: runStepInProcess', () => {
                 "console.log('HELPER_SEEN ' + JSON.stringify(seen));",
                 "await finish([], true, 'helper-argv');",
             ].join('\n'));
+            installLiveStepArgvGetter();
             const prevOuterArgv = process.argv;
             process.argv = [prevOuterArgv[0]!, 'live-runner.ts', '--account', 'IronHaggis', '--resume'];
             let openedName = '';
