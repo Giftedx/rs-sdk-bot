@@ -387,6 +387,11 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev",
    "reservation": "task-e00fb6a9-1d5d-4f95-a147-735c6b42b89e"
+  },
+  "IronHaggis": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev",
+   "reservation": "task-1b4660b4-38eb-465a-8ba3-a8aca292adbf"
   }
  }
 }
