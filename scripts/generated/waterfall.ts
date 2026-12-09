@@ -780,9 +780,18 @@ try {
         }
         const tombHoldIds = [...new Set([...RUNES, ...(opts.tombHoldIds ?? []), ...inv().filter(x => tombBanned(x.name)).map(x => x.id)])];
         const tombTargetCount = new Map(tombHoldIds.map(id => [id, RUNES.includes(id) ? 6 : Math.max(1, cnt(id))]));
+        if (!MIGHTY) {
+            let prevPos = '';
+            for (let t = 0; t < 4; t++) {
+                const cur = `${pos()?.worldX ?? 0},${pos()?.worldZ ?? 0}`;
+                if (t > 0 && cur === prevPos) break;
+                prevPos = cur;
+                await waitTicks(s, 1);
+            }
+        }
         const runeDrop = MIGHTY ? await dropWaterfallRunes(s, () => died || T() > CAP) : { x: pos()?.worldX, z: pos()?.worldZ };
-        if (!MIGHTY) for (let i = 0; i < 4 && tombHoldIds.some(has); i++) {
-            for (const r of inv().filter(x => tombHoldIds.includes(x.id))) void s.direct({ type: 'dropItem', slot: r.slot, reason: 'SDK' });
+        if (!MIGHTY) for (let i = 0; i < 8 && tombHoldIds.some(has); i++) {
+            for (const r of inv().filter(x => tombHoldIds.includes(x.id)).slice(0, 5)) void s.direct({ type: 'dropItem', slot: r.slot, reason: 'SDK' });
             await waitUntil(s, () => !tombHoldIds.some(has) || died, { timeoutTicks: 2 });
         }
         if (tombHoldIds.some(has)) await fail('could not drop the tomb-banned items');
@@ -806,7 +815,7 @@ try {
         await step('coffin', () => opLoc(LOC.coffin), () => has(ITEM.urn), 30, 3);
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
         // One pickup per tick, the next one sent as soon as the last stack lands.
-        for (let i = 0; i < 25 && tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1)); i++) {
+        for (let i = 0; i < Math.max(25, tombHoldIds.length * 4) && tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1)); i++) {
             await guard('pick runes');
             const id = tombHoldIds.find(r => cnt(r) < (tombTargetCount.get(r) ?? 1))!;
             const need = tombTargetCount.get(id) ?? 1;

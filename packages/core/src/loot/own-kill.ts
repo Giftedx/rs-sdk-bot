@@ -223,6 +223,7 @@ export interface OwnKillLootGuard {
     noteAttacked(st: any, npc: any, nowTick: number): void;
     noteFiredAmmo(st: any, npc: any, ammoId: number, nowTick: number): void;
     recordSelfTile(x: number, z: number, level: number, tick: number, itemId?: number): void;
+    recordPendingDrop?(slot: number, itemId: number, count: number, level: number, tick: number): void;
     recordKillAt(x: number, z: number, size: number, level: number, tick: number, npcIndex?: number, npcId?: number, seenKeysBefore?: Map<string, number> | Set<string>): void;
     canLoot(
         st: any,
@@ -291,6 +292,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
     const killSpots: OwnKillSpot[] = [];
     const selfTiles: SelfCreatedTile[] = [];
     const firedAmmoSpots: FiredAmmoSpot[] = [];
+    const pendingDrops: { slot: number; itemId: number; count: number; level: number; tick: number }[] = [];
     let lastLevel = 0;
 
     const prune = (nowTick: number, maxKillAge = defaultMaxKillAge) => {
@@ -302,6 +304,9 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
         }
         for (let i = firedAmmoSpots.length - 1; i >= 0; i--) {
             if (nowTick - firedAmmoSpots[i]!.firedAtTick > defaultMaxAmmoAge) firedAmmoSpots.splice(i, 1);
+        }
+        for (let i = pendingDrops.length - 1; i >= 0; i--) {
+            if (nowTick - pendingDrops[i]!.tick > 4) pendingDrops.splice(i, 1);
         }
     };
 
@@ -369,6 +374,23 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 lastLevel = level;
             }
             prune(nowTick);
+            const curX = st.player.worldX ?? st.player.x;
+            const curZ = st.player.worldZ ?? st.player.z;
+            if (pendingDrops.length > 0 && typeof curX === 'number' && typeof curZ === 'number') {
+                const invBySlot = new Map<number, any>();
+                for (const item of st.inventory ?? []) {
+                    if (typeof item?.slot === 'number') invBySlot.set(item.slot, item);
+                }
+                for (let i = pendingDrops.length - 1; i >= 0; i--) {
+                    const d = pendingDrops[i]!;
+                    if (level !== d.level) continue;
+                    const cur = invBySlot.get(d.slot);
+                    if (!cur || cur.id !== d.itemId || (cur.count ?? 1) < d.count) {
+                        selfTiles.push({ x: curX, z: curZ, level, createdAtTick: nowTick, itemId: d.itemId });
+                        pendingDrops.splice(i, 1);
+                    }
+                }
+            }
 
             const npcs: any[] = st.nearbyNpcs ?? [];
             const npcByIndex = new Map<number, any>();
@@ -535,6 +557,12 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
         recordSelfTile(x: number, z: number, level: number, tick: number, itemId?: number): void {
             selfTiles.push({ x, z, level, createdAtTick: tick, itemId });
         },
+        recordPendingDrop(slot: number, itemId: number, count: number, level: number, tick: number): void {
+            for (let i = pendingDrops.length - 1; i >= 0; i--) {
+                if (pendingDrops[i]!.slot === slot) pendingDrops.splice(i, 1);
+            }
+            pendingDrops.push({ slot, itemId, count, level, tick });
+        },
 
         recordKillAt(x: number, z: number, size: number, level: number, tick: number, npcIndex = -1, npcId = -1, seenKeysBefore: Map<string, number> | Set<string> = new Map()): void {
             const seenGroundCountsBefore = seenKeysBefore instanceof Map
@@ -616,6 +644,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             killSpots.length = 0;
             selfTiles.length = 0;
             firedAmmoSpots.length = 0;
+            pendingDrops.length = 0;
         },
     };
 }
@@ -749,6 +778,9 @@ export function attachOwnKillLootGuard(
             const pz = st.player.worldZ ?? st.player.z;
             if (typeof px === 'number' && typeof pz === 'number') {
                 guard.recordSelfTile(px, pz, level, now, item?.id);
+            }
+            if (item && typeof item.id === 'number') {
+                guard.recordPendingDrop?.(a.slot, item.id, item.count ?? 1, level, now);
             }
             return { blocked: false };
         }
