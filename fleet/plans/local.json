@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796313223763,
+ "at": 1796795666373,
  "jobs": [
   {
    "account": "Balls",
@@ -21,6 +21,13 @@
    "script": ".practice/ironman-live-run/live-runner.ts",
    "enabled": false,
    "goal": "Live Autonomous Ironman Master Guide test run (Sweeps 1-15 + Loops A-D) via .practice/ironman-live-run/live-runner.ts",
+   "role": "rehearsal"
+  },
+  {
+   "account": "IronHaggis",
+   "script": "scripts/ironman-live-run/live-runner.ts",
+   "enabled": false,
+   "goal": "Strict solo Ironman live run (optimized ironman-plan-stages 71/71) via scripts/ironman-live-run/live-runner.ts",
    "role": "rehearsal"
   },
   {
