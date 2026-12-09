@@ -288,15 +288,13 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
         });
     }
 
-    // 6. HP_EMERGENCY (never at full HP; scales for low-HP accounts, keeping <=12 critical / <=25 drop at high HP)
+    // 6. HP_EMERGENCY (never at full HP; scales for low-HP accounts, keeping <=12 critical at high HP)
     const criticalHp = hpMax !== undefined ? Math.min(12, Math.max(2, Math.floor(hpMax * 0.25))) : 12;
-    const dropHp = hpMax !== undefined ? Math.min(25, Math.max(criticalHp, Math.floor(hpMax * 0.5))) : 25;
     const hpBelowMax = hpMax === undefined || hpNow === undefined || hpNow < hpMax;
     if (
         hpNow !== undefined &&
         hpBelowMax &&
-        hpNow <= dropHp &&
-        (hpNow <= criticalHp || Boolean(prev && !sameTickProgressReset && prev.hpNow !== undefined && hpNow < prev.hpNow))
+        hpNow <= criticalHp
     ) {
         anomalies.push({
             code: 'HP_EMERGENCY',
