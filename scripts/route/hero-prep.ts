@@ -32,16 +32,65 @@ export const HERO_PREP_ITEMS = {
     blackHelm: 1165,
     blackBody: 1125,
     blackLegs: 1077,
+    dustyKey: 1590,
+    lawRune: 563,
+    airRune: 556,
+    waterRune: 555,
+    fireRune: 554,
 } as const;
 
 const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
 const VARROCK_GEN_STORE = { x: 3217, z: 3415, level: 0 } as const;
+const AUBURY_RUNE_SHOP = { x: 3253, z: 3401, level: 0 } as const;
+const PORT_SARIM_GERRANT = { x: 3013, z: 3225, level: 0 } as const;
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const FALADOR_WATERPUMP = { x: 2949, z: 3381, level: 0 } as const;
 const ACHIETTIES_SPOT = { x: 2904, z: 3510, level: 0 } as const;
 const FOOD_TIERS = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
 const MELEE_WEPS = [4587, 1305, 1434, 1377, 1333, 1303, 1289, 1329, 35, 2402] as const;
 const AXES = [1359, 1357, 1355, 1353, 1351] as const;
+
+export function buildHeroPrepPackRequests(bank: Record<number, number>): Array<{ id: number; amount: number }> {
+    const packRequests: Array<{ id: number; amount: number }> = [
+        { id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 500) },
+        { id: HERO_PREP_ITEMS.harralanderUnf, amount: 1 },
+        { id: HERO_PREP_ITEMS.rod, amount: 1 },
+        { id: HERO_PREP_ITEMS.bait, amount: Math.min(bank[HERO_PREP_ITEMS.bait] ?? 0, 50) },
+        { id: HERO_PREP_ITEMS.pickaxe, amount: 1 },
+        { id: HERO_PREP_ITEMS.logs, amount: 1 },
+        { id: HERO_PREP_ITEMS.tinderbox, amount: 1 },
+        { id: HERO_PREP_ITEMS.blackHelm, amount: 1 },
+        { id: HERO_PREP_ITEMS.blackBody, amount: 1 },
+        { id: HERO_PREP_ITEMS.blackLegs, amount: 1 },
+    ];
+    if ((bank[HERO_PREP_ITEMS.dustyKey] ?? 0) > 0) {
+        packRequests.push({ id: HERO_PREP_ITEMS.dustyKey, amount: 1 });
+    }
+    if ((bank[HERO_PREP_ITEMS.lawRune] ?? 0) > 0) {
+        packRequests.push({ id: HERO_PREP_ITEMS.lawRune, amount: Math.min(bank[HERO_PREP_ITEMS.lawRune] ?? 0, 10) });
+    }
+    if ((bank[HERO_PREP_ITEMS.airRune] ?? 0) > 0) {
+        packRequests.push({ id: HERO_PREP_ITEMS.airRune, amount: Math.min(bank[HERO_PREP_ITEMS.airRune] ?? 0, 60) });
+    }
+    if ((bank[HERO_PREP_ITEMS.waterRune] ?? 0) > 0) {
+        packRequests.push({ id: HERO_PREP_ITEMS.waterRune, amount: Math.min(bank[HERO_PREP_ITEMS.waterRune] ?? 0, 20) });
+    }
+    if ((bank[HERO_PREP_ITEMS.fireRune] ?? 0) > 0) {
+        packRequests.push({ id: HERO_PREP_ITEMS.fireRune, amount: Math.min(bank[HERO_PREP_ITEMS.fireRune] ?? 0, 20) });
+    }
+    // Keep >=5 free slots so Trobert papers + Grip misc key/keys + 2 candlesticks fit without juggling.
+    let foodLeft = 8;
+    for (const fid of FOOD_TIERS) {
+        if (foodLeft <= 0) break;
+        const avail = bank[fid] ?? 0;
+        if (avail > 0) {
+            const take = Math.min(avail, foodLeft);
+            packRequests.push({ id: fid, amount: take });
+            foodLeft -= take;
+        }
+    }
+    return packRequests;
+}
 const DRUID_IGNORE_NON_HARRA_IDS = [
     199, 201, 209, 211, 213, 215, 217, 219, // ignore low/unneeded non-harralander herbs (keep 203 tarromin & 207 ranarr)
     231, 1617, 1619, 1621, 1623, 985, 987, // snape grass, uncuts, key halves
@@ -113,6 +162,17 @@ async function fillVialAtFountain(q: QuestPrepHandle, fountainSpot: { x: number;
 }
 
 export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
+    const startPos = q.pos();
+    const startsKaramja = !!startPos && startPos.level === 0 && startPos.worldX >= 2740 && startPos.worldX <= 2970 && startPos.worldZ >= 2870 && startPos.worldZ <= 3240;
+    const nearPortSarim = !!startPos && startPos.level === 0 && q.cheb(PORT_SARIM_GERRANT.x, PORT_SARIM_GERRANT.z) <= 60;
+    if ((startsKaramja || nearPortSarim) && (!q.has(HERO_PREP_ITEMS.rod) || q.cnt(HERO_PREP_ITEMS.bait) < 15) && q.cnt(HERO_PREP_ITEMS.coins) >= 120) {
+        await q.travel('to port sarim gerrant', { x: PORT_SARIM_GERRANT.x, z: PORT_SARIM_GERRANT.z, tol: 2 });
+        await buyFromNpcShop(q, /^gerrant$/i, [
+            ...(!q.has(HERO_PREP_ITEMS.rod) ? [{ id: HERO_PREP_ITEMS.rod, pattern: /^fishing rod$/i, wantTotal: 1 }] : []),
+            ...(q.cnt(HERO_PREP_ITEMS.bait) < 25 ? [{ id: HERO_PREP_ITEMS.bait, pattern: /^fishing bait$/i, wantTotal: 25 }] : []),
+        ]);
+    }
+
     let bank = await openBankChecked(q, 'hero prep varrock bank', VARROCK_WEST_BANK);
     await unequipAll(q);
     await depositAllExcept(q, new Set());
@@ -122,7 +182,11 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
     const needHelm = (bank[HERO_PREP_ITEMS.blackHelm] ?? 0) === 0;
     const needLegs = (bank[HERO_PREP_ITEMS.blackLegs] ?? 0) === 0;
     let needTinder = (bank[HERO_PREP_ITEMS.tinderbox] ?? 0) === 0;
-    if (needBody || needHelm || needLegs || needTinder) {
+    const needAirRunes = (bank[HERO_PREP_ITEMS.airRune] ?? 0) < 40;
+    const needWaterRunes = (bank[HERO_PREP_ITEMS.waterRune] ?? 0) < 15;
+    const needFireRunes = (bank[HERO_PREP_ITEMS.fireRune] ?? 0) < 15;
+    const needTeleRunes = (bank[HERO_PREP_ITEMS.lawRune] ?? 0) > 0 && (needAirRunes || needWaterRunes || needFireRunes);
+    if (needBody || needHelm || needLegs || needTinder || needTeleRunes) {
         await withdrawIdsChecked(q, [{ id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 10_000) }]);
         await closeBankChecked(q);
         if (needBody) {
@@ -133,6 +197,14 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
             await q.travel('to varrock general store', { x: VARROCK_GEN_STORE.x, z: VARROCK_GEN_STORE.z, tol: 2 });
             await buyFromNpcShop(q, /shop keeper|shop assistant/i, [{ id: HERO_PREP_ITEMS.tinderbox, pattern: /^tinderbox$/i, wantTotal: 1 }]);
             needTinder = false;
+        }
+        if (needTeleRunes) {
+            await q.travel('to aubury runes', { x: AUBURY_RUNE_SHOP.x, z: AUBURY_RUNE_SHOP.z, tol: 2 });
+            await buyFromNpcShop(q, /^aubury$/i, [
+                ...(needAirRunes ? [{ id: HERO_PREP_ITEMS.airRune, pattern: /^air rune$/i, wantTotal: 50 }] : []),
+                ...(needWaterRunes ? [{ id: HERO_PREP_ITEMS.waterRune, pattern: /^water rune$/i, wantTotal: 15 }] : []),
+                ...(needFireRunes ? [{ id: HERO_PREP_ITEMS.fireRune, pattern: /^fire rune$/i, wantTotal: 15 }] : []),
+            ]);
         }
         if (needHelm || needLegs) {
             await buyValaineBlackArmour(q, needHelm, needLegs);
@@ -156,6 +228,15 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
 
     if ((bank[HERO_PREP_ITEMS.harralanderUnf] ?? 0) === 0) {
         if (needDruidsForHerb) {
+            const magicLvl = q.s.sdk.getSkill('Magic')?.level ?? 1;
+            if (magicLvl >= 37 && (bank[HERO_PREP_ITEMS.lawRune] ?? 0) >= 5 && (bank[HERO_PREP_ITEMS.airRune] ?? 0) >= 3 && (bank[HERO_PREP_ITEMS.waterRune] ?? 0) >= 1) {
+                await withdrawIdsChecked(q, [
+                    { id: HERO_PREP_ITEMS.lawRune, amount: 1 },
+                    { id: HERO_PREP_ITEMS.airRune, amount: 3 },
+                    { id: HERO_PREP_ITEMS.waterRune, amount: 1 },
+                ]);
+                await closeBankChecked(q);
+            }
             bank = await openBankChecked(q, 'falador druid prep bank', FALADOR_WEST_BANK);
             await depositAllExcept(q, new Set());
             bank = bankCounts(q.s);
@@ -283,28 +364,7 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
         bank = bankCounts(q.s);
     }
 
-    const packRequests: Array<{ id: number; amount: number }> = [
-        { id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 500) },
-        { id: HERO_PREP_ITEMS.harralanderUnf, amount: 1 },
-        { id: HERO_PREP_ITEMS.rod, amount: 1 },
-        { id: HERO_PREP_ITEMS.bait, amount: Math.min(bank[HERO_PREP_ITEMS.bait] ?? 0, 50) },
-        { id: HERO_PREP_ITEMS.pickaxe, amount: 1 },
-        { id: HERO_PREP_ITEMS.logs, amount: 1 },
-        { id: HERO_PREP_ITEMS.tinderbox, amount: 1 },
-        { id: HERO_PREP_ITEMS.blackHelm, amount: 1 },
-        { id: HERO_PREP_ITEMS.blackBody, amount: 1 },
-        { id: HERO_PREP_ITEMS.blackLegs, amount: 1 },
-    ];
-    let foodLeft = 12;
-    for (const fid of FOOD_TIERS) {
-        if (foodLeft <= 0) break;
-        const avail = bank[fid] ?? 0;
-        if (avail > 0) {
-            const take = Math.min(avail, foodLeft);
-            packRequests.push({ id: fid, amount: take });
-            foodLeft -= take;
-        }
-    }
+    const packRequests = buildHeroPrepPackRequests(bank);
     await withdrawIdsChecked(q, packRequests);
     await closeBankChecked(q);
 
@@ -325,7 +385,7 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
         await q.fail('hero-prep finished with equipped gear');
     }
 
-    await q.travel('to achietties', { ...ACHIETTIES_SPOT, tol: 2 });
+    await q.walk('to achietties', [{ ...ACHIETTIES_SPOT, tol: 2 }]);
     q.milestone('hero-prep staged');
 }
 
