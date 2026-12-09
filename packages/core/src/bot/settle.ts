@@ -65,6 +65,14 @@ function isSessionInCombat(s: Session): boolean {
     return false;
 }
 
+async function isSessionEnded(s: Session): Promise<boolean> {
+    if (!s.ended || typeof (s.ended as Promise<unknown>).then !== 'function') return false;
+    return Promise.race([
+        (s.ended as Promise<unknown>).then(() => true, () => true),
+        Promise.resolve(false),
+    ]);
+}
+
 // finish() without the exit: prints RESULT, the ledgers and events, logs every account out, closes every session,
 // and returns the final ok. The bot host (host.ts) calls it once per hosted script.
 export function settle(sessions: Session[], ok: boolean, detail: FinishDetail, opts: SettlementOptions = {}): Promise<boolean> {
@@ -105,8 +113,31 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
             }
             const e = randomEvents.get(s); if (e) { e.stop(); log(`EVENTS ${JSON.stringify(e.counts())} bot=${s.name}`); }
         }
+        const leaveCombatIfNeeded = async (s: Session, phase: 'initial' | 'retry'): Promise<void> => {
+            if (opts.logout || !isSessionInCombat(s)) return;
+            if (await isSessionEnded(s)) return;
+            if (typeof s.onTick !== 'function' || typeof s.direct !== 'function') return;
+            try {
+                const { leaveCombat } = await import('../combat-leave');
+                const end = await leaveCombat(s, { walkTicks: 60, quietTicks: 25, moves: 2, log });
+                log(`SETTLE_LEAVE phase=${phase} bot=${s.name} underAttack=${end.underAttack} left=${end.left} quiet=${end.quiet} ticks=${end.ticks} tiles=${end.tiles} eats=${end.eats}`);
+            } catch (error) {
+                log(`WARN settle leaveCombat (${phase}) failed bot=${s.name}: ${String(error)}`);
+            }
+        };
+        if (!opts.logout) {
+            await Promise.all(sessions.map(s => leaveCombatIfNeeded(s, 'initial')));
+        }
         opts.onReported?.(() => ok);
-        const outs = await Promise.all(sessions.map(s => (opts.logout ?? logoutSession)(s)));
+        const outs = await Promise.all(sessions.map(async s => {
+            if (opts.logout) return opts.logout(s);
+            let out = await logoutSession(s);
+            if (out === 'timeout' && isSessionInCombat(s)) {
+                await leaveCombatIfNeeded(s, 'retry');
+                out = await logoutSession(s);
+            }
+            return out;
+        }));
         log(`LOGOUT ${outs.join(' ')}`);
         // A session the server did not end keeps adding scored playtime until its 500-tick timeout, so it fails the run.
         if (outs.some(o => o !== 'logged-out')) { log(`WARN logout did not complete: ${outs.join(' ')}`); ok = false; }

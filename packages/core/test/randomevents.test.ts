@@ -337,3 +337,14 @@ test('script-dropped fishing tools are not picked back up as big fish drops', as
         wg.stop();
     }
 });
+
+test('targetsMe prefers exact selfSlot when player.index is known and falls back to nearbyPlayers otherwise', async () => {
+    const { targetsMe } = await import('../src/randomevents');
+    const stWithSelf = { player: { index: 5 }, nearbyPlayers: [] };
+    expect(targetsMe(stWithSelf, { targetIndex: 32768 + 5 })).toBe(true);
+    expect(targetsMe(stWithSelf, { targetIndex: 32768 + 9 })).toBe(false);
+    expect(targetsMe(stWithSelf, { targetIndex: -1 })).toBe(false);
+    const stFallback = { player: {}, nearbyPlayers: [{ index: 9 }] };
+    expect(targetsMe(stFallback, { targetIndex: 32768 + 5 })).toBe(true);
+    expect(targetsMe(stFallback, { targetIndex: 32768 + 9 })).toBe(false);
+});

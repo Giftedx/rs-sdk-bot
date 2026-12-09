@@ -897,3 +897,149 @@ test('pickStartupShopBank stages at nearby open bank when start is >40 tiles fro
     expect(pickStartupShopBank({ worldX: 2724, worldZ: 3493, level: 0 }, zaffBank, true, false)).toBeUndefined();
     expect(pickStartupShopBank({ worldX: 2724, worldZ: 3493, level: 0 }, zaffBank, false, true)).toBeUndefined();
 });
+
+test('runShopBuy breaks aggro via leaveCombat on combat-blocked openShop and fails fast on repeated combat/shop blocks', async () => {
+    const { runShopBuy } = await import('../src/market/shop-buy');
+    const makeShopSession = (opts: {
+        inCombat: () => boolean;
+        attackerNpc?: () => any;
+        onOpenShop: () => { success: boolean; message?: string };
+    }) => {
+        let tick = 0;
+        const listeners = new Set<() => void>();
+        const inv = [{ id: 995, name: 'Coins', count: 5000, slot: 0 }];
+        const shop = {
+            isOpen: false,
+            shopConfig: { sellMultiplier: 1000, haggle: 10 },
+            shopItems: [{ id: 556, name: 'Air rune', count: 100, baseCost: 4, buyPrice: 4, slot: 0 }],
+        };
+        const timer = setInterval(() => {
+            tick++;
+            for (const cb of [...listeners]) cb();
+        }, 1);
+        const s: any = {
+            name: 'shopCombatBot',
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            ended: new Promise(() => {}),
+            direct: async () => ({ success: true }),
+            sdk: {
+                getInventory: () => inv,
+                getEquipment: () => [],
+                getDialog: () => ({ isOpen: false }),
+                getState: () => ({
+                    tick,
+                    player: { index: 2, worldX: 3253, worldZ: 3402, level: 0, combat: { inCombat: opts.inCombat() } },
+                    inventory: inv,
+                    equipment: [],
+                    shop,
+                    bank: { isOpen: false, items: [{ id: 995, name: 'Coins', count: 5000 }] },
+                    nearbyNpcs: [
+                        { id: 553, index: 1, name: 'Aubury', distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] },
+                        ...(opts.attackerNpc ? [opts.attackerNpc()] : []),
+                    ],
+                    nearbyPlayers: [],
+                }),
+            },
+            bot: {
+                openBank: async () => ({ success: true }),
+                closeInterface: async () => ({ success: true }),
+                dismissBlockingUI: async () => {},
+                openShop: async () => opts.onOpenShop(),
+                buyFromShop: async () => {
+                    inv.push({ id: 556, name: 'Air rune', count: 1, slot: 1 });
+                    inv[0]!.count -= 4;
+                    return { success: true, amountBought: 1 };
+                },
+            },
+        };
+        return { s: s as Session, shop, inv, dispose: () => clearInterval(timer) };
+    };
+
+    // 1) Combat blocks first openShop, leaveCombat breaks aggro, second openShop succeeds.
+    let aggro = true;
+    let leaves = 0;
+    const f1 = makeShopSession({
+        inCombat: () => aggro,
+        onOpenShop: () => {
+            if (aggro) return { success: false, message: 'under attack' };
+            f1.shop.isOpen = true;
+            return { success: true };
+        },
+    });
+    try {
+        const res = await runShopBuy(
+            f1.s,
+            { mode: 'shop-buy', profile: 'aubury', items: 'air rune', maxItems: 1, cap: 200, float: 5000 },
+            () => false,
+            {
+                leaveCombat: async () => {
+                    leaves++;
+                    aggro = false;
+                    return { underAttack: true, left: true, quiet: true, ticks: 5, moves: 1, tiles: 6, eats: 0 };
+                },
+            },
+        );
+        expect(leaves).toBe(1);
+        expect(res.boughtTotal).toBe(1);
+        expect(res.stop).toBe('item-cap');
+    } finally {
+        f1.dispose();
+    }
+
+    // 2) Persistent NPC targeting selfSlot causes 3 combat-blocked retries -> stop=combat-blocked (calls leaveCombat twice).
+    let combatLeaves = 0;
+    let combatOpens = 0;
+    const f2 = makeShopSession({
+        inCombat: () => false,
+        attackerNpc: () => ({ index: 9, id: 20, name: 'Mugger', hp: 10, targetIndex: 32768 + 2, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }),
+        onOpenShop: () => {
+            combatOpens++;
+            return { success: false, message: 'combat interrupted' };
+        },
+    });
+    try {
+        const res = await runShopBuy(
+            f2.s,
+            { mode: 'shop-buy', profile: 'aubury', items: 'air rune', maxItems: 1, cap: 600, float: 5000 },
+            () => false,
+            {
+                leaveCombat: async () => {
+                    combatLeaves++;
+                    return { underAttack: true, left: false, quiet: false, ticks: 5, moves: 1, tiles: 0, eats: 0 };
+                },
+            },
+        );
+        expect(combatOpens).toBe(3);
+        expect(combatLeaves).toBe(2);
+        expect(res.ok).toBe(false);
+        expect(res.stop).toBe('combat-blocked');
+        expect(res.summary).toContain('stop=combat-blocked');
+    } finally {
+        f2.dispose();
+    }
+
+    // 3) 6 consecutive non-combat openShop failures -> stop=shop-blocked.
+    let shopOpens = 0;
+    const f3 = makeShopSession({
+        inCombat: () => false,
+        onOpenShop: () => {
+            shopOpens++;
+            return { success: false, message: 'npc unreachable' };
+        },
+    });
+    try {
+        const res = await runShopBuy(
+            f3.s,
+            { mode: 'shop-buy', profile: 'aubury', items: 'air rune', maxItems: 1, cap: 600, float: 5000 },
+            () => false,
+            { leaveCombat: async () => { throw Error('unexpected leaveCombat'); } },
+        );
+        expect(shopOpens).toBe(6);
+        expect(res.ok).toBe(false);
+        expect(res.stop).toBe('shop-blocked');
+        expect(res.summary).toContain('stop=shop-blocked');
+    } finally {
+        f3.dispose();
+    }
+});

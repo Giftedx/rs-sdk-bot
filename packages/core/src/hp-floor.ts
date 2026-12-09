@@ -50,10 +50,16 @@ export function npcMaxHitEstimate(combatLevel: number | null | undefined): numbe
     return Math.max(2, Math.ceil(combatLevel / 8) + 1);
 }
 
-// The same rules as randomevents/model.ts targetsMe and tileOf: an NPC whose target is a player slot that no other
-// nearby player holds targets this player.
-const targetsMe = (st: any, n: any) =>
-    n.targetIndex >= 32768 && !(st?.nearbyPlayers ?? []).some((p: any) => p.index === n.targetIndex - 32768);
+// The same rules as randomevents/model.ts targetsMe and tileOf: prefer exact selfSlot when present, falling back to
+// checking that no other nearby player holds the target slot.
+const targetsMe = (st: any, n: any) => {
+    if (typeof n?.targetIndex !== 'number' || n.targetIndex < 32768) return false;
+    const slot = n.targetIndex - 32768;
+    const selfSlot = st?.player?.index;
+    return typeof selfSlot === 'number' && selfSlot >= 0
+        ? slot === selfSlot
+        : !(st?.nearbyPlayers ?? []).some((p: any) => p.index === slot);
+};
 const tileOf = (n: any): { x: number; z: number } => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
 
 export interface HpFloorSession {
@@ -266,8 +272,10 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         const npcs = (st?.nearbyNpcs ?? []).filter((n: any) => n && targetsMe(st, n)
             && (!Array.isArray(n.optionsWithIndex) || n.optionsWithIndex.some((op: any) => /^Attack$/i.test(op.text))));
         const others = st?.nearbyPlayers ?? [];
+        const selfSlot = st?.player?.index;
         const players = others.filter((q: any) => q && q.combatTargetType === 'player' && typeof q.combatTargetIndex === 'number'
-            && q.combatTargetIndex >= 0 && !others.some((o: any) => o?.index === q.combatTargetIndex));
+            && q.combatTargetIndex >= 0
+            && (typeof selfSlot === 'number' && selfSlot >= 0 ? q.combatTargetIndex === selfSlot : !others.some((o: any) => o?.index === q.combatTargetIndex)));
         return { npcs, players };
     };
     const describe = (att: ReturnType<typeof attackersOf>) => {
@@ -395,6 +403,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         let biggest = 0;
         for (const d of drops) biggest = Math.max(biggest, d.damage);
         let estimate = 0;
+        let activeNpcAttackers = 0;
         if (att.npcs.length > 0) {
             const prayers = st?.prayers;
             const hasPrayerPts = (prayers?.prayerPoints ?? 0) > 0;
@@ -417,6 +426,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
                 const meleeOnly = !effectiveStyles || (effectiveStyles.length === 1 && effectiveStyles[0] === 'melee');
                 if (meleeOnly && (n.reachable === false || meleeGap(n, st) > 2)) continue;
                 if (effectiveStyles?.length === 1 && styleProtected(effectiveStyles[0]!)) continue;
+                activeNpcAttackers++;
                 estimate += threat && threat.maxHit > 0
                     ? threat.maxHit
                     : npcMaxHitEstimate(typeof n.combatLevel === 'number' ? n.combatLevel : null);
@@ -425,7 +435,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         for (const q of att.players) estimate += playerMaxHitEstimate(q.combatLevel);
         curMaxHit = Math.max(biggest, estimate);
         curFloor = floorLine(curMaxHit);
-        const attacked = now - lastDropTick <= ATTACK_TICKS || att.npcs.length > 0 || att.players.length > 0;
+        const attacked = now - lastDropTick <= ATTACK_TICKS || activeNpcAttackers > 0 || att.players.length > 0;
 
         if (pendingEat) {
             if (countOf(st, pendingEat.id) < pendingEat.before) { stats.eats++; refusedStreak = 0; pendingEat = null; }
@@ -461,7 +471,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         const pos = key(me);
         if (pos !== e.lastPos) { e.lastPos = pos; e.lastMoveAt = now; }
         const reason = () => `stop=hp-floor hp=${e.hp}/${e.max} floor=${curFloor} maxHit=${curMaxHit} food=${food} by=${e.by} escape=${e.how} at=${me.x},${me.z},${me.level} ticks=${now - e.at}`;
-        const calm = now - lastDropTick >= CALM_TICKS && att.npcs.length === 0 && att.players.length === 0;
+        const calm = now - lastDropTick >= CALM_TICKS && activeNpcAttackers === 0 && att.players.length === 0;
         if (!e.stopSent && (calm || now - e.at >= ESCAPE_BUDGET)) {
             e.stopSent = true;
             if (!calm) e.how = `${e.how}-timeout`;

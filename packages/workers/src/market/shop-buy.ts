@@ -3,8 +3,10 @@ import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect,
 import { accountOf, countItems, getWorld, sessionDied } from '../../../core/src/bot';
 import { pickDisembarkPlank, type BoatSession } from '../../../core/src/boat';
 import { bankCargo, courierWaiting, exactItem } from '../../../core/src/cargo';
+import { leaveCombat } from '../../../core/src/combat-end';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
+import { targetsMe } from '../../../core/src/randomevents';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { knownBanks } from '../../../core/src/trip';
 import { expandPath, goTo, leaveDeck, sessionWalker, walkPath, type Walker } from '../../../core/src/walk';
@@ -436,7 +438,25 @@ export type ShopBuyRunResult = {
     summary: string;
 };
 
-export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boolean = () => false): Promise<ShopBuyRunResult> {
+function isShopCombatBlocked(st: any): boolean {
+    if (!st?.player) return false;
+    if (st.player.combat?.inCombat === true) return true;
+    for (const n of st.nearbyNpcs ?? []) {
+        if (!n || n.hp === 0) continue;
+        if (!targetsMe(st, n)) continue;
+        const ops = n.optionsWithIndex;
+        if (Array.isArray(ops) && !ops.some((op: any) => /^Attack$/i.test(op?.text ?? ''))) continue;
+        return true;
+    }
+    return false;
+}
+
+export async function runShopBuy(
+    s: Session,
+    cfg: ShopBuyConfig,
+    stop: () => boolean = () => false,
+    deps: { leaveCombat?: typeof leaveCombat } = {},
+): Promise<ShopBuyRunResult> {
     const profileKey = cfg.profile.toLowerCase();
     const CAP = cfg.cap ?? 15000;
     const BANK_AT = cfg.bankAt ?? 100;
@@ -838,6 +858,8 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
     }
 
     let approachFails = 0;
+    let openShopFails = 0;
+    let combatBlockedFails = 0;
     let effectiveNoBuyLimit = NO_BUY_TICKS;
     while (!over() && !ended) {
         if (STOP_AT_TARGET && shopTargetsMet(conf.items, s.sdk.getInventory(), stock, stockTarget)) {
@@ -938,13 +960,34 @@ export async function runShopBuy(s: Session, cfg: ShopBuyConfig, stop: () => boo
                     if (!s.sdk.getDialog()?.isOpen) await s.bot.talkTo(conf.npc);
                     await handleDialogShopOpen(s.sdk, conf.dialogOpen, () => waitTicks(s, 1));
                 }
-                if (!s.sdk.getState()?.shop?.isOpen && !shopRes.success) {
-                    console.log(`WARN openShop failed: ${shopRes.message}`);
+                if (!s.sdk.getState()?.shop?.isOpen) {
                     const ui = s.sdk.getState();
+                    const combatBlocked = isShopCombatBlocked(ui);
+                    console.log(`WARN openShop failed: ${shopRes.message ?? 'shop not open'}${combatBlocked ? ' (combat-blocked)' : ''}`);
                     if (ui?.dialog?.isOpen || ui?.modalOpen) await s.bot.dismissBlockingUI?.();
+                    openShopFails++;
+                    if (combatBlocked) {
+                        combatBlockedFails++;
+                        if (combatBlockedFails >= 3) {
+                            stopReason = 'combat-blocked';
+                            break;
+                        }
+                        try {
+                            await (deps.leaveCombat ?? leaveCombat)(s, { walkTicks: 60, quietTicks: 25, moves: 2 });
+                        } catch { /* retry openShop or stop on consecutive combat blocks */ }
+                        if (over() || ended) break;
+                    } else {
+                        combatBlockedFails = 0;
+                    }
+                    if (openShopFails >= 6) {
+                        stopReason = 'shop-blocked';
+                        break;
+                    }
                     await waitTicks(s, 1);
                     continue;
                 }
+                openShopFails = 0;
+                combatBlockedFails = 0;
                 if (s.sdk.getState()?.shop?.isOpen) shopTrips++;
             }
 

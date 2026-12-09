@@ -26,3 +26,82 @@ test('settle restores tickWaits.active on both normal completion and logout erro
     })).rejects.toThrow('logout exploded');
     expect(tickWaits.active).toBe(before);
 });
+
+test('settle leaves combat with guards active before logout, and retries leaveCombat once after logout timeout', async () => {
+    const prevLockstep = process.env.SIM_LOCKSTEP;
+    process.env.SIM_LOCKSTEP = '1';
+    let timer: ReturnType<typeof setInterval> | undefined;
+    try {
+        let tick = 0;
+        let inCombat = true;
+        let lastDamageTick = 0;
+        let logoutClicks = 0;
+        let firstTimeoutAtTick = Infinity;
+        const listeners = new Set<() => void>();
+        let resolveEnd!: (v: { reason: string }) => void;
+        const ended = new Promise<{ reason: string }>(r => { resolveEnd = r; });
+
+        const s = {
+            name: 'combatSettleBot',
+            tick: () => tick,
+            onTick: (cb: () => void) => {
+                listeners.add(cb);
+                return () => listeners.delete(cb);
+            },
+            sdk: {
+                getState: () => ({
+                    tick,
+                    player: {
+                        index: 1,
+                        worldX: 3222,
+                        worldZ: 3218,
+                        level: 0,
+                        combat: { inCombat, lastDamageTick },
+                    },
+                    skills: [{ name: 'Hitpoints', level: 50, baseLevel: 50 }],
+                    inventory: [],
+                    nearbyNpcs: [],
+                    nearbyPlayers: [],
+                }),
+            },
+            direct: async (a: { type: string; componentId?: number }) => {
+                if (a.type === 'clickComponent') {
+                    logoutClicks++;
+                    // First logout window (50 ticks in lockstep) times out while still in combat;
+                    // retry leaveCombat quiets combat and second logout succeeds.
+                    if (logoutClicks <= 50) {
+                        inCombat = true;
+                        lastDamageTick = tick;
+                        if (logoutClicks === 50) firstTimeoutAtTick = tick;
+                    } else if (!inCombat) {
+                        resolveEnd({ reason: 'logged-out' });
+                    }
+                }
+                return { success: true };
+            },
+            ended,
+            close: async () => {},
+        } as unknown as Session;
+
+        timer = setInterval(() => {
+            tick++;
+            // Clear combat once initial leaveCombat waits, and again 2 ticks after first logout times out.
+            if (tick === 2 || tick >= firstTimeoutAtTick + 2) {
+                inCombat = false;
+                lastDamageTick = -100;
+            }
+            for (const cb of [...listeners]) cb();
+        }, 1);
+
+        const lines: string[] = [];
+        const ok = await settle([s], true, 'combat end', { log: line => lines.push(line) });
+        expect(ok).toBe(true);
+        expect(lines.filter(l => l.startsWith('SETTLE_LEAVE phase=initial '))).toHaveLength(1);
+        expect(lines.filter(l => l.startsWith('SETTLE_LEAVE phase=retry '))).toHaveLength(1);
+        expect(lines.some(l => l === 'LOGOUT logged-out')).toBe(true);
+    } finally {
+        if (timer) clearInterval(timer);
+        if (prevLockstep === undefined) delete process.env.SIM_LOCKSTEP;
+        else process.env.SIM_LOCKSTEP = prevLockstep;
+    }
+});
