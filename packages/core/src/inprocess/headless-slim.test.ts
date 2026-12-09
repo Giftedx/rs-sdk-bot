@@ -649,6 +649,7 @@ test('createShim skips redundant post-action collectBotState for wait/scan actio
     const sdk = new BotSDK({ botUsername: 'skills', password: 'pw', autoLaunchBrowser: false, autoReconnect: false, showChat: false });
     let collects = 0;
     const client: any = {
+        selfSlot: 42,
         collectBotState: (tick: number) => {
             collects++;
             return {
@@ -751,6 +752,7 @@ test('createShim preserves lazy getters on nearbyPlayers/trade/skills and lazy B
     const sdk = new BotSDK({ botUsername: 'lazy', password: 'pw', autoLaunchBrowser: false, autoReconnect: false, showChat: false });
     let npReads = 0, trReads = 0, skReads = 0;
     const client: any = {
+        selfSlot: 42,
         collectBotState: (tick: number) => {
             const st: any = {
                 tick, inGame: true,
@@ -783,6 +785,7 @@ test('createShim preserves lazy getters on nearbyPlayers/trade/skills and lazy B
         expect(trReads).toBe(0);
         expect(skReads).toBe(0);
         const st: any = sdk.getState();
+        expect(st.player.index).toBe(42);
         expect(st.nearbyPlayers[0].worldX).toBe(3201);
         expect(st.nearbyPlayers[0].worldZ).toBe(3202);
         expect(st.trade.myOffer[0].amount).toBe(5);

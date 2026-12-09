@@ -55,7 +55,10 @@ function isSessionInCombat(s: Session): boolean {
     const tick = typeof st?.tick === 'number' ? st.tick : (typeof s.tick === 'function' ? s.tick() : 0);
     const lastHit = p.combat?.lastDamageTick;
     if (typeof lastHit === 'number' && lastHit >= 0 && Number.isFinite(tick) && tick - lastHit <= 16) return true;
-    const selfSlot = typeof p.index === 'number' && p.index >= 0 ? p.index : null;
+    const clientSlot = (s as { client?: { selfSlot?: unknown } }).client?.selfSlot;
+    const selfSlot = typeof clientSlot === 'number' && clientSlot >= 0
+        ? clientSlot
+        : (typeof p.index === 'number' && p.index >= 0 ? p.index : null);
     const others = Array.isArray(st?.nearbyPlayers) ? st.nearbyPlayers : [];
     for (const n of Array.isArray(st?.nearbyNpcs) ? st.nearbyNpcs : []) {
         if (!n || n.hp === 0 || typeof n.targetIndex !== 'number' || n.targetIndex < 32768) continue;
