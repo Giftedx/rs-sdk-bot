@@ -17,10 +17,89 @@
 //    the arrow slit of the side room, Black Arm takes his keys, the treasure door, the chest (2 candlesticks).
 //  - Quest doors teleport (doors/scripts/open_and_close_doors.rs2:9-38): on the door tile you go to the far side, from
 //    anywhere else you land on the door tile. So every quest door is used from an exact tile, and blocked for the planner.
-import { openQuest } from './quest-lib';
+import { openQuest, readQuestJournalStage } from './quest-lib';
 import { castable } from '../teleport-runes';
 import { componentId } from '../../packages/core/src/logout';
+import { questFlags } from '../../packages/core/src/quest-status';
+import { journalText } from '../../packages/core/src/quest-journal';
+import { canSessionLootGroundItem, otherTargetedNpcIndices } from '../../packages/core/src/loot';
+import { settle } from '../../packages/core/src/bot';
+import {
+    bankCounts,
+    closeBankChecked,
+    depositAllExcept,
+    openBankChecked,
+    unequipAll,
+    withdrawIdsChecked,
+    type QuestPrepHandle,
+} from '../../packages/workers/src/quest/prep-utils';
 
+export function inIceQueenLair(pos: { worldX: number; worldZ: number } | undefined): boolean {
+    return !!pos && pos.worldZ > 6400 && pos.worldX >= 2810 && pos.worldX <= 2885 && pos.worldZ >= 9900 && pos.worldZ <= 9975;
+}
+
+export function isArdougneTeleportUnlocked(flags: ReadonlyArray<{ name: string; state: string }> | undefined): boolean {
+    const plague = flags?.find(f => f.name.toLowerCase() === 'plague city');
+    if (plague && (plague.state === 'not started' || plague.state === 'started')) return false;
+    return true;
+}
+
+// Heroes' Quest Phoenix journal stage (quests/quest_hero/scripts/hero_journal.rs2), top-down from highest stage.
+// Returns -1 when the helper belongs to the Black Arm Gang (cannot assist Grip), or undefined if unrecognized.
+export function heroPhoenixStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 14;
+    if (/Katrine\s*\(the leader of the Black Arm Gang|I spoke to Katrine about the master thief's armband/i.test(text)) return -1;
+    if (/I gave Straven Scarface Pete's candlestick/i.test(text)) return 6;
+    if (/As soon as they have given me my candlestick/i.test(text)) return 5;
+    if (/Maybe another player can help me get through this door/i.test(text)) return 4;
+    if (/speak to Charlie round the back/i.test(text)) return 3;
+    if (/stealing Pete's Candlestick/i.test(text)) return 2;
+    if (/I worked with the Phoenix Gang/i.test(text)) return 1;
+    if (/I can start this quest by speaking to Achietties/i.test(text)) return 0;
+    return undefined;
+}
+
+export function buildPhoenixAssistWithdraw(
+    bank: Record<number, number>,
+    magicLevel: number,
+): { requests: Array<{ id: number; amount: number }>; spellComp: string } {
+    const hasStaffFire = (bank[1387] ?? 0) > 0;
+    const useWave = magicLevel >= 75
+        && (bank[565] ?? 0) >= 20
+        && (bank[556] ?? 0) >= 100
+        && (hasStaffFire || (bank[554] ?? 0) >= 140);
+    const raw: Array<{ id: number; amount: number }> = [
+        { id: 1387, amount: hasStaffFire ? 1 : 0 },
+        { id: 1586, amount: Math.min(1, bank[1586] ?? 0) },
+        { id: 556, amount: Math.min(200, bank[556] ?? 0) },
+        { id: 555, amount: Math.min(20, bank[555] ?? 0) },
+        { id: 563, amount: Math.min(8, bank[563] ?? 0) },
+        { id: 995, amount: Math.min(300, bank[995] ?? 0) },
+    ];
+    let foodLeft = 6;
+    for (const fid of [385, 373, 379, 329, 361, 333]) {
+        if (foodLeft <= 0) break;
+        const take = Math.min(foodLeft, bank[fid] ?? 0);
+        if (take > 0) {
+            raw.push({ id: fid, amount: take });
+            foodLeft -= take;
+        }
+    }
+    if (useWave) {
+        raw.push({ id: 565, amount: Math.min(40, bank[565] ?? 0) });
+        if (!hasStaffFire) raw.push({ id: 554, amount: Math.min(200, bank[554] ?? 0) });
+    } else {
+        raw.push({ id: 560, amount: Math.min(40, bank[560] ?? 0) });
+        if (!hasStaffFire) raw.push({ id: 554, amount: Math.min(200, bank[554] ?? 0) });
+    }
+    return {
+        requests: raw.filter(r => r.amount > 0),
+        spellComp: useWave ? 'magic:fire_wave' : 'magic:fire_blast',
+    };
+}
+
+export async function runQuestHero(): Promise<void> {
 const MAIN = process.argv[2]!;
 const HELPER = process.argv[3] ?? `${MAIN}p`;
 const CAP = Number(process.env.HERO_CAP ?? 7000);
@@ -66,6 +145,7 @@ const exact = (n: string) => new RegExp(`^${n}$`, 'i');
 
 type Q = Awaited<ReturnType<typeof openQuest>>;
 let b: Q | undefined;
+let pClosed = false;
 // The pair waits on each other. A strict account with no law runes walks its teleports, so a partner can stand at a
 // meet for more than the 900 ticks of the stall guard (STALL_TICKS, packages/core/src/bot/rules.ts): hosted run
 // 47465032875 stopped there at seed 9, and a partner that finished first idled 2,449 ticks at Achietties while the main
@@ -73,8 +153,14 @@ let b: Q | undefined;
 // waits below are timeouts, so their size costs no ticks.
 process.env.STALL_TICKS ??= String(CAP);
 const p: Q = await openQuest({ name: HELPER, cap: CAP, burst: true, others: () => b ? [b.s] : [] });
-b = await openQuest({ name: MAIN, cap: CAP, burst: true, others: () => [p.s] });
+b = await openQuest({ name: MAIN, cap: CAP, burst: true, others: () => pClosed ? [] : [p.s] });
 const B: Q = b;
+
+const helperHeroState = questFlags((p.s as { client?: unknown }).client)
+    ?.find(f => /^hero(?:'s|es') quest$/i.test(f.name))?.state;
+const assistMode = process.env.HERO_HELPER_ASSIST === '1'
+    || helperHeroState === 'started'
+    || helperHeroState === 'complete';
 
 // Shared state: each account's script waits on the other's flags.
 const flags = new Set<string>();
@@ -86,7 +172,9 @@ const z = (q: Q) => q.pos()?.worldZ ?? 0;
 const under = (q: Q) => z(q) > 6400;
 const at = (q: Q, t: Tile) => x(q) === t.x && z(q) === t.z;
 const worn = (q: Q, id: number) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id);
-const ground = (q: Q, id: number, r = 14): any => (q.st()?.groundItems ?? []).filter((g: any) => g.id === id && g.distance <= r).sort((a: any, c: any) => a.distance - c.distance)[0];
+const ground = (q: Q, id: number, r = 14): any => (q.st()?.groundItems ?? [])
+    .filter((g: any) => g.id === id && g.distance <= r && canSessionLootGroundItem(q.s, g))
+    .sort((a: any, c: any) => a.distance - c.distance)[0];
 const npcsOf = (q: Q, ids: number[]): any[] => (q.st()?.nearbyNpcs ?? []).filter((n: any) => ids.includes(n.id)).sort((a: any, c: any) => a.distance - c.distance);
 const liveLoc = (q: Q, l: Door, ids = [l.id]) => q.findLoc((k: any) => k.x === l.x && k.z === l.z && ids.includes(k.id)) ?? l;
 const shut = (q: Q, ticks = 12) => q.converse([], () => !q.dialogOpen(), ticks);
@@ -120,6 +208,9 @@ const TELE_LANDING: Readonly<Record<string, Tile>> = {
     'magic:ardougne_teleport': { x: 2662, z: 3305 }, 'magic:camelot_teleport': { x: 2757, z: 3477 },
 };
 const canTele = (q: Q, comp: string): boolean => {
+    if (comp === 'magic:ardougne_teleport' && !isArdougneTeleportUnlocked(questFlags((q.s as { client?: unknown }).client) ?? undefined)) {
+        return false;
+    }
     const wornIds = (q.st()?.equipment ?? []).map((i: any) => i.id);
     const magic = q.s.sdk.getSkill('Magic')?.level ?? 1;
     return castable(comp, q.cnt, wornIds, magic);
@@ -129,29 +220,58 @@ const teleIfCastable = async (q: Q, label: string, comp: string): Promise<boolea
     await tele(q, label, comp);
     return true;
 };
+const TELE_UNLEARNT = /haven't learnt how to cast|must have completed plague city/i;
 const tele = async (q: Q, label: string, comp: string) => {
     if (q.dialogOpen()) await shut(q);
     const land = TELE_LANDING[comp];
     const walkToLand = async (why: string) => {
         if (!land) await q.fail(`${label}: ${why}`);
         console.log(`NOTE ${label}: ${why}, walk to ${land!.x},${land!.z}`);
-        if (under(q)) await leaveTaverley(q, label);
+        if (under(q)) {
+            if (inIceQueenLair(q.pos())) await leaveIceQueenLair(q, label);
+            else await leaveTaverley(q, label);
+        }
         if (onKaramja(q)) await leaveKaramja(q, label);
         await q.walk(`${label} (walk)`, [{ ...land!, tol: 4 }]);
     };
-    const wornIds = (q.st()?.equipment ?? []).map((i: any) => i.id);
-    const magic = q.s.sdk.getSkill('Magic')?.level ?? 1;
-    if (land && !castable(comp, q.cnt, wornIds, magic)) {
+    if (land && !canTele(q, comp)) {
         await walkToLand(`cannot cast ${comp}`);
         return;
     }
-    const x0 = x(q), z0 = z(q), unlearnt0 = q.msgCount(/haven't learnt how to cast/i);
+    const x0 = x(q), z0 = z(q), unlearnt0 = q.msgCount(TELE_UNLEARNT);
     await q.step(label, () => q.s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' }),
-        () => Math.max(Math.abs(x(q) - x0), Math.abs(z(q) - z0)) > 20 || (!!land && q.msgCount(/haven't learnt how to cast/i) > unlearnt0), 8, 4);
-    if (land && Math.max(Math.abs(x(q) - x0), Math.abs(z(q) - z0)) <= 20 && q.msgCount(/haven't learnt how to cast/i) > unlearnt0) {
+        () => Math.max(Math.abs(x(q) - x0), Math.abs(z(q) - z0)) > 20 || (!!land && q.msgCount(TELE_UNLEARNT) > unlearnt0), 8, 4);
+    if (land && Math.max(Math.abs(x(q) - x0), Math.abs(z(q) - z0)) <= 20 && q.msgCount(TELE_UNLEARNT) > unlearnt0) {
         await walkToLand('teleport unlearnt');
     }
 };
+// Reverse of iceQueen's 5-ladder White Wolf Mountain maze back to surface (2849, 3513), already east of the rockslide.
+async function leaveIceQueenLair(q: Q, label: string): Promise<void> {
+    const ladder = async (id: number, lx: number, lz: number, stand: Tile, tag: string) => {
+        const was = under(q);
+        await q.walk(`${label} ${tag}`, [{ ...stand, tol: 0 }]);
+        await q.climb(`${label} ${tag}`, () => q.findLoc((l: any) => l.id === id && l.x === lx && l.z === lz) ?? { id, x: lx, z: lz }, /climb/i, () => under(q) !== was);
+    };
+    if (under(q) && (x(q) >= 2859 || z(q) >= 9919)) {
+        await ladder(1755, 2859, 9919, { x: 2860, z: 9919 }, 'exit ladder 2859,9919');
+    }
+    if (!under(q) && x(q) >= 2855 && z(q) >= 3515 && z(q) <= 3525) {
+        await ladder(1759, 2857, 3517, { x: 2858, z: 3517 }, 'exit ladder 2857,3517');
+    }
+    if (under(q) && x(q) >= 2826 && x(q) <= 2860 && z(q) >= 9905 && z(q) <= 9925) {
+        await ladder(1755, 2827, 9910, { x: 2828, z: 9910 }, 'exit ladder 2827,9910');
+    }
+    if (!under(q) && x(q) >= 2820 && x(q) <= 2831 && z(q) >= 3504 && z(q) <= 3515) {
+        await ladder(1759, 2824, 3507, { x: 2825, z: 3507 }, 'exit ladder 2824,3507');
+    }
+    if (under(q)) {
+        await ladder(1755, 2848, 9913, { x: 2849, z: 9913 }, 'exit ladder 2848,9913');
+    }
+    if (!under(q) && x(q) >= 2839 && x(q) <= 2855 && z(q) >= 3505 && z(q) <= 3525) {
+        await q.walk(`${label} rockslide out`, [{ x: 2840, z: 3517, tol: 1 }]);
+        await q.step(`${label} rockslide out`, () => q.opLoc(liveLoc(q, LOC.rockslide), 2), () => x(q) <= 2837, 12, 4);
+    }
+}
 // Out of Taverley dungeon on foot (a teleport did this before): back through the deep gate with the dusty key when west
 // of it, then the ladder up (ladder_from_cellar 1755 at 2884,9797, quest-druid.ts). The walker cannot climb out itself:
 // hosted run 47464700630 stopped at 2862,9761 on "quest corridor exhausted" at every seed.
@@ -231,7 +351,12 @@ async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: 
         const c = q.msgCount(/already under attack/i);
         if (o.adds && c !== busy) { busy = c; add = npcsOf(q, o.adds).filter(n => n.distance <= 8)[0]?.index ?? -1; }
         let n = add >= 0 ? npcsOf(q, o.adds ?? []).find(k => k.index === add) : undefined;
-        if (!n) { add = -1; n = npcsOf(q, ids).find(k => !o.pick || o.pick(k)); }
+        if (!n) {
+            add = -1;
+            const otherTargeted = otherTargetedNpcIndices(q.s);
+            const candidates = npcsOf(q, ids).filter(k => !o.pick || o.pick(k));
+            n = candidates.find(k => !otherTargeted.has(k.index)) ?? candidates[0];
+        }
         if (combatXp(q) !== xp0) { xp0 = combatXp(q); xpAt = q.T(); }
         if (!n) {
             if (o.anchor && !q.near(o.anchor.x, o.anchor.z, 5) && t % 10 === 0) await q.walk(`${label} anchor`, [{ ...o.anchor, tol: 3 }]);
@@ -286,7 +411,6 @@ async function iceQueen(q: Q): Promise<void> {
     if (!q.has(ITEM.gloves)) await pickup(q, 'ice gloves', ITEM.gloves);
     await pfm(q, false);
     await wear(q, ITEM.gloves);
-    await dropIds(q, [ITEM.pickaxe]);                        // weapon_pickaxe is banned on Entrana
     q.milestone('ice gloves');
 }
 
@@ -408,11 +532,16 @@ async function eel(q: Q): Promise<void> {
 }
 
 async function toBrimhaven(q: Q): Promise<void> {
-    if (!(await teleIfCastable(q, 'ardougne teleport', 'magic:ardougne_teleport'))
-        && q.cnt(563) >= 5
-        && q.cheb(AT.barnaby.x, AT.barnaby.z) > 300) {
-        await teleIfCastable(q, 'camelot teleport (brimhaven)', 'magic:camelot_teleport');
+    if (!(await teleIfCastable(q, 'ardougne teleport', 'magic:ardougne_teleport'))) {
+        const wantCamelot = under(q) || (q.cnt(563) >= 5 && q.cheb(AT.barnaby.x, AT.barnaby.z) > 300);
+        if (!wantCamelot || !(await teleIfCastable(q, 'camelot teleport (brimhaven)', 'magic:camelot_teleport'))) {
+            if (under(q) && !(await teleIfCastable(q, 'falador teleport (brimhaven)', 'magic:falador_teleport'))) {
+                if (inIceQueenLair(q.pos())) await leaveIceQueenLair(q, 'brimhaven exit');
+                else await leaveTaverley(q, 'brimhaven exit');
+            }
+        }
     }
+    if (q.has(ITEM.pickaxe)) await dropIds(q, [ITEM.pickaxe]);
     await q.walk('to barnaby', [{ ...AT.barnaby, tol: 3 }]);
     await q.talk('barnaby', /^captain barnaby$/i, [/^yes please/i], () => q.lvl() === 1 && q.near(2775, 3234, 8), AT.barnaby, 40, true);
     await disembark(q, 'brimhaven gangplank');
@@ -506,8 +635,103 @@ async function phoenix(q: Q, done: () => boolean): Promise<void> {
     await finish(q, done);
 }
 
+// ---- Phoenix assist mode (started or complete Phoenix helper; logs out cleanly right after Grip) ----
+async function phoenixAssist(q: Q): Promise<void> {
+    blockQuestDoors(q);
+    const stage = await readQuestJournalStage(q, 'hero', /Hero(?:'s|es') Quest/i, heroPhoenixStage);
+    if (stage === -1) await q.fail('helper is Black Arm Gang, cannot assist Grip');
+    console.log(`NOTE phoenixAssist journal stage=${stage}`);
+    const handle: QuestPrepHandle = {
+        ...q,
+        near: (px, pz, tol = 2) => q.near(px, pz, tol),
+        opLoc: (loc, op = 1) => q.opLoc(loc, op),
+        waitTicks: (ticks = 1) => q.waitTicks(ticks),
+        waitUntil: (pred, ticks = 10) => q.waitUntil(pred, ticks),
+    };
+    const varrockBank = { x: 3185, z: 3436, level: 0 } as const;
+    if (under(q)) await tele(q, 'assist surface tele', 'magic:varrock_teleport');
+    await openBankChecked(handle, 'phoenix assist stage', varrockBank);
+    await unequipAll(handle);
+    await depositAllExcept(handle, new Set());
+    const bank = bankCounts(q.s);
+    const { requests, spellComp } = buildPhoenixAssistWithdraw(bank, q.s.sdk.getSkill('Magic')?.level ?? 1);
+    await withdrawIdsChecked(handle, requests);
+    await closeBankChecked(handle);
+    if (q.has(1387)) await wear(q, 1387);
+    if (q.has(ITEM.miscKey)) set('p-has-misc-key');
+    set('p-bank-checked');
+
+    if (stage < 1) {
+        if (q.cheb(AT.achietties.x, AT.achietties.z) > 150) await teleIfCastable(q, 'assist falador', 'magic:falador_teleport');
+        await start(q);
+    }
+    if (stage < 2) {
+        await tele(q, 'assist varrock straven', 'magic:varrock_teleport');
+        await downCellar(q, 'assist straven');
+        await q.talk('assist straven', /^straven$/i, [], () => q.sawText(/secret word 'gherkin'/i) && !q.dialogOpen(), AT.straven, 60);
+        q.milestone('straven');
+        const hqLadder = { id: 2405, x: 3244, z: 9783 };
+        await q.walk('assist hq ladder up', [{ x: 3244, z: 9782, tol: 1 }]);
+        await q.climb('assist hq ladder up', () => liveLoc(q, hqLadder), /climb-up/i, () => !under(q));
+    }
+
+    await toBrimhaven(q);
+    const inKitchen = () => z(q) >= 3190 && x(q) >= 2787 && x(q) <= 2799;
+    if (stage < 3) {
+        await q.walk('assist to alfonse', [{ x: AT.alfonse.x, z: AT.alfonse.z - 1, tol: 2 }]);
+        await q.talk('assist alfonse', /^alfonse/i, [/sell gherkins/i], () => q.sawText(/alfonse winks at you/i) && !q.dialogOpen(), AT.alfonse, 40);
+    }
+    if (stage < 4) {
+        await doorFrom(q, LOC.kitchen, { x: 2788, z: 3189 }, inKitchen, 'assist kitchen door');
+        await q.talk('assist charlie', /^charlie/i, [/looking for a gherkin/i, /steal scarface pete's candlesticks/i], () => q.sawText(/quicker we get that loot/i) && !q.dialogOpen(), AT.charlie, 60);
+        q.milestone('charlie');
+        if (!q.has(ITEM.miscKey)) {
+            await doorFrom(q, LOC.kitchen, { x: 2788, z: 3190 }, () => z(q) <= 3189, 'assist kitchen door out');
+        }
+    }
+    if (!q.has(ITEM.miscKey)) {
+        await q.walk('assist meet', [{ ...AT.meet, tol: 1 }]);
+        set('p-at-meet');
+        if (!(await q.waitUntil(() => q.has(ITEM.miscKey), 2400))) await q.fail('no misc key from the partner');
+    }
+    if (!inKitchen()) {
+        await q.walk('assist kitchen', [{ x: 2788, z: 3188, tol: 1 }]);
+        await doorFrom(q, LOC.kitchen, { x: 2788, z: 3189 }, inKitchen, 'assist kitchen door 2');
+    }
+    await doorFrom(q, LOC.panel, { x: 2787, z: 3190 }, () => x(q) <= 2786 && z(q) >= 3188 && z(q) <= 3199, 'assist panel');
+    await doorFrom(q, LOC.side, { x: 2781, z: 3196 }, () => z(q) >= 3197 && x(q) >= 2780 && x(q) <= 2782, 'assist side door', ITEM.miscKey);
+    await q.dash('assist arrow slit', 2780, 3198, 0, 10);
+    set('p-ready');
+    q.milestone('side room');
+    await waitFlag(q, 'b-cabinet', 2400);
+    const spellCompId = componentId(spellComp);
+    let last = -100;
+    const gripDead = () => flags.has('grip-dead') || (!npcsOf(q, [NPC.grip]).length && !!ground(q, ITEM.gripKeys));
+    for (let t = 0; t < 600 && !gripDead(); t++) {
+        await q.guard('assist grip');
+        if (!at(q, { x: 2780, z: 3198 })) await q.dash('assist arrow slit', 2780, 3198, 0, 6);
+        const g = npcsOf(q, [NPC.grip])[0];
+        if (g && g.z === 3198 && g.x >= 2774 && g.x <= 2779 && q.T() - last >= 3) {
+            last = q.T();
+            await q.s.direct({ type: 'spellOnNpc', npcIndex: g.index, spellComponent: spellCompId, reason: 'SDK' });
+        }
+        await q.waitTicks(1);
+    }
+    if (!gripDead()) await q.fail('grip not killed from the side room');
+    set('grip-dead');
+    q.milestone('grip');
+    await tele(q, 'varrock teleport assist exit', 'magic:varrock_teleport');
+    await openBankChecked(handle, 'phoenix assist return', varrockBank);
+    await unequipAll(handle);
+    await depositAllExcept(handle, new Set());
+    await closeBankChecked(handle);
+    await q.dispose();
+    pClosed = true;
+    await settle([q.s], true, 'phoenix assist banked', { log: l => console.log(`HELPER_SETTLE ${l}`) });
+}
+
 // ---- The Black Arm account ----
-async function blackarm(q: Q, done: () => boolean): Promise<void> {
+async function blackarm(q: Q, done: () => boolean, isAssist: boolean): Promise<void> {
     blockQuestDoors(q);
     await start(q);
     q.blockDoor(0, LOC.baDoor.x, LOC.baDoor.z);
@@ -547,10 +771,13 @@ async function blackarm(q: Q, done: () => boolean): Promise<void> {
     await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door');
     await q.talk('grip', /^grip$/i, [/anything i can do now/i, /what do my duties involve/i], () => q.has(ITEM.miscKey) && !q.dialogOpen(), AT.grip, 60);
     q.milestone('misc key');
-    await doorFrom(q, LOC.garv, { x: 2774, z: 3188 }, () => z(q) <= 3187, 'garv door out');
-    await waitFlag(q, 'p-at-meet', 2400);
-    await hand(q, p, MAIN, HELPER, /^miscellaneous key$/i, ITEM.miscKey, 'misc key trade');
-    await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door 2');
+    if (isAssist) await waitFlag(q, 'p-bank-checked', 300);
+    if (!flags.has('p-has-misc-key')) {
+        await doorFrom(q, LOC.garv, { x: 2774, z: 3188 }, () => z(q) <= 3187, 'garv door out');
+        await waitFlag(q, 'p-at-meet', 2400);
+        await hand(q, p, MAIN, HELPER, /^miscellaneous key$/i, ITEM.miscKey, 'misc key trade');
+        await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door 2');
+    }
     await waitFlag(q, 'p-ready', 1500);
     const stand = { x: 2775, z: 3197 };
     for (let k = 0; k < 8 && !flags.has('grip-dead'); k++) {
@@ -580,9 +807,11 @@ async function blackarm(q: Q, done: () => boolean): Promise<void> {
     if (q.cnt(ITEM.candle) < 2) await q.fail(`candlesticks ${q.cnt(ITEM.candle)}/2`);
     q.milestone('candlesticks');
     await tele(q, 'varrock teleport 2', 'magic:varrock_teleport');
-    await q.walk('varrock meet', [{ ...AT.varrockMeet, tol: 2 }]);
-    await waitFlag(q, 'p-varrock', 2400);
-    await hand(q, p, MAIN, HELPER, /^pete's candlestick$/i, ITEM.candle, 'candlestick trade');
+    if (!isAssist) {
+        await q.walk('varrock meet', [{ ...AT.varrockMeet, tol: 2 }]);
+        await waitFlag(q, 'p-varrock', 2400);
+        await hand(q, p, MAIN, HELPER, /^pete's candlestick$/i, ITEM.candle, 'candlestick trade');
+    }
     await toKatrine('katrine armband');
     await q.talk('katrine armband', /^katrine$/i, [/i have a candlestick now/i], () => q.has(ITEM.armband) && !q.dialogOpen(), { x: 3190, z: 3384 }, 60);
     q.milestone('armband');
@@ -596,8 +825,14 @@ try {
     const tick0 = B.T();
     let bTicks = -1, pTicks = -1;
     await Promise.all([
-        blackarm(B, bDone).then(() => { bTicks = B.T() - tick0; }),
-        phoenix(p, pDone).then(() => { pTicks = p.T(); }),
+        blackarm(B, bDone, assistMode).then(() => { bTicks = B.T() - tick0; }),
+        (assistMode ? phoenixAssist(p) : phoenix(p, pDone)).then(() => { pTicks = p.T(); }),
     ]);
-    await B.end(bDone() && pDone(), `qp=1 mainTicks=${bTicks} helperTicks=${pTicks} mainDone=${bDone()} helperDone=${pDone()} helperHpMin=${p.stats.hpMin} helperEats=${p.stats.eats}`);
+    const ok = assistMode ? bDone() : (bDone() && pDone());
+    await B.end(ok, `qp=1 assist=${assistMode} mainTicks=${bTicks} helperTicks=${pTicks} mainDone=${bDone()} helperDone=${pDone()} helperHpMin=${p.stats.hpMin} helperEats=${p.stats.eats}`);
 } catch (e) { await B.fail(String(e)); }
+}
+
+if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION) {
+    await runQuestHero();
+}
