@@ -22,6 +22,24 @@
 //    (amulet_of_glory.rs2, 0_45_49_38_40).
 import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
+import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../packages/core/src/loot';
+
+/** Picks the nearest reachable, uncontested NPC matching `pred` (keeping our active combat target). */
+export function selectUncontestedTbwtNpc<T extends { index: number; distance?: number; reachable?: boolean; inCombat?: boolean }>(
+    npcs: readonly T[],
+    pred: (npc: T) => boolean,
+    myTargetIndex: number | undefined,
+    skipUntil: ReadonlyMap<number, number>,
+    nowTick: number,
+): T | undefined {
+    return npcs
+        .filter(n =>
+            pred(n)
+            && n.reachable !== false
+            && (!n.inCombat || n.index === myTargetIndex)
+            && (skipUntil.get(n.index) ?? 0) <= nowTick)
+        .sort((a, b) => (a.distance ?? 999) - (b.distance ?? 999))[0];
+}
 
 const ITEM = {
     rawK: 3142, poorK: 3146, burntK: 3148, pPaste: 3153, pestle: 233, spear: 1239, kpSpear: 3171, agility: 3032, net: 303,
@@ -49,6 +67,7 @@ const FIRE_STRIKE = componentId('magic:fire_strike');
 const WIND_BOLT = componentId('magic:wind_bolt');
 const SUPERHEAT = componentId('magic:superheat_item');
 
+export async function runTbwt(): Promise<void> {
 const q = await openQuest({ cap: Number(process.env.CAP ?? 15000), burst: true });
 try {
     let questDone = false;
@@ -130,6 +149,21 @@ try {
                 await q.waitUntil(() => hasWorn(ITEM.staffFire), 5);
             }
         }
+    };
+    const blockedLootUntil = new Map<string, number>();
+    const lootKey = (g: any) => `${g.id}:${g.x}:${g.z}`;
+    const canLootDrop = (g: any) => (blockedLootUntil.get(lootKey(g)) ?? 0) <= q.T() && canSessionLootGroundItem(q.s, g);
+    const tryPickup = async (g: any, got: () => boolean, waitTicksMax: number): Promise<boolean> => {
+        const res = await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
+        if (isOwnKillLootBlockedResult(res)) {
+            blockedLootUntil.set(lootKey(g), q.T() + 40);
+            return false;
+        }
+        await q.waitUntil(
+            () => got() || !(q.st()?.groundItems ?? []).some((it: any) => it.id === g.id && it.x === g.x && it.z === g.z),
+            waitTicksMax,
+        );
+        return got();
     };
     const onTiadecheSide = () => (z() >= 2951 && z() <= 2960 && x() >= 2918 && x() <= 2936) || (q.cheb(T.tiadeche.x, T.tiadeche.z) <= 65 && z() > 2960);
     // Stepping stones south bank (2925,2947) -> north bank (z >= 2951), one stone per Cross (shortcuts.rs2:228-271).
@@ -327,29 +361,37 @@ try {
         await q.converse([/yes, i'll enter/i], () => z() > 9000, 20);
         await q.walk('to jogre spawn', [{ x: 2834, z: 9513, tol: 2 }]);
         let jLast = -100;
+        const jSkipReach = new Map<number, number>();
         const pfm = q.protectPrayer(14);
         try {
             const bonesEnd = q.T() + 600;
             while (q.T() < bonesEnd && !q.has(ITEM.jogre)) {
                 await q.guard('jogre bones');
-                const gSpear = SPEARS.map(id => (q.st()?.groundItems ?? []).find((g: any) => g.id === id && g.distance <= 30)).find(Boolean);
+                const gSpear = SPEARS.map(id => (q.st()?.groundItems ?? []).find((g: any) => g.id === id && g.distance <= 30 && canLootDrop(g))).find(Boolean);
                 if (!heldSpear() && gSpear) {
-                    await q.step('take jogre spear', () => q.s.direct({ type: 'pickupItem', x: gSpear.x, z: gSpear.z, itemId: gSpear.id, reason: 'SDK' }), () => !!heldSpear(), 16, 3);
+                    await tryPickup(gSpear, () => !!heldSpear(), 16);
                     continue;
                 }
-                const gBones = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.jogre && g.distance <= 30);
-                if (gBones) {
-                    await q.step('take jogre bones', () => q.s.direct({ type: 'pickupItem', x: gBones.x, z: gBones.z, itemId: ITEM.jogre, reason: 'SDK' }), () => q.has(ITEM.jogre), 16, 3);
+                const gBones = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.jogre && g.distance <= 30 && canLootDrop(g));
+                if (gBones && await tryPickup(gBones, () => q.has(ITEM.jogre), 16)) {
                     break;
                 }
                 if (await equipMelee()) {
-                    const tgt = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === 113 && n.reachable !== false && n.distance <= 30).sort((a: any, b: any) => a.distance - b.distance)[0];
+                    const combat = (q.pos() as any)?.combat;
+                    const myTarget = combat?.inCombat ? combat.targetIndex : undefined;
+                    const tgt = selectUncontestedTbwtNpc(q.st()?.nearbyNpcs ?? [], (n: any) => n.id === 113 && n.distance <= 30, myTarget, jSkipReach, q.T());
                     if (tgt) {
-                        if (q.T() - jLast >= 4) {
+                        if (myTarget === tgt.index) {
+                            await q.waitTicks(1);
+                        } else if (q.T() - jLast >= 4) {
                             jLast = q.T();
+                            const busy0 = q.msgCount(/can't reach that|someone else is fighting that/i);
                             await q.s.direct({ type: 'interactNpc', npcIndex: tgt.index, optionIndex: 2, reason: 'SDK' });
+                            await q.waitTicks(1);
+                            if (q.msgCount(/can't reach that|someone else is fighting that/i) > busy0) jSkipReach.set(tgt.index, q.T() + 20);
+                        } else {
+                            await q.waitTicks(1);
                         }
-                        await q.waitTicks(1);
                     } else {
                         await q.walk('recenter jogre spawn', [{ x: 2834, z: 9513, tol: 2 }]);
                         await q.waitTicks(2);
@@ -388,22 +430,27 @@ try {
                     }
                 }
             }
-            const gSpear = SPEARS.map(id => (q.st()?.groundItems ?? []).find((g: any) => g.id === id && g.distance <= 25)).find(Boolean);
-            if (gSpear) {
-                await q.step('take hob spear', () => q.s.direct({ type: 'pickupItem', x: gSpear.x, z: gSpear.z, itemId: gSpear.id, reason: 'SDK' }), () => !!heldSpear(), 14, 3);
+            const gSpear = SPEARS.map(id => (q.st()?.groundItems ?? []).find((g: any) => g.id === id && g.distance <= 25 && canLootDrop(g))).find(Boolean);
+            if (gSpear && await tryPickup(gSpear, () => !!heldSpear(), 14)) {
                 break;
             }
             if (prayPts() > 2 && await equipMelee()) {
                 const unarmedHob = (n: any) => (n.id === 122 || (n.id === undefined && /^hobgoblin$/i.test(n.name ?? '') && (n.combatLevel ?? 28) <= 30));
-                const tgt = (q.st()?.nearbyNpcs ?? []).filter((n: any) => unarmedHob(n) && n.reachable !== false && n.distance <= 20 && (skipReach.get(n.index) ?? 0) <= q.T()).sort((a: any, b: any) => a.distance - b.distance)[0];
+                const combat = (q.pos() as any)?.combat;
+                const myTarget = combat?.inCombat ? combat.targetIndex : undefined;
+                const tgt = selectUncontestedTbwtNpc(q.st()?.nearbyNpcs ?? [], (n: any) => unarmedHob(n) && n.distance <= 20, myTarget, skipReach, q.T());
                 if (tgt) {
-                    if (q.T() - hLast >= 4) {
+                    if (myTarget === tgt.index) {
+                        await q.waitTicks(1);
+                    } else if (q.T() - hLast >= 4) {
                         hLast = q.T();
-                        const cr0 = q.msgCount(/can't reach that/i);
+                        const busy0 = q.msgCount(/can't reach that|someone else is fighting that/i);
                         await q.s.direct({ type: 'interactNpc', npcIndex: tgt.index, optionIndex: 2, reason: 'SDK' });
-                        if (q.msgCount(/can't reach that/i) > cr0) skipReach.set(tgt.index, q.T() + 20);
+                        await q.waitTicks(1);
+                        if (q.msgCount(/can't reach that|someone else is fighting that/i) > busy0) skipReach.set(tgt.index, q.T() + 20);
+                    } else {
+                        await q.waitTicks(1);
                     }
-                    await q.waitTicks(1);
                 } else {
                     await q.walk('recenter hobgoblin', [{ ...hobSpot, tol: 2 }]);
                     await q.waitTicks(2);
@@ -582,13 +629,15 @@ try {
         let target = -1, tCasts = 0, tXp = q.xp('Magic'), last = -100;
         for (let t = 0; t < 250 && !q.has(ITEM.corpse); t++) {
             await q.guard('monkey');
-            const g = (q.st()?.groundItems ?? []).find((i: any) => i.id === ITEM.corpse && i.distance <= 12);
-            if (g) { await q.step('take corpse', () => q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: ITEM.corpse, reason: 'SDK' }), () => q.has(ITEM.corpse), 12, 3); break; }
+            const g = (q.st()?.groundItems ?? []).find((i: any) => i.id === ITEM.corpse && i.distance <= 12 && canLootDrop(i));
+            if (g && await tryPickup(g, () => q.has(ITEM.corpse), 12)) { break; }
             if (!q.has(ITEM.mind) && q.T() - last >= 8) await q.fail('monkey: out of mind runes');
+            const combat = (q.pos() as any)?.combat;
+            const myTarget = combat?.inCombat ? combat.targetIndex : undefined;
             const all = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === 132);
             let n = all.find((k: any) => k.index === target);
             if (!n && target >= 0) { target = -1; await q.waitTicks(2); continue; }
-            if (!n) { n = all.filter((k: any) => k.distance <= 10 && !skip.has(k.index)).sort((a: any, b: any) => a.distance - b.distance)[0]; if (n) { target = n.index; tCasts = 0; tXp = q.xp('Magic'); } }
+            if (!n) { n = all.filter((k: any) => k.distance <= 10 && !skip.has(k.index) && (!k.inCombat || k.index === myTarget)).sort((a: any, b: any) => a.distance - b.distance)[0]; if (n) { target = n.index; tCasts = 0; tXp = q.xp('Magic'); } }
             if (!n) { if (skip.size) skip.clear(); await q.waitTicks(2); continue; }
             if (tCasts >= 3 && q.xp('Magic') === tXp) { console.log(`NOTE monkey ${target}: ${tCasts} casts, no xp`); skip.add(target); target = -1; continue; }
             if (q.T() - last >= 5) {
@@ -736,4 +785,9 @@ try {
     await q.end(questDone, `qp=2`);
 } catch (e) {
     await q.fail(`error ${(e as Error).message}`);
+}
+}
+
+if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION) {
+    await runTbwt();
 }
