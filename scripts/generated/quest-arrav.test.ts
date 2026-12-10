@@ -34,4 +34,11 @@ describe('Shield of Arrav quest script', () => {
             expect(wildernessLevel(spot.x, spot.z)).toBe(0);
         }
     });
+
+    test('helper withdraws banked coins for Baraek and filters ground loot through canSessionLootGroundItem', () => {
+        const source = readFileSync('scripts/generated/quest-arrav.ts', 'utf8');
+        expect(source).toContain('q.cnt(995) < 20');
+        expect(source).toContain('withdrawItem');
+        expect(source).toContain('canSessionLootGroundItem(q.s, g)');
+    });
 });
