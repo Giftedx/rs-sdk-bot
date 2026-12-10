@@ -3,6 +3,7 @@
 // are stocked and staged at Achietties (2904,3510) with zero Entrana-restricted gear worn.
 // Usage: bun scripts/route/hero-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
+import { waitOfflineText } from '../../packages/core/src/wait-offline';
 import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import {
     bankCounts,
@@ -390,9 +391,17 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
             if (!q.has(HERO_PREP_ITEMS.vialEmpty)) {
                 await q.travel('to jatix for vial', { x: 2899, z: 3427, tol: 2 });
                 await buyFromNpcShop(q, /^jatix$/i, [{ id: HERO_PREP_ITEMS.vialEmpty, pattern: /^vial$/i, wantTotal: 1 }]);
-                if (!q.has(HERO_PREP_ITEMS.vialEmpty)) await q.fail('failed to buy vial from Jatix');
+                if (!q.has(HERO_PREP_ITEMS.vialEmpty)) {
+                    await q.travel('to aemad for vial of water', { x: 2613, z: 3294, tol: 2 });
+                    await buyFromNpcShop(q, /^(aemad|kortan)$/i, [{ id: HERO_PREP_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }]);
+                }
+                if (!q.has(HERO_PREP_ITEMS.vialEmpty) && !q.has(HERO_PREP_ITEMS.vialWater)) {
+                    await q.fail(`failed to buy vial from Jatix or Aemad ${waitOfflineText(60)}`);
+                }
             }
-            await fillVialAtFountain(q, FALADOR_WATERPUMP);
+            if (!q.has(HERO_PREP_ITEMS.vialWater)) {
+                await fillVialAtFountain(q, FALADOR_WATERPUMP);
+            }
         }
 
         for (let k = 0; k < 3 && !q.has(HERO_PREP_ITEMS.harralanderUnf); k++) {
