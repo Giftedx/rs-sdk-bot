@@ -296,12 +296,16 @@ try {
     };
 
     // 0. Pack: the karambwanji later need 21 free slots, so only the kit stays.
+    const FROM = q.stageFrom('TBWT_FROM');
+    let m = 0;
+    if (FROM < 3) {
     // 1. Timfraku: roving adventurer -> "Trufitus sent me." -> gratitude -> Yes sets %tbwt_main 3 (tbwt_timfraku.rs2:128-136).
-    let m = mark();
+    m = mark();
     await timfraku('timfraku start', [/roving adventurer/i, /trufitus sent me/i, /your gratitude is all/i, /^yes$/i],
         () => seen(/we shall see, bwana/i, m) && !q.dialogOpen());
     await q.climb('ladder down', () => q.locAt(LADDER_TOP.x, LADDER_TOP.z) ?? LADDER_TOP, /climb-down/i, () => q.lvl() === 0);
     q.milestone(3);
+    }
 
     const lub = /^lubufu$/i;
     const fishKji = async (targetCount: number) => {
@@ -354,6 +358,7 @@ try {
     };
     const prayPts = () => q.st()?.prayers?.prayerPoints ?? 0;
 
+    if (FROM < 4) {
     // 1b. Live strict prep: 1x Jogre bones (3125) from Pothole Dungeon (100% drop), then non-bronze spear (1239/1241) from Holy Lake Hobgoblins (2791,3013).
     if (!q.has(ITEM.jogre) && !q.has(ITEM.burntJogre)) {
         await q.walk('to tbwt pothole', [{ x: POTHOLE.x, z: POTHOLE.z + 2, tol: 2 }]);
@@ -457,6 +462,7 @@ try {
                 }
                 continue;
             }
+            await ensureFireStaff();
             const spComp = q.cnt(ITEM.air) >= 2 && q.has(562)
                 ? WIND_BOLT
                 : q.cnt(ITEM.air) >= 2 && hasFire() && q.cnt(ITEM.mind) > 15
@@ -465,7 +471,9 @@ try {
                         ? WIND_STRIKE
                         : undefined;
             if (!spComp) { await q.fail(`hobgoblins: low runes mind=${q.cnt(ITEM.mind)} air=${q.cnt(ITEM.air)} fire=${q.cnt(ITEM.fire)} chaos=${q.cnt(562)}`); throw new Error('low runes'); }
-            const allH = (q.st()?.nearbyNpcs ?? []).filter((n: any) => (n.id === 122 || /^hobgoblin$/i.test(n.name ?? '')) && n.distance <= 15);
+            const combat = (q.pos() as any)?.combat;
+            const myTarget = combat?.inCombat ? combat.targetIndex : undefined;
+            const allH = (q.st()?.nearbyNpcs ?? []).filter((n: any) => (n.id === 122 || /^hobgoblin$/i.test(n.name ?? '')) && n.distance <= 15 && (!n.inCombat || n.index === myTarget));
             let h = allH.find((k: any) => k.index === curH);
             if (!h && curH >= 0) { curH = -1; await q.waitTicks(1); continue; }
             if (!h) {
@@ -501,6 +509,7 @@ try {
             ITEM.rawK, ITEM.poorK, ITEM.pPaste, ITEM.pestle, ...KP_SPEARS, ...SPEARS, ITEM.agility, ITEM.net,
             ITEM.jogre, ITEM.burntJogre, ITEM.jogrePaste, ITEM.seaweed, ITEM.banana, ITEM.bananaRum,
             ITEM.loaded, ITEM.vessel, ITEM.coins, ITEM.mind, ITEM.fire, ITEM.air, ITEM.tinderbox,
+            ITEM.staffFire, ...MELEE_IDS, 772, 562, ITEM.nature,
         ]);
         await drop('pre-lubufu trim', keepKji);
         await fishKji(20);
@@ -623,6 +632,7 @@ try {
     q.milestone('kit');
 
     // 3. A monkey corpse with Fire Strike: one locked target; 3 casts with no Magic XP = no line of sight, next monkey.
+    await ensureFireStaff();
     await q.walk('to monkeys', [{ ...T.monkeys, tol: 4 }]);
     {
         const skip = new Set<number>();
@@ -673,8 +683,12 @@ try {
 
     // 5. Holy Lake: 21 karambwanji (one becomes paste on the burnt bones at once, so the pack holds the other 20).
     await q.walk('to holy lake', [{ ...T.lake, tol: 3 }]);
-    await drop('before fishing', new Set([ITEM.net, ITEM.pestle, ITEM.kji, ITEM.kjiPaste, ITEM.burntJogre, ITEM.jogrePaste, ITEM.sandwich, ITEM.banana, ITEM.bananaRum,
-        ITEM.loaded, ITEM.vessel, ITEM.coins, ...GLORY]));
+    if (!q.has(ITEM.vessel) || q.inv().length >= 27) {
+        const keepFish = new Set([ITEM.net, ITEM.pestle, ITEM.kji, ITEM.kjiPaste, ITEM.burntJogre, ITEM.jogrePaste, ITEM.sandwich, ITEM.banana, ITEM.bananaRum,
+            ITEM.loaded, ITEM.vessel, ITEM.coins, ...GLORY, ITEM.staffFire, ...MELEE_IDS, 772,
+            ...(q.has(ITEM.vessel) ? [ITEM.air, ITEM.mind, ITEM.fire, 562, ITEM.nature] : [])]);
+        await drop('before fishing', keepFish);
+    }
     {
         const pasted = () => q.has(ITEM.jogrePaste);
         const needKji = pasted() ? 0 : q.has(ITEM.vessel) ? 1 : 21;
@@ -780,6 +794,7 @@ try {
 
     // 12. Glory to Karamja, Timfraku: the reward.
     await gloryKaramja('glory 2');
+    }
     await timfraku('timfraku reward', [/oh it was nothing really/i], () => questDone);
     off();
     await q.end(questDone, `qp=2`);

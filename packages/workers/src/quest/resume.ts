@@ -445,6 +445,31 @@ export function regicideJournalStage(body: string): number | undefined {
     return undefined;
 }
 
+// Tai Bwo Wannai Trio: %tbwt_main (varp 320), quests/quest_tbwt/configs/quest_tbwt.constant (started 3,
+// completed_all_brothers 4) and quest.constant:64 (complete 6). Brother/Lubufu subsections print "<Name>:" once that
+// track advances beyond unknown (tbwt_journal.rs2:92-235). Stage -1 marks started mid-brother/Lubufu progress so
+// tbwtFrom refuses it cleanly without guessing sub-track state (values >= complete 6 would report complete).
+export function tbwtJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 6;
+    if (/I must speak with Timfraku/i.test(text)) return 4;
+    if (/I need to convince them to return to the village/i.test(text)) {
+        return /\b(?:Tiadeche|Tinsay|Tamayu|Lubufu):/i.test(text) ? -1 : 3;
+    }
+    if (/To start this quest I must deliver the news to Timfraku|I can start this quest by speaking to Timfraku/i.test(text)) return 0;
+    return undefined;
+}
+
+export function tbwtFrom(stage: number): number | undefined {
+    return stage === 0 || stage === 3 || stage === 4 ? stage : undefined;
+}
+
+const TBWT_STAGE4_SPENT = [233, 3032, 303, 401, 554, 556, 558];
+
+export function tbwtSpent(stage: number): readonly number[] {
+    return stage >= 4 ? TBWT_STAGE4_SPENT : [];
+}
+
 export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
     // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151).
@@ -486,6 +511,14 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15,
         from: (stage) => (stage <= 1 ? 1 : undefined),
         spent: (stage) => (stage >= 1 ? [3206] : []),
+    },
+    tbwt: {
+        key: 'tbwt',
+        title: /Tai Bwo Wannai Trio/i,
+        stage: tbwtJournalStage,
+        complete: 6,
+        from: tbwtFrom,
+        spent: tbwtSpent,
     },
 };
 

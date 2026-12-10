@@ -97,6 +97,7 @@ test('Nature Spirit does without the wolfbane dagger 2952; another quest still n
  expect([...need]).toEqual([...all].filter(([id])=>id!==2952));
  // The dagger is kept and withdrawn when the bank holds it.
  expect(QUEST_KEEP.druidspirit).toContain(2952);
+ expect(QUEST_KEEP.tbwt).toEqual([3125, 3127]);
  expect(keepsItem('druidspirit',2952,()=>true)).toBe(true);
  expect(keepsItem('priest',2952,()=>true)).toBe(false);
  // Another quest with 2952 in its preset still needs it, and its list is unchanged.

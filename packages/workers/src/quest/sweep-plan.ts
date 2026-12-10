@@ -352,6 +352,7 @@ export const QUEST_KEEP: Record<string, number[]> = {
     druidspirit: [2952],
     routequest: [2957, 2958],
     zanaris: [771, 772],
+    tbwt: [3125, 3127],
 };
 
 export const STURDY = 90;
