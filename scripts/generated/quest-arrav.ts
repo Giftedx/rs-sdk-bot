@@ -19,6 +19,7 @@
 // finish the quest (needed for Heroes' Quest, quest_hero.rs2:1-7). The RESULT `mainTicks` stops at the main's quest
 // complete message; the certificate trade comes after it.
 import { openQuest } from './quest-lib';
+import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 
 const MAIN = process.argv[2]!;
 const HELPER = process.argv[3] ?? `${MAIN}p`;
@@ -64,7 +65,7 @@ let m: Q | undefined;
 const h: Q = await openQuest({ name: HELPER, cap: 6000, others: () => m ? [m.s] : [], burst: true });
 const done = (q: Q) => { let d = false; q.s.onTick(() => { if (!d && q.msgCount(/quest complete/i) > 0) d = true; }); return () => d; };
 const attackOp = (n: any) => n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
-const ground = (q: Q, id: number): any[] => (q.st()?.groundItems ?? []).filter((g: any) => g.id === id).sort((a: any, b: any) => a.distance - b.distance);
+const ground = (q: Q, id: number): any[] => (q.st()?.groundItems ?? []).filter((g: any) => g.id === id && canSessionLootGroundItem(q.s, g)).sort((a: any, b: any) => a.distance - b.distance);
 const loc = (q: Q, l: { id: number; x: number; z: number }, re?: RegExp) => q.locAt(l.x, l.z, re) ?? l;
 // Kill an NPC with melee, then pick up `drops` (item ids) from the floor.
 async function killAndLoot(q: Q, label: string, re: RegExp, home: { x: number; z: number }, want: () => boolean, drop: number, maxTicks = 150): Promise<void> {
@@ -103,6 +104,25 @@ async function searchFor(q: Q, label: string, l: { id: number; x: number; z: num
 // ---- The helper's Phoenix part (done once, before the main arrives) ----
 async function helperPart(q: Q): Promise<void> {
     const under = () => (q.pos()?.worldZ ?? 0) > 6000;
+    if (q.cnt(995) < 20) {
+        const p = q.pos();
+        const nearBank = !!p && p.level === 0 && (
+            Math.max(Math.abs(p.worldX - 3185), Math.abs(p.worldZ - 3436)) <= 12
+            || Math.max(Math.abs(p.worldX - 3253), Math.abs(p.worldZ - 3421)) <= 12
+        );
+        if (!nearBank) await q.walk('helper bank', [{ x: 3185, z: 3436, tol: 2 }]);
+        await q.s.bot.openBank();
+        if (!(await q.waitUntil(() => !!q.st()?.bank?.isOpen, 15))) await q.fail('helper bank unavailable');
+        const bankCoins = q.st()?.bank?.items?.find((i: any) => i.id === 995);
+        const need = Math.max(0, 20 - q.cnt(995));
+        if (bankCoins && need > 0) {
+            await q.s.bot.withdrawItem(bankCoins, need);
+            await q.waitUntil(() => q.cnt(995) >= 20, 10);
+        }
+        await q.s.bot.closeBank();
+        await q.waitUntil(() => !q.st()?.bank?.isOpen, 8);
+        if (q.cnt(995) < 20) await q.fail(`helper needs 20 coins for Baraek (held=${q.cnt(995)})`);
+    }
     await q.talk('reldo 1', NPC.reldo, [/in search of a quest/i], () => q.sawText(/a book called 'the shield of arrav'/i), AT.reldo);
     q.milestone('h-reldo');
     // The take is after a chat page and a message box (quest_blackarmgang.rs2:8-12).
