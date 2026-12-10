@@ -131,3 +131,23 @@ test('Tinsay closed doorway exits once and waits out Native inviswall before the
  expect(inputs).toBe(mode==='closed'||mode==='debit'?1:0);if(inputs)expect(tick).toBeGreaterThanOrEqual(4);
  }
 });
+
+test('selectUncontestedTbwtNpc skips contested, unreachable, and backed-off targets while quest-tbwt filters combat loot', async () => {
+    const { selectUncontestedTbwtNpc } = await import('./quest-tbwt');
+    const skipUntil = new Map<number, number>([[3, 250]]);
+    const npcs = [
+        { index: 1, id: 122, distance: 1, reachable: true, inCombat: true },
+        { index: 2, id: 122, distance: 2, reachable: false, inCombat: false },
+        { index: 3, id: 122, distance: 3, reachable: true, inCombat: false },
+        { index: 4, id: 122, distance: 5, reachable: true, inCombat: false },
+        { index: 5, id: 122, distance: 8, reachable: true, inCombat: false },
+    ];
+    expect(selectUncontestedTbwtNpc(npcs, n => n.id === 122, undefined, skipUntil, 200)?.index).toBe(4);
+    expect(selectUncontestedTbwtNpc(npcs, n => n.id === 122, 1, skipUntil, 200)?.index).toBe(1);
+    expect(selectUncontestedTbwtNpc(npcs, n => n.id === 122, undefined, skipUntil, 250)?.index).toBe(3);
+
+    const source = readFileSync(new URL('./quest-tbwt.ts', import.meta.url), 'utf8');
+    expect(source).toContain('canSessionLootGroundItem(q.s, g)');
+    expect(source).toContain('isOwnKillLootBlockedResult');
+    expect(source).toContain('if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION)');
+});
