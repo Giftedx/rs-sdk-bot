@@ -11,6 +11,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../packages/core/src/ledger';
 import { componentId } from '../../packages/core/src/logout';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { offlineRespawnAsk } from '../../packages/core/src/wait-offline';
 import { goTo } from '../../packages/core/src/walk';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
@@ -33,18 +34,33 @@ export const ANVIL_STAND = { x: 2951, z: 3451, level: 0 };
 export const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 };
 // 8 coal + 1 runite ore + optional kit items already held.
 export const RUNE_AXE_ORES_SLOTS = 9;
+export const RUNITE_NO_ROCK_WAIT_TICKS = 30;
+export const RUNITE_OFFLINE_WAIT_TICKS = 500;
+
+export function runiteDepletedError(waitedTicks: number, elapsedTicks: number): string {
+    const ask = offlineRespawnAsk({
+        waitTicks: RUNITE_OFFLINE_WAIT_TICKS,
+        rerunCostTicks: Math.max(15, elapsedTicks),
+        targetMet: false,
+    });
+    return `runite: depleted after ${waitedTicks}t${ask ? ` ${ask}` : ''}`;
+}
 
 export function runeAxeKitMissing(
     heldOrWorn: (id: number) => boolean,
     invCount: number,
+    heldOres: { coal?: number; runite?: number; bar?: number } = {},
 ): { needPick: boolean; needHammer: boolean; needBank: boolean } {
-    const needPick = !PICKAXES.some(id => heldOrWorn(id));
+    const hasBar = (heldOres.bar ?? 0) > 0;
+    const coalNeeded = hasBar ? 0 : Math.max(0, 8 - (heldOres.coal ?? 0));
+    const runiteNeeded = hasBar ? 0 : Math.max(0, 1 - (heldOres.runite ?? 0));
+    const needPick = !hasBar && (coalNeeded > 0 || runiteNeeded > 0) && !PICKAXES.some(id => heldOrWorn(id));
     const needHammer = !heldOrWorn(HAMMER);
     const freeSlots = 28 - invCount;
     return {
         needPick,
         needHammer,
-        needBank: needPick || needHammer || freeSlots < RUNE_AXE_ORES_SLOTS,
+        needBank: needPick || needHammer || freeSlots < coalNeeded + runiteNeeded,
     };
 }
 
@@ -99,7 +115,7 @@ export async function makeRuneAxe(
     };
 
     const fletchLv = () => s.sdk.getSkill('Fletching')?.baseLevel ?? s.sdk.getSkill('Fletching')?.level ?? 1;
-    const kitState = runeAxeKitMissing(owns, inv().length);
+    const kitState = runeAxeKitMissing(owns, inv().length, { coal: held(COAL), runite: held(RUNITE_ORE), bar: held(RUNE_BAR) });
     if (kitState.needBank) {
         await go(FALADOR_WEST_BANK, 'walk to Falador west bank');
         const opened = await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop: halt });
@@ -113,7 +129,16 @@ export async function makeRuneAxe(
         const resetLogId = !owns(RUNE_PICKAXE)
             ? (pickKnifeResetLog(inv(), flv)?.id ?? pickKnifeResetLog(bankRows(), flv)?.id)
             : undefined;
-        await depositPack(s, i => PICKAXES.includes(i.id) || i.id === HAMMER || i.id === KNIFE || (resetLogId !== undefined && i.id === resetLogId));
+        await depositPack(
+            s,
+            i => PICKAXES.includes(i.id) || i.id === HAMMER || i.id === KNIFE || (resetLogId !== undefined && i.id === resetLogId) || i.id === COAL || i.id === RUNITE_ORE || i.id === RUNE_BAR,
+        );
+        while (held(COAL) > 8) {
+            const extraCoal = inv().find(i => i.id === COAL);
+            if (!extraCoal) break;
+            await s.bot.depositItem(extraCoal, 1);
+            await waitTicks(s, 1);
+        }
         if (resetLogId !== undefined && held(resetLogId) > 1) {
             const extraLog = inv().find(i => i.id === resetLogId);
             if (extraLog) await s.bot.depositItem(extraLog, held(resetLogId) - 1);
@@ -146,20 +171,44 @@ export async function makeRuneAxe(
                 }
             }
         }
+        if (held(RUNE_BAR) === 0) {
+            const barRow = bankRows().find(i => i.id === RUNE_BAR);
+            if (barRow) {
+                await s.bot.withdrawItem(barRow, 1);
+                await waitUntil(s, () => held(RUNE_BAR) > 0, { timeoutTicks: 5 });
+            } else {
+                if (held(RUNITE_ORE) === 0) {
+                    const oreRow = bankRows().find(i => i.id === RUNITE_ORE);
+                    if (oreRow) {
+                        await s.bot.withdrawItem(oreRow, 1);
+                        await waitUntil(s, () => held(RUNITE_ORE) > 0, { timeoutTicks: 5 });
+                    }
+                }
+                if (held(COAL) < 8) {
+                    const coalRow = bankRows().find(i => i.id === COAL);
+                    const need = Math.min(8 - held(COAL), coalRow?.count ?? 0);
+                    if (coalRow && need > 0) {
+                        const wantCoal = held(COAL) + need;
+                        await s.bot.withdrawItem(coalRow, need);
+                        await waitUntil(s, () => held(COAL) >= wantCoal, { timeoutTicks: 5 });
+                    }
+                }
+            }
+        }
         await s.bot.closeBank().catch(() => undefined);
         leg('bankKit');
     }
 
-    const mine = async (profile: string, ore: number, want: number) => {
+    const mine = async (profile: string, ore: number, wantNew: number, wantTotal = wantNew) => {
         const useKnife = !owns(RUNE_PICKAXE) && !!findKnifeResetLog(inv(), fletchLv());
         const r = await runMiningSession(s, normalizeGatherConfig({
             skill: 'mining',
             method: 'at-site',
-            args: [profile, String(want), String(Math.max(1, left()))],
+            args: [profile, String(wantNew), String(Math.max(1, left()))],
             env: { MINING_ROTATE: '1', MINING_DROP: '0', MINING_KNIFE: useKnife ? '1' : '0', IDLE_TICKS: '600' },
         }), halt);
         console.log(`MINE ${profile} ${r.detail}`);
-        if (!r.ok || held(ore) < want) throw Error(`${profile}: ${held(ore)} of ${want}: ${r.detail}`);
+        if (!r.ok || held(ore) < wantTotal) throw Error(`${profile}: ${held(ore)} of ${wantTotal}: ${r.detail}`);
     };
     const useOn = async (item: number, loc: { x: number; z: number; id: number }, product: number, label: string) => {
         await closeUi();
@@ -208,39 +257,54 @@ export async function makeRuneAxe(
         };
     };
 
-    await go(COAL_STAND, 'walk to the guild coal');
-    leg('walkToCoal');
-    await mine('coal_rock_table', COAL, 8);
-    leg('mineCoal');
-    if (!selectAvailableRuniteRock(locs(), HEROES_RUNITE_ROCKS, [], new Set())) {
-        await go(RUNITE_STAND, 'walk to the guild runite');
+    if (held(RUNE_BAR) < 1 && held(COAL) < 8) {
+        await go(COAL_STAND, 'walk to the guild coal');
+        leg('walkToCoal');
+        await mine('coal_rock_table', COAL, 8 - held(COAL), 8);
+        leg('mineCoal');
     }
-    let unreachable: { x: number; z: number } | undefined;
-    console.log(`RUNITE_AT ${pos().worldX},${pos().worldZ},${pos().level}`);
-    while (held(RUNITE_ORE) < 1 && !halt()) {
-        const rock = selectAvailableRuniteRock(locs(), HEROES_RUNITE_ROCKS, [], new Set(), unreachable);
-        if (!rock) {
-            await waitTicks(s, 1);
-            continue;
+    if (held(RUNE_BAR) < 1 && held(RUNITE_ORE) < 1) {
+        if (!selectAvailableRuniteRock(locs(), HEROES_RUNITE_ROCKS, [], new Set())) {
+            await go(RUNITE_STAND, 'walk to the guild runite');
         }
-        const resetSpec = !owns(RUNE_PICKAXE) ? findKnifeResetLog(inv(), fletchLv()) : undefined;
-        const m = resetSpec
-            ? await mineRuniteWithKnife(rock, resetSpec)
-            : await mineRock(s, rock, halt, Math.max(1, left()), /^runite ore$/i);
-        console.log(`RUNITE ${rock.x},${rock.z} ${m.reason} ticks=${m.ticks}`);
-        if (/reach/i.test(m.reason)) {
-            if (unreachable) throw Error(`runite: ${m.reason}`);
-            unreachable = { x: rock.x, z: rock.z };
-            continue;
+        let unreachable: { x: number; z: number } | undefined;
+        const maxNoRockWait = Math.max(1, Number(process.env.RUNITE_WAIT_TICKS ?? RUNITE_NO_ROCK_WAIT_TICKS));
+        let emptyTicks = 0;
+        console.log(`RUNITE_AT ${pos().worldX},${pos().worldZ},${pos().level}`);
+        while (held(RUNITE_ORE) < 1 && !halt()) {
+            const rock = selectAvailableRuniteRock(locs(), HEROES_RUNITE_ROCKS, [], new Set(), unreachable);
+            if (!rock) {
+                if (emptyTicks >= maxNoRockWait) {
+                    throw Error(runiteDepletedError(emptyTicks, s.tick() - start));
+                }
+                const tBefore = s.tick();
+                await waitTicks(s, 1);
+                emptyTicks += Math.max(1, s.tick() - tBefore);
+                continue;
+            }
+            emptyTicks = 0;
+            const resetSpec = !owns(RUNE_PICKAXE) ? findKnifeResetLog(inv(), fletchLv()) : undefined;
+            const m = resetSpec
+                ? await mineRuniteWithKnife(rock, resetSpec)
+                : await mineRock(s, rock, halt, Math.max(1, left()), /^runite ore$/i);
+            console.log(`RUNITE ${rock.x},${rock.z} ${m.reason} ticks=${m.ticks}`);
+            if (/reach/i.test(m.reason)) {
+                if (unreachable) throw Error(`runite: ${m.reason}`);
+                unreachable = { x: rock.x, z: rock.z };
+                continue;
+            }
+            if (m.reason === 'rock-gone') { unreachable = undefined; continue; }
+            if (m.reason !== 'mined' && m.reason !== 'timeout') throw Error(`runite: ${m.reason}`);
         }
-        if (m.reason !== 'mined' && m.reason !== 'rock-gone' && m.reason !== 'timeout') throw Error(`runite: ${m.reason}`);
+        if (held(RUNITE_ORE) < 1) throw Error(runiteDepletedError(emptyTicks, s.tick() - start));
+        leg('mineRunite');
     }
-    if (held(RUNITE_ORE) < 1) throw Error('runite: no ore');
-    leg('mineRunite');
-    await go(FURNACE_STAND, 'walk to the Falador furnace');
-    leg('walkToFurnace');
-    await useOn(RUNITE_ORE, FURNACE, RUNE_BAR, 'smelt');
-    leg('smelt');
+    if (held(RUNE_BAR) < 1) {
+        await go(FURNACE_STAND, 'walk to the Falador furnace');
+        leg('walkToFurnace');
+        await useOn(RUNITE_ORE, FURNACE, RUNE_BAR, 'smelt');
+        leg('smelt');
+    }
     await go(ANVIL_STAND, "walk to Doric's anvil");
     leg('walkToAnvil');
     await useOn(RUNE_BAR, DORIC_ANVIL, -1, 'anvil');
