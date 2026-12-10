@@ -8,6 +8,7 @@ import { finishCombat, RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/com
 import { npcId, objId } from '../../../core/src/content-facts';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { PLAIN_FOOD } from '../../../core/src/eat-guard';
+import { canSessionLootGroundItem } from '../../../core/src/loot';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { protectSessionPrayer } from '../../../core/src/prayer-guard';
@@ -2260,7 +2261,7 @@ export function selectCombatLootCandidate<T extends { id: number; name: string; 
     cooldowns: ReadonlyMap<string, number>,
     tick: number,
     telegrab = false,
-    opts: { inventory?: readonly { id: number; count: number }[]; includeGlobalLoot?: boolean; ignoreIds?: ReadonlySet<number> } = {},
+    opts: { inventory?: readonly { id: number; count: number }[]; includeGlobalLoot?: boolean; ignoreIds?: ReadonlySet<number>; canLoot?: (item: T) => boolean } = {},
 ): T | undefined {
     if (!groundItems?.length) return undefined;
     const includeGlobalLoot = opts.includeGlobalLoot ?? drops.source !== '$^';
@@ -2271,6 +2272,7 @@ export function selectCombatLootCandidate<T extends { id: number; name: string; 
     for (let i = 0; i < groundItems.length; i++) {
         const item = groundItems[i]!;
         if (opts.ignoreIds?.has(item.id)) continue;
+        if (opts.canLoot && !opts.canLoot(item)) continue;
         if (!telegrab && (item.reachable === false || item.distance > LOOT_MAX_MELEE_DIST)) continue;
         if ((cooldowns.get(lootItemKey(item)) ?? 0) > tick) continue;
         const matchesTarget = drops.test(item.name);
@@ -3233,7 +3235,9 @@ export async function runGenericCombatSession(
                     inventory: s.sdk.getInventory(),
                     includeGlobalLoot,
                     ignoreIds: ignoreLootIds,
+                    canLoot: item => canSessionLootGroundItem(s, item),
                 });
+                const beforePickupTick = s.tick();
                 const r = candidate ? (effectiveTelegrab || alch ? await loot.pickup(candidate) : await s.bot.pickupItem(candidate)) : { success: false };
                 if (r.success) {
                     itemsLooted++;
@@ -3249,6 +3253,10 @@ export async function runGenericCombatSession(
                     failedLootUntil.set(lootItemKey(candidate), nowTick + LOOT_FAIL_COOLDOWN_TICKS);
                     if (failedLootUntil.size > 32) {
                         for (const [k, until] of failedLootUntil) if (until <= nowTick) failedLootUntil.delete(k);
+                    }
+                    if (s.tick() === beforePickupTick) {
+                        await waitTicks(s, 1);
+                        continue;
                     }
                 }
             }
@@ -3791,7 +3799,9 @@ export async function runMeleeGatherCli(
                     inventory: s.sdk.getInventory(),
                     includeGlobalLoot,
                     ignoreIds: ignoreLootIds,
+                    canLoot: item => canSessionLootGroundItem(s, item),
                 });
+                const beforePickupTick = s.tick();
                 const r = candidate ? (effectiveTelegrab || alch ? await loot.pickup(candidate) : await s.bot.pickupItem(candidate)) : { success: false };
                 if (r.success) {
                     itemsLooted++;
@@ -3807,6 +3817,10 @@ export async function runMeleeGatherCli(
                     failedLootUntil.set(lootItemKey(candidate), nowTick + LOOT_FAIL_COOLDOWN_TICKS);
                     if (failedLootUntil.size > 32) {
                         for (const [k, until] of failedLootUntil) if (until <= nowTick) failedLootUntil.delete(k);
+                    }
+                    if (s.tick() === beforePickupTick) {
+                        await waitTicks(s, 1);
+                        continue;
                     }
                 }
             }

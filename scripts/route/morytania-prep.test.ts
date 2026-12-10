@@ -206,3 +206,26 @@ test('ensureVialsOfWater emits wait_offline when Jatix, Aemad, and Jiminua are o
     }
     expect(parseWaitOffline(caught?.message ?? '')).toBe(60);
 });
+
+test('planMorytaniaPrep skips items for completed Morytania quests while keeping Haunted Mine supplies', () => {
+    const bank = new Map<number, number>([
+        [995, 22736],
+        [556, 252],
+        [560, 30],
+    ]);
+    const done = new Set(['nature spirit', 'shades of mortton', 'in search of the myreque']);
+    const p = planMorytaniaPrep(id => bank.get(id) ?? 0, 64, 99, done);
+    expect(p.haveSickle).toBe(true);
+    expect(p.needNails).toBe(false);
+    expect(p.needVials).toBe(0);
+    expect(p.logsToChop).toBe(0);
+    expect(p.needLongsword).toBe(false);
+    expect(p.needSwords).toBe(0);
+    expect(p.needDagger).toBe(false);
+    expect(p.needMace).toBe(false);
+    expect(p.needWarhammer).toBe(false);
+    expect(p.needFireStaff).toBe(true);
+    expect(p.needChisel).toBe(true);
+    expect(p.needAir).toBe(8);
+    expect(p.deathBuyQty).toBe(40);
+});
