@@ -590,21 +590,54 @@ export async function runCookFood(
         if (typeof s.sdk.sendInteractNpc === 'function' || typeof s.direct === 'function') {
             if (await tryOpenBankerNpc(s as any, { boundsRadius: 6, maxDistance: 4, requireObservation: !!s.bankObservation, timeoutTicks: 4, stop: over })) {
                 const bankItems = (s.sdk.getState()?.bank?.items ?? []) as { slot: number; id: number; name: string; count: number }[];
-                const bankCoins = bankItems.find(i => i.id === 995 && i.count > 0);
-                const heldCoins = s.sdk.getInventory().filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
-                const needCoins = bankCoins && heldCoins < 300 ? Math.min(400 - heldCoins, bankCoins.count) : 0;
-                const freeAfterCoins = Math.max(0, 28 - s.sdk.getInventory().length - (needCoins > 0 && heldCoins === 0 ? 1 : 0));
-                const fishReqs = rawCount() === 0 && freeAfterCoins > 0 ? planBankWithdrawals(bankItems, freeAfterCoins) : [];
-                if (needCoins > 0 || fishReqs.length > 0) {
-                    if (hasDirectChannel(s)) {
-                        const reqs = [
-                            ...(needCoins > 0 ? [{ id: 995, amount: needCoins }] : []),
-                            ...fishReqs.map(r => ({ id: r.id, amount: r.amount, fillAllIfFreeSlotsMatch: r.fillAllIfFreeSlotsMatch })),
-                        ];
-                        await withdrawItemsBatchFast(s, reqs, { stop: over, timeoutTicks: 6 });
-                    } else {
-                        if (needCoins > 0 && bankCoins) await s.bot.withdrawItem(bankCoins.id, needCoins);
-                        for (const req of fishReqs) await s.bot.withdrawItem(req.name, req.amount);
+                const magicSkill = s.sdk.getSkill('Magic');
+                const canMembers = (s.client as { membersAccount?: number } | undefined)?.membersAccount !== 0;
+                const wornStaffAir = s.sdk.getEquipment().some(e => e.id === 1381 || e.id === 1397 || e.id === 1405);
+                const invNow = s.sdk.getInventory();
+                const heldAir = invNow.filter(i => i.id === 556).reduce((n, i) => n + i.count, 0);
+                const heldLaw = invNow.filter(i => i.id === 563).reduce((n, i) => n + i.count, 0);
+                const bankAir = bankItems.find(i => i.id === 556)?.count ?? 0;
+                const bankLaw = bankItems.find(i => i.id === 563)?.count ?? 0;
+                const needAir = wornStaffAir ? 0 : Math.max(0, 5 - heldAir);
+                const needLaw = Math.max(0, 1 - heldLaw);
+                const teleSlots = (needAir > 0 && heldAir === 0 ? 1 : 0) + (needLaw > 0 && heldLaw === 0 ? 1 : 0);
+                const freeNow = Math.max(0, 28 - invNow.length);
+                const canCammyTele = canMembers && (magicSkill?.baseLevel ?? 0) >= 45 && (magicSkill?.level ?? 0) >= 45 && bankAir >= needAir && bankLaw >= needLaw && freeNow >= teleSlots;
+                if (canCammyTele) {
+                    const takeAir = needAir > 0 ? (bankAir >= 5 ? Math.max(5, needAir) : needAir) : 0;
+                    const freeAfterTravel = Math.max(0, freeNow - teleSlots);
+                    const fishReqs = rawCount() === 0 && freeAfterTravel > 0 ? planBankWithdrawals(bankItems, freeAfterTravel) : [];
+                    if (takeAir > 0 || needLaw > 0 || fishReqs.length > 0) {
+                        if (hasDirectChannel(s)) {
+                            const reqs = [
+                                ...(takeAir > 0 ? [{ id: 556, amount: takeAir }] : []),
+                                ...(needLaw > 0 ? [{ id: 563, amount: needLaw }] : []),
+                                ...fishReqs.map(r => ({ id: r.id, amount: r.amount, fillAllIfFreeSlotsMatch: r.fillAllIfFreeSlotsMatch })),
+                            ];
+                            await withdrawItemsBatchFast(s, reqs, { stop: over, timeoutTicks: 6 });
+                        } else {
+                            if (takeAir > 0) await s.bot.withdrawItem(556, takeAir);
+                            if (needLaw > 0) await s.bot.withdrawItem(563, needLaw);
+                            for (const req of fishReqs) await s.bot.withdrawItem(req.name, req.amount);
+                        }
+                    }
+                } else {
+                    const bankCoins = bankItems.find(i => i.id === 995 && i.count > 0);
+                    const heldCoins = invNow.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+                    const needCoins = bankCoins && heldCoins < 300 ? Math.min(400 - heldCoins, bankCoins.count) : 0;
+                    const freeAfterCoins = Math.max(0, freeNow - (needCoins > 0 && heldCoins === 0 ? 1 : 0));
+                    const fishReqs = rawCount() === 0 && freeAfterCoins > 0 ? planBankWithdrawals(bankItems, freeAfterCoins) : [];
+                    if (needCoins > 0 || fishReqs.length > 0) {
+                        if (hasDirectChannel(s)) {
+                            const reqs = [
+                                ...(needCoins > 0 ? [{ id: 995, amount: needCoins }] : []),
+                                ...fishReqs.map(r => ({ id: r.id, amount: r.amount, fillAllIfFreeSlotsMatch: r.fillAllIfFreeSlotsMatch })),
+                            ];
+                            await withdrawItemsBatchFast(s, reqs, { stop: over, timeoutTicks: 6 });
+                        } else {
+                            if (needCoins > 0 && bankCoins) await s.bot.withdrawItem(bankCoins.id, needCoins);
+                            for (const req of fishReqs) await s.bot.withdrawItem(req.name, req.amount);
+                        }
                     }
                 }
                 await s.bot.closeInterface().catch(() => undefined);

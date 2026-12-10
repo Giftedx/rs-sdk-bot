@@ -33,6 +33,25 @@ export type BankStock = { coins: number; items?: Record<string, number> };
 export type TripPlan = { cost: number; legs: Leg[]; bank?: { at: Tile; coins: number; items: Record<string, number>; then: Leg[] } };
 const BANK_ITEM_CAP = 100; // runes or passes a plan may count on taking from the bank
 
+export function bankStopSlotsNeeded(
+    acct: Pick<Account, 'coins' | 'counts' | 'items' | 'packSlots'>,
+    coins: number,
+    items: Readonly<Record<string, number>>,
+): number {
+    let slots = 0;
+    if (coins > 0 && (acct.coins ?? 0) === 0) slots += 1;
+    for (const [name, n] of Object.entries(items)) {
+        if (n <= 0) continue;
+        const info = itemsByDebugname().get(name);
+        if (info?.stackable) {
+            if ((acct.counts?.[name] ?? 0) === 0) slots += 1;
+        } else {
+            slots += n;
+        }
+    }
+    return slots;
+}
+
 // Items the legs use up or need in the pack: spell runes, one charged jewellery item, consumed passes. A rune that a
 // `worn` staff gives is not one of them: the route search counted on the staff (travel.ts travelAllowed), and a bank
 // stop for that rune fails when the bank holds none.
@@ -130,6 +149,7 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
         const z = from.z >= 6400 && b.z < 6400 ? from.z - 6400 : from.z;
         return Math.max(Math.abs(b.x - from.x), Math.abs(b.z - z));
     };
+    const freeSlots = Math.max(0, 28 - (acct.packSlots ?? acct.items.length));
     const lb = world.lowerBounds?.(from, to, acct, richer);
     const sameLevelBanks = bankTiles.filter(b => b.level === from.level);
     const candidates = lb
@@ -180,7 +200,9 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
             for (const [i, n] of Object.entries(want)) { const short = n - (acct.counts?.[i] ?? 0); if (short > 0) items[i] = short; }
             // Fares for the legs after the bank, twice over for the way back, within what the bank holds.
             const fares = on.legs.reduce((n, l) => n + (l.kind === 'travel' ? l.travel.coins : 0), 0);
-            best = { cost, legs: there.legs, bank: { at: bank, coins: Math.min(take, fares > 0 ? fareFloatTake(held, stock?.coins ?? 0, fares) : 0), items, then: on.legs } };
+            const bankCoins = Math.min(take, fares > 0 ? fareFloatTake(held, stock?.coins ?? 0, fares) : 0);
+            if (bankStopSlotsNeeded(acct, bankCoins, items) > freeSlots) continue;
+            best = { cost, legs: there.legs, bank: { at: bank, coins: bankCoins, items, then: on.legs } };
         }
     }
     return best ? { plan: best } : { plan: null, reason: budgetHit ? 'budget' : 'no_route' };

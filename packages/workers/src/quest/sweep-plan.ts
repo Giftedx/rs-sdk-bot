@@ -352,6 +352,7 @@ export const QUEST_KEEP: Record<string, number[]> = {
     druidspirit: [2952],
     routequest: [2957, 2958],
     zanaris: [771, 772],
+    tbwt: [3125, 3127],
 };
 
 export const STURDY = 90;
@@ -973,7 +974,8 @@ export const prayerShort = (points: number, level: number, wanted: number) => po
 export const prayerWanted = (quest: string, level: number, melee = false, guard = false): number | undefined => {
     if (PRAYER_QUESTS[quest] !== undefined) return PRAYER_QUESTS[quest];
     if (!prayerCovers(quest, level, melee, guard)) return undefined;
-    if (guard && (quest === 'zanaris' || quest === 'tbwt')) return 43;
+    if (guard && quest === 'zanaris') return 75;
+    if (guard && quest === 'tbwt') return 43;
     return ((melee ? PRAYER_USED_MELEE[quest] : undefined) ?? PRAYER_USED[quest])! + PRAYER_MARGIN;
 };
 

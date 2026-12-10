@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
-import { arenaFrom, arenaJournalStage, ballJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage } from '../src/quest/resume';
+import { arenaFrom, arenaJournalStage, ballJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, tbwtFrom, tbwtJournalStage, tbwtSpent } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
@@ -619,5 +619,46 @@ describe('death plateau resume', () => {
         const src = readFileSync(join(REPO_ROOT, DEATH_JOURNAL), 'utf8');
         expect(src).toContain('[if_button,questlist:death]');
         expect(src).toContain('~quest_journal("Death Plateau", $text);');
+    });
+});
+
+describe('tbwt resume', () => {
+    const TBWT_JOURNAL = `${QUESTS}/quest_tbwt/scripts/tbwt_journal.rs2`;
+
+    test('parses not-started, started at stage 3, mid-brother stage -1, stage 4, and complete stages', () => {
+        expect(tbwtJournalStage('To start this quest I must deliver the news to Timfraku, Chief of the village.')).toBe(0);
+        expect(tbwtJournalStage('I can start this quest by speaking to Timfraku, the Chief of Tai Bwo Wannai Village.')).toBe(0);
+        expect(tbwtJournalStage('I need to find the three sons of Timfraku: Tamayu Tinsay Tiadeche I need to convince them to return to the village.')).toBe(3);
+        for (const brother of ['Tiadeche:', 'Tinsay:', 'Tamayu:', 'Lubufu:']) {
+            expect(tbwtJournalStage(`I need to find the three sons of Timfraku: I need to convince them to return to the village. ${brother} Nothing of interest.`)).toBe(-1);
+        }
+        expect(tbwtJournalStage('I have found the three sons of Timfraku: I have convinced them to return to the village. I must speak with Timfraku.')).toBe(4);
+        expect(tbwtJournalStage('As a reward Timfraku gave me a stack of gold coins. QUEST COMPLETE!')).toBe(6);
+        expect(tbwtJournalStage('Tai Bwo Wannai Trio')).toBeUndefined();
+    });
+
+    test('maps valid start tiles, stage 4 spent items, and sweep entry decisions', () => {
+        expect([0, 3, 4].map(tbwtFrom)).toEqual([0, 3, 4]);
+        expect([-1, 6].map(tbwtFrom)).toEqual([undefined, undefined]);
+        expect(tbwtSpent(3)).toEqual([]);
+        expect(tbwtSpent(4)).toEqual([233, 3032, 303, 401, 554, 556, 558]);
+
+        expect(questEntry('tbwt', 'Tai Bwo Wannai Trio', 'started')).toEqual({ kind: 'resume', resume: QUEST_RESUME.tbwt! });
+        expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', 3)).toEqual({ kind: 'resume', from: 3, spent: [], held: [], extra: [] });
+        expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', 4)).toEqual({
+            kind: 'resume', from: 4, spent: [233, 3032, 303, 401, 554, 556, 558], held: [], extra: [],
+        });
+        expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', -1)).toEqual({
+            kind: 'refuse', reason: 'refused: Tai Bwo Wannai Trio journal stage -1 has no resume from the start tile',
+        });
+        expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', 6)).toEqual({
+            kind: 'refuse', reason: 'refused: Tai Bwo Wannai Trio journal stage 6 is complete',
+        });
+    });
+
+    test('matches the server journal button and title', () => {
+        const src = readFileSync(join(REPO_ROOT, TBWT_JOURNAL), 'utf8');
+        expect(src).toContain('[if_button,questlist:tbwt]');
+        expect(src).toContain('~quest_journal("Tai Bwo Wannai Trio", $text);');
     });
 });

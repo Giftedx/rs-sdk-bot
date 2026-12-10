@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { itemsFor, planTrip, takeItems } from '../src/trip';
+import { bankStopSlotsNeeded, itemsFor, planTrip, planTripOutcome, takeItems } from '../src/trip';
 import { createWorld, type PathLength } from '../src/world';
 import { loadTravel, staffCovers, travelAllowed, type Travel } from '../src/travel';
 
@@ -281,4 +281,31 @@ test('planTrip and itemsFor withdraw a banked covering staff when raw runes are 
     );
     expect(cwPlan).not.toBeNull();
     expect(cwPlan?.legs.some(l => l.kind === 'travel' && l.travel.id === cw.id)).toBe(true);
+});
+
+test('bankStopSlotsNeeded and planTripOutcome respect free packSlots before choosing a bank stop', () => {
+    expect(bankStopSlotsNeeded({ coins: 0, counts: {}, items: [], packSlots: 0 }, 0, { airrune: 5, lawrune: 1 })).toBe(2);
+    expect(bankStopSlotsNeeded({ coins: 0, counts: { airrune: 3 }, items: ['airrune'], packSlots: 1 }, 0, { airrune: 5, lawrune: 1 })).toBe(1);
+    expect(bankStopSlotsNeeded({ coins: 0, counts: {}, items: [], packSlots: 0 }, 0, { bronze_sword: 2 })).toBe(2);
+    expect(bankStopSlotsNeeded({ coins: 0, counts: {}, items: [], packSlots: 0 }, 100, {})).toBe(1);
+    expect(bankStopSlotsNeeded({ coins: 50, counts: {}, items: [], packSlots: 1 }, 100, {})).toBe(0);
+
+    const directWalk: PathLength = (a, b, _bl, tol) => Math.max(0, Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) - (tol ?? 0));
+    const travelList = loadTravel('');
+    const varrockTele = travelList.find(t => t.id.startsWith('spell:varrock_teleport'))!;
+    const w = createWorld({ transports: [], doors: [], travel: [varrockTele], pathLength: directWalk });
+    const start = { x: varrockTele.to.x - 100, z: varrockTele.to.z, level: 0 };
+    const localBank = { x: varrockTele.to.x - 95, z: varrockTele.to.z, level: 0 };
+    const goal = { x: varrockTele.to.x + 2, z: varrockTele.to.z, level: 0 };
+    const baseAcct = { skills: { magic: 30 }, varps: {}, items: ['raw_salmon', 'coins'], counts: { raw_salmon: 27, coins: 300 }, coins: 300 };
+
+    const full = planTripOutcome(w, start, goal, { ...baseAcct, packSlots: 28 }, { coins: 500, items: { airrune: 20, firerune: 5, lawrune: 2 } }, [localBank]);
+    expect(full.plan).not.toBeNull();
+    expect(full.plan?.bank).toBeUndefined();
+
+    const coinTopUp = planTrip(world, from, to, { skills: {}, varps: {}, items: Array(28).fill('coins'), counts: { coins: 10 }, coins: 10, packSlots: 28 }, { coins: 500 }, [bank]);
+    expect(coinTopUp?.bank?.coins).toBe(50);
+
+    const open = planTripOutcome(w, start, goal, { ...baseAcct, packSlots: 25 }, { coins: 500, items: { airrune: 20, firerune: 5, lawrune: 2 } }, [localBank]);
+    expect(open.plan?.bank?.items).toEqual({ airrune: 3, firerune: 1, lawrune: 1 });
 });
