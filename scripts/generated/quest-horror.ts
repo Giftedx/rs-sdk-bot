@@ -73,11 +73,10 @@ const STAFF_RUNES: Record<number, number> = {
 };
 const PROTECT_MISSILES = 13;
 
-const FROM = process.env.HD_FROM ?? 'start';
-const STAGES = ['start', 'in', 'cave', 'fight'];
-const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
-
+const STAGES = ['start', 'in', 'cave', 'fight', 'mother'] as const;
 const q = await openQuest({ cap: 6000, eatAt: 50, food: [385, 373, 379, 365, 361, 329, 333], burst: true });
+const FROM = q.stageName('HD_FROM', STAGES);
+const from = (s: (typeof STAGES)[number]) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -179,6 +178,18 @@ try {
         await q.step('enter lighthouse', () => q.opLoc(loc(DOOR), 1), () => z() > 4500, 10, 4);
         q.milestone(2);
     }
+    if (FROM !== 'start' && z() < 4000) {
+        await q.walk('to door', [{ x: DOOR.x, z: DOOR.z - 1, tol: 0 }]);
+        await q.step('enter lighthouse', () => q.opLoc(loc(DOOR), 1), () => z() > 4500, 10, 4);
+        if (FROM === 'cave' || FROM === 'fight' || FROM === 'mother') {
+            await q.step('basement ladder', () => q.opLoc(loc(LADDER), 1), () => lvl() === 1 && x() > 2500, 12, 4);
+        }
+        if (FROM === 'fight' || FROM === 'mother') {
+            await q.walk('to open wall', [{ x: WALL_OPEN.x, z: WALL_OPEN.z - 1, tol: 0 }]);
+            await q.step('open wall', () => q.opLoc(loc(WALL_OPEN), 1), () => z() >= WALL_OPEN.z, 10, 4);
+            await q.step('cavern ladder', () => q.opLoc(loc(LADDER2), 1), () => lvl() === 0, 12, 4);
+        }
+    }
     if (from('in')) {
         // 5. Up the spiral stairs to the light: swamp tar, tinderbox, molten glass on the mechanism sets 4 and moves
         // the bot to the 39_56 copy (quest_horror.rs2:186-212, 245-289).
@@ -237,50 +248,60 @@ try {
             motherProtIdx = picked;
         };
         try {
-            setMotherProt(14);
-            await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/back any minute now/i), JOSSIK, 80);
-            await q.waitUntil(() => !!npcId([NPC.junior, 1344, 1345, 1346]), 12);
-            if (!npcId([NPC.junior, 1344, 1345, 1346])) { console.log(`NPCS ${JSON.stringify((q.st()?.nearbyNpcs ?? []).map((n: any) => [n.id, n.name, n.x, n.z]))}`); await q.fail('no junior'); }
-            // Let prayer-guard choose per-form protection (melee for junior; distance-aware for mother) when active.
-            if (!q.prayerGuardOn()) await prayer(true);
-            const JR_IDS = [NPC.junior, 1344, 1345, 1346];
-            const magicLvl = q.s.sdk.getSkill('Magic')?.baseLevel ?? q.s.sdk.getSkill('Magic')?.level ?? 1;
-            const unlimited = new Set((q.st()?.equipment ?? []).map((e: any) => STAFF_RUNES[e?.id]).filter(Boolean));
-            const jrSpell = () => {
-                if (magicLvl >= 59 && (q.cnt(560) > 20) && (unlimited.has(554) || q.cnt(554) >= 5) && (unlimited.has(556) || q.cnt(556) >= 4)) {
-                    return 'magic:fire_blast';
-                }
-                if (magicLvl >= 35 && q.cnt(562) > 25 && (unlimited.has(554) || q.cnt(554) >= 4) && (unlimited.has(556) || q.cnt(556) >= 3)) {
-                    return 'magic:fire_bolt';
-                }
-                return undefined;
-            };
-            let jrAtkAt = -10;
-            for (let k = 0; k < 360 && npcId(JR_IDS); k++) {
-                await q.guard('junior');
-                const n = npcId(JR_IDS);
-                if (n && !q.dialogOpen()) {
-                    const spell = jrSpell();
-                    const inCombat = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
-                    if (spell && q.T() - jrAtkAt >= 5) {
-                        jrAtkAt = q.T();
-                        await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell), reason: 'SDK' });
-                    } else if (!spell && (!inCombat || q.T() - jrAtkAt >= 5)) {
-                        jrAtkAt = q.T();
-                        await q.attack(n);
-                    }
-                }
-                await q.waitTicks(1);
-            }
-            if (npcId(JR_IDS)) await q.fail('junior alive');
-            q.milestone(5);
-            // 9. The mother changes form every 30 ticks (air, water, melee, earth, fire, ranged); each form takes only its
-            // own style (npc_combat.rs2:402-437). Wait for her emergence from the SW spawn to finish before kiting.
             const MOTHER = [NPC.air, NPC.water, NPC.fire, NPC.earth, NPC.ranged, NPC.melee, 1348, 1349, 1350];
-            // She arrives a few ticks after the junior's death dialog (spawn_dagmother: p_delay 0, 1, 1, 1). Proof attempt 1
-            // run 1 left the loop when she was not yet listed and cast nothing. Jossik's talk at 5 calls her again
-            // (horror_lighthousekeeper.rs2:3-8); a form change deletes her when the bot is more than 17 tiles away.
-            await q.converse([], () => !!npcId(MOTHER) && !q.dialogOpen(), 60);
+            if (FROM !== 'mother') {
+                setMotherProt(14);
+                await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/back any minute now/i), JOSSIK, 80);
+                await q.waitUntil(() => !!npcId([NPC.junior, 1344, 1345, 1346]), 12);
+                if (!npcId([NPC.junior, 1344, 1345, 1346])) { console.log(`NPCS ${JSON.stringify((q.st()?.nearbyNpcs ?? []).map((n: any) => [n.id, n.name, n.x, n.z]))}`); await q.fail('no junior'); }
+                // Let prayer-guard choose per-form protection (melee for junior; distance-aware for mother) when active.
+                if (!q.prayerGuardOn()) await prayer(true);
+                const JR_IDS = [NPC.junior, 1344, 1345, 1346];
+                const attackLvl = q.s.sdk.getSkill('Attack')?.baseLevel ?? q.s.sdk.getSkill('Attack')?.level ?? 1;
+                const strengthLvl = q.s.sdk.getSkill('Strength')?.baseLevel ?? q.s.sdk.getSkill('Strength')?.level ?? 1;
+                const magicLvl = q.s.sdk.getSkill('Magic')?.baseLevel ?? q.s.sdk.getSkill('Magic')?.level ?? 1;
+                const unlimited = new Set((q.st()?.equipment ?? []).map((e: any) => STAFF_RUNES[e?.id]).filter(Boolean));
+                const jrSpell = () => {
+                    if (attackLvl >= 60 && strengthLvl >= 60) return undefined;
+                    if (magicLvl >= 59 && (q.cnt(560) > 20) && (unlimited.has(554) || q.cnt(554) >= 5) && (unlimited.has(556) || q.cnt(556) >= 4)) {
+                        return 'magic:fire_blast';
+                    }
+                    if (magicLvl >= 35 && q.cnt(562) > 25 && (unlimited.has(554) || q.cnt(554) >= 4) && (unlimited.has(556) || q.cnt(556) >= 3)) {
+                        return 'magic:fire_bolt';
+                    }
+                    return undefined;
+                };
+                let jrAtkAt = -10;
+                for (let k = 0; k < 360 && npcId(JR_IDS); k++) {
+                    await q.guard('junior');
+                    const n = npcId(JR_IDS);
+                    if (n && !q.dialogOpen()) {
+                        const spell = jrSpell();
+                        const inCombat = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
+                        if (spell && q.T() - jrAtkAt >= 5) {
+                            jrAtkAt = q.T();
+                            await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell), reason: 'SDK' });
+                        } else if (!spell && (!inCombat || q.T() - jrAtkAt >= 5)) {
+                            jrAtkAt = q.T();
+                            await q.attack(n);
+                        }
+                    }
+                    await q.waitTicks(1);
+                }
+                if (npcId(JR_IDS)) await q.fail('junior alive');
+                q.milestone(5);
+                // She arrives a few ticks after the junior's death dialog (spawn_dagmother: p_delay 0, 1, 1, 1).
+                await q.converse([], () => !!npcId(MOTHER) && !q.dialogOpen(), 60);
+            } else {
+                setMotherProt(13);
+                if (!npcId(MOTHER)) {
+                    await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/one of its babies|not the creature/i) || !!npcId(MOTHER), JOSSIK, 80);
+                    await q.converse([], () => !!npcId(MOTHER) && !q.dialogOpen(), 60);
+                }
+                if (!q.prayerGuardOn()) await prayer(true);
+            }
+            // 9. The mother changes form every 30 ticks (air, water, melee, earth, fire, ranged); each form takes only its
+            // own style (npc_combat.rs2:402-437).
             setMotherProt(13);
             let lastCast = -10, lastKite = -10, kiteIdx = -1, casts = 0, absent = 0, recalls = 0;
             const KITE_PTS = [{ x: 2515, z: 4636 }, { x: 2526, z: 4636 }, { x: 2528, z: 4651 }, { x: 2515, z: 4651 }];
@@ -320,7 +341,9 @@ try {
                 absent = 0;
                 const mx = n.x + 1, mz = n.z + 1;
                 const distToMother = Math.max(Math.abs(x() - mx), Math.abs(z() - mz));
-                setMotherProt(distToMother <= 1 ? 14 : 13);
+                // Mother is size=3 (x..x+2, z..z+2), so melee-adjacent is Chebyshev distance <= 1 from her footprint edge.
+                const edgeDist = Math.max(n.x - x(), x() - (n.x + 2), n.z - z(), z() - (n.z + 2));
+                setMotherProt(edgeDist <= 1 ? 14 : 13);
                 const scoreCorner = (idx: number) => {
                     const pt = KITE_PTS[idx]!;
                     const dx = pt.x - x(), dz = pt.z - z();
@@ -355,12 +378,15 @@ try {
                     kitePickedAt = q.T();
                 }
                 const spell = motherSpell(n.id);
-                if (spell && q.T() - lastCast >= 5 && distToMother >= 2) {
+                const inCombat = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
+                if (spell && q.T() - lastCast >= 5 && edgeDist >= 2) {
                     lastCast = q.T(); casts++;
                     await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell), reason: 'SDK' });
-                } else if (n.id === NPC.melee && q.T() - lastCast >= 4 && !q.dialogOpen()) {
-                    lastCast = q.T();
-                    await q.attack(n);
+                } else if (n.id === NPC.melee) {
+                    if ((!inCombat || q.T() - lastCast >= 4) && !q.dialogOpen()) {
+                        lastCast = q.T();
+                        await q.attack(n);
+                    }
                 } else if (distToMother <= 11 && q.T() - lastCast >= 1 && (q.T() === kitePickedAt || q.T() - lastCast === 1 || q.T() - lastKite >= 3)) {
                     lastKite = q.T();
                     const dest = KITE_PTS[kiteIdx]!;

@@ -585,13 +585,21 @@ export async function leaveLighthouse(s: Session): Promise<{ ok: boolean; detail
     const pos = () => st()?.player;
     const p0 = pos();
     if (!p0) return { ok: true };
+    const inPreCavern = (p: { level: number; worldX: number; worldZ: number }) =>
+        p.level === 0 && p.worldX >= 2500 && p.worldX <= 2540 && p.worldZ >= 4625 && p.worldZ <= 4665;
+    const inPreBasement = (p: { level: number; worldX: number; worldZ: number }) =>
+        p.level === 1 && p.worldX >= 2500 && p.worldX <= 2535 && p.worldZ >= 4610 && p.worldZ <= 4640;
+    const inPreHouse = (p: { level: number; worldX: number; worldZ: number }) =>
+        p.level === 0 && p.worldX >= 2435 && p.worldX <= 2455 && p.worldZ >= 4590 && p.worldZ <= 4612;
     const inBasement = (p: { level: number; worldX: number; worldZ: number }) =>
         p.level === 1 && p.worldX >= 2500 && p.worldX <= 2530 && p.worldZ >= 9990 && p.worldZ <= 10025;
     const inHouse = (p: { level: number; worldX: number; worldZ: number }) =>
         p.level === 0 && p.worldX >= 2504 && p.worldX <= 2514 && p.worldZ >= 3636 && p.worldZ <= 3646;
     const onIsland = (p: { level: number; worldX: number; worldZ: number }) =>
         p.level === 0 && p.worldX >= 2500 && p.worldX <= 2597 && p.worldZ >= 3605 && p.worldZ <= 3648;
-    if (!inBasement(p0) && !inHouse(p0) && !onIsland(p0)) return { ok: true };
+    if (!inPreCavern(p0) && !inPreBasement(p0) && !inPreHouse(p0) && !inBasement(p0) && !inHouse(p0) && !onIsland(p0)) {
+        return { ok: true };
+    }
     const walker = await sessionWalker(s);
     const corridor = async (pts: { x: number; z: number; level?: number; tol?: number }[], ticks = 120): Promise<{ ok: boolean; detail?: string }> => {
         const r = await walkPath(walker, pts, { maxTicks: ticks });
@@ -607,6 +615,30 @@ export async function leaveLighthouse(s: Session): Promise<{ ok: boolean; detail
         }
         return done() ? { ok: true } : { ok: false, detail: `Lighthouse exit step failed: ${label}` };
     };
+    if (pos() && inPreCavern(pos()!)) {
+        const w = await corridor([{ x: 2515, z: 4632, level: 0, tol: 1 }]);
+        if (!w.ok) return { ok: false, detail: `Horror cavern ladder approach: ${w.detail}` };
+        const lad = await useLoc('cavern iron ladder', 4413, 2515, 4631, () => pos()?.level === 1);
+        if (!lad.ok) return lad;
+    }
+    if (pos() && inPreBasement(pos()!)) {
+        if ((pos()?.worldZ ?? 0) >= 4627) {
+            const w = await corridor([{ x: 2513, z: 4628, level: 1, tol: 1 }]);
+            if (!w.ok) return { ok: false, detail: `Horror strange wall approach: ${w.detail}` };
+            const d = await useLoc('horror strange wall', 4546, 2513, 4627, () => (pos()?.worldZ ?? 99999) <= 4626);
+            if (!d.ok) return d;
+        }
+        const w2 = await corridor([{ x: 2518, z: 4618, level: 1, tol: 1 }]);
+        if (!w2.ok) return { ok: false, detail: `Horror basement ladder approach: ${w2.detail}` };
+        const lad = await useLoc('horror basement ladder', 4412, 2519, 4618, () => pos()?.level === 0);
+        if (!lad.ok) return lad;
+    }
+    if (pos() && inPreHouse(pos()!)) {
+        const w = await corridor([{ x: 2445, z: 4596, level: 0, tol: 1 }]);
+        if (!w.ok) return { ok: false, detail: `Horror house door approach: ${w.detail}` };
+        const d = await useLoc('horror lighthouse door', 4577, 2445, 4596, () => (pos()?.worldZ ?? 9999) < 4000);
+        if (!d.ok) return d;
+    }
     if (pos() && inBasement(pos()!)) {
         if ((pos()?.worldZ ?? 0) >= 10003) {
             const w = await corridor([{ x: 2513, z: 10004, level: 1, tol: 0 }]);

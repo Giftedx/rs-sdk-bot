@@ -3180,23 +3180,32 @@ test('mergeShopAndToolMissing avoids double-counting p.missing items already tot
 test('resolveHorrorCastRunes avoids depleted live Death/Blood shelves and preserves Death runes for Crest/Watch Tower', async () => {
     const { resolveHorrorCastRunes } = await import('../src/quest/sweep');
 
-    // Live server, Magic 69, 31 Death + 60 Chaos owned, reserveDeaths=25 -> switches from 560:40 to 562:50.
+    // Live server, Magic 69, 31 Death + 60 Chaos owned, reserveDeaths=25 -> switches from 560:40 to 562:50 + elemental floors.
     const liveChaos = resolveHorrorCastRunes(
         new Map([[560, 40], [556, 200]]),
         [{ id: 560, count: 31 }, { id: 562, count: 60 }],
         69,
-        { liveServer: true, reserveDeaths: 25 },
+        { liveServer: true, reserveDeaths: 25, coins: 10000 },
     );
-    expect(Object.fromEntries(liveChaos)).toEqual({ 556: 200, 562: 50 });
+    expect(Object.fromEntries(liveChaos)).toEqual({ 556: 200, 562: 50, 554: 120, 555: 100, 557: 100 });
 
-    // Live server, Magic 69, no Blood/Death/Chaos and Chaos not buyable -> falls back to 558:60 (Mind runes).
+    // Live server, Magic 69, no Blood/Death/Chaos and Chaos not buyable -> falls back to 558:80 (Mind runes) + elemental floors.
     const liveMind = resolveHorrorCastRunes(
         new Map([[560, 40], [556, 200]]),
         [{ id: 560, count: 10 }, { id: 558, count: 100 }],
         69,
         { liveServer: true, reserveDeaths: 25, chaosBuyable: false },
     );
-    expect(Object.fromEntries(liveMind)).toEqual({ 556: 200, 558: 60 });
+    expect(Object.fromEntries(liveMind)).toEqual({ 556: 200, 558: 80, 554: 120, 555: 100, 557: 100 });
+
+    // Live server, Magic 72, low coins (< 8000) and < 50 Chaos -> falls back to 558:80 instead of overspending on Chaos.
+    const lowCoinsMind = resolveHorrorCastRunes(
+        new Map([[560, 40], [556, 200]]),
+        [{ id: 560, count: 31 }, { id: 562, count: 10 }, { id: 558, count: 157 }],
+        72,
+        { liveServer: true, reserveDeaths: 25, coins: 5695 },
+    );
+    expect(Object.fromEntries(lowCoinsMind)).toEqual({ 556: 200, 558: 80, 554: 120, 555: 100, 557: 100 });
 
     // Live server, Magic 75 with 40 Blood runes owned -> keeps Blood runes (565:40).
     const liveBlood = resolveHorrorCastRunes(
