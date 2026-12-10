@@ -267,6 +267,10 @@ async function leaveIceQueenLair(q: Q, label: string): Promise<void> {
     if (under(q)) {
         await ladder(1755, 2848, 9913, { x: 2849, z: 9913 }, 'exit ladder 2848,9913');
     }
+    if (!under(q) && x(q) >= 2839 && x(q) <= 2855 && z(q) >= 3505 && z(q) <= 3525) {
+        await q.walk(`${label} rockslide out`, [{ x: 2840, z: 3517, tol: 1 }]);
+        await q.step(`${label} rockslide out`, () => q.opLoc(liveLoc(q, LOC.rockslide), 2), () => x(q) <= 2837, 12, 4);
+    }
 }
 // Out of Taverley dungeon on foot (a teleport did this before): back through the deep gate with the dusty key when west
 // of it, then the ladder up (ladder_from_cellar 1755 at 2884,9797, quest-druid.ts). The walker cannot climb out itself:
@@ -407,7 +411,6 @@ async function iceQueen(q: Q): Promise<void> {
     if (!q.has(ITEM.gloves)) await pickup(q, 'ice gloves', ITEM.gloves);
     await pfm(q, false);
     await wear(q, ITEM.gloves);
-    await dropIds(q, [ITEM.pickaxe]);                        // weapon_pickaxe is banned on Entrana
     q.milestone('ice gloves');
 }
 
@@ -538,6 +541,7 @@ async function toBrimhaven(q: Q): Promise<void> {
             }
         }
     }
+    if (q.has(ITEM.pickaxe)) await dropIds(q, [ITEM.pickaxe]);
     await q.walk('to barnaby', [{ ...AT.barnaby, tol: 3 }]);
     await q.talk('barnaby', /^captain barnaby$/i, [/^yes please/i], () => q.lvl() === 1 && q.near(2775, 3234, 8), AT.barnaby, 40, true);
     await disembark(q, 'brimhaven gangplank');
