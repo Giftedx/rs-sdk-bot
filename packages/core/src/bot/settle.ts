@@ -132,6 +132,7 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
             await Promise.all(sessions.map(s => leaveCombatIfNeeded(s, 'initial')));
         }
         opts.onReported?.(() => ok);
+        for (const s of sessions) statuses.get(s)?.observe();
         const outs = await Promise.all(sessions.map(async s => {
             if (opts.logout) return opts.logout(s);
             let out = await logoutSession(s);

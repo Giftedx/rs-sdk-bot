@@ -536,8 +536,8 @@ export function questEntry(slug: string, name: string, state: QuestJournalState,
     if (qpNeed !== undefined && state === 'not started' && questPoints !== undefined && questPoints < qpNeed) {
         return { kind: 'refuse', reason: `refused: ${name} needs ${qpNeed} quest points, the account has ${questPoints}` };
     }
-    if (SELF_RESUME.has(slug) || state === 'not started' || state === 'unknown') return { kind: 'run' };
     if (state === 'complete') return { kind: 'refuse', reason: `refused: ${name} is complete` };
+    if (SELF_RESUME.has(slug) || state === 'not started' || state === 'unknown') return { kind: 'run' };
     const resume = QUEST_RESUME[slug];
     if (resume) return { kind: 'resume', resume };
     return { kind: 'refuse', reason: `refused: ${name} journal is started and quest-${slug}.ts has no resume stage` };

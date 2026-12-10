@@ -290,6 +290,7 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         if (perBot.get(key) !== lines) return null;
         const st = s.sdk.getState();
         observeBank();
+        observeQuests();
         const p = st?.player;
         const hp = (st?.skills ?? []).find((k: any) => k.name === 'Hitpoints');
         const envNow = hostedEnv ?? process.env;
@@ -398,6 +399,10 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
     const unwatch = watchStatusFile(file);
     activeLines.add(lines);
     return {
+        observe: () => {
+            observeBank();
+            observeQuests();
+        },
         stop: () => {
             clearInterval(beat);
             unwatch();

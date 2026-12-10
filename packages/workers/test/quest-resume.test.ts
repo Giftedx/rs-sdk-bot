@@ -150,6 +150,11 @@ describe('quest sweep entry', () => {
     });
 
     test('every resume and self-resume entry names a generated quest with a journal name', () => {
+        for (const slug of SELF_RESUME) {
+            const name = QUEST_NAMES[slug]!;
+            expect(questEntry(slug, name, 'started')).toEqual({ kind: 'run' });
+            expect(questEntry(slug, name, 'complete')).toEqual({ kind: 'refuse', reason: `refused: ${name} is complete` });
+        }
         for (const slug of [...SELF_RESUME, ...Object.keys(QUEST_RESUME)]) {
             expect(QUEST_NAMES[slug]).toBeString();
             expect(questResumable(slug)).toBe(true);
