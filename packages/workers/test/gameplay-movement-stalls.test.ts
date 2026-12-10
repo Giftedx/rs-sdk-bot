@@ -266,6 +266,12 @@ describe('gameplay movement and standing-still stall fixes', () => {
         // Once cooldown expires, the closer reachable item is eligible again.
         const afterCooldown = selectCombatLootCandidate(items, /^grimy/i, cooldowns, 100 + LOOT_FAIL_COOLDOWN_TICKS, false);
         expect(afterCooldown?.id).toBe(209);
+
+        // canLoot rejects unowned drops while allowing eligible owned drops.
+        const ownedOnly = selectCombatLootCandidate(items, /^grimy/i, new Map(), 100, false, {
+            canLoot: (item) => item.id !== 209,
+        });
+        expect(ownedOnly?.id).toBe(211);
     });
 
     test('runYewsGather refuses immediately when Woodcutting level is below tree requirement', async () => {

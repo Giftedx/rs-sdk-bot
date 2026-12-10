@@ -10,6 +10,7 @@ import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
 import { accountForSdk } from '../../packages/core/src/door-policy';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
+import { questFlags } from '../../packages/core/src/quest-status';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, walkRoute, withoutSpells } from '../../packages/core/src/walk';
 import { installDoorPolicy } from '../../packages/core/src/world';
@@ -791,31 +792,45 @@ export interface MorytaniaPrepPlan {
 }
 
 /** Computes Varrock/Falador shopping, coin reserve, log chop, and fallback shark requirements from bank counts. */
-export function planMorytaniaPrep(countOf: (id: number) => number, magicLevel: number, smithingLevel = 39): MorytaniaPrepPlan {
+export function planMorytaniaPrep(
+    countOf: (id: number) => number,
+    magicLevel: number,
+    smithingLevel = 39,
+    done?: ReadonlySet<string>,
+): MorytaniaPrepPlan {
+    const natureDone = done?.has('nature spirit') ?? false;
+    const morttonDone = done?.has('shades of mortton') ?? false;
+    const myrequeDone = done?.has('in search of the myreque') ?? false;
+    const hauntedDone = done?.has('haunted mine') ?? false;
+
     const coins = countOf(COINS);
-    const haveSickle = countOf(SILVER_SICKLE) > 0;
+    const haveSickle = natureDone || countOf(SILVER_SICKLE) > 0;
     const needSickleMould = !haveSickle && countOf(SICKLE_MOULD) === 0;
     const sickleHaveBar = countOf(SILVER_BAR) > 0;
     const sickleHaveOre = countOf(SILVER_ORE) > 0;
-    const needNails = countOf(STEEL_NAILS) < TARGET_NAILS;
+    const needNails = !myrequeDone && countOf(STEEL_NAILS) < TARGET_NAILS;
 
-    const needFireStaff = countOf(STAFF_OF_FIRE) === 0;
-    const needChisel = countOf(CHISEL) === 0;
-    const wantTinder = countOf(592) >= 2 ? 1 : 2;
+    const needFireStaff = !hauntedDone && countOf(STAFF_OF_FIRE) === 0;
+    const needChisel = !hauntedDone && countOf(CHISEL) === 0;
+    const wantTinder = morttonDone ? (hauntedDone ? 0 : 1) : (countOf(592) >= 2 ? 1 : 2);
     const needTinder = Math.max(0, wantTinder - countOf(TINDERBOX));
-    const needLongsword = countOf(STEEL_LONGSWORD) === 0;
-    const needSwords = Math.max(0, 2 - countOf(STEEL_SWORD));
-    const needDagger = countOf(STEEL_DAGGER) === 0;
-    const needMace = countOf(STEEL_MACE) === 0;
-    const needWarhammer = countOf(STEEL_WARHAMMER) === 0;
+    const needLongsword = !myrequeDone && countOf(STEEL_LONGSWORD) === 0;
+    const needSwords = myrequeDone ? 0 : Math.max(0, 2 - countOf(STEEL_SWORD));
+    const needDagger = !myrequeDone && countOf(STEEL_DAGGER) === 0;
+    const needMace = !myrequeDone && countOf(STEEL_MACE) === 0;
+    const needWarhammer = !myrequeDone && countOf(STEEL_WARHAMMER) === 0;
     const smithWarhammer = needWarhammer && smithingLevel >= 36;
-    const needVials = Math.max(0, TARGET_VIALS - countOf(VIAL_WATER));
-    const needAir = Math.max(0, TARGET_AIR_RUNES - countOf(AIR_RUNE));
+    const needVials = morttonDone ? 0 : Math.max(0, TARGET_VIALS - countOf(VIAL_WATER));
+    const needAir = hauntedDone ? 0 : Math.max(0, TARGET_AIR_RUNES - countOf(AIR_RUNE));
     const haveDeath = countOf(DEATH_RUNE);
-    const needDeath = magicLevel >= 59 ? Math.max(0, TARGET_DEATH_RUNES - haveDeath) : 0;
+    const needDeath = !hauntedDone && magicLevel >= 59 ? Math.max(0, TARGET_DEATH_RUNES - haveDeath) : 0;
 
     // Reserve coins for Mort'ton temple sets (4,000), optional Rellekka Steel warhammer + boat (~1,000), and Haunted Mine.
-    const postVarrockReserve = 4800 + (needWarhammer && !smithWarhammer ? 1000 : 0) + (needMace ? 250 : 0) + (needSickleMould ? 50 : 0);
+    const postVarrockReserve = (morttonDone ? 0 : 4000)
+        + (hauntedDone ? 0 : 800)
+        + (needWarhammer && !smithWarhammer ? 1000 : 0)
+        + (needMace ? 250 : 0)
+        + (needSickleMould ? 50 : 0);
     const fixedVarrockCost = (needFireStaff ? 1500 : 0) + (needChisel ? 5 : 0) + needTinder * 5
         + (needLongsword ? 500 : 0) + needSwords * 330 + (needDagger ? 130 : 0) + needAir * 6;
     const spareForDeath = Math.max(0, coins - postVarrockReserve - fixedVarrockCost);
@@ -825,15 +840,16 @@ export function planMorytaniaPrep(countOf: (id: number) => number, magicLevel: n
     const roadCoins = (needSickleMould ? 50 : 0) + (needMace ? 300 : 0) + vialCoinsNeeded(needVials);
 
     const bankLogs = countOf(NORMAL_LOG);
-    const extraMorttonLogs = countOf(592) >= 2 ? Math.max(0, 1 - bankLogs) : Math.max(0, 3 - bankLogs);
+    const extraMorttonLogs = morttonDone ? 0 : (countOf(592) >= 2 ? Math.max(0, 1 - bankLogs) : Math.max(0, 3 - bankLogs));
     const needKnifeLog = (needNails && countOf(KNIFE) > 0 && bankLogs === 0) ? 1 : 0;
     const logsToChop = needKnifeLog + extraMorttonLogs;
 
     const decentMeals = QUEST_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
     const highMeals = HIGH_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
     const plainFood = PLAIN_FOOD.reduce((n, id) => n + countOf(id), 0);
-    const needTarromin = countOf(CLEAN_TARROMIN) + countOf(GRIMY_TARROMIN) < TARGET_TARROMIN;
-    const needFallbackSharks = (decentMeals < TARGET_DECENT_MEALS && highMeals < TARGET_SHARKS) || (needTarromin && plainFood < EDGEVILLE_MIN_PLAIN_FOOD);
+    const needTarromin = !morttonDone && countOf(CLEAN_TARROMIN) + countOf(GRIMY_TARROMIN) < TARGET_TARROMIN;
+    const needFallbackSharks = (((!hauntedDone || !morttonDone || !myrequeDone) && decentMeals < TARGET_DECENT_MEALS && highMeals < TARGET_SHARKS))
+        || (needTarromin && plainFood < EDGEVILLE_MIN_PLAIN_FOOD);
 
     return {
         coins, haveSickle, needSickleMould, sickleHaveBar, sickleHaveOre, needNails,
@@ -850,12 +866,19 @@ export async function morytaniaPrep(s: Session) {
         throw Error('Varrock east bank did not open');
     }
     await depositPack(s);
-    let tarrominReady = await ensureCleanTarrominAtOpenBank(s, VARROCK_EAST_BANK);
+    await waitUntil(s, () => (questFlags((s as any).client) ?? []).some(q => q.state !== 'unknown'), { timeoutTicks: 10 });
+    const done = new Set(
+        (questFlags((s as any).client) ?? [])
+            .filter(q => q.state === 'complete')
+            .map(q => q.name.toLowerCase()),
+    );
+    let tarrominReady = done.has('shades of mortton') || await ensureCleanTarrominAtOpenBank(s, VARROCK_EAST_BANK);
 
     const plan = planMorytaniaPrep(
         id => bankCount(s, id),
         s.sdk.getSkill('Magic')?.baseLevel ?? 1,
         s.sdk.getSkill('Smithing')?.baseLevel ?? 1,
+        done,
     );
     const {
         haveSickle, needSickleMould, sickleHaveBar, sickleHaveOre, needNails,
