@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
 import { LIGHT_SOURCES, gatherSlotRows, lightPlan, questGatherPlan, shopPlan } from '../src/quest/sweep-plan';
-import { lightAtBank } from '../src/quest/sweep-travel';
+import { buyFromShops, lightAtBank } from '../src/quest/sweep-travel';
 
 const ARDOUGNE_NORTH_BANK = { x: 2618, z: 3332, level: 0 };
 const TINDERBOX = 590, CANDLE = 36, LIT_CANDLE = 33;
@@ -137,4 +137,67 @@ test('gatherSlotRows treats in-place herb identification as zero extra slots', (
         [{ id: 207, count: 1 }],
     );
     expect(banked).toEqual([]);
+});
+
+test('buyFromShops stops immediately when a stocked shop yields zero items and spends zero coins', async () => {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    let shopOpen = false;
+    let buyCalls = 0;
+    const inv: { id: number; count: number }[] = [{ id: 995, count: 5500 }];
+    const shopItems = [{ id: 560, count: 293, name: 'Death rune' }];
+    const timer = setInterval(() => {
+        tick++;
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    const add = (id: number, delta: number) => {
+        const cur = inv.find((x) => x.id === id);
+        if (cur) cur.count += delta;
+        else inv.push({ id, count: delta });
+    };
+    const s: any = {
+        tick: () => tick,
+        onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+        sdk: {
+            getSkill: () => ({ level: 1, baseLevel: 1 }),
+            getEquipment: () => [],
+            getState: () => ({
+                player: { worldX: 3012, worldZ: 3259, level: 0 },
+                skills: [],
+                inventory: inv,
+                nearbyNpcs: [{ id: 583, npcId: 583, name: 'Betty', x: 3012, z: 3259, distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }],
+                nearbyLocs: [],
+                shop: { isOpen: shopOpen, shopItems },
+            }),
+        },
+        bot: {
+            openShop: async () => { shopOpen = true; return { success: true }; },
+            closeShop: async () => { shopOpen = false; return { success: true }; },
+            buyFromShop: async (row: { id: number; count: number }, _want: number) => {
+                buyCalls++;
+                if (buyCalls === 1) {
+                    row.count -= 30;
+                    add(995, -5400);
+                    add(560, 30);
+                    return { success: true };
+                }
+                return { success: false, reason: 'insufficient_coins' };
+            },
+            openDoor: async () => ({ success: false }),
+        },
+    };
+    const world: any = {
+        route: () => ({ ok: true, cost: 0, legs: [] }),
+        navigationGraph: () => ({ transports: [], travel: [] }),
+    };
+
+    try {
+        const err = await buyFromShops(s, world, [
+            { id: 560, name: 'Death rune', count: 60, npc: 'Betty', npcId: 583, tile: { x: 3012, z: 3259, level: 0 } },
+        ]);
+        expect(err).toBe('bought 30 of 60 Death rune from 1 sellers');
+        expect(buyCalls).toBe(2);
+    } finally {
+        clearInterval(timer);
+    }
 });

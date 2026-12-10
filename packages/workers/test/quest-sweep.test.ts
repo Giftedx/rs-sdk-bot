@@ -1171,6 +1171,12 @@ test('missing items a shop sells are bought with coins taken for them; unsold it
     // The floor is the values alone: below it a full shop cannot sell the order.
     expect(p.floor).toBe(4 + 6 * 2);
     expect(shopPlan([], { x: 0, z: 0, level: 0 }, item, seller).coins).toBe(0);
+
+    const deathItem = (id: number) => (id === 560 ? { debugname: 'deathrune', name: 'Death rune', cost: 30 } : undefined);
+    const runeSeller = () => ({ npc: 'Aubury', npcId: 553, tile: { x: 3253, z: 3402, level: 0 }, stock: 1000 });
+    const runePlan = shopPlan([{ id: 560, count: 60 }], { x: 3254, z: 3420, level: 0 }, deathItem, runeSeller);
+    expect(runePlan.coins).toBe(7 * 30 * 60 + 100);
+    expect(runePlan.floor).toBe(30 * 60);
 });
 
 test('an unsold item is gathered from a ground spawn or, for milk, a cow and a bucket; the rest stays missing',()=>{

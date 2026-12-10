@@ -384,7 +384,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'qp-morytania-chain': {
         steps: [
             { text: 'scripts/route/morytania-prep.ts' },
-            { text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 MAX_TRIPS=2 -- mining essence 3000 28' },
+            { text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 MAX_TRIPS=2 -- mining essence 3000 28', quest: 'Priest in Peril' },
             sweep('priestperil', 'Priest in Peril'), sweep('druidspirit', 'Nature Spirit'), sweep('mortton', 'Shades of Mortton'),
             sweep('routequest', 'In Search of the Myreque'), sweep('hauntedmine', 'Haunted Mine'),
             { text: 'scripts/route/morytania-prep.ts exit' },
