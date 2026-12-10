@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1796932646796,
+ "at": 1796933877874,
  "jobs": [
   {
    "account": "Balls",
@@ -36,13 +36,6 @@
    "enabled": false,
    "goal": "owner hold: gang stack squad, kitting and owner-approved live squad runs (session gang-count); restore with .practice/gang-count/hold.ts restore",
    "role": "pvp"
-  },
-  {
-   "account": "Mightyrod",
-   "script": "",
-   "enabled": false,
-   "goal": "temporary owner-authorized Heroes Quest partner for IronHaggis",
-   "role": "rehearsal"
   }
  ],
  "army": [
