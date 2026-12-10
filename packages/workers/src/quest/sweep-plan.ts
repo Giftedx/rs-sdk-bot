@@ -1167,7 +1167,10 @@ export function shopPlan(
                 .map(({ npc, npcId, tile }) => ({ npc, npcId, tile }))
                 .slice(0, 8),
         });
-        coins += 3 * Math.max(1, it.cost) * m.count;
+        // shop.rs2 calc_shop_value caps depleted-stock markup at +500% (-5000 / 1000) above shop_sell_multiplier (1000..1500),
+        // so high-stock shared shops (stock >= 200, e.g. rune shops) can sell up to 6.5x base cost on live.
+        const mult = (chosen.stock ?? 0) >= 200 ? 7 : 3;
+        coins += mult * Math.max(1, it.cost) * m.count;
         floor += Math.max(1, it.cost) * m.count;
     }
     return { buys, unsold, coins: buys.length ? coins + 100 : 0, floor };

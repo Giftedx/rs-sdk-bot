@@ -1977,10 +1977,13 @@ export async function buyFromShops(
                     }
                     const want = Math.min(target - held(b.id), row.count);
                     const had = held(b.id);
+                    const coinsNow = held(COINS);
                     const bought = await s.bot.buyFromShop(row, want);
                     if (bought?.success !== false && held(b.id) < had + want) {
                         await waitUntil(s, () => held(b.id) >= had + want, { timeoutTicks: 10 });
                     }
+                    const afterCount = (st()?.shop?.shopItems ?? []).find((x: any) => x.id === b.id)?.count ?? 0;
+                    if (held(b.id) <= had && held(COINS) === coinsNow && bought?.reason !== 'out_of_stock' && afterCount > 0) break;
                 }
                 console.log(`QUEST_SWEEP_BUY ${JSON.stringify({ item: b.id, name: b.name, count: b.count, npc: c.npc, before: had0, after: held(b.id), coinsBefore, coins: held(COINS), stock })}`);
                 const moreAtSameShop = held(b.id) >= target && left.some(x => x.npcId === c.npcId);
