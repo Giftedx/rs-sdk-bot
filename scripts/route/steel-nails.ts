@@ -13,7 +13,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { SMITHING_INTERFACE, HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
-import { leaveTrollStronghold } from '../../packages/workers/src/quest/sweep-travel';
+import { leaveLighthouse, leaveTrollStronghold } from '../../packages/workers/src/quest/sweep-travel';
 import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
 
 export const COAL = 453, STEEL_BAR = 2353, STEEL_NAILS = 1539;
@@ -128,10 +128,12 @@ async function smithNails(s: Session, bars: number): Promise<number> {
 
 export async function steelNails(s: Session, nails = 12) {
     const start = s.tick();
-    const bars = steelBarsFor(nails, held(s, STEEL_NAILS));
+    let bars = steelBarsFor(nails, held(s, STEEL_NAILS));
     if (bars === 0) return { nails: held(s, STEEL_NAILS), bars: 0, ticks: 0 };
     const exit = await leaveTrollStronghold(s);
     if (!exit.ok) throw Error(exit.detail ?? 'Troll Stronghold exit failed');
+    const lh = await leaveLighthouse(s);
+    if (!lh.ok) throw Error(lh.detail ?? 'Lighthouse exit failed');
     await walk(s, FALADOR_WEST_BANK, 'Falador bank');
     if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
     await depositPack(s, i => i.id === STEEL_NAILS || i.id === STEEL_BAR || i.id === KNIFE || i.id === NORMAL_LOG);
@@ -140,6 +142,20 @@ export async function steelNails(s: Session, nails = 12) {
         if (extra) await s.bot.depositItem(extra, held(s, NORMAL_LOG) - 1);
     }
     await topUpCoinsFromBankPlates(s);
+    const bankNailsRow = s.sdk.getState()?.bank?.items.find(i => i.id === STEEL_NAILS && i.count > 0);
+    if (bankNailsRow && held(s, STEEL_NAILS) < nails) {
+        const want = Math.min(nails - held(s, STEEL_NAILS), bankNailsRow.count);
+        const goalNails = held(s, STEEL_NAILS) + want;
+        if (want > 0) {
+            await s.bot.withdrawItem(bankNailsRow, want);
+            await waitUntil(s, () => held(s, STEEL_NAILS) >= goalNails, { timeoutTicks: 4 });
+        }
+    }
+    bars = steelBarsFor(nails, held(s, STEEL_NAILS));
+    if (bars === 0) {
+        await s.bot.closeBank();
+        return { nails: held(s, STEEL_NAILS), bars: 0, smithing: s.sdk.getSkill('Smithing')?.baseLevel ?? 0, ticks: s.tick() - start };
+    }
     await withdraw(s, HAMMER, 'hammer');
     if (!s.sdk.getEquipment().some(e => PICKAXES.includes(e.id)) && !PICKAXES.some(id => held(s, id) > 0)) {
         const row = s.sdk.getState()?.bank?.items.find(i => PICKAXES.includes(i.id));
