@@ -196,6 +196,13 @@ describe('the row runner rules', () => {
         expect(stepResultOk(null, refused)).toBe(false);
     });
 
+    test('a quest step passes when its worker refuses at entry because the quest is complete', () => {
+        const rj = { text: 'scripts/aio-quester.ts sweep rj', quest: 'Romeo & Juliet' };
+        expect(stepResultOk(rj, 'RESULT fail refused: Romeo & Juliet is complete')).toBe(true);
+        expect(stepResultOk(rj, 'RESULT fail refused: Romeo & Juliet journal is started and quest-rj.ts has no resume stage')).toBe(false);
+        expect(stepResultOk(null, 'RESULT fail refused: Romeo & Juliet is complete')).toBe(false);
+    });
+
     test('the abort flag writes the stop files a running step reads, and removes only those it wrote', () => {
         const dir = mkdtempSync(join(tmpdir(), 'plan-abort-'));
         try {

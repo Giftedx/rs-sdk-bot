@@ -33,3 +33,17 @@ test('legacy dated journal keeps its original date',()=>{
  const at=Date.now()-600000;writeFileSync(file,JSON.stringify({name,server,at,quests:[flag]}));const {s}=session(),status=startStatus(s,server);
  try{expect(read().quests).toEqual([flag]);expect(read().questsAt).toBe(at);}finally{status.stop();rmSync(file,{force:true});}
 });
+test('observe captures a completed quest before logout clears client.ingame',()=>{
+ const {s,tick}=session();let status=startStatus(s,server);
+ try{
+  s.client.ingame=true;
+  s.client.ifType=(id:number)=>({colour:id===7333?0xf80000:0xff0000});
+  for(let i=0;i<5;i++)tick();
+  expect(read().quests.find((q:any)=>q.id===7333).state).toBe('not started');
+  s.client.ifType=(id:number)=>({colour:id===7333?0x00f800:0xff0000});
+  status.observe();
+  s.client.ingame=false;
+  status.stop();
+  expect(read().quests.find((q:any)=>q.id===7333)).toEqual(flag);
+ }finally{status.stop();rmSync(file,{force:true});}
+});

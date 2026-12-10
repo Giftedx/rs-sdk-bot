@@ -80,8 +80,10 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
  * already at the target: with no status row the step runs, and an earlier row can reach its level (wc-3t-draynor's burn
  * reaches Firemaking 99, and fm-willows then answered "refused: already at target" on all seeds, route run 47674117973).
  */
-export const stepResultOk = (step: Pick<RowStep, 'trains'> | null, result: string): boolean =>
-    /^RESULT ok(?: |$)/.test(result) || (!!step?.trains && /^RESULT fail .*refused:? already at target/.test(result));
+export const stepResultOk = (step: Pick<RowStep, 'trains' | 'quest'> | null, result: string): boolean =>
+    /^RESULT ok(?: |$)/.test(result)
+    || (!!step?.trains && /^RESULT fail .*refused:? already at target/.test(result))
+    || (!!step?.quest && /^RESULT fail .*refused:? .+ is complete\b/.test(result));
 
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
@@ -947,6 +949,15 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     }
     let ran = 0, skipped = 0;
     for (const step of info.spec.steps) {
+        if (step.quest && activeSession && !activeEnded) {
+            const liveComplete = questFlags((activeSession as { client?: unknown }).client)
+                ?.some(q => q.state === 'complete' && q.name.toLowerCase() === step.quest!.toLowerCase());
+            if (liveComplete) {
+                skipped++;
+                emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: `${step.quest} complete (live)` })}`);
+                continue;
+            }
+        }
         const d = stepDecision(step, view());
         if (!d.run) {
             skipped++;
