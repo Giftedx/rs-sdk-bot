@@ -371,7 +371,7 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
  if(!Number.isSafeInteger(timeout)||timeout<1)throw Error('invalid quest sustain deadline');
  const held=holdSessionEater(s.sdk);
  // An eat of the guard in the last ticks still holds the food delay: the first eat here waits for it.
- let stopped=false,draining=false,failure:string|null=null,off=()=>{},lastSent=held.ateAt;
+ let stopped=false,draining=false,failure:string|null=null,off=()=>{},lastSent=held.ateAt,prevHp:number|undefined,damagedAt=-Infinity;
  const ac=new AbortController();
  const initial=s.sdk.getState()?.player,lifeId=initial?.lifeId,respawns=initial?.respawnCount??0;
  const count=(st:any,id:number)=>{
@@ -391,6 +391,11 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
   const state=s.sdk.getState();
   const player=state?.player;
   if(player&&(player.isDead||(player.respawnCount??0)>respawns||(lifeId!==undefined&&player.lifeId!==lifeId))){fail('account life changed');return;}
+  const curHp=findHitpointsSkill(state)?.hp;
+  if(curHp!==undefined){
+   if(prevHp!==undefined&&curHp<prevHp)damagedAt=s.tick();
+   prevHp=curHp;
+  }
   if(pending){
    const p=pending;
    let allDone=true,anyChange=false,transformFail=false;
@@ -419,6 +424,9 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
    }
   }
   if(draining)return;
+  const serviceWindow=!!(state?.bank?.isOpen||state?.shop?.isOpen||state?.trade?.isOpen||state?.ge?.isOpen);
+  const inDanger=!!(player?.combat?.inCombat||s.tick()-damagedAt<=10);
+  if(serviceWindow&&!inDanger)return;
   const reserved=typeof options.reserved==='function'?options.reserved():options.reserved;
   const policy:ComboFoodPolicy={...options,reserved};
   const delayReady=s.tick()-lastSent>=3;

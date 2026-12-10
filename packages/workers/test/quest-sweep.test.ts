@@ -3234,3 +3234,57 @@ test('resolveHorrorCastRunes avoids depleted live Death/Blood shelves and preser
     );
     expect(Object.fromEntries(localKeep)).toEqual({ 556: 200, 560: 40 });
 });
+
+test('leaveLighthouse waits out the 1-tick teleport at (2509,3636) after inPreHouse without re-triggering inHouse', async () => {
+    const { leaveLighthouse } = await import('../src/quest/sweep-travel');
+    let tick = 0;
+    const callbacks = new Set<() => void>();
+    const player = { worldX: 2445, worldZ: 4596, level: 0 };
+    const sent: any[] = [];
+    const s = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+        sdk: {
+            getState: () => ({
+                player: { ...player },
+                nearbyLocs: [
+                    { id: 4577, x: 2445, z: 4596 },
+                    { id: 4577, x: 2509, z: 3636 },
+                    { id: 4615, x: 2596, z: 3608 },
+                ],
+                nearbyNpcs: [],
+                nearbyPlayers: [],
+                skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }],
+            }),
+        },
+        direct: async (action: any) => {
+            sent.push(action);
+            if (action.type === 'interactLoc' && action.x === 2445 && action.z === 4596) {
+                player.worldX = 2509; player.worldZ = 3636;
+            } else if (action.type === 'walkTo') {
+                player.worldX = 2595; player.worldZ = 3608;
+            } else if (action.type === 'interactLoc' && action.x === 2596 && action.z === 3608) {
+                player.worldX = 2599; player.worldZ = 3608;
+            }
+            return { success: true };
+        },
+        ended: new Promise(() => {}),
+    } as any;
+    let exitedPreDoor = false;
+    const timer = setInterval(() => {
+        tick++;
+        if (exitedPreDoor && player.worldX === 2509 && player.worldZ === 3636) {
+            player.worldZ = 3635;
+        }
+        if (player.worldX === 2509 && player.worldZ === 3636) exitedPreDoor = true;
+        for (const cb of callbacks) cb();
+    }, 5);
+    try {
+        const res = await leaveLighthouse(s);
+        expect(res).toEqual({ ok: true });
+        expect(sent.some((a) => a.type === 'interactLoc' && a.x === 2509 && a.z === 3636)).toBe(false);
+        expect(sent.some((a) => a.type === 'interactLoc' && a.x === 2596 && a.z === 3608)).toBe(true);
+    } finally {
+        clearInterval(timer);
+    }
+});

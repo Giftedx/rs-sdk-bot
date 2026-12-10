@@ -7,12 +7,13 @@
 // stay in the pack for the quest sweep. Run after knights-sword: Smithing 82.
 // Usage: bun scripts/route/steel-nails.ts <account> [nails=12]
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
-import { openBot, settle } from '../../packages/core/src/bot';
+import { accountOf, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { SMITHING_INTERFACE, HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
+import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
 import { leaveLighthouse, leaveTrollStronghold } from '../../packages/workers/src/quest/sweep-travel';
 import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
 
@@ -32,6 +33,22 @@ const MINE_ROUNDS = 4;
 const NAILS = smithRecipe(STEEL_NAILS);
 // Steel bars for a nail count: the anvil makes NAILS.amount (2) a bar.
 export const steelBarsFor = (nails: number, held = 0) => Math.max(0, Math.ceil((nails - held) / NAILS.amount));
+
+/** Chooses the nearest bank first when starting far from Falador so banked nails avoid a cross-map walk. */
+export function pickInitialBank(
+    pos: { x: number; z: number; level: number } | undefined,
+    banks: readonly { x: number; z: number; level: number }[],
+): { x: number; z: number; level: number } {
+    if (!pos) return FALADOR_WEST_BANK;
+    if (pos.level === 0 && Math.max(Math.abs(pos.x - FALADOR_WEST_BANK.x), Math.abs(pos.z - FALADOR_WEST_BANK.z)) <= 80) {
+        return FALADOR_WEST_BANK;
+    }
+    const first = banks[0] ?? FALADOR_WEST_BANK;
+    if (first.level === 0 && Math.max(Math.abs(first.x - FALADOR_WEST_BANK.x), Math.abs(first.z - FALADOR_WEST_BANK.z)) <= 20) {
+        return FALADOR_WEST_BANK;
+    }
+    return { x: first.x, z: first.z, level: first.level };
+}
 
 const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
 const bankCount = (s: Session, id: number) =>
@@ -134,23 +151,49 @@ export async function steelNails(s: Session, nails = 12) {
     if (!exit.ok) throw Error(exit.detail ?? 'Troll Stronghold exit failed');
     const lh = await leaveLighthouse(s);
     if (!lh.ok) throw Error(lh.detail ?? 'Lighthouse exit failed');
-    await walk(s, FALADOR_WEST_BANK, 'Falador bank');
-    if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
-    await depositPack(s, i => i.id === STEEL_NAILS || i.id === STEEL_BAR || i.id === KNIFE || i.id === NORMAL_LOG);
-    if (held(s, NORMAL_LOG) > 1) {
-        const extra = s.sdk.getInventory().find(i => i.id === NORMAL_LOG);
-        if (extra) await s.bot.depositItem(extra, held(s, NORMAL_LOG) - 1);
-    }
-    await topUpCoinsFromBankPlates(s);
-    const bankNailsRow = s.sdk.getState()?.bank?.items.find(i => i.id === STEEL_NAILS && i.count > 0);
-    if (bankNailsRow && held(s, STEEL_NAILS) < nails) {
-        const want = Math.min(nails - held(s, STEEL_NAILS), bankNailsRow.count);
-        const goalNails = held(s, STEEL_NAILS) + want;
-        if (want > 0) {
-            await s.bot.withdrawItem(bankNailsRow, want);
-            await waitUntil(s, () => held(s, STEEL_NAILS) >= goalNails, { timeoutTicks: 4 });
+    const prepBank = async () => {
+        await depositPack(s, i => i.id === STEEL_NAILS || i.id === STEEL_BAR || i.id === KNIFE || i.id === NORMAL_LOG);
+        if (held(s, NORMAL_LOG) > 1) {
+            const extra = s.sdk.getInventory().find(i => i.id === NORMAL_LOG);
+            if (extra) await s.bot.depositItem(extra, held(s, NORMAL_LOG) - 1);
+        }
+    };
+    const withdrawBankedNails = async () => {
+        const bankNailsRow = s.sdk.getState()?.bank?.items.find(i => i.id === STEEL_NAILS && i.count > 0);
+        if (bankNailsRow && held(s, STEEL_NAILS) < nails) {
+            const want = Math.min(nails - held(s, STEEL_NAILS), bankNailsRow.count);
+            const goalNails = held(s, STEEL_NAILS) + want;
+            if (want > 0) {
+                await s.bot.withdrawItem(bankNailsRow, want);
+                await waitUntil(s, () => held(s, STEEL_NAILS) >= goalNails, { timeoutTicks: 4 });
+            }
+        }
+    };
+    const p = s.sdk.getState()?.player;
+    const firstBank = pickInitialBank(
+        p ? { x: p.worldX, z: p.worldZ, level: p.level } : undefined,
+        p ? nearestBanks({ x: p.worldX, z: p.worldZ, level: p.level }, accountOf(s)) : [],
+    );
+    const isFalador = firstBank.level === FALADOR_WEST_BANK.level
+        && firstBank.x === FALADOR_WEST_BANK.x
+        && firstBank.z === FALADOR_WEST_BANK.z;
+    if (!isFalador) {
+        await walk(s, firstBank, 'nearest bank');
+        if ((await ensureBankOpen(s as any, { targetBank: firstBank, boundsRadius: 6 })).ok) {
+            await prepBank();
+            await withdrawBankedNails();
+            bars = steelBarsFor(nails, held(s, STEEL_NAILS));
+            await s.bot.closeBank();
+            if (bars === 0) {
+                return { nails: held(s, STEEL_NAILS), bars: 0, smithing: s.sdk.getSkill('Smithing')?.baseLevel ?? 0, ticks: s.tick() - start };
+            }
         }
     }
+    await walk(s, FALADOR_WEST_BANK, 'Falador bank');
+    if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
+    await prepBank();
+    await topUpCoinsFromBankPlates(s);
+    await withdrawBankedNails();
     bars = steelBarsFor(nails, held(s, STEEL_NAILS));
     if (bars === 0) {
         await s.bot.closeBank();
