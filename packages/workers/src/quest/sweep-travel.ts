@@ -1838,6 +1838,9 @@ export async function enterMagicGuild(
     return { ok: true };
 }
 
+// Shared rune shops restock Death (150t) and Nature/Law/Blood (300t) slower than the 110t restock wait.
+const SLOW_RESTOCK_RUNES = new Set([560, 561, 563, 565]);
+
 export async function buyFromShops(
     s: Session,
     world: World,
@@ -1950,7 +1953,7 @@ export async function buyFromShops(
                 // ticks (port_sarim.inv wydinstore redberries,1,100) needs a buy and a restock wait for each unit. A
                 // wait does not use up a buy round (route run 47669596109: "bought 2 of 3 Redberries from 1 sellers").
                 const rounds = hasNextSeller ? 1 : Math.max(3, target - had0);
-                const maxWaits = hasNextSeller ? 0 : Math.max(2, 2 * (target - had0));
+                const maxWaits = hasNextSeller || SLOW_RESTOCK_RUNES.has(b.id) ? 0 : Math.max(2, 2 * (target - had0));
                 const coinsBefore = held(COINS);
                 let stock: number | null = null;
                 let restockWaits = 0;
@@ -1963,7 +1966,7 @@ export async function buyFromShops(
                         if (hasNextSeller || (b.atLeast !== undefined && held(b.id) - before >= b.atLeast) || restockWaits >= maxWaits) break;
                         restockWaits++;
                         // Wake on the exact tick stock replenishes (or shop closes). 110 ticks covers a 100-tick restock.
-                        await waitUntil(
+                        const restocked = await waitUntil(
                             s,
                             () => !st()?.shop?.isOpen || ((st()?.shop?.shopItems ?? []).find((x: any) => x.id === b.id)?.count ?? 0) > 0,
                             { timeoutTicks: 110 },
@@ -1972,6 +1975,7 @@ export async function buyFromShops(
                             openNpcId = null;
                             break;
                         }
+                        if (!restocked) break;
                         i--; // maxWaits bounds the loop
                         continue;
                     }

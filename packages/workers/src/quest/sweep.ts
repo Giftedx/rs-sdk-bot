@@ -6,6 +6,7 @@ import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core
 import { depositBatchFast, hasFastBankDirect, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
+import { isLocalServer } from '../../../core/src/localserver';
 import { productionStopRequested } from '../../../core/src/production-life';
 import { readQuestJournalStage } from '../../../core/src/quest-journal';
 import { questFlags } from '../../../core/src/quest-status';
@@ -205,11 +206,24 @@ export function applyTeleRuneAdds(
 
 const TELE_LAW_TRIM: Readonly<Record<string, { minLaws: number; deleteOnZero: readonly number[]; airPerLaw?: number; waterPerLaw?: number }>> = {
     biohazard: { minLaws: 2, deleteOnZero: [563, 555] },
-    scorpion: { minLaws: 0, deleteOnZero: [563, 555, 556] },
+    zanaris: { minLaws: 1, deleteOnZero: [563, 556, 557] },
+    scorpion: { minLaws: 0, deleteOnZero: [563, 554, 555, 556] },
     eadgar: { minLaws: 3, deleteOnZero: [563, 555, 556], airPerLaw: 3, waterPerLaw: 1 },
     trolllove: { minLaws: 6, deleteOnZero: [563, 554] },
     crest: { minLaws: 6, deleteOnZero: [563] },
 };
+
+/** Returns true when Magic Guild Store can supply Law runes (563) without starving live depleted shelves. */
+export function lawShopCanSupply(
+    magicLevel: number,
+    empty: ReadonlySet<number>,
+    server: string | undefined,
+    lawStockChance: number,
+): boolean {
+    if (magicLevel < 66 || empty.has(563)) return false;
+    if (!server || isLocalServer(server)) return true;
+    return lawStockChance > 0;
+}
 
 /** Count Law runes (563) required by upcoming QUEST_EXIT_RUNES entries so earlier optional teleports never exhaust them. */
 export function reservedUpcomingExitLaws(upcomingQuests: readonly string[], magicLevel: number): number {
@@ -222,11 +236,17 @@ export function reservedUpcomingExitLaws(upcomingQuests: readonly string[], magi
     return laws;
 }
 
-// Trims non-buyable teleport runes when Magic < 66 (before Magic Guild access) while keeping usable owned laws.
-export function trimUnder66TeleRunes(quest: string, magicLevel: number, ownedLaws: number, base: Map<number, number>): void {
-    const spec = magicLevel < 66 ? TELE_LAW_TRIM[quest] : undefined;
+// Trims non-buyable teleport runes when Magic < 66 or live Law-rune shelves are empty while keeping usable owned laws.
+export function trimUnder66TeleRunes(
+    quest: string,
+    magicLevel: number,
+    ownedLaws: number,
+    base: Map<number, number>,
+    lawShopBuyable = magicLevel >= 66,
+): void {
+    const spec = !lawShopBuyable ? TELE_LAW_TRIM[quest] : undefined;
     if (!spec) return;
-    if (quest === 'biohazard') {
+    if (quest === 'biohazard' || quest === 'zanaris') {
         if (ownedLaws < spec.minLaws) for (const id of spec.deleteOnZero) base.delete(id);
         return;
     }
@@ -1082,13 +1102,20 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const unlit = await lightAtBank(s, lights, need.has(TINDERBOX));
                 if (unlit) return fail(unlit);
             }
+            const empty = emptyShopIds();
             const upcomingQuests = (process.env.QUEST_CHAIN_NEXT ?? '').split(',').map((x) => x.trim()).filter(Boolean);
             const reserveLaws = reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic'));
             const spendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - reserveLaws);
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
             stageQuestTeleRunes(quest, baseLevel('Magic'), spendableLaws, countItems(pack(), COINS) + countItems(rows(), COINS), base);
-            trimUnder66TeleRunes(quest, baseLevel('Magic'), spendableLaws, base);
+            const lawBuyable = lawShopCanSupply(
+                baseLevel('Magic'),
+                empty,
+                s.lifecycle?.server,
+                shopStockChance(account, 'Magic Guild Store', 563),
+            );
+            trimUnder66TeleRunes(quest, baseLevel('Magic'), spendableLaws, base, lawBuyable);
             if (reserveLaws > 0 && TELE_LAW_TRIM[quest]?.minLaws === 0 && (base.get(563) ?? 0) > spendableLaws) {
                 if (spendableLaws > 0) base.set(563, spendableLaws);
                 else base.delete(563);
@@ -1138,7 +1165,6 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             if (held.length) console.log(`QUEST_SWEEP_HELD ${JSON.stringify({ held, missing: heldMissing(), banked: heldMissing().filter((id) => countItems(rows(), id) > 0) })}`);
             if (seekGhostSkull && retainedGhostBankSkull(ghostState(), pack(), s.sdk.getEquipment(), rows())) p.withdraw.push({ id: 553, count: 1 });
-            const empty = emptyShopIds();
             const flags = questFlags(s.client);
             const vikingComplete = flags?.find((f) => f.name === QUEST_NAMES.viking)?.state === 'complete';
             const watchtowerComplete = flags?.find((f) => f.name === QUEST_NAMES.watchtower)?.state === 'complete';

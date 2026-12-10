@@ -3133,3 +3133,27 @@ test('stageQuestTeleRunes stages Scorpion Catcher and early-XP teleport runes on
     stageQuestTeleRunes('blackknight', 45, 0, 1000, blackknightZeroLaw);
     expect(blackknightZeroLaw.size).toBe(0);
 });
+
+test('lawShopCanSupply and trimUnder66TeleRunes avoid empty live Law-rune shelves for scorpion and zanaris', async () => {
+    const { lawShopCanSupply, trimUnder66TeleRunes } = await import('../src/quest/sweep');
+    const noneEmpty = new Set<number>();
+    const lawEmpty = new Set<number>([563]);
+    expect(lawShopCanSupply(65, noneEmpty, 'localhost:8888', 1)).toBe(false);
+    expect(lawShopCanSupply(69, lawEmpty, 'localhost:8888', 1)).toBe(false);
+    expect(lawShopCanSupply(69, noneEmpty, 'localhost:8888', 0)).toBe(true);
+    expect(lawShopCanSupply(69, noneEmpty, undefined, 0)).toBe(true);
+    expect(lawShopCanSupply(69, noneEmpty, 'rs-sdk-demo.fly.dev', 0)).toBe(false);
+    expect(lawShopCanSupply(69, noneEmpty, 'rs-sdk-demo.fly.dev', 0.25)).toBe(true);
+
+    const scorpLiveZero = new Map([[563, 3], [554, 1], [555, 1], [556, 11], [995, 268]]);
+    trimUnder66TeleRunes('scorpion', 69, 0, scorpLiveZero, false);
+    expect(Object.fromEntries(scorpLiveZero)).toEqual({ 995: 268 });
+
+    const zanarisZero = new Map([[563, 1], [556, 3], [557, 1], [952, 1]]);
+    trimUnder66TeleRunes('zanaris', 69, 0, zanarisZero, false);
+    expect(Object.fromEntries(zanarisZero)).toEqual({ 952: 1 });
+
+    const zanarisOne = new Map([[563, 1], [556, 3], [557, 1]]);
+    trimUnder66TeleRunes('zanaris', 69, 1, zanarisOne, false);
+    expect(Object.fromEntries(zanarisOne)).toEqual({ 563: 1, 556: 3, 557: 1 });
+});

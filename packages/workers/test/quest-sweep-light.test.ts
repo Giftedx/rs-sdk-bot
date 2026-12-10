@@ -201,3 +201,59 @@ test('buyFromShops stops immediately when a stocked shop yields zero items and s
         clearInterval(timer);
     }
 });
+
+test('buyFromShops skips restock waits for slow-restock runes and stops after one timed-out wait', async () => {
+    const runEmptyCase = async (item: { id: number; name: string; count: number; npc: string; npcId: number }) => {
+        let tick = 0;
+        const listeners = new Set<() => void>();
+        let shopOpen = false;
+        const inv: { id: number; count: number }[] = [{ id: 995, count: 5000 }];
+        const shopItems = [{ id: item.id, count: 0, name: item.name }];
+        const timer = setInterval(() => {
+            tick++;
+            for (const fn of [...listeners]) fn();
+        }, 1);
+        const s: any = {
+            tick: () => tick,
+            onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+            sdk: {
+                getSkill: () => ({ level: 69, baseLevel: 69 }),
+                getEquipment: () => [],
+                getState: () => ({
+                    player: { worldX: 2595, worldZ: 3087, level: 1 },
+                    skills: [],
+                    inventory: inv,
+                    nearbyNpcs: [{ id: item.npcId, npcId: item.npcId, name: item.npc, x: 2595, z: 3087, distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }],
+                    nearbyLocs: [],
+                    shop: { isOpen: shopOpen, shopItems },
+                }),
+            },
+            bot: {
+                openShop: async () => { shopOpen = true; return { success: true }; },
+                closeShop: async () => { shopOpen = false; return { success: true }; },
+                buyFromShop: async () => ({ success: false, reason: 'out_of_stock' }),
+                openDoor: async () => ({ success: false }),
+            },
+        };
+        const world: any = {
+            route: () => ({ ok: true, cost: 0, legs: [] }),
+            navigationGraph: () => ({ transports: [], travel: [] }),
+        };
+        try {
+            const err = await buyFromShops(s, world, [
+                { ...item, tile: { x: 2595, z: 3087, level: 1 } },
+            ]);
+            return { err, tick };
+        } finally {
+            clearInterval(timer);
+        }
+    };
+
+    const lawRes = await runEmptyCase({ id: 563, name: 'Law rune', count: 3, npc: 'Magic Store owner', npcId: 461 });
+    expect(lawRes.err).toBe('bought 0 of 3 Law rune from 1 sellers');
+    expect(lawRes.tick).toBeLessThan(20);
+
+    const vialRes = await runEmptyCase({ id: 229, name: 'Vial', count: 3, npc: 'Jatix', npcId: 587 });
+    expect(vialRes.err).toBe('bought 0 of 3 Vial from 1 sellers');
+    expect(vialRes.tick).toBeLessThan(150);
+});
