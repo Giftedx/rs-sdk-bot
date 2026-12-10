@@ -250,7 +250,7 @@ try {
                 if (magicLvl >= 59 && (q.cnt(560) > 20) && (unlimited.has(554) || q.cnt(554) >= 5) && (unlimited.has(556) || q.cnt(556) >= 4)) {
                     return 'magic:fire_blast';
                 }
-                if (magicLvl >= 35 && q.cnt(562) > 0 && (unlimited.has(554) || q.cnt(554) >= 4) && (unlimited.has(556) || q.cnt(556) >= 3)) {
+                if (magicLvl >= 35 && q.cnt(562) > 25 && (unlimited.has(554) || q.cnt(554) >= 4) && (unlimited.has(556) || q.cnt(556) >= 3)) {
                     return 'magic:fire_bolt';
                 }
                 return undefined;

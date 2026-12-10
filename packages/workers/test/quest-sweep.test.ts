@@ -3176,3 +3176,52 @@ test('mergeShopAndToolMissing avoids double-counting p.missing items already tot
         { id: 556, count: 249 },
     ]);
 });
+
+test('resolveHorrorCastRunes avoids depleted live Death/Blood shelves and preserves Death runes for Crest/Watch Tower', async () => {
+    const { resolveHorrorCastRunes } = await import('../src/quest/sweep');
+
+    // Live server, Magic 69, 31 Death + 60 Chaos owned, reserveDeaths=25 -> switches from 560:40 to 562:50.
+    const liveChaos = resolveHorrorCastRunes(
+        new Map([[560, 40], [556, 200]]),
+        [{ id: 560, count: 31 }, { id: 562, count: 60 }],
+        69,
+        { liveServer: true, reserveDeaths: 25 },
+    );
+    expect(Object.fromEntries(liveChaos)).toEqual({ 556: 200, 562: 50 });
+
+    // Live server, Magic 69, no Blood/Death/Chaos and Chaos not buyable -> falls back to 558:60 (Mind runes).
+    const liveMind = resolveHorrorCastRunes(
+        new Map([[560, 40], [556, 200]]),
+        [{ id: 560, count: 10 }, { id: 558, count: 100 }],
+        69,
+        { liveServer: true, reserveDeaths: 25, chaosBuyable: false },
+    );
+    expect(Object.fromEntries(liveMind)).toEqual({ 556: 200, 558: 60 });
+
+    // Live server, Magic 75 with 40 Blood runes owned -> keeps Blood runes (565:40).
+    const liveBlood = resolveHorrorCastRunes(
+        new Map([[565, 40], [556, 200]]),
+        [{ id: 565, count: 40 }],
+        75,
+        { liveServer: true, reserveDeaths: 25 },
+    );
+    expect(Object.fromEntries(liveBlood)).toEqual({ 556: 200, 565: 40 });
+
+    // Live server, Magic 69, 70 Death runes owned with reserveDeaths=25 -> keeps Death runes (560:40).
+    const liveDeathOwned = resolveHorrorCastRunes(
+        new Map([[560, 40], [556, 200]]),
+        [{ id: 560, count: 70 }],
+        69,
+        { liveServer: true, reserveDeaths: 25 },
+    );
+    expect(Object.fromEntries(liveDeathOwned)).toEqual({ 556: 200, 560: 40 });
+
+    // Local practice server with reserveDeaths=0 and non-empty shops -> keeps 560:40 unchanged.
+    const localKeep = resolveHorrorCastRunes(
+        new Map([[560, 40], [556, 200]]),
+        [{ id: 560, count: 10 }],
+        69,
+        { liveServer: false, reserveDeaths: 0 },
+    );
+    expect(Object.fromEntries(localKeep)).toEqual({ 556: 200, 560: 40 });
+});
