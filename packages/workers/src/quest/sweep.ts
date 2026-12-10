@@ -93,6 +93,7 @@ import {
     manorFoodNeed,
     manorPoisonNeed,
     mealPlan,
+    mergeShopAndToolMissing,
     leaveToManorTrip,
     nearestBanks,
     needs,
@@ -1255,7 +1256,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (countItems(owned, 3125) === 0 || countItems(owned, 1239) === 0) {
                     const weapon = fireMeleeWeapon(owned, skill);
                     if (weapon !== undefined) gather.tools.push({ id: weapon, count: 1 });
-                    gather.tools.push({ id: 562, count: 60 }, { id: 558, count: 150 }, { id: 556, count: 400 }, { id: 554, count: 300 });
+                    const hasFireStaff = countItems(owned, 1387) > 0;
+                    if (hasFireStaff) gather.tools.push({ id: 1387, count: 1 });
+                    gather.tools.push({ id: 562, count: 60 }, { id: 558, count: 150 }, { id: 556, count: 400 });
+                    if (!hasFireStaff) gather.tools.push({ id: 554, count: 300 });
                 }
             }
             const training = questSkillTraining(quest, skill);
@@ -1281,15 +1285,17 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const shopNeeds = [...rawStill.filter((m) => pMissingIds.has(m.id)), ...stillPlan.missing];
             gather.gathers = leaveToManorTrip(gather.gathers, manorFood, manorPoison);
             const toolIds = new Set([...gather.tools, ...subStill].map((t) => t.id));
-            let shop = shops([...shopNeeds, ...tools.missing]);
+            const combinedShopNeeds = mergeShopAndToolMissing(shopNeeds, tools.missing, pMissingIds);
+            let shop = shops(combinedShopNeeds);
             const instead = pickInstead(shop.buys, here(), preset.position);
             if (instead.picks.length) {
                 console.log(`QUEST_SWEEP_PICK_INSTEAD ${JSON.stringify(instead.picks)}`);
                 gather.gathers.unshift(...instead.picks.map((i) => ({ id: i.id, count: i.count, how: 'pick' as const })));
-                shop = shops([...shopNeeds, ...tools.missing].filter((i) => !instead.picks.some((p) => p.id === i.id)));
+                shop = shops(combinedShopNeeds.filter((i) => !instead.picks.some((p) => p.id === i.id)));
             }
+            const pMissingById = new Map(p.missing.map((m) => [m.id, m.count]));
             const consumable = new Set(tools.missing.filter((t) => STACKS.has(t.id)).map((t) => t.id));
-            for (const b of shop.buys) if (consumable.has(b.id)) b.atLeast = Math.ceil(b.count * 0.9);
+            for (const b of shop.buys) if (consumable.has(b.id)) b.atLeast = Math.max(pMissingById.get(b.id) ?? 0, Math.ceil(b.count * 0.9));
             if (gather.gathers.length) console.log(`QUEST_SWEEP_GATHER_PLAN ${JSON.stringify(gather)}`);
             if (shop.unsold.length) {
                 await s.bot.closeBank();

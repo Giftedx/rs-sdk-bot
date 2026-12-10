@@ -1513,6 +1513,30 @@ export function coalesceItems(items: readonly Item[]): Item[] {
     return order.map((id) => ({ id, count: totals.get(id)! }));
 }
 
+/** Merge shop needs with toolPlan missing counts without double-counting p.missing items already included in toolPlan. */
+export function mergeShopAndToolMissing(
+    shopNeeds: readonly Item[],
+    toolMissing: readonly Item[],
+    pMissingIds: ReadonlySet<number>,
+): Item[] {
+    const toolById = new Map(toolMissing.map((t) => [t.id, t.count]));
+    const out: Item[] = [];
+    const seen = new Set<number>();
+    for (const s of shopNeeds) {
+        const tc = toolById.get(s.id);
+        if (tc !== undefined && pMissingIds.has(s.id)) {
+            out.push({ id: s.id, count: Math.max(s.count, tc) });
+            seen.add(s.id);
+        } else {
+            out.push(s);
+        }
+    }
+    for (const t of toolMissing) {
+        if (!seen.has(t.id)) out.push(t);
+    }
+    return coalesceItems(out);
+}
+
 const SHARED_TELEPORT_RUNES = [563, 556, 555, 557, 554] as const;
 
 /**

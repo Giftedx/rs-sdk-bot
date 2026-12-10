@@ -3157,3 +3157,18 @@ test('lawShopCanSupply and trimUnder66TeleRunes avoid empty live Law-rune shelve
     trimUnder66TeleRunes('zanaris', 69, 1, zanarisOne, false);
     expect(Object.fromEntries(zanarisOne)).toEqual({ 563: 1, 556: 3, 557: 1 });
 });
+
+test('mergeShopAndToolMissing avoids double-counting p.missing items already totaled in toolPlan', async () => {
+    const { mergeShopAndToolMissing } = await import('../src/quest/sweep-plan');
+    const merged = mergeShopAndToolMissing(
+        [{ id: 554, count: 31 }, { id: 233, count: 1 }, { id: 558, count: 10 }],
+        [{ id: 554, count: 331 }, { id: 556, count: 249 }, { id: 558, count: 5 }],
+        new Set([554, 233]),
+    );
+    expect(merged).toEqual([
+        { id: 554, count: 331 },
+        { id: 233, count: 1 },
+        { id: 558, count: 15 },
+        { id: 556, count: 249 },
+    ]);
+});
