@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
-import { arenaFrom, arenaJournalStage, ballJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, tbwtFrom, tbwtJournalStage, tbwtSpent } from '../src/quest/resume';
+import { arenaFrom, arenaJournalStage, ballJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, tbwtFrom, tbwtJournalStage, tbwtSpent } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
@@ -660,5 +660,30 @@ describe('tbwt resume', () => {
         const src = readFileSync(join(REPO_ROOT, TBWT_JOURNAL), 'utf8');
         expect(src).toContain('[if_button,questlist:tbwt]');
         expect(src).toContain('~quest_journal("Tai Bwo Wannai Trio", $text);');
+    });
+
+    test('horror journal stages map cleanly to resume stages and spent items', () => {
+        expect(horrorJournalStage('I can start this quest by speaking to Larrissa at the Lighthouse.')).toBe(0);
+        expect(horrorJournalStage('Larrissa is very worried about her boyfriend Jossik.')).toBe(1);
+        expect(horrorJournalStage('Now I need to find some way of fixing the lighthouse lamp.')).toBe(2);
+        expect(horrorJournalStage("I must search this place and find out what has happened to Larrissa's boyfriend Jossik!")).toBe(4);
+        expect(horrorJournalStage('I must defeat these sea monsters to save him!')).toBe(5);
+        expect(horrorJournalStage('I found a strange casket. QUEST COMPLETE!')).toBe(10);
+        expect(horrorFrom(5)).toBe(4);
+        expect(horrorFrom(4)).toBe(2);
+        expect(horrorFrom(2)).toBe(1);
+        expect(horrorSpent(5)).toEqual([960, 1539, 2347, 1939, 1775, 590, 1205, 882]);
+        expect(questEntry('horror', 'Horror from the Deep', 'started')).toEqual({ kind: 'resume', resume: QUEST_RESUME.horror! });
+        expect(resumeStart(QUEST_RESUME.horror!, 'Horror from the Deep', 5)).toEqual({
+            kind: 'resume',
+            from: 4,
+            spent: [960, 1539, 2347, 1939, 1775, 590, 1205, 882],
+            held: [],
+            extra: [],
+        });
+        expect(resumeStart(QUEST_RESUME.horror!, 'Horror from the Deep', 10)).toEqual({
+            kind: 'refuse',
+            reason: 'refused: Horror from the Deep journal stage 10 is complete',
+        });
     });
 });

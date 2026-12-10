@@ -470,6 +470,33 @@ export function tbwtSpent(stage: number): readonly number[] {
     return stage >= 4 ? TBWT_STAGE4_SPENT : [];
 }
 
+// Horror from the Deep: %horrorquest (varp 351 bits 0-10), horror_journal.rs2:1-70.
+export function horrorJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 10;
+    if (/I must defeat these sea monsters to save him!/i.test(text)) return 5;
+    if (/I must search this place and find out what has happened/i.test(text)) return 4;
+    if (/Now I need to find some way of fixing the lighthouse lamp/i.test(text)) return 2;
+    if (/Larrissa is very worried about her boyfriend Jossik/i.test(text)) return 1;
+    if (/I can start this quest by speaking to Larrissa/i.test(text)) return 0;
+    return undefined;
+}
+
+export function horrorFrom(stage: number): number | undefined {
+    if (stage === 5) return 4;
+    if (stage === 4) return 2;
+    if (stage === 2 || stage === 3) return 1;
+    if (stage === 1) return 0;
+    return undefined;
+}
+
+export function horrorSpent(stage: number): readonly number[] {
+    if (stage >= 5) return [960, 1539, 2347, 1939, 1775, 590, 1205, 882];
+    if (stage >= 4) return [960, 1539, 2347, 1939, 1775, 590];
+    if (stage >= 2) return [960, 1539, 2347];
+    return [];
+}
+
 export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
     // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151).
@@ -511,6 +538,14 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15,
         from: (stage) => (stage <= 1 ? 1 : undefined),
         spent: (stage) => (stage >= 1 ? [3206] : []),
+    },
+    horror: {
+        key: 'horror',
+        title: /Horror from the Deep/i,
+        stage: horrorJournalStage,
+        complete: 10,
+        from: horrorFrom,
+        spent: horrorSpent,
     },
     tbwt: {
         key: 'tbwt',

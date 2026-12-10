@@ -288,6 +288,7 @@ export function resolveHorrorCastRunes(
         emptyShops?: ReadonlySet<number>;
         reserveDeaths?: number;
         chaosBuyable?: boolean;
+        coins?: number;
     },
 ): Map<number, number> {
     const castKey = [565, 560, 562, 558].find((id) => base.has(id));
@@ -306,16 +307,22 @@ export function resolveHorrorCastRunes(
     const out = new Map(base);
     out.delete(castKey);
     const chaosNeed = Math.max(50, baseCount);
-    const mindNeed = Math.max(60, baseCount);
+    const mindNeed = Math.max(80, baseCount);
+    const canAffordChaos = opts.coins === undefined || opts.coins >= 8000;
 
     if (magicLevel >= 75 && have(565) >= baseCount) {
         out.set(565, baseCount);
     } else if (magicLevel >= 59 && have(560) >= baseCount + reserveDeaths) {
         out.set(560, baseCount);
-    } else if (magicLevel >= 35 && (have(562) >= chaosNeed || (!empty.has(562) && (opts.chaosBuyable ?? (!opts.liveServer || magicLevel >= 66))))) {
+    } else if (magicLevel >= 35 && (have(562) >= chaosNeed || (!empty.has(562) && canAffordChaos && (opts.chaosBuyable ?? (!opts.liveServer || magicLevel >= 66))))) {
         out.set(562, chaosNeed);
     } else {
         out.set(558, mindNeed);
+    }
+    if (out.has(562) || out.has(558)) {
+        for (const [id, minCount] of [[554, 120], [555, 100], [557, 100], [556, 200]] as const) {
+            out.set(id, Math.max(out.get(id) ?? 0, minCount));
+        }
     }
     return out;
 }
@@ -1199,6 +1206,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     liveServer,
                     emptyShops: empty,
                     reserveDeaths: (crestDone ? 0 : 24) + (watchtowerDone ? 0 : 1),
+                    coins: countItems(pack(), COINS) + countItems(rows(), COINS),
                 });
             }
             wornKit = wornKitPlan(quest, base, pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
@@ -1433,11 +1441,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 ...(training?.pickups ?? []),
             ];
             let curSlots = slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays);
-            let upassLowFood = false;
-            if (quest === 'upass' && 28 - stays - curSlots > 0) {
+            let lowFoodFiller = false;
+            if ((quest === 'upass' || quest === 'horror') && 28 - stays - curSlots > 1) {
                 const highMeals = [385, 373, 379, 365].reduce((n, id) => n + countItems(pack(), id) + countItems(rows(), id), 0);
-                if (highMeals < 14) {
-                    upassLowFood = true;
+                const minHighMeals = quest === 'upass' ? 14 : 12;
+                if (highMeals < minHighMeals) {
+                    lowFoodFiller = true;
                     let wantExtra = Math.min(10, Math.max(0, 28 - stays - curSlots - 1));
                     for (const mid of [329, 333, 361, 1891, 2309]) {
                         if (wantExtra <= 0) break;
@@ -1458,7 +1467,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const fExtra = countItems(rows(), 314) - (fw?.count ?? 0);
                 if (fw && fExtra > 0) fw.count += Math.min(fExtra, 200 - fw.count);
             }
-            const hubBank = upassLowFood ? [] : prestageBankHubItems(quest, upcomingQuests, here(), pack(), rows(), p.withdraw, 28 - stays - curSlots);
+            const hubBank = lowFoodFiller ? [] : prestageBankHubItems(quest, upcomingQuests, here(), pack(), rows(), p.withdraw, 28 - stays - curSlots);
             if (hubBank.length) {
                 for (const item of hubBank) hubIds.add(item.id);
                 p.withdraw.push(...hubBank);
