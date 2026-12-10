@@ -374,7 +374,7 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
                 : 0;
         await withdrawIdsChecked(q, [
             { id: takeHerbId, amount: 1 },
-            ...(takeVialId ? [{ id: takeVialId, amount: 1 }] : [{ id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 50) }]),
+            ...(takeVialId ? [{ id: takeVialId, amount: 1 }] : [{ id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 120) }]),
         ]);
         await closeBankChecked(q);
 
@@ -396,7 +396,14 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
                     await buyFromNpcShop(q, /^(aemad|kortan)$/i, [{ id: HERO_PREP_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }]);
                 }
                 if (!q.has(HERO_PREP_ITEMS.vialEmpty) && !q.has(HERO_PREP_ITEMS.vialWater)) {
-                    await q.fail(`failed to buy vial from Jatix or Aemad ${waitOfflineText(60)}`);
+                    await q.travel('to jiminua for vial', { x: 2767, z: 3122, tol: 3 });
+                    await buyFromNpcShop(q, /^jiminua$/i, [{ id: HERO_PREP_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }]);
+                    if (!q.has(HERO_PREP_ITEMS.vialWater)) {
+                        await buyFromNpcShop(q, /^jiminua$/i, [{ id: HERO_PREP_ITEMS.vialEmpty, pattern: /^vial$/i, wantTotal: 1 }]);
+                    }
+                }
+                if (!q.has(HERO_PREP_ITEMS.vialEmpty) && !q.has(HERO_PREP_ITEMS.vialWater)) {
+                    await q.fail(`failed to buy vial from Jatix, Aemad, or Jiminua ${waitOfflineText(60)}`);
                 }
             }
             if (!q.has(HERO_PREP_ITEMS.vialWater)) {

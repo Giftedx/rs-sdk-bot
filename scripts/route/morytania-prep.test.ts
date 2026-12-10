@@ -27,7 +27,7 @@ test('planMorytaniaPrep plans Varrock/Falador shop pre-buys, 4 logs for knife+Mo
     expect(p.needVials).toBe(2);
     expect(p.needAir).toBe(0);
     expect(p.deathBuyQty).toBe(29);
-    expect(p.roadCoins).toBe(370);
+    expect(p.roadCoins).toBe(450);
     expect(p.logsToChop).toBe(4);
     expect(p.needFallbackSharks).toBe(false);
     // Downstream reserve (5800 + 250 + 50 = 6100) stays unwithdrawn in the bank.
@@ -142,7 +142,48 @@ test('ensureVialsOfWater combines partial Jatix stock with Aemad and fills remai
     expect(counts.get(227)).toBe(2);
 });
 
-test('ensureVialsOfWater emits wait_offline when both Jatix and Aemad are out of stock', async () => {
+test('ensureVialsOfWater falls back to Jiminua when Jatix and Aemad are out of stock and skips pump', async () => {
+    const { s, counts } = fakeVialSession({});
+    const visited: string[] = [];
+    let pumpCalls = 0;
+    await ensureVialsOfWater(s, 2, {
+        walk: async (_sess, _to, what) => { visited.push(what); },
+        openNearestShop: async () => true,
+        buyExact: async (_sess, _pat, id, target) => {
+            if (visited.at(-1) === 'Jiminua vials' && id === 227) counts.set(227, target);
+        },
+        closeShop: async () => {},
+        fillAtPump: async () => { pumpCalls++; },
+    });
+    expect(visited).toEqual(['Jatix vials', 'Aemad vials of water', 'Jiminua vials']);
+    expect(pumpCalls).toBe(0);
+    expect(counts.get(227)).toBe(2);
+});
+
+test('ensureVialsOfWater buys empty vials from Jiminua when filled vials are empty and fills at pump', async () => {
+    const { s, counts } = fakeVialSession({});
+    const visited: string[] = [];
+    let pumpCalls = 0;
+    await ensureVialsOfWater(s, 2, {
+        walk: async (_sess, _to, what) => { visited.push(what); },
+        openNearestShop: async () => true,
+        buyExact: async (_sess, _pat, id, target) => {
+            if (visited.at(-1) === 'Jiminua vials' && id === 229) counts.set(229, target);
+        },
+        closeShop: async () => {},
+        fillAtPump: async () => {
+            pumpCalls++;
+            const empty = counts.get(229) ?? 0;
+            counts.set(229, 0);
+            counts.set(227, (counts.get(227) ?? 0) + empty);
+        },
+    });
+    expect(visited).toEqual(['Jatix vials', 'Aemad vials of water', 'Jiminua vials']);
+    expect(pumpCalls).toBe(1);
+    expect(counts.get(227)).toBe(2);
+});
+
+test('ensureVialsOfWater emits wait_offline when Jatix, Aemad, and Jiminua are out of stock', async () => {
     const { s } = fakeVialSession({});
     await expect(ensureVialsOfWater(s, 2, {
         walk: async () => {},
