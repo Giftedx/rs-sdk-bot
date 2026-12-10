@@ -274,6 +274,52 @@ export function trimUnder66TeleRunes(
     }
 }
 
+/**
+ * Resolves Horror from the Deep's cast rune (Blood 565 / Death 560 / Chaos 562 / Mind 558) once the bank is open,
+ * avoiding depleted live Death/Blood rune shelves and preserving Death runes needed by Family Crest (24) and
+ * Watch Tower (1) when incomplete.
+ */
+export function resolveHorrorCastRunes(
+    base: Map<number, number>,
+    owned: readonly Item[],
+    magicLevel: number,
+    opts: {
+        liveServer: boolean;
+        emptyShops?: ReadonlySet<number>;
+        reserveDeaths?: number;
+        chaosBuyable?: boolean;
+    },
+): Map<number, number> {
+    const castKey = [565, 560, 562, 558].find((id) => base.has(id));
+    if (castKey === undefined) return base;
+    const baseCount = base.get(castKey)!;
+    const empty = opts.emptyShops ?? new Set<number>();
+    const reserveDeaths = Math.max(0, opts.reserveDeaths ?? 0);
+    const have = (id: number) => countItems(owned, id);
+
+    const canKeepCurrent =
+        (!opts.liveServer && !empty.has(castKey) && (castKey !== 560 || reserveDeaths === 0 || have(560) >= baseCount + reserveDeaths))
+        || (castKey === 565 && magicLevel >= 75 && have(565) >= baseCount)
+        || (castKey === 560 && magicLevel >= 59 && have(560) >= baseCount + reserveDeaths);
+    if (canKeepCurrent) return base;
+
+    const out = new Map(base);
+    out.delete(castKey);
+    const chaosNeed = Math.max(50, baseCount);
+    const mindNeed = Math.max(60, baseCount);
+
+    if (magicLevel >= 75 && have(565) >= baseCount) {
+        out.set(565, baseCount);
+    } else if (magicLevel >= 59 && have(560) >= baseCount + reserveDeaths) {
+        out.set(560, baseCount);
+    } else if (magicLevel >= 35 && (have(562) >= chaosNeed || (!empty.has(562) && (opts.chaosBuyable ?? (!opts.liveServer || magicLevel >= 66))))) {
+        out.set(562, chaosNeed);
+    } else {
+        out.set(558, mindNeed);
+    }
+    return out;
+}
+
 export function apiOptions(quest: string, value: unknown): SweepApiOptions {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('quest sweep API requires explicit bounded options');
     const o = value as SweepApiOptions;
@@ -1144,6 +1190,17 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 base.set(556, Math.max(base.get(556) ?? 0, 240));
             }
+            if (quest === 'horror') {
+                const qFlags = questFlags(s.client);
+                const crestDone = qFlags?.find((f) => f.name === QUEST_NAMES.crest)?.state === 'complete';
+                const watchtowerDone = qFlags?.find((f) => f.name === QUEST_NAMES.itwatchtower)?.state === 'complete';
+                const liveServer = !!s.lifecycle?.server && !isLocalServer(s.lifecycle.server);
+                base = resolveHorrorCastRunes(base, ownedAll, baseLevel('Magic'), {
+                    liveServer,
+                    emptyShops: empty,
+                    reserveDeaths: (crestDone ? 0 : 24) + (watchtowerDone ? 0 : 1),
+                });
+            }
             wornKit = wornKitPlan(quest, base, pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
             need = wornKit.need;
             const p = plan(need, pack(), rows());
@@ -1409,6 +1466,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const slots = hubBank.length ? slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays) : curSlots;
             const planDeposits = depositPlan(pack(), slots, keep, leftover);
+            if (quest === 'horror' && !need.has(560) && pack().some((i) => i.id === 560) && !planDeposits.some((d) => d.id === 560)) {
+                planDeposits.push({ id: 560, count: -1 });
+            }
             if (planDeposits.length && hasFastBankDirect(s)) {
                 const res = await depositBatchFast(s, planDeposits.map((d) => ({ id: d.id, amount: d.count })), waitBank, { timeoutTicks: 10 });
                 for (const d of planDeposits) {
