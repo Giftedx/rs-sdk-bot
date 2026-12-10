@@ -48,7 +48,9 @@ const VIAL_EMPTY = 229;
 const TARGET_VIALS = 2;
 const JATIX_SHOP = { x: 2899, z: 3427, level: 0 };
 const AEMAD_SHOP = { x: 2613, z: 3294, level: 0 };
+const JIMINUA_SHOP = { x: 2767, z: 3122, level: 0 };
 const FALADOR_WATERPUMP = { x: 2949, z: 3381, level: 0 };
+const vialCoinsNeeded = (needVials: number): number => (needVials > 0 ? Math.max(100, needVials * 10 + 80) : 0);
 
 const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 };
 const VARROCK_EAST_BANK = { x: 3253, z: 3420, level: 0 };
@@ -372,6 +374,15 @@ export async function ensureVialsOfWater(s: Session, wantTotal: number, deps: Vi
         await closeShop(s);
     }
     if (haveTotal() < wantTotal) {
+        await go(s, JIMINUA_SHOP, 'Jiminua vials');
+        if (!(await openShop(s, /^jiminua$/i, 12))) throw Error('Jiminua shop did not open for vials');
+        await buy(s, /^vial of water$/i, VIAL_WATER, Math.max(0, wantTotal - held(s, VIAL_EMPTY)));
+        if (haveTotal() < wantTotal) {
+            await buy(s, /^vial$/i, VIAL_EMPTY, Math.max(0, wantTotal - held(s, VIAL_WATER)));
+        }
+        await closeShop(s);
+    }
+    if (haveTotal() < wantTotal) {
         const waitTicksHint = Math.max(30, (wantTotal - haveTotal()) * 30);
         throw Error(`vials buy short: ${haveTotal()} < ${wantTotal} ${waitOfflineText(waitTicksHint)}`);
     }
@@ -430,11 +441,12 @@ async function smeltAndSmithAllNails(
     }
 
     const withdrawVialCoinsAtOpenBank = async () => {
-        if (needVials <= 0 || held(s, COINS) >= needVials * 10) return;
+        const minCoins = vialCoinsNeeded(needVials);
+        if (minCoins <= 0 || held(s, COINS) >= minCoins) return;
         const coinRow = s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
-        const needCoins = needVials * 10 - held(s, COINS);
+        const needCoins = minCoins - held(s, COINS);
         if (coinRow && coinRow.count >= needCoins && (await s.bot.withdrawItem(coinRow, needCoins)).success) {
-            await waitUntil(s, () => held(s, COINS) >= needVials * 10, { timeoutTicks: 4 });
+            await waitUntil(s, () => held(s, COINS) >= minCoins, { timeoutTicks: 4 });
         }
     };
 
@@ -512,7 +524,7 @@ async function smeltAndSmithAllNails(
         await withdrawVialCoinsAtOpenBank();
         await s.bot.closeBank();
     }
-    if (needVials > 0 && held(s, COINS) < needVials * 10) {
+    if (needVials > 0 && held(s, COINS) < vialCoinsNeeded(needVials)) {
         await walk(s, FALADOR_WEST_BANK, 'Falador bank vial coins');
         if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) {
             throw Error('Falador bank did not open for vial coins');
@@ -810,7 +822,7 @@ export function planMorytaniaPrep(countOf: (id: number) => number, magicLevel: n
     const rawDeathQty = Math.min(needDeath, Math.floor(spareForDeath / 200));
     const deathBuyQty = haveDeath + rawDeathQty >= MIN_DEATH_RESERVE ? rawDeathQty : 0;
     const varrockWithdrawCoins = Math.min(coins, fixedVarrockCost + deathBuyQty * 200 + 300);
-    const roadCoins = (needSickleMould ? 50 : 0) + (needMace ? 300 : 0) + (needVials > 0 ? needVials * 10 : 0);
+    const roadCoins = (needSickleMould ? 50 : 0) + (needMace ? 300 : 0) + vialCoinsNeeded(needVials);
 
     const bankLogs = countOf(NORMAL_LOG);
     const extraMorttonLogs = countOf(592) >= 2 ? Math.max(0, 1 - bankLogs) : Math.max(0, 3 - bankLogs);
@@ -949,10 +961,20 @@ export async function morytaniaPrep(s: Session) {
         }
     }
 
-    // 5. Steel nails + Steel warhammer in Falador -> Doric's anvil -> Jatix vials + waterpump -> Bank.
+    // 5. Steel nails + Steel warhammer in Falador -> Doric's anvil -> Jatix/Aemad/Jiminua vials + waterpump -> Bank.
     let nails = 0;
-    if (needNails || smithWarhammer || needVials > 0) {
+    if (needNails || smithWarhammer) {
         nails = await smeltAndSmithAllNails(s, TARGET_NAILS, smithWarhammer, needVials, needFallbackSharks ? CATHERBY_BANK : VARROCK_EAST_BANK);
+    } else if (needVials > 0) {
+        const depositBank = needFallbackSharks ? CATHERBY_BANK : VARROCK_EAST_BANK;
+        await ensureVialsOfWater(s, needVials);
+        await walk(s, depositBank, `${depositBank === CATHERBY_BANK ? 'Catherby' : 'Varrock east'} bank deposit vials`);
+        if (!(await ensureBankOpen(s as any, { targetBank: depositBank, boundsRadius: 4 })).ok) {
+            throw Error(`${depositBank === CATHERBY_BANK ? 'Catherby' : 'Varrock east'} bank did not open after vials`);
+        }
+        await depositPack(s);
+        nails = bankCount(s, STEEL_NAILS);
+        await s.bot.closeBank();
     } else if (!needFallbackSharks) {
         await walk(s, VARROCK_EAST_BANK, 'Varrock east bank deposit sickle');
         if ((await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
