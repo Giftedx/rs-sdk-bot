@@ -5,6 +5,7 @@
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
+import { waitOfflineText } from '../../packages/core/src/wait-offline';
 import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
 import { accountForSdk } from '../../packages/core/src/door-policy';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -46,6 +47,7 @@ const VIAL_WATER = 227;
 const VIAL_EMPTY = 229;
 const TARGET_VIALS = 2;
 const JATIX_SHOP = { x: 2899, z: 3427, level: 0 };
+const AEMAD_SHOP = { x: 2613, z: 3294, level: 0 };
 const FALADOR_WATERPUMP = { x: 2949, z: 3381, level: 0 };
 
 const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 };
@@ -326,15 +328,15 @@ async function smithOneWarhammer(s: Session): Promise<void> {
     if (held(s, STEEL_WARHAMMER) === 0) throw Error('failed to smith steel warhammer at Doric anvil');
 }
 
-async function ensureVialsOfWater(s: Session, wantTotal: number): Promise<void> {
-    if (wantTotal <= 0) return;
-    if (held(s, VIAL_EMPTY) < wantTotal) {
-        await walk(s, JATIX_SHOP, 'Jatix vials');
-        if (!(await openNearestShop(s, /^jatix$/i, 12))) throw Error('Jatix shop did not open for vials');
-        await buyExact(s, /^vial$/i, VIAL_EMPTY, wantTotal);
-        await s.bot.closeShop();
-        if (held(s, VIAL_EMPTY) < wantTotal) throw Error(`vials buy short: ${held(s, VIAL_EMPTY)} < ${wantTotal}`);
-    }
+export interface VialShopDeps {
+    walk?: (s: Session, to: { x: number; z: number; level: number }, what: string) => Promise<void>;
+    openNearestShop?: (s: Session, npcPattern: RegExp, maxDist?: number) => Promise<boolean>;
+    buyExact?: (s: Session, itemPattern: RegExp, itemId: number, targetTotal: number) => Promise<void>;
+    closeShop?: (s: Session) => Promise<unknown>;
+    fillAtPump?: (s: Session, wantTotal: number) => Promise<void>;
+}
+
+async function fillEmptyVialsAtPump(s: Session, wantTotal: number): Promise<void> {
     await walk(s, FALADOR_WATERPUMP, 'Falador waterpump');
     for (let tries = 0; tries < 8 && held(s, VIAL_WATER) < wantTotal && held(s, VIAL_EMPTY) > 0; tries++) {
         const empty = s.sdk.getInventory().find(i => i.id === VIAL_EMPTY);
@@ -345,6 +347,36 @@ async function ensureVialsOfWater(s: Session, wantTotal: number): Promise<void> 
         const before = held(s, VIAL_WATER);
         await s.sdk.sendUseItemOnLoc(empty.slot, pump.x, pump.z, pump.id);
         await waitUntil(s, () => held(s, VIAL_WATER) > before, { timeoutTicks: 8 });
+    }
+}
+
+export async function ensureVialsOfWater(s: Session, wantTotal: number, deps: VialShopDeps = {}): Promise<void> {
+    if (wantTotal <= 0 || held(s, VIAL_WATER) >= wantTotal) return;
+    const go = deps.walk ?? walk;
+    const openShop = deps.openNearestShop ?? openNearestShop;
+    const buy = deps.buyExact ?? buyExact;
+    const closeShop = deps.closeShop ?? ((sess: Session) => sess.bot.closeShop());
+    const fillPump = deps.fillAtPump ?? fillEmptyVialsAtPump;
+    const haveTotal = () => held(s, VIAL_WATER) + held(s, VIAL_EMPTY);
+
+    if (haveTotal() < wantTotal) {
+        await go(s, JATIX_SHOP, 'Jatix vials');
+        if (!(await openShop(s, /^jatix$/i, 12))) throw Error('Jatix shop did not open for vials');
+        await buy(s, /^vial$/i, VIAL_EMPTY, Math.max(0, wantTotal - held(s, VIAL_WATER)));
+        await closeShop(s);
+    }
+    if (haveTotal() < wantTotal) {
+        await go(s, AEMAD_SHOP, 'Aemad vials of water');
+        if (!(await openShop(s, /^(aemad|kortan)$/i, 12))) throw Error('Aemad shop did not open for vials');
+        await buy(s, /^vial of water$/i, VIAL_WATER, Math.max(0, wantTotal - held(s, VIAL_EMPTY)));
+        await closeShop(s);
+    }
+    if (haveTotal() < wantTotal) {
+        const waitTicksHint = Math.max(30, (wantTotal - haveTotal()) * 30);
+        throw Error(`vials buy short: ${haveTotal()} < ${wantTotal} ${waitOfflineText(waitTicksHint)}`);
+    }
+    if (held(s, VIAL_WATER) < wantTotal && held(s, VIAL_EMPTY) > 0) {
+        await fillPump(s, wantTotal);
     }
     if (held(s, VIAL_WATER) < wantTotal) throw Error(`failed to fill ${wantTotal} vials of water (got ${held(s, VIAL_WATER)})`);
 }

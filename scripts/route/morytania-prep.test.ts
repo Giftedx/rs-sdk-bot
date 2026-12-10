@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { planMorytaniaPrep, selectFallbackMealMethod } from './morytania-prep';
+import { parseWaitOffline } from '../../packages/core/src/wait-offline';
+import { ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod } from './morytania-prep';
 
 test('planMorytaniaPrep plans Varrock/Falador shop pre-buys, 4 logs for knife+Mortton, and skips sharks with banked salmon', () => {
     const bank = new Map<number, number>([
@@ -64,4 +65,103 @@ test('selectFallbackMealMethod selects sharks, lobsters, tuna, or net shrimp by 
     expect(selectFallbackMealMethod(35, 30, empty)?.kind).toBe('tuna');
     expect(selectFallbackMealMethod(20, 15, empty)).toBeNull();
     expect(selectFallbackMealMethod(20, 15, id => (id === 303 ? 1 : 0))?.kind).toBe('shrimp');
+});
+
+function fakeVialSession(initial: Record<number, number>) {
+    const counts = new Map<number, number>(Object.entries(initial).map(([k, v]) => [Number(k), v]));
+    const s: any = {
+        sdk: {
+            getInventory: () => [...counts.entries()].filter(([, c]) => c > 0).map(([id, count]) => ({ id, count })),
+        },
+        bot: { closeShop: async () => {} },
+    };
+    return { s, counts };
+}
+
+test('ensureVialsOfWater uses Jatix when stocked without visiting Aemad', async () => {
+    const { s, counts } = fakeVialSession({});
+    const visited: string[] = [];
+    let pumpCalls = 0;
+    await ensureVialsOfWater(s, 2, {
+        walk: async (_sess, _to, what) => { visited.push(what); },
+        openNearestShop: async () => true,
+        buyExact: async (_sess, _pat, id, target) => {
+            if (id === 229) counts.set(229, target);
+        },
+        closeShop: async () => {},
+        fillAtPump: async (_sess, want) => {
+            pumpCalls++;
+            counts.set(229, 0);
+            counts.set(227, want);
+        },
+    });
+    expect(visited).toEqual(['Jatix vials']);
+    expect(pumpCalls).toBe(1);
+    expect(counts.get(227)).toBe(2);
+});
+
+test('ensureVialsOfWater falls back to Aemad when Jatix is out of stock and skips pump', async () => {
+    const { s, counts } = fakeVialSession({});
+    const visited: string[] = [];
+    let pumpCalls = 0;
+    await ensureVialsOfWater(s, 2, {
+        walk: async (_sess, _to, what) => { visited.push(what); },
+        openNearestShop: async () => true,
+        buyExact: async (_sess, _pat, id, target) => {
+            if (id === 227) counts.set(227, target);
+        },
+        closeShop: async () => {},
+        fillAtPump: async () => { pumpCalls++; },
+    });
+    expect(visited).toEqual(['Jatix vials', 'Aemad vials of water']);
+    expect(pumpCalls).toBe(0);
+    expect(counts.get(227)).toBe(2);
+});
+
+test('ensureVialsOfWater combines partial Jatix stock with Aemad and fills remaining empty vial', async () => {
+    const { s, counts } = fakeVialSession({});
+    const visited: string[] = [];
+    let pumpCalls = 0;
+    await ensureVialsOfWater(s, 2, {
+        walk: async (_sess, _to, what) => { visited.push(what); },
+        openNearestShop: async () => true,
+        buyExact: async (_sess, _pat, id, target) => {
+            if (id === 229) counts.set(229, Math.min(1, target));
+            if (id === 227) counts.set(227, target);
+        },
+        closeShop: async () => {},
+        fillAtPump: async () => {
+            pumpCalls++;
+            const empty = counts.get(229) ?? 0;
+            counts.set(229, 0);
+            counts.set(227, (counts.get(227) ?? 0) + empty);
+        },
+    });
+    expect(visited).toEqual(['Jatix vials', 'Aemad vials of water']);
+    expect(pumpCalls).toBe(1);
+    expect(counts.get(227)).toBe(2);
+});
+
+test('ensureVialsOfWater emits wait_offline when both Jatix and Aemad are out of stock', async () => {
+    const { s } = fakeVialSession({});
+    await expect(ensureVialsOfWater(s, 2, {
+        walk: async () => {},
+        openNearestShop: async () => true,
+        buyExact: async () => {},
+        closeShop: async () => {},
+        fillAtPump: async () => {},
+    })).rejects.toThrow(/wait_offline=60/);
+    let caught: Error | undefined;
+    try {
+        await ensureVialsOfWater(s, 2, {
+            walk: async () => {},
+            openNearestShop: async () => true,
+            buyExact: async () => {},
+            closeShop: async () => {},
+            fillAtPump: async () => {},
+        });
+    } catch (err) {
+        caught = err as Error;
+    }
+    expect(parseWaitOffline(caught?.message ?? '')).toBe(60);
 });
