@@ -2499,6 +2499,9 @@ test('a base Prayer level that covers a fight quest restores drained points at t
  // Below the cover the sweep stages the potions and makes no altar trip.
  expect(prayerWanted('tree',43)).toBeUndefined();
  expect(prayerWanted('zanaris',99)).toBeUndefined();
+ expect(prayerWanted('zanaris',81,false,true)).toBe(75);
+ expect(prayerShort(67,81,prayerWanted('zanaris',81,false,true)!)).toBe(true);
+ expect(prayerWanted('tbwt',81,false,true)).toBe(43);
  expect(prayerWanted('merlin',1)).toBe(PRAYER_QUESTS.merlin);
 });
 test('a preset antipoison is a food row, never a need: Monkey Madness carries its superantipoison only when held', async () => {
