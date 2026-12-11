@@ -11,6 +11,7 @@ import {
     SHARK_ID,
     STUDDED_BODY_ID,
     STUDDED_CHAPS_ID,
+    blueTripFoodLimit,
     buildBlueDragonTripKit,
     campOccupied,
     campAttemptPaidXp,
@@ -22,6 +23,7 @@ import {
     findRecoverableDragonLoot,
     parseRangedDragonsOptions,
     selectBlueArrow,
+    selectCampArrowPiles,
     selectBlueDragonFood,
 } from '../src/combat/ranged-dragons';
 
@@ -45,6 +47,26 @@ describe('ranged-dragons helpers', () => {
         expect(campForeignDamage({ hpAtTarget: 105, hpNow: 90, xpAtTarget: 1000, xpNow: 1000 })).toBe(true);
         // At rate 1 the same rule holds on unscaled XP.
         expect(campForeignDamage({ hpAtTarget: 105, hpNow: 75, xpAtTarget: 1000, xpNow: 1120 }, 1)).toBe(false);
+    });
+
+    test('blueTripFoodLimit: every trip carries 4 food unless SHARKS or KEEP_HIDES set it', () => {
+        expect(blueTripFoodLimit({ sharks: 2 })).toBe(4);
+        expect(blueTripFoodLimit({ sharks: 2, explicitSharks: true })).toBe(2);
+        expect(blueTripFoodLimit({ sharks: 6, keepAllHides: true })).toBe(6);
+    });
+
+    test('selectCampArrowPiles: own arrow piles near the safespot, nearest first, worth a walk', () => {
+        const safe = { x: 2904, z: 9808 };
+        const piles = [
+            { id: 884, x: 2910, z: 9808, count: 6 },
+            { id: 884, x: 2905, z: 9806, count: 3 },
+            { id: 884, x: 2920, z: 9808, count: 40 }, // past 8 tiles
+            { id: 884, x: 2906, z: 9809, count: 9, reachable: false },
+            { id: 536, x: 2905, z: 9808, count: 1 },
+        ];
+        expect(selectCampArrowPiles(piles, safe, 884).map(p => p.x)).toEqual([2905, 2910]);
+        // Under 5 arrows in reach: not worth leaving the safespot.
+        expect(selectCampArrowPiles([{ id: 884, x: 2905, z: 9806, count: 3 }], safe, 884)).toEqual([]);
     });
 
     test('campAttemptPaidXp: an uncredited kill that paid Ranged XP is not a miss', () => {

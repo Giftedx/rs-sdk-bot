@@ -2,6 +2,7 @@
 import { ensureBankOpen } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import { depositPack } from '../../../core/src/deposit';
+import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
@@ -90,6 +91,7 @@ export type BlueDragonTripSummary = {
     kills: number;
     arrowId: number;
     ammoUsed: number;
+    arrowsRecovered?: number;
     bones: number;
     hides: number;
     xpGain: number;
@@ -148,6 +150,13 @@ export function selectBlueArrow(
         if (count >= minCount) return { ...spec, count };
     }
     return undefined;
+}
+
+// Every trip carries food: with none, one run of dragon hits off the safespot ends the stage at the flee guard (live
+// plan-46: 99 -> 26 HP with 0 food). Four pieces cost four pack slots and no ticks (one batch withdraw).
+export const BLUE_TRIP_FOOD = 4;
+export function blueTripFoodLimit(o: { sharks: number; explicitSharks?: boolean; keepAllHides?: boolean }): number {
+    return o.explicitSharks || o.keepAllHides ? o.sharks : BLUE_TRIP_FOOD;
 }
 
 export function selectBlueDragonFood(
@@ -449,6 +458,76 @@ async function recoverDroppedDragonLoot(
     return recovered;
 }
 
+// The server drops 4 of 5 arrows on the target's tile (player_ranged.rs2 ranged_dropammo_npc, ^dropammo_chance 5),
+// and a blue dragon wanders 4 tiles: most piles lie off the death tile. Piles worth a walk, nearest the safespot first.
+export function selectCampArrowPiles<T extends { id: number; x: number; z: number; count: number; reachable?: boolean }>(
+    groundItems: readonly T[],
+    safe: { x: number; z: number },
+    arrowId: number,
+    maxDist = 8,
+    minTotal = 5,
+): T[] {
+    const piles = findRecoverableDragonLoot(groundItems, safe, [arrowId], maxDist);
+    return piles.reduce((n, p) => n + p.count, 0) >= minTotal ? piles : [];
+}
+
+export const CAMP_ARROW_WALK_MIN = 30;
+
+// Picks up own arrow piles, and stops at once when ready() turns true (a dragon to shoot).
+async function collectCampArrows(
+    s: CombatSession,
+    safe: { x: number; z: number },
+    arrowId: number,
+    stop: () => boolean,
+    ready: () => boolean,
+): Promise<number> {
+    const piles = () => selectCampArrowPiles(s.sdk.getGroundItems().filter(i => canSessionLootGroundItem(s, i)), safe, arrowId);
+    const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
+    const freeSlot = () => s.sdk.getInventory().length < 28 || s.sdk.getInventory().some(i => i.id === arrowId);
+    if (hp() < 50 || !freeSlot() || piles().length === 0 || ready()) {
+        console.log('RANGED_DRAGONS_ARROW_PICK skip ' + JSON.stringify({ hp: hp(), free: freeSlot(), piles: piles().length, ready: ready() }));
+        return 0;
+    }
+    const total = () => heldCount(s, arrowId) + (s.sdk.getEquipment().find(i => i.slot === 13 && i.id === arrowId)?.count ?? 0);
+    const before = total();
+    console.log('RANGED_DRAGONS_ARROW_PICK start ' + JSON.stringify({ piles: piles().length, before }));
+    const danger = () => stop() || hp() < 40 || !!s.sdk.getState()?.player?.isDead;
+    const shieldWorn = () => s.sdk.getEquipment().some(i => i.slot === 5 && i.id === ANTIDRAGON_SHIELD_ID);
+    if (!shieldWorn() && heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
+        const swap = await equipBatchFastOrBot(s, [ANTIDRAGON_SHIELD_ID], { timeoutTicks: 4, stop: danger }).catch(() => ({ ok: false }));
+        if (!swap.ok) { console.log("RANGED_DRAGONS_ARROW_PICK swap-failed"); return 0; }
+    }
+    if (!shieldWorn()) { console.log("RANGED_DRAGONS_ARROW_PICK no-shield"); return 0; }
+    try {
+        for (let n = 0; n < 12 && !danger() && !ready() && freeSlot(); n++) {
+            const pile = piles()[0];
+            if (!pile) break;
+            const held0 = heldCount(s, arrowId);
+            if (!(await s.sdk.sendPickup(pile.x, pile.z, pile.id)).success) { console.log("RANGED_DRAGONS_ARROW_PICK pickup-refused " + JSON.stringify(pile)); break; }
+            await waitUntil(s, () => danger() || ready() || heldCount(s, arrowId) > held0 || !s.sdk.getGroundItems().some(i => i.id === arrowId && i.x === pile.x && i.z === pile.z), { timeoutTicks: 12 });
+            if (heldCount(s, arrowId) <= held0 && !ready()) { console.log("RANGED_DRAGONS_ARROW_PICK no-gain " + JSON.stringify({ pile, danger: danger(), inv: s.sdk.getInventory().length })); break; }
+        }
+    } finally {
+        const onSafe = () => {
+            const p = s.sdk.getState()?.player;
+            return !!p && p.worldX === safe.x && p.worldZ === safe.z;
+        };
+        const returnStop = () => stop() || !!s.sdk.getState()?.player?.isDead;
+        for (let i = 0; i < 10 && !onSafe() && !returnStop(); i++) {
+            await s.sdk.sendWalk(safe.x, safe.z);
+            await waitUntil(s, () => onSafe() || returnStop(), { timeoutTicks: 3 });
+        }
+        if (!s.sdk.getEquipment().some(i => i.slot === 3 && i.id === MAGIC_SHORTBOW_ID) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
+            const reEquip = [MAGIC_SHORTBOW_ID, ...(s.sdk.getInventory().some(i => i.id === arrowId) ? [arrowId] : [])];
+            const eq = await equipBatchFastOrBot(s, reEquip, { timeoutTicks: 4, stop: returnStop, stackIds: new Set([arrowId]) }).catch(() => ({ ok: false }));
+            if (!eq.ok && heldCount(s, MAGIC_SHORTBOW_ID) > 0) await equipItemFromPack(s, MAGIC_SHORTBOW_ID, 3).catch(() => undefined);
+        }
+    }
+    const got = total() - before;
+    console.log('RANGED_DRAGONS_ARROW_PICK done ' + JSON.stringify({ got }));
+    return got;
+}
+
 export async function ensureRangedRapidStyle(s: CombatSession, stop: () => boolean = () => false): Promise<boolean> {
     const isRapid = () => s.sdk.getState()?.combatStyle?.currentStyle === 1;
     if (isRapid()) return true;
@@ -493,6 +572,7 @@ export async function campBlueDragonKills(
     kills: number;
     ammo: number;
     ammoUsed: number;
+    arrowsRecovered: number;
     foods: number;
     drops: Record<number, number>;
     xpGain: number;
@@ -572,6 +652,7 @@ export async function campBlueDragonKills(
     let kills = 0;
     let misses = 0;
     let lootRecoveries = 0;
+    let arrowsRecovered = 0;
     let failure = '';
     const drops: Record<number, number> = {};
 
@@ -585,6 +666,18 @@ export async function campBlueDragonKills(
             if (s.sdk.getInventory().length > (hidingDone ? 27 : 26)) break;
 
             const ready = () => !!selectCampTarget(s.sdk.getState()?.nearbyNpcs ?? [], campProfile, own, shootable);
+            // The respawn wait is idle: spend it on our arrow piles, and end it the moment a dragon is ready. With a
+            // dragon ready, only CAMP_ARROW_WALK_MIN arrows in reach are worth the walk (about 8 ticks, 3 shots).
+            const idle = !ready();
+            const ownGround = () => s.sdk.getGroundItems().filter(i => canSessionLootGroundItem(s, i));
+            const bigPile = !idle && selectCampArrowPiles(ownGround(), campProfile.safe, arrowId, 8, CAMP_ARROW_WALK_MIN).length > 0;
+            if ((idle || bigPile) && !o.stop()) {
+                const got = await collectCampArrows(s, campProfile.safe, arrowId, o.stop, idle ? ready : () => false);
+                if (got > 0) {
+                    arrowsRecovered += got;
+                    await equipBowAndArrows();
+                }
+            }
             await waitUntil(s, () => o.stop() || ready(), { timeoutTicks: 200 });
             if (!ready()) {
                 if (!o.stop()) failure = 'no dragon in bow range for 200 ticks';
@@ -670,6 +763,7 @@ export async function campBlueDragonKills(
         kills,
         ammo: arrowId,
         ammoUsed: Math.max(0, ammo0 - ammoAfter),
+        arrowsRecovered,
         foods,
         drops,
         xpGain: (s.sdk.getSkillXp('Ranged') ?? startXp) - startXp,
@@ -823,9 +917,7 @@ export async function runRangedDragons(
             break;
         }
         const arrowCount = computeTripArrowWithdraw(arrow.count, opts.minArrows, 2000);
-        const sharkLimit = !opts.explicitSharks && !opts.keepAllHides
-            ? (tripSummaries.length === 0 ? Math.min(1, opts.sharks) : 0)
-            : opts.sharks;
+        const sharkLimit = blueTripFoodLimit(opts);
         const foodItems = selectBlueDragonFood(stock, sharkLimit);
         const sharkCount = foodItems.reduce((sum, f) => sum + f.count, 0);
         const hidesNeeded = opts.keepAllHides || opts.explicitKillsPerTrip
@@ -897,6 +989,7 @@ export async function runRangedDragons(
             kills: tripKills,
             arrowId: arrow.id,
             ammoUsed: tripAmmoUsed,
+            arrowsRecovered: campRes?.arrowsRecovered ?? 0,
             bones: tripBones,
             hides: tripHides,
             xpGain: campRes?.xpGain ?? 0,
