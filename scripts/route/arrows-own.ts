@@ -114,6 +114,15 @@ export function planArrowsOwn(stock: ArrowsOwnStock): ArrowsOwnPlan {
     };
 }
 
+/**
+ * Normal logs still to chop for the arrow shafts the target needs, from the held arrows, headless arrows and shafts.
+ * Feathers do not count: the Varrock-first route chops before it gathers them.
+ */
+export function shaftLogsStillNeeded(held: { targetTotalArrows: number; ironArrows: number; headless: number; shafts: number }): number {
+    const covered = held.ironArrows + Math.min(held.targetTotalArrows - held.ironArrows, held.headless + held.shafts);
+    return Math.max(0, Math.ceil((held.targetTotalArrows - covered) / 15));
+}
+
 export function isSafeDraynorTree(loc: { x: number; z: number; name?: string; reachable?: boolean; optionsWithIndex?: readonly { text: string }[] }): boolean {
     if (!/^tree$/i.test(loc.name ?? '') || loc.reachable === false) return false;
     if (!loc.optionsWithIndex?.some(o => /^chop down$/i.test(o.text))) return false;
@@ -401,8 +410,12 @@ export async function makeArrowsOwn(
         }
         const make1 = componentId('skill_multi3:make1_a');
         const normalHeld = () => inv().filter(i => i.id === NORMAL_LOGS).length;
-        const shaftsPossible = () => held(IRON_ARROW) + Math.min(plan.targetTotalArrows - held(IRON_ARROW), held(HEADLESS) + Math.min(held(FEATHER), held(SHAFT)));
-        const logsStillNeeded = () => Math.max(0, Math.ceil((plan.targetTotalArrows - shaftsPossible()) / 15));
+        const logsStillNeeded = () => shaftLogsStillNeeded({
+            targetTotalArrows: plan.targetTotalArrows,
+            ironArrows: held(IRON_ARROW),
+            headless: held(HEADLESS),
+            shafts: held(SHAFT),
+        });
 
         const startFletchShafts = async (want: number) => {
             if (want <= 0) return false;

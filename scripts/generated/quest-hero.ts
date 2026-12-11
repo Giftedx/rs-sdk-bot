@@ -44,6 +44,12 @@ export function isArdougneTeleportUnlocked(flags: ReadonlyArray<{ name: string; 
     return true;
 }
 
+/** The first candidate NPC that no other nearby player targets, else the first candidate. */
+export function heroCastTarget<T extends { index: number }>(q: { st(): unknown }, candidates: readonly T[]): T | undefined {
+    const otherTargeted = otherTargetedNpcIndices(q.st());
+    return candidates.find(k => !otherTargeted.has(k.index)) ?? candidates[0];
+}
+
 // Heroes' Quest Phoenix journal stage (quests/quest_hero/scripts/hero_journal.rs2), top-down from highest stage.
 // Returns -1 when the helper belongs to the Black Arm Gang (cannot assist Grip), or undefined if unrecognized.
 export function heroPhoenixStage(body: string): number | undefined {
@@ -353,9 +359,7 @@ async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: 
         let n = add >= 0 ? npcsOf(q, o.adds ?? []).find(k => k.index === add) : undefined;
         if (!n) {
             add = -1;
-            const otherTargeted = otherTargetedNpcIndices(q.s);
-            const candidates = npcsOf(q, ids).filter(k => !o.pick || o.pick(k));
-            n = candidates.find(k => !otherTargeted.has(k.index)) ?? candidates[0];
+            n = heroCastTarget(q, npcsOf(q, ids).filter(k => !o.pick || o.pick(k)));
         }
         if (combatXp(q) !== xp0) { xp0 = combatXp(q); xpAt = q.T(); }
         if (!n) {

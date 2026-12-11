@@ -1,5 +1,13 @@
 import { expect, test } from 'bun:test';
-import { DRAYNOR_JAIL_GUARD, isSafeDraynorTree, planArrowsOwn } from './arrows-own';
+import { DRAYNOR_JAIL_GUARD, isSafeDraynorTree, planArrowsOwn, shaftLogsStillNeeded } from './arrows-own';
+
+test('shaftLogsStillNeeded counts shafts without feathers: the Varrock-first route chops before it gathers feathers', () => {
+    const base = { targetTotalArrows: 150, ironArrows: 0, headless: 0 };
+    expect(shaftLogsStillNeeded({ ...base, shafts: 150 })).toBe(0);
+    expect(shaftLogsStillNeeded({ ...base, shafts: 135 })).toBe(1);
+    expect(shaftLogsStillNeeded({ ...base, headless: 100, shafts: 40 })).toBe(1);
+    expect(shaftLogsStillNeeded({ ...base, ironArrows: 50, headless: 100, shafts: 0 })).toBe(0);
+});
 
 test('planArrowsOwn requires 106 bars and 1,590 shafts/feathers for 1,578 iron arrows from scratch', () => {
     const plan = planArrowsOwn({

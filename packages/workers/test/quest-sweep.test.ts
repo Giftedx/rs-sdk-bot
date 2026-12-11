@@ -3152,6 +3152,23 @@ test('stageQuestTeleRunes stages Scorpion Catcher and early-XP teleport runes on
     expect(blackknightZeroLaw.size).toBe(0);
 });
 
+test('stageQuestTeleRunes moves the preset teleport runes out of food, so a reserved law rune stays in the bank', async () => {
+    const { stageQuestTeleRunes } = await import('../src/quest/sweep');
+    // quest_hunt carries 2 law, 6 air, 1 fire and 1 water rune; needs() puts them in food.
+    const food = needs(presetFor('hunt'), true, 'hunt');
+    expect(food.get(563)).toBe(2);
+    const base = new Map<number, number>();
+    const bank = [{ id: 563, count: 3 }, { id: 556, count: 50 }, { id: 554, count: 50 }, { id: 555, count: 50 }];
+    // 3 laws owned, 1 reserved for the next quest's exit: 2 spendable.
+    stageQuestTeleRunes('hunt', 45, 2, 1000, base, food);
+    const quest = plan(base, [], bank).withdraw;
+    const meal = mealPlan(food, [], bank, quest, base);
+    const laws = [...quest, ...meal].filter((i) => i.id === 563).reduce((n, i) => n + i.count, 0);
+    expect(laws).toBe(2);
+    const airs = [...quest, ...meal].filter((i) => i.id === 556).reduce((n, i) => n + i.count, 0);
+    expect(airs).toBe(6);
+});
+
 test('lawShopCanSupply and trimUnder66TeleRunes avoid empty live Law-rune shelves for scorpion and zanaris', async () => {
     const { lawShopCanSupply, trimUnder66TeleRunes } = await import('../src/quest/sweep');
     const noneEmpty = new Set<number>();
