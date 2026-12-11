@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Travel } from '../src/travel';
-import { createWorld, type Account, type PathLength } from '../src/world';
-import { createRouteCache } from '../src/world/route-cache';
+import { createRouteCache, createWorld, type Account, type PathLength } from '../src/world';
 
 const boat: Travel = { id: 'b', kind: 'boat', name: 'A to B', from: { x: 0, z: 0, level: 0 }, to: { x: 1000, z: 0, level: 0 }, coins: 30, needs: [], runes: [], run: { how: 'npc', npc: 'Captain', op: 1, options: [], deck: true }, cost: 40 };
 const from = { x: 10, z: 0, level: 0 }, to = { x: 1010, z: 0, level: 0 };

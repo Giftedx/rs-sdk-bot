@@ -11,9 +11,7 @@
 import { routeDangerAccountKey } from './danger';
 import { BANK_ITEM_CAP, TRIP_COINS, type BankStock, type TripPlan } from './trip';
 import type { Travel } from './travel';
-import { getKnownDoorFacts } from './world/filters';
-import { routeRightsKey, type RouteRightsGraph } from './world/route-cache';
-import { loadNavigationGraph } from './world/search';
+import { getKnownDoorFacts, loadNavigationGraph, routeRightsKey, type RouteRightsGraph } from './world';
 import type { Account, Tile } from './world-types';
 
 export const PLAN_CACHE_LIMIT = 256;
