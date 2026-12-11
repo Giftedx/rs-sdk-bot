@@ -6,8 +6,9 @@
 //     fails when any budget cap increased relative to --base or --base-budget (ratchet-only).
 //   bun tools/feedback-budget.ts --run-check <id> [--os linux|windows] [--strict] [--out <jsonl>] -- <cmd...>
 //     Runs a check command, appends JSONL telemetry, and exits 1 when the command fails or exceeds its OS cap.
-//   bun tools/feedback-budget.ts --audit-run <run-id> [--budget <path>] [--summary <md>] [--json <out>] [--no-cache-check]
-//     Fetches a GitHub Actions run's jobs and cache quota via gh api, checks every loop against tools/feedback-budget.json,
+//   bun tools/feedback-budget.ts --audit-run <run-id> [--budget <path>] [--workflow <ci.yml>] [--summary <md>] [--json <out>] [--no-cache-check]
+//     Fetches a GitHub Actions run's jobs and cache quota via gh api, checks every loop and every check step (the
+//     fastest instance of a matrix step against the sum of its checks' caps) against tools/feedback-budget.json,
 //     writes JSON telemetry and a Markdown step summary, and exits 1 on any budget breach.
 //   bun tools/feedback-budget.ts --telemetry-snapshot [--limit <n>] [--out <json>]
 //     Collects recent completed CI runs and emits per-loop latency statistics and cache quota health.
@@ -45,6 +46,8 @@ export interface WorkflowCheck {
   job: string;
   name: string;
   run: string;
+  /** The step's name in the run's job telemetry: its `name:`, else `Run ` and the first line of its script. */
+  step: string;
 }
 
 export interface CapRaise {
@@ -112,7 +115,7 @@ export interface CheckTelemetry {
 }
 
 export interface BudgetBreach {
-  kind: 'loop_wall' | 'loop_boot' | 'cache_quota';
+  kind: 'loop_wall' | 'loop_boot' | 'cache_quota' | 'check';
   target: string;
   actual: number;
   cap: number;
@@ -316,9 +319,10 @@ export function parseWorkflowJobsAndChecks(yml: string): { jobs: string[]; check
       script = val;
     }
 
+    const step = stepName || `Run ${script.split('\n')[0]!.trim()}`;
     for (const seg of splitShellCommands(script)) {
       if (CHECK_CMD_RE.test(seg) && !SETUP_CMD_RE.test(seg)) {
-        checks.push({ job: currentJob, name: stepName || seg.slice(0, 80), run: seg });
+        checks.push({ job: currentJob, name: stepName || seg.slice(0, 80), run: seg, step });
       }
     }
   }
@@ -486,6 +490,40 @@ export function evaluateCheckBudget(checkId: string, os: Os, elapsedSec: number,
   return null;
 }
 
+/**
+ * Per-check caps from a run's step times. The workflow runs its checks directly (not through --run-check), so each step
+ * that holds declared check commands is compared with the sum of their caps for the OS of its job. A matrix job runs
+ * the step once per instance; the fastest instance is judged, as --run-check keeps the faster of two runs: a slow check
+ * is slow on every runner, one slow runner is not a slow check. A step with a command that matches no check, or that
+ * every instance skipped, is not judged here (--declare-check covers declarations).
+ */
+export function evaluateStepCheckBudgets(rows: readonly JobTelemetry[], yml: string, budget: FeedbackBudgetConfig): BudgetBreach[] {
+  const steps = new Map<string, { job: string; step: string; ids: (string | null)[] }>();
+  for (const c of parseWorkflowJobsAndChecks(yml).checks) {
+    const key = `${c.job}\n${c.step}`;
+    const entry = steps.get(key) ?? { job: c.job, step: c.step, ids: [] };
+    entry.ids.push(Object.keys(budget.checks).find(id => c.run.includes(budget.checks[id]!.command_match)) ?? null);
+    steps.set(key, entry);
+  }
+  const breaches: BudgetBreach[] = [];
+  for (const entry of steps.values()) {
+    if (entry.ids.includes(null)) continue;
+    // A matrix job's name is its workflow job id and its matrix values: "linux (5, checks)".
+    const times = rows.filter(r => r.job_name.split(' (')[0] === entry.job).map(r => r.steps[entry.step]).filter((t): t is number => t !== undefined);
+    if (!times.length) continue;
+    const os: Os = entry.job === 'windows' ? 'windows' : 'linux';
+    const fastest = Math.min(...times);
+    const cap = entry.ids.reduce((sum, id) => sum + checkCapOf(budget, id!, os).cap_sec, 0);
+    if (fastest > cap) breaches.push({ kind: 'check', target: `${entry.ids.join('+')} (${entry.job}: ${entry.step}, fastest of ${times.length})`, actual: round1(fastest), cap, unit: 's' });
+  }
+  return breaches;
+}
+
+/** Every breach the --audit-run path judges: loop wall and boot times, Actions cache use, and per-check step times. */
+export function evaluateAuditBreaches(rows: readonly JobTelemetry[], budget: FeedbackBudgetConfig, yml: string, cacheUsage?: CacheUsage): BudgetBreach[] {
+  return [...evaluateLoopBudgets(rows, budget, cacheUsage), ...evaluateStepCheckBudgets(rows, yml, budget)];
+}
+
 /** Confirms a transient check breach by running the check once more alone; returns null if the rerun fits inside cap. */
 export function confirmCheckBreach(
   breach: CheckBreach,
@@ -644,7 +682,7 @@ if (import.meta.main) {
       '  bun tools/feedback-budget.ts --declare-check [--workflow <path>] [--budget <path>] [--base <git-ref> | --base-budget <path>]',
       '  bun tools/feedback-budget.ts --check-ratchet (--base <git-ref> | --base-budget <path>) [--budget <path>]',
       '  bun tools/feedback-budget.ts --run-check <id> [--os linux|windows] [--strict] [--out <jsonl>] -- <cmd...>',
-      '  bun tools/feedback-budget.ts --audit-run <run-id> [--repo <owner/repo>] [--budget <path>] [--summary <md>] [--json <out>] [--warn-cache | --no-cache-check]',
+      '  bun tools/feedback-budget.ts --audit-run <run-id> [--repo <owner/repo>] [--budget <path>] [--workflow <ci.yml>] [--summary <md>] [--json <out>] [--warn-cache | --no-cache-check]',
       '  bun tools/feedback-budget.ts --telemetry-snapshot [--repo <owner/repo>] [--limit <n>] [--out <json>]',
       '  bun tools/feedback-budget.ts --ratchet <telemetry.json...> [--write] [--budget <path>]',
     ].join('\n'));
@@ -781,7 +819,7 @@ if (import.meta.main) {
       const cu = ghJson<{ active_caches_size_in_bytes: number; active_caches_count: number }>(`repos/${slug}/actions/cache/usage`);
       cacheUsage = { bytes: cu.active_caches_size_in_bytes, count: cu.active_caches_count };
     }
-    const breaches = evaluateLoopBudgets(rows, budget, cacheUsage);
+    const breaches = evaluateAuditBreaches(rows, budget, readFileSync(resolve(flagVal('--workflow') ?? '.github/workflows/ci.yml'), 'utf8'), cacheUsage);
     const { fatal, warnings } = splitAuditBreaches(breaches, argv.includes('--warn-cache'));
     const md = formatTelemetrySummaryMarkdown(run.head_sha, rows, breaches, budget, cacheUsage);
     const summaryPath = flagVal('--summary') ?? process.env.GITHUB_STEP_SUMMARY;
