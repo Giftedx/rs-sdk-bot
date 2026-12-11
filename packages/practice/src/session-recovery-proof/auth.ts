@@ -111,6 +111,30 @@ export async function waitOwnerAuthLogout(readLog:()=>string,account:string,o:{r
  }
 }
 
+// Pinned World.ts:2635 refuses a new login with 5 ('Account already logged in') while the previous session's player
+// waits in logoutRequests for its LoginServer logout reply. A recovery worker that logs out within one tick exits
+// before that reply. Wait for the acknowledged logout that follows the account's latest acknowledged login.
+export async function waitPriorSessionReleased(readLog:()=>string,account:string,
+ observation:{timeoutMs:number;now?:()=>number;pause?:(ms:number)=>Promise<unknown>}={timeoutMs:30000}){
+ if(!Number.isSafeInteger(observation.timeoutMs)||observation.timeoutMs<=0)throw Error('owner auth observation deadline invalid');
+ const now=observation.now??Date.now,pause=observation.pause??(ms=>Bun.sleep(ms)),until=now()+observation.timeoutMs,a=account.toLowerCase();
+ for(;;){
+  // A request still waiting for its reply (the logout in flight) leaves the log unreadable: read it again.
+  let auth:ReturnType<typeof observeAuth>|undefined;
+  try{auth=observeAuth(readLog());}catch{}
+  if(auth){
+   const login=auth.replies.filter(r=>r.account===a&&r.type==='player_login'&&r.response===0).at(-1)?.at;
+   if(login===undefined)return {waited:false};
+   const logouts=auth.replies.filter(r=>r.account===a&&r.type==='player_logout'&&r.requestAt>=login);
+   if(logouts.some(r=>r.response!==0))throw Error('owner auth logout acknowledgement failed');
+   if(logouts.length)return {waited:true};
+  }
+  const left=until-now();
+  if(left<=0)throw Error('owner auth logout acknowledgement timeout: matching successful reply not observed');
+  await pause(Math.min(50,left));
+ }
+}
+
 // Owner preservation from server-side records only. A client getState() view can outlive a server takeover.
 export function ownerSessionEvidence(log:string,account:string,o:{since:number;releaseAt:number;ownerLoginReplyAt:number|undefined;ownerAttempt:string|undefined;latestAttemptBeforeRelease:string|undefined}){
  const a=account.toLowerCase();let mine:AttributedAuthReply[];

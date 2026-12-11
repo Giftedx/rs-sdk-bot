@@ -15,6 +15,7 @@ import * as recoveryProof from '../src/session-recovery-proof';
 import {accountDir,beginSessionAttempt} from '../../core/src/session-lifecycle';
 import {afterStalledConnection,observePartialOwner,waitOwnerAuthLogout,serveAnyHost,worldHost} from '../src/session-recovery-proof';
 import {recoveryCloseModal} from '../../core/src/session-recovery';
+import {waitPriorSessionReleased} from '../src/session-recovery-proof/auth';
 import type {Session} from '../../core/src/inprocess';
 import {recoveryCapability,fleetHandoff,publishControlFile,observeRecoveryBoundary,recoveryAuthorityInputs,recoveryMemoryGate,RECOVERY_MEMORY_WAIT_MS,type RecoveryBoundary} from '../src/session-recovery-proof';
 import {FLEET_HEARTBEAT_MAX_MS,NATIVE_RECOVERY_CHECKS,RECOVERY_BINDING_MS,assertFleetResolved,verifyNativeRecoveryProof,launchPermittedRecovery,waitForRecoveryChildBinding,recoveryPermitPaths,type ControlledRecoveryRequest} from '../../core/src/session-recovery-permit';
@@ -844,6 +845,33 @@ test('owner preservation needs server-side evidence; a stale client view after a
  expect(ownerSessionEvidence(kept,'rod',{...o,ownerLoginReplyAt:undefined}).ok).toBe(false);
  expect(ownerSessionEvidence('AUTH_REPLY {','rod',o).ok).toBe(false);
  expect(latestOwnerLoginBefore(kept,'rod',40)).toBe(21);expect(latestOwnerLoginBefore('AUTH_REPLY {','rod',40)).toBeUndefined();
+});
+test('session-check waits for the LoginServer to acknowledge the recovery logout before it logs in',async()=>{
+ // Retained failure: hosted run 48788681026, cases/completed. The recovery worker logged out at tick 1 (1796994480106)
+ // and session-check connected at 1796994480357, before the logout reply: the world refused 'Account already logged in'.
+ const login=[...authHead(),request(100,'recovery'),reply(101,'recovery')].join('\n');
+ const pending=login+'\n'+request(350,'recovery-out','rod','player_logout');
+ const released=pending+'\n'+reply(352,'recovery-out');
+ const run=(logs:string[])=>{
+  let elapsed=0,reads=0;
+  const result=waitPriorSessionReleased(()=>logs[Math.min(reads++,logs.length-1)]!,'rod',
+   {timeoutMs:100,now:()=>elapsed,pause:async ms=>{elapsed+=ms;}});
+  return {result,reads:()=>reads};
+ };
+ const delayed=run([login,pending,released]);
+ expect(await delayed.result).toEqual({waited:true});
+ expect(delayed.reads()).toBe(3);
+ // The CI case: the first read already holds the logout request without its reply.
+ const inFlight=run([pending,pending,released]);
+ expect(await inFlight.result).toEqual({waited:true});
+ expect(inFlight.reads()).toBe(3);
+ await expect(run([pending]).result).rejects.toThrow('owner auth logout acknowledgement timeout');
+ await expect(run([pending+'\n'+reply(352,'recovery-out',1)]).result).rejects.toThrow('owner auth logout acknowledgement failed');
+ expect(await run([authHead().join('\n')]).result).toEqual({waited:false});
+ // A logout of an earlier session does not release the latest login.
+ const earlier=[...authHead(),request(10,'old'),reply(11,'old'),request(20,'old-out','rod','player_logout'),reply(21,'old-out'),
+  request(100,'recovery'),reply(101,'recovery')].join('\n');
+ await expect(run([earlier]).result).rejects.toThrow('owner auth logout acknowledgement timeout');
 });
 test('owner logout observation waits for a delayed auth reply but refuses an absent or failed acknowledgement',async()=>{
  const o={since:40,releaseAt:600,ownerLoginReplyAt:21,ownerAttempt:'a2',latestAttemptBeforeRelease:'a2'};
