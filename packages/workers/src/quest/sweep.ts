@@ -167,6 +167,7 @@ import {
 } from './sweep-travel';
 import type { SweepApiOptions } from './types';
 import { withOwnedBridgeBow } from './upass-bow';
+import { withOwnedCrestMoulds } from './sweep-needs';
 
 export * from './sweep-plan';
 export * from './sweep-travel';
@@ -1201,6 +1202,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'));
             if (quest === 'ikov') base = withOwnedIkovBow(base, ownedAll, baseLevel('Ranged'));
             if (quest === 'upass') base = withOwnedBridgeBow(base, ownedAll, baseLevel('Ranged'));
+            if (quest === 'crest') base = withOwnedCrestMoulds(base, ownedAll);
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
             if (quest === 'hauntedmine' && base.has(565)) {
                 const n = base.get(565)!;
