@@ -286,9 +286,11 @@ async function equipItemFromPack(s: CombatSession, id: number, slot: number): Pr
     }
 }
 
-async function eatSharkIfLow(s: CombatSession, minHp = 45): Promise<number> {
+export async function eatSharkIfLow(s: CombatSession, minHp = 45): Promise<number> {
     let eaten = 0;
-    while ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < minHp) {
+    // The target never passes the account's maximum Hitpoints: food eaten at full HP is wasted.
+    const target = () => Math.min(minHp, s.sdk.getSkill('Hitpoints')?.baseLevel ?? minHp);
+    while ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < target()) {
         const inv = s.sdk.getInventory();
         const food = BLUE_DRAGON_FOOD_TIERS
             .map(tier => inv.find(i => i.id === tier.id))
