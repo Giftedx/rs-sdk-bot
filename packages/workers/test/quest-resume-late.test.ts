@@ -1,0 +1,213 @@
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+    DIG_STAGES, digFrom, digHeld, digJournalStage, EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
+    fishingcompoFrom, fishingcompoJournalStage, itwatchtowerFrom, itwatchtowerJournalStage, QUEST_RESUME, REGICIDE_STAGES,
+    regicideFrom, regicideHeld, regicideJournalStage, regicideSpent, resumeStart, sheepJournalStage, TROLL_STAGES, trollFrom,
+    trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
+} from '../src/quest/resume';
+import { REPO_ROOT } from '../src/quest/types';
+
+const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
+
+// The string literals of a server journal script in source order, as the client receives them: colour tags and |
+// line breaks included.
+function literals(file: string): string[] {
+    const src = readFileSync(join(REPO_ROOT, QUESTS, file), 'utf8');
+    return [...src.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
+}
+
+// A journal body made of the first literal that contains each part, in the order given.
+function journal(file: string, ...parts: string[]): string {
+    const all = literals(file);
+    return parts.map((p) => {
+        const hit = all.find((l) => l.includes(p));
+        if (hit === undefined) throw Error(`${file}: no literal with ${p}`);
+        return hit;
+    }).join('');
+}
+
+// The STAGES (or ORDER) array literal of a generated quest script.
+function scriptStages(slug: string, name = 'STAGES'): string[] {
+    const src = readFileSync(join(REPO_ROOT, 'scripts/generated', `quest-${slug}.ts`), 'utf8');
+    const m = src.match(new RegExp(`const ${name} = \\[([^\\]]*)\\]`));
+    if (!m) throw Error(`quest-${slug}.ts has no ${name}`);
+    return [...m[1]!.matchAll(/'([^']*)'/g)].map((x) => x[1]!);
+}
+
+describe('regicide resume', () => {
+    const F = 'quest_regicide/scripts/regicide_journal.rs2';
+    const struck = '@str@A courier has given me a message.||@str@King Lathas has asked me to re-enter the underground pass.||';
+
+    test('the current paragraph names the stage; struck paragraphs and a truncated journal do not', () => {
+        expect(regicideJournalStage(journal(F, '@dbl@A courier has given me'))).toBe(1);
+        expect(regicideJournalStage(journal(F, '@dbl@King Lathas has asked me'))).toBe(2);
+        expect(regicideJournalStage(struck + journal(F, '@dbl@I have met a elvish scout'))).toBe(3);
+        expect(regicideJournalStage(struck + journal(F, '@dbl@Lord Iorwerth has offered the help'))).toBe(4);
+        expect(regicideJournalStage(struck + journal(F, '@dbl@Lord Iorwerth has given me his pendant'))).toBe(5);
+        expect(regicideJournalStage(struck + journal(F, "@dbl@The tracker didn't trust me"))).toBe(5);
+        expect(regicideJournalStage(struck + journal(F, '@dbl@After proving that I was not'))).toBe(6);
+        expect(regicideJournalStage(struck + journal(F, '@dbl@I have found some tracks'))).toBe(7);
+        expect(regicideJournalStage(struck + journal(F, '@dbl@I asked the tracker about'))).toBe(8);
+        expect(regicideJournalStage(struck + journal(F, '@dbl@Pushing my way through'))).toBe(9);
+        expect(regicideJournalStage(struck + journal(F, '@dbl@I have found the camp of King Tyras'))).toBe(10);
+        expect(regicideJournalStage(struck + journal(F, 'has given me a @dre@book'))).toBe(11);
+        expect(regicideJournalStage(struck + journal(F, '@dbl@The bomb was quite hard'))).toBe(11);
+        expect(regicideJournalStage(struck + journal(F, '@dbl@The chemist read the book'))).toBe(11);
+        expect(regicideJournalStage(struck + journal(F, '@dbl@The catapult provided'))).toBe(12);
+        expect(regicideJournalStage(struck + journal(F, 'has given me a @dre@message'))).toBe(13);
+        expect(regicideJournalStage(struck + journal(F, '@dbl@When returning home I met an elf'))).toBe(14);
+        expect(regicideJournalStage(journal(F, 'will send word'))).toBe(0);
+        expect(regicideJournalStage(journal(F, 'I can start this quest by speaking to'))).toBe(0);
+        expect(regicideJournalStage('@red@QUEST COMPLETE!')).toBe(15);
+        expect(regicideJournalStage(struck)).toBeUndefined();
+    });
+
+    test('each stage maps to its start, spent and held items', () => {
+        expect(scriptStages('regicide')).toEqual([...REGICIDE_STAGES]);
+        expect([0, 1].map(regicideFrom)).toEqual([0, 0]);
+        for (let s = 2; s <= 14; s++) expect(REGICIDE_STAGES[regicideFrom(s)!] as string).toBe(`j${s}`);
+        expect(regicideFrom(15)).toBeUndefined();
+        expect([0, 1, 11, 12, 13].map(regicideSpent)).toEqual([[], [3206], [3206], [3206, 233, 1931, 3211, 1759],
+            [3206, 233, 1931, 3211, 1759, 2532, 841, 590, 952, 954]]);
+        expect([3, 4, 5, 9, 11, 12, 13].map(regicideHeld)).toEqual([[], [3216, 3224], [3216, 3224, 3208],
+            [3216, 3220, 3224, 3209, 3215], [3220, 3215, 3224, 3226, 3228], [], [3207]]);
+        expect(resumeStart(QUEST_RESUME.regicide!, 'Regicide', 1)).toEqual({ kind: 'resume', from: 0, spent: [3206], held: [], extra: [] });
+    });
+});
+
+describe('troll stronghold resume', () => {
+    const F = 'quest_troll/scripts/troll_journal.rs2';
+    test('each %troll_quest journal names its stage', () => {
+        const promised = journal(F, 'I promised');
+        expect(trollJournalStage(journal(F, 'I can start this quest by speaking to'))).toBe(0);
+        expect(trollJournalStage(promised + journal(F, 'I have to defeat the'))).toBe(10);
+        expect(trollJournalStage(promised + journal(F, 'I have defeated the Troll Champion', 'I have to find a way to get into the @dre@prison'))).toBe(20);
+        expect(trollJournalStage(promised + journal(F, 'I have defeated the Troll Champion', 'I have found my way into the prison', "I've rescued Mad Eadgar"))).toBe(30);
+        expect(trollJournalStage(journal(F, "I've rescued Godric", '.', 'I should return and tell'))).toBe(40);
+        expect(trollJournalStage(journal(F, "I've rescued Godric", ' and Mad Eadgar', 'I should return and tell'))).toBe(41);
+        expect(trollJournalStage(journal(F, 'QUEST COMPLETE!'))).toBe(50);
+    });
+    test('each stage maps to its start and held keys', () => {
+        expect(scriptStages('troll')).toEqual([...TROLL_STAGES]);
+        expect([0, 10, 20, 30, 40, 41, 50].map((s) => (trollFrom(s) === undefined ? undefined : TROLL_STAGES[trollFrom(s)!])))
+            .toEqual([undefined, 'j10', 'j20', 'j30', 'j40', 'j41', undefined]);
+        expect([10, 20, 30, 40, 41].map(trollHeld)).toEqual([[], [3135], [3136, 3137], [3137], []]);
+    });
+});
+
+describe("eadgar's ruse resume", () => {
+    const F = 'quest_eadgar/scripts/eadgar_journal.rs2';
+    test('each %eadgar_quest journal names its stage', () => {
+        const pre = journal(F, 'Sanfew asked me');
+        const cases: [string[], number][] = [
+            [['I need to find out where to get @dre@Goutweed - Mad'], 10], [['I should ask the'], 15], [['a tasty human@dbl@ for'], 20],
+            [['I need to bring Eadgar'], 30], [['hide the parrot'], 50], [['rest of Mad Eadgar'], 60],
+            [['I made the Troll potion. I should go'], 80], [['I need to make a troll truth potion'], 80],
+            [['fetch the parrot back from the @dre@'], 85], [['I fetched the parrot back', '.|@dbl@I should go tell Eadgar.'], 86],
+            [['I should give the fake man'], 87], [['key to the storeroom @dbl@'], 90], [['I should sneak in'], 100],
+            [['I snuck into the storeroom'], 101],
+        ];
+        for (const [parts, stage] of cases) expect([parts[0], eadgarJournalStage(pre + journal(F, ...parts))]).toEqual([parts[0], stage]);
+        const items = journal(F, 'fake human @dbl@to give') + '@dre@';
+        expect(eadgarJournalStage(pre + items + '|Some Dirty Clothes')).toBe(70);
+        expect(eadgarJournalStage(pre + items + '|Logs|3 raw chickens|Some Dirty Clothes')).toBe(71);
+        expect(eadgarJournalStage(journal(F, 'I can start this quest by speaking to'))).toBe(0);
+        expect(eadgarJournalStage('@red@QUEST COMPLETE!')).toBe(110);
+    });
+    test('each stage maps to its start, spent and held items; 15 and 71 refuse', () => {
+        expect(scriptStages('eadgar')).toEqual([...EADGAR_STAGES]);
+        for (const s of [10, 20, 30, 50, 60, 70, 80, 85, 86, 87, 90, 100, 101]) expect(EADGAR_STAGES[eadgarFrom(s)!] as string).toBe(`j${s}`);
+        expect([0, 15, 71, 110].map(eadgarFrom)).toEqual([undefined, undefined, undefined, undefined]);
+        expect([0, 10, 70].map(eadgarSpent)).toEqual([[], [2116, 2015], [2116, 2015, 1947, 2138]]);
+        expect([10, 60, 80, 86, 87, 90, 100, 101].map(eadgarHeld)).toEqual([[3266, 3264], [3264, 3267], [3264, 3265], [3266], [3268], [3269, 2146], [], [3261]]);
+    });
+});
+
+describe('troll romance resume', () => {
+    const F = 'quest_troll_love/scripts/troll_love_journal.rs2';
+    test('each %troll_love journal names its stage', () => {
+        const pre = journal(F, 'I have spoken to Ug', 'Aga.|');
+        const cases: [string, number][] = [['I should speak to @dre@Aga', 5], ['I should ask someone about', 10], ['I should talk to @dre@Dunstan', 15],
+            ['I need some @dre@yew', 20], ['I need to get @dre@wax', 22], ['I need to get the @dre@Trollweiss', 25], ['I should give the @dre@Trollweiss', 30],
+            ['I have to defeat @dre@Arrg', 35], ['to get my reward', 40], ['QUEST COMPLETE!', 45]];
+        for (const [part, stage] of cases) expect([part, trollloveJournalStage(pre + journal(F, part))]).toEqual([part, stage]);
+        expect(trollloveJournalStage(journal(F, 'I can start this quest by speaking to'))).toBe(0);
+    });
+    test('each stage maps to its start, spent and held items', () => {
+        expect(scriptStages('trolllove')).toEqual([...TROLLLOVE_STAGES]);
+        expect([5, 10, 15, 20, 22, 25, 30, 35, 40].map((s) => TROLLLOVE_STAGES[trollloveFrom(s)!]))
+            .toEqual(['aga', 'tenzing', 'dunstan', 'dunstan-back', 'wax', 'cave', 'flower', 'arrg', 'ugend']);
+        expect([0, 45].map(trollloveFrom)).toEqual([undefined, undefined]);
+        expect([20, 22, 25].map(trollloveSpent)).toEqual([[], [1517, 2351, 954], [1517, 2351, 954, 30, 1939]]);
+        expect([20, 22, 25, 30].map(trollloveHeld)).toEqual([[], [4083, 4085], [4084], [4086]]);
+    });
+});
+
+describe('fishing contest resume', () => {
+    const F = 'quest_fishingcompo/scripts/fishingcompo_journal.rs2';
+    test('each %fishingcompo journal names its stage; 2 and 3 refuse inside the contest', () => {
+        const pre = journal(F, '@str@The Dwarves will let me');
+        expect(fishingcompoJournalStage(journal(F, 'I can start this quest by speaking to'))).toBe(0);
+        expect(fishingcompoJournalStage(pre + journal(F, 'Fishing Contest Pass@dbl@'))).toBe(1);
+        expect(fishingcompoJournalStage(pre + journal(F, 'next to the willow'))).toBe(2);
+        expect(fishingcompoJournalStage(pre + journal(F, 'next to the pipes'))).toBe(3);
+        expect(fishingcompoJournalStage(pre + journal(F, '@str@I easily won', 'I should take the @dre@Trophy'))).toBe(4);
+        expect(fishingcompoJournalStage(journal(F, 'I scared away a vampire', 'QUEST COMPLETE!'))).toBe(5);
+        expect([1, 2, 3, 4].map(fishingcompoFrom)).toEqual([1, undefined, undefined, 4]);
+        const fc = QUEST_RESUME.fishingcompo!;
+        expect(resumeStart(fc, 'Fishing Contest', 1)).toEqual({ kind: 'resume', from: 1, spent: [], held: [27], extra: [] });
+        expect(resumeStart(fc, 'Fishing Contest', 4)).toEqual({ kind: 'resume', from: 4, spent: [952, 307, 313, 1550, 995], held: [26], extra: [] });
+    });
+});
+
+describe('sheep shearer resume', () => {
+    test('the balls still owed name the stage; every started stage skips the quest offer', () => {
+        const pre = '@str@I asked Farmer Fred, near Lumbridge, for a quest. Fred|@str@said he\'d pay me for shearing his sheep for him!||';
+        expect(sheepJournalStage(`${pre}@dbl@I need to collect 20 more @dre@balls of wool.`)).toBe(1);
+        expect(sheepJournalStage(`${pre}@dbl@I need to collect 1 more @dre@balls of wool.`)).toBe(20);
+        expect(sheepJournalStage('@dbl@I can start this quest by speaking to @dre@Farmer Fred @dbl@at his|')).toBe(0);
+        expect(sheepJournalStage('@red@QUEST COMPLETE!')).toBe(22);
+        const sheep = QUEST_RESUME.sheep!;
+        expect([0, 1, 7, 20].map((s) => sheep.from!(s))).toEqual([undefined, 1, 1, 1]);
+        expect(resumeStart(sheep, 'Sheep Shearer', 7)).toEqual({ kind: 'resume', from: 1, spent: [], held: [], extra: [] });
+    });
+});
+
+describe('dig site resume', () => {
+    const F = 'quest_itexam/scripts/itexam_journal.rs2';
+    test('each %itexamlevel journal names its stage', () => {
+        const pre = journal(F, '@str@I should speak to the Examiner');
+        expect(digJournalStage(journal(F, 'I can start this quest by speaking to'))).toBe(0);
+        expect(digJournalStage(pre + journal(F, '|@dbl@I should take the @dre@letter'))).toBe(1);
+        expect(digJournalStage(pre + journal(F, '|@dbl@I need to return the @dre@letter'))).toBe(1);
+        expect(digJournalStage(pre + journal(F, 'study for my first exam'))).toBe(2);
+        expect(digJournalStage(pre + journal(F, 'study for my second exam'))).toBe(3);
+        expect(digJournalStage(pre + journal(F, 'study for my third exam'))).toBe(4);
+        expect(digJournalStage(pre + journal(F, '|@dbl@I need a find from the site'))).toBe(5);
+        expect(digJournalStage(pre + journal(F, '|@str@I need a find from the site', '|@dbl@I need to @dre@investigate'))).toBe(6);
+        expect(digJournalStage(pre + journal(F, '|@str@I need to investigate', '|@dbl@I need to ignite'))).toBe(7);
+        expect(digJournalStage(pre + journal(F, '|@str@I need to ignite', '|@dbl@I should look for an interesting'))).toBe(8);
+        expect(digJournalStage(pre + journal(F, '|@str@I need a find from the site'))).toBeUndefined();
+    });
+    test('stages 1-5 start at their block; the cave stages refuse', () => {
+        expect(scriptStages('dig', 'ORDER')).toEqual([...DIG_STAGES]);
+        expect([1, 2, 3, 4, 5].map((s) => DIG_STAGES[digFrom(s)!])).toEqual(['', 'errands', 'e2', 'e3', 'talisman']);
+        expect([0, 6, 7, 8, 9].map(digFrom)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+        expect([1, 5, 6].map(digHeld)).toEqual([[682, 683, 669], [669, 670, 676, 681, 696, 702, 703, 704], []]);
+    });
+});
+
+describe('watch tower resume', () => {
+    const F = 'quest_itwatchtower/scripts/itwatchtower_journal.rs2';
+    test('the current stage line names 1 and 11; a struck first line does not name 1', () => {
+        const struck = journal(F, '@str@I accepted the challenge');
+        expect(itwatchtowerJournalStage(journal(F, '@dbl@I accepted the challenge', 'I found some @dre@fingernails'))).toBe(1);
+        expect(itwatchtowerJournalStage(struck + journal(F, 'deal with the tribal ogres'))).toBe(2);
+        expect(itwatchtowerJournalStage(struck + journal(F, 'throw the @dre@lever'))).toBe(11);
+        expect(itwatchtowerJournalStage(struck)).toBeUndefined();
+        expect([1, 2, 5, 10, 11].map(itwatchtowerFrom)).toEqual([1, undefined, undefined, undefined, 11]);
+        expect(resumeStart(QUEST_RESUME.itwatchtower!, 'Watch Tower', 1)).toEqual({ kind: 'resume', from: 1, spent: [], held: [2384], extra: [] });
+    });
+});

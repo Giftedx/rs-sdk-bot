@@ -433,16 +433,278 @@ export function deathHeld(stage: number): readonly number[] {
     return out;
 }
 
+// A phrase that starts in the current-stage colour (@dbl@ or @dre@), with any colour tag or space between its words. A
+// journal that prints every reached stage strikes the earlier ones through (@str@), so only the current stage's own
+// paragraph starts this way.
+function currentLine(phrase: string): RegExp {
+    const words = phrase.split(' ').map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    return new RegExp(`@(?:dbl|dre)@${words.join('(?:\\s|@[a-z0-9]+@)+')}`, 'i');
+}
+
 // Regicide: %regicide_quest (varp 328, quests/quest_regicide/configs/quest_regicide.constant; complete 15). Stage 1 is set
 // by the King's messenger before talking to King Lathas (regicide_kings_messenger.rs2:24-26), so the quest enters with a
-// started journal and quest-regicide.ts runs from start (RG_FROM=start).
+// started journal. regicide_journal.rs2 prints a paragraph for every reached stage, struck through below the current
+// one, and split_init keeps 49 lines (player/scripts/quest_journal.rs2:3): a late journal can lose its last lines. So
+// only the current stage's own paragraph names a stage, and a journal without it names none (the sweep refuses).
 export function regicideJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 15;
-    if (/King Lathas has asked me to re-enter/i.test(text)) return 2;
-    if (/A courier has given me a message/i.test(text)) return 1;
+    const at = (phrase: string) => currentLine(phrase).test(body);
+    if (at('When returning home I met an elf')) return 14;
+    if (at('Lord Iorwerth has given me a message')) return 13;
+    if (at('The catapult provided a great way')) return 12;
+    if (at('Lord Iorwerth has given me a book') || at('The bomb was quite hard to make') || at('The chemist read the book')) return 11;
+    if (at('I have found the camp of King Tyras')) return 10;
+    if (at('Pushing my way through the undergrowth')) return 9;
+    if (at('I asked the tracker about the tracks')) return 8;
+    if (at('I have found some tracks leading off')) return 7;
+    if (at('After proving that I was not a bandit')) return 6;
+    if (at('Lord Iorwerth has given me his pendant') || at("The tracker didn't trust me")) return 5;
+    if (at('Lord Iorwerth has offered the help')) return 4;
+    if (at('I have met a elvish scout party')) return 3;
+    if (at('King Lathas has asked me to re-enter')) return 2;
+    if (at('A courier has given me a message')) return 1;
     if (/King Lathas will send word/i.test(text) || /I can start this quest by speaking to King Lathas/i.test(text)) return 0;
     return undefined;
+}
+
+// quest-regicide.ts STAGES: the debug stages, then j2-j14, one start for each journal stage. Every jN start begins at the
+// preset tile in King Lathas's room. j2-j10 and j12 cross the Underground Pass first (pass(1)), j11 teleports to Falador,
+// j13 walks down to the Arianwyn zone, j14 talks to King Lathas.
+export const REGICIDE_STAGES = ['start', 'tir1', 't8', 'falador', 'up2', 'tir2', 'home',
+    'j2', 'j3', 'j4', 'j5', 'j6', 'j7', 'j8', 'j9', 'j10', 'j11', 'j12', 'j13', 'j14'] as const;
+export function regicideFrom(stage: number): number | undefined {
+    if (stage <= 1) return 0;
+    const at = REGICIDE_STAGES.indexOf(`j${stage}` as (typeof REGICIDE_STAGES)[number]);
+    return at < 0 ? undefined : at;
+}
+const RG = { summons: 3206, pendant: 3208, sulphur: 3209, sulphurDust: 3215, barrel: 3216, tar: 3220, cloth: 3224, rawRabbit: 3226, rabbit: 3228, message: 3207 };
+// The furnace, the still and the bomb take the pestle, pot, limestone and wool items at stage 11 -> 12; the second pass
+// and the Underground Pass kit (arrows, bow, tinderbox, spade, rope) are done at 13.
+export function regicideSpent(stage: number): readonly number[] {
+    if (stage >= 13) return [RG.summons, 233, 1931, 3211, 1759, 2532, 841, 590, 952, 954];
+    if (stage >= 12) return [RG.summons, 233, 1931, 3211, 1759];
+    return stage >= 1 ? [RG.summons] : [];
+}
+export function regicideHeld(stage: number): readonly number[] {
+    if (stage === 5) return [RG.barrel, RG.cloth, RG.pendant];
+    if (stage >= 4 && stage <= 7) return [RG.barrel, RG.cloth];
+    if (stage >= 8 && stage <= 10) return [RG.barrel, RG.tar, RG.cloth, RG.sulphur, RG.sulphurDust];
+    if (stage === 11) return [RG.tar, RG.sulphurDust, RG.cloth, RG.rawRabbit, RG.rabbit];
+    if (stage === 13) return [RG.message];
+    return [];
+}
+
+// Troll Stronghold: %troll_quest (varp 317), quests/quest_troll/configs/quest_troll.constant (started 10, Dad 20, prison
+// 30, Godric 40) and quest.constant (complete 50); troll_journal.rs2. Stage 41 is 40 with Mad Eadgar freed too
+// ("I've rescued Godric and Mad Eadgar."): Eadgar's Ruse needs him freed (quest_eadgar.rs2:129-131).
+export function trollJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 50;
+    if (/I've rescued Godric and Mad Eadgar/i.test(text)) return 41;
+    if (/I've rescued Godric/i.test(text)) return 40;
+    if (/I have found my way into the prison/i.test(text)) return 30;
+    if (/I have defeated the Troll Champion/i.test(text)) return 20;
+    if (/I promised Denulth that I would rescue Godric/i.test(text)) return 10;
+    if (/I can start this quest by speaking to Denulth/i.test(text)) return 0;
+    return undefined;
+}
+
+// quest-troll.ts STAGES: the debug stages, then the starts beside Denulth for each journal stage.
+export const TROLL_STAGES = ['start', 'arena', 'inside', 'back', 'j10', 'j20', 'j30', 'j40', 'j41'] as const;
+export function trollFrom(stage: number): number | undefined {
+    const at = TROLL_STAGES.indexOf(`j${stage}` as (typeof TROLL_STAGES)[number]);
+    return at < 0 ? undefined : at;
+}
+// The prison key until the prison door takes it (quest_troll.rs2:221-230); the cell keys until their cells take them
+// (:283-305). Twig and Berry give a key only when the pack holds none (troll_stronghold_camp_guard.rs2:69-75).
+export function trollHeld(stage: number): readonly number[] {
+    if (stage === 20) return [3135];
+    if (stage === 30) return [3136, 3137];
+    if (stage === 40) return [3137];
+    return [];
+}
+
+// Eadgar's Ruse: %eadgar_quest (varp 335), quests/quest_eadgar/configs/quest_eadgar.constant and quest.constant (complete
+// 110); eadgar_journal.rs2 prints the reached stages struck through and the current one. Stage 71 is 70 with items other
+// than the dirty clothes still owed; stage 101 is 100 with the goutweed in the pack. Stage 15 (Eadgar before Burntmeat)
+// never comes from quest-eadgar.ts, which asks Burntmeat first; 20 and 25 share one journal line and read as 20.
+export function eadgarJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 110;
+    if (/I snuck into the storeroom and got some goutweed\. I should bring this to Sanfew/i.test(text)) return 101;
+    if (/I should sneak in and get some goutweed/i.test(text)) return 100;
+    if (/I should get the key to the storeroom and unlock it/i.test(text)) return 90;
+    if (/I should give the fake man to the Troll cook/i.test(text)) return 87;
+    if (/I fetched the parrot back from the Troll prison rack\. I should go tell Eadgar/i.test(text)) return 86;
+    if (/I need to fetch the parrot back from the prison rack/i.test(text)) return 85;
+    if (/I made the Troll potion\. I should go give it to Mad Eadgar|I need to make a troll truth potion/i.test(text)) return 80;
+    if (/I still need to bring him:/i.test(text)) {
+        const owed = text.slice(text.search(/I still need to bring him:/i));
+        return /Logs|raw chicken|sheaves of grains|sheaf of grain/i.test(owed) ? 71 : 70;
+    }
+    if (/I should go and find out the rest of Mad Eadgar's plan/i.test(text)) return 60;
+    if (/I need to hide the parrot somewhere/i.test(text)) return 50;
+    if (/I need to bring Eadgar a parrot from the Zoo/i.test(text)) return 30;
+    if (/I need to get a tasty human for the Troll Cook/i.test(text)) return 20;
+    if (/I should ask the Troll Cook/i.test(text)) return 15;
+    if (/I need to find out where to get Goutweed - Mad Eadgar may be able to help/i.test(text)) return 10;
+    if (/I can start this quest by speaking to Sanfew/i.test(text)) return 0;
+    return undefined;
+}
+
+// quest-eadgar.ts STAGES: the debug stages, then the starts beside Parroty Pete for each journal stage.
+export const EADGAR_STAGES = ['start', 'sanfew', 'leg1', 'rack1', 'items', 'robe', 'potion', 'rack2', 'fakeman', 'store',
+    'j10', 'j20', 'j30', 'j50', 'j60', 'j70', 'j80', 'j85', 'j86', 'j87', 'j90', 'j100', 'j101'] as const;
+export function eadgarFrom(stage: number): number | undefined {
+    const at = EADGAR_STAGES.indexOf(`j${stage}` as (typeof EADGAR_STAGES)[number]);
+    return at < 0 ? undefined : at;
+}
+const EA = { chunks: 2116, vodka: 2015, grain: 1947, chicken: 2138, parrot: 3266, ground: 3264, robe: 3267, potion: 3265, fakeMan: 3268, key: 3269, goutweed: 3261, burnt: 2146 };
+// The parrot is caught before Sanfew (quest-eadgar.ts start), Eadgar takes the grain and chickens at 60 -> 70
+// (quest_eadgar.rs2:224-357). The logs stay staged: a lost ground thistle needs a fire again.
+export function eadgarSpent(stage: number): readonly number[] {
+    if (stage >= 70) return [EA.chunks, EA.vodka, EA.grain, EA.chicken];
+    return stage >= 10 ? [EA.chunks, EA.vodka] : [];
+}
+export function eadgarHeld(stage: number): readonly number[] {
+    if (stage >= 10 && stage <= 50) return [EA.parrot, EA.ground];
+    if (stage >= 60 && stage <= 70) return [EA.ground, EA.robe];
+    if (stage === 80) return [EA.ground, EA.potion];
+    if (stage === 86) return [EA.parrot];
+    if (stage === 87) return [EA.fakeMan];
+    if (stage === 90) return [EA.key, EA.burnt];
+    if (stage === 101) return [EA.goutweed];
+    return [];
+}
+
+// Troll Romance: %troll_love (varp 385), quests/quest_troll_love/configs/quest_troll_love.constant (complete 45);
+// troll_love_journal.rs2 prints the current stage's line in @dbl@ after the struck-through ones.
+export function trollloveJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 45;
+    if (/I should talk to Ug to get my reward/i.test(text)) return 40;
+    if (/I have to defeat Arrg/i.test(text)) return 35;
+    if (/I should give the Trollweiss to Ug/i.test(text)) return 30;
+    if (/I need to get the Trollweiss from the plateau/i.test(text)) return 25;
+    if (/I need to get wax, swamp tar and a cake tin/i.test(text)) return 22;
+    if (/I need some yew or maple logs, an iron bar and rope/i.test(text)) return 20;
+    if (/I should talk to Dunstan about the sled/i.test(text)) return 15;
+    if (/I should ask someone about Trollweiss/i.test(text)) return 10;
+    if (/I should speak to Aga/i.test(text)) return 5;
+    if (/I can start this quest by speaking to Ug/i.test(text)) return 0;
+    return undefined;
+}
+// quest-trolllove.ts STAGES (one block each, in order; every start is beside Ug, the preset tile).
+export const TROLLLOVE_STAGES = ['start', 'aga', 'tenzing', 'dunstan', 'dunstan-back', 'wax', 'cave', 'flower', 'arrg', 'ugend'] as const;
+const TROLLLOVE_FROM: Readonly<Record<number, (typeof TROLLLOVE_STAGES)[number]>> = {
+    5: 'aga', 10: 'tenzing', 15: 'dunstan', 20: 'dunstan-back', 22: 'wax', 25: 'cave', 30: 'flower', 35: 'arrg', 40: 'ugend',
+};
+export function trollloveFrom(stage: number): number | undefined {
+    const name = TROLLLOVE_FROM[stage];
+    return name === undefined ? undefined : TROLLLOVE_STAGES.indexOf(name);
+}
+// Dunstan takes the logs, iron bar and rope for the sled (22); the sled wax takes the wax and the swamp tar and gives
+// the cake tin back (quest_troll_love.rs2:67-98).
+export function trollloveSpent(stage: number): readonly number[] {
+    if (stage >= 25) return [1517, 2351, 954, 30, 1939];
+    return stage >= 22 ? [1517, 2351, 954] : [];
+}
+export function trollloveHeld(stage: number): readonly number[] {
+    if (stage === 22) return [4083, 4085];
+    if (stage === 25) return [4084];
+    if (stage === 30) return [4086];
+    return [];
+}
+
+// Fishing Contest: %fishingcompo (quest_fishingcompo.constant; complete 5). At 2 and 3 the account is in the contest:
+// Morris's gate opens Bonzo's "calling it quits" choice from inside (quest_fishingcompo.rs2:22-29), which the sweep's
+// walk to the start tile does not answer, so those stages refuse.
+export function fishingcompoJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 5;
+    if (/I easily won the contest by catching some Giant Carp\. I should take the Trophy/i.test(text)) return 4;
+    if (/My fishing spot in the contest is next to the pipes/i.test(text)) return 3;
+    if (/My fishing spot in the contest is next to the willow tree/i.test(text)) return 2;
+    if (/They gave me a Fishing Contest Pass to enter the contest/i.test(text)) return 1;
+    if (/I can start this quest by speaking to the Dwarves/i.test(text)) return 0;
+    return undefined;
+}
+export function fishingcompoFrom(stage: number): number | undefined {
+    return stage === 1 || stage === 4 ? stage : undefined;
+}
+
+// Sheep Shearer: %sheep (quest_sheep.constant: started 1, last wool 20; quest.constant complete 22). The journal names
+// the balls still owed: 20 - (%sheep - 1) (sheep_journal.rs2:13-15).
+export function sheepJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 22;
+    const owed = text.match(/I need to collect (\d+) more balls of wool/i);
+    if (owed) {
+        const stage = 21 - Number(owed[1]);
+        return stage >= 1 && stage <= 20 ? stage : undefined;
+    }
+    if (/I can start this quest by speaking to Farmer Fred/i.test(text)) return 0;
+    return undefined;
+}
+
+// The Dig Site: %itexamlevel (quest_itexam.constant; quest.constant complete 9). itexam_journal.rs2 prints a distinct
+// line for the current stage, except stage 5, whose line differs from the passed one only in colour.
+export function digJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 9;
+    if (currentLine('I should look for an interesting find').test(body)) return 8;
+    if (currentLine('I need to ignite the explosive compound').test(body)) return 7;
+    if (currentLine('I need to investigate the dig shafts').test(body)) return 6;
+    if (currentLine('I need a find from the site to impress').test(body)) return 5;
+    if (/I need to study for my third exam/i.test(text)) return 4;
+    if (/I need to study for my second exam/i.test(text)) return 3;
+    if (/I need to study for my first exam/i.test(text)) return 2;
+    if (currentLine('I need to return the letter of recommendation').test(body) || currentLine('I should take the letter').test(body)) return 1;
+    if (/I can start this quest by speaking to the Examiner/i.test(text)) return 0;
+    return undefined;
+}
+// quest-dig.ts ORDER (DIG_FROM): every start is beside the examiner. Stage 1 runs the first block, which skips the
+// letter and the curator when the pack holds the stamped letter. Stages 6-8 refuse: at 6 a winch can hold a tied rope
+// already, and a rope used on a tied winch goes down into the other cave (area_digsite.rs2:652-661); quest-dig.ts has
+// no start after the compound for 7 and 8.
+export const DIG_STAGES = ['', 'errands', 'e2', 'e3', 'talisman', 'cave'] as const;
+export function digFrom(stage: number): number | undefined {
+    return stage >= 1 && stage <= 5 ? stage - 1 : undefined;
+}
+const DIG = { letter: 682, stamped: 683, jar: 669, brush: 670, trowel: 676, talisman: 681, cert1: 691, cert2: 692, cert3: 693,
+    invite: 696, tablet: 699, powder: 700, nitrate: 701, liquid: 702, nitro: 703, ground: 704, mix1: 705, mix2: 706, compound: 707, root: 708, key: 709, uncutOpal: 1625 };
+// Student 2 takes the opal at 4 -> 5 (student2.rs2:253-283); the opal is not staged, so nothing is spent before 5.
+export function digHeld(stage: number): readonly number[] {
+    if (stage === 1) return [DIG.letter, DIG.stamped, DIG.jar];
+    if (stage === 2) return [DIG.jar, DIG.brush];
+    if (stage === 3) return [DIG.jar, DIG.brush, DIG.trowel, DIG.liquid, DIG.nitro, DIG.ground];
+    if (stage === 4) return [DIG.jar, DIG.brush, DIG.trowel, DIG.liquid, DIG.nitro, DIG.ground, DIG.uncutOpal];
+    if (stage === 5) return [DIG.jar, DIG.brush, DIG.trowel, DIG.talisman, DIG.invite, DIG.liquid, DIG.nitro, DIG.ground];
+    return [];
+}
+
+// Watch Tower: %itwatchtower (quest_itwatchtower.constant; quest.constant complete 13). quest-itwatchtower.ts gates its
+// steps on items, places and dialogue text, not on %itwatchtower_bits or %gutanoth_gold, which the journal shows only in
+// part: it resumes at 1 (the fingernails) and 11 (the lever), and the stages between refuse.
+export function itwatchtowerJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 13;
+    if (/Now I need to throw the lever to activate the shield/i.test(text)) return 11;
+    if (/I have made the ogre potion\. I gave the potion to the wizard/i.test(text)) return 10;
+    if (/I tried to defeat the shamans, but they are protected/i.test(text)) return 9;
+    if (/I need to defeat the ogre shamans and find the other crystals/i.test(text)) return 8;
+    if (/the other crystals are in the shamans' enclave/i.test(text)) return 7;
+    if (/I have solved the guard's puzzle/i.test(text)) return 6;
+    if (/Some guards gave me a puzzle to solve/i.test(text)) return 5;
+    if (/I gave the ogre relic to the north west guard/i.test(text)) return 4;
+    if (/Now I need to deal with the tribal ogres/i.test(text)) return 2;
+    if (currentLine('I accepted the challenge of finding the lost').test(body)) return 1;
+    if (/I can start this quest by speaking to the Watchtower wizard/i.test(text)) return 0;
+    return undefined;
+}
+export function itwatchtowerFrom(stage: number): number | undefined {
+    return stage === 1 || stage === 11 ? stage : undefined;
 }
 
 // Tai Bwo Wannai Trio: %tbwt_main (varp 320), quests/quest_tbwt/configs/quest_tbwt.constant (started 3,
@@ -676,10 +938,25 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: (stage) => (stage >= 3 ? [BALL_CHEESE] : []),
         held: (stage) => (stage === 2 ? [BALL_MAGNET] : stage === 3 || stage === 5 ? [BALL_SHED_KEY] : []),
     },
-    regicide: {
-        key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15,
-        from: (stage) => (stage <= 1 ? 1 : undefined),
-        spent: (stage) => (stage >= 1 ? [3206] : []),
+    regicide: { key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15, from: regicideFrom, spent: regicideSpent, held: regicideHeld },
+    troll: { key: 'troll', title: /Troll Stronghold/i, stage: trollJournalStage, complete: 50, from: trollFrom, held: trollHeld },
+    // Stages 15 and 71 refuse. 15 never comes from quest-eadgar.ts. At 71 Eadgar still owes part of the items, the
+    // staged pack holds the full counts, and the items talk waits for an empty grain stack (quest-eadgar.ts items).
+    eadgar: { key: 'eadgar', title: /Eadgar's Ruse/i, stage: eadgarJournalStage, complete: 110, from: eadgarFrom, spent: eadgarSpent, held: eadgarHeld },
+    trolllove: { key: 'troll_love', title: /Troll Romance/i, stage: trollloveJournalStage, complete: 45, from: trollloveFrom, spent: trollloveSpent, held: trollloveHeld },
+    // The pass for Morris's gate at 1; the trophy for the dwarf at 4, where the contest kit stays in the bank.
+    fishingcompo: {
+        key: 'fishingcompo', title: /Fishing Contest/i, stage: fishingcompoJournalStage, complete: 5, from: fishingcompoFrom,
+        spent: (stage) => (stage >= 4 ? [952, 307, 313, 1550, 995] : []),
+        held: (stage) => (stage === 1 ? [27] : stage === 4 ? [26] : []),
+    },
+    // Fred takes the balls one at a time until %sheep reaches 20, then the last one with the completion
+    // (fred_the_farmer.rs2:64-84): the 20 staged balls cover every stage.
+    sheep: { key: 'sheep', title: /Sheep Shearer/i, stage: sheepJournalStage, complete: 22, from: (stage) => (stage >= 1 && stage <= 20 ? 1 : undefined) },
+    dig: { key: 'itexam', title: /The Dig Site/i, stage: digJournalStage, complete: 9, from: digFrom, held: digHeld },
+    itwatchtower: {
+        key: 'itwatchtower', title: /Watch Tower/i, stage: itwatchtowerJournalStage, complete: 13, from: itwatchtowerFrom,
+        held: (stage) => (stage === 1 ? [2384] : []),
     },
     horror: {
         key: 'horror',

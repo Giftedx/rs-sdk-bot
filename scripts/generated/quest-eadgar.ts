@@ -48,11 +48,24 @@ const RACK = { id: 3821, x: 2828, z: 10096 };               // level 0
 const STORE_DOOR = { id: 3810, x: 2869, z: 10085 };         // level 0, south wall
 const CRATE = { id: 3822, x: 2856, z: 10074 };              // level 0
 
-const FROM = process.env.EA_FROM ?? 'start';
-const STAGES = ['start', 'sanfew', 'leg1', 'rack1', 'items', 'robe', 'potion', 'rack2', 'fakeman', 'store'];
-const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
+// EA_FROM names a debug stage. The quest sweep's start for a started journal (packages/workers/src/quest/resume.ts
+// EADGAR_STAGES) is jN, beside Parroty Pete with %eadgar_quest N: the run teleports to Falador, goes on to the place
+// where stage N continues (resumeTo below), and runs the debug block RESUME_BLOCK[N] without the steps that stage N
+// shows done.
+const STAGES = ['start', 'sanfew', 'leg1', 'rack1', 'items', 'robe', 'potion', 'rack2', 'fakeman', 'store',
+    'j10', 'j20', 'j30', 'j50', 'j60', 'j70', 'j80', 'j85', 'j86', 'j87', 'j90', 'j100', 'j101'];
+const RESUME_BLOCK: Readonly<Record<number, string>> = {
+    10: 'leg1', 20: 'leg1', 30: 'leg1', 50: 'rack1', 60: 'items', 70: 'robe', 80: 'potion', 85: 'rack2', 86: 'rack2',
+    87: 'fakeman', 90: 'fakeman', 100: 'store', 101: 'store',
+};
 
 const q = await openQuest({ cap: 7000, eatAt: 40, food: [385, 373, 379, 365, 361, 329, 333], burst: true });
+const START = q.stageName('EA_FROM', STAGES);
+// The journal stage of a jN start, else 0; done(n): the journal shows stage n reached.
+const R = START.startsWith('j') ? Number(START.slice(1)) : 0;
+const done = (n: number) => R >= n;
+const FROM = R ? RESUME_BLOCK[R]! : START;
+const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -164,8 +177,12 @@ try {
         await q.walk('to secret door', [{ x: SECRET.x, z: SECRET.z - 1, tol: 1 }]);
         await op('secret door', SECRET, () => z() > 10000);
     };
+    // A jN start that ends its walk on level 0 (resumeL0) goes up from there for its first block only; every later block
+    // comes from Eadgar's cave. Any climb from level 0 clears it.
+    let resumeL0 = false;
     // Level 0 (back part) to level 1 west of the prison door.
     const l0ToL1 = async () => {
+        resumeL0 = false;
         await q.walk('to l0 stairs', [{ x: L0_STAIRS.x, z: L0_STAIRS.z - 1, tol: 1 }]);
         await op('l0 stairs', L0_STAIRS, () => lv() === 1);
         await q.walk('to prison door in', [{ x: PRISON_DOOR.x, z: PRISON_DOOR.z, tol: 0 }]);
@@ -249,6 +266,24 @@ try {
         await useItem('grind', ITEM.pestle, ITEM.dried, () => q.has(ITEM.ground));
     };
 
+    // A jN start: Falador, then Taverley and the stronghold's back door (level 0), and for some stages on to Eadgar or
+    // to level 1. The robe stage (70) talks to Tegid from Falador, and 101 takes the goutweed straight to Sanfew.
+    if (R) {
+        await falador(R === 70 ? TEGID : SANFEW_STAIRS);
+        if (R !== 70 && R !== 101) {
+            await q.walk('to sanfew stairs', [{ x: SANFEW_STAIRS.x + 1, z: SANFEW_STAIRS.z + 1, tol: 1 }]);
+            await toStronghold();
+        }
+        if (R === 60 || R === 80 || R === 86) {
+            await l0ToL1();
+            await l1Out();
+            if (R === 80 && !q.has(ITEM.ground)) await thistle();
+            await toEadgar();
+        }
+        if (R === 100) await l0ToL1();
+        resumeL0 = R !== 70 && R !== 101 && lv() === 0 && z() > 10000;
+        q.milestone(`resume ${R}`);
+    }
     if (from('start')) {
         // 1. Pete: "When did you add it?" (bit 0), "What do you feed them?" (bit 11); the chunks on the vodka; the
         // alco-chunks on the hatch catch the drunk parrot (queued).
@@ -274,19 +309,24 @@ try {
     if (from('leg1')) {
         // 3. Burntmeat first (20), out of the top exit, Eadgar twice (30, then the parrot: 50).
         await l0ToL1();
-        await q.talk('burntmeat 1', /^burntmeat$/i, [], () => q.sawText(/go fetch that for you then/i), BURNTMEAT, 60);
-        q.milestone(20);
+        if (!done(20)) {
+            await q.talk('burntmeat 1', /^burntmeat$/i, [], () => q.sawText(/go fetch that for you then/i), BURNTMEAT, 60);
+            q.milestone(20);
+        }
         await l1Out();
-        await thistle();
+        if (!q.has(ITEM.ground)) await thistle();
         await toEadgar();
-        await eadgar('eadgar 1', [], () => q.sawText(/first of all, i will need a parrot/i));
-        q.milestone(30);
+        if (!done(30)) {
+            await eadgar('eadgar 1', [], () => q.sawText(/first of all, i will need a parrot/i));
+            q.milestone(30);
+        }
         await eadgar('eadgar 2', [], () => q.sawText(/that's the plan/i));
         q.milestone(50);
     }
     if (from('rack1')) {
         // 4. The parrot under the rack in the prison (60).
-        await eadgarToL1();
+        if (resumeL0) await l0ToL1();
+        else await eadgarToL1();
         await l1ToL0();
         await toRack();
         let t0 = q.s.tick();
@@ -309,36 +349,46 @@ try {
         await toStronghold();
         await l0ToL1();
         await l1Out();
+        // The thistle grows by Eadgar's cave; a resumed run can come without the ground thistle.
+        if (!q.has(ITEM.ground)) await thistle();
         await toEadgar();
     }
     if (from('potion')) {
         // 7. The robe (80), the ground thistle into the ranarr potion, the potion (85).
-        await eadgar('eadgar robe', [], () => q.sawText(/back with that soon/i));
-        q.milestone(80);
+        if (!done(80)) {
+            await eadgar('eadgar robe', [], () => q.sawText(/back with that soon/i));
+            q.milestone(80);
+        }
         await useItem('troll potion', ITEM.ground, ITEM.ranarr, () => q.has(ITEM.potion));
         await eadgar('eadgar potion', [], () => !q.has(ITEM.potion));
         q.milestone(85);
     }
     if (from('rack2')) {
         // 8. The parrot back from the rack (86), Eadgar's fake man (87, queued).
-        await eadgarToL1();
-        await l1ToL0();
-        await toRack();
-        await op('rack', RACK, () => q.has(ITEM.parrot), 10);
-        await closeDlg();
-        q.milestone(86);
-        await l0ToL1();
-        await l1Out();
-        await toEadgar();
+        if (!done(86)) {
+            if (resumeL0) await l0ToL1();
+            else await eadgarToL1();
+            await l1ToL0();
+            await toRack();
+            await op('rack', RACK, () => q.has(ITEM.parrot), 10);
+            await closeDlg();
+            q.milestone(86);
+            await l0ToL1();
+            await l1Out();
+            await toEadgar();
+        }
         await eadgar('eadgar parrot', [], () => q.has(ITEM.fakeMan));
         q.milestone(87);
     }
     if (from('fakeman')) {
         // 9. Burntmeat takes the fake man (90); the drawer's fake bottom holds the storeroom key.
-        await eadgarToL1();
+        if (resumeL0) await l0ToL1();
+        else await eadgarToL1();
         await q.walk('to burntmeat', [{ x: BURNTMEAT.x, z: BURNTMEAT.z + 1, tol: 2 }]);
-        await q.talk('burntmeat 2', /^burntmeat$/i, [/i'll be going now/i], () => q.has(ITEM.burnt), BURNTMEAT, 60);
-        q.milestone(90);
+        if (!done(90)) {
+            await q.talk('burntmeat 2', /^burntmeat$/i, [/i'll be going now/i], () => q.has(ITEM.burnt), BURNTMEAT, 60);
+            q.milestone(90);
+        }
         await q.walk('to drawers', [{ x: DRAWERS.x, z: DRAWERS.z + 1, tol: 1 }]);
         for (let i = 0; i < 4 && !q.has(ITEM.key); i++) {
             const d = q.findLoc((l: any) => /drawers/i.test(l.name) && Math.abs(l.x - DRAWERS.x) <= 2 && Math.abs(l.z - DRAWERS.z) <= 1);
@@ -350,86 +400,88 @@ try {
         q.milestone('key');
     }
     if (from('store')) {
-        // 10. Down the kitchen stairs, the storeroom door (100), the goutweed crate (the sleeping guard's club only
-        // knocks the bot out after the goutweed is in the pack, quest_eadgar.rs2:547-568).
-        await q.walk('to kitchen stairs', [{ x: L1_KITCHEN_DOWN.x, z: L1_KITCHEN_DOWN.z - 1, tol: 1 }]);
-        await op('kitchen stairs', L1_KITCHEN_DOWN, () => lv() === 0);
-        await q.walk('to store door', [{ x: STORE_DOOR.x, z: STORE_DOOR.z - 1, tol: 0 }]);
-        const t0 = q.s.tick();
-        await op('store door', STORE_DOOR, () => msgSince(/you unlock the door/i, t0) || z() >= STORE_DOOR.z);
-        q.milestone(100);
-        // The patrolling guards throw a club at a player on or ahead of their path; the knock-out puts the bot at
-        // 2849,10080 (quest_eadgar.rs2:510-590), so the walk and the crate are tried again from there.
-        // After a knock-out the SDK walker can leave by this door and stop at 2856,10070, south of the crate's wall,
-        // where neither walk reaches the crate. The door opens freely once unlocked (quest_eadgar.rs2:492-493).
-        const outsideStore = () => z() < 10074 || (x() >= 2867 && z() < STORE_DOOR.z);
-        const crateTile = { x: CRATE.x, z: CRATE.z + 1 };
-        const guardWalker = await sessionWalker(q.s as any);
-        const heading = new Map<number, { x: number; z: number; dx: number; dz: number }>();
-        const offGuards = q.s.onTick(() => {
-            for (const n of (q.st()?.nearbyNpcs ?? []) as any[]) {
-                if (!SGUARDS.has(n.id)) continue;
-                const nx = n.tileX ?? n.x, nz = n.tileZ ?? n.z;
-                const h = heading.get(n.index);
-                const mx = h ? nx - h.x : 0, mz = h ? nz - h.z : 0;
-                const ew = Math.abs(mx) >= Math.abs(mz);
-                heading.set(n.index, mx || mz ? { x: nx, z: nz, dx: ew ? Math.sign(mx) : 0, dz: ew ? 0 : Math.sign(mz) } : { x: nx, z: nz, dx: h?.dx ?? 0, dz: h?.dz ?? 0 });
-            }
-        });
-        const guardDanger = () => {
-            const out: { x: number; z: number }[] = [];
-            for (const h of heading.values()) {
-                out.push({ x: h.x, z: h.z });
-                for (let k = 1; k <= 2; k++) out.push({ x: h.x + h.dx * k, z: h.z + h.dz * k });
-            }
-            return out;
-        };
-        try {
-            let blocked = 0, stood = '';
-            const tCrate0 = q.T();
-            while (!q.has(ITEM.goutweed) && q.T() - tCrate0 < 240) {
-                await q.guard('crate');
-                if (q.dialogOpen()) await closeDlg();
-                if (outsideStore()) {
-                    await q.walk('back to store door', [{ x: STORE_DOOR.x, z: STORE_DOOR.z - 1, tol: 0 }]);
-                    await op('store door back', STORE_DOOR, () => z() >= STORE_DOOR.z);
+        if (!done(101)) {
+            // 10. Down the kitchen stairs, the storeroom door (100), the goutweed crate (the sleeping guard's club only
+            // knocks the bot out after the goutweed is in the pack, quest_eadgar.rs2:547-568).
+            await q.walk('to kitchen stairs', [{ x: L1_KITCHEN_DOWN.x, z: L1_KITCHEN_DOWN.z - 1, tol: 1 }]);
+            await op('kitchen stairs', L1_KITCHEN_DOWN, () => lv() === 0);
+            await q.walk('to store door', [{ x: STORE_DOOR.x, z: STORE_DOOR.z - 1, tol: 0 }]);
+            const t0 = q.s.tick();
+            await op('store door', STORE_DOOR, () => msgSince(/you unlock the door/i, t0) || z() >= STORE_DOOR.z);
+            q.milestone(100);
+            // The patrolling guards throw a club at a player on or ahead of their path; the knock-out puts the bot at
+            // 2849,10080 (quest_eadgar.rs2:510-590), so the walk and the crate are tried again from there.
+            // After a knock-out the SDK walker can leave by this door and stop at 2856,10070, south of the crate's wall,
+            // where neither walk reaches the crate. The door opens freely once unlocked (quest_eadgar.rs2:492-493).
+            const outsideStore = () => z() < 10074 || (x() >= 2867 && z() < STORE_DOOR.z);
+            const crateTile = { x: CRATE.x, z: CRATE.z + 1 };
+            const guardWalker = await sessionWalker(q.s as any);
+            const heading = new Map<number, { x: number; z: number; dx: number; dz: number }>();
+            const offGuards = q.s.onTick(() => {
+                for (const n of (q.st()?.nearbyNpcs ?? []) as any[]) {
+                    if (!SGUARDS.has(n.id)) continue;
+                    const nx = n.tileX ?? n.x, nz = n.tileZ ?? n.z;
+                    const h = heading.get(n.index);
+                    const mx = h ? nx - h.x : 0, mz = h ? nz - h.z : 0;
+                    const ew = Math.abs(mx) >= Math.abs(mz);
+                    heading.set(n.index, mx || mz ? { x: nx, z: nz, dx: ew ? Math.sign(mx) : 0, dz: ew ? 0 : Math.sign(mz) } : { x: nx, z: nz, dx: h?.dx ?? 0, dz: h?.dz ?? 0 });
+                }
+            });
+            const guardDanger = () => {
+                const out: { x: number; z: number }[] = [];
+                for (const h of heading.values()) {
+                    out.push({ x: h.x, z: h.z });
+                    for (let k = 1; k <= 2; k++) out.push({ x: h.x + h.dx * k, z: h.z + h.dz * k });
+                }
+                return out;
+            };
+            try {
+                let blocked = 0, stood = '';
+                const tCrate0 = q.T();
+                while (!q.has(ITEM.goutweed) && q.T() - tCrate0 < 240) {
+                    await q.guard('crate');
+                    if (q.dialogOpen()) await closeDlg();
+                    if (outsideStore()) {
+                        await q.walk('back to store door', [{ x: STORE_DOOR.x, z: STORE_DOOR.z - 1, tol: 0 }]);
+                        await op('store door back', STORE_DOOR, () => z() >= STORE_DOOR.z);
+                        blocked = 0; stood = '';
+                        continue;
+                    }
+                    if (x() === crateTile.x && z() === crateTile.z) {
+                        await q.opLoc(loc(CRATE), 1);
+                        await q.waitUntil(() => q.has(ITEM.goutweed), 6);
+                        continue;
+                    }
+                    const p = { x: x(), z: z() };
+                    const shut = q.findLoc((l: any) => /door/i.test(l.name ?? '') && l.distance <= 3 && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)));
+                    if (shut && Math.abs(shut.x - 2861) <= 2 && Math.abs(shut.z - 10092) <= 2) {
+                        await q.opLoc(shut, q.opIndex(shut, /^open$/i));
+                        await q.waitUntil(() => !q.findLoc((l: any) => l.x === shut.x && l.z === shut.z && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text))), 4);
+                        continue;
+                    }
+                    const avoid = blocked >= 4 ? [] : guardDanger().filter(t => !(t.x === p.x && t.z === p.z) && !(t.x === crateTile.x && t.z === crateTile.z));
+                    let corners: { x: number; z: number }[] = [];
+                    try { corners = guardWalker.plan(0, p, crateTile, avoid); } catch { corners = []; }
+                    if (!corners.length) {
+                        if (stood !== `${p.x},${p.z}`) { await guardWalker.walk(p.x, p.z); stood = `${p.x},${p.z}`; }
+                        blocked++;
+                        await q.waitTicks(1);
+                        continue;
+                    }
                     blocked = 0; stood = '';
-                    continue;
-                }
-                if (x() === crateTile.x && z() === crateTile.z) {
-                    await q.opLoc(loc(CRATE), 1);
-                    await q.waitUntil(() => q.has(ITEM.goutweed), 6);
-                    continue;
-                }
-                const p = { x: x(), z: z() };
-                const shut = q.findLoc((l: any) => /door/i.test(l.name ?? '') && l.distance <= 3 && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)));
-                if (shut && Math.abs(shut.x - 2861) <= 2 && Math.abs(shut.z - 10092) <= 2) {
-                    await q.opLoc(shut, q.opIndex(shut, /^open$/i));
-                    await q.waitUntil(() => !q.findLoc((l: any) => l.x === shut.x && l.z === shut.z && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text))), 4);
-                    continue;
-                }
-                const avoid = blocked >= 4 ? [] : guardDanger().filter(t => !(t.x === p.x && t.z === p.z) && !(t.x === crateTile.x && t.z === crateTile.z));
-                let corners: { x: number; z: number }[] = [];
-                try { corners = guardWalker.plan(0, p, crateTile, avoid); } catch { corners = []; }
-                if (!corners.length) {
-                    if (stood !== `${p.x},${p.z}`) { await guardWalker.walk(p.x, p.z); stood = `${p.x},${p.z}`; }
-                    blocked++;
+                    const tiles = expandPath(p, corners);
+                    const step = tiles[Math.min(tiles.length - 1, 3)]!;
+                    await guardWalker.walk(step.x, step.z);
+                    if (step.x === crateTile.x && step.z === crateTile.z && Math.max(Math.abs(p.x - CRATE.x), Math.abs(p.z - CRATE.z)) <= 3) {
+                        await q.opLoc(loc(CRATE), 1);
+                    }
                     await q.waitTicks(1);
-                    continue;
                 }
-                blocked = 0; stood = '';
-                const tiles = expandPath(p, corners);
-                const step = tiles[Math.min(tiles.length - 1, 3)]!;
-                await guardWalker.walk(step.x, step.z);
-                if (step.x === crateTile.x && step.z === crateTile.z && Math.max(Math.abs(p.x - CRATE.x), Math.abs(p.z - CRATE.z)) <= 3) {
-                    await q.opLoc(loc(CRATE), 1);
-                }
-                await q.waitTicks(1);
-            }
-        } finally { offGuards(); }
-        if (!q.has(ITEM.goutweed)) await q.fail('goutweed');
-        q.milestone('goutweed');
-        await falador(SANFEW_STAIRS);
+            } finally { offGuards(); }
+            if (!q.has(ITEM.goutweed)) await q.fail('goutweed');
+            q.milestone('goutweed');
+            await falador(SANFEW_STAIRS);
+        }
         await q.walk('to sanfew stairs 2', [{ x: SANFEW_STAIRS.x + 1, z: SANFEW_STAIRS.z + 1, tol: 1 }]);
         await q.climb('sanfew up 2', () => q.findLoc((l: any) => /stair/i.test(l.name) && l.distance <= 4), /climb-up|^climb$/i, () => lv() === 1);
         await q.talk('sanfew end', /^sanfew$/i, [], () => questDone, SANFEW, 60);

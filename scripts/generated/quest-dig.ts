@@ -137,13 +137,15 @@ try {
     };
     const toExaminer = () => q.walk('to examiner', [{ x: EXAMINER.x, z: EXAMINER.z, tol: 3 }]);
 
-    const FROM = process.env.DIG_FROM ?? '';
+    // DIG_FROM names a debug stage; the quest sweep's start for a started journal (packages/workers/src/quest/resume.ts
+    // DIG_STAGES) is the block of that %itexamlevel, beside the examiner. A block skips a step whose item is in the pack.
     const ORDER = ['', 'errands', 'e2', 'e3', 'talisman', 'cave'];
+    const FROM = q.stageName('DIG_FROM', ORDER);
+    const resumed = (q.s as { questFrom?: number }).questFrom !== undefined && process.env.DIG_FROM === undefined;
     const at = (stage: string): boolean => ORDER.indexOf(FROM) <= ORDER.indexOf(stage);
 
-    // 1. Letter, stamp, forced first exam (progress 1, 2).
-    if (at('')) {
-        // The specimen jar from the cupboard beside the expert (no stage check, area_exam_centre.rs2:22-28).
+    // The specimen jar from the cupboard beside the expert (no stage check, area_exam_centre.rs2:22-28).
+    const specimenJar = async (): Promise<void> => {
         await q.walk('to cupboard', [{ x: 3355, z: 3333, tol: 1 }]);
         for (let i = 0; i < 6 && !q.has(ITEM.jar); i++) {
             const c = q.findLoc(l => l.x === L.cupboard.x && l.z === L.cupboard.z && /cupboard/i.test(l.name));
@@ -154,22 +156,32 @@ try {
         }
         if (!q.has(ITEM.jar)) await q.fail('specimen jar');
         q.milestone('jar');
-        await talkId('examiner 1', NPC.examiner, [/can i take an exam/i], () => q.has(ITEM.letter), EXAMINER, 60);
-        q.milestone(1);
-        await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
-        await q.walk('to curator', [{ x: CURATOR.x, z: CURATOR.z - 2, tol: 2 }]);
-        await talkId('curator', NPC.curator, [], () => q.has(ITEM.stamped), CURATOR, 40);
-        q.milestone('stamped');
-        // Out by the museum's west door and the Varrock street to the east gate: lockeddoor1 (1591 at 3268,3435,
-        // maps/m51_53.jm2) is on the SDK's shortest path and stays shut ("The door is locked tight"; trial t1 lost 241
-        // ticks there).
-        await q.walk('museum to exam centre', [{ x: 3244, z: 3439, tol: 2 }, { x: 3241, z: 3431, tol: 2 }, { x: 3272, z: 3430, tol: 2 },
-            { x: 3289, z: 3400, tol: 3 }, { x: 3308, z: 3346, tol: 3 }, { x: EXAMINER.x, z: EXAMINER.z, tol: 3 }]);
+    };
+
+    // 1. Letter, stamp, forced first exam (progress 1, 2). A resumed stage 1 holds the letter or the stamped letter.
+    if (at('')) {
+        await specimenJar();
+        if (!q.has(ITEM.stamped)) {
+            await talkId('examiner 1', NPC.examiner, [/can i take an exam/i], () => q.has(ITEM.letter), EXAMINER, 60);
+            q.milestone(1);
+            await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
+            await q.walk('to curator', [{ x: CURATOR.x, z: CURATOR.z - 2, tol: 2 }]);
+            await talkId('curator', NPC.curator, [], () => q.has(ITEM.stamped), CURATOR, 40);
+            q.milestone('stamped');
+            // Out by the museum's west door and the Varrock street to the east gate: lockeddoor1 (1591 at 3268,3435,
+            // maps/m51_53.jm2) is on the SDK's shortest path and stays shut ("The door is locked tight"; trial t1 lost 241
+            // ticks there).
+            await q.walk('museum to exam centre', [{ x: 3244, z: 3439, tol: 2 }, { x: 3241, z: 3431, tol: 2 }, { x: 3272, z: 3430, tol: 2 },
+                { x: 3289, z: 3400, tol: 3 }, { x: 3308, z: 3346, tol: 3 }, { x: EXAMINER.x, z: EXAMINER.z, tol: 3 }]);
+        }
         // The stamped letter starts exam 1 at once; with no errands done it cannot pass (examiner.rs2:68-77, 256-270).
         // The stage is set before the questions, so the bot walks away from them.
         await talkId('examiner 2', NPC.examiner, [/vegetarianism/i, /small pink fish/i, /rubber chickens/i], () => !q.has(ITEM.stamped), EXAMINER, 80);
         q.milestone(2);
     }
+
+    // A resumed run before the cave needs the jar for the specimen tray and the talisman dig.
+    if (resumed && !at('') && at('talisman') && !q.has(ITEM.jar)) await specimenJar();
 
     // 2. Exam 1 errands: rock sample 3 (bush), 2 (panning), 1 (pickpocket); the brush too.
     if (at('errands')) {
@@ -181,7 +193,9 @@ try {
         q.milestone('s3');
         // The panning guide takes the tea (panning_guide.rs2:166-181); the tray lies at 3369,3378 (maps/m52_52.jm2 OBJ).
         await q.walk('to guide', [{ x: GUIDE.x - 2, z: GUIDE.z, tol: 2 }]);
-        if (q.has(ITEM.tea)) await talkId('panning guide', NPC.guide, [/how do i become invited/i], () => !q.has(ITEM.tea), GUIDE, 40);
+        // A guide who has had his tea already teaches panning instead (panning_guide.rs2:4-12): a resumed stage 2 keeps
+        // the staged tea then.
+        if (q.has(ITEM.tea)) await talkId('panning guide', NPC.guide, [/how do i become invited/i], () => !q.has(ITEM.tea) || (q.sawText(/here to teach you how to pan for gold/i) && !q.dialogOpen()), GUIDE, 40);
         if (!q.has(ITEM.tray) && !q.has(ITEM.trayMud)) await pickup('tray', ITEM.tray);
         q.milestone('tea');
         // Pan and search until rock sample 2: 3 in 40 a search (area_digsite.rs2:40-69).
@@ -265,8 +279,11 @@ try {
             await q.step('cut opal', () => q.useOnItem(ITEM.chisel, ITEM.uncutOpal), () => q.has(ITEM.opal), 6, 4);
             await closeDialog();
         }
-        await talkId('student 2 opal ask', NPC.s2, [], () => (q.sawText(/turn up for you/i) || q.sawText(/did you bring me the opal/i)) && !q.dialogOpen());
-        await talkId('student 2 opal', NPC.s2, [], () => !q.has(ITEM.opal) && q.sawText(/samples cleaned and carried only in specimen jars/i));
+        // The tip comes with the opal (student3.rs2:96-102); a resumed stage 4 where she has it already gives the tip on
+        // the first talk.
+        const opalTip = () => q.sawText(/samples cleaned and carried only in specimen jars/i);
+        await talkId('student 2 opal ask', NPC.s2, [], () => (q.sawText(/turn up for you/i) || q.sawText(/did you bring me the opal/i) || opalTip()) && !q.dialogOpen());
+        await talkId('student 2 opal', NPC.s2, [], () => !q.has(ITEM.opal) && opalTip());
         await talkId('student 1 tip 3', NPC.s1, [], () => q.sawText(/specimen brush use:/i));
         await talkId('student 3 tip 3', NPC.s3, [], () => q.sawText(/technique for handling bones is/i));
         await toExaminer();
@@ -293,37 +310,40 @@ try {
     // 5. The talisman: a trowel on level 3 soil, with the jar and the brush; 1 in 20 a dig (area_digsite.rs2:400-454).
     if (at('talisman')) {
         await ensureCharcoal();
-        await q.walk('to level 3 site', [{ x: 3354, z: 3403, tol: 1 }]);
-        let digs = 0;
-        for (let i = 0; i < 300 && !q.has(ITEM.talisman); i++) {
-            await q.guard('dig');
-            await dropJunk(3);
-            const soil = q.findLoc(l => /soil/i.test(l.name) && l.x >= L3.x0 && l.x <= L3.x1 && l.z >= L3.z0 && l.z <= L3.z1);
-            if (!soil) { console.log(`WARN no soil near ${x()},${z()}`); await q.walk('to soil', [{ x: 3353, z: 3406, tol: 1 }]); continue; }
-            digs++;
-            if (digs % 20 === 0) console.log(`DIGS ${digs} t=${q.T()} inv=${q.inv().map(i => i.id).join(',')} FINDS ${tally(/^you find|strange talisman/i)}`);
-            // The next dig is sent the tick the find shows; a level-up page there is clicked by the tick hook. Stand next to the
-            // selected soil tile first so useOnLoc does not lose 3+ ticks walking up and trigger a redundant retry.
-            if (Math.max(Math.abs(x() - soil.x), Math.abs(z() - soil.z)) > 1) {
-                await q.walk('to soil tile', [{ x: soil.x, z: soil.z, tol: 1 }]);
-            }
-            const t0 = q.T();
-            await q.useOnLoc(ITEM.trowel, soil);
-            await q.waitUntil(() => msgSince(/you dig through the earth/i, t0), 5);
-            if (!msgSince(/you dig through the earth/i, t0)) {
-                q.stats.retries++;
-                const d: any = q.s.sdk.getDialog();
-                if (d?.isOpen && !d.isWaiting) await q.s.sdk.sendClickDialog(0);
+        // A resumed stage 5 can hold the expert's letter already.
+        if (!q.has(ITEM.invite)) {
+            await q.walk('to level 3 site', [{ x: 3354, z: 3403, tol: 1 }]);
+            let digs = 0;
+            for (let i = 0; i < 300 && !q.has(ITEM.talisman); i++) {
+                await q.guard('dig');
+                await dropJunk(3);
+                const soil = q.findLoc(l => /soil/i.test(l.name) && l.x >= L3.x0 && l.x <= L3.x1 && l.z >= L3.z0 && l.z <= L3.z1);
+                if (!soil) { console.log(`WARN no soil near ${x()},${z()}`); await q.walk('to soil', [{ x: 3353, z: 3406, tol: 1 }]); continue; }
+                digs++;
+                if (digs % 20 === 0) console.log(`DIGS ${digs} t=${q.T()} inv=${q.inv().map(i => i.id).join(',')} FINDS ${tally(/^you find|strange talisman/i)}`);
+                // The next dig is sent the tick the find shows; a level-up page there is clicked by the tick hook. Stand next to the
+                // selected soil tile first so useOnLoc does not lose 3+ ticks walking up and trigger a redundant retry.
+                if (Math.max(Math.abs(x() - soil.x), Math.abs(z() - soil.z)) > 1) {
+                    await q.walk('to soil tile', [{ x: soil.x, z: soil.z, tol: 1 }]);
+                }
+                const t0 = q.T();
                 await q.useOnLoc(ITEM.trowel, soil);
-                await q.waitUntil(() => msgSince(/you dig through the earth/i, t0), 8);
+                await q.waitUntil(() => msgSince(/you dig through the earth/i, t0), 5);
+                if (!msgSince(/you dig through the earth/i, t0)) {
+                    q.stats.retries++;
+                    const d: any = q.s.sdk.getDialog();
+                    if (d?.isOpen && !d.isWaiting) await q.s.sdk.sendClickDialog(0);
+                    await q.useOnLoc(ITEM.trowel, soil);
+                    await q.waitUntil(() => msgSince(/you dig through the earth/i, t0), 8);
+                }
+                await q.waitUntil(() => msgSince(/^you find|clean your find/i, t0) || q.has(ITEM.talisman), 10);
+                if (q.has(ITEM.talisman)) await closeDialog();
             }
-            await q.waitUntil(() => msgSince(/^you find|clean your find/i, t0) || q.has(ITEM.talisman), 10);
-            if (q.has(ITEM.talisman)) await closeDialog();
+            if (!q.has(ITEM.talisman)) await q.fail('talisman');
+            console.log(`DIGS ${digs} FINDS ${tally(/^you find|strange talisman/i)}`);
+            q.milestone('talisman');
+            await useOnId('expert talisman', ITEM.talisman, NPC.expert, () => q.has(ITEM.invite), EXPERT, 60);
         }
-        if (!q.has(ITEM.talisman)) await q.fail('talisman');
-        console.log(`DIGS ${digs} FINDS ${tally(/^you find|strange talisman/i)}`);
-        q.milestone('talisman');
-        await useOnId('expert talisman', ITEM.talisman, NPC.expert, () => q.has(ITEM.invite), EXPERT, 60);
         // Any surface workman takes the letter and gives the permit (digsite_workman.rs2:118-126).
         await useOnId('workman permit', ITEM.invite, NPC.workman, () => !q.has(ITEM.invite));
         q.milestone(6);

@@ -46,11 +46,14 @@ const L2_STAIRS_N = { id: 3789, x: 2843, z: 10108 };        // level 2 -> 2841,1
 const TROLLHEIM = { x: 2890, z: 3679 };
 const PFM = 14;
 
-const FROM = process.env.TR_FROM ?? 'start';
-const STAGES = ['start', 'cave', 'arrg'];
-const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
+// One block a stage, in order. TR_FROM=cave and TR_FROM=arrg are the debug presets; the quest sweep's start for a
+// started journal (packages/workers/src/quest/resume.ts TROLLLOVE_STAGES) is beside Ug, the preset tile, so the blocks
+// after a skipped talk still walk from there.
+const STAGES = ['start', 'aga', 'tenzing', 'dunstan', 'dunstan-back', 'wax', 'cave', 'flower', 'arrg', 'ugend'];
 
 const q = await openQuest({ cap: 5500, eatAt: 50, food: [385, 373, 379, 365, 361, 329, 333], burst: true });
+const FROM = q.stageName('TR_FROM', STAGES);
+const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -160,10 +163,14 @@ try {
         // 1. Ug: "Awww, you poor troll...", "Don't worry now, I'll see what I can do." (5).
         await ug('ug 1', [/awww, you poor troll/i, /don't worry now/i], () => q.sawText(/maybe ug not eat you/i));
         q.milestone(5);
+    }
+    if (from('aga')) {
         // 2. Aga: "So... how's your... um... love life?" (10), then "Errr... I've got to go."
         await q.talk('aga', /^aga$/i, [/love life/i, /i've got to go/i], () => q.sawText(/he will get trollweiss/i), AGA, 80);
         await closeDlg();
         q.milestone(10);
+    }
+    if (from('dunstan-back')) {
         // 3. Out by the prison stairs, the back exit, the troll rocks, the secret way and the stile to Tenzing's back
         // door (quest-troll.ts, quest-death.ts).
         await q.walk('to prison door', [{ x: PRISON_DOOR.x - 1, z: PRISON_DOOR.z, tol: 0 }]);
@@ -181,21 +188,27 @@ try {
         await q.walk('to back door', [{ x: TENZING_BACK.x, z: TENZING_BACK.z + 1, tol: 0 }]);
         await op('back door', TENZING_BACK, () => z() <= TENZING_BACK.z, 10);
         // 4. Tenzing: "Do you know where I can find Trollweiss?", "What would I need to make such a sled?" (15).
-        await q.talk('tenzing', /^tenzing$/i, [/where i can find trollweiss/i, /what would i need to make such a sled/i], () => q.sawText(/why don't you ask dunstan/i), TENZING, 100);
-        await closeDlg();
-        q.milestone(15);
+        if (from('tenzing')) {
+            await q.talk('tenzing', /^tenzing$/i, [/where i can find trollweiss/i, /what would i need to make such a sled/i], () => q.sawText(/why don't you ask dunstan/i), TENZING, 100);
+            await closeDlg();
+            q.milestone(15);
+        }
         await q.walk('to tenzing door in', [{ x: TENZING_DOOR.x, z: TENZING_DOOR.z, tol: 0 }]);
         await op('tenzing door out', TENZING_DOOR, () => x() > TENZING_DOOR.x, 10);
         // 5. Dunstan: "I need a sled!!", "Yes." (20); again with the maple logs, iron bar and rope: the sled (22).
         await q.walk('to smithy door', [{ x: 2921, z: 3570, tol: 0 }]);
         await q.openDoor('smithy door', 2921, 3571);
         await q.walk('into smithy', [{ x: 2921, z: 3573, tol: 1 }]);
-        await q.talk('dunstan 1', /^dunstan$/i, [/i need a sled/i, /^yes\.?$/i], () => q.sawText(/designs ready/i), DUNSTAN, 80);
-        await closeDlg();
-        q.milestone(20);
+        if (from('dunstan')) {
+            await q.talk('dunstan 1', /^dunstan$/i, [/i need a sled/i, /^yes\.?$/i], () => q.sawText(/designs ready/i), DUNSTAN, 80);
+            await closeDlg();
+            q.milestone(20);
+        }
         await q.talk('dunstan 2', /^dunstan$/i, [/where can i get wax from/i, /see you/i], () => q.has(ITEM.sled), DUNSTAN, 80);
         await closeDlg();
         q.milestone(22);
+    }
+    if (from('wax')) {
         // 6. Swamp tar on the bucket of wax (with the cake tin) makes the sled wax; the sled on the wax (25).
         await useItem('sled wax', ITEM.swampTar, ITEM.wax, () => q.has(ITEM.sledWax));
         await useItem('wax sled', ITEM.sled, ITEM.sledWax, () => q.has(ITEM.sledWaxed));
@@ -243,6 +256,8 @@ try {
         // 9. Weapon and shield back on; Trollheim teleport; Ug takes the Trollweiss (35).
         await wieldPair(ITEM.scimitar, ITEM.shield);
         await trollheimTo('stronghold');
+    }
+    if (from('flower')) {
         await ug('ug flower', [], () => !q.has(ITEM.flower) && q.sawText(/ok i'll do it/i));
         q.milestone(35);
     }
@@ -294,6 +309,8 @@ try {
         // 11. Trollheim teleport; Ug completes the quest.
         await q.waitTicks(1);
         await trollheimTo('stronghold');
+    }
+    if (from('ugend')) {
         await ug('ug end', [], () => questDone);
         await q.waitUntil(() => questDone, 10);
     }
