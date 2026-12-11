@@ -323,10 +323,45 @@ export function sourceCounts(lines: readonly ScriptLine[]): Record<DescriptionSo
  return counts;
 }
 
+// The rows of a Markdown table under a heading: the cells of each row, without the header and separator rows.
+export function tableRows(markdown: string, heading: string): string[][] {
+ const lines = markdown.split(/\r?\n/);
+ const start = lines.findIndex(l => /^#+\s/.test(l) && l.replace(/^#+\s*/, '').trim() === heading);
+ if (start < 0) return [];
+ const rows: string[][] = [];
+ for (let i = start + 1; i < lines.length && !/^#+\s/.test(lines[i]!); i++) {
+  const l = lines[i]!.trim();
+  if (!l.startsWith('|')) { if (rows.length) break; continue; }
+  if (/^\|[\s:|-]+\|$/.test(l)) continue;
+  rows.push(l.slice(1, -1).split('|').map(c => c.trim()));
+ }
+ return rows.slice(1);
+}
+
+// The task map: the capability table of the script contract.
+export const TASK_MAP_FILE = 'docs/script-contract.md';
+export const TASK_MAP_HEADING = 'Choose and reuse';
+
+// The task map rows that hold every word (any case), as Markdown table lines.
+export function capabilityRows(markdown: string, words: readonly string[]): string[] {
+ return tableRows(markdown, TASK_MAP_HEADING)
+  .filter(cells => words.every(w => cells.join(' ').toLowerCase().includes(w.toLowerCase())))
+  .map(cells => `| ${cells.join(' | ')} |`);
+}
+
 if (import.meta.main) {
  const args = process.argv.slice(2);
  if (args.includes('--help') || args.includes('-h')) {
-  console.log('Usage: bun tools/script-index.ts [word ...]\n       bun tools/script-index.ts --json');
+  console.log('Usage: bun tools/script-index.ts [word ...]\n       bun tools/script-index.ts --json\n       bun tools/script-index.ts --capability <word ...>');
+  process.exit(0);
+ }
+ if (args[0] === '--capability') {
+  const words = args.slice(1);
+  const rows = capabilityRows(readFileSync(join(repo, TASK_MAP_FILE), 'utf8'), words);
+  console.log(`# task map rows in ${TASK_MAP_FILE} (${TASK_MAP_HEADING}): ${rows.length}`);
+  for (const r of rows) console.log(r);
+  const scripts = scriptIndex().filter(l => words.every(w => `${l.group} ${l.path} ${l.description}`.toLowerCase().includes(w.toLowerCase())));
+  console.log(formatScriptIndex(scripts));
   process.exit(0);
  }
  const all = scriptIndex();

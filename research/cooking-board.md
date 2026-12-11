@@ -6,7 +6,7 @@
 
 ## Reusable wine order
 
-`bun scripts/cook-wine.ts <account> [target=99] [fermentation-deadline=80]` replaces the two scratch commands. It reuses `depositObserved` and `settle`. It waits for observed effects, confirms logout before reconnecting in the same process, and stops at the exact target. Unused bulk stays owned when the starter reaches the target. An all-bad starter can consume stock without XP, so the worker checks its item outcome before rejecting it.
+`bun packages/workers/src/bank-artisan/cooking.ts <account> [target=99] [fermentation-deadline=80]` replaces the two scratch commands. It reuses `depositObserved` and `settle`. It waits for observed effects, confirms logout before reconnecting in the same process, and stops at the exact target. Unused bulk stays owned when the starter reaches the target. An all-bad starter can consume stock without XP, so the worker checks its item outcome before rejecting it.
 
 Final native delivery (`.practice/deliveries/wine-order-1793163518046-KvlTfl/report.json`) passed at 400ms/25x with 150 raw starter wines and 600 noted bulk wines. Saved state reached Cooking99, reconciled good/bad wine and retained stock, preserved HP and confirmed both logouts. This is one native result on final source, not a live record, unattended qualification or a comparative speed result. Earlier raw results remain in `.practice/workflow-repair-20261028/`.
 

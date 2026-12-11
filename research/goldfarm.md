@@ -1,6 +1,6 @@
 # Goldfarm: knights of Ardougne
 
-Worker: `scripts/goldfarm.ts`. Planner spots: `KNIGHT_SPOTS` in `packages/planner/src/autopilot.ts`. Server:
+Worker: `packages/workers/src/gather/thieving.ts`. Planner spots: `KNIGHT_SPOTS` in `packages/planner/src/autopilot.ts`. Server:
 rs-sdk-demo.fly.dev, 400 ms ticks.
 
 Evidence folder: `.practice/goldfarm-view/` in the main checkout. It holds the feed recordings and the scripts that
@@ -84,7 +84,7 @@ The percentages are shares of the ticks of the run. The lowest share of "no knig
 
 ## The refuge rule
 
-`scripts/goldfarm.ts` counts the ticks of knight work that have no knight in view. When a window of 500 ticks
+`packages/workers/src/gather/thieving.ts` counts the ticks of knight work that have no knight in view. When a window of 500 ticks
 has 6% or more of them, the thief moves to `KNIGHT_REFUGE`. The default is 2582,3297. The thief stays there until
 the run ends. One dead knight with no other knight in view is 32 ticks, so the first such death in a window moves the
 thief. `KNIGHT_REFUGE=0` turns the rule off.
@@ -108,7 +108,7 @@ The log has one `REFUGE` line for the move. The RESULT line has `spot=` (the spo
 - A click near a knight gives no pick (`noopNear`): 6.9% to 9.1% of ticks at each spot. The cause is not measured.
   One part of it is known: an NPC option is reached from a side tile only. The engine's reach check
   (`reachedEntity`, rsmod `reached` with shape -2) gives true on the 4 side tiles of a 1x1 NPC and false on the 4
-  corner tiles (`.practice/goldfarm-noop/reach.ts`). `scripts/goldfarm.ts` counts a corner (Chebyshev distance 1)
+  corner tiles (`.practice/goldfarm-noop/reach.ts`). `packages/workers/src/gather/thieving.ts` counts a corner (Chebyshev distance 1)
   as near, so a corner click spends a tick on a step. Waiting one more tick after a corner click does not help:
   bench `skiller:thieving:knights`, seeds 7, 8, 9, 1,500 ticks: 16.56, 16.67, 15.58 coins a tick before; 15.23,
   16.70, 13.47 with the wait (`noopNear` 59, 60, 71 before; 48, 49, 64 with it). Choosing a knight on a side tile

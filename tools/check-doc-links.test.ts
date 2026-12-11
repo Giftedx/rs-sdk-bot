@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { checkDocLinks, headingAnchors } from './check-doc-links';
+import { checkDocLinks, checkDocPaths, checkGlossary, extractPathTokens, headingAnchors } from './check-doc-links';
 
 test('headingAnchors computes GitHub-style slugs including ampersands and duplicates', () => {
     const md = [
@@ -55,4 +55,68 @@ test('checkDocLinks catches broken files, broken anchors, and .practice links wh
 
 test('the repository docs and research hold zero broken links, broken anchors, or .practice links', () => {
     expect(checkDocLinks(resolve(import.meta.dir, '..'))).toEqual([]);
+});
+
+test('extractPathTokens reads repo paths from code spans and strips line, anchor and symbol suffixes', () => {
+    const md = [
+        'Run `bun tools/now.ts --json` and read `packages/core/src/a.ts:12`, `docs/x.md#part` and `packages/core/src/deposit.ts::depositObserved`.',
+        'Skipped: `.practice/live/x.json`, `scripts/*.ts`, `scripts/<name>.ts`, `rs2b0t/docs/notes.md`, plain scripts/gone.ts and [link](scripts/gone.ts).',
+        '```sh',
+        'bun scripts/fenced.ts',
+        '```',
+    ].join('\n');
+    expect(extractPathTokens(md)).toEqual([
+        { line: 1, token: 'tools/now.ts' },
+        { line: 1, token: 'packages/core/src/a.ts' },
+        { line: 1, token: 'docs/x.md' },
+        { line: 1, token: 'packages/core/src/deposit.ts' },
+    ]);
+});
+
+test('checkDocPaths flags missing backticked paths, allows fleet-data branch paths and applies the research baseline', () => {
+    const root = mkdtempSync(join(tmpdir(), 'doc-paths-'));
+    try {
+        mkdirSync(join(root, 'tools'), { recursive: true });
+        mkdirSync(join(root, 'research'), { recursive: true });
+        writeFileSync(join(root, 'tools', 'real.ts'), '');
+        const core = join(root, 'core.md');
+        writeFileSync(core, '`tools/real.ts` `tools/gone.ts` `fleet/vault/x.enc` `fleet/snapshots/`\n');
+        const topic = join(root, 'research', 'topic.md');
+        writeFileSync(topic, '`scripts/a.ts`\n`scripts/b.ts`\n');
+        expect(checkDocPaths(root, [core]).map((i) => [i.file, i.line, i.kind, i.target])).toEqual([
+            ['core.md', 1, 'missing-path', 'tools/gone.ts'],
+        ]);
+        expect(checkDocPaths(root, [topic], { 'research/topic.md': 2 })).toEqual([]);
+        expect(checkDocPaths(root, [topic], { 'research/topic.md': 1 }).map((i) => i.kind)).toEqual(['missing-path', 'missing-path']);
+        expect(checkDocPaths(root, [topic], { 'research/topic.md': 3 }).map((i) => i.kind)).toEqual(['stale-path-baseline']);
+        expect(checkDocPaths(root, [topic], { 'research/topic.md': 2, 'research/gone.md': 1 }).map((i) => [i.file, i.kind])).toEqual([
+            ['research/gone.md', 'stale-path-baseline'],
+        ]);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('checkGlossary needs a _Source_ line with a resolving path or link on every entry', () => {
+    const root = mkdtempSync(join(tmpdir(), 'glossary-'));
+    try {
+        mkdirSync(join(root, 'tools'), { recursive: true });
+        mkdirSync(join(root, 'docs'), { recursive: true });
+        writeFileSync(join(root, 'tools', 'real.ts'), '');
+        writeFileSync(join(root, 'docs', 'guide.md'), '# Guide\n');
+        writeFileSync(join(root, 'GLOSSARY.md'), [
+            '# Glossary', '',
+            '**Good path**:', 'Text.', '_Source_: `tools/real.ts` (`symbol`)', '',
+            '**Good link**:', 'Text.', '_Source_: [guide](docs/guide.md#guide)', '',
+            '**No source**:', 'Text.', '',
+            '## Section', '',
+            '**Dead source**:', 'Text.', '_Source_: `tools/gone.ts`',
+        ].join('\n'));
+        expect(checkGlossary(root).map((i) => [i.line, i.target, i.detail])).toEqual([
+            [11, 'No source', 'entry has no _Source_ line'],
+            [18, 'Dead source', 'no _Source_ path or link resolves'],
+        ]);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });

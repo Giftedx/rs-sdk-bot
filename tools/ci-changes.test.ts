@@ -70,3 +70,40 @@ test('ci.yml inline changes classifier matches isDocOnlyChange across doc-only, 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Lists the ${{ }} expressions that sit inside run: blocks (inline or block scalar) of a workflow file.
+function runBlockExpressions(yml: string): string[] {
+  const out: string[] = [];
+  let runIndent = -1;
+  for (const line of yml.split(/\r?\n/)) {
+    const indent = line.length - line.trimStart().length;
+    if (runIndent >= 0 && line.trim() !== '' && indent <= runIndent) runIndent = -1;
+    const m = /^\s*(?:- )?run:\s*(.*)$/.exec(line);
+    if (m) {
+      if (m[1] === '|' || m[1] === '>' || m[1] === '') runIndent = indent;
+      else out.push(...(m[1].match(/\$\{\{[^}]*\}\}/g) ?? []));
+      continue;
+    }
+    if (runIndent >= 0) out.push(...(line.match(/\$\{\{[^}]*\}\}/g) ?? []));
+  }
+  return out;
+}
+
+test('ci.yml run: blocks never interpolate dispatch inputs (they go through env:)', () => {
+  const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8');
+  const exprs = runBlockExpressions(yml);
+  expect(exprs.length).toBeGreaterThan(0);
+  expect(exprs.filter(e => /inputs\.|steps\.[^.]+\.outputs|matrix\.seed/.test(e))).toEqual([]);
+});
+
+test('ci.yml gives each master push run its own concurrency group and has the ci-ok merge gate', () => {
+  const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8');
+  expect(yml).toMatch(/^  group: [^\n]*\(github\.event_name == 'push' && format\('push-\{0\}', github\.sha\)\)/m);
+  expect(yml).toMatch(/^  cancel-in-progress: true$/m);
+  const gate = /\n  ci-ok:\n([\s\S]*?)\n  [a-z][a-z0-9-]*:\n/.exec(yml)?.[1] ?? '';
+  expect(gate).toContain('needs: [changes, doc-checks, linux, windows, route-key-parity]');
+  expect(gate).toContain('if: always()');
+  // A dispatch run skips every gate: its check must not publish as `ci-ok` on the commit, and it must not be skipped.
+  expect(gate).toContain("name: ${{ github.event_name == 'workflow_dispatch' && 'ci-ok (dispatch)' || 'ci-ok' }}");
+  expect(gate).not.toMatch(/^    if: (?!always\(\)$)/m);
+});

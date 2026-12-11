@@ -37,7 +37,7 @@ Ranged it adds is not needed at that point.
   (`server/engine/src/engine/entity/Player.ts:82-88`; the standard curve uses `2^(level / 7)`). So 99 costs 998,458 XP:
   level 46 is 24,475, 60 is 66,193, 70 is 133,230 and 90 is 534,888. The live server's xpRate is 25
   (`server/engine/src/util/WorldConfig.ts:102`).
-- **Live cow training.** Dipstick (claude-cloud-4), `scripts/gather-combat.ts Dipstick 3000 cow` with
+- **Live cow training.** Dipstick (claude-cloud-4), `packages/workers/src/combat/melee-gather.ts Dipstick 3000 cow` with
   `TRAIN_SKILL=Strength COW_BANK_PROFILE=north MAX_KILLS=8`, 4 runs, all `RESULT ok` with 8 kills, no deaths, no
   food, logged out:
 
@@ -79,7 +79,7 @@ Ranged it adds is not needed at that point.
 - **Claim.** On practice at xpRate 25, an army-shaped account trains Strength 60 -> 72-73 on the Gnome battlefield Khazard
   troopers in about 1,585 ticks (61-63 Strength XP per tick). That is about 4 times the cows' 16. It uses only a bronze
   sword and wooden shield (the market has no rune scimitar sellers) and eats 0-3 sharks.
-- **Conditions.** `scripts/gather-combat.ts <bot> 1500 trooper` with `TRAIN_SKILL=Strength TARGET_LEVEL=99 GIANT_FOOD=10`
+- **Conditions.** `packages/workers/src/combat/melee-gather.ts <bot> 1500 trooper` with `TRAIN_SKILL=Strength TARGET_LEVEL=99 GIANT_FOOD=10`
   (runGiants with `TROOPER_SITE`). Start at the Ardougne north bank with Attack 69, Strength 60, Defence 61, Hitpoints
   84, the sword, shield and 30 sharks banked. Ticks include the walk out from the bank.
 
@@ -252,7 +252,7 @@ Ranged it adds is not needed at that point.
   practice. **Evidence.** `.practice/travel/ge.ts` (`f1`, `g1`-`g3`) in the Claude cloud container that ran them;
   `scripts/buy-owned-ge-item.test.ts`.
 - **Claim.** A trip east from elsewhere in Kandarin (the Catherby, Seers' Village and Yanille banks, the battlefield)
-  first walks to the Ardougne north bank, then takes the fare and the two ferries (`scripts/walk-to.ts`
+  first walks to the Ardougne north bank, then takes the fare and the two ferries (`packages/workers/src/logistics/walk.ts`
   `walkWithFerryFallback`). **Conditions.** The eastbound ferry step knew only a start inside Ardougne; from anywhere
   else the pack held no fare and the planner found no route (live: UnderMyKilt's scimitar buy failed twice from
   2807,3441 near the Catherby bank). Practice with the walk home: a market buy from the Catherby bank reached Varrock
@@ -269,7 +269,7 @@ Ranged it adds is not needed at that point.
   (`area_lostcity/configs/lostcity.inv`), base cost 100,000 and 30,000; the market door asks one cut diamond an entry
   (`doorman.rs2`) and the market ladder leaves to Al Kharid (`ladder_fairy.rs2`).
 - **Claim.** One run brings dragon longswords from Jakut to the Al Kharid bank. **Conditions.**
-  `scripts/shop-buyer.ts` profile `jukat`: the dramen staff, a diamond and the coins from the bank, the swamp shed,
+  `packages/workers/src/market/shop-buy.ts` profile `jukat`: the dramen staff, a diamond and the coins from the bank, the swamp shed,
   the market door from the west (3237,9558; the engine refuses a walk round it: a walk from the entry to Jakut
   stopped on 3237,9560), the doormen's dialogue, the shop, the ladder, the weapon the staff took the place of wielded
   again outside. The first sword costs 100,000 and one from an emptied shelf 101,000. **Evidence.** Bench
@@ -292,8 +292,8 @@ Ranged it adds is not needed at that point.
   to 350,000, 250,000 to 300,000 and 120,000 to 145,000; black dragon leather 2509 never traded. Shops stock green
   only (`edgeville.inv`, `champions_guild.inv`). The hide (1747) drops from every black dragon and from nothing else
   bar the King Black Dragon (`drop tables/scripts/black_dragon.rs2`); the Al Kharid tanner makes leather of it for 20
-  coins (`scripts/microbot-c-tanner.ts black`); vambraces, chaps and body ask Crafting 79, 82 and 84 and 1, 2 and 3
-  leathers (`skill_crafting/configs/leather/leather.dbrow`, `scripts/microbot-production.ts`). Wearing it asks
+  coins (`packages/workers/src/bank-artisan/crafting.ts black`); vambraces, chaps and body ask Crafting 79, 82 and 84 and 1, 2 and 3
+  leathers (`skill_crafting/configs/leather/leather.dbrow`, `packages/workers/src/bank-artisan/crafting-production.ts`). Wearing it asks
   Ranged 70, and the body Defence 40 (`levelrequire/scripts/tier70.rs2`).
 - **Claim.** A ranged account kills Taverley's black dragons from the corridor south of their cave and takes no
   melee. **Conditions.** `black_dragon` (npc 54): size 4, level 227, 190 hitpoints, Defence 200, ranged defence 50,
@@ -306,7 +306,7 @@ Ranged it adds is not needed at that point.
   2835,9821 fell from 96 to 22 hitpoints in 20 ticks, and one that stood east of the Obelisk ladder at 2843,9824 fell
   from 99 to 13 in 25.
 - **Evidence (practice, 150 ms ticks, Ranged 99, magic shortbow on rapid, mithril arrows, nothing else worn).**
-  `scripts/black-dragon-camp.ts` with `STAGED=1`, four kills a run: 1,339 and 1,465 ticks (335 and 366 a kill, with
+  `packages/workers/src/combat/ranged-dragons.ts` with `STAGED=1`, four kills a run: 1,339 and 1,465 ticks (335 and 366 a kill, with
   the fetch of each pile), 4 hides and 4 dragon bones each, `hpMin` 89 and 77, no food, 271 and 311 arrows (about 70 a
   kill net of the arrows taken back from the pile). Raw runs: `.practice/blackdragon/camp-run.ts` (`a`-`d`) in the
   Claude cloud container that ran them.
@@ -329,13 +329,13 @@ Ranged it adds is not needed at that point.
   account to 2834,9822. The camp shoots only a dragon whose south-west tile is within five tiles and in sight
   (`canShoot`); the dragon that spawns on 2835,9824 always is. With that rule, 1,339 ticks without a step off the tile.
 - **Claim.** The way in is the dusty key gate, the blue dragon lair, out of the lair's south end and round by the
-  black demons and the poison spiders. **Conditions.** `scripts/microbot-combat-trip.ts` `blackDragonEntry`: the
+  black demons and the poison spiders. **Conditions.** `packages/workers/src/combat/trip-kit.ts` `blackDragonEntry`: the
   Taverley ladder (1759 at 2884,3397), the gate (2623 at 2924,9803, dusty key 1590), then `BLACK_ENTRY`. The lair has
   no way straight west: a walk from 2895,9793 to 2850,9809 stopped at 2881,9810. The key cannot be traded;
   `scripts/dusty-key.ts` gets it (the Jailer, Velrak's cell, the dialogue): practice from the Ardougne north bank,
   `RESULT ok dustyKey=1`, 950 ticks, `hpMin=99`; from inside Zanaris (3220,9592), 589 ticks. The worker takes only
   Taverley dungeon's map squares for the dungeon: live, a run that started in Zanaris looked for the Jailer there.
-- **Claim.** One bank-owned trip brings the hides home. **Conditions.** `scripts/black-dragon-camp.ts` without
+- **Claim.** One bank-owned trip brings the hides home. **Conditions.** `packages/workers/src/combat/ranged-dragons.ts` without
   `STAGED`: the shared walker to the Falador west bank, then `combatTrip` kind `black` (everything worn and carried
   banked, the bow, 700 arrows, the key, one Varrock teleport's runes and 6 sharks taken), the ground walk to the
   Taverley ladder, the gate, the lair's south end, the corridor, the camp, the teleport and the Varrock West bank.
@@ -361,13 +361,13 @@ Ranged it adds is not needed at that point.
   t=903 ... arrows=91`, no stray, `hpMin=99`, then `RESULT fail black-dragon-trip kills=3 hides=3 bones=3 ammoUsed=181
   hpMin=99 banked=false ticks=1321 failure=Error: combat emergency return missing`: one click, 20 ticks of waiting,
   and a logout on the camp tile with the loot and the teleport's runes in the pack. The trip clicks up to 6 times, 8
-  ticks apart (`varrockTeleport`). `scripts/black-dragon-camp.ts` run for an account that stands underground
+  ticks apart (`varrockTeleport`). `packages/workers/src/combat/ranged-dragons.ts` run for an account that stands underground
   teleports, banks its pack at Varrock West and then starts the trip; `LEAVE=1` ends there. Practice from the camp
   tile with three hides: `RESULT ok black-dragon-leave hides=3 bones=3 banked=true`, 31 ticks; without `LEAVE`,
   `RESULT ok black-dragon-trip kills=1 hides=1 bones=1 ... banked=true`. No walker plans a way out of the cave: a
   planned route can cross dragon ground. Raw runs: `.practice/blackdragon/leave-run.ts` (`a`, `b`).
 - **Claim.** A hunter's arrows and teleport runes come from two Varrock shops in one run, and the run leaves a
-  shelf it has emptied. **Conditions.** `army-hunt-supply` (`scripts/chain.ts`): `scripts/shop-buyer.ts lowe` to 1,200
+  shelf it has emptied. **Conditions.** `army-hunt-supply` (`scripts/chain.ts`): `packages/workers/src/market/shop-buy.ts lowe` to 1,200
   iron and 1,200 bronze arrows owned (`archeryshop`: 1,500 iron in stock, one back every 15 ticks; 2,000 bronze, one
   every 10), then `aubury` to 60 air and 60 fire runes, each banked at Varrock east. The first three runs below
   bought iron alone. Practice from the Varrock west bank, 60 arrows banked, three runs in a row on
@@ -383,7 +383,7 @@ Ranged it adds is not needed at that point.
   with Ranged 70 and Defence 40 wears it. **Conditions.** `levelrequire/scripts/tier70.rs2`: the body asks Ranged 70
   and Defence 40, the chaps and vambraces Ranged 70, and none a quest (the green body alone asks Dragon Slayer,
   `tier40.rs2`). `leather.dbrow`: body 3 leather at Crafting 84, chaps 2 at 82, vambraces 1 at 79; the Tanner (804 at
-  3276,3193) takes 20 coins a hide; Dommik (545 at 3322,3194) sells needles and thread. `scripts/black-dhide-sets.ts`
+  3276,3193) takes 20 coins a hide; Dommik (545 at 3322,3194) sells needles and thread. `packages/workers/src/bank-artisan/crafting-production.ts`
   on practice, Crafting 84: from the Al Kharid bank with 14 hides and 2,000 coins, `RESULT ok sets=2 banked=2
   bodies=2 chaps=2 vambraces=2 tanned=12 spent=243`, 230 ticks, Crafting 84 to 85 (25,800 XP); from the Varrock west
   bank with 20 hides and 300 coins, the one set the coins tan, `sets=1 ... tanned=6 spent=123 hidesLeft=14`, 374
@@ -391,8 +391,8 @@ Ranged it adds is not needed at that point.
   `.practice/dhide/run.ts` (`a`-`c`).
 - **Claim.** A hunter reaches Crafting 84 on flax in about 10,000 ticks (estimate from the runs below). **Conditions.**
   Spinning gives 375 Crafting XP a flax at the server's rate, so 825 flax from level 54. Practice, a hunter-shaped
-  account with Crafting 54 at the Varrock west bank: `army-leather-flax` (`scripts/gather-flax.ts`, 1,800 ticks)
-  banked 338 flax, 975 of its ticks walking; `army-leather-spin` (`scripts/spin-bowstrings.ts`, `MAX_MAKE=168`) made
+  account with Crafting 54 at the Varrock west bank: `army-leather-flax` (`packages/workers/src/gather/foraging.ts`, 1,800 ticks)
+  banked 338 flax, 975 of its ticks walking; `army-leather-spin` (`packages/workers/src/bank-artisan/crafting.ts`, `MAX_MAKE=168`) made
   168 bow strings in 901 and 925 ticks for 63,000 XP each. The spinning worker refused its own logout when run as a
   process of its own: the random event gate puts the session's `direct` back at settlement and the worker took that
   for another owner (`ACTION_SETTLEMENT_DEFERRED`, no RESULT line; the lockstep bench has no gate swap). With the
@@ -417,7 +417,7 @@ Ranged it adds is not needed at that point.
 - **Claim.** On practice at xpRate 25, an army-shaped account trains Ranged 1 -> 63-66 on the Khazard troopers in about
   1,690 ticks (49.6-59.9 Ranged XP per tick) with a shortbow and iron arrows. It eats 0-2 sharks and uses about 5.4
   arrows per 1,000 XP, so 1 -> 99 needs about 5,400 iron arrows at that rate.
-- **Conditions.** `scripts/gather-combat.ts <bot> 1500 trooper` with `TRAIN_SKILL=Ranged TARGET_LEVEL=99 GIANT_FOOD=10`
+- **Conditions.** `packages/workers/src/combat/melee-gather.ts <bot> 1500 trooper` with `TRAIN_SKILL=Ranged TARGET_LEVEL=99 GIANT_FOOD=10`
   (default `GIANT_AMMO=500`). TheFullMonty's shape: Attack 69, Strength 61, Defence 62, Hitpoints 62, Ranged 1, a bronze
   sword worn. A shortbow, 600 iron arrows and 30 sharks banked; start at the north bank. Three bots ran at once. Ticks
   include the walk out and the retreat.
@@ -449,7 +449,7 @@ Ranged it adds is not needed at that point.
   on (`RETREAT ... autoRetaliateRestored=true`). Practice, three bots at a 700-tick cap: all ok, retreats of 83-200
   ticks.
 - **Arrow supply.** Live, the GE has no iron or adamant arrows listed. It asks 746 for mithril and 10,000 for rune, and
-  Aemad's Ardougne shop holds 450 bronze (the planner's source, below). The shops hold more (`scripts/shop-buyer.ts` profiles; practice, 100 each):
+  Aemad's Ardougne shop holds 450 bronze (the planner's source, below). The shops hold more (`packages/workers/src/market/shop-buy.ts` profiles; practice, 100 each):
   - `lowe` (Varrock): bronze 2,000, iron 1,500, steel 1,000 in stock. 100 iron for 399.
   - `catherby_arrows` (Hickton): bronze 1,000, iron 800. 100 iron for 399.
   - `dargaud` (Ranging Guild, Ranged 40 at the door): every arrow to rune (mithril 500, adamant 450, rune 400 in stock)
@@ -466,7 +466,7 @@ Ranged it adds is not needed at that point.
 - **Why it works.** A fired arrow lands on the target's tile four times in five (`player_ranged.rs2`
   `ranged_dropammo_npc`, `^dropammo_chance` 5) and lies there 200 ticks (`^lootdrop_duration`), one stack a tile for
   its owner (`World.addObj`). A trooper closes on the archer, so most of a fight's arrows lie on one or two tiles.
-- **Conditions.** Practice at xpRate 25. `scripts/gather-combat.ts <bot> 1500 trooper` with `TRAIN_SKILL=Ranged
+- **Conditions.** Practice at xpRate 25. `packages/workers/src/combat/melee-gather.ts <bot> 1500 trooper` with `TRAIN_SKILL=Ranged
   TARGET_LEVEL=99 GIANT_FOOD=10`, no burying. Attack 69, Strength 61, Defence 62, Hitpoints 62, Ranged 1; a shortbow,
   600 bronze arrows and 30 sharks banked; start at the north bank. Three bots at once for each condition.
   `GIANT_AMMO_PICKUP=0` turns the pickup off. Arrows lost is the owned count before less the owned count after.
@@ -493,7 +493,7 @@ Ranged it adds is not needed at that point.
 ### The first arrows
 
 - **Claim.** An army account buys its Ranged band's arrows at Aemad's shop in East Ardougne (`army-arrows-ardy`:
-  `scripts/shop-buyer.ts <bot> ardy 400` with `ITEMS='bronze arrow' STOCK_TARGET=500 BANK_AT=0`), and the Ranged
+  `packages/workers/src/market/shop-buy.ts <bot> ardy 400` with `ITEMS='bronze arrow' STOCK_TARGET=500 BANK_AT=0`), and the Ranged
   template then starts from the south bank where the shop run ends.
 - **Conditions.** Practice. The account above at the north bank with 50,000 coins, a shortbow, 25 bronze arrows and 30
   cooked meat banked. The shelf holds 500 bronze arrows and gives one back every 10 ticks (`adventurershop`), shared
@@ -515,7 +515,7 @@ Ranged it adds is not needed at that point.
   `packages/planner/test/autopilot.test.ts` (the band order, one account at the shop).
 - **Gap.** Practice only. The Ranging Guild shelf (Ranged 40) and Hickton's are not in the planner.
 - **Claim.** A second account short of arrows buys them at Lowe's in Varrock (`army-arrows-lowe`:
-  `scripts/shop-buyer.ts <bot> lowe 2500` with `ITEMS='iron arrow|bronze arrow' STOCK_TARGET=1000 BANK_AT=0`), and
+  `packages/workers/src/market/shop-buy.ts <bot> lowe 2500` with `ITEMS='iron arrow|bronze arrow' STOCK_TARGET=1000 BANK_AT=0`), and
   the Ranged template then walks back from Varrock East and trains with the iron arrows.
 - **Conditions.** Practice. The same account at the Ardougne north bank, three at once on one shelf (bronze 2,000,
   iron 1,500). Each shop run was followed by the Ranged template at a 1,600-tick cap.
@@ -534,7 +534,7 @@ Ranged it adds is not needed at that point.
   `packages/planner/test/autopilot.test.ts` (one account at each shop).
 - **Gap.** Practice only. Why the first plan from the Port Sarim dock to Varrock East fails is not found.
 - **Claim.** Hickton's shop in Catherby is the nearest large shelf: a walk from Ardougne with no ferry
-  (`army-arrows-catherby`: `scripts/shop-buyer.ts <bot> catherby_arrows 600`, the same settings as Lowe's).
+  (`army-arrows-catherby`: `packages/workers/src/market/shop-buy.ts <bot> catherby_arrows 600`, the same settings as Lowe's).
 - **Conditions.** Practice, the same account from the Ardougne north bank; shelf bronze 1,000 and iron 800. The
   Ranged template followed each shop run.
 
@@ -573,9 +573,9 @@ Ranged it adds is not needed at that point.
   TheFullMonty (Magic 99) a staff of fire and 500 fire, 374 mind and 757 air runes; TrouserSnake and UnderMyKilt about
   30,000 feathers and about 900 nature runes beyond their own casts; Fingerblastr, Deeppockets and Fatstack 6.1M-8.4M coins
   each. Every adopted account banks a bronze sword, a wooden shield, a shortbow, 25 air and 15 mind runes.
-- **Conditions.** A transfer is a fleet order (`scripts/fleet-order.ts`, run by `scripts/fleet-trade.ts`). Its default
+- **Conditions.** A transfer is a fleet order (`scripts/fleet-order.ts`, run by `packages/workers/src/logistics/trade.ts`). Its default
   meeting pair is Varrock West, a ferry round trip for an Ardougne account. `MEET=2619,3332` meets at the Ardougne north
-  bank instead (`scripts/coin-courier.ts` `meetingTiles`: tiles 2618,3333 and 2617,3333).
+  bank instead (`packages/workers/src/logistics/trade.ts` `meetingTiles`: tiles 2618,3333 and 2617,3333).
 - **Evidence.** Practice: two bots walked from the goldfarm knights to that pair, and each opened the bank from its
   tile (`.practice/meet/` in the Claude cloud container). Unit: `scripts/fleet-order.test.ts`.
 - **Gap.** `fleet-trade.ts` refuses a local server, so no trade ran at this pair on practice; the exchange itself is the
@@ -586,13 +586,13 @@ Ranged it adds is not needed at that point.
 Ten Claude-cloud accounts hold Thieving 99 and 0.5M-8.4M coins; seven of them have every combat skill at 1 and
 Hitpoints 10 (`fleet/snapshots/` on `fleet-data`).
 
-- **Claim.** A fresh account runs the army cow band as it is. Practice, `scripts/gather-combat.ts <bot> 3000 cow` with
+- **Claim.** A fresh account runs the army cow band as it is. Practice, `packages/workers/src/combat/melee-gather.ts <bot> 3000 cow` with
   `COW_STAGE=1 TRAIN_SKILL=Strength COW_BANK_PROFILE=north MAX_KILLS=8`, started at the goldfarm knights with the bronze
   sword, wooden shield and food banked: 7 of 7 `RESULT ok` with 8 kills, Strength 1 -> 28, 550-659 ticks, at most one
   bite eaten, lowest HP 6, no deaths. Four runs held trout and three held cake only; the last six ran three at once.
 - **Claim.** A fresh account reaches Low Alchemy (Magic 21) from the bank with no damage. From the tile 2621,3327, north
   of the Ardougne north bank, the Guard dog (id 99, combat 44) behind the mansion fence takes Wind Strike and cannot
-  reach the caster. `scripts/alch-train.ts` casts there below Magic 21 (`strikeStart`), 1 mind and 1 air rune and 137 XP
+  reach the caster. `packages/workers/src/bank-artisan/magic.ts` casts there below Magic 21 (`strikeStart`), 1 mind and 1 air rune and 137 XP
   a cast, then walks back and alchs.
 
   | Run | Accounts at once | Magic | Wind Strikes | Low Alchemy | Ticks | Hitpoints |
@@ -683,7 +683,7 @@ TrouserSnake holds 13,450 feathers and 13 bones, UnderMyKilt holds 15,036 feathe
   about 2,840 ticks at 4.75 ticks per High Alchemy cast and 2.9 per Low Alchemy cast (12 casts take 57 and 35 ticks: the bench cases `extra:magic-alch-high` and `extra:magic-alch-low`; the gap after a cast is the `p_delay` of the spell's script). A feather is worth 2, so High Alchemy pays 1 coin for it,
   and the cost is the nature runes (1 per cast) plus 5 fire runes per cast, or nothing for fire with a fire staff
   (Zaff, Varrock, stocks 2).
-- **Conditions.** Practice, xpRate 25. `scripts/alch-train.ts` started at the Ardougne market knights (the goldfarm spot)
+- **Conditions.** Practice, xpRate 25. `packages/workers/src/bank-artisan/magic.ts` started at the Ardougne market knights (the goldfarm spot)
   with a sword and lobsters in the pack. It walked to the north bank, banked the pack, took the supplies and cast there.
 
   | Run | Magic | Casts (Low / High) | Fire | Ticks | Magic XP per tick |
@@ -695,7 +695,7 @@ TrouserSnake holds 13,450 feathers and 13 bones, UnderMyKilt holds 15,036 feathe
   The worker in place: 20 High Alchemy casts at Magic 55, 130 ticks (6.5 per cast, 250 XP per tick); 5 Low Alchemy casts
   at Magic 50, 28 ticks.
 - **Claim.** Burying the held bones from the north bank takes TrouserSnake Prayer 74 -> 84 and UnderMyKilt 76 -> 84
-  (112.5 XP per bone). Practice: `scripts/train-prayer.ts` at the north bank, Prayer 74 -> 75, 113 bones in 251 ticks
+  (112.5 XP per bone). Practice: `packages/workers/src/bank-artisan/prayer.ts` at the north bank, Prayer 74 -> 75, 113 bones in 251 ticks
   (2.2 ticks per bone with banking), so about 3,700 ticks per account. With `BURY_HELD=1` from the market knights it
   walked to the north bank, buried 114 of 120 bones (6 kept) in 282 ticks and ended ok at Prayer 75 when they ran out.
   From the Gnome battlefield (2525,3242), where a trooper run that lost its session stops, the world walker took it to
@@ -724,7 +724,7 @@ TrouserSnake holds 13,450 feathers and 13 bones, UnderMyKilt holds 15,036 feathe
   60-coin fare (eastbound Ardougne -> Brimhaven, then Musa Point -> Port Sarim; 7 legs). With no coins it returns "no
   route" (live, every Grand Exchange kit buy from Ardougne: `no route to 3185,3436,0`) or a route up the Ardougne
   castle stairs that cannot be walked (practice: `walk rejected 3 times`). So `walkWithFerryFallback`
-  (`scripts/walk-to.ts`) fetches the fare from the nearest bank before the first plan (`bankFare`), and keeps the fixed
+  (`packages/workers/src/logistics/walk.ts`) fetches the fare from the nearest bank before the first plan (`bankFare`), and keeps the fixed
   ferry corridor for a plan that still finds no route. `ferryWalk` carries it into `walkTarget`, fleet trades, the
   Grand Exchange purchase script, the trooper trainer and the Prayer trainer. Practice, accounts with Hitpoints 10:
 
@@ -760,13 +760,13 @@ TrouserSnake holds 13,450 feathers and 13 bones, UnderMyKilt holds 15,036 feathe
 - **Supply (live market, claude-cloud read).** Nature runes ask 250 with 230,923 listed, so 612 natures cost about 153,000.
   Fire runes rose from 91 to 200 after 187 bought, and no fire staff is listed. Aubury's shop sells 2,000 fire runes
   at base 4 (`varrock.inv` `runeshop`; profile `aubury`, `ITEMS='fire rune'`). Zaff sells staffs of fire: practice,
-  `MAX_ITEMS=1 bun scripts/shop-buyer.ts <bot> zaff` from Varrock West bought one for 1,500 coins in 45 ticks and banked
+  `MAX_ITEMS=1 bun packages/workers/src/market/shop-buy.ts <bot> zaff` from Varrock West bought one for 1,500 coins in 45 ticks and banked
   it. Zaff stocks 2, with 1 back per 1,000 ticks.
 - **Claim.** An army account with the alchemy band's nature runes and feathers but no fire buys a staff of fire at
   Zaff's from Ardougne and trains with it (`army-staff-zaff`, then `army-alch-magic-99`). **Conditions.** Practice.
   Attack 69, Strength 61, Defence 62, Hitpoints 62, Magic 21 at the Ardougne north bank with 50,000 coins, 60 nature
-  runes and 200 feathers banked. `scripts/shop-buyer.ts <bot> zaff 3000` with `ITEMS='staff of fire' STOCK_TARGET=1
-  BANK_AT=0`; the shop run takes the two ferries (`scripts/walk-to.ts` `walkTarget`). The alchemy template then starts
+  runes and 200 feathers banked. `packages/workers/src/market/shop-buy.ts <bot> zaff 3000` with `ITEMS='staff of fire' STOCK_TARGET=1
+  BANK_AT=0`; the shop run takes the two ferries (`packages/workers/src/logistics/walk.ts` `walkTarget`). The alchemy template then starts
   at Varrock West, where the shop run banked.
 
   | Run | Staff | Coins | Shop run ticks | Alchemy run after it |
@@ -821,7 +821,7 @@ TrouserSnake holds 13,450 feathers and 13 bones, UnderMyKilt holds 15,036 feathe
   XP a tick, against 3.84 a tick for burying trooper bones on the field. The planner buys them for an account with
   no other band to start (`kit-buy:army-bury-dragon-99`, then `army-bury-big-99`) and the bury band runs where the
   Grand Exchange buy leaves the account.
-- **Conditions.** Practice at xpRate 25, the planner's bury templates (`scripts/train-prayer.ts 99` with
+- **Conditions.** Practice at xpRate 25, the planner's bury templates (`packages/workers/src/bank-artisan/prayer.ts 99` with
   `BURY_HELD=1 BONE_ID=536|532 BONE_RESERVE=6`). Every melee skill, Ranged and Magic 99; the bones banked.
 
   | Run | Bones banked | Start | Buried | XP | Prayer | Ticks | XP per tick | Stop |
@@ -1133,7 +1133,7 @@ set-up (bow only, 142.2 XP per tick). A death leaves `%ownedmcannon` set and the
 faster from Ranged 70, and the cause is not known. Our cannon loads 0.53 balls per tick. The archive does not show how
 many of the rival's 1,500 balls it fired.
 
-### 6b. The route worker: `scripts/cannon-fight.ts` (bench `fighter:cannon`, `extra:cannon-spiders-r1`)
+### 6b. The route worker: `packages/workers/src/combat/cannon.ts` (bench `fighter:cannon`, `extra:cannon-spiders-r1`)
 
 Claim: the worker takes Haggis from Ranged 55 to 99 at the poison spiders in 1,792-1,973 ticks (mean 1,885, plus 11-12
 ticks of set-up), 3 of 3 seeds, against Cairn's 2,152 planned for segment 24. Ranged 1 to 50 with a rune scimitar at
@@ -1320,7 +1320,7 @@ Saved as the last lever: `waterfall-late` 417 / 365, `def-at-ranged-spot` 97 / 1
 
 Reuse decision: `ranged-progression-case.ts`, the `extra:progression-ranged-adaptive85` bench and `session-lifecycle.ts` feed the coordinator's `progression-native-context.ts`. Adapt the existing native harness to a captured next band of at most five levels. Freeze the exact owned account status, bank, observed equipment and confirmed logout before practice. Keep the original finite consumer and live budgets. Reject a changed entry, foreign account, protected clock, owner stop or a target beyond the bound consumer. Checks: `progression-native-context.test.ts` and `ranged-progression-case.test.ts`; native saved-state checks and live admission remain separate requirements. No external implementation is copied.
 
-**Published evidence:** `scripts/gather-ranged.ts`, pin `3721e6165924310cc63631be2c3f3b65f5d08566d57eb25e822312a041af9c30`, passed56 focused checks/typecheck and four installed native cases. The first live Bigchopper pilot then refused every target because another player was nearby:471ticks,0kills/XP. Bow1/arrows90/salmon3 and unrelated assets were banked,HP15,logout. Keep that failed result and Bigchopper's hold. Evidence: `.practice/ranged-entry/live/proof.json`; prior release evidence remains `.practice/ranged-entry/release-qualified.json`.
+**Published evidence:** `packages/workers/src/combat/ranged.ts`, pin `3721e6165924310cc63631be2c3f3b65f5d08566d57eb25e822312a041af9c30`, passed56 focused checks/typecheck and four installed native cases. The first live Bigchopper pilot then refused every target because another player was nearby:471ticks,0kills/XP. Bow1/arrows90/salmon3 and unrelated assets were banked,HP15,logout. Keep that failed result and Bigchopper's hold. Evidence: `.practice/ranged-entry/live/proof.json`; prior release evidence remains `.practice/ranged-entry/release-qualified.json`.
 
 **Reuse:** `rs2b2t/rs2b0t@6e747f8bda494d9f75365b5533cf758d353dcc3b`, `AutoFighter.ts::totalAmmo`, ranged bank caller and `banking.test.ts` → adapt quiver+pack counting and bank/return decomposition. Retain local Session/walk/deposit helpers, exact IDs and paired bank evidence. MIT inspected; no external implementation copied. Reject a whole-client port and first-XP success. The upstream README states rev289; its deployment still differs. Source decision: `.practice/ranged-entry/source.json`.
 
