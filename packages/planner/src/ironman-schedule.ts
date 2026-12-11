@@ -88,6 +88,8 @@ export interface IronmanActivity {
     guideOrder: number;
     kind: ActivityKind;
     place?: string;
+    /** Where the step leaves the account, when that is not `place`: the next step's travel starts here. */
+    endPlace?: string;
     qp?: number;
     requires?: string[];
     minLevel?: Partial<Record<Skill, number>>;
@@ -363,6 +365,9 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
         if (ids.has(a.id)) throw new Error(`Duplicate Ironman activity id: ${a.id}`);
         ids.add(a.id);
         totalQp += a.qp ?? 0;
+        if (a.endPlace !== undefined && (!a.place || a.endPlace === a.place)) {
+            throw new Error(`Activity ${a.id} has endPlace ${a.endPlace} without a different place`);
+        }
         if (a.ticks) validateRangeBounds(a.id, 'ticks', a.ticks, 0, true);
         if (a.deadTicks) validateRangeBounds(a.id, 'deadTicks', a.deadTicks, 0, true);
         if (a.setupTicks) {
@@ -926,7 +931,7 @@ export function trySimulate(
             totalTravel += travelTicks;
             travelLegs++;
         }
-        if (a.place && hasForeground) currentPlace = a.place;
+        if (a.place && hasForeground) currentPlace = a.endPlace ?? a.place;
 
         const start = t;
         const end = start + workTicks;

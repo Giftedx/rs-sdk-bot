@@ -464,9 +464,11 @@ function compileFastSim(
     const placeToIdx = new Map<string, number>();
     const places: string[] = [];
     for (const a of activities) {
-        if (a.place && !placeToIdx.has(a.place)) {
-            placeToIdx.set(a.place, places.length);
-            places.push(a.place);
+        for (const p of [a.place, a.endPlace]) {
+            if (p && !placeToIdx.has(p)) {
+                placeToIdx.set(p, places.length);
+                places.push(p);
+            }
         }
     }
     const P = places.length;
@@ -528,6 +530,7 @@ function compileFastSim(
 
     // Per-activity precompiled descriptors
     const placeIdx = new Int32Array(N);
+    const endPlaceIdx = new Int32Array(N);
     const qpGain = new Float64Array(N);
     const minQp = new Float64Array(N);
     const minLvlSkills: Int32Array[] = new Array(N);
@@ -582,6 +585,7 @@ function compileFastSim(
     for (let i = 0; i < N; i++) {
         const a = activities[i]!;
         placeIdx[i] = a.place ? placeToIdx.get(a.place)! : -1;
+        endPlaceIdx[i] = a.endPlace ? placeToIdx.get(a.endPlace)! : placeIdx[i]!;
         qpGain[i] = a.qp ?? 0;
         minQp[i] = a.minQp ?? 0;
         const mls = skillEntries(a.minLevel);
@@ -1042,7 +1046,7 @@ function compileFastSim(
                     travelLegs++;
                 }
             }
-            if (actPlace >= 0 && hasForeground) currentPlace = actPlace;
+            if (actPlace >= 0 && hasForeground) currentPlace = endPlaceIdx[u]!;
 
             const start = t;
             const end = start + workTicks;
