@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {runPrayer,planPrayer,prayerOptions,prayerBank,BONE_XP,levelForXp,xpForLevel} from '../src/bank-artisan';
+import {runPrayer,planPrayer,prayerOptions,prayerBank,prayerTravelBank,BONE_XP,levelForXp,xpForLevel} from '../src/bank-artisan';
 import type {Session} from '../../core/src/inprocess';
 
 function fixture(options:{position?:{worldX:number;worldZ:number;level:number};bones?:number;rawXp?:number;rate?:number;missingOption?:boolean;stalled?:boolean;stopAfter?:number;offFails?:boolean;queuedStopLateUi?:boolean;queuedStopAt?:number}={}){
@@ -108,6 +108,9 @@ test('the market knights, the cow field and the Gnome battlefield walk to the Ar
     expect(prayerBank({worldX:2655,worldZ:3284,level:0})).toEqual({x:2655,z:3283});
     expect(prayerBank({worldX:2525,worldZ:3242,level:0})).toEqual({x:2619,z:3332});
     expect(()=>prayerBank({worldX:2800,worldZ:3440,level:0})).toThrow('unsupported ordinary bank entry');
+    expect(prayerTravelBank({worldX:3106,worldZ:9836,level:0})).toEqual({x:3185,z:3436});
+    expect(prayerTravelBank({worldX:2749,worldZ:3497,level:1})).toEqual({x:2725,z:3493});
+    expect(prayerTravelBank({worldX:3237,worldZ:3296,level:0})).toEqual({x:3092,z:3243});
 });
 
 test('BURY_HELD keeps no bone reserve, so Prayer 99 buries every owned bone',()=>{
