@@ -272,6 +272,22 @@ test('Heckel stages the southern gate, observes the north side, and names a fail
  gateFail=false;gateMoves=false;pos={x:2615,z:3332,level:0};
  expect(await fetchHeckelDust(io)).toMatchObject({ok:false,detail:expect.stringContaining('north arrival unobserved')});
 });
+
+// IronHaggis plan-48: the sweep bought from Heckel Funch at 2493,3488,1, then walked to the south gate and back up.
+test('Heckel dust from his own counter upstairs takes no gate, ground or ladder leg',async()=>{
+ let pos={x:2492,z:3488,level:1},held=0,coins=106;
+ const calls:string[]=[];
+ const io:HeckelIO={pos:()=>pos,held:()=>held,coins:()=>coins,
+  gate:async()=>{calls.push('gate');},
+  travel:async to=>{calls.push(`travel ${to.x},${to.z},${to.level}`);pos=to;return{ok:true};},
+  walk:async to=>{calls.push(`walk ${to.x},${to.z},${to.level}`);pos={...to};return{ok:true};},
+  climb:async up=>{calls.push(up?'up':'down');pos={x:2466,z:3494,level:up?1:0};},
+  open:async()=>true,row:()=>({id:1975,count:5}),
+  buy:async()=>{held++;coins-=2;},close:async()=>{},wait:async ok=>ok()};
+ expect(await fetchHeckelDust(io)).toEqual({ok:true});
+ expect(calls).toEqual(['walk 2493,3488,1','walk 2466,3494,1','down']);
+ expect(held).toBe(1);
+});
 import {readFileSync} from 'node:fs';
 import {leaveToManorTrip,plan,mealPlan,walkFar,needs,nearestBank,presetFor,leaveStronghold,leaveFortress,walkCorridor,KARAMJA,gatherPlan,MILK,BUCKET,generalStores,sweep,fetchManorFishFood,manorFoodNeed,manorPoisonNeed,reserveInputSlots,FOOD,type ManorIO} from '../src/quest/sweep';
 import {spawnsByDistance} from '../../core/src/spawn-index';
@@ -1631,6 +1647,10 @@ test('QUEST_SWEEP_EMPTY_SHOPS lists the item ids that no shop sells; QUEST_SWEEP
  expect(behindKharidToll({x:3269,z:3166,level:0})).toBe(true);  // Al Kharid bank
  expect(behindKharidToll({x:3248,z:3193,level:0})).toBe(false); // the Ghost's end, east of Lumbridge
  expect(behindKharidToll({x:3253,z:3420,level:0})).toBe(false); // Varrock east bank
+ // The Tourist Trap's end below the Shantay Pass: the pass lets a player out north for free, so Al Kharid's bank counts.
+ expect(behindKharidToll({x:3306,z:3112,level:0})).toBe(true);
+ expect(behindKharidToll({x:3222,z:3218,level:0})).toBe(false); // Lumbridge castle
+ expect(behindKharidToll({x:3105,z:3162,level:0})).toBe(false); // Wizards' Tower
  expect([...emptyShopIds({QUEST_SWEEP_EMPTY_SHOPS:'556, 557,x,,314'})]).toEqual([556,557,314]);
  expect(emptyShopIds({}).size).toBe(0);
 });

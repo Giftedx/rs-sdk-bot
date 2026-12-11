@@ -1342,8 +1342,10 @@ export const itemIdOf = (debugname: string) => loadItemsByDebug().get(debugname)
 // QUEST_SWEEP_EMPTY_SHOPS=<id,...>: no shop sells these items. Other bot farms buy out the live world's rune, arrow,
 // feather, vial and eye of newt shelves (the Ironman planner prices them as empty), so the strict route sets the list;
 // the gather plan then takes a spawn, kill or recipe, and an item with no other source fails the sweep as missing.
-// Al Kharid inside its toll gate (3268,3227; 10 coins a crossing from the Lumbridge side).
-export const behindKharidToll = (t: Tile) => t.level === 0 && t.x >= 3268 && t.x < 3400 && t.z >= 3115 && t.z < 3300;
+// Al Kharid inside its toll gate (3268,3227; 10 coins a crossing from the Lumbridge side), and the Kharidian Desert south
+// of the Shantay Pass: its gate lets a player out north at no cost (shantay_pass.rs2 oploc1 shantay_pass_henge_doorway),
+// so the Al Kharid bank is on the same side. The Tourist Trap ends at 3306,3112, below the pass.
+export const behindKharidToll = (t: Tile) => t.level === 0 && ((t.x >= 3268 && t.x < 3400 && t.z >= 3115 && t.z < 3300) || (t.x >= 3136 && t.x < 3520 && t.z >= 2750 && t.z < 3115));
 // QUEST_SWEEP_NO_TOLL_BANK=1: the sweep's bank stop is never behind the toll gate for an account outside it. A strict
 // account after The Restless Ghost holds 85 coins, and the 10-coin toll to the nearest bank left it short of the
 // Waterfall boats (hosted run 47476371368).
