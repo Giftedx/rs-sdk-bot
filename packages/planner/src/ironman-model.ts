@@ -60,11 +60,12 @@ export function fitIronmanSeed(order: readonly string[], activities: readonly Ir
 
 function compareSchedule(a: IronmanScheduleResult, b: IronmanScheduleResult): number {
     if (a.unfinishedBoards !== b.unfinishedBoards) return a.unfinishedBoards - b.unfinishedBoards;
-    // The goal is the best rank on every one of the 21 boards at once (owner decision). The hiscores show 21 rows a
-    // board, so the rank sum adds each board's rank, and UNRANKED_PENALTY for a board the account is not on. Board ticks
-    // break ties: among schedules with the same ranks, the earliest finishes are closest to the next rank up.
-    if (a.rankSum !== b.rankSum) return a.rankSum - b.rankSum;
+    // The goal is the multi-hiscore speedrun (owner decision OD-1, AGENTS.md): each of the 21 boards is timed on its
+    // own, from the first login to the tick that board completes, and each logged-in tick counts on every open board.
+    // So the objective is the sum of the 21 board finish ticks (equal to the open-board count summed over every
+    // logged-in tick). Ranks are not the objective; the rank sum only breaks ties.
     if (a.boardTickSum !== b.boardTickSum) return a.boardTickSum - b.boardTickSum;
+    if (a.rankSum !== b.rankSum) return a.rankSum - b.rankSum;
     const sumA = (a.overallFinish ?? Number.POSITIVE_INFINITY) + (a.qpFinish ?? Number.POSITIVE_INFINITY);
     const sumB = (b.overallFinish ?? Number.POSITIVE_INFINITY) + (b.qpFinish ?? Number.POSITIVE_INFINITY);
     if (sumA !== sumB) return sumA - sumB;
@@ -1150,8 +1151,9 @@ function compileFastSim(
         uB: number, rB: number, bB: number, oB: number, qB: number, eB: number,
     ): boolean => {
         if (uA !== uB) return uA < uB;
-        if (rA !== rB) return rA < rB;
+        // The board tick sum first, then the rank sum: the same order as compareSchedule.
         if (bA !== bB) return bA < bB;
+        if (rA !== rB) return rA < rB;
         const sumA = (oA < 0 ? Number.POSITIVE_INFINITY : oA) + (qA < 0 ? Number.POSITIVE_INFINITY : qA);
         const sumB = (oB < 0 ? Number.POSITIVE_INFINITY : oB) + (qB < 0 ? Number.POSITIVE_INFINITY : qB);
         if (sumA !== sumB) return sumA < sumB;
@@ -1504,7 +1506,7 @@ export function fastSimulateForTest(
 }
 
 /**
- * Minimize the 21-board rank sum, then board ticks: seed orders improved by DAG-valid block relocation local search,
+ * Minimize the 21-board tick sum, then the rank sum: seed orders improved by DAG-valid block relocation local search,
  * then the kick search from the best of them.
  */
 export function optimizeIronmanSchedule(
