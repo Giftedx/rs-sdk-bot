@@ -1,4 +1,5 @@
 // Quest sweep entrypoints: stage bank/shop/gathered quest supplies, handle special area exits, and dispatch generated quest scripts.
+import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { isStopFilePresent } from '../stop';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -87,8 +88,11 @@ import {
     gatherSeller,
     shopStockChance,
     noTollBank,
+    sweepCarry,
+    carryGathers,
     behindKharidToll,
     buysAtStart,
+    lessBought,
     jailerBowKit,
     keepsItem,
     lightPlan,
@@ -928,6 +932,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             sustain.stop();
             handed = true;
             (s as { questReserved?: Record<number, number> }).questReserved = reservedEdible(need);
+            await applyOpenBoardStyle(s.sdk, `quest ${quest}`);
             await handOver(s, script, fresh);
             return;
         };
@@ -950,6 +955,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 sustain.stop();
                 handed = true;
                 (s as { questReserved?: Record<number, number> }).questReserved = reservedEdible(need);
+                await applyOpenBoardStyle(s.sdk, `quest ${quest}`);
                 await handOver(s, script, fresh);
                 return;
             }
@@ -1509,6 +1515,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
             }
             console.log(`QUEST_SWEEP_BANK_PASS ${JSON.stringify({ withdraw: p.withdraw, slots, free: 28 - pack().length })}`);
+            const carryBank = rows();
             const inputRows = () => [
                 ...p.withdraw,
                 ...shop.buys,
@@ -1595,6 +1602,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const food = await fetchManorFishFood(manorIO(s, world, need), preset.position, { food: manorFood, poison: manorPoison });
                 if (!food.ok) return fail(food.detail!);
             }
+            let lateBuys = buyOrder.late;
             if (gather.gathers.length) {
                 let why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }));
                 // One replan of the items still short, with melee kills: a pie that burns on its try and on its spare
@@ -1607,13 +1615,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     console.log(`QUEST_SWEEP_GATHER_REPLAN ${JSON.stringify({ why, short, gathers: again?.gathers ?? [], buys: reshop?.buys.map((b) => ({ id: b.id, count: b.count })) ?? [], unsold: reshop?.unsold ?? [] })}`);
                     if (again && reshop && !reshop.unsold.length && reshop.coins <= countItems(pack(), COINS) && (again.gathers.length || reshop.buys.length)) {
                         const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys, false, undefined, need, preset.position as Tile) : null;
-                        why = unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100, { reserve: need })) : null);
+                        if (!unbought) lateBuys = lessBought(lateBuys, reshop.buys);
+                        why =unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100, { reserve: need })) : null);
                     }
                 }
                 if (why) return fail(why);
             }
-            if (buyOrder.late.length) {
-                const why = await buyFromShops(s, world, buyOrder.late, quest === 'scorpion', undefined, need, preset.position as Tile);
+            if (lateBuys.length) {
+                const why = await buyFromShops(s, world, lateBuys,quest === 'scorpion', undefined, need, preset.position as Tile);
                 if (why) return fail(why);
             }
             if (training) {
@@ -1622,6 +1631,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const left = plan(need, pack(), []).missing;
             if (left.length) return fail('withdraw short ' + left.map((i) => `${i.id}:${i.count}`).join(','));
+            const carry = sweepCarry().filter((c) => !need.has(c.id));
+            if (carry.length) {
+                const owned = (id: number) => countItems(pack(), id) + countItems(carryBank, id) + countItems(s.sdk.getEquipment().map((i) => ({ id: i.id, count: i.count })), id);
+                const taken = carryGathers(carry, owned, here(), 28 - pack().length);
+                const why = taken.gathers.length
+                    ? await gatherItems(s, world, taken.gathers, (to) => walkFar(s, world, to, 100, { reserve: need })).catch((e) => String(e))
+                    : null;
+                console.log(`QUEST_SWEEP_CARRY ${JSON.stringify({ gathers: taken.gathers, skipped: taken.skipped, held: carry.map((c) => ({ id: c.id, count: owned(c.id) })), why })}`);
+            }
         }
         const worn = await wearQuestKit(s, wornKit.wear);
         if (worn) return fail(worn);
@@ -1651,6 +1669,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         sustain.stop();
         handed = true;
         (s as { questReserved?: Record<number, number> }).questReserved = reservedEdible(need);
+        await applyOpenBoardStyle(s.sdk, `quest ${quest}`);
         await handOver(s, script, fresh);
     } catch (error) {
         if (handed) throw error;

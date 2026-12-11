@@ -5,12 +5,12 @@
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
-import { waitOfflineText } from '../../packages/core/src/wait-offline';
+import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../packages/core/src/shop-memory';
 import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
 import { accountForSdk } from '../../packages/core/src/door-policy';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
-import { questFlags } from '../../packages/core/src/quest-status';
+import { waitForCompleteQuests } from '../../packages/core/src/quest-complete';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, walkRoute, withoutSpells } from '../../packages/core/src/walk';
 import { installDoorPolicy } from '../../packages/core/src/world';
@@ -49,8 +49,8 @@ const VIAL_WATER = 227;
 const VIAL_EMPTY = 229;
 const TARGET_VIALS = 2;
 const JATIX_SHOP = { x: 2899, z: 3427, level: 0 };
-const AEMAD_SHOP = { x: 2613, z: 3294, level: 0 };
-const JIMINUA_SHOP = { x: 2767, z: 3122, level: 0 };
+// Jatix (npc 587) owns herbloreshop, the vial seller on the Falador loop (packages/core/src/shop-index.ts).
+const JATIX_NPC = 587;
 const FALADOR_WATERPUMP = { x: 2949, z: 3381, level: 0 };
 const vialCoinsNeeded = (needVials: number): number => (needVials > 0 ? Math.max(100, needVials * 10 + 80) : 0);
 
@@ -338,6 +338,8 @@ export interface VialShopDeps {
     buyExact?: (s: Session, itemPattern: RegExp, itemId: number, targetTotal: number) => Promise<void>;
     closeShop?: (s: Session) => Promise<unknown>;
     fillAtPump?: (s: Session, wantTotal: number) => Promise<void>;
+    /** The open shop's shelf count of an item; null when the shop does not list it. */
+    shelfCount?: (s: Session, itemId: number) => number | null;
 }
 
 async function fillEmptyVialsAtPump(s: Session, wantTotal: number): Promise<void> {
@@ -354,44 +356,46 @@ async function fillEmptyVialsAtPump(s: Session, wantTotal: number): Promise<void
     }
 }
 
-export async function ensureVialsOfWater(s: Session, wantTotal: number, deps: VialShopDeps = {}): Promise<void> {
-    if (wantTotal <= 0 || held(s, VIAL_WATER) >= wantTotal) return;
+const openShelfCount = (s: Session, itemId: number): number | null =>
+    (s.sdk.getState()?.shop?.shopItems ?? []).find(i => i.id === itemId)?.count ?? null;
+
+// Vials of water are a pre-stock for Shades of Mort'ton, never a stage gate. Live shelves of Jatix (vials) and Aemad
+// (vials of water) read 0 on most visits (research/combat-measure.md "No shop supply"). quest-mortton.ts takes the
+// vials it lacks from the two empty-vial spawns in Herbi Flax's house and the Mort'ton sink, so a short buy here logs
+// and returns. A shelf that reads 0 is marked drained in the shared shop memory (keyed by NPC id, as the quest sweep's
+// buyFromShops keys it), and a drained Jatix is not walked to again within the cooldown.
+export async function ensureVialsOfWater(s: Session, wantTotal: number, deps: VialShopDeps = {}): Promise<number> {
+    if (wantTotal <= 0 || held(s, VIAL_WATER) >= wantTotal) return held(s, VIAL_WATER);
     const go = deps.walk ?? walk;
     const openShop = deps.openNearestShop ?? openNearestShop;
     const buy = deps.buyExact ?? buyExact;
     const closeShop = deps.closeShop ?? ((sess: Session) => sess.bot.closeShop());
     const fillPump = deps.fillAtPump ?? fillEmptyVialsAtPump;
+    const shelf = deps.shelfCount ?? openShelfCount;
     const haveTotal = () => held(s, VIAL_WATER) + held(s, VIAL_EMPTY);
+    let skipped = false;
 
     if (haveTotal() < wantTotal) {
-        await go(s, JATIX_SHOP, 'Jatix vials');
-        if (!(await openShop(s, /^jatix$/i, 12))) throw Error('Jatix shop did not open for vials');
-        await buy(s, /^vial$/i, VIAL_EMPTY, Math.max(0, wantTotal - held(s, VIAL_WATER)));
-        await closeShop(s);
-    }
-    if (haveTotal() < wantTotal) {
-        await go(s, AEMAD_SHOP, 'Aemad vials of water');
-        if (!(await openShop(s, /^(aemad|kortan)$/i, 12))) throw Error('Aemad shop did not open for vials');
-        await buy(s, /^vial of water$/i, VIAL_WATER, Math.max(0, wantTotal - held(s, VIAL_EMPTY)));
-        await closeShop(s);
-    }
-    if (haveTotal() < wantTotal) {
-        await go(s, JIMINUA_SHOP, 'Jiminua vials');
-        if (!(await openShop(s, /^jiminua$/i, 12))) throw Error('Jiminua shop did not open for vials');
-        await buy(s, /^vial of water$/i, VIAL_WATER, Math.max(0, wantTotal - held(s, VIAL_EMPTY)));
-        if (haveTotal() < wantTotal) {
-            await buy(s, /^vial$/i, VIAL_EMPTY, Math.max(0, wantTotal - held(s, VIAL_WATER)));
+        if (isShopItemDrained(JATIX_NPC, VIAL_EMPTY)) {
+            skipped = true;
+        } else {
+            await go(s, JATIX_SHOP, 'Jatix vials');
+            if (await openShop(s, /^jatix$/i, 12)) {
+                const before = held(s, VIAL_EMPTY);
+                await buy(s, /^vial$/i, VIAL_EMPTY, Math.max(0, wantTotal - held(s, VIAL_WATER)));
+                if (held(s, VIAL_EMPTY) > before) clearShopItemDrained(JATIX_NPC, VIAL_EMPTY);
+                if (haveTotal() < wantTotal && (shelf(s, VIAL_EMPTY) ?? 0) <= 0) markShopItemDrained(JATIX_NPC, VIAL_EMPTY);
+                await closeShop(s);
+            }
         }
-        await closeShop(s);
-    }
-    if (haveTotal() < wantTotal) {
-        const waitTicksHint = Math.max(30, (wantTotal - haveTotal()) * 30);
-        throw Error(`vials buy short: ${haveTotal()} < ${wantTotal} ${waitOfflineText(waitTicksHint)}`);
     }
     if (held(s, VIAL_WATER) < wantTotal && held(s, VIAL_EMPTY) > 0) {
         await fillPump(s, wantTotal);
     }
-    if (held(s, VIAL_WATER) < wantTotal) throw Error(`failed to fill ${wantTotal} vials of water (got ${held(s, VIAL_WATER)})`);
+    if (held(s, VIAL_WATER) < wantTotal) {
+        console.log(`MORYTANIA_PREP_VIALS_SHORT ${JSON.stringify({ want: wantTotal, water: held(s, VIAL_WATER), empty: held(s, VIAL_EMPTY), jatixDrained: skipped, fallback: "quest-mortton Mort'ton spawns and sink" })}`);
+    }
+    return held(s, VIAL_WATER);
 }
 
 async function smeltAndSmithAllNails(
@@ -792,6 +796,9 @@ export interface MorytaniaPrepPlan {
     needFallbackSharks: boolean;
 }
 
+/** The quests whose completion planMorytaniaPrep reads, lower-cased. */
+export const MORYTANIA_PREP_QUESTS = ['nature spirit', 'shades of mortton', 'in search of the myreque', 'haunted mine'] as const;
+
 /** Computes Varrock/Falador shopping, coin reserve, log chop, and fallback shark requirements from bank counts. */
 export function planMorytaniaPrep(
     countOf: (id: number) => number,
@@ -867,12 +874,11 @@ export async function morytaniaPrep(s: Session) {
         throw Error('Varrock east bank did not open');
     }
     await depositPack(s);
-    await waitUntil(s, () => (questFlags((s as any).client) ?? []).some(q => q.state !== 'unknown'), { timeoutTicks: 10 });
-    const done = new Set(
-        (questFlags((s as any).client) ?? [])
-            .filter(q => q.state === 'complete')
-            .map(q => q.name.toLowerCase()),
-    );
+    // A journal that has not loaded reads as no complete quests; a plan from it rebuilds the kit of finished quests.
+    const journal = await waitForCompleteQuests(s, s.name);
+    if (!journal) throw Error('morytania-prep: quest journal unknown (no live flags and no status row)');
+    const done = journal.names;
+    console.log(`MORYTANIA_PREP_DONE ${JSON.stringify({ source: journal.source, done: MORYTANIA_PREP_QUESTS.filter(q => done.has(q)) })}`);
     let tarrominReady = done.has('shades of mortton') || await ensureCleanTarrominAtOpenBank(s, VARROCK_EAST_BANK);
 
     const plan = planMorytaniaPrep(
@@ -985,7 +991,7 @@ export async function morytaniaPrep(s: Session) {
         }
     }
 
-    // 5. Steel nails + Steel warhammer in Falador -> Doric's anvil -> Jatix/Aemad/Jiminua vials + waterpump -> Bank.
+    // 5. Steel nails + Steel warhammer in Falador -> Doric's anvil -> Jatix vials + waterpump -> Bank.
     let nails = 0;
     if (needNails || smithWarhammer) {
         nails = await smeltAndSmithAllNails(s, TARGET_NAILS, smithWarhammer, needVials, needFallbackSharks ? CATHERBY_BANK : VARROCK_EAST_BANK);

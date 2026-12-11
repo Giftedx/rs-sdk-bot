@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { DRAYNOR_JAIL_GUARD, isSafeDraynorTree, planArrowsOwn, shaftLogsStillNeeded } from './arrows-own';
+import { DRAYNOR_JAIL_GUARD, LUMBRIDGE_CHICKENS, isSafeDraynorTree, planArrowsOwn, shaftLogsStillNeeded } from './arrows-own';
+import { parsePen } from '../../packages/workers/src/gather';
 
 test('shaftLogsStillNeeded counts shafts without feathers: the Varrock-first route chops before it gathers feathers', () => {
     const base = { targetTotalArrows: 150, ironArrows: 0, headless: 0 };
@@ -80,4 +81,8 @@ test('isSafeDraynorTree accepts safe Draynor normal trees and rejects jail guard
         reachable: true,
         optionsWithIndex: [{ text: 'Chop down' }],
     })).toBe(false);
+});
+
+test("the shop call of runFeathers (no pen) gathers at arrows-own's Lumbridge pen when the shop is skipped", () => {
+    expect(parsePen(undefined)).toEqual({ x: LUMBRIDGE_CHICKENS.x, z: LUMBRIDGE_CHICKENS.z });
 });

@@ -406,7 +406,9 @@ export function crestAntipoisonNeeds(
     return need;
 }
 
-export const QUEST_FINDS: Record<string, readonly number[]> = { dig: [1609, 973], mm: [3183], druidspirit: [2952], mortton: [3410], routequest: [2958], seaslug: [596], elemental: [1733, 1741], chompybird: [2862, 2859, 2866], tbwt: [3142, 3125, 3162, 3159, 1712, 561, 1239] };
+// Shades of Mort'ton's vials of water (227) are a find too: live vial shelves read 0 on most visits, and quest-mortton.ts
+// fills empty vials from the spawns in Herbi Flax's house at the Mort'ton sink. A banked vial is still withdrawn.
+export const QUEST_FINDS: Record<string, readonly number[]> = { dig: [1609, 973], mm: [3183], druidspirit: [2952], mortton: [3410, 227], routequest: [2958], seaslug: [596], elemental: [1733, 1741], chompybird: [2862, 2859, 2866], tbwt: [3142, 3125, 3162, 3159, 1712, 561, 1239] };
 // The prayer points that the fire quests' fights use in melee (fireMelee) under Protect from Melee, the most of seeds
 // 7, 8, 9 at Prayer 47 (hosted runs 47445321395 and 47445870270, extra:ironman-*-melee): Tree Gnome Village 47 to 42,
 // Fight Arena 47 to 35, The Grand Tree 47 to 42. No run drank a prayer potion.
@@ -581,7 +583,7 @@ export function visitedShopSeller(still: readonly Item[], shops: (id: number) =>
 }
 export const QUEST_ALT_PACK: Readonly<Record<string, readonly Item[]>> = {
     dig: [{ id: 1755, count: 1 }],
-    mortton: [{ id: 253, count: 2 }, { id: 227, count: 2 }, { id: 592, count: 2 }],
+    mortton: [{ id: 253, count: 2 }, { id: 592, count: 2 }],
 };
 export const BUILD_PACK: Record<string, Item[]> = {
     upass: [
@@ -1234,8 +1236,8 @@ export function tourOrder(from: Tile, stops: readonly Tile[]): Tile[] {
 }
 
 // A seller within AT_START tiles of the quest start (same level) is the sweep's last stop: the account goes there for
-// the quest anyway. The Tourist Trap sweep bought its waterskins, pass and desert clothes at Shantay (12 tiles from the
-// start at 3303,3112), walked west for the hammer and the feathers, then came back (IronHaggis plan-13, about 630 ticks).
+// the quest anyway. Shantay, 12 tiles from the Tourist Trap start at 3303,3112, sells its waterskins, pass and desert
+// clothes: a buy there before the hammer and feather gathers walks west and back again.
 export const AT_START = 20;
 // The buys to make after the gathers: a seller at the start, of an item that no gather uses (`gatherInputs`: the gather
 // tools and the ingredients of its recipes). With no gathers every buy is early.
@@ -1247,6 +1249,20 @@ export function buysAtStart(buys: readonly Buy[], start: Tile, gatherInputs: Rea
         (atStart ? late : early).push(b);
     }
     return { early, late };
+}
+
+// The buys less the counts another buy pass bought. A gather replan buys every short item, the late buys among them,
+// and `buyFromShops` buys `count` more than the pack holds, so the late pass buys only what the replan left.
+export function lessBought(buys: readonly Buy[], bought: readonly { id: number; count: number }[]): Buy[] {
+    const done = new Map<number, number>();
+    for (const b of bought) done.set(b.id, (done.get(b.id) ?? 0) + b.count);
+    const out: Buy[] = [];
+    for (const b of buys) {
+        const covered = Math.min(b.count, done.get(b.id) ?? 0);
+        if (covered) done.set(b.id, done.get(b.id)! - covered);
+        if (b.count > covered) out.push({ ...b, count: b.count - covered });
+    }
+    return out;
 }
 
 export function pickInstead(
@@ -1364,6 +1380,45 @@ export const behindKharidToll = (t: Tile) => t.level === 0 && t.x >= 3268 && t.x
 // account after The Restless Ghost holds 85 coins, and the 10-coin toll to the nearest bank left it short of the
 // Waterfall boats (hosted run 47476371368).
 export const noTollBank = (env: Record<string, string | undefined> = process.env) => env.QUEST_SWEEP_NO_TOLL_BANK === '1';
+// QUEST_SWEEP_CARRY=<id>:<count>[,...]: ground spawn items that a later quest takes. After its own gathers the sweep picks
+// up each one that the account does not own when its nearest spawn is at most CARRY_REACH tiles away and the pack keeps
+// QUEST_PICKUP_SLOTS free for the quest. A carry is never a sweep failure. The Waterfall sweep ends its gathers at the
+// earth rune spawn 3195,3515: the leather gloves at 3097,3486 are 98 tiles away and on its walk to Port Sarim (plan-cost:
+// 396 tiles against 393 direct); from Ned's tile the nearest gloves (3234,3151) are 134 tiles away and off the route.
+export const CARRY_REACH = 120;
+export function sweepCarry(env: Record<string, string | undefined> = process.env): Item[] {
+    const text = env.QUEST_SWEEP_CARRY?.trim();
+    if (!text) return [];
+    return text.split(',').map((part) => {
+        const [id, count] = part.split(':').map(Number);
+        if (!Number.isSafeInteger(id) || id! <= 0 || !Number.isSafeInteger(count) || count! <= 0) throw Error(`QUEST_SWEEP_CARRY needs <id>:<count>[,...], not ${text}`);
+        return { id: id!, count: count! };
+    });
+}
+export function carryGathers(
+    carry: readonly Item[],
+    owned: (id: number) => number,
+    here: Tile,
+    free: number,
+    spawns: (id: number, at: Tile) => readonly Tile[] = spawnsByDistance,
+    reach = CARRY_REACH,
+): { gathers: Gather[]; skipped: { id: number; why: string }[] } {
+    const gathers: Gather[] = [], skipped: { id: number; why: string }[] = [];
+    let room = free - QUEST_PICKUP_SLOTS;
+    for (const c of carry) {
+        const short = c.count - owned(c.id);
+        if (short <= 0) { skipped.push({ id: c.id, why: 'owned' }); continue; }
+        // gatherItems walks to the spawns in this order (spawn-index rank), so the first one is the one priced.
+        const at = spawns(c.id, here)[0];
+        const far = at ? Math.max(Math.abs(at.x - here.x), Math.abs(at.z - here.z)) : Infinity;
+        if (far > reach) { skipped.push({ id: c.id, why: at ? `nearest spawn ${far} tiles away` : 'no spawn' }); continue; }
+        const slots = STACKS.has(c.id) ? 1 : short;
+        if (slots > room) { skipped.push({ id: c.id, why: `pack room ${Math.max(0, room)}` }); continue; }
+        room -= slots;
+        gathers.push({ id: c.id, count: short, how: 'spawn' });
+    }
+    return { gathers, skipped };
+}
 // The waypoint of a walk that the harm check refused (walk/harm.ts routeDangerText "route danger to x,z,level"), or
 // null for any other failure.
 export function dangerRefusedLeg(detail: string | undefined): Tile | null {

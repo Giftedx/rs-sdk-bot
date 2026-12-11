@@ -17,7 +17,7 @@ import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { questFlags } from '../../../core/src/quest-status';
 import { readLogoutProof } from '../../../core/src/session-lifecycle';
 import { type TickSource, waitTicks, waitUntil } from '../../../core/src/ticks';
-import { offlineRespawnAsk } from '../../../core/src/wait-offline';
+import { type RespawnWatch, offlineRespawnAsk, respawnWatch } from '../../../core/src/wait-offline';
 import { type PathDeps, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { gameDialAddress } from '../../../core/src/websocket-proxy';
 import { parseConfigs } from '../../../knowledge/src/config';
@@ -758,6 +758,27 @@ export function oreProfileMinLevel(profile: OreProfile): number {
     return 1;
 }
 
+const ORE_PROFILE_TABLES: Record<OreProfile, readonly string[]> = {
+    mixed: ['copper_rock_table', 'tin_rock_table', 'iron_rock_table'],
+    clay: ['clay_rock_table'],
+    coal: ['coal_rock_table'],
+    gold: ['gold_rock_table'],
+    'heroes-runite': ['runite_rock_table'],
+};
+
+/** The longest server respawn delay of a profile's rocks (mine.dbrow rock_respawnrate): a logged-out wait that long
+ * finds every rock back when the depletion tick is unknown. */
+export function oreProfileRespawnTicks(profile: OreProfile): number {
+    const tables = ORE_PROFILE_TABLES[profile];
+    return Math.max(...miningProfiles().filter(p => tables.includes(p.name)).map(p => p.respawn));
+}
+
+// A mining:ore rerun after a respawn wait logs in at the rocks with an empty pack (the worker banks held ore before it
+// waits), so it costs the login and a short scan.
+export const ORE_RERUN_COST_TICKS = 35;
+// Ticks to wait for both rock tiles to load before the pair counts as seen.
+export const HEROES_RUNITE_SCAN_TICKS = 5;
+
 export function oreProfileItemId(profile: OreProfile): number | undefined {
     if (profile === 'clay') return 434;
     if (profile === 'coal') return 453;
@@ -991,6 +1012,19 @@ export function selectActiveOrePickaxe(s: Session, extra: readonly { id: number;
 }
 
 const oreShopGates = new WeakMap<object, ShopRetryGate>();
+
+/**
+ * The essence worker's pickaxe buy, from the pack or from the bank: the exact shop price, no buffer. The plan row
+ * rune-pickaxe funds 32,000 coins (plan-row-live.ts coinFarmStep, the rune price); a 1.25 buffer would buy mithril
+ * with 32,000-39,999 coins, and onlyWhenStarterOrMissing then refuses every later upgrade.
+ */
+export function planEssenceShopPickaxe(
+    stock: Parameters<typeof planToolShopUpgrade>[1],
+    coins: number,
+    levels: Parameters<typeof planToolShopUpgrade>[3],
+) {
+    return planToolShopUpgrade('mining-pickaxe', stock, coins, levels, { allowedShops: ['pickaxeshop'], onlyWhenStarterOrMissing: true, priceBufferRatio: 1 });
+}
 
 export async function reconcileOrePickaxeAtBank(
     s: Session,
@@ -1292,6 +1326,8 @@ async function runOreGathererSession(
         let walkTicks = 0;
         let tries = 0;
         let lastDepletedRunite: { x: number; z: number } | undefined;
+        const runiteWatch = respawnWatch();
+        let respawnLeft: number | undefined;
         const counters = () => `mined=${mined} banked=${banked} held=${oreCount()} bankTrips=${bankTrips} walkTicks=${walkTicks} hpMin=${hpMin}`;
         const walk = async (x: number, z: number, tol = 2): Promise<boolean> => {
             const a = s.tick();
@@ -1573,12 +1609,23 @@ async function runOreGathererSession(
                         await bank();
                         continue;
                     }
+                    // Both rocks are down: leave at once when the first is due back later than a rerun costs.
+                    const seen = observeHeroesRunite(frame?.nearbyLocs ?? [], runiteWatch, s.tick());
+                    if (seen === HEROES_RUNITE_ROCKS.length || oreWaitTicks >= HEROES_RUNITE_SCAN_TICKS) {
+                        const left = runiteWatch.remaining(oreProfileRespawnTicks(PROFILE), s.tick());
+                        if (left > ORE_RERUN_COST_TICKS) {
+                            respawnLeft = left;
+                            stopReason = 'no-progress';
+                            break;
+                        }
+                    }
                     const a = s.tick();
                     await waitTicks(s, 1);
                     oreWaitTicks += Math.max(1, s.tick() - a);
                     continue;
                 }
                 rock = decision.rock;
+                observeHeroesRunite(frame?.nearbyLocs ?? [], runiteWatch, s.tick());
             } else {
                 rock = selectRock(frame?.nearbyLocs ?? [], s.sdk.getSkill('Mining')?.level ?? 1, attempt, p.level, PROFILE, peers);
             }
@@ -1650,9 +1697,8 @@ async function runOreGathererSession(
         const xpGain = (s.sdk.getSkillXp('mining') ?? 0) - xp0;
         const ok = total > 0 && oreCount() === 0 && !died && !ended && !stopState() && !damage && stopReason !== 'no-progress' && (softClay?.ok ?? true);
         const itemId = oreProfileItemId(PROFILE);
-        const respawnByProfile: Record<OreProfile, number> = { mixed: 8, clay: 2, coal: 50, gold: 100, 'heroes-runite': 1200 };
         const offlineAsk = stopReason === 'no-progress'
-            ? offlineRespawnAsk({ waitTicks: respawnByProfile[PROFILE], rerunCostTicks: 35, targetMet: ok })
+            ? offlineRespawnAsk({ waitTicks: respawnLeft ?? oreProfileRespawnTicks(PROFILE), rerunCostTicks: ORE_RERUN_COST_TICKS, targetMet: ok })
             : null;
         const line = `ticks=${used()} died=${died} ${counters()} ${pickLine()} profile=${PROFILE} softMade=${softClay?.made ?? 0} softBanked=${softClay?.banked ?? 0} softPreserved=${softClay?.preserved ?? true} initialOre=${initialOre} recovered=${total} xpGain=${xpGain} stop=${stopReason} ${stopState()} oreWaitTicks=${oreWaitTicks} ${
             stopReason === 'no-progress' ? 'no ore progress: bounded mining wait exhausted' : ''
@@ -1980,6 +2026,17 @@ export function isEssence(id: number): boolean {
     return id === RUNE_ESSENCE;
 }
 
+/** True when the observed bank essence reaches the bank target. An unset target or an unseen bank is never met. */
+export function essenceBankTargetMet(bankTarget: number | undefined, bankHeld: number | undefined): boolean {
+    return bankTarget !== undefined && bankHeld !== undefined && bankHeld >= bankTarget;
+}
+
+/** Essence to carry before the next deposit: BANK_AT, cut on the last trip to what the bank target still needs. */
+export function essenceTripGoal(bankAt: number, bankTarget: number | undefined, bankHeld: number | undefined): number {
+    if (bankTarget === undefined || bankHeld === undefined) return bankAt;
+    return Math.min(bankAt, Math.max(1, bankTarget - bankHeld));
+}
+
 type EssenceMessage = { text: string; tick: number; observationId?: number };
 export function essenceTeleportProblem(inMine: boolean, messages: readonly EssenceMessage[], cursor: number): string | null {
     if (inMine) return null;
@@ -1997,7 +2054,17 @@ export function dist(a: { x: number; z: number }, b: { worldX: number; worldZ: n
 
 export async function runEssenceGatherer(
     s: Session,
-    o: { cap: number; bankAt: number; maxTrips?: number; allowShopUpgrade?: boolean; site?: EssenceSite; stop?: () => boolean; deps?: GatherExternalDeps },
+    o: {
+        cap: number;
+        bankAt: number;
+        maxTrips?: number;
+        /** Stop once the bank holds this much essence; the last trip carries only what is missing. */
+        bankTarget?: number;
+        allowShopUpgrade?: boolean;
+        site?: EssenceSite;
+        stop?: () => boolean;
+        deps?: GatherExternalDeps;
+    },
 ) {
     if (
         !Number.isSafeInteger(o.cap) ||
@@ -2005,7 +2072,8 @@ export async function runEssenceGatherer(
         !Number.isSafeInteger(o.bankAt) ||
         o.bankAt < 1 ||
         o.bankAt > 28 ||
-        (o.maxTrips !== undefined && (!Number.isSafeInteger(o.maxTrips) || o.maxTrips < 1))
+        (o.maxTrips !== undefined && (!Number.isSafeInteger(o.maxTrips) || o.maxTrips < 1)) ||
+        (o.bankTarget !== undefined && (!Number.isSafeInteger(o.bankTarget) || o.bankTarget < 1))
     ) {
         throw Error('invalid essence limits');
     }
@@ -2135,9 +2203,18 @@ export async function runEssenceGatherer(
     let pickCheckedSignature = '';
     let knifeEligible = true;
     let lastBankItems: readonly { id: number; count: number }[] | undefined;
+    // Bank essence from the last bank observation of this run; unknown until the bank is seen.
+    let bankEssence: number | undefined;
+    const targetMet = () => essenceBankTargetMet(o.bankTarget, bankEssence);
+    const tripGoal = () => essenceTripGoal(o.bankAt, o.bankTarget, bankEssence);
+    const needTargetObservation = () => o.bankTarget !== undefined && bankEssence === undefined;
+    const moreTrips = () => s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips) && !targetMet();
     const captureBankItems = () => {
         const items = s.bankObservation?.()?.items;
-        if (items) lastBankItems = items;
+        if (items) {
+            lastBankItems = items;
+            bankEssence = countWhere(items, i => isEssence(i.id));
+        }
         return items;
     };
     const needsPickCheck = () =>
@@ -2292,11 +2369,7 @@ export async function runEssenceGatherer(
         }
         active();
     };
-    const canNonBlockingBankClose = () =>
-        hasFastBank &&
-        !over() &&
-        s.tick() - start < o.cap &&
-        (o.maxTrips === undefined || trips < o.maxTrips);
+    const canNonBlockingBankClose = () => hasFastBank && !over() && moreTrips();
     const depositEssence = async () => {
         await openBank();
         if (!(await waitUntil(s, () => over() || !!s.bankObservation?.(), { timeoutTicks: 10 }))) {
@@ -2306,6 +2379,7 @@ export async function runEssenceGatherer(
         active();
         const beforeBank = countWhere(s.bankObservation!()!.items, i => isEssence(i.id));
         const held = essenceCount();
+        const targetMetAfter = essenceBankTargetMet(o.bankTarget, beforeBank + held);
         const keepKnifeForMoreTrips =
             hasFastBank &&
             knifeEligible &&
@@ -2313,6 +2387,7 @@ export async function runEssenceGatherer(
             hasKnife() &&
             hasNormalLog() &&
             !over() &&
+            !targetMetAfter &&
             s.tick() - start < o.cap &&
             (o.maxTrips === undefined || trips + (held > 0 ? 1 : 0) < o.maxTrips);
         const keepSet = keepKnifeForMoreTrips ? new Set<number>([...PICKAXES, KNIFE, NORMAL_LOGS]) : new Set<number>(PICKAXES);
@@ -2320,6 +2395,7 @@ export async function runEssenceGatherer(
         const willWalkToAuburyNext =
             hasFastBank &&
             !over() &&
+            !targetMetAfter &&
             s.tick() - start < o.cap &&
             (o.maxTrips === undefined || trips + (held > 0 ? 1 : 0) < o.maxTrips) &&
             !needsPickCheck() &&
@@ -2349,6 +2425,7 @@ export async function runEssenceGatherer(
                 });
                 if (!over() && count(RUNE_ESSENCE) === 0 && !st()?.bank?.isOpen) {
                     totalBanked += held;
+                    bankEssence = beforeBank + held;
                     if (held > 0) trips++;
                     console.log(`ESSENCE_BANK trip=${trips} bankedDelta=${held} totalBanked=${totalBanked} miningXp=${miningXpNow()}`);
                     active();
@@ -2392,6 +2469,7 @@ export async function runEssenceGatherer(
         const bankedDelta = afterBank - beforeBank;
         if (bankedDelta !== held) throw new Error('no essence progress: deposit total mismatch');
         totalBanked += bankedDelta;
+        bankEssence = afterBank;
         if (bankedDelta > 0) trips++;
         console.log(`ESSENCE_BANK trip=${trips} bankedDelta=${bankedDelta} totalBanked=${totalBanked} miningXp=${miningXpNow()}`);
         active();
@@ -2425,12 +2503,10 @@ export async function runEssenceGatherer(
         let bankItems: readonly { id: number; name: string; count: number; slot?: number }[] = [];
         let plan: ReturnType<typeof planToolShopUpgrade> | undefined;
         if (directShopWithPackCoins) {
-            plan = planToolShopUpgrade(
-                'mining-pickaxe',
+            plan = planEssenceShopPickaxe(
                 [...inv(), ...eq().filter(e => e.slot === 3)],
                 count(995),
                 { mining: miningLevel(), attack: s.sdk.getSkill('Attack')?.baseLevel ?? 1 },
-                { allowedShops: ['pickaxeshop'], onlyWhenStarterOrMissing: true, priceBufferRatio: 1 },
             );
         } else {
             if (hasFastBank && !st()?.bank?.isOpen && !readyForDirectVarrockBank()) {
@@ -2446,13 +2522,7 @@ export async function runEssenceGatherer(
             bankItems = s.bankObservation!()!.items;
             const stock = [...inv(), ...eq().filter(e => e.slot === 3), ...bankItems];
             const totalCoins = countById(stock, 995);
-            plan = planToolShopUpgrade(
-                'mining-pickaxe',
-                stock,
-                totalCoins,
-                { mining: miningLevel(), attack: s.sdk.getSkill('Attack')?.baseLevel ?? 1 },
-                { allowedShops: ['pickaxeshop'], onlyWhenStarterOrMissing: true },
-            );
+            plan = planEssenceShopPickaxe(stock, totalCoins, { mining: miningLevel(), attack: s.sdk.getSkill('Attack')?.baseLevel ?? 1 });
         }
         if (plan) {
             const res = await executeShopToolPurchase(
@@ -2505,7 +2575,7 @@ export async function runEssenceGatherer(
         captureBankItems();
         pickCheckedSignature = currentPickSignature();
         active();
-        if (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips)) {
+        if (moreTrips()) {
             await ensureKnifeAndLogs();
             if (!st()?.bank?.isOpen) return;
         }
@@ -2830,7 +2900,7 @@ export async function runEssenceGatherer(
             };
         await mineEssenceBatch(s, {
             count: essenceCount,
-            full: () => freeSlots() === 0 || essenceCount() >= o.bankAt,
+            full: () => freeSlots() === 0 || essenceCount() >= tripGoal(),
             stop: over,
             busy: () => !!randomEventsOf(s)?.busy(),
             click: () => s.sdk.sendInteractLoc(clickLoc.x, clickLoc.z, clickLoc.id, clickLoc.opIndex),
@@ -2855,7 +2925,7 @@ export async function runEssenceGatherer(
         try {
             if (isInMine()) await exitMine();
             const needsDeposit = inv().some(i => !PICKAXES.includes(i.id));
-            const needsBank = needsDeposit || (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips) && needsPickCheck());
+            const needsBank = needsDeposit || needTargetObservation() || (moreTrips() && needsPickCheck());
             const p = pos();
             if (!yanille && hasFastBank && needsBank && p && (p.level ?? 0) === 0 && p.worldX >= 3250 && p.worldX <= 3255 && p.worldZ >= 3399 && p.worldZ <= 3404) {
                 await openDoorIfNeeded();
@@ -2873,12 +2943,28 @@ export async function runEssenceGatherer(
             } else if (over() || !(await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2))) {
                 throw Error('no essence progress: final bank route incomplete');
             }
-            if (needsDeposit) await depositEssence();
+            if (needsDeposit) {
+                await depositEssence();
+            } else if (needTargetObservation()) {
+                // The bank target needs the bank count before the first trip; a full bank mines nothing.
+                await openBank();
+                if (!(await waitUntil(s, () => over() || !!s.bankObservation?.(), { timeoutTicks: 10 })) || over()) {
+                    throw Error('no essence progress: target bank observation unavailable');
+                }
+                captureBankItems();
+                console.log(`ESSENCE_BANK_TARGET bank=${bankEssence} target=${o.bankTarget}`);
+                if (!(moreTrips() && needsPickCheck())) {
+                    await action('close-bank', () => s.bot.closeBank());
+                    if (!(await waitUntil(s, () => over() || !st()?.bank.isOpen, { timeoutTicks: 5 })) || st()?.bank.isOpen) {
+                        throw Error('essence bank close unobserved');
+                    }
+                }
+            }
             if (over() || essenceCount() > 0) throw Error('no essence progress: final load not banked');
-            if (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips) && needsPickCheck()) {
+            if (moreTrips() && needsPickCheck()) {
                 await action('check-pickaxe', checkPickaxe);
             }
-            if (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips)) {
+            if (moreTrips()) {
                 await ensureKnifeAndLogs();
             }
             active();
@@ -2892,8 +2978,8 @@ export async function runEssenceGatherer(
         const initialTrips = trips;
         if (!isInMine() && essenceCount() === 0) await maybeBuyShopPickaxe(needsPickCheck());
         if (!isInMine() || freeSlots() === 0) await action('initial-bank-load', bankLoad);
-        while (!over() && (o.maxTrips === undefined || trips - initialTrips < o.maxTrips)) {
-            if (freeSlots() === 0 || essenceCount() >= o.bankAt) {
+        while (!over() && !targetMet() && (o.maxTrips === undefined || trips - initialTrips < o.maxTrips)) {
+            if (freeSlots() === 0 || essenceCount() >= tripGoal()) {
                 await action('bank-load', bankLoad);
             } else {
                 if (!isInMine()) {
@@ -2915,7 +3001,18 @@ export async function runEssenceGatherer(
     }
     totalMined = totalBanked + essenceCount() - initialEssence;
     observe('return', 'end');
-    return { ok: !failure && !died && !ended && !o.stop?.(), totalMined, totalBanked, held: essenceCount(), trips, died, failure: failure || '-' };
+    const targetShort = o.bankTarget !== undefined && !targetMet();
+    if (targetShort && !failure) failure = `essence bank target unmet: bank ${bankEssence ?? 'unseen'} of ${o.bankTarget}`;
+    return {
+        ok: !failure && !died && !ended && !o.stop?.(),
+        totalMined,
+        totalBanked,
+        held: essenceCount(),
+        trips,
+        died,
+        failure: failure || '-',
+        ...(o.bankTarget !== undefined ? { bankEssence, bankTarget: o.bankTarget } : {}),
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -2958,6 +3055,21 @@ export function selectAvailableRuniteRock(
     const preferred = exclude ? matches.filter(l => l.x !== exclude.x || l.z !== exclude.z) : matches;
     const pool = preferred.length ? preferred : matches;
     return pool.sort((a, b) => a.distance - b.distance)[0];
+}
+
+type RuniteRockLoc = { id: number; x: number; z: number; level: number; optionsWithIndex: readonly { text: string }[] };
+
+/** Records each Heroes' Guild runite rock as up or depleted; returns how many rock tiles are loaded. */
+export function observeHeroesRunite(locs: readonly RuniteRockLoc[], watch: RespawnWatch, tick: number): number {
+    let seen = 0;
+    for (const r of HEROES_RUNITE_ROCKS) {
+        const here = locs.filter(l => l.x === r.x && l.z === r.z && l.level === r.level);
+        if (here.length === 0) continue;
+        seen++;
+        const up = here.some(l => RUNITE_ROCK_IDS.includes(l.id) && l.optionsWithIndex.some(o => /^mine$/i.test(o.text)));
+        watch.observe(`${r.x},${r.z}`, up, tick);
+    }
+    return seen;
 }
 
 export function runiteDepletionAction(opts: {
@@ -3821,10 +3933,12 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
             const cap = cfg.target?.capTicks ?? Number(cfg.args[0] ?? resolveSetting(cfg, 'CAP') ?? 15000);
             const bankAt = Number(cfg.args[1] ?? resolveSetting(cfg, 'BANK_AT') ?? 28);
             const maxTrips = resolveSetting(cfg, 'MAX_TRIPS');
+            const bankTarget = resolveSetting(cfg, 'ESSENCE_BANK_TARGET');
             const r = await runEssenceGatherer(s, {
                 cap,
                 bankAt,
                 maxTrips: cfg.target?.trips ?? (maxTrips === undefined ? undefined : Number(maxTrips)),
+                bankTarget: bankTarget === undefined ? undefined : Number(bankTarget),
                 allowShopUpgrade: resolveSetting(cfg, 'ALLOW_SHOP_UPGRADE') !== '0',
                 site: parseEssenceSite(resolveSetting(cfg, 'ESSENCE_SITE')),
                 stop,
@@ -4014,6 +4128,31 @@ export interface BankedRotationMiningOptions {
     keep?: readonly number[];
     idleTicks?: number;
     coinReserve?: number;
+    /** Moves the full pack to the site bank in place of the walk (Superheat on the walk). The loop then opens the bank. */
+    toBank?: (bank: { x: number; z: number; level: number }) => Promise<void>;
+    /** The item each trip banks and targetOres counts, when toBank turns the ore into it (an iron bar). Default: the ore.
+     * Items of this id held at the start were made before this loop: the first deposit banks them but does not count them. */
+    bankedId?: number;
+}
+
+/** The count the first deposit adds to the banked total. A bankedId item held at the start (an iron bar from an
+ * interrupted trip) was made before the loop, so it is banked but not counted. */
+export const initialBankedCount = (heldAtStart: number, bankedId?: number): number => (bankedId === undefined ? heldAtStart : 0);
+
+/** One trip of the banked mining loop in ticks: walk to the rocks, mine, then carry to the bank and deposit. */
+export interface MineTripLeg {
+    site: string;
+    trip: number;
+    walk: number;
+    mine: number;
+    bank: number;
+    mined: number;
+    banked: number;
+}
+
+/** The per-trip log line, so a slow live loop shows which leg costs the ticks. */
+export function mineTripLine(leg: MineTripLeg): string {
+    return `MINE_TRIP ${JSON.stringify(leg)}`;
 }
 
 export function computeMineTripGoal(freeSlots: number, remainingOres: number): number {
@@ -4033,6 +4172,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
         throw Error('invalid banked rotation mining bounds');
     }
     const productId = profile.products[0]!;
+    const countedId = opts.bankedId ?? productId;
     const start = s.tick();
     const inv = () => s.sdk.getInventory() ?? [];
     const held = (id: number) => countById(inv(), id);
@@ -4088,7 +4228,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
     const depositMined = async (keepLog = true) => {
         const seenLog = { v: !keepLog };
         const toDeposit = [...new Set(inv().filter(i => !keepForMining(i, seenLog)).map(i => i.id))];
-        const oresHere = held(productId);
+        const oresHere = held(countedId);
         if (toDeposit.length > 0) {
             if (hasFastBankDirect(s)) {
                 await depositBatchFast(s as any, toDeposit.map(id => ({ id })), fastBankWaitUntil(s as any));
@@ -4101,7 +4241,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
                 if (extraLog) await depositFast(s, extraLog, held(NORMAL_LOGS) - 1);
             }
         }
-        return Math.max(0, oresHere - held(productId));
+        return Math.max(0, oresHere - held(countedId));
     };
 
     const xp0 = s.sdk.getSkillXp('Mining') ?? 0;
@@ -4110,7 +4250,8 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
     }
     await equipUsablePickaxeInPack(s);
     await openSiteBank();
-    let banked = await depositMined(true);
+    const heldAtStart = await depositMined(true);
+    let banked = initialBankedCount(heldAtStart, opts.bankedId);
     const bankItems = () => s.sdk.getState()?.bank?.items ?? [];
     // Ensure best usable pickaxe is held or worn.
     const miningLv = s.sdk.getSkill('Mining')?.baseLevel ?? 1;
@@ -4157,6 +4298,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
     let mined = 0;
     let trips = 0;
     while (banked < opts.targetOres && !over()) {
+        const tripStart = s.tick();
         if (!near(site.center, 6)) await walkToTile(site.center, 2);
         if (held(KNIFE) > 0 && held(NORMAL_LOGS) === 0 && isSurfaceWalk) {
             for (let tries = 0; tries < 8 && held(NORMAL_LOGS) === 0 && !over(); tries++) {
@@ -4181,6 +4323,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
             await s.bot.closeBank().catch(() => undefined);
             continue;
         }
+        const mineStart = s.tick();
         const res = await runAtSiteMining(createMiningSessionDriver(s, over), profile, {
             maximum: goal,
             cap: Math.max(1, left()),
@@ -4195,12 +4338,16 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
         });
         mined += res.made;
         trips++;
+        const bankStart = s.tick();
+        if (opts.toBank && !over()) await opts.toBank(site.bank);
         await openSiteBank();
         if (withdrewAxeForLog) {
             await depositAllFast(s, WOOD_AXES_DESC.filter(id => !keepExtra.has(id) && held(id) > 0));
             withdrewAxeForLog = false;
         }
-        banked += await depositMined(true);
+        const tripBanked = await depositMined(true);
+        banked += tripBanked;
+        console.log(mineTripLine({ site: site.key, trip: trips, walk: mineStart - tripStart, mine: bankStart - mineStart, bank: s.tick() - bankStart, mined: res.made, banked: tripBanked }));
         if (banked < opts.targetOres && !over()) {
             await s.bot.closeBank().catch(() => undefined);
         }

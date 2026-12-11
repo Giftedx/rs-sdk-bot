@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 import {
-    fastSimulateForTest, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities,
-    loadIronmanSeeds, optimizeIronmanSchedule, shelfCostSpan, shelfUnitPrice,
-    simulateIronmanSchedule, simulateResumed,
+    coinShelves, fastSimulateForTest, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities,
+    loadIronmanActivitiesWithCandidates, loadIronmanSeeds, optimizeIronmanSchedule, shelfCostSpan, shelfUnitPrice,
+    simulateIronmanSchedule, simulateResumed, slideToFeasible, stepCoins, newCoinState, createStartingXp, XP_LEVELS,
 } from '../src/ironman-model';
 
 const FROZEN_HISCORES = join(import.meta.dir, 'fixtures', 'hiscores-frozen.json');
@@ -116,3 +116,51 @@ test('optimizeIronmanSchedule is deterministic and matches fastSimulateForTest o
         }
     }
 }, 30_000);
+
+test('candidate rows: shop-rune Magic buys from two Magic Guild shelves, priced the same by both simulators', () => {
+    const main = loadIronmanActivities();
+    const all = loadIronmanActivitiesWithCandidates();
+    const candidates = all.filter(a => !main.some(m => m.id === a.id));
+    expect(candidates.map(a => a.id)).toEqual(['magic-curse-shop-99', 'magic-firebolt-shop-99']);
+    // No candidate has a stage or a strict proof, so none may enter the live seed.
+    for (const a of candidates) expect(a.strict).toBeUndefined();
+    const curse = all.find(a => a.id === 'magic-curse-shop-99')!;
+    expect(coinShelves(curse).map(sh => [sh.id, sh.cost, sh.unitXp])).toEqual([['magic-guild-body', 3, 725], ['magic-guild-water', 4, 362.5]]);
+    // Every shelf is paid for the XP still to gain: 1 body and 2 water runes a 725-XP Curse.
+    const xp = createStartingXp();
+    xp.magic = 500_000;
+    const gain = XP_LEVELS[99]! - xp.magic;
+    const sold = newCoinState();
+    expect(stepCoins(curse, xp, sold).cost).toBe(20 + shelfCostSpan(3, 0, Math.ceil(gain / 725)) + shelfCostSpan(4, 0, Math.ceil(gain / 362.5)));
+    // The Fire Bolt row pays for its staff of fire once, and nothing when Magic is already 99.
+    const bolt = all.find(a => a.id === 'magic-firebolt-shop-99')!;
+    expect(stepCoins(bolt, xp, sold).cost).toBe(1500 + shelfCostSpan(15, 0, Math.ceil(gain / 767.8)) + shelfCostSpan(4, 0, Math.ceil(gain / 255.93)));
+    xp.magic = XP_LEVELS[99]!;
+    expect(stepCoins(bolt, xp, sold)).toEqual({ cost: 0, gain: 0, units: 0 });
+
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const seed = loadIronmanSeeds('realistic')[0]!;
+    const byId = new Map(all.map(a => [a.id, a]));
+    // Each candidate before magic-curse-99 (it trains and buys) and last (Magic is 99, it buys nothing): the fast
+    // simulator matches the reference one.
+    for (const id of candidates.map(a => a.id)) {
+        const rest = seed.filter(x => x !== id);
+        const late = [...rest, id];
+        const at = rest.indexOf('magic-curse-99');
+        const early = [...rest.slice(0, at), id, ...rest.slice(at)];
+        for (const order of [late, early]) {
+            // Each row at the first point its gates hold, in this order.
+            const full = slideToFeasible([...order, ...candidates.map(a => a.id).filter(x => !order.includes(x))], byId, 'realistic')!;
+            const ref = simulateIronmanSchedule(full, all, snapshot, 'realistic');
+            const step = ref.order.find(s => s.id === id)!;
+            if (order === early) expect(step.workTicks).toBeGreaterThan(0);
+            else expect(step.workTicks).toBe(0);
+            const fast = fastSimulateForTest(full, all, snapshot, 'realistic');
+            expect(fast.ok).toBe(true);
+            if (fast.ok) {
+                expect(fast.boardTickSum).toBe(ref.boardTickSum);
+                expect(fast.endTick).toBe(ref.endTick);
+            }
+        }
+    }
+});

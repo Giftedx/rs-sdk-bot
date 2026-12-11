@@ -1,0 +1,68 @@
+import { expect, test } from 'bun:test';
+import { KNIGHT_COINS_PER_TICK, openRowSweeps, rowCoinFarm, type AccountView } from './plan-row-live';
+import { planRowInfo } from './plan-stages';
+import { stageSupply, supplyCoinShort } from './stage-supply';
+
+// Skill XP of an account with melee and Thieving at 99.
+const SKILLS = {
+    Attack: 2554875, Defence: 1413750, Strength: 2492125, Hitpoints: 1351075, Ranged: 26975, Prayer: 341262,
+    Magic: 129700, Cooking: 146180, Thieving: 2985027,
+};
+const DEATH = 560, FIRE = 554, LAW = 563;
+const ALL_DRAINED = (_npc: number, item: number) => item === DEATH;
+
+test('the plan-45 sweeps take 40 death runes: 31 held leaves 9 short, with every seller drained', () => {
+    // The account holds 31 death runes and every death-rune seller reads 0.
+    const owned = new Map([[DEATH, 31], [FIRE, 202]]);
+    const s = stageSupply(['horror', 'viking', 'misc', 'ikov'], SKILLS, id => owned.get(id) ?? 0, 3171, ALL_DRAINED);
+    const death = s.items.find(i => i.id === DEATH)!;
+    expect(death).toMatchObject({ name: 'Death rune', owned: 31, short: 9, sold: true, drained: true });
+    expect(death.need).toBe(40);
+    expect(s.items[0]!.short).toBeGreaterThanOrEqual(9);
+    expect(s.items.find(i => i.id === FIRE)).toMatchObject({ short: 0, drained: false });
+    expect(s.coins.held).toBe(3171);
+});
+
+test('regicide counts its 5 law runes; a held stock leaves no shortfall and adds no coins', () => {
+    const none = stageSupply(['regicide'], SKILLS, () => 0, 0, () => false);
+    expect(none.items.find(i => i.id === LAW)).toMatchObject({ need: 5, short: 5, sold: true, drained: false });
+    const held = stageSupply(['regicide'], SKILLS, id => (id === LAW ? 5 : 0), 0, () => false);
+    expect(held.items.find(i => i.id === LAW)!.short).toBe(0);
+    // The 5 law runes are worth 40 each: holding them takes 200 coins off the floor.
+    expect(none.coins.floor - held.coins.floor).toBe(200);
+});
+
+test('the coin floor counts the preset coins; Mort\'ton buys no vial of water', () => {
+    // Mort'ton's preset carries 4,000 coins. The quest fills its own vials (sweep-plan.ts QUEST_FINDS), so no vial is
+    // short. The regicide test above prices a lacking shop item.
+    const s = stageSupply(['mortton'], SKILLS, () => 0, 0, () => false);
+    expect(s.coins.floor).toBeGreaterThanOrEqual(4000);
+    expect(s.items.some(i => i.id === 227)).toBe(false);
+    expect(supplyCoinShort(s)).toBe(s.coins.floor);
+    expect(supplyCoinShort({ ...s, coins: { held: s.coins.floor + 1, floor: s.coins.floor } })).toBe(0);
+});
+
+const view = (coins: number, thieving: number, complete: string[] = []): AccountView => ({
+    skills: { ...SKILLS, Thieving: thieving }, completeQuests: new Set(complete.map(q => q.toLowerCase())), coins,
+});
+
+test('the knight farm covers the sweeps\' coin floor only with Thieving at 99', () => {
+    expect(rowCoinFarm(0, 5000, view(3171, 2985027))).toEqual({
+        text: `scripts/aio-skiller.ts thieving knights TICKS=${Math.ceil(1829 / KNIGHT_COINS_PER_TICK)}`, short: 1829,
+    });
+    expect(rowCoinFarm(0, 5000, view(3171, 500000))).toBeNull();
+    expect(rowCoinFarm(0, 3000, view(3171, 2985027))).toBeNull();
+    // The row's own cost fails without Thieving 99.
+    expect(rowCoinFarm(4000, 0, view(3171, 500000))).toEqual({ error: 'row needs 829 more coins and Thieving is below 99' });
+    expect(rowCoinFarm(0, 5000, null)).toBeNull();
+    // The row cost already prices its quests' shop items: the larger of the two decides, not their sum.
+    expect(rowCoinFarm(3000, 2500, view(3171, 2985027))).toBeNull();
+    expect(rowCoinFarm(4000, 5000, view(3171, 2985027))).toMatchObject({ short: 1829 });
+});
+
+test('a complete quest takes no part in the stage count', () => {
+    const info = planRowInfo('plan-34-qp-mid-skilling');
+    if (!info || 'gap' in info.spec) throw new Error('plan-34 has no row');
+    expect(openRowSweeps(info.spec.steps, view(0, 0))).toEqual(['elemental', 'chompybird', 'totem', 'scorpion', 'zanaris', 'junglepotion', 'tbwt']);
+    expect(openRowSweeps(info.spec.steps, view(0, 0, ['Elemental Workshop', 'Jungle Potion']))).toEqual(['chompybird', 'totem', 'scorpion', 'zanaris', 'tbwt']);
+});
