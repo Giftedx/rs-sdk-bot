@@ -5,6 +5,7 @@ import { isStopFilePresent } from '../stop';
 import { join, resolve } from 'node:path';
 import { accountOf, getWorld, openBot, finish, countItems, settle } from '../../../core/src/bot';
 import { longbowIds } from '../../../core/src/content-facts';
+import { depositAllFast, depositFast, openBankFast, withdrawFast, withdrawManyFast } from '../../../core/src/bank-fast';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { componentId } from '../../../core/src/logout';
 import { killTree } from '../../../core/src/proc';
@@ -219,7 +220,7 @@ export async function runShafts(
                 }
             } else {
                 const generation = s.bankObservation?.()?.generation ?? 0;
-                if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!s.sdk.getState()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 10 })) {
+                if (!(await openBankFast(s)).success || !await waitUntil(s, () => !!s.sdk.getState()?.bank.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 10 })) {
                     throw Error('shafts bank unavailable');
                 }
             }
@@ -236,7 +237,7 @@ export async function runShafts(
                 if (!res.ok || ids.some(id => held(id) > 0)) throw Error('shafts deposit incomplete');
             } else {
                 for (const id of ids) {
-                    if (!(await s.bot.depositItem(inv().find(i => i.id === id)!, -1)).success || !await waitUntil(s, () => held(id) === 0, { timeoutTicks: 5 })) {
+                    if (!(await depositFast(s, id, -1)).success || !await waitUntil(s, () => held(id) === 0, { timeoutTicks: 5 })) {
                         throw Error('shafts deposit incomplete');
                     }
                 }
@@ -412,7 +413,7 @@ export async function runShafts(
                 await deposit();
                 if (o.bankKnife && held(KNIFE)) {
                     hold();
-                    if (!(await s.bot.depositItem(inv().find(i => i.id === KNIFE)!, -1)).success || !await waitUntil(s, () => held(KNIFE) === 0, { timeoutTicks: 5 })) {
+                    if (!(await depositFast(s, KNIFE, -1)).success || !await waitUntil(s, () => held(KNIFE) === 0, { timeoutTicks: 5 })) {
                         throw Error('shafts knife return incomplete');
                     }
                     if (!s.bankObservation?.()) await waitTicks(s, 1);
@@ -548,7 +549,7 @@ export async function runHeadless(s: Session, options: HeadlessOptions) {
             if (hasDirectChannel(s)) {
                 if (!(await ensureFreshBankOpen(s, { stop: over, timeoutTicks: 6 })).ok) throw new Error('headless bank open failed');
             } else {
-                const result = await s.bot.openBank();
+                const result = await openBankFast(s);
                 if (!result.success) throw new Error(`headless bank: ${result.message}`);
                 await waitTicks(s, 1);
             }
@@ -568,7 +569,7 @@ export async function runHeadless(s: Session, options: HeadlessOptions) {
             } else {
                 for (const id of ids) {
                     const item = inv().find(i => i.id === id)!;
-                    await s.bot.depositItem(item, -1);
+                    await depositFast(s, item, -1);
                     if (held(id) > 0) throw new Error(`headless deposit incomplete: ${item.name}`);
                 }
                 await waitTicks(s, 1);
@@ -599,7 +600,7 @@ export async function runHeadless(s: Session, options: HeadlessOptions) {
             } else {
                 for (const id of [SHAFT, FEATHER]) {
                     const item = s.sdk.getState()!.bank.items.find(i => i.id === id)!;
-                    await s.bot.withdrawItem(item, planned, { asNote: false });
+                    await withdrawFast(s, item, planned, { asNote: false });
                     if (held(id) !== planned) throw new Error(`no progress: headless withdrawal incomplete for ${item.name}`);
                 }
             }
@@ -822,7 +823,7 @@ export async function runSteel(s: Session, options: SteelOptions, metal: ArrowMe
                     throw new Error('steel bank state not observed');
                 }
             } else {
-                const result = await s.bot.openBank();
+                const result = await openBankFast(s);
                 if (!result.success) throw new Error(`steel bank: ${result.message}`);
                 await waitTicks(s, 1);
             }
@@ -877,7 +878,7 @@ export async function runSteel(s: Session, options: SteelOptions, metal: ArrowMe
             } else {
                 for (const id of [HEADLESS, STEEL_TIP]) {
                     const item = s.sdk.getState()!.bank.items.find(i => i.id === id)!;
-                    await s.bot.withdrawItem(item, planned, { asNote: false });
+                    await withdrawFast(s, item, planned, { asNote: false });
                     if (held(id) !== planned) throw new Error(`no progress: steel withdrawal incomplete for ${item.name}`);
                 }
             }
@@ -1154,7 +1155,7 @@ export async function runOakBows(s: Session, options: OakBowOptions) {
                 }
             } else {
                 const generation = s.bankObservation?.()?.generation ?? 0;
-                if (!(await s.bot.openBank()).success) throw new Error('oak-bows bank open failed');
+                if (!(await openBankFast(s)).success) throw new Error('oak-bows bank open failed');
                 if (!await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > generation, { timeoutTicks: 10 })) {
                     throw new Error('oak-bows bank data not ready');
                 }
@@ -1172,7 +1173,7 @@ export async function runOakBows(s: Session, options: OakBowOptions) {
                 }
             } else {
                 for (const id of ids) {
-                    await s.bot.depositItem(inv().find(i => i.id === id)!, -1);
+                    await depositFast(s, id, -1);
                     if (!await waitUntil(s, () => held(id) === 0, { timeoutTicks: 5 })) throw new Error(`oak-bows deposit failed ${id}`);
                 }
             }
@@ -1208,7 +1209,7 @@ export async function runOakBows(s: Session, options: OakBowOptions) {
             const before = totals();
             const rawBank = bankCount(rawId);
             if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('oak-bows invalid note conversion amount');
-            const result = await s.bot.depositItem(note, -1);
+            const result = await depositFast(s, note, -1);
             const ready = await waitUntil(
                 s,
                 () => {
@@ -1260,7 +1261,7 @@ export async function runOakBows(s: Session, options: OakBowOptions) {
                     for (const id of [OAK_LOG, BOW_STRING]) {
                         const item = s.sdk.getState()!.bank.items.find(i => i.id === id);
                         if (!item) throw new Error('oak-bows input missing');
-                        await s.bot.withdrawItem(item, batch, { asNote: false });
+                        await withdrawFast(s, item, batch, { asNote: false });
                         if (!await waitUntil(s, () => held(id) === batch, { timeoutTicks: 5 })) throw new Error(`oak-bows withdrawal incomplete ${id}`);
                     }
                 }
@@ -1762,7 +1763,7 @@ export async function runWoodProductDrop(original: Session, id: number, amount: 
         ) {
             throw Error('produced-drop modal closure unconfirmed');
         }
-        await s.bot.openBank();
+        await openBankFast(s);
         if (
             !await waitUntil(
                 s,
@@ -1798,7 +1799,7 @@ export async function runWoodProductDrop(original: Session, id: number, amount: 
         const stored = row.count;
         const g = s.bankObservation!()!.generation;
         uncertain = true;
-        await s.bot.withdrawItem(row, amount, { asNote: false });
+        await withdrawFast(s, row, amount, { asNote: false });
         if (
             !await waitUntil(
                 s,
@@ -1990,26 +1991,28 @@ export async function runLegacyFletchArrowsOrBows(
                 }
                 return;
             }
-            const b = await s.bot.openBank();
+            const b = await openBankFast(s);
             if (!b.success) {
                 await waitTicks(s, 1);
                 return;
             }
+            const withdrawAll = (patterns: readonly RegExp[]) =>
+                withdrawManyFast(s, patterns.flatMap(p => {
+                    const row = s.sdk.findBankItem(p);
+                    return row ? [{ id: row.id, amount: -1 }] : [];
+                }));
             if (mode === 'arrows') {
-                await s.bot.depositItem(/arrow$/i, -1);
-                const tipRe = new RegExp(`${tipType} arrowtip`, 'i');
-                await s.bot.withdrawItem(/headless arrow/i, -1);
-                await s.bot.withdrawItem(tipRe, -1);
+                await depositFast(s, /arrow$/i, -1);
+                await withdrawAll([/headless arrow/i, new RegExp(`${tipType} arrowtip`, 'i')]);
             } else if (mode === 'darts') {
-                await s.bot.depositItem(/\bdart$/i, -1);
-                await s.bot.withdrawItem(/^feather$/i, -1);
-                await s.bot.withdrawItem(new RegExp(`^${tipType} dart tip$`, 'i'), -1);
+                await depositFast(s, /\bdart$/i, -1);
+                await withdrawAll([/^feather$/i, new RegExp(`^${tipType} dart tip$`, 'i')]);
             } else if (mode === 'bows') {
-                for (const item of inv().filter(i => BOWS.strung.includes(i.id))) await s.bot.depositItem(item, -1);
-                for (const wanted of [[BOWS.string], BOWS.unstrung]) {
+                await depositAllFast(s, inv().filter(i => BOWS.strung.includes(i.id)).map(i => i.id));
+                await withdrawManyFast(s, [[BOWS.string], BOWS.unstrung].flatMap(wanted => {
                     const item = s.sdk.getState()!.bank.items.find(i => wanted.includes(i.id));
-                    if (item) await s.bot.withdrawItem(item, 14);
-                }
+                    return item ? [{ id: item.id, amount: 14 }] : [];
+                }));
             }
             bankTrips++;
             await s.bot.closeInterface();
@@ -2253,7 +2256,7 @@ export async function runFletchArrowsCli(
                 if (!walked.ok) throw new Error(`headless: walk to the bank at ${bank.x},${bank.z} failed: ${walked.detail ?? ''}`);
             }
             if (env.BANK_PACK === '1') {
-                if (!(await s.bot.openBank()).success) throw new Error('headless BANK_PACK: bank did not open');
+                if (!(await openBankFast(s)).success) throw new Error('headless BANK_PACK: bank did not open');
                 await waitTicks(s, 1);
                 await depositPack(s);
                 await s.bot.closeBank();

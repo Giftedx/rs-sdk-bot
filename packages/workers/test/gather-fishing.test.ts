@@ -2356,7 +2356,8 @@ test('runCatherbyGatherFish deposits non-target leftovers when starting with a f
                 bankOpen = false;
                 return { success: true };
             },
-            depositItem: async (name: string) => {
+            depositItem: async (target: string | { name: string }) => {
+                const name = typeof target === 'string' ? target : target.name;
                 deposits++;
                 for (let i = inv.length - 1; i >= 0; i--) {
                     if (inv[i]!.name.toLowerCase() === name.toLowerCase()) inv.splice(i, 1);
@@ -3212,6 +3213,7 @@ test('runFishcook credits partial depositItemsBatchFast cooked trout before fall
     let bankGen = 1;
     let cookCalls = 0;
     const fallbackDeposits: string[] = [];
+    const depositPackets: number[] = [];
     const player = { worldX: 3092, worldZ: 3243, level: 0, hp: 30, maxHp: 30, lifeId: 1, respawnCount: 0, animId: -1, combatLevel: 30 };
     const s: any = {
         name: 'FishcookPartial',
@@ -3295,6 +3297,7 @@ test('runFishcook credits partial depositItemsBatchFast cooked trout before fall
                 }
             } else if (a.type === 'bankDeposit') {
                 const row = inv.find(i => i.slot === a.slot);
+                if (row) depositPackets.push(row.id);
                 // Existing stack (Trout 333) succeeds; new item kind (Burnt fish 343) is rejected by full bank.
                 if (row && row.id === 333) {
                     const count = inv.filter(i => i.id === 333).reduce((n, i) => n + i.count, 0);
@@ -3324,8 +3327,9 @@ test('runFishcook credits partial depositItemsBatchFast cooked trout before fall
         expect(out.detail).toContain('bankedTrout=1');
         expect(out.detail).toContain('banked=1');
         expect(bank.find(b => b.id === 333)!.count).toBe(6);
-        // Fallback only retried the rejected Burnt fish, never the already-deposited Trout.
-        expect(fallbackDeposits.some(d => /burnt fish/i.test(d))).toBe(true);
+        // The fallback (direct packets through bank-fast) only retried the rejected Burnt fish, never the deposited Trout.
+        expect(depositPackets.filter(id => id === 343).length).toBeGreaterThanOrEqual(2);
+        expect(depositPackets.filter(id => id === 333).length).toBe(1);
         expect(fallbackDeposits.some(d => /trout/i.test(d))).toBe(false);
     } finally {
         walkSpy.mockRestore();
