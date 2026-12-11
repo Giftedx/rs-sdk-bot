@@ -65,7 +65,9 @@ export function findDeliveries(dir: string): string[] {
     return out;
 }
 
-// Copies the delivery folders of a finished run into .practice/deliveries. A folder that is there already stays.
+// Copies the delivery folders of a finished run into .practice/deliveries. A folder that is there already stays. The
+// artifact can hold one delivery in more than one place (a partial `deliveries/` copy beside the full
+// `hosted-rehearse/session-recovery/` one), so every copy of a name merges into one folder, and no file overwrites another.
 export function importQualifyRun(base: string, run: string, exec: Exec, scratch: () => string): string[] {
     const dir = mkdtempSync(join(scratch(), 'recovery-qualify-'));
     try {
@@ -75,10 +77,12 @@ export function importQualifyRun(base: string, run: string, exec: Exec, scratch:
         mkdirSync(deliveries, { recursive: true });
         const copied: string[] = [];
         for (const src of findDeliveries(dir)) {
-            const to = join(deliveries, basename(src));
-            if (existsSync(to)) continue;
-            cpSync(src, to, { recursive: true });
-            copied.push(basename(src));
+            const name = basename(src), to = join(deliveries, name);
+            if (!copied.includes(name)) {
+                if (existsSync(to)) continue;
+                copied.push(name);
+            }
+            cpSync(src, to, { recursive: true, force: false, errorOnExist: false });
         }
         return copied;
     } finally { rmSync(dir, { recursive: true, force: true }); }
