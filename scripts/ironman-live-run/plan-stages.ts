@@ -444,10 +444,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'rune-pickaxe': {
         steps: [
-            { text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=35000 TICKS=4000"' },
+            { text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- HOLD_COINS=32000 TICKS=4000"' },
             { text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28' },
         ], items: ['Rune pickaxe'],
-        evidence: 'knights TARGET_COINS=35000 then extra:rune-pickaxe-nurmof',
+        evidence: 'knights to HOLD_COINS=32000 (the shortfall only) then extra:rune-pickaxe-nurmof',
     },
     'mine-zoo-iron': {
         steps: [{ text: 'scripts/route/zoo-iron.ts 99', trains: { skill: 'Mining', level: 99 } }],

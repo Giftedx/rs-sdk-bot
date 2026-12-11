@@ -72,7 +72,8 @@ describe('the optimized-order stage plan', () => {
         }).map(s => s.args![1]);
         expect(thieving).toEqual(['knight-coins', 'thieve-knights', 'rune-pickaxe']);
         expect((PLAN_ROWS['knight-coins'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_COINS=');
-        expect((PLAN_ROWS['rune-pickaxe'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_COINS=');
+        // The rune pickaxe farms only the shortfall to its 32,000-coin price (retry-safe-stop.ts HOLD_COINS).
+        expect((PLAN_ROWS['rune-pickaxe'] as { steps: { text: string }[] }).steps[0]!.text).toContain('HOLD_COINS=32000');
         expect((PLAN_ROWS['thieve-knights'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_LEVEL=99');
     });
 
