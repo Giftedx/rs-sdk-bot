@@ -4014,6 +4014,26 @@ export interface BankedRotationMiningOptions {
     keep?: readonly number[];
     idleTicks?: number;
     coinReserve?: number;
+    /** Moves the full pack to the site bank in place of the walk (Superheat on the walk). The loop then opens the bank. */
+    toBank?: (bank: { x: number; z: number; level: number }) => Promise<void>;
+    /** The item each trip banks and targetOres counts, when toBank turns the ore into it (an iron bar). Default: the ore. */
+    bankedId?: number;
+}
+
+/** One trip of the banked mining loop in ticks: walk to the rocks, mine, then carry to the bank and deposit. */
+export interface MineTripLeg {
+    site: string;
+    trip: number;
+    walk: number;
+    mine: number;
+    bank: number;
+    mined: number;
+    banked: number;
+}
+
+/** The per-trip log line, so a slow live loop shows which leg costs the ticks. */
+export function mineTripLine(leg: MineTripLeg): string {
+    return `MINE_TRIP ${JSON.stringify(leg)}`;
 }
 
 export function computeMineTripGoal(freeSlots: number, remainingOres: number): number {
@@ -4033,6 +4053,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
         throw Error('invalid banked rotation mining bounds');
     }
     const productId = profile.products[0]!;
+    const countedId = opts.bankedId ?? productId;
     const start = s.tick();
     const inv = () => s.sdk.getInventory() ?? [];
     const held = (id: number) => countById(inv(), id);
@@ -4088,7 +4109,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
     const depositMined = async (keepLog = true) => {
         const seenLog = { v: !keepLog };
         const toDeposit = [...new Set(inv().filter(i => !keepForMining(i, seenLog)).map(i => i.id))];
-        const oresHere = held(productId);
+        const oresHere = held(countedId);
         if (toDeposit.length > 0) {
             if (hasFastBankDirect(s)) {
                 await depositBatchFast(s as any, toDeposit.map(id => ({ id })), fastBankWaitUntil(s as any));
@@ -4101,7 +4122,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
                 if (extraLog) await depositFast(s, extraLog, held(NORMAL_LOGS) - 1);
             }
         }
-        return Math.max(0, oresHere - held(productId));
+        return Math.max(0, oresHere - held(countedId));
     };
 
     const xp0 = s.sdk.getSkillXp('Mining') ?? 0;
@@ -4157,6 +4178,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
     let mined = 0;
     let trips = 0;
     while (banked < opts.targetOres && !over()) {
+        const tripStart = s.tick();
         if (!near(site.center, 6)) await walkToTile(site.center, 2);
         if (held(KNIFE) > 0 && held(NORMAL_LOGS) === 0 && isSurfaceWalk) {
             for (let tries = 0; tries < 8 && held(NORMAL_LOGS) === 0 && !over(); tries++) {
@@ -4181,6 +4203,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
             await s.bot.closeBank().catch(() => undefined);
             continue;
         }
+        const mineStart = s.tick();
         const res = await runAtSiteMining(createMiningSessionDriver(s, over), profile, {
             maximum: goal,
             cap: Math.max(1, left()),
@@ -4195,12 +4218,16 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
         });
         mined += res.made;
         trips++;
+        const bankStart = s.tick();
+        if (opts.toBank && !over()) await opts.toBank(site.bank);
         await openSiteBank();
         if (withdrewAxeForLog) {
             await depositAllFast(s, WOOD_AXES_DESC.filter(id => !keepExtra.has(id) && held(id) > 0));
             withdrewAxeForLog = false;
         }
-        banked += await depositMined(true);
+        const tripBanked = await depositMined(true);
+        banked += tripBanked;
+        console.log(mineTripLine({ site: site.key, trip: trips, walk: mineStart - tripStart, mine: bankStart - mineStart, bank: s.tick() - bankStart, mined: res.made, banked: tripBanked }));
         if (banked < opts.targetOres && !over()) {
             await s.bot.closeBank().catch(() => undefined);
         }

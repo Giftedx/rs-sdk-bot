@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { PLAN_ROWS, START_ROW, STRICT_SWEEP_ENV, planGaps, planStages } from '../ironman-live-run/plan-stages';
+import { PLAN_CANDIDATE_ROWS, PLAN_ROWS, START_ROW, STRICT_SWEEP_ENV, planGaps, planStages } from '../ironman-live-run/plan-stages';
 import { planRouteSegments } from './ironman-plan-route';
 import { IRONMAN_PLAN_STAGES, ROUTES } from './route-cases';
 
@@ -74,7 +74,10 @@ describe('canonical Ironman route anti-duplication checks', () => {
       expect(PLAN_ROWS[id]).toBeDefined();
     }
     const activitySet = new Set(activityIds);
-    expect(Object.keys(PLAN_ROWS).filter(k => k !== START_ROW && !activitySet.has(k))).toEqual([]);
+    // A candidate row has a stage before it joins the boards (an order must name every board row, so it joins with the
+    // next stored seed): plan-stages.ts PLAN_CANDIDATE_ROWS.
+    expect(Object.keys(PLAN_ROWS).filter(k => k !== START_ROW && !activitySet.has(k) && !PLAN_CANDIDATE_ROWS.has(k))).toEqual([]);
+    for (const id of PLAN_CANDIDATE_ROWS) expect(activitySet.has(id)).toBe(false);
   });
 
   test('ported save assertions are wired onto PlanRouteSegment and enforce all seven invariants', () => {

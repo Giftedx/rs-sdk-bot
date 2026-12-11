@@ -57,6 +57,17 @@ export type RowSpec =
 const MAGIC_SHORTBOW = 861, UNSTRUNG_MAGIC_SHORTBOW = 72, MAGIC_LOGS = 1513;
 const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, THIEVING_SKILL = 17;
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
+/**
+ * Rows a stage plays that ironman-boards.json does not hold yet. A planner order must name every board row
+ * (ironman-schedule.ts), so a row joins the boards only with a new stored order (ironman-seeds.json).
+ */
+export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['smith-superheat-shop-99']);
+/**
+ * Superheat bars from the Smithing XP at which the plan reaches its Smithing row (328,860: IronHaggis plan-22
+ * STAGE_STATE) to 99 with the 119 bars kept: planSmithFurnaceLoop gives 794 bars, one nature rune each.
+ */
+export const SUPERHEAT_SHOP_NATURES = 794;
+export const SUPERHEAT_SHOP_FROM_XP = 328_860;
 const savedCoins = (save: PracticeSave) =>
     countById([PACK_INV, BANK_INV].flatMap(inv => save.inventories[inv] ?? []), COINS);
 const bankedCount = (save: PracticeSave, id: number) =>
@@ -281,6 +292,24 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             const level = after.skills[SMITHING_SKILL]?.level ?? 0;
             const bars = bankedCount(after, IRON_BAR);
             if (level < 99 || bars < 119) throw Error(`smith-iron-furnace ended at Smithing ${level} with ${bars} iron bars banked`);
+        },
+    },
+    // The same loop with Superheat Item on the walk to the bank in place of the furnace (research/smith-magic-strict.md:
+    // 93.7-94.2 Smithing XP a tick against 36.96-37.38, and 1,325 Magic XP a bar). The Magic Guild store
+    // (magic_guild.inv: naturerune 1,000 restocked 1 each 300 ticks, staff_of_fire 2) needs Magic 66 for its door.
+    // Stock targets count the pack and bank, so a rerun buys only the rest; an empty shelf ends the buy with
+    // wait_offline=1000 (core/src/wait-offline.ts), and the runner waits logged out and reruns it.
+    'smith-superheat-shop-99': {
+        steps: [
+            { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000' },
+            { text: `scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=${SUPERHEAT_SHOP_NATURES} STOP_AT_TARGET=1 MAX_ITEMS=${SUPERHEAT_SHOP_NATURES} MAX_SPEND=71000 FLOAT=71000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000` },
+            { text: 'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1', trains: { skill: 'Smithing', level: 99 } },
+        ],
+        evidence: 'magic_guild staff of fire and nature runes, then smith-iron-furnace SUPERHEAT=1 (Ardougne zoo iron superheated on the walk to the bank, Varrock anvil, keeping 119 iron bars)',
+        checkSaves: (_before, after) => {
+            const level = after.skills[SMITHING_SKILL]?.level ?? 0;
+            const bars = bankedCount(after, IRON_BAR);
+            if (level < 99 || bars < 119) throw Error(`smith-superheat-shop-99 ended at Smithing ${level} with ${bars} iron bars banked`);
         },
     },
     'qp-frem-ikov-misc': {
