@@ -659,6 +659,7 @@ export const PROFILES: Record<string, ShopProfile> = {
             { re: /^water rune$/i, buyPerTick: 100 },
             { re: /^earth rune$/i, buyPerTick: 100 },
             { re: /^chaos rune$/i, buyPerTick: 100 },
+            { re: /^body rune$/i, buyPerTick: 100 },
         ],
         need: { skill: 'Magic', level: 66 },
         via: [{ x: 3028, z: 3221 }, { x: 2683, z: 3271 }],

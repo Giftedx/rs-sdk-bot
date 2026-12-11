@@ -5,15 +5,21 @@ import { join, resolve } from 'node:path';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { questDefinitions } from '../../packages/core/src/quest-status';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { BODY, EARTH, WATER, splashPlan } from '../../packages/workers/src/combat/magic';
 import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
+import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
-import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, STRICT_SWEEP_ENV, allStageTables, parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable } from './plan-stages';
+import { CURSE_SHOP_BODY, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, STRICT_SWEEP_ENV, allStageTables, parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 const rows = () => planStages().map(s => s.args![1]!);
+const splashPlanFor66 = () => {
+    const p = splashPlan(xpForLevel(66), 99, new Set([EARTH]));
+    return { body: p.runes[BODY]!, water: p.runes[WATER]! };
+};
 const view = (o: Partial<AccountView> = {}): AccountView => ({ skills: {}, completeQuests: new Set(), coins: 0, ...o });
 
 describe('the optimized-order stage plan', () => {
@@ -27,7 +33,8 @@ describe('the optimized-order stage plan', () => {
         expect(new Set(planStages().map(s => s.id)).size).toBe(planStages().length);
         // Every planner activity has a row entry, and no entry names a row the planner does not have.
         const ids = new Set(loadIronmanActivities().map(a => a.id));
-        expect(Object.keys(PLAN_ROWS).filter(k => k !== START_ROW && !ids.has(k))).toEqual([]);
+        expect(Object.keys(PLAN_ROWS).filter(k => k !== START_ROW && !ids.has(k) && !PLAN_CANDIDATE_ROWS.has(k))).toEqual([]);
+        for (const id of PLAN_CANDIDATE_ROWS) expect(ids.has(id)).toBe(false);
         for (const id of ids) expect(PLAN_ROWS[id]).toBeDefined();
     });
 
@@ -111,6 +118,23 @@ describe('the optimized-order stage plan', () => {
             '--row',
             loadIronmanSeeds('realistic')[0]![0]!,
         ]);
+    });
+
+    test('magic-curse-shop-99 buys the 66-99 Curse runes, waits logged out on an empty shelf, and its bench case plays its steps', () => {
+        const curse = splashPlanFor66();
+        expect(CURSE_SHOP_BODY).toBe(curse.body);
+        const spec = PLAN_ROWS['magic-curse-shop-99'] as { steps: { text: string; trains?: { skill: string; level: number } }[] };
+        const [body, water, splash] = spec.steps;
+        for (const [step, item, n] of [[body!, 'Body', curse.body], [water!, 'Water', curse.water]] as const) {
+            const parsed = parseStep(step.text);
+            expect(parsed.env.ITEMS).toBe(`^${item}.rune$`);
+            expect(parsed.env.STOCK_TARGET).toBe(String(n));
+            expect(Number(parsed.env.OFFLINE_WAIT_TICKS)).toBeGreaterThan(0);
+            expect(parsed.args.slice(0, 2)).toEqual(['shop-buy', 'magic_guild_elemental']);
+        }
+        expect(splash!.trains).toEqual({ skill: 'Magic', level: 99 });
+        const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:magic-curse-shop-99')!;
+        expect(bench.scriptArgs).toEqual(spec.steps.map(s => s.text));
     });
 
     test('--plan picks the optimized stage table; run-module finds a plan stage by its --row arguments', () => {

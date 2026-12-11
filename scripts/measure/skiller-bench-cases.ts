@@ -1548,6 +1548,27 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && /level=99 /.test(s),
     }),
+    // The planner row magic-curse-shop-99 (scripts/ironman-live-run/plan-stages.ts; plan-stages.test.ts holds the steps
+    // equal): Magic Guild body and water runes, then own-curse to Magic 99 with no runecrafting, from the state the plan
+    // reaches it in (Magic 66, the staff of earth worn, 13 iron bars and a blue dragonhide banked).
+    {
+      key: 'extra:magic-curse-shop-99',
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: [
+        'scripts/aio-market.ts ITEMS=^Body.rune$ STOCK_TARGET=1239 STOP_AT_TARGET=1 MAX_ITEMS=1239 MAX_SPEND=19000 FLOAT=19000 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild_elemental 3000',
+        'scripts/aio-market.ts ITEMS=^Water.rune$ STOCK_TARGET=2478 STOP_AT_TARGET=1 MAX_ITEMS=2478 MAX_SPEND=56000 FLOAT=56000 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild_elemental 3000',
+        'scripts/aio-skiller.ts magic own-curse 99 60000',
+      ],
+      timeoutMs: 900_000,
+      presetConfig: {
+        position: { x: 2613, z: 3092, level: 0 },
+        skills: { Magic: 66, Runecraft: 1, Mining: 41, Smithing: 35, Crafting: 66, Ranged: 50, Attack: 40, Hitpoints: 60, Defence: 40 },
+        equipment: [{ id: 1385, count: 1, slot: 3 }],
+        bank: [{ id: 2351, count: 13 }, { id: 2347, count: 1 }, { id: 1751, count: 1 }, { id: 1733, count: 1 }, { id: 1734, count: 1 }, { id: 995, count: 80000 }],
+      },
+      pass: s => /ok=3 failed=0/.test(s) && /level=99 /.test(s) && !/OWN_CURSE_PLAN .*"mineNeeded":[1-9]/.test(s),
+    },
     {
       key: 'extra:magic-camelot-own-laws',
       engineEnv: { NODE_MEMBERS: 'true' },
