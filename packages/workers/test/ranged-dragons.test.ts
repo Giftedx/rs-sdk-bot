@@ -13,6 +13,7 @@ import {
     buildBlueDragonTripKit,
     combineStock,
     computeTripArrowWithdraw,
+    ensureRangedRapidStyle,
     findRecoverableDragonLoot,
     parseRangedDragonsOptions,
     selectBlueArrow,
@@ -152,5 +153,36 @@ describe('ranged-dragons helpers', () => {
         expect(kit.find(k => k.id === 3144)).toEqual({ id: 3144, count: 1, native: 'tbwt_cooked_karambwan' });
         expect(kit.some(k => k.id === SHARK_ID)).toBe(false);
         expect(validateCombatKit(kit).length).toBeGreaterThanOrEqual(0);
+    });
+
+    test('ensureRangedRapidStyle skips send when already Rapid (1) and dispatches style 1 otherwise', async () => {
+        let style = 1;
+        let sends = 0;
+        const callbacks = new Set<() => void>();
+        const mkSession = (useSdkMethod: boolean) => ({
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+            sdk: {
+                getState: () => ({ combatStyle: { currentStyle: style } }),
+                ...(useSdkMethod ? { sendSetCombatStyle: async (v: number) => { sends++; style = v; return { success: true }; } } : {}),
+            },
+            direct: async (a: any) => {
+                if (a.type === 'setCombatStyle') { sends++; style = a.style; }
+                return { success: true };
+            },
+        }) as any;
+
+        expect(await ensureRangedRapidStyle(mkSession(true))).toBe(true);
+        expect(sends).toBe(0);
+
+        style = 0;
+        expect(await ensureRangedRapidStyle(mkSession(true))).toBe(true);
+        expect(style).toBe(1);
+        expect(sends).toBe(1);
+
+        style = 2;
+        sends = 0;
+        expect(await ensureRangedRapidStyle(mkSession(false))).toBe(true);
+        expect(style).toBe(1);
+        expect(sends).toBe(1);
     });
 });
