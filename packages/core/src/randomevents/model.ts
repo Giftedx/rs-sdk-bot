@@ -1,5 +1,6 @@
 import type { Session } from '../inprocess';
 import type { LootRules, LootTables } from '../loot';
+import { countWhere } from '../inventory-count';
 
 // Hostile events attack in OPPLAYER2 mode. The engine drops the target when the player is more than
 // maxrange + 1 tiles (Chebyshev) from the NPC's SPAWN tile (Npc.ts targetWithinMaxRange, op branch), the NPC
@@ -195,7 +196,7 @@ export const meOf = (st: any): TileLevel | null =>
 export const invOf = (st: any): any[] => st?.inventory ?? [];
 export const eqOf = (st: any): any[] => st?.equipment ?? [];
 export const freeSlots = (st: any) => 28 - invOf(st).length;
-export const countOf = (pack: readonly any[], id: number) => pack.reduce((n, i) => (i.id === id ? n + (i.count ?? 1) : n), 0);
+export const countOf = (pack: readonly any[], id: number) => countWhere(pack, i => i.id === id);
 export const optIndex = (opts: any[] | undefined, re: RegExp, dflt: number) => opts?.find((o: any) => re.test(o.text))?.opIndex ?? dflt;
 
 export const otherNear = (st: any, t: Tile, r: number) => (st?.nearbyPlayers ?? []).some((p: any) => cheb(p, t) <= r);

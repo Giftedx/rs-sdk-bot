@@ -579,7 +579,7 @@ export async function runHeadless(s: Session, options: HeadlessOptions) {
         }
         bankSnapshot = (s.sdk.getState()?.bank?.items ?? []).map(i => ({ id: i.id, count: i.count }));
     };
-    const bankCount = (id: number) => bankSnapshot?.filter(i => i.id === id).reduce((n, i) => n + i.count, 0) ?? 0;
+    const bankCount = (id: number) => countById(bankSnapshot, id);
     try {
         await open();
         await deposit();
@@ -856,7 +856,7 @@ export async function runSteel(s: Session, options: SteelOptions, metal: ArrowMe
         }
         capture();
     };
-    const bankCount = (id: number) => bankSnapshot?.filter(i => i.id === id).reduce((n, i) => n + i.count, 0) ?? 0;
+    const bankCount = (id: number) => countById(bankSnapshot, id);
     try {
         await open();
         await deposit();
@@ -1141,7 +1141,7 @@ export async function runOakBows(s: Session, options: OakBowOptions) {
     });
     const over = () => ended || died || !!options.stop?.() || s.tick() - start >= options.cap;
     let snapshot: { id: number; count: number }[] | undefined;
-    const bankCount = (id: number) => snapshot?.filter(i => i.id === id).reduce((n, i) => n + i.count, 0) ?? 0;
+    const bankCount = (id: number) => countById(snapshot, id);
     const capture = () => {
         const b = s.bankObservation?.();
         snapshot = b?.items.map(i => ({ id: i.id, count: i.count }));

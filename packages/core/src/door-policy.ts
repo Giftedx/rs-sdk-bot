@@ -4,6 +4,7 @@ import type {Account,DoorBlock,Door} from './world-types';
 import {completedQuestUnlocks,guildActorFacts} from './guild-facts';
 import {equipmentObserved} from './container-observation';
 import {unwrapGuarded} from './worker-execution';
+import { countWhere } from './inventory-count';
 const clients=new WeakMap<object,unknown>();
 export function registerRouteActor(sdk:object,client:unknown):void {if(client&&typeof client==='object')clients.set(unwrapGuarded(sdk),client);}
 export function accountForSdk(sdk:any):Account {
@@ -63,7 +64,7 @@ export function accountFromState(state:any,opts?:{skipVisibleLocs?:boolean}):Acc
     const equipment=Array.isArray(state?.equipment)?state.equipment.filter((i:any)=>i.count>0):undefined;
     const worn=equipment?.map(identify);
     const doorStates=observedDoorStates(state);
-    const coins=held.filter((i:any)=>identify(i)==='coins').reduce((n:number,i:any)=>n+i.count,0);
+    const coins=countWhere(held, (i:any)=>identify(i)==='coins');
     const counts:Record<string,number>={};for(const i of held){const n=identify(i);if(typeof n==='string')counts[n]=(counts[n]??0)+i.count;}
     return {...(opts?.skipVisibleLocs?{}:{visibleLocs:visibleLocs(state)}),skills,baseSkills,...(combatLevel!==undefined?{combatLevel}:{}),coins,counts,items:held.map(identify).filter((s:unknown):s is string=>typeof s==='string'),packSlots:held.length,varps:{},...(worn?.every((s:unknown)=>typeof s==='string')?{worn:worn as string[]}:{}),...(Object.keys(doorStates).length?{doorStates}:{})};
 }

@@ -15,12 +15,18 @@ export type CountOptions = {
      * row's own `baseId` field). Default false: an id matches only rows with that id.
      */
     readonly noted?: boolean;
+    /**
+     * The result when `rows` itself is null or undefined (an unobserved bank, no trade offer), for example NaN so that
+     * it never equals an expected count. Default 0. Rows that are present but match nothing still count 0.
+     */
+    readonly absent?: number;
 };
 
 type Rows<T> = Iterable<T> | null | undefined;
 
 /** The sum of the counts of all rows. */
 export function sumCounts(rows: Rows<CountedRow>, options: CountOptions = {}): number {
+    if (rows == null) return options.absent ?? 0;
     const missing = options.missing ?? 1;
     let total = 0;
     for (const row of rows ?? []) total += row.count ?? missing;
@@ -29,6 +35,7 @@ export function sumCounts(rows: Rows<CountedRow>, options: CountOptions = {}): n
 
 /** The sum of the counts of the rows that `match` accepts. */
 export function countWhere<T extends CountedRow>(rows: Rows<T>, match: (row: T) => unknown, options: CountOptions = {}): number {
+    if (rows == null) return options.absent ?? 0;
     const missing = options.missing ?? 1;
     let total = 0;
     for (const row of rows ?? []) if (match(row)) total += row.count ?? missing;

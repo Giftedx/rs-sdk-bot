@@ -479,7 +479,7 @@ export async function runSpinBowstrings(
             }
             const note = s.sdk.getInventory().find(i => i.id === 1780);
             const beforeBankFlax = note
-                ? (s.sdk.getState()?.bank?.items.filter(i => i.id === 1779).reduce((n, i) => n + i.count, 0) ?? 0)
+                ? (countById(s.sdk.getState()?.bank?.items, 1779))
                 : 0;
             const beforeBowstrings = bowstringsCount();
             const batchDeposits: { id: number; amount: number }[] = [];
@@ -489,7 +489,7 @@ export async function runSpinBowstrings(
             if (batchDeposits.length && hasDirectChannel(s)) {
                 await depositItemsBatchFast(s, batchDeposits, { stop: over, timeoutTicks: 6 });
                 if (note) {
-                    const after = s.sdk.getState()?.bank?.items.filter(i => i.id === 1779).reduce((n, i) => n + i.count, 0) ?? 0;
+                    const after = countById(s.sdk.getState()?.bank?.items, 1779);
                     if (s.sdk.getInventory().some(i => i.id === 1780) || after !== beforeBankFlax + note.count) {
                         throw new Error('noted flax did not become raw bank stock');
                     }
@@ -501,7 +501,7 @@ export async function runSpinBowstrings(
                     const amount = note.count;
                     await s.bot.depositItem(note, -1);
                     await waitUntil(s, () => over() || !s.sdk.getInventory().some(i => i.id === 1780), { timeoutTicks: 2 });
-                    const after = s.sdk.getState()?.bank?.items.filter(i => i.id === 1779).reduce((n, i) => n + i.count, 0) ?? 0;
+                    const after = countById(s.sdk.getState()?.bank?.items, 1779);
                     if (s.sdk.getInventory().some(i => i.id === 1780) || after !== beforeBankFlax + amount) throw new Error('noted flax did not become raw bank stock');
                     console.log(`SPIN_NOTES deposited=${amount} rawBank=${after}`);
                 }

@@ -2,13 +2,14 @@
 import { loadNpcs } from '../../../knowledge/src/catalog-npcs';
 import { wildernessLevel } from '../prayer-guard';
 import { onEntrana } from '../danger';
+import { countById } from '../inventory-count';
 
 export type Item = { id: number; count: number };
 export type Tile = { x: number; z: number; level: number };
 export type Gather = { id: number; count: number; how: 'spawn' | 'milk' | 'loc' | 'kill' | 'pick' | 'npc' | 'combine' | 'identify' | 'use' | 'mine' | 'chop' | 'burn'; kit?: 'ranged' | 'magic' };
 export type NpcSource = { npc: number; name: string; tile: Tile; needs: Item[]; coins: number; yields: number; choices: RegExp[] };
 
-export const count = (rows: readonly Item[], id: number) => rows.filter(r => r.id === id).reduce((n, r) => n + r.count, 0);
+export const count = (rows: readonly Item[], id: number) => countById(rows, id);
 
 // The bucket is a pack item like any other: bank or shop.
 export const MILK = 1927, BUCKET = 1925, COW = 81;

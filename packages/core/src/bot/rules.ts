@@ -2,6 +2,7 @@
 import { resolve } from 'node:path';
 import type { connectInProcess, Session } from '../inprocess';
 import { isLocalServer } from '../localserver';
+import { countWhere } from '../inventory-count';
 
 // Ticks without xp, an item change, a new dialog (the same dialog words count for DIALOG_TICKS ticks) or a walk of
 // FAR_WALK tiles (ledger.ts stalled) before a session counts as stalled and stops (STALL_TICKS=0: never).
@@ -107,4 +108,4 @@ export function botWork(name: string, record?: BotRecord, argv: readonly string[
 }
 
 export const countItems = (s: Session, re: RegExp): number =>
-    (s.sdk.getState()?.inventory ?? []).filter((i: { name: string }) => re.test(i.name)).reduce((n: number, i: { count: number }) => n + i.count, 0);
+    countWhere((s.sdk.getState()?.inventory ?? []), (i: { name: string }) => re.test(i.name));

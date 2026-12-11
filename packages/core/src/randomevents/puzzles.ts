@@ -5,6 +5,7 @@ import {
     cheb, continueDialog, inRegion, invOf, meOf, optIndex,
     type JobSpec, type PathFinder, type Tile, type TileLevel, type WatcherContext,
 } from './model';
+import { countById } from '../inventory-count';
 
 /**
  * Cube solver: question text plus the obj ids set on the centre, side, and top model components.
@@ -30,7 +31,7 @@ export function createCubeJob(ctx: WatcherContext): JobSpec {
         name: 'strange_box', hold: true,
         tick() {
             const st = ctx.state(), now = ctx.tick(), inv = invOf(st);
-            const cubes = inv.filter(i => i.id === CUBE).reduce((n, i) => n + i.count, 0);
+            const cubes = countById(inv, CUBE);
             if (cubes === 0) { ctx.say('strange_box', 'solved', `answers=${answers}`); return true; }
             const ifReader = ctx.getIfReader();
             if (!ifReader) { ctx.say('strange_box', 'no-interface-reader'); return true; }

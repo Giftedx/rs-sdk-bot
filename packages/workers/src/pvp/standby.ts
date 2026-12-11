@@ -7,6 +7,7 @@ import { waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { canUseFastBankDirect, ensureBankOpenFast, withdrawFastOrBot } from '../combat/tick-combat';
 import { escapeStep, hasVarrockTeleport, wearGlory, wildLevel } from './wild-rules';
+import { countById } from '../../../core/src/inventory-count';
 
 const bank = { x: 3252, z: 3420, level: 0 };
 const edge = { x: 3135, z: 3519, level: 0 };
@@ -64,8 +65,7 @@ function snapshot(session: Session, kit: ReturnType<typeof suppliesFor>) {
         meleeReady: meleeKit.every(gear => equipment.some(item => item.slot === gear.slot && item.id === gear.id)),
         supplies: kit.map(({ id }) => ({
             id,
-            count: (id === 882 ? equipment.filter(item => item.slot === 13) : inventory)
-                .filter(item => item.id === id).reduce((total, item) => total + item.count, 0),
+            count: countById(id === 882 ? equipment.filter(item => item.slot === 13) : inventory, id),
         })),
     };
 }

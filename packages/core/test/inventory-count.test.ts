@@ -88,3 +88,15 @@ test('rows that are null, undefined or have no id count 0 for an id', () => {
     expect(countById(payout, COINS, { noted: true })).toBe(5);
     expect(countWhere(payout, p => p.name === 'Coins')).toBe(15);
 });
+
+test('absent is the result when there are no rows at all, as the former `rows?.filter(..).reduce(..) ?? NaN` gave', () => {
+    // An unobserved bank must not read as an observed count of 0.
+    expect(countById(undefined, COINS, { absent: NaN })).toBeNaN();
+    expect(countById(null, COINS, { absent: -1, noted: true })).toBe(-1);
+    expect(countWhere(undefined, () => true, { absent: NaN })).toBeNaN();
+    expect(sumCounts(null, { absent: NaN })).toBeNaN();
+    // Observed rows with no match still count 0.
+    expect(countById([], COINS, { absent: NaN })).toBe(0);
+    expect(countById([{ id: LAW, count: 3 }], COINS, { absent: NaN })).toBe(0);
+    expect(sumCounts([], { absent: NaN })).toBe(0);
+});

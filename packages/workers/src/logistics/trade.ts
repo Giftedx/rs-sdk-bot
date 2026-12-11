@@ -1136,7 +1136,7 @@ export async function prepareFleetSender(
         }
         const confirmed = () => {
             const after = s.bankObservation?.();
-            const remaining = after?.items.filter(r => r.id === row.id).reduce((n, r) => n + r.count, 0);
+            const remaining = countById(after?.items, row.id, { absent: NaN });
             return after && after.generation > bankBefore.generation && remaining === bankCount - amount && held() === line.count ? after : null;
         };
         if (!await wait(s, () => !!confirmed(), { timeoutTicks: 10 })) throw Error(`sender withdrawal debit or pack credit not confirmed: ${line.item}`);

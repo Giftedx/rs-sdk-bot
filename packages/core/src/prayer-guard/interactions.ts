@@ -2,6 +2,7 @@ import { isGameText } from '../game-messages';
 import { npcDead } from './threats';
 import type { Action } from './types';
 import { isServiceWindowOpen } from '../windows';
+import { countWhere } from '../inventory-count';
 
 // Script inputs that start no action the guard could cancel. Every other input is an interaction.
 export const NEUTRAL = new Set(['say', 'privateMessage', 'wait', 'none', 'scanGroundItems', 'scanNearbyLocs', 'setTab', 'setCombatStyle',
@@ -14,7 +15,7 @@ export const IDLE_TICKS = 6;
 // A pickup ends when the item count in the pack goes up, or when the player has stood idle for this many ticks.
 export const PICKUP_IDLE_TICKS = 2;
 
-export const held = (st: any, id: number): number => (st?.inventory ?? []).reduce((n: number, i: any) => (i.id === id ? n + i.count : n), 0);
+export const held = (st: any, id: number): number => countWhere((st?.inventory ?? []), (i: any) => i.id === id);
 
 // Skill actions that a second click on the same rock, tree or fishing spot does not start again: their timer is the
 // player variable %action_delay, which a click sets only when it is in the past (skill_mining/scripts/mining.rs2:76,

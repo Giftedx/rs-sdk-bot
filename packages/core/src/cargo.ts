@@ -7,6 +7,7 @@ import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { bindActionScope } from './action-scope';
 import { simBotsDir } from './practice-paths';
+import { countWhere } from './inventory-count';
 
 const cargoRepoRoot = resolve(import.meta.dir, '../../..');
 export const cargoDir = resolve(import.meta.dir, '../../../.practice/cargo');
@@ -181,7 +182,7 @@ export async function bankCargo(s: Session, patterns: RegExp[], reserve = 0,
     if (lastAttempt(dir, s.name) >= req.at) return;
     const courier = st.nearbyPlayers.find(p => p.name.toLowerCase() === req.courier.toLowerCase() && p.distance <= 10);
     if (!courier || !manifest.items.length) return;
-    const count = (name: string) => s.sdk.getInventory().filter(i => i.name === name).reduce((n, i) => n + i.count, 0);
+    const count = (name: string) => countWhere(s.sdk.getInventory(), i => i.name === name);
     const baseline = new Map(manifest.items.map(i => [i.name, count(i.name)]));
     const confirmed = new Map<string, number>();
     const request = req;
@@ -249,7 +250,7 @@ export async function bankCargo(s: Session, patterns: RegExp[], reserve = 0,
             }
             if (phase === 'cleanup' && action?.type === 'bankDeposit') {
                 const item = sdk.getInventory().find(i => i.slot === action.slot);
-                const stored = (sdk.getState()?.bank?.items ?? []).filter(i => i.name === deposit?.name).reduce((n, i) => n + i.count, 0);
+                const stored = countWhere((sdk.getState()?.bank?.items ?? []), i => i.name === deposit?.name);
                 if (!deposit || !item || item.name !== deposit.name || action.amount !== -1 || count(deposit.name) !== deposit.held || stored !== deposit.bank)
                     reject('cargo cleanup stock changed');
             }
@@ -373,7 +374,7 @@ export async function bankCargo(s: Session, patterns: RegExp[], reserve = 0,
                 for (const [name, amount] of remaining) {
                     check();
                     if (count(name) !== amount) throw Error('cargo cleanup: retained stock changed');
-                    const stored = () => (sdk.getState()?.bank?.items ?? []).filter(i => i.name === name).reduce((n, i) => n + i.count, 0);
+                    const stored = () => countWhere((sdk.getState()?.bank?.items ?? []), i => i.name === name);
                     const before = stored();
                     depositIntent = { name, held: amount, bank: before };
                     const deposited = await bot.depositItem(exactItem(name), -1);

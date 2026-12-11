@@ -14,6 +14,7 @@ import { waitTicks, waitUntil } from '../ticks';
 import type { Walker } from '../walk-leg';
 import { walkPath } from './path';
 import { sessionWalker } from './session';
+import { countById } from '../inventory-count';
 
 type Pos = { x: number; z: number; level: number };
 type InvItem = { id: number; slot: number; count?: number; name?: string };
@@ -118,7 +119,7 @@ export async function earnKaramjaFare(
         return p ? { x: p.worldX, z: p.worldZ, level: p.level } : null;
     };
     const inv = (): readonly InvItem[] => (s.sdk.getState()?.inventory ?? []) as InvItem[];
-    const coins = () => inv().filter(i => i.id === 995).reduce((n, i) => n + (i.count ?? 1), 0);
+    const coins = () => countById(inv(), 995);
     const bananas = () => inv().filter(i => i.id === KARAMJA_BANANA_ID);
     const start = pos();
     if (!start || !needsKaramjaFareEscape(start, to, coins())) return 'none';
