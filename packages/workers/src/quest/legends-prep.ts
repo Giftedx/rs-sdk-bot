@@ -1187,8 +1187,9 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     }
     if ((bank[LEGENDS_ITEMS.law] ?? 0) < 2) {
         // One logged-out wait for a restock; bots on a busy world buy each restocked rune, so a second empty shelf goes
-        // to the ice dungeon camp (the wait mark outlives the 600-tick wait and its rerun).
-        const waitedBefore = isShopItemDrained(LEGENDS_LAW_WAIT_KEY, LEGENDS_ITEMS.law, Date.now(), 30 * 60_000);
+        // to the ice dungeon camp. The wait mark lives DEFAULT_SHOP_DRAINED_COOLDOWN_MS (10 minutes, shop-memory.ts), which
+        // covers the 600-tick (6-minute) wait and its rerun.
+        const waitedBefore = isShopItemDrained(LEGENDS_LAW_WAIT_KEY, LEGENDS_ITEMS.law);
         const lawWait = magicGuildLawWait(2 - (bank[LEGENDS_ITEMS.law] ?? 0), isShopItemDrained(/magic store owner/i, LEGENDS_ITEMS.law) && !waitedBefore);
         if (lawWait > 0) {
             markShopItemDrained(LEGENDS_LAW_WAIT_KEY, LEGENDS_ITEMS.law);
