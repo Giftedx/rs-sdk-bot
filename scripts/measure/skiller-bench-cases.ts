@@ -1556,8 +1556,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       script: 'scripts/chain.ts',
       preset: 'fresh_lumbridge',
       scriptArgs: [
-        'scripts/aio-market.ts ITEMS=^Body.rune$ STOCK_TARGET=1239 STOP_AT_TARGET=1 MAX_ITEMS=1239 MAX_SPEND=19000 FLOAT=19000 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild_elemental 3000',
-        'scripts/aio-market.ts ITEMS=^Water.rune$ STOCK_TARGET=2478 STOP_AT_TARGET=1 MAX_ITEMS=2478 MAX_SPEND=56000 FLOAT=56000 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild_elemental 3000',
+        'scripts/aio-market.ts ITEMS=^Body.rune$ STOCK_TARGET=1239 STOP_AT_TARGET=1 MAX_ITEMS=1239 MAX_SPEND=19000 FLOAT=19000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild_elemental 3000',
+        'scripts/aio-market.ts ITEMS=^Water.rune$ STOCK_TARGET=2478 STOP_AT_TARGET=1 MAX_ITEMS=2478 MAX_SPEND=56000 FLOAT=56000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild_elemental 3000',
         'scripts/aio-skiller.ts magic own-curse 99 60000',
       ],
       timeoutMs: 900_000,

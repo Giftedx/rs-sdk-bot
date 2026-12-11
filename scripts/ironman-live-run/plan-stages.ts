@@ -447,13 +447,14 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     // The same splash Curse on Magic Guild body and water runes (magic_guild.inv magicguildshop), so no essence is mined
     // and no rune crafted. Magic 66 to 99 is 1,239 Curses (combat/magic.ts splashPlan): 1,239 body and 2,478 water
-    // runes. The stock targets count the pack and bank, so a rerun buys only the rest. An empty shelf ends the buy with
+    // runes. The stock targets count the pack and bank, so a rerun buys only the rest. Runes stack, so BANK_AT=0 buys
+    // each kind in one visit (the default banks each 100: 14 + 26 bank trips, 847 + 1,630 ticks in run 48839268125). An empty shelf ends the buy with
     // wait_offline=1000 (core/src/wait-offline.ts); own-curse then splashes to 99 with the -65 iron set and vambraces,
     // and crafts any runes still short.
     'magic-curse-shop-99': {
         steps: [
-            { text: `scripts/aio-market.ts ITEMS=^Body.rune$ STOCK_TARGET=${CURSE_SHOP_BODY} STOP_AT_TARGET=1 MAX_ITEMS=${CURSE_SHOP_BODY} MAX_SPEND=19000 FLOAT=19000 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild_elemental 3000` },
-            { text: `scripts/aio-market.ts ITEMS=^Water.rune$ STOCK_TARGET=${CURSE_SHOP_BODY * 2} STOP_AT_TARGET=1 MAX_ITEMS=${CURSE_SHOP_BODY * 2} MAX_SPEND=56000 FLOAT=56000 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild_elemental 3000` },
+            { text: `scripts/aio-market.ts ITEMS=^Body.rune$ STOCK_TARGET=${CURSE_SHOP_BODY} STOP_AT_TARGET=1 MAX_ITEMS=${CURSE_SHOP_BODY} MAX_SPEND=19000 FLOAT=19000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild_elemental 3000` },
+            { text: `scripts/aio-market.ts ITEMS=^Water.rune$ STOCK_TARGET=${CURSE_SHOP_BODY * 2} STOP_AT_TARGET=1 MAX_ITEMS=${CURSE_SHOP_BODY * 2} MAX_SPEND=56000 FLOAT=56000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild_elemental 3000` },
             { text: 'scripts/aio-skiller.ts magic own-curse 99 60000', trains: { skill: 'Magic', level: 99 } },
         ],
         evidence: 'magic_guild_elemental body and water runes, then magic:own-curse to Magic 99 (no runecrafting with the runes held)',
