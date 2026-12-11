@@ -1,7 +1,12 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
+import type { Outcome } from '../../core/src/act';
+import * as coreBot from '../../core/src/bot';
 import type { Session } from '../../core/src/inprocess';
+import * as coreWalk from '../../core/src/walk';
+import type { Account } from '../../core/src/world';
 import { runBankAll, type BankAllResult, type BankAllWalk } from '../src/logistics/bank-all';
 import { runGeClear, type GeOfferView } from '../src/logistics/ge-clear';
+import { ferryWalk } from '../src/logistics/walk';
 
 type Item = { id: number; count: number; slot: number };
 const AWAY = { worldX: 3000, worldZ: 3000, level: 0 };
@@ -114,4 +119,35 @@ test('ge-clear gives the walk to the GE its stop check', async () => {
     expect(walks.length).toBe(1);
     stopped = true;
     expect(walks[0]!.stop?.()).toBe(true);
+});
+
+test('a ferry crossing in a stoppable walk gets the walk abort signal', async () => {
+    // Varrock to Ardougne with no land route: the walk takes the Port Sarim and Ardougne boats.
+    let at = { worldX: 3185, worldZ: 3436, level: 0 };
+    const s = { ...ticking(), sdk: { getState: () => ({ player: at }) } } as unknown as Session;
+    const account = { coins: 100, items: [], counts: {}, varps: {}, questStages: {}, unlocks: [] } as unknown as Account;
+    let first = true;
+    const walk = async (t: { x: number; z: number; level: number }): Promise<Outcome> => {
+        if (first) { first = false; return { ok: false, reason: 'precondition', detail: `no route to ${t.x},${t.z},${t.level}`, ticks: 0 }; }
+        at = { worldX: t.x, worldZ: t.z, level: t.level };
+        return { ok: true, ticks: 1 };
+    };
+    const signals: (AbortSignal | undefined)[] = [];
+    const accountSpy = spyOn(coreBot, 'accountOf').mockImplementation(() => account);
+    const routeSpy = spyOn(coreWalk, 'walkRoute').mockImplementation(async (_s, legs, opts) => {
+        signals.push(opts?.signal);
+        const to = (legs[0] as { to: { x: number; z: number; level: number } }).to;
+        at = { worldX: to.x, worldZ: to.z, level: to.level };
+        return { ok: true, ticks: 5 };
+    });
+    try {
+        const cancel = new AbortController();
+        const r = await ferryWalk(s, { x: 2619, z: 3332, level: 0 }, walk, () => false, cancel.signal);
+        expect(r.ok).toBe(true);
+        expect(signals.length).toBe(2);
+        expect(signals.every(x => x === cancel.signal)).toBe(true);
+    } finally {
+        accountSpy.mockRestore();
+        routeSpy.mockRestore();
+    }
 });

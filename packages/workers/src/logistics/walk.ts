@@ -46,7 +46,7 @@ export async function walkTarget(s: Session, to: Tile, ground: boolean, operatio
                     planBudgetMs,
                     ...(walkOpts?.noJewelry ? { noJewelry: true } : {}),
                     ...(stop ? { signal: cancel.signal } : {}),
-                }), stop ? () => stop() || cancel.signal.aborted : undefined);
+                }), stop ? () => stop() || cancel.signal.aborted : undefined, stop ? cancel.signal : undefined);
             } finally {
                 off();
             }
@@ -261,6 +261,7 @@ export async function ferryWalk(
     to: Tile,
     walk: (to: Tile, budgetMs?: number) => Promise<Outcome>,
     stop: () => boolean = () => false,
+    signal?: AbortSignal,
 ): Promise<Outcome> {
     const stuck = await leaveTutorial(s, undefined, undefined, stop);
     if (stuck) return stuck;
@@ -270,7 +271,7 @@ export async function ferryWalk(
     return walkWithFerryFallback({ x: p.worldX, z: p.worldZ, level: p.level }, to, walk, boat => {
         const at = s.sdk.getState()?.player;
         if (!at) return Promise.resolve({ ok: false, reason: 'precondition', detail: 'ferry departure state unavailable', ticks: 0 });
-        return walkRoute(s, [stagedBoat(boat, { x: at.worldX, z: at.worldZ, level: at.level }, boat.to, accountOf(s))], { maxRetriesPerLeg: 1, legTimeoutTicks: 150 });
+        return walkRoute(s, [stagedBoat(boat, { x: at.worldX, z: at.worldZ, level: at.level }, boat.to, accountOf(s))], { maxRetriesPerLeg: 1, legTimeoutTicks: 150, ...(signal ? { signal } : {}) });
     }, () => accountOf(s).coins ?? 0, need => bankFare(s, need, walk));
 }
 
@@ -287,6 +288,7 @@ export async function approach(s: Session, to: Tile, stop: () => boolean = () =>
             to,
             (tile, planBudgetMs) => goTo(s, world, tile, accountOf(s), { maxRetriesPerLeg: 2, legTimeoutTicks: 150, signal: cancel.signal, planBudgetMs }),
             () => stop() || cancel.signal.aborted,
+            cancel.signal,
         );
     } finally {
         off();
