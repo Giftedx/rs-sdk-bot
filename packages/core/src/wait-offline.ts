@@ -4,13 +4,16 @@
 // The runner that started it (scripts/ironman-live-run/plan-row-live.ts) waits that long with no login, then runs
 // the step again, at most OFFLINE_WAIT_MAX_RERUNS times.
 
-/** World ticks are 600 ms. */
-export const WORLD_TICK_MS = 600;
+import { LIVE_TICK_MS } from './websocket-proxy';
+
 export const OFFLINE_WAIT_MAX_RERUNS = 5;
-/** The longest wait a worker may ask for: 30 minutes. */
+/** The longest wait a worker may ask for: 20 minutes at the live tick. */
 export const OFFLINE_WAIT_MAX_TICKS = 3_000;
 
 export const waitOfflineText = (ticks: number): string => `wait_offline=${Math.round(ticks)}`;
+
+/** The wall time of a logged-out wait of `ticks` live ticks. */
+export const offlineWaitMs = (ticks: number): number => ticks * LIVE_TICK_MS;
 
 /** The logged-out wait a RESULT line asks for, in ticks, or null for none. */
 export function parseWaitOffline(result: string): number | null {

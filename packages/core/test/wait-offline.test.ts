@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { offlineWaitAsk } from '../../workers/src/market/shop-buy';
-import { OFFLINE_WAIT_MAX_RERUNS, OFFLINE_WAIT_MAX_TICKS, offlineRespawnAsk, parseWaitOffline, shouldWaitOffline, waitOfflineText } from '../src/wait-offline';
+import { OFFLINE_WAIT_MAX_RERUNS, OFFLINE_WAIT_MAX_TICKS, offlineRespawnAsk, offlineWaitMs, parseWaitOffline, shouldWaitOffline, waitOfflineText } from '../src/wait-offline';
 import { sleepOffline } from '../../../scripts/ironman-live-run/plan-row-live';
 
 test('a RESULT line asks for a logged-out wait in ticks, capped', () => {
@@ -52,4 +52,10 @@ describe('parseWaitOffline in brackets', () => {
         expect(parseWaitOffline('RESULT fail xwait_offline=300')).toBeNull();
         expect(parseWaitOffline('RESULT fail wait_offline=300x')).toBeNull();
     });
+});
+
+test('a logged-out wait lasts its ticks at the 400 ms live tick', () => {
+    // Live receipts: 10,745 ticks in 4,297,860 ms (399.99 ms a tick), so a 300-tick restock wait is 120 s, not 180 s.
+    expect(offlineWaitMs(300)).toBe(120_000);
+    expect(offlineWaitMs(OFFLINE_WAIT_MAX_TICKS)).toBe(20 * 60_000);
 });

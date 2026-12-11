@@ -33,7 +33,7 @@ import { unwrapGuarded } from '../../packages/core/src/worker-execution';
 const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
 import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
-import { WORLD_TICK_MS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { offlineWaitMs, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { BIG_BONES, DRAGON_BONES, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -987,7 +987,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 activeEnded = false;
             }
             emit(`PLAN_ROW_WAIT_OFFLINE ${JSON.stringify({ stage: stage.id, step: text, ticks: wait, rerun: reruns + 1 })}`);
-            await sleepOffline(wait * WORLD_TICK_MS, () => existsSync(ABORT_FLAG));
+            await sleepOffline(offlineWaitMs(wait), () => existsSync(ABORT_FLAG));
             result = await runOnce(text);
         }
         abortIfFlagged();
