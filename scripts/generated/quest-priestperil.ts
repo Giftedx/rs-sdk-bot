@@ -9,6 +9,8 @@
 // temple_guardian.rs2, gates.rs2, monuments.rs2, well.rs2, drezel.rs2.
 import { depositPack } from '../../packages/core/src/deposit';
 import { priestPerilJournalStage } from '../../packages/core/src/guild-facts';
+import { countById } from '../../packages/core/src/inventory-count';
+import { runEssenceGatherer } from '../../packages/workers/src/gather';
 import { openQuest, readQuestJournalStage, type JournalQuestReader } from './quest-lib';
 
 const ROALD = { x: 3222, z: 3475 };                        // he spawns in the throne room (3222,3476) east of door 3219,3472
@@ -36,6 +38,24 @@ export async function readPriestPerilStage(q: JournalQuestReader): Promise<numbe
     const stage = await readQuestJournalStage(q, 'priestperil', /Priest in Peril/i, priestPerilJournalStage);
     console.log(`PRIEST_STAGE ${JSON.stringify({ stage })}`);
     return stage;
+}
+// Drezel takes 50 Rune essence. Asked with none in the pack he says how many are left (drezel.rs2:62-73,
+// drezel_essence_remaining: 60 - %priestperil); at stage 10 he asks for fifty. The lowest count seen is the newest.
+export const PRIEST_ESSENCE = 50;
+export function parseDrezelNeed(texts: readonly string[]): number | undefined {
+    let need: number | undefined;
+    for (const t of texts) {
+        const m = /I need (\d+) more/i.exec(t);
+        const n = m ? Number(m[1]) : /Bring me fifty Rune Essence/i.test(t) ? PRIEST_ESSENCE : undefined;
+        if (n !== undefined && (need === undefined || n < need)) need = n;
+    }
+    return need;
+}
+// A bank trip for the essence still owed: mine only what the bank is short of the count (50 when Drezel was not
+// heard), and carry at most a pack of it, so no surplus essence rides on into the next quest.
+export function essenceTrip(need: number | undefined, banked: number): { mine: number; take: number } {
+    const owed = need ?? PRIEST_ESSENCE;
+    return { mine: Math.max(0, owed - banked), take: Math.min(28, owed) };
 }
 const NORTH_TRAPDOOR = { id: 1568, x: 3405, z: 3507 };     // trapdoor north of the temple -> dog corridor
 const DOG = { x: 3405, z: 9902 };
@@ -350,9 +370,20 @@ try {
         await q.talk('drezel 10', /^drezel$/i, [], () => q.sawText(/fifty should be sufficient/i), DREZEL2, 80);
         q.milestone(10);
     }
+    let need: number | undefined;
+    const dialogTexts = (): string[] => {
+        const d: any = q.s.sdk.getDialog();
+        const page = d?.isOpen ? [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].join(' ') : '';
+        return [page, ...((q.st() as any)?.recentDialogs ?? []).map((e: any) => (e.text ?? []).join(' '))];
+    };
     const giveEss = async (label: string): Promise<void> => {
         await q.step(label, () => { const d = q.npc(/^drezel$/i); return d ? q.useOnNpc(ITEM.ess, d) : q.waitTicks(1); }, () => !q.has(ITEM.ess) || questDone, 20, 4);
         await q.converse([], () => !q.dialogOpen() || questDone, 10);
+        if (questDone || q.has(ITEM.ess)) return;
+        need = undefined;
+        await q.talk(`${label} count`, /^drezel$/i, [], () => (need = parseDrezelNeed(dialogTexts())) !== undefined || questDone, DREZEL2, 30);
+        await q.converse([], () => !q.dialogOpen() || questDone, 10);
+        console.log(`PRIEST_ESSENCE_NEED ${JSON.stringify({ label, need: need ?? null })}`);
     };
     if (q.has(ITEM.ess)) {
         await enterMausoleum('essence 1');
@@ -380,7 +411,19 @@ try {
         await q.waitTicks(1);
         const keepHpFood = (q.s.sdk.getSkill('Hitpoints')?.level ?? 99) < 40;
         await depositPack(q.s, i => i.id === ITEM.ess || (keepHpFood && i.id === 385));
-        const w = await q.s.bot.withdrawItem(/^rune essence$/i, 28);
+        const banked = countById(q.st()?.bank?.items ?? [], ITEM.ess);
+        const plan = essenceTrip(need, banked);
+        console.log(`PRIEST_ESSENCE_TRIP ${JSON.stringify({ trip, need: need ?? null, banked, ...plan })}`);
+        if (plan.mine > 0) {
+            await q.s.bot.closeBank();
+            const mined = await runEssenceGatherer(q.s, { cap: 3000, bankAt: 28, bankTarget: need ?? PRIEST_ESSENCE, allowShopUpgrade: false });
+            if (!mined.ok) await q.fail(`essence mine: ${mined.failure ?? 'failed'}`);
+            await q.walk('to bank after mine', [{ x: BANK.x, z: BANK.z, tol: 1 }]);
+            const o2 = await q.s.bot.openBank();
+            if (!o2.success) await q.fail(`openBank ${o2.message}`);
+            await q.waitTicks(1);
+        }
+        const w = await q.s.bot.withdrawItem(/^rune essence$/i, plan.take);
         if (!w.success) console.log(`WARN withdraw ${w.message}`);
         await q.s.bot.closeBank();
         if (!q.has(ITEM.ess)) await q.fail('no essence from bank');

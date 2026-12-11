@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { OVERWORLD_BANKS, findNearestBank } from '../../packages/core/src/bank-trip';
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
 import { MINE_SOURCES } from '../../packages/core/src/gather';
-import { MITHRIL_AXE, MITHRIL_ORE, nailsSpent, pickInitialBank, steelBarsFor, wantsMithrilAxe } from './steel-nails';
+import { MITHRIL_AXE, MITHRIL_ORE, nailsSpent, pickInitialBank, steelBarsFor, tripDone, wantsMithrilAxe } from './steel-nails';
 import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
 import { FALADOR_WEST_BANK } from './smith-unlock';
 
@@ -45,6 +45,17 @@ test('the nail trip makes a mithril axe only when asked, none of mithril or bett
     expect(wantsMithrilAxe(true, [1359], 99, 99)).toBe(false);
     expect(wantsMithrilAxe(true, [], 54, 82)).toBe(false);
     expect(wantsMithrilAxe(true, [], 56, 50)).toBe(false);
+});
+
+test('nails already held or banked end the trip only when no mithril axe is still wanted', () => {
+    // MITHRIL_AXE=1 with the nails held (or a retry after the nails were smithed, before the axe): an axe-only trip.
+    expect(tripDone(steelBarsFor(12, 12), true)).toBe(false);
+    expect(tripDone(steelBarsFor(12, 12), false)).toBe(true);
+    expect(tripDone(steelBarsFor(12, 0), false)).toBe(false);
+    // Spent nails run steelNails with 0 nails: only the axe is left.
+    expect(steelBarsFor(0, 0)).toBe(0);
+    expect(tripDone(steelBarsFor(0, 0), wantsMithrilAxe(true, [], 56, 82))).toBe(false);
+    expect(tripDone(steelBarsFor(0, 0), wantsMithrilAxe(true, [MITHRIL_AXE], 56, 82))).toBe(true);
 });
 
 test('the gather planner knows the mithril rocks beside the nail trip iron rock, outside the Mining Guild', () => {

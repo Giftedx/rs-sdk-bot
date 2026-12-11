@@ -477,3 +477,18 @@ test('family-crest picks the snape grass of Plague City and Legends prep at Fala
     const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:snape-grass-from-falador')!;
     expect([c.script, ...c.scriptArgs!].join(' ')).toBe(SNAPE_GRASS_STEP.text);
 });
+
+test('family-crest banks Lundail laws for its own and Biohazard teleports after crest-prep, before the sweep', async () => {
+    const { CREST_BIOHAZARD_LAWS, CREST_TELEPORT_LAWS, BIOHAZARD_TELEPORT_LAWS } = await import('./plan-stages');
+    const presets = (await import('../../packages/workers/src/quest/presets-data.json')).default as Record<string, { inventory: { id: number; count: number }[] }>;
+    const laws = (k: string) => presets[k]!.inventory.filter((i) => i.id === 563).reduce((n, i) => n + i.count, 0);
+    expect(CREST_TELEPORT_LAWS).toBe(laws('quest_crest'));
+    expect(BIOHAZARD_TELEPORT_LAWS).toBe(laws('quest_biohazard'));
+    expect(CREST_BIOHAZARD_LAWS).toBe(10);
+    const steps = (PLAN_ROWS['family-crest'] as { steps: RowStep[] }).steps.map((s) => s.text);
+    const law = steps.findIndex((t) => t.startsWith('scripts/route/lundail-laws.ts '));
+    expect(steps[law]).toBe('scripts/route/lundail-laws.ts 10');
+    expect(steps[law - 1]).toBe('scripts/route/crest-prep.ts');
+    expect(steps[law + 1]).toContain('crest');
+    expect(rows().indexOf('family-crest')).toBeLessThan(rows().indexOf('biohazard'));
+});

@@ -124,6 +124,12 @@ export const WITCH_GLOVES_CARRY = `QUEST_SWEEP_CARRY=${LEATHER_GLOVES}:1`;
 // Falador West bank where family-crest starts. Plague City takes 1 (the hangover cure, quest-elena.ts) and Legends prep
 // up to 2 (one a prayer potion, legends-prep.ts ensurePrayerPots wantPots 2); from Ardougne each was a 588-650 tick trip.
 export const SNAPE_GRASS = 231, SNAPE_GRASS_FOR_LATER_ROWS = 3;
+// The laws the family-crest and biohazard sweeps take from the bank (presets-data.json quest_crest 6, quest_biohazard 4):
+// quest-crest.ts casts Camelot, Lumbridge, Falador, Lumbridge, Varrock and Varrock Teleport on its path (1 law each);
+// quest-biohazard.ts casts Ardougne Teleport twice (2 laws each; Plague City, the row between, teaches it). With none
+// banked, Family Crest walked its 6 teleports (IronHaggis plan-47 log:170-210, about 1,300 ticks).
+export const CREST_TELEPORT_LAWS = 6, BIOHAZARD_TELEPORT_LAWS = 4;
+export const CREST_BIOHAZARD_LAWS = CREST_TELEPORT_LAWS + BIOHAZARD_TELEPORT_LAWS;
 export const SNAPE_GRASS_STEP: RowStep = {
     text: `scripts/aio-skiller.ts foraging spawn ${SNAPE_GRASS} ${SNAPE_GRASS_FOR_LATER_ROWS} TICKS=800`, skipIfOwnedIds: [SNAPE_GRASS],
 };
@@ -424,6 +430,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             SNAPE_GRASS_STEP,
             { text: 'scripts/route/crest-prep.ts', quest: 'Family Crest' },
+            // crest-prep ends at the Ardougne North bank, beside the Ardougne lever to Lundail.
+            { text: `scripts/route/lundail-laws.ts ${CREST_BIOHAZARD_LAWS}`, quest: 'Family Crest' },
             sweep('crest', 'Family Crest'),
         ],
         evidence: 'haggis-boards.json crest via crest-prep.ts and quest-crest.ts',
