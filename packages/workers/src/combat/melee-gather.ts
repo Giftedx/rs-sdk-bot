@@ -2696,7 +2696,7 @@ export async function ensureSurfaceGroundEntry(
                     if (cross) return entry(DISEMBARK_PLANK_IDS.has(l.id ?? -1) ? 0 : 1, l, cross);
                 }
                 if (isShipHoldLadder(l)) return null;
-                const down = opts.find((o: any) => /^climb-?down$/i.test(o.text));
+                const down = opts.find((o: any) => /^(?:climb|walk)-?down$/i.test(o.text));
                 return down ? entry(2, l, down) : null;
             })
             .filter((cand): cand is NonNullable<typeof cand> => !!cand && cand.distance <= 20)
@@ -2705,6 +2705,11 @@ export async function ensureSurfaceGroundEntry(
             await s.bot.interactLoc(descent.loc, descent.opt.opIndex);
             await waitUntil(s as Session, () => stop() || level() === 0, { timeoutTicks });
         }
+    }
+    const p = s.sdk.getState()?.player;
+    // No stairs or ladder down within 20 tiles (the Camelot Castle chapel floor): the world router knows the way down.
+    if (level() !== 0 && !stop() && p && p.worldZ < 6400) {
+        await combatWalkTargetPersist(s as unknown as CombatSession, { x: p.worldX, z: p.worldZ, level: 0 }, 2);
     }
     const remaining = level();
     if (remaining !== 0) {
