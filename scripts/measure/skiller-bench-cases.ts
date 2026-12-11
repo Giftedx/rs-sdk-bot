@@ -1164,6 +1164,27 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2612, z: 3093, level: 0 }, skills: { Herblore: 55, Agility: 60, Thieving: 99, Magic: 66, Attack: 85, Strength: 85, Defence: 80, Hitpoints: 85, Prayer: 60 },
         bank: [{ id: 1333, count: 1 }, { id: 1523, count: 1 }, { id: 233, count: 1 }, { id: 385, count: 10 }] },
     },
+    // Druid site lists (druid-site-contest.ts) with an IronHaggis-like kit at Herblore 92, to Herblore 93: vials of
+    // water and secondaries banked so a trip's herbs brew. `-to-taverley` starts in the Yanille druid room (a restart
+    // mid-trip) with Taverley first in the list: the walk out, Taverley trips and their brews. `-contest-switch` counts
+    // Yanille as crowded (DRUID_CONTEST_FORCE): the Yanille trip ends after the sample with a DRUID_SITE_SWITCH line and
+    // the next trip goes to Taverley.
+    ...([
+      ['to-taverley', { x: 2613, z: 9485 }, ['DRUID_SITE=taverley,yanille', 'MAX_DRUID_TRIPS=3', 'CAP=9000'],
+        (s: string) => !/DRUID_SITE_SWITCH/.test(s)],
+      ['contest-switch', { x: 2612, z: 3093 }, ['DRUID_SITE=yanille,taverley', 'DRUID_CONTEST_FORCE=yanille', 'MAX_DRUID_TRIPS=3', 'CAP=9000'],
+        (s: string) => /DRUID_SITE_SWITCH \{"reason":"early","from":"yanille","to":"taverley"/.test(s)
+          && /DRUID_SITE_SWITCH \{"reason":"choose","from":"yanille","to":"taverley"/.test(s)],
+    ] as const).map(([name, position, args, check]): BenchCase => ({
+      key: `extra:herb-druids-${name}`, script: 'scripts/route/herb-druids.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['93', 'WIZARDS_VIALS=1', ...args],
+      pass: (s: string) => ok(s) && /herblore-druids herblore=92->93 .*druidTrips=[1-3] /.test(s) && check(s),
+      timeoutMs: 900_000, output: /herblore-druids herblore=92->\d+ .*ticks=(\d+)/,
+      presetConfig: { position: { ...position, level: 0 },
+        skills: { Herblore: 92, Agility: 99, Thieving: 99, Magic: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99 },
+        bank: [{ id: 1333, count: 1 }, { id: 1523, count: 1 }, { id: 233, count: 1 }, { id: 385, count: 10 }, { id: 227, count: 28 },
+          { id: 231, count: 20 }, { id: 223, count: 20 }, { id: 225, count: 20 }, { id: 239, count: 10 }] },
+    })),
     { key: 'boss:green-dragon', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['green-dragon', '400', 'STAGED=1'], pass: ok, timeoutMs: 900_000,
       presetConfig: { position: { x: 3092, z: 3810, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 },
         equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1127, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1079, count: 1, slot: 7 }],
