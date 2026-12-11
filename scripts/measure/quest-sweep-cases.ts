@@ -16,6 +16,54 @@ export const RANGED_PACK = 600;
 // Thieving 1 the lock held the bot past its 240 tries in 4 of 12 hosted runs (47459396058).
 const IRONMAN_MM_SKILLS = { Attack: 99, Strength: 83, Prayer: 47, Magic: 61, Agility: 82, Hitpoints: 37, Thieving: 57 };
 
+// The bank of extra:legends-strict: every Legends supply except the gems, the prayer potions and the bowl.
+const LEGENDS_STRICT_BANK: ReadonlyArray<{ id: number; count: number }> = [
+  { id: LEGENDS_ITEMS.coins, count: 56_434 },
+  { id: LEGENDS_ITEMS.papyrus, count: 5 },
+  { id: LEGENDS_ITEMS.charcoal, count: 5 },
+  { id: LEGENDS_ITEMS.axe, count: 1 },
+  { id: LEGENDS_ITEMS.lockpick, count: 1 },
+  { id: LEGENDS_ITEMS.pick, count: 1 },
+  { id: LEGENDS_ITEMS.bar, count: 2 },
+  { id: LEGENDS_ITEMS.hammer, count: 1 },
+  { id: LEGENDS_ITEMS.chisel, count: 1 },
+  { id: LEGENDS_ITEMS.rope, count: 1 },
+  { id: LEGENDS_ITEMS.vialWater, count: 1 },
+  { id: LEGENDS_ITEMS.orb, count: 1 },
+  { id: LEGENDS_ITEMS.soul, count: 1 },
+  { id: LEGENDS_ITEMS.mind, count: 1 },
+  { id: LEGENDS_ITEMS.earth, count: 1 },
+  { id: LEGENDS_ITEMS.water, count: 40 },
+  { id: LEGENDS_ITEMS.cosmic, count: 5 },
+  { id: LEGENDS_ITEMS.law, count: 40 },
+  { id: LEGENDS_ITEMS.air, count: 100 },
+  { id: LEGENDS_ITEMS.shark, count: 30 },
+];
+const PRAYER_POTION_4 = 2434;
+
+// The solo Legends prep (legends-prep.ts prepSoloSegA) alone, from the places where live runs stopped, so a prep fix
+// proves on practice before a live retry. LEG_PREP_ONLY=1 ends the quest script at the guild gate. The bank holds 3
+// prayer potions, so no case farms the Ardougne druids for ranarrs (ensurePrayerPots).
+//   yanille-resume: a run that stopped in the north part of the Yanille agility dungeon walks out by hand: stairs up,
+//     monkey bars from the south end, the balancing ledge from 2580,9512, the exit stairs and the web.
+//   druid-tower-resume: a run that stopped inside the Ardougne chaos druid tower leaves through its locked door.
+//   lockpick: no lockpick and no Soul rune: the Magic Guild shelf, then the dungeon trip in (web, ledge from the north,
+//     monkey bars from the north end, the stairs down) to the lockpick spawn, and out.
+function legendsPrepCases(): BenchCase[] {
+  const atGate = (s: string) => ok(s) && /\bprep=done\b[^\n]*\bgate=true\b/.test(s);
+  const withPots = [...LEGENDS_STRICT_BANK, { id: PRAYER_POTION_4, count: 3 }];
+  const prepCase = (name: string, position: { x: number; z: number }, bank: ReadonlyArray<{ id: number; count: number }>): BenchCase => ({
+    key: `extra:legends-prep-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_legends',
+    scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_PREP_ONLY=1'], pass: atGate, timeoutMs: 480_000,
+    presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, ...position }, skills: { ...LEGENDS_PLANNER_LEVELS }, inventory: [], bank: [...bank] },
+  });
+  return [
+    prepCase('yanille-resume', { x: 2615, z: 9571 }, withPots),
+    prepCase('druid-tower-resume', { x: 2562, z: 3356 }, withPots),
+    prepCase('lockpick', { x: 2612, z: 3092 }, withPots.filter(i => i.id !== LEGENDS_ITEMS.lockpick && i.id !== LEGENDS_ITEMS.soul)),
+  ];
+}
+
 export const questKeepsBuild = (kit: string, before: Readonly<Record<string, number>>) => (s: string) => {
   const line = s.match(/^RESULT ok\b.*$/m)?.[0];
   if (!line || !/ died=false /.test(line)) return false;
@@ -391,29 +439,9 @@ export function buildQuestSweepCases(): BenchCase[] {
         position: { level: 0, x: 2725, z: 3493 },
         skills: { ...LEGENDS_PLANNER_LEVELS },
         inventory: [],
-        bank: [
-          { id: LEGENDS_ITEMS.coins, count: 56_434 },
-          { id: LEGENDS_ITEMS.papyrus, count: 5 },
-          { id: LEGENDS_ITEMS.charcoal, count: 5 },
-          { id: LEGENDS_ITEMS.axe, count: 1 },
-          { id: LEGENDS_ITEMS.lockpick, count: 1 },
-          { id: LEGENDS_ITEMS.pick, count: 1 },
-          { id: LEGENDS_ITEMS.bar, count: 2 },
-          { id: LEGENDS_ITEMS.hammer, count: 1 },
-          { id: LEGENDS_ITEMS.chisel, count: 1 },
-          { id: LEGENDS_ITEMS.rope, count: 1 },
-          { id: LEGENDS_ITEMS.vialWater, count: 1 },
-          { id: LEGENDS_ITEMS.orb, count: 1 },
-          { id: LEGENDS_ITEMS.soul, count: 1 },
-          { id: LEGENDS_ITEMS.mind, count: 1 },
-          { id: LEGENDS_ITEMS.earth, count: 1 },
-          { id: LEGENDS_ITEMS.water, count: 40 },
-          { id: LEGENDS_ITEMS.cosmic, count: 5 },
-          { id: LEGENDS_ITEMS.law, count: 40 },
-          { id: LEGENDS_ITEMS.air, count: 100 },
-          { id: LEGENDS_ITEMS.shark, count: 30 },
-        ],
+        bank: [...LEGENDS_STRICT_BANK],
       } },
+    ...legendsPrepCases(),
     // Ironman row heroes-quest at the planner's levels for its step (ironman-cli --json: Attack, Strength, Defence,
     // Hitpoints, Fishing, Cooking, Woodcutting, Firemaking 99, Prayer 81, Magic 87, Crafting 82, Smithing 90, Agility 82,
     // Thieving 99, Mining 64, Herblore 48, Ranged 46). The kit stays the kit bench's; Magic XP / 862.5 counts the Fire

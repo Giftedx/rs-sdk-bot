@@ -29,6 +29,8 @@ const KIT = { B: process.argv[3] ?? `${MAIN}b`, C: process.argv[4] ?? `${MAIN}c`
 const ORDER = ['A', 'B', 'C', 'D', 'E'];
 const FROM = ORDER.indexOf(process.env.LEG_FROM ?? 'A');
 const TO = ORDER.indexOf(process.env.LEG_TO ?? 'E');
+// LEG_PREP_ONLY=1 (with solo) runs only the solo prep (legends-prep.ts prepSoloSegA) and passes at the guild gate.
+const PREP_ONLY = process.env.LEG_PREP_ONLY === '1';
 const TRAIN = (process.env.LEG_TRAIN ?? 'Attack,Defence,Strength,Hitpoints').split(',').map(k => k.trim()).filter(Boolean);
 const loadPrep = () => import('../../packages/workers/src/quest/legends-prep');
 
@@ -311,6 +313,7 @@ try {
         if (SOLO && !process.env.LEG_SKIP_PREP) {
             await (await loadPrep()).prepSoloSegA(q as any);
         }
+        if (PREP_ONLY) return;
         if (z() < 3350) await must('guard', drive('guard', [/^What is this place\?$/, /^Can I go on the quest\?$/, /^Yes, I'd like to talk to Grand Vizier Erkle\.$/],
             () => z() >= 3350 && !open(), 120, () => { const n = npcsOf(NPC.guards)[0]; return n ? talkTo(n) : undefined; }));
         q.milestone('gate');
@@ -817,8 +820,16 @@ try {
     };
 
     const segs = [segA, segB, segC, segD, segE];
-    for (let i = FROM; i <= TO; i++) await segs[i]!();
-    await q.end(TO < 4 || questDone, `qp=4 from=${ORDER[FROM]} to=${ORDER[TO]} questDone=${questDone}`);
+    if (PREP_ONLY) {
+        // The solo prep ends with the loadout withdrawn at the Legends' Guild gate (prepSoloSegA). Its travel counts
+        // 4 tiles (Chebyshev) from 2728,3346 as arrived (quest-lib travel), and segA talks to the guard from there.
+        await segA();
+        const atGate = Math.max(Math.abs(x() - 2728), Math.abs(z() - 3346)) <= 4 && z() < 3349;
+        await q.end(SOLO && atGate, `prep=done at=${x()},${z()} gate=${atGate}`);
+    } else {
+        for (let i = FROM; i <= TO; i++) await segs[i]!();
+        await q.end(TO < 4 || questDone, `qp=4 from=${ORDER[FROM]} to=${ORDER[TO]} questDone=${questDone}`);
+    }
 } catch (e) {
     await q.fail(`error ${(e as Error).message}`);
 }
