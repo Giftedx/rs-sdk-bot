@@ -682,6 +682,7 @@ test('single /query timeout does not trip service circuit breaker, and hosted po
         mock.module(resolve('packages/core/src/pathcache.ts'), () => ({ pathfindingDataKey: () => 'k' }));
         process.env.ROUTE_SERVICE = '1';
         process.env.RS_HOST_POOL = '1';
+        process.env.ROUTE_SERVICE_WAIT_MS = '0';
         const { queryRouteService, queryRouteOffThread, SERVICE_RETRY_MS, isHostedPool } = await import('./packages/core/src/route-query');
         const { planTripOffThread } = await import('./packages/core/src/route-plan');
         assert.equal(isHostedPool(), true);

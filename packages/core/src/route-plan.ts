@@ -5,8 +5,8 @@ import type { Account, Tile } from './world-types';
 import {
     WORKER_IDLE_MS, discoverRouteService, isHostedPool, isServiceUnavailableError, isTimeoutError,
     markRouteServiceFailed, noteHostedPoolNoLocalWasm, offThreadRouteWanted, pendingLocalRouteWork,
-    pendingRemoteRouteWork, postToRouteWorker, queryRouteOffThread, queryRouteService, serviceWanted,
-    trackRemoteRouteWork,
+    pendingRemoteRouteWork, postToRouteWorker, queryRouteOffThread, queryRouteService, retryUnavailableInHostedPool,
+    serviceWanted, trackRemoteRouteWork,
 } from './route-query';
 import type { ServiceInfo } from './route-service-client';
 import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
@@ -99,11 +99,11 @@ export async function planTripOffThreadOutcome(
         const body = opts.priority === 'low'
             ? { from, to, acct, stock, budgetMs, priority: 'low' as const }
             : { from, to, acct, stock, budgetMs };
-        const outcome = await trackRemoteRouteWork(async (): Promise<ServicePlanOutcome> => {
+        const outcome = await retryUnavailableInHostedPool('plan', () => trackRemoteRouteWork(async (): Promise<ServicePlanOutcome> => {
             const info = await discoverRouteService();
             if (signal?.aborted) throw signal.reason;
             return info ? await planByService(info, body, signal, timeoutMs) : { kind: 'unavailable' };
-        });
+        }), signal);
         if (outcome.kind === 'ok') {
             const timing = outcome.timing ? { timing: outcome.timing } : {};
             return outcome.plan

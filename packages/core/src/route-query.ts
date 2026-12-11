@@ -93,6 +93,47 @@ const SERVICE_START_WAIT_MS = 5_000, QUERY_TIMEOUT_MS = 15_000, POOL_NO_WASM_LOG
 let serviceDownUntil = 0, lastLaunch = -Infinity, failedService = '', remoteSeq = 0, lastPoolNoWasmLog = 0;
 const remoteInFlight = new Map<number, number>();
 
+// A live update stops route-service when the route worker revision changes: the old service sees the change at its
+// next 30 s revision poll (route-service.ts REV_POLL_MS), and a bot then starts the new one. A hosted pool cannot plan
+// in process, so it waits this long for the new service before a walk fails.
+export const SERVICE_WAIT_MS = 60_000;
+const SERVICE_WAIT_STEP_MS = 500;
+
+export function routeServiceWaitMs(env: Readonly<Record<string, string | undefined>> = process.env): number {
+    const raw = Number(env.ROUTE_SERVICE_WAIT_MS);
+    return env.ROUTE_SERVICE_WAIT_MS !== undefined && Number.isFinite(raw) && raw >= 0 ? Math.trunc(raw) : SERVICE_WAIT_MS;
+}
+
+// error: the service answered with a fault that a retry does not mend.
+export type ServiceAttempt<T> = { kind: 'ok'; value: T } | { kind: 'timeout' } | { kind: 'unavailable' } | { kind: 'error' };
+
+function sleepUnlessAborted(ms: number, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return Promise.reject(signal.reason);
+    return new Promise((resolve, reject) => {
+        const onAbort = () => { clearTimeout(timer); reject(signal!.reason); };
+        const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
+        signal?.addEventListener('abort', onAbort, { once: true });
+    });
+}
+
+// Runs one route-service attempt. In a hosted pool an unavailable service is tried again until routeServiceWaitMs()
+// ends; a query timeout is not tried again (the service is up but slow). Each attempt reads the service record again.
+export async function retryUnavailableInHostedPool<O extends { kind: string }>(
+    op: string,
+    attempt: () => Promise<O>,
+    signal?: AbortSignal,
+): Promise<O> {
+    let out = await attempt();
+    if (out.kind !== 'unavailable' || !isHostedPool()) return out;
+    const started = performance.now(), end = started + routeServiceWaitMs();
+    while (out.kind === 'unavailable' && performance.now() < end) {
+        await sleepUnlessAborted(Math.max(1, Math.min(SERVICE_WAIT_STEP_MS, end - performance.now())), signal);
+        out = await attempt();
+    }
+    console.log(`ROUTE_SERVICE_WAIT ${JSON.stringify({ op, waitedMs: Math.round(performance.now() - started), ok: out.kind !== 'unavailable' })}`);
+    return out;
+}
+
 export function isTimeoutError(error: unknown, timeoutSignal?: AbortSignal): boolean {
     if (timeoutSignal?.aborted) return true;
     const err = error as { name?: string; code?: string; message?: string } | null | undefined;
@@ -232,9 +273,14 @@ export function pendingRemoteRouteWork(youngerThanMs = Infinity): number {
 }
 
 export async function discoverRouteService(opts: { launch?: boolean } = {}): Promise<ServiceInfo | null> {
-    if (performance.now() < serviceDownUntil) return null;
-    if (failedService) failedService = '';
+    const cooling = performance.now() < serviceDownUntil;
+    if (cooling && !failedService) return null;
     const [svc, { pathfindingDataKey }] = await Promise.all([import('./route-service-client'), import('./pathcache')]);
+    if (cooling) {
+        // The cooldown holds only the failed service: a record of a new live service (a restart) is tried at once.
+        const record = svc.readServiceInfo();
+        if (!record || serviceId(record) === failedService || !svc.pidAlive(record.pid)) return null;
+    } else failedService = '';
     const readRev = async (refresh = false) => svc.routeServiceRevAsync
         ? await svc.routeServiceRevAsync(undefined, { refresh })
         : svc.checkoutRev();
@@ -273,12 +319,18 @@ export async function discoverRouteService(opts: { launch?: boolean } = {}): Pro
 // service is disabled or unavailable so the caller falls back locally.
 export async function queryRouteService<T>(body: RouteQueryBody, opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<T | undefined> {
     if (!serviceWanted()) return undefined;
+    const out = await queryRouteServiceOutcome<T>(body, opts);
+    return out.kind === 'ok' ? out.value : undefined;
+}
+
+// One route-service query attempt: its answer, or whether the service timed out or was unavailable.
+export async function queryRouteServiceOutcome<T>(body: RouteQueryBody, opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<ServiceAttempt<T>> {
     const callerSignal = opts.signal ?? executionContext.getStore()?.signal;
     if (callerSignal?.aborted) throw callerSignal.reason;
-    return trackRemoteRouteWork(async () => {
+    return trackRemoteRouteWork(async (): Promise<ServiceAttempt<T>> => {
         const info = await discoverRouteService();
         if (callerSignal?.aborted) throw callerSignal.reason;
-        if (!info) return undefined;
+        if (!info) return { kind: 'unavailable' };
         const timeout = AbortSignal.timeout(opts.timeoutMs ?? QUERY_TIMEOUT_MS);
         const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout;
         let out: { result?: T; error?: string };
@@ -300,11 +352,13 @@ export async function queryRouteService<T>(body: RouteQueryBody, opts: { signal?
             const timedOut = isTimeoutError(error, timeout);
             console.log(`ROUTE_SERVICE_SKIP ${JSON.stringify({ port: info.port, kind: body.kind, timedOut, error: String((error as Error)?.message ?? error) })}`);
             // A single slow query timeout does not mean route-service is down; keep the shared service active for other bots.
-            if (!timedOut && isServiceUnavailableError(error, httpStatus)) markRouteServiceFailed(info);
-            return undefined;
+            if (timedOut) return { kind: 'timeout' };
+            if (!isServiceUnavailableError(error, httpStatus)) return { kind: 'error' };
+            markRouteServiceFailed(info);
+            return { kind: 'unavailable' };
         }
         if (out.error) throw Error(`route worker: ${out.error}`);
-        return out.result;
+        return { kind: 'ok', value: out.result as T };
     });
 }
 
@@ -325,8 +379,8 @@ export async function queryRouteOffThread<T>(body: RouteQueryBody, opts: { signa
     const trivial = sameTileQueryShortCircuit(body);
     if (trivial !== undefined) return trivial as T;
     if (serviceWanted()) {
-        const remote = await queryRouteService<T>(body, opts);
-        if (remote !== undefined) return remote;
+        const remote = await retryUnavailableInHostedPool(body.kind, () => queryRouteServiceOutcome<T>(body, opts), signal);
+        if (remote.kind === 'ok' && remote.value !== undefined) return remote.value;
         if (isHostedPool()) {
             noteHostedPoolNoLocalWasm(body.kind, 'query fallback blocked in hosted pool');
             throw Error(`route-service unavailable for ${body.kind} in hosted pool`);
