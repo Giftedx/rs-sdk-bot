@@ -107,6 +107,7 @@
       "guideOrder": 4,
       "kind": "quest",
       "place": "lumbridge",
+      "endPlace": "draynor",
       "qp": 1,
       "lump": true,
       "ticks": {
@@ -131,6 +132,7 @@
       "guideOrder": 5,
       "kind": "quest",
       "place": "varrock",
+      "endPlace": "ardougne",
       "qp": 17,
       "lump": true,
       "ticks": {
@@ -244,6 +246,7 @@
       "guideOrder": 14.5,
       "kind": "quest",
       "place": "ardougne",
+      "endPlace": "draynor",
       "qp": 1,
       "minLevel": {
         "attack": 83,
@@ -410,6 +413,7 @@
       "guideOrder": 17,
       "kind": "quest",
       "place": "ardougne",
+      "endPlace": "falador",
       "qp": 22,
       "minQp": 12,
       "requires": [
@@ -661,6 +665,7 @@
       "guideOrder": 21.5,
       "kind": "prep",
       "place": "lumbridge",
+      "endPlace": "draynor",
       "qp": 0,
       "train": {
         "skill": "firemaking",
@@ -1112,6 +1117,7 @@
       "guideOrder": 31,
       "kind": "quest",
       "place": "karamja",
+      "endPlace": "shilo",
       "qp": 2,
       "requires": [
         "qp-mid-skilling"
@@ -1147,6 +1153,7 @@
       "guideOrder": 32,
       "kind": "quest",
       "place": "lumbridge",
+      "endPlace": "karamja",
       "qp": 2,
       "minQp": 32,
       "minLevel": {
@@ -1769,6 +1776,7 @@
       "guideOrder": 47.3,
       "kind": "skill",
       "place": "ardougne",
+      "endPlace": "varrock",
       "qp": 0,
       "requires": [],
       "minLevel": {
