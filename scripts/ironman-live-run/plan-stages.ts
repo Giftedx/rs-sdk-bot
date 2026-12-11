@@ -44,6 +44,9 @@ export interface RowStep {
     needsOwnedId?: number;
     /** With needsOwnedId: the least count the step needs to run (default 1). A bury step that keeps a reserve of N needs N + 1. */
     needsOwnedMin?: number;
+    /** The fourth Legends Quest reward pick of this step: the row runner runs only the step whose pick
+     *  plan-row-live.ts legendsFourthPick chooses. */
+    legendsPick?: 'Prayer' | 'Herblore';
 }
 
 export type RowSpec =
@@ -78,6 +81,14 @@ export const STRICT_SWEEP_ENV = [
     'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1',
 ];
 const strictSweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key} ${STRICT_SWEEP_ENV.join(' ')}`, quest });
+// A sweep that keeps its shop and gather plan but banks this side of the Al Kharid toll: the live Doric stage walked
+// through the toll gate to the Al Kharid bank for 5 coins.
+const noTollSweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key} QUEST_SWEEP_NO_TOLL_BANK=1`, quest });
+
+export const BALL_OF_WOOL = 1759;
+/** One ball of wool for Monkey Madness, skipped while the account owns one. No quest key: a step's quest is an output of
+ *  its stage (planStages), and this step also runs in a row before the quest. */
+export const MM_WOOL_STEP: RowStep = { text: 'scripts/route/strict-wool.ts 1', skipIfOwnedIds: [BALL_OF_WOOL] };
 
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
@@ -124,7 +135,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         // The loop of the 4 spawns nearest the seven-imp cluster east of Ardougne: 23 ticks a kill against 74 at the
         // Falador camp (hosted runs 47662817994, 47663269250). The camp south of Fight Arena is the reject: walls and doors
         // split it, and the Big Wolf danger check refuses its walk east (route run 47510138257).
-        steps: [{ text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99', quest: 'Imp Catcher' }, sweep('imp', 'Imp Catcher')],
+        steps: [{ text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99', quest: 'Imp Catcher' }, noTollSweep('imp', 'Imp Catcher')],
         evidence: 'extra:imp-catcher-ardougne-east',
     },
     'vampire-slayer': { steps: [strictSweep('vampire', 'Vampire Slayer')], evidence: 'route ironman-board-order 07-vampire-slayer' },
@@ -134,10 +145,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{
             text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=lumbridge WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=10 CAP=4000',
             trains: { skill: 'Fletching', level: 10 },
-        }],
-        evidence: 'extra:fletch-10-lumbridge-fresh',
+        }, MM_WOOL_STEP],
+        evidence: 'extra:fletch-10-lumbridge-fresh, then scripts/route/strict-wool.ts 1 for Monkey Madness',
     },
-    'dorics-quest': { steps: [sweep('doric', "Doric's Quest")], evidence: 'route ironman-strict 04-doric' },
+    'dorics-quest': { steps: [noTollSweep('doric', "Doric's Quest")], evidence: 'route ironman-strict 04-doric' },
     // Not skipped at Smithing 15: the step also smelts the two iron bars that knights-sword takes from the bank.
     'smith-15-unlock': {
         steps: [{ text: 'scripts/route/smith-unlock.ts' }],
@@ -152,10 +163,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'witchs-house': { steps: [strictSweep('ball', "Witch's House")], evidence: 'route ironman-board-order 14-witchs-house' },
     'tourist-trap': { steps: [strictSweep('desertrescue', 'The Tourist Trap')], evidence: 'route ironman-board-order 16-tourist-trap' },
     'grand-tree': { steps: [strictSweep('grandtree', 'The Grand Tree')], evidence: 'route ironman-board-order 17-grand-tree' },
-    // Monkey Madness precedes qp-free-early in the optimized DAG order, so it spins its own ball of wool first.
+    // Monkey Madness takes one ball of wool. fletch-10-unlock spins it beside the Lumbridge pen and wheel, and the MM
+    // stage withdraws it from the bank (quest-mm.ts stageKit). The step here runs only when no row before made one.
     'monkey-madness': {
         steps: [
-            { text: 'scripts/route/strict-wool.ts 1', quest: 'Monkey Madness' },
+            { ...MM_WOOL_STEP, quest: 'Monkey Madness' },
             { text: `scripts/aio-quester.ts mm ${STRICT_SWEEP_ENV.join(' ')}`, quest: 'Monkey Madness' },
         ],
         evidence: 'route ironman-board-order 09-monkey-madness-wool + 18-monkey-madness',
@@ -359,8 +371,12 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'plague-city': { steps: [sweep('elena', 'Plague City')], evidence: 'research/quest-points-board.md Plague City' },
     biohazard: { steps: [sweep('biohazard', 'Biohazard')], evidence: 'research/quest-points-board.md Biohazard' },
     'underground-pass': { steps: [sweep('upass', 'Underground Pass')], evidence: 'haggis-boards.json quests-long Underground Pass' },
+    // Three Prayer picks, and a fourth pick that the row runner chooses from the account (plan-row-live.ts
+    // legendsFourthPick): Herblore with no status row.
     'legends-quest': {
-        steps: [{ text: 'scripts/aio-quester.ts legends solo LEG_SOLO=1 LEG_TRAIN=Prayer,Prayer,Prayer,Herblore', quest: 'Legends Quest' }],
+        steps: (['Herblore', 'Prayer'] as const).map(pick => ({
+            text: `scripts/aio-quester.ts legends solo LEG_SOLO=1 LEG_TRAIN=Prayer,Prayer,Prayer,${pick}`, quest: 'Legends Quest', legendsPick: pick,
+        })),
         evidence: 'extra:legends-strict (self-gathered Legends prep and solo run with Prayer/Herblore rewards)',
     },
     'pray-finish': {
@@ -486,6 +502,31 @@ let cachedSchedule: IronmanScheduleResult | undefined;
 export function planSchedule(): IronmanScheduleResult {
     cachedSchedule ??= simulateIronmanSchedule(planOrder(), loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic');
     return cachedSchedule;
+}
+
+/** XP of one Legends Quest reward pick (scripts/generated/quest-legends.ts: 4 x 191,250 XP of the LEG_TRAIN skills). */
+export const LEGENDS_PICK_XP = 191_250;
+/**
+ * Prayer XP a logged-in tick of the pray-finish giant steps (Edgeville hill giants, each big bone buried where it drops),
+ * from the IronHaggis live stage plan-52-pray-finish: Legends left Prayer 83,446 XP short of 99 (PRAYER_ENTRY xp 915012),
+ * 16 dragon and 37 big bones gave 42,675 of it, and the giants gave the other 40,771 in about 9,390 of the stage's 9,499
+ * logged-in ticks. The hosted bench makes 9.2-10.3 (extra:giant-bury-big-bones-99, run 48753437453); the live stage
+ * paid restarts that walk out of the dungeon to a bank.
+ */
+export const GIANT_PRAYER_XP_PER_TICK = 4.3;
+
+/**
+ * The Prayer XP short of 99, after three Legends Prayer picks and the owned bones, above which the fourth pick is
+ * Prayer. Prayer XP short at the giants costs (XP / GIANT_PRAYER_XP_PER_TICK) ticks at the open boards of pray-finish;
+ * the pick's Herblore XP costs (LEGENDS_PICK_XP / herb-druids rate) ticks at the open boards of herb-druids (the
+ * planner schedule of planOrder()).
+ */
+export function legendsPrayerPickMinShortXp(): number {
+    const order = planSchedule().order;
+    const open = (id: string) => order.find(s => s.id === id)?.downstreamBoards ?? 0;
+    const herbRate = loadIronmanActivities().find(a => a.id === 'herb-druids')?.train?.xpPerTick.realistic ?? 0;
+    if (open('pray-finish') <= 0 || open('herb-druids') <= 0 || herbRate <= 0) throw new Error('the plan has no pray-finish or herb-druids row');
+    return (LEGENDS_PICK_XP * GIANT_PRAYER_XP_PER_TICK * open('herb-druids')) / (herbRate * open('pray-finish'));
 }
 
 const RUN = 'scripts/ironman-live-run';

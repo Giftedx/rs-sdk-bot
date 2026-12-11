@@ -8,8 +8,11 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
-import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
-import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, STRICT_SWEEP_ENV, allStageTables, parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable } from './plan-stages';
+import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, parseStatusView, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import {
+    BALL_OF_WOOL, GIANT_PRAYER_XP_PER_TICK, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, STRICT_SWEEP_ENV, allStageTables, legendsPrayerPickMinShortXp,
+    parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable, type RowStep,
+} from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -217,6 +220,60 @@ describe('the row runner rules', () => {
         expect(stepDecision(steps[0], bones(0))).toEqual({ run: false, why: 'item 536 not owned' });
         expect(stepDecision(steps[0], bones(16)).run).toBe(true);
         expect(stepDecision(steps[1], bones(0)).run).toBe(true);
+    });
+
+    test('Legends takes a fourth Prayer pick when the Prayer the owned bones leave short costs more board-ticks than the Herblore pick', () => {
+        const [herb, pray] = (PLAN_ROWS['legends-quest'] as { steps: RowStep[] }).steps;
+        expect(herb!.text).toContain('LEG_TRAIN=Prayer,Prayer,Prayer,Herblore');
+        expect(pray!.text).toContain('LEG_TRAIN=Prayer,Prayer,Prayer,Prayer');
+        expect([herb!.legendsPick, pray!.legendsPick]).toEqual(['Herblore', 'Prayer']);
+        // The planner's open boards: 7 at pray-finish, 3 at herb-druids (herb, rc, overall).
+        const min = legendsPrayerPickMinShortXp();
+        expect(min).toBeCloseTo((LEGENDS_PICK_XP * GIANT_PRAYER_XP_PER_TICK * 3) / (14.4 * 7), 6);
+        const at = (prayer: number, dragon: number, big: number) => parseStatusView({
+            name: 'Iron', skills: [{ name: 'Prayer', xp: prayer }],
+            bank: [{ id: 536, name: 'Dragon bones', count: dragon }, { id: 532, name: 'Big bones', count: big }],
+        }, 'Iron');
+        // The live IronHaggis entry: Prayer 341,262 XP with 16 dragon and 37 big bones; Watch Tower keeps one dragon bone,
+        // so 42,571 XP is left for the giants. With Watch Tower complete all 16 are buried.
+        expect(legendsFourthPick(at(341_262, 16, 37))).toEqual({ pick: 'Prayer', shortXp: 42_571 });
+        expect(legendsFourthPick({ ...at(341_262, 16, 37)!, completeQuests: new Set(['watch tower']) }).shortXp).toBe(40_771);
+        expect(stepDecision(herb!, at(341_262, 16, 37)).run).toBe(false);
+        expect(stepDecision(pray!, at(341_262, 16, 37)).run).toBe(true);
+        // The strict route chain banks the ranged-dragons bones: 47 dragon bones cover the rest.
+        expect(legendsFourthPick(at(341_262, 47, 0)).pick).toBe('Herblore');
+        expect(stepDecision(herb!, at(341_262, 47, 0)).run).toBe(true);
+        expect(stepDecision(pray!, at(341_262, 47, 0)).run).toBe(false);
+        // No status row or no bank observed: the planner's pick, Herblore.
+        expect(stepDecision(herb!, null).run).toBe(true);
+        expect(stepDecision(pray!, null).run).toBe(false);
+        expect(legendsFourthPick(view({ skills: { Prayer: 0 } })).pick).toBe('Herblore');
+        // A complete quest skips both.
+        const done = { ...at(341_262, 0, 0)!, completeQuests: new Set(['legends quest']) };
+        expect(stepDecision(herb!, done).run).toBe(false);
+        expect(stepDecision(pray!, done).run).toBe(false);
+    });
+
+    test('the Monkey Madness ball of wool is spun in fletch-10-unlock at Lumbridge, and the MM step runs only without one', () => {
+        const order = loadIronmanSeeds('realistic')[0]!;
+        expect(order.indexOf('fletch-10-unlock')).toBeGreaterThanOrEqual(0);
+        expect(order.indexOf('fletch-10-unlock')).toBeLessThan(order.indexOf('monkey-madness'));
+        const fletch = (PLAN_ROWS['fletch-10-unlock'] as { steps: RowStep[] }).steps;
+        const mm = (PLAN_ROWS['monkey-madness'] as { steps: RowStep[] }).steps;
+        expect(fletch.at(-1)).toEqual(MM_WOOL_STEP);
+        expect(fletch.at(-1)!.quest).toBeUndefined();
+        expect(mm[0]).toEqual({ ...MM_WOOL_STEP, quest: 'Monkey Madness' });
+        const wool = parseStatusView({ name: 'Iron', bank: [{ id: BALL_OF_WOOL, name: 'Ball of wool', count: 1 }] }, 'Iron');
+        expect(stepDecision(mm[0]!, wool)).toEqual({ run: false, why: `item ${BALL_OF_WOOL} already owned` });
+        expect(stepDecision(mm[0]!, view()).run).toBe(true);
+        expect(stepDecision(fletch.at(-1)!, wool).run).toBe(false);
+    });
+
+    test('the Doric and Imp Catcher sweeps bank this side of the Al Kharid toll', () => {
+        for (const row of ['dorics-quest', 'imp-catcher']) {
+            const s = (PLAN_ROWS[row] as { steps: RowStep[] }).steps.find(st => /aio-quester\.ts sweep /.test(st.text))!;
+            expect(parseStep(s.text).env.QUEST_SWEEP_NO_TOLL_BANK).toBe('1');
+        }
     });
 
     test('a training step passes when its worker refuses with the skill already at the target', () => {
