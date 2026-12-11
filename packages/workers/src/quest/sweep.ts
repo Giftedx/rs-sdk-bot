@@ -58,6 +58,7 @@ import {
     QUEST_PICKUPS,
     STACKS,
     STURDY,
+    sturdyFoodTrim,
     STURDY_MEALS,
     STURDY_OPTIONAL,
     UNDERGROUND,
@@ -1526,9 +1527,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             let capacity = await reserve();
             // A sturdy account (sweep-plan.ts STURDY Hitpoints and Defence) leaves the preset's food in the bank when the
             // quest inputs do not fit with it.
-            const sturdyLevel = (name: string) => st()?.skills?.find((k: any) => k.name === name)?.baseLevel ?? 1;
-            const foodRows = p.withdraw.filter((w) => food.has(w.id) && !need.has(w.id));
-            if (capacity?.startsWith('input capacity short') && foodRows.length && sturdyLevel('Hitpoints') >= STURDY && sturdyLevel('Defence') >= STURDY) {
+            const foodRows = sturdyFoodTrim(p.withdraw, need, fight, baseLevel('Hitpoints'), baseLevel('Defence'));
+            if (capacity?.startsWith('input capacity short') && foodRows.length) {
                 p.withdraw = p.withdraw.filter((w) => !foodRows.includes(w));
                 console.log(`QUEST_SWEEP_FOOD_TRIM ${JSON.stringify({ quest, left: foodRows })}`);
                 capacity = await reserve();

@@ -273,3 +273,13 @@ test('gatherSlotRows takes no slot for a combine or identify of a held item, and
     // Without the pack, the pineapple chunks take a slot.
     expect(gatherSlotRows(gathers, [], []).map((g) => g.id)).toContain(2116);
 });
+
+test('sturdyFoodTrim drops every non-quest meal row for a sturdy account with no scripted fight', async () => {
+    const { sturdyFoodTrim } = await import('../src/quest/sweep-plan');
+    // Eadgar's Ruse on IronHaggis: the meal plan withdrew 3 salmon (329), which is not the preset's food id.
+    const withdraw = [{ id: 329, count: 3 }, { id: 563, count: 3 }];
+    expect(sturdyFoodTrim(withdraw, new Map(), 0, 99, 99)).toEqual([{ id: 329, count: 3 }]);
+    expect(sturdyFoodTrim(withdraw, new Map([[329, 3]]), 0, 99, 99)).toEqual([]);
+    expect(sturdyFoodTrim(withdraw, new Map(), 2, 99, 99)).toEqual([]);
+    expect(sturdyFoodTrim(withdraw, new Map(), 0, 99, 60)).toEqual([]);
+});

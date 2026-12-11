@@ -438,6 +438,19 @@ export const MEAL_HEAL = 12;
 // deposit after the plan left Elvarg's fight with no food (hosted run 47520888549, seed 7: 7 cakes and 5 bread deposited,
 // none withdrawn, "WARN retreat: hp 22 of 99, no food").
 export const keepsFightMeal = (fight: number, id: number): boolean => fight > 0 && MEAL_SET.has(id);
+// The withdraw rows a sturdy account (STURDY Hitpoints and Defence) leaves in the bank when the quest inputs do not fit:
+// every MEALS row that is not a quest item. The meal plan can choose any meal the bank holds, not only the preset's
+// food. A quest with a scripted fight (fightMeals) keeps its meals.
+export function sturdyFoodTrim(
+    withdraw: readonly Item[],
+    need: ReadonlyMap<number, number>,
+    fight: number,
+    hitpoints: number,
+    defence: number,
+): Item[] {
+    if (fight > 0 || hitpoints < STURDY || defence < STURDY) return [];
+    return withdraw.filter((w) => MEAL_SET.has(w.id) && !need.has(w.id));
+}
 export const LOBSTER = 379;
 export const fightMeals = (quest: string, maxHp: number): number => {
     const damage = QUEST_FIGHT_DAMAGE[quest];
