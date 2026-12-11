@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Session } from '../inprocess';
 import { ledgers, settling } from './monitors';
-import { RELOG_LOGOUT, RELOG_REOPEN, canRelog, isRelogEnded, latestSession, relogLogout, relogSession, setRelogHook } from './relog';
+import { RELOG_LOGOUT, RELOG_REOPEN, canRelog, chainTick, isRelogEnded, isRelogPending, latestSession, relogLogout, relogSession, setRelogHook, settleTargets } from './relog';
 
 const fake = (name = 'Relogger', ticks = 40): Session => ({
     name,
@@ -85,5 +85,51 @@ describe('relogLogout', () => {
         await expect(relogLogout(s, { log: () => {}, logout: async () => 'timeout' })).rejects.toThrow(/relog logout: timeout/);
         expect(settling.has(s)).toBe(false);
         expect(isRelogEnded(s)).toBe(false);
+    });
+});
+
+describe('relog chain', () => {
+    test('the relog is pending from the logout until the new session returns, and after a failed login', async () => {
+        const s = fake('P');
+        const next = fake('P');
+        const seen: boolean[] = [];
+        setRelogHook(s, RELOG_LOGOUT, async () => { seen.push(isRelogPending(s)); });
+        setRelogHook(s, RELOG_REOPEN, async () => { seen.push(isRelogPending(s)); return next; });
+        await relogSession(s);
+        expect(seen).toEqual([true, true]);
+        expect(isRelogPending(s)).toBe(false);
+        const dead = fake('P');
+        setRelogHook(dead, RELOG_LOGOUT, async () => {});
+        setRelogHook(dead, RELOG_REOPEN, async () => { throw new Error('banned'); });
+        await expect(relogSession(dead)).rejects.toThrow(/banned/);
+        expect(isRelogPending(dead)).toBe(false);
+    });
+
+    test('chainTick adds the ticks of every replaced session to the latest one', async () => {
+        const a = fake('C', 40);
+        const b = fake('C', 25);
+        const c = fake('C', 7);
+        setRelogHook(a, RELOG_LOGOUT, async () => {});
+        setRelogHook(a, RELOG_REOPEN, async () => b);
+        setRelogHook(b, RELOG_LOGOUT, async () => {});
+        setRelogHook(b, RELOG_REOPEN, async () => c);
+        expect(chainTick(a)).toBe(40);
+        await relogSession(a);
+        await relogSession(b);
+        expect(chainTick(a)).toBe(72);
+        expect(chainTick(b)).toBe(32);
+    });
+
+    test('settle targets the latest session of a relog and drops a relogged-out session with no successor', async () => {
+        const a = fake('T');
+        const b = fake('T');
+        setRelogHook(a, RELOG_LOGOUT, async () => {});
+        setRelogHook(a, RELOG_REOPEN, async () => b);
+        await relogSession(a);
+        const other = fake('U');
+        expect(settleTargets([a, b, other])).toEqual([b, other]);
+        const lost = fake('V');
+        await relogLogout(lost, { log: () => {}, logout: async () => 'logged-out' });
+        expect(settleTargets([lost, other])).toEqual([other]);
     });
 });

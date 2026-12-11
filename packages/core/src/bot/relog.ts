@@ -13,6 +13,9 @@
 import type { Session } from '../inprocess';
 import { currentHostedScope } from './host-scope';
 import { closeWithin, ledgers, logoutSession, sessionLogs, settling, stopSessionMonitors } from './monitors';
+import { isRelogEnded, latestSession, markRelogEnded, setRelogPending, setSuccessor } from './relog-chain';
+
+export { chainTick, isRelogEnded, isRelogPending, latestSession } from './relog-chain';
 
 export const RELOG_REOPEN = Symbol.for('rsbot.relogReopen');
 export const RELOG_LOGOUT = Symbol.for('rsbot.relogLogout');
@@ -32,15 +35,6 @@ export function setRelogHook(s: Session, key: typeof RELOG_REOPEN | typeof RELOG
 
 /** True when this session can log in again in place (it has a reopen hook). */
 export const canRelog = (s: Session): boolean => typeof hooksOf(s)[RELOG_REOPEN] === 'function';
-
-const successors = new WeakMap<object, Session>();
-
-/** The session that replaced `s` through relogs, or `s` itself. */
-export function latestSession(s: Session): Session {
-    let cur = s;
-    for (let next = successors.get(cur); next && next !== cur; next = successors.get(cur)) cur = next;
-    return cur;
-}
 
 /**
  * Logs one real session out for a relog: prints its LEDGER line, then logs out with no end callback, then closes
@@ -64,15 +58,10 @@ export async function relogLogout(
         const { formatLedger } = await import('../ledger');
         write(`${formatLedger(led.stop())} at=${Date.now()} bot=${s.name}`);
     }
-    relogEnded.add(s);
+    markRelogEnded(s);
     await closeWithin([s], 5_000);
     stopSessionMonitors(s);
 }
-
-const relogEnded = new WeakSet<object>();
-
-/** True for a session that relogLogout logged out: a later settle has nothing to log out. */
-export const isRelogEnded = (s: Session): boolean => relogEnded.has(s);
 
 /** A login refusal that a short wait clears: the server still holds the old player for a moment. */
 export const RELOG_RETRY = /already logged in|try again|econnreset|timeout/i;
@@ -86,17 +75,37 @@ export async function relogSession(s: Session, opts: { sleep?: (ms: number) => P
     const reopen = hooksOf(s)[RELOG_REOPEN];
     if (typeof reopen !== 'function') throw new Error(`relog: no reopen hook on ${s.name}`);
     const logout = hooksOf(s)[RELOG_LOGOUT];
-    if (typeof logout === 'function') await logout();
-    else await relogLogout(s);
-    const sleep = opts.sleep ?? ((ms: number) => Bun.sleep(ms));
-    for (let attempt = 1; ; attempt++) {
-        try {
-            const next = await reopen();
-            successors.set(s, next);
-            return next;
-        } catch (error) {
-            if (attempt >= RELOG_ATTEMPTS || !RELOG_RETRY.test(String(error))) throw error;
-            await sleep(100 * attempt);
+    // While the relog runs, the end of `s` is planned: a stop watch (packages/workers/src/stop.ts) waits for the
+    // new session. After a failed relog the end of `s` is the end of the run.
+    setRelogPending(s, true);
+    try {
+        if (typeof logout === 'function') await logout();
+        else await relogLogout(s);
+        const sleep = opts.sleep ?? ((ms: number) => Bun.sleep(ms));
+        for (let attempt = 1; ; attempt++) {
+            try {
+                const next = await reopen();
+                setSuccessor(s, next);
+                return next;
+            } catch (error) {
+                if (attempt >= RELOG_ATTEMPTS || !RELOG_RETRY.test(String(error))) throw error;
+                await sleep(100 * attempt);
+            }
         }
+    } finally {
+        setRelogPending(s, false);
     }
+}
+
+/**
+ * The sessions a settle logs out: a session that a relog replaced gives its latest session, and a session that a
+ * relog logged out with no replacement (a failed login) is dropped.
+ */
+export function settleTargets<T extends Session>(sessions: readonly T[]): T[] {
+    const out = new Set<T>();
+    for (const s of sessions) {
+        const cur = latestSession(s);
+        if (!isRelogEnded(cur)) out.add(cur);
+    }
+    return [...out];
 }

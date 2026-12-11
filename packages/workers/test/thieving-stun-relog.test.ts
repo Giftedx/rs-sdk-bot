@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { planStunGuest, shouldStunRelog, stunRelogMode } from '../src/gather/thieving';
+import type { Session } from '../../core/src/inprocess';
+import { RELOG_LOGOUT, RELOG_REOPEN, relogSession, setRelogHook } from '../../core/src/bot/relog';
+import { watchWorkerStop } from '../src/stop';
 
 const item = (id: number, slot: number, count = 1, options: string[] = []) =>
     ({ id, slot, count, optionsWithIndex: options.map((text, i) => ({ text, opIndex: i + 1 })) });
@@ -48,5 +51,52 @@ describe('planStunGuest', () => {
         expect(planStunGuest({ ...base, inv, alchIds, magic: 55 })).toEqual({ kind: 'alch', slot: 2 });
         expect(planStunGuest({ ...base, inv, alchIds, magic: 54 })).toBeUndefined();
         expect(planStunGuest({ ...base, inv, alchIds, magic: 55, remaining: 4 })).toBeUndefined();
+    });
+});
+
+describe('worker stop watch across a relog', () => {
+    const session = (name: string) => {
+        let end!: (v: { reason: string }) => void;
+        const s = { name: `ZzStopRelog${name}`, tick: () => 0, ended: new Promise<{ reason: string }>(r => { end = r; }), close: async () => {} } as unknown as Session;
+        return { s, end: () => end({ reason: 'logged-out' }) };
+    };
+
+    test('a relog does not stop the worker; the end of the new session does', async () => {
+        const a = session('A');
+        const b = session('A');
+        let release!: () => void;
+        const loggedOut = new Promise<void>(r => { release = r; });
+        setRelogHook(a.s, RELOG_LOGOUT, async () => { a.end(); release(); await Bun.sleep(0); });
+        setRelogHook(a.s, RELOG_REOPEN, async () => b.s);
+        const watch = watchWorkerStop(a.s);
+        const relog = relogSession(a.s);
+        await loggedOut;
+        await Bun.sleep(0);
+        expect(watch.isStopped()).toBe(false);
+        await relog;
+        await Bun.sleep(0);
+        expect(watch.isStopped()).toBe(false);
+        b.end();
+        await Bun.sleep(0);
+        expect(watch.isStopped()).toBe(true);
+        expect(watch.hasEnded()).toBe(true);
+    });
+
+    test('a failed relog login stops the worker', async () => {
+        const a = session('B');
+        setRelogHook(a.s, RELOG_LOGOUT, async () => { a.end(); });
+        setRelogHook(a.s, RELOG_REOPEN, async () => { throw new Error('banned'); });
+        const watch = watchWorkerStop(a.s);
+        await expect(relogSession(a.s)).rejects.toThrow(/banned/);
+        await Bun.sleep(0);
+        expect(watch.isStopped()).toBe(true);
+    });
+
+    test('a session end with no relog still stops the worker', async () => {
+        const a = session('C');
+        const watch = watchWorkerStop(a.s);
+        a.end();
+        await Bun.sleep(0);
+        expect(watch.isStopped()).toBe(true);
     });
 });

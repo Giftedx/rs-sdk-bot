@@ -2,6 +2,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isRelogPending, latestSession } from '../../core/src/bot/relog-chain';
 import type { SessionCore } from './contracts';
 
 export const STOP_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -87,6 +88,8 @@ export interface WorkerStopWatch {
 
 /**
  * Combines `session.ended`, caller-supplied `cfgStop()`, and `.practice/stop-*` files into one sticky check.
+ * A relog (core bot/relog.ts) ends a session on purpose: the watch then follows the new session, and only the end
+ * of the latest session outside a relog stops the worker.
  */
 export function watchWorkerStop(
     session: Pick<SessionCore, 'name' | 'ended'> | null | undefined,
@@ -94,12 +97,27 @@ export function watchWorkerStop(
     extraFiles: readonly string[] = [],
 ): WorkerStopWatch {
     let ended = false;
-    void session?.ended?.then(() => {
-        ended = true;
-    });
-    const isStopped = (): boolean => ended || Boolean(cfgStop?.()) || isStopFilePresent(session?.name, extraFiles);
+    const endedSessions = new WeakSet<object>();
+    const watch = (s: Pick<SessionCore, 'ended'>) => {
+        void s.ended?.then(() => {
+            endedSessions.add(s);
+        });
+    };
+    let watched = session ?? undefined;
+    if (watched) watch(watched);
+    const hasEnded = (): boolean => {
+        if (ended || !session) return ended;
+        const cur = latestSession(session as SessionCore);
+        if (cur !== watched) {
+            watched = cur;
+            watch(cur);
+        }
+        if (endedSessions.has(cur) && !isRelogPending(cur)) ended = true;
+        return ended;
+    };
+    const isStopped = (): boolean => hasEnded() || Boolean(cfgStop?.()) || isStopFilePresent(session?.name, extraFiles);
     return {
         isStopped,
-        hasEnded: () => ended,
+        hasEnded,
     };
 }
