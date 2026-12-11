@@ -32,9 +32,9 @@ _Avoid_: status board, KPI
 _Source_: [Scoreboards](docs/plans/joined-plan.md#scoreboards)
 
 **Hiscore board**:
-UNRESOLVED (owner decision OD-1 in the Owner decisions section of [the plan](docs/plans/joined-plan.md)). A board is one hiscore table (a skill, Overall or Quest Points). The code uses two counts: the Haggis planner and the dashboard count 24 boards, and the strict Ironman model counts 21 boards. The goal text `24 boards` in `swarm.json` is also a reservation match (see Reservation). Name the model when you give a count.
+UNRESOLVED (owner decision OD-1 in the Owner decisions section of [the plan](docs/plans/joined-plan.md)). A board is one hiscore table (a skill, Overall or Quest Points). The code uses two counts: the main account gate states one playtime clock for all 24 boards (the Haggis planner and the dashboard count 24 too), and the strict Ironman model counts 21 boards. The goal text `24 boards` in `swarm.json` is also a reservation match (see Reservation). Name the model when you give a count.
 _Avoid_: board (without a count context)
-_Source_: `packages/planner/src/haggis-boards.json`, `packages/planner/src/ironman-model.ts`
+_Source_: `packages/core/src/haggisgate.ts`, `packages/planner/src/haggis-boards.json`, `packages/planner/src/ironman-model.ts`
 
 **Consumer**:
 The finite route, quest, kit, or live task that uses an upstream build, supply batch, or qualification.
@@ -107,6 +107,16 @@ _Source_: [Work loop](AGENTS.md#work-loop)
 A tool job that takes memory above the free floor: a test shard, a type check or a bench. Run one at a time; the bench start check refuses a bench beside another heavy job.
 _Avoid_: big test
 _Source_: `tools/heavy-admission.ts`, `scripts/measure/bench-start-check.ts`
+
+**ROUTE_FLOOD**:
+A walker setting. By default a breadth-first flood from a walk's start (a box of 420 tiles) gives the lengths of later walks from that start; `ROUTE_FLOOD=0` skips this cached per-start flood and measures each walk with `findLongPath` only. The related settings: `ROUTE_SERVICE=0` keeps swarm workers off the shared route service, and `ROUTE_LEG_CACHE=0` makes a process read and write no saved leg lengths.
+_Avoid_: flood fill (without the setting name)
+_Source_: `packages/core/src/world/pathfinding.ts` (`floodLength`), `packages/core/test/route-flood.test.ts`, `packages/core/src/leg-cache.ts`
+
+**DELIVERY_DIR**:
+The output folder that a practice proof harness gives the script it starts. The proof and check scripts refuse to run without it. The harnesses that set it include `scripts/measure/session-recovery-qualify.ts` and `packages/practice/src/quest-items-order-proof.ts`.
+_Avoid_: output dir
+_Source_: `scripts/measure/session-recovery-qualify.ts`, `packages/practice/src/quest-items-order-proof.ts`, `scripts/session-check.ts`
 
 **Local gate**:
 The optional `local-gate` commit status that `tools/ci-gate.ts --post` writes. No merge rule reads it; the merge gate is hosted CI.
@@ -198,7 +208,7 @@ _Avoid_: protected flag
 _Source_: `packages/core/src/session-recovery-permit/authority.ts`, `packages/workers/src/logistics/trade-helpers.ts`, `scripts/provision-readiness.ts`
 
 **Account lifecycle**:
-The one state of an account in the Brain's `WorldSnapshot`: `paused_owner`, `reserved`, `dead`, `needs_logout_recovery`, `needs_location_recovery`, `running`, `in_trade` or `idle`. The classifier takes the first that applies, in that order. `paused_owner` and `dead` never expire.
+The one state of an account in the Brain's `WorldSnapshot`: `paused_owner`, `dead`, `reserved`, `in_trade`, `running`, `needs_logout_recovery`, `needs_location_recovery` or `idle`. `classifyAccountLifecycle` takes the first that applies, in that order. A `dead` or `paused_owner` lifecycle override ignores `lifecycleExpiresAt`; other overrides end at that time.
 _Avoid_: disabled flag, account status
 _Source_: `packages/brain/src/contracts.ts` (`ACCOUNT_LIFECYCLES`), `packages/brain/src/snapshot.ts` (`classifyAccountLifecycle`)
 
@@ -274,11 +284,3 @@ These names appear in code or notes, but no source defines them. Do not rely on 
 **jobs.json**:
 UNRESOLVED. Notes call it an override file for `swarm.json`; only two tools name it.
 _Source_: `scripts/cloud-recover.ts`, `tools/practice-hygiene.ts`
-
-**DELIVERY_DIR**:
-UNRESOLVED. The output folder of a practice delivery; the proof scripts refuse to run without it. The harness that sets it is not identified.
-_Source_: `scripts/session-check.ts`
-
-**ROUTE_FLOOD**:
-UNRESOLVED. `ROUTE_FLOOD=0` turns off a flood-fill step of the walker path search; no comment or doc states what the step does. The related walker settings are documented: `ROUTE_SERVICE=0` keeps swarm workers off the shared route service (`packages/fleet/src/swarm.ts`), and `ROUTE_LEG_CACHE=0` makes a process read and write no saved leg lengths (`packages/core/src/leg-cache.ts`).
-_Source_: `packages/core/src/world/pathfinding.ts`
