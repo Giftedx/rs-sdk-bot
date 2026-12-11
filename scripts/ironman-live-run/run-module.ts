@@ -86,6 +86,14 @@ export interface RunStageModuleOptions {
     skipProcessHooks?: boolean;
     /** Each session the stage uses, as soon as it opens: a caller that owns the process hooks settles it on shutdown. */
     onSession?: (s: Session) => void;
+    /** The graceful abort flag (default `.practice/ironman-live-run/graceful-abort.flag`). */
+    abortFlagPath?: string;
+    /** Wall-clock poll of the abort flag, so the flag also works while the session sends no ticks (default 5 s). */
+    abortPollMs?: number;
+    /** Time the stage script gets to return after an abort settled its sessions before the stage ends without it (default 15 s). */
+    abortGraceMs?: number;
+    /** Logs sessions out (default session-safety.ts safeSettleSessions). */
+    settleSessions?: (sessions: Session[], ok: boolean, detail: string) => Promise<boolean>;
 }
 
 export interface RunStageModuleResult {
@@ -105,6 +113,8 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     const isLoop = args.includes('--is-loop');
     const rowArg = flagValue(args, '--row');
     const emit = opts.onLine ?? ((line: string) => console.log(line));
+    const abortFlagPath = opts.abortFlagPath ?? ABORT_FLAG_PATH;
+    const abortGraceMs = opts.abortGraceMs ?? 15_000;
 
     if (!scriptArg) throw new Error('Missing --script <path>');
     const scriptPath = resolve(ROOT, scriptArg);
@@ -121,7 +131,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     const [
         { openBot: rawOpenBot },
         { openQuest: rawOpenQuest },
-        { safeSettleSessions, installSafeProcessHooks, toggleSessionHpFloor },
+        { safeSettleSessions: defaultSettleSessions, installSafeProcessHooks, toggleSessionHpFloor },
         scriptMod,
     ] = await Promise.all([
         import('../../packages/core/src/bot'),
@@ -137,6 +147,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
                 ? scriptMod.default
                 : null;
     if (!runFn) throw new Error(`Script ${scriptPath} must export run(ctx) or default(ctx)`);
+    const safeSettleSessions = opts.settleSessions ?? defaultSettleSessions;
 
     const trackedSessions: Session[] = [];
     const trackedDisposers: Array<() => Promise<void>> = [];
@@ -158,9 +169,9 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     const activeAbort = (): Promise<void> | null => anomalyAbortPromise;
 
     const readAbortReason = (): string | null => {
-        if (!existsSync(ABORT_FLAG_PATH)) return null;
+        if (!existsSync(abortFlagPath)) return null;
         try {
-            return readFileSync(ABORT_FLAG_PATH, 'utf8').trim() || 'graceful abort flag present';
+            return readFileSync(abortFlagPath, 'utf8').trim() || 'graceful abort flag present';
         } catch {
             return 'graceful abort flag present';
         }
@@ -174,6 +185,13 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         return settlePromise;
     };
 
+    // An abort logs the sessions out, so a stage script that waits for a tick never returns. In-process (no process.exit)
+    // the stage ends without it abortGraceMs after the abort settled.
+    let abandonRun!: (err: Error) => void;
+    const runAbandoned = new Promise<never>((_, reject) => { abandonRun = reject; });
+    runAbandoned.catch(() => {});
+    let abandonTimer: ReturnType<typeof setTimeout> | null = null;
+
     const startAnomalyAbort = (reason: string, exitIfUnattended: boolean): Promise<void> => {
         if (!anomalyAbortPromise) {
             const msg = `LIVE_ANOMALY_ABORT: ${reason}`;
@@ -186,6 +204,12 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
                     }
                 }
             })();
+            void anomalyAbortPromise.catch(() => {}).finally(() => {
+                abandonTimer = setTimeout(() => {
+                    abandonRun(new Error(`${msg} (stage script did not return within ${Math.round(abortGraceMs / 1000)}s after the abort settled its sessions)`));
+                }, abortGraceMs);
+                abandonTimer.unref?.();
+            });
         }
         if (exitIfUnattended) {
             void anomalyAbortPromise
@@ -223,6 +247,13 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     };
 
     if (opts.session) attachSessionGuards(opts.session);
+
+    // The tick guard above reads the flag only while ticks arrive; this poll also reads it while none do.
+    const abortPoll = setInterval(() => {
+        if (activeAbort()) return;
+        const reason = readAbortReason();
+        if (reason) void startAnomalyAbort(reason, true);
+    }, opts.abortPollMs ?? 5_000);
 
     // The first login of a stage compares the account with the last stage receipt that holds a state. A gain there came
     // from a failed attempt of a stage (its LEDGER lines are in that stage's log) or from play outside this run, which
@@ -264,6 +295,14 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             }
         }
         attachSessionGuards(s);
+        // An abort that started while this login was pending settled the sessions it knew, not this one.
+        const abortDuringOpen = activeAbort();
+        if (abortDuringOpen) {
+            await abortDuringOpen.catch(() => {});
+            const reason = readAbortReason() ?? 'aborted during login';
+            await safeSettleSessions([s], false, `LIVE_ANOMALY_ABORT: ${reason}`).catch(() => false);
+            throw new Error(`LIVE_ANOMALY_ABORT: ${reason} (session ${name} opened after the abort and was logged out)`);
+        }
         if (!driftChecked && name.toLowerCase() === account.toLowerCase()) {
             driftChecked = true;
             reportDrift(s);
@@ -382,7 +421,10 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     };
 
     try {
-        const rawOut = await Promise.resolve(runFn(ctx, { row: rowArg, session: opts.session, onLine: emit }));
+        const runPromise = Promise.resolve().then(() => runFn(ctx, { row: rowArg, session: opts.session, onLine: emit }));
+        // A run that loses to runAbandoned can still reject later; that rejection has no reader.
+        runPromise.catch(() => {});
+        const rawOut = await Promise.race([runPromise, runAbandoned]);
         const rowOut = (rawOut && typeof rawOut === 'object' ? rawOut : undefined) as Partial<PlanRowRunResult> | undefined;
         const abortAfterRun = activeAbort();
         if (abortAfterRun) {
@@ -418,6 +460,8 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         }
         throw err;
     } finally {
+        clearInterval(abortPoll);
+        if (abandonTimer) clearTimeout(abandonTimer);
         for (const off of abortTickUnsubs) {
             try { off(); } catch { /* ignore */ }
         }
