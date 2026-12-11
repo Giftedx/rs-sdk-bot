@@ -19,6 +19,15 @@ test('the runner reruns a waiting step a bounded number of times', () => {
     expect(shouldWaitOffline(r, OFFLINE_WAIT_MAX_RERUNS)).toBeNull();
 });
 
+test('a rerun that repeats the previous result stops; a rerun with progress waits again', () => {
+    const empty = 'RESULT fail quest-sweep eadgar bought 0 of 9 Law rune from 1 sellers wait_offline=300';
+    const some = 'RESULT fail quest-sweep eadgar bought 3 of 9 Law rune from 1 sellers wait_offline=300';
+    expect(shouldWaitOffline(empty, 1, empty)).toBeNull();
+    expect(shouldWaitOffline(`${empty}\n`, 1, empty)).toBeNull();
+    expect(shouldWaitOffline(some, 1, empty)).toBe(300);
+    expect(shouldWaitOffline(some, OFFLINE_WAIT_MAX_RERUNS, empty)).toBeNull();
+});
+
 test('shop-buy asks for the wait only on an empty shelf short of its target, and only when set', () => {
     expect(offlineWaitAsk(100, 'stock-wait', false)).toBe(' wait_offline=100');
     expect(offlineWaitAsk(100, 'stock-wait', true)).toBe('');

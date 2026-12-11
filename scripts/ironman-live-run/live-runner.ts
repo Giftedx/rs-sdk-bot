@@ -18,6 +18,7 @@ import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync } from '../../packa
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
 import { PLAN_ROWS, PLAN_ROW_SCRIPT, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
 import { runStageModule } from './run-module';
+import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
     EXIT_TRANSIENT, buildReceipt, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
     type StageDef, type StageReceipt,
@@ -253,6 +254,8 @@ interface RunnerState {
     alt: string;
     updatedAt?: string;
     stages: Record<string, StageRecord>;
+    /** The last failure streak of each stage (repeat-failure.ts); a pass clears it. */
+    failures?: Record<string, FailureStreak>;
 }
 
 function flagValue(args: readonly string[], flag: string): string | undefined {
@@ -592,7 +595,7 @@ async function main(): Promise<void> {
     const stagePlan = parseStagePlan(args);
     const stages = stageTable(stagePlan);
     if (args.includes('--help') || args.includes('-h')) {
-        console.log('Usage: bun scripts/ironman-live-run/live-runner.ts [--account IrnBru] [--alt Mightyrod] [--plan optimized] [--stage <id> | --from <id> --to <id> | --resume] [--accept-legacy-state]');
+        console.log(`Usage: bun scripts/ironman-live-run/live-runner.ts [--account IrnBru] [--alt Mightyrod] [--plan optimized] [--stage <id> | --from <id> --to <id> | --resume] [--accept-legacy-state] [${RETRY_REPEAT_FLAG} <stage id>]`);
         console.log('Stages:', stages.map(s => s.id).join(', '));
         return;
     }
@@ -660,6 +663,15 @@ async function main(): Promise<void> {
             if (stopFile) {
                 await settleCarried(true, `stop file before ${stage.id}`);
                 throw new Error(`Aborted before ${stage.id}: stop file present at ${stopFile}`);
+            }
+
+            // The same failure twice in a row stops the stage before another login (repeat-failure.ts).
+            const repeatBlock = repeatFailureBlock(stage.id, state.failures?.[stage.id], args);
+            if (repeatBlock) {
+                await settleCarried(true, `repeat failure before ${stage.id}`);
+                console.log(repeatBlock);
+                appendFileSync(join(LOGS_DIR, `${stage.id}.log`), `${repeatBlock}\n`);
+                throw new StageFailure(`Stopped before ${stage.id}: ${repeatBlock}`, false);
             }
 
             const freeGB = freemem() / 2 ** 30;
@@ -812,8 +824,22 @@ async function main(): Promise<void> {
                     receipt,
                     error: `${why}; see ${logPath}`,
                 };
-                saveState(state);
                 const transient = isTransientStageFailure(code, text);
+                // A transient launch failure never reached play, so it does not count toward a repeat; neither does an
+                // attempt that made progress (repeat-failure.ts attemptProgress).
+                const prevStreak = state.failures?.[stage.id];
+                const streak = transient ? prevStreak : nextFailureStreak(
+                    prevStreak, stageFailureText(text, why), release, finishedAt,
+                    attemptProgress(text, receipt.state, prevStreak?.state), receipt.state,
+                );
+                if (streak) (state.failures ??= {})[stage.id] = streak;
+                saveState(state);
+                if (!transient && isRepeatFailure(streak)) {
+                    const line = repeatFailureResult(stage.id, streak!);
+                    console.log(line);
+                    appendFileSync(logPath, `${line}\n`);
+                    throw new StageFailure(`Stage ${stage.id} failed (${why}); ${line}`, false);
+                }
                 throw new StageFailure(
                     `Stage ${stage.id} failed (${why})${transient ? '; transient launch failure, safe to retry' : '; trace and repair on practice before a retry'}.`,
                     transient,
@@ -830,6 +856,7 @@ async function main(): Promise<void> {
                 telemetry,
                 receipt,
             };
+            if (state.failures) delete state.failures[stage.id];
             saveState(state);
             console.log(`[live-runner] <<< Stage ${stage.id} PASSED.`);
         }
