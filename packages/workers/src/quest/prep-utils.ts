@@ -22,7 +22,7 @@ export interface QuestPrepHandle {
     milestone: (label: string) => void;
     guard: (label: string) => Promise<void>;
     walk: (label: string, pts: Array<{ x: number; z: number; tol?: number }>) => Promise<void>;
-    travel: (label: string, to: { x: number; z: number; level?: number; tol?: number }) => Promise<void>;
+    travel: (label: string, to: { x: number; z: number; level?: number; tol?: number }, opts?: { reserve?: ReadonlyMap<number, number> }) => Promise<void>;
     opLoc: (loc: any, op?: number) => Promise<unknown>;
     findLoc: (pred: (l: any) => boolean) => any;
     talkTo: (npc: any) => Promise<unknown>;

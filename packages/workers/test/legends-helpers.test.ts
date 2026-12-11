@@ -7,7 +7,7 @@ import {
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
-import { behindYanilleWeb, ensurePrayerPots, ICE_DUNGEON_CAMP, inArdyDruidTower, inCampBox, magicGuildLawWait, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget } from '../src/quest/legends-prep';
+import { behindYanilleWeb, ensurePrayerPots, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, magicGuildLawWait, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget } from '../src/quest/legends-prep';
 
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
@@ -431,6 +431,13 @@ describe('inArdyDruidTower', () => {
         expect(inArdyDruidTower({ worldX: 2565, worldZ: 3356, level: 0 })).toBe(false);
         expect(inArdyDruidTower({ worldX: 2566, worldZ: 3356, level: 0 })).toBe(false);
         expect(inArdyDruidTower({ worldX: 2562, worldZ: 3356, level: 1 })).toBe(false);
+    });
+});
+
+describe('LAW_TRAVEL_RESERVE', () => {
+    test('holds back every law rune (563) from the travel router', () => {
+        expect(LAW_TRAVEL_RESERVE.get(563)).toBeGreaterThanOrEqual(1_000_000);
+        expect([...LAW_TRAVEL_RESERVE.keys()]).toEqual([563]);
     });
 });
 
