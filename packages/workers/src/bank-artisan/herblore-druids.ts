@@ -42,6 +42,7 @@ import { countById } from '../../../core/src/inventory-count';
 import {
     attachDruidContestMeter,
     chooseContestAwareSite,
+    DRUID_SITE_BOUNDS,
     expectedTicksPerHerb,
     forceContested,
     formatSiteSwitch,
@@ -715,12 +716,37 @@ const held = (s: Session, id: number) =>
 const CACHED_BANK_BY_SESSION = new WeakMap<object, Stock>();
 const HERBLORE_BANKS = [ARDY_NORTH_BANK, YANILLE_BANK, EDGEVILLE_BANK, FALADOR_WEST_BANK] as const;
 
+/** Surface z of a tile: a dungeon tile lies 6400 tiles north of the ground above it. */
+export function surfaceZ(z: number): number {
+    return z >= 6400 ? z - 6400 : z;
+}
+
 function nearestHerbloreBank(s: Session, fallback: { x: number; z: number; level: number }) {
     const p = s.sdk.getState()?.player;
     if (!p) return fallback;
+    const z = surfaceZ(p.worldZ);
     return [...HERBLORE_BANKS].sort(
-        (a, b) => (Math.abs(a.x - p.worldX) + Math.abs(a.z - p.worldZ)) - (Math.abs(b.x - p.worldX) + Math.abs(b.z - p.worldZ)),
+        (a, b) => (Math.abs(a.x - p.worldX) + Math.abs(a.z - z)) - (Math.abs(b.x - p.worldX) + Math.abs(b.z - z)),
     )[0]!;
+}
+
+/** True when the player stands in the Yanille druid room, behind the door that the walker does not route through. */
+export function inYanilleDruidRoom(p: { worldX: number; worldZ: number } | null | undefined): boolean {
+    const b = DRUID_SITE_BOUNDS.yanille;
+    return !!p && p.worldX >= b.minX && p.worldX <= b.maxX && p.worldZ >= b.minZ && p.worldZ <= b.maxZ;
+}
+
+/** A run that starts in the Yanille druid room (a restart mid-trip) walks out to the Yanille bank first. */
+async function leaveYanilleDruidRoom(s: Session, stop: () => boolean): Promise<void> {
+    if (!inYanilleDruidRoom(s.sdk.getState()?.player)) return;
+    const travel = createYanilleTravel();
+    const walker = await sessionWalker(s as any);
+    const moveGround = async (x: number, z: number, tol = 2) => {
+        const r = await walkPath(walker, [{ x, z, tol }], { maxTicks: 120 });
+        const p = s.sdk.getState()?.player;
+        return r.ok || (!!p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= Math.max(tol, 3));
+    };
+    await travel.walk(s as any, 'yanille_druid', YANILLE_BANK, moveGround, stop, 3);
 }
 
 function captureOpenBank(s: Session): Stock {
@@ -2710,6 +2736,7 @@ export async function runHerbloreDruids(
     };
 
     try {
+        await leaveYanilleDruidRoom(s, stop);
         const hubBank = defaultBank();
         if (opts.targetLevel <= 34 && !opts.site) {
             await prepareUnlockCombatGear(s, EDGEVILLE_BANK, stop);
