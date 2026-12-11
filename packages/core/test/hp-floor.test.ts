@@ -7,7 +7,7 @@ import { classifyRawWorkerExit } from '../../brain/src/outcome-classifier';
 import { classify as classifyHost, keptHostLine, superviseHost } from '../../practice/src/supervise-host';
 import { isHpFloorLine, isHpFloorStop, supervise } from '../../practice/src/supervise';
 import { startEatGuard } from '../src/eat-guard';
-import { CALM_TICKS, ESCAPE_BUDGET, floorLine, hpFloorOf, hpFloorOff, playerMaxHitEstimate, startHpFloor, type HpFloorConfig } from '../src/hp-floor';
+import { CALM_TICKS, ESCAPE_BUDGET, anyPlannedLowHp, floorLine, hpFloorOf, hpFloorOff, playerMaxHitEstimate, startHpFloor, type HpFloorConfig } from '../src/hp-floor';
 import { startInProcessSession } from '../src/inprocess';
 import { questFoodDefinitions } from '../src/sustain';
 
@@ -721,4 +721,17 @@ test('hp-floor uses client.selfSlot when player.index is absent', () => {
     advance(1);
     expect(floor.line().floor).toBeGreaterThan(0);
     floor.stop();
+});
+
+test('isPlannedLowHp and anyPlannedLowHp reflect configured plannedLowHp and clean up on stop', () => {
+    const { s } = world({ hp: 10, max: 99 });
+    let low = false;
+    const { floor } = start(s, { plannedLowHp: () => low });
+    expect(floor.isPlannedLowHp()).toBe(false);
+    expect(anyPlannedLowHp()).toBe(false);
+    low = true;
+    expect(floor.isPlannedLowHp()).toBe(true);
+    expect(anyPlannedLowHp()).toBe(true);
+    floor.stop();
+    expect(anyPlannedLowHp()).toBe(false);
 });

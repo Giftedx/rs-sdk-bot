@@ -260,7 +260,9 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         randomEvents.set(s, randomEventsMod!.watchRandomEvents(s, {
             events,
             flee: fleeOn ? {
-                hp: FLEE_HP, onSafe: detail => {
+                hp: FLEE_HP,
+                plannedLowHp: () => hpFloorOf(s)?.isPlannedLowHp() ?? false,
+                onSafe: detail => {
                     // A timeout or the loss of every flee tile also ends the session: it is a failed flee, not a safe one.
                     log(`FLEE_GUARD ${/^\S+ (timeout|no-tile) /.test(detail) ? 'fail' : 'safe'} ${detail} bot=${name}`);
                     if (!stopping && !settling.has(s)) { stopping = true; stop(`fled at low hitpoints: ${detail}`); }

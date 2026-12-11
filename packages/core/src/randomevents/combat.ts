@@ -236,7 +236,7 @@ export function createFleeJob(ctx: WatcherContext, idx: number, onSafe?: (detail
 }
 
 /** Create the low-HP flee guard scanner and last-seen tracker for non-event attackers. */
-export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSafe(detail: string): void }) {
+export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSafe(detail: string): void; plannedLowHp?: () => boolean }) {
     let fleeing = false;
     let fleeKey: string | null = null;
 
@@ -251,6 +251,10 @@ export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSa
 
     const scanFlee = () => {
         const st = ctx.state(), p = st?.player, now = ctx.tick();
+        if (fleeOpt.plannedLowHp?.()) {
+            if (fleeing && fleeKey) { ctx.clearJob(fleeKey); fleeing = false; fleeKey = null; }
+            return;
+        }
         // A flee job that has ended (its NPC gone from the hostile list, a timeout) frees the guard for the next attack.
         if (fleeing && fleeKey && !ctx.jobs.has(fleeKey)) { fleeing = false; fleeKey = null; }
         if (!p || fleeing) return;

@@ -669,6 +669,51 @@ export async function leaveLighthouse(s: Session): Promise<{ ok: boolean; detail
     return { ok: true };
 }
 
+export function inKoscheiArena(pos?: { level?: number; worldX?: number; worldZ?: number } | null): boolean {
+    if (!pos) return false;
+    return pos.level === 2
+        && (pos.worldX ?? 0) >= 2624 && (pos.worldX ?? 0) <= 2687
+        && (pos.worldZ ?? 0) >= 10048 && (pos.worldZ ?? 0) <= 10111;
+}
+
+export async function leaveKoscheiArena(s: Session): Promise<{ ok: boolean; moved: boolean; detail?: string }> {
+    const st = () => s.sdk.getState();
+    const pos = () => st()?.player;
+    if (!inKoscheiArena(pos())) return { ok: true, moved: false };
+    const ladderPos = { x: 2671, z: 10098 };
+    const walker = await sessionWalker(s);
+    for (let attempt = 0; attempt < 6 && inKoscheiArena(pos()); attempt++) {
+        const up = () =>
+            (st()?.nearbyLocs ?? []).find((l: any) =>
+                (l.id === 4188 || /ladder/i.test(l.name ?? ''))
+                && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text ?? ''))
+            );
+        if (!up() || Math.max(Math.abs((pos()?.worldX ?? 0) - ladderPos.x), Math.abs((pos()?.worldZ ?? 0) - ladderPos.z)) > 8) {
+            await walkPath(walker, [{ x: ladderPos.x, z: ladderPos.z, tol: 3 }], {
+                maxTicks: 40,
+                stop: () => !inKoscheiArena(pos()) || !!up(),
+            }).catch(() => undefined);
+            if (!up() && inKoscheiArena(pos())) {
+                await s.direct({ type: 'walkTo', x: ladderPos.x, z: ladderPos.z, running: true, reason: 'leave koschei arena' }).catch(() => undefined);
+                await waitUntil(s, () => !inKoscheiArena(pos()) || !!up(), { timeoutTicks: 15 });
+            }
+        }
+        const loc = up();
+        if (loc) {
+            const op = loc.optionsWithIndex?.find((o: any) => /climb-up/i.test(o.text ?? ''))?.opIndex ?? 1;
+            await s.direct({ type: 'interactLoc', locId: loc.id, x: loc.x, z: loc.z, optionIndex: op, reason: 'SDK' }).catch(() => undefined);
+            if (await waitUntil(s, () => (pos()?.worldZ ?? 9999) < 9000, { timeoutTicks: 12 })) {
+                return { ok: true, moved: true };
+            }
+        } else {
+            await waitTicks(s, 1);
+        }
+    }
+    return inKoscheiArena(pos())
+        ? { ok: false, moved: false, detail: 'failed exiting Koschei arena' }
+        : { ok: true, moved: true };
+}
+
 export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; detail?: string }> {
     const st = () => s.sdk.getState();
     const pos = () => st()?.player;

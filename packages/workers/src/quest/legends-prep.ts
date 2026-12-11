@@ -2,6 +2,8 @@
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
+import { isShopItemDrained } from '../../../core/src/shop-memory';
+import { waitOfflineText } from '../../../core/src/wait-offline';
 import { smithRecipe } from '../bank-artisan/recipes';
 import {
     LEGENDS_ANTIPOS,
@@ -183,8 +185,22 @@ async function acquireLockpickAndMagicGuild(
     needLockpick: boolean,
     knifeId?: number,
 ): Promise<void> {
-    const needRunes = needSoul > 0 || needWater > 0 || needMind > 0 || needEarth > 0 || needLaw > 0 || needAir > 0;
-    if (!needRunes && !needLockpick) return;
+    const requestedRuneIds: number[] = [
+        ...(needSoul > 0 ? [LEGENDS_ITEMS.soul] : []),
+        ...(needLaw > 0 || (needLockpick && q.cnt(LEGENDS_ITEMS.law) < 2) ? [LEGENDS_ITEMS.law] : []),
+        ...(needWater > 0 || (needLockpick && q.cnt(LEGENDS_ITEMS.water) < 2) ? [LEGENDS_ITEMS.water] : []),
+        ...(needMind > 0 ? [LEGENDS_ITEMS.mind] : []),
+        ...(needEarth > 0 ? [LEGENDS_ITEMS.earth] : []),
+        ...(needAir > 0 || (needLockpick && q.cnt(LEGENDS_ITEMS.air) < 6) ? [LEGENDS_ITEMS.air] : []),
+        ...(needLockpick && q.cnt(LEGENDS_ITEMS.fire) < 2 ? [LEGENDS_ITEMS.fire] : []),
+    ];
+    const needRunes = requestedRuneIds.some(id => !isShopItemDrained(/magic store owner/i, id));
+    if (!needRunes && !needLockpick) {
+        if (needSoul > 0 && q.cnt(LEGENDS_ITEMS.soul) === 0) {
+            await q.fail(`legends-prep Magic Store Owner Soul rune shelf drained (${waitOfflineText(300)})`);
+        }
+        return;
+    }
     await q.travel('to yanille magic guild', { x: 2599, z: 3088, tol: 2 });
     if (needRunes) {
         for (let i = 0; i < 6 && x(q) >= 2597; i++) {
@@ -219,6 +235,9 @@ async function acquireLockpickAndMagicGuild(
             if (door) await q.opLoc(door, 1);
             await q.waitUntil(() => x(q) >= 2597, 8);
         }
+    }
+    if (needSoul > 0 && q.cnt(LEGENDS_ITEMS.soul) === 0) {
+        await q.fail(`legends-prep Magic Store Owner Soul rune shelf drained (${waitOfflineText(300)})`);
     }
     if (!needLockpick) return;
     await q.walk('to yanille web', [{ x: 2569, z: 3117, tol: 1 }]);
@@ -1042,7 +1061,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
         if (miss.needSoul > 0 && (bank[LEGENDS_ITEMS.soul] ?? 0) < 1) {
-            await q.fail('legends-prep missing Soul rune after Magic Guild');
+            await q.fail(`legends-prep missing Soul rune after Magic Guild (${waitOfflineText(300)})`);
         }
     }
     if ((bank[LEGENDS_ITEMS.law] ?? 0) < 2) {

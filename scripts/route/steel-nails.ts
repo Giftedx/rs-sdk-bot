@@ -6,7 +6,7 @@
 // smelting.rs2:103, Smithing 30) and smiths the nails on Doric's anvil (2950,3451; Doric's Quest is complete). The nails
 // stay in the pack for the quest sweep. Run after knights-sword: Smithing 82.
 // Usage: bun scripts/route/steel-nails.ts <account> [nails=12]
-import { ensureBankOpen } from '../../packages/core/src/bank-trip';
+import { OVERWORLD_BANKS, ensureBankOpen, findNearestBank } from '../../packages/core/src/bank-trip';
 import { accountOf, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -37,13 +37,15 @@ export const steelBarsFor = (nails: number, held = 0) => Math.max(0, Math.ceil((
 /** Chooses the nearest bank first when starting far from Falador so banked nails avoid a cross-map walk. */
 export function pickInitialBank(
     pos: { x: number; z: number; level: number } | undefined,
-    banks: readonly { x: number; z: number; level: number }[],
+    banks?: readonly { x: number; z: number; level: number }[],
 ): { x: number; z: number; level: number } {
     if (!pos) return FALADOR_WEST_BANK;
     if (pos.level === 0 && Math.max(Math.abs(pos.x - FALADOR_WEST_BANK.x), Math.abs(pos.z - FALADOR_WEST_BANK.z)) <= 80) {
         return FALADOR_WEST_BANK;
     }
-    const first = banks[0] ?? FALADOR_WEST_BANK;
+    const candidates = banks ?? OVERWORLD_BANKS.map(b => b.coord);
+    const first = candidates.length > 0 ? candidates[0] : (banks === undefined ? findNearestBank(pos).coord : FALADOR_WEST_BANK);
+    if (!first) return FALADOR_WEST_BANK;
     if (first.level === 0 && Math.max(Math.abs(first.x - FALADOR_WEST_BANK.x), Math.abs(first.z - FALADOR_WEST_BANK.z)) <= 20) {
         return FALADOR_WEST_BANK;
     }

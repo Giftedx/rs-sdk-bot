@@ -2,11 +2,12 @@
 // Miscellania), and 20 limpwurt roots + Fletching 65 Yew shortbow (Temple of Ikov).
 // Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov> [CAP=<ticks>]
 import { accountOf, finish, getWorld, openBot, sessionDied, settle } from '../../packages/core/src/bot';
-import { ensureBankOpen } from '../../packages/core/src/bank-trip';
+import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { componentId } from '../../packages/core/src/logout';
+import { questFlags } from '../../packages/core/src/quest-status';
 import { defaultEatAt } from '../../packages/core/src/sustain';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
@@ -20,7 +21,7 @@ import { attackNpcNonBlocking, equipBatchFastOrBot, isNpcTargetingMe, isNpcTarge
 import { sharkSpot } from '../../packages/workers/src/gather/fishing';
 import { dropSlotsBurst, knifeCut } from '../../packages/workers/src/gather/knife-reset';
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
-import { leaveLighthouse } from '../../packages/workers/src/quest/sweep-travel';
+import { leaveKoscheiArena, leaveLighthouse } from '../../packages/workers/src/quest/sweep-travel';
 
 const CATHERBY_BANK = { x: 2809, z: 3441, level: 0 };
 const ARHEIN_SHOP = { x: 2804, z: 3430, level: 0 };
@@ -188,7 +189,49 @@ async function buyFromShopNpc(s: Session, npcRe: RegExp, itemId: number, count: 
 }
 
 async function prepSharks(s: Session, deadlineTick: number) {
-    await openBankAt(s, CATHERBY_BANK, 'Catherby bank');
+    await waitUntil(s, () => (questFlags((s as { client?: unknown }).client) ?? []).some(q => q.state !== 'unknown'), { timeoutTicks: 10 });
+    const vikingState = questFlags((s as { client?: unknown }).client)?.find(q => q.name === 'The Fremennik Trials')?.state;
+    const pNow = s.sdk.getState()?.player;
+    const startBank = vikingState === 'started' && pNow
+        ? (nearestBanks({ x: pNow.worldX, z: pNow.worldZ, level: pNow.level }, accountOf(s))[0] ?? CATHERBY_BANK)
+        : CATHERBY_BANK;
+    await openBankAt(s, startBank, vikingState === 'started' ? 'viking resume bank' : 'Catherby bank');
+    if (vikingState === 'started') {
+        await depositPack(s, () => false);
+        const curHp = s.sdk.getSkill('Hitpoints')?.level ?? 99;
+        if (curHp < 75) {
+            const foodIds = [...HOBGOBLIN_FOOD_IDS, 1891] as const;
+            const toTake = Math.min(10, Math.max(1, Math.ceil((85 - curHp) / 7)));
+            const reqs: Array<{ id: number; amount: number }> = [];
+            let left = toTake;
+            for (const fid of foodIds) {
+                if (left <= 0) break;
+                const row = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === fid && i.count > 0);
+                if (!row) continue;
+                const take = Math.min(left, row.count);
+                reqs.push({ id: fid, amount: take });
+                left -= take;
+            }
+            if (reqs.length > 0) await withdrawBatchFast(s as any, reqs);
+            await s.bot.closeBank();
+            for (let i = 0; i < 12 && (s.sdk.getSkill('Hitpoints')?.level ?? 99) < 75 && s.tick() < deadlineTick; i++) {
+                const foodItem = foodIds.map(id => inv(s).find(x => x.id === id)).find(Boolean);
+                if (!foodItem) break;
+                const beforeCount = held(s, foodItem.id);
+                const op = foodItem.optionsWithIndex?.find(o => /eat/i.test(o.text))?.opIndex ?? 1;
+                await s.direct({ type: 'useInventoryItem', slot: foodItem.slot, optionIndex: op, reason: 'viking resume heal' });
+                await waitUntil(s, () => held(s, foodItem.id) < beforeCount || s.tick() >= deadlineTick, { timeoutTicks: 5 });
+            }
+            if (inv(s).length > 0) {
+                await openBankAt(s, startBank, 'viking resume bank deposit');
+                await depositPack(s, () => false);
+                await s.bot.closeBank();
+            }
+            return;
+        }
+        await s.bot.closeBank();
+        return;
+    }
     let hasShark = held(s, RAW_SHARK) + banked(s, RAW_SHARK) >= 1;
     let bankedCoins = banked(s, COINS);
     const needCoins = () => held(s, COINS) + bankedCoins < VIKING_MIN_COINS;
@@ -1079,6 +1122,8 @@ if (import.meta.main) {
         const deadlineTick = s.tick() + cap;
         const lh = await leaveLighthouse(s);
         if (!lh.ok) throw Error(lh.detail ?? 'Lighthouse exit failed');
+        const ka = await leaveKoscheiArena(s);
+        if (!ka.ok) throw Error(ka.detail ?? 'Koschei arena exit failed');
         if (mode === 'sharks') await prepSharks(s, deadlineTick);
         else if (mode === 'misc') await prepMisc(s, deadlineTick);
         else await prepIkov(s, deadlineTick);

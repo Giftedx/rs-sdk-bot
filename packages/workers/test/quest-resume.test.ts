@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
-import { arenaFrom, arenaJournalStage, ballJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, tbwtFrom, tbwtJournalStage, tbwtSpent } from '../src/quest/resume';
+import { arenaFrom, arenaJournalStage, ballJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, tbwtFrom, tbwtJournalStage, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
@@ -684,6 +684,28 @@ describe('tbwt resume', () => {
         expect(resumeStart(QUEST_RESUME.horror!, 'Horror from the Deep', 10)).toEqual({
             kind: 'refuse',
             reason: 'refused: Horror from the Deep journal stage 10 is complete',
+        });
+    });
+
+    test('viking journal stages map Koschei Form 4 / 7-votes resumes cleanly', () => {
+        expect(vikingJournalStage('I can start this quest by speaking to Chieftain Brundt')).toBeUndefined();
+        expect(vikingJournalStage(
+            'I have six votes so far | I now have the Seer\'s vote at the council | I need to fight Koschei to the death in unarmed combat',
+        )).toBe(8);
+        expect(vikingJournalStage('I have seven votes! I should go speak to Brundt again')).toBe(9);
+        expect(vikingJournalStage('An honorary member. QUEST COMPLETE!')).toBe(10);
+        expect([8, 9, 5, 10].map(vikingFrom)).toEqual([8, 9, undefined, undefined]);
+        expect(questEntry('viking', 'The Fremennik Trials', 'started')).toEqual({ kind: 'resume', resume: QUEST_RESUME.viking! });
+        expect(resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', 8)).toEqual({
+            kind: 'resume',
+            from: 8,
+            spent: [...VIKING_ALL_PRESET_ITEMS],
+            held: [],
+            extra: [],
+        });
+        expect(resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', 10)).toEqual({
+            kind: 'refuse',
+            reason: 'refused: The Fremennik Trials journal stage 10 is complete',
         });
     });
 });

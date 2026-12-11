@@ -3379,3 +3379,53 @@ test('buyFromShops keeps buying subsequent items from an open alt shop instead o
         resetDrainedShopsForTest();
     }
 });
+
+test('castable and hasNoTeleportCargo block standard teleports while carrying quest cargo (4033/1842)', async () => {
+    const { castable, hasNoTeleportCargo } = await import('../src/quest/teleport-runes');
+    const runesOnly = (id: number) => (id === 563 ? 5 : id === 556 ? 20 : id === 554 ? 5 : 0);
+    expect(hasNoTeleportCargo(runesOnly)).toBe(false);
+    expect(castable('magic:varrock_teleport', runesOnly, [], 99)).toBe(true);
+
+    const withMonkey = (id: number) => (id === 4033 ? 1 : runesOnly(id));
+    expect(hasNoTeleportCargo(withMonkey)).toBe(true);
+    expect(castable('magic:varrock_teleport', withMonkey, [], 99)).toBe(false);
+
+    const withBarrel = (id: number) => (id === 1842 ? 1 : runesOnly(id));
+    expect(hasNoTeleportCargo(withBarrel)).toBe(true);
+    expect(castable('magic:varrock_teleport', withBarrel, [], 99)).toBe(false);
+});
+
+test('inKoscheiArena and leaveKoscheiArena detect and exit level-2 Koschei arena via ladder 4188', async () => {
+    const { inKoscheiArena, leaveKoscheiArena } = await import('../src/quest/sweep-travel');
+    expect(inKoscheiArena({ worldX: 2654, worldZ: 10068, level: 2 })).toBe(true);
+    expect(inKoscheiArena({ worldX: 2666, worldZ: 3694, level: 0 })).toBe(false);
+
+    let pos = { worldX: 2670, worldZ: 10097, level: 2 };
+    const callbacks = new Set<() => void>();
+    const s = {
+        tick: () => 1,
+        onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+        sdk: {
+            getState: () => ({
+                player: pos,
+                nearbyLocs: pos.worldZ > 9000
+                    ? [{ id: 4188, name: 'Ladder', x: 2671, z: 10098, distance: 1, optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }] }]
+                    : [],
+            }),
+        },
+        direct: async (a: any) => {
+            if (a.type === 'interactLoc' && a.locId === 4188) {
+                pos = { worldX: 2666, worldZ: 3694, level: 0 };
+            }
+            return { success: true };
+        },
+        bot: { walkTo: async () => ({ success: true }) },
+    } as any;
+    const timer = setInterval(() => { for (const cb of callbacks) cb(); }, 2);
+    try {
+        expect(await leaveKoscheiArena(s)).toEqual({ ok: true, moved: true });
+        expect(await leaveKoscheiArena(s)).toEqual({ ok: true, moved: false });
+    } finally {
+        clearInterval(timer);
+    }
+});

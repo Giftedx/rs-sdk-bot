@@ -95,7 +95,7 @@ export interface RandomEventOptions {
     guard?: { tables: LootTables; minValue: number } | null;
     // The flee guard: at `hp` or less of the maximum Hitpoints, with no food in the pack, the player runs out of the
     // reach of the NPC that attacks it and stays held; `onSafe` then ends the session. Null or undefined: off.
-    flee?: { hp: number; onSafe(detail: string): void } | null;
+    flee?: { hp: number; onSafe(detail: string): void; plannedLowHp?: () => boolean } | null;
 }
 
 export interface LootWatchOptions {

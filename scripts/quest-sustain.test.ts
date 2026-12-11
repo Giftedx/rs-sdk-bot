@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {selectQuestFood,startQuestSustain,questFoodDefinitions,defaultEatAt} from './quest-sustain';
+import {ANTIPOISON_IDS,selectQuestFood,startQuestSustain,questFoodDefinitions,defaultEatAt} from './quest-sustain';
 import {waitUntil} from '../packages/core/src/ticks';
 
 const item=(id:number,slot=0,count=1,op=1)=>({id,slot,count,optionsWithIndex:[{text:'Eat',opIndex:op}]});
@@ -109,4 +109,30 @@ test('startQuestSustain holds non-danger eats while bank or shop is open, then e
  await damagedBank.step();
  expect(damagedBank.sent.length).toBe(1);
  eDamaged.stop();
+});
+
+test('startQuestSustain drinks lowest-dose unreserved antipoison when poisoned unless blocked by calm service window',async()=>{
+ const antiItem=(id:number,slot:number)=>({id,slot,count:1,optionsWithIndex:[{text:'Drink',opIndex:1}]});
+ const base=(inv:any[],gameMessages:any[],extra:any={})=>({
+  skills:[{name:'Hitpoints',level:80,baseLevel:99}],
+  inventory:inv,
+  gameMessages,
+  ...extra,
+ });
+ const g=game(base([item(385,0),antiItem(2446,1),antiItem(179,2)],[{text:'You have been poisoned!'}]) as any);
+ const e=startQuestSustain(g.s,{food:[385],eatAt:40,reserved:{179:1}});
+ // Pre-existing poison message before start does not fire on tick 1 without a fresh message.
+ await g.step();
+ expect(g.sent).toHaveLength(0);
+
+ // New poison message drinks unreserved 2446 while skipping reserved 179.
+ g.set(base([item(385,0),antiItem(2446,1),antiItem(179,2)],[{text:'You have been poisoned!'},{text:'You have been poisoned!'}],{bank:{isOpen:true}}) as any);
+ await g.step();
+ expect(g.sent).toHaveLength(0);
+
+ g.set(base([item(385,0),antiItem(2446,1),antiItem(179,2)],[{text:'You have been poisoned!'},{text:'You have been poisoned!'}]) as any);
+ await g.step();
+ expect(g.sent).toEqual([{type:'useInventoryItem',slot:1,optionIndex:1,reason:'SDK antipoison'}]);
+ expect(ANTIPOISON_IDS[0]).toBe(179);
+ e.stop();
 });

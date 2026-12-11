@@ -61,6 +61,13 @@ export function spellLevel(comp: string, teleports?: readonly Tele[]): number | 
     return t.requires?.find(r => r.type === 'skill' && r.skill === 'magic')?.level ?? 1;
 }
 
+// Standard teleports cannot leave with quest cargo: Monkey Madness monkey (4033) or Tourist Trap Ana in barrel (1842).
+export const NO_TELEPORT_CARGO_IDS = [4033, 1842] as const;
+
+export function hasNoTeleportCargo(count: (id: number) => number): boolean {
+    return NO_TELEPORT_CARGO_IDS.some(id => count(id) > 0);
+}
+
 export function castable(
     comp: string,
     count: (id: number) => number,
@@ -69,6 +76,7 @@ export function castable(
     teleports?: readonly Tele[],
     staffs: readonly Staff[] = load().staffs,
 ): boolean {
+    if (hasNoTeleportCargo(count)) return false;
     const t = findTeleport(comp, teleports);
     if (!t) return false;
     const level = t.requires?.find(r => r.type === 'skill' && r.skill === 'magic')?.level ?? 1;

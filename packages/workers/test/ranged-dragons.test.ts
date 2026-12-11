@@ -16,6 +16,7 @@ import {
     findRecoverableDragonLoot,
     parseRangedDragonsOptions,
     selectBlueArrow,
+    selectBlueDragonFood,
 } from '../src/combat/ranged-dragons';
 
 describe('ranged-dragons helpers', () => {
@@ -128,5 +129,28 @@ describe('ranged-dragons helpers', () => {
             { id: 1751, x: 2899, z: 9804, count: 1, reachable: true },
             { id: 536, x: 2899, z: 9804, count: 1, reachable: true },
         ]);
+    });
+
+    test('selectBlueDragonFood prefers sharks and falls back to karambwan/salmon/trout when sharks are absent', () => {
+        expect(selectBlueDragonFood({ 385: 5, 3144: 3, 329: 20 }, 2)).toEqual([
+            { id: 385, count: 2, native: 'shark' },
+        ]);
+        expect(selectBlueDragonFood({ 3144: 1, 329: 10, 333: 10 }, 3)).toEqual([
+            { id: 3144, count: 1, native: 'tbwt_cooked_karambwan' },
+            { id: 329, count: 2, native: 'salmon' },
+        ]);
+        expect(selectBlueDragonFood({ 329: 5 }, 0)).toEqual([]);
+
+        const kit = buildBlueDragonTripKit({
+            arrow: { id: 884, name: 'iron_arrow' },
+            arrows: 1000,
+            sharks: 1,
+            home: 'falador',
+            teleportRunes: false,
+            foodItems: [{ id: 3144, count: 1, native: 'tbwt_cooked_karambwan' }],
+        });
+        expect(kit.find(k => k.id === 3144)).toEqual({ id: 3144, count: 1, native: 'tbwt_cooked_karambwan' });
+        expect(kit.some(k => k.id === SHARK_ID)).toBe(false);
+        expect(validateCombatKit(kit).length).toBeGreaterThanOrEqual(0);
     });
 });

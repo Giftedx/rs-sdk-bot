@@ -46,6 +46,8 @@ export interface AccountView {
     completeQuests: Set<string>;
     /** Coins in the pack and in the last observed bank. */
     coins: number;
+    /** Lower-cased item names held in inventory, bank, or equipment. */
+    ownedItems?: Set<string>;
 }
 
 /** Coins a tick at the Ardougne knights (planner thieve-knights coins.perTick, research/goldfarm.md). */
@@ -53,7 +55,7 @@ export const KNIGHT_COINS_PER_TICK = 11.95;
 const COINS = 'coins';
 
 export function parseStatusView(raw: unknown, account: string): AccountView | null {
-    const row = raw as { name?: unknown; skills?: unknown; quests?: unknown; inventory?: unknown; bank?: unknown } | null;
+    const row = raw as { name?: unknown; skills?: unknown; quests?: unknown; inventory?: unknown; bank?: unknown; equipment?: unknown } | null;
     if (!row || typeof row.name !== 'string' || row.name.toLowerCase() !== account.toLowerCase()) return null;
     const skills: Record<string, number> = {};
     for (const k of Array.isArray(row.skills) ? row.skills : []) {
@@ -66,13 +68,27 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
         if (typeof f.name === 'string' && f.state === 'complete') completeQuests.add(f.name.toLowerCase());
     }
     let coins = 0;
+    const ownedItems = new Set<string>();
     for (const list of [row.inventory, row.bank]) {
         for (const i of Array.isArray(list) ? list : []) {
             const it = i as { name?: unknown; count?: unknown };
             if (typeof it.name === 'string' && it.name.toLowerCase() === COINS && typeof it.count === 'number') coins += it.count;
         }
     }
-    return { skills, completeQuests, coins };
+    for (const list of [row.inventory, row.bank, row.equipment]) {
+        for (const i of Array.isArray(list) ? list : []) {
+            const it = i as { name?: unknown; count?: unknown };
+            if (typeof it.name === 'string' && it.name.length > 0 && (it.count === undefined || (typeof it.count === 'number' && it.count > 0))) {
+                ownedItems.add(it.name.toLowerCase());
+            }
+        }
+    }
+    return { skills, completeQuests, coins, ownedItems };
+}
+
+/** True when all target item names for a stage are already observed in inventory, bank, or equipment. */
+export function rowItemsSatisfied(items: readonly string[] | undefined, view: AccountView | null): boolean {
+    return !!view?.ownedItems && !!items?.length && items.every(name => view.ownedItems!.has(name.toLowerCase()));
 }
 
 /**
@@ -941,31 +957,41 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
 
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
-    const farm = coinFarmStep(info.coinCost, view());
+    const curView = view();
+    const itemOnlySatisfied = info.spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(info.spec.items, curView);
+    const farm = itemOnlySatisfied ? null : coinFarmStep(info.coinCost, curView);
     if (farm && 'error' in farm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${farm.error}`);
     if (farm) {
         emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: info.coinCost, short: farm.short, step: farm.text })}`);
         await runStep(farm.text);
     }
     let ran = 0, skipped = 0;
-    for (const step of info.spec.steps) {
-        if (step.quest && activeSession && !activeEnded) {
-            const liveComplete = questFlags((activeSession as { client?: unknown }).client)
-                ?.some(q => q.state === 'complete' && q.name.toLowerCase() === step.quest!.toLowerCase());
-            if (liveComplete) {
+    if (itemOnlySatisfied) {
+        const ownedReason = `items already owned: ${info.spec.items!.join(', ')}`;
+        for (const step of info.spec.steps) {
+            skipped++;
+            emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: ownedReason })}`);
+        }
+    } else {
+        for (const step of info.spec.steps) {
+            if (step.quest && activeSession && !activeEnded) {
+                const liveComplete = questFlags((activeSession as { client?: unknown }).client)
+                    ?.some(q => q.state === 'complete' && q.name.toLowerCase() === step.quest!.toLowerCase());
+                if (liveComplete) {
+                    skipped++;
+                    emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: `${step.quest} complete (live)` })}`);
+                    continue;
+                }
+            }
+            const d = stepDecision(step, view());
+            if (!d.run) {
                 skipped++;
-                emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: `${step.quest} complete (live)` })}`);
+                emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: d.why })}`);
                 continue;
             }
+            ran++;
+            await runStep(step.text, step);
         }
-        const d = stepDecision(step, view());
-        if (!d.run) {
-            skipped++;
-            emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: d.why })}`);
-            continue;
-        }
-        ran++;
-        await runStep(step.text, step);
     }
     emit(`PLAN_ROW_DONE ${JSON.stringify({ stage: stage.id, ran, skipped })}`);
     // Reuse the active session from the final worker to emit STAGE_STATE right before logout; only open a fresh
