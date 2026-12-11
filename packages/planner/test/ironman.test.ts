@@ -262,9 +262,9 @@ test('fresh strict start: no early dragon bones, 3t Draynor uses the steel axe, 
     // from its spawn) and the steel rung is gone.
     expect(byId.get('mine-zoo-iron')!.requires).toEqual(['fletch-10-unlock']);
     expect(byId.has('pickaxe-upgrade')).toBe(false);
-    // The stage picks 35,000 coins at the knight before it pays 32,000 for the pickaxe, so the row nets coins.
-    expect(byId.get('rune-pickaxe')!.coins).toMatchObject({ gain: 2950 });
-    expect(byId.get('rune-pickaxe')!.coins!.cost).toBeUndefined();
+    // The row pays 32,000 banked coins for the pickaxe; plan-row-live.ts farms only a shortfall of that cost.
+    expect(byId.get('rune-pickaxe')!.coins).toMatchObject({ cost: 32000 });
+    expect(byId.get('rune-pickaxe')!.coins!.gain).toBeUndefined();
     expect(byId.has('mine-craft-shilo')).toBe(false);
     expect(byId.has('dueling-rings')).toBe(false);
 
