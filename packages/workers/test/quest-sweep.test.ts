@@ -2844,6 +2844,48 @@ test('D-001 walkFar routes directly from Watchtower top (2934, 4714, 2) to Yanil
  expect(logs.some(l => l.startsWith('QUEST_SWEEP_DOWN '))).toBe(false);
 });
 
+test('walkFar hands a goal the sweep plan proved has no route to goTo and walks no ground hop toward it', async () => {
+ // Tourist Trap's hammer spawn at 2989,3061 from the Shantay Pass (plan-13 live log): the hops walked to Draynor and on
+ // to 3002,3133 before goTo found no route.
+ const logs: string[] = [];
+ const origLog = console.log;
+ const routed: Array<{ x: number; z: number; level: number }> = [];
+ const session: any = {
+  sdk: { getState: () => ({ player: { worldX: 3304, worldZ: 3124, level: 0 }, inventory: [], equipment: [], skills: [] }) },
+  tick: () => 0,
+ };
+ const world: any = { navigationGraph: () => ({ transports: [] }), route: () => ({ ok: false, reason: 'no_route' }) };
+ const to = { x: 2989, z: 3061, level: 0 };
+ const noRoute = { ok: false, reason: 'precondition', detail: 'no route to 2989,3061,0' };
+ console.log = (msg?: unknown) => { logs.push(String(msg ?? '')); };
+ try {
+  const res = await (walkFar as any)(session, world, to, 100, { router: async (t: typeof to) => { routed.push(t); return noRoute; } });
+  expect(res).toEqual(noRoute);
+ } finally {
+  console.log = origLog;
+ }
+ expect(routed).toEqual([to]);
+ expect(logs.some(l => l.startsWith('QUEST_SWEEP_HOP '))).toBe(false);
+ expect(logs.find(l => l.startsWith('QUEST_SWEEP_SPELL '))).toContain('"noRoute":true');
+});
+
+test('sweepPlanOutcome tells a proved no route from a search that ran out of budget or faulted', async () => {
+ const { sweepPlanOutcome } = await import('../src/quest/sweep-travel');
+ const from = { x: 3304, z: 3124, level: 0 }, to = { x: 2989, z: 3061, level: 0 }, acct = { items: [], counts: {}, coins: 0, skills: {}, quests: {} } as any;
+ expect(await sweepPlanOutcome({ offThread: false, route: () => ({ ok: false, reason: 'no_route' }) } as any, from, to, acct)).toEqual({ plan: null, noRoute: true });
+ expect(await sweepPlanOutcome({ offThread: false, route: () => ({ ok: false, reason: 'budget' }) } as any, from, to, acct)).toEqual({ plan: null, noRoute: false });
+ const off = { offThread: true } as any;
+ expect(await sweepPlanOutcome(off, from, to, acct, 5000, async () => ({ status: 'no_route', plan: null }))).toEqual({ plan: null, noRoute: true });
+ expect(await sweepPlanOutcome(off, from, to, acct, 5000, async () => ({ status: 'timeout', plan: null }))).toEqual({ plan: null, noRoute: false });
+ const origLog = console.log;
+ console.log = () => {};
+ try {
+  expect(await sweepPlanOutcome(off, from, to, acct, 5000, async () => { throw Error('route worker failed'); })).toEqual({ plan: null, noRoute: false });
+ } finally {
+  console.log = origLog;
+ }
+});
+
 test('OPT-022 sweep batching coalesces duplicate withdrawals, pre-stages shared hub items, and batches wearQuestKit', async () => {
  const { coalesceItems, prestageSharedHubItems, prestageBankHubItems, wearQuestKit } = await import('../src/quest/sweep');
  expect(coalesceItems([{ id: 563, count: 2 }, { id: 379, count: 4 }, { id: 563, count: 3 }, { id: 995, count: 0 }])).toEqual([

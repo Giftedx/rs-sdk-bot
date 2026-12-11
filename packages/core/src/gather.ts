@@ -43,4 +43,4 @@ export {
     type MagicKit,
 } from './gather/combat';
 export { gatherPlan } from './gather/plan';
-export { gatherItems, useMenuChoice } from './gather/execute';
+export { gatherItems, noRouteLast, useMenuChoice } from './gather/execute';

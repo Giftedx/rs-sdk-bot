@@ -10,7 +10,7 @@ import { TINDERBOX } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { questFlags } from '../../../core/src/quest-status';
-import { planTripOffThread } from '../../../core/src/route-plan';
+import { planTripOffThread, planTripOffThreadOutcome, type PlanTripOutcome } from '../../../core/src/route-plan';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import type { TripPlan } from '../../../core/src/trip';
 import { loadTravel } from '../../../core/src/travel';
@@ -99,16 +99,34 @@ export async function sweepPlan(
     budgetMs = SWEEP_PLAN_BUDGET_MS,
     offThreadPlan = planTripOffThread,
 ): Promise<Pick<TripPlan, 'cost' | 'legs'> | null> {
+    const outcome = await sweepPlanOutcome(world, from, to, acct, budgetMs, async (f, t, a, stock, ms) => {
+        const plan = await offThreadPlan(f, t, a, stock, ms);
+        return plan ? { status: 'ok', plan } : { status: 'budget', plan: null };
+    });
+    return outcome.plan;
+}
+
+// The sweep plan and whether its search proved that no route exists. A search that ran out of budget, timed out or
+// faulted proves nothing.
+export async function sweepPlanOutcome(
+    world: World,
+    from: Tile,
+    to: Tile,
+    acct: Account,
+    budgetMs = SWEEP_PLAN_BUDGET_MS,
+    offThreadOutcome: (from: Tile, to: Tile, acct: Account, stock: undefined, budgetMs: number) => Promise<PlanTripOutcome> = planTripOffThreadOutcome,
+): Promise<{ plan: Pick<TripPlan, 'cost' | 'legs'> | null; noRoute: boolean }> {
     if (!world.offThread) {
         const d = world.route(from, to, acct, { deadline: performance.now() + budgetMs });
-        return d.ok ? { cost: d.cost, legs: d.legs } : null;
+        return d.ok ? { plan: { cost: d.cost, legs: d.legs }, noRoute: false } : { plan: null, noRoute: d.reason === 'no_route' };
     }
     try {
-        return await offThreadPlan(from, to, acct, undefined, budgetMs);
+        const r = await offThreadOutcome(from, to, acct, undefined, budgetMs);
+        return { plan: r.plan, noRoute: r.status === 'no_route' };
     } catch (error) {
         if (executionContext.getStore()?.signal?.aborted) throw error;
         console.log(`QUEST_SWEEP_PLAN_FAULT ${JSON.stringify({ from, to, error: String(error).slice(0, 160) })}`);
-        return null;
+        return { plan: null, noRoute: false };
     }
 }
 
@@ -1342,11 +1360,15 @@ async function walkFarLegs(
         const plan = await sweepPlan(world, curPos, to, acct);
         if (plan) return router(to, { from: curPos, to, plan });
     } else if (curPos.level === 0 && to.level === 0 && straight > 30 && !crossesWilderness(curPos, to)) {
-        const plan = await sweepPlan(world, curPos, to, acct);
+        const { plan, noRoute } = await sweepPlanOutcome(world, curPos, to, acct);
         const fastEdge = plan?.legs.find((l) => l.kind === 'travel');
         const significantShortcut = !!plan && (!!fastEdge || plan.cost + 20 < straight);
-        console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false })}`);
+        console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false, ...(noRoute ? { noRoute } : {}) })}`);
         if (significantShortcut && plan) return router(to, { from: curPos, to, plan });
+        // A search that proved no route (without the bank) goes to goTo, which searches again with the bank and walks
+        // only a route it finds. The ground hops walk toward the goal before any search: Tourist Trap's hammer gather
+        // walked from Draynor to 3002,3133 for the spawns at 2989,3061 and 2963,3058, then found no route to either.
+        if (noRoute) return router(to);
     }
     const ground = async (t: Tile): Promise<Walked> => {
         if (stopped()) return STOPPED;

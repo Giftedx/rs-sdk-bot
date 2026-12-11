@@ -535,6 +535,11 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:herogloves-owned-sweep', script: 'scripts/aio-quester.ts', preset: 'quest_herogloves-owned', scriptArgs: ['sweep', 'herogloves-owned'], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS['quest_herogloves-owned']!, position: { x: 2726, z: 3492, level: 0 }, inventory: [], bank: PRESETS['quest_herogloves-owned']!.inventory,
         equipment: [{ id: 1163, count: 1, slot: 0 }, { id: 1127, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }] } },
+    // The Tourist Trap sweep from the Shantay Pass with no hammer (IronHaggis stage 13): the nearest hammer spawns
+    // (2989,3061 and 2963,3058) have no route, and the gather takes the hammer at 2975,3368,1.
+    { key: 'extra:sweep-desertrescue-hammer-shantay', script: 'scripts/aio-quester.ts', preset: 'quest_desertrescue', scriptArgs: ['sweep', 'desertrescue'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3304, z: 3124, level: 0 }, inventory: (PRESETS.quest_desertrescue!.inventory ?? []).filter(i => i.id !== 2347) },
+      pass: s => ok(s) && /^QUEST_SWEEP_GATHER \{"item":2347,"how":"spawn","count":1,"held":1/m.test(s) },
   ];
 }
 
