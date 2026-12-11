@@ -277,3 +277,44 @@ export function isTransientStageFailure(exitCode: number, text: string): boolean
     if (/LIVE_ANOMALY|CHECKPOINT_S|STAGE_STATE|LOOP_[A-Z]/.test(text)) return false;
     return /fleet swarm claim authority unavailable|ETIMEDOUT|ECONNREFUSED|ECONNRESET|GitCredentialManager/i.test(text);
 }
+
+/** The state of the newest receipt of `account` in receipts.jsonl (live-runner.ts writeReceipt) that holds one. */
+export function lastReceiptState(receiptsFile: string, account: string): { stage: string; finishedAt: string; state: StageState } | undefined {
+    if (!existsSync(receiptsFile)) return undefined;
+    const lines = readFileSync(receiptsFile, 'utf8').split(/\r?\n/);
+    const want = account.toLowerCase();
+    for (let i = lines.length - 1; i >= 0; i--) {
+        const line = lines[i]!.trim();
+        if (!line) continue;
+        try {
+            const r = JSON.parse(line) as Partial<StageReceipt>;
+            if (r.account?.toLowerCase() === want && r.state && r.stage && r.finishedAt) return { stage: r.stage, finishedAt: r.finishedAt, state: r.state };
+        } catch { /* a truncated line is not evidence */ }
+    }
+    return undefined;
+}
+
+export interface StageDrift {
+    /** The stage whose receipt holds the state compared against. */
+    since: string;
+    /** XP gained per skill since that receipt. */
+    skills: Record<string, number>;
+}
+
+/**
+ * The skill XP the account gained between the last stage receipt and the first login of this stage: play that no
+ * stage of this run made (another process logged the account in). Its logged-in ticks are in no stage ledger, though
+ * they count on the boards. Undefined when no skill gained XP.
+ */
+export function stageDrift(
+    prev: { stage: string; state: Pick<StageState, 'skills'> } | undefined,
+    now: Readonly<Record<string, number>>,
+): StageDrift | undefined {
+    if (!prev) return undefined;
+    const skills: Record<string, number> = {};
+    for (const [name, xp] of Object.entries(now)) {
+        const before = prev.state.skills[name];
+        if (typeof before === 'number' && xp > before) skills[name] = xp - before;
+    }
+    return Object.keys(skills).length ? { since: prev.stage, skills } : undefined;
+}
