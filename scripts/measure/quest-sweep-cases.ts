@@ -578,6 +578,13 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:herogloves-owned-sweep', script: 'scripts/aio-quester.ts', preset: 'quest_herogloves-owned', scriptArgs: ['sweep', 'herogloves-owned'], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS['quest_herogloves-owned']!, position: { x: 2726, z: 3492, level: 0 }, inventory: [], bank: PRESETS['quest_herogloves-owned']!.inventory,
         equipment: [{ id: 1163, count: 1, slot: 0 }, { id: 1127, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }] } },
+    // The Tourist Trap sweep from the Shantay Pass with no hammer (IronHaggis stage 13): the nearest hammer spawns
+    // (2989,3061 and 2963,3058) have no route, and the gather takes the hammer at 2975,3368,1. The live stage ran with
+    // QUEST_SWEEP_STRICT_SOURCES=1 and 645 coins.
+    { key: 'extra:sweep-desertrescue-hammer-shantay', script: 'scripts/aio-quester.ts', preset: 'quest_desertrescue', scriptArgs: ['sweep', 'desertrescue', 'QUEST_SWEEP_STRICT_SOURCES=1'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3304, z: 3124, level: 0 },
+        inventory: [...(PRESETS.quest_desertrescue!.inventory ?? []).filter(i => i.id !== 2347), { id: 995, count: 645 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_GATHER \{"item":2347,"how":"spawn","count":1,"held":1/m.test(s) },
     // Goblin Diplomacy from the Draynor bank with no goblin mail: the three mail come from the Goblin Village goblins (10 of
     // 128, goblin.rs2 goblin_village_drop_table), not the nearer Lumbridge ones (5 of 128).
     { key: 'extra:sweep-gobdip-draynor', script: 'scripts/aio-quester.ts', preset: 'quest_gobdip', scriptArgs: ['sweep', 'gobdip'], timeoutMs: 900_000,
