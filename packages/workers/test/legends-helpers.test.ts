@@ -7,7 +7,7 @@ import {
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
-import { ensurePrayerPots, planLegendsCoinBudget } from '../src/quest/legends-prep';
+import { ensurePrayerPots, pickYanilleBars, planLegendsCoinBudget } from '../src/quest/legends-prep';
 
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
@@ -366,5 +366,21 @@ describe('ensurePrayerPots', () => {
             needHammer: false, needChisel: false, needRope: false, needVialWater: false,
         });
         expect(minimal).toBe(1500);
+    });
+});
+
+describe('pickYanilleBars', () => {
+    // maps/m40_148.jm2: loc 2321 at local 37/38,17 (south end) and 37/38,22 (north end) of region x 2560, z 9472.
+    const locs = [
+        { id: 2321, x: 2597, z: 9494, name: 'Monkeybars' },
+        { id: 2321, x: 2598, z: 9494, name: 'Monkeybars' },
+        { id: 2321, x: 2597, z: 9489, name: 'Monkeybars' },
+        { id: 2321, x: 2598, z: 9489, name: 'Monkeybars' },
+    ];
+    test('from the south side the bot operates the south end at z 9489, not the unreachable north end', () => {
+        expect(pickYanilleBars(locs, true)?.z).toBe(9489);
+    });
+    test('from the north side the bot operates the north end at z 9494', () => {
+        expect(pickYanilleBars(locs, false)?.z).toBe(9494);
     });
 });

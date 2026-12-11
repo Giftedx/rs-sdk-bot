@@ -100,6 +100,16 @@ async function opUntilLoc(
     if (!done()) await q.fail(`${label}: failed at ${loc.x},${loc.z}`);
 }
 
+// The Yanille agility dungeon monkey bars (loc 2321, maps/m40_148.jm2) have a north end at z 9494 and a south end at
+// z 9489; the server swings the bot away from the end it operates (shortcuts.rs2:157-162). Each side can reach only
+// its own end: the north end from the south side answers "I can't reach that!".
+export const YANILLE_BARS_NORTH_Z = 9494;
+export const YANILLE_BARS_SOUTH_Z = 9489;
+export function pickYanilleBars<L extends { id: number; z: number; name?: string }>(locs: readonly L[], fromSouth: boolean): L | undefined {
+    const endZ = fromSouth ? YANILLE_BARS_SOUTH_Z : YANILLE_BARS_NORTH_Z;
+    return locs.find(l => l.z === endZ && (l.id === 2321 || /monkeybars/i.test(l.name ?? '')));
+}
+
 export async function enterShiloVillage(q: QuestPrepHandle): Promise<void> {
     if (x(q) >= 2815 && x(q) <= 2867 && z(q) >= 2947 && z(q) <= 3000) return;
     if (x(q) < 2867 && z(q) < 2947) {
@@ -276,7 +286,7 @@ async function acquireLockpickAndMagicGuild(
     await q.walk('to monkeybars', [{ x: 2599, z: 9495, tol: 1 }]);
     for (let i = 0; i < 6 && z(q) > 9490; i++) {
         await q.guard('monkeybars');
-        const bars = q.findLoc((l: any) => l.id === 2321 && l.z === 9494) ?? q.findLoc((l: any) => /monkeybars/i.test(l.name ?? '') && l.z === 9494);
+        const bars = q.findLoc((l: any) => pickYanilleBars([l], false) !== undefined);
         if (bars) await q.opLoc(bars, 1);
         await q.waitUntil(() => z(q) <= 9490, 10);
     }
@@ -306,7 +316,7 @@ async function acquireLockpickAndMagicGuild(
         await q.walk('to monkeybars back', [{ x: 2599, z: 9489, tol: 1 }]);
         for (let i = 0; i < 6 && z(q) <= 9493; i++) {
             await q.guard('monkeybars back');
-            const bars = q.findLoc((l: any) => l.id === 2321 && l.z === 9494) ?? q.findLoc((l: any) => /monkeybars/i.test(l.name ?? '') && l.z === 9494);
+            const bars = q.findLoc((l: any) => pickYanilleBars([l], true) !== undefined);
             if (bars) await q.opLoc(bars, 1);
             await q.waitUntil(() => z(q) >= 9494, 10);
         }
