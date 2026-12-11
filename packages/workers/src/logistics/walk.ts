@@ -380,8 +380,7 @@ export async function walkWithFerryFallback(
         const staged = await stageFare(need);
         ticks += staged.ticks;
         // No fare for the ferry: the land route is the only way left, so it is searched with the full route budget
-        // (not the short ferry-leg budget). Pocketpython (combat 123, 0 coins) logged in and out on "ferry needs 60
-        // coins and the bank holds 0" without one land search from Ardougne North.
+        // (not the short ferry-leg budget), so an account with no coins still walks.
         if (!staged.ok) {
             const land = await walk(to);
             ticks += land.ticks;
