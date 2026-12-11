@@ -380,12 +380,14 @@ async function acquireLockpickAndMagicGuild(
     if (z(q) > 9000) await exitYanilleAgilityDungeon(q);
 }
 
+// Lundail (Mage Arena cellar) sells cosmic and law runes (mage_arena.inv stock9=lawrune,250,300); one trip buys both.
 async function acquireCosmicRunes(
     q: QuestPrepHandle,
     bank: Readonly<Record<number, number>>,
     needCosmic: number,
+    needLaw = 0,
 ): Promise<void> {
-    if (needCosmic <= 0) return;
+    if (needCosmic <= 0 && needLaw <= 0) return;
     const slashCandidates = [4587, 1333, 1303, 1329, 1359, 946] as const;
     const slashId = slashCandidates.find((id) => (bank[id] ?? 0) > 0);
     if (slashId === undefined) await q.fail('acquireCosmicRunes: no slash weapon or knife in bank');
@@ -465,7 +467,8 @@ async function acquireCosmicRunes(
     await opUntilLoc(q, 'lundail ladder down', { id: 2871, x: 3091, z: 3957 }, 1, () => z(q) > 4600);
     await q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]);
     await buyFromNpcShop(q, /^lundail$/i, [
-        { id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) },
+        ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
+        ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.law) + needLaw }] : []),
     ]);
     await q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]);
     await opUntilLoc(q, 'lundail ladder up', { id: 2872, x: 2542, z: 4713 }, 1, () => z(q) < 4600);
@@ -1181,15 +1184,23 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
             await q.fail(`legends-prep missing Soul rune after Magic Guild (${waitOfflineText(300)})`);
         }
     }
+    let cosmicDone = false;
     if ((bank[LEGENDS_ITEMS.law] ?? 0) < 2) {
-        // An empty Magic Guild shelf goes straight to the ice dungeon camp: bots on a busy world buy each restocked
-        // rune (magic_guild.inv stock16=lawrune,1000,300), so a logged-out wait for the restock finds the shelf empty.
+        // An empty Magic Guild shelf goes to Lundail, with the cosmic runes on the same trip: bots on a busy world buy
+        // each guild restock (magic_guild.inv stock16=lawrune,1000,300). An empty Lundail shelf goes to the ice dungeon camp.
+        await acquireCosmicRunes(q, bank, miss.needCosmic, 2 - (bank[LEGENDS_ITEMS.law] ?? 0));
+        bank = await openBankChecked(q, 'post lundail bank', undefined, LAW_TRAVEL_RESERVE);
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+        cosmicDone = true;
+    }
+    if ((bank[LEGENDS_ITEMS.law] ?? 0) < 2) {
         bank = await acquireIceDungeonLaws(q, bank, 2 - (bank[LEGENDS_ITEMS.law] ?? 0));
         if ((bank[LEGENDS_ITEMS.law] ?? 0) < 2) {
             await q.fail(`legends-prep short on Law runes: bank=${bank[LEGENDS_ITEMS.law] ?? 0} < 2`);
         }
     }
-    if (miss.needCosmic > 0) {
+    if (miss.needCosmic > 0 && !cosmicDone) {
         await acquireCosmicRunes(q, bank, miss.needCosmic);
         bank = await openBankChecked(q, 'post cosmic bank');
         await depositAllExcept(q, new Set());

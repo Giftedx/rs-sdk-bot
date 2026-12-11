@@ -43,7 +43,7 @@ export function bankCounts(s: Session): Record<number, number> {
     return out;
 }
 
-export async function openBankChecked(q: QuestPrepHandle, label: string, targetBank?: BankTargetPoint): Promise<Record<number, number>> {
+export async function openBankChecked(q: QuestPrepHandle, label: string, targetBank?: BankTargetPoint, reserve?: ReadonlyMap<number, number>): Promise<Record<number, number>> {
     await q.guard(`open bank: ${label}`);
     let resolvedTarget = targetBank;
     if (!resolvedTarget) {
@@ -65,7 +65,7 @@ export async function openBankChecked(q: QuestPrepHandle, label: string, targetB
     }
     if (resolvedTarget && (q.lvl() !== (resolvedTarget.level ?? 0) || q.cheb(resolvedTarget.x, resolvedTarget.z) > 6)) {
         if (q.cheb(resolvedTarget.x, resolvedTarget.z) > 40 || q.lvl() !== (resolvedTarget.level ?? 0)) {
-            await q.travel(`travel ${label}`, { x: resolvedTarget.x, z: resolvedTarget.z, level: resolvedTarget.level ?? 0, tol: 3 });
+            await q.travel(`travel ${label}`, { x: resolvedTarget.x, z: resolvedTarget.z, level: resolvedTarget.level ?? 0, tol: 3 }, reserve ? { reserve } : undefined);
         } else {
             await q.walk(`walk ${label}`, [{ x: resolvedTarget.x, z: resolvedTarget.z, tol: 3 }]);
         }
