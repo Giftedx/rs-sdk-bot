@@ -163,14 +163,15 @@ export function openRowSweeps(steps: readonly RowStep[], view: AccountView | nul
 }
 
 /**
- * The knight farm before a row: for its coin cost plus `supplyFloor`, the least coins its open quest sweeps spend
- * (stage-supply.ts). The sweeps' part farms only with Thieving at 99; without it the row's cost decides alone, and
- * the STAGE_SUPPLY line names the shortfall.
+ * The knight farm before a row: for the larger of its coin cost and `supplyFloor`, the least coins its open quest
+ * sweeps spend (stage-supply.ts). The row's coin cost already prices its quests' shop items and fees, so the two are
+ * not added. The sweeps' part farms only with Thieving at 99; without it the row's cost decides alone, and the
+ * STAGE_SUPPLY line names the shortfall.
  */
 export function rowCoinFarm(cost: number, supplyFloor: number, view: AccountView | null): ReturnType<typeof coinFarmStep> {
     const row = coinFarmStep(cost, view);
-    if ((row && 'error' in row) || supplyFloor <= 0) return row;
-    const all = coinFarmStep(cost + supplyFloor, view);
+    if ((row && 'error' in row) || supplyFloor <= cost) return row;
+    const all = coinFarmStep(supplyFloor, view);
     return all && 'error' in all ? row : all;
 }
 

@@ -54,6 +54,9 @@ test('the knight farm covers the sweeps\' coin floor only with Thieving at 99', 
     // The row's own cost fails without Thieving 99.
     expect(rowCoinFarm(4000, 0, view(3171, 500000))).toEqual({ error: 'row needs 829 more coins and Thieving is below 99' });
     expect(rowCoinFarm(0, 5000, null)).toBeNull();
+    // The row cost already prices its quests' shop items: the larger of the two decides, not their sum.
+    expect(rowCoinFarm(3000, 2500, view(3171, 2985027))).toBeNull();
+    expect(rowCoinFarm(4000, 5000, view(3171, 2985027))).toMatchObject({ short: 1829 });
 });
 
 test('a complete quest takes no part in the stage count', () => {
