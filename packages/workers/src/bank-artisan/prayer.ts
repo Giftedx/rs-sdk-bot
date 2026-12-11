@@ -148,8 +148,8 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
     if (!p0) throw new Error('no prayer progress: unknown entry');
     const bank = prayerTravelBank(p0);
     // A held run whose last observed bank holds none of this bone buries the pack where it stands: the bank trip would
-    // only walk out of a dungeon and back for bones that are already in the pack.
-    const inPlace = !!o.held && o.bankBones === 0 && count(inv(), boneId) > 0;
+    // only walk out of a dungeon and back for bones that are already in the pack. The reserve stays in the pack.
+    const inPlace = !!o.held && o.bankBones === 0 && count(inv(), boneId) > o.reserve;
     const nearBank = () => {
         const p = state()?.player;
         return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - bank.x), Math.abs(p.worldZ - bank.z)) <= 2;
@@ -303,7 +303,7 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
             await s.bot.dismissBlockingUI();
             initial = totals();
             console.log('PRAYER_IN_PLACE ' + JSON.stringify({ held: held(), bankBones: o.bankBones }));
-            await buryHeld(planPrayer(held(), initialXp, o.maximum, 0, goal, XP));
+            await buryHeld(planPrayer(held(), initialXp, o.maximum, o.reserve, goal, XP));
         }
         if (travelling) {
             if (over()) throw Error('no prayer progress: stopped before bank travel');
@@ -392,13 +392,15 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
     const initialBones = initial?.get(boneId) ?? 0;
     const preserved = !!initial && [...new Set([...initial.keys(), ...final.keys()])].every(id => (final.get(id) ?? 0) === (initial!.get(id) ?? 0) - (id === boneId ? buried : 0));
     const equipmentPreserved = JSON.stringify(worn()) === entryEquipment;
-    if (!preserved || !equipmentPreserved || held() > 0 || bankCount() < o.reserve) {
+    // An in-place run keeps its reserve, and any bones the target did not need, in the pack: there is no bank.
+    const leftoverOk = inPlace ? held() >= o.reserve : held() === 0 && bankCount() >= o.reserve;
+    if (!preserved || !equipmentPreserved || !leftoverOk) {
         failure ||= 'no prayer progress: final bank/reserve/asset proof failed';
     }
     const placed = inPlace || nearBank();
     const targetMet = !failure && !ended && !died && !unsafe && !stopped() && level() >= goal && xp() >= targetXp && placed && toggledOn && toggledOff && preserved;
     const gained = level() - initialLevel;
-    const bonesOut = !!o.held && stop === 'input-insufficient' && buried > 0 && held() === 0;
+    const bonesOut = !!o.held && stop === 'input-insufficient' && buried > 0 && held() === (inPlace ? o.reserve : 0);
     const heldOk = bonesOut && !failure && !ended && !died && !unsafe && !stopped() && placed && preserved;
     return {
         ok: targetMet || heldOk,

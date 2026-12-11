@@ -144,3 +144,20 @@ test('statusBankBones reads the bone count of the last observed bank, and undefi
     expect(statusBankBones({bank:null},532)).toBeUndefined();
     expect(statusBankBones(undefined,532)).toBeUndefined();
 });
+test('an in-place bury keeps the configured reserve in the pack',async()=>{
+    const f=fixture({bones:0,rawXp:196875,position:{worldX:3106,worldZ:9836,level:0}});
+    for(let i=0;i<10;i++)f.inventory.push({id:526,name:'Bones',count:1,slot:10+i,optionsWithIndex:[{text:'Bury',opIndex:1}]});
+    try{const r=await runPrayer(f.s,{target:99,cap:5000,maximum:1000000,reserve:6,held:true,bankBones:0},async()=>{throw Error('no walk expected');});
+        expect(r).toMatchObject({ok:true,buried:4,heldBones:6,preserved:true,stop:'input-insufficient',failure:'-'});}finally{f.dispose();}
+    // Reserve 1 (the Watch Tower dragon bone): one held bone is the reserve, so there is nothing to bury in place.
+    const g=fixture({bones:0,rawXp:196875,position:{worldX:3106,worldZ:9836,level:0}});
+    g.inventory.push({id:526,name:'Bones',count:1,slot:10,optionsWithIndex:[{text:'Bury',opIndex:1}]});
+    try{let walks=0;const r=await runPrayer(g.s,{target:99,cap:5000,maximum:1000000,reserve:1,held:true,bankBones:0},async()=>{walks++;return false;});expect(walks).toBe(1);expect(r.buried).toBe(0);expect(g.burials()).toBe(0);}finally{g.dispose();}
+});
+test('an in-place bury that reaches the target keeps the unneeded bones in the pack and is ok',async()=>{
+    // 112.5 XP a bone: from 19,600 XP one bone reaches level 43 (19,684); the other 4 stay held.
+    const f=fixture({bones:0,rawXp:196000,position:{worldX:3106,worldZ:9836,level:0}});
+    for(let i=0;i<5;i++)f.inventory.push({id:526,name:'Bones',count:1,slot:10+i,optionsWithIndex:[{text:'Bury',opIndex:1}]});
+    try{const r=await runPrayer(f.s,{target:43,cap:5000,maximum:1000000,reserve:0,held:true,bankBones:0},async()=>{throw Error('no walk expected');});
+        expect(r).toMatchObject({ok:true,targetMet:true,buried:1,heldBones:4,preserved:true,stop:'target-level',failure:'-'});}finally{f.dispose();}
+});
