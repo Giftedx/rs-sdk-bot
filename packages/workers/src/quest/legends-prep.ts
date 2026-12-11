@@ -940,6 +940,16 @@ async function acquireArdyDruidRanarrs(
     return acquireArdyDruidDrops(q, bank0, [207, 257], needRanarr, 'ranarr');
 }
 
+// At Prayer 70 an account holds the blessing's 42 points with room to spare, the quest fights flick protection
+// (PRAYER_GUARD spent=0), and the quest recharges at an altar before the blessing and restocks before the final fight.
+// Such an account makes potions only from owned ranarr and never farms the shared Ardougne druid tower for them.
+export const PRAYER_POTS_OPTIONAL_LEVEL = 70;
+
+export function farmRanarrFor(havePots: number, ownedRanarr: number, prayerLevel: number): number {
+    if (prayerLevel >= PRAYER_POTS_OPTIONAL_LEVEL) return 0;
+    return Math.max(0, 2 - (havePots + ownedRanarr));
+}
+
 export async function ensurePrayerPots(
     q: QuestPrepHandle,
     bank0: Readonly<Record<number, number>>,
@@ -949,8 +959,9 @@ export async function ensurePrayerPots(
     const havePots = (bank[2434] ?? 0) + (bank[139] ?? 0);
     if (havePots >= wantPots) return bank;
     let availRanarr = (bank[257] ?? 0) + (bank[207] ?? 0);
-    if (havePots + availRanarr < 2) {
-        bank = await acquireArdyDruidRanarrs(q, bank, 2 - (havePots + availRanarr));
+    const farm = farmRanarrFor(havePots, availRanarr, q.s.sdk.getSkill?.('Prayer')?.baseLevel ?? 1);
+    if (farm > 0) {
+        bank = await acquireArdyDruidRanarrs(q, bank, farm);
         availRanarr = (bank[257] ?? 0) + (bank[207] ?? 0);
     }
     const wantNew = Math.min(wantPots - havePots, availRanarr);
