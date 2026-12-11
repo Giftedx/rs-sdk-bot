@@ -5,6 +5,7 @@ export interface MessageLike {
     type?: number;
     text?: string;
     tick?: number;
+    observationId?: number;
 }
 
 /**
@@ -24,40 +25,46 @@ export function gameText<T extends MessageLike>(msgs: readonly T[] | null | unde
     return out;
 }
 
-/** The newest message tick in `msgs`, or -1 for an empty list. */
-export function newestMessageTick(msgs: readonly MessageLike[] | null | undefined): number {
-    let max = -1;
-    if (!msgs) return max;
-    for (let i = 0; i < msgs.length; i++) {
-        const t = msgs[i]?.tick ?? -1;
-        if (t > max) max = t;
-    }
-    return max;
+const groupOf = (m: MessageLike): string => typeof m.observationId === 'number' ? `o${m.observationId}` : `t${m.tick ?? ''}`;
+
+/**
+ * Reads the messages that are new since the last read. The vendor list keeps only the newest 50 messages, so its
+ * length stops growing and a tracker cannot use list positions. Messages group by observationId (one publication
+ * can hold several), else by tick; the k-th message of a group is new when that group never held k messages before,
+ * so a message appended later with the same tick stays visible. Only the oldest group can lose messages, and that
+ * lowers its count, never raises it (the rule of message-tally.ts). Read at least once per tick so that no message
+ * passes through the window between two reads.
+ */
+export function messageCursor(initial?: readonly MessageLike[] | null) {
+    let perGroup = new Map<string, number>();
+    const next = <T extends MessageLike>(msgs: readonly T[] | null | undefined): T[] => {
+        // An empty list (no state yet) keeps the marks, so the same messages are not new when they come back.
+        if (!msgs?.length) return [];
+        const nth = new Map<string, number>();
+        const fresh: T[] = [];
+        for (let i = 0; i < msgs.length; i++) {
+            const m = msgs[i]!, g = groupOf(m), k = (nth.get(g) ?? 0) + 1;
+            nth.set(g, k);
+            if (k > (perGroup.get(g) ?? 0)) fresh.push(m);
+        }
+        // A group that left the window never comes back: keep only the groups in the window.
+        for (const [g, k] of nth) nth.set(g, Math.max(k, perGroup.get(g) ?? 0));
+        perGroup = nth;
+        return fresh;
+    };
+    if (initial) next(initial);
+    return { next };
 }
 
 /**
- * The messages of `msgs` that came after `seenTick` (the newest tick of an earlier read).
- * The vendor list keeps only the newest 50 messages, so its length stops growing: a tracker must compare ticks,
- * not list positions. The newest message stays in the list until a newer one arrives, so a newest tick below
- * `seenTick` means the message clock restarted (a relog): then every message is new.
+ * A predicate that turns true when a new game-text message matching `re` appears after this call, and then stays
+ * true. Call it at least once per tick while waiting.
  */
-export function messagesAfter<T extends MessageLike>(msgs: readonly T[] | null | undefined, seenTick: number): T[] {
-    if (!msgs?.length) return [];
-    const reset = newestMessageTick(msgs) < seenTick;
-    const out: T[] = [];
-    for (let i = 0; i < msgs.length; i++) {
-        if (reset || (msgs[i]?.tick ?? -1) > seenTick) out.push(msgs[i]!);
-    }
-    return out;
-}
-
-/** The mark to keep after a read of `msgs`: `seenTick` stays for an empty list. */
-export function nextSeenTick(msgs: readonly MessageLike[] | null | undefined, seenTick: number): number {
-    return msgs?.length ? newestMessageTick(msgs) : seenTick;
-}
-
-/** True if a game-text message after `seenTick` matches `re`. */
-export function sawGameText(msgs: readonly MessageLike[] | null | undefined, seenTick: number, re: RegExp): boolean {
-    for (const m of messagesAfter(msgs, seenTick)) if (isGameText(m) && re.test(m.text ?? '')) return true;
-    return false;
+export function gameTextWatch(read: () => readonly MessageLike[] | null | undefined, re: RegExp): () => boolean {
+    const cursor = messageCursor(read());
+    let hit = false;
+    return () => {
+        if (!hit) for (const m of gameText(cursor.next(read()))) if (re.test(m.text ?? '')) { hit = true; break; }
+        return hit;
+    };
 }

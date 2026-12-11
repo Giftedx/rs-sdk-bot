@@ -1,7 +1,7 @@
 // Strict Family Crest preparation: acquires and banks cooked shrimps (315), cooked bass (365),
 // and 2x perfect gold bars (2365) from Witchaven Dungeon for sweep('crest', 'Family Crest').
 // Usage: bun scripts/route/crest-prep.ts <account>
-import { nextSeenTick, sawGameText } from '../../packages/core/src/game-messages';
+import { gameTextWatch } from '../../packages/core/src/game-messages';
 import type { Session } from '../../packages/core/src/inprocess';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { isShopItemDrained } from '../../packages/core/src/shop-memory';
@@ -319,8 +319,7 @@ async function cookAtCatherby(q: QuestPrepHandle, pairs: ReadonlyArray<{ rawId: 
 
 async function pullLeverMsg(q: QuestPrepHandle, label: string, lx: number, lz: number, expectMsg: RegExp): Promise<void> {
     await q.walk(`to ${label}`, [{ x: lx, z: lz, tol: 1 }]);
-    const m0 = nextSeenTick(q.st()?.gameMessages, -1);
-    const matched = () => sawGameText(q.st()?.gameMessages, m0, expectMsg);
+    const matched = gameTextWatch(() => q.st()?.gameMessages, expectMsg);
     for (let i = 0; i < 6 && !matched(); i++) {
         await q.guard(label);
         const l = q.findLoc((k: any) => k.x === lx && k.z === lz && /lever/i.test(k.name ?? '')) ?? { id: 2421, x: lx, z: lz };

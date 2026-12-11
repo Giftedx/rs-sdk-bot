@@ -1,7 +1,7 @@
 // Travel, door exits, shop purchases, gathering helpers, and handOver session management for quest sweep.
 import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
 import { accountOf, sessionDied } from '../../../core/src/bot';
-import { nextSeenTick, sawGameText } from '../../../core/src/game-messages';
+import { gameTextWatch } from '../../../core/src/game-messages';
 import { foodHealOf } from '../../../core/src/danger';
 import { protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { rechargePrayerNearest } from '../../../core/src/altar';
@@ -1608,12 +1608,11 @@ export async function reachStart(
             [4556, 2514, 3613, (_x, z) => z >= 3616],
             [4558, 2514, 3617, (_x, z) => z >= 3620],
         ];
-        const msgMark = () => nextSeenTick(st()?.gameMessages, -1);
-        const tideSince = (mark: number) => sawGameText(st()?.gameMessages, mark, /tide sweeps you back/i);
+        const tideWatch = () => gameTextWatch(() => st()?.gameMessages, /tide sweeps you back/i);
         for (let i = 0, slips = 0; i < rocks.length; ) {
             const [id, x, z, landed] = rocks[i]!;
-            const sweep0 = msgMark();
-            const swept = () => i > 0 && ((pos()?.worldZ ?? 9999) <= 3596 || tideSince(sweep0));
+            const sweep0 = tideWatch();
+            const swept = () => i > 0 && ((pos()?.worldZ ?? 9999) <= 3596 || sweep0());
             for (let k = 0; k < 8 && !(pos() && landed(pos()!.worldX, pos()!.worldZ)) && !swept(); k++) {
                 const loc = (st()?.nearbyLocs ?? []).find((l: any) => l.id === id && Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1);
                 if (loc) await s.bot.interactLoc(loc, 1);

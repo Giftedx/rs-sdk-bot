@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { accountOf, awaitBotReady, botWork, closeWithin, finish, getWorld, logoutSession, openBot, serverFromEnv } from '../packages/core/src/bot';
 import { protectedFromMelee } from '../packages/core/src/danger';
 import { withDoorPolicy } from '../packages/core/src/door-policy';
-import { nextSeenTick, sawGameText } from '../packages/core/src/game-messages';
+import { gameTextWatch } from '../packages/core/src/game-messages';
 import { connectInProcess, type Session } from '../packages/core/src/inprocess';
 import { formatLedger, ledgerScriptId, startLedger } from '../packages/core/src/ledger';
 import { isLocalServer } from '../packages/core/src/localserver';
@@ -2105,11 +2105,11 @@ async function runWildyMagicDefenceLoop(
     const ensureCharge = async () => {
         if (s.tick() < chargeExpiresTick && !sawFade(lastChargeCheckTick)) return;
         lastChargeCheckTick = s.tick();
-        const chargeMark = nextSeenTick(s.sdk.getState()?.gameMessages, -1);
+        const charged = gameTextWatch(() => s.sdk.getState()?.gameMessages, /feel charged with magic power/i);
         await s.direct({ type: 'clickComponent', componentId: SPELLS.charge, reason: 'SDK' });
         await waitUntil(
             s,
-            () => sawGameText(s.sdk.getState()?.gameMessages, chargeMark, /feel charged with magic power/i) || opts.stop(),
+            () => charged() || opts.stop(),
             { timeoutTicks: 4 },
         );
         chargeExpiresTick = s.tick() + 680;

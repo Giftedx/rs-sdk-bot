@@ -6,7 +6,7 @@
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
-import { nextSeenTick, sawGameText } from '../../packages/core/src/game-messages';
+import { gameTextWatch } from '../../packages/core/src/game-messages';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../packages/core/src/ledger';
 import { componentId } from '../../packages/core/src/logout';
@@ -294,8 +294,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
         const edgeCooldownUntil = new Map<string, number>();
         let taggedHint = '';
         const needTickets = Math.max(0, wantToadflax * 3 - held(s, TOADFLAX) * 3);
-        const msgMark = () => nextSeenTick(s.sdk.getState()?.gameMessages, -1);
-        const cantReachSince = (mark: number) => sawGameText(s.sdk.getState()?.gameMessages, mark, /can't reach that/i);
+        const cantReachWatch = () => gameTextWatch(() => s.sdk.getState()?.gameMessages, /can't reach that/i);
 
         const pitOutIfNeeded = async () => {
             const p = s.sdk.getState()!.player!;
@@ -471,10 +470,10 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
             }
             lastObsKey = `${obs.id}:${obs.x},${obs.z}`;
             lastObsId = obs.id;
-            const cr0 = msgMark();
+            const cr0 = cantReachWatch();
             const clickObs = () => s.direct({ type: 'interactLoc', x: obs.x, z: obs.z, locId: obs.id, optionIndex: 1, reason: 'SDK' }) as Promise<{ success?: boolean; data?: { routed?: boolean } } | undefined>;
             const res = await clickObs();
-            if (!res?.success || res?.data?.routed === false || cantReachSince(cr0)) {
+            if (!res?.success || res?.data?.routed === false || cr0()) {
                 edgeCooldownUntil.set(curEdge, s.tick() + 35);
                 await waitTicks(s, 1);
                 return;
@@ -499,14 +498,14 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                 const done = await waitUntil(s, () => {
                     const p = s.sdk.getState()!.player!;
                     if (!isStuckIdle(p)) movedTick = s.tick();
-                    return cantReachSince(cr0)
+                    return cr0()
                         || arrivedDest(p)
                         || p.level < 3
                         || (!retriedClick && s.tick() - movedTick >= 2 && isStuckIdle(p))
                         || (s.tick() - movedTick >= 6 && isStuckIdle(p));
                 }, { timeoutTicks: Math.max(1, waitEnd - s.tick()) });
                 const p = s.sdk.getState()!.player!;
-                if (cantReachSince(cr0) || arrivedDest(p) || p.level < 3 || (retriedClick && isStuckIdle(p))) break;
+                if (cr0() || arrivedDest(p) || p.level < 3 || (retriedClick && isStuckIdle(p))) break;
                 if (!retriedClick && s.tick() - movedTick >= 2 && isStuckIdle(p)) {
                     retriedClick = true;
                     await clickObs();
@@ -552,7 +551,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                 if (curG.gx === tg.gx && curG.gz === tg.gz && (onPlatform(pCur.worldX, pCur.worldZ, tg.gx, tg.gz) || pillar?.reachable !== false)) {
                     if (pillar && pillar.reachable !== false) {
                         const beforeTix = held(s, AGILITY_TICKET);
-                        const cr0 = msgMark();
+                        const cr0 = cantReachWatch();
                         const hadTag = () => {
                             let hit = false;
                             for (const m of s.sdk.getState()?.gameMessages ?? []) {
@@ -572,7 +571,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                                 got = true;
                                 return true;
                             }
-                            return cantReachSince(cr0) || !!s.sdk.getState()?.dialog?.isOpen || cAny?.hintTileX !== hx || cAny?.hintTileZ !== hz;
+                            return cr0() || !!s.sdk.getState()?.dialog?.isOpen || cAny?.hintTileX !== hx || cAny?.hintTileZ !== hz;
                         }, { timeoutTicks: 8 });
                         await closeDialog(s);
                         if (got) {

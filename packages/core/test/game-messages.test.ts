@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gameText, isGameText, messagesAfter, nextSeenTick, sawGameText } from '../src/game-messages';
+import { gameText, gameTextWatch, isGameText, messageCursor } from '../src/game-messages';
 import { startQuestSustain } from '../src/sustain';
 
 type Msg = { type: number; text: string; sender: string; tick: number };
@@ -61,20 +61,46 @@ test('quest sustain does not drink for a player who types the poison message', (
     h.eater.stop();
 });
 
-test('messagesAfter reads by tick, keeps the mark on an empty list and restarts after a relog', () => {
-    const list = fullList(200, [game(200, 'new')]);
-    expect(messagesAfter(list, 199).map(m => m.text)).toEqual(['new']);
-    expect(messagesAfter(list, 200)).toEqual([]);
-    expect(nextSeenTick(list, 5)).toBe(200);
-    expect(nextSeenTick([], 200)).toBe(200);
-    // A relog restarts the message clock: every message of the new list is new.
-    expect(messagesAfter([game(3, 'Welcome')], 200).map(m => m.text)).toEqual(['Welcome']);
+test('messageCursor reads new messages in a full list by identity, not by position', () => {
+    const c = messageCursor(fullList(200));
+    expect(c.next(fullList(200))).toEqual([]);
+    expect(c.next(fullList(201, [game(201, 'new')])).map(m => m.text)).toEqual(['new']);
+    expect(c.next(fullList(201, [game(201, 'new')]))).toEqual([]);
+});
+
+test('messageCursor sees a message appended later with the same tick', () => {
+    const rows: Msg[] = [game(7, 'first')];
+    const c = messageCursor(rows);
+    rows.push(game(7, 'second'));
+    expect(c.next(rows).map(m => m.text)).toEqual(['second']);
+    // Two equal messages in one publication (one observationId) are two messages.
+    const pub = [{ ...game(8, 'a'), observationId: 3 }];
+    const d = messageCursor(pub);
+    pub.push({ ...game(8, 'a'), observationId: 3 });
+    expect(d.next(pub).map(m => m.text)).toEqual(['a']);
+});
+
+test('messageCursor keeps its marks over an empty list and ignores the oldest group shrinking', () => {
+    const c = messageCursor([game(1, 'a'), game(1, 'b'), game(2, 'c')]);
+    expect(c.next([])).toEqual([]);
+    expect(c.next([game(1, 'b'), game(2, 'c')])).toEqual([]);
+    expect(c.next([game(1, 'b'), game(2, 'c'), game(3, 'd')]).map(m => m.text)).toEqual(['d']);
+});
+
+test('gameTextWatch turns true on a new matching game message and stays true', () => {
+    let rows: Msg[] = fullList(50, [game(50, 'The lever is now up.')]);
+    const up = gameTextWatch(() => rows, /now up/);
+    expect(up()).toBe(false);
+    rows = fullList(51, [chat(51, 'The lever is now up.')]);
+    expect(up()).toBe(false);
+    rows = fullList(52, [game(52, 'The lever is now up.')]);
+    expect(up()).toBe(true);
+    rows = fullList(60);
+    expect(up()).toBe(true);
 });
 
 test('gameText drops public and private player chat and keeps game text', () => {
     const msgs = [game(1, 'a'), chat(1, 'b'), { type: 1, text: 'c', sender: 'Mod', tick: 1 }, { type: 3, text: 'd', sender: 'X', tick: 1 }, { type: 6, text: 'e', sender: 'X', tick: 1 }, { type: 7, text: 'f', sender: 'X', tick: 1 }];
     expect(gameText(msgs).map(m => m.text)).toEqual(['a']);
     expect(isGameText({ text: 'no type' })).toBe(true);
-    expect(sawGameText(msgs, 0, /b|c|d|e|f/)).toBe(false);
-    expect(sawGameText(msgs, 0, /a/)).toBe(true);
 });
