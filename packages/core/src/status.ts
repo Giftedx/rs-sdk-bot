@@ -105,8 +105,13 @@ function captureMilestones() {
 
 // Inputs per tick (owner request #8): wraps the session's direct() and the SDK's send() (the in-process shim's
 // action queue) to count the actions each tick sends, and credits the XP gained on the next tick to that action set.
-// Waits are not inputs. Output: one digit per tick (0-9, last 300 ticks) and the most used action sets with XP/tick.
-function recordInputs(s: { tick(): number; onTick(cb: () => void): () => void; sdk: { getState(): any } }) {
+// Waits are not inputs, and neither is an action a client-side guard refused (the own-kill loot guard sits inside
+// direct(), so its refused pickups would read as a pickup sent beside the next attack). Output: one digit per tick
+// (0-9, last 300 ticks) and the most used action sets with XP/tick.
+// The refusal reason of attachOwnKillLootGuard (loot/own-kill.ts).
+const GUARD_REFUSED = 'own_kill_loot_guard';
+
+export function recordInputs(s: { tick(): number; onTick(cb: () => void): () => void; sdk: { getState(): any } }) {
     const sent: string[] = [];
     const note = (type: unknown) => { if (typeof type === 'string' && type !== 'wait') sent.push(type); };
     const sess = s as any, sdk = s.sdk as any;
@@ -114,7 +119,19 @@ function recordInputs(s: { tick(): number; onTick(cb: () => void): () => void; s
     const origDirect = sess.direct;
     if (typeof origDirect === 'function') {
         const bound = origDirect.bind(sess);
-        directWrapper = (a: { type: string }) => { note(a?.type); return bound(a); };
+        directWrapper = (a: { type: string }) => {
+            note(a?.type);
+            const at = s.tick();
+            const r = bound(a);
+            const drop = (v: unknown) => {
+                if ((v as { reason?: unknown } | null)?.reason !== GUARD_REFUSED || s.tick() !== at) return;
+                const i = sent.lastIndexOf(a?.type);
+                if (i >= 0) sent.splice(i, 1);
+            };
+            if (r && typeof (r as Promise<unknown>).then === 'function') (r as Promise<unknown>).then(drop, () => {});
+            else drop(r);
+            return r;
+        };
         sess.direct = directWrapper;
     }
     let sendWrapper: ((msg: { type: string; action?: { type: string } }) => unknown) | undefined;
