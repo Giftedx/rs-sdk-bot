@@ -2,6 +2,12 @@
   "env": {
     "CLAUDE_CODE_GLOB_NO_IGNORE": "false"
   },
+  "claudeMdExcludes": [
+    "**/vendor/**/CLAUDE.md",
+    "**/vendor/**/CLAUDE.local.md",
+    "**/vendor/**/AGENTS.md",
+    "**/vendor/**/GEMINI.md"
+  ],
   "permissions": {
     "allow": [
       "Bash(wc *)",
