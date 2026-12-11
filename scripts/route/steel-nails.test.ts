@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { OVERWORLD_BANKS, findNearestBank } from '../../packages/core/src/bank-trip';
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
-import { MITHRIL_AXE, nailsSpent, pickInitialBank, steelBarsFor, wantsMithrilAxe } from './steel-nails';
+import { MINE_SOURCES } from '../../packages/core/src/gather';
+import { MITHRIL_AXE, MITHRIL_ORE, nailsSpent, pickInitialBank, steelBarsFor, wantsMithrilAxe } from './steel-nails';
 import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
 import { FALADOR_WEST_BANK } from './smith-unlock';
 
@@ -44,4 +45,12 @@ test('the nail trip makes a mithril axe only when asked, none of mithril or bett
     expect(wantsMithrilAxe(true, [1359], 99, 99)).toBe(false);
     expect(wantsMithrilAxe(true, [], 54, 82)).toBe(false);
     expect(wantsMithrilAxe(true, [], 56, 50)).toBe(false);
+});
+
+test('the gather planner knows the mithril rocks beside the nail trip iron rock, outside the Mining Guild', () => {
+    const rock = MINE_SOURCES[MITHRIL_ORE]!;
+    expect(rock.level).toBe(55);
+    expect(rock.tiles).toContainEqual({ x: 3035, z: 9771, level: 0 });
+    expect(rock.tiles).toContainEqual({ x: 3037, z: 9773, level: 0 });
+    expect(rock.tiles.some(t => t.x >= 3046 && t.x <= 3053 && t.z >= 9733 && t.z <= 9739)).toBe(false);
 });
