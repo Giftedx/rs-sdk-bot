@@ -61,6 +61,11 @@ export const admissionRefusal = (target: string, a: CombatAdmission): string =>
 
 export type CombatAdmissionGuard = ReturnType<typeof createCombatAdmissionGuard>;
 
+// The bank return of a combat run skips its altar trip when the target has no Prayer flag, no protect prayer is set and
+// the admission says that full Hitpoints cover the fight.
+export const altarTripSkipped = (v: { targetPrayer: boolean; protect: boolean; guard: { needsPrayer(): boolean } | undefined }) =>
+    !v.targetPrayer && !v.protect && v.guard?.needsPrayer() === false;
+
 export function createCombatAdmissionGuard(s: CombatSession, target: string, ids: Iterable<number>, opts: { carryMax?: number; log?: (line: string) => void } = {}) {
     const threat = targetThreat(ids);
     const log = opts.log ?? ((line: string) => console.log(line));
@@ -105,6 +110,20 @@ export function createCombatAdmissionGuard(s: CombatSession, target: string, ids
             const a = check();
             if (!a || base === 0) return base;
             return Math.max(base, Math.min(opts.carryMax ?? 20, a.foodNeeded));
+        },
+        // Prayer points matter to the fight only when full Hitpoints with no food do not cover the expected damage of
+        // one attacker: a target that the Hitpoints alone cover needs no altar trip. With no threat data the answer is yes.
+        needsPrayer(): boolean {
+            if (!threat) return true;
+            const a = combatAdmission(threat, {
+                hp: maxHp(),
+                maxHp: maxHp(),
+                defence: s.sdk.getSkill('Defence')?.level ?? 1,
+                defenceBonus: wornDefenceBonus(s.sdk.getState()?.equipment ?? []),
+                foodPieces: 0,
+                healPerPiece: UNKNOWN_HEAL,
+            });
+            return a.verdict !== 'admit';
         },
         // The refusal of a run before its first walk: a target that the account cannot survive at any food.
         entry(): string | undefined {
