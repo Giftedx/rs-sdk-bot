@@ -838,7 +838,7 @@ export async function runRangedDragons(
     let arrowsSpent = 0;
     let failure = '';
 
-    if (currentXp() >= targetXp) {
+    if (currentXp() >= targetXp && !opts.prayerBones) {
         return {
             ok: true,
             startLevel,
@@ -960,7 +960,7 @@ export async function runRangedDragons(
     const bonesTarget = () => opts.prayerBones
         ? prayerBonesTarget({ prayerXp: s.sdk.getSkillXp('Prayer') ?? 0, pendingXp: opts.prayerBones.pendingXp, bigBones: stock[BIG_BONES] ?? 0 })
         : 0;
-    const bonesShort = () => (stock[DRAGON_BONES_ID] ?? 0) < bonesTarget();
+    const bonesShort = (extra = 0) => (stock[DRAGON_BONES_ID] ?? 0) + extra < bonesTarget();
     if (opts.prayerBones) console.log('RANGED_DRAGONS_PRAYER_BONES ' + JSON.stringify({ target: bonesTarget(), owned: stock[DRAGON_BONES_ID] ?? 0, bigBones: stock[BIG_BONES] ?? 0 }));
     while ((currentXp() < targetXp || bonesShort()) && tripSummaries.length < opts.maxTrips && !stop()) {
         const remaining = opts.cap - (s.tick() - start);
@@ -1010,10 +1010,13 @@ export async function runRangedDragons(
             s,
             'blue',
             async tripStop => {
+                // Bones picked up on this trip count toward the Prayer goal before they are banked.
+                const packBones0 = heldCount(s, DRAGON_BONES_ID);
+                const goalMet = () => currentXp() >= targetXp && !bonesShort(heldCount(s, DRAGON_BONES_ID) - packBones0);
                 campRes = await campBlueDragonKills(s, {
                     kills: tripKillsCap,
                     perKillCap: Math.min(2500, Math.max(400, opts.tripCap - 350)),
-                    stop: () => tripStop() || stop() || currentXp() >= targetXp,
+                    stop: () => tripStop() || stop() || goalMet(),
                     ...(hidesNeeded !== undefined ? { hidesNeeded } : {}),
                     safe: BLUE_DRAGON_MULTI_SAFE,
                 });
@@ -1070,7 +1073,8 @@ export async function runRangedDragons(
     const finalLevel = currentLevel();
     const xpGain = currentXp() - startXp;
     const ticks = s.tick() - start;
-    const ok = !failure && finalLevel >= opts.targetLevel && currentXp() >= targetXp;
+    const bonesLeft = bonesShort();
+    const ok = !failure && finalLevel >= opts.targetLevel && currentXp() >= targetXp && !bonesLeft;
     return {
         ok,
         startLevel,
@@ -1083,7 +1087,7 @@ export async function runRangedDragons(
         hidesBanked,
         arrowsSpent,
         ticks,
-        failure: failure || (ok ? '' : `stopped at Ranged ${finalLevel}/${opts.targetLevel}`),
+        failure: failure || (ok ? '' : bonesLeft && currentXp() >= targetXp ? `stopped short of Prayer 99 dragon bones (${stock[DRAGON_BONES_ID] ?? 0}/${bonesTarget()})` : `stopped at Ranged ${finalLevel}/${opts.targetLevel}`),
         tripSummaries,
     };
 }
