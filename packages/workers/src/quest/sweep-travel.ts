@@ -1097,7 +1097,12 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
     const before = io.held();
     const p = io.pos();
     if (!p) return fail('Stronghold entry location unobserved');
-    if (!(p.level === 0 && p.x >= 2369 && p.x <= 2505 && p.z >= 3385 && p.z <= 3524)) {
+    const inStronghold = p.x >= 2369 && p.x <= 2505 && p.z >= 3385 && p.z <= 3524;
+    const landing = { x: 2466, z: 3494, level: 0 };
+    // Already upstairs in the Grand Tree (the sweep's own buy from Heckel Funch ends at his counter on level 1): straight
+    // to the seller, with no walk out to the south gate and back.
+    const upstairs = inStronghold && p.level === 1;
+    if (!upstairs && !(p.level === 0 && inStronghold)) {
         const south = { ...STRONGHOLD_GATE_REF.south, level: 0 };
         const approach = await io.travel(south);
         console.log(`QUEST_SWEEP_HECKEL_APPROACH ${JSON.stringify({ from: p, to: south, at: io.pos(), observed: approach.ok && at(south, 1) })}`);
@@ -1109,13 +1114,14 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
         }
         if (!at({ ...STRONGHOLD_GATE_REF.north, level: 0 }, 0)) return fail('Stronghold gate leg to 2461,3385,0 failed: north arrival unobserved');
     }
-    const travelled = await io.travel(HECKEL_DUST.ground);
-    if (!travelled.ok) return fail(`Stronghold ground leg to 2493,3488,0 failed: ${travelled.detail}`);
-    if (!at(HECKEL_DUST.ground)) return fail('Stronghold ground arrival 2493,3488,0 unobserved');
-    const landing = { x: 2466, z: 3494, level: 0 };
-    if (!(await io.walk(landing)).ok || !at(landing, 0)) return fail('ladder approach 2466,3494,0 unobserved');
-    await io.climb(true);
-    if (!(await io.wait(() => at({ ...landing, level: 1 }), 20))) return fail('ladder up 2466,3495,1 unobserved');
+    if (!upstairs) {
+        const travelled = await io.travel(HECKEL_DUST.ground);
+        if (!travelled.ok) return fail(`Stronghold ground leg to 2493,3488,0 failed: ${travelled.detail}`);
+        if (!at(HECKEL_DUST.ground)) return fail('Stronghold ground arrival 2493,3488,0 unobserved');
+        if (!(await io.walk(landing)).ok || !at(landing, 0)) return fail('ladder approach 2466,3494,0 unobserved');
+        await io.climb(true);
+        if (!(await io.wait(() => at({ ...landing, level: 1 }), 20))) return fail('ladder up 2466,3495,1 unobserved');
+    }
     const seller = { x: 2493, z: 3488, level: 1 };
     if (!(await io.walk(seller)).ok || !at(seller)) return fail('seller leg to 2493,3488,1 unobserved');
     if (!(await io.open())) return fail('shop open unobserved');
