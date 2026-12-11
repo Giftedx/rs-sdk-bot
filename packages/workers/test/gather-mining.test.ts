@@ -41,6 +41,7 @@ import {
     oreLag,
     oreStalled,
     pathSteps,
+    planEssenceShopPickaxe,
     progressiveMiningProfile,
     readEscortRoute,
     reconcileOrePickaxeAtBank,
@@ -2923,4 +2924,16 @@ test('essenceKnifeStand maps corners and far tiles to orthogonal side tiles and 
     expect(essenceKnifeStand(rock, { worldX: 2920, worldZ: 4810 })).toEqual({ x: 2924, z: 4815 });
     expect(essenceKnifeStand(rock, { worldX: 2924, worldZ: 4814 })).toEqual({ x: 2924, z: 4815 });
     expect(essenceKnifeStand(rock, { worldX: 2927, worldZ: 4822 })).toEqual({ x: 2927, z: 4820 });
+});
+
+test('the essence pickaxe buy takes rune at the exact price, which rune-pickaxe funds (32,000 and 35,000 coins)', () => {
+    const levels = { mining: 91, attack: 99 };
+    for (const coins of [32_000, 35_000]) {
+        const stock = [{ id: 1265, count: 1 }, { id: 995, count: coins }];
+        const plan = planEssenceShopPickaxe(stock, coins, levels);
+        expect(plan?.target.id).toBe(1275);
+        expect(plan?.coinBudgetNeeded).toBe(32_000);
+    }
+    // Below the rune price the plan falls back to a lower pickaxe; coinFarmStep funds the row to 32,000 first.
+    expect(planEssenceShopPickaxe([{ id: 1265, count: 1 }], 31_999, levels)?.target.id).not.toBe(1275);
 });

@@ -5,7 +5,7 @@ import { xpForLevel } from '../src/curve';
 import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
 import { parseCliMode } from '../src/ironman-cli';
 import {
-    auditBoardRules, fitIronmanSeed, gateChain, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanSeeds, optimizeIronmanSchedule,
+    auditBoardRules, coinShelves, fitIronmanSeed, gateChain, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanSeeds, optimizeIronmanSchedule,
     projectedBoardRank, rankOptimizationLevers, regionTravel, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible,
     validateIronmanActivities,
     type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
@@ -234,7 +234,7 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
         expect(bankedStep.xpGained.fletching).toBe(logs * 2075);
         expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.57));
         // wc-3t-draynor banks the logs fm-willows keeps and the spare ones.
-        const chopTicks = Math.ceil(wc.xpGained.woodcutting! / 121.6);
+        const chopTicks = Math.ceil(wc.xpGained.woodcutting! / activities.find(a => a.id === 'wc-3t-draynor')!.train!.xpPerTick.realistic);
         expect(wc.workTicks).toBe(chopTicks + Math.ceil((logs + Math.min(made, kept)) * 0.887));
         expect(bankedStep.end).toBeLessThanOrEqual(r.order.find(s => s.id === 'fletch-willow')!.start);
     }
@@ -262,7 +262,9 @@ test('fresh strict start: no early dragon bones, 3t Draynor uses the steel axe, 
     // from its spawn) and the steel rung is gone.
     expect(byId.get('mine-zoo-iron')!.requires).toEqual(['fletch-10-unlock']);
     expect(byId.has('pickaxe-upgrade')).toBe(false);
-    expect(byId.get('rune-pickaxe')!.coins!.cost).toBe(32000);
+    // The stage picks 35,000 coins at the knight before it pays 32,000 for the pickaxe, so the row nets coins.
+    expect(byId.get('rune-pickaxe')!.coins).toMatchObject({ gain: 2950 });
+    expect(byId.get('rune-pickaxe')!.coins!.cost).toBeUndefined();
     expect(byId.has('mine-craft-shilo')).toBe(false);
     expect(byId.has('dueling-rings')).toBe(false);
 
@@ -282,7 +284,8 @@ test('optimized schedule meets the board rules: every step feeds or unlocks a bo
         expect(audit.travelLegs).toBe(opt.order.filter(s => s.travelTicks > 0).length);
         expect(audit.travelTicks).toBe(opt.order.reduce((sum, s) => sum + s.travelTicks, 0));
         expect(audit.notStrict).toEqual([]);
-        expect(audit.unmeasured).toEqual(['smith-15-unlock', 'magic-curse-99']);
+        // wc-36-unlock (an ESTIMATE rate) trains only when the order puts it before wc-3t-draynor (floor mode).
+        expect(audit.unmeasured.filter(id => id !== 'wc-36-unlock')).toEqual(['smith-15-unlock', 'magic-curse-99']);
         // No ordering rule for quests that feed only the QP board: travel is priced by distance (ironman-travel.json), so a
         // small quest done while the account is already at its place can beat a later trip back, even when it delays a
         // board that finishes before QP (Cook's Assistant before Legends' Quest in the realistic schedule).
@@ -337,45 +340,58 @@ test('rankOptimizationLevers weights early activities with high downstream board
     expect(xpForLevel(99)).toBe(XP99);
 }, OPTIMIZER_TIMEOUT_MS);
 
-test('calibrated ironman-boards.json skill rates match cold bench measurements and server XP bounds', () => {
+test('calibrated ironman-boards.json skill rates match the strict route chain segments and server XP bounds', () => {
     const byId = new Map(loadIronmanActivities().map(a => [a.id, a]));
-    // Trout 1,750 XP / Salmon 2,250 XP at 25x over 3.00t/fish -> max 750 XP/t pure Salmon, 667 XP/t 50/50 floor.
-    expect(byId.get('cook-catherby')?.train?.xpPerTick).toMatchObject({ floor: 667, realistic: 550, evidence: 'MEASURED' });
-    // 28-essence Distentor trips (4.71-4.86 t/essence) and the fire craft on foot from Al Kharid (4.15 t/essence).
-    expect(byId.get('rc-fire-yanille')?.train?.xpPerTick).toMatchObject({ floor: 19.8, realistic: 19.4, evidence: 'MEASURED' });
-    // Zoo iron with the knife reset, Mining 64-99 (research/aio-bench.md).
-    expect(byId.get('mine-zoo-iron')?.train?.xpPerTick).toMatchObject({ floor: 276, realistic: 275.5, evidence: 'MEASURED' });
-    // Steel axe, Woodcutting to 99 at Draynor with the willows burnt beside the trees: the strict chop ticks plus
-    // fm-willows' burn ticks, less the bank trips the burn by the trees saves.
-    expect(byId.get('wc-3t-draynor')?.train).toMatchObject({ side: { firemaking: 1.00278 }, xpPerTick: { floor: 140.2, realistic: 121.6, evidence: 'MEASURED' } });
-    // Banked fly fishing (310; cook-catherby cooks the catch, so the 374.5 drop rate cannot apply) plus one chicken
-    // feather a catch: 562-566 catches for 822,421 XP, feathers at 460 t / 310 (best seed) and 1,556 t / 915 (seeds 7-9).
-    expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 235.86, realistic: 227.47, evidence: 'MEASURED' });
-    expect(Math.round(100 / (1 / 310 + (460 / 310) * 562 / 822_421)) / 100).toBe(235.86);
-    expect(Math.round(100 / (1 / 310 + (1556 / 915) * 566 / 822_421)) / 100).toBe(227.47);
-    // Thieving 57 to 99 on the strict route (944,160 XP): the knight worker with a strict account's food, stalls and bank
-    // trips, 2,211-2,300 worker ticks at seeds 7-9, against 722 XP/t on the Lv99 cold bench (PR #1757).
-    expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ evidence: 'MEASURED' });
-    expect(byId.get('thieve-knights')!.train!.xpPerTick.realistic).toBeLessThan(500);
-    // Banked zoo iron (6.365-6.382 t/ore), the Al Kharid furnace (5.307-5.435 t/smelt, half the smelts refine) and
-    // iron platebodies at the anvil (1.736 t/bar): 937.5 Smithing and 1,750 Mining XP a bar.
+    // A row priced from its strict segment: realistic = train XP / (segment ticks - walk-in - setupTicks) pooled over seeds
+    // 7, 8, 9, so the plan gives the segment's measured total for the measured XP span; floor = the best seed.
+    const strictRate = (id: string, xp: number[]) => {
+        const a = byId.get(id)!;
+        const work = a.strict!.ticks.map(t => t - (a.strict!.travel ?? 0) - (a.setupTicks?.realistic ?? 0));
+        return Math.round(xp.reduce((x, y) => x + y, 0) / work.reduce((x, y) => x + y, 0) * 100) / 100;
+    };
+    // Trout 1,750 XP / Salmon 2,250 XP at 25x over 3.00t/fish -> max 750 XP/t pure Salmon.
+    expect(byId.get('cook-catherby')?.train?.xpPerTick).toMatchObject({ floor: 624.23, realistic: 613.82, evidence: 'MEASURED' });
+    expect(strictRate('cook-catherby', [917750, 918250, 917000])).toBe(613.82);
+    expect(byId.get('cook-catherby')!.train!.xpPerTick.floor).toBeLessThan(750);
+    // 28-essence Distentor trips and the fire craft on foot from Al Kharid.
+    expect(byId.get('rc-fire-yanille')?.train?.xpPerTick).toMatchObject({ floor: 20.05, realistic: 20.01, evidence: 'MEASURED' });
+    expect(strictRate('rc-fire-yanille', [920325, 917000, 918400])).toBe(20.01);
+    // Zoo iron with the knife reset to Mining 99 (1,030 ores, 901,250 XP).
+    expect(byId.get('mine-zoo-iron')?.train?.xpPerTick).toMatchObject({ floor: 267.83, realistic: 267.7, evidence: 'MEASURED' });
+    // Steel axe, Woodcutting to 99 at Draynor with the willows burnt beside the trees; the 190-tick walk from Lumbridge
+    // is the plan's travel.
+    expect(byId.get('wc-3t-draynor')?.train).toMatchObject({ side: { firemaking: 1.00278 }, xpPerTick: { floor: 143.2, realistic: 141.08, evidence: 'MEASURED' } });
+    expect(byId.get('wc-3t-draynor')?.strict?.travel).toBe(190);
+    expect(strictRate('wc-3t-draynor', [989500, 989500, 989500])).toBe(141.08);
+    // Banked fly fishing at Shilo with the feather reserve (Wave C code).
+    expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 243.11, realistic: 242.26, evidence: 'MEASURED' });
+    // Thieving 57 to 99 on the strict route (880,935 XP) with a strict account's food, stalls and bank trips, under
+    // the 722 XP/t of the Lv99 cold bench (PR #1757).
+    expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 554.4, realistic: 527.19, evidence: 'MEASURED' });
+    expect(byId.get('thieve-knights')!.train!.xpPerTick.floor).toBeLessThan(722);
+    // The furnace loop with the account's Mining 99: 1,247 ores, 599 smelts, 96 platebodies, 119 bars banked.
     const smith = byId.get('smith-iron-furnace')?.train;
-    expect(smith?.xpPerTick).toMatchObject({ floor: 37.38, realistic: 36.96, evidence: 'MEASURED' });
-    expect(smith?.side).toEqual({ mining: 1.86667 });
-    expect(Math.round(937.5 / (2 * (1585 / 249 + 398 / 75) + 217 / 125) * 100) / 100).toBe(37.38);
+    expect(smith?.xpPerTick).toMatchObject({ floor: 32.43, realistic: 32.19, evidence: 'MEASURED' });
+    expect(smith?.side).toEqual({ mining: 2.23964 });
+    expect(strictRate('smith-iron-furnace', [487188, 487188, 487188])).toBe(32.19);
     // Walks Ardougne -> Draynor -> Al Kharid -> Varrock west.
     expect(byId.get('smith-iron-furnace')?.setupTicks).toMatchObject({ floor: 232 + 132 + 150, realistic: 234 + 204 + 152, evidence: 'MEASURED' });
-    // Yanille chaos druid herbs (38.1-39.5 t a herb) with no shop supply (the live vial and eye of newt shelves are empty):
-    // the druids' own vials (10 of 128 kills, 0.176 a herb) go to the scale and snape potions, every other herb is
-    // identified only: 649.6 XP a herb over 43.8-45.2 ticks. Setup is the lockpick alone (699-972 t).
-    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 14.8, realistic: 14.4, evidence: 'MEASURED' });
+    // Yanille chaos druid herbs with no shop supply (the live vial and eye of newt shelves are empty); setup is the lockpick.
+    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 15.96, realistic: 15.29, evidence: 'MEASURED' });
+    expect(strictRate('herb-druids', [357018, 358010, 351362])).toBe(15.29);
     expect(byId.get('herb-druids')?.setupTicks).toMatchObject({ floor: 699, realistic: 972, evidence: 'MEASURED' });
     expect(byId.get('herb-druids')?.coins).toBeUndefined();
     // Curse with the staff of earth on own body and water runes (tools/measure/ironman-own-runes.ts).
     expect(byId.get('magic-66-curse')?.train?.xpPerTick).toMatchObject({ floor: 25.08, realistic: 21.11, evidence: 'MEASURED' });
-    // magic-curse-99 splashes every Curse in an iron set with blue d'hide vambraces (extra:magic-curse-splash-iron-staff-vambs).
-    expect(byId.get('magic-curse-99')?.train?.xpPerTick).toMatchObject({ floor: 42.31, realistic: 41.35, evidence: 'MEASURED' });
+    // magic-curse-99 splashes every Curse on runes it crafts from essence it mines: Magic 93 to 99 in the strict chain.
+    expect(byId.get('magic-curse-99')?.train).toMatchObject({ side: { runecraft: 0.26596 }, xpPerTick: { floor: 39.26, realistic: 38.74, evidence: 'MEASURED' } });
+    expect(strictRate('magic-curse-99', [296150, 305950, 300150])).toBe(38.74);
     expect(byId.get('magic-curse-99')?.requires).toEqual(expect.arrayContaining(['smith-iron-furnace', 'ranged-dragons']));
+    // Crafting 99 is bankless Entrana glassblowing (plan-stages.ts craft-flax), not flax spinning.
+    expect(byId.get('craft-flax')).toMatchObject({ place: 'draynor', train: { xpPerTick: { floor: 60.56, realistic: 59.82 } } });
+    expect(strictRate('craft-flax', [264625, 257875, 261500])).toBe(59.82);
+    expect(byId.get('ranged-dragons')?.train?.xpPerTick).toMatchObject({ floor: 79.59, realistic: 77.21, evidence: 'MEASURED' });
+    expect(byId.get('fletch-willow')?.train?.xpPerTick).toMatchObject({ floor: 311.79, realistic: 293.56, evidence: 'MEASURED' });
 });
 
 test('strict Magic and Smithing rows buy no runes: other bot farms empty the rune shops', () => {
@@ -393,7 +409,7 @@ test('strict Magic and Smithing rows buy no runes: other bot farms empty the run
     expect(byId.get('curse-kit')).toMatchObject({ kind: 'prep', requires: ['rune-mysteries'], ticks: { floor: 245, realistic: 246 } });
     expect(byId.get('magic-66-curse')?.setupTicks).toBeUndefined();
     expect(byId.get('magic-curse-99')?.requires).toContain('magic-66-curse');
-    expect(activities.some(a => a.coins?.shelf?.id === 'magic-guild-nature')).toBe(false);
+    expect(activities.some(a => coinShelves(a).some(sh => sh.id === 'magic-guild-nature'))).toBe(false);
     // The fire quests fight in melee (packages/workers/src/quest/fire-spells.ts fireMelee): no Magic gate, no rune coins.
     for (const id of ['tree-gnome-village', 'fight-arena', 'grand-tree']) {
         const a = byId.get(id)!;
@@ -452,14 +468,14 @@ test('rows are never faster than a kit bench of the same work, which only skips 
 test('coins: a step waits for its cost, quest rewards and knight income pay for it, and the balance never goes negative', () => {
     const activities = loadIronmanActivities();
     const byId = new Map(activities.map(a => [a.id, a]));
-    // The rune pickaxe costs more than the strict start and the early free quests hold.
-    expect(byId.get('rune-pickaxe')!.coins!.cost!).toBeGreaterThan(byId.get('qp-free-early')!.coins!.gain!);
+    // Heroes' Quest costs more than the strict start and the early free quests hold.
+    expect(byId.get('heroes-quest')!.coins!.cost!).toBeGreaterThan(byId.get('qp-free-early')!.coins!.gain!);
     for (const mode of ['floor', 'realistic'] as const) {
         const opt = optimizedFrozen(mode);
         expect(opt.order.every(s => s.coinsAfter >= 0)).toBe(true);
-        const pick = opt.order.findIndex(s => s.id === 'rune-pickaxe');
+        const pick = opt.order.findIndex(s => s.id === 'heroes-quest');
         // The coins held before it pay, or a farm at the knights (a done farm row) pays the shortfall first.
-        const held = opt.order[pick - 1]!.coinsAfter >= byId.get('rune-pickaxe')!.coins!.cost!;
+        const held = opt.order[pick - 1]!.coinsAfter >= byId.get('heroes-quest')!.coins!.cost!;
         const farmed = opt.order[pick]!.coinFarmTicks > 0 && opt.order.slice(0, pick).some(s => byId.get(s.id)!.coins?.farm);
         expect(held || farmed).toBe(true);
     }

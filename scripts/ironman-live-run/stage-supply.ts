@@ -1,0 +1,103 @@
+// The supply count of a plan stage, made before its first step: the law, death, fire and chaos runes, the vials and
+// the food that its quest sweeps take, against what the account holds, and the coins that the shop part costs at the
+// least. The needs are the quest sweep's own (packages/workers/src/quest/bank-needs.ts questSweepNeeds, and the
+// preset food of sweep-needs.ts needs()); a shelf that the shop memory (packages/core/src/shop-memory.ts) marks
+// drained at every seller is named, because the sweep then waits logged out for it.
+import { shopSellers } from '../../packages/core/src/shop-index';
+import { isShopItemDrained } from '../../packages/core/src/shop-memory';
+import { levelForXp } from '../../packages/core/src/xp-curve';
+import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
+import { catalogItem, presetFor } from '../../packages/workers/src/quest/sweep-plan';
+import { isEdible, needs } from '../../packages/workers/src/quest/sweep-needs';
+
+/** The supplies that ran out mid-stage in the strict runs (research/ironman-run-lessons.md, fix 2). */
+export const SCARCE_SUPPLY_IDS: readonly number[] = [563, 560, 554, 562, 227, 229];
+
+const isRune = (id: number) => id >= 554 && id <= 566;
+
+export interface StageSupplyItem {
+    id: number;
+    name: string;
+    /** Sum over the stage's open quest sweeps. */
+    need: number;
+    owned: number;
+    short: number;
+    /** A shop sells it (the sweep buys the shortfall); otherwise the bank or a gather plan supplies it. */
+    sold: boolean;
+    /** Every seller's shelf is marked drained in the shop memory. */
+    drained: boolean;
+}
+
+export interface StageSupply {
+    quests: string[];
+    items: StageSupplyItem[];
+    /** `held`: pack and bank coins. `floor`: the least coins that the sweeps spend (stageSupply). */
+    coins: { held: number; floor: number };
+}
+
+/**
+ * The supply count of the quest sweeps `quests`. `skills` holds XP by skill name, `owned` counts an item in the pack,
+ * the last observed bank and the worn slots. `coins.floor` is the preset coins plus the lacking shop items at their
+ * value: a shop at its base stock sells at the value or more (shop.rs2 calc_shop_value), so the sweep cannot buy the
+ * order with fewer coins.
+ */
+export function stageSupply(
+    quests: readonly string[],
+    skills: Readonly<Record<string, number>>,
+    owned: (id: number) => number,
+    coinsHeld: number,
+    drained: (npcId: number, itemId: number) => boolean = (npcId, itemId) => isShopItemDrained(npcId, itemId),
+): StageSupply {
+    const level = (skill: string) => levelForXp(skills[skill] ?? 0);
+    const need = new Map<number, number>();
+    const sold = new Map<number, boolean>();
+    let presetCoins = 0;
+    const add = (id: number, n: number, isSold: boolean) => {
+        need.set(id, (need.get(id) ?? 0) + n);
+        sold.set(id, (sold.get(id) ?? false) || isSold);
+    };
+    for (const quest of quests) {
+        const n = questSweepNeeds(quest, level);
+        presetCoins += n.coins;
+        for (const [rows, isSold] of [[n.bank, false], [n.shop, true]] as const) {
+            for (const r of rows) {
+                if (r.for !== r.id && owned(r.for) >= r.forCount) continue;
+                if (SCARCE_SUPPLY_IDS.includes(r.id)) add(r.id, r.count, isSold);
+            }
+        }
+        let food: Map<number, number>;
+        try { food = needs(presetFor(quest), true, quest); } catch { continue; }
+        for (const [id, count] of food) if (isEdible(id) && !isRune(id)) add(id, count, false);
+    }
+    // The shop part of the floor counts every lacking shop item of the sweeps, not only the scarce ones.
+    let floor = presetCoins;
+    const shopNeed = new Map<number, number>();
+    for (const quest of quests) {
+        for (const r of questSweepNeeds(quest, level).shop) {
+            if (r.for !== r.id && owned(r.for) >= r.forCount) continue;
+            shopNeed.set(r.id, (shopNeed.get(r.id) ?? 0) + r.count);
+        }
+    }
+    for (const [id, n] of shopNeed) floor += Math.max(0, n - owned(id)) * Math.max(1, catalogItem(id)?.cost ?? 1);
+
+    const items: StageSupplyItem[] = [];
+    for (const [id, n] of need) {
+        const it = catalogItem(id);
+        const have = owned(id);
+        const sellers = it ? shopSellers().get(it.debugname) ?? [] : [];
+        items.push({
+            id,
+            name: it?.name ?? String(id),
+            need: n,
+            owned: have,
+            short: Math.max(0, n - have),
+            sold: sold.get(id) ?? false,
+            drained: sellers.length > 0 && sellers.every((s) => drained(s.npcId, id)),
+        });
+    }
+    items.sort((a, b) => b.short - a.short || a.id - b.id);
+    return { quests: [...quests], items, coins: { held: coinsHeld, floor } };
+}
+
+/** The coins that the stage's sweeps lack at the least, 0 when the account holds enough. */
+export const supplyCoinShort = (s: StageSupply): number => Math.max(0, s.coins.floor - s.coins.held);
