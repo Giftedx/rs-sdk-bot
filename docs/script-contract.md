@@ -8,24 +8,30 @@ Acceptance for workers, shared helpers and accounts. Authority, pauses and accou
 2. Extend the existing home; parameterize account, server, target, supplies and limits. Never copy a worker per account.
 3. Validate IDs, coordinates, XP, prices and quest rules against pinned content (`vendor/rs-sdk/server/content`, `knowledge/`).
 
-| Need | Home |
-|---|---|
-| Session, actions, waits, walking | `packages/core/src/{bot,act,ticks,reflex,walk}.ts` |
-| Multi-modal travel, trip planning, prayer altars | `packages/core/src/{travel,trip,altar,altar-catalog}.ts` |
-| Sustain, HP floor, danger exposure, bank trips, order journals | `packages/core/src/{sustain,hp-floor,bank-trip,order-journal}.ts`, `packages/core/src/danger/` |
-| All-in-one dispatcher & catalog | `scripts/aio.ts` |
-| Skilling (gathering, artisan, agility, runecraft) | `scripts/aio-skiller.ts`, `packages/workers/src/{gather,bank-artisan,agility,runecraft}/` |
-| Combat, bosses & minigames (KBD, dragons, trawler) | `scripts/aio-fighter.ts`, `scripts/aio-boss.ts`, `packages/workers/src/combat/` |
-| Wilderness PvP, tribrid & escort | `scripts/aio-pvp.ts`, `scripts/{pk,pk-squad}.ts`, `packages/workers/src/pvp/` |
-| Quests & clues (dialogue, steps, sweep, burst) | `scripts/aio-quester.ts`, `scripts/generated/quest-lib.ts`, `packages/workers/src/quest/` |
-| Shops & Grand Exchange | `scripts/aio-market.ts`, `packages/workers/src/market/` |
-| Couriers, RC runners, loadouts & relocation | `scripts/aio-logistics.ts`, `packages/workers/src/logistics/` |
-| Fleet Brain planning, catalog, demand & scheduler | `packages/brain/src/{snapshot,catalog,demand,planner,scheduler,campaigns,missions}.ts` |
-| Accounts, admission, controllers, recovery | `packages/fleet/src/{swarm,fleet-agent,fleet-sync,watchdog,session-recovery,brain-runtime}.ts`, `swarm.json` |
-| Status and quest observations | `packages/core/src/{status,quest-status}.ts` |
-| Supply demand and routes | `packages/planner/src/{requirements,supply-route}.ts` |
-| Whole-run model | `packages/planner/src/haggis.ts`, `haggis-boards.json` |
-| Practice server, unified bench and rehearsals | `packages/practice/src/`, `scripts/measure/aio-practice-bench.ts` |
+One row per capability. The entry point is the command to start from, the home holds the canonical files, coupled state names what a change must keep consistent, and the cheapest check is the fastest command that proves a change there. `tools/task-map.test.ts` checks that each command's file, `bun run` script and flags exist. `bun tools/script-index.ts --capability <word>` prints the matching rows and scripts.
+
+| Need | Entry point | Home | Coupled state | Cheapest check |
+|---|---|---|---|---|
+| Session, actions, waits, walking | library | `packages/core/src/{bot,act,ticks,reflex,walk}.ts` | One login per account (account claim); tick waits, not wall-clock sleeps | `bun test packages/core/test/walk.test.ts` |
+| Multi-modal travel, trip planning, prayer altars | library | `packages/core/src/{travel,trip,altar,altar-catalog}.ts` | Route tables; quest-gated passages; passing altars | `bun test packages/core/test/trip.test.ts` |
+| Sustain, HP floor, danger exposure, bank trips, order journals | library | `packages/core/src/{sustain,hp-floor,bank-trip,order-journal}.ts`, `packages/core/src/danger/` | Food reserves; the slow-banking ratchet of `tools/check-architecture.ts` | `bun test packages/core/test/hp-floor.test.ts` |
+| All-in-one dispatcher & catalog | `bun scripts/aio.ts --list` | `scripts/aio.ts` | Every game script has a route; `OUTSIDE_CATALOG` in `tools/script-index.ts` | `bun test scripts/aio-reach.test.ts` |
+| Skilling (gathering, artisan, agility, runecraft) | `bun scripts/aio.ts --list` | `scripts/aio-skiller.ts`, `packages/workers/src/{gather,bank-artisan,agility,runecraft}/` | Bench case per route; worker release hashes | `bun test packages/workers/test/gather.test.ts` |
+| Combat, bosses & minigames (KBD, dragons, trawler) | `bun scripts/aio.ts --list` | `scripts/aio-fighter.ts`, `scripts/aio-boss.ts`, `packages/workers/src/combat/` | Food and prayer reserves; preset food is one slot per entry | `bun test packages/workers/test/combat.test.ts` |
+| Wilderness PvP, tribrid & escort | `bun scripts/aio.ts --list` | `scripts/aio-pvp.ts`, `scripts/{pk,pk-squad}.ts`, `packages/workers/src/pvp/` | Army kits per side; spar bench layout | `bun test packages/workers/test/pvp.test.ts` |
+| Quests & clues (dialogue, steps, sweep, burst) | `bun scripts/aio.ts --list` | `scripts/aio-quester.ts`, `scripts/generated/quest-lib.ts`, `packages/workers/src/quest/` | Quest flags and item reservations; `scripts/generated/talk-plans.json` | `bun test packages/workers/test/quest.test.ts` |
+| Shops & Grand Exchange | `bun scripts/aio.ts --list` | `scripts/aio-market.ts`, `packages/workers/src/market/` | Coin reserves; [market policy](../research/supply-logistics.md#market-policy-current) | `bun test packages/workers/test/market.test.ts` |
+| Couriers, RC runners, loadouts & relocation | `bun scripts/aio.ts --list` | `scripts/aio-logistics.ts`, `packages/workers/src/logistics/` | Account claims; matched trade receipts | `bun test packages/workers/test/logistics.test.ts` |
+| Cross-side transfers | `bun scripts/fleet-order.ts --withdraw <order id>` | `scripts/fleet-order.ts`, `packages/fleet/src/{trade-plan,fleet-agent}.ts` | One owner per account (`fleet/owners.json`); held trade claims | `bun test scripts/fleet-order.test.ts` |
+| Fleet Brain planning, catalog, demand & scheduler | `bun packages/brain/src/shadow-cli.ts` | `packages/brain/src/{snapshot,catalog,demand,planner,scheduler,campaigns,missions}.ts` | Autopilot and hand jobs in `swarm.json`; stop files; account lifecycle | `bun test packages/brain/test/planner.test.ts` |
+| Accounts, admission, controllers, recovery | `bun tools/now.ts` | `packages/fleet/src/{swarm,fleet-agent,fleet-sync,watchdog,session-recovery,brain-runtime}.ts`, `swarm.json` | Controller leases (one controller of each kind); owner stop files; logout proofs | `bun test packages/fleet/test/swarm-plan-validity.test.ts` |
+| Deliver a merged fix | `bun packages/fleet/src/live-update.ts` | `packages/fleet/src/live-update.ts` | Main checkout holds the merge; no live run loads a changed file | `bun test packages/fleet/test/live-update.test.ts` |
+| Status and quest observations | library | `packages/core/src/{status,quest-status}.ts` | Status read folders (`packages/core/src/practice-paths.ts`) | `bun test packages/core/test/status.test.ts` |
+| Supply demand and routes | `bun packages/planner/src/supply-bill.ts` | `packages/planner/src/{requirements,supply-route}.ts` | Route supply bill; named consumers | `bun test packages/planner/test/supply-route.test.ts` |
+| Whole-run model | `bun packages/planner/src/haggis-cli.ts --order --supplies --evidence --levers` | `packages/planner/src/haggis.ts`, `haggis-boards.json` | Haggis offline until the launch gates pass (`scripts/haggis-gate.ts`) | `bun test packages/planner/test/haggis.test.ts` |
+| Ironman Route | `bun scripts/measure/route-chain.ts ironman-plan-stages` | `scripts/ironman-live-run/plan-stages.ts`, `scripts/measure/route-cases.ts` | Route chain cache; later segments rerun when an end state changes | `bun tools/route-impact.ts` |
+| Practice server, unified bench and rehearsals | `bun run bench <case> --parallel 1` | `packages/practice/src/`, `scripts/measure/aio-practice-bench.ts` | Free floor plus 0.9 GiB per engine; one heavy job | `bun test scripts/measure/bench-fleet-guard.test.ts` |
+| Gear lookup and best-in-slot | `bun tools/gear.ts find <regex>` | `knowledge/gear.json` (`bun packages/knowledge/src/build.ts`) | Generated data: rebuild, do not hand-edit | `bun test tools/gear.test.ts` |
 
 Every game script is in the catalog: `bun scripts/aio.ts --list` prints it. Give a new worker a route in its `scripts/aio-<category>.ts` file. `scripts/aio-reach.test.ts` fails for a script under `scripts/`, `scripts/generated/` or `scripts/pk-live/` that no route reaches. A script that is not game work (a tool, a report, fleet control) goes in `OUTSIDE_CATALOG` of `tools/script-index.ts` with its cause. To find a script by what it does, run `bun tools/script-index.ts [word ...]`: it prints one line for each file under `scripts/`, `tools/` and each command file under `packages/`, with its group and its description (the route description, the `OUTSIDE_CATALOG` cause, the header comment, or last a line in `tools/script-descriptions.ts`).
 

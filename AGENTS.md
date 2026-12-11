@@ -64,6 +64,7 @@ Several agents work at once: local sessions on this PC (Claude Code, Codex, Anti
 Most of the game has a script, a bench case and a measured route. Before changing a script, bench case, route or tool, check the sources below and reuse unchanged task results (document-only changes skip gameplay checks):
 
 1. `bun tools/script-index.ts <word ...>` and `rg -l -i <game word> scripts packages` for NPC, item, place and skill names.
+   For a capability (entry point, home files, coupled state, cheapest check), read the task map in [Choose and reuse](docs/script-contract.md#choose-and-reuse) or run `bun tools/script-index.ts --capability <word>`.
 2. `bun scripts/aio.ts --list` and `scripts/aio-quester.ts` for routes and quest mappings (including rs-stun-toolkit ports). The canonical Ironman Route is `ironman-plan-stages` (`scripts/ironman-live-run/plan-stages.ts` -> `scripts/measure/route-cases.ts`).
 3. `bun run bench --coverage`, `scripts/measure/aio-bench-cases.ts` and `bun run bench <pattern>` for bench cases, baselines and rival ticks.
 4. `bun packages/planner/src/cairn-cli.ts` (`rune.fast` comparison) and `bun packages/planner/src/haggis-cli.ts --order --supplies --evidence --levers`.

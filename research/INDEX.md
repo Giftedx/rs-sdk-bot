@@ -4,28 +4,28 @@ Use the [current plan](../docs/plans/joined-plan.md) for priorities and the [loo
 
 ## Task lookup
 
-| Question | Existing source |
-|---|---|
-| How must new scripts and accounts work? | [Swarm script contract](../docs/script-contract.md): reuse, observations, recovery, progress and proof |
-| Find and deliver a reusable script | [Capability checks](../docs/script-contract.md#qualify-a-worker-capability): `bun scripts/aio.ts --list` and `bun tools/script-index.ts`; installed workers, native outcomes and their consumers |
-| Food, funding, transfers and refill | [food-chain](food-chain.md), [supply-logistics](supply-logistics.md), [supply-costs](supply-costs.md) |
-| Strict solo Ironman Smithing and Magic: methods, rune shops and prices; quest fights in melee with no shop runes | [smith-magic-strict](smith-magic-strict.md) |
-| Strict solo Ironman quest rows: route chains from a new account, what each quest's items cost | [quest-strict](quest-strict.md) |
-| What does each account of the dagger gang (Goondelf, Ligma, Sugma) do, and how sure is each value? | [gang-clones](gang-clones.md): the behaviour record `scripts/pk-gang-record/*.json`, its sources, its builder and the world feed collector |
-| Where do the ticks of a knight thief go, and which knight spot pays? | [goldfarm](goldfarm.md): live coins a tick by spot, the players that kill the market knights, the refuge rule of the worker |
-| Run the gang squad for hours: which account is ready, what to stage, the job, the watcher, the supplies | [gang-hunt-ops](gang-hunt-ops.md): `scripts/squad-ready.ts`, `scripts/squad-watch.ts` and the runbook; the fight and the gang are in [pvp-fight-loop](pvp-fight-loop.md) |
-| Main route and board rules | [haggis-run](haggis-run.md), [boards-special](boards-special.md), [overall-board](overall-board.md), [overall-lockstep-route](overall-lockstep-route.md), [gap-closers](gap-closers.md) |
-| Tick methods, movement and hazards | [pro-playbook](pro-playbook.md), [walking](walking.md), [gathering-tricks](gathering-tricks.md), [levelup-cost](levelup-cost.md) |
-| Skill rates and combat | [skill-rows-measured](skill-rows-measured.md), [combat-measure](combat-measure.md), [agility](agility.md), [supply-floors](supply-floors.md) |
-| Quest prerequisites and routes | [quest-plan](quest-plan.md), [quest-route](quest-route.md), [quest-xp](quest-xp.md), [heroes-partner](heroes-partner.md) |
-| Runtime and host capacity | [bot-host](bot-host.md), [random-events](random-events.md), [rs-sdk-deep-dive](rs-sdk-deep-dive.md) |
-| Where does a practice case spend CPU, memory and wall time? | [runtime-performance](runtime-performance.md): per-process RSS, cold-boot causes, route-search holds, the reach-flood memo and how to profile Bun processes |
-| Where items can duplicate or be lost in the engine | [rs-sdk-item-dup](rs-sdk-item-dup.md) |
-| How does each dashboard part compare with RuneLite? | [runelite-parity](runelite-parity.md): RuneLite source, copy/adapt/reject and open gap per part; `packages/dashboard/parity.test.ts` keeps it complete |
-| Which external work should we use? | [Project use map](project-use-map.md#find-and-port-a-solution) — exact source entry points, local consumers, saved commits and porting recipe; grouped inventory below; [ecosystem evidence](botting-ecosystem-2026-10-23.md), [local upstream review](community-and-upstream.md) |
-| How does the user catalogue map to our workers? | [55-row catalogue coverage](project-use-map.md#user-catalogue-coverage): existing consumers, registered checks, integration gaps and proof limits |
-| How fast is an AIO route, and does a change make it faster? | [AIO bench findings](aio-bench.md) — the lockstep engine, the tick counts that repeat, the routes that pass, the quests that fail on a random roll, and the rival comparison; command in the [script contract](../docs/script-contract.md#the-aio-bench) |
-| Measured waste and open owner requests | [learning-report](learning-report.md) (generated), [owner-requests](owner-requests.md) |
+| Question | Existing source | Entry point | Cheapest check |
+|---|---|---|---|
+| How must new scripts and accounts work? | [Swarm script contract](../docs/script-contract.md): reuse, observations, recovery, progress and proof | `bun tools/script-index.ts <word>` | `bun test scripts/aio-reach.test.ts` |
+| Find and deliver a reusable script | [Capability checks](../docs/script-contract.md#qualify-a-worker-capability): `bun scripts/aio.ts --list` and `bun tools/script-index.ts`; installed workers, native outcomes and their consumers | `bun scripts/aio.ts --list` | `bun test scripts/aio-reach.test.ts` |
+| Food, funding, transfers and refill | [food-chain](food-chain.md), [supply-logistics](supply-logistics.md), [supply-costs](supply-costs.md) | `bun packages/planner/src/supply-bill.ts` | `bun test packages/planner/test/supply-bill.test.ts` |
+| Strict solo Ironman Smithing and Magic: methods, rune shops and prices; quest fights in melee with no shop runes | [smith-magic-strict](smith-magic-strict.md) | — | — |
+| Strict solo Ironman quest rows: route chains from a new account, what each quest's items cost | [quest-strict](quest-strict.md) | `bun scripts/measure/route-chain.ts ironman-plan-stages` | `bun tools/route-impact.ts` |
+| What does each account of the dagger gang (Goondelf, Ligma, Sugma) do, and how sure is each value? | [gang-clones](gang-clones.md): the behaviour record `scripts/pk-gang-record/*.json`, its sources, its builder and the world feed collector | — | — |
+| Where do the ticks of a knight thief go, and which knight spot pays? | [goldfarm](goldfarm.md): live coins a tick by spot, the players that kill the market knights, the refuge rule of the worker | — | `bun test packages/workers/test/gather-thieving.test.ts` |
+| Run the gang squad for hours: which account is ready, what to stage, the job, the watcher, the supplies | [gang-hunt-ops](gang-hunt-ops.md): `scripts/squad-ready.ts`, `scripts/squad-watch.ts` and the runbook; the fight and the gang are in [pvp-fight-loop](pvp-fight-loop.md) | `bun scripts/squad-ready.ts` | — |
+| Main route and board rules | [haggis-run](haggis-run.md), [boards-special](boards-special.md), [overall-board](overall-board.md), [overall-lockstep-route](overall-lockstep-route.md), [gap-closers](gap-closers.md) | `bun packages/planner/src/haggis-cli.ts --order` | `bun test packages/planner/test/haggis.test.ts` |
+| Tick methods, movement and hazards | [pro-playbook](pro-playbook.md), [walking](walking.md), [gathering-tricks](gathering-tricks.md), [levelup-cost](levelup-cost.md) | — | — |
+| Skill rates and combat | [skill-rows-measured](skill-rows-measured.md), [combat-measure](combat-measure.md), [agility](agility.md), [supply-floors](supply-floors.md) | `bun run bench <case> --parallel 1` | — |
+| Quest prerequisites and routes | [quest-plan](quest-plan.md), [quest-route](quest-route.md), [quest-xp](quest-xp.md), [heroes-partner](heroes-partner.md) | `bun scripts/aio.ts --list` | `bun test packages/workers/test/quest.test.ts` |
+| Runtime and host capacity | [bot-host](bot-host.md), [random-events](random-events.md), [rs-sdk-deep-dive](rs-sdk-deep-dive.md) | `bun tools/now.ts` | — |
+| Where does a practice case spend CPU, memory and wall time? | [runtime-performance](runtime-performance.md): per-process RSS, cold-boot causes, route-search holds, the reach-flood memo and how to profile Bun processes | `bun run bench <case> --parallel 1 --profile` | — |
+| Where items can duplicate or be lost in the engine | [rs-sdk-item-dup](rs-sdk-item-dup.md) | — | — |
+| How does each dashboard part compare with RuneLite? | [runelite-parity](runelite-parity.md): RuneLite source, copy/adapt/reject and open gap per part; `packages/dashboard/parity.test.ts` keeps it complete | — | `bun test packages/dashboard/parity.test.ts` |
+| Which external work should we use? | [Project use map](project-use-map.md#find-and-port-a-solution) — exact source entry points, local consumers, saved commits and porting recipe; grouped inventory below; [ecosystem evidence](botting-ecosystem-2026-10-23.md), [local upstream review](community-and-upstream.md) | `bun tools/script-index.ts <word>` | `bun tools/check-doc-links.ts` |
+| How does the user catalogue map to our workers? | [55-row catalogue coverage](project-use-map.md#user-catalogue-coverage): existing consumers, registered checks, integration gaps and proof limits | — | `bun tools/check-doc-links.ts` |
+| How fast is an AIO route, and does a change make it faster? | [AIO bench findings](aio-bench.md) — the lockstep engine, the tick counts that repeat, the routes that pass, the quests that fail on a random roll, and the rival comparison; command in the [script contract](../docs/script-contract.md#the-aio-bench) | `bun run bench <case> --parallel 1` | `bun run bench --coverage` |
+| Measured waste and open owner requests | [learning-report](learning-report.md) (generated), [owner-requests](owner-requests.md) | `bun tools/learn.ts` | — |
 
 Find narrower topics with `rg --files research`. Preserve paths cited by code and dashboards.
 
