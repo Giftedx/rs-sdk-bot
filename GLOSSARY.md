@@ -109,7 +109,7 @@ _Avoid_: big test
 _Source_: `tools/heavy-admission.ts`, `scripts/measure/bench-start-check.ts`
 
 **ROUTE_FLOOD**:
-A walker setting. By default a breadth-first flood from a walk's start (a box of 420 tiles) gives the lengths of later walks from that start; `ROUTE_FLOOD=0` skips this cached per-start flood and measures each walk with `findLongPath` only. The related settings: `ROUTE_SERVICE=0` keeps swarm workers off the shared route service, and `ROUTE_LEG_CACHE=0` makes a process read and write no saved leg lengths.
+A walker setting. By default a breadth-first flood from a walk's start (a box that reaches 420 tiles from the start, 841 × 841 tiles) gives the lengths of later walks from that start; `ROUTE_FLOOD=0` skips this cached per-start flood and measures each walk with `findLongPath` only. The related settings: `ROUTE_SERVICE=0` keeps swarm workers off the shared route service, and `ROUTE_LEG_CACHE=0` makes a process read and write no saved leg lengths.
 _Avoid_: flood fill (without the setting name)
 _Source_: `packages/core/src/world/pathfinding.ts` (`floodLength`), `packages/core/test/route-flood.test.ts`, `packages/core/src/leg-cache.ts`
 
@@ -208,7 +208,7 @@ _Avoid_: protected flag
 _Source_: `packages/core/src/session-recovery-permit/authority.ts`, `packages/workers/src/logistics/trade-helpers.ts`, `scripts/provision-readiness.ts`
 
 **Account lifecycle**:
-The one state of an account in the Brain's `WorldSnapshot`: `paused_owner`, `dead`, `reserved`, `in_trade`, `running`, `needs_logout_recovery`, `needs_location_recovery` or `idle`. `classifyAccountLifecycle` takes the first that applies, in that order. A `dead` or `paused_owner` lifecycle override ignores `lifecycleExpiresAt`; other overrides end at that time.
+The one state of an account in the Brain's `WorldSnapshot`: `paused_owner`, `dead`, `reserved`, `in_trade`, `running`, `needs_logout_recovery`, `needs_location_recovery` or `idle`. `classifyAccountLifecycle` takes the first that applies, in that order. A `dead` or `paused_owner` lifecycle override ignores `lifecycleExpiresAt`; other overrides end at `lifecycleExpiresAt` when one is set.
 _Avoid_: disabled flag, account status
 _Source_: `packages/brain/src/contracts.ts` (`ACCOUNT_LIFECYCLES`), `packages/brain/src/snapshot.ts` (`classifyAccountLifecycle`)
 
