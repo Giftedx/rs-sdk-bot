@@ -1,7 +1,9 @@
 // The provisioning receipt of a plan stage: for each provisioning step that passed (a step with no quest, trained level,
-// bone count or consumed item to decide it, such as scripts/route/morytania-prep.ts), the items that the step added,
-// with the count held after it. A restart of the stage skips such a step while the account still holds those counts:
-// the step's other effects (XP, unlocks) stay with the account. A step that added no observed item is run again.
+// bone count or consumed item to decide it, such as scripts/route/morytania-prep.ts), every item the account held after
+// the step (coins excepted), with its count. A restart of the stage skips such a step while the account still holds
+// those counts: the step's other effects (XP, unlocks) stay with the account. The receipt holds the inputs that were
+// already stocked as well as the items the step added, so a later quest that spent any of them makes the step run
+// again. A step that added no observed item is run again.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { RowStep } from './plan-stages';
@@ -45,11 +47,17 @@ export function saveProvision(file: string, r: ProvisionReceipt): void {
     renameSync(tmp, file);
 }
 
-/** The items whose count rose from `before` to `after`, with the count after. Unknown counts give no gain. */
+const COINS = 995;
+
+/**
+ * The receipt of a step: when the step raised the count of any item, every item held after it (coins excepted) with
+ * its count after; otherwise nothing. Unknown counts give nothing.
+ */
 export function provisionGain(before: ReadonlyMap<number, number> | undefined, after: ReadonlyMap<number, number> | undefined): Record<string, number> {
     const out: Record<string, number> = {};
     if (!before || !after) return out;
-    for (const [id, n] of after) if (n > (before.get(id) ?? 0)) out[String(id)] = n;
+    if (![...after].some(([id, n]) => id !== COINS && n > (before.get(id) ?? 0))) return out;
+    for (const [id, n] of after) if (id !== COINS && n > 0) out[String(id)] = n;
     return out;
 }
 
