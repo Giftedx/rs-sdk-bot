@@ -1843,6 +1843,11 @@ export function knightFoodNeed(v: {
     const fails = Math.min(byTicks, bySuccesses);
     return Math.max(0, Math.ceil(fails * DMG) + 2 * DMG - (v.hp - KNIGHT_HP_FLOOR) - v.heldHeal);
 }
+/** The knight successes left to a target: the amount left at the observed gain per success; Infinity before a gain. */
+export const knightSuccessesLeft = (successes: number, gained: number, left: number) =>
+    successes > 0 && gained > 0 ? left / (gained / successes) : Infinity;
+/** The Thieving XP of the stall steals of one trip: the XP of the trip less the XP of its knight picks. */
+export const stallStealXp = (tripXp: number, knightPickXp: number) => Math.max(0, tripXp - knightPickXp);
 /** A stall trip is due when food is still needed and the Hitpoints and food held are one stun above the eat line. */
 export const knightStallDue = (v: { hp: number; heldHeal: number; maxHp: number; need: number }) =>
     v.need > 0 && v.hp + v.heldHeal <= knightEatAt(v.maxHp) + DMG;
@@ -3291,13 +3296,13 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         }
     };
 
-    // Thieving XP of the stall steals: the XP of a knight success leaves it out.
+    // Thieving XP of the stall steals only: the knight picks of a stall trip (steal(6)) stay knight XP.
     let stallXp = 0;
     const foodNeed = (held = heldHeal()) => {
         const successes = picks - fails;
-        const perSuccess = (gain: number, left: number) => (successes > 0 && gain > 0 ? left / (gain / successes) : Infinity);
-        const xpLeft = TARGET_LEVEL !== undefined ? perSuccess(xpOf() - xp0 - stallXp, xpForLevel(TARGET_LEVEL) - xpOf()) : Infinity;
-        const coinsLeft = TARGET_COINS > 0 ? perSuccess(pickedCoins, TARGET_COINS - pickedCoins) : Infinity;
+        const xpLeft =
+            TARGET_LEVEL !== undefined ? knightSuccessesLeft(successes, xpOf() - xp0 - stallXp, xpForLevel(TARGET_LEVEL) - xpOf()) : Infinity;
+        const coinsLeft = TARGET_COINS > 0 ? knightSuccessesLeft(successes, pickedCoins, TARGET_COINS - pickedCoins) : Infinity;
         return knightFoodNeed({
             hp: hp(),
             heldHeal: held,
@@ -3314,6 +3319,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         stallTrips++;
         const f0 = food();
         const xpAt = xpOf();
+        let knightXpInTrip = 0;
         await walk(STALL_SPOT, 2);
         const s0 = clock();
         const badUntil = new Map<string, number>();
@@ -3405,9 +3411,11 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                     const k = npcs.some(n => KNIGHT.test(n.name) && d({ x: n.x, z: n.z }, here) <= 6);
                     if (k && hp() > 2 * DMG && !(frail() && food() < FRAIL_FLOOR)) {
                         const k0 = clock();
+                        const kx0 = xpOf();
                         picked = true;
                         await steal(6);
                         stallPickTicks += clock() - k0;
+                        knightXpInTrip += xpOf() - kx0;
                     } else {
                         idleTicks++;
                         idleWhy.stall++;
@@ -3449,7 +3457,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             }
         } finally {
             stallTicks += clock() - s0 - (stallPickTicks - pick0);
-            stallXp += xpOf() - xpAt;
+            stallXp += stallStealXp(xpOf() - xpAt, knightXpInTrip);
             if (food() <= f0) stallEmptyTrips++;
             else stallEmptyTrips = 0;
             console.log(`STALL trip=${stallTrips} food=${food()} heal=${heldHeal()} fillTo=${fillTo ?? '-'} stolen=${stolen} refused=${refused} t=${now()}`);
