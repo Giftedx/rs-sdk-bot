@@ -1,4 +1,5 @@
 // Quest sweep entrypoints: stage bank/shop/gathered quest supplies, handle special area exits, and dispatch generated quest scripts.
+import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { isStopFilePresent } from '../stop';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -926,6 +927,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             sustain.stop();
             handed = true;
             (s as { questReserved?: Record<number, number> }).questReserved = reservedEdible(need);
+            await applyOpenBoardStyle(s.sdk, `quest ${quest}`);
             await handOver(s, script, fresh);
             return;
         };
@@ -948,6 +950,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 sustain.stop();
                 handed = true;
                 (s as { questReserved?: Record<number, number> }).questReserved = reservedEdible(need);
+                await applyOpenBoardStyle(s.sdk, `quest ${quest}`);
                 await handOver(s, script, fresh);
                 return;
             }
@@ -1644,6 +1647,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         sustain.stop();
         handed = true;
         (s as { questReserved?: Record<number, number> }).questReserved = reservedEdible(need);
+        await applyOpenBoardStyle(s.sdk, `quest ${quest}`);
         await handOver(s, script, fresh);
     } catch (error) {
         if (handed) throw error;
