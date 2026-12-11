@@ -52,7 +52,7 @@ export async function createBot(
             env = enforce(env, 'GATEWAY_URL', 'ws://localhost:7780');
         }
         env = enforce(env, 'TELEMETRY', 'false');
-        env = enforce(env, 'SHOW_CHAT', 'false');
+        env = enforce(env, 'SHOW_CHAT', 'true');
         writeFileSync(envPath, env);
         return { name, envPath };
     }
@@ -65,7 +65,7 @@ export async function createBot(
             `PASSWORD=${randomPassword()}`,
             'SERVER=localhost:8888',
             'GATEWAY_URL=ws://localhost:7780',
-            'SHOW_CHAT=false',
+            'SHOW_CHAT=true',
             'TELEMETRY=false',
             '',
         ].join('\n'));
@@ -73,7 +73,7 @@ export async function createBot(
     }
     let env = readFileSync(envPath, 'utf8');
     env = enforce(env, 'TELEMETRY', 'false');
-    env = enforce(env, 'SHOW_CHAT', 'false');
+    env = enforce(env, 'SHOW_CHAT', 'true');
     writeFileSync(envPath, env);
     return { name, envPath };
 }
