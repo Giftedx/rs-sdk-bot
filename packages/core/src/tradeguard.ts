@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import { join, resolve } from 'node:path';
 import { writeAtomicFile } from './atomic-file';
 import { listedAccounts } from './fleet';
-import { liveStatusDir, simBotsDir, simStatusDir } from './practice-paths';
+import { simBotsDir, simStatusDir, statusReadDirs } from './practice-paths';
 
 const root = resolve(import.meta.dir, '../../..');
 const defaultVerifiedFile = join(root, '.practice/owned-accounts.json');
@@ -163,7 +163,7 @@ export function ownedAccounts(server: string, opts?: OwnedAccountsOptions): Set<
     const dir = opts?.dir ?? defaultBotsDir;
     const simDir = opts?.simDir ?? simBotsDir(root);
     const verifiedFile = opts?.verifiedFile ?? defaultVerifiedFile;
-    const statusDirs = opts?.statusDirs ?? [join(root, '.practice/status'), simStatusDir(root), liveStatusDir(root)];
+    const statusDirs = opts?.statusDirs ?? [...statusReadDirs(root), simStatusDir(root)];
     const force = opts?.fresh === true;
     const scan = getBotScan(dir, simDir, statusDirs, force);
     const verified = readVerifiedEntries(verifiedFile, force);

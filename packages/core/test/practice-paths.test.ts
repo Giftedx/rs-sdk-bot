@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+    LEGACY_STATUS_MAX_AGE_MS,
     findStopFile,
     fleetStateFile,
     hasSimStopFile,
@@ -64,7 +65,23 @@ test('live vs sim paths partition .practice/live and .practice/sim cleanly', () 
     expect(statusDirForServer('rs-sdk-demo.fly.dev', base)).toBe(liveStatusDir(base));
     expect(lifecycleRootForServer('localhost:8888', base)).toBe(simLifecycleRoot(base));
     expect(lifecycleRootForServer('rs-sdk-demo.fly.dev', base)).toBe(liveLifecycleRoot(base));
-    expect(statusReadDirs(base)).toEqual([liveStatusDir(base), join(base, '.practice', 'status')]);
+    // No legacy .practice/status directory: only the live directory is read.
+    expect(statusReadDirs(join(base, 'absent'))).toEqual([liveStatusDir(join(base, 'absent'))]);
+});
+
+test('statusReadDirs reads the legacy status directory only while a writer has used it in the last day', () => {
+    const root = mkdtempSync(join(tmpdir(), 'practice-legacy-status-'));
+    try {
+        const legacy = join(root, '.practice', 'status');
+        mkdirSync(legacy, { recursive: true });
+        const now = Date.now();
+        expect(statusReadDirs(root, now)).toEqual([liveStatusDir(root), legacy]);
+        const old = (now - LEGACY_STATUS_MAX_AGE_MS - 60_000) / 1000;
+        utimesSync(legacy, old, old);
+        expect(statusReadDirs(root, now)).toEqual([liveStatusDir(root)]);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });
 
 test('backwards-compatible owner stop lookup honors .practice/stop-* and .practice/live/stop-* while isolating sim stops', () => {

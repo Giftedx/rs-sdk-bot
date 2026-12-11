@@ -1,5 +1,5 @@
 // Shared layout for .practice/live/ runtime state and .practice/sim/ simulation, bench, and test artifacts.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isLocalServer } from './localserver';
 
@@ -52,10 +52,16 @@ export const statusDirForServer = (server: string, base = repoRoot): string =>
 export const lifecycleRootForServer = (server: string, base = repoRoot): string =>
     isLocalServer(server) ? simLifecycleRoot(base) : liveLifecycleRoot(base);
 
-export const statusReadDirs = (base = repoRoot): string[] => [
-    liveStatusDir(base),
-    join(practiceRoot(base), 'status'),
-];
+// .practice/status is the legacy status location; no writer uses it. A status writer replaces its file by rename,
+// which sets the directory time, so a legacy directory older than LEGACY_STATUS_MAX_AGE_MS holds only stale rows and
+// no reader gets it.
+export const LEGACY_STATUS_MAX_AGE_MS = 24 * 3600_000;
+export const legacyStatusDir = (base = repoRoot): string => join(practiceRoot(base), 'status');
+export function statusReadDirs(base = repoRoot, now = Date.now()): string[] {
+    const legacy = legacyStatusDir(base);
+    const mtime = statSync(legacy, { throwIfNoEntry: false })?.mtimeMs;
+    return mtime !== undefined && now - mtime < LEGACY_STATUS_MAX_AGE_MS ? [liveStatusDir(base), legacy] : [liveStatusDir(base)];
+}
 
 export const lifecycleReadRoots = (base = repoRoot): string[] => [
     liveLifecycleRoot(base),
