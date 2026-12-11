@@ -2632,6 +2632,9 @@ export function campDeathCredit(o: { witness: boolean; foreign: boolean; xp: num
     return o.witness && !o.foreign && o.xp >= p.hp * 4 && o.loot.length === expectedLootCount && o.loot.every(n => n === 1);
 }
 
+/** Prefix of the error runRangedCamp throws when its entry check fails; the suffix names the failed checks. */
+export const RANGED_CAMP_STAGING_ERROR = 'stage ranged camp';
+
 export async function runRangedCamp(
     s: CombatSession,
     p: CampProfile,
@@ -2675,16 +2678,17 @@ export async function runRangedCamp(
         : wornWeapon === p.weapon && eq().some(i => i.slot === 5 && i.id === p.shield) && countPackItems(eq(), p.ammo) >= 100;
     const skipLoot = new Set<number>(o.skipLootIds ?? []);
     const requiredLoot = p.loot.filter(id => !skipLoot.has(id));
-    if (
-        !p0
-        || !near()
-        || hp0 < 30
-        || (s.sdk.getSkill('Ranged')?.level ?? 0) < p.rangeLevel
-        || !Number.isInteger(own)
-        || !hasValidKit
-        || inv().length > 28 - Math.max(1, requiredLoot.length)
-    ) {
-        throw Error('stage ranged camp position, HP30, level, crossbow/shield/100 bolts and two free slots');
+    const stagingMiss = [
+        !p0 && 'no player',
+        p0 && !near() && `position ${p0.worldX},${p0.worldZ}`,
+        hp0 < 30 && `HP ${hp0}`,
+        (s.sdk.getSkill('Ranged')?.level ?? 0) < p.rangeLevel && 'level',
+        !Number.isInteger(own) && 'self slot',
+        !hasValidKit && `kit weapon=${wornWeapon ?? -1} ammo=${activeAmmoId} quiver=${quiverItem?.count ?? 0}`,
+        inv().length > 28 - Math.max(1, requiredLoot.length) && `pack ${inv().length}`,
+    ].filter(Boolean);
+    if (stagingMiss.length || !p0) {
+        throw Error(`${RANGED_CAMP_STAGING_ERROR}: ${stagingMiss.join(', ')}`);
     }
     if (typeof st()?.autoRetaliateEnabled !== 'boolean') throw Error('auto-retaliate state unknown');
     let drops: Record<number, number> = {};

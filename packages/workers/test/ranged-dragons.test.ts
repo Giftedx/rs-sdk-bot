@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { XP_RATE } from '../../core/src/content-facts';
-import { campForeignDamage, campNpcBlocksLos } from '../src/combat/ranged';
+import { campForeignDamage, campNpcBlocksLos, RANGED_CAMP_STAGING_ERROR } from '../src/combat/ranged';
 import { stagingFoodPlan, validateCombatKit } from '../src/combat/trip-kit';
 import {
     AMULET_OF_ACCURACY_ID,
@@ -25,6 +25,7 @@ import {
     selectBlueArrow,
     selectCampArrowPiles,
     selectBlueDragonFood,
+    isCampStagingError,
 } from '../src/combat/ranged-dragons';
 
 describe('ranged-dragons helpers', () => {
@@ -262,5 +263,13 @@ describe('ranged-dragons helpers', () => {
         expect(await ensureRangedRapidStyle(mkSession(false))).toBe(true);
         expect(style).toBe(1);
         expect(sends).toBe(1);
+    });
+});
+
+describe('camp staging error', () => {
+    test('a failed camp entry check is recognised so the trip keeps its counts', () => {
+        expect(isCampStagingError(Error(`${RANGED_CAMP_STAGING_ERROR}: position 2899,9804`))).toBe(true);
+        expect(isCampStagingError(`Error: ${RANGED_CAMP_STAGING_ERROR}: kit weapon=861 ammo=884 quiver=40`)).toBe(false);
+        expect(isCampStagingError(Error('auto-retaliate state unknown'))).toBe(false);
     });
 });
