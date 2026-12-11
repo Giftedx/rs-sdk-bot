@@ -1235,6 +1235,36 @@ export function tourOrder(from: Tile, stops: readonly Tile[]): Tile[] {
     return out;
 }
 
+// A seller within AT_START tiles of the quest start (same level) is the sweep's last stop: the account goes there for
+// the quest anyway. Shantay, 12 tiles from the Tourist Trap start at 3303,3112, sells its waterskins, pass and desert
+// clothes: a buy there before the hammer and feather gathers walks west and back again.
+export const AT_START = 20;
+// The buys to make after the gathers: a seller at the start, of an item that no gather uses (`gatherInputs`: the gather
+// tools and the ingredients of its recipes). With no gathers every buy is early.
+export function buysAtStart(buys: readonly Buy[], start: Tile, gatherInputs: ReadonlySet<number>, gathers: number): { early: Buy[]; late: Buy[] } {
+    const early: Buy[] = [], late: Buy[] = [];
+    for (const b of buys) {
+        const atStart = gathers > 0 && !gatherInputs.has(b.id) && b.tile.level === start.level
+            && Math.max(Math.abs(b.tile.x - start.x), Math.abs(b.tile.z - start.z)) <= AT_START;
+        (atStart ? late : early).push(b);
+    }
+    return { early, late };
+}
+
+// The buys less the counts another buy pass bought. A gather replan buys every short item, the late buys among them,
+// and `buyFromShops` buys `count` more than the pack holds, so the late pass buys only what the replan left.
+export function lessBought(buys: readonly Buy[], bought: readonly { id: number; count: number }[]): Buy[] {
+    const done = new Map<number, number>();
+    for (const b of bought) done.set(b.id, (done.get(b.id) ?? 0) + b.count);
+    const out: Buy[] = [];
+    for (const b of buys) {
+        const covered = Math.min(b.count, done.get(b.id) ?? 0);
+        if (covered) done.set(b.id, done.get(b.id)! - covered);
+        if (b.count > covered) out.push({ ...b, count: b.count - covered });
+    }
+    return out;
+}
+
 export function pickInstead(
     buys: readonly Buy[],
     from: Tile,
