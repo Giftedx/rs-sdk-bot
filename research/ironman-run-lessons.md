@@ -1,0 +1,55 @@
+# Strict Ironman live runs: where the ticks went, and the fixes for the next run
+
+The goal is the multi-hiscore speedrun ([AGENTS.md](../AGENTS.md#project-working-guide)): 21 boards, each timed from the first login to its own completion. A logged-in tick costs one tick on every open board, so a loss is measured in **board-ticks**: ticks lost × boards open at that time. IrnBru is the first full strict run. IronHaggis is the second, played on the planner's stage plan.
+
+Evidence: the study scripts and full reports are in `.practice/study/` of the `rs-sdk-bot-claude-goal` worktree (`irnbru.md`, `ironhaggis.md`, `levers.md`, with their parsers). Live ticks per stage are wall time / 0.4 s (`packages/core/src/websocket-proxy.ts` `LIVE_TICK_MS`), an upper bound because it includes short offline waits.
+
+## What the two runs lost
+
+| Finding | IrnBru | IronHaggis (stages 00-53) | Owner |
+|---|---|---|---|
+| Live ticks over the planner's model | quest sweeps 315,964 vs 98,250 plan ticks | 245,494 vs 200,628 ticks: +44,866, **562,763 board-ticks** | — |
+| Walking | 220,018 of 454,399 ledger ticks (48%) | 73 `WALK_PLAN_SLOW`, 1,059 s | `packages/core/src/walk/`, `packages/core/src/trip.ts` |
+| Standing still (not swing gaps) | 107,352 ticks (24%) | 33,317 of 107,942 ledger ticks (31%) | each worker's next-action loop |
+| XP into skills already at 99, where a method choice existed | 1,805,060 Attack XP after Attack 99 in sweeps 5-12 | 1.6M melee XP after 99 (pray-finish, Legends, mid-skilling, arrows-own, regicide); 522k Woodcutting in fletch-willow | `packages/workers/src/combat/module.ts` `runGenericCombatSession` (no open-board style rule) |
+| Scarce supply runs out mid-stage | 424 `stock=0` lines; 138 visits to an empty shelf | vials (stage 32: 141,000 board-ticks), law runes (51, 53), death runes (45), fire runes (34): about 300k board-ticks | `scripts/route/morytania-prep.ts`, `packages/workers/src/quest/sweep.ts` shop plan, `packages/core/src/shop-memory.ts` |
+| Restarts repeat stage entry | 233 STARTs, 21 `RESULT ok`; 18 attempts repeated the same failure (16,767 ticks) | 16 sections in Legends; 7 in the Morytania chain | `scripts/ironman-live-run/run-module.ts`, `live-runner.ts` |
+| The loot guard refuses the bot's own drops | — | 10 law-rune drops refused in the ice dungeon (Legends) | `packages/core/src/loot/own-kill.ts` |
+| False anomaly aborts on loot pickups | — | 4 `SAME_TICK_CONFLICT(interactNpc+pickupItem)` aborts in pray-finish | `scripts/ironman-live-run/live-watch.ts` |
+| Logged-in ticks outside every ledger | 40,754 (8.2%), about 175 a session | not measured | `packages/core/src/ledger.ts` |
+
+## Fixes for the next run (Iron_Haggis), ranked by board-ticks
+
+Each fix needs a unit test and, for gameplay, a 3-seed bench or route proof before the run. Estimates are marked as estimates.
+
+1. **Open-board combat style.** A fight trains the open melee board with the latest projected finish, and Magic when every melee board is complete and the runes allow. This is in the shared combat workers, not per route. (Both runs; millions of XP.)
+2. **One supply plan per stage.** Before a stage starts, its law, death, fire and chaos runes, vials and food are counted against the bank, and a shortfall is bought or gathered first, from a fallback source when a shop reads 0. Known-empty shelves are a fixed list. Other shop memory expires by logged-in ticks, not wall time. (About 300k board-ticks in IronHaggis.)
+3. **Buy runes and vials from shops.** The strict rules allow it. Fire Bolt gives 112-118 Magic XP a tick against Curse's 41.35. Superheat gives 94 Smithing XP a tick against 37 at the furnace. The fleet's buying of those shelves pauses during the run. (Estimate: -37,400 board-ticks for Fire Bolt alone. An older comparison of all shop runes gave about -265k.)
+4. **Play the planner's best order.** `scripts/ironman-live-run/plan-stages.ts` plays `ironman-seeds.json`. Before the first login, reprice the rows to the measured strict-run ticks, re-optimize, and write the seed with `--write-seed`. (Computed: -39,983 for the seed. Estimate: -68,492 for the reprice.)
+5. **Restarts resume, not repeat.** A per-stage provisioning receipt skips the provisioning a stage already holds. The same failure twice in a row stops the stage. Stall windows are shorter than 251-648 ticks.
+6. **Loot guard credits the bot's own kill drops on every tile of the NPC's footprint.** A pickup in a fight the bot owns is not a same-tick conflict.
+7. **Respawn and restock waits happen logged out**, as shop buys and two quest preparations already do (rune-axe idled 1,252 ticks online).
+8. **The ledger runs from login to logout**, so no logged-in tick goes unmeasured.
+9. **Smaller levers** (estimates, each to be measured):
+   - steel bars instead of iron (about -20k board-ticks)
+   - a stun relog while pickpocketing knights (-8,190)
+   - a reprice of the rune pickaxe row (-5,322)
+   - a faster Monkey Madness jail exit (-2,000 to -3,900)
+   - a bullroarer timer reset on each essence trip (-700 to -1,100)
+   - nails in one Make-X click (about -900)
+   - both talismans from the dark wizards (about -500)
+
+## Checked, no gain
+
+- The Legends' Quest picks: 3 Prayer + 1 Herblore stays (`radimus_erkle.rs2` offers no Runecraft).
+- The Tourist Trap picks: Agility + Smithing stays.
+- Camelot Teleport on the druids' law runes.
+- Moving qp-frem-ikov-misc or fishing-contest earlier.
+- No tested move of the 5.08M quest XP that lands in finished skills pays.
+- Earlier research rejects these with evidence: own nature talisman, splash-Superheat on own nature runes, ring of dueling, adamant axe, flinch 2-tick, delayed-click cage or harpoon, body altar, Charge, login wine, sacred-oil pyre logs, cannon.
+
+## Gaps
+
+- smith-iron-furnace ran 1.39× its row with no per-leg log lines, so the cause is not found.
+- 1,475,250 Thieving XP in IronHaggis appears in no stage RESULT line.
+- The quest-reward share of IrnBru's after-99 Attack XP is not in its logs.
