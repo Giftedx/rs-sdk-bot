@@ -7,7 +7,7 @@ import { appendFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, 
 import { freemem } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Session } from '../../packages/core/src/inprocess';
-import { warmStaticBotTables } from '../../packages/core/src/bot';
+import { setSessionLog, warmStaticBotTables } from '../../packages/core/src/bot';
 import { anyPlannedLowHp } from '../../packages/core/src/hp-floor';
 import { FREE_FLOOR_GB } from '../../packages/core/src/memory';
 import { pathfindingDataKey } from '../../packages/core/src/pathcache';
@@ -550,6 +550,8 @@ async function runInProcessStage(
         stream.write(line + '\n');
         process.stdout.write(line + '\n');
     };
+    // The settlement lines of a carried session (LOGOUT, LEDGER, RESULT) go to the stage that settles it.
+    if (carriedSession) setSessionLog(carriedSession, onLine);
     const prevEnv = new Map<string, string | undefined>();
     for (const [k, v] of Object.entries(env)) {
         prevEnv.set(k, process.env[k]);
@@ -585,6 +587,9 @@ async function runInProcessStage(
     } finally {
         restoreInProcessEnv(process.env, prevEnv, nextSession !== null);
         await new Promise<void>(r => stream.end(r));
+        // The stage stream is closed now. A session kept open past the stage writes to its log file until the next
+        // stage takes it, so a settlement between stages (settleCarried) still lands in a stage log.
+        if (nextSession) setSessionLog(nextSession, line => { appendFileSync(logPath, line + '\n'); process.stdout.write(line + '\n'); });
     }
     return { code, text: lines.join('\n'), session: nextSession, usedQuest };
 }

@@ -107,7 +107,9 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
         const hostedScope = currentHostedScope();
         const log = opts.log ?? sessions.map(s => sessionLogs.get(s)).find(Boolean) ?? (hostedScope ? (l: string) => hostedScope.log(l) : (l: string) => console.log(l));
         for (const s of sessions) {
-            const l = ledgers.get(s); if (l) log(`${formatLedger(l.stop())} at=${Date.now()} bot=${s.name}`);
+            // The ledger keeps counting through the combat leave and the logout (its `post` segment); the LEDGER
+            // line follows the LOGOUT line, so every logged-in tick of the session is in it.
+            ledgers.get(s)?.logout();
             // Out of combat, release prayer/eat guards before logout so prayers do not drain; while still in combat,
             // keep both guards running through logout and release them in finally.
             if (!isSessionInCombat(s)) {
@@ -143,6 +145,7 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
             return out;
         }));
         log(`LOGOUT ${outs.join(' ')}`);
+        for (const s of sessions) { const l = ledgers.get(s); if (l) log(`${formatLedger(l.stop())} at=${Date.now()} bot=${s.name}`); }
         // A session the server did not end keeps adding scored playtime until its 500-tick timeout, so it fails the run.
         if (outs.some(o => o !== 'logged-out')) { log(`WARN logout did not complete: ${outs.join(' ')}`); ok = false; }
         const c = await closeWithin(sessions, CLOSE_TIMEOUT_MS);
