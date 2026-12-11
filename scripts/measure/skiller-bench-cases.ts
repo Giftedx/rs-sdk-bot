@@ -1142,6 +1142,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       timeoutMs: 600_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 70, Prayer: 45 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 500 }, { id: 1590, count: 1 }, { id: 385, count: 8 }] } },
+    // The same step from where a Watch Tower run stops beside Toban (2576,3029): the route leaves the plateau by
+    // tobanladderdown (TOBAN_PLATEAU_TRAVEL), with the 250 coins the strict account holds there.
+    { key: 'extra:watchtower-dragon-bone-from-toban', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'DRAGON_BONES_MIN=1', 'KILLS_PER_TRIP=2', 'CAP=6000', 'TRIP_CAP=6000', 'HOME_BANK=falador', 'RETURN_BY=walk', 'ARROW=iron_arrow'],
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons .*bones=[1-9]/.test(s),
+      timeoutMs: 600_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2576, z: 3029, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 70, Prayer: 45 },
+        inventory: [{ id: 995, count: 250 }],
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 500 }, { id: 1590, count: 1 }, { id: 385, count: 8 }] } },
     { key: 'extra:combat-stale-bank', script: 'scripts/measure/combat-end-probe.ts', preset: 'gather_combat_druid', scriptArgs: ['-', 'druid', '1300', 'taverley_blue_dragon', 'MAX_KILLS=5'],
       pass: s => ok(s) && s.includes('COMBAT_BANK stale-close') && /cleanup Error: Dusty key \(1590\) required/.test(s) && !/fresh bank unavailable/.test(s) && loggedOutOnce(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 2946, z: 3368, level: 0 }, equipment: [...PRESETS.gather_combat_druid!.equipment!, { id: 1540, count: 1, slot: 5 }] } },
