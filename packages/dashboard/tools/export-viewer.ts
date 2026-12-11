@@ -1,27 +1,16 @@
 // Writes the reviewed rs-world 3D viewer build as static files for the hosted dashboard (rs-fleet-command site/), which
 // GitHub Pages serves under a sub-path with no server: <out>/viewer/ (the build with every absolute path made relative
-// to where it is served, the coi service worker left out, the private-name bridge and the client style added),
-// <out>/viewer/caches/ (the rev 289 cache), <out>/api/hidden-names (the main account as a hash, never its name) and
-// <out>/api/our-names (the fleet's accounts on every side, for gold nameplates).
+// to where it is served, the coi service worker left out, the viewer bridge and the client style added),
+// <out>/viewer/caches/ (the rev 289 cache) and <out>/api/our-names (the fleet's accounts on every side, for gold
+// nameplates).
 // The viewer streams players from the public world feed itself and falls back to plain buffers without
 // cross-origin isolation, so it needs no headers Pages cannot set.
 // Usage: bun packages/dashboard/tools/export-viewer.ts <out dir> [rs-world dir] [fleet owners.json]
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { VIEWER_MANIFEST_SHA256, checkViewerBundle, once, viewerBridgeSource, viewerEntry } from '../viewer';
-import { MAIN_ACCOUNT } from '../publish-relay';
 
-// The same hash as the bridge (viewer.ts): FNV-1a over the lower-case name, plus salted HMAC-SHA256 for hosted exports.
-export function nameHash(name: string) {
-    let h = 0x811c9dc5;
-    for (const c of name.toLowerCase()) { h ^= c.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
-    return h.toString(16).padStart(8, '0');
-}
-export function saltedNameHash(name: string, salt = randomBytes(16).toString('hex')) {
-    const mac = createHmac('sha256', salt).update(name.toLowerCase()).digest('hex').slice(0, 32);
-    return `s:${salt}:${mac}`;
-}
 // The viewer keeps its cache files in the browser (Cache API, one store per cache name), so only a first visit
 // downloads them, and that download starts after the main script has loaded and run. This script starts it with
 // the page. The viewer's own request for a file then takes the copy from the HTTP cache (Pages keeps a file for
@@ -77,9 +66,8 @@ export function exportViewer(out: string, world: string, ownersFile: string | nu
     writeFileSync(join(viewer, 'bridge.js'), viewerBridgeSource());
     cpSync(join(import.meta.dir, '..', 'client-viewer.css'), join(viewer, 'client-viewer.css'));
     mkdirSync(join(out, 'api'), { recursive: true });
-    writeFileSync(join(out, 'api', 'hidden-names'), JSON.stringify([saltedNameHash(MAIN_ACCOUNT)]));
     const owners = ownersFile && existsSync(ownersFile) ? Object.keys(JSON.parse(readFileSync(ownersFile, 'utf8')).accounts ?? {}) : [];
-    writeFileSync(join(out, 'api', 'our-names'), JSON.stringify(owners.filter(n => n.toLowerCase() !== MAIN_ACCOUNT.toLowerCase()).sort()));
+    writeFileSync(join(out, 'api', 'our-names'), JSON.stringify([...owners].sort()));
     return { viewer, names: owners.length };
 }
 

@@ -8,7 +8,7 @@ import {
 import { buildClientBundle } from './tools/build-client';
 
 test('client-vm formatting and boardKey helpers handle bounds, HTML escapes, and GP scales', () => {
-    expect(escapeHtml(`A&<B>"'⟦MAIN⟧`)).toBe('A&amp;&lt;B&gt;&quot;&#39;Main · reserved');
+    expect(escapeHtml(`A&<B>"'IronHaggis`)).toBe('A&amp;&lt;B&gt;&quot;&#39;IronHaggis');
     expect(ago(null)).toBe('–');
     expect(ago(5_000)).toBe('5s');
     expect(ago(125_000)).toBe('2m');

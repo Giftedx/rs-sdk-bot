@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {checkPages,clearStaleGitIndexLock,ensureDashboardWith,isRepoPrivate,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
-import {MAIN_MARK,publicView} from './publish-relay';
+import {publicView} from './publish-relay';
 
 // A site folder as rs-fleet-command scripts/import-page.ts and export-viewer.ts make it: relative page links, webp
 // sprites, the keyboard handler turned into gameKeys, client-shell.js inside FleetShim.ready, and the 3D viewer in viewer/.
@@ -54,11 +54,11 @@ test('the page hash follows the page files and ignores the data files beside the
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
-test('each site push lists every current account for the viewer nameplates, never the main account',()=>{
- expect(ourNamesFile(['Woodpecker','Hiltsdeep','Woodpecker','MainGuy','maingUY','bad name!','',42,'Abracadickra'],'MainGuy')).toBe(JSON.stringify(['Abracadickra','Hiltsdeep','Woodpecker']));
- expect(ourNamesFile(null,'MainGuy')).toBeNull();
- expect(ourNamesFile({names:['Woodpecker']},'MainGuy')).toBeNull();
- expect(ourNamesFile(['MainGuy'],'MainGuy')).toBeNull();
+test('each site push lists every current account for the viewer nameplates, the main account and IronHaggis included',()=>{
+ expect(ourNamesFile(['Woodpecker','Hiltsdeep','Woodpecker','Haggis','IronHaggis','bad name!','',42,'Abracadickra'])).toBe(JSON.stringify(['Abracadickra','Haggis','Hiltsdeep','IronHaggis','Woodpecker']));
+ expect(ourNamesFile(null)).toBeNull();
+ expect(ourNamesFile({names:['Woodpecker']})).toBeNull();
+ expect(ourNamesFile([])).toBeNull();
 });
 
 test('a command that outlives its limit is stopped and reported as a failure',async()=>{
@@ -130,12 +130,11 @@ test('the public branch keeps its parent and sends a small pack for a snapshot-o
  }finally{rmSync(dir,{recursive:true,force:true});}
 },20_000);
 
-test('verifyStaticBundle confirms zero 404 asset links in dashboard sources and clean public.json exports',()=>{
+test('verifyStaticBundle confirms zero 404 asset links in dashboard sources and passes public.json exports that name the main account',()=>{
  const dashDir=fileURLToPath(new URL('.',import.meta.url));
- const liveAudit=verifyStaticBundle(dashDir,'Haggis',{allowDevFiles:true});
+ const liveAudit=verifyStaticBundle(dashDir,{allowDevFiles:true});
  expect(liveAudit.ok).toBe(true);
  expect(liveAudit.missing).toEqual([]);
- expect(liveAudit.leaks).toEqual([]);
  expect(liveAudit.checkedAssets).toBeGreaterThan(50);
 
  const dir=mkdtempSync(join(tmpdir(),'dash-bundle-'));
@@ -150,22 +149,21 @@ test('verifyStaticBundle confirms zero 404 asset links in dashboard sources and 
    now:1_000_000,
    bots:[{name:'Haggis',inWorld:true,operation:'observed',bank:[{id:995,name:'Coins',count:99}]},{name:'Worker1',inWorld:true,operation:'observed'}],
    boards:[],roster:[],wilderness:[],events:[],results:[],
-  },'Haggis');
+  });
+  expect(pub.bots.map((b:any)=>b.name)).toEqual(['Haggis','Worker1']);
   writeFileSync(join(bundle,'public.json'),JSON.stringify(pub));
-  const cleanAudit=verifyStaticBundle(bundle,'Haggis');
-  expect(cleanAudit).toMatchObject({ok:true,missing:[],leaks:[]});
+  const cleanAudit=verifyStaticBundle(bundle);
+  expect(cleanAudit).toMatchObject({ok:true,missing:[]});
 
-  writeFileSync(join(bundle,'public.json'),JSON.stringify({bots:[{name:'Haggis'}]}));
-  const leakAudit=verifyStaticBundle(bundle,'Haggis');
-  expect(leakAudit.ok).toBe(false);
-  expect(leakAudit.leaks).toContain('public.json');
+  writeFileSync(join(bundle,'public.json'),JSON.stringify({bots:[{name:'Haggis'},{name:'IronHaggis'}]}));
+  expect(verifyStaticBundle(bundle)).toMatchObject({ok:true,missing:[]});
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
 test('verifyStaticBundle enforces sibling import-page contracts including relative webp bundles and keyboard hooks',()=>{
  const dashDir=fileURLToPath(new URL('.',import.meta.url));
- const contractAudit=verifyStaticBundle(dashDir,'Haggis',{allowDevFiles:true,verifyImportContract:true});
- expect(contractAudit).toMatchObject({ok:true,missing:[],leaks:[]});
+ const contractAudit=verifyStaticBundle(dashDir,{allowDevFiles:true,verifyImportContract:true});
+ expect(contractAudit).toMatchObject({ok:true,missing:[]});
 
  const dir=mkdtempSync(join(tmpdir(),'dash-import-'));
  try{
@@ -188,11 +186,11 @@ test('verifyStaticBundle enforces sibling import-page contracts including relati
   cpSync(join(dashDir,'client-assets'),join(bundle,'client-assets'),{recursive:true});
   writeFileSync(join(bundle,'public.json'),JSON.stringify({bots:[{name:'Worker1',inWorld:true}],roster:[]}));
 
-  const webpAudit=verifyStaticBundle(bundle,'Haggis',{verifyImportContract:true,allowWebpImages:true});
-  expect(webpAudit).toMatchObject({ok:true,missing:[],leaks:[]});
+  const webpAudit=verifyStaticBundle(bundle,{verifyImportContract:true,allowWebpImages:true});
+  expect(webpAudit).toMatchObject({ok:true,missing:[]});
 
   writeFileSync(join(bundle,'client-shell.js'),readFileSync(join(bundle,'client-shell.js'),'utf8').replace('  window.atlasClient=','  window.brokenClient='));
-  const brokenAudit=verifyStaticBundle(bundle,'Haggis',{verifyImportContract:true,allowWebpImages:true});
+  const brokenAudit=verifyStaticBundle(bundle,{verifyImportContract:true,allowWebpImages:true});
   expect(brokenAudit.ok).toBe(false);
   expect(brokenAudit.missing).toContain('contract:connectViewerControls-keydown-end');
  }finally{rmSync(dir,{recursive:true,force:true});}
@@ -205,9 +203,9 @@ test('verifyStaticBundle refuses an imported page that does not load config.js a
  try{
   const bundle=join(dir,'site');
   importedSite(bundle);
-  expect(verifyStaticBundle(bundle,'Haggis',{verifyImportContract:true,allowWebpImages:true}).ok).toBe(true);
+  expect(verifyStaticBundle(bundle,{verifyImportContract:true,allowWebpImages:true}).ok).toBe(true);
   writeFileSync(join(bundle,'index.html'),readFileSync(join(bundle,'index.html'),'utf8').replace('<script src="config.js"></script><script src="shim.js"></script>',''));
-  const audit=verifyStaticBundle(bundle,'Haggis',{verifyImportContract:true,allowWebpImages:true});
+  const audit=verifyStaticBundle(bundle,{verifyImportContract:true,allowWebpImages:true});
   expect(audit.ok).toBe(false);
   expect(audit.missing).toEqual(expect.arrayContaining(['import-contract -> index.html loads config.js','import-contract -> index.html loads shim.js']));
  }finally{rmSync(dir,{recursive:true,force:true});}
@@ -218,12 +216,12 @@ test('verifyStaticBundle passes an imported site: links from viewer/ resolve in 
  try{
   const bundle=join(dir,'site');
   importedSite(bundle);
-  expect(verifyStaticBundle(bundle,'Haggis',{verifyImportContract:true,allowWebpImages:true})).toMatchObject({ok:true,missing:[],leaks:[]});
+  expect(verifyStaticBundle(bundle,{verifyImportContract:true,allowWebpImages:true})).toMatchObject({ok:true,missing:[]});
 
   // A relative link names a file beside the page, so a file at the site root does not answer a link from viewer/.
   writeFileSync(join(bundle,'only-at-root.js'),'');
   writeFileSync(join(bundle,'viewer','index.html'),readFileSync(join(bundle,'viewer','index.html'),'utf8').replace('</head>','<script src="only-at-root.js"></script></head>'));
-  const misplaced=verifyStaticBundle(bundle,'Haggis',{verifyImportContract:true,allowWebpImages:true});
+  const misplaced=verifyStaticBundle(bundle,{verifyImportContract:true,allowWebpImages:true});
   expect(misplaced.ok).toBe(false);
   expect(misplaced.missing).toEqual(['viewer/index.html -> viewer/only-at-root.js']);
  }finally{rmSync(dir,{recursive:true,force:true});}
@@ -236,7 +234,7 @@ test('verifyStaticBundle refuses an imported site whose gameKeys handler lost it
   importedSite(bundle);
   const shell=join(bundle,'client-shell.js');
   writeFileSync(shell,readFileSync(shell,'utf8').replace("gameFrame.contentWindow.addEventListener('keydown',gameKeys,true);",''));
-  const audit=verifyStaticBundle(bundle,'Haggis',{verifyImportContract:true,allowWebpImages:true});
+  const audit=verifyStaticBundle(bundle,{verifyImportContract:true,allowWebpImages:true});
   expect(audit.ok).toBe(false);
   expect(audit.missing).toEqual(['contract:connectViewerControls-imported']);
  }finally{rmSync(dir,{recursive:true,force:true});}
@@ -259,17 +257,17 @@ test('a site that fails the audit is not pushed, and a site that passes it is',a
   expect(pushed).toEqual([good]);
   expect(sent).toMatchObject({result:'pushed',audit:{ok:true}});
 
-  // A leak names the file, never the account.
-  writeFileSync(join(good,'public.json'),JSON.stringify({bots:[{name:'Haggis'}]}));
-  const leak=await pushAuditedSite(good,push);
-  expect(pushed).toEqual([good]);
-  expect(leak.result).toBe('audit-failed (leak public.json)');
+  // A public file that names the main account goes out like any other.
+  writeFileSync(join(good,'public.json'),JSON.stringify({bots:[{name:'Haggis'},{name:'IronHaggis'}]}));
+  const named=await pushAuditedSite(good,push);
+  expect(pushed).toEqual([good,good]);
+  expect(named.result).toBe('pushed');
 
   // An audit that cannot read the folder refuses it too, and the cycle goes on to its log line.
   writeFileSync(join(good,'public.json'),'{"bots":[]}');
   writeFileSync(join(good,'client-assets','spellbook.json'),'{');
   const broken=await pushAuditedSite(good,push);
-  expect(pushed).toEqual([good]);
+  expect(pushed).toEqual([good,good]);
   expect(broken.result).toMatch(/^audit-failed \(audit error: /);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
@@ -399,40 +397,20 @@ test('pushSingleCommit for data fails closed unless repository is verified priva
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
-test('verifyStaticBundle catches MAIN_MARK in public.json/api/our-names and never executes util JS from client-shell.js',()=>{
+test('verifyStaticBundle never executes util JS from client-shell.js',()=>{
  const dashDir=fileURLToPath(new URL('.',import.meta.url));
  const dir=mkdtempSync(join(tmpdir(),'dash-sec-'));
  try{
   const bundle=join(dir,'site');
   mkdirSync(join(bundle,'api'),{recursive:true});
   cpSync(join(dashDir,'client-assets'),join(bundle,'client-assets'),{recursive:true});
-  writeFileSync(join(bundle,'public.json'),JSON.stringify({bots:[{name:MAIN_MARK}],roster:[]}));
-  writeFileSync(join(bundle,'api','our-names'),JSON.stringify([MAIN_MARK,'Worker1']));
+  writeFileSync(join(bundle,'public.json'),JSON.stringify({bots:[{name:'Haggis'}],roster:[]}));
+  writeFileSync(join(bundle,'api','our-names'),JSON.stringify(['Haggis','Worker1']));
   (globalThis as any).__pwnedByUtil=false;
   writeFileSync(join(bundle,'client-shell.js'),'const util=[(()=>{globalThis.__pwnedByUtil=true;return ["Confuse"]})()].map(x=>x);');
-  const audit=verifyStaticBundle(bundle,'Haggis');
+  verifyStaticBundle(bundle);
   expect((globalThis as any).__pwnedByUtil).toBe(false);
-  expect(audit.ok).toBe(false);
-  expect(audit.leaks).toEqual(expect.arrayContaining(['public.json','api/our-names']));
  }finally{delete (globalThis as any).__pwnedByUtil;rmSync(dir,{recursive:true,force:true});}
-});
-
-test('verifyStaticBundle flags secret account leaks in secondary static scripts and stylesheets',()=>{
- const dashDir=fileURLToPath(new URL('.',import.meta.url));
- const dir=mkdtempSync(join(tmpdir(),'dash-leak-'));
- try{
-  const bundle=join(dir,'site');
-  mkdirSync(bundle);
-  for(const f of ['index.html','client-shell.js','client-shell.css','operations.js','operations.css','map-shell.js','map-shell.css','client-viewer.css','xp-tracker.js','items.png','worldmap.png']){
-   if(existsSync(join(dashDir,f)))cpSync(join(dashDir,f),join(bundle,f));
-  }
-  cpSync(join(dashDir,'client-assets'),join(bundle,'client-assets'),{recursive:true});
-  writeFileSync(join(bundle,'public.json'),JSON.stringify({bots:[],roster:[]}));
-  writeFileSync(join(bundle,'map-shell.js'),readFileSync(join(bundle,'map-shell.js'),'utf8')+'\n// Haggis\n');
-  const leak=verifyStaticBundle(bundle,'Haggis');
-  expect(leak.ok).toBe(false);
-  expect(leak.leaks).toContain('map-shell.js');
- }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
 test('clearStaleGitIndexLock removes stale or empty index.lock in repos and worktrees only when no git process is active',()=>{
