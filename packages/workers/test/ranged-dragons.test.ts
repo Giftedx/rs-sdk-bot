@@ -26,6 +26,7 @@ import {
     selectCampArrowPiles,
     selectBlueDragonFood,
     isCampStagingError,
+    collectCampArrows,
 } from '../src/combat/ranged-dragons';
 
 describe('ranged-dragons helpers', () => {
@@ -271,5 +272,43 @@ describe('camp staging error', () => {
         expect(isCampStagingError(Error(`${RANGED_CAMP_STAGING_ERROR}: position 2899,9804`))).toBe(true);
         expect(isCampStagingError(`Error: ${RANGED_CAMP_STAGING_ERROR}: kit weapon=861 ammo=884 quiver=40`)).toBe(false);
         expect(isCampStagingError(Error('auto-retaliate state unknown'))).toBe(false);
+    });
+});
+
+describe('collectCampArrows', () => {
+    test('a refused pile is skipped for the pass and the next own pile is still picked up', async () => {
+        const safe = { x: 2904, z: 9808 };
+        const IRON = 884;
+        let ground = [
+            { id: IRON, x: 2903, z: 9808, count: 10, reachable: true },
+            { id: IRON, x: 2901, z: 9808, count: 20, reachable: true },
+        ];
+        const inventory: { id: number; count: number; slot: number }[] = [];
+        const pickups: string[] = [];
+        const callbacks = new Set<() => void>();
+        const pos = { worldX: safe.x, worldZ: safe.z };
+        const s = {
+            tick: () => 0,
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+            sdk: {
+                getState: () => ({ player: { ...pos, level: 0, isDead: false }, groundItems: ground }),
+                getGroundItems: () => ground,
+                getInventory: () => inventory,
+                getEquipment: () => [{ slot: 3, id: 861, count: 1 }, { slot: 5, id: 1540, count: 1 }, { slot: 13, id: IRON, count: 100 }],
+                getSkill: () => ({ level: 99 }),
+                sendPickup: async (x: number, z: number, id: number) => {
+                    pickups.push(`${x},${z}`);
+                    if (x === 2903) return { success: false };
+                    const pile = ground.find(g => g.x === x && g.z === z && g.id === id)!;
+                    ground = ground.filter(g => g !== pile);
+                    inventory.push({ id, count: pile.count, slot: 0 });
+                    return { success: true };
+                },
+                sendWalk: async (x: number, z: number) => { pos.worldX = x; pos.worldZ = z; return { success: true }; },
+            },
+        } as any;
+        const got = await collectCampArrows(s, safe, IRON, () => false, () => false);
+        expect(got).toBe(20);
+        expect(pickups).toEqual(['2903,9808', '2901,9808']);
     });
 });
