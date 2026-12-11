@@ -415,7 +415,33 @@ try {
         await useUntil('pool', ITEM.reed, LOC.pool, () => q.has(ITEM.bowlPure), [], 30);
         await shut();
     };
+    // LEG_B2=1 (with LEG_FROM=B): a run stopped after the book (stage 11, Nezikchened summoned) restocks at Shilo and goes
+    // back through the fire wall to summon him again.
+    const segBFight = async () => {
+        await (await loadPrep()).soloSwapBFight(q as any);
+        await beltSouth('in B fight');
+        // Cutting the jungle belt empties the bowl (jungle_tree.rs2: "The water from your golden bowl evaporates"), so it
+        // fills at the pool south of the belt.
+        if (!q.has(ITEM.bowlPure)) await pureWater();
+        await enterCave('cave B fight');
+        await walk('fire wall 2', { x: 2787, z: 9326 }, 0);
+        if (!q.has(ITEM.bowlPure)) await q.fail(`LEG_B2 at the fire wall without the pure-water bowl: pack ${q.inv().map((it: any) => it.id).join(',')}`);
+        await useUntil('octagram', ITEM.bowlPure, LOC.fireWall, () => x() >= 2789, [], 30);
+        await summonFight();
+    };
+    const summonFight = async () => {
+        await topUp(0.85, 0.1);
+        const m4 = mark();
+        await withPfm(async () => {
+            await must('summon', drive('summon', [], () => npcsOf([NPC.nez]).length > 0 && !open(), 60, () => { const n = npcsOf([NPC.ungadulu])[0]; return n ? q.useOnNpc(ITEM.book, n) : undefined; }, 5));
+            await fight('nezikchened', [NPC.nez], () => seen(/pile of ashes/i, m4), 600);
+        });
+        await shut();
+        await topUp(0.8, 0);
+        q.milestone('B');
+    };
     const segB = async () => {
+        if (SOLO && process.env.LEG_B2 === '1') { await segBFight(); return; }
         await enterCave('cave 1');
         await walk('fire wall', { x: 2787, z: 9326 }, 0);
         await opUntil('ungadulu', LOC.fireWall, 2, () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Where do I get pure water from\?$/.test(o.text)) && !(q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Who are you\?$/.test(o.text)), [/^Who are you\?$/], 90, 6);
@@ -515,15 +541,7 @@ try {
         await trialsBack();
         await walk('fire wall 2', { x: 2787, z: 9326 }, 0);
         await useUntil('octagram', ITEM.bowlPure, LOC.fireWall, () => x() >= 2789, [], 30);
-        await topUp(0.85, 0.1);
-        const m4 = mark();
-        await withPfm(async () => {
-            await must('summon', drive('summon', [], () => npcsOf([NPC.nez]).length > 0 && !open(), 60, () => { const n = npcsOf([NPC.ungadulu])[0]; return n ? q.useOnNpc(ITEM.book, n) : undefined; }, 5));
-            await fight('nezikchened', [NPC.nez], () => seen(/pile of ashes/i, m4), 600);
-        });
-        await shut();
-        await topUp(0.8, 0);
-        q.milestone('B');
+        await summonFight();
     };
     const trialsBack = async () => {
         // A death wing hit closes every gate page, and each leaf answers only from its own tile.

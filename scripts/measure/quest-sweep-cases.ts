@@ -441,6 +441,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [],
         bank: [...LEGENDS_STRICT_BANK],
       } },
+    // The Ironman account's restart before the first Nezikchened (LEG_B2=1): its own levels and worn kit (rune axe, iron
+    // platebody, dragonfire shield) and its salmon, not the rune set and sharks of the other Legends cases.
+    { key: 'extra:legends-b2-fight-iron-kit', script: 'scripts/aio-quester.ts', preset: 'quest_legends_b2',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_FROM=B', 'LEG_TO=B', 'LEG_B2=1'], pass: ok, timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_legends_b2!,
+        skills: { Attack: 99, Defence: 99, Strength: 99, Hitpoints: 99, Ranged: 99, Prayer: 83, Magic: 82, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 68, Agility: 91, Thieving: 99 },
+        equipment: [{ id: 1359, count: 1, slot: 3 }, { id: 1115, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }] } },
     ...legendsPrepCases(),
     // Ironman row heroes-quest at the planner's levels for its step (ironman-cli --json: Attack, Strength, Defence,
     // Hitpoints, Fishing, Cooking, Woodcutting, Firemaking 99, Prayer 81, Magic 87, Crafting 82, Smithing 90, Agility 82,
