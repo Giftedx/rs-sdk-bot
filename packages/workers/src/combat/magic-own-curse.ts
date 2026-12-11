@@ -9,7 +9,8 @@ import { knownBanks } from '../../../core/src/trip';
 import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
 import { SMITH_BANK } from '../bank-artisan/catalog';
-import { runBlackDhideSetsSession } from '../bank-artisan/crafting-production';
+import { DHIDE_TIERS, NEEDLE, SHOP_COINS, THREAD, THREAD_MAKES, runBlackDhideSetsSession } from '../bank-artisan/crafting-production';
+import { shopStockChanceFor } from '../../../core/src/shop-seen';
 import {
     HAMMER,
     SMITHING_INTERFACE,
@@ -59,6 +60,46 @@ export const SPLASH_ARMOR_IDS = [
     ...SPLASH_IRON_ARMOR.map(a => a.id),
     BLUE_VAMBRACES_ID,
 ] as const;
+
+export const BLUE_LEATHER_ID = DHIDE_TIERS.blue.leather;
+export const BLUE_VAMBRACES_CRAFT_LEVEL = DHIDE_TIERS.blue.pieces.find(p => p.product === BLUE_VAMBRACES_ID)?.level ?? 66;
+// The vambraces leg (runBlackDhideSetsSession) buys thread until it holds one more than the pieces use.
+export const VAMBRACES_THREAD_NEED = Math.ceil(1 / THREAD_MAKES) + 1;
+export const DOMMIK_SHOP = 'dommiks-crafting-store';
+// The window of shop opens that can mark a Dommik shelf as empty (core/src/shop-seen.ts records).
+export const DOMMIK_SEEN_WINDOW_MS = 7 * 24 * 3_600_000;
+
+export type VambracesLegBlock = 'owned' | 'failed-earlier' | 'crafting-level' | 'no-hide' | 'no-thread' | 'no-needle' | 'coins';
+
+/**
+ * Why the Al Kharid vambraces leg cannot make its item, or null when it can. The leg walks to Al Kharid, tans one blue
+ * hide at Ellis, buys a missing needle or thread at Dommik and crafts at the bank. It goes only when each input is
+ * owned or on a shelf that is not known to be empty, and the account holds the coins.
+ */
+export function vambracesLegBlock(o: {
+    owned: number;
+    failedEarlier: boolean;
+    craftLevel: number;
+    hides: number;
+    leather: number;
+    thread: number;
+    needle: number;
+    coins: number;
+    threadShelfEmpty: boolean;
+    needleShelfEmpty: boolean;
+}): VambracesLegBlock | null {
+    if (o.owned >= 1) return 'owned';
+    if (o.failedEarlier) return 'failed-earlier';
+    if (o.craftLevel < BLUE_VAMBRACES_CRAFT_LEVEL) return 'crafting-level';
+    if (o.hides + o.leather < 1) return 'no-hide';
+    const buyThread = o.thread < VAMBRACES_THREAD_NEED;
+    const buyNeedle = o.needle < 1;
+    if (buyThread && o.threadShelfEmpty) return 'no-thread';
+    if (buyNeedle && o.needleShelfEmpty) return 'no-needle';
+    const tanCoins = o.leather >= 1 ? 0 : DHIDE_TIERS.blue.tanCost;
+    if (o.coins < tanCoins + (buyThread || buyNeedle ? SHOP_COINS : 0)) return 'coins';
+    return null;
+}
 
 export type OwnRuneCursePhase = {
     altar: 'air' | 'mind' | 'water' | 'body';
@@ -202,6 +243,8 @@ export interface OwnRuneCurseDeps {
     smeltBatch?: typeof runSmeltBatch;
     smithBatch?: typeof runSmithBatch;
     craftDhide?: typeof runBlackDhideSetsSession;
+    /** True when the shop's recorded opens show the item out of stock (core/src/shop-seen.ts). */
+    shelfEmpty?: (shop: string, itemId: number) => boolean;
     travel?: (s: Session, to: Tile) => Promise<{ ok: boolean; detail?: string }>;
     getWorld?: typeof defaultGetWorld;
     accountOf?: typeof defaultAccountOf;
@@ -297,6 +340,46 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
     });
     const bankCount = (id: number) => countById(bankItemsNow(), id);
     const totalOwned = (id: number) => invCount(id) + eqCount(id) + bankCount(id);
+    const shelfEmpty = deps.shelfEmpty ?? ((shop: string, itemId: number) => {
+        try {
+            return shopStockChanceFor(s.name, shop, itemId, { windowMs: DOMMIK_SEEN_WINDOW_MS }).knownEmpty;
+        } catch {
+            return false;
+        }
+    });
+    // A splash armour leg that did not make its item is not tried again in a later round: each try costs the walk.
+    const failedPrepLegs = new Set<string>();
+    const vambracesBlock = () => vambracesLegBlock({
+        owned: totalOwned(BLUE_VAMBRACES_ID),
+        failedEarlier: failedPrepLegs.has('vambraces'),
+        craftLevel: craftLevel(),
+        hides: totalOwned(BLUE_DHIDE_ID),
+        leather: totalOwned(BLUE_LEATHER_ID),
+        thread: totalOwned(THREAD),
+        needle: totalOwned(NEEDLE),
+        coins: totalOwned(COINS),
+        threadShelfEmpty: shelfEmpty(DOMMIK_SHOP, THREAD),
+        needleShelfEmpty: shelfEmpty(DOMMIK_SHOP, NEEDLE),
+    });
+    const prepLine = (round: number, leg: string, result: 'made' | 'failed' | 'skipped', ticks: number, detail?: string) =>
+        console.log('OWN_CURSE_PREP ' + JSON.stringify({ round, leg, result, ticks, ...(detail ? { detail } : {}) }));
+    const runPrepLeg = async (round: number, leg: string, made: () => boolean, run: () => Promise<string | undefined>) => {
+        if (failedPrepLegs.has(leg)) {
+            prepLine(round, leg, 'skipped', 0, 'failed-earlier');
+            return false;
+        }
+        const t0 = s.tick();
+        let detail: string | undefined;
+        try {
+            detail = await run();
+        } catch (e) {
+            detail = e instanceof Error ? e.message : String(e);
+        }
+        const ok = made();
+        if (!ok) failedPrepLegs.add(leg);
+        prepLine(round, leg, ok ? 'made' : 'failed', s.tick() - t0, ok ? undefined : detail);
+        return ok;
+    };
 
     const openBankChecked = async (stage: string) => {
         check(stage);
@@ -444,7 +527,8 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
         const availIronBars = totalOwned(IRON_BAR_ID) + (smithLevel() >= 15 ? Math.floor(totalOwned(IRON_ORE_ID) * 0.45) : 0);
         const hasFullSplashArmor =
             missingIronBarsNeeded <= availIronBars &&
-            (totalOwned(BLUE_VAMBRACES_ID) >= 1 || (craftLevel() >= 66 && totalOwned(BLUE_DHIDE_ID) >= 1 && totalOwned(COINS) >= 20));
+            (missingIronBarsNeeded === 0 || !failedPrepLegs.has('smith-iron')) &&
+            (totalOwned(BLUE_VAMBRACES_ID) >= 1 || vambracesBlock() === null);
         const plan = planOwnRuneCurseEssence({
             magicXp: magicXp(),
             targetLevel,
@@ -558,19 +642,26 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
         const missingIron = SPLASH_IRON_ARMOR.filter(p => totalOwned(p.id) < 1 && smithLevel() >= p.smithLevel);
         const needBars = missingIron.reduce((n, p) => n + p.bars, 0);
         if (needBars > totalOwned(IRON_BAR_ID) && smithLevel() >= 15 && totalOwned(IRON_ORE_ID) > 0 && !stop()) {
-            for (let attempt = 0; attempt < 4 && totalOwned(IRON_BAR_ID) < needBars && totalOwned(IRON_ORE_ID) > 0 && !stop(); attempt++) {
-                const oreNow = totalOwned(IRON_ORE_ID);
-                const maxMake = Math.min(oreNow, Math.max(1, Math.ceil((needBars - totalOwned(IRON_BAR_ID)) * 2.2)));
-                await doSmelt(s as Session, {
-                    bar: 'iron',
-                    cap: remainingCap(),
-                    maximum: maxMake,
-                    reserve: 0,
-                    mode: 'best-effort',
-                    nearest: true,
-                    stop,
-                }).catch(() => undefined);
-            }
+            const barsBefore = totalOwned(IRON_BAR_ID);
+            await runPrepLeg(round, 'smelt-iron', () => totalOwned(IRON_BAR_ID) > barsBefore, async () => {
+                let detail: string | undefined;
+                for (let attempt = 0; attempt < 4 && totalOwned(IRON_BAR_ID) < needBars && totalOwned(IRON_ORE_ID) > 0 && !stop(); attempt++) {
+                    const oreNow = totalOwned(IRON_ORE_ID);
+                    const maxMake = Math.min(oreNow, Math.max(1, Math.ceil((needBars - totalOwned(IRON_BAR_ID)) * 2.2)));
+                    const r = await doSmelt(s as Session, {
+                        bar: 'iron',
+                        cap: remainingCap(),
+                        maximum: maxMake,
+                        reserve: 0,
+                        mode: 'best-effort',
+                        nearest: true,
+                        stop,
+                    }).catch((e: unknown) => ({ failure: e instanceof Error ? e.message : String(e) }));
+                    const failure = (r as { failure?: unknown } | undefined)?.failure;
+                    if (typeof failure === 'string' && failure) detail = failure;
+                }
+                return detail;
+            });
         }
         const smithMissingIronSingleTrip = async (pieces: readonly (typeof SPLASH_IRON_ARMOR)[number][]): Promise<boolean> => {
             if (pieces.length < 2 || deps.smithBatch || !hasFastBankDirect(s as Session)) return false;
@@ -672,34 +763,57 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
                 availBars -= piece.bars;
             }
         }
-        await smithMissingIronSingleTrip(affordableIron).catch(() => false);
-        for (const piece of missingIron) {
-            if (stop()) break;
-            if (totalOwned(piece.id) >= 1) continue;
-            if (totalOwned(IRON_BAR_ID) < piece.bars) break;
-            await doSmith(s as Session, {
-                product: piece.id,
-                cap: remainingCap(),
-                maximum: 1,
-                reserve: 0,
-                stop,
-            }).catch(() => undefined);
+        if (affordableIron.length === 0) {
+            prepLine(round, 'smith-iron', 'skipped', 0, missingIron.length ? 'no-bars' : 'owned');
+        } else if (!stop()) {
+            await runPrepLeg(round, 'smith-iron', () => affordableIron.every(p => totalOwned(p.id) >= 1), async () => {
+                await smithMissingIronSingleTrip(affordableIron).catch(() => false);
+                let detail: string | undefined;
+                for (const piece of missingIron) {
+                    if (stop()) break;
+                    if (totalOwned(piece.id) >= 1) continue;
+                    if (totalOwned(IRON_BAR_ID) < piece.bars) break;
+                    const r = await doSmith(s as Session, {
+                        product: piece.id,
+                        cap: remainingCap(),
+                        maximum: 1,
+                        reserve: 0,
+                        stop,
+                    }).catch((e: unknown) => ({ failure: e instanceof Error ? e.message : String(e) }));
+                    const failure = (r as { failure?: unknown } | undefined)?.failure;
+                    if (typeof failure === 'string' && failure) detail = failure;
+                }
+                return detail;
+            });
         }
-        if (totalOwned(BLUE_VAMBRACES_ID) < 1 && craftLevel() >= 66 && totalOwned(BLUE_DHIDE_ID) >= 1 && totalOwned(COINS) >= 20 && !stop()) {
-            await doDhide(s as Session, ['TIER=blue', 'PIECE=vambraces', 'SETS=1'], {}, undefined, stop).catch(() => undefined);
+        // The vambraces leg walks to Al Kharid: it goes only when it can make the item (vambracesLegBlock).
+        const vambBlock = vambracesBlock();
+        if (vambBlock) {
+            prepLine(round, 'vambraces', 'skipped', 0, vambBlock);
+        } else if (!stop()) {
+            await runPrepLeg(round, 'vambraces', () => totalOwned(BLUE_VAMBRACES_ID) >= 1, async () => {
+                const r = await doDhide(s as Session, ['TIER=blue', 'PIECE=vambraces', 'SETS=1'], {}, undefined, stop);
+                return r.ok ? undefined : (r.failure ?? r.summary);
+            });
         }
 
         // When already in Al Kharid, craft our Ring of dueling(8) & teleport to Castle Wars so we skip the long walk to Ardougne
         // and leave Ring of dueling(7) in bank for 70-rc-fire-yanille.
-        if (pos() && cheb(pos()!, AL_KHARID_BANK_TILE) <= 20 && !stop()) {
-            await craftAlKharidDuelingToCastleWars(s as Session, {
-                stop,
-                travel: (sess, to) => travel(sess as CombatSession, to),
-                maxRings: 1,
-                allowGoldMine: false,
-                storeExtrasAtCastleWars: false,
-                bankItems: bankItemsNow(),
-            }).catch(() => false);
+        if (!pos() || cheb(pos()!, AL_KHARID_BANK_TILE) > 20) {
+            prepLine(round, 'dueling-ring', 'skipped', 0, 'not-in-al-kharid');
+        } else if (!stop()) {
+            let teleported = false;
+            await runPrepLeg(round, 'dueling-ring', () => teleported, async () => {
+                teleported = await craftAlKharidDuelingToCastleWars(s as Session, {
+                    stop,
+                    travel: (sess, to) => travel(sess as CombatSession, to),
+                    maxRings: 1,
+                    allowGoldMine: false,
+                    storeExtrasAtCastleWars: false,
+                    bankItems: bankItemsNow(),
+                });
+                return teleported ? undefined : 'no ring or no teleport';
+            });
         }
 
         const preloadStaffAndRunes = !deps.splash;

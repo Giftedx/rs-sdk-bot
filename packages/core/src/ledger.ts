@@ -9,6 +9,10 @@
 //   stun    none of the above, inside the 8 ticks after "You've been stunned" (unavoidable wait)
 //   idle    none of the above
 // Attach with startLedger(session); call stop() to get the summary and print it with formatLedger.
+// A ledger from login (opts.fromLogin, openBot) covers every logged-in tick in three labelled segments: `pre`, the
+// ticks of the session before the ledger started (idle rows, reason `login`); the work; and `post`, the ticks from
+// logout() to stop() (the settlement's combat leave and logout; idle rows there have the reason `logout`). The
+// LEDGER line counts both segments in `ticks=` and names them in `pre=` and `post=`.
 // Each idle tick also gets a reason (idleWhy), counted in the LEDGER line as `idleBy=`: a fight between two swings
 // (`combat`), damage in the last FIGHT_TICKS ticks with no fight (`hurt`: a failed pickpocket hurts the thief with no
 // fight, thieving.rs2 fail_pick_pocket), an open bank, shop or other window, or else the type of the last action the script sent (`after:<type>`,
@@ -319,12 +323,14 @@ export function startLedger(
     s: { sdk: { getState(): any; getDialog?(): any; send?: (msg: any) => unknown }; direct?: (a: any) => unknown; onTick(cb: () => void): () => void; tick(): number },
     lastAction: () => string | null = () => null,
     keep = LEDGER_KEEP,
-    opts: { script?: string | null; phase?: () => string | null } = {},
+    opts: { script?: string | null; phase?: () => string | null; fromLogin?: boolean } = {},
 ) {
     const rows: TickRow[] = [], tally = new TickTally(), floor = Number.isFinite(keep) ? Math.max(1, keep) : LEDGER_KEEP;
     const scriptId = opts.script ?? null;
     const STUN_RE = /stunned/i;
     let stopped = false;
+    // Segment counts: `pre` is set below from the session tick at the start; `post` counts the ticks after logout().
+    let pre = 0, post = 0, loggingOut = false;
     let effectiveAction: string | null = null;
     let lastExternalAction: string | null = null;
     const noteDispatched = (action: any) => {
@@ -422,6 +428,19 @@ export function startLedger(
     let curWindowTicks = 0, maxWindowTicks = 0;
     let curWindowKind: 'bank' | 'shop' | 'window' | null = null;
     let lastAtX = NaN, lastAtZ = NaN, lastAtStr = 'undefined,undefined';
+    // The session counts its ticks from login (inprocess/shim.ts publishTick on each PLAYER_INFO), so s.tick() here is
+    // the number of logged-in ticks that passed before this ledger. They count as idle rows with the reason `login`.
+    if (opts.fromLogin) {
+        const startTick = s.tick();
+        pre = Number.isInteger(startTick) && startTick > 0 ? startTick : 0;
+        const at = last.hasPlayer ? `${last.x},${last.z}` : 'undefined,undefined';
+        for (let t = 1; t <= pre; t++) {
+            const row: TickRow = { tick: t, kind: 'idle', at, why: 'login' };
+            tally.add(row);
+            rows.push(row);
+        }
+        if (rows.length >= 2 * floor) rows.splice(0, rows.length - floor);
+    }
     const off = s.onTick(() => {
         readSnap(cur);
         const tick = s.tick();
@@ -463,11 +482,14 @@ export function startLedger(
         } else {
             at = 'undefined,undefined';
         }
+        if (loggingOut) post++;
         const row: TickRow = {
             tick,
             kind,
             at,
-            ...(kind === 'idle' ? { why: idleWhy(cur, resolveLastAction(), fallbackPhase, explicitPhase) } : kind === 'dialog' ? { dialogTicks: shownTicks } : {}),
+            ...(kind === 'idle'
+                ? { why: loggingOut && !cur.fight && !cur.hurt ? 'logout' : idleWhy(cur, resolveLastAction(), fallbackPhase, explicitPhase) }
+                : kind === 'dialog' ? { dialogTicks: shownTicks } : {}),
         };
         tally.add(row);
         rows.push(row);
@@ -532,8 +554,11 @@ export function startLedger(
                 if (directWrapper && sessAny.direct === directWrapper) sessAny.direct = origDirect;
                 if (sendWrapper && sdkAny.send === sendWrapper) sdkAny.send = origSend;
             }
-            return tally.summary(Math.max(0, last.xp - xpStart), scriptId);
+            const sum = tally.summary(Math.max(0, last.xp - xpStart), scriptId);
+            return opts.fromLogin || loggingOut ? { ...sum, pre, post } : sum;
         },
+        /** Starts the `post` segment: the ticks from here to stop() are the settlement's combat leave and logout. */
+        logout: () => { if (!stopped) loggingOut = true; },
         rows,
         /** Ticks of each kind so far, for the kinds that occurred. */
         counts: (): Record<string, number> => Object.fromEntries(Object.entries(tally.counts).filter(([, n]) => n > 0)),
@@ -542,13 +567,14 @@ export function startLedger(
     };
 }
 
-export function formatLedger(sum: ReturnType<typeof summarize>): string {
+export function formatLedger(sum: ReturnType<typeof summarize> & { pre?: number; post?: number }): string {
     const c = sum.counts;
     const maxStand = sum.maxStandStill ? `${sum.maxStandStill.length}@t${sum.maxStandStill.start}(${sum.maxStandStill.at})` : '0';
     return `LEDGER ticks=${sum.ticks} xp=${c.xp} inventory=${c.inventory} move=${c.move} anim=${c.anim} dialog=${c.dialog} stun=${c.stun} idle=${c.idle} idlePct=${sum.idlePct.toFixed(1)} xpGain=${sum.xpGain} `
         + `longestIdle=${sum.longestIdle.map(x => `${x.length}@t${x.start}(${x.at})`).join(',')}`
         + ` idleBy=${sum.idleBy.map(([why, n]) => `${why}:${n}`).join(',')}`
         + ` standStill=${sum.standStill} standStillPct=${sum.standStillPct.toFixed(1)} maxStandStill=${maxStand}`
+        + (sum.pre !== undefined || sum.post !== undefined ? ` pre=${sum.pre ?? 0} post=${sum.post ?? 0}` : '')
         + (sum.script ? ` script=${sum.script}` : '');
 }
 

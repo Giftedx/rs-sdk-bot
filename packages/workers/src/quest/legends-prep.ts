@@ -383,6 +383,15 @@ async function acquireLockpickAndMagicGuild(
 // Lundail (Mage Arena cellar) sells cosmic and law runes (mage_arena.inv stock9=lawrune,250,300); one trip buys both.
 // The way in slashes three webs, so the trip needs one of LUNDAIL_SLASH in the bank (a knife or a slash weapon).
 export const LUNDAIL_SLASH = [4587, 1333, 1303, 1329, 1359, 946] as const;
+// The laws the Lundail trip carries for an Ardougne Teleport to the lever: 2 when the bank holds 2 laws and 2 waters.
+export function lundailTravelLaws(bank: Readonly<Record<number, number>>): number {
+    return (bank[LEGENDS_ITEMS.law] ?? 0) >= 2 && (bank[LEGENDS_ITEMS.water] ?? 0) >= 2 ? 2 : 0;
+}
+// The law runes to hold after the Lundail buy: the laws carried out of the bank plus the laws asked for. A travel
+// teleport on the way (Ardougne Teleport, 2 laws) spends carried laws, and the buy replaces them.
+export function lundailLawWantTotal(carried: number, held: number, needLaw: number): number {
+    return Math.max(carried, held) + needLaw;
+}
 export async function acquireCosmicRunes(
     q: QuestPrepHandle,
     bank: Readonly<Record<number, number>>,
@@ -403,7 +412,7 @@ export async function acquireCosmicRunes(
             remFood -= take;
         }
     }
-    const useArdyTele = (bank[LEGENDS_ITEMS.law] ?? 0) >= 2 && (bank[LEGENDS_ITEMS.water] ?? 0) >= 2;
+    const useArdyTele = lundailTravelLaws(bank) > 0;
     await withdrawIdsChecked(q, [
         { id: LEGENDS_ITEMS.coins, amount: Math.min(1500, bank[LEGENDS_ITEMS.coins] ?? 0) },
         { id: slashId!, amount: 1 },
@@ -411,6 +420,7 @@ export async function acquireCosmicRunes(
         ...(useArdyTele ? [{ id: LEGENDS_ITEMS.law, amount: 2 }, { id: LEGENDS_ITEMS.water, amount: 2 }] : []),
     ]);
     await closeBankChecked(q);
+    const lawsCarried = q.cnt(LEGENDS_ITEMS.law);
     if (slashId !== 946) await equipFirstOwned(q, [slashId!]);
 
     if ((q.st()?.prayers?.prayerPoints ?? 0) < 35) {
@@ -469,7 +479,7 @@ export async function acquireCosmicRunes(
     await q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]);
     await buyFromNpcShop(q, /^lundail$/i, [
         ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
-        ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.law) + needLaw }] : []),
+        ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : []),
     ]);
     await q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]);
     await opUntilLoc(q, 'lundail ladder up', { id: 2872, x: 2542, z: 4713 }, 1, () => z(q) < 4600);

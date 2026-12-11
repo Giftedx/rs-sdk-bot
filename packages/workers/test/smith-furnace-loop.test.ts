@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { planSmithFurnaceLoop } from '../src/bank-artisan/smithing';
-import { MINING_SITES, computeMineTripGoal } from '../src/gather/mining';
+import { planSmithFurnaceLoop, smithFurnaceLegLine } from '../src/bank-artisan/smithing';
+import { MINING_SITES, computeMineTripGoal, mineTripLine } from '../src/gather/mining';
 import { xpForLevel } from '../../core/src/xp-curve';
 
 test('planSmithFurnaceLoop sizes iron bars and platebodies to reach 99 while reserving 119 bars', () => {
@@ -72,4 +72,23 @@ test('computeMineTripGoal keeps a gem buffer slot on multi-ore trips and include
     expect(computeMineTripGoal(1, 5)).toBe(1);
     expect(computeMineTripGoal(0, 5)).toBe(0);
     expect(MINING_SITES.some(s => s.key === 'mining-guild-coal')).toBe(true);
+});
+
+test('planSmithFurnaceLoop with Superheat mines one ore a bar and keeps the same bars and platebodies', () => {
+    const xp83 = xpForLevel(83);
+    const furnace = planSmithFurnaceLoop({ xpNow: xp83, barsHave: 0, oresHave: 40, reserveIronBars: 119 });
+    const superheat = planSmithFurnaceLoop({ xpNow: xp83, barsHave: 0, oresHave: 40, reserveIronBars: 119, superheat: true });
+    expect(superheat.ironBarsToSmelt).toBe(furnace.ironBarsToSmelt);
+    expect(superheat.platesToSmith).toBe(furnace.platesToSmith);
+    // The Superheat loop casts on each trip's ore, so banked ore does not count.
+    expect(superheat.ironOresNeeded).toBe(superheat.ironBarsToSmelt);
+    expect(furnace.ironOresNeeded).toBe(furnace.ironBarsToSmelt * 2 - 40);
+    expect(superheat.ironBarsToSmelt).toBe(794);
+});
+
+test('the furnace loop and the mining loop log one line a leg and a trip', () => {
+    expect(smithFurnaceLegLine({ leg: 'smelt', ticks: 8200, units: 794 })).toBe('SMITH_FURNACE_LEG {"leg":"smelt","ticks":8200,"units":794}');
+    expect(mineTripLine({ site: 'ardougne-zoo-iron', trip: 3, walk: 38, mine: 80, bank: 76, mined: 23, banked: 23 })).toBe(
+        'MINE_TRIP {"site":"ardougne-zoo-iron","trip":3,"walk":38,"mine":80,"bank":76,"mined":23,"banked":23}',
+    );
 });

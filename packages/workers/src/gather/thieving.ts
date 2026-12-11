@@ -3,7 +3,7 @@
 import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { accountOf, finish, getWorld, openBot, randomEventsOf, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
+import { accountOf, canRelog, finish, getWorld, latestSession, openBot, randomEventsOf, relogSession, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
 import {
     depositBatchFast,
     ensureBankOpen,
@@ -2498,84 +2498,109 @@ export async function runStunMultiplexAction(
         return 'eat';
     }
     if (typeof s.direct !== 'function') return 'none';
-    const inv = s.sdk.getInventory() ?? [];
-    const eq = s.sdk.getEquipment?.() ?? [];
     const magic = s.sdk.getSkill('Magic')?.level ?? s.sdk.getSkill('Magic')?.baseLevel ?? 1;
-    // highlvl_alchemy sets p_delay(3), blocking OpNpc until World.processPlayers clears delayed at W+5.
-    if (remaining >= 5 && opts.extraAlchIds.size > 0 && magic >= 55 && hasRunesOrStaff(inv, eq, [{ id: 561, count: 1 }, { id: 554, count: 5 }])) {
-        const target = inv.find(i => opts.extraAlchIds.has(i.id));
-        if (target) {
-            await s.direct({ type: 'spellOnItem', slot: target.slot, spellComponent: Spells.HIGH_ALCHEMY, reason: 'SDK' });
-            const ticks = Math.min(5, Math.max(1, opts.stunUntil - s.tick()));
-            await waitTicks(s, ticks);
+    const fletch = s.sdk.getSkill('Fletching')?.level ?? s.sdk.getSkill('Fletching')?.baseLevel ?? 1;
+    const plan = planStunGuest({ inv: s.sdk.getInventory() ?? [], eq: s.sdk.getEquipment?.() ?? [], magic, fletch, alchIds: opts.extraAlchIds, remaining });
+    if (!plan) return 'none';
+    switch (plan.kind) {
+        case 'alch':
+            await s.direct({ type: 'spellOnItem', slot: plan.slot, spellComponent: Spells.HIGH_ALCHEMY, reason: 'SDK' });
+            await waitTicks(s, Math.min(5, Math.max(1, opts.stunUntil - s.tick())));
             return 'alch';
-        }
+        case 'enchant':
+            await s.direct({ type: 'spellOnItem', slot: plan.slot, spellComponent: plan.spell, reason: 'SDK' });
+            await waitTicks(s, Math.min(3, Math.max(1, opts.stunUntil - s.tick())));
+            return 'enchant';
+        case 'bury':
+            await s.direct({ type: 'useInventoryItem', slot: plan.slot, optionIndex: plan.opIndex, reason: 'SDK' });
+            await waitTicks(s, Math.min(2, Math.max(1, opts.stunUntil - s.tick())));
+            return 'bury';
+        case 'fletch':
+            for (let k = 0; k < plan.count; k++) {
+                await s.direct({ type: 'useItemOnItem', sourceSlot: plan.source, targetSlot: plan.target, reason: 'SDK' });
+            }
+            await waitTicks(s, 1);
+            return 'fletch';
+    }
+}
+
+type StunGuestItem = { id: number; slot: number; count: number; optionsWithIndex?: readonly { text: string; opIndex: number }[] };
+export type StunGuestPlan =
+    | { kind: 'alch'; slot: number }
+    | { kind: 'enchant'; slot: number; spell: number }
+    | { kind: 'bury'; slot: number; opIndex: number }
+    | { kind: 'fletch'; source: number; target: number; count: number };
+
+/**
+ * The XP action that fits inside the rest of a pickpocket stun (`remaining` ticks), or undefined when the pack holds
+ * none. runStunMultiplexAction runs it; the knight farm relogs instead (STUN_RELOG) when there is none.
+ */
+export function planStunGuest(o: {
+    inv: readonly StunGuestItem[];
+    eq: readonly { id: number }[];
+    magic: number;
+    fletch: number;
+    alchIds: ReadonlySet<number>;
+    remaining: number;
+}): StunGuestPlan | undefined {
+    const { inv, eq, magic, fletch, remaining } = o;
+    // highlvl_alchemy sets p_delay(3), blocking OpNpc until World.processPlayers clears delayed at W+5.
+    if (remaining >= 5 && o.alchIds.size > 0 && magic >= 55 && hasRunesOrStaff(inv, eq, [{ id: 561, count: 1 }, { id: 554, count: 5 }])) {
+        const target = inv.find(i => o.alchIds.has(i.id));
+        if (target) return { kind: 'alch', slot: target.slot };
     }
     // enchant sets p_delay(1), blocking OpNpc until World.processPlayers clears delayed at W+3.
     if (remaining >= 3) {
         for (const item of inv) {
             const spec = STUN_ENCHANT_SPECS[item.id];
-            if (spec && magic >= spec.level && hasRunesOrStaff(inv, eq, spec.runes)) {
-                await s.direct({ type: 'spellOnItem', slot: item.slot, spellComponent: spec.spell, reason: 'SDK' });
-                const ticks = Math.min(3, Math.max(1, opts.stunUntil - s.tick()));
-                await waitTicks(s, ticks);
-                return 'enchant';
-            }
+            if (spec && magic >= spec.level && hasRunesOrStaff(inv, eq, spec.runes)) return { kind: 'enchant', slot: item.slot, spell: spec.spell };
         }
     }
     // Bury uses 2 ticks (p_delay(0)); guard with remaining >= 2 so pickpocketing never misses a tick.
     if (remaining >= 2) {
         const bone = inv.find(i => STUN_BONE_IDS.has(i.id) || i.optionsWithIndex?.some(op => /^bury$/i.test(op.text)));
-        if (bone) {
-            const opIdx = bone.optionsWithIndex?.find(op => /^bury$/i.test(op.text))?.opIndex ?? 1;
-            await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: opIdx, reason: 'SDK' });
-            const ticks = Math.min(2, Math.max(1, opts.stunUntil - s.tick()));
-            await waitTicks(s, ticks);
-            return 'bury';
-        }
+        if (bone) return { kind: 'bury', slot: bone.slot, opIndex: bone.optionsWithIndex?.find(op => /^bury$/i.test(op.text))?.opIndex ?? 1 };
     }
     // Zero-delay arrows, headless arrows, and darts execute up to 5 per tick (USER_EVENT_CAP) with no p_delay.
-    const fletch = s.sdk.getSkill('Fletching')?.level ?? s.sdk.getSkill('Fletching')?.baseLevel ?? 1;
     const headless = inv.find(i => i.id === 53);
     if (headless) {
         const tip = inv.find(i => {
             const spec = STUN_ARROWTIP_LEVELS.find(t => t.id === i.id);
             return spec && fletch >= spec.level;
         });
-        if (tip) {
-            const cap = Math.max(1, Math.min(5, Math.floor(headless.count / 15), Math.floor(tip.count / 15)));
-            for (let k = 0; k < cap; k++) {
-                await s.direct({ type: 'useItemOnItem', sourceSlot: headless.slot, targetSlot: tip.slot, reason: 'SDK' });
-            }
-            await waitTicks(s, 1);
-            return 'fletch';
-        }
+        if (tip) return { kind: 'fletch', source: headless.slot, target: tip.slot, count: Math.max(1, Math.min(5, Math.floor(headless.count / 15), Math.floor(tip.count / 15))) };
     }
     const feather = inv.find(i => i.id === 314);
     if (feather) {
         const shaft = inv.find(i => i.id === 52);
-        if (shaft) {
-            const cap = Math.max(1, Math.min(5, Math.floor(feather.count / 15), Math.floor(shaft.count / 15)));
-            for (let k = 0; k < cap; k++) {
-                await s.direct({ type: 'useItemOnItem', sourceSlot: feather.slot, targetSlot: shaft.slot, reason: 'SDK' });
-            }
-            await waitTicks(s, 1);
-            return 'fletch';
-        }
+        if (shaft) return { kind: 'fletch', source: feather.slot, target: shaft.slot, count: Math.max(1, Math.min(5, Math.floor(feather.count / 15), Math.floor(shaft.count / 15))) };
         const dartTip = inv.find(i => {
             const spec = STUN_DARTTIP_LEVELS.find(t => t.id === i.id);
             return spec && fletch >= spec.level;
         });
-        if (dartTip) {
-            const cap = Math.max(1, Math.min(5, Math.floor(feather.count / 10), Math.floor(dartTip.count / 10)));
-            for (let k = 0; k < cap; k++) {
-                await s.direct({ type: 'useItemOnItem', sourceSlot: feather.slot, targetSlot: dartTip.slot, reason: 'SDK' });
-            }
-            await waitTicks(s, 1);
-            return 'fletch';
-        }
+        if (dartTip) return { kind: 'fletch', source: feather.slot, target: dartTip.slot, count: Math.max(1, Math.min(5, Math.floor(feather.count / 10), Math.floor(dartTip.count / 10))) };
     }
-    return 'none';
+    return undefined;
+}
+
+export type StunRelogMode = 'auto' | 'always' | 'off';
+
+/** STUN_RELOG: 0 never relogs, 1 always relogs, unset or auto relogs only when the stun has no XP action. */
+export function stunRelogMode(raw: string | undefined): StunRelogMode {
+    const v = (raw ?? '').trim().toLowerCase();
+    if (v === '0' || v === 'off' || v === 'false') return 'off';
+    if (v === '1' || v === 'always' || v === 'true') return 'always';
+    if (v === '' || v === 'auto') return 'auto';
+    throw Error(`STUN_RELOG must be 0, 1 or auto, not ${raw}`);
+}
+
+/**
+ * Whether a pickpocket fail ends in a relog. The relog costs about 1 logged-in tick against the 8-tick stun; an XP
+ * action inside the stun (planStunGuest) moves another board in those ticks, so auto keeps the stun for it.
+ */
+export function shouldStunRelog(o: { mode: StunRelogMode; canRelog: boolean; guestWork: boolean }): boolean {
+    if (!o.canRelog || o.mode === 'off') return false;
+    return o.mode === 'always' || !o.guestWork;
 }
 
 export function parseGoldfarmTargetLevel(cfg: NormalizedGatherConfig): number | undefined {
@@ -2694,8 +2719,12 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const reserve = () => foodReserve(maxHp());
     let stallRestUntil = 0;
     let stallFled = false;
-    const t0 = s.tick();
-    const now = () => s.tick() - t0;
+    // A stun relog (STUN_RELOG) replaces `s`, and the tick count of a new session starts again at 0. clock() adds the
+    // ticks of the sessions before, so it counts logged-in ticks only: the board time of the run.
+    let tickBase = 0;
+    const clock = () => tickBase + s.tick();
+    const t0 = clock();
+    const now = () => clock() - t0;
     const coins0 = coins();
     const stopFilePresent = () => isStopFilePresent(s.name);
 
@@ -2723,7 +2752,10 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     let noopTarget = -1;
     let bans = 0;
     let pickpocketActive = false;
-    const tracker = createPickpocketTickTracker(s, {
+    // The tracker reads the current session and clock(), so it follows a relog; a relog makes a new one (its stun
+    // and message cursor belong to the old session).
+    const trackerSession = { tick: clock, get sdk() { return s.sdk; } };
+    const newTracker = () => createPickpocketTickTracker(trackerSession, {
         dmg: DMG,
         hp,
         foodCount: food,
@@ -2731,7 +2763,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         active: () => pickpocketActive,
         targetNpcRe: KNIGHT,
     });
-    hpFloorOf(s)?.configure({ plannedLowHp: () => tracker.isPlannedLowHp() });
+    let tracker = newTracker();
     const idleWhy = { none: 0, far: 0, unreachable: 0, banned: 0, avoided: 0, option: 0, hp: 0, stall: 0 };
     let noopStun = 0;
     let noopFar = 0;
@@ -2766,15 +2798,57 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     let warned = false;
     let lastFail = '';
     let ended = '';
-    void s.ended.then(e => {
-        ended = e.reason || 'ended';
-    });
-    const life0 = (({ isDead, respawnCount, lifeId }: any = {}) => ({ isDead, respawnCount, lifeId }))(s.sdk.getState()?.player);
-    const off = s.onTick(() => {
-        tracker.stepTick();
-        hpMin = Math.min(hpMin, hp());
-        if (sessionDied(life0, s.sdk.getState()?.player)) died = true;
-    });
+    let relogging = false;
+    let relogs = 0;
+    let relogFails = 0;
+    const xpOf = () => s.sdk.getSkillXp?.('Thieving') ?? 0;
+    const xp0 = xpOf();
+    // The watches of one session: its end, its death and the tick tracker. A relog unbinds them before the planned
+    // logout, so that logout is not read as the end of the run.
+    const bindSession = (cur: Session) => {
+        void cur.ended.then(e => {
+            if (cur === s && !relogging) ended = e.reason || 'ended';
+        });
+        const life0 = (({ isDead, respawnCount, lifeId }: any = {}) => ({ isDead, respawnCount, lifeId }))(cur.sdk.getState()?.player);
+        hpFloorOf(cur)?.configure({ plannedLowHp: () => tracker.isPlannedLowHp() });
+        const offTick = cur.onTick(() => {
+            tracker.stepTick();
+            hpMin = Math.min(hpMin, hp());
+            if (sessionDied(life0, cur.sdk.getState()?.player)) died = true;
+        });
+        return () => {
+            offTick();
+            hpFloorOf(cur)?.configure({ plannedLowHp: undefined });
+        };
+    };
+    let off = bindSession(s);
+    const relogMode = stunRelogMode(resolveSetting(cfg, 'STUN_RELOG'));
+    // Logs out and in again inside a stun: the new session has no stun (research/thieving-ladder.md). The ticks of
+    // the old session go to tickBase; the new session's own login ticks count from its tick 0.
+    const relogNow = async (): Promise<boolean> => {
+        const before = s;
+        relogging = true;
+        pickpocketActive = false;
+        off();
+        try {
+            const next = await relogSession(before);
+            tickBase += before.tick();
+            s = next;
+            relogs++;
+            tracker = newTracker();
+            cachedWalker = null;
+            banned.clear();
+            return true;
+        } catch (error) {
+            relogFails++;
+            lastFail = `relog: ${String(error).slice(0, 120)}`;
+            console.log(`WARN stun relog failed: ${String(error).slice(0, 200)}`);
+            return false;
+        } finally {
+            relogging = false;
+            off = bindSession(s);
+        }
+    };
 
     let lastTradeOk = true;
     let tradeTicks = 0;
@@ -2791,13 +2865,14 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             `foodTicksPct=${((100 * (bankTicks + stallTicks + shopTicks + eatTicks)) / Math.max(1, ticks)).toFixed(1)} ` +
             `hpMin=${hpMin} died=${died} banked=${banked} packCoins=${coins()} bigFood=${bigFood()} food=${food()} tradesIn=${tradesIn} tradeTicks=${tradeTicks} hp=${hp()} at=${p?.worldX},${p?.worldZ},${p?.level} ` +
             `idleNone=${idleWhy.none} idleFar=${idleWhy.far} idleUnreach=${idleWhy.unreachable} idleBanned=${idleWhy.banned} idleAvoid=${idleWhy.avoided} idleOption=${idleWhy.option} idleHp=${idleWhy.hp} idleStall=${idleWhy.stall} ` +
-            `noopStun=${noopStun} noopFar=${noopFar} noopNear=${noopNear} knightsInView=${(knightsSeen / Math.max(1, knightPasses)).toFixed(2)} spot=${spot.x},${spot.z} refugeAt=${refugeAt}`;
+            `noopStun=${noopStun} noopFar=${noopFar} noopNear=${noopNear} knightsInView=${(knightsSeen / Math.max(1, knightPasses)).toFixed(2)} spot=${spot.x},${spot.z} refugeAt=${refugeAt} ` +
+            `relogs=${relogs} relogFails=${relogFails} relogMode=${relogMode} thievingLevel=${thievingBaseLevel()} xpGained=${xpOf() - xp0} xpPerTick=${((xpOf() - xp0) / Math.max(1, ticks)).toFixed(1)}`;
         const finalLine = ok ? detail : `${why} ${detail} last=${lastFail}`;
         throw new GoldfarmEnd(ok, finalLine, { ticks, picks, fails, coinsGained: gained, banked, died, hpMin });
     };
 
     const eat = async (): Promise<boolean> => {
-        const e0 = s.tick();
+        const e0 = clock();
         const pick = pickFoodForLoss(inv().filter(isFood), maxHp() - hp());
         if (!pick) {
             lastFail = 'eat: no edible item';
@@ -2805,18 +2880,18 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             return false;
         }
         const r = await s.bot.eatFood(pick);
-        eatTicks += s.tick() - e0;
+        eatTicks += clock() - e0;
         if (r.success) eaten++;
         else {
             lastFail = `eat:${r.message}`;
-            if (s.tick() === e0) await waitTicks(s, 1);
+            if (clock() === e0) await waitTicks(s, 1);
         }
         return r.success;
     };
 
     let cachedWalker: Promise<PathDeps> | null = null;
     const walk = async (t: Tile, tol: number) => {
-        const w0 = s.tick();
+        const w0 = clock();
         const directWalk = typeof s.direct === 'function' && typeof s.onTick === 'function' && Boolean(s.client);
         for (let i = 0; i < 3 && !died && !ended && !stop(); i++) {
             if (randomEventsOf(s)?.busy()) break;
@@ -2847,7 +2922,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 if ((r as { reason?: string }).reason === 'random_event' || /random event/i.test(r.message ?? '')) break;
             }
         }
-        walkTicks += s.tick() - w0;
+        walkTicks += clock() - w0;
     };
 
     const stunMuxEnabled = resolveSetting(cfg, 'THIEVING_STUN_MUX') !== '0';
@@ -2858,7 +2933,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         // Count the picks so far, then move the pack baseline past the trip: a withdrawal is not a pick.
         coinTargetReached();
         await walk(BANK_SPOT, 2);
-        const b0 = s.tick();
+        const b0 = clock();
         try {
             const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
             const fastBank = typeof s.direct === 'function';
@@ -2955,7 +3030,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             if (fastBank) await closeBankFast(s);
             else await s.bot.closeBank();
         } finally {
-            bankTicks += s.tick() - b0;
+            bankTicks += clock() - b0;
             lastPackCoins = packCoins();
         }
     };
@@ -2994,6 +3069,16 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         return false;
     };
 
+    // An XP action for a full 8-tick stun is in the pack (the stun multiplexer would run it).
+    const stunGuestWork = () => stunMuxEnabled && planStunGuest({
+        inv: inv(),
+        eq: s.sdk.getEquipment?.() ?? [],
+        magic: s.sdk.getSkill('Magic')?.level ?? 1,
+        fletch: s.sdk.getSkill('Fletching')?.level ?? 1,
+        alchIds: stunAlchIds,
+        remaining: 8,
+    }) !== undefined;
+
     const onStun = async () => {
         if (await stepStun()) return;
         await waitTicks(s, 1);
@@ -3005,14 +3090,14 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             await s.direct({ type: 'closeModal', reason: 'SDK' });
         }
         const readyAt = tracker.readyTick();
-        if (s.tick() < readyAt) {
+        if (clock() < readyAt) {
             if (await stepStun()) return;
             await waitUntil(
                 s,
-                () => stunMuxStop() || s.tick() >= tracker.readyTick() || (food() > 0 && hp() <= emergencyEatAt()),
-                { timeoutTicks: Math.max(1, readyAt - s.tick()) },
+                () => stunMuxStop() || clock() >= tracker.readyTick() || (food() > 0 && hp() <= emergencyEatAt()),
+                { timeoutTicks: Math.max(1, readyAt - clock()) },
             );
-            if (s.tick() < tracker.readyTick()) return;
+            if (clock() < tracker.readyTick()) return;
         }
         const p = pos();
         const avoid = randomEventsOf(s)?.avoid().npcs;
@@ -3023,7 +3108,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         const view = (n: any): KnightView => ({
             inRange: away(n) <= range,
             reachable: n.reachable !== false,
-            banned: (banned.get(n.index) ?? 0) > s.tick(),
+            banned: (banned.get(n.index) ?? 0) > clock(),
             avoided: !!avoid?.has(n.index),
         });
         const npc = knights
@@ -3075,7 +3160,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 maxHp: maxHp(),
                 healAmount: foodBiteHeal(freeCandidate) ?? Infinity,
                 minSafetyHp: DMG + 1,
-                tick: s.tick(),
+                tick: clock(),
                 actionDelayEnd: tracker.actionDelay(),
                 lastEatTick: tracker.lastEatTick(),
             })
@@ -3085,7 +3170,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 freeEatId = freeCandidate.id;
                 freeEatBefore = countById(inv(), freeEatId);
                 freeEatGen = tracker.eatGeneration();
-                freeEatSentTick = s.tick();
+                freeEatSentTick = clock();
                 await s.direct({ type: 'useInventoryItem', slot: freeCandidate.slot, optionIndex: eatOp, reason: 'SDK' });
             }
         }
@@ -3114,6 +3199,24 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             }
         }
         let outcome = readOutcome();
+        if (freeEatId >= 0) {
+            const afterFree = countById(inv(), freeEatId);
+            if (afterFree < freeEatBefore) {
+                eaten++;
+                tracker.noteDirectEatConsumed(freeEatSentTick, freeEatGen);
+            }
+        }
+        // "You fail to pick" comes 2 ticks before the hit and the 8-tick stun (thieving.rs2 pickpocket fail): a relog
+        // now skips both.
+        if ((outcome === 'failed' || outcome === 'stunned') && shouldStunRelog({ mode: relogMode, canRelog: canRelog(s), guestWork: stunGuestWork() })) {
+            picks++;
+            fails++;
+            noopRun = 0;
+            if (await relogNow()) return;
+            tracker.recordFallbackStun(clock());
+            await onStun();
+            return;
+        }
         if (outcome === 'failed') {
             await waitUntil(
                 s,
@@ -3125,23 +3228,16 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             );
             outcome = readOutcome();
         }
-        if (freeEatId >= 0) {
-            const afterFree = countById(inv(), freeEatId);
-            if (afterFree < freeEatBefore) {
-                eaten++;
-                tracker.noteDirectEatConsumed(freeEatSentTick, freeEatGen);
-            }
-        }
         if (outcome === 'stunned') {
             picks++;
             fails++;
             noopRun = 0;
-            tracker.recordFallbackStun(s.tick());
+            tracker.recordFallbackStun(clock());
             await onStun();
         } else if (outcome === 'success') {
             picks++;
             noopRun = 0;
-        } else if (outcome === 'failed' || s.tick() <= tracker.stunUntil()) {
+        } else if (outcome === 'failed' || clock() <= tracker.stunUntil()) {
             noops++;
             noopStun++;
         } else {
@@ -3151,7 +3247,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             noopRun = noopTarget === npc.index ? noopRun + 1 : 1;
             noopTarget = npc.index;
             if (noopRun >= 3) {
-                banned.set(npc.index, s.tick() + 15);
+                banned.set(npc.index, clock() + 15);
                 noopRun = 0;
                 bans++;
             }
@@ -3162,7 +3258,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         stallTrips++;
         const f0 = food();
         await walk(STALL_SPOT, 2);
-        const s0 = s.tick();
+        const s0 = clock();
         const badUntil = new Map<string, number>();
         const pick0 = stallPickTicks;
         const key = (t: Tile) => `${t.x},${t.z}`;
@@ -3187,7 +3283,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             return watch.get(locId)!;
         };
         try {
-            while (food() < STALL_FILL && 28 - inv().length > 0 && s.tick() - s0 < 400 && !died && now() < TICKS) {
+            while (food() < STALL_FILL && 28 - inv().length > 0 && clock() - s0 < 400 && !died && now() < TICKS) {
                 if (stopFilePresent() || stop()) return;
                 const hurt = guardHit(seen, hp(), picked);
                 seen = hp();
@@ -3195,7 +3291,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 if (frail() && hurt) {
                     console.log(`STALL left: a guard hit, hp=${hp()} food=${food()} t=${now()}`);
                     if (hp() <= eatAt() && food() > 0) await eat();
-                    stallRestUntil = s.tick() + STALL_REST;
+                    stallRestUntil = clock() + STALL_REST;
                     stallFled = true;
                     break;
                 }
@@ -3236,7 +3332,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                         { x: o.x + 1, z: o.z + 2 },
                     ];
                     for (const t of sides) {
-                        if (blocked.has(key(t)) || (badUntil.get(key(t)) ?? 0) > s.tick()) continue;
+                        if (blocked.has(key(t)) || (badUntil.get(key(t)) ?? 0) > clock()) continue;
                         if (guards.some(g => d(g, t) <= GUARD_SAFE)) continue;
                         const sees = w ? ownerSeesTile(w.recipe, t, me.level ?? 0, npcs, w.sight) : null;
                         if (sees) {
@@ -3251,10 +3347,10 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 if (opts.length === 0) {
                     const k = npcs.some(n => KNIGHT.test(n.name) && d({ x: n.x, z: n.z }, here) <= 6);
                     if (k && hp() > 2 * DMG && !(frail() && food() < FRAIL_FLOOR)) {
-                        const k0 = s.tick();
+                        const k0 = clock();
                         picked = true;
                         await steal(6);
-                        stallPickTicks += s.tick() - k0;
+                        stallPickTicks += clock() - k0;
                     } else {
                         idleTicks++;
                         idleWhy.stall++;
@@ -3274,7 +3370,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                         await s.bot.walkTo(best.tile.x, best.tile.z, 0, { timeout: 8000 });
                     }
                     const p = pos();
-                    if (!p || p.worldX !== best.tile.x || p.worldZ !== best.tile.z) badUntil.set(key(best.tile), s.tick() + 30);
+                    if (!p || p.worldX !== best.tile.x || p.worldZ !== best.tile.z) badUntil.set(key(best.tile), clock() + 30);
                     continue;
                 }
                 const op = best.loc.optionsWithIndex.find((o: any) => /steal/i.test(o.text))?.opIndex ?? 2;
@@ -3287,15 +3383,15 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 }
                 if (got) {
                     stolen++;
-                    lastSteal = s.tick();
+                    lastSteal = clock();
                     saveSteal();
                 } else {
                     refused++;
-                    badUntil.set(key(best.tile), s.tick() + 6);
+                    badUntil.set(key(best.tile), clock() + 6);
                 }
             }
         } finally {
-            stallTicks += s.tick() - s0 - (stallPickTicks - pick0);
+            stallTicks += clock() - s0 - (stallPickTicks - pick0);
             if (food() <= f0) stallEmptyTrips++;
             else stallEmptyTrips = 0;
             console.log(`STALL trip=${stallTrips} food=${food()} stolen=${stolen} refused=${refused} t=${now()}`);
@@ -3306,20 +3402,20 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const shopOk = () =>
         (resolveSetting(cfg, 'SHOP') === '1' || resolveSetting(cfg, 'DEMO_OK') !== '1') &&
         Date.now() - lastStealAt > (1500 + 20) * 400 &&
-        s.tick() - lastSteal > 1500 + 20 &&
-        s.tick() >= shopRetryAt &&
+        clock() - lastSteal > 1500 + 20 &&
+        clock() >= shopRetryAt &&
         coins() >= 12;
 
     const shopTrip = async () => {
         shopTrips++;
         const before = food();
         await walk(STALL_SPOT, 3);
-        const q0 = s.tick();
+        const q0 = clock();
         try {
             const o = await s.bot.openShop(BAKER);
             if (!o.success) {
                 lastFail = `shop:${o.message}`;
-                shopRetryAt = s.tick() + 100;
+                shopRetryAt = clock() + 100;
                 return;
             }
             let free = 28 - inv().length - 1;
@@ -3344,9 +3440,9 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             await s.direct({ type: 'closeShop', reason: 'SDK' } as any);
             const got = food() - before;
             bought += Math.max(0, got);
-            if (got < 2) shopRetryAt = s.tick() + 100;
+            if (got < 2) shopRetryAt = clock() + 100;
         } finally {
-            shopTicks += s.tick() - q0;
+            shopTicks += clock() - q0;
             console.log(`SHOP trip=${shopTrips} food=${food()} bought=${bought} t=${now()}`);
         }
     };
@@ -3382,8 +3478,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             if (foodWake && /^[A-Za-z0-9_ -]{1,12}$/.test(FOOD_FROM) && (l >= 2 || !bankEmpty)) {
                 let courier: any;
                 courier = readStatusRow(FOOD_FROM, ROOT);
-                if (courierFoodReady(courier, FOOD_FROM, farmServer, ownedAccounts(farmServer), Date.now(), s.tick(), lastCourierAttempt)) {
-                    lastCourierAttempt = s.tick();
+                if (courierFoodReady(courier, FOOD_FROM, farmServer, ownedAccounts(farmServer), Date.now(), clock(), lastCourierAttempt)) {
+                    lastCourierAttempt = clock();
                     pickpocketActive = false;
                     await foodByTrade(20_000);
                     if (!canSkipKnightReturnWalk(s, randomEventsOf(s)?.avoid().npcs, banned, spot)) await walk(spot, 3);
@@ -3402,7 +3498,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 }
                 end(false, FOOD_ONLY_TRADE ? 'no food (FOOD_ONLY_TRADE)' : `no food (frail: ${maxHp()} Hitpoints)`);
             }
-            if (foodTripDue({ low, bankEmpty, tradeOnly: FOOD_ONLY_TRADE, rested: s.tick() >= stallRestUntil, shopOk: shopOk(), emptyTrips: stallEmptyTrips })) {
+            if (foodTripDue({ low, bankEmpty, tradeOnly: FOOD_ONLY_TRADE, rested: clock() >= stallRestUntil, shopOk: shopOk(), emptyTrips: stallEmptyTrips })) {
                 pickpocketActive = false;
                 if (shopOk()) await shopTrip();
                 if (food() < reserve() && stallEmptyTrips < 3) await stallTrip();
@@ -3425,9 +3521,9 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 await waitTicks(s, 1);
                 continue;
             }
-            const k0 = s.tick();
+            const k0 = clock();
             await steal();
-            refugeWindow.ticks += s.tick() - k0;
+            refugeWindow.ticks += clock() - k0;
             if (knightRefuge && refugeDue({ ...refugeWindow, moved: refugeAt >= 0, atRefuge: cheb(knightRefuge, { worldX: spot.x, worldZ: spot.z }) <= RANGE })) {
                 console.log(
                     `REFUGE no knight in view on ${refugeWindow.none} of ${refugeWindow.ticks} ticks at ${spot.x},${spot.z}: moving to ${knightRefuge.x},${knightRefuge.z} t=${now()}`,
@@ -4381,17 +4477,25 @@ export async function runThievingCli(account: string, cfg: NormalizedGatherConfi
             stopped = true;
         },
     }).catch(e => finish([], false, `login: ${String(e)}`));
-    let ended = false;
-    void s.ended.then(() => {
-        ended = true;
-    });
-    const stop = () => ended || stopped || isStopFilePresent(account);
+    // A stun relog (runGoldfarmKnights) ends `s` on purpose and goes on in a new session: watch and settle the latest.
+    const ended = new WeakSet<Session>();
+    const watched = new WeakSet<Session>();
+    const current = () => {
+        const cur = latestSession(s);
+        if (!watched.has(cur)) {
+            watched.add(cur);
+            void cur.ended.then(() => { ended.add(cur); }, () => { ended.add(cur); });
+        }
+        return cur;
+    };
+    current();
+    const stop = () => ended.has(current()) || stopped || isStopFilePresent(account);
     try {
         const outcome = await runThievingSession(s, cfg, stop);
-        await finish([s], outcome.ok, outcome.resultLine ?? outcome.detail ?? '');
+        await finish([current()], outcome.ok, outcome.resultLine ?? outcome.detail ?? '');
         return outcome.ok ? 0 : 1;
     } catch (e) {
-        await finish([s], false, String(e));
+        await finish([current()], false, String(e));
         return 1;
     }
 }

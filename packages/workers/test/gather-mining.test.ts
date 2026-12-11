@@ -41,6 +41,7 @@ import {
     oreLag,
     oreStalled,
     pathSteps,
+    planEssenceShopPickaxe,
     progressiveMiningProfile,
     readEscortRoute,
     reconcileOrePickaxeAtBank,
@@ -50,6 +51,8 @@ import {
     runAtSiteMining,
     runDropMining,
     runEssenceGatherer,
+    essenceBankTargetMet,
+    essenceTripGoal,
     parseEssenceSite,
     ESSENCE_SITES,
     runProgressiveMining,
@@ -285,6 +288,61 @@ test('an essence CLI trip limit stops after the matching bank receipt', async ()
     } finally {
         walker.mockRestore();
     }
+});
+
+test('the essence bank target caps the last trip and is met only by an observed bank count', () => {
+    expect(essenceTripGoal(28, undefined, 30)).toBe(28);
+    expect(essenceTripGoal(28, 50, undefined)).toBe(28);
+    expect(essenceTripGoal(28, 50, 0)).toBe(28);
+    expect(essenceTripGoal(28, 50, 28)).toBe(22);
+    expect(essenceTripGoal(28, 50, 30)).toBe(20);
+    expect(essenceTripGoal(26, 50, 49)).toBe(1);
+    expect(essenceBankTargetMet(50, 49)).toBe(false);
+    expect(essenceBankTargetMet(50, 50)).toBe(true);
+    expect(essenceBankTargetMet(50, undefined)).toBe(false);
+    expect(essenceBankTargetMet(undefined, 1000)).toBe(false);
+});
+
+const withNoSecondTrip = async <T>(work: () => Promise<T>): Promise<T> => {
+    const walker = spyOn(walking, 'sessionWalker').mockImplementation(async () => {
+        throw Error('unexpected second trip');
+    });
+    try {
+        return await work();
+    } finally {
+        walker.mockRestore();
+    }
+};
+
+test('a bank that already holds the essence target mines nothing', async () => {
+    const s = essenceBankModel('observed');
+    s.sdk.getState().bank.items[0].count = 50;
+    s.sdk.getInventory = () => [];
+    const r = await withNoSecondTrip(() => runEssenceGatherer(s, { cap: 100, bankAt: 28, bankTarget: 50 }));
+    expect(r).toMatchObject({ ok: true, totalMined: 0, totalBanked: 0, trips: 0, bankEssence: 50, failure: '-' });
+});
+
+test('the essence bank target stops after the deposit that reaches it, with no trip limit', async () => {
+    const s = essenceBankModel('observed');
+    s.sdk.getState().bank.items[0].count = 30;
+    const r = await withNoSecondTrip(() => runEssenceGatherer(s, { cap: 100, bankAt: 28, bankTarget: 50 }));
+    expect(r).toMatchObject({ ok: true, totalBanked: 28, trips: 1, held: 0, bankEssence: 58 });
+});
+
+test('a trip limit that stops short of the essence bank target is not a completed supply', async () => {
+    const s = essenceBankModel('observed');
+    s.sdk.getState().bank.items[0].count = 0;
+    const r = await runEssenceGatherer(s, { cap: 100, bankAt: 28, maxTrips: 1, bankTarget: 50 });
+    expect(r.ok).toBe(false);
+    expect(r).toMatchObject({ totalBanked: 28, trips: 1, bankEssence: 28 });
+    expect(r.failure).toMatch(/essence bank target unmet: bank 28 of 50/);
+});
+
+test('the essence CLI reads ESSENCE_BANK_TARGET', async () => {
+    const s = essenceBankModel('observed');
+    s.sdk.getState().bank.items[0].count = 30;
+    const result = await withNoSecondTrip(() => runGather(s, { skill: 'mining', method: 'essence', env: { CAP: '100', ESSENCE_BANK_TARGET: '50' } }));
+    expect(result).toMatchObject({ ok: true, summary: { totalBanked: 28, trips: 1, bankEssence: 58, bankTarget: 50 } });
 });
 
 test('cancellation while waiting for a bank receipt does not dispatch a deposit', async () => {
@@ -2923,4 +2981,23 @@ test('essenceKnifeStand maps corners and far tiles to orthogonal side tiles and 
     expect(essenceKnifeStand(rock, { worldX: 2920, worldZ: 4810 })).toEqual({ x: 2924, z: 4815 });
     expect(essenceKnifeStand(rock, { worldX: 2924, worldZ: 4814 })).toEqual({ x: 2924, z: 4815 });
     expect(essenceKnifeStand(rock, { worldX: 2927, worldZ: 4822 })).toEqual({ x: 2927, z: 4820 });
+});
+
+test('banked rotation mining does not count a bankedId item held at the start as new output', async () => {
+    const { initialBankedCount } = await import('../src/gather/mining');
+    expect(initialBankedCount(5)).toBe(5);
+    expect(initialBankedCount(5, 2351)).toBe(0);
+    expect(initialBankedCount(0, 2351)).toBe(0);
+});
+
+test('the essence pickaxe buy takes rune at the exact price, which rune-pickaxe funds (32,000 and 35,000 coins)', () => {
+    const levels = { mining: 91, attack: 99 };
+    for (const coins of [32_000, 35_000]) {
+        const stock = [{ id: 1265, count: 1 }, { id: 995, count: coins }];
+        const plan = planEssenceShopPickaxe(stock, coins, levels);
+        expect(plan?.target.id).toBe(1275);
+        expect(plan?.coinBudgetNeeded).toBe(32_000);
+    }
+    // Below the rune price the plan falls back to a lower pickaxe; coinFarmStep funds the row to 32,000 first.
+    expect(planEssenceShopPickaxe([{ id: 1265, count: 1 }], 31_999, levels)?.target.id).not.toBe(1275);
 });

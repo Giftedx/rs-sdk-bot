@@ -7,6 +7,7 @@ import {
     type WorkerModule,
     type WorkerWorldView,
 } from '../contracts';
+import { chainTick } from '../../../core/src/relog-chain';
 import { watchWorkerStop } from '../stop';
 import { emitRunOutcome } from '../shared/run-outcome';
 import { runGather, runGatherCli } from './dispatch';
@@ -31,7 +32,8 @@ export const gatherWorker: WorkerModule<GatherConfig, WorkerAccountView, WorkerW
     async run(session, cfg): Promise<RunOutcome> {
         const s = session as Session;
         const norm = normalizeGatherConfig(cfg);
-        const startTick = s.tick?.() ?? 0;
+        // chainTick follows a relog (core bot/relog.ts): the new session counts its ticks from 0.
+        const startTick = chainTick(s);
         const { isStopped } = watchWorkerStop(s, (cfg as { stop?: () => boolean }).stop);
         await Promise.resolve();
         if (isStopped()) {
@@ -45,12 +47,12 @@ export const gatherWorker: WorkerModule<GatherConfig, WorkerAccountView, WorkerW
         }
         try {
             const outcome = await runGather(s, norm, isStopped);
-            const ticksElapsed = Math.max(0, (s.tick?.() ?? startTick) - startTick);
+            const ticksElapsed = Math.max(0, chainTick(s) - startTick);
             return emitRunOutcome(toWorkerOutcome(outcome, s.name ?? 'unknown', norm, ticksElapsed, { stopped: isStopped() }));
         } catch (error) {
             await Promise.resolve();
             const detail = String(error);
-            const ticksElapsed = Math.max(0, (s.tick?.() ?? startTick) - startTick);
+            const ticksElapsed = Math.max(0, chainTick(s) - startTick);
             const stopped = isStopped();
             return emitRunOutcome(toWorkerOutcome(
                 { ok: false, kind: stopped ? 'aborted' : 'failed', detail, delta: { elapsedTicks: ticksElapsed } },
@@ -110,8 +112,10 @@ export {
     escortProvokedByThreat,
     essenceKnifeStand,
     essencePickWieldLevel,
+    essenceBankTargetMet,
     essenceRockFootprintDist,
     essenceTeleportProblem,
+    essenceTripGoal,
     findVarrockBankBooth,
     HEROES_RUNITE_ROCKS,
     inPerfectMine,
@@ -126,6 +130,7 @@ export {
     mixedOreCombatProblem,
     oreDamageEvidence,
     oreStalled,
+    planEssenceShopPickaxe,
     progressiveMiningProfile,
     readEscortRoute,
     reconcileOrePickaxeAtBank,
