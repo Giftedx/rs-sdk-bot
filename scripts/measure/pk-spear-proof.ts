@@ -2,7 +2,7 @@
 import {finish, openBot} from '../../packages/core/src/bot';
 import type {Session} from '../../packages/core/src/inprocess';
 import {tickWaits} from '../../packages/core/src/tick-stream';
-import {defaultSpec, fightPlayer, nextTick, observePlayer, PRAYER, protectedStyles} from '../pk';
+import {defaultSpec, fightPlayer, nextTick, observePlayer, PRAYER, protectedStyles} from '../../packages/workers/src/pvp/fight';
 
 const [name, targetName] = process.argv.slice(2);
 if (!name || !targetName) throw Error('runner and target required');

@@ -115,7 +115,7 @@ describe('pvp WorkerModule contract & mode routing', () => {
     });
 
     test('retains core foundation scripts and resolves all 15 consolidated PvP modes cleanly', () => {
-        for (const rel of ['scripts/pk.ts', 'scripts/pk-squad.ts', 'scripts/pk-live/live-pilot.ts', 'scripts/pk-kits.ts']) {
+        for (const rel of ['scripts/pk.ts', 'scripts/pk-squad.ts', 'scripts/pk-live/live-pilot.ts']) {
             expect(existsSync(join(REPO_ROOT, rel))).toBe(true);
         }
         expect(SHIM_MODES).toEqual(PVP_MODES);

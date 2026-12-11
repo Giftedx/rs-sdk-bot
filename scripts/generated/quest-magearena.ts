@@ -36,8 +36,8 @@ import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitUntil } from '../../packages/core/src/ticks';
-import { questFoodDefinitions } from '../quest-sustain';
-import { GOD_LOADOUTS, type GodName } from '../pk-kits';
+import { questFoodDefinitions } from '../../packages/core/src/sustain';
+import { GOD_LOADOUTS, type GodName } from '../../packages/planner/src/pk-kits';
 
 const POOL_CELLAR = { id: 2878, x: 2541, z: 4719 }, POOL_CHAMBER = { id: 2879, x: 2508, z: 4686 };
 const GUARDIAN = { x: 2508, z: 4696 };

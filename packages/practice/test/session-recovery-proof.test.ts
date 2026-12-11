@@ -20,7 +20,7 @@ import {recoveryCapability,fleetHandoff,publishControlFile,observeRecoveryBounda
 import {FLEET_HEARTBEAT_MAX_MS,NATIVE_RECOVERY_CHECKS,RECOVERY_BINDING_MS,assertFleetResolved,verifyNativeRecoveryProof,launchPermittedRecovery,waitForRecoveryChildBinding,recoveryPermitPaths,type ControlledRecoveryRequest} from '../../core/src/session-recovery-permit';
 import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
 import {createRecoveryDispatch} from '../../core/src/session-recovery-dispatch';
-import {admitRecovery} from '../../../scripts/swarm';
+import {admitRecovery} from '../../fleet/src/swarm';
 import {CHECK_CASES,deriveChecks,reconcileSaves,reconcileNegativeControls,stockOf,authReplies,observeAuth,noRecoveryLogin,installAuthObserver,evidenceFiles,retainRequiredRecoveryCase,requireRecoveryRegistration,recoveryArtifactPresence,recoveryConsumptionBytes,claimStopArtifact,releaseStopArtifact,classifyCooldownWindow,ownerSessionEvidence,loginAfterTakeoverWindow,orphanRecoveryReadyAt,orphanServerEnd,latestOwnerLoginBefore,recoverySessionAuth,TAKEOVER_WINDOW_MS,installButtonObserver,buttonTraceFor} from '../src/session-recovery-proof';
 
 test('recovery accepts player_kit and requires an observed modal close within the observation budget',async()=>{

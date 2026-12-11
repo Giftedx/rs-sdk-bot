@@ -7,7 +7,7 @@
 // areas/area_seers/scripts/mcgrubors_wood.rs2, quests/quest_fishingcompo/scripts/quest_fishingcompo.rs2,
 // hemenster_fishing.rs2 (a red vine worm at the pipes spot gives a giant carp, :26-36).
 import { openQuest } from './quest-lib';
-import { returnFishingContestTrophy } from '../quest-walk';
+import { returnFishingContestTrophy } from '../../packages/workers/src/quest/helpers';
 
 const DWARF = { x: 2820, z: 3487 };
 const RAILING = { id: 51, x: 2662, z: 3500 };              // mcgruborlooserailing (west wall of its tile)

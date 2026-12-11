@@ -8,7 +8,7 @@ import type { Session } from '../../core/src/inprocess';
 import { logout as logoutAction } from '../../core/src/logout';
 import { pathfindingDataKey } from '../../core/src/pathcache';
 import { beginSessionAttempt, readLogoutProof } from '../../core/src/session-lifecycle';
-import { dueTrades, swarmBusy } from '../../../scripts/fleet-agent';
+import { dueTrades, swarmBusy } from '../../fleet/src/fleet-agent';
 import { makeOrder } from '../../../scripts/fleet-order';
 import {
     DROPPED_CLAIM_MS,
@@ -17,9 +17,9 @@ import {
     droppedTradeClaims,
     releasePublishedTradeClaims,
     snapshot,
-} from '../../../scripts/fleet-sync';
-import { terminalTradeReceipt, windowClosures, writeTradeReceipt, type TradeReceipt } from '../../../scripts/fleet-trade-settlement';
-import { ITEMS } from '../../../scripts/pk';
+} from '../../fleet/src/fleet-sync';
+import { terminalTradeReceipt, windowClosures, writeTradeReceipt, type TradeReceipt } from '../../core/src/fleet-trade-settlement';
+import { ITEMS } from '../src/pvp/fight';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk';
 import { executionContext, executionWait } from '../../../vendor/rs-sdk/sdk/execution-context';
 import {
@@ -392,7 +392,7 @@ async function receiptRenameCase(code: string, failures: number) {
     const prepared = claimedReceipt();
     const progress = { uncertain: true, count: 500, inventory: { before: 0, after: 500 }, bank: { count: 500, at: 2300 } };
     const final = fleetTradeOutcome(prepared, progress, true, logout, attemptId, 2500, 'observed');
-    const source = new URL('../../../scripts/fleet-trade-settlement.ts', import.meta.url).href;
+    const source = new URL('../../../packages/core/src/fleet-trade-settlement.ts', import.meta.url).href;
     const child = Bun.spawn([process.execPath, '--eval', `
         import {mock} from 'bun:test';
         import {join} from 'node:path';

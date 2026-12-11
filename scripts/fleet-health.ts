@@ -24,7 +24,7 @@ import { walkLoopsFromRoot, type WalkLoop } from '../packages/fleet/src/walk-loo
 import { overrideMismatchesFromRoot, type OverrideMismatch } from '../packages/fleet/src/override-watch';
 
 const require = createRequire(import.meta.url);
-const getSwarm = () => require('./swarm') as typeof import('./swarm');
+const getSwarm = () => require('../packages/fleet/src/swarm') as typeof import('../packages/fleet/src/swarm');
 const getTradePlan = () => require('../packages/fleet/src/trade-plan') as typeof import('../packages/fleet/src/trade-plan');
 const getFleetSync = () => require('../packages/fleet/src/fleet-sync') as typeof import('../packages/fleet/src/fleet-sync');
 const getWorkerRelease = () => require('../packages/core/src/worker-release') as typeof import('../packages/core/src/worker-release');

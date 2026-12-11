@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {spellRunes,castable,staffRunes,spellLevel} from './teleport-runes';
+import {spellRunes,castable,staffRunes,spellLevel} from '../packages/workers/src/quest/teleport-runes';
 const pack=(items:Record<number,number>)=>(id:number)=>items[id]??0;
 test('a teleport needs every rune the spell costs, not only the law rune',()=>{
  expect(spellRunes('magic:lumbridge_teleport')).toEqual({557:1,556:3,563:1});
