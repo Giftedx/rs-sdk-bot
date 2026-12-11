@@ -92,6 +92,8 @@ export interface RunStageModuleOptions {
     abortPollMs?: number;
     /** Time the stage script gets to return after an abort settled its sessions before the stage ends without it (default 15 s). */
     abortGraceMs?: number;
+    /** Logs sessions out (default session-safety.ts safeSettleSessions). */
+    settleSessions?: (sessions: Session[], ok: boolean, detail: string) => Promise<boolean>;
 }
 
 export interface RunStageModuleResult {
@@ -129,7 +131,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     const [
         { openBot: rawOpenBot },
         { openQuest: rawOpenQuest },
-        { safeSettleSessions, installSafeProcessHooks, toggleSessionHpFloor },
+        { safeSettleSessions: defaultSettleSessions, installSafeProcessHooks, toggleSessionHpFloor },
         scriptMod,
     ] = await Promise.all([
         import('../../packages/core/src/bot'),
@@ -145,6 +147,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
                 ? scriptMod.default
                 : null;
     if (!runFn) throw new Error(`Script ${scriptPath} must export run(ctx) or default(ctx)`);
+    const safeSettleSessions = opts.settleSessions ?? defaultSettleSessions;
 
     const trackedSessions: Session[] = [];
     const trackedDisposers: Array<() => Promise<void>> = [];
@@ -292,6 +295,14 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             }
         }
         attachSessionGuards(s);
+        // An abort that started while this login was pending settled the sessions it knew, not this one.
+        const abortDuringOpen = activeAbort();
+        if (abortDuringOpen) {
+            await abortDuringOpen.catch(() => {});
+            const reason = readAbortReason() ?? 'aborted during login';
+            await safeSettleSessions([s], false, `LIVE_ANOMALY_ABORT: ${reason}`).catch(() => false);
+            throw new Error(`LIVE_ANOMALY_ABORT: ${reason} (session ${name} opened after the abort and was logged out)`);
+        }
         if (!driftChecked && name.toLowerCase() === account.toLowerCase()) {
             driftChecked = true;
             reportDrift(s);
