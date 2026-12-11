@@ -2023,8 +2023,7 @@ export const leastShopPrice = (cost: number): number => Math.max(1, Math.floor(c
 
 /**
  * The failure text when the coins held cannot pay the rest of an order at any shop, or null when they can. The
- * sweep then walks to no further seller: plan-34 bought 170 Fire runes at the Magic Store owner with its last
- * 1,357 coins, then walked to Betty with 6 coins and to Aubury with 2 (log "bought 171 of 331 Fire rune from 3 sellers").
+ * sweep then walks to no further seller, because no seller can fill the order with those coins.
  */
 export function outOfCoinsText(
     bought: number,

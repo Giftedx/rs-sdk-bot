@@ -10,7 +10,7 @@ test('a unit costs at least a tenth of its value and at least 1 coin (shop.rs2 c
 
 test('the order fails for coins only when the coins held cannot pay the rest at the least price', () => {
     const fire = { count: 331, name: 'Fire rune', atLeast: 298 };
-    // plan-34: 170 bought, 6 coins left, 128 more needed at 1 coin or more each.
+    // 128 more needed at 1 coin or more each.
     expect(outOfCoinsText(170, fire, 1, 6, 4)).toBe('bought 170 of 331 Fire rune from 1 sellers: out of coins (6 left)');
     expect(outOfCoinsText(170, fire, 1, 128, 4)).toBeNull();
     expect(outOfCoinsText(298, fire, 1, 0, 4)).toBeNull();
@@ -19,8 +19,7 @@ test('the order fails for coins only when the coins held cannot pay the rest at 
     expect(outOfCoinsText(30, { count: 60, name: 'Death rune' }, 1, 89, 30)).toBe('bought 30 of 60 Death rune from 1 sellers: out of coins (89 left)');
 });
 
-// The plan-34 log (IronHaggis, tbwt sweep): the Magic Store owner sold 170 of the 331 Fire runes for the last 1,357
-// coins with 2,973 still on the shelf. Betty and Aubury also sell them. The sweep must not walk on with 6 coins.
+// A shop with stock left sells part of the order for the last coins; the other sellers in range are not walked to.
 test('buyFromShops walks to no other seller when the coins run out at a stocked shop', async () => {
     let tick = 0;
     const listeners = new Set<() => void>();
