@@ -1570,6 +1570,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && /level=99 /.test(s),
     }),
+    // The IronHaggis stage 66 round 1 state: runes made, iron splash armour owned, one blue hide and a needle but no
+    // thread, at Draynor bank. The splash armour prep runs before the walk to the Ardougne fence.
+    skiller('magic', 'own-curse', 'fresh_lumbridge', ['99', '6000'], {
+      key: 'extra:magic-curse-99-own-prep-draynor',
+      timeoutMs: 600_000,
+      presetConfig: {
+        position: { x: 3092, z: 3243, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Magic: 98, Runecraft: 60, Mining: 99, Smithing: 99, Crafting: 99, Attack: 40, Hitpoints: 99, Defence: 40 },
+        equipment: [{ id: 1385, count: 1, slot: 3 }],
+        bank: [
+          { id: 1275, count: 1 }, { id: 1444, count: 1 }, { id: 1446, count: 1 },
+          { id: 1153, count: 1 }, { id: 1191, count: 1 }, { id: 1067, count: 1 }, { id: 1115, count: 1 },
+          { id: 1751, count: 1 }, { id: 1733, count: 1 }, { id: 995, count: 18080 },
+          { id: 555, count: 2000 }, { id: 559, count: 1000 },
+        ],
+      },
+      pass: s => ok(s) && /level=99 /.test(s),
+    }),
     {
       key: 'extra:magic-camelot-own-laws',
       engineEnv: { NODE_MEMBERS: 'true' },
