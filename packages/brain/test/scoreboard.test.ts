@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scoreboardView } from '../../dashboard/fleet-view';
 import { KITS, kitItems } from '../../core/src/pk-kits/kits';
-import { buildOwnerGoals, buildScoreboard, refreshScoreboard, scoreboardFile, scoreboardFleetDir } from '../src/scoreboard';
+import { buildOwnerGoals, buildScoreboard, refreshScoreboard, scoreboardFile, scoreboardFleetDir, writeScoreboard } from '../src/scoreboard';
 
 const NOW = 1_800_000_000_000;
 const SERVER = 'rs-sdk-demo.fly.dev';
@@ -86,4 +86,12 @@ test('worn items that status.ts could not confirm (equipmentObserved: false) are
     const collection = (observed: boolean) => buildOwnerGoals({ root, now: NOW, statuses: [row(observed)], questNames: [] }).collection;
     expect(collection(true).held).toBe(collection(false).held + 1);
     expect(collection(false).missing.length).toBe(collection(true).missing.length + 1);
+});
+
+test('a failed rename leaves no temporary scoreboard file', () => {
+    // A directory with a file in it where the scoreboard goes: the rename fails on every platform.
+    const file = join(root, 'out', 'scoreboard.json');
+    write(join(file, 'keep'), {});
+    expect(() => writeScoreboard(buildScoreboard(root, NOW), file)).toThrow();
+    expect(readdirSync(join(root, 'out'))).toEqual(['scoreboard.json']);
 });

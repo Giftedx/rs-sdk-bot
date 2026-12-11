@@ -4,7 +4,7 @@
 // The Brain cycle worker (packages/fleet/src/brain-cycle-worker.ts) rebuilds the file when it is older than
 // SCOREBOARD_MAX_AGE_MS. `bun packages/brain/src/scoreboard.ts [--write]` prints (and writes) it once.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { handNamed, ruleRoster } from '../../core/src/army-roster';
 import { loadOwners, mySide } from '../../core/src/fleet';
@@ -325,7 +325,7 @@ export function writeScoreboard(board: Scoreboard, file: string): void {
     mkdirSync(resolve(file, '..'), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(board, null, 1) + '\n');
-    renameSync(tmp, file);
+    try { renameSync(tmp, file); } catch (e) { rmSync(tmp, { force: true }); throw e; }
 }
 
 /** Rebuilds and writes the scoreboard when the file is missing or older than maxAgeMs; true when it wrote. */
