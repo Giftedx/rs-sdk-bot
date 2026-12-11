@@ -2,9 +2,8 @@
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
-import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
+import { isShopItemDrained } from '../../../core/src/shop-memory';
 
-const LEGENDS_LAW_WAIT_KEY = 'legends-law-offline-wait';
 import { waitOfflineText } from '../../../core/src/wait-offline';
 import { smithRecipe } from '../bank-artisan/recipes';
 import {
@@ -938,13 +937,6 @@ async function acquireArdyDruidRanarrs(
     return acquireArdyDruidDrops(q, bank0, [207, 257], needRanarr, 'ranarr');
 }
 
-// The Magic Guild restocks one Law rune per 300 ticks (magic_guild.inv stock16=lawrune,1000,300). When its shelf was
-// empty, a logged-out wait for the restock costs no board ticks; chaos druids drop laws rarely and other players
-// share the tower (live: a 199-tick stall with no XP in the Ardougne druid tower).
-export function magicGuildLawWait(short: number, guildDrained: boolean): number {
-    return guildDrained && short > 0 ? 300 * short : 0;
-}
-
 export async function ensurePrayerPots(
     q: QuestPrepHandle,
     bank0: Readonly<Record<number, number>>,
@@ -1190,17 +1182,8 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         }
     }
     if ((bank[LEGENDS_ITEMS.law] ?? 0) < 2) {
-        // One logged-out wait for a restock; bots on a busy world buy each restocked rune, so a second empty shelf goes
-        // to the ice dungeon camp. The wait mark lives DEFAULT_SHOP_DRAINED_COOLDOWN_MS (10 minutes, shop-memory.ts), which
-        // covers the 600-tick (6-minute) wait and its rerun.
-        const waitedBefore = isShopItemDrained(LEGENDS_LAW_WAIT_KEY, LEGENDS_ITEMS.law);
-        const lawWait = magicGuildLawWait(2 - (bank[LEGENDS_ITEMS.law] ?? 0), isShopItemDrained(/magic store owner/i, LEGENDS_ITEMS.law) && !waitedBefore);
-        if (lawWait > 0) {
-            markShopItemDrained(LEGENDS_LAW_WAIT_KEY, LEGENDS_ITEMS.law);
-            // The rerun after the wait must visit the Magic Guild again, so the drained mark goes now.
-            clearShopItemDrained(/magic store owner/i, LEGENDS_ITEMS.law);
-            await q.fail(`legends-prep Magic Guild Law runes drained, short ${2 - (bank[LEGENDS_ITEMS.law] ?? 0)} (${waitOfflineText(lawWait)})`);
-        }
+        // An empty Magic Guild shelf goes straight to the ice dungeon camp: bots on a busy world buy each restocked
+        // rune (magic_guild.inv stock16=lawrune,1000,300), so a logged-out wait for the restock finds the shelf empty.
         bank = await acquireIceDungeonLaws(q, bank, 2 - (bank[LEGENDS_ITEMS.law] ?? 0));
         if ((bank[LEGENDS_ITEMS.law] ?? 0) < 2) {
             await q.fail(`legends-prep short on Law runes: bank=${bank[LEGENDS_ITEMS.law] ?? 0} < 2`);
