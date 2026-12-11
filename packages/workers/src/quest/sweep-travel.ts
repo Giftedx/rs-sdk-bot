@@ -10,7 +10,7 @@ import { TINDERBOX } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { questFlags } from '../../../core/src/quest-status';
-import { planTripOffThread } from '../../../core/src/route-plan';
+import { planTripOffThread, planTripOffThreadOutcome, type PlanTripOutcome } from '../../../core/src/route-plan';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import type { TripPlan } from '../../../core/src/trip';
 import { loadTravel } from '../../../core/src/travel';
@@ -102,16 +102,34 @@ export async function sweepPlan(
     budgetMs = SWEEP_PLAN_BUDGET_MS,
     offThreadPlan = planTripOffThread,
 ): Promise<Pick<TripPlan, 'cost' | 'legs'> | null> {
+    const outcome = await sweepPlanOutcome(world, from, to, acct, budgetMs, async (f, t, a, stock, ms) => {
+        const plan = await offThreadPlan(f, t, a, stock, ms);
+        return plan ? { status: 'ok', plan } : { status: 'budget', plan: null };
+    });
+    return outcome.plan;
+}
+
+// The sweep plan and whether its search proved that no route exists. A search that ran out of budget, timed out or
+// faulted proves nothing.
+export async function sweepPlanOutcome(
+    world: World,
+    from: Tile,
+    to: Tile,
+    acct: Account,
+    budgetMs = SWEEP_PLAN_BUDGET_MS,
+    offThreadOutcome: (from: Tile, to: Tile, acct: Account, stock: undefined, budgetMs: number) => Promise<PlanTripOutcome> = planTripOffThreadOutcome,
+): Promise<{ plan: Pick<TripPlan, 'cost' | 'legs'> | null; noRoute: boolean }> {
     if (!world.offThread) {
         const d = world.route(from, to, acct, { deadline: performance.now() + budgetMs });
-        return d.ok ? { cost: d.cost, legs: d.legs } : null;
+        return d.ok ? { plan: { cost: d.cost, legs: d.legs }, noRoute: false } : { plan: null, noRoute: d.reason === 'no_route' };
     }
     try {
-        return await offThreadPlan(from, to, acct, undefined, budgetMs);
+        const r = await offThreadOutcome(from, to, acct, undefined, budgetMs);
+        return { plan: r.plan, noRoute: r.status === 'no_route' };
     } catch (error) {
         if (executionContext.getStore()?.signal?.aborted) throw error;
         console.log(`QUEST_SWEEP_PLAN_FAULT ${JSON.stringify({ from, to, error: String(error).slice(0, 160) })}`);
-        return null;
+        return { plan: null, noRoute: false };
     }
 }
 
@@ -1100,7 +1118,12 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
     const before = io.held();
     const p = io.pos();
     if (!p) return fail('Stronghold entry location unobserved');
-    if (!(p.level === 0 && p.x >= 2369 && p.x <= 2505 && p.z >= 3385 && p.z <= 3524)) {
+    const inStronghold = p.x >= 2369 && p.x <= 2505 && p.z >= 3385 && p.z <= 3524;
+    const landing = { x: 2466, z: 3494, level: 0 };
+    // Already upstairs in the Grand Tree (the sweep's own buy from Heckel Funch ends at his counter on level 1): straight
+    // to the seller, with no walk out to the south gate and back.
+    const upstairs = inStronghold && p.level === 1;
+    if (!upstairs && !(p.level === 0 && inStronghold)) {
         const south = { ...STRONGHOLD_GATE_REF.south, level: 0 };
         const approach = await io.travel(south);
         console.log(`QUEST_SWEEP_HECKEL_APPROACH ${JSON.stringify({ from: p, to: south, at: io.pos(), observed: approach.ok && at(south, 1) })}`);
@@ -1112,13 +1135,14 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
         }
         if (!at({ ...STRONGHOLD_GATE_REF.north, level: 0 }, 0)) return fail('Stronghold gate leg to 2461,3385,0 failed: north arrival unobserved');
     }
-    const travelled = await io.travel(HECKEL_DUST.ground);
-    if (!travelled.ok) return fail(`Stronghold ground leg to 2493,3488,0 failed: ${travelled.detail}`);
-    if (!at(HECKEL_DUST.ground)) return fail('Stronghold ground arrival 2493,3488,0 unobserved');
-    const landing = { x: 2466, z: 3494, level: 0 };
-    if (!(await io.walk(landing)).ok || !at(landing, 0)) return fail('ladder approach 2466,3494,0 unobserved');
-    await io.climb(true);
-    if (!(await io.wait(() => at({ ...landing, level: 1 }), 20))) return fail('ladder up 2466,3495,1 unobserved');
+    if (!upstairs) {
+        const travelled = await io.travel(HECKEL_DUST.ground);
+        if (!travelled.ok) return fail(`Stronghold ground leg to 2493,3488,0 failed: ${travelled.detail}`);
+        if (!at(HECKEL_DUST.ground)) return fail('Stronghold ground arrival 2493,3488,0 unobserved');
+        if (!(await io.walk(landing)).ok || !at(landing, 0)) return fail('ladder approach 2466,3494,0 unobserved');
+        await io.climb(true);
+        if (!(await io.wait(() => at({ ...landing, level: 1 }), 20))) return fail('ladder up 2466,3495,1 unobserved');
+    }
     const seller = { x: 2493, z: 3488, level: 1 };
     if (!(await io.walk(seller)).ok || !at(seller)) return fail('seller leg to 2493,3488,1 unobserved');
     if (!(await io.open())) return fail('shop open unobserved');
@@ -1353,11 +1377,15 @@ async function walkFarLegs(
         const plan = await sweepPlan(world, curPos, to, acct);
         if (plan) return router(to, { from: curPos, to, plan });
     } else if (curPos.level === 0 && to.level === 0 && straight > 30 && !crossesWilderness(curPos, to)) {
-        const plan = await sweepPlan(world, curPos, to, acct);
+        const { plan, noRoute } = await sweepPlanOutcome(world, curPos, to, acct);
         const fastEdge = plan?.legs.find((l) => l.kind === 'travel');
         const significantShortcut = !!plan && (!!fastEdge || plan.cost + 20 < straight);
-        console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false })}`);
+        console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false, ...(noRoute ? { noRoute } : {}) })}`);
         if (significantShortcut && plan) return router(to, { from: curPos, to, plan });
+        // A search that proved no route (without the bank) goes to goTo, which searches again with the bank and walks
+        // only a route it finds. The ground hops walk toward the goal before any search: Tourist Trap's hammer gather
+        // walked from Draynor to 3002,3133 for the spawns at 2989,3061 and 2963,3058, then found no route to either.
+        if (noRoute) return router(to);
     }
     const ground = async (t: Tile): Promise<Walked> => {
         if (stopped()) return STOPPED;

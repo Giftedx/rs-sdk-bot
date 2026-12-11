@@ -38,10 +38,10 @@ import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
 import { offlineWaitMs, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { workerExecution } from '../../packages/core/src/worker-execution';
-import { BIG_BONES, DRAGON_BONES, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
+import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { planRowInfo, planStageForRow, type RowStep } from './plan-stages';
+import { LEGENDS_PICK_XP, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
@@ -121,8 +121,26 @@ export function prayerBonesShort(view: AccountView): number {
     return Math.max(0, target - (view.ownedCounts.get(DRAGON_BONES) ?? 0));
 }
 
+/**
+ * The fourth Legends Quest reward pick (plan-stages.ts legendsPrayerPickMinShortXp): Prayer when the Prayer XP short of 99
+ * after three Prayer picks and burying the owned dragon and big bones is above the threshold. pray-finish keeps one
+ * dragon bone for Watch Tower until that quest is complete. Herblore with no bank observed, as the planner prices the row.
+ */
+export function legendsFourthPick(view: AccountView | null, minShortXp = legendsPrayerPickMinShortXp()): { pick: 'Prayer' | 'Herblore'; shortXp: number } {
+    if (!view?.ownedCounts) return { pick: 'Herblore', shortXp: 0 };
+    const kept = view.completeQuests.has('watch tower') ? 0 : 1;
+    const dragon = Math.max(0, (view.ownedCounts.get(DRAGON_BONES) ?? 0) - kept);
+    const bones = dragon * DRAGON_BONE_XP + (view.ownedCounts.get(BIG_BONES) ?? 0) * BIG_BONE_XP;
+    const shortXp = Math.max(0, XP_99 - (view.skills.Prayer ?? 0) - 3 * LEGENDS_PICK_XP - bones);
+    return { pick: Math.min(shortXp, LEGENDS_PICK_XP) > minShortXp ? 'Prayer' : 'Herblore', shortXp };
+}
+
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
+    if (step.legendsPick) {
+        const { pick, shortXp } = legendsFourthPick(view);
+        if (pick !== step.legendsPick) return { run: false, why: `Legends fourth pick is ${pick} (Prayer ${shortXp} XP short)` };
+    }
     if (!view) return { run: true, why: 'no status row' };
     if (step.quest && view.completeQuests.has(step.quest.toLowerCase())) return { run: false, why: `${step.quest} complete` };
     if (step.prayerBones) {

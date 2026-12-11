@@ -919,3 +919,50 @@ test('routeWorkerIdleMs reads valid ROUTE_WORKER_IDLE_MS overrides and falls bac
     expect(routeWorkerIdleMs({ ROUTE_WORKER_IDLE_MS: '999' })).toBe(WORKER_IDLE_MS);
     expect(routeWorkerIdleMs({ ROUTE_WORKER_IDLE_MS: 'bogus' })).toBe(WORKER_IDLE_MS);
 });
+
+test('the service answers a repeated trip from its plan cache, and reports where a plan spent its time', async () => {
+    FakeWorker.made = [];
+    const dir = mkdtempSync(join(tmpdir(), 'route-service-')), file = join(dir, 'route-service.json');
+    const s = serveRoutes({ workers: 1, file, makeWorker: make, planCache: true });
+    const trip = { from: { x: 3253, z: 3420, level: 0 }, to: { x: 2946, z: 3368, level: 0 }, acct: { skills: {}, varps: {}, items: ['bones'], counts: { bones: 1 }, coins: 0 } };
+    try {
+        const base = `http://127.0.0.1:${s.info.port}`;
+        const post = (body: object) => fetch(`${base}/plan`, { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
+        const first = post(trip);
+        while (!FakeWorker.made[0]?.requests.length) await Bun.sleep(5);
+        const w = FakeWorker.made[0]!;
+        const plan = { cost: 332, legs: [{ kind: 'walk', to: trip.to }] };
+        w.reply(w.requests[0].id, { plan, timing: { worldMs: 0, searchMs: 8000 } });
+        expect(await first).toMatchObject({ plan, timing: { worldMs: 0, searchMs: 8000 } });
+        // The same trip with an item that no route reads: no new search.
+        expect(await post({ ...trip, acct: { ...trip.acct, counts: { bones: 5 } } })).toEqual({ plan, timing: { cached: true } });
+        expect(w.requests.length).toBe(1);
+        // Another goal is a new search.
+        const other = post({ ...trip, to: { x: 2947, z: 3368, level: 0 } });
+        while (w.requests.length < 2) await Bun.sleep(5);
+        w.reply(w.requests[1].id, { plan: null, reason: 'budget' });
+        expect(await other).toEqual({ plan: null, reason: 'budget' });
+        // A search over budget is not kept.
+        const again = post({ ...trip, to: { x: 2947, z: 3368, level: 0 } });
+        while (w.requests.length < 3) await Bun.sleep(5);
+        w.reply(w.requests[2].id, { plan: null });
+        expect(await again).toEqual({ plan: null });
+        expect(await (await fetch(`${base}/health`)).json()).toMatchObject({ planCacheHits: 1 });
+    } finally {
+        s.stop('test');
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('a warm pool asks slot 0 to build its world before the first plan, and only slot 0', () => {
+    FakeWorker.made = [];
+    const pool = workerPool(3, make, { warmWorkers: 2 });
+    pool.warm();
+    expect(FakeWorker.made.map(w => w.requests)).toEqual([[{ kind: 'warm' }], []]);
+    pool.stop();
+    FakeWorker.made = [];
+    const cold = workerPool(1, make);
+    void cold.plan(req);
+    expect(FakeWorker.made[0]!.requests.some(r => r.kind === 'warm')).toBe(false);
+    cold.stop();
+});

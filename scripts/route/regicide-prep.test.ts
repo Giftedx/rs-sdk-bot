@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { buildRegicidePrepPlan, REGICIDE_PREP_ITEMS } from './regicide-prep';
+import { lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
+import { buildRegicidePrepPlan, lundailLawTrip, REGICIDE_PREP_ITEMS } from './regicide-prep';
 
 test('buildRegicidePrepPlan only requires druid law farming when banked laws are below 5', () => {
     const withFiveLaws = buildRegicidePrepPlan({ [REGICIDE_PREP_ITEMS.law]: 5 }, 0);
@@ -19,6 +20,24 @@ test('buildRegicidePrepPlan only requires druid law farming when banked laws are
     expect(withFourLaws.needShortbow).toBe(false);
     expect(withFourLaws.needWool).toBe(0);
     expect(withFourLaws.needSummons).toBe(false);
+});
+
+// A Lundail trip (about 220 ticks) is faster than Taverley druid kills for 5 laws (about 1,650 ticks).
+test('lundailLawTrip buys the short laws at Lundail with a slash item and the coins, else leaves them to the druids', () => {
+    const { law, coins, water } = REGICIDE_PREP_ITEMS;
+    expect(lundailLawTrip({ [law]: 1, [coins]: 3000, 1333: 1 }, 5)).toBe(4);
+    // 4 laws and 2 waters: the trip carries 2 laws for the Ardougne Teleport and buys them back with the short law.
+    expect(lundailTravelLaws({ [law]: 4, [water]: 2 })).toBe(2);
+    expect(lundailLawWantTotal(2, 0, lundailLawTrip({ [law]: 4, [water]: 2, [coins]: 3000, 1333: 1 }, 5))).toBe(3);
+    // A trip that walks with the 2 laws still held buys the short law alone: 2 banked + 3 held.
+    expect(lundailLawWantTotal(2, 2, 1)).toBe(3);
+    // The coins cover the short law and the 2 travel laws.
+    expect(lundailLawTrip({ [law]: 4, [water]: 2, [coins]: 200, 1333: 1 }, 5)).toBe(0);
+    expect(lundailLawTrip({ [law]: 4, [water]: 2, [coins]: 300, 1333: 1 }, 5)).toBe(1);
+    expect(lundailLawTrip({ [law]: 0, [coins]: 3000, 946: 1 }, 5)).toBe(5);
+    expect(lundailLawTrip({ [law]: 5, [coins]: 3000, 1333: 1 }, 5)).toBe(0);
+    expect(lundailLawTrip({ [law]: 0, [coins]: 3000 }, 5)).toBe(0);
+    expect(lundailLawTrip({ [law]: 0, [coins]: 400, 1333: 1 }, 5)).toBe(0);
 });
 
 test('buildRegicidePrepPlan plans the quest pestle and spade only when the bank has none', () => {

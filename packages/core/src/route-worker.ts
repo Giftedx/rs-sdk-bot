@@ -216,8 +216,24 @@ const PLAN_GC_HEAP_BYTES = 360 * 1024 * 1024;
 let queryCount = 0;
 let planCount = 0;
 
+// The world and its route graph (about 405 MB, seconds to build) are built once per worker.
+function ensureWorld(trace: (phase: string) => void = () => {}): Promise<World> {
+    world ??= (async () => { await loadPathfinding(); trace('pathfinding-ready'); const pathLength = await rsPathLength(); trace('path-length-ready'); return createWorld({ pathLength }); })().catch(error => { world = null; throw error; });
+    return world;
+}
+
+// A 'warm' message (route-service.ts workerPool, slot 0) builds the world and its route graph before the first plan.
+// Without it the first plan after a service start waits for the build: IronHaggis plans of 19.8 s and 14.7 s ran right
+// after login (plan-09, plan-12 WALK_PLAN_SLOW). A plan that comes during the build waits for the same build.
+const WARM_TILE: Tile = { x: 3222, z: 3218, level: 0 };
+const WARM_ACCOUNT: Account = { skills: {}, varps: {}, items: [] };
+async function warmWorld(): Promise<void> {
+    try { (await ensureWorld()).route(WARM_TILE, WARM_TILE, WARM_ACCOUNT, {}); } catch { /* the first plan builds it again and reports the error */ }
+}
+
 self.onmessage = async e => {
     const req = e.data;
+    if ((req as { kind?: string }).kind === 'warm') { await warmWorld(); return; }
     const { id } = req;
     if (isRouteQuery(req)) {
         try {
@@ -241,8 +257,10 @@ self.onmessage = async e => {
             const { attachSharedLabels } = await import('./components');
             attachSharedLabels(sharedAreas);
         }
-        world ??= (async () => { await loadPathfinding(); trace('pathfinding-ready'); const pathLength = await rsPathLength(); trace('path-length-ready'); return createWorld({ pathLength }); })().catch(error => { world = null; throw error; });
-        const w = await world, deadline = budgetMs === undefined ? undefined : performance.now() + budgetMs;
+        // The budget counts from the request, so a world build inside it does not lengthen the walk's wait.
+        const deadline = budgetMs === undefined ? undefined : started + budgetMs;
+        const w = await ensureWorld(trace), worldMs = Math.round(performance.now() - started);
+        const searchStart = performance.now();
         trace('world-ready');
         const outcome = typeof tripMod.planTripOutcome === 'function'
             ? tripMod.planTripOutcome(w, from, to, acct, stock, undefined, undefined, { deadline })
@@ -253,6 +271,8 @@ self.onmessage = async e => {
             id,
             plan: outcome.plan,
             ...('reason' in outcome && outcome.reason ? { reason: outcome.reason } : {}),
+            ...('truncated' in outcome && outcome.truncated ? { truncated: true } : {}),
+            timing: { worldMs, searchMs: Math.round(performance.now() - searchStart) },
             ...(sqliteBusyErrors > 0 ? { sqliteBusyErrors } : {}),
         });
         if (++planCount % PLAN_GC_INTERVAL === 0 || process.memoryUsage().heapUsed > PLAN_GC_HEAP_BYTES) {

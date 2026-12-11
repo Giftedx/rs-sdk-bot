@@ -3491,6 +3491,99 @@ test('runStrictFireRunecraft orchestrates Distentor full+short essence batches -
     }
 });
 
+function strictFireRestartMock(start: { x: number; z: number }, held: { id: number; name: string; count: number }[]) {
+    let tick = 0;
+    let rcLevel = 70;
+    let bankOpen = false;
+    let gen = 0;
+    const player = { worldX: start.x, worldZ: start.z, level: 0, lifeId: 1 };
+    const bank = [
+        { id: 1275, name: 'Rune pickaxe', count: 1 },
+        { id: 1438, name: 'Air talisman', count: 1 },
+        { id: 1436, name: 'Rune essence', count: 200000 },
+    ];
+    const inv = held.map((i, slot) => ({ ...i, slot }));
+    const calls: string[] = [];
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const f of listeners) f();
+    }, 1);
+    const s: any = {
+        name: 'strict-fire-restart-mock',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (f: () => void) => { listeners.add(f); return () => listeners.delete(f); },
+        bankObservation: () => (bankOpen ? { generation: gen, items: bank } : null),
+        sdk: {
+            getState: () => ({ player, bank: { isOpen: bankOpen, items: bank }, inventory: inv, equipment: [] }),
+            getInventory: () => inv,
+            getEquipment: () => [],
+            getSkill: (n: string) => n === 'Runecraft' ? { baseLevel: rcLevel, level: rcLevel, experience: xpForLevel(rcLevel) } : { baseLevel: 66, level: 66, experience: 50000 },
+            getSkillXp: (n: string) => n === 'Runecraft' ? xpForLevel(rcLevel) : 0,
+        },
+        bot: {
+            openBank: async () => { bankOpen = true; gen++; calls.push('open-bank'); return { success: true }; },
+            closeBank: async () => { bankOpen = false; return { success: true }; },
+            unequipItem: async () => ({ success: true }),
+        },
+    };
+    const deps = {
+        travel: async (_s: unknown, to: { x: number; z: number }) => {
+            calls.push(`travel:${to.x},${to.z}`);
+            player.worldX = to.x;
+            player.worldZ = to.z;
+            return { ok: true };
+        },
+        gatherEssence: async () => { calls.push('gather'); return { ok: false, totalMined: 0, totalBanked: 0, held: 0, trips: 0, died: false, failure: 'unexpected gather' }; },
+        craftBank: async (_s: unknown, tgt?: number, o?: { altar?: string; essenceTarget?: number }) => {
+            calls.push(`craft:${o?.altar}:${tgt}${o?.essenceTarget !== undefined ? `:target=${o.essenceTarget}` : ''}`);
+            if (o?.essenceTarget !== undefined) {
+                const ess = inv.findIndex(i => i.id === 1436);
+                const consumed = ess >= 0 ? inv[ess]!.count : 0;
+                if (ess >= 0) inv.splice(ess, 1);
+                player.worldX = 3310;
+                player.worldZ = 3252;
+                return { ok: true, level: rcLevel, consumed, crafted: consumed, trips: 1 };
+            }
+            rcLevel = 99;
+            return { ok: true, level: 99, consumed: 1000, crafted: 1000, trips: 40 };
+        },
+    };
+    return { s, deps, calls, stopTimer: () => clearInterval(timer) };
+}
+
+test('runStrictFireRunecraft restarting on the Fire walk banks at Al Kharid, not the Yanille essence bank', async () => {
+    const m = strictFireRestartMock({ x: 3313, z: 3255 }, [{ id: 1442, name: 'Fire talisman', count: 1 }]);
+    try {
+        const res = await runStrictFireRunecraft(m.s, 99, { cap: 5000, deps: m.deps });
+        expect(res.ok).toBe(true);
+        expect(m.calls).not.toContain('travel:2613,3092');
+        expect(m.calls[0]).toBe('travel:3269,3167');
+        expect(m.calls).not.toContain('gather');
+        expect(m.calls).toContain('craft:fire:99');
+    } finally {
+        m.stopTimer();
+    }
+});
+
+test('runStrictFireRunecraft starting inside the Fire altar with essence crafts before any travel', async () => {
+    const m = strictFireRestartMock({ x: 2576, z: 4848 }, [
+        { id: 1442, name: 'Fire talisman', count: 1 },
+        { id: 1436, name: 'Rune essence', count: 27 },
+    ]);
+    try {
+        const res = await runStrictFireRunecraft(m.s, 99, { cap: 5000, deps: m.deps });
+        expect(res.ok).toBe(true);
+        expect(m.calls[0]).toBe('craft:fire:99:target=27');
+        expect(m.calls).not.toContain('travel:2613,3092');
+        expect(m.calls).toContain('craft:fire:99');
+        expect(res.consumed).toBe(1027);
+    } finally {
+        m.stopTimer();
+    }
+});
+
 test('runStrictFireRunecraft uses Watchtower + Lumbridge teleports and crafts Ring of dueling(8) before Fire Altar', async () => {
     let tick = 0;
     let rcXp = 325_000;

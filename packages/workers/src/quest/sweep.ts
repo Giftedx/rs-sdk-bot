@@ -93,6 +93,8 @@ import {
     sweepCarry,
     carryGathers,
     behindKharidToll,
+    buysAtStart,
+    lessBought,
     jailerBowKit,
     keepsItem,
     lightPlan,
@@ -1620,8 +1622,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             await s.bot.closeBank();
             console.log(`QUEST_SWEEP_BANK_DONE ${JSON.stringify({ at: here(), buys: shop.buys.map((b) => b.id), gathers: gather.gathers.map((g) => g.id) })}`);
-            if (shop.buys.length) {
-                const why = await buyFromShops(s, world, shop.buys, quest === 'scorpion', undefined, need, preset.position as Tile);
+            const buyOrder = buysAtStart(shop.buys, preset.position as Tile, toolIds, gather.gathers.length);
+            if (buyOrder.late.length) console.log(`QUEST_SWEEP_BUY_LAST ${JSON.stringify(buyOrder.late.map((b) => ({ id: b.id, npc: b.npc, tile: b.tile })))}`);
+            if (buyOrder.early.length) {
+                const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, need, preset.position as Tile);
                 if (why) return fail(why);
             }
             if (heckelDust) {
@@ -1632,6 +1636,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const food = await fetchManorFishFood(manorIO(s, world, need), preset.position, { food: manorFood, poison: manorPoison });
                 if (!food.ok) return fail(food.detail!);
             }
+            let lateBuys = buyOrder.late;
             if (gather.gathers.length) {
                 let why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }));
                 // One replan of the items still short, with melee kills: a pie that burns on its try and on its spare
@@ -1644,9 +1649,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     console.log(`QUEST_SWEEP_GATHER_REPLAN ${JSON.stringify({ why, short, gathers: again?.gathers ?? [], buys: reshop?.buys.map((b) => ({ id: b.id, count: b.count })) ?? [], unsold: reshop?.unsold ?? [] })}`);
                     if (again && reshop && !reshop.unsold.length && reshop.coins <= countItems(pack(), COINS) && (again.gathers.length || reshop.buys.length)) {
                         const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys, false, undefined, need, preset.position as Tile) : null;
-                        why = unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100, { reserve: need })) : null);
+                        if (!unbought) lateBuys = lessBought(lateBuys, reshop.buys);
+                        why =unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100, { reserve: need })) : null);
                     }
                 }
+                if (why) return fail(why);
+            }
+            if (lateBuys.length) {
+                const why = await buyFromShops(s, world, lateBuys,quest === 'scorpion', undefined, need, preset.position as Tile);
                 if (why) return fail(why);
             }
             if (training) {
