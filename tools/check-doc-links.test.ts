@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { checkDocLinks, checkDocPaths, extractPathTokens, headingAnchors } from './check-doc-links';
+import { checkDocLinks, checkDocPaths, checkGlossary, extractPathTokens, headingAnchors } from './check-doc-links';
 
 test('headingAnchors computes GitHub-style slugs including ampersands and duplicates', () => {
     const md = [
@@ -91,6 +91,30 @@ test('checkDocPaths flags missing backticked paths, allows fleet-data branch pat
         expect(checkDocPaths(root, [topic], { 'research/topic.md': 3 }).map((i) => i.kind)).toEqual(['stale-path-baseline']);
         expect(checkDocPaths(root, [topic], { 'research/topic.md': 2, 'research/gone.md': 1 }).map((i) => [i.file, i.kind])).toEqual([
             ['research/gone.md', 'stale-path-baseline'],
+        ]);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('checkGlossary needs a _Source_ line with a resolving path or link on every entry', () => {
+    const root = mkdtempSync(join(tmpdir(), 'glossary-'));
+    try {
+        mkdirSync(join(root, 'tools'), { recursive: true });
+        mkdirSync(join(root, 'docs'), { recursive: true });
+        writeFileSync(join(root, 'tools', 'real.ts'), '');
+        writeFileSync(join(root, 'docs', 'guide.md'), '# Guide\n');
+        writeFileSync(join(root, 'GLOSSARY.md'), [
+            '# Glossary', '',
+            '**Good path**:', 'Text.', '_Source_: `tools/real.ts` (`symbol`)', '',
+            '**Good link**:', 'Text.', '_Source_: [guide](docs/guide.md#guide)', '',
+            '**No source**:', 'Text.', '',
+            '## Section', '',
+            '**Dead source**:', 'Text.', '_Source_: `tools/gone.ts`',
+        ].join('\n'));
+        expect(checkGlossary(root).map((i) => [i.line, i.target, i.detail])).toEqual([
+            [11, 'No source', 'entry has no _Source_ line'],
+            [18, 'Dead source', 'no _Source_ path or link resolves'],
         ]);
     } finally {
         rmSync(root, { recursive: true, force: true });
