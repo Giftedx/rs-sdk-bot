@@ -42,6 +42,8 @@ export interface RowStep {
     prayerBones?: true;
     /** The step consumes this item id: it is skipped when the account's observed bank, pack and gear hold none. */
     needsOwnedId?: number;
+    /** With needsOwnedId: the least count the step needs to run (default 1). A bury step that keeps a reserve of N needs N + 1. */
+    needsOwnedMin?: number;
 }
 
 export type RowSpec =
@@ -368,7 +370,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             // blue dragon camp is 8.2 on the bench and 3.8-5.4 live (three spawns, shared with other players). Each giant step
             // is 900 kills (about 33k ticks at 37 a kill) inside its 40k cap; PRAYER_TARGET ends it at 99 and the next steps skip.
             // BONE_RESERVE=1 keeps the dragon bone that Watch Tower gives Toban.
-            { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=536 BURY_HELD=1 BONE_RESERVE=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 536 },
+            { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=536 BURY_HELD=1 BONE_RESERVE=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 536, needsOwnedMin: 2 },
             { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=532 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 532 },
             { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
             { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
