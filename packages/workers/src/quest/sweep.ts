@@ -1507,19 +1507,32 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
             }
             console.log(`QUEST_SWEEP_BANK_PASS ${JSON.stringify({ withdraw: p.withdraw, slots, free: 28 - pack().length })}`);
-            const inputs = [
+            const inputRows = () => [
                 ...p.withdraw,
                 ...shop.buys,
-                ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw),
+                ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw, pack()),
                 ...(manorFood ? [{ id: MANOR_FOOD.id, count: 1 }] : []),
                 ...(manorPoison ? [{ id: MANOR_POISON.id, count: 1 }] : []),
                 ...(heckelDust ? [{ id: 1975, count: 1 }] : []),
             ];
-            const capacity = await reserveInputSlots(
-                s,
-                inputs,
-                new Set([...need.keys(), ...toolIds, ...inputs.map((i) => i.id), ...pack().map((i) => i.id).filter((id) => keep(id) || STACKS.has(id))]),
-            );
+            const reserve = () => {
+                const inputs = inputRows();
+                return reserveInputSlots(
+                    s,
+                    inputs,
+                    new Set([...need.keys(), ...toolIds, ...inputs.map((i) => i.id), ...pack().map((i) => i.id).filter((id) => keep(id) || STACKS.has(id))]),
+                );
+            };
+            let capacity = await reserve();
+            // A sturdy account (sweep-plan.ts STURDY Hitpoints and Defence) leaves the preset's food in the bank when the
+            // quest inputs do not fit with it.
+            const sturdyLevel = (name: string) => st()?.skills?.find((k: any) => k.name === name)?.baseLevel ?? 1;
+            const foodRows = p.withdraw.filter((w) => food.has(w.id) && !need.has(w.id));
+            if (capacity?.startsWith('input capacity short') && foodRows.length && sturdyLevel('Hitpoints') >= STURDY && sturdyLevel('Defence') >= STURDY) {
+                p.withdraw = p.withdraw.filter((w) => !foodRows.includes(w));
+                console.log(`QUEST_SWEEP_FOOD_TRIM ${JSON.stringify({ quest, left: foodRows })}`);
+                capacity = await reserve();
+            }
             if (capacity) {
                 await s.bot.closeBank();
                 return fail(capacity);

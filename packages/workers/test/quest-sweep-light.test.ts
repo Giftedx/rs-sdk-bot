@@ -257,3 +257,19 @@ test('buyFromShops skips restock waits for slow-restock runes and stops after on
     expect(vialRes.err).toBe('bought 0 of 3 Vial from 1 sellers');
     expect(vialRes.tick).toBeLessThan(150);
 });
+
+test('gatherSlotRows takes no slot for a combine or identify of a held item, and a slot for each missing item (Eadgar\'s Ruse)', () => {
+    // The Eadgar's Ruse pack holds a pineapple, a grimy ranarr and a vial; logs, grain and raw chickens are still missing.
+    const gathers = [
+        { id: 2116, count: 1, how: 'combine' as const },
+        { id: 1511, count: 1, how: 'spawn' as const },
+        { id: 1947, count: 10, how: 'pick' as const },
+        { id: 2138, count: 5, how: 'kill' as const },
+        { id: 257, count: 1, how: 'identify' as const },
+        { id: 99, count: 1, how: 'combine' as const },
+    ];
+    const held = [{ id: 1511, count: 1 }, { id: 2114, count: 1 }, { id: 207, count: 1 }, { id: 227, count: 1 }, { id: 946, count: 1 }];
+    expect(gatherSlotRows(gathers, [], [], held).map((g) => g.id)).toEqual([1511, 1947, 2138]);
+    // Without the pack, the pineapple chunks take a slot.
+    expect(gatherSlotRows(gathers, [], []).map((g) => g.id)).toContain(2116);
+});

@@ -546,8 +546,10 @@ export function rollQuestPack(quest: string, base: ReadonlyMap<number, number>, 
 // The gather rows that take pack slots. Milk goes into a carried bucket. A use or combine row turns an ingredient into the
 // product in the same slot (a bucket filled at a sink, a pie baked on a range, a ranarr vial or pineapple chunks): when an
 // ingredient is a planned gather, buy, or bank withdraw, its row holds the slot and the product adds none.
-export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[], withdraw: readonly Item[] = []): Gather[] {
-    const planned = new Set([...gathers, ...buys, ...withdraw].map((g) => g.id));
+// The gathers that take a new pack slot. A gather's count is the amount still missing, so each takes its slots. A
+// combine or identify whose source the pack holds, or another row brings, replaces that source in its slot.
+export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[], withdraw: readonly Item[] = [], held: readonly Item[] = []): Gather[] {
+    const planned = new Set([...gathers, ...buys, ...withdraw, ...held].map((g) => g.id));
     return gathers.filter(
         (g) =>
             g.how !== 'milk' &&
