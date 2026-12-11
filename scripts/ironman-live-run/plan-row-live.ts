@@ -40,6 +40,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { planRowInfo, planStageForRow, type RowStep } from './plan-stages';
 import { XP_99 } from './stage-receipt';
+import { stageSupply } from './stage-supply';
 
 /** The account as its status file last saw it. */
 export interface AccountView {
@@ -151,6 +152,26 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
     if (short <= 0) return null;
     if ((view.skills.Thieving ?? 0) < XP_99) return { error: `row needs ${short} more coins and Thieving is below 99` };
     return { text: `scripts/aio-skiller.ts thieving knights TICKS=${Math.ceil(short / KNIGHT_COINS_PER_TICK)}`, short };
+}
+
+/** The quests of a row's sweep steps that still run for this account view (stepDecision). */
+export function openRowSweeps(steps: readonly RowStep[], view: AccountView | null): string[] {
+    return steps.flatMap(s => {
+        const q = sweepQuestName(s.text);
+        return q && stepDecision(s, view).run ? [q] : [];
+    });
+}
+
+/**
+ * The knight farm before a row: for its coin cost plus `supplyFloor`, the least coins its open quest sweeps spend
+ * (stage-supply.ts). The sweeps' part farms only with Thieving at 99; without it the row's cost decides alone, and
+ * the STAGE_SUPPLY line names the shortfall.
+ */
+export function rowCoinFarm(cost: number, supplyFloor: number, view: AccountView | null): ReturnType<typeof coinFarmStep> {
+    const row = coinFarmStep(cost, view);
+    if ((row && 'error' in row) || supplyFloor <= 0) return row;
+    const all = coinFarmStep(cost + supplyFloor, view);
+    return all && 'error' in all ? row : all;
 }
 
 /** The account's status file: the practice or the live folder, by the SERVER line of its bot.env (as openBot picks). */
@@ -1032,10 +1053,13 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
     const curView = view();
     const itemOnlySatisfied = info.spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(info.spec.items, curView);
-    const farm = itemOnlySatisfied ? null : coinFarmStep(info.coinCost, curView);
+    const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(info.spec.steps, curView);
+    const supply = sweeps.length && curView ? stageSupply(sweeps, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins) : null;
+    if (supply) emit(`STAGE_SUPPLY ${JSON.stringify({ stage: stage.id, ...supply })}`);
+    const farm = itemOnlySatisfied ? null : rowCoinFarm(info.coinCost, supply?.coins.floor ?? 0, curView);
     if (farm && 'error' in farm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${farm.error}`);
     if (farm) {
-        emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: info.coinCost, short: farm.short, step: farm.text })}`);
+        emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: info.coinCost, supply: supply?.coins.floor ?? 0, short: farm.short, step: farm.text })}`);
         await runStep(farm.text);
     }
     let ran = 0, skipped = 0;
