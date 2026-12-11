@@ -1332,8 +1332,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     if (weapon !== undefined) gather.tools.push({ id: weapon, count: 1 });
                     const hasFireStaff = countItems(owned, 1387) > 0;
                     if (hasFireStaff) gather.tools.push({ id: 1387, count: 1 });
-                    gather.tools.push({ id: 562, count: 60 }, { id: 558, count: 150 }, { id: 556, count: 400 });
-                    if (!hasFireStaff) gather.tools.push({ id: 554, count: 300 });
+                    if (weapon !== undefined && baseLevel('Prayer') >= 20) {
+                        gather.tools.push({ id: 558, count: 15 }, { id: 556, count: 30 });
+                        if (!hasFireStaff) gather.tools.push({ id: 554, count: 45 });
+                    } else {
+                        gather.tools.push({ id: 562, count: 60 }, { id: 558, count: 150 }, { id: 556, count: 400 });
+                        if (!hasFireStaff) gather.tools.push({ id: 554, count: 300 });
+                    }
                 }
             }
             const training = questSkillTraining(quest, skill);
@@ -1563,7 +1568,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             await s.bot.closeBank();
             console.log(`QUEST_SWEEP_BANK_DONE ${JSON.stringify({ at: here(), buys: shop.buys.map((b) => b.id), gathers: gather.gathers.map((g) => g.id) })}`);
             if (shop.buys.length) {
-                const why = await buyFromShops(s, world, shop.buys, quest === 'scorpion', undefined, need);
+                const why = await buyFromShops(s, world, shop.buys, quest === 'scorpion', undefined, need, preset.position as Tile);
                 if (why) return fail(why);
             }
             if (heckelDust) {
@@ -1585,7 +1590,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     const reshop = again ? shops(groundShopNeeds(quest, again.still)) : undefined;
                     console.log(`QUEST_SWEEP_GATHER_REPLAN ${JSON.stringify({ why, short, gathers: again?.gathers ?? [], buys: reshop?.buys.map((b) => ({ id: b.id, count: b.count })) ?? [], unsold: reshop?.unsold ?? [] })}`);
                     if (again && reshop && !reshop.unsold.length && reshop.coins <= countItems(pack(), COINS) && (again.gathers.length || reshop.buys.length)) {
-                        const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys, false, undefined, need) : null;
+                        const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys, false, undefined, need, preset.position as Tile) : null;
                         why = unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100, { reserve: need })) : null);
                     }
                 }

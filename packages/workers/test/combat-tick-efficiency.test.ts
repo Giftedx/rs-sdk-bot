@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
 import {
     COOKED_KARAMBWAN_ID,
@@ -13,6 +15,7 @@ import {
     inferWeaponSpeedTicks,
     isNpcTargetingMe,
     isNpcTargetingOtherPlayer,
+    pickupFastOrBot,
     pollPotionsWithinBudget,
     rechargeCombatAltarIfLow,
     combatLootPriority,
@@ -980,6 +983,32 @@ describe('tick-combat efficiency', () => {
             await flicker.stop();
             expect(state.prayers.activePrayers[10]).toBe(false);
             expect(state.prayers.activePrayers[11]).toBe(false);
+        });
+
+        test('pickupFastOrBot marks blockedOwn when OwnKillLootGuard rejects a foreign drop', async () => {
+            const s = {
+                tick: () => 50,
+                onTick: () => () => {},
+                sdk: {
+                    getInventory: () => [],
+                    getState: () => ({ inventory: [], groundItems: [] }),
+                },
+                bot: {},
+                direct: async () => ({
+                    success: false,
+                    reason: 'own_kill_loot_guard',
+                    message: 'OwnKillLootGuard: blocked',
+                }),
+            } as unknown as CombatSession;
+            const res = await pickupFastOrBot(s, { id: 225, x: 2908, z: 3294 });
+            expect(res).toEqual({ success: false, gained: 0, blockedOwn: true });
+        });
+
+        test('melee-gather.ts and ranged.ts use zero-drain 1t prayer flickers instead of 4t', () => {
+            const meleeSrc = readFileSync(resolve(import.meta.dir, '../src/combat/melee-gather.ts'), 'utf8');
+            const rangedSrc = readFileSync(resolve(import.meta.dir, '../src/combat/ranged.ts'), 'utf8');
+            expect(meleeSrc).not.toMatch(/createPvmPrayerFlicker\([^;]*mode:\s*'4t'/);
+            expect(rangedSrc).not.toMatch(/createPvmPrayerFlicker\([^;]*mode:\s*'4t'/);
         });
     });
 });

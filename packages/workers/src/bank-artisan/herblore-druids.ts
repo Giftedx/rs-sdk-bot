@@ -25,6 +25,7 @@ import { createEdgevilleTravel } from '../combat/survivability';
 import { pickpocketProfiles, runPickpockets } from '../gather/thieving';
 import { depositItemsBatchFast, hasDirectChannel, tryDirectBankOpen, trySingleTickBankTurnaround, withdrawItemsBatchFast } from './burst';
 import { waypointChain } from './herblore';
+import { walkCloseBank } from './magic';
 import {
     BREW_XP_25X,
     GRINDABLE_SECONDARIES,
@@ -842,13 +843,26 @@ async function openBankAt(s: Session, bankTile: { x: number; z: number; level: n
     if (!res.ok) throw Error(`failed to open bank at ${label}`);
 }
 
-async function depositPackFastOrBot(s: Session, stop: () => boolean): Promise<void> {
-    const invIds = [...new Set(s.sdk.getInventory().filter(i => i.id !== 995).map(i => i.id))];
+async function depositPackFastOrBot(s: Session, stop: () => boolean, keepIds: ReadonlySet<number> = new Set([995])): Promise<void> {
+    const invIds = [...new Set(s.sdk.getInventory().filter(i => !keepIds.has(i.id)).map(i => i.id))];
     if (invIds.length > 0 && hasDirectChannel(s)) {
         const res = await depositItemsBatchFast(s, invIds.map(id => ({ id, amount: -1 })), { stop, timeoutTicks: 8 });
-        if (res.ok && s.sdk.getInventory().every(i => i.id === 995)) return;
+        if (res.ok && s.sdk.getInventory().every(i => keepIds.has(i.id))) return;
     }
-    await depositPack(s);
+    if (keepIds.size === 1 && keepIds.has(995)) {
+        await depositPack(s);
+        return;
+    }
+    for (const id of invIds) {
+        if (stop()) break;
+        const item = s.sdk.getInventory().find(i => i.id === id);
+        if (item) await s.bot.depositItem(item, -1);
+    }
+}
+
+async function closeBankForWalk(s: Session): Promise<void> {
+    if (hasDirectChannel(s) && (await walkCloseBank(s, { reserve: false }).catch(() => false))) return;
+    await s.bot.closeBank();
 }
 
 async function batchSend5PerTick<T>(
@@ -922,8 +936,11 @@ async function identifyAtBank5PerTick(
             if ((s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp) return Promise.resolve();
             return s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' });
         });
-        await waitTicks(s, 1);
-        const after = s.sdk.getInventory().filter(i => dirtySet.has(i.id)).length;
+        let after = s.sdk.getInventory().filter(i => dirtySet.has(i.id)).length;
+        if (after === before && !stop()) {
+            await waitTicks(s, 1);
+            after = s.sdk.getInventory().filter(i => dirtySet.has(i.id)).length;
+        }
         cleaned += Math.max(0, before - after);
         if (after === before) break;
     }
@@ -942,17 +959,45 @@ async function grindAtBank(
     stop: () => boolean,
 ): Promise<number> {
     let made = 0;
+    const keepPestle = new Set<number>([PESTLE_AND_MORTAR]);
     while (!stop()) {
         await openBankAt(s, bankTile, 'grind bank', stop);
-        await depositPack(s);
-        const pestleRow = s.sdk.getState()?.bank.items.find(i => i.id === PESTLE_AND_MORTAR);
-        const rawRow = s.sdk.getState()?.bank.items.find(i => i.id === rawId);
-        if (!pestleRow || !rawRow || rawRow.count <= 0) break;
+        const bankRows = s.sdk.getState()?.bank.items ?? [];
+        const hasPestle = held(s, PESTLE_AND_MORTAR) > 0;
+        const pestleRow = bankRows.find(i => i.id === PESTLE_AND_MORTAR);
+        const rawRow = bankRows.find(i => i.id === rawId);
+        if ((!hasPestle && (!pestleRow || pestleRow.count <= 0)) || !rawRow || rawRow.count <= 0) break;
         const take = Math.min(27, rawRow.count);
-        if (!(await s.bot.withdrawItem(pestleRow, 1)).success) break;
-        if (!(await s.bot.withdrawItem(rawRow, take)).success) break;
-        if (!(await waitUntil(s, () => held(s, PESTLE_AND_MORTAR) > 0 && held(s, rawId) > 0 || stop(), { timeoutTicks: 8 }))) break;
-        await s.bot.closeBank();
+        const depIds = [...new Set(s.sdk.getInventory().filter(i => !hasPestle || i.id !== PESTLE_AND_MORTAR).map(i => i.id))];
+        const withdraws = [
+            ...(hasPestle ? [] : [{ id: PESTLE_AND_MORTAR, amount: 1 }]),
+            { id: rawId, amount: take, fillAllIfFreeSlotsMatch: take === 27 },
+        ];
+        const turnOk = hasDirectChannel(s)
+            ? await trySingleTickBankTurnaround(s, {
+                  depositIds: depIds,
+                  withdraws,
+                  closeBank: true,
+                  stop,
+                  timeoutTicks: 8,
+              })
+            : 'fallback';
+        if (turnOk !== 'ok') {
+            await depositPackFastOrBot(s, stop, hasPestle ? keepPestle : new Set());
+            if (hasDirectChannel(s)) {
+                const fastWithdraws = [
+                    ...(hasPestle ? [] : [{ id: PESTLE_AND_MORTAR, amount: 1, name: pestleRow!.name }]),
+                    { id: rawId, amount: take, name: rawRow.name },
+                ];
+                const res = await withdrawItemsBatchFast(s, fastWithdraws, { stop, timeoutTicks: 8 });
+                if (!res.ok) break;
+            } else {
+                if (!hasPestle && !(await s.bot.withdrawItem(pestleRow!, 1)).success) break;
+                if (!(await s.bot.withdrawItem(rawRow, take)).success) break;
+                if (!(await waitUntil(s, () => held(s, PESTLE_AND_MORTAR) > 0 && held(s, rawId) > 0 || stop(), { timeoutTicks: 8 }))) break;
+            }
+            await s.bot.closeBank();
+        }
         const pestle = s.sdk.getInventory().find(i => i.id === PESTLE_AND_MORTAR);
         const raws = s.sdk.getInventory().filter(i => i.id === rawId);
         if (!pestle || !raws.length) break;
@@ -960,7 +1005,7 @@ async function grindAtBank(
         await batchSend5PerTick(s, raws, stop, r =>
             s.direct({ type: 'useItemOnItem', sourceSlot: pestle.slot, targetSlot: r.slot, reason: 'SDK' }),
         );
-        await waitTicks(s, 1);
+        if (held(s, secId) === before && !stop()) await waitTicks(s, 1);
         const delta = Math.max(0, held(s, secId) - before);
         made += delta;
         if (delta === 0) break;
@@ -1167,18 +1212,33 @@ export async function gatherWizardsGuildVials(
     let banked = 0;
     try {
         await openBankAt(s, YANILLE_BANK, 'Yanille bank vials start', stop);
-        await depositPackFastOrBot(s, stop);
         const emptyRow = s.sdk.getState()?.bank.items.find(i => i.id === VIAL_EMPTY_ID && i.count > 0);
         if (emptyRow) {
             const wantEmpty = Math.min(28, Math.max(targetVials, Math.min(28, emptyRow.count)), emptyRow.count);
-            if (hasDirectChannel(s)) {
-                await withdrawItemsBatchFast(s, [{ id: VIAL_EMPTY_ID, amount: wantEmpty, name: emptyRow.name, fillAllIfFreeSlotsMatch: wantEmpty === 28 }], { stop, timeoutTicks: 8 });
-            } else {
-                await s.bot.withdrawItem(emptyRow, wantEmpty);
-                await waitUntil(s, () => held(s, VIAL_EMPTY_ID) >= wantEmpty || stop(), { timeoutTicks: 8 });
+            const depIds = [...new Set(s.sdk.getInventory().map(i => i.id))];
+            const turnOk = hasDirectChannel(s)
+                ? await trySingleTickBankTurnaround(s, {
+                      depositIds: depIds,
+                      withdraws: [{ id: VIAL_EMPTY_ID, amount: wantEmpty, fillAllIfFreeSlotsMatch: wantEmpty === 28 }],
+                      closeBank: true,
+                      stop,
+                      timeoutTicks: 8,
+                  })
+                : 'fallback';
+            if (turnOk !== 'ok') {
+                await depositPackFastOrBot(s, stop);
+                if (hasDirectChannel(s)) {
+                    await withdrawItemsBatchFast(s, [{ id: VIAL_EMPTY_ID, amount: wantEmpty, name: emptyRow.name, fillAllIfFreeSlotsMatch: wantEmpty === 28 }], { stop, timeoutTicks: 8 });
+                } else {
+                    await s.bot.withdrawItem(emptyRow, wantEmpty);
+                    await waitUntil(s, () => held(s, VIAL_EMPTY_ID) >= wantEmpty || stop(), { timeoutTicks: 8 });
+                }
+                await closeBankForWalk(s);
             }
+        } else {
+            await depositPackFastOrBot(s, stop);
+            await closeBankForWalk(s);
         }
-        await s.bot.closeBank();
 
         if (held(s, VIAL_EMPTY_ID) < Math.min(targetVials, 6) && held(s, VIAL_EMPTY_ID) + held(s, VIAL_WATER_ID) < targetVials && s.sdk.getInventory().length < 28 && !stop()) {
             while (held(s, VIAL_EMPTY_ID) + held(s, VIAL_WATER_ID) < targetVials && s.sdk.getInventory().length < 28 && !stop()) {
@@ -1312,7 +1372,7 @@ async function gatherGroundSpawns(
             await openBankAt(s, o.bankTile, 'ground spawn bank start', localStop);
             await depositPackFastOrBot(s, localStop);
             captureOpenBank(s);
-            await s.bot.closeBank();
+            await closeBankForWalk(s);
         } else if (farFromBank) {
             await walkToTile(s, o.bankTile, 'ground spawn hub walk', localStop, 4);
         }
@@ -2451,16 +2511,31 @@ async function gatherYanilleDruidsFast(
         await prepareHerbloreCombatGear(s, YANILLE_BANK, localStop);
     }
     await openBankAt(s, YANILLE_BANK, 'Yanille bank lockpick', localStop);
-    await depositPackFastOrBot(s, localStop);
+    const hasLockpick = held(s, LOCKPICK_ID) > 0;
     const lockRow = s.sdk.getState()?.bank.items.find(i => i.id === LOCKPICK_ID && i.count > 0);
-    if (!lockRow) throw Error('missing lockpick (1523) for Yanille druids');
-    if (hasDirectChannel(s)) {
-        await withdrawItemsBatchFast(s, [{ id: LOCKPICK_ID, amount: 1, name: lockRow.name }], { stop: localStop, timeoutTicks: 8 });
-    } else {
-        await s.bot.withdrawItem(lockRow, 1);
-        await waitUntil(s, () => held(s, LOCKPICK_ID) > 0 || localStop(), { timeoutTicks: 8 });
+    if (!hasLockpick && !lockRow) throw Error('missing lockpick (1523) for Yanille druids');
+    const lockDepIds = [...new Set(s.sdk.getInventory().filter(i => !hasLockpick || i.id !== LOCKPICK_ID).map(i => i.id))];
+    const lockTurnOk = hasDirectChannel(s)
+        ? await trySingleTickBankTurnaround(s, {
+              depositIds: lockDepIds,
+              withdraws: hasLockpick ? [] : [{ id: LOCKPICK_ID, amount: 1 }],
+              closeBank: true,
+              stop: localStop,
+              timeoutTicks: 8,
+          })
+        : 'fallback';
+    if (lockTurnOk !== 'ok') {
+        await depositPackFastOrBot(s, localStop, hasLockpick ? new Set([LOCKPICK_ID]) : new Set([995]));
+        if (!hasLockpick && lockRow) {
+            if (hasDirectChannel(s)) {
+                await withdrawItemsBatchFast(s, [{ id: LOCKPICK_ID, amount: 1, name: lockRow.name }], { stop: localStop, timeoutTicks: 8 });
+            } else {
+                await s.bot.withdrawItem(lockRow, 1);
+                await waitUntil(s, () => held(s, LOCKPICK_ID) > 0 || localStop(), { timeoutTicks: 8 });
+            }
+        }
+        await closeBankForWalk(s);
     }
-    await s.bot.closeBank();
 
     const travel = createYanilleTravel();
     const walker = await sessionWalker(s as any);

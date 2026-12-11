@@ -8,7 +8,7 @@ import {
 import { rechargePrayerNearest } from '../../../core/src/altar';
 import { getWorld, randomEventsOf } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
-import { sharedLootTables, unitValue, pileValue, type LootTables } from '../../../core/src/loot';
+import { isOwnKillLootBlockedResult, sharedLootTables, unitValue, pileValue, type LootTables } from '../../../core/src/loot';
 import { potionCareRecipe } from '../../../core/src/native-potion';
 import { hasSessionPrayerGuard, holdSessionPrayer } from '../../../core/src/prayer-guard';
 import {
@@ -998,7 +998,7 @@ export async function pickupFastOrBot(
     s: CombatSession,
     item: Pick<GroundItem, 'id' | 'x' | 'z'> & Partial<GroundItem>,
     opts: { timeoutTicks?: number; stop?: () => boolean } = {},
-): Promise<{ success: boolean; gained: number }> {
+): Promise<{ success: boolean; gained: number; blockedOwn?: boolean }> {
     if (typeof s.tick === 'function' && typeof s.onTick === 'function' && isInputDelayed(s)) {
         const unlock = getDelayedUntilInputTick(s);
         await waitUntil(s as TickSource, () => !!opts.stop?.() || s.tick() >= unlock, {
@@ -1011,7 +1011,8 @@ export async function pickupFastOrBot(
     if (!canUseFastPickupDirect(s)) {
         const r = await s.bot.pickupItem(item as GroundItem);
         const gained = Math.max(0, countInv(item.id) - before);
-        return { success: r?.success !== false && (gained > 0 || r?.success === true), gained };
+        const success = r?.success !== false && (gained > 0 || r?.success === true);
+        return { success, gained, ...(!success && isOwnKillLootBlockedResult(r) ? { blockedOwn: true } : {}) };
     }
     const reply = (await s.direct({
         type: 'pickupItem',
@@ -1019,8 +1020,10 @@ export async function pickupFastOrBot(
         z: item.z,
         itemId: item.id,
         reason: 'SDK',
-    })) as { success?: boolean } | undefined;
-    if (reply?.success === false) return { success: false, gained: 0 };
+    })) as { success?: boolean; reason?: string; message?: string } | undefined;
+    if (reply?.success === false) {
+        return { success: false, gained: 0, ...(isOwnKillLootBlockedResult(reply) ? { blockedOwn: true } : {}) };
+    }
     await waitUntil(
         s as TickSource,
         () =>

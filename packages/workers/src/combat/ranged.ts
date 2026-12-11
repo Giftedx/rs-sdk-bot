@@ -428,7 +428,7 @@ export async function runRanged(
         );
         let lastProgress = s.tick();
         const swingTracker = createCombatSwingTracker(s);
-        const prayerFlicker = createPvmPrayerFlicker(s, { style: 'ranged', mode: '4t', includeDefence: false, paused: () => !!potions });
+        const prayerFlicker = createPvmPrayerFlicker(s, { style: 'ranged', mode: '1t', includeDefence: false, paused: () => !!potions });
         const cooldownState = { lastPotTick: -10, lastBuryTick: -10 };
         try {
         while (kills < o.maximum && !over() && s.tick() - start < o.cap - 500) {
@@ -1256,7 +1256,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
             }
             if (!near(sitePen, faladorSite ? 2 : 0)) throw Error('ranged-train coop entry unobserved');
             const trainSwingTracker = createCombatSwingTracker(s);
-            const trainPrayerFlicker = createPvmPrayerFlicker(s, { style: 'ranged', mode: '4t', includeDefence: false });
+            const trainPrayerFlicker = createPvmPrayerFlicker(s, { style: 'ranged', mode: '1t', includeDefence: false });
             const trainCooldown = { lastPotTick: -10, lastBuryTick: -10 };
             const selfSlot = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
             let tripKills = 0;
@@ -2707,8 +2707,10 @@ export async function runRangedCamp(
     let specAt = -99;
     const tryMsbSnapshotSpec = () => {
         if (!isMsb || s.tick() - specAt < 3) return;
-        const vars = (s.client as { var?: Record<number, number> } | undefined)?.var;
-        if ((vars?.[300] ?? 0) >= 350 && (vars?.[301] ?? 0) === 0 && typeof s.sdk.sendClickComponent === 'function') {
+        const client = s.client as { var?: Record<number, number>; varServ?: Record<number, number> } | undefined;
+        const energy = client?.var?.[300] ?? client?.varServ?.[300] ?? 0;
+        const enabled = client?.var?.[301] ?? client?.varServ?.[301] ?? 0;
+        if (energy >= 350 && enabled === 0 && typeof s.sdk.sendClickComponent === 'function') {
             specAt = s.tick();
             void s.sdk.sendClickComponent(componentId('combat_bow:specbar'));
         }
