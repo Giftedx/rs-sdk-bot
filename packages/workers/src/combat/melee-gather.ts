@@ -3121,7 +3121,7 @@ export async function runGenericCombatSession(
         // run reconciles its loadout at each bank even for a target with no loadout of its own, so the bank refills the
         // quiver; with no arrows left anywhere the run goes back to melee.
         const gearStock = (bankItems?: readonly { id: number; count: number }[]) =>
-            [...(bankItems ?? []), ...s.sdk.getInventory(), ...s.sdk.getEquipment()].map(i => ({ id: i.id, count: i.count }));
+            [...(bankItems ?? []), ...s.sdk.getInventory(), ...(s.sdk.getState()?.equipment ?? [])].map(i => ({ id: i.id, count: i.count }));
         const pickLoadoutStyle = (bankItems?: readonly { id: number; count: number }[]) =>
             effectiveTelegrab ? ('melee' as const) : openBoardLoadoutStyle(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n)), undefined, n => s.sdk.getSkill(n)?.experience);
         let loadoutStyle = pickLoadoutStyle(s.bankObservation?.()?.items);
@@ -3190,7 +3190,7 @@ export async function runGenericCombatSession(
                 bankItems: s.bankObservation?.()?.items,
                 label: `${TARGET_KEY} loadout`,
             });
-            needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon || (loadoutStyle === 'ranged' && rangedAmmoLeft(s.sdk.getEquipment()) < 1);
+            needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon || (loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1);
         }
         const needInitialBank = needsBankPrep() || needInitLoadoutBank || (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) < foodWant);
         const nearestBank = nearestUntilBankSpot(pos(), conf.bankSpot);
@@ -3244,11 +3244,11 @@ export async function runGenericCombatSession(
             if (until.allSatisfied()) break;
             if (potions) await potions.poll();
             const invSpace = 28 - s.sdk.getInventory().length;
-            const quiverOut = loadoutStyle === 'ranged' && rangedAmmoLeft(s.sdk.getEquipment()) < 1;
+            const quiverOut = loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1;
             if (invSpace <= 1 || quiverOut) {
                 await bankUntil();
                 // The bank refilled no arrows: fight on in melee rather than bank again.
-                if (quiverOut && loadoutStyle === 'ranged' && rangedAmmoLeft(s.sdk.getEquipment()) < 1) loadoutStyle = 'melee';
+                if (quiverOut && loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1) loadoutStyle = 'melee';
                 const full = capped || until.allHeldInBank() ? undefined : combatPackFull(s.sdk.getInventory());
                 if (full) throw Error(full);
                 continue;
@@ -3702,7 +3702,7 @@ export async function runMeleeGatherCli(
         const until = createUntilTracker(s, untilTargets);
         // The open-board weapon, as in runGenericCombatSession.
         const gearStock = (bankItems?: readonly { id: number; count: number }[]) =>
-            [...(bankItems ?? []), ...s.sdk.getInventory(), ...s.sdk.getEquipment()].map(i => ({ id: i.id, count: i.count }));
+            [...(bankItems ?? []), ...s.sdk.getInventory(), ...(s.sdk.getState()?.equipment ?? [])].map(i => ({ id: i.id, count: i.count }));
         const pickLoadoutStyle = (bankItems?: readonly { id: number; count: number }[]) =>
             effectiveTelegrab || TARGET_KEY === 'cow' ? ('melee' as const) : openBoardLoadoutStyle(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n)), undefined, n => s.sdk.getSkill(n)?.experience);
         let loadoutStyle = pickLoadoutStyle(s.bankObservation?.()?.items);
@@ -3772,7 +3772,7 @@ export async function runMeleeGatherCli(
                 bankItems: s.bankObservation?.()?.items,
                 label: `${TARGET_KEY} loadout`,
             });
-            needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon || (loadoutStyle === 'ranged' && rangedAmmoLeft(s.sdk.getEquipment()) < 1);
+            needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon || (loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1);
         }
         console.log(`START combat gatherer ${botName} target=${TARGET_KEY} at=${pos()?.worldX},${pos()?.worldZ}`);
         const needInitialBank = needsBankPrep() || needInitLoadoutBank || (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) < foodWant);
@@ -3831,11 +3831,11 @@ export async function runMeleeGatherCli(
             if (until.allSatisfied()) break;
             if (potions) await potions.poll();
             const invSpace = 28 - s.sdk.getInventory().length;
-            const quiverOut = loadoutStyle === 'ranged' && rangedAmmoLeft(s.sdk.getEquipment()) < 1;
+            const quiverOut = loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1;
             if (invSpace <= 1 || quiverOut) {
                 await bankUntil();
                 // The bank refilled no arrows: fight on in melee rather than bank again.
-                if (quiverOut && loadoutStyle === 'ranged' && rangedAmmoLeft(s.sdk.getEquipment()) < 1) loadoutStyle = 'melee';
+                if (quiverOut && loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1) loadoutStyle = 'melee';
                 const full = capped || until.allHeldInBank() ? undefined : combatPackFull(s.sdk.getInventory());
                 if (full) throw Error(full);
                 continue;

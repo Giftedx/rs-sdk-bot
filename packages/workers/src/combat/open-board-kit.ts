@@ -38,12 +38,13 @@ export function openBoardLoadoutOptions(style: 'melee' | 'ranged', meleeTrainSki
         : { style, trainSkill: meleeTrainSkill };
 }
 
-type KitStyleSdk = Parameters<typeof applyOpenBoardStyle>[0] & { getEquipment(): readonly { slot: number; name?: string }[] };
+type KitStyleSdk = Parameters<typeof applyOpenBoardStyle>[0];
 
 // The open-board style for the weapon now wielded. The combat tab follows a weapon change a tick or more later, and the
 // style indices of a bow and a sword differ, so it waits until the tab names the wielded weapon first.
 export async function applyOpenBoardKitStyle(s: Omit<TickSource, 'sdk'> & { sdk: KitStyleSdk }, reason: string): Promise<number | undefined> {
-    const wielded = () => s.sdk.getEquipment().find(i => i.slot === 3)?.name || 'Unarmed';
+    const wielded = () => ((s.sdk.getState() as { equipment?: readonly { slot: number; name?: string }[] } | null | undefined)?.equipment ?? []).find(i => i.slot === 3)?.name || 'Unarmed';
+    if (!s.sdk.getState()?.combatStyle) return undefined;
     await waitUntil(s, () => {
         const tab = s.sdk.getState()?.combatStyle as { known?: boolean; weaponName?: string } | null | undefined;
         return !!tab?.known && tab.weaponName === wielded();
