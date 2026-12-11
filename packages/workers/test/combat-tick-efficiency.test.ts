@@ -942,6 +942,17 @@ describe('tick-combat efficiency', () => {
             expect(abortedAt).toBe(4);
             expect(listeners).toBe(0);
         });
+
+        test('rechargeCombatAltarIfLow asks the altar trip to end on the ground floor', async () => {
+            const { s } = makeDirectHarness({ prayerLevel: 50, prayerPoints: 10 });
+            let endLevel: number | undefined;
+            const recharge = (async (_s: unknown, _world: unknown, o: { endLevel?: number }) => {
+                endLevel = o.endLevel;
+                return { ok: true, before: 10, after: 50, base: 50, ticks: 20 };
+            }) as any;
+            expect(await rechargeCombatAltarIfLow(s, { threshold: 0.7 }, { recharge, world: (async () => ({})) as any })).toBe(true);
+            expect(endLevel).toBe(0);
+        });
     });
 
     describe('Wave 2 1t melee prayer eligibility & zero-drain cadence', () => {
