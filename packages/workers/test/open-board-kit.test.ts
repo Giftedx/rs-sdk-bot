@@ -49,6 +49,19 @@ test('openBoardCast: the strongest fire spell the pack casts, else a strike, els
     expect(openBoardCast(70, [{ id: SCIMITAR, count: 1 }], [])).toBeUndefined();
 });
 
+test('openBoardCast picks a fire spell only with the runes of one whole cast (Fire Bolt: 3 air, 4 fire, 1 chaos)', () => {
+    // 2 air, 1 fire and a chaos rune cast no Fire Bolt; with no mind runes there is no strike either: the weapon hits.
+    expect(openBoardCast(70, [{ id: 556, count: 2 }, { id: 554, count: 1 }, { id: 562, count: 1 }], [])).toBeUndefined();
+    // The same pack with mind runes for CASTS_MIN wind strikes: a strike.
+    expect(openBoardCast(70, [{ id: 556, count: 300 }, { id: 554, count: 1 }, { id: 558, count: 100 }], [])).toEqual({ component: 'magic:wind_strike' });
+    // 1 fire rune left and a fire staff held: the cast wields the staff.
+    expect(openBoardCast(70, [{ id: 556, count: 3 }, { id: 554, count: 1 }, { id: 562, count: 1 }, { id: 1387, count: 1 }], [])).toEqual({ component: 'magic:fire_bolt', staff: 1387 });
+    // 4 fire runes cast without the staff.
+    expect(openBoardCast(70, [{ id: 556, count: 3 }, { id: 554, count: 4 }, { id: 562, count: 1 }, { id: 1387, count: 1 }], [])).toEqual({ component: 'magic:fire_bolt' });
+    // Death runes with too few air for Fire Blast (4) cast Fire Bolt with the chaos rune.
+    expect(openBoardCast(70, [{ id: 556, count: 3 }, { id: 554, count: 5 }, { id: 560, count: 1 }, { id: 562, count: 1 }], [])).toEqual({ component: 'magic:fire_bolt' });
+});
+
 test('Underground Pass keeps the bow of a build unless the fight casts for the open Magic board', () => {
     const root = join(import.meta.dir, '..', '..', '..', 'scripts', 'generated');
     const upass = readFileSync(join(root, 'quest-upass.ts'), 'utf8');
