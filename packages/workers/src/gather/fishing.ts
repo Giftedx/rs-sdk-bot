@@ -4674,6 +4674,7 @@ export async function runShiloFlyFishing(
                 needMoreFeathers &&
                 held(COINS_ID) >= (needTool ? 50 : 0) + 260 &&
                 maxFernaheiSpend >= (needTool ? 50 : 0) + 12;
+            const coinsBeforeFernahei = held(COINS_ID);
             if ((inShilo() || (!needKnife && !needLog)) && (needTool || canBuyFeathersAtFernahei)) {
                 await buyFromFernahei(needTool, canBuyFeathersAtFernahei ? neededFeathers : 0, maxFernaheiSpend);
                 needTool = held(profile.tool) < 1;
@@ -4681,7 +4682,9 @@ export async function runShiloFlyFishing(
             }
 
             if (needMoreFeathers && !usesFeathers) {
-                if (canBuyFeathersAtFernahei && held(profile.bait) < neededFeathers) await buyFromFernahei(false, neededFeathers, maxFernaheiSpend);
+                // The retry gets only what the first purchase left of the budget, which protects the route reserve.
+                const budgetLeft = Math.max(0, maxFernaheiSpend - Math.max(0, coinsBeforeFernahei - held(COINS_ID)));
+                if (canBuyFeathersAtFernahei && held(profile.bait) < neededFeathers && budgetLeft > 0) await buyFromFernahei(false, neededFeathers, budgetLeft);
                 if (held(profile.bait) < 1) {
                     throw Error(`shilo ${method}: fishing bait acquisition failed (${held(profile.bait)}/${neededFeathers}); Fernahei sells it for coins`);
                 }

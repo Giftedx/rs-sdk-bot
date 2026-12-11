@@ -4083,3 +4083,20 @@ test('runShiloFlyFishing riverBait without bait or coins fails on bait and never
     }
 });
 
+test('runShiloFlyFishing riverBait bait retry keeps the 21,000 gp route reserve', async () => {
+    const feathers = spyOn(foraging, 'runFeathers').mockResolvedValue({ ok: true } as any);
+    try {
+        // 500 gp budget at 24 gp buys 20 of 30 bait; the retry must not get a second 500 gp.
+        const { coinsRemaining } = await runShiloFernaheiCase({
+            method: 'riverBait',
+            invCoins: 21_500,
+            count: 30,
+            shopItems: [{ slot: 2, id: 313, name: 'Fishing bait', count: 200, buyPrice: 24 }],
+        });
+        expect(coinsRemaining).toBeGreaterThanOrEqual(21_000);
+        expect(feathers).not.toHaveBeenCalled();
+    } finally {
+        feathers.mockRestore();
+    }
+});
+
