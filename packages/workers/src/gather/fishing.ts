@@ -13,7 +13,8 @@ import {
     sessionDied,
     settle,
 } from '../../../core/src/bot';
-import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, tryOpenBankerNpc, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositAllFast, depositFast, openBankFast, withdrawFast, withdrawManyFast } from '../../../core/src/bank-fast';
+import { tryOpenBankerNpc } from '../../../core/src/bank-trip';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
@@ -1342,7 +1343,7 @@ export async function ensureCatherbyFishingTool(
     }
     const bankItem = s.sdk.getState()?.bank?.items.find(i => i.id === options.toolId && i.count > 0);
     if (bankItem) {
-        await s.bot.withdrawItem(bankItem, 1, { asNote: false });
+        await withdrawFast(s, bankItem, 1, { asNote: false });
         if ((await waitUntil(s, () => options.stop() || heldTool(), { timeoutTicks: 8 })) && heldTool()) {
             return { ok: true, bought: false, coinsSpent: 0 };
         }
@@ -1454,7 +1455,6 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
 
     let consecutiveBankFails = 0;
     const knifeEnabled = resolveSetting(cfg, 'FISH_KNIFE') !== '0';
-    const useFastBank = hasFastBankDirect(s) && typeof s.bankObservation === 'function';
     const bank = async () => {
         const reached = await walk(CATHERBY_BANK.x, CATHERBY_BANK.z, 2);
         if (!reached) {
@@ -1475,9 +1475,7 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
             }
         }
         if (!s.sdk.getState()?.bank?.isOpen) {
-            const b = hasFastBankDirect(s)
-                ? await ensureBankOpen(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 6, timeoutTicks: 12, stop: over })
-                : await s.bot.openBank().then(r => ({ ok: r.success, message: r.message }));
+            const b = await openBankFast(s, { targetBank: CATHERBY_BANK, boundsRadius: 6, timeoutTicks: 12, stop: over });
             if (!b.ok) {
                 console.log(`WARN openBank failed: ${b.message}`);
                 if (++consecutiveBankFails >= 3) throw Error(`gather-fish openBank failed: ${b.message}`);
@@ -1488,18 +1486,7 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
         consecutiveBankFails = 0;
         const currentFish = countFish();
         if (currentFish > 0) {
-            if (useFastBank) {
-                const fishIds = [...new Set(inv().filter(i => /raw (lobster|swordfish|tuna)/i.test(i.name)).map(i => i.id))];
-                if (fishIds.length > 0) {
-                    await depositBatchFast(s as any, fishIds.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s as any), { timeoutTicks: 6 });
-                }
-            } else {
-                for (const item of inv()) {
-                    if (/raw (lobster|swordfish|tuna)/i.test(item.name)) {
-                        await s.bot.depositItem(item.name, -1);
-                    }
-                }
-            }
+            await depositAllFast(s, [/raw (lobster|swordfish|tuna)/i]);
             if (countFish() >= currentFish) await waitUntil(s, () => over() || countFish() < currentFish, { timeoutTicks: 3 });
         }
         // Deposit non-target leftovers (e.g., raw karambwanji from a prior task) when the pack is still full.
@@ -1518,16 +1505,7 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
                 depositedNames.add(item.name);
                 depositItems.push({ id: item.id, name: item.name });
             }
-            if (depositItems.length > 0) {
-                if (useFastBank) {
-                    const depIds = [...new Set(depositItems.map(i => i.id))];
-                    await depositBatchFast(s as any, depIds.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s as any), { timeoutTicks: 6 });
-                } else {
-                    for (const item of depositItems) {
-                        await s.bot.depositItem(item.name, -1);
-                    }
-                }
-            }
+            if (depositItems.length > 0) await depositAllFast(s, depositItems.map(i => i.id));
             if (freeSpace() === 0) await waitUntil(s, () => over() || freeSpace() > 0, { timeoutTicks: 3 });
             if (freeSpace() === 0) throw Error('gather-fish pack full after bank deposit');
         }
@@ -1539,13 +1517,7 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
                 maxCost: 50,
                 bankSpot: CATHERBY_BANK,
                 walkTo: async spot => walk(spot.x, spot.z, 2),
-                openBank: () =>
-                    hasFastBankDirect(s)
-                        ? ensureBankOpen(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 6, timeoutTicks: 12, stop: over }).then(r => ({
-                              success: r.ok,
-                              message: r.message,
-                          }))
-                        : s.bot.openBank(),
+                openBank: () => openBankFast(s, { targetBank: CATHERBY_BANK, boundsRadius: 6, timeoutTicks: 12, stop: over }),
                 stop: over,
             });
             if (!ensured.ok || !inv().some(i => requiredTool.test(i.name))) {
@@ -1562,19 +1534,9 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
             ];
             if (reqs.length > 0 && freeSpace() > reqs.length + 1) {
                 if (!s.sdk.getState()?.bank?.isOpen) {
-                    await s.bot.openBank();
-                    await waitUntil(s, () => over() || !!s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 5 });
+                    await openBankFast(s, { targetBank: CATHERBY_BANK, boundsRadius: 6, timeoutTicks: 5, stop: over });
                 }
-                if (s.sdk.getState()?.bank?.isOpen) {
-                    if (useFastBank) {
-                        await withdrawBatchFast(s as any, reqs, fastBankWaitUntil(s as any), { timeoutTicks: 5, asNote: false });
-                    } else {
-                        for (const req of reqs) {
-                            const row = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === req.id);
-                            if (row) await s.bot.withdrawItem(row, 1, { asNote: false });
-                        }
-                    }
-                }
+                if (s.sdk.getState()?.bank?.isOpen) await withdrawManyFast(s, reqs, { timeoutTicks: 5, asNote: false });
             }
         }
         // Count only the fish that left the pack; a refused deposit keeps them in countFish().
@@ -1938,7 +1900,7 @@ export async function supplySharks(s: Session, o: SharkOptions) {
             const res = await ensureFreshBankOpen(s, { waitObservation: true, stop, timeoutTicks: 15 });
             if (res.ok && observe() && observe()!.generation > generation) return observe()!;
         }
-        if (!(await s.bot.openBank()).success || !(await waitUntil(s, () => !!observe() && observe()!.generation > generation, { timeoutTicks: 15 }))) {
+        if (!(await openBankFast(s, { timeoutTicks: 15, stop })).success || !(await waitUntil(s, () => !!observe() && observe()!.generation > generation, { timeoutTicks: 15 }))) {
             throw Error('fresh shark bank unavailable');
         }
         return observe()!;
@@ -1961,7 +1923,7 @@ export async function supplySharks(s: Session, o: SharkOptions) {
         const packBefore = held(id);
         const gen = b.generation;
         if (bankBefore < amount) throw Error(`missing owned stock ${id}`);
-        await s.bot.withdrawItem(name, amount);
+        await withdrawFast(s, name, amount);
         if (
             !(await waitUntil(
                 s,
@@ -3024,13 +2986,13 @@ export async function fundFishingTool(s: Session, limit = 25, allowSale = true):
     if (before >= 5 || countItems(s, /^fly fishing rod$/i) > 0) return 0;
     const bank = s.sdk.findBankItem(/^coins$/i);
     if (bank && Number.isSafeInteger(bank.count) && bank.count > 0) {
-        await s.bot.withdrawItem(bank, Math.min(bank.count, limit - before));
+        await withdrawFast(s, bank, Math.min(bank.count, limit - before));
     }
     if (allowSale && held() < 5) {
         for (const raw of [/^raw shrimps$/i, /^raw anchovies$/i]) {
             const fish = s.sdk.findBankItem(raw);
             if (fish && Number.isSafeInteger(fish.count) && fish.count > 0) {
-                await s.bot.withdrawItem(fish, fish.count, { asNote: true });
+                await withdrawFast(s, fish, fish.count, { asNote: true });
             }
         }
     }
@@ -3575,17 +3537,18 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
         try {
             if (!near() && waitFor > 0) await waitUntil(s, () => near() || isFileStopped(), { timeoutTicks: waitFor });
             if (!near()) return;
-            const o = await s.bot.openBank();
+            const o = await openDraynorBankFast();
             if (!o.success) {
                 lastFail = `bank:${o.message}`;
                 return;
             }
-            for (const name of ['Trout', 'Salmon']) {
-                const b = s.sdk.findBankItem(new RegExp(`^${name}$`, 'i'));
-                if (b && b.count > 0) {
-                    const w = await s.bot.withdrawItem(b, b.count, { asNote: true });
-                    if (!w.success) lastFail = `withdraw note ${name}:${w.message}`;
-                }
+            const food = ['Trout', 'Salmon']
+                .map(name => s.sdk.findBankItem(new RegExp(`^${name}$`, 'i')))
+                .filter(b => !!b && b.count > 0)
+                .map(b => ({ id: b!.id, amount: -1 }));
+            if (food.length) {
+                const w = await withdrawManyFast(s, food, { asNote: true });
+                if (!w.ok) lastFail = `withdraw note food: ${JSON.stringify(w.withdrawn)}`;
             }
             await s.bot.closeBank();
             const notes = inv().filter(i => COOKED.test(i.name) && !edible(i));
@@ -3621,11 +3584,11 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
         const p = pos();
         if (!p || cheb(FC_BANK, p) > 4) await go(FIRE_TO_BANK, 'to Draynor bank');
         if (countItems(s, /^coins$/i) < 200) {
-            const o = await s.bot.openBank();
+            const o = await openDraynorBankFast();
             if (o.success) {
                 const coinsBank = s.sdk.findBankItem(/^coins$/i);
                 if (coinsBank && coinsBank.count > 0) {
-                    await s.bot.withdrawItem(coinsBank, Math.min(2000, coinsBank.count));
+                    await withdrawFast(s, coinsBank, Math.min(2000, coinsBank.count));
                 }
                 await fundFishingTool(s, FINITE ? 5 : 25, !FINITE);
                 await s.bot.closeBank();
@@ -3699,7 +3662,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
             const res = await ensureFreshBankOpen(s, { waitObservation: !!s.bankObservation, stop: over, timeoutTicks: 8 });
             if (res.ok) return { success: true };
         }
-        return s.bot.openBank();
+        return openBankFast(s, { targetBank: FC_BANK, boundsRadius: 6, timeoutTicks: 12, stop: over });
     };
     const closeDraynorBankFast = async () => {
         if (!st()?.bank?.isOpen) return;
@@ -3798,7 +3761,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
                             if (id === 329) newBankKinds.salmon += deposited;
                         }
                     } else {
-                        const d = await s.bot.depositItem(re, -1);
+                        const d = await depositFast(s, re, -1);
                         if (!d.success) lastFail = `deposit ${name}:${d.message}`;
                     }
                 }
@@ -3814,7 +3777,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
                 if (fastDirect) {
                     await withdrawItemsBatchFast(s, [{ id: fInBank.id, amount: -1, name: FEATHER, asNote: false }], { stop: over, timeoutTicks: 6 });
                 } else {
-                    await s.bot.withdrawItem(fInBank, fInBank.count);
+                    await withdrawFast(s, fInBank, -1);
                 }
             }
             await closeDraynorBankFast();
@@ -3829,15 +3792,13 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
         console.log(`MILESTONE Training Fishing from ${fish()} to 20 with Small fishing net at Draynor coast...`);
         const p = pos();
         if (!p || cheb(FC_BANK, p) > 4) await go(FLY_TO_BANK, 'to Draynor bank');
-        let o = await s.bot.openBank();
+        let o = await openDraynorBankFast();
         if (FINITE && !o.success) end(false, 'finite net bank unavailable');
         if (o.success) {
-            for (const it of inv().filter(i => /^(fly fishing rod|raw chicken|cooked chicken|burnt chicken|trout|salmon|burnt fish)$/i.test(i.name))) {
-                await s.bot.depositItem(new RegExp(`^${it.name}$`, 'i'), -1);
-            }
+            await depositAllFast(s, [/^(fly fishing rod|raw chicken|cooked chicken|burnt chicken|trout|salmon|burnt fish)$/i]);
             if (countItems(s, /^small fishing net$/i) === 0) {
                 const netInBank = s.sdk.findBankItem(/^small fishing net$/i);
-                if (netInBank) await s.bot.withdrawItem(netInBank, 1);
+                if (netInBank) await withdrawFast(s, netInBank, 1);
             }
             await s.bot.closeBank();
         }
@@ -3874,19 +3835,11 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
             if (invLen() >= 28) {
                 activeNet = undefined;
                 await go(NET_TO_BANK, 'to Draynor bank');
-                const ob = fastDirect
-                    ? await ensureBankOpen(s as any, { targetBank: FC_BANK, boundsRadius: 6, timeoutTicks: 12, stop: over })
-                    : await s.bot.openBank().then(r => ({ ok: r.success }));
+                const ob = await openBankFast(s, { targetBank: FC_BANK, boundsRadius: 6, timeoutTicks: 12, stop: over });
                 if (FINITE && !ob.ok) end(false, 'finite net deposit bank unavailable');
                 if (ob.ok) {
-                    const shrimpIds = [...new Set(inv().filter(i => /^raw (shrimps|anchovies)$/i.test(i.name)).map(i => i.id))];
-                    if (shrimpIds.length > 0 && fastDirect) {
-                        await depositBatchFast(s as any, shrimpIds.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s as any), { timeoutTicks: 6 });
-                    }
-                    for (const name of ['Raw shrimps', 'Raw anchovies']) {
-                        const cnt = countItems(s, new RegExp(`^${name}$`, 'i'));
-                        if (cnt > 0) await s.bot.depositItem(new RegExp(`^${name}$`, 'i'), -1);
-                    }
+                    await depositAllFast(s, [/^raw (shrimps|anchovies)$/i]);
+                    if (countItems(s, /^raw (shrimps|anchovies)$/i) > 0) await depositAllFast(s, [/^raw (shrimps|anchovies)$/i]);
                     if (fastDirect) {
                         await s.direct({ type: 'closeModal', reason: 'SDK' });
                         await waitUntil(s, () => over() || !st()?.bank?.isOpen, { timeoutTicks: 2 });
@@ -3959,17 +3912,17 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
         if (FINITE && fish() < 20) end(false, 'finite net bootstrap budget/stop');
         console.log(`MILESTONE Fishing reached ${fish()}! Transitioning to fly fishing...`);
         await go(NET_TO_BANK, 'to Draynor bank');
-        o = await s.bot.openBank();
+        o = await openDraynorBankFast();
         if (FINITE && !o.success) end(false, 'finite bank unavailable');
         if (o.success) {
-            await s.bot.depositItem(/^small fishing net$/i, 1);
-            for (const name of ['Raw shrimps', 'Raw anchovies']) {
-                if (countItems(s, new RegExp(`^${name}$`, 'i')) > 0) await s.bot.depositItem(new RegExp(`^${name}$`, 'i'), -1);
-            }
+            await depositFast(s, /^small fishing net$/i, 1);
+            await depositAllFast(s, [/^raw (shrimps|anchovies)$/i]);
             const rodItem = s.sdk.findBankItem(ROD);
-            if (rodItem) await s.bot.withdrawItem(rodItem, 1);
             const fItem = s.sdk.findBankItem(FEATHER);
-            if (!FINITE && fItem) await s.bot.withdrawItem(fItem, fItem.count);
+            await withdrawManyFast(s, [
+                ...(rodItem ? [{ id: rodItem.id, amount: 1 }] : []),
+                ...(!FINITE && fItem ? [{ id: fItem.id, amount: -1 }] : []),
+            ]);
             await fundFishingTool(s, FINITE ? 5 : 25, !FINITE);
             await s.bot.closeBank();
         }
@@ -4006,12 +3959,12 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
                 end(false, 'finite food requires clean raw/cooked entry pack');
             }
             if (cheb(FC_BANK, p!) > 4) await go(FLY_TO_BANK, 'finite Lumbridge entry to Draynor bank');
-            if (!(await s.bot.openBank()).success) end(false, 'finite food entry bank unavailable');
+            if (!(await openDraynorBankFast()).success) end(false, 'finite food entry bank unavailable');
             const f = s.sdk.findBankItem(FEATHER);
             const heldFeathers = countItems(s, FEATHER);
             if (heldFeathers + (f?.count ?? 0) < FINITE.flyCap) end(false, 'finite food missing owned feather budget');
-            if (heldFeathers > FINITE.flyCap) await s.bot.depositItem(FEATHER, heldFeathers - FINITE.flyCap);
-            if (heldFeathers < FINITE.flyCap) await s.bot.withdrawItem(FEATHER, FINITE.flyCap - heldFeathers);
+            if (heldFeathers > FINITE.flyCap) await depositFast(s, FEATHER, heldFeathers - FINITE.flyCap);
+            if (heldFeathers < FINITE.flyCap) await withdrawFast(s, FEATHER, FINITE.flyCap - heldFeathers);
             if (countItems(s, FEATHER) !== FINITE.flyCap) end(false, 'finite feather withdrawal unobserved');
             if (!countItems(s, ROD) && !s.sdk.findBankItem(ROD) && countItems(s, /^coins$/i) + (s.sdk.findBankItem(/^coins$/i)?.count ?? 0) < 5) {
                 end(false, 'finite food missing5 coins for rod');
@@ -4025,10 +3978,10 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
         if (EXTERNAL_REFILL && (fish() < 20 || cook() < 25)) end(false, 'external refill requires Fishing20 and Cooking25');
         if (fish() < 20) await trainNetFishing();
         if (slotOf(ROD) === undefined) {
-            const o = await s.bot.openBank();
+            const o = await openDraynorBankFast();
             if (FINITE && !o.success) end(false, 'finite bank unavailable');
             if (o.success) {
-                await s.bot.withdrawItem(ROD, 1);
+                await withdrawFast(s, ROD, 1);
                 await fundFishingTool(s, FINITE ? 5 : 25, !FINITE);
                 await s.bot.closeBank();
             }
@@ -4064,11 +4017,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
                     );
                     cleanupDone = depRes.ok && !inv().some(i => !KEEP_FLY.test(i.name));
                 }
-                if (!cleanupDone) {
-                    for (const item of [...new Set(inv().filter(i => !KEEP_FLY.test(i.name)).map(i => i.name as string))]) {
-                        await s.bot.depositItem(new RegExp(`^${item}$`, 'i'), -1);
-                    }
-                }
+                if (!cleanupDone) await depositAllFast(s, inv().filter(i => !KEEP_FLY.test(i.name)).map(i => i.id));
                 await closeDraynorBankFast();
             }
             if (!FINITE) await go(BANK_TO_FLY, 'back to Lumbridge river');
@@ -4454,7 +4403,7 @@ export async function runShiloFlyFishing(
                 const row = bankItems().find(i => i.id === req.id);
                 const before = held(req.id);
                 if (!row || bankCount(req.id) < req.amount) throw Error(`next acquisition: item ${req.id} needs ${req.amount}, bank holds ${bankCount(req.id)}`);
-                if (!(await s.bot.withdrawItem(row, req.amount, { asNote: false })).success) throw Error(`shilo ${method}: withdraw item ${req.id} refused`);
+                if (!(await withdrawFast(s, row, req.amount, { asNote: false })).success) throw Error(`shilo ${method}: withdraw item ${req.id} refused`);
                 await waitUntil(s, () => over() || held(req.id) >= before + req.amount, { timeoutTicks: 10 });
             }
             return;
@@ -4508,7 +4457,7 @@ export async function runShiloFlyFishing(
             if (keepLogSlot !== undefined && item.id === NORMAL_LOGS) {
                 const beforeLogs = held(NORMAL_LOGS);
                 if (beforeLogs > 1) {
-                    const dep = await s.bot.depositItem(live, 1);
+                    const dep = await depositFast(s, live, 1);
                     if (dep.success) await waitUntil(s, () => over() || held(NORMAL_LOGS) < beforeLogs, { timeoutTicks: 10 });
                 }
             } else {
@@ -5010,7 +4959,7 @@ export async function runBankedKarambwanFishing(
         const row = (s.sdk.getState()?.bank?.items ?? []).find(i => i.id === id);
         const before = held(id);
         if (!row || bankCount(id) < n) throw Error(`next acquisition: item ${id} needs ${n}, bank holds ${bankCount(id)}`);
-        if (!(await s.bot.withdrawItem(row, n, { asNote: false })).success) {
+        if (!(await withdrawFast(s, row, n, { asNote: false })).success) {
             throw Error(`banked ${method}: withdraw item ${id} refused`);
         }
         await waitUntil(s, () => over() || held(id) >= before + n, { timeoutTicks: 10 });
@@ -5083,7 +5032,7 @@ export async function runBankedKarambwanFishing(
             if (keepLogSlot !== undefined && item.id === NORMAL_LOGS) {
                 const beforeLogs = held(NORMAL_LOGS);
                 if (beforeLogs > 1) {
-                    const dep = await s.bot.depositItem(live, 1);
+                    const dep = await depositFast(s, live, 1);
                     if (dep.success) {
                         await waitUntil(s, () => over() || held(NORMAL_LOGS) < beforeLogs, { timeoutTicks: 10 });
                     }
