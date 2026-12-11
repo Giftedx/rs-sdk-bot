@@ -8,7 +8,7 @@
 // Server truth: quests/quest_upass/scripts/*.rs2, areas/area_ardougne_east/scripts/king_lathas.rs2:74-110.
 // UP_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
-import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from './upass-ledge';
+import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/src/quest/upass-ledge';
 
 const ITEM = { bow: 841, arrow: 884, unlit: 2532, lit: 2533, tinderbox: 590, rope: 954, bucket: 1925, cloth: 1485,
     orb1: 1481, orb2: 1482, orb3: 1483, orb4: 1484, railing: 1486, horn: 1487, badge1: 1488, badge2: 1489, badge3: 1490,

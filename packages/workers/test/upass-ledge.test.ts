@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tileKey } from '../../packages/knowledge/src/jm2';
-import { loadCollision, smallRegion } from '../../packages/knowledge/src/loc-reach';
-import { contentRoot } from '../../packages/knowledge/src/paths';
-import { inRatPit, LEDGE_STAND } from './upass-ledge';
+import { tileKey } from '../../knowledge/src/jm2';
+import { loadCollision, smallRegion } from '../../knowledge/src/loc-reach';
+import { contentRoot } from '../../knowledge/src/paths';
+import { inRatPit, LEDGE_STAND } from '../src/quest/upass-ledge';
 
 const COLLISION = join(contentRoot(), '..', '..', 'sdk', 'collision-data.json');
 
@@ -28,7 +28,7 @@ describe('Underground Pass ledge', () => {
     });
 
     test('the spade stays in the pack until the bot is across the ledge, so a fall can dig the mud again', () => {
-        const src = readFileSync(join(import.meta.dir, 'quest-upass.ts'), 'utf8');
+        const src = readFileSync(join(import.meta.dir, '..', '..', '..', 'scripts', 'generated', 'quest-upass.ts'), 'utf8');
         const area2 = src.slice(src.indexOf("if (from('area2'))"), src.indexOf("if (from('paladins'))"));
         const ledge = area2.indexOf("cross('ledge'");
         expect(ledge).toBeGreaterThan(area2.indexOf("q.step('mud'"));
