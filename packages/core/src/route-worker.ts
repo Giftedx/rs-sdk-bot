@@ -271,6 +271,7 @@ self.onmessage = async e => {
             id,
             plan: outcome.plan,
             ...('reason' in outcome && outcome.reason ? { reason: outcome.reason } : {}),
+            ...('truncated' in outcome && outcome.truncated ? { truncated: true } : {}),
             timing: { worldMs, searchMs: Math.round(performance.now() - searchStart) },
             ...(sqliteBusyErrors > 0 ? { sqliteBusyErrors } : {}),
         });

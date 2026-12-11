@@ -1,13 +1,13 @@
 // Trip plans kept by the route service (route-service.ts /plan), apart from its workers. The service runs up to 3 plan
 // workers, and it closes a worker when the process passes DEFAULT_RECYCLE_RSS_BYTES or the worker stands idle; each
-// worker has its own route caches. So a repeated trip found a cold worker: IronHaggis planned 3253,3420 to
-// 2946,3368 four times in one stage, about 8 s each, the same cost 332 (plan-32 WALK_PLAN_SLOW), and the service log
-// shows up to 17 worker recycles in one service. A walk stands still while its plan runs.
+// worker has its own route caches, so a repeated trip can reach a cold worker and pay the full search again. A walk
+// stands still while its plan runs, so the service answers a repeated trip from this cache.
 //
 // The key holds what trip.ts planTripOutcome reads: the start and goal, the bank snapshot, the held coins, the free
 // pack slots when there is a bank, the worn items, the held route items (travel runes and needs, rub items, staffs, key-door items, banner
 // items), and the route rights of the account and of the account with the bank's items (world/route-cache.ts
-// routeRightsKey). A plan that ran out of budget is not kept.
+// routeRightsKey). A search that ran out of budget is not kept: neither its empty answer nor a plan found before a
+// cheaper bank stop was ruled out (`truncated`).
 import { routeDangerAccountKey } from './danger';
 import { BANK_ITEM_CAP, TRIP_COINS, type BankStock, type TripPlan } from './trip';
 import type { Travel } from './travel';
@@ -18,7 +18,7 @@ export const PLAN_CACHE_LIMIT = 256;
 export const PLAN_CACHE_TTL_MS = 10 * 60_000;
 
 export type PlanCacheRequest = { from: Tile; to: Tile; acct: Account; stock?: BankStock };
-export type PlanCacheValue = { plan: TripPlan | null; reason?: 'no_route' | 'budget' };
+export type PlanCacheValue = { plan: TripPlan | null; reason?: 'no_route' | 'budget'; truncated?: boolean };
 
 export function routeItemNames(graph: RouteRightsGraph): Set<string> {
     const out = new Set<string>();
@@ -96,7 +96,7 @@ export function createPlanCache(opts: { graph?: RouteRightsGraph; limit?: number
             return structuredClone(e.value);
         },
         put(req, value) {
-            if (!value.plan && value.reason === 'budget') return;
+            if (value.truncated || (!value.plan && value.reason === 'budget')) return;
             const key = keyOf(req);
             entries.delete(key);
             if (entries.size >= limit) {

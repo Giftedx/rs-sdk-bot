@@ -38,6 +38,9 @@ test('a plan cache keeps a plan or an empty answer for the TTL, and never a sear
     expect(cache.get(req)).toEqual({ plan });
     cache.put({ ...req, to: from }, { plan: null, reason: 'budget' });
     expect(cache.get({ ...req, to: from })).toBeUndefined();
+    // A plan found before a search ran out of time may not be the cheapest: not kept.
+    cache.put({ ...req, to: from }, { plan, truncated: true });
+    expect(cache.get({ ...req, to: from })).toBeUndefined();
     cache.put({ ...req, to: from }, { plan: null, reason: 'no_route' });
     expect(cache.get({ ...req, to: from })).toEqual({ plan: null, reason: 'no_route' });
     t = 1000;

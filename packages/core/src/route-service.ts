@@ -89,8 +89,8 @@ function launchDetached(): void {
 // Where a plan's time went: waiting in the pool's queue, building the worker's world, and searching (route-worker.ts).
 // cached: the service answered from its plan cache (plan-cache.ts).
 export type PlanTiming = { queueMs?: number; worldMs?: number; searchMs?: number; cached?: boolean };
-type WorkerReply = { id: number; plan?: unknown; reason?: string; result?: unknown; error?: string; sqliteBusyErrors?: number; timing?: PlanTiming };
-type PoolReply = { plan?: unknown; reason?: string; result?: unknown; error?: string; timing?: PlanTiming };
+type WorkerReply = { id: number; plan?: unknown; reason?: string; truncated?: boolean; result?: unknown; error?: string; sqliteBusyErrors?: number; timing?: PlanTiming };
+type PoolReply = { plan?: unknown; reason?: string; truncated?: boolean; result?: unknown; error?: string; timing?: PlanTiming };
 type QueuedRequest = { msg: object; attachAreas: boolean; priority: PlanPriority; queuedAt?: number; resolve(m: PoolReply): void };
 type Slot = {
     w: Worker;
@@ -277,7 +277,7 @@ export function workerPool(
             if (e.data.sqliteBusyErrors && e.data.sqliteBusyErrors > 0) opts.onBusyErrors?.(e.data.sqliteBusyErrors);
             if (e.data.error) p.resolve({ error: e.data.error });
             else if ('result' in e.data) p.resolve({ result: e.data.result });
-            else p.resolve({ plan: e.data.plan ?? null, ...(e.data.reason ? { reason: e.data.reason } : {}), ...(e.data.timing ? { timing: { ...e.data.timing, ...(p.queueMs !== undefined ? { queueMs: p.queueMs } : {}) } } : {}) });
+            else p.resolve({ plan: e.data.plan ?? null, ...(e.data.reason ? { reason: e.data.reason } : {}), ...(e.data.truncated ? { truncated: true } : {}), ...(e.data.timing ? { timing: { ...e.data.timing, ...(p.queueMs !== undefined ? { queueMs: p.queueMs } : {}) } } : {}) });
             if (normalQueue.length > 0 || lowQueue.length > 0) {
                 drain(overflowDelayMs === 0);
                 if (slot.pending.size > 0) return;
@@ -509,7 +509,7 @@ export function serveRoutes(opts: {
                     served++;
                     planCount++;
                     if (plans && !out.error && 'plan' in out) {
-                        try { plans.put(body, { plan: (out.plan ?? null) as TripPlan | null, ...(out.reason === 'no_route' || out.reason === 'budget' ? { reason: out.reason } : {}) }); } catch { /* a key that does not build keeps no plan */ }
+                        try { plans.put(body, { plan: (out.plan ?? null) as TripPlan | null, ...(out.reason === 'no_route' || out.reason === 'budget' ? { reason: out.reason } : {}), ...(out.truncated ? { truncated: true } : {}) }); } catch { /* a key that does not build keeps no plan */ }
                     }
                     return out;
                 }));
