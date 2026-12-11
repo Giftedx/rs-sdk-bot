@@ -33,6 +33,8 @@ import {
 } from '../src/contracts';
 import * as cooking from '../src/gather/fishing';
 import * as essence from '../src/gather/mining';
+import { RUNE_BANK_XP_RATE } from '../src/runecraft/bank-craft';
+import { xpForLevel } from '../src/runecraft/types';
 import {
     BODY_CARRIER_ALTAR,
     COSMIC_ALTAR,
@@ -3374,6 +3376,13 @@ test('strict fire-yanille planner stages air<14, fire>=14, and distentor site at
     expect(p2.site).toBe('aubury');
     expect(p2.airEssence).toBe(0);
     expect(p2.mineNeeded).toBe(Math.max(0, p2.fireEssence - 10));
+});
+
+test('strict fire planner stops Air at a target below Runecraft 14 and plans no Fire', () => {
+    const plan = planStrictFireEssence({ rcXp: 0, targetLevel: 8, ownedEssence: 0, magicLevel: 30 });
+    expect(plan.airEssence).toBe(Math.ceil(xpForLevel(8) / (5 * RUNE_BANK_XP_RATE)));
+    expect(plan.airEssence).toBeLessThan(planStrictFireEssence({ rcXp: 0, targetLevel: 14, ownedEssence: 0, magicLevel: 30 }).airEssence);
+    expect(plan.fireEssence).toBe(0);
 });
 
 test('fire-yanille preflight requires Rune Mysteries, talismans, and pickaxe (not pre-mined essence)', () => {
