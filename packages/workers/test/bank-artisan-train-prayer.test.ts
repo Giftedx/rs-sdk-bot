@@ -88,8 +88,8 @@ test('BONE_ID=532 plans owned big bones at375XP and banks at Varrock West',()=>{
 test('an unknown bone id refuses before any bank work',async()=>{
     const f=fixture({});try{await expect(runPrayer(f.s,{...options,bone:999})).rejects.toThrow('unsupported bone id');expect(f.burials()).toBe(0);}finally{f.dispose();}
 });
-test('BURY_HELD buries the held bones above the reserve and is ok when they run out, with or without a level',async()=>{
-    expect(prayerOptions(['bun','script','any','99'],{BURY_HELD:'1'})).toEqual({target:99,cap:1500,maximum:1000000,reserve:6,held:true});
+test('BURY_HELD buries the held bones above a given reserve and is ok when they run out, with or without a level',async()=>{
+    expect(prayerOptions(['bun','script','any','99'],{BURY_HELD:'1'})).toEqual({target:99,cap:1500,maximum:1000000,reserve:0,held:true});
     const f=fixture({bones:60,rawXp:196875});
     try{const r=await runPrayer(f.s,{target:99,cap:5000,maximum:1000000,reserve:6,held:true});
         expect(r).toMatchObject({ok:true,targetMet:false,buried:54,boneBank:6,heldBones:0,preserved:true,stop:'input-insufficient',failure:'-'});
@@ -108,4 +108,16 @@ test('the market knights, the cow field and the Gnome battlefield walk to the Ar
     expect(prayerBank({worldX:2655,worldZ:3284,level:0})).toEqual({x:2655,z:3283});
     expect(prayerBank({worldX:2525,worldZ:3242,level:0})).toEqual({x:2619,z:3332});
     expect(()=>prayerBank({worldX:2800,worldZ:3440,level:0})).toThrow('unsupported ordinary bank entry');
+});
+
+test('BURY_HELD keeps no bone reserve, so Prayer 99 buries every owned bone',()=>{
+    expect(prayerOptions(['bun','script','any'],{BURY_HELD:'1',BONE_ID:'536',TARGET_LEVEL:'99'})).toMatchObject({target:99,reserve:0,held:true});
+    expect(planPrayer(6,xpForLevel(99)-6*720,500,0,99,720)).toBe(6);
+    expect(planPrayer(6,xpForLevel(99)-6*720,500,6,99,720)).toBe(0);
+});
+test('a held run with reserve 0 passes the limit check; an ordinary run still needs 6',async()=>{
+    const f=fixture({bones:2,rawXp:196000});
+    try{const r=await runPrayer(f.s,{target:43,cap:1500,maximum:175,reserve:0,held:true});expect(r.failure ?? '').not.toContain('invalid bounded limits');}finally{f.dispose();}
+    const g=fixture({bones:2,rawXp:196000});
+    try{const r=await runPrayer(g.s,{target:43,cap:1500,maximum:175,reserve:0});expect(r.ok).toBe(false);expect(r.failure).toContain('invalid bounded limits');}catch(e){expect(String(e)).toContain('invalid bounded limits');}finally{g.dispose();}
 });
