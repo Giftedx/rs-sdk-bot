@@ -15,6 +15,9 @@ export interface RechargePrayerOptions extends WalkOptions {
     minMissing?: number;
     maxCost?: number;
     allowUnsafe?: boolean;
+    // The floor the account ends on after it prays. The Camelot Castle chapel altar is on floor 1, and a combat trip
+    // walks only from the ground floor.
+    endLevel?: number;
 }
 
 export interface RechargePrayerResult {
@@ -134,7 +137,15 @@ export async function rechargePrayerNearest(
     }
 
     const after = points();
-    const ok = after >= baseLevel();
+    const prayed = after >= baseLevel();
+    let downDetail: string | undefined;
+    const end = opts.endLevel;
+    if (prayed && end !== undefined && !opts.signal?.aborted && st()?.player && st()!.player.level !== end) {
+        let down = await goTo(s, world, { x: altar.stand.x, z: altar.stand.z, level: end }, acct, opts);
+        if (!down.ok && from.level === end) down = await goTo(s, world, from, acct, opts);
+        if (!down.ok || st()?.player?.level !== end) downDetail = `prayed at ${altar.name} but not back on floor ${end}: ${down.ok ? 'floor unchanged' : down.detail}`;
+    }
+    const ok = prayed && !downDetail;
     console.log(`PRAYER_ALTAR_RECHARGE ${JSON.stringify({ altar: altar.name, x: altar.x, z: altar.z, level: altar.level, before, after, base, cost: plan.cost, ok })}`);
     return {
         ok,
@@ -143,6 +154,6 @@ export async function rechargePrayerNearest(
         after,
         base,
         ticks: s.tick() - startTick,
-        ...(ok ? {} : { detail: `prayer ${after}/${base} after praying at ${altar.name}` }),
+        ...(ok ? {} : { detail: downDetail ?? `prayer ${after}/${base} after praying at ${altar.name}` }),
     };
 }

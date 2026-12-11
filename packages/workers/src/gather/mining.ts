@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
 import { depositBatchFast, directLocRouted, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, pickNearestDirectBankerNpc, pickNearestDirectBankLoc, tryOpenBankerNpc, validateBankRouteJob } from '../../../core/src/bank-trip';
 import { bankCargo } from '../../../core/src/cargo';
+import { depositAllFast, depositFast, withdrawFast, withdrawManyFast } from '../../../core/src/bank-fast';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
@@ -1201,10 +1202,8 @@ export async function retreatOre(
         const banked = () => s.sdk.getState()?.bank?.items.filter(i => product.test(i.name)).reduce((n, i) => n + i.count, 0) ?? 0;
         const before = held();
         const stock = banked();
-        for (const id of new Set(inv().filter(i => product.test(i.name)).map(i => i.id))) {
-            if (expired() || dead()) throw failure('safety bank deadline');
-            await s.bot.depositItem(inv().find(i => i.id === id)!, -1);
-        }
+        if (expired() || dead()) throw failure('safety bank deadline');
+        await depositAllFast(s, [product]);
         await waitTicks(s, 1);
         if (held() !== 0 || banked() - stock !== before || dead()) throw failure('safety deposit not conserved');
         const p = s.sdk.getState()?.player;
@@ -1370,10 +1369,7 @@ async function runOreGathererSession(
                         { timeoutTicks: 8 },
                     );
                 }
-                for (const id of depositIds) {
-                    const item = s.sdk.getInventory().find(i => i.id === id);
-                    if (item) await s.bot.depositItem(item, -1);
-                }
+                await depositAllFast(s, depositIds);
                 if (oreCount() > 0) await waitUntil(s, () => over() || oreCount() === 0, { timeoutTicks: 2 });
                 const after = oreCount();
                 banked += Math.max(0, n - after);
@@ -1484,10 +1480,9 @@ async function runOreGathererSession(
             const seenLog = { v: false };
             const depositSlots = s.sdk.getInventory().filter(i => !keepForRun(i, seenLog));
             const oreBeforeInitialBank = oreCount();
-            for (const item of depositSlots) {
-                const cur = s.sdk.getInventory().find(x => x.slot === item.slot && x.id === item.id);
-                if (cur) await s.bot.depositItem(cur, cur.id === NORMAL_LOGS ? 1 : -1);
-            }
+            await depositAllFast(s, depositSlots.filter(i => i.id !== NORMAL_LOGS).map(i => i.id));
+            const extraLogs = depositSlots.filter(i => i.id === NORMAL_LOGS).length;
+            if (extraLogs > 0) await depositFast(s, NORMAL_LOGS, extraLogs);
             banked += Math.max(0, oreBeforeInitialBank - oreCount());
             const pickRes = await reconcileOrePickaxeAtBank(s, {
                 bankSpot: BANK_SPOT,
@@ -1495,18 +1490,18 @@ async function runOreGathererSession(
                 refusedWields: refusedPickWields,
                 deps: cfg.deps,
             });
-            if (!pickRes.activeId) await s.bot.withdrawItem(/^coins$/i, 25);
+            const setup: { id: number; amount: number }[] = [];
+            if (!pickRes.activeId) setup.push({ id: 995, amount: 25 });
             if (knifeCapable) {
                 const bankItems = s.sdk.getState()?.bank?.items ?? [];
-                if (!s.sdk.getInventory().some(i => i.id === KNIFE)) {
-                    const knifeRow = bankItems.find(i => i.id === KNIFE);
-                    if (knifeRow) await s.bot.withdrawItem(knifeRow, 1);
-                }
-                if (s.sdk.getInventory().some(i => i.id === KNIFE) && !s.sdk.getInventory().some(i => i.id === NORMAL_LOGS)) {
-                    const logRow = bankItems.find(i => i.id === NORMAL_LOGS);
-                    if (logRow) await s.bot.withdrawItem(logRow, 1);
+                const knifeHeld = s.sdk.getInventory().some(i => i.id === KNIFE);
+                const knifeBanked = !knifeHeld && bankItems.some(i => i.id === KNIFE && i.count > 0);
+                if (knifeBanked) setup.push({ id: KNIFE, amount: 1 });
+                if ((knifeHeld || knifeBanked) && !s.sdk.getInventory().some(i => i.id === NORMAL_LOGS) && bankItems.some(i => i.id === NORMAL_LOGS && i.count > 0)) {
+                    setup.push({ id: NORMAL_LOGS, amount: 1 });
                 }
             }
+            if (setup.length) await withdrawManyFast(s, setup);
             await s.bot.closeBank();
         }
         if (!selectActiveOrePickaxe(s).current) {
@@ -1764,7 +1759,7 @@ export async function upgradeOwnedEssencePick(s: Session, o: { openBank: () => P
         const held = count(candidate.id, inv());
         const stored = count(candidate.id, old.items);
         if (!item) throw Error('owned upgrade pick missing from observed bank');
-        await s.bot.withdrawItem(item, 1, { asNote: false });
+        await withdrawFast(s, item, 1, { asNote: false });
         const matched = () => {
             const b = s.bankObservation?.();
             return !!b && b.generation > old.generation && count(candidate.id, inv()) === held + 1 && count(candidate.id, b.items) === stored - 1;
@@ -2552,13 +2547,13 @@ export async function runEssenceGatherer(
         const findBankRow = (id: number) => (st()?.bank?.items ?? []).find(i => i.id === id) ?? id;
         if (!hasKnife()) {
             if (bankItems.some(i => i.id === KNIFE && i.count > 0)) {
-                await s.bot.withdrawItem(findBankRow(KNIFE), 1);
+                await withdrawFast(s, findBankRow(KNIFE), 1);
                 await waitUntil(s, () => over() || hasKnife(), { timeoutTicks: 8 });
             }
         }
         if (!hasNormalLog() && logInBank) {
             if ((s.bankObservation?.()?.items ?? bankItems).some(i => i.id === NORMAL_LOGS && i.count > 0)) {
-                await s.bot.withdrawItem(findBankRow(NORMAL_LOGS), 1);
+                await withdrawFast(s, findBankRow(NORMAL_LOGS), 1);
                 await waitUntil(s, () => over() || hasNormalLog(), { timeoutTicks: 8 });
             }
         }
@@ -2567,7 +2562,7 @@ export async function runEssenceGatherer(
             const hasAxeReady = inv().some(i => i.id === axeId) || eq().some(i => i.id === axeId);
             if (!hasAxeReady) {
                 if ((s.bankObservation?.()?.items ?? bankItems).some(i => i.id === axeId && i.count > 0)) {
-                    await s.bot.withdrawItem(findBankRow(axeId), 1);
+                    await withdrawFast(s, findBankRow(axeId), 1);
                     await waitUntil(s, () => over() || inv().some(i => i.id === axeId), { timeoutTicks: 8 });
                 }
             }
@@ -3599,7 +3594,7 @@ export async function runEscortedOre(
                 const missing = want - held(s, id);
                 if (missing <= 0) continue;
                 requireEscort(s.bankObservation!()!.items.some(i => i.id === id && i.count >= missing), 'Missing owned supply ' + id + ' ' + s.name);
-                await s.bot.withdrawItem(re, missing, { asNote: false });
+                await withdrawFast(s, re, missing, { asNote: false });
                 requireEscort(await waitUntil(s, () => held(s, id) >= want, { timeoutTicks: 10 }), 'Supply withdrawal unconfirmed ' + s.name);
             }
             await s.bot.closeBank();
@@ -4103,7 +4098,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
             // Deposit any excess normal logs if more than 1 was carried.
             if (keepLog && held(NORMAL_LOGS) > 1) {
                 const extraLog = inv().find(i => i.id === NORMAL_LOGS);
-                if (extraLog) await s.bot.depositItem(extraLog, held(NORMAL_LOGS) - 1);
+                if (extraLog) await depositFast(s, extraLog, held(NORMAL_LOGS) - 1);
             }
         }
         return Math.max(0, oresHere - held(productId));
@@ -4125,46 +4120,36 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
     if (bestBankPick && (!activePick || bestBankPick.item.id !== activePick.item.id)) {
         const row = bankItems().find(i => i.id === bestBankPick.item.id);
         if (row) {
-            await s.bot.withdrawItem(row, 1);
+            await withdrawFast(s, row, 1);
             await waitUntil(s, () => held(row.id) > 0, { timeoutTicks: 5 });
         }
     }
     if (!selectActiveOrePickaxe(s).current) {
         const anyPick = bankItems().find(i => (MINING_PICKAXES_DESC as readonly number[]).includes(i.id));
         if (!anyPick) throw Error('banked rotation mining: no usable pickaxe in pack, worn, or bank');
-        await s.bot.withdrawItem(anyPick, 1);
+        await withdrawFast(s, anyPick, 1);
         await waitUntil(s, () => held(anyPick.id) > 0, { timeoutTicks: 5 });
     }
     // Ensure knife + 1 normal log for 3-tick knife reset (or an axe if we need to chop 1 normal log beside the zoo rocks).
-    if (held(KNIFE) === 0) {
-        const knifeRow = bankItems().find(i => i.id === KNIFE);
-        if (knifeRow) {
-            await s.bot.withdrawItem(knifeRow, 1);
-            await waitUntil(s, () => held(KNIFE) > 0, { timeoutTicks: 5 });
-        }
-    }
-    let withdrewAxeForLog = false;
-    if (held(KNIFE) > 0 && held(NORMAL_LOGS) === 0) {
-        const logRow = bankItems().find(i => i.id === NORMAL_LOGS);
-        if (logRow) {
-            await s.bot.withdrawItem(logRow, 1);
-            await waitUntil(s, () => held(NORMAL_LOGS) > 0, { timeoutTicks: 5 });
+    // One withdraw batch for the knife, one normal log (or an axe to chop one) and the coin reserve.
+    const setup: { id: number; amount: number }[] = [];
+    const knifeBanked = held(KNIFE) === 0 && bankItems().some(i => i.id === KNIFE && i.count > 0);
+    if (knifeBanked) setup.push({ id: KNIFE, amount: 1 });
+    let axeForLog: number | undefined;
+    if ((held(KNIFE) > 0 || knifeBanked) && held(NORMAL_LOGS) === 0) {
+        if (bankItems().some(i => i.id === NORMAL_LOGS && i.count > 0)) {
+            setup.push({ id: NORMAL_LOGS, amount: 1 });
         } else if (isSurfaceWalk && !WOOD_AXES_DESC.some(id => held(id) > 0 || eqNow.some(e => e.id === id))) {
-            const axeRow = WOOD_AXES_DESC.map(id => bankItems().find(i => i.id === id)).find(Boolean);
-            if (axeRow) {
-                await s.bot.withdrawItem(axeRow, 1);
-                await waitUntil(s, () => held(axeRow.id) > 0, { timeoutTicks: 5 });
-                withdrewAxeForLog = true;
-            }
+            axeForLog = WOOD_AXES_DESC.find(id => bankItems().some(i => i.id === id && i.count > 0));
+            if (axeForLog !== undefined) setup.push({ id: axeForLog, amount: 1 });
         }
     }
     if (opts.coinReserve && opts.coinReserve > 0 && held(995) < opts.coinReserve) {
         const coinRow = bankItems().find(i => i.id === 995);
-        if (coinRow && coinRow.count >= opts.coinReserve - held(995)) {
-            await s.bot.withdrawItem(coinRow, opts.coinReserve - held(995));
-            await waitUntil(s, () => held(995) >= opts.coinReserve!, { timeoutTicks: 5 });
-        }
+        if (coinRow && coinRow.count >= opts.coinReserve - held(995)) setup.push({ id: 995, amount: opts.coinReserve - held(995) });
     }
+    if (setup.length) await withdrawManyFast(s, setup);
+    let withdrewAxeForLog = axeForLog !== undefined && held(axeForLog) > 0;
     await s.bot.closeBank().catch(() => undefined);
     await equipUsablePickaxeInPack(s);
 
@@ -4212,12 +4197,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
         trips++;
         await openSiteBank();
         if (withdrewAxeForLog) {
-            for (const id of WOOD_AXES_DESC) {
-                if (!keepExtra.has(id) && held(id) > 0) {
-                    const row = inv().find(i => i.id === id);
-                    if (row) await s.bot.depositItem(row, -1);
-                }
-            }
+            await depositAllFast(s, WOOD_AXES_DESC.filter(id => !keepExtra.has(id) && held(id) > 0));
             withdrewAxeForLog = false;
         }
         banked += await depositMined(true);

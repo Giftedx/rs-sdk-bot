@@ -1470,6 +1470,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:giant-bury-reconcile-from-bow', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '3000', 'giant', 'MAX_KILLS=400', 'BURY_BONES=1', 'BANK_PACK=1', 'RECONCILE_LOADOUT=1', 'PRAYER_TARGET=41'], output: /kills=(\d+)/, timeoutMs: 600_000,
       pass: s => ok(s) && /targetMet=true/.test(s) && /kills=(?:[1-9]|[1-3]\d)\b/.test(s),
       presetConfig: { position: { x: 3092, z: 3496, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 40 }, equipment: [{ id: 861, count: 1, slot: 3 }, { id: 884, count: 35, slot: 13 }], bank: [{ id: 1287, count: 1 }, { id: 333, count: 200 }] } },
+    // A giant run that starts upstairs beside the Camelot Castle chapel altar (2749,3497,1), where the Ironman account
+    // logged out after an altar recharge: the fight walks down before its Edgeville travel.
+    { key: 'extra:giant-bury-from-camelot-upstairs', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '3000', 'giant', 'MAX_KILLS=400', 'BURY_BONES=1', 'BANK_PACK=1', 'RECONCILE_LOADOUT=1', 'PRAYER_TARGET=41'], output: /kills=(\d+)/, timeoutMs: 600_000,
+      pass: s => ok(s) && /targetMet=true/.test(s),
+      presetConfig: { position: { x: 2749, z: 3497, level: 1 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Magic: 82, Prayer: 40 }, equipment: [{ id: 1359, count: 1, slot: 3 }], bank: [{ id: 333, count: 200 }] } },
     { key: 'extra:smith-iron-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '1500', 'PRODUCT_ID=1115', 'MAX_MAKE=25', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":25,"banked":25/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 87 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2351, count: 125 }] } },
     { key: 'extra:magic-alch-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['magic', 'items', 'high-alch', 'iron_platebody', '54', '1500'],
