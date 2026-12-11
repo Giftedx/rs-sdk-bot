@@ -24,3 +24,9 @@ swarm.validate.json
 .playwright-cli/
 bun-linux-x64/
 /data/
+
+# Local SQLite databases (engine, market and cache stores); never source
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
