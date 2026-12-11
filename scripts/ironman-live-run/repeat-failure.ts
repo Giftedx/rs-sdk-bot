@@ -1,0 +1,143 @@
+// A stage that fails twice in a row with the same cause stops: the runner refuses a third login for it until a person
+// fixes the cause while the account is logged out (research/ironman-run-lessons.md fix 5). Each logged-in tick of a
+// repeated failure costs one tick on every open board. An attempt that made progress (attemptProgress) does not count
+// toward the streak, so a long stage that stalls at a new place after each gain keeps going.
+
+import type { StageState } from './stage-receipt';
+
+/** Failures in a row with one signature that end the stage's retries. */
+export const REPEAT_FAILURE_LIMIT = 2;
+
+/** The flag that lets the runner start a stage blocked by a repeat failure, after a person fixed its cause. */
+export const RETRY_REPEAT_FLAG = '--retry-repeat';
+
+export interface FailureStreak {
+    /** The normalized failure text. */
+    signature: string;
+    /** Failures in a row with this signature. */
+    count: number;
+    /** The raw failure text of the last failure, for the RESULT line. */
+    sample: string;
+    release: string;
+    at: string;
+    /** The account state the failed attempt recorded (STAGE_STATE or CHECKPOINT), for the next attempt's comparison. */
+    state?: StageState;
+    /** Why the last attempt counted as progress, when it did. */
+    progress?: string[];
+}
+
+export interface AttemptProgress {
+    progressed: boolean;
+    evidence: string[];
+}
+
+const xpTotal = (s: StageState) => Object.values(s.skills).reduce((a, b) => a + b, 0);
+
+/**
+ * Whether a failed attempt moved the account, from what its log already records:
+ * - a row step that finished (`PLAN_ROW_STEP` with a `RESULT ok` result, plan-row-live.ts runStep);
+ * - XP gained (`LEDGER ... xpGain=<n>` with n > 0, packages/core/src/ledger.ts);
+ * - an account state (STAGE_STATE or CHECKPOINT, stage-receipt.ts parseStageState) with more QP, quests, XP or
+ *   items than the state of the attempt before.
+ * The wait-offline settle line `RESULT ok wait-offline logout` is not a finished step and does not count.
+ */
+export function attemptProgress(log: string, state: StageState | null | undefined, prev: StageState | null | undefined): AttemptProgress {
+    const evidence: string[] = [];
+    let steps = 0;
+    let xp = 0;
+    for (const raw of log.split(/\r?\n/)) {
+        const line = raw.trim();
+        const step = /^PLAN_ROW_STEP\s+(\{.*\})$/.exec(line);
+        if (step) {
+            try {
+                if (/^RESULT ok\b/.test(String((JSON.parse(step[1]!) as { result?: unknown }).result ?? ''))) steps++;
+            } catch { /* a truncated line is not evidence */ }
+            continue;
+        }
+        const ledger = /^LEDGER\b.*\bxpGain=(\d+)/.exec(line);
+        if (ledger) xp += Number(ledger[1]);
+    }
+    if (steps > 0) evidence.push(`${steps} row step(s) finished`);
+    if (xp > 0) evidence.push(`xpGain=${xp}`);
+    if (state && prev) {
+        if (state.qp > prev.qp) evidence.push(`qp ${prev.qp}->${state.qp}`);
+        if (state.completedQuests > prev.completedQuests) evidence.push(`quests ${prev.completedQuests}->${state.completedQuests}`);
+        if (xpTotal(state) > xpTotal(prev)) evidence.push(`state xp +${xpTotal(state) - xpTotal(prev)}`);
+        const gained = Object.entries(state.items ?? {}).filter(([k, n]) => n > (prev.items?.[k] ?? 0)).map(([k]) => k);
+        if (gained.length > 0) evidence.push(`items gained: ${gained.slice(0, 5).join(', ')}`);
+    }
+    return { progressed: evidence.length > 0, evidence };
+}
+
+/** The failure text with volatile numbers (counts, ticks, tiles) replaced, so one cause gives one signature. */
+export function normalizeFailure(text: string): string {
+    return text
+        .replace(/^(?:Error:\s*)+/, '')
+        .replace(/\d+/g, '#')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 300);
+}
+
+/**
+ * The failure text of a stage log: the failed step's result, else the anomaly abort reason, else the last RESULT fail
+ * line, else the run-module failure line, else `fallback`.
+ */
+export function stageFailureText(log: string, fallback: string): string {
+    const lines = log.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const last = (re: RegExp): string | undefined => {
+        for (let i = lines.length - 1; i >= 0; i--) {
+            const m = re.exec(lines[i]!);
+            if (m) return m[1]!.trim();
+        }
+        return undefined;
+    };
+    return last(/PLAN_ROW_STEP_FAILED\s+(.*)$/)
+        // An anomaly line ends with " :: tick=... pos=... combos=[...]", a snapshot that differs on every abort.
+        ?? last(/LIVE_ANOMALY_ABORT:\s*(.*?)(?:\s+::\s.*)?$/)
+        ?? last(/^RESULT fail\s+(.*)$/)
+        ?? last(/^\[run-module\] Stage failed:\s*(.*)$/)
+        ?? fallback;
+}
+
+/**
+ * The streak after a failure with `text`: one more when the signature matches the last failure and the attempt made
+ * no progress, else a new streak of one.
+ */
+export function nextFailureStreak(
+    prev: FailureStreak | undefined,
+    text: string,
+    release: string,
+    at: string,
+    progress: AttemptProgress = { progressed: false, evidence: [] },
+    state?: StageState | null,
+): FailureStreak {
+    const signature = normalizeFailure(text);
+    const count = !progress.progressed && prev && prev.signature === signature ? prev.count + 1 : 1;
+    return {
+        signature, count, sample: text.slice(0, 300), release: release.slice(0, 12), at,
+        ...(state ? { state } : prev?.state ? { state: prev.state } : {}),
+        ...(progress.progressed ? { progress: progress.evidence } : {}),
+    };
+}
+
+export const isRepeatFailure = (streak: FailureStreak | undefined): boolean =>
+    !!streak && streak.count >= REPEAT_FAILURE_LIMIT;
+
+/** The RESULT line of a stage stopped by a repeat failure. */
+export function repeatFailureResult(stageId: string, streak: FailureStreak): string {
+    return `RESULT fail REPEAT_FAILURE ${stageId}: the same failure ${streak.count} times in a row with no progress: ${streak.sample} `
+        + `(fix the cause while logged out, then rerun with ${RETRY_REPEAT_FLAG} ${stageId})`;
+}
+
+/** Whether the runner may log in for a stage: not after a repeat failure, unless the operator names it with the flag. */
+export function repeatFailureBlock(
+    stageId: string,
+    streak: FailureStreak | undefined,
+    args: readonly string[],
+): string | null {
+    if (!isRepeatFailure(streak)) return null;
+    const i = args.indexOf(RETRY_REPEAT_FLAG);
+    if (i >= 0 && args[i + 1] === stageId) return null;
+    return repeatFailureResult(stageId, streak!);
+}

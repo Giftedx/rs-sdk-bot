@@ -60,6 +60,13 @@ export const ARRAV_SPOTS = [
 ];
 
 type Q = Awaited<ReturnType<typeof openQuest>>;
+
+// Starts `start` at the first call and returns the same promise to every later call.
+export function onceStart<T>(start: () => Promise<T>): () => Promise<T> {
+    let p: Promise<T> | undefined;
+    return () => p ??= start();
+}
+
 export async function runQuestArrav(): Promise<void> {
 let m: Q | undefined;
 const h: Q = await openQuest({ name: HELPER, cap: 6000, others: () => m ? [m.s] : [], burst: true });
@@ -102,7 +109,9 @@ async function searchFor(q: Q, label: string, l: { id: number; x: number; z: num
 }
 
 // ---- The helper's Phoenix part (done once, before the main arrives) ----
-async function helperPart(q: Q): Promise<void> {
+// `lastStretch` is called when the helper holds both crossbows and the Phoenix half: only the walk to the meeting tile
+// is left.
+async function helperPart(q: Q, lastStretch: () => void = () => {}): Promise<void> {
     const under = () => (q.pos()?.worldZ ?? 0) > 6000;
     if (q.cnt(995) < 20) {
         const p = q.pos();
@@ -179,6 +188,7 @@ async function helperPart(q: Q): Promise<void> {
     }
     if (q.cnt(ITEM.crossbow) < 2) await q.fail(`crossbows ${q.cnt(ITEM.crossbow)}`);
     q.milestone('h-crossbows');
+    lastStretch();
     await q.climb('store down', () => q.findLoc(l => l.x === LOC.storeLadder.x && l.z === LOC.storeLadder.z && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))) ?? { ...LOC.storeLadder, id: 1746 }, /climb-down/i, () => q.lvl() === 0);
     await q.walk('store door out', [{ x: LOC.storeDoor.x, z: LOC.storeDoor.z, tol: 0 }]);
     await q.step('store door out', () => q.opLoc(loc(q, LOC.storeDoor), 1), () => (q.pos()?.worldZ ?? 0) > LOC.storeDoor.z, 10, 4);
@@ -187,14 +197,10 @@ async function helperPart(q: Q): Promise<void> {
 }
 
 try {
-    // Run the main's early Black Arm steps (tramp -> katrine 1 -> baMeet) concurrently while the helper finishes Phoenix.
-    m = await openQuest({ name: MAIN, cap: 1500, others: () => [h.s], burst: true });
-    const q = m;
-    const mainDone = done(q), helperDone = done(h);
-    let mainTicks = -1;
-    const sees = (a: Q, name: string) => (a.st()?.nearbyPlayers ?? []).some((p: any) => p.name.toLowerCase() === name.toLowerCase());
-
-    const mainPrep = async () => {
+    // The main logs in only for the helper's last stretch. Its early Black Arm steps (tramp -> katrine 1 -> baMeet) are
+    // much shorter than the helper's Phoenix part, so the helper waits for the main, not the main for the helper: each
+    // logged-in tick of the main costs every open board, and a tick of the helper costs none.
+    const mainPrep = async (q: Q) => {
         if (q.cheb(AT.tramp.x, AT.tramp.z) > 8) await q.walk('main to tramp', [{ x: AT.tramp.x, z: AT.tramp.z + 1, tol: 2 }]);
         // 1. The tramp: "Is there anything down this alleyway?", "Do you think they would let me join?" sets 1.
         await q.talk('tramp', NPC.tramp, [/anything down this alleyway/i, /would let me join/i], () => q.sawText(/lady down there called katrine/i), AT.tramp);
@@ -214,11 +220,21 @@ try {
         await q.openDoor('katrine door 1 out', 3196, 3384);
         await q.walk('to ba meet', [{ x: AT.baMeet.x, z: AT.baMeet.z, tol: 1 }]);
     };
+    const mainReady = onceStart(async () => {
+        const opened = await openQuest({ name: MAIN, cap: 1500, others: () => [h.s], burst: true });
+        m = opened;
+        await mainPrep(opened);
+        return opened;
+    });
 
     await Promise.all([
-        !READY ? helperPart(h) : h.walk('helper ready to ba meet', [{ x: AT.baMeet.x, z: AT.baMeet.z, tol: 1 }]),
-        mainPrep(),
+        !READY ? helperPart(h, () => { mainReady().catch(() => {}); }) : h.walk('helper ready to ba meet', [{ x: AT.baMeet.x, z: AT.baMeet.z, tol: 1 }]),
+        READY ? mainReady() : Promise.resolve(),
     ]);
+    const q = await mainReady();
+    const mainDone = done(q), helperDone = done(h);
+    let mainTicks = -1;
+    const sees = (a: Q, name: string) => (a.st()?.nearbyPlayers ?? []).some((p: any) => p.name.toLowerCase() === name.toLowerCase());
     const helperPrep = h.T();
     if (!h.has(ITEM.half1) || h.cnt(ITEM.crossbow) < 2) await h.fail('helper not ready');
     console.log(`MILESTONE helper-ready ${helperPrep}`);

@@ -9,11 +9,11 @@ import { isLocalServer } from '../localserver';
 import { hasSimStopFile, hasStopFile, simBotsDir } from '../practice-paths';
 import type { Account, World } from '../world';
 import {
+    attachLedger,
     attachTickStallWatch,
     awaitBotReady,
     deathRecoveries,
     eatGuards,
-    ledgers,
     openHooks,
     prayerGuards,
     randomEvents,
@@ -37,6 +37,7 @@ import {
 } from './rules';
 import { finish } from './settle';
 import { currentHostedScope } from './host-scope';
+import { RELOG_REOPEN, setRelogHook } from './relog';
 import { appendShopSeen, shopSeenWatcher } from '../shop-seen';
 
 const NO_GUARD_SCRIPT_RE = /^quest|microbot/i;
@@ -249,9 +250,9 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         s as any,
         () => randomEvents.get(s)?.lastAction() ?? null,
         Math.max(stallLimit, 300),
-        { script: scriptId, phase: () => activeStatusPhase(name) },
+        { script: scriptId, phase: () => activeStatusPhase(name), fromLogin: true },
     );
-    ledgers.set(s, led);
+    attachLedger(s, led);
     // Random events (dryad, genie, lost axe...) and valuable ground items share one watcher (packages/core/src/randomevents.ts,
     // packages/core/src/loot.ts). RANDOM_EVENTS=0 turns the events off and LOOT_WATCH=0 the pickup; a record run never loots.
     // Death recovery needs the watcher's gate too: it starts the watcher with events and loot off.
@@ -414,5 +415,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     if (process.env.SIM_LOCKSTEP !== '1') {
         ensureLiveGcTimer();
     }
+    // A relog (relog.ts) logs in again with the same options, so the script's stop callbacks follow the new session.
+    setRelogHook(s, RELOG_REOPEN, () => openBot(name, opts));
     return s;
 }

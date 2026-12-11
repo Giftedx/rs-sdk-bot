@@ -1,3 +1,4 @@
+import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { existsSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
@@ -3218,6 +3219,7 @@ export async function runGenericCombatSession(
         let stuckWalks = 0;
         const failedLootUntil = new Map<string, number>();
         const approachUntil = new Map<number, number>();
+        await applyOpenBoardStyle(s.sdk, `combat ${TARGET_KEY}`);
         try {
             while (!alreadyUntilHeld && !over() && !lifeDied() && (!cleanupScope || !stopCheck())) {
             if (until.allSatisfied()) break;
