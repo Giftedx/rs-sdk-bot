@@ -7,6 +7,7 @@ import{readFileSync}from'node:fs';
 import{parseJm2}from'../../packages/knowledge/src/jm2';
 import{startPrayerGuard}from'../../packages/core/src/prayer-guard';
 import{LEGENDS_ITEMS,legendsContext,legendsLoginOwner,finishLegendsOwned,legendsPotionWindows,legendsPackEffect,legendsMapEffect,legendsMapAttempt,legendsTrainingOptions,validateLegendsOrder,runLegends,type LegendsOrder}from'./quest-legends-owned';
+import { LEGENDS_BLESS_MAX_PRAYER, shouldBurnLegendsBlessPrayer } from '../../packages/workers/src/quest/legends-helpers';
 const order:LegendsOrder={account:'legendsunit',server:'localhost:19081',cap:40000,returnTicks:4000,xpRate:25,maximumTrials:12,maximumFood:60,maximumDoses:30,coinBudget:3000,training:['Herblore','Agility','Thieving','Prayer']};
 test('Legends finite order rejects unknown training, exhausted return budget and unbounded trials',()=>{expect(()=>validateLegendsOrder(order)).not.toThrow();for(const patch of[{maximumTrials:21},{maximumDoses:61},{returnTicks:40000},{xpRate:0},{training:['Ranged','Attack','Attack','Attack']}])expect(()=>validateLegendsOrder({...order,...patch} as LegendsOrder)).toThrow();expect(legendsTrainingOptions('Herblore').map(r=>r.source)).toEqual(['Go to Skill Menu 2','Go to Skill Menu 3','Go to Skill Menu 4','^\\* Herblore \\*$']);});
 test('whole pack effects reject an unrelated debit, missing gem debit or extra quest reward',()=>{const before={995:37,1609:1,385:5};expect(legendsPackEffect(before,{995:37,385:5},{1609:-1})).toBe(true);expect(legendsPackEffect(before,{995:36,385:5},{1609:-1})).toBe(false);expect(legendsPackEffect(before,{995:37,385:5,730:1},{1609:-1})).toBe(false);expect(legendsPackEffect(before,before,{1609:-1})).toBe(false);});
@@ -201,4 +202,18 @@ test('blessing restores Prayer from 37 to 42 with one observed owned dose', asyn
   await care.poll(42);
   expect(inputs).toBe(1);
  } finally { clearInterval(timer); }
+});
+
+test('Legends gujuo_bless_bowl prayer burn runs above 57 using scoped holdPrayer without PRAYER_GUARD=0 gating', () => {
+ expect(LEGENDS_BLESS_MAX_PRAYER).toBe(57);
+ expect(shouldBurnLegendsBlessPrayer(63)).toBe(true);
+ expect(shouldBurnLegendsBlessPrayer(57)).toBe(false);
+ expect(shouldBurnLegendsBlessPrayer(42)).toBe(false);
+ const src = readFileSync('scripts/generated/quest-legends.ts', 'utf8');
+ const burnStart = src.indexOf("walk('bless spot', GUJUO_SPOT, 1)");
+ const burnEnd = src.indexOf("q.has(ITEM.bowlBless)", burnStart);
+ const burnSection = src.slice(burnStart, burnEnd);
+ expect(burnSection).toContain('shouldBurnLegendsBlessPrayer(prayer())');
+ expect(burnSection).toContain('q.holdPrayer()');
+ expect(burnSection).not.toMatch(/process\.env\.PRAYER_GUARD\s*===\s*['"]0['"]/);
 });

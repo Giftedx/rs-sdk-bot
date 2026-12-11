@@ -438,3 +438,9 @@ export function shiloSwapLoadout(
     addFood(out, bank, 14);
     return out;
 }
+
+export const LEGENDS_BLESS_MAX_PRAYER = 57;
+
+export function shouldBurnLegendsBlessPrayer(points: number): boolean {
+    return points > LEGENDS_BLESS_MAX_PRAYER;
+}

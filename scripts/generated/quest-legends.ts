@@ -16,9 +16,11 @@ import { settle } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import {
+    LEGENDS_BLESS_MAX_PRAYER,
     LEGENDS_FOOD_PRIORITY,
     createTrainingPicker,
     decideKharaziBeltStep,
+    shouldBurnLegendsBlessPrayer,
 } from '../../packages/workers/src/quest/legends-helpers';
 
 const MAIN = process.argv[2]!;
@@ -448,18 +450,22 @@ try {
         q.milestone('bowl');
         await beltSouth('in B');
         await walk('bless spot', GUJUO_SPOT, 1);
-        if (process.env.PRAYER_GUARD === '0') {
-            // When prayer-guard is disabled, high-prayer helper presets burn down toward 57 before meditation.
+        if (shouldBurnLegendsBlessPrayer(prayer())) {
             const BURN = [9, 10, 11, 12, 13, 14];
             const active = (i: number) => !!(q.st() as any)?.prayers?.activePrayers?.[i];
-            for (let t = 0; t < 200 && prayer() > 57; t++) {
-                await q.guard('burn prayer');
-                if (t % 4 === 0) for (const i of BURN) if (!active(i)) await q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
-                await q.waitTicks(1);
-            }
-            for (let t = 0; t < 4 && BURN.some(active); t++) {
-                for (const i of BURN) if (active(i)) await q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
-                await q.waitTicks(1);
+            const burnHold = q.holdPrayer();
+            try {
+                for (let t = 0; t < 200 && shouldBurnLegendsBlessPrayer(prayer()); t++) {
+                    await q.guard('burn prayer');
+                    if (t % 4 === 0) for (const i of BURN) if (!active(i)) await q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
+                    await q.waitTicks(1);
+                }
+            } finally {
+                for (let t = 0; t < 4 && BURN.some(active); t++) {
+                    for (const i of BURN) if (active(i)) await q.s.direct({ type: 'togglePrayer', prayerIndex: i, reason: 'SDK' });
+                    await q.waitTicks(1);
+                }
+                burnHold.release();
             }
         }
         for (let k = 0; k < 20 && !q.has(ITEM.bowlBless); k++) {
