@@ -1,3 +1,4 @@
+import { isGameText } from '../game-messages';
 import type { Session } from '../inprocess';
 import { createFleeGuard } from './combat';
 import { createIfReaderAccessor, createPathFinderAccessor, loadDanger } from './data';
@@ -42,7 +43,7 @@ function createMessageTracker(s: Session) {
             seen = maxTick;
         },
         any: (re: RegExp) => {
-            for (let i = 0; i < fresh.length; i++) if (re.test(fresh[i].text ?? '')) return true;
+            for (let i = 0; i < fresh.length; i++) if (isGameText(fresh[i]) && re.test(fresh[i].text ?? '')) return true;
             return false;
         },
     };

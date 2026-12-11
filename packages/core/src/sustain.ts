@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {parseConfigs} from '../../knowledge/src/config';
+import {gameText,messagesAfter,nextSeenTick} from './game-messages';
 import {objPackIds} from './obj-pack';
 import {waitUntil,type TickSource} from './ticks';
 import {isServiceWindowOpen} from './windows';
@@ -375,7 +376,7 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
  // An eat of the guard in the last ticks still holds the food delay: the first eat here waits for it.
  let stopped=false,draining=false,failure:string|null=null,off=()=>{},lastSent=held.ateAt,prevHp:number|undefined,damagedAt=-Infinity;
  const initMsgs=(s.sdk.getState() as any)?.gameMessages;
- let poisonMsgCount=Array.isArray(initMsgs)?initMsgs.length:0,poisoned=false,lastCureTick=-Infinity;
+ let poisonSeenTick=nextSeenTick(Array.isArray(initMsgs)?initMsgs:[],-1),poisoned=false,lastCureTick=-Infinity;
  const ac=new AbortController();
  const initial=s.sdk.getState()?.player,lifeId=initial?.lifeId,respawns=initial?.respawnCount??0;
  const count=(st:any,id:number)=>{
@@ -431,13 +432,12 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
   if(curePoison){
    const msgs=(state as any)?.gameMessages;
    if(Array.isArray(msgs)){
-    if(msgs.length<poisonMsgCount)poisonMsgCount=0;
-    for(let i=poisonMsgCount;i<msgs.length;i++){
-     const txt=String(msgs[i]?.text??'');
+    for(const m of gameText(messagesAfter(msgs,poisonSeenTick))){
+     const txt=String(m.text??'');
      if(/you have been poisoned/i.test(txt))poisoned=true;
      else if(/cured|antipoison/i.test(txt))poisoned=false;
     }
-    poisonMsgCount=msgs.length;
+    poisonSeenTick=nextSeenTick(msgs,poisonSeenTick);
    }
   }
   const serviceWindow=isServiceWindowOpen(state);

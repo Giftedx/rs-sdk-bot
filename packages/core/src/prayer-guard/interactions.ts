@@ -1,3 +1,4 @@
+import { isGameText } from '../game-messages';
 import { npcDead } from './threats';
 import type { Action } from './types';
 import { isServiceWindowOpen } from '../windows';
@@ -153,7 +154,7 @@ export function createFishingSync() {
         if (msgs?.length) {
             for (let i = 0; i < msgs.length; i++) {
                 const m = msgs[i], t = m.tick ?? -1;
-                if (isFishing && !cast && t > fishSeen && FISH_START.test(m.text ?? '')) cast = true;
+                if (isFishing && !cast && t > fishSeen && isGameText(m) && FISH_START.test(m.text ?? '')) cast = true;
                 if (t > fishSeen) fishSeen = t;
             }
         }
