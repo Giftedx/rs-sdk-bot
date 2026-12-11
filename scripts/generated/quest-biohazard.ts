@@ -89,25 +89,40 @@ try {
     const intoElena = async (label: string) => { await q.walk(`${label} to door`, [{ x: ELENA_DOOR.x, z: ELENA_DOOR.z, tol: 0 }]); await cross(label, ELENA_DOOR, /^open$/i, () => z() < ELENA_DOOR.z); };
     // An account that holds the distillator is at step 7 already (a run that stopped inside West Ardougne): steps 1
     // to 7 would talk to Elena in East Ardougne, which it cannot reach.
-    if (!q.has(ITEM.distillator)) {
-        // 1. Elena: "I'll try to retrieve it for you." sets 1 (elena.rs2:118-134).
-        await q.talk('elena 1', /^elena$/i, [/i'll try to retrieve it for you/i], () => q.sawText(/he lives next to the chapel/i), ELENA, 80);
-        q.milestone(1);
+    // BH_FROM=<varp stage>, else the stage that the quest sweep read from a started journal (packages/workers/src/quest/
+    // resume.ts biohazardJournalStage), starts at that stage from the start tile in Elena's house. Omart takes the bot
+    // over the wall again at stages 4-7 (omart.rs2:6-19). At stage 7 without the distillator the crate gives another
+    // (quest_biohazard.rs2:147-156), so step 7 runs again from the nurse's cupboard.
+    const from = q.stageFrom('BH_FROM');
+    if (!q.has(ITEM.distillator) && from <= 7) {
+        if (from <= 0) {
+            // 1. Elena: "I'll try to retrieve it for you." sets 1 (elena.rs2:118-134).
+            await q.talk('elena 1', /^elena$/i, [/i'll try to retrieve it for you/i], () => q.sawText(/he lives next to the chapel/i), ELENA, 80);
+            q.milestone(1);
+        }
         await outOfElena('elena door out');
-        // 2. Jerico: 2 (jerico.rs2:34-44). His cupboard gives the birdfeed; the pigeons behind his house.
-        // His house door (loc_1530 at 2610,3324, east edge, maps/m40_51.jm2): shut, the talk is rejected.
-        await q.walk('to jerico', [{ x: JERICO.x, z: JERICO.z, tol: 5 }]);
-        await q.openDoor('jerico door', 2610, 3324);
-        await q.talk('jerico', /^jerico$/i, [], () => q.sawText(/omart is waiting for you/i), JERICO, 60);
-        q.milestone(2);
-        await search('cupboard', JERICO_CUPBOARD, () => q.has(ITEM.feed));
-        await q.walk('to pigeons', [{ x: PIGEONS.x - 1, z: PIGEONS.z, tol: 1 }]);
-        await pickup('pigeons', ITEM.pigeons);
-        // 3-4. The birdfeed on the watch tower (3), the pigeons opened in its zone (4) (quest_biohazard.rs2:24-52).
-        await q.walk('to tower', [{ x: TOWER_SPOT.x, z: TOWER_SPOT.z, tol: 1 }]);
-        await q.step('birdfeed', () => q.useOnLoc(ITEM.feed, q.findLoc(l => l.id === TOWER.id && l.distance <= 8) ?? TOWER), () => !q.has(ITEM.feed), 10, 4);
-        await q.step('pigeons', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.pigeons)!, optionIndex: 1, reason: 'SDK' }), () => !q.has(ITEM.pigeons), 8, 4);
-        q.milestone(4);
+        if (from <= 1) {
+            // 2. Jerico: 2 (jerico.rs2:34-44). His cupboard gives the birdfeed; the pigeons behind his house.
+            // His house door (loc_1530 at 2610,3324, east edge, maps/m40_51.jm2): shut, the talk is rejected.
+            await q.walk('to jerico', [{ x: JERICO.x, z: JERICO.z, tol: 5 }]);
+            await q.openDoor('jerico door', 2610, 3324);
+            await q.talk('jerico', /^jerico$/i, [], () => q.sawText(/omart is waiting for you/i), JERICO, 60);
+            q.milestone(2);
+        }
+        if (from <= 2) {
+            await search('cupboard', JERICO_CUPBOARD, () => q.has(ITEM.feed));
+        }
+        if (from <= 3) {
+            await q.walk('to pigeons', [{ x: PIGEONS.x - 1, z: PIGEONS.z, tol: 1 }]);
+            await pickup('pigeons', ITEM.pigeons);
+        }
+        if (from <= 3) {
+            // 3-4. The birdfeed on the watch tower (3), the pigeons opened in its zone (4) (quest_biohazard.rs2:24-52).
+            await q.walk('to tower', [{ x: TOWER_SPOT.x, z: TOWER_SPOT.z, tol: 1 }]);
+            await q.step('birdfeed', () => q.useOnLoc(ITEM.feed, q.findLoc(l => l.id === TOWER.id && l.distance <= 8) ?? TOWER), () => !q.has(ITEM.feed), 10, 4);
+            await q.step('pigeons', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.pigeons)!, optionIndex: 1, reason: 'SDK' }), () => !q.has(ITEM.pigeons), 8, 4);
+            q.milestone(4);
+        }
         // 5. Omart: "Ok, lets do it." over the wall (omart.rs2:10-37, quest_biohazard.rs2:54-68).
         const ladders = () => q.msgCount(/climb up the rope ladder/i);
         await q.talk('omart', /^omart$/i, [/ok, lets do it/i], () => ladders() >= 1, OMART, 60);
@@ -115,17 +130,19 @@ try {
         if (x() > 2556) await q.fail('omart ladder');
         q.milestone(5);
         // 6. The rotten apple in the mourners' stew (6) (quest_biohazard.rs2:70-81).
-        await q.walk('to apple', [{ x: APPLE.x, z: APPLE.z, tol: 1 }]);
-        await pickup('apple', ITEM.apple);
-        // The cauldron stands in a railed yard; the fence (mournerstewfence 2068 at 2541,3331, east edge) is climbed over
-        // (general_use/scripts/fence.rs2:1-27). From outside the rail the apple gets "I can't reach that!".
-        const FENCE = { id: 2068, x: 2541, z: 3331 };
-        await q.walk('to fence', [{ x: FENCE.x, z: FENCE.z, tol: 0 }]);
-        await cross('fence in', FENCE, /climb-over/i, () => x() > FENCE.x);
-        await q.step('apple', () => q.useOnLoc(ITEM.apple, q.locAt(CAULDRON.x, CAULDRON.z) ?? CAULDRON), () => !q.has(ITEM.apple), 10, 4);
-        await q.waitUntil(() => sawMsg(/quickly dissolves/i), 10);
-        await cross('fence out', FENCE, /climb-over/i, () => x() <= FENCE.x);
-        q.milestone(6);
+        if (from <= 5) {
+            await q.walk('to apple', [{ x: APPLE.x, z: APPLE.z, tol: 1 }]);
+            await pickup('apple', ITEM.apple);
+            // The cauldron stands in a railed yard; the fence (mournerstewfence 2068 at 2541,3331, east edge) is climbed over
+            // (general_use/scripts/fence.rs2:1-27). From outside the rail the apple gets "I can't reach that!".
+            const FENCE = { id: 2068, x: 2541, z: 3331 };
+            await q.walk('to fence', [{ x: FENCE.x, z: FENCE.z, tol: 0 }]);
+            await cross('fence in', FENCE, /climb-over/i, () => x() > FENCE.x);
+            await q.step('apple', () => q.useOnLoc(ITEM.apple, q.locAt(CAULDRON.x, CAULDRON.z) ?? CAULDRON), () => !q.has(ITEM.apple), 10, 4);
+            await q.waitUntil(() => sawMsg(/quickly dissolves/i), 10);
+            await cross('fence out', FENCE, /climb-over/i, () => x() <= FENCE.x);
+            q.milestone(6);
+        }
         // 7. The nurse's cupboard gives the doctors' gown (quest_biohazard.rs2:83-90); worn, it opens the HQ doors
         // (doors.rs2:1-13,56-66). Upstairs a sick mourner (mournerstew2) dies with the key (mourner.rs2:68-79); the key
         // opens the gate; the crate gives the distillator (7) (quest_biohazard.rs2:92-128).
@@ -138,8 +155,10 @@ try {
             await q.s.direct({ type: 'walkTo', x: 2518, z: 3275, running: true, reason: 'SDK' });
             await q.waitUntil(() => q.near(2518, 3275, 0), 4);
         }
-        await search('nurse cupboard', NURSE_CUPBOARD, () => q.has(ITEM.doctor));
-        await wear('doctor gown', ITEM.doctor);
+        if (!q.s.sdk.getEquipment().some((e: any) => e.id === ITEM.doctor)) {
+            await search('nurse cupboard', NURSE_CUPBOARD, () => q.has(ITEM.doctor));
+            await wear('doctor gown', ITEM.doctor);
+        }
         await q.walk('to hq', [{ x: HQ_DOOR.x, z: HQ_DOOR.z, tol: 0 }]);
         await cross('hq door', HQ_DOOR, /^open$/i, () => z() > HQ_DOOR.z);
         // The stairs room door (loc_1530 at 2546,3325, east edge, maps/m39_51.jm2): shut, the stairs click gets
@@ -228,16 +247,23 @@ try {
         if (x() <= 2557) await outByKilron();
     }
     // 8. Elena: the distillator gives three vials and the sample (10) (elena.rs2:61-99).
-    await intoElena('elena door in');
-    // Her script closes the dialog twice with p_delay(2) before it gives the items (elena.rs2:70-99); a new click in
-    // that gap cancels it (a trial handed the distillator twice), so the bot clicks once and waits.
-    await q.step('elena 2', () => { const e = q.npc(/^elena$/i); return e ? q.talkTo(e) : q.waitTicks(1); }, () => q.dialogOpen(), 15, 4);
-    for (let i = 0; i < 80 && !(q.has(ITEM.sample) && !q.dialogOpen()); i++) {
-        if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10);
-        else await q.waitTicks(1);
+    if (from <= 7) {
+        await intoElena('elena door in');
+        // Her script closes the dialog twice with p_delay(2) before it gives the items (elena.rs2:70-99); a new click in
+        // that gap cancels it (a trial handed the distillator twice), so the bot clicks once and waits.
+        await q.step('elena 2', () => { const e = q.npc(/^elena$/i); return e ? q.talkTo(e) : q.waitTicks(1); }, () => q.dialogOpen(), 15, 4);
+        for (let i = 0; i < 80 && !(q.has(ITEM.sample) && !q.dialogOpen()); i++) {
+            if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10);
+            else await q.waitTicks(1);
+        }
+        if (!q.has(ITEM.sample)) await q.fail('elena: no sample');
+        q.milestone(10);
+    } else if (from === 10) {
+        // A resume at stage 10 starts in Elena's house: she replaces a lost vial or the sample (elena.rs2:31-48), and a
+        // sample that a teleport destroyed on the way here comes back.
+        const kit = [ITEM.sample, ITEM.honey, ITEM.broline, ITEM.ethenea];
+        await q.talk('elena replace', /^elena$/i, [/lost some of the stuff/i], () => kit.every((id) => q.has(id)), ELENA, 60);
     }
-    if (!q.has(ITEM.sample)) await q.fail('elena: no sample');
-    q.milestone(10);
     // 9. The walk to Rimmington: a teleport destroys the plague sample (skill_magic/scripts/spells/teleport.rs2:94-97),
     // and the chemist and Guidor both need it (chemist.rs2:52-54, guidor.rs2:47-50). The chemist's door (loc_1533 at
     // 2932,3213, north edge, maps/m45_50.jm2); "It's ok, I'm Elena's friend.", "I just need some touch paper for a guy
@@ -258,67 +284,71 @@ try {
         }
         if (q.lvl() !== 0) await q.fail(label);
     };
-    await outOfElena('elena door out 2');
-    await q.walk('to barnaby', [{ x: 2679, z: 3275, tol: 3 }]);
-    await q.talk('barnaby', /^captain barnaby$/i, [/^yes please/i], () => q.lvl() === 1 && q.near(2775, 3234, 8), { x: 2679, z: 3275 }, 60, true);
-    await q.converse([], () => !q.dialogOpen(), 10);
-    await disembark('brimhaven gangplank');
-    await q.walk('to musa customs', [{ x: 2953, z: 3148, tol: 3 }]);
-    await q.talk('customs', /^customs officer$/i, [/can i journey on this ship/i, /search away, i have nothing to hide/i, /^ok\.?$/i], () => q.lvl() === 1 && q.near(3032, 3217, 8), { x: 2954, z: 3147 }, 80, true);
-    await q.converse([], () => !q.dialogOpen(), 10);
-    await disembark('sarim gangplank');
-    q.milestone('sarim');
-    await q.walk('to rimmington', [{ x: 2932, z: 3214, tol: 1 }]);
-    await q.openDoor('chemist door', 2932, 3213);
-    await q.talk('chemist', /^chemist$/i, [/i'm elena's friend/i, /touch paper for a guy called guidor/i], () => q.has(ITEM.paper), CHEMIST, 120);
-    q.milestone(12);
-    const give = async (label: string, re: RegExp, opt: RegExp, item: number): Promise<void> => {
-        await q.talk(label, re, [opt], () => !q.has(item), BOYS, 60);
-    };
-    await give('hops', /^hops$/i, /vial of sulphuric broline/i, ITEM.broline);
-    await give('chancy', /^chancy$/i, /vial of liquid honey/i, ITEM.honey);
-    await give('devinci', /^devinci$/i, /vial of ethenea/i, ITEM.ethenea);
-    q.milestone('errands');
-    // 10. The walk to Varrock (the sample again); the three vials back at the Dancing Donkey Inn; the priest gown and
-    // robe worn open Guidor's door (quest_biohazard.rs2:1-15); Guidor (14, guidor.rs2:15-72).
-    // The inn is outside the east gate (guidorgatelclosed 2050 at 3264,3405, west edge); the walk reaches it only
-    // through the gate, and the gate guard searches the bot first (areas/area_varrock/scripts/east_gate.rs2:9-37).
-    // In a trial the walker clicked the gate again after the search and went back in, three times, to the tick cap;
-    // the bot clicks it once and waits.
-    const VGATE = { id: 2050, x: 3264, z: 3405 };
-    await q.walk('to varrock gate', [{ x: VGATE.x - 1, z: VGATE.z, tol: 0 }]);
-    for (let i = 0; i < 3 && x() < VGATE.x; i++) {
-        await q.guard('varrock gate');
-        if (!q.dialogOpen()) { const g = q.locAt(VGATE.x, VGATE.z) ?? VGATE; await q.opLoc(g, q.opIndex(g, /^open$/i)); }
-        for (let k = 0; k < 30 && x() < VGATE.x; k++) { await q.converse([], () => !q.dialogOpen(), 1); await q.waitTicks(1); }
+    if (from <= 10) {
+        await outOfElena('elena door out 2');
+        await q.walk('to barnaby', [{ x: 2679, z: 3275, tol: 3 }]);
+        await q.talk('barnaby', /^captain barnaby$/i, [/^yes please/i], () => q.lvl() === 1 && q.near(2775, 3234, 8), { x: 2679, z: 3275 }, 60, true);
+        await q.converse([], () => !q.dialogOpen(), 10);
+        await disembark('brimhaven gangplank');
+        await q.walk('to musa customs', [{ x: 2953, z: 3148, tol: 3 }]);
+        await q.talk('customs', /^customs officer$/i, [/can i journey on this ship/i, /search away, i have nothing to hide/i, /^ok\.?$/i], () => q.lvl() === 1 && q.near(3032, 3217, 8), { x: 2954, z: 3147 }, 80, true);
+        await q.converse([], () => !q.dialogOpen(), 10);
+        await disembark('sarim gangplank');
+        q.milestone('sarim');
+        await q.walk('to rimmington', [{ x: 2932, z: 3214, tol: 1 }]);
+        await q.openDoor('chemist door', 2932, 3213);
+        await q.talk('chemist', /^chemist$/i, [/i'm elena's friend/i, /touch paper for a guy called guidor/i], () => q.has(ITEM.paper), CHEMIST, 120);
+        q.milestone(12);
+        const give = async (label: string, re: RegExp, opt: RegExp, item: number): Promise<void> => {
+            await q.talk(label, re, [opt], () => !q.has(item), BOYS, 60);
+        };
+        await give('hops', /^hops$/i, /vial of sulphuric broline/i, ITEM.broline);
+        await give('chancy', /^chancy$/i, /vial of liquid honey/i, ITEM.honey);
+        await give('devinci', /^devinci$/i, /vial of ethenea/i, ITEM.ethenea);
+        q.milestone('errands');
+        // 10. The walk to Varrock (the sample again); the three vials back at the Dancing Donkey Inn; the priest gown and
+        // robe worn open Guidor's door (quest_biohazard.rs2:1-15); Guidor (14, guidor.rs2:15-72).
+        // The inn is outside the east gate (guidorgatelclosed 2050 at 3264,3405, west edge); the walk reaches it only
+        // through the gate, and the gate guard searches the bot first (areas/area_varrock/scripts/east_gate.rs2:9-37).
+        // In a trial the walker clicked the gate again after the search and went back in, three times, to the tick cap;
+        // the bot clicks it once and waits.
+        const VGATE = { id: 2050, x: 3264, z: 3405 };
+        await q.walk('to varrock gate', [{ x: VGATE.x - 1, z: VGATE.z, tol: 0 }]);
+        for (let i = 0; i < 3 && x() < VGATE.x; i++) {
+            await q.guard('varrock gate');
+            if (!q.dialogOpen()) { const g = q.locAt(VGATE.x, VGATE.z) ?? VGATE; await q.opLoc(g, q.opIndex(g, /^open$/i)); }
+            for (let k = 0; k < 30 && x() < VGATE.x; k++) { await q.converse([], () => !q.dialogOpen(), 1); await q.waitTicks(1); }
+        }
+        if (x() < VGATE.x) await q.fail('varrock gate');
+        await q.converse([], () => !q.dialogOpen(), 6);
+        await q.dash('to inn', INN.x, INN.z, 3, 30);
+        await q.talk('hops 2', /^hops$/i, [], () => q.has(ITEM.broline), INN, 60);
+        await q.talk('chancy 2', /^chancy$/i, [], () => q.has(ITEM.honey), INN, 60);
+        await q.talk('devinci 2', /^devinci$/i, [], () => q.has(ITEM.ethenea), INN, 60);
+        q.milestone('vials');
+        await wear('priest gown', ITEM.gown);
+        await wear('priest robe', ITEM.robe);
+        await q.walk('to guidor', [{ x: GUIDOR_DOOR.x, z: GUIDOR_DOOR.z, tol: 0 }]);
+        await cross('guidor door', GUIDOR_DOOR, /^open$/i, () => x() > GUIDOR_DOOR.x);
+        await q.talk('guidor', /^guidor$/i, [/assistance in stopping a plague/i, /sent by your old pupil elena/i, /that's why elena wanted you/i], () => q.sawText(/the only question is/i), GUIDOR, 120);
+        q.milestone(14);
     }
-    if (x() < VGATE.x) await q.fail('varrock gate');
-    await q.converse([], () => !q.dialogOpen(), 6);
-    await q.dash('to inn', INN.x, INN.z, 3, 30);
-    await q.talk('hops 2', /^hops$/i, [], () => q.has(ITEM.broline), INN, 60);
-    await q.talk('chancy 2', /^chancy$/i, [], () => q.has(ITEM.honey), INN, 60);
-    await q.talk('devinci 2', /^devinci$/i, [], () => q.has(ITEM.ethenea), INN, 60);
-    q.milestone('vials');
-    await wear('priest gown', ITEM.gown);
-    await wear('priest robe', ITEM.robe);
-    await q.walk('to guidor', [{ x: GUIDOR_DOOR.x, z: GUIDOR_DOOR.z, tol: 0 }]);
-    await cross('guidor door', GUIDOR_DOOR, /^open$/i, () => x() > GUIDOR_DOOR.x);
-    await q.talk('guidor', /^guidor$/i, [/assistance in stopping a plague/i, /sent by your old pupil elena/i, /that's why elena wanted you/i], () => q.sawText(/the only question is/i), GUIDOR, 120);
-    q.milestone(14);
     // 11. Ardougne teleport; Elena (15, elena.rs2:18-28); King Lathas: "I don't understand..." queues the completion
     // (king_lathas.rs2:41-68).
-    if (canArdougneTele()) {
-        await q.teleport('ardougne teleport 2', 'magic:ardougne_teleport', 2661, 3301, { noWalkFallback: true });
-    }
-    if (!q.near(2661, 3301, 20)) {
-        if (x() > GUIDOR_DOOR.x) {
-            await q.walk('to guidor door out', [{ x: GUIDOR_DOOR.x + 1, z: GUIDOR_DOOR.z, tol: 0 }]);
-            await cross('guidor door out', GUIDOR_DOOR, /^open$/i, () => x() <= GUIDOR_DOOR.x);
+    if (from <= 10) {
+        if (canArdougneTele()) {
+            await q.teleport('ardougne teleport 2', 'magic:ardougne_teleport', 2661, 3301, { noWalkFallback: true });
         }
-        await q.travel('ardougne travel 2', { x: 2592, z: 3338, level: 0, tol: 4 });
+        if (!q.near(2661, 3301, 20)) {
+            if (x() > GUIDOR_DOOR.x) {
+                await q.walk('to guidor door out', [{ x: GUIDOR_DOOR.x + 1, z: GUIDOR_DOOR.z, tol: 0 }]);
+                await cross('guidor door out', GUIDOR_DOOR, /^open$/i, () => x() <= GUIDOR_DOOR.x);
+            }
+            await q.travel('ardougne travel 2', { x: 2592, z: 3338, level: 0, tol: 4 });
+        }
+        await intoElena('elena door in 2');
     }
-    await intoElena('elena door in 2');
-    await q.talk('elena 3', /^elena$/i, [], () => q.sawText(/see the king of east ardougne/i), ELENA, 60);
+    if (from <= 14) await q.talk('elena 3', /^elena$/i, [], () => q.sawText(/see the king of east ardougne/i), ELENA, 60);
     await outOfElena('elena door out 2');
     q.milestone(15);
     await q.walk('to castle stairs', [{ x: CASTLE_STAIRS.x + 1, z: CASTLE_STAIRS.z, tol: 1 }]);
