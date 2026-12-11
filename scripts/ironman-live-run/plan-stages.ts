@@ -62,6 +62,9 @@ const DRAGON_BONES = 536;
 // Catherby shop (archeryshop2, 800 iron arrows) fills the account to 200, banked, before the dragon bone trip.
 export const WATCHTOWER_ARROW_STEP = 'scripts/aio-market.ts shop-buy catherby_arrows 1500 ITEMS=^Iron.arrow$ STOCK_TARGET=200 STOP_AT_TARGET=1 BANK_PACK=1 BANK_AT=0 NO_BUY_TICKS=25 FLOAT=2000 COIN_RESERVE=0 MAX_SPEND=2000';
 export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 DRAGON_BONES_MIN=1 KILLS_PER_TRIP=2 CAP=6000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow';
+// Priest in Peril gives Drezel 50 Rune essence (quest-priestperil.ts, varp 10-60). A trip count can bank fewer (a carried
+// tool takes slots), so the miner stops on the bank count, and a rerun mines only what is missing.
+export const PRIEST_ESSENCE_STEP = 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 ESSENCE_BANK_TARGET=50 -- mining essence 3000 28';
 const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, THIEVING_SKILL = 17;
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
 /**
@@ -454,12 +457,12 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'qp-morytania-chain': {
         steps: [
             { text: 'scripts/route/morytania-prep.ts' },
-            { text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 MAX_TRIPS=2 -- mining essence 3000 28', quest: 'Priest in Peril' },
+            { text: PRIEST_ESSENCE_STEP, quest: 'Priest in Peril' },
             sweep('priestperil', 'Priest in Peril'), sweep('druidspirit', 'Nature Spirit'), sweep('mortton', 'Shades of Mortton'),
             sweep('routequest', 'In Search of the Myreque'), sweep('hauntedmine', 'Haunted Mine'),
             { text: 'scripts/route/morytania-prep.ts exit' },
         ],
-        evidence: 'research/quest-points-board.md (the 5 quests of the row; morytania-prep + 2 essence trips supply them)',
+        evidence: 'research/quest-points-board.md (the 5 quests of the row; morytania-prep + 50 banked essence supply them)',
     },
     'cooks-assistant': {
         steps: [

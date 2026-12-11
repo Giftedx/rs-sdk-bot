@@ -2026,6 +2026,17 @@ export function isEssence(id: number): boolean {
     return id === RUNE_ESSENCE;
 }
 
+/** True when the observed bank essence reaches the bank target. An unset target or an unseen bank is never met. */
+export function essenceBankTargetMet(bankTarget: number | undefined, bankHeld: number | undefined): boolean {
+    return bankTarget !== undefined && bankHeld !== undefined && bankHeld >= bankTarget;
+}
+
+/** Essence to carry before the next deposit: BANK_AT, cut on the last trip to what the bank target still needs. */
+export function essenceTripGoal(bankAt: number, bankTarget: number | undefined, bankHeld: number | undefined): number {
+    if (bankTarget === undefined || bankHeld === undefined) return bankAt;
+    return Math.min(bankAt, Math.max(1, bankTarget - bankHeld));
+}
+
 type EssenceMessage = { text: string; tick: number; observationId?: number };
 export function essenceTeleportProblem(inMine: boolean, messages: readonly EssenceMessage[], cursor: number): string | null {
     if (inMine) return null;
@@ -2043,7 +2054,17 @@ export function dist(a: { x: number; z: number }, b: { worldX: number; worldZ: n
 
 export async function runEssenceGatherer(
     s: Session,
-    o: { cap: number; bankAt: number; maxTrips?: number; allowShopUpgrade?: boolean; site?: EssenceSite; stop?: () => boolean; deps?: GatherExternalDeps },
+    o: {
+        cap: number;
+        bankAt: number;
+        maxTrips?: number;
+        /** Stop once the bank holds this much essence; the last trip carries only what is missing. */
+        bankTarget?: number;
+        allowShopUpgrade?: boolean;
+        site?: EssenceSite;
+        stop?: () => boolean;
+        deps?: GatherExternalDeps;
+    },
 ) {
     if (
         !Number.isSafeInteger(o.cap) ||
@@ -2051,7 +2072,8 @@ export async function runEssenceGatherer(
         !Number.isSafeInteger(o.bankAt) ||
         o.bankAt < 1 ||
         o.bankAt > 28 ||
-        (o.maxTrips !== undefined && (!Number.isSafeInteger(o.maxTrips) || o.maxTrips < 1))
+        (o.maxTrips !== undefined && (!Number.isSafeInteger(o.maxTrips) || o.maxTrips < 1)) ||
+        (o.bankTarget !== undefined && (!Number.isSafeInteger(o.bankTarget) || o.bankTarget < 1))
     ) {
         throw Error('invalid essence limits');
     }
@@ -2181,9 +2203,18 @@ export async function runEssenceGatherer(
     let pickCheckedSignature = '';
     let knifeEligible = true;
     let lastBankItems: readonly { id: number; count: number }[] | undefined;
+    // Bank essence from the last bank observation of this run; unknown until the bank is seen.
+    let bankEssence: number | undefined;
+    const targetMet = () => essenceBankTargetMet(o.bankTarget, bankEssence);
+    const tripGoal = () => essenceTripGoal(o.bankAt, o.bankTarget, bankEssence);
+    const needTargetObservation = () => o.bankTarget !== undefined && bankEssence === undefined;
+    const moreTrips = () => s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips) && !targetMet();
     const captureBankItems = () => {
         const items = s.bankObservation?.()?.items;
-        if (items) lastBankItems = items;
+        if (items) {
+            lastBankItems = items;
+            bankEssence = countWhere(items, i => isEssence(i.id));
+        }
         return items;
     };
     const needsPickCheck = () =>
@@ -2338,11 +2369,7 @@ export async function runEssenceGatherer(
         }
         active();
     };
-    const canNonBlockingBankClose = () =>
-        hasFastBank &&
-        !over() &&
-        s.tick() - start < o.cap &&
-        (o.maxTrips === undefined || trips < o.maxTrips);
+    const canNonBlockingBankClose = () => hasFastBank && !over() && moreTrips();
     const depositEssence = async () => {
         await openBank();
         if (!(await waitUntil(s, () => over() || !!s.bankObservation?.(), { timeoutTicks: 10 }))) {
@@ -2352,6 +2379,7 @@ export async function runEssenceGatherer(
         active();
         const beforeBank = countWhere(s.bankObservation!()!.items, i => isEssence(i.id));
         const held = essenceCount();
+        const targetMetAfter = essenceBankTargetMet(o.bankTarget, beforeBank + held);
         const keepKnifeForMoreTrips =
             hasFastBank &&
             knifeEligible &&
@@ -2359,6 +2387,7 @@ export async function runEssenceGatherer(
             hasKnife() &&
             hasNormalLog() &&
             !over() &&
+            !targetMetAfter &&
             s.tick() - start < o.cap &&
             (o.maxTrips === undefined || trips + (held > 0 ? 1 : 0) < o.maxTrips);
         const keepSet = keepKnifeForMoreTrips ? new Set<number>([...PICKAXES, KNIFE, NORMAL_LOGS]) : new Set<number>(PICKAXES);
@@ -2366,6 +2395,7 @@ export async function runEssenceGatherer(
         const willWalkToAuburyNext =
             hasFastBank &&
             !over() &&
+            !targetMetAfter &&
             s.tick() - start < o.cap &&
             (o.maxTrips === undefined || trips + (held > 0 ? 1 : 0) < o.maxTrips) &&
             !needsPickCheck() &&
@@ -2395,6 +2425,7 @@ export async function runEssenceGatherer(
                 });
                 if (!over() && count(RUNE_ESSENCE) === 0 && !st()?.bank?.isOpen) {
                     totalBanked += held;
+                    bankEssence = beforeBank + held;
                     if (held > 0) trips++;
                     console.log(`ESSENCE_BANK trip=${trips} bankedDelta=${held} totalBanked=${totalBanked} miningXp=${miningXpNow()}`);
                     active();
@@ -2438,6 +2469,7 @@ export async function runEssenceGatherer(
         const bankedDelta = afterBank - beforeBank;
         if (bankedDelta !== held) throw new Error('no essence progress: deposit total mismatch');
         totalBanked += bankedDelta;
+        bankEssence = afterBank;
         if (bankedDelta > 0) trips++;
         console.log(`ESSENCE_BANK trip=${trips} bankedDelta=${bankedDelta} totalBanked=${totalBanked} miningXp=${miningXpNow()}`);
         active();
@@ -2543,7 +2575,7 @@ export async function runEssenceGatherer(
         captureBankItems();
         pickCheckedSignature = currentPickSignature();
         active();
-        if (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips)) {
+        if (moreTrips()) {
             await ensureKnifeAndLogs();
             if (!st()?.bank?.isOpen) return;
         }
@@ -2868,7 +2900,7 @@ export async function runEssenceGatherer(
             };
         await mineEssenceBatch(s, {
             count: essenceCount,
-            full: () => freeSlots() === 0 || essenceCount() >= o.bankAt,
+            full: () => freeSlots() === 0 || essenceCount() >= tripGoal(),
             stop: over,
             busy: () => !!randomEventsOf(s)?.busy(),
             click: () => s.sdk.sendInteractLoc(clickLoc.x, clickLoc.z, clickLoc.id, clickLoc.opIndex),
@@ -2893,7 +2925,7 @@ export async function runEssenceGatherer(
         try {
             if (isInMine()) await exitMine();
             const needsDeposit = inv().some(i => !PICKAXES.includes(i.id));
-            const needsBank = needsDeposit || (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips) && needsPickCheck());
+            const needsBank = needsDeposit || needTargetObservation() || (moreTrips() && needsPickCheck());
             const p = pos();
             if (!yanille && hasFastBank && needsBank && p && (p.level ?? 0) === 0 && p.worldX >= 3250 && p.worldX <= 3255 && p.worldZ >= 3399 && p.worldZ <= 3404) {
                 await openDoorIfNeeded();
@@ -2911,12 +2943,28 @@ export async function runEssenceGatherer(
             } else if (over() || !(await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2))) {
                 throw Error('no essence progress: final bank route incomplete');
             }
-            if (needsDeposit) await depositEssence();
+            if (needsDeposit) {
+                await depositEssence();
+            } else if (needTargetObservation()) {
+                // The bank target needs the bank count before the first trip; a full bank mines nothing.
+                await openBank();
+                if (!(await waitUntil(s, () => over() || !!s.bankObservation?.(), { timeoutTicks: 10 })) || over()) {
+                    throw Error('no essence progress: target bank observation unavailable');
+                }
+                captureBankItems();
+                console.log(`ESSENCE_BANK_TARGET bank=${bankEssence} target=${o.bankTarget}`);
+                if (!(moreTrips() && needsPickCheck())) {
+                    await action('close-bank', () => s.bot.closeBank());
+                    if (!(await waitUntil(s, () => over() || !st()?.bank.isOpen, { timeoutTicks: 5 })) || st()?.bank.isOpen) {
+                        throw Error('essence bank close unobserved');
+                    }
+                }
+            }
             if (over() || essenceCount() > 0) throw Error('no essence progress: final load not banked');
-            if (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips) && needsPickCheck()) {
+            if (moreTrips() && needsPickCheck()) {
                 await action('check-pickaxe', checkPickaxe);
             }
-            if (s.tick() - start < o.cap && (o.maxTrips === undefined || trips < o.maxTrips)) {
+            if (moreTrips()) {
                 await ensureKnifeAndLogs();
             }
             active();
@@ -2930,8 +2978,8 @@ export async function runEssenceGatherer(
         const initialTrips = trips;
         if (!isInMine() && essenceCount() === 0) await maybeBuyShopPickaxe(needsPickCheck());
         if (!isInMine() || freeSlots() === 0) await action('initial-bank-load', bankLoad);
-        while (!over() && (o.maxTrips === undefined || trips - initialTrips < o.maxTrips)) {
-            if (freeSlots() === 0 || essenceCount() >= o.bankAt) {
+        while (!over() && !targetMet() && (o.maxTrips === undefined || trips - initialTrips < o.maxTrips)) {
+            if (freeSlots() === 0 || essenceCount() >= tripGoal()) {
                 await action('bank-load', bankLoad);
             } else {
                 if (!isInMine()) {
@@ -2953,7 +3001,18 @@ export async function runEssenceGatherer(
     }
     totalMined = totalBanked + essenceCount() - initialEssence;
     observe('return', 'end');
-    return { ok: !failure && !died && !ended && !o.stop?.(), totalMined, totalBanked, held: essenceCount(), trips, died, failure: failure || '-' };
+    const targetShort = o.bankTarget !== undefined && !targetMet();
+    if (targetShort && !failure) failure = `essence bank target unmet: bank ${bankEssence ?? 'unseen'} of ${o.bankTarget}`;
+    return {
+        ok: !failure && !died && !ended && !o.stop?.(),
+        totalMined,
+        totalBanked,
+        held: essenceCount(),
+        trips,
+        died,
+        failure: failure || '-',
+        ...(o.bankTarget !== undefined ? { bankEssence, bankTarget: o.bankTarget } : {}),
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -3874,10 +3933,12 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
             const cap = cfg.target?.capTicks ?? Number(cfg.args[0] ?? resolveSetting(cfg, 'CAP') ?? 15000);
             const bankAt = Number(cfg.args[1] ?? resolveSetting(cfg, 'BANK_AT') ?? 28);
             const maxTrips = resolveSetting(cfg, 'MAX_TRIPS');
+            const bankTarget = resolveSetting(cfg, 'ESSENCE_BANK_TARGET');
             const r = await runEssenceGatherer(s, {
                 cap,
                 bankAt,
                 maxTrips: cfg.target?.trips ?? (maxTrips === undefined ? undefined : Number(maxTrips)),
+                bankTarget: bankTarget === undefined ? undefined : Number(bankTarget),
                 allowShopUpgrade: resolveSetting(cfg, 'ALLOW_SHOP_UPGRADE') !== '0',
                 site: parseEssenceSite(resolveSetting(cfg, 'ESSENCE_SITE')),
                 stop,
