@@ -1053,6 +1053,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
                     const [world, { sweepPlan, walkFar }] = await Promise.all([getWorld(), loadSweepTravel()]);
                     const plan = await sweepPlan(world, { x: pNow.worldX, z: pNow.worldZ, level: 0 }, { x: single.x, z: single.z, level: 0 }, accountOf(s), underground || straight >= 150 ? 15000 : 1500);
                     const hasFastEdge = plan?.legs.some(l => l.kind === 'travel');
+                    if (!(plan && (underground || (hasFastEdge && plan.cost + 25 < straight)))) console.log(`QUEST_WALK_MULTIMODAL_SKIP ${JSON.stringify({ label, to: { x: single.x, z: single.z }, planned: !!plan, fast: !!hasFastEdge, cost: plan?.cost ?? null, straight })}`);
                     if (plan && (underground || (hasFastEdge && plan.cost + 25 < straight))) {
                         const t1 = T(), ac = new AbortController();
                         routing = true;
@@ -1068,7 +1069,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
                             return;
                         }
                     }
-                } catch { /* fall through to corridor walker */ }
+                } catch (e) { console.log(`QUEST_WALK_MULTIMODAL_SKIP ${JSON.stringify({ label, error: String(e).slice(0, 160) })}`); }
             }
         }
         const result=await walkQuestCorridorRecovering({tick:()=>s.tick(),stop:()=>stats.died||retreating||!!sustain.failure(),
