@@ -29,7 +29,7 @@ One row per capability. The entry point is the command to start from, the home h
 | Status and quest observations | library | `packages/core/src/{status,quest-status}.ts` | Status read folders (`packages/core/src/practice-paths.ts`) | `bun test packages/core/test/status.test.ts` |
 | Supply demand and routes | `bun packages/planner/src/supply-bill.ts` | `packages/planner/src/{requirements,supply-route}.ts` | Route supply bill; named consumers | `bun test packages/planner/test/supply-route.test.ts` |
 | Whole-run model | `bun packages/planner/src/haggis-cli.ts --order --supplies --evidence --levers` | `packages/planner/src/haggis.ts`, `haggis-boards.json` | Haggis offline until the launch gates pass (`scripts/haggis-gate.ts`) | `bun test packages/planner/test/haggis.test.ts` |
-| Ironman Route | `bun scripts/measure/route-chain.ts ironman-plan-stages` | `scripts/ironman-live-run/plan-stages.ts`, `scripts/measure/route-cases.ts` | Route chain cache; later segments rerun when an end state changes | `bun tools/route-impact.ts` |
+| Ironman Route | `bun tools/hosted-route.ts ironman-plan-stages --seeds 7,8,9` | `scripts/ironman-live-run/plan-stages.ts`, `scripts/measure/route-cases.ts` | Route chain cache; later segments rerun when an end state changes | `bun tools/route-impact.ts` |
 | Practice server, unified bench and rehearsals | `bun run bench <case> --parallel 1` | `packages/practice/src/`, `scripts/measure/aio-practice-bench.ts` | Free floor plus 0.9 GiB per engine; one heavy job | `bun test scripts/measure/bench-fleet-guard.test.ts` |
 | Gear lookup and best-in-slot | `bun tools/gear.ts find <regex>` | `knowledge/gear.json` (`bun packages/knowledge/src/build.ts`) | Generated data: rebuild, do not hand-edit | `bun test tools/gear.test.ts` |
 

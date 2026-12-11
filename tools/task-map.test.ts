@@ -33,6 +33,10 @@ export function commandProblems(command: string): string[] {
     }
     if (!file) return [];
     if (!existsSync(join(repo, file))) return [`missing file ${file}`];
+    // A route chain with no --to bound runs every segment locally; AGENTS.md sends whole chains to hosted runners.
+    if (file === 'scripts/measure/route-chain.ts' && !words.includes('--to')) {
+        return [`${file} without --to runs the whole chain locally; use bun tools/hosted-route.ts`];
+    }
     const src = read(file);
     return words.filter((w) => /^--[a-z]/.test(w) && !src.includes(w)).map((w) => `${file} has no ${w}`);
 }
@@ -70,6 +74,9 @@ test('commandProblems flags a missing file, script and flag', () => {
     expect(commandProblems('bun run no-such-script')).toEqual(['no package.json script "no-such-script"']);
     expect(commandProblems('bun tools/script-index.ts --no-such-flag')).toEqual(['tools/script-index.ts has no --no-such-flag']);
     expect(commandProblems('bun tools/script-index.ts --capability')).toEqual([]);
+    expect(commandProblems('bun scripts/measure/route-chain.ts ironman-plan-stages')).toEqual([
+        'scripts/measure/route-chain.ts without --to runs the whole chain locally; use bun tools/hosted-route.ts',
+    ]);
 });
 
 test('capabilityRows finds rows by word', () => {
