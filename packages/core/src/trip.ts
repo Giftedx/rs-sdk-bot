@@ -32,7 +32,7 @@ const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - 
 
 export type BankStock = { coins: number; items?: Record<string, number> };
 export type TripPlan = { cost: number; legs: Leg[]; bank?: { at: Tile; coins: number; items: Record<string, number>; then: Leg[] } };
-const BANK_ITEM_CAP = 100; // runes or passes a plan may count on taking from the bank
+export const BANK_ITEM_CAP = 100; // runes or passes a plan may count on taking from the bank
 
 export function bankStopSlotsNeeded(
     acct: Pick<Account, 'coins' | 'counts' | 'items' | 'packSlots'>,

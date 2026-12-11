@@ -12,6 +12,8 @@ import { renameRetry } from './atomic-file';
 import { cachedMapAreas, restoreBuiltAreas, shareLabels, type SharedLabels } from './components';
 import { legCacheStats } from './leg-cache';
 import { pathfindingDataKey } from './pathcache';
+import { createPlanCache } from './plan-cache';
+import type { TripPlan } from './trip';
 import {
     SERVICE_FILE, checkoutRev, clearCheckoutRevMemo, launchService, pidAlive, readServiceInfo, routeServiceEnv,
     routeServiceRev, usableService, type ServiceInfo,
@@ -84,11 +86,15 @@ function launchDetached(): void {
     finally { closeSync(out); }
 }
 
-type WorkerReply = { id: number; plan?: unknown; reason?: string; result?: unknown; error?: string; sqliteBusyErrors?: number };
-type QueuedRequest = { msg: object; attachAreas: boolean; priority: PlanPriority; resolve(m: { plan?: unknown; reason?: string; result?: unknown; error?: string }): void };
+// Where a plan's time went: waiting in the pool's queue, building the worker's world, and searching (route-worker.ts).
+// cached: the service answered from its plan cache (plan-cache.ts).
+export type PlanTiming = { queueMs?: number; worldMs?: number; searchMs?: number; cached?: boolean };
+type WorkerReply = { id: number; plan?: unknown; reason?: string; result?: unknown; error?: string; sqliteBusyErrors?: number; timing?: PlanTiming };
+type PoolReply = { plan?: unknown; reason?: string; result?: unknown; error?: string; timing?: PlanTiming };
+type QueuedRequest = { msg: object; attachAreas: boolean; priority: PlanPriority; queuedAt?: number; resolve(m: PoolReply): void };
 type Slot = {
     w: Worker;
-    pending: Map<number, { priority: PlanPriority; resolve(m: { plan?: unknown; reason?: string; result?: unknown; error?: string }): void }>;
+    pending: Map<number, { priority: PlanPriority; queueMs?: number; resolve(m: PoolReply): void }>;
     sentAreas: boolean;
     served: number;
     idleTimer: ReturnType<typeof setTimeout> | null;
@@ -191,7 +197,7 @@ export function workerPool(
         const id = ++next;
         clearIdle(slot);
         const sharedAreas = req.attachAreas && !slot.sentAreas ? getSharedAreas?.() ?? undefined : undefined;
-        slot.pending.set(id, { priority: req.priority, resolve: req.resolve });
+        slot.pending.set(id, { priority: req.priority, ...(req.queuedAt !== undefined ? { queueMs: Math.round(performance.now() - req.queuedAt) } : {}), resolve: req.resolve });
         try {
             slot.w.postMessage(sharedAreas ? { ...req.msg, id, sharedAreas } : { ...req.msg, id });
             if (sharedAreas) slot.sentAreas = true;
@@ -271,7 +277,7 @@ export function workerPool(
             if (e.data.sqliteBusyErrors && e.data.sqliteBusyErrors > 0) opts.onBusyErrors?.(e.data.sqliteBusyErrors);
             if (e.data.error) p.resolve({ error: e.data.error });
             else if ('result' in e.data) p.resolve({ result: e.data.result });
-            else p.resolve({ plan: e.data.plan ?? null, ...(e.data.reason ? { reason: e.data.reason } : {}) });
+            else p.resolve({ plan: e.data.plan ?? null, ...(e.data.reason ? { reason: e.data.reason } : {}), ...(e.data.timing ? { timing: { ...e.data.timing, ...(p.queueMs !== undefined ? { queueMs: p.queueMs } : {}) } } : {}) });
             if (normalQueue.length > 0 || lowQueue.length > 0) {
                 drain(overflowDelayMs === 0);
                 if (slot.pending.size > 0) return;
@@ -292,11 +298,15 @@ export function workerPool(
         };
         slot.w.onerror = (e: ErrorEvent) => fail(`route worker failed: ${e.message}`);
         slot.w.onmessageerror = () => fail('route worker message unreadable');
+        // Slot 0 of a warm pool builds its world now, not at the first live plan (route-worker.ts warmWorld).
+        if (i === 0 && warmWorkers > 0) {
+            try { slot.w.postMessage({ kind: 'warm' }); } catch { /* the first plan builds the world */ }
+        }
         return slots[i] = slot;
     };
-    const dispatch = (msg: object, attachAreas: boolean, priority: PlanPriority = 'normal'): Promise<{ plan?: unknown; reason?: string; result?: unknown; error?: string }> => {
+    const dispatch = (msg: object, attachAreas: boolean, priority: PlanPriority = 'normal'): Promise<PoolReply> => {
         return new Promise(resolve => {
-            const req: QueuedRequest = { msg, attachAreas, priority, resolve };
+            const req: QueuedRequest = { msg, attachAreas, priority, queuedAt: performance.now(), resolve };
             if (priority === 'low') {
                 const idx = pickSlotForLow();
                 if (idx >= 0) {
@@ -316,7 +326,7 @@ export function workerPool(
         });
     };
     return {
-        plan(req: ServicePlan): Promise<{ plan?: unknown; reason?: string; error?: string }> {
+        plan(req: ServicePlan): Promise<PoolReply> {
             const priority: PlanPriority = req.priority === 'low' ? 'low' : 'normal';
             const { priority: _priority, ...workerMsg } = req;
             return dispatch(workerMsg, true, priority);
@@ -397,6 +407,8 @@ export function serveRoutes(opts: {
     file?: string;
     onStop?: () => void;
     makeWorker?: () => Worker;
+    // Keep trip plans in the service (plan-cache.ts); on by default with real workers.
+    planCache?: boolean;
 } = {}) {
     const workers = opts.workers ?? DEFAULT_WORKERS, idleMs = opts.idleMs ?? DEFAULT_IDLE_MS, file = opts.file ?? SERVICE_FILE;
     const warmWorkers = opts.warmWorkers ?? (opts.makeWorker ? 0 : Math.min(workers, DEFAULT_WORKERS));
@@ -442,6 +454,7 @@ export function serveRoutes(opts: {
         onBusyErrors,
     });
     let last = Date.now(), served = 0, planCount = 0, queryCount = 0;
+    const plans = (opts.planCache ?? !opts.makeWorker) ? createPlanCache() : null;
     let lastLoggedServed = 0, lastLoggedRecycles = 0;
     const planLatencies: number[] = [];
     const queryLatencies: number[] = [];
@@ -457,6 +470,7 @@ export function serveRoutes(opts: {
         served,
         workerRecycles: pool.recycleCount() + queryPool.recycleCount(),
         planCount,
+        planCacheHits: plans?.hits() ?? 0,
         queryCount,
         planLatencyMs: latencyStats(planLatencies),
         queryLatencyMs: latencyStats(queryLatencies),
@@ -482,11 +496,21 @@ export function serveRoutes(opts: {
                 const priority: PlanPriority = body.priority === 'low' || url.searchParams.get('priority') === 'low' ? 'low' : 'normal';
                 last = Date.now();
                 const startedAt = performance.now();
+                let kept: ReturnType<NonNullable<typeof plans>['get']>;
+                try { kept = plans?.get(body); } catch { kept = undefined; }
+                if (kept) {
+                    served++;
+                    planCount++;
+                    return Response.json({ ...kept, timing: { cached: true } });
+                }
                 return planResponse(pool.plan({ ...body, priority }).then(out => {
                     recordLatency(planLatencies, performance.now() - startedAt);
                     last = Date.now();
                     served++;
                     planCount++;
+                    if (plans && !out.error && 'plan' in out) {
+                        try { plans.put(body, { plan: (out.plan ?? null) as TripPlan | null, ...(out.reason === 'no_route' || out.reason === 'budget' ? { reason: out.reason } : {}) }); } catch { /* a key that does not build keeps no plan */ }
+                    }
                     return out;
                 }));
             }
