@@ -102,11 +102,28 @@ export function extractPathTokens(markdown: string): { line: number; token: stri
     return out;
 }
 
+/** The local vendor patch that worktree setup applies on top of the pinned upstream. */
+const VENDOR_PATCH = 'patches/rs-sdk-working.patch';
+const patchedFiles = new Map<string, Set<string>>();
+/** vendor/rs-sdk files that the vendor patch adds or changes. A checkout without the patch applied (CI) lacks them. */
+function vendorPatchFiles(absRoot: string): Set<string> {
+    let files = patchedFiles.get(absRoot);
+    if (!files) {
+        const p = resolve(absRoot, VENDOR_PATCH);
+        const text = existsSync(p) ? readFileSync(p, 'utf8') : '';
+        files = new Set([...text.matchAll(/^\+\+\+ b\/(.+)$/gm)].map(m => `vendor/rs-sdk/${m[1]!.trim()}`));
+        patchedFiles.set(absRoot, files);
+    }
+    return files;
+}
+
 /** True when a backticked path token names a file or folder this repo can resolve (or an allowed non-master path). */
 export function pathTokenExists(absRoot: string, token: string): boolean {
     if (BRANCH_ONLY_PREFIXES.some(p => token.startsWith(p))) return true;
     if (existsSync(resolve(absRoot, token))) return true;
-    return ENGINE_ROOTS.some(r => existsSync(resolve(absRoot, r, token)));
+    if (ENGINE_ROOTS.some(r => existsSync(resolve(absRoot, r, token)))) return true;
+    const patched = vendorPatchFiles(absRoot);
+    return patched.has(token) || ENGINE_ROOTS.some(r => patched.has(`${r}/${token}`));
 }
 
 /** Missing backticked paths per file. A file in the baseline passes while its missing count is at or below its entry. */
