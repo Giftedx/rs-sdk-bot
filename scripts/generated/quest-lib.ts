@@ -1046,6 +1046,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         const underground = !!pNow && pNow.worldZ >= 6400;
         // The first walk of a run asks the router too: a walk on foot to a target across water (Shilo Village from the
         // Legends' Guild) gets only to the shore. A walk of 150 tiles or more gets the full plan budget.
+        if (single && pNow && Math.max(Math.abs((pNow.worldX ?? pNow.x) - single.x), Math.abs((pNow.worldZ ?? pNow.z) - single.z)) >= 55) console.log(`QUEST_WALK_GATE ${JSON.stringify({ label, level: pNow.level, worldX: pNow.worldX, worldZ: pNow.worldZ, x: pNow.x, z: pNow.z, to: single })}`);
         if (single && pNow && pNow.level === 0 && single.z < 6400 && !inWilderness(pNow.worldX, pNow.worldZ) && !inWilderness(single.x, single.z)) {
             const straight = Math.max(Math.abs(pNow.worldX - single.x), Math.abs(pNow.worldZ - single.z));
             if (straight >= 55) {
