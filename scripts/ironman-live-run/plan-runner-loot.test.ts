@@ -817,3 +817,18 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         expect(env.SHOP_MEMORY_FILE).toContain('shop-drained.json');
     });
 });
+
+test('a same-tick conflict in a fight that still makes progress does not abort the stage (pray-finish giants)', () => {
+    const report = (progressTick: number, immediate = false) => ({
+        ok: false,
+        anomalies: [{ code: 'SAME_TICK_CONFLICT', immediate, detail: 'interactNpc+pickupItem=26(+2)' }],
+        snapshot: { tick: 1676, progressTick },
+        summaryLine: '',
+    }) as unknown as Parameters<typeof shouldAbortForAnomalies>[0];
+    // The live abort: progressTick equals tick.
+    expect(shouldAbortForAnomalies(report(1676), 2)).toBe(false);
+    // No progress for 60 ticks or more: the second conflict aborts.
+    expect(shouldAbortForAnomalies(report(1600), 2)).toBe(true);
+    // A jump of 3 or more is immediate and aborts at once.
+    expect(shouldAbortForAnomalies(report(1676, true), 1)).toBe(true);
+});
