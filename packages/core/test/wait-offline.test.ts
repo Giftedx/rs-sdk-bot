@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { offlineWaitAsk } from '../../workers/src/market/shop-buy';
-import { OFFLINE_WAIT_MAX_RERUNS, OFFLINE_WAIT_MAX_TICKS, offlineRespawnAsk, offlineWaitMs, parseWaitOffline, shouldWaitOffline, waitOfflineText } from '../src/wait-offline';
+import { OFFLINE_WAIT_MAX_RERUNS, OFFLINE_WAIT_MAX_TICKS, RESPAWN_MARGIN_TICKS, offlineRespawnAsk, offlineWaitMs, parseWaitOffline, respawnWatch, shouldWaitOffline, waitOfflineText } from '../src/wait-offline';
 import { sleepOffline } from '../../../scripts/ironman-live-run/plan-row-live';
 
 test('a RESULT line asks for a logged-out wait in ticks, capped', () => {
@@ -67,4 +67,31 @@ test('a logged-out wait lasts its ticks at the 400 ms live tick', () => {
     // Live receipts: 10,745 ticks in 4,297,860 ms (399.99 ms a tick), so a 300-tick restock wait is 120 s, not 180 s.
     expect(offlineWaitMs(300)).toBe(120_000);
     expect(offlineWaitMs(OFFLINE_WAIT_MAX_TICKS)).toBe(20 * 60_000);
+});
+
+describe('respawnWatch sizes a respawn wait', () => {
+    test('a resource first seen depleted waits the full delay', () => {
+        const w = respawnWatch();
+        w.observe('a', false, 100);
+        expect(w.remaining(2400, 130)).toBe(2400 + RESPAWN_MARGIN_TICKS);
+    });
+    test('a resource seen up and then depleted waits the rest of its delay', () => {
+        const w = respawnWatch();
+        w.observe('a', true, 100);
+        w.observe('a', false, 110);
+        w.observe('a', false, 150);
+        expect(w.remaining(2400, 160)).toBe(2400 - 50 + RESPAWN_MARGIN_TICKS);
+        expect(w.remaining(2400, 9000)).toBe(RESPAWN_MARGIN_TICKS);
+    });
+    test('the first resource back sets the wait, and an up resource needs none', () => {
+        const w = respawnWatch();
+        w.observe('a', false, 0);
+        w.observe('b', true, 0);
+        expect(w.remaining(2400, 0)).toBe(0);
+        w.observe('b', false, 1000);
+        expect(w.remaining(2400, 1100)).toBe(2300 + RESPAWN_MARGIN_TICKS);
+    });
+    test('nothing seen waits the full delay', () => {
+        expect(respawnWatch().remaining(200, 5)).toBe(200 + RESPAWN_MARGIN_TICKS);
+    });
 });
