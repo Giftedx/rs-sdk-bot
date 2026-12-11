@@ -133,6 +133,12 @@ try {
             await q.walk('burthorpe to taverley', [{ x: 2898, z: 3547, tol: 3 }, { x: 2896, z: 3475, tol: 4 }, { x: dest.x, z: dest.z, tol: 2 }]);
             return;
         }
+        // The Falador Teleport runes are optional (sweep-needs.ts): a strict Ironman finds the Magic Guild law runes sold
+        // out. With no runes, the routed walk takes the leg.
+        if (!q.has(563)) {
+            await q.walk('to taverley', [{ x: dest.x, z: dest.z, tol: 2 }]);
+            return;
+        }
         await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
     };
 

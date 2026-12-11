@@ -283,3 +283,10 @@ test('sturdyFoodTrim drops every non-quest meal row for a sturdy account with no
     expect(sturdyFoodTrim(withdraw, new Map(), 2, 99, 99)).toEqual([]);
     expect(sturdyFoodTrim(withdraw, new Map(), 0, 99, 60)).toEqual([]);
 });
+
+test('Eadgar\'s Ruse needs no law rune: its Falador Teleport runes are optional, and the script walks without them', async () => {
+    const { needs, presetFor } = await import('../src/quest/sweep-plan');
+    expect(needs(presetFor('eadgar'), false, 'eadgar').has(563)).toBe(false);
+    const script = await Bun.file(new URL('../../../scripts/generated/quest-eadgar.ts', import.meta.url)).text();
+    expect(script).toContain("if (!q.has(563)) {\n            await q.walk('to taverley'");
+});
