@@ -3125,6 +3125,7 @@ export async function runGenericCombatSession(
         const pickLoadoutStyle = (bankItems?: readonly { id: number; count: number }[]) =>
             effectiveTelegrab ? ('melee' as const) : openBoardLoadoutStyle(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n)), undefined, n => s.sdk.getSkill(n)?.experience);
         let loadoutStyle = pickLoadoutStyle(s.bankObservation?.()?.items);
+        if (loadoutStyle === 'ranged') console.log(`OPEN_BOARD_KIT ${JSON.stringify({ style: loadoutStyle, target: TARGET_KEY, at: 'start' })}`);
         const loadoutOn = () => wantLoadout || loadoutStyle === 'ranged';
         // False when the tick cap stopped the walk to the bank (combatBankWalk): the loot stays in the pack.
         const bank = async (): Promise<boolean> => {
@@ -3137,11 +3138,13 @@ export async function runGenericCombatSession(
             await bankCombatLoot(s, conf.drops, [...(alch ? [995] : []), ...(potions?.depositIds ?? []), ...globalDeposit]);
             // An earlier job's items (a runecrafter's essence) otherwise fill the pack: combatPackFull.
             if (bankPack) await depositPack(s as Session, combatKit);
-            // A bow run that ends its arrows reconciles once more, back to the melee weapon.
+            // Each bank picks the weapon again from the bank's stock. A bow run that ends its arrows reconciles once more,
+            // back to the melee weapon.
             const wasRanged = loadoutStyle === 'ranged';
-            if (wantLoadout || wasRanged) {
+            {
                 const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items;
                 if (bankItems) loadoutStyle = pickLoadoutStyle(bankItems);
+                if (loadoutStyle === 'ranged' || wasRanged) console.log(`OPEN_BOARD_KIT ${JSON.stringify({ style: loadoutStyle, target: TARGET_KEY, at: 'bank' })}`);
             }
             let kitChanged = false;
             if (loadoutOn() || wasRanged) {
