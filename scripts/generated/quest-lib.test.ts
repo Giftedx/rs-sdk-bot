@@ -1096,3 +1096,16 @@ test('wildernessThreat triggers protective prayer and escape for approaching att
  }
 });
 
+
+test('questRetryLine names the retry kind, step label, attempt, tick and tile', async () => {
+    const { questRetryLine } = await import('./quest-lib');
+    expect(questRetryLine('talk', 'curator', 2, 4810, '3257,3449,0')).toBe(
+        'QUEST_RETRY {"kind":"talk","label":"curator","attempt":2,"tick":4810,"at":"3257,3449,0"}',
+    );
+});
+
+test('every quest retry is counted through noteRetry, so each one prints a QUEST_RETRY line', async () => {
+    const src = await Bun.file(new URL('./quest-lib.ts', import.meta.url)).text();
+    expect(src.match(/stats\.retries\+\+/g)?.length).toBe(1);
+    expect(src.match(/noteRetry\('(step|talk|walk)'/g)?.length).toBe(3);
+});

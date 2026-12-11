@@ -384,3 +384,49 @@ test('explicit setLedgerPhase trade-wait overrides stale after:closeModal and cl
     expect(led.rows.map(r => r.why)).toEqual(['after:closeModal', 'trade-wait', 'trade-wait', 'after:closeModal']);
     expect(led.stop().idleBy).toEqual([['after:closeModal', 2], ['trade-wait', 2]]);
 });
+
+test('a ledger from login counts the ticks before it as `pre` and the ticks after logout() as `post`', () => {
+    let t = 1;
+    const cbs: (() => void)[] = [];
+    const state: any = { tick: 1, player: { worldX: 3200, worldZ: 3200, level: 0, animId: -1, combat: { lastDamageTick: -1 } }, skills: [], dialog: { isOpen: false } };
+    const sess: any = { sdk: { getState: () => state }, onTick: (cb: () => void) => { cbs.push(cb); return () => {}; }, tick: () => t };
+    // The session already published tick 1 (its readiness tick) when the ledger starts.
+    const led = startLedger(sess, () => 'walkTo', 50, { script: 'aio-fighter', fromLogin: true });
+    const step = (move = false) => { t++; state.tick = t; if (move) state.player = { ...state.player, worldX: state.player.worldX + 1 }; for (const cb of cbs) cb(); };
+    step(true); step(true); step();
+    led.logout();
+    step(true); step(); step();
+    const sum = led.stop();
+    expect(led.rows.map(r => [r.tick, r.kind, r.why])).toEqual([
+        [1, 'idle', 'login'], [2, 'move', undefined], [3, 'move', undefined], [4, 'idle', 'after:walkTo'],
+        [5, 'move', undefined], [6, 'idle', 'logout'], [7, 'idle', 'logout'],
+    ]);
+    // Every logged-in tick 1..7 is in the ledger exactly once.
+    expect(sum.ticks).toBe(7);
+    expect(formatLedger(sum)).toContain(' idleBy=logout:2,after:walkTo:1,login:1 ');
+    expect(formatLedger(sum)).toMatch(/ pre=1 post=3 script=aio-fighter$/);
+    // stop() is idempotent: a second summary counts no tick twice.
+    expect(led.stop().ticks).toBe(7);
+});
+
+test('a ledger that is not from login prints no segments and counts no ticks before it', () => {
+    let t = 40;
+    const cbs: (() => void)[] = [];
+    const state: any = { tick: 40, player: { worldX: 1, worldZ: 1, level: 0, animId: -1 }, skills: [] };
+    const led = startLedger({ sdk: { getState: () => state }, onTick: cb => { cbs.push(cb); return () => {}; }, tick: () => t });
+    t++; for (const cb of cbs) cb();
+    const sum = led.stop();
+    expect(sum.ticks).toBe(1);
+    expect(formatLedger(sum)).not.toContain(' pre=');
+});
+
+test('an idle tick in a fight during logout keeps its combat reason', () => {
+    let t = 0;
+    const cbs: (() => void)[] = [];
+    const state: any = { tick: 0, player: { worldX: 1, worldZ: 1, level: 0, animId: -1, combat: { lastDamageTick: -1 } }, skills: [] };
+    const led = startLedger({ sdk: { getState: () => state }, onTick: cb => { cbs.push(cb); return () => {}; }, tick: () => t }, () => null, 50, { fromLogin: true });
+    led.logout();
+    t = 1; state.tick = 1; state.player.combat.lastDamageTick = 1; for (const cb of cbs) cb();
+    expect(led.rows.map(r => r.why)).toEqual(['hurt']);
+    expect(formatLedger(led.stop())).toContain(' pre=0 post=1');
+});

@@ -12,6 +12,7 @@ import {
     depositAllExcept,
     equipFirstOwned,
     openBankChecked,
+    pickupGroundItem,
     unequipAll,
     withdrawIdsChecked,
     type QuestPrepHandle,
@@ -34,7 +35,14 @@ export const REGICIDE_PREP_ITEMS = {
     air: 556,
     water: 555,
     fire: 554,
+    pestle: 233,
+    spade: 952,
 } as const;
+
+/** Jatix's herblore shop in Taverley, beside the Taverley dungeon of the druid hunt. */
+const JATIX = { x: 2899, z: 3427, tol: 2 } as const;
+/** The Falador spade spawn (the tile quest-sweep gathers it from). */
+const FALADOR_SPADE = { x: 2981, z: 3369, tol: 2 } as const;
 
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ARDY_SOUTH_BANK = { x: 2655, z: 3283, level: 0 } as const;
@@ -299,6 +307,10 @@ export interface RegicidePrepPlan {
     needShortbow: boolean;
     needWool: number;
     needDruidLaws: boolean;
+    /** The quest grinds sulphur and quicklime with it; quest-sweep buys it at Jatix when the bank has none. */
+    needPestle: boolean;
+    /** The quest digs the Underground Pass mud with it; quest-sweep takes it from the Falador spawn. */
+    needSpade: boolean;
 }
 
 export function buildRegicidePrepPlan(bank: Record<number, number>, varp328: number): RegicidePrepPlan {
@@ -310,7 +322,9 @@ export function buildRegicidePrepPlan(bank: Record<number, number>, varp328: num
     const needShortbow = (bank[REGICIDE_PREP_ITEMS.shortbow] ?? 0) === 0;
     const needWool = Math.max(0, 4 - (bank[REGICIDE_PREP_ITEMS.ballOfWool] ?? 0));
     const needDruidLaws = (bank[REGICIDE_PREP_ITEMS.law] ?? 0) < 5;
-    return { needSummons, needUnlit, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws };
+    const needPestle = (bank[REGICIDE_PREP_ITEMS.pestle] ?? 0) === 0;
+    const needSpade = (bank[REGICIDE_PREP_ITEMS.spade] ?? 0) === 0;
+    return { needSummons, needUnlit, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle, needSpade };
 }
 
 export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
@@ -320,7 +334,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     bank = bankCounts(q.s);
 
     const varp328 = q.st()?.varps?.[328] ?? 0;
-    const { needSummons, needUnlit, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws } = buildRegicidePrepPlan(bank, varp328);
+    const { needSummons, needUnlit, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle, needSpade } = buildRegicidePrepPlan(bank, varp328);
 
     if (!needSummons && needUnlit === 0 && !needLimestone && needCoal === 0 && needRopes === 0 && !needShortbow && needWool === 0 && !needDruidLaws) {
         await closeBankChecked(q);
@@ -382,6 +396,14 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         appendFoodRequests(requests, bank, 4);
         await withdrawIdsChecked(q, requests);
         await closeBankChecked(q);
+
+        // The quest's own pestle and spade come from Taverley and Falador; take them while this branch is here, so the
+        // quest sweep does not walk back from Ardougne for them.
+        if (needPestle && q.cnt(REGICIDE_PREP_ITEMS.coins) > 0) {
+            await q.travel('to jatix pestle', JATIX);
+            await buyFromNpcShop(q, /^jatix$/i, [{ id: REGICIDE_PREP_ITEMS.pestle, pattern: /^pestle and mortar$/i, wantTotal: 1 }]);
+        }
+        if (needSpade) await pickupGroundItem(q, 'falador spade', REGICIDE_PREP_ITEMS.spade, FALADOR_SPADE, 1, 60);
 
         if ((needLimestone || needCoal > 0) && !PICKS.some((id) => q.has(id))) {
             await q.travel('to bob pickaxe', { x: 3230, z: 3203, tol: 2 });

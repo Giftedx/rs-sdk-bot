@@ -64,6 +64,10 @@ export function clickDialoguePage(sdk: DialogueClickSdk, option?: { text: string
 }
 type DialogueOption = { text: string; componentId?: number; buttonType?: number };
 const CONTINUE_TEXT = /click here to continue/i;
+// One line for each quest retry, so a stage log shows which step repeated and where the retry ticks went.
+export const questRetryLine = (kind: 'step' | 'talk' | 'walk', label: string, attempt: number, tick: number, at: string): string =>
+    `QUEST_RETRY ${JSON.stringify({ kind, label, attempt, tick, at })}`;
+
 export const BUTTON_OK = 1;
 export const BUTTON_CONTINUE = 6;
 export const BURST_SETTLE_TICKS = 4;
@@ -694,6 +698,11 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     const t0 = s.tick();
     const T = (): number => s.tick() - t0;
     const stats = { died: false, hpMin: hp(), eats: 0, walkTicks: 0, retries: 0 };
+    const noteRetry = (kind: 'step' | 'talk' | 'walk', label: string, attempt: number): void => {
+        stats.retries++;
+        const p = pos();
+        console.log(questRetryLine(kind, label, attempt, s.tick(), `${p?.worldX},${p?.worldZ},${p?.level}`));
+    };
     // The tick of the last teleport click or routed walk: a jump that lands by Lumbridge within TELEPORT_TICKS of it,
     // or during a routed walk, is the Lumbridge teleport (the router casts the teleports the account can), not a
     // respawn. A death shows as isDead, a respawn count or a new life id.
@@ -916,7 +925,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         for (let i = 0; i < tries; i++) {
             await guard(label);
             if (ok()) return;
-            if (i > 0) stats.retries++;
+            if (i > 0) noteRetry('step', label, i);
             // The engine refuses an action sent while it holds the player (the tick after a gate, a placement, a
             // knockback) and sends no message. opFeedback counts the refusal. Without this the step waited its whole
             // bound: the trace showed 10 to 15 lost ticks each time. The step waits 2 ticks for an effect, because an
@@ -1077,7 +1086,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         }
         const result=await walkQuestCorridorRecovering({tick:()=>s.tick(),stop:()=>stats.died||retreating||!!sustain.failure(),
             near:(point,tolerance)=>near(point.x,point.z,tolerance),walk:(points,options)=>walkPath(walker,points,log?{...options,log}:options),
-            onAttempt:(attempt,result)=>{stats.walkTicks+=result.ticks;if(attempt>0)stats.retries++;log?.(`attempt ${attempt} ${JSON.stringify(result)}`);},
+            onAttempt:(attempt,result)=>{stats.walkTicks+=result.ticks;if(attempt>0)noteRetry('walk',label,attempt);log?.(`attempt ${attempt} ${JSON.stringify(result)}`);},
             // As in teleport() below: the world router can cast a teleport on the way, so a landing by Lumbridge
             // during this walk is not a respawn, and the quest guards abort it between and inside its legs.
             route:restartStart ? async to=>{
@@ -1143,7 +1152,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         for (let i = 0; i < 3; i++) {
             await guard(label);
             if (done()) return;
-            if (i > 0) stats.retries++;
+            if (i > 0) noteRetry('talk', label, i);
             if (!npc(re) && near(home.x, home.z, 15)) await waitUntil(s, () => !!npc(re) || done(), { timeoutTicks: 3 });
             if (done()) return;
             if (!npc(re)) {

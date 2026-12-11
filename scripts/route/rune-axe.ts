@@ -11,12 +11,12 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../packages/core/src/ledger';
 import { componentId } from '../../packages/core/src/logout';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
-import { offlineRespawnAsk } from '../../packages/core/src/wait-offline';
+import { type RespawnWatch, offlineRespawnAsk, respawnWatch } from '../../packages/core/src/wait-offline';
 import { goTo } from '../../packages/core/src/walk';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
 import { KNIFE, NORMAL_LOGS, findKnifeResetLog, knifeCut, pickKnifeResetLog } from '../../packages/workers/src/gather/knife-reset';
-import { HEROES_RUNITE_ROCKS, mineRock, runMiningSession, selectAvailableRuniteRock } from '../../packages/workers/src/gather/mining';
+import { HEROES_RUNITE_ROCKS, mineRock, observeHeroesRunite, oreProfileRespawnTicks, runMiningSession, selectAvailableRuniteRock } from '../../packages/workers/src/gather/mining';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 import { PICKAXES } from './smith-unlock';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -35,19 +35,43 @@ export const ANVIL_STAND = { x: 2951, z: 3451, level: 0 };
 export const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 };
 // 8 coal + 1 runite ore + optional kit items already held.
 export const RUNE_AXE_ORES_SLOTS = 9;
+// The longest online wait for a runite rock that is due back within the rerun cost.
 export const RUNITE_NO_ROCK_WAIT_TICKS = 30;
-export const RUNITE_OFFLINE_WAIT_TICKS = 500;
-// The rerun logs in beside the rock with the mined coal still held, so it repeats only the short walk to the rock,
+// Ticks to wait for the rock tiles to load before a depleted pair counts as seen.
+export const RUNITE_SCAN_TICKS = 5;
+/** The server's runite respawn delay (mine.dbrow runite_rock_table rock_respawnrate, 2400 ticks). */
+export const RUNITE_RESPAWN_TICKS = oreProfileRespawnTicks('heroes-runite');
+// The rerun logs in beside the rock with the mined coal still held, so it repeats only the login and a short scan,
 // not the ticks this run spent.
 export const RUNITE_RERUN_COST_TICKS = 15;
 
-export function runiteDepletedError(waitedTicks: number): string {
+/** The error for depleted rocks. `waitTicks` is the respawn left: the full delay when the depletion tick is unknown. */
+export function runiteDepletedError(waitedTicks: number, waitTicks = RUNITE_RESPAWN_TICKS): string {
     const ask = offlineRespawnAsk({
-        waitTicks: RUNITE_OFFLINE_WAIT_TICKS,
+        waitTicks,
         rerunCostTicks: RUNITE_RERUN_COST_TICKS,
         targetMet: false,
     });
     return `runite: depleted after ${waitedTicks}t${ask ? ` ${ask}` : ''}`;
+}
+
+/**
+ * What the runite loop does with no minable rock: scan while the rock tiles load, wait online while the first rock
+ * is due back within the rerun cost, else leave with a logged-out wait sized to the respawn left.
+ */
+export function runiteNoRockStep(o: {
+    locs: Parameters<typeof observeHeroesRunite>[0];
+    watch: RespawnWatch;
+    tick: number;
+    emptyTicks: number;
+    maxOnlineWait?: number;
+}): { action: 'wait' } | { action: 'leave'; error: string } {
+    const seen = observeHeroesRunite(o.locs, o.watch, o.tick);
+    if (seen < HEROES_RUNITE_ROCKS.length && o.emptyTicks < RUNITE_SCAN_TICKS) return { action: 'wait' };
+    const left = o.watch.remaining(RUNITE_RESPAWN_TICKS, o.tick);
+    const due = left <= RUNITE_RERUN_COST_TICKS;
+    if (due && o.emptyTicks < (o.maxOnlineWait ?? RUNITE_NO_ROCK_WAIT_TICKS)) return { action: 'wait' };
+    return { action: 'leave', error: runiteDepletedError(o.emptyTicks, due ? RUNITE_RESPAWN_TICKS : left) };
 }
 
 export function runeAxeKitMissing(
@@ -273,20 +297,21 @@ export async function makeRuneAxe(
         }
         let unreachable: { x: number; z: number } | undefined;
         const maxNoRockWait = Math.max(1, Number(process.env.RUNITE_WAIT_TICKS ?? RUNITE_NO_ROCK_WAIT_TICKS));
+        const watch = respawnWatch();
         let emptyTicks = 0;
         console.log(`RUNITE_AT ${pos().worldX},${pos().worldZ},${pos().level}`);
         while (held(RUNITE_ORE) < 1 && !halt()) {
             const rock = selectAvailableRuniteRock(locs(), HEROES_RUNITE_ROCKS, [], new Set(), unreachable);
             if (!rock) {
-                if (emptyTicks >= maxNoRockWait) {
-                    throw Error(runiteDepletedError(emptyTicks));
-                }
+                const step = runiteNoRockStep({ locs: locs(), watch, tick: s.tick(), emptyTicks, maxOnlineWait: maxNoRockWait });
+                if (step.action === 'leave') throw Error(step.error);
                 const tBefore = s.tick();
                 await waitTicks(s, 1);
                 emptyTicks += Math.max(1, s.tick() - tBefore);
                 continue;
             }
             emptyTicks = 0;
+            observeHeroesRunite(locs(), watch, s.tick());
             const resetSpec = !owns(RUNE_PICKAXE) ? findKnifeResetLog(inv(), fletchLv()) : undefined;
             const m = resetSpec
                 ? await mineRuniteWithKnife(rock, resetSpec)

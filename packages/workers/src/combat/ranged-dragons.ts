@@ -85,6 +85,8 @@ export type RangedDragonsOptions = {
     explicitSharks?: boolean;
     keepAllHides?: boolean;
     prayerBones?: { pendingXp: number };
+    /** Keep doing trips until the account owns at least this many dragon bones (a quest item such as Watch Tower's). */
+    dragonBonesMin?: number;
     stop?: () => boolean;
 };
 
@@ -251,6 +253,8 @@ export function parseRangedDragonsOptions(
     // needs (prayerBonesTarget). PRAYER_PENDING_XP is the Prayer XP still to come before the bones are buried.
     const prayerBones = env.PRAYER_99_BONES === '1';
     const prayerPendingXp = Number(env.PRAYER_PENDING_XP ?? 0);
+    // DRAGON_BONES_MIN=N: keep doing trips past the Ranged target until the account owns N dragon bones.
+    const dragonBonesMin = Number(env.DRAGON_BONES_MIN ?? 0);
     if (
         !Number.isSafeInteger(targetLevel) || targetLevel < 50 || targetLevel > 99
         || !Number.isSafeInteger(cap) || cap < 500
@@ -263,6 +267,7 @@ export function parseRangedDragonsOptions(
         || !Number.isSafeInteger(minArrows) || minArrows < 100
         || (rawArrow && !(BLACK_ARROWS as readonly string[]).includes(rawArrow))
         || !Number.isSafeInteger(prayerPendingXp) || prayerPendingXp < 0
+        || !Number.isSafeInteger(dragonBonesMin) || dragonBonesMin < 0
     ) {
         throw Error('invalid ranged-dragons options (target 50..99, tripCap 500..10000, falador|varrock, walk|teleport)');
     }
@@ -282,6 +287,7 @@ export function parseRangedDragonsOptions(
         ...(explicitSharks ? { explicitSharks: true } : {}),
         ...(keepAllHides ? { keepAllHides: true } : {}),
         ...(prayerBones ? { prayerBones: { pendingXp: prayerPendingXp } } : {}),
+        ...(dragonBonesMin > 0 ? { dragonBonesMin } : {}),
     };
 }
 
@@ -846,7 +852,7 @@ export async function runRangedDragons(
     let arrowsSpent = 0;
     let failure = '';
 
-    if (currentXp() >= targetXp && !opts.prayerBones) {
+    if (currentXp() >= targetXp && !opts.prayerBones && !opts.dragonBonesMin) {
         return {
             ok: true,
             startLevel,
@@ -965,9 +971,12 @@ export async function runRangedDragons(
     await s.bot.closeBank();
 
     const startXp = currentXp();
-    const bonesTarget = () => opts.prayerBones
-        ? prayerBonesTarget({ prayerXp: s.sdk.getSkillXp('Prayer') ?? 0, pendingXp: opts.prayerBones.pendingXp, bigBones: stock[BIG_BONES] ?? 0 })
-        : 0;
+    const bonesTarget = () => Math.max(
+        opts.dragonBonesMin ?? 0,
+        opts.prayerBones
+            ? prayerBonesTarget({ prayerXp: s.sdk.getSkillXp('Prayer') ?? 0, pendingXp: opts.prayerBones.pendingXp, bigBones: stock[BIG_BONES] ?? 0 })
+            : 0,
+    );
     const bonesShort = (extra = 0) => (stock[DRAGON_BONES_ID] ?? 0) + extra < bonesTarget();
     if (opts.prayerBones) console.log('RANGED_DRAGONS_PRAYER_BONES ' + JSON.stringify({ target: bonesTarget(), owned: stock[DRAGON_BONES_ID] ?? 0, bigBones: stock[BIG_BONES] ?? 0 }));
     while ((currentXp() < targetXp || bonesShort()) && tripSummaries.length < opts.maxTrips && !stop()) {
