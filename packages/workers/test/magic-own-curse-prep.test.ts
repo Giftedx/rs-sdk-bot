@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { VAMBRACES_THREAD_NEED, runOwnRuneCurse, vambracesLegBlock } from '../src/combat/magic-own-curse';
+import { VAMBRACES_LEG_MIN_CASTS, VAMBRACES_THREAD_NEED, planOwnRuneCurseEssence, runOwnRuneCurse, vambracesLegBlock } from '../src/combat/magic-own-curse';
 import { xpForLevel } from '../src/combat/xp';
 
 // The IronHaggis stage 66 bank: one blue hide, a needle, no thread, coins; Dommik's shelf showed no thread.
@@ -44,11 +44,11 @@ beforeEach(() => {
 });
 afterEach(() => { console.log = origLog; });
 
-function ironHaggisLike() {
+function ironHaggisLike(o: { magicXp?: number; body?: number; water?: number } = {}) {
     let tick = 0;
     let gen = 0;
     let open = false;
-    const skill = { magic: 94, mXp: xpForLevel(94) };
+    const skill = { magic: o.magicXp ? 98 : 94, mXp: o.magicXp ?? xpForLevel(94) };
     const inv: any[] = [];
     const eq: any[] = [];
     const bank: any[] = [
@@ -63,8 +63,8 @@ function ironHaggisLike() {
         { id: 1751, name: 'Blue dragonhide', count: 1 },
         { id: 1733, name: 'Needle', count: 1 },
         { id: 995, name: 'Coins', count: 18_080 },
-        { id: 555, name: 'Water rune', count: 100_000 },
-        { id: 559, name: 'Body rune', count: 100_000 },
+        { id: 555, name: 'Water rune', count: o.water ?? 100_000 },
+        { id: 559, name: 'Body rune', count: o.body ?? 100_000 },
     ];
     const listeners = new Set<() => void>();
     const timer = setInterval(() => { tick++; for (const f of listeners) f(); }, 1);
@@ -165,7 +165,7 @@ test('runOwnRuneCurse tries a failed vambraces leg once, not again in the next r
     }
 });
 
-test('runOwnRuneCurse skips the vambraces leg when no thread is owned and the shelf is known empty', async () => {
+test('runOwnRuneCurse sends the vambraces leg when only Dommik\'s thread shelf is known empty', async () => {
     const { s, skill, stop } = ironHaggisLike();
     let dhideCalls = 0;
     try {
@@ -184,10 +184,79 @@ test('runOwnRuneCurse skips the vambraces leg when no thread is owned and the sh
             },
         });
         expect(res.ok).toBe(true);
+        expect(dhideCalls).toBe(1);
+    } finally {
+        stop();
+    }
+});
+
+test('runOwnRuneCurse skips the vambraces leg when no thread is owned and every thread shelf is known empty', async () => {
+    const { s, skill, stop } = ironHaggisLike();
+    let dhideCalls = 0;
+    try {
+        const res = await runOwnRuneCurse(s, {
+            target: 99,
+            cap: 20_000,
+            deps: {
+                shelfEmpty: (shop, id) => (shop === 'dommiks-crafting-store' || shop === 'fancy-clothes-store') && id === 1734,
+                travel: async () => ({ ok: true }),
+                craftBank: async () => ({ ok: true, level: 99, consumed: 0, crafted: 0, trips: 0, xp: 0 }),
+                craftDhide: async () => {
+                    dhideCalls++;
+                    return { ok: false, produced: 0, ticks: 190, summary: 'x', failure: 'x' };
+                },
+                splash: twoRoundSplash(skill),
+            },
+        });
+        expect(res.ok).toBe(true);
         expect(dhideCalls).toBe(0);
         expect(prepLines().filter(l => l.leg === 'vambraces').map(l => l.detail)).toEqual(['no-thread', 'no-thread']);
         expect(prepLines().filter(l => l.leg === 'smith-iron').map(l => l.detail)).toEqual(['owned', 'owned']);
         expect(planLines().every(p => p.unarmored === true)).toBe(true);
+    } finally {
+        stop();
+    }
+});
+
+test('planOwnRuneCurseEssence: one Curse left with 1 body and 2 water held needs no craft trip, unarmored or not', () => {
+    const base = { magicXp: xpForLevel(99) - 700, targetLevel: 99, rcXp: xpForLevel(62), ownedBody: 1, ownedWater: 2, ownedEssence: 0, magicLevel: 98 };
+    for (const unarmored of [false, true]) {
+        const plan = planOwnRuneCurseEssence({ ...base, unarmored });
+        expect(plan).toMatchObject({ casts: 1, bodyNeeded: 1, waterNeeded: 2, bodyShort: 0, waterShort: 0, phases: [], mineNeeded: 0 });
+    }
+    // Short of the Curse runes: a trip is due, and it carries the unarmored margin.
+    const short = planOwnRuneCurseEssence({ ...base, ownedWater: 1, unarmored: true });
+    expect(short.waterNeeded).toBeGreaterThan(2);
+    expect(short.phases.length).toBeGreaterThan(0);
+});
+
+test('runOwnRuneCurse sends no vambraces leg for the last casts when the runes held cover them', async () => {
+    // Round 3 of the live stage: Magic 98, one Curse left, 1 body and 2 water held, no vambraces, thread on the shelf.
+    const { s, skill, stop } = ironHaggisLike({ magicXp: xpForLevel(99) - 700, body: 1, water: 2 });
+    let dhideCalls = 0;
+    let crafts = 0;
+    try {
+        const res = await runOwnRuneCurse(s, {
+            target: 99,
+            cap: 20_000,
+            deps: {
+                shelfEmpty: () => false,
+                travel: async () => ({ ok: true }),
+                craftBank: async () => { crafts++; return { ok: true, level: 99, consumed: 0, crafted: 0, trips: 0, xp: 0 }; },
+                craftDhide: async () => { dhideCalls++; return { ok: true, produced: 1, ticks: 600, summary: '' }; },
+                splash: async () => {
+                    skill.magic = 99;
+                    skill.mXp = xpForLevel(99);
+                    return { ok: true, level: 99, gained: 1, xp: 725, casts: 1, refused: 0, missed: 0, waited: 0, stop: '', quiet: '', hpMin: 99, ticks: 67 };
+                },
+            },
+        });
+        expect(res.ok).toBe(true);
+        expect(1).toBeLessThan(VAMBRACES_LEG_MIN_CASTS);
+        expect(dhideCalls).toBe(0);
+        expect(crafts).toBe(0);
+        expect(planLines()[0]).toMatchObject({ casts: 1, bodyShort: 0, waterShort: 0, phases: [] });
+        expect(prepLines().find(l => l.leg === 'vambraces')).toMatchObject({ result: 'skipped', detail: 'few-casts' });
     } finally {
         stop();
     }

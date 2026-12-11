@@ -21,6 +21,8 @@ import { nativeNpcSpell, npcCastEffect, selectMagicTarget, type NpcSpell } from 
 import { questFoodDefinitions, startQuestSustain } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { loadTravel } from '../../../core/src/travel';
+import { knownBanks } from '../../../core/src/trip';
+import { openBankFast } from '../../../core/src/bank-fast';
 import { goTo, sessionWalker, walkPath, type PathPoint } from '../../../core/src/walk';
 import { executeShopToolPurchase, reconcileBankTool, sessionToolHooks } from '../gather/tools';
 import {
@@ -822,13 +824,33 @@ export async function runSplash(
                     const p = st()?.player;
                     return !!p && Math.max(Math.abs(p.worldX - VARROCK_WEST_BANK.x), Math.abs(p.worldZ - VARROCK_WEST_BANK.z)) <= 4;
                 };
-                const alreadyCovered = bestElementalStaffForRunes(
-                    [...inv(), ...eq().filter(e => e.slot === 3)],
+                const covering = (items: readonly { id: number; count: number }[]) => bestElementalStaffForRunes(
+                    items,
                     readSkillLevels(n => s.sdk.getSkill(n)),
                     [],
                     selectSplashPriorityRunes(xp(), o.target),
                 );
-                if (!alreadyCovered && (nearVarrock() || (await walkToSpot(VARROCK_WEST_BANK)))) {
+                const alreadyCovered = covering([...inv(), ...eq().filter(e => e.slot === 3)]);
+                // A covering staff in the bank comes out at the Ardougne north bank, so it sends no walk to Zaff. An
+                // unobserved bank is read first at the nearest bank when that bank is nearer than Varrock West.
+                let bankItems = observe()?.items;
+                const p = st()?.player;
+                if (!alreadyCovered && !bankItems && p && p.level === 0) {
+                    const d = (b: { x: number; z: number }) => Math.max(Math.abs(p.worldX - b.x), Math.abs(p.worldZ - b.z));
+                    const near = knownBanks()
+                        .filter(b => b.level === 0)
+                        .sort((a, b) => d(a) - d(b))[0];
+                    if (near && d(near) < d(VARROCK_WEST_BANK) && (await walkToSpot({ x: near.x, z: near.z, level: 0 }))) {
+                        const generation = observe()?.generation ?? 0;
+                        if ((await openBankFast(s as never, { targetBank: near, requireObservation: true, timeoutTicks: 20, stop: () => ended })).ok
+                            && (await waitUntil(s, () => !!st()?.bank?.isOpen && (observe()?.generation ?? 0) > generation, { timeoutTicks: 20 }))) {
+                            bankItems = observe()?.items ?? st()?.bank?.items;
+                            await closeBank();
+                        }
+                    }
+                }
+                const bankCovered = !!bankItems && !!covering(bankItems);
+                if (!alreadyCovered && !bankCovered && (nearVarrock() || (await walkToSpot(VARROCK_WEST_BANK)))) {
                     await openBank();
                     await depositAll(runeIds);
                     await prepareSplashStaffAtBank(s, {

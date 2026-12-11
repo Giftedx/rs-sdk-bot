@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
 import * as ticks from '../../core/src/ticks';
 import { BLACK_HIDE, BLACK_LEATHER, SET_LEATHER, SET_LEVEL, SET_PIECES, SHOP_COINS, TAN_COST, TAN_TRIP, piecePlan, setPlan, inventoryRecipes } from '../src/bank-artisan';
-import { runBlackDhideSetsCli } from '../src/bank-artisan/crafting-production';
+import { buyNeedleAndThread, runBlackDhideSetsCli } from '../src/bank-artisan/crafting-production';
 
 test('a set is a body, chaps and vambraces of six black dragon leather, and the recipes agree', () => {
     expect(SET_LEATHER).toBe(6);
@@ -231,4 +231,56 @@ test('runBlackDhideSetsCli batches pack deposits/tan withdrawals, skips fixed cl
         waitTicksSpy.mockRestore();
         waitUntilSpy.mockRestore();
     }
+});
+
+// A shop fixture: each NPC's shelf stock; buys move stock into the pack.
+function craftShops(shelves: Record<string, { needle: number; thread: number }>, pack: { needle: number; thread: number }) {
+    const inv = new Map<number, number>([[995, 100], [1733, pack.needle], [1734, pack.thread]]);
+    const walks: string[] = [];
+    let open: string | null = null;
+    const s: any = {
+        sdk: {
+            getInventory: () => [...inv].filter(([, n]) => n > 0).map(([id, count], slot) => ({ id, count, slot, name: String(id) })),
+            getState: () => ({ shop: { isOpen: open !== null } }),
+        },
+        bot: {
+            openShop: async (re: RegExp) => {
+                open = Object.keys(shelves).find(k => re.test(k)) ?? null;
+                return open ? { success: true } : { success: false, message: 'no npc' };
+            },
+            buyFromShop: async (re: RegExp, n: number) => {
+                const key = re.test('needle') ? 'needle' : 'thread';
+                const shelf = shelves[open!]!;
+                const got = Math.min(n, shelf[key]);
+                shelf[key] -= got;
+                const id = key === 'needle' ? 1733 : 1734;
+                inv.set(id, (inv.get(id) ?? 0) + got);
+                inv.set(995, (inv.get(995) ?? 0) - got);
+                return { success: got > 0 };
+            },
+            closeShop: async () => { open = null; return { success: true }; },
+        },
+    };
+    const go = async (_to: unknown, label: string) => { walks.push(label); };
+    const waitFor = async (pred: () => boolean) => pred();
+    return { s, go, waitFor, walks, inv };
+}
+
+test('buyNeedleAndThread buys thread at the Varrock fancy dress shop when Dommik\'s shelf is empty', async () => {
+    const f = craftShops({ Dommik: { needle: 3, thread: 0 }, 'Fancy dress shop owner': { needle: 0, thread: 100 } }, { needle: 1, thread: 0 });
+    const r = await buyNeedleAndThread(f.s, { needle: false, thread: 2 }, f.go, f.waitFor);
+    expect(r.ok).toBe(true);
+    expect(f.walks).toEqual(["Dommik's store", 'the Varrock fancy dress shop']);
+    expect(f.inv.get(1734)).toBe(2);
+});
+
+test('buyNeedleAndThread stops at Dommik when it fills the order, and goes no further for a missing needle', async () => {
+    const full = craftShops({ Dommik: { needle: 3, thread: 100 }, 'Fancy dress shop owner': { needle: 0, thread: 100 } }, { needle: 0, thread: 0 });
+    expect((await buyNeedleAndThread(full.s, { needle: true, thread: 2 }, full.go, full.waitFor)).ok).toBe(true);
+    expect(full.walks).toEqual(["Dommik's store"]);
+    // No needle at Dommik: the fancy dress shop sells none, so the leg ends there.
+    const noNeedle = craftShops({ Dommik: { needle: 0, thread: 0 }, 'Fancy dress shop owner': { needle: 0, thread: 100 } }, { needle: 0, thread: 0 });
+    const r = await buyNeedleAndThread(noNeedle.s, { needle: true, thread: 2 }, noNeedle.go, noNeedle.waitFor);
+    expect(r.ok).toBe(false);
+    expect(noNeedle.walks).toEqual(["Dommik's store"]);
 });

@@ -66,15 +66,25 @@ export const BLUE_VAMBRACES_CRAFT_LEVEL = DHIDE_TIERS.blue.pieces.find(p => p.pr
 // The vambraces leg (runBlackDhideSetsSession) buys thread until it holds one more than the pieces use.
 export const VAMBRACES_THREAD_NEED = Math.ceil(1 / THREAD_MAKES) + 1;
 export const DOMMIK_SHOP = 'dommiks-crafting-store';
+// The thread shop the vambraces leg tries when Dommik's shelf is empty (crafting-production.ts CRAFT_SUPPLY_SHOPS).
+export const VARROCK_FANCY_DRESS_SHOP = 'fancy-clothes-store';
 // The window of shop opens that can mark a Dommik shelf as empty (core/src/shop-seen.ts records).
 export const DOMMIK_SEEN_WINDOW_MS = 7 * 24 * 3_600_000;
+
+// The vambraces leg costs more than it saves below this many casts left. The Al Kharid detour costs about 550 ticks
+// (estimate); the vambraces raise the fence rate from a mean 71.1 to 107.5 XP a tick (research/smith-magic-strict.md
+// splash table), which saves 725 / 71.1 - 725 / 107.5 = 3.45 ticks a Curse.
+export const VAMBRACES_LEG_DETOUR_TICKS = 550;
+export const VAMBRACES_SAVED_TICKS_PER_CAST = 725 / 71.1 - 725 / 107.5;
+export const VAMBRACES_LEG_MIN_CASTS = Math.ceil(VAMBRACES_LEG_DETOUR_TICKS / VAMBRACES_SAVED_TICKS_PER_CAST);
 
 export type VambracesLegBlock = 'owned' | 'failed-earlier' | 'crafting-level' | 'no-hide' | 'no-thread' | 'no-needle' | 'coins';
 
 /**
  * Why the Al Kharid vambraces leg cannot make its item, or null when it can. The leg walks to Al Kharid, tans one blue
- * hide at Ellis, buys a missing needle or thread at Dommik and crafts at the bank. It goes only when each input is
- * owned or on a shelf that is not known to be empty, and the account holds the coins.
+ * hide at Ellis, buys a missing needle at Dommik and missing thread at Dommik or the Varrock fancy dress shop, and
+ * crafts at the bank. It goes only when each input is owned or on a shelf that is not known to be empty, and the
+ * account holds the coins. `threadShelfEmpty` is true only when every thread shop of the leg is known empty.
  */
 export function vambracesLegBlock(o: {
     owned: number;
@@ -143,9 +153,12 @@ export function planOwnRuneCurseEssence(opts: {
     const sp = splashPlan(opts.magicXp, targetLevel, new Set([EARTH]));
     const rawBodyNeeded = sp.runes[BODY] ?? 0;
     const rawWaterNeeded = sp.runes[WATER] ?? 0;
-    // Without -65 armor, Curse can land and fall back to Weaken/Confuse (3 water + 1 body, lower XP).
-    const bodyNeeded = opts.unarmored ? Math.ceil(rawBodyNeeded * 1.25) : rawBodyNeeded;
-    const waterNeeded = opts.unarmored ? Math.ceil(Math.max(rawWaterNeeded, bodyNeeded * 2.6)) : rawWaterNeeded;
+    // Without -65 armor, Curse can land and fall back to Weaken/Confuse (3 water + 1 body, lower XP). The margin for
+    // that mix applies only when a craft trip is needed anyway: runes that cover the Curse casts start no trip.
+    const curseCovered = opts.ownedBody >= rawBodyNeeded && opts.ownedWater >= rawWaterNeeded;
+    const margin = !!opts.unarmored && !curseCovered;
+    const bodyNeeded = margin ? Math.ceil(rawBodyNeeded * 1.25) : rawBodyNeeded;
+    const waterNeeded = margin ? Math.ceil(Math.max(rawWaterNeeded, bodyNeeded * 2.6)) : rawWaterNeeded;
     const mindNeeded = sp.runes[MIND] ?? 0;
     const airNeeded = sp.runes[AIR] ?? 0;
 
@@ -358,7 +371,7 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
         thread: totalOwned(THREAD),
         needle: totalOwned(NEEDLE),
         coins: totalOwned(COINS),
-        threadShelfEmpty: shelfEmpty(DOMMIK_SHOP, THREAD),
+        threadShelfEmpty: shelfEmpty(DOMMIK_SHOP, THREAD) && shelfEmpty(VARROCK_FANCY_DRESS_SHOP, THREAD),
         needleShelfEmpty: shelfEmpty(DOMMIK_SHOP, NEEDLE),
     });
     const prepLine = (round: number, leg: string, result: 'made' | 'failed' | 'skipped', ticks: number, detail?: string) =>
@@ -525,10 +538,11 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
             .filter(p => totalOwned(p.id) < 1)
             .reduce((n, p) => (smithLevel() >= p.smithLevel ? n + p.bars : Infinity), 0);
         const availIronBars = totalOwned(IRON_BAR_ID) + (smithLevel() >= 15 ? Math.floor(totalOwned(IRON_ORE_ID) * 0.45) : 0);
+        const vambLegGoes = splashPlan(magicXp(), targetLevel, new Set([EARTH])).casts >= VAMBRACES_LEG_MIN_CASTS;
         const hasFullSplashArmor =
             missingIronBarsNeeded <= availIronBars &&
             (missingIronBarsNeeded === 0 || !failedPrepLegs.has('smith-iron')) &&
-            (totalOwned(BLUE_VAMBRACES_ID) >= 1 || vambracesBlock() === null);
+            (totalOwned(BLUE_VAMBRACES_ID) >= 1 || (vambLegGoes && vambracesBlock() === null));
         const plan = planOwnRuneCurseEssence({
             magicXp: magicXp(),
             targetLevel,
@@ -787,7 +801,7 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
             });
         }
         // The vambraces leg walks to Al Kharid: it goes only when it can make the item (vambracesLegBlock).
-        const vambBlock = vambracesBlock();
+        const vambBlock = vambracesBlock() ?? (vambLegGoes ? null : 'few-casts');
         if (vambBlock) {
             prepLine(round, 'vambraces', 'skipped', 0, vambBlock);
         } else if (!stop()) {

@@ -7,7 +7,7 @@ import {
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
-import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget } from '../src/quest/legends-prep';
+import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
 
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
@@ -348,9 +348,24 @@ describe('ensurePrayerPots', () => {
             const outBank = await ensurePrayerPots(q, { 1523: 1, 385: 10, 1333: 1, 227: 2, 231: 2 }, 3);
             expect(moves.some((m) => m.x === 2566 && m.z === 3356)).toBe(true);
             expect(outBank[139]).toBe(2);
+            // The two banked snape grass cover the batch: no walk to the Rimmington snape grass.
+            expect(moves.some((m) => m.x >= 2900 && m.x <= 2925 && m.z >= 3270 && m.z <= 3300)).toBe(false);
         } finally {
             listeners.clear();
         }
+    });
+
+    test('snapeGrassToPick counts banked snape grass first', () => {
+        expect(snapeGrassToPick({ 231: 1 }, 1)).toBe(0);
+        expect(snapeGrassToPick({ 231: 1 }, 3)).toBe(2);
+        expect(snapeGrassToPick({}, 2)).toBe(2);
+    });
+
+    test('nearestLegendsCoinSeller sells at Arhein from Seers and Catherby, at the Falador general store from Falador', () => {
+        // The Legends stage start beside Seers' Village (2758,3479).
+        expect(nearestLegendsCoinSeller({ x: 2758, z: 3479 }).label).toBe('catherby arhein store');
+        expect(nearestLegendsCoinSeller({ x: 2809, z: 3441 }).label).toBe('catherby arhein store');
+        expect(nearestLegendsCoinSeller({ x: 2964, z: 3378 }).label).toBe('falador general store');
     });
 
     test('planLegendsCoinBudget covers Soul rune, Yanille exit runes, Cosmic, and Obli store', () => {
