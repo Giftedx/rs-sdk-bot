@@ -278,3 +278,16 @@ describe('the row runner rules', () => {
         expect(upcomingChainSweeps(spec.steps, 3)).toEqual([]);
     });
 });
+
+test('Watch Tower gets a dragon bone first when none is owned, and pray-finish keeps one', async () => {
+    const { PLAN_ROWS, WATCHTOWER_DRAGON_BONE_STEP } = await import('./plan-stages');
+    type Steps = { steps: { text: string; skipIfOwnedIds?: number[] }[] };
+    const wt = PLAN_ROWS.watchtower as Steps;
+    expect(wt.steps[0]!.text).toBe(WATCHTOWER_DRAGON_BONE_STEP);
+    expect(wt.steps[0]!.skipIfOwnedIds).toEqual([536]);
+    const bury = (PLAN_ROWS['pray-finish'] as Steps).steps.find((s) => s.text.includes('BONE_ID=536'))!;
+    expect(bury.text).toContain('BONE_RESERVE=1');
+    const { buildSkillerAndWorkerCases } = await import('../measure/skiller-bench-cases');
+    const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:watchtower-dragon-bone')!;
+    expect(['scripts/aio-fighter.ts', ...c.scriptArgs!].join(' ')).toBe(WATCHTOWER_DRAGON_BONE_STEP.replace(/"/g, ''));
+});
