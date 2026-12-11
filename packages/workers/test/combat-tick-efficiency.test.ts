@@ -715,9 +715,8 @@ describe('tick-combat efficiency', () => {
             tracker.dispose();
         });
 
-        // Live IronHaggis Yanille druids (tick record ironhaggis-1797027619042, ticks 2208-2227): a pile 2 tiles away got
-        // a pickup and the T+1 re-attack in each tick, so the pickup never landed and the live watch stopped the run on
-        // SAME_TICK_CONFLICT(interactNpc+pickupItem).
+        // The player walks one tile a tick to a pile off its tile. A re-attack before it stands on the pile replaces the
+        // pickup, the pile stays, and a weave that tries it again sends OpObj and OpNpc in one tick (the server keeps one).
         test('a pile off the tile gets its re-attack one tick after the walk, and no second pickup or pickup beside an attack', async () => {
             const { s, state, directActions, advanceTick } = makeDirectHarness({
                 tick: 300,
