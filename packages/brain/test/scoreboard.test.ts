@@ -1,26 +1,28 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scoreboardView } from '../../dashboard/fleet-view';
-import { buildOwnerGoals, refreshScoreboard, scoreboardFile } from '../src/scoreboard';
+import { KITS, kitItems } from '../../core/src/pk-kits/kits';
+import { buildOwnerGoals, buildScoreboard, refreshScoreboard, scoreboardFile, scoreboardFleetDir } from '../src/scoreboard';
 
 const NOW = 1_800_000_000_000;
 const SERVER = 'rs-sdk-demo.fly.dev';
 let root = '';
-let savedSide: string | undefined, savedPlan: string | undefined;
+let savedSide: string | undefined, savedPlan: string | undefined, savedFleetDir: string | undefined;
 const write = (file: string, data: unknown) => { mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data)); };
 const combat = (level: number) => ['Attack', 'Strength', 'Defence', 'Ranged', 'Magic', 'Prayer', 'Hitpoints'].map(name => ({ name, level }));
 
 beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'scoreboard-'));
-    savedSide = process.env.FLEET_SIDE; savedPlan = process.env.SWARM_PLAN;
-    delete process.env.FLEET_SIDE; delete process.env.SWARM_PLAN;
+    savedSide = process.env.FLEET_SIDE; savedPlan = process.env.SWARM_PLAN; savedFleetDir = process.env.FLEET_DIR;
+    delete process.env.FLEET_SIDE; delete process.env.SWARM_PLAN; delete process.env.FLEET_DIR;
 });
 afterEach(() => {
     rmSync(root, { recursive: true, force: true });
     if (savedSide === undefined) delete process.env.FLEET_SIDE; else process.env.FLEET_SIDE = savedSide;
     if (savedPlan === undefined) delete process.env.SWARM_PLAN; else process.env.SWARM_PLAN = savedPlan;
+    if (savedFleetDir === undefined) delete process.env.FLEET_DIR; else process.env.FLEET_DIR = savedFleetDir;
 });
 
 test('owner goals count completed quests, the declared army and fresh ranks from live statuses only', () => {
@@ -59,4 +61,29 @@ test('refreshScoreboard writes a file the dashboard and now.ts read, and skips a
     const mtime = statSync(file).mtimeMs;
     expect(refreshScoreboard(root, mtime + 1_000)).toBe(false);
     expect(refreshScoreboard(root, mtime + 700_000)).toBe(true);
+});
+
+test('the scoreboard reads the fleet directory the controllers use: FLEET_DIR, the fleet-data worktree, else the seed', () => {
+    const seed = join(root, 'fleet'), worktree = join(root, '.practice', 'live', 'fleet-data', 'fleet'), override = join(root, 'elsewhere');
+    expect(scoreboardFleetDir(root)).toBe(seed);
+    write(join(worktree, 'owners.json'), { accounts: {} });
+    expect(scoreboardFleetDir(root)).toBe(worktree);
+    process.env.FLEET_DIR = override;
+    expect(scoreboardFleetDir(root)).toBe(override);
+    // Another side's snapshot in the FLEET_DIR folder reaches the board.
+    write(join(override, 'owners.json'), { accounts: { Cook: { side: 'cloud', server: SERVER } } });
+    write(join(override, 'snapshots', 'cloud.json'), { side: 'cloud', at: NOW - 60_000, accounts: [{ name: 'Cook', server: SERVER, at: NOW - 60_000, skills: [{ name: 'Cooking', level: 77 }] }] });
+    const board = buildScoreboard(root, NOW);
+    expect(board.skills.find(s => s.skill === 'Cooking')!.bestLive).toBe(77);
+});
+
+test('worn items that status.ts could not confirm (equipmentObserved: false) are not supply stock', () => {
+    const build = Object.keys(KITS)[0]!, item = kitItems(build).equipment[0]!;
+    mkdirSync(join(root, 'knowledge'), { recursive: true });
+    copyFileSync(join(import.meta.dir, '..', '..', '..', 'knowledge', 'items.json'), join(root, 'knowledge', 'items.json'));
+    write(join(root, 'swarm.json'), { army: [{ account: 'Pker', build }], jobs: [] });
+    const row = (observed: boolean) => ({ name: 'Pker', server: SERVER, at: NOW - 1_000, skills: combat(99), inventory: [], equipment: [{ id: item.id, count: item.count }], equipmentObserved: observed });
+    const collection = (observed: boolean) => buildOwnerGoals({ root, now: NOW, statuses: [row(observed)], questNames: [] }).collection;
+    expect(collection(true).held).toBe(collection(false).held + 1);
+    expect(collection(false).missing.length).toBe(collection(true).missing.length + 1);
 });

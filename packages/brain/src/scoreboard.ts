@@ -82,12 +82,12 @@ function collectionRows(demands: Demand[], catalog: any[], statuses: readonly an
 
 export type OwnerGoalInputs = { root: string; now: number; statuses: readonly any[]; questNames: readonly string[]; fleetDir?: string };
 
-export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = join(resolveFleetDataDir(root), 'fleet') }: OwnerGoalInputs): OwnerGoals {
+export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = scoreboardFleetDir(root) }: OwnerGoalInputs): OwnerGoals {
     const ev = (source: string, at?: unknown, gap?: string) => evidence(source, at, now, gap);
     const mainSource = 'research/hiscores-live.json', mainSnapshot = read(join(root, mainSource));
     const specialistSource = resolveSpecialistHiscoresRel(root), specialistSnapshot = read(join(root, specialistSource));
     const mainEvidence = [ev(mainSource, snapshotTime(mainSnapshot), compatibleSnapshot(mainSnapshot) ? !fresh(snapshotTime(mainSnapshot), now) ? 'Record snapshot is stale; refresh before a scored launch' : undefined : 'Live 400 ms record snapshot unavailable')];
-    const fleetPath = existsSync(fleetDir) ? fleetDir : join(root, 'fleet');
+    const fleetPath = fleetDir;
     let owners: ReturnType<typeof loadOwners> = new Map();
     try { owners = loadOwners(join(fleetPath, 'owners.json')); } catch { mainEvidence.push(ev('fleet/owners.json', undefined, 'Ownership registry unreadable')); }
     const live = statuses.filter(s => {
@@ -212,9 +212,11 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = jo
 
     const knownContainer = (value: any) => Array.isArray(value) && value.every(i => positive(i?.count) && Number.isSafeInteger(i.baseId ?? i.id));
     const container = (value: any) => knownContainer(value) ? value : [];
+    // status.ts marks worn items it could not confirm with equipmentObserved: false; they are not stock.
+    const worn = (s: any) => s.equipmentObserved !== false && knownContainer(s.equipment);
     const stock = (recent: boolean) => rows.filter(s => key(s.name) !== 'haggis').map(s => ({
         name: s.name,
-        inventory: !recent || now - s.at < STOCK_AGE ? container(s.inventory) : [], equipment: !recent || now - s.at < STOCK_AGE ? container(s.equipment) : [],
+        inventory: !recent || now - s.at < STOCK_AGE ? container(s.inventory) : [], equipment: (!recent || now - s.at < STOCK_AGE) && worn(s) ? s.equipment : [],
         bank: dated(s.bankAt, now) && s.bankAt <= s.at && (!recent || now - s.bankAt < STOCK_AGE) ? container(s.bank) : [],
     }));
     const { bill, targets: supported, missing } = collectionRows(demands, catalog, stock(true), stock(false));
@@ -228,7 +230,7 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = jo
         if (completed.has(name)) metrics[`quests.complete:${name}`] = 1;
         else if (rows.length && rows.every(s => questStates.get(key(s.name))?.get(name) === false)) metrics[`quests.complete:${name}`] = 0;
     }
-    const currentStockObserved = rows.some(s => key(s.name) !== 'haggis' && ((now - s.at < STOCK_AGE && (knownContainer(s.inventory) || knownContainer(s.equipment)))
+    const currentStockObserved = rows.some(s => key(s.name) !== 'haggis' && ((now - s.at < STOCK_AGE && (knownContainer(s.inventory) || worn(s)))
         || dated(s.bankAt, now) && s.bankAt <= s.at && now - s.bankAt < STOCK_AGE && knownContainer(s.bank)));
     const stockObservations = [...owned].sort().map(name => {
         const s = byName.get(name), current = s && now - s.at < STOCK_AGE;
@@ -293,7 +295,17 @@ export type Scoreboard = {
     progress: { skillLevels: number; skills99: number; questsLive: number; questTotal: number; done: boolean; remaining: string[] };
 };
 
-export function buildScoreboard(root = repoRoot, now = Date.now(), fleetDir = join(resolveFleetDataDir(root), 'fleet')): Scoreboard {
+/**
+ * The fleet directory the controllers use (FLEET_DIR in packages/core/src/fleet.ts) for this root: the FLEET_DIR
+ * override, else the fleet-data worktree when it holds owners.json, else the seed fleet/ of the checkout.
+ */
+export function scoreboardFleetDir(root = repoRoot): string {
+    if (process.env.FLEET_DIR) return resolve(process.env.FLEET_DIR);
+    const worktree = join(resolveFleetDataDir(root), 'fleet');
+    return existsSync(join(worktree, 'owners.json')) ? worktree : join(root, 'fleet');
+}
+
+export function buildScoreboard(root = repoRoot, now = Date.now(), fleetDir = scoreboardFleetDir(root)): Scoreboard {
     const side = mySide();
     const statuses = fleetStatusRows(localStatusRows(root), readSnapshotFiles(join(fleetDir, 'snapshots')), ownerOfIn(fleetDir), side);
     const goals = buildOwnerGoals({ root, now, statuses, questNames: questTargetNames(root), fleetDir });
