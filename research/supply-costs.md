@@ -1,7 +1,7 @@
 # Supply costs per board (live GE snapshot)
 
-Snapshot: `research/market-2026-10-23.json`, taken 2026-10-23T06:53:52Z by `bun scripts/market-snapshot.ts`
-(read-only GETs, 2 requests per second at most, 182 items). Tables: `bun scripts/market-snapshot.ts --costs
+Snapshot: `research/market-2026-10-23.json`, taken 2026-10-23T06:53:52Z by `bun tools/market-snapshot.ts`
+(read-only GETs, 2 requests per second at most, 182 items). Tables: `bun tools/market-snapshot.ts --costs
 research/market-2026-10-23.json` (the Appendix below is that output).
 
 Evidence: prices, sellers and volumes are **MEASURED live** (one snapshot). XP per item, shops, restock and
@@ -128,7 +128,7 @@ Coins at the ask for each board's cheapest buy route, full need (including units
 - Shop prices on the live server can be higher: shops are shared, and other players may hold the stock low.
 - The GE ask is a lower bound; buying a large share of a book costs more (see the book average column).
 - Time per board is not in this file. A cheap route (flax, yew) can be too slow to win.
-- One snapshot. Rerun `bun scripts/market-snapshot.ts` before a buy plan; the market moves daily.
+- One snapshot. Rerun `bun tools/market-snapshot.ts` before a buy plan; the market moves daily.
 
 ## Appendix: generated tables
 

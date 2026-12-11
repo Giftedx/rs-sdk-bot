@@ -20,57 +20,57 @@ New workers have source/unit proof unless a separate native receipt qualifies th
 
 | Behaviour | Consumer | Implemented native scope |
 |---|---|---|
-| Inventory production | production (`scripts/microbot-production.ts`) | 180 profiles: gems, battlestaves, amulets, leather/dhide, glass, bow cutting/stringing, darts, bolts, herbs, mixtures, dough, pies, cakes, stew and pizza |
-| Ordinary wine | wine (`scripts/microbot-wine.ts`) | Grapes/water, fresh bank receipts, fermentation and separate good/bad output audit |
-| Furnace glass | glass (`scripts/microbot-glass.ts`) | Staged sand/ash, glass, returned buckets and XP |
+| Inventory production | production (`packages/workers/src/bank-artisan/crafting-production.ts`) | 180 profiles: gems, battlestaves, amulets, leather/dhide, glass, bow cutting/stringing, darts, bolts, herbs, mixtures, dough, pies, cakes, stew and pizza |
+| Ordinary wine | wine (`packages/workers/src/bank-artisan/cooking.ts`) | Grapes/water, fresh bank receipts, fermentation and separate good/bad output audit |
+| Furnace glass | glass (`packages/workers/src/bank-artisan/crafting.ts`) | Staged sand/ash, glass, returned buckets and XP |
 | Bones to Bananas | bones (`scripts/microbot-bones.ts`) | Finite bank order and exact rune/bone/banana/XP receipts, including native staff substitution |
-| Item spells | item magic (`scripts/microbot-magic-items.ts`) | Low/high alchemy, eight Superheat metals and native jewellery conversions |
-| Combat loot alchemy | alchemy policy (`scripts/microbot-combat-alch.ts`) | Optional finite profitable-loot processing after an exact owned pickup, with actor/server-bound quotes, reserves, blacklist and bank accounting |
-| Combat potion upkeep | upkeep (`scripts/microbot-combat-potions.ts`) | Opt-in serialized potion policies in the existing generic, cow and Ranged loops, with one session dose budget, cooldowns, exact stock and confirmed same-target resume |
-| NPC spells | NPC magic (`scripts/microbot-magic-npc.ts`), bank trips (`scripts/microbot-magic-trip.ts`) | All 30 player spells, required staves and unlock checks, splash observations, serial alchemy/teleport combinations, finite refills and declared return teleport |
-| Teleports | teleports (`scripts/microbot-magic-teleport.ts`) | Seven native destinations with rune/XP/location receipts |
+| Item spells | item magic (`packages/workers/src/bank-artisan/magic.ts`) | Low/high alchemy, eight Superheat metals and native jewellery conversions |
+| Combat loot alchemy | alchemy policy (`packages/workers/src/combat/magic.ts`) | Optional finite profitable-loot processing after an exact owned pickup, with actor/server-bound quotes, reserves, blacklist and bank accounting |
+| Combat potion upkeep | upkeep (`packages/workers/src/combat/survivability.ts`) | Opt-in serialized potion policies in the existing generic, cow and Ranged loops, with one session dose budget, cooldowns, exact stock and confirmed same-target resume |
+| NPC spells | NPC magic (`packages/workers/src/combat/magic.ts`), bank trips (`packages/workers/src/combat/magic.ts`) | All 30 player spells, required staves and unlock checks, splash observations, serial alchemy/teleport combinations, finite refills and declared return teleport |
+| Teleports | teleports (`packages/workers/src/combat/magic.ts`) | Seven native destinations with rune/XP/location receipts |
 | Action graphs | [actions](../scripts/microbot-a-actions.ts) | Typed target resolvers, declared effects, bounded success/failure edges; no source-code evaluation |
-| Cannonballs | cannonballs (`scripts/microbot-a-cannonballs.ts`) | Al Kharid bank/furnace/return, four balls per bar, mould and bank proof |
+| Cannonballs | cannonballs (`packages/workers/src/bank-artisan/smithing.ts`) | Al Kharid bank/furnace/return, four balls per bar, mould and bank proof |
 | Chompies | Chompy (`scripts/microbot-chompy-trip.ts`) | Owned bank kit, finite post-quest bellows/toad/bait/own kill/pluck trips, product banking and original gear/style restoration |
-| Blue dragons | ranged camp (`scripts/microbot-a-ranged-camp.ts`) | Bank-owned kit, Taverley key door, safespot, own kill/drop receipts, declared escape and loot banking |
+| Blue dragons | ranged camp (`packages/workers/src/combat/ranged-dragons.ts`) | Bank-owned kit, Taverley key door, safespot, own kill/drop receipts, declared escape and loot banking |
 | GE sales | owned GE sale (`scripts/sell-owned-ge-item.ts`), bank trip (`scripts/microbot-ge-trip.ts`) | Staged seller handles partial/full fills, fees, cancellation and collection; bank adapter adds durable lot intent, escrow recovery before bank access, finite return and exact replay asset audit. Native practice verifies banked proceeds after partial recovery and full CLI sale, with saved seller and buyer assets and logout. Evidence: `.practice/microbot-ports/ge-trip-native-1793860131244/saved-bank-audit.json` |
 | GE suggestions | price plan (`scripts/microbot-ge-plan.ts`) | Finite explicit price suggestions, settle-before-relist, remaining-stock and per-offer tax accounting; Finish retains a freshly observed owned sell offer and reports its escrow separately from banked output |
 | GE buy lists | buy list (`scripts/microbot-ge-buy-list.ts`) | Exact native item list, donor percentage steps, explicit unit caps and total budget, durable sequential owned-buy recovery and bank checks |
 | Automatic bank sales | bank seller (`scripts/microbot-bank-seller.ts`) | Finite bank-wide native selection, protected original kit/offers and reserves, frozen public guide prices, durable owned lots and optional bounded leftover liquidation |
-| Owned loadouts | loadout (`scripts/microbot-owned-loadout.ts`) | Exact owned bank kit, noted withdrawals, stacked thrown weapons, original bank mode and compatible combat style; no travel or acquisition |
-| Merchant sales | shop trips (`scripts/microbot-shop-trip.ts`) | Finite owned bank lots, native generic or declared custom Trade shops, observed titles/quotes, floor/reserve checks and exact returns; private inventory IDs remain unobserved |
-| Nature runes | Nature trips (`scripts/microbot-rune-trip.ts`) | Shilo bank, owned essence/talisman, native ruins/altar/portal, finite refills and rune/XP/asset audit; observed member and quest entry required |
+| Owned loadouts | loadout (`packages/workers/src/logistics/stage.ts`) | Exact owned bank kit, noted withdrawals, stacked thrown weapons, original bank mode and compatible combat style; no travel or acquisition |
+| Merchant sales | shop trips (`packages/workers/src/market/shop-buy.ts`) | Finite owned bank lots, native generic or declared custom Trade shops, observed titles/quotes, floor/reserve checks and exact returns; private inventory IDs remain unobserved |
+| Nature runes | Nature trips (`packages/workers/src/runecraft/altars.ts`) | Shilo bank, owned essence/talisman, native ruins/altar/portal, finite refills and rune/XP/asset audit; observed member and quest entry required |
 | Nature chest | chest (`scripts/microbot-b-nature-chest.ts`) | Staged trap search, bounded attempts and rune/coin/XP receipts |
-| Pickpocketing | pickpocket (`scripts/microbot-a-pickpocket.ts`) | All 12 native target profiles and 39 NPC IDs, multi-row rewards, native failure damage/stun and food accounting |
-| Pickpocket bank trips | bank trips (`scripts/microbot-pickpocket-trip.ts`) | Finite owned food refills, original target/life, known failure and stun recovery, exact coin banking, stop and logout |
-| Paired player combat | owned pair (`scripts/microbot-pvp.ts`) | Finite declared gear, prayers, tank, melee, Ranged, native spells, specials, walk-under and observed animation prerequisites; exact pair/cost/HP and original kit restoration |
-| Mining | mining (`scripts/microbot-b-mining.ts`), drop mode (`scripts/microbot-mining-drop.ts`), progressive tiers (`scripts/microbot-mining-progressive.ts`) | Native depleting profiles, explicit retained items and exact drop receipts; highest unlocked donor tier reselected after each finite batch on declared native bank/site routes; bank progression and at-site drop mode have separate native cases |
+| Pickpocketing | pickpocket (`packages/workers/src/gather/thieving.ts`) | All 12 native target profiles and 39 NPC IDs, multi-row rewards, native failure damage/stun and food accounting |
+| Pickpocket bank trips | bank trips (`packages/workers/src/gather/thieving.ts`) | Finite owned food refills, original target/life, known failure and stun recovery, exact coin banking, stop and logout |
+| Paired player combat | owned pair (`packages/workers/src/pvp/microbot-pvp.ts`) | Finite declared gear, prayers, tank, melee, Ranged, native spells, specials, walk-under and observed animation prerequisites; exact pair/cost/HP and original kit restoration |
+| Mining | mining (`packages/workers/src/gather/mining.ts`), drop mode (`scripts/microbot-mining-drop.ts`), progressive tiers (`scripts/microbot-mining-progressive.ts`) | Native depleting profiles, explicit retained items and exact drop receipts; highest unlocked donor tier reselected after each finite batch on declared native bank/site routes; bank progression and at-site drop mode have separate native cases |
 | Essence banking | essence (`scripts/gather-essence.ts`) | Existing mine/portal/Varrock bank loop, all six native picks, fastest eligible owned bank upgrade, native base-Attack wield checks, fresh bank receipts and conserved inferior tools |
-| Ground collection | looting (`scripts/microbot-b-mining-loot.ts`), bank trips (`scripts/microbot-loot-trip.ts`) | Visible ID/name/value filters, whole-pile capacity, exact inventory and bank credits; optional bounded native GE quote snapshots and donor strict pile-minimum/unit-maximum rules; no kill-ownership claim |
+| Ground collection | looting (`packages/workers/src/gather/loot.ts`), bank trips (`packages/workers/src/gather/loot.ts`) | Visible ID/name/value filters, whole-pile capacity, exact inventory and bank credits; optional bounded native GE quote snapshots and donor strict pile-minimum/unit-maximum rules; no kill-ownership claim |
 | Telegrab loot | combat loot (`scripts/microbot-telegrab.ts`) | Optional finite paid collection of wanted walk-unreachable piles in existing combat and Ranged consumers; native capacity, life, range, rune, XP and exact item receipts; ordinary pickup remains the default |
-| Fishing | fishing (`scripts/microbot-b-fishing.ts`) | Ten native methods, including karambwan rebaiting, Big Net primary fish and separate byproducts, and oily-rod Lava Eel; shark uses the existing worker. Protected karambwan and Lava routes have finite two-trip Native proof. Big Net has two same-account episodes; Village composition passes eight finite Native cases in the row below. Other sites retain their own qualification gaps |
-| Village fish processing | village fishing (`scripts/microbot-village-fishing.ts`) | Fly/pike times four raw/cooked bank/drop modes: eight Native CLI cases (`.practice/microbot-ports/village-fishing-native-1793688514822/result.json`), two bank trips each, exact raw/CRC assets and XP, HP99, kit/retaliation/style, home and logout. Native range north-face route replaces absent modern fire; skills99, XP25, 100ms practice conditions; live repeats remain unqualified |
-| Gathered wood processing | wood composition (`scripts/fletch-worker.ts`) | Five Native CLI cases (`.practice/microbot-ports/wood-composition-native-1793689233387/result.json`): gather/cut/bank, string/drop, burn at99, Seers willow and Magic cut/bank; two logs each, exact raw/CRC products, XP, reserves, HP99, gear, Native bank return and child logouts. Captured BE46 source, skills99/XP1/100ms; modern forestry, arbitrary sites and live repeats remain unqualified |
+| Fishing | fishing (`packages/workers/src/gather/fishing.ts`) | Ten native methods, including karambwan rebaiting, Big Net primary fish and separate byproducts, and oily-rod Lava Eel; shark uses the existing worker. Protected karambwan and Lava routes have finite two-trip Native proof. Big Net has two same-account episodes; Village composition passes eight finite Native cases in the row below. Other sites retain their own qualification gaps |
+| Village fish processing | village fishing (`packages/workers/src/gather/fishing.ts`) | Fly/pike times four raw/cooked bank/drop modes: eight Native CLI cases (`.practice/microbot-ports/village-fishing-native-1793688514822/result.json`), two bank trips each, exact raw/CRC assets and XP, HP99, kit/retaliation/style, home and logout. Native range north-face route replaces absent modern fire; skills99, XP25, 100ms practice conditions; live repeats remain unqualified |
+| Gathered wood processing | wood composition (`packages/workers/src/bank-artisan/fletching.ts`) | Five Native CLI cases (`.practice/microbot-ports/wood-composition-native-1793689233387/result.json`): gather/cut/bank, string/drop, burn at99, Seers willow and Magic cut/bank; two logs each, exact raw/CRC products, XP, reserves, HP99, gear, Native bank return and child logouts. Captured BE46 source, skills99/XP1/100ms; modern forestry, arbitrary sites and live repeats remain unqualified |
 | Progressive production | progressive production (`scripts/microbot-production-progressive.ts`) | Native bow/staff/glass tiers and full owned ingredient bread/stew/cake preparation; reselect after finite batches without lower-stock fallback. Native boundary checks remain pending |
-| Firemaking | firemaking (`scripts/firemaking-order.ts`) | Six native log families, tier reselection and explicit log-count burning at level99; bank/refill and exact burn receipts |
+| Firemaking | firemaking (`packages/workers/src/bank-artisan/firemaking.ts`) | Six native log families, tier reselection and explicit log-count burning at level99; bank/refill and exact burn receipts |
 | GE regular fires | GE firemaking (`scripts/microbot-ge-firemaking.ts`) | Native GE-area bank, finite ordinary burning and refills reuse the firemaking worker; three Native CLI cases pass. Modern bonfire feeding has no matching native handler |
 | KBD | KBD (`scripts/microbot-b-kbd.ts`) | Bank-owned kit, Wilderness ladder/lever entry, bounded encounter, gear/potion/prayer policy, attributed drops, legal escape and loot banking |
-| Furnace jewellery | jewellery (`scripts/microbot-b-jewellery.ts`) | All 23 native gold/perfect-gold/silver recipes and native menu/asset receipts |
-| Cooking | cooking (`scripts/microbot-b-cooking.ts`) | Native useful cooking table, heat restrictions, cooked/burnt accounting and containers |
+| Furnace jewellery | jewellery (`packages/workers/src/bank-artisan/crafting.ts`) | All 23 native gold/perfect-gold/silver recipes and native menu/asset receipts |
+| Cooking | cooking (`packages/workers/src/bank-artisan/cooking.ts`) | Native useful cooking table, heat restrictions, cooked/burnt accounting and containers |
 | Legacy Trawler | Trawler (`scripts/microbot-trawler-trip.ts`) | Owned bank kit, boarding, complete legacy trip, repair/bail transitions, catch recovery and bank return |
-| Tanning | tanning (`scripts/microbot-c-tanner.ts`) | All six native outputs with hide/coin/product receipts |
-| Orb charging | orbs (`scripts/microbot-c-orbs.ts`) | Four obelisks, owned elemental staves, finite ordinary energy doses, paid spell or charged Glory return, exact native costs and recorded spell-on-location dispatch |
-| Stall theft | stalls (`scripts/microbot-c-stalls.ts`) | All 13 native stall rows, loot/XP and stock checks |
+| Tanning | tanning (`packages/workers/src/bank-artisan/crafting.ts`) | All six native outputs with hide/coin/product receipts |
+| Orb charging | orbs (`packages/workers/src/bank-artisan/magic.ts`) | Four obelisks, owned elemental staves, finite ordinary energy doses, paid spell or charged Glory return, exact native costs and recorded spell-on-location dispatch |
+| Stall theft | stalls (`packages/workers/src/gather/thieving.ts`) | All 13 native stall rows, loot/XP and stock checks |
 | Player monitor | monitor (`scripts/microbot-c-player-monitor.ts`) | Finite radius/ignore/new-player and native wilderness-zone filters; stop, confirmed logout or one exact configured inventory action with declared item effect; global/account/role stops enforced |
-| Kitten/kingdom care | care (`scripts/microbot-c-care.ts`) | Owned kitten feed/wool/stroke; Miscellania herb weeding with sickle and Herblore 35 |
+| Kitten/kingdom care | care (`packages/workers/src/bank-artisan/foraging-qol.ts`) | Owned kitten feed/wool/stroke; Miscellania herb weeding with sickle and Herblore 35 |
 | Kingdom coffers | coffer deposit (`scripts/microbot-misc-coffer.ts`) | Optional native noted-resource collection with exact report/pack credits and capacity admission, then one exact owned coin deposit with observed completed quest/member entry and native balance/count-dialog receipts |
 | QOL actions | QOL (`scripts/microbot-c-qol.ts`) | Finite special attack, prayer hold/restoration and owned cannon refill |
-| Special weapon swaps | special swap (`scripts/microbot-special-swap.ts`) | One funded native special, exact ammo and energy costs, one cancellation, original gear/style restoration and declared NPC escape; multi-target execution has a separate qualification |
+| Special weapon swaps | special swap (`packages/workers/src/pvp/special-swap.ts`) | One funded native special, exact ammo and energy costs, one cancellation, original gear/style restoration and declared NPC escape; multi-target execution has a separate qualification |
 | Offensive prayer flicking | combat prayer (`scripts/microbot-prayer-flick.ts`) | Finite observed OFF/ON resets during the existing cow worker; original life and prayer ownership, uncertain-outcome stop and observed restoration; no incoming protection or attack prediction |
 | Incoming protection | protection (`scripts/microbot-prayer-flick.ts`) | Opt-in finite native Farmer melee protection before the first spell, observed attack timing, conservative re-enable and original prayer restoration |
-| Clues | clue steps (`scripts/microbot-c-clues.ts`) | Exact native definitions and supported clue transitions; per-definition gaps retained |
-| Clue puzzles | puzzles (`scripts/microbot-c-clue-puzzle.ts`) | Existing Monkey Madness solver, native board, recorded slides and mapped staged turn-ins |
-| Clue guardians | guardians (`scripts/microbot-c-clue-guardian.ts`) | All 30 native guardian/casket mappings, new own-target binding and repeat-dig credit; actual fights remain unqualified |
+| Clues | clue steps (`packages/workers/src/quest/clues.ts`) | Exact native definitions and supported clue transitions; per-definition gaps retained |
+| Clue puzzles | puzzles (`packages/workers/src/quest/clue-puzzle.ts`) | Existing Monkey Madness solver, native board, recorded slides and mapped staged turn-ins |
+| Clue guardians | guardians (`packages/workers/src/quest/clue-guardian.ts`) | All 30 native guardian/casket mappings, new own-target binding and repeat-dig credit; actual fights remain unqualified |
 
 All 276 native clue descriptors identify an executor and entry ID.
 They contain 222 direct steps, 30 guardian steps, 18 puzzle originals/boxes and six challenge companion items linked to their original clue.
@@ -245,7 +245,7 @@ Declared local smelting has a Falador silver28 case (`.practice/microbot-ports/s
 
 Core session admission, owned actions, waits, cancellation, logout, status, replay and bank observations remain their existing consumers.
 Existing mining, woodcutting, flax, wool, fish/shark, food, Firemaking, Prayer, rune supply and native quest workers remain in use.
-`scripts/agility-order.ts` already covers Gnome, Barbarian and Wilderness courses.
+`packages/workers/src/agility/runner.ts` already covers Gnome, Barbarian and Wilderness courses.
 Native quests use `scripts/generated/quest-lib.ts`, quest workers and requirements.
 The [Watchtower worker](../scripts/generated/quest-itwatchtower-owned.ts) passes one full Native practice route from quest0 through reward13 and teleport-scroll14. It earns four quest points, raw Magic XP3,825,000 and coins4,980 net. Five wall climbs, two return swings and the paid bridge account for exactly41,500 raw Agility XP at25x. All quest items are earned from ordinary staged ingredients. Tested skills are Attack, Strength, Defence, Hitpoints, Magic, Mining, Herblore, Thieving and Agility99. The account uses no food, keeps one life, reaches minimum HP94, preserves declared stock and gear, and logs out. Evidence: `.practice/microbot-ports/watchtower-native-1793681609878/result.json`; source11,521 and compiled57 contents remain unchanged, excluding ZIP metadata. Legends retains full-route qualification work. This is practice proof; live and repeat release remain separate.
 
@@ -255,7 +255,7 @@ The [Trio worker](../scripts/generated/quest-tbwt-owned.ts) passes a Native rout
 
 The [owned Legends worker](../scripts/generated/quest-legends-owned.ts) has Native component proof for sustained wildlife retreat before summoning Gujuo, the return Strength corridor, the Earth Orb gate, and both directions of the lower-cave ledges. Each fixture seeds a nearby position and runs the corresponding production code. A captured stage-22 save also reaches the final reward and bank logout through the production suffix. Full fresh quest completion and live qualification remain open.
 
-The existing smithing worker (`scripts/smith-batch.ts`) resolves all 129 native anvil products, including six claw products and dart tips.
+The existing smithing worker (`packages/workers/src/bank-artisan/smithing.ts`) resolves all 129 native anvil products, including six claw products and dart tips.
 Its native quest checks require completed Death Plateau for claws and completed Tourist Trap for ordinary dart admission.
 An explicit dart probe permits one attempt for an incomplete quest; refusal returns the bars without another input.
 Four native cases cover completed-quest darts, completed-quest claws, learned dart production and a locked dart refusal.
@@ -298,7 +298,7 @@ Example finite pie-shell order at a staged bank:
 ```powershell
 $env:MAX_MAKE='5'
 $env:CAP='500'
-bun scripts/microbot-production.ts <owned-account> pie-shell
+bun packages/workers/src/bank-artisan/crafting-production.ts <owned-account> pie-shell
 ```
 
 The [bank-job controller](../scripts/microbot-bank-jobs.ts) reuses the finite workers for eleven job families.

@@ -38,11 +38,12 @@ same tick unless a count-class gap says otherwise.
   inventory 100 coins -> request 1,000,000,000 -> 100 re-added -> one ground stack of 999,999,900
   (client-visible as the u16-clamped `Coinsx65535`) -> pickup -> 1,000,000,000 coins.
   `.practice/dup-test/result.txt` and `.practice/billionaire-claim/live-run.txt` hold the transcripts.
-- **The public demo deployment has no live trigger.** `rs-sdk-demo.fly.dev` runs the audited engine
-  and content: upstream `main` equals this pin (`git fetch origin main == db0cc51`), its
-  `GET /crc` byte-for-byte equals our pack's `makeCrcs` buffer (9 jag CRCs + the
+- **The public demo deployment has no live trigger.** `rs-sdk-demo.fly.dev` serves the audited content:
+  its `GET /crc` byte-for-byte equals our pack's `makeCrcs` buffer (9 jag CRCs + the
   `hash<<1+1` aggregate, verified with `.practice/dup-test/fingerprint-ours.ts`), and every served
-  count source is one of the verified clamps above. The debugproc/admin cheat gates
+  count source is one of the verified clamps above. Upstream `main` is ahead of the pin
+  (`git ls-remote https://github.com/MaxBittker/rs-sdk.git refs/heads/main` differs from
+  `rs-sdk.pin`), so the engine revision of the live server is not verified. The debugproc/admin cheat gates
   (`ClientCheatHandler.ts:57,189`) need `staffModLevel` 4 / 3, which the login server never grants
   through registration (`LoginServer.ts:459-467` writes username, password hash, IP and date only).
   Live attempts from a normal account on the demo server minted 0 coins (transcripts in

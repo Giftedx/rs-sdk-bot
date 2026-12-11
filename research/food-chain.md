@@ -130,7 +130,7 @@ margin of 1.4x to 2.3x.
 ## The chain
 
 ```
-Mightyrod (scripts/fishcook.ts)                      Bigpackage (scripts/foodcourier.ts)          farmers (goldfarm.ts)
+Mightyrod (packages/workers/src/bank-artisan/cooking.ts)                      Bigpackage (scripts/foodcourier.ts)          farmers (goldfarm.ts)
 fly spot (3239,3251) -> fireplace (3214,3249)        Ardougne -> Brimhaven -> Musa -> Port Sarim  FOOD_FROM=Bigpackage
   -> Draynor bank (3092,3243) -> fly spot              (Gerrant: feathers) -> Draynor bank        FOOD_ONLY_TRADE=1
   each bank visit: GIVE_TO=Bigpackage in range?  ->  notes (trade), feathers back                 serve one trade at
@@ -138,7 +138,7 @@ fly spot (3239,3251) -> fireplace (3214,3249)        Ardougne -> Brimhaven -> Mu
                                                        Ardougne south bank -> trade each farmer  the notes, eat fish
 ```
 
-### 1. Mightyrod: `scripts/fishcook.ts`
+### 1. Mightyrod: `packages/workers/src/bank-artisan/cooking.ts`
 
 - Fly fishing with the 3-tick method from `scripts/generated/fishing30.ts` (knife on logs + Make 1 + Lure in one
   tick), only at spots with z >= 3248 (the giant spiders at (3243,3236) and (3245,3232) killed Mightyrod at
@@ -164,7 +164,7 @@ Walking is 48% of all ticks (`walkTicks` 841-846 of 1,724-1,779).
 - Back at the Ardougne south bank: `FARMERS=a,b,...` gives each an even share (or `PER=n`) by trade.
 - Practice legs (3 runs): Port Sarim at 194-197, Draynor at 319-334, notes at 335-350, Ardougne at 607-625.
 
-### 3. Farmers: `scripts/goldfarm.ts` changes
+### 3. Farmers: `packages/workers/src/gather/thieving.ts` changes
 
 - Bank food is trout, salmon, then lobster, in that withdraw order (`BANK_FOOD`). Notes of any of them are banked.
 - Eats the biggest food whose heal the HP loss uses in full, else the smallest (trout 7, salmon 9, lobster 12).
@@ -245,14 +245,14 @@ events, a live run of any part.
 ## Launch (lead runs live; none of this was run live)
 
 1. Mightyrod (live: Lumbridge 3231,3259, Cooking 1, 27 feathers, 13 coins, 5 raw fish):
-   `DEMO_OK=1 TICKS=9000 GIVE_TO=Bigpackage bun scripts/fishcook.ts Mightyrod`.
+   `DEMO_OK=1 TICKS=9000 GIVE_TO=Bigpackage bun packages/workers/src/bank-artisan/cooking.ts Mightyrod`.
    It bootstraps Cooking with chickens, then fishes; with 27 feathers it reaches the chicken top-up after about one
    pack, so start the courier soon.
 2. Bigpackage (live: Ardougne south bank, 1,505 coins): `DEMO_OK=1 FROM=Mightyrod FEATHERS=300 WAIT=1500
    bun scripts/foodcourier.ts Bigpackage`. 300 feathers cost about 1,000 coins (ESTIMATE; Gerrant's live stock is
    shared). It waits at Draynor up to 1,500 ticks for Mightyrod's next bank visit (one pack is about 450 ticks).
 3. When Bigpackage prints `MILESTONE ardougne`, start each farmer with
-   `DEMO_OK=1 FOOD_FROM=Bigpackage FOOD_ONLY_TRADE=1 bun scripts/goldfarm.ts <farmer>` and give its share with
+   `DEMO_OK=1 FOOD_FROM=Bigpackage FOOD_ONLY_TRADE=1 bun packages/workers/src/gather/thieving.ts <farmer>` and give its share with
    `DEMO_OK=1 GIVE=Trout:<n>,Salmon:<m> bun scripts/give-to-banker.ts Bigpackage <farmer>` (the proved path), or
    run step 2 with `FARMERS=Pocketpython,Pocketrocket,mmtha0205,mmthv2350` while the farmers serve.
 4. Repeat step 2 once per farm run (about 50 fish per farmer per 9,000 ticks).

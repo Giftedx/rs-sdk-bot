@@ -1,10 +1,11 @@
-// Checks Markdown links in repo docs: broken repo file links, broken heading anchors, and tracked links to `.practice/`.
+// Checks Markdown links in repo docs: broken repo file links, broken heading anchors, tracked links to `.practice/`,
+// and backticked repo paths that do not exist.
 // Usage: bun tools/check-doc-links.ts [--list]   exit 1 when any issue exists.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { covered } from './check-no-diary';
 
-export type DocLinkKind = 'broken-link' | 'broken-anchor' | 'practice-link';
+export type DocLinkKind = 'broken-link' | 'broken-anchor' | 'practice-link' | 'missing-path' | 'stale-path-baseline';
 export interface DocLinkIssue {
     file: string;
     line: number;
@@ -68,6 +69,75 @@ export function extractLinks(markdown: string): { line: number; target: string }
     return out;
 }
 
+// Backticked repo paths: a token in an inline code span that starts with one of this repo's top folders must exist.
+// Allowed without a file: runtime state (.practice/ never matches PATH_ROOT), fleet-data branch folders, glob and
+// placeholder tokens, and paths that resolve under the pinned engine tree (for example `tools/pack` in the engine).
+const PATH_ROOT = /^(?:packages|scripts|tools|docs|research|knowledge|patches|fleet|\.github|\.claude|vendor\/rs-sdk)\//;
+/** Folders that exist only on the `fleet-data` branch, not on `master`. */
+export const BRANCH_ONLY_PREFIXES = ['fleet/vault/', 'fleet/snapshots/'];
+/** Upstream trees that hold engine-relative paths named in docs. */
+const ENGINE_ROOTS = ['vendor/rs-sdk', 'vendor/rs-sdk/server/engine', 'vendor/rs-sdk/server/content', 'vendor/rs-sdk/server'];
+/** Research files that still name missing paths: the count may only fall. */
+export const PATH_BASELINE_FILE = 'tools/doc-path-baseline.json';
+
+/** Extracts repo-path tokens from inline code spans outside fenced blocks. Strips `:line` and `#anchor` suffixes. */
+export function extractPathTokens(markdown: string): { line: number; token: string }[] {
+    const out: { line: number; token: string }[] = [];
+    let fence = false;
+    const lines = markdown.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+        const raw = lines[i]!;
+        if (/^\s*```/.test(raw)) { fence = !fence; continue; }
+        if (fence) continue;
+        for (const span of raw.matchAll(/`([^`]+)`/g)) {
+            for (let t of span[1]!.split(/[\s,()=]+/)) {
+                t = t.replace(/^['"[]+|['".;:\]]+$/g, '').replace(/^\.\//, '');
+                if (!PATH_ROOT.test(t)) continue;
+                if (/[*{}<>$|?]/.test(t)) continue;
+                t = t.replace(/#.*$/, '').replace(/::.*$/, '').replace(/:\d+(?:[-:]\d+)*$/, '');
+                if (t) out.push({ line: i + 1, token: t });
+            }
+        }
+    }
+    return out;
+}
+
+/** True when a backticked path token names a file or folder this repo can resolve (or an allowed non-master path). */
+export function pathTokenExists(absRoot: string, token: string): boolean {
+    if (BRANCH_ONLY_PREFIXES.some(p => token.startsWith(p))) return true;
+    if (existsSync(resolve(absRoot, token))) return true;
+    return ENGINE_ROOTS.some(r => existsSync(resolve(absRoot, r, token)));
+}
+
+/** Missing backticked paths per file. A file in the baseline passes while its missing count is at or below its entry. */
+export function checkDocPaths(root: string, files: string[], baseline: Record<string, number> = {}): DocLinkIssue[] {
+    const issues: DocLinkIssue[] = [];
+    const absRoot = resolve(root);
+    for (const absFile of files) {
+        const relFile = relative(absRoot, absFile).replaceAll('\\', '/');
+        const missing = extractPathTokens(readFileSync(absFile, 'utf8')).filter(t => !pathTokenExists(absRoot, t.token));
+        const allowed = baseline[relFile] ?? 0;
+        if (missing.length > allowed) {
+            const hint = 'fix the path, or put the repository name first for a path in another repository';
+            const detail = allowed ? `${missing.length} missing paths exceed ${allowed} in ${PATH_BASELINE_FILE}; ${hint}` : `missing path; ${hint}`;
+            for (const m of missing) issues.push({ file: relFile, line: m.line, kind: 'missing-path', target: m.token, detail });
+        } else if (missing.length < allowed) {
+            issues.push({ file: relFile, line: 0, kind: 'stale-path-baseline', target: PATH_BASELINE_FILE, detail: `${missing.length} missing paths; lower the entry from ${allowed}` });
+        }
+    }
+    for (const relFile of Object.keys(baseline)) {
+        if (!existsSync(resolve(absRoot, relFile))) {
+            issues.push({ file: relFile, line: 0, kind: 'stale-path-baseline', target: PATH_BASELINE_FILE, detail: 'entry names a missing file; remove it' });
+        }
+    }
+    return issues;
+}
+
+function loadPathBaseline(absRoot: string): Record<string, number> {
+    const p = resolve(absRoot, PATH_BASELINE_FILE);
+    return existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) as Record<string, number> : {};
+}
+
 export function checkDocLinks(root: string): DocLinkIssue[] {
     const issues: DocLinkIssue[] = [];
     const anchorCache = new Map<string, Set<string>>();
@@ -81,7 +151,9 @@ export function checkDocLinks(root: string): DocLinkIssue[] {
     };
 
     const absRoot = resolve(root);
-    for (const absFile of covered(absRoot, '.md')) {
+    const files = covered(absRoot, '.md');
+    issues.push(...checkDocPaths(absRoot, files, loadPathBaseline(absRoot)));
+    for (const absFile of files) {
         const relFile = relative(absRoot, absFile).replaceAll('\\', '/');
         const dir = dirname(absFile);
         const text = readFileSync(absFile, 'utf8');

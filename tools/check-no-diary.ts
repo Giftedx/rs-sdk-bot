@@ -45,8 +45,13 @@ export function flagComments(text: string): { line: number; id: string; text: st
 }
 
 // The files the rule covers: hand-written Markdown and TypeScript outside generated and vendored trees, plus
-// swarm.json job notes.
+// swarm.json job notes. Agent skills under .claude/skills are covered; the rest of .claude (worktrees, settings) is not.
 const SKIP_DIRS = new Set(['node_modules', 'vendor', '.git', '.practice', '.claude', '.superpowers', 'archive']);
+const EXTRA_DIRS = ['.claude/skills'];
+function walkRoots(root: string, walk: (dir: string) => void): void {
+    walk(root);
+    for (const d of EXTRA_DIRS) if (existsSync(join(root, d))) walk(join(root, d));
+}
 function walkCovered(root: string): { md: string[]; ts: string[] } {
     const md: string[] = [];
     const ts: string[] = [];
@@ -62,7 +67,7 @@ function walkCovered(root: string): { md: string[]; ts: string[] } {
             }
         }
     };
-    walk(root);
+    walkRoots(root, walk);
     md.sort();
     ts.sort();
     return { md, ts };
@@ -78,7 +83,7 @@ export function covered(root: string, ext = '.md'): string[] {
             else if (e.name.endsWith(ext) && !GENERATED.has(relative(root, p).replace(/\\/g, '/'))) files.push(p);
         }
     };
-    walk(root);
+    walkRoots(root, walk);
     return files.sort();
 }
 // Written by generators (do not hand-edit): knowledge/build.ts, planner rank-cli.ts, tools/learn.ts.

@@ -73,11 +73,11 @@ The receipt holds these fields:
 - the wall clock, the session tick, the tile, the Wilderness level and single-way or multi-way combat
 - the server message, the worn items, the switch items of the kit and the fight totals
 - the loot, which the pickup of the squad, gang, team, hunt or roam adds after the kill
-- the world-feed match: the death animation of the victim within 6 s of the kill (`scripts/pk-kill-feed.ts`)
+- the world-feed match: the death animation of the victim within 6 s of the kill (`packages/workers/src/pvp/pk-kill-feed.ts`)
 
 A session on this machine gives a practice receipt. A session with no lifecycle identity gives a practice receipt.
 The feed check is on for a live server and off for a practice engine. `KILL_FEED=1` starts it on an engine that has
-`WORLD_FEED` set. `bun scripts/pk-kill-feed.ts <receipt.json> <trace.jsonl>` adds the match from a recorded trace.
+`WORLD_FEED` set. `bun packages/workers/src/pvp/pk-kill-feed.ts <receipt.json> <trace.jsonl>` adds the match from a recorded trace.
 
 The scoreboard field `goals.army.creditedKills` counts receipts from the live tree of the live server. A receipt gives
 credit only when these conditions are true:
@@ -110,7 +110,7 @@ require a fresh target release before the ordinary confirmed logout -> `pk-spar-
   `WARN logout did not complete`, each for one account whose opponent died, and each teardown printed `"ok":true`.
   Run `44226828174` with no teardown: 2 of 287. Gap: the server-side cause is not traced.
 
-`scripts/pk-spar.ts` puts the fight loop on both sides: two own accounts fight each other, each with a named profile
+`packages/workers/src/pvp/pk-spar.ts` puts the fight loop on both sides: two own accounts fight each other, each with a named profile
 (a set of fight options; `PROFILES`). The bench case `pvp:spar` stages a mirror: both sides get the duel conditions
 below, with freeze runes and full special energy. The score is for side A: 200 for a kill and -200 for a death, plus
 the damage margin held inside 99 each way; an escape is 100 for the side that got away and -100 for the other; a
@@ -476,7 +476,7 @@ unless a finding says otherwise; a seed repeats its fight. Evidence: `.practice/
    | `spec-late` | special at 35% health, not 65% | 8 | 8 |
    | `no-read` | no read of the overhead prayer | 7 | 9 |
 
-   The hunters (`scripts/pk-hunt.ts`, `scripts/pk-roam.ts`) cast the freeze only when the target runs (`freeze: 'flee'`).
+   The hunters (`scripts/pk-hunt.ts`, `packages/workers/src/pvp/roam.ts`) cast the freeze only when the target runs (`freeze: 'flee'`).
    Gap: 16 fights for each row separate a clear loss only; the climber measures the rest by net damage.
 3. **Damage dealt is read from the splats on the target.** The SDK publishes a `damage_dealt` event only while our
    player faces the target at the tick the splat shows (`bot/StateCollector.ts`), so an arrow or a spell that lands
@@ -579,7 +579,7 @@ route ("Quest routes of the builds"); the tile east of (3055, 3872) is not check
 The trained builds of `scripts/pk-kits.ts`. Sources for the list of builds: the Old School RuneScape Wiki pages
 "Account builds" and "One-defence pure" and theoatrix.net "Types of pures in OSRS". Source -> local consumer -> adapt
 -> check: those pages -> `KITS` -> each build keeps its levels and takes the gear that this content has ->
-`scripts/pk-kits.test.ts`, `bun scripts/pk-sim.ts --league`, the bench cases `extra:spar-builds-1` to `-4`.
+`scripts/pk-kits.test.ts`, `bun tools/pk-sim.ts --league`, the bench cases `extra:spar-builds-1` to `-4`.
 
 The bench cases hold each of the 53 pairs once, 14 pairs in a case, in 8 processes (`SPAR_PROCS=8`) with a cap of 600
 ticks. A case lasts as long as its longest fight, so the pairs stand in the order of the Defence, Hitpoints and food
@@ -634,7 +634,7 @@ count of the engine's tick phases:
 | `range-tank` | Attack 74, Strength 73, Defence 60, Ranged 99, Magic 99, Prayer 43 | 91 | 94 | magic shortbow and Fire Wave in black dragonhide with the Archer helm | 281,692 |
 | `mage-tank` | Defence 60, Magic 99, Prayer 43 | 89 | 84 | Fire Wave in splitbark | 136,112 |
 
-Simulator ranking, 1,000 fights for each pair (`bun scripts/pk-sim.ts --league`; `.practice/pk-builds/sim-pure.txt`
+Simulator ranking, 1,000 fights for each pair (`bun tools/pk-sim.ts --league`; `.practice/pk-builds/sim-pure.txt`
 and `sim-def.txt` in the worktree that ran it). Mean is the mean win rate against the other kits of the list.
 
 | Defence 1 bracket | Mean | | Defence 40 to 60 bracket, with two pures and `tribrid-pots` | Mean |
@@ -901,7 +901,7 @@ How a kit keeps its route:
   - A failed disarm of the orb trap hits inside its delay, the game drops an eat sent in that delay, and the eater
     of the quest ended the run with "food debit unobserved". The eater of the quest scripts sends such an eat again,
     twice at most (`dropRetries` in `packages/core/src/sustain.ts`, set in `quest-lib.ts`).
-- The quest sweep brings the pack of the build (`scripts/quest-sweep.ts` `BUILD_PACK`, `buildPack`). An account with
+- The quest sweep brings the pack of the build (`packages/workers/src/quest/sweep.ts` `BUILD_PACK`, `buildPack`). An account with
   Defence under 40, Ranged 50 or more and Ranged over Attack takes a magic shortbow and 600 rune arrows for
   Underground Pass and for Regicide, and for Underground Pass two prayer potions and 12 sharks; for Regicide 8
   sharks, which leaves the slot of the coins for the shops. The sweep banks what such an account wears. Conditions:
@@ -920,7 +920,7 @@ How a kit keeps its route:
 - The two trainers of the route, at the levels of the build before it: `extra:thieve-50-pure-hally` (Thieving 1 to
   50 at the Ardougne market with `scripts/generated/thieving60.ts`, seeds 1, 2, 3: 485, 757 and 695 ticks, lowest
   Hitpoints 63, 43 and 49 of 93, no death) and `extra:agility-68-pure-hally` (Agility 60 to 68 on the Gnome
-  Stronghold course with `scripts/agility-order.ts`: 1,353 ticks and 49,688 XP at each seed, 23 laps of 2,162 XP).
+  Stronghold course with `packages/workers/src/agility/runner.ts`: 1,353 ticks and 49,688 XP at each seed, 23 laps of 2,162 XP).
   Level 68 from level 1 is 115,881 XP, 54 laps: about 3,200 ticks at that pace (an estimate, no run).
 - What the build needs, each from a failed practice run:
   - Prayer 43. With Prayer 1 and a shortbow with iron arrows the account died to the demon Holthion after 17 sharks,
@@ -959,7 +959,7 @@ arrows, the prayer potions, the meals, the runes and coal (17,157 listed from 49
 hold 3 magic shortbows, 814 rune arrows and no prayer potion. The band
 `army-fletch-25` brings that Fletching level to a build with the quest on its route: a walk to the Ardougne north
 bank, then 210 headless arrows from 310 banked arrow shafts and 310 feathers with the fletching worker
-(`scripts/fletch-arrows.ts`, mode `headless`). Practice: 210 arrows in 26 ticks and 5,250 XP, over the 4,863 of
+(`packages/workers/src/bank-artisan/fletching.ts`, mode `headless`). Practice: 210 arrows in 26 ticks and 5,250 XP, over the 4,863 of
 level 25 (`extra:fletch-headless-25`, one run). The worker does not walk: 25 tiles from the bank it ended "bank did
 not open", so the band has the walk step. The Grand Exchange lists no arrow shafts and no logs. The bank snapshots
 of the sides hold 42,000 arrow shafts (`local` 41,880) and 74,670 feathers, and the kit tier orders the band's
@@ -1117,7 +1117,7 @@ Gaps:
 
 Claim: every worker script that a template of the planner's catalogue starts has a bench case or an AIO route with
 one. Conditions: the 77 templates of `catalogue()`; 17 name an AIO route with a case, and the 60 others start 11
-worker scripts. `scripts/alch-train.ts` (3 bands) and `scripts/splash-train.ts` (1 band) are the AIO routes
+worker scripts. `packages/workers/src/bank-artisan/magic.ts` (3 bands) and `packages/workers/src/combat/magic.ts` (1 band) are the AIO routes
 `skiller:magic:alch-train` and `skiller:magic:splash`. Evidence: their cases (Magic 54 to 56, Low Alchemy then High
 Alchemy, 63 ticks; Magic 19 to 21, 79 ticks) pass through the dispatcher, one run each at seed 1. Gap:
 a case for a worker is not a case for each band of that worker, and the `chain` bands run only their first step's
@@ -1261,7 +1261,7 @@ What the sources show:
   target left view, and the others when the attacks stopped. A combat 109 player in rune armour under Protect from
   Melee stood 380 ticks of attacks and left. No gang account died or ate; the lowest Hitpoints of one was 76.
 
-The bench copies this (`scripts/pk-kits.ts`, `scripts/pk-spar.ts`, `scripts/pk-gang.ts`):
+The bench copies this (`scripts/pk-kits.ts`, `packages/workers/src/pvp/pk-spar.ts`, `packages/workers/src/pvp/pk-gang.ts`):
 
 - Kit `ganker-dds`: the worn items, the levels of Goondelf and 12 sharks. Profile `ganker`: melee only, a special on
   each attack from the first health bar, a shark at 79 HP or less, no prayer flick, the protect prayer for the weapon
@@ -1277,7 +1277,7 @@ The bench copies this (`scripts/pk-kits.ts`, `scripts/pk-spar.ts`, `scripts/pk-g
 
 ### One account against the gang
 
-A meeting is one of ours against the three on the post tile (`scripts/pk-gang.ts`), 4 meetings a run. `ganker-max`
+A meeting is one of ours against the three on the post tile (`packages/workers/src/pvp/pk-gang.ts`), 4 meetings a run. `ganker-max`
 holds 1,677 HP in its three packs. On a single-way tile one gang account fights at a time; the others take over when it
 does not attack for 8 ticks (two eats in a row), so the three eat their packs at the same rate and die close together.
 
@@ -1331,7 +1331,7 @@ potions for three more sharks (11 of 12); a rune scimitar (370 HP lost a meeting
 ### The walk-in: one pack, no step out of the Wilderness
 
 The account drinks its four boosts at the bank, banks them, takes sharks for their slots and walks to the gang
-(`SPAR_PRETRIP=1` of `scripts/pk-gang.ts`). No option lets it leave the Wilderness; its way out is a teleport. All
+(`SPAR_PRETRIP=1` of `packages/workers/src/pvp/pk-gang.ts`). No option lets it leave the Wilderness; its way out is a teleport. All
 results are against `ganker-max` with the profile `gang-hunter`.
 
 - **The boosts drunk at the bank.** The kit `gang-hunter` at the post: 2 to 12 sharks left of 21 with the potions in
@@ -1399,7 +1399,7 @@ counts from `live-fight.ts`, `lag.ts` and `lowhp.ts` in the same folder of the m
 
 The bench copy of this gang: profile `ganker-live` (a shark at 74 HP or less; the prayer wait above, as extra ticks
 0 to 3 with the weights 48, 35, 11, 5 on the bench's own wait; with no food a walk south at 30 HP or less) and
-`scripts/pk-gang.ts` `SPAR_B_TRIPS` (the bank trip and the return), `SPAR_B_FOLLOW=1` (the others go too),
+`packages/workers/src/pvp/pk-gang.ts` `SPAR_B_TRIPS` (the bank trip and the return), `SPAR_B_FOLLOW=1` (the others go too),
 `SPAR_B_REST` (the wait of the one that ran) and `SPAR_WAIT` (our account waits on the tile). The case is
 `extra:gang-live-check-x2` (`-x1`: one group, for a PC with little memory free).
 
@@ -1592,7 +1592,7 @@ can pass `specBelow` 0.45.
 ### Runners by depth and squad size
 
 A runner (kit `runner`, `SPAR_B_OPTS={"escapeAt":60}`: with its food gone at 60 HP or less it runs south and rubs its
-glory at Wilderness 30 or less) against our champions in `tribrid-dragon-sara` (`scripts/pk-team.ts`, seeds 1 to 8,
+glory at Wilderness 30 or less) against our champions in `tribrid-dragon-sara` (`packages/workers/src/pvp/pk-team.ts`, seeds 1 to 8,
 16 meetings a row, no death of ours):
 
 | Ours | Tile | Runners killed | HP lost (all 16) |
@@ -1658,7 +1658,7 @@ lost 115 HP a kill on seeds 1 to 4 and 171 on seeds 5 to 8, so a difference unde
   step away (`"freeze":true,"kiteFrozen":3` or `6`) ends the meeting in 70 to 290 ticks with our account away and
   1 kill in 16 (`round2.txt`).
 - **Three of ours against the three.** On the single-way post an account fights one enemy at a time, so three of
-  ours, each against its own gang account (`scripts/pk-team.ts` `SPAR_A_PICK=pair`, `SPAR_B_PICK=pair`), make three
+  ours, each against its own gang account (`packages/workers/src/pvp/pk-team.ts` `SPAR_A_PICK=pair`, `SPAR_B_PICK=pair`), make three
   solo meetings at once (`extra:team-3v3-gang-rune-x2`, profile `ganker-live`, seeds 1 to 8,
   run with `.practice/gang-cheap/teamset.sh`): 16 of 16 groups won, 39 of the 48 gang accounts killed (the rest walked out),
   no death of ours, 80 HP lost a kill, about 260 ticks a meeting. Without the freeze 37 kills and 93 HP a kill; in
@@ -1696,7 +1696,7 @@ lost 115 HP a kill on seeds 1 to 4 and 171 on seeds 5 to 8, so a difference unde
   login) and `SPAR_B_OPTS={"protectItem":false}`, our account with `SPAR_PICKUP=1` took the dragon dagger(p) after 8
   of 8 kills (`extra:gang-live-cheap-rune-nopot-solo-skull-x2`, seeds 1 to 4): 24,000 coins at shop value, about 16
   times the supplies of the kill, and the weapon of a PK account. Four of ours in the multi-way zone
-  (`extra:team-4v3-gang-skull-west-x2`, `scripts/pk-team.ts` `SPAR_PICKUP=1`, seeds 1 to 8) killed 44 of 48 with no
+  (`extra:team-4v3-gang-skull-west-x2`, `packages/workers/src/pvp/pk-team.ts` `SPAR_PICKUP=1`, seeds 1 to 8) killed 44 of 48 with no
   death, 36 HP a kill, and took 40 daggers and 49 sharks. The pickup takes the dearest item first and eats a shark to
   free a slot (the rune kit fills 27 of the 28): taking the nearest first, a shark filled the pack and the dagger
   stayed (31 of 48). It runs on after the last kill, which ends the meeting, and after any death of the account's
@@ -1820,7 +1820,7 @@ lost 115 HP a kill on seeds 1 to 4 and 171 on seeds 5 to 8, so a difference unde
 - **Following the gang.** The gang roams (the first live pilot's feed showed it 250 tiles from its post). `FOLLOW=1`
   marches the squad, once no target has been in view for 30 ticks, to the nearest multi-way tile within 24 tiles of
   the targets that the world feed shows, at Wilderness level `MAX_WILD` or less (`meetTile`, the feed through
-  scripts/pk-roam.ts `Radar`). On the bench, which serves no world feed, the bench gang's own tiles fill the radar.
+  packages/workers/src/pvp/roam.ts `Radar`). On the bench, which serves no world feed, the bench gang's own tiles fill the radar.
 - **The freeze matters most to a small squad.** Three of ours in rune chainbody (the kit of the first live pilot)
   in the multi-way zone, seeds 1 to 8: with no freeze runes 25 kills of 48 and 7 of 16 groups, 74 HP a kill
   (`extra:team-3v3-gang-chain-west-x2`); with Bind runes 44 kills and 14 groups, 64 HP a kill
@@ -1899,7 +1899,7 @@ Each lever of a meeting, with what is measured. A lever with no result is a test
   - The lines at level 20 (teleport spells) and 30 (glory): the post is under both.
 - **The time.** One or two of the three are away at times (the Chaos Temple altar, the Monastery, the tile at
   (2934, 3516)), and the world feed shows where each one is. A meeting with one or two of them is `SPAR_GANG=1` or
-  `2` of `scripts/pk-gang.ts`. Measured in "The cost of a kill": with one, a kill takes 260 ticks and 75 HP; with three,
+  `2` of `packages/workers/src/pvp/pk-gang.ts`. Measured in "The cost of a kill": with one, a kill takes 260 ticks and 75 HP; with three,
   577 ticks and 97 HP.
 - **Before the meeting.** The four boost potions drunk at the bank leave four pack slots for sharks. The server drops
   a boost at logout (`PlayerLoading.ts:99`), so a bench start state cannot hold one: the bench account goes to the
@@ -1938,7 +1938,7 @@ Gaps:
 
 Source -> local consumer -> adapt -> check: the market cache (`scripts/market-cache.ts`, `.practice/market-all.json`) and the
 GE engine tests (`vendor/rs-sdk/server/engine/test/market.test.ts`: a buy fills at the resting sell price and the rest of
-its escrow returns) -> `restockPlan` in `scripts/pk-roam.ts` and `scripts/pk-live/live-pilot.ts` -> reuse `marketQuotes`,
+its escrow returns) -> `restockPlan` in `packages/workers/src/pvp/roam.ts` and `scripts/pk-live/live-pilot.ts` -> reuse `marketQuotes`,
 adapt the price rule -> `scripts/pk-roam.test.ts`, `scripts/pk-hunt.test.ts`, `scripts/pk-live/live-pilot.test.ts`.
 
 The limit of a restock buy is the lowest ask of the market cache plus `RESTOCK_MARGIN_PERCENT` (10). The margin covers a thin
@@ -1985,7 +1985,7 @@ Proof: `scripts/swarm.test.ts` (a five-member job with one death, a name with a 
 
 Source -> local consumer -> check: `pvp_combat.rs2:35-43` (who can attack whom), the client player fields (`appearance`, `primaryAnim`,
 `headicons`; `packages/core/src/opponent.ts`), content `pack/seq.pack` (the cast, bow and melee sequences) and the world feed roster
-(`scripts/pk-roam.ts` `Radar`) -> `packages/core/src/pvp-threat.ts` (the model and the rules) and `scripts/pk-threat.ts` (the live reading,
+(`packages/workers/src/pvp/roam.ts` `Radar`) -> `packages/core/src/pvp-threat.ts` (the model and the rules) and `packages/workers/src/pvp/pk-threat.ts` (the live reading,
 the log and the record) -> `packages/core/test/pvp-threat.test.ts`, `scripts/pk-threat.test.ts`, the hold-loop tests in
 `scripts/pk-squad.test.ts` and the bench case `extra:clone-3v3-walkin-threat-x1`.
 
@@ -2008,7 +2008,7 @@ the log and the record) -> `packages/core/test/pvp-threat.test.ts`, `scripts/pk-
   for 120 ticks after the last team decision (no pull, no walk back to the post); a walk that fails is the rescue. On a single-way tile the team
   is held there, because one attacker at a time can hit each member (`pvp_combat.rs2:103-133`). Each decision is logged as
   `ADAPT <kind> ...` with the record of the player (`THREAT ...`), once while only its distances change.
-- **Armour swap.** For each member that a dangerous player can hit, `planCounterSwap` (`scripts/pk-threat-kit.ts`) takes, in each of the
+- **Armour swap.** For each member that a dangerous player can hit, `planCounterSwap` (`packages/workers/src/pvp/pk-threat-kit.ts`) takes, in each of the
   slots hat, torso, legs, back, feet and hands, the item of the pack with a better defence bonus than the worn one against the threat's style
   (magic defence against a mage, ranged defence against an archer, the three melee defences against a melee player; `knowledge/gear.json`),
   within the account's levels, when the gain over all slots is 6 or more. Rune platebody and platelegs against dragonhide body and chaps is
@@ -2035,7 +2035,7 @@ the log and the record) -> `packages/core/test/pvp-threat.test.ts`, `scripts/pk-
   the watch is on, so a bench cell reports deaths, attacker kills, gang kills (`kills` minus `attackerKills`) and Hitpoints lost. Not done: the freeze of the
   other attackers (Bind, Snare, Entangle on the ones that are not the focus) and the use of specials beyond what `fightPlayer` does.
 - **Options.** `SQUAD_THREAT_OPTS` is a JSON object that wins over the `SQUAD_THREAT_*` settings of the environment, key by key (`threatOptions` in
-  `scripts/pk-threat.ts`). Keys: `act`, `cooldown`, `expected`, `odds` (false: the counting rules), `lose`, `protect`, `pile`, `theirFood`, `singleWayMin`. An unknown key or a value
+  `packages/workers/src/pvp/pk-threat.ts`). Keys: `act`, `cooldown`, `expected`, `odds` (false: the counting rules), `lose`, `protect`, `pile`, `theirFood`, `singleWayMin`. An unknown key or a value
   that is not a number ends the squad with `RESULT fail SQUAD_THREAT_OPTS ...`, so that a typo in a climb cannot leave a setting at its default.
 - **Cooldown.** A retreat or single-way decision stays decided, each tick, until a member acts on it and says so (`ThreatWatch.acted`). From then on the
   same players cannot cause another one for `cooldown` ticks (default 600, `SQUAD_THREAT_COOLDOWN` in the squad): a stranger at the post would otherwise
@@ -2067,7 +2067,7 @@ Source: the review of the kill receipts of the third live run, checked in the co
   and chain bodies, so the stripped pieces stay in the pack. `rewearStart` (`scripts/pk.ts`) wears again, after each fight of the squad's hold loop and of the hunt, the armour that
   the account wore at the start and that sits in the pack with its slot empty. It leaves the weapon and the shield alone (a shield would unwield a two-handed
   weapon). Proof: `scripts/pk.test.ts` and the hold-loop test in `scripts/pk-squad.test.ts`.
-- **The attack styles of the radar.** `attackStyleOfAnim` (`scripts/pk-threat.ts`) reads the style of an animation from the content: the stab, slash and crush animations
+- **The attack styles of the radar.** `attackStyleOfAnim` (`packages/workers/src/pvp/pk-threat.ts`) reads the style of an animation from the content: the stab, slash and crush animations
   of every weapon object under `scripts/skill_combat/configs` (such as `human_ddagger_lunge` 376 and `human_ddagger_hack` 377) are melee, and the special attack
   animations of `scripts/skill_combat/scripts/pvp/specs/scripts/pvp_<weapon>.rs2` take the style of their weapon: `puncture` 1062, `cleave` 1058, `shove` 1064 and
   `dragon_halberd_special_attack` 1203 are melee, `snapshot` 1074 and `chainhit` 1068 are ranged. The name rules of an animation give null for all of them.
@@ -2200,7 +2200,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     cloud-recover waits on it. Restoring the account's swarm job lets the swarm write one, and cloud-recover takes it.
 15. **The client's hit splats show about half of the damage.** In a traced mirror spar of 520 ticks, the HP of side A fell
     436 in total and the splat count of the fight loop gave 244; side B fell 387 against 194. The spar takes the damage
-    of a side from its HP drops tick by tick (`spar` in `scripts/pk-spar.ts`), and the net damage of the climb uses that.
+    of a side from its HP drops tick by tick (`spar` in `packages/workers/src/pvp/pk-spar.ts`), and the net damage of the climb uses that.
     Evidence: `SPAR_TRACE=1` on `extra:spar-x8`, then the sum of the HP drops in the `TRACE` lines against `taken` in
     the `SPAR` line. Gap: a hit in the tick of a bite of food shows a smaller drop.
 16. **An overhead prayer that follows the weapon is late for most hits of a side that switches styles.** The weapon change
@@ -2218,7 +2218,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     each 4 ticks): the sides of `extra:spar-rivals-tribrid-snare-x12` end with 23 to 46 points after 54 to 150
     flicks, and more restore potions for less food do not win (finding 22). Gap: the flick does not hold every
     point; where the rest drains is not measured.
-18. **The offline simulator agrees with the bench on tribrid kits, not on one-style builds.** `bun scripts/pk-sim.ts --table 1000`
+18. **The offline simulator agrees with the bench on tribrid kits, not on one-style builds.** `bun tools/pk-sim.ts --table 1000`
     runs 16,000 fights in seconds with the server's hit, prayer, food and special rules. Against the tribrid it gives the
     potion kit, the lean kit and the hybrid a win and the mage, adamant and mithril kits a loss, as the bench does, and
     its mirror lasts 694 ticks where the bench mirror lasts about 650. It uses the levels of each kit, so it ranks
@@ -2243,7 +2243,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
 21. **The place of a pair in a batch moves its result.** With the `snap` profile on both sides and 2 pairs in each
     of 8 worker processes, side B won 11 of 16 even pairs and side A won 12 of 16 odd pairs (two batches). A swap of
     the profiles on every second pair put one profile on the weak place of every pair: base against base read as 9
-    kills to 23. The swap goes by two pairs at a time (`scripts/pk-spar.ts`), and the duel cases put their kits the
+    kills to 23. The swap goes by two pairs at a time (`packages/workers/src/pvp/pk-spar.ts`), and the duel cases put their kits the
     same way; the control then reads 8 to 8 and 7 to 9. Results before this rule that favoured side A stand (the
     fault worked against side A); a result that favoured side B does not. The effect holds for the champion in the
     snare kit: with no swap, side A won 4 of 16 even pairs and 10 of 17 odd pairs (`extra:spar-mirror-snare-x12`,
@@ -2325,7 +2325,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     `adaptStyles` keeps, for two ways to choose a style, the share of attacks that met the right overhead in the
     tick after the attack: `avoid` (a style the overhead does not show) and `into` (the style it shows, which an
     opponent that predicts is about to leave). The next attack takes the way with the lower share, and one attack in
-    ten tries the other (`StyleArms` in `scripts/pk-read.ts`). The champion with it has 34 kills and 2 deaths in 36
+    ten tries the other (`StyleArms` in `packages/workers/src/pvp/pk-read.ts`). The champion with it has 34 kills and 2 deaths in 36
     spars against the champion without it (11 to 1, 11 to 1, 12 to 0; `extra:spar-mirror-snare-x12`, seeds 1 to 3).
     Against an opponent whose overhead follows the weapon it has 12 kills and no death in 12, where the champion
     without it has 10 and 2. Against the melee build, the hybrid and the ranger it has 22 kills and 2 deaths in 24
@@ -2356,7 +2356,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     mirrors, the `snap` profile with `counterRead`, `adaptStyles` and `mixStyles` against the `snap` profile, 8 spars
     each with `SPAR_SWAP=1`: `pure-dds-msb` 2 kills and 6 deaths, `pure-tribrid` 2 kills, 3 deaths and 3 draws,
     `zerker` 7 kills and 1 death (`extra:spar-kit-<kit>-x8`, seed 1). A pure's fight ends near tick 240, and the
-    learnt style choice has few attacks to learn from. `scripts/pk-roam.ts` keeps `predictPrayer` and `snapPrayer`
+    learnt style choice has few attacks to learn from. `packages/workers/src/pvp/roam.ts` keeps `predictPrayer` and `snapPrayer`
     alone. Gap: one seed for each build.
 38. **A spar batch in 8 worker processes takes about 5.7 GB.** Free memory fell from 8.7 GB to 3.0 GB during a batch of 12
     pairs: about 1.5 GB for the engine and the bench and 0.55 GB for each worker process. `pk-spar-jobs.ts` sets the
@@ -2467,7 +2467,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
 47. **A dragon spear stunner does not speed the army's kill; waiting to stack the specials does a little.** In the
     multi-way army case the target eats 17.1 of its sharks on average before it dies (16 meetings, seeds 1-4, the
     repeatable setup, army on the champion). With the army's specials from 35% target health (`specBelow: 0.35`)
-    it eats 14.9, from 45% 15.9; seeds 5-8 repeat it (15.4 and 13.9). The `army` profile of `scripts/pk-spar.ts` is
+    it eats 14.9, from 45% 15.9; seeds 5-8 repeat it (15.4 and 13.9). The `army` profile of `packages/workers/src/pvp/pk-spar.ts` is
     the champion with `specBelow: 0.35`. With one army account on `tribrid-snare-spear` (`extra:army-spear-multi-x4`,
     `SPAR_KITS` naming a kit for each account) the target eats 19.1 when the spear's special goes out at once and
     18.2 when it goes out from 55% health: the special holds the target 5 ticks with no input
@@ -2486,7 +2486,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     counts the allies in view (finding 49), so the `army` profile keeps it. Evidence: `.practice/climb/set-esc-out*`, `set-gk-out*`. Gap: no case of two of ours
     against two, where a hit from both enemies sends an account away from its ally.
 49. **Two against two in multi-way combat: leaving once outnumbered halves the deaths for fewer kills.**
-    `extra:team-2v2-multi-x4` (`scripts/pk-team.ts`: four groups of two `tribrid-snare` against two at 3150,3560,
+    `extra:team-2v2-multi-x4` (`packages/workers/src/pvp/pk-team.ts`: four groups of two `tribrid-snare` against two at 3150,3560,
     each account on the lowest health bar in view), side B on the champion, seeds 1-8, 64 accounts a side, the
     repeatable setup. Side A on the champion: 17 wins, 15 losses, 15 of its accounts dead and 19 of side B's. Side A
     with `escapeOutnumbered: null`: 16 wins, 14 losses, 2 draws, 35 dead and 31 of side B's. The champion's escape
@@ -2516,8 +2516,8 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     (`human_eat`, seq 829: it cannot eat again for 3 ticks), past `specBelow` and `specReserve`, while its health
     bar shows 70% or lower: 27; 84, 12. At 50%: 26; 89, 7. At 30%: 30; 91, 5, the champion's own result, since at
     30% its specials already go out. Gap: one knob at a time; 8 seeds.
-52. **The PK army runs as one route: a roaming leader and followers that fight its target.** `scripts/pk-army.ts`
-    (aio-pvp mode `army`): the leader runs the roam hunt (`scripts/pk-roam.ts` `huntOnce`, the army in its friends);
+52. **The PK army runs as one route: a roaming leader and followers that fight its target.** `packages/workers/src/pvp/pk-army.ts`
+    (aio-pvp mode `army`): the leader runs the roam hunt (`packages/workers/src/pvp/roam.ts` `huntOnce`, the army in its friends);
     each follower keeps within `FOLLOW` tiles of it and, while the leader's target is in view, fights that target on
     the `army` profile with the other accounts as allies; when the leader escapes, dies or ends its hunt the
     followers leave by glory or a run south. `pvp:army` (leader and two followers at the Edgeville ditch, one target
@@ -2538,7 +2538,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     followers that only hit (`ARMY_OPTS={"freeze":false}`, the leader's freeze alone). All three accounts cast a
     freeze at the same target on the same ticks, so two of three casts meet a held or immune target. The target's
     10 sharks heal 200 HP, more than the army deals in a 16-tick hold. One freeze for the army (`freezeShare`, on
-    by default in `scripts/pk-army.ts`, `FREEZE_SHARE=0` turns it off: no cast before the last freeze and its
+    by default in `packages/workers/src/pvp/pk-army.ts`, `FREEZE_SHARE=0` turns it off: no cast before the last freeze and its
     immunity end) changes little: escapes at 53, 83, 54 and 44 HP. The army's prey is a target that does not leave
     at the first two hits or has no food. `OPEN_TOGETHER=1` (the army holds its fire on a new target until all
     three stand within 3 tiles of it, 10 ticks at most; followers on `army-alpha`): escapes at 55, 72, 87 and 58 HP.
@@ -2582,7 +2582,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     deal 307 and take 404 in the first fight, summed over the six seeds; with the champion's (`ROAM_PROFILE=champion`)
     379 and 360. No fight ends in a kill within the roam's 120-tick cap: two maxed accounts with food need longer.
     `ROAM_PROFILE` defaults to `auto`: the champion for an account of combat 115 or more, the roam's own options
-    below that (finding 37); the army leader (`scripts/pk-army.ts`) takes the same rule. Gap: six seeds.
+    below that (finding 37); the army leader (`packages/workers/src/pvp/pk-army.ts`) takes the same rule. Gap: six seeds.
 59. **The hunt route fights better on the champion's options too.** `extra:hunt-defend` (the hunt route from the
     Edgeville bank against a target with 18 sharks and a glory on the champion's fight loop, Wilderness level 3,
     single-way; seeds 1-6): on the hunt's own options the hunter's first fight deals 320 and takes 419, summed; on
@@ -2629,14 +2629,14 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     view, so the client shows no armour then: an armour term in `preyScore` left the first pick unchanged on
     `extra:roam-pick` (the same two targets at level 8, seeds 1-6; the roam took the armoured one first in all six)
     and is not kept. Two runs of `extra:roam-pick` with seed 1 part at tick 8 after the last login, at the roam's
-    first walk: `scripts/pk-roam.ts` `Radar` holds the last world-feed frame, which comes on its own socket, so
+    first walk: `packages/workers/src/pvp/roam.ts` `Radar` holds the last world-feed frame, which comes on its own socket, so
     whether a tick's frame is read before or after that tick's game packets follows the machine, and the game socket
     carries no engine tick to align them by. Gap: six seeds; one pair of targets; a repeatable roam needs the feed
     frames tied to the game tick.
 62. **The roam takes the softer of two targets once both are in view: 6 kills in 6 seeds, against 1 in 6.**
     `extra:roam-pick` (two targets defending on the champion at Wilderness level 8: one in rune with 18 sharks and a
     glory, 219 stab defence; one in monk robes with a dragon dagger, 0; seeds 1-6, `.practice/roam-switch/`): the
-    roam picks the rune one from the feed by reach in every seed. With the switch (`scripts/pk-roam.ts` chase: before
+    roam picks the rune one from the feed by reach in every seed. With the switch (`packages/workers/src/pvp/roam.ts` chase: before
     its first fight, an idle attackable player in view with at least `ROAM_SOFTER` (40) less stab defence takes the
     chase) it kills the robed one in all six and dies in none; with `ROAM_SWITCH=0`, 1 kill and no death. The
     single-target roam cases, the hunt cases and the army routes pass at seed 1 and none of them switches. Six seeds
@@ -2670,7 +2670,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     `extra:army-route-defend-deep` (three accounts) and `-x5` (five), seeds 1-6, `.practice/roam-switch/`. The
     target defends on the champion and runs as soon as two of the army face it; it reaches level 30, where its glory
     works, in 16 to 20 ticks. Held casts land at level 29 or 30 when the freeze waits for the run (the champion's
-    `freeze: 'low'`). Options added to `scripts/pk-army.ts`, each off by default: `VOLLEY=1` (the first special on
+    `freeze: 'low'`). Options added to `packages/workers/src/pvp/pk-army.ts`, each off by default: `VOLLEY=1` (the first special on
     a target waits until every account stands next to it with one ready), `FREEZE_STAGGER=1` (a cast blocks the
     others for one tick until its caster sees the hold), `BURST_HOLD=1` (every special goes while the shared freeze
     holds the target), `OPEN_FREEZE=1` (each account's first turn is a freeze) and `OPEN_TOGETHER=1`. Kills of 6,
@@ -2709,7 +2709,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     few in the lock. No account of the army died. `army-alpha`'s `specBelow: 1` holds before the target's first
     hit since `lowHealth` takes a fraction of 1 as any health; a check that needs the health bar to show makes the
     first special of the opening wait 5 ticks for the first hit. Case `extra:army-route-spear-x5` (four spears).
-    `scripts/pk-army.ts` opens with the lock by default when two or more followers wield a dragon spear: four
+    `packages/workers/src/pvp/pk-army.ts` opens with the lock by default when two or more followers wield a dragon spear: four
     spears with no settings given, 6 of 6. Where the glory works (`extra:army-route-spear-low-x5`, the same army
     and target at 3150,3560, Wilderness level 6, multi-way; seeds 1-6): four spears 6 of 6 with no glory rub by the
     target, no spears 2 of 6 with 10 rubs: a held target cannot rub. A leader and three followers (`extra:army-route-spear-x4`, seeds 1-6):
@@ -2720,7 +2720,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     kit in multi-way combat (`extra:team-2v2-multi-x4` and `extra:team-2v2-spear-x4`, seeds 1-4, side B on the
     champion), wins, losses and draws of 16 groups: dragon dagger on the champion 10, 4, 2; spear on the champion
     5, 8, 3; spear on `army-alpha` 4, 11, 1; one spear and one dagger (`extra:team-2v2-mixed-x4`, kits joined by `+`
-    in `scripts/pk-team.ts`) on the champion 5, 11, 0. No account dies in these fights: each ends when one side
+    in `packages/workers/src/pvp/pk-team.ts`) on the champion 5, 11, 0. No account dies in these fights: each ends when one side
     leaves, and a hold deals no damage. Supply: the only drop of a dragon spear is the mega-rare table, 3 of its 128
     rolls (`shared_droptables.rs2` `megararetable`), so the army's four spears are a market purchase. Gap: a
     single-way spot (one attacker at a time) has no lock; the target's own escape does not answer the lock; four
@@ -2774,14 +2774,14 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     no loot pause, the army, gang mode's restarts) then met a false danger: in `extra:roam-field` with `LOOT=0` every
     second fight ended in its third tick on `2 players hitting` with nothing taken, and the roam left after one
     kill in each seed. The loop skips events from before its start, as it skips messages. The field case runs
-    1,000 game ticks (`MAX_TICKS`, `scripts/pk-roam.ts`; one minute of wall time gave 213 to 3,169 ticks). Kills
+    1,000 game ticks (`MAX_TICKS`, `packages/workers/src/pvp/roam.ts`; one minute of wall time gave 213 to 3,169 ticks). Kills
     in 1,000 ticks, seeds 1-6: loot and bank (default) 18, the third kill at a mean of 826 ticks; `LOOT=0` 21, the
     third at 596; `BANK_AT=2000000` (bank only a big load) 19, the third at 860. The worn glory counts as kit too,
     so one that the escape rubbed is not banked. The quick sweep (20) and the gang cases (23) pass. Gap: the loot
     is the supply of arrows, runes and food that a long hunt needs; no case prices that against the kills.
 72. **Dragon armour with the Saradomin cape beats the rune kit on the runner and the rivals at once.** The champion
     with each kit (`.practice/kits/run.sh`, `extra:spar-escape-<kit>-x8` against a `base` runner and
-    `extra:spar-rivals-<kit>-x12`, seeds 1-8, the repeatable setup; bonuses from `bun scripts/gear.ts kit`), runners
+    `extra:spar-rivals-<kit>-x12`, seeds 1-8, the repeatable setup; bonuses from `bun tools/gear.ts kit`), runners
     caught of 64 and rival kills and deaths of 96: `tribrid-snare-sara` (rune, Saradomin cape) 28 to 30, 91, 5;
     `tribrid-dragon-sara` (dragon med helm, chainbody, platelegs and square shield, Saradomin cape) 31, 94, 1;
     `tribrid-dragon` (the same with the Legends cape and black dragonhide vambraces) 22, 95, 1; the dragon kit with
@@ -2834,7 +2834,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     (`pvp_dragon_spear.rs2`), while `burstOnStun: true` and `STUNNED_SHOVE_SPOTANIM = 254` observation trigger ally
     DDS/bow burst specials across `pk-squad.ts` (`SPEAR_LOCK`), `pk-army.ts` (`STUN_SHARE=chain`), and
     `tribrid-spear-dds`. Conditions: synthetic stun/shove spotanim unit runs in `scripts/pk.test.ts`. Evidence:
-    `scripts/pk.ts`, `scripts/pk-kits.ts`, `scripts/pk-squad.ts`, `scripts/pk-army.ts`. Gap: live multi-account
+    `scripts/pk.ts`, `scripts/pk-kits.ts`, `scripts/pk-squad.ts`, `packages/workers/src/pvp/pk-army.ts`. Gap: live multi-account
     spear-chain timing requires multi-client spar qualification.
 76. **1-tick fakie switches, same-tile freeze step-under, 4-corner diagonal kite, 10-tile freeze leash clamping,
     and KO-threshold-only combo-eating close fight-loop gaps.** Claim: `pickFakieWeapon` holds a decoy weapon style on
@@ -2849,7 +2849,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     under, teleport spell at 20 or under, Deserted Keep lever (`1815`), Mage Bank cellar ladder (`2871` behind web
     `733`), or member gates (`1596`/`1597`), paired with `assessWildernessThreat` / `wildernessCombatMargin` and GE
     restocking for charged glories (`1712`), Prayer (`2434`), super boosts (`2440`/`2436`), and superantipoison
-    (`2448`). Conditions: unit tests in `scripts/pk-hunt.test.ts`. Evidence: `scripts/pk-roam.ts`, `scripts/pk-hunt.ts`,
+    (`2448`). Conditions: unit tests in `scripts/pk-hunt.test.ts`. Evidence: `packages/workers/src/pvp/roam.ts`, `scripts/pk-hunt.ts`,
     `scripts/aio-pvp.ts`. Gap: deep-Wilderness lever and ladder recovery on live practice bots stays unbenched.
 78. **Wilderness Green Dragons farmer integrates Dragonfire shield preflight, loot banking, and level-aware
     escape.** Claim: `scripts/wild-dragons.ts` (`boss:green-dragon`) verifies worn Dragonfire shield (`1540`), melee
@@ -2878,8 +2878,8 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     `pk-army.ts` (`pickArmyScoutHandoff`); `pickSquadFocus` and `armyFocusTarget` prioritize stunned targets
     (`STUNNED_SHOVE_SPOTANIM = 254`), skip busy single-way fights for anti-PJ safety, and trigger `squadFallbackPlan`
     retreats when outnumbered or out of food. Conditions: mocked-roster unit suites (`scripts/pk-roam.test.ts`,
-    `scripts/pk-squad.test.ts`, `scripts/pk-army.test.ts`). Evidence: `scripts/pk-roam.ts`, `scripts/pk-squad.ts`,
-    `scripts/pk-army.ts`. Gap: live multi-account squad interception on `extra:squad-*` requires multi-client engine headroom.
+    `scripts/pk-squad.test.ts`, `scripts/pk-army.test.ts`). Evidence: `packages/workers/src/pvp/roam.ts`, `scripts/pk-squad.ts`,
+    `packages/workers/src/pvp/pk-army.ts`. Gap: live multi-account squad interception on `extra:squad-*` requires multi-client engine headroom.
 81. **Wilderness Runite escort recovery and Wilderness Agility obstacle-delay anti-PK guards enforce depth-aware
     retreats.** Claim: `scripts/lava-maze-escorted-ore.ts` provides configurable combat brackets (`ESCORT_COMBAT`,
     `MINER_COMBAT`), south-heading waypoint recovery (`selectInboundRecovery`), glory/Varrock Teleport retreat fallback
@@ -2924,11 +2924,11 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     than 1-Defence `antidragonbreathshield`), checks full Varrock Teleport runes (`hasVarrockTeleport` via
     `assessPilotEscapePreflight`), forwards glory/prayer/boost/antipoison counts (`buildPilotRestockInput`), and exits
     Wilderness (`z >= 3520`) before `settle`; `scripts/pvp-kit-stage.ts` exports `verifyPvpStageSupplies` and
-    `stageSupplyDeficit`; `scripts/pvp-standby.ts` adds `standbyEscapePlan`; `scripts/measure/pvp-sweep.ts` replaces
+    `stageSupplyDeficit`; `packages/workers/src/pvp/standby.ts` adds `standbyEscapePlan`; `scripts/measure/pvp-sweep.ts` replaces
     POSIX `timeout` with `Bun.spawn` timer termination (`runWithTimeout`) and `scripts/measure/pk-spar-matrix.ts` adds
     `parseMatrixArgs` (`--wait`, `--kits`, `--a-opts`, `--b-opts`). Conditions: offline unit checks and Rev 289
-    configs. Evidence: `scripts/pk-live/live-pilot.test.ts`, `scripts/pvp-kit-stage.test.ts`,
-    `scripts/pvp-standby.test.ts`, `scripts/measure/pvp-sweep.test.ts`. Gap: live pilot Wilderness run and multi-batch
+    configs. Evidence: `scripts/pk-live/live-pilot.test.ts`, `packages/workers/test/pvp-kit-stage.test.ts`,
+    `packages/workers/test/pvp-standby.test.ts`, `scripts/measure/pvp-sweep.test.ts`. Gap: live pilot Wilderness run and multi-batch
     `pvp-sweep.ts --quick` remain unexecuted on live worlds.
 85. **A flick that keeps Protect Item on in place of the Defence prayer loses fights.** Claim: where a flick cannot
     turn every prayer on again in its tick, `planPrayerTick` keeps the overhead and the Defence prayer on, and Protect

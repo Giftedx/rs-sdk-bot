@@ -161,7 +161,7 @@ Goondelf, Ligma and Sugma in that order.
 
 ## The clones
 
-`scripts/pk-gang-clone.ts` turns the record into a clone of each gang account. A clone has no number of its own.
+`packages/workers/src/pvp/pk-gang-clone.ts` turns the record into a clone of each gang account. A clone has no number of its own.
 
 | Part of a clone | Source in the record | Goondelf | Ligma | Sugma |
 |---|---|---|---|---|
@@ -192,7 +192,7 @@ A mode takes one end of a range. Only Ligma has ranges, so a mode changes Ligma 
 | `full` | 33 | 28 |
 
 The profiles are `clone-goondelf`, `clone-ligma` and `clone-sugma`, each with `-retreat` and `-stand`.
-`scripts/pk-spar.ts` builds one on the first use of its name, so a script that names no clone reads no record.
+`packages/workers/src/pvp/pk-spar.ts` builds one on the first use of its name, so a script that names no clone reads no record.
 
 The squad script gives every gang account one set of options. So a squad case uses the pooled options of the three
 clones (`pooledProfile`): the prayer waits and the eat levels as one, and the highest walk out of the three. Each
@@ -238,7 +238,7 @@ the kit and the timing; the more time off the post and the more specials of Ligm
 
 ## Fidelity
 
-The engine of a clone case serves the world feed (`WORLD_FEED=true`). `scripts/pk-gang.ts` writes the feed beside
+The engine of a clone case serves the world feed (`WORLD_FEED=true`). `packages/workers/src/pvp/pk-gang.ts` writes the feed beside
 the case output (`SPAR_FEED`) and prints the measures of each meeting into the case log (`FEED_MEETING`).
 `scripts/measure/pk-gang-fidelity.ts` reads the bench feed and the live trace with one reader, so each measure has
 one definition on both sides.
@@ -306,7 +306,7 @@ reported range.
 | A dead clone does not come back | Live: back on the post after 1,154 ticks | The harness ends a clone at its death | A return of a dead gang account in `scripts/pk-squad.ts` |
 | One set of options for the three clones in a squad case | The prayer wait differs: 33 of 50 changes with no prayer for Goondelf, 18 of 76 for Sugma. The walk out differs: 26, a range, never | `scripts/pk-squad.ts` names one profile for the gang | A profile for each gang account in `scripts/pk-squad.ts` |
 
-The offline simulator `scripts/pk-sim.ts` is not used for these numbers. It has no model of the walk out, of the
+The offline simulator `tools/pk-sim.ts` is not used for these numbers. It has no model of the walk out, of the
 prayer wait or of poison. Each of the three moves the cost of a kill.
 
 ## The climb
@@ -475,7 +475,7 @@ Hitpoints or less. The axe special costs 10% energy and chains onto up to 4 more
 
 In the axe runs the axe special went out 156 and 165 times, and the dagger special 82 and 86 times (the bow turns
 and a plain melee turn use the other weapons). In the first run of the axe cases the squad kit held no axe, and the
-special was the dagger's: `kitFrom` (`scripts/pk-roam.ts`) builds the squad kit from the items of the account, and
+special was the dagger's: `kitFrom` (`packages/workers/src/pvp/roam.ts`) builds the squad kit from the items of the account, and
 takes the axe only with `PK_AXE=1`.
 
 The axe special does not beat the dagger special against the clones at the multi-way post: it kills fewer and loses
