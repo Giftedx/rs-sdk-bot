@@ -85,7 +85,7 @@ test('cached admission keeps entry closures separate and rejects changed bytes, 
 // entries and the runtime trees.
 function fixture():string{
  const root=mkdtempSync(join(tmpdir(),'worker-release-'));
- for(const dir of [...runtimeTrees,'vendor/rs-sdk/server/vendor/rsmod-pathfinder','.practice/status','research','knowledge','scripts','packages/core/src','packages/practice/src','packages/dashboard'])mkdirSync(join(root,dir),{recursive:true});
+ for(const dir of [...runtimeTrees,'vendor/rs-sdk/server/vendor/rsmod-pathfinder','.practice/status','.practice/live/status','research','knowledge','scripts','packages/core/src','packages/practice/src','packages/dashboard'])mkdirSync(join(root,dir),{recursive:true});
  const files:Record<string,string>={'package.json':'{}','bun.lock':'','tsconfig.json':'{}','vendor/rs-sdk/sdk/helper.ts':'export {};','vendor/rs-sdk/server/webclient/src/client.ts':'export {};',
   'vendor/rs-sdk/sdk/pathfinding.ts':"import * as rsmod from '../server/vendor/rsmod-pathfinder';",
   'vendor/rs-sdk/server/vendor/rsmod-pathfinder/package.json':'{"main":"rsmod-pathfinder.js"}',
