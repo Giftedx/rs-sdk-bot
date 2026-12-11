@@ -71,7 +71,9 @@ const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 13
  * Rows a stage plays that ironman-boards.json does not hold yet. A planner order must name every board row
  * (ironman-schedule.ts), so a row joins the boards only with a new stored order (ironman-seeds.json).
  */
-export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['smith-superheat-shop-99']);
+export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'smith-superheat-shop-99']);
+/** Curses from Magic 66 to 99 (combat/magic.ts splashPlan with the staff of earth): one body and two water runes each. */
+export const CURSE_SHOP_BODY = 1239;
 /**
  * Superheat bars from the Smithing XP at which the plan reaches its Smithing row (328,860: IronHaggis plan-22
  * STAGE_STATE) to 99 with the 119 bars kept: planSmithFurnaceLoop gives 794 bars, one nature rune each.
@@ -495,6 +497,20 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'magic-curse-99': {
         steps: [{ text: 'scripts/aio-skiller.ts magic own-curse 99 60000', trains: { skill: 'Magic', level: 99 } }],
         evidence: 'magic:own-curse to Magic 99 (Distentor essence, Water/Body runecrafting, -65 splash gear, Ardougne fence Curse)',
+    },
+    // The same splash Curse on Magic Guild body and water runes (magic_guild.inv magicguildshop), so no essence is mined
+    // and no rune crafted. Magic 66 to 99 is 1,239 Curses (combat/magic.ts splashPlan): 1,239 body and 2,478 water
+    // runes. The stock targets count the pack and bank, so a rerun buys only the rest. Runes stack, so BANK_AT=0 buys
+    // each kind in one visit (the default banks each 100: 14 + 26 bank trips, 847 + 1,630 ticks in run 48839268125). An empty shelf ends the buy with
+    // wait_offline=1000 (core/src/wait-offline.ts); own-curse then splashes to 99 with the -65 iron set and vambraces,
+    // and crafts any runes still short.
+    'magic-curse-shop-99': {
+        steps: [
+            { text: `scripts/aio-market.ts ITEMS=^Body.rune$ STOCK_TARGET=${CURSE_SHOP_BODY} STOP_AT_TARGET=1 MAX_ITEMS=${CURSE_SHOP_BODY} MAX_SPEND=19000 FLOAT=19000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild_elemental 3000` },
+            { text: `scripts/aio-market.ts ITEMS=^Water.rune$ STOCK_TARGET=${CURSE_SHOP_BODY * 2} STOP_AT_TARGET=1 MAX_ITEMS=${CURSE_SHOP_BODY * 2} MAX_SPEND=56000 FLOAT=56000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild_elemental 3000` },
+            { text: 'scripts/aio-skiller.ts magic own-curse 99 60000', trains: { skill: 'Magic', level: 99 } },
+        ],
+        evidence: 'magic_guild_elemental body and water runes, then magic:own-curse to Magic 99 (no runecrafting with the runes held)',
     },
     'herb-druids': {
         steps: [{ text: 'scripts/route/herb-druids.ts 99 CAP=150000 DRUID_SITE=yanille WIZARDS_VIALS=1', trains: { skill: 'Herblore', level: 99 } }],

@@ -119,11 +119,11 @@ test('optimizeIronmanSchedule is deterministic and matches fastSimulateForTest o
     }
 }, 30_000);
 
-test('candidate rows: shop-rune Magic buys from two Magic Guild shelves, priced the same by both simulators', () => {
+test('candidate rows: shop-rune Magic and Superheat buy from Magic Guild shelves, priced the same by both simulators', () => {
     const main = loadIronmanActivities();
     const all = loadIronmanActivitiesWithCandidates();
     const candidates = all.filter(a => !main.some(m => m.id === a.id));
-    expect(candidates.map(a => a.id)).toEqual(['magic-alch-lundail', 'magic-curse-shop-99', 'magic-firebolt-shop-99']);
+    expect(candidates.map(a => a.id)).toEqual(['magic-alch-lundail', 'magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99']);
     // No candidate has a stage or a strict proof, so none may enter the live seed.
     for (const a of candidates) expect(a.strict).toBeUndefined();
     const curse = all.find(a => a.id === 'magic-curse-shop-99')!;
@@ -142,6 +142,13 @@ test('candidate rows: shop-rune Magic buys from two Magic Guild shelves, priced 
     expect(stepCoins(alch, xp, sold)).toMatchObject({ cost: shelfCostSpan(20, 0, 250, 30) + 1500, need: 250 * 1625 });
     xp.magic = XP_LEVELS[99]!;
     expect(stepCoins(bolt, xp, sold)).toEqual({ cost: 0, gain: 0, units: 0, need: 0 });
+    // Superheat pays a nature rune a bar for the Smithing XP still to gain, and its staff of fire once.
+    const superheat = all.find(a => a.id === 'smith-superheat-shop-99')!;
+    expect(coinShelves(superheat).map(sh => [sh.id, sh.cost])).toEqual([['magic-guild-nature', 20], ['magic-guild-staff-of-fire', 1500]]);
+    xp.smithing = 329_063;
+    const smithGain = XP_LEVELS[99]! - xp.smithing;
+    expect(Math.ceil(smithGain / 843.83)).toBe(794);
+    expect(stepCoins(superheat, xp, newCoinState()).cost).toBe(shelfCostSpan(20, 0, 794) + 1500);
 
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const seed = loadIronmanSeeds('realistic')[0]!;
@@ -151,8 +158,11 @@ test('candidate rows: shop-rune Magic buys from two Magic Guild shelves, priced 
     for (const id of candidates.map(a => a.id)) {
         const rest = seed.filter(x => x !== id);
         const late = [...rest, id];
-        const at = rest.indexOf('magic-curse-99');
-        const early = [...rest.slice(0, at), id, ...rest.slice(at)];
+        // Each candidate early: Superheat at Magic 66 with the furnace row after it, the Magic rows before the own-rune Curse.
+        const shFirst = id === 'smith-superheat-shop-99';
+        const base = shFirst ? rest.filter(x => x !== 'smith-iron-furnace') : rest;
+        const at = shFirst ? base.indexOf('magic-66-curse') + 1 : base.indexOf('magic-curse-99');
+        const early = [...base.slice(0, at), id, ...(shFirst ? ['smith-iron-furnace'] : []), ...base.slice(at)];
         for (const order of [late, early]) {
             // Each row at the first point its gates hold, in this order.
             const full = slideToFeasible([...order, ...candidates.map(a => a.id).filter(x => !order.includes(x))], byId, 'realistic')!;
