@@ -2697,7 +2697,7 @@ export async function ensureSurfaceGroundEntry(
                     if (cross) return entry(DISEMBARK_PLANK_IDS.has(l.id ?? -1) ? 0 : 1, l, cross);
                 }
                 if (isShipHoldLadder(l)) return null;
-                const down = opts.find((o: any) => /^climb-?down$/i.test(o.text));
+                const down = opts.find((o: any) => /^(?:climb|walk)-?down$/i.test(o.text));
                 return down ? entry(2, l, down) : null;
             })
             .filter((cand): cand is NonNullable<typeof cand> => !!cand && cand.distance <= 20)
@@ -2706,6 +2706,11 @@ export async function ensureSurfaceGroundEntry(
             await s.bot.interactLoc(descent.loc, descent.opt.opIndex);
             await waitUntil(s as Session, () => stop() || level() === 0, { timeoutTicks });
         }
+    }
+    const p = s.sdk.getState()?.player;
+    // No stairs or ladder down within 20 tiles (the Camelot Castle chapel floor): the world router knows the way down.
+    if (level() !== 0 && !stop() && p && p.worldZ < 6400) {
+        await combatWalkTargetPersist(s as unknown as CombatSession, { x: p.worldX, z: p.worldZ, level: 0 }, 2, to => combatApproach(s as unknown as CombatSession, to, stop));
     }
     const remaining = level();
     if (remaining !== 0) {
@@ -2785,6 +2790,20 @@ function surfaceWaypointsFor(from: { x: number; z: number }, to: { x: number; z:
     return undefined;
 }
 
+// A combat run that starts upstairs (a floor-1 altar such as the Camelot Castle chapel, or a logout in a castle) walks
+// down with the world router first: the combat walkers and the Edgeville crossing walk only on the ground floor.
+export async function combatDescend(s: CombatSession, stop: () => boolean = () => false): Promise<void> {
+    const p = s.sdk.getState()?.player;
+    if (!p || p.level === 0 || p.worldZ >= 6400 || stop()) return;
+    const down = await combatWalkTargetPersist(s, { x: p.worldX, z: p.worldZ, level: 0 }, 2, to => combatApproach(s, to, stop));
+    if (stop()) return;
+    const after = s.sdk.getState()?.player;
+    if (after && after.level !== 0) {
+        throw Error(`combat travel aborted: level !== 0 (${after.level}) after the walk down from ${p.worldX},${p.worldZ}: ${down.ok ? 'floor unchanged' : down.detail ?? down.reason ?? 'no route'}`);
+    }
+    console.log(`COMBAT_DESCEND ${JSON.stringify({ from: { x: p.worldX, z: p.worldZ, level: p.level }, at: after && { x: after.worldX, z: after.worldZ, level: after.level } })}`);
+}
+
 async function combatGroundWalk(
     s: CombatSession,
     x: number,
@@ -2797,8 +2816,8 @@ async function combatGroundWalk(
     const pos = () => s.sdk.getState()?.player;
     const a = s.tick();
     for (let i = 0; i < 3 && !travelStop(); i++) {
+        if (pos()?.level !== 0) await combatDescend(s, travelStop);
         const p = pos();
-        if (p && p.level !== 0) throw Error(`combat travel aborted: level !== 0 (${p.level})`);
         if (p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol) break;
         const via = p && p.level === 0 ? surfaceWaypointsFor({ x: p.worldX, z: p.worldZ }, { x, z }, tol) : undefined;
         if (via) {
@@ -3044,6 +3063,7 @@ export async function runGenericCombatSession(
     let capped = false;
     try {
         const pos = () => s.sdk.getState()?.player;
+        await combatDescend(s, stopCheck);
         const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
         const maxHp = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0;
         const prayer = () => s.sdk.getSkill('Prayer')?.level ?? 0;
@@ -3590,6 +3610,7 @@ export async function runMeleeGatherCli(
     let combatRecovery: (() => Promise<string | undefined>) | undefined;
     try {
         const pos = () => s.sdk.getState()?.player;
+        await combatDescend(s, () => !!cowStop.reason());
         const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
         const maxHp = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0;
         const prayer = () => s.sdk.getSkill('Prayer')?.level ?? 0;
