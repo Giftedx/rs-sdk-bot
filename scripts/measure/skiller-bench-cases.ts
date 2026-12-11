@@ -774,6 +774,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // The Waterfall row's Witch's House cheese step (plan-stages.ts WITCH_CHEESE_STEP) from Doric's tile at 10 HP, where the
     // Doric row ends: the cheese spawn in Draynor and the bank 18 tiles from it.
     { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['1985', '1', 'TICKS=800'], { presetConfig: { position: { x: 2952, z: 3451, level: 0 } } }), key: 'extra:witch-cheese-from-doric' },
+    // family-crest picks the snape grass of Plague City and Legends prep from the Falador West bank it starts at.
+    { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['231', '3', 'TICKS=800'], { presetConfig: { position: { x: 2945, z: 3368, level: 0 } } }), key: 'extra:snape-grass-from-falador' },
     skiller('foraging', 'care', 'quest_misc_weed', ['miscellania', '1', '200']),
     skiller('foraging', 'miscellania-coffer', 'fresh_lumbridge', ['1000', '200'], { presetConfig: { position: { x: 2500, z: 3857, level: 1 }, coins: 5000, varps: { 359: 100, 361: 1367343104, 362: -1073741824, 188: 15, 347: 10 } } }),
     skiller('foraging', 'qol', 'fresh_lumbridge', ['prayer', '0', '10', '40'], { presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Prayer: 43 } } }),
@@ -1845,6 +1847,23 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && /rune-axe \{"ticks":\d+,"axe":1,/.test(s),
     },
+    // The dragon-slayer row's nail trip from the Falador West bank at the row's levels (Mining 56, Smithing 82, Doric's
+    // Quest complete), with and without the mithril axe for wc-3t-draynor on the same Dwarven Mine pass.
+    ...([['steel-nails-12', []], ['steel-nails-12-mithril-axe', ['MITHRIL_AXE=1']]] as const).map(([name, extra]) => ({
+      key: `extra:${name}`,
+      script: 'scripts/route/steel-nails.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['12', ...extra],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 2946, z: 3368, level: 0 },
+        skills: { Mining: 56, Smithing: 82, Attack: 99, Strength: 99, Defence: 90, Hitpoints: 90 },
+        bank: [{ id: 1265, count: 1 }, { id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 1353, count: 1 }],
+        varps: { 31: 100 },
+      },
+      pass: (s: string) => ok(s) && /RESULT ok steel-nails \{"nails":12,/.test(s) && (extra.length === 0 || /"mithrilAxe":true/.test(s)),
+    })),
     // Strict arrows-own worker crafting >= 1,578 iron arrows from 106 own iron bars, chicken feathers & Draynor normal logs.
     {
       key: 'extra:arrows-own-1578',

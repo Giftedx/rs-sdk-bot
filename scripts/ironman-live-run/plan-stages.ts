@@ -107,6 +107,14 @@ export const CHEESE = 1985, LEATHER_GLOVES = 1059;
 export const WITCH_CHEESE_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${CHEESE} 1 TICKS=800`, skipIfOwnedIds: [CHEESE] };
 export const WITCH_GLOVES_CARRY = `QUEST_SWEEP_CARRY=${LEATHER_GLOVES}:1`;
 
+// Snape grass grows only at 2906,3297, 2907,3295 and 2917,3274 (knowledge/item-sources.json), about 80 tiles from the
+// Falador West bank where family-crest starts. Plague City takes 1 (the hangover cure, quest-elena.ts) and Legends prep
+// up to 2 (one a prayer potion, legends-prep.ts ensurePrayerPots wantPots 2); from Ardougne each was a 588-650 tick trip.
+export const SNAPE_GRASS = 231, SNAPE_GRASS_FOR_LATER_ROWS = 3;
+export const SNAPE_GRASS_STEP: RowStep = {
+    text: `scripts/aio-skiller.ts foraging spawn ${SNAPE_GRASS} ${SNAPE_GRASS_FOR_LATER_ROWS} TICKS=800`, skipIfOwnedIds: [SNAPE_GRASS],
+};
+
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
 
@@ -400,6 +408,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'family-crest': {
         steps: [
+            SNAPE_GRASS_STEP,
             { text: 'scripts/route/crest-prep.ts', quest: 'Family Crest' },
             sweep('crest', 'Family Crest'),
         ],

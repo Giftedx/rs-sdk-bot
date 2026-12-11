@@ -387,3 +387,14 @@ test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, th
     expect(dragonNails.text).toBe('scripts/route/steel-nails.ts 12 QUEST=dragon MITHRIL_AXE=1');
     expect(stepsOf('qp-frem-ikov-misc').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!.text).toBe('scripts/route/steel-nails.ts 8 QUEST=horror');
 });
+
+test('family-crest picks the snape grass of Plague City and Legends prep at Falador, and its bench case plays the step', async () => {
+    const { SNAPE_GRASS_STEP } = await import('./plan-stages');
+    const order = rows();
+    expect(order.indexOf('family-crest')).toBeLessThan(order.indexOf('plague-city'));
+    expect(order.indexOf('family-crest')).toBeLessThan(order.indexOf('legends-quest'));
+    expect((PLAN_ROWS['family-crest'] as { steps: RowStep[] }).steps[0]).toBe(SNAPE_GRASS_STEP);
+    expect(parseStep(SNAPE_GRASS_STEP.text).args.slice(0, 4)).toEqual(['foraging', 'spawn', '231', '3']);
+    const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:snape-grass-from-falador')!;
+    expect([c.script, ...c.scriptArgs!].join(' ')).toBe(SNAPE_GRASS_STEP.text);
+});
