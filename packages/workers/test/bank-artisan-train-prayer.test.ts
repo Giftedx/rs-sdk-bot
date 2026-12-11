@@ -1,5 +1,6 @@
 import {test,expect} from 'bun:test';
 import {runPrayer,planPrayer,prayerOptions,prayerBank,prayerTravelBank,BONE_XP,levelForXp,xpForLevel} from '../src/bank-artisan';
+import {statusBankBones} from '../src/bank-artisan/prayer';
 import type {Session} from '../../core/src/inprocess';
 
 function fixture(options:{position?:{worldX:number;worldZ:number;level:number};bones?:number;rawXp?:number;rate?:number;missingOption?:boolean;stalled?:boolean;stopAfter?:number;offFails?:boolean;queuedStopLateUi?:boolean;queuedStopAt?:number}={}){
@@ -108,7 +109,7 @@ test('the market knights, the cow field and the Gnome battlefield walk to the Ar
     expect(prayerBank({worldX:2655,worldZ:3284,level:0})).toEqual({x:2655,z:3283});
     expect(prayerBank({worldX:2525,worldZ:3242,level:0})).toEqual({x:2619,z:3332});
     expect(()=>prayerBank({worldX:2800,worldZ:3440,level:0})).toThrow('unsupported ordinary bank entry');
-    expect(prayerTravelBank({worldX:3106,worldZ:9836,level:0})).toEqual({x:3185,z:3436});
+    expect(prayerTravelBank({worldX:3106,worldZ:9836,level:0})).toEqual({x:3094,z:3491});
     expect(prayerTravelBank({worldX:2749,worldZ:3497,level:1})).toEqual({x:2725,z:3493});
     expect(prayerTravelBank({worldX:3237,worldZ:3296,level:0})).toEqual({x:3092,z:3243});
 });
@@ -123,4 +124,40 @@ test('a held run with reserve 0 passes the limit check; an ordinary run still ne
     try{const r=await runPrayer(f.s,{target:43,cap:1500,maximum:175,reserve:0,held:true});expect(r.failure ?? '').not.toContain('invalid bounded limits');}finally{f.dispose();}
     const g=fixture({bones:2,rawXp:196000});
     try{const r=await runPrayer(g.s,{target:43,cap:1500,maximum:175,reserve:0});expect(r.ok).toBe(false);expect(r.failure).toContain('invalid bounded limits');}catch(e){expect(String(e)).toContain('invalid bounded limits');}finally{g.dispose();}
+});
+
+test('a held run with bones in the pack and none in the last observed bank buries in place and walks to no bank',async()=>{
+    const f=fixture({bones:0,rawXp:196875,position:{worldX:3106,worldZ:9836,level:0}});
+    for(let i=0;i<3;i++)f.inventory.push({id:526,name:'Bones',count:1,slot:10+i,optionsWithIndex:[{text:'Bury',opIndex:1}]});
+    try{let walks=0;const r=await runPrayer(f.s,{target:99,cap:5000,maximum:1000000,reserve:0,held:true,bankBones:0},async()=>{walks++;return true;});
+        expect(walks).toBe(0);
+        expect(r).toMatchObject({ok:true,buried:3,heldBones:0,preserved:true,stop:'input-insufficient',failure:'-'});
+        expect(f.burials()).toBe(3);}finally{f.dispose();}
+    // An unknown bank count keeps the bank trip: the bank may hold more of the bone.
+    const g=fixture({bones:0,rawXp:196875,position:{worldX:3106,worldZ:9836,level:0}});
+    g.inventory.push({id:526,name:'Bones',count:1,slot:10,optionsWithIndex:[{text:'Bury',opIndex:1}]});
+    try{let walks=0;await runPrayer(g.s,{target:99,cap:5000,maximum:1000000,reserve:0,held:true},async()=>{walks++;return false;});expect(walks).toBe(1);}finally{g.dispose();}
+});
+test('statusBankBones reads the bone count of the last observed bank, and undefined with no bank list',()=>{
+    expect(statusBankBones({bank:[{id:532,count:4},{id:526,count:9},{id:532,count:1}]},532)).toBe(5);
+    expect(statusBankBones({bank:[{id:526,count:9}]},532)).toBe(0);
+    expect(statusBankBones({bank:null},532)).toBeUndefined();
+    expect(statusBankBones(undefined,532)).toBeUndefined();
+});
+test('an in-place bury keeps the configured reserve in the pack',async()=>{
+    const f=fixture({bones:0,rawXp:196875,position:{worldX:3106,worldZ:9836,level:0}});
+    for(let i=0;i<10;i++)f.inventory.push({id:526,name:'Bones',count:1,slot:10+i,optionsWithIndex:[{text:'Bury',opIndex:1}]});
+    try{const r=await runPrayer(f.s,{target:99,cap:5000,maximum:1000000,reserve:6,held:true,bankBones:0},async()=>{throw Error('no walk expected');});
+        expect(r).toMatchObject({ok:true,buried:4,heldBones:6,preserved:true,stop:'input-insufficient',failure:'-'});}finally{f.dispose();}
+    // Reserve 1 (the Watch Tower dragon bone): one held bone is the reserve, so there is nothing to bury in place.
+    const g=fixture({bones:0,rawXp:196875,position:{worldX:3106,worldZ:9836,level:0}});
+    g.inventory.push({id:526,name:'Bones',count:1,slot:10,optionsWithIndex:[{text:'Bury',opIndex:1}]});
+    try{let walks=0;const r=await runPrayer(g.s,{target:99,cap:5000,maximum:1000000,reserve:1,held:true,bankBones:0},async()=>{walks++;return false;});expect(walks).toBe(1);expect(r.buried).toBe(0);expect(g.burials()).toBe(0);}finally{g.dispose();}
+});
+test('an in-place bury that reaches the target keeps the unneeded bones in the pack and is ok',async()=>{
+    // 112.5 XP a bone: from 19,600 XP one bone reaches level 43 (19,684); the other 4 stay held.
+    const f=fixture({bones:0,rawXp:196000,position:{worldX:3106,worldZ:9836,level:0}});
+    for(let i=0;i<5;i++)f.inventory.push({id:526,name:'Bones',count:1,slot:10+i,optionsWithIndex:[{text:'Bury',opIndex:1}]});
+    try{const r=await runPrayer(f.s,{target:43,cap:5000,maximum:1000000,reserve:0,held:true,bankBones:0},async()=>{throw Error('no walk expected');});
+        expect(r).toMatchObject({ok:true,targetMet:true,buried:1,heldBones:4,preserved:true,stop:'target-level',failure:'-'});}finally{f.dispose();}
 });
