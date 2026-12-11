@@ -349,12 +349,14 @@ try {
             await islandIn();
             await go('grew 2', 2513, 3085, 3);
             await talk('grew tooth', N.grew, [], () => q.has(O.part2) && q.has(O.c1));
-            if (!q.has(O.berries)) {
-                await q.waitUntil(() => (q.st()?.groundItems ?? []).some((i: any) => i.id === O.berries), 30);
-                await pickup('island berries', O.berries);
-            }
-            await islandOut();
         }
+        // The potion needs jangerberries: a resumed run past Grew still crosses for the island spawn when none is held.
+        if (!q.has(O.berries)) {
+            await islandIn();
+            await q.waitUntil(() => (q.st()?.groundItems ?? []).some((i: any) => i.id === O.berries), 30);
+            await pickup('island berries', O.berries);
+        }
+        if (onIsland()) await islandOut();
         // 9. The three parts on the wizard -> the ogre relic (=3).
         await toTop();
         for (const p of [O.part1, O.part2, O.part3]) if (q.has(p)) await give(`part ${p}`, p, N.wizard, () => !q.has(p));

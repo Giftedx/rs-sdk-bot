@@ -45,6 +45,8 @@ export const WATCHTOWER_LIT_LIGHTS = [WATCHTOWER_PREP_ITEMS.litCandle, WATCHTOWE
 // Toban's key, Gorad's tooth, Og's gold, the relic parts, the relic, the skavid map, the crystals, the rock cake,
 // nightshade, the potions and the spell scroll (quest_itwatchtower objs).
 export const WATCHTOWER_QUEST_ITEMS = [2378, 2377, 2393, 2373, 2374, 2375, 2372, 2376, 2380, 2381, 2382, 2383, 2379, 2398, 2390, 2394, 2395] as const;
+// The ogre potion's jangerberries (Grew's island spawn): a banked one saves the island crossing.
+const WATCHTOWER_JANGERBERRIES = 247;
 const PICK_TIERS = [1275, 1273, 1271, 1269, 1267, 1265] as const;
 const FOOD_TIERS = [385, 373, 379, 1891, 1901, 329, 361, 333] as const;
 const MELEE_WEPS = [1305, 1434, 1377, 1333, 1303, 1289, 1329] as const;
@@ -128,6 +130,7 @@ export function watchtowerPackRequest(bank: Readonly<Record<number, number>>): A
     }
     // Quest items a stopped run left in the bank (a later step's bank trip deposits them): the resumed script needs them.
     for (const id of WATCHTOWER_QUEST_ITEMS) add(id, bank[id] ?? 0);
+    add(WATCHTOWER_JANGERBERRIES, 1);
     let foodWant = 10;
     for (const fid of FOOD_TIERS) {
         if (foodWant <= 0) break;

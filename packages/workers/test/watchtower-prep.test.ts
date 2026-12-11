@@ -8,8 +8,8 @@ import {
 
 describe('watchtower-prep planners', () => {
     test('takes the quest items a stopped run banked: Toban key and the relic parts', () => {
-        const pack = watchtowerPackRequest({ [WATCHTOWER_PREP_ITEMS.coins]: 500, 2378: 1, 2373: 1, 2380: 1 });
-        for (const id of [2378, 2373, 2380]) expect(pack).toContainEqual({ id, amount: 1 });
+        const pack = watchtowerPackRequest({ [WATCHTOWER_PREP_ITEMS.coins]: 500, 2378: 1, 2373: 1, 2380: 1, 247: 3 });
+        for (const id of [2378, 2373, 2380, 247]) expect(pack).toContainEqual({ id, amount: 1 });
         expect(pack.some((it) => it.id === 2377)).toBe(false);
     });
 
