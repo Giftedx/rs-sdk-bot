@@ -72,6 +72,12 @@ export const FIGHTER_PROFILES: readonly FighterProfileSpec[] = [
         description: 'Fight Chaos Druids and bank herbs, law/nature/air runes, and vials',
     },
     {
+        target: 'taverley_blue_dragon',
+        script: 'scripts/aio-fighter.ts',
+        defaultEnv: { TARGET: 'taverley_blue_dragon', CAP: '4000' },
+        description: 'Fight the Taverley dungeon blue dragons (dusty key gate) and bank dragon bones and blue dragonhide',
+    },
+    {
         target: 'unicorn',
         script: 'scripts/aio-fighter.ts',
         defaultEnv: { TARGET: 'unicorn', CAP: '1500', MAX_KILLS: '10' },

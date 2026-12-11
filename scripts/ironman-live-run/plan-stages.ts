@@ -56,7 +56,7 @@ export type RowSpec =
 
 const MAGIC_SHORTBOW = 861, UNSTRUNG_MAGIC_SHORTBOW = 72, MAGIC_LOGS = 1513;
 const DRAGON_BONES = 536;
-export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/aio-fighter.ts druid TARGET=taverley_blue_dragon BANK_PACK=1 MAX_KILLS=20 CAP=4000 "UNTIL_ITEM=dragon bones"';
+export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/aio-fighter.ts taverley_blue_dragon BANK_PACK=1 MAX_KILLS=20 CAP=4000 "UNTIL_ITEM=dragon bones"';
 const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, THIEVING_SKILL = 17;
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
 const savedCoins = (save: PracticeSave) =>

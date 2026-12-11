@@ -288,6 +288,6 @@ test('Watch Tower gets a dragon bone first when none is owned, and pray-finish k
     const bury = (PLAN_ROWS['pray-finish'] as Steps).steps.find((s) => s.text.includes('BONE_ID=536'))!;
     expect(bury.text).toContain('BONE_RESERVE=1');
     const { buildSkillerAndWorkerCases } = await import('../measure/skiller-bench-cases');
-    const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:watchtower-dragon-bone')!;
+    const c = buildSkillerAndWorkerCases().find((x) => x.key === 'fighter:taverley_blue_dragon')!;
     expect(['scripts/aio-fighter.ts', ...c.scriptArgs!].join(' ')).toBe(WATCHTOWER_DRAGON_BONE_STEP.replace(/"/g, ''));
 });
