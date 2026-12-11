@@ -39,6 +39,7 @@ import {
     type ControlledRecoveryRequest,
 } from '../../core/src/session-recovery-permit';
 import { RESERVED_ACCOUNTS } from '../../core/src/specialist-boards';
+import { swarmWroteStop } from '../../core/src/stop-text';
 import { cachedLaunchRevision, cachedReleaseFor } from '../../core/src/worker-release';
 import { InfraCircuitBreaker, classifyInfraFault } from './infra-circuit-breaker';
 
@@ -95,12 +96,10 @@ const stamp = (now: number) => new Date(now).toISOString().replace(/[-:]/g, '').
 const pidAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
 const readJson = (file: string, fallback: any) => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return fallback; } };
 
-const SWARM_STOP_REASONS = /^(?:swarm stopped\b|swarm plan removed\b|swarm: |fleet controller lease unavailable|fleet account claim\b)/i;
+// Recovery clears or ignores only a stop file that holds one of the exact texts the swarm writes (core stop-text.ts,
+// as scripts/cloud-recover.ts does). A fleet-health pause and any other text are holds that recovery keeps.
 export function swarmWroteStopText(text: string): boolean {
-    const trimmed = text.trim();
-    if (!trimmed) return false;
-    if (/owner|specialist/i.test(trimmed)) return false;
-    return SWARM_STOP_REASONS.test(trimmed);
+    return swarmWroteStop(text);
 }
 
 export function clearSwarmStops(root: string, accounts: readonly string[]): string[] {

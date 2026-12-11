@@ -404,6 +404,25 @@ describe('fleet standalone session recovery', () => {
         expect(existsSync(join(root, '.practice', 'stop-worker1'))).toBe(true);
     });
 
+    test('clearSwarmStops removes only exact swarm stop texts and keeps every owner or health hold', () => {
+        const root = scratch(), dir = join(root, '.practice');
+        mkdirSync(dir, { recursive: true });
+        const holds: Record<string, string> = {
+            hold1: 'swarm stopped, hold',
+            hold2: 'swarm stopped by owner, keep paused',
+            hold3: 'swarm: hold for the trade',
+            hold4: 'fleet account claim hold',
+            hold5: 'fleet-health auto-paused: 3 failures',
+            hold6: '',
+        };
+        for (const [a, text] of Object.entries(holds)) writeFileSync(join(dir, `stop-${a}`), text);
+        writeFileSync(join(dir, 'stop-auto1'), 'swarm stopped\n');
+        writeFileSync(join(dir, 'stop-auto2'), 'fleet controller lease unavailable');
+        expect(clearSwarmStops(root, [...Object.keys(holds), 'auto1', 'auto2']).sort()).toEqual(['auto1', 'auto2']);
+        for (const a of Object.keys(holds)) expect(readFileSync(join(dir, `stop-${a}`), 'utf8')).toBe(holds[a]!);
+        expect(existsSync(join(dir, 'stop-auto1'))).toBe(false);
+    });
+
     test('filters by single account, defers without burning budget when swarm controller is down, and locates current native qualification', async () => {
         const root = scratch();
         const server = 'rs-sdk-demo.fly.dev';
