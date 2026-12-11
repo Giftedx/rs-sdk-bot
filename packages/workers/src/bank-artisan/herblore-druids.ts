@@ -20,7 +20,7 @@ import {
     isInputDelayed,
     weaveCooldownTick,
 } from '../combat/tick-combat';
-import { createYanilleTravel, runGenericCombatSession } from '../combat/melee-gather';
+import { createYanilleTravel, inYanilleDungeon, runGenericCombatSession } from '../combat/melee-gather';
 import { createEdgevilleTravel } from '../combat/survivability';
 import { pickpocketProfiles, runPickpockets } from '../gather/thieving';
 import { depositItemsBatchFast, hasDirectChannel, tryDirectBankOpen, trySingleTickBankTurnaround, withdrawItemsBatchFast } from './burst';
@@ -736,9 +736,11 @@ export function inYanilleDruidRoom(p: { worldX: number; worldZ: number } | null 
     return !!p && p.worldX >= b.minX && p.worldX <= b.maxX && p.worldZ >= b.minZ && p.worldZ <= b.maxZ;
 }
 
-/** A run that starts in the Yanille druid room (a restart mid-trip) walks out to the Yanille bank first. */
+/** A run that starts in the Yanille town dungeon (a restart mid-trip: the druid room, the stairs cell or by the door)
+ * walks out to the Yanille bank first. */
 async function leaveYanilleDruidRoom(s: Session, stop: () => boolean): Promise<void> {
-    if (!inYanilleDruidRoom(s.sdk.getState()?.player)) return;
+    const p = s.sdk.getState()?.player;
+    if (!p || p.level !== 0 || !inYanilleDungeon(p.worldX, p.worldZ)) return;
     const travel = createYanilleTravel();
     const walker = await sessionWalker(s as any);
     const moveGround = async (x: number, z: number, tol = 2) => {

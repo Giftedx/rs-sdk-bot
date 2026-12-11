@@ -112,10 +112,12 @@ test('near-leg blocked doors share account policy and exclude other floors/far t
     expect(blockedDoorsNear(from, { ...to, level: 1 }, account, doors)).toEqual([]);
 });
 
+// Each door of the pair refuses Open from its own tile (locked_door.rs2, no lock_inversed): the building between them
+// lets a player in and not out, so the Catherby leg cannot pass through it.
 test('generated Ardougne side-locked pair blocks the Catherby leg before the building is entered', () => {
     const blocked = blockedDoorsNear({ x: 2654, z: 3283, level: 0 }, { x: 2809, z: 3441, level: 0 }, acct());
-    expect(blocked).toContainEqual({ x: 2674, z: 3304, level: 0 });
-    expect(blocked).toContainEqual({ x: 2674, z: 3305, level: 0 });
+    expect(blocked).toContainEqual({ x: 2674, z: 3304, level: 0, whenAxis: true, angle: 3 });
+    expect(blocked).toContainEqual({ x: 2674, z: 3305, level: 0, whenAxis: true, angle: 1 });
 });
 
 test('a route search past its deadline stops with reason budget; without a deadline it finds the route', () => {

@@ -77,3 +77,16 @@ test('the room between the Paterdomus gates has a route out from priestperil sta
     expect(at(4).ok).toBe(false);
     expect(at(5).ok).toBe(true);
 }, 120_000);
+
+test('the Yanille town dungeon has a route out from the stairs cell, by the druid room door and from inside the room', async () => {
+    const w = createWorld({ pathLength: await rsPathLength() });
+    const bank = { x: 2613, z: 3092, level: 0 };
+    // The druid room door (loc_2559) opens from the room side only (locked_door.dbrow lock_inversed): out, never in.
+    for (const from of [{ x: 2604, z: 9476 }, { x: 2601, z: 9481 }, { x: 2601, z: 9483 }, { x: 2613, z: 9485 }]) {
+        const r = w.route({ ...from, level: 0 }, bank, maxed);
+        console.log(`yanille dungeon ${from.x},${from.z}->bank: ${legsOf(r)}`);
+        expect(r.ok).toBe(true);
+        if (r.ok) expect(r.legs.filter(l => l.kind === 'transport').map(l => l.loc)).toEqual(['loc_1734']);
+    }
+    expect(w.route({ x: 2601, z: 9481, level: 0 }, { x: 2613, z: 9485, level: 0 }, maxed).ok).toBe(false);
+}, 120_000);
