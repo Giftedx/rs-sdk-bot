@@ -290,3 +290,11 @@ test('Eadgar\'s Ruse needs no law rune: its Falador Teleport runes are optional,
     const script = await Bun.file(new URL('../../../scripts/generated/quest-eadgar.ts', import.meta.url)).text();
     expect(script).toContain("if (!q.has(563)) {\n            await q.walk('to taverley'");
 });
+
+test('Troll Romance needs no law rune: its Trollheim Teleport runes are optional, and trollheimTo walks without them', async () => {
+    const { needs, presetFor } = await import('../src/quest/sweep-plan');
+    const need = needs(presetFor('trolllove'), false, 'trolllove');
+    expect(need.has(563)).toBe(false);
+    const script = await Bun.file(new URL('../../../scripts/generated/quest-trolllove.ts', import.meta.url)).text();
+    expect(script).toContain("await q.walk('to death rocks'");
+});
