@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { campNpcBlocksLos } from '../src/combat/ranged';
+import { XP_RATE } from '../../core/src/content-facts';
+import { campForeignDamage, campNpcBlocksLos } from '../src/combat/ranged';
 import { validateCombatKit } from '../src/combat/trip-kit';
 import {
     AMULET_OF_ACCURACY_ID,
@@ -30,7 +31,21 @@ describe('ranged-dragons helpers', () => {
         expect(campOccupied([{ name: 'ironhaggis' }, { name: 'Passerby' }], 'IronHaggis')).toBe(true);
     });
 
-    test('campYieldedToPlayer: a passing player before any kill is a wait, not a miss', () => {
+    test('campForeignDamage: HP lost past our Ranged XP (4 per damage x XP_RATE) is another player\'s hit', () => {
+        expect(XP_RATE).toBe(25);
+        // Our 3 hits of 10 (30 x 4 x 25 = 3,000 XP) take 30 HP: own damage.
+        expect(campForeignDamage({ hpAtTarget: 105, hpNow: 75, xpAtTarget: 1000, xpNow: 4000 })).toBe(false);
+        // One point of slack for rounding.
+        expect(campForeignDamage({ hpAtTarget: 105, hpNow: 74, xpAtTarget: 1000, xpNow: 4000 })).toBe(false);
+        // Our 10 damage (1,000 XP) and another player's 20: foreign.
+        expect(campForeignDamage({ hpAtTarget: 105, hpNow: 75, xpAtTarget: 1000, xpNow: 2000 })).toBe(true);
+        // Damage before any XP of ours.
+        expect(campForeignDamage({ hpAtTarget: 105, hpNow: 90, xpAtTarget: 1000, xpNow: 1000 })).toBe(true);
+        // At rate 1 the same rule holds on unscaled XP.
+        expect(campForeignDamage({ hpAtTarget: 105, hpNow: 75, xpAtTarget: 1000, xpNow: 1120 }, 1)).toBe(false);
+    });
+
+    test('campYieldedToPlayer: another player before any kill is not a miss', () => {
         // An isolation refusal or a foreign player before a witnessed kill yields without a miss; injury or a seen kill does not.
         expect(campYieldedToPlayer({ foreign: false, injured: false, witness: false, failure: 'Error: isolated camp required for exclusive kill credit' })).toBe(true);
         expect(campYieldedToPlayer({ foreign: true, injured: false, witness: false, failure: '' })).toBe(true);
