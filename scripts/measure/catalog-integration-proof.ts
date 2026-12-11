@@ -12,11 +12,12 @@ import {resolveSkillerStep} from '../aio-skiller';
 import {capabilityRevision} from '../../packages/core/src/worker-release';
 import {levelForXp} from '../../packages/planner/src/curve';
 import {readPracticeSave,parsePracticeSave,waitPracticeSave} from './fleet-player-save';
+import { countById } from '../../packages/core/src/inventory-count';
 
 const root=resolve(import.meta.dir,'../..');
 type Save=ReturnType<typeof readPracticeSave>;
-const amount=(save:Save,id:number,container?:number)=>Object.entries(save.inventories).filter(([key])=>container===undefined||Number(key)===container)
- .flatMap(([,rows])=>rows).filter(row=>row.id===id).reduce((n,row)=>n+row.count,0);
+const amount=(save:Save,id:number,container?:number)=>countById(Object.entries(save.inventories).filter(([key])=>container===undefined||Number(key)===container)
+ .flatMap(([,rows])=>rows), id);
 const totals=(save:Save,skip:number[]=[])=>{
  const result:Record<number,number>={};for(const key of [93,94,95])for(const row of save.inventories[key]??[])
   if(!skip.includes(row.id))result[row.id]=(result[row.id]??0)+row.count;

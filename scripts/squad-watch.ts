@@ -22,6 +22,7 @@ import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, sta
 import { join } from 'node:path';
 import { FOOD_ORDER, ITEMS, wildernessLevel } from '../packages/workers/src/pvp/fight';
 import { squadEscapeSpell } from '../packages/workers/src/pvp/squad';
+import { sumCounts } from '../packages/core/src/inventory-count';
 
 export type WatchEvent = { kind: string; account: string; detail: string };
 // `accounts`: the watched accounts in lower case. A fight line counts only with the tag of one of them.
@@ -95,7 +96,7 @@ export function readStatuses(w: Watch, statuses: readonly StatusView[], now: num
 // The supplies each account has left in its pack and quiver, as "name:sharks/arrows/law/antipoison".
 export function supplies(statuses: readonly StatusView[]): string {
     return statuses.map(s => {
-        const count = (test: (i: { id: number; name: string }) => boolean) => s.inventory.filter(test).reduce((n, i) => n + i.count, 0);
+        const count = (test: (i: { id: number; name: string }) => boolean) => sumCounts(s.inventory.filter(test));
         return `${s.name}:${count(i => edible(i.name))}/${s.equipment.find(e => e.slot === 13)?.count ?? 0}/${count(i => i.id === 563)}/${count(i => antipoisons.includes(i.id))}`;
     }).join(' ');
 }

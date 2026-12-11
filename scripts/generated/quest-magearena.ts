@@ -38,6 +38,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { waitUntil } from '../../packages/core/src/ticks';
 import { questFoodDefinitions } from '../../packages/core/src/sustain';
 import { GOD_LOADOUTS, type GodName } from '../../packages/planner/src/pk-kits';
+import { countWhere } from '../../packages/core/src/inventory-count';
 
 const POOL_CELLAR = { id: 2878, x: 2541, z: 4719 }, POOL_CHAMBER = { id: 2879, x: 2508, z: 4686 };
 const GUARDIAN = { x: 2508, z: 4696 };
@@ -337,7 +338,7 @@ try {
     // FOOD_FLOOR pieces or fewer left it goes out, and a later run goes on from the count that the god cast varp holds.
     let mage = -1;
     const edibleIds = questFoodDefinitions();
-    const foodLow = (): boolean => MODE !== 'pray' && q.inv().filter(i => edibleIds.has(i.id)).reduce((n, i) => n + i.count, 0) <= FOOD_FLOOR;
+    const foodLow = (): boolean => MODE !== 'pray' && countWhere(q.inv(), i => edibleIds.has(i.id)) <= FOOD_FLOOR;
     if (opts.defensive) {
         await q.waitUntil(() => !!q.st()?.combatStyle?.known, 8);
         if (q.st()?.combatStyle?.currentStyle !== 2) {

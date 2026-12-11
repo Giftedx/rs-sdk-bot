@@ -11,6 +11,7 @@ import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { HAMMER, SMITHING_INTERFACE, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
 import { BRONZE_BAR, COPPER_ORE, FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, KNIFE, NORMAL_LOG, PICKAXES, TIN_ORE, mine, smelt, walk } from './smith-unlock';
 import { DORIC_ANVIL, DORIC_ANVIL_STAND } from './steel-nails';
+import { countById } from '../../packages/core/src/inventory-count';
 
 const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
 const VARROCK_ANVIL_STAND = { x: 3187, z: 3426, level: 0 } as const;
@@ -19,8 +20,8 @@ export const BRONZE_WIRE = 1794;
 const WIRE = smithRecipe(BRONZE_WIRE);
 const SMITH_ITEM_TICKS = 3;
 
-const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-const banked = (s: Session, id: number) => (s.sdk.getState()?.bank?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
+const banked = (s: Session, id: number) => countById((s.sdk.getState()?.bank?.items ?? []), id);
 
 async function withdrawOne(s: Session, id: number, what: string) {
     if (held(s, id) > 0 || s.sdk.getEquipment().some(e => e.id === id)) return;

@@ -15,6 +15,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
 import { messageTally } from '../../packages/core/src/message-tally';
+import { countById } from '../../packages/core/src/inventory-count';
 
 const LOC = {
     towerLadder: { id: 1747, x: 2570, z: 3441 },     // ladders.rs2:52, 0_40_53_10_49 (needs %mcannon >= 2)
@@ -88,7 +89,7 @@ try {
     const inv = (): any[] => st()?.inventory ?? [];
     const hp = (): number => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const xp = (k: string): number => s.sdk.getSkillXp(k) ?? 0;
-    const cnt = (id: number): number => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const cnt = (id: number): number => countById(inv(), id);
     const has = (id: number): boolean => cnt(id) > 0;
     const cheb = (x: number, z: number): number => { const p = pos(); return p ? Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) : 999; };
     const near = (x: number, z: number, r: number): boolean => cheb(x, z) <= r;

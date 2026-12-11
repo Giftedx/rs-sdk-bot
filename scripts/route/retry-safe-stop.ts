@@ -5,6 +5,7 @@
 // Usage: bun scripts/route/retry-safe-stop.ts <account> "<script> [arg ...] [KEY=value ...] [-- literal args]"
 import { runDirectChild } from '../../packages/core/src/run-child';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
+import { countById } from '../../packages/core/src/inventory-count';
 
 export const safeStop = (result: string) => /^RESULT fail stopped .* died=false(?: |$)/.test(result);
 
@@ -45,9 +46,9 @@ if (import.meta.main) {
             if (!opened.ok) throw Error(`clear-pack bank: ${opened.message ?? 'did not open'}`);
             const KEEP = new Set([995, 563, 556, 555, 554]);
             await depositPack(s, i => KEEP.has(i.id));
-            const invCount = (id: number) => (s.sdk.getInventory() ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+            const invCount = (id: number) => countById((s.sdk.getInventory() ?? []), id);
             const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
-            const bankCount = (id: number) => bankItems.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+            const bankCount = (id: number) => countById(bankItems, id);
             const reqs: { id: number; amount: number }[] = [];
             const needCoins = bankCount(995);
             if (needCoins > 0) reqs.push({ id: 995, amount: needCoins });

@@ -7,6 +7,7 @@
 import type {Session} from '../packages/core/src/inprocess';
 import {waitTicks,waitUntil} from '../packages/core/src/ticks';
 import {TROOPER_SITE} from '../packages/workers/src/combat';
+import { countById } from '../packages/core/src/inventory-count';
 
 type Item={id:number;count:number};
 export const RAW_BEEF=2132,COOKED_MEAT=2142,BURNT_MEAT=2146;
@@ -14,7 +15,7 @@ export const RAW_BEEF=2132,COOKED_MEAT=2142,BURNT_MEAT=2146;
 // is behind a locked door) and the tile north of it: 40 ticks out and 31 back on practice, 3-4 ticks a cook.
 // Below TROOPER_COOK_WANT owned pieces the stage cooks TROOPER_COOK_PACKS packs.
 export const TROOPER_RANGE={x:2642,z:3355},TROOPER_COOK_TILE={x:2642,z:3356},TROOPER_COOK_WANT=20,TROOPER_COOK_PACKS=3;
-const count=(items:readonly Item[],id:number)=>items.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(items:readonly Item[],id:number)=>countById(items, id);
 
 // Raw beef to cook now: none while the owned trooper food covers `want` pieces, else up to `packs` packs of 28.
 export function trooperCookPlan(carried:readonly Item[],bank:readonly Item[],want=TROOPER_COOK_WANT,packs=TROOPER_COOK_PACKS):number{

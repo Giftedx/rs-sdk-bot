@@ -2,7 +2,7 @@
 
 **Live work authorized.** Resume goal work through the existing controllers and current launch gates. Diagnose failed jobs, prove repairs on practice and resume finite useful consumers. Explicit user stops, account ownership, fresh specialist clocks and host limits still apply.
 
-Owner goals: Haggis rank 1 Overall under the record; specialist board wins with priced margins; all quests; all useful items and best-in-slot gear; a PK army of maxed tribrids that kills players and holds the Wilderness. Gold only buys supplies and kits for these goals. Helpers work from the route supply bill (`bun packages/planner/src/supply-bill.ts`).
+Owner goals: the IronHaggis multi-hiscore Ironman speedrun (the [Ironman goal](../../AGENTS.md#project-working-guide): fewest logged-in ticks to completion on each of the 21 boards, every logged-in tick counted on every open board); Haggis rank 1 Overall under the record; specialist board wins with priced margins; all quests; all useful items and best-in-slot gear; a PK army of maxed tribrids that kills players and holds the Wilderness. Gold only buys supplies and kits for these goals. Helpers work from the route supply bill (`bun packages/planner/src/supply-bill.ts`).
 
 ## Scoreboards
 
@@ -10,6 +10,7 @@ Every task names the scoreboard entries it moves and by how much.
 
 | Scoreboard | Now | Source |
 |---|---|---|
+| Ironman speedrun | IronHaggis board times: logged-in ticks from the first login to the completion of each board (99 in a skill, every quest for Quest Points), on all 21 boards, against IrnBru's times in the [Ironman Master Guide](rs-sdk%28LostCityRev289_25xXP%29Autonomous-Ironman-Master-Guide.md). | `.practice/live/status/IronHaggis.json`; `bun packages/planner/src/ironman-cli.ts --mode=realistic --order` |
 | Main Overall | Recorded rank 1, separate from model ticks, the 2% launch gap, staging and rehearsal evidence. A stale record cannot authorize launch. | `scoreboard.goals.main`; `bun packages/planner/src/haggis-cli.ts` |
 | Specialist wins | Fresh owned skill-board rank 1 results, priced route margins and bound rehearsal clocks. The model prices Hitpoints, Ranged, Attack and Crafting above the 2% margin; the registered specialists are in `packages/core/src/specialist-boards.ts`. The full set of winnable targets remains undefined. | `scoreboard.goals.specialists`; `bun packages/planner/src/scout-cli.ts` |
 | Every quest | Completed implemented journal names across owned live accounts, with observation times and the remaining names. | `scoreboard.goals.quests` |
@@ -64,7 +65,7 @@ This section is the one record of owner decisions. GitHub shows owner text and a
 | OD-11 | Are vendor instruction files excluded from Claude loading? | Vendor instruction files are excluded from Claude loading. | M-24: `claudeMdExcludes` in `.claude/settings.json` |
 | OD-12 | Are agent memory notes and user hooks cleaned up? | Agent memory notes are cleaned up. The Claude and Codex `git add` guards are aligned; user hooks stay out of this repo. | M-25, M-26 |
 | OD-20 | Are the root `db.sqlite` files untracked? | The root `db.sqlite` files are untracked. | M-08 (copy the files aside before the main checkout pulls the change) |
-| OD-1 | Which run is the Overall attempt (Haggis with helper supply, or IronHaggis strict solo), and what is its target (Overall rank 1, or best rank on each board)? | Open | Lanes Main Overall row; the board count in [GLOSSARY.md](../../GLOSSARY.md) |
+| OD-1 | Which run is the Overall attempt (Haggis with helper supply, or IronHaggis strict solo), and what is its target (Overall rank 1, or best rank on each board)? | IronHaggis is a strict solo multi-hiscore speedrun: each of its 21 boards is timed on its own, on one logged-in clock, and the target is the fewest ticks on each board. Haggis keeps the Overall record target. | Scoreboards Ironman speedrun row; the board count in [GLOSSARY.md](../../GLOSSARY.md) |
 | OD-3 | Do the Attack and Ranged specialists get new accounts that have never logged in? | Open | Lanes Specialist hiscores row; `packages/core/src/specialist-boards.ts` |
 | OD-10 | Do the `fleet-data`, `fleet-lease/*` and `fleet-trade-claim/*` refs move off the public origin? | Open | M-17 |
 | OD-21 | Do the gc settings or the publish method of the fleet dashboard publish clone change? | Open | M-18 |

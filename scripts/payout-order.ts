@@ -2,6 +2,7 @@ import {existsSync, readFileSync, mkdirSync, writeFileSync, renameSync} from 'no
 import {dirname,join,resolve} from 'node:path';
 import {acquireExclusiveLease, ownerAlive} from '../packages/core/src/exclusive-lease';
 import {createHandoff, reconcileOrder, type OrderSnapshot} from '../packages/workers/src/logistics';
+import { sumCounts } from '../packages/core/src/inventory-count';
 
 export {acquireExclusiveLease, ownerAlive} from '../packages/core/src/exclusive-lease';
 
@@ -71,7 +72,7 @@ export function payoutOrder(env:Record<string,string|undefined>=process.env, bas
     const expected=(want:{name:string;count:number}[],inventory:{id:number;name:string;count:number}[])=>{
         if(want.length!==1||!Number.isSafeInteger(want[0]!.count)||want[0]!.count<=0)throw Error('payout prerequisite: one exact item required');
         const matching=inventory.filter(i=>i.name.toLowerCase()===want[0]!.name.toLowerCase()&&i.count>0);
-        if(!matching.length||matching.some(i=>i.id!==id)||matching.reduce((n,i)=>n+i.count,0)<want[0]!.count)throw Error('payout prerequisite: exact item stock missing');
+        if(!matching.length||matching.some(i=>i.id!==id)||sumCounts(matching)<want[0]!.count)throw Error('payout prerequisite: exact item stock missing');
         return [{id,count:want[0]!.count}];
     };
     return {id,root,receipt,preflight,expected};

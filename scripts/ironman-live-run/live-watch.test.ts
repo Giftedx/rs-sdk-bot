@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { analyzeLiveStatus } from './live-watch';
+import { analyzeLiveStatus, stageStatusRole } from './live-watch';
 
 function baseStatus(overrides: Record<string, unknown> = {}) {
     return {
@@ -35,4 +35,12 @@ test('eating food or healing >=2 HP resets progressTick', () => {
 
     const rBigHeal = analyzeLiveStatus(baseStatus({ tick: 150, hp: { now: 36, max: 99 }, inventory: [{ id: 329, count: 1 }] }), rAte.snapshot);
     expect(rBigHeal.snapshot.progressTick).toBe(150);
+});
+
+test('a status from before the stage is stale; a shared session is a baseline; a new session is judged', () => {
+    const stageStart = 1_796_996_772_117;
+    expect(stageStatusRole({ at: stageStart - 1_000, started: stageStart - 60_000 }, stageStart)).toBe('stale');
+    expect(stageStatusRole({ started: stageStart + 5_000 }, stageStart)).toBe('stale');
+    expect(stageStatusRole({ at: stageStart + 2_000, started: stageStart - 60_000 }, stageStart)).toBe('carried');
+    expect(stageStatusRole({ at: stageStart + 9_000, started: stageStart + 5_000 }, stageStart)).toBe('fresh');
 });

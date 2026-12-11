@@ -16,6 +16,7 @@ import { SMITHING_INTERFACE, HAMMER, smithBatchClickOption } from '../../package
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
 import { leaveLighthouse, leaveTrollStronghold } from '../../packages/workers/src/quest/sweep-travel';
 import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
+import { countById } from '../../packages/core/src/inventory-count';
 
 export const COAL = 453, STEEL_BAR = 2353, STEEL_NAILS = 1539;
 const COINS = 995, IRON_PLATEBODY = 1115;
@@ -52,9 +53,9 @@ export function pickInitialBank(
     return { x: first.x, z: first.z, level: first.level };
 }
 
-const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
 const bankCount = (s: Session, id: number) =>
-    (s.sdk.getState()?.bank?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    countById((s.sdk.getState()?.bank?.items ?? []), id);
 
 async function openFaladorGeneralStore(s: Session) {
     for (let i = 0; i < 6 && !s.sdk.getState()?.shop?.isOpen; i++) {

@@ -12,6 +12,7 @@ import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bo
 import { killSpawns, outsideWilderness } from '../../packages/core/src/gather';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
+import { countById } from '../../packages/core/src/inventory-count';
 
 const BEADS = [1470, 1472, 1474, 1476];
 const IMP = 708;
@@ -47,7 +48,7 @@ if (import.meta.main) {
         const xp0 = COMBAT.map(k => s.sdk.getSkill(k)?.experience ?? 0);
         const st = () => s.sdk.getState() as any;
         const here = () => { const p = st()?.player; return { x: p?.worldX ?? 0, z: p?.worldZ ?? 0, level: p?.level ?? 0 }; };
-        const held = (id: number) => (s.sdk.getInventory() ?? []).filter((i: any) => i.id === id).reduce((n: number, i: any) => n + i.count, 0);
+        const held = (id: number) => countById((s.sdk.getInventory() ?? []), id);
         const need = () => BEADS.filter(id => held(id) < 1);
         const worn = () => s.sdk.getEquipment().map((i: any) => i.id);
         for (const id of WIELD) {

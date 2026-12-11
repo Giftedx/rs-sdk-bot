@@ -4,6 +4,7 @@ import {openBot,finish} from '../../packages/core/src/bot';
 import type {Session} from '../../packages/core/src/inprocess';
 import {waitTicks} from '../../packages/core/src/ticks';
 import {walkPath,sessionWalker} from '../../packages/core/src/walk';
+import { countById } from '../../packages/core/src/inventory-count';
 
 const EAST={x:3253,z:3420},WEST={x:3185,z:3436},BUCKET=1925;
 export const clayEntryStart=(p:{worldX:number;worldZ:number;level:number}|null|undefined)=>!!p&&p.level===0&&Math.max(Math.abs(p.worldX-EAST.x),Math.abs(p.worldZ-EAST.z))<=4;
@@ -22,7 +23,7 @@ export async function prepareClayEntry(s:Session) {
  try {
   await waitTicks(s,2);
   if(!s.sdk.getState()?.bank?.items)throw new Error('no clay entry progress: bank stock unknown');
-  const initial=clayEntryAssets(s),held=()=>s.sdk.getInventory().filter(i=>i.id===BUCKET).reduce((n,i)=>n+i.count,0);
+  const initial=clayEntryAssets(s),held=()=>countById(s.sdk.getInventory(), BUCKET);
   if(!held()) {
    if(s.sdk.getInventory().length>=28)throw new Error('no clay entry progress: no slot for own bucket');
    const bucket=s.sdk.getState()?.bank?.items.find(i=>i.id===BUCKET&&i.count>=1);
@@ -47,7 +48,7 @@ async function main() {
   if(!route.ok)throw new Error(`no clay entry progress: route ${route.detail}`);
   if(!(await s.bot.openBank()).success)throw new Error('no clay entry progress: destination bank failed');await waitTicks(s,2);
   const p=s.sdk.getState()!.player!,atBank=p.level===0&&Math.max(Math.abs(p.worldX-WEST.x),Math.abs(p.worldZ-WEST.z))<=4;
-  const preserved=clayEntryPreserved(initial,clayEntryAssets(s)),bucketHeld=s.sdk.getInventory().filter(i=>i.id===BUCKET).reduce((n,i)=>n+i.count,0);
+  const preserved=clayEntryPreserved(initial,clayEntryAssets(s)),bucketHeld=countById(s.sdk.getInventory(), BUCKET);
   const ok=atBank&&preserved&&bucketHeld>=1&&!died&&!ended&&hpMin===hp0;
   console.log('CLAY_ENTRY '+JSON.stringify({ok,ticks:s.tick()-start,hpMin,hpStart:hp0,died,preserved,atBank,bucketHeld,pos:[p.worldX,p.worldZ,p.level],inventory:s.sdk.getInventory(),equipment:s.sdk.getEquipment(),bank:s.sdk.getState()?.bank?.items}));
   await s.bot.closeBank();off();await finish([s],ok,`${ok?'ready':'no clay entry progress: final gate failed'} ticks=${s.tick()-start} preserved=${preserved} hpMin=${hpMin} died=${died} bucketHeld=${bucketHeld}`);

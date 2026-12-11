@@ -19,7 +19,7 @@ export const WINDOW_CANONICAL_FILES: ReadonlyArray<string> = [
 // The most inline item-count sums (a `reduce` that adds the `count` of each row) that each area of non-test code
 // may hold. New code counts with packages/core/src/inventory-count.ts. Lower a cap when an area loses sums.
 export const INLINE_COUNT_SUM_RATCHET: Readonly<Record<string, number>> = {
-    'scripts': 132,
+    'scripts': 5,
     'packages/practice': 2,
     'packages/workers': 27,
     'packages/core': 17,

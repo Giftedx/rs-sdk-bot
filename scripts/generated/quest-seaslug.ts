@@ -12,6 +12,7 @@
 import type { Session } from '../../packages/core/src/inprocess';
 import { openQuest, type PlanToken } from './quest-lib';
 import { fixBridgedLocChanges } from '../../packages/core/src/bridgefix';
+import { countById } from '../../packages/core/src/inventory-count';
 
 const CAROLINE = { x: 2716, z: 3302 };
 const HOLGART_LAND = { x: 2720, z: 3306 };
@@ -75,7 +76,7 @@ export async function takeSeaSlugPaste(q: PasteQuest): Promise<void> {
     const fresh = await q.waitUntil(() => !!q.st()?.bank?.isOpen && (q.s.bankObservation?.()?.generation ?? -1) > generation, 6);
     if (!fresh) await q.fail('paste bank unobserved');
     const before = q.s.bankObservation!()!;
-    const stored = (items: { id: number; count: number }[]) => items.filter(i => i.id === ITEM.paste).reduce((n, i) => n + i.count, 0);
+    const stored = (items: { id: number; count: number }[]) => countById(items, ITEM.paste);
     const bankBefore = stored(before.items), packBefore = q.cnt(ITEM.paste);
     const paste = q.st()?.bank?.items.find((i: { id: number }) => i.id === ITEM.paste);
     if (bankBefore < 1 || !paste) await q.fail('owned bank paste missing');

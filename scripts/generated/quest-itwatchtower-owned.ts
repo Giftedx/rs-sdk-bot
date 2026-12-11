@@ -10,6 +10,7 @@ import {readFileSync,existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {sessionWalker,walkPath} from '../../packages/core/src/walk';
 import {waitUntil,waitTicks} from '../../packages/core/src/ticks';
+import { countWhere } from '../../packages/core/src/inventory-count';
 
 export const WATCH_ITEMS={nails:2384,key:2378,tooth:2377,gold:2393,part1:2373,part2:2374,part3:2375,relic:2372,map:2376,crystal1:2380,crystal2:2381,crystal3:2382,crystal4:2383,cake:2379,nightshade:2398,partial:2390,potion:2394,enchanted:2395,scroll:2396} as const;
 export const WATCH_ENTRY={Magic:14,Mining:40,Herblore:14,Thieving:15,Agility:25} as const;
@@ -60,7 +61,7 @@ export function watchtowerShamanEffect(before:Readonly<Record<number,number>>,af
 }
 export function watchtowerEntry(s:Session){
  for(const[k,v]of Object.entries(WATCH_ENTRY))if((s.sdk.getSkill(k)?.level??0)<v)throw Error('Watchtower skill required '+k);
- for(const[id,n]of Object.entries(WATCH_SUPPLIES))if(s.sdk.getInventory().filter(i=>i.id===+id).reduce((a,i)=>a+i.count,0)<n)throw Error('Watchtower owned supply missing '+id);
+ for(const[id,n]of Object.entries(WATCH_SUPPLIES))if(countWhere(s.sdk.getInventory(), i=>i.id===+id)<n)throw Error('Watchtower owned supply missing '+id);
  if((s.sdk.getSkill('Hitpoints')?.level??0)<90||(s.sdk.getSkill('Defence')?.level??0)<70||(s.sdk.getSkill('Attack')?.level??0)<70||(s.sdk.getSkill('Strength')?.level??0)<70)throw Error('Watchtower finite melee/health staging required');
  if(!s.sdk.getEquipment().some(i=>i.slot===5&&i.id===1540)||!s.sdk.getEquipment().some(i=>i.slot===3&&i.id===1289))throw Error('Watchtower rune sword and anti-dragon shield required');
  if(questFlags(s.client)?.find(q=>q.name==='Watch Tower')?.state!=='not started')throw Error('Watchtower requires observed public not-started journal');

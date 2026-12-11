@@ -20,6 +20,7 @@ import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { pickNearestAnvilLoc, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
 import { walkTarget } from '../../packages/workers/src/logistics/walk';
+import { countById } from '../../packages/core/src/inventory-count';
 
 export type AxeTile = { x: number; z: number; tol: number };
 // mine: the stand tile for the at-site miner (rocks within 8 tiles). furnace: the stand tile next to the furnace, or
@@ -68,7 +69,7 @@ async function main() {
     let stopped = '';
     const s = await openBot(bot, { onStop: async (_session, detail) => { stopped = String(detail); } }).catch(e => finish([], false, `login: ${String(e)}`));
     try {
-        const held = (id: number) => (s.sdk.getInventory() ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const held = (id: number) => countById((s.sdk.getInventory() ?? []), id);
         const pos = () => s.sdk.getState()!.player!;
         const start = s.tick();
         const left = () => CAP - (s.tick() - start);

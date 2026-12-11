@@ -11,6 +11,7 @@ import { huntOnce, restockPlan } from '../../packages/workers/src/pvp/roam';
 import {
     EDGEVILLE_BANK_TILE, escapeStep, hasVarrockTeleport, restockMarket, wearGlory, wildLevel,
 } from '../../packages/workers/src/pvp/wild-rules';
+import { countWhere } from '../../packages/core/src/inventory-count';
 
 // Best first. Attack level each needs (content levelrequire); dragon weapons also need Lost City. This revision has no
 // dragon scimitar (bun scripts/gear.ts find scimitar: bronze to rune).
@@ -65,7 +66,7 @@ const matchesGodPiece = (item: Pick<PilotItem, 'id' | 'name'>, id: number, debug
 // Select a matching Mage Arena god staff + cape pair (never conflicting per god_gear.rs2) when Magic 60+ and runes suffice.
 export function detectGodGearForPilot(items: readonly PilotItem[], magicLevel: number): PilotGodSelection | null {
     if (magicLevel < 60) return null;
-    const countRune = (re: RegExp) => items.filter(i => re.test(i.name)).reduce((n, i) => n + i.count, 0);
+    const countRune = (re: RegExp) => countWhere(items, i => re.test(i.name));
     const blood = countRune(/^blood rune$/i), fire = countRune(/^fire rune$/i), air = countRune(/^air rune$/i);
     for (const spec of Object.values(GOD_LOADOUTS)) {
         const hasStaff = items.some(i => matchesGodPiece(i, spec.staffId, spec.staff));
@@ -96,7 +97,7 @@ export function buildPilotRestockInput(
     skills: { magic: number; ranged: number; defence: number; attack?: number },
     poisoned = false,
 ) {
-    const held = (re: RegExp) => stock.filter(i => re.test(i.name)).reduce((n, i) => n + i.count, 0);
+    const held = (re: RegExp) => countWhere(stock, i => re.test(i.name));
     const hasGlory = GLORY.some(re => stock.some(i => re.test(i.name)) || worn.some(i => re.test(i.name)));
     // Potions, not stacks: a bank holds the potions of one kind in one row with a count.
     const prayerPots = POTIONS.reduce((n, re) => n + held(re), 0);

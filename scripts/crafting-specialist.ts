@@ -23,6 +23,7 @@ import {
  withSpecialistFleet,
  type SupplyEntry,
 } from './fast-skills-lib';
+import { sumCounts } from '../packages/core/src/inventory-count';
 
 export interface CraftingGemTier {
  id: number;
@@ -910,7 +911,7 @@ async function craftAtCastleWarsBank(
  let highLeft = highTotal;
  const cycles: { id: number; count: number }[][] = [];
  for (const cyc of packCwCycles(lowQueues, 27)) {
-  const used = cyc.reduce((s, g) => s + g.count, 0);
+  const used = sumCounts(cyc);
   if (used < 27 && highLeft > 0 && emerRem === 0 && cyc.length < 4) {
    const maxFill = 27 - used;
    const fill =
@@ -961,7 +962,7 @@ async function craftAtCastleWarsBank(
   const withdrawOpals = extraOpalsNeeded > 0 ? Math.min(remOpals, extraOpalsNeeded + 1) : 0;
   if (withdrawOpals > 0) {
    const lastCyc = cycles[cycles.length - 1];
-   const lastUsed = lastCyc ? lastCyc.reduce((s, g) => s + g.count, 0) : 27;
+   const lastUsed = lastCyc ? sumCounts(lastCyc) : 27;
    if (lastCyc && lastUsed + withdrawOpals <= 27) {
     lastCyc.push({ id: ITEM_IDS.uncut_opal, count: withdrawOpals });
    } else {

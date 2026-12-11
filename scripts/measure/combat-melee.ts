@@ -18,6 +18,7 @@
 import { openBot, finish, countItems, sessionDied } from '../../packages/core/src/bot';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { setupCannon } from '../../packages/workers/src/combat';
+import { countWhere } from '../../packages/core/src/inventory-count';
 
 const [bot, tArg] = process.argv.slice(2);
 const CAP = Number(tArg ?? process.env.CAP ?? 300);
@@ -81,7 +82,7 @@ try {
     // ---- Measured window ----
     const skills = ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged'];
     const x0: Record<string, number> = Object.fromEntries(skills.map(k => [k, xp(k)]));
-    const arrows = () => (s.sdk.getEquipment() ?? []).filter((i: any) => /arrow/i.test(i.name)).reduce((n: number, i: any) => n + i.count, 0) + countItems(s, /arrow/i);
+    const arrows = () => countWhere((s.sdk.getEquipment() ?? []), (i: any) => /arrow/i.test(i.name)) + countItems(s, /arrow/i);
     const balls = () => countItems(s, /^cannonball$/i);
     const arrows0 = arrows(), food0 = countItems(s, FOOD);
     let balls0 = balls();
