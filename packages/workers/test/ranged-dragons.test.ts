@@ -13,7 +13,9 @@ import {
     STUDDED_CHAPS_ID,
     buildBlueDragonTripKit,
     campOccupied,
+    campAttemptPaidXp,
     campYieldedToPlayer,
+    tripFailureContinues,
     combineStock,
     computeTripArrowWithdraw,
     ensureRangedRapidStyle,
@@ -43,6 +45,19 @@ describe('ranged-dragons helpers', () => {
         expect(campForeignDamage({ hpAtTarget: 105, hpNow: 90, xpAtTarget: 1000, xpNow: 1000 })).toBe(true);
         // At rate 1 the same rule holds on unscaled XP.
         expect(campForeignDamage({ hpAtTarget: 105, hpNow: 75, xpAtTarget: 1000, xpNow: 1120 }, 1)).toBe(false);
+    });
+
+    test('campAttemptPaidXp: an uncredited kill that paid Ranged XP is not a miss', () => {
+        expect(campAttemptPaidXp({ injured: false, rangedXp: 10500 })).toBe(true);
+        expect(campAttemptPaidXp({ injured: false, rangedXp: 0 })).toBe(false);
+        expect(campAttemptPaidXp({ injured: true, rangedXp: 10500 })).toBe(false);
+    });
+
+    test('tripFailureContinues: a banked trip with XP starts the next trip', () => {
+        expect(tripFailureContinues({ banked: true, escaped: false }, 143100)).toBe(true);
+        expect(tripFailureContinues({ banked: true, escaped: false }, 0)).toBe(false);
+        expect(tripFailureContinues({ banked: false, escaped: false }, 143100)).toBe(false);
+        expect(tripFailureContinues({ banked: true, escaped: true }, 143100)).toBe(false);
     });
 
     test('campYieldedToPlayer: another player before any kill is not a miss', () => {
