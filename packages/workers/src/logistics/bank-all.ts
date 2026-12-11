@@ -21,6 +21,7 @@ export type BankAllResult = {
 };
 
 type Row = { id: number; count: number };
+export type BankAllWalk = (to: Tile, stop?: () => boolean) => Promise<{ ok: boolean; reason?: string; detail?: string }>;
 
 export function parseBankAllTarget(args: readonly string[], env: Record<string, string | undefined> = {}): Tile {
     const x = Number(env.BANK_X ?? args[0] ?? BANK_ALL_DEFAULT.x);
@@ -74,9 +75,10 @@ export function totals(rows: readonly Row[]): Map<number, number> {
 export async function runBankAll(
     s: Session,
     target: Tile = BANK_ALL_DEFAULT,
-    options: { stop?: () => boolean; log?: (line: string) => void } = {},
+    options: { stop?: () => boolean; log?: (line: string) => void; walk?: BankAllWalk } = {},
 ): Promise<BankAllResult> {
     const log = options.log ?? console.log;
+    const walkTo = (to: Tile) => (options.walk ?? ((t, stop) => walkTarget(s, t, false, undefined, stop ? { stop } : undefined)))(to, options.stop);
     const result: BankAllResult = { ok: false, detail: '', walked: false, packDeposited: 0, wornRemoved: 0, bankItems: 0 };
     const fail = (detail: string) => ({ ...result, detail });
     const player = () => s.sdk.getState()?.player;
@@ -85,8 +87,9 @@ export async function runBankAll(
     if (!await waitUntil(s, () => !!player(), { timeoutTicks: 20 })) return fail('player state unknown');
 
     if (!nearTile(player(), target)) {
+        if (options.stop?.()) return fail('stop requested');
         const tile = (): Tile | null => { const p = player(); return p ? { x: p.worldX, z: p.worldZ, level: p.level } : null; };
-        let walk: { ok: boolean; reason?: string; detail?: string } = await walkTarget(s, target, false);
+        let walk: { ok: boolean; reason?: string; detail?: string } = await walkTo(target);
         // A search that ran out of time walks a nearer hub leg first, then searches again from there. Each hub is
         // walked once a run; with no new hub the search runs again in place (each try fills the shared leg store).
         const visited = new Set<string>();
@@ -97,11 +100,12 @@ export async function runBankAll(
             if (hub) visited.add(`${hub.x},${hub.z}`);
             log(`BANK_ALL_LEG ${JSON.stringify({ leg, from: here, hub, after: walk.detail ?? walk.reason })}`);
             if (hub) {
-                const step = await walkTarget(s, hub, false);
+                const step = await walkTo(hub);
                 if (!step.ok && !searchTimedOut(step)) { walk = step; break; }
             }
-            walk = await walkTarget(s, target, false);
+            walk = await walkTo(target);
         }
+        if (options.stop?.()) return fail('stop requested');
         const p = player();
         if (!walk.ok || !nearTile(p, target)) return fail(`walk failed: ${JSON.stringify(walk)} at=${p ? `${p.worldX},${p.worldZ},${p.level}` : 'unknown'}`);
         result.walked = true;

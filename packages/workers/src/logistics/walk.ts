@@ -33,17 +33,25 @@ async function withRoutePlanPhase<T>(s: Session, work: () => Promise<T>): Promis
     }
 }
 
-export async function walkTarget(s: Session, to: Tile, ground: boolean, operations?: WalkOperations, walkOpts?: { noJewelry?: boolean }) {
+// walkOpts.stop ends a planned or ground walk on the first tick it returns true.
+export async function walkTarget(s: Session, to: Tile, ground: boolean, operations?: WalkOperations, walkOpts?: { noJewelry?: boolean; stop?: () => boolean }) {
+    const stop = walkOpts?.stop;
     const ops: WalkOperations = operations ?? {
         planned: async (sess, tile) => {
-            const world = await withRoutePlanPhase(sess, () => getWorld());
-            return ferryWalk(sess, tile, (dest, planBudgetMs) => goTo(sess, world, dest, accountOf(sess), {
-                legTimeoutTicks: 100,
-                planBudgetMs,
-                ...(walkOpts?.noJewelry ? { noJewelry: true } : {}),
-            }));
+            const cancel = new AbortController(), off = stop ? sess.onTick(() => { if (stop()) cancel.abort('stop requested'); }) : () => {};
+            try {
+                const world = await withRoutePlanPhase(sess, () => getWorld());
+                return await ferryWalk(sess, tile, (dest, planBudgetMs) => goTo(sess, world, dest, accountOf(sess), {
+                    legTimeoutTicks: 100,
+                    planBudgetMs,
+                    ...(walkOpts?.noJewelry ? { noJewelry: true } : {}),
+                    ...(stop ? { signal: cancel.signal } : {}),
+                }), stop ? () => stop() || cancel.signal.aborted : undefined);
+            } finally {
+                off();
+            }
         },
-        ground: async (sess, tile) => walkPath(await sessionWalker(sess), [{ ...tile, tol: 1 }], { maxTicks: 600 }),
+        ground: async (sess, tile) => walkPath(await sessionWalker(sess), [{ ...tile, tol: 1 }], { maxTicks: 600, ...(stop ? { stop } : {}) }),
     };
     if (ground && s.sdk.getState()?.player?.level !== to.level) throw Error('ground walk requires a known start on the same plane');
     return ground ? ops.ground(s, to) : ops.planned(s, to);
