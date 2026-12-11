@@ -1722,5 +1722,21 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && /arrows-own \{.*"ironArrows":15(?:7[89]|[89]\d)/.test(s),
     },
+    // The same worker with 10,000 coins: it buys Gerrant's feathers before the chicken pen.
+    {
+      key: 'extra:arrows-own-1578-coins',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/arrows-own.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['1578'],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3185, z: 3436, level: 0 },
+        skills: { Fletching: 15, Woodcutting: 99, Smithing: 99, Attack: 70, Strength: 70, Defence: 70, Hitpoints: 70 },
+        bank: [{ id: 2351, count: 106 }, { id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1359, count: 1 }, { id: 995, count: 10000 }],
+      },
+      pass: s => ok(s) && /FEATHER_SHOP \{.*"bought":[1-9]/.test(s) && /arrows-own \{.*"ironArrows":15(?:7[89]|[89]\d)/.test(s),
+    },
   ];
 }
