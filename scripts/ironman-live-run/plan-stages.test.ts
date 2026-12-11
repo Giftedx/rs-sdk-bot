@@ -212,6 +212,11 @@ describe('the row runner rules', () => {
         const at = (prayerXp: number) => parseStatusView({ name: 'Iron', skills: [{ name: 'Prayer', xp: prayerXp }], bank: [] }, 'Iron');
         expect(stepDecision(giants[0], at(341_262)).run).toBe(true);
         expect(stepDecision(giants[0], at(XP_99)).run).toBe(false);
+        // A rerun after the owned dragon bones were buried skips that step and reaches the giants.
+        const bones = (dragon: number) => parseStatusView({ name: 'Iron', skills: [{ name: 'Prayer', xp: 400_000 }], bank: [{ id: 536, name: 'Dragon bones', count: dragon }, { id: 532, name: 'Big bones', count: 3 }] }, 'Iron');
+        expect(stepDecision(steps[0], bones(0))).toEqual({ run: false, why: 'item 536 not owned' });
+        expect(stepDecision(steps[0], bones(16)).run).toBe(true);
+        expect(stepDecision(steps[1], bones(0)).run).toBe(true);
     });
 
     test('a training step passes when its worker refuses with the skill already at the target', () => {

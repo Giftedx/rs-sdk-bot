@@ -39,6 +39,8 @@ export interface RowStep {
     skipIfOwnedIds?: number[];
     /** The step runs only while the account owns fewer dragon bones than burying to Prayer 99 needs (core/src/prayer-bones.ts). */
     prayerBones?: true;
+    /** The step consumes this item id: it is skipped when the account's observed bank, pack and gear hold none. */
+    needsOwnedId?: number;
 }
 
 export type RowSpec =
@@ -362,12 +364,12 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             // it drops, to Prayer 99. Hosted run 48753437453 (extra:giant-bury-big-bones-99): 9.2-10.3 Prayer XP a tick; the
             // blue dragon camp is 8.2 on the bench and 3.8-5.4 live (three spawns, shared with other players). Each giant step
             // is 900 kills (about 33k ticks at 37 a kill) inside its 40k cap; PRAYER_TARGET ends it at 99 and the next steps skip.
-            { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=536 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 } },
-            { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=532 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 } },
+            { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=536 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 536 },
+            { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=532 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 532 },
             { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
             { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
             { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
-            { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=532 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 } },
+            { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=532 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 532 },
         ],
         evidence: 'extra:giant-bury-big-bones-99 (hosted run 48753437453) and skiller:prayer:bury with BONE_ID=536+532 BURY_HELD=1 TARGET_LEVEL=99',
     },

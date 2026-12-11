@@ -129,6 +129,11 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const need = Math.min(xpForLevel(step.trains.level), XP_99);
         if (xp >= need) return { run: false, why: `${step.trains.skill} ${xp} XP >= level ${step.trains.level} (${need})` };
     }
+    // A bury step after its bones were spent (a rerun of a row that stopped part way) has nothing to do: BURY_HELD fails
+    // on an empty stock, which would stop the row before its giant steps.
+    if (step.needsOwnedId !== undefined && view.ownedCounts && (view.ownedCounts.get(step.needsOwnedId) ?? 0) === 0) {
+        return { run: false, why: `item ${step.needsOwnedId} not owned` };
+    }
     const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
     if (owned !== undefined) return { run: false, why: `item ${owned} already owned` };
     return { run: true, why: 'outputs not met' };
