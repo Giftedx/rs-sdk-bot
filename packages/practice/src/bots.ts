@@ -34,7 +34,7 @@ export async function createBot(
         const envPath = join(root, 'bots', name, 'bot.env');
         const generated = !existsSync(envPath);
         if (generated) {
-            const r = Bun.spawnSync(['bun', 'bots/create-bot.ts', name, '--local', '--no-chat'], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+            const r = Bun.spawnSync(['bun', 'bots/create-bot.ts', name, '--local'], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
             if (r.exitCode !== 0 || !existsSync(envPath)) {
                 throw new Error(`create-bot failed for ${name}: ${r.stderr.toString()}${r.stdout.toString()}`);
             }
