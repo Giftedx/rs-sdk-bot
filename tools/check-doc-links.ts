@@ -1,11 +1,11 @@
 // Checks Markdown links in repo docs: broken repo file links, broken heading anchors, tracked links to `.practice/`,
-// and backticked repo paths that do not exist.
+// backticked repo paths that do not exist, and GLOSSARY.md entries without a resolving `_Source_:` line.
 // Usage: bun tools/check-doc-links.ts [--list]   exit 1 when any issue exists.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { covered } from './check-no-diary';
 
-export type DocLinkKind = 'broken-link' | 'broken-anchor' | 'practice-link' | 'missing-path' | 'stale-path-baseline';
+export type DocLinkKind = 'broken-link' | 'broken-anchor' | 'practice-link' | 'missing-path' | 'stale-path-baseline' | 'glossary-source';
 export interface DocLinkIssue {
     file: string;
     line: number;
@@ -133,6 +133,37 @@ export function checkDocPaths(root: string, files: string[], baseline: Record<st
     return issues;
 }
 
+/** Glossary entries (`**Term**:`) each need a `_Source_:` line with at least one repo path or link that resolves. */
+export function checkGlossary(root: string, relFile = 'GLOSSARY.md'): DocLinkIssue[] {
+    const absRoot = resolve(root);
+    const absFile = resolve(absRoot, relFile);
+    if (!existsSync(absFile)) return [];
+    const lines = readFileSync(absFile, 'utf8').split(/\r?\n/);
+    const issues: DocLinkIssue[] = [];
+    let term: { name: string; line: number; source: boolean } | null = null;
+    const close = () => {
+        if (term && !term.source) issues.push({ file: relFile, line: term.line, kind: 'glossary-source', target: term.name, detail: 'entry has no _Source_ line' });
+    };
+    for (let i = 0; i < lines.length; i++) {
+        const raw = lines[i]!;
+        const entry = /^\*\*(.+?)\*\*:\s*$/.exec(raw);
+        if (entry || /^#{1,6}\s/.test(raw)) {
+            close();
+            term = entry ? { name: entry[1]!, line: i + 1, source: false } : null;
+            continue;
+        }
+        if (!term || !raw.startsWith('_Source_:')) continue;
+        term.source = true;
+        const paths = extractPathTokens(raw).filter(t => pathTokenExists(absRoot, t.token));
+        const links = extractLinks(raw).filter(l => !EXTERNAL_RE.test(l.target) && existsSync(resolve(dirname(absFile), l.target.replace(/#.*$/, '') || relFile)));
+        if (!paths.length && !links.length) {
+            issues.push({ file: relFile, line: i + 1, kind: 'glossary-source', target: term.name, detail: 'no _Source_ path or link resolves' });
+        }
+    }
+    close();
+    return issues;
+}
+
 function loadPathBaseline(absRoot: string): Record<string, number> {
     const p = resolve(absRoot, PATH_BASELINE_FILE);
     return existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) as Record<string, number> : {};
@@ -153,6 +184,7 @@ export function checkDocLinks(root: string): DocLinkIssue[] {
     const absRoot = resolve(root);
     const files = covered(absRoot, '.md');
     issues.push(...checkDocPaths(absRoot, files, loadPathBaseline(absRoot)));
+    issues.push(...checkGlossary(absRoot));
     for (const absFile of files) {
         const relFile = relative(absRoot, absFile).replaceAll('\\', '/');
         const dir = dirname(absFile);
