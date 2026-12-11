@@ -475,7 +475,7 @@ Hitpoints or less. The axe special costs 10% energy and chains onto up to 4 more
 
 In the axe runs the axe special went out 156 and 165 times, and the dagger special 82 and 86 times (the bow turns
 and a plain melee turn use the other weapons). In the first run of the axe cases the squad kit held no axe, and the
-special was the dagger's: `kitFrom` (`packages/workers/src/pvp/roam.ts`) builds the squad kit from the items of the account, and
+special was the dagger's: `kitFrom` (`packages/workers/src/pvp/wild-rules.ts`) builds the squad kit from the items of the account, and
 takes the axe only with `PK_AXE=1`.
 
 The axe special does not beat the dagger special against the clones at the multi-way post: it kills fewer and loses

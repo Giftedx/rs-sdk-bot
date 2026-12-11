@@ -476,7 +476,7 @@ unless a finding says otherwise; a seed repeats its fight. Evidence: `.practice/
    | `spec-late` | special at 35% health, not 65% | 8 | 8 |
    | `no-read` | no read of the overhead prayer | 7 | 9 |
 
-   The hunters (`scripts/pk-hunt.ts`, `packages/workers/src/pvp/roam.ts`) cast the freeze only when the target runs (`freeze: 'flee'`).
+   The hunters (`packages/workers/src/pvp/squad.ts` `SQUAD_OPTS`, `packages/workers/src/pvp/pk-team.ts`, and the `hunter` and `freeze-flee` options of `packages/workers/src/pvp/pk-spar.ts`) cast the freeze only when the target runs (`freeze: 'flee'`).
    Gap: 16 fights for each row separate a clear loss only; the climber measures the rest by net damage.
 3. **Damage dealt is read from the splats on the target.** The SDK publishes a `damage_dealt` event only while our
    player faces the target at the tick the splat shows (`bot/StateCollector.ts`), so an arrow or a spell that lands
@@ -1820,7 +1820,7 @@ lost 115 HP a kill on seeds 1 to 4 and 171 on seeds 5 to 8, so a difference unde
 - **Following the gang.** The gang roams (the first live pilot's feed showed it 250 tiles from its post). `FOLLOW=1`
   marches the squad, once no target has been in view for 30 ticks, to the nearest multi-way tile within 24 tiles of
   the targets that the world feed shows, at Wilderness level `MAX_WILD` or less (`meetTile`, the feed through
-  packages/workers/src/pvp/roam.ts `Radar`). On the bench, which serves no world feed, the bench gang's own tiles fill the radar.
+  packages/workers/src/pvp/wild-rules.ts `Radar`). On the bench, which serves no world feed, the bench gang's own tiles fill the radar.
 - **The freeze matters most to a small squad.** Three of ours in rune chainbody (the kit of the first live pilot)
   in the multi-way zone, seeds 1 to 8: with no freeze runes 25 kills of 48 and 7 of 16 groups, 74 HP a kill
   (`extra:team-3v3-gang-chain-west-x2`); with Bind runes 44 kills and 14 groups, 64 HP a kill
@@ -1985,7 +1985,7 @@ Proof: `scripts/swarm.test.ts` (a five-member job with one death, a name with a 
 
 Source -> local consumer -> check: `pvp_combat.rs2:35-43` (who can attack whom), the client player fields (`appearance`, `primaryAnim`,
 `headicons`; `packages/core/src/opponent.ts`), content `pack/seq.pack` (the cast, bow and melee sequences) and the world feed roster
-(`packages/workers/src/pvp/roam.ts` `Radar`) -> `packages/core/src/pvp-threat.ts` (the model and the rules) and `packages/workers/src/pvp/pk-threat.ts` (the live reading,
+(`packages/workers/src/pvp/wild-rules.ts` `Radar`) -> `packages/core/src/pvp-threat.ts` (the model and the rules) and `packages/workers/src/pvp/pk-threat.ts` (the live reading,
 the log and the record) -> `packages/core/test/pvp-threat.test.ts`, `scripts/pk-threat.test.ts`, the hold-loop tests in
 `scripts/pk-squad.test.ts` and the bench case `extra:clone-3v3-walkin-threat-x1`.
 
@@ -2629,7 +2629,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     view, so the client shows no armour then: an armour term in `preyScore` left the first pick unchanged on
     `extra:roam-pick` (the same two targets at level 8, seeds 1-6; the roam took the armoured one first in all six)
     and is not kept. Two runs of `extra:roam-pick` with seed 1 part at tick 8 after the last login, at the roam's
-    first walk: `packages/workers/src/pvp/roam.ts` `Radar` holds the last world-feed frame, which comes on its own socket, so
+    first walk: `packages/workers/src/pvp/wild-rules.ts` `Radar` holds the last world-feed frame, which comes on its own socket, so
     whether a tick's frame is read before or after that tick's game packets follows the machine, and the game socket
     carries no engine tick to align them by. Gap: six seeds; one pair of targets; a repeatable roam needs the feed
     frames tied to the game tick.

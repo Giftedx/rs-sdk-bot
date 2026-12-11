@@ -256,7 +256,7 @@ hour, the high number the pilot cost at 33 kills an hour (estimates).
   `isMulti`), which gives no protection. Evidence, seeds
   7 to 9: `fighter:unicorn` (`packages/workers/src/combat/melee-gather.ts` `TARGET=unicorn MAX_KILLS=4`) makes 4 kills and banks 4 horns
   in 293, 297 and 301 ticks, with one wait of 138 ticks for the two to come back; `extra:antipoison-grind`, `-unf` and
-  `-brew` (`packages/workers/src/bank-artisan/crafting-production.ts` recipes `grind:unicorn_horn`, `brew:unf_marrentill_potion`,
+  `-brew` (`packages/workers/src/bank-artisan/recipes.ts` recipes `grind:unicorn_horn`, `brew:unf_marrentill_potion`,
   `brew:3doseantipoison`) each make and bank 3 units in 18, 21 and 24 ticks, so a potion costs about 21 ticks at the
   bank. Two horns each 180 ticks are about 65 an hour. Gap: the rate is an estimate from the respawn rate and one wait in each run; no
   live run; another player at the two unicorns takes kills.

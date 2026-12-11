@@ -298,7 +298,7 @@ Example finite pie-shell order at a staged bank:
 ```powershell
 $env:MAX_MAKE='5'
 $env:CAP='500'
-bun packages/workers/src/bank-artisan/crafting-production.ts <owned-account> pie-shell
+bun scripts/aio-skiller.ts <owned-account> crafting inventory pie-shell
 ```
 
 The [bank-job controller](../scripts/microbot-bank-jobs.ts) reuses the finite workers for eleven job families.
