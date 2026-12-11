@@ -2951,6 +2951,8 @@ export async function runRangedCamp(
         const targetUnits = new Map<number, number>();
         for (const i of allAtDeath) {
             if (skipLoot.has(i.id)) continue;
+            // In a shared camp another player's drop can share the death tile: the own-kill guard refuses its pickup.
+            if (!canSessionLootGroundItem(s, i)) continue;
             if (o.lootOnly && !p.loot.includes(i.id)) continue;
             if (targetUnits.has(i.id)) continue;
             const prev = ground0.get(`${i.id}:${death!.x}:${death!.z}`) ?? 0;

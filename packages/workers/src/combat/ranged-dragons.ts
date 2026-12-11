@@ -475,6 +475,15 @@ export function campYieldedToPlayer(res: { foreign: boolean; injured: boolean; w
     return !res.injured && !res.witness && (res.foreign || res.failure.includes('isolated camp required'));
 }
 
+export function campAttemptPaidXp(res: { injured: boolean; rangedXp: number }): boolean {
+    return !res.injured && res.rangedXp > 0;
+}
+
+// A trip that banked alive and gained Ranged XP ends only its own trip: the next trip starts at once.
+export function tripFailureContinues(trip: { banked: boolean; escaped: boolean }, xpGain: number): boolean {
+    return trip.banked && !trip.escaped && xpGain > 0;
+}
+
 export async function campBlueDragonKills(
     s: CombatSession,
     o: { kills: number; perKillCap: number; stop: () => boolean; hidesNeeded?: number; safe?: { x: number; z: number } },
@@ -622,7 +631,9 @@ export async function campBlueDragonKills(
                     continue;
                 }
                 const yielded = campYieldedToPlayer(res) && !!p && !p.isDead && !o.stop();
-                if (res.injured || !p || p.isDead || o.stop() || (!yielded && ++misses > 4)) {
+                // A kill that paid Ranged XP served the stage even when another player's hits or a blocked drop left it
+                // uncredited: only an attempt with no XP is a miss. The trip cap bounds the loop.
+                if (res.injured || !p || p.isDead || o.stop() || (!yielded && !campAttemptPaidXp(res) && ++misses > 4)) {
                     if (!o.stop()) failure = res.failure || 'camp kill not credited';
                     break;
                 }
@@ -896,7 +907,7 @@ export async function runRangedDragons(
         tripSummaries.push(summary);
         console.log('RANGED_DRAGONS_TRIP ' + JSON.stringify(summary));
 
-        if (!trip.ok) {
+        if (!trip.ok && !(tripFailureContinues(trip, summary.xpGain) && trip.final && trip.assets.length === 0)) {
             failure = trip.failure || 'blue dragon trip failed';
             break;
         }
