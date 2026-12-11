@@ -381,15 +381,16 @@ async function acquireLockpickAndMagicGuild(
 }
 
 // Lundail (Mage Arena cellar) sells cosmic and law runes (mage_arena.inv stock9=lawrune,250,300); one trip buys both.
-async function acquireCosmicRunes(
+// The way in slashes three webs, so the trip needs one of LUNDAIL_SLASH in the bank (a knife or a slash weapon).
+export const LUNDAIL_SLASH = [4587, 1333, 1303, 1329, 1359, 946] as const;
+export async function acquireCosmicRunes(
     q: QuestPrepHandle,
     bank: Readonly<Record<number, number>>,
     needCosmic: number,
     needLaw = 0,
 ): Promise<void> {
     if (needCosmic <= 0 && needLaw <= 0) return;
-    const slashCandidates = [4587, 1333, 1303, 1329, 1359, 946] as const;
-    const slashId = slashCandidates.find((id) => (bank[id] ?? 0) > 0);
+    const slashId = LUNDAIL_SLASH.find((id) => (bank[id] ?? 0) > 0);
     if (slashId === undefined) await q.fail('acquireCosmicRunes: no slash weapon or knife in bank');
     const wantFood: Array<{ id: number; amount: number }> = [];
     let remFood = 4;

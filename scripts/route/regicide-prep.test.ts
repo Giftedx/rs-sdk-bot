@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildRegicidePrepPlan, REGICIDE_PREP_ITEMS } from './regicide-prep';
+import { buildRegicidePrepPlan, lundailLawTrip, REGICIDE_PREP_ITEMS } from './regicide-prep';
 
 test('buildRegicidePrepPlan only requires druid law farming when banked laws are below 5', () => {
     const withFiveLaws = buildRegicidePrepPlan({ [REGICIDE_PREP_ITEMS.law]: 5 }, 0);
@@ -19,4 +19,14 @@ test('buildRegicidePrepPlan only requires druid law farming when banked laws are
     expect(withFourLaws.needShortbow).toBe(false);
     expect(withFourLaws.needWool).toBe(0);
     expect(withFourLaws.needSummons).toBe(false);
+});
+
+// IronHaggis plan-53 farmed Taverley druids about 1,650 ticks for 5 laws; a Lundail trip is about 220 ticks.
+test('lundailLawTrip buys the short laws at Lundail with a slash item and the coins, else leaves them to the druids', () => {
+    const { law, coins } = REGICIDE_PREP_ITEMS;
+    expect(lundailLawTrip({ [law]: 1, [coins]: 3000, 1333: 1 }, 5)).toBe(4);
+    expect(lundailLawTrip({ [law]: 0, [coins]: 3000, 946: 1 }, 5)).toBe(5);
+    expect(lundailLawTrip({ [law]: 5, [coins]: 3000, 1333: 1 }, 5)).toBe(0);
+    expect(lundailLawTrip({ [law]: 0, [coins]: 3000 }, 5)).toBe(0);
+    expect(lundailLawTrip({ [law]: 0, [coins]: 400, 1333: 1 }, 5)).toBe(0);
 });
