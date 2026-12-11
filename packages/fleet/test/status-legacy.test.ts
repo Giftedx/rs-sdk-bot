@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LEGACY_STATUS_MAX_AGE_MS, liveStatusDir } from '../../core/src/practice-paths';
@@ -21,8 +21,9 @@ beforeEach(() => {
 afterEach(() => { rmSync(root, { recursive: true, force: true }); });
 
 const ageLegacy = () => {
-    const old = (Date.now() - LEGACY_STATUS_MAX_AGE_MS - 60_000) / 1000;
-    utimesSync(join(root, '.practice', 'status'), old, old);
+    const old = (Date.now() - LEGACY_STATUS_MAX_AGE_MS - 60_000) / 1000, legacy = join(root, '.practice', 'status');
+    for (const f of readdirSync(legacy)) utimesSync(join(legacy, f), old, old);
+    utimesSync(legacy, old, old);
 };
 const names = (rows: readonly any[]) => rows.map(r => String(r.name)).sort();
 

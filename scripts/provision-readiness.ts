@@ -4,7 +4,7 @@ import {serverFromEnv} from '../packages/core/src/bot';
 import {assertSideOwns,loadOwners,mySide} from '../packages/core/src/fleet';
 import {jobAccounts} from '../packages/fleet/src/trade-plan';
 import {brainPlannedJobs} from '../packages/fleet/src/fleet-sync';
-import {fleetStateFile} from '../packages/core/src/practice-paths';
+import {fleetStateFile,statusRowFile} from '../packages/core/src/practice-paths';
 import {liveLogoutRef} from '../packages/core/src/session-admission';
 import {readLogoutProof} from '../packages/core/src/session-lifecycle';
 import {SPECIALIST_BOARDS} from '../packages/core/src/specialist-launch';
@@ -39,7 +39,7 @@ export function assertProvisionCrew(crew:ProvisionCrew,base=root){
   if(plan.jobs.some(job=>matches(job)&&job.enabled!==false))throw Error('participant already has an enabled assignment: '+account);
   if(owner.jobs.some(job=>job.orchestrate&&matches(job)&&jobAccounts(job).some(n=>!selected.has(n.toLowerCase()))))
    throw Error('participant belongs to a different composed assignment: '+account);
-  const status=join(base,'.practice/status',account+'.json');
+  const status=statusRowFile(account,base);
   const row=existsSync(status)?JSON.parse(readFileSync(status,'utf8')):null;
   const ended=[...ends].find(([n])=>n.toLowerCase()===name)?.[1];
   if(row?.server===LIVE_SERVER&&!row.result)throw Error('participant session not settled: '+account);

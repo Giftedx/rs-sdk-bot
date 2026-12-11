@@ -72,14 +72,16 @@ test('dashboard server config uses practice-paths live status dirs and resolveFl
   const dirs=()=>[...new Set([...statusReadDirs(root),simStatusDir(root)])];
   // No legacy .practice/status directory: live and sim only.
   expect(dirs()).toEqual([join(root,'.practice','live','status'),join(root,'.practice','sim','status')]);
-  // A legacy directory a writer used in the last day is read; a stale one is not.
+  // A legacy directory with a row written in the last day is read; one with only stale rows is not.
   mkdirSync(join(root,'.practice','status'),{recursive:true});
+  writeFileSync(join(root,'.practice','status','Bot.json'),'{}');
   expect(dirs()).toEqual([
    join(root,'.practice','live','status'),
    join(root,'.practice','status'),
    join(root,'.practice','sim','status'),
   ]);
   const old=(Date.now()-LEGACY_STATUS_MAX_AGE_MS-60_000)/1000;
+  utimesSync(join(root,'.practice','status','Bot.json'),old,old);
   utimesSync(join(root,'.practice','status'),old,old);
   expect(dirs()).toEqual([join(root,'.practice','live','status'),join(root,'.practice','sim','status')]);
  }finally{rmSync(root,{recursive:true,force:true});}

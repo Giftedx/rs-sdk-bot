@@ -52,15 +52,47 @@ export const statusDirForServer = (server: string, base = repoRoot): string =>
 export const lifecycleRootForServer = (server: string, base = repoRoot): string =>
     isLocalServer(server) ? simLifecycleRoot(base) : liveLifecycleRoot(base);
 
-// .practice/status is the legacy status location; no writer uses it. A status writer replaces its file by rename,
-// which sets the directory time, so a legacy directory older than LEGACY_STATUS_MAX_AGE_MS holds only stale rows and
-// no reader gets it.
+// .practice/status is the legacy status location; no writer uses it. A reader gets it only while one of its rows
+// (*.json) was written in the last LEGACY_STATUS_MAX_AGE_MS. Row times, not the directory time: status-prune moves
+// files out of it, which sets the directory time but keeps each row's time. The newest row time is cached per
+// directory and read again when the directory time changes or after LEGACY_STATUS_RESCAN_MS (one scan of about
+// 100 rows costs several milliseconds on Windows).
 export const LEGACY_STATUS_MAX_AGE_MS = 24 * 3600_000;
+export const LEGACY_STATUS_RESCAN_MS = 60_000;
 export const legacyStatusDir = (base = repoRoot): string => join(practiceRoot(base), 'status');
+const legacyNewest = new Map<string, { dirMtime: number; scannedAt: number; newest: number }>();
+function newestLegacyRow(dir: string): number {
+    const dirMtime = statSync(dir, { throwIfNoEntry: false })?.mtimeMs;
+    if (dirMtime === undefined) { legacyNewest.delete(dir); return -Infinity; }
+    const cached = legacyNewest.get(dir), wall = Date.now();
+    // A scan taken within 2 s of the directory time can miss a file created in the same instant: it is not reused.
+    if (cached && cached.dirMtime === dirMtime && cached.scannedAt - dirMtime > 2000 && wall - cached.scannedAt < LEGACY_STATUS_RESCAN_MS) return cached.newest;
+    let newest = -Infinity;
+    try {
+        for (const f of readdirSync(dir)) {
+            if (!f.endsWith('.json')) continue;
+            const t = statSync(join(dir, f), { throwIfNoEntry: false })?.mtimeMs;
+            if (t !== undefined && t > newest) newest = t;
+        }
+    } catch { /* unreadable: no row */ }
+    legacyNewest.set(dir, { dirMtime, scannedAt: wall, newest });
+    return newest;
+}
 export function statusReadDirs(base = repoRoot, now = Date.now()): string[] {
     const legacy = legacyStatusDir(base);
-    const mtime = statSync(legacy, { throwIfNoEntry: false })?.mtimeMs;
-    return mtime !== undefined && now - mtime < LEGACY_STATUS_MAX_AGE_MS ? [liveStatusDir(base), legacy] : [liveStatusDir(base)];
+    return now - newestLegacyRow(legacy) < LEGACY_STATUS_MAX_AGE_MS ? [liveStatusDir(base), legacy] : [liveStatusDir(base)];
+}
+
+/** The status file of one account: the first status directory that holds `<name>.json`, else the live path. */
+export function statusRowFile(name: string, base = repoRoot): string {
+    const dirs = statusReadDirs(base);
+    for (const dir of dirs) { const file = join(dir, `${name}.json`); if (existsSync(file)) return file; }
+    return join(dirs[0]!, `${name}.json`);
+}
+
+/** The status row of one account from statusRowFile; undefined when it is missing or unreadable. */
+export function readStatusRow(name: string, base = repoRoot): any {
+    try { return JSON.parse(readFileSync(statusRowFile(name, base), 'utf8')); } catch { return undefined; }
 }
 
 export const lifecycleReadRoots = (base = repoRoot): string[] => [

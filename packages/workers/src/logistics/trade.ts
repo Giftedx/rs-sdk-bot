@@ -14,7 +14,7 @@ export type { OrderLine };
 import type { Outcome } from '../../../core/src/act';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
-import { resolveBotEnvPath } from '../../../core/src/practice-paths';
+import { resolveBotEnvPath, statusRowFile } from '../../../core/src/practice-paths';
 import { readLogoutProof } from '../../../core/src/session-lifecycle';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { ownedAccounts, tradePartners } from '../../../core/src/tradeguard';
@@ -652,7 +652,7 @@ export async function runFoodCourier(account: string, env: Record<string, string
         const FEATHER = /^feather$/i;
         const buyFeathers = () => timed(n => featherTicks += n, async () => {
             let source: any;
-            if (/^[A-Za-z0-9_ -]{1,12}$/.test(FROM)) try { source = JSON.parse(readFileSync(join(REPO_ROOT, '.practice', 'status', `${FROM}.json`), 'utf8')); } catch { /* unknown */ }
+            if (/^[A-Za-z0-9_ -]{1,12}$/.test(FROM)) try { source = JSON.parse(readFileSync(statusRowFile(FROM, REPO_ROOT), 'utf8')); } catch { /* unknown */ }
             const wanted = featherPurchaseAmount(FEATHERS, FROM, source, Date.now(), courierServer);
             if (wanted <= 0) { console.log(`MILESTONE feathers-sufficient t=${used()}`); return; }
             if (!(await walk([[3014, 3224, 2]]))) { console.log('WARN walk to Gerrant failed'); return; }
@@ -678,7 +678,7 @@ export async function runFoodCourier(account: string, env: Record<string, string
         const islandProblem = courierIslandProblem(p0?.combatLevel);
         if (resume !== 'bank' && islandProblem) await fail(islandProblem);
         if (SOURCES.length > 1 && !resume && !HOME_ONLY) {
-            const statuses = SOURCES.flatMap(name => { try { return [JSON.parse(readFileSync(join(REPO_ROOT, '.practice', 'status', `${name}.json`), 'utf8'))]; } catch { return []; } });
+            const statuses = SOURCES.flatMap(name => { try { return [JSON.parse(readFileSync(statusRowFile(name, REPO_ROOT), 'utf8'))]; } catch { return []; } });
             const selected = selectCookedFoodSource(SOURCES, statuses, ownedAccounts(courierServer), Date.now(), 1, courierServer);
             if (!selected) await fail('no active owned cook with banked food');
             FROM = selected!;
@@ -821,7 +821,7 @@ export async function runFoodCourier(account: string, env: Record<string, string
         const recipients = FARMERS.flatMap(name => {
             if (!/^[A-Za-z0-9_ -]{1,12}$/.test(name)) return [];
             try {
-                const status = JSON.parse(readFileSync(join(REPO_ROOT, '.practice', 'status', `${name}.json`), 'utf8'));
+                const status = JSON.parse(readFileSync(statusRowFile(name, REPO_ROOT), 'utf8'));
                 const need = cookedFoodRestock(name, status, Date.now(), courierServer);
                 return need !== undefined && need > 0 ? [{ name, need }] : [];
             } catch { return []; }

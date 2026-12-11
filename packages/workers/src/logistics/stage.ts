@@ -10,7 +10,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
 import { componentId } from '../../../core/src/logout';
 import { objPack } from '../../../core/src/obj-pack';
-import { resolveBotEnvPath } from '../../../core/src/practice-paths';
+import { readStatusRow, resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { itemsByDebugname as catalogItemsByDebugname, itemsById as catalogItemsById, loadItems, loadSkillTools } from '../../../knowledge/src/runtime-catalog';
 import { resultCounters } from '../../../core/src/status';
 import { questFoodDefinitions } from '../../../core/src/sustain';
@@ -942,7 +942,7 @@ export async function runSupplyChain(o: SupplyChainOptions) {
         const deadline = Date.now() + 4000;
         do {
             try {
-                const s = JSON.parse(readFileSync(join(REPO_ROOT, '.practice/status', o.actors[role] + '.json'), 'utf8'));
+                const s = readStatusRow(o.actors[role]!, REPO_ROOT);
                 if (s.name?.toLowerCase() === o.actors[role].toLowerCase() && s.server === o.server && s.started >= started - 1000 && s.at >= started && supplyRows(s.inventory) && typeof s.result === 'string' && s.result.startsWith('ok') && (!requireBank || supplyRows(s.bank) && s.bankAt >= started)) return s;
             } catch { /* retry */ }
             await Bun.sleep(100);

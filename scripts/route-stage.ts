@@ -24,7 +24,7 @@ import { join, resolve } from 'node:path';
 import { FLEET_DIR, loadOwners, mySide } from '../packages/core/src/fleet';
 import { fleetStatusRows, readSnapshotFiles } from '../packages/core/src/fleet-snapshots';
 import { publishedSideHold } from '../packages/core/src/fleet-side-card';
-import { readStopFile } from '../packages/core/src/practice-paths';
+import { readStopFile, statusReadDirs } from '../packages/core/src/practice-paths';
 import { brainPlannedJobs } from '../packages/fleet/src/fleet-sync';
 import { BANK_MEETS, pickOrder, swarmBusy, validOrder, type Order } from '../packages/workers/src/logistics';
 import { makeOrder, orderMeet } from './fleet-order';
@@ -132,11 +132,16 @@ export function stageObservations(side: string, server: string, options: {
 } = {}): any[] {
     const base = options.base ?? resolve(import.meta.dir, '..'), fleetDir = options.fleetDir ?? FLEET_DIR();
     const owners = options.owners ?? loadOwners(join(fleetDir, 'owners.json')), localSide = options.localSide ?? mySide();
-    const dir = join(base, '.practice/status');
-    const local = side === localSide && existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.json')).flatMap(f => {
+    // The first status directory that holds an account wins (statusRowFile).
+    const seen = new Set<string>();
+    const local = side === localSide ? statusReadDirs(base).filter(dir => existsSync(dir)).flatMap(dir => readdirSync(dir).filter(f => f.endsWith('.json')).flatMap(f => {
+        const key = f.slice(0, -5).toLowerCase();
+        if (seen.has(key)) return [];
         const row = readJson(join(dir, f));
-        return typeof row?.name === 'string' && row.name.toLowerCase() === f.slice(0, -5).toLowerCase() ? [row] : [];
-    }) : [];
+        if (typeof row?.name !== 'string' || row.name.toLowerCase() !== key) return [];
+        seen.add(key);
+        return [row];
+    })) : [];
     return fleetStatusRows(local, readSnapshotFiles(join(fleetDir, 'snapshots')), n => owners.get(n.toLowerCase())?.side, localSide, server)
         .filter(row => owners.get(row.name.toLowerCase())?.side === side && owners.get(row.name.toLowerCase())?.server === server.toLowerCase());
 }

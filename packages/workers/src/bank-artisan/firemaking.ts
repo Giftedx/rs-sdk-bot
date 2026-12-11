@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { openBot, finish, getWorld, accountOf, settle } from '../../../core/src/bot';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import type { Session } from '../../../core/src/inprocess';
-import { statusReadDirs } from '../../../core/src/practice-paths';
+import { readStatusRow } from '../../../core/src/practice-paths';
 import { opportunisticShopDecision } from '../../../core/src/shop-seen';
 import { componentId } from '../../../core/src/logout';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
@@ -1077,9 +1077,7 @@ export async function runFiremakingLineCli(
         }
         const runnerXp = (() => {
             try {
-                const statusPath = statusReadDirs(REPO_ROOT).map(dir => join(dir, `${runnerName}.json`)).find(p => existsSync(p))
-                    ?? join(REPO_ROOT, `.practice/status/${runnerName}.json`);
-                return Number(JSON.parse(readFileSync(statusPath, 'utf8')).skills.find((k: any) => k.name === 'Firemaking').xp) || 0;
+                return Number(readStatusRow(runnerName, REPO_ROOT).skills.find((k: any) => k.name === 'Firemaking').xp) || 0;
             } catch {
                 return 0;
             }

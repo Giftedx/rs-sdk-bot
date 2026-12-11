@@ -26,7 +26,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { laterProcessHolds, processStartTimes } from '../../../core/src/proc';
 import { liveLogoutRef } from '../../../core/src/session-admission';
-import { fleetStateFile } from '../../../core/src/practice-paths';
+import { fleetStateFile, statusRowFile } from '../../../core/src/practice-paths';
 import { readLogoutProof } from '../../../core/src/session-lifecycle';
 import { loadItems } from '../../../knowledge/src/runtime-catalog';
 import { pidAlive } from '../../../core/src/session-takeover';
@@ -91,7 +91,7 @@ export function partnerStatusInactive(
     options: { maxAgeMs?: number; near?: { x: number; z: number; level?: number; maxDist: number } } = {},
 ): boolean {
     if (existsSync(join(rootDir, '.practice', `stop-${name}`))) return true;
-    const file = join(rootDir, '.practice', 'status', `${name}.json`);
+    const file = statusRowFile(name, rootDir);
     if (!existsSync(file)) return false;
     try {
         const st = JSON.parse(readFileSync(file, 'utf8'));
@@ -277,7 +277,7 @@ export function courierDeliveryWaiting(
     names: readonly string[],
     near?: DemandNear,
     jobs?: readonly DeliveryJob[],
-    readStatus = (name: string): any => JSON.parse(readFileSync(resolve(REPO_ROOT, '.practice/status', `${name}.json`), 'utf8')),
+    readStatus = (name: string): any => JSON.parse(readFileSync(statusRowFile(name, REPO_ROOT), 'utf8')),
     now = Date.now(),
 ): boolean {
     if (!jobs) {
@@ -576,7 +576,7 @@ const readFundingJSON = (file: string, limit = 4096) => {
     return JSON.parse(readFileSync(file, 'utf8'));
 };
 const fundingStatus = (name: string, o: FundingOptions) =>
-    o.readStatus ? o.readStatus(name) : readFundingJSON(join(REPO_ROOT, '.practice/status', `${name}.json`), 256 * 1024);
+    o.readStatus ? o.readStatus(name) : readFundingJSON(statusRowFile(name, REPO_ROOT), 256 * 1024);
 const fundingPaths = (courier: string, o: FundingOptions) => {
     if (!ACCOUNT_NAME_RE.test(courier)) throw Error('invalid funding courier');
     const dir = o.dir ?? defaultFundingDir;
