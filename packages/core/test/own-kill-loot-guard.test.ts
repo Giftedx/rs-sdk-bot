@@ -108,6 +108,21 @@ describe('OwnKillLootGuard in core loot', () => {
         expect(guard.canLoot(st(105, -1, [old, drop, late]), drop, 105)).toBe(true);
     });
 
+    test('a contested drop on a foreign pile of the same item: only the count above the pre-death pile is ours', () => {
+        const guard = createOwnKillLootGuard();
+        const me = { name: 'IrnBru', worldX: 3100, worldZ: 9830, level: 0, combat: { targetType: 'npc', targetIndex: 11 } };
+        const st = (hp: number, ground: any[]) => ({ player: me, nearbyPlayers: [{ name: 'OtherBot', combatTargetType: 'npc', combatTargetIndex: 11 }], nearbyNpcs: hp >= 0 ? [{ index: 11, id: 117, tileX: 3102, tileZ: 9832, size: 2, hp }] : [], groundItems: ground });
+        const bones = (n: number) => Array.from({ length: n }, () => ({ id: 532, x: 3102, z: 9832, reachable: true, distance: 2 }));
+        guard.observe(st(20, bones(1)), 300);
+        guard.observe(st(0, bones(2)), 301);
+        expect(guard.canLoot(st(0, bones(2)), bones(1)[0], 301)).toBe(true);
+        guard.observe(st(-1, bones(1)), 302);
+        expect(guard.canLoot(st(-1, bones(1)), bones(1)[0], 302)).toBe(false);
+        const later = { id: 1623, x: 3102, z: 9832, reachable: true, distance: 2 };
+        guard.observe(st(-1, [...bones(1), later]), 340);
+        expect(guard.canLoot(st(-1, [...bones(1), later]), later, 340)).toBe(false);
+    });
+
     test('a contested NPC this bot never engaged stays blocked', () => {
         const guard = createOwnKillLootGuard();
         const me = { name: 'IrnBru', worldX: 3100, worldZ: 9830, level: 0, combat: { targetType: 'none', targetIndex: -1 } };
