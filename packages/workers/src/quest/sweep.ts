@@ -87,6 +87,8 @@ import {
     emptyShopIds,
     gatherSeller,
     shopStockChance,
+    shopKnownEmpty,
+    START_SHOP_REACH,
     noTollBank,
     sweepCarry,
     carryGathers,
@@ -109,6 +111,8 @@ import {
     presetFor,
     prestageBankHubItems,
     prestageSharedHubItems,
+    prestageRouteBuys,
+    QUEST_PICKUP_SLOTS,
     questGatherPlan,
     withOwnedAxe,
     withOwnedIkovBow,
@@ -1310,9 +1314,19 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const it = catalogItem(id);
                 return it && id !== COINS ? ranked(it.debugname, here()).flatMap((n) => (n.title ? [n.title] : [])) : [];
             };
+            const knownEmpty = (id: number) => {
+                const it = catalogItem(id);
+                return !!it && id !== COINS && shopKnownEmpty(account, ranked(it.debugname, here())[0]?.title, id);
+            };
+            const atStart = (id: number) => {
+                const it = catalogItem(id);
+                // The seller that the shop plan buys from (the first ranked from here) stands at the quest start.
+                const n = it && id !== COINS ? ranked(it.debugname, here())[0] : undefined;
+                return !!n && n.tile.level === preset.position.level && travelDistance(n.tile, preset.position as Tile) <= START_SHOP_REACH;
+            };
             const gatherWith = (magic: number, missing: readonly Item[] = p.missing) => {
                 const plan = (sell: (id: number) => number) => {
-                    const g = questGatherPlan(quest, missing, here(), gatherSeller(sell, process.env, stockAt), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'), skill);
+                    const g = questGatherPlan(quest, missing, here(), gatherSeller(sell, process.env, stockAt, knownEmpty), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'), skill);
                     const need257 = g.gathers.find((step) => step.id === 257 && step.how === 'identify');
                     if (need257) {
                         const owned257 = countItems(pack(), 257) + countItems(rows(), 257);
@@ -1327,7 +1341,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     }
                     return g;
                 };
-                return plan(visitedShopSeller(plan(sellerAt).still, titles, sellerAt));
+                return plan(visitedShopSeller(plan(sellerAt).still, titles, sellerAt, atStart));
             };
             let gather = gatherWith(mkit ? skill('Magic') : 1);
             // Kills take melee when the strike's runes would cost more coins than the account owns: Fire Strike for Demon
@@ -1450,6 +1464,26 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             );
             shop.buys = hubShop.buys;
             shop.coins += hubShop.extraCoins;
+            const routeShop = prestageRouteBuys({
+                currentQuest: quest,
+                next: upcomingQuests[0],
+                start: preset.position as Tile,
+                buys: shop.buys,
+                currentNeed: need,
+                pack: pack(),
+                bank: rows(),
+                freeSlots: 28 - pack().length - QUEST_PICKUP_SLOTS - slotsFor([...p.withdraw, ...shop.buys, ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw, pack()), ...(QUEST_PICKUPS[quest] ?? [])], pack()),
+                coins: Math.max(0, countItems(rows(), COINS) - shop.coins - (p.withdraw.find((w) => w.id === COINS)?.count ?? 0)),
+                sellers: (id, at) => {
+                    const it = catalogItem(id);
+                    return it ? ranked(it.debugname, at) : [];
+                },
+            });
+            if (routeShop.buys.length) {
+                console.log(`QUEST_SWEEP_ROUTE_PRESTAGE ${JSON.stringify({ quest, next: upcomingQuests[0], buys: routeShop.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc })) })}`);
+                shop.buys.push(...routeShop.buys);
+                shop.coins += routeShop.extraCoins;
+            }
             if (shop.coins) {
                 const plannedCoins = p.withdraw.find((w) => w.id === COINS)?.count ?? 0;
                 let take = shopCoinTake(shop.coins, countItems(pack(), COINS), plannedCoins, need.get(COINS) ?? 0);

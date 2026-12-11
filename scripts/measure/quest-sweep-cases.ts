@@ -226,6 +226,22 @@ export function buildQuestSweepCases(): BenchCase[] {
         for (const [id, count] of extra) if (!inventory.some(i => i.id === id)) inventory.push({ id, count });
         return { ...p, varps: { ...p.varps, 77: 0 }, inventory };
       })() },
+    // The Barcrawl with no law rune: the walking bar order (quest-barcrawl.ts barcrawlTeleportOrder).
+    { key: 'extra:scorpion-barcrawl-walk', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', scriptArgs: ['scorpion', 'CAP=5000'], pass: ok, timeoutMs: 1_200_000,
+      presetConfig: (() => {
+        const p = PRESETS.quest_scorpion!, extra = new Map([[995, 268]]);
+        const inventory = (p.inventory ?? []).filter(i => i.id !== 563).map(i => ({ ...i, count: i.count + (extra.get(i.id) ?? 0) }));
+        for (const [id, count] of extra) if (!inventory.some(i => i.id === id)) inventory.push({ id, count });
+        return { ...p, varps: { ...p.varps, 77: 0 }, inventory };
+      })() },
+    // The strict Tourist Trap sweep from the Draynor bank at Fletching 13, as the live stage starts it: the hammer from
+    // Shantay (gatherSeller), the dart's feathers by expected cost (rollQuestPack).
+    { key: 'extra:sweep-desertrescue-strict', script: 'scripts/aio-quester.ts', preset: 'quest_desertrescue', timeoutMs: 1_200_000,
+      scriptArgs: ['sweep', 'desertrescue', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3092, z: 3243, level: 0 }, skills: { ...PRESETS.quest_desertrescue!.skills, Fletching: 13 },
+        equipment: (PRESETS.quest_desertrescue!.equipment ?? []).filter(i => ![1833, 1835, 1837].includes(i.id)), inventory: [],
+        bank: [{ id: 995, count: 2000 }, { id: 2349, count: 5 }, { id: 385, count: 6 }] },
+      pass: ok },
     { key: 'quester:mode:dusty-key', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['dusty-key'], pass: s => ok(s) && s.includes('dustyKey=1'), timeoutMs: 900_000,
       presetConfig: { position: { x: 2884, z: 3398, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, equipment: [{ id: 1331, count: 1, slot: 3 }], inventory: Array.from({ length: 4 }, () => ({ id: 385, count: 1 })) } },
     { key: 'quester:mode:seaslug-leave', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['seaslug-leave', 'CAP=600'], pass: ok,

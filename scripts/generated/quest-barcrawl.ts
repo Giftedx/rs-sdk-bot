@@ -48,6 +48,14 @@ const ARDY_DECK = { x: 2683, z: 3268 };        // 1_41_51_59_4
 const BLUR_LADDER = { x: 2466, z: 3495 };      // ladder (1747) in the Grand Tree, maps/m38_54.jm2; level 1 reaches Blurberry
 const GNOME_GATE = { id: 190, x: 2459, z: 3383 }; // gnome_areagate (areas/area_gnome/scripts/gnome_gate.rs2), entrances z 3382 / 3385
 
+// The bar order with teleports (Falador, Varrock, Camelot, a law rune each) holds only when the account can cast all
+// three. Without them the order takes Varrock's two bars first (the Stronghold spirit tree lands by the Jolly Boar), then
+// Falador and the ships, and ends at Yanille and Seers beside the outpost: the teleport order walks Yanille to Varrock and
+// Varrock to Seers, 622 ticks for those three bars on foot.
+export const BARCRAWL_TELEPORTS = ['magic:falador_teleport', 'magic:varrock_teleport', 'magic:camelot_teleport'] as const;
+export const barcrawlTeleportOrder = (canCast: (comp: string) => boolean, laws: number): boolean =>
+    laws >= BARCRAWL_TELEPORTS.length && BARCRAWL_TELEPORTS.every((c) => canCast(c));
+
 export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: number }> {
     let signed = 0;
     const levelIs = (l: number) => () => q.lvl() === l;
@@ -117,13 +125,19 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
     await q.walk('to blurberry ladder', [{ x: BLUR_LADDER.x, z: BLUR_LADDER.z - 1, tol: 1 }]);
     await q.climb('blurberry ladder', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - BLUR_LADDER.x), Math.abs(l.z - BLUR_LADDER.z)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text))), /climb-up/i, levelIs(1));
     await bar('blurberry');
-    if (q.canCast('magic:falador_teleport')) {
+    const teleports = barcrawlTeleportOrder(q.canCast, q.cnt(563));
+    q.milestone(teleports ? 'order teleports' : 'order walk');
+    if (teleports && q.canCast('magic:falador_teleport')) {
         await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
     } else {
         await q.walk('to ladder top', [{ x: BLUR_LADDER.x + 1, z: BLUR_LADDER.z - 1, tol: 2 }]);
         await q.climb('blurberry ladder down', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - BLUR_LADDER.x), Math.abs(l.z - BLUR_LADDER.z)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))), /climb-down/i, levelIs(0));
         await treeDoor('tree door out', false);
         await gate('gnome gate out', false);
+        if (!teleports) {
+            await bar('jollyboar');
+            await bar('bluemoon');
+        }
         await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
     }
     await bar('risingsun');
@@ -134,9 +148,11 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
     await sail('to ardougne', /^customs officer$/i, [/can i journey on this ship/i, /search away/i, /^ok\.?$/i], BRIM_CUSTOMS, ARDY_DECK);
     await bar('flyinghorse');
     await bar('dragoninn');
-    await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
-    await bar('bluemoon');
-    await bar('jollyboar');
+    if (teleports) {
+        await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
+        await bar('bluemoon');
+        await bar('jollyboar');
+    }
     await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
     await bar('foresters');
 

@@ -1,0 +1,118 @@
+import { expect, test } from 'bun:test';
+import type { PathDeps, PathResult } from '../../core/src/walk';
+import { barcrawlTeleportOrder } from '../../../scripts/generated/quest-barcrawl';
+
+const sweep = () => import('../src/quest/sweep');
+
+test('a corridor try the client rejected in place ends the corridor; a try that moved first gets another', async () => {
+    const { walkCorridor } = await sweep();
+    const rejected = 'no progress: walk rejected 3 times start=2496,3489,0 at=2496,3489,0 target=2490,3495';
+    let n = 0;
+    const still = (async () => {
+        n++;
+        return { ok: false, next: 0, detail: rejected } as PathResult;
+    }) as unknown as typeof import('../../core/src/walk').walkPath;
+    const at = { x: 2496, z: 3489, level: 0 };
+    const r = await walkCorridor({ pos: () => at } as unknown as PathDeps, [[2466, 3495, 2]], still);
+    expect(n).toBe(1);
+    expect(r.ok).toBe(false);
+    // The toll gate: the first try walked from Shantay to 3268,3227 before the rejection, and the second got through.
+    let pos = { x: 3304, z: 3124, level: 0 };
+    const calls: number[] = [];
+    const moved = (async () => {
+        calls.push(calls.length);
+        if (calls.length === 1) {
+            pos = { x: 3268, z: 3227, level: 0 };
+            return { ok: false, next: 0, detail: 'no progress: walk rejected 3 times' } as PathResult;
+        }
+        pos = { x: 3222, z: 3218, level: 0 };
+        return { ok: true, next: 1 } as PathResult;
+    }) as unknown as typeof import('../../core/src/walk').walkPath;
+    const r2 = await walkCorridor({ pos: () => pos } as unknown as PathDeps, [[3222, 3218, 2]], moved);
+    expect(calls.length).toBe(2);
+    expect(r2.ok).toBe(true);
+});
+
+test('a strict sweep buys at a shop it already visits when the shop config stocks the item: the Tourist Trap hammer at Shantay', async () => {
+    const { gatherSeller, visitedShopSeller } = await sweep();
+    const { gatherPlan } = await import('../../core/src/gather');
+    const env = { QUEST_SWEEP_STRICT_SOURCES: '1' };
+    const at = { x: 3092, z: 3243, level: 0 };
+    const shops = (id: number) => (({ 1823: ['Shantay Pass Shop'], 2347: ['Shantay Pass Shop', 'General Store'] }) as Record<number, string[]>)[id] ?? [];
+    const seller = (id: number) => (id === 1823 || id === 2347 ? 220 : Infinity);
+    const spawns = (id: number) => (id === 2347 ? [{ x: 2975, z: 3368, level: 0 }] : []);
+    const missing = [{ id: 1823, count: 2 }, { id: 2347, count: 1 }];
+    const first = gatherPlan(missing, at, spawns, gatherSeller(seller, env), () => []);
+    expect(first.gathers).toEqual([{ id: 2347, count: 1, how: 'spawn' }]);
+    const shared = visitedShopSeller(first.still, shops, seller);
+    const second = gatherPlan(missing, at, spawns, gatherSeller(shared, env), () => []);
+    expect(second.gathers).toEqual([]);
+    expect(second.still).toEqual(missing);
+    // The account's own opens show the shelf empty: the spawn wins again.
+    expect(gatherPlan(missing, at, spawns, gatherSeller(shared, env, () => 0, (id) => id === 2347), () => []).gathers).toEqual([{ id: 2347, count: 1, how: 'spawn' }]);
+    // A seller at the quest start counts as visited.
+    expect(visitedShopSeller([], shops, seller, (id) => id === 2347)(2347)).toBe(0);
+    expect(visitedShopSeller([], shops, seller)(2347)).toBe(220);
+});
+
+test('a tool the quest also needs is one item, not two: the Elemental Workshop knife and pickaxe', async () => {
+    const { toolPlan } = await sweep();
+    const need = new Map([[946, 1], [1265, 1]]);
+    // The quest withdraws the bank's knife and pickaxe; the mining gather's knife and pickaxe are those same items.
+    const bank = [{ id: 946, count: 1 }, { id: 1265, count: 1 }, { id: 556, count: 50 }];
+    const questWithdraw = [{ id: 946, count: 1 }, { id: 1265, count: 1 }];
+    expect(toolPlan([{ id: 946, count: 1 }, { id: 1265, count: 1 }], need, [], [], bank, questWithdraw)).toEqual({ withdraw: [], missing: [] });
+    // Runes are spent: the casts' runes add to the quest's.
+    expect(toolPlan([{ id: 556, count: 20 }], new Map([[556, 3]]), [], [], bank, [{ id: 556, count: 3 }])).toEqual({ withdraw: [{ id: 556, count: 20 }], missing: [] });
+});
+
+test('the shop tour takes the order with the least travel to the quest start: Death Plateau from Ardougne', async () => {
+    const { nextBuyIndex, requeueBuy } = await sweep();
+    const baker = { x: 2671, z: 3309, level: 0 };
+    const tostig = { x: 2906, z: 3537, level: 0 };
+    const blurberry = { x: 2483, z: 3486, level: 0 };
+    const sigmund = { x: 2641, z: 3680, level: 0 };
+    const start = { x: 2896, z: 3529, level: 0 };
+    // Stronghold, Rellekka, Burthorpe: 188 + 194 + 265 + 10; Rellekka first is 371 + 194 + 423 + 10.
+    expect(nextBuyIndex(baker, [tostig, sigmund, blurberry], start)).toBe(2);
+    expect(nextBuyIndex(baker, [tostig], start)).toBe(0);
+    const bread = { id: 2309, count: 10, name: 'Bread', npcId: 571, npc: 'Baker', tile: { x: 2654, z: 3311, level: 0 }, atLeast: 9 };
+    const rest = requeueBuy(bread, { npc: 'Sigmund The Merchant', npcId: 1282, tile: sigmund }, [{ npc: 'Jiminua', npcId: 560, tile: { x: 2767, z: 3122, level: 0 } }], 1);
+    expect(rest).toEqual({ id: 2309, count: 9, name: 'Bread', npcId: 1282, npc: 'Sigmund The Merchant', tile: sigmund, alts: [{ npc: 'Jiminua', npcId: 560, tile: { x: 2767, z: 3122, level: 0 } }], atLeast: 8 });
+});
+
+test('the next row quest buys at a seller on the current route: antipoison at Jiminua during Tribal Totem, flour at Wydin during Pirate\'s Treasure', async () => {
+    const { prestageRouteBuys } = await sweep();
+    const item = (id: number) => ({ 175: { name: 'Antipoison(3)', cost: 288 }, 1933: { name: 'Pot of flour', cost: 10 } })[id as 175 | 1933];
+    const jiminua = { npc: 'Jiminua', npcId: 560, tile: { x: 2767, z: 3122, level: 0 } };
+    const wydin = { npc: 'Wydin', npcId: 557, tile: { x: 3014, z: 3204, level: 0 } };
+    const sellers = (id: number) => (id === 175 ? [jiminua] : id === 1933 ? [wydin] : []);
+    const base = { buys: [], currentNeed: new Map<number, number>(), pack: [], bank: [], freeSlots: 20, coins: 5000, sellers, item };
+    const totem = prestageRouteBuys({ ...base, currentQuest: 'totem', next: 'scorpion', start: { x: 2791, z: 3183, level: 0 } });
+    expect(totem.buys.map((b) => [b.id, b.count, b.npc])).toEqual([[175, 1, 'Jiminua']]);
+    expect(totem.extraCoins).toBe(864);
+    const hunt = prestageRouteBuys({ ...base, currentQuest: 'hunt', next: 'murder', start: { x: 3052, z: 3251, level: 0 } });
+    expect(hunt.buys.map((b) => [b.id, b.count, b.npc])).toEqual([[1933, 3, 'Wydin']]);
+    // No room beyond the spare slots, an owned item, or a seller off the route: no buy.
+    expect(prestageRouteBuys({ ...base, freeSlots: 6, currentQuest: 'hunt', next: 'murder', start: { x: 3052, z: 3251, level: 0 } }).buys).toEqual([]);
+    expect(prestageRouteBuys({ ...base, bank: [{ id: 175, count: 1 }], currentQuest: 'totem', next: 'scorpion', start: { x: 2791, z: 3183, level: 0 } }).buys).toEqual([]);
+    expect(prestageRouteBuys({ ...base, currentQuest: 'totem', next: 'scorpion', start: { x: 2618, z: 3332, level: 0 } }).buys).toEqual([]);
+});
+
+test('the bank pass takes the next row quest\'s kit when the slots allow: Nature Spirit\'s sickle', async () => {
+    const { prestageBankHubItems, upcomingQuestNeeds } = await sweep();
+    const kit = [...upcomingQuestNeeds('druidspirit', [], [])].filter(([id]) => id !== 995);
+    expect(kit.length).toBeGreaterThan(0);
+    const bank = kit.map(([id, count]) => ({ id, count }));
+    const taken = prestageBankHubItems('priest', ['druidspirit'], { x: 3243, z: 3206, level: 0 }, [], bank, [], 12);
+    expect(taken).toEqual(bank);
+    // Too few free slots: nothing.
+    expect(prestageBankHubItems('priest', ['druidspirit'], { x: 3243, z: 3206, level: 0 }, [], bank, [], 5)).toEqual([]);
+});
+
+test('the barcrawl takes the teleport order only when all three teleports can be cast', () => {
+    expect(barcrawlTeleportOrder(() => true, 3)).toBe(true);
+    expect(barcrawlTeleportOrder(() => true, 2)).toBe(false);
+    expect(barcrawlTeleportOrder((c) => c !== 'magic:camelot_teleport', 5)).toBe(false);
+    expect(barcrawlTeleportOrder(() => false, 0)).toBe(false);
+});

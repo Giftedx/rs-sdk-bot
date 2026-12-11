@@ -71,6 +71,9 @@ import {
     TAVERLEY_SIDE,
     TRAIN_TICKS,
     travelDistance,
+    nextBuyIndex,
+    requeueBuy,
+    REQUEUE_REACH,
     UNDERGROUND,
     wayDown,
     WEST_ARDOUGNE,
@@ -1232,6 +1235,12 @@ export function heckelIO(s: Session, world: World, reserve?: ReadonlyMap<number,
     };
 }
 
+// A corridor try that the client rejected with no step taken ends the corridor: the same walk from the same tile is
+// rejected again, and the caller's routed walk takes over. A try that moved before the rejection gets another try.
+export function rejectedInPlace(r: { ok: boolean; next: number; detail?: string }, from: Tile | null | undefined, to: Tile | null | undefined): boolean {
+    return !r.ok && r.next === 0 && /walk rejected/.test(r.detail ?? '') && !!from && !!to && from.x === to.x && from.z === to.z && from.level === to.level;
+}
+
 export async function walkCorridor(deps: PathDeps, points: readonly Pt[], walk: typeof walkPath = walkPath) {
     const [gx, gz, gtol = 0] = points[points.length - 1]!;
     const at = () => {
@@ -1244,8 +1253,10 @@ export async function walkCorridor(deps: PathDeps, points: readonly Pt[], walk: 
     };
     let left = points.map(([x, z, tol]) => ({ x, z, tol }));
     for (let i = 0; i < 3 && !near(); i++) {
+        const from = at();
         const r = await walk(deps, left);
         console.log(`QUEST_SWEEP_CORRIDOR ${JSON.stringify({ to: { x: gx, z: gz }, try: i + 1, ok: r.ok, next: r.next, at: at(), detail: r.detail })}`);
+        if (rejectedInPlace(r, from, at())) break;
         left = left.slice(Math.min(r.next, left.length - 1));
     }
     return { ok: near(), at: at() };
@@ -2127,7 +2138,7 @@ export async function buyFromShops(
                 : -1;
             const b: Buy = nextIdx >= 0
                 ? left.splice(nextIdx, 1)[0]!
-                : left.sort((x, y) => travelDistance(here(), x.tile) - travelDistance(here(), y.tile)).shift()!;
+                : left.splice(nextBuyIndex(here(), left.map(x => x.tile), dest), 1)[0]!;
             const before = held(b.id);
             const target = before + b.count;
             const rawSellers = [b, ...(b.alts ?? [])];
@@ -2160,6 +2171,7 @@ export async function buyFromShops(
             let walked: { ok: boolean; reason?: string; detail?: string } = { ok: false };
             let tried = 0;
             let slowWait = 0;
+            let requeued = false;
             for (const [k, c] of sellers.entries()) {
                 if (held(b.id) >= target) break;
                 const reuseOpen = openNpcId === c.npcId && !!st()?.shop?.isOpen;
@@ -2168,6 +2180,15 @@ export async function buyFromShops(
                     if (isEmptyHere(c.npcId, b.id)) {
                         console.log(`QUEST_SWEEP_SELLER_DRAINED ${JSON.stringify({ npc: c.npc, item: b.id })}`);
                         continue;
+                    }
+                    // A far seller for the rest of a short buy is one more stop of the tour: nextBuyIndex places it among
+                    // the other buys.
+                    if (tried > 0 && left.length > 0 && travelDistance(here(), c.tile) > REQUEUE_REACH) {
+                        const rest = requeueBuy(b, c, sellers.slice(k + 1), held(b.id) - before);
+                        console.log(`QUEST_SWEEP_BUY_REQUEUE ${JSON.stringify({ item: b.id, npc: c.npc, tile: c.tile, count: rest.count })}`);
+                        left.push(rest);
+                        requeued = true;
+                        break;
                     }
                     if (openNpcId !== null) {
                         if (st()?.shop?.isOpen) await s.bot.closeShop();
@@ -2299,6 +2320,11 @@ export async function buyFromShops(
                     if (st()?.shop?.isOpen) await s.bot.closeShop();
                     openNpcId = null;
                 }
+            }
+            if (requeued) {
+                if (st()?.shop?.isOpen) await s.bot.closeShop();
+                openNpcId = null;
+                continue;
             }
             if (held(b.id) - before < (b.atLeast ?? b.count)) {
                 const usableNow = usable();
