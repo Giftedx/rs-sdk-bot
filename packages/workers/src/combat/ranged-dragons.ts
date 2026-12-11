@@ -491,7 +491,7 @@ async function returnToCampSafe(s: CombatSession, safe: { x: number; z: number }
     }
 }
 
-async function collectCampArrows(
+export async function collectCampArrows(
     s: CombatSession,
     safe: { x: number; z: number },
     arrowId: number,
