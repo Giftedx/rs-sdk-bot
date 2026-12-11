@@ -80,3 +80,33 @@ test('the default eat level follows the maximum, so a low account fights on thro
  expect(selectQuestFood(state(24),{food:[379],eatAt:defaultEatAt})?.item.id).toBe(379);
  expect(selectQuestFood(state(39),{food:[379],eatAt:40})?.item.id).toBe(379);
 });
+
+test('startQuestSustain holds non-danger eats while bank or shop is open, then eats when closed or in danger',async()=>{
+ const calmBank=game({...snapshot(33,99,[item(329,0)]),bank:{isOpen:true}} as any);
+ const eCalm=startQuestSustain(calmBank.s,{food:[329],eatAt:60});
+ await calmBank.step();
+ await calmBank.step();
+ expect(calmBank.sent.length).toBe(0);
+ calmBank.set({...snapshot(33,99,[item(329,0)]),shop:{isOpen:true}} as any);
+ await calmBank.step();
+ expect(calmBank.sent.length).toBe(0);
+ calmBank.set({...snapshot(33,99,[item(329,0)]),bank:{isOpen:false}} as any);
+ await calmBank.step();
+ expect(calmBank.sent.length).toBe(1);
+ eCalm.stop();
+
+ const combatBank=game({...snapshot(33,99,[item(329,0)]),bank:{isOpen:true},player:{combat:{inCombat:true}}} as any);
+ const eCombat=startQuestSustain(combatBank.s,{food:[329],eatAt:60});
+ await combatBank.step();
+ expect(combatBank.sent.length).toBe(1);
+ eCombat.stop();
+
+ const damagedBank=game({...snapshot(45,99,[item(329,0)]),bank:{isOpen:true}} as any);
+ const eDamaged=startQuestSustain(damagedBank.s,{food:[329],eatAt:60});
+ await damagedBank.step();
+ expect(damagedBank.sent.length).toBe(0);
+ damagedBank.set({...snapshot(40,99,[item(329,0)]),bank:{isOpen:true}} as any);
+ await damagedBank.step();
+ expect(damagedBank.sent.length).toBe(1);
+ eDamaged.stop();
+});

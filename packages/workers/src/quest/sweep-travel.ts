@@ -638,6 +638,8 @@ export async function leaveLighthouse(s: Session): Promise<{ ok: boolean; detail
         if (!w.ok) return { ok: false, detail: `Horror house door approach: ${w.detail}` };
         const d = await useLoc('horror lighthouse door', 4577, 2445, 4596, () => (pos()?.worldZ ?? 9999) < 4000);
         if (!d.ok) return d;
+        // The door teleports onto (2509,3636) for 1 tick before stepping outside to (2509,3635); wait out that step so inHouse does not re-trigger.
+        await waitUntil(s, () => (pos()?.worldZ ?? 9999) <= 3635, { timeoutTicks: 3 });
     }
     if (pos() && inBasement(pos()!)) {
         if ((pos()?.worldZ ?? 0) >= 10003) {
