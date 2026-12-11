@@ -7,7 +7,7 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import { runDustyKey } from '../quest/helpers';
-import { BLUE_DRAGON, campNpcBlocksLos, campShootable, openShopWithDoor, runRangedCamp, selectCampTarget } from './ranged';
+import { BLUE_DRAGON, campNpcBlocksLos, campShootable, openShopWithDoor, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget } from './ranged';
 import { DRAGON_BONES_ID } from './survivability';
 import { equipBatchFastOrBot } from './tick-combat';
 import { BLACK_ARROWS, TRIP_HOMES, combatTrip, type CombatKit, type TripHome } from './trip-kit';
@@ -474,6 +474,23 @@ export function selectCampArrowPiles<T extends { id: number; x: number; z: numbe
 export const CAMP_ARROW_WALK_MIN = 30;
 
 // Picks up own arrow piles, and stops at once when ready() turns true (a dragon to shoot).
+/** True for the error runRangedCamp throws when its entry check fails (see RANGED_CAMP_STAGING_ERROR). */
+export function isCampStagingError(e: unknown): boolean {
+    return String(e instanceof Error ? e.message : e).startsWith(RANGED_CAMP_STAGING_ERROR);
+}
+
+async function returnToCampSafe(s: CombatSession, safe: { x: number; z: number }, stop: () => boolean): Promise<void> {
+    const onSafe = () => {
+        const p = s.sdk.getState()?.player;
+        return !!p && p.worldX === safe.x && p.worldZ === safe.z;
+    };
+    const halt = () => stop() || !!s.sdk.getState()?.player?.isDead;
+    for (let i = 0; i < 10 && !onSafe() && !halt(); i++) {
+        await s.sdk.sendWalk(safe.x, safe.z);
+        await waitUntil(s, () => onSafe() || halt(), { timeoutTicks: 3 });
+    }
+}
+
 async function collectCampArrows(
     s: CombatSession,
     safe: { x: number; z: number },
@@ -686,7 +703,7 @@ export async function campBlueDragonKills(
 
             const before = snapshotCarried(s);
             const skipLootIds = hidingDone ? [BLUE_DRAGONHIDE_ID] : undefined;
-            const res = await runRangedCamp(s, campProfile, {
+            const campOpts = {
                 cap: o.perKillCap,
                 stop: o.stop,
                 lootOnly: true,
@@ -696,7 +713,26 @@ export async function campBlueDragonKills(
                 injuryFloor: 40,
                 shareCamp: true,
                 ...(skipLootIds ? { skipLootIds } : {}),
-            });
+            };
+            // A failed entry check (off the safespot after an arrow walk, bow or arrows not worn) must not throw past
+            // this loop: the trip would lose its kill, ammo and drop counts and fail its asset check. Repair once, then
+            // end the trip with its counts so the next trip runs.
+            let res: Awaited<ReturnType<typeof runRangedCamp>>;
+            try {
+                res = await runRangedCamp(s, campProfile, campOpts);
+            } catch (e) {
+                if (!isCampStagingError(e)) throw e;
+                console.log('RANGED_DRAGONS_CAMP_RESTAGE ' + JSON.stringify({ error: String(e) }));
+                await returnToCampSafe(s, campProfile.safe, o.stop);
+                await equipBowAndArrows();
+                try {
+                    res = await runRangedCamp(s, campProfile, campOpts);
+                } catch (e2) {
+                    if (!isCampStagingError(e2)) throw e2;
+                    failure = String(e2);
+                    break;
+                }
+            }
             if (!res.ok) {
                 // Recovery takes bones or hide anywhere near the safespot: with another player in view they may be theirs.
                 if (res.witness && !res.injured && !res.foreign && !o.stop() && (res.loot[0] ?? 0) === 0 && !occupied()) {
