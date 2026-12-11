@@ -81,8 +81,11 @@ on:
         default: ''
 # A route chain run is measurement on a fixed ref: tools/route-impact.ts runs the same route on master for every branch
 # it checks, so each route chain run has its own group (its run id) and no other run cancels it.
+# A master push run has its own group (its commit): a cancelled push run can hold its group for up to 300 s while a
+# stepless Windows job ends, and the next push run must not queue behind it. Pull request runs still cancel older runs
+# of the same branch.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || inputs.bench_ref || github.ref_name }}-${{ inputs.bench_pattern || (inputs.route_chain && format('route-{0}-{1}', inputs.route_chain, github.run_id)) || inputs.measure_script || (inputs.pvp_practice && 'pvp') || (inputs.preparation_practice && 'prep') || (inputs.native_practice && 'native') || 'ci' }}
+  group: ${{ github.workflow }}-${{ github.head_ref || inputs.bench_ref || github.ref_name }}-${{ (github.event_name == 'push' && format('push-{0}', github.sha)) || inputs.bench_pattern || (inputs.route_chain && format('route-{0}-{1}', inputs.route_chain, github.run_id)) || inputs.measure_script || (inputs.pvp_practice && 'pvp') || (inputs.preparation_practice && 'prep') || (inputs.native_practice && 'native') || 'ci' }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -419,17 +422,26 @@ jobs:
       - name: Hydrate empty segment cache from master artifact
         id: hydrate
         continue-on-error: true
-        run: bun tools/route-chain-plan.ts --hydrate "${{ inputs.route_chain }}" --seed "${{ fromJSON(format('[{0}]', inputs.bench_seeds || '7'))[0] }}" --out .practice/route-chain/hydrate-plan --args "${{ inputs.route_args }}" --github-output
+        run: bun tools/route-chain-plan.ts --hydrate "$ROUTE" --seed "$SEED" --out .practice/route-chain/hydrate-plan --args "$ROUTE_ARGS" --github-output
         env:
           GH_TOKEN: ${{ github.token }}
+          ROUTE: ${{ inputs.route_chain }}
+          ROUTE_ARGS: ${{ inputs.route_args }}
+          SEED: ${{ fromJSON(format('[{0}]', inputs.bench_seeds || '7'))[0] }}
       - name: Plan dynamic route-chain guess slices
         id: plan
         run: |
           extra=""
-          if [ "${{ inputs.route_mode }}" = "parallel-checkpoints" ]; then
+          if [ "$ROUTE_MODE" = "parallel-checkpoints" ]; then
             extra="--parallel-checkpoints"
           fi
-          bun tools/route-chain-plan.ts --plan "${{ inputs.route_chain }}" --seeds "${{ inputs.bench_seeds || '7' }}" --args "${{ inputs.route_args }}" --hydrate-dir "${{ steps.hydrate.outputs.hydrate_dir }}" $extra --github-output
+          bun tools/route-chain-plan.ts --plan "$ROUTE" --seeds "$SEEDS" --args "$ROUTE_ARGS" --hydrate-dir "$HYDRATE_DIR" $extra --github-output
+        env:
+          ROUTE: ${{ inputs.route_chain }}
+          ROUTE_ARGS: ${{ inputs.route_args }}
+          ROUTE_MODE: ${{ inputs.route_mode }}
+          SEEDS: ${{ inputs.bench_seeds || '7' }}
+          HYDRATE_DIR: ${{ steps.hydrate.outputs.hydrate_dir }}
   # The segments the cache misses, run before the chain walk on N dynamic runners at once, each from the start state
   # the cache guesses for it (route-chain.ts --guess-slice). Each 4-vCPU runner runs 2 isolated warm lockstep engines
   # on disjoint ports and market DBs. Skipped completely when <= 1 segment can be speculated or --no-speculate is passed.
@@ -463,11 +475,19 @@ jobs:
       - name: Hydrate empty segment cache from master artifact
         id: hydrate
         continue-on-error: true
-        run: bun tools/route-chain-plan.ts --hydrate "${{ inputs.route_chain }}" --seed "${{ matrix.seed }}" --out ".practice/route-chain/hydrate-s${{ matrix.seed }}" --args "${{ inputs.route_args }}" --github-output
+        run: bun tools/route-chain-plan.ts --hydrate "$ROUTE" --seed "$SEED" --out ".practice/route-chain/hydrate-s$SEED" --args "$ROUTE_ARGS" --github-output
         env:
           GH_TOKEN: ${{ github.token }}
+          ROUTE: ${{ inputs.route_chain }}
+          ROUTE_ARGS: ${{ inputs.route_args }}
+          SEED: ${{ matrix.seed }}
       - name: Seed speculative start saves across caseHash changes
-        run: bun tools/route-chain-plan.ts --seed-guesses "${{ inputs.route_chain }}" --seed "${{ matrix.seed }}" --args "${{ inputs.route_args }}" --hydrate-dir "${{ steps.hydrate.outputs.hydrate_dir }}"
+        run: bun tools/route-chain-plan.ts --seed-guesses "$ROUTE" --seed "$SEED" --args "$ROUTE_ARGS" --hydrate-dir "$HYDRATE_DIR"
+        env:
+          ROUTE: ${{ inputs.route_chain }}
+          ROUTE_ARGS: ${{ inputs.route_args }}
+          SEED: ${{ matrix.seed }}
+          HYDRATE_DIR: ${{ steps.hydrate.outputs.hydrate_dir }}
       - name: Run this slice of the missed segments
         timeout-minutes: 110
         run: |
@@ -565,12 +585,20 @@ jobs:
       - name: Hydrate empty segment cache from master artifact
         id: hydrate
         continue-on-error: true
-        run: bun tools/route-chain-plan.ts --hydrate "${{ inputs.route_chain }}" --seed "${{ matrix.seed }}" --out ".practice/route-chain/hydrate-s${{ matrix.seed }}" --args "${{ inputs.route_args }}" --github-output
+        run: bun tools/route-chain-plan.ts --hydrate "$ROUTE" --seed "$SEED" --out ".practice/route-chain/hydrate-s$SEED" --args "$ROUTE_ARGS" --github-output
         env:
           GH_TOKEN: ${{ github.token }}
+          ROUTE: ${{ inputs.route_chain }}
+          ROUTE_ARGS: ${{ inputs.route_args }}
+          SEED: ${{ matrix.seed }}
       - name: Check whether every segment is cached
         id: cache-check
-        run: bun tools/route-chain-plan.ts --check-cached "${{ inputs.route_chain }}" --seed "${{ matrix.seed }}" --args "${{ inputs.route_args }}" --hydrate-dir "${{ steps.hydrate.outputs.hydrate_dir }}" --github-output
+        run: bun tools/route-chain-plan.ts --check-cached "$ROUTE" --seed "$SEED" --args "$ROUTE_ARGS" --hydrate-dir "$HYDRATE_DIR" --github-output
+        env:
+          ROUTE: ${{ inputs.route_chain }}
+          ROUTE_ARGS: ${{ inputs.route_args }}
+          SEED: ${{ matrix.seed }}
+          HYDRATE_DIR: ${{ steps.hydrate.outputs.hydrate_dir }}
       # On a 100% cache-hit join (all segments valid after guess merge/hydration), skip setup-practice and engine pack.
       - id: setup
         if: steps.cache-check.outputs.need_engine == 'true'
@@ -594,6 +622,8 @@ jobs:
           ROUTE_CHAIN_GUESS_JOBS: '4'
           BENCH_SKIP_PLANNERS: '1'
       # Only save when at least one new segment variant was written; a 100% cache-hit run skips upload.
+      # A cache entry cannot change after it is saved, so the run id in the key lets each changed run add its segments;
+      # restore-keys take the newest entry of this route and seed. A fixed key would keep only the first save.
       - name: Check whether segment cache changed
         id: seg-changed
         if: ${{ !cancelled() }}
@@ -1088,6 +1118,42 @@ jobs:
             .practice/fleet-trade-capacity-*/transfer.err
             .practice/fleet-trade-capacity-*/auth-*.log
             .practice/fleet-trade-capacity-*/auth-*.err
+  # The one stable merge check: fails when a gate job failed or was cancelled, or when a gate job that the event needs
+  # did not succeed. A docs-only pull request needs only changes and doc-checks; the code gates are skipped there.
+  # Keep the job name: branch protection requires `ci-ok` by name. A dispatch run skips the gates, so its check has
+  # another name: a green `ci-ok` from a dispatch must not stand beside the pull request's `ci-ok` on the same commit.
+  # The job still runs on dispatch, because a skipped job publishes its check as skipped and a required check reads
+  # skipped as passed.
+  ci-ok:
+    name: ${{ github.event_name == 'workflow_dispatch' && 'ci-ok (dispatch)' || 'ci-ok' }}
+    needs: [changes, doc-checks, linux, windows, route-key-parity]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the gate job results
+        env:
+          EVENT: ${{ github.event_name }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          CHANGES: ${{ needs.changes.result }}
+          DOC_CHECKS: ${{ needs.doc-checks.result }}
+          LINUX: ${{ needs.linux.result }}
+          WINDOWS: ${{ needs.windows.result }}
+          PARITY: ${{ needs.route-key-parity.result }}
+        run: |
+          echo "event=$EVENT docs_only=$DOCS_ONLY changes=$CHANGES doc-checks=$DOC_CHECKS linux=$LINUX windows=$WINDOWS route-key-parity=$PARITY"
+          bad=0
+          for pair in "changes=$CHANGES" "doc-checks=$DOC_CHECKS" "linux=$LINUX" "windows=$WINDOWS" "route-key-parity=$PARITY"; do
+            case "${pair#*=}" in failure|cancelled) echo "::error::${pair%%=*} result is ${pair#*=}"; bad=1;; esac
+          done
+          need() { for pair in "$@"; do if [ "${pair#*=}" != "success" ]; then echo "::error::${pair%%=*} must succeed for $EVENT (docs_only=$DOCS_ONLY), result is ${pair#*=}"; bad=1; fi; done; }
+          if [ "$EVENT" = "pull_request" ]; then
+            need "changes=$CHANGES"
+            if [ "$DOCS_ONLY" = "true" ]; then need "doc-checks=$DOC_CHECKS"; else need "linux=$LINUX" "windows=$WINDOWS" "route-key-parity=$PARITY"; fi
+          elif [ "$EVENT" = "push" ]; then
+            need "linux=$LINUX" "windows=$WINDOWS"
+          fi
+          exit $bad
   # Records per-commit job timings and enforces loop wall/boot budgets on master pushes with zero PR critical-path cost.
   feedback-telemetry:
     needs: [linux, windows]
