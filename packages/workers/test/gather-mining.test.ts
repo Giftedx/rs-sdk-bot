@@ -2983,6 +2983,13 @@ test('essenceKnifeStand maps corners and far tiles to orthogonal side tiles and 
     expect(essenceKnifeStand(rock, { worldX: 2927, worldZ: 4822 })).toEqual({ x: 2927, z: 4820 });
 });
 
+test('banked rotation mining does not count a bankedId item held at the start as new output', async () => {
+    const { initialBankedCount } = await import('../src/gather/mining');
+    expect(initialBankedCount(5)).toBe(5);
+    expect(initialBankedCount(5, 2351)).toBe(0);
+    expect(initialBankedCount(0, 2351)).toBe(0);
+});
+
 test('the essence pickaxe buy takes rune at the exact price, which rune-pickaxe funds (32,000 and 35,000 coins)', () => {
     const levels = { mining: 91, attack: 99 };
     for (const coins of [32_000, 35_000]) {

@@ -1785,6 +1785,45 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":119,/.test(s),
     },
+    // The A/B pair of extra:smith-furnace-ab-iron: the same Smithing 96 to 99 from the Ardougne south bank, with Superheat
+    // on the walk from the zoo rocks in place of the Al Kharid furnace (205 bars, one nature rune each).
+    {
+      key: 'extra:smith-superheat-ab-iron',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/smith-iron-furnace.ts 99 0 iron SUPERHEAT=1'],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 },
+        skills: { Mining: 99, Smithing: 96, Magic: 66, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82, Agility: 75 },
+        bank: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 1387, count: 1 }, { id: 561, count: 205 }, { id: 995, count: 100 }],
+      },
+      pass: s => /ok=1 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"barsSuperheated":205,/.test(s),
+    },
+    // The candidate row smith-superheat-shop-99 (scripts/ironman-live-run/plan-stages.ts; plan-stages.test.ts holds the
+    // steps equal): Magic Guild staff of fire and 794 nature runes, then the zoo iron Superheat loop to Smithing 99 with
+    // 119 bars kept, from about the state the plan reaches its Smithing row in (Smithing 83 = 329,063 XP against
+    // IronHaggis's 328,860; Mining 61; Magic 66 for the guild door).
+    {
+      key: 'extra:smith-superheat-shop-99',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: [
+        'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000',
+        'scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=794 STOP_AT_TARGET=1 MAX_ITEMS=794 MAX_SPEND=71000 FLOAT=71000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000',
+        'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1',
+      ],
+      timeoutMs: 1_500_000,
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 },
+        skills: { Mining: 61, Smithing: 83, Magic: 66, Attack: 70, Strength: 70, Defence: 60, Hitpoints: 60, Agility: 40 },
+        bank: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 75000 }],
+      },
+      pass: s => /ok=3 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":119,/.test(s),
+    },
     // Strict rune-axe worker from bank-staged bronze pickaxe + knife + log (pre-rune-pickaxe route order).
     {
       key: 'extra:rune-axe-route',

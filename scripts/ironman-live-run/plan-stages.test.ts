@@ -9,8 +9,10 @@ import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/
 import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
+import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import {
-    CHEESE, LEATHER_GLOVES, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable,
+    CHEESE, LEATHER_GLOVES, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable,
     type RowStep,
 } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
@@ -30,8 +32,30 @@ describe('the optimized-order stage plan', () => {
         expect(new Set(planStages().map(s => s.id)).size).toBe(planStages().length);
         // Every planner activity has a row entry, and no entry names a row the planner does not have.
         const ids = new Set(loadIronmanActivities().map(a => a.id));
-        expect(Object.keys(PLAN_ROWS).filter(k => k !== START_ROW && !ids.has(k))).toEqual([]);
+        expect(Object.keys(PLAN_ROWS).filter(k => k !== START_ROW && !ids.has(k) && !PLAN_CANDIDATE_ROWS.has(k))).toEqual([]);
+        for (const id of PLAN_CANDIDATE_ROWS) expect(ids.has(id)).toBe(false);
         for (const id of ids) expect(PLAN_ROWS[id]).toBeDefined();
+    });
+
+    test('smith-superheat-shop-99 buys a staff of fire and a nature rune a bar, waits logged out on an empty shelf, and its bench case plays its steps', () => {
+        const plan = planSmithFurnaceLoop({ xpNow: SUPERHEAT_SHOP_FROM_XP, barsHave: 0, oresHave: 0, reserveIronBars: 119, superheat: true });
+        expect(SUPERHEAT_SHOP_NATURES).toBe(plan.ironBarsToSmelt);
+        expect(plan.ironOresNeeded).toBe(plan.ironBarsToSmelt);
+        const spec = PLAN_ROWS['smith-superheat-shop-99'] as { steps: { text: string; trains?: { skill: string; level: number } }[] };
+        const [staff, natures, smith] = spec.steps;
+        for (const [step, item, n] of [[staff!, 'Staff.of.fire', 1], [natures!, 'Nature.rune', SUPERHEAT_SHOP_NATURES]] as const) {
+            const parsed = parseStep(step.text);
+            expect(parsed.env.ITEMS).toBe(`^${item}$`);
+            expect(parsed.env.STOCK_TARGET).toBe(String(n));
+            expect(Number(parsed.env.OFFLINE_WAIT_TICKS)).toBeGreaterThan(0);
+            expect(parsed.args.slice(0, 2)).toEqual(['shop-buy', 'magic_guild']);
+        }
+        expect(parseStep(smith!.text).env.SUPERHEAT).toBe('1');
+        expect(smith!.trains).toEqual({ skill: 'Smithing', level: 99 });
+        const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:smith-superheat-shop-99')!;
+        expect(bench.scriptArgs).toEqual(spec.steps.map(s => s.text));
+        // The bench starts at Smithing 83, whose XP needs the same bars as the plan's start XP.
+        expect(planSmithFurnaceLoop({ xpNow: xpForLevel(bench.presetConfig!.skills!.Smithing!), barsHave: 0, oresHave: 0, superheat: true }).ironBarsToSmelt).toBe(SUPERHEAT_SHOP_NATURES);
     });
 
     test('every stage runs the row module and declares an output; quest points rise to 145', () => {
