@@ -156,14 +156,14 @@ function startWorker(): BunWorker {
     if (worker) return worker;
     // bunfig.toml preloads do not reach a Worker: it gets collision-lazy.ts itself (about 300 MB less heap).
     const w = new Worker(new URL('./route-worker.ts', import.meta.url).href, { preload: [new URL('./collision-lazy.ts', import.meta.url).href] } as WorkerOptions) as BunWorker;
-    w.onmessage = (e: MessageEvent<{ id: number; plan?: unknown; reason?: string; result?: unknown; error?: string }>) => {
+    w.onmessage = (e: MessageEvent<{ id: number; plan?: unknown; reason?: string; result?: unknown; error?: string; timing?: object }>) => {
         if (worker !== w) return;
         const p = workerPending.get(e.data.id);
         if (!p) return;
         workerPending.delete(e.data.id);
         if (e.data.error) p.reject(Error(`route worker: ${e.data.error}`));
         else if ('result' in e.data) p.resolve(e.data.result);
-        else if (p.withMeta) p.resolve({ plan: e.data.plan ?? null, ...(e.data.reason ? { reason: e.data.reason } : {}) });
+        else if (p.withMeta) p.resolve({ plan: e.data.plan ?? null, ...(e.data.reason ? { reason: e.data.reason } : {}), ...(e.data.timing ? { timing: e.data.timing } : {}) });
         else p.resolve(e.data.plan ?? null);
         if (!workerPending.size) { w.unref(); workerIdle = setTimeout(() => { if (!workerPending.size) stopWorker(w); }, routeWorkerIdleMs()); (workerIdle as { unref?(): void }).unref?.(); }
     };

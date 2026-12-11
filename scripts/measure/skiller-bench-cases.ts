@@ -575,6 +575,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return r.ok === true && r.level >= 35 && r.mined >= 40 && r.consumed >= 40 && r.crafted >= 40 && !/dueling-tele/.test(s);
       },
     }),
+    // A Fire-phase restart outside the Fire ruins with the essence already banked: the first bank is Al Kharid.
+    skiller('runecraft', 'fire-yanille', 'fresh_lumbridge', ['71', 'CAP=4000'], {
+      key: 'extra:rc-fire-yanille-restart',
+      presetConfig: {
+        position: { x: 3310, z: 3252, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Runecraft: 70, Magic: 66, Mining: 41, Hitpoints: 60, Defence: 40, Agility: 50 },
+        bank: [{ id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1442, count: 1 }, { id: 1436, count: 300 }, { id: 995, count: 100 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^STRICT_FIRE_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        return r.ok === true && r.level >= 71 && r.mined === 0 && r.consumed >= 1;
+      },
+    }),
     skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=body', 'ESSENCE_TARGET=54', 'CAP=3000'], {
       key: 'extra:rc-body-edgeville',
       presetConfig: {
@@ -1552,6 +1568,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:giant-bury-reconcile-from-bow', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '3000', 'giant', 'MAX_KILLS=400', 'BURY_BONES=1', 'BANK_PACK=1', 'RECONCILE_LOADOUT=1', 'PRAYER_TARGET=41'], output: /kills=(\d+)/, timeoutMs: 600_000,
       pass: s => ok(s) && /targetMet=true/.test(s) && /kills=(?:[1-9]|[1-3]\d)\b/.test(s),
       presetConfig: { position: { x: 3092, z: 3496, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 40 }, equipment: [{ id: 861, count: 1, slot: 3 }, { id: 884, count: 35, slot: 13 }], bank: [{ id: 1287, count: 1 }, { id: 333, count: 200 }] } },
+    // Every melee board complete and Ranged open: the aio-fighter giant run (runMeleeGatherCli) picks the open-board kit
+    // at its start, wields the magic shortbow and iron arrows from the pack in place of the sword, and fights with the
+    // bow (packages/workers/src/combat/open-board-kit.ts). The pass needs the ranged pick at the start, before any kill.
+    // The run reads no bank before its first bank trip (bankObservation is null with the bank closed), so the bow
+    // starts in the pack.
+    { key: 'extra:giant-open-ranged-bow', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '1500', 'giant', 'MAX_KILLS=15'], output: /kills=(\d+)/, timeoutMs: 600_000,
+      pass: s => ok(s) && /OPEN_BOARD_KIT \{"style":"ranged","target":"[a-z_]+","at":"start"\}/.test(s) && /kills=(?:1[0-9]|[2-9]\d)\b/.test(s),
+      presetConfig: { position: { x: 3092, z: 3496, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 70, Prayer: 40 }, equipment: [{ id: 1287, count: 1, slot: 3 }],
+        inventory: [{ id: 861, count: 1 }, { id: 884, count: 300 }], bank: [{ id: 884, count: 300 }, { id: 333, count: 200 }] } },
     // A giant run that starts upstairs beside the Camelot Castle chapel altar (2749,3497,1), where the Ironman account
     // logged out after an altar recharge: the fight walks down before its Edgeville travel.
     { key: 'extra:giant-bury-from-camelot-upstairs', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '3000', 'giant', 'MAX_KILLS=400', 'BURY_BONES=1', 'BANK_PACK=1', 'RECONCILE_LOADOUT=1', 'PRAYER_TARGET=41'], output: /kills=(\d+)/, timeoutMs: 600_000,

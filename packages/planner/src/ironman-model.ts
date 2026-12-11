@@ -39,6 +39,7 @@ import {
     loadTravel,
     newCoinState,
     recordCoins,
+    shelfCapStart,
     shelfUnitPrice,
     simCheckpoints,
     skillEntries,
@@ -81,8 +82,9 @@ function smithScore(
     dependents: ReadonlyMap<string, number>,
     mode: Mode,
     spare: SpareState,
+    trainXp?: number,
 ): number {
-    const { rawWork, setup, gained } = stepDemandAndGain(a, xp, mode, spare);
+    const { rawWork, setup, gained } = stepDemandAndGain(a, xp, mode, spare, trainXp);
     let effectiveTicks = rawWork + setup;
     if (a.inside && setup === 0 && prevId === a.inside) effectiveTicks = 0;
 
@@ -119,13 +121,13 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
             throw new Error(`No eligible activity left in greedy construction after ${out.length} steps`);
         }
 
-        const scored = eligible.map(a => ({ a, score: smithScore(a, xp, qp, prevId, dependents, mode, spare) }));
+        const scored = eligible.map(a => ({ a, score: smithScore(a, xp, qp, prevId, dependents, mode, spare, stepCoins(a, xp, coinState).need) }));
         scored.sort((x, y) => x.score - y.score || x.a.guideOrder - y.a.guideOrder);
 
         const chosen = scored[0]!.a;
         const chosenCoin = stepCoins(chosen, xp, coinState);
         recordCoins(chosen, xp, coinState, chosenCoin.units);
-        const { gained, rawWork, setup, spareOut } = stepDemandAndGain(chosen, xp, mode, spare);
+        const { gained, rawWork, setup, spareOut } = stepDemandAndGain(chosen, xp, mode, spare, chosenCoin.need);
         for (const [uid, units] of spareOut) spare.units.set(uid, units);
         done.add(chosen.id);
         out.push(chosen.id);
@@ -156,7 +158,7 @@ export function slideToFeasible(seed: readonly string[], byId: ReadonlyMap<strin
         const chosen = pending.splice(i, 1)[0]!;
         const chosenCoin = stepCoins(chosen, xp, coinState);
         recordCoins(chosen, xp, coinState, chosenCoin.units);
-        const { gained, rawWork, setup, spareOut } = stepDemandAndGain(chosen, xp, mode, spare);
+        const { gained, rawWork, setup, spareOut } = stepDemandAndGain(chosen, xp, mode, spare, chosenCoin.need);
         for (const [uid, units] of spareOut) spare.units.set(uid, units);
         done.add(chosen.id);
         out.push(chosen.id);
@@ -569,13 +571,16 @@ function compileFastSim(
     const coinGainFixed = new Float64Array(N);
     const coinPerTick = new Float64Array(N);
     const coinFarm = new Uint8Array(N);
-    // Each row's shelves (coinShelves): shelf slot, unit cost, unit XP and the price prefix sums of its first 500 units.
+    // Each row's shelves (coinShelves): shelf slot, unit cost, unit XP, stock (Infinity with none), the first sale at
+    // the price cap (shelfCapStart) and the price prefix sums of the units before it.
     const shelfIdx: Int32Array[] = new Array(N);
     const shelfUnitCost: Float64Array[] = new Array(N);
     const shelfUnitXp: Float64Array[] = new Array(N);
+    const shelfStock: Float64Array[] = new Array(N);
+    const shelfCap: Int32Array[] = new Array(N);
     const shelfMap = new Map<string, number>();
     const shelfPrefixes: Float64Array[][] = new Array(N);
-    const shelfPreCache = new Map<number, Float64Array>();
+    const shelfPreCache = new Map<string, Float64Array>();
 
     const backTrainSlot = new Int32Array(N);
     backTrainSlot.fill(-1);
@@ -639,6 +644,8 @@ function compileFastSim(
         const sIdx = new Int32Array(shelves.length);
         const sCost = new Float64Array(shelves.length);
         const sXp = new Float64Array(shelves.length);
+        const sStock = new Float64Array(shelves.length);
+        const sCap = new Int32Array(shelves.length);
         const sPre: Float64Array[] = [];
         shelves.forEach((s, j) => {
             let sId = shelfMap.get(s.id);
@@ -646,17 +653,23 @@ function compileFastSim(
             sIdx[j] = sId;
             sCost[j] = s.cost;
             sXp[j] = s.unitXp;
-            let pre = shelfPreCache.get(s.cost);
+            sStock[j] = s.stock ?? Number.POSITIVE_INFINITY;
+            const cap = shelfCapStart(s.delta);
+            sCap[j] = cap;
+            const key = `${s.cost}/${s.delta ?? 10}`;
+            let pre = shelfPreCache.get(key);
             if (!pre) {
-                pre = new Float64Array(501);
-                for (let k = 0; k < 500; k++) pre[k + 1] = pre[k]! + shelfUnitPrice(s.cost, k);
-                shelfPreCache.set(s.cost, pre);
+                pre = new Float64Array(cap + 1);
+                for (let k = 0; k < cap; k++) pre[k + 1] = pre[k]! + shelfUnitPrice(s.cost, k, s.delta);
+                shelfPreCache.set(key, pre);
             }
             sPre.push(pre);
         });
         shelfIdx[i] = sIdx;
         shelfUnitCost[i] = sCost;
         shelfUnitXp[i] = sXp;
+        shelfStock[i] = sStock;
+        shelfCap[i] = sCap;
         shelfPrefixes[i] = sPre;
     }
     const shelfCount = shelfMap.size;
@@ -924,8 +937,15 @@ function compileFastSim(
             let coinGain = coinGainFixed[u]!;
             const trSk = trainSkill[u]!;
             const hasTr = hasTrain[u]!;
-            const need = hasTr ? Math.max(0, trainTargetXp[u]! - workXp[trSk]!) : 0;
+            let need = hasTr ? Math.max(0, trainTargetXp[u]! - workXp[trSk]!) : 0;
             const sIdxs = shelfIdx[u]!;
+            // trainNeed: no more XP than the units left on a shelf with a stock give.
+            for (let j = 0; j < sIdxs.length && need > 0; j++) {
+                const stock = shelfStock[u]![j]!;
+                if (stock === Number.POSITIVE_INFINITY) continue;
+                const soldNow = workSold[sIdxs[j]!]! >= 0 ? workSold[sIdxs[j]!]! : 0;
+                need = Math.min(need, Math.max(0, stock - soldNow) * shelfUnitXp[u]![j]!);
+            }
             if (need > 0) {
                 for (let j = 0; j < sIdxs.length; j++) {
                     const sIdx = sIdxs[j]!;
@@ -933,11 +953,12 @@ function compileFastSim(
                     const kSold0 = workSold[sIdx]! >= 0 ? workSold[sIdx]! : 0;
                     const kEndSold = kSold0 + shelfUnits;
                     const pre = shelfPrefixes[u]![j]!;
-                    if (kEndSold <= 500) {
+                    const cap = shelfCap[u]![j]!;
+                    if (kEndSold <= cap) {
                         cost += pre[kEndSold]! - pre[kSold0]!;
                     } else {
-                        if (kSold0 < 500) cost += pre[500]! - pre[kSold0]!;
-                        const tailStart = kSold0 > 500 ? kSold0 : 500;
+                        if (kSold0 < cap) cost += pre[cap]! - pre[kSold0]!;
+                        const tailStart = kSold0 > cap ? kSold0 : cap;
                         cost += (kEndSold - tailStart) * Math.floor((6000 * shelfUnitCost[u]![j]!) / 1000);
                     }
                 }

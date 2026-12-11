@@ -66,6 +66,13 @@ function legendsPrepCases(): BenchCase[] {
     prepCase('yanille-resume', { x: 2615, z: 9571 }, withPots),
     prepCase('druid-tower-resume', { x: 2562, z: 3356 }, withPots),
     prepCase('lockpick', { x: 2612, z: 3092 }, withPots.filter(i => i.id !== LEGENDS_ITEMS.lockpick && i.id !== LEGENDS_ITEMS.soul)),
+    // Regicide prep with every item but the 5 law runes: the laws come from Lundail (the Ardougne lever and the Mage Arena
+    // cellar), not from Taverley druid kills.
+    { key: 'extra:regicide-prep-lundail', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_regicide!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
+        bank: [{ id: 3206, count: 1 }, { id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 },
+          { id: 1759, count: 4 }, { id: 1333, count: 1 }, { id: 1163, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }] },
+      pass: s => ok(s) && /^REGICIDE_PREP_LUNDAIL .*"laws":([5-9]|\d{2,})\}$/m.test(s) },
   ];
 }
 
@@ -347,6 +354,12 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:sweep-elena-draynor-partial', script: 'scripts/aio-quester.ts', preset: 'quest_elena', scriptArgs: ['sweep', 'elena'], pass: ok, timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_elena!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { ...PRESETS.quest_elena!.skills, Magic: 59 },
         bank: [...(PRESETS.quest_elena!.inventory ?? []).filter(i => ![2126, 1975, 231].includes(i.id)), { id: 563, count: 1 }, { id: 556, count: 5 }, { id: 995, count: 5000 }] } },
+    // The Tourist Trap from Lumbridge with the Shantay buys and two gathers (a hammer spawn, feathers by kill under
+    // QUEST_SWEEP_STRICT_SOURCES=1): the Shantay buys come after the gathers, at the start.
+    { key: 'extra:sweep-desertrescue-lumbridge', script: 'scripts/aio-quester.ts', preset: 'quest_desertrescue', scriptArgs: ['sweep', 'desertrescue'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3222, z: 3218, level: 0 }, inventory: [], equipment: [{ id: 1333, count: 1, slot: 3 }],
+        bank: [...(PRESETS.quest_desertrescue!.inventory ?? []).filter(i => ![2347, 314, 1823].includes(i.id)), { id: 995, count: 2000 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_GATHER_WALK [\s\S]*^QUEST_SWEEP_BUY \{"item":1823,/m.test(s) },
     { key: 'extra:sweep-tree-ardougne', script: 'scripts/aio-quester.ts', preset: 'quest_tree', scriptArgs: ['sweep', 'tree'], pass: ok, timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_tree!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [], skills: { ...PRESETS.quest_tree!.skills, Magic: 59, Prayer: 99 },
         bank: [...(PRESETS.quest_tree!.inventory ?? []).filter(i => i.id !== 2434), { id: 1387, count: 1 }] } },
@@ -573,6 +586,13 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:herogloves-owned-sweep', script: 'scripts/aio-quester.ts', preset: 'quest_herogloves-owned', scriptArgs: ['sweep', 'herogloves-owned'], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS['quest_herogloves-owned']!, position: { x: 2726, z: 3492, level: 0 }, inventory: [], bank: PRESETS['quest_herogloves-owned']!.inventory,
         equipment: [{ id: 1163, count: 1, slot: 0 }, { id: 1127, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }] } },
+    // The Tourist Trap sweep from the Shantay Pass with no hammer (IronHaggis stage 13): the nearest hammer spawns
+    // (2989,3061 and 2963,3058) have no route, and the gather takes the hammer at 2975,3368,1. The live stage ran with
+    // QUEST_SWEEP_STRICT_SOURCES=1 and 645 coins.
+    { key: 'extra:sweep-desertrescue-hammer-shantay', script: 'scripts/aio-quester.ts', preset: 'quest_desertrescue', scriptArgs: ['sweep', 'desertrescue', 'QUEST_SWEEP_STRICT_SOURCES=1'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3304, z: 3124, level: 0 },
+        inventory: [...(PRESETS.quest_desertrescue!.inventory ?? []).filter(i => i.id !== 2347), { id: 995, count: 645 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_GATHER \{"item":2347,"how":"spawn","count":1,"held":1/m.test(s) },
     // Goblin Diplomacy from the Draynor bank with no goblin mail: the three mail come from the Goblin Village goblins (10 of
     // 128, goblin.rs2 goblin_village_drop_table), not the nearer Lumbridge ones (5 of 128).
     { key: 'extra:sweep-gobdip-draynor', script: 'scripts/aio-quester.ts', preset: 'quest_gobdip', scriptArgs: ['sweep', 'gobdip'], timeoutMs: 900_000,

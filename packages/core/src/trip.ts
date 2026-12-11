@@ -32,7 +32,7 @@ const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - 
 
 export type BankStock = { coins: number; items?: Record<string, number> };
 export type TripPlan = { cost: number; legs: Leg[]; bank?: { at: Tile; coins: number; items: Record<string, number>; then: Leg[] } };
-const BANK_ITEM_CAP = 100; // runes or passes a plan may count on taking from the bank
+export const BANK_ITEM_CAP = 100; // runes or passes a plan may count on taking from the bank
 
 export function bankStopSlotsNeeded(
     acct: Pick<Account, 'coins' | 'counts' | 'items' | 'packSlots'>,
@@ -116,7 +116,9 @@ export function knownBanks(): Tile[] {
 }
 
 export type PlanFailureReason = 'no_route' | 'budget';
-export type PlanTripOutcome = { plan: TripPlan; reason?: undefined } | { plan: null; reason: PlanFailureReason };
+// `truncated`: a search ran out of time before the plan was found or before a cheaper bank stop was ruled out, so the
+// plan is not known to be the cheapest.
+export type PlanTripOutcome = { plan: TripPlan; reason?: undefined; truncated?: true } | { plan: null; reason: PlanFailureReason };
 
 export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Account, stock: BankStock | undefined, bankTiles: Tile[] = knownBanks(), nearest = 3, routeOpts?: RouteOptions): PlanTripOutcome {
     const held = acct.coins ?? 0, take = Math.min(stock?.coins ?? 0, Math.max(0, TRIP_COINS - held));
@@ -228,7 +230,8 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
         else if (r && (!best || r.cost < best.cost)) best = r;
         if (best && best.cost - BANK_STOP_COST <= 0) break;
     }
-    return best ? { plan: best } : { plan: null, reason: budgetHit ? 'budget' : 'no_route' };
+    if (best) return budgetHit ? { plan: best, truncated: true } : { plan: best };
+    return { plan: null, reason: budgetHit ? 'budget' : 'no_route' };
 }
 
 export function planTrip(world: World, from: Tile, to: Tile, acct: Account, stock: BankStock | undefined, bankTiles: Tile[] = knownBanks(), nearest = 3, routeOpts?: RouteOptions): TripPlan | null {

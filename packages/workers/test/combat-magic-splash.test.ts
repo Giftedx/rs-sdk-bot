@@ -238,3 +238,65 @@ test('runSplash skips Ardougne north bank when player already wears covering sta
         clearInterval(timer);
     }
 });
+
+test('runSplash reads the nearest bank for a covering staff before any walk to Varrock West for Zaff', async () => {
+    let tick = 0;
+    const walks: { x: number; z: number }[] = [];
+    const listeners = new Set<() => void>();
+    const inv: any[] = [];
+    const eq: any[] = [];
+    const bank = [
+        { id: 1385, name: 'Staff of earth', count: 1 },
+        { id: BODY, name: 'Body rune', count: 10 },
+        { id: WATER, name: 'Water rune', count: 20 },
+    ];
+    const timer = setInterval(() => {
+        tick++;
+        for (const fn of [...listeners]) fn();
+    }, 1);
+    // The Wizards' Tower: east of x 3040, so the worker may walk to Zaff.
+    const player = { worldX: 3109, worldZ: 3159, level: 0, lifeId: 1, respawnCount: 0 };
+    let bankOpen = false;
+    let gen = 1;
+    const s: any = {
+        tick: () => tick,
+        ended: new Promise<void>(() => {}),
+        onTick: (fn: () => void) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
+        bankObservation: () => (bankOpen ? { generation: gen, items: bank } : null),
+        sdk: {
+            getState: () => ({ tick, player, inventory: inv, equipment: eq, bank: { isOpen: bankOpen, items: bank }, nearbyNpcs: [], nearbyLocs: [], nearbyPlayers: [], gameMessages: [] }),
+            getInventory: () => inv,
+            getEquipment: () => eq,
+            getSkill: (n: string) => ({ level: n === 'Magic' ? 98 : 99, baseLevel: n === 'Magic' ? 98 : 99 }),
+            getSkillXp: (n: string) => (n === 'Magic' ? xpForLevel(99) - 700 : xpForLevel(99)),
+        },
+        bot: {
+            openBank: async () => { bankOpen = true; gen++; return { success: true }; },
+            closeBank: async () => { bankOpen = false; return { success: true }; },
+            depositItem: async () => ({ success: true }),
+            withdrawItem: async () => ({ success: true }),
+        },
+    };
+    try {
+        await runSplash(s as CombatSession, {
+            target: 99,
+            cap: 500,
+            walkTo: async spot => {
+                walks.push({ x: spot.x, z: spot.z });
+                player.worldX = spot.x;
+                player.worldZ = spot.z;
+                return true;
+            },
+            stop: () => true,
+        }).catch(() => undefined);
+        expect(walks.length).toBeGreaterThan(0);
+        // First stop: a bank nearer than Varrock West; never Varrock West, because the bank holds the staff.
+        expect(Math.max(Math.abs(walks[0]!.x - 3109), Math.abs(walks[0]!.z - 3159))).toBeLessThan(277);
+        expect(walks).not.toContainEqual({ x: 3185, z: 3436 });
+    } finally {
+        clearInterval(timer);
+    }
+});

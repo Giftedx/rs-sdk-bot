@@ -17,6 +17,7 @@ import {
     withdrawIdsChecked,
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
+import { LUNDAIL_SLASH, acquireCosmicRunes, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { openQuest } from '../generated/quest-lib';
 
 export const REGICIDE_PREP_ITEMS = {
@@ -189,6 +190,17 @@ async function obtainKoftikArrows(
     }
 }
 
+// The law runes short come from Lundail first when the bank holds a slash item for the webs and the coins: one trip
+// through the Ardougne lever (about 220 ticks from the Ardougne bank) against about 1,650 ticks of Taverley druid kills
+// for 5 laws. A Lundail shelf at 0 sells nothing, and the druids make up the rest. The buy also replaces the laws that
+// the Ardougne Teleport to the lever spends (legends-prep.ts lundailTravelLaws), so the coins cover those too.
+export function lundailLawTrip(bank: Readonly<Record<number, number>>, want: number): number {
+    const short = want - (bank[REGICIDE_PREP_ITEMS.law] ?? 0);
+    if (short <= 0 || !LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return 0;
+    // A law rune's value is 40; a shop sells at up to about twice its value, and the trip keeps a margin.
+    return (bank[REGICIDE_PREP_ITEMS.coins] ?? 0) >= (short + lundailTravelLaws(bank)) * 100 ? short : 0;
+}
+
 async function ensureBankLaws(
     q: QuestPrepHandle,
     initialBank: Record<number, number>,
@@ -197,6 +209,16 @@ async function ensureBankLaws(
 ): Promise<Record<number, number>> {
     let bank = initialBank;
     if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) >= want) return bank;
+    const lundail = lundailLawTrip(bank, want);
+    if (lundail > 0) {
+        await acquireCosmicRunes(q, bank, 0, lundail);
+        bank = await openBankChecked(q, 'post lundail law bank', returnBank);
+        await unequipAll(q);
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+        console.log(`REGICIDE_PREP_LUNDAIL ${JSON.stringify({ want, short: lundail, laws: bank[REGICIDE_PREP_ITEMS.law] ?? 0 })}`);
+        if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) >= want) return bank;
+    }
     const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
     for (let round = 0; round < 5 && (bank[REGICIDE_PREP_ITEMS.law] ?? 0) < want; round++) {
         const startLaws = bank[REGICIDE_PREP_ITEMS.law] ?? 0;

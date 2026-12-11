@@ -12,7 +12,7 @@ import type { Tile } from '../../../core/src/world';
 import { ESSENCE_SITES, type EssenceSite, parseEssenceSite, runEssenceGatherer } from '../gather/mining';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { isStopFilePresent } from '../stop';
-import { AIR, ESSENCE, RING_OF_DUELING_IDS, nearestBankForAltar } from './altars';
+import { AIR, ALL_ALTARS_BY_NAME, ESSENCE, RING_OF_DUELING_IDS, insideRuneAltar, nearestBankForAltar } from './altars';
 import { RUNE_BANK_XP_RATE, runeBankTarget, runRuneBankCraft } from './bank-craft';
 import { type RunecraftExternalDeps, xpForLevel } from './types';
 import { countById } from '../../../core/src/inventory-count';
@@ -475,14 +475,15 @@ export async function runStrictFireRunecraft(
     const magicLevel = () => s.sdk.getSkill('Magic')?.baseLevel ?? 1;
     const invCount = (id: number) => countById(s.sdk.getInventory(), id);
     let lastKnownBankItems: readonly { id: number; count: number }[] = s.bankObservation?.()?.items ?? [];
+    let bankSeen = false;
     const bankItemsNow = () => {
         const cur = s.bankObservation?.()?.items;
-        if (cur) lastKnownBankItems = cur;
+        if (cur) { lastKnownBankItems = cur; bankSeen = true; }
         return cur ?? lastKnownBankItems;
     };
     const offBankWatch = s.onTick(() => {
         const cur = s.bankObservation?.()?.items;
-        if (cur) lastKnownBankItems = cur;
+        if (cur) { lastKnownBankItems = cur; bankSeen = true; }
     });
     const bankCount = (id: number) => countById(bankItemsNow(), id);
 
@@ -630,10 +631,35 @@ export async function runStrictFireRunecraft(
     const siteOverride = options.site ?? (process.env.ESSENCE_SITE ? parseEssenceSite(process.env.ESSENCE_SITE) : undefined);
 
     try {
-    if (!s.bankObservation?.()) {
+    // A start inside the Air or Fire altar crafts the held essence and leaves by the portal before any travel.
+    const startAltar = (['fire', 'air'] as const).find(n => insideRuneAltar(ALL_ALTARS_BY_NAME.get(n)!, pos()));
+    if (startAltar && invCount(ESSENCE) > 0 && !stop()) {
+        const held = invCount(ESSENCE);
+        const resumeRes = await craft(s, startAltar === 'air' ? airLevel : targetLevel, {
+            altar: startAltar,
+            essenceTarget: held,
+            cap: remainingCap(),
+            stop,
+            deps: deps.runecraftDeps,
+        });
+        totalConsumed += resumeRes.consumed;
+        totalCrafted += resumeRes.crafted;
+        totalTrips += resumeRes.trips;
+        console.log('STRICT_FIRE_ALTAR_RESUME ' + JSON.stringify({ altar: startAltar, held, ok: resumeRes.ok, consumed: resumeRes.consumed, failure: 'failure' in resumeRes ? resumeRes.failure : undefined }));
+        check('altar-resume');
+    }
+    if (!bankSeen && !s.bankObservation?.()) {
         const near = nearestKnownBank(pos());
         const siteBank = ESSENCE_SITES[siteOverride ?? (magicLevel() >= ESSENCE_SITES.distentor.minMagic ? 'distentor' : 'aubury')].bank;
-        const targetBank: Tile = near && pos() && cheb(pos()!, near) <= 30 ? near : { x: siteBank.x, z: siteBank.z, level: 0 };
+        const siteTile: Tile = { x: siteBank.x, z: siteBank.z, level: 0 };
+        // The row mines all its essence before the Air phase, so at the Fire unlock the Fire bank is the usual restart bank.
+        const fireBank = nearestBankForAltar('fire');
+        const p0 = pos();
+        const targetBank: Tile = near && p0 && cheb(p0, near) <= 30
+            ? near
+            : p0 && rcLevel() >= airLevel && cheb(p0, fireBank) < cheb(p0, siteTile)
+                ? fireBank
+                : siteTile;
         if (pos() && cheb(pos()!, targetBank) > 12) {
             const tr = await travel(s, targetBank);
             if (!tr.ok) throw Error(`route refusal initial bank: ${tr.detail ?? 'walk failed'}`);

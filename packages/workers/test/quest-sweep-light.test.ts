@@ -437,6 +437,32 @@ test('the sweep reads the bank view before its walk and decides before any bank 
     expect(decide).toBeLessThan(deposit);
 });
 
+// A seller at the quest start (Shantay for the Tourist Trap) is the last stop unless a gather uses its item.
+test('buys from a seller at the quest start run after the gathers; a gather input or a far seller runs first', async () => {
+    const { buysAtStart } = await import('../src/quest/sweep-plan');
+    const start = { x: 3303, z: 3112, level: 0 };
+    const shantay = { x: 3304, z: 3124, level: 0 };
+    const buy = (id: number, tile: { x: number; z: number; level: number }) => ({ id, count: 1, name: String(id), npcId: 1, npc: 'n', tile });
+    const buys = [buy(1823, shantay), buy(1854, shantay), buy(2347, { x: 2975, z: 3368, level: 0 }), buy(1925, shantay)];
+    const order = buysAtStart(buys, start, new Set([1925]), 2);
+    expect(order.late.map((b) => b.id)).toEqual([1823, 1854]);
+    expect(order.early.map((b) => b.id)).toEqual([2347, 1925]);
+    expect(buysAtStart(buys, start, new Set(), 0).late).toEqual([]);
+    expect(buysAtStart([buy(1823, { ...shantay, level: 1 })], start, new Set(), 1).late).toEqual([]);
+});
+
+test('a late buy that a gather replan already bought is not bought again', async () => {
+    const { lessBought } = await import('../src/quest/sweep-plan');
+    const shantay = { x: 3304, z: 3124, level: 0 };
+    const buy = (id: number, count: number) => ({ id, count, name: String(id), npcId: 1, npc: 'n', tile: shantay });
+    const late = [buy(1823, 3), buy(1854, 1), buy(1833, 1)];
+    // The replan bought all 3 waterskins and an item that is not a late buy: the late pass buys the other two.
+    expect(lessBought(late, [{ id: 1823, count: 3 }, { id: 1925, count: 1 }]).map((b) => [b.id, b.count])).toEqual([[1854, 1], [1833, 1]]);
+    // A part buy leaves the rest.
+    expect(lessBought(late, [{ id: 1823, count: 1 }]).map((b) => [b.id, b.count])).toEqual([[1823, 2], [1854, 1], [1833, 1]]);
+    expect(lessBought(late, [])).toEqual(late);
+});
+
 test('buyFromShops asks for the drained wait when the only unmarked seller is one the account cannot use', async () => {
     resetDrainedShopsForTest();
     const now = Date.now();

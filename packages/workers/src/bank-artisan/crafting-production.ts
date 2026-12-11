@@ -2052,6 +2052,58 @@ export const SHOP_COINS = 100;
 const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 };
 const TANNER = { x: 3274, z: 3191, level: 0 };
 const DOMMIK = { x: 3320, z: 3194, level: 0 };
+const VARROCK_FANCY_DRESS = { x: 3281, z: 3398, level: 0 };
+
+/**
+ * The shops that sell the needle and thread of a d'hide craft, in the order the leg tries them: Dommik beside the
+ * Al Kharid bank, then the Varrock fancy dress shop (thread only: varrock.inv fancyclothesstore stocks 100).
+ */
+export const CRAFT_SUPPLY_SHOPS = [
+    { label: "Dommik's store", npc: /^dommik$/i, tile: DOMMIK, needle: true },
+    { label: 'the Varrock fancy dress shop', npc: /^fancy dress shop owner$/i, tile: VARROCK_FANCY_DRESS, needle: false },
+] as const;
+
+/**
+ * Buys a missing needle and thread up to `want.thread` held. A shop with an empty shelf sends the leg to the next
+ * shop that sells the item; no shop after Dommik sells a needle.
+ */
+export async function buyNeedleAndThread(
+    s: Session,
+    want: { needle: boolean; thread: number },
+    go: (to: { x: number; z: number; level: number }, label: string) => Promise<void>,
+    waitFor: (pred: () => boolean, timeoutTicks: number) => Promise<boolean>,
+): Promise<{ ok: boolean; spent: number; detail: string }> {
+    const held = (id: number) => countById(s.sdk.getInventory(), id);
+    const needleShort = () => want.needle && held(NEEDLE) < 1;
+    const threadShort = () => held(THREAD) < want.thread;
+    const tried: string[] = [];
+    let spent = 0;
+    for (const shop of CRAFT_SUPPLY_SHOPS) {
+        if (!needleShort() && !threadShort()) break;
+        if (needleShort() && !shop.needle) break;
+        await go(shop.tile, shop.label);
+        const open = await s.bot.openShop(shop.npc);
+        if (!open.success) {
+            tried.push(`${shop.label}: ${open.message}`);
+            continue;
+        }
+        const coins = held(COINS);
+        if (shop.needle && needleShort()) {
+            await s.bot.buyFromShop(/^needle$/i, 1);
+            await waitFor(() => held(NEEDLE) > 0, 6);
+        }
+        if (threadShort()) {
+            await s.bot.buyFromShop(/^thread$/i, want.thread - held(THREAD));
+            await waitFor(() => held(THREAD) >= want.thread, 6);
+        }
+        await s.bot.closeShop();
+        await waitFor(() => !s.sdk.getState()?.shop?.isOpen, 10);
+        spent += coins - held(COINS);
+        tried.push(`${shop.label}: needle=${held(NEEDLE)} thread=${held(THREAD)}`);
+    }
+    const ok = !needleShort() && !threadShort();
+    return { ok, spent, detail: `needle=${held(NEEDLE)} thread=${held(THREAD)} of ${want.thread} (${tried.join('; ')})` };
+}
 
 function planFor(
     pieces: readonly DhideTierPiece[],
@@ -2213,23 +2265,9 @@ export async function runBlackDhideSetsSession(
         if (needle || plan.thread > 0) {
             await take(COINS, Math.min(SHOP_COINS, banked(COINS)));
             if (!hasDirectChannel(s)) await closeBank();
-            await go(DOMMIK, "Dommik's store");
-            const shop = await s.bot.openShop(/^dommik$/i);
-            if (!shop.success) throw Error(`dommik shop: ${shop.message}`);
-            const coins = held(COINS);
-            if (needle) {
-                await s.bot.buyFromShop(/^needle$/i, 1);
-                await waitFor(() => held(NEEDLE) > 0, 6);
-            }
-            if (plan.thread > 0) {
-                await s.bot.buyFromShop(/^thread$/i, plan.thread);
-                await waitFor(() => held(THREAD) >= plan.thread, 6);
-            }
-            await s.bot.closeShop();
-            spent += coins - held(COINS);
-            if ((needle && held(NEEDLE) < 1) || held(THREAD) < plan.thread) {
-                throw Error(`dommik: needle=${held(NEEDLE)} thread=${held(THREAD)} of ${plan.thread}`);
-            }
+            const bought = await buyNeedleAndThread(s, { needle, thread: plan.thread }, go, waitFor);
+            spent += bought.spent;
+            if (!bought.ok) throw Error(`craft shops: ${bought.detail}`);
             await go(AL_KHARID_BANK, 'the Al Kharid bank');
             await openBank('shop');
             await bankPack('shop');
@@ -2401,24 +2439,9 @@ export async function runBlackDhideSetsCli(
         if (needle || plan.thread > 0) {
             await take(COINS, Math.min(SHOP_COINS, banked(COINS)));
             if (!hasDirectChannel(s)) await closeBank();
-            await go(DOMMIK, "Dommik's store");
-            const shop = await s.bot.openShop(/^dommik$/i);
-            if (!shop.success) await q.fail(`dommik shop: ${shop.message}`);
-            const coins = held(COINS);
-            if (needle) {
-                await s.bot.buyFromShop(/^needle$/i, 1);
-                await q.waitUntil(() => held(NEEDLE) > 0, 6);
-            }
-            if (plan.thread > 0) {
-                await s.bot.buyFromShop(/^thread$/i, plan.thread);
-                await q.waitUntil(() => held(THREAD) >= plan.thread, 6);
-            }
-            await s.bot.closeShop();
-            await q.waitUntil(() => !q.st()?.shop?.isOpen, 10);
-            spent += coins - held(COINS);
-            if ((needle && held(NEEDLE) < 1) || held(THREAD) < plan.thread) {
-                await q.fail(`dommik: needle=${held(NEEDLE)} thread=${held(THREAD)} of ${plan.thread}`);
-            }
+            const bought = await buyNeedleAndThread(s, { needle, thread: plan.thread }, go, (pred, t) => q.waitUntil(pred, t));
+            spent += bought.spent;
+            if (!bought.ok) await q.fail(`craft shops: ${bought.detail}`);
             q.milestone('needle and thread');
             await go(AL_KHARID_BANK, 'the Al Kharid bank');
             await openBank('shop');
