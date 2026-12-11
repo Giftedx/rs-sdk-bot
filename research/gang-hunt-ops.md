@@ -35,7 +35,7 @@ and a dragon dagger is no weapon without Lost City (`knowledge/gear.json`).
 
 Facts that the check rests on:
 
-- **The squad takes its pack from what an account holds at login.** `packOf` (`scripts/pk-gang.ts`) reads the pack
+- **The squad takes its pack from what an account holds at login.** `packOf` (`packages/workers/src/pvp/pk-gang.ts`) reads the pack
   and the quiver at the start, and `bankTrip` asks for the same items at each bank trip. An account that starts out
   of the Wilderness makes a bank trip before its first fight. So an account must wear and carry its whole kit before
   the squad starts. Evidence: `scripts/pk-squad.ts` `hold`.
@@ -66,12 +66,12 @@ Order of sources for a missing piece: an owned account's spare stock, then a sho
    starts when the command runs, so the commands run after the pause is lifted. `--orders <dir>` writes the same
    orders as files for review. The tool refuses the fleet's own orders folder.
    Place the orders of one account one at a time, each after the order before has both receipts. The fleet agent
-   gives an account its earliest open order with no receipt from the account (`scripts/fleet-trade.ts` `pickOrder`),
+   gives an account its earliest open order with no receipt from the account (`packages/workers/src/logistics/trade.ts` `pickOrder`),
    and an account takes an order role one time (`packages/core/src/fleet-trade-claim.ts` `acquireFleetTradeClaim`).
    An order whose role the account has used with no receipt holds each later order of that account until its window
    ends: the login ends `fleet trade order role already claimed`. A released claim does not free the order. Place a
    new order after the window.
-2. **Shops** (`scripts/shop-buyer.ts`, through `bun scripts/aio-market.ts <account> shop-buy <profile> <cap>
+2. **Shops** (`packages/workers/src/market/shop-buy.ts`, through `bun scripts/aio-market.ts <account> shop-buy <profile> <cap>
    ITEMS=<pattern> STOCK_TARGET=<count> STOP_AT_TARGET=1`. A run with no `ITEMS` and no stock target is refused as
    no finite order):
 
@@ -88,7 +88,7 @@ Order of sources for a missing piece: an owned account's spare stock, then a sho
    prints the ask and the count on sale from `.practice/market-all.json` for each piece with no owned spare.
 4. **The kit step.** `--loadouts <dir>` writes `<account>.json` for each ready account. With the account within 3
    tiles of the bank that the file names, `bun scripts/aio-logistics.ts <account> loadout <file>` wears each piece
-   and takes the exact pack (`scripts/microbot-owned-loadout.ts`, bench case `logistics:loadout`).
+   and takes the exact pack (`packages/workers/src/logistics/stage.ts`, bench case `logistics:loadout`).
 
 An account inside West Ardougne with Biohazard started leaves by the quest script:
 `bun scripts/aio-quester.ts <account> biohazard` takes Kilron's rope ladder at step 7 when the account holds no
@@ -171,9 +171,9 @@ What the swarm does with this job, from `scripts/swarm.ts` and `packages/practic
   tile of its file and stock for every line of the file: from (3092,3497) it stops at tick 0 with `owned loadout
   life/state/stop/budget`, and a file that asks for more than the account holds stops with `stock missing before
   withdrawals`. `squad-ready.ts --loadouts` writes the file from what the account holds and prints the walk
-  (`bun scripts/walk-to.ts <account> <x> <z>`) when the account stands farther away.
+  (`bun packages/workers/src/logistics/walk.ts <account> <x> <z>`) when the account stands farther away.
 - **Stall.** The stall guard (`packages/core/src/bot.ts`) ends a session with no xp, item, dialog or journey for
-  `STALL_TICKS`. `scripts/pk-squad-stall.ts` sets it for the squad to the longest return of a gang account in the
+  `STALL_TICKS`. `packages/workers/src/pvp/pk-squad-stall.ts` sets it for the squad to the longest return of a gang account in the
   clone record (`group.returnToPost`) times 1.25 (`STALL_MARGIN`: the spread of the two recorded returns, 1431 over
   1154, rounded up), so a hold at the post while the gang is away is not a stall. A stalled member ends its own
   session only. `stopSquadSession` records it as dropped, so the rescue at the end (`RESCUE=1`) logs it in again and
@@ -237,7 +237,7 @@ hour, the high number the pilot cost at 33 kills an hour (estimates).
 
 | Item | Units a squad hour | Consumer | Source |
 |---|---|---|---|
-| Shark | 30 to 40 at the bench cost; 300 to 410 at the pilots' cost (250 HP a kill, 20 HP a shark) | the bank trip of each squad account, 20 a trip | `squad-sharks`: `scripts/shark-supply.ts` at Catherby (Fishing 76 and Cooking 80; bench case `extra:shark-supply`: 3 sharks in 182, 250 and 348 ticks); lobsters already held count by heal, and no job makes new lobsters for the squad |
+| Shark | 30 to 40 at the bench cost; 300 to 410 at the pilots' cost (250 HP a kill, 20 HP a shark) | the bank trip of each squad account, 20 a trip | `squad-sharks`: `packages/workers/src/gather/fishing.ts` at Catherby (Fishing 76 and Cooking 80; bench case `extra:shark-supply`: 3 sharks in 182, 250 and 348 ticks); lobsters already held count by heal, and no job makes new lobsters for the squad |
 | Rune arrow (adamant arrows count too) | 550 to 760 | the quiver, 300 an account; staging takes the strongest arrows that the bow fires | `squad-rune-arrows`: rune arrowtips from Hickton (200 coins) fletched with headless arrows (Fletching 75; bench case `extra:fletch-rune-arrows`: 30 arrows in 14 ticks); `squad-arrows-dargaud` (400 coins, Ranged 40) |
 | Earth rune | 270 to 375 | Bind, 30 an account a trip | owned stock; `aubury`, `betty` |
 | Water rune | 270 to 375 | Bind, 30 an account a trip | `aubury`, `betty` |
@@ -254,9 +254,9 @@ hour, the high number the pilot cost at 33 kills an hour (estimates).
   (`respawnrate=180`), does not attack first and runs at 6 Hitpoints or less (`retreat,6`). The two tiles are
   outside the Wilderness (z under 3520), so no player can attack there. The zone is multi-way (`scripts/pk.ts`
   `isMulti`), which gives no protection. Evidence, seeds
-  7 to 9: `fighter:unicorn` (`scripts/gather-combat.ts` `TARGET=unicorn MAX_KILLS=4`) makes 4 kills and banks 4 horns
+  7 to 9: `fighter:unicorn` (`packages/workers/src/combat/melee-gather.ts` `TARGET=unicorn MAX_KILLS=4`) makes 4 kills and banks 4 horns
   in 293, 297 and 301 ticks, with one wait of 138 ticks for the two to come back; `extra:antipoison-grind`, `-unf` and
-  `-brew` (`scripts/microbot-production.ts` recipes `grind:unicorn_horn`, `brew:unf_marrentill_potion`,
+  `-brew` (`packages/workers/src/bank-artisan/recipes.ts` recipes `grind:unicorn_horn`, `brew:unf_marrentill_potion`,
   `brew:3doseantipoison`) each make and bank 3 units in 18, 21 and 24 ticks, so a potion costs about 21 ticks at the
   bank. Two horns each 180 ticks are about 65 an hour. Gap: the rate is an estimate from the respawn rate and one wait in each run; no
   live run; another player at the two unicorns takes kills.
@@ -273,10 +273,10 @@ The kit holds no prayer potion and no boost: the cheapest measured method uses n
 
 From "fixes merged, pause lifted" to "the squad repeats". Each step names its check. A failed check stops the list.
 
-1. **State.** `bun scripts/now.ts`: no stop file with owner text, the main checkout at `origin/master`, the swarm
+1. **State.** `bun tools/now.ts`: no stop file with owner text, the main checkout at `origin/master`, the swarm
    up, free RAM over the squad memory gate above. `.practice/coordinator/jobs.json` names none of the squad accounts.
 2. **Fresh status.** Each squad account and each donor has a bank read 6 hours old or less
-   (`bun scripts/fleet-inspect.ts <account>` makes one). Check: `bun scripts/squad-ready.ts <a1> <a2> <a3> <a4>`
+   (`bun packages/workers/src/logistics/inspect.ts <account>` makes one). Check: `bun scripts/squad-ready.ts <a1> <a2> <a3> <a4>`
    prints no `bank read ... old` line.
 3. **Stage.** Run the transfer commands that the tool prints, then the shop trips and the Grand Exchange buys for
    each `no owned spare` line. Antipoison first for the first two accounts of the list: the fleet holds 2, and one

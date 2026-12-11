@@ -599,7 +599,7 @@ Planner: row `grandtree` 2,001 / 2,083 MEASURED (also in the `rival-grandtree-ag
 ### Dialogue bursts and the root tour (MEASURED practice)
 
 Claim: dialogue bursts and the least-mean root tour cut the route-state case from 1,746 / 1,659 / 1,626 to 1,583 /
-1,552 / 1,558 ticks. Conditions: hosted lockstep bench, `bun scripts/hosted-bench.ts 'extra:grandtree-route-state'
+1,552 / 1,558 ticks. Conditions: hosted lockstep bench, `bun tools/hosted-bench.ts 'extra:grandtree-route-state'
 --seeds 7,8,9`; runs 44486444182 (master `7857c9fc62`), 44487057733 (master with `--set Q_BURST=1`) and 44487747402
 (`openQuest({burst: true})` and the new tour). Evidence, ticks to the demon / to stage 150 / total:
 
@@ -1233,7 +1233,7 @@ acquires Bailey's torch, completing in540 ledger ticks with saved159=12, QP+1, F
 HP27 unchanged, unrelated assets retained, oyster pearls413+1, no death and both confirmed logouts. Proof:
 `.practice/seaslug-normal/native-1793507462043/proof.json` in that candidate workspace. One native chain proves
 conditional behavior, not speed or batch readiness; actual live prerequisite staging/travel and matched entry remain open.
-The `khazard_paste` profile in `scripts/shop-buyer.ts` reuses observed purchase, banking and budget logic for
+The `khazard_paste` profile in `packages/workers/src/market/shop-buy.ts` reuses observed purchase, banking and budget logic for
 swamp paste1941 only: keeper555 at2641,3171; stock500/restock20 (`port_khazard.inv`), base30
 (`skill_cooking/configs/cooking_generic/cooking.obj`), sell multiplier1400 (`port_khazard.npc`). Nominal full-stock
 price is42; observed price controls spending. Finite caller: `ITEMS='swamp paste' MAX_ITEMS=1 STOCK_TARGET=1

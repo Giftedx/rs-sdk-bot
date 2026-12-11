@@ -47,7 +47,7 @@ Owner decision: use GE for progression and wealth whenever it beats other source
 - **Merchandise:** seek spreads, mispricing, predictable repricing and supply gaps using real fills. Sell genuine surplus; reserve quest, equipment and production stock first. Start with a small affordable lot; scale only after realised after-tax profit and repeat fills. Price impact and competitors' response are uncertain; a quoted spread is not a guaranteed exit or proof of market control. Self-matched volume cannot validate demand.
 - **Protect working capital:** name a buyer/seller, goal, cash reserve, maximum exposure/loss and exit for each strategy. Escrow and unsold stock consume capital. Pending orders are not acquired supplies; accepted offers are not fills. Reconcile cash/items through offer ID, partial fill, cancellation, refund, collection and bank/delivery. Inspect unknown outcomes before retrying.
 
-Reuse `vendor/rs-sdk/sdk/{market.ts,MARKET.md}`, `scripts/market-snapshot.ts` and the existing GE actions. Public reads need no account login. Native GE qualification must include partial fill/cancel/collect/reconnect; then a bounded live pilot. Practice proves mechanics, not live liquidity. Current pinned workers are not automatically GE-capable just because policy changed.
+Reuse `vendor/rs-sdk/sdk/{market.ts,MARKET.md}`, `tools/market-snapshot.ts` and the existing GE actions. Public reads need no account login. Native GE qualification must include partial fill/cancel/collect/reconnect; then a bounded live pilot. Practice proves mechanics, not live liquidity. Current pinned workers are not automatically GE-capable just because policy changed.
 
 **Native qualification:** existing SDK actions passed unfilled cancel/refund (`.practice/ge-qualification/native-receipt.json`) and partial fill/reconnect/collect (`.practice/ge-qualification/fill-proof.json`). Buyer escrow240 → items2 + refund40; seller gross200 → tax10 + proceeds190; cancelled remainder1 returned. Both slots clear. Reuse offer IDs and matched pack deltas; assert cumulative sell tax `floor(gross/20)`, not per-fill rounding. Local isolated market only: live liquidity, bank entry/return, delivery and uncertain-dispatch recovery remain unproved.
 
@@ -70,7 +70,7 @@ Installed qualification (`.practice/ge-qualification/scimitar/release/qualified.
 ### Rune scimitars from our own runite
 
 - **Claim.** A side with a Smithing 90 account makes rune scimitars from banked runite ore and coal with two existing
-  routes: `scripts/smelt-bars.ts <account> <cap> runite` at Al Kharid, then the anvil order `ORDER_ACTION=smith
+  routes: `packages/workers/src/bank-artisan/smithing.ts <account> <cap> runite` at Al Kharid, then the anvil order `ORDER_ACTION=smith
   PRODUCT_ID=1333` at the Varrock West anvils. A bar takes one runite ore and 8 coal; a blade takes 2 bars and a hammer.
 - **Conditions.** Practice, one account, Smithing 99, at the Al Kharid bank with 12 runite ore, 96 coal, a hammer and
   5,000 coins: 12 bars in 198 ticks (`RESULT ok`, exact order), then 6 scimitars in 463 ticks, 337 of them the walk
@@ -316,7 +316,7 @@ Herblore replacement detail (CODE-READ `shared_droptables.rs2:2-34`, XP from `su
 | Equipment set | Shops: dragon battleaxe 200,000 and right shield half 750,000 (Heroes', Legends' quests). Drops or GE asks for the helm, chainbody, platelegs, left half: about 754M | out of reach (owner decision E1) | CODE-READ + MEASURED live (`boards-special.md:56-81`) |
 | Bank value | 16.2B of base cost | out of reach (owner decision B1) | `boards-special.md:134-150` |
 
-Owned Earth production uses the pinned `drop tables/scripts/man.rs2` Earth-talisman table (2/128) and ordinary `goblin.rs2` Air-talisman table (1/128), then `skill_runecraft/scripts/runecraft.rs2` and its altar rows. These sources feed `scripts/earth-production.ts` through the existing refunded Earth-order entry. Reuse the Air actions and observed bank, food and travel helpers; keep the separate crafting and carrier workers unchanged. The source calculation uses the server's flat level curve, 25x XP and each batch's actual rune multiplier. Random access drops, saved conservation, bounded food, altar entry/exit and the final live bank remain distinct checks; practice fixture inputs do not prove procurement.
+Owned Earth production uses the pinned `drop tables/scripts/man.rs2` Earth-talisman table (2/128) and ordinary `goblin.rs2` Air-talisman table (1/128), then `skill_runecraft/scripts/runecraft.rs2` and its altar rows. These sources feed `packages/workers/src/bank-artisan/earth-production.ts` through the existing refunded Earth-order entry. Reuse the Air actions and observed bank, food and travel helpers; keep the separate crafting and carrier workers unchanged. The source calculation uses the server's flat level curve, 25x XP and each batch's actual rune multiplier. Random access drops, saved conservation, bounded food, altar entry/exit and the final live bank remain distinct checks; practice fixture inputs do not prove procurement.
 
 ## 3. Job list
 
