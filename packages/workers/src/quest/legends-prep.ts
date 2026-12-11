@@ -841,22 +841,31 @@ async function acquireArdyDruidDrops(
         }
     }
 
-    if (x(q) <= 2564) {
-        await q.s.direct({ type: 'walkTo', x: 2564, z: 3356, running: true, reason: 'SDK' });
-        await q.waitUntil(() => x(q) >= 2564 && z(q) === 3356, 6);
-        for (let i = 0; i < 16 && x(q) < 2565; i++) {
-            await q.guard('exit ardy druid tower');
-            const door = q.findLoc((l: any) => (l.id === 2554 || l.id === 1532 || /door/i.test(l.name ?? '')) && l.x === 2565 && l.z === 3356);
-            if (door) await q.opLoc(door, q.opIndex(door, /^open$/i) || 1);
-            else await q.s.direct({ type: 'walkTo', x: 2566, z: 3356, running: true, reason: 'SDK' });
-            await q.waitUntil(() => x(q) >= 2565, 6);
-        }
-    }
+    if (x(q) <= 2564) await exitArdyDruidTower(q);
 
     await unequipAll(q);
     await openBankChecked(q, `post druid ${label} bank`, { x: 2616, z: 3333 });
     await depositAllExcept(q, new Set());
     return bankCounts(q.s);
+}
+
+// The Ardougne chaos druid tower (door 2565,3356) is locked from outside; the walker opens no door, so a run that
+// stopped inside leaves through the door first (live: "the routed walk to its start did not arrive" at 2564,3355).
+export function inArdyDruidTower(p: { worldX: number; worldZ: number; level: number } | null | undefined): boolean {
+    return !!p && p.level === 0 && p.worldX >= 2559 && p.worldX <= 2564 && p.worldZ >= 3353 && p.worldZ <= 3360;
+}
+
+export async function exitArdyDruidTower(q: QuestPrepHandle): Promise<void> {
+    await q.s.direct({ type: 'walkTo', x: 2564, z: 3356, running: true, reason: 'SDK' });
+    await q.waitUntil(() => x(q) >= 2564 && z(q) === 3356, 6);
+    for (let i = 0; i < 16 && x(q) < 2565; i++) {
+        await q.guard('exit ardy druid tower');
+        const door = q.findLoc((l: any) => (l.id === 2554 || l.id === 1532 || /door/i.test(l.name ?? '')) && l.x === 2565 && l.z === 3356);
+        if (door) await q.opLoc(door, q.opIndex(door, /^open$/i) || 1);
+        else await q.s.direct({ type: 'walkTo', x: 2566, z: 3356, running: true, reason: 'SDK' });
+        await q.waitUntil(() => x(q) >= 2565, 6);
+    }
+    if (x(q) < 2565) await q.fail('failed leaving the Ardougne chaos druid tower');
 }
 
 async function acquireArdyDruidRanarrs(
@@ -1057,6 +1066,7 @@ async function topUpLegendsCoins(
 
 export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     if (inYanilleAgilityDungeon(q.pos()) || behindYanilleWeb(q.pos())) await exitYanilleAgilityDungeon(q);
+    if (inArdyDruidTower(q.pos())) await exitArdyDruidTower(q);
     let bank = await openBankChecked(q, 'legends solo start bank');
     await unequipAll(q);
     await depositAllExcept(q, new Set());

@@ -7,7 +7,7 @@ import {
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
-import { behindYanilleWeb, ensurePrayerPots, magicGuildLawWait, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget } from '../src/quest/legends-prep';
+import { behindYanilleWeb, ensurePrayerPots, inArdyDruidTower, magicGuildLawWait, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget } from '../src/quest/legends-prep';
 
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
@@ -422,5 +422,14 @@ describe('magicGuildLawWait', () => {
     test('no wait when the guild was not seen empty or no rune is missing', () => {
         expect(magicGuildLawWait(2, false)).toBe(0);
         expect(magicGuildLawWait(0, true)).toBe(0);
+    });
+});
+
+describe('inArdyDruidTower', () => {
+    test('the live stop tile inside the tower counts; the door tile and the street outside do not', () => {
+        expect(inArdyDruidTower({ worldX: 2564, worldZ: 3355, level: 0 })).toBe(true);
+        expect(inArdyDruidTower({ worldX: 2565, worldZ: 3356, level: 0 })).toBe(false);
+        expect(inArdyDruidTower({ worldX: 2566, worldZ: 3356, level: 0 })).toBe(false);
+        expect(inArdyDruidTower({ worldX: 2562, worldZ: 3356, level: 1 })).toBe(false);
     });
 });
