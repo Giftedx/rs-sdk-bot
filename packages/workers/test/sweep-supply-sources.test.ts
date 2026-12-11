@@ -110,6 +110,20 @@ test('the bank pass takes the next row quest\'s kit when the slots allow: Nature
     expect(prestageBankHubItems('priest', ['druidspirit'], { x: 3243, z: 3206, level: 0 }, [], bank, [], 5)).toEqual([]);
 });
 
+test('worn arrows that the quest needs in the pack come off at the bank, so the plan buys no second stack: Underground Pass', async () => {
+    const { wornStacksToPack, plan } = await sweep();
+    // The live Underground Pass sweep owned 332 iron arrows, none in the pack or the bank, and bought 5 for the cloth arrow.
+    const need = new Map([[884, 5], [590, 1]]);
+    const worn = [{ id: 884, count: 332 }, { id: 841, count: 1 }];
+    expect(wornStacksToPack(need, [], worn)).toEqual([884]);
+    // After the arrows come off, the plan finds them in the pack.
+    expect(plan(need, [{ id: 884, count: 332 }], [{ id: 590, count: 1 }])).toEqual({ withdraw: [{ id: 590, count: 1 }], missing: [] });
+    // Enough in the pack, a worn bow (not a stack), or no worn stack: nothing comes off.
+    expect(wornStacksToPack(need, [{ id: 884, count: 5 }], worn)).toEqual([]);
+    expect(wornStacksToPack(new Map([[841, 1]]), [], worn)).toEqual([]);
+    expect(wornStacksToPack(need, [], [])).toEqual([]);
+});
+
 test('the barcrawl takes the teleport order only when all three teleports can be cast', () => {
     expect(barcrawlTeleportOrder(() => true, 3)).toBe(true);
     expect(barcrawlTeleportOrder(() => true, 2)).toBe(false);

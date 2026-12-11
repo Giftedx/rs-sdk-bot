@@ -224,6 +224,15 @@ export function wornKitPlan(
     for (const i of wear) if (!countItems(equipment, i.id)) need.set(i.id, Math.max(1, need.get(i.id) ?? 0));
     return { need, wear };
 }
+
+// The worn stacks (the ammo slot) that the quest needs in the pack beyond what the pack holds: the sweep takes them off
+// at the bank before its plan, so the plan buys or withdraws no second stack. Quest scripts count arrows in the pack
+// (quest-upass.ts fightArrows, the cloth on an iron arrow), so worn arrows do not count as held until they come off.
+export function wornStacksToPack(need: ReadonlyMap<number, number>, pack: readonly Item[], equipment: readonly Item[]): number[] {
+    const out: number[] = [];
+    for (const [id, n] of need) if (STACKS.has(id) && countItems(pack, id) < n && countItems(equipment, id) > 0) out.push(id);
+    return out;
+}
 type ReadOnlyMap<K, V> = ReadonlyMap<K, V>;
 
 export function plan(need: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[]) {
