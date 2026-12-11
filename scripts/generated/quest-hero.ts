@@ -18,7 +18,7 @@
 //  - Quest doors teleport (doors/scripts/open_and_close_doors.rs2:9-38): on the door tile you go to the far side, from
 //    anywhere else you land on the door tile. So every quest door is used from an exact tile, and blocked for the planner.
 import { openQuest, readQuestJournalStage } from './quest-lib';
-import { castable } from '../teleport-runes';
+import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import { componentId } from '../../packages/core/src/logout';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { journalText } from '../../packages/core/src/quest-journal';

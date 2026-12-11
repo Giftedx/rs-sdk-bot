@@ -49,7 +49,7 @@ if (import.meta.main) {
         for (const b of BONUSES) console.log([b.padEnd(14), ...items.map(g => String(g.bonuses[b]).padStart(23))].join(''));
         console.log(['requires'.padEnd(14), ...items.map(g => reqText(g).slice(0, 22).padStart(23))].join(''));
     } else if (cmd === 'kit') {
-        const { kitItems } = await import('../scripts/pk-kits');
+        const { kitItems } = await import('../packages/planner/src/pk-kits');
         for (const k of words) {
             const worn = kitItems(k).equipment.map(e => gear.find(g => g.id === e.id)).filter((g): g is Gear => !!g);
             console.log(`${k}: ${worn.map(g => g.debugname).join(' ')}\n  ${short(sumBonuses(worn))}`);

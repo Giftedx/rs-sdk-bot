@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { otherSideAccount } from './swarm';
+import { otherSideAccount } from '../packages/fleet/src/swarm';
 
 test('a job whose account another side owns is skipped; unlisted accounts are local', () => {
     const owners = new Map([['quickhandjob', { side: 'claude-cloud', server: 'rs-sdk-demo.fly.dev' }], ['moneyshot', { side: 'local', server: 'rs-sdk-demo.fly.dev' }]]);

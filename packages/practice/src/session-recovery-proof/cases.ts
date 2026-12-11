@@ -6,7 +6,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {RECOVERY_SCRIPT,heldRecoveryOwners,recoveryPermitPaths,recoveredSessionForRun,type ControlledRecoveryRequest} from '../../../core/src/session-recovery-permit';
 import {accountDir,beginSessionAttempt,listAttempts,readLogoutProof} from '../../../core/src/session-lifecycle';
 import {killTree,safeKill} from '../../../core/src/proc';
-import {applyEndRepair,startable} from '../../../../scripts/swarm';
+import {applyEndRepair,startable} from '../../../fleet/src/swarm';
 import {missionSignature} from '../../../core/src/session-admission';
 import {readPracticeSave} from '../fleet-player-save';
 import {TAKEOVER_WINDOW_MS,authReplies,classifyCooldownWindow,latestOwnerLoginBefore,noRecoveryLogin,observeAuth,ownerSessionEvidence,waitOwnerAuthLogout,waitRecoveryRuntime,type AttributedAuthReply} from './auth';

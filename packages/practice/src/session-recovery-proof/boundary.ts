@@ -4,7 +4,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {RECOVERY_SCRIPT,assertFleetResolved,verifyNativeRecoveryProof,type ControlledRecoveryRequest} from '../../../core/src/session-recovery-permit';
 import {cachedReleaseFor} from '../../../core/src/worker-release';
-import {admissionDecision,admitRecovery} from '../../../../scripts/swarm';
+import {admissionDecision,admitRecovery} from '../../../fleet/src/swarm';
 
 export const root=resolve(import.meta.dir,'../../../..'),engine=join(root,'vendor/rs-sdk/server/engine'),runner=join(root,RECOVERY_SCRIPT);
 export const CONTROLLER_MARKER='packages/practice/src/session-recovery-proof.ts';

@@ -7,7 +7,7 @@
 import { resolve } from 'node:path';
 import { finish, openBot } from '../../packages/core/src/bot';
 import { tickWaits } from '../../packages/core/src/tick-stream';
-import { nextTick } from '../pk';
+import { nextTick } from '../../packages/workers/src/pvp/fight';
 
 const [bot, targetList, mode, ...given] = process.argv.slice(2);
 // TARGET_*=value arguments are this harness's settings (TARGET_PROFILE, TARGET_OPTS, TARGET_PRAYER_GUARD, TARGET_SIGHT), not the route's.
@@ -30,7 +30,7 @@ let done = false;
 // auto-retaliate. Each target prints `TARGET <name> <outcome>` when its fight ends.
 const targetProfile = process.env.TARGET_PROFILE;
 const defend = targetProfile ? await (async () => {
-    const { fightPlayer } = await import('../pk');
+    const { fightPlayer } = await import('../../packages/workers/src/pvp/fight');
     const { kitFrom } = await import('../../packages/workers/src/pvp/wild-rules');
     const { sparOptions } = await import('../../packages/workers/src/pvp/pk-spar');
     const sawAt = new Map<typeof targets[number], number>();

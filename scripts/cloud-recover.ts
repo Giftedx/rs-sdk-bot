@@ -19,7 +19,7 @@ import { readFleetAccountClaim } from '../packages/core/src/fleet-trade-claim';
 import { attemptOutcome, listAttempts, readLogoutProof, type LogoutProof } from '../packages/core/src/session-lifecycle';
 import { heldRecoveryOwners, RECOVERY_SCRIPT } from '../packages/core/src/session-recovery-permit';
 import { jobAccounts } from '../packages/fleet/src/trade-plan';
-import { clearSwarmStop, loadEnded, swarmWroteStop, type EndRecord } from './swarm';
+import { clearSwarmStop, loadEnded, swarmWroteStop, type EndRecord } from '../packages/fleet/src/swarm';
 
 export const LIVE_SERVER = 'rs-sdk-demo.fly.dev';
 // The end reasons the recovery permit accepts (packages/core/src/session-recovery-permit.ts), less a death. A death

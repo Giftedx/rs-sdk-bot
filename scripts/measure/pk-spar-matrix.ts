@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { benchCases } from './aio-bench-cases';
-import { kitCost } from '../pk-kits';
+import { kitCost } from '../../packages/planner/src/pk-kits';
 import { waitForMemory } from './pk-spar-wait';
 import { readNets } from './pk-spar-climb';
 

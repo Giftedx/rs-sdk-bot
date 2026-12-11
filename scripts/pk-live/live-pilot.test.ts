@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { GOD_LOADOUTS } from '../pk-kits';
+import { GOD_LOADOUTS } from '../../packages/planner/src/pk-kits';
 import { restockPlan } from '../../packages/workers/src/pvp/wild-rules';
 import marketRows from '../measure/pk-restock-market.json';
 import type { RestockMarket } from '../../packages/workers/src/pvp/wild-rules';

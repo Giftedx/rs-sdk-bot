@@ -13,7 +13,7 @@ import { openQuest, fireCast, fireSpell as resolveFireSpell, type PlanToken } fr
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
 import { solve, solved, applyClick } from './mm-puzzle';
-import { selectQuestFood } from '../quest-sustain';
+import { selectQuestFood } from '../../packages/core/src/sustain';
 import {
     bridgeStagingWaypoints,
     auntGardenExitTicks,

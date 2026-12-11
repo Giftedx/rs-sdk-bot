@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHmac, randomBytes } from 'node:crypto';
-import type { Job } from './swarm';
+import type { Job } from '../packages/fleet/src/swarm';
 import { putCredential, restoreCredential, vaultKey } from '../packages/core/src/fleet-vault';
 import { FLEET_WORKTREE } from '../packages/core/src/fleet';
 import { MAIN_ACCOUNT } from '../packages/core/src/haggisgate';

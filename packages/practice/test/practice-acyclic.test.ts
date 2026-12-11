@@ -164,7 +164,6 @@ test('packages/practice/src production modules only import explicitly allowliste
     const practiceFiles = walkTs(join(repoRoot, 'packages', 'practice', 'src'));
     const allowedPracticeScriptImports = new Set([
         'scripts/magic-order.ts',
-        'scripts/swarm.ts',
     ]);
     const { bare, relative: relativeTargets } = collectPracticeImports(practiceFiles);
     const violations: string[] = [];

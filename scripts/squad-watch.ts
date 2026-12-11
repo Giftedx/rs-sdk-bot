@@ -20,8 +20,8 @@
 // The swarm writes the log of an orchestrate job to .practice/swarm-logs/<first account>.log.
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { FOOD_ORDER, ITEMS, wildernessLevel } from './pk';
-import { squadEscapeSpell } from './pk-squad';
+import { FOOD_ORDER, ITEMS, wildernessLevel } from '../packages/workers/src/pvp/fight';
+import { squadEscapeSpell } from '../packages/workers/src/pvp/squad';
 
 export type WatchEvent = { kind: string; account: string; detail: string };
 // `accounts`: the watched accounts in lower case. A fight line counts only with the tag of one of them.

@@ -34,8 +34,17 @@ test('check-architecture blocks new guard disables, duplicate window checks, orp
             `${readFileSync(join(repoRoot, capped), 'utf8')}\nawait s.bot.withdrawItem(row, 1); await s.bot.openBank();\n`,
         );
         writeFileSync(join(dir, 'scripts/route/steel-nails.ts'), 'export {};\n');
+        writeFileSync(join(dir, 'scripts/swarm.ts'), "export * from '../packages/fleet/src/swarm';\n");
+        writeFileSync(join(dir, 'scripts/uses-shim.ts'), "import { a } from './swarm';\nexport const b = await import('./pk.ts');\n");
+        writeFileSync(join(dir, 'scripts/uses-shim.test.ts'), "import { a } from './quest-walk';\n");
+        writeFileSync(join(dir, 'scripts/uses-package.ts'), "import { a } from '../packages/fleet/src/swarm';\n");
 
         const errs = checkArchitecture(dir);
+        expect(errs.filter(e => e.includes('imports shim')).sort()).toEqual([
+            "scripts/uses-shim.test.ts: imports shim './quest-walk'; import the package module it re-exports",
+            "scripts/uses-shim.ts: imports shim './pk.ts'; import the package module it re-exports",
+            "scripts/uses-shim.ts: imports shim './swarm'; import the package module it re-exports",
+        ]);
         expect(errs.some(e => e.includes('scripts/bad-guard.ts') && e.includes('PRAYER_GUARD'))).toBe(true);
         expect(errs.some(e => e.includes('scripts/route/orphan.ts') && e.includes('orphan'))).toBe(true);
         expect(errs.some(e => e.includes('zoo-iron.ts') && e.includes('exceeds ratchet cap'))).toBe(true);

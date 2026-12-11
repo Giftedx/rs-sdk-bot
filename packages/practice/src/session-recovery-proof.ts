@@ -15,7 +15,7 @@ import {recoveryDiagnosticFromLog} from '../../core/src/session-recovery';
 import {accountDir,readLogoutProof,listAttempts} from '../../core/src/session-lifecycle';
 import {launchRevision,cachedLaunchRevision,cachedReleaseFor} from '../../core/src/worker-release';
 import {proveSwarmRecoveryContinuation} from './swarm-recovery-chain';
-import {admitRecovery} from '../../../scripts/swarm';
+import {admitRecovery} from '../../fleet/src/swarm';
 import {missionSignature} from '../../core/src/session-admission';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import {canBind} from './ports';

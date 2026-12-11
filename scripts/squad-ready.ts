@@ -35,12 +35,12 @@ import { wildernessLevel } from '../packages/core/src/prayer-guard';
 import { SQUAD_WAVE_BC } from '../packages/planner/src/squad';
 import { BANK_MEETS } from '../packages/workers/src/logistics/location';
 import { makeOrder, writeFleetOrder } from './fleet-order';
-import { assessZeroRiskKit, BIS_SWITCH_GEAR, castableFreeze, defaultSpec, enforceZeroRiskGear, itemCostOf, ITEMS, type ZeroRiskAssessment, type ZeroRiskSlotCandidate } from './pk';
+import { assessZeroRiskKit, BIS_SWITCH_GEAR, castableFreeze, defaultSpec, enforceZeroRiskGear, itemCostOf, ITEMS, type ZeroRiskAssessment, type ZeroRiskSlotCandidate } from '../packages/workers/src/pvp/fight';
 import { packOf } from '../packages/workers/src/pvp/pk-gang';
 import { FOOD_LIST } from '../packages/workers/src/pvp/hunt-kits';
-import { kitItems } from './pk-kits';
+import { kitItems } from '../packages/planner/src/pk-kits';
 import { kitFrom } from '../packages/workers/src/pvp/wild-rules';
-import { SQUAD_OPTS, SQUAD_POST, squadEscapeSpell, squadStartFood } from './pk-squad';
+import { SQUAD_OPTS, SQUAD_POST, squadEscapeSpell, squadStartFood } from '../packages/workers/src/pvp/squad';
 
 const require = createRequire(import.meta.url);
 const getShopProfiles = () => (require('../packages/workers/src/market/shop-buy') as typeof import('../packages/workers/src/market/shop-buy')).PROFILES;

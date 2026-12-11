@@ -22,9 +22,9 @@
 //        bun tools/pk-sim.ts --league <kit,kit,...> [fights]   every kit of the list against every other
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { KITS, type KitSpec } from '../scripts/pk-kits';
+import { KITS, type KitSpec } from '../packages/planner/src/pk-kits';
 import { objIdByDebugName, questFoodDefinitions } from '../packages/core/src/sustain';
-import { seededRandom, SPELLS, styleOfName, type Style } from '../scripts/pk';
+import { seededRandom, SPELLS, styleOfName, type Style } from '../packages/workers/src/pvp/fight';
 import { prayerLevel, specialBar, specialEnergy } from '../packages/core/src/content-facts';
 
 type Bonus = { stab: number; slash: number; crush: number; magic: number; ranged: number; dStab: number; dSlash: number; dCrush: number; dMagic: number; dRanged: number; str: number; rangeStr: number; rate: number; prayer: number };

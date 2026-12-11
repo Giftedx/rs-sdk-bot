@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { foodHeal, itemBonuses, league, series, simulate, SPECIAL } from './pk-sim';
-import { styleOfName } from '../scripts/pk';
+import { styleOfName } from '../packages/workers/src/pvp/fight';
 
 test('a kit food heals what the content gives (consume_normal.dbrow lines 178, 194, 209, 222)', () => {
     expect([foodHeal('shark'), foodHeal('tbwt_cooked_karambwan'), foodHeal('swordfish'), foodHeal('lobster')]).toEqual([20, 18, 14, 12]);

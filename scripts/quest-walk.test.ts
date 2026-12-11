@@ -1,5 +1,5 @@
 import {beforeAll,expect,test} from 'bun:test';
-import {walkQuestCorridor,walkQuestCorridorRecovering,QUEST_CORRIDOR_EXHAUSTED,walkClockTowerTrough,CLOCK_TROUGH,openKojoDoor,KOJO_DOOR} from './quest-walk';
+import {walkQuestCorridor,walkQuestCorridorRecovering,QUEST_CORRIDOR_EXHAUSTED,walkClockTowerTrough,CLOCK_TROUGH,openKojoDoor,KOJO_DOOR} from '../packages/workers/src/quest/helpers';
 import * as pf from '../vendor/rs-sdk/sdk/pathfinding';
 import * as grid from '../vendor/rs-sdk/server/vendor/rsmod-pathfinder';
 import {withDoorPolicy} from '../packages/core/src/door-policy';
