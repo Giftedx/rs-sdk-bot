@@ -96,6 +96,17 @@ export function isShopItemDrained(
     return true;
 }
 
+/** The time left on a drained mark, in ms; 0 when the shelf is not marked drained or the mark has expired. */
+export function shopItemDrainedRemainingMs(
+    shop: string | number | RegExp,
+    itemId: number,
+    nowMs = Date.now(),
+    cooldownMs = DEFAULT_SHOP_DRAINED_COOLDOWN_MS,
+): number {
+    if (!isShopItemDrained(shop, itemId, nowMs, cooldownMs)) return 0;
+    return Math.max(0, cooldownMs - (nowMs - drainedShopItems.get(drainedShopEntryKey(shop, itemId))!));
+}
+
 export function resetDrainedShopsForTest(): void {
     drainedShopItems.clear();
     loadedFilePath = null;
