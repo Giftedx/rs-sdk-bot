@@ -1,6 +1,7 @@
 // Travel, door exits, shop purchases, gathering helpers, and handOver session management for quest sweep.
 import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
 import { accountOf, sessionDied } from '../../../core/src/bot';
+import { foodHealOf } from '../../../core/src/danger';
 import { protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { rechargePrayerNearest } from '../../../core/src/altar';
 import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
@@ -12,6 +13,7 @@ import { planTripOffThread } from '../../../core/src/route-plan';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import type { TripPlan } from '../../../core/src/trip';
 import { loadTravel } from '../../../core/src/travel';
+import { waitOfflineText } from '../../../core/src/wait-offline';
 import { goTo, sessionWalker, walkPath, walkRoute, type PathDeps } from '../../../core/src/walk';
 import { loadTransports, type Account, type Tile, type World } from '../../../core/src/world';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
@@ -712,6 +714,90 @@ export async function leaveKoscheiArena(s: Session): Promise<{ ok: boolean; move
     return inKoscheiArena(pos())
         ? { ok: false, moved: false, detail: 'failed exiting Koschei arena' }
         : { ok: true, moved: true };
+}
+
+export const RELLEKKA_TANKARD_FULL = 3803;
+export const RELLEKKA_TANKARD_EMPTY = 3805;
+export const RELLEKKA_TANKARD_SPAWN = { x: 2658, z: 3676, level: 0 } as const;
+export const RELLEKKA_TANKARD_STAND = { x: 2658, z: 3675, level: 0 } as const;
+export const RELLEKKA_EXIT_MIN_HP = 14;
+export const RELLEKKA_TANKARD_RESPAWN_TICKS = 105;
+
+export function inRellekkaTown(p?: { worldX?: number; worldZ?: number; level?: number } | null): boolean {
+    if (!p) return false;
+    return p.level === 0
+        && (p.worldX ?? 0) >= 2610 && (p.worldX ?? 0) <= 2705
+        && (p.worldZ ?? 0) >= 3635 && (p.worldZ ?? 0) <= 3730;
+}
+
+/** Heal a critically low-HP account stranded in Rellekka using the un-gated Longhall beer tankard spawn. */
+export async function recoverLowHpInRellekka(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    const st = () => s.sdk.getState();
+    const pos = () => st()?.player;
+    const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? pos()?.hp ?? 99;
+    const inv = () => s.sdk.getInventory() ?? [];
+    if (!inRellekkaTown(pos()) || hp() >= RELLEKKA_EXIT_MIN_HP) return { ok: true };
+    const invFoodHeal = inv().reduce(
+        (sum, i: any) => sum + (foodHealOf(catalogItem(i.id)?.debugname ?? (i.name ?? '').toLowerCase()) ?? 0) * (i.count ?? 1),
+        0,
+    );
+    if (hp() + invFoodHeal >= RELLEKKA_EXIT_MIN_HP) return { ok: true };
+
+    const countOf = (id: number) => inv().filter((i: any) => i.id === id).reduce((sum: number, i: any) => sum + (i.count ?? 1), 0);
+    const drinkAndDrop = async () => {
+        for (;;) {
+            const tankard: any = inv().find((i: any) => i.id === RELLEKKA_TANKARD_FULL);
+            if (!tankard) break;
+            const beforeCount = countOf(RELLEKKA_TANKARD_FULL);
+            const beforeHp = hp();
+            const op = tankard.optionsWithIndex?.find((o: any) => /drink/i.test(o.text ?? ''))?.opIndex ?? 1;
+            await s.direct({ type: 'useInventoryItem', slot: tankard.slot, optionIndex: op, reason: 'rellekka low-hp heal' });
+            await waitUntil(s, () => countOf(RELLEKKA_TANKARD_FULL) < beforeCount || hp() > beforeHp, { timeoutTicks: 6 });
+            await waitTicks(s, 1);
+            if (hp() >= RELLEKKA_EXIT_MIN_HP) break;
+        }
+        for (;;) {
+            const empty: any = inv().find((i: any) => i.id === RELLEKKA_TANKARD_EMPTY);
+            if (!empty) break;
+            const beforeEmpty = countOf(RELLEKKA_TANKARD_EMPTY);
+            await s.direct({ type: 'dropItem', slot: empty.slot, reason: 'rellekka low-hp cleanup' });
+            if (!(await waitUntil(s, () => countOf(RELLEKKA_TANKARD_EMPTY) < beforeEmpty, { timeoutTicks: 4 }))) break;
+        }
+    };
+
+    await drinkAndDrop();
+    if (hp() >= RELLEKKA_EXIT_MIN_HP) return { ok: true };
+
+    const cur = pos();
+    if (cur && Math.max(Math.abs(cur.worldX - RELLEKKA_TANKARD_SPAWN.x), Math.abs(cur.worldZ - RELLEKKA_TANKARD_SPAWN.z)) > 1) {
+        const walker = await sessionWalker(s);
+        await walkPath(walker, [{ x: RELLEKKA_TANKARD_STAND.x, z: RELLEKKA_TANKARD_STAND.z, tol: 1 }], { maxTicks: 60 }).catch(() => undefined);
+    }
+
+    const findTankard = () =>
+        (st()?.groundItems ?? []).find((g: any) =>
+            g.id === RELLEKKA_TANKARD_FULL && g.x === RELLEKKA_TANKARD_SPAWN.x && g.z === RELLEKKA_TANKARD_SPAWN.z,
+        );
+    await waitUntil(s, () => !!findTankard(), { timeoutTicks: 4 });
+    if (findTankard() && inv().length < 28) {
+        const beforeCount = countOf(RELLEKKA_TANKARD_FULL);
+        await s.direct({
+            type: 'pickupItem',
+            x: RELLEKKA_TANKARD_SPAWN.x,
+            z: RELLEKKA_TANKARD_SPAWN.z,
+            itemId: RELLEKKA_TANKARD_FULL,
+            reason: 'rellekka low-hp heal',
+        });
+        await waitUntil(s, () => countOf(RELLEKKA_TANKARD_FULL) > beforeCount, { timeoutTicks: 8 });
+        await drinkAndDrop();
+    }
+
+    const hpNow = hp();
+    if (hpNow >= RELLEKKA_EXIT_MIN_HP) return { ok: true };
+    return {
+        ok: false,
+        detail: `rellekka low-hp heal hp=${hpNow}/${RELLEKKA_EXIT_MIN_HP} ${waitOfflineText(RELLEKKA_TANKARD_RESPAWN_TICKS)}`,
+    };
 }
 
 export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; detail?: string }> {

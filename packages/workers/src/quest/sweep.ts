@@ -154,6 +154,7 @@ import {
     prayBefore,
     raiseFare,
     reachStart,
+    recoverLowHpInRellekka,
     reserveInputSlots,
     trainFishing,
     walkFar,
@@ -966,6 +967,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (!lighthouse.ok) return fail(lighthouse.detail!);
         const koscheiArena = await leaveKoscheiArena(s);
         if (!koscheiArena.ok) return fail(koscheiArena.detail!);
+        const rellekkaHp = await recoverLowHpInRellekka(s);
+        if (!rellekkaHp.ok) return fail(rellekkaHp.detail!);
         const trollStronghold = await leaveTrollStronghold(s);
         if (!trollStronghold.ok) return fail(trollStronghold.detail!);
         const morytania = await leaveMorytania(s);

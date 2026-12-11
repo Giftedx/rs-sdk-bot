@@ -954,6 +954,7 @@ export const PRAYER_QUESTS: Record<string, number> = {
     dragon: 43,
     merlin: 30,
     grail: 60,
+    viking: 43,
     ikov: 37,
     magearena: 37,
     hauntedmine: 40,

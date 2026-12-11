@@ -2437,13 +2437,27 @@ test('the shop money of a pass comes on top of the coins the quest itself asks f
  expect(shopCoinTake(60,100,0,500)).toBe(60);
 });
 
-import {PRAYER_QUESTS,SEERS_ALTAR,prayerShort,BARE as BARE_QUESTS} from '../src/quest/sweep';
+import {
+    PRAYER_QUESTS,
+    SEERS_ALTAR,
+    prayerShort,
+    BARE as BARE_QUESTS,
+    RELLEKKA_EXIT_MIN_HP,
+    RELLEKKA_TANKARD_EMPTY,
+    RELLEKKA_TANKARD_FULL,
+    RELLEKKA_TANKARD_SPAWN,
+    inRellekkaTown,
+    recoverLowHpInRellekka,
+} from '../src/quest/sweep';
+import { parseWaitOffline } from '../../core/src/wait-offline';
 test('an account short of prayer points prays at the Seers altar before the Camelot quests, and Holy Grail goes bare',()=>{
  // Practice: with no points Merlin's Crystal ended `step protect from melee on` in Keep Le Faye.
- expect(Object.keys(PRAYER_QUESTS).sort()).toEqual(['ball','dragon','eadgar','grail','hauntedmine','horror','ikov','magearena','merlin','troll','trolllove']);
+ expect(Object.keys(PRAYER_QUESTS).sort()).toEqual(['ball','dragon','eadgar','grail','hauntedmine','horror','ikov','magearena','merlin','troll','trolllove','viking']);
  expect(prayerShort(0,77,PRAYER_QUESTS.merlin!)).toBe(true);
  expect(prayerShort(PRAYER_QUESTS.merlin!-1,77,PRAYER_QUESTS.merlin!)).toBe(true);
  expect(prayerShort(PRAYER_QUESTS.merlin!,77,PRAYER_QUESTS.merlin!)).toBe(false);
+ expect(prayerShort(0,63,PRAYER_QUESTS.viking!)).toBe(true);
+ expect(prayerShort(63,63,PRAYER_QUESTS.viking!)).toBe(false);
  // The Titan's three prayers want more than Merlin's one; an account whose level is under the mark is full at its level.
  expect(PRAYER_QUESTS.grail!).toBeGreaterThan(PRAYER_QUESTS.merlin!);
  expect(prayerShort(45,45,PRAYER_QUESTS.grail!)).toBe(false);
@@ -3425,6 +3439,77 @@ test('inKoscheiArena and leaveKoscheiArena detect and exit level-2 Koschei arena
     try {
         expect(await leaveKoscheiArena(s)).toEqual({ ok: true, moved: true });
         expect(await leaveKoscheiArena(s)).toEqual({ ok: true, moved: false });
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('inRellekkaTown and recoverLowHpInRellekka drink Longhall tankards, drop empties, and emit wait_offline=105 until safe HP', async () => {
+    expect(inRellekkaTown({ worldX: 2666, worldZ: 3694, level: 0 })).toBe(true);
+    expect(inRellekkaTown({ worldX: 2658, worldZ: 3675, level: 0 })).toBe(true);
+    expect(inRellekkaTown({ worldX: 2666, worldZ: 3694, level: 2 })).toBe(false);
+    expect(inRellekkaTown({ worldX: 2727, worldZ: 3493, level: 0 })).toBe(false);
+
+    let tick = 1;
+    let pos = { worldX: 2727, worldZ: 3493, level: 0 };
+    let hp = 3;
+    let inv: Array<{ id: number; name: string; count: number; slot: number; optionsWithIndex?: { text: string; opIndex: number }[] }> = [];
+    let ground: Array<{ id: number; x: number; z: number }> = [];
+    const callbacks = new Set<() => void>();
+    const actions: any[] = [];
+    const s = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+        sdk: {
+            getState: () => ({ player: { ...pos, hp }, groundItems: ground }),
+            getInventory: () => inv,
+            getSkill: (k: string) => (k === 'Hitpoints' ? { level: hp, baseLevel: 99 } : { level: 1, baseLevel: 1 }),
+        },
+        direct: async (a: any) => {
+            actions.push(a);
+            if (a.type === 'pickupItem' && a.itemId === RELLEKKA_TANKARD_FULL) {
+                ground = ground.filter(g => !(g.id === a.itemId && g.x === a.x && g.z === a.z));
+                inv = [...inv, { id: RELLEKKA_TANKARD_FULL, name: 'Beer', count: 1, slot: inv.length, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] }];
+            } else if (a.type === 'useInventoryItem') {
+                const idx = inv.findIndex(i => i.slot === a.slot && i.id === RELLEKKA_TANKARD_FULL);
+                if (idx >= 0) {
+                    hp += 4;
+                    inv[idx] = { id: RELLEKKA_TANKARD_EMPTY, name: 'Tankard', count: 1, slot: a.slot };
+                }
+            } else if (a.type === 'dropItem') {
+                inv = inv.filter(i => i.slot !== a.slot);
+            }
+            return { success: true };
+        },
+    } as any;
+    const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 2);
+    try {
+        // Outside Rellekka: immediate no-op.
+        expect(await recoverLowHpInRellekka(s)).toEqual({ ok: true });
+
+        // Inside Rellekka with held food covering the gap: immediate no-op.
+        pos = { worldX: 2658, worldZ: 3675, level: 0 };
+        inv = [{ id: 329, name: 'Salmon', count: 2, slot: 0 }];
+        expect(await recoverLowHpInRellekka(s)).toEqual({ ok: true });
+
+        // Inside Rellekka at 3 HP with ground tankard at (2658,3676): drinks -> 7 HP, drops empty, asks wait_offline=105.
+        inv = [];
+        hp = 3;
+        ground = [{ id: RELLEKKA_TANKARD_FULL, x: RELLEKKA_TANKARD_SPAWN.x, z: RELLEKKA_TANKARD_SPAWN.z }];
+        const resWait = await recoverLowHpInRellekka(s);
+        expect(resWait.ok).toBe(false);
+        expect(parseWaitOffline(resWait.detail ?? '')).toBe(105);
+        expect(hp).toBe(7);
+        expect(inv).toEqual([]);
+        expect(actions.map(a => a.type)).toEqual(['pickupItem', 'useInventoryItem', 'dropItem']);
+
+        // Next respawn cycle reaching >= RELLEKKA_EXIT_MIN_HP (11 -> 15): returns ok=true.
+        hp = RELLEKKA_EXIT_MIN_HP - 3;
+        ground = [{ id: RELLEKKA_TANKARD_FULL, x: RELLEKKA_TANKARD_SPAWN.x, z: RELLEKKA_TANKARD_SPAWN.z }];
+        const resOk = await recoverLowHpInRellekka(s);
+        expect(resOk).toEqual({ ok: true });
+        expect(hp).toBe(RELLEKKA_EXIT_MIN_HP + 1);
+        expect(inv).toEqual([]);
     } finally {
         clearInterval(timer);
     }
