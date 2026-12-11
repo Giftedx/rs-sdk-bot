@@ -97,6 +97,24 @@ test('checkDocPaths flags missing backticked paths, allows fleet-data branch pat
     }
 });
 
+test('checkDocPaths counts a vendor/rs-sdk file that patches/rs-sdk-working.patch adds, as on a checkout without the patch applied', () => {
+    const root = mkdtempSync(join(tmpdir(), 'doc-paths-patch-'));
+    try {
+        mkdirSync(join(root, 'patches'), { recursive: true });
+        writeFileSync(join(root, 'patches', 'rs-sdk-working.patch'),
+            'diff --git a/server/engine/src/simseed.ts b/server/engine/src/simseed.ts\nnew file mode 100644\n--- /dev/null\n+++ b/server/engine/src/simseed.ts\n@@ -0,0 +1 @@\n+export {};\n'
+            + 'diff --git a/server/engine/src/gone.ts b/server/engine/src/gone.ts\ndeleted file mode 100644\n--- a/server/engine/src/gone.ts\n+++ /dev/null\n');
+        const doc = join(root, 'doc.md');
+        writeFileSync(doc, '`vendor/rs-sdk/server/engine/src/simseed.ts` `vendor/rs-sdk/server/engine/src/gone.ts` `vendor/rs-sdk/server/engine/src/other.ts`\n');
+        expect(checkDocPaths(root, [doc]).map((i) => i.target)).toEqual([
+            'vendor/rs-sdk/server/engine/src/gone.ts',
+            'vendor/rs-sdk/server/engine/src/other.ts',
+        ]);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test('checkGlossary needs a _Source_ line with a resolving path or link on every entry', () => {
     const root = mkdtempSync(join(tmpdir(), 'glossary-'));
     try {
