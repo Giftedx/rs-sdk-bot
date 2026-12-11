@@ -1,6 +1,6 @@
 // Readiness is read-only with --check. Default writes a non-authorizing report.
 // Only --authorize can issue login permission after all evidence passes.
-import { LIVE_BASE, LIVE_SERVER } from '../packages/core/src/websocket-proxy';
+import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import {readFileSync,readdirSync,existsSync,writeFileSync,renameSync,mkdirSync} from 'node:fs';
 import {join,resolve,relative} from 'node:path';
 import {applyLevers,haggisActivities,haggisTravel,loadSnapshot,scheduleOverall,overallRequirementsFor,TRICKS,type Activity,type ScheduleResult} from '../packages/planner/src/haggis';
@@ -97,7 +97,7 @@ export function evaluateLaunch(root:string,snapshot:string,now=Date.now(),author
  });
  check('fresh targets',()=>{
   const s=read(snapshot),at=Date.parse(s.takenAt);
-  if(!fresh(at,now,3600000)||s.base!==LIVE_BASE||s.tickMs!==400)throw Error('Target observation missing, stale, future-dated or wrong server/tick units');
+  if(!fresh(at,now,3600000)||s.base!==LIVE_BASE||s.tickMs!==LIVE_TICK_MS)throw Error('Target observation missing, stale, future-dated or wrong server/tick units');
   expiresAt=Math.min(expiresAt,at+3600000);return 'Target observation is under one hour old';
  });
  check('machine clear',()=>{
