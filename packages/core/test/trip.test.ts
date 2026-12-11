@@ -131,6 +131,16 @@ test('an exhausted route deadline prevents another bank fallback search',()=>{
     expect(calls).toEqual([11,12,13]);
 });
 
+test('a direct plan found before the deadline ends the bank searches is marked truncated',()=>{
+    const candidates=[11,12,13,14].map(x=>({x,z:0,level:0})),options={deadline:performance.now()+60_000};
+    const direct={ok:true,cost:1_000_000,legs:[]};
+    const w={route:(_a:typeof from,b:typeof to)=>{if(b.x===to.x)return direct;if(b.x===12)options.deadline=-1;return {ok:false};}};
+    expect(planTripOutcome(w as any,from,to,poor,{coins:100},candidates,3,options)).toEqual({plan:{cost:1_000_000,legs:[]},truncated:true});
+    options.deadline=performance.now()+60_000;
+    const full={route:(_a:typeof from,b:typeof to)=>b.x===to.x?direct:{ok:false}};
+    expect(planTripOutcome(full as any,from,to,poor,{coins:100},candidates,3,options)).toEqual({plan:{cost:1_000_000,legs:[]}});
+});
+
 test('routeGain is true only when the second account may take a travel or pass a key door that the first may not', () => {
     const spell: Travel = { id: 's', kind: 'spell', name: 'Far teleport', from: null, to: { x: 2000, z: 0, level: 0 }, coins: 0, needs: [{ skill: 'magic', level: 25 }],
         runes: [{ item: 'lawrune', count: 1 }, { item: 'airrune', count: 3 }], run: { how: 'spell', component: 'magic:far' }, cost: 5 };

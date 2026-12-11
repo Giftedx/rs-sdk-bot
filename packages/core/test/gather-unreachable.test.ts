@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gatherItems } from '../src/gather';
+import { gatherItems, noRouteLast } from '../src/gather';
 import type { Session } from '../src/inprocess';
 import { attachOwnKillLootGuard } from '../src/loot';
 
@@ -277,4 +277,32 @@ test('kill gather backs off immediately when bot.pickupItem returns a message-on
     expect(blockedAttempts).toHaveLength(1);
     expect(attacks).toBe(1);
     expect(tick).toBeLessThan(120);
+});
+
+test('a spawn the walk found no route to is tried last by the next gather in the session', async () => {
+    const f = spawnSession({ success: false, reason: 'cant_reach', message: 'Cannot reach Coins: no route' });
+    let noRouteTile: string | undefined;
+    const walks: string[][] = [[], []];
+    let call = 0;
+    const walk = async (to: { x: number; z: number; level: number }) => {
+        const key = `${to.x},${to.z},${to.level}`;
+        walks[call]!.push(key);
+        noRouteTile ??= key;
+        return key === noRouteTile
+            ? { ok: false, reason: 'precondition', detail: `no route to ${key}` }
+            : { ok: false, reason: 'timeout', detail: 'route-service timeout (100 ms)' };
+    };
+    const world = {} as Parameters<typeof gatherItems>[1];
+    await gatherItems(f.session, world, [{ id: COINS, count: 1, how: 'spawn' }], walk);
+    call = 1;
+    await gatherItems(f.session, world, [{ id: COINS, count: 1, how: 'spawn' }], walk);
+    expect(walks[0]![0]).toBe(noRouteTile!);
+    expect(walks[1]!.length).toBeGreaterThan(1);
+    expect(walks[1]![0]).not.toBe(noRouteTile!);
+});
+
+test('noRouteLast keeps the order and moves only the tiles with no route to the end', () => {
+    const a = { x: 1, z: 1, level: 0 }, b = { x: 2, z: 2, level: 0 }, c = { x: 3, z: 3, level: 0 };
+    expect(noRouteLast([a, b, c], new Set(['1,1,0']))).toEqual([b, c, a]);
+    expect(noRouteLast([a, b, c], undefined)).toEqual([a, b, c]);
 });

@@ -62,7 +62,9 @@ test('route worker can retry after native initialization fails',async()=>{
   await self.onmessage({data:{...data,id:1}});
   assert.match(messages[0].error,/native initialization failed/);
   await self.onmessage({data:{...data,id:2}});
-  assert.deepEqual(messages[1],{id:2,plan:{cost:7,legs:[]}});
+  const {timing,...reply}=messages[1];
+  assert.deepEqual(reply,{id:2,plan:{cost:7,legs:[]}});
+  assert.equal(typeof timing.worldMs,'number');assert.equal(typeof timing.searchMs,'number');
   assert.equal(loads,2);
  `;
  const child=Bun.spawn([process.execPath,'-e',probe],{cwd:resolve(import.meta.dir,'../../..'),stdout:'pipe',stderr:'pipe',windowsHide:true});

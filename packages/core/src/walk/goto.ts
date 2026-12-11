@@ -255,6 +255,8 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         }
     }
     let planMsTotal = 0;
+    // Where the plans' time went (route-plan.ts PlanTiming), summed over the plans of this walk.
+    const timing = { queueMs: 0, worldMs: 0, searchMs: 0, cached: 0, seen: false };
     let why = '';
     const tryShortSinglePlaneBypass = async (): Promise<TripPlan | null> => {
         if (!opts.noHarmCheck && acct.avoidHarm) return null;
@@ -309,6 +311,13 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
             if (routePlanMod) {
                 if (typeof routePlanMod.planTripOffThreadOutcome === 'function') {
                     const out = await routePlanMod.planTripOffThreadOutcome(from, to, a, stock, effectiveBudgetMs);
+                    if (out.timing) {
+                        timing.seen = true;
+                        timing.queueMs += out.timing.queueMs ?? 0;
+                        timing.worldMs += out.timing.worldMs ?? 0;
+                        timing.searchMs += out.timing.searchMs ?? 0;
+                        if (out.timing.cached) timing.cached++;
+                    }
                     if (out.status === 'ok') return out.plan;
                     why = out.status;
                     return null;
@@ -386,7 +395,8 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     // A slow plan that found a route: the live logs show how often a walk waits on a cold search (tools/route-prewarm.ts
     // reads these lines and WALK_NO_ROUTE).
     const planMs = Math.round(planMsTotal);
-    if (r && planMs >= SLOW_PLAN_MS) console.log(`WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: planMs, budgetMs, cost: r.cost, bank: !!r.bank })}`);
+    const timingFields = timing.seen ? { queueMs: timing.queueMs, worldMs: timing.worldMs, searchMs: timing.searchMs, ...(timing.cached ? { cached: timing.cached } : {}) } : {};
+    if (r && planMs >= SLOW_PLAN_MS) console.log(`WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: planMs, budgetMs, cost: r.cost, bank: !!r.bank, ...timingFields })}`);
     if (!r) {
         if (why === 'unavailable' || why === 'timeout') {
             console.log(`WALK_ROUTE_INFRA ${JSON.stringify({ reason: why, from, to, ms: planMs, budgetMs })}`);

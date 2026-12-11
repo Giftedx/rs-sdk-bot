@@ -1,4 +1,4 @@
-import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
+import { applyOpenBoardKitStyle, openBoardLoadoutOptions, openBoardLoadoutStyle, rangedAmmoLeft } from './open-board-kit';
 import { existsSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
@@ -49,6 +49,7 @@ import {
     gearLevelWatch,
     GIANT_AMMO_RUN,
     GIANT_ARROWS,
+    readSkillLevels,
     reconcileCombatLoadout,
     selectedGiantRangedKit,
     type GearSkillLevels,
@@ -3116,6 +3117,16 @@ export async function runGenericCombatSession(
         const cooldownState = { lastPotTick: -10, lastBuryTick: -10 };
         const allowBury = env.BURY_BONES === '1' || !conf.drops.test('Big bones');
         const until = createUntilTracker(s, untilTargets);
+        // The open-board weapon (open-board-kit.ts): a bow once every melee board is complete and Ranged is open. A bow
+        // run reconciles its loadout at each bank even for a target with no loadout of its own, so the bank refills the
+        // quiver; with no arrows left anywhere the run goes back to melee.
+        const gearStock = (bankItems?: readonly { id: number; count: number }[]) =>
+            [...(bankItems ?? []), ...s.sdk.getInventory(), ...(s.sdk.getState()?.equipment ?? [])].map(i => ({ id: i.id, count: i.count }));
+        const pickLoadoutStyle = (bankItems?: readonly { id: number; count: number }[]) =>
+            effectiveTelegrab ? ('melee' as const) : openBoardLoadoutStyle(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n)), undefined, n => s.sdk.getSkill(n)?.experience);
+        let loadoutStyle = pickLoadoutStyle(s.bankObservation?.()?.items);
+        if (loadoutStyle === 'ranged') console.log(`OPEN_BOARD_KIT ${JSON.stringify({ style: loadoutStyle, target: TARGET_KEY, at: 'start' })}`);
+        const loadoutOn = () => wantLoadout || loadoutStyle === 'ranged';
         // False when the tick cap stopped the walk to the bank (combatBankWalk): the loot stays in the pack.
         const bank = async (): Promise<boolean> => {
             await prayerFlicker.tick(false);
@@ -3127,16 +3138,24 @@ export async function runGenericCombatSession(
             await bankCombatLoot(s, conf.drops, [...(alch ? [995] : []), ...(potions?.depositIds ?? []), ...globalDeposit]);
             // An earlier job's items (a runecrafter's essence) otherwise fill the pack: combatPackFull.
             if (bankPack) await depositPack(s as Session, combatKit);
-            if (wantLoadout) {
-                await reconcileCombatLoadout(s as Session, {
-                    style: 'melee',
-                    trainSkill: 'all-melee',
+            // Each bank picks the weapon again from the bank's stock. A bow run that ends its arrows reconciles once more,
+            // back to the melee weapon.
+            const wasRanged = loadoutStyle === 'ranged';
+            {
+                const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items;
+                if (bankItems) loadoutStyle = pickLoadoutStyle(bankItems);
+                if (loadoutStyle === 'ranged' || wasRanged) console.log(`OPEN_BOARD_KIT ${JSON.stringify({ style: loadoutStyle, target: TARGET_KEY, at: 'bank' })}`);
+            }
+            let kitChanged = false;
+            if (loadoutOn() || wasRanged) {
+                kitChanged = (await reconcileCombatLoadout(s as Session, {
+                    ...openBoardLoadoutOptions(loadoutStyle, 'all-melee'),
                     bankOpen: true,
                     leaveBankOpen: true,
                     stop: travelStop,
                     strict: false,
                     label: `${TARGET_KEY} loadout`,
-                });
+                })).weaponChanged;
             }
             const extras = await prepareGenericCombatBankExtras(s, targetConf);
             // A trip that leaves no food in the pack ends the run: the run does not fight with no food. The final bank
@@ -3156,6 +3175,7 @@ export async function runGenericCombatSession(
                 await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY, skip });
             }
             if (recoveringPotions && !(await walk(conf.bankSpot.x, conf.bankSpot.z, 2))) throw Error('combat final bank position unavailable');
+            if (kitChanged) await applyOpenBoardKitStyle(s, `combat ${TARGET_KEY} bank`);
             return true;
         };
         // A run at its eat level with no food, or one that cannot enter for its Prayer points, refuses before the
@@ -3163,16 +3183,15 @@ export async function runGenericCombatSession(
         const noFood0 = combatEntryNoFood(TARGET_KEY, hp(), maxHp(), combatFoodHeld(s.sdk.getInventory()), foodWant);
         if (noFood0) throw Error(noFood0);
         let needInitLoadoutBank = false;
-        if (wantLoadout && !stopCheck() && !lifeDied()) {
+        if (loadoutOn() && !stopCheck() && !lifeDied()) {
             const initGear = await reconcileCombatLoadout(s as Session, {
-                style: 'melee',
-                trainSkill: 'all-melee',
+                ...openBoardLoadoutOptions(loadoutStyle, 'all-melee'),
                 stop: travelStop,
                 strict: false,
                 bankItems: s.bankObservation?.()?.items,
                 label: `${TARGET_KEY} loadout`,
             });
-            needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon;
+            needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon || (loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1);
         }
         const needInitialBank = needsBankPrep() || needInitLoadoutBank || (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) < foodWant);
         const nearestBank = nearestUntilBankSpot(pos(), conf.bankSpot);
@@ -3220,14 +3239,17 @@ export async function runGenericCombatSession(
         let stuckWalks = 0;
         const failedLootUntil = new Map<string, number>();
         const approachUntil = new Map<number, number>();
-        await applyOpenBoardStyle(s.sdk, `combat ${TARGET_KEY}`);
+        await applyOpenBoardKitStyle(s, `combat ${TARGET_KEY}`);
         try {
             while (!alreadyUntilHeld && !over() && !lifeDied() && (!cleanupScope || !stopCheck())) {
             if (until.allSatisfied()) break;
             if (potions) await potions.poll();
             const invSpace = 28 - s.sdk.getInventory().length;
-            if (invSpace <= 1) {
+            const quiverOut = loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1;
+            if (invSpace <= 1 || quiverOut) {
                 await bankUntil();
+                // The bank refilled no arrows: fight on in melee rather than bank again.
+                if (quiverOut && loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1) loadoutStyle = 'melee';
                 const full = capped || until.allHeldInBank() ? undefined : combatPackFull(s.sdk.getInventory());
                 if (full) throw Error(full);
                 continue;
@@ -3679,6 +3701,14 @@ export async function runMeleeGatherCli(
         const cooldownState = { lastPotTick: -10, lastBuryTick: -10 };
         const allowBury = env.BURY_BONES === '1' || !conf.drops.test('Big bones');
         const until = createUntilTracker(s, untilTargets);
+        // The open-board weapon, as in runGenericCombatSession.
+        const gearStock = (bankItems?: readonly { id: number; count: number }[]) =>
+            [...(bankItems ?? []), ...s.sdk.getInventory(), ...(s.sdk.getState()?.equipment ?? [])].map(i => ({ id: i.id, count: i.count }));
+        const pickLoadoutStyle = (bankItems?: readonly { id: number; count: number }[]) =>
+            effectiveTelegrab || TARGET_KEY === 'cow' ? ('melee' as const) : openBoardLoadoutStyle(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n)), undefined, n => s.sdk.getSkill(n)?.experience);
+        let loadoutStyle = pickLoadoutStyle(s.bankObservation?.()?.items);
+        if (loadoutStyle === 'ranged') console.log(`OPEN_BOARD_KIT ${JSON.stringify({ style: loadoutStyle, target: TARGET_KEY, at: 'start' })}`);
+        const loadoutOn = () => wantLoadout || loadoutStyle === 'ranged';
 
         // False when the tick cap stopped the walk to the bank (combatBankWalk): the loot stays in the pack.
         const bank = async (): Promise<boolean> => {
@@ -3691,16 +3721,24 @@ export async function runMeleeGatherCli(
             await bankCombatLoot(s, conf.drops, [...(alch ? [995] : []), ...(potions?.depositIds ?? []), ...globalDeposit]);
             // An earlier job's items (a runecrafter's essence) otherwise fill the pack: combatPackFull.
             if (bankPack) await depositPack(s as Session, combatKit);
-            if (wantLoadout) {
-                await reconcileCombatLoadout(s as Session, {
-                    style: 'melee',
-                    trainSkill: 'all-melee',
+            // Each bank picks the weapon again from the bank's stock. A bow run that ends its arrows reconciles once more,
+            // back to the melee weapon.
+            const wasRanged = loadoutStyle === 'ranged';
+            {
+                const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items;
+                if (bankItems) loadoutStyle = pickLoadoutStyle(bankItems);
+                if (loadoutStyle === 'ranged' || wasRanged) console.log(`OPEN_BOARD_KIT ${JSON.stringify({ style: loadoutStyle, target: TARGET_KEY, at: 'bank' })}`);
+            }
+            let kitChanged = false;
+            if (loadoutOn() || wasRanged) {
+                kitChanged = (await reconcileCombatLoadout(s as Session, {
+                    ...openBoardLoadoutOptions(loadoutStyle, 'all-melee'),
                     bankOpen: true,
                     leaveBankOpen: true,
                     stop: travelStop,
                     strict: false,
                     label: `${TARGET_KEY} loadout`,
-                });
+                })).weaponChanged;
             }
             await prepareGenericCombatBankExtras(s, targetConf);
 
@@ -3719,6 +3757,7 @@ export async function runMeleeGatherCli(
                 await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY, skip });
             }
             if (recoveringPotions && !(await walk(conf.bankSpot.x, conf.bankSpot.z, 2))) throw Error('combat final bank position unavailable');
+            if (kitChanged) await applyOpenBoardKitStyle(s, `combat ${TARGET_KEY} bank`);
             return true;
         };
 
@@ -3727,16 +3766,15 @@ export async function runMeleeGatherCli(
         const noFood0 = combatEntryNoFood(TARGET_KEY, hp(), maxHp(), combatFoodHeld(s.sdk.getInventory()), foodWant);
         if (noFood0) throw Error(noFood0);
         let needInitLoadoutBank = false;
-        if (wantLoadout && !cowStop.stop() && !lifeDied()) {
+        if (loadoutOn() && !cowStop.stop() && !lifeDied()) {
             const initGear = await reconcileCombatLoadout(s as Session, {
-                style: 'melee',
-                trainSkill: 'all-melee',
+                ...openBoardLoadoutOptions(loadoutStyle, 'all-melee'),
                 stop: travelStop,
                 strict: false,
                 bankItems: s.bankObservation?.()?.items,
                 label: `${TARGET_KEY} loadout`,
             });
-            needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon;
+            needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon || (loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1);
         }
         console.log(`START combat gatherer ${botName} target=${TARGET_KEY} at=${pos()?.worldX},${pos()?.worldZ}`);
         const needInitialBank = needsBankPrep() || needInitLoadoutBank || (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) < foodWant);
@@ -3789,13 +3827,17 @@ export async function runMeleeGatherCli(
         let stuckWalks = 0;
         const failedLootUntil = new Map<string, number>();
         const approachUntil = new Map<number, number>();
+        if (TARGET_KEY !== 'cow') await applyOpenBoardKitStyle(s, `combat ${TARGET_KEY}`);
         try {
             while (!alreadyUntilHeld && !over() && !lifeDied() && (!cleanupScope || !cowStop.stop())) {
             if (until.allSatisfied()) break;
             if (potions) await potions.poll();
             const invSpace = 28 - s.sdk.getInventory().length;
-            if (invSpace <= 1) {
+            const quiverOut = loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1;
+            if (invSpace <= 1 || quiverOut) {
                 await bankUntil();
+                // The bank refilled no arrows: fight on in melee rather than bank again.
+                if (quiverOut && loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1) loadoutStyle = 'melee';
                 const full = capped || until.allHeldInBank() ? undefined : combatPackFull(s.sdk.getInventory());
                 if (full) throw Error(full);
                 continue;

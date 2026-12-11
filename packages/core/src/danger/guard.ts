@@ -85,6 +85,13 @@ function dangerKey(acct: Account, list = loadHunters()): string {
     return indices.length ? indices.join('.') : 'none';
 }
 
+// The account fields that guardRoute and escapeTiles read, as one key: two accounts with the same key get the same
+// closed ground for every route search.
+export function routeDangerAccountKey(acct: Account): string {
+    const deadly = dangerKey(acct);
+    return acct.avoidHarm ? `${deadly}|harm:${accountCombatLevel(acct)}:${harmThreats(acct.avoidHarm).key}` : deadly;
+}
+
 // The deadly ground around `at`: every danger square that holds it. An account that already stands there may walk
 // out through it (a hunter spawn inside Catherby otherwise closes every walk from the beach).
 export function escapeTiles(acct: Account, at: Tile, list = loadHunters()): Tile[] {

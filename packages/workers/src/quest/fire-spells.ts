@@ -1,10 +1,10 @@
-// The fire spells a staff of fire casts (skill_combat/configs/magic/magic_combat_spells.dbrow): level, max hit, and
-// the one rune besides fire (the staff) and air. The quest fights that cast them (Tree Gnome Village, The Grand Tree,
-// Fight Arena) use the strongest the account can cast from its pack.
+// The fire spells a staff of fire casts (skill_combat/configs/magic/magic_combat_spells.dbrow): level, max hit, the
+// one rune besides fire (the staff) and air, and the air and fire runes of one cast (runesrequired). The quest fights
+// that cast them (Tree Gnome Village, The Grand Tree, Fight Arena) use the strongest the account can cast from its pack.
 export const FIRE_SPELLS = [
-    { comp: 'magic:fire_wave', level: 75, maxhit: 20, rune: 565 },
-    { comp: 'magic:fire_blast', level: 59, maxhit: 16, rune: 560 },
-    { comp: 'magic:fire_bolt', level: 35, maxhit: 12, rune: 562 },
+    { comp: 'magic:fire_wave', level: 75, maxhit: 20, rune: 565, air: 5, fire: 7 },
+    { comp: 'magic:fire_blast', level: 59, maxhit: 16, rune: 560, air: 4, fire: 5 },
+    { comp: 'magic:fire_bolt', level: 35, maxhit: 12, rune: 562, air: 3, fire: 4 },
 ] as const;
 
 export const fireSpell = (magic: number, has: (id: number) => boolean): string =>
