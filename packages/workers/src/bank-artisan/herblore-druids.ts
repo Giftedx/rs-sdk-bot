@@ -43,6 +43,7 @@ import {
     attachDruidContestMeter,
     chooseContestAwareSite,
     expectedTicksPerHerb,
+    forceContested,
     formatSiteSwitch,
     isSiteContested,
     parseDruidSiteList,
@@ -234,6 +235,9 @@ export type HerbloreDruidsOptions = {
     // Two or more sites in order (DRUID_SITE=yanille,taverley or auto): the run measures each trip's contention and
     // moves to the site with the fewest expected ticks a herb (druid-site-contest.ts). `site` is the first of them.
     sites?: DruidSite[];
+    // Practice only (DRUID_CONTEST_FORCE=<site>): the meter counts that site as crowded, so a bench with no other
+    // player runs the switch path.
+    forceContestSite?: DruidSite;
     useWizardsVials: boolean;
     reserveHighHerbsFor34: boolean;
     dropGuams: boolean;
@@ -627,12 +631,15 @@ export function parseHerbloreDruidsOptions(
     const targetLevel = Number(posTarget ?? env.TARGET_LEVEL ?? 99);
     const cap = Number(env.CAP ?? 250_000);
     let siteList: DruidSite[] | undefined;
+    let forced: DruidSite[] | undefined;
     try {
         siteList = parseDruidSiteList(env.DRUID_SITE);
+        forced = parseDruidSiteList(env.DRUID_CONTEST_FORCE);
     } catch {
         throw Error('invalid herblore-druids options (target 4..99, cap >= 200, site yanille|ardougne|taverley, a comma list of them, or auto)');
     }
     const siteRaw = siteList?.[0];
+    const forceContestSite = forced?.length === 1 ? forced[0] : undefined;
     const useWizardsVials = env.WIZARDS_VIALS === '1';
     const reserveHighHerbsFor34 = env.RESERVE_HIGH_HERBS === '1' || targetLevel <= 34;
     const dropGuams = env.DROP_GUAMS === '1';
@@ -641,6 +648,7 @@ export function parseHerbloreDruidsOptions(
         !Number.isSafeInteger(targetLevel) || targetLevel < 4 || targetLevel > 99
         || !Number.isSafeInteger(cap) || cap < 200
         || !Number.isSafeInteger(maxDruidTrips) || maxDruidTrips < 1
+        || (forced !== undefined && forced.length !== 1)
     ) {
         throw Error('invalid herblore-druids options (target 4..99, cap >= 200, site yanille|ardougne|taverley, a comma list of them, or auto)');
     }
@@ -649,6 +657,7 @@ export function parseHerbloreDruidsOptions(
         cap,
         ...(siteRaw ? { site: siteRaw } : {}),
         ...(siteList && siteList.length > 1 ? { sites: siteList } : {}),
+        ...(forceContestSite ? { forceContestSite } : {}),
         useWizardsVials,
         reserveHighHerbsFor34,
         dropGuams,
@@ -2849,11 +2858,12 @@ export async function runHerbloreDruids(
             }
             lastSite = action.site;
             const meter = opts.sites ? attachDruidContestMeter(s as any, action.site) : null;
+            const forced = (sum: ReturnType<NonNullable<typeof meter>['summary']>) => opts.forceContestSite === action.site ? forceContested(sum) : sum;
             let leaving = false;
             const earlyLeave = () => {
                 if (!meter) return false;
                 if (leaving) return true;
-                const sum = meter.summary();
+                const sum = forced(meter.summary());
                 const d = shouldLeaveContestedSite({ sum, order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip });
                 if (d.leave) {
                     leaving = true;
@@ -2898,7 +2908,7 @@ export async function runHerbloreDruids(
             }
             } finally {
                 if (meter) {
-                    const sum = meter.stop();
+                    const sum = forced(meter.stop());
                     siteMemory = rememberSiteTrip(siteMemory, sum, trip, TRIP_END_MIN_SITE_TICKS);
                     // A trip cut short logged its decision already; a whole trip logs a contested site.
                     if (!leaving && isSiteContested(sum, TRIP_END_MIN_SITE_TICKS)) {

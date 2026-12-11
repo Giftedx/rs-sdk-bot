@@ -6,6 +6,7 @@ import {
     chooseContestAwareSite,
     createDruidContestCounter,
     expectedTicksPerHerb,
+    forceContested,
     formatSiteSwitch,
     isSiteContested,
     parseDruidSiteList,
@@ -108,6 +109,33 @@ describe('druid site contention', () => {
         expect(chooseContestAwareSite({ order, eligible, memory, trip: 2 })).toBe('yanille');
         // At Yanille again at 110: Taverley's measured 140 does not beat it, so the trip stays.
         expect(shouldLeaveContestedSite({ sum: yan, order, eligible, memory, trip: 2 }).leave).toBe(false);
+    });
+
+    test('a contested trip with no herb leaves and stays away, also from a remembered slow Taverley', () => {
+        const order: ContestSite[] = ['yanille', 'taverley'];
+        const eligible = () => true;
+        const zero = summaryOf('yanille', crowdedTicks(CONTEST_SAMPLE_SITE_TICKS).map(t => ({ ...t, inventory: [] })));
+        expect(zero.herbs).toBe(0);
+        const memory = { taverley: { ticksPerHerb: 200, untilTrip: 5 } };
+        const d = shouldLeaveContestedSite({ sum: zero, order, eligible, memory, trip: 1 });
+        expect(d).toMatchObject({ leave: true, to: 'taverley' });
+        const after = rememberSiteTrip(memory, zero, 1);
+        expect(after.yanille!.ticksPerHerb).toBe(zero.ticksPerHerb);
+        expect(after.yanille!.ticksPerHerb).toBeGreaterThan(200 * 1.15);
+        expect(chooseContestAwareSite({ order, eligible, memory: after, trip: 1 })).toBe('taverley');
+    });
+
+    test('the list order is the preference: an empty first site is taken even with a faster later one', () => {
+        expect(chooseContestAwareSite({ order: ['taverley', 'yanille'], eligible: () => true, memory: {}, trip: 0 })).toBe('taverley');
+        expect(chooseContestAwareSite({ order: ['yanille', 'taverley'], eligible: s => s !== 'yanille', memory: {}, trip: 0 })).toBe('taverley');
+    });
+
+    test('a forced contest makes an empty practice site crowded and slow', () => {
+        const empty = summaryOf('yanille', crowdedTicks(CONTEST_SAMPLE_SITE_TICKS).map(t => ({ ...t, messages: [] })));
+        const forced = forceContested(empty);
+        expect(isSiteContested(forced)).toBe(true);
+        expect(forced.ticksPerHerb).toBeGreaterThanOrEqual(4 * UNCONTESTED_TICKS_PER_HERB.yanille);
+        expect(shouldLeaveContestedSite({ sum: forced, order: ['yanille', 'taverley'], eligible: () => true, memory: {}, trip: 1 }).leave).toBe(true);
     });
 
     test('a contested site that comes back empty is counted as empty again', () => {

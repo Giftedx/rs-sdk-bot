@@ -62,6 +62,15 @@ export type DruidContestTick = {
     inventory: readonly { id: number; count: number }[];
 };
 
+/**
+ * Trip ticks a herb. A trip with no herb yet is at least as slow as its ticks so far and as 4 times the empty site's
+ * rate; the switch check and the trip memory both read this one value.
+ */
+export function zeroYieldAware(site: ContestSite, tripTicks: number, herbs: number): number {
+    if (herbs > 0) return tripTicks / herbs;
+    return tripTicks > 0 ? Math.max(tripTicks, 4 * UNCONTESTED_TICKS_PER_HERB[site]) : 0;
+}
+
 export function createDruidContestCounter(site: ContestSite, startTick: number) {
     const bounds = DRUID_SITE_BOUNDS[site];
     let lastTick = startTick, siteTicks = 0, refusals = 0, noFreeTicks = 0, herbs = 0;
@@ -113,13 +122,27 @@ export function createDruidContestCounter(site: ContestSite, startTick: number) 
             herbs,
             refusalsPer100: siteTicks > 0 ? (100 * refusals) / siteTicks : 0,
             noFreeShare: siteTicks > 0 ? noFreeTicks / siteTicks : 0,
-            ticksPerHerb: herbs > 0 ? tripTicks / herbs : tripTicks > 0 ? Infinity : 0,
+            ticksPerHerb: zeroYieldAware(site, tripTicks, herbs),
         };
     };
     return { observe, summary };
 }
 
 export type DruidContestCounter = ReturnType<typeof createDruidContestCounter>;
+
+/**
+ * The summary of a site that practice counts as crowded (DRUID_CONTEST_FORCE): a refusal in each site tick and at
+ * least 4 times the empty site's ticks a herb. A bench has no other players, so this runs the switch path there.
+ */
+export function forceContested(sum: DruidContestSummary): DruidContestSummary {
+    const slow = UNCONTESTED_TICKS_PER_HERB[sum.site] * 4;
+    return {
+        ...sum,
+        refusals: sum.siteTicks,
+        refusalsPer100: sum.siteTicks > 0 ? 100 : 0,
+        ticksPerHerb: Math.max(sum.ticksPerHerb, slow),
+    };
+}
 
 /** True when the summary shows other players taking the site's druids. */
 export function isSiteContested(sum: Pick<DruidContestSummary, 'siteTicks' | 'refusalsPer100'>, minSiteTicks = CONTEST_SAMPLE_SITE_TICKS): boolean {
@@ -138,7 +161,7 @@ export function expectedTicksPerHerb(site: ContestSite, memory: SiteMemory, trip
 export function rememberSiteTrip(memory: SiteMemory, sum: DruidContestSummary, trip: number, minSiteTicks = TRIP_END_MIN_SITE_TICKS): SiteMemory {
     const next = { ...memory };
     if (isSiteContested(sum, minSiteTicks)) {
-        const measured = Number.isFinite(sum.ticksPerHerb) && sum.ticksPerHerb > 0 ? sum.ticksPerHerb : UNCONTESTED_TICKS_PER_HERB[sum.site] / 0.25;
+        const measured = sum.ticksPerHerb > 0 ? sum.ticksPerHerb : UNCONTESTED_TICKS_PER_HERB[sum.site];
         next[sum.site] = { ticksPerHerb: Math.max(measured, UNCONTESTED_TICKS_PER_HERB[sum.site]), untilTrip: trip + CONTESTED_MEMORY_TRIPS };
     } else if (sum.siteTicks > 0) {
         delete next[sum.site];
@@ -146,17 +169,22 @@ export function rememberSiteTrip(memory: SiteMemory, sum: DruidContestSummary, t
     return next;
 }
 
-/** The site with the fewest expected ticks a herb among the eligible ones; the list order breaks a tie. */
+/**
+ * The first eligible site of the list that is not remembered as contested. When every eligible site is contested, the
+ * one with the fewest measured ticks a herb.
+ */
 export function chooseContestAwareSite(o: {
     order: readonly ContestSite[];
     eligible: (site: ContestSite) => boolean;
     memory: SiteMemory;
     trip: number;
 }): ContestSite | undefined {
+    const eligible = o.order.filter(site => o.eligible(site));
+    const open = eligible.find(site => !((o.memory[site]?.untilTrip ?? -Infinity) > o.trip));
+    if (open) return open;
     let best: ContestSite | undefined;
     let bestTicks = Infinity;
-    for (const site of o.order) {
-        if (!o.eligible(site)) continue;
+    for (const site of eligible) {
         const t = expectedTicksPerHerb(site, o.memory, o.trip);
         if (t < bestTicks) {
             best = site;
