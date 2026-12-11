@@ -9,6 +9,8 @@ import {
     type AccountPlan,
     type ActivityCatalog,
 } from '../../brain/src/index';
+import { refreshScoreboard } from '../../brain/src/scoreboard';
+import { isLocalServer } from '../../core/src/localserver';
 import { noOpRunsFile, NoOpRunGuard } from '../../core/src/noop-runs';
 import { liveRoot, repoRoot } from '../../core/src/practice-paths';
 import { cachedReleaseFor, workerEntries } from '../../core/src/worker-release';
@@ -204,6 +206,21 @@ export function executeBrainWorkerRequest(req: BrainWorkerRequest): BrainWorkerR
     }
 }
 
+// The owner-goal scoreboard (.practice/live/scoreboard.json) for tools/now.ts and the dashboard. It runs after the
+// cycle answer is posted, so a rebuild (about 0.1 to 0.3 s every SCOREBOARD_MAX_AGE_MS) does not delay the swarm.
+let lastScoreboardError = '';
+export function refreshScoreboardAfterCycle(req: Pick<BrainWorkerRequest, 'root' | 'server' | 'now'>, refresh: (root: string, now: number) => unknown = refreshScoreboard): void {
+    if (isLocalServer(req.server)) return;
+    try {
+        refresh(req.root, req.now);
+        lastScoreboardError = '';
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (message !== lastScoreboardError) console.log(`brain worker: scoreboard not written: ${message}`);
+        lastScoreboardError = message;
+    }
+}
+
 if (!Bun.isMainThread && typeof self !== 'undefined' && typeof (self as { postMessage?: unknown }).postMessage === 'function') {
     const workerSelf = self as unknown as {
         onmessage: ((e: MessageEvent<BrainWorkerRequest>) => void) | null;
@@ -211,5 +228,6 @@ if (!Bun.isMainThread && typeof self !== 'undefined' && typeof (self as { postMe
     };
     workerSelf.onmessage = (e: MessageEvent<BrainWorkerRequest>) => {
         workerSelf.postMessage(executeBrainWorkerRequest(e.data));
+        refreshScoreboardAfterCycle(e.data);
     };
 }
