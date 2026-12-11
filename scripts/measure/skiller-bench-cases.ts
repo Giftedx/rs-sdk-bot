@@ -676,6 +676,24 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return mined.ok === true && mined.totalBanked === 28 && mined.trips === 1 && mined.died === false;
       },
     },
+    // The plan row rune-pickaxe from the end of herb-druids (Yanille bank) with the planner's coins banked: 984-995
+    // ticks (hosted run 48838424072). A 35,000-coin knight farm before it made the row 2,670-3,005 ticks.
+    {
+      key: 'extra:rune-pickaxe-row-bank',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28'],
+      timeoutMs: 900_000,
+      presetConfig: {
+        position: { x: 2612, z: 3092, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Attack: 99, Strength: 99, Mining: 91, Thieving: 99, Hitpoints: 99, Defence: 99, Agility: 99 },
+        inventory: [{ id: 1265, count: 1 }],
+        bank: [{ id: 995, count: 61000 }],
+      },
+      pass: (s: string) => /^ {2}\| ESSENCE_SHOP_PICKAXE .*"bought":true/m.test(s) && /^ {2}\| RESULT ok essence /m.test(s),
+    },
     { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '66', '1500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=ardougne-zoo-iron', 'MINING_KNIFE=1'], {
       output: /"made":(\d+)/,
       presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 49, Hitpoints: 10, Prayer: 99, Magic: 59 }, inventory: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },

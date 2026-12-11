@@ -1013,6 +1013,19 @@ export function selectActiveOrePickaxe(s: Session, extra: readonly { id: number;
 
 const oreShopGates = new WeakMap<object, ShopRetryGate>();
 
+/**
+ * The essence worker's pickaxe buy, from the pack or from the bank: the exact shop price, no buffer. The plan row
+ * rune-pickaxe funds 32,000 coins (plan-row-live.ts coinFarmStep, the rune price); a 1.25 buffer would buy mithril
+ * with 32,000-39,999 coins, and onlyWhenStarterOrMissing then refuses every later upgrade.
+ */
+export function planEssenceShopPickaxe(
+    stock: Parameters<typeof planToolShopUpgrade>[1],
+    coins: number,
+    levels: Parameters<typeof planToolShopUpgrade>[3],
+) {
+    return planToolShopUpgrade('mining-pickaxe', stock, coins, levels, { allowedShops: ['pickaxeshop'], onlyWhenStarterOrMissing: true, priceBufferRatio: 1 });
+}
+
 export async function reconcileOrePickaxeAtBank(
     s: Session,
     options: {
@@ -2458,12 +2471,10 @@ export async function runEssenceGatherer(
         let bankItems: readonly { id: number; name: string; count: number; slot?: number }[] = [];
         let plan: ReturnType<typeof planToolShopUpgrade> | undefined;
         if (directShopWithPackCoins) {
-            plan = planToolShopUpgrade(
-                'mining-pickaxe',
+            plan = planEssenceShopPickaxe(
                 [...inv(), ...eq().filter(e => e.slot === 3)],
                 count(995),
                 { mining: miningLevel(), attack: s.sdk.getSkill('Attack')?.baseLevel ?? 1 },
-                { allowedShops: ['pickaxeshop'], onlyWhenStarterOrMissing: true, priceBufferRatio: 1 },
             );
         } else {
             if (hasFastBank && !st()?.bank?.isOpen && !readyForDirectVarrockBank()) {
@@ -2479,13 +2490,7 @@ export async function runEssenceGatherer(
             bankItems = s.bankObservation!()!.items;
             const stock = [...inv(), ...eq().filter(e => e.slot === 3), ...bankItems];
             const totalCoins = countById(stock, 995);
-            plan = planToolShopUpgrade(
-                'mining-pickaxe',
-                stock,
-                totalCoins,
-                { mining: miningLevel(), attack: s.sdk.getSkill('Attack')?.baseLevel ?? 1 },
-                { allowedShops: ['pickaxeshop'], onlyWhenStarterOrMissing: true },
-            );
+            plan = planEssenceShopPickaxe(stock, totalCoins, { mining: miningLevel(), attack: s.sdk.getSkill('Attack')?.baseLevel ?? 1 });
         }
         if (plan) {
             const res = await executeShopToolPurchase(

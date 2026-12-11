@@ -453,12 +453,12 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/route/herb-druids.ts 99 CAP=150000 DRUID_SITE=yanille WIZARDS_VIALS=1', trains: { skill: 'Herblore', level: 99 } }],
         evidence: 'herblore-druids to Herblore 99 (Yanille chaos druids, Wizards Guild vials, secondaries)',
     },
+    // The row's coin cost (32,000, ironman-boards.json) farms only the shortfall before the steps (plan-row-live.ts
+    // coinFarmStep). A fixed 35,000-coin knight farm here picked coins the plan already holds.
     'rune-pickaxe': {
-        steps: [
-            { text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=35000 TICKS=4000"' },
-            { text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28' },
-        ], items: ['Rune pickaxe'],
-        evidence: 'knights TARGET_COINS=35000 then extra:rune-pickaxe-nurmof',
+        steps: [{ text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28' }],
+        items: ['Rune pickaxe'],
+        evidence: 'extra:rune-pickaxe-row-bank (Yanille start, banked coins) and extra:rune-pickaxe-nurmof',
     },
     'mine-zoo-iron': {
         steps: [{ text: 'scripts/route/zoo-iron.ts 99', trains: { skill: 'Mining', level: 99 } }],
