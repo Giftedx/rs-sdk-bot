@@ -10,7 +10,7 @@ import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
 import { accountForSdk } from '../../packages/core/src/door-policy';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
-import { questFlags } from '../../packages/core/src/quest-status';
+import { waitForCompleteQuests } from '../../packages/core/src/quest-complete';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, walkRoute, withoutSpells } from '../../packages/core/src/walk';
 import { installDoorPolicy } from '../../packages/core/src/world';
@@ -796,6 +796,9 @@ export interface MorytaniaPrepPlan {
     needFallbackSharks: boolean;
 }
 
+/** The quests whose completion planMorytaniaPrep reads, lower-cased. */
+export const MORYTANIA_PREP_QUESTS = ['nature spirit', 'shades of mortton', 'in search of the myreque', 'haunted mine'] as const;
+
 /** Computes Varrock/Falador shopping, coin reserve, log chop, and fallback shark requirements from bank counts. */
 export function planMorytaniaPrep(
     countOf: (id: number) => number,
@@ -871,12 +874,11 @@ export async function morytaniaPrep(s: Session) {
         throw Error('Varrock east bank did not open');
     }
     await depositPack(s);
-    await waitUntil(s, () => (questFlags((s as any).client) ?? []).some(q => q.state !== 'unknown'), { timeoutTicks: 10 });
-    const done = new Set(
-        (questFlags((s as any).client) ?? [])
-            .filter(q => q.state === 'complete')
-            .map(q => q.name.toLowerCase()),
-    );
+    // A journal that has not loaded reads as no complete quests; a plan from it rebuilds the kit of finished quests.
+    const journal = await waitForCompleteQuests(s, s.name);
+    if (!journal) throw Error('morytania-prep: quest journal unknown (no live flags and no status row)');
+    const done = journal.names;
+    console.log(`MORYTANIA_PREP_DONE ${JSON.stringify({ source: journal.source, done: MORYTANIA_PREP_QUESTS.filter(q => done.has(q)) })}`);
     let tarrominReady = done.has('shades of mortton') || await ensureCleanTarrominAtOpenBank(s, VARROCK_EAST_BANK);
 
     const plan = planMorytaniaPrep(
