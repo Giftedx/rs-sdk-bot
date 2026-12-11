@@ -900,10 +900,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1385, count: 1, slot: 3 }], bank: [{ id: 1333, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 379, count: 160 }] } },
     // A run that starts in the Yanille town dungeon walks out by the world router: the stairs cell west of the druid room
     // (2604,9476) and inside the room (2613,9485), out through the room door that opens from the room side only. The one
-    // kill is at the Dark Wizards' Tower on the surface. No route profile, so no talisman target.
+    // kill is at the Dark Wizards' Tower on the surface. An empty UNTIL_ITEM clears the profile's talisman target.
     ...([['corridor', 2604, 9476], ['room', 2613, 9485]] as const).map(([where, x, z]) => ({
       key: `extra:dark_wizard-yanille-dungeon-${where}`, script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['dark_wizard', '3000', 'MAX_KILLS=1'], output: /kills=(\d+)/, timeoutMs: 600_000,
+      scriptArgs: ['dark_wizard', '3000', 'MAX_KILLS=1', 'UNTIL_ITEM='], output: /kills=(\d+)/, timeoutMs: 600_000,
       pass: (s: string) => ok(s) && /kills=1 /.test(s),
       presetConfig: { position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, equipment: [{ id: 1333, count: 1, slot: 3 }],
         inventory: [{ id: 385, count: 5 }], bank: [{ id: 385, count: 10 }] } })),
