@@ -3,7 +3,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { settle, type OpenBotOptions } from '../../packages/core/src/bot';
+import { isRelogEnded, settle, type OpenBotOptions } from '../../packages/core/src/bot';
 import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end';
 import { hpFloorOf, startHpFloor, type HpFloor, type HpFloorConfig, type HpFloorSession } from '../../packages/core/src/hp-floor';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -480,7 +480,8 @@ export async function safeSettleSessions(
     if (pending.length > 0) {
         await Promise.all(pending).catch(() => {});
     }
-    const active = unique.filter(s => !settledSessions.has(s));
+    // A session a stun relog logged out (packages/core/src/bot/relog.ts) has nothing left to log out.
+    const active = unique.filter(s => !settledSessions.has(s) && !isRelogEnded(s));
     if (active.length === 0) return true;
     const escape = opts.escape ?? safeEscapeCombat;
     const confirmLogout = opts.confirmLogout ?? confirmedLogout;

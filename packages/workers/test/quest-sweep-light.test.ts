@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
-import { LIGHT_SOURCES, gatherSlotRows, lightPlan, questGatherPlan, shopPlan } from '../src/quest/sweep-plan';
+import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, carryGathers, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepCarry } from '../src/quest/sweep-plan';
 import { buyFromShops, lightAtBank } from '../src/quest/sweep-travel';
 
 const ARDOUGNE_NORTH_BANK = { x: 2618, z: 3332, level: 0 };
@@ -291,10 +291,44 @@ test('Eadgar\'s Ruse needs no law rune: its Falador Teleport runes are optional,
     expect(script).toContain("if (!q.has(563)) {\n            await q.walk('to taverley'");
 });
 
+// Live vial shelves read 0 on most visits, so Shades of Mort'ton buys no vial and fills its own.
+test('Shades of Mort\'ton buys no vial of water: a banked one is withdrawn, and the script fills vials from the Mort\'ton spawns', async () => {
+    const { QUEST_ALT_PACK, QUEST_FINDS } = await import('../src/quest/sweep-plan');
+    const { questSweepNeeds } = await import('../src/quest/bank-needs');
+    expect(QUEST_FINDS.mortton).toContain(227);
+    expect(QUEST_ALT_PACK.mortton!.some((i) => i.id === 227)).toBe(false);
+    const n = questSweepNeeds('mortton', () => 99);
+    expect([...n.bank, ...n.shop].some((i) => i.id === 227 || i.for === 227)).toBe(false);
+    const script = await Bun.file(new URL('../../../scripts/generated/quest-mortton.ts', import.meta.url)).text();
+    expect(script).toContain('const SINK = { id: 4063, x: 3495, z: 3288 };');
+    expect(script).toContain("await q.useOnLoc(VIAL_EMPTY, sink);");
+});
+
 test('Troll Romance needs no law rune: its Trollheim Teleport runes are optional, and trollheimTo walks without them', async () => {
     const { needs, presetFor } = await import('../src/quest/sweep-plan');
     const need = needs(presetFor('trolllove'), false, 'trolllove');
     expect(need.has(563)).toBe(false);
     const script = await Bun.file(new URL('../../../scripts/generated/quest-trolllove.ts', import.meta.url)).text();
     expect(script).toContain("await q.walk('to death rocks'");
+});
+
+test('a sweep carry takes a later quest\'s spawn item only when it is near, unowned and leaves the quest its pickup room', () => {
+    const GLOVES = 1059, RUNES = 557;
+    const none = () => 0;
+    expect(sweepCarry({ QUEST_SWEEP_CARRY: `${GLOVES}:1,${RUNES}:2` })).toEqual([{ id: GLOVES, count: 1 }, { id: RUNES, count: 2 }]);
+    expect(sweepCarry({})).toEqual([]);
+    expect(() => sweepCarry({ QUEST_SWEEP_CARRY: '1059' })).toThrow(/QUEST_SWEEP_CARRY/);
+    const carry = [{ id: GLOVES, count: 1 }];
+    // The Waterfall gathers end at the earth rune spawn: the Edgeville gloves are the first spawn gatherItems walks to.
+    const runes = { x: 3195, z: 3515, level: 0 };
+    expect(spawnsByDistance(GLOVES, runes)[0]).toEqual({ x: 3097, z: 3486, level: 0 });
+    expect(carryGathers(carry, none, runes, 14)).toEqual({ gathers: [{ id: GLOVES, count: 1, how: 'spawn' }], skipped: [] });
+    // From Ned's tile the nearest gloves are in the Lumbridge swamp, 134 tiles away: no carry.
+    expect(carryGathers(carry, none, { x: 3100, z: 3258, level: 0 }, 14)).toEqual({ gathers: [], skipped: [{ id: GLOVES, why: 'nearest spawn 134 tiles away' }] });
+    // Owned in the pack, bank or worn: no carry.
+    expect(carryGathers(carry, (id) => (id === GLOVES ? 1 : 0), runes, 14).gathers).toEqual([]);
+    // The quest keeps QUEST_PICKUP_SLOTS free.
+    expect(carryGathers(carry, none, runes, QUEST_PICKUP_SLOTS).skipped).toEqual([{ id: GLOVES, why: 'pack room 0' }]);
+    expect(carryGathers(carry, none, runes, QUEST_PICKUP_SLOTS + 1).gathers).toHaveLength(1);
+    expect(CARRY_REACH).toBeGreaterThanOrEqual(98);
 });

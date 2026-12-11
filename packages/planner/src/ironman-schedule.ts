@@ -115,6 +115,7 @@ export interface IronmanActivity {
      *  `shelf`: units bought at the start, one for each `unitXp` of the train XP still to gain, so the cost follows the
      *  step's place in the schedule. Steps that name one shelf `id` share its sales: the k-th unit sold from it costs
      *  floor((1000 + min(10k, 5000)) x `cost` / 1000) (shop.rs2 calc_shop_value at sell 1000, delta 10; no restock).
+     *  A list of shelves buys from each (a spell with two rune kinds).
      *  `back`: coins at the end, `each` for each `unitXp` of the train XP gained, for at most the units the `from` step
      *  made (its train XP gained / `fromUnitXp`). */
     coins?: {
@@ -123,7 +124,7 @@ export interface IronmanActivity {
         perTick?: number;
         source: string;
         farm?: boolean;
-        shelf?: { id: string; cost: number; unitXp: number };
+        shelf?: CoinShelf | CoinShelf[];
         back?: { unitXp: number; each: number; from: string; fromUnitXp: number };
     };
     /** Units of a producer step's output that a reserving step leaves over, used by this step. When `from` runs, it makes
@@ -157,6 +158,14 @@ export function spareState(byId: ReadonlyMap<string, IronmanActivity>, done: Rea
         spareUsersCache.set(byId, users);
     }
     return { users, byId, done, units: new Map() };
+}
+
+export interface CoinShelf { id: string; cost: number; unitXp: number }
+
+/** The shelves of a step's `coins.shelf`, as a list. */
+export function coinShelves(a: IronmanActivity): readonly CoinShelf[] {
+    const s = a.coins?.shelf;
+    return s === undefined ? [] : Array.isArray(s) ? s : [s];
 }
 
 export interface StrictProof {
@@ -390,7 +399,9 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
                 throw new Error(`Activity ${a.id} has invalid coins ${JSON.stringify(a.coins)}`);
             }
             const { shelf, back } = a.coins;
-            if (shelf && (!a.train || !shelf.id || !(shelf.cost > 0) || !(shelf.unitXp > 0))) {
+            const shelves = coinShelves(a);
+            if (shelf && (!a.train || shelves.length === 0 || new Set(shelves.map(s => s.id)).size !== shelves.length
+                || shelves.some(s => !s.id || !(s.cost > 0) || !(s.unitXp > 0)))) {
                 throw new Error(`Activity ${a.id} has an invalid coins.shelf ${JSON.stringify(shelf)}`);
             }
             if (back && (!a.train || !(back.unitXp > 0) || !(back.each > 0) || !(back.fromUnitXp > 0)
@@ -434,6 +445,17 @@ export function loadIronmanActivities(path = IRONMAN_BOARDS_FILE): IronmanActivi
     const raw = JSON.parse(readFileSync(path, 'utf8')) as { activities?: IronmanActivity[] };
     const list = raw.activities ?? [];
     validateIronmanActivities(list, path);
+    return list;
+}
+
+export const IRONMAN_CANDIDATES_FILE = join(import.meta.dir, 'ironman-candidates.json');
+
+/** The activity table plus the candidate rows (ironman-candidates.json): priced options with no stage and no strict
+ *  proof, for the optimizer to weigh. An order with a candidate must not become the live seed. */
+export function loadIronmanActivitiesWithCandidates(path = IRONMAN_BOARDS_FILE, candidatesPath = IRONMAN_CANDIDATES_FILE): IronmanActivity[] {
+    const raw = JSON.parse(readFileSync(candidatesPath, 'utf8')) as { activities?: IronmanActivity[] };
+    const list = [...loadIronmanActivities(path), ...(raw.activities ?? [])];
+    validateIronmanActivities(list, candidatesPath);
     return list;
 }
 
@@ -575,10 +597,12 @@ export function stepCoins(
     let gain = c?.gain ?? 0;
     let units = 0;
     const need = a.train ? Math.max(0, XP_LEVELS[a.train.toLevel]! - xp[a.train.skill]) : 0;
-    if (c?.shelf && need > 0) {
-        units = Math.ceil(need / c.shelf.unitXp);
-        const k0 = st.sold.get(c.shelf.id) ?? 0;
-        cost += shelfCostSpan(c.shelf.cost, k0, units);
+    if (need > 0) {
+        for (const s of coinShelves(a)) {
+            const n = Math.ceil(need / s.unitXp);
+            units += n;
+            cost += shelfCostSpan(s.cost, st.sold.get(s.id) ?? 0, n);
+        }
     }
     if (c?.back && need > 0) {
         const made = Math.floor((st.trained.get(c.back.from) ?? 0) / c.back.fromUnitXp);
@@ -589,7 +613,10 @@ export function stepCoins(
 
 /** Record a step's shelf sales and train XP once it runs. */
 export function recordCoins(a: IronmanActivity, xp: Readonly<Record<Skill, number>>, st: CoinState, units: number) {
-    if (a.coins?.shelf && units > 0) st.sold.set(a.coins.shelf.id, (st.sold.get(a.coins.shelf.id) ?? 0) + units);
+    if (units > 0 && a.train) {
+        const need = Math.max(0, XP_LEVELS[a.train.toLevel]! - xp[a.train.skill]);
+        for (const s of coinShelves(a)) st.sold.set(s.id, (st.sold.get(s.id) ?? 0) + Math.ceil(need / s.unitXp));
+    }
     if (a.train) st.trained.set(a.id, Math.max(0, XP_LEVELS[a.train.toLevel]! - xp[a.train.skill]));
 }
 

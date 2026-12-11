@@ -16,7 +16,10 @@ import { dirname, resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
 import { stripSensitiveEnv } from '../../packages/core/src/base-env';
-import { bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, serverFromEnv, settle, type OpenBotOptions } from '../../packages/core/src/bot';
+import {
+    RELOG_LOGOUT, RELOG_REOPEN, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, relogLogout, serverFromEnv,
+    setRelogHook, settle, type OpenBotOptions,
+} from '../../packages/core/src/bot';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
 import { hostedOpenOptions } from '../../packages/core/src/host';
 import {
@@ -41,6 +44,7 @@ import type { RunnerContext } from './session-safety';
 import { planRowInfo, planStageForRow, type RowStep } from './plan-stages';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
+import { stageSupply } from './stage-supply';
 
 /** The account as its status file last saw it. */
 export interface AccountView {
@@ -132,8 +136,10 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     }
     // A bury step after its bones were spent (a rerun of a row that stopped part way) has nothing to do: BURY_HELD fails
     // on an empty stock, which would stop the row before its giant steps.
-    if (step.needsOwnedId !== undefined && view.ownedCounts && (view.ownedCounts.get(step.needsOwnedId) ?? 0) === 0) {
-        return { run: false, why: `item ${step.needsOwnedId} not owned` };
+    if (step.needsOwnedId !== undefined && view.ownedCounts) {
+        const have = view.ownedCounts.get(step.needsOwnedId) ?? 0;
+        const min = step.needsOwnedMin ?? 1;
+        if (have < min) return { run: false, why: have === 0 ? `item ${step.needsOwnedId} not owned` : `item ${step.needsOwnedId} owned ${have} < ${min}` };
     }
     const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
     if (owned !== undefined) return { run: false, why: `item ${owned} already owned` };
@@ -152,6 +158,27 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
     if (short <= 0) return null;
     if ((view.skills.Thieving ?? 0) < XP_99) return { error: `row needs ${short} more coins and Thieving is below 99` };
     return { text: `scripts/aio-skiller.ts thieving knights TICKS=${Math.ceil(short / KNIGHT_COINS_PER_TICK)}`, short };
+}
+
+/** The quests of a row's sweep steps that still run for this account view (stepDecision). */
+export function openRowSweeps(steps: readonly RowStep[], view: AccountView | null): string[] {
+    return steps.flatMap(s => {
+        const q = sweepQuestName(s.text);
+        return q && stepDecision(s, view).run ? [q] : [];
+    });
+}
+
+/**
+ * The knight farm before a row: for the larger of its coin cost and `supplyFloor`, the least coins its open quest
+ * sweeps spend (stage-supply.ts). The row's coin cost already prices its quests' shop items and fees, so the two are
+ * not added. The sweeps' part farms only with Thieving at 99; without it the row's cost decides alone, and the
+ * STAGE_SUPPLY line names the shortfall.
+ */
+export function rowCoinFarm(cost: number, supplyFloor: number, view: AccountView | null): ReturnType<typeof coinFarmStep> {
+    const row = coinFarmStep(cost, view);
+    if ((row && 'error' in row) || supplyFloor <= cost) return row;
+    const all = coinFarmStep(supplyFloor, view);
+    return all && 'error' in all ? row : all;
 }
 
 /** The account's status file: the practice or the live folder, by the SERVER line of its bot.env (as openBot picks). */
@@ -427,6 +454,10 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
     const logoutId = () => opts.logoutComponentId ?? getLogoutComponentId();
 
     localOverrides.set('ended', borrowedEnded);
+    // The borrower cannot log the real session out (its logout click is deferred above), so it cannot relog
+    // (packages/core/src/bot/relog.ts) unless the lender sets both relog hooks on this proxy (run below does).
+    localOverrides.set(RELOG_REOPEN, undefined);
+    localOverrides.set(RELOG_LOGOUT, undefined);
     localOverrides.set('onTick', (cb: () => void) => {
         // Detach any earlier step's executionContext bound when real opened before applying the borrower's scope.
         const unsub = real.onTick(() => executionContext.exit(cb));
@@ -520,6 +551,26 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
         realEnded: () => realSessionEnded,
         cleanup,
     };
+}
+
+/**
+ * Lets the borrower of `real` relog (packages/core/src/bot/relog.ts): the relog logs `real` itself out, with its
+ * LEDGER line, so the stage ledger keeps its ticks, and marks it ended so the borrower's next openBot opens a new
+ * pooled session. The stop route goes first, so the planned logout reaches no step. Refused when `real` is no longer
+ * the row's active session.
+ */
+export function lendRelog(
+    handle: BorrowedSessionHandle,
+    real: Session,
+    o: { isActive: () => boolean; release: () => void; onLoggedOut: () => void; logout?: (s: Session) => Promise<void> },
+): void {
+    setRelogHook(handle.session, RELOG_LOGOUT, async () => {
+        if (!o.isActive()) throw new Error('relog: the borrowed session is not the active session of the row');
+        o.release();
+        await (o.logout ?? relogLogout)(real);
+        o.onLoggedOut();
+        handle.cleanup();
+    });
 }
 
 /** Resolves dispatcher aliases (e.g. `aio-quester.ts arrav`) so every row step runs directly in-process. */
@@ -801,6 +852,16 @@ export async function runStepInProcess(opts: {
                 if (s.sdk && typeof s.sdk === 'object') s.sdk = wrapAsyncObj(s.sdk);
                 if (s.bot && typeof s.bot === 'object') s.bot = wrapAsyncObj(s.bot);
                 if (typeof s.direct === 'function') s.direct = wrapAsyncFn(s.direct);
+                // A relog logs in again through this host, so the new session is tracked and bound like this one,
+                // and the old one leaves the sessions this step settles.
+                const hooks = s as unknown as Record<symbol, unknown>;
+                if (typeof hooks[RELOG_REOPEN] === 'function' || typeof hooks[RELOG_LOGOUT] === 'function') {
+                    setRelogHook(s, RELOG_REOPEN, () => {
+                        const i = inst.sessions.indexOf(s);
+                        if (i >= 0) inst.sessions.splice(i, 1);
+                        return inst.openBot(botName, o);
+                    });
+                }
                 inst.sessions.push(s);
                 return s;
             };
@@ -993,9 +1054,18 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     activeSession = await openRoutedSession(o => callRealOpenBot(name, o), openOpts);
                     watchSessionEnd(activeSession);
                 }
-                releaseStopRoute = adoptStopRoute(activeSession, openOpts);
-                borrowed = borrowSession(activeSession);
-                return borrowed.session;
+                const real = activeSession;
+                const release = adoptStopRoute(real, openOpts);
+                const handle = borrowSession(real);
+                const prevRelease = releaseStopRoute;
+                releaseStopRoute = () => { prevRelease(); release(); };
+                borrowed = handle;
+                lendRelog(handle, real, {
+                    isActive: () => activeSession === real && !activeEnded,
+                    release,
+                    onLoggedOut: () => { activeEnded = true; },
+                });
+                return handle.session;
             };
             const res = await runStepInProcess({
                 account: ctx.account,
@@ -1017,7 +1087,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const runStep = async (text: string, step: RowStep | null = null) => {
         let result = await runOnce(text);
         // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).
-        for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; wait = shouldWaitOffline(result, ++reruns)) {
+        let previous: string | undefined;
+        for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; wait = shouldWaitOffline(result, ++reruns, previous)) {
             abortIfFlagged();
             if (activeSession && !activeEnded) {
                 await ctx.settle([activeSession], true, `wait-offline logout (${stage.id})`).catch(() => {});
@@ -1026,7 +1097,9 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             }
             emit(`PLAN_ROW_WAIT_OFFLINE ${JSON.stringify({ stage: stage.id, step: text, ticks: wait, rerun: reruns + 1 })}`);
             await sleepOffline(offlineWaitMs(wait), () => existsSync(ABORT_FLAG));
+            previous = result;
             result = await runOnce(text);
+            if (previous.trim() === result.trim()) emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun: reruns + 1 })}`);
         }
         abortIfFlagged();
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
@@ -1036,10 +1109,13 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
     const curView = view();
     const itemOnlySatisfied = info.spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(info.spec.items, curView);
-    const farm = itemOnlySatisfied ? null : coinFarmStep(info.coinCost, curView);
+    const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(info.spec.steps, curView);
+    const supply = sweeps.length && curView ? stageSupply(sweeps, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins) : null;
+    if (supply) emit(`STAGE_SUPPLY ${JSON.stringify({ stage: stage.id, ...supply })}`);
+    const farm = itemOnlySatisfied ? null : rowCoinFarm(info.coinCost, supply?.coins.floor ?? 0, curView);
     if (farm && 'error' in farm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${farm.error}`);
     if (farm) {
-        emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: info.coinCost, short: farm.short, step: farm.text })}`);
+        emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: info.coinCost, supply: supply?.coins.floor ?? 0, short: farm.short, step: farm.text })}`);
         await runStep(farm.text);
     }
     let ran = 0, skipped = 0;

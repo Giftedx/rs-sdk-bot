@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { ARRAV_SPOTS, runQuestArrav } from './quest-arrav';
+import { ARRAV_SPOTS, onceStart, runQuestArrav } from './quest-arrav';
 import { wildernessLevel } from '../../packages/core/src/prayer-guard';
 
 describe('Shield of Arrav quest script', () => {
@@ -40,5 +40,27 @@ describe('Shield of Arrav quest script', () => {
         expect(source).toContain('q.cnt(995) < 20');
         expect(source).toContain('withdrawItem');
         expect(source).toContain('canSessionLootGroundItem(q.s, g)');
+    });
+
+    test('onceStart runs its start once and gives every caller the same promise', async () => {
+        let starts = 0;
+        const start = onceStart(async () => ++starts);
+        const a = start(), b = start();
+        expect(a).toBe(b);
+        expect(await a).toBe(1);
+        expect(await start()).toBe(1);
+        expect(starts).toBe(1);
+    });
+
+    test('the main logs in at the helper\'s last stretch, not beside the helper\'s whole Phoenix part', () => {
+        const source = readFileSync('scripts/generated/quest-arrav.ts', 'utf8');
+        const crossbows = source.indexOf("q.milestone('h-crossbows');");
+        expect(source.indexOf('lastStretch();', crossbows)).toBeGreaterThan(crossbows);
+        expect(source.indexOf('lastStretch();', crossbows)).toBeLessThan(source.indexOf("q.milestone('h-ready');"));
+        // One openQuest for the main, inside the once-started mainReady; the helper's part starts it.
+        expect(source.match(/openQuest\(\{ name: MAIN/g)?.length).toBe(1);
+        expect(source.indexOf('const mainReady = onceStart(')).toBeLessThan(source.indexOf('openQuest({ name: MAIN'));
+        expect(source).toContain('helperPart(h, () => { mainReady().catch(() => {}); })');
+        expect(source).not.toContain('mainPrep(),');
     });
 });
