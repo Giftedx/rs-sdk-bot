@@ -358,13 +358,18 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'pray-finish': {
         steps: [
-            // The blue dragon camp tops up the dragon bones that the bury steps need for Prayer 99, after Legends paid its
-            // Prayer XP: the camp stops at Ranged 99 with fewer bones than an account short of Prayer XP buries.
-            { text: 'scripts/route/ranged-dragons.ts 99 CAP=40000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow PRAYER_99_BONES=1', prayerBones: true },
+            // The owned dragon and big bones first, then Edgeville dungeon hill giants with melee, each big bone buried where
+            // it drops, to Prayer 99. Hosted run 48753437453 (extra:giant-bury-big-bones-99): 9.2-10.3 Prayer XP a tick; the
+            // blue dragon camp is 8.2 on the bench and 3.8-5.4 live (three spawns, shared with other players). Each giant step
+            // is 900 kills (about 33k ticks at 37 a kill) inside its 40k cap; PRAYER_TARGET ends it at 99 and the next steps skip.
             { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=536 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 } },
             { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=532 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 } },
+            { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
+            { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
+            { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
+            { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=532 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 } },
         ],
-        evidence: 'skiller:prayer:bury with BONE_ID=536+532 BURY_HELD=1 TARGET_LEVEL=99 after holy-grail and qp-morytania-chain',
+        evidence: 'extra:giant-bury-big-bones-99 (hosted run 48753437453) and skiller:prayer:bury with BONE_ID=536+532 BURY_HELD=1 TARGET_LEVEL=99',
     },
     regicide: {
         steps: [
