@@ -7,7 +7,7 @@ import { inProcessSdkConfig, type Session } from '../../../core/src/inprocess';
 import { baseId, objPack } from '../../../core/src/obj-pack';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
-import { gameDialAddress, LIVE_BASE } from '../../../core/src/websocket-proxy';
+import { marketGet, marketItem, marketPages, type MarketGet } from '../../../core/src/market-cache';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { MarketClient } from '../../../../vendor/rs-sdk/sdk/market';
 import { runMarketBankProfile } from './bank-runner';
@@ -1300,12 +1300,7 @@ export function scanProfiles(profiles: Record<string, { items: { re: RegExp }[] 
     return out.sort((a, b) => b.margin * b.want - a.margin * a.want);
 }
 
-type Get = (url: string) => Promise<any>;
-const getJson: Get = async url => {
-    const r = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-    if (!r.ok) throw Error(`market HTTP ${r.status}`);
-    return r.json();
-};
+type Get = MarketGet;
 const toQuote = (j: any): Quote => ({
     id: j.id,
     name: j.name,
@@ -1314,22 +1309,14 @@ const toQuote = (j: any): Quote => ({
     buyQuantity: Number.isSafeInteger(j.buyQuantity) ? j.buyQuantity : 0,
 });
 
-export async function fetchQuote(item: number, get: Get = getJson): Promise<Quote> {
-    const j = await get(gameDialAddress(`${LIVE_BASE}/api/market/items/${item}`));
+export async function fetchQuote(item: number, get: Get = marketGet): Promise<Quote> {
+    const j = await marketItem(item, get);
     if (j?.id !== item || typeof j.name !== 'string' || !Number.isSafeInteger(j.basePrice)) throw Error(`invalid market quote for ${item}`);
     return toQuote(j);
 }
 
-export async function fetchMarket(get: Get = getJson, pause = (ms: number) => Bun.sleep(ms)): Promise<Quote[]> {
-    const all: Quote[] = [];
-    for (let offset = 0, total = 1; offset < total; offset += 100) {
-        const j = await get(gameDialAddress(`${LIVE_BASE}/api/market/items?limit=100&offset=${offset}`));
-        if (!Number.isSafeInteger(j?.total) || !Array.isArray(j.items)) throw Error('invalid market page');
-        total = Math.min(j.total, 5000);
-        all.push(...j.items.filter((i: any) => Number.isSafeInteger(i?.id) && typeof i.name === 'string' && Number.isSafeInteger(i.basePrice)).map(toQuote));
-        if (offset + 100 < total) await pause(500);
-    }
-    return all;
+export async function fetchMarket(get: Get = marketGet, pause = (ms: number) => Bun.sleep(ms)): Promise<Quote[]> {
+    return (await marketPages(get, pause)).filter((i: any) => Number.isSafeInteger(i?.id) && typeof i.name === 'string' && Number.isSafeInteger(i.basePrice)).map(toQuote);
 }
 
 export const PACKETS_PER_TICK = 5;
