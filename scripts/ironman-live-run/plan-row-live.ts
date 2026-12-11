@@ -16,7 +16,10 @@ import { dirname, resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
 import { stripSensitiveEnv } from '../../packages/core/src/base-env';
-import { bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, serverFromEnv, settle, type OpenBotOptions } from '../../packages/core/src/bot';
+import {
+    RELOG_LOGOUT, RELOG_REOPEN, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, relogLogout, serverFromEnv,
+    setRelogHook, settle, type OpenBotOptions,
+} from '../../packages/core/src/bot';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
 import { hostedOpenOptions } from '../../packages/core/src/host';
 import {
@@ -449,6 +452,10 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
     const logoutId = () => opts.logoutComponentId ?? getLogoutComponentId();
 
     localOverrides.set('ended', borrowedEnded);
+    // The borrower cannot log the real session out (its logout click is deferred above), so it cannot relog
+    // (packages/core/src/bot/relog.ts) unless the lender sets both relog hooks on this proxy (run below does).
+    localOverrides.set(RELOG_REOPEN, undefined);
+    localOverrides.set(RELOG_LOGOUT, undefined);
     localOverrides.set('onTick', (cb: () => void) => {
         // Detach any earlier step's executionContext bound when real opened before applying the borrower's scope.
         const unsub = real.onTick(() => executionContext.exit(cb));
@@ -542,6 +549,26 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
         realEnded: () => realSessionEnded,
         cleanup,
     };
+}
+
+/**
+ * Lets the borrower of `real` relog (packages/core/src/bot/relog.ts): the relog logs `real` itself out, with its
+ * LEDGER line, so the stage ledger keeps its ticks, and marks it ended so the borrower's next openBot opens a new
+ * pooled session. The stop route goes first, so the planned logout reaches no step. Refused when `real` is no longer
+ * the row's active session.
+ */
+export function lendRelog(
+    handle: BorrowedSessionHandle,
+    real: Session,
+    o: { isActive: () => boolean; release: () => void; onLoggedOut: () => void; logout?: (s: Session) => Promise<void> },
+): void {
+    setRelogHook(handle.session, RELOG_LOGOUT, async () => {
+        if (!o.isActive()) throw new Error('relog: the borrowed session is not the active session of the row');
+        o.release();
+        await (o.logout ?? relogLogout)(real);
+        o.onLoggedOut();
+        handle.cleanup();
+    });
 }
 
 /** Resolves dispatcher aliases (e.g. `aio-quester.ts arrav`) so every row step runs directly in-process. */
@@ -823,6 +850,16 @@ export async function runStepInProcess(opts: {
                 if (s.sdk && typeof s.sdk === 'object') s.sdk = wrapAsyncObj(s.sdk);
                 if (s.bot && typeof s.bot === 'object') s.bot = wrapAsyncObj(s.bot);
                 if (typeof s.direct === 'function') s.direct = wrapAsyncFn(s.direct);
+                // A relog logs in again through this host, so the new session is tracked and bound like this one,
+                // and the old one leaves the sessions this step settles.
+                const hooks = s as unknown as Record<symbol, unknown>;
+                if (typeof hooks[RELOG_REOPEN] === 'function' || typeof hooks[RELOG_LOGOUT] === 'function') {
+                    setRelogHook(s, RELOG_REOPEN, () => {
+                        const i = inst.sessions.indexOf(s);
+                        if (i >= 0) inst.sessions.splice(i, 1);
+                        return inst.openBot(botName, o);
+                    });
+                }
                 inst.sessions.push(s);
                 return s;
             };
@@ -1013,9 +1050,18 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     activeSession = await openRoutedSession(o => callRealOpenBot(name, o), openOpts);
                     watchSessionEnd(activeSession);
                 }
-                releaseStopRoute = adoptStopRoute(activeSession, openOpts);
-                borrowed = borrowSession(activeSession);
-                return borrowed.session;
+                const real = activeSession;
+                const release = adoptStopRoute(real, openOpts);
+                const handle = borrowSession(real);
+                const prevRelease = releaseStopRoute;
+                releaseStopRoute = () => { prevRelease(); release(); };
+                borrowed = handle;
+                lendRelog(handle, real, {
+                    isActive: () => activeSession === real && !activeEnded,
+                    release,
+                    onLoggedOut: () => { activeEnded = true; },
+                });
+                return handle.session;
             };
             const res = await runStepInProcess({
                 account: ctx.account,

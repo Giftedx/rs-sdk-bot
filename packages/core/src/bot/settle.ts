@@ -18,6 +18,7 @@ import {
 } from './monitors';
 import type { FinishDetail, SettlementOptions } from './rules';
 import { currentHostedScope } from './host-scope';
+import { settleTargets } from './relog';
 
 // A record whose file is not complete in this time is left as it is; the exit does not wait longer.
 const RECORD_FLUSH_MS = 3000;
@@ -79,7 +80,8 @@ async function isSessionEnded(s: Session): Promise<boolean> {
 // finish() without the exit: prints RESULT, the ledgers and events, logs every account out, closes every session,
 // and returns the final ok. The bot host (host.ts) calls it once per hosted script.
 export function settle(sessions: Session[], ok: boolean, detail: FinishDetail, opts: SettlementOptions = {}): Promise<boolean> {
-    const unique = [...new Set(sessions)];
+    // A session a relog replaced settles its latest session (relog.ts).
+    const unique = settleTargets(sessions);
     const existing = [...new Set(unique.map(s => settlements.get(s)).filter((p): p is Promise<boolean> => !!p))];
     const fresh = unique.filter(s => !settlements.has(s));
     if (!fresh.length && existing.length === 1) return existing[0]!;
