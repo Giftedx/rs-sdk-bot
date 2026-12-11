@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lastReceiptState, stageDrift } from './stage-receipt';
 
-// IronHaggis between plan-40-heroes-quest (receipt 20:14) and the passing plan-41-rune-axe attempt (21:48): a rune
-// pickaxe and 1,475,250 Thieving XP (700 knight picks at 2,107.5 XP) appeared, and no plan-41 session picked a pocket.
+// The login skills hold 1,475,250 more Thieving XP than the plan-40 receipt and the same XP in every other skill,
+// so the drift names Thieving alone.
 const PLAN_40 = { Mining: 1_709_312, Smithing: 1_231_932, Agility: 454_787, Thieving: 1_509_777 };
 const PLAN_41_LOGIN = { Mining: 1_709_312, Smithing: 1_231_932, Agility: 454_787, Thieving: 2_985_027 };
 
