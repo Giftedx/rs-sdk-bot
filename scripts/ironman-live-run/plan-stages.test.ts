@@ -186,6 +186,18 @@ describe('the row runner rules', () => {
         expect(stepDecision(ghost, view()).run).toBe(true);
     });
 
+    test('a step that makes an owned item is skipped: ranged-dragons reuses a banked magic shortbow', () => {
+        const [chop, cut, camp] = (planRowInfo('plan-46-ranged-dragons')!.spec as { steps: { text: string; skipIfOwnedIds?: number[] }[] }).steps as any[];
+        const bow = parseStatusView({ name: 'Iron', bank: [{ id: 861, name: 'Magic shortbow', count: 1 }] }, 'Iron');
+        expect(stepDecision(chop, bow)).toEqual({ run: false, why: 'item 861 already owned' });
+        expect(stepDecision(cut, bow).run).toBe(false);
+        expect(stepDecision(camp, bow).run).toBe(true);
+        const logs = parseStatusView({ name: 'Iron', inventory: [{ id: 1513, name: 'Magic logs', count: 1 }] }, 'Iron');
+        expect(stepDecision(chop, logs).run).toBe(false);
+        expect(stepDecision(cut, logs).run).toBe(true);
+        expect(stepDecision(chop, view()).run).toBe(true);
+    });
+
     test('a training step passes when its worker refuses with the skill already at the target', () => {
         const willows = { text: 'scripts/aio-skiller.ts artisan firemaking order LOG=willow TARGET_LEVEL=99', trains: { skill: 'Firemaking', level: 99 } };
         const refused = 'RESULT fail firemaking-order stop=refused level=99 target=99 logs=0 xp=0 refused: already at target';
