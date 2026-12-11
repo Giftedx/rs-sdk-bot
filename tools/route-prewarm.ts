@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { freemem, setPriority } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import type { Account, Tile } from '../packages/core/src/world';
+import { statusReadDirs } from '../packages/core/src/practice-paths';
 import { PLACE_HUBS } from './ironman-travel';
 
 const root = resolve(import.meta.dir, '..');
@@ -251,7 +252,7 @@ if (import.meta.main) {
     const paceMs = Math.max(0, Number(arg('--pace-ms', String(DEFAULT_PREWARM_PACE_MS))));
     const dry = process.argv.includes('--dry'), force = process.argv.includes('--force'), ironman = process.argv.includes('--ironman');
     const useService = !process.argv.includes('--store');
-    const base = resolve(arg('--root', root)), statusDirs = [join(base, '.practice', 'live', 'status'), join(base, '.practice', 'status')];
+    const base = resolve(arg('--root', root)), statusDirs = statusReadDirs(base);
     const stampDir = join(root, '.practice', 'route-prewarm'), stamp = join(stampDir, 'last.json');
     const head = (() => { try { const h = Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { cwd: root, windowsHide: true }); return h.exitCode === 0 ? h.stdout.toString().trim() : 'unknown'; } catch { return 'unknown'; } })();
     if (!force && existsSync(stamp) && JSON.parse(readFileSync(stamp, 'utf8')).head === head) { console.log(`PREWARM skip: done for ${head.slice(0, 10)}`); process.exit(0); }

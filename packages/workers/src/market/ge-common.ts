@@ -4,6 +4,7 @@ import { accountOf, getWorld } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import type { Session } from '../../../core/src/inprocess';
 import { orderRefusal } from '../../../core/src/order-refusal';
+import { statusRowFile } from '../../../core/src/practice-paths';
 import { waitUntil } from '../../../core/src/ticks';
 import { expandPath, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { ROUTE_BUDGET_MS } from '../../../core/src/world';
@@ -488,7 +489,7 @@ export function bankTotals(rows: readonly { id: number; count: number }[]) {
 }
 
 export function rescueBank(request: ItemRequest) {
-    const snapshot = JSON.parse(readFileSync(resolve(REPO_ROOT, '.practice/status', request.actor + '.json'), 'utf8'));
+    const snapshot = JSON.parse(readFileSync(statusRowFile(request.actor, REPO_ROOT), 'utf8'));
     if (snapshot.name?.toLowerCase() !== request.actor.toLowerCase() || snapshot.server !== request.server
         || !Number.isSafeInteger(snapshot.bankAt) || snapshot.bankAt <= 0 || snapshot.bankAt > Date.now() || !Array.isArray(snapshot.bank)) {
         throw Error('owned rescue bank snapshot required');

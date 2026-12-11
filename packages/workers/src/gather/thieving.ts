@@ -21,7 +21,7 @@ import { questFlags } from '../../../core/src/quest-status';
 import { hpFloorOf } from '../../../core/src/hp-floor';
 import { isStopFilePresent } from '../stop';
 import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
-import { resolveBotEnvPath } from '../../../core/src/practice-paths';
+import { readStatusRow, resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { objIdByDebugName, questFoodDefinitions } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { offlineRespawnAsk } from '../../../core/src/wait-offline';
@@ -3379,9 +3379,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             }
             if (foodWake && /^[A-Za-z0-9_ -]{1,12}$/.test(FOOD_FROM) && (l >= 2 || !bankEmpty)) {
                 let courier: any;
-                try {
-                    courier = JSON.parse(readFileSync(join(ROOT, '.practice/status', `${FOOD_FROM}.json`), 'utf8'));
-                } catch {}
+                courier = readStatusRow(FOOD_FROM, ROOT);
                 if (courierFoodReady(courier, FOOD_FROM, farmServer, ownedAccounts(farmServer), Date.now(), s.tick(), lastCourierAttempt)) {
                     lastCourierAttempt = s.tick();
                     pickpocketActive = false;
@@ -4064,9 +4062,7 @@ export async function runGoldfarmStableSession(
             if (FOOD_FROM && (knownBankFood === undefined || knownBankFood + foodCount() < 80)) {
                 let courier: any;
                 if (/^[A-Za-z0-9_ -]{1,12}$/.test(FOOD_FROM)) {
-                    try {
-                        courier = JSON.parse(readFileSync(join(ROOT, '.practice', 'status', `${FOOD_FROM}.json`), 'utf8'));
-                    } catch {}
+                    courier = readStatusRow(FOOD_FROM, ROOT);
                 }
                 if (courierFoodReady(courier, FOOD_FROM, farmServer, ownedAccounts(farmServer), Date.now(), s.tick(), lastProactiveTrade)) {
                     await walk(BANK_SPOT, 2);
@@ -4102,9 +4098,7 @@ export async function runGoldfarmStableSession(
                 let courierStatus: any;
                 let courierService: any;
                 if (/^[A-Za-z0-9_ -]{1,12}$/.test(FOOD_FROM)) {
-                    try {
-                        courierStatus = JSON.parse(readFileSync(join(ROOT, '.practice', 'status', `${FOOD_FROM}.json`), 'utf8'));
-                    } catch {}
+                    courierStatus = readStatusRow(FOOD_FROM, ROOT);
                     try {
                         courierService = JSON.parse(readFileSync(join(ROOT, '.practice', 'swarm-state.json'), 'utf8'));
                     } catch {}

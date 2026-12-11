@@ -759,7 +759,7 @@ function cliCaseFoodCourier(mode: 'sources' | 'foreign' | 'feathers') {
     mock.module('node:fs',()=>({...realFs,readFileSync:(path,...args)=>{
      const name=String(path);
      if(name===join(fixtureRoot,'vendor/rs-sdk/bots','Fixture','bot.env'))return 'SERVER=rs-sdk-demo.fly.dev\\n';
-     for(const [cook,status]of Object.entries(statuses))if(name===join(fixtureRoot,'.practice','status',cook+'.json'))return JSON.stringify(status);
+     for(const [cook,status]of Object.entries(statuses))if(name===join(fixtureRoot,'.practice','live','status',cook+'.json'))return JSON.stringify(status);
      return readFile(path,...args);
     }}));
     const s={name:'Fixture',lifecycle:{server},tick:()=>tick,onTick:()=>()=>{},sdk:{getState:()=>({player,inventory:[]}),getSkill:()=>({level:99})},

@@ -8,7 +8,7 @@ import { longbowIds } from '../../../core/src/content-facts';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { componentId } from '../../../core/src/logout';
 import { killTree } from '../../../core/src/proc';
-import { statusReadDirs } from '../../../core/src/practice-paths';
+import { readStatusRow } from '../../../core/src/practice-paths';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { knownBanks } from '../../../core/src/trip';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
@@ -2346,9 +2346,8 @@ export async function runFletchWorkerCli(
         return;
     }
     try {
-        const statusPath = statusReadDirs(root).map(dir => join(dir, `${actor}.json`)).find(p => existsSync(p))
-            ?? join(root, `.practice/status/${actor}.json`);
-        const status = JSON.parse(readFileSync(statusPath, 'utf8'));
+        const status = readStatusRow(actor, root);
+        if (!status) throw Error(`fletching: no status row for ${actor}`);
         const result = await runFletchingCycle({
             minimumHP: status.hp?.max,
             stopped,

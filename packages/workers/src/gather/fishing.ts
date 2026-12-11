@@ -19,7 +19,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { objPackIds } from '../../../core/src/obj-pack';
 import { claimOrderJournal, settleOrderJournal } from '../../../core/src/order-journal';
-import { resolveBotEnvPath } from '../../../core/src/practice-paths';
+import { readStatusRow, resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { questFlags } from '../../../core/src/quest-status';
 import { opportunisticShopDecision } from '../../../core/src/shop-seen';
 import { depositItemsBatchFast, dismissDialogs, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from '../bank-artisan/burst';
@@ -3563,11 +3563,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
 
     const readCourierStatus = () => {
         if (!/^[A-Za-z0-9_ -]{1,12}$/.test(GIVE_TO)) return undefined;
-        try {
-            return JSON.parse(readFileSync(join(ROOT, '.practice', 'status', `${GIVE_TO}.json`), 'utf8'));
-        } catch {
-            return undefined;
-        }
+        return readStatusRow(GIVE_TO, ROOT);
     };
 
     const handOff = async (waitFor: number) => {

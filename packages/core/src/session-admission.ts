@@ -1,6 +1,6 @@
 import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {statusReadDirs} from './practice-paths';
+import {liveStatusDir,statusReadDirs} from './practice-paths';
 import {readAttemptReceiptById,readLogoutProof,resolveLifecycleRoot,scanAttemptsNewestFirst,verifyLegacyLogout,type LegacyLogoutClaim} from './session-lifecycle';
 import {assertNoRecoveryLease} from './session-recovery-permit';
 import {serverTakesOver,takeoverRef,pidAlive,type TakeoverLogoutRef} from './session-takeover';
@@ -67,7 +67,7 @@ export function liveLogoutRef(account:string,base:string,required=false,now=Date
  assertNoRecoveryLease(account,base);
  const root=resolveLifecycleRoot(account,LIVE_SERVER,base),proof=readLogoutProof(account,LIVE_SERVER,{root});
  const statusDirs=statusReadDirs(base);
- const statusPath=statusDirs.map(dir=>join(dir,account+'.json')).find(p=>existsSync(p))??join(base,'.practice/status',account+'.json');
+ const statusPath=statusDirs.map(dir=>join(dir,account+'.json')).find(p=>existsSync(p))??join(liveStatusDir(base),account+'.json');
  let status:any=null;
  if(existsSync(statusPath))status=JSON.parse(readFileSync(statusPath,'utf8'));
  if(proof.state==='confirmed'){

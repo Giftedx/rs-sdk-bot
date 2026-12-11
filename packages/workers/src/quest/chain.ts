@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
+import { statusRowFile } from '../../../core/src/practice-paths';
 import { REPO_ROOT } from './types';
 
 // Script name (scripts/generated/quest-<name>.ts) -> quest name in the status file.
@@ -151,7 +152,7 @@ function existsStop(a: string) {
 export async function runQuestChainFromAccount(account: string, quests: string[]): Promise<{ ok: boolean; result: string }> {
     const status = () => {
         try {
-            return JSON.parse(readFileSync(join(REPO_ROOT, '.practice/status', `${account}.json`), 'utf8'));
+            return JSON.parse(readFileSync(statusRowFile(account, REPO_ROOT), 'utf8'));
         } catch {
             return {};
         }

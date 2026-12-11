@@ -1,8 +1,11 @@
 import { expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+    LEGACY_STATUS_MAX_AGE_MS,
+    readStatusRow,
+    statusRowFile,
     findStopFile,
     fleetStateFile,
     hasSimStopFile,
@@ -64,7 +67,53 @@ test('live vs sim paths partition .practice/live and .practice/sim cleanly', () 
     expect(statusDirForServer('rs-sdk-demo.fly.dev', base)).toBe(liveStatusDir(base));
     expect(lifecycleRootForServer('localhost:8888', base)).toBe(simLifecycleRoot(base));
     expect(lifecycleRootForServer('rs-sdk-demo.fly.dev', base)).toBe(liveLifecycleRoot(base));
-    expect(statusReadDirs(base)).toEqual([liveStatusDir(base), join(base, '.practice', 'status')]);
+    // No legacy .practice/status directory: only the live directory is read.
+    expect(statusReadDirs(join(base, 'absent'))).toEqual([liveStatusDir(join(base, 'absent'))]);
+});
+
+test('statusReadDirs reads the legacy status directory only while one of its rows was written in the last day', () => {
+    const root = mkdtempSync(join(tmpdir(), 'practice-legacy-status-'));
+    try {
+        const legacy = join(root, '.practice', 'status'), row = join(legacy, 'OldBot.json');
+        mkdirSync(legacy, { recursive: true });
+        const now = Date.now(), old = (now - LEGACY_STATUS_MAX_AGE_MS - 60_000) / 1000;
+        // An empty legacy directory holds no row.
+        expect(statusReadDirs(root, now)).toEqual([liveStatusDir(root)]);
+        writeFileSync(row, '{}');
+        expect(statusReadDirs(root, now)).toEqual([liveStatusDir(root), legacy]);
+        utimesSync(row, old, old);
+        utimesSync(legacy, old, old);
+        expect(statusReadDirs(root, now)).toEqual([liveStatusDir(root)]);
+        // status-prune moves a file out: the directory time is new, every row time stays old.
+        writeFileSync(join(legacy, 'Gone.json'), '{}');
+        utimesSync(join(legacy, 'Gone.json'), old, old);
+        rmSync(join(legacy, 'Gone.json'));
+        expect(statusReadDirs(root, now)).toEqual([liveStatusDir(root)]);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('statusRowFile and readStatusRow take the live row first and skip a stale legacy row', () => {
+    const root = mkdtempSync(join(tmpdir(), 'practice-status-row-'));
+    try {
+        const legacy = join(root, '.practice', 'status');
+        mkdirSync(legacy, { recursive: true });
+        mkdirSync(liveStatusDir(root), { recursive: true });
+        writeFileSync(join(liveStatusDir(root), 'Both.json'), JSON.stringify({ name: 'Both', where: 'live' }));
+        writeFileSync(join(legacy, 'Both.json'), JSON.stringify({ name: 'Both', where: 'legacy' }));
+        writeFileSync(join(legacy, 'OldBot.json'), JSON.stringify({ name: 'OldBot' }));
+        expect(readStatusRow('Both', root)).toEqual({ name: 'Both', where: 'live' });
+        expect(readStatusRow('OldBot', root)).toEqual({ name: 'OldBot' });
+        const old = (Date.now() - LEGACY_STATUS_MAX_AGE_MS - 60_000) / 1000;
+        for (const f of ['Both.json', 'OldBot.json']) utimesSync(join(legacy, f), old, old);
+        utimesSync(legacy, old, old);
+        expect(readStatusRow('OldBot', root)).toBeUndefined();
+        expect(statusRowFile('OldBot', root)).toBe(join(liveStatusDir(root), 'OldBot.json'));
+        expect(readStatusRow('Nobody', root)).toBeUndefined();
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });
 
 test('backwards-compatible owner stop lookup honors .practice/stop-* and .practice/live/stop-* while isolating sim stops', () => {

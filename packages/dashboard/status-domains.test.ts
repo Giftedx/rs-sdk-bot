@@ -1,9 +1,9 @@
 import {expect,test} from 'bun:test';
-import {mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,readFileSync,rmSync,utimesSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {isLocalServer} from '../core/src/localserver';
-import {resolveFleetDataDir,simStatusDir,statusReadDirs} from '../core/src/practice-paths';
+import {LEGACY_STATUS_MAX_AGE_MS,resolveFleetDataDir,simStatusDir,statusReadDirs} from '../core/src/practice-paths';
 import {priceItemKey} from './item-prices';
 import {createVaultItems} from './vault-items';
 
@@ -69,11 +69,21 @@ test('dashboard server config uses practice-paths live status dirs and resolveFl
   expect(join(resolveFleetDataDir(root),'fleet')).toBe(join(root,'.practice','fleet-data','fleet'));
   mkdirSync(join(root,'.practice','live','fleet-data','fleet'),{recursive:true});
   expect(join(resolveFleetDataDir(root),'fleet')).toBe(join(root,'.practice','live','fleet-data','fleet'));
-  expect([...new Set([...statusReadDirs(root),simStatusDir(root)])]).toEqual([
+  const dirs=()=>[...new Set([...statusReadDirs(root),simStatusDir(root)])];
+  // No legacy .practice/status directory: live and sim only.
+  expect(dirs()).toEqual([join(root,'.practice','live','status'),join(root,'.practice','sim','status')]);
+  // A legacy directory with a row written in the last day is read; one with only stale rows is not.
+  mkdirSync(join(root,'.practice','status'),{recursive:true});
+  writeFileSync(join(root,'.practice','status','Bot.json'),'{}');
+  expect(dirs()).toEqual([
    join(root,'.practice','live','status'),
    join(root,'.practice','status'),
    join(root,'.practice','sim','status'),
   ]);
+  const old=(Date.now()-LEGACY_STATUS_MAX_AGE_MS-60_000)/1000;
+  utimesSync(join(root,'.practice','status','Bot.json'),old,old);
+  utimesSync(join(root,'.practice','status'),old,old);
+  expect(dirs()).toEqual([join(root,'.practice','live','status'),join(root,'.practice','sim','status')]);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 
