@@ -2817,12 +2817,13 @@ export async function runHerbloreDruids(
             if (site === 'ardougne') return thieving >= 46;
             return true;
         };
+        const siteScope = () => ({ sites: (opts.sites ?? []).filter(siteEligible), tick: s.tick() });
 
         while (currentXp() < targetXp && !stop()) {
             const stock = currentStock(s);
             const activeBank = nearestHerbloreBank(s, hubBank);
             const preferredSite = opts.sites
-                ? chooseContestAwareSite({ order: opts.sites, eligible: siteEligible, memory: siteMemory, trip: druidTrips }) ?? opts.site
+                ? chooseContestAwareSite({ order: opts.sites, eligible: siteEligible, memory: siteMemory, trip: druidTrips, tick: s.tick(), from: lastSite }) ?? opts.site
                 : opts.site;
             const action = planStrictHerbloreAction({
                 level: currentLevel(),
@@ -2881,7 +2882,7 @@ export async function runHerbloreDruids(
             const rem = Math.max(200, opts.cap - (s.tick() - start));
             const trip = druidTrips;
             if (opts.sites && lastSite !== undefined && lastSite !== action.site) {
-                console.log(formatSiteSwitch({ reason: 'choose', from: lastSite, to: action.site, expected: expectedTicksPerHerb(action.site, siteMemory, trip), tick: s.tick() }));
+                console.log(formatSiteSwitch({ reason: 'choose', from: lastSite, to: action.site, expected: expectedTicksPerHerb(action.site, siteMemory, trip, siteScope()), tick: s.tick() }));
             }
             lastSite = action.site;
             const meter = opts.sites ? attachDruidContestMeter(s as any, action.site) : null;
@@ -2891,7 +2892,7 @@ export async function runHerbloreDruids(
                 if (!meter) return false;
                 if (leaving) return true;
                 const sum = forced(meter.summary());
-                const d = shouldLeaveContestedSite({ sum, order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip });
+                const d = shouldLeaveContestedSite({ sum, order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip, tick: s.tick() });
                 if (d.leave) {
                     leaving = true;
                     console.log(formatSiteSwitch({ reason: 'early', from: action.site, to: d.to!, sum, expected: d.altTicksPerHerb!, tick: s.tick() }));
@@ -2936,11 +2937,11 @@ export async function runHerbloreDruids(
             } finally {
                 if (meter) {
                     const sum = forced(meter.stop());
-                    siteMemory = rememberSiteTrip(siteMemory, sum, trip, TRIP_END_MIN_SITE_TICKS);
+                    siteMemory = rememberSiteTrip(siteMemory, sum, trip, TRIP_END_MIN_SITE_TICKS, s.tick());
                     // A trip cut short logged its decision already; a whole trip logs a contested site.
                     if (!leaving && isSiteContested(sum, TRIP_END_MIN_SITE_TICKS)) {
-                        const next = chooseContestAwareSite({ order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip }) ?? action.site;
-                        console.log(formatSiteSwitch({ reason: 'trip-end', from: action.site, to: next, sum, expected: expectedTicksPerHerb(next, siteMemory, trip), tick: s.tick() }));
+                        const next = chooseContestAwareSite({ order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip, tick: s.tick(), from: action.site }) ?? action.site;
+                        console.log(formatSiteSwitch({ reason: 'trip-end', from: action.site, to: next, sum, expected: expectedTicksPerHerb(next, siteMemory, trip, siteScope()), tick: s.tick() }));
                     }
                 }
             }

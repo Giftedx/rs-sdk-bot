@@ -35,8 +35,25 @@ export const CONTEST_SAMPLE_SITE_TICKS = 300;
 export const TRIP_END_MIN_SITE_TICKS = 150;
 // A site must beat the measured rate by this factor, so one unlucky sample does not move the run.
 export const SITE_SWITCH_MARGIN = 1.15;
-// Trips for which a contested site keeps its measured rate; after that the run counts it as empty again and goes back.
+// Trips for which a contested site keeps its measured rate while another eligible site is not known as contested; after
+// that the run counts it as empty again and can go back.
 export const CONTESTED_MEMORY_TRIPS = 3;
+// When every eligible site was measured contested within this many ticks, each keeps its measured rate and the run
+// stays at the best of them: memory expiry alone does not move it back to an empty-site guess. The same druid farm
+// (Bennettsw*, Steve0*, Yew063) held the Yanille room in two IronHaggis tick records 55 minutes (about 5,500 ticks)
+// apart; 6,000 ticks re-probes a crowded site about once an hour, which costs one walk (SITE_SWITCH_TRAVEL_TICKS) and
+// one sample (CONTEST_SAMPLE_SITE_TICKS), about 8 percent of the hour.
+export const CONTESTED_MEMORY_ALL_TICKS = 6000;
+// Extra ticks a site switch walks against a trip back to the same site. IronHaggis live tick record: Yanille bank to the
+// Taverley druids 202 ticks and Falador west bank to the Ardougne druids 234 ticks, against 26 from the Yanille bank to
+// the Yanille room.
+export const SITE_SWITCH_TRAVEL_TICKS = 200;
+// Trip tick cap at each site (runHerbloreDruids): the ticks a switch's walk is spread over.
+export const SITE_TRIP_TICKS: Readonly<Record<ContestSite, number>> = {
+    yanille: 3500,
+    taverley: 2200,
+    ardougne: 1500,
+};
 
 const HERB_IDS: ReadonlySet<number> = new Set(HERB_CLEAN_SPECS.flatMap(h => [h.dirty, h.clean]));
 const REFUSAL_RE = /someone else is fighting|already under attack/i;
@@ -149,20 +166,60 @@ export function isSiteContested(sum: Pick<DruidContestSummary, 'siteTicks' | 're
     return sum.siteTicks >= minSiteTicks && sum.refusalsPer100 >= CONTESTED_REFUSALS_PER_100;
 }
 
-export type SiteMemory = Partial<Record<ContestSite, { ticksPerHerb: number; untilTrip: number }>>;
+// `tick` is the game tick of the measurement; an entry without one never ages out by ticks.
+export type SiteMemory = Partial<Record<ContestSite, { ticksPerHerb: number; untilTrip: number; tick?: number }>>;
 
-/** The expected trip ticks a herb at `site` for trip `trip`: its measured rate while remembered, else the empty rate. */
-export function expectedTicksPerHerb(site: ContestSite, memory: SiteMemory, trip: number): number {
-    const m = memory[site];
-    return m && trip < m.untilTrip ? m.ticksPerHerb : UNCONTESTED_TICKS_PER_HERB[site];
+/** The eligible sites and the game tick of a decision: needed to see whether every site is known as contested. */
+export type SiteScope = { sites: readonly ContestSite[]; tick?: number };
+
+function recentEntry(m: SiteMemory[ContestSite], tick: number | undefined): boolean {
+    return !!m && (tick === undefined || m.tick === undefined || tick - m.tick < CONTESTED_MEMORY_ALL_TICKS);
 }
 
-/** Records a finished or cut trip: a contested site keeps its measured rate for CONTESTED_MEMORY_TRIPS trips. */
-export function rememberSiteTrip(memory: SiteMemory, sum: DruidContestSummary, trip: number, minSiteTicks = TRIP_END_MIN_SITE_TICKS): SiteMemory {
+/** True when each site of the scope was measured contested within CONTESTED_MEMORY_ALL_TICKS. */
+export function everySiteContested(memory: SiteMemory, scope: SiteScope): boolean {
+    return scope.sites.length > 0 && scope.sites.every(site => recentEntry(memory[site], scope.tick));
+}
+
+/**
+ * The expected trip ticks a herb at `site` for trip `trip`: its measured rate while remembered, else the empty rate.
+ * With a scope in which every site is contested, each site keeps its measured rate past CONTESTED_MEMORY_TRIPS.
+ */
+export function expectedTicksPerHerb(site: ContestSite, memory: SiteMemory, trip: number, scope?: SiteScope): number {
+    const m = memory[site];
+    if (!m) return UNCONTESTED_TICKS_PER_HERB[site];
+    if (scope && everySiteContested(memory, scope)) return m.ticksPerHerb;
+    return trip < m.untilTrip && recentEntry(m, scope?.tick) ? m.ticksPerHerb : UNCONTESTED_TICKS_PER_HERB[site];
+}
+
+/**
+ * Trip ticks a herb at `to` with the walk of a switch from `from` spread over one trip there: a trip of H ticks at
+ * rate r brings H / r herbs for H + W ticks.
+ */
+export function withSwitchTravel(ticksPerHerb: number, from: ContestSite | undefined, to: ContestSite): number {
+    if (!from || from === to) return ticksPerHerb;
+    return ticksPerHerb * (1 + SITE_SWITCH_TRAVEL_TICKS / SITE_TRIP_TICKS[to]);
+}
+
+/**
+ * Records a finished or cut trip at game tick `tick`: a contested site keeps its measured rate for
+ * CONTESTED_MEMORY_TRIPS trips, or longer while every site is contested (expectedTicksPerHerb).
+ */
+export function rememberSiteTrip(
+    memory: SiteMemory,
+    sum: DruidContestSummary,
+    trip: number,
+    minSiteTicks = TRIP_END_MIN_SITE_TICKS,
+    tick?: number,
+): SiteMemory {
     const next = { ...memory };
     if (isSiteContested(sum, minSiteTicks)) {
         const measured = sum.ticksPerHerb > 0 ? sum.ticksPerHerb : UNCONTESTED_TICKS_PER_HERB[sum.site];
-        next[sum.site] = { ticksPerHerb: Math.max(measured, UNCONTESTED_TICKS_PER_HERB[sum.site]), untilTrip: trip + CONTESTED_MEMORY_TRIPS };
+        next[sum.site] = {
+            ticksPerHerb: Math.max(measured, UNCONTESTED_TICKS_PER_HERB[sum.site]),
+            untilTrip: trip + CONTESTED_MEMORY_TRIPS,
+            ...(tick !== undefined ? { tick } : {}),
+        };
     } else if (sum.siteTicks > 0) {
         delete next[sum.site];
     }
@@ -170,22 +227,32 @@ export function rememberSiteTrip(memory: SiteMemory, sum: DruidContestSummary, t
 }
 
 /**
- * The first eligible site of the list that is not remembered as contested. When every eligible site is contested, the
- * one with the fewest measured ticks a herb.
+ * The site of the next trip. With no site before (`from` unset) and an eligible site not known as contested: the first
+ * such site of the list. Else the eligible site with the fewest expected ticks a herb, the walk of a switch from `from`
+ * included; the list order breaks a tie. While every eligible site is contested the run stays at the best measured one.
  */
 export function chooseContestAwareSite(o: {
     order: readonly ContestSite[];
     eligible: (site: ContestSite) => boolean;
     memory: SiteMemory;
     trip: number;
+    tick?: number;
+    from?: ContestSite;
 }): ContestSite | undefined {
-    const eligible = o.order.filter(site => o.eligible(site));
-    const open = eligible.find(site => !((o.memory[site]?.untilTrip ?? -Infinity) > o.trip));
-    if (open) return open;
+    const sites = o.order.filter(site => o.eligible(site));
+    const scope: SiteScope = { sites, tick: o.tick };
+    const expected = (site: ContestSite) => expectedTicksPerHerb(site, o.memory, o.trip, scope);
+    if (!o.from && !everySiteContested(o.memory, scope)) {
+        const open = sites.find(site => {
+            const m = o.memory[site];
+            return !(m && o.trip < m.untilTrip && recentEntry(m, o.tick));
+        });
+        if (open) return open;
+    }
     let best: ContestSite | undefined;
     let bestTicks = Infinity;
-    for (const site of eligible) {
-        const t = expectedTicksPerHerb(site, o.memory, o.trip);
+    for (const site of sites) {
+        const t = withSwitchTravel(expected(site), o.from, site);
         if (t < bestTicks) {
             best = site;
             bestTicks = t;
@@ -196,7 +263,8 @@ export function chooseContestAwareSite(o: {
 
 /**
  * True when a trip in progress should end now: the site is contested after the sample, and another eligible site of
- * the list is expected to beat the measured rate by SITE_SWITCH_MARGIN.
+ * the list, with the walk there spread over one trip, is expected to beat the measured rate by SITE_SWITCH_MARGIN.
+ * `altTicksPerHerb` is that site's expected rate without the walk.
  */
 export function shouldLeaveContestedSite(o: {
     sum: DruidContestSummary;
@@ -204,20 +272,27 @@ export function shouldLeaveContestedSite(o: {
     eligible: (site: ContestSite) => boolean;
     memory: SiteMemory;
     trip: number;
+    tick?: number;
 }): { leave: boolean; to?: ContestSite; altTicksPerHerb?: number } {
     if (!isSiteContested(o.sum)) return { leave: false };
     const measured = o.sum.ticksPerHerb;
+    // The site in progress counts as contested at its measured rate in this decision.
+    const memory: SiteMemory = { ...o.memory, [o.sum.site]: { ticksPerHerb: measured, untilTrip: o.trip + 1, ...(o.tick !== undefined ? { tick: o.tick } : {}) } };
+    const scope: SiteScope = { sites: o.order.filter(site => o.eligible(site)), tick: o.tick };
     let to: ContestSite | undefined;
     let altTicks = Infinity;
-    for (const site of o.order) {
-        if (site === o.sum.site || !o.eligible(site)) continue;
-        const t = expectedTicksPerHerb(site, o.memory, o.trip);
-        if (t < altTicks) {
+    let altCost = Infinity;
+    for (const site of scope.sites) {
+        if (site === o.sum.site) continue;
+        const t = expectedTicksPerHerb(site, memory, o.trip, scope);
+        const cost = withSwitchTravel(t, o.sum.site, site);
+        if (cost < altCost) {
             to = site;
             altTicks = t;
+            altCost = cost;
         }
     }
-    if (!to || !(measured > altTicks * SITE_SWITCH_MARGIN)) return { leave: false };
+    if (!to || !(measured > altCost * SITE_SWITCH_MARGIN)) return { leave: false };
     return { leave: true, to, altTicksPerHerb: altTicks };
 }
 
