@@ -60,10 +60,11 @@ function countingWorld() {
     const calls: string[] = [];
     const law = (a: { counts?: Record<string, number> }) => a.counts?.lawrune ?? 0;
     const w = {
-        route: (a: { x: number }, b: { x: number }, acct: { counts?: Record<string, number> }) => {
+        route: (a: { x: number }, b: { x: number }, acct: { counts?: Record<string, number> }, opts?: { maxCost?: number }) => {
             calls.push(`${a.x}>${b.x}`);
             const cost = a.x === from.x && b.x === to.x ? 400 : b.x === bank.x ? 5 : law(acct) > 0 ? 50 : 400;
-            return { ok: true as const, legs: [], cost };
+            // As the search: a cap is exclusive.
+            return cost < (opts?.maxCost ?? Infinity) ? { ok: true as const, legs: [], cost } : { ok: false as const, reason: 'no_route' as const };
         },
         blockedDoors: () => [],
         routeGain: (a: { counts?: Record<string, number> }, b: { counts?: Record<string, number> }) => law(a) === 0 && law(b) > 0,
@@ -82,7 +83,9 @@ test('a bank that opens no travel or door and adds no fare coins is not searched
 test('a bank that opens a travel is still searched, and its stop wins when cheaper', () => {
     const { w, calls } = countingWorld();
     const p = planTrip(w as any, from, to, { ...poor, coins: 5000 }, { coins: 9000, items: { lawrune: 3 } }, [bank])!;
-    expect(calls.length).toBe(3);
+    // The direct search capped at the good-enough cost, the bank stop (there, then on), then the direct search capped
+    // at the bank route's cost, which finds nothing cheaper.
+    expect(calls).toEqual([`${from.x}>${to.x}`, `${from.x}>${bank.x}`, `${bank.x}>${to.x}`, `${from.x}>${to.x}`]);
     expect(p.bank?.at).toEqual(bank);
     expect(p.cost).toBe(5 + 10 + 50);
 });
@@ -110,7 +113,8 @@ test('no direct route and no gain from the bank stock: no bank is searched',()=>
     // With a gain the banks are still searched.
     const g={...w,routeGain:()=>true};calls.length=0;
     expect(planTrip(g as any,from,to,poor,{coins:0,items:{bronzeaxe:1}},[bank])).toBeNull();
-    expect(calls).toEqual([to.x,bank.x]);
+    // The capped direct search, the first bank, then the direct search with no cap (the bank found no route).
+    expect(calls).toEqual([to.x,bank.x,to.x]);
 });
 
 test('bank fallback tries at most eight same-plane banks',()=>{
@@ -308,4 +312,21 @@ test('bankStopSlotsNeeded and planTripOutcome respect free packSlots before choo
 
     const open = planTripOutcome(w, start, goal, { ...baseAcct, packSlots: 25 }, { coins: 500, items: { airrune: 20, firerune: 5, lawrune: 2 } }, [localBank]);
     expect(open.plan?.bank?.items).toEqual({ airrune: 3, firerune: 1, lawrune: 1 });
+});
+
+test('the direct search is capped just above the first bank route, and a direct route of the same cost still wins', () => {
+    const caps: (number | undefined)[] = [];
+    const w = {
+        route: (a: { x: number }, b: { x: number }, _acct: unknown, opts?: { maxCost?: number }) => {
+            const cost = a.x === from.x && b.x === to.x ? 65 : b.x === bank.x ? 5 : 50;
+            if (a.x === from.x && b.x === to.x) caps.push(opts?.maxCost);
+            return cost < (opts?.maxCost ?? Infinity) ? { ok: true as const, legs: [], cost } : { ok: false as const, reason: 'no_route' as const };
+        },
+        blockedDoors: () => [],
+    };
+    const p = planTrip(w as any, from, to, poor, { coins: 100 }, [bank])!;
+    expect(caps[0]).toBeCloseTo(60, 3);
+    expect(caps[1]).toBeCloseTo(65, 3);
+    expect(p.bank).toBeUndefined();
+    expect(p.cost).toBe(65);
 });
