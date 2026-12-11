@@ -463,12 +463,13 @@ export async function combatTrip(
         }
         await close();
         for (const { id, n } of plan) {
-            for (let k = 0; k < n + 2 && hpNow() < floor && !over(); k++) {
+            // The server drops an eat sent inside the 3-tick eat delay: resend after 2 quiet ticks, do not give up.
+            for (let k = 0; k < n * 4 && hpNow() < floor && !over(); k++) {
                 const food = s.sdk.getInventory().find(i => i.id === id);
                 if (!food) break;
                 const before = held(id);
                 await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'combat trip staging heal' });
-                if (!(await waitUntil(s, () => held(id) < before, { timeoutTicks: 5 }))) break;
+                await waitUntil(s, () => held(id) < before, { timeoutTicks: 2 });
             }
         }
         mark('healed ' + hpNow());
