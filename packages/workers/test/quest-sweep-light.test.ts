@@ -298,3 +298,18 @@ test('Troll Romance needs no law rune: its Trollheim Teleport runes are optional
     const script = await Bun.file(new URL('../../../scripts/generated/quest-trolllove.ts', import.meta.url)).text();
     expect(script).toContain("await q.walk('to death rocks'");
 });
+
+// IronHaggis plan-13: the Tourist Trap sweep bought at Shantay (the quest start), walked west for the hammer and the
+// feathers, and came back. A seller at the start is the last stop unless a gather uses its item.
+test('buys from a seller at the quest start run after the gathers; a gather input or a far seller runs first', async () => {
+    const { buysAtStart } = await import('../src/quest/sweep-plan');
+    const start = { x: 3303, z: 3112, level: 0 };
+    const shantay = { x: 3304, z: 3124, level: 0 };
+    const buy = (id: number, tile: { x: number; z: number; level: number }) => ({ id, count: 1, name: String(id), npcId: 1, npc: 'n', tile });
+    const buys = [buy(1823, shantay), buy(1854, shantay), buy(2347, { x: 2975, z: 3368, level: 0 }), buy(1925, shantay)];
+    const order = buysAtStart(buys, start, new Set([1925]), 2);
+    expect(order.late.map((b) => b.id)).toEqual([1823, 1854]);
+    expect(order.early.map((b) => b.id)).toEqual([2347, 1925]);
+    expect(buysAtStart(buys, start, new Set(), 0).late).toEqual([]);
+    expect(buysAtStart([buy(1823, { ...shantay, level: 1 })], start, new Set(), 1).late).toEqual([]);
+});

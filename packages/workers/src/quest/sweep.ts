@@ -88,6 +88,7 @@ import {
     shopStockChance,
     noTollBank,
     behindKharidToll,
+    buysAtStart,
     jailerBowKit,
     keepsItem,
     lightPlan,
@@ -1580,8 +1581,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             await s.bot.closeBank();
             console.log(`QUEST_SWEEP_BANK_DONE ${JSON.stringify({ at: here(), buys: shop.buys.map((b) => b.id), gathers: gather.gathers.map((g) => g.id) })}`);
-            if (shop.buys.length) {
-                const why = await buyFromShops(s, world, shop.buys, quest === 'scorpion', undefined, need, preset.position as Tile);
+            const buyOrder = buysAtStart(shop.buys, preset.position as Tile, toolIds, gather.gathers.length);
+            if (buyOrder.late.length) console.log(`QUEST_SWEEP_BUY_LAST ${JSON.stringify(buyOrder.late.map((b) => ({ id: b.id, npc: b.npc, tile: b.tile })))}`);
+            if (buyOrder.early.length) {
+                const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, need, preset.position as Tile);
                 if (why) return fail(why);
             }
             if (heckelDust) {
@@ -1607,6 +1610,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                         why = unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100, { reserve: need })) : null);
                     }
                 }
+                if (why) return fail(why);
+            }
+            if (buyOrder.late.length) {
+                const why = await buyFromShops(s, world, buyOrder.late, quest === 'scorpion', undefined, need, preset.position as Tile);
                 if (why) return fail(why);
             }
             if (training) {

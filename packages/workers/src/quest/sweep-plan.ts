@@ -1233,6 +1233,22 @@ export function tourOrder(from: Tile, stops: readonly Tile[]): Tile[] {
     return out;
 }
 
+// A seller within AT_START tiles of the quest start (same level) is the sweep's last stop: the account goes there for
+// the quest anyway. The Tourist Trap sweep bought its waterskins, pass and desert clothes at Shantay (12 tiles from the
+// start at 3303,3112), walked west for the hammer and the feathers, then came back (IronHaggis plan-13, about 630 ticks).
+export const AT_START = 20;
+// The buys to make after the gathers: a seller at the start, of an item that no gather uses (`gatherInputs`: the gather
+// tools and the ingredients of its recipes). With no gathers every buy is early.
+export function buysAtStart(buys: readonly Buy[], start: Tile, gatherInputs: ReadonlySet<number>, gathers: number): { early: Buy[]; late: Buy[] } {
+    const early: Buy[] = [], late: Buy[] = [];
+    for (const b of buys) {
+        const atStart = gathers > 0 && !gatherInputs.has(b.id) && b.tile.level === start.level
+            && Math.max(Math.abs(b.tile.x - start.x), Math.abs(b.tile.z - start.z)) <= AT_START;
+        (atStart ? late : early).push(b);
+    }
+    return { early, late };
+}
+
 export function pickInstead(
     buys: readonly Buy[],
     from: Tile,
