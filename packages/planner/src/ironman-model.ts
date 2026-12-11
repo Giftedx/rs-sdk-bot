@@ -31,6 +31,7 @@ import {
     XP_LEVELS,
     canExecuteStep,
     checkpointsOf,
+    coinShelves,
     createStartingXp,
     guideStaticOrder,
     levelQuestIds,
@@ -464,9 +465,11 @@ function compileFastSim(
     const placeToIdx = new Map<string, number>();
     const places: string[] = [];
     for (const a of activities) {
-        if (a.place && !placeToIdx.has(a.place)) {
-            placeToIdx.set(a.place, places.length);
-            places.push(a.place);
+        for (const p of [a.place, a.endPlace]) {
+            if (p && !placeToIdx.has(p)) {
+                placeToIdx.set(p, places.length);
+                places.push(p);
+            }
         }
     }
     const P = places.length;
@@ -528,6 +531,7 @@ function compileFastSim(
 
     // Per-activity precompiled descriptors
     const placeIdx = new Int32Array(N);
+    const endPlaceIdx = new Int32Array(N);
     const qpGain = new Float64Array(N);
     const minQp = new Float64Array(N);
     const minLvlSkills: Int32Array[] = new Array(N);
@@ -565,12 +569,12 @@ function compileFastSim(
     const coinGainFixed = new Float64Array(N);
     const coinPerTick = new Float64Array(N);
     const coinFarm = new Uint8Array(N);
-    const shelfIdx = new Int32Array(N);
-    shelfIdx.fill(-1);
-    const shelfUnitCost = new Float64Array(N);
-    const shelfUnitXp = new Float64Array(N);
+    // Each row's shelves (coinShelves): shelf slot, unit cost, unit XP and the price prefix sums of its first 500 units.
+    const shelfIdx: Int32Array[] = new Array(N);
+    const shelfUnitCost: Float64Array[] = new Array(N);
+    const shelfUnitXp: Float64Array[] = new Array(N);
     const shelfMap = new Map<string, number>();
-    const shelfPrefixes: Float64Array[] = new Array(N);
+    const shelfPrefixes: Float64Array[][] = new Array(N);
     const shelfPreCache = new Map<number, Float64Array>();
 
     const backTrainSlot = new Int32Array(N);
@@ -582,6 +586,7 @@ function compileFastSim(
     for (let i = 0; i < N; i++) {
         const a = activities[i]!;
         placeIdx[i] = a.place ? placeToIdx.get(a.place)! : -1;
+        endPlaceIdx[i] = a.endPlace ? placeToIdx.get(a.endPlace)! : placeIdx[i]!;
         qpGain[i] = a.qp ?? 0;
         minQp[i] = a.minQp ?? 0;
         const mls = skillEntries(a.minLevel);
@@ -629,22 +634,30 @@ function compileFastSim(
             coinGainFixed[i] = a.coins.gain ?? 0;
             coinPerTick[i] = a.coins.perTick ?? 0;
             if (a.coins.farm && coinPerTick[i]! > 0) coinFarm[i] = 1;
-            if (a.coins.shelf) {
-                let sId = shelfMap.get(a.coins.shelf.id);
-                if (sId === undefined) { sId = shelfMap.size; shelfMap.set(a.coins.shelf.id, sId); }
-                shelfIdx[i] = sId;
-                const unitCost = a.coins.shelf.cost;
-                shelfUnitCost[i] = unitCost;
-                shelfUnitXp[i] = a.coins.shelf.unitXp;
-                let pre = shelfPreCache.get(unitCost);
-                if (!pre) {
-                    pre = new Float64Array(501);
-                    for (let k = 0; k < 500; k++) pre[k + 1] = pre[k]! + shelfUnitPrice(unitCost, k);
-                    shelfPreCache.set(unitCost, pre);
-                }
-                shelfPrefixes[i] = pre;
-            }
         }
+        const shelves = coinShelves(a);
+        const sIdx = new Int32Array(shelves.length);
+        const sCost = new Float64Array(shelves.length);
+        const sXp = new Float64Array(shelves.length);
+        const sPre: Float64Array[] = [];
+        shelves.forEach((s, j) => {
+            let sId = shelfMap.get(s.id);
+            if (sId === undefined) { sId = shelfMap.size; shelfMap.set(s.id, sId); }
+            sIdx[j] = sId;
+            sCost[j] = s.cost;
+            sXp[j] = s.unitXp;
+            let pre = shelfPreCache.get(s.cost);
+            if (!pre) {
+                pre = new Float64Array(501);
+                for (let k = 0; k < 500; k++) pre[k + 1] = pre[k]! + shelfUnitPrice(s.cost, k);
+                shelfPreCache.set(s.cost, pre);
+            }
+            sPre.push(pre);
+        });
+        shelfIdx[i] = sIdx;
+        shelfUnitCost[i] = sCost;
+        shelfUnitXp[i] = sXp;
+        shelfPrefixes[i] = sPre;
     }
     const shelfCount = shelfMap.size;
     for (let i = 0; i < N; i++) {
@@ -909,23 +922,24 @@ function compileFastSim(
             // stepCoins
             let cost = coinCostFixed[u]!;
             let coinGain = coinGainFixed[u]!;
-            let shelfUnits = 0;
             const trSk = trainSkill[u]!;
             const hasTr = hasTrain[u]!;
             const need = hasTr ? Math.max(0, trainTargetXp[u]! - workXp[trSk]!) : 0;
-            const sIdx = shelfIdx[u]!;
-            if (sIdx >= 0 && need > 0) {
-                shelfUnits = Math.ceil(need / shelfUnitXp[u]!);
-                const kSold0 = workSold[sIdx]! >= 0 ? workSold[sIdx]! : 0;
-                const kEndSold = kSold0 + shelfUnits;
-                if (kEndSold <= 500) {
-                    const pre = shelfPrefixes[u]!;
-                    cost += pre[kEndSold]! - pre[kSold0]!;
-                } else {
-                    const pre = shelfPrefixes[u]!;
-                    if (kSold0 < 500) cost += pre[500]! - pre[kSold0]!;
-                    const tailStart = kSold0 > 500 ? kSold0 : 500;
-                    cost += (kEndSold - tailStart) * Math.floor((6000 * shelfUnitCost[u]!) / 1000);
+            const sIdxs = shelfIdx[u]!;
+            if (need > 0) {
+                for (let j = 0; j < sIdxs.length; j++) {
+                    const sIdx = sIdxs[j]!;
+                    const shelfUnits = Math.ceil(need / shelfUnitXp[u]![j]!);
+                    const kSold0 = workSold[sIdx]! >= 0 ? workSold[sIdx]! : 0;
+                    const kEndSold = kSold0 + shelfUnits;
+                    const pre = shelfPrefixes[u]![j]!;
+                    if (kEndSold <= 500) {
+                        cost += pre[kEndSold]! - pre[kSold0]!;
+                    } else {
+                        if (kSold0 < 500) cost += pre[500]! - pre[kSold0]!;
+                        const tailStart = kSold0 > 500 ? kSold0 : 500;
+                        cost += (kEndSold - tailStart) * Math.floor((6000 * shelfUnitCost[u]![j]!) / 1000);
+                    }
                 }
             }
             const bTrSlot = backTrainSlot[u]!;
@@ -944,7 +958,12 @@ function compileFastSim(
             }
 
             // recordCoins
-            if (sIdx >= 0 && shelfUnits > 0) workSold[sIdx] = (workSold[sIdx]! >= 0 ? workSold[sIdx]! : 0) + shelfUnits;
+            if (need > 0) {
+                for (let j = 0; j < sIdxs.length; j++) {
+                    const sIdx = sIdxs[j]!;
+                    workSold[sIdx] = (workSold[sIdx]! >= 0 ? workSold[sIdx]! : 0) + Math.ceil(need / shelfUnitXp[u]![j]!);
+                }
+            }
             if (hasTr) workTrained[trainSlot[u]!] = need;
 
             const shortfall = cost - coins;
@@ -1042,7 +1061,7 @@ function compileFastSim(
                     travelLegs++;
                 }
             }
-            if (actPlace >= 0 && hasForeground) currentPlace = actPlace;
+            if (actPlace >= 0 && hasForeground) currentPlace = endPlaceIdx[u]!;
 
             const start = t;
             const end = start + workTicks;

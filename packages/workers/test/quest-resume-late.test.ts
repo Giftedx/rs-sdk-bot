@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
     DIG_STAGES, digFrom, digHeld, digJournalStage, EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
-    fishingcompoFrom, fishingcompoJournalStage, itwatchtowerFrom, itwatchtowerJournalStage, QUEST_RESUME, REGICIDE_STAGES,
+    fishingcompoFrom, fishingcompoJournalStage, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideSpent, resumeStart, sheepJournalStage, TROLL_STAGES, trollFrom,
     trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
 } from '../src/quest/resume';
@@ -209,5 +209,17 @@ describe('watch tower resume', () => {
         expect(itwatchtowerJournalStage(struck)).toBeUndefined();
         expect([1, 2, 5, 10, 11].map(itwatchtowerFrom)).toEqual([1, undefined, undefined, undefined, 11]);
         expect(resumeStart(QUEST_RESUME.itwatchtower!, 'Watch Tower', 1)).toEqual({ kind: 'resume', from: 1, spent: [], held: [2384], extra: [] });
+    });
+    test('the stage-2 journal names each ogre task as open, asked or done', () => {
+        const head = journal(F, '@str@I accepted the challenge', 'deal with the tribal ogres');
+        expect(itwatchtowerOgreTasks(journal(F, '@str@I accepted the challenge'))).toBeUndefined();
+        expect(itwatchtowerOgreTasks(head)).toEqual({ og: 'open', grew: 'open', toban: 'open' });
+        // Live IronHaggis plan-63: all three asked, no bone held.
+        const asked = head + journal(F, 'retrieve his stolen gold', 'one of Gorad\'s teeth.', 'bones of an adult dragon.');
+        expect(itwatchtowerOgreTasks(asked)).toEqual({ og: 'asked', grew: 'asked', toban: 'asked' });
+        const held = head + journal(F, 'I have Og\'s @dre@stolen gold', 'I have the @dre@dragon bones');
+        expect(itwatchtowerOgreTasks(held)).toEqual({ og: 'asked', grew: 'open', toban: 'asked' });
+        const done = head + journal(F, 'I returned Og\'s stolen gold.', 'I knocked out one of Gorad\'s teeth', 'I gave the bones to Toban.');
+        expect(itwatchtowerOgreTasks(done)).toEqual({ og: 'done', grew: 'done', toban: 'done' });
     });
 });

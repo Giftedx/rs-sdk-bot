@@ -32,6 +32,8 @@ const LADY = { x: 2924, z: 3405 };
 const JEWELLER_DOOR = { x: 3016, z: 3246 };
 const ALTAR = { x: 3239, z: 3608 };
 const SYMBOL = { x: 2780, z: 3515 };
+/** Within this many tiles of the symbol the bot walks there instead of the spirit-tree legs. */
+const SYMBOL_WALK_RADIUS = 60;
 const CRYSTAL = { x: 2767, z: 3493 };                     // level 2
 const ITEM = { wax: 30, unlit: 38, lit: 32, excalibur: 35, bones: 530, bread: 2309, tinderbox: 590, food: 379 };
 const NPC = { mordred: 247 };
@@ -213,7 +215,8 @@ try {
             await tele('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
         } else {
             const treeUnlocked = questFlags((q.s as any).client)?.some(f => /^tree gnome village$/i.test(f.name) && f.state === 'complete') === true;
-            if (treeUnlocked) {
+            // The trees go Grand Exchange -> village -> Stronghold; from Camelot or Seers' (a resume) a walk is shorter.
+            if (treeUnlocked && !q.near(SYMBOL.x, SYMBOL.z, SYMBOL_WALK_RADIUS)) {
                 await q.travel('to ge spirit tree', { x: 3184, z: 3508, level: 0, tol: 3 });
                 const geTree = () => q.findLoc(l => l.id === 1317 && l.distance <= 12);
                 if (geTree()) {

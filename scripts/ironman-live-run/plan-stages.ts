@@ -42,6 +42,8 @@ export interface RowStep {
     prayerBones?: true;
     /** The step consumes this item id: it is skipped when the account's observed bank, pack and gear hold none. */
     needsOwnedId?: number;
+    /** With needsOwnedId: the least count the step needs to run (default 1). A bury step that keeps a reserve of N needs N + 1. */
+    needsOwnedMin?: number;
 }
 
 export type RowSpec =
@@ -55,8 +57,27 @@ export type RowSpec =
     | { gap: string };
 
 const MAGIC_SHORTBOW = 861, UNSTRUNG_MAGIC_SHORTBOW = 72, MAGIC_LOGS = 1513;
+const DRAGON_BONES = 536;
+// The ranged-dragons route needs 100 usable arrows (MIN_ARROWS) and spends about 25 iron arrows a kill: Hickton's
+// Catherby shop (archeryshop2, 800 iron arrows) fills the account to 200, banked, before the dragon bone trip.
+export const WATCHTOWER_ARROW_STEP = 'scripts/aio-market.ts shop-buy catherby_arrows 1500 ITEMS=^Iron.arrow$ STOCK_TARGET=200 STOP_AT_TARGET=1 BANK_PACK=1 BANK_AT=0 NO_BUY_TICKS=25 FLOAT=2000 COIN_RESERVE=0 MAX_SPEND=2000';
+export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 DRAGON_BONES_MIN=1 KILLS_PER_TRIP=2 CAP=6000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow';
+// Priest in Peril gives Drezel 50 Rune essence (quest-priestperil.ts, varp 10-60). A trip count can bank fewer (a carried
+// tool takes slots), so the miner stops on the bank count, and a rerun mines only what is missing.
+export const PRIEST_ESSENCE_STEP = 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 ESSENCE_BANK_TARGET=50 -- mining essence 3000 28';
 const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, THIEVING_SKILL = 17;
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
+/**
+ * Rows a stage plays that ironman-boards.json does not hold yet. A planner order must name every board row
+ * (ironman-schedule.ts), so a row joins the boards only with a new stored order (ironman-seeds.json).
+ */
+export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['smith-superheat-shop-99']);
+/**
+ * Superheat bars from the Smithing XP at which the plan reaches its Smithing row (328,860: IronHaggis plan-22
+ * STAGE_STATE) to 99 with the 119 bars kept: planSmithFurnaceLoop gives 794 bars, one nature rune each.
+ */
+export const SUPERHEAT_SHOP_NATURES = 794;
+export const SUPERHEAT_SHOP_FROM_XP = 328_860;
 const savedCoins = (save: PracticeSave) =>
     countById([PACK_INV, BANK_INV].flatMap(inv => save.inventories[inv] ?? []), COINS);
 const bankedCount = (save: PracticeSave, id: number) =>
@@ -73,7 +94,18 @@ export const STRICT_SWEEP_ENV = [
     `QUEST_SWEEP_EMPTY_SHOPS=${[...Array.from({ length: 13 }, (_, i) => 554 + i), 313, 314, 229, 227, 221, 882].join(',')}`,
     'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1',
 ];
-const strictSweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key} ${STRICT_SWEEP_ENV.join(' ')}`, quest });
+const strictSweep = (key: string, quest: string, env: readonly string[] = []): RowStep =>
+    ({ text: `scripts/aio-quester.ts sweep ${key} ${[...STRICT_SWEEP_ENV, ...env].join(' ')}`, quest });
+
+// Witch's House takes a cheese and leather gloves, both ground spawns. Its own sweep walked Falador -> the Draynor cheese
+// -> the Lumbridge swamp gloves -> Taverley (plan-cost 831 tiles against 101 direct; 548 live gather ticks). The
+// Waterfall row passes both spawns first: the cheese step goes to the bank 18 tiles from its spawn, where the Waterfall
+// sweep then banks for Ned's rope (plan-cost: Doric -> cheese -> Draynor bank -> Ned 296 tiles, Doric -> Falador bank ->
+// Ned 319); the sweep carries the Edgeville gloves on its walk from the earth runes to Port Sarim (396 tiles, 393 direct).
+// The cheese is banked because quest sustain eats any food in the pack; the gloves stay in the pack.
+export const CHEESE = 1985, LEATHER_GLOVES = 1059;
+export const WITCH_CHEESE_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${CHEESE} 1 TICKS=800`, skipIfOwnedIds: [CHEESE] };
+export const WITCH_GLOVES_CARRY = `QUEST_SWEEP_CARRY=${LEATHER_GLOVES}:1`;
 
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
@@ -95,7 +127,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' }],
         evidence: 'route ironman-ghost-fresh 01-ghost',
     },
-    waterfall: { steps: [strictSweep('waterfall', 'Waterfall Quest')], evidence: 'route ironman-board-order 03-waterfall' },
+    waterfall: {
+        steps: [WITCH_CHEESE_STEP, strictSweep('waterfall', 'Waterfall Quest', [WITCH_GLOVES_CARRY])],
+        evidence: 'route ironman-board-order 03-waterfall; skiller:foraging:spawn for the Witch\'s House cheese',
+    },
     'fight-arena': { steps: [strictSweep('arena', 'Fight Arena')], evidence: 'route ironman-board-order 04-fight-arena' },
     'knight-coins': {
         steps: [{ text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=1500 TICKS=2000"' }],
@@ -283,6 +318,24 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             if (level < 99 || bars < 119) throw Error(`smith-iron-furnace ended at Smithing ${level} with ${bars} iron bars banked`);
         },
     },
+    // The same loop with Superheat Item on the walk to the bank in place of the furnace (research/smith-magic-strict.md:
+    // 93.7-94.2 Smithing XP a tick against 36.96-37.38, and 1,325 Magic XP a bar). The Magic Guild store
+    // (magic_guild.inv: naturerune 1,000 restocked 1 each 300 ticks, staff_of_fire 2) needs Magic 66 for its door.
+    // Stock targets count the pack and bank, so a rerun buys only the rest; an empty shelf ends the buy with
+    // wait_offline=1000 (core/src/wait-offline.ts), and the runner waits logged out and reruns it.
+    'smith-superheat-shop-99': {
+        steps: [
+            { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000' },
+            { text: `scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=${SUPERHEAT_SHOP_NATURES} STOP_AT_TARGET=1 MAX_ITEMS=${SUPERHEAT_SHOP_NATURES} MAX_SPEND=71000 FLOAT=71000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000` },
+            { text: 'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1', trains: { skill: 'Smithing', level: 99 } },
+        ],
+        evidence: 'magic_guild staff of fire and nature runes, then smith-iron-furnace SUPERHEAT=1 (Ardougne zoo iron superheated on the walk to the bank, Varrock anvil, keeping 119 iron bars)',
+        checkSaves: (_before, after) => {
+            const level = after.skills[SMITHING_SKILL]?.level ?? 0;
+            const bars = bankedCount(after, IRON_BAR);
+            if (level < 99 || bars < 119) throw Error(`smith-superheat-shop-99 ended at Smithing ${level} with ${bars} iron bars banked`);
+        },
+    },
     'qp-frem-ikov-misc': {
         steps: [
             { text: 'scripts/route/steel-nails.ts 8', quest: 'Horror from the Deep' },
@@ -365,7 +418,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             // it drops, to Prayer 99. Hosted run 48753437453 (extra:giant-bury-big-bones-99): 9.2-10.3 Prayer XP a tick; the
             // blue dragon camp is 8.2 on the bench and 3.8-5.4 live (three spawns, shared with other players). Each giant step
             // is 900 kills (about 33k ticks at 37 a kill) inside its 40k cap; PRAYER_TARGET ends it at 99 and the next steps skip.
-            { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=536 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 536 },
+            // BONE_RESERVE=1 keeps the dragon bone that Watch Tower gives Toban.
+            { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=536 BURY_HELD=1 BONE_RESERVE=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 536, needsOwnedMin: 2 },
             { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=532 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 532 },
             { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
             { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
@@ -391,6 +445,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'dwarf-cannon': { steps: [quester('dwarfcannon', 'Dwarf Cannon')], evidence: 'haggis-boards.json cannon' },
     watchtower: {
         steps: [
+            // Toban takes 1 dragon bone. A blue dragon gives one when the bank holds none.
+            { text: WATCHTOWER_ARROW_STEP, quest: 'Watch Tower', skipIfOwnedIds: [DRAGON_BONES] },
+            { text: WATCHTOWER_DRAGON_BONE_STEP, quest: 'Watch Tower', skipIfOwnedIds: [DRAGON_BONES] },
             { text: 'scripts/aio-quester.ts watchtower-prep CAP=4000', quest: 'Watch Tower' },
             { text: 'scripts/aio-quester.ts itwatchtower', quest: 'Watch Tower' },
         ],
@@ -400,16 +457,17 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'qp-morytania-chain': {
         steps: [
             { text: 'scripts/route/morytania-prep.ts' },
-            { text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 MAX_TRIPS=2 -- mining essence 3000 28', quest: 'Priest in Peril' },
+            { text: PRIEST_ESSENCE_STEP, quest: 'Priest in Peril' },
             sweep('priestperil', 'Priest in Peril'), sweep('druidspirit', 'Nature Spirit'), sweep('mortton', 'Shades of Mortton'),
             sweep('routequest', 'In Search of the Myreque'), sweep('hauntedmine', 'Haunted Mine'),
             { text: 'scripts/route/morytania-prep.ts exit' },
         ],
-        evidence: 'research/quest-points-board.md (the 5 quests of the row; morytania-prep + 2 essence trips supply them)',
+        evidence: 'research/quest-points-board.md (the 5 quests of the row; morytania-prep + 50 banked essence supply them)',
     },
     'cooks-assistant': {
         steps: [
-            { text: 'scripts/aio-quester.ts cook-job CAP=3000', quest: "Cook's Assistant" },
+            // The job ends at the kitchen: the next Lumbridge rows start there, and a pack-only job needs no final bank.
+            { text: 'scripts/aio-quester.ts cook-job CAP=3000 COOK_ROUTE_END_KITCHEN=1', quest: "Cook's Assistant" },
         ],
         evidence: 'route ironman-strict 01-cook; route ironman-board-order 08-cooks-assistant',
     },
@@ -442,12 +500,12 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/route/herb-druids.ts 99 CAP=150000 DRUID_SITE=yanille WIZARDS_VIALS=1', trains: { skill: 'Herblore', level: 99 } }],
         evidence: 'herblore-druids to Herblore 99 (Yanille chaos druids, Wizards Guild vials, secondaries)',
     },
+    // The row's coin cost (32,000, ironman-boards.json) farms only the shortfall before the steps (plan-row-live.ts
+    // coinFarmStep). A fixed 35,000-coin knight farm here picked coins the plan already holds.
     'rune-pickaxe': {
-        steps: [
-            { text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=35000 TICKS=4000"' },
-            { text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28' },
-        ], items: ['Rune pickaxe'],
-        evidence: 'knights TARGET_COINS=35000 then extra:rune-pickaxe-nurmof',
+        steps: [{ text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28' }],
+        items: ['Rune pickaxe'],
+        evidence: 'extra:rune-pickaxe-row-bank (Yanille start, banked coins) and extra:rune-pickaxe-nurmof',
     },
     'mine-zoo-iron': {
         steps: [{ text: 'scripts/route/zoo-iron.ts 99', trains: { skill: 'Mining', level: 99 } }],

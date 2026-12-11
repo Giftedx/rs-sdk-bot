@@ -1,5 +1,5 @@
 // Travel, door exits, shop purchases, gathering helpers, and handOver session management for quest sweep.
-import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
+import { clearShopItemDrained, isShopItemDrained, markShopItemDrained, shopItemDrainedRemainingMs } from '../../../core/src/shop-memory';
 import { accountOf, sessionDied } from '../../../core/src/bot';
 import { gameTextWatch } from '../../../core/src/game-messages';
 import { foodHealOf } from '../../../core/src/danger';
@@ -14,7 +14,7 @@ import { planTripOffThread } from '../../../core/src/route-plan';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import type { TripPlan } from '../../../core/src/trip';
 import { loadTravel } from '../../../core/src/travel';
-import { waitOfflineText } from '../../../core/src/wait-offline';
+import { offlineWaitMs, waitOfflineText } from '../../../core/src/wait-offline';
 import { goTo, sessionWalker, walkPath, walkRoute, type PathDeps } from '../../../core/src/walk';
 import { loadTransports, type Account, type Tile, type World } from '../../../core/src/world';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
@@ -2021,6 +2021,48 @@ export function shortBuyText(bought: number, b: { count: number; name: string },
     return `bought ${bought} of ${b.count} ${b.name} from ${sellers} sellers${slowWait > 0 ? ` ${waitOfflineText(slowWait)}` : ''}`;
 }
 
+/** The failure text when every seller of an item reads drained: no walk, a logged-out wait until the first mark ends. */
+export function drainedBuyText(b: { count: number; name: string }, sellers: number, waitTicks: number): string {
+    return `bought 0 of ${b.count} ${b.name}: all ${sellers} sellers drained ${waitOfflineText(waitTicks)}`;
+}
+
+/**
+ * The logged-out wait, in ticks, until the first drained mark of these sellers ends; 0 when one of them is not drained.
+ * A mark lasts the shop memory cooldown (packages/core/src/shop-memory.ts). The server restocks on its own ticks, so a
+ * seller whose mark has ended is walked to again.
+ */
+export function drainedSellersWait(sellers: readonly { npcId: number }[], itemId: number, nowMs = Date.now()): number {
+    let least = Infinity;
+    for (const c of sellers) {
+        const ms = shopItemDrainedRemainingMs(c.npcId, itemId, nowMs);
+        if (ms <= 0) return 0;
+        least = Math.min(least, ms);
+    }
+    return sellers.length ? Math.max(1, Math.ceil(least / offlineWaitMs(1))) : 0;
+}
+
+/**
+ * The least coins any shop takes for one unit of an item of value `cost`: shop.rs2 calc_shop_value keeps the sell
+ * multiplier at 100/1000 or more, so a unit costs at least a tenth of its value, and never less than 1 coin.
+ */
+export const leastShopPrice = (cost: number): number => Math.max(1, Math.floor(cost / 10));
+
+/**
+ * The failure text when the coins held cannot pay the rest of an order at any shop, or null when they can. The
+ * sweep then walks to no further seller, because no seller can fill the order with those coins.
+ */
+export function outOfCoinsText(
+    bought: number,
+    b: { count: number; name: string; atLeast?: number },
+    sellers: number,
+    coins: number,
+    cost: number,
+): string | null {
+    const still = (b.atLeast ?? b.count) - bought;
+    if (still <= 0 || coins >= still * leastShopPrice(cost)) return null;
+    return `bought ${bought} of ${b.count} ${b.name} from ${sellers} sellers: out of coins (${coins} left)`;
+}
+
 export const sellerInRange = (from: Tile, seller: Tile, dest?: Tile): boolean =>
     travelDistance(from, seller) <= FAR_SELLER || (!!dest && travelDistance(seller, dest) <= FAR_SELLER);
 
@@ -2077,6 +2119,19 @@ export async function buyFromShops(
                 if ((dA <= 40 && dZ > 100) || (dZ <= 40 && dA > 100)) return dA - dZ;
                 return 0;
             });
+            // The sellers the loop below can use: in range (or on the scorpion cure journey) and not refused at the Magic
+            // Guild door. A seller outside them takes no part in the drained wait.
+            const usable = () => rawSellers.filter(c =>
+                (sellerInRange(here(), c.tile, dest) || (observeScorpionTravel && scorpionCureJourney(here(), { ...b, ...c })))
+                && !magicGuildApproach(c.tile, here(), s.sdk.getSkill('Magic')?.level ?? 1).refused);
+            // Every usable seller drained: end with a logged-out wait and no walk. An open seller is still read.
+            const openSeller = openNpcId !== null && !!st()?.shop?.isOpen && rawSellers.some(c => c.npcId === openNpcId);
+            const usableAtStart = usable();
+            const allDrainedWait = openSeller ? 0 : drainedSellersWait(usableAtStart, b.id);
+            if (allDrainedWait > 0) {
+                console.log(`QUEST_SWEEP_SELLERS_DRAINED ${JSON.stringify({ item: b.id, name: b.name, sellers: usableAtStart.map(c => c.npc), waitTicks: allDrainedWait })}`);
+                return drainedBuyText(b, usableAtStart.length, allDrainedWait);
+            }
             let walked: { ok: boolean; reason?: string; detail?: string } = { ok: false };
             let tried = 0;
             let slowWait = 0;
@@ -2084,6 +2139,11 @@ export async function buyFromShops(
                 if (held(b.id) >= target) break;
                 const reuseOpen = openNpcId === c.npcId && !!st()?.shop?.isOpen;
                 if (!reuseOpen) {
+                    // A shelf marked drained within the cooldown is not walked to; the other sellers come first.
+                    if (isEmptyHere(c.npcId, b.id)) {
+                        console.log(`QUEST_SWEEP_SELLER_DRAINED ${JSON.stringify({ npc: c.npc, item: b.id })}`);
+                        continue;
+                    }
                     if (openNpcId !== null) {
                         if (st()?.shop?.isOpen) await s.bot.closeShop();
                         openNpcId = null;
@@ -2205,6 +2265,8 @@ export async function buyFromShops(
                     if (held(b.id) <= had && held(COINS) === coinsNow && bought?.reason !== 'out_of_stock' && afterCount > 0) break;
                 }
                 console.log(`QUEST_SWEEP_BUY ${JSON.stringify({ item: b.id, name: b.name, count: b.count, npc: c.npc, before: had0, after: held(b.id), coinsBefore, coins: held(COINS), stock })}`);
+                const broke = outOfCoinsText(held(b.id) - before, b, tried, held(COINS), catalogItem(b.id)?.cost ?? 0);
+                if (broke) return broke;
                 const moreAtSameShop = held(b.id) >= target && left.some(x =>
                     !emptyAt.get(c.npcId)?.has(x.id)
                     && (x.npcId === c.npcId || (x.alts ?? []).some(a => a.npcId === c.npcId)));
@@ -2212,6 +2274,11 @@ export async function buyFromShops(
                     if (st()?.shop?.isOpen) await s.bot.closeShop();
                     openNpcId = null;
                 }
+            }
+            if (held(b.id) - before < (b.atLeast ?? b.count)) {
+                const usableNow = usable();
+                const drainedWait = drainedSellersWait(usableNow, b.id);
+                if (drainedWait > slowWait) return tried ? shortBuyText(held(b.id) - before, b, tried, drainedWait) : drainedBuyText(b, usableNow.length, drainedWait);
             }
             if (!tried) {
                 return `shop walk to ${b.npc} at ${b.tile.x},${b.tile.z} and ${b.alts?.length ?? 0} more failed: ${walked.reason ? `${walked.reason} ${walked.detail}` : `no seller within ${FAR_SELLER} tiles`}`;

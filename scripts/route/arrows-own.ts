@@ -38,6 +38,7 @@ export const DEFAULT_ARROWS_TARGET = 1578;
 export const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
 export const VARROCK_SW_TREES = { x: 3143, z: 3400, level: 0 } as const;
 export const LUMBRIDGE_CHICKENS = { x: 3229, z: 3298, level: 0 } as const;
+const COINS = 995;
 export const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
 export const DRAYNOR_TREES_SPOTS = [
     { x: 3079, z: 3268, level: 0 },
@@ -347,6 +348,12 @@ export async function makeArrowsOwn(
         if (!aRow) throw Error('arrows-own: no woodcutting axe in pack, worn, or bank');
         batchWithdraws.push({ id: aRow.id, amount: 1, name: aRow.name });
     }
+    const featherCoinReserve = Number(process.env.FEATHER_COIN_RESERVE ?? 1000);
+    if (plan.feathersTotalTarget > held(FEATHER) + held(HEADLESS) + held(IRON_ARROW)) {
+        const cRow = bankItems().find(i => i.id === COINS);
+        const spare = (cRow?.count ?? 0) - (Number.isSafeInteger(featherCoinReserve) ? featherCoinReserve : 1000);
+        if (cRow && spare > 0) batchWithdraws.push({ id: COINS, amount: spare, name: cRow.name });
+    }
     let fastMeleeId: number | undefined;
     if (plan.feathersTotalTarget > held(FEATHER) + held(HEADLESS) + held(IRON_ARROW)) {
         const wRow = FAST_MELEE_DESC.map(id => bankItems().find(i => i.id === id && i.count > 0)).find(Boolean);
@@ -379,6 +386,14 @@ export async function makeArrowsOwn(
         }
         const stillNeedHeadless = Math.max(0, plan.targetTotalArrows - held(IRON_ARROW) - held(HEADLESS));
         const featherGoal = Math.max(held(FEATHER), stillNeedHeadless);
+        // A bought feather costs at most 12 gp, about one knight tick; a chicken feather costs about 2 ticks of melee XP
+        // that moves no open board. runFeathers with no pen buys Gerrant's shelf with the held coins when its shop
+        // memory says the shelf is worth the detour; the pen run then gathers the rest.
+        if (held(FEATHER) < featherGoal && held(COINS) > 0 && !over()) {
+            const before = held(FEATHER);
+            const shopRes = await runFeathers(s, { target: featherGoal, ticks: left(), stop: over });
+            console.log(`FEATHER_SHOP ${JSON.stringify({ bought: held(FEATHER) - before, kills: shopRes.kills, coins: held(COINS), ticks: shopRes.ticks })}`);
+        }
         if (held(FEATHER) < featherGoal && !over()) {
             await walkTo(LUMBRIDGE_CHICKENS, 'Lumbridge chicken pen');
             const fRes = await runFeathers(s, {
