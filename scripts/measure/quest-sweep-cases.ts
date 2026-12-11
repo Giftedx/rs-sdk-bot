@@ -204,11 +204,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: mode === 'owned' ? [{ id: 1059, count: 1 }] : [], bank: [{ id: 379, count: 4 }, ...(mode === 'owned' ? [{ id: 1985, count: 1 }] : [])] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && (mode === 'owned') === !/^QUEST_SWEEP_GATHER_WALK .*"item":(1985|1059)/m.test(s) } as BenchCase)),
     // The Waterfall sweep from the Draynor bank (where the cheese step leaves the account), with 4 of its 6 earth runes:
-    // 'carry' also takes the Witch's House gloves after the rune spawn (QUEST_SWEEP_CARRY).
+    // 'carry' also takes the Witch's House gloves after the rune spawn (QUEST_SWEEP_CARRY). 12 lobsters leave the pack
+    // 14 free slots as the live stage-04 pack had (18 filled it, and the carry kept the quest's pickup room); Hitpoints 40
+    // keeps the quest's fights from a death that would hide the walk.
     ...(['plain', 'carry'] as const).map(mode => ({ key: `extra:sweep-waterfall-strict-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_waterfall', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'waterfall', ...STRICT_SWEEP_CASE_ENV, ...(mode === 'carry' ? ['QUEST_SWEEP_CARRY=1059:1'] : [])],
-      presetConfig: { ...PRESETS.quest_waterfall!, position: { x: 3092, z: 3243, level: 0 }, inventory: [],
-        bank: [{ id: 556, count: 6 }, { id: 557, count: 4 }, { id: 555, count: 6 }, { id: 379, count: 18 }] },
+      presetConfig: { ...PRESETS.quest_waterfall!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { Hitpoints: 40, Defence: 40 },
+        bank: [{ id: 556, count: 6 }, { id: 557, count: 4 }, { id: 555, count: 6 }, { id: 379, count: 12 }] },
       pass: (s: string) => ok(s) && (mode === 'carry') === /^QUEST_SWEEP_CARRY .*"gathers":\[\{"id":1059/m.test(s) } as BenchCase)),
     { key: 'extra:scorpion-with-barcrawl', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', scriptArgs: ['scorpion', 'CAP=4000'], pass: ok, timeoutMs: 900_000,
       presetConfig: (() => {
