@@ -14,6 +14,7 @@ import {analyzeSharkDiagnostic} from './shark-fishing-diagnostic';
 import {workerSourceRevision} from '../../core/src/worker-release';
 import {readPracticeSave,waitPracticeSave,setPracticeSkills} from './fleet-player-save';
 import { FREE_FLOOR_GB, PRACTICE_RESERVE_GB, PRACTICE_STARTUP_GB } from '../../core/src/memory';
+import { countById } from '../../core/src/inventory-count';
 
 type Save=ReturnType<typeof readPracticeSave>;
 const root=resolve(import.meta.dir,'../../..');
@@ -66,7 +67,7 @@ export function decodeSharkSave(bytes:Uint8Array):{save:Save;recovery:{id:number
     if(offset!==end)throw Error('unexpected shark save tail');
     return {save:{version,position,skills,vars,inventories},recovery,lastLogin};
 }
-const n=(s:Save,id:number,container?:number)=>(container===undefined?Object.values(s.inventories).flat():s.inventories[container]??[]).filter(i=>i.id===id).reduce((v,i)=>v+i.count,0);
+const n=(s:Save,id:number,container?:number)=>countById((container===undefined?Object.values(s.inventories).flat():s.inventories[container]??[]), id);
 export function sharkResult(log:string){try{return JSON.parse(log.split(/\r?\n/).filter(l=>l.startsWith('SHARK_ORDER_RESULT ')).at(-1)?.slice('SHARK_ORDER_RESULT '.length)??'null');}catch{return null;}}
 export function sharkSaveChecks(before:Save,after:Save,r:any,target:number,success:boolean) {
     const cooked=n(after,385)-n(before,385),raw=n(after,383)-n(before,383),burnt=n(after,387)-n(before,387);

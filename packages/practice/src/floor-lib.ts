@@ -2,6 +2,7 @@
 import type { Session } from '../../core/src/inprocess';
 import type { DirectAction } from '../../core/src/session-types';
 import { waitTicks } from '../../core/src/ticks';
+import { countById, countWhere } from '../../core/src/inventory-count';
 
 export type Act = { type: string; [k: string]: unknown };
 
@@ -59,7 +60,7 @@ export const xp = (s: Session, skill: string) => s.sdk.getSkillXp(skill) ?? 0;
 export const level = (s: Session, skill: string) => s.sdk.getSkill(skill)?.baseLevel ?? 0;
 export const inv = (s: Session): any[] => s.sdk.getState()?.inventory ?? [];
 export const slotOf = (s: Session, re: RegExp) => inv(s).find(i => re.test(i.name))?.slot;
-export const countOf = (s: Session, re: RegExp) => inv(s).filter(i => re.test(i.name)).reduce((n, i) => n + i.count, 0);
+export const countOf = (s: Session, re: RegExp) => countWhere(inv(s), i => re.test(i.name));
 export const slotsOf = (s: Session, re: RegExp) => inv(s).filter(i => re.test(i.name)).map(i => i.slot as number);
 export const dialogOpen = (s: Session) => !!s.sdk.getState()?.dialog?.isOpen;
 export const bankOpen = (s: Session) => !!s.sdk.getState()?.bank?.isOpen;
@@ -301,4 +302,4 @@ export async function bankProduction(s: Session, m: Meter, jobs: Job[], o: { kee
     return true;
 }
 export let RATE_X = 25;
-export const countId = (s: Session, id: number) => inv(s).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+export const countId = (s: Session, id: number) => countById(inv(s), id);

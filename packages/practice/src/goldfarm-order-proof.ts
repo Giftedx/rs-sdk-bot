@@ -17,6 +17,7 @@ import {farmStartProblem} from '../../workers/src/gather';
 // The tick of this proof: 75 ms. At 75 ms the game outcome equals the one at 150 ms (hosted rounds 44446240837, 44447190266 and 44447293486: same results, items and XP; only wall seconds differ), at half the wall time.
 const TICK_MS=75;
 import { FREE_FLOOR_GB, PRACTICE_RESERVE_GB, PRACTICE_STARTUP_GB } from '../../core/src/memory';
+import { countById } from '../../core/src/inventory-count';
 
 type Save=ReturnType<typeof readPracticeSave>;
 type Kind='earn'|'exhausted'|'refuse'|'error'|'unbanked';
@@ -74,8 +75,8 @@ export const doorCases:{id:string;start:{x:number;z:number};preset:SaveConfig}[]
  {id:'outside-2653',start:{x:2653,z:3302},preset:doorFixture(2653,3302)},
 ];
 
-const count=(s:Save,container:number,id:number)=>(s.inventories[container]??[]).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
-const total=(s:Save,id:number)=>Object.values(s.inventories).flat().filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(s:Save,container:number,id:number)=>countById((s.inventories[container]??[]), id);
+const total=(s:Save,id:number)=>countById(Object.values(s.inventories).flat(), id);
 const near=(p:Save['position'])=>p.level===0&&Math.max(Math.abs(p.x-BANK.x),Math.abs(p.z-BANK.z))<=4;
 export function goldfarmResult(log:string){const lines=log.split(/\r?\n/).filter(l=>l.startsWith('GOLDFARM_RESULT '));if(lines.length!==1)return null;try{return JSON.parse(lines[0]!.slice(16));}catch{return null;}}
 export function goldfarmSaveChecks(before:Save,after:Save,result:any,kind:Kind,thieving:number,fresh:boolean,parent?:Save){

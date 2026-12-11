@@ -5,6 +5,7 @@ import { parsePracticeSave, waitPracticeSave } from './fleet-player-save';
 import { practiceDir, rsSdkRoot } from './paths';
 import { checkExpect, type ExpectSpec } from './expect-check';
 import { playerSavePath, summarize } from './save-library';
+import { countById } from '../../core/src/inventory-count';
 
 export interface SaveSnapshot {
     bot: string;
@@ -20,7 +21,7 @@ export interface OutcomeEvidence {
     after?: Omit<SaveSnapshot, 'save'>;
 }
 export type PracticeOutcome = 'rcair';
-const inventoryCount = (s: SaveSnapshot, id: number) => (s.save.inventories[93] ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const inventoryCount = (s: SaveSnapshot, id: number) => countById((s.save.inventories[93] ?? []), id);
 const receipt = ({ save: _save, ...evidence }: SaveSnapshot) => evidence;
 
 export function verifyInitialOutcome(kind: PracticeOutcome, bot: string, before: SaveSnapshot): OutcomeEvidence {

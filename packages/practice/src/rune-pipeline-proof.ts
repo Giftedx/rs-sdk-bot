@@ -2,6 +2,7 @@ import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {exactCarrierOffer,transfer} from '../../workers/src/runecraft';
+import { countById } from '../../core/src/inventory-count';
 const root=resolve(import.meta.dir,'../../..'),engine=join(root,'vendor/rs-sdk/server/engine');
 const sourceFiles=['packages/workers/src/runecraft/carrier-trade.ts','packages/practice/src/rune-pipeline-proof.ts',
  'vendor/rs-sdk/server/engine/src/engine/World.ts','vendor/rs-sdk/server/engine/src/engine/entity/Player.ts','vendor/rs-sdk/server/engine/src/engine/entity/NetworkPlayer.ts',
@@ -11,7 +12,7 @@ const sourceFiles=['packages/workers/src/runecraft/carrier-trade.ts','packages/p
 const packed=['client/interface','client/config','server/script.dat','server/script.idx','server/interface.dat','server/obj.dat','server/varp.dat','server/inv.dat'];
 const hash=(path:string)=>createHash('sha256').update(readFileSync(path)).digest('hex');
 const binding=()=>({source:Object.fromEntries(sourceFiles.map(p=>[p,hash(join(root,p))])),packed:Object.fromEntries(packed.map(p=>[p,hash(join(engine,'data/pack',p))]))});
-const count=(a:any,id:number)=>[...a.inventory,...a.offer].filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(a:any,id:number)=>countById([...a.inventory,...a.offer], id);
 const sdkTrade=(actors:any[],i:number)=>{const a=actors[i],b=actors[1-i];return {isOpen:a.main===3323||a.main===3443,screen:a.main===3323?'offer':'confirm',partner:a.partner===b.uid?b.name:undefined,myOffer:a.offer,theirOffer:b.offer};};
 export function runePipelineChecks(raw:any){
  const step=(id:string)=>raw.steps?.find((s:any)=>s.id===id),actors=(id:string)=>step(id)?.actors;
@@ -34,7 +35,7 @@ export function runePipelineChecks(raw:any){
   controller:raw.controllerCases?.length===2&&['helper-first','master-first'].every(order=>raw.controllerCases.some((c:any)=>c.order===order&&!c.error&&!c.fatal
    &&c.requests.length===2&&new Set(c.requests.map((e:any)=>e.actor)).size===2&&c.requests.every((e:any)=>e.sent>=104&&e.processed>=105)
    &&c.events.filter((e:any)=>e.kind==='craft').length===1&&c.events.filter((e:any)=>e.kind==='explicit-confirm').length<=2
-   &&c.final[0].xp===1003687.5&&c.final[0].inventory.filter((i:any)=>i.id===559).reduce((n:number,i:any)=>n+i.count,0)===81
+   &&c.final[0].xp===1003687.5&&countById(c.final[0].inventory, 559)===81
    &&c.final.every((a:any)=>a.inventory.every((i:any)=>i.id!==1436)&&a.offer.length===0&&a.main===-1))),
   withheldButtonPublications:raw.buttonCaseClientPublications===0};
 }
@@ -119,7 +120,7 @@ export async function runRunePipeline(dir:string){
     for(const i of sequence){const p=actors[i];if(p.delayed&&World.currentTick>=p.delayedUntil){p.delayed=false;if(p.activeScript)p.executeScript(p.activeScript,true,true);}if(requests.has(i))op(p,actors[1-i]);}
     for(let i=0;i<2;i++){publish(i);for(const cb of [...listeners[i]])if(listeners[i].has(cb))cb();}
    }catch(e){fatal=String(e);end({reason:'fixture failed'});}},20);
-   try{await transfer(sessions[0] as any,sessions[1] as any,()=>fatal!==null,27,{send:async()=>{await sessions[0].direct({type:'interactLoc'});},complete:()=>cached[0].xp===1003687.5&&cached[0].inventory.filter((i:any)=>i.id===559).reduce((n:number,i:any)=>n+i.count,0)===81},{boundary:{tick:()=>100,dispose:()=>{}}});}
+   try{await transfer(sessions[0] as any,sessions[1] as any,()=>fatal!==null,27,{send:async()=>{await sessions[0].direct({type:'interactLoc'});},complete:()=>cached[0].xp===1003687.5&&countById(cached[0].inventory, 559)===81},{boundary:{tick:()=>100,dispose:()=>{}}});}
    catch(e){error=String(e);}finally{clearInterval(timer);end({reason:'fixture complete'});await Promise.resolve();}
    controllerCases.push({order,error,fatal,events,requests:events.filter(e=>e.kind==='request'),final:[live(0),live(1)]});
   }

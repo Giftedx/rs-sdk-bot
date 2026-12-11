@@ -1,6 +1,7 @@
 import {DORIC_ORES,FLUFFS_ENTRY,FLUFFS_FENCE_OUT,IMP_BEADS,MINING_GEM_BYPRODUCTS,PICKAXES,type CaseRecord,type Save} from './fixtures';
 import {ballAssets,bankCount,carried,elenaAssets,huntAssets,lines,sameAssets,total} from './assets';
 import {checkElenaCase,checkScorpionCase} from './checks-special';
+import { countById } from '../../../core/src/inventory-count';
 
 export function questSweepChecks(id:string,before:Save,after:Save,log:string,record:CaseRecord){
  const scorpionMelee=id==='scorpion-barcrawl',scorpionRanged=id==='scorpion-ranged-barcrawl',scorpion=scorpionMelee||scorpionRanged,scorpionRefused=id==='scorpion-complete-refusal';
@@ -111,7 +112,7 @@ export function questSweepChecks(id:string,before:Save,after:Save,log:string,rec
   reward:total(after,1635)===total(before,1635)+1&&total(after,1605)===total(before,1605)+1,
   questItems:[431,432].every(id=>total(after,id)===0)&&total(after,433)===1
    &&total(after,1963)===7&&(after.inventories[93]??[]).every(i=>i.id!==1963)
-   &&(after.inventories[95]??[]).filter(i=>i.id===1963).reduce((n,i)=>n+i.count,0)===7,
+   &&countById((after.inventories[95]??[]), 1963)===7,
   location:after.position.level===0&&Math.max(Math.abs(after.position.x-2999),Math.abs(after.position.z-3383))<=6,
  };
  if(totem){const fares=lines(log,'TOTEM_BOAT');return{...checks,

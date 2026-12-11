@@ -15,6 +15,7 @@ import { releaseRevision } from '../../core/src/worker-release';
 import { readLogoutProof } from '../../core/src/session-lifecycle';
 import { readPracticeSave, waitPracticeSave } from './fleet-player-save';
 import { ESCORT_BANK as BANK, ESCORT_STAGE as STAGE, type RosterPlayer } from '../../workers/src/gather';
+import { countById } from '../../core/src/inventory-count';
 
 const root=resolve(import.meta.dir,'../../..'),entry='scripts/aio-pvp.ts';
 const files=[entry,'packages/workers/src/gather/mining.ts','packages/workers/test/gather.test.ts','scripts/lava-maze-escort-route.json','packages/practice/src/lava-maze-escorted-ore-proof.ts'];
@@ -22,7 +23,7 @@ const hash=(p:string)=>createHash('sha256').update(readFileSync(p)).digest('hex'
 const source=()=>({runtime:releaseRevision([entry,'packages/practice/src/lava-maze-escorted-ore-proof.ts'],root),files:Object.fromEntries(files.map(p=>[p,hash(join(root,p))]))});
 const holds=()=>JSON.stringify(['all','swarm','coordinator'].map(n=>{const p=join(root,'.practice/stop-'+n);return existsSync(p)?readFileSync(p,'utf8'):null;}));
 type Save=ReturnType<typeof readPracticeSave>;
-const count=(s:Save,id:number,container?:number)=>Object.entries(s.inventories).filter(([k])=>container===undefined||Number(k)===container).flatMap(([,v])=>v).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(s:Save,id:number,container?:number)=>countById(Object.entries(s.inventories).filter(([k])=>container===undefined||Number(k)===container).flatMap(([,v])=>v), id);
 const atBank=(s:Save)=>s.position.level===0&&s.position.x===BANK[0]&&s.position.z===BANK[1];
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 export const filterFixtureRoster=(roster:RosterPlayer[],names:readonly string[])=>{

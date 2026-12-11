@@ -18,6 +18,7 @@ import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
 import {performFleetTransfer,runOrderWork,watchTradeScreen,type Order} from '../../workers/src/logistics';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import {xpForLevel} from '../../planner/src/curve';
+import { countById } from '../../core/src/inventory-count';
 
 const root=resolve(import.meta.dir,'../../..'),QUANTITY=12,TARGET=72,HOLD_TICKS=25;
 const entries=['scripts/aio-logistics.ts','scripts/aio-skiller.ts','packages/workers/src/bank-artisan/cooking.ts','packages/practice/src/wine-stock-order-proof.ts'];
@@ -29,7 +30,7 @@ type Save=ReturnType<typeof readPracticeSave>;
 export type WineStockSaves={makerBefore:Save;makerProduced:Save;makerHeld:Save;makerAfter:Save;consumerBefore:Save;consumerReady:Save;consumerAfter:Save};
 const wineIds=[1991,1992,1993,1994,1995,1996];
 const rows=(s:Save,containers=[93,94,95])=>containers.flatMap(id=>s.inventories[id]??[]);
-const count=(s:Save,id:number,containers=[93,94,95])=>rows(s,containers).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(s:Save,id:number,containers=[93,94,95])=>countById(rows(s,containers), id);
 const totals=(s:Save,exclude:number[]=[],containers=[93,94,95])=>{
  const out:Record<number,number>={};for(const i of rows(s,containers))if(!exclude.includes(i.id))out[i.id]=(out[i.id]??0)+i.count;
  return Object.entries(out).sort(([a],[b])=>+a-+b);
@@ -88,7 +89,7 @@ async function phase(directory:string,mode:string){
  };
  try{
   if(mode==='--hold'){
-   const s=await open(names[0]!);const notes=()=>s.sdk.getInventory().filter(i=>i.id===1996).reduce((n,i)=>n+i.count,0);
+   const s=await open(names[0]!);const notes=()=>countById(s.sdk.getInventory(), 1996);
    data={accessibleTicks:0,blockedTicks:0,notesBefore:notes(),notesAfter:0};
    if(data.notesBefore!==QUANTITY)throw Error('produced notes not held on relog');
    let previous=s.tick();off.push(s.onTick(()=>{if(s.tick()<=previous)return;previous=s.tick();const state=s.sdk.getState();

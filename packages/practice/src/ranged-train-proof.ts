@@ -14,6 +14,7 @@ import {simBotsDir} from '../../core/src/practice-paths';
 import {readPracticeSave,waitPracticeSave,setPracticeSkills} from './fleet-player-save';
 import {capabilityRevision} from '../../core/src/worker-release';
 import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
+import { countById } from '../../core/src/inventory-count';
 
 type Save=ReturnType<typeof readPracticeSave>;
 const root=resolve(import.meta.dir,'../../..');
@@ -40,7 +41,7 @@ export function rangedChildConfiguration(name:string,inherited:NodeJS.ProcessEnv
  return {cmd:['bun','scripts/ranged-train.ts',name,String(TARGET),'10000'],cwd:root,
   env:{...inherited,DEMO_OK:'',RANGED_COMPARE_METHOD:'chickens',RANDOM_EVENTS:'0',LOOT_WATCH:'0',MIN_ARROWS:'100',BUY_ARROWS:'0',BUY_ARROW_ID:'884',MAX_SPEND:String(MAX_SPEND),COIN_RESERVE:String(COIN_RESERVE),AMMO:'100',FOOD:'3',FOOD_ID:'329',KILLS_PER_TRIP:'8',MAX_TRIPS:'20'},windowsHide:true};
 }
-const total=(s:Save,id:number)=>Object.values(s.inventories).flat().filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const total=(s:Save,id:number)=>countById(Object.values(s.inventories).flat(), id);
 const worn=(s:Save)=>(s.inventories[94]??[]).map(i=>i.id).sort((a,b)=>a-b);
 const atBank=(p:Save['position'])=>p.level===0&&Math.max(Math.abs(p.x-BANK.x),Math.abs(p.z-BANK.z))<=4;
 // The final save, not an intermediate one: saved XP delta equals the result and the position is back at the bank.

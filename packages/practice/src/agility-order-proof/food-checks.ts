@@ -12,6 +12,7 @@ import {
  agilitySaveChecks,childChecks,femiGateVarp,initializationEvidenceChecks,savedCoursePosition,
  strongholdGateCrossed,zeroFallObserved,
 } from './save-checks';
+import { countById } from '../../../core/src/inventory-count';
 
 // Pinned consume_normal.dbrow heal_12 + consume.rs2 -> installed worker health():
 // reuse the ordinary fixture lifecycle; adapt only current HP for a labelled recovery.
@@ -20,13 +21,13 @@ import {
 export function foodRecoveryChecks(before:Save,after:Save,log:string,child:Child,name:string,C:FoodConfig=FOOD_RECOVERY_CONFIGURATION){
  let events:any[]=[];let readable=true;try{events=foodLines(log);}catch{readable=false;}
  const dispatch=events.filter(e=>e.event==='dispatch'),effects=events.filter(e=>e.event==='effect');
- const food=(s:Save)=>(s.inventories[93]??[]).filter(i=>i.id===C.foodId).reduce((n,i)=>n+i.count,0);
+ const food=(s:Save)=>countById((s.inventories[93]??[]), C.foodId);
  const result=lastLine(log,'AGILITY_ORDER_RESULT');
  const tick=(n:any)=>Number.isSafeInteger(n)&&n>=0;
  const snapshot=(e:any)=>tick(e.tick)&&Number.isSafeInteger(e.hp)&&e.hp>0&&e.baseHp===C.baseHp
   &&Number.isFinite(e.xp)&&Array.isArray(e.inventory)&&new Set(e.inventory.map((i:any)=>i.slot)).size===e.inventory.length
   &&e.inventory.every((i:any)=>Number.isSafeInteger(i.slot)&&Number.isSafeInteger(i.id)&&Number.isSafeInteger(i.count)&&i.count>0)
-  &&e.count===e.inventory.filter((i:any)=>i.id===C.foodId).reduce((n:number,i:any)=>n+i.count,0)
+  &&e.count===countById(e.inventory, C.foodId)
   &&Object.hasOwn(e,'anim')&&Object.hasOwn(e,'dialog')&&Array.isArray(e.messages)&&e.rejected===0;
  let order=readable&&dispatch.length===3&&effects.length===3,heals=order,cooldown=order,slots=order;
  let previous:any;
@@ -130,7 +131,7 @@ export function inflightFoodChecks(before:Save,after:Save,log:string,child:Child
   stream=log.split(/\r?\n/).flatMap(l=>l.startsWith('AGILITY_FOOD ')?[{kind:'food',value:JSON.parse(l.slice(13))}]
    :l.startsWith('AGILITY_ACTION ')?[{kind:'action',value:JSON.parse(l.slice(15))}]:[]);
  }catch{events=[];actions=[];stream=[];readable=false;}
- const food=(s:Save)=>(s.inventories[93]??[]).filter(i=>i.id===C.foodId).reduce((n,i)=>n+i.count,0);
+ const food=(s:Save)=>countById((s.inventories[93]??[]), C.foodId);
  const result=lastLine(log,'AGILITY_ORDER_RESULT');
  const falls=[...log.matchAll(/^AGILITY_RECOVERY fall tick=(\d+) /gm)].map(m=>Number(m[1]));
  const dispatch=events.filter(e=>e.event==='dispatch'),effects=events.filter(e=>e.event==='effect');
@@ -156,7 +157,7 @@ export function inflightFoodChecks(before:Save,after:Save,log:string,child:Child
    &&effect.inventoryTick===observations.find(v=>v.count===d.count-1)?.tick
    &&observations.length>0&&group.filter(v=>!['settle','cooldown'].includes(v.event)).every((v,j,list)=>integer(v.tick)&&(j===0||v.tick>=list[j-1].tick)
     &&v.id===d.id&&v.slot===d.slot&&v.held===d.held&&v.xp===d.xp&&v.baseHp===C.baseHp
-    &&v.count===(v.inventory??[]).filter((item:any)=>item.id===C.foodId).reduce((n:number,item:any)=>n+item.count,0))
+    &&v.count===countById((v.inventory??[]), C.foodId))
    &&observations.every(v=>(v.hp===d.hp||v.hp===Math.min(C.baseHp,d.hp+C.heal))
     &&isDeepStrictEqual(v.inventory,v.count===d.count?d.inventory:expected));
   isolation&&=group.filter(v=>v.event==='reply'||v.event==='observation'||v.event==='effect')
@@ -347,7 +348,7 @@ export function ardougneEntryChecks(before:Save,after:Save,log:string,child:Chil
  const result=lastLine(log,'AGILITY_ORDER_RESULT'),at=(tag:string)=>log.split(/\r?\n/).findIndex(l=>l.startsWith(tag+' '));
  let events:any[]=[],readable=true;try{events=foodLines(log);}catch{readable=false;}
  const heals=healSequence(events,before,A);
- const food=(s:Save)=>(s.inventories[93]??[]).filter(i=>i.id===A.foodId).reduce((n,i)=>n+i.count,0);
+ const food=(s:Save)=>countById((s.inventories[93]??[]), A.foodId);
  const reached=(label:string,goal:{x:number;z:number})=>{const w=walks.filter(v=>v?.label===label).at(-1)?.current;
   return w?.ok===true&&w.at?.level===0&&d8(w.at,goal)<=1;};
  const agi=after.skills[16],old=before.skills[16];

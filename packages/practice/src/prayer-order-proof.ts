@@ -16,6 +16,7 @@ import {workerSourceRevision} from '../../core/src/worker-release';
 import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
 import {readPracticeSave,setPracticeSkills,waitPracticeSave} from './fleet-player-save';
 import {xpForLevel,levelForXp} from '../../planner/src/curve';
+import { countById } from '../../core/src/inventory-count';
 
 type Save=ReturnType<typeof readPracticeSave>;
 export type Child={code:number;timedOut:boolean};
@@ -66,7 +67,7 @@ export function childConfiguration(name:string,inherited:NodeJS.ProcessEnv=proce
   env:{...inherited,...endpoints?.env,...(endpoints?{GATEWAY_URL:endpoints.gateway}:{}),DEMO_OK:'',RANDOM_EVENTS:'0',CAP:'5000',MAX_BURY:'600',BONE_ID:String(BONE),BONE_RESERVE:String(RESERVE),BURY_HELD:'0',TARGET_LEVEL:String(TARGET),
    PROGRESSION_CONSUMER:JSON.stringify({skills:{Prayer:TARGET},bank:{[BONE]:RESERVE}})} as Record<string,string|undefined>};
 }
-const total=(s:Save,id:number)=>Object.values(s.inventories).flat().filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const total=(s:Save,id:number)=>countById(Object.values(s.inventories).flat(), id);
 const ids=(a:Save,b:Save)=>new Set([...Object.values(a.inventories).flat(),...Object.values(b.inventories).flat()].map(i=>i.id));
 const nearBank=(s:Save)=>s.position.level===0&&Math.max(Math.abs(s.position.x-BANK.x),Math.abs(s.position.z-BANK.z))<=2;
 const records=(log:string,tag:string)=>log.split(/\r?\n/).filter(l=>l.startsWith(tag+' ')).map(l=>{try{return JSON.parse(l.slice(tag.length+1));}catch{return null;}});
@@ -81,7 +82,7 @@ export function saveChecks(before:Save,after:Save,kind:Kind):Record<string,boole
   xp:kind==='entry'?buried===demand&&after.skills[PRAYER]!.xp===Math.floor(demand*112.5)
     &&levelForXp(after.skills[PRAYER]!.xp)>=TARGET&&after.skills[PRAYER]!.level>=TARGET:buried===0,
   bones:total(before,BONE)-total(after,BONE)===buried&&(kind==='short'||total(after,BONE)>=RESERVE),
-  bank:(after.inventories[93]??[]).every(i=>i.id!==BONE)&&(after.inventories[95]??[]).filter(i=>i.id===BONE).reduce((n,i)=>n+i.count,0)===total(after,BONE),
+  bank:(after.inventories[93]??[]).every(i=>i.id!==BONE)&&countById((after.inventories[95]??[]), BONE)===total(after,BONE),
   assets:[...ids(before,after)].every(id=>id===BONE||total(before,id)===total(after,id)),
   equipment:JSON.stringify(before.inventories[94]??[])===JSON.stringify(after.inventories[94]??[]),
   skills:before.skills.every((s,i)=>i===PRAYER||after.skills[i]?.rawExperience===s.rawExperience),
@@ -107,7 +108,7 @@ export function childChecks(child:Child,log:string,kind:Kind):Record<string,bool
 function fixtureChecks(before:Save,kind:Kind){
  const f=prayerFixture(kind),wanted=[...(f.bank??[]),...(f.inventory??[]),...(f.equipment??[])];
  return JSON.stringify(before.position)===JSON.stringify(ENTRY)&&before.skills.every((s,i)=>s.rawExperience===ENTRY_SKILLS[i]!.xp*10&&s.level===ENTRY_SKILLS[i]!.level)
-  &&[...new Set([...Object.values(before.inventories).flat().map(i=>i.id),...wanted.map(i=>i.id)])].every(id=>total(before,id)===wanted.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0));
+  &&[...new Set([...Object.values(before.inventories).flat().map(i=>i.id),...wanted.map(i=>i.id)])].every(id=>total(before,id)===countById(wanted, id));
 }
 export function verifyPrayer(directory:string){
  const meta=JSON.parse(readFileSync(join(directory,'native.json'),'utf8'));

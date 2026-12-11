@@ -13,6 +13,7 @@ import {capabilityRevision} from '../../core/src/worker-release';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
 import {GLASS_BANK,GLASS_RETURN_BANK,glassSupplyLedger,glassSupplyOptions,planGlassSupply,type GlassStock} from '../../workers/src/bank-artisan';
+import { countById } from '../../core/src/inventory-count';
 
 type Save=ReturnType<typeof readPracticeSave>;
 const root=resolve(import.meta.dir,'../../..'),worker='scripts/aio-skiller.ts',artisanModule='packages/workers/src/bank-artisan/crafting.ts',proof='packages/practice/src/glass-supply-proof.ts';
@@ -36,7 +37,7 @@ export function glassProofPreset(id:GlassCase):SaveConfig{
 export function glassChildConfiguration(name:string,id:GlassCase,inherited:NodeJS.ProcessEnv=process.env){
  return{cmd:['bun',worker,name,'artisan','crafting','glass'],cwd:root,windowsHide:true,env:{...inherited,DEMO_OK:'',RANDOM_EVENTS:'0',SUPPLY_MODE:'1',MEMBERS:id==='refusal'?'0':'1',MAX_MAKE:'1',MAX_SPEND:'0',CASH_RESERVE:'1000',CAP:'4000'}};
 }
-const count=(s:Save,inv:number,id:number)=>(s.inventories[inv]??[]).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(s:Save,inv:number,id:number)=>countById((s.inventories[inv]??[]), id);
 export function glassSaveStock(s:Save):GlassStock{const stock:GlassStock={};for(const item of Object.values(s.inventories).flat())stock[item.id]=(stock[item.id]??0)+item.count;return stock;}
 export function glassResult(log:string){try{return JSON.parse(log.split(/\r?\n/).filter(l=>l.startsWith('GLASS_SUPPLY_RESULT ')).at(-1)?.slice(20)??'null');}catch{return null;}}
 const near=(s:Save,p:{x:number;z:number},n=3)=>s.position.level===0&&Math.max(Math.abs(s.position.x-p.x),Math.abs(s.position.z-p.z))<=n;

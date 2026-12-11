@@ -13,6 +13,7 @@ import {workerSourceRevision} from '../../core/src/worker-release';
 import {readPracticeSave,setPracticeSkills,waitPracticeSave} from './fleet-player-save';
 import {verifyCompletedRecoveryDelivery} from './session-recovery-proof';
 import { FREE_FLOOR_GB, PRACTICE_RESERVE_GB, PRACTICE_STARTUP_GB } from '../../core/src/memory';
+import { countById } from '../../core/src/inventory-count';
 
 type Save=ReturnType<typeof readPracticeSave>;
 type Kind=typeof cases[number];
@@ -56,8 +57,8 @@ export function cowFixture(kind:Kind):SaveConfig{
  return {position:SWORDINHAND.position,skills:{Attack:9,Defence:20,Strength:20,Hitpoints:20},inventory,
   equipment:SWORDINHAND.equipment.filter(i=>kind!=='nokit'||i.id!==SWORD),bank:SWORDINHAND.bank.filter(i=>kind!=='nokit'||!WIELDABLE.includes(i.id))};
 }
-const count=(s:Save,container:number,id:number)=>(s.inventories[container]??[]).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
-const total=(s:Save,id:number)=>Object.values(s.inventories).flat().filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(s:Save,container:number,id:number)=>countById((s.inventories[container]??[]), id);
+const total=(s:Save,id:number)=>countById(Object.values(s.inventories).flat(), id);
 export function cowResult(log:string){try{return JSON.parse(log.split(/\r?\n/).filter(l=>l.startsWith('COW_RESULT ')).at(-1)?.slice(11)??'null');}catch{return null;}}
 // Dated source entry. The restarted case starts from the unstopped partial save.
 export function cowEntry(before:Save,kind:Kind){

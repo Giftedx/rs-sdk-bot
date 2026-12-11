@@ -11,11 +11,12 @@ import {killTree} from '../../core/src/proc';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import {releaseRevision} from '../../core/src/worker-release';
 import {PRACTICE_STARTUP_GB,FREE_FLOOR_GB} from '../../core/src/memory';
+import { countById } from '../../core/src/inventory-count';
 const root=resolve(import.meta.dir,'../../..');
 const source=()=>releaseRevision(['scripts/aio-skiller.ts','packages/workers/src/runecraft/carrier-stage.ts','packages/practice/src/rune-carrier-stage-proof.ts']);
 const kit:Record<number,number>={1351:1,590:1,303:1,315:1,1925:1,1931:1,2309:1,1265:1,1205:1,1277:1,1171:1,841:1,882:25,556:25,558:15,555:6,557:4,559:2,995:25};
 const assets=(s:ReturnType<typeof readPracticeSave>)=>{const out:Record<number,number>={};for(const i of Object.values(s.inventories).flat())out[i.id]=(out[i.id]??0)+i.count;return out;};
-const amount=(s:ReturnType<typeof readPracticeSave>,id:number,inventory?:number)=>Object.entries(s.inventories).filter(([key])=>inventory===undefined||Number(key)===inventory).flatMap(([,items])=>items).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const amount=(s:ReturnType<typeof readPracticeSave>,id:number,inventory?:number)=>countById(Object.entries(s.inventories).filter(([key])=>inventory===undefined||Number(key)===inventory).flatMap(([,items])=>items), id);
 export function runeCohortAssetsPreserved(before:ReturnType<typeof readPracticeSave>,after:ReturnType<typeof readPracticeSave>,essenceDelta:number){
  const want=assets(before),got=assets(after);want[1436]=(want[1436]??0)+essenceDelta;
  // Fixtures omit empty inventories. Engine saves can include the same empty equipment inventory.

@@ -16,6 +16,7 @@ import {capabilityRevision} from '../../core/src/worker-release';
 import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import {PROFILES} from '../../workers/src/market';
+import { countById } from '../../core/src/inventory-count';
 
 type Save=ReturnType<typeof readPracticeSave>;
 type Endpoints=ReturnType<typeof bloodProofEndpoints>;
@@ -52,8 +53,8 @@ export function childConfiguration(name:string,id:Case,inherited:NodeJS.ProcessE
    ITEMS:'blood rune',STOP_AT_TARGET:'1',STOCK_TARGET:String(ORDER.target),MAX_ITEMS:String(ORDER.target),MAX_SPEND:String(ORDER.maxSpend),
    COIN_RESERVE:String(ORDER.reserve),NO_BUY_TICKS:'25',BANK_PACK:'1'}};
 }
-const count=(s:Save,container:number,id:number)=>(s.inventories[container]??[]).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
-const total=(s:Save,id:number)=>Object.values(s.inventories).flat().filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(s:Save,container:number,id:number)=>countById((s.inventories[container]??[]), id);
+const total=(s:Save,id:number)=>countById(Object.values(s.inventories).flat(), id);
 const ids=(a:Save,b:Save)=>new Set([...Object.values(a.inventories).flat(),...Object.values(b.inventories).flat()].map(i=>i.id));
 export const resultValue=(log:string,key:string)=>Number(log.split(/\r?\n/).filter(l=>l.startsWith('RESULT ')).at(-1)?.match(new RegExp('\\b'+key+'=(\\d+)'))?.[1]??NaN);
 const startOk=(s:Save,id:Case)=>JSON.stringify(s.position)===JSON.stringify(ENTRY)&&s.skills[MAGIC]!.level===(id==='buy'?74:60)

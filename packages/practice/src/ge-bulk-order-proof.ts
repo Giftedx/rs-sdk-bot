@@ -19,6 +19,7 @@ import {orderPaths,orderQuantity,orderEscrow,orderAccounting,bankTotals,type Ite
 import { FREE_FLOOR_GB, PRACTICE_RESERVE_GB, PRACTICE_STARTUP_GB } from '../../core/src/memory';
 import {runShopSupplyNative,verifyShopSupply} from './shop-supply-order-proof';
 import {geProofEndpoints,selectGeProofEndpoints,assertGeProofAccount,geProofAccountEnv,startGeProofStack,waitFreeMemory,proofFloorGB,cleanupProofAccount,type ProofEndpoints} from './order-proof-shared';
+import { countWhere } from '../../core/src/inventory-count';
 export {geProofEndpoints,selectGeProofEndpoints,assertGeProofAccount,geProofAccountEnv,startGeProofStack,type ProofEndpoints};
 
 // Native bulk GE order: an owned seller lists noted grapes, then the actual worker buys the exact
@@ -36,7 +37,7 @@ const BANK_TILE={x:3185,z:3436,level:0};
 export const NORTH_CASE={position:{x:3165,z:3487,level:0},hitpoints:11,
  carried:[...Array.from({length:26},()=>({id:329,count:1})),{id:995,count:60}],order:{...ORDER,quantity:500,coins:3000}};
 export const MAGIC_CASE={position:{x:2853,z:3452,level:0},bank:[{id:995,count:19911},{id:557,count:4},{id:556,count:25},{id:1351,count:1}],pack:[{id:590,count:1}]};
-const held=(s:Save,container:number,match:(id:number)=>boolean)=>(s.inventories[container]??[]).filter(i=>match(i.id)).reduce((n,i)=>n+i.count,0);
+const held=(s:Save,container:number,match:(id:number)=>boolean)=>countWhere((s.inventories[container]??[]), i=>match(i.id));
 const coins=(s:Save)=>[93,94,95].reduce((n,c)=>n+held(s,c,id=>id===995),0);
 const resultLine=(log:string,tag:string)=>{const line=log.split('\n').find(l=>l.startsWith(tag+' '));try{return line?JSON.parse(line.slice(tag.length+1)):null;}catch{return null;}};
 export function bulkOrderChecks(p:{before:Save;after:Save;repeat:Save;journal:ItemOrder|null;sell:Run;buy:Run;again:Run;order?:typeof ORDER}){
@@ -317,7 +318,7 @@ async function sell(name:string,item:number,quantity:number,price:number,record:
  try{
   if(!(await s.bot.openBank()).success||!await waitUntil(s,()=>!!s.sdk.getState()?.bank.isOpen,{timeoutTicks:15}))throw Error('seller bank open unproved');
   const stock=s.sdk.getState()!.bank.items.find(i=>i.id===item);if(!stock||stock.count<quantity)throw Error('seller stock missing');
-  const carried=()=>s.sdk.getInventory().filter(i=>i.name===stock.name).reduce((n,i)=>n+i.count,0);
+  const carried=()=>countWhere(s.sdk.getInventory(), i=>i.name===stock.name);
   if(!(await s.bot.withdrawItem(stock,quantity,{asNote:true})).success||!await waitUntil(s,()=>carried()===quantity,{timeoutTicks:10}))throw Error('seller noted withdrawal unobserved');
   await s.bot.closeBank();
   if(!(await s.bot.openGE(15000)).success)throw Error('seller GE interface unavailable');
