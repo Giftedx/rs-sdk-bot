@@ -419,6 +419,7 @@ try {
         await beltSouth('in B fight');
         await enterCave('cave B fight');
         await walk('fire wall 2', { x: 2787, z: 9326 }, 0);
+        if (!q.has(ITEM.bowlPure)) await q.fail(`LEG_B2 at the fire wall without the pure-water bowl: pack ${q.inv().map((it: any) => it.id).join(',')}`);
         await useUntil('octagram', ITEM.bowlPure, LOC.fireWall, () => x() >= 2789, [], 30);
         await summonFight();
     };

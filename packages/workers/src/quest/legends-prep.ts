@@ -1302,6 +1302,9 @@ export async function soloSwapBFight(q: QuestPrepHandle): Promise<void> {
     }
     await withdrawIdsChecked(q, shiloSwapLoadout('B_FIGHT', bank));
     await closeBankChecked(q);
+    if (!q.has(LEGENDS_ITEMS.book) || !q.has(LEGENDS_ITEMS.bowlPure)) {
+        await q.fail(`LEG_B2 swap left the book or the bowl behind: pack ${q.inv().map((it) => it.id).join(',')}`);
+    }
     await exitShiloVillage(q);
 }
 
