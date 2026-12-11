@@ -15,7 +15,7 @@ import * as recoveryProof from '../src/session-recovery-proof';
 import {accountDir,beginSessionAttempt} from '../../core/src/session-lifecycle';
 import {afterStalledConnection,observePartialOwner,waitOwnerAuthLogout,serveAnyHost,worldHost} from '../src/session-recovery-proof';
 import {recoveryCloseModal} from '../../core/src/session-recovery';
-import {waitPriorSessionReleased} from '../src/session-recovery-proof/auth';
+import {waitPriorSessionReleased} from '../src/session-recovery-proof';
 import type {Session} from '../../core/src/inprocess';
 import {recoveryCapability,fleetHandoff,publishControlFile,observeRecoveryBoundary,recoveryAuthorityInputs,recoveryMemoryGate,RECOVERY_MEMORY_WAIT_MS,type RecoveryBoundary} from '../src/session-recovery-proof';
 import {FLEET_HEARTBEAT_MAX_MS,NATIVE_RECOVERY_CHECKS,RECOVERY_BINDING_MS,assertFleetResolved,verifyNativeRecoveryProof,launchPermittedRecovery,waitForRecoveryChildBinding,recoveryPermitPaths,type ControlledRecoveryRequest} from '../../core/src/session-recovery-permit';
@@ -847,8 +847,12 @@ test('owner preservation needs server-side evidence; a stale client view after a
  expect(latestOwnerLoginBefore(kept,'rod',40)).toBe(21);expect(latestOwnerLoginBefore('AUTH_REPLY {','rod',40)).toBeUndefined();
 });
 test('session-check waits for the LoginServer to acknowledge the recovery logout before it logs in',async()=>{
- // Retained failure: hosted run 48788681026, cases/completed. The recovery worker logged out at tick 1 (1796994480106)
- // and session-check connected at 1796994480357, before the logout reply: the world refused 'Account already logged in'.
+ // The world refuses a login while the previous session's logout waits for its LoginServer reply, so session-check
+ // starts only after the acknowledged logout that follows the account's latest acknowledged login.
+ const launcher=readFileSync(join(import.meta.dir,'../src/session-recovery-proof/servers.ts'),'utf8');
+ const body=launcher.slice(launcher.indexOf('export async function runSessionCheckCase'));
+ expect(body.indexOf('await waitPriorSessionReleased(loginLog,f.name)')).toBeGreaterThan(0);
+ expect(body.indexOf('await waitPriorSessionReleased(loginLog,f.name)')).toBeLessThan(body.indexOf("'scripts/session-check.ts'"));
  const login=[...authHead(),request(100,'recovery'),reply(101,'recovery')].join('\n');
  const pending=login+'\n'+request(350,'recovery-out','rod','player_logout');
  const released=pending+'\n'+reply(352,'recovery-out');

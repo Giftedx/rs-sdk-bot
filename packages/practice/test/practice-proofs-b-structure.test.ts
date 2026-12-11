@@ -215,7 +215,7 @@ test('quest-sweep-proof splits into >= 3 acyclic submodules behind clean facade 
     });
 }, 20000);
 
-test('session-recovery-proof facade preserves all 42 runtime exports', () => {
+test('session-recovery-proof facade preserves all 43 runtime exports', () => {
     expect(Object.keys(sessionRecoveryProof).sort()).toEqual([
         'CHECK_CASES',
         'RECOVERY_MEMORY_WAIT_MS',
@@ -256,6 +256,7 @@ test('session-recovery-proof facade preserves all 42 runtime exports', () => {
         'stockOf',
         'verifyCompletedRecoveryDelivery',
         'waitOwnerAuthLogout',
+        'waitPriorSessionReleased',
         'waitRecoveryRuntime',
         'worldHost',
     ]);
