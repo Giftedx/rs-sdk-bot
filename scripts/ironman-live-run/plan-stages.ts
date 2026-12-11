@@ -35,6 +35,8 @@ export interface RowStep {
     quest?: string;
     /** The step trains this skill (game name) to this level: it is skipped when the account is there. */
     trains?: { skill: string; level: number };
+    /** The step makes one of these item ids: it is skipped when the account holds any of them (pack, bank or worn). */
+    skipIfOwnedIds?: number[];
 }
 
 export type RowSpec =
@@ -47,6 +49,7 @@ export type RowSpec =
     }
     | { gap: string };
 
+const MAGIC_SHORTBOW = 861, UNSTRUNG_MAGIC_SHORTBOW = 72, MAGIC_LOGS = 1513;
 const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, THIEVING_SKILL = 17;
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
 const savedCoins = (save: PracticeSave) =>
@@ -327,8 +330,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'ranged-dragons': {
         steps: [
-            { text: 'scripts/aio-skiller.ts woodcutting yews 3000 1 TREE=magic WOOD_GROVE=native-processing MAX_TRIPS=1', trains: { skill: 'Ranged', level: 99 } },
-            { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 } },
+            { text: 'scripts/aio-skiller.ts woodcutting yews 3000 1 TREE=magic WOOD_GROVE=native-processing MAX_TRIPS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW, MAGIC_LOGS] },
+            { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW] },
             { text: 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow', trains: { skill: 'Ranged', level: 99 } },
         ],
         evidence: 'extra:wc-magic-log-1, extra:fletch-magic-shortbow-cut, and extra:ranged-blue-dragons-99',

@@ -48,6 +48,8 @@ export interface AccountView {
     coins: number;
     /** Lower-cased item names held in inventory, bank, or equipment. */
     ownedItems?: Set<string>;
+    /** Item ids held in inventory, the last observed bank, or equipment. */
+    ownedIds?: Set<number>;
 }
 
 /** Coins a tick at the Ardougne knights (planner thieve-knights coins.perTick, research/goldfarm.md). */
@@ -69,6 +71,7 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
     }
     let coins = 0;
     const ownedItems = new Set<string>();
+    const ownedIds = new Set<number>();
     for (const list of [row.inventory, row.bank]) {
         for (const i of Array.isArray(list) ? list : []) {
             const it = i as { name?: unknown; count?: unknown };
@@ -77,13 +80,13 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
     }
     for (const list of [row.inventory, row.bank, row.equipment]) {
         for (const i of Array.isArray(list) ? list : []) {
-            const it = i as { name?: unknown; count?: unknown };
-            if (typeof it.name === 'string' && it.name.length > 0 && (it.count === undefined || (typeof it.count === 'number' && it.count > 0))) {
-                ownedItems.add(it.name.toLowerCase());
-            }
+            const it = i as { id?: unknown; name?: unknown; count?: unknown };
+            const held = it.count === undefined || (typeof it.count === 'number' && it.count > 0);
+            if (typeof it.name === 'string' && it.name.length > 0 && held) ownedItems.add(it.name.toLowerCase());
+            if (typeof it.id === 'number' && held) ownedIds.add(it.id);
         }
     }
-    return { skills, completeQuests, coins, ownedItems };
+    return { skills, completeQuests, coins, ownedItems, ownedIds };
 }
 
 /** True when all target item names for a stage are already observed in inventory, bank, or equipment. */
@@ -110,6 +113,8 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const need = Math.min(xpForLevel(step.trains.level), XP_99);
         if (xp >= need) return { run: false, why: `${step.trains.skill} ${xp} XP >= level ${step.trains.level} (${need})` };
     }
+    const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
+    if (owned !== undefined) return { run: false, why: `item ${owned} already owned` };
     return { run: true, why: 'outputs not met' };
 }
 
