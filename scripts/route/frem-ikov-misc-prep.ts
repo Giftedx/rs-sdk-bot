@@ -21,7 +21,7 @@ import { attackNpcNonBlocking, equipBatchFastOrBot, isNpcTargetingMe, isNpcTarge
 import { sharkSpot } from '../../packages/workers/src/gather/fishing';
 import { dropSlotsBurst, knifeCut } from '../../packages/workers/src/gather/knife-reset';
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
-import { leaveKoscheiArena, leaveLighthouse } from '../../packages/workers/src/quest/sweep-travel';
+import { leaveKoscheiArena, leaveLighthouse, recoverLowHpInRellekka } from '../../packages/workers/src/quest/sweep-travel';
 
 const CATHERBY_BANK = { x: 2809, z: 3441, level: 0 };
 const ARHEIN_SHOP = { x: 2804, z: 3430, level: 0 };
@@ -221,6 +221,7 @@ async function prepSharks(s: Session, deadlineTick: number) {
                 const op = foodItem.optionsWithIndex?.find(o => /eat/i.test(o.text))?.opIndex ?? 1;
                 await s.direct({ type: 'useInventoryItem', slot: foodItem.slot, optionIndex: op, reason: 'viking resume heal' });
                 await waitUntil(s, () => held(s, foodItem.id) < beforeCount || s.tick() >= deadlineTick, { timeoutTicks: 5 });
+                await waitTicks(s, 2);
             }
             if (inv(s).length > 0) {
                 await openBankAt(s, startBank, 'viking resume bank deposit');
@@ -1124,6 +1125,8 @@ if (import.meta.main) {
         if (!lh.ok) throw Error(lh.detail ?? 'Lighthouse exit failed');
         const ka = await leaveKoscheiArena(s);
         if (!ka.ok) throw Error(ka.detail ?? 'Koschei arena exit failed');
+        const rh = await recoverLowHpInRellekka(s);
+        if (!rh.ok) throw Error(rh.detail ?? 'Rellekka low-hp recovery failed');
         if (mode === 'sharks') await prepSharks(s, deadlineTick);
         else if (mode === 'misc') await prepMisc(s, deadlineTick);
         else await prepIkov(s, deadlineTick);
