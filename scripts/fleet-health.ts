@@ -685,7 +685,11 @@ export async function remediateFleetHealth(
         const stopFile = join(prac, `stop-${item.account}`);
         const key = item.account.toLowerCase();
 
-        if (item.fixAction === 'clear_stale_health_stop' || (opts.clearResolved && item.healthStop && !item.location.stranded)) {
+        // --clear-resolved (each watchdog pass) clears a hold only when the fault that set it is gone and the account
+        // is confirmed offline: an open loop, error status, walk loop or ignored override keeps the hold.
+        const resolved = item.healthStop && item.confirmedOffline && !item.location.stranded
+            && !item.failLoop && !item.statusError && !item.walkLoop && !item.overrideMismatch;
+        if (item.fixAction === 'clear_stale_health_stop' || (opts.clearResolved && resolved)) {
             if (!opts.dry && clearOwnStop(stopFile, false, audit.root, item.account)) {
                 actions.push({ account: item.account, action: 'cleared_health_stop', detail: 'account healthy and confirmed offline' });
             }
