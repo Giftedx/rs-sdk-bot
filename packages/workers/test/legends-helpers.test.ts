@@ -7,7 +7,7 @@ import {
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
-import { ensurePrayerPots, pickYanilleBars, planLegendsCoinBudget } from '../src/quest/legends-prep';
+import { ensurePrayerPots, inYanilleAgilityDungeon, pickYanilleBars, planLegendsCoinBudget } from '../src/quest/legends-prep';
 
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
@@ -382,5 +382,14 @@ describe('pickYanilleBars', () => {
     });
     test('from the north side the bot operates the north end at z 9494', () => {
         expect(pickYanilleBars(locs, false)?.z).toBe(9494);
+    });
+});
+
+describe('inYanilleAgilityDungeon', () => {
+    test('the live stop tile south of the monkey bars is inside; Yanille town and other dungeons are not', () => {
+        expect(inYanilleAgilityDungeon({ worldX: 2611, worldZ: 9481, level: 0 })).toBe(true);
+        expect(inYanilleAgilityDungeon({ worldX: 2598, worldZ: 9489, level: 0 })).toBe(true);
+        expect(inYanilleAgilityDungeon({ worldX: 2606, worldZ: 3093, level: 0 })).toBe(false);
+        expect(inYanilleAgilityDungeon({ worldX: 2534, worldZ: 4714, level: 0 })).toBe(false);
     });
 });
