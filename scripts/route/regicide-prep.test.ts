@@ -20,3 +20,14 @@ test('buildRegicidePrepPlan only requires druid law farming when banked laws are
     expect(withFourLaws.needWool).toBe(0);
     expect(withFourLaws.needSummons).toBe(false);
 });
+
+test('buildRegicidePrepPlan plans the quest pestle and spade only when the bank has none', () => {
+    const empty = buildRegicidePrepPlan({}, 0);
+    expect(empty.needPestle).toBe(true);
+    expect(empty.needSpade).toBe(true);
+    const held = buildRegicidePrepPlan({ [REGICIDE_PREP_ITEMS.pestle]: 1, [REGICIDE_PREP_ITEMS.spade]: 1 }, 0);
+    expect(held.needPestle).toBe(false);
+    expect(held.needSpade).toBe(false);
+    expect(REGICIDE_PREP_ITEMS.pestle).toBe(233);
+    expect(REGICIDE_PREP_ITEMS.spade).toBe(952);
+});

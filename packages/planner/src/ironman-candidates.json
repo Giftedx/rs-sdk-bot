@@ -1,0 +1,109 @@
+{
+  "about": "Candidate rows for the strict Ironman schedule: priced options that no stage plays and no strict route chain proves. ironman-cli.ts --candidates adds them to ironman-boards.json for the optimizer, which refuses --write-seed with them, so a live run never reads an order with a row it cannot play. A candidate that wins moves into ironman-boards.json with its stage and strict proof.",
+  "activities": [
+    {
+      "id": "magic-curse-shop-99",
+      "label": "Splash Curse in an Iron Set over the Ardougne Cow Field Fence on Magic Guild Body and Water Runes (Staff of Earth) -> Magic 99",
+      "guideOrder": 55.1,
+      "kind": "skill",
+      "place": "ardougne",
+      "qp": 0,
+      "requires": [
+        "curse-kit",
+        "smith-iron-furnace",
+        "ranged-dragons"
+      ],
+      "minLevel": {
+        "magic": 66,
+        "ranged": 50,
+        "crafting": 66
+      },
+      "train": {
+        "skill": "magic",
+        "toLevel": 99,
+        "xpPerTick": {
+          "floor": 108.4,
+          "realistic": 107.47,
+          "evidence": "MEASURED",
+          "source": "extra:magic-curse-splash-iron-staff-vambs hosted run 47488986635 (research/smith-magic-strict.md, the splash claim): iron full helm, platebody, platelegs and kiteshield, staff of earth and blue d'hide vambraces worn, so every Curse splashes; a held rune kit, from the Ardougne north bank, Magic 61 to 66: 30,450 XP in 288 / 281 / 281 ticks at seeds 7, 8, 9 (105.7 / 108.4 / 108.4), 0 casts refused. Realistic the pooled 91,350 / 850 ticks. Gap: a short bench; the stacked runes need no bank trip, so a long run is not slower."
+        }
+      },
+      "setupTicks": {
+        "floor": 951,
+        "realistic": 1111,
+        "evidence": "ESTIMATE",
+        "source": "magic-curse-99's vambraces trip (733 floor, 881 realistic, ESTIMATE: the blue dragonhide tanned and crafted at Al Kharid) plus The Magic Guild trip: the planner walk from Ardougne to Yanille and back (ironman-travel.json: 121 + 99 ticks realistic, 114 + 94 floor) and about 10 ticks at the counter (not measured)."
+      },
+      "coins": {
+        "cost": 20,
+        "shelf": [
+          {
+            "id": "magic-guild-body",
+            "cost": 3,
+            "unitXp": 725
+          },
+          {
+            "id": "magic-guild-water",
+            "cost": 4,
+            "unitXp": 362.5
+          }
+        ],
+        "source": "Tanning the blue dragonhide (tanner.if: 20 coins). A Curse costs 1 body and 2 water runes and gives 725 Magic XP (magic_combat_spells.dbrow magic_spell_curse: runesrequired bodyrune 1, waterrune 2, earthrune 3; experience 290 = 29.0 x 25); the staff of earth (curse-kit) replaces the earth runes. Magic Guild Store (magic_guild.inv magicguildshop, magic_guild.npc: sell 1000, delta 10; Magic 66 for the guild door): base stock body 3,000, water 3,000; the k-th unit bought below the base costs floor((1000 + min(10k, 5000)) x cost / 1000) (shop.rs2 calc_shop_value, price_mod). Runes.obj cost: bodyrune 3, waterrune 4. A shelf restocks 1 unit each 18 world ticks (World.ts restock; magic_guild.inv), which the plan does not count. Other bot farms can empty the shelves (the live shelf store .practice/live/shop-shelves/magic_guild.json holds 0 air and 0 fire reads; research/smith-magic-strict.md 'Own runes'), so read the shelf before the stage. Shop runes give no Runecraft XP: magic-curse-99's crafted runes give 0.266 Runecraft XP for each Magic XP, which rc-fire-yanille then trains instead."
+      },
+      "evidence": "ESTIMATE",
+      "source": "Shop-rune option for magic-curse-99: the same splash Curse with bought runes, so no essence is mined and no rune crafted. No stage plays it (scripts/ironman-live-run/plan-stages.ts has no row) and no strict route chain proves it; the rate is a short bench and the shop cost is read from the server shop code. The optimizer runs it only when it lowers the 21-board tick sum; when magic-curse-99 runs first, this row has no Magic XP left and costs nothing."
+    },
+    {
+      "id": "magic-firebolt-shop-99",
+      "label": "Fire Bolt on the Ardougne Cows with a Staff of Fire on Magic Guild Chaos and Air Runes -> Magic 99",
+      "guideOrder": 55.2,
+      "kind": "skill",
+      "place": "ardougne",
+      "qp": 0,
+      "minLevel": {
+        "magic": 66
+      },
+      "train": {
+        "skill": "magic",
+        "toLevel": 99,
+        "side": {
+          "hitpoints": 0.17
+        },
+        "xpPerTick": {
+          "floor": 117.88,
+          "realistic": 114.88,
+          "evidence": "MEASURED",
+          "source": "extra:magic-bolt-cows-fire hosted run 47428632535 (research/smith-magic-strict.md, the bolt claim): aio-skiller combat magic-npc inside the Ardougne cow field (2663,3347), staff of fire, 60 casts a seed from Magic 35: 45,500 XP in 386 ticks, 45,250 in 395, 47,450 in 422 (117.9 / 114.6 / 112.4 XP a tick, 767.8 XP a cast: base 22.5 x 25 and 2 x 25 a damage point, combat.rs2 give_combat_experience). Realistic the pooled 138,200 / 1,203 ticks. Hitpoints side 0.17 for each Magic XP (the same runs). Gap: measured at Magic 35, not 66-99; a cow has 8 HP, so the damage XP a cast does not grow with the level."
+        }
+      },
+      "setupTicks": {
+        "floor": 218,
+        "realistic": 230,
+        "evidence": "ESTIMATE",
+        "source": "The Magic Guild trip: the planner walk from Ardougne to Yanille and back (ironman-travel.json: 121 + 99 ticks realistic, 114 + 94 floor) and about 10 ticks at the counter (not measured)."
+      },
+      "coins": {
+        "shelf": [
+          {
+            "id": "magic-guild-chaos",
+            "cost": 15,
+            "unitXp": 767.8
+          },
+          {
+            "id": "magic-guild-air",
+            "cost": 4,
+            "unitXp": 255.93
+          },
+          {
+            "id": "magic-guild-staff-of-fire",
+            "cost": 1500,
+            "unitXp": 1000000
+          }
+        ],
+        "source": "A staff of fire from the same store (magic_guild.inv staff_of_fire stock 2; staves.obj cost 1500), priced as one shelf unit for any Magic XP to gain (unitXp 1,000,000, above the 66-99 span), so the row pays for it only when it trains. A Fire Bolt costs 1 chaos and 3 air runes with the staff in place of the 4 fire runes (magic_combat_spells.dbrow magic_spell_fire_bolt: runesrequired chaosrune 1, firerune 4, airrune 3; levelrequired 35). Magic Guild Store (magic_guild.inv magicguildshop, magic_guild.npc: sell 1000, delta 10; Magic 66 for the guild door): base stock chaos 1,000, air 3,000; the k-th unit bought below the base costs floor((1000 + min(10k, 5000)) x cost / 1000) (shop.rs2 calc_shop_value, price_mod). Runes.obj cost: chaosrune 15, airrune 4. A shelf restocks 1 unit each 100 (chaos) and 18 (air) world ticks (World.ts restock; magic_guild.inv), which the plan does not count. Other bot farms can empty the shelves (the live shelf store .practice/live/shop-shelves/magic_guild.json holds 0 air and 0 fire reads; research/smith-magic-strict.md 'Own runes'), so read the shelf before the stage. Shop runes give no Runecraft XP: magic-curse-99's crafted runes give 0.266 Runecraft XP for each Magic XP, which rc-fire-yanille then trains instead."
+      },
+      "evidence": "ESTIMATE",
+      "source": "Shop-rune option for magic-curse-99: combat bolts on the Ardougne cows, no armour gate. No stage plays it (scripts/ironman-live-run/plan-stages.ts has no row) and no strict route chain proves it. The optimizer runs it only when it lowers the 21-board tick sum; when another Magic 99 row runs first, this row has no Magic XP left and costs nothing."
+    }
+  ]
+}

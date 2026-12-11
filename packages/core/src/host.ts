@@ -27,7 +27,7 @@ import { appendFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { BASE_PROCESS_ENV, baseProcessEnv, stripSensitiveEnv } from './base-env';
-import { bindHostedScope, currentHostedScope, openBot, settle, warmStaticBotTables } from './bot';
+import { RELOG_REOPEN, bindHostedScope, canRelog, currentHostedScope, openBot, setRelogHook, settle, warmStaticBotTables } from './bot';
 import { parseStep, runChainSteps, type Step } from './chain-step';
 import {
     BOT_CURRENT, BOT_LOAD_FILTER, BOT_MODULE, BOT_Q, botWrapper, hostedCallableSource,
@@ -349,6 +349,15 @@ function createInstance(name: string, id: string, script: string, args: string[]
                     throw inst.execution.signal.reason ?? new Error('worker stopped during open');
                 }
                 inst.execution.bind(s);
+                // A relog (bot/relog.ts) logs in again through this instance, so the new session is tracked, bound
+                // and settled by a stop, and the old one leaves the sessions this instance settles.
+                if (canRelog(s)) {
+                    setRelogHook(s, RELOG_REOPEN, () => {
+                        const i = inst.sessions.indexOf(s);
+                        if (i >= 0) inst.sessions.splice(i, 1);
+                        return inst.openBot(botName, o);
+                    });
+                }
                 inst.sessions.push(s);
                 return s;
             };

@@ -12,7 +12,9 @@
 //  - Regions (theirs, from the collision map): the hill (tower, Og, caves 1-5, Toban's cave, the enclave exit) is one walk
 //    region; the west city, the east pocket, the jump pocket, the city-guard ledge, Toban's plateau and Grew's island are
 //    closed pockets reached only by their scripted crossings. The two Gu'Tanoth gates are walls for the walk planner.
-import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest } from './quest-lib';
+import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest, readQuestJournalStage } from './quest-lib';
+import { questFlags } from '../../packages/core/src/quest-status';
+import { itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, type WatchtowerOgreTasks } from '../../packages/workers/src/quest/resume';
 import {
     buyFromNpcShop,
     closeBankChecked,
@@ -47,8 +49,23 @@ const GATES = [[2504, 3062], [2504, 3063], [2549, 3028], [2550, 3028]] as const;
 
 const q = await openQuest({ cap: 9000, eatAt: 60, burst: true });
 // WT_FROM, or the quest sweep's start for a started journal (packages/workers/src/quest/resume.ts): 1 goes on from the
-// fingernails, 11 (the wizard holds all four crystals) from the lever.
-const FROM = q.stageFrom('WT_FROM');
+// fingernails, 2 from the ogre tasks, 11 (the wizard holds all four crystals) from the lever. A direct run with no stage
+// reads the journal itself; at 2 the journal also names each ogre task as open, asked or done.
+const startStage = async (): Promise<number> => {
+    if (process.env.WT_FROM !== undefined || (q.s as { questFrom?: number }).questFrom !== undefined) return q.stageFrom('WT_FROM');
+    const flag = () => questFlags((q.s as any).client)?.find(f => f.name === 'Watch Tower')?.state ?? 'unknown';
+    await q.waitUntil(() => flag() !== 'unknown', 20);
+    if (flag() === 'complete') await q.fail('refused: Watch Tower is complete');
+    if (flag() !== 'started') return 0;
+    const stage = await readQuestJournalStage(q, 'itwatchtower', /Watch Tower/i, itwatchtowerJournalStage);
+    const from = stage === 2 ? 2 : itwatchtowerFrom(stage);
+    if (from === undefined) await q.fail(`refused: Watch Tower journal stage ${stage} has no resume`);
+    return from!;
+};
+const FROM = await startStage();
+const ALL_OPEN: WatchtowerOgreTasks = { og: 'open', grew: 'open', toban: 'open' };
+const tasks: WatchtowerOgreTasks = FROM === 2 ? await readQuestJournalStage(q, 'itwatchtower', /Watch Tower/i, itwatchtowerOgreTasks) : ALL_OPEN;
+console.log(`WT_FROM ${FROM} og=${tasks.og} grew=${tasks.grew} toban=${tasks.toban}`);
 try {
     let questDone = false;
     q.s.onTick(() => { if (q.msgCount(/quest complete|finished the watchtower quest/i) > 0) questDone = true; });
@@ -233,28 +250,36 @@ try {
     };
 
     // 1. Wizard: "What's the matter?" -> "So how come the spell doesn't work?" -> "Can I be of help?" (=1).
-    await toTop();
     let m = mark();
     if (FROM < 1) {
+        await toTop();
+        m = mark();
         await talk('wizard start', N.wizard, [/what's the matter/i, /spell doesn't work/i, /can I be of help/i], () => seen(/try searching the surrounding area/i, m));
         q.milestone(1);
     }
     if (FROM < 11) {
-        // 2. The bush north of the tower: fingernails (stage 1 only).
-        await toGround();
-        await go('nail bush', 2544, 3133, 1);
-        await opLocUntil('nail bush', L.bush, () => q.has(O.nails));
-        // 3. Wizard with the nails (=2): "What do you suggest I do?" -> "So what do I do?".
-        await toTop();
-        m = mark();
-        await talk('wizard nails', N.wizard, [/what do you suggest I do/i, /so what do I do/i], () => seen(/tribal ogres often dislike/i, m));
-        await drop(O.nails);
-        q.milestone(2);
+        if (FROM < 2) {
+            // 2. The bush north of the tower: fingernails (stage 1 only).
+            await toGround();
+            await go('nail bush', 2544, 3133, 1);
+            await opLocUntil('nail bush', L.bush, () => q.has(O.nails));
+            // 3. Wizard with the nails (=2): "What do you suggest I do?" -> "So what do I do?".
+            await toTop();
+            m = mark();
+            await talk('wizard nails', N.wizard, [/what do you suggest I do/i, /so what do I do/i], () => seen(/tribal ogres often dislike/i, m));
+            await drop(O.nails);
+            q.milestone(2);
+        }
 
-        // 4. Og: "I seek entrance to the city of ogres." -> Toban's key.
+        // 4. Og: "I seek entrance to the city of ogres." -> Toban's key. A resumed run that lost the key asks again
+        // (og.rs2:56-70 "I have lost the key!" gives one when none is held).
         await toGround();
-        await go('og', 2506, 3114, 2);
-        await talk('og key', N.og, [/I seek entrance to the city of ogres/i], () => q.has(O.key));
+        const needKey = tasks.og !== 'done' && !q.has(O.key) && !q.has(O.gold) && !q.has(O.part1);
+        if (tasks.og === 'open' || needKey) {
+            await go('og', 2506, 3114, 2);
+            if (tasks.og === 'open') await talk('og key', N.og, [/I seek entrance to the city of ogres/i], () => q.has(O.key));
+            else await talk('og key again', N.og, [/I have lost the key/i], () => q.has(O.key));
+        }
         // 5. Rope on the tree -> Grew's island; Grew: "Don't eat me; I can help you."; swing off (stand on 2511,3091).
         const islandIn = async () => {
             if (onIsland()) return;
@@ -265,25 +290,28 @@ try {
             await go('swing stand', 2511, 3091, 0);
             await opLocUntil('swing off', L.swingOut, () => !onIsland());
         };
-        await islandIn();
-        m = mark();
-        await go('grew', 2513, 3085, 3);
-        await talk('grew 1', N.grew, [/don't eat me/i], () => seen(/knock one of his teeth out/i, m));
-        if (!q.has(O.berries)) {
-            await q.waitUntil(() => (q.st()?.groundItems ?? []).some((i: any) => i.id === O.berries), 20);
-            if ((q.st()?.groundItems ?? []).some((i: any) => i.id === O.berries)) await pickup('island berries', O.berries);
+        if (tasks.grew === 'open') {
+            await islandIn();
+            m = mark();
+            await go('grew', 2513, 3085, 3);
+            await talk('grew 1', N.grew, [/don't eat me/i], () => seen(/knock one of his teeth out/i, m));
+            if (!q.has(O.berries)) {
+                await q.waitUntil(() => (q.st()?.groundItems ?? []).some((i: any) => i.id === O.berries), 20);
+                if ((q.st()?.groundItems ?? []).some((i: any) => i.id === O.berries)) await pickup('island berries', O.berries);
+            }
+            await islandOut();
+            q.milestone('grew asks');
         }
-        await islandOut();
-        q.milestone('grew asks');
 
         // 6. Toban's plateau: Toban (two menus, then the bones), Gorad's tooth, the chest (gold), the ladder down.
         await go('toban cave', 2499, 2990, 2);
         await opLocUntil("toban's cave", L.tobanCave, () => onPlateau(), { ticks: 30 });
         m = mark();
         await go('toban', 2576, 3027, 3);
-        await talk('toban 1', N.toban, [/I seek entrance to the city of ogres/i, /I could do something for you/i], () => seen(/bones of an adult dragon/i, m));
-        await give('bones on toban', O.bones, N.toban, () => q.has(O.part3));
-        {
+        // A Toban who already asked takes the bones on use (toban.rs2:28-33): no talk first.
+        if (tasks.toban === 'open') await talk('toban 1', N.toban, [/I seek entrance to the city of ogres/i, /I could do something for you/i], () => seen(/bones of an adult dragon/i, m));
+        if (tasks.toban !== 'done' && !q.has(O.part3)) await give('bones on toban', O.bones, N.toban, () => q.has(O.part3));
+        if (tasks.grew !== 'done' && !q.has(O.tooth) && !q.has(O.part2)) {
             // Gorad (cl68): the tooth comes from his death queue only with a free slot (gorad.rs2:28-34).
             const attackOp = (n: any) => n.optionsWithIndex?.find((o: any) => /^attack$/i.test(o.text))?.opIndex ?? 2;
             for (let k = 0; k < 12 && !q.has(O.tooth); k++) {
@@ -304,23 +332,31 @@ try {
             }
             if (!q.has(O.tooth)) await q.fail("Gorad's tooth");
         }
-        await go('toban chest', 2575, 3030, 1);
-        await opLocUntil("toban's chest", L.tobanChest, () => q.has(O.gold));
+        if (tasks.og !== 'done' && !q.has(O.gold) && !q.has(O.part1)) {
+            await go('toban chest', 2575, 3030, 1);
+            await opLocUntil("toban's chest", L.tobanChest, () => q.has(O.gold));
+        }
         await opLocUntil('plateau ladder', L.tobanLadder, () => !onPlateau(), { ticks: 25 });
         q.milestone('toban');
 
         // 7. Og: the gold -> relic part 1 (no menu while the gold is held, og.rs2:44-54).
-        await go('og 2', 2506, 3114, 2);
-        await talk('og gold', N.og, [], () => q.has(O.part1));
+        if (tasks.og !== 'done' && !q.has(O.part1)) {
+            await go('og 2', 2506, 3114, 2);
+            await talk('og gold', N.og, [], () => q.has(O.part1));
+        }
         // 8. Grew: the tooth -> part 2 + crystal 1.
-        await islandIn();
-        await go('grew 2', 2513, 3085, 3);
-        await talk('grew tooth', N.grew, [], () => q.has(O.part2) && q.has(O.c1));
+        if (tasks.grew !== 'done' && !q.has(O.part2)) {
+            await islandIn();
+            await go('grew 2', 2513, 3085, 3);
+            await talk('grew tooth', N.grew, [], () => q.has(O.part2) && q.has(O.c1));
+        }
+        // The potion needs jangerberries: a resumed run past Grew still crosses for the island spawn when none is held.
         if (!q.has(O.berries)) {
+            await islandIn();
             await q.waitUntil(() => (q.st()?.groundItems ?? []).some((i: any) => i.id === O.berries), 30);
             await pickup('island berries', O.berries);
         }
-        await islandOut();
+        if (onIsland()) await islandOut();
         // 9. The three parts on the wizard -> the ogre relic (=3).
         await toTop();
         for (const p of [O.part1, O.part2, O.part3]) if (q.has(p)) await give(`part ${p}`, p, N.wizard, () => !q.has(p));

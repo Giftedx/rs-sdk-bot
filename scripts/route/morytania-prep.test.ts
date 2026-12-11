@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { parseWaitOffline } from '../../packages/core/src/wait-offline';
+import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
 import { ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod } from './morytania-prep';
 
 test('planMorytaniaPrep plans Varrock/Falador shop pre-buys, 4 logs for knife+Mortton, and skips sharks with banked salmon', () => {
@@ -78,17 +78,19 @@ function fakeVialSession(initial: Record<number, number>) {
     return { s, counts };
 }
 
-test('ensureVialsOfWater uses Jatix when stocked without visiting Aemad', async () => {
+test('ensureVialsOfWater uses Jatix when stocked and fills at the pump', async () => {
+    resetDrainedShopsForTest();
     const { s, counts } = fakeVialSession({});
     const visited: string[] = [];
     let pumpCalls = 0;
-    await ensureVialsOfWater(s, 2, {
+    const water = await ensureVialsOfWater(s, 2, {
         walk: async (_sess, _to, what) => { visited.push(what); },
         openNearestShop: async () => true,
         buyExact: async (_sess, _pat, id, target) => {
             if (id === 229) counts.set(229, target);
         },
         closeShop: async () => {},
+        shelfCount: () => 798,
         fillAtPump: async (_sess, want) => {
             pumpCalls++;
             counts.set(229, 0);
@@ -97,114 +99,83 @@ test('ensureVialsOfWater uses Jatix when stocked without visiting Aemad', async 
     });
     expect(visited).toEqual(['Jatix vials']);
     expect(pumpCalls).toBe(1);
-    expect(counts.get(227)).toBe(2);
+    expect(water).toBe(2);
+    expect(isShopItemDrained(587, 229)).toBe(false);
 });
 
-test('ensureVialsOfWater falls back to Aemad when Jatix is out of stock and skips pump', async () => {
-    const { s, counts } = fakeVialSession({});
-    const visited: string[] = [];
-    let pumpCalls = 0;
-    await ensureVialsOfWater(s, 2, {
-        walk: async (_sess, _to, what) => { visited.push(what); },
-        openNearestShop: async () => true,
-        buyExact: async (_sess, _pat, id, target) => {
-            if (id === 227) counts.set(227, target);
-        },
-        closeShop: async () => {},
-        fillAtPump: async () => { pumpCalls++; },
-    });
-    expect(visited).toEqual(['Jatix vials', 'Aemad vials of water']);
-    expect(pumpCalls).toBe(0);
-    expect(counts.get(227)).toBe(2);
-});
-
-test('ensureVialsOfWater combines partial Jatix stock with Aemad and fills remaining empty vial', async () => {
-    const { s, counts } = fakeVialSession({});
-    const visited: string[] = [];
-    let pumpCalls = 0;
-    await ensureVialsOfWater(s, 2, {
-        walk: async (_sess, _to, what) => { visited.push(what); },
-        openNearestShop: async () => true,
-        buyExact: async (_sess, _pat, id, target) => {
-            if (id === 229) counts.set(229, Math.min(1, target));
-            if (id === 227) counts.set(227, target);
-        },
-        closeShop: async () => {},
-        fillAtPump: async () => {
-            pumpCalls++;
-            const empty = counts.get(229) ?? 0;
-            counts.set(229, 0);
-            counts.set(227, (counts.get(227) ?? 0) + empty);
-        },
-    });
-    expect(visited).toEqual(['Jatix vials', 'Aemad vials of water']);
-    expect(pumpCalls).toBe(1);
-    expect(counts.get(227)).toBe(2);
-});
-
-test('ensureVialsOfWater falls back to Jiminua when Jatix and Aemad are out of stock and skips pump', async () => {
-    const { s, counts } = fakeVialSession({});
-    const visited: string[] = [];
-    let pumpCalls = 0;
-    await ensureVialsOfWater(s, 2, {
-        walk: async (_sess, _to, what) => { visited.push(what); },
-        openNearestShop: async () => true,
-        buyExact: async (_sess, _pat, id, target) => {
-            if (visited.at(-1) === 'Jiminua vials' && id === 227) counts.set(227, target);
-        },
-        closeShop: async () => {},
-        fillAtPump: async () => { pumpCalls++; },
-    });
-    expect(visited).toEqual(['Jatix vials', 'Aemad vials of water', 'Jiminua vials']);
-    expect(pumpCalls).toBe(0);
-    expect(counts.get(227)).toBe(2);
-});
-
-test('ensureVialsOfWater buys empty vials from Jiminua when filled vials are empty and fills at pump', async () => {
-    const { s, counts } = fakeVialSession({});
-    const visited: string[] = [];
-    let pumpCalls = 0;
-    await ensureVialsOfWater(s, 2, {
-        walk: async (_sess, _to, what) => { visited.push(what); },
-        openNearestShop: async () => true,
-        buyExact: async (_sess, _pat, id, target) => {
-            if (visited.at(-1) === 'Jiminua vials' && id === 229) counts.set(229, target);
-        },
-        closeShop: async () => {},
-        fillAtPump: async () => {
-            pumpCalls++;
-            const empty = counts.get(229) ?? 0;
-            counts.set(229, 0);
-            counts.set(227, (counts.get(227) ?? 0) + empty);
-        },
-    });
-    expect(visited).toEqual(['Jatix vials', 'Aemad vials of water', 'Jiminua vials']);
-    expect(pumpCalls).toBe(1);
-    expect(counts.get(227)).toBe(2);
-});
-
-test('ensureVialsOfWater emits wait_offline when Jatix, Aemad, and Jiminua are out of stock', async () => {
+// A Jatix vial shelf at 0 makes the vials optional: Shades of Mort'ton fills its own.
+test('ensureVialsOfWater returns short without a throw or a far shop when the Jatix shelf reads 0', async () => {
+    resetDrainedShopsForTest();
     const { s } = fakeVialSession({});
-    await expect(ensureVialsOfWater(s, 2, {
-        walk: async () => {},
+    const visited: string[] = [];
+    let pumpCalls = 0;
+    const water = await ensureVialsOfWater(s, 2, {
+        walk: async (_sess, _to, what) => { visited.push(what); },
         openNearestShop: async () => true,
         buyExact: async () => {},
         closeShop: async () => {},
+        shelfCount: () => 0,
+        fillAtPump: async () => { pumpCalls++; },
+    });
+    expect(water).toBe(0);
+    expect(visited).toEqual(['Jatix vials']);
+    expect(pumpCalls).toBe(0);
+    expect(isShopItemDrained(587, 229)).toBe(true);
+});
+
+test('ensureVialsOfWater does not walk to a Jatix shelf marked drained (the stage rerun)', async () => {
+    resetDrainedShopsForTest();
+    markShopItemDrained(587, 229);
+    const { s } = fakeVialSession({});
+    const visited: string[] = [];
+    const water = await ensureVialsOfWater(s, 2, {
+        walk: async (_sess, _to, what) => { visited.push(what); },
+        openNearestShop: async () => true,
+        buyExact: async () => {},
+        closeShop: async () => {},
+        shelfCount: () => 0,
         fillAtPump: async () => {},
-    })).rejects.toThrow(/wait_offline=60/);
-    let caught: Error | undefined;
-    try {
-        await ensureVialsOfWater(s, 2, {
-            walk: async () => {},
-            openNearestShop: async () => true,
-            buyExact: async () => {},
-            closeShop: async () => {},
-            fillAtPump: async () => {},
-        });
-    } catch (err) {
-        caught = err as Error;
-    }
-    expect(parseWaitOffline(caught?.message ?? '')).toBe(60);
+    });
+    expect(water).toBe(0);
+    expect(visited).toEqual([]);
+});
+
+test('ensureVialsOfWater fills the partial Jatix stock at the pump and keeps the shelf drained', async () => {
+    resetDrainedShopsForTest();
+    const { s, counts } = fakeVialSession({});
+    let pumpCalls = 0;
+    const water = await ensureVialsOfWater(s, 2, {
+        walk: async () => {},
+        openNearestShop: async () => true,
+        buyExact: async (_sess, _pat, id, target) => {
+            if (id === 229) counts.set(229, Math.min(1, target));
+        },
+        closeShop: async () => {},
+        shelfCount: () => 0,
+        fillAtPump: async () => {
+            pumpCalls++;
+            const empty = counts.get(229) ?? 0;
+            counts.set(229, 0);
+            counts.set(227, (counts.get(227) ?? 0) + empty);
+        },
+    });
+    expect(pumpCalls).toBe(1);
+    expect(water).toBe(1);
+    expect(isShopItemDrained(587, 229)).toBe(true);
+});
+
+test('ensureVialsOfWater returns short when the Jatix shop does not open', async () => {
+    resetDrainedShopsForTest();
+    const { s } = fakeVialSession({ 227: 1 });
+    const water = await ensureVialsOfWater(s, 2, {
+        walk: async () => {},
+        openNearestShop: async () => false,
+        buyExact: async () => { throw Error('no buy when the shop is shut'); },
+        closeShop: async () => {},
+        fillAtPump: async () => {},
+    });
+    expect(water).toBe(1);
+    expect(isShopItemDrained(587, 229)).toBe(false);
 });
 
 test('planMorytaniaPrep skips items for completed Morytania quests while keeping Haunted Mine supplies', () => {

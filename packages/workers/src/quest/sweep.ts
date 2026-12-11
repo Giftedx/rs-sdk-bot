@@ -59,6 +59,7 @@ import {
     QUEST_PICKUPS,
     STACKS,
     STURDY,
+    sturdyFoodTrim,
     STURDY_MEALS,
     STURDY_OPTIONAL,
     UNDERGROUND,
@@ -87,6 +88,8 @@ import {
     gatherSeller,
     shopStockChance,
     noTollBank,
+    sweepCarry,
+    carryGathers,
     behindKharidToll,
     jailerBowKit,
     keepsItem,
@@ -1510,6 +1513,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
             }
             console.log(`QUEST_SWEEP_BANK_PASS ${JSON.stringify({ withdraw: p.withdraw, slots, free: 28 - pack().length })}`);
+            const carryBank = rows();
             const inputRows = () => [
                 ...p.withdraw,
                 ...shop.buys,
@@ -1529,9 +1533,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             let capacity = await reserve();
             // A sturdy account (sweep-plan.ts STURDY Hitpoints and Defence) leaves the preset's food in the bank when the
             // quest inputs do not fit with it.
-            const sturdyLevel = (name: string) => st()?.skills?.find((k: any) => k.name === name)?.baseLevel ?? 1;
-            const foodRows = p.withdraw.filter((w) => food.has(w.id) && !need.has(w.id));
-            if (capacity?.startsWith('input capacity short') && foodRows.length && sturdyLevel('Hitpoints') >= STURDY && sturdyLevel('Defence') >= STURDY) {
+            const foodRows = sturdyFoodTrim(p.withdraw, need, fight, baseLevel('Hitpoints'), baseLevel('Defence'));
+            if (capacity?.startsWith('input capacity short') && foodRows.length) {
                 p.withdraw = p.withdraw.filter((w) => !foodRows.includes(w));
                 console.log(`QUEST_SWEEP_FOOD_TRIM ${JSON.stringify({ quest, left: foodRows })}`);
                 capacity = await reserve();
@@ -1618,6 +1621,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const left = plan(need, pack(), []).missing;
             if (left.length) return fail('withdraw short ' + left.map((i) => `${i.id}:${i.count}`).join(','));
+            const carry = sweepCarry().filter((c) => !need.has(c.id));
+            if (carry.length) {
+                const owned = (id: number) => countItems(pack(), id) + countItems(carryBank, id) + countItems(s.sdk.getEquipment().map((i) => ({ id: i.id, count: i.count })), id);
+                const taken = carryGathers(carry, owned, here(), 28 - pack().length);
+                const why = taken.gathers.length
+                    ? await gatherItems(s, world, taken.gathers, (to) => walkFar(s, world, to, 100, { reserve: need })).catch((e) => String(e))
+                    : null;
+                console.log(`QUEST_SWEEP_CARRY ${JSON.stringify({ gathers: taken.gathers, skipped: taken.skipped, held: carry.map((c) => ({ id: c.id, count: owned(c.id) })), why })}`);
+            }
         }
         const worn = await wearQuestKit(s, wornKit.wear);
         if (worn) return fail(worn);

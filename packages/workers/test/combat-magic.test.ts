@@ -1651,7 +1651,7 @@ test('runOwnRuneCurse keeps allowZaffShop=false when Staff of earth is owned and
         { id: 1446, name: 'Body talisman', count: 1 },
         { id: 2351, name: 'Iron bar', count: 13 },
         { id: 1751, name: 'Blue dragonhide', count: 1 },
-        { id: 995, name: 'Coins', count: 100 },
+        { id: 995, name: 'Coins', count: 200 },
     ];
     const seen: string[] = [];
     let splashZaffOpt: boolean | undefined;
@@ -1713,6 +1713,7 @@ test('runOwnRuneCurse keeps allowZaffShop=false when Staff of earth is owned and
             target: 99,
             cap: 20000,
             deps: {
+                shelfEmpty: () => false,
                 travel: async (_s, to) => { seen.push(`travel:${to.x},${to.z}`); return { ok: true }; },
                 gatherEssence: async (_s, o) => {
                     seen.push(`gather:${o.site}:${o.maxTrips}:${o.bankAt}`);
@@ -2070,6 +2071,7 @@ test('runOwnRuneCurse crafts Al Kharid Ring of dueling(8) to teleport to Castle 
             cap: 5000,
             xpRate: 25,
             deps: {
+                shelfEmpty: () => false,
                 travel: async (_s, to) => { travels.push({ x: to.x, z: to.z }); player.worldX = to.x; player.worldZ = to.z; return { ok: true }; },
                 craftDhide: async () => {
                     player.worldX = 3269;

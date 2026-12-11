@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { QUALIFY_RETRY_MS, QUALIFY_RUN_MAX_MS, QUALIFY_SCRIPT, ensureHostedQualification, findDeliveries, qualifyDispatchWait, qualifyStateFile, type Exec, type QualifyRun } from '../src/recovery-qualify';
+import { QUALIFY_RETRY_MS, QUALIFY_RUN_MAX_MS, QUALIFY_SCRIPT, ensureHostedQualification, findDeliveries, importQualifyRun, qualifyDispatchWait, qualifyStateFile, type Exec, type QualifyRun } from '../src/recovery-qualify';
 
 const dirs: string[] = [];
 const scratch = () => { const d = mkdtempSync(join(tmpdir(), 'recovery-qualify-test-')); dirs.push(d); return d; };
@@ -153,4 +153,27 @@ test('an imported run older than the newest deferred end is dispatched again at 
     // A failed run of the same source keeps the retry wait, whatever the end.
     expect(qualifyDispatchWait({ ...imported, state: 'failed' }, source, now, now - 60_000)).toMatch(/next dispatch after/);
     expect(qualifyDispatchWait({ ...imported, state: 'dispatched' }, source, now, now - 60_000)).toMatch(/has not finished/);
+});
+
+test('an artifact with two copies of one delivery imports both into one folder, the proof included', () => {
+    const base = scratch();
+    const name = 'session-recovery-only-1797005732948';
+    const exec: Exec = cmd => {
+        const dir = cmd[cmd.indexOf('-D') + 1]!;
+        const partial = join(dir, 'measure-1-x', 'deliveries', name), full = join(dir, 'measure-1-x', 'hosted-rehearse', 'session-recovery', name);
+        mkdirSync(partial, { recursive: true });
+        mkdirSync(full, { recursive: true });
+        writeFileSync(join(partial, 'report.json'), 'partial');
+        writeFileSync(join(full, 'report.json'), 'full');
+        writeFileSync(join(full, 'proof.json'), 'proof');
+        return { ok: true, out: '' };
+    };
+    expect(importQualifyRun(base, '1', exec, scratch)).toEqual([name]);
+    const to = join(base, '.practice', 'deliveries', name);
+    expect(readFileSync(join(to, 'proof.json'), 'utf8')).toBe('proof');
+    expect(readFileSync(join(to, 'report.json'), 'utf8')).toBe('partial');
+    // A folder that is there before the import stays as it is.
+    rmSync(join(to, 'proof.json'));
+    expect(importQualifyRun(base, '1', exec, scratch)).toEqual([]);
+    expect(existsSync(join(to, 'proof.json'))).toBe(false);
 });

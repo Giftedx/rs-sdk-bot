@@ -746,7 +746,9 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         const herbDruids = planStageForRow('herb-druids')!;
 
         expect(canShareLiveSession(knightsCoins, thieveKnights, { releaseMatches: true, sessionUsedQuest: false })).toBe(false);
-        expect(canShareLiveSession(fm30, runePickaxe, { releaseMatches: true, sessionUsedQuest: false })).toBe(false);
+        expect(canShareLiveSession(fm30, thieveKnights, { releaseMatches: true, sessionUsedQuest: false })).toBe(false);
+        // rune-pickaxe spawns no child (its coins come from coinFarmStep), so it keeps the herb-druids login.
+        expect(canShareLiveSession(herbDruids, runePickaxe, { releaseMatches: true, sessionUsedQuest: false })).toBe(true);
         expect(canShareLiveSession(seaSlug, fireTalisman, { releaseMatches: true, sessionUsedQuest: true })).toBe(false);
         expect(canShareLiveSession(seaSlug, herbDruids, { releaseMatches: true, sessionUsedQuest: true })).toBe(false);
     });
@@ -816,4 +818,19 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         const env = liveStageEnv({ needsAlt: false }, {}, 'rel-1', 'disc.jsonl');
         expect(env.SHOP_MEMORY_FILE).toContain('shop-drained.json');
     });
+});
+
+test('a same-tick conflict in a fight that still makes progress does not abort the stage (pray-finish giants)', () => {
+    const report = (progressTick: number, immediate = false) => ({
+        ok: false,
+        anomalies: [{ code: 'SAME_TICK_CONFLICT', immediate, detail: 'interactNpc+pickupItem=26(+2)' }],
+        snapshot: { tick: 1676, progressTick },
+        summaryLine: '',
+    }) as unknown as Parameters<typeof shouldAbortForAnomalies>[0];
+    // The live abort: progressTick equals tick.
+    expect(shouldAbortForAnomalies(report(1676), 2)).toBe(false);
+    // No progress for 60 ticks or more: the second conflict aborts.
+    expect(shouldAbortForAnomalies(report(1600), 2)).toBe(true);
+    // A jump of 3 or more is immediate and aborts at once.
+    expect(shouldAbortForAnomalies(report(1676, true), 1)).toBe(true);
 });

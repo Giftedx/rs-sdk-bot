@@ -1779,13 +1779,13 @@
         "skill": "smithing",
         "toLevel": 99,
         "xpPerTick": {
-          "floor": 37.38,
-          "realistic": 36.96,
+          "floor": 32.43,
+          "realistic": 32.19,
           "evidence": "MEASURED",
-          "source": "bun tools/measure/ironman-own-runes.ts, three banked legs measured apart (hosted, seeds 7, 8, 9). The ore: extra:zoo-iron-ore-long (scripts/measure/zoo-superheat-bank.ts mode ore, run 47427058325): adamant pickaxe, Mining 49, knife reset, 10 trips of zoo iron walked to the Ardougne south bank with no cast, 249 ores in 1,588/1,589/1,585 ticks (6.365-6.382 ticks an ore). The furnace: extra:smelt-iron-40 (run 47447375187): banked ore at the Al Kharid furnace, each load twice the bars left (smeltLoadUnits), 40 bars from 75, 69 and 74 ores in 398, 375 and 396 ticks (5.307-5.435 ticks a smelt). The anvil: extra:smith-iron-platebody-banked (run 47416023462): 125 bars into 25 iron platebodies at the Varrock west anvil in 217 ticks at each seed (1.736 ticks a bar). An iron smelt refines half the time with no ring of forging (smelting.rs2), so a bar is 2 ores mined and smelted: 2 x (6.365 + 5.307) + 1.736 = 25.08 ticks floor, 2 x (6.382 + 5.435) + 1.736 = 25.37 realistic, for 937.5 Smithing XP (smelting.struct iron 12.5 and smithing.rs2 25 a bar, 25x) and 1,750 Mining XP."
+          "source": "ironman-plan-stages 36-smith-iron-furnace, route-chain artifact of hosted run 48184926601 (seed-7/8/9 segment logs: RESULT line, LEDGER ticks, STAGE_STATE skill XP): RESULT smith-iron-furnace: 1,247 ores mined, 599 bars smelted, 96 platebodies smithed, 119 iron bars banked; STAGE_STATE Smithing +487,188 and Mining +1,091,125 at every seed (the account had Mining 99 from mine-zoo-iron, so the ore leg ran at its fastest). Rate = train XP / (segment ticks - 590 setupTicks): 32.12 / 32.43 / 32.01 XP a tick at seeds 7, 8, 9; realistic the pooled 32.19, floor the best seed."
         },
         "side": {
-          "mining": 1.86667
+          "mining": 2.23964
         }
       },
       "setupTicks": {
@@ -1826,8 +1826,8 @@
         "realistic": 2961
       },
       "coins": {
-        "cost": 32000,
-        "source": "extra:rune-pickaxe-nurmof spent 32,000 coins on all 3 seeds (pickaxes.obj rune_pickaxe cost 32000; dwarven_mine pickaxeshop stock 1)"
+        "gain": 2950,
+        "source": "The stage picks 35,000 coins from the knight whatever the account holds (plan-stages.ts rune-pickaxe: TARGET_COINS=35000; packages/workers/src/gather/thieving.ts counts picked coins only), then pays 32,000 for the pickaxe (pickaxes.obj rune_pickaxe cost 32000). Strict run 48184926601: coinsGained 34,950 / 35,000 / 34,950 in 1,933 / 2,214 / 2,014 worker ticks (18.1 / 15.8 / 17.4 coins a tick), so the row nets about 2,950 coins and its ticks hold the farm."
       },
       "evidence": "MEASURED",
       "source": "ironman-plan-stages 69-rune-pickaxe hosted lockstep run 48184926601 (2531/2961/2709t, seeds 7/8/9) from a new account in plan order",
@@ -1858,10 +1858,10 @@
         "skill": "mining",
         "toLevel": 99,
         "xpPerTick": {
-          "floor": 276,
-          "realistic": 275.5,
+          "floor": 267.83,
+          "realistic": 267.7,
           "evidence": "MEASURED",
-          "source": "research/aio-bench.md 'The knife reset on the Ardougne zoo iron': extra:mining-zoo-knife-99 (Mining 64-99, 1,041 ores, 910,836 XP) 3,300/3,300/3,306t at seeds 7/8/9 = 276.0/276.0/275.5 XP/t, the six-rock respawn limit. Shilo gem rocks lose: extra:mining-shilo-gem-99 549-558t and extra:mining-shilo-gem-70 558-596t for 21 gems (27.1-29.5 t/gem, 55-62 XP/t; 7 rocks at rock_respawnrate 200; hosted run 47409105971)."
+          "source": "ironman-plan-stages 07-mine-zoo-iron: strict ticks of hosted run 48004685467; the Mining XP is RESULT zoo-iron xp=901,250 (1,030 ores) at every seed of the same segment in the 48184926601 artifact (3,370 / 3,370 / 3,372 ledger ticks). Rate = train XP / (segment ticks): 267.59 / 267.67 / 267.83 XP a tick at seeds 7, 8, 9; realistic the pooled 267.7, floor the best seed."
         }
       },
       "evidence": "MEASURED",
@@ -1890,10 +1890,10 @@
           "firemaking": 1.00278
         },
         "xpPerTick": {
-          "floor": 140.2,
-          "realistic": 121.6,
+          "floor": 143.2,
+          "realistic": 141.08,
           "evidence": "MEASURED",
-          "source": "Composed from two measured legs (hosted, seeds 7/8/9). The chop: ironman-board-order 20-wc-3t-draynor run 47606208101, 989,500 Woodcutting XP in 5,648 floor and 6,097 realistic chop ticks with the steel axe (walk and bank trips out). The burn: fm-willows' 992,250 Firemaking XP in 2,262 floor and 2,376 realistic ticks (run 47606208101), less the bank trips the burn by the trees saves (WC_BURN_TARGET, extra:wc-burn-loop against extra:wc-burn-ctl-bank plus extra:wc-burn-ctl-fm, run 47658548042: 1,096/1,241/1,163 against 1,241/1,298/1,290 ticks for 75 burnt; 853 floor, 335 realistic for 441). 989,500 / (5,648 + 2,262 - 853) = 140.2 floor, / (6,097 + 2,376 - 335) = 121.6 realistic."
+          "source": "ironman-plan-stages 13-wc-3t-draynor, route-chain artifact of hosted run 48184926601 (seed-7/8/9 segment logs: RESULT line, LEDGER ticks, STAGE_STATE skill XP): RESULT woodcutting=99 xp=989,500 at every seed (Firemaking +992,250), walkTicks=190 from Lumbridge (strict.travel), shopTicks=91 for the steel axe. Rate = train XP / (segment ticks - 190 walk-in): 139.25 / 143.20 / 140.85 XP a tick at seeds 7, 8, 9; realistic the pooled 141.08, floor the best seed."
         }
       },
       "evidence": "MEASURED",
@@ -1915,7 +1915,8 @@
           7296,
           7100,
           7215
-        ]
+        ],
+        "travel": 190
       }
     },
     {
@@ -2009,10 +2010,10 @@
         "skill": "thieving",
         "toLevel": 99,
         "xpPerTick": {
-          "floor": 448,
-          "realistic": 426,
+          "floor": 554.4,
+          "realistic": 527.19,
           "evidence": "MEASURED",
-          "source": "ironman-board-order 10-thieve-knights hosted run 47522800480: Thieving 54375 XP to 99 (944160 XP gained) in 2128/2215/2105 worker ticks (seeds 7/8/9), with the baker's food and stalls of a strict account"
+          "source": "ironman-plan-stages 11-thieve-knights, route-chain artifact of hosted run 48184926601 (seed-7/8/9 segment logs: RESULT line, LEDGER ticks, STAGE_STATE skill XP): STAGE_STATE Thieving +880,935 at every seed (Thieving 57 to 99); retry-safe-stop worker ticks 1,866 / 2,031 / 1,947 with 19,979 / 19,970 / 19,968 coins. Rate = train XP / (segment ticks - 189 walk-in - 105 setupTicks): 554.40 / 502.24 / 527.51 XP a tick at seeds 7, 8, 9; realistic the pooled 527.19, floor the best seed."
         }
       },
       "deadTicks": {
@@ -2115,21 +2116,21 @@
         "skill": "fletching",
         "toLevel": 99,
         "xpPerTick": {
-          "floor": 228,
-          "realistic": 225.6,
+          "floor": 311.79,
+          "realistic": 293.56,
           "evidence": "MEASURED",
-          "source": "extra:fletch-longbow-draynor-banked-rune hosted run 47437867349 (WC_FLETCH_BANK=1): Woodcutting 99 with the account's own rune axe (rune-axe), Fletching 75 -> 85, 192 willow logs chopped, cut into unstrung willow longbows and the bows banked at the Draynor bank in 1,654/1,638/1,677t (8.53-8.73 t a log; the steel axe in the same run took 2,479/2,313/2,359t), plus the string at the bank (0.571 t a bow, extra:string-willow-longbow-56 run 47415430184): 2,075 XP a log (cut and string, 415 x 25 each) / 9.102 = 228.0, / 9.198 (the mean) = 225.6."
+          "source": "ironman-plan-stages 40-fletch-willow, route-chain artifact of hosted run 48184926601 (seed-7/8/9 segment logs: RESULT line, LEDGER ticks, STAGE_STATE skill XP): STAGE_STATE Fletching +535,350 at every seed (330 willow longbows strung; Woodcutting +314,500 past 99); LEDGER 1,991 / 1,716 / 1,761 ticks plus the logout tick (seed 7 walked 303 ticks in from elsewhere). Rate = train XP / (segment ticks): 268.75 / 311.79 / 303.83 XP a tick at seeds 7, 8, 9; realistic the pooled 293.56, floor the best seed."
         }
       },
       "evidence": "MEASURED",
       "source": "ironman-plan-stages 40-fletch-willow hosted lockstep run 48004685467 (1752/1775/1813t, seeds 7/8/9); Hosted run 47391667000 against the other strict candidates, 3 seeds each: shop arrows with shafts cut from normal logs (extra:fletch-shafts-draynor) 94,500 XP in 2,717/2,717/2,723t = 34.8 XP/t before the coins for feathers and arrowheads (a normal tree falls on every log, so the walk between trees is most of the time; all shop arrowhead stock to 99 is about 436,000 coins on the shopUnit curve); the account's own iron bars as arrowheads (extra:smith-iron-arrowtips-27, seed 7 in run 47392065625) 163/163/163t for 27 bars against 45/45/45t for 25 bars as platebodies (extra:smith-iron-platebody-25), 4.2 more ticks a bar with the same shafts and feathers still to find. Fletching 40 comes from qp-mid-skilling (6,550 XP) and qp-frem-ikov-misc (270,310 XP).",
       "strict": {
         "segment": "ironman-plan-stages 40-fletch-willow",
-        "run": "48004685467",
+        "run": "48184926601",
         "ticks": [
-          1752,
-          1775,
-          1813
+          1992,
+          1717,
+          1762
         ]
       }
     },
@@ -2188,10 +2189,10 @@
         "skill": "ranged",
         "toLevel": 99,
         "xpPerTick": {
-          "floor": 60.2,
-          "realistic": 58.4,
+          "floor": 79.59,
+          "realistic": 77.21,
           "evidence": "MEASURED",
-          "source": "extra:blue-dragon-msb-iron-trip hosted run 47429854098 (scripts/measure/blue-dragon-bow.ts TRIP=1 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow: magic shortbow, anti-dragon shield carried, Ranged 93, iron arrows from arrows-own; one combatTrip a seed from the Falador west bank: the kit, the walk in through the dusty key gate, camp kills until the pack is full, the walk back out through the gate and up the ladder, and the bank; no teleport, since the account has no law runes of its own before the law talisman): 28 kills, 355,500 Ranged XP in 6,088 ticks bank to bank over seeds 7-9 (60.2/56.2/58.9 XP a tick; floor from the best seed), 1,035 iron arrows (2.91 per 1,000 XP). Bronze arrows on the same trip give 56.0 a tick (extra:blue-dragon-msb-bronze-trip, the same run); staged on the safespot with no trip bronze gives 77.1 and rune 106.5 (run 47413812104), under the Master Guide's 135."
+          "source": "ironman-plan-stages 51-ranged-dragons: Wave C code (#2029, 2-trip camp) at hosted run 48188529066 (--hydrate-run 48184926601): AIO_BENCH_RESULT savedTicks 7,404 / 7,809 / 7,613 and total XP 723,060 / 722,349 / 722,120. That run kept no artifact, so the Ranged XP is the 48184926601 artifact's same-seed Ranged 87 to 99 gain (RESULT ranged-dragons xpGain 535,000 / 534,900 / 534,500) from the same hydrated start; its total XP (722,650 / 722,456 / 721,945) matches within 410 XP. Rate = train XP / (segment ticks - 682 setupTicks): 79.59 / 75.05 / 77.12 XP a tick at seeds 7, 8, 9; realistic the pooled 77.21, floor the best seed."
         },
         "side": {
           "hitpoints": 0.331
@@ -2256,10 +2257,10 @@
     },
     {
       "id": "craft-flax",
-      "label": "Loop B: Seers Flax Picked And Spun Into Bow Strings -> Crafting 99",
+      "label": "Loop B: Bankless Entrana Glassblowing (Seaweed, Sand, Molten Glass) -> Crafting 99",
       "guideOrder": 50,
       "kind": "skill",
-      "place": "catherby",
+      "place": "draynor",
       "qp": 0,
       "requires": [
         "flax-bowstrings"
@@ -2268,14 +2269,14 @@
         "skill": "crafting",
         "toLevel": 99,
         "xpPerTick": {
-          "floor": 41.9,
-          "realistic": 40.1,
+          "floor": 60.56,
+          "realistic": 59.82,
           "evidence": "MEASURED",
-          "source": "skiller:foraging:flax (4.18-4.58 t/flax, run 47414895209) + extra:spin-seers-56 (4.77 t/flax): 375/8.95 = 41.9, 375/9.35 = 40.1 Crafting XP/t. Blue d'hide bodies lose: the Ranged row's 47 blue dragon kills give 47 hides, and each further hide is a 164-tick kill (extra:blue-dragon-msb-bronze), about 10 XP/t. Cowhide hard leather loses: extra:cow-hides-99 banked 5 hides in 290-309t (the cow worker loots hide, bones and beef and stops at MAX_KILLS 5), about 22-25 XP/t before the Al Kharid tanner; hard leather bodies themselves are 27 in 16 ticks (extra:craft-hard-body-27, run 47414363090). No shop sells sand, soda ash or molten glass (knowledge/shops.json)."
+          "source": "ironman-plan-stages 49-craft-flax, route-chain artifact of hosted run 48184926601 (seed-7/8/9 segment logs: RESULT line, LEDGER ticks, STAGE_STATE skill XP): GLASS_ENTRANA_RESULT xpGain 264,625 / 257,875 / 261,500 Crafting XP (Crafting 92 to 99, 146/142/144 glass made, 19/18/19 bankless cycles). Rate = train XP / (segment ticks): 59.72 / 60.56 / 59.22 XP a tick at seeds 7, 8, 9; realistic the pooled 59.82, floor the best seed. Other strict Crafting methods lose: flax picked and spun at Seers 40.1-41.9 XP a tick (skiller:foraging:flax run 47414895209, extra:spin-seers-56), blue d'hide bodies about 10 (a further hide is a 164-tick kill), cowhide hard leather about 22-25 before the tanner (extra:cow-hides-99)."
         }
       },
       "evidence": "MEASURED",
-      "source": "ironman-plan-stages 49-craft-flax hosted lockstep run 48004685467 (5256/5291/5254t, seeds 7/8/9); hosted runs 47414895209 (flax) and 47414363090 (leather)",
+      "source": "ironman-plan-stages 49-craft-flax strict segment of hosted run 48184926601: scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 TARGET_LEVEL=99 (plan-stages.ts craft-flax). The segment starts beside Lumbridge (3189,3273) and its ticks include the Port Sarim boat, so the row sits at the Draynor hub. The rate is measured from Crafting 92: a lower start makes lower-level glass items. It keeps flax-bowstrings as a prerequisite, the order the rate was measured in.",
       "strict": {
         "segment": "ironman-plan-stages 49-craft-flax",
         "run": "48184926601",
@@ -2311,10 +2312,10 @@
         "skill": "herblore",
         "toLevel": 99,
         "xpPerTick": {
-          "floor": 14.8,
-          "realistic": 14.4,
+          "floor": 15.96,
+          "realistic": 15.29,
           "evidence": "MEASURED",
-          "source": "Hosted lockstep seeds 7/8/9. Herbs: extra:druid-herbs-yanille (run 47433729220) 118/115/114 kills in 2,002 t from the Yanille bank, the room door picked each trip = 17.0-17.6 t a kill, 0.445 herbs a kill (chaos_druid.rs2) = 38.1-39.5 t a herb. With a second account at the site the two make 192-201 kills in 2,000 t (extra:druid-contest-yanille, run 47434170262), against 140-143 at Taverley. Vials of water come only from the same kills: 10 of 128 kills (chaos_druid.rs2) = 0.176 vials a herb; the bot-only live world empties the vial and eye of newt shelves (live shelf records: Aemad 0 vials, Jatix 0 eyes), so no potion uses eye of newt and no vial is bought. The vials go to the potions with the most XP a vial: lantadyme and kwuarm with blue dragon scales (Antifire 1,575, Weapon poison 1,375), avantoe and ranarr with snape grass (Fishing 1,125, Prayer 875; the vials cover 77% of the ranarr); every other herb is identified only. Mixing, bank trips included: snape grass potions 54 in 68 t = 1.26 t (extra:brew-prayer-snape, run 47446736103), weapon poison with the scales ground 27 in 43 t = 1.59 t (extra:brew-weapon-poison-scales, run 47446061229), identify-only herbs charged 1.22 t (extra:brew-attack-grimy, run 47421882423). Secondaries: snape grass 27 in 609 t = 22.6 t a unit (extra:snape-spawns-27, run 47423361914); blue dragon scales 20 in 613-629 t = 30.7-31.5 t a unit (extra:taverley-scales-20, same run). 649.6 XP a herb (brew_potion.struct, herbs.obj, randomherb shares) / 43.8-45.2 t a herb = 14.8 / 14.4 Herblore XP/t; 570 herbs for 369,661 XP. research/combat-measure.md 'Strict Herblore 99'."
+          "source": "ironman-plan-stages 67-herb-druids, route-chain artifact of hosted run 48184926601 (seed-7/8/9 segment logs: RESULT line, LEDGER ticks, STAGE_STATE skill XP): RESULT herblore-druids herblore=92->99 xpGain 357,018 / 358,010 / 351,362 (AIO_BENCH_RESULT savedTicks 23,345 / 24,880 / 24,419); the account held its lockpick before the segment, so the plan's lockpick setupTicks are charged inside the rate span. Rate = train XP / (segment ticks - 972 setupTicks): 15.96 / 14.97 / 14.99 XP a tick at seeds 7, 8, 9; realistic the pooled 15.29, floor the best seed."
         }
       },
       "lawRunes": {
@@ -2387,10 +2388,10 @@
         "skill": "fishing",
         "toLevel": 99,
         "xpPerTick": {
-          "floor": 235.86,
-          "realistic": 227.47,
+          "floor": 243.11,
+          "realistic": 242.26,
           "evidence": "MEASURED",
-          "source": "The fishing and its feathers, both proportional to the Fishing XP still to gain. Fishing: PR #1766 cold bench extra:fishing-lumbridge-fly-74-99 (374.5 XP/t drop floor, skiller:fishing:specialist 372.1 XP/t); 310 XP/t banked Shilo. Both modes use the banked rate: cook-catherby cooks this catch (Cooking 99 is 998,458 XP at 1,750-2,250 XP a fish, about 500 of the 562-566 catches), so the drop rate cannot apply. Feathers: each catch uses one, 562-566 catches for 822,421 XP (research/gathering-tricks.md, the same bench); other bot farms empty the feather shops (Shantay had none in the live run, sweep1.log), so they come from the Lumbridge chickens: extra:feathers-strict-300 run 47422963182, 915 feathers in 1,556 ticks over seeds 7-9, best 310 in 460 (tools/measure/ironman-own-arrows.ts). floor 1 / (1/310 + 1.484 x 562/822,421) = 235.86, realistic 1 / (1/310 + 1.701 x 566/822,421) = 227.47. The walk to the Lumbridge coop and the chickens' melee XP are not counted."
+          "source": "ironman-plan-stages 30-fish-3t-shilo: Wave C code (#2029, Shilo feather reserve) at hosted run 48188529066: AIO_BENCH_RESULT savedTicks 3,297 / 3,308 / 3,287 and total XP 766,725 / 767,725 / 767,475. The Fishing XP is the 48184926601 artifact's same-seed gain to 99 (RESULT shilo_fly level=99; STAGE_STATE Fishing +766,000 / +767,500 / +767,000) from the same hydrated start. Rate = train XP / (segment ticks - 132 walk-in): 242.02 / 241.66 / 243.11 XP a tick at seeds 7, 8, 9; realistic the pooled 242.26, floor the best seed."
         }
       },
       "evidence": "MEASURED",
@@ -2420,10 +2421,10 @@
         "skill": "cooking",
         "toLevel": 99,
         "xpPerTick": {
-          "floor": 667,
-          "realistic": 550,
+          "floor": 624.23,
+          "realistic": 613.82,
           "evidence": "MEASURED",
-          "source": "cooking_generic.dbrow Trout 1,750 XP / Salmon 2,250 XP (25x); PR #1769 extra:same-cook-bankjob 321t/84 trout (3.00t/fish + 14t bank = 3.50t/fish steady -> 667 XP/t 50/50 floor, 550 XP/t realistic)"
+          "source": "ironman-plan-stages 31-cook-catherby, route-chain artifact of hosted run 48184926601 (seed-7/8/9 segment logs: RESULT line, LEDGER ticks, STAGE_STATE skill XP): RESULT cookedTotal 475 / 473 / 468 trout and salmon from the Shilo catch, STAGE_STATE Cooking +917,750 / +918,250 / +917,000; the segment starts at Shilo (2853,2956) and walks to the Catherby range (strict.travel 454). Rate = train XP / (segment ticks - 454 walk-in): 607.38 / 610.13 / 624.23 XP a tick at seeds 7, 8, 9; realistic the pooled 613.82, floor the best seed."
         }
       },
       "evidence": "MEASURED",
@@ -2460,13 +2461,13 @@
         "skill": "magic",
         "toLevel": 99,
         "xpPerTick": {
-          "floor": 42.31,
-          "realistic": 41.35,
+          "floor": 39.26,
+          "realistic": 38.74,
           "evidence": "MEASURED",
-          "source": "bun tools/measure/ironman-own-runes.ts 'splash 66-99', Magic 66 to 99 with Runecraft rising from 5 to 77 (the Magic quests can reach Magic 66 before any Curse, so magic-66-curse's Runecraft is not counted on): every cast a splashed Curse, 1 body and 2 water runes each 725 XP. The casts: extra:magic-curse-splash-iron-staff-vambs hosted run 47488986635 (iron full helm, platebody, platelegs and kiteshield, staff of earth and blue d'hide vambraces worn: magic attack -65, so no cast hits and no cow closes; Magic 61 to 66 from the Ardougne north bank): 30,450 XP in 288/281/281 ticks at seeds 7, 8, 9 (105.7, 108.4 and 108.4 XP a tick), 0 casts refused, a Curse every 5 ticks: the worker casts again on a cow that a splash left open (packages/workers/src/combat/magic.ts runSplash). With the staff and no vambraces (-55) 20-26 casts were refused (run 47437113184). The water and body crafts and the Distentor essence (Magic 66; extra:essence-28-distentor run 47399519795, 4.71-4.86 ticks an essence) are magic-66-curse's: 1,320 essence for 897,683 Magic XP."
+          "source": "ironman-plan-stages 66-magic-curse-99, route-chain artifact of hosted run 48184926601 (seed-7/8/9 segment logs: RESULT line, LEDGER ticks, STAGE_STATE skill XP): RESULT mode=magic-own-curse level=99 gained=6 xp 296,150 / 305,950 / 300,150 (Magic 93 to 99) with 470 / 490 / 481 essence mined and 406 / 422 / 414 casts; STAGE_STATE Runecraft +78,262 / +81,600 / +80,100 (AIO_BENCH_RESULT savedTicks 8,425 / 8,814 / 8,691). Rate = train XP / (segment ticks - 881 setupTicks): 39.26 / 38.57 / 38.43 XP a tick at seeds 7, 8, 9; realistic the pooled 38.74, floor the best seed."
         },
         "side": {
-          "runecraft": 0.24797
+          "runecraft": 0.26596
         }
       },
       "setupTicks": {
@@ -2538,10 +2539,10 @@
         "skill": "runecraft",
         "toLevel": 99,
         "xpPerTick": {
-          "floor": 19.8,
-          "realistic": 19.4,
+          "floor": 20.05,
+          "realistic": 20.01,
           "evidence": "MEASURED",
-          "source": "Two banked legs, measured apart (seeds 7, 8, 9): extra:essence-28-distentor 272/268/264t for 56 essence (4.71-4.86 t/essence, hosted run 47399519795) and extra:rc-fire-walk 224/224/224t for 54 (4.15 t/essence, run 47402426994), 175 XP per essence: best 175/8.86 = 19.8 XP/t, worst 175/9.01 = 19.4 XP/t. A ring of dueling (1.75-1.79 t/essence) saves about 248 ticks a ring, but its emerald costs about 700 ticks of Shilo gem mining (27.1-29.5 t/gem, uncut_emerald 5/128), so no ring pays. Earth (19.0), body (19.3), cosmic (18.3) and nature (14.7 XP/t) lose; law has no route. A one-trip loop that carries Yanille essence to the fire altar and casts Watchtower Teleport back (2 law, 2 earth from the druid row) loses: hosted run 47486777492, seeds 7, 8, 9: extra:walk-yanille-bank-to-fire-altar 210/210/210 t, extra:watchtower-tele-to-yanille-bank 57/57/57 t (cast 4 + walk 53 from the Watchtower top), so a 28-essence trip costs at least 132 - 12 + 210 + 57 = 387 t against 248-252 t for the two banked legs, and 330 t even with a free return; research/runecraft-ladder.md 'Strict solo'."
+          "source": "ironman-plan-stages 70-rc-fire-yanille, route-chain artifact of hosted run 48184926601 (seed-7/8/9 segment logs: RESULT line, LEDGER ticks, STAGE_STATE skill XP): RESULT runecraft=99 mined 5,234 / 5,215 / 5,223 essence in 195 trips; STAGE_STATE Runecraft +920,325 / +917,000 / +918,400 (AIO_BENCH_RESULT savedTicks 45,912 / 45,848 / 45,963). Rate = train XP / (segment ticks): 20.05 / 20.00 / 19.98 XP a tick at seeds 7, 8, 9; realistic the pooled 20.01, floor the best seed."
         }
       },
       "evidence": "MEASURED",
