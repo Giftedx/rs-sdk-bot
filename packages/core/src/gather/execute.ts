@@ -177,6 +177,18 @@ export function rankSourcesForTour(sources: readonly Tile[], extra: readonly Til
     return all.map((t, i) => ({ t, i, c: cheb(here, t) + toGo(t) })).sort((a, b) => a.c - b.c || a.i - b.i).map(x => x.t);
 }
 
+// Source tiles that a walk found no route to (walk/goto.ts "no route to"; a search that ran out of budget proves
+// nothing), for each session. A later gather in the session tries them last: Tourist Trap's hammer gather walked toward
+// the spawns at 2989,3061 and 2963,3058, which have no route, and a second gather of the item starts from the same
+// sources. A quest stage or a skill level can open a route later in the session, so the tiles stay candidates.
+const noRouteBySession = new WeakMap<object, Set<string>>();
+const tileKey = (t: Tile) => `${t.x},${t.z},${t.level}`;
+const provedNoRoute = (r: { reason?: string; detail?: string }) => r.reason === 'precondition' && /^no route to\b/.test(r.detail ?? '');
+export function noRouteLast(sources: readonly Tile[], noRoute: ReadonlySet<string> | undefined): Tile[] {
+    if (!noRoute?.size) return [...sources];
+    return [...sources.filter(t => !noRoute.has(tileKey(t))), ...sources.filter(t => noRoute.has(tileKey(t)))];
+}
+
 const KNIFE = 946;
 const NORMAL_LOGS = 1511;
 
@@ -328,12 +340,14 @@ async function stepBurn(ctx: GatherCtx, g: Gather, before: number): Promise<Step
     }
     // Each fire burns 100 to 199 ticks on its own, so every fire the target needs is lit before the wait for ashes. A
     // lit fire pushes the player off its tile (firemaking.rs2 push_player), and the next log goes down on the new tile
-    // once the fire stands; a log dropped earlier stops the strike on the first one.
+    // once the fire stands on the last log's own tile and the player is off it; a log dropped earlier stops the strike on
+    // the last one, and an older fire beside that tile does not show that the last log caught.
     const fires: Tile[] = [fireAt];
     let lastLit = lit;
-    const fireNear = (at: Tile) => (st()?.nearbyLocs ?? []).some((l: any) => /^fire$/i.test(l.name) && Math.max(Math.abs(l.x - at.x), Math.abs(l.z - at.z)) <= 1);
+    const fireOn = (at: Tile) => (st()?.nearbyLocs ?? []).some((l: any) => /^fire$/i.test(l.name) && l.x === at.x && l.z === at.z);
+    const caught = (at: Tile) => { const p = here(); return fireOn(at) && (p.x !== at.x || p.z !== at.z); };
     while (held(g.id) + fires.length < target) {
-        if (!await waitUntil(s, () => fireNear(fires.at(-1)!), { timeoutTicks: 80 })) break;
+        if (!await waitUntil(s, () => caught(fires.at(-1)!), { timeoutTicks: 80 })) break;
         const inv2 = st()?.inventory ?? [], tinder2 = inv2.find((i: any) => i.id === TINDERBOX), logs2 = inv2.find((i: any) => i.id === src.logs);
         if (!tinder2 || !logs2) break;
         const at2 = here(), held2 = held(src.logs);
@@ -753,6 +767,8 @@ export async function gatherItems(
         if (!placeless(g) && !killSeries(g) && (destination || rest.some(r => r?.length))) {
             sources = rankSourcesForTour(sources, tourSets[i] ?? [], here(), tourCostToGo(rest, destination));
         }
+        let noRoute = noRouteBySession.get(s);
+        sources = noRouteLast(sources, noRoute);
         // Spawns lie in clusters (three egg spawns within 4 tiles beyond White Wolf Mountain): one with no route rules out
         // the rest of its cluster, so the walk moves on to the next place rather than searching the same ground again.
         const unreachable: Tile[] = [];
@@ -763,7 +779,15 @@ export async function gatherItems(
             walks++;
             const walked = await walk(at);
             console.log(`QUEST_SWEEP_GATHER_WALK ${JSON.stringify({ item: g.id, how: g.how, to: at, ok: walked.ok, detail: walked.detail })}`);
-            if (!walked.ok) { unreachable.push(at); continue; }
+            if (!walked.ok) {
+                unreachable.push(at);
+                if (provedNoRoute(walked)) {
+                    if (!noRoute) noRouteBySession.set(s, noRoute = new Set());
+                    noRoute.add(tileKey(at));
+                }
+                continue;
+            }
+            noRoute?.delete(tileKey(at));
             // A kill series at one source is summed when the source is left: kills, drops, and the ticks it stood with no free
             // animal in sight, so a run that ends short says whether the animals or the budget ran out.
             // A kill's attempt budget counts fights begun, not waits for a free animal or refused clicks; 400 rounds bound the rest.

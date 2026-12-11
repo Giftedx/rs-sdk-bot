@@ -81,9 +81,10 @@ test('with no destination and one gather the nearest-first order stands', () => 
 
 // Ashes: two fires lit before the wait, so the two burns overlap. Each fire catches 4 ticks after the logs drop, pushes
 // the player one tile west, burns 100 ticks and leaves ashes on its tile.
-function fireSession() {
-    let tick = 0, logs = 2, ashesHeld = 0, px = 3243;
+function fireSession(logCount = 2, catchDelays: number[] = []) {
+    let tick = 0, logs = logCount, ashesHeld = 0, px = 3243;
     const fires: { x: number; lit: number; catchAt: number }[] = [];
+    // A new log dropped while the last one still strikes stops that strike: its fire never catches.
     const ground: { id: number; x: number; z: number; level: number }[] = [];
     const lights: number[] = [];
     const state = () => ({
@@ -107,7 +108,10 @@ function fireSession() {
             return () => clearInterval(timer);
         },
         direct: async (a: any) => {
-            if (a.type === 'useItemOnItem' && logs > 0) { logs--; lights.push(tick); fires.push({ x: px, lit: tick, catchAt: tick + 4 }); }
+            if (a.type === 'useItemOnItem' && logs > 0) {
+                for (const f of fires) if (tick < f.catchAt) f.catchAt = Infinity;
+                logs--; fires.push({ x: px, lit: tick, catchAt: tick + (catchDelays[lights.length] ?? 4) }); lights.push(tick);
+            }
             return { success: true };
         },
         bot: {
@@ -129,4 +133,14 @@ test('a two-ashes burn lights both fires before it waits for the ashes', async (
     expect(f.lights.length).toBe(2);
     expect(f.lights[1]!).toBeLessThan(20);
     expect(f.ticks()).toBeLessThan(140);
+});
+
+test('a fire beside the last log does not count as that log catching: three ashes light three fires', async () => {
+    // The second log strikes 20 ticks; the first fire stands on the next tile east all that time.
+    const f = fireSession(3, [4, 20, 4]);
+    const why = await gatherItems(f.session, {} as Parameters<typeof gatherItems>[1], [{ id: 592, count: 3, how: 'burn' }], async () => ({ ok: true }));
+    expect(why).toBeNull();
+    expect(f.held()).toBe(3);
+    expect(f.lights.length).toBe(3);
+    expect(f.lights[2]! - f.lights[1]!).toBeGreaterThanOrEqual(20);
 });
