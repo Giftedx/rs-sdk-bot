@@ -110,6 +110,43 @@ export function pickYanilleBars<L extends { id: number; z: number; name?: string
     return locs.find(l => l.z === endZ && (l.id === 2321 || /monkeybars/i.test(l.name ?? '')));
 }
 
+// The Yanille agility dungeon (x 2560-2630, z 9470-9600) has no walker route out of its south part: the monkey bars and
+// the balancing ledge are not in the route tables. A run that stopped there walks out over them by hand.
+export function inYanilleAgilityDungeon(p: { worldX: number; worldZ: number; level: number } | null | undefined): boolean {
+    return !!p && p.level === 0 && p.worldX >= 2560 && p.worldX <= 2630 && p.worldZ >= 9470 && p.worldZ <= 9600;
+}
+
+export async function exitYanilleAgilityDungeon(q: QuestPrepHandle): Promise<void> {
+    if (z(q) > 9550) {
+        await q.walk('to yanille dungeon stairs up', [{ x: 2620, z: 9564, tol: 1 }]);
+        for (let i = 0; i < 6 && z(q) > 9550; i++) {
+            const st = q.findLoc((l: any) => l.id === 1729 || (/stair/i.test(l.name ?? '') && l.x === 2620 && l.z === 9562));
+            if (st) await q.opLoc(st, 1);
+            await q.waitUntil(() => z(q) <= 9550, 8);
+        }
+    }
+    await q.walk('to monkeybars back', [{ x: 2599, z: 9489, tol: 1 }]);
+    for (let i = 0; i < 6 && z(q) <= 9493; i++) {
+        await q.guard('monkeybars back');
+        const bars = q.findLoc((l: any) => pickYanilleBars([l], true) !== undefined);
+        if (bars) await q.opLoc(bars, 1);
+        await q.waitUntil(() => z(q) >= 9494, 10);
+    }
+    await q.walk('to balancing ledge back', [{ x: 2580, z: 9513, tol: 0 }]);
+    for (let i = 0; i < 8 && z(q) < 9520; i++) {
+        await q.guard('balancing ledge back');
+        const ledge = q.findLoc((l: any) => l.id === 2303 || (/balancing ledge/i.test(l.name ?? '') && l.x === 2580 && l.z === 9519));
+        if (ledge) await q.opLoc(ledge, 1);
+        await q.waitUntil(() => z(q) >= 9520, 10);
+    }
+    await q.walk('to yanille exit stairs', [{ x: 2569, z: 9524, tol: 1 }]);
+    for (let i = 0; i < 6 && z(q) > 9000; i++) {
+        const st = q.findLoc((l: any) => l.id === 1734 || (/stair/i.test(l.name ?? '') && l.z === 9522));
+        if (st) await q.opLoc(st, 1);
+        await q.waitUntil(() => z(q) < 9000, 8);
+    }
+}
+
 export async function enterShiloVillage(q: QuestPrepHandle): Promise<void> {
     if (x(q) >= 2815 && x(q) <= 2867 && z(q) >= 2947 && z(q) <= 3000) return;
     if (x(q) < 2867 && z(q) < 2947) {
@@ -306,34 +343,7 @@ async function acquireLockpickAndMagicGuild(
         await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:varrock_teleport'), reason: 'legends-prep exit yanille dungeon' });
         await q.waitUntil(() => z(q) < 9000, 10);
     }
-    if (z(q) > 9000) {
-        await q.walk('to yanille dungeon stairs up', [{ x: 2620, z: 9564, tol: 1 }]);
-        for (let i = 0; i < 6 && z(q) > 9550; i++) {
-            const st = q.findLoc((l: any) => l.id === 1729 || (/stair/i.test(l.name ?? '') && l.x === 2620 && l.z === 9562));
-            if (st) await q.opLoc(st, 1);
-            await q.waitUntil(() => z(q) <= 9550, 8);
-        }
-        await q.walk('to monkeybars back', [{ x: 2599, z: 9489, tol: 1 }]);
-        for (let i = 0; i < 6 && z(q) <= 9493; i++) {
-            await q.guard('monkeybars back');
-            const bars = q.findLoc((l: any) => pickYanilleBars([l], true) !== undefined);
-            if (bars) await q.opLoc(bars, 1);
-            await q.waitUntil(() => z(q) >= 9494, 10);
-        }
-        await q.walk('to balancing ledge back', [{ x: 2580, z: 9513, tol: 0 }]);
-        for (let i = 0; i < 8 && z(q) < 9520; i++) {
-            await q.guard('balancing ledge back');
-            const ledge = q.findLoc((l: any) => l.id === 2303 || (/balancing ledge/i.test(l.name ?? '') && l.x === 2580 && l.z === 9519));
-            if (ledge) await q.opLoc(ledge, 1);
-            await q.waitUntil(() => z(q) >= 9520, 10);
-        }
-        await q.walk('to yanille exit stairs', [{ x: 2569, z: 9524, tol: 1 }]);
-        for (let i = 0; i < 6 && z(q) > 9000; i++) {
-            const st = q.findLoc((l: any) => l.id === 1734 || (/stair/i.test(l.name ?? '') && l.z === 9522));
-            if (st) await q.opLoc(st, 1);
-            await q.waitUntil(() => z(q) < 9000, 8);
-        }
-    }
+    if (z(q) > 9000) await exitYanilleAgilityDungeon(q);
 }
 
 async function acquireCosmicRunes(
@@ -1006,6 +1016,7 @@ async function topUpLegendsCoins(
 }
 
 export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
+    if (inYanilleAgilityDungeon(q.pos())) await exitYanilleAgilityDungeon(q);
     let bank = await openBankChecked(q, 'legends solo start bank');
     await unequipAll(q);
     await depositAllExcept(q, new Set());
