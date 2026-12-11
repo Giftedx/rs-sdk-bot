@@ -58,8 +58,8 @@ describe('ranged-dragons helpers', () => {
         expect(stagingFoodPlan([{ id: 329, count: 149 }], 45, 70, 2)).toEqual([{ id: 329, n: 2 }]);
     });
 
-    test('blueTripFoodLimit: every trip carries 4 food unless SHARKS or KEEP_HIDES set it', () => {
-        expect(blueTripFoodLimit({ sharks: 2 })).toBe(4);
+    test('blueTripFoodLimit: every trip carries 10 food unless SHARKS or KEEP_HIDES set it', () => {
+        expect(blueTripFoodLimit({ sharks: 2 })).toBe(10);
         expect(blueTripFoodLimit({ sharks: 2, explicitSharks: true })).toBe(2);
         expect(blueTripFoodLimit({ sharks: 6, keepAllHides: true })).toBe(6);
     });
