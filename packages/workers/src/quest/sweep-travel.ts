@@ -2091,13 +2091,18 @@ export async function buyFromShops(
                 if ((dA <= 40 && dZ > 100) || (dZ <= 40 && dA > 100)) return dA - dZ;
                 return 0;
             });
-            // Every seller drained (live plan-45: "bought 0 of 9 Death rune from 3 sellers", each shelf at 0, and the
-            // rerun walked to the same 3 shelves): end with a logged-out wait and no walk. An open seller is still read.
+            // The sellers the loop below can use: in range (or on the scorpion cure journey) and not refused at the Magic
+            // Guild door. A seller outside them takes no part in the drained wait.
+            const usable = () => rawSellers.filter(c =>
+                (sellerInRange(here(), c.tile, dest) || (observeScorpionTravel && scorpionCureJourney(here(), { ...b, ...c })))
+                && !magicGuildApproach(c.tile, here(), s.sdk.getSkill('Magic')?.level ?? 1).refused);
+            // Every usable seller drained: end with a logged-out wait and no walk. An open seller is still read.
             const openSeller = openNpcId !== null && !!st()?.shop?.isOpen && rawSellers.some(c => c.npcId === openNpcId);
-            const allDrainedWait = openSeller ? 0 : drainedSellersWait(rawSellers, b.id);
+            const usableAtStart = usable();
+            const allDrainedWait = openSeller ? 0 : drainedSellersWait(usableAtStart, b.id);
             if (allDrainedWait > 0) {
-                console.log(`QUEST_SWEEP_SELLERS_DRAINED ${JSON.stringify({ item: b.id, name: b.name, sellers: rawSellers.map(c => c.npc), waitTicks: allDrainedWait })}`);
-                return drainedBuyText(b, rawSellers.length, allDrainedWait);
+                console.log(`QUEST_SWEEP_SELLERS_DRAINED ${JSON.stringify({ item: b.id, name: b.name, sellers: usableAtStart.map(c => c.npc), waitTicks: allDrainedWait })}`);
+                return drainedBuyText(b, usableAtStart.length, allDrainedWait);
             }
             let walked: { ok: boolean; reason?: string; detail?: string } = { ok: false };
             let tried = 0;
@@ -2241,8 +2246,9 @@ export async function buyFromShops(
                 }
             }
             if (held(b.id) - before < (b.atLeast ?? b.count)) {
-                const drainedWait = drainedSellersWait(rawSellers, b.id);
-                if (drainedWait > slowWait) return tried ? shortBuyText(held(b.id) - before, b, tried, drainedWait) : drainedBuyText(b, rawSellers.length, drainedWait);
+                const usableNow = usable();
+                const drainedWait = drainedSellersWait(usableNow, b.id);
+                if (drainedWait > slowWait) return tried ? shortBuyText(held(b.id) - before, b, tried, drainedWait) : drainedBuyText(b, usableNow.length, drainedWait);
             }
             if (!tried) {
                 return `shop walk to ${b.npc} at ${b.tile.x},${b.tile.z} and ${b.alts?.length ?? 0} more failed: ${walked.reason ? `${walked.reason} ${walked.detail}` : `no seller within ${FAR_SELLER} tiles`}`;

@@ -295,8 +295,7 @@ test('Eadgar\'s Ruse needs no law rune: its Falador Teleport runes are optional,
     expect(script).toContain("if (!q.has(563)) {\n            await q.walk('to taverley'");
 });
 
-// Live plan-45 (qp-frem-ikov-misc): QUEST_SWEEP_BUY Death rune stock 0 at Betty, Magic Store owner and Aubury, then
-// "RESULT fail quest-sweep horror bought 0 of 9 Death rune from 3 sellers"; the rerun walked to the same 3 shelves.
+// The death-rune sellers: Betty, the Magic Store owner and Aubury. A seller marked drained is not walked to.
 const DEATH_BUY = {
     id: 560, name: 'Death rune', count: 9, npc: 'Betty', npcId: 583, tile: { x: 3012, z: 3259, level: 0 },
     alts: [
@@ -304,7 +303,7 @@ const DEATH_BUY = {
         { npc: 'Aubury', npcId: 553, tile: { x: 3253, z: 3402, level: 0 } },
     ],
 };
-function deathRuneShops(stock: Record<number, number>) {
+function deathRuneShops(stock: Record<number, number>, magic = 99) {
     let tick = 0;
     const listeners = new Set<() => void>();
     let at = { x: 3012, z: 3259, level: 0 };
@@ -317,7 +316,7 @@ function deathRuneShops(stock: Record<number, number>) {
         tick: () => tick,
         onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
         sdk: {
-            getSkill: () => ({ level: 99, baseLevel: 99 }),
+            getSkill: () => ({ level: magic, baseLevel: magic }),
             getEquipment: () => [],
             getState: () => ({
                 player: { worldX: at.x, worldZ: at.z, level: at.level },
@@ -379,6 +378,31 @@ test('buyFromShops skips a drained death-rune seller and buys from the seller wh
         expect(err).toBeNull();
         expect(shops.opened).toEqual([553]);
         expect(shops.death()).toBe(9);
+    } finally {
+        shops.stop();
+        resetDrainedShopsForTest();
+    }
+});
+
+test('Troll Romance needs no law rune: its Trollheim Teleport runes are optional, and trollheimTo walks without them', async () => {
+    const { needs, presetFor } = await import('../src/quest/sweep-plan');
+    const need = needs(presetFor('trolllove'), false, 'trolllove');
+    expect(need.has(563)).toBe(false);
+    const script = await Bun.file(new URL('../../../scripts/generated/quest-trolllove.ts', import.meta.url)).text();
+    expect(script).toContain("await q.walk('to death rocks'");
+});
+
+test('buyFromShops asks for the drained wait when the only unmarked seller is one the account cannot use', async () => {
+    resetDrainedShopsForTest();
+    const now = Date.now();
+    markShopItemDrained(583, 560, now);
+    markShopItemDrained(553, 560, now);
+    // The Magic Store owner has no mark, but Magic 50 is refused at the Magic Guild door (Magic 66).
+    const shops = deathRuneShops({ 583: 0, 461: 50, 553: 0 }, 50);
+    try {
+        const err = await buyFromShops(shops.s, shops.world, [DEATH_BUY]);
+        expect(err).toMatch(/^bought 0 of 9 Death rune: all 2 sellers drained wait_offline=(1499|1500)$/);
+        expect(shops.opened).toEqual([]);
     } finally {
         shops.stop();
         resetDrainedShopsForTest();
