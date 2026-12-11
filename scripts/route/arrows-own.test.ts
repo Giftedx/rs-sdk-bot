@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { DRAYNOR_JAIL_GUARD, isSafeDraynorTree, planArrowsOwn, shaftLogsStillNeeded } from './arrows-own';
+import { DRAYNOR_JAIL_GUARD, featherPrice, featherShopBuy, isSafeDraynorTree, planArrowsOwn, shaftLogsStillNeeded } from './arrows-own';
 
 test('shaftLogsStillNeeded counts shafts without feathers: the Varrock-first route chops before it gathers feathers', () => {
     const base = { targetTotalArrows: 150, ironArrows: 0, headless: 0 };
@@ -80,4 +80,23 @@ test('isSafeDraynorTree accepts safe Draynor normal trees and rejects jail guard
         reachable: true,
         optionsWithIndex: [{ text: 'Chop down' }],
     })).toBe(false);
+});
+
+test("featherPrice follows Gerrant's shelf: 2 gp at the base stock, 1 gp more each 50 below it, at most 12 gp", () => {
+    expect(featherPrice(1000)).toBe(2);
+    expect(featherPrice(951)).toBe(2);
+    expect(featherPrice(950)).toBe(3);
+    expect(featherPrice(500)).toBe(12);
+    expect(featherPrice(0)).toBe(12);
+    expect(featherPrice(1200)).toBe(2);
+});
+
+test('featherShopBuy buys up to the need, the shelf and the coin budget', () => {
+    // 50 at 2 gp, then 50 at 3 gp.
+    expect(featherShopBuy(1000, 100, 1_000_000)).toEqual({ count: 100, cost: 250 });
+    expect(featherShopBuy(1000, 100, 101)).toEqual({ count: 50, cost: 100 });
+    expect(featherShopBuy(30, 100, 1_000_000)).toEqual({ count: 30, cost: 360 });
+    expect(featherShopBuy(0, 100, 1_000_000)).toEqual({ count: 0, cost: 0 });
+    // The full 1,000 shelf costs 9,250 gp: 3,250 for the first 500, 12 gp each after.
+    expect(featherShopBuy(1000, 1450, 1_000_000)).toEqual({ count: 1000, cost: 9250 });
 });

@@ -27,6 +27,7 @@ import { runFeathers } from '../../packages/workers/src/gather/foraging';
 import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, runWcKnifeCycle } from '../../packages/workers/src/gather/knife-reset';
 import { ensureKnife } from './ensure-knife';
 import { countById } from '../../packages/core/src/inventory-count';
+import { opportunisticShopDecision } from '../../packages/core/src/shop-seen';
 
 export const IRON_ARROW = 884;
 export const IRON_TIP = 40;
@@ -38,6 +39,15 @@ export const DEFAULT_ARROWS_TARGET = 1578;
 export const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
 export const VARROCK_SW_TREES = { x: 3143, z: 3400, level: 0 } as const;
 export const LUMBRIDGE_CHICKENS = { x: 3229, z: 3298, level: 0 } as const;
+/** Gerrant's Fishy Business, Port Sarim: feathers, base stock 1,000, 1 restocked a tick (port_sarim.inv stock7). */
+export const GERRANT = { x: 3014, z: 3224, level: 0 } as const;
+export const GERRANT_SHOP = 'gerrants-fishy-business';
+const COINS = 995;
+const FEATHER_BASE_STOCK = 1000;
+/** Chicken feathers a tick in the Lumbridge pen (stage 42: 1,450 feathers in 3,041 ticks). */
+export const CHICKEN_FEATHERS_PER_TICK = 0.477;
+/** Ticks from the arrow route to Gerrant and back to the Lumbridge pen, an estimate. */
+const GERRANT_DETOUR_TICKS = 100;
 export const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
 export const DRAYNOR_TREES_SPOTS = [
     { x: 3079, z: 3268, level: 0 },
@@ -113,6 +123,27 @@ export function planArrowsOwn(stock: ArrowsOwnStock): ArrowsOwnPlan {
         shaftsTotalTarget,
         logsToCut,
     };
+}
+
+/**
+ * Gerrant's price for one feather with `stock` on the shelf: shop.rs2 calc_shop_value with shop_sell_multiplier 1000
+ * and shop_delta 10, so 2 gp at the base stock, 1 gp more for each 50 below it, at most 12 gp.
+ */
+export function featherPrice(stock: number): number {
+    const below = Math.max(0, FEATHER_BASE_STOCK - stock);
+    return Math.floor((2 * (1000 + Math.min(5000, 10 * below))) / 1000);
+}
+
+/** Feathers to buy from a shelf of `stock` with at most `budget` coins, and their cost, up to `need`. */
+export function featherShopBuy(stock: number, need: number, budget: number): { count: number; cost: number } {
+    let count = 0, cost = 0;
+    while (count < need && count < stock) {
+        const p = featherPrice(stock - count);
+        if (cost + p > budget) break;
+        cost += p;
+        count++;
+    }
+    return { count, cost };
 }
 
 /**
@@ -347,6 +378,12 @@ export async function makeArrowsOwn(
         if (!aRow) throw Error('arrows-own: no woodcutting axe in pack, worn, or bank');
         batchWithdraws.push({ id: aRow.id, amount: 1, name: aRow.name });
     }
+    const featherCoinReserve = Number(process.env.FEATHER_COIN_RESERVE ?? 1000);
+    if (plan.feathersTotalTarget > held(FEATHER) + held(HEADLESS) + held(IRON_ARROW)) {
+        const cRow = bankItems().find(i => i.id === COINS);
+        const spare = (cRow?.count ?? 0) - (Number.isSafeInteger(featherCoinReserve) ? featherCoinReserve : 1000);
+        if (cRow && spare > 0) batchWithdraws.push({ id: COINS, amount: spare, name: cRow.name });
+    }
     let fastMeleeId: number | undefined;
     if (plan.feathersTotalTarget > held(FEATHER) + held(HEADLESS) + held(IRON_ARROW)) {
         const wRow = FAST_MELEE_DESC.map(id => bankItems().find(i => i.id === id && i.count > 0)).find(Boolean);
@@ -368,6 +405,47 @@ export async function makeArrowsOwn(
     }
     await s.bot.closeBank().catch(() => undefined);
 
+    // A bought feather costs at most 12 gp, about one knight tick; a chicken feather costs about 2 ticks of melee XP
+    // that moves no open board. So spare coins buy what Gerrant's shelf holds before the chicken pen.
+    const buyShopFeathers = async (featherGoal: number) => {
+        const coins = held(COINS);
+        const need = featherGoal - held(FEATHER);
+        if (coins < featherPrice(FEATHER_BASE_STOCK) || need <= 0) return;
+        const decision = opportunisticShopDecision({
+            account: s.name,
+            shop: GERRANT_SHOP,
+            itemId: FEATHER,
+            ticksSaved: Math.round(Math.min(need, featherShopBuy(FEATHER_BASE_STOCK, need, coins).count) / CHICKEN_FEATHERS_PER_TICK),
+            detourTicks: GERRANT_DETOUR_TICKS,
+        });
+        if (!decision.visit) {
+            console.log(`FEATHER_SHOP_SKIP ${JSON.stringify({ shop: GERRANT_SHOP, chance: decision.chance, opens: decision.opens })}`);
+            return;
+        }
+        await closeUi();
+        await walkTo(GERRANT, 'Gerrant feather shop');
+        if (!(await s.bot.openShop(/^gerrant$/i)).success || !(await waitUntil(s, () => !!s.sdk.getState()?.shop?.isOpen, { timeoutTicks: 6 }))) {
+            console.log(`FEATHER_SHOP_SKIP ${JSON.stringify({ shop: GERRANT_SHOP, why: 'shop did not open' })}`);
+            return;
+        }
+        const before = held(FEATHER);
+        try {
+            const stock = s.sdk.getState()?.shop?.shopItems?.find(i => i.id === FEATHER)?.count ?? 0;
+            const buy = featherShopBuy(stock, need, held(COINS));
+            for (let remaining = buy.count; remaining > 0 && !over();) {
+                const n = Math.min(remaining, 1000);
+                const got0 = held(FEATHER);
+                await s.bot.buyFromShop(/^feather$/i, n);
+                await waitUntil(s, () => held(FEATHER) > got0, { timeoutTicks: 4 });
+                if (held(FEATHER) === got0) break;
+                remaining -= held(FEATHER) - got0;
+            }
+            console.log(`FEATHER_SHOP ${JSON.stringify({ shop: GERRANT_SHOP, stock, planned: buy.count, bought: held(FEATHER) - before, coins: held(COINS) })}`);
+        } finally {
+            await s.bot.closeShop().catch(() => undefined);
+        }
+    };
+
     const gatherFeathers = async () => {
         await burstAssemble();
         if (fastMeleeId) {
@@ -379,6 +457,7 @@ export async function makeArrowsOwn(
         }
         const stillNeedHeadless = Math.max(0, plan.targetTotalArrows - held(IRON_ARROW) - held(HEADLESS));
         const featherGoal = Math.max(held(FEATHER), stillNeedHeadless);
+        if (held(FEATHER) < featherGoal && !over()) await buyShopFeathers(featherGoal);
         if (held(FEATHER) < featherGoal && !over()) {
             await walkTo(LUMBRIDGE_CHICKENS, 'Lumbridge chicken pen');
             const fRes = await runFeathers(s, {
