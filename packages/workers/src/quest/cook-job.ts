@@ -209,6 +209,13 @@ export function observeCookJobSnapshot(s: Session, requireBank = true, key = 'co
     };
 }
 
+// routeEndKitchen ends a live job at the kitchen after the hand-in. The final bank pass proves retained assets only when
+// the bank is part of the comparison: a kit bank or a gather bank observation. A pack-only job (both containers carried,
+// no bank opened) compares the pack against its entry pack, so a walk to the bank observes nothing that the checks use.
+export function cookEndsAtKitchen(o: { routeEndKitchen: boolean; fromPack: boolean; kitBank: boolean; bankEntry: boolean }) {
+    return o.routeEndKitchen && o.fromPack && !o.kitBank && !o.bankEntry;
+}
+
 // Westernmost onion tile right inside Fred's west gate (3186,3268): routeOnion stops here on the west walk from the
 // mill to Lumbridge kitchen before Cook hand-in, then walks straight from the kitchen to Draynor bank.
 const FRED_ONIONS_WEST = { x: 3188, z: 3268, tol: 1 };
@@ -276,6 +283,7 @@ export async function runQuestCookJob(
     routeUrhney = false,
     routeWestFirst = false,
     routeWearPickaxe = process.env.COOK_ROUTE_WEAR_PICKAXE === '1',
+    routeEndKitchen = process.env.COOK_ROUTE_END_KITCHEN === '1',
 ) {
     parseCookJobArgs([name], String(cap));
     const completeCook = await cookJobRuntime.completeCook();
@@ -699,7 +707,9 @@ export async function runQuestCookJob(
             },
         });
         guard();
-        if (!kitBank) {
+        const endKitchen = cookEndsAtKitchen({ routeEndKitchen, fromPack, kitBank: !!kitBank, bankEntry: !!before });
+        if (endKitchen) console.log('QUEST_COOK_JOB_END ' + JSON.stringify({ at: 'kitchen', tick: s.tick() }));
+        if (!kitBank && !endKitchen) {
             const retained = await walkPlanned(s, questSpec('cook').bank.at(-1)!, { deadline, stop: halt });
             guard();
             if (!retained.ok) throw Error('Cook retained stock: ' + retained.detail);
@@ -716,7 +726,7 @@ export async function runQuestCookJob(
                 westFirst ? STARTER_FOOD : [],
                 wearPickaxe ? [BRONZE_PICKAXE] : [],
             );
-        } else if (routeCheckpoint) {
+        } else if (routeCheckpoint || endKitchen) {
             before = { ...entry, bank: [], bankGeneration: 0 };
             after = { ...observeCookJobSnapshot(s, false), bank: [], bankGeneration: 0 };
             checks = cookJobChecks(before, after, false, onion ? [1957] : []);

@@ -1,13 +1,16 @@
 // Compare the static Ironman Master Guide order against the 21-board mathematically optimized schedule.
 // Usage: bun packages/planner/src/ironman-cli.ts [snapshotPath] [--mode=realistic|floor] [--order] [--levers] [--json]
-//        [--no-seed] [--write-seed]
+//        [--no-seed] [--write-seed] [--candidates]
 // The optimizer also searches the mode's stored best order (ironman-seeds.json); --no-seed leaves it out, and
-// --write-seed stores this run's best order for the mode.
+// --write-seed stores this run's best order for the mode. --candidates adds the candidate rows (ironman-candidates.json)
+// and also seeds the search with the best order found without them; it refuses --write-seed, because no stage plays a
+// candidate row.
 import { resolve } from 'node:path';
 import { defaultHiscoresPath, type Mode } from './haggis';
 import type { BoardId } from './haggis/model';
 import {
-    auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanSeeds, optimizeIronmanSchedule,
+    auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanActivitiesWithCandidates,
+    loadIronmanSeeds, optimizeIronmanSchedule,
     rankOptimizationLevers, writeIronmanSeed, simulateIronmanSchedule, type IronmanScheduleResult, type ProjectedRank,
 } from './ironman-model';
 
@@ -55,10 +58,20 @@ if (import.meta.main) {
     const snapArg = args.find(a => !a.startsWith('--'));
     const snapPath = snapArg ? resolve(snapArg) : defaultHiscoresPath();
 
-    const activities = loadIronmanActivities();
+    const withCandidates = args.includes('--candidates');
+    if (withCandidates && args.includes('--write-seed')) {
+        throw new Error('--write-seed refuses --candidates: no stage plays a candidate row (ironman-candidates.json)');
+    }
+    const activities = withCandidates ? loadIronmanActivitiesWithCandidates() : loadIronmanActivities();
     const snapshot = loadFullHiscoreBoards(snapPath);
     const guide = simulateIronmanSchedule(guideStaticOrder(activities), activities, snapshot, mode);
-    const optimized = optimizeIronmanSchedule(activities, snapshot, mode, args.includes('--no-seed') ? [] : loadIronmanSeeds(mode));
+    const seeds = args.includes('--no-seed') ? [] : loadIronmanSeeds(mode);
+    if (withCandidates) {
+        const base = optimizeIronmanSchedule(loadIronmanActivities(), snapshot, mode, seeds);
+        console.error(`Without candidates: 21-board tick sum ${base.boardTickSum.toLocaleString('en-US')}`);
+        seeds.push(base.order.map(s => s.id));
+    }
+    const optimized = optimizeIronmanSchedule(activities, snapshot, mode, seeds);
     if (args.includes('--write-seed')) writeIronmanSeed(mode, optimized.order.map(s => s.id));
     const levers = rankOptimizationLevers(optimized, 15);
 

@@ -3,7 +3,7 @@ import * as owner from '../../core/src/bot';
 import * as walking from '../../core/src/walk';
 import {setEquipmentObserved} from '../../core/src/container-observation';
 import * as hetty from '../../../scripts/generated/quest-hetty';
-import {cookJobRuntime,hettyJobChecks,cookJobChecks,parseCookJobArgs,pickCookPenSheep,runQuestCookJob,runQuestHettyJob,walkPlanned,type CookJobSnapshot} from '../src/quest/cook-job';
+import {cookEndsAtKitchen,cookJobRuntime,hettyJobChecks,cookJobChecks,parseCookJobArgs,pickCookPenSheep,runQuestCookJob,runQuestHettyJob,walkPlanned,type CookJobSnapshot} from '../src/quest/cook-job';
 
 const snapshot=(overrides:Partial<CookJobSnapshot>={}):CookJobSnapshot=>({
  account:'helper1',position:{x:3092,z:3242,level:0},hp:49,lifeId:0,respawns:0,
@@ -874,3 +874,57 @@ test('Hetty skipBankIfReady skips bank observation with worn pickaxe and inherit
  }
 });
 
+
+test('routeEndKitchen ends a live pack-only job at the kitchen with no bank walk; a bank-observed job keeps the bank proof',()=>{
+ expect(cookEndsAtKitchen({routeEndKitchen:true,fromPack:true,kitBank:false,bankEntry:false})).toBe(true);
+ expect(cookEndsAtKitchen({routeEndKitchen:false,fromPack:true,kitBank:false,bankEntry:false})).toBe(false);
+ // The gather opened a bank: the checks compare the bank, so the final bank pass stays.
+ expect(cookEndsAtKitchen({routeEndKitchen:true,fromPack:true,kitBank:false,bankEntry:true})).toBe(false);
+ expect(cookEndsAtKitchen({routeEndKitchen:true,fromPack:false,kitBank:false,bankEntry:false})).toBe(false);
+ expect(cookEndsAtKitchen({routeEndKitchen:true,fromPack:true,kitBank:true,bankEntry:false})).toBe(false);
+});
+
+test('a live pack-only Cook job with routeEndKitchen hands in and ends at the kitchen without planning a bank trip',async()=>{
+ for(const endKitchen of [true,false]){
+  let colour=0xf80000,xp=0,opened=0;
+  const client={ingame:true,varServ:{101:0},ifType:()=>({colour})};setEquipmentObserved(client,true);
+  const state:any={player:{name:'helper1',hp:10,lifeId:0,respawnCount:0,level:0,worldX:3222,worldZ:3218},
+   inventory:[{id:1925,count:1},{id:1931,count:1},{id:315,count:1}],equipment:[]};
+  const s:any={name:'helper1',lifecycle:{domain:'live'},client,tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),
+   sdk:{getState:()=>state,getSkillXp:()=>xp,getDialog:()=>({isOpen:false})},
+   bankObservation:()=>({generation:opened,items:[{id:995,count:25}],at:1}),
+   bot:{openBank:async()=>{opened++;return{success:true};},closeBank:async()=>({success:true})}};
+  const open=spyOn(owner,'openBot').mockResolvedValue(s);
+  const starter=spyOn(cookJobRuntime,'leaveRuneStarter').mockResolvedValue(async()=>{});
+  const gather=spyOn(cookJobRuntime,'gatherQuestItems').mockImplementation(async(_s,_key,_start,_cap,options)=>{
+   expect(options?.fromPack).toBe(true);
+   state.inventory=[{id:1944,count:1},{id:1927,count:1},{id:1933,count:1},{id:315,count:1}];
+   return {ok:true,ticks:1,pack:state.inventory};
+  });
+  const complete=spyOn(cookJobRuntime,'completeCook').mockResolvedValue(async()=>{
+   colour=0x00f800;client.varServ[101]=1;xp=7500;state.inventory=[{id:315,count:1}];
+   Object.assign(state.player,{worldX:3208,worldZ:3214});
+   return {ok:true as const,detail:'observed'};
+  });
+  const walker=spyOn(walking,'sessionWalker').mockResolvedValue({} as any);
+  const walk=spyOn(walking,'walkPath').mockResolvedValue({ok:true,ticks:1,detail:'arrived'} as any);
+  const planned:any[]=[];
+  const plan=spyOn(cookJobRuntime,'planTrip').mockImplementation(async(_from,to)=>{planned.push(to);return {cost:1,legs:[{kind:'walk',to}]} as any;});
+  const route=spyOn(cookJobRuntime,'walkRoute').mockImplementation(async(_s,legs:any)=>{Object.assign(state.player,{worldX:legs[0].to.x,worldZ:legs[0].to.z});return {ok:true,ticks:1,detail:'arrived'} as any;});
+  const settle=spyOn(owner,'settle').mockImplementation(async(_sessions,_ok,_detail,options)=>{options?.log?.('LOGOUT logged-out');return true;});
+  try{
+   const result=await runQuestCookJob('helper1',2400,undefined,false,false,false,false,false,false,endKitchen);
+   expect(result.ok).toBe(true);
+   if(endKitchen){
+    expect(planned).toEqual([]);expect(opened).toBe(0);
+    expect(result.after?.position).toEqual({x:3208,z:3214,level:0});
+    expect(result.checks).toMatchObject({quest:true,assets:true,ingredients:true,containers:true});
+    expect(result.checks).not.toHaveProperty('bank');
+   }else{
+    // Without the option the job walks to the Draynor bank and opens it for the bank check.
+    expect(planned).toEqual([{x:3092,z:3243,level:0}]);expect(opened).toBe(1);
+    expect(result.checks).toMatchObject({bank:true});
+   }
+  }finally{for(const spy of [open,starter,gather,complete,walker,walk,plan,route,settle])spy.mockRestore();}
+ }
+});
