@@ -4,7 +4,7 @@ import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { botWrapper, hostedEntrySource, hostedOpenOptions, rewriteScript, runHost } from '../src/host';
 import type {Session} from '../src/inprocess';
-import { RELOG_LOGOUT, RELOG_REOPEN, setRelogHook } from '../src/bot/relog';
+import { RELOG_LOGOUT, RELOG_REOPEN, setRelogHook } from '../src/bot';
 import { restoreHostGlobalsAfterAll } from './host-globals';
 
 restoreHostGlobalsAfterAll();

@@ -13,9 +13,9 @@
 import type { Session } from '../inprocess';
 import { currentHostedScope } from './host-scope';
 import { closeWithin, ledgers, logoutSession, sessionLogs, settling, stopSessionMonitors } from './monitors';
-import { isRelogEnded, latestSession, markRelogEnded, setRelogPending, setSuccessor } from './relog-chain';
+import { isRelogEnded, latestSession, markRelogEnded, setRelogPending, setSuccessor } from '../relog-chain';
 
-export { chainTick, isRelogEnded, isRelogPending, latestSession } from './relog-chain';
+export { chainTick, isRelogEnded, isRelogPending, latestSession } from '../relog-chain';
 
 export const RELOG_REOPEN = Symbol.for('rsbot.relogReopen');
 export const RELOG_LOGOUT = Symbol.for('rsbot.relogLogout');

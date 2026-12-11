@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRelogPending, latestSession } from '../../core/src/bot/relog-chain';
+import { isRelogPending, latestSession } from '../../core/src/relog-chain';
 import type { SessionCore } from './contracts';
 
 export const STOP_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');

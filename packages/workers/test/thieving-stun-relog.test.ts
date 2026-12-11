@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { planStunGuest, shouldStunRelog, stunRelogMode } from '../src/gather/thieving';
 import type { Session } from '../../core/src/inprocess';
-import { RELOG_LOGOUT, RELOG_REOPEN, relogSession, setRelogHook } from '../../core/src/bot/relog';
+import { RELOG_LOGOUT, RELOG_REOPEN, relogSession, setRelogHook } from '../../core/src/bot';
 import { watchWorkerStop } from '../src/stop';
 
 const item = (id: number, slot: number, count = 1, options: string[] = []) =>

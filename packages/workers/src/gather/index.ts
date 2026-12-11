@@ -7,7 +7,7 @@ import {
     type WorkerModule,
     type WorkerWorldView,
 } from '../contracts';
-import { chainTick } from '../../../core/src/bot/relog-chain';
+import { chainTick } from '../../../core/src/relog-chain';
 import { watchWorkerStop } from '../stop';
 import { emitRunOutcome } from '../shared/run-outcome';
 import { runGather, runGatherCli } from './dispatch';

@@ -1,6 +1,6 @@
-// The registries of relog.ts with no imports, so low-level modules (packages/workers/src/stop.ts) can follow a
+// The registries of bot/relog.ts with no imports, so low-level modules (packages/workers/src/stop.ts) can follow a
 // relog chain without loading the session monitors.
-import type { SessionCore as Session } from '../session-types';
+import type { SessionCore as Session } from './session-types';
 
 const successors = new WeakMap<object, Session>();
 const relogEnded = new WeakSet<object>();
