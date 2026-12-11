@@ -575,6 +575,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return r.ok === true && r.level >= 35 && r.mined >= 40 && r.consumed >= 40 && r.crafted >= 40 && !/dueling-tele/.test(s);
       },
     }),
+    // A Fire-phase restart outside the Fire ruins with the essence already banked: the first bank is Al Kharid.
+    skiller('runecraft', 'fire-yanille', 'fresh_lumbridge', ['71', 'CAP=4000'], {
+      key: 'extra:rc-fire-yanille-restart',
+      presetConfig: {
+        position: { x: 3310, z: 3252, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Runecraft: 70, Magic: 66, Mining: 41, Hitpoints: 60, Defence: 40, Agility: 50 },
+        bank: [{ id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1442, count: 1 }, { id: 1436, count: 300 }, { id: 995, count: 100 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^STRICT_FIRE_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        return r.ok === true && r.level >= 71 && r.mined === 0 && r.consumed >= 1;
+      },
+    }),
     skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=body', 'ESSENCE_TARGET=54', 'CAP=3000'], {
       key: 'extra:rc-body-edgeville',
       presetConfig: {
