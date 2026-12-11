@@ -481,7 +481,9 @@ async function collectCampArrows(
         console.log('RANGED_DRAGONS_ARROW_PICK skip ' + JSON.stringify({ hp: hp(), free: freeSlot(), piles: piles().length, ready: ready() }));
         return 0;
     }
-    const before = heldCount(s, arrowId);
+    const total = () => heldCount(s, arrowId) + (s.sdk.getEquipment().find(i => i.slot === 13 && i.id === arrowId)?.count ?? 0);
+    const before = total();
+    console.log('RANGED_DRAGONS_ARROW_PICK start ' + JSON.stringify({ piles: piles().length, before }));
     const danger = () => stop() || hp() < 40 || !!s.sdk.getState()?.player?.isDead;
     const shieldWorn = () => s.sdk.getEquipment().some(i => i.slot === 5 && i.id === ANTIDRAGON_SHIELD_ID);
     if (!shieldWorn() && heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
@@ -514,7 +516,9 @@ async function collectCampArrows(
             if (!eq.ok && heldCount(s, MAGIC_SHORTBOW_ID) > 0) await equipItemFromPack(s, MAGIC_SHORTBOW_ID, 3).catch(() => undefined);
         }
     }
-    return heldCount(s, arrowId) - before;
+    const got = total() - before;
+    console.log('RANGED_DRAGONS_ARROW_PICK done ' + JSON.stringify({ got }));
+    return got;
 }
 
 export async function ensureRangedRapidStyle(s: CombatSession, stop: () => boolean = () => false): Promise<boolean> {
@@ -664,7 +668,7 @@ export async function campBlueDragonKills(
                 const all = s.sdk.getGroundItems().filter(i => i.id === arrowId);
                 const near = findRecoverableDragonLoot(all, campProfile.safe, [arrowId], 8);
                 console.log('RANGED_DRAGONS_ARROWS ' + JSON.stringify({
-                    idle, bigPile, piles: all.length, arrows: all.reduce((n, i) => n + i.count, 0),
+                    idle, bigPile, stop: o.stop(), piles: all.length, arrows: all.reduce((n, i) => n + i.count, 0),
                     near: near.reduce((n, i) => n + i.count, 0), own: ownGround().filter(i => i.id === arrowId).reduce((n, i) => n + i.count, 0),
                     unreachable: all.filter(i => i.reachable === false).length,
                 }));
