@@ -306,6 +306,11 @@ export function foodShort(
     return held < meals || (!!nonMeals && plan(nonMeals, pack, []).missing.length > 0);
 }
 
+// A tool that a gather uses and keeps (a pickaxe, an axe, a knife, a hammer, a chisel or a tinderbox) and that the quest
+// also needs is one item for both: the plan wants the larger count. A consumed tool (runes, arrows, the bucket that milk
+// fills) adds to the quest's need.
+const REUSED_TOOL_IDS: ReadonlySet<number> = new Set([946, 2347, 1755, 590]);
+export const reusedTool = (id: number) => PICKAXE_LEVEL[id] !== undefined || AXE_LEVEL[id] !== undefined || REUSED_TOOL_IDS.has(id);
 export function toolPlan(
     tools: readonly Item[],
     need: ReadonlyMap<number, number>,
@@ -314,7 +319,7 @@ export function toolPlan(
     bank: readonly Item[],
     questWithdraw: readonly Item[],
 ) {
-    const want = new Map(tools.map((t) => [t.id, t.count + (need.get(t.id) ?? 0)]));
+    const want = new Map(tools.map((t) => [t.id, reusedTool(t.id) ? Math.max(t.count, need.get(t.id) ?? 0) : t.count + (need.get(t.id) ?? 0)]));
     const taken = (id: number) => countItems(questWithdraw, id);
     return plan(
         want,
@@ -543,18 +548,34 @@ export function statRandomChance(level: number, low: number, high: number): numb
 // A quest step that rolls a skill and takes its items on a failed roll: the preset (all 99) carries a few tries, a
 // lower level needs more. The Tourist Trap's dart takes 10 feathers a try and passes by stat_random(fletching, 61, 254)
 // (quest_desertrescue.rs2:650-673): at Fletching 13 about 1 try in 3 passes, so the preset's 40 feathers fail about 1
-// run in 5 (hosted run 47499610264, seed 8). The pack holds the tries that leave a 1 in 50 risk.
-export const ROLL_PACK: Readonly<Record<string, readonly { id: number; each: number; skill: string; low: number; high: number }[]>> = {
-    desertrescue: [{ id: 314, each: 10, skill: 'Fletching', low: 61, high: 254 }],
+// run in 5 (hosted run 47499610264, seed 8). The pack holds the try count k with the least expected cost:
+// k * each * unitTicks to gather the items, plus missTicks * (1 - p)^k for the refill trip after k misses, never more
+// tries than leave a ROLL_PACK_RISK risk. Chickens give about 2.3 ticks a feather (22 kills, 110 feathers, 250 ticks);
+// the dart's refill trip (quest-desertrescue.ts gatherLumbridgeFeathers) walks out of the Bedabin camp, through the
+// Shantay Pass to the Lumbridge chickens and back, about 620 tiles, and gathers 60 feathers: about 450 ticks.
+export const ROLL_PACK: Readonly<Record<string, readonly { id: number; each: number; skill: string; low: number; high: number; unitTicks: number; missTicks: number }[]>> = {
+    desertrescue: [{ id: 314, each: 10, skill: 'Fletching', low: 61, high: 254, unitTicks: 2.3, missTicks: 450 }],
 };
 export const ROLL_PACK_RISK = 1 / 50;
+export function rollTries(p: number, each: number, unitTicks: number, missTicks: number): number {
+    if (p >= 1) return 1;
+    const most = Math.ceil(Math.log(ROLL_PACK_RISK) / Math.log(1 - p));
+    let best = most, bestCost = Infinity;
+    for (let k = 1; k <= most; k++) {
+        const cost = k * each * unitTicks + missTicks * (1 - p) ** k;
+        if (cost < bestCost) {
+            best = k;
+            bestCost = cost;
+        }
+    }
+    return best;
+}
 export function rollQuestPack(quest: string, base: ReadonlyMap<number, number>, level: (skill: string) => number): Map<number, number> {
     const out = new Map(base);
     for (const r of ROLL_PACK[quest] ?? []) {
         if (!out.has(r.id)) continue;
         const p = statRandomChance(level(r.skill), r.low, r.high);
-        const tries = p >= 1 ? 1 : Math.ceil(Math.log(ROLL_PACK_RISK) / Math.log(1 - p));
-        out.set(r.id, Math.max(out.get(r.id)!, tries * r.each));
+        out.set(r.id, Math.max(out.get(r.id)!, rollTries(p, r.each, r.unitTicks, r.missTicks) * r.each));
     }
     return out;
 }
@@ -577,9 +598,17 @@ export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[]
 // so they cost nothing to reach. Prince Ali Rescue buys its bronze bar from Shantay, and its two buckets of water come
 // from Shantay at 6 coins each. A bucket spawn and the Falador fountain cost 156 to 236 ticks more (route-impact run
 // 47503457967, ironman-qp-free-early 07-prince). `shops` gives an item's seller titles, nearest first.
-export function visitedShopSeller(still: readonly Item[], shops: (id: number) => readonly string[], seller: (id: number) => number): (id: number) => number {
+// A seller within START_SHOP_REACH of the quest start is on the way too (`atStart`): Shantay stands 11 tiles from
+// Irena, the Tourist Trap start.
+export const START_SHOP_REACH = 20;
+export function visitedShopSeller(
+    still: readonly Item[],
+    shops: (id: number) => readonly string[],
+    seller: (id: number) => number,
+    atStart: (id: number) => boolean = () => false,
+): (id: number) => number {
     const visited = new Set(still.map((i) => shops(i.id)[0]).filter((t): t is string => !!t));
-    return (id) => (shops(id).some((t) => visited.has(t)) ? 0 : seller(id));
+    return (id) => (shops(id).some((t) => visited.has(t)) || atStart(id) ? 0 : seller(id));
 }
 export const QUEST_ALT_PACK: Readonly<Record<string, readonly Item[]>> = {
     dig: [{ id: 1755, count: 1 }],
@@ -1235,6 +1264,58 @@ export function tourOrder(from: Tile, stops: readonly Tile[]): Tile[] {
     return out;
 }
 
+// The index of the stop to visit first on the shortest open path from `from` through every stop to `dest` (travelDistance
+// legs; every order up to TOUR_EXACT stops, nearest first past that). With no dest the path ends at its last stop.
+// Death Plateau's buys from the Ardougne baker: the Gnome Stronghold, then Rellekka, then Burthorpe at the quest start
+// is 657 tiles; Rellekka first is 998.
+export const TOUR_EXACT = 7;
+export function nextBuyIndex(from: Tile, stops: readonly Tile[], dest?: Tile): number {
+    if (stops.length <= 1) return 0;
+    if (stops.length > TOUR_EXACT) {
+        let best = 0;
+        for (let i = 1; i < stops.length; i++) if (travelDistance(from, stops[i]!) < travelDistance(from, stops[best]!)) best = i;
+        return best;
+    }
+    let bestFirst = 0, bestCost = Infinity;
+    const used = new Array<boolean>(stops.length).fill(false);
+    const walk = (at: Tile, cost: number, depth: number, first: number) => {
+        if (cost >= bestCost) return;
+        if (depth === stops.length) {
+            const total = cost + (dest ? travelDistance(at, dest) : 0);
+            if (total < bestCost) {
+                bestCost = total;
+                bestFirst = first;
+            }
+            return;
+        }
+        for (let i = 0; i < stops.length; i++) {
+            if (used[i]) continue;
+            used[i] = true;
+            walk(stops[i]!, cost + travelDistance(at, stops[i]!), depth + 1, depth === 0 ? i : first);
+            used[i] = false;
+        }
+    };
+    walk(from, 0, 0, 0);
+    return bestFirst;
+}
+
+// A short buy whose next seller is farther than REQUEUE_REACH goes back on the tour as a buy of the rest from that seller,
+// the sellers after it as its alts. Death Plateau's 10 bread: the Ardougne baker held 1, and Sigmund in Rellekka sells the
+// other 9; the tour reaches him between the Gnome Stronghold and Burthorpe.
+export const REQUEUE_REACH = 40;
+export function requeueBuy(b: Buy, next: { npc: string; npcId: number; tile: Tile }, after: readonly { npc: string; npcId: number; tile: Tile }[], got: number): Buy {
+    const { atLeast, ...rest } = b;
+    return {
+        ...rest,
+        count: Math.max(1, b.count - got),
+        npc: next.npc,
+        npcId: next.npcId,
+        tile: next.tile,
+        alts: after.map(({ npc, npcId, tile }) => ({ npc, npcId, tile })),
+        ...(atLeast !== undefined ? { atLeast: Math.max(0, atLeast - got) } : {}),
+    };
+}
+
 export function pickInstead(
     buys: readonly Buy[],
     from: Tile,
@@ -1405,8 +1486,29 @@ export const strictSources = (env: Record<string, string | undefined> = process.
 // A shop whose open record shows the item often enough still wins: its distance becomes the reach past which the visit
 // pays (shopReach, from shouldLookInShop), and with no record that is Infinity. `chance` gives the stock chance at the
 // nearest seller (shopStockChance).
-export const gatherSeller = (seller: (id: number) => number, env: Record<string, string | undefined> = process.env, chance: (id: number) => number = () => 0) =>
-    strictSources(env) ? (id: number) => shopReach({ chance: chance(id), detourTicks: seller(id) }) : seller;
+// A seller at no detour (a shop the plan already visits, or one at the quest start: visitedShopSeller) is a source
+// unless the account's own open record shows the item out of stock. Its shop config stocks the item (sellersByDistance
+// lists only stock >= 1), and the shelves that read 0 live are in QUEST_SWEEP_EMPTY_SHOPS, which lists no seller at all.
+// Shantay stocks 10 hammers (shantaypass.inv stock12=hammer,10,500) beside the Tourist Trap kit, so the strict sweep
+// buys its hammer there and walks to no hammer spawn.
+export const gatherSeller = (
+    seller: (id: number) => number,
+    env: Record<string, string | undefined> = process.env,
+    chance: (id: number) => number = () => 0,
+    knownEmpty: (id: number) => boolean = () => false,
+) =>
+    strictSources(env)
+        ? (id: number) => {
+              const detourTicks = seller(id);
+              return detourTicks === 0 && !knownEmpty(id) ? 0 : shopReach({ chance: chance(id), detourTicks });
+          }
+        : seller;
+// Whether the account's recent opens of `title` (SHOP_SEEN_MIN_OPENS or more) never listed the item in stock.
+export function shopKnownEmpty(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): boolean {
+    if (!title) return false;
+    const { chance, opens } = stockChance(readShopSeenFor(account, title, base), id, now - SHOP_SEEN_WINDOW_MS);
+    return opens >= SHOP_SEEN_MIN_OPENS && chance <= 0;
+}
 // The share of an account's recent opens of `title` that listed the item in stock; 0 under SHOP_SEEN_MIN_OPENS opens.
 export function shopStockChance(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): number {
     if (!title) return 0;
@@ -1657,6 +1759,80 @@ export function prestageSharedHubItems(
     return { buys: out, extraCoins };
 }
 
+// The items a quest's own sweep plans to hold: the preset's needs, with the antipoison that Scorpion Catcher and Family
+// Crest take in place of the preset's (scorpionAntipoisonNeeds, crestAntipoisonNeeds).
+export function upcomingQuestNeeds(quest: string, pack: readonly Item[], bank: readonly Item[]): Map<number, number> {
+    let preset: ReturnType<typeof presetFor>;
+    try {
+        preset = presetFor(quest);
+    } catch {
+        return new Map();
+    }
+    const base = needs(preset, false, quest);
+    if (quest === 'scorpion') return scorpionAntipoisonNeeds(base, pack, bank);
+    if (quest === 'crest') return crestAntipoisonNeeds(base, pack, bank);
+    return base;
+}
+
+// A seller this near the current quest's start or one of its shop stops is on the current route. The next quest's item
+// is bought there when its own start is more than PRESTAGE_FAR from that seller, so its sweep would walk back for it:
+// Jiminua (2767,3122) is 62 tiles from Tribal Totem's start (2791,3183) and 282 from Scorpion Catcher's (2702,3404);
+// Wydin (3014,3204) is 48 tiles from Pirate's Treasure's start (3051,3252) and 373 from Murder Mystery's (2740,3577).
+export const PRESTAGE_REACH = 64;
+export const PRESTAGE_FAR = 2 * PRESTAGE_REACH;
+// Pack slots that a prestage leaves free beyond the current quest's own plan (prestageBankHubItems keeps 4).
+export const PRESTAGE_SPARE_SLOTS = 4;
+export type PrestageSeller = { npc: string; npcId: number; tile: Tile; stock?: number };
+
+/**
+ * The next row quest's shop items that a seller on the current route sells, as extra buys of the current sweep. An item
+ * that the account owns beyond the current quest's need, or that a current buy already covers, is not bought. Each added
+ * item takes its slots out of `freeSlots` less PRESTAGE_SPARE_SLOTS, and three times its value out of `coins`.
+ */
+export function prestageRouteBuys(o: {
+    currentQuest: string;
+    next: string | undefined;
+    start: Tile;
+    buys: readonly Buy[];
+    currentNeed: ReadonlyMap<number, number>;
+    pack: readonly Item[];
+    bank: readonly Item[];
+    freeSlots: number;
+    coins: number;
+    sellers: (id: number, at: Tile) => readonly PrestageSeller[];
+    item?: (id: number) => { name: string; cost: number } | undefined;
+}): { buys: Buy[]; extraCoins: number } {
+    const item = o.item ?? catalogItem;
+    if (!o.next || o.next === o.currentQuest || BARE.has(o.currentQuest)) return { buys: [], extraCoins: 0 };
+    let nextStart: Tile;
+    try {
+        nextStart = presetFor(o.next).position as Tile;
+    } catch {
+        return { buys: [], extraCoins: 0 };
+    }
+    const stops = [o.start, ...o.buys.map((b) => b.tile)];
+    const bought = new Set(o.buys.map((b) => b.id));
+    const owned = (id: number) => Math.max(0, countItems(o.pack, id) + countItems(o.bank, id) - (o.currentNeed.get(id) ?? 0));
+    const out: Buy[] = [];
+    let slots = o.freeSlots - PRESTAGE_SPARE_SLOTS, coins = o.coins, extraCoins = 0;
+    for (const [id, want] of upcomingQuestNeeds(o.next, o.pack, o.bank)) {
+        const count = want - owned(id);
+        if (id === COINS || count <= 0 || bought.has(id)) continue;
+        const it = item(id);
+        if (!it) continue;
+        const seller = o.sellers(id, o.start).find((s) => stops.some((t) => t.level === s.tile.level && cheb(t, s.tile) <= PRESTAGE_REACH));
+        if (!seller || (seller.tile.level === nextStart.level && cheb(seller.tile, nextStart) <= PRESTAGE_FAR)) continue;
+        const need = STACKS.has(id) ? (countItems(o.pack, id) > 0 ? 0 : 1) : count;
+        const price = 3 * Math.max(1, it.cost) * count;
+        if (need > slots || price > coins) continue;
+        slots -= need;
+        coins -= price;
+        extraCoins += price;
+        out.push({ id, count, name: it.name, npcId: seller.npcId, npc: seller.npc, tile: seller.tile });
+    }
+    return { buys: out, extraCoins };
+}
+
 /** Pre-stage shared bank travel items and teleport runes for upcoming quests when spare pack slots exist. */
 export function prestageBankHubItems(
     currentQuest: string,
@@ -1696,6 +1872,21 @@ export function prestageBankHubItems(
         if (take > 0) {
             extra.push({ id, count: take });
             if (!inPack) slotsLeft--;
+        }
+    }
+    // The next row quest's other kit (a sickle, an amulet, a quest item) comes out of this bank too when the slots allow,
+    // so its sweep needs no bank stop of its own.
+    const next = upcomingQuests.find((q) => !!q && q !== currentQuest);
+    if (next) {
+        for (const [id, needCount] of upcomingQuestNeeds(next, pack, bank)) {
+            if (id === COINS || STACKS.has(id)) continue;
+            const already = countItems(pack, id) + countItems(withdraw, id) + countItems(extra, id);
+            const avail = countItems(bank, id) - countItems(withdraw, id) - countItems(extra, id);
+            const take = Math.min(Math.max(0, needCount - already), Math.max(0, avail), slotsLeft);
+            if (take > 0) {
+                extra.push({ id, count: take });
+                slotsLeft -= take;
+            }
         }
     }
     return extra;

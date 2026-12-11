@@ -2983,8 +2983,9 @@ test('a rolled quest step packs the tries for its level: the Tourist Trap dart f
     expect(statRandomChance(99, 61, 254)).toBe(255 / 256);
     const base = new Map([[314, 40], [2349, 3]]);
     const level = (fletching: number) => (skill: string) => (skill === 'Fletching' ? fletching : 1);
-    // Ten tries leave (171/256)^10, under 1 in 50; the all-99 preset's 40 feathers stay.
-    expect([...rollQuestPack('desertrescue', base, level(13))]).toEqual([[314, 100], [2349, 3]]);
+    // Five tries cost 5 * 23 + 450 * (171/256)^5 = 175 expected ticks, the least (four 182, six 178, ten 238); the
+    // all-99 preset's 40 feathers stay.
+    expect([...rollQuestPack('desertrescue', base, level(13))]).toEqual([[314, 50], [2349, 3]]);
     expect(rollQuestPack('desertrescue', base, level(99)).get(314)).toBe(40);
     expect(rollQuestPack('tree', base, level(13)).get(314)).toBe(40);
 });
