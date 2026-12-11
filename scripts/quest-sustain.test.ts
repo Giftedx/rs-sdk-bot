@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {ANTIPOISON_IDS,selectQuestFood,startQuestSustain,questFoodDefinitions,defaultEatAt} from './quest-sustain';
+import {ANTIPOISON_IDS,selectQuestFood,startQuestSustain,questFoodDefinitions,defaultEatAt} from '../packages/core/src/sustain';
 import {waitUntil} from '../packages/core/src/ticks';
 
 const item=(id:number,slot=0,count=1,op=1)=>({id,slot,count,optionsWithIndex:[{text:'Eat',opIndex:op}]});

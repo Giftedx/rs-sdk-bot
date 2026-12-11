@@ -377,7 +377,9 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
  let stopped=false,draining=false,failure:string|null=null,off=()=>{},lastSent=held.ateAt,prevHp:number|undefined,damagedAt=-Infinity;
  const initMsgs=(s.sdk.getState() as any)?.gameMessages;
  const poisonCursor=messageCursor(Array.isArray(initMsgs)?initMsgs:[]);
- let poisoned=false,lastCureTick=-Infinity;
+ // The game says "You have been poisoned!" only at onset (poison.rs2), so the poison stays pending until a cure
+ // message or a dose debit of the last drink shows the cure; a drink with no effect is sent again.
+ let poisoned=false,lastCureTick=-Infinity,cure:{id:number;before:number}|undefined;
  const ac=new AbortController();
  const initial=s.sdk.getState()?.player,lifeId=initial?.lifeId,respawns=initial?.respawnCount??0;
  const count=(st:any,id:number)=>{
@@ -431,12 +433,13 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
   }
   if(draining)return;
   if(curePoison){
+   if(cure&&count(state,cure.id)<cure.before){poisoned=false;cure=undefined;}
    const msgs=(state as any)?.gameMessages;
    if(Array.isArray(msgs)){
     for(const m of gameText(poisonCursor.next(msgs))){
      const txt=String(m.text??'');
      if(/you have been poisoned/i.test(txt))poisoned=true;
-     else if(/cured|antipoison/i.test(txt))poisoned=false;
+     else if(/cured|antipoison/i.test(txt)){poisoned=false;cure=undefined;}
     }
    }
   }
@@ -453,7 +456,7 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
     if(total>=wantMin){anti=inv.find(i=>i.id===id);if(anti)break;}
    }
    if(anti){
-    lastCureTick=s.tick();poisoned=false;
+    lastCureTick=s.tick();cure={id:anti.id,before:count(state,anti.id)};
     const op=anti.optionsWithIndex?.find(o=>/drink/i.test(o.text))?.opIndex??1;
     try{void s.direct({type:'useInventoryItem',slot:anti.slot,optionIndex:op,reason:'SDK antipoison'}).catch(()=>{});}catch{}
    }

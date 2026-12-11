@@ -1,6 +1,7 @@
 // Full-fleet offline shadow verification CLI (ZERO live logins, read-only over --root).
 // Wires directly to Phase 1A (WorldSnapshot, ActivityCatalog, RateStore, Campaigns, Missions, DemandEngine),
 // Phase 1B (Preflight, AcquireItem, AccountPlanner, FleetScheduler), and unified worker-routing contracts.
+import { LIVE_SERVER } from '../../core/src/websocket-proxy';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { liveRoot } from '../../core/src/practice-paths';
@@ -200,7 +201,7 @@ function verifySyntheticScenarioProbes(
         schemaVersion: 1,
         at: now,
         side: 'local',
-        server: 'rs-sdk-demo.fly.dev',
+        server: LIVE_SERVER,
         accounts: { ProbeFresh: freshAcct },
     };
     const freshPlan = planAccount(freshAcct, {
@@ -277,7 +278,7 @@ function verifySyntheticScenarioProbes(
         schemaVersion: 1,
         at: now,
         side: 'local',
-        server: 'rs-sdk-demo.fly.dev',
+        server: LIVE_SERVER,
         accounts: { ProbeQuest: questVet, ProbeArtisan: artisanVet, ProbeTribrid: maxedTribrid },
     };
     const qPlan = planAccount(questVet, { world: compWorld, activities: probeActivities, demands: compDemands });
@@ -342,7 +343,7 @@ function verifySyntheticScenarioProbes(
         schemaVersion: 1,
         at: now,
         side: 'local',
-        server: 'rs-sdk-demo.fly.dev',
+        server: LIVE_SERVER,
         accounts: {
             RecLow: { ...freshAcct, name: 'RecLow', lifecycle: 'needs_logout_recovery', inventory: { 995: 100 } },
             RecHigh: { ...freshAcct, name: 'RecHigh', lifecycle: 'needs_logout_recovery', inventory: { 995: 500_000 } },
@@ -357,7 +358,7 @@ function verifySyntheticScenarioProbes(
         },
         activeTransfers: [{
             id: 'recent-1',
-            server: 'rs-sdk-demo.fly.dev',
+            server: LIVE_SERVER,
             from: 'Other',
             to: 'Donor',
             hub: 'varrock_west',
@@ -374,8 +375,8 @@ function verifySyntheticScenarioProbes(
         }],
     };
     const logoutProofs = new Map<string, LogoutProof>([
-        ['donor', { state: 'confirmed', account: 'Donor', server: 'rs-sdk-demo.fly.dev', domain: 'live', attemptId: '1700000000000-0000000001-0000000001', loggedOutAt: now - 10_000, ownerRun: null, receiptSha256: 'a'.repeat(64) }],
-        ['needraw', { state: 'confirmed', account: 'NeedRaw', server: 'rs-sdk-demo.fly.dev', domain: 'live', attemptId: '1700000000000-0000000001-0000000002', loggedOutAt: now - 10_000, ownerRun: null, receiptSha256: 'b'.repeat(64) }],
+        ['donor', { state: 'confirmed', account: 'Donor', server: LIVE_SERVER, domain: 'live', attemptId: '1700000000000-0000000001-0000000001', loggedOutAt: now - 10_000, ownerRun: null, receiptSha256: 'a'.repeat(64) }],
+        ['needraw', { state: 'confirmed', account: 'NeedRaw', server: LIVE_SERVER, domain: 'live', attemptId: '1700000000000-0000000001-0000000002', loggedOutAt: now - 10_000, ownerRun: null, receiptSha256: 'b'.repeat(64) }],
     ]);
     const recPlan = scheduleFleet({
         world: recWorld,
@@ -390,7 +391,7 @@ function verifySyntheticScenarioProbes(
     const antiPingPongBlocked = recPlan.transferOrders.length === 0;
     const sampleTransfer: TransferOrder = {
         id: 'probe-xfer',
-        server: 'rs-sdk-demo.fly.dev',
+        server: LIVE_SERVER,
         from: 'Donor',
         to: 'NeedRaw',
         hub: 'varrock_west',
@@ -475,7 +476,7 @@ export function runShadowVerification(options: RunShadowOptions = {}): ShadowVer
     const root = resolve(options.root ?? DEFAULT_REPO_ROOT);
     const now = options.now ?? Date.now();
     const side = options.side ?? process.env.FLEET_SIDE ?? 'local';
-    const server = options.server ?? 'rs-sdk-demo.fly.dev';
+    const server = options.server ?? LIVE_SERVER;
 
     const swarmCfg = readJsonSafe<{ maxBots?: number }>(join(root, 'swarm.json'));
     const maxBots = options.maxBots ?? (Number.isSafeInteger(swarmCfg?.maxBots) && swarmCfg!.maxBots! > 0 ? swarmCfg!.maxBots! : 25);

@@ -1,6 +1,6 @@
 // Demo-server smoke test (red-team C2): one fresh account, one small task, then a clean in-game logout.
 // Run only on purpose: DEMO_OK=1 bun scripts/demo/smoke.ts <bot>. The bot must be made with plain create-bot
-// (SERVER=rs-sdk-demo.fly.dev in its bot.env). Hard cap: 400 game ticks for the whole session.
+// (SERVER=LIVE_SERVER of packages/core/src/websocket-proxy.ts in its bot.env). Hard cap: 400 game ticks for the whole session.
 // Prints SMOKE <json> with the measured ticks, so we learn how the live server differs from the practice copy.
 import { openBot, finish, countItems } from '../../packages/core/src/bot';
 import { leaveRuneStarter } from '../rune-starter';

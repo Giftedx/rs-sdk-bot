@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {boundedRecoveryPlan,prepareBoundedRecovery,releaseForBoundedInspection,assertCompletedInspectionMission} from './cloud-recovery';
+import {boundedRecoveryPlan,prepareBoundedRecovery,releaseForBoundedInspection,assertCompletedInspectionMission} from '../packages/fleet/src/cloud-recovery';
 import {beginSessionAttempt,readLogoutProof,listAttempts,accountDir,lifecycleOwner} from '../packages/core/src/session-lifecycle';
 import {missionSignature} from '../packages/core/src/session-admission';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';

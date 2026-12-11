@@ -3,7 +3,7 @@ import { PRESETS } from '../../packages/practice/src/presets';
 import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
 import { questSweepElenaPreset } from '../../packages/practice/src/quest-sweep-proof';
 import { aioCatalog } from '../aio';
-import { KITS, overBuild } from '../pk-kits';
+import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
 

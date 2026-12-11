@@ -21,7 +21,7 @@ import { join, resolve } from 'node:path';
 import { FLEET_DIR, SIDE_NAME } from '../packages/core/src/fleet';
 import { allLeaseLastSeen, fleetGitWindow } from '../packages/core/src/fleet-lease';
 import { LIVE_MS, STRANDED_MS, exempt } from '../packages/core/src/fleet-assign';
-import { sessionPrompt } from './cloud-side';
+import { sessionPrompt } from '../packages/fleet/src/cloud-side';
 
 const root = resolve(import.meta.dir, '..');
 const dir = join(root, '.practice', 'cloud-launch');

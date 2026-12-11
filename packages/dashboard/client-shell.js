@@ -786,7 +786,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       (owner?'':'<div class="xp-box"><div class="xp-head"><span>Controls</span></div>'+infoRow(keys('[',']'),'previous or next account',true)+infoRow(keys('W','A','S','D'),'fly free',true)+infoRow(ptr('Drag'),'turn the camera',true)+infoRow(ptr('Wheel','Pinch'),'zoom',true)+infoRow(ptr('Wheel on the minimap'),'zoom the minimap',true)+infoRow(keys('Ctrl','K'),'find anything',true)+'</div>')+
       '<div class="xp-box info-wall"><div class="xp-head"><span>Fleet wall</span></div>'+infoRow(keys('\\'),'our accounts side by side',true)+infoRow(keys('←','↑','↓','→')+' '+keys('H','J','K','L'),'move the focus',true)+infoRow(keys('1')+'<span class="k"> – </span>'+keys('9')+' '+ptr('Click'),'focus that view',true)+infoRow(keys('Shift','Arrow')+' '+ptr('Drag a title'),'swap two views',true)+infoRow(keys('P')+' '+ptr('Pin'),'keep a view in its place',true)+infoRow(ptr('Drag a gap'),'size the views',true)+infoRow(keys('Enter'),'make it the main view, then follow it',true)+infoRow(ptr('Double click'),'follow that account',true)+infoRow(keys('Space'),'next layout',true)+infoRow(keys('F'),'focus layout',true)+infoRow(keys('Esc'),'leave the wall',true)+'</div>'+
       '<div class="xp-box"><div class="xp-head"><span>Marks</span></div>'+
-      infoRow('Ours','<b class="mark-name">Name</b> <i class="mark-dot on"></i> playing <i class="mark-dot"></i> not playing')+infoRow('Others','<i class="mark-dot other"></i> player <i class="mark-dot rival"></i> ranked rival <i class="mark-dot farm"></i> bot farm')+(owner?infoRow('⟦MAIN⟧ / Hidden','an account this page does not show')+infoRow('~ before a rank','the last rank we read; it can be old'):'')+'</div>'+
+      infoRow('Ours','<b class="mark-name">Name</b> <i class="mark-dot on"></i> playing <i class="mark-dot"></i> not playing')+infoRow('Others','<i class="mark-dot other"></i> player <i class="mark-dot rival"></i> ranked rival <i class="mark-dot farm"></i> bot farm')+(owner?infoRow('~ before a rank','the last rank we read; it can be old'):'')+'</div>'+
       '<div class="xp-box info-sources"><div class="xp-head"><span>Sources</span></div>'+
       infoRow('Client look, icons',link('https://github.com/runelite/runelite','RuneLite')+' · '+link(asset('RUNELITE-FULL-LICENSE.txt'),'BSD 2-Clause'))+
       infoRow('3D view, fonts, world map icon',link('https://github.com/MaxBittker/rs-world','rs-world')+' · '+link(asset('RS-WORLD-LICENSE.txt'),'BSD 2-Clause'))+
@@ -2599,7 +2599,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   let wallResume=null;
   window.atlasWallOn=()=>!!wall;
   const wallPost=message=>$('#rsw')?.contentWindow?.postMessage(message,VIEWER.origin);
-  const wallIsName=n=>typeof n==='string'&&(n===MARK||WALL_NAME.test(n));
+  const wallIsName=n=>typeof n==='string'&&WALL_NAME.test(n);
   const wallSame=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
   // No moves for a reader who asked the system for reduced motion: the viewer and the page then draw each change at once.
   const wallStill=()=>!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -2611,7 +2611,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   function wallNextFrame(fn){let ran=false;const run=at=>{if(!ran){ran=true;fn(at);}};requestAnimationFrame(t=>run(performance.timeOrigin+t));setTimeout(()=>run(wallClock()),120);}
   // Playing accounts first, then the others in the world; each group in the order of the [ and ] steps.
   function wallNames(){
-    const seen=new Set(),live=focusLive().filter(b=>(b.name===MARK||WALL_NAME.test(b.name))&&!seen.has(b.name.toLowerCase())&&seen.add(b.name.toLowerCase())),playing=b=>st(b)[1]==='playing';
+    const seen=new Set(),live=focusLive().filter(b=>WALL_NAME.test(b.name)&&!seen.has(b.name.toLowerCase())&&seen.add(b.name.toLowerCase())),playing=b=>st(b)[1]==='playing';
     return [...live.filter(playing),...live.filter(b=>!playing(b))].slice(0,WALL_MAX).map(b=>b.name);
   }
   const wallKey=names=>names.map(n=>n.toLowerCase()).sort().join(',');
@@ -2667,7 +2667,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const out=[];
     for(let i=0;i<list.length;i++){
       const r=list[i];
-      if(!r||typeof r!=='object'||typeof r.name!=='string'||r.name!==MARK&&!wallSame(r.name,names[i])||![r.x,r.y,r.w,r.h].every(v=>Number.isFinite(v)&&v>=-8192&&v<=8192)||r.w<0||r.h<0)return null;
+      if(!r||typeof r!=='object'||typeof r.name!=='string'||!wallSame(r.name,names[i])||![r.x,r.y,r.w,r.h].every(v=>Number.isFinite(v)&&v>=-8192&&v<=8192)||r.w<0||r.h<0)return null;
       out.push({x:r.x,y:r.y,w:r.w,h:r.h});
     }
     return out;
@@ -2975,7 +2975,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const k=data.atlasWallKey;
     if(k&&typeof k==='object'&&typeof k.key==='string'&&k.key.length<=10&&k.key!=='\\'&&k.key!=='Escape')wallPress(k.key,k.shift===true);
     const picked=data.viewerMultiPick,name=Number.isInteger(data.index)?wall.names[data.index]:null;
-    if(typeof picked!=='string'||!name||picked!==MARK&&picked.toLowerCase()!==name.toLowerCase())return;
+    if(typeof picked!=='string'||!name||picked.toLowerCase()!==name.toLowerCase())return;
     wallClick(name);
   }
   // A click on a view or on its title strip focuses the view. A second click on the same view within WALL_DOUBLE_MS

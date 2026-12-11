@@ -42,7 +42,7 @@ export const TRIP: readonly TripItem[] = [
     { id: ITEMS.airRune, count: 300 }, { id: ITEMS.bloodRune, count: 60 }, { id: 2434, count: 2 }, { id: ITEMS.glory[0], count: 1, minCharges: 1, maxSlots: 1 },
 ] as const;
 
-// The snare kit (scripts/pk-kits.ts tribrid-snare): bow and dagger for the fight, the runes of Entangle for a target that
+// The snare kit (packages/planner/src/pk-kits.ts tribrid-snare): bow and dagger for the fight, the runes of Entangle for a target that
 // runs (5 earth, 5 water and 4 nature a cast), no staff and no wave runes. It beat the staff kit against the melee
 // build, the hybrid and the ranger (research/pvp-fight-loop.md). PK_KIT=snare selects the kit and this trip.
 export const SNARE_KIT: Kit = { ranged: [KIT_IDS.magicShortbow], melee: [KIT_IDS.dragonDaggerP, KIT_IDS.runeKiteshield] };

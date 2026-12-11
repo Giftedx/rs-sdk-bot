@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test';
-import {defaultSpec, fightPlayer, type FightOptions, type SpecConfig} from './pk';
+import {defaultSpec, fightPlayer, type FightOptions, type SpecConfig} from '../packages/workers/src/pvp/fight';
 
 const SPEAR = 1249;
 const DAGGER = 1231;

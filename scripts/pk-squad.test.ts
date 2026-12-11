@@ -1,12 +1,12 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import * as walking from '../packages/core/src/walk';
-import * as pk from './pk';
+import * as pk from '../packages/workers/src/pvp/fight';
 import * as pkGang from '../packages/workers/src/pvp/pk-gang';
 import { maxDeathsOf } from '../packages/workers/src/pvp/hunt-kits';
-import { activeCentroid, bankNear, configureBenchSession, HELD_FOCUS, createSquadCohesion, createSquadFocus, isKillLine, leaveWilderness, marchPlan, needsSingleWayMove, openSquad, outTripDue, pickSquadFocus, rescue, rescueDropped, shouldBreakSingleWayChase, shouldFollowReplan, shouldSwitchFocus, SINGLE_WAY_CHASE_LEASH, squadDied, squadEscapeSpell, squadFallbackPlan, squadMetrics, squadPaused, squadStartFood, squadStopHandlers, squadTarget, squadCarried, squadUse, squadWorkSession, stopSquadSession, VARROCK_WEST_BANK, VOLLEY_TICKS, volleyOf, watchSquadTicks, windupFloor } from './pk-squad';
-import { escapeCastable, isMulti, nextTick } from './pk';
+import { activeCentroid, bankNear, configureBenchSession, HELD_FOCUS, createSquadCohesion, createSquadFocus, isKillLine, leaveWilderness, marchPlan, needsSingleWayMove, openSquad, outTripDue, pickSquadFocus, rescue, rescueDropped, shouldBreakSingleWayChase, shouldFollowReplan, shouldSwitchFocus, SINGLE_WAY_CHASE_LEASH, squadDied, squadEscapeSpell, squadFallbackPlan, squadMetrics, squadPaused, squadStartFood, squadStopHandlers, squadTarget, squadCarried, squadUse, squadWorkSession, stopSquadSession, VARROCK_WEST_BANK, VOLLEY_TICKS, volleyOf, watchSquadTicks, windupFloor } from '../packages/workers/src/pvp/squad';
+import { escapeCastable, isMulti, nextTick } from '../packages/workers/src/pvp/fight';
 import { benchCases } from './measure/aio-bench-cases';
-import { hold, SQUAD_OPTS, squadEnd, squadFightOverrides } from './pk-squad';
+import { hold, SQUAD_OPTS, squadEnd, squadFightOverrides } from '../packages/workers/src/pvp/squad';
 import { sparOptions } from '../packages/workers/src/pvp/pk-spar';
 import { newWatch, readLine } from './squad-watch';
 import { classify } from '../packages/practice/src/supervise-host';
@@ -1241,7 +1241,7 @@ test('rescue unequips worn glory(4), rubs it, clicks Edgeville dialog to escape 
 });
 
 test('squadKitFightDefaults enables comboFood, God spell + Charge, and freezeWear staff without breaking explicit rotation', () => {
-    const { squadKitFightDefaults } = require('./pk-squad');
+    const { squadKitFightDefaults } = require('../packages/workers/src/pvp/squad');
     // Combo food + carried mystic_fire_staff without blood runes -> freezeWear staff and no magic DPS turn.
     const ent = squadKitFightDefaults(
         [{ id: 2412 }],
@@ -1268,7 +1268,7 @@ test('squadKitFightDefaults enables comboFood, God spell + Charge, and freezeWea
 });
 
 test('squadFallbackPlan escapes focus piles even with allies present and disableAutoRetaliate toggles off once', async () => {
-    const { disableAutoRetaliate } = require('./pk-squad');
+    const { disableAutoRetaliate } = require('../packages/workers/src/pvp/squad');
     // 3+ attackers targeting this member in multi triggers escape at <= 78% HP despite 10 nearby allies.
     expect(squadFallbackPlan({ z: 3640, hp: 75, maxHp: 99, foodCount: 10, enemyCount: 6, allyCount: 10, targetingMe: 3, inMulti: true, hasGlory: true, hasTeleport: false })).toBe('glory');
     // 2 attackers targeting us when food is nearly exhausted also falls back early.
@@ -1341,7 +1341,7 @@ test('rescue skips eating while Glory Edgeville dialog is open so food never can
 });
 
 test('curePoisonAndEat drinks antipoison and eats above fatal poison ticks once in safe Edgeville, and isolatedPile guards full-HP re-entries', async () => {
-    const { curePoisonAndEat } = require('./pk-squad');
+    const { curePoisonAndEat } = require('../packages/workers/src/pvp/squad');
     // Freshly banked lone re-entrant at full HP with 21 food does not endlessly Glory out before allies join.
     expect(squadFallbackPlan({ z: 3640, hp: 99, maxHp: 99, foodCount: 21, enemyCount: 3, allyCount: 0, inMulti: true, hasGlory: true, hasTeleport: false })).toBe('hold');
     expect(squadFallbackPlan({ z: 3640, hp: 93, maxHp: 99, foodCount: 21, enemyCount: 6, allyCount: 0, targetingMe: 0, inMulti: true, hasGlory: true, hasTeleport: false })).toBe('hold');
@@ -1617,7 +1617,7 @@ test('squadFallbackPlan outgunned triggers early Glory fallback, and rescue buff
 });
 
 test('squadEliteDefaults enables Wave E Entangle strip/floor, eatAt:80/comboAt:70/koComboAt:54, zeroDrainFlick/offensiveFlick, fakieSwitch, and specBelow:1 only for maxed supplied tribrids', () => {
-    const { ELITE_SQUAD_OPTS, squadEliteDefaults } = require('./pk-squad');
+    const { ELITE_SQUAD_OPTS, squadEliteDefaults } = require('../packages/workers/src/pvp/squad');
     const maxSkills = [
         { name: 'Magic', baseLevel: 99 },
         { name: 'Prayer', baseLevel: 99 },
@@ -1653,7 +1653,7 @@ test('squadEliteDefaults enables Wave E Entangle strip/floor, eatAt:80/comboAt:7
 });
 
 test('settleBenchLogout clears Wilderness combat timer and casts escape teleport before logout', async () => {
-    const { settleBenchLogout } = require('./pk-squad');
+    const { settleBenchLogout } = require('../packages/workers/src/pvp/squad');
     let ticks = 0, z = 3594, autoRet = true;
     const actions: string[] = [];
     const wildBot: any = {
@@ -1689,7 +1689,7 @@ test('settleBenchLogout clears Wilderness combat timer and casts escape teleport
 });
 
 test('settleBenchLogout walks non-teleporting clones all the way out of Wilderness and clears 17-tick hurt lock', async () => {
-    const { settleBenchLogout } = require('./pk-squad');
+    const { settleBenchLogout } = require('../packages/workers/src/pvp/squad');
     let ticks = 20, x = 3069, z = 3549;
     const walked: string[] = [];
     const cloneBot: any = {
@@ -1724,7 +1724,7 @@ test('settleBenchLogout walks non-teleporting clones all the way out of Wilderne
 });
 
 test('safeGloryEdgeville teleports from Camelot back to Edgeville using >=2-charge Glory while keeping last emergency charge', async () => {
-    const { safeGloryEdgeville } = require('./pk-squad');
+    const { safeGloryEdgeville } = require('../packages/workers/src/pvp/squad');
     let x = 2755, z = 3478, dlg = false, ticks = 0;
     const actions: string[] = [];
     const inv: any[] = [{ id: 1712, slot: 0, optionsWithIndex: [{ text: 'Rub', opIndex: 4 }] }];
@@ -2021,11 +2021,11 @@ test('squadFightOverrides parses SQUAD_FREEZE_FLOOR and clearSafeZonePrayers cle
             sendTogglePrayer: async (idx: number) => { toggled.push(idx); activePrayers[idx] = !activePrayers[idx]; },
         },
     };
-    const cleared = await (require('./pk-squad').clearSafeZonePrayers)(mockSess, async () => { ticks++; return true; });
+    const cleared = await (require('../packages/workers/src/pvp/squad').clearSafeZonePrayers)(mockSess, async () => { ticks++; return true; });
     expect(cleared).toBe(true);
     expect(toggled).toEqual([8, 14]);
     expect(activePrayers.some(Boolean)).toBe(false);
-    expect(await (require('./pk-squad').clearSafeZonePrayers)(mockSess, async () => { ticks++; return true; })).toBe(false);
+    expect(await (require('../packages/workers/src/pvp/squad').clearSafeZonePrayers)(mockSess, async () => { ticks++; return true; })).toBe(false);
 });
 
 test('Wave F: single-way anti-PJ respects other allies, wounded straggler finish works when multi is empty, and overrides/fallbacks parse single-way reserves', () => {

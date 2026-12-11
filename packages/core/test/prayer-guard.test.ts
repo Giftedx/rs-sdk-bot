@@ -1172,6 +1172,32 @@ test('protectSessionPrayer activates and flicks protection at 0 drain without se
     guard.stop();
 });
 
+test('prayer inputs sent under a hold leave automatic and forced protection on after the release', () => {
+    const { w, s, client, advance } = world({ level: 45 });
+    const guard = startPrayerGuard(s);
+    advance(2);
+    const held = holdSessionPrayer(s.sdk);
+    client.executeBotAction({ type: 'togglePrayer', prayerIndex: 9 });
+    advance(3);
+    // The holder flicks its own prayer: the same button two times in one tick.
+    client.executeBotAction({ type: 'togglePrayer', prayerIndex: 9 });
+    client.executeBotAction({ type: 'togglePrayer', prayerIndex: 9 });
+    client.executeBotAction({ type: 'togglePrayer', prayerIndex: 9 });
+    advance(3);
+    expect(w.active[9]).toBe(false);
+    held.release();
+    expect(guard.stats()).toMatchObject({ manual: false, yielded: false });
+    const scope = protectSessionPrayer(s.sdk, PROTECT.melee);
+    advance(20);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    scope.release();
+    advance(25);
+    w.npcs = [cow(32768 + 7)];
+    advance(5);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    guard.stop();
+});
+
 test('monkey greegree suppresses Ape Atoll monkey hunter threat in prayer-guard', () => {
     const archerHunters = new Map<number, Hunter>([[1457, { range: 15, wander: 2, level: 86, tooStrong: false }]]);
     const { w, s, advance } = world({ equipment: [{ id: 4024, count: 1, name: 'Monkey greegree' }] });

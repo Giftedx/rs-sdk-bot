@@ -14,6 +14,7 @@ import {
     GLORY_IDS,
     loadSpecialistItemCatalog as loadItemCatalog,
     LUMBRIDGE_COURTYARD,
+    navigateWorld,
     nearTile,
     playerPos,
     restockAtBank,
@@ -671,33 +672,7 @@ export async function runTo(s: Session, x: number, z: number, tol = 2, maxTicks 
  }
 }
 
-export async function navigateWorld(
- s: Session,
- x: number,
- z: number,
- level = 0,
- timeoutTicks = 250,
- signal?: AbortSignal,
-): Promise<void> {
- if (signal?.aborted || nearTile(s, x, z, 2, level)) return;
- const p = playerPos(s);
- if (p && p.level === level && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= 24) {
-  const walker = await sessionWalker(s);
-  const quick = await walkPath(walker, [{ x, z, tol: 2 }], { maxTicks: Math.max(10, Math.min(120, timeoutTicks)), signal });
-  if (signal?.aborted || quick.ok || nearTile(s, x, z, 2, level)) return;
- }
- const res = await goTo(s, await getWorld(), { x, z, level }, accountOf(s), {
-  maxRetriesPerLeg: 1,
-  legTimeoutTicks: Math.max(10, timeoutTicks),
-  signal,
- });
- if (signal?.aborted) return;
- if (!res.ok && !nearTile(s, x, z, 2, level)) {
-  throw Error(`goTo failed to ${x},${z},${level}: ${res.detail}`);
- }
-}
-
-export { restockAtBank, rubJewelryTeleport };
+export { navigateWorld, restockAtBank, rubJewelryTeleport };
 
 export function goalXp(): number {
  return xpForLevel(99);

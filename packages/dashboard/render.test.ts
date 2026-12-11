@@ -146,7 +146,7 @@ test('work metric shows capped earners coin stock without claiming earnings',()=
  expect(run({role:'thieving',inventory:[]}).title).toContain('not earnings or net profit');
 });
 const rosterSource=html.slice(html.indexOf('function hasStopProof('),html.indexOf('function roster(){'));
-function rosterFunctions(){return new Function('S','E','ago','sel','ocIcon','MARK',rosterSource+';return{offlineGoal,offWhy,rowOff,operationPhase,hasStopProof,resultKind,nativeProofPanel,boundedLabel,controllerEvidence,cleanupBadge};')({now:600000},escape,()=> '1m','',()=>'<i>raw outcome</i>','⟦MAIN⟧');}
+function rosterFunctions(){return new Function('S','E','ago','sel','ocIcon',rosterSource+';return{offlineGoal,offWhy,rowOff,operationPhase,hasStopProof,resultKind,nativeProofPanel,boundedLabel,controllerEvidence,cleanupBadge};')({now:600000},escape,()=> '1m','',()=>'<i>raw outcome</i>');}
 const stopProof={kind:'host-stop-cleanup',outcome:'proved',level:'local-native',workerOutcome:'fail',goalMet:false,scope:'four sent inputs settled; assets banked'};
 
 test('goal cards use current plan actions while preserving evidence metrics and unknown-plan fallback',()=>{
@@ -187,9 +187,9 @@ test('offline roster keeps goal, failure and state readable while long raw contr
     const visible=row.replace(/title="[^"]*"/g,'');
     expect(visible).toContain('worker failed');expect(visible).toContain('blocked');expect(visible).toContain('disabled');
     expect(visible).toContain('Make useful strings');expect(visible).not.toContain('Old worker goal');expect(visible).not.toContain(raw);expect(row).toContain(raw);
-    expect(f.offlineGoal({name:'⟦MAIN⟧',reserved:true,currentGoal:'private identity'})).toBe('private main · reserved');
+    expect(f.offlineGoal({name:'Haggis',main:true,reserved:true,currentGoal:'Overall route'})).toBe('main · reserved · Overall route');
     expect(f.offlineGoal({name:'Specialist',reserved:true,currentGoal:'Ranged 99'})).toBe('reserved · Ranged 99');
-    expect(f.offWhy({name:'Specialist',reserved:true}).tip).not.toContain('main');expect(f.offWhy({name:'⟦MAIN⟧',reserved:true}).tip).toBe('private main account');
+    expect(f.offWhy({name:'Specialist',reserved:true}).tip).not.toContain('main');expect(f.offWhy({name:'Haggis',main:true,reserved:true}).tip).toBe('main account: not controlled from the dashboard');
     expect(f.rowOff({name:'Specialist',reserved:true})).not.toContain('main · reserved');
 });
 test('raw milestones are labelled historical and stale named phases retain evidence',()=>{
@@ -235,11 +235,10 @@ test('3D embed accepts only its same-origin viewer route and checks both message
     expect(f.viewerFrameUrl('viewer/','https://owner.github.io/rs-fleet-command/').href).toBe('https://owner.github.io/rs-fleet-command/viewer/');
     expect(()=>f.viewerFrameUrl('http://localhost:3000/','http://127.0.0.1:3102')).toThrow();
     expect(()=>f.viewerFrameUrl('/api/state','http://127.0.0.1:3102')).toThrow();
-    const message={source:frame,origin:'http://127.0.0.1:3102',data:{viewerState:{state:'ready',renderReady:true,privacyReady:true}}};
+    const message={source:frame,origin:'http://127.0.0.1:3102',data:{viewerState:{state:'ready',renderReady:true}}};
     expect(f.viewerMessage(message,frame,message.origin)).toEqual(message.data.viewerState);
     expect(f.viewerCanReveal(message.data.viewerState)).toBe(true);
     expect(f.viewerCanReveal({...message.data.viewerState,renderReady:false})).toBe(false);
-    expect(f.viewerCanReveal({...message.data.viewerState,privacyReady:false})).toBe(false);
     expect(f.viewerCanReveal({state:'ready'})).toBe(false);
     expect(f.viewerMessage({...message,source:{}},frame,message.origin)).toBeNull();
     expect(f.viewerMessage({...message,origin:'https://other.invalid'},frame,message.origin)).toBeNull();
@@ -350,7 +349,7 @@ test('a free camera chosen for an account out of the world becomes a follow when
  const pickLine=html.split('\n').find(l=>l.startsWith('function pick(n){'))!;
  const run=(deliberate:boolean)=>{
   const sent:any[]=[],window:any={},frame={contentWindow:{postMessage:(m:any)=>sent.push(m)}};
-  const api=new Function('window','$',`let S={bots:[{name:'Away',inWorld:false}]},SNAPSHOT=null,LIVE_ROSTER=null,sel=null,picked=false,mode='3d',view='world',detailPage=0,rswFor=null,followedLive=null;const VIEWER={state:'ready',origin:'o'},MARK='MAIN',withLiveRoster=j=>j,render=()=>{};${pickLine}\n${code};return {pick,liveRosterIn};`)(window,()=>frame);
+  const api=new Function('window','$',`let S={bots:[{name:'Away',inWorld:false}]},SNAPSHOT=null,LIVE_ROSTER=null,sel=null,picked=false,mode='3d',view='world',detailPage=0,rswFor=null,followedLive=null;const VIEWER={state:'ready',origin:'o'},withLiveRoster=j=>j,render=()=>{};${pickLine}\n${code};return {pick,liveRosterIn};`)(window,()=>frame);
   api.pick('Away');if(deliberate)window.atlasFreeFor=null;
   api.liveRosterIn({players:[['Other',3200,3200,0,3]]});const before=window.atlasFreeCamera;
   api.liveRosterIn({players:[['away',3200,3200,0,3]]});

@@ -3,6 +3,7 @@
 // Recorded goal proof, preparation and model estimates stay separate: a model tick count is never a live result.
 // The Brain cycle worker (packages/fleet/src/brain-cycle-worker.ts) rebuilds the file when it is older than
 // SCOREBOARD_MAX_AGE_MS. `bun packages/brain/src/scoreboard.ts [--write]` prints (and writes) it once.
+import { LIVE_BASE, LIVE_SERVER } from '../../core/src/websocket-proxy';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
@@ -25,7 +26,7 @@ import { supplyBill, type BillRow } from '../../planner/src/supply-bill';
 export const SCOREBOARD_MAX_AGE_MS = 600_000;
 export const scoreboardFile = (root = repoRoot): string => join(liveRoot(root), 'scoreboard.json');
 
-const SERVER = 'rs-sdk-demo.fly.dev', RANK_AGE = 3_600_000, STOCK_AGE = 300_000;
+const RANK_AGE = 3_600_000, STOCK_AGE = 300_000;
 const dated = (at: unknown, now: number): at is number => typeof at === 'number' && Number.isFinite(at) && at > 0 && at <= now;
 const fresh = (at: unknown, now: number) => dated(at, now) && now - at < RANK_AGE;
 const positive = (n: unknown): n is number => Number.isSafeInteger(n) && Number(n) > 0;
@@ -36,7 +37,7 @@ function evidence(source: string, at: unknown, now: number, gap?: string): GoalE
     return { source, at: dated(at, now) ? at : null, ageMs: dated(at, now) ? now - at : null, ...(gap ? { gap } : {}) };
 }
 const snapshotTime = (s: any) => typeof s?.takenAt === 'string' ? Date.parse(s.takenAt) : NaN;
-const compatibleSnapshot = (s: any) => s?.base === 'https://' + SERVER && s.tickMs === 400 && Array.isArray(s.boards);
+const compatibleSnapshot = (s: any) => s?.base === LIVE_BASE && s.tickMs === 400 && Array.isArray(s.boards);
 const record = (s: any, board: string) => compatibleSnapshot(s)
     ? s.boards.find((b: any) => boardKey(String(b?.board)) === boardKey(board))?.rows?.find((r: any) => r?.rank === 1 && positive(r.ticks))
     : undefined;
@@ -50,11 +51,11 @@ export function observedGoalRanks(statuses: readonly any[], snapshots: readonly 
         if (!prior || r.at > prior.at) chosen.set(id, { ...r, account: key(r.account) });
     };
     for (const s of statuses) {
-        if (s?.practice || key(String(s?.server)) !== SERVER || typeof s?.name !== 'string' || !owned.has(key(s.name))) continue;
+        if (s?.practice || key(String(s?.server)) !== LIVE_SERVER || typeof s?.name !== 'string' || !owned.has(key(s.name))) continue;
         for (const r of Array.isArray(s.ranks) ? s.ranks : []) {
             const at = Object.hasOwn(r ?? {}, 'at') ? r.at : s.ranksAt;
             if (!r || typeof r.board !== 'string' || !positive(r.rank) || !fresh(at, now) || r.practice
-                || (Object.hasOwn(r, 'server') && key(String(r.server)) !== SERVER)
+                || (Object.hasOwn(r, 'server') && key(String(r.server)) !== LIVE_SERVER)
                 || ['name', 'account'].some(k => Object.hasOwn(r, k) && key(String(r[k])) !== key(s.name))) continue;
             add({ account: s.name, board: r.board, rank: r.rank, at, source: sourceStatus(s) });
         }
@@ -91,15 +92,15 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
     let owners: ReturnType<typeof loadOwners> = new Map();
     try { owners = loadOwners(join(fleetPath, 'owners.json')); } catch { mainEvidence.push(ev('fleet/owners.json', undefined, 'Ownership registry unreadable')); }
     const live = statuses.filter(s => {
-        if (typeof s?.name !== 'string' || !/^[A-Za-z0-9]{1,12}$/.test(s.name) || s.practice || key(String(s.server)) !== SERVER || !dated(s.at, now)) return false;
+        if (typeof s?.name !== 'string' || !/^[A-Za-z0-9]{1,12}$/.test(s.name) || s.practice || key(String(s.server)) !== LIVE_SERVER || !dated(s.at, now)) return false;
         const owner = owners.get(key(s.name));
-        return (!owner || owner.server === SERVER) && (!owner || (s.side ?? mySide()) === owner.side);
+        return (!owner || owner.server === LIVE_SERVER) && (!owner || (s.side ?? mySide()) === owner.side);
     });
     // The caller supplies canonical rows; duplicate equal-account observations cannot turn into extra stock or levels.
     const byName = new Map<string, any>();
     for (const s of live) { const prior = byName.get(key(s.name)); if (!prior || s.at > prior.at) byName.set(key(s.name), s); }
     const rows = [...byName.values()];
-    const owned = new Set([...rows.map(s => key(s.name)), ...[...owners].filter(([, o]) => o.server === SERVER).map(([name]) => name)]);
+    const owned = new Set([...rows.map(s => key(s.name)), ...[...owners].filter(([, o]) => o.server === LIVE_SERVER).map(([name]) => name)]);
     const ranks = observedGoalRanks(rows, [{ source: mainSource, value: mainSnapshot }, { source: specialistSource, value: specialistSnapshot }], owned, now);
     const mainRank = ranks.find(r => r.account === 'haggis' && boardKey(r.board) === 'overall');
     let modelTicks: number | null = null, demands: Demand[] = [];
@@ -178,7 +179,7 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
             const name = typeof entry === 'string' ? entry : entry?.account;
             if (typeof name !== 'string' || !/^[A-Za-z0-9]{1,12}$/.test(name) || key(name) === 'haggis') continue;
             const account = key(name), owner = owners.get(account);
-            if ((owner?.side ?? 'local') !== ownerSide || owner && owner.server !== SERVER) continue;
+            if ((owner?.side ?? 'local') !== ownerSide || owner && owner.server !== LIVE_SERVER) continue;
             roster.add(account);
             const build = typeof entry === 'object' ? entry.build : p.builds?.[name] ?? p.builds?.[account];
             if (typeof build === 'string') builds.set(account, build);
@@ -187,7 +188,7 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
     // The roster rule of packages/core/src/army-roster.ts for this side's own accounts. Another side's rule accounts
     // count when that side publishes them in its plan's `army` (fleet-sync planView).
     const handJobs = handNamed(Array.isArray(plans[0]?.value?.jobs) ? plans[0]!.value.jobs : [], side);
-    for (const account of ruleRoster(rows.filter((s: any) => owners.get(key(s.name))?.server === SERVER), n => owners.get(key(n))?.side === side, handJobs)) roster.add(account);
+    for (const account of ruleRoster(rows.filter((s: any) => owners.get(key(s.name))?.server === LIVE_SERVER), n => owners.get(key(n))?.side === side, handJobs)) roster.add(account);
     const accounts: ArmyAccount[] = [...roster].sort().map(account => {
         const s = byName.get(account), levels = Object.fromEntries(COMBAT_SKILLS.map(name => {
             const observations = (Array.isArray(s?.skills) ? s.skills : []).filter((k: any) => key(String(k?.name)) === key(name));
@@ -204,7 +205,7 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
     armyEvidence.push(ev('.practice/live/status; fleet/snapshots', undefined, 'Missing level observations are unverified target levels, not measured level deficits; no accepted Wilderness-control receipt'));
     // Kill receipts of this machine (packages/core/src/kill-receipt.ts): a receipt gives credit only when its own fields
     // also say live. With no credited receipt the count stays unknown.
-    const killSource = '.practice/kill-receipts/live', verdicts = readKillReceipts({ root: join(practiceRoot(root), 'kill-receipts'), server: SERVER, owned, now });
+    const killSource = '.practice/kill-receipts/live', verdicts = readKillReceipts({ root: join(practiceRoot(root), 'kill-receipts'), server: LIVE_SERVER, owned, now });
     const kills: ArmyKill[] = verdicts.filter(v => v.credited && v.receipt).map(v => ({ account: key(v.receipt!.account), victim: v.receipt!.victim, at: v.receipt!.at, wilderness: v.receipt!.wilderness, multi: v.receipt!.multi, feedMatched: v.receipt!.feed ? v.receipt!.feed.matched : null, receipt: relative(root, v.file).replaceAll('\\', '/') }));
     const refused = verdicts.filter(v => !v.credited), refusedWhy = [...new Set(refused.map(v => v.reason))].sort().join(', ');
     armyEvidence.push(ev(killSource, kills.length ? Math.max(...kills.map(k => k.at)) : undefined, `${kills.length ? `${kills.length} credited live kill receipts on this machine` : 'No credited live player-kill receipt on this machine'}${refused.length ? `; ${refused.length} refused (${refusedWhy})` : ''}; receipts of other fleet sides are not read`));
@@ -309,7 +310,7 @@ export function buildScoreboard(root = repoRoot, now = Date.now(), fleetDir = sc
     const side = mySide();
     const statuses = fleetStatusRows(localStatusRows(root), readSnapshotFiles(join(fleetDir, 'snapshots')), ownerOfIn(fleetDir), side);
     const goals = buildOwnerGoals({ root, now, statuses, questNames: questTargetNames(root), fleetDir });
-    const liveRows = statuses.filter(s => key(String(s?.name)) !== 'haggis' && !s?.practice && key(String(s?.server)) === SERVER && dated(s?.at, now));
+    const liveRows = statuses.filter(s => key(String(s?.name)) !== 'haggis' && !s?.practice && key(String(s?.server)) === LIVE_SERVER && dated(s?.at, now));
     const skills = SKILLS.map(id => {
         const skill = id[0]!.toUpperCase() + id.slice(1);
         const levels = liveRows.flatMap(s => (Array.isArray(s.skills) ? s.skills : []).filter((k: any) => key(String(k?.name)) === id && Number.isInteger(k.level) && k.level >= 1 && k.level <= 99).map((k: any) => k.level as number));

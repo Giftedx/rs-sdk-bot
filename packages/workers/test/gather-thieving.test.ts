@@ -9,7 +9,7 @@ import * as walking from '../../core/src/walk';
 import { walkPath, type PathDeps } from '../../core/src/walk';
 import { isNoProgressFailure } from '../../practice/src/supervise';
 import { classify } from '../../practice/src/supervise-host';
-import { watchProductionLife } from '../../../scripts/microbot-c-lifetime';
+import { watchProductionLife } from '../../core/src/production-life';
 import { runBankProfile } from '../../../scripts/microbot-bank-jobs';
 import { monitoredPlayer } from '../src/pvp/monitor';
 import { BotActions } from '../../../vendor/rs-sdk/sdk/actions';

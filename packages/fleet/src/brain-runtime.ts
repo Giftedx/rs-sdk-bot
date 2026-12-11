@@ -1,6 +1,7 @@
 // Brain runtime bridge for fleet controllers: drains OperatorCommands cleanly,
 // loads WorldSnapshot + DemandEngine + AccountPlanner + FleetScheduler,
 // applies short-TTL account overrides, and publishes validated FleetState JSON.
+import { LIVE_SERVER } from '../../core/src/websocket-proxy';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { mySide } from '../../core/src/fleet';
@@ -161,7 +162,6 @@ export interface BrainCycleResult {
     readonly overrides: Readonly<Record<string, AccountOverrideRecord>>;
 }
 
-const DEFAULT_LIVE_SERVER = 'rs-sdk-demo.fly.dev';
 const SAFE_OPERATOR_COMMAND_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const BLOCKED_OVERRIDE_REASON_RE =
     /^(?:protected_clock|campaign_|system_hold:|paused_owner|dead|in_trade|all_candidates_quarantined|quarantined)|:(?:protected_clock|max_level_cap|cooldown_active|capacity_full|invalid_config)\b/;
@@ -819,6 +819,7 @@ export function applyActivityOverridesToPlan(
         // muster, went fishing once a cooldown blocked the override.
         const holdIdle = (why: string) => {
             if ((nextAccountPlans[acct.name]?.steps.length ?? 0) === 0) return;
+            if (alreadySelected) usedSlots -= 1;
             nextAccountPlans[acct.name] = { account: acct.name, steps: [], scorePerHour: 0, idleReason: `override ${ov.activityId} blocked: ${why}` };
             removeAccountFromSpots(acct.name);
             overriddenRecipients.add(acct.name.toLowerCase());
@@ -1032,7 +1033,7 @@ export function runBrainCycle(opts: BrainCycleOptions = {}): BrainCycleResult {
     const root = resolve(opts.root ?? repoRoot);
     const now = opts.now ?? Date.now();
     const side = opts.side ?? mySide();
-    const server = (opts.server ?? DEFAULT_LIVE_SERVER).toLowerCase();
+    const server = (opts.server ?? LIVE_SERVER).toLowerCase();
     const persist = opts.persist !== false;
     const consumeCommands = opts.consumeCommands ?? persist;
 

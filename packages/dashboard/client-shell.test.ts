@@ -339,7 +339,7 @@ function fleetWall(bots:any[],start:{sel?:string|null,free?:boolean,other?:strin
  const st=(b:any)=>b.inWorld&&b.fresh&&b.action!=='idle'?['on','playing']:['wd','in world'];
  const frame={contentWindow:{postMessage:(m:any)=>log.push(m)},rect:{left:0,top:48,width:1048,height:757},getBoundingClientRect(){return this.rect;}};
  const hud=dom.createElement('div'),wallButton=dom.createElement('button');
- const api=new Function('S','VIEWER','window','MARK','st','$','focusSay','focusOpen','focus','focusNote','log','safeName','phoneWidth','document','hud','wallButton','localStorage','writeLink','requestAnimationFrame',`
+ const api=new Function('S','VIEWER','window','st','$','focusSay','focusOpen','focus','focusNote','log','safeName','phoneWidth','document','hud','wallButton','localStorage','writeLink','requestAnimationFrame',`
   let keysOpened=0;window.atlasWallKeys=()=>{keysOpened++;};
   let mode=${JSON.stringify(start.mode??'3d')},sel=${JSON.stringify(start.sel??null)},wall=null,wallLinked=false,linkRead=true,tourTimer=${start.touring?'setInterval(()=>{},1e9)':'null'},focusRowsHtml='',flightTo=null,sentMaxLevel=2,warmSent='x',rswFor=sel,paints=0,renders=0,depletedNow={list:[]};
   const TOUR_MS=45000,tourStep=()=>{},focusPaint=()=>{paints++;},render=()=>{renders++;};
@@ -349,7 +349,7 @@ function fleetWall(bots:any[],start:{sel?:string|null,free?:boolean,other?:strin
    press:wallPress,frameKey:wallFrameKey,neighbour:wallNeighbour,rects:wallRects,prefs:wallPrefs,prefsRead:wallPrefsRead,linkRead:wallLinkRead,linkWrite:wallLinkWrite,layoutTo:wallLayout,
    wall:()=>wall&&{layout:wall.layout,main:wall.main,focus:wall.focus,names:wall.names.slice(),hover:wall.hover},tiles:()=>new Map([...wallTiles].map(([n,t])=>[n,t])),root:wallRoot,tools:wallTools,keysOpened:()=>keysOpened,pin:wallPin,sharesAt:wallSharesAt,edges:wallEdges,ratioAt:wallRatioAt,grip:wallGrip,ghost:wallGhost,
    page:()=>({sel,free:window.atlasFreeCamera,other:window.atlasFollowOther,touring:!!tourTimer,sentMaxLevel,warmSent,rswFor,renders}),setMode:m=>setMode(m),stopTour:()=>clearInterval(tourTimer)};`)
-  (S,VIEWER,window,'⟦MAIN⟧',st,()=>frame,(t:string)=>said.push(t),()=>{},{classList:classes},{classList:classes},log,(n:string)=>String(n).replaceAll('⟦MAIN⟧','Main · reserved'),phone,{createElement:dom.createElement},hud,wallButton,store,()=>links.push(1),(f:Function)=>frames.push(f));
+  (S,VIEWER,window,st,()=>frame,(t:string)=>said.push(t),()=>{},{classList:classes},{classList:classes},log,(n:string)=>String(n),phone,{createElement:dom.createElement},hud,wallButton,store,()=>links.push(1),(f:Function)=>frames.push(f));
  // The viewer's report of the layout for the asked names, and the frame that shows it. Times are ms after the page's time origin.
  const grid=(names:string[],cols=2,w=500,h=300)=>names.map((name,i)=>({name,x:(i%cols)*(w+4),y:Math.floor(i/cols)*(h+4),w,h}));
  const laid=(rects:any[],more:any={})=>{api.message({viewerMultiLayout:{mode:'grid',main:null,focus:null,rects,animating:false,ms:0,at:performance.timeOrigin,...more}});for(const f of frames.splice(0))f(more.frameAt??0);};
@@ -542,7 +542,7 @@ test('the layout, the main view and a hand-made order stay in the browser storag
  for(const text of ['{','null','[1]','{"layout":"spiral","main":"<b>","order":["Ann",5,"<i>"]}']){
   const odd=fleetWall(bots(),{store:fakeStore({'atlas-wall':text})});odd.start();expect(odd.log).toEqual(opening(['Ann','Bob','Cat','Dan']));
  }
- expect(w.prefsRead('{"layout":"columns","main":"⟦MAIN⟧","order":["Bob","⟦MAIN⟧"]}')).toEqual({layout:'columns',main:'⟦MAIN⟧',order:['Bob','⟦MAIN⟧'],ratio:0.62,locked:[],shares:{grid:{rows:[],cols:[]},columns:{rows:[],cols:[]}},strip:0});
+ expect(w.prefsRead('{"layout":"columns","main":"IronHaggis","order":["Bob","IronHaggis"]}')).toEqual({layout:'columns',main:'IronHaggis',order:['Bob','IronHaggis'],ratio:0.62,locked:[],shares:{grid:{rows:[],cols:[]},columns:{rows:[],cols:[]}},strip:0});
  expect(w.prefsRead('{"ratio":0.7,"locked":["Bob",5,"<i>"]}')).toMatchObject({ratio:0.7,locked:['bob']});
  expect(w.prefsRead('{"ratio":0.95}')).toMatchObject({ratio:0.62});
 });
@@ -606,26 +606,17 @@ test('the gap of the Main and stack layout sizes the main view between 50 and 80
 });
 const w0=fleetWall([inWorld('Ann')]);
 
-test('the hidden account goes to the viewer and comes back as its mark only',()=>{
- const store=fakeStore(),w=fleetWall([inWorld('⟦MAIN⟧',{fresh:true}),inWorld('Ann')],{store});w.start();
- expect(w.log).toEqual(opening(['⟦MAIN⟧','Ann']));
- w.message({viewerMulti:{names:['⟦MAIN⟧','Ann'],shown:['⟦MAIN⟧'],offline:[]}});
- expect(w.label().join(' ')).not.toContain('MAIN');
- // The frame of that view shows the reserved label. A reply that puts another name in its place is not taken.
- w.laid([{name:'Secret',x:0,y:0,w:500,h:300},{name:'Ann',x:504,y:0,w:500,h:300}]);expect(w.tiles().size).toBe(0);
- w.laid(w.grid(['⟦MAIN⟧','Ann']));
- expect([...w.tiles().values()].map((t:any)=>t.name.textContent)).toEqual(['Main · reserved','Ann']);
- // The keys, the storage and the link hold the mark and nothing else for that account.
- w.press('ArrowRight',false);w.press('ArrowLeft',true);w.press(' ',false);
- const q=new URLSearchParams();w.linkWrite(q);
- expect(q.get('wm')).toBe('Ann');expect(JSON.parse(store.data['atlas-wall']).order).toEqual(['Ann','⟦MAIN⟧']);
- const seen=JSON.stringify([w.log,store.data,q.toString(),w.dom.all.map((e:any)=>[e.textContent,e.title,e.innerHTML,e.dataset,e.attrs])]);
- expect(seen).not.toContain('Secret');expect(seen.replaceAll('⟦MAIN⟧','')).not.toMatch(/MAIN/);
- w.message({viewerMultiPick:'⟦MAIN⟧',index:1});w.message({viewerMultiPick:'⟦MAIN⟧',index:1});
- expect(w.log.slice(-3)).toEqual([{multiFocus:'⟦MAIN⟧'},{multi:[]},{pick:'⟦MAIN⟧'}]);
- expect(w.said.at(-1)).toBe('Now watching Main · reserved');
+test('the main account and IronHaggis go to the viewer and come back by name',()=>{
+ const store=fakeStore(),w=fleetWall([inWorld('Haggis',{fresh:true}),inWorld('IronHaggis'),inWorld('Ann')],{store});w.start();
+ expect(w.log).toEqual(opening(['Haggis','Ann','IronHaggis']));
+ w.laid(w.grid(['Haggis','Ann','IronHaggis']));
+ expect([...w.tiles().values()].map((t:any)=>t.name.textContent)).toEqual(['Haggis','Ann','IronHaggis']);
+ w.message({viewerMultiPick:'IronHaggis',index:2});w.message({viewerMultiPick:'IronHaggis',index:2});
+ expect(w.log.slice(-3)).toEqual([{multiFocus:'IronHaggis'},{multi:[]},{pick:'IronHaggis'}]);
+ expect(w.said.at(-1)).toBe('Now watching IronHaggis');
+ expect(JSON.stringify([w.log,store.data])).not.toContain('⟦');
  // The page takes the name from its own list: text in a reply never becomes a follow target.
- const own=fleetWall([inWorld('Ann'),inWorld('Bob')]);own.start();own.message({viewerMultiPick:'⟦MAIN⟧',index:1});own.message({viewerMultiPick:'⟦MAIN⟧',index:1});
+ const own=fleetWall([inWorld('Ann'),inWorld('Bob')]);own.start();own.message({viewerMultiPick:'Bob',index:1});own.message({viewerMultiPick:'Bob',index:1});
  expect(own.log.at(-1)).toEqual({pick:'Bob'});
 });
 
@@ -2191,11 +2182,11 @@ test('wildernessWatchBox highlights rivals within attack range of our Wilderness
  const hsHtml=new Function('S','E','safeName','window',`${hsCode};return wildernessHotspotsBox();`)(
   {
    wildernessOverlay:{bands:[{label:'Lvl 1–20 (Tele)',colour:'#86c862',note:'Tele'},{label:'Lvl 21–30 (Glory)',colour:'#e8a844',note:'Glory'},{label:'Lvl 31+ (Deep Wild)',colour:'#e05347',note:'Blocked'}],hotspots:[{label:'Wilderness Edge',x:3094,z:3520,wild:1,note:'Ditch'},{label:"Rogue's Castle",x:3285,z:3930,wild:52,note:'Castle'}],resolveTarget:(b:any)=>b.target||null},
-   bots:[{name:'⟦MAIN⟧',inWorld:true,pos:{x:3094,z:3520,level:0},target:{x:3098,z:3955,label:'Mage Bank'}}],
+   bots:[{name:'IronHaggis',inWorld:true,pos:{x:3094,z:3520,level:0},target:{x:3098,z:3955,label:'Mage Bank'}}],
   },
-  String,(n:string)=>String(n).replaceAll('⟦MAIN⟧','Main · reserved'),{});
+  String,(n:string)=>String(n),{});
  expect(hsHtml).toContain('Lvl 1–20 (Tele)');expect(hsHtml).toContain('Wilderness Edge');expect(hsHtml).toContain("Rogue's Castle");
- expect(hsHtml).toContain('Main · reserved');expect(hsHtml).toContain('Mage Bank (3098, 3955)');expect(hsHtml).not.toContain('Haggis');
+ expect(hsHtml).toContain('IronHaggis');expect(hsHtml).toContain('Mage Bank (3098, 3955)');
 });
 
 test('dashboard skills list matches the 19 skills of 2004 rev 225',()=>{
@@ -2293,7 +2284,7 @@ test('Gear Advisor handles rev 289 ID tiers, quests, tools, operator privacy and
   const win:any={atlasOperator:()=>owner};
   const env={
    account:()=>bot,S:{bots:[bot],roster:[],world:{tickMs:600},capacity:{fresh:true,active:15,cap:25,freeGB:6.8,headroomGB:2.8,queued:0},diagnostics:{failLoops:[],leases:[]}},
-   E:String,safeName:(n:string)=>String(n).replaceAll('⟦MAIN⟧','Main · reserved'),icon:(i:any)=>`[${i?.id??i?.name}]`,asset:String,age:()=>'5s',
+   E:String,safeName:(n:string)=>String(n),icon:(i:any)=>`[${i?.id??i?.name}]`,asset:String,age:()=>'5s',
    equipmentValue:(t:any,i:any)=>t?.[i?.id]??t?.[i?.name],itemBonusData:{1333:[7,45,-2,0,0,0,1,0,0,0,44,0,0],1135:[0,0,0,0,15,0,32,0,0,0,0,0,0]},weaponSpeedData:{1333:4},
    wornBonuses:(b:any)=>b.equipmentObserved===false?null:[7,45,-2,0,15,0,33,0,0,0,44,0,0],curLevel:()=>70,maxHit:(lv:number,s:number,st:number)=>Math.floor(((lv+8+st)*(s+64)+320)/640),
    bestSpell:()=>null,wildLevel:()=>0,inMulti:()=>false,pvpState:()=>null,hud:{querySelector:()=>null},$:(s:string)=>els.get(s),
@@ -2359,11 +2350,11 @@ test('Wilderness & PvP HUD displays skull bracket, multiway crossed swords, sa_e
  const block=shell.slice(shell.indexOf('  // Gear & Upgrade Advisor:'),shell.indexOf('  new MutationObserver(followTitle)'));
  const wildHelpers=shell.slice(shell.indexOf('  const wildLevel=p=>'),shell.indexOf('  function pvpState('));
  const multiLines=[[3064,3872,3064,3888,0],[3072,3872,3072,3888,0],[3064,3872,3072,3872,0],[3064,3888,3072,3888,0]];
- const run=(bot:any,owner=true,diag={failLoops:[{name:'⟦MAIN⟧',goal:'pk',error:'no food',runs:4,medianSec:9,lastAt:1000}],leases:[{side:'cloud',host:'c1',pid:12,at:100,ageMs:1_200_000,stale:true}]})=>{
+ const run=(bot:any,owner=true,diag={failLoops:[{name:'IronHaggis',goal:'pk',error:'no food',runs:4,medianSec:9,lastAt:1000}],leases:[{side:'cloud',host:'c1',pid:12,at:100,ageMs:1_200_000,stale:true}]})=>{
   const pvpEl:any={hidden:true,innerHTML:'',_h:''},diagEl:any={hidden:true,innerHTML:'',_h:''};
   const env={
    account:()=>bot,S:{bots:[bot],roster:[['Enemy',3070,3880,0,100]],world:{tickMs:600},capacity:{fresh:true,active:14,cap:25,freeGB:6.8,headroomGB:2.8,queued:1},diagnostics:diag},
-   E:String,safeName:(n:string)=>String(n).replaceAll('⟦MAIN⟧','Main · reserved'),icon:String,asset:String,age:(ms:number)=>Math.round(ms/60000)+'m',ago:(ms:number)=>Math.round(ms/60000)+'m',multiLines,
+   E:String,safeName:(n:string)=>String(n),icon:String,asset:String,age:(ms:number)=>Math.round(ms/60000)+'m',ago:(ms:number)=>Math.round(ms/60000)+'m',multiLines,
    equipmentValue:()=>null,itemBonusData:{},weaponSpeedData:{},wornBonuses:()=>null,curLevel:()=>70,maxHit:()=>10,bestSpell:()=>null,
    pvpState:(b:any)=>({wild:46,multi:true,threats:[{name:'Enemy',combat:100}]}),hud:{querySelector:(s:string)=>s==='.game-pvp-hud'?pvpEl:null},$:(s:string)=>s==='#client-diag'?diagEl:null,
    window:{atlasOperator:()=>owner},fetch:undefined,
@@ -2392,7 +2383,7 @@ test('Wilderness & PvP HUD displays skull bracket, multiway crossed swords, sa_e
  expect(active.diagHtml).toContain('(11 free)');
  expect(active.diagHtml).toContain('RAM <b>+2.8G</b>');
  expect(active.diagHtml).toContain('<b>1</b> loop');
- expect(active.diagHtml).toContain('Main · reserved');
+ expect(active.diagHtml).toContain('IronHaggis');
  expect(active.diagHtml).toContain('<b>1</b> stale lease');
  // Unreported sa_energy and prayers stay n/r rather than fabricating values; outside multiway shows Single; spectator hides title diagnostics.
  const minimal=run({name:'Tribrid',inWorld:true,combat:90,pos:{x:3090,z:3536,level:0},equipment:[{slot:3,name:'Magic shortbow'}]},false);
@@ -2445,13 +2436,13 @@ test('HUD layering clears desktop opponent/XP globes and infoboxes track b.live 
  const code=shell.slice(shell.indexOf('  function infoboxes(){'),shell.indexOf('  // Board progress'));
  const el:any={innerHTML:''};
  let curBot:any={name:'Scout',inWorld:true,live:{x:3100,z:3550,level:0,seen:Date.now()},skills:[],combat:80};
- const threat={name:'⟦MAIN⟧',combat:81,dist:4};
+ const threat={name:'Haggis',combat:81,dist:4};
  const run=new Function('S','account','hud','E','asset','skillFile','dur','age','realSkill','safeName','wildLevel','pvpState',code+';return infoboxes;')(
   {bots:[curBot,{name:'Buddy',inWorld:true}],roster:[['Scout',3100,3550,0,80],['Buddy',3104,3552,0,70],['Outsider',3110,3545,0,75]]},
   ()=>curBot,
   {querySelector:()=>el},
   String,(n:string)=>n,(n:string)=>n.toLowerCase(),String,String,()=>true,
-  (n:string)=>n==='⟦MAIN⟧'?'Main · reserved':n,
+  (n:string)=>String(n),
   ()=>3,
   ()=>({wild:3,multi:false,threats:[threat]}),
  );
@@ -2459,8 +2450,7 @@ test('HUD layering clears desktop opponent/XP globes and infoboxes track b.live 
  expect(el.innerHTML).toContain('2 players within 15 tiles · 1 ours');
  curBot={...curBot,pos:{x:3100,z:3550,level:0}};
  run();
- expect(el.innerHTML).toContain('Main · reserved (81, 4 tiles)');
- expect(el.innerHTML).not.toContain('⟦MAIN⟧');
+ expect(el.innerHTML).toContain('Haggis (81, 4 tiles)');
 });
 
 test('XP Tracker archives positive session XP/EHP on reset across account keys and clears history on demand',()=>{

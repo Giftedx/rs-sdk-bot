@@ -6,13 +6,13 @@
 // every item it uses is obtainable: held by an owned account, sold by a shop, offered on the GE, or made by another
 // rung some owned account can do. A quest gate does not remove a rung; it is a blocker to clear.
 // Usage: bun packages/planner/src/unlock-bill.ts   writes .practice/coordinator/unlock-bill.json
-// GE prices (https://rs-sdk-demo.fly.dev/api/market/items/<id>, 2 per second) are kept in
+// GE prices (LIVE_BASE/api/market/items/<id>, 2 per second) are kept in
 // .practice/coordinator/market-prices.json and read again after PRICE_TTL_MS.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { liveHelperStatuses } from './supply-bill';
 import { MARKET_FILE, marketQuotes } from '../../core/src/market-cache';
-import { gameDialAddress } from '../../core/src/websocket-proxy';
+import { gameDialAddress, LIVE_BASE } from '../../core/src/websocket-proxy';
 import type { Rate } from '../../knowledge/src/ladders';
 import { loadItems, loadShops, loadSkillTools } from '../../knowledge/src/runtime-catalog';
 
@@ -237,7 +237,7 @@ export async function marketPrices(base = root, now = Date.now(), get: (url: str
         if (quote && !(saved[n] && saved[n]!.at >= quote.at && saved[n]!.at <= now)) saved[n] = quote;
         if (saved[n] && saved[n]!.at <= now && now - saved[n]!.at < PRICE_TTL_MS) continue;
         try {
-            const r = await get(gameDialAddress(`https://rs-sdk-demo.fly.dev/api/market/items/${id}`));
+            const r = await get(gameDialAddress(`${LIVE_BASE}/api/market/items/${id}`));
             saved[n] = { at: now, ask: r.ask ?? null, bid: r.bid ?? null, sell: r.sellQuantity ?? 0 };
         } catch { /* unpriced */ }
         await pause(550);

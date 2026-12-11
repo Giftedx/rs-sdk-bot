@@ -3,8 +3,8 @@ import {spawnSync} from 'node:child_process';
 import {closeSync,existsSync,mkdirSync,mkdtempSync,openSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {AGENT_LOG_DIRECT,agentAlive,agentDaemonEnv,agentLog,readAgentJobs,swarmBusy,syncResult,tradeEnvironment,tradeStop} from './fleet-agent';
-import {SWARM_STOP} from './swarm';
+import {AGENT_LOG_DIRECT,agentAlive,agentDaemonEnv,agentLog,readAgentJobs,swarmBusy,syncResult,tradeEnvironment,tradeStop} from '../packages/fleet/src/fleet-agent';
+import {SWARM_STOP} from '../packages/fleet/src/swarm';
 import {leanBunEnv} from '../packages/core/src/lean-bun-env';
 import {serviceWanted} from '../packages/core/src/route-query';
 

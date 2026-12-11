@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { goTo } from '../../packages/core/src/walk';
 import { waitUntil } from '../../packages/core/src/ticks';
-import { GOD_LOADOUTS, godCapeStaffConflict, type GodLoadoutSpec } from '../pk-kits';
+import { GOD_LOADOUTS, godCapeStaffConflict, type GodLoadoutSpec } from '../../packages/planner/src/pk-kits';
 import { huntOnce, restockPlan } from '../../packages/workers/src/pvp/roam';
 import {
     EDGEVILLE_BANK_TILE, escapeStep, hasVarrockTeleport, restockMarket, wearGlory, wildLevel,

@@ -345,15 +345,12 @@ type BotPathOverlay = {
     band: WildernessBandId | null;
 };
 
-export function botPathOverlays(bots: readonly any[], options: { secretName?: string; includePractice?: boolean; publicView?: boolean } = {}): BotPathOverlay[] {
-    const secret = (options.secretName ?? 'Haggis').toLowerCase();
+export function botPathOverlays(bots: readonly any[], options: { includePractice?: boolean } = {}): BotPathOverlay[] {
     const out: BotPathOverlay[] = [];
     for (const b of bots || []) {
         if (!b || typeof b !== 'object') continue;
         if (!options.includePractice && b.practice) continue;
         const rawName = String(b.name ?? '');
-        const isSecret = rawName === '⟦MAIN⟧' || rawName.toLowerCase() === secret;
-        if (options.publicView && isSecret) continue;
         const pos = b.live || b.pos;
         if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.z)) continue;
         const to = resolveBotDestination(b);
@@ -361,7 +358,7 @@ export function botPathOverlays(bots: readonly any[], options: { secretName?: st
         if (to.x === pos.x && to.z === pos.z && to.level === (pos.level ?? 0)) continue;
         const band = wildernessBandFor(to);
         out.push({
-            name: isSecret ? 'main' : rawName,
+            name: rawName,
             from: { x: Math.trunc(pos.x), z: Math.trunc(pos.z), level: Number.isFinite(pos.level) ? Math.trunc(pos.level) : 0 },
             to,
             label: to.label,

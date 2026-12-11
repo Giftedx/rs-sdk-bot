@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {readPreparationInputs,reconcilePreparation,preparationGear} from './preparation-report';
 import {questDefinitions} from '../packages/core/src/quest-status';
-import {snapshot} from '../scripts/fleet-sync';
+import {snapshot} from '../packages/fleet/src/fleet-sync';
 import {observedRouteResources} from './preparation-route-state';
 
 const server='rs-sdk-demo.fly.dev',now=1_000_000;

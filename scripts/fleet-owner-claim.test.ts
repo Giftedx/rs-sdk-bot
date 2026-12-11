@@ -4,7 +4,7 @@ import {existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
 import {tmpdir} from 'node:os';
 import {join, relative, resolve} from 'node:path';
 import {loadOwners} from '../packages/core/src/fleet';
-import {reserveFleetOwner, transferFleetOwnersLocked, withFleetDataWrite} from './fleet-owner-claim';
+import {reserveFleetOwner, transferFleetOwnersLocked, withFleetDataWrite} from '../packages/core/src/fleet-owner-claim';
 import {recoverConcurrentPlanWrite} from '../packages/core/src/plan-lock';
 
 // A git call has 20 s: beside the 11 other processes of the local gate one call passed the 5 s it had (ETIMEDOUT).

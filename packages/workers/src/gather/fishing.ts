@@ -1,4 +1,5 @@
 // Consolidated fishing module: Catherby sharks/lobsters/swordfish, staged native methods, Barbarian Village, and Lumbridge fly/cook.
+import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { isStopFilePresent } from '../stop';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -3007,7 +3008,7 @@ export function cookCourierReady(c: any, courier: string, cook: string, now: num
     return (
         typeof c?.name === 'string' &&
         c.name.toLowerCase() === courier.toLowerCase() &&
-        c.server === 'rs-sdk-demo.fly.dev' &&
+        c.server === LIVE_SERVER &&
         !c.result &&
         Number.isFinite(c.at) &&
         now - c.at >= 0 &&

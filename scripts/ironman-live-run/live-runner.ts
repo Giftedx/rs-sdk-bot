@@ -2,6 +2,7 @@
 // route-service + route-prewarm, shares one continuous session across safe consecutive single-session rows,
 // watches each stage for anomalies, and records a stage receipt (stage-receipt.ts) for each stage.
 
+import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { freemem } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -665,7 +666,7 @@ async function main(): Promise<void> {
             for (let attempt = 1; ; attempt++) {
                 release = await cachedReleaseForAsync([], ROOT);
                 try {
-                    await assertLiveWorkerReleaseAsync('rs-sdk-demo.fly.dev', {
+                    await assertLiveWorkerReleaseAsync(LIVE_SERVER, {
                         ...process.env,
                         WORKER_RELEASE: release,
                     });
