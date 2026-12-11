@@ -164,6 +164,10 @@ test('ci.yml caches Bun/route/pack across setup-practice, measure, route-key-par
     expect(measureSection).toContain('./.github/actions/setup-practice');
     expect(measureSection).toContain('.practice/hosted-rehearse/**');
     expect(measureSection).toContain('.practice/specialist-launch/**');
+    // Recovery qualification keeps each case's logs and checks, never its saves, engine data or owner scripts.
+    expect(measureSection).toContain('.practice/deliveries/*/cases/*/*.log');
+    expect(measureSection).toContain('.practice/deliveries/*/cases/*/checks.json');
+    expect(measureSection).not.toMatch(/\.practice\/deliveries\/\*\*|\.practice\/deliveries\/[^\n]*\.(sav|sqlite|ts)\b/);
 
     const paritySection = /\n  route-key-parity:[\s\S]*?(?=\n  \w[\w-]*:)/.exec(yml)?.[0] ?? '';
     expect(paritySection).toContain('./.github/actions/setup-practice');
