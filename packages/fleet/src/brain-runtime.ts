@@ -819,6 +819,7 @@ export function applyActivityOverridesToPlan(
         // muster, went fishing once a cooldown blocked the override.
         const holdIdle = (why: string) => {
             if ((nextAccountPlans[acct.name]?.steps.length ?? 0) === 0) return;
+            if (alreadySelected) usedSlots -= 1;
             nextAccountPlans[acct.name] = { account: acct.name, steps: [], scorePerHour: 0, idleReason: `override ${ov.activityId} blocked: ${why}` };
             removeAccountFromSpots(acct.name);
             overriddenRecipients.add(acct.name.toLowerCase());
