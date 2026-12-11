@@ -1,7 +1,27 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildSpikeGridReplayTiles, spikeGridBandZ, spikeGridColumnTiles } from './quest-regicide';
+import { selectQuestFood } from '../quest-sustain';
+import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, buildSpikeGridReplayTiles, regicideBankWithdrawals, spikeGridBandZ, spikeGridColumnTiles } from './quest-regicide';
+import { resolveQuestFood } from './quest-lib';
+
+describe('Regicide cooked rabbit', () => {
+    const item = (id: number, slot: number) => ({ id, slot, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] });
+    // The rabbit cooked from a Tirannwn kill sits in a slot before the Falador sharks; hitpoints 34 of 93 at eatAt 45.
+    const state = { skills: [{ name: 'Hitpoints', level: 34, baseLevel: 93 }], inventory: [item(3228, 0), item(385, 1)] };
+    const food = resolveQuestFood(REGICIDE_FOOD);
+
+    test('the sustain eats a shark, not the rabbit for the lazy guard', () => {
+        expect(selectQuestFood(state, { food, eatAt: 45 })?.item.id).toBe(3228);
+        expect(selectQuestFood(state, { food, eatAt: 45, reserved: REGICIDE_RESERVED_FOOD })?.item.id).toBe(385);
+        expect(selectQuestFood({ ...state, inventory: [item(3228, 0)] }, { food, eatAt: 45, reserved: REGICIDE_RESERVED_FOOD })).toBeNull();
+    });
+
+    test('the Falador bank gives its cooked rabbit even when the pack holds a raw one', () => {
+        expect(regicideBankWithdrawals(false).map(([re]) => re.test('Cooked rabbit'))).toEqual([false, true, false]);
+        expect(regicideBankWithdrawals(true).some(([re]) => re.test('Cooked rabbit'))).toBe(false);
+    });
+});
 
 describe('Regicide spike grid replay helper', () => {
     test('maps straight paths across all three columns using exact server band z-coords', () => {

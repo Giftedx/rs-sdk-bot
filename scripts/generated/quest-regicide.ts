@@ -105,6 +105,19 @@ export function buildSpikeGridReplayTiles(path: readonly number[]): Array<[numbe
     return tiles;
 }
 
+export const REGICIDE_FOOD: readonly number[] = [385, 379, 373, 365, 361, 329, 333, 2309, 2003];
+// The cooked rabbit is the lazy guard's quest item. The quest sustain also eats it as fallback food (heal 5), and it
+// takes the first fitting food in slot order: the rabbit cooked from a Tirannwn kill sits before the Falador sharks.
+// An eaten rabbit leaves the guard's rabbit bit clear, and the catapult only gives "Oi! Don't mess with that."
+// (quest_regicide.rs2:500-503).
+export const REGICIDE_RESERVED_FOOD: Readonly<Record<number, number>> = { [ITEM.rabbit]: 1 };
+
+// The Falador bank withdrawals. A cooked rabbit in the bank comes out even when the pack holds a raw one: the cook can
+// burn it (cooking_generic.dbrow cooking_generic_rabbit: 128-512 of 256, so half the time at Cooking 1).
+export function regicideBankWithdrawals(hasCookedRabbit: boolean): Array<[RegExp, number]> {
+    return [[/^rope$/i, 1], ...(hasCookedRabbit ? [] : [[/^cooked rabbit$/i, 1] as [RegExp, number]]), [/^coal$/i, 8]];
+}
+
 export async function runQuestRegicide(): Promise<void> {
 // RG_FROM names a debug stage. The quest sweep's start for a started journal (packages/workers/src/quest/resume.ts
 // REGICIDE_STAGES) is jN, in King Lathas's room with %regicide_quest N: the run goes through the debug blocks from
@@ -113,7 +126,7 @@ const STAGES = ['start', 'tir1', 't8', 'falador', 'up2', 'tir2', 'home',
     'j2', 'j3', 'j4', 'j5', 'j6', 'j7', 'j8', 'j9', 'j10', 'j11', 'j12', 'j13', 'j14'];
 const RESUME_BLOCK = (r: number): string => (r <= 10 ? 'start' : r === 11 ? 'falador' : 'home');
 
-const q = await openQuest({ cap: 12000, eatAt: 45, food: [385, 379, 373, 365, 361, 329, 333, 2309, 2003], burst: true });
+const q = await openQuest({ cap: 12000, eatAt: 45, food: [...REGICIDE_FOOD], reservedFood: REGICIDE_RESERVED_FOOD, burst: true });
 const START = q.stageName('RG_FROM', STAGES);
 // The journal stage of a jN start, else 0; done(n): the journal shows stage n reached.
 const R = START.startsWith('j') ? Number(START.slice(1)) : 0;
@@ -560,10 +573,9 @@ try {
             const it = q.inv().find((e: any) => e.id === id);
             if (it) await q.s.bot.depositItem(it, -1);
         }
-        const needBankReqs: Array<[RegExp, number]> = [[/^rope$/i, 1], ...(q.has(ITEM.rawRabbit) ? [] : [[/^cooked rabbit$/i, 1] as [RegExp, number]]), [/^coal$/i, 8]];
-        for (const [re, n] of needBankReqs) {
+        for (const [re, n] of regicideBankWithdrawals(q.has(ITEM.rabbit))) {
             const w = await q.s.bot.withdrawItem(re, n);
-            if (!w.success) console.log(`WARN withdraw ${re}: ${w.message}`);
+            if (!w.success && !(/rabbit/.test(re.source) && q.has(ITEM.rawRabbit))) console.log(`WARN withdraw ${re}: ${w.message}`);
         }
         const bankSet = new Set((q.st()?.bank?.items ?? []).filter((b: any) => b.count > 0).map((b: any) => (b.name ?? '').toLowerCase()));
         const free = () => 28 - q.inv().length;
