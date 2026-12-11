@@ -75,7 +75,7 @@ import {
     combatWalkTargetPersist,
     type CombatPotionPolicy,
 } from './survivability';
-import { createCombatAdmissionGuard } from './admission';
+import { altarTripSkipped, createCombatAdmissionGuard } from './admission';
 import type { CombatSession } from './types';
 import { countById } from '../../../core/src/inventory-count';
 
@@ -3171,7 +3171,8 @@ export async function runGenericCombatSession(
             }
             if (!fed && !(untilTargets && until.allHeldInBank())) throw Error(combatPackFull(s.sdk.getInventory()) ?? combatNoFood(TARGET_KEY, foodWant));
             if (!recoveringPotions && !opts.walk && (!targetConf.gatherOnly || targetConf.prayer || opts.protectIndex !== undefined) && (targetConf.prayer || (s.sdk.getState()?.prayers?.prayerLevel ?? 0) >= 10)) {
-                await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY });
+                const skip = altarTripSkipped({ targetPrayer: !!targetConf.prayer, protect: opts.protectIndex !== undefined, guard: admissionGuard });
+                await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY, skip });
             }
             if (recoveringPotions && !(await walk(conf.bankSpot.x, conf.bankSpot.z, 2))) throw Error('combat final bank position unavailable');
             if (kitChanged) await applyOpenBoardKitStyle(s, `combat ${TARGET_KEY} bank`);
@@ -3752,7 +3753,8 @@ export async function runMeleeGatherCli(
             if (s.sdk.getState()?.bank?.isOpen) await waitTicks(s, 1);
             if (!fed && !(untilTargets && until.allHeldInBank())) throw Error(combatPackFull(s.sdk.getInventory()) ?? combatNoFood(TARGET_KEY, foodWant));
             if (!recoveringPotions && (!targetConf.gatherOnly || targetConf.prayer) && (targetConf.prayer || (s.sdk.getState()?.prayers?.prayerLevel ?? 0) >= 10)) {
-                await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY });
+                const skip = altarTripSkipped({ targetPrayer: !!targetConf.prayer, protect: false, guard: admissionGuard });
+                await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY, skip });
             }
             if (recoveringPotions && !(await walk(conf.bankSpot.x, conf.bankSpot.z, 2))) throw Error('combat final bank position unavailable');
             if (kitChanged) await applyOpenBoardKitStyle(s, `combat ${TARGET_KEY} bank`);

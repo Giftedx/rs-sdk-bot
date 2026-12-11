@@ -400,4 +400,43 @@ describe('OwnKillLootGuard in core loot', () => {
         expect(isOwnKillLootBlockedResult({ success: false, reason: 'cant_reach', message: 'no route' })).toBe(false);
         expect(isOwnKillLootBlockedResult({ success: true })).toBe(false);
     });
+
+    test('the worker prefilter and the action boundary agree on each pile at the same tick', async () => {
+        // The live runner attaches the guard to the session (run-module.ts attachSessionGuards); the combat worker
+        // prefilters through a Proxy of it (melee-gather.ts canLoot: canSessionLootGroundItem).
+        const st: any = {
+            tick: 2100,
+            player: { name: 'Tester', worldX: 3107, worldZ: 9940, level: 0, combat: { targetType: 'none', targetIndex: -1 } },
+            nearbyPlayers: [{ name: 'Other', combatTargetType: 'npc', combatTargetIndex: 8 }],
+            nearbyNpcs: [
+                { index: 7, id: 181, x: 3105, z: 9941, size: 1, hp: 5 },
+                { index: 8, id: 181, x: 3112, z: 9929, size: 1, hp: 5 },
+            ],
+            inventory: [],
+            groundItems: [{ id: 227, x: 3107, z: 9944, count: 1, reachable: true }],
+        };
+        const session = makeMockSession(st);
+        attachOwnKillLootGuard(session, { log: () => {} });
+        const worker = new Proxy(session, {});
+        await worker.direct({ type: 'interactNpc', npcIndex: 7, optionIndex: 2, reason: 'SDK' });
+        st.nearbyNpcs[0].hp = 0;
+        st.nearbyNpcs[1].hp = 0;
+        st.groundItems.push({ id: 227, x: 3105, z: 9941, count: 1, reachable: true }, { id: 227, x: 3112, z: 9929, count: 1, reachable: true });
+        session.stepTick(2101);
+        const piles = [
+            { id: 227, x: 3105, z: 9941, reachable: true }, // own kill
+            { id: 227, x: 3112, z: 9929, reachable: true }, // another player's kill
+            { id: 227, x: 3107, z: 9944, reachable: true }, // on the ground before the kill
+        ];
+        for (const tick of [2102, 2190]) {
+            session.stepTick(tick);
+            for (const pile of piles) {
+                const prefilter = canSessionLootGroundItem(worker, pile);
+                const sent = await worker.direct({ type: 'pickupItem', x: pile.x, z: pile.z, itemId: pile.id, reason: 'SDK' });
+                expect({ tick, pile: `${pile.x},${pile.z}`, blocked: isOwnKillLootBlockedResult(sent) }).toEqual({ tick, pile: `${pile.x},${pile.z}`, blocked: !prefilter });
+            }
+        }
+        expect(canSessionLootGroundItem(worker, piles[0]!)).toBe(true);
+        expect(canSessionLootGroundItem(worker, piles[1]!)).toBe(false);
+    });
 });

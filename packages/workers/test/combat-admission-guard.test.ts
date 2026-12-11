@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { attackersOn, createCombatAdmissionGuard, plainFood } from '../src/combat/admission';
+import { altarTripSkipped, attackersOn, createCombatAdmissionGuard, plainFood } from '../src/combat/admission';
 import { combatAdmissionBlocker } from '../src/combat/preflight';
 import { genericCombatNpcIds } from '../src/combat/melee-gather';
 import type { CombatSession } from '../src/combat/types';
@@ -67,6 +67,27 @@ describe('combat admission guard', () => {
         expect(g.left(why)).toBeUndefined();
         expect(g.left(why)).toBeUndefined();
         expect(g.left(why)).toStartWith('no combat progress: giant danger');
+    });
+
+    test('giants that full Hitpoints cover need no Prayer, so the bank return skips the altar trip', () => {
+        const { s } = fakeSession({ hp: 99, maxHp: 99, defence: 99 });
+        const g = createCombatAdmissionGuard(s, 'giant', genericCombatNpcIds('giant'), quiet);
+        expect(g.threat?.maxHit).toBe(4);
+        expect(g.needsPrayer()).toBe(false);
+        expect(altarTripSkipped({ targetPrayer: false, protect: false, guard: g })).toBe(true);
+        // A Prayer target, a protect prayer or no admission data keeps the trip.
+        expect(altarTripSkipped({ targetPrayer: true, protect: false, guard: g })).toBe(false);
+        expect(altarTripSkipped({ targetPrayer: false, protect: true, guard: g })).toBe(false);
+        expect(altarTripSkipped({ targetPrayer: false, protect: false, guard: undefined })).toBe(false);
+    });
+
+    test('a target that the Hitpoints alone do not cover still gets the altar trip', () => {
+        const { s } = fakeSession({ hp: 60, maxHp: 60, food: 20 });
+        const wizard = createCombatAdmissionGuard(s, 'wizard', genericCombatNpcIds('wizard'), quiet);
+        expect(wizard.needsPrayer()).toBe(true);
+        expect(altarTripSkipped({ targetPrayer: false, protect: false, guard: wizard })).toBe(false);
+        const { s: weak } = fakeSession({ hp: 20, maxHp: 20, food: 20 });
+        expect(createCombatAdmissionGuard(weak, 'giant', genericCombatNpcIds('giant'), quiet).needsPrayer()).toBe(true);
     });
 
     test('helpers count food and attackers', () => {

@@ -102,7 +102,14 @@ import {
     type PocketOptions,
 } from '../src/gather';
 import {
+    DMG,
+    KNIGHT_HP_FLOOR,
+    knightEatAt,
+    knightFoodNeed,
+    knightStallDue,
+    knightSuccessesLeft,
     parseGoldfarmTargetLevel,
+    stallStealXp,
     runGoldfarmKnights,
     runGoldfarmStableSession,
 } from '../src/gather/thieving';
@@ -661,6 +668,48 @@ test('a trade-only thief never goes to the shop or the stall, also while it is u
     expect(foodTripDue({ ...due, rested: false })).toBe(false);
     expect(foodTripDue({ ...due, emptyTrips: 3 })).toBe(false);
     expect(foodTripDue({ ...due, emptyTrips: 3, shopOk: true })).toBe(true);
+});
+
+test('the knight farm eats one stun above its floor, not 12 under its maximum', () => {
+    expect(KNIGHT_HP_FLOOR).toBe(2 * DMG);
+    expect(knightEatAt(48)).toBe(KNIGHT_HP_FLOOR + DMG);
+    expect(knightEatAt(99)).toBe(KNIGHT_HP_FLOOR + DMG);
+    expect(knightEatAt(10)).toBe(2 * DMG);
+    expect(knightEatAt(17)).toBe(2 * DMG);
+});
+
+test('the knight farm goes to the stall only when the rest of its target needs food, and fills only that need', () => {
+    // A coin run that starts at 48 of 48 Hitpoints with no food: food is needed later, but no trip yet.
+    const start = { hp: 48, heldHeal: 0, attempts: 0, fails: 0, activeTicks: 0, remainingTicks: 2000, remainingSuccesses: 30 };
+    expect(knightFoodNeed(start)).toBeGreaterThan(0);
+    expect(knightStallDue({ hp: 48, heldHeal: 0, maxHp: 48, need: knightFoodNeed(start) })).toBe(false);
+    // Late in the run at 12 Hitpoints, 9 successes left at the observed 13 fails in 34 attempts: about 6 fails left.
+    const late = { hp: 12, heldHeal: 0, attempts: 34, fails: 13, activeTicks: 150, remainingTicks: 1400, remainingSuccesses: 9 };
+    const need = knightFoodNeed(late);
+    expect(knightStallDue({ hp: 12, heldHeal: 0, maxHp: 48, need })).toBe(true);
+    expect(need).toBe(18); // 2 cakes (12 each), not STALL_FILL items
+    // Enough Hitpoints above the floor for the rest of the target: no food at all.
+    expect(knightFoodNeed({ ...late, hp: 40 })).toBe(0);
+    expect(knightStallDue({ hp: 12, heldHeal: 0, maxHp: 48, need: 0 })).toBe(false);
+    // Food held above the eat line delays the trip.
+    expect(knightStallDue({ hp: 12, heldHeal: 12, maxHp: 48, need })).toBe(false);
+    // A run with no coin or level target is bounded by its tick cap.
+    expect(knightFoodNeed({ ...late, remainingSuccesses: Infinity, remainingTicks: 0 })).toBe(2 * DMG - (12 - KNIGHT_HP_FLOOR));
+    // At the floor with nothing left to do, the margin of 2 stuns still asks for food.
+    expect(knightFoodNeed({ ...late, hp: KNIGHT_HP_FLOOR + DMG, remainingSuccesses: 0 })).toBe(DMG);
+});
+
+test('knight picks made during a stall trip stay knight XP for the successes-left estimate', () => {
+    // A trip of 2 cake steals (2 x 400 XP here) and 3 knight successes in the stall-blocked fallback (3 x 2,000 XP).
+    const tripXp = 2 * 400 + 3 * 2000;
+    const stealXp = stallStealXp(tripXp, 3 * 2000);
+    expect(stealXp).toBe(800);
+    // Every knight success so far came in that fallback: the XP bound stays finite and exact.
+    expect(knightSuccessesLeft(3, tripXp - stealXp, 10_000)).toBe(5);
+    // Counting the whole trip as stall XP leaves no knight XP, and the bound is lost.
+    expect(knightSuccessesLeft(3, tripXp - stallStealXp(tripXp, 0), 10_000)).toBe(Infinity);
+    expect(knightSuccessesLeft(0, 0, 10_000)).toBe(Infinity);
+    expect(stallStealXp(100, 300)).toBe(0);
 });
 
 test('a fall in Hitpoints with no pick of its own is a guard hit', () => {
