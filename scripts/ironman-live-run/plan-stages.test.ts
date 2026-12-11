@@ -65,14 +65,13 @@ describe('the optimized-order stage plan', () => {
                 }
             }
         }
-        // Thieving runs only in coin-target knight stints (knight-coins, rune-pickaxe) and thieve-knights (99).
+        // Thieving runs only in the knight-coins stint and thieve-knights (99); other rows farm coins through coinFarmStep.
         const thieving = planStages().filter(s => {
             const spec = planRowInfo(s.id)!.spec;
             return 'steps' in spec && spec.steps.some(st => /thieving/.test(st.text));
         }).map(s => s.args![1]);
-        expect(thieving).toEqual(['knight-coins', 'thieve-knights', 'rune-pickaxe']);
+        expect(thieving).toEqual(['knight-coins', 'thieve-knights']);
         expect((PLAN_ROWS['knight-coins'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_COINS=');
-        expect((PLAN_ROWS['rune-pickaxe'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_COINS=');
         expect((PLAN_ROWS['thieve-knights'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_LEVEL=99');
     });
 
@@ -265,6 +264,15 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(500, view({ coins: 100 }))).toEqual({ error: 'row needs 400 more coins and Thieving is below 99' });
         const farm = coinFarmStep(6850, view({ coins: 850, skills: { Thieving: XP_99 } }));
         expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TICKS=${Math.ceil(6000 / KNIGHT_COINS_PER_TICK)}` });
+    });
+
+    test('rune-pickaxe farms no knight coins when the account holds the pickaxe price', () => {
+        const info = planRowInfo(planStageForRow('rune-pickaxe')!.id)!;
+        if (!('steps' in info.spec)) throw Error('expected steps');
+        expect(info.coinCost).toBe(32000);
+        expect(info.spec.steps.some(s => /thieving|TARGET_COINS/.test(s.text))).toBe(false);
+        expect(coinFarmStep(info.coinCost, view({ coins: 61339, skills: { Thieving: XP_99 } }))).toBeNull();
+        expect(coinFarmStep(info.coinCost, view({ coins: 20000, skills: { Thieving: XP_99 } }))).toMatchObject({ short: 12000 });
     });
 
     test('sweepQuestName and upcomingChainSweeps forward trailing sweep quests within a multi-quest row', () => {
