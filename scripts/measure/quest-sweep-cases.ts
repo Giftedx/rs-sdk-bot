@@ -565,6 +565,18 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:herogloves-owned-sweep', script: 'scripts/aio-quester.ts', preset: 'quest_herogloves-owned', scriptArgs: ['sweep', 'herogloves-owned'], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS['quest_herogloves-owned']!, position: { x: 2726, z: 3492, level: 0 }, inventory: [], bank: PRESETS['quest_herogloves-owned']!.inventory,
         equipment: [{ id: 1163, count: 1, slot: 0 }, { id: 1127, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }] } },
+    // Gather tours (packages/core/src/gather/execute.ts planGatherTour) from the bank where the strict route's sweep
+    // started: Doric's ores from Al Kharid with a pickaxe in the bank, Fremennik Trials' beer and onion from Catherby,
+    // Horror from the Deep's planks, tar, sand, seaweed, soda ash and molten glass from Varrock east, and Shades of
+    // Mort'ton's two ashes (two fires) from Varrock east.
+    { key: 'extra:sweep-doric-mine-alkharid', script: 'scripts/aio-quester.ts', preset: 'quest_doric', scriptArgs: ['sweep', 'doric', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_doric!, position: { x: 3269, z: 3167, level: 0 }, inventory: [], bank: [{ id: 1265, count: 1 }] } },
+    { key: 'extra:sweep-viking-gather-catherby', script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_viking!, position: { x: 2807, z: 3441, level: 0 }, inventory: (PRESETS.quest_viking!.inventory ?? []).filter(i => i.id !== 1917 && i.id !== 1957) } },
+    { key: 'extra:sweep-horror-gather-varrock', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_horror!, position: { x: 3254, z: 3420, level: 0 }, inventory: (PRESETS.quest_horror!.inventory ?? []).filter(i => ![960, 1939, 1783, 401, 1781, 1775].includes(i.id)) } },
+    { key: 'extra:sweep-mortton-ashes-varrock', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', scriptArgs: ['sweep', 'mortton', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_mortton!, position: { x: 3254, z: 3420, level: 0 }, inventory: (PRESETS.quest_mortton!.inventory ?? []).filter(i => i.id !== 592 && i.id !== 1511) } },
     // Goblin Diplomacy from the Draynor bank with no goblin mail: the three mail come from the Goblin Village goblins (10 of
     // 128, goblin.rs2 goblin_village_drop_table), not the nearer Lumbridge ones (5 of 128).
     { key: 'extra:sweep-gobdip-draynor', script: 'scripts/aio-quester.ts', preset: 'quest_gobdip', scriptArgs: ['sweep', 'gobdip'], timeoutMs: 900_000,

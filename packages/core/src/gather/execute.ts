@@ -78,6 +78,105 @@ function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): 
     ).slice(0, SOURCE_CANDIDATES);
 }
 
+// The gather tour: the order of the gathers and the source of each, chosen together, with the walk on to the
+// destination (the quest start) counted. Distances are Chebyshev tiles. A combine, burn or identify step has no place
+// of its own and runs where the bot stands. A series of kills for a drop by chance keeps its own ranking
+// (seriesSpawns weighs the kills there against the walk).
+const TOUR_MAX_GATHERS = 7;
+const TOUR_REPS = 16;
+const TOUR_SPREAD = 8;
+const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+const placeless = (g: Gather) => g.how === 'combine' || g.how === 'burn' || g.how === 'identify';
+const killSeries = (g: Gather) => g.how === 'kill' && (KILL_SOURCES[g.id]?.chance ?? 1) < 1;
+
+// The items a gather uses up: a recipe's ingredients, a use's items, a fire's logs, an NPC's price in items.
+function gatherInputs(g: Gather): number[] {
+    if (g.how === 'combine') return [...(COMBINE_SOURCES[g.id] ?? [])];
+    if (g.how === 'use') return [...(USE_SOURCES[g.id]?.uses ?? []), ...(USE_SOURCES[g.id]?.refill ? [USE_SOURCES[g.id]!.refill!.burnt] : [])];
+    if (g.how === 'burn') { const b = BURN_SOURCES[g.id]; return b ? [b.logs, ...(b.uses ? [b.uses] : [])] : []; }
+    if (g.how === 'identify') return IDENTIFY_SOURCES[g.id] ? [IDENTIFY_SOURCES[g.id]!.from] : [];
+    if (g.how === 'npc') return (NPC_SOURCES[g.id]?.needs ?? []).map(n => n.id);
+    return [];
+}
+
+// Pairs that keep their plan order: two gathers of one item (their targets add up in order), a gather and a step that
+// uses up its item, and two mine or two chop gathers (the earlier ores train the level the later rock asks).
+export function gatherKeepsOrder(a: Gather, b: Gather): boolean {
+    if (a.id === b.id) return true;
+    if (gatherInputs(b).includes(a.id) || gatherInputs(a).includes(b.id)) return true;
+    return a.how === b.how && (a.how === 'mine' || a.how === 'chop');
+}
+
+// The source tiles a gather's tour considers: the nearest from each anchor (the start and the destination), thinned to
+// one tile in each TOUR_SPREAD box. Null for a gather with no place of its own.
+export function gatherTourTiles(g: Gather, anchors: readonly Tile[], skill: (name: string) => number = () => 99): Tile[] | null {
+    if (placeless(g)) return null;
+    if (killSeries(g)) return gatherSources(g, anchors[0]!, skill).slice(0, 1);
+    const reps: Tile[] = [];
+    for (const a of anchors) {
+        for (const t of gatherSources(g, a, skill)) {
+            if (reps.length >= TOUR_REPS) break;
+            if (!reps.some(r => r.level === t.level && cheb(r, t) <= TOUR_SPREAD)) reps.push(t);
+        }
+    }
+    return reps;
+}
+
+// The cheapest walk from `t` through one source of each later gather to the destination.
+export function tourCostToGo(rest: readonly (readonly Tile[] | null)[], destination?: Tile): (t: Tile) => number {
+    const sets = rest.filter((s): s is readonly Tile[] => !!s && s.length > 0);
+    const end = (t: Tile) => (destination ? cheb(t, destination) : 0);
+    if (!sets.length) return end;
+    let v = sets[sets.length - 1]!.map(end);
+    for (let k = sets.length - 2; k >= 0; k--) {
+        const next = sets[k + 1]!, nv = v;
+        v = sets[k]!.map(u => { let m = Infinity; for (let j = 0; j < next.length; j++) m = Math.min(m, cheb(u, next[j]!) + nv[j]!); return m; });
+    }
+    const first = sets[0]!, v0 = v;
+    return t => { let m = Infinity; for (let j = 0; j < first.length; j++) m = Math.min(m, cheb(t, first[j]!) + v0[j]!); return m; };
+}
+
+// The gather order with the cheapest tour from `start` to `destination` among the orders that keep every
+// gatherKeepsOrder pair; the plan order when none is cheaper or the plan has more than TOUR_MAX_GATHERS gathers.
+export function planGatherTour(
+    gathers: readonly Gather[],
+    sets: readonly (readonly Tile[] | null)[],
+    start: Tile,
+    destination?: Tile,
+): { order: number[]; cost: number; planCost: number } {
+    const n = gathers.length, plan = gathers.map((_, i) => i);
+    const cost = (order: readonly number[]) => tourCostToGo(order.map(i => sets[i]!), destination)(start);
+    const planCost = cost(plan);
+    if (n < 2 || n > TOUR_MAX_GATHERS) return { order: plan, cost: planCost, planCost };
+    const keep: boolean[][] = gathers.map((a, i) => gathers.map((b, j) => i < j && gatherKeepsOrder(a, b)));
+    let best = plan, bestCost = planCost;
+    const order: number[] = [], used = new Array<boolean>(n).fill(false);
+    const walk = () => {
+        if (order.length === n) {
+            const c = cost(order);
+            if (c < bestCost) { bestCost = c; best = [...order]; }
+            return;
+        }
+        for (let j = 0; j < n; j++) {
+            if (used[j] || gathers.some((_, i) => !used[i] && keep[i]![j])) continue;
+            used[j] = true; order.push(j);
+            walk();
+            order.pop(); used[j] = false;
+        }
+    };
+    walk();
+    return { order: best, cost: bestCost, planCost };
+}
+
+// A gather's sources ranked by the walk to each plus the cheapest walk on through the later gathers to the destination.
+// With nothing after it the nearest-first order stands.
+export function rankSourcesForTour(sources: readonly Tile[], extra: readonly Tile[], here: Tile, toGo: ((t: Tile) => number) | null): Tile[] {
+    if (!toGo) return [...sources];
+    const all = [...sources];
+    for (const t of extra) if (!all.some(u => u.x === t.x && u.z === t.z && u.level === t.level)) all.push(t);
+    return all.map((t, i) => ({ t, i, c: cheb(here, t) + toGo(t) })).sort((a, b) => a.c - b.c || a.i - b.i).map(x => x.t);
+}
+
 const KNIFE = 946;
 const NORMAL_LOGS = 1511;
 
@@ -227,17 +326,33 @@ async function stepBurn(ctx: GatherCtx, g: Gather, before: number): Promise<Step
         console.log(`QUEST_SWEEP_BURN ${JSON.stringify({ item: g.id, at: fireAt, lit: true, used: src.uses, ok: r?.success, held: held(g.id), target })}`);
         return 'continue';
     }
-    const ashes = () => (st()?.groundItems ?? []).filter((i: any) => i.id === g.id && i.distance <= 4 && canSessionLootGroundItem(s, i)).sort((a: any, b: any) => a.distance - b.distance)[0];
-    if (!await waitUntil(s, () => !!ashes(), { timeoutTicks: FIRE_TICKS + 20 })) {
-        console.log(`QUEST_SWEEP_BURN ${JSON.stringify({ item: g.id, at: fireAt, lit: true, ashes: false, ticks: s.tick() - lit })}`);
-        return 'continue';
+    // Each fire burns 100 to 199 ticks on its own, so every fire the target needs is lit before the wait for ashes. A
+    // lit fire pushes the player off its tile (firemaking.rs2 push_player), and the next log goes down on the new tile
+    // once the fire stands; a log dropped earlier stops the strike on the first one.
+    const fires: Tile[] = [fireAt];
+    let lastLit = lit;
+    const fireNear = (at: Tile) => (st()?.nearbyLocs ?? []).some((l: any) => /^fire$/i.test(l.name) && Math.max(Math.abs(l.x - at.x), Math.abs(l.z - at.z)) <= 1);
+    while (held(g.id) + fires.length < target) {
+        if (!await waitUntil(s, () => fireNear(fires.at(-1)!), { timeoutTicks: 80 })) break;
+        const inv2 = st()?.inventory ?? [], tinder2 = inv2.find((i: any) => i.id === TINDERBOX), logs2 = inv2.find((i: any) => i.id === src.logs);
+        if (!tinder2 || !logs2) break;
+        const at2 = here(), held2 = held(src.logs);
+        await s.direct({ type: 'useItemOnItem', sourceSlot: tinder2.slot, targetSlot: logs2.slot, reason: 'SDK' });
+        if (!await waitUntil(s, () => held(src.logs) < held2, { timeoutTicks: 30 })) break;
+        fires.push(at2);
+        lastLit = s.tick();
     }
-    const targetAshes = ashes();
-    const pr: any = targetAshes ? await s.bot.pickupItem(targetAshes) : undefined;
-    if (pr && pr.success === false) return 'continue';
-    await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 15 });
-    console.log(`QUEST_SWEEP_BURN ${JSON.stringify({ item: g.id, at: fireAt, lit: true, ashes: true, ticks: s.tick() - lit, held: held(g.id), target })}`);
-    return 'wait';
+    const ashes = () => (st()?.groundItems ?? []).filter((i: any) => i.id === g.id && i.distance <= 6 && canSessionLootGroundItem(s, i)).sort((a: any, b: any) => a.distance - b.distance)[0];
+    let taken = 0;
+    while (held(g.id) < target && taken < fires.length) {
+        if (!await waitUntil(s, () => !!ashes(), { timeoutTicks: Math.max(1, FIRE_TICKS + 20 - (s.tick() - lastLit)) })) break;
+        const had = held(g.id), pr: any = await s.bot.pickupItem(ashes());
+        if (pr && pr.success === false) break;
+        if (!await waitUntil(s, () => held(g.id) > had, { timeoutTicks: 15 })) break;
+        taken++;
+    }
+    console.log(`QUEST_SWEEP_BURN ${JSON.stringify({ item: g.id, at: fireAt, fires: fires.length, lit: true, ashes: held(g.id) > before, ticks: s.tick() - lit, held: held(g.id), target })}`);
+    return held(g.id) > before ? 'wait' : 'continue';
 }
 
 // The product button of a skill menu that a use opened: the dialog form (Make X / Make 10 / Make 5 / <product> per
@@ -593,13 +708,15 @@ async function stepSpawn(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
     return 'wait';
 }
 
-// Walk to each source, nearest first, and take the item until the pack holds the planned count. A ground spawn is
-// waited on for its respawn; a source out of reach gives way to the next.
+// Walk to each source and take the item until the pack holds the planned count. The gathers run in the order of the
+// cheapest tour (planGatherTour) and each takes the source that tour ranks first; a ground spawn is waited on for its
+// respawn, and a source out of reach gives way to the next. `destination` is where the bot goes after the gathers.
 export async function gatherItems(
     s: Session,
     world: World,
-    gathers: readonly Gather[],
+    planned: readonly Gather[],
     walk: (to: Tile) => Promise<{ ok: boolean; reason?: string; detail?: string }> = to => goTo(s, world, to, accountOf(s), { legTimeoutTicks: 100 }),
+    opts: { destination?: Tile } = {},
 ): Promise<string | null> {
     const st = () => s.sdk.getState() as any;
     const held = (id: number) => count((st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count })), id);
@@ -609,7 +726,14 @@ export async function gatherItems(
     // Two gathers of one id (an onion asked for and two more for Aggie's dye) add up: each one's target is the start count
     // plus the counts of that id up to and including it, and the map holds the sum of all of them.
     const targets = new Map<number, number>();
-    const goals = gathers.map(g => { const t = (targets.get(g.id) ?? held(g.id)) + g.count; targets.set(g.id, t); return t; });
+    const planGoals = planned.map(g => { const t = (targets.get(g.id) ?? held(g.id)) + g.count; targets.set(g.id, t); return t; });
+    const start = here(), destination = opts.destination;
+    const sets = planned.map(g => gatherTourTiles(g, destination ? [start, destination] : [start], skillLevel));
+    const tour = planGatherTour(planned, sets, start, destination);
+    const gathers = tour.order.map(i => planned[i]!), tourSets = tour.order.map(i => sets[i]!), goals = tour.order.map(i => planGoals[i]!);
+    if (destination || tour.cost < tour.planCost) {
+        console.log(`QUEST_SWEEP_GATHER_TOUR ${JSON.stringify({ order: gathers.map(g => g.id), cost: tour.cost, planCost: tour.planCost, from: start, destination })}`);
+    }
     const blockedGround = new Set<string>();
     const groundKey = (item: { id: number; x: number; z: number }) => {
         const countOnTile = (st()?.groundItems ?? []).filter((i: any) => i.id === item.id && i.x === item.x && i.z === item.z).length;
@@ -624,6 +748,10 @@ export async function gatherItems(
         if (!sources.length && here().level > 0) {
             await climbDownToGround(s, st, here);
             sources = gatherSources(g, here(), skillLevel);
+        }
+        const rest = tourSets.slice(i + 1);
+        if (!placeless(g) && !killSeries(g) && (destination || rest.some(r => r?.length))) {
+            sources = rankSourcesForTour(sources, tourSets[i] ?? [], here(), tourCostToGo(rest, destination));
         }
         // Spawns lie in clusters (three egg spawns within 4 tiles beyond White Wolf Mountain): one with no route rules out
         // the rest of its cluster, so the walk moves on to the next place rather than searching the same ground again.
