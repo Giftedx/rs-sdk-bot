@@ -26,6 +26,7 @@ import {
     selectCampArrowPiles,
     selectBlueDragonFood,
     isCampStagingError,
+    eatSharkIfLow,
     collectCampArrows,
 } from '../src/combat/ranged-dragons';
 
@@ -59,8 +60,8 @@ describe('ranged-dragons helpers', () => {
         expect(stagingFoodPlan([{ id: 329, count: 149 }], 45, 70, 2)).toEqual([{ id: 329, n: 2 }]);
     });
 
-    test('blueTripFoodLimit: every trip carries 4 food unless SHARKS or KEEP_HIDES set it', () => {
-        expect(blueTripFoodLimit({ sharks: 2 })).toBe(4);
+    test('blueTripFoodLimit: every trip carries 10 food unless SHARKS or KEEP_HIDES set it', () => {
+        expect(blueTripFoodLimit({ sharks: 2 })).toBe(10);
         expect(blueTripFoodLimit({ sharks: 2, explicitSharks: true })).toBe(2);
         expect(blueTripFoodLimit({ sharks: 6, keepAllHides: true })).toBe(6);
     });
@@ -272,6 +273,24 @@ describe('camp staging error', () => {
         expect(isCampStagingError(Error(`${RANGED_CAMP_STAGING_ERROR}: position 2899,9804`))).toBe(true);
         expect(isCampStagingError(`Error: ${RANGED_CAMP_STAGING_ERROR}: kit weapon=861 ammo=884 quiver=40`)).toBe(false);
         expect(isCampStagingError(Error('auto-retaliate state unknown'))).toBe(false);
+    });
+});
+
+describe('eatSharkIfLow', () => {
+    test('the eat target stops at the account maximum Hitpoints', async () => {
+        let eats = 0;
+        const s = {
+            tick: () => 0,
+            onTick: () => () => {},
+            sdk: {
+                getState: () => ({}),
+                getSkill: () => ({ level: 50, baseLevel: 50 }),
+                getInventory: () => [{ id: 329, count: 1, slot: 0 }],
+            },
+            direct: async () => { eats++; return { success: true }; },
+        } as any;
+        expect(await eatSharkIfLow(s, 70)).toBe(0);
+        expect(eats).toBe(0);
     });
 });
 

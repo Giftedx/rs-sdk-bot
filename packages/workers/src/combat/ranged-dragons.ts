@@ -156,7 +156,11 @@ export function selectBlueArrow(
 
 // Every trip carries food: with none, one run of dragon hits off the safespot ends the stage at the flee guard (live
 // plan-46: 99 -> 26 HP with 0 food). Four pieces cost four pack slots and no ticks (one batch withdraw).
-export const BLUE_TRIP_FOOD = 4;
+export const BLUE_TRIP_FOOD = 10;
+// A blue dragon hits up to 31 off the safespot (HP_FLOOR maxHit=31): a walk off it needs one max hit plus a margin, and
+// the camp eats back above it between kills (live: a loot walk at 49 HP took two hits to 20 and ended the stage).
+export const CAMP_WALK_MIN_HP = 60;
+export const CAMP_EAT_TO_HP = 70;
 export function blueTripFoodLimit(o: { sharks: number; explicitSharks?: boolean; keepAllHides?: boolean }): number {
     return o.explicitSharks || o.keepAllHides ? o.sharks : BLUE_TRIP_FOOD;
 }
@@ -290,9 +294,11 @@ async function equipItemFromPack(s: CombatSession, id: number, slot: number): Pr
     }
 }
 
-async function eatSharkIfLow(s: CombatSession, minHp = 45): Promise<number> {
+export async function eatSharkIfLow(s: CombatSession, minHp = 45): Promise<number> {
     let eaten = 0;
-    while ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < minHp) {
+    // The target never passes the account's maximum Hitpoints: food eaten at full HP is wasted.
+    const target = () => Math.min(minHp, s.sdk.getSkill('Hitpoints')?.baseLevel ?? minHp);
+    while ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < target()) {
         const inv = s.sdk.getInventory();
         const food = BLUE_DRAGON_FOOD_TIERS
             .map(tier => inv.find(i => i.id === tier.id))
@@ -422,8 +428,9 @@ async function recoverDroppedDragonLoot(
 ): Promise<boolean> {
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const danger = () => stop() || hp() < 35 || !!s.sdk.getState()?.player?.isDead;
-    if (hp() < 40 || s.sdk.getInventory().length >= 28) return false;
-    const targets = findRecoverableDragonLoot(s.sdk.getGroundItems(), safe, wantedIds);
+    if (hp() < CAMP_WALK_MIN_HP || s.sdk.getInventory().length >= 28) return false;
+    // A pile the own-kill guard refuses is not walked to: the walk itself is the risk.
+    const targets = findRecoverableDragonLoot(s.sdk.getGroundItems().filter(i => canSessionLootGroundItem(s, i)), safe, wantedIds);
     if (targets.length === 0) return false;
     const shieldWorn = () => s.sdk.getEquipment().some(i => i.slot === 5 && i.id === ANTIDRAGON_SHIELD_ID);
     if (!shieldWorn() && heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
@@ -511,7 +518,7 @@ export async function collectCampArrows(
     const piles = () => selectCampArrowPiles(s.sdk.getGroundItems().filter(i => !refused.has(`${i.x},${i.z}`) && canSessionLootGroundItem(s, i)), safe, arrowId);
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const freeSlot = () => s.sdk.getInventory().length < 28 || s.sdk.getInventory().some(i => i.id === arrowId);
-    if (hp() < 50 || !freeSlot() || piles().length === 0 || ready()) {
+    if (hp() < CAMP_WALK_MIN_HP || !freeSlot() || piles().length === 0 || ready()) {
         console.log('RANGED_DRAGONS_ARROW_PICK skip ' + JSON.stringify({ hp: hp(), free: freeSlot(), piles: piles().length, ready: ready() }));
         return 0;
     }
@@ -689,7 +696,7 @@ export async function campBlueDragonKills(
 
     try {
         while (kills < o.kills && !o.stop()) {
-            if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 35) foods += await eatSharkIfLow(s, 45);
+            if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < CAMP_WALK_MIN_HP) foods += await eatSharkIfLow(s, CAMP_EAT_TO_HP);
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 30) break;
             await equipBowAndArrows();
             if ((quiver0()?.count ?? 0) < 100) break;
