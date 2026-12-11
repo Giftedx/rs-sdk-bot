@@ -449,6 +449,19 @@ async function recoverDroppedDragonLoot(
     return recovered;
 }
 
+export async function ensureRangedRapidStyle(s: CombatSession, stop: () => boolean = () => false): Promise<boolean> {
+    const isRapid = () => s.sdk.getState()?.combatStyle?.currentStyle === 1;
+    if (isRapid()) return true;
+    const sdkAny = s.sdk as { sendSetCombatStyle?: (style: number) => Promise<unknown> };
+    if (typeof sdkAny.sendSetCombatStyle === 'function') {
+        await sdkAny.sendSetCombatStyle(1).catch(() => undefined);
+    } else if (typeof s.direct === 'function') {
+        await s.direct({ type: 'setCombatStyle', style: 1, reason: 'SDK rapid ranged' }).catch(() => undefined);
+    }
+    if (isRapid()) return true;
+    return await waitUntil(s, () => isRapid() || stop(), { timeoutTicks: 6 }).then(() => isRapid(), () => isRapid());
+}
+
 export async function campBlueDragonKills(
     s: CombatSession,
     o: { kills: number; perKillCap: number; stop: () => boolean; hidesNeeded?: number; safe?: { x: number; z: number } },
@@ -484,9 +497,11 @@ export async function campBlueDragonKills(
                 await waitUntil(s, () => heldCount(s, arrowId) === 0 || o.stop(), { timeoutTicks: 6 });
             }
         }
+        if (want.includes(MAGIC_SHORTBOW_ID)) await ensureRangedRapidStyle(s, o.stop);
     };
     let foods = await eatSharkIfLow(s, 45);
     await equipBowAndArrows();
+    await ensureRangedRapidStyle(s, o.stop);
     const pos0 = s.sdk.getState()?.player;
     if (pos0 && (pos0.worldX !== campProfile.safe.x || pos0.worldZ !== campProfile.safe.z)) {
         await s.sdk.sendWalk(campProfile.safe.x, campProfile.safe.z);
