@@ -26,6 +26,7 @@ import {
     targetDistance,
     windowOpen,
 } from './interactions';
+import { isGameText } from '../game-messages';
 import { registerSessionPrayer, unregisterSessionPrayer } from './hold';
 import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, npcDead, protectsActiveThreat } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
@@ -282,7 +283,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         let refused = false;
         if (msgs?.length) {
             for (let i = 0; i < msgs.length; i++) {
-                const m = msgs[i], t = m.tick ?? -1, text = m.text ?? '';
+                const m = msgs[i], t = m.tick ?? -1, text = isGameText(m) ? m.text ?? '' : '';
                 if (t > refusedSeen) {
                     if (!refused && /^I'm already under attack/.test(text)) refused = true;
                     refusedSeen = t;

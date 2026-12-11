@@ -11,6 +11,7 @@ import { join, resolve } from 'node:path';
 import { openBot, finish, settle } from '../packages/core/src/bot';
 import { depositBatchFast, withdrawBatchFast } from '../packages/core/src/bank-trip';
 import { disembark, sail } from '../packages/core/src/boat';
+import { gameTextWatch } from '../packages/core/src/game-messages';
 import type { Session } from '../packages/core/src/inprocess';
 import { componentId } from '../packages/core/src/logout';
 import { resolveBotEnvPath } from '../packages/core/src/practice-paths';
@@ -800,9 +801,9 @@ async function runPrayerTo43(s: Session, targetLevel = 43): Promise<void> {
 
 async function pickpocketLumbridgeMen(s: Session, targetLevel = 14, maxTicks = 55): Promise<void> {
     const t0 = s.tick();
-    const stunCount = () => (s.sdk.getState()?.gameMessages ?? []).filter((m: any) => /you've been stunned/i.test(m.text)).length;
+    const stunWatch = () => gameTextWatch(() => s.sdk.getState()?.gameMessages, /you've been stunned/i);
     let stunUntil = -1;
-    let lastStuns = stunCount();
+    let stunned = stunWatch();
     while (skillLvl(s, 'Thieving') < targetLevel && s.tick() - t0 < maxTicks) {
         const hp = s.sdk.getSkill('Hitpoints')?.level ?? 10;
         if (hp <= 5) {
@@ -810,9 +811,8 @@ async function pickpocketLumbridgeMen(s: Session, targetLevel = 14, maxTicks = 5
             await waitTicks(s, 1);
             continue;
         }
-        const stunsNow = stunCount();
-        if (stunsNow > lastStuns) {
-            lastStuns = stunsNow;
+        if (stunned()) {
+            stunned = stunWatch();
             stunUntil = s.tick() + 8;
         }
         if (s.tick() < stunUntil) {
@@ -829,9 +829,9 @@ async function pickpocketLumbridgeMen(s: Session, targetLevel = 14, maxTicks = 5
         }
         const op = target.optionsWithIndex.find((o: any) => /^pickpocket$/i.test(o.text))!.opIndex;
         const xp0 = skillXp(s, 'Thieving');
-        const s0 = stunCount();
+        const s0 = stunWatch();
         await s.direct({ type: 'interactNpc', npcIndex: target.index, optionIndex: op, reason: 'SDK' });
-        await waitUntil(s, () => skillXp(s, 'Thieving') > xp0 || stunCount() > s0, { timeoutTicks: 5 });
+        await waitUntil(s, () => skillXp(s, 'Thieving') > xp0 || s0(), { timeoutTicks: 5 });
     }
 }
 

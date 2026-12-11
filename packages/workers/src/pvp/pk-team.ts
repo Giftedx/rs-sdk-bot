@@ -7,6 +7,7 @@
 // be kits joined by `+` (tribrid-snare-spear+tribrid-snare), taken in turn by its members.
 // Prints one `TEAM <json>` line for each group and one RESULT: wins (side A left standing), losses, draws.
 import type { Session } from '../../../core/src/inprocess';
+import { isGameText } from '../../../core/src/game-messages';
 import { RETALIATE_OFF } from '../../../core/src/combat-end';
 import { bestFood, createNeverSkullGuard, ENEMY_WEAPON_IDS, fightPlayer, getObjNames, isDying, isMulti, localPlayerSlot, neverSkullOf, nextTick, observePlayer, observeProvocations, ownSkull, PRAYER, protectedStyles, recordKillLoot, skulled, summarizeWeaponLoot, wildernessLevel, type FightOptions, type Kit } from './fight';
 import { TRIBRID_KIT } from './hunt-kits';
@@ -363,7 +364,7 @@ export async function team(a: readonly Session[], b: readonly Session[], options
             const now = s.tick();
             if (ownSkull(s.client) === true) skulledSet[key].add(s.name.toLowerCase());
             for (const msg of st?.gameMessages ?? []) { const id = msg.observationId ?? msg.tick; if (id <= seenMessage) continue; seenMessage = id;
-                if (msg.tick >= start && /already under attack|already fighting your opponent/i.test(msg.text)) refusedAt = now; }
+                if (msg.tick >= start && isGameText(msg) && /already under attack|already fighting your opponent/i.test(msg.text)) refusedAt = now; }
             const selfSlot = localPlayerSlot(s.client);
             if (skullGuard && st) {
                 const clientPlayers = (s.client as { players?: ({ faceEntity?: number; primaryAnim?: number; primaryAnimCycle?: number; primaryAnimFrame?: number } | null)[] } | undefined)?.players;

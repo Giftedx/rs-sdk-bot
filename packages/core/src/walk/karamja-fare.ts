@@ -7,6 +7,7 @@
 // 2943,3151) pays 30 coins on completion, unlocking the Musa Point -> Port Sarim ferry route.
 import { gearById } from '../../../knowledge/src/catalog-gear';
 import { itemsById } from '../../../knowledge/src/catalog-items';
+import { gameText, messageCursor } from '../game-messages';
 import { sharedLootTables, unitValue, type LootTables } from '../loot';
 import type { Tile } from '../world';
 import { waitTicks, waitUntil } from '../ticks';
@@ -294,14 +295,16 @@ export async function earnKaramjaFare(
         while (bananas().length > 0 && !stop() && !crateFull && packed < 10) {
             const b = bananas()[0]!;
             const before = bananas().length;
-            const msgCount = messages().length;
+            const cursor = messageCursor(messages());
+            const newMsgs: { text: string }[] = [];
+            const pull = () => { newMsgs.push(...gameText(cursor.next(messages()))); return newMsgs; };
             await sess.direct!({ type: 'useItemOnLoc', itemSlot: b.slot, x: KARAMJA_CRATE.x, z: KARAMJA_CRATE.z, locId: KARAMJA_CRATE.id, reason: 'SDK' });
             await waitUntil(
                 s,
-                () => stop() || bananas().length < before || messages().length > msgCount || !!sess.sdk.getDialog!()?.isOpen,
+                () => stop() || bananas().length < before || pull().length > 0 || !!sess.sdk.getDialog!()?.isOpen,
                 { timeoutTicks: 8 },
             );
-            const newMsgs = messages().slice(msgCount);
+            pull();
             if (newMsgs.some(m => /crate is already full|crate is full/i.test(m.text))) {
                 crateFull = true;
                 break;

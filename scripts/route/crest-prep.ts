@@ -1,6 +1,7 @@
 // Strict Family Crest preparation: acquires and banks cooked shrimps (315), cooked bass (365),
 // and 2x perfect gold bars (2365) from Witchaven Dungeon for sweep('crest', 'Family Crest').
 // Usage: bun scripts/route/crest-prep.ts <account>
+import { gameTextWatch } from '../../packages/core/src/game-messages';
 import type { Session } from '../../packages/core/src/inprocess';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { isShopItemDrained } from '../../packages/core/src/shop-memory';
@@ -318,15 +319,14 @@ async function cookAtCatherby(q: QuestPrepHandle, pairs: ReadonlyArray<{ rawId: 
 
 async function pullLeverMsg(q: QuestPrepHandle, label: string, lx: number, lz: number, expectMsg: RegExp): Promise<void> {
     await q.walk(`to ${label}`, [{ x: lx, z: lz, tol: 1 }]);
-    const countMatches = () => (q.st()?.gameMessages ?? []).filter((m: any) => m.type === 0 && expectMsg.test(m.text ?? '')).length;
-    const m0 = countMatches();
-    for (let i = 0; i < 6 && countMatches() <= m0; i++) {
+    const matched = gameTextWatch(() => q.st()?.gameMessages, expectMsg);
+    for (let i = 0; i < 6 && !matched(); i++) {
         await q.guard(label);
         const l = q.findLoc((k: any) => k.x === lx && k.z === lz && /lever/i.test(k.name ?? '')) ?? { id: 2421, x: lx, z: lz };
         await q.opLoc(l, 1);
-        await q.waitUntil(() => countMatches() > m0, 10);
+        await q.waitUntil(matched, 10);
     }
-    if (countMatches() <= m0) await q.fail(`crest-prep ${label} lever failed`);
+    if (!matched()) await q.fail(`crest-prep ${label} lever failed`);
 }
 
 async function passWitchavenDoor(q: QuestPrepHandle, label: string, dx: number, dz: number, sx: number, sz: number, passed: () => boolean): Promise<void> {

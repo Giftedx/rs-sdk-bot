@@ -29,6 +29,7 @@
 import { isStopFilePresent } from '../stop';
 import * as os from 'node:os';
 import { FREE_FLOOR_GB, HOST_DEFERRED_EXIT } from '../../../core/src/memory';
+import { isGameText } from '../../../core/src/game-messages';
 import { isLocalServer } from '../../../core/src/localserver';
 import type { Session } from '../../../core/src/inprocess';
 import { closeWithin } from '../../../core/src/bot';
@@ -2078,7 +2079,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
         }
         const msgs = stTick?.gameMessages;
         if (msgs?.length) {
-            for (const m of msgs) { const id = m.observationId ?? m.tick; if (id <= seenMessage) continue; seenMessage = id; if (/already under attack|already fighting your opponent/i.test(m.text)) refusedAt = tickNow; }
+            for (const m of msgs) { const id = m.observationId ?? m.tick; if (id <= seenMessage) continue; seenMessage = id; if (isGameText(m) && /already under attack|already fighting your opponent/i.test(m.text)) refusedAt = tickNow; }
         }
         if (!inFight && activeGoing) scanKillMessages(tickNow);
         // In a fight, fightPlayer notes the heads after its own message read.

@@ -14,6 +14,8 @@
 // fight, thieving.rs2 fail_pick_pocket), an open bank, shop or other window, or else the type of the last action the script sent (`after:<type>`,
 // `none` when it sent none). scripts/tick-waste.ts sums the reasons by script family.
 
+import { isGameText } from './game-messages';
+
 export type TickKind = 'xp' | 'inventory' | 'move' | 'anim' | 'dialog' | 'stun' | 'idle';
 // `dialogTicks`, on a dialog row of startLedger: the open-dialog ticks in a row that showed the same words, this one
 // included (see dialogWords; a closed tick does not reset the count).
@@ -441,7 +443,7 @@ export function startLedger(
             let maxTick = seenTick;
             for (let i = 0; i < msgs.length; i++) {
                 const m = msgs[i], mt = m.tick ?? -1;
-                if (mt > seenTick && STUN_RE.test(m.text ?? '')) stunUntil = tick + 8;
+                if (mt > seenTick && isGameText(m) && STUN_RE.test(m.text ?? '')) stunUntil = tick + 8;
                 if (mt > maxTick) maxTick = mt;
             }
             seenTick = maxTick;

@@ -10,6 +10,7 @@ let cachedRsmod: typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pa
 const loadPathfinding = () => (cachedPathfinding ??= require('../../../../vendor/rs-sdk/sdk/pathfinding') as typeof import('../../../../vendor/rs-sdk/sdk/pathfinding'));
 const loadRsmod = () => (cachedRsmod ??= require('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') as typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder'));
 import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, withdrawBatchFast, type FastBankSession } from '../../../core/src/bank-trip';
+import { isGameText } from '../../../core/src/game-messages';
 import { accountOf, finish, getWorld, openBot, randomEventsOf } from '../../../core/src/bot';
 import { awaitLogoutQuiet, LOGOUT_QUIET_TICKS, logoutQuiet } from '../../../core/src/combat-end';
 import { equipmentObserved } from '../../../core/src/container-observation';
@@ -798,7 +799,7 @@ export async function runSplash(
     };
     const reach = (n: { tileX?: number; tileZ?: number; x: number; z: number }) =>
         castReaches(TILE, { x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, CAST_RANGE, site.size);
-    const refusals = () => Math.max(-1, ...(st()?.gameMessages ?? []).filter(m => /already been (weakened|lowered)/i.test(m.text)).map(m => m.tick));
+    const refusals = () => Math.max(-1, ...(st()?.gameMessages ?? []).filter(m => isGameText(m) && /already been (weakened|lowered)/i.test(m.text)).map(m => m.tick));
     let skippedBank = false;
     if (site.bank) {
         const initEq = eq();
