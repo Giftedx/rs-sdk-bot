@@ -1,6 +1,7 @@
 // Trade logistics execution: coin courier, fan-out, item fan-in, note courier, food courier, food chain, and fleet trades.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { LIVE_TICK_MS } from '../../../core/src/websocket-proxy';
 import { COOKED_FOOD, cookedFoodRestock, selectCookedFoodSource } from '../../../core/src/bank-demand';
 import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { disembark as disembarkBoat, sail as sailBoat } from '../../../core/src/boat';
@@ -780,11 +781,11 @@ export async function runFoodCourier(account: string, env: Record<string, string
                             give,
                             proactive: true,
                             proactiveAfterTicks: 2,
-                            timeoutMs: Math.max(1000, (deadline - s.tick()) * 600),
+                            timeoutMs: Math.max(1000, (deadline - s.tick()) * LIVE_TICK_MS),
                             until: () => died || s.tick() >= deadline || partnerStatusInactive(FROM, courierServer, REPO_ROOT),
                         });
                     }
-                    return s.bot.serveTrades({ from: who, maxTrades: 1, give, timeout: Math.max(1000, (deadline - s.tick()) * 400) });
+                    return s.bot.serveTrades({ from: who, maxTrades: 1, give, timeout: Math.max(1000, (deadline - s.tick()) * LIVE_TICK_MS) });
                 });
                 received += collection.received;
                 const r = collection.result as { reason?: string; message?: string };
