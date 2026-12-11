@@ -116,7 +116,9 @@ export interface IronmanActivity {
      *  Master Guide run pickpockets knights to a coin target, fastThieveKnight targetGp).
      *  `shelf`: units bought at the start, one for each `unitXp` of the train XP still to gain, so the cost follows the
      *  step's place in the schedule. Steps that name one shelf `id` share its sales: the k-th unit sold from it costs
-     *  floor((1000 + min(10k, 5000)) x `cost` / 1000) (shop.rs2 calc_shop_value at sell 1000, delta 10; no restock).
+     *  floor((1000 + min(delta x k, 5000)) x `cost` / 1000) (shop.rs2 calc_shop_value at sell 1000; `delta` the shop's
+     *  shop_delta, 10 when not given; no restock). A shelf with a `stock` sells at most that many units in the whole
+     *  schedule: a step trains only the XP its remaining units give, and none once the shelf is empty.
      *  A list of shelves buys from each (a spell with two rune kinds).
      *  `back`: coins at the end, `each` for each `unitXp` of the train XP gained, for at most the units the `from` step
      *  made (its train XP gained / `fromUnitXp`). */
@@ -162,7 +164,7 @@ export function spareState(byId: ReadonlyMap<string, IronmanActivity>, done: Rea
     return { users, byId, done, units: new Map() };
 }
 
-export interface CoinShelf { id: string; cost: number; unitXp: number }
+export interface CoinShelf { id: string; cost: number; unitXp: number; delta?: number; stock?: number }
 
 /** The shelves of a step's `coins.shelf`, as a list. */
 export function coinShelves(a: IronmanActivity): readonly CoinShelf[] {
@@ -406,7 +408,9 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
             const { shelf, back } = a.coins;
             const shelves = coinShelves(a);
             if (shelf && (!a.train || shelves.length === 0 || new Set(shelves.map(s => s.id)).size !== shelves.length
-                || shelves.some(s => !s.id || !(s.cost > 0) || !(s.unitXp > 0)))) {
+                || shelves.some(s => !s.id || !(s.cost > 0) || !(s.unitXp > 0)
+                    || (s.delta !== undefined && !(Number.isInteger(s.delta) && s.delta > 0))
+                    || (s.stock !== undefined && !(Number.isInteger(s.stock) && s.stock > 0))))) {
                 throw new Error(`Activity ${a.id} has an invalid coins.shelf ${JSON.stringify(shelf)}`);
             }
             if (back && (!a.train || !(back.unitXp > 0) || !(back.each > 0) || !(back.fromUnitXp > 0)
@@ -571,58 +575,76 @@ export interface CoinState {
 
 export const newCoinState = (): CoinState => ({ sold: new Map(), trained: new Map() });
 
-/** The k-th unit sold from a shelf at sell 1000, delta 10 (shop.rs2 calc_shop_value). */
-export function shelfUnitPrice(cost: number, k: number): number {
-    return Math.floor(((1000 + Math.min(10 * k, 5000)) * cost) / 1000);
+/** The k-th unit sold from a shelf at sell 1000 and shop_delta `delta` (shop.rs2 calc_shop_value). */
+export function shelfUnitPrice(cost: number, k: number, delta = 10): number {
+    return Math.floor(((1000 + Math.min(delta * k, 5000)) * cost) / 1000);
+}
+
+/** The first sale index at the price cap (delta x k >= 5000): from there each unit costs floor(6000 x cost / 1000). */
+export function shelfCapStart(delta = 10): number {
+    return Math.ceil(5000 / delta);
 }
 
 /** Cost of buying `units` units from a shop shelf starting at `k0` previous sales, matching `shelfUnitPrice`. */
-export function shelfCostSpan(unitCost: number, k0: number, units: number): number {
+export function shelfCostSpan(unitCost: number, k0: number, units: number, delta = 10): number {
     if (units <= 0) return 0;
+    const cap = shelfCapStart(delta);
     const kEnd = k0 + units;
     let cost = 0;
-    const preCapEnd = Math.min(kEnd, 500);
-    for (let k = k0; k < preCapEnd; k++) cost += shelfUnitPrice(unitCost, k);
-    if (kEnd > 500) {
-        const tailStart = Math.max(k0, 500);
+    const preCapEnd = Math.min(kEnd, cap);
+    for (let k = k0; k < preCapEnd; k++) cost += shelfUnitPrice(unitCost, k, delta);
+    if (kEnd > cap) {
+        const tailStart = Math.max(k0, cap);
         cost += (kEnd - tailStart) * Math.floor((6000 * unitCost) / 1000);
     }
     return cost;
 }
 
+/** The train XP a step still gains: up to its toLevel, and no more than the units left on its shelves with a `stock`
+ *  give. */
+export function trainNeed(a: IronmanActivity, xp: Readonly<Record<Skill, number>>, st: CoinState): number {
+    if (!a.train) return 0;
+    let need = Math.max(0, XP_LEVELS[a.train.toLevel]! - xp[a.train.skill]);
+    for (const s of coinShelves(a)) {
+        if (s.stock !== undefined) need = Math.min(need, Math.max(0, s.stock - (st.sold.get(s.id) ?? 0)) * s.unitXp);
+    }
+    return need;
+}
+
 /** A step's coins at its place in the schedule: `cost` at the start (fixed plus shelf units for the train XP still to
- *  gain) and `gain` at the end (fixed plus `back`). */
+ *  gain) and `gain` at the end (fixed plus `back`); `need` the train XP it gains (trainNeed). */
 export function stepCoins(
     a: IronmanActivity,
     xp: Readonly<Record<Skill, number>>,
     st: CoinState,
-): { cost: number; gain: number; units: number } {
+): { cost: number; gain: number; units: number; need: number } {
     const c = a.coins;
     let cost = c?.cost ?? 0;
     let gain = c?.gain ?? 0;
     let units = 0;
-    const need = a.train ? Math.max(0, XP_LEVELS[a.train.toLevel]! - xp[a.train.skill]) : 0;
+    const need = trainNeed(a, xp, st);
     if (need > 0) {
         for (const s of coinShelves(a)) {
             const n = Math.ceil(need / s.unitXp);
             units += n;
-            cost += shelfCostSpan(s.cost, st.sold.get(s.id) ?? 0, n);
+            cost += shelfCostSpan(s.cost, st.sold.get(s.id) ?? 0, n, s.delta);
         }
     }
     if (c?.back && need > 0) {
         const made = Math.floor((st.trained.get(c.back.from) ?? 0) / c.back.fromUnitXp);
         gain += Math.min(Math.ceil(need / c.back.unitXp), made) * c.back.each;
     }
-    return { cost, gain, units };
+    return { cost, gain, units, need };
 }
 
 /** Record a step's shelf sales and train XP once it runs. */
 export function recordCoins(a: IronmanActivity, xp: Readonly<Record<Skill, number>>, st: CoinState, units: number) {
-    if (units > 0 && a.train) {
-        const need = Math.max(0, XP_LEVELS[a.train.toLevel]! - xp[a.train.skill]);
+    if (!a.train) return;
+    const need = trainNeed(a, xp, st);
+    if (units > 0) {
         for (const s of coinShelves(a)) st.sold.set(s.id, (st.sold.get(s.id) ?? 0) + Math.ceil(need / s.unitXp));
     }
-    if (a.train) st.trained.set(a.id, Math.max(0, XP_LEVELS[a.train.toLevel]! - xp[a.train.skill]));
+    st.trained.set(a.id, need);
 }
 
 export function canExecuteStep(
@@ -657,6 +679,7 @@ export function stepDemandAndGain(
     xp: Readonly<Record<Skill, number>>,
     mode: Mode,
     spare?: SpareState,
+    trainXp?: number,
 ): { rawWork: number; setup: number; gained: Partial<Record<Skill, number>>; spareOut: [string, number][] } {
     let rawWork = a.ticks?.[mode] ?? 0;
     let setup = 0;
@@ -664,8 +687,8 @@ export function stepDemandAndGain(
     const spareOut: [string, number][] = [];
 
     if (a.train) {
-        const targetXp = XP_LEVELS[a.train.toLevel]!;
-        const need = Math.max(0, targetXp - xp[a.train.skill]);
+        // `trainXp`: the XP stepCoins allows (trainNeed); without it, the XP up to toLevel.
+        const need = trainXp ?? Math.max(0, XP_LEVELS[a.train.toLevel]! - xp[a.train.skill]);
         rawWork = need > 0 ? Math.ceil(need / a.train.xpPerTick[mode]) : 0;
         if (need > 0) {
             setup = a.setupTicks?.[mode] ?? 0;
@@ -919,7 +942,7 @@ export function trySimulate(
         }
         coins -= stepCoin.cost;
 
-        const { rawWork, setup, gained, spareOut } = stepDemandAndGain(a, xp, mode, spare);
+        const { rawWork, setup, gained, spareOut } = stepDemandAndGain(a, xp, mode, spare, stepCoin.need);
         for (const [uid, units] of spareOut) spare.units.set(uid, units);
 
         // Concurrent `inside` dead-tick absorption applies only while adjacent to its host window, and only when the
