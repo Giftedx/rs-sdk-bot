@@ -1829,6 +1829,31 @@ export function essenceRockFootprintDist(
     return Math.max(0, rock.x - px, px - (rock.x + 4), rock.z - pz, pz - (rock.z + 4));
 }
 
+export function essenceKnifeStand(
+    rock: { x: number; z: number },
+    p: { worldX: number; worldZ: number } | { x: number; z: number },
+): { x: number; z: number } {
+    const px = 'worldX' in p ? p.worldX : p.x;
+    const pz = 'worldZ' in p ? p.worldZ : p.z;
+    const clamp = (v: number, lo: number) => Math.min(lo + 4, Math.max(lo, v));
+    const dx = px < rock.x ? rock.x - px : px > rock.x + 4 ? px - rock.x - 4 : 0;
+    const dz = pz < rock.z ? rock.z - pz : pz > rock.z + 4 ? pz - rock.z - 4 : 0;
+    if (dx >= dz && dx > 0) return { x: px < rock.x ? rock.x - 1 : rock.x + 5, z: clamp(pz, rock.z) };
+    if (dz > 0) return { x: clamp(px, rock.x), z: pz < rock.z ? rock.z - 1 : rock.z + 5 };
+    return { x: rock.x - 1, z: clamp(pz, rock.z) };
+}
+
+export function isEssenceKnifeSideTile(
+    rock: { x: number; z: number },
+    p: { worldX: number; worldZ: number } | { x: number; z: number },
+): boolean {
+    const px = 'worldX' in p ? p.worldX : p.x;
+    const pz = 'worldZ' in p ? p.worldZ : p.z;
+    const dx = Math.max(0, rock.x - px, px - (rock.x + 4));
+    const dz = Math.max(0, rock.z - pz, pz - (rock.z + 4));
+    return (dx === 1 && dz === 0) || (dx === 0 && dz === 1);
+}
+
 const VARROCK_BANK_CENTER = { x: 3254, z: 3419, level: 0 };
 
 /** Pick the best direct-open Varrock East bank booth within interaction range. */
@@ -2784,6 +2809,14 @@ export async function runEssenceGatherer(
             await walk(targetRock.x, targetRock.z, 8);
             rockLoc = findRock();
         }
+        if (useKnife && !preClicked) {
+            const pNow = pos();
+            if (pNow && !isEssenceKnifeSideTile(targetRock, pNow)) {
+                const stand = essenceKnifeStand(targetRock, pNow);
+                await walk(stand.x, stand.z, 0);
+                rockLoc ??= findRock();
+            }
+        }
         if (!preClicked && !rockLoc) {
             await walk(targetRock.x, targetRock.z, 2);
             rockLoc = (st()?.nearbyLocs ?? []).find(
@@ -2815,7 +2848,7 @@ export async function runEssenceGatherer(
                         cut: () => knifeCut(inv(), componentId('skill_multi3:make1_a')),
                         loc: clickLoc,
                         direct: (act: KnifeAction) => s.direct!({ ...act, reason: act.reason ?? 'SDK' }),
-                        ready: () => !!pos() && essenceRockFootprintDist(targetRock, pos()!) <= 1,
+                        ready: () => !!pos() && isEssenceKnifeSideTile(targetRock, pos()!),
                     },
                 }
                 : {}),

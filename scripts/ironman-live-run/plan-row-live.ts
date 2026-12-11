@@ -848,6 +848,19 @@ async function waitForJournalIfNeeded(s: Session, maxTicks: number): Promise<voi
     });
 }
 
+export function sweepQuestName(text: string): string | undefined {
+    return text.trim().match(/^scripts\/aio-quester\.ts\s+sweep\s+(\S+)/)?.[1];
+}
+
+export function upcomingChainSweeps(steps: readonly { text: string }[], index: number): string[] {
+    const out: string[] = [];
+    for (let i = index + 1; i < steps.length; i++) {
+        const q = sweepQuestName(steps[i]!.text);
+        if (q) out.push(q);
+    }
+    return out;
+}
+
 const isQuestStep = (step: Step) =>
     step.script === 'scripts/aio-quester.ts' || /^scripts\/generated\/(?:quest-|dwarfcannon\.ts|waterfall\.ts)/.test(step.script);
 
@@ -973,7 +986,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: ownedReason })}`);
         }
     } else {
-        for (const step of info.spec.steps) {
+        for (let i = 0; i < info.spec.steps.length; i++) {
+            const step = info.spec.steps[i]!;
             if (step.quest && activeSession && !activeEnded) {
                 const liveComplete = questFlags((activeSession as { client?: unknown }).client)
                     ?.some(q => q.state === 'complete' && q.name.toLowerCase() === step.quest!.toLowerCase());
@@ -990,7 +1004,18 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 continue;
             }
             ran++;
-            await runStep(step.text, step);
+            const prevChainNext = process.env.QUEST_CHAIN_NEXT;
+            if (sweepQuestName(step.text)) {
+                const nextSweeps = upcomingChainSweeps(info.spec.steps, i);
+                if (nextSweeps.length) process.env.QUEST_CHAIN_NEXT = nextSweeps.join(',');
+                else delete process.env.QUEST_CHAIN_NEXT;
+            }
+            try {
+                await runStep(step.text, step);
+            } finally {
+                if (prevChainNext === undefined) delete process.env.QUEST_CHAIN_NEXT;
+                else process.env.QUEST_CHAIN_NEXT = prevChainNext;
+            }
         }
     }
     emit(`PLAN_ROW_DONE ${JSON.stringify({ stage: stage.id, ran, skipped })}`);

@@ -21,9 +21,11 @@ import {
     entryRosterReady,
     equipUsablePickaxeInPack,
     escortInterceptDecision,
+    essenceKnifeStand,
     essencePickWieldLevel,
     essenceRockFootprintDist,
     essenceTeleportProblem,
+    isEssenceKnifeSideTile,
     findVarrockBankBooth,
     firstRoll,
     groundLootEffect,
@@ -2649,6 +2651,17 @@ test('direct essence session directly exits portal, opens Varrock booth cardinal
     }
 });
 
+test('essenceKnifeStand maps corners and far tiles to orthogonal side tiles and isEssenceKnifeSideTile rejects corners', () => {
+    const rock = { x: 2925, z: 4815 };
+    expect(isEssenceKnifeSideTile(rock, { x: 2924, z: 4817 })).toBe(true);
+    expect(isEssenceKnifeSideTile(rock, { x: 2927, z: 4820 })).toBe(true);
+    expect(isEssenceKnifeSideTile(rock, { x: 2924, z: 4814 })).toBe(false);
+    expect(isEssenceKnifeSideTile(rock, { x: 2930, z: 4820 })).toBe(false);
+    expect(essenceKnifeStand(rock, { worldX: 2920, worldZ: 4810 })).toEqual({ x: 2924, z: 4815 });
+    expect(essenceKnifeStand(rock, { worldX: 2924, worldZ: 4814 })).toEqual({ x: 2924, z: 4815 });
+    expect(essenceKnifeStand(rock, { worldX: 2927, worldZ: 4822 })).toEqual({ x: 2927, z: 4820 });
+});
+
 test('direct essence startup reuses open Varrock bank from shop check into pickaxe check and closes via non-blocking closeModal', async () => {
     let tick = 0;
     let generation = 1;
@@ -2733,6 +2746,17 @@ test('direct essence startup reuses open Varrock bank from shop check into picka
         walkPathSpy.mockRestore();
         walkerSpy.mockRestore();
     }
+});
+
+test('essenceKnifeStand maps corners and far tiles to orthogonal side tiles and isEssenceKnifeSideTile rejects corners', () => {
+    const rock = { x: 2925, z: 4815 };
+    expect(isEssenceKnifeSideTile(rock, { x: 2924, z: 4817 })).toBe(true);
+    expect(isEssenceKnifeSideTile(rock, { x: 2927, z: 4820 })).toBe(true);
+    expect(isEssenceKnifeSideTile(rock, { x: 2924, z: 4814 })).toBe(false);
+    expect(isEssenceKnifeSideTile(rock, { x: 2930, z: 4820 })).toBe(false);
+    expect(essenceKnifeStand(rock, { worldX: 2920, worldZ: 4810 })).toEqual({ x: 2924, z: 4815 });
+    expect(essenceKnifeStand(rock, { worldX: 2924, worldZ: 4814 })).toEqual({ x: 2924, z: 4815 });
+    expect(essenceKnifeStand(rock, { worldX: 2927, worldZ: 4822 })).toEqual({ x: 2927, z: 4820 });
 });
 
 test('bankLoad checks Bronze pickaxe tier once instead of reopening bank on every subsequent trip', async () => {
@@ -2888,4 +2912,15 @@ test('distentor session exits and enters Wizards Guild East door (2597, 3088) di
         goToSpy.mockRestore();
         walkerSpy.mockRestore();
     }
+});
+
+test('essenceKnifeStand maps corners and far tiles to orthogonal side tiles and isEssenceKnifeSideTile rejects corners', () => {
+    const rock = { x: 2925, z: 4815 };
+    expect(isEssenceKnifeSideTile(rock, { x: 2924, z: 4817 })).toBe(true);
+    expect(isEssenceKnifeSideTile(rock, { x: 2927, z: 4820 })).toBe(true);
+    expect(isEssenceKnifeSideTile(rock, { x: 2924, z: 4814 })).toBe(false);
+    expect(isEssenceKnifeSideTile(rock, { x: 2930, z: 4820 })).toBe(false);
+    expect(essenceKnifeStand(rock, { worldX: 2920, worldZ: 4810 })).toEqual({ x: 2924, z: 4815 });
+    expect(essenceKnifeStand(rock, { worldX: 2924, worldZ: 4814 })).toEqual({ x: 2924, z: 4815 });
+    expect(essenceKnifeStand(rock, { worldX: 2927, worldZ: 4822 })).toEqual({ x: 2927, z: 4820 });
 });
