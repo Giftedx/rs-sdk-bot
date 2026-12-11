@@ -7,6 +7,7 @@ import { proveInProcess, realInProcessDeps } from '../../packages/practice/src/p
 import { applyPreset, type SaveConfig } from '../../packages/practice/src/presets';
 import {readPracticeSave,setPracticeSkills,waitPracticeSave} from './fleet-player-save';
 import { createBot } from '../../packages/practice/src/bots';
+import { countById, countWhere } from '../../packages/core/src/inventory-count';
 const mode=process.argv[2]??'ore', runs=Number(process.argv[3]??3);
 const oakMode=mode==='wood-oak';
 const bigchopper=oakMode?JSON.parse(readFileSync('.practice/status/Bigchopper.json','utf8')):null;
@@ -136,10 +137,10 @@ try {
     const status=JSON.parse(readFileSync(resolve('.practice/status',bot+'.json'),'utf8'));
     const names=buyerPlan.names;
     const required=(name:string)=>buyerPlan.required?.[name]??buyerPlan.target;
-    const counts=Object.fromEntries(names.map(n=>[n,cargo.items.filter((i:{name:string})=>i.name.toLowerCase()===n.toLowerCase()).reduce((a:number,i:{count:number})=>a+i.count,0)]));
-    const protectedKit=(preset!.inventory??[]).filter(i=>i.id!==995).every(item=>status.inventory.filter((i:{id:number})=>i.id===item.id).reduce((a:number,i:{count:number})=>a+i.count,0)===item.count);
-    const bankCash=(status.bank??[]).filter((i:{id:number})=>i.id===995).reduce((n:number,i:{count:number})=>n+i.count,0);
-    const initialCash=Number(preset!.coins??0)+(preset!.inventory??[]).filter(i=>i.id===995).reduce((n,i)=>n+i.count,0)+(preset!.bank??[]).filter(i=>i.id===995).reduce((n,i)=>n+i.count,0);
+    const counts=Object.fromEntries(names.map(n=>[n,countWhere(cargo.items, (i:{name:string;count?:number})=>i.name.toLowerCase()===n.toLowerCase())]));
+    const protectedKit=(preset!.inventory??[]).filter(i=>i.id!==995).every(item=>countById(status.inventory, item.id)===item.count);
+    const bankCash=countById((status.bank??[]), 995);
+    const initialCash=Number(preset!.coins??0)+countById((preset!.inventory??[]), 995)+countById((preset!.bank??[]), 995);
     const wallet=Number(stdout.match(/coinsLeft=(\d+)/)?.[1]??NaN), spent=Number(stdout.match(/spentTotal=(\d+)/)?.[1]??NaN);
     const survival=/PROOF_SURVIVAL started=true died=false hpMin=10 finalHp=10/.test(stdout);
     const metGate=mode!=='betty-met' || /boughtTotal=0\b/.test(stdout) && /shopTrips=0\b/.test(stdout) && /stop=stock-target targetMet=1/.test(stdout) && spent===0;
@@ -152,7 +153,7 @@ try {
     const cargo=JSON.parse(readFileSync(resolve('.practice/cargo',bot+'.json'),'utf8'));
     const status=JSON.parse(readFileSync(resolve('.practice/status',bot+'.json'),'utf8'));
     const bank=status.bank??[], inventory=status.inventory;
-    const count=(items:{id:number;count:number}[],id:number)=>items.filter(i=>i.id===id).reduce((a,i)=>a+i.count,0);
+    const count=(items:{id:number;count:number}[],id:number)=>countById(items, id);
     const kitPreserved=starterKit.every(i=>count(bank,i.id)+count(inventory,i.id)===i.count);
     const foodsAndShears=[315,2309,1735].every(id=>count(inventory,id)===1);
     const raw=count(cargo.items,1737), balls=count(cargo.items,1759), bankCoins=count(bank,995), heldCoins=count(inventory,995);
@@ -166,7 +167,7 @@ try {
     const status=JSON.parse(readFileSync(resolve('.practice/status',bot+'.json'),'utf8'));
     const entry=mode==='entry'?JSON.parse(stdout.match(/^ENTRY (.+)$/m)?.[1]??'null'):null;
     const bank=entry?.bank??(mode==='homeward'?status.bank??[]:[]), inventory=status.inventory;
-    const count=(items:{id:number;count:number}[],id:number)=>items.filter(i=>i.id===id).reduce((a,i)=>a+i.count,0);
+    const count=(items:{id:number;count:number}[],id:number)=>countById(items, id);
     const wallet=count(inventory,995), bankCoins=count(bank,995);
     const freshKit=starterKit.filter(i=>![995,1735].includes(i.id));
     const protectedKit=mode==='entry'?freshKit.every(i=>count(bank,i.id)+count(inventory,i.id)===i.count):[315,2309].every(id=>count(inventory,id)===1);
@@ -184,9 +185,9 @@ try {
     const cargo=JSON.parse(readFileSync(resolve('.practice/cargo',bot+'.json'),'utf8'));
     const status=JSON.parse(readFileSync(resolve('.practice/status',bot+'.json'),'utf8'));
     const bank=status.bank??[], inventory=status.inventory;
-    const count=(items:{id:number;count:number}[],id:number)=>items.filter(i=>i.id===id).reduce((a,i)=>a+i.count,0);
+    const count=(items:{id:number;count:number}[],id:number)=>countById(items, id);
     const protectedKit=[[309,1],[946,1],[1511,2],[314,100],[2140,2],[995,200]].every(([id,n])=>count(inventory,id!)===n);
-    const cooked=cargo.items.filter((i:{name:string})=>/^(trout|salmon)$/i.test(i.name)).reduce((a:number,i:{count:number})=>a+i.count,0);
+    const cooked=countWhere(cargo.items, (i:{name:string;count?:number})=>/^(trout|salmon)$/i.test(i.name));
     const rawTrout=count(bank,335),rawSalmon=count(bank,331);
     const atBank=status.pos.level===0 && Math.max(Math.abs(status.pos.x-3092),Math.abs(status.pos.z-3243))<=4;
     const survival=/PROOF_SURVIVAL started=true died=false hpMin=10 finalHp=10/.test(stdout);
@@ -207,13 +208,13 @@ try {
    if(oakMode){
     const initial=JSON.parse(readFileSync(resolve(dir,`${mode}-${bot}-initial-save.json`),'utf8'));
     const savePath=resolve('vendor/rs-sdk/server/engine/data/players/main',`${bot.toLowerCase()}.sav`);
-    const baseOak=(initial.inventories[95]??[]).filter((i:{id:number})=>i.id===1521).reduce((n:number,i:{count:number})=>n+i.count,0);
-    const publication=await waitPracticeSave(savePath,c=>(c.inventories[95]??[]).filter(i=>i.id===1521).reduce((n,i)=>n+i.count,0)===baseOak+25,{timeoutMs:/^RESULT ok/m.test(stdout)?6000:1000});
+    const baseOak=countById((initial.inventories[95]??[]), 1521);
+    const publication=await waitPracticeSave(savePath,c=>countById((c.inventories[95]??[]), 1521)===baseOak+25,{timeoutMs:/^RESULT ok/m.test(stdout)?6000:1000});
     const final=publication.save;writeFileSync(resolve(dir,`${mode}-${bot}-first-final-save.json`),JSON.stringify(publication.first,null,2));
     const totals=(inventories:Record<string,{id:number;count:number}[]>)=>{const m=new Map<number,number>();for(const items of Object.values(inventories))for(const i of items)m.set(i.id,(m.get(i.id)??0)+i.count);return m;};
     const before=totals(initial.inventories),after=totals(final.inventories);
     const preserved=[...before].every(([id,n])=>(after.get(id)??0)===n),oak=countBank(final.inventories[95]??[],1521)-(before.get(1521)??0);
-    function countBank(items:{id:number;count:number}[],id:number){return items.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);}
+    function countBank(items:{id:number;count:number}[],id:number){return countById(items, id);}
     const life=/PROOF_SURVIVAL started=true died=false hpMin=11 finalHp=11/.test(stdout);
     const ok=publication.matched&&oak===25&&preserved&&life&&final.skills[8]!.xp>initial.skills[8].xp&&/LOGOUT logged-out/.test(stdout);
     const hashes=Object.fromEntries(['scripts/aio-skiller.ts','packages/workers/src/gather/woodcutting.ts','packages/core/src/walk.ts','scripts/measure/fleet-observe.ts'].map(p=>[p,createHash('sha256').update(readFileSync(p)).digest('hex')]));
@@ -230,7 +231,7 @@ try {
     const before=totals(initial.inventories),after=totals(final.inventories),eaten=Number(result?.eaten??NaN);
     const conserved=[...before].every(([id,n])=>(after.get(id)??0)===n-([556,557,555].includes(id)?6:id===329?eaten:0));
     const rewards=[{id:1601,n:2},{id:2357,n:2},{id:299,n:40}].every(({id,n})=>(after.get(id)??0)-(before.get(id)??0)===n);
-    const rewardsSavedInBank=[{id:1601,n:2},{id:2357,n:2},{id:299,n:40}].every(({id,n})=>(final.inventories[95]??[]).filter(i=>i.id===id).reduce((sum,i)=>sum+i.count,0)-(before.get(id)??0)===n)&&(final.inventories[93]??[]).length===0;
+    const rewardsSavedInBank=[{id:1601,n:2},{id:2357,n:2},{id:299,n:40}].every(({id,n})=>countById((final.inventories[95]??[]), id)-(before.get(id)??0)===n)&&(final.inventories[93]??[]).length===0;
     const xpExact=final.skills[0]!.xp-initial.skills[0].xp===343750&&final.skills[2]!.xp-initial.skills[2].xp===343750;
     const life=/PROOF_SURVIVAL started=true died=false/.test(stdout)&&Number(stdout.match(/PROOF_SURVIVAL.*hpMin=(\d+)/)?.[1]??0)>11;
     const atBank=final.position.level===0&&Math.max(Math.abs(final.position.x-2654),Math.abs(final.position.z-3283))<=4;
@@ -241,7 +242,7 @@ try {
    }
    if(toolMode){
     const status=JSON.parse(readFileSync(resolve('.practice/status',bot+'.json'),'utf8'));
-    const count=(items:{id:number;count:number}[],id:number)=>items.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+    const count=(items:{id:number;count:number}[],id:number)=>countById(items, id);
     const bank=status.bank??[],inventory=status.inventory;
     const tool=preset!.inventory![0]!.id,ores=[436,438,440].map(id=>count(bank,id));
     const skills=JSON.parse(stdout.match(/^PROOF_SKILLS (.+)$/m)?.[1]??'null'),mining=skills?.find((s:{name:string})=>s.name.toLowerCase()==='mining');
@@ -257,7 +258,7 @@ try {
     const result=JSON.parse(stdout.match(/^SOFT_CLAY_BANK (.+)$/m)?.[1]??'null');
     const status=JSON.parse(readFileSync(resolve('.practice/status',bot+'.json'),'utf8'));
     const all=[...status.inventory,...(status.bank??[])];
-    const count=(id:number)=>all.filter((i:{id:number})=>i.id===id).reduce((n:number,i:{count:number})=>n+i.count,0);
+    const count=(id:number)=>countById(all, id);
     const life=/PROOF_SURVIVAL started=true died=false hpMin=10 finalHp=10/.test(stdout);
     const preserved=[1265,315,2309].every(id=>count(id)===1)&&count(995)===200&&count(1925)+count(1929)===1;
     const ok=result?.ok&&result.made===20&&result.banked===20&&count(1761)===20&&count(434)===0&&result.targetMet&&preserved&&life&&!damageStopped;
@@ -267,7 +268,7 @@ try {
    }
    if(cowMode){
     const status=JSON.parse(readFileSync(resolve('.practice/status',bot+'.json'),'utf8'));
-    const count=(items:{id:number;count:number}[],id:number)=>items.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+    const count=(items:{id:number;count:number}[],id:number)=>countById(items, id);
     const bank=status.bank??[],inventory=status.inventory;
     const eaten=Number(stdout.match(/eaten=(\d+)/)?.[1]??NaN),attackXp=Number(stdout.match(/attackXp=(\d+)/)?.[1]??NaN);
     const minHp=Number(stdout.match(/PROOF_SURVIVAL.*hpMin=(\d+)/)?.[1]??0);
@@ -299,7 +300,7 @@ try {
    }
    if(mode==='ore-regression') {
     const status=JSON.parse(readFileSync(resolve('.practice/status',bot+'.json'),'utf8'));
-    const count=(items:{id:number;count:number}[],id:number)=>items.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+    const count=(items:{id:number;count:number}[],id:number)=>countById(items, id);
     const bank=status.bank??[],inventory=status.inventory;
     const total=count(bank,436)+count(bank,438)+count(bank,440);
     const protectedKit=[1265,315,2309].every(id=>count(inventory,id)===1);
@@ -321,7 +322,7 @@ try {
    if(oakBowsMode){
     const result=JSON.parse(stdout.match(/^OAK_BOW_BANK (.+)$/m)?.[1]??'null');
     const initial=JSON.parse(readFileSync(resolve(dir,`${mode}-${bot}-initial-save.json`),'utf8'));
-    const count=(items:{id:number;count:number}[],id:number)=>items.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+    const count=(items:{id:number;count:number}[],id:number)=>countById(items, id);
     const publication=await waitPracticeSave(resolve('vendor/rs-sdk/server/engine/data/players/main',`${bot.toLowerCase()}.sav`),s=>count(s.inventories[95]??[],845)===32&&s.skills[9]!.xp===36113,{timeoutMs:/^RESULT ok/m.test(stdout)?6000:1000});
     const final=publication.save;
     const totals=(inventories:Record<string,{id:number;count:number}[]>)=>{const m=new Map<number,number>();for(const items of Object.values(inventories))for(const i of items)m.set(i.id,(m.get(i.id)??0)+i.count);return m;};
@@ -340,7 +341,7 @@ try {
     const result=JSON.parse(stdout.match(/^HEADLESS_BANK (.+)$/m)?.[1]??'null');
     const status=JSON.parse(readFileSync(resolve('.practice/status',bot+'.json'),'utf8'));
     const bank=status.bank??[], inventory=status.inventory;
-    const count=(items:{id:number;count:number}[],id:number)=>items.filter(i=>i.id===id).reduce((a,i)=>a+i.count,0);
+    const count=(items:{id:number;count:number}[],id:number)=>countById(items, id);
     const kit=[[946,1],[315,1],[2309,1],[995,200]].every(([id,n])=>count(inventory,id!)===n);
     const survival=/PROOF_SURVIVAL started=true died=false hpMin=10 finalHp=10/.test(stdout);
     const ok=result?.ok && result.made===390 && result.banked===390 && result.xpGain>0 && count(bank,53)===390 && count(bank,52)===330 && count(bank,314)===110 && count(inventory,53)===0 && kit && survival;
@@ -350,7 +351,7 @@ try {
    }
    if(mode==='aubury-entry' || mode==='zeke-entry' || mode==='seers-entry') {
     const result=JSON.parse(stdout.match((mode==='zeke-entry'?/^TOLL_ENTRY (.+)$/m:/^RELOCATION (.+)$/m))?.[1]??'null');
-    const initialCash=Number(preset!.coins??0)+(preset!.inventory??[]).filter(i=>i.id===995).reduce((n,i)=>n+i.count,0)+(preset!.bank??[]).filter(i=>i.id===995).reduce((n,i)=>n+i.count,0);
+    const initialCash=Number(preset!.coins??0)+countById((preset!.inventory??[]), 995)+countById((preset!.bank??[]), 995);
     const life=/PROOF_SURVIVAL started=true died=false/.test(stdout);
     const ok=result?.preserved && result.atBank && result.hpMin>=7 && !result.died && result.secured===initialCash && (mode==='zeke-entry'?result.fee===10:result.heldCoins===0) && life;
     const hashes=Object.fromEntries([mode==='seers-entry'?'scripts/measure/fleet-seers-entry.ts':mode==='zeke-entry'?'scripts/measure/fleet-al-kharid-entry.ts':'scripts/measure/fleet-relocate.ts','packages/core/src/walk.ts','knowledge/doors.json','scripts/measure/fleet-observe.ts'].map(p=>[p,createHash('sha256').update(readFileSync(p)).digest('hex')]));

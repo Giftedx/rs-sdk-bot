@@ -80,6 +80,7 @@ import {
 } from '../../packages/workers/src/gather/woodcutting';
 import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile, preArmFiremakingKnife, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
 import { newGiver, stage, refollow, beside, handOver, staged, giverStats, type Giver } from '../site-givers';
+import { countById, countWhere, sumCounts } from '../../packages/core/src/inventory-count';
 
 const CAP = Number(process.env.CAP ?? 3000);
 const TARGET = Number(process.env.TARGET ?? 45);
@@ -347,8 +348,8 @@ try {
     const heldUnstrungLongbows = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => i.id === 58).length;
     const readFletchBankCounts = (itemsList: readonly any[], depositedUnstrung = 0) => {
         if (!FLETCH_USE_BANK_STRINGS) return;
-        const strings = Math.max(0, itemsList.filter(i => i.id === 1777).reduce((n, i) => n + i.count, 0) - FLETCH_STRING_RESERVE);
-        const unstrung = itemsList.filter(i => i.id === 58).reduce((n, i) => n + i.count, 0);
+        const strings = Math.max(0, countById(itemsList, 1777) - FLETCH_STRING_RESERVE);
+        const unstrung = countById(itemsList, 58);
         if (itemsList.length > 0 || bankBowStrings === 0) bankBowStrings = strings;
         bankUnstrungLongbows = Math.max(unstrung, bankUnstrungLongbows + depositedUnstrung);
     };
@@ -663,7 +664,7 @@ try {
             }
 
             if (buried > 0) boneXp = (pxp() - pxp0) / buried;
-            const depRemovedSlots = depReqs.reduce((sum, d) => sum + d.count, 0);
+            const depRemovedSlots = sumCounts(depReqs);
             const projectedInvLen = inv.length - depRemovedSlots + (needNormalLogBack ? 1 : 0);
             const willHaveLog = normalTotal > 0;
             const fill = slotOf(/^knife$/i) !== undefined && willHaveLog;
@@ -778,7 +779,7 @@ try {
                 }
             }
 
-            bankBones = items().filter(i => BONE_IDS.includes(i.id)).reduce((n, i) => n + i.count, 0);
+            bankBones = countWhere(items(), i => BONE_IDS.includes(i.id));
             const depositedUnstrung = Math.max(0, heldUnstrungBefore - ((s.sdk.getInventory() ?? []) as any[]).filter(i => i.id === 58).length);
             readFletchBankCounts(items(), depositedUnstrung);
             // A withdrawal that gives no bone ends the restocks, so the bot does not walk the bank loop for nothing.
@@ -971,7 +972,7 @@ try {
         }
         burnTicks += now() - b0;
     };
-    const heldId = (id: number) => ((s.sdk.getInventory() ?? []) as any[]).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const heldId = (id: number) => countById(((s.sdk.getInventory() ?? []) as any[]), id);
     const closeModals = async () => {
         if (!s.sdk.getDialog()?.isOpen && !st()?.modalOpen) return;
         await s.direct({ type: 'closeModal', reason: 'SDK' });

@@ -16,6 +16,7 @@ import type { walkTarget as walkTargetFn } from '../packages/workers/src/logisti
 import { exactOrder, acquireExclusiveLease, ownerAlive } from './payout-order';
 import { abortable, executionContext } from '../vendor/rs-sdk/sdk/execution-context';
 import { fleetStateFile } from '../packages/core/src/practice-paths';
+import { countById, countWhere } from '../packages/core/src/inventory-count';
 
 // Ownership checks read swarm.json directly when present.
 // A missing swarm.json leaves the jobs unknown, and assertAccountOwnership refuses.
@@ -60,7 +61,7 @@ export async function runOwnedHeadless(s:Session,c:ReturnType<typeof parseHeadle
         };
         const before=totals(),qty=(id:number)=>before.get(id)??0,xp=s.sdk.getSkillXp('Fletching')??0;
         // Equipment is protected, never an input source. Helpers use only pack and bank stock.
-        const available=(id:number)=>qty(id)-s.sdk.getEquipment().filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+        const available=(id:number)=>qty(id)-countById(s.sdk.getEquipment(), id);
         if(available(1511)<c.logsToCut||available(946)<1||available(52)+15*c.logsToCut-c.maximum<100||available(314)-c.maximum<100)
             throw Error('headless-order missing owned inputs: logs, knife, shafts or feathers with100 reserves required');
         const shafts=await runShafts(s,{cap:remaining(),maximum:c.logsToCut,reserve:available(1511)-c.logsToCut,bankKnife:true});
@@ -72,7 +73,7 @@ export async function runOwnedHeadless(s:Session,c:ReturnType<typeof parseHeadle
         const after=totals(),changes=new Map([[1511,-c.logsToCut],[52,15*c.logsToCut-c.maximum],[314,-c.maximum],[53,c.maximum]]);
         const preserved=[...new Set([...before.keys(),...after.keys(),...changes.keys()])].every(id=>(after.get(id)??0)===(before.get(id)??0)+(changes.get(id)??0));
         const bank=s.bankObservation?.();if(!bank)throw Error('headless-order final bank unknown');
-        const banked=bank.items.filter(i=>i.id===53).reduce((n,i)=>n+i.count,0);
+        const banked=countById(bank.items, 53);
         const ok=headless.ok&&headless.targetMet&&preserved&&banked===qty(53)+c.maximum&&(s.sdk.getSkillXp('Fletching')??0)>xp;
         return {ok,phase:'headless-order',reason:ok?'exact new headless output banked; assets reconciled':'headless-order final output/assets/XP incomplete',shafts,headless,preserved,ticks:s.tick()-start};
     })()));}finally{off();parent?.signal.removeEventListener('abort',parentAbort);controller.abort(Error('headless-order ended'));}
@@ -388,8 +389,8 @@ export async function runExactHandoff(c:Handoff,donor:Session,receiver:Session,o
             const observed=s.bankObservation?.();if(!observed)throw Error('bank snapshot unavailable: '+s.name);
             const pack=s.sdk.getInventory();
             // Names join noted and unnoted forms. Persist raw IDs too for diagnosis.
-            return {bank:expected.map(i=>({id:i.id,count:observed.items.filter(b=>b.id===i.id).reduce((n,b)=>n+b.count,0)})),
-                pack:expected.map((i,k)=>({id:i.id,count:pack.filter(p=>p.name.toLowerCase()===c.items[k]!.name.toLowerCase()).reduce((n,p)=>n+p.count,0)})),
+            return {bank:expected.map(i=>({id:i.id,count:countById(observed.items, i.id)})),
+                pack:expected.map((i,k)=>({id:i.id,count:countWhere(pack, p=>p.name.toLowerCase()===c.items[k]!.name.toLowerCase())})),
                 rawBank:observed.items.map(i=>({...i})),rawPack:pack.map(i=>({...i})),generation:observed.generation,at:observed.at};
         };
         return {donor:holdings(donor),receiver:holdings(receiver)};
@@ -397,7 +398,7 @@ export async function runExactHandoff(c:Handoff,donor:Session,receiver:Session,o
     const receipt=prior??order.prepare(expected,snapshot());
     let action=reconcileOrder(receipt,snapshot());
     let tradeResults:unknown[]=[];
-    const packed=(rows:{id:number;name:string;count:number}[],k:number,plain:boolean)=>rows.filter(i=>i.name.toLowerCase()===c.items[k]!.name.toLowerCase()&&(i.id===expected[k]!.id)===plain).reduce((n,i)=>n+i.count,0);
+    const packed=(rows:{id:number;name:string;count:number}[],k:number,plain:boolean)=>countWhere(rows, i=>i.name.toLowerCase()===c.items[k]!.name.toLowerCase()&&(i.id===expected[k]!.id)===plain);
     const baselinePack:{id:number;name:string;count:number}[]=receipt.baseline.donor.rawPack??[];
     if(action==='resume'){
         bounded();
@@ -407,11 +408,11 @@ export async function runExactHandoff(c:Handoff,donor:Session,receiver:Session,o
             const plain=donor.sdk.getInventory().find(i=>i.name.toLowerCase()===w.name.toLowerCase()&&i.id===expected[k]!.id);
             if(plain)await depositObserved(donor,plain);
         }
-        const missing=c.items.map((w,k)=>({...w,count:Math.max(0,w.count-(c.notes?packed(donor.sdk.getInventory(),k,false)-packed(baselinePack,k,false):donor.sdk.getInventory().filter(i=>i.name.toLowerCase()===w.name.toLowerCase()).reduce((n,i)=>n+i.count,0)))})).filter(w=>w.count>0);
+        const missing=c.items.map((w,k)=>({...w,count:Math.max(0,w.count-(c.notes?packed(donor.sdk.getInventory(),k,false)-packed(baselinePack,k,false):countWhere(donor.sdk.getInventory(), i=>i.name.toLowerCase()===w.name.toLowerCase())))})).filter(w=>w.count>0);
         if(missing.length)await preparePayout(donor,missing,c.notes,c.keep?new RegExp(c.keep,'i'):null);
         await donor.bot.closeBank();await receiver.bot.closeBank();
         bounded();
-        const held=(s:Session,w:Item)=>s.sdk.getInventory().filter(i=>i.name.toLowerCase()===w.name.toLowerCase()).reduce((n,i)=>n+i.count,0);
+        const held=(s:Session,w:Item)=>countWhere(s.sdk.getInventory(), i=>i.name.toLowerCase()===w.name.toLowerCase());
         const beforeDonor=c.items.map(w=>held(donor,w)),beforeReceiver=c.items.map(w=>held(receiver,w));
         if(c.items.some((w,k)=>beforeDonor[k]!<w.count))throw Error('exact prepared pack stock missing');
         tradeResults=await Promise.allSettled([

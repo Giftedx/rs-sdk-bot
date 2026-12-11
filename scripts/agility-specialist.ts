@@ -23,6 +23,7 @@ import { openQuest } from './generated/quest-lib';
 import { leaveRuneStarter } from './rune-starter';
 import { countById, exactNameRe } from '../packages/workers/src/logistics';
 import { resumeStep, weaveWhileRunning, type AgilityWeaveState } from '../packages/workers/src/agility';
+import { countById as countRowsById, countWhere } from '../packages/core/src/inventory-count';
 
 export type AgilityRoute = 'tourist' | 'monkeybars' | 'gnome';
 
@@ -309,8 +310,8 @@ const posOf = (s: Session) => s.sdk.getState()?.player;
 const skillLvl = (s: Session, name: string) => s.sdk.getSkill(name)?.baseLevel ?? 1;
 const skillCur = (s: Session, name: string) => s.sdk.getSkill(name)?.level ?? 1;
 const skillXp = (s: Session, name: string) => s.sdk.getSkillXp(name) ?? 0;
-const cntId = (s: Session, id: number) => invOf(s).filter(i => i.id === id).reduce((a, i) => a + i.count, 0);
-const cntIds = (s: Session, ids: readonly number[]) => invOf(s).filter(i => ids.includes(i.id)).reduce((a, i) => a + i.count, 0);
+const cntId = (s: Session, id: number) => countRowsById(invOf(s), id);
+const cntIds = (s: Session, ids: readonly number[]) => countWhere(invOf(s), i => ids.includes(i.id));
 const cheb = (a: { worldX: number; worldZ: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.worldX - b.x), Math.abs(a.worldZ - b.z));
 
 async function clearDialogTick(s: Session): Promise<void> {

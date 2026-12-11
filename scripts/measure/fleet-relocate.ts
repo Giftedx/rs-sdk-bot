@@ -2,6 +2,7 @@
 import {openBot,finish} from '../../packages/core/src/bot';
 import {waitTicks,waitUntil} from '../../packages/core/src/ticks';
 import {walkPath,sessionWalker} from '../../packages/core/src/walk';
+import { countById } from '../../packages/core/src/inventory-count';
 const s=await openBot(process.argv[2]!);
 const total=(items:{id:number;count:number}[])=>{const m=new Map<number,number>();for(const i of items)m.set(i.id,(m.get(i.id)??0)+i.count);return m;};
 try{
@@ -23,7 +24,7 @@ try{
   const bank=(s.sdk.getState()?.bank?.items??[]).map(i=>({id:i.id,count:i.count})),inventory=s.sdk.getInventory().map(i=>({id:i.id,count:i.count}));
   const final=total([...bank,...inventory]),preserved=[...initial].every(([id,n])=>final.get(id)===n)&&[...final].every(([id,n])=>initial.get(id)===n);
   const p=s.sdk.getState()!.player!,atBank=p.level===0&&Math.max(Math.abs(p.worldX-3253),Math.abs(p.worldZ-3420))<=4;
-  const proof={ticks:s.tick()-t0,hpMin,died,preserved,atBank,secured,heldCoins:inventory.filter(i=>i.id===995).reduce((n,i)=>n+i.count,0),bank,inventory,pos:[p.worldX,p.worldZ,p.level]};
+  const proof={ticks:s.tick()-t0,hpMin,died,preserved,atBank,secured,heldCoins:countById(inventory, 995),bank,inventory,pos:[p.worldX,p.worldZ,p.level]};
   console.log('RELOCATION '+JSON.stringify(proof));await s.bot.closeBank();
   await finish([s],preserved&&atBank&&!died&&hpMin>=7,`relocation ticks=${s.tick()-t0} hpMin=${hpMin} preserved=${preserved} died=${died} bankCash=${secured}`);
  }finally{off();}

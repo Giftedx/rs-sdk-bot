@@ -29,6 +29,7 @@ import {
 import { runSeaSlugQuest } from '../generated/quest-seaslug';
 import { createFishingDriver, runStagedFishing } from '../../packages/workers/src/gather';
 import { dialogOpen, inv, level, meter, send, tick, xp } from '../../packages/practice/src/floor-lib';
+import { countById } from '../../packages/core/src/inventory-count';
 
 export const OBJ_SWAMP_PASTE = 1941;
 export const STAGE4_FEATHERS = 1000;
@@ -111,7 +112,7 @@ async function withdrawStage4Pack(main: Session, featherCount: number): Promise<
         await send(main, m, { type: 'bankWithdraw', slot: bankItem.slot, amount: withdrawAmt });
         const received = await waitUntil(
             main,
-            () => inv(main).filter(i => i.id === id).reduce((n, i) => n + i.count, 0) >= minCount,
+            () => countById(inv(main), id) >= minCount,
             { timeoutTicks: 10 },
         );
         if (!received) throw Error(`haggis-stage4: withdraw ${id} unobserved`);

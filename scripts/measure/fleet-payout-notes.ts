@@ -2,8 +2,9 @@
 import {openBot,finish} from '../../packages/core/src/bot';
 import {waitTicks,waitUntil} from '../../packages/core/src/ticks';
 import {preparePayout} from '../../packages/workers/src/logistics';
+import { countById } from '../../packages/core/src/inventory-count';
 const s=await openBot(process.argv[2]!);
-const count=(items:{id:number;count:number}[],id:number)=>items.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(items:{id:number;count:number}[],id:number)=>countById(items, id);
 try{
  await waitUntil(s,()=> (s.sdk.getSkill('Hitpoints')?.level??0)>0,{timeoutTicks:15});
  const t0=s.tick(),kit=s.sdk.getInventory().map(i=>({id:i.id,count:i.count}));

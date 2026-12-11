@@ -14,6 +14,7 @@ import { componentId } from '../../packages/core/src/logout';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { FISH_PROFILES, pickFishSpot, type FishMethod } from '../../packages/workers/src/gather';
+import { countById, countWhere } from '../../packages/core/src/inventory-count';
 
 const [name, ticks = '300', ...rest] = process.argv.slice(2);
 const option = (key: string) => rest.find(a => a.startsWith(key + '='))?.slice(key.length + 1);
@@ -66,7 +67,7 @@ if (chop) {
     const [kind = '', amount = '5'] = chop.split(':');
     const tree = TREES[kind];
     if (!tree) throw new Error(`unknown tree ${kind}`);
-    const count = () => (state()?.inventory ?? []).filter(i => i.id === tree.log).reduce((n, i) => n + i.count, 0);
+    const count = () => countById((state()?.inventory ?? []), tree.log);
     const first = count();
     let clicks = 0;
     while (left() > 0 && count() - first < Number(amount)) {
@@ -88,7 +89,7 @@ if (fish) {
     const [method, amount = '5'] = fish.split(':') as [FishMethod, string];
     const profile = FISH_PROFILES[method];
     if (!profile) throw new Error(`unknown fishing method ${method}`);
-    const count = () => (state()?.inventory ?? []).filter(i => (profile.products as readonly number[]).includes(i.id)).reduce((n, i) => n + i.count, 0);
+    const count = () => countWhere((state()?.inventory ?? []), i => (profile.products as readonly number[]).includes(i.id));
     const first = count();
     let clicks = 0;
     while (left() > 0 && count() - first < Number(amount)) {

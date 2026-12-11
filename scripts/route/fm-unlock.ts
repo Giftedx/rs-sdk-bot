@@ -14,6 +14,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { DRAYNOR_SITE, LOGS, TINDERBOX, firemakingOptions, runFiremaking } from '../../packages/workers/src/bank-artisan/firemaking';
 import { walk } from './smith-unlock';
+import { countById } from '../../packages/core/src/inventory-count';
 
 export const NORMAL_LOG_XP = 1000;
 export const KNIFE = 946;
@@ -29,7 +30,7 @@ const ROUNDS = 3;
 // The normal logs that lift the Firemaking XP held to the level.
 export const logsFor = (xp: number, level = 30) => Math.max(0, Math.ceil((xpForLevel(level) - xp) / NORMAL_LOG_XP));
 
-const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
 const fmXp = (s: Session) => s.sdk.getSkillXp('Firemaking') ?? 0;
 const hasAxe = (s: Session) => AXES.some(id => held(s, id) > 0 || s.sdk.getEquipment().some(e => e.id === id));
 

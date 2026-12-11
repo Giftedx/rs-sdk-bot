@@ -22,6 +22,7 @@ import { sharkSpot } from '../../packages/workers/src/gather/fishing';
 import { dropSlotsBurst, knifeCut } from '../../packages/workers/src/gather/knife-reset';
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
 import { leaveKoscheiArena, leaveLighthouse, recoverLowHpInRellekka } from '../../packages/workers/src/quest/sweep-travel';
+import { countById } from '../../packages/core/src/inventory-count';
 
 const CATHERBY_BANK = { x: 2809, z: 3441, level: 0 };
 const ARHEIN_SHOP = { x: 2804, z: 3430, level: 0 };
@@ -84,9 +85,9 @@ const PICKAXES = [1275, 1271, 1273, 1269, 1267, 1265] as const;
 const UNSTRUNG_DROPS = new Set([58, 60, 62, 64]);
 
 const inv = (s: Session) => s.sdk.getInventory();
-const held = (s: Session, id: number) => inv(s).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const held = (s: Session, id: number) => countById(inv(s), id);
 const banked = (s: Session, id: number) =>
-    (s.sdk.getState()?.bank?.items ?? []).filter((i: any) => i.id === id).reduce((n: number, i: any) => n + i.count, 0);
+    countById((s.sdk.getState()?.bank?.items ?? []), id);
 const equipped = (s: Session, id: number) => s.sdk.getEquipment().some(e => e.id === id && e.count > 0);
 const fletchingLevel = (s: Session) => s.sdk.getSkill('Fletching')?.baseLevel ?? s.sdk.getSkill('Fletching')?.level ?? 1;
 const fletchingXp = (s: Session) => s.sdk.getSkill('Fletching')?.experience ?? 0;

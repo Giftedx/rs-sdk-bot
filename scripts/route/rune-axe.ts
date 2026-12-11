@@ -19,6 +19,7 @@ import { KNIFE, NORMAL_LOGS, findKnifeResetLog, knifeCut, pickKnifeResetLog } fr
 import { HEROES_RUNITE_ROCKS, mineRock, runMiningSession, selectAvailableRuniteRock } from '../../packages/workers/src/gather/mining';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 import { PICKAXES } from './smith-unlock';
+import { countById } from '../../packages/core/src/inventory-count';
 
 export const RUNITE_ORE = 451;
 export const COAL = 453;
@@ -73,7 +74,7 @@ export async function makeRuneAxe(
     const start = s.tick();
     const inv = () => s.sdk.getInventory() ?? [];
     const eq = () => s.sdk.getEquipment?.() ?? [];
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const owns = (id: number) => held(id) > 0 || eq().some(e => e.id === id);
     const pos = () => s.sdk.getState()!.player!;
     const locs = () => s.sdk.getState()?.nearbyLocs ?? [];

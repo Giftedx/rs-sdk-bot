@@ -26,6 +26,7 @@ import { HAMMER, runSmithBatch } from '../../packages/workers/src/bank-artisan/s
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
 import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, runWcKnifeCycle } from '../../packages/workers/src/gather/knife-reset';
 import { ensureKnife } from './ensure-knife';
+import { countById } from '../../packages/core/src/inventory-count';
 
 export const IRON_ARROW = 884;
 export const IRON_TIP = 40;
@@ -134,7 +135,7 @@ export async function makeArrowsOwn(
     const xp0 = s.sdk.getSkillXp('Fletching') ?? 0;
     const inv = () => s.sdk.getInventory() ?? [];
     const eq = () => s.sdk.getEquipment?.() ?? [];
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const owns = (id: number) => held(id) > 0 || eq().some(e => e.id === id);
     const left = () => Math.max(1, cap - (s.tick() - start));
     const over = () => !!opts.stop?.() || s.tick() - start >= cap;
@@ -271,7 +272,7 @@ export async function makeArrowsOwn(
         : VARROCK_WEST_BANK;
     await openTargetBank(inspectBank);
     const bankItemsSnap = () => s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
-    const bankCount = (id: number) => bankItemsSnap().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const bankCount = (id: number) => countById(bankItemsSnap(), id);
     const total = (id: number) => held(id) + bankCount(id);
     const initialArrows = total(IRON_ARROW);
     const plan = planArrowsOwn({
