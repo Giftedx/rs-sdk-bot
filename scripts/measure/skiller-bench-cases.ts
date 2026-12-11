@@ -1046,8 +1046,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Multi-trip strict ranged-dragons loop (Falador west bank <-> Taverley safespot, Rapid MSB + iron arrows, walk home).
     {
       key: 'extra:ranged-dragons-strict', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['74', 'CAP=12000', 'TRIP_CAP=6000', 'HOME_BANK=falador', 'RETURN_BY=walk', 'ARROW=iron_arrow', 'KILLS_PER_TRIP=2', 'SHARKS=2'],
-      pass: (s: string) => ok(s) && /ranged-dragons ranged=70->7[4-9] /.test(s) && /trips=([2-9]|\d{2,}) /.test(s),
+      scriptArgs: ['75', 'CAP=12000', 'TRIP_CAP=6000', 'HOME_BANK=falador', 'RETURN_BY=walk', 'ARROW=iron_arrow', 'KILLS_PER_TRIP=2', 'SHARKS=2'],
+      pass: (s: string) => ok(s) && /ranged-dragons ranged=70->7[5-9] /.test(s) && /trips=([2-9]|\d{2,}) /.test(s),
       timeoutMs: 900_000, output: /ranged-dragons ranged=70->\d+ .*ticks=(\d+)/,
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 70, Hitpoints: 99, Defence: 70, Prayer: 45 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 1000 }, { id: 1590, count: 1 }, { id: 385, count: 8 }] },

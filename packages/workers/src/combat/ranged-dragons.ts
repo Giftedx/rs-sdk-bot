@@ -664,15 +664,6 @@ export async function campBlueDragonKills(
             const idle = !ready();
             const ownGround = () => s.sdk.getGroundItems().filter(i => canSessionLootGroundItem(s, i));
             const bigPile = !idle && selectCampArrowPiles(ownGround(), campProfile.safe, arrowId, 8, CAMP_ARROW_WALK_MIN).length > 0;
-            {
-                const all = s.sdk.getGroundItems().filter(i => i.id === arrowId);
-                const near = findRecoverableDragonLoot(all, campProfile.safe, [arrowId], 8);
-                console.log('RANGED_DRAGONS_ARROWS ' + JSON.stringify({
-                    idle, bigPile, stop: o.stop(), piles: all.length, arrows: all.reduce((n, i) => n + i.count, 0),
-                    near: near.reduce((n, i) => n + i.count, 0), own: ownGround().filter(i => i.id === arrowId).reduce((n, i) => n + i.count, 0),
-                    unreachable: all.filter(i => i.reachable === false).length,
-                }));
-            }
             if ((idle || bigPile) && !o.stop()) {
                 const got = await collectCampArrows(s, campProfile.safe, arrowId, o.stop, idle ? ready : () => false);
                 if (got > 0) {
