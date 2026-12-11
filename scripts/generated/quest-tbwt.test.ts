@@ -159,3 +159,15 @@ test('selectUncontestedTbwtNpc skips contested, unreachable, and backed-off targ
     const beforeFishingBlock = source.slice(source.indexOf('const keepFish = new Set(['), source.indexOf('await drop(\'before fishing\''));
     expect(beforeFishingBlock).toContain('ITEM.staffFire');
 });
+
+test('trioLakeKji keeps Lubufu\'s 20 karambwanji after the paste, and counts the ones with no slot', async () => {
+    const { trioLakeKji } = await import('./quest-tbwt');
+    // A loaded vessel and no empty one: net, pasted bones, sandwich, banana rum, loaded vessel, coins, glory and the
+    // melee weapon that the fire staff moved into the pack leave 20 slots.
+    expect(trioLakeKji({ hasVessel: false, pasted: false, kji: 0, invLength: 9 })).toEqual({ need: 20, noRoom: 0 });
+    expect(trioLakeKji({ hasVessel: false, pasted: true, kji: 0, invLength: 8 })).toEqual({ need: 20, noRoom: 0 });
+    expect(trioLakeKji({ hasVessel: false, pasted: true, kji: 12, invLength: 20 })).toEqual({ need: 20, noRoom: 0 });
+    expect(trioLakeKji({ hasVessel: false, pasted: true, kji: 0, invLength: 9 })).toEqual({ need: 20, noRoom: 1 });
+    expect(trioLakeKji({ hasVessel: true, pasted: false, kji: 0, invLength: 20 })).toEqual({ need: 1, noRoom: 0 });
+    expect(trioLakeKji({ hasVessel: true, pasted: true, kji: 0, invLength: 28 })).toEqual({ need: 0, noRoom: 0 });
+});

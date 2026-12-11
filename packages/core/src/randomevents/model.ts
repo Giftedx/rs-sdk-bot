@@ -207,9 +207,9 @@ export const targetsMe = (st: any, n: any, selfSlot?: unknown) => {
         ? slot === resolved
         : !(st?.nearbyPlayers ?? []).some((p: any) => p.index === slot);
 };
-// An NPC can hit the player only if it has an Attack option. A talk partner faces (targets) the player too: Captain
-// Barnaby (npc 381, op1 Talk-to only) made the flee guard run a 10-Hitpoints account away from the Brimhaven ferry
-// (HalfInch, "fled at low hitpoints: flee_guard id=381"). An NPC whose options are unknown still counts.
+// An NPC can hit the player only if it has an Attack option. A talk partner faces (targets) the player too, for
+// example Captain Barnaby at the Brimhaven ferry (npc 381, op1 Talk-to only), and must not trigger the flee guard.
+// An NPC whose options are unknown still counts.
 export function canAttack(npc: { options?: readonly string[] }): boolean {
     const ops = npc.options;
     return !Array.isArray(ops) || ops.length === 0 || ops.some(o => /^attack$/i.test(String(o).trim()));

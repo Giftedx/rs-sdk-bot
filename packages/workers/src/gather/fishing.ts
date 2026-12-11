@@ -4316,6 +4316,8 @@ export async function runShiloFlyFishing(
         throw Error(`invalid shilo ${method} target level`);
     }
     const profile = FISH_PROFILES[method];
+    // Feathers come from chickens or Fernahei; fishing bait (riverBait) comes only from Fernahei.
+    const usesFeathers = (profile.bait as number) === FISH_PROFILES.fly.bait;
     const start = s.tick();
     const used = () => s.tick() - start;
     let ended = false;
@@ -4563,7 +4565,7 @@ export async function runShiloFlyFishing(
                     if (held(profile.tool) < 1) throw Error(`shilo ${method}: fly fishing rod purchase unobserved`);
                 }
                 while (targetFeathers > held(profile.bait) && !over() && s.sdk.getState()?.shop?.isOpen) {
-                    const row = (s.sdk.getState()?.shop?.shopItems ?? []).find((i: any) => (i.id === profile.bait || /^feather$/i.test(i.name ?? '')) && i.count > 0);
+                    const row = (s.sdk.getState()?.shop?.shopItems ?? []).find((i: any) => (i.id === profile.bait || (usesFeathers && /^feather$/i.test(i.name ?? ''))) && i.count > 0);
                     const coins = held(COINS_ID);
                     // Feather shop value scales with shop_delta=20 up to a 5x surcharge (12 gp max at shop.rs2:185);
                     // keep 250 gp unspent so the Shilo cart fare (max 200 gp) remains available, and preserve
@@ -4623,13 +4625,21 @@ export async function runShiloFlyFishing(
                 needMoreFeathers &&
                 held(COINS_ID) >= (needTool ? 50 : 0) + 260 &&
                 maxFernaheiSpend >= (needTool ? 50 : 0) + 12;
+            const coinsBeforeFernahei = held(COINS_ID);
             if ((inShilo() || (!needKnife && !needLog)) && (needTool || canBuyFeathersAtFernahei)) {
                 await buyFromFernahei(needTool, canBuyFeathersAtFernahei ? neededFeathers : 0, maxFernaheiSpend);
                 needTool = held(profile.tool) < 1;
                 needMoreFeathers = autoFeathers && held(profile.bait) < neededFeathers;
             }
 
-            if (needMoreFeathers) {
+            if (needMoreFeathers && !usesFeathers) {
+                // The retry gets only what the first purchase left of the budget, which protects the route reserve.
+                const budgetLeft = Math.max(0, maxFernaheiSpend - Math.max(0, coinsBeforeFernahei - held(COINS_ID)));
+                if (canBuyFeathersAtFernahei && held(profile.bait) < neededFeathers && budgetLeft > 0) await buyFromFernahei(false, neededFeathers, budgetLeft);
+                if (held(profile.bait) < 1) {
+                    throw Error(`shilo ${method}: fishing bait acquisition failed (${held(profile.bait)}/${neededFeathers}); Fernahei sells it for coins`);
+                }
+            } else if (needMoreFeathers) {
                 const { runFeathers } = await import('./foraging');
                 const fRes = await runFeathers(s, {
                     pen: '3229,3298',
@@ -4753,6 +4763,11 @@ export async function runShiloFlyFishing(
                     await closeBank();
                     if (banked > 0 && untilLevel === undefined) break;
                     throw Error(`shilo ${method}: feathers exhausted at Fishing ${fishingLevel()}`);
+                }
+                if (!usesFeathers) {
+                    await ensureShiloKit();
+                    if (held(profile.bait) < 1) throw Error(`shilo ${method}: fishing bait restock unobserved`);
+                    continue;
                 }
                 const remFeathers = shiloNeededFeathers(fishingXp(), untilLevel, target - banked);
                 if (!s.sdk.getState()?.bank?.isOpen) await openShiloBank(SHILO_FISH_BANK);

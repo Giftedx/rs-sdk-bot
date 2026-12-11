@@ -1,5 +1,5 @@
 // Developer tool: checks that the vendor/rs-sdk submodule HEAD and superproject gitlink match rs-sdk.pin,
-// and verifies patches/rs-sdk-session-observer.patch parity against patches/rs-sdk-working.patch.
+// and verifies that patches/rs-sdk-working.patch carries the session observer hunks (OBSERVER_HUNKS) unchanged.
 // Usage: bun tools/check-pin.ts
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -76,11 +76,34 @@ function filePatchLines(workingPatchText: string, targetFile: string): string[] 
     return out;
 }
 
-/** Verifies every hunk in the observer patch matches the corresponding file section in rs-sdk-working.patch. */
-export function checkObserverPatchParity(observerPatchFile: string, workingPatchFile: string): { ok: boolean; reason?: string } {
-    if (!existsSync(observerPatchFile)) return { ok: false, reason: `missing ${observerPatchFile}` };
+// The session observer hunks against the pinned server/webclient/src/lite/session.ts (patches/rs-sdk.md item 5):
+// packages/core/src/inprocess.ts installs its packet observer through `onClient` before the first packet pump.
+export const OBSERVER_HUNKS = [
+    "--- a/server/webclient/src/lite/session.ts",
+    "+++ b/server/webclient/src/lite/session.ts",
+    "@@ -51,6 +51,8 @@",
+    "      */",
+    "     profanityFilter?: boolean;",
+    "     quiet?: boolean;",
+    "+    /** Install connection observers before the first incoming packet is handled. */",
+    "+    onClient?(client: LiteClient): void;",
+    "     /**",
+    "      * Called exactly once when the packet loop ends, whatever the cause. Fires",
+    "      * before `stopped` resolves, so a supervisor can re-login straight away.",
+    "@@ -160,6 +162,7 @@",
+    "         password: opts.password,",
+    "         maxMessageLength: opts.maxMessageLength",
+    "     });",
+    "+    try { opts.onClient?.(client); } catch (error) { connection.close(); throw error; }",
+    " ",
+    "     let running = true;",
+    "     let cycles = 0;",
+].join('\n') + '\n';
+
+/** Verifies every observer hunk matches the corresponding file section in rs-sdk-working.patch. */
+export function checkObserverPatchParity(workingPatchFile: string, observerHunks: string = OBSERVER_HUNKS): { ok: boolean; reason?: string } {
     if (!existsSync(workingPatchFile)) return { ok: false, reason: `missing ${workingPatchFile}` };
-    const hunks = parsePatchHunks(readFileSync(observerPatchFile, 'utf8'));
+    const hunks = parsePatchHunks(observerHunks);
     if (hunks.length === 0) return { ok: false, reason: 'observer patch has no hunks' };
     const workingText = readFileSync(workingPatchFile, 'utf8');
     for (const hunk of hunks) {
@@ -111,10 +134,7 @@ export function checkPin(vendorDir: string, pinFile: string, repoRoot?: string):
         return { ok: actual === expected, expected, actual };
     }
     const gitlink = readGitlinkSha(repoRoot);
-    const observerParity = checkObserverPatchParity(
-        join(repoRoot, 'patches', 'rs-sdk-session-observer.patch'),
-        join(repoRoot, 'patches', 'rs-sdk-working.patch'),
-    );
+    const observerParity = checkObserverPatchParity(join(repoRoot, 'patches', 'rs-sdk-working.patch'));
     const ok = actual === expected && gitlink === expected && observerParity.ok;
     return { ok, expected, actual, gitlink, observerParity };
 }
@@ -127,11 +147,11 @@ if (import.meta.main) {
     const root = join(import.meta.dir, '..');
     const r = checkPin(join(root, 'vendor', 'rs-sdk'), join(root, 'rs-sdk.pin'), root);
     if (r.ok) {
-        console.log(`ok rs-sdk ${r.actual.slice(0, 8)} (gitlink + observer patch match)`);
+        console.log(`ok rs-sdk ${r.actual.slice(0, 8)} (gitlink + observer hunks match)`);
     } else {
         if (r.actual !== r.expected) console.error(`rs-sdk pin mismatch: expected ${r.expected}, vendor HEAD ${r.actual || '(no repo)'}`);
         if (r.gitlink !== r.expected) console.error(`rs-sdk gitlink mismatch: expected ${r.expected}, git ls-tree HEAD vendor/rs-sdk ${r.gitlink || '(none)'}`);
-        if (r.observerParity && !r.observerParity.ok) console.error(`rs-sdk observer patch parity failed: ${r.observerParity.reason}`);
+        if (r.observerParity && !r.observerParity.ok) console.error(`rs-sdk observer hunks parity failed: ${r.observerParity.reason}`);
         process.exit(1);
     }
 }

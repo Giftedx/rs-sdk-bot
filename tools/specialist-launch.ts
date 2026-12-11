@@ -1,6 +1,6 @@
 // Deterministic specialist launch CLI: refreshes hiscores, validates a hosted rehearsal receipt against WORKER_RELEASE and 2% margin, builds exact staging JSON from live holder bank/inventory, and writes .practice/specialist-launch/<acct>.json and .go.json.
 // Usage: bun tools/specialist-launch.ts <account> --holder <holder> [--tanks <tank1,tank2,...>] [--dry-run] [--launch] [--receipt <path>] [--bank <path>] [--delivery <path>] [--run-id <id>] [--skip-hiscores]
-import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
+import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { freemem } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -199,7 +199,7 @@ export function validateHiscoreSnapshot(
     }
     const snapshot = JSON.parse(readFileSync(snapshotAbs, 'utf8')) as Record<string, unknown>;
     const takenAt = typeof snapshot.takenAt === 'string' ? Date.parse(snapshot.takenAt) : NaN;
-    if (snapshot.base !== `https://${LIVE_SERVER}` || snapshot.tickMs !== 400 || !fresh(takenAt, now, HOUR_MS)) {
+    if (snapshot.base !== LIVE_BASE || snapshot.tickMs !== LIVE_TICK_MS || !fresh(takenAt, now, HOUR_MS)) {
         throw Error('hiscores.json must be a live 400 ms snapshot under one hour old');
     }
     const board = SPECIALIST_BOARDS[account]!;

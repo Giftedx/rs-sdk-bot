@@ -168,9 +168,9 @@ try {
                 if (!(await walkSegment(points.slice(0, logIdx + 1)))) return false;
                 // The log spawns stand on the route: take them on the way (spare logs for the 3-tick fletch).
                 await takeAll(/^logs$/i, 4);
-                return walkSegment(points.slice(logIdx + 1));
+                return await walkSegment(points.slice(logIdx + 1));
             }
-            return walkSegment(points);
+            return await walkSegment(points);
         } finally { walkTicks += now() - w0; }
     };
     const go = async (points: Pt[], where: string) => { if (!(await walk(points))) await end(false, `walk ${where}`); };

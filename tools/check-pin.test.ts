@@ -2,7 +2,7 @@ import { test, expect } from 'bun:test';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { checkObserverPatchParity, checkPin, readGitlinkSha } from './check-pin';
+import { checkObserverPatchParity, checkPin, OBSERVER_HUNKS, readGitlinkSha } from './check-pin';
 
 function tempRepo(): { dir: string; sha: string } {
     const dir = mkdtempSync(join(tmpdir(), 'pin-'));
@@ -46,13 +46,19 @@ test('checkPin verifies gitlink and observer patch parity on the repo', () => {
 test('checkObserverPatchParity rejects missing or diverged hunks', () => {
     const dir = mkdtempSync(join(tmpdir(), 'obs-patch-'));
     try {
-        const obs = join(dir, 'obs.patch');
         const work = join(dir, 'work.patch');
         mkdirSync(dir, { recursive: true });
-        writeFileSync(obs, '--- a/x.ts\n+++ b/x.ts\n@@ -1,2 +1,3 @@\n line1\n+added\n line2\n');
+        const obs = '--- a/x.ts\n+++ b/x.ts\n@@ -1,2 +1,3 @@\n line1\n+added\n line2\n';
         writeFileSync(work, 'diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1,2 +1,3 @@\n line1\n+added\n line2\n');
-        expect(checkObserverPatchParity(obs, work)).toEqual({ ok: true });
+        expect(checkObserverPatchParity(work, obs)).toEqual({ ok: true });
         writeFileSync(work, 'diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1,2 +1,3 @@\n line1\n+changed\n line2\n');
-        expect(checkObserverPatchParity(obs, work).ok).toBe(false);
+        expect(checkObserverPatchParity(work, obs).ok).toBe(false);
+        expect(checkObserverPatchParity(join(dir, 'missing.patch'), obs).ok).toBe(false);
     } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the embedded observer hunks add onClient to the lite session', () => {
+    expect(OBSERVER_HUNKS).toContain('+++ b/server/webclient/src/lite/session.ts');
+    expect(OBSERVER_HUNKS).toContain('+    onClient?(client: LiteClient): void;');
+    expect(OBSERVER_HUNKS).toContain('+    try { opts.onClient?.(client); } catch (error) { connection.close(); throw error; }');
 });

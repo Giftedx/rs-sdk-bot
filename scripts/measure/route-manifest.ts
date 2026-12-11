@@ -65,7 +65,7 @@ function sortDeps(deps: Deps): Deps {
   return out;
 }
 
-function normalizeSets(sets: readonly string[]): string[] {
+export function normalizeSets(sets: readonly string[]): string[] {
   const effective = new Map<string, string>();
   for (const kv of sets) {
     const eq = kv.indexOf('=');

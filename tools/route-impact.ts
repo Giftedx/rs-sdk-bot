@@ -397,7 +397,8 @@ export async function findModuleRunsAsync(
           return m?.route === route && m.sha === cand.head_sha;
         });
         if (!hasMatch) continue;
-        const fetched = await fetchRunAsync(String(cand.id), { route, artifacts: arts, runsDir, slug, runGh: callGh });
+        // The run list asked for status=success, so each candidate has completed.
+        const fetched = await fetchRunAsync(String(cand.id), { route, artifacts: arts, runsDir, slug, runGh: callGh, runStatus: 'completed' });
         const mods = segmentModules(fetched, route);
         if (mods.size >= minSegs) {
           found.set(route, String(cand.id));
@@ -967,13 +968,21 @@ export function pickContentAddressedRun(input: {
   env?: readonly [string, string][];
 }): ReusableRunMatch | undefined {
   const seedNos = input.seeds.split(',').map(Number);
-  const wantTitle = routeRunTitle(input.route, input.seeds).trim();
+  const [titleHead, titleTail] = routeRunTitle(input.route, input.seeds, '\0').split('\0') as [string, string];
   const targetVendor = input.treeEntryAt(input.targetSha, 'vendor/rs-sdk');
   const allowCodeZeroDiff = input.allowCodeZeroDiff ?? true;
+  // A head run dispatched with only `--hydrate-run <id>` reuses that run's matching segments and runs the rest, so it
+  // gives the same evidence as a plain run. Any other argument changes what runs.
+  const reusableTitle = (title: string): boolean => {
+    const t = title.trim();
+    if (t === `${titleHead}${titleTail}`.trim()) return true;
+    if (!t.startsWith(titleHead) || !t.endsWith(titleTail)) return false;
+    return /^--hydrate-run \d{1,12}$/.test(t.slice(titleHead.length, t.length - titleTail.length));
+  };
 
   const eligible = (r: RunInfo): boolean => {
     if (r.status === 'completed' && r.conclusion !== 'success') return false;
-    if (r.display_title.trim() !== wantTitle) return false;
+    if (!reusableTitle(r.display_title)) return false;
     const jobs = input.jobsOf(r.id);
     if (r.status !== 'queued' || jobs.length > 0) {
       if (!isRouteRun(jobs, input.route, seedNos)) return false;

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
     WATCHTOWER_PREP_ITEMS,
     missingWatchtowerSupplies,
+    watchtowerFastLocalOnly,
     watchtowerPackRequest,
 } from '../src/quest/watchtower-prep';
 
@@ -82,5 +83,23 @@ describe('watchtower-prep planners', () => {
             expect(pack.some((it) => it.id === lightId && it.amount === 1)).toBe(true);
             expect(pack.some((it) => it.id === WATCHTOWER_PREP_ITEMS.unlitCandle)).toBe(false);
         }
+    });
+
+    test('takes the fast bank-only path only when no death rune or pestle must be fetched', () => {
+        const all = {
+            [WATCHTOWER_PREP_ITEMS.goldBar]: 1,
+            [WATCHTOWER_PREP_ITEMS.dragonBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.guam]: 1,
+            [WATCHTOWER_PREP_ITEMS.vialWater]: 1,
+            [WATCHTOWER_PREP_ITEMS.groundBatBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.deathRune]: 1,
+            [WATCHTOWER_PREP_ITEMS.litCandle]: 1,
+        };
+        expect(watchtowerFastLocalOnly(missingWatchtowerSupplies(all))).toBe(true);
+        const { [WATCHTOWER_PREP_ITEMS.deathRune]: _rune, ...noRune } = all;
+        expect(watchtowerFastLocalOnly(missingWatchtowerSupplies(noRune))).toBe(false);
+        const { [WATCHTOWER_PREP_ITEMS.groundBatBones]: _ground, ...unground } = all;
+        expect(watchtowerFastLocalOnly(missingWatchtowerSupplies({ ...unground, [WATCHTOWER_PREP_ITEMS.batBones]: 1 }))).toBe(false);
+        expect(watchtowerFastLocalOnly(missingWatchtowerSupplies({ ...unground, [WATCHTOWER_PREP_ITEMS.batBones]: 1, [WATCHTOWER_PREP_ITEMS.pestle]: 1 }))).toBe(true);
     });
 });

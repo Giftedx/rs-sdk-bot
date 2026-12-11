@@ -82,6 +82,8 @@ export interface RunStageModuleOptions {
     keepSessionOpen?: boolean;
     onLine?: (line: string) => void;
     skipProcessHooks?: boolean;
+    /** Each session the stage uses, as soon as it opens: a caller that owns the process hooks settles it on shutdown. */
+    onSession?: (s: Session) => void;
 }
 
 export interface RunStageModuleResult {
@@ -201,6 +203,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
 
     const attachSessionGuards = (s: Session) => {
         if (!trackedSessions.includes(s)) trackedSessions.push(s);
+        opts.onSession?.(s);
         if (process.env.OWN_KILL_LOOT_GUARD !== '0') {
             attachOwnKillLootGuard(s, { log: emit });
         }

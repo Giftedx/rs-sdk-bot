@@ -9,7 +9,7 @@ import { cacheKey, guessSlices, orderSpeculationPlan, parseLedgers, parseSlice, 
 import { PLAN_ROWS } from '../ironman-live-run/plan-stages';
 import { ROUTES, routeCases, segmentKey, type Route } from './route-cases';
 import { firstDifference, normalizeNames } from './trace-diff';
-import { safeStop } from '../route/retry-safe-stop';
+import { runAttempts, safeStop } from '../route/retry-safe-stop';
 
 describe('route chain', () => {
   test('--verify compares the cached row, read before the rerun replaces that variant', () => {
@@ -138,6 +138,30 @@ describe('trace diff', () => {
     expect(safeStop('RESULT ok ticks=2204')).toBe(false);
   });
 
+  test('retry-safe-stop keeps each attempt\'s LEDGER line where parseLedgers reads it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'retry-safe-stop-'));
+    const worker = join(dir, 'worker.ts'), marker = join(dir, 'ran');
+    writeFileSync(worker, [
+      "import { existsSync, writeFileSync } from 'node:fs';",
+      'const again = existsSync(process.argv[3]!);',
+      "writeFileSync(process.argv[3]!, 'x');",
+      "console.log('LEDGER ticks=100 xp=10 idle=4');",
+      "console.log(again ? 'RESULT ok ticks=100' : 'RESULT fail stopped ticks=100 died=false');",
+    ].join('\n'));
+    let out = '';
+    const write = process.stdout.write, log = console.log;
+    process.stdout.write = ((chunk: string | Uint8Array) => { out += String(chunk); return true; }) as typeof process.stdout.write;
+    console.log = (...a: unknown[]) => { out += `${a.join(' ')}\n`; };
+    try {
+      expect(await runAttempts('Tester', { script: worker, args: [marker], env: {} }, 3)).toBe('RESULT ok ticks=100');
+    } finally {
+      process.stdout.write = write;
+      console.log = log;
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(parseLedgers(out)).toMatchObject({ ticks: 200, xp: 20, idle: 8 });
+  });
+
   test('minEndPlaytime sums anchored LEDGER ticks, filters companions, and keeps a +1 floor', () => {
     const start = 19347;
     const out = 'noise LEDGER ticks=999\nLEDGER ticks=1742 xp=47\nRESULT ok\n';
@@ -248,6 +272,13 @@ describe('cross-branch artifact hydration', () => {
       expect(hydrateCacheFromManifestDir(artDir, route, { cacheDir: cacheDir2, caseHashOf: hashOf, rootDir: repoRoot })).toBe(1);
       expect(findVariant(repoRoot, join(cacheDir2, cacheKey('ch0', 'new-account')), ['row.json', 'end.sav'])).toBeDefined();
       expect(findVariant(repoRoot, join(cacheDir2, cacheKey('ch1', 'fp0')), ['row.json', 'end.sav'])).toBeUndefined();
+
+      // A manifest written without --set overrides must not hydrate a run with --set overrides, and vice versa.
+      expect(hydrateCacheFromManifestDir(artDir, route, { cacheDir: join(dir, 'cache-sets'), sets: ['FOO=1'], caseHashOf: hashOf, rootDir: repoRoot })).toBe(0);
+      writeFileSync(join(repoRoot, 'seg1.ts'), 'export const b = 1;');
+      writeFileSync(join(artDir, ROUTE_MANIFEST_FILE), JSON.stringify({ ...manifest, sets: ['FOO=1'] }));
+      expect(hydrateCacheFromManifestDir(artDir, route, { cacheDir: join(dir, 'cache-sets2'), caseHashOf: hashOf, rootDir: repoRoot })).toBe(0);
+      expect(hydrateCacheFromManifestDir(artDir, route, { cacheDir: join(dir, 'cache-sets3'), sets: ['FOO=0', 'FOO=1'], caseHashOf: hashOf, rootDir: repoRoot })).toBe(2);
 
       // Pre-B-1 manifest (depCacheVersion mismatch) must fail closed and hydrate 0 segments.
       const cacheDir3 = join(dir, 'cache3');

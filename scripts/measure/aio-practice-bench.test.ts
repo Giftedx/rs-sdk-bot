@@ -310,7 +310,6 @@ describe('benchCases lazy cache invariants', () => {
     const sdkTargets = sdkAndPatchesFiles().map(p => p.replace(/\\/g, '/'));
     expect(sdkTargets.some(p => p.endsWith('/rs-sdk.pin'))).toBe(true);
     expect(sdkTargets.some(p => p.endsWith('/patches/rs-sdk-working.patch'))).toBe(true);
-    expect(sdkTargets.some(p => p.endsWith('/patches/rs-sdk-session-observer.patch'))).toBe(true);
   });
 
   test('all jobFiles paths live under .practice/sim/aio-bench/ and benchCoverage accounts for FISHING_BENCH_CASES', () => {
