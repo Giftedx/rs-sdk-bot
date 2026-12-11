@@ -26,6 +26,13 @@
       "repeat": false
     },
     {
+      "account": "Mightyrod",
+      "script": "",
+      "role": "pvp",
+      "goal": "owner hold: live dagger gang pilot (session rival-dds); restore with .practice/rival-dds/hold.ts restore",
+      "enabled": false
+    },
+    {
       "account": "Balls",
       "script": "",
       "role": "rehearsal",
