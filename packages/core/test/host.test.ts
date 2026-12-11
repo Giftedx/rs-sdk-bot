@@ -4,6 +4,7 @@ import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { botWrapper, hostedEntrySource, hostedOpenOptions, rewriteScript, runHost } from '../src/host';
 import type {Session} from '../src/inprocess';
+import { RELOG_LOGOUT, RELOG_REOPEN, setRelogHook } from '../src/bot';
 import { restoreHostGlobalsAfterAll } from './host-globals';
 
 restoreHostGlobalsAfterAll();
@@ -320,6 +321,48 @@ await finish([], true, 'peer-done');\n`);
         expect(stalled.result).toContain('stalled with no output and no status write');
         expect(healthy.ok).toBe(true);
         expect(healthy.result).toBe('RESULT ok peer-done');
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('a hosted relog logs in again through the host, so a cancel settles the new session', async () => {
+    const { mkdirSync, mkdtempSync, writeFileSync } = await import('node:fs');
+    const { relative } = await import('node:path');
+    const { runHostedBot } = await import('../src/host');
+    const prac = resolve(import.meta.dir, '..', '..', '..', '.practice');
+    mkdirSync(prac, { recursive: true });
+    const dir = mkdtempSync(join(prac, 'host-relog-'));
+    const script = join(dir, 'relogger.ts');
+    const botRel = relative(dir, resolve(import.meta.dir, '../src/bot')).replaceAll('\\', '/');
+    const botImport = botRel.startsWith('.') ? botRel : `./${botRel}`;
+    writeFileSync(script, `import { openBot, relogSession } from '${botImport}';
+const s = await openBot(process.argv[2]);
+const next = await relogSession(s);
+console.log('RELOGGED ' + (next === s ? 'same' : 'new'));
+await new Promise(() => {});\n`);
+    const made: { s: Session; closed: boolean; loggedOut: boolean }[] = [];
+    const cancel = new AbortController();
+    try {
+        const r = await runHostedBot({ name: 'hostrelog', script }, {
+            logFile: null, guard: false, cancel: cancel.signal,
+            out: l => { if (l.includes('RELOGGED')) setTimeout(() => cancel.abort('stop file'), 0); },
+            open: async name => {
+                const row = { s: undefined as unknown as Session, closed: false, loggedOut: false };
+                row.s = { name, sdk: {}, bot: {}, tick: () => 0, direct: async () => ({}), onTick: () => () => {}, ended: Promise.resolve({ reason: 'logged-out' }), close: async () => { row.closed = true; } } as unknown as Session;
+                // Like core openBot: its own reopen would bypass the host; the host must replace it.
+                setRelogHook(row.s, RELOG_REOPEN, async () => { throw new Error('core reopen bypassed the host'); });
+                setRelogHook(row.s, RELOG_LOGOUT, async () => { row.loggedOut = true; });
+                made.push(row);
+                return row.s;
+            },
+        });
+        expect(r.result).toContain('stop file');
+        expect(made.length).toBe(2);
+        expect(made[0]!.loggedOut).toBe(true);
+        // The stop settled the new session (logout and close), not only the old one.
+        expect(made[1]!.closed).toBe(true);
+        expect(made[0]!.closed).toBe(false);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

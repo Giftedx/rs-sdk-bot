@@ -27,6 +27,7 @@ import {
     trySingleTickBankTurnaround,
     withdrawItemsBatchFast,
 } from './burst';
+import { runWalkWeaveSuperheat } from './magic';
 import { CONTENT_DIR, packMap, parsePackNameToId, productionBatch, SMITH_ANVIL, SMITH_BANK as CATALOG_SMITH_BANK, smeltEntryRoute, smithStageRoute } from './catalog';
 import { SMELT_BAR_TYPES, smeltingStructByName, smeltRecipe, smithRecipe, type SmeltRecipe, type SmithRecipe } from './recipes';
 import { actionSessionOwner, finishActionSession, productionStopRequested } from './runtime';
@@ -2831,6 +2832,8 @@ export interface SmithFurnacePlanInput {
     coalHave?: number;
     reserveIronBars?: number;
     barType?: 'iron' | 'steel';
+    /** Iron bars by Superheat Item on the walk from the rocks: one ore and one nature rune a bar, no furnace. */
+    superheat?: boolean;
 }
 
 export interface SmithFurnacePlan {
@@ -2884,7 +2887,9 @@ export function planSmithFurnaceLoop(input: SmithFurnacePlanInput): SmithFurnace
             ironBarsToSmelt,
             steelBarsToSmelt: 0,
             platesToSmith,
-            ironOresNeeded: Math.max(0, ironBarsToSmelt * 2 - input.oresHave),
+            // Superheat never fails (superheat.rs2 has no success roll); a furnace iron smelt fails half the time
+            // without a ring of forging (smelting.rs2). The Superheat loop casts on the ore of each trip, not on banked ore.
+            ironOresNeeded: input.superheat ? ironBarsToSmelt : Math.max(0, ironBarsToSmelt * 2 - input.oresHave),
             coalNeeded: 0,
         };
     }
@@ -2919,13 +2924,32 @@ export interface SmithFurnaceLoopOptions {
     barType?: 'iron' | 'steel';
     cap: number;
     stop?: () => boolean;
+    /**
+     * Iron only: Superheat Item each trip's zoo iron on the walk to the Ardougne south bank, then the Varrock west anvil.
+     * Needs Magic 43, a staff of fire and one nature rune a bar, worn, held or banked.
+     */
+    superheat?: boolean;
 }
+
+/** One leg of the furnace loop in ticks (mine, walk, smelt, anvil), so a slow live run shows where the ticks went. */
+export function smithFurnaceLegLine(leg: { leg: string; ticks: number; units: number }): string {
+    return `SMITH_FURNACE_LEG ${JSON.stringify(leg)}`;
+}
+
+const STAFF_OF_FIRE = 1387;
+const NATURE_RUNE = 561;
 
 export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOptions) {
     const start = s.tick();
     const targetLevel = opts.targetLevel ?? 99;
     const reserveIronBars = opts.reserveIronBars ?? 119;
     const barType = opts.barType ?? 'iron';
+    const superheat = !!opts.superheat && barType === 'iron';
+    let legStart = start;
+    const leg = (name: string, units: number) => {
+        console.log(smithFurnaceLegLine({ leg: name, ticks: s.tick() - legStart, units }));
+        legStart = s.tick();
+    };
     const left = () => Math.max(1, opts.cap - (s.tick() - start));
     const over = () => !!opts.stop?.() || s.tick() - start >= opts.cap;
     const inv = () => s.sdk.getInventory() ?? [];
@@ -3002,7 +3026,9 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         coalHave: snap0.coal,
         reserveIronBars,
         barType,
+        superheat,
     });
+    leg('start', 0);
     if (plan.xpLeft <= 0 && snap0.ironBars >= reserveIronBars) {
         return {
             ok: true,
@@ -3021,14 +3047,45 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
 
     let oresMined = 0;
     let coalMined = 0;
+    let barsSuperheated = 0;
     const princeAliDone = () => questFlags(s.client)?.some(q => q.name === 'Prince Ali Rescue' && q.state === 'complete') ?? false;
     const tollCoins = princeAliDone() ? 0 : 10;
 
-    const mineKeep = tollCoins > 0 ? [995] : [];
+    const mineKeep = superheat ? [NATURE_RUNE] : tollCoins > 0 ? [995] : [];
+    // A furnace smelt fails half the time, so the furnace loop mines a margin; a Superheat bar takes exactly one ore.
     const ironMineTarget =
-        barType === 'iron' && plan.ironOresNeeded > 0 && plan.ironBarsToSmelt >= 50
+        !superheat && barType === 'iron' && plan.ironOresNeeded > 0 && plan.ironBarsToSmelt >= 50
             ? plan.ironOresNeeded + Math.min(84, Math.ceil(Math.sqrt(plan.ironBarsToSmelt) * 3))
             : plan.ironOresNeeded;
+    if (superheat && ironMineTarget > 0 && !over()) {
+        // The staff of fire pays the 4 fire runes of a cast (magic_spells.dbrow); the pickaxe then rides in the pack.
+        await openNearestOrTargetBank(ARDOUGNE_SOUTH_BANK);
+        const bankRows = () => s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
+        const staffWorn = () => (s.sdk.getEquipment?.() ?? []).some(e => e.id === STAFF_OF_FIRE);
+        const natures = held(NATURE_RUNE) + countById(bankRows(), NATURE_RUNE);
+        if (natures < ironMineTarget) throw Error(`smith-superheat needs ${ironMineTarget} nature runes, holds ${natures}`);
+        if (!staffWorn() && held(STAFF_OF_FIRE) === 0 && countById(bankRows(), STAFF_OF_FIRE) === 0) throw Error('smith-superheat needs a staff of fire');
+        const take: { id: number; amount: number }[] = [];
+        if (countById(bankRows(), NATURE_RUNE) > 0) take.push({ id: NATURE_RUNE, amount: countById(bankRows(), NATURE_RUNE) });
+        if (!staffWorn() && held(STAFF_OF_FIRE) === 0) take.push({ id: STAFF_OF_FIRE, amount: 1 });
+        if (take.length) {
+            const got = await withdrawItemsBatchFast(s, take, { stop: over, timeoutTicks: 8 });
+            if (!got.ok) throw Error(`smith-superheat withdraw failed: ${JSON.stringify(got.withdrawn)}`);
+        }
+        await s.bot.closeBank().catch(() => undefined);
+        const staff = inv().find(i => i.id === STAFF_OF_FIRE);
+        if (staff) await s.bot.equipItem(staff);
+        if (!(await waitUntil(s, () => staffWorn(), { timeoutTicks: 5 }))) throw Error('smith-superheat could not wield the staff of fire');
+        leg('superheat-kit', 0);
+    }
+    // superheat.rs2 ends in p_delay(1): a bank click inside the delay is lost and the bank open waits out its timeout.
+    const superheatToBank = async (bank: { x: number; z: number; level: number }) => {
+        const ores = held(IRON_ORE);
+        if (ores < 1) return;
+        const cast = await runWalkWeaveSuperheat(s, { mode: 'weave', destination: bank, tolerance: 2, count: ores, cap: Math.min(left(), 3000), stop: over });
+        if (!cast.ok) throw Error(`smith-superheat cast failed: ${cast.stop} casts=${cast.casts}`);
+        await waitTicks(s, 3);
+    };
     if (ironMineTarget > 0 && !over()) {
         const mineRes = await runBankedRotationMining(s, {
             siteKey: 'ardougne-zoo-iron',
@@ -3036,10 +3093,13 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             cap: left(),
             stop: over,
             keep: mineKeep,
-            coinReserve: tollCoins,
+            coinReserve: superheat ? 0 : tollCoins,
+            ...(superheat ? { toBank: superheatToBank, bankedId: IRON_BAR } : {}),
         });
         if (!mineRes.ok) throw Error(`smith-furnace zoo iron failed: banked ${mineRes.banked}/${ironMineTarget}`);
-        oresMined += mineRes.banked;
+        oresMined += superheat ? mineRes.mined : mineRes.banked;
+        if (superheat) barsSuperheated = mineRes.banked;
+        leg(superheat ? 'mine-superheat' : 'mine', mineRes.banked);
     }
 
     if (plan.coalNeeded > 0 && !over()) {
@@ -3057,6 +3117,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         });
         if (!coalRes.ok) throw Error(`smith-furnace guild coal failed: banked ${coalRes.banked}/${plan.coalNeeded}`);
         coalMined += coalRes.banked;
+        leg('mine-coal', coalRes.banked);
     }
 
     const shiloUnlocked =
@@ -3065,6 +3126,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     const shiloMaxEntries = Math.ceil((Math.max(1, plan.ironBarsToSmelt) * 2 + 120) / 27) + 8;
     const shiloCoinReserve = 200;
     const useShiloSmelt =
+        !superheat &&
         barType === 'iron' &&
         plan.ironBarsToSmelt >= 100 &&
         shiloUnlocked &&
@@ -3079,16 +3141,17 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
                 await s.bot.closeBank().catch(() => undefined);
             }
         }
-    } else if (!near(AL_KHARID_BANK, 5) && !over()) {
+    } else if (!superheat && !near(AL_KHARID_BANK, 5) && !over()) {
         const p = s.sdk.getState()?.player;
         if (p && p.worldX < 2900) {
             await walkTo(DRAYNOR_BANK, 'Draynor waypoint');
         }
         await walkTo(AL_KHARID_BANK, 'Al Kharid bank');
     }
+    if (!superheat) leg('walk-furnace', 0);
 
     // Withdraw toll coins only if needed and missing from pack.
-    if (tollCoins > 0 && held(995) < tollCoins && !over()) {
+    if (!superheat && tollCoins > 0 && held(995) < tollCoins && !over()) {
         await openNearestOrTargetBank(useShiloSmelt ? SHILO_BANK : AL_KHARID_BANK);
         const coinRow = s.sdk.getState()?.bank?.items.find(i => i.id === 995);
         if (coinRow && coinRow.count >= tollCoins - held(995)) {
@@ -3100,8 +3163,8 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
 
     // Deposit mining tools, axes, and hammer before smelting/smithing so Al Kharid takes 28 ores and Varrock anvil makes 5 plates/trip.
     const smeltDepositClutter = [HAMMER, 946, 1511, 1265, 1267, 1269, 1271, 1273, 1275, ...WOOD_AXE_IDS];
-    let barsSmelted = 0;
-    if (plan.ironBarsToSmelt > 0 && !over()) {
+    let barsSmelted = barsSuperheated;
+    if (!superheat && plan.ironBarsToSmelt > 0 && !over()) {
         let smeltGoal = plan.ironBarsToSmelt;
         for (let round = 0; round < 4 && smeltGoal > 0 && !over(); round++) {
             const shiloRound = useShiloSmelt && round === 0;
@@ -3128,6 +3191,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             });
             barsSmelted += res.made;
             smeltGoal = Math.max(0, smeltGoal - res.made);
+            leg('smelt', res.made);
             if (smeltGoal > 0 && !over()) {
                 const topUpOres = smeltGoal * 2 + Math.max(12, Math.ceil(Math.sqrt(smeltGoal) * 3));
                 const topUp = await runBankedRotationMining(s, {
@@ -3140,6 +3204,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
                 oresMined += topUp.banked;
                 if (topUp.banked === 0) break;
                 await walkTo(AL_KHARID_BANK, 'Al Kharid furnace bank');
+                leg('mine-top-up', topUp.banked);
             }
         }
         if (smeltGoal > 0) throw Error(`smith-furnace iron smelt short by ${smeltGoal} bars`);
@@ -3159,13 +3224,18 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             throw Error(`smith-furnace steel smelt failed: ${res.made}/${plan.steelBarsToSmelt} (${res.failure})`);
         }
         barsSmelted += res.made;
+        leg('smelt-steel', res.made);
     }
 
     let platesSmithed = 0;
     if (plan.platesToSmith > 0 && !over()) {
         // Walk directly to Varrock West bank before calling runSmithBatch so Prince Ali free-toll accounts avoid the toll guard dialog.
         const smithBank = CATALOG_SMITH_BANK ? { ...CATALOG_SMITH_BANK, level: 0 } : { x: 3185, z: 3436, level: 0 };
+        // One walk from Ardougne finds no route inside its search (research/smith-magic-strict.md), so go by Draynor.
+        const p = s.sdk.getState()?.player;
+        if (p && p.worldX < 2900) await walkTo(DRAYNOR_BANK, 'Draynor waypoint for Varrock');
         await walkTo(smithBank, 'Varrock West bank');
+        leg('walk-anvil', 0);
         const product = barType === 'iron' ? IRON_PLATEBODY : STEEL_PLATEBODY;
         const barId = barType === 'iron' ? IRON_BAR : STEEL_BAR;
         const clutter = inv().filter(i => i.id !== HAMMER && i.id !== barId && i.id !== product);
@@ -3196,6 +3266,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             throw Error(`smith-furnace anvil failed: ${res.made}/${plan.platesToSmith} (${res.failure})`);
         }
         platesSmithed = res.made;
+        leg('anvil', platesSmithed);
     }
 
     const cachedObs = platesSmithed > 0 && near({ ...CATALOG_SMITH_BANK, level: 0 }, 5) ? s.bankObservation?.() : null;
@@ -3225,6 +3296,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         oresMined,
         coalMined,
         barsSmelted,
+        barsSuperheated,
         platesSmithed,
         ticks: s.tick() - start,
     };
@@ -3245,7 +3317,7 @@ export async function runSmithingCli(
         const s = await openBot(botName, { onStop: async () => { stopped = true; } }).catch(e => finish([], false, `login: ${String(e)}`));
         const owner = actionSessionOwner(s, () => stopped);
         try {
-            const result = await runSmithFurnaceLoop(s, { targetLevel, reserveIronBars, barType, cap, stop: () => stopped });
+            const result = await runSmithFurnaceLoop(s, { targetLevel, reserveIronBars, barType, cap, superheat: env.SUPERHEAT === '1', stop: () => stopped });
             console.log('SMITH_FURNACE_RESULT ' + JSON.stringify(result));
             await finishActionSession(owner, result.ok, `furnace-loop ${JSON.stringify(result)}`);
         } catch (e) {

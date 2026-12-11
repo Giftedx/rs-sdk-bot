@@ -14,7 +14,7 @@ Evidence: the study scripts and full reports are in `.practice/study/` of the `r
 | XP into skills already at 99, where a method choice existed | 1,805,060 Attack XP after Attack 99 in sweeps 5-12 | 1.6M melee XP after 99 (pray-finish, Legends, mid-skilling, arrows-own, regicide); 522k Woodcutting in fletch-willow | `packages/workers/src/combat/module.ts` `runGenericCombatSession` (no open-board style rule) |
 | Scarce supply runs out mid-stage | 424 `stock=0` lines; 138 visits to an empty shelf | vials (stage 32: 141,000 board-ticks), law runes (51, 53), death runes (45), fire runes (34): about 300k board-ticks | `scripts/route/morytania-prep.ts`, `packages/workers/src/quest/sweep.ts` shop plan, `packages/core/src/shop-memory.ts` |
 | Restarts repeat stage entry | 233 STARTs, 21 `RESULT ok`; 18 attempts repeated the same failure (16,767 ticks) | 16 sections in Legends; 7 in the Morytania chain | `scripts/ironman-live-run/run-module.ts`, `live-runner.ts` |
-| The loot guard refuses the bot's own drops | — | 10 law-rune drops refused in the ice dungeon (Legends) | `packages/core/src/loot/own-kill.ts` |
+| Ice-dungeon law hunts walk to piles the loot guard refuses | — | 10 law-rune piles refused in 3 hunts (Legends, 5,585 ticks). About 1,200 damage a hunt is at most about 30 kills, so about 1.6 own law drops a hunt at 7/128: most refused piles were other players' drops. A farm-loop pre-check must find the guard through a borrowed session, or the bot walks to a pile that the pickup then refuses | `packages/core/src/loot/own-kill.ts` |
 | False anomaly aborts on loot pickups | — | 4 `SAME_TICK_CONFLICT(interactNpc+pickupItem)` aborts in pray-finish | `scripts/ironman-live-run/live-watch.ts` |
 | Logged-in ticks outside every ledger | 40,754 (8.2%), about 175 a session | not measured | `packages/core/src/ledger.ts` |
 
@@ -27,20 +27,20 @@ Each fix needs a unit test and, for gameplay, a 3-seed bench or route proof befo
 3. **Buy runes and vials from shops.** The strict rules allow it. Fire Bolt gives 112-118 Magic XP a tick against Curse's 41.35. Superheat gives 94 Smithing XP a tick against 37 at the furnace. The fleet's buying of those shelves pauses during the run. (Estimate: -37,400 board-ticks for Fire Bolt alone. An older comparison of all shop runes gave about -265k.)
 4. **Play the planner's best order.** `scripts/ironman-live-run/plan-stages.ts` plays `ironman-seeds.json`. Before the first login, reprice the rows to the measured strict-run ticks, re-optimize, and write the seed with `--write-seed`. (Computed: -39,983 for the seed. Estimate: -68,492 for the reprice.)
 5. **Restarts resume, not repeat.** A per-stage provisioning receipt skips the provisioning a stage already holds. The same failure twice in a row stops the stage. Stall windows are shorter than 251-648 ticks.
-6. **Loot guard credits the bot's own kill drops on every tile of the NPC's footprint.** A same-tick conflict or combat stagnation does not abort a stage that made progress in the last 60 ticks (`scripts/ironman-live-run/live-watch.ts` `shouldAbortForAnomalies`). A conflict count that jumps by 3 or more between checks still aborts at once.
+6. **Loot pre-checks see the session's guard, and a contested own kill keeps its drop.** The footprint rule already holds (`inNpcFootprint`). `canSessionLootGroundItem` finds the guard through a borrowed session Proxy by its shared client, so a farm loop skips a foreign pile without walking to it. A contested NPC that this bot engaged gives a pile that is new on the tick it disappears, or the tick after (`npc_death.rs2` holds the death up to 3 ticks, then `npc_del` and `obj_add` run together). A law hunt needs about 7/128 own drops a kill, so its tick budget must cover the expected kill count. A same-tick conflict or combat stagnation does not abort a stage that made progress in the last 60 ticks (`scripts/ironman-live-run/live-watch.ts` `shouldAbortForAnomalies`). A conflict count that jumps by 3 or more between checks still aborts at once.
 7. **Respawn and restock waits happen logged out**, as shop buys and two quest preparations already do (rune-axe idled 1,252 ticks online).
 8. **The ledger runs from login to logout**, so no logged-in tick goes unmeasured.
-9. **Smaller levers** (estimates, each to be measured):
-   - steel bars instead of iron (about -20k board-ticks)
-   - a stun relog while pickpocketing knights (-8,190)
-   - a reprice of the rune pickaxe row (-5,322)
-   - a faster Monkey Madness jail exit (-2,000 to -3,900)
-   - a bullroarer timer reset on each essence trip (-700 to -1,100)
-   - nails in one Make-X click (about -900)
-   - both talismans from the dark wizards (about -500)
+9. **Smaller levers:**
+   - The rune-pickaxe row farms only the coin shortfall of its 32,000-coin cost (`plan-row-live.ts` `coinFarmStep`), not a fixed 35,000 knight coins. From the herb-druids end at Yanille with the planner's coins banked, the row takes 991/984/995 ticks against 2,670/2,851/3,005 with the farm (hosted run 48838424072, seeds 7/8/9): about 1,850 ticks at 2 open boards, -3,700 board-ticks. The planner row still prices the farm (2,961 ticks, strict proof run 48184926601) until a route-chain run of the segment reprices it.
+   - Open: a stun relog while pickpocketing knights (estimate -8,190). Evidence is practice-only (+17% XP, `research/thieving-ladder.md`); the knight worker in `packages/workers/src/gather/thieving.ts` has no session swap, and `scripts/thieving-specialist.ts` `runArdougneStunRelogThieving` has one.
 
 ## Checked, no gain
 
+- Steel bars in place of iron for smith-iron-furnace: Smithing 96 to 99 took 6,607/6,735/6,536 ticks with steel against 5,807/6,058/5,890 with iron (hosted run 48836970146, `extra:smith-furnace-ab-*`, seeds 7/8/9, Mining 99 so the Mining Guild coal is open). The extra Mining XP of coal is worth about 400 zoo-iron ticks, less than the 750 ticks steel loses.
+- Monkey Madness jail and aunt timing: the outbound-guard pick (`packages/workers/src/quest/mm-helpers.ts` `jailPickBranch`) and the aunt prediction are in the route. IronHaggis jail waits were 16, 96 and 100 ticks (plan-15 log, `branch=outbound`, 0 lock fails); the rest is the guard patrol cycle.
+- Bullroarer before each essence trip: it lets the first swing roll at once (`bullroarer.rs2:2-7`, `mining.rs2:76-86`), at most the rune pickaxe's 2 ticks a trip, but it takes a pack slot: 1 essence a trip, about 4.6 ticks.
+- Nails in one Make-X click: in the route (`scripts/route/steel-nails.ts` `smithBatchClickOption`); IronHaggis plan-19 smithed 12 nails with one Make 5 and one Make 1 click.
+- Both talismans from the dark wizards: a bearded dark wizard drops each at 2/128 (`dark_wizard.rs2:66-70`), so both take about 96 kills at the water-talisman row (5 open boards) against 43 wizard kills there (water 3/128, `wizard.rs2:55-56`) and 64 dark wizard kills at fire-talisman (2 open boards). It pays only below 2.4 open boards.
 - The Legends' Quest picks: 3 Prayer + 1 Herblore stays (`radimus_erkle.rs2` offers no Runecraft).
 - The Tourist Trap picks: Agility + Smithing stays.
 - Camelot Teleport on the druids' law runes.
