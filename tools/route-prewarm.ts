@@ -170,9 +170,19 @@ export function ironmanSeedWalks(bot = IRONMAN_SEED_BOT): SlowWalk[] {
     return out;
 }
 
+// An Ironman stage log (.practice/ironman-live-run/logs/plan-*.log) is named for its stage; its START line names the
+// account, whose status gives the walk its skills, quests and bank.
+const STAGE_ACCOUNT = /\bSTART \S+ account=([A-Za-z0-9_]+)/;
+export function logAccount(text: string, file: string): string {
+    return text.match(STAGE_ACCOUNT)?.[1] ?? basename(file, '.log');
+}
+
+// The fleet bot logs and the Ironman stage logs: the Ironman run walks only in the second.
+export const DEFAULT_PREWARM_LOG_DIRS = [join(root, '.practice', 'swarm-logs'), join(root, '.practice', 'ironman-live-run', 'logs')];
+
 /** Collects slow walks from recent logs, seeding Ironman hub legs when `--ironman` is set or logs have none. */
 export function collectPrewarmWalks(opts: {
-    logsDir: string;
+    logsDir: string | readonly string[];
     hours: number;
     minMs: number;
     ironman?: boolean;
@@ -180,12 +190,14 @@ export function collectPrewarmWalks(opts: {
 }): SlowWalk[] {
     const since = (opts.nowMs ?? Date.now()) - opts.hours * 3_600_000;
     const best = new Map<string, SlowWalk>();
-    if (existsSync(opts.logsDir)) {
-        for (const f of readdirSync(opts.logsDir)) {
+    for (const dir of typeof opts.logsDir === 'string' ? [opts.logsDir] : opts.logsDir) {
+        if (!existsSync(dir)) continue;
+        for (const f of readdirSync(dir)) {
             if (!f.endsWith('.log') || f.startsWith('host-')) continue;
-            const p = join(opts.logsDir, f);
+            const p = join(dir, f);
             if (statSync(p).mtimeMs < since) continue;
-            for (const w of slowWalks(readFileSync(p, 'utf8'), basename(f, '.log'), opts.minMs)) {
+            const text = readFileSync(p, 'utf8');
+            for (const w of slowWalks(text, logAccount(text, f), opts.minMs)) {
                 const key = walkKey(w.from, w.to);
                 const old = best.get(key);
                 if (!old || old.ms < w.ms) best.set(key, w);
@@ -246,7 +258,7 @@ if (import.meta.main) {
         process.exit(0);
     }
     const arg = (name: string, d: string) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] ?? d : d; };
-    const logs = resolve(arg('--logs', join(root, '.practice', 'swarm-logs'))), hours = Number(arg('--hours', '24'));
+    const logs = process.argv.includes('--logs') ? [resolve(arg('--logs', ''))] : DEFAULT_PREWARM_LOG_DIRS, hours = Number(arg('--hours', '24'));
     const minMs = Number(arg('--min-ms', '5000')), budgetMs = Number(arg('--budget-ms', '1200000'));
     const walkBudgetMs = Math.max(1_000, Number(arg('--walk-budget-ms', String(DEFAULT_PREWARM_WALK_BUDGET_MS))));
     const paceMs = Math.max(0, Number(arg('--pace-ms', String(DEFAULT_PREWARM_PACE_MS))));
