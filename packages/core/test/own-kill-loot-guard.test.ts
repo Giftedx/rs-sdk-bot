@@ -87,6 +87,37 @@ describe('OwnKillLootGuard in core loot', () => {
         expect(guard.canLoot(stKilled, { id: 592, x: 3011, z: 3210 }, 104)).toBe(false);
     });
 
+    test('a contested NPC this bot engaged: a pile new at its death is ours; an older or later pile is not', () => {
+        const guard = createOwnKillLootGuard();
+        const other = [{ name: 'OtherBot', combatTargetType: 'npc', combatTargetIndex: 11 }];
+        const me = { name: 'IrnBru', worldX: 3100, worldZ: 9830, level: 0, combat: { targetType: 'npc', targetIndex: 11 } };
+        const giant = (hp: number) => ({ index: 11, id: 117, tileX: 3102, tileZ: 9832, size: 2, hp });
+        const old = { id: 532, x: 3103, z: 9833, reachable: true, distance: 3 };
+        const st = (tick: number, hp: number, ground: any[], others = other) => ({ tick, player: me, nearbyPlayers: others, nearbyNpcs: hp >= 0 ? [giant(hp)] : [], groundItems: ground });
+        guard.observe(st(100, 40, [old]), 100);
+        guard.observe(st(101, 10, [old]), 101);
+        const drop = { id: 532, x: 3102, z: 9832, reachable: true, distance: 2 };
+        guard.observe(st(102, 0, [old, drop]), 102);
+        expect(guard.canLoot(st(102, 0, [old, drop]), drop, 102)).toBe(true);
+        expect(guard.canLoot(st(102, 0, [old, drop]), old, 102)).toBe(false);
+        const late = { id: 1623, x: 3103, z: 9832, reachable: true, distance: 3 };
+        guard.observe(st(103, -1, [old, drop]), 103);
+        guard.observe(st(104, -1, [old, drop]), 104);
+        guard.observe(st(105, -1, [old, drop, late]), 105);
+        expect(guard.canLoot(st(105, -1, [old, drop, late]), late, 105)).toBe(false);
+        expect(guard.canLoot(st(105, -1, [old, drop, late]), drop, 105)).toBe(true);
+    });
+
+    test('a contested NPC this bot never engaged stays blocked', () => {
+        const guard = createOwnKillLootGuard();
+        const me = { name: 'IrnBru', worldX: 3100, worldZ: 9830, level: 0, combat: { targetType: 'none', targetIndex: -1 } };
+        const st = (hp: number, ground: any[]) => ({ player: me, nearbyPlayers: [{ name: 'OtherBot', combatTargetType: 'npc', combatTargetIndex: 22 }], nearbyNpcs: [{ index: 22, id: 117, tileX: 3110, tileZ: 9840, size: 2, hp }], groundItems: ground });
+        guard.observe(st(10, []), 200);
+        const drop = { id: 532, x: 3110, z: 9840, reachable: true, distance: 10 };
+        guard.observe(st(0, [drop]), 201);
+        expect(guard.canLoot(st(0, [drop]), drop, 201)).toBe(false);
+    });
+
     test('allowlists .jm2 static ground spawns and EXPLICIT_GROUND_SPAWNS by level and radius', () => {
         // Explicit Varrock thread spawn and monastery monk top (level 1 only)
         expect(isAllowlistedGroundSpawn({ id: 1734, x: 3286, z: 3491 }, 0)).toBe(true);
