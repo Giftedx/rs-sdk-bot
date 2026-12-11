@@ -285,12 +285,18 @@ export function otherTargetedNpcIndices(st: any): Set<number> {
  * (3) drops on the tile/footprint of an NPC this bot engaged uncontested and killed, or
  * (4) own fired ammunition on an uncontested target's footprint where `nowCount > beforeCount`, or
  * (5) a pile that appears on the footprint of a contested NPC this bot engaged, within CONTESTED_DROP_TICKS of its
- *     death, while its count stays above the count the tick before the death. The server gives a drop to the player with the most damage (npc_findhero)
+ *     death or within CONTESTED_VANISH_DROP_TICKS of its disappearance, while its count stays above the count the
+ *     tick before. The server gives a drop to the player with the most damage (npc_findhero)
  *     and shows it to no one else for objRevealTicks (100) ticks (World.addObj), so a new pile seen at the death is ours.
  * Never loots drops from monsters killed by other players.
  */
 // A drop shows on the death tick or the tick after it; a pile first seen later than this is not taken as ours.
 export const CONTESTED_DROP_TICKS = 2;
+// npc_death.rs2 can hold the death up to 3 ticks after the 0 hitpoint hit (npc_arrivedelay 2, npc_delay 1); the drop
+// script runs obj_add right after npc_del. So a pile new on the tick the NPC disappears, or the tick after, is the drop.
+export const CONTESTED_VANISH_DROP_TICKS = 1;
+// A contested NPC at 0 hitpoints that stays visible longer than this is not watched for its disappearance.
+export const CONTESTED_DEATH_WATCH_TICKS = 8;
 
 export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelfTileAgeTicks?: number; maxFiredAmmoAgeTicks?: number } = {}): OwnKillLootGuard {
     const defaultMaxKillAge = opts.maxKillAgeTicks ?? 90;
@@ -301,7 +307,8 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
     const selfTiles: SelfCreatedTile[] = [];
     const firedAmmoSpots: FiredAmmoSpot[] = [];
     const pendingDrops: { slot: number; itemId: number; count: number; level: number; tick: number }[] = [];
-    const contestedDeaths: { minX: number; maxX: number; minZ: number; maxZ: number; level: number; killedAtTick: number; seenBefore: Map<string, number> }[] = [];
+    const contestedDeaths: { minX: number; maxX: number; minZ: number; maxZ: number; level: number; killedAtTick: number; seenBefore: Map<string, number>; windowTicks?: number }[] = [];
+    const dyingContested = new Map<number, { rec: TrackedNpcEngagement; diedAtTick: number }>();
     let lastGround: Map<string, number> | undefined;
     let lastLevel = 0;
 
@@ -482,6 +489,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                     if (cur.hp === 0) {
                         if (rec.contestedByOther) {
                             contestedDeaths.push({ minX: rec.minX ?? rec.x, maxX: rec.maxX ?? rec.x + rec.size - 1, minZ: rec.minZ ?? rec.z, maxZ: rec.maxZ ?? rec.z + rec.size - 1, level: rec.level, killedAtTick: nowTick, seenBefore: lastGround ?? snapshotGroundCounts(st, level) });
+                            dyingContested.set(idx, { rec, diedAtTick: nowTick });
                         } else {
                             killSpots.push({
                                 npcIndex: rec.index,
@@ -528,10 +536,21 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 }
             }
 
+            for (const [idx, d] of dyingContested) {
+                const rec = d.rec;
+                if (npcByIndex.has(idx)) {
+                    if (nowTick - d.diedAtTick > CONTESTED_DEATH_WATCH_TICKS) dyingContested.delete(idx);
+                    continue;
+                }
+                dyingContested.delete(idx);
+                if (rec.level !== level) continue;
+                contestedDeaths.push({ minX: rec.minX ?? rec.x, maxX: rec.maxX ?? rec.x + rec.size - 1, minZ: rec.minZ ?? rec.z, maxZ: rec.maxZ ?? rec.z + rec.size - 1, level: rec.level, killedAtTick: nowTick, seenBefore: lastGround ?? snapshotGroundCounts(st, level), windowTicks: CONTESTED_VANISH_DROP_TICKS });
+            }
+
             const groundNow = snapshotGroundCounts(st, level);
             for (let i = contestedDeaths.length - 1; i >= 0; i--) {
                 const d = contestedDeaths[i]!;
-                if (nowTick - d.killedAtTick > CONTESTED_DROP_TICKS) {
+                if (nowTick - d.killedAtTick > (d.windowTicks ?? CONTESTED_DROP_TICKS)) {
                     contestedDeaths.splice(i, 1);
                     continue;
                 }
@@ -682,6 +701,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             firedAmmoSpots.length = 0;
             pendingDrops.length = 0;
             contestedDeaths.length = 0;
+            dyingContested.clear();
             lastGround = undefined;
         },
     };
@@ -751,7 +771,18 @@ export async function pickupSafeGroundItem(
 const sessionGuards = new WeakMap<object, OwnKillLootGuard>();
 const sessionGuardExtraAllowlist = new WeakMap<object, readonly FixedGroundSpawn[] | undefined>();
 
-export const ownKillLootGuardOf = (s: object): OwnKillLootGuard | undefined => sessionGuards.get(s);
+// A plan-row step gets a Proxy of the guarded session (borrowSession) that shares its client, so a lookup
+// falls back to the guard key of the client.
+const guardKeyOf = (s: object): object | undefined => {
+    if (sessionGuards.has(s)) return s;
+    const client = (s as { client?: unknown }).client;
+    return client && typeof client === 'object' && sessionGuards.has(client) ? client : undefined;
+};
+
+export const ownKillLootGuardOf = (s: object): OwnKillLootGuard | undefined => {
+    const key = guardKeyOf(s);
+    return key ? sessionGuards.get(key) : undefined;
+};
 
 /**
  * Queries the active session's `OwnKillLootGuard` (if attached) before issuing a ground `pickupItem`
@@ -762,14 +793,15 @@ export function canSessionLootGroundItem(
     item: { id: number; x: number; z: number; reachable?: boolean },
     opts: { allowUnreachable?: boolean } = {},
 ): boolean {
-    const guard = sessionGuards.get(s);
-    if (!guard) return true;
+    const key = guardKeyOf(s);
+    const guard = key ? sessionGuards.get(key) : undefined;
+    if (!key || !guard) return true;
     const sess = s as Partial<Pick<Session, 'sdk' | 'tick'>>;
     const st = sess.sdk?.getState?.();
     if (!st?.player) return true;
     const now = typeof sess.tick === 'function' ? sess.tick() : (st.tick ?? 0);
     const level = st.player.level ?? 0;
-    const extraAllowlist = sessionGuardExtraAllowlist.get(s);
+    const extraAllowlist = sessionGuardExtraAllowlist.get(key);
     guard.observe(st, now);
     const allowUnreachable = Boolean(opts.allowUnreachable) || isAllowlistedGroundSpawn(item, level, extraAllowlist);
     return guard.canLoot(st, item, now, { allowUnreachable, extraAllowlist });
@@ -810,7 +842,7 @@ export function attachOwnKillLootGuard(
     s: Pick<Session, 'sdk' | 'tick' | 'onTick' | 'direct'> & Partial<Pick<Session, 'client' | 'ended'>>,
     opts: AttachOwnKillLootGuardOptions = {},
 ): { guard: OwnKillLootGuard; stop(): void } {
-    const existing = sessionGuards.get(s);
+    const existing = ownKillLootGuardOf(s);
     if (existing) return { guard: existing, stop: () => {} };
 
     const guard = opts.guard ?? createOwnKillLootGuard({
@@ -820,6 +852,11 @@ export function attachOwnKillLootGuard(
     });
     sessionGuards.set(s, guard);
     sessionGuardExtraAllowlist.set(s, opts.extraAllowlist);
+    const guardClient = s.client && typeof s.client === 'object' ? s.client as object : undefined;
+    if (guardClient && !sessionGuards.has(guardClient)) {
+        sessionGuards.set(guardClient, guard);
+        sessionGuardExtraAllowlist.set(guardClient, opts.extraAllowlist);
+    }
     const log = opts.log ?? ((line: string) => console.log(line));
     let stopped = false;
 
@@ -944,9 +981,11 @@ export function attachOwnKillLootGuard(
         if (directWrapper && s.direct === directWrapper) {
             (s as { direct: Session['direct'] }).direct = origDirect!;
         }
-        if (sessionGuards.get(s) === guard) {
-            sessionGuards.delete(s);
-            sessionGuardExtraAllowlist.delete(s);
+        for (const key of [s, guardClient]) {
+            if (key && sessionGuards.get(key) === guard) {
+                sessionGuards.delete(key);
+                sessionGuardExtraAllowlist.delete(key);
+            }
         }
     };
 

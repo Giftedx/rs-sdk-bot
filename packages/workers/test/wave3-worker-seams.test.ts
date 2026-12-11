@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { componentId } from '../../core/src/logout';
+import { RESPAWN_MARGIN_TICKS, respawnWatch } from '../../core/src/wait-offline';
 import {
     artisanEstimate,
     artisanPreflight,
@@ -25,9 +26,11 @@ import {
     HEROES_RUNITE_ROCKS,
     ORE_AREAS,
     ORE_PROFILES,
+    observeHeroesRunite,
     oreProductRegex,
     oreProfileItemId,
     oreProfileMinLevel,
+    oreProfileRespawnTicks,
     resolveOreArea,
     runMiningSession,
     selectRock,
@@ -66,6 +69,21 @@ function createTickClock() {
 }
 
 describe('Banked mining profiles (coal, gold, heroes-runite)', () => {
+    test('respawn waits come from the server rock tables (mine.dbrow rock_respawnrate)', () => {
+        expect(ORE_PROFILES.map(oreProfileRespawnTicks)).toEqual([20, 6, 100, 200, 2400]);
+    });
+
+    test('observeHeroesRunite records each loaded rock tile as up or depleted', () => {
+        const watch = respawnWatch();
+        const up = { id: 2107, x: 2937, z: 9882, level: 0, optionsWithIndex: [{ text: 'Mine' }] };
+        const down = { id: 450, x: 2941, z: 9884, level: 0, optionsWithIndex: [] };
+        expect(observeHeroesRunite([], watch, 0)).toBe(0);
+        expect(observeHeroesRunite([up, down], watch, 0)).toBe(2);
+        expect(watch.remaining(2400, 0)).toBe(0);
+        expect(observeHeroesRunite([{ ...up, id: 450, optionsWithIndex: [] }, down], watch, 10)).toBe(2);
+        expect(watch.remaining(2400, 110)).toBe(2300 + RESPAWN_MARGIN_TICKS);
+    });
+
     test('resolveOreArea, product regexes, item IDs, and selectRock support coal, gold, and heroes-runite', () => {
         expect(ORE_PROFILES).toEqual(['mixed', 'clay', 'coal', 'gold', 'heroes-runite']);
         expect(oreProductRegex('coal').test('Coal')).toBe(true);

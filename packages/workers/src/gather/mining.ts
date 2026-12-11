@@ -17,7 +17,7 @@ import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { questFlags } from '../../../core/src/quest-status';
 import { readLogoutProof } from '../../../core/src/session-lifecycle';
 import { type TickSource, waitTicks, waitUntil } from '../../../core/src/ticks';
-import { offlineRespawnAsk } from '../../../core/src/wait-offline';
+import { type RespawnWatch, offlineRespawnAsk, respawnWatch } from '../../../core/src/wait-offline';
 import { type PathDeps, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { gameDialAddress } from '../../../core/src/websocket-proxy';
 import { parseConfigs } from '../../../knowledge/src/config';
@@ -758,6 +758,27 @@ export function oreProfileMinLevel(profile: OreProfile): number {
     return 1;
 }
 
+const ORE_PROFILE_TABLES: Record<OreProfile, readonly string[]> = {
+    mixed: ['copper_rock_table', 'tin_rock_table', 'iron_rock_table'],
+    clay: ['clay_rock_table'],
+    coal: ['coal_rock_table'],
+    gold: ['gold_rock_table'],
+    'heroes-runite': ['runite_rock_table'],
+};
+
+/** The longest server respawn delay of a profile's rocks (mine.dbrow rock_respawnrate): a logged-out wait that long
+ * finds every rock back when the depletion tick is unknown. */
+export function oreProfileRespawnTicks(profile: OreProfile): number {
+    const tables = ORE_PROFILE_TABLES[profile];
+    return Math.max(...miningProfiles().filter(p => tables.includes(p.name)).map(p => p.respawn));
+}
+
+// A mining:ore rerun after a respawn wait logs in at the rocks with an empty pack (the worker banks held ore before it
+// waits), so it costs the login and a short scan.
+export const ORE_RERUN_COST_TICKS = 35;
+// Ticks to wait for both rock tiles to load before the pair counts as seen.
+export const HEROES_RUNITE_SCAN_TICKS = 5;
+
 export function oreProfileItemId(profile: OreProfile): number | undefined {
     if (profile === 'clay') return 434;
     if (profile === 'coal') return 453;
@@ -991,6 +1012,19 @@ export function selectActiveOrePickaxe(s: Session, extra: readonly { id: number;
 }
 
 const oreShopGates = new WeakMap<object, ShopRetryGate>();
+
+/**
+ * The essence worker's pickaxe buy, from the pack or from the bank: the exact shop price, no buffer. The plan row
+ * rune-pickaxe funds 32,000 coins (plan-row-live.ts coinFarmStep, the rune price); a 1.25 buffer would buy mithril
+ * with 32,000-39,999 coins, and onlyWhenStarterOrMissing then refuses every later upgrade.
+ */
+export function planEssenceShopPickaxe(
+    stock: Parameters<typeof planToolShopUpgrade>[1],
+    coins: number,
+    levels: Parameters<typeof planToolShopUpgrade>[3],
+) {
+    return planToolShopUpgrade('mining-pickaxe', stock, coins, levels, { allowedShops: ['pickaxeshop'], onlyWhenStarterOrMissing: true, priceBufferRatio: 1 });
+}
 
 export async function reconcileOrePickaxeAtBank(
     s: Session,
@@ -1292,6 +1326,8 @@ async function runOreGathererSession(
         let walkTicks = 0;
         let tries = 0;
         let lastDepletedRunite: { x: number; z: number } | undefined;
+        const runiteWatch = respawnWatch();
+        let respawnLeft: number | undefined;
         const counters = () => `mined=${mined} banked=${banked} held=${oreCount()} bankTrips=${bankTrips} walkTicks=${walkTicks} hpMin=${hpMin}`;
         const walk = async (x: number, z: number, tol = 2): Promise<boolean> => {
             const a = s.tick();
@@ -1573,12 +1609,23 @@ async function runOreGathererSession(
                         await bank();
                         continue;
                     }
+                    // Both rocks are down: leave at once when the first is due back later than a rerun costs.
+                    const seen = observeHeroesRunite(frame?.nearbyLocs ?? [], runiteWatch, s.tick());
+                    if (seen === HEROES_RUNITE_ROCKS.length || oreWaitTicks >= HEROES_RUNITE_SCAN_TICKS) {
+                        const left = runiteWatch.remaining(oreProfileRespawnTicks(PROFILE), s.tick());
+                        if (left > ORE_RERUN_COST_TICKS) {
+                            respawnLeft = left;
+                            stopReason = 'no-progress';
+                            break;
+                        }
+                    }
                     const a = s.tick();
                     await waitTicks(s, 1);
                     oreWaitTicks += Math.max(1, s.tick() - a);
                     continue;
                 }
                 rock = decision.rock;
+                observeHeroesRunite(frame?.nearbyLocs ?? [], runiteWatch, s.tick());
             } else {
                 rock = selectRock(frame?.nearbyLocs ?? [], s.sdk.getSkill('Mining')?.level ?? 1, attempt, p.level, PROFILE, peers);
             }
@@ -1650,9 +1697,8 @@ async function runOreGathererSession(
         const xpGain = (s.sdk.getSkillXp('mining') ?? 0) - xp0;
         const ok = total > 0 && oreCount() === 0 && !died && !ended && !stopState() && !damage && stopReason !== 'no-progress' && (softClay?.ok ?? true);
         const itemId = oreProfileItemId(PROFILE);
-        const respawnByProfile: Record<OreProfile, number> = { mixed: 8, clay: 2, coal: 50, gold: 100, 'heroes-runite': 1200 };
         const offlineAsk = stopReason === 'no-progress'
-            ? offlineRespawnAsk({ waitTicks: respawnByProfile[PROFILE], rerunCostTicks: 35, targetMet: ok })
+            ? offlineRespawnAsk({ waitTicks: respawnLeft ?? oreProfileRespawnTicks(PROFILE), rerunCostTicks: ORE_RERUN_COST_TICKS, targetMet: ok })
             : null;
         const line = `ticks=${used()} died=${died} ${counters()} ${pickLine()} profile=${PROFILE} softMade=${softClay?.made ?? 0} softBanked=${softClay?.banked ?? 0} softPreserved=${softClay?.preserved ?? true} initialOre=${initialOre} recovered=${total} xpGain=${xpGain} stop=${stopReason} ${stopState()} oreWaitTicks=${oreWaitTicks} ${
             stopReason === 'no-progress' ? 'no ore progress: bounded mining wait exhausted' : ''
@@ -2425,12 +2471,10 @@ export async function runEssenceGatherer(
         let bankItems: readonly { id: number; name: string; count: number; slot?: number }[] = [];
         let plan: ReturnType<typeof planToolShopUpgrade> | undefined;
         if (directShopWithPackCoins) {
-            plan = planToolShopUpgrade(
-                'mining-pickaxe',
+            plan = planEssenceShopPickaxe(
                 [...inv(), ...eq().filter(e => e.slot === 3)],
                 count(995),
                 { mining: miningLevel(), attack: s.sdk.getSkill('Attack')?.baseLevel ?? 1 },
-                { allowedShops: ['pickaxeshop'], onlyWhenStarterOrMissing: true, priceBufferRatio: 1 },
             );
         } else {
             if (hasFastBank && !st()?.bank?.isOpen && !readyForDirectVarrockBank()) {
@@ -2446,13 +2490,7 @@ export async function runEssenceGatherer(
             bankItems = s.bankObservation!()!.items;
             const stock = [...inv(), ...eq().filter(e => e.slot === 3), ...bankItems];
             const totalCoins = countById(stock, 995);
-            plan = planToolShopUpgrade(
-                'mining-pickaxe',
-                stock,
-                totalCoins,
-                { mining: miningLevel(), attack: s.sdk.getSkill('Attack')?.baseLevel ?? 1 },
-                { allowedShops: ['pickaxeshop'], onlyWhenStarterOrMissing: true },
-            );
+            plan = planEssenceShopPickaxe(stock, totalCoins, { mining: miningLevel(), attack: s.sdk.getSkill('Attack')?.baseLevel ?? 1 });
         }
         if (plan) {
             const res = await executeShopToolPurchase(
@@ -2958,6 +2996,21 @@ export function selectAvailableRuniteRock(
     const preferred = exclude ? matches.filter(l => l.x !== exclude.x || l.z !== exclude.z) : matches;
     const pool = preferred.length ? preferred : matches;
     return pool.sort((a, b) => a.distance - b.distance)[0];
+}
+
+type RuniteRockLoc = { id: number; x: number; z: number; level: number; optionsWithIndex: readonly { text: string }[] };
+
+/** Records each Heroes' Guild runite rock as up or depleted; returns how many rock tiles are loaded. */
+export function observeHeroesRunite(locs: readonly RuniteRockLoc[], watch: RespawnWatch, tick: number): number {
+    let seen = 0;
+    for (const r of HEROES_RUNITE_ROCKS) {
+        const here = locs.filter(l => l.x === r.x && l.z === r.z && l.level === r.level);
+        if (here.length === 0) continue;
+        seen++;
+        const up = here.some(l => RUNITE_ROCK_IDS.includes(l.id) && l.optionsWithIndex.some(o => /^mine$/i.test(o.text)));
+        watch.observe(`${r.x},${r.z}`, up, tick);
+    }
+    return seen;
 }
 
 export function runiteDepletionAction(opts: {
