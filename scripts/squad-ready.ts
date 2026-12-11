@@ -3,7 +3,7 @@
 // each missing piece with the nearest owned account that holds a spare one, and a verdict. scripts/pk-squad.ts takes
 // its pack from what an account holds at login (scripts/pk-gang.ts packOf) and asks for the same pack again at each
 // bank trip (bankTrip), so an account must hold the whole kit before the squad starts.
-// The rule gang-chain-bind is the bench kit live-walker-iron-rune-chain-bind (scripts/pk-kits.ts) with each piece
+// The rule gang-chain-bind is the bench kit live-walker-iron-rune-chain-bind (packages/planner/src/pk-kits.ts) with each piece
 // widened to its class, and the checks are the faults of the live pilots (research/pvp-fight-loop.md):
 //   body and leg armour (an account with no leg armour died), a melee weapon with a special attack or a rune blade,
 //   a bow with arrows that it can fire, the runes of an escape teleport that the account can cast (pk-squad.ts

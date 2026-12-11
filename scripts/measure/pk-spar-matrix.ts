@@ -1,4 +1,4 @@
-// Kit matrix: one batch case puts side A's kit against a different kit in each pair (scripts/pk-kits.ts, the case's
+// Kit matrix: one batch case puts side A's kit against a different kit in each pair (packages/planner/src/pk-kits.ts, the case's
 // SPAR_KITS), so one run of about a minute covers every matchup once. This runs the case for each seed and prints,
 // for each matchup, side A's kills, deaths, mean net damage for each 100 ticks and the shop cost of each kit.
 // Usage: bun scripts/measure/pk-spar-matrix.ts [--case extra:spar-kits-x8[,<case>...]] [--parallel 1] [--seeds 1,2] [--a <profile>] [--b <profile>] [--a-opts <json>] [--b-opts <json>] [--kits a:b,c:d] [--wait 2]

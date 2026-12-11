@@ -10,7 +10,7 @@
 //        the slot's items ranked by the weighted sum of their bonuses; --levels and --quests drop what the account
 //        cannot wear (default: all 99, every quest), and staff-only items are left out; --all keeps them
 //   bun tools/gear.ts compare <a> <b ...>               the bonuses side by side
-//   bun tools/gear.ts kit <kit ...>                     the summed bonuses of a scripts/pk-kits.ts kit's worn items
+//   bun tools/gear.ts kit <kit ...>                     the summed bonuses of a packages/planner/src/pk-kits.ts kit's worn items
 import type { Bonus, Gear } from '../packages/knowledge/src/gear';
 import { BONUSES } from '../packages/knowledge/src/gear';
 import { best, canWear, loadGear, MAXED, score, sumBonuses } from '../packages/knowledge/src/gear-query';

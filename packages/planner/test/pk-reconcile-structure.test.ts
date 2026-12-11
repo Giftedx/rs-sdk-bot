@@ -142,11 +142,13 @@ test('Tarjan SCC detector catches direct, multi-node, and self cycles while acce
     expect(findSccs(new Map([['top.ts', ['mid.ts', 'leaf.ts']], ['mid.ts', ['leaf.ts']], ['leaf.ts', []]]))).toEqual([]);
 });
 
-test('pk-kits splits into >= 3 acyclic submodules behind pk-kits.ts with zero back-imports and Mage Arena literals kept in pk-kits.ts', () => {
+// The kit tables live in packages/core/src/pk-kits/; the planner keeps the facade and its route submodule.
+test('pk-kits facade re-exports packages/core/src/pk-kits/ and binds ./pk-kits/routes with zero back-imports and Mage Arena literals kept in pk-kits.ts', () => {
     const facade = 'packages/planner/src/pk-kits.ts';
     const subDirPrefix = 'packages/planner/src/pk-kits/';
+    const coreKitsPrefix = 'packages/core/src/pk-kits/';
     const submoduleFiles = walkTs(join(repoRoot, 'packages', 'planner', 'src', 'pk-kits'));
-    expect(submoduleFiles.length).toBeGreaterThanOrEqual(3);
+    expect(submoduleFiles).toEqual(['packages/planner/src/pk-kits/routes.ts']);
 
     const graph = relativeDeps([facade, ...submoduleFiles]);
     const backImports: string[] = [];
@@ -159,7 +161,7 @@ test('pk-kits splits into >= 3 acyclic submodules behind pk-kits.ts with zero ba
 
     const facadeImports = graph.get(facade) ?? [];
     expect(facadeImports.length).toBeGreaterThan(0);
-    expect(facadeImports.every(target => target.startsWith(subDirPrefix))).toBe(true);
+    expect(facadeImports.every(target => target.startsWith(subDirPrefix) || target.startsWith(coreKitsPrefix))).toBe(true);
     expect(findSccs(graph)).toEqual([]);
 
     // Keep 'Mage Arena' literals inside packages/planner/src/pk-kits.ts so check-rev289-names.ts:65 passes unchanged.

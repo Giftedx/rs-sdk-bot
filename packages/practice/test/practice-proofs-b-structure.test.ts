@@ -201,7 +201,7 @@ test('session-recovery-proof splits into >= 3 acyclic submodules behind clean fa
         subDir: 'packages/practice/src/session-recovery-proof',
         maxFacadeLines: 320,
         allowedRoots: ['packages/practice/src/', 'packages/core/src/'],
-        allowedExact: ['packages/fleet/src/swarm.ts'],
+        allowedExact: ['scripts/swarm.ts'],
     });
 }, 20000);
 

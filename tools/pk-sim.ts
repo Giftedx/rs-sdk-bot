@@ -1,4 +1,4 @@
-// Offline fight simulator: two builds of scripts/pk-kits.ts fight by the server's own combat rules, with no engine.
+// Offline fight simulator: two builds of packages/planner/src/pk-kits.ts fight by the server's own combat rules, with no engine.
 // A batch of 12 full fights on a practice engine takes about 35 seconds and 2 to 3 GB; this runs thousands of fights a
 // second, so a wide search over kits runs here first and only its best candidates go to the bench. It does not play
 // the champion profile: no prayer flick, no overhead that changes on the opponent's attack tick (snapPrayer,

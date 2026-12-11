@@ -11,7 +11,7 @@ import {acquireFleetTradeClaim,readAllFleetAccountClaims} from '../../core/src/f
 import {fleetGitWindow} from '../../core/src/fleet-lease';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import {killTree} from '../../core/src/proc';
-import {SWARM_STOP,clearSwarmStop} from '../../fleet/src/swarm';
+import {SWARM_STOP,clearSwarmStop} from '../../../scripts/swarm';
 import {liveRoot} from '../../core/src/practice-paths';
 import {withPlanWrite} from '../../core/src/plan-lock';
 
