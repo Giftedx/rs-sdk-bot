@@ -31,7 +31,7 @@ describe('ranged-dragons helpers', () => {
     });
 
     test('campYieldedToPlayer: a passing player before any kill is a wait, not a miss', () => {
-        // Live IronHaggis plan-46: the camp refused on entry and the trip failed with 0 kills.
+        // An isolation refusal or a foreign player before a witnessed kill yields without a miss; injury or a seen kill does not.
         expect(campYieldedToPlayer({ foreign: false, injured: false, witness: false, failure: 'Error: isolated camp required for exclusive kill credit' })).toBe(true);
         expect(campYieldedToPlayer({ foreign: true, injured: false, witness: false, failure: '' })).toBe(true);
         expect(campYieldedToPlayer({ foreign: true, injured: true, witness: false, failure: '' })).toBe(false);

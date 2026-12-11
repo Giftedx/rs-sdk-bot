@@ -564,13 +564,22 @@ export async function campBlueDragonKills(
         return campOccupied(st?.nearbyPlayers, st?.player?.name);
     };
     let occupiedTicks = 0;
+    let occupiedHurt = false;
     const awaitIsolatedCamp = async () => {
         const t0 = s.tick();
         const names = (s.sdk.getState()?.nearbyPlayers ?? []).map(p => p.name);
         console.log('RANGED_DRAGONS_CAMP_OCCUPIED ' + JSON.stringify({ players: names, waitedTicks: occupiedTicks, budget: BLUE_CAMP_OCCUPIED_BUDGET_TICKS }));
         const left = BLUE_CAMP_OCCUPIED_BUDGET_TICKS - occupiedTicks;
-        if (left > 0) await waitUntil(s, () => o.stop() || !occupied(), { timeoutTicks: left });
+        // The eater and the camp's aggressor handling do not run in this wait: any HP loss ends it.
+        const hpNow = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
+        const hp0 = hpNow();
+        const hurt = () => hpNow() < Math.min(hp0, 50) || hpNow() <= hp0 - 5;
+        if (left > 0) await waitUntil(s, () => o.stop() || !occupied() || hurt(), { timeoutTicks: left });
         occupiedTicks += s.tick() - t0;
+        if (hurt()) {
+            occupiedHurt = true;
+            return false;
+        }
         return !o.stop() && !occupied();
     };
     let kills = 0;
@@ -590,7 +599,11 @@ export async function campBlueDragonKills(
 
             if (occupied()) {
                 if (!(await awaitIsolatedCamp())) {
-                    if (!o.stop()) failure = `camp occupied by another player for ${occupiedTicks} ticks`;
+                    if (!o.stop()) {
+                        failure = occupiedHurt
+                            ? `took damage while waiting for an occupied camp (${occupiedTicks} ticks)`
+                            : `camp occupied by another player for ${occupiedTicks} ticks`;
+                    }
                     break;
                 }
                 continue;
