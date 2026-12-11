@@ -13,7 +13,7 @@ import {componentId} from '../../packages/core/src/logout';
 import {questFlags} from '../../packages/core/src/quest-status';
 import {openQuest} from './quest-lib';
 import {spellOnNativeLoc} from '../microbot-c-spell-loc';
-import {productionStopRequested} from '../microbot-c-lifetime';
+import {productionStopRequested} from '../../packages/core/src/production-life';
 import {createPotionCareSession} from '../microbot-potion-care';
 
 const content=join(import.meta.dir,'../../vendor/rs-sdk/server/content');

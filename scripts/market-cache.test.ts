@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BIDS_FILE, fetchMarket, marketQuotes, marketRows, writeMarketCache, MARKET_CACHE_MS, MARKET_FILE } from './market-cache';
-import { marketStale } from './fleet-agent';
+import { marketStale } from '../packages/fleet/src/fleet-agent';
 import { fileTables, marketValue, unitValue } from '../packages/core/src/loot';
 
 test('a market row has a price only with at least 3 trades', () => {

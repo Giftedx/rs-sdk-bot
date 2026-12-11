@@ -90,7 +90,7 @@ Start from the fastest method shown (the record route's method for route steps) 
 - GE buying, selling and merchant trading are authorized ([market policy](research/supply-logistics.md#market-policy-current)). Direct transfers need owned partners. Use AI subscriptions, not paid APIs.
 - Respect admission limits in `packages/fleet/src/swarm.ts` and `swarm.json`; do not lower them to fit a run. One heavy practice qualification at a time.
 - Honour explicit user pauses and stop files. An authorized resume applies only to its stated scope. Diagnose failure ends through the repair work above. Clear only the exact repaired block through the supported controller path. Stop repeated no-progress attempts. Verification alone never enables workers or changes repeat policy.
-- Never print credentials or copy `bot.env`. Hide the main account in shared dashboard views. Preserve pinned upstream code and local patches.
+- Never print credentials or copy `bot.env`. Dashboard views show the main account by name like every other account; the dashboard does not control it. Preserve pinned upstream code and local patches.
 
 ## Knowledge
 

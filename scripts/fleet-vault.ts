@@ -11,8 +11,8 @@ import { join, resolve } from 'node:path';
 import { loadOwners, FLEET_WORKTREE } from '../packages/core/src/fleet';
 import { BOTS_DIR, keyId, listEntries, putCredential, readEntry, restoreCredential, vaultKey } from '../packages/core/src/fleet-vault';
 import { MAIN_ACCOUNT } from '../packages/core/src/haggisgate';
-import { withFleetDataWrite } from './fleet-owner-claim';
-import { runSync } from './fleet-sync';
+import { withFleetDataWrite } from '../packages/core/src/fleet-owner-claim';
+import { runSync } from '../packages/fleet/src/fleet-sync';
 
 const root = resolve(import.meta.dir, '..');
 

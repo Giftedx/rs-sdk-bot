@@ -45,7 +45,7 @@
     "'": "&#39;"
   };
   function escapeHtml(s) {
-    return String(s ?? "").replaceAll("⟦MAIN⟧", "Main · reserved").replace(/[&<>"']/g, (c) => E_MAP[c]);
+    return String(s ?? "").replace(/[&<>"']/g, (c) => E_MAP[c]);
   }
   function ago(ms) {
     if (ms == null || ms < -1e4 || !Number.isFinite(ms))
@@ -529,7 +529,7 @@
       if (b) {
         if (sel !== b.name || window.atlasFreeCamera || window.atlasFollowOther)
           window.atlasClient.follow(b.name);
-      } else if (name !== MARK && window.atlasFollowOther !== name) {
+      } else if (window.atlasFollowOther !== name) {
         window.atlasFreeCamera = false;
         window.atlasDestination = null;
         window.atlasFollowOther = name;

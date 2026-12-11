@@ -1,5 +1,6 @@
 // Pure WorldSnapshot loader: reads .practice/live/ (and legacy .practice/ fallback paths via practice-paths.ts),
 // computes deterministic AccountLifecycle & AccountState per owned account, and enforces offline bank trust + TTL holds.
+import { LIVE_SERVER } from '../../core/src/websocket-proxy';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { admittedByLevels, handNamed } from '../../core/src/army-roster';
@@ -58,7 +59,7 @@ import {
     type TransferEvent,
 } from './transfer-memory';
 
-export const DEFAULT_LIVE_SERVER = 'rs-sdk-demo.fly.dev';
+export { LIVE_SERVER as DEFAULT_LIVE_SERVER };
 export const LIVE_STATUS_ACTIVE_MS = 30_000;
 export const BOOTSTRAP_STATUS_OFFLINE_MS = 15 * 60_000;
 
@@ -1138,7 +1139,7 @@ function latestReceiptMatchesSession(attempt: AttemptReceipt | undefined, status
 export function inspectWorldSnapshot(opts: LoadWorldSnapshotOptions = {}): WorldSnapshotDiagnostics {
     const root = resolve(opts.root ?? repoRoot);
     const now = opts.now ?? Date.now();
-    const server = (opts.server ?? DEFAULT_LIVE_SERVER).toLowerCase();
+    const server = (opts.server ?? LIVE_SERVER).toLowerCase();
     const side = opts.side ?? mySide();
     const maxStatusAgeMs = opts.maxStatusAgeMs ?? LIVE_STATUS_ACTIVE_MS;
     const fleetDir = resolveFleetDir(root, opts.fleetDir);

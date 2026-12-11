@@ -1,5 +1,6 @@
 // Consolidated thieving module: native pickpockets, bank-staged pickpocket trips, stalls + sight check,
 // Ardougne nature chest, Chaos Druid Tower blood chest, and Knights of Ardougne goldfarms.
+import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { accountOf, finish, getWorld, openBot, randomEventsOf, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
@@ -2310,7 +2311,7 @@ export function foodWaitLimit(courier: string, status: any, now: number, service
         courier &&
         typeof status?.name === 'string' &&
         status.name.toLowerCase() === courier.toLowerCase() &&
-        status.server === 'rs-sdk-demo.fly.dev' &&
+        status.server === LIVE_SERVER &&
         status.role === 'courier' &&
         !status.result &&
         Number.isFinite(status.at) &&

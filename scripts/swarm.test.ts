@@ -1,5 +1,5 @@
 import { test, expect, describe, afterEach } from 'bun:test';
-import { demandCandidates,supervisorCommand,completeJobCandidates,admitRecovery,botCountEnv,persistentEnd,writeStateFile,pinControllerRelease,START_BUDGET_GB } from './swarm';
+import { demandCandidates,supervisorCommand,completeJobCandidates,admitRecovery,botCountEnv,persistentEnd,writeStateFile,pinControllerRelease,START_BUDGET_GB } from '../packages/fleet/src/swarm';
 import { assertWorkerRelease } from '../packages/core/src/worker-release';
 
 test('a controller restarted with no pin, or respawned with a stale one, pins the source it starts on',()=>{
@@ -62,7 +62,7 @@ import { join, relative, resolve } from 'node:path';
 import { hasPayout } from '../packages/core/src/bank-demand';
 import { supervise } from '../packages/practice/src/supervise';
 import { enabledByAccount, foreignRun, endedForGood, isReservation, parseJob, startable, loadEnded, applyEndRepair, persistEnded, supervisorEndLine, activeExternalLive, pendingStartupCount, admissionDecision, startReserve, missionSignature, overlappingRun, observeEnabled, applyResume, ownedPayoutWaiting,foodSupplyDemand,type Job,type RepairProofs,
-    applyScriptQualification, holdCandidates, loadHolds, persistHolds, currentLogout, defaultRepairProofs, applyKitRestored, endsOfRun, diedAccountsOf, openHold, type ScriptHold } from './swarm';
+    applyScriptQualification, holdCandidates, loadHolds, persistHolds, currentLogout, defaultRepairProofs, applyKitRestored, endsOfRun, diedAccountsOf, openHold, type ScriptHold } from '../packages/fleet/src/swarm';
 import { beginSessionAttempt, readLogoutProof, verifyLegacyLogout } from '../packages/core/src/session-lifecycle';
 import { liveLogoutRef } from '../packages/core/src/session-admission';
 import { createHash } from 'node:crypto';
@@ -367,7 +367,7 @@ test('admission reserves pending heaps and a new account before enforcing the fr
 });
 
 test('an open recovery gets the bot slot that frees at a full fleet, before a waiting planner job', async () => {
-    const { recoverySlot, recoverySlotReserve, recoveryLeaseHeld, admitRecovery, RECOVERY_SLOT_HOLD_MS, RECOVERY_LEASE_MAX_MS } = await import('./swarm');
+    const { recoverySlot, recoverySlotReserve, recoveryLeaseHeld, admitRecovery, RECOVERY_SLOT_HOLD_MS, RECOVERY_LEASE_MAX_MS } = await import('../packages/fleet/src/swarm');
     const cap = { external: 0, pending: 0, freeGB: 64, minFreeGB: 0, maxBots: 25 };
     let slot = { until: 0 } as ReturnType<typeof recoverySlot>, now = 1_000_000;
     // The admission of one account of a job, as the controller's tick calls it.
@@ -633,7 +633,7 @@ test('anonymous legacy logs cannot qualify logout even with exact hashes and mat
 });
 
 test('a refused job starts again only when it changes; a gave-up job stays held', async () => {
-    const { startable } = await import('./swarm');
+    const { startable } = await import('../packages/fleet/src/swarm');
     const refused = new Map([['Fisher', { reason: 'refused after 1 runs', revision: 'shark-at-varrock' }]]);
     expect(startable(['Fisher'], false, refused, () => Infinity, undefined, 'shark-at-varrock', () => false).start).toEqual([]);
     expect(startable(['Fisher'], false, refused, () => Infinity, undefined, 'shark-walks', () => false).start).toEqual(['Fisher']);
@@ -642,7 +642,7 @@ test('a refused job starts again only when it changes; a gave-up job stays held'
 });
 
 test('an end from before producer receipts clears with a settled live status, not a fresh or unfinished one', async () => {
-    const { applyEndRepair } = await import('./swarm');
+    const { applyEndRepair } = await import('../packages/fleet/src/swarm');
     const LIVE_SRV = 'rs-sdk-demo.fly.dev', now = 10_000_000;
     const ended = () => new Map([['Thief', { at: 100, reason: 'gave-up after 1 runs', revision: '["scripts/aio-skiller.ts"]' }]]);
     const proofs = (st: any) => ({ readProof: () => ({ state: 'none' }) as any, verifyLegacy: () => ({ state: 'refused', reason: 'x' }) as any, now: () => now, status: () => st });
@@ -653,7 +653,7 @@ test('an end from before producer receipts clears with a settled live status, no
 });
 
 test('a host job passes its script arguments to every hosted bot', async () => {
-    const { supervisorCommand } = await import('./swarm');
+    const { supervisorCommand } = await import('../packages/fleet/src/swarm');
     const { parseHostArgs } = await import('../packages/core/src/host');
     const cmd = supervisorCommand({ key: 'host:A+B', accounts: ['A', 'B'], host: true, job: { accounts: ['A', 'B'], script: 'scripts/aio-skiller.ts', args: ['agility', 'order', 'gnome', '40'], host: true } as any }, ['A', 'B']);
     expect(cmd.slice(-8)).toEqual(['--arg', 'agility', '--arg', 'order', '--arg', 'gnome', '--arg', '40']);
@@ -661,7 +661,7 @@ test('a host job passes its script arguments to every hosted bot', async () => {
 });
 
 test('a host job gives each account its own env, for the accounts it starts', async () => {
-    const { supervisorCommand, parseJob, missionSignature } = await import('./swarm');
+    const { supervisorCommand, parseJob, missionSignature } = await import('../packages/fleet/src/swarm');
     const job: Job = { accounts: ['A', 'B', 'C'], host: true, script: 'scripts/chain.ts', args: ['scripts/generated/thieving60.ts TARGET=55 CAP=3000', 'scripts/goldfarm.ts'], env: { ROUNDS: '1' }, envByAccount: { A: { KNIGHT_SPOT: '2670,3306' }, C: { KNIGHT_SPOT: '2653,3302', TICKS: '9000' } }, enabled: true };
     const p = parseJob(job); if ('error' in p) throw Error(p.error);
     expect(supervisorCommand(p, ['A', 'C'])).toEqual(['bun', 'packages/practice/src/supervise-host.ts', 'scripts/chain.ts', '20', 'A', 'C',
@@ -684,7 +684,7 @@ test('a repaired gave-up or blocked end leaves no script hold; a death does', ()
     }
 });
 test('a held session whose owner pid is gone gets an end record; live, busy or already ended accounts do not', async () => {
-    const { orphanedSessionEnds } = await import('./swarm');
+    const { orphanedSessionEnds } = await import('../packages/fleet/src/swarm');
     const held = (a: string) => ({ state: 'held' as const, account: a, server: 's', domain: 'live' as const, attemptId: 'id-' + a, reason: 'session active or outcome unknown' });
     const pids: Record<string, number> = { 'id-Dead': 11, 'id-Live': 12, 'id-Busy': 13, 'id-Ended': 14 };
     const ended = new Map([['ended', { at: 1, reason: 'exit 1' }]]);
@@ -694,7 +694,7 @@ test('a held session whose owner pid is gone gets an end record; live, busy or a
     expect(out).toEqual([['Dead', 'exit orphaned: attempt id-Dead owner 11 gone']]);
 });
 test('an orphaned end clears once a logout after the orphaned attempt is confirmed and settled', async () => {
-    const { resolvedOrphanEnds, ORPHAN_SETTLE_MS } = await import('./swarm');
+    const { resolvedOrphanEnds, ORPHAN_SETTLE_MS } = await import('../packages/fleet/src/swarm');
     const attempt = '1795587676565-0000010696-0000000001', now = 1_795_630_000_000;
     const orphan = { at: 1_795_599_982_000, reason: `exit orphaned: attempt ${attempt} owner 10696 gone` };
     const confirmed = (a: string, loggedOutAt: number, attemptId = '1795630349844-0000023704-0000000001') =>
@@ -714,7 +714,7 @@ test('an orphaned end clears once a logout after the orphaned attempt is confirm
     expect(resolvedOrphanEnds(new Map([['KnightRider', orphan]]), [], () => { throw Error('unreadable'); }, now)).toEqual([]);
 });
 test('a held session whose owner pid a later process holds gets an end record, from one read of the process table', async () => {
-    const { orphanedSessionEnds } = await import('./swarm');
+    const { orphanedSessionEnds } = await import('../packages/fleet/src/swarm');
     const held = (a: string) => ({ state: 'held' as const, account: a, server: 's', domain: 'live' as const, attemptId: 'id-' + a, reason: 'session active or outcome unknown' });
     const pids: Record<string, number> = { 'id-Reused': 21, 'id-Owner': 22, 'id-Unlisted': 23, 'id-Dead': 24, 'id-Ended': 25 };
     const producer = (_a: string, id: string) => ({ pid: pids[id]!, createdAt: 1_000_000, updatedAt: 1_000_500 });
@@ -731,7 +731,7 @@ test('a held session whose owner pid a later process holds gets an end record, f
     expect(reads.length).toBe(1);
 });
 test('the orphan scan replaces successful or prior non-death ends only for an attempt that started after the prior end', async () => {
-    const { orphanedSessionEnds } = await import('./swarm');
+    const { orphanedSessionEnds } = await import('../packages/fleet/src/swarm');
     const ended = new Map([
         ['Retired', { at: 100, reason: 'done after 1 runs' }],
         ['SameSession', { at: 100, reason: 'done after 1 runs' }],
@@ -766,7 +766,7 @@ test('the orphan scan replaces successful or prior non-death ends only for an at
 });
 
 test('the orphan scan replaces an exit unknown end (a lost process, as after a reboot) for the held attempt', async () => {
-    const { orphanedSessionEnds } = await import('./swarm');
+    const { orphanedSessionEnds } = await import('../packages/fleet/src/swarm');
     const ended = new Map([['Rebooted', { at: 300, reason: 'exit unknown' }], ['Died', { at: 300, reason: 'died during cows' }]]);
     const held = (account: string) => ({
         state: 'held' as const, account, server: 's', domain: 'live' as const,
@@ -781,7 +781,7 @@ test('the orphan scan replaces an exit unknown end (a lost process, as after a r
 });
 
 test('the orphan scan refreshes an older orphan end for a newer held attempt only', async () => {
-    const { orphanedSessionEnds } = await import('./swarm');
+    const { orphanedSessionEnds } = await import('../packages/fleet/src/swarm');
     const prior = { at: 100, reason: 'exit orphaned: attempt old owner 10 gone' };
     const ended = new Map([
         ['Mightyrod', prior],
@@ -802,7 +802,7 @@ test('the orphan scan refreshes an older orphan end for a newer held attempt onl
     expect(out).toEqual([['Mightyrod', 'exit orphaned: attempt new-mightyrod owner 11 gone']]);
 });
 test('the orphan scan finds lifecycle accounts outside the plan and skips the protected accounts', async () => {
-    const { orphanedSessionEnds, lifecycleAccounts } = await import('./swarm');
+    const { orphanedSessionEnds, lifecycleAccounts } = await import('../packages/fleet/src/swarm');
     const dir = mkdtempSync(join(tmpdir(), 'lifecycle-'));
     try {
         for (const [folder, account] of [['offplan', 'OffPlan'], ['haggis', 'Haggis']]) {
@@ -852,7 +852,7 @@ test('a run another job of the account started is foreign to a job that is off o
     expect(foreignRun(planned, planned[0]!, { revision: 'changed-mission' })).toBe(false);
 });
 
-import { SWARM_STOP, clearSwarmStop, swarmWroteStop, standingEndRetryable, standingRetryable, standingRetryDue, supplyExhaustedResult, writeSwarmStop, runningJobState } from './swarm';
+import { SWARM_STOP, clearSwarmStop, swarmWroteStop, standingEndRetryable, standingRetryable, standingRetryDue, supplyExhaustedResult, writeSwarmStop, runningJobState } from '../packages/fleet/src/swarm';
 
 for(const [enabled,stopAll,label] of [[false,false,'disabled job'],[true,true,'global stop']] as const){
     test(`a running ${label} preserves the owner's pause through automatic resume`,()=>{
@@ -974,7 +974,7 @@ test('controller stop and resume preserve a stop file the owner wrote', () => {
     }
 });
 
-import { adoptedRunAlive, PID_START_SLACK_MS } from './swarm';
+import { adoptedRunAlive, PID_START_SLACK_MS } from '../packages/fleet/src/swarm';
 test('an adopted run whose pid a later process holds is ended', () => {
     const run = { pid: 2856, started: 1_000_000 }, answers = () => true, gone = () => false;
     // The id answers a signal, but its process started after the run record: a different process.
@@ -1172,7 +1172,7 @@ test('the swarm state file is replaced whole: a failed write leaves the previous
 });
 
 test('an unregistered specialist failure clears with a fresh 404 snapshot, never with status or producer proof', async () => {
-    const { applyEndRepair } = await import('./swarm');
+    const { applyEndRepair } = await import('../packages/fleet/src/swarm');
     const { createHash } = await import('node:crypto');
     const LIVE_SRV = 'rs-sdk-demo.fly.dev', now = 10_000_000;
     const dir = mkdtempSync(join(tmpdir(), 'swarm-unreg-spec-'));
@@ -1211,7 +1211,7 @@ test('an unregistered specialist failure clears with a fresh 404 snapshot, never
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 test('a drain that waited DRAIN_STOP_MS asks only the swarm runs that hold it to log out', async () => {
-    const { drainStopAccounts } = await import('./swarm');
+    const { drainStopAccounts } = await import('../packages/fleet/src/swarm');
     const { DRAIN_STOP_MS } = await import('../packages/core/src/live-update-pending');
     const now = 1_795_640_000_000, files = ['packages/core/src/gather.ts'];
     const run = (accounts: string[], over: Partial<{ host: boolean; standing: boolean; trade: boolean; drained: string[] }> = {}) =>
@@ -1233,7 +1233,7 @@ test('a drain that waited DRAIN_STOP_MS asks only the swarm runs that hold it to
     expect(drainStopAccounts(mark(now - DRAIN_STOP_MS), now, mission, [])).toEqual([]);
 });
 test('a drain stop clears once its run has ended, and no other stop text is touched', async () => {
-    const { clearDrainStops, SWARM_STOP } = await import('./swarm');
+    const { clearDrainStops, SWARM_STOP } = await import('../packages/fleet/src/swarm');
     const { mkdtempSync, writeFileSync, existsSync, rmSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
@@ -1249,7 +1249,7 @@ test('a drain stop clears once its run has ended, and no other stop text is touc
 });
 
 test('host pool eligibility, selection, release pinning, and reduced attach admission reserve', async () => {
-    const { canUseHostPool, selectHostPool, poolCommand, POOL_ATTACH_BUDGET_GB, START_BUDGET_GB, POOL_MAX_BOTS, POOL_MAX_LAUNCHES } = await import('./swarm');
+    const { canUseHostPool, selectHostPool, poolCommand, POOL_ATTACH_BUDGET_GB, START_BUDGET_GB, POOL_MAX_BOTS, POOL_MAX_LAUNCHES } = await import('../packages/fleet/src/swarm');
     const parseOk = (j: Job) => { const p = parseJob(j); if ('error' in p) throw Error(p.error); return p; };
     const brainSkiller = parseOk({ account: 'Nockitoff', script: 'scripts/aio-skiller.ts', args: ['gather', 'mining'], enabled: true, repeat: true });
     const brainChain = parseOk({ account: 'BoneToPick', script: 'scripts/chain.ts', args: ['scripts/aio-market.ts ge-buy'], enabled: true, repeat: true });
@@ -1309,7 +1309,7 @@ test('host pool eligibility, selection, release pinning, and reduced attach admi
     expect(belowFloor.reason).toBe('memory');
 
     // Empty pools enter drain halfway through POOL_IDLE_EXIT_MS so attaches cannot race pool idle shutdown.
-    const { poolIdleExpired, POOL_IDLE_DRAIN_MS } = await import('./swarm');
+    const { poolIdleExpired, POOL_IDLE_DRAIN_MS } = await import('../packages/fleet/src/swarm');
     const idleSlot = { id: 'idle-1', pid: 9, started: 1000, source: 'rev-2', launches: 1, draining: false } as {
         id: string; pid: number; started: number; source: string; launches: number; draining: boolean; idleSince?: number;
     };
@@ -1327,7 +1327,7 @@ test('host pool eligibility, selection, release pinning, and reduced attach admi
     expect(idleSlot.idleSince).toBeUndefined();
 
     // Swarm worker spawns enable ROUTE_SERVICE=1 unless explicitly disabled with ROUTE_SERVICE=0.
-    const { workerRouteServiceEnv } = await import('./swarm');
+    const { workerRouteServiceEnv } = await import('../packages/fleet/src/swarm');
     expect(workerRouteServiceEnv({})).toEqual({ ROUTE_SERVICE: '1' });
     expect(workerRouteServiceEnv({ ROUTE_SERVICE: '0' })).toEqual({ ROUTE_SERVICE: '0' });
     expect(workerRouteServiceEnv({ ROUTE_SERVICE: '1' }, { ROUTE_SERVICE: '0' })).toEqual({ ROUTE_SERVICE: '0' });
@@ -1335,7 +1335,7 @@ test('host pool eligibility, selection, release pinning, and reduced attach admi
     expect(supervisorCommand(brainSkiller, ['Alice']).slice(0, 2)).toEqual(['bun', '--smol']);
 
     // F-07: integer pendingStarts and exact MB-derived pendingReserveGB avoid IEEE-754 drift across 15 pooled starts.
-    const { pendingStartupStats } = await import('./swarm');
+    const { pendingStartupStats } = await import('../packages/fleet/src/swarm');
     const pooled15 = Array.from({ length: 15 }, (_, i) => ({ started: now - 500, accounts: [`PoolBot${i}`], poolAttached: true }));
     const stats = pendingStartupStats(pooled15, now);
     expect(stats.pendingStarts).toBe(15);

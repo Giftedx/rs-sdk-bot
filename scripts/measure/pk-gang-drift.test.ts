@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SQUAD_OPTS } from '../pk-squad';
+import { SQUAD_OPTS } from '../../packages/workers/src/pvp/squad';
 import { benchCases } from './aio-bench-cases';
 import { hiscoreLevels } from './pk-gang-record';
 import { driftChecks, squadDrift, squadRuns } from './pk-gang-drift';

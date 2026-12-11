@@ -12,7 +12,7 @@ import {openQuest} from './quest-lib';
 import {productionEffect,cookingRecipes,runCookingBatch,type InventoryRecipe} from '../../packages/workers/src/bank-artisan';
 import {nativeNpcSpell,runNpcMagic} from '../../packages/workers/src/combat';
 import {runVisibleGroundLoot} from '../../packages/workers/src/gather';
-import {productionStopRequested} from '../microbot-c-lifetime';
+import {productionStopRequested} from '../../packages/core/src/production-life';
 import type {BotWorldState} from '../../vendor/rs-sdk/sdk/types';
 
 export async function trioCompleteScreen(s:Session,reward:()=>boolean,guard:()=>void,remaining:number){guard();const ui=s.sdk.getState()?.interface,root=componentId('questscroll_tbwt');if(remaining<1||!reward()||!ui?.isOpen||ui.interfaceId!==root)throw Error('Trio exact completed reward screen unconfirmed');const stock=pack(s),beforeXp=xp(s);try{await s.sdk.sendCloseModal();}catch{/* This sole known screen acknowledgement may still close it. */}if(!await waitUntil(s,()=>{guard();return reward()&&screenClosed();},{timeoutTicks:Math.min(12,remaining)}))throw Error('Trio quest completion screen close unknown; no repeat');function screenClosed(){return s.sdk.getState()?.interface.isOpen===false&&trioPackEffect(stock,pack(s),{})&&JSON.stringify(beforeXp)===JSON.stringify(xp(s));}}

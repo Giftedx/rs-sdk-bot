@@ -2,14 +2,14 @@
 // Usage: bun packages/planner/src/rank-cli.ts [snapshot=defaultHiscoresPath()] [--write|--out=path] [--ge]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { gameDialAddress } from '../../core/src/websocket-proxy';
+import { gameDialAddress, LIVE_BASE } from '../../core/src/websocket-proxy';
 import { defaultHiscoresPath, loadSnapshot } from './haggis';
 import { compareSoloVsOverall } from './specialists';
 
 type Market = { name: string; bid: number | null; ask: number | null; buyQuantity: number; sellQuantity: number; lastPrice: number | null; volume: number };
 
 async function queryGe(query: string): Promise<Market | null> {
-    const res = await fetch(gameDialAddress(`https://rs-sdk-demo.fly.dev/api/market/items?q=${encodeURIComponent(query)}`));
+    const res = await fetch(gameDialAddress(`${LIVE_BASE}/api/market/items?q=${encodeURIComponent(query)}`));
     if (!res.ok) return null;
     const j = (await res.json()) as { items: Market[] };
     return j.items.find(i => i.name.toLowerCase() === query.toLowerCase()) ?? j.items[0] ?? null;

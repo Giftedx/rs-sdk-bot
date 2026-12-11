@@ -41,7 +41,7 @@ function linkedPage(hash:string,options:{restored?:boolean,state?:string}={}){
  const api=new Function(...Object.keys(env),`
   let S=null,sel=null,picked=false,mode='3d',view='world',detailPage=0,rswFor=null,selectedPlugin='fleet',selectedTab='inventory';
   let VIEWER={state:${JSON.stringify(options.state??'ready')},origin:location.origin},tourTimer=null,touring=false,focusRowsHtml='',flightTo=null,sentMaxLevel=null,warmSent='',depletedNow={list:[]};
-  const MARK='MAIN',cam={user:false},WALL_MAX=16,WALL_NAME=/^[A-Za-z0-9_ -]{1,12}$/,WALL_LAYOUTS=['grid','main','focus','columns'],WALL_STORE='atlas-wall',WALL_GAP=4,WALL_GAP_COLOUR='#1e1e1e',WALL_RATIO=.62;
+  const cam={user:false},WALL_MAX=16,WALL_NAME=/^[A-Za-z0-9_ -]{1,12}$/,WALL_LAYOUTS=['grid','main','focus','columns'],WALL_STORE='atlas-wall',WALL_GAP=4,WALL_GAP_COLOUR='#1e1e1e',WALL_RATIO=.62;
   const wallPrefs={layout:'grid',main:null,order:[],ratio:.62,locked:[],shares:{grid:{rows:[],cols:[]},columns:{rows:[],cols:[]}},strip:0};
   const localStorage={setItem:()=>{}},wallSharesOf=p=>({rows:p?.rows||[],cols:p?.cols||[]}),wallSizes=()=>({}),wallShown=()=>wall?[wall.main,...wall.names.filter(n=>n!==wall.main)]:[];
   const liveBots=()=>S?.bots||[],st=b=>['on',b.operation==='observed'?'playing':'in world'];

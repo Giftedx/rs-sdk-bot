@@ -1021,6 +1021,21 @@ describe('packages/fleet/src/brain-runtime', () => {
         expect(replaced.heldAccounts).toBeUndefined();
         expect(replaced.transferOrders).toEqual([]);
         expect(replaced.selectedSlots).toBe(2);
+
+        // A selected account held idle by a blocked override frees its slot for the next overridden account.
+        const fullPlan: FleetPlan = { ...basePlan, maxBots: 1, transferOrders: [], selectedSlots: 1 };
+        const freed = applyActivityOverridesToPlan(fullPlan, {
+            world: { ...world, accounts: { recipbot: world.accounts.recipbot!, extrabot: world.accounts.extrabot! } },
+            overrides: {
+                recipbot: { account: 'RecipBot', activityId: 'gather:no-such-activity', issuedAt: now - 50, expiresAt: now + 60_000 },
+                extrabot: { account: 'ExtraBot', activityId: act.id, issuedAt: now - 50, expiresAt: now + 60_000 },
+            },
+            catalog, demands: [], campaigns: [], defects: [], rateStore, marketQuotes: {},
+            minTrust: 'experimental', allowExperimentalFallback: true,
+        });
+        expect(freed.accountPlans.RecipBot?.steps).toEqual([]);
+        expect(freed.accountPlans.ExtraBot?.steps.length).toBeGreaterThan(0);
+        expect(freed.selectedSlots).toBe(1);
     });
 
     test('runBrainCycle forwards simulated now to loadMarketQuotesFromRoot so market-all.json freshness uses opts.now', () => {

@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import type {Step} from '../packages/core/src/chain-step';
 import {isStopFilePresent} from '../packages/workers/src/stop';
-import {DEFAULT_METHOD,resolveRouteStep,resolveSkillerMethod} from './aio-route-step';
+import {DEFAULT_METHOD,resolveRouteStep,resolveSkillerMethod} from '../packages/core/src/route-step';
 import {levelForXp,xpForLevel} from '../packages/planner/src/curve';
 import {planBankTripSchedule} from '../packages/core/src/bank-trip';
 import {VALID_GATHER_SKILLS,type GatherExternalDeps,type GatherSkill} from '../packages/workers/src/gather/types';
@@ -699,7 +699,7 @@ async function buildGatherDeps(): Promise<GatherExternalDeps> {
  let logHandoffMod: typeof import('../packages/workers/src/logistics/handoff') | undefined;
  let logTradeHelpersMod: typeof import('../packages/workers/src/logistics/trade-helpers') | undefined;
  let sweepMod: typeof import('../packages/workers/src/quest/sweep') | undefined;
- let pkMod: typeof import('./pk') | undefined;
+ let pkMod: typeof import('../packages/workers/src/pvp/fight') | undefined;
  let wildMod: typeof import('../packages/workers/src/pvp/wild-rules') | undefined;
  let cookMod: typeof import('../packages/workers/src/bank-artisan/cooking') | undefined;
  let craftProdMod: typeof import('../packages/workers/src/bank-artisan/crafting-production') | undefined;
@@ -708,7 +708,7 @@ async function buildGatherDeps(): Promise<GatherExternalDeps> {
  const getLogHandoff = () => (logHandoffMod ??= require('../packages/workers/src/logistics/handoff') as typeof import('../packages/workers/src/logistics/handoff'));
  const getLogTradeHelpers = () => (logTradeHelpersMod ??= require('../packages/workers/src/logistics/trade-helpers') as typeof import('../packages/workers/src/logistics/trade-helpers'));
  const getSweep = () => (sweepMod ??= require('../packages/workers/src/quest/sweep') as typeof import('../packages/workers/src/quest/sweep'));
- const getPk = () => (pkMod ??= require('./pk') as typeof import('./pk'));
+ const getPk = () => (pkMod ??= require('../packages/workers/src/pvp/fight') as typeof import('../packages/workers/src/pvp/fight'));
  const getWild = () => (wildMod ??= require('../packages/workers/src/pvp/wild-rules') as typeof import('../packages/workers/src/pvp/wild-rules'));
  const getCook = () => (cookMod ??= require('../packages/workers/src/bank-artisan/cooking') as typeof import('../packages/workers/src/bank-artisan/cooking'));
  const getCraftProd = () => (craftProdMod ??= require('../packages/workers/src/bank-artisan/crafting-production') as typeof import('../packages/workers/src/bank-artisan/crafting-production'));

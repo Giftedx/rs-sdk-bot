@@ -137,7 +137,7 @@ Gap: cover, line of sight as a defence and a second attacker are not measured.
 
 ### Builds, the kit matrix and the hill climb
 
-- Builds. `scripts/pk-kits.ts` names each build once: what it wears and carries, its switch weapons and style turns,
+- Builds. `packages/planner/src/pk-kits.ts` names each build once: what it wears and carries, its switch weapons and style turns,
   and its shop cost. The builds are `tribrid`, `tribrid-pots`, `melee`, `ranger`, `mage`, and the cheaper tribrids
   `tribrid-adamant` and `tribrid-mithril`. Each build has a mirror batch `extra:spar-kit-<build>-x8`.
 - Matrix. `extra:spar-kits-x8` puts the tribrid against every build at once; `bun scripts/measure/pk-spar-matrix.ts`
@@ -152,7 +152,7 @@ Gap: cover, line of sight as a defence and a second attacker are not measured.
 
 ### Server rules found for the climb
 
-Read in the server scripts; each is a knob of the fight loop or a build of `scripts/pk-kits.ts`.
+Read in the server scripts; each is a knob of the fight loop or a build of `packages/planner/src/pk-kits.ts`.
 
 - The magic shortbow special rolls its hit against the attacker's own ranged defence (`pvp_magic_shortbow.rs2:39`
   calls `~player_defence_roll_specific` with no dot; every other special and attack uses the target's). Measured from
@@ -183,7 +183,7 @@ Read in the server scripts; each is a knob of the fight loop or a build of `scri
   sight, up to 4 more players. A chain link needs our account and the next player both on multi-way tiles
   (`pvp_rune_thrownaxe_hunt`): in single-way combat it hits one player. Each throw is a ranged roll with +10 Ranged
   levels. The loop uses it for a kit that carries the axe (`defaultSpec`, kit `live-walker-iron-rune-chain-bind-axe`
-  in `scripts/pk-kits.ts`), in place of the melee special.
+  in `packages/planner/src/pk-kits.ts`), in place of the melee special.
 
 In two batches of the mirror, side A won 7 of 8 with either profile on it; with the logins of a pair in order (side A
 first, then side B first) the kills were 5 to 3 and 3 to 5. The advantage sits in pair 0, whose side A logs in first
@@ -549,7 +549,7 @@ unless a finding says otherwise; a seed repeats its fight. Evidence: `.practice/
 
 ## Pure builds
 
-A pure has Defence 1 and Hitpoints 10. The kits are `pure-iban`, `pure-rock` and `pure-bolt` in `scripts/pk-kits.ts`;
+A pure has Defence 1 and Hitpoints 10. The kits are `pure-iban`, `pure-rock` and `pure-bolt` in `packages/planner/src/pk-kits.ts`;
 `skiller` is their target. Evidence for every row is the server code. Gap: no practice run and no live run.
 
 - **Combat level.** 0.25 x (Defence + Hitpoints + half Prayer) + 0.325 x the largest of Attack + Strength, 1.5 x Ranged and
@@ -576,7 +576,7 @@ route ("Quest routes of the builds"); the tile east of (3055, 3872) is not check
 
 ## Account builds
 
-The trained builds of `scripts/pk-kits.ts`. Sources for the list of builds: the Old School RuneScape Wiki pages
+The trained builds of `packages/planner/src/pk-kits.ts`. Sources for the list of builds: the Old School RuneScape Wiki pages
 "Account builds" and "One-defence pure" and theoatrix.net "Types of pures in OSRS". Source -> local consumer -> adapt
 -> check: those pages -> `KITS` -> each build keeps its levels and takes the gear that this content has ->
 `scripts/pk-kits.test.ts`, `bun tools/pk-sim.ts --league`, the bench cases `extra:spar-builds-1` to `-4`.
@@ -742,12 +742,12 @@ for each 100 ticks.
 
 ### Quest routes of the builds
 
-Claim: every kit of `scripts/pk-kits.ts` has a quest route, but `pure-iban` and `pure-rock`, which say why they have none. A route is the quests that the items and varps of the
+Claim: every kit of `packages/planner/src/pk-kits.ts` has a quest route, but `pure-iban` and `pure-rock`, which say why they have none. A route is the quests that the items and varps of the
 kit need, with the quests that those need. It is valid when the rewards of all those quests together take none of
 Attack, Strength, Defence, Ranged, Magic, Prayer and Hitpoints over the level of the kit.
 
 Conditions: XP rate 25 (`WorldConfig.ts` `xpRate`), the level curve of `packages/planner/src/curve.ts`, the rewards
-counted from level 1. `stat_advance` takes tenths of XP. `kitRoute` in `scripts/pk-kits.ts` works each route out
+counted from level 1. `stat_advance` takes tenths of XP. `kitRoute` in `packages/planner/src/pk-kits.ts` works each route out
 from the wear rules (`ITEM_QUEST`, `VARP_QUEST`), the quest conditions (`QUEST_CHAIN`) and the rewards
 (`knowledge/quests.json`).
 
@@ -1261,7 +1261,7 @@ What the sources show:
   target left view, and the others when the attacks stopped. A combat 109 player in rune armour under Protect from
   Melee stood 380 ticks of attacks and left. No gang account died or ate; the lowest Hitpoints of one was 76.
 
-The bench copies this (`scripts/pk-kits.ts`, `packages/workers/src/pvp/pk-spar.ts`, `packages/workers/src/pvp/pk-gang.ts`):
+The bench copies this (`packages/planner/src/pk-kits.ts`, `packages/workers/src/pvp/pk-spar.ts`, `packages/workers/src/pvp/pk-gang.ts`):
 
 - Kit `ganker-dds`: the worn items, the levels of Goondelf and 12 sharks. Profile `ganker`: melee only, a special on
   each attack from the first health bar, a shark at 79 HP or less, no prayer flick, the protect prayer for the weapon
@@ -1488,7 +1488,7 @@ death hooks are.
 ### Rings, prayer and poison in the gang meeting
 
 Source -> local consumer -> check: `ring_of_life.rs2`, `ring_of_recoil.rs2` and `pvp_combat.rs2` (both rings need a members
-world: `map_members`), `prayer.rs2` (the drain timer) and the live meeting above -> the `ring` slot of `scripts/pk-kits.ts`,
+world: `map_members`), `prayer.rs2` (the drain timer) and the live meeting above -> the `ring` slot of `packages/planner/src/pk-kits.ts`,
 `cureNow` and `idlePrayerOff` -> `extra:gang-live-check-x1` and its variants.
 
 Conditions: our kit `live-walker-iron` (variants `-recoil`, `-life`, `-pray`) with profile `gang-hunter` against the 3 accounts
@@ -1841,7 +1841,7 @@ lost 115 HP a kill on seeds 1 to 4 and 171 on seeds 5 to 8, so a difference unde
   mithril leg piece was gone from the shops and the Grand Exchange), died at Wilderness 8 with Ligma and Sugma both
   on it. It clicked Camelot Teleport at 17, 14 and 8 HP with no law runes, since the kit it was given carried none
   (the bench kits carry 2 law and 10 air runes). So the fight loop counts the escape spell only when
-  `escapeCastable` (scripts/teleport-runes.ts) says its runes, staff and level allow a cast, and otherwise runs
+  `escapeCastable` (packages/workers/src/quest/teleport-runes.ts) says its runes, staff and level allow a cast, and otherwise runs
   south. The three others walked out at the stop and logged out at the bank. Gap: two pilots; the gang still splits
   one-on-one, so HP a kill stays near 7 times the bench's.
 
@@ -1858,7 +1858,7 @@ amulet of power by crafting and Enchant (the `amuletshop` holds none).
 ### Measured gang kit options
 
 The [retained measurements](pvp-gang-climb-proof.json) supply the kit-choice evidence for
-`scripts/pk-kits.ts` and the `extra:gang-live-fast-*` cases. Each run has two independent one-versus-three
+`packages/planner/src/pk-kits.ts` and the `extra:gang-live-fast-*` cases. Each run has two independent one-versus-three
 meetings against `ganker-live` in kit `ganker-dds` at (3078, 3640), with game-tick waits. Our profile is
 `gang-hunter`, with `cureNow: true` and `eatAt: 60`. The snare rows also use `freeze: 'flee'`,
 `focusRunner: 0.4` and `chaseBelow: 0.4`. The poisoned snare kit adds a poisoned dragon dagger and super
@@ -2013,7 +2013,7 @@ the log and the record) -> `packages/core/test/pvp-threat.test.ts`, `scripts/pk-
   (magic defence against a mage, ranged defence against an archer, the three melee defences against a melee player; `knowledge/gear.json`),
   within the account's levels, when the gain over all slots is 6 or more. Rune platebody and platelegs against dragonhide body and chaps is
   +38 magic defence. The hold loop wears them before the next fight (the Wear option, one input and one tick each) and wears the worn ones
-  again 60 ticks after no threat needs the swap. A swap needs spare armour in the pack, and no kit in `scripts/pk-kits.ts` carries any.
+  again 60 ticks after no threat needs the swap. A swap needs spare armour in the pack, and no kit in `packages/planner/src/pk-kits.ts` carries any.
 - **Expected targets.** With the counting rules (`SQUAD_THREAT_ODDS=0`) the squad's targets are expected: protected against, never a reason to retreat. With the win-chance
   estimate (the default) the targets count in the odds like any dangerous player, so a lost fight against the gang alone is left (and has the cooldown too); the expected set
   keeps its other meaning there: a target is not an interloper (not attacked first, not counted in `attackerKills`). `SQUAD_THREAT_EXPECTED=0` counts them as strangers, for a
@@ -2826,7 +2826,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     early when `zeroDrainFlick: true`) with overhead prioritized first back on in the same tick, while
     `offensiveFlick: true` limits Strength/Attack prayers to melee attack ticks (`tribrid-combo-flick` preset).
     Conditions: in-process client mock and pure unit checks at Prayer 99 (`scripts/pk.test.ts`). Evidence:
-    `scripts/pk.ts` (`planPrayerTick`, `OFFENSIVE_MELEE_PRAYERS`), `scripts/pk-kits.ts` (`tribrid-combo-flick`). Gap:
+    `scripts/pk.ts` (`planPrayerTick`, `OFFENSIVE_MELEE_PRAYERS`), `packages/planner/src/pk-kits.ts` (`tribrid-combo-flick`). Gap:
     not yet benched on multi-seed live practice spars.
 75. **Zero-gap Dragon Spear stun-lock chains `p_delay(4)` queues while squadmates burst stunned targets.** Claim:
     `defaultSpec`/`defaultStunSpec` recognize `dragon_spear`, `dragon_spear_p`, and `tbwt_dragon_spear_kp` at speed
@@ -2834,7 +2834,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     (`pvp_dragon_spear.rs2`), while `burstOnStun: true` and `STUNNED_SHOVE_SPOTANIM = 254` observation trigger ally
     DDS/bow burst specials across `pk-squad.ts` (`SPEAR_LOCK`), `pk-army.ts` (`STUN_SHARE=chain`), and
     `tribrid-spear-dds`. Conditions: synthetic stun/shove spotanim unit runs in `scripts/pk.test.ts`. Evidence:
-    `scripts/pk.ts`, `scripts/pk-kits.ts`, `scripts/pk-squad.ts`, `packages/workers/src/pvp/pk-army.ts`. Gap: live multi-account
+    `scripts/pk.ts`, `packages/planner/src/pk-kits.ts`, `scripts/pk-squad.ts`, `packages/workers/src/pvp/pk-army.ts`. Gap: live multi-account
     spear-chain timing requires multi-client spar qualification.
 76. **1-tick fakie switches, same-tile freeze step-under, 4-corner diagonal kite, 10-tile freeze leash clamping,
     and KO-threshold-only combo-eating close fight-loop gaps.** Claim: `pickFakieWeapon` holds a decoy weapon style on
@@ -2870,7 +2870,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     draining Attack/Defence/Ranged/Magic by 10%; `specwep.rs2:61-78`) separately from Dragon Mace (`1434`, 150% damage,
     125% crush accuracy, 5 ticks; `pvp_dragon_mace.rs2`) and Dragon Dagger(p) (`1231`). Conditions: rev-289 server
     scripts plus unit checks (`scripts/pk.test.ts`, `scripts/pk-kits.test.ts`, `scripts/lava-maze-escorted-ore.test.ts`).
-    Evidence: `scripts/generated/quest-magearena.ts`, `scripts/pk-kits.ts`, `scripts/pk.ts`, `scripts/aio-pvp.ts`.
+    Evidence: `scripts/generated/quest-magearena.ts`, `packages/planner/src/pk-kits.ts`, `scripts/pk.ts`, `scripts/aio-pvp.ts`.
     Gap: live multi-god unlock casts (`MA_GOD=saradomin|guthix`) and Dragon Mace vs DDS paired spar runs remain unbenched.
 80. **Shared scout-to-squad intel handoffs, multi-way stun-focus pile switching, and coordinated fallback align roamers,
     squads, and armies.** Claim: `publishScoutIntel`, `readScoutIntel`, and `pickScoutTargetForSquad` pass fresh

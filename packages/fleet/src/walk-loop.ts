@@ -74,13 +74,26 @@ export function currentRunLines(text: string): string[] {
 export const xpTotal = (row: any) => Array.isArray(row?.skills) ? row.skills.reduce((s: number, k: any) => s + (Number(k?.xp ?? k?.experience) || 0), 0) : 0;
 export const packKey = (row: any) => JSON.stringify((Array.isArray(row?.inventory) ? row.inventory : []).map((i: any) => [i.id, i.count]).sort());
 
+// The log of an account's live run, written since `started`: its swarm log, else its hosted output. A swarm host job
+// writes one log under its first account with "[name] " prefixes; each hosted bot writes its own unprefixed
+// .practice/logs/host-<name>.log (packages/core/src/host.ts).
+export function liveRunLogs(root: string): (name: string, started: number) => string | null {
+    const logs = join(root, '.practice', 'swarm-logs');
+    const files = new Map<string, string>();
+    if (existsSync(logs)) for (const f of readdirSync(logs)) if (f.endsWith('.log')) files.set(f.slice(0, -4).toLowerCase(), join(logs, f));
+    return (name, started) => {
+        for (const file of [files.get(name.toLowerCase()), join(root, '.practice', 'logs', `host-${name}.log`)]) {
+            try { if (file && statSync(file).mtimeMs >= started) return file; } catch { /* no such log */ }
+        }
+        return null;
+    };
+}
+
 // Walk loops of the live runs. `state` keeps each run's XP and pack at first sight across passes (watchdog cadence).
 export function walkLoopsFromRoot(root: string, rows: readonly any[], now = Date.now(), stateFile = join(root, '.practice', 'fleet', 'walk-loop-state.json')): Map<string, WalkLoop> {
     let state: Record<string, RunProgress> = {};
     try { state = JSON.parse(readFileSync(stateFile, 'utf8')); } catch { /* first pass */ }
-    const logs = join(root, '.practice', 'swarm-logs');
-    const files = new Map<string, string>();
-    if (existsSync(logs)) for (const f of readdirSync(logs)) if (f.endsWith('.log')) files.set(f.slice(0, -4).toLowerCase(), join(logs, f));
+    const logFor = liveRunLogs(root);
     const out = new Map<string, WalkLoop>(), next: Record<string, RunProgress> = {};
     for (const row of rows) {
         if (typeof row?.name !== 'string' || row.result || !Number.isFinite(row.at) || now - row.at > LIVE_ROW_MS) continue;
@@ -88,8 +101,8 @@ export function walkLoopsFromRoot(root: string, rows: readonly any[], now = Date
         const prev = state[key]?.started === started ? state[key] : undefined;
         const xpNow = xpTotal(row), packNow = packKey(row);
         next[key] = prev ?? { started, xp: xpNow, pack: packNow, at: now };
-        const file = files.get(key);
-        if (!file || statSync(file).mtimeMs < started) continue;
+        const file = logFor(row.name, started);
+        if (!file) continue;
         const loop = detectWalkLoop(currentRunLines(readFileSync(file, 'utf8').slice(-400_000)), { xpStart: prev?.xp, xpNow, packStart: prev?.pack, packNow });
         if (loop) out.set(key, loop);
     }

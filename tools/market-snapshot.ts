@@ -17,11 +17,10 @@ if (import.meta.main && process.argv.slice(2).some(a => a === '--help' || a === 
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { xpForLevel } from '../packages/planner/src/curve';
-import { gameDialAddress } from '../packages/core/src/websocket-proxy';
+import { gameDialAddress, LIVE_BASE } from '../packages/core/src/websocket-proxy';
 
 const ROOT = join(import.meta.dir, '..');
 const CONTENT = join(ROOT, 'vendor/rs-sdk/server/content');
-const BASE = 'https://rs-sdk-demo.fly.dev';
 const RATE = 25; // XP multiplier on the demo server
 const TICKS_PER_HOUR = 9000; // 400 ms live tick
 
@@ -293,7 +292,7 @@ async function get(path: string): Promise<any> {
     const wait = last + 500 - Date.now(); // at most 2 requests per second
     if (wait > 0) await Bun.sleep(wait);
     last = Date.now();
-    const res = await fetch(gameDialAddress(BASE + path), { method: 'GET' });
+    const res = await fetch(gameDialAddress(LIVE_BASE + path), { method: 'GET' });
     const text = await res.text();
     if (!res.ok) return { error: res.status, body: text.slice(0, 200) };
     return path.startsWith('/api/') ? JSON.parse(text) : text;
@@ -341,7 +340,7 @@ async function fetchMode(out: string) {
     const status = await get('/api/market/status');
     const bank = leaders(await get('/hiscores/bank'));
     const equipment = leaders(await get('/hiscores/outfit'));
-    const snap = { takenAt: new Date().toISOString(), source: BASE, note: 'read-only GETs, 2 req/s max; market fields over the default 7-day window', missingNames: missing, status, items, lists, hiscores: { bank, equipment } };
+    const snap = { takenAt: new Date().toISOString(), source: LIVE_BASE, note: 'read-only GETs, 2 req/s max; market fields over the default 7-day window', missingNames: missing, status, items, lists, hiscores: { bank, equipment } };
     writeFileSync(out, JSON.stringify(snap, null, 1));
     console.log(`wrote ${out}: ${Object.keys(items).length} items, missing names: ${missing.join(', ') || 'none'}`);
 }

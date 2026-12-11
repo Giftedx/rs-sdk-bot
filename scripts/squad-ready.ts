@@ -3,7 +3,7 @@
 // each missing piece with the nearest owned account that holds a spare one, and a verdict. scripts/pk-squad.ts takes
 // its pack from what an account holds at login (scripts/pk-gang.ts packOf) and asks for the same pack again at each
 // bank trip (bankTrip), so an account must hold the whole kit before the squad starts.
-// The rule gang-chain-bind is the bench kit live-walker-iron-rune-chain-bind (scripts/pk-kits.ts) with each piece
+// The rule gang-chain-bind is the bench kit live-walker-iron-rune-chain-bind (packages/planner/src/pk-kits.ts) with each piece
 // widened to its class, and the checks are the faults of the live pilots (research/pvp-fight-loop.md):
 //   body and leg armour (an account with no leg armour died), a melee weapon with a special attack or a rune blade,
 //   a bow with arrows that it can fire, the runes of an escape teleport that the account can cast (pk-squad.ts
@@ -26,6 +26,7 @@
 //               repair (scripts/swarm.ts applyKitRestored) clears the hold of a PvP death on a passing receipt.
 //   --orders    writes one fleet order file for each transfer of the plan into <dir>, for review. The tool refuses the
 //               fleet's own orders folder; `bun scripts/fleet-order.ts`, which the plan prints, places an order.
+import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -35,12 +36,12 @@ import { wildernessLevel } from '../packages/core/src/prayer-guard';
 import { SQUAD_WAVE_BC } from '../packages/planner/src/squad';
 import { BANK_MEETS } from '../packages/workers/src/logistics/location';
 import { makeOrder, writeFleetOrder } from './fleet-order';
-import { assessZeroRiskKit, BIS_SWITCH_GEAR, castableFreeze, defaultSpec, enforceZeroRiskGear, itemCostOf, ITEMS, type ZeroRiskAssessment, type ZeroRiskSlotCandidate } from './pk';
+import { assessZeroRiskKit, BIS_SWITCH_GEAR, castableFreeze, defaultSpec, enforceZeroRiskGear, itemCostOf, ITEMS, type ZeroRiskAssessment, type ZeroRiskSlotCandidate } from '../packages/workers/src/pvp/fight';
 import { packOf } from '../packages/workers/src/pvp/pk-gang';
 import { FOOD_LIST } from '../packages/workers/src/pvp/hunt-kits';
-import { kitItems } from './pk-kits';
+import { kitItems } from '../packages/planner/src/pk-kits';
 import { kitFrom } from '../packages/workers/src/pvp/wild-rules';
-import { SQUAD_OPTS, SQUAD_POST, squadEscapeSpell, squadStartFood } from './pk-squad';
+import { SQUAD_OPTS, SQUAD_POST, squadEscapeSpell, squadStartFood } from '../packages/workers/src/pvp/squad';
 
 const require = createRequire(import.meta.url);
 const getShopProfiles = () => (require('../packages/workers/src/market/shop-buy') as typeof import('../packages/workers/src/market/shop-buy')).PROFILES;
@@ -967,7 +968,7 @@ if (import.meta.main) {
     const shops = read(join(here, 'knowledge', 'shops.json')) as Shop[];
     const ownersFile = [join(root, '.practice', 'fleet-data', 'fleet', 'owners.json'), join(root, 'fleet', 'owners.json')].find(existsSync);
     const owners = new Map(Object.entries((ownersFile ? read(ownersFile).accounts : {}) as Record<string, { side: string; server: string; reservation?: string }>).map(([n, o]) => [n.toLowerCase(), o]));
-    const side = process.env.FLEET_SIDE || 'local', server = 'rs-sdk-demo.fly.dev';
+    const side = process.env.FLEET_SIDE || 'local', server = LIVE_SERVER;
     const statusDirs = statusReadDirs(root), statusDir = statusDirs.join(' + ');
     const statusFileOf = statusFiles(statusDirs);
     const fleet = [...statusFileOf.values()].flatMap(file => {

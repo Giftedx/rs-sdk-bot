@@ -217,10 +217,12 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (a.type === 'togglePrayer') {
             const prayer = a.prayerIndex as number;
             if (scriptPrayerAt !== now) scriptPrayers = [];
-            // The same prayer two times in one tick: the script has its own flick.
-            if (scriptPrayers.includes(prayer)) stats.yielded = true;
+            // The same prayer two times in one tick: the script has its own flick. A holder sends every prayer input
+            // only until its release, so its inputs end neither automatic selection nor the guard.
+            if (holders === 0 && scriptPrayers.includes(prayer)) stats.yielded = true;
             scriptPrayers.push(prayer);
-            scriptPrayerAt = now; stats.manual = true; owned.clear(); inputs++;
+            scriptPrayerAt = now; owned.clear(); inputs++;
+            if (holders === 0) stats.manual = true;
             // The script chose from the prayers before a flick in progress. The flick finishes first, so the script's
             // button acts on those prayers; two ticks later the repair turns on a chosen prayer the state shows off.
             if (resume.length && !stats.yielded && holders === 0) finish(now);

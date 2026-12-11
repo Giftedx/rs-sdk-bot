@@ -2,6 +2,7 @@
 // (publishing .practice/live/fleet-state.json), admits and supervises bounded workers,
 // handles session-recovery dispatches, and maintains .practice/swarm-state.json + swarm-owner.json.
 // Usage: bun packages/fleet/src/swarm.ts [plan.json] [--nonce=<id>] [--watch-id=<uuid>]
+import { LIVE_BASE, LIVE_SERVER } from '../../core/src/websocket-proxy';
 import { createHash, randomUUID } from 'node:crypto';
 import {
     appendFileSync, closeSync, existsSync, mkdirSync, openSync,
@@ -675,7 +676,7 @@ export function activeExternalLive(statuses: readonly any[], managed: readonly s
     const active = new Map<string, string>();
     for (const s of statuses) {
         if (
-            !s || typeof s.name !== 'string' || !ACCOUNT.test(s.name) || s.server !== 'rs-sdk-demo.fly.dev'
+            !s || typeof s.name !== 'string' || !ACCOUNT.test(s.name) || s.server !== LIVE_SERVER
             || !Number.isFinite(s.at) || now - s.at < 0 || now - s.at >= 30_000 || s.result
         ) continue;
         const key = s.name.toLowerCase();
@@ -687,7 +688,7 @@ export function activeExternalLive(statuses: readonly any[], managed: readonly s
 export function ownedPayoutWaiting(
     statuses: readonly any[],
     near?: DemandNear,
-    owned: ReadonlySet<string> = ownedAccounts('rs-sdk-demo.fly.dev'),
+    owned: ReadonlySet<string> = ownedAccounts(LIVE_SERVER),
     check: typeof payoutWaiting = payoutWaiting,
     now = Date.now(),
 ): boolean {
@@ -733,7 +734,7 @@ export function foodSupplyDemand(
     if (!Array.isArray(job.whenFoodLowFrom) || job.whenFoodLowFrom.length === 0 || job.orchestrate) return false;
     const parsed = parseJob(job);
     if ('error' in parsed) return false;
-    const server = endpoint === undefined ? (owned ? 'rs-sdk-demo.fly.dev' : foodSupplyServer(job)) : endpoint;
+    const server = endpoint === undefined ? (owned ? LIVE_SERVER : foodSupplyServer(job)) : endpoint;
     if (!server) return false;
     const ownership = owned ?? ownedAccounts(server);
     const below = job.foodLowBelow ?? 80, minimum = job.sourceFoodMinimum ?? 100;
@@ -1492,7 +1493,7 @@ export function standingRetryDue(status: { server?: string; result?: string; at?
     return status.server === LIVE_SERVER && (settled || (!!status.result && Number.isFinite(status.at) && now - status.at! >= BOOTSTRAP_STATUS_AGE_MS));
 }
 
-export const LIVE_SERVER = 'rs-sdk-demo.fly.dev';
+export { LIVE_SERVER };
 export type ProducerProofRef = { kind: 'producer'; attemptId: string };
 export type EndRepairRequest = { account: string; endedAt: number; server: string; proof: ProducerProofRef | LegacyLogoutClaim };
 export type ScriptQualificationRequest = {
@@ -1576,7 +1577,7 @@ export function currentLogout(request: any, proofs: RepairProofs): { ok: true; l
         const profiles = Array.isArray(snap?.profiles) ? snap.profiles.filter((x: any) => x?.name === key) : [];
         const profile = profiles[0], now = proofs.now?.() ?? Date.now();
         if (
-            snap?.base !== 'https://rs-sdk-demo.fly.dev' || snap?.tickMs !== 400 || profiles.length !== 1 || profile?.status !== 404
+            snap?.base !== LIVE_BASE || snap?.tickMs !== 400 || profiles.length !== 1 || profile?.status !== 404
             || profile.at !== p.profileAt || profile.at > now || now - profile.at >= 3_600_000
         ) return { ok: false, reason: 'specialist snapshot lacks fresh 404 profile' };
         return { ok: true, label: `unregistered specialist 404 at ${profile.at}` };

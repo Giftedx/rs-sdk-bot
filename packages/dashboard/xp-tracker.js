@@ -179,7 +179,6 @@
     }
     function supplyBillProgress(supplies, bots, options = {}) {
         const batches = Math.max(1, Math.floor(Number(options.batches) || 1));
-        const secret = String(options.secretName || '⟦MAIN⟧').toLowerCase();
         const query = String(options.query || '').trim().toLowerCase();
         const includePractice = options.includePractice === true;
         const normName = s => {
@@ -204,14 +203,11 @@
             if (id != null) { wantIds.add(id); wantNamesNoId.add(wantName); }
             else wantNamesAll.add(wantName);
         }
-        const safeAccount = name => String(name || '').toLowerCase() === secret || name === '⟦MAIN⟧' ? 'Main · reserved' : String(name || '');
         const eligible = [];
         for (const b of bots || []) {
             if (!b || typeof b !== 'object') continue;
             if (!includePractice && b.practice) continue;
             if (b.reserved) continue;
-            const low = String(b.name || '').toLowerCase();
-            if (options.includeSecret !== true && (low === secret || b.name === '⟦MAIN⟧')) continue;
             eligible.push(b);
         }
         const byId = new Map();
@@ -256,8 +252,8 @@
         if (merged.size) {
             for (let bi = 0; bi < eligible.length; bi++) {
                 const b = eligible[bi];
-                const label = safeAccount(b.name);
-                const rowName = b.name === '⟦MAIN⟧' || String(b.name || '').toLowerCase() === secret ? label : b.name;
+                const label = String(b.name || '');
+                const rowName = b.name;
                 recordList(b.bank, b, label, rowName, 'bank');
                 recordList(b.inventory, b, label, rowName, 'pack');
                 if (b.equipmentObserved !== false) recordList(b.equipment, b, label, rowName, 'worn');

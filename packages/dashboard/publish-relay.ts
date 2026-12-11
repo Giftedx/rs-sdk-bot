@@ -1,13 +1,13 @@
 // The two files the hosted dashboard (rs-fleet-command) reads, from the local dashboard server's own state
-// (server.ts /api/state, already masked: every string has the main account's name replaced by ⟦MAIN⟧) and its
-// operator metadata (/api/control). control.json is for the signed-in owner; public.json is a whitelist of the
-// same data without the main account (see publicView).
+// (server.ts /api/state) and its operator metadata (/api/control). control.json is for the signed-in owner;
+// public.json is a whitelist of the same data (see publicView).
 import { createHash } from 'node:crypto';
 import {priceName,projectItemPrices,type ItemPrice,type ItemPrices,type PriceIdentity} from './item-prices';
 import {examineName,projectItemExamine,type ExamineTables} from './item-examine';
 
+// The main account: the dashboard shows it by name like every other account, but does not control it
+// (operator-control.ts, publish-commands.ts).
 export const MAIN_ACCOUNT='Haggis';
-export const MAIN_MARK='⟦MAIN⟧';
 export const WHY_LIMIT=400,DETAIL_LIMIT=300,FINISHED_KEEP=200;
 
 // Planned chains and defects are summarized for the owner; the public keeps only counts and availability.
@@ -33,7 +33,7 @@ export function trimState(state:any){
  const brain=same?coordination:hasBrain?trimQueue(state.brain):state.brain;
  return {...state,...(hasCoord?{coordination}:{}),...(hasBrain?{brain}:{})};
 }
-const FALSE_DEFAULTS=['practice','reserved','roleInferred','processActive','training','production','phaseExact','remote','bounded','seenInFeed'] as const;
+const FALSE_DEFAULTS=['practice','reserved','main','roleInferred','processActive','training','production','phaseExact','remote','bounded','seenInFeed'] as const;
 const EMPTY_DEFAULTS=['ground','spark'] as const;
 const NULL_DEFAULTS=['action','eta','finish','pace','lastRes','nativeProof','xpPerTick','xpPerHour','xpLeft','goalNow','goalXp','ranksAt','bankAt','questsAt','phaseSince','snapshotAt','uptime','death','outcome','flow','planJob','job','lastSeen','live'] as const;
 function compactItemList(list:any){
@@ -141,7 +141,7 @@ export function withSides(state:any,owners:ReadonlyMap<string,{side:string}>){
  return {...state,bots:state.bots.map((b:any)=>({...b,side:(b?.remote&&typeof b.side==='string'&&b.side)||(owners.get(String(b?.name??'').toLowerCase())?.side??'local')}))};
 }
 const CONTROL_STRIP_BOT=['inputs','progression','guildFacts','workRevision','sessionAttemptId','coordinatorRunId','doorStates'] as const;
-export function controlView(state:any,controlMeta:any,main=MAIN_ACCOUNT){
+export function controlView(state:any,controlMeta:any){
  const {nonce:_nonce,...meta}=controlMeta??{};
  const s=trimState(state);
  const bots=Array.isArray(s?.bots)?s.bots.map((b:any)=>{
@@ -159,7 +159,7 @@ export function controlView(state:any,controlMeta:any,main=MAIN_ACCOUNT){
   ?{...s.fleetSides,orders:s.fleetSides.orders.map(({id:_id,start:_start,late,...o}:any)=>late?{...o,late}:o)}:s?.fleetSides;
  const icons=usedIcons(s?.icons,[bots?.map((b:any)=>([b?.inventory,b?.bank,b?.equipment,b?.flow])),s?.lookups,s?.collection?.items,s?.economy?.supplies,s?.economy?.gearTargets,s?.race?.supplies,scoreboard?.goals?.collection?.missing,vault?.flow]);
  const control=controlMeta?{...meta,...(Array.isArray(meta.capabilities)?{capabilities:meta.capabilities.map((c:any)=>c&&Array.isArray(c.checks)?{...c,checks:c.checks.map(({id,phase,timeoutMs}:any)=>({id,phase,timeoutMs}))}:c)}:{})}:null;
- return {...s,...(bots!==undefined?{bots}:{}),...(vault!==undefined?{vault}:{}),...(scoreboard!==undefined?{scoreboard}:{}),...(fleetSides!==undefined?{fleetSides}:{}),...(icons!==undefined?{icons}:{}),control,revealName:main,hosted:{at:Date.now(),kind:'control'}};
+ return {...s,...(bots!==undefined?{bots}:{}),...(vault!==undefined?{vault}:{}),...(scoreboard!==undefined?{scoreboard}:{}),...(fleetSides!==undefined?{fleetSides}:{}),...(icons!==undefined?{icons}:{}),control,hosted:{at:Date.now(),kind:'control'}};
 }
 // The public page is open to anyone with its link, rival players included. It carries a whitelist, so a new state
 // field stays private until it is added here: each bot's levels, quests, worn items and ranks, and other players.
@@ -198,19 +198,18 @@ function itemNamer(s:any):ItemNamer{
  if(Array.isArray(s?.economy?.supplies))for(const x of s.economy.supplies)if(Number.isSafeInteger(x?.id)&&typeof x?.name==='string')supplies.set(x.id,x.name);
  return id=>{const n=byId&&Object.hasOwn(byId,id)?byId[id]?.name:supplies.get(id);return typeof n==='string'&&n.trim()?n.trim():null;};
 }
-const stripMainMark=(s:string)=>s.replaceAll(MAIN_MARK,'').replace(/\s{2,}/g,' ').trim();
 const publicGoal=(g:any,itemName:ItemNamer=()=>null)=>{
  if(typeof g!=='string')return g;
  const brain=brainGoal(g.trim(),itemName);
- if(brain)return stripMainMark(brain);
+ if(brain)return brain;
  // A specialist run id names the account, then the skill: "run-nockandload-fletching-specialist-1795166115412".
  const specialist=/^run-[a-z0-9]+-([a-z]+)-specialist\b/i.exec(g.trim());
- if(specialist)return stripMainMark(specialist[1]![0]!.toUpperCase()+specialist[1]!.slice(1).toLowerCase()+' specialist');
+ if(specialist)return specialist[1]![0]!.toUpperCase()+specialist[1]!.slice(1).toLowerCase()+' specialist';
  const run=/^run-([a-z]+)-/.exec(g.trim());
- if(run)return stripMainMark(RUN_KIND[run[1]!]??run[1]+' run');
+ if(run)return RUN_KIND[run[1]!]??run[1]+' run';
  // A script file name ("magic-order.ts") reads as its words.
- if(/^[\w-]+\.ts$/.test(g.trim()))return stripMainMark(g.trim().replace(/\.ts$/,'').replace(/[-_]+/g,' '));
- return stripMainMark(g.replace(/\s*\[task-[^\]]*\]/g,'').split(':')[0]!.replace(/\s*\([^)]*\)/g,''));
+ if(/^[\w-]+\.ts$/.test(g.trim()))return g.trim().replace(/\.ts$/,'').replace(/[-_]+/g,' ');
+ return g.replace(/\s*\[task-[^\]]*\]/g,'').split(':')[0]!.replace(/\s*\([^)]*\)/g,'').replace(/\s{2,}/g,' ').trim();
 };
 // The server has read the market and the board tops since it started: what the public page shows first.
 // The server starts with pricesAt 0 and sets it when a market read finishes.
@@ -260,26 +259,8 @@ function publicExamines(economy:any,visible:any[]){
   if(Object.hasOwn(economy??{},field))out[field]=record(economy[field])?selected[field]:null;
  return out;
 }
-function containsSecret(value:unknown,re:RegExp):boolean{
- if(typeof value==='string')return re.test(value);
- if(Array.isArray(value)){
-  for(let i=0;i<value.length;i++)if(containsSecret(value[i],re))return true;
-  return false;
- }
- if(value&&typeof value==='object'){
-  for(const key in value as Record<string,unknown>){
-   if(!Object.prototype.hasOwnProperty.call(value,key))continue;
-   const prop=(value as Record<string,unknown>)[key];
-   if(prop===undefined)continue;
-   if(re.test(key)||containsSecret(prop,re))return true;
-  }
- }
- return false;
-}
-const secretReCache=new Map<string,RegExp>();
-export function publicView(state:any,main=MAIN_ACCOUNT,expectedDrops:readonly (PriceIdentity|string)[]=[]){
+export function publicView(state:any,expectedDrops:readonly (PriceIdentity|string)[]=[]){
  const s=trimState(state);
- const isMain=(n:any)=>n===MAIN_MARK||String(n??'').toLowerCase()===main.toLowerCase();
  const pick=(o:any,keys:readonly string[])=>{
   const res:Record<string,unknown>={};
   if(o)for(let i=0;i<keys.length;i++){const k=keys[i]!;if(k in o)res[k]=o[k];}
@@ -287,12 +268,12 @@ export function publicView(state:any,main=MAIN_ACCOUNT,expectedDrops:readonly (P
  };
  // Practice bots play on this PC's local test server, not the public world: their runs are the owner's testing.
  // A reserved account (a specialist or a fresh account whose route owner controls launches) plays on the public world,
- // the boards name it and the 3D view marks it as ours, so it stays in the list. The page reads `reserved` as the
- // private main account, which the public file never holds, so the flag goes.
+ // the boards name it and the 3D view marks it as ours, so it stays in the list. The flag is an operator fact
+ // (the dashboard does not launch the account), so the public file drops it.
  // An account with credentials but no status, job or skills yet (never logged in) is an empty row: it stays private.
  const empty=(b:any)=>b?.at===0&&Array.isArray(b?.skills)&&b.skills.length===0&&b?.inWorld!==true;
  const itemName=itemNamer(s);
- const bots=(s.bots??[]).filter((b:any)=>!isMain(b?.name)&&!b?.practice&&!empty(b)).map((b:any)=>{
+ const bots=(s.bots??[]).filter((b:any)=>!b?.practice&&!empty(b)).map((b:any)=>{
   const copy:any=compactBotCommon(pick(b,PUBLIC_BOT));
   delete copy.reserved;
   if(Object.hasOwn(b,'hpAt')){const at=observedAt(copy.hpAt,s.now),accountAt=observedAt(copy.at,s.now);copy.hpAt=at!==null&&accountAt!==null&&at<=accountAt?at:null;}else delete copy.hpAt;
@@ -305,7 +286,7 @@ export function publicView(state:any,main=MAIN_ACCOUNT,expectedDrops:readonly (P
  if(s.stateError)out.stateError='Fleet data could not be refreshed; showing the last snapshot.';
  out.bots=bots;
  // A finished or stopped run, by its goal: the run's counters (coins banked, items bought) are the owner's.
- out.results=(s.results??[]).filter((r:any)=>!isMain(r?.name)&&!r?.practice).map((r:any)=>({at:r.at,name:r.name,ok:r.ok,text:publicGoal(r.goal,itemName)??''}));
+ out.results=(s.results??[]).filter((r:any)=>!r?.practice).map((r:any)=>({at:r.at,name:r.name,ok:r.ok,text:publicGoal(r.goal,itemName)??''}));
  out.events=[];out.alerts=[];
  // Market prices are public; the fleet's income and its farmers are the owner's.
  // Item values only for what a public bot wears: packs and the bank's item list are the owner's.
@@ -335,13 +316,8 @@ export function publicView(state:any,main=MAIN_ACCOUNT,expectedDrops:readonly (P
  const agents=Array.isArray(s.coordination?.agents)?s.coordination.agents.map((a:any)=>({name:a?.name,planning:a?.planning,fresh:a?.fresh,paused:a?.paused,running:Array.isArray(a?.tasks)?a.tasks.length:0})):s.coordination?.agents;
  out.coordination=s.coordination&&typeof s.coordination==='object'?{available:s.coordination.available,fresh:s.coordination.fresh,paused:s.coordination.paused,counts:s.coordination.counts,agents,tasks:[]}:null;
  // Other sides' accounts and sync times are public; their coins are bank stock.
- out.fleetSides=s.fleetSides&&Array.isArray(s.fleetSides.sides)?{at:s.fleetSides.at??null,sides:s.fleetSides.sides.map((side:any)=>({...side,accounts:(side.accounts??[]).filter((a:any)=>!isMain(a?.name)).map(({coins:_coins,...a}:any)=>a)}))}:null;
- // Other players are public game data (world feed, hiscores); the main account leaves every list.
- if(Array.isArray(out.boards))out.boards=out.boards.map((b:any)=>{
-  if(!b||typeof b!=='object')return b;
-  const hideTop=isMain(b?.top?.name),hideBest=isMain(b?.best?.name);
-  return hideTop||hideBest?{...b,top:hideTop?null:b.top??null,best:hideBest?null:b.best??null,gap:null}:b;
- });
+ out.fleetSides=s.fleetSides&&Array.isArray(s.fleetSides.sides)?{at:s.fleetSides.at??null,sides:s.fleetSides.sides.map((side:any)=>({...side,accounts:(side.accounts??[]).map(({coins:_coins,...a}:any)=>a)}))}:null;
+ // Other players are public game data (world feed, hiscores).
  // Our accounts' positions stay with the owner in every list, not only in the bot rows: the world-feed roster, the
  // board rows, the claimed spots and the lookups also place them. Fleet names: every bot row of the state (practice
  // and empty rows too) and every account of the other sides.
@@ -349,38 +325,27 @@ export function publicView(state:any,main=MAIN_ACCOUNT,expectedDrops:readonly (P
  for(const b of s.bots??[])if(typeof b?.name==='string')fleetNames.add(b.name.toLowerCase());
  if(Array.isArray(s.fleetSides?.sides))for(const side of s.fleetSides.sides)for(const a of side?.accounts??[])if(typeof a?.name==='string')fleetNames.add(a.name.toLowerCase());
  const isFleet=(n:any)=>typeof n==='string'&&fleetNames.has(n.toLowerCase());
- if(Array.isArray(out.roster))out.roster=out.roster.filter((r:any)=>!isMain(r?.[0])&&!isFleet(r?.[0]));
- if(Array.isArray(out.rivals))out.rivals=out.rivals.map((b:any)=>({...b,ours:isMain(b?.ours?.name)?null:b?.ours??null,
-  rows:(b.rows??[]).filter((r:any)=>!isMain(r?.name)).map((r:any)=>r?.fleet||isFleet(r?.name)?{...r,x:null,z:null}:r)}));
+ if(Array.isArray(out.roster))out.roster=out.roster.filter((r:any)=>!isFleet(r?.[0]));
+ if(Array.isArray(out.rivals))out.rivals=out.rivals.map((b:any)=>({...b,ours:b?.ours??null,
+  rows:(b.rows??[]).map((r:any)=>r?.fleet||isFleet(r?.name)?{...r,x:null,z:null}:r)}));
  // A claim with no tile has no place on the public map or the World panel's spot list (the owner's view names it).
  // The names of our accounts at a spot place them, so the public list keeps none (the page reads `ours` as a list).
- if(Array.isArray(out.contention))out.contention=out.contention.filter((c:any)=>c&&c.x!==null&&c.z!==null).map((c:any)=>({...c,others:(c.others??[]).filter((n:any)=>!isMain(n)&&!isFleet(n)),ours:[]}));
+ if(Array.isArray(out.contention))out.contention=out.contention.filter((c:any)=>c&&c.x!==null&&c.z!==null).map((c:any)=>({...c,others:(c.others??[]).filter((n:any)=>!isFleet(n)),ours:[]}));
  if(out.lookups&&typeof out.lookups==='object'){
   const cleanLookups:Record<string,unknown>={};
   const lookups=out.lookups as Record<string,any>;
   for(const k in lookups){
    if(!Object.hasOwn(lookups,k))continue;
    const v=lookups[k];
-   if(isMain(k)||isMain(v?.name))continue;
    // lookupView adds `wild` (the Wilderness level of the tile) only when it is above 0, so the fleet row drops it.
    if(isFleet(k)||isFleet(v?.name)){const {wild:_wild,...rest}=v??{};cleanLookups[k]={...rest,x:null,z:null,plane:null};}
    else cleanLookups[k]=v;
   }
   out.lookups=cleanLookups;
  }
- if(Array.isArray(out.farms))out.farms=out.farms.map((g:any)=>({...g,names:(g.names??[]).filter((n:any)=>!isMain(n))}));
  // An icon entry names an item. The public keeps the icons of items it can see: worn items and lookups.
  if(out.icons&&typeof out.icons==='object')out.icons=usedIcons(out.icons,[out.bots.map((b:any)=>b.equipment),out.lookups]);
  out.hosted={at:Date.now(),kind:'public'};
- const esc=(v:string)=>v.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
- let secretRe=secretReCache.get(main);
- if(!secretRe){
-  const mainPart=main?esc(main):'',markPart=esc(MAIN_MARK);
-  secretRe=new RegExp(mainPart?`(?:${mainPart}|${markPart})`:markPart,'i');
-  if(secretReCache.size>=32)secretReCache.clear();
-  secretReCache.set(main,secretRe);
- }
- if(containsSecret(out,secretRe))throw Error('public view still names the main account; nothing published');
  return out;
 }
 

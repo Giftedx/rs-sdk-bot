@@ -13,7 +13,7 @@
 import { createBot } from '../../packages/practice/src/bots';
 import { applyPreset } from '../../packages/practice/src/presets';
 import { openBot, settle } from '../../packages/core/src/bot';
-import { fightPlayer, ITEMS, PRAYER, type Kit, type Style } from '../pk';
+import { fightPlayer, ITEMS, PRAYER, type Kit, type Style } from '../../packages/workers/src/pvp/fight';
 
 const label = process.argv[2] ?? 'a', env = process.env;
 const token = Math.random().toString(36).slice(2, 6);
