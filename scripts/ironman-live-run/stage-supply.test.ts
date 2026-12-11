@@ -3,7 +3,7 @@ import { KNIGHT_COINS_PER_TICK, openRowSweeps, rowCoinFarm, type AccountView } f
 import { planRowInfo } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
 
-// IronHaggis XP at the plan-44 receipt, the state that plan-45 started from.
+// Skill XP of an account with melee and Thieving at 99.
 const SKILLS = {
     Attack: 2554875, Defence: 1413750, Strength: 2492125, Hitpoints: 1351075, Ranged: 26975, Prayer: 341262,
     Magic: 129700, Cooking: 146180, Thieving: 2985027,
@@ -11,9 +11,8 @@ const SKILLS = {
 const DEATH = 560, FIRE = 554, LAW = 563;
 const ALL_DRAINED = (_npc: number, item: number) => item === DEATH;
 
-test('plan-45: the stage start names the 9 death runes that the horror sweep failed to buy, with every seller drained', () => {
-    // plan-44 STAGE_STATE: Death rune 31, Fire rune 202, Coins 3,171. plan-45 log:80 "bought 0 of 9 Death rune from 3
-    // sellers"; SHOP_SEEN Betty, Magic Store owner and Aubury with Death rune 0.
+test('the plan-45 sweeps take 40 death runes: 31 held leaves 9 short, with every seller drained', () => {
+    // The account holds 31 death runes and every death-rune seller reads 0.
     const owned = new Map([[DEATH, 31], [FIRE, 202]]);
     const s = stageSupply(['horror', 'viking', 'misc', 'ikov'], SKILLS, id => owned.get(id) ?? 0, 3171, ALL_DRAINED);
     const death = s.items.find(i => i.id === DEATH)!;
@@ -52,7 +51,7 @@ test('the knight farm covers the sweeps\' coin floor only with Thieving at 99', 
     });
     expect(rowCoinFarm(0, 5000, view(3171, 500000))).toBeNull();
     expect(rowCoinFarm(0, 3000, view(3171, 2985027))).toBeNull();
-    // The row's own cost still fails without Thieving 99, as before.
+    // The row's own cost fails without Thieving 99.
     expect(rowCoinFarm(4000, 0, view(3171, 500000))).toEqual({ error: 'row needs 829 more coins and Thieving is below 99' });
     expect(rowCoinFarm(0, 5000, null)).toBeNull();
 });
