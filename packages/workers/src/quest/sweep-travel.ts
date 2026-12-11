@@ -1,4 +1,5 @@
 // Travel, door exits, shop purchases, gathering helpers, and handOver session management for quest sweep.
+import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
 import { accountOf, sessionDied } from '../../../core/src/bot';
 import { protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { rechargePrayerNearest } from '../../../core/src/altar';
@@ -1890,17 +1891,43 @@ export async function buyFromShops(
         return { x: q?.worldX ?? 0, z: q?.worldZ ?? 0, level: q?.level ?? 0 };
     };
     const left = [...buys];
+    const emptyAt = new Map<number, Set<number>>();
+    const markEmpty = (npcId: number, itemId: number) => {
+        let sIds = emptyAt.get(npcId);
+        if (!sIds) { sIds = new Set<number>(); emptyAt.set(npcId, sIds); }
+        sIds.add(itemId);
+        markShopItemDrained(npcId, itemId);
+    };
+    const isEmptyHere = (npcId: number, itemId: number) =>
+        Boolean(emptyAt.get(npcId)?.has(itemId)) || isShopItemDrained(npcId, itemId);
     let openNpcId: number | null = null;
     try {
         while (left.length) {
-            // Keep buying from the currently open shop first to avoid closing, re-walking, and reopening.
-            const nextIdx: number = openNpcId !== null && st()?.shop?.isOpen ? left.findIndex(x => x.npcId === openNpcId) : -1;
+            // Keep buying from the currently open shop first (including alt sellers) to avoid closing and walking back.
+            const nextIdx: number = openNpcId !== null && st()?.shop?.isOpen
+                ? left.findIndex(x =>
+                    !emptyAt.get(openNpcId!)?.has(x.id)
+                    && (x.npcId === openNpcId || (x.alts ?? []).some(a => a.npcId === openNpcId)))
+                : -1;
             const b: Buy = nextIdx >= 0
                 ? left.splice(nextIdx, 1)[0]!
                 : left.sort((x, y) => travelDistance(here(), x.tile) - travelDistance(here(), y.tile)).shift()!;
             const before = held(b.id);
             const target = before + b.count;
-            const sellers = [b, ...(b.alts ?? [])];
+            const rawSellers = [b, ...(b.alts ?? [])];
+            const sellers = [...rawSellers].sort((a, z) => {
+                const aOpen = openNpcId !== null && st()?.shop?.isOpen && a.npcId === openNpcId && !emptyAt.get(a.npcId)?.has(b.id) ? 0 : 1;
+                const zOpen = openNpcId !== null && st()?.shop?.isOpen && z.npcId === openNpcId && !emptyAt.get(z.npcId)?.has(b.id) ? 0 : 1;
+                if (aOpen !== zOpen) return aOpen - zOpen;
+                const aEmpty = isEmptyHere(a.npcId, b.id) ? 1 : 0;
+                const zEmpty = isEmptyHere(z.npcId, b.id) ? 1 : 0;
+                if (aEmpty !== zEmpty) return aEmpty - zEmpty;
+                const pos = here();
+                const dA = travelDistance(pos, a.tile);
+                const dZ = travelDistance(pos, z.tile);
+                if ((dA <= 40 && dZ > 100) || (dZ <= 40 && dA > 100)) return dA - dZ;
+                return 0;
+            });
             let walked: { ok: boolean; reason?: string; detail?: string } = { ok: false };
             let tried = 0;
             for (const [k, c] of sellers.entries()) {
@@ -1997,6 +2024,7 @@ export async function buyFromShops(
                     stock = row?.count ?? null;
                     if (!row && shopItems.length > 0) break;
                     if (!row || row.count < 1) {
+                        markEmpty(c.npcId, b.id);
                         if (hasNextSeller || (b.atLeast !== undefined && held(b.id) - before >= b.atLeast) || restockWaits >= maxWaits) break;
                         restockWaits++;
                         // Wake on the exact tick stock replenishes (or shop closes). 110 ticks covers a 100-tick restock.
@@ -2020,11 +2048,15 @@ export async function buyFromShops(
                     if (bought?.success !== false && held(b.id) < had + want) {
                         await waitUntil(s, () => held(b.id) >= had + want, { timeoutTicks: 10 });
                     }
+                    if (held(b.id) > had) clearShopItemDrained(c.npcId, b.id);
                     const afterCount = (st()?.shop?.shopItems ?? []).find((x: any) => x.id === b.id)?.count ?? 0;
+                    if (afterCount <= 0 && held(b.id) < target) markEmpty(c.npcId, b.id);
                     if (held(b.id) <= had && held(COINS) === coinsNow && bought?.reason !== 'out_of_stock' && afterCount > 0) break;
                 }
                 console.log(`QUEST_SWEEP_BUY ${JSON.stringify({ item: b.id, name: b.name, count: b.count, npc: c.npc, before: had0, after: held(b.id), coinsBefore, coins: held(COINS), stock })}`);
-                const moreAtSameShop = held(b.id) >= target && left.some(x => x.npcId === c.npcId);
+                const moreAtSameShop = held(b.id) >= target && left.some(x =>
+                    !emptyAt.get(c.npcId)?.has(x.id)
+                    && (x.npcId === c.npcId || (x.alts ?? []).some(a => a.npcId === c.npcId)));
                 if (!moreAtSameShop) {
                     if (st()?.shop?.isOpen) await s.bot.closeShop();
                     openNpcId = null;

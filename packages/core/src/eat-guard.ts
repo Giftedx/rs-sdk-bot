@@ -38,6 +38,7 @@
 import { basename } from 'node:path';
 import { attackTarget, IDLE_TICKS, NEUTRAL } from './prayer-guard';
 import { allFoodIds, defaultEatAt, registerSessionEater, selectComboFood, selectQuestFood } from './sustain';
+import { isAnyWindowOpen } from './windows';
 
 export interface EatGuardSession {
     sdk: { getState(): any };
@@ -230,7 +231,7 @@ export function startEatGuard(s: EatGuardSession, o: EatGuardOptions = {}) {
         if (!choice || !/^eat$/i.test(choice.item.optionsWithIndex?.find(v => v.opIndex === choice.opIndex)?.text ?? '')) return;
         const validCombo = comboChoice && /^eat$/i.test(comboChoice.combo.item.optionsWithIndex?.find(v => v.opIndex === comboChoice.combo.opIndex)?.text ?? '')
             ? comboChoice.combo : null;
-        const windows = !!(st.modalOpen || st.dialog?.isOpen || st.interface?.isOpen || st.bank?.isOpen || st.shop?.isOpen);
+        const windows = isAnyWindowOpen(st);
         if (!urgent && (windows || pending.kind === 'other')) { stats.holds++; return; }
         if (pending.kind === 'attack' && !attackTarget(pending.action, st)) pending = { kind: 'none' };
         const attack = pending.kind === 'attack' ? pending.action : null;

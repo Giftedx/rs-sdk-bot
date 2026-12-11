@@ -3,6 +3,7 @@ import {resolve} from 'node:path';
 import {parseConfigs} from '../../knowledge/src/config';
 import {objPackIds} from './obj-pack';
 import {waitUntil,type TickSource} from './ticks';
+import {isServiceWindowOpen} from './windows';
 import {unwrapGuarded} from './worker-execution';
 
 // Policy/form selection adapted from rs2b2t/rs2b0t@6e747f8bda494d9f75365b5533cf758d353dcc3b,
@@ -424,7 +425,7 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
    }
   }
   if(draining)return;
-  const serviceWindow=!!(state?.bank?.isOpen||state?.shop?.isOpen||state?.trade?.isOpen||state?.ge?.isOpen);
+  const serviceWindow=isServiceWindowOpen(state);
   const inDanger=!!(player?.combat?.inCombat||s.tick()-damagedAt<=10);
   if(serviceWindow&&!inDanger)return;
   const reserved=typeof options.reserved==='function'?options.reserved():options.reserved;

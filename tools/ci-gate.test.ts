@@ -16,13 +16,14 @@ test('the gate runs exactly the workflow\'s one-line bun checks from the linux j
   'bun run check-pin',
   'bun tools/check-no-diary.ts --list',
   'bun tools/check-doc-links.ts',
+  'bun tools/check-architecture.ts',
   'bun tools/check-rev289-parity.ts --strict',
   'bun run typecheck',
   'bun test ./scripts ./packages ./tools',
   'bun test ./packages/dashboard',
  ]);
- expect(steps[4]!.env).toEqual({NODE_OPTIONS:'--max-old-space-size=6144'});
- expect(steps[5]!.env).toEqual({});
+ expect(steps[5]!.env).toEqual({NODE_OPTIONS:'--max-old-space-size=6144'});
+ expect(steps[6]!.env).toEqual({});
  expect(steps[0]!.env).toEqual({});
 });
 

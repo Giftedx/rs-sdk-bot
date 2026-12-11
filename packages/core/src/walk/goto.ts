@@ -300,19 +300,20 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         }
         return null;
     };
-    const plan = async (a: Account): Promise<TripPlan | null> => {
+    const plan = async (a: Account, overrideBudgetMs?: number): Promise<TripPlan | null> => {
+        const effectiveBudgetMs = overrideBudgetMs ?? budgetMs;
         const startedAt = performance.now();
-        const deadline = startedAt + budgetMs;
+        const deadline = startedAt + effectiveBudgetMs;
         why = '';
         try {
             if (routePlanMod) {
                 if (typeof routePlanMod.planTripOffThreadOutcome === 'function') {
-                    const out = await routePlanMod.planTripOffThreadOutcome(from, to, a, stock, budgetMs);
+                    const out = await routePlanMod.planTripOffThreadOutcome(from, to, a, stock, effectiveBudgetMs);
                     if (out.status === 'ok') return out.plan;
                     why = out.status;
                     return null;
                 }
-                return await routePlanMod.planTripOffThread(from, to, a, stock, budgetMs);
+                return await routePlanMod.planTripOffThread(from, to, a, stock, effectiveBudgetMs);
             }
             if (stock) {
                 const out: { plan: TripPlan | null; reason?: string } = planTripOutcome
@@ -404,7 +405,8 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     // goes by a safe route inside its bound, or walks and eats the pack food, or takes food from a bank first, or is
     // refused before it starts.
     if (!opts.noHarmCheck) {
-        const harm = await routeHarm(s, from, to, acct, r, a => plan(a));
+        const detourBudgetMs = Math.max(10_000, Math.min(budgetMs, Math.max(15_000, budgetMs - Math.round(planMsTotal))));
+        const harm = await routeHarm(s, from, to, acct, r, a => plan(a, detourBudgetMs));
         if (harm.action === 'detour') {
             r = harm.plan;
             if (harmKey) harmRefusalBySession.get(s)?.delete(harmKey);

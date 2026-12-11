@@ -1,5 +1,6 @@
 // Reusable 5-per-tick USER_EVENT burst primitives (NetworkPlayer.ts:70, ClientGameProtCategory.USER_EVENT.limit = 5).
 import { waitTicks, waitUntil } from './ticks';
+import { isServiceWindowOpen } from './windows';
 
 export const USER_EVENT_CAP = 5;
 
@@ -49,7 +50,7 @@ export function isLevelUpDialog(st: any): boolean {
 // True when a blocking modal or dialog is open (excluding bank/shop/trade/ge service windows).
 export function hasBlockingModal(st: any, options: { dismissLevelUp?: boolean; dismissModal?: boolean } = {}): boolean {
     if (!st) return false;
-    const serviceOpen = !!(st.bank?.isOpen || st.shop?.isOpen || st.trade?.isOpen || st.ge?.isOpen);
+    const serviceOpen = isServiceWindowOpen(st);
     if (options.dismissModal) {
         if (st.dialog?.isOpen) return true;
         return !!st.modalOpen && !serviceOpen;

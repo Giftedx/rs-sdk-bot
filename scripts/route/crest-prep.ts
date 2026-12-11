@@ -2,6 +2,8 @@
 // and 2x perfect gold bars (2365) from Witchaven Dungeon for sweep('crest', 'Family Crest').
 // Usage: bun scripts/route/crest-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
+import { isLocalServer } from '../../packages/core/src/localserver';
+import { isShopItemDrained } from '../../packages/core/src/shop-memory';
 import {
     bankCounts,
     buyFromNpcShop,
@@ -529,9 +531,13 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     const needEarthRunes = Math.max(0, 16 - haveEarth);
     const needFireRunes = Math.max(0, 80 - haveFire);
     const needDeathRunes = Math.max(0, 24 - haveDeath);
-    const needGuildRunes = magicLevel >= 66 && (
-        needLawRunes > 0 || needAirRunes > 0 || needWaterRunes > 0 || needEarthRunes > 0 || needFireRunes > 0 || needDeathRunes > 0
+    const needRequiredGuildRunes =
+        needDeathRunes > 0 || needAirRunes > 0 || needWaterRunes > 0 || needEarthRunes > 0 || needFireRunes > 0;
+    const liveServer = Boolean(q.s.lifecycle?.server && !isLocalServer(q.s.lifecycle.server));
+    const buyOptionalLaw = needLawRunes > 0 && (
+        needRequiredGuildRunes || (!liveServer && !isShopItemDrained('magic store owner', CREST_PREP_ITEMS.law))
     );
+    const needGuildRunes = magicLevel >= 66 && (needRequiredGuildRunes || buyOptionalLaw);
     const buyFishAtAlfonse = haveAnti < 2 && (haveTuna < 1 || haveSwordfish < 1);
     if (haveShrimp >= 1 && haveBass >= 1 && haveTuna >= 1 && haveSwordfish >= 1 && haveBars >= 2 && haveAnti >= 2 && needCutRubies <= 0 && !needMineRuby && !needGuildRunes) {
         await depositAllExcept(q, new Set());

@@ -106,6 +106,9 @@ test('ironmanSeedWalks derives hub and slow-leg seed walks from PLACE_HUBS and l
     expect(keys.has(pair('draynor', 'varrock'))).toBe(true);
     expect(keys.has(pair('draynor', 'falador'))).toBe(true);
     expect(keys.has(pair('draynor', 'catherby'))).toBe(true);
+    expect(keys.has(pair('lighthouse-bridge', 'seers'))).toBe(true);
+    expect(keys.has(pair('port-sarim', 'yanille'))).toBe(true);
+    expect(keys.has(pair('taverley', 'falador'))).toBe(true);
 });
 
 test('collectPrewarmWalks seeds Ironman legs on empty/missing logs and with --ironman, without duplicating log walks', async () => {

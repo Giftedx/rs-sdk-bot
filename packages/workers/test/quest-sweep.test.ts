@@ -3288,3 +3288,94 @@ test('leaveLighthouse waits out the 1-tick teleport at (2509,3636) after inPreHo
         clearInterval(timer);
     }
 });
+
+test('trimUnder66TeleRunes trims optional laws for fishingcompo, vampire, and dig when live Law shelves are empty', async () => {
+    const { trimUnder66TeleRunes } = await import('../src/quest/sweep');
+    for (const q of ['fishingcompo', 'vampire', 'dig'] as const) {
+        const base = new Map([[563, 2], [554, 1]]);
+        trimUnder66TeleRunes(q, 72, 0, base, false);
+        expect(base.has(563)).toBe(false);
+        expect(base.get(554)).toBe(1);
+    }
+    const { horrorFrom } = await import('../src/quest/resume');
+    expect(horrorFrom(5)).toBe(4);
+    const horrorSrc = readFileSync(resolve(import.meta.dir, '../../../scripts/generated/quest-horror.ts'), 'utf8');
+    expect(horrorSrc).toContain("if (from('mother'))");
+});
+
+test('buyFromShops keeps buying subsequent items from an open alt shop instead of returning to an empty primary seller', async () => {
+    const { buyFromShops } = await import('../src/quest/sweep-travel');
+    const { resetDrainedShopsForTest, isShopItemDrained } = await import('../../core/src/shop-memory');
+    resetDrainedShopsForTest();
+    try {
+        let tick = 0;
+        let shopOpen = false;
+        let currentNpcId = 0;
+        let shopStock: Record<number, Array<{ id: number; name: string; count: number }>> = {
+            583: [{ id: 557, name: 'Earth rune', count: 0 }, { id: 562, name: 'Chaos rune', count: 0 }],
+            461: [{ id: 557, name: 'Earth rune', count: 500 }, { id: 562, name: 'Chaos rune', count: 500 }],
+        };
+        const inv = [{ id: 995, count: 5000 }];
+        const opens: number[] = [];
+        const callbacks = new Set<() => void>();
+        const s = {
+            tick: () => tick,
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+            sdk: {
+                getState: () => ({
+                    player: { worldX: 3012, worldZ: 3259, level: 0 },
+                    inventory: inv,
+                    skills: [{ name: 'Magic', level: 72 }],
+                    nearbyNpcs: [
+                        { index: 1, id: 583, name: 'Betty', distance: 2, x: 3012, z: 3259 },
+                        { index: 2, id: 461, name: 'Magic Store owner', distance: 2, x: 3012, z: 3259 },
+                    ],
+                    nearbyLocs: [],
+                    shop: shopOpen ? { isOpen: true, shopItems: shopStock[currentNpcId] ?? [] } : { isOpen: false },
+                }),
+                getSkill: () => ({ level: 72, baseLevel: 72 }),
+            },
+            bot: {
+                openShop: async (npc: any) => {
+                    opens.push(npc.id);
+                    currentNpcId = npc.id;
+                    shopOpen = true;
+                    return { success: true };
+                },
+                closeShop: async () => { shopOpen = false; return { success: true }; },
+                buyFromShop: async (row: any, want: number) => {
+                    const items = shopStock[currentNpcId]!;
+                    const entry = items.find((i) => i.id === row.id);
+                    const take = Math.min(want, entry?.count ?? 0);
+                    if (entry) entry.count -= take;
+                    const heldRow = inv.find((i) => i.id === row.id);
+                    if (heldRow) heldRow.count += take;
+                    else inv.push({ id: row.id, count: take });
+                    return { success: take > 0 };
+                },
+            },
+        } as any;
+        const fakeWorld = { offThread: true, route: () => ({ ok: true, cost: 0, legs: [] }) } as any;
+        const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 2);
+        try {
+            const err = await buyFromShops(s, fakeWorld, [
+                {
+                    id: 557, count: 10, name: 'Earth rune', npcId: 583, npc: 'Betty', tile: { x: 3012, z: 3259, level: 0 },
+                    alts: [{ npc: 'Magic Store owner', npcId: 461, tile: { x: 3012, z: 3259, level: 0 } }],
+                },
+                {
+                    id: 562, count: 10, name: 'Chaos rune', npcId: 583, npc: 'Betty', tile: { x: 3012, z: 3259, level: 0 },
+                    alts: [{ npc: 'Magic Store owner', npcId: 461, tile: { x: 3012, z: 3259, level: 0 } }],
+                },
+            ]);
+            expect(err).toBeNull();
+            // Opened Betty once, hopped to Magic Store owner once, then stayed in Magic Store owner for Chaos runes (never reopened Betty).
+            expect(opens).toEqual([583, 461]);
+            expect(isShopItemDrained(583, 557)).toBe(true);
+        } finally {
+            clearInterval(timer);
+        }
+    } finally {
+        resetDrainedShopsForTest();
+    }
+});

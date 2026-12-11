@@ -6,6 +6,7 @@ import { resolveOpenQuest } from './runtime';
 import {
     bankCounts,
     buyFromNpcShop,
+    buyVialsOfWaterWithFallback,
     closeBankChecked,
     depositAllExcept,
     equipFirstOwned,
@@ -278,6 +279,9 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
                     ...(miss.needRopes > 0 ? [{ id: WATCHTOWER_PREP_ITEMS.rope, pattern: /^rope$/i, wantTotal: miss.needRopes }] : []),
                     ...(miss.needPickaxe ? [{ id: 1265, pattern: /bronze pickaxe/i, wantTotal: 1 }] : []),
                 ]);
+                if (miss.needVialWater && q.cnt(WATCHTOWER_PREP_ITEMS.vialWater) < 1) {
+                    await buyVialsOfWaterWithFallback(q, 1);
+                }
             }
             if (miss.foodCount < 10) {
                 await q.travel('to ardy baker', { x: 2655, z: 3311, tol: 2 });

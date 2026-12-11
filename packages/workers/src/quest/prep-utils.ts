@@ -3,6 +3,7 @@ import { ensureBankOpen, withdrawBatchFast, type BankTargetPoint } from '../../.
 import { depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
+import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
 
 export interface QuestPrepHandle {
     s: Session;
@@ -171,11 +172,15 @@ export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, spe
             if (need <= 0) continue;
             const shopItems = (q.st()?.shop?.shopItems ?? []) as Array<{ id: number; name: string; count: number }>;
             const match = shopItems.find((si) => si.id === spec.id || spec.pattern.test(si.name ?? ''));
-            if (!match || match.count <= 0) continue;
+            if (!match || match.count <= 0) {
+                markShopItemDrained(npcPattern, spec.id);
+                continue;
+            }
             const buyAmt = Math.min(need, match.count);
             const before = q.cnt(spec.id);
             await q.s.bot.buyFromShop(spec.pattern, buyAmt);
-            await q.waitUntil(() => q.cnt(spec.id) > before, 6);
+            const bought = await q.waitUntil(() => q.cnt(spec.id) > before, 6);
+            if (bought) clearShopItemDrained(npcPattern, spec.id);
         }
     } finally {
         if (q.st()?.shop?.isOpen) {
@@ -183,6 +188,30 @@ export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, spe
             await q.waitUntil(() => !q.st()?.shop?.isOpen, 6);
         }
     }
+}
+
+export const VIAL_OF_WATER_SHOPS: ReadonlyArray<{ label: string; pattern: RegExp; tile: { x: number; z: number; tol: number } }> = [
+    { label: 'to aemad vials', pattern: /^aemad$/i, tile: { x: 2613, z: 3294, tol: 2 } },
+    { label: 'to jatix vials', pattern: /^jatix$/i, tile: { x: 2899, z: 3427, tol: 2 } },
+    { label: 'to jiminua vials', pattern: /^jiminua$/i, tile: { x: 2767, z: 3122, tol: 2 } },
+];
+
+/** Buys vials of water (227) across fallback shops while skipping shelves recently seen drained. */
+export async function buyVialsOfWaterWithFallback(
+    q: QuestPrepHandle,
+    wantTotal: number,
+    shops = VIAL_OF_WATER_SHOPS,
+): Promise<number> {
+    const VIAL_OF_WATER = 227;
+    if (q.cnt(VIAL_OF_WATER) >= wantTotal) return q.cnt(VIAL_OF_WATER);
+    const fresh = shops.filter((sh) => !isShopItemDrained(sh.pattern, VIAL_OF_WATER));
+    const order = fresh.length ? fresh : shops;
+    for (const sh of order) {
+        if (q.cnt(VIAL_OF_WATER) >= wantTotal) break;
+        await q.travel(sh.label, sh.tile);
+        await buyFromNpcShop(q, sh.pattern, [{ id: VIAL_OF_WATER, pattern: /^vial of water$/i, wantTotal }]);
+    }
+    return q.cnt(VIAL_OF_WATER);
 }
 
 export async function pickupGroundItem(

@@ -212,6 +212,9 @@ const TELE_LAW_TRIM: Readonly<Record<string, { minLaws: number; deleteOnZero: re
     eadgar: { minLaws: 3, deleteOnZero: [563, 555, 556], airPerLaw: 3, waterPerLaw: 1 },
     trolllove: { minLaws: 6, deleteOnZero: [563, 554] },
     crest: { minLaws: 6, deleteOnZero: [563] },
+    fishingcompo: { minLaws: 0, deleteOnZero: [563] },
+    vampire: { minLaws: 0, deleteOnZero: [563] },
+    dig: { minLaws: 0, deleteOnZero: [563] },
 };
 
 /** Returns true when Magic Guild Store can supply Law runes (563) without starving live depleted shelves. */
