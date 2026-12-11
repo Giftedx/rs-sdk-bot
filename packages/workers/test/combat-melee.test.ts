@@ -66,6 +66,7 @@ import {
     guardCowWalker,
     isNonWildernessGatherGoal,
     needsLongSurfaceWalk,
+    needsRoutedClimb,
     retreatBudget,
     retreatWaypoints,
     roamTarget,
@@ -1281,6 +1282,13 @@ test('non-Wilderness giant and Taverley supply configs capture crystal key halve
     }
     expect(CONFIGS.taverley_blue_dragon!.drops.test('Shield left half')).toBe(true);
     expect(CONFIGS.taverley_black_dragon!.drops.test('Shield left half')).toBe(true);
+});
+
+test('needsRoutedClimb sends an underground start with a surface goal to the world router', () => {
+    expect(needsRoutedClimb({ x: 2604, z: 9476, level: 0 }, { x: 2908, z: 3334 })).toBe(true);
+    expect(needsRoutedClimb({ x: 2613, z: 9485, level: 0 }, { x: 2613, z: 3092 })).toBe(true);
+    expect(needsRoutedClimb({ x: 2604, z: 9476, level: 0 }, { x: 2602, z: 9478 })).toBe(false);
+    expect(needsRoutedClimb({ x: 2908, z: 3334, level: 0 }, { x: 2946, z: 3368 })).toBe(false);
 });
 
 test('needsLongSurfaceWalk enables ferry/planned travel only for >40-tile level-0 surface routes', () => {

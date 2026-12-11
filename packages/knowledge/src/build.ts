@@ -10,7 +10,7 @@ import { buildGear, paramDefaults, parsePvpSpecials, parseRequirements, parseSta
 import { buildNpcs } from './npcs';
 import { buildShops } from './shops';
 import { buildTransports, parseTransportHandlers, monkLadderSpawn, NAMED_TRANSPORT_FILES, type Handler } from './transports';
-import { classifyDoor, parseTriggers, openedTeamDoor,type OpenDoorVariant,type DoorKind, type DoorNeed } from './doors';
+import { classifyDoor, lockedDoorRows, parseTriggers, openedTeamDoor,type OpenDoorVariant,type DoorKind, type DoorNeed } from './doors';
 import { buildDbTables } from './dbtables';
 import { buildSkillActions } from './skills';
 import { buildQuests, parseConstants } from './quests';
@@ -94,6 +94,7 @@ for (const cf of filesByExt.get('.constant')!) {
     if (cf === questFile) continue;
     for (const [k, v] of parseConstants(read(cf), cf)) if (!questConstants.has(k)) questConstants.set(k, v);
 }
+const lockedDoors = lockedDoorRows(blocksOf('.dbrow'));
 const doorMetaCache = new Map<string, { c: ReturnType<typeof classifyDoor>; openName?: string; openId?: number } | null>();
 const doorMetaFor = (name: string) => {
     let cached = doorMetaCache.get(name);
@@ -108,7 +109,7 @@ const doorMetaFor = (name: string) => {
         }
     }
     if (!hasOpen) { doorMetaCache.set(name, null); return null; }
-    const c = classifyDoor(name, cfg.props.category?.[0], triggers, questConstants);
+    const c = classifyDoor(name, cfg.props.category?.[0], triggers, questConstants, lockedDoors);
     const openName = cfg.props.param?.find(p => p.startsWith('next_loc_stage,'))?.split(',')[1]?.trim();
     const openId = openName ? locIds.get(openName) : undefined;
     cached = { c, openName, openId };

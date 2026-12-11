@@ -1,7 +1,8 @@
 import { test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { classifyDoor, parseTriggers } from '../src/doors';
+import { classifyDoor, lockedDoorRows, parseTriggers } from '../src/doors';
+import { parseConfigs } from '../src/config';
 
 const SCRIPTS = `[oploc1,miningguilddoor]
 if (stat(mining) < 60) {
@@ -92,6 +93,19 @@ test('real thieving Open handlers2550/2551 are side-locked despite an open proce
     }
     // Existing item-use lockpick paths remain key-gated rather than unconditional Open.
     expect(classifyDoor('loc_2557', undefined, real).kind).toBe('key');
+});
+
+test('a thieving locked door with its dbrow opens one way: whenAxis is the check_axis value that refuses', () => {
+    const content = resolve(import.meta.dir, '../../../vendor/rs-sdk/server/content');
+    const files = ['scripts/skill_thieving/scripts/doors/locked_door.rs2', 'scripts/doors/scripts/door_procs.rs2'];
+    const real = parseTriggers(files.map(file => ({ file, text: readFileSync(resolve(content, file), 'utf8') })));
+    const rows = lockedDoorRows(parseConfigs(readFileSync(resolve(content, 'scripts/skill_thieving/configs/doors/locked_door.dbrow'), 'utf8'), 'locked_door.dbrow'));
+    expect(rows.get('loc_2559')).toBe(true);
+    expect(rows.get('loc_2550')).toBe(false);
+    // The Yanille druid room door: lock_inversed, so Open refuses off the door's own tile (the stairs side) only.
+    expect(classifyDoor('loc_2559', undefined, real, undefined, rows)).toMatchObject({ kind: 'one_way', need: { whenAxis: false } });
+    expect(classifyDoor('loc_2550', undefined, real, undefined, rows)).toMatchObject({ kind: 'one_way', need: { whenAxis: true } });
+    expect(classifyDoor('loc_2557', undefined, real, undefined, rows)).toMatchObject({ kind: 'one_way' });
 });
 
 test('an unresolved conditional refusal plus Open is explicit conditional, not open or a guessed skill/quest', () => {

@@ -77,12 +77,38 @@ function gateMinimum(trigBody: string, body: string, varp: string, t: Triggers, 
     return undefined;
 }
 
-export function classifyDoor(loc: string, category: string | undefined, t: Triggers, constants?: StageConstants): { kind: DoorKind; need?: DoorNeed; trigger: string } {
+// The `lock_inversed` field of each thieving locked door (skill_thieving/configs/doors/locked_door.dbrow), by loc name.
+export function lockedDoorRows(rows: readonly { props: Record<string, string[] | undefined> }[]): Map<string, boolean> {
+    const out = new Map<string, boolean>();
+    for (const r of rows) {
+        if (r.props.table?.[0] !== 'locked_door') continue;
+        const data = new Map((r.props.data ?? []).map(d => [d.slice(0, d.indexOf(',')), d.slice(d.indexOf(',') + 1)]));
+        const loc = data.get('loc');
+        if (loc) out.set(loc, data.get('lock_inversed') === 'true');
+    }
+    return out;
+}
+
+// A thieving locked door (locked_door.rs2 attempt_open_locked_door) takes `$entering = ~check_axis_locactive(coord)`
+// and refuses Open when `$locked` is true: `$locked = $entering`, or `~not_bool($entering)` when the door's dbrow sets
+// lock_inversed. So Open passes from one side with no lockpick, and whenAxis is the check_axis value that refuses.
+// Pick Lock from the other side can fail, so the route never enters through it. The Yanille druid room door (loc_2559,
+// lock_inversed) opens from the room side, so the route leaves the room by it.
+function thievingLockedDoor(body: string, inversed: boolean | undefined): boolean | undefined {
+    if (inversed === undefined) return undefined;
+    if (!/~attempt_open_locked_door\(\s*loc_type\s*,\s*~check_axis_locactive\(coord\)\s*\)/.test(body)) return undefined;
+    if (!/def_boolean\s+\$locked\s*=\s*\$entering\b/.test(body) || !/\$locked\s*=\s*~not_bool\(\$entering\)/.test(body)) return undefined;
+    return !inversed;
+}
+
+export function classifyDoor(loc: string, category: string | undefined, t: Triggers, constants?: StageConstants, lockedDoors?: ReadonlyMap<string, boolean>): { kind: DoorKind; need?: DoorNeed; trigger: string } {
     const trig = t.get(`oploc1,${loc}`) ?? (category ? t.get(`oploc1,_${category}`) : undefined);
     const useTrig = t.get(`oplocu,${loc}`);
     if (!trig && !useTrig) return { kind: 'unknown', trigger: '' };
     const src = trig?.src ?? useTrig!.src;
     const body = trig ? expand(trig.body, t) : '';
+    const lockedWhenAxis = thievingLockedDoor(body, lockedDoors?.get(loc));
+    if (lockedWhenAxis !== undefined) return { kind: 'one_way', need: { side: `thieving locked door: Open refuses when check_axis_locactive is ${lockedWhenAxis}`, whenAxis: lockedWhenAxis }, trigger: src };
     const cw=loc.match(/^castlewars_(saradomin|zamorak)_maindoor[lr]$/);
     if(cw){const enemy=cw[1]==='saradomin'?'zamorak':'saradomin';if(body.includes(`%castlewars_team = ^castlewars_team_${enemy}`)&&/~check_axis_locactive\(coord\) = true/.test(body)&&/It's shut, you'll have to break it down\./.test(body))return {kind:'team',need:{team:cw[1]==='saradomin'?0:1,whenAxis:true},trigger:src};}
     // These thresholds are pinned quest constants, not generic varp truthiness.

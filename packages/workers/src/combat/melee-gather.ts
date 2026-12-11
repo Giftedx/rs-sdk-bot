@@ -1482,6 +1482,13 @@ export function needsLongSurfaceWalk(from: { x: number; z: number; level: number
     return from.level === 0 && from.z < 6400 && to.z < 6400 && Math.max(Math.abs(from.x - to.x), Math.abs(from.z - to.z)) > maxLocal;
 }
 
+// A start underground (z >= 6400) with a goal on the surface needs the world router: only its transport legs climb the
+// stairs or ladders. A local walk plans on the underground plane and the client rejects its clicks (live: IronHaggis at
+// 2604,9476 in the Yanille dungeon, "walk rejected 3 times ... target=2610,9470").
+export function needsRoutedClimb(from: { x: number; z: number; level: number }, to: { x: number; z: number }): boolean {
+    return from.level === 0 && from.z >= 6400 && to.z < 6400;
+}
+
 export type CombatWaitState =
     | {
           player?: { combat?: { inCombat?: boolean; targetType?: string; targetIndex?: number } } | null;
@@ -2336,11 +2343,12 @@ export function isNonWildernessGatherGoal(x: number, z: number): boolean {
 // loc_2559 on the south edge of 2601,9482: from the stairs side (2601,9481) it needs Pick Lock with Thieving 82 and a
 // lockpick, which can fail (locked_door.dbrow door_successchance 40-82); from the room side it opens
 // (lock_inversed, locked_door.rs2 attempt_open_locked_door).
+export const inYanilleDungeon = (x: number, z: number) => x >= 2560 && x <= 2623 && z >= 9472 && z <= 9535;
 export function createYanilleTravel() {
     const DOWN = { id: 1733, x: 2603, z: 3078 };
     const UP = { id: 1734, x: 2603, z: 9478 };
     const DOOR = { id: 2559, x: 2601, z: 9482 };
-    const inDungeon = (x: number, z: number) => x >= 2560 && x <= 2623 && z >= 9472 && z <= 9535;
+    const inDungeon = inYanilleDungeon;
     // The stairs side is the cell south of the door, walled at 2604-2606,9480-9483 (oldwall_blackback, m40_148.jm2);
     // the room runs east of it at z 9481 too.
     const inRoom = (x: number, z: number) => inDungeon(x, z) && !(x <= 2606 && z < DOOR.z);
@@ -2829,7 +2837,7 @@ async function combatGroundWalk(
                 if (afterLocal && Math.max(Math.abs(afterLocal.worldX - x), Math.abs(afterLocal.worldZ - z)) <= tol) break;
             }
         }
-        if (p && needsLongSurfaceWalk({ x: p.worldX, z: p.worldZ, level: p.level }, { x, z })) {
+        if (p && (needsLongSurfaceWalk({ x: p.worldX, z: p.worldZ, level: p.level }, { x, z }) || needsRoutedClimb({ x: p.worldX, z: p.worldZ, level: p.level }, { x, z }))) {
             const longWalk = await combatWalkTargetPersist(s, { x, z, level: 0 }, 3, to => combatApproach(s, to, travelStop));
             if (travelStop()) break;
             const after = pos();

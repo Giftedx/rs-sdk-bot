@@ -1985,7 +1985,13 @@
   "x": 2601,
   "z": 9482,
   "level": 0,
-  "kind": "key",
+  "angle": 3,
+  "shape": 0,
+  "kind": "one_way",
+  "need": {
+   "side": "thieving locked door: Open refuses when check_axis_locactive is false",
+   "whenAxis": false
+  },
   "trigger": "scripts/skill_thieving/scripts/doors/locked_door.rs2:28",
   "src": "maps/m40_148.jm2:7319"
  },
@@ -2937,9 +2943,12 @@
   "x": 2610,
   "z": 3316,
   "level": 0,
+  "angle": 2,
+  "shape": 0,
   "kind": "one_way",
   "need": {
-   "side": "Open depends on entering side; locked_door.lock_inversed determines orientation"
+   "side": "thieving locked door: Open refuses when check_axis_locactive is true",
+   "whenAxis": true
   },
   "trigger": "scripts/skill_thieving/scripts/doors/locked_door.rs2:19",
   "src": "maps/m40_51.jm2:7595"
@@ -3030,9 +3039,12 @@
   "x": 2572,
   "z": 3288,
   "level": 1,
+  "angle": 3,
+  "shape": 0,
   "kind": "one_way",
   "need": {
-   "side": "Open depends on entering side; locked_door.lock_inversed determines orientation"
+   "side": "thieving locked door: Open refuses when check_axis_locactive is true",
+   "whenAxis": true
   },
   "trigger": "scripts/skill_thieving/scripts/doors/locked_door.rs2:16",
   "src": "maps/m40_51.jm2:8754"
@@ -3043,9 +3055,12 @@
   "x": 2572,
   "z": 3305,
   "level": 1,
+  "angle": 1,
+  "shape": 0,
   "kind": "one_way",
   "need": {
-   "side": "Open depends on entering side; locked_door.lock_inversed determines orientation"
+   "side": "thieving locked door: Open refuses when check_axis_locactive is true",
+   "whenAxis": true
   },
   "trigger": "scripts/skill_thieving/scripts/doors/locked_door.rs2:16",
   "src": "maps/m40_51.jm2:8766"
@@ -3196,9 +3211,12 @@
   "x": 2565,
   "z": 3356,
   "level": 0,
+  "angle": 0,
+  "shape": 0,
   "kind": "one_way",
   "need": {
-   "side": "Open depends on entering side; locked_door.lock_inversed determines orientation"
+   "side": "thieving locked door: Open refuses when check_axis_locactive is true",
+   "whenAxis": true
   },
   "trigger": "scripts/skill_thieving/scripts/doors/locked_door.rs2:13",
   "src": "maps/m40_52.jm2:4741"
@@ -3631,9 +3649,12 @@
   "x": 2655,
   "z": 9714,
   "level": 0,
+  "angle": 2,
+  "shape": 0,
   "kind": "one_way",
   "need": {
-   "side": "Open depends on entering side; locked_door.lock_inversed determines orientation"
+   "side": "thieving locked door: Open refuses when check_axis_locactive is true",
+   "whenAxis": true
   },
   "trigger": "scripts/skill_thieving/scripts/doors/locked_door.rs2:10",
   "src": "maps/m41_151.jm2:6569"
@@ -3644,9 +3665,12 @@
   "x": 2655,
   "z": 9715,
   "level": 0,
+  "angle": 2,
+  "shape": 0,
   "kind": "one_way",
   "need": {
-   "side": "Open depends on entering side; locked_door.lock_inversed determines orientation"
+   "side": "thieving locked door: Open refuses when check_axis_locactive is true",
+   "whenAxis": true
   },
   "trigger": "scripts/skill_thieving/scripts/doors/locked_door.rs2:7",
   "src": "maps/m41_151.jm2:6571"
@@ -4012,9 +4036,12 @@
   "x": 2674,
   "z": 3304,
   "level": 0,
+  "angle": 3,
+  "shape": 0,
   "kind": "one_way",
   "need": {
-   "side": "Open depends on entering side; locked_door.lock_inversed determines orientation"
+   "side": "thieving locked door: Open refuses when check_axis_locactive is true",
+   "whenAxis": true
   },
   "trigger": "scripts/skill_thieving/scripts/doors/locked_door.rs2:4",
   "src": "maps/m41_51.jm2:8189"
@@ -4025,9 +4052,12 @@
   "x": 2674,
   "z": 3305,
   "level": 0,
+  "angle": 1,
+  "shape": 0,
   "kind": "one_way",
   "need": {
-   "side": "Open depends on entering side; locked_door.lock_inversed determines orientation"
+   "side": "thieving locked door: Open refuses when check_axis_locactive is true",
+   "whenAxis": true
   },
   "trigger": "scripts/skill_thieving/scripts/doors/locked_door.rs2:1",
   "src": "maps/m41_51.jm2:8190"
@@ -23993,7 +24023,13 @@
   "x": 3038,
   "z": 3956,
   "level": 0,
-  "kind": "key",
+  "angle": 0,
+  "shape": 0,
+  "kind": "one_way",
+  "need": {
+   "side": "thieving locked door: Open refuses when check_axis_locactive is false",
+   "whenAxis": false
+  },
   "trigger": "scripts/skill_thieving/scripts/doors/locked_door.rs2:25",
   "src": "maps/m47_61.jm2:4844"
  },
@@ -24003,7 +24039,13 @@
   "x": 3041,
   "z": 3959,
   "level": 0,
-  "kind": "key",
+  "angle": 1,
+  "shape": 0,
+  "kind": "one_way",
+  "need": {
+   "side": "thieving locked door: Open refuses when check_axis_locactive is false",
+   "whenAxis": false
+  },
   "trigger": "scripts/skill_thieving/scripts/doors/locked_door.rs2:25",
   "src": "maps/m47_61.jm2:4942"
  },
@@ -24013,7 +24055,13 @@
   "x": 3044,
   "z": 3956,
   "level": 0,
-  "kind": "key",
+  "angle": 2,
+  "shape": 0,
+  "kind": "one_way",
+  "need": {
+   "side": "thieving locked door: Open refuses when check_axis_locactive is false",
+   "whenAxis": false
+  },
   "trigger": "scripts/skill_thieving/scripts/doors/locked_door.rs2:25",
   "src": "maps/m47_61.jm2:5055"
  },
@@ -25550,7 +25598,13 @@
   "x": 3190,
   "z": 3957,
   "level": 0,
-  "kind": "key",
+  "angle": 1,
+  "shape": 0,
+  "kind": "one_way",
+  "need": {
+   "side": "thieving locked door: Open refuses when check_axis_locactive is true",
+   "whenAxis": true
+  },
   "trigger": "scripts/skill_thieving/scripts/doors/locked_door.rs2:22",
   "src": "maps/m49_61.jm2:5194"
  },
@@ -25560,7 +25614,13 @@
   "x": 3191,
   "z": 3963,
   "level": 0,
-  "kind": "key",
+  "angle": 3,
+  "shape": 0,
+  "kind": "one_way",
+  "need": {
+   "side": "thieving locked door: Open refuses when check_axis_locactive is true",
+   "whenAxis": true
+  },
   "trigger": "scripts/skill_thieving/scripts/doors/locked_door.rs2:22",
   "src": "maps/m49_61.jm2:5229"
  },
