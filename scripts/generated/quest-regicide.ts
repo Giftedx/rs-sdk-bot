@@ -105,6 +105,19 @@ export function buildSpikeGridReplayTiles(path: readonly number[]): Array<[numbe
     return tiles;
 }
 
+export const REGICIDE_FOOD: readonly number[] = [385, 379, 373, 365, 361, 329, 333, 2309, 2003];
+// The cooked rabbit is the lazy guard's quest item. The quest sustain also eats it as fallback food (heal 5), and it
+// takes the first fitting food in slot order: the rabbit cooked from a Tirannwn kill sits before the Falador sharks.
+// An eaten rabbit leaves the guard's rabbit bit clear, and the catapult only gives "Oi! Don't mess with that."
+// (quest_regicide.rs2:500-503).
+export const REGICIDE_RESERVED_FOOD: Readonly<Record<number, number>> = { [ITEM.rabbit]: 1 };
+
+// The Falador bank withdrawals. A cooked rabbit in the bank comes out even when the pack holds a raw one: the cook can
+// burn it (cooking_generic.dbrow cooking_generic_rabbit: 128-512 of 256, so half the time at Cooking 1).
+export function regicideBankWithdrawals(hasCookedRabbit: boolean): Array<[RegExp, number]> {
+    return [[/^rope$/i, 1], ...(hasCookedRabbit ? [] : [[/^cooked rabbit$/i, 1] as [RegExp, number]]), [/^coal$/i, 8]];
+}
+
 export async function runQuestRegicide(): Promise<void> {
 // RG_FROM names a debug stage. The quest sweep's start for a started journal (packages/workers/src/quest/resume.ts
 // REGICIDE_STAGES) is jN, in King Lathas's room with %regicide_quest N: the run goes through the debug blocks from
@@ -113,7 +126,7 @@ const STAGES = ['start', 'tir1', 't8', 'falador', 'up2', 'tir2', 'home',
     'j2', 'j3', 'j4', 'j5', 'j6', 'j7', 'j8', 'j9', 'j10', 'j11', 'j12', 'j13', 'j14'];
 const RESUME_BLOCK = (r: number): string => (r <= 10 ? 'start' : r === 11 ? 'falador' : 'home');
 
-const q = await openQuest({ cap: 12000, eatAt: 45, food: [385, 379, 373, 365, 361, 329, 333, 2309, 2003], burst: true });
+const q = await openQuest({ cap: 12000, eatAt: 45, food: [...REGICIDE_FOOD], reservedFood: REGICIDE_RESERVED_FOOD, burst: true });
 const START = q.stageName('RG_FROM', STAGES);
 // The journal stage of a jN start, else 0; done(n): the journal shows stage n reached.
 const R = START.startsWith('j') ? Number(START.slice(1)) : 0;
@@ -540,9 +553,17 @@ try {
         // 6. Falador: the furnace makes the quicklime at stage 11 (quest_regicide.rs2:649-670; 8 damage without gloves),
         // ground into the empty pot (:696-712); the bank.
         if (R === 11 || (z() < 3300 && x() < 2400)) await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
-        await q.walk('to furnace', [{ x: 2974, z: 3369, tol: 2 }]);
-        await q.step('quicklime', () => q.useOnLoc(ITEM.limestone, q.findLoc((l: any) => l.id === FURNACE.id) ?? FURNACE), () => q.has(ITEM.quicklime), 12, 3);
-        await q.step('grind quicklime', () => q.useOnItem(ITEM.pestle, ITEM.quicklime), () => q.has(ITEM.limeDust), 6, 3);
+        // A stage-11 resume can hold any part of the bomb: each step runs only while neither its product nor a later one
+        // is in the pack (the journal shows 11 from the quicklime to the catapult).
+        const held = (...ids: number[]) => ids.some(id => q.has(id));
+        if (!held(ITEM.limeDust, ITEM.mixQ, ITEM.lid, ITEM.fused)) {
+            if (!q.has(ITEM.quicklime)) {
+                await q.walk('to furnace', [{ x: 2974, z: 3369, tol: 2 }]);
+                await q.step('quicklime', () => q.useOnLoc(ITEM.limestone, q.findLoc((l: any) => l.id === FURNACE.id) ?? FURNACE), () => q.has(ITEM.quicklime), 12, 3);
+            }
+            await q.step('grind quicklime', () => q.useOnItem(ITEM.pestle, ITEM.quicklime), () => q.has(ITEM.limeDust), 6, 3);
+        }
+        const needNaphtha = !held(ITEM.naphtha, ITEM.mixQ, ITEM.lid, ITEM.fused);
         await drop('pestle', [ITEM.pestle, ITEM.limestone]);
         if (q.inv().length < 28 && (q.s.sdk.getEquipment?.() ?? []).some((e: any) => e?.slot === 3)) {
             await q.s.direct({ type: 'useEquipmentItem', slot: 3, optionIndex: 1, reason: 'SDK' });
@@ -560,10 +581,9 @@ try {
             const it = q.inv().find((e: any) => e.id === id);
             if (it) await q.s.bot.depositItem(it, -1);
         }
-        const needBankReqs: Array<[RegExp, number]> = [[/^rope$/i, 1], ...(q.has(ITEM.rawRabbit) ? [] : [[/^cooked rabbit$/i, 1] as [RegExp, number]]), [/^coal$/i, 8]];
-        for (const [re, n] of needBankReqs) {
+        for (const [re, n] of regicideBankWithdrawals(q.has(ITEM.rabbit))) {
             const w = await q.s.bot.withdrawItem(re, n);
-            if (!w.success) console.log(`WARN withdraw ${re}: ${w.message}`);
+            if (!w.success && !(/rabbit/.test(re.source) && q.has(ITEM.rawRabbit))) console.log(`WARN withdraw ${re}: ${w.message}`);
         }
         const bankSet = new Set((q.st()?.bank?.items ?? []).filter((b: any) => b.count > 0).map((b: any) => (b.name ?? '').toLowerCase()));
         const free = () => 28 - q.inv().length;
@@ -575,7 +595,7 @@ try {
         }
         await q.s.bot.closeBank();
         await q.waitTicks(1);
-        if (q.cnt(ITEM.coal) < 7 || !q.has(ITEM.rope) || (!q.has(ITEM.rabbit) && !q.has(ITEM.rawRabbit))) await q.fail(`bank items coal=${q.cnt(ITEM.coal)}`);
+        if ((needNaphtha && q.cnt(ITEM.coal) < 7) || !q.has(ITEM.rope) || (!q.has(ITEM.rabbit) && !q.has(ITEM.rawRabbit))) await q.fail(`bank items coal=${q.cnt(ITEM.coal)}`);
         q.milestone('bank');
         // 7. Cook raw rabbit at Rimmington range if Falador bank had no cooked rabbit, then the chemist's still.
         if (q.has(ITEM.rabbit)) {
@@ -588,11 +608,13 @@ try {
             }, () => q.has(ITEM.rabbit) || !q.has(ITEM.rawRabbit), 12, 3);
             if (!q.has(ITEM.rabbit)) await q.fail('failed to cook rabbit');
         }
-        await q.walk('to rimmington', [{ x: 2932, z: 3214, tol: 1 }]);
-        await q.openDoor('chemist door', 2932, 3213);
-        await q.walk('to still', [{ x: 2927, z: 3211, tol: 1 }]);
+        if (needNaphtha) {
+            await q.walk('to rimmington', [{ x: 2932, z: 3214, tol: 1 }]);
+            await q.openDoor('chemist door', 2932, 3213);
+            await q.walk('to still', [{ x: 2927, z: 3211, tol: 1 }]);
+        }
         const click = (com: number) => q.s.direct({ type: 'clickComponent', componentId: componentId(`regicide_still:com_${com}`), reason: 'SDK' });
-        for (let attempt = 0; attempt < 2 && !q.has(ITEM.naphtha) && q.has(ITEM.tar); attempt++) {
+        for (let attempt = 0; needNaphtha && attempt < 2 && !q.has(ITEM.naphtha) && q.has(ITEM.tar); attempt++) {
             const t0 = q.s.tick();
             await q.step(`still ${attempt}`, () => q.useOnLoc(ITEM.tar, q.findLoc((l: any) => l.id === STILL.id) ?? STILL), () => msgSince(/add the coal tar to the still/i, t0), 12, 3);
             await q.waitTicks(1);
@@ -609,12 +631,12 @@ try {
             await q.waitUntil(() => q.has(ITEM.naphtha), 4);
             console.log(`STILL attempt ${attempt} naphtha=${q.has(ITEM.naphtha)} coal=${q.cnt(ITEM.coal)}`);
         }
-        if (!q.has(ITEM.naphtha)) await q.fail('no naphtha');
+        if (!held(ITEM.naphtha, ITEM.mixQ, ITEM.lid, ITEM.fused)) await q.fail('no naphtha');
         q.milestone('naphtha');
         // 8. The bomb (quest_regicide.rs2:717-788).
-        await q.step('mix quicklime', () => q.useOnItem(ITEM.limeDust, ITEM.naphtha), () => q.has(ITEM.mixQ), 6, 3);
-        await q.step('mix sulphur', () => q.useOnItem(ITEM.sulphurDust, ITEM.mixQ), () => q.has(ITEM.lid), 6, 3);
-        await q.step('fuse', () => q.useOnItem(ITEM.cloth, ITEM.lid), () => q.has(ITEM.fused), 6, 3);
+        if (!held(ITEM.mixQ, ITEM.lid, ITEM.fused)) await q.step('mix quicklime', () => q.useOnItem(ITEM.limeDust, ITEM.naphtha), () => q.has(ITEM.mixQ), 6, 3);
+        if (!held(ITEM.lid, ITEM.fused)) await q.step('mix sulphur', () => q.useOnItem(ITEM.sulphurDust, ITEM.mixQ), () => q.has(ITEM.lid), 6, 3);
+        if (!q.has(ITEM.fused)) await q.step('fuse', () => q.useOnItem(ITEM.cloth, ITEM.lid), () => q.has(ITEM.fused), 6, 3);
         await drop('still junk', [ITEM.tar, ITEM.barrel, ITEM.coal]);
         q.milestone('bomb');
         await q.teleport('ardougne teleport 1', 'magic:ardougne_teleport', 2661, 3301);
