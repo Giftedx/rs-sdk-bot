@@ -61,3 +61,31 @@ test('check-architecture blocks new guard disables, duplicate window checks, orp
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('check-architecture flags a hand-rolled window check in any file and a route named only by a bare word or a comment', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'arch-gate-strict-'));
+    try {
+        mkdirSync(join(dir, 'packages/core/src/prayer-guard'), { recursive: true });
+        mkdirSync(join(dir, 'packages/workers/src'), { recursive: true });
+        mkdirSync(join(dir, 'scripts/route'), { recursive: true });
+        for (const rel of ['packages/core/src/eat-guard.ts', 'packages/core/src/sustain.ts', 'packages/core/src/tick-burst.ts', 'packages/core/src/prayer-guard/interactions.ts']) {
+            cpSync(join(repoRoot, rel), join(dir, rel));
+        }
+        writeFileSync(join(dir, 'packages/workers/src/own-window.ts'), 'export const busy = (st: any) => st?.bank?.isOpen || st?.shop?.isOpen;\n');
+        for (const stem of ['by-word', 'by-comment', 'by-import', 'by-step']) writeFileSync(join(dir, `scripts/route/${stem}.ts`), 'export {};\n');
+        writeFileSync(join(dir, 'scripts/caller.ts'), [
+            "const label = 'by-word';",
+            '// scripts/route/by-comment.ts is named here only in a comment.',
+            "import './route/by-import';",
+            "const step = { text: 'scripts/route/by-step.ts 20' };",
+            'export { label, step };',
+        ].join('\n'));
+        const errs = checkArchitecture(dir);
+        expect(errs).toContain('packages/workers/src/own-window.ts: hand-rolled service window check duplicates windows.ts');
+        expect(errs).toContain('scripts/route/by-word.ts: orphan scripts/route module not referenced by any caller');
+        expect(errs).toContain('scripts/route/by-comment.ts: orphan scripts/route module not referenced by any caller');
+        expect(errs.some(e => e.includes('by-import') || e.includes('by-step'))).toBe(false);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
