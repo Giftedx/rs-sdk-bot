@@ -6,6 +6,7 @@
 import { openBot, finish } from '../../packages/core/src/bot';
 import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { countWhere } from '../../packages/core/src/inventory-count';
 
 const HILL_GIANT = 117;
 const [bot, cArg] = process.argv.slice(2);
@@ -14,8 +15,8 @@ const s = await openBot(bot!);
 try {
     await waitTicks(s, 3);
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
-    const food = () => (s.sdk.getState()?.inventory ?? []).filter(i => i.optionsWithIndex.some(o => /^eat$/i.test(o.text))).reduce((n, i) => n + i.count, 0);
-    const other = () => (s.sdk.getState()?.inventory ?? []).filter(i => !PLAIN_FOOD.includes(i.id) && i.optionsWithIndex.some(o => /^(eat|drink)$/i.test(o.text))).reduce((n, i) => n + i.count, 0);
+    const food = () => countWhere((s.sdk.getState()?.inventory ?? []), i => i.optionsWithIndex.some(o => /^eat$/i.test(o.text)));
+    const other = () => countWhere((s.sdk.getState()?.inventory ?? []), i => !PLAIN_FOOD.includes(i.id) && i.optionsWithIndex.some(o => /^(eat|drink)$/i.test(o.text)));
     const life = s.sdk.getState()!.player!.lifeId, food0 = food(), other0 = other(), t0 = s.tick();
     const alive = () => { const p = s.sdk.getState()?.player; return !!p && !p.isDead && p.lifeId === life; };
     let kills = 0, hpMin = hp();

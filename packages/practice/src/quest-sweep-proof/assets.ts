@@ -1,9 +1,10 @@
 import {ELENA_DUST_ENTRY,SCORPION_BOATS,SCORPION_MEALS,SCORPION_POTION_NEXT,SCORPION_SPENT,type Save} from './fixtures';
+import { countById } from '../../../core/src/inventory-count';
 
 export const lines=(log:string,prefix:string)=>log.split(/\r?\n/).filter(l=>l.startsWith(prefix+' ')).map(l=>JSON.parse(l.slice(prefix.length+1)));
-export const total=(s:Save,id:number)=>[93,95].reduce((n,t)=>n+(s.inventories[t]??[]).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0),0);
-export const carried=(s:Save,id:number)=>(s.inventories[93]??[]).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
-export const bankCount=(s:Save,id:number)=>(s.inventories[95]??[]).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+export const total=(s:Save,id:number)=>[93,95].reduce((n,t)=>n+countById((s.inventories[t]??[]), id),0);
+export const carried=(s:Save,id:number)=>countById((s.inventories[93]??[]), id);
+export const bankCount=(s:Save,id:number)=>countById((s.inventories[95]??[]), id);
 
 // The server writes an empty worn row (94) on first logout; an empty row and an absent row hold the same items.
 export const equipment=(s:Pick<Save,'inventories'>)=>JSON.stringify(Object.entries(s.inventories)

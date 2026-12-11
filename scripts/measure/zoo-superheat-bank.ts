@@ -13,6 +13,7 @@ import { runWalkWeaveSuperheat } from '../../packages/workers/src/bank-artisan/m
 import { runMiningSession } from '../../packages/workers/src/gather/mining';
 import { MINING_SITES } from '../../packages/workers/src/gather/mining-rotation';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
+import { countById } from '../../packages/core/src/inventory-count';
 
 const [bot, tripsArg, modeArg] = process.argv.slice(2);
 const TRIPS = Number(tripsArg ?? 2);
@@ -32,7 +33,7 @@ let stopped = '';
 const s = await openBot(bot, { onStop: async (_session, detail) => { stopped = String(detail); } }).catch(e => finish([], false, `login: ${String(e)}`));
 try {
     const xp = (k: string) => s.sdk.getSkillXp(k) ?? 0;
-    const held = (id: number) => (s.sdk.getInventory() ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById((s.sdk.getInventory() ?? []), id);
     const xp0 = { mining: xp('Mining'), smithing: xp('Smithing'), magic: xp('Magic') };
     const nature0 = held(NATURE);
     const start = s.tick();

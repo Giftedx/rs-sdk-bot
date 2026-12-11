@@ -17,6 +17,7 @@ import {releaseRevision} from '../../core/src/worker-release';
 import {runeProofReceiptChecks} from './rune-proof-receipt';
 import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
 import {wrapTransparent} from './shark-fishing-diagnostic';
+import { countById } from '../../core/src/inventory-count';
 // The tick of this proof: 100 ms. Hosted runs against the proof at 150 ms: same results, items and XP; game ticks within the noise of two runs at the old tick (see the pull request).
 const TICK_MS=100;
 
@@ -74,7 +75,7 @@ export const runeBankCraftFixture={position:{x:3013,z:3355,level:0},varps:{63:6,
  skills:{Attack:47,Hitpoints:33,Runecraft:1},
  bank:[{id:ESSENCE,count:STAGED},{id:AIR,count:25},{id:TALISMAN,count:1},{id:MIND_TALISMAN,count:1}],inventory:[{id:AIR,count:5}]} satisfies SaveConfig;
 const sum=(s:Save,id:number,container?:number)=>Object.entries(s.inventories).filter(([key])=>container===undefined||Number(key)===container)
- .reduce((n,[,items])=>n+items.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0),0);
+ .reduce((n,[,items])=>n+countById(items, id),0);
 const assets=(s:Save)=>{const a:Record<number,number>={};for(const i of Object.values(s.inventories).flat())a[i.id]=(a[i.id]??0)+i.count;return a;};
 export function runeBankSaveChecks(before:Save,after:Save,xpRate=XP_RATE){
  const used=sum(before,ESSENCE)-sum(after,ESSENCE),raw=(s:Save,i:number)=>s.skills[i]!.rawExperience;

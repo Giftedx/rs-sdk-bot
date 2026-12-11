@@ -11,6 +11,7 @@ import {
     rubTeleport,
     slotOfId,
 } from './gathering-specialist-lib';
+import { countById } from '../packages/core/src/inventory-count';
 
 export const OBJ_TINDERBOX = 590;
 export const OBJ_GLORY_IDS = [1712, 1710, 1708, 1706] as const;
@@ -179,7 +180,7 @@ export async function runFiremakingDropper(
         return p ? { x: p.worldX, z: p.worldZ, level: p.level } : { x: 0, z: 0, level: 0 };
     };
     const countItem = (id: number) =>
-        helper.sdk.getInventory().filter(i => i.id === id).reduce((a, b) => a + b.count, 0);
+        countById(helper.sdk.getInventory(), id);
     const hasGlory = () => OBJ_GLORY_IDS.some(id => countItem(id) > 0);
 
     const dropChunk = async (chunk: readonly FiremakingPlanStep[], onFirstDrop?: () => void) => {

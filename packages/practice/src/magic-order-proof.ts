@@ -18,6 +18,7 @@ import {workerSourceRevision} from '../../core/src/worker-release';
 import {readPracticeSave,waitPracticeSave,setPracticeSkills} from './fleet-player-save';
 import {magicXpForLevel,CAST_SITE,TELE_RUNE_IDS,teleportEffect,TELEPORTS,alchemyEffect,type RuneCounts} from '../../../scripts/magic-order';
 import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
+import { countById } from '../../core/src/inventory-count';
 
 type Save=ReturnType<typeof readPracticeSave>;
 const root=resolve(import.meta.dir,'../../..');
@@ -106,7 +107,7 @@ const session=await openBot(${JSON.stringify(name)},{record:{script:'scripts/ses
 // Inventory types in the saved player: 93 pack, 94 worn, 95 bank.
 export function totals(s:Save){const out=new Map<number,number>();for(const t of [93,94,95])for(const i of s.inventories[t]??[])out.set(i.id,(out.get(i.id)??0)+i.count);return out;}
 const total=(s:Save,id:number)=>totals(s).get(id)??0;
-const held=(s:Save,id:number,type=93)=>(s.inventories[type]??[]).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const held=(s:Save,id:number,type=93)=>countById((s.inventories[type]??[]), id);
 export function lines(log:string,prefix:string):any[]{return log.split(/\r?\n/).filter(l=>l.startsWith(prefix+' ')).map(l=>{try{return JSON.parse(l.slice(prefix.length+1));}catch{return null;}});}
 export function unrelatedKept(before:Save,after:Save,spent:ReadonlySet<number>=SPENT){
  const a=totals(before),b=totals(after);

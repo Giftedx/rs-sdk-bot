@@ -12,6 +12,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { hasSessionPrayerGuard, protectByStyle } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { npcAttackStyles, type AttackStyle } from '../../packages/knowledge/src/npc-attack-styles';
+import { countWhere } from '../../packages/core/src/inventory-count';
 
 export type OpenQuestFn = typeof import('../../scripts/generated/quest-lib')['openQuest'];
 export type OpenQuestOpts = Parameters<OpenQuestFn>[0];
@@ -129,9 +130,7 @@ function skillBaseLevel(st: any, name: string): number {
 }
 
 function itemCountInState(st: any, id: number): number {
-    return (st?.inventory ?? [])
-        .filter((i: any) => i?.id === id)
-        .reduce((sum: number, i: any) => sum + (i.count ?? 1), 0);
+    return countWhere((st?.inventory ?? []), (i: any) => i?.id === id);
 }
 
 function wornItemIds(st: any): Set<number> {

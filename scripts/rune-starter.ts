@@ -3,6 +3,7 @@ import {getWorld,accountOf} from '../packages/core/src/bot';
 import {waitUntil} from '../packages/core/src/ticks';
 import {goTo} from '../packages/core/src/walk';
 import {questFlags} from '../packages/core/src/quest-status';
+import { countById } from '../packages/core/src/inventory-count';
 
 export function runeSupplyAssets(items:readonly {id:number;count:number}[]){
  const totals:Record<number,number>={};for(const i of items)totals[i.id]=(totals[i.id]??0)+i.count;return totals;
@@ -40,7 +41,7 @@ export async function leaveRuneStarter(s:Session,stop:()=>boolean){
   const grant=[[1351,1],[590,1],[303,1],[315,1],[1925,1],[1931,1],[2309,1],[1265,1],
    [1205,1],[1277,1],[1171,1],[841,1],[882,25],[556,25],[558,15],[555,6],[557,4],[559,2]] as const;
   const arrived=()=>{const p=pos();return !!p&&p.level===0&&p.worldX>=3200&&p.worldX<=3235&&p.worldZ>=3200&&p.worldZ<=3250;};
-  const ready=()=>arrived()&&grant.every(([id,n])=>s.sdk.getInventory().filter(i=>i.id===id).reduce((a,i)=>a+i.count,0)===n)
+  const ready=()=>arrived()&&grant.every(([id,n])=>countById(s.sdk.getInventory(), id)===n)
    &&questFlags(s.client)?.some(q=>q.name==='Rune Mysteries Quest'&&q.state!=='unknown');
   while(true){
    const page=record();check();

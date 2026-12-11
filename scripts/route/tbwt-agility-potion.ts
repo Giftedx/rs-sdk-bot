@@ -16,6 +16,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
 import { BRIMHAVEN_ARENA, inBrimhavenArena, inBrimhavenPit } from '../../packages/workers/src/agility/courses';
 import { createTaverleyTravel, runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
+import { countById } from '../../packages/core/src/inventory-count';
 
 export const VIAL_WATER = 227;
 export const COINS = 995;
@@ -127,11 +128,11 @@ function bfsNextPlatform(sx: number, sz: number, tx: number, tz: number, blocked
 }
 
 function held(s: Session, id: number): number {
-    return (s.sdk.getInventory() ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    return countById((s.sdk.getInventory() ?? []), id);
 }
 
 function banked(s: Session, id: number): number {
-    return (s.sdk.getState()?.bank?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    return countById((s.sdk.getState()?.bank?.items ?? []), id);
 }
 
 function owned(s: Session, id: number): number {

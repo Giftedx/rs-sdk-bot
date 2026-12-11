@@ -7,6 +7,7 @@
 import type {Session} from '../packages/core/src/inprocess';
 import {waitTicks} from '../packages/core/src/ticks';
 import {ownedSwap, tickTransfer} from '../packages/workers/src/runecraft';
+import { countById } from '../packages/core/src/inventory-count';
 
 type Pt = {x: number; z: number};
 export type GiverSite = {
@@ -35,7 +36,7 @@ export type Giver = {
 
 const cheb = (a: Pt, b: Pt) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 const at = (s: Session): Pt | undefined => { const p = s.sdk.getState()?.player; return p ? {x: p.worldX, z: p.worldZ} : undefined; };
-const held = (s: Session, id: number) => (s.sdk.getInventory() ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const held = (s: Session, id: number) => countById((s.sdk.getInventory() ?? []), id);
 
 export function newGiver(s: Session): Giver {
   return {s, ready: false, empty: false, id: 0, n: 0, planned: 0, trades: 0, retries: 0, tradeTicks: [], stageTicks: []};

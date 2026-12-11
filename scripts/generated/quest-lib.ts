@@ -25,6 +25,7 @@ import { GIANT_BOWS, GIANT_ARROWS, selectGiantArrows } from '../../packages/core
 import { readOpponents, wornWeaponStyle, type CombatStyle } from '../../packages/core/src/opponent';
 import { ThreatBook, classifyThreat, PROTECT_LEVELS, type Member, type Sighting, type ThreatClass } from '../../packages/core/src/pvp-threat';
 import { objPack } from '../../packages/core/src/obj-pack';
+import { countById } from '../../packages/core/src/inventory-count';
 
 let sweepTravelMod: Promise<typeof import('../../packages/workers/src/quest/sweep-travel')> | undefined;
 const loadSweepTravel = () => (sweepTravelMod ??= import('../../packages/workers/src/quest/sweep-travel'));
@@ -612,7 +613,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     const inv = (): any[] => st()?.inventory ?? [];
     const hp = (): number => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const xp = (k: string): number => s.sdk.getSkillXp(k) ?? 0;
-    const cnt = (id: number): number => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const cnt = (id: number): number => countById(inv(), id);
     const has = (id: number): boolean => cnt(id) > 0;
     const slot = (id: number): number | undefined => inv().find(i => i.id === id)?.slot;
     const cheb = (x: number, z: number): number => { const p = pos(); return p ? Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) : 999; };

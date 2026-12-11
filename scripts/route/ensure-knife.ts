@@ -9,6 +9,7 @@ import { knownBanks } from '../../packages/core/src/trip';
 import { goTo } from '../../packages/core/src/walk';
 import { depositItemsBatchFast, dismissDialogs, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/burst';
 import { KNIFE } from '../../packages/workers/src/gather/knife-reset';
+import { countById } from '../../packages/core/src/inventory-count';
 
 export const LUMBRIDGE_KNIFE = { x: 3224, z: 3202, level: 0 } as const;
 export const SEERS_KNIFE = { x: 2704, z: 3475, level: 0 } as const;
@@ -24,7 +25,7 @@ export async function ensureKnife(
     const start = s.tick();
     const over = () => !!opts.stop?.() || s.tick() - start >= cap;
     const inv = () => s.sdk.getInventory() ?? [];
-    const held = () => inv().filter(i => i.id === KNIFE).reduce((n, i) => n + i.count, 0);
+    const held = () => countById(inv(), KNIFE);
 
     await waitUntil(s, () => !!s.sdk.getState()?.player || over(), { timeoutTicks: 10 });
     if (over()) throw Error('ensure-knife stopped before state ready');
@@ -68,9 +69,7 @@ export async function ensureKnife(
               .sort((a, b) => Math.max(Math.abs(a.x - p0.worldX), Math.abs(a.z - p0.worldZ)) - Math.max(Math.abs(b.x - p0.worldX), Math.abs(b.z - p0.worldZ)))[0]
         : undefined;
     await openBankAt(nearest ?? DRAYNOR_BANK);
-    const bankCount = () => (s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [])
-        .filter(i => i.id === KNIFE)
-        .reduce((n, i) => n + i.count, 0);
+    const bankCount = () => countById((s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? []), KNIFE);
     if (bankCount() > 0) {
         await s.bot.closeBank().catch(() => undefined);
         return { ok: true, source: 'bank', ticks: s.tick() - start };
@@ -110,8 +109,8 @@ export async function ensureKnife(
     if (mergedTeleRunes.length > 0) {
         const bankItems = (s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? []) as { id: number; count: number }[];
         const curInv = inv();
-        const cntInv = (id: number) => curInv.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-        const cntBank = (id: number) => bankItems.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const cntInv = (id: number) => countById(curInv, id);
+        const cntBank = (id: number) => countById(bankItems, id);
         const pull = (reqsSpec: readonly { id: number; min: number }[]) => {
             const reqs = reqsSpec.flatMap(r => {
                 const need = Math.max(0, r.min - cntInv(r.id) - (pulledIds.has(r.id) ? 0 : 0));
@@ -152,8 +151,8 @@ export async function ensureKnife(
     if (!teleBackToLumbridge && !useSeersKnife && !near(knifeTarget, 60) && (s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 31) {
         const bankItems = (s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? []) as { id: number; count: number }[];
         const curInv = inv();
-        const cntInv = (id: number) => curInv.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-        const cntBank = (id: number) => bankItems.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const cntInv = (id: number) => countById(curInv, id);
+        const cntBank = (id: number) => countById(bankItems, id);
         const lumReqs = LUMBRIDGE_TELE_RUNES.flatMap(r => {
             const need = Math.max(0, r.min - cntInv(r.id));
             return need > 0 && cntBank(r.id) >= need ? [{ id: r.id, amount: need }] : [];

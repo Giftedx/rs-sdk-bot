@@ -27,6 +27,7 @@ import {
     type PatrolGuardState,
     templeGuardToClear,
 } from '../../packages/workers/src/quest/mm-helpers';
+import { countById } from '../../packages/core/src/inventory-count';
 
 const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
 
@@ -470,7 +471,7 @@ try {
         for (const bf of BANK_FOODS) {
             const capSlots = bf.hp >= 12 ? foodFree : Math.max(0, foodFree - Math.ceil(q.cnt(995) / 140));
             if (capSlots <= 0) continue;
-            const avail = bankRows.filter(r => r.id === bf.id).reduce((s, r) => s + r.count, 0);
+            const avail = countById(bankRows, bf.id);
             const take = Math.min(avail, capSlots);
             if (take <= 0) continue;
             const w = await q.s.bot.withdrawItem(bf.re, take);

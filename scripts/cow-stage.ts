@@ -9,12 +9,13 @@ import {waitUntil} from '../packages/core/src/ticks';
 import {questFlags} from '../packages/core/src/quest-status';
 import {selectProgressiveLoadout,readSkillLevels,type GearSkillLevels,type QuestInput} from '../packages/planner/src/gear-progression';
 import {COW_FOOD_BITES,COW_FOOD_HP,cowFoodHeal} from '../packages/workers/src/combat';
+import { countById } from '../packages/core/src/inventory-count';
 
 type Item={id:number;count:number};
 export const COW_NORTH_BANK={x:2619,z:3332},COW_KIT:readonly number[]=[1277,1171];
 // Bank food in pick order: trout, whole cakes, 2/3 cakes, slices.
 const FOOD=[333,1891,1897,1893,1899,1895,1901];
-const count=(items:readonly Item[],id:number)=>items.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(items:readonly Item[],id:number)=>countById(items, id);
 export const atNorthBank=(p:{worldX:number;worldZ:number;level:number}|null|undefined)=>!!p&&p.level===0&&Math.max(Math.abs(p.worldX-COW_NORTH_BANK.x),Math.abs(p.worldZ-COW_NORTH_BANK.z))<=3;
 
 // The cow kit: the best owned melee weapon, then the shield that goes with it when one is owned (carried, worn or

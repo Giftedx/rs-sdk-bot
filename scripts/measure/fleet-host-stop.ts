@@ -8,11 +8,12 @@ import {applyPreset} from '../../packages/practice/src/presets';
 import {runBotName} from '../../packages/practice/src/prove';
 import {readPracticeSave,setPracticeSkills,waitPracticeSave} from './fleet-player-save';
 import {parseJm2} from '../../packages/knowledge/src/jm2';
+import { countById } from '../../packages/core/src/inventory-count';
 const hash=(path:string)=>createHash('sha256').update(readFileSync(path)).digest('hex').toUpperCase();
 const hostSha256=hash('packages/core/src/host.ts'),prayerSha256=hash('packages/workers/src/bank-artisan/prayer.ts');
 if(hostSha256!=='2F5C1509181F25E239D6ED91E8213F3C33A430E21BE9DD56D2A809AB25ED6C82'||prayerSha256!=='458AEDDE6C5043A6F336656291FEE297340FAF328DEBD6ACF96667CF6B722368')throw new Error('host/worker freeze changed');
 const sourcePath='.practice/fleet-proof/prayer-flprayxwwy01-source.json',sourceBytes=readFileSync(sourcePath),source=JSON.parse(sourceBytes.toString());
-const count=(items:readonly {id:number;count:number}[],id:number)=>items.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(items:readonly {id:number;count:number}[],id:number)=>countById(items, id);
 if(!Array.isArray(source.equipment)||source.hp.now!==70||source.skills[5].xp!==0||count(source.bank,526)!==222)throw new Error('historical pre-Prayer fixture changed');
 if(process.env.HOST_STOP_OBSERVER==='1'){
  const actor=process.env.HOST_STOP_ACTOR;if(!actor||!/^fl[a-z0-9]+$/i.test(actor))throw new Error('private actor required');

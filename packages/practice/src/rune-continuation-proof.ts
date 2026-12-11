@@ -12,6 +12,7 @@ import {readPracticeSave,waitPracticeSave,setPracticeSkills} from './fleet-playe
 import {killTree} from '../../core/src/proc';
 import {PRACTICE_STARTUP_GB,FREE_FLOOR_GB} from '../../core/src/memory';
 import {releaseRevision} from '../../core/src/worker-release';
+import { countById, countWhere } from '../../core/src/inventory-count';
 const root=resolve(import.meta.dir,'../../..'),CAP=2800,TICK_MS=400;
 export const runeContinuationHelpers=[
  [2523,4833,27,6495],[2523,4833,27,108],[3050,3442,27,108],[3061,3425,27,108],
@@ -21,10 +22,10 @@ export const runeContinuationHelpers=[
 ] as const;
 const files=['scripts/aio-skiller.ts','packages/workers/src/runecraft/index.ts','packages/workers/src/runecraft/altars.ts','packages/workers/src/runecraft/bank-craft.ts','packages/workers/src/runecraft/carrier-roster.ts','packages/workers/src/runecraft/carrier-bank.ts','packages/workers/src/runecraft/carrier-trade.ts','packages/workers/src/runecraft/carriers.ts','packages/practice/src/rune-continuation-proof.ts'];
 const hashes=()=>Object.fromEntries(files.map(f=>[f,createHash('sha256').update(readFileSync(join(root,f))).digest('hex')]));
-const total=(s:ReturnType<typeof readPracticeSave>,id:number)=>Object.values(s.inventories).flat().filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
-const pack=(s:ReturnType<typeof readPracticeSave>,id?:number)=>(s.inventories[93]??[]).filter(i=>id===undefined||i.id===id).reduce((n,i)=>n+i.count,0);
+const total=(s:ReturnType<typeof readPracticeSave>,id:number)=>countById(Object.values(s.inventories).flat(), id);
+const pack=(s:ReturnType<typeof readPracticeSave>,id?:number)=>countWhere((s.inventories[93]??[]), i=>id===undefined||i.id===id);
 export function runeMeasurementBankedOutput(before:Pick<ReturnType<typeof readPracticeSave>,'inventories'>,after:Pick<ReturnType<typeof readPracticeSave>,'inventories'>,crafted:number){
- const count=(s:typeof before,container:number)=>(s.inventories[container]??[]).filter(i=>i.id===559).reduce((n,i)=>n+i.count,0);
+ const count=(s:typeof before,container:number)=>countById((s.inventories[container]??[]), 559);
  return count(after,93)===0&&count(after,95)-count(before,95)===crafted;
 }
 const result=(log:string)=>{const line=log.split(/\r?\n/).find(l=>l.startsWith('RUNE_CARRIERS_RESULT '));return line?JSON.parse(line.slice(21)):null;};

@@ -116,6 +116,15 @@ function readHurtCount(raw: any): number {
     );
 }
 
+// How a status file relates to a stage. 'stale': written before the stage started (the session before it), so it must
+// not judge the stage. 'carried': a fresh write by a session that began before the stage (a session shared across plan
+// rows); its counters run from that session's start, so its first sample is only the stage's baseline. 'fresh': a
+// session that began in the stage, judged from its first sample.
+export function stageStatusRole(raw: { at?: unknown; started?: unknown } | null | undefined, stageStartMs: number): 'stale' | 'carried' | 'fresh' {
+    if (!raw || typeof raw.at !== 'number' || raw.at < stageStartMs) return 'stale';
+    return typeof raw.started === 'number' && raw.started >= stageStartMs ? 'fresh' : 'carried';
+}
+
 export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): LiveWatchReport {
     const tick = Number(cur?.tick ?? 0);
     const pos = cur?.pos && typeof cur.pos.x === 'number'

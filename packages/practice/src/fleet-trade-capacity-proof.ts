@@ -14,6 +14,7 @@ import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
 import {capabilityRevision,cachedReleaseFor} from '../../core/src/worker-release';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import {validOrder,type Order} from '../../core/src/fleet-trade-settlement';
+import { countById } from '../../core/src/inventory-count';
 
 const root=resolve(import.meta.dir,'../../..');
 const sourceFiles=['packages/practice/src/fleet-trade-capacity-proof.ts','scripts/aio-logistics.ts','packages/workers/src/logistics/trade.ts','knowledge/items.json',
@@ -24,9 +25,8 @@ const entries=['scripts/aio-logistics.ts','packages/practice/src/fleet-trade-cap
 const diagnosticFiles=()=>Object.fromEntries(sourceFiles.map(file=>[file,digest(file)]));
 const source=()=>({runtime:cachedReleaseFor(entries,root),files:diagnosticFiles()});
 type Save=ReturnType<typeof readPracticeSave>;
-const sum=(save:Save,id:number,container?:number)=>Object.entries(save.inventories)
- .filter(([c])=>container===undefined||Number(c)===container).flatMap(([,rows])=>rows)
- .filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const sum=(save:Save,id:number,container?:number)=>countById(Object.entries(save.inventories)
+ .filter(([c])=>container===undefined||Number(c)===container).flatMap(([,rows])=>rows), id);
 const totals=(save:Save,containers=[93,94,95])=>{
  const counts:Record<number,number>={};
  for(const item of containers.flatMap(c=>save.inventories[c]??[]))counts[item.id]=(counts[item.id]??0)+item.count;

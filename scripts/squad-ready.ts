@@ -42,6 +42,7 @@ import { FOOD_LIST } from '../packages/workers/src/pvp/hunt-kits';
 import { kitItems } from '../packages/planner/src/pk-kits';
 import { kitFrom } from '../packages/workers/src/pvp/wild-rules';
 import { SQUAD_OPTS, SQUAD_POST, squadEscapeSpell, squadStartFood } from '../packages/workers/src/pvp/squad';
+import { sumCounts } from '../packages/core/src/inventory-count';
 
 const require = createRequire(import.meta.url);
 const getShopProfiles = () => (require('../packages/workers/src/market/shop-buy') as typeof import('../packages/workers/src/market/shop-buy')).PROFILES;
@@ -764,7 +765,7 @@ export function stagingPlan(candidates: readonly Account[], fleet: readonly Acco
             let left = need.count;
             const donors = fleet.filter(d => d.name !== me.name && spare.has(d.name)).map(d => ({ d, rows: [...spare.get(d.name)!.values()].filter(i => i.count > 0 && need.accept(i)) }))
                 .filter(x => x.rows.length);
-            const total = (rows: readonly Item[]) => rows.reduce((n, r) => n + r.count, 0), covers = (rows: readonly Item[]) => total(rows) >= need.count;
+            const total = (rows: readonly Item[]) => sumCounts(rows), covers = (rows: readonly Item[]) => total(rows) >= need.count;
             donors.sort((x, y) => Number(covers(y.rows)) - Number(covers(x.rows)) || (covers(x.rows) ? cheb(x.d.pos, me.pos) - cheb(y.d.pos, me.pos) : total(y.rows) - total(x.rows)));
             if (!blocking && donors[0] && !covers(donors[0].rows)) donors.length = 0;
             for (const { d, rows } of donors) {

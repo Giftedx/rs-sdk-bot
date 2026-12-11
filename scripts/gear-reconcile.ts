@@ -33,6 +33,7 @@ import {
     type QuestInput,
     type RangedLoadoutSlotName,
 } from '../packages/planner/src/gear-progression';
+import { countById } from '../packages/core/src/inventory-count';
 
 type Count={id:number;count:number};
 export type GearTarget={slot:RangedLoadoutSlotName;wearpos:number;id:number;stack:boolean};
@@ -91,7 +92,7 @@ export interface ReconcileResult{
 }
 
 const CRAFT_SKILLS=['Smithing','Crafting','Fletching','Runecraft','Herblore','Cooking','Firemaking','Thieving'] as const;
-const count=(items:readonly Count[],id:number)=>items.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(items:readonly Count[],id:number)=>countById(items, id);
 const STYLE_SKILLS:Readonly<Record<GearUnlockKind,readonly string[]>>={
     melee:['attack','strength','defence'],ranged:['ranged','defence'],magic:['magic','attack','defence'],
     'woodcutting-axe':['attack','woodcutting'],'mining-pickaxe':['attack','mining'],

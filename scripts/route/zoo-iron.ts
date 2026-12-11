@@ -16,6 +16,7 @@ import { MINING_SITES } from '../../packages/workers/src/gather/mining-rotation'
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 import { AXES } from './fm-unlock';
 import { PICKAXES, walk } from './smith-unlock';
+import { countById } from '../../packages/core/src/inventory-count';
 
 export const KNIFE = 946, NORMAL_LOG = 1511;
 // An iron ore gives 35 Mining XP at the server's 25x (extra:mining-zoo-knife-99: 1,041 ores, 910,836 XP).
@@ -32,7 +33,7 @@ export const ORE_SLOTS = 2;
 // The iron ores that lift the Mining XP held to the level.
 export const oresFor = (xp: number, level = 99) => Math.max(0, Math.ceil((xpForLevel(level) - xp) / IRON_ORE_XP));
 
-const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
 const owns = (s: Session, ids: readonly number[]) => ids.some(id => held(s, id) > 0) || s.sdk.getEquipment().some(e => ids.includes(e.id));
 const miningXp = (s: Session) => s.sdk.getSkillXp('Mining') ?? 0;
 

@@ -14,6 +14,7 @@ import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import {workerSourceRevision} from '../../core/src/worker-release';
 import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
 import {MEATS,nearestMeatBank} from '../../workers/src/bank-artisan';
+import { countById } from '../../core/src/inventory-count';
 
 type Save=ReturnType<typeof readPracticeSave>;
 const root=resolve(import.meta.dir,'../../..');
@@ -25,7 +26,7 @@ export const DRUID_FIXTURE:SaveConfig={position:{x:3092,z:3242,level:0},
  equipment:[{id:1289,count:1,slot:3},{id:1171,count:1,slot:5}],
  inventory:[{id:954,count:1},{id:329,count:2}],
  bank:[{id:995,count:1000},{id:590,count:1},{id:1511,count:13},{id:2132,count:265}]};
-const qty=(s:Save,id:number,container?:number)=> (container===undefined?Object.values(s.inventories).flat():s.inventories[container]??[]).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const qty=(s:Save,id:number,container?:number)=> countById((container===undefined?Object.values(s.inventories).flat():s.inventories[container]??[]), id);
 const totalMap=(s:Save)=>Object.fromEntries([...new Set(Object.values(s.inventories).flat().map(i=>i.id))].sort((a,b)=>a-b).map(id=>[id,qty(s,id)]));
 const equipment=(s:Save)=>JSON.stringify((s.inventories[94]??[]).map(i=>[i.slot,i.id,i.count]));
 export function druidSaveChecks(before:Save,after:Save,r:any){

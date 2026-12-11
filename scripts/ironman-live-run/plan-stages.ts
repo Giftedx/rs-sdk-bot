@@ -13,6 +13,7 @@ import type { PracticeSave } from '../../packages/core/src/player-save';
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { loadIronmanActivities, loadIronmanSeeds, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import type { StageDef } from './stage-receipt';
+import { countById } from '../../packages/core/src/inventory-count';
 
 /** The stage table live-runner.ts --plan selects: the planner's optimized order. */
 export const STAGE_PLANS = ['optimized'] as const;
@@ -57,11 +58,11 @@ const MAGIC_SHORTBOW = 861, UNSTRUNG_MAGIC_SHORTBOW = 72, MAGIC_LOGS = 1513;
 const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, THIEVING_SKILL = 17;
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
 const savedCoins = (save: PracticeSave) =>
-    [PACK_INV, BANK_INV].flatMap(inv => save.inventories[inv] ?? []).filter(i => i.id === COINS).reduce((n, i) => n + i.count, 0);
+    countById([PACK_INV, BANK_INV].flatMap(inv => save.inventories[inv] ?? []), COINS);
 const bankedCount = (save: PracticeSave, id: number) =>
-    (save.inventories[BANK_INV] ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    countById((save.inventories[BANK_INV] ?? []), id);
 const savedCount = (save: PracticeSave, id: number) =>
-    Object.values(save.inventories).flat().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    countById(Object.values(save.inventories).flat(), id);
 
 const sweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key}`, quest });
 const quester = (mode: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts ${mode}`, quest });

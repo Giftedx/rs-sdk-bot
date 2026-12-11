@@ -11,6 +11,7 @@ import {selectAmmoProofEndpoints,ammoProofAccountEnv,startAmmoProofStack,ammoChi
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import {workerSourceRevision} from '../../core/src/worker-release';
 import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
+import { countById } from '../../core/src/inventory-count';
 
 // Native rune arrow order: the real CLI fletches an exact batch from owned bank stock, then a
 // separate consumer stage reads the saved state. Bank 95, pack 93, worn 94; skill 9 is Fletching.
@@ -23,7 +24,7 @@ const BANK={x:3185,z:3436,level:0};
 const KIT=[{id:995,count:100}];
 export const PRODUCTION_BANK=[{id:HEADLESS,count:400},{id:TIP,count:50},{id:ARROW,count:12},{id:995,count:1000}];
 export const REFUSAL_BANK=[{id:HEADLESS,count:400},{id:995,count:1000}];
-const qty=(s:Save,id:number,c=95)=>(s.inventories[c]??[]).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const qty=(s:Save,id:number,c=95)=>countById((s.inventories[c]??[]), id);
 const totals=(s:Save)=>{const m=new Map<number,number>();for(const c of [93,94,95])for(const i of s.inventories[c]??[])m.set(i.id,(m.get(i.id)??0)+i.count);return m;};
 const reconciled=(before:Save,after:Save,changes:Map<number,number>)=>{const a=totals(before),b=totals(after);return [...new Set([...a.keys(),...b.keys(),...changes.keys()])].every(id=>(b.get(id)??0)===(a.get(id)??0)+(changes.get(id)??0));};
 const resultLine=(log:string)=>JSON.parse(log.split(/\r?\n/).find(l=>l.startsWith('NATIVE_ARROW_BANK '))?.slice('NATIVE_ARROW_BANK '.length)??'null');

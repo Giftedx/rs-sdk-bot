@@ -2,6 +2,7 @@
 // deposit them, and check the bank holds 5 more logs. Preset bank_draynor (3092,3247,0, bronze axe).
 import { openBot, finish, getWorld, accountOf, countItems } from '../../packages/core/src/bot';
 import { goTo, sessionWalker, walkPath } from '../../packages/core/src/walk';
+import { countWhere } from '../../packages/core/src/inventory-count';
 
 const s = await openBot(process.argv[2]!);
 try {
@@ -16,8 +17,8 @@ try {
     if (!walk.ok) await finish([s], false, `walk to bank: ${JSON.stringify(walk)}`);
     const open = await s.bot.openBank();
     if (!open.success) await finish([s], false, `openBank: ${open.message}`);
-    const before = s.sdk.getBankItems().filter(b => /^logs$/i.test(b.name)).reduce((n, b) => n + b.count, 0);
+    const before = countWhere(s.sdk.getBankItems(), b => /^logs$/i.test(b.name));
     const dep = await s.bot.depositItem(/^logs$/i, -1);
-    const after = s.sdk.getBankItems().filter(b => /^logs$/i.test(b.name)).reduce((n, b) => n + b.count, 0);
+    const after = countWhere(s.sdk.getBankItems(), b => /^logs$/i.test(b.name));
     await finish([s], dep.success && after - before === logs, `bank logs ${before} -> ${after}, walked ${walk.ticks}t`);
 } catch (e) { await finish([s], false, String(e)); }
