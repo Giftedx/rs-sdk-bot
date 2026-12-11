@@ -34,10 +34,10 @@ import {
     USE_SOURCES,
     count,
     cows,
-    denseSpawns,
     killSpawns,
     nearest,
     openTiles,
+    seriesSpawns,
     type Gather,
     type Tile,
     type UseRefill,
@@ -67,7 +67,7 @@ function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): 
     return openTiles(
         g.how === 'milk' ? nearest(cows(), here)
             : g.how === 'loc' ? [LOC_SOURCES[g.id]!.tile]
-            : g.how === 'kill' ? nearest((KILL_SOURCES[g.id]?.chance ?? 1) < 1 ? denseSpawns(killSpawns(g.id)) : killSpawns(g.id), here)
+            : g.how === 'kill' ? ((KILL_SOURCES[g.id]?.chance ?? 1) < 1 ? seriesSpawns(g.id, g.count, here) : nearest(killSpawns(g.id), here))
             : g.how === 'pick' ? locsByDistance(PICK_SOURCES[g.id]!.loc, here)
             : g.how === 'npc' ? [NPC_SOURCES[g.id]!.tile]
             : g.how === 'use' ? nearest(USE_SOURCES[g.id]!.tiles, here)

@@ -18,6 +18,7 @@ import {
 } from './monitors';
 import type { FinishDetail, SettlementOptions } from './rules';
 import { currentHostedScope } from './host-scope';
+import { settleTargets } from './relog';
 
 // A record whose file is not complete in this time is left as it is; the exit does not wait longer.
 const RECORD_FLUSH_MS = 3000;
@@ -79,7 +80,8 @@ async function isSessionEnded(s: Session): Promise<boolean> {
 // finish() without the exit: prints RESULT, the ledgers and events, logs every account out, closes every session,
 // and returns the final ok. The bot host (host.ts) calls it once per hosted script.
 export function settle(sessions: Session[], ok: boolean, detail: FinishDetail, opts: SettlementOptions = {}): Promise<boolean> {
-    const unique = [...new Set(sessions)];
+    // A session a relog replaced settles its latest session (relog.ts).
+    const unique = settleTargets(sessions);
     const existing = [...new Set(unique.map(s => settlements.get(s)).filter((p): p is Promise<boolean> => !!p))];
     const fresh = unique.filter(s => !settlements.has(s));
     if (!fresh.length && existing.length === 1) return existing[0]!;
@@ -107,7 +109,9 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
         const hostedScope = currentHostedScope();
         const log = opts.log ?? sessions.map(s => sessionLogs.get(s)).find(Boolean) ?? (hostedScope ? (l: string) => hostedScope.log(l) : (l: string) => console.log(l));
         for (const s of sessions) {
-            const l = ledgers.get(s); if (l) log(`${formatLedger(l.stop())} at=${Date.now()} bot=${s.name}`);
+            // The ledger keeps counting through the combat leave and the logout (its `post` segment); the LEDGER
+            // line follows the LOGOUT line, so every logged-in tick of the session is in it.
+            ledgers.get(s)?.logout();
             // Out of combat, release prayer/eat guards before logout so prayers do not drain; while still in combat,
             // keep both guards running through logout and release them in finally.
             if (!isSessionInCombat(s)) {
@@ -143,6 +147,7 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
             return out;
         }));
         log(`LOGOUT ${outs.join(' ')}`);
+        for (const s of sessions) { const l = ledgers.get(s); if (l) log(`${formatLedger(l.stop())} at=${Date.now()} bot=${s.name}`); }
         // A session the server did not end keeps adding scored playtime until its 500-tick timeout, so it fails the run.
         if (outs.some(o => o !== 'logged-out')) { log(`WARN logout did not complete: ${outs.join(' ')}`); ok = false; }
         const c = await closeWithin(sessions, CLOSE_TIMEOUT_MS);

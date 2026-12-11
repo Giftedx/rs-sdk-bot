@@ -2,7 +2,7 @@
 // and a relog costs about 1 playtime tick (research/tick-tricks-web.md section 14). So a worker that must wait for a
 // shop restock or a respawn ends its run, with `wait_offline=<ticks>` in its RESULT line, instead of waiting in game.
 // The runner that started it (scripts/ironman-live-run/plan-row-live.ts) waits that long with no login, then runs
-// the step again, at most OFFLINE_WAIT_MAX_RERUNS times.
+// the step again, at most OFFLINE_WAIT_MAX_RERUNS times, and stops when a rerun repeats the previous result.
 
 import { LIVE_TICK_MS } from './websocket-proxy';
 
@@ -26,9 +26,52 @@ export function parseWaitOffline(result: string): number | null {
 
 export const OFFLINE_WAIT_RERUN_DEFAULT_TICKS = 10;
 
-/** Whether the runner waits logged out and reruns the step: a wait was asked for and reruns are left. */
-export const shouldWaitOffline = (result: string, reruns: number): number | null =>
-    reruns < OFFLINE_WAIT_MAX_RERUNS ? parseWaitOffline(result) : null;
+/**
+ * Whether the runner waits logged out and reruns the step: a wait was asked for and reruns are left. A rerun whose
+ * result repeats the previous result word for word made no progress (as "bought 0 of 9 Law rune" twice), so the
+ * runner stops there instead of logging in again.
+ */
+export const shouldWaitOffline = (result: string, reruns: number, previous?: string): number | null =>
+    reruns < OFFLINE_WAIT_MAX_RERUNS && (previous === undefined || previous.trim() !== result.trim())
+        ? parseWaitOffline(result)
+        : null;
+
+/** Ticks added to a seen respawn so the rerun logs in after the resource is back, not on its respawn tick. */
+export const RESPAWN_MARGIN_TICKS = 2;
+
+/**
+ * Watches resources that respawn (rocks, trees, NPCs). A resource seen up and then seen depleted has a known depletion
+ * tick, so its wait is the rest of its respawn delay. A resource first seen depleted could have gone at any tick of
+ * its delay, so its wait is the full delay: that wait is logged out and costs no board tick, while a short guess costs
+ * one more login and scan.
+ */
+export interface RespawnWatch {
+    observe(key: string, up: boolean, tick: number): void;
+    /** Ticks until the first watched resource is back; 0 when one is up; the full delay when none was seen. */
+    remaining(respawnTicks: number, tick: number): number;
+}
+
+export function respawnWatch(): RespawnWatch {
+    const state = new Map<string, { up: boolean; depletedAt?: number }>();
+    return {
+        observe(key, up, tick) {
+            const prev = state.get(key);
+            if (up) state.set(key, { up: true });
+            else if (!prev) state.set(key, { up: false });
+            else if (prev.up) state.set(key, { up: false, depletedAt: tick });
+        },
+        remaining(respawnTicks, tick) {
+            const full = Math.max(0, Math.round(respawnTicks));
+            let best = full + RESPAWN_MARGIN_TICKS;
+            for (const v of state.values()) {
+                if (v.up) return 0;
+                const left = v.depletedAt === undefined ? full : Math.max(0, full - (tick - v.depletedAt));
+                best = Math.min(best, left + RESPAWN_MARGIN_TICKS);
+            }
+            return best;
+        },
+    };
+}
 
 /** Emit `wait_offline=<ticks>` only when incomplete and expected respawn wait exceeds rerun overhead. */
 export function offlineRespawnAsk(o: {

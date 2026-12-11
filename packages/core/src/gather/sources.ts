@@ -124,6 +124,8 @@ const WATER_SOURCES: Tile[] = [
     { x: 3224, z: 3494, level: 0 }, { x: 3238, z: 3434, level: 0 }, { x: 2949, z: 3381, level: 0 }, { x: 3038, z: 3353, level: 0 },
     { x: 3221, z: 3210, level: 0 }, { x: 3221, z: 3226, level: 0 }, { x: 2956, z: 3212, level: 0 },
 ];
+// The Rimmington well (2956,3212) is category well (water_sources.loc [well]).
+const VIAL_WATER_SOURCES: Tile[] = WATER_SOURCES.filter(t => !(t.x === 2956 && t.z === 3212));
 // A cooking range (loc range, 2728, on the maps): the two in the Varrock palace kitchen beside its pie dish spawn and
 // sink, one south of Varrock square, and the ones in Port Sarim, Rimmington and Falador.
 const RANGES: Tile[] = [
@@ -160,6 +162,8 @@ const GLASS_FURNACES: Tile[] = [
 export type UseRefill = { burnt: number; back: number; remake: number[] };
 export const USE_SOURCES: Record<number, { name: string; tiles: Tile[]; uses: number[]; option: RegExp; choice?: string; spare?: number; refill?: UseRefill; skill?: { name: string; level: number } }> = {
     1929: { name: 'water source', option: /.*/, uses: [1925], tiles: WATER_SOURCES },
+    // A vial of water is an empty vial on a sink or fountain; a well fills only a bucket (water_sources.rs2 oplocu _well).
+    227: { name: 'water source', option: /.*/, uses: [229], tiles: VIAL_WATER_SOURCES },
     2325: { name: 'range', option: /.*/, uses: [2321], tiles: RANGES, spare: 2, refill: { burnt: 2329, back: 2313, remake: [2315, 2321] }, skill: { name: 'Cooking', level: 10 } },
     1791: { name: "potter's wheel", option: /.*/, uses: [1761], tiles: POTTERS_WHEELS, choice: 'bowl' },
     1781: { name: 'range', option: /.*/, uses: [401], tiles: RANGES },
@@ -196,14 +200,16 @@ export const denseSpawns = (tiles: readonly Tile[], min = SERIES_CLUSTER): Tile[
 
 // Meats no shop sells drop from animals on death, every kill (drop tables/scripts/cow.rs2, chicken.rs2, giant_rat.rs2,
 // bear.rs2 `always` rows); goblin mail drops from a goblin on 5 of 128 rolls (goblin.rs2:19,53; 10 of 128 for the Goblin
-// Village ones, :75,119). The account kills the nearest one and takes the drop. NPC ids and spawns come from
+// Village ones, :75,119). The account kills the nearest one and takes the drop; a series of kills for a drop by chance
+// weighs the walk against the kills it expects at each place (seriesSpawns). NPC ids and spawns come from
 // knowledge/npcs.json. `combat` is the strongest of the animal's forms. An account fights one only below its Attack level,
 // or at combat 6 or less (a chicken, cow or giant rat dies to anyone): a dark bear (19) killed an 81-hitpoint, Attack 6
 // account on practice. `chance` is the drop's share of kills; the attempt budget follows it.
 // `arrows`: the arrows a kill of this animal takes when ARROWS_PER_KILL is too few (a giant bat has 32 hitpoints and
 // flees when hurt, so many shots miss or fall short).
 // `each`: the mean count of one drop, for a drop that lands as a stack (default 1).
-export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat: number; hp: number; chance: number; each?: number; arrows?: number; minAttempts?: number }> = {
+// `chanceBy`: a higher chance for some of the NPC ids (their own drop table); `chance` stays the lowest, for the budget.
+export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat: number; hp: number; chance: number; chanceBy?: Readonly<Record<number, number>>; each?: number; arrows?: number; minAttempts?: number }> = {
     2132: { npcs: [81], name: 'cow', combat: 2, hp: 8, chance: 1 },
     2138: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1 },
     // Bones: every chicken drops its death_drop (npc_combat.param default bones; chicken.rs2 obj_add death_drop). Demon
@@ -214,7 +220,9 @@ export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat
     314: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1 / 2, each: 10 },
     2134: { npcs: [86, 87, 950], name: 'giant rat', combat: 6, hp: 5, chance: 1 },
     2136: { npcs: [105, 106], name: 'bear', combat: 21, hp: 27, chance: 1 },
-    288: { npcs: [100, 101, 298, 299], name: 'goblin', combat: 5, hp: 5, chance: 5 / 128 },
+    // The Goblin Village goblins (298, 299: goblin_greenarmour, goblin_redarmour) roll goblin_village_drop_table, where
+    // goblin mail is 96 to 105 of 128 (goblin.rs2:61-62, 119-120).
+    288: { npcs: [100, 101, 298, 299], name: 'goblin', combat: 5, hp: 5, chance: 5 / 128, chanceBy: { 298: 10 / 128, 299: 10 / 128 } },
     // Imp Catcher's beads (imp.rs2:10-19): one roll of 128 a kill, five faces each for black, red, white and yellow.
     1470: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128 },
     1472: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128 },
@@ -261,6 +269,40 @@ export const killSpawns = (id: number): Tile[] => {
         killSpawnsCache.set(id, cached);
     }
     return cached;
+};
+
+// The drop chance of a kill at one spawn tile: the chanceBy rate of the NPC that spawns there, else the source's chance.
+const chanceTiles = new Map<number, Map<string, number>>();
+export const killChanceAt = (id: number, t: Tile): number => {
+    const src = KILL_SOURCES[id];
+    if (!src) return 0;
+    if (!src.chanceBy) return src.chance;
+    let byTile = chanceTiles.get(id);
+    if (!byTile) {
+        byTile = new Map();
+        for (const [npc, chance] of Object.entries(src.chanceBy)) for (const s of npcSpawns([Number(npc)])) byTile.set(`${s.x},${s.z},${s.level}`, chance);
+        chanceTiles.set(id, byTile);
+    }
+    return byTile.get(`${t.x},${t.z},${t.level}`) ?? src.chance;
+};
+
+// Ticks one kill of a series takes, the wait for a free animal included: 100 Lumbridge goblin kills took 1,957 ticks
+// (IronHaggis plan-29 QUEST_SWEEP_KILLS, idle 370).
+export const SERIES_KILL_TICKS = 20;
+// The spawn tiles of a series of kills for a drop by chance, best first: the walk (a tile a tick) plus the kills the
+// drops expect there. Three goblin mail take 38 Goblin Village kills against 77 at Lumbridge, about 780 ticks less, so
+// the village wins from anywhere within about 780 tiles; one mail saves about 260 ticks, so a goblin cluster nearer by
+// more than that wins. Only dense clusters count (denseSpawns).
+export const seriesSpawns = (id: number, count: number, at: Tile): Tile[] => {
+    const each = KILL_SOURCES[id]?.each ?? 1;
+    const scored: { t: Tile; c: number }[] = [];
+    for (const t of denseSpawns(killSpawns(id))) {
+        if (t.level !== at.level) continue;
+        const chance = killChanceAt(id, t);
+        if (!(chance > 0)) continue;
+        scored.push({ t, c: Math.max(Math.abs(t.x - at.x), Math.abs(t.z - at.z)) + SERIES_KILL_TICKS * count / (chance * each) });
+    }
+    return scored.sort((a, b) => a.c - b.c).map(x => x.t);
 };
 
 let cowTiles: Tile[] | undefined;
