@@ -62,10 +62,10 @@ test('an account in the world whose last action is idle reads idle, not playing'
  expect(st({inWorld:true,fresh:true,action:'xp'})).toEqual(['on','playing']);
 });
 
-test('state-build failures keep retained data private even when an exception names the protected account',()=>{
+test('a state-build failure reaches the owner state with its exception text as it is',()=>{
  const code=server.slice(server.indexOf('function current() {'),server.indexOf('// ---------- SSE broadcast',server.indexOf('function current() {')));
- const run=new Function('buildState','console',`const SECRET_RE=/Haggis/gi,SECRET_MARK='⟦MAIN⟧',MAP={};let latest={at:0,json:''};${code};return current;`)(()=>{throw Error('Haggis invalid status');},{error:()=>{}});
- expect(run()).not.toMatch(/haggis/i);expect(JSON.parse(run()).stateError).toContain('⟦MAIN⟧');
+ const run=new Function('buildState','console',`const MAP={};let latest={at:0,json:''};${code};return current;`)(()=>{throw Error('Haggis invalid status');},{error:()=>{}});
+ expect(JSON.parse(run()).stateError).toBe('Error: Haggis invalid status');expect(run()).not.toContain('⟦');
 });
 
 function playerLookupHarness(fetcher:(url:string,init?:RequestInit)=>Promise<Response>,sleep:(ms:number)=>Promise<void>=async()=>{}){

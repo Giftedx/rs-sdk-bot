@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { MAIN, SECRET_MARK, SECRET_RE } from './server/config';
+import { MAIN } from './server/config';
 import { createFetchHandler } from './server/routes';
 import { clients, getLatest } from './server/state';
 
@@ -57,26 +57,35 @@ function sampleOwnerState(over: Record<string, unknown> = {}, now = 1_700_000_00
     };
 }
 
-function maskOwnerJson(state: unknown): { json: string; tag: string } {
-    const json = JSON.stringify(state).replace(SECRET_RE, SECRET_MARK);
+function ownerJson(state: unknown): { json: string; tag: string } {
+    const json = JSON.stringify(state);
     const tag = `W/"${Bun.hash(json.replace(/"now":\d+/, '"now":0')).toString(36)}"`;
     return { json, tag };
 }
 
-test('SECRET_RE masks Haggis, haggis_1, Haggis2, and MAIN_MARK case-insensitively without word-boundary bypass', () => {
-    const samples = ['Haggis', 'haggis', 'haggis_1', 'Haggis2', 'prefix_HAGGIS_suffix', SECRET_MARK, '⟦main⟧'];
-    for (const s of samples) {
-        const masked = s.replace(SECRET_RE, SECRET_MARK);
-        expect(masked).not.toMatch(/haggis/i);
-        expect(masked).toContain(SECRET_MARK);
-    }
-    expect('haggis_1'.replace(SECRET_RE, SECRET_MARK)).toBe(`${SECRET_MARK}_1`);
-    expect('Haggis2'.replace(SECRET_RE, SECRET_MARK)).toBe(`${SECRET_MARK}2`);
+test('/api/state, /api/our-names and the public view name Haggis and IronHaggis verbatim', async () => {
+    const baseLatest = getLatest();
+    const { json, tag } = ownerJson(sampleOwnerState({ bots: [
+        { name: MAIN, server: 'rs-sdk-demo.fly.dev', at: 1_699_999_999_000, inWorld: true, skills: [{ name: 'Attack', level: 99 }] },
+        { name: 'IronHaggis', server: 'rs-sdk-demo.fly.dev', at: 1_699_999_999_000, inWorld: true, skills: [{ name: 'Mining', level: 60 }] },
+    ] }));
+    const fetch = createFetchHandler({
+        current: () => json,
+        getLatest: () => ({ ...baseLatest, at: Date.now(), json, tag }),
+        maybeScanProcs: () => {},
+        scanProcs: async () => {},
+    });
+    const local = JSON.parse(await (await fetch(new Request('http://127.0.0.1:3100/api/state'), { requestIP: () => ({ address: '127.0.0.1' }) })).text());
+    expect(local.bots.map((b: any) => b.name)).toEqual(['Haggis', 'IronHaggis']);
+    expect(local.alerts[0].text).toBe('Secret Haggis2 alert');
+    const pubText = await (await fetch(new Request('http://192.168.1.10:3100/api/state'), { requestIP: () => ({ address: '192.168.1.50' }) })).text();
+    expect(pubText).not.toContain('⟦');
+    expect(JSON.parse(pubText).bots.map((b: any) => b.name)).toEqual(['Haggis', 'IronHaggis']);
 });
 
 test('createFetchHandler projects non-loopback /api/state and /events through publicView while loopback keeps owner state', async () => {
     const baseLatest = getLatest();
-    const { json: maskedBody, tag: ownerTag } = maskOwnerJson(sampleOwnerState());
+    const { json: maskedBody, tag: ownerTag } = ownerJson(sampleOwnerState());
     const fetch = createFetchHandler({
         current: () => maskedBody,
         getLatest: () => ({ ...baseLatest, at: Date.now(), json: maskedBody, tag: ownerTag }),
@@ -88,14 +97,13 @@ test('createFetchHandler projects non-loopback /api/state and /events through pu
     const remoteServer = { requestIP: () => ({ address: '192.168.1.50' }) };
     const missingIpServer = { requestIP: () => null };
 
-    // Loopback /api/state retains full owner state and masks Haggis variants
+    // Loopback /api/state retains full owner state
     const localRes = await fetch(new Request('http://127.0.0.1:3100/api/state'), loopbackServer);
     expect(localRes.status).toBe(200);
     const localText = await localRes.text();
-    expect(localText).not.toMatch(/haggis/i);
     const localJson = JSON.parse(localText);
     expect(localJson.bots.find((b: any) => b.name === 'Worker').bank).toHaveLength(1);
-    expect(localJson.bots.some((b: any) => b.name === SECRET_MARK)).toBe(true);
+    expect(localJson.bots.some((b: any) => b.name === MAIN)).toBe(true);
     expect(localJson.requests).toHaveLength(1);
     expect(localJson.prs).toHaveLength(1);
     expect(localJson.sys.procs).toHaveLength(1);
@@ -105,17 +113,15 @@ test('createFetchHandler projects non-loopback /api/state and /events through pu
     const local304 = await fetch(new Request('http://127.0.0.1:3100/api/state', { headers: { 'if-none-match': ownerTag } }), loopbackServer);
     expect(local304.status).toBe(304);
 
-    // Non-loopback /api/state strips Haggis, haggis_1, MAIN_MARK, bots[].bank, requests, prs, sys.procs
+    // Non-loopback /api/state strips bots[].bank, requests, prs, sys.procs and practice bots
     for (const srv of [remoteServer, missingIpServer]) {
         const pubRes = await fetch(new Request('http://192.168.1.10:3100/api/state'), srv);
         expect(pubRes.status).toBe(200);
         const pubText = await pubRes.text();
-        expect(pubText).not.toMatch(/haggis/i);
-        expect(pubText).not.toContain(SECRET_MARK);
         const pubJson = JSON.parse(pubText);
         expect(pubJson.hosted?.kind).toBe('public');
-        expect(pubJson.bots.map((b: any) => b.name)).toEqual(['Worker']);
-        expect(pubJson.bots[0].bank).toBeUndefined();
+        expect(pubJson.bots.map((b: any) => b.name)).toEqual([MAIN, 'Worker']);
+        expect(pubJson.bots.every((b: any) => b.bank === undefined)).toBe(true);
         expect(pubJson.requests).toBeUndefined();
         expect(pubJson.prs).toBeUndefined();
         expect(pubJson.sys).toBeUndefined();
@@ -150,12 +156,10 @@ test('createFetchHandler projects non-loopback /api/state and /events through pu
     const remoteSseRes = await fetch(new Request('http://192.168.1.10:3100/events'), remoteServer);
     expect(remoteSseRes.status).toBe(200);
     const remoteChunk = await readSseChunk(remoteSseRes);
-    expect(remoteChunk).not.toMatch(/haggis/i);
-    expect(remoteChunk).not.toContain(SECRET_MARK);
     const remoteEvent = JSON.parse(remoteChunk.replace(/^data: /, '').trim());
     expect(remoteEvent.hosted?.kind).toBe('public');
-    expect(remoteEvent.bots.map((b: any) => b.name)).toEqual(['Worker']);
-    expect(remoteEvent.bots[0].bank).toBeUndefined();
+    expect(remoteEvent.bots.map((b: any) => b.name)).toEqual([MAIN, 'Worker']);
+    expect(remoteEvent.bots.every((b: any) => b.bank === undefined)).toBe(true);
     expect(remoteEvent.requests).toBeUndefined();
     expect(remoteEvent.prs).toBeUndefined();
     expect(remoteEvent.sys).toBeUndefined();
@@ -173,7 +177,7 @@ test('SSE broadcast separates loopback and public tags and never leaks private s
     clients.add(publicCtrl);
     latest.publicClients.add(publicCtrl);
 
-    const tick1 = maskOwnerJson(sampleOwnerState());
+    const tick1 = ownerJson(sampleOwnerState());
     latest.broadcast(tick1.json, tick1.tag);
 
     expect(localFrames).toHaveLength(1);
@@ -183,11 +187,9 @@ test('SSE broadcast separates loopback and public tags and never leaks private s
     expect(localPayload1.requests).toHaveLength(1);
     expect(pubPayload1.requests).toBeUndefined();
     expect(pubPayload1.bots[0].bank).toBeUndefined();
-    expect(publicFrames[0]).not.toMatch(/haggis/i);
-    expect(publicFrames[0]).not.toContain(SECRET_MARK);
 
     // Tick 2: only private fields change (prs, requests, sys.procs, Worker bank) -> loopback gets full update, public gets unchanged ping
-    const tick2 = maskOwnerJson(sampleOwnerState({
+    const tick2 = ownerJson(sampleOwnerState({
         requests: [{ id: 'req-2', text: 'New private request' }],
         prs: [{ number: 2, title: 'Another PR' }],
         sys: { freeGB: 10, totalGB: 32, procs: [{ pid: 99, script: 'secret.ts', mb: 200, accounts: [] }] },
@@ -202,20 +204,19 @@ test('SSE broadcast separates loopback and public tags and never leaks private s
     expect(pubPayload2.unchanged).toBe(true);
     expect(pubPayload2.tag).not.toBe(tick2.tag);
 
-    // Tick 3: if a public-projected field unexpectedly contains SECRET_MARK, public broadcast fails closed
-    const badTick = maskOwnerJson(sampleOwnerState({
+    // Tick 3: a public field that names the main account goes out to public clients like any other change
+    const namedTick = ownerJson(sampleOwnerState({
         bots: [{ name: 'Worker', server: 'rs-sdk-demo.fly.dev', at: Date.now(), inWorld: true, action: 'helping Haggis' }],
     }));
-    latest.broadcast(badTick.json, badTick.tag);
+    latest.broadcast(namedTick.json, namedTick.tag);
     expect(localFrames).toHaveLength(3);
-    expect(publicFrames).toHaveLength(2);
+    expect(publicFrames).toHaveLength(3);
+    expect(publicFrames[2]).toContain('helping Haggis');
 });
 
-test('non-loopback /api/state and /events fail closed with 503 if publicView rejects leaked secret', async () => {
+test('non-loopback /api/state and /events fail closed with 503 if the public projection fails', async () => {
     const baseLatest = getLatest();
-    const { json: badBody, tag } = maskOwnerJson(sampleOwnerState({
-        bots: [{ name: 'Worker', server: 'rs-sdk-demo.fly.dev', at: Date.now(), inWorld: true, action: 'helping Haggis' }],
-    }));
+    const badBody = '{not json', tag = 'W/"bad"';
     const fetch = createFetchHandler({
         current: () => badBody,
         getLatest: () => ({ ...baseLatest, at: Date.now(), json: badBody, tag }),
@@ -235,7 +236,7 @@ test('non-loopback /api/state and /events fail closed with 503 if publicView rej
 
 test('a loopback peer under a foreign Host (DNS rebinding) gets the public view, not owner-only routes', async () => {
     const baseLatest = getLatest();
-    const { json: maskedBody, tag: ownerTag } = maskOwnerJson(sampleOwnerState());
+    const { json: maskedBody, tag: ownerTag } = ownerJson(sampleOwnerState());
     const fetch = createFetchHandler({
         current: () => maskedBody,
         getLatest: () => ({ ...baseLatest, at: Date.now(), json: maskedBody, tag: ownerTag }),
@@ -244,20 +245,12 @@ test('a loopback peer under a foreign Host (DNS rebinding) gets the public view,
     });
     const loopbackServer = { requestIP: () => ({ address: '127.0.0.1' }) };
 
-    for (const path of ['/api/reveal', '/api/hidden-names', '/api/death-recap?name=Worker']) {
-        const res = await fetch(new Request(`http://evil.example:3100${path}`), loopbackServer);
-        expect(res.status).toBe(403);
-        expect(await res.text()).not.toContain(MAIN);
-    }
-    const reveal = await fetch(new Request('http://127.0.0.1:3100/api/reveal'), loopbackServer);
-    expect(reveal.status).toBe(200);
-    expect(await reveal.text()).toBe(MAIN);
-    expect((await fetch(new Request('http://localhost:3100/api/reveal'), loopbackServer)).status).toBe(200);
+    const recap = await fetch(new Request('http://evil.example:3100/api/death-recap?name=Worker'), loopbackServer);
+    expect(recap.status).toBe(403);
 
     const stateRes = await fetch(new Request('http://evil.example:3100/api/state'), loopbackServer);
     expect(stateRes.status).toBe(200);
     const stateText = await stateRes.text();
-    expect(stateText).not.toContain(SECRET_MARK);
     const stateJson = JSON.parse(stateText);
     expect(stateJson.hosted?.kind).toBe('public');
     expect(stateJson.bots[0].bank).toBeUndefined();
@@ -267,7 +260,6 @@ test('a loopback peer under a foreign Host (DNS rebinding) gets the public view,
     const reader = sseRes.body!.getReader();
     const first = String((await reader.read()).value);
     await reader.cancel();
-    expect(first).not.toContain(SECRET_MARK);
     expect(first).toContain('"public"');
 
     const timing = await fetch(new Request('http://evil.example:3100/api/viewer-timing', { method: 'POST', headers: { origin: 'http://evil.example:3100', 'content-type': 'application/json' }, body: '{"ms":1}' }), loopbackServer);

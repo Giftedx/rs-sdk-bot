@@ -8,9 +8,7 @@ export const E_MAP: Record<string, string> = {
 };
 
 export function escapeHtml(s: unknown): string {
-    return String(s ?? '')
-        .replaceAll('⟦MAIN⟧', 'Main · reserved')
-        .replace(/[&<>"']/g, c => E_MAP[c]!);
+    return String(s ?? '').replace(/[&<>"']/g, c => E_MAP[c]!);
 }
 
 export function ago(ms: number | null | undefined): string {

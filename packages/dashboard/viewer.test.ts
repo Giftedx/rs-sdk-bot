@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {installViewerBridge,viewerAssetRoute,viewerBridgeSource} from './viewer';
 
-function browser(list:unknown=['HiddenActor'],hide='http://localhost:3102/api/hidden-names') {
+function browser(list:unknown=['HiddenActor'],hide='http://localhost:3102/api/our-names') {
     const messages:{data:any;origin:string}[]=[],frames:(()=>void)[]=[];
     let requests=0,fetchFails=false;
     class GL {
@@ -17,7 +17,7 @@ function browser(list:unknown=['HiddenActor'],hide='http://localhost:3102/api/hi
         extension:any={multiDrawElementsInstancedWEBGL(){},multiDrawArraysInstancedWEBGL(){}};
         getExtension(_name:string){return this.extension;}
     }
-    const host:any={URL,location:{origin:'http://localhost:3102',href:'http://localhost:3102/viewer/?hideNamesFrom='+encodeURIComponent(hide)},
+    const host:any={URL,location:{origin:'http://localhost:3102',href:'http://localhost:3102/viewer/?fps=20'},
         parent:{postMessage(data:any,origin:string){messages.push({data,origin});}},WebGL2RenderingContext:GL,
         fetch:async()=>{requests++;if(fetchFails)throw new Error('offline');return new Response(JSON.stringify(list));},
         requestAnimationFrame(callback:()=>void){frames.push(callback);},addEventListener(){}};
@@ -56,7 +56,7 @@ test('the serialized bridge completes an exact EOF cache resume with zero new by
 });
 
 test('the serialized hosted bridge recovers only its resolved viewer cache root',async()=>{
- const base='https://giftedx.github.io/rs-fleet-command/viewer/',href=base+'?hideNamesFrom='+encodeURIComponent('https://giftedx.github.io/rs-fleet-command/api/hidden-names');
+ const base='https://giftedx.github.io/rs-fleet-command/viewer/',href=base+'?fps=20';
  const init={headers:{Range:'bytes=9708920-9007199254740991'}},make=()=>new Response(null,{status:416,headers:{'Content-Range':'bytes */9708920'}});
  const response=await cacheBridge(make(),href).host.fetch(base+'caches/rs-sdk-289/main_file_cache.dat',init);
  expect(response.ok).toBe(true);expect((await response.arrayBuffer()).byteLength).toBe(0);
@@ -97,39 +97,13 @@ test('the cache EOF bridge leaves malformed, mismatched and unrelated errors unc
 test('the cache EOF bridge preserves ordinary full and partial successful responses',async()=>{
  for(const status of [200,206]){const original=new Response('cache bytes',{status}),b=cacheBridge(original);expect(await b.host.fetch('/caches/rs-sdk-289/main_file_cache.dat',{headers:{Range:'bytes=9708920-9007199254740991'}})).toBe(original);expect(await original.text()).toBe('cache bytes');}
 });
-test('native map follow selection reaches the inspector only after rendering and private-name filtering',async()=>{
+test('native map follow selection reaches the inspector only after rendering, by its own name',async()=>{
  const b=browser();let relay:any;b.host.setInterval=(fn:any)=>{relay=fn;};installViewerBridge(b.host);
  b.host.location.href+='&follow=HiddenActor';relay();expect(b.messages.some(m=>m.data.atlasFollow)).toBe(false);
  await b.consume();b.geometry();b.present();b.frame();b.frame();b.frame();relay();
- expect(b.messages.filter(m=>m.data.atlasFollow).map(m=>m.data.atlasFollow)).toEqual(['⟦MAIN⟧']);
+ expect(b.messages.filter(m=>m.data.atlasFollow).map(m=>m.data.atlasFollow)).toEqual(['HiddenActor']);
  b.host.location.href=b.host.location.href.replace('follow=HiddenActor','follow=Worker');relay();
  expect(b.messages.at(-1)!.data).toEqual({atlasFollow:'Worker'});
-});
-
-test('HTTP delivery without actual app JSON consumption never opens the privacy gate',async()=>{
-    const b=browser();installViewerBridge(b.host);
-    await b.host.fetch('http://localhost:3102/api/hidden-names');
-    b.geometry();b.present();b.frame();b.frame();b.frame();
-    expect(b.states().at(-1).renderReady).toBe(true);
-    expect(b.states().every(s=>s.privacyReady===false&&s.state!=='ready')).toBe(true);
-});
-
-test('privacy becomes ready only two animation turns after app JSON consumption',async()=>{
-    const b=browser();installViewerBridge(b.host);await b.consume();
-    expect(b.states().at(-1).privacyReady).toBe(false);
-    b.frame();expect(b.states().at(-1).privacyReady).toBe(false);
-    b.frame();expect(b.states().at(-1).privacyReady).toBe(true);
-    expect(b.states().at(-1).state).toBe('loading');
-});
-
-test('bad or empty private lists and fetch rejection stay closed with explicit error',async()=>{
-    for(const value of [[],null,{},[''],['<not-a-name>'],Array(65).fill('Actor')]){
-        const b=browser(value);installViewerBridge(b.host);
-        await expect(b.consume()).rejects.toThrow();b.frame();b.frame();
-        expect(b.states().at(-1).state).toBe('error');expect(b.states().at(-1).privacyReady).toBe(false);
-    }
-    const b=browser();b.failFetch();installViewerBridge(b.host);
-    await expect(b.consume()).rejects.toThrow('offline');expect(b.states().at(-1).state).toBe('error');
 });
 
 test('clear, DOM availability and a screen quad without geometry cannot mean ready',async()=>{
@@ -146,9 +120,9 @@ test('only connected renderer canvas geometry then real screen present and RAF r
     b.gl.canvas.isConnected=true;b.gl.canvas.tabIndex=-1;b.geometry();b.present();b.frame();expect(b.states().at(-1).renderReady).toBe(false);
     b.gl.canvas.tabIndex=0;b.geometry();expect(b.states().at(-1).state).toBe('loading');
     b.present();expect(b.states().at(-1).state).toBe('loading');b.frame();
-    expect(b.states().at(-1)).toMatchObject({state:'ready',renderReady:true,privacyReady:true,feedConnected:null});
+    expect(b.states().at(-1)).toMatchObject({state:'ready',renderReady:true,feedConnected:null});
+    expect('privacyReady' in b.states().at(-1)).toBe(false);
     expect(b.messages.every(m=>m.origin==='http://localhost:3102')).toBe(true);
-    expect(JSON.stringify(b.messages)).not.toContain('HiddenActor');
 });
 
 test('pinned PicoGL multidraw geometry and screen-array signatures also reach ready',async()=>{
@@ -161,16 +135,17 @@ test('pinned PicoGL multidraw geometry and screen-array signatures also reach re
     b.frame();expect(b.states().at(-1).state).toBe('ready');
 });
 
-test('foreign hidden-list origin is rejected without a request; serialized bridge stays entry-local',async()=>{
-    const bad=browser(['HiddenActor'],'https://foreign.example/api/hidden-names');
-    installViewerBridge(bad.host);expect(bad.requests()).toBe(0);expect(bad.states().at(-1).state).toBe('error');
+test('a viewer URL with no name filter reaches ready; serialized bridge stays entry-local',async()=>{
+    const plain=browser();plain.host.location.href='http://localhost:3102/viewer/';
+    installViewerBridge(plain.host);plain.geometry();plain.present();plain.frame();
+    expect(plain.states().at(-1).state).toBe('ready');expect(plain.requests()).toBe(0);
     const b=browser();new Function('window',viewerBridgeSource())(b.host);
-    await b.consume();b.frame();b.frame();b.geometry();b.present();b.frame();
+    b.geometry();b.present();b.frame();
     expect(b.states().at(-1).state).toBe('ready');
 });
 
 
-test('public chat requires ready privacy and geometry, known roster identity and bounded deduplication',async()=>{
+test('public chat requires ready geometry, known roster identity and bounded deduplication',async()=>{
  const b=browser();class Socket {listeners=new Map<string,Function[]>();constructor(..._args:any[]){}addEventListener(t:string,fn:Function){this.listeners.set(t,[...(this.listeners.get(t)||[]),fn]);}message(m:any){for(const f of this.listeners.get('message')||[])f({data:JSON.stringify(m)});}}
  b.host.WebSocket=Socket;installViewerBridge(b.host);const socket=new b.host.WebSocket('wss://rs-sdk-demo.fly.dev/worldfeed');
  socket.message({t:'roster',p:[[7,'HiddenActor',1,1,0,3],[8,'Worker',1,1,0,3]]});
@@ -178,8 +153,8 @@ test('public chat requires ready privacy and geometry, known roster identity and
  await b.consume();b.geometry();b.present();b.frame();b.frame();b.frame();
  const packet={t:'tick',k:2,p:[{i:7,ch:'Hello HiddenActor'},{i:8,ch:'Hello'},{i:999,ch:'Unknown identity'}]};socket.message(packet);socket.message(packet);
  const messages=b.messages.filter(m=>m.data.atlasChat);expect(messages).toHaveLength(2);
- expect(messages[0]!.data.atlasChat).toEqual({key:'2:7:Hello ⟦MAIN⟧',name:'⟦MAIN⟧',text:'Hello ⟦MAIN⟧'});
- expect(messages[1]!.data.atlasChat.name).toBe('Worker');expect(JSON.stringify(messages)).not.toContain('HiddenActor');
+ expect(messages[0]!.data.atlasChat).toEqual({key:'2:7:Hello HiddenActor',name:'HiddenActor',text:'Hello HiddenActor'});
+ expect(messages[1]!.data.atlasChat.name).toBe('Worker');
  expect(messages.every(m=>m.origin==='http://localhost:3102')).toBe(true);
 });
 
@@ -192,38 +167,21 @@ test('native world-map open and close are relayed only after the viewer is ready
  open=false;relay();expect(b.messages.at(-1)!.data).toEqual({atlasWorldMap:false});
 });
 
-test('a hosted hash list renames the matching player before the viewer reads the feed and never needs the name',async()=>{
- const b=browser(['h:afac05c6'],'http://localhost:3102/sub/api/hidden-names');
- class Socket {listeners:Function[]=[];handler:any=null;constructor(..._args:any[]){}addEventListener(t:string,fn:Function){if(t==='message')this.listeners.push(fn);}
-  get onmessage(){return this.handler;}set onmessage(fn:any){this.handler=fn;}
-  message(m:any){const e={data:JSON.stringify(m),origin:'wss://x'};for(const f of this.listeners)f(e);this.handler?.(e);}}
- b.host.WebSocket=Socket;b.host.MessageEvent=class {data:string;origin:string;constructor(_t:string,init:any){this.data=init.data;this.origin=init.origin;}};
- installViewerBridge(b.host);
- expect(await (await b.host.fetch('http://localhost:3102/sub/api/hidden-names')).json()).toEqual(['Hidden']);
- const socket:any=new b.host.WebSocket('wss://rs-sdk-demo.fly.dev/worldfeed'),seen:string[]=[];socket.onmessage=(e:any)=>seen.push(e.data);
- socket.message({t:'roster',p:[[7,'HiddenActor',1,1,0,3],[8,'Worker',1,1,0,3]]});
- socket.message({t:'tick',k:3,p:[{i:7,ch:'hi hiddenactor'}]});
- expect(seen.join('')).not.toMatch(/hiddenactor/i);expect(JSON.parse(seen[0]!).p[0][1]).toBe('Hidden');expect(JSON.parse(seen[0]!).p[1][1]).toBe('Worker');
- b.frame();b.frame();b.geometry();b.present();b.frame();expect(b.states().at(-1).state).toBe('ready');
- expect(JSON.stringify(b.messages)).not.toMatch(/hiddenactor/i);
-});
-
-test('a roster that arrives before the hash list loads waits, then reaches the viewer renamed; chat never names the player',async()=>{
- const b=browser(['h:afac05c6'],'http://localhost:3102/sub/api/hidden-names');
+test('the viewer reads each feed message at once, with every player name as the feed sends it',async()=>{
+ const b=browser();
  class Socket {listeners:Function[]=[];handler:any=null;constructor(..._args:any[]){}addEventListener(t:string,fn:Function){if(t==='message')this.listeners.push(fn);}
   get onmessage(){return this.handler;}set onmessage(fn:any){this.handler=fn;}
   message(m:any){const e={data:JSON.stringify(m),origin:'wss://x'};for(const f of this.listeners)f(e);this.handler?.(e);}}
  b.host.WebSocket=Socket;b.host.MessageEvent=class {data:string;origin:string;constructor(_t:string,init:any){this.data=init.data;this.origin=init.origin;}};
  installViewerBridge(b.host);
  const socket:any=new b.host.WebSocket('wss://rs-sdk-demo.fly.dev/worldfeed'),seen:string[]=[];socket.onmessage=(e:any)=>seen.push(e.data);
- socket.message({t:'roster',p:[[7,'HiddenActor',1,1,0,3],[8,'Worker',1,1,0,3]]});
- expect(seen).toEqual([]);
- await (await b.host.fetch('http://localhost:3102/sub/api/hidden-names')).json();
- expect(seen).toHaveLength(1);expect(JSON.parse(seen[0]!).p[0][1]).toBe('Hidden');
- b.frame();b.frame();b.geometry();b.present();b.frame();expect(b.states().at(-1).state).toBe('ready');
- socket.message({t:'tick',k:4,p:[{i:7,ch:'I am HiddenActor'}]});
- const chat=b.messages.filter(m=>m.data.atlasChat);expect(chat).toHaveLength(1);
- expect(JSON.stringify(chat)).not.toMatch(/hiddenactor/i);expect(seen.join('')).not.toMatch(/hiddenactor/i);
+ socket.message({t:'roster',p:[[7,'Haggis',1,1,0,3],[8,'IronHaggis',1,1,0,3]]});
+ expect(seen).toHaveLength(1);expect(JSON.parse(seen[0]!).p.map((p:any)=>p[1])).toEqual(['Haggis','IronHaggis']);
+ b.geometry();b.present();b.frame();expect(b.states().at(-1).state).toBe('ready');
+ expect(b.messages.filter(m=>m.data.atlasRoster).at(-1)!.data.atlasRoster.players.map((p:any)=>p[0])).toEqual(['Haggis','IronHaggis']);
+ socket.message({t:'tick',k:4,p:[{i:8,ch:'I am IronHaggis'}]});
+ expect(b.messages.filter(m=>m.data.atlasChat).map(m=>m.data.atlasChat)).toEqual([{key:'4:8:I am IronHaggis',name:'IronHaggis',text:'I am IronHaggis'}]);
+ expect(JSON.stringify(b.messages)).not.toContain('⟦');
 });
 
 test('the 3D camera reaches the page after readiness, and the page presses the hidden minimap buttons', async () => {
@@ -319,7 +277,7 @@ test('after a page follow the opponent is the new player\'s, though the viewer U
  expect(opp().at(-1)).toEqual({kind:'npc',type:27,hp:[3,5]});
 });
 
-test('opponent information: the followed player\'s target after a hit, renamed when hidden, cleared when it stops facing',async()=>{
+test('opponent information: the followed player\'s target after a hit, by name, cleared when it stops facing',async()=>{
  const b=browser();class Socket {listeners=new Map<string,Function[]>();constructor(..._args:any[]){}addEventListener(t:string,fn:Function){this.listeners.set(t,[...(this.listeners.get(t)||[]),fn]);}message(m:any){for(const f of this.listeners.get('message')||[])f({data:JSON.stringify(m)});}}
  b.host.WebSocket=Socket;installViewerBridge(b.host);b.host.location.href+='&follow=Worker';const socket=new b.host.WebSocket('wss://rs-sdk-demo.fly.dev/worldfeed');
  socket.message({t:'roster',p:[[7,'HiddenActor',1,1,0,3],[8,'Worker',1,1,0,3]]});
@@ -330,7 +288,7 @@ test('opponent information: the followed player\'s target after a hit, renamed w
  socket.message({t:'tick',k:2,n:[{i:23,hm:[[3,1]],hp:[9,12]}]});expect(opp()).toEqual([{kind:'npc',type:26,hp:[9,12]}]);
  socket.message({t:'tick',k:3,n:[{i:23,hm:[[3,1]],hp:[9,12]}]});expect(opp()).toHaveLength(1);
  socket.message({t:'tick',k:4,p:[{i:8,fe:32768+7},{i:7,hm:[[2,1]],hp:[5,10]}]});
- expect(opp()[1]).toEqual({kind:'player',name:'⟦MAIN⟧',hp:[5,10]});expect(JSON.stringify(b.messages)).not.toContain('HiddenActor');
+ expect(opp()[1]).toEqual({kind:'player',name:'HiddenActor',hp:[5,10]});
  socket.message({t:'tick',k:5,p:[{i:8,fe:-1}]});expect(opp()[2]).toBeNull();
 });
 
@@ -379,7 +337,7 @@ test('a roster held past the 30 s limit is dropped at the ready state',async()=>
  try{await b.consume();b.geometry();b.present();b.frame();b.frame();b.frame();}finally{Date.now=now;}
  expect(b.states().at(-1).state).toBe('ready');expect(b.messages.some(m=>m.data.atlasRoster)).toBe(false);
 });
-test('the roster reaches the page live, with the hidden account as the mark only',async()=>{
+test('the roster reaches the page live, every player by name',async()=>{
  const b=browser();class Socket {listeners=new Map<string,Function[]>();constructor(..._args:any[]){}addEventListener(t:string,fn:Function){this.listeners.set(t,[...(this.listeners.get(t)||[]),fn]);}message(m:any){for(const f of this.listeners.get('message')||[])f({data:JSON.stringify(m)});}}
  b.host.WebSocket=Socket;installViewerBridge(b.host);const socket=new b.host.WebSocket('wss://rs-sdk-demo.fly.dev/worldfeed');
  socket.message({t:'roster',p:[[7,'HiddenActor',3200,3200,0,126],[8,'Worker',3201,3201,0,50]]});expect(b.messages.some(m=>m.data.atlasRoster)).toBe(false);
@@ -388,8 +346,7 @@ test('the roster reaches the page live, with the hidden account as the mark only
  expect(b.messages.filter(m=>m.data.atlasRoster)).toHaveLength(1);
  socket.message({t:'roster',p:[[7,'HiddenActor',3200,3200,0,126],[8,'Worker',3201,3201,0,50],[9,'Bad',null,3,0,1]]});
  const rosters=b.messages.filter(m=>m.data.atlasRoster);expect(rosters).toHaveLength(2);
- for(const r of rosters)expect(r.data.atlasRoster.players).toEqual([['⟦MAIN⟧',3200,3200,0,126],['Worker',3201,3201,0,50]]);
- expect(JSON.stringify(rosters)).not.toContain('HiddenActor');
+ for(const r of rosters)expect(r.data.atlasRoster.players).toEqual([['HiddenActor',3200,3200,0,126],['Worker',3201,3201,0,50]]);
 });
 test('a roster change frame reaches the viewer as it is and the page as a full roster',async()=>{
  const b=browser();class Socket {
@@ -408,25 +365,6 @@ test('a roster change frame reaches the viewer as it is and the page as a full r
  // A second change builds on the rows the bridge holds.
  socket.message({t:'roster',k:30,d:1,lv:[],j:[],m:[[9,3101,3102,0,4]],npcs:5});
  expect(b.messages.filter(m=>m.data.atlasRoster).at(-1)!.data.atlasRoster.players).toEqual([['Worker',3205,3206,1,50],['Joiner',3101,3102,0,4]]);
-});
-test('a hash-listed player who joins in a change frame is renamed before the viewer reads it',async()=>{
- const { saltedNameHash } = await import('./tools/export-viewer');
- for (const entry of ['h:afac05c6', saltedNameHash('HiddenActor', '0123456789abcdef0123456789abcdef')]) {
-  const b=browser([entry],'http://localhost:3102/sub/api/hidden-names');
-  class Socket {listeners:Function[]=[];handler:any=null;constructor(..._args:any[]){}addEventListener(t:string,fn:Function){if(t==='message')this.listeners.push(fn);}
-   get onmessage(){return this.handler;}set onmessage(fn:any){this.handler=fn;}
-   message(m:any){const e={data:JSON.stringify(m),origin:'wss://x'};for(const f of this.listeners)f(e);this.handler?.(e);}}
-  b.host.WebSocket=Socket;b.host.MessageEvent=class {data:string;origin:string;constructor(_t:string,init:any){this.data=init.data;this.origin=init.origin;}};
-  installViewerBridge(b.host);await (await b.host.fetch('http://localhost:3102/sub/api/hidden-names')).json();
-  const socket:any=new b.host.WebSocket('wss://rs-sdk-demo.fly.dev/worldfeed'),seen:string[]=[];socket.onmessage=(e:any)=>seen.push(e.data);
-  b.frame();b.frame();b.geometry();b.present();b.frame();
-  socket.message({t:'roster',k:10,p:[[8,'Worker',1,1,0,3]],npcs:0});
-  socket.message({t:'roster',k:20,d:1,lv:[],j:[[7,'HiddenActor',2,2,0,3]],m:[],npcs:0});
-  socket.message({t:'tick',k:21,p:[{i:7,ch:'hi hiddenactor'}]});
-  expect(JSON.parse(seen[1]!).j[0][1]).toBe('Hidden');expect(seen.join('')).not.toMatch(/hiddenactor/i);
-  expect(b.messages.filter(m=>m.data.atlasRoster).at(-1)!.data.atlasRoster.players).toEqual([['Worker',1,1,0,3],['⟦MAIN⟧',2,2,0,3]]);
-  expect(JSON.stringify(b.messages)).not.toMatch(/hiddenactor/i);
- }
 });
 test('a hidden tab gets no roster from the feed: the bridge sends none and keeps its rows for the next change',async()=>{
  const b=browser();class Socket {listeners=new Map<string,Function[]>();constructor(..._args:any[]){}addEventListener(t:string,fn:Function){this.listeners.set(t,[...(this.listeners.get(t)||[]),fn]);}message(m:any){for(const f of this.listeners.get('message')||[])f({data:JSON.stringify(m),origin:'wss://x'});}}
@@ -465,7 +403,8 @@ function multiBridge(href=''){
 
 test('the multi-view messages reach the viewer only from the page and only as a list of at most 16 names',()=>{
  const b=multiBridge();
- expect(b.send({multi:['Ann','Bob 2','⟦MAIN⟧']})).toBe(true);
+ expect(b.send({multi:['Ann','Bob 2','IronHaggis']})).toBe(true);
+ expect(b.send({multi:['⟦MAIN⟧']})).toBe(false);
  expect(b.send({multi:[]})).toBe(true);
  expect(b.send({multi:Array.from({length:16},(_,i)=>'Bot'+i),multiDistance:48})).toBe(true);
  expect(b.send({multi:Array.from({length:17},(_,i)=>'Bot'+i)})).toBe(false);
@@ -489,9 +428,8 @@ test('a click in a view of the wall tells the page the asked name and the view n
  // A drag, a press on a control, another button, and a press that ends in another view are not clicks.
  b.click(50,70);b.click(50,50,'INPUT');b.click(50,50,'CANVAS',2);b.click(50,150);
  expect(b.picks()).toHaveLength(2);
- // A hidden name leaves the viewer as the mark.
- b.click(150);expect(b.picks().at(-1)).toEqual({viewerMultiPick:'⟦MAIN⟧',index:1});
- expect(JSON.stringify(b.picks())).not.toContain('HiddenActor');
+ // Every name leaves the viewer as it was asked.
+ b.click(150);expect(b.picks().at(-1)).toEqual({viewerMultiPick:'HiddenActor',index:1});
  // The views must be the asked ones: no report while the count differs, and none after the wall closes.
  b.panes(2);b.click(50);b.panes(3);b.send({multi:[]});b.click(50);
  expect(b.picks()).toHaveLength(3);
@@ -499,11 +437,11 @@ test('a click in a view of the wall tells the page the asked name and the view n
 
 test('the tiling messages reach the viewer only from the page and only with values in range',()=>{
  const b=multiBridge();
- for(const good of [{mode:'grid'},{mode:'main',main:'Ann',gap:4,ratio:0.62,animate:true,color:'#1e1e1e'},{main:'⟦MAIN⟧'},{main:3},{gap:0},{gap:24},{ratio:0.5},{ratio:0.8},{animate:false},{}])expect(b.send({multiLayout:good})).toBe(true);
+ for(const good of [{mode:'grid'},{mode:'main',main:'Ann',gap:4,ratio:0.62,animate:true,color:'#1e1e1e'},{main:'IronHaggis'},{main:3},{gap:0},{gap:24},{ratio:0.5},{ratio:0.8},{animate:false},{}])expect(b.send({multiLayout:good})).toBe(true);
  for(const bad of [{mode:'spiral'},{mode:1},{main:'<b>'},{main:16},{main:-1},{main:1.5},{gap:25},{gap:-1},{gap:2.5},{gap:'4'},{ratio:0.49},{ratio:0.81},{ratio:'0.6'},{animate:1},{color:'red'},{color:'#12345'},{color:'#1e1e1e;x'},{mode:'grid',extra:1},{__proto__:null,toString:1},['grid'],'grid',null,5])expect(b.send({multiLayout:bad})).toBe(false);
- expect(b.send({multiOrder:['Bob','Ann','⟦MAIN⟧']})).toBe(true);
+ expect(b.send({multiOrder:['Bob','Ann','Haggis']})).toBe(true);
  for(const bad of [['Ann','ann'],['<b>'],'Ann',null,Array.from({length:17},(_,i)=>'Bot'+i)])expect(b.send({multiOrder:bad})).toBe(false);
- for(const good of ['Ann','⟦MAIN⟧',0,15])expect(b.send({multiFocus:good})).toBe(true);
+ for(const good of ['Ann','Haggis',0,15])expect(b.send({multiFocus:good})).toBe(true);
  for(const bad of ['<b>','ThirteenChars',16,-1,1.5,null,['Ann']])expect(b.send({multiFocus:bad})).toBe(false);
  expect(b.send({multiChrome:false})).toBe(true);expect(b.send({multiChrome:true})).toBe(true);
  for(const bad of [0,'false',null])expect(b.send({multiChrome:bad})).toBe(false);

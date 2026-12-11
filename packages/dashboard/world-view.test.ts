@@ -123,7 +123,7 @@ async function nativeLookup(world:any,seen:any,name='ProbeFriend'){
  let calls=0;
  const hit={name:'ProbeFriend',rows:lookupRows,at:7,worn:lookupWorn,wornAt:8};
  const url=new URL('http://dashboard.test/api/player?name='+encodeURIComponent(name));
- const env={url,req:new Request(url,{headers:{'sec-fetch-site':'same-origin'}}),MAIN:'PrivateMain',world,roster:new Map(seen?[['probefriend',seen]]:[]),lookupView,Date:{now:()=>now},Response,
+ const env={url,req:new Request(url,{headers:{'sec-fetch-site':'same-origin'}}),world,roster:new Map(seen?[['probefriend',seen]]:[]),lookupView,Date:{now:()=>now},Response,
   lookupPlayer:async()=>{calls++;return hit;}};
  const response=await new Function(...Object.keys(env),playerRoute)(...Object.values(env)) as Response;
  return {status:response.status,body:await response.json(),calls};
@@ -137,22 +137,22 @@ test('the native lookup endpoint binds presence to the actual connected feed obs
  }
 });
 
-test('native player-route validation and hidden-account privacy run before lookup or presence projection',async()=>{
- for(const name of ['PrivateMain','pRiVaTe_MaIn']){
-  const result=await nativeLookup({connected:true,tickAt:now},seenPlayer,name);expect(result.status).toBe(404);expect(result.calls).toBe(0);expect(result.body).toEqual({error:'not available'});
+test('native player-route validation runs before lookup or presence projection; the main account and IronHaggis look up like any name',async()=>{
+ for(const name of ['Haggis','IronHaggis']){
+  const result=await nativeLookup({connected:true,tickAt:now},seenPlayer,name);expect(result.status).toBe(200);expect(result.calls).toBe(1);
  }
  const invalid=await nativeLookup({connected:true,tickAt:now},seenPlayer,'<invalid>');expect(invalid.status).toBe(400);expect(invalid.calls).toBe(0);expect(invalid.body).not.toHaveProperty('rows');
 });
 
-test('death-recap route blocks normalized variants of the hidden main account',async()=>{
- const start=serverSource.indexOf("        if (url.pathname === '/api/death-recap') {"),end=serverSource.indexOf("        if (url.pathname === '/api/hidden-names')",start);
+test('death-recap route refuses a malformed name and reads the main account and IronHaggis like any account',async()=>{
+ const start=serverSource.indexOf("        if (url.pathname === '/api/death-recap') {"),end=serverSource.indexOf("        if (url.pathname === '/api/gear-catalog')",start);
  const route=serverSource.slice(start,end);
- for(const name of ['PrivateMain','Private_Main','Private Main','<bad>']){
+ for(const [name,status,reads] of [['<bad>',404,false],['Haggis',200,true],['IronHaggis',200,true]] as const){
   let called=false;
-  const env={url:new URL('http://dashboard.test/api/death-recap?name='+encodeURIComponent(name)),MAIN:'PrivateMain',Response,recapCache:new Map(),root:'',world:{tickMs:400},isLocalServer:()=>false,deathRecap:()=>{called=true;return null;}};
+  const env={url:new URL('http://dashboard.test/api/death-recap?name='+encodeURIComponent(name)),Response,recapCache:new Map(),root:'',world:{tickMs:400},isLocalServer:()=>false,deathRecap:()=>{called=true;return null;}};
   const res=await new Function(...Object.keys(env),route)(...Object.values(env)) as Response;
-  expect(res.status).toBe(404);
-  expect(called).toBe(false);
+  expect(res.status).toBe(status);
+  expect(called).toBe(reads);
  }
 });
 
@@ -193,7 +193,7 @@ test('value boards: rank, name and exact value per row; only the first table (Ru
     expect(valueBoardRows(runite).map(r => [r.rank, r.name, r.value])).toEqual([[1, 'xulvexi', 2463], [2, 'goo001', 1948]]);
 });
 
-test('wilderness danger bands, rev-289 hotspots and bot pathing overlays obey boundaries and main-account hiding', () => {
+test('wilderness danger bands, rev-289 hotspots and bot pathing overlays obey boundaries and name every account', () => {
     expect(WILDERNESS_BANDS.map(b => [b.id, b.minWild, b.maxWild, b.zMin, b.zMax])).toEqual([
         ['tele', 1, 20, 3520, 3680],
         ['glory', 21, 30, 3680, 3760],
@@ -219,9 +219,8 @@ test('wilderness danger bands, rev-289 hotspots and bot pathing overlays obey bo
         { name: 'PracticeBot', practice: true, pos: { x: 3094, z: 3530, level: 0 }, target: { x: 3067, z: 3856 } },
     ];
     expect(botPathOverlays(bots).map(p => [p.name, p.band, p.wild, p.label])).toEqual([
-        ['main', 'tele', 12, 'Chaos Temple'],
+        ['Haggis', 'tele', 12, 'Chaos Temple'],
         ['Roamer1', 'deep', 55, 'Mage Bank / Arena'],
     ]);
-    expect(botPathOverlays(bots, { publicView: true }).map(p => p.name)).toEqual(['Roamer1']);
     expect(wildernessOverlayData().hotspots).toHaveLength(6);
 });
