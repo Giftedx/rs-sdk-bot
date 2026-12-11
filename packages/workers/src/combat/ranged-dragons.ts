@@ -498,7 +498,9 @@ async function collectCampArrows(
     stop: () => boolean,
     ready: () => boolean,
 ): Promise<number> {
-    const piles = () => selectCampArrowPiles(s.sdk.getGroundItems().filter(i => canSessionLootGroundItem(s, i)), safe, arrowId);
+    // A pile the loot guard refuses at send time stays refused for this pass: skip it and take the next pile.
+    const refused = new Set<string>();
+    const piles = () => selectCampArrowPiles(s.sdk.getGroundItems().filter(i => !refused.has(`${i.x},${i.z}`) && canSessionLootGroundItem(s, i)), safe, arrowId);
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const freeSlot = () => s.sdk.getInventory().length < 28 || s.sdk.getInventory().some(i => i.id === arrowId);
     if (hp() < 50 || !freeSlot() || piles().length === 0 || ready()) {
@@ -520,7 +522,11 @@ async function collectCampArrows(
             const pile = piles()[0];
             if (!pile) break;
             const held0 = heldCount(s, arrowId);
-            if (!(await s.sdk.sendPickup(pile.x, pile.z, pile.id)).success) { console.log("RANGED_DRAGONS_ARROW_PICK pickup-refused " + JSON.stringify(pile)); break; }
+            if (!(await s.sdk.sendPickup(pile.x, pile.z, pile.id)).success) {
+                console.log("RANGED_DRAGONS_ARROW_PICK pickup-refused " + JSON.stringify(pile));
+                refused.add(`${pile.x},${pile.z}`);
+                continue;
+            }
             await waitUntil(s, () => danger() || ready() || heldCount(s, arrowId) > held0 || !s.sdk.getGroundItems().some(i => i.id === arrowId && i.x === pile.x && i.z === pile.z), { timeoutTicks: 12 });
             if (heldCount(s, arrowId) <= held0 && !ready()) { console.log("RANGED_DRAGONS_ARROW_PICK no-gain " + JSON.stringify({ pile, danger: danger(), inv: s.sdk.getInventory().length })); break; }
         }
