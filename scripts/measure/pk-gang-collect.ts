@@ -9,7 +9,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { RosterFeed, type RosterRow } from '../../packages/core/src/roster-feed';
-import { gameDialAddress } from '../../packages/core/src/websocket-proxy';
+import { gameDialAddress, LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 
 export type Rect = { x: number; z: number; w: number; h: number };
 // The gang's post (research/pvp-fight-loop.md): the rectangle with no name online.
@@ -56,7 +56,7 @@ if (import.meta.main) {
     // A new file starts with a new subscription: the server then sends each player of the rectangle in full.
     const rotate = () => { fileAt = Date.now(); file = join(dir, `feed-${fileAt}.jsonl`); };
     const connect = () => {
-        const feed = new RosterFeed(), sock = new WebSocket(process.env.FEED_URL ?? gameDialAddress('wss://rs-sdk-demo.fly.dev/worldfeed'));
+        const feed = new RosterFeed(), sock = new WebSocket(process.env.FEED_URL ?? gameDialAddress(`wss://${LIVE_SERVER}/worldfeed`));
         ws = sock;
         sock.onopen = () => { wait = 5_000; rotate(); sock.send(JSON.stringify({ t: 'roster', on: true })); sub(rect ?? followRect([])); };
         sock.onmessage = e => {

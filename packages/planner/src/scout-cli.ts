@@ -1,8 +1,9 @@
+import { LIVE_BASE } from '../../core/src/websocket-proxy';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fetchBoard, observeProfile, type BoardRow } from './scout';
 
-// Usage: bun packages/planner/src/scout-cli.ts [base=https://rs-sdk-demo.fly.dev] (--out=path | --dry-run) [--fresh-account=name ...] [--max-age-ms=N]
+// Usage: bun packages/planner/src/scout-cli.ts [base=LIVE_BASE] (--out=path | --dry-run) [--fresh-account=name ...] [--max-age-ms=N]
 // Saves a complete snapshot of the time-ranked boards. One request per board,
 // one second apart. Category ids: skill index + 1 from server/engine/src/web/utils.ts:80 SKILL_NAMES
 // (indices 18 and 19 are empty); Quest Points is 100 (utils.ts:91).
@@ -15,7 +16,7 @@ const SKILLS = ['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer'
 export type ScoutArgs = { base: string; output?: string; freshAccounts: string[]; maxAgeMs?: number; dryRun?: boolean };
 
 export function parseScoutArgs(args: readonly string[]): ScoutArgs {
-    const base = args.find(a => !a.startsWith('--')) ?? 'https://rs-sdk-demo.fly.dev';
+    const base = args.find(a => !a.startsWith('--')) ?? LIVE_BASE;
     const freshAccounts = [...new Set(args.filter(a => a.startsWith('--fresh-account=')).map(a => a.slice('--fresh-account='.length).toLowerCase()))];
     if (freshAccounts.some(name => !/^[a-z0-9]{1,12}$/.test(name))) throw Error('invalid fresh account name');
     const output = args.find(a => a.startsWith('--out='))?.slice('--out='.length);

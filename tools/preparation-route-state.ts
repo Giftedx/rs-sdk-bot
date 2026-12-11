@@ -1,4 +1,5 @@
 // Helper for tools/preparation-report.ts: resolves observed route resources from account snapshots.
+import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import type {RouteResources} from '../packages/planner/src/supply-route';
@@ -7,7 +8,7 @@ export type RouteActor={name:string;server?:string;at:number|null;inventory:unkn
 // Input is the report's account snapshot, never route-request assertions. Notes
 // keep their exact raw IDs: a noted rope cannot satisfy a carried rope gate.
 export function observedRouteResources(actor:RouteActor|undefined,name:string|undefined,server:string|undefined,now:number,tokens:string[],reserved?:Record<string,number>){
- const current=!!actor&&!!name&&actor.name.toLowerCase()===name.toLowerCase()&&actor.server==='rs-sdk-demo.fly.dev'&&server===actor.server
+ const current=!!actor&&!!name&&actor.name.toLowerCase()===name.toLowerCase()&&actor.server===LIVE_SERVER&&server===actor.server
   &&Number.isSafeInteger(actor.at)&&actor.at!>0&&actor.at!<=now&&now-actor.at!<=300000;
  const items=JSON.parse(readFileSync(resolve(import.meta.dir,'../knowledge/items.json'),'utf8')) as {id:number;debugname:string}[];
  const names=new Map(items.map(i=>[i.id,i.debugname]));

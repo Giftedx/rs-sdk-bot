@@ -1,5 +1,6 @@
 // Live item-source adapter: enriches knowledge/item-sources with owned fleet stock and .practice/market-all.json quotes.
 // Usage: bun tools/item-sources.ts [--market <file>] [--owned] [--practice <dir>] [--out <file>]
+import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { FLEET_DIR, mySide } from '../packages/core/src/fleet';
@@ -9,7 +10,6 @@ import { knowledgeDir } from '../packages/knowledge/src/paths';
 import { marketQuotes } from '../scripts/market-cache';
 
 const repoRoot = resolve(import.meta.dir, '..');
-const LIVE_SERVER = 'rs-sdk-demo.fly.dev';
 const json = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
 
 // Read local status files and synced fleet snapshots using canonical owner/freshness rules before aggregating stock.

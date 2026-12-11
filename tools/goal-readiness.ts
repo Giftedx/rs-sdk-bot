@@ -1,4 +1,5 @@
 // Report: summarizes quest and item unlocks held by an owned account from observed state.
+import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import {questDefinitions} from '../packages/core/src/quest-status';
 import {requirements,type Requirement,type Truth} from '../packages/planner/src/requirements';
 
@@ -14,7 +15,7 @@ export const UNLOCKS:Record<string,Requirement>={
 };
 export function goalReadiness(s:any,expectedName:string,now:number){
  const fresh=(at:any)=>Number.isFinite(at)&&at>0&&at<=now&&now-at<300000;
- const valid=s?.name?.toLowerCase()===expectedName.toLowerCase()&&s.server==='rs-sdk-demo.fly.dev'&&!s.practice&&fresh(s.at);
+ const valid=s?.name?.toLowerCase()===expectedName.toLowerCase()&&s.server===LIVE_SERVER&&!s.practice&&fresh(s.at);
  const full=s&&Object.hasOwn(s,'questJournal');
  const questsAt=s&&Object.hasOwn(s,'questsAt')?s.questsAt:full?null:s?.at;
  const observed=full?s.questJournal:s?.quests;

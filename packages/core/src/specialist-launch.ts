@@ -1,3 +1,4 @@
+import { LIVE_BASE, LIVE_SERVER } from './websocket-proxy';
 import {existsSync, readFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {ownerPlanPath} from './plan-lock';
@@ -14,7 +15,6 @@ const jobAccounts = (job: any): string[] => (job?.accounts ?? [job?.account]).fi
 import {isActiveSpecialist, SPECIALIST_BOARDS} from './specialist-boards';
 export {isActiveSpecialist, SPECIALIST_BOARDS};
 const HOUR = 3_600_000;
-const LIVE_SERVER = 'rs-sdk-demo.fly.dev';
 const FIRST_LOGIN_MS = 600_000;
 export const MAX_SPECIALIST_RUN_MS = 86_400_000;
 const evidencePath = (account:string) => `.practice/specialist-launch/${account.toLowerCase()}.json`;
@@ -40,7 +40,7 @@ export function evaluateSpecialist(root:string, account:string, runId:string, so
     const context=specialistContext(name,source,mission,plan.requirements);
     if(plan.context!==context)throw Error('route or supply requirements changed');
     const snapshot=read(resolveSpecialistHiscoresRel(root)), at=Date.parse(snapshot.takenAt);
-    if(snapshot.base!=='https://rs-sdk-demo.fly.dev' || snapshot.tickMs!==400 || !fresh(at,now,HOUR))
+    if(snapshot.base!==LIVE_BASE || snapshot.tickMs!==400 || !fresh(at,now,HOUR))
         throw Error('need a live 400 ms hiscore snapshot under one hour old');
     const boards=snapshot.boards?.filter((b:any)=>b.board===board.name && b.category===board.category);
     const rows=boards?.[0]?.rows;

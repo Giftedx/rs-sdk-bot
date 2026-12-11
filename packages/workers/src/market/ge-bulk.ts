@@ -7,7 +7,7 @@ import { inProcessSdkConfig, type Session } from '../../../core/src/inprocess';
 import { baseId, objPack } from '../../../core/src/obj-pack';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
-import { gameDialAddress } from '../../../core/src/websocket-proxy';
+import { gameDialAddress, LIVE_BASE } from '../../../core/src/websocket-proxy';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { MarketClient } from '../../../../vendor/rs-sdk/sdk/market';
 import { runMarketBankProfile } from './bank-runner';
@@ -1250,7 +1250,6 @@ export async function runBankSeller(
 
 // --- Shop to Bid (from scripts/shop-to-bid.ts) ---
 
-const DEMO = 'https://rs-sdk-demo.fly.dev';
 export const GE_SPOT = { x: 3184, z: 3440, level: 0 };
 export const CHUNK = 50;
 export const TRICKLE = 10;
@@ -1316,7 +1315,7 @@ const toQuote = (j: any): Quote => ({
 });
 
 export async function fetchQuote(item: number, get: Get = getJson): Promise<Quote> {
-    const j = await get(gameDialAddress(`${DEMO}/api/market/items/${item}`));
+    const j = await get(gameDialAddress(`${LIVE_BASE}/api/market/items/${item}`));
     if (j?.id !== item || typeof j.name !== 'string' || !Number.isSafeInteger(j.basePrice)) throw Error(`invalid market quote for ${item}`);
     return toQuote(j);
 }
@@ -1324,7 +1323,7 @@ export async function fetchQuote(item: number, get: Get = getJson): Promise<Quot
 export async function fetchMarket(get: Get = getJson, pause = (ms: number) => Bun.sleep(ms)): Promise<Quote[]> {
     const all: Quote[] = [];
     for (let offset = 0, total = 1; offset < total; offset += 100) {
-        const j = await get(gameDialAddress(`${DEMO}/api/market/items?limit=100&offset=${offset}`));
+        const j = await get(gameDialAddress(`${LIVE_BASE}/api/market/items?limit=100&offset=${offset}`));
         if (!Number.isSafeInteger(j?.total) || !Array.isArray(j.items)) throw Error('invalid market page');
         total = Math.min(j.total, 5000);
         all.push(...j.items.filter((i: any) => Number.isSafeInteger(i?.id) && typeof i.name === 'string' && Number.isSafeInteger(i.basePrice)).map(toQuote));

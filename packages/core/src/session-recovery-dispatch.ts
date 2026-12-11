@@ -1,3 +1,4 @@
+import { LIVE_SERVER } from './websocket-proxy';
 import {appendFileSync,existsSync,readFileSync,renameSync,rmSync,mkdirSync,writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {join,dirname} from 'node:path';
@@ -38,7 +39,7 @@ function setupCause(error:unknown){
 export function createRecoveryDispatch(options:DispatchOptions){
  const {base,server}=options,now=options.now??Date.now;
  const log=(line:string)=>{try{(options.log??console.log)(line);}catch{/* logging cannot release ownership or retry a child */}};
- if(options.nativeFixture)assertNativeFixtureRoot(base,server);else if(server!=='rs-sdk-demo.fly.dev')throw Error('recovery dispatch fixture/server boundary invalid');
+ if(options.nativeFixture)assertNativeFixtureRoot(base,server);else if(server!==LIVE_SERVER)throw Error('recovery dispatch fixture/server boundary invalid');
  const file=join(base,'.practice/swarm-repair.json'),defaultClaimed=file+'.processing';
  const maxConcurrent=Math.max(1,options.maxConcurrent??1);
  const activeMap=new Map<string,ActiveRecovery>();

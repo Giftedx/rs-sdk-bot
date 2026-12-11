@@ -1,3 +1,4 @@
+import { LIVE_SERVER } from './websocket-proxy';
 import {createHash} from 'node:crypto';
 import {readFileSync,readdirSync,realpathSync} from 'node:fs';
 import {resolve,relative,isAbsolute} from 'node:path';
@@ -59,8 +60,8 @@ export function validateSupplies(s:any,context:string,requirements:SupplyRequire
   need(catalog.some(i=>i.id===a.itemId&&(exact||key(i.name)===name)),'Unresolved supply item ID: '+a.item);
   need(typeof a.holder==='string'&&owners.has(a.holder.toLowerCase())&&a.recipient===recipient,'Unowned holder or wrong recipient');
   const b=read(a.bank),d=read(a.delivery);
-  need(b.name?.toLowerCase()===a.holder.toLowerCase()&&b.server==='rs-sdk-demo.fly.dev'&&fresh(b.bankAt,now,3600000),'Invalid staging bank observation');
-  need(d.ok===true&&d.server==='rs-sdk-demo.fly.dev'&&d.observed===true,'Delivery must record a successful observed live transfer');
+  need(b.name?.toLowerCase()===a.holder.toLowerCase()&&b.server===LIVE_SERVER&&fresh(b.bankAt,now,3600000),'Invalid staging bank observation');
+  need(d.ok===true&&d.server===LIVE_SERVER&&d.observed===true,'Delivery must record a successful observed live transfer');
   expiresAt=Math.min(expiresAt,b.bankAt+3600000,d.at+3600000);
   need(d.to?.toLowerCase()===a.holder.toLowerCase()&&owners.has(d.from?.toLowerCase())&&d.from.toLowerCase()!==d.to.toLowerCase()&&fresh(d.at,now,3600000)&&d.at<=b.bankAt,'Invalid delivery receipt');
   const count=(items:any[])=>{need(Array.isArray(items),'Missing receipt items');return items.reduce((n,i)=>{need(qty(i.count)&&Number.isSafeInteger(i.baseId??i.id),'Invalid receipt quantity/ID');return n+((i.baseId??i.id)===a.itemId?i.count:0)},0)};

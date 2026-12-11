@@ -1,5 +1,6 @@
 // Report: reconciles owned fleet gear and supplies against worker inputs and active jobs.
 // Usage: bun tools/preparation-report.ts [hiscores.json] [out.json] [route-request.json]
+import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -39,7 +40,7 @@ type ObservationSource=PreparationSource&{kind:'status'|'snapshot';side:string;o
 // Preparation uses the same account observations as the fleet planners. Input hashes bind the actual registry,
 // merged job files and selected observations; a fresh container needs no local status to retain shared stock.
 export function readPreparationInputs(options:{base?:string;fleetDir?:string;side?:string;planFile?:string;fallbackAccounts?:readonly {name:string;server:string;role:string}[]}={}){
- const base=options.base??resolve(import.meta.dir,'..'),fleetDir=options.fleetDir??FLEET_DIR(),side=options.side??mySide(),server='rs-sdk-demo.fly.dev';
+ const base=options.base??resolve(import.meta.dir,'..'),fleetDir=options.fleetDir??FLEET_DIR(),side=options.side??mySide(),server=LIVE_SERVER;
  const inputSources:Record<string,PreparationSource>={},issues:string[]=[],sources:Record<string,string>={},observationSources:Record<string,ObservationSource>={};
  const hash=(raw:string|Uint8Array)=>createHash('sha256').update(raw).digest('hex');
  const read=(path:string,key=path):string|null=>{
@@ -125,7 +126,7 @@ export function preparationGear(jobs:GearJob[],statuses:any[],ownedNames:string[
  const fresh=(at:unknown)=>typeof at==='number'&&at>0&&at<=now&&now-at<=300000;
  const latestLiveByName=new Map<string,any>();
  for(const s of statuses){
-  if(typeof s?.name!=='string'||s.server!=='rs-sdk-demo.fly.dev'||s.practice)continue;
+  if(typeof s?.name!=='string'||s.server!==LIVE_SERVER||s.practice)continue;
   const l=s.name.toLowerCase(),prior=latestLiveByName.get(l);
   if(!prior||(s.at??0)>(prior.at??0))latestLiveByName.set(l,s);
  }
@@ -175,7 +176,7 @@ const procurement=assignments.filter(j=>owned.has(j.account.toLowerCase())&&isGe
   let order:{state:string;at:number|null;age:number|null;accounting:ReturnType<typeof orderAccounting>|null;costBasis:{units:number;coins:number}|null;reason:string}={state:'unknown',at:null,age:null,accounting:null,costBasis:null,reason:'No matching dated private order journal'};
   if(journal)try{
    validateRequest(journal.request);
-   if(journal.version!==1||journal.request.actor.toLowerCase()!==j.account.toLowerCase()||journal.request.server!=='rs-sdk-demo.fly.dev'
+   if(journal.version!==1||journal.request.actor.toLowerCase()!==j.account.toLowerCase()||journal.request.server!==LIVE_SERVER
     ||journal.request.item!==itemId||journal.request.goal!==(j.env?.ORDER_KEY??'combat-sword')||!Number.isSafeInteger(journal.at)||journal.at<=0||journal.at>now
     ||!['placing','open','cancelling','collecting','settled'].includes(journal.phase))throw Error('Order identity, date or phase mismatch');
    const age=now-journal.at,accounting=orderAccounting(journal),settled=journal.phase==='settled'&&!accounting.outcomeUnresolved;
@@ -192,7 +193,7 @@ const procurement=assignments.filter(j=>owned.has(j.account.toLowerCase())&&isGe
 export function reconcilePreparation(requirements:Requirement[],statuses:any[],ownedNames:string[],now=Date.now()) {
  const owned=new Set(ownedNames.map(n=>n.toLowerCase())),latest=new Map<string,any>(),newestByAt=new Map<string,any>();
  for(const s of statuses){
-  if(typeof s?.name!=='string'||s.server!=='rs-sdk-demo.fly.dev'||s.practice)continue;
+  if(typeof s?.name!=='string'||s.server!==LIVE_SERVER||s.practice)continue;
   const name=s.name.toLowerCase();
   const prevAt=newestByAt.get(name);
   if(!prevAt||(s.at??0)>(prevAt.at??0))newestByAt.set(name,s);
@@ -308,7 +309,7 @@ if(import.meta.main){
  for(const job of plan.jobs.filter(isGeBuyJob))for(const account of gearJobAccounts(job)){
   const key=job.env?.ORDER_KEY??'combat-sword';
   if(!/^[a-z0-9]{1,12}$/i.test(account)||!/^[a-z0-9_-]{1,64}$/i.test(key)){issues.push('Invalid procurement journal identity');continue;}
-  const file=join(root,'.practice/market-orders',createHash('sha256').update('rs-sdk-demo.fly.dev').digest('hex').slice(0,12),account.toLowerCase()+'-'+key+'.json');
+  const file=join(root,'.practice/market-orders',createHash('sha256').update(LIVE_SERVER).digest('hex').slice(0,12),account.toLowerCase()+'-'+key+'.json');
   if(!existsSync(file))continue;
   try{orderJournals[account.toLowerCase()]=JSON.parse(readFileSync(file,'utf8'));orderSources[account]={path:file,sha256:hash(file)};}catch{issues.push(account+': unreadable procurement journal');}
  }

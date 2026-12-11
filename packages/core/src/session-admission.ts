@@ -1,10 +1,10 @@
+import { LIVE_SERVER } from './websocket-proxy';
 import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {liveStatusDir,statusReadDirs} from './practice-paths';
 import {readAttemptReceiptById,readLogoutProof,resolveLifecycleRoot,scanAttemptsNewestFirst,verifyLegacyLogout,type LegacyLogoutClaim} from './session-lifecycle';
 import {assertNoRecoveryLease} from './session-recovery-permit';
 import {serverTakesOver,takeoverRef,pidAlive,type TakeoverLogoutRef} from './session-takeover';
-const LIVE_SERVER='rs-sdk-demo.fly.dev';
 export type ProducerProofRef={kind:'producer';attemptId:string};
 
 export { missionSignature, successfulEnd } from './session-mission';
