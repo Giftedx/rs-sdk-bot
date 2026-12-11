@@ -104,6 +104,57 @@
       },
       "evidence": "ESTIMATE",
       "source": "Shop-rune option for magic-curse-99: combat bolts on the Ardougne cows, no armour gate. No stage plays it (scripts/ironman-live-run/plan-stages.ts has no row) and no strict route chain proves it. The optimizer runs it only when it lowers the 21-board tick sum; when another Magic 99 row runs first, this row has no Magic XP left and costs nothing."
+    },
+    {
+      "id": "smith-superheat-shop-99",
+      "label": "Ardougne Zoo Iron Superheated on the Walk to the Bank (Staff of Fire, Magic Guild Nature Runes) + Iron Platebodies at the Varrock West Anvil -> Smithing 99",
+      "guideOrder": 47.4,
+      "kind": "skill",
+      "place": "ardougne",
+      "qp": 0,
+      "requires": [],
+      "minLevel": {
+        "magic": 66,
+        "mining": 49,
+        "smithing": 33
+      },
+      "train": {
+        "skill": "smithing",
+        "toLevel": 99,
+        "xpPerTick": {
+          "floor": 85.96,
+          "realistic": 85.88,
+          "evidence": "MEASURED",
+          "source": "extra:smith-superheat-shop-99 hosted lockstep run 48850570884 (PR #2190, the stage's exact steps): Smithing 83 (329,063 XP) to 99, 794 zoo iron ores superheated on the walk to the Ardougne south bank (MINE_TRIP walk 37, mine 74, bank and cast 76 ticks for 23 ores), 135 iron platebodies at the Varrock west anvil, 119 iron bars kept; 670,000 Smithing XP. The smith step took 8,125 / 8,131 / 8,137 ticks at seeds 7, 8, 9, of which the walk to the anvil (SMITH_FURNACE_LEG walk-anvil 325 / 322 / 323) and the kit (6) are setup: 85.96 / 85.86 / 85.81 XP a tick. Realistic the pooled 2,010,000 / 23,405, floor the best seed. Side XP a Smithing XP: Mining 875 a ore x 794 / 670,000 = 1.03694; Magic 1,325 a cast (superheat.rs2 53 x 25) x 794 / 670,000 = 1.57017."
+        },
+        "side": {
+          "mining": 1.03694,
+          "magic": 1.57017
+        }
+      },
+      "setupTicks": {
+        "floor": 668,
+        "realistic": 671,
+        "evidence": "MEASURED",
+        "source": "The same run: the staff of fire bought at the Magic Guild store from the Ardougne south bank 198 ticks, the 794 nature runes 142 ticks (BANK_AT=0, one shop visit), the kit 6 ticks and the walk from Ardougne by Draynor to the Varrock west bank 322-325 ticks."
+      },
+      "coins": {
+        "shelf": [
+          {
+            "id": "magic-guild-nature",
+            "cost": 20,
+            "unitXp": 843.83
+          },
+          {
+            "id": "magic-guild-staff-of-fire",
+            "cost": 1500,
+            "unitXp": 1000000
+          }
+        ],
+        "source": "A Superheat Item costs 1 nature rune and 4 fire runes (magic_spells.dbrow); the worn staff of fire pays the fire runes. One nature rune a bar: 794 runes for 670,000 Smithing XP (843.83 XP a rune, the 119 kept bars included). Magic Guild Store (magic_guild.inv magicguildshop: naturerune 1,000, restock 1 each 300 world ticks; staff_of_fire 2, restock 1 each 1,000; magic_guild.npc sell 1000, delta 10; Magic 66 for the guild door); runes.obj naturerune cost 20, staves.obj staff of fire 1500. The run spent 70,030 coins on 794 runes and 1,500 on the staff. The staff shelf is the one magic-firebolt-shop-99 uses. Other bot farms empty the nature shelf (the live shelf store .practice/live/shop-shelves/magic_guild.json reads 0 nature runes), and an empty shelf refills at 1 rune each 300 ticks (794 runes in 238,200 ticks, logged in or not), so read the shelf before the stage."
+      },
+      "evidence": "ESTIMATE",
+      "source": "Shop-rune option for smith-iron-furnace: the same zoo iron loop with Superheat Item in place of the Al Kharid furnace, so a bar takes 1 ore (superheat.rs2 has no fail roll; a furnace iron smelt fails half the time), and each bar gives 1,325 Magic XP. A candidate stage plays it (scripts/ironman-live-run/plan-stages.ts smith-superheat-shop-99, PR #2190) from a kit preset; no strict route chain proves it. When it runs first, smith-iron-furnace has no Smithing XP left and keeps only its setup."
     }
   ]
 }
