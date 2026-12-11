@@ -14,6 +14,7 @@ import { FREE_FLOOR_GB, PRACTICE_STARTUP_GB } from '../../core/src/memory';
 import { readPracticeSave, waitPracticeSave } from './fleet-player-save';
 import { exactCoinDelta } from '../../workers/src/logistics';
 import {prepareReplayRoot,removeReplayRoot} from './replay-root';
+import { countById } from '../../core/src/inventory-count';
 
 const files = ['scripts/aio-logistics.ts', 'packages/workers/src/logistics/trade.ts', 'packages/workers/src/logistics/trade-helpers.ts', 'packages/workers/src/logistics/admission.ts', 'packages/workers/src/logistics/module.ts', 'packages/workers/test/logistics.test.ts', 'packages/practice/src/coin-courier-proof.ts', 'packages/practice/src/replay-root.ts'];
 const root = resolve(import.meta.dir, '../../..');
@@ -69,7 +70,7 @@ export function assertCoinReserveRefusal(code:number,output:string):void{
     throw Error('reserve refusal did not reach the expected bank check (exit '+code+'): '+output.trim());
 }
 type Save = ReturnType<typeof readPracticeSave>;
-const count = (s: Save, container: number) => (s.inventories[container] ?? []).filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+const count = (s: Save, container: number) => countById((s.inventories[container] ?? []), 995);
 const itemTotals = (items: { id: number; count: number }[]) => {
     const totals = new Map<number, number>();
     for (const item of items) if (item.id !== 995) totals.set(item.id, (totals.get(item.id) ?? 0) + item.count);

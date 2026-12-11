@@ -13,13 +13,14 @@ import {killTree} from '../../core/src/proc';
 import {selectQuestSweepProofEndpoints,questSweepProofAccountEnv,startQuestSweepProofStack} from './quest-sweep-proof';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import {reconcile} from '../../workers/src/bank-artisan';
+import { countWhere } from '../../core/src/inventory-count';
 const root=resolve(import.meta.dir,'../../..');
 type Save=ReturnType<typeof readPracticeSave>;
 const stock=(s:Save)=>[93,95].flatMap(k=>s.inventories[k]??[]).reduce<Record<number,number>>((a,i)=>{a[i.id]=(a[i.id]??0)+i.count;return a;},{});
 const entries=(log:string,key:string)=>log.split(/\r?\n/).filter(l=>l.startsWith(key+' ')).map(l=>{try{return JSON.parse(l.slice(key.length+1));}catch{return null;}});
 export function herbloreSavedChecks(id:string,before:Save,after:Save,log:string,exit:number){
  const success=id==='vial-shortfall',result=entries(log,'HERBLORE_RESULT').at(-1),buys=entries(log,'HERBLORE_BUY'),travel=entries(log,'HERBLORE_TRAVEL');
- const a=stock(before),b=stock(after),made=(b[121]??0)-(a[121]??0),vials=buys.filter(x=>x?.id===227).reduce((n,x)=>n+x.count,0),eyes=buys.filter(x=>x?.id===221).reduce((n,x)=>n+x.count,0);
+ const a=stock(before),b=stock(after),made=(b[121]??0)-(a[121]??0),vials=countWhere(buys, x=>x?.id===227),eyes=countWhere(buys, x=>x?.id===221);
  const cost=buys.reduce((n,x)=>n+(x?.cost??NaN),0);
  const fares=travel.reduce((n,x)=>n+(x?.coins??NaN),0);
  // The worker stops at the target level, which can fall inside a trip: that trip's unfinished potions (91) stay banked.

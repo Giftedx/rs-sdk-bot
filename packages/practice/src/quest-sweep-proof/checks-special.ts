@@ -1,5 +1,6 @@
 import {ELENA_COINS,ELENA_DUST_DOWN,ELENA_DUST_ENTRY,ELENA_DUST_FUNDS,SCORPION_COMPLETE,SCORPION_MELEE_BANK,SCORPION_RANGED_BANK,SCORPION_STRENGTH,SCORPION_TRAINED,type CaseRecord,type Save} from './fixtures';
 import {bankCount,carried,lines,sameAssets,scorpionAssets,scorpionPotionLedger,total} from './assets';
+import { sumCounts } from '../../../core/src/inventory-count';
 
 type BaseQuestChecks={
  child:boolean;
@@ -36,7 +37,7 @@ export function checkScorpionCase(id:string,before:Save,after:Save,log:string,re
    &&(after.inventories[94]??[]).some(i=>i.slot===3&&i.id===weapon&&i.count===1)
    &&(!scorpionRanged||total(before,882)===40),
   staged:laws.length>0&&laws.every(r=>r.observed&&r.after-r.before===r.count)&&laws[0].before===0
-   &&laws.reduce((n,r)=>n+r.count,0)===8&&laws.at(-1).after===8,
+   &&sumCounts(laws)===8&&laws.at(-1).after===8,
   antipoison:potion.ok&&(scorpionMelee?potion.bought===1&&antipoison.length===0:potion.bought===0&&potion.travelCoins===0
    &&antipoison.length===1&&antipoison[0].count===1&&antipoison[0].before===0&&antipoison[0].after===1
    &&antipoison[0].bankBefore===1&&antipoison[0].bankAfter===0&&antipoison[0].observed===true),

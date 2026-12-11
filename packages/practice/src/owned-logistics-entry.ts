@@ -11,6 +11,7 @@ import {killTree} from '../../core/src/proc';
 import {accountDir} from '../../core/src/session-lifecycle';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import {resolveLogisticsStep} from '../../workers/src/logistics';
+import { countById } from '../../core/src/inventory-count';
 
 const SOURCE=resolve(import.meta.dir,'../../..');
 const MODES=['coin-courier','coin-fanout','item-fanin','note-courier'] as const;
@@ -91,7 +92,7 @@ export function assertFreshOwnedActors(source:string,entry:Pick<Entry,'names'|'s
 
 type NativeSave=ReturnType<typeof readPracticeSave>;
 export function noteCourierSaveReceipt(before:NativeSave,after:NativeSave){
- const count=(save:NativeSave,container:number,id:number)=>(save.inventories[container]??[]).filter(item=>item.id===id).reduce((n,item)=>n+item.count,0);
+ const count=(save:NativeSave,container:number,id:number)=>countById((save.inventories[container]??[]), id);
  const totals=(save:NativeSave)=>{const out=new Map<number,number>();for(const container of [93,94,95])for(const item of save.inventories[container]??[])out.set(item.id,(out.get(item.id)??0)+item.count);return out;};
  const first=totals(before),last=totals(after),notesDelivered=count(before,93,1780)-count(after,93,1780);
  const assetsPreserved=[...new Set([...first.keys(),...last.keys()])].every(id=>(last.get(id)??0)===(first.get(id)??0)-(id===1780?28:0));

@@ -13,6 +13,7 @@ import {isLocalServer} from '../../core/src/localserver';
 import {capabilityRevision} from '../../core/src/worker-release';
 import {killTree} from '../../core/src/proc';
 import {levelForXp} from '../../planner/src/curve';
+import { countById } from '../../core/src/inventory-count';
 
 const root=resolve(import.meta.dir,'../../..');
 const sourceStatus=resolve(import.meta.dir,'ranged-progression-entry.json');
@@ -71,7 +72,7 @@ export function rangedPracticeTarget(fixed:number,entry:RangedComparisonEntry,en
  return target;
 }
 export function rangedPracticeCoins(entry:RangedComparisonEntry){
- const coins=[...entry.inventory,...entry.equipment,...entry.bank].filter(i=>i.id===995).reduce((sum,i)=>sum+i.count,0);
+ const coins=countById([...entry.inventory,...entry.equipment,...entry.bank], 995);
  // Preserve the fixed fixture's protected stock. A poorer captured entry never receives invented coins.
  return{spend:Math.min(500,coins),reserve:Math.max(coins>=382483?382483:0,coins-500)};
 }
@@ -113,7 +114,7 @@ export function rangedEntryProofChecks(bytes:Uint8Array,report:{entrySha256:stri
  const loaded=parseRangedEntry(bytes);if(loaded.sha256!==report.entrySha256)throw Error('frozen Ranged entry SHA-256 differs');
  return{entry:loaded.entry,supportedMethods:JSON.stringify(report.supportedMethods)===JSON.stringify(rangedSupportedMethods(loaded.entry,result,report.source,report.target))};
 }
-const total=(save:ReturnType<typeof readPracticeSave>,id:number)=>Object.values(save.inventories).flat().filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const total=(save:ReturnType<typeof readPracticeSave>,id:number)=>countById(Object.values(save.inventories).flat(), id);
 const sameItems=(actual:readonly {id:number;count:number}[],expected:readonly {id:number;count:number}[])=>{
  const counts=(rows:readonly {id:number;count:number}[])=>{
   const map=new Map<number,number>();for(const i of rows)map.set(i.id,(map.get(i.id)??0)+i.count);return JSON.stringify([...map].sort(([a],[b])=>a-b));

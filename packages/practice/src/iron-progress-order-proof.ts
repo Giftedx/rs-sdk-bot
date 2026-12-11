@@ -13,6 +13,7 @@ import {killTree} from '../../core/src/proc';
 import {workerSourceRevision} from '../../core/src/worker-release';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import { FREE_FLOOR_GB, PRACTICE_STARTUP_GB } from '../../core/src/memory';
+import { countById } from '../../core/src/inventory-count';
 
 type Save=ReturnType<typeof readPracticeSave>;
 const root=resolve(import.meta.dir,'../../..');
@@ -36,8 +37,8 @@ export async function startIronProofStack(p:ProofEndpoints,start?:(opts:StackOpt
 }
 const source=()=>({runtime:workerSourceRevision(),files:Object.fromEntries([...owned,...serverFiles].map(p=>[p,createHash('sha256').update(readFileSync(join(root,p))).digest('hex')]))});
 const hash=(path:string)=>createHash('sha256').update(readFileSync(path)).digest('hex');
-const count=(s:Save,container:number,id:number)=>(s.inventories[container]??[]).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
-const total=(s:Save,id:number)=>Object.values(s.inventories).flat().filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(s:Save,container:number,id:number)=>countById((s.inventories[container]??[]), id);
+const total=(s:Save,id:number)=>countById(Object.values(s.inventories).flat(), id);
 export function ironResult(log:string){try{return JSON.parse(log.split(/\r?\n/).filter(l=>l.startsWith('SMELT_RESULT ')).at(-1)?.slice(13)??'null');}catch{return null;}}
 export function ironSaveChecks(before:Save,after:Save,result:any,kind:'entry'|'limited'|'interrupted'){
  const used=total(before,440)-total(after,440),made=count(after,95,2351)-count(before,95,2351),spent=total(before,995)-total(after,995);

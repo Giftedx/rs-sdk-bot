@@ -9,11 +9,12 @@ import {killTree} from '../../core/src/proc';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import {workerSourceRevision} from '../../core/src/worker-release';
 import { FREE_FLOOR_GB, PRACTICE_RESERVE_GB, PRACTICE_STARTUP_GB } from '../../core/src/memory';
+import { countById } from '../../core/src/inventory-count';
 
 type Save=ReturnType<typeof readPracticeSave>;
-const count=(s:Save,id:number)=>(s.inventories[95]??[]).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(s:Save,id:number)=>countById((s.inventories[95]??[]), id);
 export function wineSaveChecks(before:Save,after:Save){
- const notes=(s:Save)=>(s.inventories[93]??[]).filter(i=>i.id===1996).reduce((n,i)=>n+i.count,0);
+ const notes=(s:Save)=>countById((s.inventories[93]??[]), 1996);
  return{entry:before.skills[7]!.level===1&&count(before,1995)>0&&notes(before)===600,
   target:after.skills[7]!.level===99&&after.skills[7]!.xp>before.skills[7]!.xp,
   input:count(after,1995)===0&&(notes(after)===0||notes(after)===notes(before)),

@@ -20,7 +20,7 @@ export const WINDOW_CANONICAL_FILES: ReadonlyArray<string> = [
 // may hold. New code counts with packages/core/src/inventory-count.ts. Lower a cap when an area loses sums.
 export const INLINE_COUNT_SUM_RATCHET: Readonly<Record<string, number>> = {
     'scripts': 132,
-    'packages/practice': 70,
+    'packages/practice': 2,
     'packages/workers': 27,
     'packages/core': 17,
     'packages/dashboard': 8,

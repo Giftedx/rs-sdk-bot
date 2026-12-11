@@ -14,6 +14,7 @@ import {workerSourceRevision} from '../../core/src/worker-release';
 import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import {levelForXp,lineTiles,firemakingSite,FM_DRAYNOR_BANK as DRAYNOR_BANK,LOGS,TINDERBOX,ARTISAN_COINS as COINS} from '../../workers/src/bank-artisan';
+import { countById } from '../../core/src/inventory-count';
 
 type Save=ReturnType<typeof readPracticeSave>;
 type Child={code:number;timedOut:boolean};
@@ -57,7 +58,7 @@ export function childConfiguration(name:string,kind:Kind,inherited:NodeJS.Proces
   env:{...inherited,DEMO_OK:'',RANDOM_EVENTS:'0',TARGET_LEVEL:String(TARGET),LOG:'normal',
    TOOL_BUDGET:String(TOOL_BUDGET),CASH_RESERVE:'0',CAP:'2000',MAX_LOGS:'2'}};
 }
-const total=(s:Save,id:number)=>Object.values(s.inventories).flat().filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const total=(s:Save,id:number)=>countById(Object.values(s.inventories).flat(), id);
 const ids=(a:Save,b:Save)=>new Set([...Object.values(a.inventories).flat(),...Object.values(b.inventories).flat()].map(i=>i.id));
 const lines=(log:string,tag:string)=>log.split(/\r?\n/).filter(l=>l.startsWith(tag+' ')).map(l=>{try{return JSON.parse(l.slice(tag.length+1));}catch{return null;}});
 export const firemakingResult=(log:string)=>{const r=lines(log,'FIREMAKING_ORDER_RESULT');return r.length===1?r[0]:null;};
@@ -118,7 +119,7 @@ export function caseChecks(id:Kind,dir:(k:Kind)=>{before:Save;after:Save;log:str
    start:JSON.stringify(before.position)===JSON.stringify(ENTRY)&&before.skills[FM]!.rawExperience===0
     &&Object.entries(fixture.skills!).every(([name,level])=>before.skills[SKILL_INDEX[name]!]!.level===level)
     &&[...(fixture.inventory??[]),...(fixture.bank??[])].every(i=>total(before,i.id)===
-     [...(fixture.inventory??[]),...(fixture.bank??[])].filter(j=>j.id===i.id).reduce((n,j)=>n+j.count,0)),
+     countById([...(fixture.inventory??[]),...(fixture.bank??[])], i.id)),
    cliEntry:initial.length===1&&JSON.stringify(initial[0]?.position)===JSON.stringify(ENTRY)
     &&initial[0]?.hp===10&&initial[0]?.level===1&&initial[0]?.options?.target===TARGET
     &&initial[0]?.options?.maxLogs===2&&initial[0]?.options?.cap===2000&&initial[0]?.options?.toolBudget===0&&initial[0]?.options?.cashReserve===0,

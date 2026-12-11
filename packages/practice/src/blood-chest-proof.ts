@@ -14,6 +14,7 @@ import {capabilityRevision,workerSourceRevision} from '../../core/src/worker-rel
 import {readPracticeSave,setPracticeSkills,waitPracticeSave} from './fleet-player-save';
 import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
 import {BLOOD_ARRIVAL as ARRIVAL,BLOOD_BANK as BANK,BLOOD_RUNE,COINS,EXIT_TICKS,BLOOD_STAGE as STAGE} from '../../workers/src/gather';
+import { countById } from '../../core/src/inventory-count';
 
 type Save=ReturnType<typeof readPracticeSave>;
 const root=resolve(import.meta.dir,'../../..');
@@ -46,8 +47,8 @@ const sourceFiles=(base:string)=>Object.fromEntries([...owned,...serverFiles].ma
 export function bloodProofSource(base=root){
  return {scope:'blood-proof-v2',runtime:capabilityRevision([workerEntry,proofEntry],base),files:sourceFiles(base)};
 }
-const count=(s:Save,container:number,id:number)=>(s.inventories[container]??[]).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
-const total=(s:Save,id:number)=>Object.values(s.inventories).flat().filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(s:Save,container:number,id:number)=>countById((s.inventories[container]??[]), id);
+const total=(s:Save,id:number)=>countById(Object.values(s.inventories).flat(), id);
 const near=(s:Save,t:{x:number;z:number},range:number)=>s.position.level===0&&Math.max(Math.abs(s.position.x-t.x),Math.abs(s.position.z-t.z))<=range;
 export function bloodResult(log:string){try{return JSON.parse(log.split(/\r?\n/).filter(l=>l.startsWith('BLOOD_CHEST_RESULT ')).at(-1)?.slice(19)??'null');}catch{return null;}}
 const cases=['entry','stranded','exit','refusal'] as const;

@@ -14,6 +14,7 @@ import {itemSaveChecks,hettyTravelChecks,type HettyTravelDebit} from '../../work
 import { FREE_FLOOR_GB, PRACTICE_RESERVE_GB, PRACTICE_STARTUP_GB } from '../../core/src/memory';
 import {applyPreset,type SaveConfig} from './presets';
 import {PRACTICE_IPV4} from './register-proof-account';
+import { countById } from '../../core/src/inventory-count';
 type Save=ReturnType<typeof readPracticeSave>;
 type Run={code:number;log:string};
 export function parseItemResult(log:string){try{return JSON.parse(log.split(/\r?\n/).filter(l=>l.startsWith('QUEST_ITEMS_ORDER_RESULT ')).at(-1)?.slice(25)??'null');}catch{return null;}}
@@ -43,7 +44,7 @@ export function cookLiveRepeatSavedChecks(before:Save,after:Save,worker:Run){
 export function cookLiveJobSavedChecks(before:Save,after:Save,worker:Run){
  const result=parseCookJobResult(worker.log),spec=questSpec('cook');
  const holdings=(s:Save)=>[...(s.inventories[93]??[]),...(s.inventories[95]??[])];
- const total=(s:Save,id:number)=>holdings(s).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+ const total=(s:Save,id:number)=>countById(holdings(s), id);
  const changed=new Set([1944,1927,1933,1925,1931,1947]);
  const ids=new Set([...holdings(before),...holdings(after)].map(i=>i.id));
  const xp=(s:Save)=>s.skills.find(k=>k.index===7)?.xp;
@@ -66,7 +67,7 @@ export function questItemsConsumerChecks(before:Save,gathered:Save,after:Save,wo
  const result=parseItemResult(worker.log);
  const holdings=(s:Save)=>[...(s.inventories[93]??[]),...(s.inventories[95]??[])];
  const assets=new Set([...holdings(gathered),...holdings(after)].map(i=>i.id).filter(id=>![1944,1927,1933].includes(id)));
- const total=(s:Save,id:number)=>holdings(s).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+ const total=(s:Save,id:number)=>countById(holdings(s), id);
  let quest:any=null;try{quest=JSON.parse(consumer.log.split(/\r?\n/).filter(l=>l.startsWith('QUEST_ORDER_RESULT ')).at(-1)?.slice(19)??'null');}catch{}
  return{
   gathered:Object.values(itemSaveChecks('cook',before,gathered)).every(Boolean),
@@ -84,7 +85,7 @@ const hash=(p:string)=>createHash('sha256').update(readFileSync(p)).digest('hex'
 export function hettyLiveJobSavedChecks(before:Save,after:Save,worker:Run){
  const result=parseCookJobResult(worker.log),spec=questSpec('hetty');
  const holdings=(s:Save)=>[...(s.inventories[93]??[]),...(s.inventories[95]??[])];
- const total=(s:Save,id:number)=>holdings(s).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+ const total=(s:Save,id:number)=>countById(holdings(s), id);
  const b=(id:number)=>total(before,id),a=(id:number)=>total(after,id);
  const ids=new Set([...holdings(before),...holdings(after)].map(i=>i.id));
  const meat=[2146,2142,2132].find(id=>b(id)>0),eye=b(221)?0:1;
@@ -125,7 +126,7 @@ export function hettyMainlandReady(s:Save){
  const all=[...(s.inventories[93]??[]),...(s.inventories[95]??[])];
  return defaultSkills(s)&&(s.vars[67]??0)===0&&(s.vars[101]??0)===0&&
   !all.some(i=>[1957,221,2146,2132,2142,300].includes(i.id))&&
-  all.filter(i=>i.id===995).reduce((n,i)=>n+i.count,0)===25&&all.some(i=>i.id===1277)&&
+  countById(all, 995)===25&&all.some(i=>i.id===1277)&&
   s.position.level===0&&Math.max(Math.abs(s.position.x-3222),Math.abs(s.position.z-3218))<=10;
 }
 // Pinned content/scripts/tutorial/scripts/tutorial.rs2 [label,tutorial_complete]

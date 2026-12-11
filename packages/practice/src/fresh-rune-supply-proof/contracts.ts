@@ -4,6 +4,7 @@ import {join,resolve} from 'node:path';
 import {workerSourceRevision} from '../../../core/src/worker-release';
 import type {readPracticeSave} from '../fleet-player-save';
 import type {startStack} from '../stack';
+import { countById } from '../../../core/src/inventory-count';
 
 export const repoRoot=resolve(import.meta.dir,'../../../..');
 
@@ -46,7 +47,7 @@ export function freshRuneStageWorker(stage:Exclude<FreshRuneStage,'start'>,name:
 }
 
 export const sum=(s:Save,id:number,container?:number)=>Object.entries(s.inventories).filter(([key])=>container===undefined||Number(key)===container)
- .reduce((n,[,items])=>n+items.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0),0);
+ .reduce((n,[,items])=>n+countById(items, id),0);
 export const assets=(s:Save)=>{const a:Record<number,number>={};for(const i of Object.values(s.inventories).flat())a[i.id]=(a[i.id]??0)+i.count;return a;};
 export const summary=(r:Run)=>{try{return JSON.parse(r.log.split(/\r?\n/).filter(l=>l.startsWith('RUNE_SUPPLY_RESULT ')).at(-1)?.slice(19)??'null');}catch{return null;}};
 export const logout=(r:Run)=>(r.log.match(/^LOGOUT logged-out$/gm)??[]).length===1&&!/^WARN .*logout/m.test(r.log);

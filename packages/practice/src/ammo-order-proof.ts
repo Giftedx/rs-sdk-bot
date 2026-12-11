@@ -14,12 +14,13 @@ import {resolveBotEnvPath,simBotsDir} from '../../core/src/practice-paths';
 import {workerSourceRevision} from '../../core/src/worker-release';
 import {readPracticeSave,waitPracticeSave} from './fleet-player-save';
 import { FREE_FLOOR_GB, PRACTICE_RESERVE_GB, PRACTICE_STARTUP_GB } from '../../core/src/memory';
+import { countById } from '../../core/src/inventory-count';
 
 // Promoted from .practice/ammo-assembly/installed-native.ts. Exercise the actual
 // parameterized workers, then inspect saved state in a separate consumer stage.
 type Save=ReturnType<typeof readPracticeSave>;
 type Run={code:number;log:string};
-const qty=(s:Save,id:number,container=95)=>(s.inventories[container]??[]).filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const qty=(s:Save,id:number,container=95)=>countById((s.inventories[container]??[]), id);
 export function ammoProofEndpoints(ports:{engine:number;gateway:number;management:number;tcp:number},instance:string){
     return proofEndpointsFor('ammo',ports,instance);
 }

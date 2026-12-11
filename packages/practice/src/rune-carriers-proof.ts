@@ -13,6 +13,7 @@ import {killTree} from '../../core/src/proc';
 import {PRACTICE_STARTUP_GB,FREE_FLOOR_GB} from '../../core/src/memory';
 import {xpForLevel,levelForXp} from '../../planner/src/curve';
 import {runRunePipeline,verifyRunePipeline} from './rune-pipeline-proof';
+import { countById } from '../../core/src/inventory-count';
 const root=resolve(import.meta.dir,'../../..'),helpers=16;
 // 100 ms (400 ms before): hosted runs give the same results, items and XP and game ticks within the noise of two runs at the old tick (see the pull request).
 const TICK_MS=100,WORKER_CAP=2800,WORKER_TIMEOUT_MS=WORKER_CAP*TICK_MS+60000;
@@ -25,7 +26,7 @@ function verify(dir:string){
  const stdout=readFileSync(join(dir,'worker.log'),'utf8');
  const line=stdout.split(/\r?\n/).find(l=>l.startsWith('RUNE_CARRIERS_RESULT ')),result=line?JSON.parse(line.slice('RUNE_CARRIERS_RESULT '.length)):null;
  const saves=meta.names.map((_:string,i:number)=>readPracticeSave(join(dir,i+'-after.sav')));
- const total=(i:number,id:number)=>Object.values(saves[i].inventories).flat().filter((t:any)=>t.id===id).reduce((n:number,t:any)=>n+t.count,0),all=(id:number)=>saves.reduce((n:number,_:unknown,i:number)=>n+total(i,id),0);
+ const total=(i:number,id:number)=>countById(Object.values(saves[i].inventories).flat() as any[], id),all=(id:number)=>saves.reduce((n:number,_:unknown,i:number)=>n+total(i,id),0);
  const airXp=27*125,batches=Math.ceil((xpForLevel(99)-airXp)/(27*187.5)),consumed=batches*27;
  const bodyRunes=Array.from({length:batches},(_,i)=>27*(Math.floor(levelForXp(airXp+i*27*187.5)/46)+1)).reduce((n,x)=>n+x,0);
  const checks={exit:meta.code===0&&!meta.timedOut&&!meta.lowMemory,watcher:meta.randomEvents===true,source:JSON.stringify(hashes())===JSON.stringify(meta.source),saveVersion:saves.every((s:any)=>s.version===10),publications:meta.publications?.length===helpers+1&&meta.publications.every((p:any,i:number)=>p.name===meta.names[i]&&p.matched===true&&readFileSync(join(dir,i+'-after.sav')).readInt32BE(24)===p.expectedTicks),fresh:meta.freshAbsent===true&&saves[0].vars[281]===1000,
