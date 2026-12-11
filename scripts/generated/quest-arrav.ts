@@ -197,10 +197,9 @@ async function helperPart(q: Q, lastStretch: () => void = () => {}): Promise<voi
 }
 
 try {
-    // The main logs in only for the helper's last stretch. Its early Black Arm steps (tramp -> katrine 1 -> baMeet) take
-    // about 70 ticks and the helper's Phoenix part about 450: with both started together, the live main stood still for
-    // 370 ticks at the meeting tile (IronHaggis plan-28: MILESTONE 2 at 65, helper-ready at 454), and each of its
-    // logged-in ticks costs every open board.
+    // The main logs in only for the helper's last stretch. Its early Black Arm steps (tramp -> katrine 1 -> baMeet) are
+    // much shorter than the helper's Phoenix part, so the helper waits for the main, not the main for the helper: each
+    // logged-in tick of the main costs every open board, and a tick of the helper costs none.
     const mainPrep = async (q: Q) => {
         if (q.cheb(AT.tramp.x, AT.tramp.z) > 8) await q.walk('main to tramp', [{ x: AT.tramp.x, z: AT.tramp.z + 1, tol: 2 }]);
         // 1. The tramp: "Is there anything down this alleyway?", "Do you think they would let me join?" sets 1.
