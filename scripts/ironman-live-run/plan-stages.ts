@@ -80,7 +80,18 @@ export const STRICT_SWEEP_ENV = [
     `QUEST_SWEEP_EMPTY_SHOPS=${[...Array.from({ length: 13 }, (_, i) => 554 + i), 313, 314, 229, 227, 221, 882].join(',')}`,
     'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1',
 ];
-const strictSweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key} ${STRICT_SWEEP_ENV.join(' ')}`, quest });
+const strictSweep = (key: string, quest: string, env: readonly string[] = []): RowStep =>
+    ({ text: `scripts/aio-quester.ts sweep ${key} ${[...STRICT_SWEEP_ENV, ...env].join(' ')}`, quest });
+
+// Witch's House takes a cheese and leather gloves, both ground spawns. Its own sweep walked Falador -> the Draynor cheese
+// -> the Lumbridge swamp gloves -> Taverley (plan-cost 831 tiles against 101 direct; 548 live gather ticks). The
+// Waterfall row passes both spawns first: the cheese step goes to the bank 18 tiles from its spawn, where the Waterfall
+// sweep then banks for Ned's rope (plan-cost: Doric -> cheese -> Draynor bank -> Ned 296 tiles, Doric -> Falador bank ->
+// Ned 319); the sweep carries the Edgeville gloves on its walk from the earth runes to Port Sarim (396 tiles, 393 direct).
+// The cheese is banked because quest sustain eats any food in the pack; the gloves stay in the pack.
+export const CHEESE = 1985, LEATHER_GLOVES = 1059;
+export const WITCH_CHEESE_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${CHEESE} 1 TICKS=800`, skipIfOwnedIds: [CHEESE] };
+export const WITCH_GLOVES_CARRY = `QUEST_SWEEP_CARRY=${LEATHER_GLOVES}:1`;
 
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
@@ -102,7 +113,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' }],
         evidence: 'route ironman-ghost-fresh 01-ghost',
     },
-    waterfall: { steps: [strictSweep('waterfall', 'Waterfall Quest')], evidence: 'route ironman-board-order 03-waterfall' },
+    waterfall: {
+        steps: [WITCH_CHEESE_STEP, strictSweep('waterfall', 'Waterfall Quest', [WITCH_GLOVES_CARRY])],
+        evidence: 'route ironman-board-order 03-waterfall; skiller:foraging:spawn for the Witch\'s House cheese',
+    },
     'fight-arena': { steps: [strictSweep('arena', 'Fight Arena')], evidence: 'route ironman-board-order 04-fight-arena' },
     'knight-coins': {
         steps: [{ text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=1500 TICKS=2000"' }],
@@ -420,7 +434,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'cooks-assistant': {
         steps: [
-            { text: 'scripts/aio-quester.ts cook-job CAP=3000', quest: "Cook's Assistant" },
+            // The job ends at the kitchen: the next Lumbridge rows start there, and a pack-only job needs no final bank.
+            { text: 'scripts/aio-quester.ts cook-job CAP=3000 COOK_ROUTE_END_KITCHEN=1', quest: "Cook's Assistant" },
         ],
         evidence: 'route ironman-strict 01-cook; route ironman-board-order 08-cooks-assistant',
     },

@@ -728,6 +728,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { ...skiller('foraging', 'feathers', 'fresh_lumbridge', ['TARGET=300', 'TICKS=3000'], { output: /gained=(\d+)/,
       presetConfig: { position: { x: 3228, z: 3297, level: 0 }, skills: { Attack: 70, Strength: 70, Defence: 70, Hitpoints: 70 } } }), key: 'extra:feathers-strict-300', timeoutMs: 900_000 },
     skiller('foraging', 'spawn', 'fresh_lumbridge', ['1059', '1', 'TICKS=600'], { presetConfig: { position: { x: 3094, z: 3491, level: 0 } } }),
+    // The Waterfall row's Witch's House cheese step (plan-stages.ts WITCH_CHEESE_STEP) from Doric's tile at 10 HP, where the
+    // Doric row ends: the cheese spawn in Draynor and the bank 18 tiles from it.
+    { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['1985', '1', 'TICKS=800'], { presetConfig: { position: { x: 2952, z: 3451, level: 0 } } }), key: 'extra:witch-cheese-from-doric' },
     skiller('foraging', 'care', 'quest_misc_weed', ['miscellania', '1', '200']),
     skiller('foraging', 'miscellania-coffer', 'fresh_lumbridge', ['1000', '200'], { presetConfig: { position: { x: 2500, z: 3857, level: 1 }, coins: 5000, varps: { 359: 100, 361: 1367343104, 362: -1073741824, 188: 15, 347: 10 } } }),
     skiller('foraging', 'qol', 'fresh_lumbridge', ['prayer', '0', '10', '40'], { presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Prayer: 43 } } }),

@@ -87,6 +87,8 @@ import {
     gatherSeller,
     shopStockChance,
     noTollBank,
+    sweepCarry,
+    carryGathers,
     behindKharidToll,
     jailerBowKit,
     keepsItem,
@@ -1508,6 +1510,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
             }
             console.log(`QUEST_SWEEP_BANK_PASS ${JSON.stringify({ withdraw: p.withdraw, slots, free: 28 - pack().length })}`);
+            const carryBank = rows();
             const inputRows = () => [
                 ...p.withdraw,
                 ...shop.buys,
@@ -1615,6 +1618,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const left = plan(need, pack(), []).missing;
             if (left.length) return fail('withdraw short ' + left.map((i) => `${i.id}:${i.count}`).join(','));
+            const carry = sweepCarry().filter((c) => !need.has(c.id));
+            if (carry.length) {
+                const owned = (id: number) => countItems(pack(), id) + countItems(carryBank, id) + countItems(s.sdk.getEquipment().map((i) => ({ id: i.id, count: i.count })), id);
+                const taken = carryGathers(carry, owned, here(), 28 - pack().length);
+                const why = taken.gathers.length
+                    ? await gatherItems(s, world, taken.gathers, (to) => walkFar(s, world, to, 100, { reserve: need })).catch((e) => String(e))
+                    : null;
+                console.log(`QUEST_SWEEP_CARRY ${JSON.stringify({ gathers: taken.gathers, skipped: taken.skipped, held: carry.map((c) => ({ id: c.id, count: owned(c.id) })), why })}`);
+            }
         }
         const worn = await wearQuestKit(s, wornKit.wear);
         if (worn) return fail(worn);
