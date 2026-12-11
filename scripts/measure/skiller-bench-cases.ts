@@ -1135,7 +1135,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && !/bank return unavailable/.test(s) && loggedOutOnce(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 2933, z: 9849, level: 0 }, inventory: Array.from({ length: 28 }, () => ({ id: 227, count: 1 })) } },
     // The Watch Tower row's dragon bone step (plan-stages.ts WATCHTOWER_DRAGON_BONE_STEP), with the dusty key in the pack.
-    { key: 'extra:watchtower-dragon-bone', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['taverley_blue_dragon', 'BANK_PACK=1', 'MAX_KILLS=20', 'CAP=4000', 'UNTIL_ITEM=dragon bones'],
+    { key: 'extra:watchtower-dragon-bone', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['druid', 'TARGET=taverley_blue_dragon', 'BANK_PACK=1', 'MAX_KILLS=20', 'CAP=4000', 'UNTIL_ITEM=dragon bones'],
       pass: s => ok(s) && /until=dragon bones held=true/.test(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 2946, z: 3368, level: 0 }, equipment: [...PRESETS.gather_combat_druid!.equipment!, { id: 1540, count: 1, slot: 5 }], inventory: [...(PRESETS.gather_combat_druid!.inventory ?? []), { id: 1590, count: 1 }] } },
     { key: 'extra:combat-stale-bank', script: 'scripts/measure/combat-end-probe.ts', preset: 'gather_combat_druid', scriptArgs: ['-', 'druid', '1300', 'taverley_blue_dragon', 'MAX_KILLS=5'],
