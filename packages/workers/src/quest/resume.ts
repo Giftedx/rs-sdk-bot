@@ -517,6 +517,128 @@ export function vikingFrom(stage: number): number | undefined {
     return stage === 8 || stage === 9 ? stage : undefined;
 }
 
+// Plague City: %elenaquest (varp 165), quests/quest_elena/configs/quest_elena.constant and quest.constant:23 (complete
+// 29). The active lines of elena_journal.rs2, from the highest stage down. Some stages share their lines: 3-6 (water on
+// the mud patch), 20-21 (the book for Ted) and 24-25 (the plague house mourner, the clerk). Each group returns its lowest
+// stage, and quest-elena.ts goes on from there: the bucket loop ends at the soft soil, the Rehnison door opens from 21,
+// and the clerk at 25 ends the clerk part.
+export function elenaJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 29;
+    if (/I should go and talk to Edmond again/i.test(text)) return 28;
+    if (/I need to get into the Plague House and find Elena/i.test(text)) return 27;
+    if (/I need to bring Bravek the Hangover Cure/i.test(text)) return 26;
+    if (/I need clearance from either the Head Mourner/i.test(text)) return 24;
+    if (/I need to get access to the Plague House/i.test(text)) return 23;
+    if (/daughter Milli may have seen Elena/i.test(text)) return 22;
+    if (/I've spoken to Jethick, he thinks Elena was staying/i.test(text)) return 20;
+    if (/look out for an old family friend named Jethick/i.test(text)) return 10;
+    if (/I've tied a rope to the sewer grill/i.test(text)) return 9;
+    if (/I need to find a way out of the sewers/i.test(text)) return 8;
+    if (/Now I need to dig a tunnel into West Ardougne/i.test(text)) return 7;
+    if (/I need to use Water to soften the ground/i.test(text)) return 3;
+    if (/I need to talk to Edmond about getting into West Ardougne/i.test(text)) return 2;
+    if (/I need to get some Dwellberries for Alrena/i.test(text)) return 1;
+    if (/I can start this quest by speaking to Edmond/i.test(text)) return 0;
+    return undefined;
+}
+
+const ELENA_STAGES = new Set([0, 1, 2, 3, 7, 8, 9, 10, 20, 22, 23, 24, 26, 27, 28]);
+// The EL_FROM value of quest-elena.ts: the stage itself, for each stage that the journal names.
+export function elenaFrom(stage: number): number | undefined {
+    return ELENA_STAGES.has(stage) ? stage : undefined;
+}
+
+const ELENA_BERRIES = 2126, ELENA_WATER = 1929, ELENA_ROPE = 954, ELENA_DUST = 1975, ELENA_MILK = 1927, ELENA_SNAPE = 231;
+const ELENA_CHOC = 1977, ELENA_CURE = 1504, ELENA_MASK = 1506, ELENA_PICTURE = 1510, ELENA_BOOK = 1509, ELENA_WARRANT = 1503;
+
+// Alrena takes the dwellberries at 1 -> 2 (alrena.rs2), the mud patch the four buckets of water by 7 (mud_patch.rs2:38-41),
+// the grill the rope at 8 -> 9 (sewerpipe.rs2:24-34). quest-elena.ts mixes the hangover cure right after stage 24, but
+// the cure ingredients stay in the pack until Bravek takes the cure (26 -> 27): a run that lost them before the mix
+// buys new ones; held withdraws any that the bank still has.
+export function elenaSpent(stage: number): readonly number[] {
+    const out: number[] = [];
+    if (stage >= 2) out.push(ELENA_BERRIES);
+    if (stage >= 7) out.push(ELENA_WATER);
+    if (stage >= 9) out.push(ELENA_ROPE);
+    if (stage >= 27) out.push(ELENA_DUST, ELENA_MILK, ELENA_SNAPE);
+    return out;
+}
+
+// The gas mask (stage 2) goes through the pipe until Elena is free; Jethick needs the picture at 10; Ted takes the book
+// at 20 -> 21 (doors.rs2:105-115); Bravek takes the cure at 26 -> 27 and gives the warrant (bravek.rs2).
+export function elenaHeld(stage: number): readonly number[] {
+    if (stage === 1) return [ELENA_PICTURE];
+    if (stage >= 2 && stage <= 10) return [ELENA_MASK, ELENA_PICTURE];
+    if (stage === 20) return [ELENA_MASK, ELENA_BOOK];
+    if (stage === 22 || stage === 23) return [ELENA_MASK];
+    if (stage === 24 || stage === 26) return [ELENA_MASK, ELENA_CURE, ELENA_CHOC, ELENA_DUST, ELENA_MILK, ELENA_SNAPE];
+    if (stage === 27) return [ELENA_MASK, ELENA_WARRANT];
+    return [];
+}
+
+// Biohazard: %biohazard (varp 68), quests/quest_biohazard/configs/quest_biohazard.constant and quest.constant:6 (complete
+// 16). Each stage of biohazard_journal.rs2 has a line of its own; from the highest stage down.
+export function biohazardJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 16;
+    if (/I need to confront the King of East Ardougne/i.test(text)) return 15;
+    if (/Guidor's findings were very interesting/i.test(text)) return 14;
+    if (/I must smuggle the items to Guidor/i.test(text)) return 12;
+    if (/Elena's asked me to take the following items to Guidor/i.test(text)) return 10;
+    if (/I managed to find Elena's distillator/i.test(text)) return 7;
+    if (/I have rather unkindly poisoned the mourners' stew/i.test(text)) return 6;
+    if (/Somewhere in this city is Elena's distillator/i.test(text)) return 5;
+    if (/The Watch Tower is now surrounded by flapping pigeons/i.test(text)) return 4;
+    if (/I've chucked some birdfeed onto the Watch Tower/i.test(text)) return 3;
+    if (/Omart will be able to get me over the wall/i.test(text)) return 2;
+    if (/I need to talk to Jerico about getting over the wall/i.test(text)) return 1;
+    if (/I can start this quest by speaking to Elena/i.test(text)) return 0;
+    return undefined;
+}
+
+// The BH_FROM value of quest-biohazard.ts. Stage 12 refuses: the errand boys hold the vials in %bioerrand bits that the
+// journal does not show (hops.rs2:6-9, chancy.rs2, devinci.rs2), and Elena replaces a vial that a boy holds as well
+// (elena.rs2:31-48), so the script cannot tell which boy still needs a vial or which pack vial is spare.
+export function biohazardFrom(stage: number): number | undefined {
+    if (stage >= 0 && stage <= 7) return stage;
+    return stage === 10 || stage === 14 || stage === 15 ? stage : undefined;
+}
+
+const BIO_FEED = 422, BIO_PIGEONS = 424, BIO_APPLE = 1984, BIO_DOCTOR = 430, BIO_KEY = 423, BIO_DISTILLATOR = 420;
+
+// The cupboard refuses a second birdfeed while the bank holds one (quest_biohazard.rs2:44-60), and the nurse's
+// cupboard a second gown (:109-115): the sweep withdraws a banked one. At 10 Elena replaces the vials and the sample.
+export function biohazardHeld(stage: number): readonly number[] {
+    if (stage === 2) return [BIO_FEED, BIO_PIGEONS];
+    if (stage === 3) return [BIO_PIGEONS];
+    if (stage === 5) return [BIO_APPLE];
+    if (stage === 6) return [BIO_DOCTOR, BIO_KEY];
+    if (stage === 7) return [BIO_DISTILLATOR, BIO_DOCTOR, BIO_KEY];
+    return [];
+}
+
+// Underground Pass: %upass (varp 161, quests/quest_upass/configs/quest_upass.constant; complete 10, quest.constant:58).
+// King Lathas sets only the started bit of %ibanmulti (king_lathas.rs2:104), and the journal of that state names Koftik
+// (upass_journal.rs2:20-27): stage 0 of a started quest. Every stage from 2 shows the bridge line, and returns 2.
+export function upassJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 10;
+    if (/I managed to cross the bridge by shooting the stay rope/i.test(text)) return 2;
+    if (/I have met Koftik\. He fears these caves/i.test(text)) return 1;
+    if (/King Lathas asked me to meet a tracker named Koftik/i.test(text)) return 0;
+    return undefined;
+}
+
+// The index in STAGES of quest-upass.ts: 'koftik' (1) at stage 0, 'cave' (2) at stage 1. Stage 2 and later refuse: the
+// later blocks of quest-upass.ts start where their debug presets stand inside the pass (presets-long.ts quest_upass_*),
+// with no walk in from the entrance, and the grid path, orbs and doll bits of %ibanmulti are not in the journal.
+export function upassFrom(stage: number): number | undefined {
+    if (stage === 0) return 1;
+    if (stage === 1) return 2;
+    return undefined;
+}
+
 export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
     // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151).
@@ -583,6 +705,9 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         from: vikingFrom,
         spent: (stage) => (stage >= 8 ? VIKING_ALL_PRESET_ITEMS : []),
     },
+    elena: { key: 'elena', title: /Plague City/i, stage: elenaJournalStage, complete: 29, from: elenaFrom, spent: elenaSpent, held: elenaHeld },
+    biohazard: { key: 'biohazard', title: /Biohazard/i, stage: biohazardJournalStage, complete: 16, from: biohazardFrom, held: biohazardHeld },
+    upass: { key: 'upass', title: /Underground Pass/i, stage: upassJournalStage, complete: 10, from: upassFrom },
 };
 
 // Quests whose script or sweep branch reads a started journal itself: the journal stage parsers of priestperil, zanaris,

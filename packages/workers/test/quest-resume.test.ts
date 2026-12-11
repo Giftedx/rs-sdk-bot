@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
-import { arenaFrom, arenaJournalStage, ballJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, tbwtFrom, tbwtJournalStage, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
+import { arenaFrom, arenaJournalStage, ballJournalStage, biohazardFrom, biohazardHeld, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, tbwtFrom, tbwtJournalStage, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
@@ -707,5 +707,251 @@ describe('tbwt resume', () => {
             kind: 'refuse',
             reason: 'refused: The Fremennik Trials journal stage 10 is complete',
         });
+    });
+});
+
+// Runs the [if_button,questlist:*] script of a server journal for one game state and returns the text it sends: the
+// string literals of its `$x = "..."` and `append($x, "...")` lines on the taken branches of its if / else if / else
+// chains, up to the first `return`. Conditions use =, !, <, >, <=, >=, & and |, over %varps, ^constants, $locals,
+// testbit(%varp, ^bit), inv_total(inv, obj) and ~procs.
+type JournalState = {
+    readonly varps: Readonly<Record<string, number>>;
+    readonly bits?: readonly string[];
+    readonly inv?: Readonly<Record<string, number>>;
+    readonly procs?: Readonly<Record<string, boolean>>;
+};
+function renderJournal(file: string, constFiles: readonly string[], state: JournalState): string {
+    const k = constants(...constFiles, 'vendor/rs-sdk/server/content/scripts/general/configs/quest.constant');
+    const src = readFileSync(join(REPO_ROOT, file), 'utf8');
+    const body = src.slice(src.indexOf('\n') + 1).split(/\n\[/)[0]!;
+    const raw = body.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('//'));
+    const isIf = (l: string) => /^(\}\s*else\s+)?if\b/.test(l);
+    const lines: string[] = [];
+    for (const l of raw) {
+        const prev = lines[lines.length - 1];
+        // A condition over several lines: join it up to its `{`.
+        if (prev !== undefined && isIf(prev) && !prev.endsWith('{')) lines[lines.length - 1] = `${prev} ${l}`;
+        else lines.push(isIf(l) ? l.replace(/\s\/\/.*$/, '') : l);
+    }
+    const locals: Record<string, number> = {};
+    const K = (n: string): number => {
+        if (k[n] === undefined) throw Error(`constant ^${n}`);
+        return k[n]!;
+    };
+    const evalCond = (c: string): boolean => {
+        const js = c
+            .replace(/testbit\(%(\w+),\s*\^(\w+)\)/g, (_m, v, b) => `B(${JSON.stringify(v)},${JSON.stringify(b)})`)
+            .replace(/inv_total\((\w+),\s*(\w+)\)/g, (_m, i, o) => `I(${JSON.stringify(i)},${JSON.stringify(o)})`)
+            .replace(/~(\w+)/g, (_m, p) => `P(${JSON.stringify(p)})`)
+            .replace(/%(\w+)/g, (_m, v) => `V(${JSON.stringify(v)})`)
+            .replace(/\^true\b|\btrue\b/g, '1')
+            .replace(/\^false\b|\bfalse\b/g, '0')
+            .replace(/\^(\w+)/g, (_m, n) => `K(${JSON.stringify(n)})`)
+            .replace(/\$(\w+)/g, (_m, n) => `L(${JSON.stringify(n)})`)
+            .replace(/>=/g, '\u0001').replace(/<=/g, '\u0002').replace(/=/g, '===').replace(/!/g, '!==')
+            .replace(/\u0001/g, '>=').replace(/\u0002/g, '<=').replace(/&/g, '&&').replace(/\|/g, '||');
+        const fn = new Function('V', 'K', 'B', 'I', 'P', 'L', `return (${js});`);
+        return !!fn(
+            (v: string) => state.varps[v] ?? 0,
+            K,
+            (_v: string, b: string) => ((state.bits ?? []).includes(b) ? 1 : 0),
+            (_i: string, o: string) => state.inv?.[o] ?? 0,
+            (p: string) => (state.procs?.[p] ? 1 : 0),
+            (n: string) => locals[n] ?? 0,
+        );
+    };
+    let i = 0;
+    let done = false;
+    let text = '';
+    const condOf = (l: string) => l.replace(/^\}?\s*(else\s+)?if\s*/, '').replace(/\{\s*$/, '').trim();
+    const block = (run: boolean): void => {
+        while (i < lines.length && !lines[i]!.startsWith('}')) {
+            const l = lines[i]!;
+            if (/^if\b/.test(l)) {
+                chain(run);
+                continue;
+            }
+            i++;
+            if (!run || done) continue;
+            if (/^return\b/.test(l)) {
+                done = true;
+                continue;
+            }
+            const def = /^def_int \$(\w+) = (.+);$/.exec(l);
+            if (def) {
+                locals[def[1]!] = evalCond(def[2]!) ? 1 : 0;
+                continue;
+            }
+            if (l.startsWith('def_')) continue;
+            const set = /^\$\w+ = "((?:[^"\\]|\\.)*)"/.exec(l);
+            if (set) {
+                text = set[1]!;
+                continue;
+            }
+            const add = /^\$\w+ = append\(\$\w+, "((?:[^"\\]|\\.)*)"\)/.exec(l);
+            if (add) text += add[1]!;
+        }
+    };
+    const chain = (run: boolean): void => {
+        const head = lines[i++]!;
+        let taken = run && !done && evalCond(condOf(head));
+        block(taken);
+        for (;;) {
+            const l = lines[i]!;
+            if (/^\}\s*else\s+if\b/.test(l)) {
+                i++;
+                const active = run && !done && !taken && evalCond(condOf(l));
+                taken ||= active;
+                block(active);
+            } else if (/^\}\s*else\s*\{/.test(l)) {
+                i++;
+                block(run && !done && !taken);
+            } else {
+                i++;
+                return;
+            }
+        }
+    };
+    block(true);
+    return text;
+}
+
+describe('plague city resume', () => {
+    const JOURNAL = `${QUESTS}/quest_elena/scripts/elena_journal.rs2`;
+    const CONST = [`${QUESTS}/quest_elena/configs/quest_elena.constant`];
+    const render = (v: number) => renderJournal(JOURNAL, CONST, { varps: { elenaquest: v } });
+    // Each varp value of quest_elena.constant and the journal stage that its text names (the lowest of a shared line).
+    const STAGE: Record<number, number> = {
+        0: 0, 1: 1, 2: 2, 3: 3, 4: 3, 5: 3, 6: 3, 7: 7, 8: 8, 9: 9, 10: 10, 20: 20, 21: 20, 22: 22, 23: 23, 24: 24, 25: 24,
+        26: 26, 27: 27, 28: 28, 29: 29, 30: 29,
+    };
+
+    test('the journal of each %elenaquest value names its stage', () => {
+        const k = constants(...CONST, 'vendor/rs-sdk/server/content/scripts/general/configs/quest.constant');
+        const values = [...new Set([...Object.entries(k).filter(([n]) => /^quest_elena_|^elena_complete/.test(n)).map(([, v]) => v)])].sort((a, b) => a - b);
+        expect(values).toEqual(Object.keys(STAGE).map(Number));
+        for (const v of values) expect([v, elenaJournalStage(render(v))]).toEqual([v, STAGE[v]]);
+        expect(render(5)).toContain('I need to use @dre@Water');
+        expect(elenaJournalStage('Plague City')).toBeUndefined();
+    });
+
+    test('every journal stage goes on from itself; spent and held follow the server scripts', () => {
+        const stages = [...new Set(Object.values(STAGE))].filter((s) => s < 29);
+        expect(stages.map(elenaFrom)).toEqual(stages);
+        expect([4, 5, 6, 21, 25, 29].map(elenaFrom)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+        expect(elenaSpent(1)).toEqual([]);
+        expect(elenaSpent(3)).toEqual([2126]);
+        expect(elenaSpent(7)).toEqual([2126, 1929]);
+        expect(elenaSpent(9)).toEqual([2126, 1929, 954]);
+        expect(elenaSpent(24)).toEqual([2126, 1929, 954]);
+        expect(elenaSpent(27)).toEqual([2126, 1929, 954, 1975, 1927, 231]);
+        expect(elenaHeld(1)).toEqual([1510]);
+        for (const s of [2, 3, 7, 8, 9, 10]) expect(elenaHeld(s)).toEqual([1506, 1510]);
+        expect(elenaHeld(20)).toEqual([1506, 1509]);
+        expect(elenaHeld(22)).toEqual([1506]);
+        expect(elenaHeld(23)).toEqual([1506]);
+        expect(elenaHeld(24)).toEqual([1506, 1504, 1977, 1975, 1927, 231]);
+        expect(elenaHeld(26)).toEqual(elenaHeld(24));
+        expect(elenaHeld(27)).toEqual([1506, 1503]);
+        expect(elenaHeld(28)).toEqual([]);
+        const r = QUEST_RESUME.elena!;
+        expect(questEntry('elena', 'Plague City', 'started')).toEqual({ kind: 'resume', resume: r });
+        expect(resumeStart(r, 'Plague City', 20)).toEqual({ kind: 'resume', from: 20, spent: [2126, 1929, 954], held: [1506, 1509], extra: [] });
+        expect(resumeStart(r, 'Plague City', 29)).toEqual({ kind: 'refuse', reason: 'refused: Plague City journal stage 29 is complete' });
+    });
+
+    test('quest-elena.ts reads EL_FROM and gates each block on it; the journal button and title are the server ones', () => {
+        const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-elena.ts'), 'utf8');
+        expect(src).toContain("const from = q.stageFrom('EL_FROM');");
+        const gates = ['from <= 0', 'from <= 1', 'from <= 2', 'from <= 6', 'from <= 8', 'from <= 9', 'from <= 10', 'from <= 21', 'from <= 22',
+            'from <= 23', 'from <= 25', 'from <= 26', 'from <= 27', 'from >= 20', 'from === 26'];
+        for (const gate of gates) expect(src).toContain(gate);
+        const j = readFileSync(join(REPO_ROOT, JOURNAL), 'utf8');
+        expect(j).toContain('[if_button,questlist:elena]');
+        expect(j).toContain('~quest_journal("Plague City", $text);');
+        expect(QUEST_RESUME.elena!.title.test('Plague City')).toBe(true);
+    });
+});
+
+describe('biohazard resume', () => {
+    const JOURNAL = `${QUESTS}/quest_biohazard/scripts/biohazard_journal.rs2`;
+    const CONST = [`${QUESTS}/quest_biohazard/configs/quest_biohazard.constant`];
+    const render = (v: number, inv: Record<string, number> = {}) => renderJournal(JOURNAL, CONST, { varps: { biohazard: v }, inv });
+
+    test('the journal of each %biohazard value names its stage, whatever the pack holds', () => {
+        const kits: Record<string, number>[] = [{}, { distillator: 1 }, { plaguesample: 1, liquid_honey: 1, ethenea: 1, sulphuric_broline: 1 }];
+        for (const v of [0, 1, 2, 3, 4, 5, 6, 7, 10, 12, 14, 15, 16]) {
+            for (const inv of kits) expect([v, inv, biohazardJournalStage(render(v, inv))]).toEqual([v, inv, v]);
+        }
+        expect(render(7, { distillator: 1 })).toContain('Now I can return the');
+        expect(render(7)).toContain('mislaid');
+        expect(biohazardJournalStage('Biohazard')).toBeUndefined();
+    });
+
+    test('stages 0-7, 10, 14 and 15 resume; 12 refuses; held follows the cupboards and the crate', () => {
+        expect([0, 1, 2, 3, 4, 5, 6, 7, 10, 14, 15].map(biohazardFrom)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 10, 14, 15]);
+        expect([12, 16].map(biohazardFrom)).toEqual([undefined, undefined]);
+        expect([0, 1, 4, 10, 14, 15].map((s) => biohazardHeld(s))).toEqual([[], [], [], [], [], []]);
+        expect(biohazardHeld(2)).toEqual([422, 424]);
+        expect(biohazardHeld(3)).toEqual([424]);
+        expect(biohazardHeld(5)).toEqual([1984]);
+        expect(biohazardHeld(6)).toEqual([430, 423]);
+        expect(biohazardHeld(7)).toEqual([420, 430, 423]);
+        const r = QUEST_RESUME.biohazard!;
+        expect(questEntry('biohazard', 'Biohazard', 'started')).toEqual({ kind: 'resume', resume: r });
+        expect(resumeStart(r, 'Biohazard', 7)).toEqual({ kind: 'resume', from: 7, spent: [], held: [420, 430, 423], extra: [] });
+        expect(resumeStart(r, 'Biohazard', 12)).toEqual({ kind: 'refuse', reason: 'refused: Biohazard journal stage 12 has no resume from the start tile' });
+        expect(resumeStart(r, 'Biohazard', 16)).toEqual({ kind: 'refuse', reason: 'refused: Biohazard journal stage 16 is complete' });
+    });
+
+    test('quest-biohazard.ts reads BH_FROM, and Elena replaces the kit at 10; the journal button and title are the server ones', () => {
+        const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-biohazard.ts'), 'utf8');
+        expect(src).toContain("const from = q.stageFrom('BH_FROM');");
+        expect(src).toContain('if (!q.has(ITEM.distillator) && from <= 7) {');
+        expect(src).toContain('} else if (from === 10) {');
+        expect(src).toContain('/lost some of the stuff/i');
+        const elena = readFileSync(join(REPO_ROOT, 'vendor/rs-sdk/server/content/scripts/areas/area_ardougne_east/scripts/elena.rs2'), 'utf8');
+        expect(elena).toContain("I'm afraid I've lost some of the stuff that you gave me...");
+        const j = readFileSync(join(REPO_ROOT, JOURNAL), 'utf8');
+        expect(j).toContain('[if_button,questlist:biohazard]');
+        expect(j).toContain('~quest_journal("Biohazard", $text);');
+    });
+});
+
+describe('underground pass resume', () => {
+    const JOURNAL = `${QUESTS}/quest_upass/scripts/upass_journal.rs2`;
+    const CONST = [`${QUESTS}/quest_upass/configs/quest_upass.constant`];
+    const render = (v: number, bits: string[] = [], procs: Record<string, boolean> = {}) =>
+        renderJournal(JOURNAL, CONST, { varps: { upass: v }, bits, procs });
+
+    test('the started bit is stage 0, Koftik 1, and every later varp value reads as 2 or later', () => {
+        expect(upassJournalStage(render(0))).toBeUndefined();
+        expect(upassJournalStage(render(0, ['upass_started_bit']))).toBe(0);
+        expect(upassJournalStage(render(1, ['upass_started_bit']))).toBe(1);
+        expect(upassJournalStage(render(1, ['upass_started_bit'], { has_fire_arrow_parts: true }))).toBe(1);
+        const bits = ['upass_started_bit', 'upass_blood_on_doll', 'upass_dove_on_doll', 'upass_ashes_on_doll', 'upass_shadow_on_doll',
+            'upass_read_journal_of_randas', 'upass_read_well_inscription', 'upass_koftik_gone_insane', 'upass_read_history'];
+        for (const v of [2, 3, 4, 5, 6, 7, 8, 9]) {
+            expect([v, upassJournalStage(render(v, ['upass_started_bit']))]).toEqual([v, 2]);
+            expect([v, upassJournalStage(render(v, bits))]).toEqual([v, 2]);
+        }
+        expect(upassJournalStage(render(10))).toBe(10);
+    });
+
+    test('stage 0 starts at the STAGES index of koftik, stage 1 at cave; stage 2 and later refuse', () => {
+        const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-upass.ts'), 'utf8');
+        const stages = JSON.parse(/const STAGES = (\[[^\]]*\]);/.exec(src)![1]!.replace(/'/g, '"')) as string[];
+        expect(upassFrom(0)).toBe(stages.indexOf('koftik'));
+        expect(upassFrom(1)).toBe(stages.indexOf('cave'));
+        expect(stages.slice(0, 4)).toEqual(['start', 'koftik', 'cave', 'bridge']);
+        expect(src).toContain("const FROM = q.stageName('UP_FROM', STAGES);");
+        expect([2, 3, 9, 10].map(upassFrom)).toEqual([undefined, undefined, undefined, undefined]);
+        const r = QUEST_RESUME.upass!;
+        expect(questEntry('upass', 'Underground Pass', 'started')).toEqual({ kind: 'resume', resume: r });
+        expect(resumeStart(r, 'Underground Pass', 1)).toEqual({ kind: 'resume', from: 2, spent: [], held: [], extra: [] });
+        expect(resumeStart(r, 'Underground Pass', 2)).toEqual({ kind: 'refuse', reason: 'refused: Underground Pass journal stage 2 has no resume from the start tile' });
+        const j = readFileSync(join(REPO_ROOT, JOURNAL), 'utf8');
+        expect(j).toContain('[if_button,questlist:upass]');
+        expect(j).toContain('def_string $n = "Underground Pass";');
     });
 });

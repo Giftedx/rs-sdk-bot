@@ -25,12 +25,14 @@ const HOLDS = { id: 3365, x: 2395, z: 9559 };             // upass_grilltrap_han
 // A stack of RANGED_ARROWS rune or iron arrows in the pack makes the bow the weapon of the quest: the first stack of
 // FIGHT_ARROWS that large, shot from the magic shortbow when the pack holds one, else from the shortbow of the rope.
 const RANGED_ARROWS = 50, FIGHT_ARROWS = [892, 884], FIGHT_BOW = 861;
-const FROM = process.env.UP_FROM ?? 'start';
-const STAGES = ['start', 'bridge', 'grid', 'orbs', 'area2', 'paladins', 'main', 'witch', 'demons', 'lower', 'dove', 'temple'];
-const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
+// The quest sweep starts a started quest at an index of STAGES (packages/workers/src/quest/resume.ts upassFrom): 'koftik'
+// once King Lathas has set the started bit, 'cave' once Koftik has set 1. Both go on from the start tile in Lathas's room.
+const STAGES = ['start', 'koftik', 'cave', 'bridge', 'grid', 'orbs', 'area2', 'paladins', 'main', 'witch', 'demons', 'lower', 'dove', 'temple'];
 
 const FOOD_IDS = [385, 379, 373, 365, 361, 329, 333, 2327, 2293];
 const q = await openQuest({ cap: 9000, eatAt: 40, food: FOOD_IDS, burst: true });
+const FROM = q.stageName('UP_FROM', STAGES);
+const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -172,6 +174,8 @@ try {
         // 1. King Lathas sets the started bit and the grid path (king_lathas.rs2:90-110). Ranged 25 needed (:94).
         await q.talk('lathas', /^king lathas$/i, [], () => q.sawText(/go meet my main tracker, koftik/i), LATHAS, 80);
         q.milestone('lathas');
+    }
+    if (from('cave')) {
         // His door (loc_1536 at 2575,3293, west edge, level 1), the stairs (stairstop at 2571,3295).
         await q.walk('to lathas door', [{ x: 2576, z: 3293, tol: 0 }]);
         await q.openDoor('lathas door', 2575, 3293);
@@ -201,9 +205,12 @@ try {
         await q.walk('to city doors', [{ x: 2559, z: 3300, tol: 1 }]);
         await q.step('city doors', () => { const d = q.findLoc((l: any) => /door/i.test(l.name) && l.x >= 2557 && l.x <= 2558 && l.z >= 3299 && l.z <= 3300); return d ? q.opLoc(d, q.opIndex(d, /open/i)) : q.waitTicks(1); }, () => x() <= 2556, 12, 4);
         await q.walk('to koftik', [{ x: KOFTIK1.x + 1, z: KOFTIK1.z, tol: 3 }]);
-        // 2. Koftik: "I'll take my chances." sets 1 (koftik.rs2:34-57).
-        await q.talk('koftik', /^koftik$/i, [/i'll take my chances/i], () => q.sawText(/catch up with you by the bridge/i), KOFTIK1, 60);
-        q.milestone(1);
+        // 2. Koftik: "I'll take my chances." sets 1 (koftik.rs2:34-57). At 1 he says only "you'll have to go in alone"
+        // (koftik.rs2:27-29), so a resume from 1 goes straight into the cave.
+        if (from('koftik')) {
+            await q.talk('koftik', /^koftik$/i, [/i'll take my chances/i], () => q.sawText(/catch up with you by the bridge/i), KOFTIK1, 60);
+            q.milestone(1);
+        }
         await q.step('cave', () => q.opLoc(q.locAt(ENTRANCE.x, ENTRANCE.z) ?? ENTRANCE, 1), () => z() > 9000, 15, 4);
         // 3. Three rockslides west to the bridge (the swamp south of the entrance drops the bot into the lower cave).
         await slide('slide 1', 2478, 9721);
