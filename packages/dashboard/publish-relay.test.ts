@@ -77,7 +77,7 @@ describe('hosted views',()=>{
  test('public collector failures retain dated data with a generic warning, without the private exception',()=>{
   const now=1_000_000,raw='Error reading C:\\private\\Haggis\\status.json: secret worker details';
   const s={now,stateError:raw,bots:[{name:'Worker',at:now-5000,skills:[{name:'Attack',level:40,xp:37_224}]}],
-   world:{connected:true,tickAt:now-2000},roster:[['Worker',3200,3201,0,40]],lookups:{worker:{name:'Worker',at:now-3000,rows:[{board:'Overall',level:200}]}}};
+   world:{connected:true,tickAt:now-2000},roster:[['Zezima',3200,3201,0,99]],lookups:{worker:{name:'Worker',at:now-3000,rows:[{board:'Overall',level:200}]}}};
   const p=publicView(s);
   expect(p.stateError).toBe('Fleet data could not be refreshed; showing the last snapshot.');
   expect([p.now,p.bots[0].at,p.world.tickAt,p.lookups.worker.at]).toEqual([now,now-5000,now-2000,now-3000]);
@@ -141,6 +141,26 @@ test('public item values cover only what public bots wear: packs and banks stay 
  const p=publicView({bots:[{name:'CoinCock',inventory:[{name:'Lobster',count:2}],equipment:[{name:'Bronze axe'}],bank:[{name:'Rune bar',count:9}]}],
   economy:{supplies:[],pricesAt:1,itemValues:{Lobster:150,'Bronze axe':16,'Rune bar':5000},itemExamine:{Lobster:'This looks tasty.','Bronze axe':'A woodcutter\'s axe.','Rune bar':'A bar of rune.'}}});
  expect(p.economy.itemValues).toEqual({'Bronze axe':16});expect(p.economy.itemExamine).toEqual({'Bronze axe':'A woodcutter\'s axe.'});
+});
+
+test('no list of the public file places a fleet account: roster, board rows, claimed spots and lookups',()=>{
+ // Tiles that only fleet accounts stand on; a rival stands on 3001,3002.
+ const s:any={now:10,
+  bots:[{name:'Worker',at:5,skills:[{name:'Mining',level:40}]},{name:'Practiceone',practice:true,at:5,skills:[]}],
+  fleetSides:{at:1,sides:[{side:'cloud',accounts:[{name:'CloudOne',at:1,total:40}]}]},
+  roster:[['Worker',3101,3102,0,40],['practiceone',3111,3112,0,3],['CloudOne',3121,3122,0,50],['Zezima',3001,3002,0,99]],
+  rivals:[{board:'Mining',at:1,ours:{rank:2,name:'Worker'},rows:[{rank:1,name:'Zezima',fleet:false,online:true,x:3001,z:3002},{rank:2,name:'Worker',fleet:true,online:true,x:3101,z:3102},{rank:3,name:'CloudOne',fleet:false,online:true,x:3121,z:3122}]}],
+  contention:[{side:'local',resource:'knight:2582,3297',kind:'knight',x:2582,z:3297,others:['Zezima','CloudOne'],ours:['Worker']}],
+  lookups:{worker:{name:'Worker',online:true,x:3101,z:3102,plane:0,wild:{wild:5}},zezima:{name:'Zezima',online:true,x:3001,z:3002,plane:0}},
+ };
+ const p=publicView(s);
+ const text=JSON.stringify(p);
+ for(const tile of ['3101','3102','3111','3112','3121','3122'])expect(text).not.toContain(tile);
+ expect(p.roster).toEqual([['Zezima',3001,3002,0,99]]);
+ expect(p.rivals[0].rows.map((r:any)=>[r.name,r.x,r.z])).toEqual([['Zezima',3001,3002],['Worker',null,null],['CloudOne',null,null]]);
+ expect(p.contention[0]).toMatchObject({x:2582,z:3297,others:['Zezima'],ours:[]});
+ expect(p.lookups.worker).toEqual({name:'Worker',online:true,x:null,z:null,plane:null});
+ expect(p.lookups.zezima).toEqual(s.lookups.zezima);
 });
 
 test('public bots carry no position, pack or goal fields',()=>{

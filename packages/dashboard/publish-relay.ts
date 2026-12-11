@@ -342,17 +342,29 @@ export function publicView(state:any,main=MAIN_ACCOUNT,expectedDrops:readonly (P
   const hideTop=isMain(b?.top?.name),hideBest=isMain(b?.best?.name);
   return hideTop||hideBest?{...b,top:hideTop?null:b.top??null,best:hideBest?null:b.best??null,gap:null}:b;
  });
- if(Array.isArray(out.roster))out.roster=out.roster.filter((r:any)=>!isMain(r?.[0]));
- if(Array.isArray(out.rivals))out.rivals=out.rivals.map((b:any)=>({...b,ours:isMain(b?.ours?.name)?null:b?.ours??null,rows:(b.rows??[]).filter((r:any)=>!isMain(r?.name))}));
+ // Our accounts' positions stay with the owner in every list, not only in the bot rows: the world-feed roster, the
+ // board rows, the claimed spots and the lookups also place them. Fleet names: every bot row of the state (practice
+ // and empty rows too) and every account of the other sides.
+ const fleetNames=new Set<string>();
+ for(const b of s.bots??[])if(typeof b?.name==='string')fleetNames.add(b.name.toLowerCase());
+ if(Array.isArray(s.fleetSides?.sides))for(const side of s.fleetSides.sides)for(const a of side?.accounts??[])if(typeof a?.name==='string')fleetNames.add(a.name.toLowerCase());
+ const isFleet=(n:any)=>typeof n==='string'&&fleetNames.has(n.toLowerCase());
+ if(Array.isArray(out.roster))out.roster=out.roster.filter((r:any)=>!isMain(r?.[0])&&!isFleet(r?.[0]));
+ if(Array.isArray(out.rivals))out.rivals=out.rivals.map((b:any)=>({...b,ours:isMain(b?.ours?.name)?null:b?.ours??null,
+  rows:(b.rows??[]).filter((r:any)=>!isMain(r?.name)).map((r:any)=>r?.fleet||isFleet(r?.name)?{...r,x:null,z:null}:r)}));
  // A claim with no tile has no place on the public map or the World panel's spot list (the owner's view names it).
- if(Array.isArray(out.contention))out.contention=out.contention.filter((c:any)=>c&&c.x!==null&&c.z!==null).map((c:any)=>({...c,others:(c.others??[]).filter((n:any)=>!isMain(n)),ours:(c.ours??[]).filter((n:any)=>!isMain(n))}));
+ // The names of our accounts at a spot place them, so the public list keeps none (the page reads `ours` as a list).
+ if(Array.isArray(out.contention))out.contention=out.contention.filter((c:any)=>c&&c.x!==null&&c.z!==null).map((c:any)=>({...c,others:(c.others??[]).filter((n:any)=>!isMain(n)&&!isFleet(n)),ours:[]}));
  if(out.lookups&&typeof out.lookups==='object'){
   const cleanLookups:Record<string,unknown>={};
   const lookups=out.lookups as Record<string,any>;
   for(const k in lookups){
    if(!Object.hasOwn(lookups,k))continue;
    const v=lookups[k];
-   if(!isMain(k)&&!isMain(v?.name))cleanLookups[k]=v;
+   if(isMain(k)||isMain(v?.name))continue;
+   // lookupView adds `wild` (the Wilderness level of the tile) only when it is above 0, so the fleet row drops it.
+   if(isFleet(k)||isFleet(v?.name)){const {wild:_wild,...rest}=v??{};cleanLookups[k]={...rest,x:null,z:null,plane:null};}
+   else cleanLookups[k]=v;
   }
   out.lookups=cleanLookups;
  }
