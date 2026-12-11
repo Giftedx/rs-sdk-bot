@@ -26,6 +26,13 @@
       "repeat": false
     },
     {
+      "account": "Mightyrod",
+      "script": "",
+      "role": "pvp",
+      "goal": "owner hold: live dagger gang pilot (session rival-dds); restore with .practice/rival-dds/hold.ts restore",
+      "enabled": false
+    },
+    {
       "account": "Balls",
       "script": "",
       "role": "rehearsal",
@@ -41,9 +48,9 @@
     },
     {
       "account": "IrnBru",
-      "script": ".practice/ironman-live-run/live-runner.ts",
+      "script": "scripts/ironman-live-run/live-runner.ts",
       "role": "rehearsal",
-      "goal": "Live Autonomous Ironman Master Guide test run (Sweeps 1-15 + Loops A-D) via .practice/ironman-live-run/live-runner.ts",
+      "goal": "Live Autonomous Ironman Master Guide test run (Sweeps 1-15 + Loops A-D) via scripts/ironman-live-run/live-runner.ts",
       "enabled": false
     },
     {

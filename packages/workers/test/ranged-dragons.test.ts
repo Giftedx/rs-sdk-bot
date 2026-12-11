@@ -11,6 +11,8 @@ import {
     STUDDED_BODY_ID,
     STUDDED_CHAPS_ID,
     buildBlueDragonTripKit,
+    campOccupied,
+    campYieldedToPlayer,
     combineStock,
     computeTripArrowWithdraw,
     ensureRangedRapidStyle,
@@ -21,6 +23,22 @@ import {
 } from '../src/combat/ranged-dragons';
 
 describe('ranged-dragons helpers', () => {
+    test('campOccupied ignores the account itself and flags any other player', () => {
+        expect(campOccupied(undefined, 'IronHaggis')).toBe(false);
+        expect(campOccupied([], 'IronHaggis')).toBe(false);
+        expect(campOccupied([{ name: 'ironhaggis' }], 'IronHaggis')).toBe(false);
+        expect(campOccupied([{ name: 'ironhaggis' }, { name: 'Passerby' }], 'IronHaggis')).toBe(true);
+    });
+
+    test('campYieldedToPlayer: a passing player before any kill is a wait, not a miss', () => {
+        // An isolation refusal or a foreign player before a witnessed kill yields without a miss; injury or a seen kill does not.
+        expect(campYieldedToPlayer({ foreign: false, injured: false, witness: false, failure: 'Error: isolated camp required for exclusive kill credit' })).toBe(true);
+        expect(campYieldedToPlayer({ foreign: true, injured: false, witness: false, failure: '' })).toBe(true);
+        expect(campYieldedToPlayer({ foreign: true, injured: true, witness: false, failure: '' })).toBe(false);
+        expect(campYieldedToPlayer({ foreign: true, injured: false, witness: true, failure: '' })).toBe(false);
+        expect(campYieldedToPlayer({ foreign: false, injured: false, witness: false, failure: 'camp kill not credited' })).toBe(false);
+    });
+
     test('selectBlueArrow prefers specified arrow or highest owned tier >= minCount', () => {
         expect(selectBlueArrow({ 882: 2000, 884: 1578, 888: 500 })).toEqual({ id: 888, name: 'mithril_arrow', count: 500 });
         expect(selectBlueArrow({ 882: 2000, 884: 1578, 888: 500 }, 'iron_arrow')).toEqual({ id: 884, name: 'iron_arrow', count: 1578 });
