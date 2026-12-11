@@ -2,7 +2,7 @@
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
-import { isShopItemDrained } from '../../../core/src/shop-memory';
+import { clearShopItemDrained, isShopItemDrained } from '../../../core/src/shop-memory';
 import { waitOfflineText } from '../../../core/src/wait-offline';
 import { smithRecipe } from '../bank-artisan/recipes';
 import {
@@ -867,6 +867,13 @@ async function acquireArdyDruidRanarrs(
     return acquireArdyDruidDrops(q, bank0, [207, 257], needRanarr, 'ranarr');
 }
 
+// The Magic Guild restocks one Law rune per 300 ticks (magic_guild.inv stock16=lawrune,1000,300). When its shelf was
+// empty, a logged-out wait for the restock costs no board ticks; chaos druids drop laws rarely and other players
+// share the tower (live: a 199-tick stall with no XP in the Ardougne druid tower).
+export function magicGuildLawWait(short: number, guildDrained: boolean): number {
+    return guildDrained && short > 0 ? 300 * short : 0;
+}
+
 export async function acquireArdyDruidLaws(
     q: QuestPrepHandle,
     bank0: Readonly<Record<number, number>>,
@@ -1119,6 +1126,12 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         }
     }
     if ((bank[LEGENDS_ITEMS.law] ?? 0) < 2) {
+        const lawWait = magicGuildLawWait(2 - (bank[LEGENDS_ITEMS.law] ?? 0), isShopItemDrained(/magic store owner/i, LEGENDS_ITEMS.law));
+        if (lawWait > 0) {
+            // The rerun after the wait must visit the Magic Guild again, so the drained mark goes now.
+            clearShopItemDrained(/magic store owner/i, LEGENDS_ITEMS.law);
+            await q.fail(`legends-prep Magic Guild Law runes drained, short ${2 - (bank[LEGENDS_ITEMS.law] ?? 0)} (${waitOfflineText(lawWait)})`);
+        }
         bank = await acquireArdyDruidLaws(q, bank, 2 - (bank[LEGENDS_ITEMS.law] ?? 0));
         if ((bank[LEGENDS_ITEMS.law] ?? 0) < 2) {
             await q.fail(`legends-prep short on Law runes: bank=${bank[LEGENDS_ITEMS.law] ?? 0} < 2`);
