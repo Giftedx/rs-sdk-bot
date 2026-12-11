@@ -222,6 +222,7 @@ test('planTripOffThreadOutcome distinguishes unavailable, timeout, budget, and n
         mock.module(resolve('packages/core/src/pathcache.ts'), () => ({ pathfindingDataKey: () => 'k' }));
         process.env.ROUTE_SERVICE = '1';
         process.env.RS_HOST_POOL = '1';
+        process.env.ROUTE_SERVICE_WAIT_MS = '0';
         const { planTripOffThreadOutcome } = await import('./packages/core/src/route-plan');
         const from = { x: 1, z: 1, level: 0 }, to = { x: 9, z: 9, level: 0 };
 
