@@ -679,7 +679,7 @@ test('an exact pre-request lease refusal waits while the controller archives onl
    expect(marker).toMatchObject({basis:'connect-failed',attemptId:attempt.attemptId,lifecycleSha256:producer.sha256,receiptSha256:createHash('sha256').update(kept[join(paths.output,'receipt.json')]!).digest('hex')});
    expect(existsSync(paths.completed)).toBe(false);expect(recoveredSessionForRun('Rod',f.request.server,f.request.runId,source,f.base)).toBe(false);
    expect(readLogoutProof('Rod',f.request.server,{root})).toEqual(proof);
-   expect(()=>liveLogoutRef('Rod',f.base,true,issued+150000,false,()=>false)).toThrow('account logout is not confirmed');
+   expect(()=>liveLogoutRef('Rod',f.base,true,issued+150000,()=>false)).toThrow('account logout is not confirmed');
    const archive='.practice/coordinator/archive/tasks.jsonl';
    f.put(archive,{});writeFileSync(join(f.base,archive),[failed,refused,failed,refused].map(t=>JSON.stringify(t)).join('\n')+'\n');
    expect(retainedRecoveryTasks(f.base,[failed,refused])).toHaveLength(2);

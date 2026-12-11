@@ -3,14 +3,14 @@ import {join} from 'node:path';
 import {liveStatusDir,statusReadDirs} from './practice-paths';
 import {readAttemptReceiptById,readLogoutProof,resolveLifecycleRoot,scanAttemptsNewestFirst,verifyLegacyLogout,type LegacyLogoutClaim} from './session-lifecycle';
 import {assertNoRecoveryLease} from './session-recovery-permit';
-import {serverTakesOver,takeoverRef,pidAlive,type TakeoverLogoutRef} from './session-takeover';
+import {pidAlive} from './session-takeover';
 const LIVE_SERVER='rs-sdk-demo.fly.dev';
 export type ProducerProofRef={kind:'producer';attemptId:string};
 
 export { missionSignature, successfulEnd } from './session-mission';
 
 export type BootstrapLogoutRef={kind:'bootstrap';account:string;statusAt:number};
-export type LiveLogoutRef=ProducerProofRef|LegacyLogoutClaim|BootstrapLogoutRef|TakeoverLogoutRef;
+export type LiveLogoutRef=ProducerProofRef|LegacyLogoutClaim|BootstrapLogoutRef;
 // First start for an account with no producer attempts. verifyLegacyLogout refuses every legacy claim, so without
 // this path an account that predates the session producer can never start. A live session rewrites its status every
 // few seconds and the server drops a disconnected session after 500 ticks (200 s), so a status unchanged for 15 min
@@ -19,7 +19,7 @@ export type LiveLogoutRef=ProducerProofRef|LegacyLogoutClaim|BootstrapLogoutRef|
 export const BOOTSTRAP_STATUS_AGE_MS=15*60*1000;
 // No log reconstruction: the producer owns every new connection attempt. Historical sessions need an
 // explicitly sealed legacy claim; a missing status or a RESULT string never proves their logout.
-// A repair (required) keeps the authenticated recovery path: it needs producer proof, never a takeover start.
+// A repair (required) keeps the authenticated recovery path: it needs producer proof.
 function assertStatusCovered(status:any,account:string,attemptId:string,createdAt:number,loggedOutAt:number){
  if(status?.server!==LIVE_SERVER)return;
  if(Number.isFinite(status.at)&&status.at>loggedOutAt&&!Number.isFinite(status.started)&&!status.sessionAttemptId)throw Error('latest status is not covered by the producer logout: '+account);
@@ -63,7 +63,7 @@ function priorConfirmedAfterDeadPreConnects(account:string,root:string,status:an
 }
 
 export function liveLogoutRef(account:string,base:string,required=false,now=Date.now(),
- takeover=serverTakesOver(LIVE_SERVER),alive:(pid:number)=>boolean=pidAlive):LiveLogoutRef|null{
+ alive:(pid:number)=>boolean=pidAlive):LiveLogoutRef|null{
  assertNoRecoveryLease(account,base);
  const root=resolveLifecycleRoot(account,LIVE_SERVER,base),proof=readLogoutProof(account,LIVE_SERVER,{root});
  const statusDirs=statusReadDirs(base);
@@ -79,10 +79,6 @@ export function liveLogoutRef(account:string,base:string,required=false,now=Date
  if(proof.state==='held'){
   const fallback=required?null:priorConfirmedAfterDeadPreConnects(account,root,status,alive,now);
   if(fallback)return fallback;
-  if(takeover&&!required){
-   const ref=takeoverRef(proof,root,alive);
-   if(ref&&!(status?.server===LIVE_SERVER&&status.sessionAttemptId&&status.sessionAttemptId>ref.attemptId))return ref;
-  }
  }
  if(proof.state!=='none')throw Error('account logout is not confirmed: '+account+' '+proof.reason);
  const liveClaim=join(base,'.practice/live/session-proofs',account.toLowerCase()+'.json');
