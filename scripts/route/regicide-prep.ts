@@ -1,9 +1,8 @@
-// Strict Regicide preparation: ensures King's summons / message state, 2x unlit fire arrows,
+// Strict Regicide preparation: ensures King's summons / message state, 2 iron arrows for the fire arrows,
 // limestone, 8 coal (banked), and 2x rope (1 in sweep pack, 1 in bank)
 // are ready at East Ardougne South Bank for sweep('regicide').
 // Usage: bun scripts/route/regicide-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
-import { componentId } from '../../packages/core/src/logout';
 import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import {
     bankCounts,
@@ -81,114 +80,6 @@ async function climbLadder(q: QuestPrepHandle, label: string, dir: 'down' | 'up'
     if (!done()) await q.fail(`${label} failed`);
 }
 
-async function slideUpass(q: QuestPrepHandle, label: string, lx: number, lz: number): Promise<void> {
-    const msgSince = (t: number) => (q.st()?.gameMessages ?? []).some((m: any) => m.type === 0 && m.tick >= t && /step down the other side/i.test(m.text ?? ''));
-    for (let i = 0; i < 6; i++) {
-        await q.guard(label);
-        await drainDialogs(q);
-        const t0 = q.s.tick();
-        const l = q.findLoc((o: any) => o.x === lx && o.z === lz) ?? { id: 3309, x: lx, z: lz };
-        await q.opLoc(l, 1);
-        if (await q.waitUntil(() => msgSince(t0), 18)) {
-            await q.waitTicks(2);
-            return;
-        }
-    }
-    await q.fail(`${label} failed`);
-}
-
-async function obtainKoftikArrows(
-    q: QuestPrepHandle,
-    wantUnlit: number,
-    exitPref: 'varrock' | 'falador' | 'ardougne' = 'ardougne',
-): Promise<void> {
-    if (q.cnt(REGICIDE_PREP_ITEMS.unlitArrow) >= wantUnlit) return;
-    await q.travel('to west ardougne doors', { x: 2559, z: 3300, tol: 1 });
-    for (let i = 0; i < 5 && (q.pos()?.worldX ?? 9999) > 2556; i++) {
-        const d = q.findLoc((l: any) => /door/i.test(l.name ?? '') && l.x >= 2557 && l.x <= 2558 && l.z >= 3299 && l.z <= 3300);
-        if (d) await q.opLoc(d, q.opIndex(d, /open/i));
-        await q.waitUntil(() => (q.pos()?.worldX ?? 9999) <= 2556, 10);
-    }
-    if ((q.pos()?.worldX ?? 9999) > 2556) await q.fail('failed entering west ardougne');
-    await q.travel('to upass entrance', { x: 2435, z: 3313, tol: 2 });
-    for (let i = 0; i < 5 && (q.pos()?.worldZ ?? 0) < 9000; i++) {
-        const cave = q.findLoc((l: any) => l.x === 2433 && l.z === 3313) ?? { id: 3213, x: 2433, z: 3313 };
-        await q.opLoc(cave, 1);
-        await q.waitUntil(() => (q.pos()?.worldZ ?? 0) > 9000, 12);
-    }
-    if ((q.pos()?.worldZ ?? 0) < 9000) await q.fail('failed entering underground pass');
-
-    await slideUpass(q, 'upass slide 1', 2478, 9721);
-    await slideUpass(q, 'upass slide 2', 2467, 9723);
-    await slideUpass(q, 'upass slide 3', 2460, 9720);
-    await q.walk('to koftik', [{ x: 2450, z: 9722, tol: 2 }]);
-
-    for (let round = 0; round < 6 && q.cnt(REGICIDE_PREP_ITEMS.unlitArrow) < wantUnlit; round++) {
-        if (!q.has(REGICIDE_PREP_ITEMS.ironArrow)) await q.fail('out of iron arrows at koftik');
-        for (let t = 0; t < 4 && !q.has(REGICIDE_PREP_ITEMS.dampCloth); t++) {
-            await q.guard('koftik cloth');
-            const koftik = (q.st()?.nearbyNpcs ?? [])
-                .filter((n: any) => /^koftik$/i.test(n.name ?? ''))
-                .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999))[0];
-            if (koftik && !q.dialogOpen()) await q.talkTo(koftik);
-            for (let w = 0; w < 25 && !q.has(REGICIDE_PREP_ITEMS.dampCloth); w++) {
-                const d = q.s.sdk.getDialog?.();
-                if (d?.isOpen && !d.isWaiting) {
-                    const opt = d.options?.[0];
-                    if (opt) await q.s.direct({ type: 'clickDialogOption', optionIndex: opt.index ?? 0, reason: 'koftik dialog' });
-                }
-                await q.waitTicks(1);
-            }
-            await drainDialogs(q);
-        }
-        if (!q.has(REGICIDE_PREP_ITEMS.dampCloth)) await q.fail('koftik did not give damp cloth');
-        for (let u = 0; u < 4 && q.has(REGICIDE_PREP_ITEMS.dampCloth); u++) {
-            await q.useOnItem(REGICIDE_PREP_ITEMS.ironArrow, REGICIDE_PREP_ITEMS.dampCloth);
-            await q.waitUntil(() => !q.has(REGICIDE_PREP_ITEMS.dampCloth), 6);
-        }
-    }
-    if (q.cnt(REGICIDE_PREP_ITEMS.unlitArrow) < wantUnlit) {
-        await q.fail(`failed making ${wantUnlit} unlit arrows (got ${q.cnt(REGICIDE_PREP_ITEMS.unlitArrow)})`);
-    }
-
-    // Leave Underground Pass via preferred teleport when castable, else walk back out
-    const magicLvl = q.st()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
-    const castTele = async (spell: string, label: string) => {
-        for (let k = 0; k < 3 && (q.pos()?.worldZ ?? 0) > 9000; k++) {
-            await q.s.direct({ type: 'clickComponent', componentId: componentId(spell), reason: label }).catch(() => {});
-            await q.waitUntil(() => (q.pos()?.worldZ ?? 0) < 9000, 10);
-        }
-    };
-    if (exitPref === 'varrock' && magicLvl >= 25 && q.cnt(REGICIDE_PREP_ITEMS.law) >= 1 && q.cnt(REGICIDE_PREP_ITEMS.air) >= 3 && q.cnt(REGICIDE_PREP_ITEMS.fire) >= 1) {
-        await castTele('magic:varrock_teleport', 'regicide-prep varrock exit');
-    }
-    if ((q.pos()?.worldZ ?? 0) > 9000 && exitPref !== 'ardougne' && magicLvl >= 37 && q.cnt(REGICIDE_PREP_ITEMS.law) >= 1 && q.cnt(REGICIDE_PREP_ITEMS.air) >= 3 && q.cnt(REGICIDE_PREP_ITEMS.water) >= 1) {
-        await castTele('magic:falador_teleport', 'regicide-prep fally exit');
-    }
-    if ((q.pos()?.worldZ ?? 0) > 9000 && magicLvl >= 51 && q.cnt(REGICIDE_PREP_ITEMS.law) >= 2 && q.cnt(REGICIDE_PREP_ITEMS.water) >= 2) {
-        await castTele('magic:ardougne_teleport', 'regicide-prep ardy exit');
-    }
-    if ((q.pos()?.worldZ ?? 0) > 9000 && magicLvl >= 37 && q.cnt(REGICIDE_PREP_ITEMS.law) >= 1 && q.cnt(REGICIDE_PREP_ITEMS.air) >= 3 && q.cnt(REGICIDE_PREP_ITEMS.water) >= 1) {
-        await castTele('magic:falador_teleport', 'regicide-prep fally exit');
-    }
-    if ((q.pos()?.worldZ ?? 0) > 9000 && magicLvl >= 25 && q.cnt(REGICIDE_PREP_ITEMS.law) >= 1 && q.cnt(REGICIDE_PREP_ITEMS.air) >= 3 && q.cnt(REGICIDE_PREP_ITEMS.fire) >= 1) {
-        await castTele('magic:varrock_teleport', 'regicide-prep varrock exit');
-    }
-    if ((q.pos()?.worldZ ?? 0) > 9000) {
-        await slideUpass(q, 'upass return slide 3', 2460, 9720);
-        await slideUpass(q, 'upass return slide 2', 2467, 9723);
-        await slideUpass(q, 'upass return slide 1', 2478, 9721);
-        await q.walk('to upass cave exit', [{ x: 2492, z: 9716, tol: 2 }]);
-        for (let i = 0; i < 6 && (q.pos()?.worldZ ?? 0) > 9000; i++) {
-            const exit = (q.st()?.nearbyLocs ?? [])
-                .filter((l: any) => (/exit|cave/i.test(l.name ?? '') || (l.optionsWithIndex ?? []).some((o: any) => /^leave$/i.test(o.text ?? ''))) && l.x >= 2485)
-                .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999))[0];
-            if (exit) await q.opLoc(exit, q.opIndex(exit, /^leave$/i));
-            await q.waitUntil(() => (q.pos()?.worldZ ?? 0) < 9000, 10);
-        }
-        if ((q.pos()?.worldZ ?? 0) > 9000) await q.fail('failed exiting underground pass cave');
-    }
-}
 
 // The law runes short come from Lundail first when the bank holds a slash item for the webs and the coins: one trip
 // through the Ardougne lever (about 220 ticks from the Ardougne bank) against about 1,650 ticks of Taverley druid kills
@@ -322,7 +213,8 @@ function appendFoodRequests(requests: Array<{ id: number; amount: number }>, ban
 
 export interface RegicidePrepPlan {
     needSummons: boolean;
-    needUnlit: number;
+    /** Iron arrows to buy: quest-regicide makes its two fire arrows from them with Koftik's cloth at the bridge. */
+    needIronArrows: number;
     needLimestone: boolean;
     needCoal: number;
     needRopes: number;
@@ -338,8 +230,8 @@ export interface RegicidePrepPlan {
 export function buildRegicidePrepPlan(bank: Record<number, number>, varp328: number): RegicidePrepPlan {
     const needSummons = (bank[REGICIDE_PREP_ITEMS.summons] ?? 0) === 0 && varp328 < 1;
     // The quest makes its fire arrows from Koftik's cloth on its own pass visits (quest-regicide.ts pass), so the prep
-    // makes no trip for them.
-    const needUnlit = 0;
+    // makes no Koftik trip; it supplies 2 iron arrows, less the banked iron and unlit arrows.
+    const needIronArrows = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0) - (bank[REGICIDE_PREP_ITEMS.unlitArrow] ?? 0));
     const needLimestone = (bank[REGICIDE_PREP_ITEMS.limestone] ?? 0) === 0;
     const needCoal = Math.max(0, 8 - (bank[REGICIDE_PREP_ITEMS.coal] ?? 0));
     const needRopes = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.rope] ?? 0));
@@ -348,7 +240,7 @@ export function buildRegicidePrepPlan(bank: Record<number, number>, varp328: num
     const needDruidLaws = (bank[REGICIDE_PREP_ITEMS.law] ?? 0) < 5;
     const needPestle = (bank[REGICIDE_PREP_ITEMS.pestle] ?? 0) === 0;
     const needSpade = (bank[REGICIDE_PREP_ITEMS.spade] ?? 0) === 0;
-    return { needSummons, needUnlit, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle, needSpade };
+    return { needSummons, needIronArrows, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle, needSpade };
 }
 
 export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
@@ -358,25 +250,21 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     bank = bankCounts(q.s);
 
     const varp328 = q.st()?.varps?.[328] ?? 0;
-    const { needSummons, needUnlit, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle, needSpade } = buildRegicidePrepPlan(bank, varp328);
+    const { needSummons, needIronArrows, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle, needSpade } = buildRegicidePrepPlan(bank, varp328);
 
-    if (!needSummons && needUnlit === 0 && !needLimestone && needCoal === 0 && needRopes === 0 && !needShortbow && needWool === 0 && !needDruidLaws) {
+    if (!needSummons && needIronArrows === 0 && !needLimestone && needCoal === 0 && needRopes === 0 && !needShortbow && needWool === 0 && !needDruidLaws) {
         await closeBankChecked(q);
         q.milestone('regicide-prep already satisfied');
         return;
     }
 
     const pickId = PICKS.find((id) => (bank[id] ?? 0) > 0);
-    const haveArrows = needUnlit === 0 || (bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0) >= needUnlit;
-    const ardyFirst = !needDruidLaws || (haveArrows && (needRopes > 0 || needWool > 0 || needUnlit > 0));
+    const ardyFirst = !needDruidLaws || needRopes > 0 || needWool > 0;
 
     if (ardyFirst) {
         const requests: Array<{ id: number; amount: number }> = [
             { id: REGICIDE_PREP_ITEMS.coins, amount: Math.min(bank[REGICIDE_PREP_ITEMS.coins] ?? 0, 3000) },
             ...(pickId && !needDruidLaws && (needLimestone || needCoal > 0) ? [{ id: pickId, amount: 1 }] : []),
-            ...(needUnlit > 0 && (bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0) > 0
-                ? [{ id: REGICIDE_PREP_ITEMS.ironArrow, amount: Math.min(bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0, needUnlit) }]
-                : []),
             ...(!needDruidLaws ? buildTravelRuneRequests(bank, 6) : []),
         ];
         appendFoodRequests(requests, bank, 4);
@@ -391,10 +279,6 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
             await q.travel('to kortan wool', { x: 2615, z: 3292, tol: 2 });
             await buyFromNpcShop(q, /^kortan$/i, [{ id: REGICIDE_PREP_ITEMS.ballOfWool, pattern: /^ball of wool$/i, wantTotal: q.cnt(REGICIDE_PREP_ITEMS.ballOfWool) + needWool }]);
         }
-        if (needUnlit > 0 && haveArrows) {
-            const exitPref = needDruidLaws ? 'ardougne' : needCoal > 0 ? 'falador' : (needLimestone || needShortbow) ? 'varrock' : 'ardougne';
-            await obtainKoftikArrows(q, needUnlit, exitPref);
-        }
     } else {
         await closeBankChecked(q);
     }
@@ -407,14 +291,10 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         bank = await ensureBankLaws(q, bank, 5, FALADOR_WEST_BANK);
 
         const falPickId = PICKS.find((id) => (bank[id] ?? 0) > 0);
-        const remUnlit = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.unlitArrow] ?? 0) - q.cnt(REGICIDE_PREP_ITEMS.unlitArrow));
         const remShortbow = (bank[REGICIDE_PREP_ITEMS.shortbow] ?? 0) === 0 && !q.has(REGICIDE_PREP_ITEMS.shortbow);
         const requests: Array<{ id: number; amount: number }> = [
             { id: REGICIDE_PREP_ITEMS.coins, amount: Math.min(bank[REGICIDE_PREP_ITEMS.coins] ?? 0, 3000) },
             ...(falPickId && (needLimestone || needCoal > 0) ? [{ id: falPickId, amount: 1 }] : []),
-            ...(remUnlit > 0 && (bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0) > 0
-                ? [{ id: REGICIDE_PREP_ITEMS.ironArrow, amount: Math.min(bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0, remUnlit) }]
-                : []),
             ...buildTravelRuneRequests(bank, 4),
         ];
         appendFoodRequests(requests, bank, 4);
@@ -435,11 +315,11 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         }
         // Adjacent Dwarven Mine coal first, then Varrock Lowe (arrows + shortbow), then Limestone, then Spirit Tree home.
         if (needCoal > 0) await mineCoal(q, needCoal);
-        const needLoweArrows = remUnlit > 0 && q.cnt(REGICIDE_PREP_ITEMS.ironArrow) < remUnlit;
+        const needLoweArrows = needIronArrows > 0;
         if (needLoweArrows || remShortbow) {
             await q.travel('to lowe supplies', { x: 3232, z: 3424, tol: 2 });
             await buyFromNpcShop(q, /^lowe$/i, [
-                ...(needLoweArrows ? [{ id: REGICIDE_PREP_ITEMS.ironArrow, pattern: /^iron arrow$/i, wantTotal: remUnlit }] : []),
+                ...(needLoweArrows ? [{ id: REGICIDE_PREP_ITEMS.ironArrow, pattern: /^iron arrow$/i, wantTotal: needIronArrows }] : []),
                 ...(remShortbow ? [{ id: REGICIDE_PREP_ITEMS.shortbow, pattern: /^shortbow$/i, wantTotal: 1 }] : []),
             ]);
         }
@@ -450,19 +330,19 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
             await buyFromNpcShop(q, /^bob$/i, [{ id: REGICIDE_PREP_ITEMS.bronzePick, pattern: /^bronze pickaxe$/i, wantTotal: 1 }]);
         }
         if (needCoal > 0) await mineCoal(q, needCoal);
-        const needLoweArrows = needUnlit > 0 && !haveArrows && q.cnt(REGICIDE_PREP_ITEMS.ironArrow) < needUnlit;
+        const needLoweArrows = needIronArrows > 0;
         const needLoweBow = needShortbow && !q.has(REGICIDE_PREP_ITEMS.shortbow);
         if (needLoweArrows || needLoweBow) {
             await q.travel('to lowe supplies', { x: 3232, z: 3424, tol: 2 });
             await buyFromNpcShop(q, /^lowe$/i, [
-                ...(needLoweArrows ? [{ id: REGICIDE_PREP_ITEMS.ironArrow, pattern: /^iron arrow$/i, wantTotal: needUnlit }] : []),
+                ...(needLoweArrows ? [{ id: REGICIDE_PREP_ITEMS.ironArrow, pattern: /^iron arrow$/i, wantTotal: needIronArrows }] : []),
                 ...(needLoweBow ? [{ id: REGICIDE_PREP_ITEMS.shortbow, pattern: /^shortbow$/i, wantTotal: 1 }] : []),
             ]);
         }
         if (needLimestone) await mineLimestone(q);
     }
 
-    // Bank heavy prep items at East Ardougne South Bank before Koftik / messenger wait
+    // Bank heavy prep items at East Ardougne South Bank before the messenger wait
     await openBankChecked(q, 'ardy south mid prep bank', ARDY_SOUTH_BANK);
     await depositAllExcept(q, new Set([
         REGICIDE_PREP_ITEMS.coins,
@@ -487,10 +367,6 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     if (stillNeedWool > 0) {
         await q.travel('to kortan wool', { x: 2615, z: 3292, tol: 2 });
         await buyFromNpcShop(q, /^kortan$/i, [{ id: REGICIDE_PREP_ITEMS.ballOfWool, pattern: /^ball of wool$/i, wantTotal: q.cnt(REGICIDE_PREP_ITEMS.ballOfWool) + stillNeedWool }]);
-    }
-    const stillNeedUnlit = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.unlitArrow] ?? 0) - q.cnt(REGICIDE_PREP_ITEMS.unlitArrow));
-    if (stillNeedUnlit > 0) {
-        await obtainKoftikArrows(q, stillNeedUnlit, 'ardougne');
     }
 
     // Wait outdoors for King's messenger if Regicide not yet started (varp 328 === 0)
@@ -528,8 +404,9 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     if (finalVarp328 < 1 && (bank[REGICIDE_PREP_ITEMS.summons] ?? 0) < 1) {
         await q.fail(`regicide-prep missing summons (varp328=${finalVarp328}, summons=${bank[REGICIDE_PREP_ITEMS.summons] ?? 0})`);
     }
+    const arrows = (bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0) + (bank[REGICIDE_PREP_ITEMS.unlitArrow] ?? 0);
+    if (arrows < 2) await q.fail(`regicide-prep short on arrows: iron+unlit=${arrows} < 2`);
     for (const [id, want] of [
-        [REGICIDE_PREP_ITEMS.unlitArrow, 2],
         [REGICIDE_PREP_ITEMS.limestone, 1],
         [REGICIDE_PREP_ITEMS.coal, 8],
         [REGICIDE_PREP_ITEMS.rope, 2],

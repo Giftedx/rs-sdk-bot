@@ -51,10 +51,18 @@ test('buildRegicidePrepPlan plans the quest pestle and spade only when the bank 
     expect(REGICIDE_PREP_ITEMS.spade).toBe(952);
 });
 
-test('buildRegicidePrepPlan makes no Koftik trip: the quest takes the damp cloth at the bridge itself', async () => {
-    expect(buildRegicidePrepPlan({}, 0).needUnlit).toBe(0);
+test('5+ laws banked, under 2 unlit arrows and another shortage: no Koftik trip, iron arrows supplied', async () => {
+    const plan = buildRegicidePrepPlan({ [REGICIDE_PREP_ITEMS.law]: 6, [REGICIDE_PREP_ITEMS.unlitArrow]: 1 }, 1);
+    expect(plan.needDruidLaws).toBe(false);
+    expect(plan.needWool).toBe(4);
+    expect(plan.needIronArrows).toBe(1);
+    expect(buildRegicidePrepPlan({ [REGICIDE_PREP_ITEMS.ironArrow]: 3 }, 1).needIronArrows).toBe(0);
+    // The prep has no Koftik or Underground Pass step left: the quest makes the fire arrows at the bridge.
+    const src = await Bun.file(new URL('./regicide-prep.ts', import.meta.url)).text();
+    expect(src).not.toMatch(/obtainKoftik|'to koftik'|upass slide|'to upass entrance'/i);
+    expect(src).toMatch(/pattern: \/\^iron arrow\$\/i, wantTotal: needIronArrows/);
     const { LONG_PRESETS } = await import('../../packages/practice/src/presets-long');
     const inv = LONG_PRESETS.quest_regicide!.inventory ?? [];
     expect(inv.some(i => i.id === REGICIDE_PREP_ITEMS.unlitArrow)).toBe(false);
-    expect(inv.filter(i => i.id === 884).reduce((n, i) => n + i.count, 0)).toBe(2);
+    expect(inv.filter(i => i.id === REGICIDE_PREP_ITEMS.ironArrow).reduce((n, i) => n + i.count, 0)).toBe(2);
 });
