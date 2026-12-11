@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { XP_RATE } from '../../core/src/content-facts';
 import { campForeignDamage, campNpcBlocksLos } from '../src/combat/ranged';
-import { validateCombatKit } from '../src/combat/trip-kit';
+import { stagingFoodPlan, validateCombatKit } from '../src/combat/trip-kit';
 import {
     AMULET_OF_ACCURACY_ID,
     ANTIDRAGON_SHIELD_ID,
@@ -47,6 +47,14 @@ describe('ranged-dragons helpers', () => {
         expect(campForeignDamage({ hpAtTarget: 105, hpNow: 90, xpAtTarget: 1000, xpNow: 1000 })).toBe(true);
         // At rate 1 the same rule holds on unscaled XP.
         expect(campForeignDamage({ hpAtTarget: 105, hpNow: 75, xpAtTarget: 1000, xpNow: 1120 }, 1)).toBe(false);
+    });
+
+    test('stagingFoodPlan: lift HP to the trip floor with the cheapest owned food', () => {
+        // 45 -> 70 needs 25 HP: 3 trout (21) then 1 salmon.
+        expect(stagingFoodPlan([{ id: 333, count: 3 }, { id: 329, count: 149 }], 45, 70, 20)).toEqual([{ id: 333, n: 3 }, { id: 329, n: 1 }]);
+        expect(stagingFoodPlan([{ id: 329, count: 149 }], 45, 70, 20)).toEqual([{ id: 329, n: 3 }]);
+        expect(stagingFoodPlan([{ id: 329, count: 149 }], 80, 70, 20)).toEqual([]);
+        expect(stagingFoodPlan([{ id: 329, count: 149 }], 45, 70, 2)).toEqual([{ id: 329, n: 2 }]);
     });
 
     test('blueTripFoodLimit: every trip carries 4 food unless SHARKS or KEEP_HIDES set it', () => {
