@@ -10,7 +10,7 @@ A pass spends most of its wall time on hosted route runs. Estimated wall time fr
 
 Keep the loop warm:
 
-- **Local checkpoint benching.** Pre-downloaded route checkpoints live in `.practice/ironman-hill-climb/checkpoints/s{7,8,9}/00..70.sav`. Before pushing a segment optimization, replay the segment locally via `BENCH_START_SAVE` (and chain `BENCH_END_SAVE` -> `BENCH_START_SAVE` across consecutive segments) across `s7`, `s8`, and `s9`, and verify **both** a tick drop and `PRAYER_GUARD` `protectableTaken=0`:
+- **Local checkpoint benching.** Pre-downloaded route checkpoints live in `.practice/ironman-hill-climb/checkpoints/s{7,8,9}/00..70.sav`. Before pushing a segment optimization, replay the segment locally on one seed via `BENCH_START_SAVE` (and chain `BENCH_END_SAVE` -> `BENCH_START_SAVE` across consecutive segments), one single-case bench at a time, and verify **both** a tick drop and `PRAYER_GUARD` `protectableTaken=0`. The `s7`, `s8`, and `s9` proof runs on hosted runners through `tools/hosted-route.ts`:
   ```
   BENCH_START_SAVE=.practice/ironman-hill-climb/checkpoints/s9/<prev>.sav bun run bench extra:route:ironman-plan-stages:<NN>-<row> --seed 9 --args '--profile'
   ```

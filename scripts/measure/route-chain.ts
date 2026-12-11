@@ -29,7 +29,7 @@ import { floorGB, freeGB, unitsThatFit } from '../../packages/core/src/heavy-adm
 import { BENCH_CASE_GB } from './bench-start-check';
 import { digestFiles, fileDigest, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type Deps, type DepSource } from './dep-cache';
 import { ROUTES, segmentKey, type Route } from './route-cases';
-import { buildRouteManifest, canHydrateSegment, ROUTE_MANIFEST_FILE, segmentSignature, type RouteManifest, type SegmentManifest } from './route-manifest';
+import { buildRouteManifest, canHydrateSegment, normalizeSets, ROUTE_MANIFEST_FILE, segmentSignature, type RouteManifest, type SegmentManifest } from './route-manifest';
 
 const root = resolve(import.meta.dir, '..', '..');
 const OUT_ROOT = process.env.ROUTE_CHAIN_OUT ?? '.practice/route-chain';
@@ -114,6 +114,8 @@ export function hydrateCacheFromManifestDir(
   if (!existsSync(manifestPath)) return 0;
   let manifest: RouteManifest;
   try { manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as RouteManifest; } catch { return 0; }
+  // caseHash leaves out --set keys outside the hashed env allowlist, but the cache key below names every --set.
+  if (JSON.stringify(manifest.sets ?? []) !== JSON.stringify(normalizeSets(opts.sets ?? []))) return 0;
   const reportPath = join(manifestDir, 'report.json');
   const reportRows: SegmentRow[] = existsSync(reportPath)
     ? ((JSON.parse(readFileSync(reportPath, 'utf8')) as { rows?: SegmentRow[] }).rows ?? [])
@@ -537,6 +539,10 @@ function checkSegmentSaves(seg: Route['segments'][number], name: string, start: 
   }
 }
 
+// --parallel-checkpoints runs only the segments the cache misses, each from a cached start state. --no-cache gives it
+// no cache, so it would run nothing and pass.
+export const PARALLEL_CHECKPOINTS_NO_CACHE = '--parallel-checkpoints runs cache-missed segments from cached start states, so with --no-cache it runs nothing; use the chained mode for a --no-cache run';
+
 // Pass 1 of a chain with ROUTE_CHAIN_SPECULATE=n: every segment the cache misses runs at once, up to n at a time,
 // from the start state the cache gives it: the end save of the segment before, from a valid entry or from the newest
 // stale one. A result is stored under its own start state, so it is true whatever chain reaches that state. The
@@ -876,6 +882,7 @@ if (import.meta.main) {
   if (guessSlice && seeds) throw new Error('--guess-slice runs one seed: give --seed');
   const from = value('--from'), to = value('--to'), hydrateFrom = value('--hydrate-from') ?? process.env.ROUTE_CHAIN_HYDRATE_FROM;
   const trace = has('--trace'), noCache = has('--no-cache'), verify = has('--verify'), noSpeculate = has('--no-speculate'), parallelCheckpoints = has('--parallel-checkpoints'), fastSim = has('--fast-sim');
+  if (parallelCheckpoints && noCache) throw new Error(PARALLEL_CHECKPOINTS_NO_CACHE);
   if (fastSim && !sets.some(s => s.startsWith('SIM_NPC_NEAR='))) sets.push('SIM_NPC_NEAR=96');
   const name = argv.shift() ?? 'ironman-plan-stages';
   if (argv.length) throw new Error(`unknown arguments: ${argv.join(' ')}`);

@@ -6,6 +6,12 @@ import { tickWaits } from '../tick-stream';
 import { fineTimers } from '../timer-resolution';
 import { transportParts } from './transport';
 import type { ClientLike } from './types';
+import { LIVE_TICK_MS } from '../websocket-proxy';
+
+// The tick length at which the lockstep animation clock ages the lite client (SIM_TICK_MS overrides it). It is the
+// bench default and is not the live tick (LIVE_TICK_MS): scored rehearsals pass SIM_TICK_MS=LIVE_TICK_MS
+// (packages/practice/src/rehearse/env.ts).
+export const LOCKSTEP_ANIM_TICK_MS = 300;
 
 // The longest single hold of a lockstep tick for a route search, under the 60 s idle limit of the client session.
 export const ROUTE_HOLD_MS = 45_000;
@@ -138,11 +144,11 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
     // a speed taken from the measured tick length (notifyGameTick). Both run on the wall clock, so on a lockstep engine an
     // animation lasted a number of ticks that changed with the machine's load, and a spar batch did not repeat on one
     // seed. With the tick clock each game tick gives SIM_TICK_MS / 20 cycles at the speed of a SIM_TICK_MS server
-    // (default 300, the live server's tick), aged just before the packets of the next tick are read: the engine sends
+    // (default LOCKSTEP_ANIM_TICK_MS), aged just before the packets of the next tick are read: the engine sends
     // a tick's packets in one message (simBatchAll), so bytes waiting mean a new tick. SIM_ANIM_CLOCK=wall keeps the
     // wall clock.
     const animTick = lockstep && process.env.SIM_ANIM_CLOCK !== 'wall';
-    const animTickMs = Number(process.env.SIM_TICK_MS ?? 300);
+    const animTickMs = Number(process.env.SIM_TICK_MS ?? LOCKSTEP_ANIM_TICK_MS);
     const cyclesPerTick = Math.max(1, Math.round(animTickMs / 20));
     const liteCycle = (client as { tickCycle?: () => void }).tickCycle?.bind(client);
     const liteCycleN = (client as { tickCycles?: (n: number) => void }).tickCycles?.bind(client);
@@ -166,11 +172,11 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
     return {
         installSdkHooks(s: any) {
             // Lockstep: an SDK wait (waitForCondition, waitForStateChange, the waits of every BotActions call) times out
-            // after its timeout in game ticks of SIM_WAIT_TICK_MS (default 400, the live tick), not in wall time. On
+            // after its timeout in game ticks of SIM_WAIT_TICK_MS (default LIVE_TICK_MS), not in wall time. On
             // wall time a wait that never comes true held the engine for its whole timeout (a bank call of a gang
             // account: 40 s), and the ticks it cost hung on the speed of the machine.
             if (lockstep && typeof s.waitForObservation === 'function') {
-                const tickMs = Math.max(1, Number(process.env.SIM_WAIT_TICK_MS ?? 400));
+                const tickMs = Math.max(1, Number(process.env.SIM_WAIT_TICK_MS ?? LIVE_TICK_MS));
                 s.waitForObservation = (predicate: (state: unknown) => boolean, timeout: number, message: string) => executionWait<unknown>((resolve, reject) => {
                     let left = Math.max(1, Math.ceil(timeout / tickMs));
                     const countdown = () => { if (--left <= 0) reject(new Error(message)); };

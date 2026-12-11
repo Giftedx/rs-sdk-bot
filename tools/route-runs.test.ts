@@ -88,7 +88,7 @@ test('fetchRunAsync downloads seeds in parallel, indexes immutable artifacts.jso
     let inFlight = 0, maxInFlight = 0, ghCalls = 0;
     const runGh = async (args: string[]): Promise<string> => {
       ghCalls++;
-      if (args[0] === 'api') return JSON.stringify({ artifacts: arts });
+      if (args[0] === 'api') return JSON.stringify(args[1]!.includes('/artifacts') ? { artifacts: arts } : { status: 'completed' });
       if (args[0] === 'run' && args[1] === 'download') {
         const name = args[args.indexOf('--name') + 1]!;
         const dir = args[args.indexOf('--dir') + 1]!;
@@ -109,7 +109,7 @@ test('fetchRunAsync downloads seeds in parallel, indexes immutable artifacts.jso
     const first = await fetchRunAsync('99001', { route: 'strict', runsDir, slug: 'o/r', runGh, concurrency: 3 });
     expect(first.map(s => s.seed)).toEqual([7, 8, 9]);
     expect(maxInFlight).toBeGreaterThanOrEqual(2);
-    expect(ghCalls).toBe(4); // 1 api list + 3 parallel downloads
+    expect(ghCalls).toBe(5); // 1 api list + 3 parallel downloads + 1 run status
 
     // Warm read uses artifacts.json on disk with 0 gh calls.
     const callsBefore = ghCalls;
@@ -129,5 +129,31 @@ test('fetchRunAsync downloads seeds in parallel, indexes immutable artifacts.jso
       { runsDir, slug: 'o/r', runGh },
     );
     expect(parallelMap.get(runFetchKey('99002', 'strict'))?.length).toBe(3);
+  } finally { rmSync(runsDir, { recursive: true, force: true }); }
+});
+
+test('fetchRunAsync keeps no artifacts.json for an unfinished run, so later fetches see seeds that upload afterwards', async () => {
+  const runsDir = mkdtempSync(join(tmpdir(), 'route-runs-unfinished-'));
+  try {
+    const sha = 'd'.repeat(40);
+    let seeds = [7], status = 'in_progress';
+    const runGh = async (args: string[]): Promise<string> => {
+      if (args[0] === 'api') {
+        return JSON.stringify(args[1]!.includes('/artifacts')
+          ? { artifacts: seeds.map(s => ({ name: `route-chain-strict-s${s}-${sha}`, expired: false })) }
+          : { status });
+      }
+      const name = args[args.indexOf('--name') + 1]!;
+      const seedDir = join(args[args.indexOf('--dir') + 1]!, `seed-${parseArtifactName(name)!.seed}`);
+      mkdirSync(seedDir, { recursive: true });
+      writeFileSync(join(seedDir, 'report.json'), JSON.stringify({ ok: true, ticks: 1, rows: [] }));
+      return '';
+    };
+    expect((await fetchRunAsync('99003', { route: 'strict', runsDir, slug: 'o/r', runGh })).map(s => s.seed)).toEqual([7]);
+    expect(readCachedRun('99003', { route: 'strict', runsDir })).toBeNull();
+    seeds = [7, 8, 9];
+    status = 'completed';
+    expect((await fetchRunAsync('99003', { route: 'strict', runsDir, slug: 'o/r', runGh })).map(s => s.seed)).toEqual([7, 8, 9]);
+    expect(readCachedRun('99003', { route: 'strict', runsDir })?.map(s => s.seed)).toEqual([7, 8, 9]);
   } finally { rmSync(runsDir, { recursive: true, force: true }); }
 });

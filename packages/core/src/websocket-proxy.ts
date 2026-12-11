@@ -2,6 +2,9 @@
 // changes for a network move: gameDialAddress maps it to the address that is dialled.
 export const LIVE_SERVER = 'rs-sdk-demo.fly.dev';
 export const LIVE_BASE = `https://${LIVE_SERVER}`;
+// The live server's game tick in ms: the engine default (vendor Environment.ts NODE_TICKRATE), and the measured rate
+// of live deposit receipts (tick and wall time in one record). Hiscore snapshots store it as `tickMs`.
+export const LIVE_TICK_MS = 400;
 const GAME_DIAL_HOST = 'rs-sdk.maxbittker.com';
 const LIVE_URL = new RegExp(`^(https:|wss:)//${LIVE_SERVER.replace(/\./g, '\\.')}(?=[/?#]|$)`);
 

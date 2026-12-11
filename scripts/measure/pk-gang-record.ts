@@ -8,7 +8,7 @@
 //   bun scripts/measure/pk-gang-record.ts hiscores [--data <checkout root>]   saves the public hiscore page of each name
 // With no trace named it reads <data>/.practice/rival-dds/trace-3.jsonl, trace-long-1.jsonl and every
 // <data>/.practice/gang-record/feed-*.jsonl (scripts/measure/pk-gang-collect.ts). Read-only on the traces.
-import { LIVE_BASE } from '../../packages/core/src/websocket-proxy';
+import { LIVE_BASE, LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { constants, gunzipSync } from 'node:zlib';
@@ -16,8 +16,6 @@ import { decodeAppearance, digest, type Fight } from './pk-rival-feed';
 
 export const GANG = ['goondelf', 'ligma', 'sugma'] as const;
 export const POST = { x: 3078, z: 3640 }, ALTAR = { x: 2948, z: 3820 }, MONASTERY = { x: 3052, z: 3490 }, WEST_TILE = { x: 2934, z: 3516 };
-// The demo server's tick: 10 ticks between two roster frames take 4,017 ms (samples.jsonl of the collector).
-const TICK_MS = 400;
 const SEQ = { attack: [376, 377], special: 1062, eat: 829, death: 836 } as const;
 const FREEZE_SPOT: Record<number, string> = { 179: 'entangle', 180: 'snare', 181: 'bind' };
 const DX = [-1, 0, 1, -1, 1, -1, 0, 1], DZ = [1, 1, 1, 0, 0, -1, -1, -1];
@@ -105,7 +103,7 @@ export function addTrace(rec: ReturnType<typeof newRecord>, path: string, lines:
     const windows: { k: number; g: Acc; target: Entity; left: number; key: string }[] = [];
     const hits: { k: number; by: string; target: string; multi: boolean }[] = [], attacked = new Set<string>(), near = new Map<string, { frames: number; combat: number; minD: number }>();
     let anchor: { at: number; tick: number } | undefined, k0 = 0, k1 = 0, frames = 0;
-    const wall = (k: number) => (anchor ? anchor.at + (k - anchor.tick) * TICK_MS : undefined);
+    const wall = (k: number) => (anchor ? anchor.at + (k - anchor.tick) * LIVE_TICK_MS : undefined);
     for (const raw of lines) {
         if (!raw) continue;
         let m: any; try { m = JSON.parse(raw); } catch { continue; }

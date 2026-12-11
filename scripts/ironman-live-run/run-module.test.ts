@@ -1,0 +1,46 @@
+import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openHooks } from '../../packages/core/src/bot';
+import type { Session } from '../../packages/core/src/inprocess';
+import { runStageModule } from './run-module';
+
+describe('runStageModule', () => {
+    test('reports a session it opens to onSession before the stage returns', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'run-module-'));
+        const account = `RunModTest${Date.now().toString(36)}`;
+        const fake = { name: account, onTick: () => () => {} } as unknown as Session;
+        const seen: Session[] = [];
+        let seenDuringRun = -1;
+        const g = globalThis as { __runModuleDuringRun?: () => void };
+        g.__runModuleDuringRun = () => { seenDuringRun = seen.length; };
+        writeFileSync(join(dir, 'stage.ts'), [
+            'export async function run(ctx: { openBot: (name: string) => Promise<unknown> }) {',
+            `    await ctx.openBot(${JSON.stringify(account)});`,
+            '    (globalThis as { __runModuleDuringRun?: () => void }).__runModuleDuringRun?.();',
+            '}',
+        ].join('\n'));
+        openHooks.set(account.toLowerCase(), async () => fake);
+        const guard = process.env.OWN_KILL_LOOT_GUARD;
+        process.env.OWN_KILL_LOOT_GUARD = '0';
+        try {
+            const res = await runStageModule({
+                args: ['--script', join(dir, 'stage.ts'), '--account', account],
+                keepSessionOpen: true,
+                skipProcessHooks: true,
+                onLine: () => {},
+                onSession: s => seen.push(s),
+            });
+            expect(res.ok).toBe(true);
+            expect(seenDuringRun).toBe(1);
+            expect(seen).toEqual([fake]);
+        } finally {
+            openHooks.delete(account.toLowerCase());
+            delete g.__runModuleDuringRun;
+            if (guard === undefined) delete process.env.OWN_KILL_LOOT_GUARD;
+            else process.env.OWN_KILL_LOOT_GUARD = guard;
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+});

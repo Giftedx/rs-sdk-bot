@@ -212,7 +212,7 @@ export async function earnKaramjaFare(
 
     // 0b. Runes in the pack: sell just enough of them at Jiminua's General Store, one unit at a time, before the
     // banana job. Runes are never dispensable (PROTECTED_ITEM_NAME_RE), but one rune is a small price for the ship.
-    // Luthas's dialog dropped TheFullMonty's connection on every try (session ended (error) at 2940,3154).
+    // Luthas's dialog can drop the connection (session ended (error) at 2940,3154).
     const runeSale = runesToSell(inv());
     if (coins() < KARAMJA_SHIP_FARE && runeSale && typeof sess.bot.openShop === 'function' && typeof sess.bot.sellToShop === 'function'
         && await moveTo(KARAMJA_JIMINUA_TILE, 4)) {

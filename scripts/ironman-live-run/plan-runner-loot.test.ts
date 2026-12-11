@@ -4,13 +4,15 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
 import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src/container-observation';
-import { openHooks } from '../../packages/core/src/bot';
+import { openHooks, type OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
 import { canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, restoreInProcessEnv } from './live-runner';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
 import {
+    adoptStopRoute,
     borrowSession,
+    openRoutedSession,
     parseStatusView,
     resolveInProcessStep,
     rowItemsSatisfied,
@@ -407,6 +409,51 @@ describe('Track 2B: runStepInProcess', () => {
                 process.argv = prevOuterArgv;
                 rmSync(argvRoot, { recursive: true, force: true });
             }
+        } finally {
+            rmSync(tmpRoot, { recursive: true, force: true });
+        }
+    });
+
+    test('a stop on a pooled session reaches the step that borrows it now', async () => {
+        const tmpRoot = mkdtempSync(join(tmpdir(), 'track2b-stop-route-'));
+        try {
+            const bot = JSON.stringify(join(ROOT, 'packages', 'core', 'src', 'bot.ts'));
+            writeFileSync(join(tmpRoot, 'first.ts'), [
+                `import { openBot, finish } from ${bot};`,
+                "const s = await openBot('IrnBru');",
+                "await finish([s], true, 'first done');",
+            ].join('\n'));
+            writeFileSync(join(tmpRoot, 'second.ts'), [
+                `import { openBot } from ${bot};`,
+                "await openBot('IrnBru');",
+                "console.log('SECOND_OPEN');",
+                'await new Promise(() => {});',
+            ].join('\n'));
+            const fake = makeFakeSession({ questJournalReady: true });
+            let realOpts: OpenBotOptions | undefined;
+            let real: Session | null = null;
+            let release = () => {};
+            const open = (async (_name: string, o?: OpenBotOptions) => {
+                real ??= await openRoutedSession(async ro => { realOpts = ro; return fake.session; }, o);
+                release();
+                release = adoptStopRoute(real, o);
+                return borrowSession(real).session;
+            }) as never;
+
+            const first = await runStepInProcess({ account: 'IrnBru', step: { script: 'first.ts', args: [], env: {} }, open, out: () => {}, root: tmpRoot });
+            expect(first.code).toBe(0);
+            release();
+
+            let opened!: () => void;
+            const secondOpen = new Promise<void>(r => { opened = r; });
+            const second = runStepInProcess({
+                account: 'IrnBru', step: { script: 'second.ts', args: [], env: {} }, open, root: tmpRoot,
+                out: l => { if (l === 'SECOND_OPEN') opened(); },
+            });
+            await secondOpen;
+            void realOpts!.onStop!(fake.session, 'stop file');
+            const outcome = await Promise.race([second.then(r => r.code), Bun.sleep(3000).then(() => 'still running')]);
+            expect(outcome).not.toBe('still running');
         } finally {
             rmSync(tmpRoot, { recursive: true, force: true });
         }

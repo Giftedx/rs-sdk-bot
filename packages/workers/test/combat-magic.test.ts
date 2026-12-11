@@ -55,6 +55,7 @@ import {
     type CombatSession,
 } from '../src/combat';
 import { planOwnRuneCurseEssence, runOwnRuneCurse } from '../src/combat/magic-own-curse';
+import { RUNE_BANK_XP_RATE } from '../src/runecraft/bank-craft';
 
 const SPLASH_TO = 66;
 const SPLASH_KIT = { 'body rune': 150, 'earth rune': 425, 'water rune': 300 } as const;
@@ -1611,6 +1612,26 @@ test('planOwnRuneCurseEssence stages Water->46->Body->Water and counts exact air
     });
     expect(p66Unarmored.bodyNeeded).toBeGreaterThan(p66.bodyNeeded);
     expect(p66Unarmored.waterNeeded).toBeGreaterThan(p66.waterNeeded);
+});
+
+test('planOwnRuneCurseEssence trains Runecraft 20 before Body when owned Water skips the Water stage', () => {
+    const plan = planOwnRuneCurseEssence({
+        magicXp: xpForLevel(31),
+        targetLevel: 66,
+        rcXp: xpForLevel(5),
+        ownedBody: 0,
+        ownedWater: 100_000,
+        ownedEssence: 0,
+        magicLevel: 31,
+    });
+    expect(plan.waterShort).toBe(0);
+    expect(plan.bodyShort).toBeGreaterThan(0);
+    const bodyAt = plan.phases.findIndex(p => p.altar === 'body');
+    expect(bodyAt).toBeGreaterThan(0);
+    const xpEach: Record<string, number> = { air: 5, mind: 5.5, water: 6, body: 7.5 };
+    const xpBeforeBody = plan.phases.slice(0, bodyAt).reduce((n, p) => n + p.essence * (xpEach[p.altar] ?? 0) * RUNE_BANK_XP_RATE, xpForLevel(5));
+    expect(xpBeforeBody).toBeGreaterThanOrEqual(xpForLevel(20));
+    expect(plan.phases[bodyAt - 1]).toMatchObject({ altar: 'water', targetLevel: 20 });
 });
 
 test('runOwnRuneCurse keeps allowZaffShop=false when Staff of earth is owned and crafts+equips -65 splash armor', async () => {

@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+// The logout click interval when no tick clock paces it. It is shorter than one live tick (LIVE_TICK_MS), so every
+// tick gets at least one click.
+export const LOGOUT_RETRY_MS = 300;
+
 // A closed socket does not log an account out: the engine keeps the player in the world until
-// TIMEOUT_NO_CONNECTION (500 ticks, ~150 s at 300 ms), and playtime keeps counting every tick it is in the
+// TIMEOUT_NO_CONNECTION (500 ticks, ~200 s at the 400 ms live tick), and playtime keeps counting every tick it is in the
 // world. A specialist must press the logout button, which runs [if_button,logout:try_logout] -> p_logout
 // (content/scripts/login_logout/logout.rs2:11). The server refuses it in a duel, on a gnomeball pitch, and
 // for 10 s after combat (combat_preventlogout), so callers must not be fighting.
@@ -35,11 +39,11 @@ export async function logout(
     opts: { retryMs?: number; lockstep?: boolean } = {},
 ): Promise<string> {
     const id = componentId('logout:try_logout');
-    // One tick at 300 ms. try_logout ends silently while the player is delayed (p_finduid -> canAccess), and a
-    // skilling loop is delayed most ticks, so a 5-tick retry could keep landing in the delay (gather 9/10).
+    // A click in every live tick (LOGOUT_RETRY_MS). try_logout ends silently while the player is delayed (p_finduid ->
+    // canAccess), and a skilling loop is delayed most ticks, so a 5-tick retry could keep landing in the delay (gather 9/10).
     // In lockstep mode, a fixed wall-clock sleep advances 25-60 ticks per retry as CPU speed varies, causing
     // tick-count and resource-drain drift; pacing retries on `onTick` keeps retry timing invariant to tick speed.
-    const retry = opts.retryMs ?? 300;
+    const retry = opts.retryMs ?? LOGOUT_RETRY_MS;
     const tickMode = Boolean((opts.lockstep ?? process.env.SIM_LOCKSTEP === '1') && s.onTick);
     const maxTicks = Math.max(1, Math.ceil(ms / retry));
     const deadline = Date.now() + ms;
