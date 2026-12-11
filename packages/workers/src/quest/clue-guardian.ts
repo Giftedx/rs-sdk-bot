@@ -9,6 +9,7 @@ import { guardianSaraLandingTail, guardianWalk, recoverGuardian, setupSaradominM
 import { nativeCluePoint, nativeClueStepById } from './clues';
 import { resolveNpcMagicModule } from './runtime';
 import { REPO_ROOT } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 const root = resolve(REPO_ROOT, 'vendor/rs-sdk/server/content');
 
@@ -231,7 +232,7 @@ export async function runGuardianClue(s: Session, id: number, o: Options, io?: N
     const st = () => s.sdk.getState();
     const player = () => st()?.player;
     const inv = () => s.sdk.getInventory();
-    const count = (n: number) => inv().filter((i) => i.id === n).reduce((v, i) => v + i.count, 0);
+    const count = (n: number) => countById(inv(), n);
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const initialClient = s.client;
     const initialExecutor = (s.client as any).executeBotAction;
@@ -334,7 +335,7 @@ export async function runGuardianClue(s: Session, id: number, o: Options, io?: N
         ) ?? [];
     const observeRot = () => {
         const now = rotSnapshot();
-        const total = (rows: readonly { id: number; count: number }[], id: number) => rows.filter((r) => r.id === id).reduce((n, r) => n + r.count, 0);
+        const total = (rows: readonly { id: number; count: number }[], id: number) => countById(rows, id);
         const sameOrigin = () =>
             s.client === initialClient &&
             (s.client as any).executeBotAction === initialExecutor &&

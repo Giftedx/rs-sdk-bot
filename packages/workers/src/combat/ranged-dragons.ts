@@ -13,6 +13,7 @@ import { DRAGON_BONES_ID } from './survivability';
 import { equipBatchFastOrBot } from './tick-combat';
 import { BLACK_ARROWS, TRIP_HOMES, combatTrip, type CombatKit, type TripHome } from './trip-kit';
 import type { CombatSession } from './types';
+import { countById, sumCounts } from '../../../core/src/inventory-count';
 
 export const MAGIC_SHORTBOW_ID = 861;
 export const UNSTRUNG_MAGIC_SHORTBOW_ID = 72;
@@ -119,10 +120,10 @@ export type RangedDragonsResult = {
 };
 
 const heldCount = (s: CombatSession, id: number) =>
-    s.sdk.getInventory().filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0);
+    countById(s.sdk.getInventory(), id);
 
 const wornCount = (s: CombatSession, id: number) =>
-    s.sdk.getEquipment().filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0);
+    countById(s.sdk.getEquipment(), id);
 
 export function combineStock(
     bank: readonly { id: number; count: number }[],
@@ -483,7 +484,7 @@ export function selectCampArrowPiles<T extends { id: number; x: number; z: numbe
     minTotal = 5,
 ): T[] {
     const piles = findRecoverableDragonLoot(groundItems, safe, [arrowId], maxDist);
-    return piles.reduce((n, p) => n + p.count, 0) >= minTotal ? piles : [];
+    return sumCounts(piles) >= minTotal ? piles : [];
 }
 
 export const CAMP_ARROW_WALK_MIN = 30;
@@ -981,7 +982,7 @@ export async function runRangedDragons(
         const arrowCount = computeTripArrowWithdraw(arrow.count, opts.minArrows, 2000);
         const sharkLimit = blueTripFoodLimit(opts);
         const foodItems = selectBlueDragonFood(stock, sharkLimit);
-        const sharkCount = foodItems.reduce((sum, f) => sum + f.count, 0);
+        const sharkCount = sumCounts(foodItems);
         const hidesNeeded = opts.keepAllHides || opts.explicitKillsPerTrip
             ? undefined
             : Math.max(0, 1 - (stock[BLUE_DRAGONHIDE_ID] ?? 0));

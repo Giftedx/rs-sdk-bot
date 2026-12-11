@@ -47,6 +47,7 @@ import {
     type LogisticsOperation,
     type LogisticsRole,
 } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 const GRAPES_ID = 1987;
 const JUG_WATER_ID = 1937;
@@ -386,8 +387,8 @@ async function runSingleItemLoadout(
     }
     const { waitUntil } = await import('../../../core/src/ticks');
     await waitUntil(s, () => !!s.sdk.getState()?.player, { timeoutTicks: 20 });
-    const heldCount = () => s.sdk.getInventory().filter(i => i.id === itemId).reduce((sum, i) => sum + i.count, 0);
-    const wornCount = () => s.sdk.getEquipment().filter(i => i.id === itemId).reduce((sum, i) => sum + i.count, 0);
+    const heldCount = () => countById(s.sdk.getInventory(), itemId);
+    const wornCount = () => countById(s.sdk.getEquipment(), itemId);
     let haveTotal = heldCount() + (equip ? wornCount() : 0);
     if (haveTotal < quantity) {
         const pos = s.sdk.getState()?.player;

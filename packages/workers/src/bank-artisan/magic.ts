@@ -59,6 +59,7 @@ import {
     type Recipe,
 } from './recipes';
 import type { ArtisanExternalDeps, Session } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 export {
     alchCasts,
@@ -779,7 +780,7 @@ export async function runMagicCharge(
 // coins stack, and other spell inputs (rings, amulets, ores, bones) take one slot each.
 export const spellInputStackable = itemStackable;
 
-const stackCount = (items: readonly { id: number; count: number }[], id: number) => items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const stackCount = (items: readonly { id: number; count: number }[], id: number) => countById(items, id);
 
 export function spellCastsHeld(perCast: Record<number, number>, pack: readonly { id: number; count: number }[]): number {
     let n = Infinity;
@@ -1429,7 +1430,7 @@ export async function chargeInventory(s: Session, kind: OrbKind, maximum: number
     }
     const r = orbRecipes[kind];
     const start = s.tick();
-    const count = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(s.sdk.getInventory(), id);
     const assets = (): OrbAssets => ({ raw: count(567), product: count(r.output), cosmic: count(564), element: count(r.rune), xp: s.sdk.getSkillXp('Magic') ?? 0 });
     const initial = assets();
     const protectedItems = new Map<number, number>();
@@ -1572,13 +1573,13 @@ export function orbPackEffect(before: Record<number, number>, after: Record<numb
 export async function equipOrbStaff(s: Session, id: number, alive: () => boolean) {
     const row = s.sdk.getInventory().find(i => i.id === id);
     if (!row || !alive()) throw Error('orb owned staff absent');
-    const before = [...s.sdk.getInventory(), ...s.sdk.getEquipment()].filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const before = countById([...s.sdk.getInventory(), ...s.sdk.getEquipment()], id);
     await s.bot.equipItem(row);
     if (
         !await waitUntil(s, () => !alive() || s.sdk.getEquipment().some(i => i.id === id && i.slot === 3), { timeoutTicks: 8 }) ||
         !alive() ||
         !s.sdk.getEquipment().some(i => i.id === id && i.slot === 3) ||
-        [...s.sdk.getInventory(), ...s.sdk.getEquipment()].filter(i => i.id === id).reduce((n, i) => n + i.count, 0) !== before
+        countById([...s.sdk.getInventory(), ...s.sdk.getEquipment()], id) !== before
     ) {
         throw Error('orb owned staff equip unobserved');
     }
@@ -1818,7 +1819,7 @@ export function orbInputOwner(s: Pick<Session, 'client'>) {
 }
 
 async function defaultWithdrawBankOwned(s: Session, id: number, amount: number) {
-    const n = () => s.sdk.getInventory().filter(i => i.id === id).reduce((v, i) => v + i.count, 0);
+    const n = () => countById(s.sdk.getInventory(), id);
     const before = n();
     const observed = s.bankObservation?.();
     const summary = observed?.items.find(i => i.id === id);
@@ -1854,7 +1855,7 @@ export async function runOrbTrips(
     const pos = () => state()?.player;
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const pack = () => s.sdk.getInventory();
-    const held = (id: number) => pack().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(pack(), id);
     const start = s.tick();
     const p0 = pos();
     if (!p0 || p0.level !== 0 || Math.max(Math.abs(p0.worldX - home.x), Math.abs(p0.worldZ - home.z)) > 4 || hp() < 70 || (s.sdk.getSkill('Magic')?.baseLevel ?? 0) < recipe.level || (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) < 43) {
@@ -2464,7 +2465,7 @@ export async function runBonesBank(s: Session, o: { maximum: number; cap: number
     if (!Number.isSafeInteger(reserve) || reserve < 0) throw Error('invalid bones reserve');
     const ids = { bones: 526, bananas: 1963, earth: 557, water: 555, nature: 561 } as const;
     const inv = () => s.sdk.getInventory();
-    const count = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(inv(), id);
     const state = () => s.sdk.getState();
     if (!await waitUntil(s, () => !!state()?.player && !!s.sdk.getSkill('Magic') && !!s.sdk.getSkill('Hitpoints'), { timeoutTicks: 10 })) {
         throw Error('bones conversion initial state unavailable');
@@ -2502,14 +2503,14 @@ export async function runBonesBank(s: Session, o: { maximum: number; cap: number
             prepare: async maximum => {
                 await open();
                 if (stopped()) return false;
-                if ((s.bankObservation?.()?.items ?? []).filter(i => i.id === ids.bones).reduce((n, i) => n + i.count, 0) + count(ids.bones) - reserve < maximum) return false;
+                if (countById((s.bankObservation?.()?.items ?? []), ids.bones) + count(ids.bones) - reserve < maximum) return false;
                 const batchReqs: { id: number; amount: number; name?: RegExp; fillAllIfFreeSlotsMatch?: boolean }[] = [];
                 const expectedAfter = new Map<number, number>();
                 for (const [name, need] of Object.entries(costs()) as [keyof BonesCosts, number][]) {
                     const id = ids[name];
                     const missing = Math.max(0, need - count(id));
                     if (missing) {
-                        const stock = (s.bankObservation?.()?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+                        const stock = countById((s.bankObservation?.()?.items ?? []), id);
                         if (stock - missing < reserve || stopped()) return false;
                         expectedAfter.set(id, count(id) + missing);
                         batchReqs.push({ id, amount: missing, name: new RegExp(`^${name} rune$`, 'i') });
@@ -2518,7 +2519,7 @@ export async function runBonesBank(s: Session, o: { maximum: number; cap: number
                 const owned = count(ids.bones);
                 if (owned > maximum) return false;
                 if (!owned) {
-                    const available = (s.bankObservation?.()?.items ?? []).filter(i => i.id === ids.bones).reduce((n, i) => n + i.count, 0);
+                    const available = countById((s.bankObservation?.()?.items ?? []), ids.bones);
                     if (available - reserve < maximum) return false;
                     const freeForBones = Math.max(0, 28 - inv().length - batchReqs.filter(req => count(req.id) === 0).length);
                     const amount = Math.min(maximum, available - reserve, freeForBones);
@@ -2611,7 +2612,7 @@ export async function collectHuntLoot(s: Session, stop: () => boolean, afterKill
     if (stop()) throw Error('earth hunt pickup stopped');
     const item = loot();
     if (!item) return null;
-    const count = () => s.sdk.getInventory().filter(i => i.id === item.id).reduce((n, i) => n + i.count, 0);
+    const count = () => countById(s.sdk.getInventory(), item.id);
     const before = count();
     await s.bot.pickupItem(item);
     const observed = await waitUntil(s, () => stop() || count() === before + item.count, { timeoutTicks: 10 });
@@ -2902,7 +2903,7 @@ export async function runEarthProduction(
     const inv = () => s.sdk.getInventory();
     const eq = () => s.sdk.getEquipment();
     const start = s.tick();
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const banks = retainedEarthBankLocal(() => s.bankObservation?.());
     const owned = () => {
@@ -2910,7 +2911,7 @@ export async function runEarthProduction(
         for (const i of [...inv(), ...eq(), ...banks()]) m.set(i.id, (m.get(i.id) ?? 0) + i.count);
         return m;
     };
-    const banked = (id: number) => banks().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const banked = (id: number) => countById(banks(), id);
     if (!await waitUntil(s, () => !!pos() && hp() > 12 && !!s.client && equipmentObserved(s.client as object), { timeoutTicks: 25 })) {
         throw Error('earth production entry life/equipment unknown');
     }
@@ -3238,7 +3239,7 @@ export const FIRE_STAVES = [1387, 1393, 1401];
 export const STRIKE = { level: 21, xp: 137, mind: 558, air: 556, npc: 99, spot: { x: 2621, z: 3327 }, spare: 8, wait: 200 } as const;
 export const strikeCasts = (xp: number, target: number) =>
     xp >= xpForLevel(Math.min(STRIKE.level, target)) ? 0 : Math.ceil((xpForLevel(Math.min(STRIKE.level, target)) - xp) / STRIKE.xp);
-const invCount = (items: readonly AlchItem[], id: number) => items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const invCount = (items: readonly AlchItem[], id: number) => countById(items, id);
 
 export function alchStagePlan(casts: { low: number; high: number; strike?: number }, carried: readonly AlchItem[], bank: readonly AlchItem[], item: number) {
     const staff = FIRE_STAVES.find(id => invCount(carried, id) > 0) ?? FIRE_STAVES.find(id => invCount(bank, id) > 0);

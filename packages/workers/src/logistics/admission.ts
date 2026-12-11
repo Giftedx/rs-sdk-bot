@@ -7,6 +7,7 @@ import { ownedAccounts } from '../../../core/src/tradeguard';
 import { createHandoff, reconcileOrder, type OrderSnapshot } from './handoff';
 import { ACCOUNT_NAME_RE, parseHandoff, type Handoff, type HandoffItem } from './preflight';
 import { REPO_ROOT } from './types';
+import { sumCounts } from '../../../core/src/inventory-count';
 
 export { ACCOUNT_NAME_RE, parseHandoff, type Handoff, type HandoffItem };
 
@@ -252,7 +253,7 @@ export function payoutOrder(env: Record<string, string | undefined> = process.en
     const expected = (want: { name: string; count: number }[], inventory: { id: number; name: string; count: number }[]) => {
         if (want.length !== 1 || !Number.isSafeInteger(want[0]!.count) || want[0]!.count <= 0) throw Error('payout prerequisite: one exact item required');
         const matching = inventory.filter(i => i.name.toLowerCase() === want[0]!.name.toLowerCase() && i.count > 0);
-        if (!matching.length || matching.some(i => i.id !== id) || matching.reduce((n, i) => n + i.count, 0) < want[0]!.count) {
+        if (!matching.length || matching.some(i => i.id !== id) || sumCounts(matching) < want[0]!.count) {
             throw Error('payout prerequisite: exact item stock missing');
         }
         return [{ id, count: want[0]!.count }];

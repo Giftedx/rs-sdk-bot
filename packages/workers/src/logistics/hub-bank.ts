@@ -23,6 +23,7 @@ import {
 } from './trade-helpers';
 import { isStopFilePresent } from '../stop';
 import { REPO_ROOT } from './types';
+import { countById, sumCounts } from '../../../core/src/inventory-count';
 
 export { ourAccounts, parseTakeFromBankerArgs, payoutItems, preparePayout, type PayoutItem };
 
@@ -316,7 +317,7 @@ export async function runTakeFromBanker(
             throw new Error('owned banker did not arrive within150ticks');
         }
         const before = items.map(i => countItems(s, exactItem(i.name)));
-        const beforeExact = order ? s.sdk.getInventory().filter(i => i.id === order.id).reduce((n, i) => n + i.count, 0) : 0;
+        const beforeExact = order ? countById(s.sdk.getInventory(), order.id) : 0;
         let ok = false;
         if (order) {
             await order.receipt.awaitCollectionOffer(s, banker, server, 150, undefined, requested);
@@ -436,7 +437,7 @@ export async function runSupplyHolder(
                 : await s.bot.trade(new RegExp(`^${specialistName}$`, 'i'), { give: giveList, timeout: 30000 });
             if (tradeRes.success) {
                 specialistTrades++;
-                const countGave = tradeRes.gave.reduce((acc, g) => acc + g.count, 0);
+                const countGave = sumCounts(tradeRes.gave);
                 itemsSupplied += countGave;
                 console.log(`MILESTONE supplied ${countGave} items to ${specialistName} in 1 trade! totalSupplied=${itemsSupplied}`);
                 await waitTicks(s, 1);
@@ -453,7 +454,7 @@ export async function runSupplyHolder(
             if (serveRes.success && serveRes.trades.some(t => t.success)) {
                 courierTrades++;
                 const receivedTrade = serveRes.trades.find(t => t.success)!;
-                const countGot = receivedTrade.received.reduce((acc, r) => acc + r.count, 0);
+                const countGot = sumCounts(receivedTrade.received);
                 itemsStored += countGot;
                 console.log(`MILESTONE received ${countGot} items from ${courierName}! totalStored=${itemsStored}`);
                 if (isNearBank()) {
@@ -489,7 +490,7 @@ export async function runSupplyHolder(
 type WineItem = { id: number; count: number };
 export type WineStock = { items: Record<number, number>; equipment: (WineItem & { slot: number })[]; xp: number };
 export type WineStockOptions = { maximum: number; cap: number; reserve?: number };
-const sumWine = (rows: readonly WineItem[], id: number) => rows.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const sumWine = (rows: readonly WineItem[], id: number) => countById(rows, id);
 const wornWine = (rows: WineStock['equipment']) => rows.map(i => ({ id: i.id, count: i.count, slot: i.slot })).sort((a, b) => a.slot - b.slot);
 
 const GRAPES_ID = 1987;

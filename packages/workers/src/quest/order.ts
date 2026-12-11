@@ -20,6 +20,7 @@ import { waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath, type PathPoint } from '../../../core/src/walk';
 import { walkQuestCorridor } from './helpers';
 import { REPO_ROOT } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 type Item = { id: number; name: string; count: number };
 type Save = PracticeSave;
@@ -125,7 +126,7 @@ export function questSpec(key: string): QuestSpec {
 }
 
 const total = (items: readonly { id: number; count: number }[] | undefined, id: number) =>
-    (items ?? []).filter((i) => i.id === id).reduce((n, i) => n + i.count, 0);
+    countById((items ?? []), id);
 
 // A save omits a zero varp. In the server's own save that is the real value, unlike a client default.
 export function savedQuest(save: Save, spec: QuestSpec) {

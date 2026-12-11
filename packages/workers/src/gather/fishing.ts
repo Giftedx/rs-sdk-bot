@@ -327,7 +327,7 @@ export async function searchNativeCatherbyFishing(s: Session, method: FishMethod
     return true;
 }
 
-const stateItemCount = (s: BotWorldState, id: number) => s.inventory.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const stateItemCount = (s: BotWorldState, id: number) => countById(s.inventory, id);
 const fishCount = (s: BotWorldState, method: FishMethod) =>
     FISH_PROFILES[method].products.reduce((n, id) => n + stateItemCount(s, id), 0);
 const fishingStateXp = (s: BotWorldState) => s.skills.find(k => k.name === 'Fishing')?.experience ?? 0;
@@ -1052,9 +1052,9 @@ export function sharkFishingTrace(
                     ? npc(st.nearbyNpcs.find(n => n.index === selected?.index)!)
                     : null,
                 candidates: (st?.nearbyNpcs ?? []).filter(sharkSpot).map(npc),
-                rawSharks: s.sdk.getInventory().filter(i => i.id === 383).reduce((n, i) => n + i.count, 0),
+                rawSharks: countById(s.sdk.getInventory(), 383),
                 slots: s.sdk.getInventory().length,
-                harpoons: s.sdk.getInventory().filter(i => i.id === 311).reduce((n, i) => n + i.count, 0),
+                harpoons: countById(s.sdk.getInventory(), 311),
                 fishing: fishing ? { level: fishing.level, baseLevel: fishing.baseLevel, xp: fishing.experience } : null,
                 opFeedback: st?.opFeedback ? { ...st.opFeedback } : null,
                 dialog: st?.dialog ? { isOpen: st.dialog.isOpen } : null,
@@ -1096,7 +1096,7 @@ export async function catchSharks(
     progressTicks = SHARK_PROGRESS_TICKS,
     options: { knife?: boolean } = {},
 ) {
-    const count = () => s.sdk.getInventory().filter(i => i.id === 383).reduce((n, i) => n + i.count, 0);
+    const count = () => countById(s.sdk.getInventory(), 383);
     if (!Number.isSafeInteger(amount) || amount < 1 || amount > 27) throw Error('invalid shark batch');
     if ((s.sdk.getSkill('Fishing')?.level ?? 0) < 76) throw Error('sharks require Fishing76');
     if (!s.sdk.getInventory().some(i => i.id === 311)) throw Error('sharks require harpoon');
@@ -1320,6 +1320,7 @@ function findBankBooth(s: Session, preferred?: { x: number; z: number }, maxDist
 }
 
 import { executeShopToolPurchase, sessionToolHooks } from './tools';
+import { countById, countWhere, sumCounts } from '../../../core/src/inventory-count';
 
 export async function ensureCatherbyFishingTool(
     s: Session,
@@ -1410,7 +1411,7 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
 
     const pos = () => s.sdk.getState()?.player;
     const inv = () => s.sdk.getInventory();
-    const countFish = () => inv().filter(i => /raw (lobster|swordfish|tuna)/i.test(i.name)).reduce((n, i) => n + i.count, 0);
+    const countFish = () => countWhere(inv(), i => /raw (lobster|swordfish|tuna)/i.test(i.name));
     const freeSpace = () => 28 - inv().length;
     const t0 = s.tick();
     const used = () => s.tick() - t0;
@@ -1854,7 +1855,7 @@ export async function supplySharks(s: Session, o: SharkOptions) {
     const state = () => s.sdk.getState();
     const inv = () => s.sdk.getInventory();
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const fastDirect = hasDirectChannel(s) && typeof s.bankObservation === 'function';
     const knifeAllowed = o.knife !== false && process.env.FISH_KNIFE !== '0';
     const r = {
@@ -1957,7 +1958,7 @@ export async function supplySharks(s: Session, o: SharkOptions) {
     const withdraw = async (id: number, name: RegExp, amount: number) => {
         const b = observe();
         if (!b) throw Error('withdraw bank unknown');
-        const bankBefore = b.items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const bankBefore = countById(b.items, id);
         const packBefore = held(id);
         const gen = b.generation;
         if (bankBefore < amount) throw Error(`missing owned stock ${id}`);
@@ -1968,7 +1969,7 @@ export async function supplySharks(s: Session, o: SharkOptions) {
                 () =>
                     held(id) === packBefore + amount &&
                     (observe()?.generation ?? 0) > gen &&
-                    observe()!.items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0) === bankBefore - amount,
+                    countById(observe()!.items, id) === bankBefore - amount,
                 { timeoutTicks: 12 },
             ))
         ) {
@@ -1985,7 +1986,7 @@ export async function supplySharks(s: Session, o: SharkOptions) {
         if (!b) throw Error('withdraw bank unknown');
         const gen = b.generation;
         const snap = reqs.map(req => {
-            const bankBefore = b.items.filter(i => i.id === req.id).reduce((n, i) => n + i.count, 0);
+            const bankBefore = countById(b.items, req.id);
             if (bankBefore < req.amount) throw Error(`missing owned stock ${req.id}`);
             return { ...req, bankBefore, packBefore: held(req.id) };
         });
@@ -1999,7 +2000,7 @@ export async function supplySharks(s: Session, o: SharkOptions) {
             snap.every(
                 req =>
                     held(req.id) === req.packBefore + req.amount &&
-                    observe()!.items.filter(i => i.id === req.id).reduce((n, i) => n + i.count, 0) === req.bankBefore - req.amount,
+                    countById(observe()!.items, req.id) === req.bankBefore - req.amount,
             );
         if (!reconciled() && !(await waitUntil(s, () => stop() || reconciled(), { timeoutTicks: 12 }))) {
             const bad = snap.find(
@@ -2022,7 +2023,7 @@ export async function supplySharks(s: Session, o: SharkOptions) {
                 const snap = targets.map(item => ({
                     item,
                     packBefore: held(item.id),
-                    bankBefore: b.items.filter(x => x.id === item.id).reduce((n, x) => n + x.count, 0),
+                    bankBefore: countById(b.items, item.id),
                 }));
                 const depRes = await depositItemsBatchFast(
                     s,
@@ -2030,7 +2031,7 @@ export async function supplySharks(s: Session, o: SharkOptions) {
                     { stop, timeoutTicks: 10 },
                 );
                 const bankCountOf = (obs: ReturnType<typeof observe>, id: number) =>
-                    obs ? obs.items.filter(row => row.id === id).reduce((n, row) => n + row.count, 0) : -1;
+                    obs ? countById(obs.items, id) : -1;
                 const confirmedDelta = (x: (typeof snap)[number]) => {
                     const packDelta = x.packBefore - held(x.item.id);
                     if (packDelta <= 0) return 0;
@@ -2830,7 +2831,7 @@ export async function runVillageFishing(
 // ---------------------------------------------------------------------------
 // 5. Lumbridge Fly Fishing + Cooking (`fishing:fishcook`)
 // ---------------------------------------------------------------------------
-const starterCount = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const starterCount = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
 
 export function starterCookingStock(s: Session) {
     return {
@@ -3232,7 +3233,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
     const cheb = (a: { x: number; z: number }, p: { worldX: number; worldZ: number }) =>
         Math.max(Math.abs(a.x - p.worldX), Math.abs(a.z - p.worldZ));
     const edible = (i: any) => (i.optionsWithIndex ?? []).some((o: any) => /^eat$/i.test(o.text));
-    const cookedInPack = () => inv().filter(i => COOKED.test(i.name) && edible(i)).reduce((n, i) => n + i.count, 0);
+    const cookedInPack = () => countWhere(inv(), i => COOKED.test(i.name) && edible(i));
     const cookable = () => inv().filter(i => RAW_ANY.test(i.name) && cook() >= (NEED[i.name.toLowerCase()] ?? 99));
     const slotOf = (re: RegExp) => inv().find(i => re.test(i.name))?.slot as number | undefined;
     const t0 = s.tick();
@@ -3589,7 +3590,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
             }
             await s.bot.closeBank();
             const notes = inv().filter(i => COOKED.test(i.name) && !edible(i));
-            const n = notes.reduce((a, i) => a + i.count, 0);
+            const n = sumCounts(notes);
             if (n === 0) {
                 lastFail = 'no notes to give';
                 return;
@@ -3726,7 +3727,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
             const depEntries = [...new Map(inv().filter(i => !KEEP.test(i.name)).map(i => [i.id, i])).values()];
             let batchDone = false;
             if (fastDirect && depEntries.length > 0) {
-                const countId = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+                const countId = (id: number) => countById(inv(), id);
                 const obs0 = s.bankObservation?.();
                 if (!FINITE || obs0) {
                     const gen0 = obs0?.generation ?? -1;
@@ -3734,7 +3735,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
                         item,
                         cooked: COOKED.test(item.name),
                         before: countId(item.id),
-                        bankBefore: obs0 ? obs0.items.filter(x => x.id === item.id).reduce((n, x) => n + x.count, 0) : undefined,
+                        bankBefore: obs0 ? countById(obs0.items, item.id) : undefined,
                     }));
                     const depRes = await depositItemsBatchFast(
                         s,
@@ -3742,7 +3743,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
                         { stop: over, timeoutTicks: 6 },
                     );
                     const bankCountOf = (obs: ReturnType<NonNullable<typeof s.bankObservation>>, id: number) =>
-                        obs ? obs.items.filter(row => row.id === id).reduce((n, row) => n + row.count, 0) : -1;
+                        obs ? countById(obs.items, id) : -1;
                     const confirmedDelta = (x: (typeof snap)[number]) => {
                         const packDelta = x.before - countId(x.item.id);
                         if (packDelta <= 0) return 0;
@@ -4373,12 +4374,12 @@ export async function runShiloFlyFishing(
     const over = () => ended || stop() || sessionDied(firstPlayer, s.sdk.getState()?.player) || used() >= cap;
     const pos = () => s.sdk.getState()?.player;
     const inv = () => s.sdk.getInventory();
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const fishHeld = () => profile.products.reduce((n, id) => n + held(id), 0);
     const freeSpace = () => 28 - inv().length;
     const bankItems = () => s.sdk.getState()?.bank?.items ?? [];
     const bankObsItems = () => s.bankObservation?.()?.items ?? bankItems();
-    const bankCount = (id: number) => bankObsItems().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const bankCount = (id: number) => countById(bankObsItems(), id);
     const fishingLevel = () => s.sdk.getSkill('Fishing')?.baseLevel ?? s.sdk.getSkill('Fishing')?.level ?? 0;
     const fishingXp = () => s.sdk.getSkillXp('Fishing') ?? 0;
 
@@ -4923,12 +4924,10 @@ export async function runBankedKarambwanFishing(
     const over = () => ended || stop() || sessionDied(firstPlayer, s.sdk.getState()?.player) || used() >= cap;
     const pos = () => s.sdk.getState()?.player;
     const inv = () => s.sdk.getInventory();
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const freeSpace = () => 28 - inv().length;
     const bankCount = (id: number) =>
-        (s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [])
-            .filter(i => i.id === id)
-            .reduce((n, i) => n + i.count, 0);
+        countById((s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? []), id);
 
     await waitUntil(s, () => over() || (!!pos() && (s.sdk.getSkill('Fishing')?.level ?? 0) > 0), { timeoutTicks: 20 });
     const fishingLevel = s.sdk.getSkill('Fishing')?.level ?? 0;

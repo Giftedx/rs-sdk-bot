@@ -14,6 +14,7 @@ import { leaveRuneStarter as defaultLeaveRuneStarter, runeSupplyAssets } from '.
 import { insideAirAltar } from './altars';
 import { craftAirRunes, enterAirAltar, exitAirAltar } from './air';
 import type { RunecraftExternalDeps } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 export { runeSupplyAssets };
 export const leaveRuneStarter = defaultLeaveRuneStarter;
@@ -157,8 +158,8 @@ export async function runRuneSupply(
                         : undefined;
     const stop = () => stopReason() !== undefined;
     const inv = () => s.sdk.getInventory();
-    const count = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-    const bankCount = (id: number) => (s.bankObservation?.()?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(inv(), id);
+    const bankCount = (id: number) => countById((s.bankObservation?.()?.items ?? []), id);
     const xp = (name: string) => s.sdk.getSkillXp(name) ?? 0;
     const level = () => s.sdk.getSkill('Runecraft')?.baseLevel ?? 0;
     const quest = () => questFlags(s.client)?.find(f => f.name === 'Rune Mysteries Quest')?.state ?? 'unknown';

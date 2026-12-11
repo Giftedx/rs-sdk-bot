@@ -33,6 +33,7 @@ import { AIR, BODY, COINS, EARTH, MIND, SPLASH_SITES, WATER, runSplash, selectSp
 import { equipBatchFastOrBot, withdrawFastOrBot } from './tick-combat';
 import type { CombatSession } from './types';
 import { levelForXp, xpForLevel } from './xp';
+import { countById } from '../../../core/src/inventory-count';
 
 export const SPLASH_STAFF_IDS = [1385, 1399, 1407] as const;
 export const STAFF_OF_FIRE_ID = 1387;
@@ -276,8 +277,8 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
     const rcXp = () => s.sdk.getSkillXp('Runecraft') ?? 0;
     const smithLevel = () => s.sdk.getSkill('Smithing')?.baseLevel ?? 1;
     const craftLevel = () => s.sdk.getSkill('Crafting')?.baseLevel ?? 1;
-    const invCount = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-    const eqCount = (id: number) => eq().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const invCount = (id: number) => countById(inv(), id);
+    const eqCount = (id: number) => countById(eq(), id);
     let lastKnownBankItems: readonly { id: number; count: number }[] = s.bankObservation?.()?.items ?? [];
     const bankItemsNow = () => {
         const cur = s.bankObservation?.()?.items;
@@ -288,7 +289,7 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
         const cur = s.bankObservation?.()?.items;
         if (cur) lastKnownBankItems = cur;
     });
-    const bankCount = (id: number) => bankItemsNow().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const bankCount = (id: number) => countById(bankItemsNow(), id);
     const totalOwned = (id: number) => invCount(id) + eqCount(id) + bankCount(id);
 
     const openBankChecked = async (stage: string) => {

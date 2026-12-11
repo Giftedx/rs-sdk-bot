@@ -5,6 +5,7 @@ import { opportunisticShopDecision } from '../../../core/src/shop-seen';
 import { loadGear } from '../../../knowledge/src/gear-query';
 import { itemsByDebugname, loadShops, loadSkillTools } from '../../../knowledge/src/runtime-catalog';
 import { SHOP_GATES } from '../../../knowledge/src/shops';
+import { countById } from '../../../core/src/inventory-count';
 
 export const WOODCUTTING_AXES_DESC = [1359, 1357, 1355, 1361, 1353, 1349, 1351] as const;
 export const MINING_PICKAXES_DESC = [1275, 1271, 1273, 1269, 1267, 1265] as const;
@@ -449,7 +450,7 @@ export function planToolShopUpgrade(
 }
 
 const countIn = (rows: readonly { id: number; count?: number }[], id: number) =>
-    rows.filter(r => r.id === id).reduce((n, r) => n + (r.count ?? 1), 0);
+    countById(rows, id);
 const checkStop = (hooks: Pick<ReconcileBankToolHooks, 'stop'>, why: string) => {
     if (hooks.stop?.()) throw new Error(why);
 };

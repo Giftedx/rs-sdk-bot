@@ -48,6 +48,7 @@ import {
     hasFastTradeDirect,
 } from './trade-fast';
 import { REPO_ROOT } from './types';
+import { countById, countWhere, sumCounts } from '../../../core/src/inventory-count';
 
 export {
     TRADE_CONFIRM_ACCEPT,
@@ -112,7 +113,7 @@ export function partnerStatusInactive(
 
 // --- Coin / Fan-out / Fan-in / Note-Courier Preflight Helpers ---
 
-const coinsIn = (items: { id: number; count: number }[]) => items.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+const coinsIn = (items: { id: number; count: number }[]) => countById(items, 995);
 export type CoinState = { bank: number; pack: number };
 
 export function exactCoinDelta(before: CoinState[], after: CoinState[], amount: number, reserve = 0): boolean {
@@ -180,7 +181,7 @@ export interface SeparationDeps {
 }
 
 export async function separateTroutNotes(d: SeparationDeps): Promise<number> {
-    const count = (items: readonly SlotItem[], id: number) => items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (items: readonly SlotItem[], id: number) => countById(items, id);
     const food = count(d.inventory(), 333), notes = count(d.inventory(), 334);
     const fail = (why: string) => new Error(`no delivery progress: need-bank-separation ${why}`);
     if (!food || !notes || d.inventory().some(i => /^trout$/i.test(i.name) && i.id !== 333 && i.id !== 334)) throw fail('identity unknown');
@@ -408,7 +409,7 @@ export function featherPurchaseAmount(cap: number, name: string, status: any, no
         || !Array.isArray(status.inventory) || !status.inventory.every((i: any) => Number.isSafeInteger(i?.id) && i.id >= 0 && Number.isSafeInteger(i.count) && i.count > 0)) {
         return cap;
     }
-    const stock = status.inventory.filter((i: any) => i.id === 314).reduce((n: number, i: any) => n + i.count, 0);
+    const stock = countById(status.inventory, 314);
     return Number.isSafeInteger(stock) ? Math.min(cap, Math.max(0, 1000 - stock)) : cap;
 }
 
@@ -508,7 +509,7 @@ export async function preparePayout(s: Session, raw: unknown, notes = false, kee
         throw new Error('no payout progress: requested item overlaps protected KEEP kit');
     }
     const inv = () => s.sdk.getInventory();
-    const count = (name: string) => inv().filter(i => i.name.toLowerCase() === name.toLowerCase()).reduce((n, i) => n + i.count, 0);
+    const count = (name: string) => countWhere(inv(), i => i.name.toLowerCase() === name.toLowerCase());
     const original = new Map<number, number>();
     for (const i of inv()) original.set(i.id, (original.get(i.id) ?? 0) + i.count);
     const opened = hasFastBankDirect(s)
@@ -528,7 +529,7 @@ export async function preparePayout(s: Session, raw: unknown, notes = false, kee
                     const actual = count(r.w.name) - r.before;
                     if (actual !== r.w.count) throw new Error(`no payout progress: withdrawal incomplete ${r.w.name} requested=${r.w.count} actual=${actual}`);
                 }
-                return { want, notes, withdrawn: want.reduce((n, w) => n + w.count, 0) };
+                return { want, notes, withdrawn: sumCounts(want) };
             }
         }
         for (const w of want) {
@@ -538,14 +539,14 @@ export async function preparePayout(s: Session, raw: unknown, notes = false, kee
             const actual = count(w.name) - before;
             if (actual !== w.count) throw new Error(`no payout progress: withdrawal incomplete ${w.name} requested=${w.count} actual=${actual}`);
         }
-        return { want, notes, withdrawn: want.reduce((n, w) => n + w.count, 0) };
+        return { want, notes, withdrawn: sumCounts(want) };
     } catch (error) {
         for (const id of new Set(inv().map(i => i.id))) {
-            const actual = inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+            const actual = countById(inv(), id);
             const surplus = actual - (original.get(id) ?? 0);
             if (surplus > 0) {
                 await s.bot.depositItem(inv().find(i => i.id === id)!, surplus);
-                const left = inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+                const left = countById(inv(), id);
                 if (left !== (original.get(id) ?? 0)) throw new Error(`no payout progress: partial withdrawal cleanup failed id=${id}; ${String(error)}`);
             }
         }
@@ -570,7 +571,7 @@ const defaultFundingDir = join(REPO_ROOT, '.practice/courier-funding');
 type FundingOptions = { dir?: string; owned?: ReadonlySet<string>; readStatus?: (name: string) => any };
 type FundingRequest = { token: string; funder: string; items: { name: string; count: number }[] };
 type FundingReceipt = { token: string; from: string; to: string; amount: number; state: 'prepared' | 'paid' | 'failed' | 'declined' | 'unknown'; at: number; detail?: string };
-const coinCount = (s: Session) => s.sdk.getInventory().filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+const coinCount = (s: Session) => countById(s.sdk.getInventory(), 995);
 const readFundingJSON = (file: string, limit = 4096) => {
     if (statSync(file).size > limit) throw Error('funding record too large');
     return JSON.parse(readFileSync(file, 'utf8'));
@@ -600,7 +601,7 @@ export function fundingRequestValid(funder: string, courier: string, s: any, r: 
         && r.items?.length === 1 && r.items[0]?.name === 'Coins' && r.items[0]?.count === FUND_AMOUNT
         && hasPayout(courier, s, r, at, now, FUND_BANK, server) && Array.isArray(s.inventory)
         && s.inventory.every((i: any) => Number.isSafeInteger(i?.id) && i.id >= 0 && Number.isSafeInteger(i.count) && i.count > 0)
-        && s.inventory.filter((i: any) => i.id === 995).reduce((n: number, i: any) => n + i.count, 0) < FUND_BELOW;
+        && countById(s.inventory, 995) < FUND_BELOW;
 }
 
 function settlePriorClaim(funder: string, courier: string, o: FundingOptions): void {
@@ -698,7 +699,7 @@ export async function serviceCourierFunding(s: Session, courier: string, server:
         const result = await withTradeWaitPhase(s, () => hasFastTradeDirect(s)
             ? fastServeTrade(s, { from: new RegExp(`^${courier}$`, 'i'), give: [{ item: /^coins$/i, amount: FUND_AMOUNT }], maxTrades: 1, timeoutMs: 60000, proactive: true, proactiveAfterTicks: 2 })
             : s.bot.serveTrades({ from: new RegExp(`^${courier}$`, 'i'), give: [{ item: /^coins$/i, amount: FUND_AMOUNT }], maxTrades: 1, timeout: 60000 }));
-        const confirmed = result.trades.some(t => t.success && t.gave.filter(i => /^coins$/i.test(i.name)).reduce((n, i) => n + i.count, 0) === FUND_AMOUNT);
+        const confirmed = result.trades.some(t => t.success && countWhere(t.gave, i => /^coins$/i.test(i.name)) === FUND_AMOUNT);
         if (confirmed) await waitUntil(s, () => coinCount(s) === before - FUND_AMOUNT, { timeoutTicks: 8 });
         const debit = before - coinCount(s);
         if (confirmed && debit === FUND_AMOUNT) return done('paid');
@@ -1022,7 +1023,7 @@ export const matchesLineId = (s: Session, id: number | undefined, itemId: number
 export const countLineItems = (s: Session, re: RegExp, itemId?: number) =>
     itemId === undefined
         ? countItems(s, re)
-        : s.sdk.getInventory().filter(i => re.test(i.name) && matchesLineId(s, i.id, itemId)).reduce((n, i) => n + i.count, 0);
+        : countWhere(s.sdk.getInventory(), i => re.test(i.name) && matchesLineId(s, i.id, itemId));
 
 type TradeItemIndex = { byId: Map<number, number[]>; byName: Map<string, number[]> };
 let tradeItemsIndex: TradeItemIndex | undefined;
@@ -1105,7 +1106,7 @@ function receiverSpace(s: Session, offer: readonly Pick<TradeItem, 'id' | 'count
         const definition = itemDefinition(s, id);
         if (typeof definition?.stackable !== 'boolean') throw Error(`receiver item metadata unavailable: ${id}`);
         if (definition.stackable) {
-            const held = pack.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+            const held = countById(pack, id);
             if (held + count > 2147483647) throw Error(`receiver stack limit exceeded: ${id}`);
             if (!held) required++;
         } else required += count;
@@ -1135,7 +1136,7 @@ export async function performFleetTransfer(s: Session, order: Order, role: Trade
             const rows = s.sdk.getInventory().filter(i => i.id === id), item = rows[0];
             if (!item) continue;
             progress.uncertain = true;
-            if (await deposit(s, item) !== rows.reduce((n, i) => n + i.count, 0) || s.sdk.getInventory().some(i => i.id === id)) {
+            if (await deposit(s, item) !== sumCounts(rows) || s.sdk.getInventory().some(i => i.id === id)) {
                 throw Error('receiver capacity deposit was not confirmed');
             }
             progress.uncertain = false;
@@ -1154,7 +1155,7 @@ export async function performFleetTransfer(s: Session, order: Order, role: Trade
     for (const row of pack()) beforeById.set(row.id, (beforeById.get(row.id) ?? 0) + row.count);
     const moved = () => lines.every(l => l.diff() === l.count), still = () => lines.every(l => l.diff() === 0);
     const exactOffer = (offer: readonly { id?: number; name: string; count: number }[]) => offer.every(o => lineOf(o) >= 0)
-        && lines.every(l => offer.filter(o => matchesLine(o, l)).reduce((n, o) => n + o.count, 0) === l.count);
+        && lines.every(l => countWhere(offer, o => matchesLine(o, l)) === l.count);
     let result: TradeResult | undefined, capacityDetail: string | undefined;
     if (left() <= 0) throw Error('order window ended before trade');
     let noShow = false;
@@ -1289,8 +1290,8 @@ export async function performFleetTransfer(s: Session, order: Order, role: Trade
     const credited = lines.map(() => 0), bankAt = lines.map(() => 0);
     for (const id of new Set(transferred.map(i => i.id))) {
         const rows = s.sdk.getInventory().filter(i => i.id === id), stack = rows[0];
-        const incoming = transferred.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-        const amount = rows.reduce((n, i) => n + i.count, 0), line = lineOf(transferred.find(i => i.id === id)!);
+        const incoming = countById(transferred, id);
+        const amount = sumCounts(rows), line = lineOf(transferred.find(i => i.id === id)!);
         if (!stack || amount - (beforeById.get(id) ?? 0) !== incoming) throw Error('receiver item delta differs from trade');
         if (await deposit(s, stack) !== amount) throw Error('receiver bank credit was not confirmed');
         const observation = s.bankObservation?.();

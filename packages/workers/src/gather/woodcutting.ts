@@ -46,6 +46,7 @@ import {
 } from './tools';
 import { offlineRespawnAsk } from '../../../core/src/wait-offline';
 import { type GatherExternalDeps, type GatherOutcome, type NormalizedGatherConfig, resolveSetting } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 // Exact Rev 289 tree footprints (`skill_woodcutting/configs/trees/*.loc`): Oak and Yew are 3x3; Normal, Willow, Maple, Magic are 2x2.
 export function treeFootprintSize(
@@ -262,14 +263,6 @@ const WC_FOOD_RE = /^(shrimps|bread|trout|salmon|lobster|cooked chicken)$/i;
 const WC_BANK_FOOD_RE = /^(bread|shrimps|trout|salmon|cooked chicken)$/i;
 const WC_KEEP_ITEM_RE = /axe$|^(shrimps|bread|trout|salmon|lobster|cooked chicken)$/i;
 
-const countById = (items: readonly { id: number; count: number }[], id: number) => {
-    let total = 0;
-    for (let i = 0; i < items.length; i++) {
-        const item = items[i]!;
-        if (item.id === id) total += item.count;
-    }
-    return total;
-};
 const countAxes = (items: readonly { id: number; count: number }[]) => {
     let total = 0;
     for (let i = 0; i < items.length; i++) {
@@ -718,12 +711,12 @@ export function supplyPlan(logs: number, headless: number, cap: number) {
 }
 
 export async function takeOwnedSupplyKnife(s: Session, check: () => void): Promise<'held' | 'withdrawn' | 'missing'> {
-    const held = () => s.sdk.getInventory().filter(i => i.id === 946).reduce((n, i) => n + i.count, 0);
+    const held = () => countById(s.sdk.getInventory(), 946);
     check();
     if (held() > 0) return 'held';
     const before = s.bankObservation?.();
     if (!before || !s.sdk.getState()?.bank?.isOpen) throw Error('supply owned knife bank unobserved');
-    const bankBefore = before.items.filter(i => i.id === 946).reduce((n, i) => n + i.count, 0);
+    const bankBefore = countById(before.items, 946);
     const generationBefore = before.generation;
     const packBefore = held();
     if (bankBefore === 0) return 'missing';
@@ -741,7 +734,7 @@ export async function takeOwnedSupplyKnife(s: Session, check: () => void): Promi
             return (
                 !!bank &&
                 bank.generation > generationBefore &&
-                bank.items.filter(i => i.id === 946).reduce((n, i) => n + i.count, 0) === bankBefore - 1 &&
+                countById(bank.items, 946) === bankBefore - 1 &&
                 held() === packBefore + 1
             );
         },
@@ -792,7 +785,7 @@ export async function reconcileWoodSupplyAxe(
     const eq = s.sdk.getEquipment?.() ?? [];
     const levels = readSkillLevels(s.sdk);
     const stock = [...inv, ...eq.filter(e => e.slot === 3), ...bankItems];
-    const coins = stock.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+    const coins = countById(stock, 995);
     const axeTier = tierBoundaryOf(levels.woodcutting, [1, 6, 21, 31, 41]);
     const shopGate = sessionShopGate(woodSupplyShopGates, s, options.shopGate);
     const stopCheck = () => {
@@ -890,7 +883,7 @@ export async function runWoodSupply(
     let ended = false;
     void s.ended?.then(() => { ended = true; });
     const stop = () => ended || productionStopRequested(s.name, callerStop);
-    const held = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(s.sdk.getInventory(), id);
     // Damage latches: a later heal does not clear it. Every guard reads halt().
     const halt = () =>
         stop() ||
@@ -1466,7 +1459,7 @@ export async function reconcileWoodcuttingAxeAtBank(
 
     if (options.allowShop && shouldAttemptShopUpgrade(shopGate, axeTier, s.tick?.() ?? 0)) {
         const stock = [...s.sdk.getInventory(), ...wornItems().filter(e => e.slot === 3), ...bankItems];
-        const totalCoins = stock.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+        const totalCoins = countById(stock, 995);
         const shopPlan = planToolShopUpgrade('woodcutting-axe', stock, totalCoins, levels, {
             allowedShops: ['axeshop'],
             onlyWhenStarterOrMissing: false,
@@ -1533,7 +1526,7 @@ export async function runDraynorOak(
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const xp = () => s.sdk.getSkillXp('Woodcutting') ?? 0;
     const count = (items: readonly { id: number; count: number }[], id: number) =>
-        items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        countById(items, id);
     const held = (id: number) => count(inv(), id);
     if (!(await waitUntil(s, () => hp() > 0 && (s.sdk.getSkill('Woodcutting')?.baseLevel ?? 0) >= 15, { timeoutTicks: 15 }))) {
         throw new Error('oak skill readiness failed');

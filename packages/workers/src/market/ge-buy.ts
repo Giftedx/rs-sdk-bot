@@ -43,6 +43,7 @@ import {
 } from './ge-common';
 import type { ItemOrder, ItemRequest, OrderView, RescueReceipt, SettledRound } from './types';
 import { DRAYNOR_BANK, LUMBRIDGE_TO_DRAYNOR } from './walk';
+import { countById } from '../../../core/src/inventory-count';
 
 export type { RescueControl };
 
@@ -729,7 +730,7 @@ export async function runOwnedItem(
     const { acquired, refund, spent, escrow, maximumExposure, outcomeUnresolved } = orderAccounting(journal);
     const unrelated = !!baseline && [...new Set([...baseline.keys(), ...final.keys()])].every(
         id => [995, request.item].includes(id)
-            || (baseline!.get(id) ?? 0) - foodUsed.filter(f => f.id === id).reduce((n, f) => n + f.count, 0) === (final.get(id) ?? 0),
+            || (baseline!.get(id) ?? 0) - countById(foodUsed, id) === (final.get(id) ?? 0),
     );
     const conserved = !outcomeUnresolved && escrow !== null && !!journal
         && (final.get(995) ?? 0) === (journal.coinsBefore - escrow - spent)

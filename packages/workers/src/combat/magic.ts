@@ -50,6 +50,7 @@ import {
 } from './survivability';
 import type { CombatSession } from './types';
 import { xpForLevel } from './xp';
+import { countById } from '../../../core/src/inventory-count';
 
 export { awaitLogoutQuiet, LOGOUT_QUIET_TICKS, logoutQuiet, nativeNpcSpell, npcCastEffect, selectMagicTarget, type NpcSpell };
 
@@ -504,7 +505,7 @@ export const FAILED_SPELL_SPOTANIM = 85;
 export const MISS_TICKS = 10;
 export const CAST_GAP = 5;
 export const CAST_WAIT = 4;
-const countItems = (items: readonly ItemCount[], id: number) => items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const countItems = (items: readonly ItemCount[], id: number) => countById(items, id);
 
 export const splashSpell = (level: number) => SPLASH_SPELLS.find(s => level >= s.level) ?? SPLASH_SPELLS[SPLASH_SPELLS.length - 1]!;
 export const hasSpellRunes = (spell: (typeof SPLASH_SPELLS)[number], pack: readonly ItemCount[], freeRunes?: ReadonlySet<number>) =>
@@ -604,7 +605,7 @@ export async function prepareSplashStaffAtBank(
     let bought: number | undefined;
     if (options.allowZaffShop) {
         const stock = [...s.sdk.getInventory(), ...eq().filter(e => e.slot === 3), ...bankItems()];
-        const totalCoins = stock.filter(i => i.id === COINS).reduce((n, i) => n + i.count, 0);
+        const totalCoins = countById(stock, COINS);
         const shopPlan = planMagicStaffShopUpgrade(stock, totalCoins, levels, {
             allowedShops: ['staffshop'],
             runeIds,
@@ -1379,9 +1380,9 @@ export async function runMagicOrder(
     });
     const state = () => s.sdk.getState();
     const pos = () => state()?.player;
-    const pack = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const pack = (id: number) => countById(s.sdk.getInventory(), id);
     const runeCounts = (countFn: (id: number) => number) => Object.fromEntries(Object.entries(TELE_RUNE_IDS).map(([k, id]) => [k, countFn(id)])) as RuneCounts;
-    const banked = (id: number) => (s.bankObservation?.()?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const banked = (id: number) => countById((s.bankObservation?.()?.items ?? []), id);
     const magicXp = () => s.sdk.getSkillXp('Magic') ?? NaN;
     const hpXp = () => s.sdk.getSkillXp('Hitpoints') ?? NaN;
     const level = () => s.sdk.getSkill('Magic')?.baseLevel ?? 0;

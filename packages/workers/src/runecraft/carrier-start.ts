@@ -11,6 +11,7 @@ import { RUNE_ALTARS, ruinTarget } from './altars';
 import { dispatchRuneEntry } from './bank-craft';
 import { ess, ownedSwap, state } from './carrier-trade';
 import type { RunecraftExternalDeps } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 export async function freshBodyStart(
     s: Session,
@@ -40,13 +41,13 @@ export async function freshBodyStart(
     };
     const withdraw = async (id: number, n: number) => {
         check();
-        const before = h.bankObservation!()!.items.filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0);
+        const before = countById(h.bankObservation!()!.items, id);
         const item = state(h).bank.items.find(i => i.id === id);
         if (!item || before < n) throw Error('fresh donor bank shortage ' + id);
         const r = await h.bot.withdrawItem(item, n);
         check();
         if (!r.success) throw Error('fresh donor withdrawal refused');
-        if (!await waitUntil(h, () => stopped() || (h.sdk.getInventory().filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0) === n && (h.bankObservation!()?.items.filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0) ?? NaN) === before - n), { timeoutTicks: 15 })) {
+        if (!await waitUntil(h, () => stopped() || (countById(h.sdk.getInventory(), id) === n && (h.bankObservation!()?.items.filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0) ?? NaN) === before - n), { timeoutTicks: 15 })) {
             throw Error('fresh donor debit/credit mismatch');
         }
         check();

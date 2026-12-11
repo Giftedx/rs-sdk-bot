@@ -11,6 +11,7 @@ import { listConfigFiles, parseConfigs } from '../../../knowledge/src/config';
 import { npcsByDebugname } from '../../../knowledge/src/runtime-catalog';
 import { discoverNativeClueNpcHandlers, nativeSpecialClueSearchHandlers } from './clue-handlers';
 import { REPO_ROOT } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 type Point = { x: number; z: number; level: number };
 
@@ -317,7 +318,7 @@ export function nativeClueSearchLocs(): SearchLoc[] {
 }
 
 type Stock = readonly { id: number; count: number }[];
-const count = (items: Stock, id: number) => items.filter((i) => i.id === id).reduce((n, i) => n + i.count, 0);
+const count = (items: Stock, id: number) => countById(items, id);
 
 export function clueEffect(step: NativeClueStep, before: Stock, after: Stock, completedMessage: boolean) {
     if (count(before, step.id) - count(after, step.id) !== 1) return { ok: false, outcome: 'no-observed-clue-debit' };

@@ -9,6 +9,7 @@ import { parseConfigs } from '../../../knowledge/src/config';
 import { clueEffect, nativeCluePoint, nativeClueStepById, nativeClueSteps } from './clues';
 import { applyClick, solve, solved } from './mm-puzzle';
 import { REPO_ROOT } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 const root = resolve(REPO_ROOT, 'vendor/rs-sdk/server/content');
 
@@ -257,7 +258,7 @@ export async function solveNativeCluePuzzle(
                             Math.max(Math.abs((n.tileX ?? n.x) - r.zone.x), Math.abs((n.tileZ ?? n.z) - r.zone.z)) <= 8)),
             );
         if (turnInNpcIndex !== undefined) {
-            if (before.filter((i) => i.id === r.clue).reduce((n, i) => n + i.count, 0) !== 1 || !target()) {
+            if (countById(before, r.clue) !== 1 || !target()) {
                 throw Error('stage one original clue beside exact native puzzle NPC/zone');
             }
             if (s.sdk.getInventory().length > 19) throw Error('native puzzle requires nine reward slots');
@@ -284,7 +285,7 @@ export async function solveNativeCluePuzzle(
             collected = true;
             await s.direct({ type: 'closeModal', reason: 'SDK' });
         }
-        if (stock().filter((i) => i.id === puzzleId).reduce((n, i) => n + i.count, 0) !== 1) {
+        if (countById(stock(), puzzleId) !== 1) {
             throw Error('stage exactly one native puzzle box');
         }
         restore = install(s.client);
@@ -323,7 +324,7 @@ export async function solveNativeCluePuzzle(
             const npc = target();
             if (!npc) throw Error('exact native puzzle turn-in NPC/zone not nearby');
             const step = nativeClueStepById(r.clue)!;
-            if (before.filter((i) => i.id === r.clue).reduce((n, i) => n + i.count, 0) !== 1) {
+            if (countById(before, r.clue) !== 1) {
                 throw Error('stage exactly one original native puzzle clue');
             }
             const cursor = Math.max(-1, ...(s.sdk.getState()?.gameMessages ?? []).map((m) => m.observationId ?? m.tick));
@@ -355,8 +356,8 @@ export async function solveNativeCluePuzzle(
         (i) =>
             (i.id === puzzleId && turnInNpcIndex !== undefined) ||
             (i.id === r.clue && turnInNpcIndex !== undefined) ||
-            stock().filter((j) => j.id === i.id).reduce((n, j) => n + j.count, 0) >=
-                before.filter((j) => j.id === i.id).reduce((n, j) => n + j.count, 0),
+            countById(stock(), i.id) >=
+                countById(before, i.id),
     );
     return {
         ok: !detail && boardSolved && preserved && (turnInNpcIndex === undefined || transition),

@@ -33,6 +33,7 @@ import { Spells } from '../../../../vendor/rs-sdk/sdk/spells';
 import type { BotWorldState } from '../../../../vendor/rs-sdk/sdk/types';
 import { defaultWalkTargetPersist, productionStopRequested, watchProductionLife } from './runtime';
 import { type GatherExternalDeps, type GatherOutcome, type NormalizedGatherConfig, resolveSetting } from './types';
+import { countById, countWhere, sumCounts } from '../../../core/src/inventory-count';
 
 const ROOT = resolve(import.meta.dir, '../../../..');
 const CONTENT = resolve(ROOT, 'vendor/rs-sdk/server/content');
@@ -999,7 +1000,7 @@ export async function stallSight(s: Session, r: StallRecipe): Promise<StallSight
 }
 
 type Stock = readonly { id: number; count: number }[];
-const stockCount = (items: Stock, id: number) => items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const stockCount = (items: Stock, id: number) => countById(items, id);
 
 export function stallEffect(recipe: StallRecipe, before: Stock, after: Stock, xpBefore: number, xpAfter: number) {
     const gains = recipe.loot.map(id => ({ id, amount: stockCount(after, id) - stockCount(before, id) }));
@@ -1107,7 +1108,7 @@ export function chestOptions(env: Record<string, string | undefined> = process.e
     };
 }
 
-const totalStateId = (s: BotWorldState, id: number) => s.inventory.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const totalStateId = (s: BotWorldState, id: number) => countById(s.inventory, id);
 const stateThievingXp = (s: BotWorldState) => s.skills.find(k => k.name === 'Thieving')?.experience ?? 0;
 const stateHpLevel = (s: BotWorldState) => s.skills.find(k => k.name === 'Hitpoints')?.level ?? 0;
 const natureKit = (s: BotWorldState) =>
@@ -1616,7 +1617,7 @@ export async function runBloodChestSession(
         const item = held(id);
         return item ? depositObserved(s, { id, name: item.name }) : 0;
     };
-    const pack = (id: number) => (s.sdk.getState()?.inventory ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const pack = (id: number) => countById((s.sdk.getState()?.inventory ?? []), id);
     const restock = async () => {
         await waitUntil(s, () => (s.sdk.getState()?.bank?.items.length ?? 0) > 0, { timeoutTicks: 10 });
         let remRoom = Math.max(0, PACK_SLOTS - 2 - (s.sdk.getState()?.inventory.length ?? PACK_SLOTS));
@@ -1722,7 +1723,7 @@ export function incomingCookedFood(
     before: readonly { id: number; count: number }[],
     after: readonly { id: number; count: number }[],
 ) {
-    const count = (rows: typeof before, id: number) => rows.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (rows: typeof before, id: number) => countById(rows, id);
     return [...COOKED_IDS].reduce((n, id) => n + Math.max(0, count(after, id) - count(before, id)), 0);
 }
 
@@ -2443,7 +2444,7 @@ function hasRunesOrStaff(
     for (const r of reqs) {
         const staves = STUN_STAFF_RUNE[r.id];
         if (staves && eq.some(e => staves.includes(e.id))) continue;
-        const held = inv.filter(i => i.id === r.id).reduce((sum, i) => sum + i.count, 0);
+        const held = countById(inv, r.id);
         if (held < r.count) return false;
     }
     return true;
@@ -2614,7 +2615,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     // the coins of Monkey Madness before Thieving 99). Only rises of the pack count are added, so a deposit does not undo them.
     const TARGET_COINS = Number(resolveSetting(cfg, 'TARGET_COINS') ?? 0);
     if (!Number.isSafeInteger(TARGET_COINS) || TARGET_COINS < 0) throw Error('TARGET_COINS must be a whole number of coins');
-    const packCoins = () => s.sdk.getInventory().filter(i => i.id === THIEVING_COINS_ID).reduce((n, i) => n + i.count, 0);
+    const packCoins = () => countById(s.sdk.getInventory(), THIEVING_COINS_ID);
     const BANK_AT = Number(explicitBankAt ?? (TARGET_COINS > 0 ? Math.max(25000, TARGET_COINS + packCoins() + 1000) : 25000));
     let lastPackCoins = packCoins();
     let pickedCoins = 0;
@@ -2633,7 +2634,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         if (p0 && p0.level === 0) {
             const st0 = s.sdk.getState();
             const pack0 = s.sdk.getInventory();
-            const cnt0 = (id: number) => pack0.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+            const cnt0 = (id: number) => countById(pack0, id);
             const nearBank = (st0?.nearbyLocs ?? []).some((l: any) => /bank/i.test(l.name) && (l.distance ?? 99) <= 8)
                 || (st0?.nearbyNpcs ?? []).some((n: any) => /banker/i.test(n.name) && (n.distance ?? 99) <= 8);
             if (
@@ -2649,8 +2650,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                     const bankItems = s.sdk.getState()?.bank?.items ?? [];
                     const needLaw = Math.max(0, 2 - cnt0(563));
                     const needWater = Math.max(0, 2 - cnt0(555));
-                    const hasLaw = bankItems.filter(i => i.id === 563).reduce((n, i) => n + i.count, 0);
-                    const hasWater = bankItems.filter(i => i.id === 555).reduce((n, i) => n + i.count, 0);
+                    const hasLaw = countById(bankItems, 563);
+                    const hasWater = countById(bankItems, 555);
                     if (hasLaw >= needLaw && hasWater >= needWater) {
                         const reqs: { id: number; amount: number }[] = [];
                         if (needLaw > 0) reqs.push({ id: 563, amount: needLaw });
@@ -2680,11 +2681,11 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const maxHp = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
     const inv = () => st()?.inventory ?? [];
     const edible = (i: any) => BIG_FOOD.test(i.name) && (i.optionsWithIndex ?? []).some((o: any) => /^eat$/i.test(o.text));
-    const bigFood = () => inv().filter(edible).reduce((n, i) => n + i.count, 0);
+    const bigFood = () => sumCounts(inv().filter(edible));
     const isFood = (i: any) => FOOD_ORDER.some(re => re.test(i.name)) && (i.optionsWithIndex ?? []).some((o: any) => /^eat$/i.test(o.text));
-    const food = () => inv().filter(isFood).reduce((n, i) => n + i.count, 0);
+    const food = () => sumCounts(inv().filter(isFood));
     const notes = () => inv().filter(i => BIG_FOOD.test(i.name) && !edible(i));
-    const coins = () => inv().filter(i => COINS_RE.test(i.name)).reduce((n, i) => n + i.count, 0);
+    const coins = () => countWhere(inv(), i => COINS_RE.test(i.name));
     const cheb = (a: Tile, p: { worldX: number; worldZ: number }) => Math.max(Math.abs(a.x - p.worldX), Math.abs(a.z - p.worldZ));
     const eatAt = () => Math.max(2 * DMG, maxHp() - 12);
     const emergencyEatAt = () => Math.min(eatAt(), maxHp() <= 12 ? DMG + 1 : eatAt());
@@ -2964,7 +2965,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         const r = await receiveFoodAtBank(s, FOOD_FROM, timeout, refill, () => food() >= 2 || !bankEmpty, undefined, farmServer, cfg.deps?.receiveHandoff);
         tradeTicks += r.ticks;
         console.log(
-            `TRADE ${r.reason} ${r.message} incomingFood=${r.incoming} notes=${notes().reduce((n, i) => n + i.count, 0)} bigFood=${bigFood()} t=${now()}`,
+            `TRADE ${r.reason} ${r.message} incomingFood=${r.incoming} notes=${sumCounts(notes())} bigFood=${bigFood()} t=${now()}`,
         );
         if (r.incoming > 0) tradesIn++;
         lastTradeOk = r.available;
@@ -3081,7 +3082,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             const eatOp = freeCandidate.optionsWithIndex?.find((o: any) => /^(eat|drink)$/i.test(o.text))?.opIndex;
             if (eatOp !== undefined) {
                 freeEatId = freeCandidate.id;
-                freeEatBefore = inv().filter(i => i.id === freeEatId).reduce((n, i) => n + i.count, 0);
+                freeEatBefore = countById(inv(), freeEatId);
                 freeEatGen = tracker.eatGeneration();
                 freeEatSentTick = s.tick();
                 await s.direct({ type: 'useInventoryItem', slot: freeCandidate.slot, optionIndex: eatOp, reason: 'SDK' });
@@ -3124,7 +3125,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             outcome = readOutcome();
         }
         if (freeEatId >= 0) {
-            const afterFree = inv().filter(i => i.id === freeEatId).reduce((n, i) => n + i.count, 0);
+            const afterFree = countById(inv(), freeEatId);
             if (afterFree < freeEatBefore) {
                 eaten++;
                 tracker.noteDirectEatConsumed(freeEatSentTick, freeEatGen);
@@ -3520,9 +3521,9 @@ export async function runGoldfarmStableSession(
     const maxHp = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
     const inv = () => st()?.inventory ?? [];
     const foodItems = () => inv().filter(isFoodItem);
-    const foodCount = () => foodItems().reduce((n, i) => n + i.count, 0);
+    const foodCount = () => sumCounts(foodItems());
     const notes = () => inv().filter(i => FOOD_NAMES.some(re => re.test(i.name)) && !isFoodItem(i));
-    const coins = () => inv().filter(i => COINS_RE.test(i.name)).reduce((n, i) => n + i.count, 0);
+    const coins = () => countWhere(inv(), i => COINS_RE.test(i.name));
     const cheb = (a: Tile, p: { worldX: number; worldZ: number }) => Math.max(Math.abs(a.x - p.worldX), Math.abs(a.z - p.worldZ));
     const eatAt = () => calcEatAt(maxHp());
     const emergencyEatAt = () => Math.min(eatAt(), maxHp() <= 12 ? DMG + 1 : eatAt());
@@ -3603,7 +3604,7 @@ export async function runGoldfarmStableSession(
             await waitTicks(s, 1);
             return false;
         }
-        const count = () => inv().filter(i => i.id === pick.id).reduce((sum, i) => sum + i.count, 0);
+        const count = () => countById(inv(), pick.id);
         const before = count();
         const consumed = await farmEatReceipt({
             itemId: pick.id,
@@ -3611,7 +3612,7 @@ export async function runGoldfarmStableSession(
             hp,
             tick: () => s.tick(),
             eat: () => s.bot.eatFood(pick),
-            wait: () => s.sdk.waitForCondition(st => st.inventory.filter(i => i.id === pick.id).reduce((sum, i) => sum + i.count, 0) < before, 2000),
+            wait: () => s.sdk.waitForCondition(st => countById(st.inventory, pick.id) < before, 2000),
             log: line => console.log(line),
         });
         eatTicks += s.tick() - e0;
@@ -3840,7 +3841,7 @@ export async function runGoldfarmStableSession(
             const eatOp = freeCandidate.optionsWithIndex?.find((o: any) => /^(eat|drink)$/i.test(o.text))?.opIndex;
             if (eatOp !== undefined) {
                 freeEatId = freeCandidate.id;
-                freeEatBefore = inv().filter(i => i.id === freeEatId).reduce((n, i) => n + i.count, 0);
+                freeEatBefore = countById(inv(), freeEatId);
                 freeEatGen = tracker.eatGeneration();
                 freeEatSentTick = s.tick();
                 await s.direct({ type: 'useInventoryItem', slot: freeCandidate.slot, optionIndex: eatOp, reason: 'SDK' });
@@ -3888,7 +3889,7 @@ export async function runGoldfarmStableSession(
                 outcome = readOutcome();
             }
             if (freeEatId >= 0) {
-                const afterFree = inv().filter(i => i.id === freeEatId).reduce((n, i) => n + i.count, 0);
+                const afterFree = countById(inv(), freeEatId);
                 if (afterFree < freeEatBefore) {
                     eaten++;
                     eatenById[freeEatId] = (eatenById[freeEatId] ?? 0) + 1;

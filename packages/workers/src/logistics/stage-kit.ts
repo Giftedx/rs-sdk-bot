@@ -1,6 +1,7 @@
 // The pack kit of a stage walk (brain RecoverPlannedStep recoveryKind 'stage'): the items that a route which runs only
 // in place needs in the pack at its start. The walk-to step withdraws them at the nearest bank before it walks.
 import type { Session } from '../../../core/src/inprocess';
+import { countById } from '../../../core/src/inventory-count';
 
 export type StageKitItem = { readonly itemId: number; readonly count: number };
 export const PACK_SLOTS = 28;
@@ -39,7 +40,7 @@ export function stageKitSlots(short: readonly StageKitItem[], pack: readonly { i
 // The count of each kit item that the pack lacks.
 export function stageKitShortfall(kit: readonly StageKitItem[], pack: readonly { id: number; count: number }[]): StageKitItem[] {
     return kit
-        .map(k => ({ itemId: k.itemId, count: k.count - pack.filter(i => i.id === k.itemId).reduce((n, i) => n + i.count, 0) }))
+        .map(k => ({ itemId: k.itemId, count: k.count - countById(pack, k.itemId) }))
         .filter(k => k.count > 0);
 }
 
@@ -78,9 +79,9 @@ export async function withdrawStageKit(s: Session, kit: readonly StageKitItem[],
                 const row = s.sdk.getState()?.bank?.items.find(i => i.id === id);
                 if (!row) continue;
                 const back = Math.min(n, row.count);
-                const before = s.sdk.getInventory().filter(i => i.id === id).reduce((c, i) => c + i.count, 0);
+                const before = countById(s.sdk.getInventory(), id);
                 const w = await s.bot.withdrawItem(row, back, { asNote: false });
-                if (!w.success || !await waitUntil(s, () => s.sdk.getInventory().filter(i => i.id === id).reduce((c, i) => c + i.count, 0) >= before + back, { timeoutTicks: 10 })) {
+                if (!w.success || !await waitUntil(s, () => countById(s.sdk.getInventory(), id) >= before + back, { timeoutTicks: 10 })) {
                     throw Error(`stage kit: kept itemId=${id} count=${back} did not return to the pack`);
                 }
             }
@@ -91,9 +92,9 @@ export async function withdrawStageKit(s: Session, kit: readonly StageKitItem[],
         for (const need of stageKitShortfall(kit, s.sdk.getInventory())) {
             const row = s.sdk.getState()?.bank?.items.find(i => i.id === need.itemId);
             if (!row || row.count < need.count) throw Error(`stage kit: bank missing itemId=${need.itemId} need=${need.count} have=${row?.count ?? 0}`);
-            const before = s.sdk.getInventory().filter(i => i.id === need.itemId).reduce((n, i) => n + i.count, 0);
+            const before = countById(s.sdk.getInventory(), need.itemId);
             const w = await s.bot.withdrawItem(row, need.count, { asNote: false });
-            if (!w.success || !await waitUntil(s, () => s.sdk.getInventory().filter(i => i.id === need.itemId).reduce((n, i) => n + i.count, 0) >= before + need.count, { timeoutTicks: 10 })) {
+            if (!w.success || !await waitUntil(s, () => countById(s.sdk.getInventory(), need.itemId) >= before + need.count, { timeoutTicks: 10 })) {
                 throw Error(`stage kit: withdraw failed itemId=${need.itemId} need=${need.count}`);
             }
         }

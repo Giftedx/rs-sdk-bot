@@ -51,6 +51,7 @@ import {
 } from './crafting-production';
 import { actionSessionOwner, finishActionSession, nearestBank, productionStopRequested, watchProductionLife } from './runtime';
 import type { ArtisanExternalDeps, Session } from './types';
+import { countById, countWhere } from '../../../core/src/inventory-count';
 
 export * from './crafting-production';
 
@@ -292,7 +293,7 @@ export async function runSpinBowstrings(
         if (owned.stopped()) throw Error('spinning stopped before admission');
         const s = owned.session;
         const pos = () => s.sdk.getState()?.player;
-        const flaxCount = () => s.sdk.getInventory().filter(i => i.id === 1779).reduce((n, i) => n + i.count, 0);
+        const flaxCount = () => countById(s.sdk.getInventory(), 1779);
         const bowstringsCount = () => countItems(s, /^bow string$/i);
         const t0 = s.tick();
         const used = () => s.tick() - t0;
@@ -342,7 +343,7 @@ export async function runSpinBowstrings(
         let cachedWalker: ReturnType<typeof sessionWalker> | undefined;
         const bankStringsCount = () => {
             const items = s.sdk.getState()?.bank?.items ?? [];
-            return items.filter(i => i.id === 1777 || i.id === 1778).reduce((n, i) => n + i.count, 0);
+            return countWhere(items, i => i.id === 1777 || i.id === 1778);
         };
         const targetReached = () =>
             (PRODUCT_TARGET !== undefined && ((initialStock ? bankStringsCount() : 0) + bowstringsCount() >= PRODUCT_TARGET || made >= MAX_MAKE))
@@ -751,8 +752,8 @@ export async function runSpinBowstrings(
         if (flaxCount() > 0) throw new Error('unprocessed flax remains after bound');
         await freshBank();
         const bankItems = s.sdk.getState()?.bank?.items ?? [];
-        const rawBank = bankItems.filter(i => /^flax$/i.test(i.name)).reduce((n, i) => n + i.count, 0);
-        const stringsBank = bankItems.filter(i => /^bow string$/i.test(i.name)).reduce((n, i) => n + i.count, 0);
+        const rawBank = countWhere(bankItems, i => /^flax$/i.test(i.name));
+        const stringsBank = countWhere(bankItems, i => /^bow string$/i.test(i.name));
         const finalStock = bankSnapshot();
         const conversionBase =
             initialStock && pickedFlax > 0
@@ -760,7 +761,7 @@ export async function runSpinBowstrings(
                 : initialStock;
         const reconciled = !!conversionBase && spinConversion(conversionBase, finalStock, Math.max(MAX_MAKE, made)) === made;
         spunTotal = initialStock ? stringsBank - (initialStock.items[1777] ?? 0) : 0;
-        const preserved = protectedKit.every(i => s.sdk.getInventory().filter(j => j.id === i.id).reduce((n, j) => n + j.count, 0) === i.count);
+        const preserved = protectedKit.every(i => countById(s.sdk.getInventory(), i.id) === i.count);
         const xpGain = (s.sdk.getSkillXp('Crafting') ?? 0) - xp0;
         const customTarget = PRODUCT_TARGET !== undefined || TARGET_LEVEL !== undefined;
         const targetMet = customTarget
@@ -1825,8 +1826,8 @@ export async function rechargeGloriesAtFountain(
     const over = () => stop() || s.tick() - start >= cap;
     const unchargedSet = new Set<number>(UNCHARGED_GLORY_IDS);
     const nextUncharged = () => s.sdk.getInventory().find(i => unchargedSet.has(i.id));
-    const countCharged = () => s.sdk.getInventory().filter(i => i.id === CHARGED_GLORY_ID).reduce((n, i) => n + i.count, 0);
-    const countUncharged = () => s.sdk.getInventory().filter(i => unchargedSet.has(i.id)).reduce((n, i) => n + i.count, 0);
+    const countCharged = () => countById(s.sdk.getInventory(), CHARGED_GLORY_ID);
+    const countUncharged = () => countWhere(s.sdk.getInventory(), i => unchargedSet.has(i.id));
     let recharged = 0;
     let failure = '';
     try {
@@ -2022,7 +2023,7 @@ export async function runLegacyCraftJewelryCli(
                         break;
                     }
                 }
-                const uncutCount = () => inv().filter(i => uncutRe.test(i.name)).reduce((n, i) => n + i.count, 0);
+                const uncutCount = () => countWhere(inv(), i => uncutRe.test(i.name));
                 if (hasDirectChannel(s)) {
                     let idleTicks = 0;
                     let didWalkClose = false;
@@ -2135,7 +2136,7 @@ export async function runLegacyCraftJewelryCli(
                         }
                         continue;
                     }
-                    const countProduct = () => inv().filter(i => /ring|amulet/i.test(i.name) && !/mould/i.test(i.name)).reduce((n, i) => n + i.count, 0);
+                    const countProduct = () => countWhere(inv(), i => /ring|amulet/i.test(i.name) && !/mould/i.test(i.name));
                     let lastCount = countProduct();
                     const chosen = await s.sdk.sendClickComponentWithOption(componentId(smeltComponent), option, smeltSlot);
                     if (!chosen.success) {
@@ -2436,7 +2437,7 @@ export async function runBankedGlass(s: Session, o: GlassSupplyOptions, stop: ()
     parent?.signal.addEventListener('abort', cancel, { once: true });
     if (parent?.signal.aborted) cancel();
     const inv = () => s.sdk.getInventory();
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const wait = async (test: () => boolean, n = 12) => {
         check();
         if (!await waitUntil(s, test, { timeoutTicks: Math.min(n, o.cap - (s.tick() - start)), signal: ac.signal })) throw Error('glass supply effect deadline');
@@ -2463,11 +2464,11 @@ export async function runBankedGlass(s: Session, o: GlassSupplyOptions, stop: ()
         if (hasDirectChannel(s)) {
             const ids = [...new Set(inv().map(i => i.id))];
             if (ids.length) {
-                const beforeBank = new Map(ids.map(id => [id, s.sdk.getBankItems().filter(i => i.id === id).reduce((v, i) => v + i.count, 0)]));
+                const beforeBank = new Map(ids.map(id => [id, countById(s.sdk.getBankItems(), id)]));
                 const expected = new Map(ids.map(id => [id, held(id)]));
                 const res = await depositItemsBatchFast(s, ids.map(id => ({ id, amount: -1 })), { timeoutTicks: 10 });
                 if (!res.ok) throw Error('glass supply inventory not banked');
-                await wait(() => ids.every(id => held(id) === 0 && s.sdk.getBankItems().filter(i => i.id === id).reduce((v, i) => v + i.count, 0) === (beforeBank.get(id) ?? 0) + (expected.get(id) ?? 0)));
+                await wait(() => ids.every(id => held(id) === 0 && countById(s.sdk.getBankItems(), id) === (beforeBank.get(id) ?? 0) + (expected.get(id) ?? 0)));
             }
             if (inv().length) throw Error('glass supply inventory not banked');
             return;
@@ -2476,9 +2477,9 @@ export async function runBankedGlass(s: Session, o: GlassSupplyOptions, stop: ()
             check();
             const item = inv()[0]!;
             const n = held(item.id);
-            const b = s.sdk.getBankItems().filter(i => i.id === item.id).reduce((v, i) => v + i.count, 0);
+            const b = countById(s.sdk.getBankItems(), item.id);
             await s.bot.depositItem(item, -1);
-            await wait(() => held(item.id) === 0 && s.sdk.getBankItems().filter(i => i.id === item.id).reduce((v, i) => v + i.count, 0) === b + n);
+            await wait(() => held(item.id) === 0 && countById(s.sdk.getBankItems(), item.id) === b + n);
         }
         if (inv().length) throw Error('glass supply inventory not banked');
     };
@@ -2747,7 +2748,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
     if (parent?.signal.aborted) cancel();
     const over = () => ac.signal.aborted;
     const inv = () => s.sdk.getInventory();
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const craftingXp = () => s.sdk.getSkillXp('Crafting') ?? 0;
     const craftingLvl = () => s.sdk.getSkill('Crafting')?.baseLevel ?? s.sdk.getSkill('Crafting')?.level ?? 1;
     let cachedWalker: ReturnType<typeof sessionWalker> | undefined;

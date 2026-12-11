@@ -77,9 +77,9 @@ export async function weaveWhileRunning(
     const alchIds = opts.alchIds;
     if (alchIds?.length && s.tick() >= weaveState.alchReadyAt) {
         const magicLvl = s.sdk.getSkill('Magic')?.level ?? 1;
-        const natures = inv.filter(i => i.id === NATURE_RUNE_ID).reduce((n, i) => n + i.count, 0);
+        const natures = countById(inv, NATURE_RUNE_ID);
         const hasFireStaff = (st?.equipment ?? []).some(e => FIRE_STAVES.has(e.id));
-        const fires = hasFireStaff ? Infinity : inv.filter(i => i.id === FIRE_RUNE_ID).reduce((n, i) => n + i.count, 0);
+        const fires = hasFireStaff ? Infinity : countById(inv, FIRE_RUNE_ID);
         const high = magicLvl >= 55 && natures >= 1 && fires >= 5 && dist >= 9;
         const low = !high && magicLvl >= 21 && natures >= 1 && fires >= 3 && dist >= 5;
         if (high || low) {
@@ -155,6 +155,7 @@ import {
     type Course,
     type Step,
 } from './types';
+import { countById, countWhere } from '../../../core/src/inventory-count';
 
 export async function runAgility(s: Session, o: AgilityOptions): Promise<AgilityResult> {
     if (canonicalCourseName(o.course) === 'ape-atoll') {
@@ -380,7 +381,7 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
         const f = s.sdk.getInventory().find(i => AGILITY_FOOD_PATTERN.test(i.name));
         if (!f) throw Error('low HP: no owned food');
         const oldHp = hp();
-        const held = s.sdk.getInventory().filter(i => i.id === f.id).reduce((n, i) => n + i.count, 0);
+        const held = countById(s.sdk.getInventory(), f.id);
         const sentAt = s.tick();
         const seenMsgs = new Set((s.sdk.getState()?.gameMessages ?? []).map(m => `${m.observationId}:${m.tick}:${m.text}`));
         const rejected0 = rejectedTotal();
@@ -393,7 +394,7 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
                 hp: hp(),
                 baseHp: s.sdk.getSkill('Hitpoints')!.baseLevel,
                 xp: xp(),
-                count: inventory.filter(i => i.id === f.id).reduce((n, i) => n + i.count, 0),
+                count: countById(inventory, f.id),
                 inventory,
                 at: tile(),
                 workerOps: ops,
@@ -425,7 +426,7 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
         }, { timeoutTicks: Math.max(0, Math.min(8, end - s.tick())) })) {
             live();
             const st = s.sdk.getState();
-            const count = s.sdk.getInventory().filter(i => i.id === f.id).reduce((n, i) => n + i.count, 0);
+            const count = countById(s.sdk.getInventory(), f.id);
             const messages = (st?.gameMessages ?? []).filter(m => !seenMsgs.has(`${m.observationId}:${m.tick}:${m.text}`)).map(m => m.text);
             throw Error(`food effect unobserved: ${JSON.stringify({
                 sentAt,
@@ -520,8 +521,8 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
             if (pos().level !== 0) throw Error('unsupported entry plane');
             const region = course === 'gnome' ? gnomeEntry(pos()) : 'walk';
             if (!region) throw Error('unsupported gnome entry region: no safe route from here');
-            const coins = () => s.sdk.getInventory().filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
-            const owned = () => s.sdk.getInventory().filter(i => AGILITY_FOOD_PATTERN.test(i.name)).reduce((n, i) => n + i.count, 0);
+            const coins = () => countById(s.sdk.getInventory(), 995);
+            const owned = () => countWhere(s.sdk.getInventory(), i => AGILITY_FOOD_PATTERN.test(i.name));
             if (region === 'draynor') {
                 const short = draynorFunds(coins(), owned());
                 if (short) throw Error(short);
@@ -881,8 +882,8 @@ interface BrimhavenCtx {
 }
 
 async function runBrimhavenArena(s: Session, o: AgilityOptions, ctx: BrimhavenCtx): Promise<AgilityResult> {
-    const coins = () => s.sdk.getInventory().filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
-    const ticketCount = () => s.sdk.getInventory().filter(i => i.id === BRIMHAVEN_ARENA.ticketId).reduce((n, i) => n + i.count, 0);
+    const coins = () => countById(s.sdk.getInventory(), 995);
+    const ticketCount = () => countById(s.sdk.getInventory(), BRIMHAVEN_ARENA.ticketId);
     const ladderDown = () => (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === BRIMHAVEN_ARENA.ladderDown.id);
 
     if (!inBrimhavenArena(ctx.pos()) && !inBrimhavenPit(ctx.pos())) {

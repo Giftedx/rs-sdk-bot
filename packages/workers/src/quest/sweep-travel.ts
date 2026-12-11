@@ -80,6 +80,7 @@ import {
     type Walked,
 } from './sweep-plan';
 import { castable } from './teleport-runes';
+import { countById } from '../../../core/src/inventory-count';
 
 type Item = { id: number; count: number };
 
@@ -466,7 +467,7 @@ export async function leaveWestArdougne(s: Session, deps: Partial<WestArdougneDe
     if (!p0 || p0.level > 1 || !inWestArdougne({ x: p0.worldX, z: p0.worldZ })) return { ok: true };
     const approach = deps.approach ?? (async (to) => walkPath(await sessionWalker(s), to.map((t) => ({ x: t.x, z: t.z, tol: t.tol ?? 0 })), { maxTicks: 150 }));
     const magic = () => st()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
-    const held = (id: number) => (st()?.inventory ?? []).filter((i: any) => i.id === id).reduce((n: number, i: any) => n + (i.count ?? 1), 0);
+    const held = (id: number) => countById((st()?.inventory ?? []), id);
     const canTeleport = deps.canTeleport ?? (() => castable(W.teleport.comp, held, s.sdk.getEquipment().map((i) => i.id), magic()));
     const walled = deps.walled ?? (() => questFlags(s.client)?.find((f) => f.name === 'Biohazard')?.state !== 'complete');
     if (!walled()) return { ok: true };
@@ -744,7 +745,7 @@ export async function recoverLowHpInRellekka(s: Session): Promise<{ ok: boolean;
     );
     if (hp() + invFoodHeal >= RELLEKKA_EXIT_MIN_HP) return { ok: true };
 
-    const countOf = (id: number) => inv().filter((i: any) => i.id === id).reduce((sum: number, i: any) => sum + (i.count ?? 1), 0);
+    const countOf = (id: number) => countById(inv(), id);
     const drinkAndDrop = async () => {
         for (;;) {
             const tankard: any = inv().find((i: any) => i.id === RELLEKKA_TANKARD_FULL);

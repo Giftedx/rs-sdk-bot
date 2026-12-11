@@ -34,8 +34,18 @@ test('check-architecture blocks new guard disables, duplicate window checks, orp
             `${readFileSync(join(repoRoot, capped), 'utf8')}\nawait s.bot.withdrawItem(row, 1); await s.bot.openBank();\n`,
         );
         writeFileSync(join(dir, 'scripts/route/steel-nails.ts'), 'export {};\n');
+        mkdirSync(join(dir, 'packages/brain/src'), { recursive: true });
+        writeFileSync(join(dir, 'packages/brain/src/sums.ts'), [
+            'const a = inv.filter(i => i.id === 1).reduce((n, i) => n + i.count, 0);',
+            'const b = inv.reduce((n: number, i: any) => (i.id === 2 ? n + (i.count ?? 1) : n), 0);',
+            'const c = countById(inv, 3);',
+        ].join('\n'));
+        writeFileSync(join(dir, 'packages/brain/src/sums.test.ts'), 'const t = inv.reduce((n, i) => n + i.count, 0);\n');
 
         const errs = checkArchitecture(dir);
+        expect(errs.filter(e => e.includes('inline item-count sums'))).toEqual([
+            'packages/brain: 2 inline item-count sums exceed ratchet cap 0; use countById/countWhere/sumCounts of packages/core/src/inventory-count.ts',
+        ]);
         expect(errs.some(e => e.includes('scripts/bad-guard.ts') && e.includes('PRAYER_GUARD'))).toBe(true);
         expect(errs.some(e => e.includes('scripts/route/orphan.ts') && e.includes('orphan'))).toBe(true);
         expect(errs.some(e => e.includes('zoo-iron.ts') && e.includes('exceeds ratchet cap'))).toBe(true);

@@ -75,6 +75,7 @@ import {
 } from './survivability';
 import { createCombatAdmissionGuard } from './admission';
 import type { CombatSession } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 const COW_BITE_HEAL: Readonly<Record<number, number>> = Object.fromEntries(
     Object.keys(COW_FOOD_BITES).map(id => [Number(id), questFoodDefinitions().get(Number(id))!.heal]),
@@ -463,8 +464,8 @@ export async function checkUntilBankedBeforeFight(
             const magicLvl = s.sdk.getSkill('Magic')?.baseLevel ?? 1;
             const invItems = s.sdk.getInventory();
             const bankItems = s.sdk.getState()?.bank?.items ?? s.bankObservation?.()?.items ?? [];
-            const bankAmt = (id: number) => bankItems.filter((i: { id: number; count: number }) => i.id === id).reduce((n: number, i: { count: number }) => n + i.count, 0);
-            const invAmt = (id: number) => invItems.filter((i: { id: number; count: number }) => i.id === id).reduce((n: number, i: { count: number }) => n + i.count, 0);
+            const bankAmt = (id: number) => countById(bankItems, id);
+            const invAmt = (id: number) => countById(invItems, id);
             const chosenTele = [...COMBAT_BANK_TELEPORTS]
                 .filter(t => magicLvl >= t.minMagic && cheb(t.land, teleportToBank.bankSpot) + 60 < curDist)
                 .filter(t => {
@@ -722,7 +723,7 @@ export async function runCows(
     const ids = [1739, 526, 2132];
     const inv = () => s.sdk.getInventory();
     const state = () => s.sdk.getState();
-    const count = (items: readonly { id: number; count: number }[], id: number) => items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (items: readonly { id: number; count: number }[], id: number) => countById(items, id);
     const held = (id: number) => count(inv(), id);
     const bites = () => cowFoodBites(inv());
     const heal = () => cowFoodHeal(inv());
@@ -1538,7 +1539,7 @@ export async function runGiants(
     if (ranged && (!Number.isSafeInteger(ammoCarry) || ammoCarry < 1 || ammoCarry > 100000)) throw Error('giant GIANT_AMMO must be1..100000');
     const inv = () => s.sdk.getInventory();
     const state = () => s.sdk.getState();
-    const count = (items: readonly { id: number; count: number }[], id: number) => items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (items: readonly { id: number; count: number }[], id: number) => countById(items, id);
     const held = (id: number) => count(inv(), id);
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const bitesOf = (id: number) => COW_FOOD_BITES[id] ?? 1;

@@ -44,6 +44,7 @@ import type {
 } from './types';
 import { productionStopRequested, walkTargetPersist } from './walk';
 import { isStopFilePresent } from '../stop';
+import { countById } from '../../../core/src/inventory-count';
 
 export { percentagePrice, validateBankSeller, validateBuyList, validateGEPlan, validateGETrip };
 
@@ -658,7 +659,7 @@ export function gePlanResting(s: Session, q: GETripRequest, paths: { parent: str
         || lower.version !== 1 || !same(lower.request, geSaleRequest(q)) || lower.phase !== 'open' || !ge || s.sdk.getStateAge() > 5000) {
         throw Error('fresh owned resting GE identity absent');
     }
-    const count = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(s.sdk.getInventory(), id);
     if (!same(parent.initialGear, s.sdk.getEquipment().map(i => ({ id: i.id, slot: i.slot, count: i.count })).sort((a, b) => a.slot - b.slot))) {
         throw Error('resting GE gear changed');
     }
@@ -1344,7 +1345,7 @@ export function tickPackets(want: number, perTick = PACKETS_PER_TICK): number[] 
     return out;
 }
 
-const invHeld = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const invHeld = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
 const invCoins = (s: Session) => invHeld(s, 995);
 
 async function tickBuy(s: Session, q: Quote, want: number, reserve: number, spendLeft: number): Promise<{ bought: number; spent: number }> {

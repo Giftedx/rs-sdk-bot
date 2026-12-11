@@ -13,6 +13,7 @@ import { assertFreshRuneSkills, assertRuneDonor, runeCarrierRoster } from './car
 import { freshBodyStart } from './carrier-start';
 import { ess, observeCraftCompletion, ownedSwap, runeConfirmation, runeHandoffPipeline, runeOpening, runeTickTrade, state, tickTransfer, transfer } from './carrier-trade';
 import { type RunecraftExternalDeps, xpForLevel } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 export { freshBodyStart };
 
@@ -423,7 +424,7 @@ export async function runRuneCarriers(
             if (stop()) throw Error('staged opening stopped');
             const s = await open(names[0]!);
             if (!await waitUntil(s, () => !!state(s)?.player && !!s.sdk.getSkill('Runecraft'), { timeoutTicks: 10 })) throw Error('staged crafter state unavailable');
-            const held = (h: Session, id: number) => h.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+            const held = (h: Session, id: number) => countById(h.sdk.getInventory(), id);
             const xp = () => s.sdk.getSkillXp('Runecraft') ?? 0;
             if (!inside(s, a) || s.sdk.getInventory().some(i => i.id !== a.rune) || (s.sdk.getSkill('Runecraft')?.baseLevel ?? 0) < a.level || xp() >= targetXp) {
                 throw Error(`staged crafter must hold the ${a.name} altar below the target with an empty pack`);
@@ -488,7 +489,7 @@ export async function runRuneCarriers(
             stop,
             async () => {
                 const helpers = await openTogether(names.slice(2), async h => {
-                    if (!await waitUntil(h, () => Boolean(state(h).player) && inside(h) && ess(h) === 27 && h.sdk.getInventory().filter(i => i.id === 1446).reduce((sum, i) => sum + i.count, 0) === 1, { timeoutTicks: 3 })) {
+                    if (!await waitUntil(h, () => Boolean(state(h).player) && inside(h) && ess(h) === 27 && countById(h.sdk.getInventory(), 1446) === 1, { timeoutTicks: 3 })) {
                         throw Error('staged carrier not observed');
                     }
                     if (stop() || cap - h.tick() < 2300) throw Error('helper warmup leaves insufficient fresh route budget');

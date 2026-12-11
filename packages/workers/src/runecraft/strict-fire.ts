@@ -15,6 +15,7 @@ import { isStopFilePresent } from '../stop';
 import { AIR, ESSENCE, RING_OF_DUELING_IDS, nearestBankForAltar } from './altars';
 import { RUNE_BANK_XP_RATE, runeBankTarget, runRuneBankCraft } from './bank-craft';
 import { type RunecraftExternalDeps, xpForLevel } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 export const FIRE_TALISMAN_ID = 1442;
 export const AIR_TALISMAN_ID = 1438;
@@ -131,9 +132,9 @@ export async function craftAlKharidDuelingToCastleWars(
     const pos = () => s.sdk.getState()?.player;
     const magicLevel = () => s.sdk.getSkill('Magic')?.baseLevel ?? 1;
     const craftLevel = () => s.sdk.getSkill('Crafting')?.baseLevel ?? 1;
-    const invCount = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const invCount = (id: number) => countById(s.sdk.getInventory(), id);
     const curBankItems = () => s.bankObservation?.()?.items ?? opts.bankItems ?? [];
-    const bankCount = (id: number) => curBankItems().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const bankCount = (id: number) => countById(curBankItems(), id);
     if (RING_OF_DUELING_IDS.some(id => bankCount(id) > 0 || invCount(id) > 0)) return false;
     if (magicLevel() < 27 || craftLevel() < 27) return false;
     if (
@@ -466,7 +467,7 @@ export async function runStrictFireRunecraft(
     const rcLevel = () => s.sdk.getSkill('Runecraft')?.baseLevel ?? 1;
     const rcXp = () => s.sdk.getSkillXp('Runecraft') ?? 0;
     const magicLevel = () => s.sdk.getSkill('Magic')?.baseLevel ?? 1;
-    const invCount = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const invCount = (id: number) => countById(s.sdk.getInventory(), id);
     let lastKnownBankItems: readonly { id: number; count: number }[] = s.bankObservation?.()?.items ?? [];
     const bankItemsNow = () => {
         const cur = s.bankObservation?.()?.items;
@@ -477,7 +478,7 @@ export async function runStrictFireRunecraft(
         const cur = s.bankObservation?.()?.items;
         if (cur) lastKnownBankItems = cur;
     });
-    const bankCount = (id: number) => bankItemsNow().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const bankCount = (id: number) => countById(bankItemsNow(), id);
 
     const openBankChecked = async (stage: string) => {
         check(stage);

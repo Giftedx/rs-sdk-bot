@@ -14,9 +14,10 @@ import {buyWithBudget} from '../market/shop-buy';
 import {GOD_LOADOUTS, godCapeStaffConflict, type GodName} from '../../../core/src/pk-kits/god-specs';
 import {assessZeroRiskKit, BIS_SWITCH_GEAR, dhideTierOf, itemCostOf, MAGIC_FREEZE_SWITCH_IDS, RING_OF_RECOIL_ID, type ZeroRiskAssessment} from './fight';
 import {hasVarrockTeleport} from './wild-rules';
+import { countById, countWhere } from '../../../core/src/inventory-count';
 
 type Item={id:number;count:number};
-const count=(items:readonly Item[],id:number)=>items.filter(i=>i.id===id).reduce((n,i)=>n+i.count,0);
+const count=(items:readonly Item[],id:number)=>countById(items, id);
 const totals=(items:readonly Item[])=>{const m=new Map<number,number>();for(const i of items)m.set(i.id,(m.get(i.id)??0)+i.count);return m;};
 const KIT=[[1277,1],[1171,1],[841,1],[882,25],[556,25],[558,15],[44,3]] as const;
 export function kitStageAccounting(before:readonly Item[],after:readonly Item[],spent:number){
@@ -172,17 +173,13 @@ export function verifyPvpStageSupplies(input: {
  const escape: StagePreflightReport['escape'] = hasGlory ? 'glory' : hasTele ? 'varrock_tele' : 'none';
  if (escape === 'none') missing.push('escape item (charged glory or Varrock Teleport runes)');
 
- const foodCount = input.inventory
-  .filter(i => FOOD_RE.test(i.name.replace(/_/g, ' ')))
-  .reduce((n, i) => n + i.count, 0);
+ const foodCount = countWhere(input.inventory, i => FOOD_RE.test(i.name.replace(/_/g, ' ')));
  if (foodCount < minFood) missing.push(`food (${foodCount}/${minFood})`);
 
  const prayPots = input.inventory.filter(i => PRAYER_POT_IDS.has(i.id) || /^(prayer potion|super restore)\([1-4]\)$/i.test(i.name)).length;
  if (prayPots < minPrayerPots) missing.push(`prayer potions (${prayPots}/${minPrayerPots})`);
 
- const runeCount = (re: RegExp, id: number) => input.inventory
-  .filter(i => i.id === id || re.test(i.name.replace(/_/g, ' ')))
-  .reduce((n, i) => n + i.count, 0);
+ const runeCount = (re: RegExp, id: number) => countWhere(input.inventory, i => i.id === id || re.test(i.name.replace(/_/g, ' ')));
  const blood = runeCount(/^blood ?rune$/i, 565);
  const fire = runeCount(/^fire ?rune$/i, 554);
  const air = runeCount(/^air ?rune$/i, 556);

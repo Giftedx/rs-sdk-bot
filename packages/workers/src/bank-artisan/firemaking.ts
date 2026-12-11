@@ -20,6 +20,7 @@ import { depositItemsBatchFast, ensureBankNoteMode, ensureFreshBankOpen, hasDire
 import { xpForLevel, levelForXp, REPO_ROOT } from './catalog';
 import { preArmFiremakingKnife } from '../gather/wc-burn';
 import { productionStopRequested } from './runtime';
+import { countById } from '../../../core/src/inventory-count';
 
 export const LOGS = {
     normal: { id: 1511, name: 'Logs', level: 1 },
@@ -297,8 +298,8 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
     const st = () => s.sdk.getState();
     const pos = () => st()!.player!;
     const inv = () => s.sdk.getInventory();
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-    const worn = (id: number) => (st()?.equipment ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
+    const worn = (id: number) => countById((st()?.equipment ?? []), id);
     const xp = () => s.sdk.getSkillXp(FIREMAKING)!;
     const base = () => s.sdk.getSkill(FIREMAKING)!.baseLevel;
     const hp = () => s.sdk.getSkill('Hitpoints')!.level;
@@ -431,7 +432,7 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
         }
     };
     let bankItems: { id: number; name: string; count: number }[] = [];
-    const banked = (id: number) => bankItems.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const banked = (id: number) => countById(bankItems, id);
     const refresh = () => {
         const b = s.bankObservation?.();
         if (!b) throw Error('bank contents unobserved');
@@ -555,7 +556,7 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
         if (!item || n < 1) throw Error(`bank item ${id} unavailable`);
         const done = () => {
             const b = s.bankObservation?.();
-            return !!b && b.generation > g && held(id) === h0 + n && b.items.filter(i => i.id === id).reduce((k, i) => k + i.count, 0) === b0 - n;
+            return !!b && b.generation > g && held(id) === h0 + n && countById(b.items, id) === b0 - n;
         };
         if (hasDirectChannel(s)) {
             const free = Math.max(0, 28 - inv().length);
@@ -607,7 +608,7 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
                     if (!b || b.generation <= g) return false;
                     return resolved.every(req =>
                         held(req.id) === req.h0 + req.n
-                        && b.items.filter(i => i.id === req.id).reduce((k, i) => k + i.count, 0) === req.b0 - req.n,
+                        && countById(b.items, req.id) === req.b0 - req.n,
                     );
                 };
                 await reserveUserEvents(s, packets.length);
@@ -1025,8 +1026,8 @@ export function pace(lightTicks: readonly number[], window = 10): number {
 
 type LineTile = { x: number; z: number };
 const LINE_TILES = lineTiles(BURN_ROWS);
-const lineCount = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-const lineBanked = (s: Session, id: number) => (s.bankObservation?.()?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const lineCount = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
+const lineBanked = (s: Session, id: number) => countById((s.bankObservation?.()?.items ?? []), id);
 const lineAt = (s: Session) => { const p = s.sdk.getState()!.player!; return { x: p.worldX, z: p.worldZ }; };
 const lineFireAt = (s: Session, t: LineTile) => (s.sdk.getState()?.nearbyLocs ?? []).some(l => l.x === t.x && l.z === t.z && /^fire$/i.test(l.name));
 const lineGroundAt = (s: Session, t: LineTile, id?: number) => (s.sdk.getState()?.groundItems ?? []).some(g => g.x === t.x && g.z === t.z && (id === undefined || g.id === id));

@@ -51,6 +51,7 @@ import {
     type NormalizedGatherConfig,
     resolveSetting,
 } from './types';
+import { countById, countWhere } from '../../../core/src/inventory-count';
 
 export type { MiningDriver, MiningProfile };
 export {
@@ -856,7 +857,7 @@ export function selectRock(
 const mineRockWalkers = new WeakMap<object, Promise<PathDeps>>();
 
 export async function mineRock(s: Session, rock: NearbyLoc, over: () => boolean, timeoutTicks = 60, product = /ore$/i) {
-    const ores = () => s.sdk.getInventory().filter(i => product.test(i.name)).reduce((n, i) => n + i.count, 0);
+    const ores = () => countWhere(s.sdk.getInventory(), i => product.test(i.name));
     const before = ores();
     const xp0 = s.sdk.getSkillXp('mining') ?? 0;
     const start = s.tick();
@@ -1039,7 +1040,7 @@ export async function reconcileOrePickaxeAtBank(
 
     if (options.allowShop !== false && shouldAttemptShopUpgrade(shopGate, miningTier, s.tick?.() ?? 0)) {
         const stock = [...s.sdk.getInventory(), ...wornItems().filter(e => e.slot === 3), ...bankItems];
-        const totalCoins = stock.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+        const totalCoins = countById(stock, 995);
         const shopPlan = planToolShopUpgrade('mining-pickaxe', stock, totalCoins, levels, {
             allowedShops: ['pickaxeshop'],
             onlyWhenStarterOrMissing: false,
@@ -1172,7 +1173,7 @@ export async function retreatOre(
         );
     };
     const failure = (why: string) => new Error(`${dead() ? 'died=true ' : ''}no ore progress: ${why}`);
-    const count = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(inv(), id);
     const foods: { id: number; count: number; hpBefore: number; hpAfter: number }[] = [];
     if (expired() || dead()) throw failure('safety cleanup unavailable after death/session end');
     if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
@@ -1196,7 +1197,7 @@ export async function retreatOre(
     if (!(await ensureBankOpen(s as any, { targetBank: bank, boundsRadius: 4, stop: () => expired() || dead() })).ok) throw failure('safety bank unavailable');
     try {
         await waitTicks(s, 1);
-        const held = () => inv().filter(i => product.test(i.name)).reduce((n, i) => n + i.count, 0);
+        const held = () => countWhere(inv(), i => product.test(i.name));
         const banked = () => s.sdk.getState()?.bank?.items.filter(i => product.test(i.name)).reduce((n, i) => n + i.count, 0) ?? 0;
         const before = held();
         const stock = banked();
@@ -1746,7 +1747,7 @@ export async function upgradeOwnedEssencePick(s: Session, o: { openBank: () => P
     if (!candidate) throw Error('no eligible owned native pickaxe');
     const inv = () => s.sdk.getInventory();
     const eq = () => s.sdk.getEquipment();
-    const count = (id: number, rows: readonly { id: number; count: number }[]) => rows.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number, rows: readonly { id: number; count: number }[]) => countById(rows, id);
     const totals = () => {
         const b = s.bankObservation?.();
         if (!b || !s.sdk.getState()?.bank.isOpen) throw Error('essence pick current bank receipt missing');
@@ -2025,8 +2026,8 @@ export async function runEssenceGatherer(
     const miningLevel = () => s.sdk.getSkill('Mining')?.level ?? 1;
     const miningXpNow = () => s.sdk.getSkillXp('Mining') ?? 0;
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
-    const count = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-    const essenceCount = () => inv().filter(i => isEssence(i.id)).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(inv(), id);
+    const essenceCount = () => countWhere(inv(), i => isEssence(i.id));
     const freeSlots = () => 28 - inv().length;
 
     const clientQuests = questFlags(s.client);
@@ -2308,7 +2309,7 @@ export async function runEssenceGatherer(
         }
         captureBankItems();
         active();
-        const beforeBank = s.bankObservation!()!.items.filter(i => isEssence(i.id)).reduce((n, i) => n + i.count, 0);
+        const beforeBank = countWhere(s.bankObservation!()!.items, i => isEssence(i.id));
         const held = essenceCount();
         const keepKnifeForMoreTrips =
             hasFastBank &&
@@ -2369,14 +2370,14 @@ export async function runEssenceGatherer(
             const before = s.bankObservation?.();
             if (!item || !before) throw new Error(`no essence progress: deposit inputs unknown ${id}`);
             const amount = count(id);
-            const stored = before.items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+            const stored = countById(before.items, id);
             const matched = () => {
                 const receipt = s.bankObservation?.();
                 return (
                     !!receipt &&
                     receipt.generation > before.generation &&
                     count(id) === 0 &&
-                    receipt.items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0) === stored + amount
+                    countById(receipt.items, id) === stored + amount
                 );
             };
             await action('deposit-' + id, () => s.bot.depositItem(item, -1)).catch(() => undefined);
@@ -2392,7 +2393,7 @@ export async function runEssenceGatherer(
                 throw new Error(`no essence progress: deposit debit/credit unobserved ${id}`);
             }
         }
-        const afterBank = s.bankObservation!()!.items.filter(i => isEssence(i.id)).reduce((n, i) => n + i.count, 0);
+        const afterBank = countWhere(s.bankObservation!()!.items, i => isEssence(i.id));
         const bankedDelta = afterBank - beforeBank;
         if (bankedDelta !== held) throw new Error('no essence progress: deposit total mismatch');
         totalBanked += bankedDelta;
@@ -2449,7 +2450,7 @@ export async function runEssenceGatherer(
             }
             bankItems = s.bankObservation!()!.items;
             const stock = [...inv(), ...eq().filter(e => e.slot === 3), ...bankItems];
-            const totalCoins = stock.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+            const totalCoins = countById(stock, 995);
             plan = planToolShopUpgrade(
                 'mining-pickaxe',
                 stock,
@@ -3005,7 +3006,7 @@ const defaultHasVarrockTeleport = (
     equipment: readonly { name: string }[],
 ): boolean => {
     if (magic < 25) return false;
-    const held = (re: RegExp) => inventory.filter(i => re.test(i.name)).reduce((n, i) => n + (i.count ?? 1), 0);
+    const held = (re: RegExp) => countWhere(inventory, i => re.test(i.name));
     const worn = (re: RegExp) => equipment.some(i => re.test(i.name));
     return (
         held(/^law rune$/i) >= 1 &&
@@ -3380,7 +3381,7 @@ export async function runEscortedOre(
         const p = tile(s);
         return !!p && escortDistance(p, BANK) <= 3;
     };
-    const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
     const hp = (s: Session) => player(s)?.hp ?? 0;
     const prayer = (s: Session) => s.sdk.getPrayerState()?.prayerPoints ?? 0;
     const alive = (s: Session) => !!tile(s) && hp(s) > 0 && !player(s)?.isDead;
@@ -3591,7 +3592,7 @@ export async function runEscortedOre(
             await ensureBankOpen(s as any, { targetBank: { x: BANK[0], z: BANK[1], level: 0 }, boundsRadius: 4, requireObservation: true, stop: limits });
             requireEscort(await waitUntil(s, () => !!s.bankObservation?.(), { timeoutTicks: 14 }), 'Fresh bank observation missing ' + s.name);
             if (s === miner) {
-                bankBaseline = s.bankObservation!()!.items.filter(i => i.id === ESCORT_ORE).reduce((n, i) => n + i.count, 0);
+                bankBaseline = countById(s.bankObservation!()!.items, ESCORT_ORE);
                 requireEscort(bankBaseline === Number(process.env.EXPECTED_BANK_ORE ?? 57), 'Miner bank baseline differs');
             }
             for (const [id, re, want] of [[ESCORT_FOOD, /^shark$/i, 4], ...(s === miner ? ([[ESCORT_PICK, /^rune pickaxe$/i, 1]] as const) : [])] as const) {
@@ -3674,7 +3675,7 @@ export async function runEscortedOre(
         requireEscort(held(miner!, ESCORT_ORE) === 1, 'New carried ore differs before deposit');
         report.banked = await depositObserved(miner!, { id: ESCORT_ORE, name: 'Runite ore' });
         requireEscort(
-            report.banked === 1 && held(miner!, ESCORT_ORE) === 0 && miner!.bankObservation!()!.items.filter(i => i.id === ESCORT_ORE).reduce((n, i) => n + i.count, 0) === bankBaseline + 1,
+            report.banked === 1 && held(miner!, ESCORT_ORE) === 0 && countById(miner!.bankObservation!()!.items, ESCORT_ORE) === bankBaseline + 1,
             'Exact bank credit unconfirmed',
         );
         await miner!.bot.closeBank();
@@ -4039,7 +4040,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
     const productId = profile.products[0]!;
     const start = s.tick();
     const inv = () => s.sdk.getInventory() ?? [];
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const left = () => Math.max(0, opts.cap - (s.tick() - start));
     const over = () => !!opts.stop?.() || left() < 1;
     const near = (t: { x: number; z: number; level: number }, tol = 4) => {

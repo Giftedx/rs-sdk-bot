@@ -27,6 +27,7 @@ import { CONTENT_DIR, packMap, REPO_ROOT } from './catalog';
 import { walkCloseBank } from './magic';
 import { productionStopRequested } from './runtime';
 import type { Session } from './types';
+import { countById, countWhere } from '../../../core/src/inventory-count';
 
 export const WILLOW_LONGBOW_CUT_XP = 1037.5;
 export const WILLOW_LONGBOW_STRING_XP = 1037.5;
@@ -169,7 +170,7 @@ export async function runShafts(
     const first = s.sdk.getState()!.player!;
     const initialXp = s.sdk.getSkillXp('Fletching') ?? 0;
     const inv = () => s.sdk.getInventory();
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const initialHp = hp();
     let hpMin = initialHp;
@@ -204,7 +205,7 @@ export async function runShafts(
         snapshot = b.items.map(i => ({ id: i.id, count: i.count }));
         known = true;
     };
-    const bankCount = (id: number) => snapshot.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const bankCount = (id: number) => countById(snapshot, id);
     const totals = () => {
         const m = new Map<number, number>();
         for (const i of [...inv(), ...s.sdk.getEquipment(), ...snapshot]) m.set(i.id, (m.get(i.id) ?? 0) + i.count);
@@ -510,7 +511,7 @@ export async function runHeadless(s: Session, options: HeadlessOptions) {
     const synced = await waitUntil(s, () => (s.sdk.getSkill('Hitpoints')?.level ?? 0) > 0 && (s.sdk.getSkill('Fletching')?.baseLevel ?? 0) > 0, { timeoutTicks: 15 });
     if (!synced) throw new Error('headless skill sync failed');
     const inv = () => s.sdk.getInventory();
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const xp = () => s.sdk.getSkillXp('Fletching') ?? 0;
     const initialXp = xp();
     const start = s.tick();
@@ -771,7 +772,7 @@ export async function runSteel(s: Session, options: SteelOptions, metal: ArrowMe
     if (!synced) throw new Error('steel skill sync failed');
     const qualified = () => (s.sdk.getSkill('Fletching')?.level ?? 0) >= requiredLevel;
     const inv = () => s.sdk.getInventory();
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const xp = () => s.sdk.getSkillXp('Fletching') ?? 0;
     const initialXp = xp();
     const start = s.tick();
@@ -1120,7 +1121,7 @@ export async function runOakBows(s: Session, options: OakBowOptions) {
         throw new Error('oak-bows skill sync failed');
     }
     const inv = () => s.sdk.getInventory();
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const xp = () => s.sdk.getSkillXp('Fletching') ?? 0;
     const qualified = () => (s.sdk.getSkill('Fletching')?.level ?? 0) >= 25;
     const start = s.tick();
@@ -1212,7 +1213,7 @@ export async function runOakBows(s: Session, options: OakBowOptions) {
                 s,
                 () => {
                     const observation = s.bankObservation?.();
-                    return held(noteId) === 0 && !!observation && observation.items.filter(i => i.id === rawId).reduce((n, i) => n + i.count, 0) === rawBank + amount;
+                    return held(noteId) === 0 && !!observation && countById(observation.items, rawId) === rawBank + amount;
                 },
                 { timeoutTicks: 10 },
             );
@@ -1697,7 +1698,7 @@ export async function runWoodProductDrop(original: Session, id: number, amount: 
     void original.ended.then(() => { ended = true; });
     const view = () => original.sdk.getState();
     const pack = () => original.sdk.getInventory();
-    const count = () => pack().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = () => countById(pack(), id);
     const gear0 = JSON.stringify(original.sdk.getEquipment());
     const xp0 = JSON.stringify(view()?.skills.map(k => [k.name, k.experience]));
     const guard = () => {
@@ -1932,7 +1933,7 @@ export async function runLegacyFletchArrowsOrBows(
         const countRe = (re: RegExp) => countItems(s, re);
         const BOWS = longbowIds();
         const findId = (ids: readonly number[]) => inv().find(i => ids.includes(i.id));
-        const countIds = (ids: readonly number[]) => inv().filter(i => ids.includes(i.id)).reduce((n, i) => n + i.count, 0);
+        const countIds = (ids: readonly number[]) => countWhere(inv(), i => ids.includes(i.id));
 
         const bank = async () => {
             await dismissDialogs(s, over);

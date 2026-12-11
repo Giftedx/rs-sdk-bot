@@ -38,6 +38,7 @@ import {
     type Stock,
 } from './herblore-recipes';
 import type { Session } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 export const VIAL_WATER_ID = 227;
 export const VIAL_EMPTY_ID = 229;
@@ -635,7 +636,7 @@ export function parseHerbloreDruidsOptions(
 }
 
 const held = (s: Session, id: number) =>
-    s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    countById(s.sdk.getInventory(), id);
 
 const CACHED_BANK_BY_SESSION = new WeakMap<object, Stock>();
 const HERBLORE_BANKS = [ARDY_NORTH_BANK, YANILLE_BANK, EDGEVILLE_BANK, FALADOR_WEST_BANK] as const;

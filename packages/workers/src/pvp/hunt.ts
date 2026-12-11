@@ -32,6 +32,7 @@ import {
     pickTrip, planFood, rekitAfterDeath, resolveHuntSpots, restock, shortageText, tripRequirements, verdict,
     type DeathRecord, type Spot, type TripItem, type TripPick,
 } from './hunt-kits';
+import { countWhere } from '../../../core/src/inventory-count';
 export * from './hunt-kits';
 
 const huntProfileCache: Record<string, Partial<FightOptions>> = {};
@@ -225,7 +226,7 @@ export async function hunt(s: Session, o: HuntOptions) {
             }
             // HUNT_MIN_FOOD=<n>: no new fight of our own choosing with fewer than n pieces of food (an attacker is still
             // fought): a hunter that has spent its food on one kill does not take on the next target.
-            const foodLeft = state.inventory.filter(i => i.optionsWithIndex?.some(op => /^eat$/i.test(op.text))).reduce((n, i) => n + i.count, 0);
+            const foodLeft = countWhere(state.inventory, i => i.optionsWithIndex?.some(op => /^eat$/i.test(op.text)));
             const magicLevel = state.skills.find(k => k.name === 'Magic')?.level ?? 1;
             const hasGlory = state.inventory.some(i => (ITEMS.glory as readonly number[]).includes(i.id)) || s.sdk.getEquipment().some(i => (ITEMS.glory as readonly number[]).includes(i.id));
             const hasTele = o.teleSpell !== undefined || hasVarrockTeleport(magicLevel, state.inventory, s.sdk.getEquipment());

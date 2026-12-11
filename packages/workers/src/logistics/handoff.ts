@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
 import { waitUntil } from '../../../core/src/ticks';
 import { REPO_ROOT } from './types';
+import { sumCounts } from '../../../core/src/inventory-count';
 
 type Items = { id: number; count: number }[];
 export type OrderHoldings = { bank: Items; pack: Items };
@@ -287,7 +288,7 @@ export function createHandoff(allowedIds: readonly number[], root: string) {
             if (r?.state !== 'settled' || r.token !== credit.token || r.from?.toLowerCase() !== from.toLowerCase()
                 || r.to?.toLowerCase() !== s.name.toLowerCase() || r.server !== server
                 || !handoffCreditMatches({ ...r, state: 'prepared' }, credit, r.before, r.after, Date.now())) return false;
-            received = handoffCounts(r.expected).reduce((n, i) => n + i.count, 0);
+            received = sumCounts(handoffCounts(r.expected));
             return true;
         };
         if (!await waitUntil(s, settled, { timeoutTicks: 25 }) || !settled()) {
@@ -312,7 +313,7 @@ export function createHandoff(allowedIds: readonly number[], root: string) {
         const credit = read(`${p}.credit`);
         const after = handoffCounts(s.sdk.getInventory());
         save(p, { ...request, state: 'settled', before, after, credit });
-        const amount = request.expected.reduce((n, i) => n + i.count, 0);
+        const amount = sumCounts(request.expected);
         console.log('HANDOFF_RECEIPT ' + JSON.stringify({ ...request, state: 'settled', before, after, credit, amount }));
         return amount;
     }

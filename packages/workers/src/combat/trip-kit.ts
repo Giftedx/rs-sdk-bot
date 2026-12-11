@@ -15,6 +15,7 @@ import {
     withdrawFastOrBot,
 } from './tick-combat';
 import type { CombatSession } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 export { combatTeleportAllowed };
 
@@ -145,7 +146,7 @@ export function combatAssetIssues(before: Record<number, number>, after: Record<
 }
 
 export async function withdrawFireOwned(s: CombatSession, id: number, amount: number) {
-    const n = () => s.sdk.getInventory().filter(i => i.id === id).reduce((v, i) => v + i.count, 0);
+    const n = () => countById(s.sdk.getInventory(), id);
     const before = n();
     const observed = s.bankObservation?.();
     const summary = observed?.items.find(i => i.id === id);
@@ -308,7 +309,7 @@ export function stagingFoodPlan(bank: readonly { id: number; count: number }[], 
     let slots = freeSlots;
     for (const [id, heal] of STAGING_FOODS) {
         if (need <= 0 || slots <= 0) break;
-        const stock = bank.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const stock = countById(bank, id);
         const n = Math.min(stock, Math.ceil(need / heal), slots);
         if (n <= 0) continue;
         out.push({ id, n });
@@ -346,7 +347,7 @@ export async function combatTrip(
         return !ended && !!p && !p.isDead && p.lifeId === p0.lifeId && (s.sdk.getSkill('Hitpoints')?.level ?? 0) > 0;
     };
     const over = () => !alive() || o.stop() || s.tick() - start >= o.cap;
-    const held = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(s.sdk.getInventory(), id);
     const near = (x: number, z: number, r = 3) => {
         const p = state()?.player;
         return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= r;
@@ -508,7 +509,7 @@ export async function combatTrip(
         }
         await deposit();
         const alreadyWornCount = (id: number) =>
-            s.sdk.getEquipment().filter(e => e.id === id).reduce((sum, e) => sum + e.count, 0);
+            countById(s.sdk.getEquipment(), id);
         const withdrawReqs: { id: number; amount: number }[] = [];
         for (const [idStr, n] of Object.entries(needs)) {
             const id = Number(idStr);

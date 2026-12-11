@@ -1,6 +1,7 @@
 // Carrier player-to-player trades, tick-driven dual transfers, pipeline boundary timing, and owned swaps.
 import type { Session } from '../../../core/src/inprocess';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { sumCounts } from '../../../core/src/inventory-count';
 
 type Publications = { tick: () => number; onTick: (cb: () => void) => () => void };
 export type CraftBoundary = { tick: () => number | undefined; dispose: () => void };
@@ -304,8 +305,8 @@ export async function transfer(
                 if (t.partner && t.partner.toLowerCase() !== (actor === s ? h.name : s.name).toLowerCase()) throw Error('unexpected carrier trade partner');
                 if (t.myAccepted || confirmed.has(actor)) continue;
                 const giver = actor === h ? t.myOffer : t.theirOffer, receiver = actor === h ? t.theirOffer : t.myOffer;
-                if (receiver?.length || (giver ?? []).some(i => i.id !== itemId) || (giver ?? []).reduce((n, i) => n + i.count, 0) > amount) throw Error('unexpected carrier trade stock');
-                if (t.screen === 'confirm' && (giver ?? []).reduce((n, i) => n + i.count, 0) !== amount) throw Error('incomplete carrier confirmation');
+                if (receiver?.length || (giver ?? []).some(i => i.id !== itemId) || sumCounts((giver ?? [])) > amount) throw Error('unexpected carrier trade stock');
+                if (t.screen === 'confirm' && sumCounts((giver ?? [])) !== amount) throw Error('incomplete carrier confirmation');
                 if (t.screen === 'offer') {
                     if (offerAccepted.has(actor)) {
                         if (pipeline && actor === s && receiverEarly && !receiverRetry && trade(h)?.screen === 'offer' && trade(h)?.myAccepted
@@ -332,7 +333,7 @@ export async function transfer(
                     }
                     const offer = actor === s ? t.theirOffer : t.myOffer;
                     if ((offer ?? []).some(i => i.id !== itemId)) throw Error('unexpected item in owned handoff');
-                    const total = (offer ?? []).reduce((n, i) => n + i.count, 0);
+                    const total = sumCounts((offer ?? []));
                     const helperTrade = trade(h);
                     const acknowledgedOwnedOffer = helperTrade?.isOpen && helperTrade.screen === 'offer' && helperTrade.myAccepted && offerAccepted.has(h);
                     const pendingOwnedOffer = actor === s && eager && offerSent && total === 0

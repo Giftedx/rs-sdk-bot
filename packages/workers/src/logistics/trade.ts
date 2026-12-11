@@ -38,6 +38,7 @@ import {
 import { REPO_ROOT } from './types';
 import { walkTarget } from './walk';
 import { leaveElementalWorkshop } from './walk-helpers';
+import { countById, countWhere, sumCounts } from '../../../core/src/inventory-count';
 
 export async function moveCoins(c: ReturnType<typeof parseCoins>, sessions: Session[], root: string, server: string, check: () => void) {
     const [donor, receiver] = sessions;
@@ -59,7 +60,7 @@ export async function moveCoins(c: ReturnType<typeof parseCoins>, sessions: Sess
         if (!(await s.bot.openBank()).success) throw Error(`coin bank entry failed: ${s.name}`);
         await observe(s, () => !!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation, `coin fresh bank entry unobserved: ${s.name}`);
     };
-    const coins = (items: { id: number; count: number }[]) => items.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+    const coins = (items: { id: number; count: number }[]) => countById(items, 995);
     const state = (s: Session): CoinState => {
         const b = s.bankObservation?.();
         if (!b || !s.sdk.getState()?.bank?.isOpen) throw Error('coin open bank snapshot unavailable');
@@ -441,7 +442,7 @@ export async function noteCourierMain(argv: readonly string[], env: Record<strin
                     bank: () => {
                         const state = s.sdk.getState(), observed = s.bankObservation?.();
                         if (!state?.bank?.isOpen || !observed) return null;
-                        const sum = (items: readonly { id: number; count: number }[]) => items.filter(i => i.id === 333).reduce((n, i) => n + i.count, 0);
+                        const sum = (items: readonly { id: number; count: number }[]) => countById(items, 333);
                         return sum(observed.items) === sum(state.bank.items) ? state.bank.items : null;
                     },
                     openBank: readyBank,
@@ -465,7 +466,7 @@ export async function noteCourierMain(argv: readonly string[], env: Record<strin
                         const result = hasFastTradeDirect(s)
                             ? await fastTradeSession(s, exactItem(targetBot), { give: [{ item: exactItem('Trout'), amount: count }], accept: items => items.length === 0, requestTimeoutMs: 12_000, timeoutMs: 25_000, until: partnerGone })
                             : await s.bot.trade(exactItem(targetBot), { give: [{ item: exactItem('Trout'), amount: count }], accept: items => items.length === 0, timeout: 30000 });
-                        return { success: result.success && result.gave.every(i => i.id === 334), given: result.gave.filter(i => i.id === 334).reduce((n, i) => n + i.count, 0) };
+                        return { success: result.success && result.gave.every(i => i.id === 334), given: countById(result.gave, 334) };
                     }),
                 });
                 tradesCompleted++;
@@ -487,7 +488,7 @@ export async function noteCourierMain(argv: readonly string[], env: Record<strin
                     if (res.success) {
                         tradesCompleted++;
                         console.log(`MILESTONE handed to ${targetBot}: ${res.gave.map(g => `${g.count} ${g.name}`).join(', ')}`);
-                        return res.gave.reduce((n, g) => n + g.count, 0);
+                        return sumCounts(res.gave);
                     }
                 } else {
                     const res = hasFastTradeDirect(s)
@@ -495,7 +496,7 @@ export async function noteCourierMain(argv: readonly string[], env: Record<strin
                         : await s.bot.trade(exactItem(targetBot), { give: [], timeout: 30000, requestTimeout: 90000, retryOnBusy: true, accept: items => items.length > 0 });
                     if (res.success) {
                         tradesCompleted++;
-                        const receivedCount = res.received.reduce((n, g) => n + g.count, 0);
+                        const receivedCount = sumCounts(res.received);
                         itemsCollected += receivedCount;
                         console.log(`MILESTONE received from ${targetBot}: ${res.received.map(g => `${g.count} ${g.name}`).join(', ')}`);
                         return receivedCount;
@@ -523,7 +524,7 @@ export async function noteCourierMain(argv: readonly string[], env: Record<strin
                     const status = JSON.parse(readFileSync(join(cargoDir, '../status', `${c.name}.json`), 'utf8'));
                     if (status.server?.toLowerCase() !== server.toLowerCase() || status.name?.toLowerCase() !== c.name.toLowerCase()
                         || !Number.isFinite(status.at) || status.at > Date.now() || Date.now() - status.at > 30_000 || Date.now() - (attempted.get(c.name) ?? 0) < 60_000) return [];
-                    if (c.items.reduce((n, i) => n + i.count, 0) < Number(env.MIN_CARGO ?? 20)) return [];
+                    if (sumCounts(c.items) < Number(env.MIN_CARGO ?? 20)) return [];
                     return [c];
                 } catch { return []; }
             }).sort((a, b) => Math.max(Math.abs(a.bank.x - (p?.worldX ?? 0)), Math.abs(a.bank.z - (p?.worldZ ?? 0))) - Math.max(Math.abs(b.bank.x - (p?.worldX ?? 0)), Math.abs(b.bank.z - (p?.worldZ ?? 0))));
@@ -606,7 +607,7 @@ export async function runFoodCourier(account: string, env: Record<string, string
         const cheb = (a: { x: number; z: number }, p: { worldX: number; worldZ: number }) => Math.max(Math.abs(a.x - p.worldX), Math.abs(a.z - p.worldZ));
         const inv = () => (s.sdk.getState()?.inventory ?? []) as any[];
         const notes = () => inv().filter(i => FISH.test(i.name) && !(i.optionsWithIndex ?? []).some((o: any) => /^eat$/i.test(o.text)));
-        const fishNotes = () => notes().reduce((n, i) => n + i.count, 0);
+        const fishNotes = () => sumCounts(notes());
         const coins = () => countItems(s, /^coins$/i);
         await waitTicks(s, 3);
         let hpMin = hp(), died = false, last = pos();
@@ -887,7 +888,7 @@ export async function runFoodChain(args: readonly string[], env: Record<string, 
     const FOOD = /^(trout|salmon|lobster|swordfish|shark|tuna|bread|cake|meat|cooked chicken)$/i;
     type Status = { name: string; at: number; result?: string; phase?: string; inventory?: any[]; bank?: any[] | null; pos?: { x: number; z: number } };
     const status = (a: string): Status | null => { try { return JSON.parse(readFileSync(join(prac, 'status', `${a}.json`), 'utf8')); } catch { return null; } };
-    const count = (l: any[] | null | undefined, re: RegExp) => (l ?? []).filter(i => re.test(i?.name ?? '')).reduce((n, i) => n + (i.count ?? 0), 0);
+    const count = (l: any[] | null | undefined, re: RegExp) => countWhere((l ?? []), i => re.test(i?.name ?? ''), { missing: 0 });
     const say = (t: string) => { const l = `${new Date().toISOString().slice(11, 19)} ${t}`; console.log(l); appendFileSync(join(prac, 'foodchain.log'), l + '\n'); };
     const readConf = () => { try { const f = JSON.parse(readFileSync(CONF, 'utf8')).farmers; if (Array.isArray(f) && f.every(x => typeof x === 'string' && /^[A-Za-z0-9 _-]{1,12}$/.test(x) && !/^haggis$/i.test(x))) { if (f.join() !== FARMERS.join()) say(`farmers ${f.join(',')}`); FARMERS = f; } } catch { /* keep */ } };
     const running = new Map<string, { proc: ReturnType<typeof Bun.spawn>; log: string; started: number }>(), dead = new Set<string>();
@@ -1024,7 +1025,7 @@ export async function prepareFleetSender(
             const wrongId = line.itemId !== undefined && s.sdk.getInventory().some(r => item.test(r.name) && !orderLineMatches(r, item, line.itemId));
             const heldTotal = line.itemId === undefined
                 ? countItems(s, item)
-                : s.sdk.getInventory().filter(r => orderLineMatches(r, item, line.itemId)).reduce((n, r) => n + r.count, 0);
+                : countWhere(s.sdk.getInventory(), r => orderLineMatches(r, item, line.itemId));
             return { line, i, item, wrongId, need: heldTotal < line.count };
         })
         .filter(l => l.need || l.wrongId);
@@ -1057,7 +1058,7 @@ export async function prepareFleetSender(
     for (const { line, i, item } of prep) {
         const held = () => line.itemId === undefined
             ? countItems(s, item)
-            : s.sdk.getInventory().filter(r => orderLineMatches(r, item, line.itemId)).reduce((n, r) => n + r.count, 0);
+            : countWhere(s.sdk.getInventory(), r => orderLineMatches(r, item, line.itemId));
 
         if (line.itemId !== undefined) {
             for (const wrong of [...new Map(s.sdk.getInventory().filter(r => item.test(r.name) && !orderLineMatches(r, item, line.itemId)).map(r => [r.id, r])).values()]) {

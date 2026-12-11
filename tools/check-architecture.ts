@@ -16,6 +16,22 @@ export const WINDOW_CANONICAL_FILES: ReadonlyArray<string> = [
     'packages/core/src/prayer-guard/interactions.ts',
 ];
 
+// The most inline item-count sums (a `reduce` that adds the `count` of each row) that each area of non-test code
+// may hold. New code counts with packages/core/src/inventory-count.ts. Lower a cap when an area loses sums.
+export const INLINE_COUNT_SUM_RATCHET: Readonly<Record<string, number>> = {
+    'scripts': 132,
+    'packages/practice': 70,
+    'packages/workers': 27,
+    'packages/core': 17,
+    'packages/dashboard': 8,
+    'tools': 5,
+    'packages/fleet': 2,
+    'packages/knowledge': 1,
+    'packages/planner': 1,
+};
+export const INLINE_COUNT_SUM_RE = /\.reduce\(\s*\(\s*(\w+)\s*(?::[^,()]+)?,\s*(\w+)\s*(?::[^()]+)?\)\s*=>\s*[^;]{0,80}?\b\1\s*\+\s*\(?\s*\2\??\.count\b/g;
+const countSumArea = (rel: string) => (rel.startsWith('packages/') ? rel.split('/').slice(0, 2).join('/') : rel.split('/')[0]!);
+
 export const ROUTE_SLOW_BANK_RATCHET: Readonly<Record<string, number>> = {
     'scripts/route/arrows-own.ts': 3,
     'scripts/route/bronze-wire.ts': 5,
@@ -88,6 +104,19 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): str
     for (const abs of [...scriptFiles, ...pkgFiles]) {
         allNonTestText.set(relPosix(rootDir, abs), readFileSync(abs, 'utf8'));
     }
+
+    // Ratchet on inline item-count sums in each area: count with packages/core/src/inventory-count.ts.
+    const countSums = new Map<string, number>();
+    const countSumTexts: [string, string][] = [...allNonTestText, ...walkTsFiles(join(rootDir, 'tools')).map(abs => [relPosix(rootDir, abs), readFileSync(abs, 'utf8')] as [string, string])];
+    for (const [rel, text] of countSumTexts) {
+        const n = text.match(INLINE_COUNT_SUM_RE)?.length ?? 0;
+        if (n) countSums.set(countSumArea(rel), (countSums.get(countSumArea(rel)) ?? 0) + n);
+    }
+    for (const [area, n] of countSums) {
+        const cap = INLINE_COUNT_SUM_RATCHET[area] ?? 0;
+        if (n > cap) errors.push(`${area}: ${n} inline item-count sums exceed ratchet cap ${cap}; use countById/countWhere/sumCounts of packages/core/src/inventory-count.ts`);
+    }
+
     const routeDir = join(rootDir, 'scripts', 'route');
     const routeFiles = existsSync(routeDir)
         ? readdirSync(routeDir).filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts')).sort()

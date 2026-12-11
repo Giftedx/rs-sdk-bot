@@ -30,6 +30,7 @@ import { armourDefence } from './pk-read';
 import { canUseFastBankDirect, depositFastOrBot, ensureBankOpenFast, withdrawFastOrBot } from '../combat/tick-combat';
 import { itemsById } from '../../../knowledge/src/runtime-catalog';
 import { REPO_ROOT, type FightOptions, type Kit } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 // Surface Wilderness (content area_wilderness wilderness_zones: 0_46_55 to 3_52_99, 8 tiles per level).
 export function wildLevel(x: number, z: number): number {
@@ -569,7 +570,7 @@ export function bestFireSpell(magic: number, carried: readonly { id: number; cou
 
 // Prefer a 2004 God Spell when Magic >= 60, the matching God Staff is held/worn, and its runes are carried.
 export function bestDamageSpell(magic: number, carried: readonly { id: number; count: number }[], worn: readonly { id: number }[] = []): number {
-    const countOf = (id: number) => carried.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const countOf = (id: number) => countById(carried, id);
     if (magic >= 60) {
         for (const g of GOD_SPELLS) {
             const hasStaff = worn.some(i => i.id === g.staffId) || carried.some(i => i.id === g.staffId);
@@ -581,7 +582,7 @@ export function bestDamageSpell(magic: number, carried: readonly { id: number; c
 
 export function canCastCharge(magic: number, carried: readonly { id: number; count: number }[], damageSpell: number): boolean {
     if (magic < 80 || !GOD_SPELLS.some(g => g.spell === damageSpell)) return false;
-    const countOf = (id: number) => carried.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const countOf = (id: number) => countById(carried, id);
     return countOf(565) >= 3 && countOf(554) >= 3 && countOf(556) >= 3;
 }
 
@@ -658,17 +659,17 @@ export async function lootAt(session: Session, at: { x: number; z: number }, ctx
         if (!lootCapacity({inventory:sdk.getInventory()},g,definition)) {
             const meal = sdk.getInventory().find(i => (i.optionsWithIndex ?? []).some((o: any) => /^eat$/i.test(o.text)));
             if (!meal || !lootCapacity({inventory:sdk.getInventory().filter(i=>i.slot!==meal.slot)},g,definition)) { ctx.emit({ e: 'loot-skipped', item: g.name, value: g.value, why: 'pack full' }); continue; }
-            const before=sdk.getInventory().filter(i=>i.id===meal.id).reduce((n,i)=>n+i.count,0);
+            const before=countById(sdk.getInventory(), meal.id);
             await bot.eatFood(meal);
-            if(sdk.getInventory().filter(i=>i.id===meal.id).reduce((n,i)=>n+i.count,0)!==before-1){ctx.emit({e:'loot-skipped',item:g.name,value:g.value,why:'food debit does not reconcile'});break;}
+            if(countById(sdk.getInventory(), meal.id)!==before-1){ctx.emit({e:'loot-skipped',item:g.name,value:g.value,why:'food debit does not reconcile'});break;}
             if(!lootCapacity({inventory:sdk.getInventory()},g,definition)){ctx.emit({e:'loot-skipped',item:g.name,value:g.value,why:'no observed room'});continue;}
         }
         const live = (sdk.getState()?.groundItems ?? []).find((x: any) => x.id === g.id && x.x === g.x && x.z === g.z);
         if (!live || live.count!==g.count || !lootCapacity({inventory:sdk.getInventory()},live,definition)) continue;
-        const before=sdk.getInventory().filter(i=>i.id===live.id).reduce((n,i)=>n+i.count,0);
+        const before=countById(sdk.getInventory(), live.id);
         const r = await bot.pickupItem(live as any);
         if (!r.success) { ctx.emit({ e: 'loot-failed', item: g.name, msg: r.message }); continue; }
-        const gained=sdk.getInventory().filter(i=>i.id===live.id).reduce((n,i)=>n+i.count,0)-before;
+        const gained=countById(sdk.getInventory(), live.id)-before;
         if(gained!==live.count){ctx.emit({e:'loot-failed',item:g.name,msg:'pickup quantity does not reconcile'});continue;}
         const value=(price.get(g.id)??0)*gained;
         got += value; ctx.stats.lootValue += value; ctx.stats.loot.push(g.name);

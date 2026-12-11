@@ -1,5 +1,6 @@
 // Roster validation, staging shortfall math, basement exit contract, and status helpers for rune carriers.
 import { noteStatusLine } from '../../../core/src/status';
+import { countById } from '../../../core/src/inventory-count';
 
 export function runeCarrierMeasurePacks(mode: string | undefined): number | undefined {
     if (!mode?.startsWith('--body-measure')) return;
@@ -42,7 +43,7 @@ export function assertRuneDonor(
     player: { worldX: number; worldZ: number; level: number } | null | undefined,
     inventory: readonly { id: number; count: number }[],
 ): void {
-    const count = (id: number) => inventory.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(inventory, id);
     if (
         !player
         || player.level !== 0
@@ -134,7 +135,7 @@ export function runeCarrierShortfall(items: readonly { id: number; count: number
     if (!Array.isArray(items) || items.some(i => !Number.isSafeInteger(i.id) || i.id < 0 || !Number.isSafeInteger(i.count) || i.count < 0)) {
         throw Error('Rune staging bank stock unobserved');
     }
-    const count = (id: number) => items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(items, id);
     return { essence: Math.max(0, 405 - count(1436)), talismans: Math.max(0, 1 - count(1446)) };
 }
 

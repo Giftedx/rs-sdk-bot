@@ -6,6 +6,7 @@ import type { TickSource } from '../../../core/src/ticks';
 import { waitUntil } from '../../../core/src/ticks';
 import type { Account, Tile } from '../../../core/src/world';
 import { REPO_ROOT } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 export type OwnedKitLike = {
     bank: { x: number; z: number; level: number };
@@ -145,9 +146,7 @@ export async function eatBetweenCasts(
     o: { food: readonly number[]; eatAt: number; timeoutTicks: number; attempts: number },
 ) {
     const count = (id: number) =>
-        (s.sdk.getState()?.inventory ?? [])
-            .filter((i: { id: number }) => i.id === id)
-            .reduce((n: number, i: { count: number }) => n + i.count, 0);
+        countById((s.sdk.getState()?.inventory ?? []), id);
     const hp = () => s.sdk.getState()?.skills?.find((k: { name: string }) => k.name === 'Hitpoints')?.level ?? 0;
     const modal = (st: any) => !!st?.dialog?.isOpen || !!st?.modalOpen;
     if (!selectQuestFood(s.sdk.getState(), { food: o.food, eatAt: o.eatAt })) return null;

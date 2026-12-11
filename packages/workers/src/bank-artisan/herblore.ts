@@ -37,6 +37,7 @@ import {
     type DecantFamily,
     type Stock,
 } from './herblore-recipes';
+import { countById } from '../../../core/src/inventory-count';
 
 const OPEN_OP_RE = /^open$/i;
 const CLIMB_DOWN_RE = /^climb-down$/i;
@@ -107,7 +108,7 @@ export async function observeHerbloreStep<T>(
                 position: p ? { x: p.worldX, z: p.worldZ, level: p.level } : null,
                 bank: state?.bank?.isOpen,
                 interface: state?.interface?.isOpen,
-                coins: s.sdk.getInventory().filter(i => i.id === 995).reduce((n, i) => n + i.count, 0),
+                coins: countById(s.sdk.getInventory(), 995),
                 error,
             })}`,
         );
@@ -913,7 +914,7 @@ function spawnApproaches(m: Meat, x: number, z: number) {
 }
 
 type Item = { id: number; count: number };
-const countList = (items: readonly Item[], id: number) => items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const countList = (items: readonly Item[], id: number) => countById(items, id);
 export const missingMeats = (pack: readonly Item[], bank: readonly Item[]) => MEATS.filter(m => countList(pack, m.item) + countList(bank, m.item) < 1);
 
 export function bearRefusal(hp: number, attack: number, strength: number, defence: number) {

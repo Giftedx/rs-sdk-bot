@@ -13,6 +13,7 @@ import {guardianLoadedSight} from '../quest/clue-guardian-travel';
 import {walkPath,sessionWalker} from '../../../core/src/walk';
 import { itemsById } from '../../../knowledge/src/runtime-catalog';
 import {REPO_ROOT} from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 export function specialExit(value:string|undefined){
  if(!value||!/^\d+,\d+,[0-3]$/.test(value))throw Error('NPC special CLI requires SPECIAL_EXIT=x,z,plane');
@@ -81,7 +82,7 @@ export async function runSpecialSwap(s:Session,o:SpecialSwapOrder,stop:()=>boole
  if(!first||initialHp<70||!equipmentObserved(c)||!originalStyle?.known||!Number.isSafeInteger(life)||!Number.isSafeInteger(energy)||energy<o.minimumEnergy||enabled!==0||st()?.autoRetaliateEnabled!==false)throw Error('stage HP70, observed gear/original weapon style, funded inactive special and retaliation off');
  if(!pack().some(i=>i.id===recipe.id&&i.count===1)||recipe.twoHanded&&gear().some(i=>i.slot===3)&&gear().some(i=>i.slot===5)&&pack().length===28)throw Error('stage one owned special weapon and room for displaced shield');
  if(!recipe.self&&!o.target)throw Error('attack special needs an explicit observed target');
- if(recipe.ammo){const ammoId=recipe.ammoSlot===13?gear().find(i=>i.slot===13)?.id:recipe.id,quantity=recipe.ammoSlot===13?gear().find(i=>i.slot===13)?.count:pack().filter(i=>i.id===recipe.id).reduce((n,i)=>n+i.count,0);if(ammoId===undefined||quantity===undefined||quantity<recipe.ammo||(costs[ammoId]??0)<recipe.ammo)throw Error('stage and declare the native special ammunition cost');}
+ if(recipe.ammo){const ammoId=recipe.ammoSlot===13?gear().find(i=>i.slot===13)?.id:recipe.id,quantity=recipe.ammoSlot===13?gear().find(i=>i.slot===13)?.count:countById(pack(), recipe.id);if(ammoId===undefined||quantity===undefined||quantity<recipe.ammo||(costs[ammoId]??0)<recipe.ammo)throw Error('stage and declare the native special ammunition cost');}
  const target=()=>o.target&&st()?.nearbyNpcs.find(n=>n.index===o.target!.index&&n.id===o.target!.id&&(n.targetIndex===-1||n.targetIndex===32768+c.selfSlot)&&n.optionsWithIndex.some(a=>a.opIndex===2&&/^Attack$/i.test(a.text)));
  if(o.target&&!target())throw Error('special target unavailable or owned by another player');
  const combat=first.combat;if(combat.targetType!=='none'&&(!o.target||combat.targetType!=='npc'||combat.targetIndex!==o.target.index))throw Error('special cannot take over a different active target');
