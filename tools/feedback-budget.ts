@@ -8,7 +8,8 @@
 //     Runs a check command, appends JSONL telemetry, and exits 1 when the command fails or exceeds its OS cap.
 //   bun tools/feedback-budget.ts --audit-run <run-id> [--budget <path>] [--workflow <ci.yml>] [--summary <md>] [--json <out>] [--no-cache-check]
 //     Fetches a GitHub Actions run's jobs and cache quota via gh api, checks every loop and every check step (the
-//     fastest instance of a matrix step against the sum of its checks' caps) against tools/feedback-budget.json,
+//     fastest instance of a matrix step against the sum of its checks' caps, fatal when the previous run of the branch
+//     breached the same step too, else a warning) against tools/feedback-budget.json,
 //     writes JSON telemetry and a Markdown step summary, and exits 1 on any budget breach.
 //   bun tools/feedback-budget.ts --telemetry-snapshot [--limit <n>] [--out <json>]
 //     Collects recent completed CI runs and emits per-loop latency statistics and cache quota health.
@@ -115,8 +116,11 @@ export interface CheckTelemetry {
 }
 
 export interface BudgetBreach {
-  kind: 'loop_wall' | 'loop_boot' | 'cache_quota' | 'check';
+  /** `check`: a check step over its cap in this run and the previous one; `check_unconfirmed`: in this run only (a warning). */
+  kind: 'loop_wall' | 'loop_boot' | 'cache_quota' | 'check' | 'check_unconfirmed';
   target: string;
+  /** For a check breach: the check ids, job and step, the same in every run. */
+  key?: string;
   actual: number;
   cap: number;
   unit: 's' | '%';
@@ -514,14 +518,35 @@ export function evaluateStepCheckBudgets(rows: readonly JobTelemetry[], yml: str
     const os: Os = entry.job === 'windows' ? 'windows' : 'linux';
     const fastest = Math.min(...times);
     const cap = entry.ids.reduce((sum, id) => sum + checkCapOf(budget, id!, os).cap_sec, 0);
-    if (fastest > cap) breaches.push({ kind: 'check', target: `${entry.ids.join('+')} (${entry.job}: ${entry.step}, fastest of ${times.length})`, actual: round1(fastest), cap, unit: 's' });
+    const key = `${entry.ids.join('+')} (${entry.job}: ${entry.step}`;
+    if (fastest > cap) breaches.push({ kind: 'check', target: `${key}, fastest of ${times.length})`, key, actual: round1(fastest), cap, unit: 's' });
   }
   return breaches;
 }
 
-/** Every breach the --audit-run path judges: loop wall and boot times, Actions cache use, and per-check step times. */
-export function evaluateAuditBreaches(rows: readonly JobTelemetry[], budget: FeedbackBudgetConfig, yml: string, cacheUsage?: CacheUsage): BudgetBreach[] {
-  return [...evaluateLoopBudgets(rows, budget, cacheUsage), ...evaluateStepCheckBudgets(rows, yml, budget)];
+/**
+ * Every breach the --audit-run path judges: loop wall and boot times, Actions cache use, and per-check step times.
+ * A check step over its cap is fatal only when the same step is over its cap in the previous run too (previousRows),
+ * as --run-check fails only when its rerun is over the cap too: a step that runs once per run, such as the typecheck
+ * with a cold incremental cache, has no faster instance to absorb one slow runner. Alone it is `check_unconfirmed`.
+ */
+export function evaluateAuditBreaches(
+  rows: readonly JobTelemetry[],
+  budget: FeedbackBudgetConfig,
+  yml: string,
+  cacheUsage?: CacheUsage,
+  previousRows: readonly JobTelemetry[] = [],
+): BudgetBreach[] {
+  const previous = new Set(evaluateStepCheckBudgets(previousRows, yml, budget).map(b => b.key));
+  const checks = evaluateStepCheckBudgets(rows, yml, budget).map(b => (previous.has(b.key) ? b : { ...b, kind: 'check_unconfirmed' as const }));
+  return [...evaluateLoopBudgets(rows, budget, cacheUsage), ...checks];
+}
+
+/** The completed push run of ci.yml on the same branch just before this run, whose step times confirm a check breach. */
+export function pickPreviousRun(run: RawWorkflowRun, candidates: readonly RawWorkflowRun[]): RawWorkflowRun | undefined {
+  return candidates
+    .filter(r => r.id !== run.id && r.status === 'completed' && r.conclusion !== 'cancelled' && Date.parse(r.created_at) < Date.parse(run.created_at))
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
 }
 
 /** Confirms a transient check breach by running the check once more alone; returns null if the rerun fits inside cap. */
@@ -633,11 +658,8 @@ export function splitAuditBreaches(
   breaches: readonly BudgetBreach[],
   warnCache: boolean,
 ): { fatal: BudgetBreach[]; warnings: BudgetBreach[] } {
-  if (!warnCache) return { fatal: [...breaches], warnings: [] };
-  return {
-    fatal: breaches.filter(b => b.kind !== 'cache_quota'),
-    warnings: breaches.filter(b => b.kind === 'cache_quota'),
-  };
+  const warning = (b: BudgetBreach) => b.kind === 'check_unconfirmed' || (warnCache && b.kind === 'cache_quota');
+  return { fatal: breaches.filter(b => !warning(b)), warnings: breaches.filter(warning) };
 }
 
 function repoSlug(override?: string): string {
@@ -819,7 +841,15 @@ if (import.meta.main) {
       const cu = ghJson<{ active_caches_size_in_bytes: number; active_caches_count: number }>(`repos/${slug}/actions/cache/usage`);
       cacheUsage = { bytes: cu.active_caches_size_in_bytes, count: cu.active_caches_count };
     }
-    const breaches = evaluateAuditBreaches(rows, budget, readFileSync(resolve(flagVal('--workflow') ?? '.github/workflows/ci.yml'), 'utf8'), cacheUsage);
+    const yml = readFileSync(resolve(flagVal('--workflow') ?? '.github/workflows/ci.yml'), 'utf8');
+    let previousRows: JobTelemetry[] = [];
+    if (evaluateStepCheckBudgets(rows, yml, budget).length) {
+      const branch = encodeURIComponent(run.head_branch);
+      const recent = ghJson<{ workflow_runs: RawWorkflowRun[] }>(`repos/${slug}/actions/workflows/ci.yml/runs?branch=${branch}&event=${run.event}&per_page=10`).workflow_runs;
+      const previous = pickPreviousRun(run, recent);
+      if (previous) previousRows = summarizeRunJobs(previous, ghJson<{ jobs: RawWorkflowJob[] }>(`repos/${slug}/actions/runs/${previous.id}/jobs?per_page=100`).jobs);
+    }
+    const breaches = evaluateAuditBreaches(rows, budget, yml, cacheUsage, previousRows);
     const { fatal, warnings } = splitAuditBreaches(breaches, argv.includes('--warn-cache'));
     const md = formatTelemetrySummaryMarkdown(run.head_sha, rows, breaches, budget, cacheUsage);
     const summaryPath = flagVal('--summary') ?? process.env.GITHUB_STEP_SUMMARY;
