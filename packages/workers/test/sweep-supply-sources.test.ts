@@ -124,6 +124,25 @@ test('worn arrows that the quest needs in the pack come off at the bank, so the 
     expect(wornStacksToPack(need, [], [])).toEqual([]);
 });
 
+test('worn stacks come off with no bank in reach: a pass planned from the bank view opens no bank', async () => {
+    const { takeOffWornStacks } = await sweep();
+    const run = async (open: boolean, reopens = true) => {
+        const calls: string[] = [];
+        const err = await takeOffWornStacks([884], {
+            bankOpen: () => open,
+            closeBank: async () => { calls.push('close'); },
+            unequip: async (id) => { calls.push(`off ${id}`); },
+            openBank: async () => { calls.push('open'); return reopens; },
+        });
+        return { err, calls };
+    };
+    // Away from a bank with the cached bank view: unequip only.
+    expect(await run(false)).toEqual({ err: null, calls: ['off 884'] });
+    // At an open bank: close, unequip, open again; a bank that does not reopen fails.
+    expect(await run(true)).toEqual({ err: null, calls: ['close', 'off 884', 'open'] });
+    expect((await run(true, false)).err).toBe('bank did not reopen after the worn stacks came off');
+});
+
 test('the barcrawl takes the teleport order only when all three teleports can be cast', () => {
     expect(barcrawlTeleportOrder(() => true, 3)).toBe(true);
     expect(barcrawlTeleportOrder(() => true, 2)).toBe(false);

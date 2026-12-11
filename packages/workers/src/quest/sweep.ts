@@ -113,6 +113,7 @@ import {
     prestageSharedHubItems,
     prestageRouteBuys,
     wornStacksToPack,
+    takeOffWornStacks,
     QUEST_PICKUP_SLOTS,
     questGatherPlan,
     withOwnedAxe,
@@ -1198,19 +1199,19 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_BARE ${JSON.stringify({ worn: removedIds, left: s.sdk.getEquipment().length, pack: pack().map((i) => i.id) })}`);
             } else {
                 const offIds = wornStacksToPack(need, pack(), s.sdk.getEquipment()).slice(0, Math.max(0, 28 - pack().length));
-                if (offIds.length) {
-                    if (st()?.bank?.isOpen) await s.bot.closeBank();
-                    for (const id of offIds) {
+                const offErr = await takeOffWornStacks(offIds, {
+                    bankOpen: () => !!st()?.bank?.isOpen,
+                    closeBank: async () => { await s.bot.closeBank(); },
+                    unequip: async (id) => {
                         const item = s.sdk.getEquipment().find((e) => e.id === id);
-                        if (!item) continue;
+                        if (!item) return;
                         await s.bot.unequipItem(item);
                         await waitUntil(s, () => !s.sdk.getEquipment().some((e) => e.id === id), { timeoutTicks: 8 });
-                    }
-                    console.log(`QUEST_SWEEP_WORN_TO_PACK ${JSON.stringify({ ids: offIds, pack: offIds.map((id) => countItems(pack(), id)) })}`);
-                    if (!(await openBankOrChest(s)).success || !(await waitUntil(s, () => !!st()?.bank?.isOpen, { timeoutTicks: 10 }))) {
-                        return fail('bank did not reopen after the worn stacks came off');
-                    }
-                }
+                    },
+                    openBank: async () => (await openBankOrChest(s)).success && (await waitUntil(s, () => !!st()?.bank?.isOpen, { timeoutTicks: 10 })),
+                });
+                if (offIds.length) console.log(`QUEST_SWEEP_WORN_TO_PACK ${JSON.stringify({ ids: offIds, pack: offIds.map((id) => countItems(pack(), id)), view: !!viewRows })}`);
+                if (offErr) return fail(offErr);
             }
             const rows = (): Item[] => viewRows ?? (st()?.bank?.items ?? []).map((i: any) => ({ id: i.id, count: i.count }));
             // A lit light source that the quest pack needs and that the account can light from an unlit one: before the

@@ -233,6 +233,20 @@ export function wornStacksToPack(need: ReadonlyMap<number, number>, pack: readon
     for (const [id, n] of need) if (STACKS.has(id) && countItems(pack, id) < n && countItems(equipment, id) > 0) out.push(id);
     return out;
 }
+
+// Takes the worn stacks off. Unequipping needs no bank: an open bank closes first and opens again after, and a pass
+// planned from the bank view (no bank in reach) opens none.
+export async function takeOffWornStacks(
+    ids: readonly number[],
+    io: { bankOpen: () => boolean; closeBank: () => Promise<void>; unequip: (id: number) => Promise<void>; openBank: () => Promise<boolean> },
+): Promise<string | null> {
+    if (!ids.length) return null;
+    const wasOpen = io.bankOpen();
+    if (wasOpen) await io.closeBank();
+    for (const id of ids) await io.unequip(id);
+    if (wasOpen && !(await io.openBank())) return 'bank did not reopen after the worn stacks came off';
+    return null;
+}
 type ReadOnlyMap<K, V> = ReadonlyMap<K, V>;
 
 export function plan(need: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[]) {
