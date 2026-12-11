@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
 import { LIGHT_SOURCES, gatherSlotRows, lightPlan, questGatherPlan, shopPlan } from '../src/quest/sweep-plan';
-import { buyFromShops, lightAtBank } from '../src/quest/sweep-travel';
+import { buyFromShops, drainedSellersWait, lightAtBank } from '../src/quest/sweep-travel';
+import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
 
 const ARDOUGNE_NORTH_BANK = { x: 2618, z: 3332, level: 0 };
 const TINDERBOX = 590, CANDLE = 36, LIT_CANDLE = 33;
@@ -204,6 +205,7 @@ test('buyFromShops stops immediately when a stocked shop yields zero items and s
 
 test('buyFromShops skips restock waits for slow-restock runes and stops after one timed-out wait', async () => {
     const runEmptyCase = async (item: { id: number; name: string; count: number; npc: string; npcId: number }) => {
+        resetDrainedShopsForTest();
         let tick = 0;
         const listeners = new Set<() => void>();
         let shopOpen = false;
@@ -250,11 +252,13 @@ test('buyFromShops skips restock waits for slow-restock runes and stops after on
     };
 
     const lawRes = await runEmptyCase({ id: 563, name: 'Law rune', count: 3, npc: 'Magic Store owner', npcId: 461 });
-    expect(lawRes.err).toBe('bought 0 of 3 Law rune from 1 sellers wait_offline=300');
+    // The empty shelf is marked drained for the shop memory cooldown (600 s = 1,500 live ticks), so the logged-out wait
+    // lasts until the mark ends: a rerun before it would return at once and use up a rerun.
+    expect(lawRes.err).toBe('bought 0 of 3 Law rune from 1 sellers wait_offline=1500');
     expect(lawRes.tick).toBeLessThan(20);
 
     const vialRes = await runEmptyCase({ id: 229, name: 'Vial', count: 3, npc: 'Jatix', npcId: 587 });
-    expect(vialRes.err).toBe('bought 0 of 3 Vial from 1 sellers');
+    expect(vialRes.err).toBe('bought 0 of 3 Vial from 1 sellers wait_offline=1500');
     expect(vialRes.tick).toBeLessThan(150);
 });
 
@@ -289,4 +293,94 @@ test('Eadgar\'s Ruse needs no law rune: its Falador Teleport runes are optional,
     expect(needs(presetFor('eadgar'), false, 'eadgar').has(563)).toBe(false);
     const script = await Bun.file(new URL('../../../scripts/generated/quest-eadgar.ts', import.meta.url)).text();
     expect(script).toContain("if (!q.has(563)) {\n            await q.walk('to taverley'");
+});
+
+// Live plan-45 (qp-frem-ikov-misc): QUEST_SWEEP_BUY Death rune stock 0 at Betty, Magic Store owner and Aubury, then
+// "RESULT fail quest-sweep horror bought 0 of 9 Death rune from 3 sellers"; the rerun walked to the same 3 shelves.
+const DEATH_BUY = {
+    id: 560, name: 'Death rune', count: 9, npc: 'Betty', npcId: 583, tile: { x: 3012, z: 3259, level: 0 },
+    alts: [
+        { npc: 'Magic Store owner', npcId: 461, tile: { x: 2595, z: 3087, level: 1 } },
+        { npc: 'Aubury', npcId: 553, tile: { x: 3253, z: 3402, level: 0 } },
+    ],
+};
+function deathRuneShops(stock: Record<number, number>) {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    let at = { x: 3012, z: 3259, level: 0 };
+    let openNpc: number | null = null;
+    const opened: number[] = [];
+    const inv: { id: number; count: number }[] = [{ id: 995, count: 5000 }];
+    const npcAt = new Map(DEATH_BUY.alts.map((a) => [a.npcId, a.tile] as const).concat([[583, DEATH_BUY.tile]]));
+    const timer = setInterval(() => { tick++; for (const fn of [...listeners]) fn(); }, 1);
+    const s: any = {
+        tick: () => tick,
+        onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+        sdk: {
+            getSkill: () => ({ level: 99, baseLevel: 99 }),
+            getEquipment: () => [],
+            getState: () => ({
+                player: { worldX: at.x, worldZ: at.z, level: at.level },
+                skills: [],
+                inventory: inv,
+                nearbyNpcs: [...npcAt].filter(([, t]) => t.x === at.x && t.z === at.z).map(([id]) => ({ id, npcId: id, name: 'shop', x: at.x, z: at.z, distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] })),
+                nearbyLocs: [],
+                shop: { isOpen: openNpc !== null, shopItems: openNpc !== null ? [{ id: 560, count: stock[openNpc] ?? 0, name: 'Death rune' }] : [] },
+            }),
+        },
+        bot: {
+            openShop: async (n: { id: number }) => { openNpc = n.id; opened.push(n.id); return { success: true }; },
+            closeShop: async () => { openNpc = null; return { success: true }; },
+            buyFromShop: async (_row: unknown, want: number) => {
+                const have = stock[openNpc!] ?? 0;
+                const n = Math.min(have, want);
+                if (n <= 0) return { success: false, reason: 'out_of_stock' };
+                stock[openNpc!] = have - n;
+                const cur = inv.find((x) => x.id === 560);
+                if (cur) cur.count += n; else inv.push({ id: 560, count: n });
+                return { success: true };
+            },
+            openDoor: async () => ({ success: false }),
+        },
+    };
+    const world: any = { route: () => ({ ok: true, cost: 0, legs: [] }), navigationGraph: () => ({ transports: [], travel: [] }) };
+    const goTo = (t: { x: number; z: number; level: number }) => { at = t; };
+    return { s, world, opened, goTo, stop: () => clearInterval(timer), death: () => inv.find((x) => x.id === 560)?.count ?? 0 };
+}
+
+test('buyFromShops walks to no seller when every death-rune seller is marked drained, and asks for the wait left', async () => {
+    resetDrainedShopsForTest();
+    const now = Date.now();
+    for (const npc of [583, 461, 553]) markShopItemDrained(npc, 560, now);
+    expect(drainedSellersWait([{ npcId: 583 }, { npcId: 461 }, { npcId: 553 }], 560, now)).toBe(1500);
+    const shops = deathRuneShops({ 583: 0, 461: 0, 553: 0 });
+    try {
+        const err = await buyFromShops(shops.s, shops.world, [DEATH_BUY]);
+        expect(err).toMatch(/^bought 0 of 9 Death rune: all 3 sellers drained wait_offline=(1499|1500)$/);
+        expect(shops.opened).toEqual([]);
+    } finally {
+        shops.stop();
+        resetDrainedShopsForTest();
+    }
+});
+
+test('buyFromShops skips a drained death-rune seller and buys from the seller whose mark has expired', async () => {
+    resetDrainedShopsForTest();
+    const now = Date.now();
+    markShopItemDrained(583, 560, now);
+    markShopItemDrained(461, 560, now);
+    // Aubury's mark is older than the cooldown: the server has had time to restock, so the walk is kept.
+    markShopItemDrained(553, 560, now - 600_001);
+    expect(drainedSellersWait([{ npcId: 583 }, { npcId: 461 }, { npcId: 553 }], 560, now)).toBe(0);
+    const shops = deathRuneShops({ 583: 50, 461: 50, 553: 50 });
+    shops.goTo(DEATH_BUY.alts[1]!.tile);
+    try {
+        const err = await buyFromShops(shops.s, shops.world, [DEATH_BUY]);
+        expect(err).toBeNull();
+        expect(shops.opened).toEqual([553]);
+        expect(shops.death()).toBe(9);
+    } finally {
+        shops.stop();
+        resetDrainedShopsForTest();
+    }
 });
