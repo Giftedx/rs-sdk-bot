@@ -2015,6 +2015,29 @@ export function shortBuyText(bought: number, b: { count: number; name: string },
     return `bought ${bought} of ${b.count} ${b.name} from ${sellers} sellers${slowWait > 0 ? ` ${waitOfflineText(slowWait)}` : ''}`;
 }
 
+/**
+ * The least coins any shop takes for one unit of an item of value `cost`: shop.rs2 calc_shop_value keeps the sell
+ * multiplier at 100/1000 or more, so a unit costs at least a tenth of its value, and never less than 1 coin.
+ */
+export const leastShopPrice = (cost: number): number => Math.max(1, Math.floor(cost / 10));
+
+/**
+ * The failure text when the coins held cannot pay the rest of an order at any shop, or null when they can. The
+ * sweep then walks to no further seller: plan-34 bought 170 Fire runes at the Magic Store owner with its last
+ * 1,357 coins, then walked to Betty with 6 coins and to Aubury with 2 (log "bought 171 of 331 Fire rune from 3 sellers").
+ */
+export function outOfCoinsText(
+    bought: number,
+    b: { count: number; name: string; atLeast?: number },
+    sellers: number,
+    coins: number,
+    cost: number,
+): string | null {
+    const still = (b.atLeast ?? b.count) - bought;
+    if (still <= 0 || coins >= still * leastShopPrice(cost)) return null;
+    return `bought ${bought} of ${b.count} ${b.name} from ${sellers} sellers: out of coins (${coins} left)`;
+}
+
 export const sellerInRange = (from: Tile, seller: Tile, dest?: Tile): boolean =>
     travelDistance(from, seller) <= FAR_SELLER || (!!dest && travelDistance(seller, dest) <= FAR_SELLER);
 
@@ -2199,6 +2222,8 @@ export async function buyFromShops(
                     if (held(b.id) <= had && held(COINS) === coinsNow && bought?.reason !== 'out_of_stock' && afterCount > 0) break;
                 }
                 console.log(`QUEST_SWEEP_BUY ${JSON.stringify({ item: b.id, name: b.name, count: b.count, npc: c.npc, before: had0, after: held(b.id), coinsBefore, coins: held(COINS), stock })}`);
+                const broke = outOfCoinsText(held(b.id) - before, b, tried, held(COINS), catalogItem(b.id)?.cost ?? 0);
+                if (broke) return broke;
                 const moreAtSameShop = held(b.id) >= target && left.some(x =>
                     !emptyAt.get(c.npcId)?.has(x.id)
                     && (x.npcId === c.npcId || (x.alts ?? []).some(a => a.npcId === c.npcId)));
