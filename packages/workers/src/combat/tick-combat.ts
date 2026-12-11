@@ -9,7 +9,7 @@ import { isGameText } from '../../../core/src/game-messages';
 import { rechargePrayerNearest } from '../../../core/src/altar';
 import { getWorld, randomEventsOf } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
-import { isOwnKillLootBlockedResult, sharedLootTables, unitValue, pileValue, type LootTables } from '../../../core/src/loot';
+import { canSessionLootGroundItem, isOwnKillLootBlockedResult, sharedLootTables, unitValue, pileValue, type LootTables } from '../../../core/src/loot';
 import { potionCareRecipe } from '../../../core/src/native-potion';
 import { hasSessionPrayerGuard, holdSessionPrayer } from '../../../core/src/prayer-guard';
 import {
@@ -807,6 +807,8 @@ export async function weaveCooldownTick(
             const dist = p ? Math.max(Math.abs(g.x - p.worldX), Math.abs(g.z - p.worldZ)) : g.distance;
             if (dist > maxDist) return false;
             if (!opts.lootFilter!(g)) return false;
+            // A pile the own-kill loot guard refuses costs a tick and an attack resend each time it is tried.
+            if (!canSessionLootGroundItem(s, g)) return false;
             return inv.length < 28 || inv.some(i => i.id === g.id && i.count > 0);
         });
         if (item) {

@@ -33,7 +33,7 @@ import {runAuthAndSingleUseSuite,runCompletedSuite,runModalAndTimeoutSuite,runOw
 
 export {TAKEOVER_WINDOW_MS,authReplies,classifyCooldownWindow,latestOwnerLoginBefore,loginAfterTakeoverWindow,noRecoveryLogin,observeAuth,orphanRecoveryReadyAt,orphanServerEnd,ownerSessionEvidence,recoverySessionAuth,waitOwnerAuthLogout,waitRecoveryRuntime,type AttributedAuthReply} from './session-recovery-proof/auth';
 export {RECOVERY_MEMORY_WAIT_MS,claimStopArtifact,evidenceFiles,fleetHandoff,observeRecoveryBoundary,publishControlFile,recoveryArtifactPresence,recoveryAuthorityInputs,recoveryCapability,recoveryConsumptionBytes,recoveryMemoryGate,releaseStopArtifact,requireRecoveryRegistration,retainRequiredRecoveryCase,serveAnyHost,verifyCompletedRecoveryDelivery,worldHost,type ControlWriteOps,type OwnedStop,type RecoveryBoundary} from './session-recovery-proof/boundary';
-export {buttonTraceFor,installAuthObserver,installButtonObserver,installLocObserver} from './session-recovery-proof/observers';
+export {buttonTraceFor,installAuthObserver,installButtonObserver,installLocObserver,waitWorldLogoutCleared} from './session-recovery-proof/observers';
 export {CHECK_CASES,afterStalledConnection,deriveChecks,observePartialOwner,reconcileNegativeControls,reconcileSaves,stockOf} from './session-recovery-proof/reconcile';
 
 const HOST=worldHost(8890),RELAY='localhost:8899',LOGIN_PORT=43650,PORTS=[8890,8896,8897,8899,43650,43651];
@@ -180,7 +180,7 @@ async function run(directory:string){
   });
   const owner=(f:Fixture,dir:string,mode:'hold'|'warm'|'orphan'|'partial',lifecycle:string)=>createFixtureOwner({publishControlModule:import.meta.path,f,dir,mode,lifecycle,source,children});
   const freshSave=async(f:{save:string},before:Save)=>(await waitPracticeSave(f.save,s=>(s.vars[134]??0)>(before.vars[134]??0),{timeoutMs:15000})).matched;
-  const sessionCheckCli=(f:Fixture,dir:string,before:Save)=>runSessionCheckCase({f,dir,before,source,children,freshSave,loginLog});
+  const sessionCheckCli=(f:Fixture,dir:string,before:Save)=>runSessionCheckCase({f,dir,before,source,children,freshSave,loginLog,worldTrace:()=>readFileSync(buttonTrace,'utf8')});
   const preset={position:{x:2618,z:3332,level:0},skills:{Hitpoints:43,Fishing:99,Cooking:99},inventory:[{id:995,count:1200},{id:311,count:1},{id:329,count:4}],equipment:[{id:1275,count:1,slot:3}],bank:[{id:385,count:5},{id:436,count:17}],varps:{300:1000}};
   const d8890=dispatcher(HOST);
   const positive=async(id:string,f:Fixture,expectedPosition?:Save['position'],extra:(r:any)=>Record<string,boolean>=()=>({}),d=d8890,ownerNote?:unknown)=>{

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
+import { attachOwnKillLootGuard } from '../../core/src/loot';
 import {
     COOKED_KARAMBWAN_ID,
     TickInputBudget,
@@ -459,6 +460,25 @@ describe('tick-combat efficiency', () => {
             };
             await pollPotionsWithinBudget(mockPotions, potBudget);
             expect(potBudget.remaining()).toBe(2);
+        });
+
+        test('weaveCooldownTick skips a pile the own-kill loot guard refuses, so no pickup or attack resend is spent', async () => {
+            const { s, directActions } = makeDirectHarness({
+                tick: 208,
+                hp: 70,
+                maxHp: 70,
+                inventory: [],
+                groundItems: [{ id: 592, name: 'Ashes', count: 1, x: 3200, z: 3200, distance: 0 }],
+            });
+            const refuse: any = { observe() {}, canLoot: () => false, noteAttacked() {}, recordSelfTile() {}, reset() {} };
+            const attached = attachOwnKillLootGuard(s, { guard: refuse, log: () => {} });
+            const tracker = createCombatSwingTracker(s);
+            tracker.markSwing(208);
+            const r = await weaveCooldownTick(s, { target: { npcIndex: 12, optionIndex: 1 }, tracker, allowLoot: true, lootFilter: g => g.id === 592 });
+            expect(r).toEqual({ acted: false, reattacked: false });
+            expect(directActions.filter(x => x.type === 'pickupItem')).toEqual([]);
+            attached.stop();
+            tracker.dispose();
         });
 
         test('eatBetweenCasts in survivability.ts uses comboEat when karambwan is carried and fires attack on T+4', async () => {
