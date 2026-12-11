@@ -398,13 +398,15 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         void (opts.onStop ? opts.onStop(s, reason) : finish([s], false, reason));
     });
     // Live status for the dashboard (packages/dashboard).
-    statuses.set(s, startStatus(
+    const status = startStatus(
         s as any,
         server,
         led.counts,
         () => led.rows.slice(-300).map(r => r.kind === 'inventory' ? 'v' : r.kind[0]).join(''),
         { tickStats: () => led.snapshot(), env: currentHostedScope()?.env },
-    ));
+    );
+    statuses.set(s, status);
+    s.bankView = status.bankView;
     // No more game ticks arrive after disconnect. End a script waiting on them
     // through its own session owner, while planned logout/stop keeps its result.
     watchUnexpectedEnd(s, () => settling.has(s), () => stopping, detail =>

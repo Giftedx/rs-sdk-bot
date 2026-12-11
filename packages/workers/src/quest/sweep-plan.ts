@@ -814,6 +814,26 @@ export function depositPlan(
     return out;
 }
 
+/**
+ * The bank rows that a sweep's bank pass plans from before it walks to a bank: the bank as the status row last saw it
+ * (Session.bankView). Null, so that the pass walks and plans from the open bank, when no bank was observed or when the
+ * pass deposits in any case (`mustOpen`: a bare quest, a banked ghost skull).
+ */
+export function sweepBankView(view: readonly Item[] | null | undefined, mustOpen: boolean): Item[] | null {
+    return view && !mustOpen ? view.map((i) => ({ id: i.id, count: i.count })) : null;
+}
+
+/**
+ * The work that a bank pass planned from the bank view has at the bank, or null when it has none: then the pass skips
+ * the bank, and its shops and gathers start where the account stands.
+ */
+export function bankPassWork(pass: { deposits: readonly Item[]; withdraw: readonly Item[]; free: number; required: number }): string | null {
+    if (pass.deposits.length) return 'deposit';
+    if (pass.withdraw.length) return 'withdraw';
+    if (pass.free < pass.required) return 'capacity';
+    return null;
+}
+
 export const MAX_HOP = 180;
 export const HOP_GAIN = 50;
 export const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));

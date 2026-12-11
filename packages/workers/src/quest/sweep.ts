@@ -135,6 +135,8 @@ import {
     toolPlan,
     travelDistance,
     wornKitPlan,
+    sweepBankView,
+    bankPassWork,
 } from './sweep-plan';
 import {
     amikIO,
@@ -145,6 +147,7 @@ import {
     finishBlackKnight,
     handOver,
     heckelIO,
+    inputSlots,
     leaveFortress,
     leaveHazeelCave,
     leaveKeepLeFaye,
@@ -1030,6 +1033,26 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         ) {
             const exit = await leaveStronghold(s);
             if (!exit.ok) return fail(exit.detail!);
+            // The pass plans first from the bank as the status row last saw it, where the account stands. When that plan
+            // has nothing to light, deposit or withdraw, the pass skips the bank walk: a need that only a spawn, a mine
+            // or a shop supplies gets nothing from the bank. Any work at the bank, a failure, or no view at all plans
+            // again from the open bank (sweepBankView).
+            let viewRows = sweepBankView(s.bankView?.(), bare || seekGhostSkull);
+            const viewBase = new Map(base), viewFood = new Map(food), viewKit = wornKit;
+            const dropView = (why: string) => {
+                console.log(`QUEST_SWEEP_BANK_VIEW ${JSON.stringify({ use: false, why, at: here() })}`);
+                viewRows = null;
+                base = new Map(viewBase);
+                food.clear();
+                for (const [id, n] of viewFood) food.set(id, n);
+                wornKit = viewKit;
+                need = viewKit.need;
+            };
+            if (viewRows) console.log(`QUEST_SWEEP_BANK_VIEW ${JSON.stringify({ use: true, rows: viewRows.length, missing: plan(need, pack(), viewRows).missing, at: here() })}`);
+            const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
+            // The body of this loop keeps the indent of the pass it wraps: a second pass runs only after dropView.
+            bankPass: for (;;) {
+            if (!viewRows) {
             const bankTravel = world.offThread ? loadTravel() : (world.navigationGraph?.().travel ?? loadTravel());
             const findBank = async () => {
                 let result: { ok: boolean; reason?: string; detail?: string; ticks?: number } = { ok: false, reason: 'precondition', detail: 'no bank tried', ticks: 0 };
@@ -1051,7 +1074,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const opened = await openBankOrChest(s);
             if (!opened.success) return fail(`bank did not open at ${JSON.stringify(here())}: ${opened.message ?? 'no message'}`);
             await waitUntil(s, () => (st()?.bank?.items?.length ?? 0) > 0, { timeoutTicks: 10 });
-            const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
+            }
             if (bare) {
                 const depositIds = async (ids: readonly number[], label: string): Promise<string | null> => {
                     const reqs = [...new Set(ids)].filter((id) => pack().some((i) => i.id === id)).map((id) => ({ id, amount: -1 }));
@@ -1165,11 +1188,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 console.log(`QUEST_SWEEP_BARE ${JSON.stringify({ worn: removedIds, left: s.sdk.getEquipment().length, pack: pack().map((i) => i.id) })}`);
             }
-            const rows = (): Item[] => (st()?.bank?.items ?? []).map((i: any) => ({ id: i.id, count: i.count }));
+            const rows = (): Item[] => viewRows ?? (st()?.bank?.items ?? []).map((i: any) => ({ id: i.id, count: i.count }));
             // A lit light source that the quest pack needs and that the account can light from an unlit one: before the
             // plan, so that the plan finds it in the pack and sends no gather to a candle spawn.
             const lights = lightPlan(need, pack(), rows());
             if (lights.length) {
+                if (viewRows) {
+                    dropView('light');
+                    continue bankPass;
+                }
                 const unlit = await lightAtBank(s, lights, need.has(TINDERBOX));
                 if (unlit) return fail(unlit);
             }
@@ -1233,6 +1260,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             p.withdraw.push(...meal);
             const fightShort = fightMealsShort(fight, pack(), p.withdraw, need);
             if (fightShort) {
+                if (viewRows) {
+                    dropView('food short');
+                    continue bankPass;
+                }
                 console.log(`QUEST_SWEEP_FOOD_SHORT ${JSON.stringify({ quest, meals: fight, short: fightShort })}`);
                 await s.bot.closeBank();
                 return fail(`food short: ${fight} meals for the fight, ${fightShort} short`);
@@ -1385,6 +1416,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             for (const b of shop.buys) if (consumable.has(b.id)) b.atLeast = Math.max(pMissingById.get(b.id) ?? 0, Math.ceil(b.count * 0.9));
             if (gather.gathers.length) console.log(`QUEST_SWEEP_GATHER_PLAN ${JSON.stringify(gather)}`);
             if (shop.unsold.length) {
+                if (viewRows) {
+                    dropView('unsold');
+                    continue bankPass;
+                }
                 await s.bot.closeBank();
                 return fail('missing ' + shop.unsold.map((i) => `${i.id}:${i.count}`).join(',') + (shop.buys.length ? ' (unsold; others in shops)' : ''));
             }
@@ -1424,6 +1459,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const floorTake = shopCoinTake(shop.coins - shopMargin - gatherFare, countItems(pack(), COINS), plannedCoins, need.get(COINS) ?? 0);
                 if (countItems(rows(), COINS) < take + plannedCoins && countItems(rows(), COINS) >= floorTake + plannedCoins) take = countItems(rows(), COINS) - plannedCoins;
                 if (countItems(rows(), COINS) < take + plannedCoins) {
+                    if (viewRows) {
+                        dropView('coins short');
+                        continue bankPass;
+                    }
                     console.log(`QUEST_SWEEP_SHOP_SHORT ${JSON.stringify({ buys: shop.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc, tile: b.tile })), coins: shop.coins, gatherCoins: gather.coins, hubExtra: hubShop.extraCoins })}`);
                     // The bank coins are read before the close: a closed bank reads as no rows.
                     const bankCoins = countItems(rows(), COINS);
@@ -1500,6 +1539,22 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (quest === 'horror' && !need.has(560) && pack().some((i) => i.id === 560) && !planDeposits.some((d) => d.id === 560)) {
                 planDeposits.push({ id: 560, count: -1 });
             }
+            const inputRows = () => [
+                ...p.withdraw,
+                ...shop.buys,
+                ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw, pack()),
+                ...(manorFood ? [{ id: MANOR_FOOD.id, count: 1 }] : []),
+                ...(manorPoison ? [{ id: MANOR_POISON.id, count: 1 }] : []),
+                ...(heckelDust ? [{ id: 1975, count: 1 }] : []),
+            ];
+            if (viewRows) {
+                const work = bankPassWork({ deposits: planDeposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()) });
+                if (work) {
+                    dropView(work);
+                    continue bankPass;
+                }
+                console.log(`QUEST_SWEEP_BANK_SKIP ${JSON.stringify({ at: here(), buys: shop.buys.map((b) => b.id), gathers: gather.gathers.map((g) => g.id) })}`);
+            }
             if (planDeposits.length && hasFastBankDirect(s)) {
                 const res = await depositBatchFast(s, planDeposits.map((d) => ({ id: d.id, amount: d.count })), waitBank, { timeoutTicks: 10 });
                 for (const d of planDeposits) {
@@ -1516,14 +1571,6 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             console.log(`QUEST_SWEEP_BANK_PASS ${JSON.stringify({ withdraw: p.withdraw, slots, free: 28 - pack().length })}`);
             const carryBank = rows();
-            const inputRows = () => [
-                ...p.withdraw,
-                ...shop.buys,
-                ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw, pack()),
-                ...(manorFood ? [{ id: MANOR_FOOD.id, count: 1 }] : []),
-                ...(manorPoison ? [{ id: MANOR_POISON.id, count: 1 }] : []),
-                ...(heckelDust ? [{ id: 1975, count: 1 }] : []),
-            ];
             const reserve = () => {
                 const inputs = inputRows();
                 return reserveInputSlots(
@@ -1639,6 +1686,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     ? await gatherItems(s, world, taken.gathers, (to) => walkFar(s, world, to, 100, { reserve: need })).catch((e) => String(e))
                     : null;
                 console.log(`QUEST_SWEEP_CARRY ${JSON.stringify({ gathers: taken.gathers, skipped: taken.skipped, held: carry.map((c) => ({ id: c.id, count: owned(c.id) })), why })}`);
+            }
+            break;
             }
         }
         const worn = await wearQuestKit(s, wornKit.wear);

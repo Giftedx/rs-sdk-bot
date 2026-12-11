@@ -420,6 +420,10 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
             observeBank();
             observeQuests();
         },
+        bankView: (): { id: number; count: number }[] | null => {
+            observeBank();
+            return bank ? bank.map(i => ({ id: i.id, count: i.count })) : null;
+        },
         stop: () => {
             clearInterval(beat);
             unwatch();

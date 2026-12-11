@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
-import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, carryGathers, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepCarry } from '../src/quest/sweep-plan';
+import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, bankPassWork, carryGathers, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
 import { buyFromShops, drainedSellersWait, lightAtBank } from '../src/quest/sweep-travel';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
 
@@ -403,6 +403,38 @@ test('Troll Romance needs no law rune: its Trollheim Teleport runes are optional
     expect(need.has(563)).toBe(false);
     const script = await Bun.file(new URL('../../../scripts/generated/quest-trolllove.ts', import.meta.url)).text();
     expect(script).toContain("await q.walk('to death rocks'");
+});
+
+test('the bank pass plans from the status bank view unless it must open the bank', () => {
+    const view = [{ id: 995, count: 60 }, { id: 1265, count: 1 }];
+    expect(sweepBankView(view, false)).toEqual(view);
+    // No bank observed yet: the pass walks to the bank and plans from it, as before.
+    expect(sweepBankView(null, false)).toBeNull();
+    expect(sweepBankView(undefined, false)).toBeNull();
+    // A bare quest or a banked ghost skull deposits in any case.
+    expect(sweepBankView(view, true)).toBeNull();
+});
+
+test('a bank pass with nothing to deposit, withdraw or make room for skips the bank', () => {
+    // A Waterfall pass with only a spawn and an NPC to gather: 15 slots free, 1 required.
+    expect(bankPassWork({ deposits: [], withdraw: [], free: 15, required: 1 })).toBeNull();
+    // A deposit for pickup slots keeps the bank.
+    expect(bankPassWork({ deposits: [{ id: 303, count: -1 }], withdraw: [], free: 10, required: 6 })).toBe('deposit');
+    // A coin withdrawal for fares keeps the bank.
+    expect(bankPassWork({ deposits: [], withdraw: [{ id: 995, count: 5 }], free: 15, required: 12 })).toBe('withdraw');
+    expect(bankPassWork({ deposits: [], withdraw: [], free: 3, required: 6 })).toBe('capacity');
+});
+
+test('the sweep reads the bank view before its walk and decides before any bank deposit', () => {
+    const src = readFileSync('packages/workers/src/quest/sweep.ts', 'utf8');
+    const view = src.indexOf('sweepBankView(s.bankView?.()');
+    const walk = src.indexOf('const findBank = async');
+    const decide = src.indexOf('const work = bankPassWork(');
+    const deposit = src.indexOf('if (planDeposits.length && hasFastBankDirect(s))');
+    expect(view).toBeGreaterThan(0);
+    expect(view).toBeLessThan(walk);
+    expect(decide).toBeGreaterThan(walk);
+    expect(decide).toBeLessThan(deposit);
 });
 
 // A seller at the quest start (Shantay for the Tourist Trap) is the last stop unless a gather uses its item.
