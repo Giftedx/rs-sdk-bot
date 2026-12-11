@@ -1135,9 +1135,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && !/bank return unavailable/.test(s) && loggedOutOnce(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 2933, z: 9849, level: 0 }, inventory: Array.from({ length: 28 }, () => ({ id: 227, count: 1 })) } },
     // The Watch Tower row's dragon bone step (plan-stages.ts WATCHTOWER_DRAGON_BONE_STEP), with the dusty key in the pack.
-    { key: 'fighter:taverley_blue_dragon', script: 'scripts/aio-fighter.ts', preset: 'gather_combat_druid', scriptArgs: ['taverley_blue_dragon', 'BANK_PACK=1', 'MAX_KILLS=20', 'CAP=4000', 'UNTIL_ITEM=dragon bones'],
-      pass: s => ok(s) && /until=dragon bones held=true/.test(s),
-      presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 2946, z: 3368, level: 0 }, equipment: [...PRESETS.gather_combat_druid!.equipment!, { id: 1540, count: 1, slot: 5 }], inventory: [...(PRESETS.gather_combat_druid!.inventory ?? []), { id: 1590, count: 1 }] } },
+    // Watch Tower's dragon bone for Toban: the strict ranged-dragons route at Ranged 99 until one dragon bone is owned.
+    { key: 'extra:watchtower-dragon-bone', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'DRAGON_BONES_MIN=1', 'KILLS_PER_TRIP=2', 'CAP=6000', 'TRIP_CAP=6000', 'HOME_BANK=falador', 'RETURN_BY=walk', 'ARROW=iron_arrow'],
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons .*bones=[1-9]/.test(s),
+      timeoutMs: 600_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 70, Prayer: 45 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 500 }, { id: 1590, count: 1 }, { id: 385, count: 8 }] } },
     { key: 'extra:combat-stale-bank', script: 'scripts/measure/combat-end-probe.ts', preset: 'gather_combat_druid', scriptArgs: ['-', 'druid', '1300', 'taverley_blue_dragon', 'MAX_KILLS=5'],
       pass: s => ok(s) && s.includes('COMBAT_BANK stale-close') && /cleanup Error: Dusty key \(1590\) required/.test(s) && !/fresh bank unavailable/.test(s) && loggedOutOnce(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 2946, z: 3368, level: 0 }, equipment: [...PRESETS.gather_combat_druid!.equipment!, { id: 1540, count: 1, slot: 5 }] } },
