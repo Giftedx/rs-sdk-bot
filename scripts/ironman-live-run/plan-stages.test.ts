@@ -290,6 +290,17 @@ describe('the row runner rules', () => {
     });
 });
 
+test('Priest in Peril essence stops on the 50-essence bank count, not on a trip count', async () => {
+    const { PLAN_ROWS, PRIEST_ESSENCE_STEP } = await import('./plan-stages');
+    type Steps = { steps: { text: string; quest?: string }[] };
+    const essence = (PLAN_ROWS['qp-morytania-chain'] as Steps).steps.filter(s => / mining essence /.test(s.text));
+    expect(essence).toEqual([{ text: PRIEST_ESSENCE_STEP, quest: 'Priest in Peril' }]);
+    expect(PRIEST_ESSENCE_STEP).toContain(' ESSENCE_BANK_TARGET=50 ');
+    expect(PRIEST_ESSENCE_STEP).not.toContain('MAX_TRIPS');
+    // The quest gives Drezel one essence per varp step from 10 to 60.
+    expect(readFileSync(join(ROOT, 'scripts/generated/quest-priestperil.ts'), 'utf8')).toContain('10-60 one per rune essence');
+});
+
 test('Watch Tower gets a dragon bone first when none is owned, and pray-finish keeps one', async () => {
     const { PLAN_ROWS, WATCHTOWER_ARROW_STEP, WATCHTOWER_DRAGON_BONE_STEP } = await import('./plan-stages');
     type Steps = { steps: { text: string; skipIfOwnedIds?: number[] }[] };

@@ -573,13 +573,44 @@ test('a move teleports only with law runes from kills: the chaos druid row drops
                 } else expect(s.travelTicks).toBe(walkTicks);
                 expect(laws).toBeGreaterThanOrEqual(0);
             }
-            if (a.place && (s.workTicks > 0 || (a.qp ?? 0) > 0)) place = a.place;
+            if (a.place && (s.workTicks > 0 || (a.qp ?? 0) > 0)) place = a.endPlace ?? a.place;
             if (a.coins?.farm && (a.coins.perTick ?? 0) > 0) farmPlace = a.place;
             laws += a.lawRunes?.count ?? 0;
             done.add(s.id);
         }
     }
 }, OPTIMIZER_TIMEOUT_MS);
+
+test('a row with an end place moves the account: the next row travels from where the row ends', () => {
+    const activities = loadIronmanActivities();
+    const boards = JSON.parse(readFileSync(IRONMAN_BOARDS_FILE_FOR_TEST, 'utf8')) as { places: Record<string, string> };
+    // The live stages ended at these tiles: Imp Catcher at the Wizards' Tower (3104,3163), Black Knights' Fortress
+    // (2959,3339), the Crandor landing (2856,3166), Shilo (2852,2955), the Varrock anvil (3188,3427).
+    const ends = Object.fromEntries(activities.filter(a => a.endPlace).map(a => [a.id, a.endPlace]));
+    expect(ends).toEqual({
+        'fm-30-unlock': 'draynor', 'qp-free-early': 'ardougne', 'imp-catcher': 'draynor', 'qp-early-xp': 'falador',
+        'dragon-slayer': 'karamja', 'shilo-village': 'shilo', 'smith-iron-furnace': 'varrock', 'rune-mysteries': 'draynor',
+    });
+    for (const p of Object.values(ends)) expect(boards.places[p!]).toBeDefined();
+    const snap = { takenAt: 'none', boards: new Map() };
+    const order = loadIronmanSeeds('realistic')[0]!;
+    const run = (acts: IronmanActivity[]) => simulateIronmanSchedule(order, acts, snap, 'realistic').order;
+    const withEnd = run(activities);
+    const placeOnly = run(activities.map(({ endPlace: _e, ...a }) => a));
+    const step = (o: typeof withEnd, id: string) => o.find(s => s.id === id)!;
+    // knight-coins follows imp-catcher: priced as Ardougne to Ardougne without the end place, Draynor to Ardougne with it.
+    expect(order[order.indexOf('imp-catcher') + 1]).toBe('knight-coins');
+    expect(step(placeOnly, 'knight-coins').travelTicks).toBe(0);
+    expect(step(withEnd, 'knight-coins').travelTicks).toBe(regionTravelTicks('draynor', 'ardougne', 'realistic', new Set(order.slice(0, order.indexOf('knight-coins')))));
+    // fish-3t-shilo follows shilo-village, which ends at Shilo: no walk.
+    expect(order[order.indexOf('shilo-village') + 1]).toBe('fish-3t-shilo');
+    expect(step(placeOnly, 'fish-3t-shilo').travelTicks).toBeGreaterThan(0);
+    expect(step(withEnd, 'fish-3t-shilo').travelTicks).toBe(0);
+    // An end place needs a different place to leave.
+    const imp = activities.find(a => a.id === 'imp-catcher')!;
+    expect(() => validateIronmanActivities(activities.map(a => (a.id === imp.id ? { ...a, endPlace: a.place } : a)))).toThrow(/endPlace/);
+    expect(() => validateIronmanActivities(activities.map(a => (a.id === imp.id ? { ...a, place: undefined } : a)))).toThrow(/endPlace/);
+});
 
 test('a walk counts on a quest shortcut only once its quest is done', () => {
     // Al Kharid to Catherby: the all-quest route flies a gnome glider (The Grand Tree); with no quests it walks.
