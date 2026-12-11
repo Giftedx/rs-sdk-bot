@@ -39,6 +39,18 @@ import {
 } from './herblore-recipes';
 import type { Session } from './types';
 import { countById } from '../../../core/src/inventory-count';
+import {
+    attachDruidContestMeter,
+    chooseContestAwareSite,
+    expectedTicksPerHerb,
+    formatSiteSwitch,
+    isSiteContested,
+    parseDruidSiteList,
+    rememberSiteTrip,
+    shouldLeaveContestedSite,
+    TRIP_END_MIN_SITE_TICKS,
+    type SiteMemory,
+} from './druid-site-contest';
 
 export const VIAL_WATER_ID = 227;
 export const VIAL_EMPTY_ID = 229;
@@ -219,6 +231,9 @@ export type HerbloreDruidsOptions = {
     targetLevel: number;
     cap: number;
     site?: DruidSite;
+    // Two or more sites in order (DRUID_SITE=yanille,taverley or auto): the run measures each trip's contention and
+    // moves to the site with the fewest expected ticks a herb (druid-site-contest.ts). `site` is the first of them.
+    sites?: DruidSite[];
     useWizardsVials: boolean;
     reserveHighHerbsFor34: boolean;
     dropGuams: boolean;
@@ -611,7 +626,13 @@ export function parseHerbloreDruidsOptions(
     const posTarget = pos[0] && /^\d+$/.test(pos[0]) ? Number(pos[0]) : undefined;
     const targetLevel = Number(posTarget ?? env.TARGET_LEVEL ?? 99);
     const cap = Number(env.CAP ?? 250_000);
-    const siteRaw = env.DRUID_SITE?.trim().toLowerCase() as DruidSite | undefined;
+    let siteList: DruidSite[] | undefined;
+    try {
+        siteList = parseDruidSiteList(env.DRUID_SITE);
+    } catch {
+        throw Error('invalid herblore-druids options (target 4..99, cap >= 200, site yanille|ardougne|taverley, a comma list of them, or auto)');
+    }
+    const siteRaw = siteList?.[0];
     const useWizardsVials = env.WIZARDS_VIALS === '1';
     const reserveHighHerbsFor34 = env.RESERVE_HIGH_HERBS === '1' || targetLevel <= 34;
     const dropGuams = env.DROP_GUAMS === '1';
@@ -619,15 +640,15 @@ export function parseHerbloreDruidsOptions(
     if (
         !Number.isSafeInteger(targetLevel) || targetLevel < 4 || targetLevel > 99
         || !Number.isSafeInteger(cap) || cap < 200
-        || (siteRaw && siteRaw !== 'yanille' && siteRaw !== 'ardougne' && siteRaw !== 'taverley')
         || !Number.isSafeInteger(maxDruidTrips) || maxDruidTrips < 1
     ) {
-        throw Error('invalid herblore-druids options (target 4..99, cap >= 200, site yanille|ardougne|taverley)');
+        throw Error('invalid herblore-druids options (target 4..99, cap >= 200, site yanille|ardougne|taverley, a comma list of them, or auto)');
     }
     return {
         targetLevel,
         cap,
         ...(siteRaw ? { site: siteRaw } : {}),
+        ...(siteList && siteList.length > 1 ? { sites: siteList } : {}),
         useWizardsVials,
         reserveHighHerbsFor34,
         dropGuams,
@@ -2558,7 +2579,7 @@ async function gatherEdgevilleUnlock34(
 
 async function gatherYanilleDruidsFast(
     s: Session,
-    opts: { cap: number; targetXp: number; ignoreGuams: boolean; stop: () => boolean },
+    opts: { cap: number; targetXp: number; ignoreGuams: boolean; stop: () => boolean; earlyLeave?: () => boolean },
 ): Promise<{ kills: number; identified: number }> {
     const start = s.tick();
     const localStop = () => opts.stop() || s.tick() - start >= opts.cap || (s.sdk.getSkillXp('Herblore') ?? 0) >= opts.targetXp;
@@ -2633,6 +2654,7 @@ async function gatherYanilleDruidsFast(
         dropJunk: true,
         stop: localStop,
         onCycle: async () => {
+            if (opts.earlyLeave?.()) return 'done';
             const curXp = s.sdk.getSkillXp('Herblore') ?? 0;
             if (opts.targetXp - curXp >= 45_000) return 'continue';
             const bank = CACHED_BANK_BY_SESSION.get(s.sdk) ?? {};
@@ -2748,9 +2770,24 @@ export async function runHerbloreDruids(
             }
         };
 
+        let siteMemory: SiteMemory = {};
+        let lastSite: DruidSite | undefined;
+        // The needs of chooseDruidSite: Yanille's door takes Thieving 82 (a missing lockpick is fetched) and Agility 57,
+        // Ardougne's tower door Thieving 46, Taverley none.
+        const siteEligible = (site: DruidSite) => {
+            const agility = s.sdk.getSkill('Agility')?.baseLevel ?? 1;
+            const thieving = s.sdk.getSkill('Thieving')?.baseLevel ?? 1;
+            if (site === 'yanille') return agility >= 57 && thieving >= 82;
+            if (site === 'ardougne') return thieving >= 46;
+            return true;
+        };
+
         while (currentXp() < targetXp && !stop()) {
             const stock = currentStock(s);
             const activeBank = nearestHerbloreBank(s, hubBank);
+            const preferredSite = opts.sites
+                ? chooseContestAwareSite({ order: opts.sites, eligible: siteEligible, memory: siteMemory, trip: druidTrips }) ?? opts.site
+                : opts.site;
             const action = planStrictHerbloreAction({
                 level: currentLevel(),
                 xp: currentXp(),
@@ -2762,7 +2799,7 @@ export async function runHerbloreDruids(
                 hasLockpick: (stock[LOCKPICK_ID] ?? 0) > 0,
                 useWizardsVials: opts.useWizardsVials,
                 reserveHighHerbsFor34: opts.reserveHighHerbsFor34,
-                preferredSite: opts.site,
+                preferredSite,
             });
             console.log('HERBLORE_DRUIDS_PLAN ' + JSON.stringify({ kind: action.kind, level: currentLevel(), xp: currentXp(), tick: s.tick() }));
 
@@ -2806,8 +2843,28 @@ export async function runHerbloreDruids(
             }
             druidTrips++;
             const rem = Math.max(200, opts.cap - (s.tick() - start));
+            const trip = druidTrips;
+            if (opts.sites && lastSite !== undefined && lastSite !== action.site) {
+                console.log(formatSiteSwitch({ reason: 'choose', from: lastSite, to: action.site, expected: expectedTicksPerHerb(action.site, siteMemory, trip), tick: s.tick() }));
+            }
+            lastSite = action.site;
+            const meter = opts.sites ? attachDruidContestMeter(s as any, action.site) : null;
+            let leaving = false;
+            const earlyLeave = () => {
+                if (!meter) return false;
+                if (leaving) return true;
+                const sum = meter.summary();
+                const d = shouldLeaveContestedSite({ sum, order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip });
+                if (d.leave) {
+                    leaving = true;
+                    console.log(formatSiteSwitch({ reason: 'early', from: action.site, to: d.to!, sum, expected: d.altTicksPerHerb!, tick: s.tick() }));
+                }
+                return leaving;
+            };
+            const tripStop = () => stop() || earlyLeave();
+            try {
             if (action.site === 'ardougne') {
-                await gatherArdyDruidsTrip(s, { cap: Math.min(1500, rem), dropGuams: opts.dropGuams, stop });
+                await gatherArdyDruidsTrip(s, { cap: Math.min(1500, rem), dropGuams: opts.dropGuams, stop: tripStop });
             } else if (action.site === 'yanille') {
                 if ((stock[LOCKPICK_ID] ?? 0) === 0) {
                     const gotKey = await acquireLockpickFromRogues(s, Math.min(2000, rem), stop);
@@ -2823,6 +2880,7 @@ export async function runHerbloreDruids(
                     targetXp,
                     ignoreGuams: (targetXp - currentXp()) >= 15_000,
                     stop,
+                    earlyLeave,
                 });
                 identified += yRes.identified;
             } else {
@@ -2833,10 +2891,21 @@ export async function runHerbloreDruids(
                     protectIndex: PROTECT.melee,
                     includeGlobalLoot: false,
                     ignoreLootIds: (opts.dropGuams || targetXp - currentXp() >= 150_000) ? [199] : undefined,
-                    stop,
+                    stop: tripStop,
                 });
-                if (!dRes.ok && dRes.kills === 0) throw Error(`druid trip taverley_druid failed: ${dRes.detail}`);
+                if (!dRes.ok && dRes.kills === 0 && !leaving) throw Error(`druid trip taverley_druid failed: ${dRes.detail}`);
                 await refreshBankStock(s, nearestHerbloreBank(s, hubBank), stop);
+            }
+            } finally {
+                if (meter) {
+                    const sum = meter.stop();
+                    siteMemory = rememberSiteTrip(siteMemory, sum, trip, TRIP_END_MIN_SITE_TICKS);
+                    // A trip cut short logged its decision already; a whole trip logs a contested site.
+                    if (!leaving && isSiteContested(sum, TRIP_END_MIN_SITE_TICKS)) {
+                        const next = chooseContestAwareSite({ order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip }) ?? action.site;
+                        console.log(formatSiteSwitch({ reason: 'trip-end', from: action.site, to: next, sum, expected: expectedTicksPerHerb(next, siteMemory, trip), tick: s.tick() }));
+                    }
+                }
             }
         }
     } catch (e) {
