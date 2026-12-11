@@ -198,17 +198,25 @@ describe('the row runner rules', () => {
         expect(stepDecision(chop, view()).run).toBe(true);
     });
 
-    test('pray-finish tops up dragon bones at the camp only while Prayer 99 is short of them', () => {
-        const camp = (planRowInfo('plan-52-pray-finish')!.spec as { steps: any[] }).steps[0];
-        expect(camp.text).toContain('scripts/route/ranged-dragons.ts 99');
-        expect(camp.text).toContain('PRAYER_99_BONES=1');
-        const at = (dragonBones: number) => parseStatusView({
-            name: 'Iron',
-            skills: [{ name: 'Ranged', xp: XP_99 }, { name: 'Prayer', xp: 341_262 + 573_750 }],
-            bank: [{ id: 536, name: 'Dragon bones', count: dragonBones }, { id: 532, name: 'Big bones', count: 35 }],
-        }, 'Iron');
-        expect(stepDecision(camp, at(21))).toEqual({ run: true, why: 'Prayer 99 needs 19 more dragon bones' });
-        expect(stepDecision(camp, at(40)).run).toBe(false);
+    test('pray-finish buries the owned bones, then giant big bones to Prayer 99, and skips each step at 99', () => {
+        const steps = (planRowInfo('plan-52-pray-finish')!.spec as { steps: any[] }).steps;
+        expect(steps[0].text).toContain('prayer bury BONE_ID=536 BURY_HELD=1');
+        expect(steps[1].text).toContain('prayer bury BONE_ID=532 BURY_HELD=1');
+        const giants = steps.filter(st => st.text.startsWith('scripts/aio-fighter.ts giant '));
+        expect(giants.length).toBe(3);
+        for (const g of giants) {
+            expect(g.text).toContain('BURY_BONES=1');
+            expect(g.text).toContain('PRAYER_TARGET=99');
+            expect(g.trains).toEqual({ skill: 'Prayer', level: 99 });
+        }
+        const at = (prayerXp: number) => parseStatusView({ name: 'Iron', skills: [{ name: 'Prayer', xp: prayerXp }], bank: [] }, 'Iron');
+        expect(stepDecision(giants[0], at(341_262)).run).toBe(true);
+        expect(stepDecision(giants[0], at(XP_99)).run).toBe(false);
+        // A rerun after the owned dragon bones were buried skips that step and reaches the giants.
+        const bones = (dragon: number) => parseStatusView({ name: 'Iron', skills: [{ name: 'Prayer', xp: 400_000 }], bank: [{ id: 536, name: 'Dragon bones', count: dragon }, { id: 532, name: 'Big bones', count: 3 }] }, 'Iron');
+        expect(stepDecision(steps[0], bones(0))).toEqual({ run: false, why: 'item 536 not owned' });
+        expect(stepDecision(steps[0], bones(16)).run).toBe(true);
+        expect(stepDecision(steps[1], bones(0)).run).toBe(true);
     });
 
     test('a training step passes when its worker refuses with the skill already at the target', () => {
