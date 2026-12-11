@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { serverFromEnv } from './bot/rules';
+import { serverFromEnv } from './bot';
 import { resolveBotEnvPath, statusDirForServer } from './practice-paths';
 import { questFlags, type QuestFlag } from './quest-status';
 import { waitUntil, type TickSource } from './ticks';
