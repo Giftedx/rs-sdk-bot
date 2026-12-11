@@ -130,6 +130,11 @@ export const SNAPE_GRASS = 231, SNAPE_GRASS_FOR_LATER_ROWS = 3;
 // banked, Family Crest walked its 6 teleports (IronHaggis plan-47 log:170-210, about 1,300 ticks).
 export const CREST_TELEPORT_LAWS = 6, BIOHAZARD_TELEPORT_LAWS = 4;
 export const CREST_BIOHAZARD_LAWS = CREST_TELEPORT_LAWS + BIOHAZARD_TELEPORT_LAWS;
+// The magic log of the ranged-dragons Magic shortbow, chopped on the Seers visit of the Ikov prep (frem-ikov-misc-prep.ts
+// prepIkov opens the Seers bank first). Ikov ends north of Varrock (quest-ikov.ts:337), and a chop in ranged-dragons
+// walked from there to Seers first (plan-46 log:6, walk cost 351; the Seers bank at tick 242). The ranged-dragons
+// copy skips on the owned log.
+export const MAGIC_LOG_STEP: RowStep = { text: 'scripts/aio-skiller.ts woodcutting yews 3000 1 TREE=magic WOOD_GROVE=native-processing MAX_TRIPS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW, MAGIC_LOGS] };
 export const SNAPE_GRASS_STEP: RowStep = {
     text: `scripts/aio-skiller.ts foraging spawn ${SNAPE_GRASS} ${SNAPE_GRASS_FOR_LATER_ROWS} TICKS=800`, skipIfOwnedIds: [SNAPE_GRASS],
 };
@@ -372,6 +377,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             sweep('viking', 'The Fremennik Trials'),
             { text: 'scripts/route/frem-ikov-misc-prep.ts misc', quest: 'Throne of Miscellania' },
             sweep('misc', 'Throne of Miscellania'),
+            MAGIC_LOG_STEP,
             { text: 'scripts/route/frem-ikov-misc-prep.ts ikov', quest: 'Temple of Ikov' },
             sweep('ikov', 'Temple of Ikov'),
         ],
@@ -416,7 +422,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'ranged-dragons': {
         steps: [
-            { text: 'scripts/aio-skiller.ts woodcutting yews 3000 1 TREE=magic WOOD_GROVE=native-processing MAX_TRIPS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW, MAGIC_LOGS] },
+            MAGIC_LOG_STEP,
             { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW] },
             { text: 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow', trains: { skill: 'Ranged', level: 99 } },
         ],

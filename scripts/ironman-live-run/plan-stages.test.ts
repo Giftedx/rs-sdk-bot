@@ -478,6 +478,17 @@ test('family-crest picks the snape grass of Plague City and Legends prep at Fala
     expect([c.script, ...c.scriptArgs!].join(' ')).toBe(SNAPE_GRASS_STEP.text);
 });
 
+test('the magic log is chopped on the Ikov prep Seers visit; ranged-dragons keeps the step and skips on the owned log', async () => {
+    const { MAGIC_LOG_STEP } = await import('./plan-stages');
+    const ikov = (PLAN_ROWS['qp-frem-ikov-misc'] as { steps: RowStep[] }).steps;
+    const at = ikov.indexOf(MAGIC_LOG_STEP);
+    expect(ikov[at - 1]!.text).toBe('scripts/aio-quester.ts sweep misc');
+    expect(ikov[at + 1]!.text).toBe('scripts/route/frem-ikov-misc-prep.ts ikov');
+    expect((PLAN_ROWS['ranged-dragons'] as { steps: RowStep[] }).steps[0]).toBe(MAGIC_LOG_STEP);
+    expect(MAGIC_LOG_STEP.skipIfOwnedIds).toContain(1513);
+    expect(rows().indexOf('qp-frem-ikov-misc')).toBeLessThan(rows().indexOf('ranged-dragons'));
+});
+
 test('family-crest banks Lundail laws for its own and Biohazard teleports after crest-prep, before the sweep', async () => {
     const { CREST_BIOHAZARD_LAWS, CREST_TELEPORT_LAWS, BIOHAZARD_TELEPORT_LAWS } = await import('./plan-stages');
     const presets = (await import('../../packages/workers/src/quest/presets-data.json')).default as Record<string, { inventory: { id: number; count: number }[] }>;
