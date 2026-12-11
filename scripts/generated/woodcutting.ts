@@ -116,9 +116,7 @@ const DROP_LOGS = /^(oak|willow|maple|yew|magic) logs$/i;
 type Pt = { x: number; z: number };
 type Site = { anchor: Pt; more?: Pt[]; box: { x0: number; x1: number; z0: number; z1: number }; bank?: Pt; avoid: (Pt & { r: number })[]; minCombat: number };
 const SITES: Record<string, Site> = {
-    // Seven normal trees stand north of the castle and about twenty in the wood west of it (maps m49_50 and m50_50, locs
-    // tree and tree2): a bot that has cut the first group walks to the second while the first grows back.
-    lumbridge: { anchor: { x: 3226, z: 3237 }, more: [{ x: 3191, z: 3238 }], box: { x0: 3180, x1: 3239, z0: 3226, z1: 3250 }, avoid: [], minCombat: 0 },
+    lumbridge: { anchor: { x: 3226, z: 3237 }, box: { x0: 3214, x1: 3239, z0: 3226, z1: 3250 }, avoid: [], minCombat: 0 },
     draynor: { anchor: { x: 3088, z: 3238 }, more: [{ x: 3072, z: 3254 }, { x: 3080, z: 3266 }], box: { x0: 3060, x1: 3110, z0: 3224, z1: 3274 }, bank: { x: 3092, z: 3243 }, avoid: [{ x: 3109, z: 3237, r: 12 }], minCombat: 15 },
 };
 const siteName = process.env.WC_SITE ?? 'lumbridge';

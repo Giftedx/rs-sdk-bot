@@ -82,20 +82,3 @@ test('readFletchBankCounts subtracts FLETCH_STRING_RESERVE (default 1) from bank
     expect(reader).toContain('countById(itemsList, 1777)');
     expect(reader).toContain('- FLETCH_STRING_RESERVE');
 });
-
-test('each Lumbridge spot has normal trees of the map inside the site box, so a cut-out spot walks to the next', () => {
-    const line = source.split('\n').find(l => l.trim().startsWith('lumbridge: {'))!;
-    const nums = (re: RegExp) => [...line.matchAll(re)].map(m => ({ x: Number(m[1]), z: Number(m[2]) }));
-    const spots = nums(/\{ x: (\d+), z: (\d+) \}/g);
-    const box = line.match(/x0: (\d+), x1: (\d+), z0: (\d+), z1: (\d+)/)!.slice(1).map(Number) as [number, number, number, number];
-    expect(spots.length).toBeGreaterThanOrEqual(2);
-    // Locs tree (1276) and tree2 (1278) on level 0 of the map squares around Lumbridge (jm2 LOC rows "level x z: id ...").
-    const trees: { x: number; z: number }[] = [];
-    for (const [mx, mz] of [[49, 50], [50, 50]] as const) {
-        const jm2 = readFileSync(`vendor/rs-sdk/server/content/maps/m${mx}_${mz}.jm2`, 'utf8');
-        const locs = jm2.slice(jm2.indexOf('==== LOC ===='));
-        for (const m of locs.matchAll(/^0 (\d+) (\d+): (1276|1278)\b/gm)) trees.push({ x: mx * 64 + Number(m[1]), z: mz * 64 + Number(m[2]) });
-    }
-    const inBox = trees.filter(t => t.x >= box[0] && t.x <= box[1] && t.z >= box[2] && t.z <= box[3]);
-    for (const p of spots) expect(inBox.filter(t => Math.max(Math.abs(t.x - p.x), Math.abs(t.z - p.z)) <= 10).length).toBeGreaterThanOrEqual(5);
-});

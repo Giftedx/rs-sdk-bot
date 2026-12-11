@@ -78,33 +78,27 @@ function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): 
     ).slice(0, SOURCE_CANDIDATES);
 }
 
-// The gather tour: the order of the gathers and the source of each, chosen together, with the walk on to the
-// destination (the quest start) counted. Distances are Chebyshev tiles. A combine, burn or identify step has no place
-// of its own and runs where the bot stands. A series of kills for a drop by chance keeps its own ranking
-// (seriesSpawns weighs the kills there against the walk).
-const TOUR_MAX_GATHERS = 7;
+// The gather tour: each gather takes the source with the cheapest walk to it plus the walk on through the later
+// gathers to the destination (the quest start). Distances are Chebyshev tiles, so the ranking holds only where the
+// straight line is a fair guide: a source from a fixed table (rocks, trees, plants, locs, NPCs, cows) looks ahead, and a
+// ground spawn looks ahead only when it is the last gather with a place. A spawn earlier in the list keeps the nearest
+// first: spawn lists hold blocked tiles and tiles with no route (Morytania's swamp tar east of the Salve), and a
+// Chebyshev pick toward a far destination favours them. A combine, burn or identify step has no place of its own; a
+// series of kills for a drop by chance keeps seriesSpawns.
 const TOUR_REPS = 16;
 const TOUR_SPREAD = 8;
 const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 const placeless = (g: Gather) => g.how === 'combine' || g.how === 'burn' || g.how === 'identify';
 const killSeries = (g: Gather) => g.how === 'kill' && (KILL_SOURCES[g.id]?.chance ?? 1) < 1;
+const tableSources = (g: Gather) => g.how === 'mine' || g.how === 'chop' || g.how === 'use' || g.how === 'npc' || g.how === 'loc' || g.how === 'pick' || g.how === 'milk';
 
-// The items a gather uses up: a recipe's ingredients, a use's items, a fire's logs, an NPC's price in items.
-function gatherInputs(g: Gather): number[] {
-    if (g.how === 'combine') return [...(COMBINE_SOURCES[g.id] ?? [])];
-    if (g.how === 'use') return [...(USE_SOURCES[g.id]?.uses ?? []), ...(USE_SOURCES[g.id]?.refill ? [USE_SOURCES[g.id]!.refill!.burnt] : [])];
-    if (g.how === 'burn') { const b = BURN_SOURCES[g.id]; return b ? [b.logs, ...(b.uses ? [b.uses] : [])] : []; }
-    if (g.how === 'identify') return IDENTIFY_SOURCES[g.id] ? [IDENTIFY_SOURCES[g.id]!.from] : [];
-    if (g.how === 'npc') return (NPC_SOURCES[g.id]?.needs ?? []).map(n => n.id);
-    return [];
-}
-
-// Pairs that keep their plan order: two gathers of one item (their targets add up in order), a gather and a step that
-// uses up its item, and two mine or two chop gathers (the earlier ores train the level the later rock asks).
-export function gatherKeepsOrder(a: Gather, b: Gather): boolean {
-    if (a.id === b.id) return true;
-    if (gatherInputs(b).includes(a.id) || gatherInputs(a).includes(b.id)) return true;
-    return a.how === b.how && (a.how === 'mine' || a.how === 'chop');
+// Whether gather `i` of `gathers` ranks its sources by the tour, given the destination.
+export function ranksByTour(gathers: readonly Gather[], i: number, destination?: Tile): boolean {
+    const g = gathers[i]!;
+    if (placeless(g) || killSeries(g)) return false;
+    const later = gathers.slice(i + 1).some(h => !placeless(h));
+    if (tableSources(g)) return later || !!destination;
+    return !later && !!destination;
 }
 
 // The source tiles a gather's tour considers: the nearest from each anchor (the start and the destination), thinned to
@@ -134,38 +128,6 @@ export function tourCostToGo(rest: readonly (readonly Tile[] | null)[], destinat
     }
     const first = sets[0]!, v0 = v;
     return t => { let m = Infinity; for (let j = 0; j < first.length; j++) m = Math.min(m, cheb(t, first[j]!) + v0[j]!); return m; };
-}
-
-// The gather order with the cheapest tour from `start` to `destination` among the orders that keep every
-// gatherKeepsOrder pair; the plan order when none is cheaper or the plan has more than TOUR_MAX_GATHERS gathers.
-export function planGatherTour(
-    gathers: readonly Gather[],
-    sets: readonly (readonly Tile[] | null)[],
-    start: Tile,
-    destination?: Tile,
-): { order: number[]; cost: number; planCost: number } {
-    const n = gathers.length, plan = gathers.map((_, i) => i);
-    const cost = (order: readonly number[]) => tourCostToGo(order.map(i => sets[i]!), destination)(start);
-    const planCost = cost(plan);
-    if (n < 2 || n > TOUR_MAX_GATHERS) return { order: plan, cost: planCost, planCost };
-    const keep: boolean[][] = gathers.map((a, i) => gathers.map((b, j) => i < j && gatherKeepsOrder(a, b)));
-    let best = plan, bestCost = planCost;
-    const order: number[] = [], used = new Array<boolean>(n).fill(false);
-    const walk = () => {
-        if (order.length === n) {
-            const c = cost(order);
-            if (c < bestCost) { bestCost = c; best = [...order]; }
-            return;
-        }
-        for (let j = 0; j < n; j++) {
-            if (used[j] || gathers.some((_, i) => !used[i] && keep[i]![j])) continue;
-            used[j] = true; order.push(j);
-            walk();
-            order.pop(); used[j] = false;
-        }
-    };
-    walk();
-    return { order: best, cost: bestCost, planCost };
 }
 
 // A gather's sources ranked by the walk to each plus the cheapest walk on through the later gathers to the destination.
@@ -722,9 +684,9 @@ async function stepSpawn(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
     return 'wait';
 }
 
-// Walk to each source and take the item until the pack holds the planned count. The gathers run in the order of the
-// cheapest tour (planGatherTour) and each takes the source that tour ranks first; a ground spawn is waited on for its
-// respawn, and a source out of reach gives way to the next. `destination` is where the bot goes after the gathers.
+// Walk to each source and take the item until the pack holds the planned count. The gathers run in plan order and each
+// takes the source the tour ranks first (ranksByTour); a ground spawn is waited on for its respawn, and a source out of
+// reach gives way to the next. `destination` is where the bot goes after the gathers.
 export async function gatherItems(
     s: Session,
     world: World,
@@ -740,14 +702,9 @@ export async function gatherItems(
     // Two gathers of one id (an onion asked for and two more for Aggie's dye) add up: each one's target is the start count
     // plus the counts of that id up to and including it, and the map holds the sum of all of them.
     const targets = new Map<number, number>();
-    const planGoals = planned.map(g => { const t = (targets.get(g.id) ?? held(g.id)) + g.count; targets.set(g.id, t); return t; });
-    const start = here(), destination = opts.destination;
-    const sets = planned.map(g => gatherTourTiles(g, destination ? [start, destination] : [start], skillLevel));
-    const tour = planGatherTour(planned, sets, start, destination);
-    const gathers = tour.order.map(i => planned[i]!), tourSets = tour.order.map(i => sets[i]!), goals = tour.order.map(i => planGoals[i]!);
-    if (destination || tour.cost < tour.planCost) {
-        console.log(`QUEST_SWEEP_GATHER_TOUR ${JSON.stringify({ order: gathers.map(g => g.id), cost: tour.cost, planCost: tour.planCost, from: start, destination })}`);
-    }
+    const goals = planned.map(g => { const t = (targets.get(g.id) ?? held(g.id)) + g.count; targets.set(g.id, t); return t; });
+    const start = here(), destination = opts.destination, gathers = planned;
+    const tourSets = planned.map(g => gatherTourTiles(g, destination ? [start, destination] : [start], skillLevel));
     const blockedGround = new Set<string>();
     const groundKey = (item: { id: number; x: number; z: number }) => {
         const countOnTile = (st()?.groundItems ?? []).filter((i: any) => i.id === item.id && i.x === item.x && i.z === item.z).length;
@@ -764,7 +721,7 @@ export async function gatherItems(
             sources = gatherSources(g, here(), skillLevel);
         }
         const rest = tourSets.slice(i + 1);
-        if (!placeless(g) && !killSeries(g) && (destination || rest.some(r => r?.length))) {
+        if (ranksByTour(gathers, i, destination)) {
             sources = rankSourcesForTour(sources, tourSets[i] ?? [], here(), tourCostToGo(rest, destination));
         }
         let noRoute = noRouteBySession.get(s);

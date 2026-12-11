@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { gatherItems } from '../src/gather';
-import { gatherKeepsOrder, gatherTourTiles, planGatherTour, rankSourcesForTour, tourCostToGo } from '../src/gather/execute';
+import { gatherTourTiles, rankSourcesForTour, ranksByTour, tourCostToGo } from '../src/gather/execute';
 import type { Gather, Tile } from '../src/gather/sources';
 import type { Session } from '../src/inprocess';
 
@@ -12,8 +12,6 @@ test("Doric's ores: one mine near the quest start for clay, copper and iron", ()
     const gathers: Gather[] = [{ id: 434, count: 6, how: 'mine' }, { id: 436, count: 4, how: 'mine' }, { id: 440, count: 2, how: 'mine' }];
     const start = t(3269, 3167), doric = t(2949, 3449);
     const sets = gathers.map(g => gatherTourTiles(g, [start, doric]));
-    const tour = planGatherTour(gathers, sets, start, doric);
-    expect(tour.order).toEqual([0, 1, 2]);
     let at = start;
     const picks: Tile[] = [];
     for (let i = 0; i < 3; i++) {
@@ -38,8 +36,6 @@ test('a gather source is ranked by the walk on to the destination: the onion at 
     const onions = gatherTourTiles(gathers[1]!, [start, rellekka])!;
     expect(onions.some(o => near(o, t(2677, 3655), 10))).toBe(true);
     const sets = [[t(3077, 3439)], onions];
-    const tour = planGatherTour(gathers, sets, start, rellekka);
-    expect(tour.order).toEqual([0, 1]);
     const beer = sets[0]![0]!;
     const onion = rankSourcesForTour(onions, [], beer, tourCostToGo([], rellekka))[0]!;
     expect(near(onion, rellekka, 20)).toBe(true);
@@ -48,35 +44,25 @@ test('a gather source is ranked by the walk on to the destination: the onion at 
     expect(near(nearest, rellekka, 100)).toBe(false);
 });
 
-test("Horror from the Deep's gathers: one tour that ends at the Lighthouse and keeps each recipe after its inputs", () => {
-    const gathers: Gather[] = [
+test('a ground spawn with a later gather keeps the nearest first; a table source and the last gather look ahead', () => {
+    // Horror from the Deep's gathers (plan-45 log:97): every spawn but the last placed one keeps the nearest first, so
+    // no Chebyshev pick sends the bot to Morytania's swamp tar, which has no route.
+    const horror: Gather[] = [
         { id: 960, count: 2, how: 'spawn' }, { id: 1939, count: 1, how: 'spawn' }, { id: 1783, count: 1, how: 'spawn' },
         { id: 401, count: 1, how: 'spawn' }, { id: 1781, count: 1, how: 'use' }, { id: 1775, count: 1, how: 'use' },
     ];
-    // The sources the live run used (plan-45 log:108-142).
-    const sets = [[t(2556, 3573)], [t(3164, 3169)], [t(2461, 3178)], [t(2975, 3013)], [t(2970, 3209)], [t(2975, 3368)]];
-    const start = t(3254, 3420), lighthouse = t(2506, 3633);
-    const tour = planGatherTour(gathers, sets, start, lighthouse);
-    const pos = (id: number) => tour.order.findIndex(i => gathers[i]!.id === id);
-    expect(pos(401)).toBeLessThan(pos(1781));
-    expect(pos(1781)).toBeLessThan(pos(1775));
-    expect(pos(1783)).toBeLessThan(pos(1775));
-    expect(pos(960)).toBe(5);
-    expect(tour.cost).toBeLessThan(tour.planCost - 500);
-});
-
-test('pairs that keep their plan order', () => {
-    expect(gatherKeepsOrder({ id: 434, count: 6, how: 'mine' }, { id: 440, count: 2, how: 'mine' })).toBe(true);
-    expect(gatherKeepsOrder({ id: 1957, count: 1, how: 'pick' }, { id: 1957, count: 2, how: 'pick' })).toBe(true);
-    expect(gatherKeepsOrder({ id: 1957, count: 2, how: 'pick' }, { id: 1765, count: 1, how: 'npc' })).toBe(true);
-    expect(gatherKeepsOrder({ id: 1511, count: 2, how: 'spawn' }, { id: 592, count: 2, how: 'burn' })).toBe(true);
-    expect(gatherKeepsOrder({ id: 960, count: 2, how: 'spawn' }, { id: 1939, count: 1, how: 'spawn' })).toBe(false);
+    const lighthouse = t(2506, 3633);
+    expect(horror.map((_, i) => ranksByTour(horror, i, lighthouse))).toEqual([false, false, false, false, true, true]);
+    const viking: Gather[] = [{ id: 1917, count: 1, how: 'spawn' }, { id: 1957, count: 1, how: 'pick' }];
+    expect(viking.map((_, i) => ranksByTour(viking, i, t(2659, 3665)))).toEqual([false, true]);
+    expect(ranksByTour([{ id: 1917, count: 1, how: 'spawn' }], 0, t(2659, 3665))).toBe(true);
+    expect(ranksByTour([{ id: 1917, count: 1, how: 'spawn' }], 0)).toBe(false);
+    expect(ranksByTour([{ id: 592, count: 2, how: 'burn' }], 0, t(0, 0))).toBe(false);
 });
 
 test('with no destination and one gather the nearest-first order stands', () => {
     const src = [t(10, 10), t(50, 50)];
     expect(rankSourcesForTour(src, [], t(0, 0), null)).toEqual(src);
-    expect(planGatherTour([{ id: 1, count: 1, how: 'spawn' }], [src], t(0, 0)).order).toEqual([0]);
 });
 
 // Ashes: two fires lit before the wait, so the two burns overlap. Each fire catches 4 ticks after the logs drop, pushes
