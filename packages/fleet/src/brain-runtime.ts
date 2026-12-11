@@ -18,6 +18,7 @@ import {
     stopFilePaths,
 } from '../../core/src/practice-paths';
 import { readLogoutProof, type LogoutProof } from '../../core/src/session-lifecycle';
+import { isAutoStopText } from '../../core/src/stop-text';
 import { cachedReleaseFor, isWorkerReleaseHold, workerEntries } from '../../core/src/worker-release';
 import { isClaimHeldResult, isStopResult, shopStockWaitText } from '../../brain/src/outcome-classifier';
 import { parseNoRoute, standsAt } from '../../brain/src/no-route';
@@ -164,8 +165,6 @@ const DEFAULT_LIVE_SERVER = 'rs-sdk-demo.fly.dev';
 const SAFE_OPERATOR_COMMAND_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const BLOCKED_OVERRIDE_REASON_RE =
     /^(?:protected_clock|campaign_|system_hold:|paused_owner|dead|in_trade|all_candidates_quarantined|quarantined)|:(?:protected_clock|max_level_cap|cooldown_active|capacity_full|invalid_config)\b/;
-const SWARM_AUTO_STOP_RE =
-    /^(?:fleet-health auto-paused:|swarm stopped|swarm plan removed or stopped|swarm recovery stopped|inherited recovery stopped|fleet controller lease unavailable|swarm(?::\s.*)?)$/i;
 
 export function isSafeOperatorCommandId(id: unknown): id is string {
     return typeof id === 'string' && SAFE_OPERATOR_COMMAND_ID_RE.test(id) && !id.includes('..');
@@ -293,7 +292,7 @@ function writeOperatorStop(flag: string, text: string, root: string): boolean {
             return false;
         }
         // Empty stop files are manual owner pauses and must never be overwritten.
-        if (!existing || !SWARM_AUTO_STOP_RE.test(existing)) {
+        if (!existing || !isAutoStopText(existing)) {
             return false;
         }
     }
@@ -301,7 +300,7 @@ function writeOperatorStop(flag: string, text: string, root: string): boolean {
         if (!existsSync(candidate)) continue;
         try {
             const cur = readFileSync(candidate, 'utf8').trim();
-            if (!cur || !SWARM_AUTO_STOP_RE.test(cur)) return false;
+            if (!cur || !isAutoStopText(cur)) return false;
             rmSync(candidate, { force: true });
         } catch {
             return false;
@@ -310,7 +309,7 @@ function writeOperatorStop(flag: string, text: string, root: string): boolean {
     const target = join(practiceRoot(root), `stop-${flag}`);
     mkdirSync(practiceRoot(root), { recursive: true });
     // Prevent operator pause reasons from matching controller auto-stop markers cleared by hygiene or snapshot.
-    const safeText = SWARM_AUTO_STOP_RE.test(text.trim()) ? `operator pause: ${text.trim()}` : text;
+    const safeText = isAutoStopText(text) ? `operator pause: ${text.trim()}` : text;
     try {
         writeFileSync(target, safeText, { encoding: 'utf8', flag: 'wx' });
         return true;

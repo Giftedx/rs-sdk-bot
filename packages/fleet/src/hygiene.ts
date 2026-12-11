@@ -23,6 +23,7 @@ import {
 } from '../../core/src/practice-paths';
 import { heldRecoveryOwners } from '../../core/src/session-recovery-permit';
 import { RESERVED_ACCOUNTS } from '../../core/src/specialist-boards';
+import { isAutoStopText } from '../../core/src/stop-text';
 
 export const PROOF_STOP_TEXT = /^(?:native recovery proof stop |native completed stop |cow-progress-order proof stop )/i;
 export const SCRATCH_DIR_PATTERN = /^(?:recovery-permit|session-recovery|recovery-cli-[a-z]+|recovery-stop)-[A-Za-z0-9]{6}$/;
@@ -48,9 +49,6 @@ const STALE_AUTO_STOP_FLAGS: ReadonlySet<string> = new Set([
     'planner',
     'cloud-launch',
 ]);
-
-const STALE_AUTO_STOP_TEXT =
-    /^(?:fleet-health auto-paused:|swarm stopped\b|swarm plan removed or stopped\b|swarm recovery stopped\b|inherited recovery stopped\b|fleet controller lease unavailable\b|swarm:\s)/i;
 
 const PROTECTED_LOCK_NAMES: ReadonlySet<string> = new Set([
     'delivery-native.lock',
@@ -245,7 +243,7 @@ export function isProtectedStopEntry(
     if (activeSpecialists.has(normalized)) {
         return { protected: true, reason: `active specialist or reserved account hold: ${flag}` };
     }
-    if (STALE_AUTO_STOP_TEXT.test(text.trim())) {
+    if (isAutoStopText(text)) {
         return { protected: false };
     }
     if (containsOwnerOrSpecialistMarker(text)) {
@@ -448,7 +446,7 @@ function scanPhase0HygieneInternal(
             continue;
         }
 
-        if (STALE_AUTO_STOP_FLAGS.has(lowerFlag) || STALE_AUTO_STOP_TEXT.test(trimmedText)) {
+        if (STALE_AUTO_STOP_FLAGS.has(lowerFlag) || isAutoStopText(trimmedText)) {
             if (!STALE_AUTO_STOP_FLAGS.has(lowerFlag) && hasFreshLiveStatus(resolvedRoot, entry.flag, now)) {
                 preserved.push({ path: entry.path, reason: 'account has active live status row' });
             } else {
