@@ -3,6 +3,7 @@
 // unused config tables, IfType rope strings, and per-bot array duplication.
 import { plugin } from 'bun';
 import { readFileSync } from 'node:fs';
+import { recordVendorRewriteMiss } from '../vendor-rewrite';
 import { vendor } from './transport';
 
 export function slimClientStreamSource(src: string): string {
@@ -100,6 +101,7 @@ export function slimClientStreamSource(src: string): string {
 
 const trimmedIfLists = new WeakSet<object>();
 let slimPluginInstalled = false;
+let lastMiss: string | undefined;
 
 function replaceOrKeep(src: string, pairs: readonly [string, string][], label = 'unknown'): string {
     let out = src;
@@ -107,6 +109,7 @@ function replaceOrKeep(src: string, pairs: readonly [string, string][], label = 
         const [needle, repl] = pairs[i]!;
         if (!out.includes(needle)) {
             console.warn(`HEADLESS_SLIM_MISS ${JSON.stringify({ label, step: i, needle: needle.slice(0, 80) })}`);
+            lastMiss = `step ${i} needle ${JSON.stringify(needle.slice(0, 80))}`;
             return src;
         }
         out = out.replace(needle, repl);
@@ -655,6 +658,7 @@ export function slimSpotTypeSource(src: string): string {
 export function slimInterfacesSource(src: string): string {
     if (!src.includes('this.list = base.slice();') || !src.includes('export function captureBaseInterfaces()')) {
         console.warn(`HEADLESS_SLIM_MISS ${JSON.stringify({ label: 'interfaces.ts', step: 0, needle: 'captureBaseInterfaces/base.slice' })}`);
+        lastMiss = 'step 0 needle captureBaseInterfaces/base.slice';
         return src;
     }
     return `import IfType from '#/config/IfType.js';
@@ -2693,6 +2697,26 @@ export const SLIM_TRANSFORMS: readonly [RegExp, (src: string) => string][] = [
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]world[\\/]CollisionBuilder\.ts(?:\?.*)?$/, slimCollisionBuilderSource],
 ];
 
+// One onLoad of a slim transform. A vendor file the transform leaves unchanged, or a fault, serves the vendor file and
+// records a rewrite miss, which refuses a later live login (vendor-rewrite.ts).
+export function slimLoad(path: string, transform: (src: string) => string): { contents: string; loader: 'ts' } | undefined {
+    const file = path.split('?')[0]!;
+    try {
+        const normalized = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+        lastMiss = undefined;
+        const contents = transform(normalized);
+        if (contents === normalized) {
+            console.warn(`HEADLESS_SLIM_NOOP ${JSON.stringify({ file })}`);
+            recordVendorRewriteMiss({ file, rewrite: 'headless-slim', detail: lastMiss ?? 'source unchanged' });
+        }
+        return { contents, loader: 'ts' };
+    } catch (err) {
+        console.warn(`HEADLESS_SLIM_ERROR ${JSON.stringify({ path, error: String(err) })}`);
+        recordVendorRewriteMiss({ file, rewrite: 'headless-slim', detail: String(err) });
+        return undefined;
+    }
+}
+
 // Install synchronous onLoad transforms before session.ts loads webclient modules.
 // Uses readFileSync (never Bun.file().text()) so loading never wakes Bun's async IO threadpool on Windows.
 export function installHeadlessClientSlim(): void {
@@ -2702,20 +2726,7 @@ export function installHeadlessClientSlim(): void {
         name: 'rs-headless-client-slim',
         setup(build) {
             for (const [filter, transform] of SLIM_TRANSFORMS) {
-                build.onLoad({ filter }, args => {
-                    try {
-                        const file = args.path.split('?')[0]!;
-                        const normalized = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-                        const contents = transform(normalized);
-                        if (contents === normalized) {
-                            console.warn(`HEADLESS_SLIM_NOOP ${JSON.stringify({ file })}`);
-                        }
-                        return { contents, loader: 'ts' };
-                    } catch (err) {
-                        console.warn(`HEADLESS_SLIM_ERROR ${JSON.stringify({ path: args.path, error: String(err) })}`);
-                        return undefined;
-                    }
-                });
+                build.onLoad({ filter }, args => slimLoad(args.path, transform));
             }
         },
     });

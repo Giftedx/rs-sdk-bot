@@ -8,6 +8,7 @@
 import { plugin } from 'bun';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { recordVendorRewriteMiss } from './vendor-rewrite';
 
 export const BUNZIP_MIN_BYTES = 16 * 1024;
 export const BUNZIP_KEEP_FILES = 8;
@@ -52,15 +53,25 @@ export function bunzip2(bytes, checkMagic = false, checkCRC = false) {
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 const CACHE_DIR = resolve(repoRoot, '.practice', 'cache', 'bunzip').replace(/\\/g, '/');
 
+// One onLoad of BZip2.js. On any fault, or when the vendor file no longer holds bunzip2, it serves the vendor file
+// as it is (or, when it cannot be read here, lets Bun load it by its own path) and records a rewrite miss, which
+// refuses a later live login (vendor-rewrite.ts).
+export function bunzipLoad(file: string, dir: string): { contents: string; loader: 'js' } | undefined {
+    try {
+        const original = readFileSync(file, 'utf8'), contents = cachedBunzipSource(original, dir);
+        if (contents === original) recordVendorRewriteMiss({ file, rewrite: 'bunzip-cache', detail: 'export function bunzip2( not found' });
+        return { contents, loader: 'js' };
+    } catch (err) {
+        recordVendorRewriteMiss({ file, rewrite: 'bunzip-cache', detail: String(err) });
+        return undefined;
+    }
+}
+
 plugin({
     name: 'bunzip-cache',
     setup(build) {
-        // A throw in onLoad stops the web client from loading, so every bot would fail: on any fault serve the vendor
-        // file as it is, or (when it cannot be read here) let Bun load it by its own path.
+        // A throw in onLoad stops the web client from loading, so every bot would fail: bunzipLoad never throws.
         // Read synchronously so loading BZip2.js does not wake Bun's async IO threadpool on Windows (~32 MiB private).
-        build.onLoad({ filter: /[\\/]webclient[\\/]src[\\/]io[\\/]BZip2\.js$/ }, args => {
-            try { return { contents: cachedBunzipSource(readFileSync(args.path, 'utf8'), CACHE_DIR), loader: 'js' }; }
-            catch { return undefined; }
-        });
+        build.onLoad({ filter: /[\\/]webclient[\\/]src[\\/]io[\\/]BZip2\.js$/ }, args => bunzipLoad(args.path, CACHE_DIR));
     },
 });

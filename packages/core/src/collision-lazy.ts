@@ -8,6 +8,7 @@
 import { plugin } from 'bun';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { recordVendorRewriteMiss } from './vendor-rewrite';
 
 export function lazyCollisionSource(file: string): string {
     return `import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
@@ -102,11 +103,19 @@ export function lazyPathfindingDoorsSource(source: string): string {
         .replace(GET_DOOR_RE, 'export function getDoorAt(level: number, x: number, z: number): DoorInfo | undefined {\n    ensureDoorIndex();\n    return doorIndex.get(doorKey(level, x, z));\n}');
 }
 
+// One onLoad of a rewrite of vendor JavaScript or TypeScript. A file the rewrite leaves unchanged is served as it is
+// and recorded as a rewrite miss, which refuses a later live login (vendor-rewrite.ts).
+export function lazyLoad(file: string, rewrite: (source: string) => string): string {
+    const source = readFileSync(file, 'utf8'), out = rewrite(source);
+    if (out === source) recordVendorRewriteMiss({ file, rewrite: 'collision-lazy', detail: 'pattern not found' });
+    return out;
+}
+
 plugin({
     name: 'collision-lazy',
     setup(build) {
         build.onLoad({ filter: /[\\/]sdk[\\/]collision-data\.json$/ }, args => ({ contents: lazyCollisionSource(args.path), loader: 'js' }));
-        build.onLoad({ filter: /[\\/]rsmod-pathfinder[\\/]rsmod-pathfinder\.js$/ }, args => ({ contents: lazyRsmodSource(readFileSync(args.path, 'utf8'), args.path), loader: 'js' }));
-        build.onLoad({ filter: /[\\/]sdk[\\/]pathfinding\.ts$/ }, args => ({ contents: lazyPathfindingDoorsSource(readFileSync(args.path, 'utf8')), loader: 'ts' }));
+        build.onLoad({ filter: /[\\/]rsmod-pathfinder[\\/]rsmod-pathfinder\.js$/ }, args => ({ contents: lazyLoad(args.path, s => lazyRsmodSource(s, args.path)), loader: 'js' }));
+        build.onLoad({ filter: /[\\/]sdk[\\/]pathfinding\.ts$/ }, args => ({ contents: lazyLoad(args.path, lazyPathfindingDoorsSource), loader: 'ts' }));
     },
 });
