@@ -14,10 +14,17 @@ test('plan-32: the prep and exit steps are provisioning; the essence step (its o
     expect(prov).toEqual(['scripts/route/morytania-prep.ts', 'scripts/route/morytania-prep.ts exit']);
 });
 
-test('the gain is the items whose count rose, at the count after the step', () => {
+test('the receipt is every item held after a step that raised a count, stocked inputs included, coins excepted', () => {
     const before = new Map([[AIR, 40], [DEATH, 31], [995, 9000]]);
     const after = new Map([[AIR, 260], [DEATH, 70], [VIAL_OF_WATER, 2], [NAILS, 30], [SICKLE, 1], [995, 6200]]);
     expect(provisionGain(before, after)).toEqual({ [AIR]: 260, [DEATH]: 70, [VIAL_OF_WATER]: 2, [NAILS]: 30, [SICKLE]: 1 });
+    // The vials were stocked before the step, which bought only the sickle: the vials still enter the receipt.
+    const stocked = new Map([[VIAL_OF_WATER, 2], [995, 500]]);
+    const bought = new Map([[VIAL_OF_WATER, 2], [SICKLE, 1], [995, 300]]);
+    expect(provisionGain(stocked, bought)).toEqual({ [VIAL_OF_WATER]: 2, [SICKLE]: 1 });
+    expect(provisionHeld({ held: provisionGain(stocked, bought), at: 'x' }, id => (id === SICKLE ? 1 : 0)).held).toBe(false);
+    // A step that raised no count leaves no receipt.
+    expect(provisionGain(stocked, stocked)).toEqual({});
     expect(provisionGain(undefined, after)).toEqual({});
     expect(provisionGain(before, undefined)).toEqual({});
 });
