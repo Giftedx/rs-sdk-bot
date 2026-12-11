@@ -159,6 +159,9 @@ describe('ranged-dragons helpers', () => {
             arrow: 'iron_arrow',
             returnBy: 'teleport',
         });
+        expect(parseRangedDragonsOptions(['99', 'DRAGON_BONES_MIN=1'], {})).toMatchObject({ targetLevel: 99, dragonBonesMin: 1 });
+        expect(parseRangedDragonsOptions([], {}).dragonBonesMin).toBeUndefined();
+        expect(() => parseRangedDragonsOptions(['DRAGON_BONES_MIN=-1'], {})).toThrow();
         expect(() => parseRangedDragonsOptions(['40'], {})).toThrow();
         expect(() => parseRangedDragonsOptions(['99'], { TRIP_CAP: '15000' })).toThrow();
     });

@@ -426,6 +426,16 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Hitpoints: 99, Defence: 99, Magic: 87, Mining: 64, Herblore: 28, Thieving: 99, Agility: 82, Prayer: 81, Smithing: 87, Crafting: 22 },
         equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => i.id !== 379), ...Array.from({ length: 8 }, () => ({ id: 1891, count: 1 }))] } },
+    // A run stopped at Toban for want of a dragon bone (live IronHaggis plan-63): %itwatchtower 2 (varp 212) with Og,
+    // Grew and Toban asked (%itwatchtower_bits 213: bits 1, 3, 5 = 42), Toban's key and a dragon bone held. The script
+    // reads the journal, skips the wizard, Og's key and Grew's first talk, and uses the bone on Toban.
+    { key: 'extra:watchtower-resume-ogre-tasks', script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['itwatchtower'], timeoutMs: 900_000,
+      pass: (s: string) => ok(s) && /WT_FROM 2 og=asked grew=asked toban=asked/.test(s),
+      presetConfig: { ...PRESETS.quest_itwatchtower!,
+        skills: { Attack: 99, Strength: 99, Hitpoints: 99, Defence: 99, Magic: 87, Mining: 64, Herblore: 28, Thieving: 99, Agility: 82, Prayer: 81, Smithing: 87, Crafting: 22 },
+        equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
+        varps: { 212: 2, 213: 42 },
+        inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => i.id !== 379), { id: 2378, count: 1 }, ...Array.from({ length: 7 }, () => ({ id: 1891, count: 1 }))] } },
     { key: 'extra:legends-strict', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
       scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TRAIN=Prayer,Prayer,Prayer,Herblore'], timeoutMs: 900_000,
       pass: (s: string) => {
@@ -521,6 +531,11 @@ export function buildQuestSweepCases(): BenchCase[] {
         presetConfig: { ...preset, skills: before, ...(KITS[kit]!.noRoute ? { inventory: sharks } : {}) },
       };
     }),
+    // Shades of Mort'ton with no vial of water and no serum: the script fills the empty vials from the spawns in Herbi
+    // Flax's house at the Mort'ton sink (VIALS line), then makes the serums.
+    { key: 'extra:mortton-no-vials', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', scriptArgs: ['mortton'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_mortton!, inventory: [...(PRESETS.quest_mortton!.inventory ?? []).filter(i => i.id !== 227 && i.id !== 3410), { id: 253, count: 1 }, { id: 592, count: 1 }] },
+      pass: s => ok(s) && /^VIALS \d+ water=2 empty=0 short=0$/m.test(s) },
     { key: 'extra:herogloves-owned', script: 'scripts/aio-quester.ts', preset: 'quest_herogloves-owned', scriptArgs: ['herogloves-owned'], pass: ok, timeoutMs: 900_000 },
     { key: 'extra:herogloves-owned-sweep', script: 'scripts/aio-quester.ts', preset: 'quest_herogloves-owned', scriptArgs: ['sweep', 'herogloves-owned'], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS['quest_herogloves-owned']!, position: { x: 2726, z: 3492, level: 0 }, inventory: [], bank: PRESETS['quest_herogloves-owned']!.inventory,

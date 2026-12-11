@@ -42,6 +42,8 @@ export interface RowStep {
     prayerBones?: true;
     /** The step consumes this item id: it is skipped when the account's observed bank, pack and gear hold none. */
     needsOwnedId?: number;
+    /** With needsOwnedId: the least count the step needs to run (default 1). A bury step that keeps a reserve of N needs N + 1. */
+    needsOwnedMin?: number;
 }
 
 export type RowSpec =
@@ -55,6 +57,11 @@ export type RowSpec =
     | { gap: string };
 
 const MAGIC_SHORTBOW = 861, UNSTRUNG_MAGIC_SHORTBOW = 72, MAGIC_LOGS = 1513;
+const DRAGON_BONES = 536;
+// The ranged-dragons route needs 100 usable arrows (MIN_ARROWS) and spends about 25 iron arrows a kill: Hickton's
+// Catherby shop (archeryshop2, 800 iron arrows) fills the account to 200, banked, before the dragon bone trip.
+export const WATCHTOWER_ARROW_STEP = 'scripts/aio-market.ts shop-buy catherby_arrows 1500 ITEMS=^Iron.arrow$ STOCK_TARGET=200 STOP_AT_TARGET=1 BANK_PACK=1 BANK_AT=0 NO_BUY_TICKS=25 FLOAT=2000 COIN_RESERVE=0 MAX_SPEND=2000';
+export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 DRAGON_BONES_MIN=1 KILLS_PER_TRIP=2 CAP=6000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow';
 const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, THIEVING_SKILL = 17;
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
 /**
@@ -372,7 +379,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             // it drops, to Prayer 99. Hosted run 48753437453 (extra:giant-bury-big-bones-99): 9.2-10.3 Prayer XP a tick; the
             // blue dragon camp is 8.2 on the bench and 3.8-5.4 live (three spawns, shared with other players). Each giant step
             // is 900 kills (about 33k ticks at 37 a kill) inside its 40k cap; PRAYER_TARGET ends it at 99 and the next steps skip.
-            { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=536 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 536 },
+            // BONE_RESERVE=1 keeps the dragon bone that Watch Tower gives Toban.
+            { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=536 BURY_HELD=1 BONE_RESERVE=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 536, needsOwnedMin: 2 },
             { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=532 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 532 },
             { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
             { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
@@ -398,6 +406,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'dwarf-cannon': { steps: [quester('dwarfcannon', 'Dwarf Cannon')], evidence: 'haggis-boards.json cannon' },
     watchtower: {
         steps: [
+            // Toban takes 1 dragon bone. A blue dragon gives one when the bank holds none.
+            { text: WATCHTOWER_ARROW_STEP, quest: 'Watch Tower', skipIfOwnedIds: [DRAGON_BONES] },
+            { text: WATCHTOWER_DRAGON_BONE_STEP, quest: 'Watch Tower', skipIfOwnedIds: [DRAGON_BONES] },
             { text: 'scripts/aio-quester.ts watchtower-prep CAP=4000', quest: 'Watch Tower' },
             { text: 'scripts/aio-quester.ts itwatchtower', quest: 'Watch Tower' },
         ],
@@ -463,12 +474,12 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/route/herb-druids.ts 99 CAP=150000 DRUID_SITE=yanille WIZARDS_VIALS=1', trains: { skill: 'Herblore', level: 99 } }],
         evidence: 'herblore-druids to Herblore 99 (Yanille chaos druids, Wizards Guild vials, secondaries)',
     },
+    // The row's coin cost (32,000, ironman-boards.json) farms only the shortfall before the steps (plan-row-live.ts
+    // coinFarmStep). A fixed 35,000-coin knight farm here picked coins the plan already holds.
     'rune-pickaxe': {
-        steps: [
-            { text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=35000 TICKS=4000"' },
-            { text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28' },
-        ], items: ['Rune pickaxe'],
-        evidence: 'knights TARGET_COINS=35000 then extra:rune-pickaxe-nurmof',
+        steps: [{ text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28' }],
+        items: ['Rune pickaxe'],
+        evidence: 'extra:rune-pickaxe-row-bank (Yanille start, banked coins) and extra:rune-pickaxe-nurmof',
     },
     'mine-zoo-iron': {
         steps: [{ text: 'scripts/route/zoo-iron.ts 99', trains: { skill: 'Mining', level: 99 } }],

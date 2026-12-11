@@ -131,8 +131,10 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     }
     // A bury step after its bones were spent (a rerun of a row that stopped part way) has nothing to do: BURY_HELD fails
     // on an empty stock, which would stop the row before its giant steps.
-    if (step.needsOwnedId !== undefined && view.ownedCounts && (view.ownedCounts.get(step.needsOwnedId) ?? 0) === 0) {
-        return { run: false, why: `item ${step.needsOwnedId} not owned` };
+    if (step.needsOwnedId !== undefined && view.ownedCounts) {
+        const have = view.ownedCounts.get(step.needsOwnedId) ?? 0;
+        const min = step.needsOwnedMin ?? 1;
+        if (have < min) return { run: false, why: have === 0 ? `item ${step.needsOwnedId} not owned` : `item ${step.needsOwnedId} owned ${have} < ${min}` };
     }
     const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
     if (owned !== undefined) return { run: false, why: `item ${owned} already owned` };
@@ -1013,7 +1015,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const runStep = async (text: string, step: RowStep | null = null) => {
         let result = await runOnce(text);
         // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).
-        for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; wait = shouldWaitOffline(result, ++reruns)) {
+        let previous: string | undefined;
+        for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; wait = shouldWaitOffline(result, ++reruns, previous)) {
             abortIfFlagged();
             if (activeSession && !activeEnded) {
                 await ctx.settle([activeSession], true, `wait-offline logout (${stage.id})`).catch(() => {});
@@ -1022,7 +1025,9 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             }
             emit(`PLAN_ROW_WAIT_OFFLINE ${JSON.stringify({ stage: stage.id, step: text, ticks: wait, rerun: reruns + 1 })}`);
             await sleepOffline(offlineWaitMs(wait), () => existsSync(ABORT_FLAG));
+            previous = result;
             result = await runOnce(text);
+            if (previous.trim() === result.trim()) emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun: reruns + 1 })}`);
         }
         abortIfFlagged();
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);

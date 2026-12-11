@@ -703,6 +703,20 @@ export function itwatchtowerJournalStage(body: string): number | undefined {
     if (/I can start this quest by speaking to the Watchtower wizard/i.test(text)) return 0;
     return undefined;
 }
+// The three ogre tasks of stage 2 (itwatchtower_journal.rs2:62-88): open, asked (the ogre named its price) or done.
+// Undefined until the journal shows the stage-2 heading, so an unloaded journal never reads as all open.
+export type WatchtowerOgreTask = 'open' | 'asked' | 'done';
+export type WatchtowerOgreTasks = { readonly og: WatchtowerOgreTask; readonly grew: WatchtowerOgreTask; readonly toban: WatchtowerOgreTask };
+export function itwatchtowerOgreTasks(body: string): WatchtowerOgreTasks | undefined {
+    const text = journalText(body);
+    if (!/Now I need to deal with the tribal ogres/i.test(text)) return undefined;
+    const task = (done: RegExp, asked: RegExp): WatchtowerOgreTask => done.test(text) ? 'done' : asked.test(text) ? 'asked' : 'open';
+    return {
+        og: task(/I returned Og's stolen gold/i, /Og wants me to retrieve his stolen gold|I have Og's stolen gold/i),
+        grew: task(/I knocked out one of Gorad's teeth and gave it to Grew/i, /Grew wants me to give him one of Gorad's teeth|I have one of Gorad's teeth/i),
+        toban: task(/I gave the bones to Toban/i, /Toban wants the bones of an adult dragon|I have the dragon bones; I should give them to Toban/i),
+    };
+}
 export function itwatchtowerFrom(stage: number): number | undefined {
     return stage === 1 || stage === 11 ? stage : undefined;
 }

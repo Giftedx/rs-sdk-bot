@@ -9,11 +9,11 @@ import { isLocalServer } from '../localserver';
 import { hasSimStopFile, hasStopFile, simBotsDir } from '../practice-paths';
 import type { Account, World } from '../world';
 import {
+    attachLedger,
     attachTickStallWatch,
     awaitBotReady,
     deathRecoveries,
     eatGuards,
-    ledgers,
     openHooks,
     prayerGuards,
     randomEvents,
@@ -249,9 +249,9 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         s as any,
         () => randomEvents.get(s)?.lastAction() ?? null,
         Math.max(stallLimit, 300),
-        { script: scriptId, phase: () => activeStatusPhase(name) },
+        { script: scriptId, phase: () => activeStatusPhase(name), fromLogin: true },
     );
-    ledgers.set(s, led);
+    attachLedger(s, led);
     // Random events (dryad, genie, lost axe...) and valuable ground items share one watcher (packages/core/src/randomevents.ts,
     // packages/core/src/loot.ts). RANDOM_EVENTS=0 turns the events off and LOOT_WATCH=0 the pickup; a record run never loots.
     // Death recovery needs the watcher's gate too: it starts the watcher with events and loot off.

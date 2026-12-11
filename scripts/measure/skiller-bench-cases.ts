@@ -676,6 +676,24 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return mined.ok === true && mined.totalBanked === 28 && mined.trips === 1 && mined.died === false;
       },
     },
+    // The plan row rune-pickaxe from the end of herb-druids (Yanille bank) with the planner's coins banked: 984-995
+    // ticks (hosted run 48838424072). A 35,000-coin knight farm before it made the row 2,670-3,005 ticks.
+    {
+      key: 'extra:rune-pickaxe-row-bank',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28'],
+      timeoutMs: 900_000,
+      presetConfig: {
+        position: { x: 2612, z: 3092, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Attack: 99, Strength: 99, Mining: 91, Thieving: 99, Hitpoints: 99, Defence: 99, Agility: 99 },
+        inventory: [{ id: 1265, count: 1 }],
+        bank: [{ id: 995, count: 61000 }],
+      },
+      pass: (s: string) => /^ {2}\| ESSENCE_SHOP_PICKAXE .*"bought":true/m.test(s) && /^ {2}\| RESULT ok essence /m.test(s),
+    },
     { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '66', '1500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=ardougne-zoo-iron', 'MINING_KNIFE=1'], {
       output: /"made":(\d+)/,
       presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 49, Hitpoints: 10, Prayer: 99, Magic: 59 }, inventory: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
@@ -1134,6 +1152,28 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:combat-cap-bank-walk', script: 'scripts/measure/combat-end-probe.ts', preset: 'gather_combat_druid', scriptArgs: ['capped=true', 'druid', '30', 'taverley_druid'],
       pass: s => ok(s) && !/bank return unavailable/.test(s) && loggedOutOnce(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 2933, z: 9849, level: 0 }, inventory: Array.from({ length: 28 }, () => ({ id: 227, count: 1 })) } },
+    // The Watch Tower row's dragon bone step (plan-stages.ts WATCHTOWER_DRAGON_BONE_STEP), with the dusty key in the pack.
+    // Watch Tower's dragon bone for Toban: the strict ranged-dragons route at Ranged 99 until one dragon bone is owned.
+    { key: 'extra:watchtower-dragon-bone', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'DRAGON_BONES_MIN=1', 'KILLS_PER_TRIP=2', 'CAP=6000', 'TRIP_CAP=6000', 'HOME_BANK=falador', 'RETURN_BY=walk', 'ARROW=iron_arrow'],
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons .*bones=[1-9]/.test(s),
+      timeoutMs: 600_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 70, Prayer: 45 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 500 }, { id: 1590, count: 1 }, { id: 385, count: 8 }] } },
+    // Watch Tower's arrow top-up: Hickton's Catherby shop fills 45 held iron arrows to 200, banked.
+    { key: 'extra:watchtower-iron-arrows', script: 'scripts/aio-market.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['shop-buy', 'catherby_arrows', '1500', 'ITEMS=^Iron.arrow$', 'STOCK_TARGET=200', 'STOP_AT_TARGET=1', 'BANK_PACK=1', 'BANK_AT=0', 'NO_BUY_TICKS=25', 'FLOAT=2000', 'COIN_RESERVE=0', 'MAX_SPEND=2000'],
+      presetConfig: { position: { x: 2809, z: 3441, level: 0 }, bank: [{ id: 884, count: 45 }, { id: 995, count: 15571 }] },
+      pass: s => ok(s) && /boughtTotal=155 bankedTotal=155 /.test(s), output: /ticks=(\d+) boughtTotal/, timeoutMs: 600_000 },
+    // The same step from where a Watch Tower run stops beside Toban (2576,3029): the route leaves the plateau by
+    // tobanladderdown (TOBAN_PLATEAU_TRAVEL), with the 250 coins the strict account holds there.
+    { key: 'extra:watchtower-dragon-bone-from-toban', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'DRAGON_BONES_MIN=1', 'KILLS_PER_TRIP=2', 'CAP=6000', 'TRIP_CAP=6000', 'HOME_BANK=falador', 'RETURN_BY=walk', 'ARROW=iron_arrow'],
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons .*bones=[1-9]/.test(s),
+      timeoutMs: 600_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2576, z: 3029, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 70, Prayer: 45 },
+        inventory: [{ id: 995, count: 250 }],
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 500 }, { id: 1590, count: 1 }, { id: 385, count: 8 }] } },
     { key: 'extra:combat-stale-bank', script: 'scripts/measure/combat-end-probe.ts', preset: 'gather_combat_druid', scriptArgs: ['-', 'druid', '1300', 'taverley_blue_dragon', 'MAX_KILLS=5'],
       pass: s => ok(s) && s.includes('COMBAT_BANK stale-close') && /cleanup Error: Dusty key \(1590\) required/.test(s) && !/fresh bank unavailable/.test(s) && loggedOutOnce(s),
       presetConfig: { ...PRESETS.gather_combat_druid!, position: { x: 2946, z: 3368, level: 0 }, equipment: [...PRESETS.gather_combat_druid!.equipment!, { id: 1540, count: 1, slot: 5 }] } },
@@ -1569,6 +1609,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => /ok=3 failed=0/.test(s) && /level=99 /.test(s) && !/OWN_CURSE_PLAN .*"mineNeeded":[1-9]/.test(s),
     },
+    // The IronHaggis stage 66 round 1 state: runes made, iron splash armour owned, one blue hide and a needle but no
+    // thread, at Draynor bank. The splash armour prep runs before the walk to the Ardougne fence.
+    skiller('magic', 'own-curse', 'fresh_lumbridge', ['99', '6000'], {
+      key: 'extra:magic-curse-99-own-prep-draynor',
+      timeoutMs: 600_000,
+      presetConfig: {
+        position: { x: 3092, z: 3243, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Magic: 98, Runecraft: 60, Mining: 99, Smithing: 99, Crafting: 99, Attack: 40, Hitpoints: 99, Defence: 40 },
+        equipment: [{ id: 1385, count: 1, slot: 3 }],
+        bank: [
+          { id: 1275, count: 1 }, { id: 1444, count: 1 }, { id: 1446, count: 1 },
+          { id: 1153, count: 1 }, { id: 1191, count: 1 }, { id: 1067, count: 1 }, { id: 1115, count: 1 },
+          { id: 1751, count: 1 }, { id: 1733, count: 1 }, { id: 995, count: 18080 },
+          { id: 555, count: 2000 }, { id: 559, count: 1000 },
+        ],
+      },
+      pass: s => ok(s) && /level=99 /.test(s),
+    }),
     {
       key: 'extra:magic-camelot-own-laws',
       engineEnv: { NODE_MEMBERS: 'true' },

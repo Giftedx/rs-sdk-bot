@@ -123,6 +123,38 @@ describe('OwnKillLootGuard in core loot', () => {
         expect(guard.canLoot(st(-1, [...bones(1), later]), later, 340)).toBe(false);
     });
 
+    test('plan-51 ice warrior: a contested death held by npc_arrivedelay drops when the NPC disappears; that pile is ours', () => {
+        // Live plan-51: Law rune (563) at 3057,9586, tick 287. npc_death.rs2 holds the death up to 3 ticks after the
+        // 0 hitpoint hit, then npc_del and obj_add run in one script turn.
+        const guard = createOwnKillLootGuard();
+        // The bot drops its target at the kill, so only the disappearance marks the drop tick.
+        const me = (target: number) => ({ name: 'IronHaggis', worldX: 3056, worldZ: 9584, level: 0, combat: { targetType: target >= 0 ? 'npc' : 'none', targetIndex: target } });
+        const others = [{ name: 'Rival', combatTargetType: 'npc', combatTargetIndex: 40 }];
+        const warrior = (hp: number) => ({ index: 40, id: 125, tileX: 3057, tileZ: 9586, size: 1, hp });
+        const law = { id: 563, x: 3057, z: 9586, count: 2, reachable: true, distance: 2 };
+        const st = (hp: number, ground: any[]) => ({ player: me(hp > 0 ? 40 : -1), nearbyPlayers: others, nearbyNpcs: hp >= 0 ? [warrior(hp)] : [], groundItems: ground });
+        guard.observe(st(20, []), 280);
+        guard.observe(st(0, []), 282);
+        guard.observe(st(0, []), 283);
+        guard.observe(st(0, []), 284);
+        guard.observe(st(-1, [law]), 285);
+        expect(guard.canLoot(st(-1, [law]), law, 287)).toBe(true);
+    });
+
+    test('plan-51 ice warrior: a pile that shows two ticks after the contested NPC disappears is not ours', () => {
+        const guard = createOwnKillLootGuard();
+        const me = { name: 'IronHaggis', worldX: 3058, worldZ: 9569, level: 0, combat: { targetType: 'npc', targetIndex: 41 } };
+        const others = [{ name: 'Rival', combatTargetType: 'npc', combatTargetIndex: 41 }];
+        const st = (hp: number, ground: any[]) => ({ player: me, nearbyPlayers: others, nearbyNpcs: hp >= 0 ? [{ index: 41, id: 125, tileX: 3059, tileZ: 9569, size: 1, hp }] : [], groundItems: ground });
+        const revealed = { id: 563, x: 3059, z: 9569, count: 2, reachable: true, distance: 1 };
+        guard.observe(st(10, []), 460);
+        guard.observe(st(0, []), 461);
+        guard.observe(st(-1, []), 463);
+        guard.observe(st(-1, []), 464);
+        guard.observe(st(-1, [revealed]), 465);
+        expect(guard.canLoot(st(-1, [revealed]), revealed, 466)).toBe(false);
+    });
+
     test('a contested NPC this bot never engaged stays blocked', () => {
         const guard = createOwnKillLootGuard();
         const me = { name: 'IrnBru', worldX: 3100, worldZ: 9830, level: 0, combat: { targetType: 'none', targetIndex: -1 } };
@@ -350,8 +382,16 @@ describe('OwnKillLootGuard in core loot', () => {
         session.stepTick(101);
         expect(canSessionLootGroundItem(session, { id: 2138, x: 3234, z: 3298, reachable: true })).toBe(true);
 
+        // A plan-row step queries through a Proxy of the session (borrowSession) that shares its client.
+        const borrowed = new Proxy(session, {});
+        expect(ownKillLootGuardOf(borrowed)).toBe(handle.guard);
+        expect(canSessionLootGroundItem(borrowed, { id: 2138, x: 3231, z: 3300, reachable: true })).toBe(false);
+        expect(canSessionLootGroundItem(borrowed, { id: 2138, x: 3234, z: 3298, reachable: true })).toBe(true);
+        expect(attachOwnKillLootGuard(borrowed).guard).toBe(handle.guard);
+
         // Stopping guard restores unguarded behavior
         handle.stop();
+        expect(canSessionLootGroundItem(borrowed, { id: 2138, x: 3231, z: 3300, reachable: true })).toBe(true);
         expect(canSessionLootGroundItem(session, { id: 2138, x: 3231, z: 3300, reachable: true })).toBe(true);
 
         // Matches both reason-tagged direct replies and message-only bot.pickupItem replies

@@ -126,6 +126,7 @@ export {
     mixedOreCombatProblem,
     oreDamageEvidence,
     oreStalled,
+    planEssenceShopPickaxe,
     progressiveMiningProfile,
     readEscortRoute,
     reconcileOrePickaxeAtBank,
