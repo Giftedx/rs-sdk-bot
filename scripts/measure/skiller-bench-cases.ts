@@ -480,6 +480,31 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return mined.ok === true && mined.totalMined === 56 && mined.totalBanked === 56 && mined.trips === 2 && mined.died === false;
       },
     })),
+    // The Priest in Peril supply (50 Rune essence, quest-priestperil.ts): ESSENCE_BANK_TARGET stops at the bank count and
+    // cuts the last trip, from an empty bank (28 + 22) and from a part-filled bank (20). Compare extra:essence-28-trip.
+    ...([
+      ['extra:essence-bank-target-50-from-0', 0, 50, 2],
+      ['extra:essence-bank-target-50-from-30', 30, 20, 1],
+    ] as const).map(([key, start, mine, trips]) => ({
+      key,
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 ESSENCE_BANK_TARGET=50 -- mining essence 1200 28'],
+      presetConfig: {
+        position: { x: 3253, z: 3420, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Attack: 40, Mining: 99, Runecraft: 99, Magic: 99, Agility: 99, Hitpoints: 99, Defence: 99 },
+        equipment: [{ id: 1275, count: 1, slot: 3 }],
+        ...(start > 0 ? { bank: [{ id: 1436, count: start }] } : {}),
+      },
+      pass: (s: string) => {
+        const gather = s.match(/^ {2}\| RESULT ok essence (.+)$/m)?.[1];
+        if (!gather || !/^RESULT ok chain rounds=1 ok=1 failed=0\r?$/m.test(s)) return false;
+        const mined = JSON.parse(gather);
+        return mined.ok === true && mined.totalMined === mine && mined.totalBanked === mine && mined.trips === trips
+          && mined.bankEssence === 50 && mined.died === false;
+      },
+    })),
     // Strict ring of dueling legs: gold ore (2 rocks a site, rock_respawnrate 200, so the trip waits for respawns), gold
     // bars (the worker keeps 1 ore back), emerald rings at the Al Kharid furnace. Enchanting is
     // extra:same-enchant-emerald; cosmic runes are extra:essence-28-distentor plus extra:rc-cosmic-zanaris.
@@ -746,6 +771,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { ...skiller('foraging', 'feathers', 'fresh_lumbridge', ['TARGET=300', 'TICKS=3000'], { output: /gained=(\d+)/,
       presetConfig: { position: { x: 3228, z: 3297, level: 0 }, skills: { Attack: 70, Strength: 70, Defence: 70, Hitpoints: 70 } } }), key: 'extra:feathers-strict-300', timeoutMs: 900_000 },
     skiller('foraging', 'spawn', 'fresh_lumbridge', ['1059', '1', 'TICKS=600'], { presetConfig: { position: { x: 3094, z: 3491, level: 0 } } }),
+    // The Waterfall row's Witch's House cheese step (plan-stages.ts WITCH_CHEESE_STEP) from Doric's tile at 10 HP, where the
+    // Doric row ends: the cheese spawn in Draynor and the bank 18 tiles from it.
+    { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['1985', '1', 'TICKS=800'], { presetConfig: { position: { x: 2952, z: 3451, level: 0 } } }), key: 'extra:witch-cheese-from-doric' },
     skiller('foraging', 'care', 'quest_misc_weed', ['miscellania', '1', '200']),
     skiller('foraging', 'miscellania-coffer', 'fresh_lumbridge', ['1000', '200'], { presetConfig: { position: { x: 2500, z: 3857, level: 1 }, coins: 5000, varps: { 359: 100, 361: 1367343104, 362: -1073741824, 188: 15, 347: 10 } } }),
     skiller('foraging', 'qol', 'fresh_lumbridge', ['prayer', '0', '10', '40'], { presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Prayer: 43 } } }),
@@ -762,6 +790,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: `extra:knights-55-${mode}`,
       presetConfig: { ...PRESETS.goldfarm_knights!, skills: { Thieving: 55, Hitpoints: 40 },
         inventory: [...Array.from({ length: 10 }, () => ({ id: 379, count: 1 })), ...(mode === 'base' ? [] : [{ id: 314, count: 2000 }, { id: 52, count: 2000 }])] },
+    })),
+    // The thieve-knights plan row as IronHaggis starts it (Thieving 68, Hitpoints 99) to Thieving 99, with the stun
+    // relog off and on (STUN_RELOG, runGoldfarmKnights). ticks= counts logged-in ticks only, the board time.
+    ...(['off', 'relog'] as const).map(mode => ({
+      ...skiller('thieving', 'knights', 'goldfarm_knights', ['TARGET_LEVEL=99', 'TICKS=6000', `STUN_RELOG=${mode === 'off' ? '0' : 'auto'}`], { output: /xpPerTick=([\d.]+)/ }),
+      key: `extra:thieve-knights-68-99-${mode}`,
+      timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.goldfarm_knights!, skills: { Thieving: 68, Hitpoints: 99 },
+        inventory: Array.from({ length: 20 }, () => ({ id: 379, count: 1 })) },
     })),
     { ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TICKS=600'], { output: /stolen=(\d+)/ }), key: 'extra:goldfarm-stall',
       presetConfig: { position: { x: 2654, z: 3304, level: 0 }, skills: { Thieving: 99, Hitpoints: 40 } } },
@@ -1769,6 +1806,45 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":119,/.test(s),
     },
+    // The A/B pair of extra:smith-furnace-ab-iron: the same Smithing 96 to 99 from the Ardougne south bank, with Superheat
+    // on the walk from the zoo rocks in place of the Al Kharid furnace (205 bars, one nature rune each).
+    {
+      key: 'extra:smith-superheat-ab-iron',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/smith-iron-furnace.ts 99 0 iron SUPERHEAT=1'],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 },
+        skills: { Mining: 99, Smithing: 96, Magic: 66, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82, Agility: 75 },
+        bank: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 1387, count: 1 }, { id: 561, count: 205 }, { id: 995, count: 100 }],
+      },
+      pass: s => /ok=1 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"barsSuperheated":205,/.test(s),
+    },
+    // The candidate row smith-superheat-shop-99 (scripts/ironman-live-run/plan-stages.ts; plan-stages.test.ts holds the
+    // steps equal): Magic Guild staff of fire and 794 nature runes, then the zoo iron Superheat loop to Smithing 99 with
+    // 119 bars kept, from about the state the plan reaches its Smithing row in (Smithing 83 = 329,063 XP against
+    // IronHaggis's 328,860; Mining 61; Magic 66 for the guild door).
+    {
+      key: 'extra:smith-superheat-shop-99',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: [
+        'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000',
+        'scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=794 STOP_AT_TARGET=1 MAX_ITEMS=794 MAX_SPEND=71000 FLOAT=71000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000',
+        'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1',
+      ],
+      timeoutMs: 1_500_000,
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 },
+        skills: { Mining: 61, Smithing: 83, Magic: 66, Attack: 70, Strength: 70, Defence: 60, Hitpoints: 60, Agility: 40 },
+        bank: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 75000 }],
+      },
+      pass: s => /ok=3 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":119,/.test(s),
+    },
     // Strict rune-axe worker from bank-staged bronze pickaxe + knife + log (pre-rune-pickaxe route order).
     {
       key: 'extra:rune-axe-route',
@@ -1801,6 +1877,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 2351, count: 106 }, { id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1359, count: 1 }],
       },
       pass: s => ok(s) && /arrows-own \{.*"ironArrows":15(?:7[89]|[89]\d)/.test(s),
+    },
+    // The same worker with 10,000 coins: it buys Gerrant's feathers before the chicken pen.
+    {
+      key: 'extra:arrows-own-1578-coins',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/arrows-own.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['1578'],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3185, z: 3436, level: 0 },
+        skills: { Fletching: 15, Woodcutting: 99, Smithing: 99, Attack: 70, Strength: 70, Defence: 70, Hitpoints: 70 },
+        bank: [{ id: 2351, count: 106 }, { id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1359, count: 1 }, { id: 995, count: 10000 }],
+      },
+      pass: s => ok(s) && /FEATHER_SHOP \{.*"bought":[1-9]/.test(s) && /arrows-own \{.*"ironArrows":15(?:7[89]|[89]\d)/.test(s),
     },
   ];
 }

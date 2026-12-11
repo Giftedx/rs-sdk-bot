@@ -11,7 +11,11 @@ import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
-import { CURSE_SHOP_BODY, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, STRICT_SWEEP_ENV, allStageTables, parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable } from './plan-stages';
+import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
+import {
+    CHEESE, CURSE_SHOP_BODY, LEATHER_GLOVES, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable,
+    type RowStep,
+} from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -36,6 +40,27 @@ describe('the optimized-order stage plan', () => {
         expect(Object.keys(PLAN_ROWS).filter(k => k !== START_ROW && !ids.has(k) && !PLAN_CANDIDATE_ROWS.has(k))).toEqual([]);
         for (const id of PLAN_CANDIDATE_ROWS) expect(ids.has(id)).toBe(false);
         for (const id of ids) expect(PLAN_ROWS[id]).toBeDefined();
+    });
+
+    test('smith-superheat-shop-99 buys a staff of fire and a nature rune a bar, waits logged out on an empty shelf, and its bench case plays its steps', () => {
+        const plan = planSmithFurnaceLoop({ xpNow: SUPERHEAT_SHOP_FROM_XP, barsHave: 0, oresHave: 0, reserveIronBars: 119, superheat: true });
+        expect(SUPERHEAT_SHOP_NATURES).toBe(plan.ironBarsToSmelt);
+        expect(plan.ironOresNeeded).toBe(plan.ironBarsToSmelt);
+        const spec = PLAN_ROWS['smith-superheat-shop-99'] as { steps: { text: string; trains?: { skill: string; level: number } }[] };
+        const [staff, natures, smith] = spec.steps;
+        for (const [step, item, n] of [[staff!, 'Staff.of.fire', 1], [natures!, 'Nature.rune', SUPERHEAT_SHOP_NATURES]] as const) {
+            const parsed = parseStep(step.text);
+            expect(parsed.env.ITEMS).toBe(`^${item}$`);
+            expect(parsed.env.STOCK_TARGET).toBe(String(n));
+            expect(Number(parsed.env.OFFLINE_WAIT_TICKS)).toBeGreaterThan(0);
+            expect(parsed.args.slice(0, 2)).toEqual(['shop-buy', 'magic_guild']);
+        }
+        expect(parseStep(smith!.text).env.SUPERHEAT).toBe('1');
+        expect(smith!.trains).toEqual({ skill: 'Smithing', level: 99 });
+        const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:smith-superheat-shop-99')!;
+        expect(bench.scriptArgs).toEqual(spec.steps.map(s => s.text));
+        // The bench starts at Smithing 83, whose XP needs the same bars as the plan's start XP.
+        expect(planSmithFurnaceLoop({ xpNow: xpForLevel(bench.presetConfig!.skills!.Smithing!), barsHave: 0, oresHave: 0, superheat: true }).ironBarsToSmelt).toBe(SUPERHEAT_SHOP_NATURES);
     });
 
     test('every stage runs the row module and declares an output; quest points rise to 145', () => {
@@ -311,6 +336,17 @@ describe('the row runner rules', () => {
     });
 });
 
+test('Priest in Peril essence stops on the 50-essence bank count, not on a trip count', async () => {
+    const { PLAN_ROWS, PRIEST_ESSENCE_STEP } = await import('./plan-stages');
+    type Steps = { steps: { text: string; quest?: string }[] };
+    const essence = (PLAN_ROWS['qp-morytania-chain'] as Steps).steps.filter(s => / mining essence /.test(s.text));
+    expect(essence).toEqual([{ text: PRIEST_ESSENCE_STEP, quest: 'Priest in Peril' }]);
+    expect(PRIEST_ESSENCE_STEP).toContain(' ESSENCE_BANK_TARGET=50 ');
+    expect(PRIEST_ESSENCE_STEP).not.toContain('MAX_TRIPS');
+    // The quest gives Drezel one essence per varp step from 10 to 60.
+    expect(readFileSync(join(ROOT, 'scripts/generated/quest-priestperil.ts'), 'utf8')).toContain('10-60 one per rune essence');
+});
+
 test('Watch Tower gets a dragon bone first when none is owned, and pray-finish keeps one', async () => {
     const { PLAN_ROWS, WATCHTOWER_ARROW_STEP, WATCHTOWER_DRAGON_BONE_STEP } = await import('./plan-stages');
     type Steps = { steps: { text: string; skipIfOwnedIds?: number[] }[] };
@@ -331,4 +367,32 @@ test('Watch Tower gets a dragon bone first when none is owned, and pray-finish k
     expect([c.script, ...c.scriptArgs!].join(' ')).toBe(WATCHTOWER_DRAGON_BONE_STEP);
     const a = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:watchtower-iron-arrows')!;
     expect([a.script, ...a.scriptArgs!].join(' ')).toBe(WATCHTOWER_ARROW_STEP);
+});
+
+test("the Waterfall row picks the Witch's House cheese and carries its gloves; Cook's Assistant ends at the kitchen", () => {
+    const order = loadIronmanSeeds('realistic')[0]!;
+    expect(order.indexOf('waterfall')).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf('waterfall')).toBeLessThan(order.indexOf('witchs-house'));
+    const [cheese, sweep] = (PLAN_ROWS.waterfall as { steps: RowStep[] }).steps;
+    expect(cheese).toEqual(WITCH_CHEESE_STEP);
+    // No quest key: the step's output is the cheese, and it runs in a row before Witch's House.
+    expect(cheese!.quest).toBeUndefined();
+    const parsed = parseStep(cheese!.text);
+    expect(parsed.script).toBe('scripts/aio-skiller.ts');
+    expect(parsed.args.slice(0, 4)).toEqual(['foraging', 'spawn', String(CHEESE), '1']);
+    const owned = parseStatusView({ name: 'Iron', bank: [{ id: CHEESE, name: 'Cheese', count: 1 }] }, 'Iron');
+    expect(stepDecision(cheese!, owned)).toEqual({ run: false, why: `item ${CHEESE} already owned` });
+    expect(stepDecision(cheese!, view()).run).toBe(true);
+    expect(parseStep(sweep!.text).env.QUEST_SWEEP_CARRY).toBe(`${LEATHER_GLOVES}:1`);
+    expect(sweep!.quest).toBe('Waterfall Quest');
+    const [cook] = (PLAN_ROWS['cooks-assistant'] as { steps: RowStep[] }).steps;
+    expect(parseStep(cook!.text).env.COOK_ROUTE_END_KITCHEN).toBe('1');
+});
+
+test("the bench cases run the Waterfall row's cheese step and the strict sweep environment", async () => {
+    const { buildSkillerAndWorkerCases } = await import('../measure/skiller-bench-cases');
+    const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:witch-cheese-from-doric')!;
+    expect([c.script, ...c.scriptArgs!].join(' ')).toBe(WITCH_CHEESE_STEP.text);
+    const { STRICT_SWEEP_CASE_ENV } = await import('../measure/quest-sweep-cases');
+    expect(STRICT_SWEEP_CASE_ENV).toEqual(STRICT_SWEEP_ENV);
 });

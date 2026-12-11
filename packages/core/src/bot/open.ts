@@ -37,6 +37,7 @@ import {
 } from './rules';
 import { finish } from './settle';
 import { currentHostedScope } from './host-scope';
+import { RELOG_REOPEN, setRelogHook } from './relog';
 import { appendShopSeen, shopSeenWatcher } from '../shop-seen';
 
 const NO_GUARD_SCRIPT_RE = /^quest|microbot/i;
@@ -412,5 +413,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     if (process.env.SIM_LOCKSTEP !== '1') {
         ensureLiveGcTimer();
     }
+    // A relog (relog.ts) logs in again with the same options, so the script's stop callbacks follow the new session.
+    setRelogHook(s, RELOG_REOPEN, () => openBot(name, opts));
     return s;
 }
