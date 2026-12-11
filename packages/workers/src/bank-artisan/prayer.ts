@@ -9,6 +9,7 @@ import { ferryWalk } from '../logistics/walk';
 import { depositItemsBatchFast, hasDirectChannel, reserveUserEvents, withdrawItemsBatchFast } from './burst';
 import { xpForLevel } from './catalog';
 import { walkCloseBank } from './magic';
+import { combatDescend } from '../combat/melee-gather';
 
 const BONE = 526;
 const PRAYER = 14;
@@ -57,15 +58,37 @@ export function prayerBank(p: { worldX: number; worldZ: number; level: number })
     throw Error('no prayer progress: unsupported ordinary bank entry');
 }
 
+const PRAYER_BANKS = [{ x: 2655, z: 3283 }, { x: 2619, z: 3332 }, { x: 2725, z: 3493 }, { x: 3185, z: 3436 }, { x: 3253, z: 3420 }, { x: 3092, z: 3243 }];
+
+// The bank for a run that starts anywhere: the prayerBank entry, else the nearest known bank. A start underground
+// (z >= 6400, such as after a disconnect in a dungeon) counts at its surface tile; the router walks out.
+export function prayerTravelBank(p: { worldX: number; worldZ: number; level: number }) {
+    try {
+        return prayerBank(p);
+    } catch {
+        const z = p.worldZ >= 6400 ? p.worldZ - 6400 : p.worldZ;
+        const d = (b: { x: number; z: number }) => Math.max(Math.abs(p.worldX - b.x), Math.abs(z - b.z));
+        return PRAYER_BANKS.reduce((best, b) => (d(b) < d(best) ? b : best));
+    }
+}
+
 type Approach = (s: Session, points: PathPoint[], cap: number, stop: () => boolean) => Promise<boolean>;
 
 const approach: Approach = async (s, points, cap, stop) => {
     const last = points.at(-1)!;
+    // An upstairs start walks down first by the stair walk the combat travel uses (the router alone stalls at the
+    // Camelot Castle chapel door, 2750,3495).
+    try {
+        await combatDescend(s, stop);
+    } catch (e) {
+        console.log(`PRAYER_DESCEND_FAILED ${(e as Error).message}`);
+        return false;
+    }
     const p = s.sdk.getState()?.player;
     if (
         points.length === 1
         && p
-        && Math.max(Math.abs(p.worldX - last.x), Math.abs(p.worldZ - last.z)) > 60
+        && (p.level !== 0 || Math.max(Math.abs(p.worldX - last.x), Math.abs(p.worldZ - last.z)) > 60)
         && !(await ferryWalk(s, { x: last.x, z: last.z, level: 0 }, async (tile, planBudgetMs) =>
             goTo(s, await getWorld(), tile, accountOf(s), { legTimeoutTicks: 100, planBudgetMs }),
         )).ok
@@ -112,7 +135,7 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
     const initialHp = hp();
     const initialLevel = level();
     if (!p0) throw new Error('no prayer progress: unknown entry');
-    const bank = prayerBank(p0);
+    const bank = prayerTravelBank(p0);
     const nearBank = () => {
         const p = state()?.player;
         return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - bank.x), Math.abs(p.worldZ - bank.z)) <= 2;
@@ -148,7 +171,8 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
         const p = state()?.player;
         hpMin = Math.min(hpMin, hp());
         if (sessionDied(p0, p)) died = true;
-        if (hp() < initialHp || !p || p.level !== 0 || (!travelling && !nearBank())) unsafe = true;
+        // Bank travel may cross floors (an upstairs start); bank work runs on the ground floor beside the bank.
+        if (hp() < initialHp || !p || (!travelling && (p.level !== 0 || !nearBank()))) unsafe = true;
     });
     void s.ended?.then(() => { ended = true; });
     const over = () => ended || died || unsafe || stopped() || s.tick() - start >= o.cap;
@@ -211,7 +235,7 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
         if (travelling) {
             if (over()) throw Error('no prayer progress: stopped before bank travel');
             await s.bot.dismissBlockingUI();
-            const points: PathPoint[] = p0.worldX >= 3180
+            const points: PathPoint[] = p0.worldX >= 3180 && p0.level === 0 && p0.worldZ < 6400 && bank.x === 3092
                 ? [{ x: 3180, z: 3270, tol: 2 }, { x: 3140, z: 3270, tol: 2 }, { x: 3100, z: 3270, tol: 2 }, { x: 3089, z: 3266, tol: 2 }, { x: 3092, z: 3250, tol: 1 }, { ...bank, tol: 1 }]
                 : [{ ...bank, tol: 1 }];
             if (!await walk(s, points, Math.min(400, o.cap - (s.tick() - start)), over) || !nearBank() || over()) {
