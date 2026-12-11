@@ -525,6 +525,11 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:herogloves-owned-sweep', script: 'scripts/aio-quester.ts', preset: 'quest_herogloves-owned', scriptArgs: ['sweep', 'herogloves-owned'], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS['quest_herogloves-owned']!, position: { x: 2726, z: 3492, level: 0 }, inventory: [], bank: PRESETS['quest_herogloves-owned']!.inventory,
         equipment: [{ id: 1163, count: 1, slot: 0 }, { id: 1127, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }] } },
+    // Goblin Diplomacy from Lumbridge with no goblin mail: the three mail come from the Goblin Village goblins (10 of 128,
+    // goblin.rs2 goblin_village_drop_table), not the Lumbridge ones (5 of 128).
+    { key: 'extra:sweep-gobdip-lumbridge', script: 'scripts/aio-quester.ts', preset: 'quest_gobdip', scriptArgs: ['sweep', 'gobdip'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_gobdip!, position: { x: 3222, z: 3218, level: 0 }, inventory: (PRESETS.quest_gobdip!.inventory ?? []).filter(i => i.id !== 288) },
+      pass: s => ok(s) && /^QUEST_SWEEP_KILLS \{"item":288,"at":\{"x":29[4-6]\d,"z":3[45]\d\d,/m.test(s) },
   ];
 }
 
