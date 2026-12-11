@@ -105,6 +105,15 @@ async function opUntilLoc(
 // its own end: the north end from the south side answers "I can't reach that!".
 export const YANILLE_BARS_NORTH_Z = 9494;
 export const YANILLE_BARS_SOUTH_Z = 9489;
+// The balancing ledge (loc 2303, maps/m40_148.jm2 local 20,41 and 20,47) has a south end at 2580,9513 and a north end
+// at 2580,9519. From the south the bot stands on 2580,9512 and operates the south end; any other tile does nothing
+// (areas/area_yanille/scripts/agility_dungeon.rs2:30-48). From the north it operates the north end.
+export const YANILLE_LEDGE_SOUTH_STAND = { x: 2580, z: 9512 };
+export function pickYanilleLedge<L extends { id: number; x: number; z: number; name?: string }>(locs: readonly L[], fromSouth: boolean): L | undefined {
+    const endZ = fromSouth ? 9513 : 9519;
+    return locs.find(l => l.x === 2580 && l.z === endZ && (l.id === 2303 || /balancing ledge/i.test(l.name ?? '')));
+}
+
 export function pickYanilleBars<L extends { id: number; z: number; name?: string }>(locs: readonly L[], fromSouth: boolean): L | undefined {
     const endZ = fromSouth ? YANILLE_BARS_SOUTH_Z : YANILLE_BARS_NORTH_Z;
     return locs.find(l => l.z === endZ && (l.id === 2321 || /monkeybars/i.test(l.name ?? '')));
@@ -132,10 +141,10 @@ export async function exitYanilleAgilityDungeon(q: QuestPrepHandle): Promise<voi
         if (bars) await q.opLoc(bars, 1);
         await q.waitUntil(() => z(q) >= 9494, 10);
     }
-    await q.walk('to balancing ledge back', [{ x: 2580, z: 9513, tol: 0 }]);
+    await q.walk('to balancing ledge back', [{ ...YANILLE_LEDGE_SOUTH_STAND, tol: 0 }]);
     for (let i = 0; i < 8 && z(q) < 9520; i++) {
         await q.guard('balancing ledge back');
-        const ledge = q.findLoc((l: any) => l.id === 2303 || (/balancing ledge/i.test(l.name ?? '') && l.x === 2580 && l.z === 9519));
+        const ledge = q.findLoc((l: any) => pickYanilleLedge([l], true) !== undefined);
         if (ledge) await q.opLoc(ledge, 1);
         await q.waitUntil(() => z(q) >= 9520, 10);
     }
@@ -316,7 +325,7 @@ async function acquireLockpickAndMagicGuild(
             await q.waitUntil(() => z(q) < 9550, 8);
             await q.walk('back ledge', [{ x: 2580, z: 9520, tol: 0 }]);
         }
-        const ledge = q.findLoc((l: any) => l.id === 2303 || (/balancing ledge/i.test(l.name ?? '') && l.x === 2580 && l.z === 9519));
+        const ledge = q.findLoc((l: any) => pickYanilleLedge([l], false) !== undefined);
         if (ledge) await q.opLoc(ledge, 1);
         await q.waitUntil(() => z(q) <= 9514 || z(q) > 9550, 10);
     }
