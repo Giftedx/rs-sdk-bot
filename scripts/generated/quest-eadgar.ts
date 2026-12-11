@@ -177,8 +177,12 @@ try {
         await q.walk('to secret door', [{ x: SECRET.x, z: SECRET.z - 1, tol: 1 }]);
         await op('secret door', SECRET, () => z() > 10000);
     };
+    // A jN start that ends its walk on level 0 (resumeL0) goes up from there for its first block only; every later block
+    // comes from Eadgar's cave. Any climb from level 0 clears it.
+    let resumeL0 = false;
     // Level 0 (back part) to level 1 west of the prison door.
     const l0ToL1 = async () => {
+        resumeL0 = false;
         await q.walk('to l0 stairs', [{ x: L0_STAIRS.x, z: L0_STAIRS.z - 1, tol: 1 }]);
         await op('l0 stairs', L0_STAIRS, () => lv() === 1);
         await q.walk('to prison door in', [{ x: PRISON_DOOR.x, z: PRISON_DOOR.z, tol: 0 }]);
@@ -277,6 +281,7 @@ try {
             await toEadgar();
         }
         if (R === 100) await l0ToL1();
+        resumeL0 = R !== 70 && R !== 101 && lv() === 0 && z() > 10000;
         q.milestone(`resume ${R}`);
     }
     if (from('start')) {
@@ -320,7 +325,7 @@ try {
     }
     if (from('rack1')) {
         // 4. The parrot under the rack in the prison (60).
-        if (R) await l0ToL1();
+        if (resumeL0) await l0ToL1();
         else await eadgarToL1();
         await l1ToL0();
         await toRack();
@@ -361,7 +366,7 @@ try {
     if (from('rack2')) {
         // 8. The parrot back from the rack (86), Eadgar's fake man (87, queued).
         if (!done(86)) {
-            if (R) await l0ToL1();
+            if (resumeL0) await l0ToL1();
             else await eadgarToL1();
             await l1ToL0();
             await toRack();
@@ -377,7 +382,7 @@ try {
     }
     if (from('fakeman')) {
         // 9. Burntmeat takes the fake man (90); the drawer's fake bottom holds the storeroom key.
-        if (R) await l0ToL1();
+        if (resumeL0) await l0ToL1();
         else await eadgarToL1();
         await q.walk('to burntmeat', [{ x: BURNTMEAT.x, z: BURNTMEAT.z + 1, tol: 2 }]);
         if (!done(90)) {
