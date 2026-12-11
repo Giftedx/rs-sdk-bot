@@ -143,8 +143,8 @@ function horror(position: { x: number; z: number; level?: number }, varps: Recor
 // Regicide (scripts/generated/quest-regicide.ts): Underground Pass done (161 = 10; %ibanmulti 162 as a finished run
 // leaves it: the doll bits 1-4, the 4 orbs 5-8, the cat 9, started 11, the 3 badges and the horn thrown 14-16 and 18,
 // Koftik 17, the grid path 22-31), %regicide_quest (328) 1 with the King's summons (3206). Worn: the rune set. Helper
-// items (tradeable): a shortbow and 2 iron fire arrows (2532) with a tinderbox for the bridge rope (one per crossing of
-// the pass), a rope (the second one in the bank), a spade for the cell mud, a pestle and mortar, an empty pot, a
+// items (tradeable): a shortbow and 2 iron arrows (884) with a tinderbox for the bridge rope (one per crossing of the
+// pass; Koftik at the bridge gives the damp cloth that makes each a fire arrow), a rope (the second one in the bank), a spade for the cell mud, a pestle and mortar, an empty pot, a
 // limestone, 4 balls of wool, runes for a Falador and two Ardougne teleports, 10 sharks; in the Falador bank: 8 coal for
 // the still, the second rope, a cooked rabbit for the catapult guard, 20 sharks.
 const IBAN_DONE = 1022 + 2048 + 114688 + 131072 + 262144 + (333 << 22);
@@ -222,7 +222,7 @@ export const LONG_PRESETS: Record<string, SaveConfig> = {
     quest_misc_pen: misc({ x: 2506, z: 3865, level: 1 }, { 359: 70, 361: MISC_FULL, 362: MISC_V2 }, [2351, 1511, 3896]),
 
     // In King Lathas's room, level 1 of Ardougne castle.
-    quest_regicide: rg({ x: 2577, z: 3292, level: 1 }, 1, [3206, [2532, 2], 954, ...RG_TRAV, 1759, 1759, 1759, 1759, ...RG_RUNES]),
+    quest_regicide: rg({ x: 2577, z: 3292, level: 1 }, 1, [3206, [884, 2], 954, ...RG_TRAV, 1759, 1759, 1759, 1759, ...RG_RUNES]),
     // Debug (RG_FROM=tir1): at the temple exit in Tirannwn, %regicide_quest 2.
     quest_regicide_tir1: rg({ x: 2312, z: 3216 }, 2, [2532, ...RG_TRAV, 1759, 1759, 1759, 1759, ...RG_RUNES]),
     // Debug (RG_FROM=t8): beside the tracker, %regicide_quest 8, the 2 barrels and the cloth.

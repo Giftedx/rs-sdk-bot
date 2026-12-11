@@ -9,6 +9,8 @@ import {
     VIKING_RESERVED_FOOD,
     VIKING_SPOTS,
     shouldAttackDraugen,
+    locateRepeats,
+    DRAUGEN_CYCLE_REPEATS,
 } from './quest-viking';
 import { wildernessLevel } from '../../packages/core/src/prayer-guard';
 
@@ -54,4 +56,12 @@ describe('The Fremennik Trials quest script', () => {
             expect(wildernessLevel(spot.x, spot.z)).toBe(0);
         }
     });
+});
+
+test('a Draugen search that walks back and forth along a fence counts as stuck', () => {
+    // The locate tiles of a search held at x=2664 west of the Seers forest.
+    const fence = ['2665,3596', '2663,3588', '2664,3585', '2664,3585', '2664,3585', '2665,3593', '2664,3597', '2664,3597', '2664,3597'];
+    expect(locateRepeats(fence)).toBeGreaterThanOrEqual(DRAUGEN_CYCLE_REPEATS);
+    // A search that moves to a new tile at each locate is not stuck.
+    expect(locateRepeats(['2660,3590', '2672,3592', '2684,3594', '2696,3596', '2700,3600', '2704,3604', '2708,3608', '2712,3612'])).toBe(0);
 });

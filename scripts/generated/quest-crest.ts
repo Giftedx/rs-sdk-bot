@@ -26,6 +26,7 @@ const JOHNATHON = { x: 3279, z: 3503 };                   // level 1, Jolly Boar
 const TRAPDOOR = { x: 3097, z: 3468 };                    // Edgeville dungeon, to 3096,9867
 const CHRONOZON = { x: 3087, z: 9937 };
 const GATE = { x: 3268, z: 3227 };                        // Al Kharid toll gate (border_gate.rs2, 10 coins)
+const DOMMIK = { x: 3322, z: 3193 };                      // Dommik's Crafting Store, ring and necklace moulds
 const ITEM = {
     fish: [373, 365, 361, 329, 315], bar: 2365, ruby: 1603, ringMould: 1592, neckMould: 1597, ring: 773, neck: 774,
     anti: [2446, 175, 177, 179], avanPiece: 779, calebPiece: 780, johnPiece: 781, crest: 782, steel: 778, gold: 776,
@@ -93,6 +94,18 @@ try {
     }
     if (FROM < 8 && (!q.has(ITEM.ring) || !q.has(ITEM.neck))) {
         await intoAlKharid();
+        // The sweep stages no moulds (sweep-needs.ts QUEST_OPTIONAL): Dommik sells them here in Al Kharid.
+        const moulds = [[ITEM.ringMould, /^ring mould$/i], [ITEM.neckMould, /^necklace mould$/i]] as const;
+        if (moulds.some(([id]) => !q.has(id))) {
+            await q.walk('to dommik', [{ x: DOMMIK.x, z: DOMMIK.z, tol: 2 }]);
+            for (let i = 0; i < 3 && moulds.some(([id]) => !q.has(id)); i++) {
+                const shop = await q.s.bot.openShop(/^dommik$/i);
+                if (!shop.success) { await q.waitTicks(2); continue; }
+                for (const [id, name] of moulds) if (!q.has(id)) { await q.s.bot.buyFromShop(name, 1); await q.waitUntil(() => q.has(id), 6); }
+                await q.s.bot.closeShop();
+            }
+            if (moulds.some(([id]) => !q.has(id))) await q.fail('no ring or necklace mould from dommik');
+        }
         await q.walk('to furnace', [{ x: 3275, z: 3186, tol: 3 }]);
         const furnace = () => named(/^furnace$/i);
         if (!furnace()) console.log(`WARN no furnace: ${q.locs().slice(0, 12).map((l: any) => `${l.name}@${l.x},${l.z}`).join(' ')}`);

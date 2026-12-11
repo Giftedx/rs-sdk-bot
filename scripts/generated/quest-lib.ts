@@ -338,8 +338,11 @@ export const retreatTeleportsFor = (first: string | undefined, blocked: boolean)
     blocked ? [] : first ? [first, ...RETREAT_TELEPORTS.filter(c => c !== first)] : RETREAT_TELEPORTS;
 // The walk tiles of a retreat: straight away from the foe first, then the seven other directions, each at RETREAT_TILES,
 // half of it and 8 tiles. The client refuses a tile with no path ("Failed to walk"), so the retreat sends the next one.
+// With no foe seen, the first direction is east, or south inside the Wilderness: the Wilderness level falls to the south
+// (danger.ts wildernessLevel), and an east walk keeps the same level and the same attackers.
 export const retreatTiles = (at: { x: number; z: number }, foe: { x: number; z: number } | undefined, far = 30): { x: number; z: number }[] => {
-    let dx = foe ? Math.sign(at.x - foe.x) : 1, dz = foe ? Math.sign(at.z - foe.z) : 0;
+    const wild = !foe && wildernessLevel(at.x, at.z) > 0;
+    let dx = foe ? Math.sign(at.x - foe.x) : wild ? 0 : 1, dz = foe ? Math.sign(at.z - foe.z) : wild ? -1 : 0;
     if (!dx && !dz) dx = 1;
     const ring: [number, number][] = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
     const start = ring.findIndex(([x, z]) => x === dx && z === dz);

@@ -134,6 +134,19 @@ export function shouldAttackDraugen(targetIndex: number, nowTick: number, lastIn
     return targetIndex !== lastIndex || nowTick - lastAttackTick >= 5 || !inCombat;
 }
 
+// Repeated tiles among the last DRAUGEN_CYCLE_WINDOW locate tiles. A bot that a fence holds walks back and forth
+// along it (2664,3573-3597 west of the Seers forest) and never stands on one tile 4 locates running.
+export const DRAUGEN_CYCLE_WINDOW = 8, DRAUGEN_CYCLE_REPEATS = 4;
+export function locateRepeats(history: readonly string[]): number {
+    const seen = new Set<string>();
+    let repeats = 0;
+    for (const at of history.slice(-DRAUGEN_CYCLE_WINDOW)) {
+        if (seen.has(at)) repeats++;
+        seen.add(at);
+    }
+    return repeats;
+}
+
 export async function runQuestViking(): Promise<void> {
 const q = await openQuest({ cap: 24000, eatAt: 40, food: [...VIKING_FOOD_IDS], reservedFood: VIKING_RESERVED_FOOD, burst: true });
 const FROM = q.stageName('VK_FROM', STAGES);
@@ -326,8 +339,9 @@ try {
         ];
         let seen = false, stuck = 0, locateSteps = 0, spawns = 0, minX = 2610, maxX = 2760, minZ = 3530, maxZ = 3730, lastGoal = '', prevAt = '';
         let candBoxes = DRAUGEN_BOXES.map(b => ({ ...b }));
+        let locateTiles: string[] = [];
         const resetBounds = () => {
-            minX = 2610; maxX = 2760; minZ = 3530; maxZ = 3730; lastGoal = '';
+            minX = 2610; maxX = 2760; minZ = 3530; maxZ = 3730; lastGoal = ''; locateTiles = [];
             candBoxes = DRAUGEN_BOXES.map(b => ({ ...b }));
         };
         while (!q.has(ITEM.talisman) && locateSteps < VIKING_LOCATE_STEPS && spawns < VIKING_DRAUGEN_SPAWNS && q.T() - draugenT0 < VIKING_DRAUGEN_PHASE_TICKS) {
@@ -398,7 +412,8 @@ try {
             const atNow = `${cx},${cz}`;
             stuck = atNow === prevAt ? stuck + 1 : 0;
             prevAt = atNow;
-            if (stuck >= 4 && !dr()) {
+            locateTiles.push(atNow);
+            if ((stuck >= 4 || locateRepeats(locateTiles) >= DRAUGEN_CYCLE_REPEATS) && !dr()) {
                 await q.walk('draugen open ground', [{ x: 2688, z: 3630, tol: 4 }]);
                 stuck = 0; prevAt = ''; resetBounds(); continue;
             }

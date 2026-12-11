@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildHeroPrepPackRequests, HERO_COIN_RESERVE, HERO_PREP_ITEMS, planHeroArmourCoins } from './hero-prep';
+import { buildHeroPrepPackRequests, HERO_COIN_RESERVE, HERO_PREP_ITEMS, planHeroArmourCoins, gerrantEarlyBuy } from './hero-prep';
 
 test('buildHeroPrepPackRequests keeps <=23 inventory slots while staging dusty key, runes, and 8 food', () => {
     const bank: Record<number, number> = {
@@ -80,4 +80,12 @@ test('planHeroArmourCoins sells Horvik armour for the seed-9 Black platelegs sho
     const s7 = planHeroArmourCoins({ [HERO_PREP_ITEMS.coins]: 6204, 1115: 135 }, need);
     expect(s7.estimatedCost - Math.ceil((3840 + 1056 + 1920) * 1.12)).toBeGreaterThanOrEqual(60 + 50);
     expect(s7.sell[0]?.id).toBe(1115);
+});
+
+test('a start near Port Sarim buys the rod and bait at Gerrant with the 94 pack coins', () => {
+    expect(gerrantEarlyBuy(94, false, 0)).toEqual({ rod: true, baitTotal: 21 });
+    expect(gerrantEarlyBuy(200, false, 0)).toEqual({ rod: true, baitTotal: 25 });
+    expect(gerrantEarlyBuy(30, true, 10)).toEqual({ rod: false, baitTotal: 17 });
+    // Coins for fewer than 15 bait: the bank pass buys them later.
+    expect(gerrantEarlyBuy(50, false, 0)).toBeUndefined();
 });

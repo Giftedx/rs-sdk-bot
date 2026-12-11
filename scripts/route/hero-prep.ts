@@ -244,15 +244,29 @@ async function fillVialAtFountain(q: QuestPrepHandle, fountainSpot: { x: number;
     await q.waitTicks(2);
 }
 
+// Gerrant's prices with a shop margin over the obj cost (fishing.obj: fishing_rod 5, fishing_bait 3).
+const GERRANT_ROD_COINS = 7, GERRANT_BAIT_COINS = 4, HERO_BAIT_MIN = 15, HERO_BAIT_WANT = 25;
+// The Gerrant buy on a start near Port Sarim, sized to the pack coins: the rod when missing and bait up to
+// HERO_BAIT_WANT. Undefined when the coins buy fewer than HERO_BAIT_MIN bait (the bank pass buys later then).
+export function gerrantEarlyBuy(coins: number, hasRod: boolean, bait: number): { rod: boolean; baitTotal: number } | undefined {
+    const left = coins - (hasRod ? 0 : GERRANT_ROD_COINS);
+    if (left < 0) return undefined;
+    const baitTotal = Math.min(HERO_BAIT_WANT, Math.max(bait, bait + Math.floor(left / GERRANT_BAIT_COINS)));
+    return baitTotal >= HERO_BAIT_MIN ? { rod: !hasRod, baitTotal } : undefined;
+}
+
 export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
     const startPos = q.pos();
     const startsKaramja = !!startPos && startPos.level === 0 && startPos.worldX >= 2740 && startPos.worldX <= 2970 && startPos.worldZ >= 2870 && startPos.worldZ <= 3240;
     const nearPortSarim = !!startPos && startPos.level === 0 && q.cheb(PORT_SARIM_GERRANT.x, PORT_SARIM_GERRANT.z) <= 60;
-    if ((startsKaramja || nearPortSarim) && (!q.has(HERO_PREP_ITEMS.rod) || q.cnt(HERO_PREP_ITEMS.bait) < 15) && q.cnt(HERO_PREP_ITEMS.coins) >= 120) {
+    const early = (startsKaramja || nearPortSarim) && (!q.has(HERO_PREP_ITEMS.rod) || q.cnt(HERO_PREP_ITEMS.bait) < 15)
+        ? gerrantEarlyBuy(q.cnt(HERO_PREP_ITEMS.coins), q.has(HERO_PREP_ITEMS.rod), q.cnt(HERO_PREP_ITEMS.bait))
+        : undefined;
+    if (early) {
         await q.travel('to port sarim gerrant', { x: PORT_SARIM_GERRANT.x, z: PORT_SARIM_GERRANT.z, tol: 2 });
         await buyFromNpcShop(q, /^gerrant$/i, [
-            ...(!q.has(HERO_PREP_ITEMS.rod) ? [{ id: HERO_PREP_ITEMS.rod, pattern: /^fishing rod$/i, wantTotal: 1 }] : []),
-            ...(q.cnt(HERO_PREP_ITEMS.bait) < 25 ? [{ id: HERO_PREP_ITEMS.bait, pattern: /^fishing bait$/i, wantTotal: 25 }] : []),
+            ...(early.rod ? [{ id: HERO_PREP_ITEMS.rod, pattern: /^fishing rod$/i, wantTotal: 1 }] : []),
+            ...(early.baitTotal > q.cnt(HERO_PREP_ITEMS.bait) ? [{ id: HERO_PREP_ITEMS.bait, pattern: /^fishing bait$/i, wantTotal: early.baitTotal }] : []),
         ]);
     }
 

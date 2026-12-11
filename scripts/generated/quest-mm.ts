@@ -77,6 +77,9 @@ if (process.env.MM_LOG) {
     const log0 = console.log.bind(console);
     console.log = (...a: unknown[]) => { log0(...a); try { appendFileSync(process.env.MM_LOG!, a.map(String).join(' ') + '\n'); } catch { /* the log is a debug aid */ } };
 }
+// The HP at or under which the MM tick eater eats; above the live watch's HP_EMERGENCY line (live-watch.ts hpEmergencyLine).
+export const MM_EAT_AT = 22;
+
 export interface QuestMMOptions {
     session?: Session;
     stop?: () => boolean;
@@ -93,7 +96,7 @@ const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
 const prevQuestId = handoff.QUEST_SCRIPT_ID;
 handoff.QUEST_SCRIPT_ID = 'quest-mm';
 // The shared eater stops the run on a bite the server drops, and a knockout's p_delay drops one (mm_jail.rs2:3-15, a shark
-// at 20 HP on the jail lane), so eatAt 0 turns it off and the tick below eats at 22.
+// at 20 HP on the jail lane), so eatAt 0 turns it off and the tick below eats at MM_EAT_AT.
 const q = await openQuest({
     session: opts.session,
     stop: opts.stop,
@@ -112,7 +115,7 @@ try {
         if (sharks >= 0 && meals() < sharks) q.stats.eats++;
         sharks = -1;
         if (eatCool > 0) { eatCool--; return; }
-        const c = selectQuestFood(q.st(), { food: MEALS, eatAt: 22 });
+        const c = selectQuestFood(q.st(), { food: MEALS, eatAt: MM_EAT_AT });
         if (!c) return;
         eatCool = 2; sharks = meals();
         void q.s.direct({ type: 'useInventoryItem', slot: c.item.slot, optionIndex: c.opIndex, reason: 'SDK' });

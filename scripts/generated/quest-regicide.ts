@@ -19,6 +19,7 @@
 // from a planner that keeps every shortest path between two waypoints off those tiles (scratchpad up/tir.ts).
 // RG_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
+import { selectQuestFood } from '../../packages/core/src/sustain';
 import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/src/quest/upass-ledge';
 import { componentId } from '../../packages/core/src/logout';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
@@ -33,6 +34,8 @@ const LATHAS = { x: 2578, z: 3293 };                        // level 1
 const CASTLE_STAIRS = { id: 1722, x: 2571, z: 3295 };
 const ENTRANCE = { id: 3213, x: 2433, z: 3313 };            // upass_caveentrance2
 const ROPE = { id: 3340, x: 2443, z: 9718 };
+const KOFTIK = { x: 2450, z: 9722 };                        // caveguide2 by the bridge, 3 tiles from the shot tile
+const DAMP_CLOTH = 1485;
 const SWING = { id: 2276, x: 2460, z: 9699 };
 const LEVER = { id: 3337, x: 2466, z: 9672 };
 const HOLDS = { id: 3365, x: 2395, z: 9559 };
@@ -281,6 +284,25 @@ try {
         await slide(`slide 1.${n}`, 2478, 9721);
         await slide(`slide 2.${n}`, 2467, 9723);
         await slide(`slide 3.${n}`, 2460, 9720);
+        // With no carried unlit arrow: Koftik by the bridge gives a damp cloth after Underground Pass (koftik.rs2
+        // caveguide2, the default case) and the cloth on an iron arrow makes it (upass_bridge.rs2 make_clotharrow).
+        if (!q.has(ITEM.unlit)) {
+            if (!q.has(ITEM.arrow)) await q.fail(`no iron arrow for the bridge ${n}`);
+            if (!q.has(DAMP_CLOTH)) await q.talk(`koftik ${n}`, /^koftik$/i, [], () => q.has(DAMP_CLOTH), KOFTIK, 40);
+            // With more than one arrow held the unlit arrow needs a free slot (upass_bridge.rs2 make_clotharrow:14):
+            // eat one meal, or at full HP drop one.
+            if (q.inv().length >= 28 && q.cnt(ITEM.arrow) > 1) {
+                const meal = selectQuestFood(q.st(), { food: [...REGICIDE_FOOD], eatAt: 999, reserved: REGICIDE_RESERVED_FOOD });
+                const before = q.inv().length;
+                if (meal) await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });
+                else {
+                    const it = q.inv().find((e: any) => REGICIDE_FOOD.includes(e.id) && e.id !== ITEM.rabbit);
+                    if (it) await q.s.direct({ type: 'dropItem', slot: it.slot, reason: 'SDK' });
+                }
+                await q.waitUntil(() => q.inv().length < before, 4);
+            }
+            await q.step(`cloth arrow ${n}`, () => q.useOnItem(ITEM.arrow, DAMP_CLOTH), () => q.has(ITEM.unlit), 4, 3);
+        }
         await q.step(`light arrow ${n}`, () => q.useOnItem(ITEM.tinderbox, ITEM.unlit), () => q.has(ITEM.lit), 4, 3);
         await wield(`bow ${n}`, ITEM.bow);
         await wield(`lit arrow ${n}`, ITEM.lit);

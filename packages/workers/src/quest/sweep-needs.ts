@@ -23,10 +23,18 @@ export const QUEST_ITEMS_AMONG_FOOD: Record<string, number[]> = {
     hauntedmine: [556],
 };
 export const OPTIONAL = new Set([2446]);
-export const QUEST_OPTIONAL: Record<string, number[]> = { druidspirit: [2952] };
+// Family Crest buys its ring and necklace moulds from Dommik on its own Al Kharid visit (quest-crest.ts), so the sweep
+// stages no trip for them; withOwnedCrestMoulds stages the moulds the account already owns.
+export const QUEST_OPTIONAL: Record<string, number[]> = { druidspirit: [2952], crest: [1592, 1597] };
 // Items of OPTIONAL that a quest's script cannot do without: Family Crest uses an antipoison on Johnathon
 // (crest_johnathon.rs2:21; hosted bench extra:sweep-crest-resume-s2 failed "step antipoison" with none staged).
 export const QUEST_REQUIRED: Record<string, number[]> = { crest: [2446] };
+
+export function withOwnedCrestMoulds(base: ReadonlyMap<number, number>, owned: readonly { id: number; count: number }[]): Map<number, number> {
+    const out = new Map(base);
+    for (const id of QUEST_OPTIONAL.crest!) if (owned.some(i => i.id === id && i.count > 0)) out.set(id, Math.max(1, out.get(id) ?? 0));
+    return out;
+}
 
 export function needs(preset: SaveConfig, food = false, quest = ''): Map<number, number> {
     const m = new Map<number, number>();

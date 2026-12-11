@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
-import { analyzeLiveStatus, stageStatusRole } from './live-watch';
+import { analyzeLiveStatus, hpEmergencyLine, stageStatusRole } from './live-watch';
+import { defaultEatAt } from '../../packages/core/src/sustain';
+import { MM_EAT_AT } from '../generated/quest-mm';
 
 function baseStatus(overrides: Record<string, unknown> = {}) {
     return {
@@ -43,4 +45,19 @@ test('a status from before the stage is stale; a shared session is a baseline; a
     expect(stageStatusRole({ started: stageStart + 5_000 }, stageStart)).toBe('stale');
     expect(stageStatusRole({ at: stageStart + 2_000, started: stageStart - 60_000 }, stageStart)).toBe('carried');
     expect(stageStatusRole({ at: stageStart + 9_000, started: stageStart + 5_000 }, stageStart)).toBe('fresh');
+});
+
+test('a 99-HP account hit from 32 to 24 with sharks in the pack is no HP emergency: its quest eater acts first', () => {
+    const r0 = analyzeLiveStatus(baseStatus({ tick: 100, hp: { now: 32, max: 99 }, inventory: [{ id: 385, count: 12 }] }), null);
+    const r1 = analyzeLiveStatus(baseStatus({ tick: 101, hp: { now: 24, max: 99 }, inventory: [{ id: 385, count: 12 }] }), r0.snapshot);
+    expect(r1.anomalies.some((a) => a.code === 'HP_EMERGENCY')).toBe(false);
+    const r2 = analyzeLiveStatus(baseStatus({ tick: 102, hp: { now: 12, max: 99 }, inventory: [{ id: 385, count: 12 }] }), r1.snapshot);
+    expect(r2.anomalies.some((a) => a.code === 'HP_EMERGENCY')).toBe(true);
+});
+
+test('every quest eat line stays above the HP_EMERGENCY line at every max HP', () => {
+    for (let max = 10; max <= 99; max++) {
+        expect(hpEmergencyLine(max)).toBeLessThan(defaultEatAt(max));
+        expect(hpEmergencyLine(max)).toBeLessThan(Math.min(MM_EAT_AT, max));
+    }
 });

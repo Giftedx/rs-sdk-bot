@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { CREST_PREP_ITEMS, ensureCrestPrep, planCrestCoinBudget, type CrestPrepHandle } from './crest-prep';
+import { CREST_PREP_ITEMS, ensureCrestPrep, planCrestCoinBudget, shiloGemDrops, type CrestPrepHandle } from './crest-prep';
 
 test('ensureCrestPrep buys Dommik moulds, defers tuna/swordfish to Alfonse, buys Law runes upstairs, and teleports to Al Kharid Bank', async () => {
     let pos = { worldX: 3092, worldZ: 3242, level: 0 };
@@ -576,7 +576,7 @@ test('ensureCrestPrep mines Shilo gem rocks and cuts a ruby when bank has zero r
             if (loc?.id === 2111) {
                 mineSwing++;
                 miningXp += 1625;
-                if (mineSwing === 1) inv.set(1625, 1); // uncut opal (should be dropped)
+                if (mineSwing === 1) inv.set(1625, 1); // uncut opal (kept once for Legends Quest)
                 else inv.set(CREST_PREP_ITEMS.uncutRuby, 1);
             }
         },
@@ -601,7 +601,7 @@ test('ensureCrestPrep mines Shilo gem rocks and cuts a ruby when bank has zero r
     };
     await ensureCrestPrep(fakeQ);
     expect(bank.get(CREST_PREP_ITEMS.ruby)).toBeGreaterThanOrEqual(1);
-    expect(bank.has(1625)).toBe(false);
+    expect(bank.get(1625)).toBe(1);
 });
 
 test('ensureCrestPrep sells surplus iron platebodies and willow longbows at Falador General Store when coins are low', async () => {
@@ -765,4 +765,16 @@ test('ensureCrestPrep sells surplus iron platebodies and willow longbows at Fala
     expect(bank.get(1115)).toBe(2);
     expect(bank.get(CREST_PREP_ITEMS.coins)).toBeGreaterThanOrEqual(500);
     expect(bank.get(CREST_PREP_ITEMS.law)).toBeGreaterThanOrEqual(10);
+});
+
+test('the Shilo ruby search keeps one of each gem Legends Quest still needs and drops the rest', () => {
+    // Uncut opal 1625, jade 1627, red topaz 1629, sapphire 1623, emerald 1621, diamond 1617.
+    const pack = [1625, 1625, 1627, 1629, 1623, 1621, 1617, 1617, 1265].map((id, slot) => ({ id, slot }));
+    const drops = (banked: Record<number, number>, done: boolean) => shiloGemDrops(pack, id => banked[id] ?? 0, done).map(i => i.slot);
+    // Legends open, nothing banked: one of each gem stays, the second opal and diamond go, the pickaxe stays.
+    expect(drops({}, false)).toEqual([1, 7]);
+    // A banked cut jade covers the jade.
+    expect(drops({ 1611: 1 }, false)).toEqual([1, 2, 7]);
+    // Legends complete: every gem goes.
+    expect(drops({}, true)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
 });
