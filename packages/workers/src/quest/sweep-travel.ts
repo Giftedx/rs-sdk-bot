@@ -2004,8 +2004,14 @@ export async function enterMagicGuild(
     return { ok: true };
 }
 
-// Shared rune shops restock Death (150t) and Nature/Law/Blood (300t) slower than the 110t restock wait.
-const SLOW_RESTOCK_RUNES = new Set([560, 561, 563, 565]);
+// Shared rune shops restock Death (150t) and Nature/Law/Blood (300t) slower than the 110t restock wait. An empty last
+// seller of one of these ends the buy with wait_offline=<restock>: the runner waits logged out and reruns the step.
+const SLOW_RESTOCK_RUNES = new Map([[560, 150], [561, 300], [563, 300], [565, 300]]);
+
+/** The failure text of a short buy; a slow rune left short by an empty last seller asks for a logged-out wait. */
+export function shortBuyText(bought: number, b: { count: number; name: string }, sellers: number, slowWait: number): string {
+    return `bought ${bought} of ${b.count} ${b.name} from ${sellers} sellers${slowWait > 0 ? ` ${waitOfflineText(slowWait)}` : ''}`;
+}
 
 export const sellerInRange = (from: Tile, seller: Tile, dest?: Tile): boolean =>
     travelDistance(from, seller) <= FAR_SELLER || (!!dest && travelDistance(seller, dest) <= FAR_SELLER);
@@ -2065,6 +2071,7 @@ export async function buyFromShops(
             });
             let walked: { ok: boolean; reason?: string; detail?: string } = { ok: false };
             let tried = 0;
+            let slowWait = 0;
             for (const [k, c] of sellers.entries()) {
                 if (held(b.id) >= target) break;
                 const reuseOpen = openNpcId === c.npcId && !!st()?.shop?.isOpen;
@@ -2160,6 +2167,7 @@ export async function buyFromShops(
                     if (!row && shopItems.length > 0) break;
                     if (!row || row.count < 1) {
                         markEmpty(c.npcId, b.id);
+                        if (!hasNextSeller) slowWait = SLOW_RESTOCK_RUNES.get(b.id) ?? 0;
                         if (hasNextSeller || (b.atLeast !== undefined && held(b.id) - before >= b.atLeast) || restockWaits >= maxWaits) break;
                         restockWaits++;
                         // Wake on the exact tick stock replenishes (or shop closes). 110 ticks covers a 100-tick restock.
@@ -2201,7 +2209,7 @@ export async function buyFromShops(
                 return `shop walk to ${b.npc} at ${b.tile.x},${b.tile.z} and ${b.alts?.length ?? 0} more failed: ${walked.reason ? `${walked.reason} ${walked.detail}` : `no seller within ${FAR_SELLER} tiles`}`;
             }
             if (held(b.id) - before < (b.atLeast ?? b.count)) {
-                return `bought ${held(b.id) - before} of ${b.count} ${b.name} from ${tried} sellers`;
+                return shortBuyText(held(b.id) - before, b, tried, slowWait);
             }
         }
     } finally {
