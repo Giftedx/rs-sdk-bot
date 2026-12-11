@@ -287,11 +287,8 @@ try {
         await q.walk(`to shot ${n}`, [{ x: 2447, z: 9722, tol: 0 }]);
         await q.step(`shoot rope ${n}`, () => q.opLoc(q.locAt(ROPE.x, ROPE.z) ?? ROPE, 1), () => x() <= 2442, 20, 3);
         // An account that brings RANGED_ARROWS arrows keeps a bow for the fights of the quest, in the style that trains
-        // only Ranged (quest-upass.ts has the same rule). At Ranged 99 the bow trains no board, so the account keeps its
-        // melee weapon while a melee board is open.
-        const lvl = (k: string) => q.s.sdk.getSkill(k)?.baseLevel ?? 1;
-        const rangedOpen = lvl('Ranged') < 99 || ['Attack', 'Strength', 'Defence'].every(k => lvl(k) >= 99);
-        const arrows = rangedOpen ? FIGHT_ARROWS.find(id => q.cnt(id) >= RANGED_ARROWS) : undefined;
+        // only Ranged (quest-upass.ts has the same rule).
+        const arrows = FIGHT_ARROWS.find(id => q.cnt(id) >= RANGED_ARROWS);
         const magicLvl = q.s.sdk.getSkill('Magic')?.baseLevel ?? q.s.sdk.getSkill('Magic')?.level ?? 1;
         const canIban = n === 1 && (q.has(ITEM.iban) || equipped(ITEM.iban)) && q.cnt(ITEM.fire) >= 25 && q.cnt(ITEM.death) >= 5 && magicLvl >= 50;
         if (canIban) {

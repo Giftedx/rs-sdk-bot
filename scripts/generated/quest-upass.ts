@@ -28,8 +28,8 @@ const HOLDS = { id: 3365, x: 2395, z: 9559 };             // upass_grilltrap_han
 
 // A stack of RANGED_ARROWS rune or iron arrows in the pack makes the bow the weapon of the quest: the first stack of
 // FIGHT_ARROWS that large, shot from the magic shortbow when the pack holds one, else from the shortbow of the rope.
-// The bow trains no board at Ranged 99, so there the quest fights in melee while a melee board is open, and casts while
-// only the Magic board is (openBoardFocus).
+// An account with every melee and the Ranged board complete casts instead when the pack casts a combat spell and the
+// Magic board is open (openBoardFocus): the bow then trains no board.
 const RANGED_ARROWS = 50, FIGHT_ARROWS = [892, 884], FIGHT_BOW = 861;
 // The quest sweep starts a started quest at an index of STAGES (packages/workers/src/quest/resume.ts upassFrom): 'koftik'
 // once King Lathas has set the started bit, 'cave' once Koftik has set 1. Both go on from the start tile in Lathas's room.
@@ -251,8 +251,7 @@ try {
         // Ranged: a build with an Attack or Defence level to keep (research/pvp-fight-loop.md, "Quest routes of the
         // builds"). Any other account takes the scimitar and drops the bow.
         const arrows = fightArrows();
-        const meleeOpen = ['Attack', 'Strength', 'Defence'].some(k => lvl(k) < 99);
-        if (arrows !== undefined && !castFocus && (lvl('Ranged') < 99 || !meleeOpen)) {
+        if (arrows !== undefined && !castFocus) {
             if (q.has(FIGHT_BOW)) await wield('fight bow', FIGHT_BOW);
             await wield('arrows', arrows);
             await q.styleOnly('bow', 'Ranged');

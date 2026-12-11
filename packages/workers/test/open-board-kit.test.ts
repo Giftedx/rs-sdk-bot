@@ -49,11 +49,9 @@ test('openBoardCast: the strongest fire spell the pack casts, else a strike, els
     expect(openBoardCast(70, [{ id: SCIMITAR, count: 1 }], [])).toBeUndefined();
 });
 
-test('Underground Pass and Regicide take the bow only while it trains an open board', () => {
+test('Underground Pass keeps the bow of a build unless the fight casts for the open Magic board', () => {
     const root = join(import.meta.dir, '..', '..', '..', 'scripts', 'generated');
     const upass = readFileSync(join(root, 'quest-upass.ts'), 'utf8');
-    expect(upass).toContain("if (arrows !== undefined && !castFocus && (lvl('Ranged') < 99 || !meleeOpen)) {");
+    expect(upass).toContain('if (arrows !== undefined && !castFocus) {');
     expect(upass.match(/await q\.attack\(/g)).toBeNull();
-    const regicide = readFileSync(join(root, 'quest-regicide.ts'), 'utf8');
-    expect(regicide).toContain("const arrows = rangedOpen ? FIGHT_ARROWS.find(id => q.cnt(id) >= RANGED_ARROWS) : undefined;");
 });
