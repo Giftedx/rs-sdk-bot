@@ -12,6 +12,7 @@ import { CollisionFlag as NativeCollisionFlag } from '../../../../vendor/rs-sdk/
 import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { combatTeleportAllowed, eatBetweenCasts } from './runtime';
 import { REPO_ROOT } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 let cachedMageAnim: number | undefined;
 function getMageAnim(): number {
@@ -246,7 +247,7 @@ export async function setupSaradominMage(
     const stop = () => fatal() || p.stop();
     const inv = () => s.sdk.getInventory();
     const gear = () => s.sdk.getEquipment();
-    const held = (id: number) => inv().filter((i) => i.id === id).reduce((a, i) => a + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
     const gearView = () => gear().map((i) => ({ id: i.id, slot: i.slot, count: i.count })).sort((a, b) => a.slot - b.slot);
     const totals = () => {
@@ -735,7 +736,7 @@ export async function recoverGuardian(s: Session, tele: NativeTeleport, p: { fat
     }
     await guardianHeal(s, { fatal: over, stop: () => false });
     if (over()) return { ok: false, failure: 'guardian recovery budget before teleport' };
-    const before = new Map(s.sdk.getInventory().map((i) => [i.id, s.sdk.getInventory().filter((j) => j.id === i.id).reduce((n, j) => n + j.count, 0)]));
+    const before = new Map(s.sdk.getInventory().map((i) => [i.id, countById(s.sdk.getInventory(), i.id)]));
     const xp = s.sdk.getSkillXp('Magic') ?? 0;
     const costs = Object.fromEntries(Object.entries(tele.runes).map(([id, n]) => [id, elementalRuneCost(Number(id), n, s.sdk.getEquipment(), true)]));
     if (Object.entries(costs).some(([id, n]) => (before.get(Number(id)) ?? 0) < n)) {
@@ -760,7 +761,7 @@ export async function recoverGuardian(s: Session, tele: NativeTeleport, p: { fat
         return !!at && at.level === tele.to.level && Math.max(Math.abs(at.worldX - tele.to.x), Math.abs(at.worldZ - tele.to.z)) <= 2;
     };
     await waitUntil(s, () => landed() || over(), { timeoutTicks: landingBudget });
-    const count = (id: number) => s.sdk.getInventory().filter((i) => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(s.sdk.getInventory(), id);
     const paid = Object.entries(costs).every(([id, n]) => (before.get(Number(id)) ?? 0) - count(Number(id)) === n);
     let tailSettled = tail === 0;
     if (tail && landed() && paid && !over()) {

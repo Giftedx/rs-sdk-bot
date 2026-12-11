@@ -19,6 +19,7 @@ import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { depositItemsBatchFast, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from './burst';
 import { itemStackable, REPO_ROOT } from './catalog';
 import { isStopFilePresent } from '../stop';
+import { countById } from '../../../core/src/inventory-count';
 
 export type BankSpot = Tile;
 export const BANKS: readonly BankSpot[] = knownBanks();
@@ -270,8 +271,8 @@ export async function runArtisanBankProfile(
     const stop = () => productionStopRequested(s.name, requestStop) || s.tick() - start >= j.cap;
     const inv = () => s.sdk.getInventory();
     const bankItems = () => s.bankObservation?.()?.items ?? [];
-    const countInv = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-    const countBank = (id: number) => bankItems().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const countInv = (id: number) => countById(inv(), id);
+    const countBank = (id: number) => countById(bankItems(), id);
     const at = (tile: Tile, tol = 2) => {
         const pos = s.sdk.getState()?.player;
         return !!pos && pos.level === tile.level && Math.max(Math.abs(pos.worldX - tile.x), Math.abs(pos.worldZ - tile.z)) <= tol;

@@ -25,6 +25,7 @@ import {
 import { cookingRecipes, DEFAULT_FOOD_TYPE, foodRecipe, foodRule, type CookRecipe, type Heat } from './recipes';
 import { actionSessionOwner, finishActionSession, productionStopRequested } from './runtime';
 import { geFiremakingOptions, lineTiles, LOGS, runGeFiremaking, type LogKind } from './firemaking';
+import { countById, countWhere, sumCounts } from '../../../core/src/inventory-count';
 
 export { cookingRecipes, DEFAULT_FOOD_TYPE, foodRecipe, foodRule, type CookRecipe, type Heat };
 
@@ -221,7 +222,7 @@ export function sharkCookDelta(before: { raw: number; cooked: number; burnt: num
 export async function cookSharks(s: Session, stop: () => boolean) {
     if ((s.sdk.getSkill('Cooking')?.level ?? 0) < 80) throw Error('sharks require Cooking80');
     const counts = () => {
-        const n = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((v, i) => v + i.count, 0);
+        const n = (id: number) => countById(s.sdk.getInventory(), id);
         return { raw: n(383), cooked: n(385), burnt: n(387) };
     };
     const before = counts();
@@ -357,12 +358,12 @@ export async function runCookFood(
         eligibleSpecs().some(t => item.id === t.rule.rawId || t.rawRe.test(item.name));
     const isAnyTargetDeposit = (item: { id: number; name: string }) =>
         tierSpecs.some(t => t.depositRe.test(item.name) || (t.cookedId !== undefined && item.id === t.cookedId));
-    const rawCount = () => s.sdk.getInventory().filter(isEligibleRaw).reduce((n, i) => n + i.count, 0);
+    const rawCount = () => sumCounts(s.sdk.getInventory().filter(isEligibleRaw));
     // Thoroughly cooked karambwan (3144) shares display name with poorly cooked karambwan (3146); count by ID for karambwan.
     const cookedCount = () =>
         tierSpecs.reduce((sum, t) => {
             if (t.food === 'karambwan' && t.cookedId !== undefined) {
-                return sum + s.sdk.getInventory().filter(i => i.id === t.cookedId).reduce((n, i) => n + i.count, 0);
+                return sum + countById(s.sdk.getInventory(), t.cookedId);
             }
             return sum + countItems(s, t.cookedRe);
         }, 0);
@@ -594,8 +595,8 @@ export async function runCookFood(
                 const canMembers = (s.client as { membersAccount?: number } | undefined)?.membersAccount !== 0;
                 const wornStaffAir = s.sdk.getEquipment().some(e => e.id === 1381 || e.id === 1397 || e.id === 1405);
                 const invNow = s.sdk.getInventory();
-                const heldAir = invNow.filter(i => i.id === 556).reduce((n, i) => n + i.count, 0);
-                const heldLaw = invNow.filter(i => i.id === 563).reduce((n, i) => n + i.count, 0);
+                const heldAir = countById(invNow, 556);
+                const heldLaw = countById(invNow, 563);
                 const bankAir = bankItems.find(i => i.id === 556)?.count ?? 0;
                 const bankLaw = bankItems.find(i => i.id === 563)?.count ?? 0;
                 const needAir = wornStaffAir ? 0 : Math.max(0, 5 - heldAir);
@@ -623,7 +624,7 @@ export async function runCookFood(
                     }
                 } else {
                     const bankCoins = bankItems.find(i => i.id === 995 && i.count > 0);
-                    const heldCoins = invNow.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+                    const heldCoins = countById(invNow, 995);
                     const needCoins = bankCoins && heldCoins < 300 ? Math.min(400 - heldCoins, bankCoins.count) : 0;
                     const freeAfterCoins = Math.max(0, freeNow - (needCoins > 0 && heldCoins === 0 ? 1 : 0));
                     const fishReqs = rawCount() === 0 && freeAfterCoins > 0 ? planBankWithdrawals(bankItems, freeAfterCoins) : [];
@@ -782,7 +783,7 @@ export function depositPlan(inventory: StockItem[], protectedCounts: ReadonlyMap
     return inventory.flatMap(item => {
         if (seen.has(item.id) || !PRODUCT_STOCK_RE.test(item.name)) return [];
         seen.add(item.id);
-        const amount = inventory.filter(i => i.id === item.id).reduce((n, i) => n + i.count, 0) - (protectedCounts.get(item.id) ?? 0);
+        const amount = countById(inventory, item.id) - (protectedCounts.get(item.id) ?? 0);
         return amount > 0 ? [{ item, amount }] : [];
     });
 }
@@ -800,8 +801,8 @@ export async function runCookStock(
     if (!synced) throw Error('skill sync timed out');
     const st = () => s.sdk.getState();
     const inv = () => s.sdk.getInventory();
-    const countId = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-    const rawCount = () => inv().filter(i => RAW_STOCK_RE.test(i.name)).reduce((n, i) => n + i.count, 0);
+    const countId = (id: number) => countById(inv(), id);
+    const rawCount = () => countWhere(inv(), i => RAW_STOCK_RE.test(i.name));
     const t0 = s.tick();
     const used = () => s.tick() - t0;
     let died = false;
@@ -1030,7 +1031,7 @@ const playWineStage: WineStage = async (name, options, phase) => {
                     if (!await waitUntil(s, () => !!s.bankObservation?.(), { timeoutTicks: 10 })) throw Error('starter outcome unknown');
                     const bank = s.bankObservation?.();
                     const bankRaw = bank?.items.filter(i => i.id === 1995).reduce((n, i) => n + i.count, 0) ?? NaN;
-                    const heldRaw = s.sdk.getInventory().filter(i => i.id === 1995).reduce((n, i) => n + i.count, 0);
+                    const heldRaw = countById(s.sdk.getInventory(), 1995);
                     if (!starterConsumed(bank ? { bankRaw, heldRaw } : null)) throw Error('starter wine has not settled');
                 }
                 if (level() < options.target) {
@@ -1081,7 +1082,7 @@ export async function runWineSession(s: Session, options: WineOrderOptions): Pro
                 if (stopped()) throw Error('wine session stopped');
                 const bank = s.bankObservation?.();
                 const bankRaw = bank?.items.filter(i => i.id === 1995).reduce((n, i) => n + i.count, 0) ?? NaN;
-                const heldRaw = s.sdk.getInventory().filter(i => i.id === 1995).reduce((n, i) => n + i.count, 0);
+                const heldRaw = countById(s.sdk.getInventory(), 1995);
                 if (!starterConsumed(bank ? { bankRaw, heldRaw } : null)) throw Error('starter wine has not settled');
             }
             if (stopped()) throw Error('wine session stopped');
@@ -1207,7 +1208,7 @@ export async function runMixedWine(
         return ended || stop() || !initial || !p || p.isDead || p.lifeId !== initial.lifeId;
     };
     const start = s.tick();
-    const count = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(s.sdk.getInventory(), id);
     const bank = (id: number) => s.bankObservation?.()?.items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0) ?? NaN;
     const openFresh = async () => {
         if (stopped()) throw Error('wine session stopped');

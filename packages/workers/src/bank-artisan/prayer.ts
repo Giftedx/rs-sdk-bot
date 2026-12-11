@@ -10,6 +10,7 @@ import { depositItemsBatchFast, hasDirectChannel, reserveUserEvents, withdrawIte
 import { xpForLevel } from './catalog';
 import { walkCloseBank } from './magic';
 import { combatDescend } from '../combat/melee-gather';
+import { countById } from '../../../core/src/inventory-count';
 
 const BONE = 526;
 const PRAYER = 14;
@@ -121,7 +122,7 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
     }
     const state = () => s.sdk.getState();
     const inv = () => s.sdk.getInventory();
-    const count = (items: readonly { id: number; count: number }[], id: number) => items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (items: readonly { id: number; count: number }[], id: number) => countById(items, id);
     const held = () => count(inv(), boneId);
     const xp = () => s.sdk.getSkillXp('Prayer') ?? 0;
     const level = () => s.sdk.getSkill('Prayer')?.baseLevel ?? 0;

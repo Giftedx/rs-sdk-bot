@@ -6,6 +6,7 @@ import { parseJm2 } from '../../../knowledge/src/jm2';
 import type { BotWorldState, NearbyLoc } from '../../../../vendor/rs-sdk/sdk/types';
 import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, knifeCut, knifeDelay } from './knife-reset';
 import type { MiningAction, MiningDriver, MiningProfile } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 export { KNIFE, knifeDelay, NORMAL_LOGS, type MiningAction };
 
@@ -384,7 +385,7 @@ export async function runRotationMining(
     const side = gems.filter(id => !p.products.includes(id));
     const watched = [...new Set([...p.products, ...side])];
     const pend = new Map<number, { id: number; count: number; tick: number }>();
-    const pendingOf = (id: number) => [...pend.values()].filter(v => v.id === id).reduce((a, v) => a + v.count, 0);
+    const pendingOf = (id: number) => countById([...pend.values()], id);
     const settle = (id: number, lost: number) => {
         for (const [slot, v] of pend) {
             if (lost <= 0) break;

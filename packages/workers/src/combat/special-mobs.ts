@@ -51,6 +51,7 @@ import {
     withdrawFastOrBot,
 } from './tick-combat';
 import type { CombatSession } from './types';
+import { countById, sumCounts } from '../../../core/src/inventory-count';
 
 // Shared Waterfall dialogue helper (keeps combat workers free of scripts/ imports)
 async function waterfallDialogue(s: Session, opts: { proof: RegExp; choices?: RegExp[]; maxTicks: number; stop?: () => boolean }) {
@@ -313,8 +314,8 @@ export async function runCombatOwnedLoadout(s: CombatSession, value: unknown, re
     void s.ended?.then(() => {
         ended = true;
     });
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((a, i) => a + i.count, 0);
-    const stored = (id: number) => (s.bankObservation?.()?.items ?? []).filter(i => i.id === id).reduce((a, i) => a + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
+    const stored = (id: number) => countById((s.bankObservation?.()?.items ?? []), id);
     const here = () => {
         const p = state()?.player;
         return !!p && p.level === j.bank.level && Math.max(Math.abs(p.worldX - j.bank.x), Math.abs(p.worldZ - j.bank.z)) <= 3;
@@ -740,7 +741,7 @@ export function reclaimAssetsValid(before: ReadonlyMap<number, number>, after: R
 }
 
 export function reclaimInputs(items: readonly { id: number; count: number }[]) {
-    const n = (id: number) => items.filter(i => i.id === id).reduce((a, i) => a + i.count, 0);
+    const n = (id: number) => countById(items, id);
     return n(FIRE_PEBBLE) >= 1 && n(FIRE_FOOD) >= 16 && n(FIRE_AMULET) === 0;
 }
 
@@ -759,7 +760,7 @@ export async function runFireReclaim(s: CombatSession, o: { cap: number; stop?: 
     const inv = () => s.sdk.getInventory();
     const eq = () => s.sdk.getEquipment();
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
-    const n = (a: readonly { id: number; count: number }[], id: number) => a.filter(i => i.id === id).reduce((v, i) => v + i.count, 0);
+    const n = (a: readonly { id: number; count: number }[], id: number) => countById(a, id);
     const held = (id: number) => n(inv(), id);
     const p0 = pos();
     if (!p0 || p0.level !== 0 || hp() < 60) {
@@ -1164,7 +1165,7 @@ export async function runFireCombat(s: CombatSession, o: { cap: number; stop?: (
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const xp = () => s.sdk.getSkillXp('Attack') ?? 0;
     const points = () => st()?.prayers?.prayerPoints ?? 0;
-    const n = (a: readonly { id: number; count: number }[], id: number) => a.filter(i => i.id === id).reduce((v, i) => v + i.count, 0);
+    const n = (a: readonly { id: number; count: number }[], id: number) => countById(a, id);
     const held = (id: number) => n(inv(), id);
     const p0 = p();
     let ended = false;
@@ -1918,7 +1919,7 @@ export async function runImps(s: CombatSession, o: ImpOptions) {
     if (!IMP_ROUTE_READY && !o.walk) throw new Error('no imp progress: offline route not admitted');
     const state = () => s.sdk.getState();
     const inv = () => s.sdk.getInventory();
-    const count = (items: readonly { id: number; count: number }[], id: number) => items.filter(i => i.id === id).reduce((v, i) => v + i.count, 0);
+    const count = (items: readonly { id: number; count: number }[], id: number) => countById(items, id);
     const held = (id: number) => count(inv(), id);
     const xp = () => s.sdk.getSkillXp('Attack') ?? 0;
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
@@ -2823,7 +2824,7 @@ export async function runShadeTrips(original: CombatSession, value: ShadeJob, re
         const hp = () => original.sdk.getSkill('Hitpoints')?.level ?? 0;
         const inv = () => original.sdk.getInventory();
         const gear = () => original.sdk.getEquipment();
-        const count = (id: number) => inv().filter(i => i.id === id).reduce((v, i) => v + i.count, 0);
+        const count = (id: number) => countById(inv(), id);
         const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
         const skillXp = (name: string) => original.sdk.getSkillXp(name) ?? 0;
         const xpView = () => Object.fromEntries((state()?.skills ?? []).map(i => [i.name, i.experience]));
@@ -3048,7 +3049,7 @@ export async function runShadeTrips(original: CombatSession, value: ShadeJob, re
                     uncertain = true;
                 }
             }
-            const totalRot = (rows: readonly { id: number; count: number }[]) => rows.filter(i => i.id === 2959).reduce((v, i) => v + i.count, 0);
+            const totalRot = (rows: readonly { id: number; count: number }[]) => countById(rows, 2959);
             if (totalRot(cur.pack) !== totalRot(priorRot.pack) && !state()?.bank.isOpen) {
                 const p = state()?.player;
                 const message = state()?.gameMessages.find(
@@ -3080,7 +3081,7 @@ export async function runShadeTrips(original: CombatSession, value: ShadeJob, re
                 }
             }
             if (!state()?.bank.isOpen) {
-                const total = (rows: typeof cur.pack, id: number) => rows.filter(r => r.id === id).reduce((v, r) => v + r.count, 0);
+                const total = (rows: typeof cur.pack, id: number) => countById(rows, id);
                 const before = total(priorRot.pack, 2958);
                 const after = total(cur.pack, 2958);
                 if (before !== after) {
@@ -4012,7 +4013,7 @@ export async function runChompy(
     try {
         const st = () => s.sdk.getState();
         const inv = () => s.sdk.getInventory();
-        const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const held = (id: number) => countById(inv(), id);
         const npcs = () => s.sdk.getNearbyNpcs();
         const p0 = st()?.player;
         const hp0 = s.sdk.getSkill('Hitpoints')?.level ?? 0;
@@ -4345,7 +4346,7 @@ export function chompyEnergyUpkeep(
     alive: () => boolean,
 ) {
     const family = policy.id === 464 ? [464] : ORB_ENERGY.filter(r => r.gain === ORB_ENERGY.find(e => e.id === policy.id)!.gain).map(r => r.id as number);
-    const stock = () => Object.fromEntries(family.map(id => [id, s.sdk.getInventory().filter(i => i.id === id).reduce((v, i) => v + i.count, 0)]));
+    const stock = () => Object.fromEntries(family.map(id => [id, countById(s.sdk.getInventory(), id)]));
     const expected = stock();
     let uncertain = false;
     return {
@@ -4463,7 +4464,7 @@ export function chompyProtection(s: CombatSession, alive: () => boolean) {
 }
 
 export async function drinkChompyPrayer(s: CombatSession, stop: () => boolean) {
-    const pack = () => new Map(s.sdk.getInventory().map(i => [i.id, s.sdk.getInventory().filter(r => r.id === i.id).reduce((v, r) => v + r.count, 0)]));
+    const pack = () => new Map(s.sdk.getInventory().map(i => [i.id, countById(s.sdk.getInventory(), i.id)]));
     const before = pack();
     const prayer = s.sdk.getState()?.prayers;
     const points = prayer?.prayerPoints;
@@ -4745,10 +4746,10 @@ export async function runChompyTrip(s: CombatSession, o: ChompyTripJob, requestS
                         if (spent < 1 || spent > CHOMPY_TRIP.arrowsPerKill * n) throw Error('native ogre arrow debit absent');
                         if (peers()) throw Error('Chompy arrow attribution changed');
                         const arrows = state()!.groundItems.filter(i => i.id === CHOMPY.arrow);
-                        if (arrows.some(i => !positions.has(`${i.x},${i.z}`)) || arrows.reduce((a, i) => a + i.count, 0) > spent) {
+                        if (arrows.some(i => !positions.has(`${i.x},${i.z}`)) || sumCounts(arrows) > spent) {
                             throw Error('Chompy ground arrow attribution ambiguous');
                         }
-                        const units = arrows.reduce((a, i) => a + i.count, 0);
+                        const units = sumCounts(arrows);
                         if (units) {
                             const client = s.client as { objType: (id: number) => { cost: number; stackable: boolean } };
                             const recovered = await runVisibleGroundLoot(
@@ -4808,12 +4809,12 @@ export async function runChompyTrip(s: CombatSession, o: ChompyTripJob, requestS
                         const item = s.sdk.getEquipment().find(i => i.slot === slot);
                         if (item) {
                             const total = count(item.id);
-                            const held = s.sdk.getInventory().filter(i => i.id === item.id).reduce((a, i) => a + i.count, 0);
+                            const held = countById(s.sdk.getInventory(), item.id);
                             await s.bot.unequipItem(item);
                             if (
                                 !(await waitUntil(
                                     s,
-                                    () => !life() || (!s.sdk.getEquipment().some(i => i.slot === slot) && s.sdk.getInventory().filter(i => i.id === item.id).reduce((a, i) => a + i.count, 0) === held + item.count),
+                                    () => !life() || (!s.sdk.getEquipment().some(i => i.slot === slot) && countById(s.sdk.getInventory(), item.id) === held + item.count),
                                     { timeoutTicks: 8 },
                                 ))
                                 || !life()

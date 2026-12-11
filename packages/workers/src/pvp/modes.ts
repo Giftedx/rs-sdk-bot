@@ -58,6 +58,7 @@ import {
     wildernessDepth,
     type ScoutIntel,
 } from './wild-rules';
+import { countById } from '../../../core/src/inventory-count';
 
 export {
     PVP_ITEMS,
@@ -176,7 +177,7 @@ export function assessGodSpellReadiness(opts: {
     const hasCape = allIds.includes(spec.capeId);
     const hasStaff = allIds.includes(spec.staffId);
     const chargeReady = canCastChargeNow(opts.magicLevel, opts.inventory, 0);
-    const count = (id: number) => opts.inventory.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(opts.inventory, id);
     const castRunes = count(PVP_ITEMS.fireRune) >= spec.runes.fire
         && count(PVP_ITEMS.bloodRune) >= spec.runes.blood
         && count(PVP_ITEMS.airRune) >= spec.runes.air;

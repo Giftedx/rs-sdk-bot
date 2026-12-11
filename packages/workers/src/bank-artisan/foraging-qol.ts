@@ -8,6 +8,7 @@ import { questFlags } from '../../../core/src/quest-status';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { watchProductionLife } from './runtime';
 import type { Session } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 const marker = (s: Session) =>
     Math.max(-1, ...(s.sdk.getState()?.gameMessages ?? []).map(m => m.observationId ?? m.tick), ...(s.sdk.getState()?.recentDialogs ?? []).map(m => m.observationId ?? m.tick));
@@ -216,7 +217,7 @@ export async function weedMiscellania(s: Session, maximum: number, cap: number, 
 }
 
 export function druidPouchFillDelta(rows: readonly { id: number; count: number }[]) {
-    const held = (id: number) => rows.filter(r => r.id === id).reduce((n, r) => n + r.count, 0);
+    const held = (id: number) => countById(rows, id);
     const empty = held(2957) > 0;
     if (!empty && held(2958) < 1) throw Error('owned native Druid pouch absent');
     const delta: Record<number, number> = {};
@@ -656,7 +657,7 @@ export async function refillCannon(s: Session, x: number, z: number, cap: number
     if (![x, z, cap].every(Number.isSafeInteger) || x < 0 || z < 0 || cap < 1) throw Error('invalid cannon refill');
     const life = watchProductionLife(s, stop);
     const start = s.tick();
-    const invCount = () => s.sdk.getInventory().filter(i => i.id === 2).reduce((n, i) => n + i.count, 0);
+    const invCount = () => countById(s.sdk.getInventory(), 2);
     const loc = s.sdk.getState()?.nearbyLocs.find(l => l.id === 6 && l.x === x && l.z === z);
     const item = s.sdk.getInventory().find(i => i.id === 2);
     if (!loc || !item) throw Error('stage cannonballs beside selected assembled cannon');

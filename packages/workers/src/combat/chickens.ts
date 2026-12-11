@@ -11,6 +11,7 @@ import type { GearSkillLevels, QuestInput } from './gear';
 import { depositFastOrBot, equipBatchFastOrBot, pickupFastOrBot, withdrawFastOrBot } from './tick-combat';
 import type { CombatSession } from './types';
 import { levelForXp, xpForLevel } from './xp';
+import { countById } from '../../../core/src/inventory-count';
 
 let cachedGearMod: typeof import('./gear') | undefined;
 const loadGearMod = (): typeof import('./gear') => (cachedGearMod ??= require('./gear'));
@@ -422,7 +423,7 @@ export async function trainChickens(
     });
     const threat = () => state()?.nearbyNpcs.find(n => chickenTrainingThreat(n, bank));
     const over = () => ended || hurt || !!options.stop?.() || !!threat() || s.tick() - start >= cap || isStopFilePresent(s.name);
-    const raw = () => s.sdk.getInventory().filter(i => i.id === 2138).reduce((n, i) => n + i.count, 0);
+    const raw = () => countById(s.sdk.getInventory(), 2138);
     const assets = () => {
         const totals = new Map<number, number>();
         for (const i of [...s.sdk.getInventory(), ...s.sdk.getEquipment(), ...(state()?.bank.items ?? [])]) totals.set(i.id, (totals.get(i.id) ?? 0) + i.count);

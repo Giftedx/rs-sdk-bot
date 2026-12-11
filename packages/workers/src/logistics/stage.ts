@@ -25,6 +25,7 @@ import { FUND_AMOUNT, FUND_BELOW, FUND_RESERVE } from './trade-helpers';
 import { isStopFilePresent } from '../stop';
 import { REPO_ROOT } from './types';
 import { leaveRuneStarter } from './walk-helpers';
+import { countById, countWhere } from '../../../core/src/inventory-count';
 
 // --- Owned Loadout & Setup Compiler ---
 
@@ -160,7 +161,7 @@ export function loadoutStopRequested(actor: string, stop: () => boolean = () => 
 }
 
 async function withdrawObservedUnnoted(s: Session, id: number, amount: number) {
-    const count = () => s.sdk.getInventory().filter(i => i.id === id).reduce((v, i) => v + i.count, 0);
+    const count = () => countById(s.sdk.getInventory(), id);
     const before = count();
     const observed = s.bankObservation?.(), summary = observed?.items.find(i => i.id === id), item = s.sdk.getState()?.bank.items.find(i => i.id === id);
     if (!summary || !item || summary.count < amount || item.count < amount || summary.count !== item.count) {
@@ -196,8 +197,8 @@ export async function runOwnedLoadout(s: Session, value: unknown, requestStop: (
     if (Number.isSafeInteger(options.style)) initialControls.style = options.style;
     let ended = false, moves = 0, uncertain = false, baseline: Count[] | undefined, bankGeneration = -1, changed = false, failure = '', recovered = false, noOp = false, initialNote: boolean | undefined, bankModeRestored = false;
     void s.ended?.then(() => { ended = true; });
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((a, i) => a + i.count, 0);
-    const stored = (id: number) => (s.bankObservation?.()?.items ?? []).filter(i => i.id === id).reduce((a, i) => a + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
+    const stored = (id: number) => countById((s.bankObservation?.()?.items ?? []), id);
     const here = () => { const p = state()?.player; return !!p && p.level === j.bank.level && Math.max(Math.abs(p.worldX - j.bank.x), Math.abs(p.worldZ - j.bank.z)) <= 3; };
     const fatal = () => ended || !first || !state()?.player || state()!.player!.isDead || state()!.player!.lifeId !== life || (state()!.player!.respawnCount ?? 0) !== respawns
         || !here() || loadoutHpFatal(hp, s.sdk.getSkill('Hitpoints')?.level ?? 0) || s.sdk.getStateAge() > 5000 || client.executeBotAction !== executor || !equipmentObserved(client) || JSON.stringify(xpView()) !== xp;
@@ -895,7 +896,7 @@ const supplyRows = (v: unknown): v is { id: number; count: number }[] => Array.i
 
 export function supplyCount(s: Pick<Stock, 'inventory' | 'bank'>, ids: readonly number[], bank = true): number {
     needSupply(supplyRows(s.inventory) && (!bank || supplyRows(s.bank)), 'stock observation unavailable');
-    return [...s.inventory, ...(bank ? s.bank! : [])].filter(i => ids.includes(i.id)).reduce((n, i) => n + i.count, 0);
+    return countWhere([...s.inventory, ...(bank ? s.bank! : [])], i => ids.includes(i.id));
 }
 
 export function supplyAdmission(food: number, bankCoins: number, courierCoins: number): 'earn-reserve' | 'drain-food' | 'cycle' {
@@ -1116,7 +1117,7 @@ export async function bootstrapSupplyActor(
     });
     const state = () => s.sdk.getState(), pack = () => s.sdk.getInventory(), worn = () => s.sdk.getEquipment();
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0, fullHp = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0;
-    const count = (id: number) => pack().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(pack(), id);
     const check = () => { signal.throwIfAborted(); requireThat(!ended && hp() > 0, 'session/death boundary'); };
     const snapshot = () => ({ account: s.name, role, phase, tick: s.tick(), pos: state()?.player, inventory: pack().map(i => ({ id: i.id, count: i.count, slot: i.slot })), equipment: worn().map(i => ({ id: i.id, count: i.count, slot: i.slot })), skills: state()?.skills });
     const mark = async (stage: 'empty' | 'trained' | 'earned', evidence: unknown) => {
@@ -1266,7 +1267,7 @@ export async function bootstrapSupplyActor(
             requireThat(pick, 'owned trained pick not returned');
             await depositObserved(s, pick);
             const afterBank = s.bankObservation!()!;
-            requireThat(afterBank.items.filter(i => i.id === 1265).reduce((n, i) => n + i.count, 0) === 1, 'owned pick bank credit missing');
+            requireThat(countById(afterBank.items, 1265) === 1, 'owned pick bank credit missing');
             await s.bot.closeBank();
             requireThat(pack().every(i => i.id === 995) && worn().length === 0 && hp() >= 8 && (state()?.player?.combatLevel ?? 0) >= 29, 'final cash/kit/HP checkpoint failed');
             requireThat((count(995) + 1) * 200 === (s.sdk.getSkillXp('Thieving') ?? 0) * 3, 'final cash plus1GP pick cost must equal all earned man XP');

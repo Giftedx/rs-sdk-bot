@@ -54,6 +54,7 @@ import { sparOptions } from './pk-spar';
 import { decodeHeadicons } from '../../../core/src/opponent';
 import { createDaggerWatch, DAGGER_IDS, daggerOptionsOf, daggerPickup, type DaggerWatch } from './squad-dagger';
 import { GANG_ACCOUNTS, noFirstHit, playerPolicy } from './pk-names';
+import { countById } from '../../../core/src/inventory-count';
 
 export const GANG = ['goondelf', 'ligma', 'sugma'];
 // The gang's post on the bench (the clones log in there), the return tile of a gang account with no first tile.
@@ -716,7 +717,7 @@ async function rescueRun(
         // and retry every tick until teleport windup starts (anim 714 or law spent) so leftover p_delay never stalls rescue.
         if (escapeSpell !== null) {
             const countLaws = (invList: readonly { id: number; count: number }[]) =>
-                invList.filter(i => i.id === ITEMS.lawRune).reduce((n, i) => n + i.count, 0);
+                countById(invList, ITEMS.lawRune);
             let nextNormalEat = -10, castWindupUntil = -10, prevLaws = countLaws(st?.inventory ?? []);
             let eatCheckPending = false, preEatInv = 0, preEatHp = 0;
             for (let t = 0; t < 10 && wildernessLevel(me()?.worldZ ?? 0) > 0; t++) {
@@ -1555,7 +1556,7 @@ export function squadKitFightDefaults(
     const out: Partial<FightOptions> = {};
     if (base.comboFood === undefined && inventory.some(i => i.id === ITEMS.karambwan)) out.comboFood = true;
     const all = [...equipment, ...inventory];
-    const countOf = (id: number) => inventory.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const countOf = (id: number) => countById(inventory, id);
     const god = Object.values(GOD_LOADOUTS).find(g => all.some(i => i.id === g.staffId) && all.some(i => i.id === g.capeId));
     const canGod = !!god && countOf(ITEMS.fireRune) >= god.runes.fire && countOf(ITEMS.bloodRune) >= god.runes.blood && countOf(ITEMS.airRune) >= god.runes.air;
     if (canGod) {

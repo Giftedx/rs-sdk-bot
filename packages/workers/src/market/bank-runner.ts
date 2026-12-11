@@ -20,6 +20,7 @@ import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
+import { countById } from '../../../core/src/inventory-count';
 
 export type BankBatchPreparation =
     | { status: 'unknown' }
@@ -56,8 +57,8 @@ export async function runMarketBankProfile(
     void s.ended.then(() => { ended = true; });
     const initialLife = first?.lifeId;
     const inv = () => s.sdk.getInventory();
-    const count = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-    const bankCount = (id: number) => (s.bankObservation?.()?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(inv(), id);
+    const bankCount = (id: number) => countById((s.bankObservation?.()?.items ?? []), id);
     const related = new Set([...Object.keys(p.inputs).map(Number), ...p.tools, ...p.outputs]);
     const protectedPack = new Map(inv().filter(i => !related.has(i.id)).map(i => [i.id, count(i.id)]));
     const dead = () => {

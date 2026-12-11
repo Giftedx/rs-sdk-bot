@@ -25,6 +25,7 @@ import {
     weaveCooldownTick,
 } from './tick-combat';
 import type { CombatSession, CombatTile } from './types';
+import { countById, countWhere } from '../../../core/src/inventory-count';
 
 let cachedGearMod: typeof import('./gear') | undefined;
 let cachedSurvivabilityMod: typeof import('./survivability') | undefined;
@@ -412,7 +413,7 @@ export async function buyCannon(s: CombatSession, o: { walk: Walk }): Promise<{ 
     const held = () => missing().length === 0;
     if (held()) return { ok: true, detail: 'cannon already in the pack' };
     if (missing().length < CANNON_PARTS.length) return { ok: false, detail: `incomplete cannon in the pack: missing ${missing().join(', ')}` };
-    const coins = s.sdk.getInventory().filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+    const coins = countById(s.sdk.getInventory(), 995);
     if (coins < CANNON_PRICE) return { ok: false, detail: `${coins} coins in the pack, ${CANNON_PRICE} needed` };
     if (s.sdk.getInventory().length > 28 - 6) return { ok: false, detail: 'the cannon needs 6 free pack slots' };
     if (!(await o.walk({ x: NULODION_DOOR.x, z: NULODION_DOOR.z, level: 0 }))) return { ok: false, detail: 'walk to Nulodion failed' };
@@ -528,7 +529,7 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
     const maxHp = s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
     const xp = (k: string) => s.sdk.getSkillXp(k) ?? 0;
     const level = (k: string) => s.sdk.getSkill(k)?.baseLevel ?? 0;
-    const ammo = () => s.sdk.getEquipment().filter(i => i.slot === 13).reduce((n, i) => n + i.count, 0);
+    const ammo = () => countWhere(s.sdk.getEquipment(), i => i.slot === 13);
     const weapon = () => s.sdk.getEquipment().find(i => i.slot === 3);
     const cvar = (i: number) => (s.client as { var?: number[] } | undefined)?.var?.[i];
     const target = new RegExp(o.spot.target, 'i');

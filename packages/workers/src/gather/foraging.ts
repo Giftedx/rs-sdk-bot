@@ -24,6 +24,7 @@ import {
 import type { GatherExternalDeps, GatherOutcome, NormalizedGatherConfig } from './types';
 import { FALADOR_WEST_BANK } from '../logistics/recover';
 import { isStopFilePresent } from '../stop';
+import { countById, countWhere } from '../../../core/src/inventory-count';
 
 const ROOT = resolve(import.meta.dir, '../../../..');
 
@@ -132,7 +133,7 @@ export async function runFlax(s: Session, o: FlaxOptions) {
         }
         const before = s.bankObservation?.();
         if (!before || !s.sdk.getState()?.bank?.isOpen) return false;
-        const bankFlax = () => (s.bankObservation?.()?.items ?? []).filter(i => /^flax$/i.test(i.name)).reduce((sum, i) => sum + i.count, 0);
+        const bankFlax = () => countWhere((s.bankObservation?.()?.items ?? []), i => /^flax$/i.test(i.name));
         const original = bankFlax();
         if (n > 0) {
             if (!(await s.bot.depositItem(/^flax$/i, -1)).success) return false;
@@ -1227,7 +1228,7 @@ export async function runSpawn(
     }
     let start = s.tick();
     const inv = () => s.sdk.getInventory();
-    const held = () => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = () => countById(inv(), id);
     const here = () => {
         const p = s.sdk.getState()!.player!;
         return { x: p.worldX, z: p.worldZ, level: p.level };
@@ -1530,8 +1531,8 @@ export async function runCrystalChest(
     void s.ended.then(() => { ended = true; });
     const stopped = () => ended || !!opts.stop?.() || sessionDied(initialLife, pos()) || isStopFilePresent(s.name) || s.tick() - start >= cap;
     const inv = () => s.sdk.getInventory();
-    const count = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-    const bankCount = (id: number) => (s.bankObservation?.()?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(inv(), id);
+    const bankCount = (id: number) => countById((s.bankObservation?.()?.items ?? []), id);
 
     const openBank = async () => {
         const gen = s.bankObservation?.()?.generation ?? 0;

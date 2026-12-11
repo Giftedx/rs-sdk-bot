@@ -15,6 +15,7 @@ import { kitOptions, kitSwitches } from '../../../core/src/pk-kits/kits';
 import { sparOptions } from './pk-spar';
 import { pickUp, PICKUP_ITEMS } from './pk-gang';
 import { createDaggerWatch, daggerOptionsOf, type DaggerOptions } from './squad-dagger';
+import { countById } from '../../../core/src/inventory-count';
 
 export const BAIT_3PLUS1_SWITCHES: Kit = { ranged: [861, 2503], melee: [1231, 2503] };
 export const BAIT_3PLUS1_OPTIONS: Partial<FightOptions> = {
@@ -86,7 +87,7 @@ export async function combatPickupWeapons(
     let prevHp = s.sdk.getState()?.player?.hp ?? 99;
     let pending: { id: number; x: number; z: number; before: number; sentAt: number } | null = null;
     const invCount = (inv: readonly { id: number; count: number }[], id: number) =>
-        inv.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        countById(inv, id);
 
     while (s.tick() - start < opts.maxTicks && !opts.stop?.()) {
         const st = s.sdk.getState();

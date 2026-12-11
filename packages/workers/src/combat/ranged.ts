@@ -60,6 +60,7 @@ import { depositItemsBatchFast, hasDirectChannel } from '../bank-artisan/burst';
 import { stageAtBank } from '../shared/bank-staging';
 import type { CombatSession } from './types';
 import { countPackItems } from './xp';
+import { countWhere } from '../../../core/src/inventory-count';
 
 export {
     ARROWS,
@@ -2942,9 +2943,7 @@ export async function runRangedCamp(
         }
         if (over() || !witness || !death) throw Error('camp death not observed inside budget');
         const countAtDeath = (id: number) =>
-            s.sdk.getGroundItems()
-                .filter(i => i.id === id && i.x === death!.x && i.z === death!.z)
-                .reduce((n, i) => n + i.count, 0);
+            countWhere(s.sdk.getGroundItems(), i => i.id === id && i.x === death!.x && i.z === death!.z);
         if (!(await waitUntil(s, () => requiredLoot.every(id => countAtDeath(id) > (ground0.get(`${id}:${death!.x}:${death!.z}`) ?? 0)), { timeoutTicks: 12 }))) {
             throw Error('camp guaranteed loot missing');
         }

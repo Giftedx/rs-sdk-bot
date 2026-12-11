@@ -31,6 +31,7 @@ import { CONTENT_DIR, packMap, parsePackNameToId, productionBatch, SMITH_ANVIL, 
 import { SMELT_BAR_TYPES, smeltingStructByName, smeltRecipe, smithRecipe, type SmeltRecipe, type SmithRecipe } from './recipes';
 import { actionSessionOwner, finishActionSession, productionStopRequested } from './runtime';
 import type { Session } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 export { SMELT_BAR_TYPES, smeltRecipe, smithRecipe, type SmeltRecipe, type SmithRecipe };
 
@@ -1767,7 +1768,7 @@ export async function runBronze(
     if (!ready || owner.stopped()) throw new Error('bronze initial skills not ready');
     const inv = () => s.sdk.getInventory();
     const bankItems = () => s.sdk.getState()?.bank?.items ?? [];
-    const cnt = (items: { id: number; count: number }[], id: number) => items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const cnt = (items: { id: number; count: number }[], id: number) => countById(items, id);
     const state = (): BronzeState => ({ copper: cnt(inv(), 436), tin: cnt(inv(), 438), bars: cnt(inv(), 2349), xp: s.sdk.getSkillXp('Smithing') ?? 0 });
     const p0 = { ...s.sdk.getState()!.player! };
     const t0 = s.tick();
@@ -2928,7 +2929,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     const left = () => Math.max(1, opts.cap - (s.tick() - start));
     const over = () => !!opts.stop?.() || s.tick() - start >= opts.cap;
     const inv = () => s.sdk.getInventory() ?? [];
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const near = (t: { x: number; z: number; level: number }, tol = 5) => {
         const p = s.sdk.getState()?.player;
         return !!p && p.level === t.level && Math.max(Math.abs(p.worldX - t.x), Math.abs(p.worldZ - t.z)) <= tol;
@@ -2973,7 +2974,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             }
         }
         const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
-        const total = (id: number) => held(id) + bankItems.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const total = (id: number) => held(id) + countById(bankItems, id);
         const snap = {
             ironBars: total(IRON_BAR),
             steelBars: total(STEEL_BAR),
@@ -3200,12 +3201,12 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     const cachedObs = platesSmithed > 0 && near({ ...CATALOG_SMITH_BANK, level: 0 }, 5) ? s.bankObservation?.() : null;
     const finalSnap = cachedObs
         ? {
-              ironBars: held(IRON_BAR) + cachedObs.items.filter(i => i.id === IRON_BAR).reduce((n, i) => n + i.count, 0),
-              steelBars: held(STEEL_BAR) + cachedObs.items.filter(i => i.id === STEEL_BAR).reduce((n, i) => n + i.count, 0),
-              ironOres: held(IRON_ORE) + cachedObs.items.filter(i => i.id === IRON_ORE).reduce((n, i) => n + i.count, 0),
-              coal: held(COAL_ID) + cachedObs.items.filter(i => i.id === COAL_ID).reduce((n, i) => n + i.count, 0),
-              hammer: held(HAMMER) + cachedObs.items.filter(i => i.id === HAMMER).reduce((n, i) => n + i.count, 0),
-              coins: held(995) + cachedObs.items.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0),
+              ironBars: held(IRON_BAR) + countById(cachedObs.items, IRON_BAR),
+              steelBars: held(STEEL_BAR) + countById(cachedObs.items, STEEL_BAR),
+              ironOres: held(IRON_ORE) + countById(cachedObs.items, IRON_ORE),
+              coal: held(COAL_ID) + countById(cachedObs.items, COAL_ID),
+              hammer: held(HAMMER) + countById(cachedObs.items, HAMMER),
+              coins: held(995) + countById(cachedObs.items, 995),
           }
         : await inspectTotals({ ...CATALOG_SMITH_BANK, level: 0 });
     const finalLevel = s.sdk.getSkill('Smithing')?.baseLevel ?? 0;

@@ -29,6 +29,7 @@ import { nearestBank, productionStopRequested, watchProductionLife } from './run
 import { walkCloseBank } from './magic';
 import { stageAtBank } from '../shared/bank-staging';
 import type { ArtisanExternalDeps, Session } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 // ---- Inventory Production (microbot-production.ts) ----
 
@@ -299,7 +300,7 @@ export async function runInventoryBank(
         return met;
     }
     const inv = () => s.sdk.getInventory();
-    const count = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(inv(), id);
     const initial = s.sdk.getState()!.player!;
     const initialLife = initial.lifeId;
     const initialRespawns = initial.respawnCount ?? 0;
@@ -389,7 +390,7 @@ export async function runInventoryBank(
     if (o.productTarget !== undefined) {
         await open();
         const units = r.productUnits ?? 1;
-        const owned = (s.bankObservation?.()?.items ?? []).filter(i => i.id === r.product).reduce((n, i) => n + i.count, 0);
+        const owned = countById((s.bankObservation?.()?.items ?? []), r.product);
         maximum = Math.min(o.maximum, Math.ceil(Math.max(0, o.productTarget - owned) / units) * units);
         if (maximum < 1) {
             await s.bot.closeBank();
@@ -444,9 +445,7 @@ export async function runInventoryBank(
             return 1;
         };
         const bankStockCount = (id: number) =>
-            (s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [])
-                .filter((i: { id: number }) => i.id === id)
-                .reduce((n: number, i: { count: number }) => n + i.count, 0);
+            countById((s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? []), id);
         const retainedIds = new Set([...r.tools, ...(r.optionalInputs ?? [])]);
         const inputIdSet = new Set(r.inputs.map(i => i.id));
         const depositIds = [
@@ -1568,7 +1567,7 @@ export async function tanInventory(s: Session, kind: TanKind, maximum: number, c
     }
     const r = tanningRecipes[kind];
     const start = s.tick();
-    const count = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(s.sdk.getInventory(), id);
     const assets = (): TanAssets => ({ input: count(r.input), output: count(r.output), coins: count(995) });
     const initial = assets();
     const protectedItems = new Map<number, number>();
@@ -1625,9 +1624,9 @@ export async function runBankedTanning(
     const life = watchProductionLife(s, stop);
     const over = () => life.stopped() || used() >= cap;
     const st = () => s.sdk.getState();
-    const held = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(s.sdk.getInventory(), id);
     const banked = (id: number) =>
-        (s.bankObservation?.()?.items ?? st()?.bank?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        countById((s.bankObservation?.()?.items ?? st()?.bank?.items ?? []), id);
     const waitFor = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, () => over() || pred(), { timeoutTicks });
     const openBank = async (label: string) => {
         if (hasDirectChannel(s)) {
@@ -1794,7 +1793,7 @@ export function planSoftClay(raw: number, maximum: number, reserve: number) {
 }
 
 export async function softenOne(s: Session, fountain: NearbyLoc, over: () => boolean) {
-    const held = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(s.sdk.getInventory(), id);
     const before = { raw: held(CLAY), soft: held(SOFT), bucket: held(BUCKET) + held(WATER) };
     if (!before.raw || !before.bucket || over()) return false;
     if (!held(WATER)) {
@@ -1856,8 +1855,8 @@ export async function runSoftenClay(s: Session, options: { cap: number; maximum:
         const res = await depositItemsBatchFast(s, ids.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 6 });
         if (!res.ok) throw new Error('soft clay bank deposit failed');
     };
-    const bankCount = (id: number) => (s.sdk.getState()?.bank?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const bankCount = (id: number) => countById((s.sdk.getState()?.bank?.items ?? []), id);
+    const held = (id: number) => countById(inv(), id);
     const assets = () => {
         const counts = new Map<number, number>();
         for (const i of [...inv(), ...(s.sdk.getState()?.bank?.items ?? [])]) counts.set(i.id, (counts.get(i.id) ?? 0) + i.count);
@@ -2132,8 +2131,8 @@ export async function runBlackDhideSetsSession(
         if (!selected) throw Error(`unknown PIECE=${pieceName}`);
         if (!Number.isSafeInteger(want) || want < 0 || want > 50) throw Error('SETS 0-50');
         const st = () => s.sdk.getState();
-        const held = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-        const banked = (id: number) => (s.bankObservation?.()?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const held = (id: number) => countById(s.sdk.getInventory(), id);
+        const banked = (id: number) => countById((s.bankObservation?.()?.items ?? []), id);
         const level = s.sdk.getSkill('Crafting')?.level ?? 1;
         const reqLevel = Math.max(...selected.map(p => p.level));
         const leatherPer = selected.reduce((n, p) => n + p.leather, 0);
@@ -2292,8 +2291,8 @@ export async function runBlackDhideSetsCli(
         const activeTier = tierSpec!;
         const s: Session = q.s;
         const start = s.tick();
-        const held = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-        const banked = (id: number) => (s.bankObservation?.()?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const held = (id: number) => countById(s.sdk.getInventory(), id);
+        const banked = (id: number) => countById((s.bankObservation?.()?.items ?? []), id);
         const level = s.sdk.getSkill('Crafting')?.level ?? 1;
         const reqLevel = Math.max(...selected!.map(p => p.level));
         const leatherPer = selected!.reduce((n, p) => n + p.leather, 0);

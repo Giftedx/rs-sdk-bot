@@ -5,6 +5,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { questFlags } from '../../../core/src/quest-status';
 import { waitUntil } from '../../../core/src/ticks';
 import { expandPath, goTo, sessionWalker, walkPath, type PathDeps, type PathTile } from '../../../core/src/walk';
+import { countById } from '../../../core/src/inventory-count';
 
 export function runeSupplyAssets(items: readonly { id: number; count: number }[]) {
     const totals: Record<number, number> = {};
@@ -55,7 +56,7 @@ export async function leaveRuneStarter(s: Session, stop: () => boolean) {
             return !!cur && cur.level === 0 && cur.worldX >= 3200 && cur.worldX <= 3235 && cur.worldZ >= 3200 && cur.worldZ <= 3250;
         };
         const ready = () => arrived()
-            && grant.every(([id, n]) => s.sdk.getInventory().filter(i => i.id === id).reduce((a, i) => a + i.count, 0) === n)
+            && grant.every(([id, n]) => countById(s.sdk.getInventory(), id) === n)
             && questFlags(s.client)?.some(q => q.name === 'Rune Mysteries Quest' && q.state !== 'unknown');
         while (true) {
             const page = record();

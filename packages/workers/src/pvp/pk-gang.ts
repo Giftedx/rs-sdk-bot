@@ -25,6 +25,7 @@ import { sparOptions } from './pk-spar';
 import { canUseFastBankDirect, depositFastOrBot, ensureBankOpenFast, withdrawFastOrBot } from '../combat/tick-combat';
 import { loadAltarOps, loadGangCollectTap, loadGangFidelityOps } from './runtime';
 import { REPO_ROOT } from './types';
+import { countById, countWhere } from '../../../core/src/inventory-count';
 
 // The attack animations of a dragon dagger (content pack/seq.pack): the lunge, the hack and the special.
 const DAGGER_ATTACKS = new Set(['human_ddagger_lunge', 'human_ddagger_hack', 'puncture']);
@@ -496,7 +497,7 @@ export async function gang(a: Session, others: readonly Session[], optionsA: Fig
     unwatch();
     // A kill is a dead account of the gang: the kill message can come after the fight turned to another of them.
     const kills = others.length - alive.size;
-    const state = a.sdk.getState(), foodLeft = (state?.inventory ?? []).filter(i => i.optionsWithIndex.some(o => /^eat$/i.test(o.text))).reduce((n, i) => n + i.count, 0);
+    const state = a.sdk.getState(), foodLeft = countWhere((state?.inventory ?? []), i => i.optionsWithIndex.some(o => /^eat$/i.test(o.text)));
     return { end, kills, ticks: a.tick() - start, taken, eaten: fights.reduce((n, f) => n + f.eaten, 0) + (trips?.bank?.eaten ?? 0), specs: fights.reduce((n, f) => n + f.specs, 0), refused: refusals, foodLeft,
         ...(more.pickup ? { picked } : {}), trips: trip, gangTrips: gangBanked, prayerOut, prayerLeft: state?.prayers.prayerPoints ?? 0, prayerDoses: (state?.inventory ?? []).reduce((n, i) => n + (PRAYER_DOSES.get(i.id) ?? 0) * i.count, 0), fights, gang: gangResults };
 }
@@ -572,7 +573,7 @@ export async function pickUp(a: Session, ids: ReadonlySet<number>, o: { radius?:
         if (!next) { if (a.tick() - start < (o.wait ?? 0) && await nextTick(a)) continue; break; }
         tried.add(`${next.id}@${next.x},${next.z}`);
         if (expendable && !lootCapacity({ inventory: inv }, next, definition(next.id))) {
-            const beforeExp = inv.filter(i => i.id === expendable!.item.id).reduce((n, i) => n + i.count, 0);
+            const beforeExp = countById(inv, expendable!.item.id);
             const canDrop = typeof a.sdk.sendDropItem === 'function';
             if (canDrop) {
                 // Dropping an empty vial or cheap food costs 0 combat delay and immediately opens a slot for enemy weapons.
@@ -584,12 +585,12 @@ export async function pickUp(a: Session, ids: ReadonlySet<number>, o: { radius?:
                 await a.sdk.sendUseItem(expendable.item.slot, op.opIndex);
                 if (!await nextTick(a)) break;
             }
-            if (a.sdk.getInventory().filter(i => i.id === expendable!.item.id).reduce((n, i) => n + i.count, 0) !== beforeExp - 1) break;
+            if (countById(a.sdk.getInventory(), expendable!.item.id) !== beforeExp - 1) break;
         }
         if (!lootCapacity({ inventory: a.sdk.getInventory() }, next, definition(next.id))) continue;
-        const before = a.sdk.getInventory().filter(i => i.id === next.id).reduce((n, i) => n + i.count, 0);
+        const before = countById(a.sdk.getInventory(), next.id);
         const r = await a.bot.pickupItem(next as never);
-        if (r.success && a.sdk.getInventory().filter(i => i.id === next.id).reduce((n, i) => n + i.count, 0) - before === next.count) got[next.id] = (got[next.id] ?? 0) + next.count;
+        if (r.success && countById(a.sdk.getInventory(), next.id) - before === next.count) got[next.id] = (got[next.id] ?? 0) + next.count;
     }
     return got;
 }

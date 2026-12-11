@@ -24,6 +24,7 @@ import {
     weaveCooldownTick,
 } from './tick-combat';
 import type { CombatSession, CombatTile } from './types';
+import { countById, countWhere, sumCounts } from '../../../core/src/inventory-count';
 
 let cachedPathfinding: typeof import('../../../../vendor/rs-sdk/sdk/pathfinding') | undefined;
 let cachedRsmod: typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') | undefined;
@@ -112,7 +113,7 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
         const xp = () => s.sdk.getSkillXp('Ranged') ?? 0;
         const inv = () => s.sdk.getInventory();
         const eq = () => s.sdk.getEquipment();
-        const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const held = (id: number) => countById(inv(), id);
         const quiver = () => eq().find(i => i.slot === 13 && (CAMP_ARROWS as readonly number[]).includes(i.id));
         const points = () => st()?.prayers?.prayerPoints ?? 0;
         const praying = () => !!st()?.prayers?.activePrayers?.[PROTECT_MAGIC];
@@ -432,7 +433,7 @@ export async function leaveToVarrock(s: CombatSession): Promise<{ banked: Record
     const sess = s as Session;
     const st = () => s.sdk.getState();
     const inv = () => s.sdk.getInventory();
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     for (const [id, n] of Object.entries(TELEPORT_RUNES)) {
         if (held(Number(id)) < n) throw Error(`black dragon leave: ${held(Number(id))} of rune ${id} in the pack, the Varrock teleport needs ${n}; a person decides the way out`);
     }
@@ -526,7 +527,7 @@ export async function runBlackDragonCli(args: readonly string[], env: Record<str
 // ============================================================================
 export const KBD_DROP_IDS = [536, 1747] as const;
 
-const kbdCount = (s: BotWorldState, id: number) => s.inventory.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const kbdCount = (s: BotWorldState, id: number) => countById(s.inventory, id);
 const kbdHp = (s: BotWorldState) => s.skills.find(k => k.name === 'Hitpoints')?.level ?? 0;
 const kbdCombatXp = (s: BotWorldState) => s.skills.filter(k => ['Attack', 'Strength', 'Defence', 'Ranged', 'Magic'].includes(k.name)).reduce((n, k) => n + k.experience, 0);
 
@@ -717,7 +718,7 @@ export async function runKbdOne(
             const xpBefore = kbdCombatXp(before);
             const target = selectKbdTarget(before, own);
             if (!target) throw Error('KBD target changed');
-            const ground = (state: BotWorldState, id: number, x: number, z: number) => state.groundItems.filter(i => i.id === id && i.x === x && i.z === z).reduce((n, i) => n + i.count, 0);
+            const ground = (state: BotWorldState, id: number, x: number, z: number) => countWhere(state.groundItems, i => i.id === id && i.x === x && i.z === z);
             const beforeGround = new Map<string, number>();
             for (const item of before.groundItems) beforeGround.set(`${item.id}:${item.x}:${item.z}`, (beforeGround.get(`${item.id}:${item.x}:${item.z}`) ?? 0) + item.count);
             const attackOp = target.optionsWithIndex.find(v => /^attack$/i.test(v.text));
@@ -801,7 +802,7 @@ export async function runKbdOne(
             const fresh = st().groundItems.filter(i => i.x === x && i.z === z);
             if (fresh.some(i => (beforeGround.get(`${i.id}:${x}:${z}`) ?? 0) > 0)) throw Error('KBD drop pile attribution ambiguous');
             const ids = [...new Set(fresh.map(i => i.id))];
-            const units = fresh.reduce((n, i) => n + i.count, 0);
+            const units = sumCounts(fresh);
             const client = s.client as { objType?: (id: number) => { cost: number; stackable: boolean } } | undefined;
             const { runVisibleGroundLoot } = loadSurvMod();
             const loot = await runVisibleGroundLoot(
@@ -1339,7 +1340,7 @@ export interface TrawlerDriver {
     step: () => Promise<void>;
 }
 
-const trawlerCount = (s: BotWorldState, id: number) => s.inventory.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const trawlerCount = (s: BotWorldState, id: number) => countById(s.inventory, id);
 const trawlerHp = (s: BotWorldState) => s.skills.find(k => k.name === 'Hitpoints')?.level ?? 0;
 
 export async function runTrawlerSupport(d: TrawlerDriver, o: { mode: TrawlerMode; maximum: number; cap: number; maxAttempts: number }) {
@@ -1433,7 +1434,7 @@ export async function runTrawlerTrip(s: CombatSession, o: { cap: number; stop?: 
     try {
         const st = () => s.sdk.getState()!;
         const inv = () => s.sdk.getInventory();
-        const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const held = (id: number) => countById(inv(), id);
         const initialStock = new Map<number, number>();
         for (const i of inv()) initialStock.set(i.id, (initialStock.get(i.id) ?? 0) + i.count);
         const paste0 = held(1941);
@@ -1686,7 +1687,7 @@ export async function runTrawlerTrip(s: CombatSession, o: { cap: number; stop?: 
         const expected = total(rewards);
         const catchAt = { x: st().player!.worldX, z: st().player!.worldZ };
         console.log('TRAWLER_CATCH ' + JSON.stringify({ component: 4640, modal: st().modalInterface, rewards, at: catchAt, peers: st().nearbyPlayers, baseline: st().groundItems.filter(i => i.x === catchAt.x && i.z === catchAt.z) }));
-        const overflow = rewards.reduce((n, i) => n + i.count, 0) > 28;
+        const overflow = sumCounts(rewards) > 28;
         if (overflow && (st().nearbyPlayers.length || st().groundItems.some(i => i.x === catchAt.x && i.z === catchAt.z && expected[i.id]))) {
             throw Error('trawler overflow ownership baseline ambiguous');
         }
@@ -1711,7 +1712,7 @@ export async function runTrawlerTrip(s: CombatSession, o: { cap: number; stop?: 
             const urgentTick = s.tick();
             console.log('TRAWLER_URGENT_ESCROW ' + JSON.stringify({ at: catchAt, escrow: urgent, tick: urgentTick, lifetime: 100 }));
             await s.bot.dismissBlockingUI();
-            const pile = (at: { x: number; z: number }, id: number) => st().groundItems.filter(i => i.id === id && i.x === at.x && i.z === at.z).reduce((n, i) => n + i.count, 0);
+            const pile = (at: { x: number; z: number }, id: number) => countWhere(st().groundItems, i => i.id === id && i.x === at.x && i.z === at.z);
             if (!(await wait(() => Object.entries(urgent).every(([id, n]) => pile(catchAt, Number(id)) === n), 5))) throw Error('trawler catch dump escrow absent');
             const relay = relayTile;
             const exact = async (at: { x: number; z: number }) => {
@@ -1724,7 +1725,7 @@ export async function runTrawlerTrip(s: CombatSession, o: { cap: number; stop?: 
             }
             const relayEscrow: Record<number, number> = {};
             const relayTick = s.tick();
-            const need = remaining.reduce((n, i) => n + i.count, 0);
+            const need = sumCounts(remaining);
             while (28 - inv().length < need) {
                 check();
                 if (st().nearbyPlayers.length) throw Error('trawler relay peers');

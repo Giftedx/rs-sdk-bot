@@ -29,6 +29,7 @@ import {
 import { waitUntil, type TickSource } from '../../../core/src/ticks';
 import { unwrapGuarded } from '../../../core/src/worker-execution';
 import { isPrayerWrappedAttack, type CombatSession } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 export {
     BONE_BURY_INPUT_DELAY,
@@ -880,7 +881,7 @@ export async function equipBatchFastOrBot(
     const equipped: number[] = [];
     const missing: number[] = [];
     const timeoutTicks = opts.timeoutTicks ?? 8;
-    const eqCount = (id: number) => s.sdk.getEquipment().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const eqCount = (id: number) => countById(s.sdk.getEquipment(), id);
     const invRows = () => s.sdk.getInventory();
 
     if (!canUseFastEquipDirect(s)) {
@@ -1009,7 +1010,7 @@ export async function pickupFastOrBot(
         });
         if (opts.stop?.()) return { success: false, gained: 0 };
     }
-    const countInv = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const countInv = (id: number) => countById(s.sdk.getInventory(), id);
     const before = countInv(item.id);
     if (!canUseFastPickupDirect(s)) {
         const r = await s.bot.pickupItem(item as GroundItem);
@@ -1077,7 +1078,7 @@ export async function withdrawFastOrBot(
     const nowTick = () => (typeof s.tick === 'function' ? s.tick() : 0);
     const start = nowTick();
     const withdrawn: Record<number, number> = {};
-    const countInv = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const countInv = (id: number) => countById(s.sdk.getInventory(), id);
     const hasTick = typeof s.onTick === 'function' && typeof s.tick === 'function';
     for (const req of valid) {
         const rows = s.sdk?.getState?.()?.bank?.items ?? (s.sdk as any)?.getBankItems?.() ?? s.bankObservation?.()?.items ?? [];
@@ -1119,7 +1120,7 @@ export async function depositFastOrBot(
     const nowTick = () => (typeof s.tick === 'function' ? s.tick() : 0);
     const start = nowTick();
     const deposited: Record<number, number> = {};
-    const countInv = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const countInv = (id: number) => countById(s.sdk.getInventory(), id);
     const hasTick = typeof s.onTick === 'function' && typeof s.tick === 'function';
     for (const req of valid) {
         const row = s.sdk.getInventory().find(i => i.id === req.id);

@@ -8,6 +8,7 @@ import { RUNECRAFT_CRAFT_DELAY_TICKS } from './air';
 import { NATURE, insideNature } from './altars';
 import { dispatchRuneEntry, runeBankBalanced, settleRuneEntryModal } from './bank-craft';
 import type { NatureJob } from './types';
+import { countById } from '../../../core/src/inventory-count';
 
 export type { NatureJob } from './types';
 
@@ -266,7 +267,7 @@ export function natureProfile(s: Session, j: NatureJob): BankProfile {
     requireNatureEligibility(s, j);
     const state = () => s.sdk.getState(), pos = () => state()?.player, first = pos();
     const hp0 = s.sdk.getSkill('Hitpoints')?.level ?? 0;
-    const count = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(s.sdk.getInventory(), id);
     let ended = false;
     void s.ended.then(() => { ended = true; });
     const initialLife = first?.lifeId, initialRespawns = first?.respawnCount ?? 0;

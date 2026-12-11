@@ -2,7 +2,7 @@
 
 The skull cellar uses level 0 with underground z coordinates. Surface walking cannot replace its door and ladder exit. The route opens the skull-room door at3111,9559, approaches ladder2148 at3103,9576, observes the surface landing, then uses the shared tower-door exit.
 
-Source -> consumer -> adaptation -> check: [PR81](https://github.com/Giftedx/rs-sdk-bot/pull/81), head2bdd11d72bdcb369e35e6fe12f9c7c4ed6f1cb5d -> `ghost-basement-exit.ts` and `quest-priest.ts` -> retain the explicit exit and add started-journal/held553/worn552 completion; `quest-sweep.ts` hands this retained entry to the quest before bank/start travel -> focused exit/asset regressions and the declared real CLI native case.
+Source -> consumer -> adaptation -> check: [PR81](https://github.com/Giftedx/rs-sdk-bot/pull/81), head2bdd11d72bdcb369e35e6fe12f9c7c4ed6f1cb5d -> `packages/workers/src/quest/helpers.ts` (`leaveGhostBasement`) and `quest-priest.ts` -> retain the explicit exit and add started-journal/held553/worn552 completion; `quest-sweep.ts` hands this retained entry to the quest before bank/start travel -> focused exit/asset regressions and the declared real CLI native case.
 
 The retained path requires one held skull553, worn ghostspeak amulet552 and a started journal. A banked skull is withdrawn through the existing observed bank debit/credit path before handoff. It completes the coffin return without repeating skull acquisition. Ordinary full-quest entry keeps its acquisition path. The saved consumer requires varp107=5, one added quest point, 28125 Prayer XP, skull consumption, retained equipment/supplies and confirmed logout.
 

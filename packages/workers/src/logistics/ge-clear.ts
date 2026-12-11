@@ -6,6 +6,7 @@ import { waitUntil } from '../../../core/src/ticks';
 import type { Tile } from '../../../core/src/world';
 import { BANK_ALL_DEFAULT, runBankAll, type BankAllResult, type BankAllWalk } from './bank-all';
 import { walkTarget } from './walk';
+import { countById } from '../../../core/src/inventory-count';
 
 export const GE_SPOT: Tile = { x: 3181, z: 3443, level: 0 };
 const PACK_SLOTS = 28;
@@ -28,7 +29,7 @@ export async function runGeClear(s: Session, options: { stop?: () => boolean; lo
     const res: GeClearResult = { ok: false, detail: '', offers: 0, cancelled: 0, collected: 0, coinsCollected: 0, itemsCollected: 0 };
     const fail = (detail: string) => { const r = { ...res, detail }; log(`GE_CLEAR ${JSON.stringify(r)}`); return r; };
     const offers = (): GeOfferView[] => (s.sdk.getGEState()?.offers ?? []) as GeOfferView[];
-    const coins = () => s.sdk.getInventory().filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+    const coins = () => countById(s.sdk.getInventory(), 995);
     const bankPack = () => bankAll(s, options.target ?? BANK_ALL_DEFAULT, { stop: options.stop, log, ...(options.walk ? { walk: options.walk } : {}) });
     // Null when the GE is open, else the reason it is not.
     const openGe = async (): Promise<string | null> => {

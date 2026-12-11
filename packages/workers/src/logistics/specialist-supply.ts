@@ -5,6 +5,7 @@ import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect,
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
+import { countById as countRows } from '../../../core/src/inventory-count';
 import { baseId } from '../../../core/src/obj-pack';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { itemsById as catalogItemsById } from '../../../knowledge/src/runtime-catalog';
@@ -929,11 +930,9 @@ export function kitSlotTotal(kit: readonly KitSpecItem[] = ATTACK_SPECIALIST_KIT
     return kit.reduce((sum, item) => sum + (item.stackable ? 1 : item.count), 0);
 }
 
+// Noted and unnoted stacks of one base item count together; a row with no count counts 0.
 export function countById(items: readonly { id: number; baseId?: number; count?: number }[], id: number): number {
-    const want = resolveBaseId(id);
-    let total = 0;
-    for (const item of items) if ((item.baseId ?? resolveBaseId(item.id)) === want) total += item.count ?? 0;
-    return total;
+    return countRows(items, id, { noted: true, missing: 0 });
 }
 
 // countById sums noted and unnoted stacks, so a kit check compares it with the kit's total for that base id.

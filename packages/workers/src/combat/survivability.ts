@@ -68,6 +68,7 @@ import {
 import type { CombatSession, CombatTile } from './types';
 import { bestElementalStaffForRunes, readSkillLevels } from './gear';
 import { countPackItems } from './xp';
+import { countById, countWhere } from '../../../core/src/inventory-count';
 
 export {
     COW_FOOD_ROOTS,
@@ -136,9 +137,7 @@ export async function eatBetweenCasts(
     o: { food: readonly number[]; eatAt: number; timeoutTicks: number; attempts: number; attack?: { type: string; [k: string]: unknown } },
 ): Promise<EatEffect | null> {
     const count = (id: number) =>
-        (s.sdk.getState()?.inventory ?? [])
-            .filter((i: { id: number }) => i.id === id)
-            .reduce((n: number, i: { count: number }) => n + i.count, 0);
+        countById((s.sdk.getState()?.inventory ?? []), id);
     const hp = () => s.sdk.getState()?.skills?.find((k: { name: string }) => k.name === 'Hitpoints')?.level ?? 0;
     const modal = (st: any) => !!st?.dialog?.isOpen || !!st?.modalOpen;
     const foodWithKaram = o.food.includes(COOKED_KARAMBWAN_ID) || count(COOKED_KARAMBWAN_ID) === 0 ? o.food : [...o.food, COOKED_KARAMBWAN_ID];
@@ -1397,7 +1396,7 @@ export function combatAlchCapacity(rows: readonly { id: number; count: number }[
         })
         .filter(r => r.count > 0);
     if (Object.values(remaining).some(n => n !== 0)) return false;
-    const coins = after.filter(r => r.id === 995).reduce((n, r) => n + r.count, 0);
+    const coins = countById(after, 995);
     return coins + output <= 2147483647 && (coins > 0 || after.length < 28);
 }
 
@@ -1625,7 +1624,7 @@ export function telegrabReceipt(
 
 export function telegrabCapacity(item: { id: number; count: number }, pack: readonly { id: number; count: number }[], stackable: boolean): boolean {
     if (!Number.isSafeInteger(item.count) || item.count < 1 || item.count > 2147483647 || pack.length > 28) return false;
-    const held = pack.filter(i => i.id === item.id).reduce((n, i) => n + i.count, 0);
+    const held = countById(pack, item.id);
     return stackable ? held + item.count <= 2147483647 && (held > 0 || pack.length < 28) : item.count <= 28 - pack.length;
 }
 
@@ -1835,7 +1834,7 @@ export async function refillCannon(s: CombatSession, x: number, z: number, cap: 
     if (![x, z, cap].every(Number.isSafeInteger) || x < 0 || z < 0 || cap < 1) throw Error('invalid cannon refill');
     const life = watchProductionLife(s, stop);
     const start = s.tick();
-    const count = () => s.sdk.getInventory().filter(i => i.id === 2).reduce((n, i) => n + i.count, 0);
+    const count = () => countById(s.sdk.getInventory(), 2);
     const loc = s.sdk.getState()?.nearbyLocs.find(l => l.id === 6 && l.x === x && l.z === z);
     const item = s.sdk.getInventory().find(i => i.id === 2);
     if (!loc || !item) throw Error('stage cannonballs beside selected assembled cannon');
@@ -2379,7 +2378,7 @@ export function wildDragonRetreatReason(
     ours: ReadonlySet<string> = fleetNames(),
 ): string | null {
     const hp = state.skills.find(k => k.name === 'Hitpoints')?.level ?? 0;
-    const food = state.inventory.filter(i => (DRAGON_FOOD_IDS as readonly number[]).includes(i.id)).reduce((n, i) => n + i.count, 0);
+    const food = countWhere(state.inventory, i => (DRAGON_FOOD_IDS as readonly number[]).includes(i.id));
     if (!state.equipment.some(i => i.slot === 5 && i.id === DRAGONFIRE_SHIELD_ID)) return 'shield-missing';
     if (hp <= o.escapeAt) return 'low-hp';
     if (food === 0 && hp <= o.eatAt) return 'out-of-food';

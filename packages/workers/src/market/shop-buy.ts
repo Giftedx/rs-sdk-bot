@@ -24,6 +24,7 @@ import {
 import type { BuySwordConfig, EarthShopConfig, ShopBuyConfig, ShopProfile, ShopPurchaseTarget, ShopRule, ShopStock } from './types';
 import { ferryWalk, walkTargetPersist } from './walk';
 import { waitOfflineText } from '../../../core/src/wait-offline';
+import { countById, countWhere } from '../../../core/src/inventory-count';
 
 export {
     inZanarisRealm,
@@ -328,7 +329,7 @@ export async function buyWithBudget(
     shelf?: number,
     rules?: readonly ShopRule[] | null,
 ): Promise<{ bought: number; spent: number }> {
-    const count = (re: RegExp) => sdk.getInventory().filter(i => re.test(i.name)).reduce((n, i) => n + i.count, 0);
+    const count = (re: RegExp) => countWhere(sdk.getInventory(), i => re.test(i.name));
     const wallet = count(/^coins$/i);
     const before = count(exactItem(name));
     const shop = sdk.getState()?.shop;
@@ -383,7 +384,7 @@ export async function runDialogBuyStep(
     wait: () => Promise<unknown>,
     maxSteps = 20,
 ): Promise<{ bought: number; spent: number }> {
-    const count = (re: RegExp) => sdk.getInventory().filter(i => re.test(i.name)).reduce((n, i) => n + i.count, 0);
+    const count = (re: RegExp) => countWhere(sdk.getInventory(), i => re.test(i.name));
     const coinsBefore = count(/^coins$/i);
     const heldBefore = count(spec.item);
     if (remainingItems < 1 || 28 - sdk.getInventory().length < 1 || coinsBefore - reserve < spec.cost || remainingSpend < spec.cost) {
@@ -550,7 +551,7 @@ export async function runShopBuy(
     let blindRequests = 0;
     let blindSent: number[] = [];
     let blindBase: { coins: number; held: number; unit: number } | null = null;
-    const blindHeld = () => s.sdk.getInventory().filter(i => blindTargets.some(t => t.re.test(i.name))).reduce((n, i) => n + i.count, 0);
+    const blindHeld = () => countWhere(s.sdk.getInventory(), i => blindTargets.some(t => t.re.test(i.name)));
     const blindPending = () => (blindSent = blindSent.filter(t => s.tick() - t < BLIND_SETTLE_TICKS)).length;
     const blindLook = (): number => {
         if (!blindBase) return 0;
@@ -709,10 +710,10 @@ export async function runShopBuy(
         }
         const depositIds = [...new Set(s.sdk.getInventory().filter(i => conf.items.some(t => t.re.test(i.name))).map(i => i.id))];
         if (depositIds.length > 1 && hasFastBankDirect(s)) {
-            const beforeById = new Map(depositIds.map(id => [id, s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0)]));
+            const beforeById = new Map(depositIds.map(id => [id, countById(s.sdk.getInventory(), id)]));
             const res = await depositBatchFast(s, depositIds.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s), { timeoutTicks: 10 });
             for (const id of depositIds) {
-                const left = s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+                const left = countById(s.sdk.getInventory(), id);
                 bankedTotal += Math.max(0, beforeById.get(id)! - left);
                 if (left > 0) throw new Error(`shop deposit incomplete: ${id}`);
             }
@@ -721,7 +722,7 @@ export async function runShopBuy(
             for (const id of depositIds) {
                 const item = s.sdk.getInventory().find(i => i.id === id);
                 if (item) {
-                    const quantity = () => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+                    const quantity = () => countById(s.sdk.getInventory(), id);
                     const before = quantity();
                     await s.bot.depositItem(item, -1);
                     bankedTotal += Math.max(0, before - quantity());
@@ -897,7 +898,7 @@ export async function runShopBuy(
         }
 
         const inv = s.sdk.getInventory();
-        const nonCoinCount = inv.filter(i => !/^coins$/i.test(i.name)).reduce((sum, i) => sum + i.count, 0);
+        const nonCoinCount = countWhere(inv, i => !/^coins$/i.test(i.name));
         if (inv.length >= 27 || (BANK_AT > 0 && nonCoinCount >= BANK_AT)) {
             await bank();
             if (s.sdk.getInventory().length >= 27) {
@@ -1001,7 +1002,7 @@ export async function runShopBuy(
                     const unit = unitBound(item, shop.shopConfig, target.shelf, priceRules);
                     blindBase ??= { coins: coins(), held: blindHeld(), unit };
                     blindBase.unit = Math.max(blindBase.unit, unit);
-                    const owned = s.sdk.getInventory().filter(i => target.re.test(i.name)).reduce((n, i) => n + i.count, 0) + (stock.get(item.name.toLowerCase()) ?? 0);
+                    const owned = countWhere(s.sdk.getInventory(), i => target.re.test(i.name)) + (stock.get(item.name.toLowerCase()) ?? 0);
                     const wanted = stockTarget - owned;
                     if (wanted > 0 && boughtTotal < MAX_ITEMS) {
                         blindWaits = true;
@@ -1245,7 +1246,7 @@ export async function openEarthBankObserved(s: Session) {
 }
 
 export async function sellEarthSeedObserved(s: Session, stop: () => boolean) {
-    const count = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((v, i) => v + i.count, 0);
+    const count = (id: number) => countById(s.sdk.getInventory(), id);
     const earth = count(557);
     const coins = count(995);
     if (earth < 1) throw Error('earth seed is not owned');
@@ -1259,7 +1260,7 @@ export async function sellEarthSeedObserved(s: Session, stop: () => boolean) {
 
 export async function buyEarthObserved(s: Session, n: number, reserve: number, remaining: number, stop: () => boolean) {
     if (n !== 1) throw Error('earth settlement requires one purchase packet');
-    const count = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((v, i) => v + i.count, 0);
+    const count = (id: number) => countById(s.sdk.getInventory(), id);
     const coins = count(995);
     const earth = count(557);
     const state = s.sdk.getState();
@@ -1306,9 +1307,9 @@ export async function runEarthRefill(
     const terminal = () => ended || sessionDied(life, pos()) || hp() <= 6;
     const stopped = () => o.stop() || isStopFilePresent(s.name);
     const over = () => terminal() || stopped() || s.tick() - start >= o.cap;
-    const held = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(inv(), id);
     const bankItems = retainedEarthBank(() => s.bankObservation?.());
-    const banked = (id: number) => bankItems().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const banked = (id: number) => countById(bankItems(), id);
     const assets = () => {
         const m = new Map<number, number>();
         for (const i of [...inv(), ...s.sdk.getEquipment(), ...bankItems()]) m.set(i.id, (m.get(i.id) ?? 0) + i.count);
@@ -1521,7 +1522,7 @@ export async function runOwnedSword(
     const state = () => s.sdk.getState();
     const inv = () => s.sdk.getInventory();
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
-    const count = (items: readonly { id: number; count: number }[], id: number) => items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (items: readonly { id: number; count: number }[], id: number) => countById(items, id);
     const held = (id: number) => count(inv(), id);
     const start = s.tick();
     const initial = state()?.player;

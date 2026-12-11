@@ -8,6 +8,7 @@ import { interactionApproach } from '../../../core/src/world';
 import { BODY_CARRIER_ALTAR, RUNE_ALTARS, insideCarrierAltar, ruinTarget, type RuneAltar, type RuneCarrierAltar } from './altars';
 import { dispatchRuneEntry } from './bank-craft';
 import { ess, state } from './carrier-trade';
+import { countById } from '../../../core/src/inventory-count';
 
 const MEMBERS_RUINS: Readonly<Record<string, RuneAltar>> = {
     law: {
@@ -142,11 +143,11 @@ export async function restock(s: Session, a: RuneCarrierAltar = BODY_CARRIER_ALT
         }
     }
     const needTal = count(s, tal) === 0;
-    const talStock = needTal ? s.bankObservation!()!.items.filter(i => i.id === tal).reduce((n, i) => n + i.count, 0) : 0;
+    const talStock = needTal ? countById(s.bankObservation!()!.items, tal) : 0;
     const talSlot = needTal ? state(s).bank.items.find(i => i.id === tal) : undefined;
     if (needTal && (talStock < 1 || !talSlot)) throw Error(`carrier ${a.name} talisman unavailable`);
     check(s);
-    const before = s.bankObservation!()!.items.filter(i => i.id === 1436).reduce((n, i) => n + i.count, 0);
+    const before = countById(s.bankObservation!()!.items, 1436);
     if (before < 27 || ess(s) !== 0 || (!needTal && count(s, tal) !== 1)) throw Error('carrier bank entry stock mismatch');
     const item = state(s).bank.items.find(i => i.id === 1436);
     if (!item) throw Error('essence bank slot missing');
@@ -284,8 +285,8 @@ export async function stageCarrier(s: Session, n: number, fromBank = false): Pro
         check(s);
         const bankItems = s.bankObservation!()?.items ?? [];
         const talHeld = count(s, 1446), essHeld = count(s, 1436);
-        const talStock = bankItems.filter(i => i.id === 1446).reduce((sum, i) => sum + i.count, 0);
-        const essStock = bankItems.filter(i => i.id === 1436).reduce((sum, i) => sum + i.count, 0);
+        const talStock = countById(bankItems, 1446);
+        const essStock = countById(bankItems, 1436);
         if (talStock < 1 || !state(s).bank.items.find(i => i.id === 1446)) throw Error(`continuation supply shortage item1446 needs1 has${talStock}`);
         if (!Number.isSafeInteger(n) || essStock < n || !state(s).bank.items.find(i => i.id === 1436)) throw Error(`continuation supply shortage item1436 needs${n} has${essStock}`);
         const w = await withdrawBatchFast(s, [{ id: 1446, amount: 1 }, { id: 1436, amount: n }], (pred, timeout) => waitUntil(s, () => stopped || pred(), { timeoutTicks: timeout }), { timeoutTicks: 15 });

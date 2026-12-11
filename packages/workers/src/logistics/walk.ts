@@ -10,6 +10,7 @@ import { knownBanks } from '../../../core/src/trip';
 import { goTo, sessionWalker, walkPath, walkRoute, type PathDeps } from '../../../core/src/walk';
 import type { Account, Tile } from '../../../core/src/world';
 import { guardCowWalker, leaveRuneStarter, onStarterIsland } from './walk-helpers';
+import { countById } from '../../../core/src/inventory-count';
 
 export function parseTarget(args: string[]): { account: string; to: { x: number; z: number; level: number } } {
     const [account, x, z, level] = args;
@@ -100,7 +101,7 @@ export const fareFault = (need: number, missing: number, banked: number): string
 
 export async function bankFare(s: Session, need: number, walk: (to: Tile, budgetMs?: number) => Promise<Outcome>): Promise<Outcome> {
     const start = s.tick();
-    const held = () => s.sdk.getInventory().filter(i => i.id === COINS).reduce((n, i) => n + i.count, 0);
+    const held = () => countById(s.sdk.getInventory(), COINS);
     const done = (ok: boolean, detail: string): Outcome =>
         ok ? { ok: true, ticks: s.tick() - start } : { ok: false, reason: 'precondition', detail, ticks: s.tick() - start };
     const p = s.sdk.getState()?.player;
@@ -671,8 +672,8 @@ export async function relocateBank(s: Session, options: { stop?: () => boolean; 
         if (safety()) throw new Error(`no relocation progress: ${safety()}`);
         const cash = s.sdk.getInventory().find(i => i.id === 995);
         if (cash) {
-            const amount = s.sdk.getInventory().filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
-            const before = initialBank.items.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+            const amount = countById(s.sdk.getInventory(), 995);
+            const before = countById(initialBank.items, 995);
             if (!(await s.bot.depositItem(cash, -1)).success
                 || !await waitUntil(s, () => !s.sdk.getInventory().some(i => i.id === 995) && (observe()?.items.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0) ?? -1) === before + amount, { timeoutTicks: 10 })) {
                 throw new Error('no relocation progress: held coins not fully secured');
@@ -749,8 +750,8 @@ export async function relocateKnight(s: Session, name: string, options: { stop?:
         if (safety()) throw new Error(`no relocation progress: ${safety()}`);
         const cash = s.sdk.getInventory().find(i => i.id === 995);
         if (cash) {
-            const amount = s.sdk.getInventory().filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
-            const before = initialBank.items.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
+            const amount = countById(s.sdk.getInventory(), 995);
+            const before = countById(initialBank.items, 995);
             if (!(await s.bot.depositItem(cash, -1)).success
                 || !await waitUntil(s, () => !s.sdk.getInventory().some(i => i.id === 995) && (observe()?.items.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0) ?? -1) === before + amount, { timeoutTicks: 10 })) {
                 throw new Error('no relocation progress: held coins not fully secured');

@@ -27,6 +27,7 @@ import {
     parseRecoveryTargetArg,
     type Altar,
 } from './preflight';
+import { countById } from '../../../core/src/inventory-count';
 
 export {
     GLORY_UNCHARGED,
@@ -119,7 +120,7 @@ export function nearestBank(at: { x: number; z: number }) {
 // bank's meeting tile can leave the loadout's 3-tile radius (Varrock West: kit tile 3185,3436, meeting tile 3183,3440).
 export async function cureWithAntipoison(s: Session, options: { inPlace?: boolean } = {}): Promise<{ ok: boolean; detail: string }> {
     const hp = () => s.sdk.getState()?.player?.hp ?? 0;
-    const held = (id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById(s.sdk.getInventory(), id);
     let choice = chooseAntipoison(s.sdk.getInventory(), []);
     if (!choice) {
         const p = s.sdk.getState()?.player, bank = nearestBank({ x: p?.worldX ?? 0, z: p?.worldZ ?? 0 });
@@ -167,9 +168,9 @@ export async function runChargeGlory(
     void s.ended.then(() => { ended = true; });
     const stopped = () => ended || !!opts.stop?.() || sessionDied(initialLife, pos()) || isStopFilePresent(s.name) || s.tick() - start >= cap;
     const inv = () => s.sdk.getInventory();
-    const count = (id: number) => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countById(inv(), id);
     const totalUnchargedInv = () => GLORY_UNCHARGED.reduce((n, id) => n + count(id), 0);
-    const bankCount = (id: number) => (s.bankObservation?.()?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const bankCount = (id: number) => countById((s.bankObservation?.()?.items ?? []), id);
     const totalUnchargedBank = () => GLORY_UNCHARGED.reduce((n, id) => n + bankCount(id), 0);
 
     if (!await waitUntil(s, () => stopped() || (!!pos() && Array.isArray(st()?.inventory)), { timeoutTicks: 20 })) {
