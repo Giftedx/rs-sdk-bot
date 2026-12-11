@@ -7,7 +7,7 @@ import {
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
-import { behindYanilleWeb, ensurePrayerPots, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget } from '../src/quest/legends-prep';
+import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget } from '../src/quest/legends-prep';
 
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
@@ -420,6 +420,16 @@ describe('inArdyDruidTower', () => {
         expect(inArdyDruidTower({ worldX: 2565, worldZ: 3356, level: 0 })).toBe(false);
         expect(inArdyDruidTower({ worldX: 2566, worldZ: 3356, level: 0 })).toBe(false);
         expect(inArdyDruidTower({ worldX: 2562, worldZ: 3356, level: 1 })).toBe(false);
+    });
+});
+
+describe('farmRanarrFor', () => {
+    test('a Prayer 70+ account farms no ranarr; a lower one farms up to two potions worth', () => {
+        expect(farmRanarrFor(0, 0, 83)).toBe(0);
+        expect(farmRanarrFor(0, 0, 70)).toBe(0);
+        expect(farmRanarrFor(0, 0, 69)).toBe(2);
+        expect(farmRanarrFor(1, 0, 43)).toBe(1);
+        expect(farmRanarrFor(1, 1, 43)).toBe(0);
     });
 });
 

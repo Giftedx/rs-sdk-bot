@@ -521,7 +521,7 @@ Each row was checked against the pinned engine or content, unless the row says o
 
 | Claim | Source | Evidence | Local consumer | Decision |
 |---|---|---|---|---|
-| The first trade offer can go out with obj 0, because `tradeside` has not arrived; the server refuses it silently and the offer times out | Supalosa `02dd934c` (MIT, leases branch) | `InvButtonHandler.ts:44` refuses on `!hasAt` | `serveTrades` in `scripts/fleet-trade.ts` | lead: no local log shows this timeout; patch only after a receipt shows it |
+| The first trade offer can go out with obj 0, because `tradeside` has not arrived; the server refuses it silently and the offer times out | Supalosa `02dd934c` (MIT, leases branch) | `InvButtonHandler.ts:44` refuses on `!hasAt` | `serveTrades` in `packages/workers/src/logistics/trade.ts` | lead: no local log shows this timeout; patch only after a receipt shows it |
 | Bank amounts can use the fixed 10, 5, 1 and All buttons with no count dialog | CraziedAres `sdk/processing.ts` (MIT) | `bank.rs2:1-5,41` | `withdrawN` in `tools/measure/floor-lib.ts`; `trip.ts` uses X | candidate: needs three matched runs on a bank-bound skill |
 | A rise in `opRejectedCount` does not always mean refused: `p_stopaction` raises it for accepted ops | CraziedAres `processing.ts`, Supalosa `4536c573` | `PlayerOps.ts:430`, `Player.ts:1079-1081`, `StateCollector.ts:217-223` | `packages/core/src/act.ts` | applied as a comment; callers already opt out |
 | `drop` has no delay, so 5 drops fit in one tick | CraziedAres `processing.ts` | `drop.rs2:1-25` | `fishing30.ts`, `gather.ts` | low: early fishing only |

@@ -132,9 +132,9 @@ Limits:
 Usage:
 
 ```
-bun packages/core/src/host.ts scripts/goldfarm.ts botA botB botC botD [--stagger-ms N] [--mem-every-s N]
+bun packages/core/src/host.ts packages/workers/src/gather/thieving.ts botA botB botC botD [--stagger-ms N] [--mem-every-s N]
     [--arg value]... [--env botA KNIGHT_SPOT=2670,3306]...
-bun packages/core/src/host.ts scripts/chain.ts botA botB --arg "scripts/generated/thieving60.ts TARGET=55 CAP=3000" --arg scripts/goldfarm.ts
+bun packages/core/src/host.ts scripts/chain.ts botA botB --arg "scripts/generated/thieving60.ts TARGET=55 CAP=3000" --arg packages/workers/src/gather/thieving.ts
 ```
 
 With `scripts/chain.ts` as the script, each `--arg` is a chain step and every bot runs the steps in order inside the
@@ -148,9 +148,9 @@ peakRssMB=...` at the end; exit 0 when every script finished ok.
 
 ## 3. 4-bot proof
 
-Setup: `scripts/goldfarm.ts`, preset `goldfarm_knights`, `TICKS=600`, `RANDOM_EVENTS=0`, 4 fresh accounts per run,
+Setup: `packages/workers/src/gather/thieving.ts`, preset `goldfarm_knights`, `TICKS=600`, `RANDOM_EVENTS=0`, 4 fresh accounts per run,
 local practice server. Each round ran a host run (one `bun packages/core/src/host.ts` process, 4 bots) and then a
-separate run (4 `bun scripts/goldfarm.ts <bot>` processes). 3 rounds. Memory is the Windows working set of every
+separate run (4 `bun packages/workers/src/gather/thieving.ts <bot>` processes). 3 rounds. Memory is the Windows working set of every
 child process, summed, sampled every 5 s (`Get-Process`); "mean" and "peak" use only samples with every process
 alive. Runner: scratchpad `cmp.ts` / `series.sh` (not committed). Launches waited for `.practice/monitor.json`
 practiceBots + 4 <= 6 and freeGB >= 5.
@@ -187,7 +187,7 @@ modes. 4 bots at 600 ticks is a short proof; longer runs, banking trips and more
 
 ## 3b. Long proof: 4 bots, 9,000 ticks, food and bank trips
 
-Setup: `scripts/goldfarm.ts` at ab072c3 (no-food HP-7 guard), preset `goldfarm_nofood` (300 coins, no food:
+Setup: `packages/workers/src/gather/thieving.ts` at ab072c3 (no-food HP-7 guard), preset `goldfarm_nofood` (300 coins, no food:
 forces stall, shop and bank trips), `TICKS=9000`, random event watcher on, 4 fresh accounts, one host,
 `--stagger-ms 2000`. The host's working set, private bytes and CPU seconds were sampled every 30 s
 (`Get-Process`; scratchpad `long.ts`). Launched at practiceBots=0, freeGB=11.6.
@@ -230,7 +230,7 @@ printed as `SUPERVISE-HOST account <name> <reason> after <n> runs` as it happens
 account. Before a start the swarm leaves out each account whose status file is fresh and not its own
 ("external"), and each account that died (also with `repeat`). A host counts as its N bots for `maxBots`.
 `swarm-state.json` keeps one row per account (with `host: "host:a+b+..."`), so the dashboard and
-`scripts/learn.ts`, which key rows by account, still work. Single-account jobs keep the old path.
+`tools/learn.ts`, which key rows by account, still work. Single-account jobs keep the old path.
 
 Proof on practice (MEASURED practice, 1 run): 2 accounts under `supervise-host.ts`, `goldfarm_knights`,
 `TICKS=600`; a stop file for the second account at about 45 s:
@@ -250,7 +250,7 @@ covered by unit tests only (`packages/practice/test/supervise-host.test.ts`, `sc
 ## 3d. Per-bot env: 4 goldfarm bots with distinct KNIGHT_SPOT values in one host
 
 Claim: `--env <bot> KEY=value` reaches each hosted bot and only that bot, at the same memory and output as the
-shared-env host. Conditions: `scripts/goldfarm.ts`, preset `goldfarm_knights`, `TICKS=600`, `RANDOM_EVENTS=0`, 4
+shared-env host. Conditions: `packages/workers/src/gather/thieving.ts`, preset `goldfarm_knights`, `TICKS=600`, `RANDOM_EVENTS=0`, 4
 fresh accounts per run, one host with `--stagger-ms 2000` and `--env` spots 2670,3306 / 2653,3302 / 2582,3297 /
 2652,3318 (the live farmers' spots), local practice stack (150 ms tick), 17 live bots running on the same PC. 3
 runs. Memory is the host process's Windows working set sampled every 5 s with `tasklist`; "steady mean" uses the

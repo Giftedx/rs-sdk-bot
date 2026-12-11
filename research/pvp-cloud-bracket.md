@@ -1,6 +1,6 @@
 # Cloud combat-15 tribrid candidate
 
-Consumer: the cloud fleet operator's uncovered level-14–16 shallow-Wilderness bracket. Merged PRs #426, #428 and #430 cover combat 20, 6 and 9. PR #440 owns local combat 12, Steelrod and `scripts/pvp-standby.ts`. This qualification owns no live account or controller resource.
+Consumer: the cloud fleet operator's uncovered level-14–16 shallow-Wilderness bracket. Merged PRs #426, #428 and #430 cover combat 20, 6 and 9. PR #440 owns local combat 12, Steelrod and `packages/workers/src/pvp/standby.ts`. This qualification owns no live account or controller resource.
 
 Claim: a seeded combat-15 build can withdraw its exact kit at Varrock East, switch bow/melee equipment, reach `(3134,3526,0)` in Wilderness level 1, preserve its assets and XP, and obtain a confirmed logout. The native proof covers staging only. Fresh training, player combat, attack/escape policy, saved-position relog and live admission remain open.
 

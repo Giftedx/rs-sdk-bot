@@ -122,7 +122,7 @@ The top 50 hold 40.6B together; nickai3 holds 40% of that.
 There is no route that reaches 16.14B with legitimate play in a useful time:
 
 - One coin stack caps at 2,147,483,647, so at least 14.0B must be items, bought at or above base cost.
-- The gold model in `scripts/goldfarm.ts:3` (another agent's uncommitted file) gives 18.8 coins per tick
+- The gold model in `packages/workers/src/gather/thieving.ts:3` (another agent's uncommitted file) gives 18.8 coins per tick
   per bot at Thieving 99 (ESTIMATE). 16.2B / 18.8 = 862M bot-ticks: 100 bots for about 40 days at 400 ms.
 - The cheapest step that still helps: at the end, Haggis banks the whole team's wealth (helpers give
   coins and items by trade), keeps nothing in the inventory, and logs out. That ranks Haggis by team
@@ -219,7 +219,7 @@ boundaries, not measured contact response ticks or a safe handoff: range, level,
 NPC locks and server processing still need native qualification. Separate-hostile reserve
 cover is not ruled out by this finding and is unqualified.
 
-Source → consumer → decision → check: reuse `scripts/pvp-standby.ts` for its existing shallow
+Source → consumer → decision → check: reuse `packages/workers/src/pvp/standby.ts` for its existing shallow
 staging only and `vendor/rs-sdk/sdk/actions.ts` player targeting/refusal reporting for a future
 owned protection fixture. Reject simultaneous same-hostile reserve focus at these rocks.
 The standby profiles cover combat 6, 9 and 20 at Edgeville, not a Lava Maze retreat or a

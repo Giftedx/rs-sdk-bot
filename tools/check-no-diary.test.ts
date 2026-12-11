@@ -1,8 +1,8 @@
 import { test, expect } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { flag, flagComments, check } from './check-no-diary';
+import { flag, flagComments, check, covered } from './check-no-diary';
 
 test('dates in code comments are flagged; dates in code, URLs and paths are not', () => {
     const d = ['2026', '10', '29'].join('-'); // built here, so this file's own comments scan clean
@@ -31,5 +31,17 @@ test('swarm.json hand notes are checked; planner notes are not', () => {
             { account: 'Hand', note: 'quest chain fails at Murder Mystery' },
         ] }));
         expect(check(root).flatMap(r => r.flags.map(f => `${r.file}: ${f.text}`))).toEqual(['swarm.json: Hand: quest chain fails at Murder Mystery']);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('agent skills under .claude/skills are covered; the rest of .claude is not', () => {
+    const root = mkdtempSync(join(tmpdir(), 'no-diary-skills-'));
+    try {
+        mkdirSync(join(root, '.claude', 'skills', 'demo'), { recursive: true });
+        mkdirSync(join(root, '.claude', 'worktrees', 'old'), { recursive: true });
+        writeFileSync(join(root, '.claude', 'skills', 'demo', 'SKILL.md'), 'The first attempt failed.\n');
+        writeFileSync(join(root, '.claude', 'worktrees', 'old', 'AGENTS.md'), 'The first attempt failed.\n');
+        expect(covered(root).map(f => f.replaceAll('\\', '/').slice(root.replaceAll('\\', '/').length + 1))).toEqual(['.claude/skills/demo/SKILL.md']);
+        expect(check(root).map(r => r.file)).toEqual(['.claude/skills/demo/SKILL.md']);
     } finally { rmSync(root, { recursive: true, force: true }); }
 });

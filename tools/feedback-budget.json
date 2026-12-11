@@ -266,6 +266,11 @@
       "wall_cap_sec": 45,
       "boot_cap_sec": 20,
       "floor_sec": 8.0
+    },
+    "ci-ok": {
+      "wall_cap_sec": 20,
+      "boot_cap_sec": 10,
+      "floor_sec": 2.0
     }
   }
 }
