@@ -480,6 +480,31 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return mined.ok === true && mined.totalMined === 56 && mined.totalBanked === 56 && mined.trips === 2 && mined.died === false;
       },
     })),
+    // The Priest in Peril supply (50 Rune essence, quest-priestperil.ts): ESSENCE_BANK_TARGET stops at the bank count and
+    // cuts the last trip, from an empty bank (28 + 22) and from a part-filled bank (20). Compare extra:essence-28-trip.
+    ...([
+      ['extra:essence-bank-target-50-from-0', 0, 50, 2],
+      ['extra:essence-bank-target-50-from-30', 30, 20, 1],
+    ] as const).map(([key, start, mine, trips]) => ({
+      key,
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 ESSENCE_BANK_TARGET=50 -- mining essence 1200 28'],
+      presetConfig: {
+        position: { x: 3253, z: 3420, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Attack: 40, Mining: 99, Runecraft: 99, Magic: 99, Agility: 99, Hitpoints: 99, Defence: 99 },
+        equipment: [{ id: 1275, count: 1, slot: 3 }],
+        ...(start > 0 ? { bank: [{ id: 1436, count: start }] } : {}),
+      },
+      pass: (s: string) => {
+        const gather = s.match(/^ {2}\| RESULT ok essence (.+)$/m)?.[1];
+        if (!gather || !/^RESULT ok chain rounds=1 ok=1 failed=0\r?$/m.test(s)) return false;
+        const mined = JSON.parse(gather);
+        return mined.ok === true && mined.totalMined === mine && mined.totalBanked === mine && mined.trips === trips
+          && mined.bankEssence === 50 && mined.died === false;
+      },
+    })),
     // Strict ring of dueling legs: gold ore (2 rocks a site, rock_respawnrate 200, so the trip waits for respawns), gold
     // bars (the worker keeps 1 ore back), emerald rings at the Al Kharid furnace. Enchanting is
     // extra:same-enchant-emerald; cosmic runes are extra:essence-28-distentor plus extra:rc-cosmic-zanaris.
