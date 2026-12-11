@@ -1027,9 +1027,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const exit = await leaveStronghold(s);
             if (!exit.ok) return fail(exit.detail!);
             // The pass plans first from the bank as the status row last saw it, where the account stands. When that plan
-            // has nothing to light, deposit or withdraw, the pass skips the bank walk: a gather-only need (a spawn, a
-            // mine) made stages 04, 07, 24, 28-30, 34 and 49 of the strict run walk to a bank that added nothing. Any work
-            // at the bank, a failure, or no view at all plans again from the open bank, as before (sweepBankView).
+            // has nothing to light, deposit or withdraw, the pass skips the bank walk: a need that only a spawn, a mine
+            // or a shop supplies gets nothing from the bank. Any work at the bank, a failure, or no view at all plans
+            // again from the open bank (sweepBankView).
             let viewRows = sweepBankView(s.bankView?.(), bare || seekGhostSkull);
             const viewBase = new Map(base), viewFood = new Map(food), viewKit = wornKit;
             const dropView = (why: string) => {

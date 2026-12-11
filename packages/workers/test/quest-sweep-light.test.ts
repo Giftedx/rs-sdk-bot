@@ -310,11 +310,11 @@ test('the bank pass plans from the status bank view unless it must open the bank
 });
 
 test('a bank pass with nothing to deposit, withdraw or make room for skips the bank', () => {
-    // Strict run plan-04 Waterfall: QUEST_SWEEP_BANK_PASS {"withdraw":[],"slots":9,"free":15}, CAPACITY {"required":1}.
+    // A Waterfall pass with only a spawn and an NPC to gather: 15 slots free, 1 required.
     expect(bankPassWork({ deposits: [], withdraw: [], free: 15, required: 1 })).toBeNull();
-    // plan-06 Tree Gnome Village deposited 4 items for its pickup slots: that pass keeps the bank.
+    // A deposit for pickup slots keeps the bank.
     expect(bankPassWork({ deposits: [{ id: 303, count: -1 }], withdraw: [], free: 10, required: 6 })).toBe('deposit');
-    // plan-03 Doric's Quest withdrew 5 coins.
+    // A coin withdrawal for fares keeps the bank.
     expect(bankPassWork({ deposits: [], withdraw: [{ id: 995, count: 5 }], free: 15, required: 12 })).toBe('withdraw');
     expect(bankPassWork({ deposits: [], withdraw: [], free: 3, required: 6 })).toBe('capacity');
 });

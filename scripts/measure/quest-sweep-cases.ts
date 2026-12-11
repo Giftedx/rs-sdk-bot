@@ -234,8 +234,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       ({ key: `extra:sweep-squire-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_squire', scriptArgs: ['sweep', 'squire'], timeoutMs: 600_000,
         presetConfig: { ...PRESETS.quest_squire!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_squire!.varps, 122: stage }, bank: [...(PRESETS.quest_squire!.inventory ?? [])] },
         pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && new RegExp(`^SQUIRE_FROM ${stage}$`, 'm').test(s) && /^MILESTONE 100 /m.test(s) && has.test(s) && !hasNot.test(s) } as BenchCase)),
-    // Doric's Quest with a known bank that holds none of its ores (strict run plan-03, plan-04 and plan-07: a bank pass
-    // that withdrew nothing). The smelt step opens the bank, so the sweep has a bank view (Session.bankView); the walk
+    // Doric's Quest with a known bank that holds none of its ores: a bank pass that has nothing to withdraw. The smelt step opens the bank, so the sweep has a bank view (Session.bankView); the walk
     // leaves the account at the Rimmington mine, where a bank pass is a detour of about 250 tiles.
     { key: 'extra:chain-smelt-doric-known-bank', script: 'scripts/chain.ts', preset: 'quest_doric', timeoutMs: 600_000,
       scriptArgs: ['scripts/aio-skiller.ts BAR_TYPE=bronze MAX_MAKE=2 ORE_RESERVE=0 CAP=1000 TARGET_COUNT=2 PRODUCT_TARGET=2 STALL_TICKS=280 -- smithing smelt 1000 bronze',
