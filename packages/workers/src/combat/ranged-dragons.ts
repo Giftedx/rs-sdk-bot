@@ -462,18 +462,15 @@ export async function ensureRangedRapidStyle(s: CombatSession, stop: () => boole
     return await waitUntil(s, () => isRapid() || stop(), { timeoutTicks: 6 }).then(() => isRapid(), () => isRapid());
 }
 
-// Strict kill credit needs a camp with no other player in view (runRangedCamp refuses or ends the kill). A player who
-// walks through Taverley Dungeon leaves in a few ticks: the camp waits at the safespot inside this budget per trip
-// instead of a 500-tick bank round trip that meets the same player again.
-export const BLUE_CAMP_OCCUPIED_BUDGET_TICKS = 1500;
-
+// The camp shares Taverley Dungeon with other players (runRangedCamp shareCamp): it shoots full-HP dragons nobody
+// fights, and a kill that took another player's hits is not credited. Another player in view only blocks loot recovery.
 export function campOccupied(players: readonly { name: string }[] | undefined, self: string | undefined): boolean {
     if (!players) return false;
     const me = self?.toLowerCase();
     return players.some(p => p.name.toLowerCase() !== me);
 }
 
-// A camp result that a passing player ended before any kill was seen: wait for the camp to clear, not a miss.
+// A camp result that another player ended before any kill was seen (their hits on the target): not a miss.
 export function campYieldedToPlayer(res: { foreign: boolean; injured: boolean; witness: boolean; failure: string }): boolean {
     return !res.injured && !res.witness && (res.foreign || res.failure.includes('isolated camp required'));
 }
@@ -563,25 +560,6 @@ export async function campBlueDragonKills(
         const st = s.sdk.getState();
         return campOccupied(st?.nearbyPlayers, st?.player?.name);
     };
-    let occupiedTicks = 0;
-    let occupiedHurt = false;
-    const awaitIsolatedCamp = async () => {
-        const t0 = s.tick();
-        const names = (s.sdk.getState()?.nearbyPlayers ?? []).map(p => p.name);
-        console.log('RANGED_DRAGONS_CAMP_OCCUPIED ' + JSON.stringify({ players: names, waitedTicks: occupiedTicks, budget: BLUE_CAMP_OCCUPIED_BUDGET_TICKS }));
-        const left = BLUE_CAMP_OCCUPIED_BUDGET_TICKS - occupiedTicks;
-        // The eater and the camp's aggressor handling do not run in this wait: any HP loss ends it.
-        const hpNow = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
-        const hp0 = hpNow();
-        const hurt = () => hpNow() < Math.min(hp0, 50) || hpNow() <= hp0 - 5;
-        if (left > 0) await waitUntil(s, () => o.stop() || !occupied() || hurt(), { timeoutTicks: left });
-        occupiedTicks += s.tick() - t0;
-        if (hurt()) {
-            occupiedHurt = true;
-            return false;
-        }
-        return !o.stop() && !occupied();
-    };
     let kills = 0;
     let misses = 0;
     let lootRecoveries = 0;
@@ -597,20 +575,8 @@ export async function campBlueDragonKills(
             const hidingDone = o.hidesNeeded !== undefined && (drops[BLUE_DRAGONHIDE_ID] ?? 0) >= o.hidesNeeded;
             if (s.sdk.getInventory().length > (hidingDone ? 27 : 26)) break;
 
-            if (occupied()) {
-                if (!(await awaitIsolatedCamp())) {
-                    if (!o.stop()) {
-                        failure = occupiedHurt
-                            ? `took damage while waiting for an occupied camp (${occupiedTicks} ticks)`
-                            : `camp occupied by another player for ${occupiedTicks} ticks`;
-                    }
-                    break;
-                }
-                continue;
-            }
             const ready = () => !!selectCampTarget(s.sdk.getState()?.nearbyNpcs ?? [], campProfile, own, shootable);
-            await waitUntil(s, () => o.stop() || ready() || occupied(), { timeoutTicks: 200 });
-            if (occupied()) continue;
+            await waitUntil(s, () => o.stop() || ready(), { timeoutTicks: 200 });
             if (!ready()) {
                 if (!o.stop()) failure = 'no dragon in bow range for 200 ticks';
                 break;
@@ -626,10 +592,12 @@ export async function campBlueDragonKills(
                 keepRetaliateOff: true,
                 shootable,
                 injuryFloor: 40,
+                shareCamp: true,
                 ...(skipLootIds ? { skipLootIds } : {}),
             });
             if (!res.ok) {
-                if (res.witness && !res.injured && !res.foreign && !o.stop() && (res.loot[0] ?? 0) === 0) {
+                // Recovery takes bones or hide anywhere near the safespot: with another player in view they may be theirs.
+                if (res.witness && !res.injured && !res.foreign && !o.stop() && (res.loot[0] ?? 0) === 0 && !occupied()) {
                     const wanted = !hidingDone && s.sdk.getInventory().length <= 26
                         ? [DRAGON_BONES_ID, BLUE_DRAGONHIDE_ID]
                         : [DRAGON_BONES_ID];

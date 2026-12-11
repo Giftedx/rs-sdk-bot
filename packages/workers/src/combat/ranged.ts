@@ -2620,6 +2620,12 @@ export function campOwnershipConflict(n: Pick<NearbyNpc, 'hp' | 'inCombat' | 'ta
     return n.hp !== 0 && n.inCombat && n.targetIndex !== 32768 + selfSlot;
 }
 
+// Ranged XP is 4 per damage: a target that lost more HP while it was ours than our XP pays for took another player's
+// hits. One tick of lag between the hit splat and the XP drop is allowed by requiring the excess on two ticks in a row.
+export function campForeignDamage(o: { hpAtTarget: number; hpNow: number; xpAtTarget: number; xpNow: number }): boolean {
+    return o.hpAtTarget - o.hpNow > Math.floor((o.xpNow - o.xpAtTarget) / 4) + 1;
+}
+
 export function campDeathCredit(o: { witness: boolean; foreign: boolean; xp: number; loot: readonly number[] }, p: CampProfile, expectedLootCount = p.loot.length) {
     return o.witness && !o.foreign && o.xp >= p.hp * 4 && o.loot.length === expectedLootCount && o.loot.every(n => n === 1);
 }
@@ -2627,7 +2633,11 @@ export function campDeathCredit(o: { witness: boolean; foreign: boolean; xp: num
 export async function runRangedCamp(
     s: CombatSession,
     p: CampProfile,
-    o: { cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean; keepRetaliateOff?: boolean; skipLootIds?: readonly number[]; shootable?: (n: NearbyNpc) => boolean; injuryFloor?: number },
+    o: {
+        cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean; keepRetaliateOff?: boolean; skipLootIds?: readonly number[]; shootable?: (n: NearbyNpc) => boolean; injuryFloor?: number;
+        /** Shoot beside other players: kill credit then rests on the target's own HP and XP (campForeignDamage), not an empty camp. */
+        shareCamp?: boolean;
+    },
 ) {
     if (!Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 10000) throw Error('invalid camp cap');
     holdSessionEater(s.sdk);
@@ -2715,15 +2725,25 @@ export async function runRangedCamp(
             void s.sdk.sendClickComponent(componentId('combat_bow:specbar'));
         }
     };
+    let tracked: { index: number; hp: number; xp: number } | undefined;
+    let excessTicks = 0;
     const off = s.onTick(() => {
         injured ||= !witness && unsafe();
-        foreign ||= otherPlayers();
+        if (!o.shareCamp) foreign ||= otherPlayers();
         if (targetIndex !== undefined) {
             const n = st()?.nearbyNpcs.find(npc => npc.index === targetIndex && npc.id === p.npc);
+            if (n && o.shareCamp && typeof n.hp === 'number') {
+                if (tracked?.index !== n.index) {
+                    tracked = { index: n.index, hp: n.hp, xp: xp() };
+                    excessTicks = 0;
+                } else if (campForeignDamage({ hpAtTarget: tracked.hp, hpNow: n.hp, xpAtTarget: tracked.xp, xpNow: xp() })) {
+                    if (++excessTicks >= 2) foreign = true;
+                } else excessTicks = 0;
+            }
             if (n) {
                 // A dragon that cannot reach the safespot drops its target while still in combat (inCombat,
                 // targetIndex -1) and takes it up again: that is no other player's claim. Another player near the
-                // camp is caught by otherPlayers().
+                // camp is caught by otherPlayers(), or with shareCamp by campForeignDamage.
                 if (campOwnershipConflict(n, own!) && n.targetIndex !== -1) foreign = true;
                 if (n.hp === 0 || n.animId === p.deathAnim) {
                     witness = true;
@@ -2749,7 +2769,7 @@ export async function runRangedCamp(
         if (aggressor()) throw Error('camp aggressor not cleared in 150 ticks');
     };
     try {
-        if (otherPlayers()) throw Error('isolated camp required for exclusive kill credit');
+        if (!o.shareCamp && otherPlayers()) throw Error('isolated camp required for exclusive kill credit');
         if (initialRetaliate) {
             await s.direct({ type: 'clickComponent', componentId: 151, reason: 'finite camp target ownership' });
             if (!(await waitUntil(s, () => st()?.autoRetaliateEnabled === false, { timeoutTicks: 8 }))) throw Error('auto-retaliate off unobserved');

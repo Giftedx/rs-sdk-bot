@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { campNpcBlocksLos } from '../src/combat/ranged';
+import { campForeignDamage, campNpcBlocksLos } from '../src/combat/ranged';
 import { validateCombatKit } from '../src/combat/trip-kit';
 import {
     AMULET_OF_ACCURACY_ID,
@@ -30,7 +30,18 @@ describe('ranged-dragons helpers', () => {
         expect(campOccupied([{ name: 'ironhaggis' }, { name: 'Passerby' }], 'IronHaggis')).toBe(true);
     });
 
-    test('campYieldedToPlayer: a passing player before any kill is a wait, not a miss', () => {
+    test('campForeignDamage: HP lost past our Ranged XP (4 per damage) is another player\'s hit', () => {
+        // Our 3 hits of 10 (120 XP) take 30 HP: own damage.
+        expect(campForeignDamage({ hpAtTarget: 105, hpNow: 75, xpAtTarget: 1000, xpNow: 1120 })).toBe(false);
+        // One point of slack for rounding.
+        expect(campForeignDamage({ hpAtTarget: 105, hpNow: 74, xpAtTarget: 1000, xpNow: 1120 })).toBe(false);
+        // 12 HP more than our XP pays for: foreign.
+        expect(campForeignDamage({ hpAtTarget: 105, hpNow: 63, xpAtTarget: 1000, xpNow: 1120 })).toBe(true);
+        // Damage before any XP of ours.
+        expect(campForeignDamage({ hpAtTarget: 105, hpNow: 90, xpAtTarget: 1000, xpNow: 1000 })).toBe(true);
+    });
+
+    test('campYieldedToPlayer: another player before any kill is not a miss', () => {
         // An isolation refusal or a foreign player before a witnessed kill yields without a miss; injury or a seen kill does not.
         expect(campYieldedToPlayer({ foreign: false, injured: false, witness: false, failure: 'Error: isolated camp required for exclusive kill credit' })).toBe(true);
         expect(campYieldedToPlayer({ foreign: true, injured: false, witness: false, failure: '' })).toBe(true);
